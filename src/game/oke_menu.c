@@ -700,39 +700,20 @@ static uint32_t weight_color(int state)
     return k[state & 3];
 }
 
-/* The card window (COkeCard::drawHardware FUN_089e6324 lists the body, the weapons,
- * the armour and the options; the stats are CDesignString's labels 0x30..0x57). */
-static void draw_card(const OkeDataBase *card, int number, int x, int y)
+/* CDesignMngr's draw (FUN_088bce14) puts the current card, a COkeCardNumber
+ * (FUN_089e69f4 -> FUN_089e6a28), at (0x140, 0x6C) on every screen of OKE
+ * Configuration: the COkeCard, its number (card + 1, FUN_088c4814) at (+3, +3) and
+ * the privacy key (oc_key, card header +0x20) at (+0x5E, +3). The slide it comes in
+ * with (+0x7130) isn't ported. */
+#define CARD_X 0x140
+#define CARD_Y 0x6C
+static void draw_card(int number)
 {
-    const int w = 266, h = 200;
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, h, 8, 1.0f);
-    /* the game's card (COkeCard) on top, the stats under it */
-    int ch = oke_card_draw(number, x + (w - OKE_CARD_W) / 2, y + 6, false);
-    char line[80];
-    bool used = card && card->header[0];
-    if (!used) {
-        ui_text(nz(dstr(0x125)), small(), x + 14, y + 12 + ch, 1.0f);
-        return;
-    }
-    int body = hw_get(card, HW_BODY), lx = x + 12, vx = x + 104, ly = y + 6 + ch;
-    label_value(dstr(0x30), oke_body_name(body), lx, ly, vx, NULL);
-    snprintf(line, sizeof line, "%d", body_durability(body));
-    label_value(dstr(0x31), line, lx, ly += 11, vx, NULL);
-    snprintf(line, sizeof line, "%d / %d", oke_weight(card), oke_payload(card));
-    label_value(dstr(0x32), line, lx, ly += 11, vx, small_color(weight_color(oke_weight_state(card))));
-    label_value(hard_string(0xD0), oke_cpu_name(hw_get(card, HW_CPU)), lx, ly += 11, vx, NULL);
-    label_value(hard_string(0xD1), oke_armor_name(hw_get(card, HW_ARMOR)), lx, ly += 11, vx, NULL);
-    label_value(hard_string(0xD2), oke_add_armor_name(hw_get(card, HW_ADD_ARMOR)), lx, ly += 11, vx, NULL);
-    for (int s = 0; s < body_weapons(body) && s < OKE_WEAPON_SLOTS; s++) {
-        int wp = hw_get(card, HW_WEAPON + 4 * s);
-        if (wp)
-            snprintf(line, sizeof line, "%s  x%d", nz(oke_weapon_name(wp)), hw_get(card, HW_AMMO + 4 * s));
-        else
-            snprintf(line, sizeof line, "%s", nz(oke_weapon_name(0)));
-        label_value(hard_string(0xD3 + s), line, lx, ly += 11, vx, NULL);
-    }
-    for (int s = 0; s < body_options(body) && s < OKE_OPTION_SLOTS; s++)
-        label_value(hard_string(0xDA + s), oke_option_name(hw_get(card, HW_OPTION + 4 * s)), lx, ly += 11, vx, NULL);
+    oke_card_draw(number, CARD_X, CARD_Y, false);
+    char n[16];
+    snprintf(n, sizeof n, "%02d", (number + 1) % 100);
+    TextStyle ts = text_style(0, 5, 10, 10, 0, 2, 0xFFFFFFFF, 0);
+    ui_text(n, &ts, CARD_X + 3, CARD_Y + 3, 1.0f);
 }
 
 static void draw_cursor(int x, int y, int w, int h)
@@ -963,19 +944,19 @@ void oke_menu_draw(void)
     switch (g.mode) {
     case MODE_TOP:
         ui_menu_draw(&g.top);
-        draw_card(savedata_card(c), c, 205, 22);
+        draw_card(c);
         break;
     case MODE_CARDS:
     case MODE_COPY:
     case MODE_ASK:
         draw_card_list(4, 22, 196);
-        draw_card(savedata_card(g.card_cursor), g.card_cursor, 205, 22);
+        draw_card(g.card_cursor);
         if (g.mode == MODE_ASK)
             ui_ask_draw(&g.ask);
         break;
     case MODE_HARDWARE:
         draw_hardware(4, 22);
-        draw_card(savedata_card(c), c, 205, 22);
+        draw_card(c);
         break;
     case MODE_PARTS:
         draw_parts(4, 22);
@@ -986,7 +967,7 @@ void oke_menu_draw(void)
     case MODE_NAME:
     case MODE_PRIVACY:
         ui_menu_draw(&g.top);
-        draw_card(savedata_card(c), c, 205, 22);
+        draw_card(c);
         if (g.mode == MODE_PRIVACY)
             draw_privacy();
         break;
@@ -998,11 +979,11 @@ void oke_menu_draw(void)
         break;
     case MODE_CUSTOM:
         custom_draw();
-        draw_card(savedata_card(c), c, 205, 22);
+        draw_card(c);
         break;
     case MODE_SLIDER:
         draw_hardware(4, 22);
-        draw_card(savedata_card(c), c, 205, 22);
+        draw_card(c);
         draw_slider(130, 90);
         break;
     }

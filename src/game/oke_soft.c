@@ -175,7 +175,7 @@ static struct {
     int cx, cy;
     float view_x, view_y; /* top-left of the view, in the areas' pixels */
     /* chip list */
-    int page, list_cursor;
+    int page, list_cursor, list_top; /* list_top: the first row in view */
     int list[PGCHIP_TYPE_END], list_count;
     /* exit step */
     bool branch_step;
@@ -452,20 +452,28 @@ static void update_param(float dt)
 
 /* ---- the chip list (CPgChipSelectWnd) ---- */
 
-#define LIST_COLS 9
-#define LIST_ROWS 7
+/* CPgChipSelectWnd (FUN_08a16bc8, FUN_08a151f0): each page is a scrolling list of
+ * 6 columns of chips at full size (0x40 a cell, FUN_08a0bd64 / FUN_08a0bd6c, zoom
+ * 1.0), in a window 6 x 0x40 + 0x13 wide and 0xB6 high at y 0x16. Where the tabs
+ * and the view sit inside it is the port's. */
+#define LIST_COLS 6
+#define LIST_CELL 0x40
+#define LIST_W (LIST_COLS * LIST_CELL + 0x13)
+#define LIST_H 0xB6
+#define LIST_SHOWN 2 /* rows wholly in view */
 
-/* FUN_08a155f8: types 1..0x34 the save has unlocked (all of them outside Story
- * Mode), on page 4 or their kind's page. */
+/* FUN_08a155f8: types 1..0x34 the save has unlocked (FUN_0889ecdc: owned in Story
+ * Mode, all of them outside it), on page 4 or their kind's page. */
 static void build_list(void)
 {
     g.list_count = 0;
     for (int t = 1; t < PGCHIP_RETURN; t++)
-        if (g.page == 4 || pgchip_kind(t) == g.page)
+        if (savedata_chip_unlocked(t) && (g.page == 4 || pgchip_kind(t) == g.page))
             g.list[g.list_count++] = t;
     g.list_cursor = savedata_chip_page_cursor(g.page);
     if (g.list_cursor < 0 || g.list_cursor >= g.list_count)
         g.list_cursor = 0;
+    g.list_top = SDL_max(0, g.list_cursor / LIST_COLS - (LIST_SHOWN - 1));
 }
 
 static void open_list(void)
@@ -498,6 +506,10 @@ static void update_list(void)
     else if (pad_repeat(PSP_CTRL_DOWN) && (y + 1) * LIST_COLS + x < g.list_count)
         y++;
     g.list_cursor = y * LIST_COLS + x;
+    if (y < g.list_top) /* the list scrolls to keep the cursor's row in view */
+        g.list_top = y;
+    else if (y >= g.list_top + LIST_SHOWN)
+        g.list_top = y - LIST_SHOWN + 1;
     if (g.list_cursor != old) {
         savedata_set_chip_page_cursor(g.page, g.list_cursor);
         sound_se(SE_CURSOR, 1.0f);
@@ -1359,9 +1371,11 @@ static void glyph_pos(int layout, Sprite s, int *x, int *y)
 }
 
 /* Drawing in the areas' pixels: everything goes through the view's scale. */
-static int sx(float x) { return VIEW_X + (int)((x - g.view_x) * SCALE); }
-static int sy(float y) { return VIEW_Y + (int)((y - g.view_y) * SCALE); }
-static int sl(int len) { return (int)(len * SCALE + 0.5f); }
+/* g_px: the chip list draws its chips in screen pixels at full size instead. */
+static bool g_px;
+static int sx(float x) { return g_px ? (int)x : VIEW_X + (int)((x - g.view_x) * SCALE); }
+static int sy(float y) { return g_px ? (int)y : VIEW_Y + (int)((y - g.view_y) * SCALE); }
+static int sl(int len) { return g_px ? len : (int)(len * SCALE + 0.5f); }
 
 static void draw_sprite(Picture *pic, Sprite s, float x, float y, uint32_t color)
 {
@@ -1646,45 +1660,51 @@ static void draw_status(void)
  * row, the cursor and the chip's name. */
 static void draw_list(void)
 {
-    const int x = 52, y = 30, w = 376, h = 192;
+    const int x = (480 - LIST_W) / 2, y = 0x16, w = LIST_W, h = LIST_H;
+    /* the page tabs: sd_tag0a-4a (CSoftPicture 0x17-0x1B) along the window's top, the
+     * current one in front; the window behind them is CDesignPicture 0xCF-0xD3, which
+     * isn't drawn */
     ui_frame(ui_part(PART_BF_SWND4), x, y, w, h, 8, 1.0f);
-    /* the page tabs: sd_tag0a-4a (CSoftPicture 0x17-0x1B), the current one in front;
-     * the window behind them is CDesignPicture 0xCF-0xD3, which isn't drawn */
     for (int k = 0; k < CHIP_PAGES; k++) {
         int p = (g.page + 1 + k) % CHIP_PAGES; /* the current page last, on top */
         Picture *tab = soft_pic(0x17 + p);
         if (!tab)
             continue;
-        picture_draw_ex(tab, x + 6 + p * 73, y + 5, 0, 92, 16, 0, 0, picture_width(tab), picture_height(tab),
+        picture_draw_ex(tab, x + 6 + p * 78, y + 4, 0, 80, 16, 0, 0, picture_width(tab), picture_height(tab),
                         BLEND_ALPHA, p == g.page ? 0xFFFFFFFF : 0xFF909090, 0, 0, 0, 0);
     }
-    const float scale = 0.42f;
-    const int pitch = 38, gx = x + 18, gy = y + 24;
-    Picture *tiles = soft_pic(PIC_CHIP), *icons = soft_pic(PIC_ICON);
+    /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped to
+     * the list's view */
+    const int vx = x + 0x13 / 2, vy = y + 22;
+    sceGuScissor(vx, vy, LIST_COLS * LIST_CELL, h - 26);
+    sceGuEnable(GU_SCISSOR_TEST);
+    g_px = true;
+    int cur_x = -1, cur_y = -1;
     for (int i = 0; i < g.list_count; i++) {
-        int cx = gx + (i % LIST_COLS) * pitch, cy = gy + (i / LIST_COLS) * (pitch - 15);
-        PgChipCommand c;
-        pgchip_default(&c, g.list[i]);
+        int row = i / LIST_COLS - g.list_top;
+        if (row < 0 || row > LIST_SHOWN)
+            continue;
+        int cx = vx + (i % LIST_COLS) * LIST_CELL, cy = vy + row * LIST_CELL;
+        PgChipCommand c = *savedata_chip_default(g.list[i]);
         c.b[0] |= 0x80;
-        int kind = pgchip_kind(g.list[i]);
-        Sprite s = tile_rec(T_TILE_KIND + 6u * (uint32_t)kind);
-        int d = (int)(0x40 * scale);
-        if (tiles)
-            picture_draw_ex(tiles, cx, cy, 0, d, d, s.u, s.v, s.w, s.h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-        int layout, gi = face_glyph(&c, &layout);
-        if (gi >= 0 && icons) {
-            Sprite gs = glyph(gi);
-            int ox, oy;
-            glyph_pos(layout, gs, &ox, &oy);
-            picture_draw_ex(icons, cx + (int)((1 + ox) * scale), cy + (int)((1 + oy) * scale), 0,
-                            (int)(gs.w * scale + 0.5f), (int)(gs.h * scale + 0.5f), gs.u, gs.v, gs.w, gs.h, BLEND_ALPHA,
-                            0xFFFFFFFF, 0, 0, 0, 0);
-        }
+        draw_tile(&c, (float)cx, (float)cy);
         if (i == g.list_cursor)
-            draw_cursor_box(cx - 3, cy - 3, d + 6, d + 6);
+            cur_x = cx, cur_y = cy;
     }
+    g_px = false;
+    if (cur_x >= 0)
+        draw_cursor_box(cur_x - 1, cur_y - 1, LIST_CELL + 1, LIST_CELL + 1);
+    sceGuDisable(GU_SCISSOR_TEST);
+    /* the scroll mark: more rows below or above */
+    int rows = (g.list_count + LIST_COLS - 1) / LIST_COLS;
+    if (rows > LIST_SHOWN) {
+        int bar_h = (h - 30) * LIST_SHOWN / rows;
+        int bar_y = vy + (h - 30 - bar_h) * g.list_top / SDL_max(1, rows - LIST_SHOWN);
+        ui_fill(x + w - 8, bar_y, 3, bar_h, 0xA0505050);
+    }
+    /* the chip's name under the window (CPgChipSelectWnd +0xE4, placed at w - 2, h + 1) */
     if (g.list_count)
-        ui_text(chip_name(g.list[g.list_cursor]), style(12, 0xFF303030), x + 12, y + h - 22, 1.0f);
+        ui_text(chip_name(g.list[g.list_cursor]), style(12, 0xFF303030), x + 12, y + h + 1, 1.0f);
 }
 
 static void draw_range_menu(void)

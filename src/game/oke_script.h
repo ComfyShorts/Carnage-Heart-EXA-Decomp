@@ -6,8 +6,11 @@
  * (FUN_08844450, table at 0x08bd2414), Rotate script 6 or 5 (FUN_088445b0).
  * CBattleOkeScript::Update (FUN_088597e8) runs the commands:
  *
- *   0x200-0x203  push along +right, -right, +forward, -forward: an acceleration of
- *                value x 67.5 (0x08bd6930) for frames / 30 s (FUN_08848d8c ...)
+ *   0x200-0x203  push along +forward, -forward, +left, -left (the body matrix's
+ *                +0x50 and +0x30 rows): an acceleration of value x 67.5
+ *                (0x08bd6930) for frames / 30 s (FUN_08848d8c ...)
+ *   0x20e        push along +up (+0x40, FUN_08849084): a hop; not modelled, the
+ *                battle has no heights
  *   0x204-0x205  turn: an angular acceleration of value x 2.618 rad/s^2
  *                (0x08cce2d0, set by a static initializer) (FUN_088484f8 ...)
  *   0x209        loop back `value` commands while the action's counter allows

@@ -22,6 +22,9 @@
 #include "gamedata.h"
 #include "heap.h"
 #include "lesson.h"
+#include "oke_card.h"
+#include "pgchip.h"
+#include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
 #include "savedata.h"
@@ -143,6 +146,70 @@ int main(int argc, char **argv)
     CHECK(savedata_story_preset(), "loadPreset's files are on the disc");
     CHECK(savedata_card_used(0) && savedata_card_used(1) && !savedata_card_used(2), "cards 1 and 2 hold the presets");
     CHECK(savedata_team_status(0) != 0, "team card 1 holds the preset team");
+    /* The cards' program mark (COkeCard::drawWeightLine): Kyle's lesson OKE reads the
+     * pad (Manual); a card's program with only an Attack chip is Auto; a blank one
+     * has none (the OKE Configuration lesson's "Auto indicator"). */
+    {
+        CHECK(oke_card_program_mark(0) == 0xFE, "card 1 (the manual Agrios) shows Manual (mark 0x%X)",
+              oke_card_program_mark(0));
+        OkeDataBase *c = savedata_card_edit(1);
+        CHECK(c != NULL, "card 2 can be edited");
+        if (c) {
+            OkeDataBase keep = *c;
+            for (int p = 0; p < 3; p++) {
+                PgChipArea a = pgchip_area(&c->software, p);
+                for (int i = 0; i < a.width * a.width; i++)
+                    if (pgchip_type(&a.chips[i]) != PGCHIP_RETURN)
+                        pgchip_default(&a.chips[i], 0);
+            }
+            int blank = oke_card_program_mark(1);
+            PgChipArea m = pgchip_area(&c->software, 0);
+            pgchip_default(&m.chips[0], 0x23);
+            int attack = oke_card_program_mark(1);
+            CHECK(blank == 0 && attack == 0xFD, "card 2 with no chips has no mark (0x%X), with an Attack chip Auto (0x%X)",
+                  blank, attack);
+            *c = keep;
+        }
+    }
+
+    /* Chip unlocks (FUN_0889ecdc): in Story Mode the chip editor offers the owned
+     * chips only, and the scripts' op 0x10 entries 151-202 own them. Each step's
+     * scripts are applied as story_start_at does. */
+    {
+        savedata_set_play_mode(PLAY_STORY);
+        int open = 0, first_step = -1, first_type = -1, at[0x35];
+        for (int t = 1; t <= 0x34; t++) {
+            at[t] = savedata_chip_unlocked(t) ? -1 : -2;
+            open += at[t] == -1;
+        }
+        CHECK(open == 0, "a new story offers no chips (%d)", open);
+        for (int i = 0; i < STORY_STEPS; i++) {
+            if (storydb_title(i) || !storydb_script(i) || !storydb_script_id(i))
+                continue;
+            if (!storydb_briefing(i))
+                scene_apply(storydb_script(i), storydb_script_id(i));
+            else if (storydb_lecture_part(i))
+                scene_apply_file(storydb_script(i));
+            for (int t = 1; t <= 0x34; t++)
+                if (at[t] == -2 && savedata_chip_unlocked(t)) {
+                    at[t] = i;
+                    if (first_step < 0)
+                        first_step = i, first_type = t;
+                    if (verbose)
+                        printf("      step %d (%s) unlocks chip %d\n", i, storydb_script(i), t);
+                }
+        }
+        open = 0;
+        for (int t = 1; t <= 0x34; t++)
+            open += at[t] != -2;
+        CHECK(first_step >= 0, "the story unlocks chip %d first, at step %d; %d of 52 by the end", first_type,
+              first_step, open);
+        savedata_set_play_mode(PLAY_BATTLE);
+        CHECK(savedata_chip_unlocked(0x30), "Battle Mode offers every chip");
+        savedata_new_game();
+        savedata_story_new();
+        savedata_story_preset();
+    }
 
     /* Lessons: day one (tutorial_a) is cards 0-3, lessons 2-5. */
     CHECK(lesson_card_of(2) == 0 && lesson_card_of(10) == 8 && lesson_card_of(11) == 11 && lesson_card_of(1) == -1,

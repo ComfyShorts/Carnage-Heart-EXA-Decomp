@@ -393,6 +393,28 @@ int savedata_stock(int group, int id)
     return w ? (int)get_word(w) : 0;
 }
 
+static int g_play_mode = PLAY_STORY; /* FUN_0889da1c's reset: 1 */
+bool savedata_unlock_all;
+
+int savedata_play_mode(void)
+{
+    return g_play_mode;
+}
+
+void savedata_set_play_mode(int mode)
+{
+    g_play_mode = mode;
+}
+
+bool savedata_chip_unlocked(int type)
+{
+    if (type < 1 || type > 0x34)
+        return false;
+    if (savedata_unlock_all || g_play_mode != PLAY_STORY)
+        return true;
+    return savedata_stock(STOCK_CHIP, type) == 2;
+}
+
 /* FUN_08919694 */
 static void stock_keep_none(void)
 {

@@ -14,14 +14,19 @@
  * (0x35, 5), then CEquipmentIcon (FUN_088d88a4) 16 x 16 cells of bf_icon0: the
  * weapons 0xE apart from (0x3F, 3), the armour at (0x3F, 0x13), the extra armour at
  * (0x4D, 0x13), the options 0xE apart from (0x3F, 0x23).
- * Not ported: the chip program marks of the weight band (CHardString-like 0xFD /
- * 0xFE at x + 0x76, FUN_089e4608 / FUN_089ee26c check the chips). */
+ * The weight band of a used card names the program's kind at x + 0x76
+ * (drawWeightLine): CHardString 0xFE "Manual" when a program holds a chip read
+ * from the pad (FUN_089ee26c / FUN_089f85b0), else 0xFD "Auto" when the programs
+ * hold any chip (FUN_089e4608), else nothing. */
 #include "oke_card.h"
 
 #include <stdio.h>
 
 #include "font.h"
+#include "gamedata.h"
 #include "oke_parts.h"
+#include "pgchip.h"
+#include "pgchip_edit.h"
 #include "picture.h"
 #include "savedata.h"
 #include "ui.h"
@@ -90,6 +95,43 @@ static Picture *card_picture(Picture **slot, const char *name, int format, int s
     return *slot;
 }
 
+#define HARD_STRINGS 0x0047AE48u /* CHardString::GetString's table, 0x08c7ee48 */
+
+/* FUN_089f85b0: a chip that reads the pad: Button Input (9), Button Assignment
+ * (0x1B), Analog (0x1C), or Input Counter (5) on the inputs 0x26-0x28. */
+static bool manual_chip(const PgChipCommand *c)
+{
+    int t = pgchip_type(c);
+    return t == 9 || t == 0x1B || t == 0x1C || (t == 5 && c->b[3] >= 0x26 && c->b[3] <= 0x28);
+}
+
+/* drawWeightLine's mark: 0xFE Manual, 0xFD Auto, 0 none. Every cell of the three
+ * programs' areas counts (FUN_089f81e8 / FUN_089f82a4); blanks and Returns don't
+ * (FUN_089fcdf8 / FUN_089fd2d0). */
+static int program_mark(const OkeDataBase *card)
+{
+    bool any = false;
+    for (int p = 0; p < 3; p++) {
+        PgChipArea a = pgchip_area((SoftwareDataBase *)&card->software, p);
+        for (int i = 0; i < a.width * a.width; i++) {
+            const PgChipCommand *c = &a.chips[i];
+            int t = pgchip_type(c);
+            if (!pgchip_valid_type(t) || t == PGCHIP_RETURN)
+                continue;
+            if (manual_chip(c))
+                return 0xFE;
+            any = true;
+        }
+    }
+    return any ? 0xFD : 0;
+}
+
+int oke_card_program_mark(int number)
+{
+    const OkeDataBase *card = savedata_card(number);
+    return card && card->header[0] ? program_mark(card) : 0;
+}
+
 int oke_card_draw(int number, int x, int y, bool selected)
 {
     const OkeDataBase *card = savedata_card(number);
@@ -97,17 +139,32 @@ int oke_card_draw(int number, int x, int y, bool selected)
     /* the weight band */
     Picture *wbg = part(!state ? P_WBG1 : selected ? P_WBG4 : P_WBG0 + oke_weight_state(card));
     blit(wbg, x, y);
+    int mark = state ? program_mark(card) : 0, mark_y = y + (height(wbg) - 12) / 2 + 1;
     y += height(wbg);
     /* the name band */
     Picture *st = part(state >= 2 && state <= 3 ? P_STBG1 : P_STBG0);
     blit(st, x, y);
     char name[32] = "";
-    if (state)
+    if (state) { /* FUN_089eebc0: the card's name, or its body's when it has none */
         savedata_card_name(number, name, sizeof name);
+        if (!name[0])
+            snprintf(name, sizeof name, "%s", oke_body_name(hw_get(card, HW_BODY)) ? oke_body_name(hw_get(card, HW_BODY)) : "");
+    }
     /* the text at +0x3C (FUN_089e5dcc: font 0, 6, 12 x 12, spacing 4) */
     TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0); /* colour 0 */
     ui_text(name, &ts, x + 7, y + (height(st) - 12) / 2, 1.0f);
     y += height(st);
+    /* the weight band's mark, drawn once the name band is down: its 12-pixel line
+     * runs over the band's edge (the game's text goes out after the pictures) */
+    if (mark) {
+        uint32_t p = gamedata_word(HARD_STRINGS + 4u * (uint32_t)mark, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *text = p ? gamedata_string(p) : NULL;
+        TextStyle ms = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0);
+        if (text)
+            ui_text(text, &ms, x + 0x76, mark_y, 1.0f);
+    }
     /* the hardware band */
     Picture *hd = part(selected ? P_HDBG1 : P_HDBG);
     blit(hd, x, y);

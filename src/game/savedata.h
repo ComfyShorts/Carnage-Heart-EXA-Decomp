@@ -188,6 +188,18 @@ enum {
     STOCK_GROUPS,
 };
 int savedata_stock(int group, int id);
+
+/* The play mode (CCarnageHeart + 0x8A410, FUN_0889eae8; read by FUN_0889ddb8, set by
+ * FUN_0889dc38): 1 Story Mode (FUN_0897d308 sets it as the story's flow starts), 2
+ * Battle Mode, 3 set by FUN_088d4338. Not saved. */
+enum { PLAY_STORY = 1, PLAY_BATTLE = 2, PLAY_OTHER = 3 };
+int savedata_play_mode(void);
+void savedata_set_play_mode(int mode);
+/* FUN_0889ecdc: whether chip type t (1..0x34) is offered in the chip editor. In Story
+ * Mode only the owned chips (stock 2, the story scripts' op 0x10 unlocks them); in the
+ * other modes all of them. --unlock-all (savedata_unlock_all) offers all of them. */
+bool savedata_chip_unlocked(int type);
+extern bool savedata_unlock_all;
 /* FUN_08919354: then FUN_08919694 keeps the "none" entries (no additional armour,
  * no weapon, no option, the first chip) owned. */
 void savedata_set_stock(int group, int id, int value);
