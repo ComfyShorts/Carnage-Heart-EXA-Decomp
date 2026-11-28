@@ -10,6 +10,12 @@
  * --manual the OKE Controls lesson's manual Agrios driven by held buttons: it must
  *          stand still without input, walk forward / back on up / down, turn right /
  *          left on right / left and slide on L / R
+ * --melee  the same Agrios with a drone in reach: circle must play a swing whose
+ *          attack segments hit, destroy the drone and set off its wreck sequence
+ * --turn   holding right must turn the Agrios smoothly: the pose blends (no jump
+ *          between poses) and the body doesn't jig back and forth
+ * --contact the Agrios and a drone 15 units apart mustn't push each other; walking
+ *          into the drone must stop at its hit boxes, not 24 units off
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
@@ -139,6 +145,212 @@ static int manual_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* The OKE Controls lesson's battle with the drone (oke[1]) put `ahead` units in front
+ * of the Agrios, facing it, and the other drone out of the way. */
+static bool lesson_battle(Battle *b, float ahead)
+{
+    memset(b, 0, sizeof *b);
+    if (!load("preset/lecture/oke_l00_1.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec)) {
+        printf("FAIL: the OKE Controls lesson's designs aren't in the pack\n");
+        return false;
+    }
+    b->oke[1].side = 1;
+    b->time_limit = 180.0f;
+    b->map_size = 180.0f;
+    battle_sim_start(b, 1);
+    Oke *a = &b->oke[0], *d = &b->oke[1];
+    float h = a->heading * 3.14159265f / 180.0f;
+    d->x = a->x + sinf(h) * ahead;
+    d->y = a->y - cosf(h) * ahead;
+    d->heading = a->heading + 180.0f;
+    return true;
+}
+
+static int g_se[256];
+static void count_sound(void *user, int se, float x, float y)
+{
+    (void)user; (void)x; (void)y;
+    if (se >= 0 && se < 256)
+        g_se[se]++;
+}
+
+static void step(Battle *b, uint32_t buttons, float seconds)
+{
+    b->pad_buttons = buttons;
+    for (float t = 0; t < seconds; t += DT)
+        battle_sim_step(b, DT);
+    b->pad_buttons = 0;
+}
+
+/* Circle (the lesson's Attack, kind 3) with a drone in reach: the swing script plays,
+ * its segments get armed, a hit lands for the body's attack (200 / 220), the drone
+ * (180 HP) is destroyed and goes through its part bursts to the final blast. */
+static int melee_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (float ahead = 6.0f; ahead <= 14.0f; ahead += 4.0f) {
+        if (!lesson_battle(&b, ahead))
+            return -1;
+        memset(g_se, 0, sizeof g_se);
+        b.sound = count_sound;
+        Oke *a = &b.oke[0], *d = &b.oke[1];
+        int hp0 = d->hp, script = -1, armed = 0;
+        float destroyed_at = -1.0f, blast_at = -1.0f;
+        b.pad_buttons = 0x2000; /* circle */
+        for (float t = 0; t < 4.0f; t += DT) {
+            if (t > 0.1f)
+                b.pad_buttons = 0;
+            battle_sim_step(&b, DT);
+            if (a->motion.script >= 0x22 && a->motion.script <= 0x24 && script < 0)
+                script = a->motion.script;
+            for (int n = 0; n < OKE_ATTACKS; n++)
+                armed |= a->seg_on[n] << n;
+            if (d->hp <= 0 && destroyed_at < 0)
+                destroyed_at = t;
+            if (d->wrecked && blast_at < 0)
+                blast_at = t;
+        }
+        bool ok = script == 0x24 && armed && a->melee_hits > 0 && d->hp <= 0 && blast_at > destroyed_at &&
+                  g_se[0x44] > 0 && g_se[0x56] > 0 && g_se[0x49] > 0;
+        if (verbose || !ok)
+            printf("%s drone %4.1f ahead: script 0x%02x, segments armed 0x%x, %d hits, HP %d -> %d, destroyed %.2f s, "
+                   "blast %.2f s; sounds swing %d hit %d burst %d wreck %d\n",
+                   ok ? "  " : "FAIL", ahead, script, armed, a->melee_hits, hp0, d->hp, destroyed_at, blast_at,
+                   g_se[0x44], g_se[0x56], g_se[0x2e], g_se[0x49]);
+        fails += !ok;
+    }
+    /* Out of reach (40 ahead) the same button lunges: script 0x22. */
+    if (!lesson_battle(&b, 40.0f))
+        return -1;
+    int script = -1;
+    b.pad_buttons = 0x2000;
+    for (float t = 0; t < 0.5f; t += DT) {
+        battle_sim_step(&b, DT);
+        if (b.oke[0].motion.script >= 0x22 && b.oke[0].motion.script <= 0x24 && script < 0)
+            script = b.oke[0].motion.script;
+    }
+    if (verbose || script != 0x22)
+        printf("%s drone 40.0 ahead: script 0x%02x (the lunge, 0x22, expected)\n", script == 0x22 ? "  " : "FAIL", script);
+    fails += script != 0x22;
+    return fails ? -1 : 1;
+}
+
+/* Holding right turns the Agrios with script 5. The drawn skeleton must change
+ * smoothly from frame to frame (the pose blend), where snapping from pose to pose
+ * moves bones by much more, and the body mustn't jig back and forth. */
+static int turn_test(int verbose)
+{
+    static Battle b;
+    if (!lesson_battle(&b, 200.0f))
+        return -1;
+    Oke *a = &b.oke[0];
+    const OkeScripts *s = a->motion.s;
+    if (!s) {
+        printf("FAIL: no motion scripts for the Agrios\n");
+        return -1;
+    }
+    float prev[OKE_BONES][3], jump = 0.0f, path = 0.0f, pdx = 0.0f, pdy = 0.0f, turned = 0.0f;
+    int reversals = 0, steps = 0;
+    for (int k = 0; k < s->n_bones; k++)
+        oke_skel_bone(s, &a->motion.cur, k, prev[k]);
+    b.pad_buttons = 0x20;
+    for (float t = 0; t < 2.0f; t += DT) {
+        float x = a->x, y = a->y, h = a->heading;
+        battle_sim_step(&b, DT);
+        float d = a->heading - h;
+        turned += d > 180.0f ? d - 360.0f : d < -180.0f ? d + 360.0f : d;
+        for (int k = 0; k < s->n_bones; k++) {
+            float p[3];
+            oke_skel_bone(s, &a->motion.cur, k, p);
+            float j = sqrtf((p[0] - prev[k][0]) * (p[0] - prev[k][0]) + (p[1] - prev[k][1]) * (p[1] - prev[k][1]) +
+                            (p[2] - prev[k][2]) * (p[2] - prev[k][2]));
+            jump = fmaxf(jump, j);
+            memcpy(prev[k], p, sizeof p);
+        }
+        float dx = a->x - x, dy = a->y - y;
+        path += hypotf(dx, dy);
+        if (steps++ > 0 && dx * pdx + dy * pdy < 0.0f && hypotf(dx, dy) > 1e-4f)
+            reversals++;
+        pdx = dx;
+        pdy = dy;
+    }
+    b.pad_buttons = 0;
+    /* What snapping between the turn script's poses would move a bone by. */
+    float snap = 0.0f;
+    int last = 0;
+    for (int i = 0; i < s->count[5]; i++) {
+        int c = s->cmds[s->first[5] + i].cmd;
+        if (c >= 0x200)
+            continue;
+        OkeSkel ka, kb;
+        oke_skel_pose(s, last, &ka);
+        oke_skel_pose(s, c, &kb);
+        for (int k = 0; k < s->n_bones; k++) {
+            float p[3], q[3];
+            oke_skel_bone(s, &ka, k, p);
+            oke_skel_bone(s, &kb, k, q);
+            snap = fmaxf(snap, sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2])));
+        }
+        last = c;
+    }
+    bool ok = turned > 180.0f && jump < snap * 0.25f && reversals <= 8 && path < 12.0f;
+    if (verbose || !ok)
+        printf("%s turned %.0f deg in 2 s; largest bone move in a frame %.3f (snapping poses: %.3f); body path %.2f, "
+               "%d reversals\n",
+               ok ? "  " : "FAIL", turned, jump, snap, path, reversals);
+    return ok ? 1 : -1;
+}
+
+/* OKEs touch when their hit boxes overlap (CBattleScene::Collision). 15 units apart
+ * they don't, so nothing moves; walking into the drone stops the Agrios against it. */
+static int contact_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    if (!lesson_battle(&b, 15.0f))
+        return -1;
+    Oke *a = &b.oke[0], *d = &b.oke[1];
+    float ax = a->x, ay = a->y, dx = d->x, dy = d->y;
+    step(&b, 0, 1.0f);
+    float moved = hypotf(a->x - ax, a->y - ay) + hypotf(d->x - dx, d->y - dy);
+    bool ok = moved < 0.05f;
+    if (verbose || !ok)
+        printf("%s 15 units apart, standing: moved %.3f in 1 s (the old 12-unit circles pushed them to 24)\n",
+               ok ? "  " : "FAIL", moved);
+    fails += !ok;
+
+    /* Walking at it: contact starts when the boxes meet, the walk's part into the
+     * drone is dropped from then on, and the Agrios never reaches its centre. Off
+     * centre, the push and the dropped part turn the walk aside along it. */
+    for (float off = 0.0f; off <= 2.0f; off += 2.0f) {
+        if (!lesson_battle(&b, 15.0f))
+            return -1;
+        d->x += off;
+        dx = d->x;
+        dy = d->y;
+        float first = -1.0f, closest = 1e9f;
+        b.pad_buttons = 0x10; /* up */
+        for (float t = 0; t < 4.0f; t += DT) {
+            battle_sim_step(&b, DT);
+            float gap = hypotf(d->x - a->x, d->y - a->y);
+            closest = fminf(closest, gap);
+            if (first < 0.0f && (a->motion.contact[0] != 0.0f || a->motion.contact[1] != 0.0f))
+                first = gap;
+        }
+        b.pad_buttons = 0;
+        float shoved = hypotf(d->x - dx, d->y - dy);
+        ok = first > 2.0f && first < 9.0f && closest > 3.0f;
+        if (verbose || !ok)
+            printf("%s walking at it (%.0f off centre): touched %.2f from its centre, came no closer than %.2f; "
+                   "the drone was pushed %.2f\n",
+                   ok ? "  " : "FAIL", off, first, closest, shoved);
+        fails += !ok;
+    }
+    fails += !ok;
+    return fails ? -1 : 1;
+}
+
 /* An arena opponent's team (CBattleSettingInfo in the EBOOT: count +4, records at
  * +0x14 + 0x40 n, spots at +0xD4 + 4 n) as one side. */
 #define ARENA_RECORDS 0x0044DC10u
@@ -204,6 +416,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--arena")) all = 2;
         else if (!strcmp(argv[i], "--teams")) all = 3;
         else if (!strcmp(argv[i], "--manual")) all = 4;
+        else if (!strcmp(argv[i], "--melee")) all = 5;
+        else if (!strcmp(argv[i], "--turn")) all = 6;
+        else if (!strcmp(argv[i], "--contact")) all = 7;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
         else {
@@ -222,8 +437,9 @@ int main(int argc, char **argv)
     }
     gamedata_open(elf);
     int fought = 0, failures = 0, decided = 0;
-    if (all == 4) {
-        int r = manual_test(verbose);
+    if (all >= 4 && all <= 7) {
+        int r = all == 4 ? manual_test(verbose) : all == 5 ? melee_test(verbose) : all == 6 ? turn_test(verbose)
+                                                                                           : contact_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 3) {

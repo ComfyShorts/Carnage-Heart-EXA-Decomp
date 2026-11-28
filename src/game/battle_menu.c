@@ -77,6 +77,17 @@ static int stage_map(int stage)
     return (int)gamedata_word(STAGE_TABLE + (uint32_t)stage * 0x14u, (uint32_t)(stage < 25 ? stage : -1));
 }
 
+/* CPresetStage::CreateLand (FUN_08a35844): a stage's +4, unless -1, replaces the map
+ * size the battle asked for (0-2: 180 / 360 / 540 m). The prologue and lesson stages
+ * (26 on) force 0, the smallest field. */
+static float stage_size(int stage, int chosen)
+{
+    static const float k_size[3] = {180.0f, 360.0f, 540.0f};
+    int forced = stage >= 0 && stage < 0xAF ? (int)gamedata_word(STAGE_TABLE + (uint32_t)stage * 0x14u + 4, 0xFFFFFFFFu) : -1;
+    int i = forced != -1 ? forced : chosen;
+    return k_size[SDL_clamp(i, 0, 2)];
+}
+
 static int stage_part(int stage)
 {
     return (int)gamedata_word(STAGE_PART + 4u * (uint32_t)stage, (uint32_t)(PART_BF_MPI00 + stage));
@@ -522,7 +533,6 @@ static int resolve_map(int stage)
 
 static void build_test_battle(void)
 {
-    static const float k_size[3] = {180.0f, 360.0f, 540.0f};
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
     /* CTeamDataBase2Use: the Friend team fights as yours, the Enemy team against it;
@@ -540,7 +550,7 @@ static void build_test_battle(void)
     s->stage = g.stage;
     s->map = resolve_map(g.stage);
     s->time_limit = (float)g.test_time;
-    s->map_size = k_size[g.map_size];
+    s->map_size = stage_size(g.stage, g.map_size);
     s->barricade = g.barricade;
     SDL_Log("[battle-menu] Test Program: %s (%d) vs %s (%d) on stage %d (map %02d), %d s", s->team_label[0],
             s->count[0], s->team_label[1], s->count[1], s->stage, s->map, g.test_time);
@@ -581,7 +591,7 @@ static void build_arena_battle(void)
     s->map = resolve_map(s->stage);
     float t = arena_float(g.opponent, 0x114); /* -> CBattleParam +8 (FUN_0887e2f8: 30-300) */
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 30.0f;
-    s->map_size = 540.0f;
+    s->map_size = stage_size(s->stage, 2);
     s->barricade = 1;
     s->arena = true;
     SDL_Log("[battle-menu] Battle Arena: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
@@ -642,11 +652,11 @@ static void build_mission_record(int rec)
     float t;
     memcpy(&t, &tw, sizeof t);
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 300.0f;
-    s->map_size = 540.0f;
+    s->map_size = stage_size(s->stage, 2);
     s->barricade = 1;
     s->arena = true;
-    SDL_Log("[battle-menu] %s: %s (%d) vs %d OKEs on stage %d (map %02d), %.0f s", name ? name : "Mission",
-            s->team_label[0], s->count[0], s->count[1], s->stage, s->map, s->time_limit);
+    SDL_Log("[battle-menu] %s: %s (%d) vs %d OKEs on stage %d (map %02d, %.0f m), %.0f s", name ? name : "Mission",
+            s->team_label[0], s->count[0], s->count[1], s->stage, s->map, s->map_size, s->time_limit);
 }
 
 /* The mission screen (CBattleMissionMngr, FUN_0881a26c): the briefing hidden on it

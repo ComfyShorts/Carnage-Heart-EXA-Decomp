@@ -87,6 +87,126 @@ build/pc-m32/chexa-battle-test --manual -v                 # the Agrios driven b
 `--mission N` starts mission record N's battle on a new game with the story's preset
 OKEs, skipping the menus; circle on the result screen returns to the title.
 
+### Mission 1 (the OKE Controls lesson battle): what was wrong and what changed
+
+Compared with PPSSPP on the same path (Story Mode day 1: New Game, the lesson, then
+Battle), the port had three problems, plus a difference in the setup. The
+screenshots are in the gitignored `orig/`:
+- `mission1_start.png`: the start;
+- `mission1_contact.png`: walking up to a drone;
+- `mission1_swing.png`, `mission1_hit.png`: the swing and the hit;
+- `mission1_burst.png`, `mission1_blast.png`: a part burst and the final blast;
+- `mission1_attack_sheet.png`, `mission1_wreck_sheet.png`: the attack and the wreck,
+  frame by frame;
+- `mission1_turn_sheet.png`: a held turn.
+
+**The setup.** The OKEs were already the game's:
+- yours is card 0 of Kyle's Team, Agrios (body 31, `preset/lecture/oke_l00_1.bin`),
+  as `CTutorialFlow::loadPreset` (`FUN_08ae1090`) installs it;
+- the two Target Drones (body 30, `oke_l03_1.bin`) come from mission record 0, on
+  spots 2 and 0;
+- the map is stage 26 ("Prologue Stage 1", map 02).
+
+The field size was wrong. `CPresetStage::CreateLand` (`FUN_08a35844`) replaces the
+battle's map size with the stage's `+4` unless that is -1. Stages 26 on (the prologue
+and lesson stages) force 0, 180 m. The port used 540 m for every mission and arena
+battle, so the formation spots, scaled by map size / 540, put the drones three times
+too far away. Now the stage's size is used for the Test Program, the Battle Arena and
+missions alike: the drones stand about 45 units off, as in the game.
+
+**1. Circle did nothing.** The pad, the lesson program (Circle → Button Assignment →
+Attack, kind 3) and the chip were all reached. The problem was the port's Attack: it
+played no script and took 10% of HP off whatever stood within 36 units. The game's
+`CBattleOke::Attack` (`FUN_08844a88`) works like this:
+- It plays a swing script. Kind 0 plays 0x24, 1 plays 0x23 and 2 plays 0x22.
+- Kind 3 looks for the nearest enemy within 50 units and 90° either side. If that
+  enemy is inside the body's reach (body table `+0x60`: Agrios 25) and less than 90°
+  off, it plays 0x24, or 0x23 when the enemy's bone 0 stands higher. Otherwise it
+  plays 0x22, a lunge with a 0x200 push.
+- The scripts' command 0x20A n arms ATTACK segment n for the frames (`FUN_08848a00`:
+  `+0xa604` + n × 0x50) and plays the body's swing sound (body sound table
+  `0x08c83f2c` `+8`, by body id: Agrios 0x44).
+- Each 30 Hz frame, `CBattleScene::Collision` (`FUN_08865a2c`) tests the quad each
+  armed segment swept since the last frame (`FUN_0883a5ac`) against the other OKEs'
+  hit boxes (`FUN_08b0afa0`).
+- The first box it meets gets a hit record through the victim's hit handler: attack
+  from body table `+0x1c` + 4n (`GetAttack` `FUN_0883f1ec`: Agrios 200 / 220), no
+  heat, the melee flag set (a defending victim takes × 0.4 instead of × 0.7). Sound
+  0x56 plays at the point.
+
+A 180 HP drone dies from one hit. Then the wreck sequence of `FUN_08851d30` runs:
+- the overkill (damage past 0 HP, `+0xa090`) sets 0.5 + (1 - overkill / 100) × 0.833 s
+  of part bursts;
+- each burst (`FUN_08842fa4`) breaks a random armoured part off, with effect 0x12 and
+  sound 0x2E: one at once, then one frame in five;
+- the timer ends with the final blast (`FUN_0884c24c`): effect 0x2d and the body's
+  wreck sound (table `+0x10`: 0x49);
+- 100 or more overkill blows the drone up at once.
+
+**2. The OKE shook while turning.** There were two causes, both fixed:
+- The port drew each pose as soon as its command came. The game blends
+  (`FUN_088486e0` → `COkeMotion`, `FUN_08a6c240` / `FUN_08a6cddc`): from the pose the
+  body is in, linearly over the command's frames. It lerps the root and interpolates
+  each bone's quaternion (`FUN_08a6b784`). Pose values 1 and 3 add sin(s π) × ±0.2
+  (`FUN_08a6c2b8`). In Agrios's turn script, snapping moved a bone up to 1.17 units
+  in a frame; blended, it's 0.13.
+- The foot walk measured the planted foot's move in the body's own frame. The turn
+  poses swing the planted foot back against the spin, so that came out as a sideways
+  slide that reversed at every pose: the body jigged ±0.5 units several times a
+  second. The game (`FUN_0884f434`) keeps the planted foot still on the ground, with
+  the heading included. Now the body moves only by the change in the foot's offset
+  from the centre (its pose and the heading), so pushes and knock-backs aren't undone.
+
+The camera's table was read one field off. The rows start at `0x08c79118`: `+0` the
+look-at height over bone 0 (Agrios 2.0), `+8` the distance (12), `+0xc` the distance
+at which the body starts fading (8, `FUN_08863888`). The port had taken the fade
+distance for a height and the next body's look height. The pursue view
+(`InitViewPursue`, `FUN_0886ffe8`) eases the look-at point and the view's angles at
+12 per second. The port now does too, so a turn's uneven spin is smoothed, as in the
+game.
+
+**3. The OKE pushed drones from far away.** Every pair of OKEs was kept 24 units apart
+(two 12-unit circles), while Agrios is 8.7 tall and its feet are 4 apart. In the game
+(`CBattleScene::Collision`) two bodies touch only when a hit box of one overlaps a
+hit box of the other (`FUN_08b0bec4`, separating axes). Then each one (`FUN_088628f0`):
+- gets a push of 500 away from the other in the ground plane, turned a random 0-5°,
+  into its one-step acceleration (`+0xb040`);
+- adds the direction to its contact normal (`+0xb060`). The physics step
+  (`FUN_0884df08`) takes the velocity moving into the other body away: 80% from
+  30 units/s, proportionally less below.
+- has the part of a foot-walk step that goes into the other body dropped
+  (`FUN_0884f434`), so a walk stops against it.
+
+Off centre, what's left of the walk carries the body along the other's side. Bodies
+without hit boxes keep the old circles.
+
+| Part | Real or guess |
+|---|---|
+| Field size from the stage | **Real** (`FUN_08a35844`) |
+| Attack's script choice, reach, 50-unit / 90° search | **Real** (`FUN_08844a88`). The search takes the nearest enemy in the sector (the CRange search's details aren't read) |
+| Segments armed by 0x20A, their ends on the bone, the sweep | **Real** data and rules; the quad is sampled every half unit instead of `FUN_08b0afa0`'s exact test |
+| Hit every frame a segment overlaps, first box only | **Real** (the loop in `FUN_08865a2c`) |
+| Melee damage, defence 0.4, knock-back along the attacker's facing | **Real** for the numbers. The knock-back direction is the attacker's facing, read from the record's `+0x50` vector of the attacker: assumed to be its forward axis |
+| Melee only against the other team | Guess: the game's pair list isn't read; shots don't hit friends in the port either |
+| Armour type 6 hurting the attacker's arm (`FUN_0883de48`), the swing's homing turn (`FUN_08840be4`), command 0x20E's dash | Not ported |
+| Wreck timing, bursts and blast; their sounds | **Real**. The 0.5 base is the value the decompiled code holds there; the crash option's blast damage isn't ported |
+| Swing, hit, burst and wreck sounds | **Real** numbers (0x44, 0x56, 0x2E, 0x49 for these bodies) |
+| The effects themselves | Stand-in: a growing, fading additive disc for the spark, the bursts and the blast. The effect library in the `battlescene` file set (`FUN_08b0fe5c`) isn't ported |
+| The wreck's look | Stand-in: knocked over, broken parts hidden (no `_b` debris) |
+| Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
+| Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
+| Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights), and the knock-down ragdoll's contact branch (state 2) isn't ported |
+| Camera fields, 12/s easing | **Real**. The 10° elevation is a guess (the real pitch and the pan towards a locked target aren't read) |
+
+`chexa-battle-test --melee`, `--turn` and `--contact` test the three (CTest
+`battle_melee`, `battle_turn`, `battle_contact`):
+- the drone 6, 10 and 14 units ahead is hit by script 0x24, destroyed and blown up,
+  with all four sounds; 40 units off, Circle lunges;
+- a two-second turn moves no bone more than a quarter of what snapping would, and the
+  body's path reverses at most 8 times;
+- 15 units apart nothing moves (the old circles pushed the pair to 24). Walking at the
+  drone, contact starts 5-6 units from its centre and Agrios gets no closer than 4.4.
+
 ### The audit: what the battle has and what is a stand-in
 
 The comparison was against the game's code and the reference screenshot of
@@ -102,7 +222,7 @@ low camera behind Agrios in a stadium.
 | Halt Action | **Real** | `FUN_08844278`: 0 stops everything (weapons too), 1 only a movement (scripts 1-4, 7-10, 0x18-0x1F), 2 only a turn (5, 6, 0x20, 0x21; `FUN_0884cee8`), 3 firing. It used to stop everything, so letting go of left / right stopped the walk up had started |
 | Move directions | **Real** | 0 left, 1 right, 2 forward, 3 back, then the diagonals (`PGCHIP::DIR_LEFT` .. `DIR_RIGHT_BACK`, script table `0x08bd2414`). The no-script fallback had them as forward / back / right / left |
 | Turn direction | **Real** | 0x204 spins about +y (counter-clockwise from above: a left turn) and 0x205 about -y (`FUN_088484f8` / `FUN_088485cc`). Rotate 0 plays script 6 (left) and 1 script 5 (right), `FUN_088445b0`. The port had both turns the wrong way round |
-| Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves against the planted feet (`FUN_0884f434`). The port takes each foot from the old and new pose's bone frames and spreads the move over the pose's frames; the game reads the blended skeleton every frame |
+| Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources, Change Camera View | Missing | Counters aren't modelled (`FUN_08854c1c`) |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
@@ -110,13 +230,13 @@ low camera behind Agrios in a stadium.
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
 | Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). Props (`build*`, `piece_*`, `nature*`, placed by the `.mpp`), the `.dlg` file and the lights aren't drawn |
-| Battle camera | Stand-in, closer | `CBattleSceneCamera`'s pursue view takes a per-body entry of `0x08c7911c` (Agrios: 0, 12, 8, 3.5). The port sits that distance behind and that height up, looking 20 ahead at the third value; the real view's spherical easing, collisions and modes aren't ported |
+| Battle camera | **Real** (partly) | `CBattleSceneCamera`'s pursue view: the body's row of `0x08c79118` (Agrios: look height 2.0, distance 12), the look-at point and angles eased at 12/s. The elevation (10°) is a guess; collisions and the other modes aren't ported (see "Mission 1") |
 | Button hints | The port's | Over the status window for a manual OKE, from its own program (`docs/controls.md`) |
 | Names and the other team's count | Stand-in | Plain text; the timer moved the other team's name below window 0 |
 | Radar | Stand-in | Unchanged (`CIndicatorRadar` `FUN_08909a98` isn't read) |
 | Weapon gauge, CPU / chip window, damage console, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x80` .. `+0x90`, `+0x9c`) |
 | Shots, hits, damage, heat | As before | See the table below |
-| Effects, explosions | Missing | Shots are dots |
+| Effects, explosions | Stand-in | Shots are dots. The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library isn't ported |
 | Fuel / energy | Missing | Shows full |
 | Combat Menu (SELECT) | Missing | `bd_pause` |
 | Result screens | Stand-in | The WINNER / LOSER / DRAW banner only (`rs_vict0` / `rs_lose0` / `rs_drow0`); the result panels (`rs_obi_*`, `rp_*`) aren't drawn |
@@ -145,11 +265,11 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
 | Hit boxes and part armour | **Real** (mostly) | the `BBOX2` lines of `okeedit/TYPE.txt` (bone, class, centre, size: `CBattleOkeSetupBody` copies them into `CBattleOke`'s 32 slots at `+0x98b0`, `FUN_0885a2c8` / `FUN_088496a0`) placed on the posed bone tree. Each shot's step is swept against them in half-unit samples; the class gives the damage and heat factor (`0x08bd1814`: 1.0 / 0.7 / 0.1). Each bone starts with armour (`+0xa010`): twice the HP times its share of the class-weighted box volume (weights 1.5 / 3 / 5 at `0x08bd1820`), plus 180 per `WEAPON2` mount on it, plus 5 × the armour value. Hits wear it down (`FUN_088412b0`); at 0 the part breaks off (no longer drawn), hits there skip the armour and class factors, and a weapon mounted there can't fire (`FUN_0883dd78`) |
 | Hit reactions | **Real** (partly) | from `FUN_0884d284`: the stagger value from the body table (`+0x30`, doubled while defending); a hit above it knocks down 1 time in 8 (always above 3×), otherwise flinches; smaller hits flinch 1 time in 20. A flinch plays script 0x57-0x5a by the side the shot came from (`FUN_08843c90`); a knock-down plays 0x5b. Orders are refused meanwhile. Knock-back pushes along the shot, turned up to 30° towards the side hit (`FUN_08842a94`), d / 3t × 2500 for one 30 Hz physics step, plus a yaw kick from the lever arm capped at 100 |
-| Hits: what's still approximate | Stand-in | boxes are tested as vertical columns (shots have no height); the knock-down ragdoll (`CRagdoll`) is a 2.5 s tilt; the flinch side's mirror and the spin's sign aren't checked against the game; broken parts vanish instead of flying off as their `_b` models; shields (option type 9) and the game options that can turn knock-downs and part breaking off aren't read. Only shotgun pellets spread (stand-in); single shots fly straight with the bullet's speed jitter (`+0x10`, real). Heat cools at 8% of the limit per second and has no effect; fuel reads 100%. Gravity (hand grenades: `+0x30` = 49) and hitting the ground aren't simulated, so grenades fly flat; a burst fires every 0.1 s; melee takes 10% of max HP. Mines: the land mine's pop-up within 12 units and its blast effect are a plain contact hit, the aerial mine's height search (targets 8 below) is taken as always true, and mines last until they hit or are spent |
-| Movement modifiers | Stand-in | `FUN_08858c8c` / `FUN_08858d44` scale each command by the OKE's performance (legs, weight); taken as 100%, so every body of a type moves alike. Commands 0x206-0x208, 0x20a and 0x20c-0x210 except 0x20F (pose speed, waits, altitude, loop mode) are skipped |
-| Poses | Partly | the pose each script's pose command names is drawn straight away; the game blends to it over the command's frames. No blending yet |
+| Hits: what's still approximate | Stand-in | boxes are tested as vertical columns (shots have no height); the knock-down ragdoll (`CRagdoll`) is a 2.5 s tilt; the flinch side's mirror and the spin's sign aren't checked against the game; broken parts vanish instead of flying off as their `_b` models; shields (option type 9) and the game options that can turn knock-downs and part breaking off aren't read. Only shotgun pellets spread (stand-in); single shots fly straight with the bullet's speed jitter (`+0x10`, real). Heat cools at 8% of the limit per second and has no effect; fuel reads 100%. Gravity (hand grenades: `+0x30` = 49) and hitting the ground aren't simulated, so grenades fly flat; a burst fires every 0.1 s; melee by a body without motion scripts takes 10% of max HP (bodies with scripts swing their ATTACK segments, see "Mission 1"). Mines: the land mine's pop-up within 12 units and its blast effect are a plain contact hit, the aerial mine's height search (targets 8 below) is taken as always true, and mines last until they hit or are spent |
+| Movement modifiers | Stand-in | `FUN_08858c8c` / `FUN_08858d44` scale each command by the OKE's performance (legs, weight); taken as 100%, so every body of a type moves alike. Commands 0x206-0x208 and 0x20c-0x210 except 0x20F (pose speed, waits, altitude, 0x20E's dash, loop mode) are skipped |
+| Poses | **Real** (mostly) | each pose command blends from the current skeleton to its pose over the command's frames (root lerped, bones' quaternions interpolated, values 1 and 3 overshoot), as `COkeMotion` does; drawn from the blended skeleton |
 | Weapons on the body | Stand-in | the `PARTS2` defaults; the equipment-dependent part choice isn't read |
-| Map choice | **Real** | the stage picked on the Test Program's map screen (the stages the save opens, map state 1; the Shop sells more), or the arena opponent's stage, through `CPresetStage` (`FUN_08a35844`, table at `0x08c21854`). Map size and barricade are chosen but not simulated (the field stays 720×720) |
+| Map choice | **Real** | the stage picked on the Test Program's map screen (the stages the save opens, map state 1; the Shop sells more), or the arena opponent's stage, through `CPresetStage` (`FUN_08a35844`, table at `0x08c21854`). The stage's `+4` forces the map size (stages 26 on: 180 m), which places the formation spots; the field itself stays 720×720 and the barricade isn't simulated |
 | OKE choice | **Real** | the cards chosen on the Test Program's team windows (up to three a team), the members of the Team Formation team chosen in the arena (the save's `COkeDataBase` records as OKE Configuration left them, or the simulation OKEs from the pack), and all of the arena opponent's OKE files (`+4` count, `+0x14` + 0x40 n) |
 | Teams and spawn positions | **Real** | up to three OKEs a side (`TEAM_SIZE`, `CTeamDataBase`'s three `CFormationDataBase`). Placement as `CBattleScene` `FUN_08869a28` does it: each member's formation spot (`+0x24`: 0-8) is a point of the 3 × 3 grid at `0x08bd7d10` (x ±60 / 0, z -60 / -120 / -180), scaled by map size / 540; the enemy team (the game's team 0) keeps the point and faces the centre, yours takes it mirrored (-x, -z) and turned round. A member without a spot takes the free ones in the order at `0x08c3e228` (4, 3, 5, ...: the middle of the second row, then its sides). Arena opponents' spots come from their record (`+0xD4`). The game's nudge of 16 units away from obstacles near a spot isn't done |
 | End of the battle and the winner | **Real** (partly) | the judge (`FUN_088689c8`) ends the battle once a team has no live OKE (`FUN_0881f908`), or at the time limit. A team with none left loses. Otherwise the winner is chosen by the Test Program's default condition (`CBattleParam +0x14` = 0, "Durability Left %", string 0x4B): the team with the higher average HP %, destroyed OKEs counting 0; equal is a draw. The other conditions (Remaining OKEs, OKEs & Durability, Defeat Leader) and the arena opponents' own conditions aren't chosen yet, and the leader isn't treated specially |
@@ -157,7 +277,8 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Watched OKE | Stand-in | the camera and the HUD follow your leader, or your manual OKE; L and R step through every OKE on the field while no OKE is manual (the port's buttons; `CBattleSceneCamera`'s own switching isn't read) |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
 | Terrain height scale and tiles | Stand-in | height = byte × block-0 height / 255 over the used cells; one tile texture (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
-| Battle camera | Stand-in | a chase camera behind the watched OKE at the body's distances from `0x08c7911c` (see "Manual control") |
+| Battle camera | **Real** (partly) | the pursue view's distance, look height and easing from `0x08c79118` (see "Mission 1") |
+| OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
 | HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Windows 2 (status, for the watched OKE), 3 (radar) and 4 are drawn. Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
@@ -299,6 +420,10 @@ the camera, then less by +0x28 per unit; the pan is the direction across the vie
 | gun report | 0x1B..0x26 by weapon (FUN_0884cc40, called with the weapon id from the trigger FUN_08851d30): weapons 1-3 → 0x1B, 4-6 → 0x1C, 7-8 → 0x1D, 9-10 → 0x1E, 11-13 → 0x1F, 14-16 → 0x20, 17-18 → 0x21, 19-20 → 0x22, then the missile and rocket groups 0x23..0x25 and 0x26 for 49-59 | once per trigger pull (not per pellet) |
 | launch | word 0 of the sub-bullet rows at `0x08c6940c` (0x1C each) by bullet: 54 or 55, -1 for most | the shot's start (FUN_08811580) |
 | impact | +8 of the bullet's row at `0x08bca5a8` (0x28 each): 30, 40-45, 48 | a shot hitting an OKE (FUN_08813fa4 → FUN_0881062c) |
+| swing | body sound table `0x08c83f2c` +8 by body id (Agrios 0x44) | each 0x20A in a swing script (FUN_08848a00 → FUN_089f25ec) |
+| melee hit | 0x56 | an attack segment's hit (CBattleScene::Collision) |
+| part burst | 0x2E | each part breaking off in the wreck sequence (FUN_08842fa4) |
+| wreck | body sound table +0x10 (0x49 for the lesson's bodies) | the final blast (FUN_0884c24c → FUN_089f2794) |
 
 Not played yet:
 
@@ -307,9 +432,8 @@ Not played yet:
   obstacles;
 - mines and dispensers (`0x08bcb8e4` + row × 0x34, FUN_08816014), their child shots;
 - the body's movement sounds (walking, jumps, landing, turning: FUN_089f224c ..
-  FUN_089f293c, tables at `0x08c83f2c` / `0x08c83f30` by body), explosions and
-  wrecks (0x2E, FUN_08842fa4), the system effects used in battle (`SE_BTL_080`,
-  `092`..`096`), and the HUD and alert sounds;
+  FUN_089f293c, the same table's other columns), the system effects used in battle
+  (`SE_BTL_080`, `092`..`096`), and the HUD and alert sounds;
 
 The battle music plays: at the start the battle list's next track (CBgmPlayer
 FUN_0888dfb0, called from the battle scene FUN_088754d8; Battle Mode's battles don't
@@ -319,19 +443,21 @@ screen. See "Music" in `docs/screens.md`.
 ## Missing
 
 - **The battle field**: scenery props (`mapNN_nature*.gmo`, `build*`, `piece_*`; the
-  distant models are drawn), obstacles, the `.bbx` collision boxes, map size and barricades, and CLandTexture's
+  distant models are drawn), obstacles, the `.bbx` collision boxes, the map size's field and barricades, and CLandTexture's
   tiles.
-- **The robots**: pose blending, the movement modifiers from the hardware stats,
+- **The robots**: the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
   equipment, wreck parts, flying types. The renderer still lacks GE lighting and
   skinning.
-- **Effects**: shots are dots. There are no explosions, muzzle flashes or damage
-  smoke, although the effect models are in "battlescene".
+- **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
+  discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
+  smoke) isn't ported.
 - **HUD**: the other indicator windows (CPU / chip window, weapon gauge `bs_wepguage`,
   alerts), the target ring, the radar's own layout and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
-- **Sound**: the gun reports, launches, hits and the music play ("Battle sounds"); the
-  movement, explosion, ground-hit and HUD sounds don't.
+- **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
+  blasts and the music play ("Battle sounds"); the movement, ground-hit and HUD
+  sounds don't.
 - **Behaviour**: `CBattleOke` (hardware stats: legs, weapons, armour, engine, heat,
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.
