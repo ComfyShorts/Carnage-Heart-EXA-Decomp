@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-28: chip-grid-fullsize (the chip editor at full size, with the mini-map)
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `chip-grid-fullsize` (from `chip-pad-emblem`; not merged)
+- **Branch and commit:** `chip-grid-fullsize`, `d98e0d0` (from `chip-pad-emblem`; not merged)
 - **What changed:**
   - Software Setup's chip grid is drawn at full size over the whole screen, as the
     game does (it was half size inside a framed box). Cells sit where the game puts
