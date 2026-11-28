@@ -58,6 +58,12 @@ bool battle_menu_field(int menu, int key);
  * (battle_menu_setup() has it), 0 when the player backs out to the title (Story
  * Mode: when the step is done). */
 int battle_menu_update(float dt);
+/* Opens the Battle screen (CBattleSelectFlow) as the hub's Battle item does: its menu is
+ * built from the save as it is now. Also for tests. */
+void battle_menu_open_select(void);
+/* Whether the Battle screen's item `id` (0 Test Program, 1 Mission, 2 Battle Arena,
+ * 3 Matchmaking) is greyed out, or missing. */
+bool battle_menu_select_disabled(int id);
 
 void battle_menu_draw(void);
 

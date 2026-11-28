@@ -333,6 +333,30 @@ static void build_select_menu(void)
         ui_menu_add(&g.select, s_select(k_ids[i] + 3), k_ids[i], k_help[i], PART_BF_MENB4, PART_BF_MENL4);
 }
 
+/* The hub's Battle item and Battle Mode's (eTOP_MENU_TYPE 2): CBattleSelectFlow is
+ * created anew each time, so setupTopMenu (FUN_088838f8) and the Mission check
+ * (FUN_08882d20, the mission word FUN_0889d708) see the save as it is now. The menu
+ * was built once with the hub, so a mission set on another screen (lessons 4 and 5
+ * set it from OKE Configuration: tutorial04d, tutorial05c) left Mission greyed. */
+void battle_menu_open_select(void)
+{
+    int cursor = g.select.cursor;
+    build_select_menu();
+    if (cursor >= 0 && cursor < g.select.count)
+        g.select.cursor = cursor;
+    push(SCR_SELECT);
+    ui_menu_open(&g.select);
+    battle_menu_field(0x32, 0);
+}
+
+bool battle_menu_select_disabled(int id)
+{
+    for (int i = 0; i < g.select.count; i++)
+        if (g.select.item[i].id == id)
+            return g.select.item[i].disabled;
+    return true;
+}
+
 /* CBattleTestMngr::setupTopMenu (FUN_08828db8): Select OKE to Test, Map, Test Time,
  * Damage Settings, Conditions, Start Test; text id + 3, help id + 0x39. */
 static void build_test_menu(void)
@@ -696,9 +720,7 @@ static int update_mode(void)
         if (it->disabled) {
             g.message = s_mode(0x16);
         } else if (it->id == 3) { /* eTOP_MENU_TYPE 2: CBattleSelectFlow */
-            push(SCR_SELECT);
-            ui_menu_open(&g.select);
-            battle_menu_field(0x32, 0);
+            battle_menu_open_select();
         } else if (it->id == 5) {
             if (play_field(field_of(0x46))) /* the System Menu's lesson script first */
                 g.scene_then_save = true;
