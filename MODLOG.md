@@ -2,6 +2,28 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: deploy-windows
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `deploy-windows` (commit in this branch; not merged)
+- **What changed:** new `tools/deploy_windows.sh [DEST]`: builds the Windows package
+  and copies it to `DEST` (default `/mnt/c/chexa-pc-windows` = `C:\chexa-pc-windows`),
+  keeping everything already there, and adds `EBOOT.elf` from `/mnt/c/psp/chexa` or
+  `orig/` if it's missing.
+- **Why:** to get a fresh build onto the Windows side in one step without losing the
+  EBOOT, saves or config there.
+- **Real or guess or not tested:**
+  - building and copying to `/mnt/c/chexa-pc-windows`: real (ran once; it copied the
+    package and `EBOOT.elf` from `/mnt/c/psp/chexa`, and printed `C:\chexa-pc-windows`)
+  - existing files kept: real (checked with a scratch destination holding its own
+    `EBOOT.elf`, `controls.ini` and `saves/`: all left as they were)
+  - running the deployed copy on Windows: not tested
+- **How to test:** `tools/deploy_windows.sh`; it ends with "Deployed to
+  C:\chexa-pc-windows" and lists what it copied and kept.
+- **Docs updated:** `README.md`, `docs/windows.md` ("Copying it to Windows")
+- **Known gaps:** the package's own files in `DEST` (for example a `run.bat` you edited
+  there) are replaced by the new build's.
+
 ## Backfilled history (written 2026-11-28)
 
 The entries below were written afterwards from `git log` on main, the commit messages

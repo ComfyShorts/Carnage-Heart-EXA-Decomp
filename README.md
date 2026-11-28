@@ -75,7 +75,8 @@ CHEXA_DISC=/path/to/disc ctest --test-dir build/pc-m32
 
 A native Windows build (`chexa-pc.exe` with its SDL3 and FFmpeg DLLs, run by double-click
 or from PowerShell) is cross-compiled with MinGW-w64 by `tools/build_windows.sh` into
-`dist/`; see `docs/windows.md`.
+`dist/`; see `docs/windows.md`. `tools/deploy_windows.sh [DEST]` builds it and copies it to
+`C:\chexa-pc-windows` (default `/mnt/c/chexa-pc-windows`), keeping what's already there.
 
 `--disc` takes the extracted disc root (the folder holding `PSP_GAME/`) or its
 `PSP_GAME/USRDIR` folder, and serves it read-only as `disc0:`, where the game looks for
