@@ -1,0 +1,180 @@
+# How the project works
+
+A plain-language map of the project for someone new to decompilation. It links to the
+detailed docs instead of repeating them. Anything marked **(not verified)** is a
+summary that wasn't checked against the code when this page was written.
+
+## What a "non-matching decomp" is
+
+The game ships as one PSP executable, `EBOOT.BIN`: MIPS machine code. A decompilation
+turns that machine code back into readable source code.
+
+- A **matching** decomp writes C that compiles back to the exact same bytes. That
+  needs the original compiler and a lot of trial and error.
+- A **non-matching** decomp, like this one, writes C that **behaves** like the game,
+  without trying to produce the same bytes. That is enough for a PC port, and it lets
+  the code be written plainly.
+
+The repository has two separate parts:
+
+1. **The split**: `make split` cuts your own decrypted EBOOT into assembly
+   (`asm/`, `assets/`, `eboot.ld`, all gitignored), and `make check` reassembles them
+   byte-for-byte. It is a reference for reading the code, not part of the port. See
+   the README ("How the split works") and [imports.md](imports.md).
+2. **The PC port**: hand-written C that does what the game's code does, running on a
+   PC instead of a PSP. That's everything under `src/`.
+
+To learn what a game function does, we read a Ghidra export (`orig/ghidra_export.c`,
+gitignored and never copied) and describe the behaviour in our own C. Addresses in
+comments and docs are "splat" addresses; Ghidra's are 0x08804000 higher.
+
+## The repository
+
+| Path | What it is |
+|---|---|
+| `src/game/` | The game, rewritten by hand: start-up, the screens and menus, Battle Mode, the battle itself, Story Mode, saves, sound and movie players. Each file says which game functions it follows. See [src/game/README.md](../src/game/README.md) |
+| `src/platform/` | The **PC platform layer**: the PSP's system calls ("imports") rewritten on SDL3, one file per subsystem (`files.c`, `kernel.c`, `threads.c`, `input.c`, `audio.c`, `gu.c`, `ge.c`, `display.c`, `savedata.c`, `video.c`, `atrac.c`, `sas.c`, ...) |
+| `src/pc/main.c` | The program's entry point: command-line options, mounting the disc, opening the window, starting the game |
+| `tests/` | Test programs run by CTest (see "Tests" below) |
+| `tools/` | Python and shell helpers: the split, the import list, the pack format (`chexa_pack.py`), the dependency setup (`setup_pc_deps.sh`), the Windows build (`build_windows.sh`), screenshot diffs (`png_diff.py`) |
+| `docs/` | How each part works and what is still a stand-in |
+| `config/`, `include/`, `Makefile` | The split's configuration |
+| `CMakeLists.txt`, `CMakePresets.json`, `cmake/` | The port's build |
+
+Never in the repo (gitignored): `iso/`, `orig/`, `asm/`, `assets/`, `build/`, `dist/`,
+`saves/`, `.venv/`, `.deps/`, `eboot.ld`.
+
+## How the PSP system calls are rewritten on SDL3
+
+The game talks to the PSP through 299 system functions (listed in
+[imports.md](imports.md)): open a file, start a thread, draw a triangle, play audio,
+read the buttons. The port gives each of them a C function with the same name and
+arguments, in `src/platform/`, built on SDL3 and the host OS:
+
+- **Files** (`files.c`): the game's paths such as `disc0:/PSP_GAME/USRDIR/...` map to
+  the disc folder you pass with `--disc`, read-only and case-insensitive like a UMD.
+- **Threads and timing** (`kernel.c`, `threads.c`): each PSP thread is an SDL thread.
+  The PSP runs one thread at a time; here they really run in parallel, and the game's
+  own locks keep shared data safe (see the comment at the top of `kernel.c`).
+- **Graphics** (`gu.c`, `ge.c`, `display.c`): the game drew through Sony's `libgu`
+  library and the GE graphics chip. The port has its own `libgu` (`gu.c`) that builds
+  the same display lists, a software renderer that executes them (`ge.c`), and a
+  display that hands the finished 480x272 frame to SDL (`display.c`,
+  `sdl_platform.c`). See [graphics.md](graphics.md).
+- **Input** (`input.c`, `controls.c`): keyboard and gamepads stand in for the PSP's
+  buttons. See [controls.md](controls.md).
+- **Sound and video** (`audio.c`, `sas.c`, `atrac.c`, `video.c`): the PSP's audio
+  channels are SDL audio streams; the effects mixer (`sceSas`) is rewritten; music
+  (ATRAC3plus) and the movies (`sceMpeg`) are decoded by libavcodec, loaded
+  dynamically. See "Sound" in [screens.md](screens.md).
+- **Saves** (`savedata.c`): `sceUtilitySavedata*` writes folders laid out like a
+  memory stick's `PSP/SAVEDATA`. See "Save data" in [screens.md](screens.md).
+
+Every import logs its first call, and imports that are still stubs are listed at exit,
+so missing pieces show up in the log.
+
+## How the disc and EBOOT.elf are read at run time
+
+The repository contains no game data. Everything the game needs comes from your own
+copy at run time:
+
+- **The disc folder** (`--disc DIR`, for example `/mnt/c/psp/chexa` or
+  `C:\psp\chexa`): models, textures, sounds, scripts, OKE designs. The game keeps most
+  of them in a pack: an index (`chexa.idx`) and archives (`common.dat`, `voice.dat`),
+  read by `src/game/packfile.c` with its decompressor in `lz.c`. `src/game/fileio.c`
+  is the game's file layer, including "file sets" (bundles loaded in one read).
+- **The decrypted EBOOT** (`orig/EBOOT.elf`, or `--elf FILE`): some text and tables
+  live in the executable, not the pack (menu strings, help lines, part data). Instead
+  of copying them, `src/game/gamedata.c` opens your EBOOT and reads them by address
+  (`gamedata_word`, `gamedata_string`). Without it, interface text is missing.
+
+## Chip programs and the interpreter
+
+An OKE (the game's robot) is programmed with a grid of "chips". How a program is
+stored in an OKE design and how the battle runs it is documented in
+[program-format.md](program-format.md).
+
+- `src/game/okedb.h`: the layout of one OKE design (hardware and software).
+- `src/game/pgchip.c` / `pgchip.h`: the interpreter that steps through the chips each
+  battle tick, as the game's `CBattleOkePgChip` does. It asks the battle for answers
+  (is an enemy in range? is a button held?) and orders actions (move, turn, fire)
+  through a table of callbacks that the battle provides.
+- `src/game/pgchip_edit.c`, `oke_soft.c`, `oke_param.c`: the chip editor in OKE
+  Configuration (Software Setup). See "Software Setup" in [screens.md](screens.md).
+
+The planned mod (a text CLI instead of the grid) would build on this format. It
+doesn't exist yet.
+
+## How a battle is put together
+
+See [battle.md](battle.md) for the details and the list of stand-ins.
+
+- `battle_menu.c`, `team_menu.c`, `oke_menu.c`, `shop_menu.c`: the Battle Mode
+  screens that choose the OKEs, teams and map.
+- `battle_sim.c`: the simulation. Each OKE runs its chip program through `pgchip.c`;
+  the answers and actions are the game's (sensing, weapons, damage, hit boxes).
+- `oke_script.c`: each body's motion scripts (walking, turning, attacks) and the
+  physics that move the body.
+- `battle.c`: the 3D scene (terrain from `terrain.c`, OKE models from `okemodel.c`),
+  the HUD and the camera.
+- Manual control: the lesson OKE reads the pad through its Button Input chips; see
+  "Manual" in [battle.md](battle.md).
+
+**(not verified)** The header comment of `battle_sim.h` still describes firing and
+damage as stand-ins; later commits ported them, so that comment may be out of date.
+
+## How Story Mode is put together
+
+See [story.md](story.md). In short:
+
+- Story Mode is one linear list of 85 steps (`storydb.c` reads the game's table from
+  your EBOOT). `story.c` walks it the way the game's `CTutorialFlow` does: chapter
+  title cards, story scenes, lessons, missions, then the ending.
+- `scene.c` is the scene player: it runs the `.chs` scripts in `adv/` (dialogue,
+  pictures, music, voices, the lesson highlights).
+- The briefing hub (the game's `CBriefingMngr`) is the Battle Mode screens with the
+  hub's items, in `battle_menu.c`; `lesson.c` has the lesson cards. Lessons and
+  missions fight with the same battle code as Battle Mode.
+- Progress is saved as Story Data (see "Save data" in [screens.md](screens.md)).
+
+## Start-up and the frame loop
+
+`--startup` runs the game's own start-up path (`src/game/startup.c`): the entry point,
+the C runtime start-up, `main`, `CApplication::Init`, then a frame loop drawing the
+current screen through CRender (`render.c`). The first screen is the entrance
+(`entrance.c`: logo, opening movie, title, menus). See [startup.md](startup.md) and
+[screens.md](screens.md).
+
+## Tests
+
+The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
+They need the game files; without them they print SKIP and exit with 77, which CTest
+counts as skipped, not failed.
+
+```sh
+cmake --preset m32 && cmake --build --preset m32
+ctest --test-dir build/pc-m32                # all of them
+ctest --test-dir build/pc-m32 -R battle      # just the battle tests
+```
+
+Some examples: `io_disc` (the file layer), `gu_render` (renderer pixels),
+`pgchip_all_records` (every shipped OKE program steps without errors),
+`battle_presets` and the other `battle_*` tests (headless battles), `savedata_roundtrip`,
+`story_steps`, `startup_path`. Each fix should come with a test; see `AGENTS.md`.
+
+## The 32-bit build and Windows
+
+- The build is 32-bit (`-m32`) on purpose: pointers and `long` are 4 bytes, as on
+  the PSP, so the game's data structures keep their layout. `tools/setup_pc_deps.sh`
+  puts the 32-bit libraries in `.deps/` without root.
+- The Windows build is cross-compiled from Linux/WSL with MinGW-w64 by
+  `tools/build_windows.sh`, into `dist/chexa-pc-windows/` (the exe, the SDL3 and
+  FFmpeg DLLs, `run.bat`). See [windows.md](windows.md).
+- Wine runs the Windows build on Linux for quick checks, but it is not proof: Windows
+  behaviour is confirmed only by the owner on real Windows.
+
+## Other docs
+
+[startup.md](startup.md), [graphics.md](graphics.md), [screens.md](screens.md),
+[battle.md](battle.md), [story.md](story.md), [program-format.md](program-format.md),
+[controls.md](controls.md), [windows.md](windows.md), [imports.md](imports.md).
