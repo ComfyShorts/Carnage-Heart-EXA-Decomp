@@ -144,6 +144,8 @@ add_test(NAME battle_turn COMMAND chexa-battle-test --turn -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_contact COMMAND chexa-battle-test --contact -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_attacks COMMAND chexa-battle-test --attacks -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
@@ -186,7 +188,7 @@ add_test(NAME map_view COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --sk
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
 set_tests_properties(map_view PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 14: 33x33 grid.*the game called sceKernelExitGame")
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact oke_parts scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks oke_parts scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not

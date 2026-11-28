@@ -559,8 +559,13 @@ static void run_script(OkeMotion *m, float dt, float heading)
         float t = seconds(c);
         switch (c->cmd) {
         case 0x200: case 0x201: case 0x202: case 0x203: {
+            /* FUN_08848d8c .. FUN_08848fc4: 0x200 / 0x201 push along the body
+             * matrix's +0x50 row (forward) and against it, 0x202 / 0x203 along +0x30
+             * (left) and against it (right). The lesson OKE's Up (Move 2, script 1)
+             * uses 0x200 and Slide Left (Move 0, script 4) 0x202. */
             int ch = c->cmd - 0x200;
-            const float *axis = ch < 2 ? right : fwd;
+            float left[2] = {-right[0], -right[1]};
+            const float *axis = ch < 2 ? fwd : left;
             float a = (ch & 1 ? -1.0f : 1.0f) * c->value * PUSH_SCALE;
             if (t != 0.0f) {
                 m->push[ch][0] = axis[0] * a;

@@ -375,6 +375,7 @@ static void menu_start(bool story)
     memset(&g, 0, sizeof g);
     g.story = story;
     g.mission_rec = -1;
+    savedata_set_play_mode(story ? PLAY_STORY : PLAY_BATTLE); /* FUN_0889dc38(1 / 2) */
     music_menu(); /* FUN_0888d2ac, from the Battle Mode screens and the hub */
     if (story)
         build_story_menu();
@@ -613,6 +614,7 @@ void battle_menu_direct_mission(int rec)
 {
     memset(&g, 0, sizeof g); /* not menu_start: no hub, no hidden script */
     g.story = true;
+    savedata_set_play_mode(PLAY_STORY);
     g.mission_rec = rec;
     g.arena_team = 0; /* the story preset's team (savedata_story_preset) */
     build_mission_record(rec);

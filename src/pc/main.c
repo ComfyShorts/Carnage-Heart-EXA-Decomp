@@ -14,6 +14,7 @@
  *   --make-test-save [NAME]  write a Battle Data save NAME.CHE (default TESTDATA) holding
  *                     a few of the shipped preset OKEs, then go on (needs --disc)
  *   --mute            no sound output (the sound code still runs, timed by the clock)
+ *   --unlock-all      the chip editor offers every chip in Story Mode too
  *   --tone            play a 1 s 440 Hz tone through sceAudio and exit (an audio check)
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
@@ -358,6 +359,8 @@ int main(int argc, char **argv)
             test_save = i + 1 < argc && strncmp(argv[i + 1], "--", 2) ? argv[++i] : "TESTDATA";
         else if (!strcmp(argv[i], "--mute"))
             psp_audio_set_mute(true);
+        else if (!strcmp(argv[i], "--unlock-all"))
+            savedata_unlock_all = true;
         else if (!strcmp(argv[i], "--perf"))
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--skip-movie"))
@@ -429,7 +432,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] "
                     "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

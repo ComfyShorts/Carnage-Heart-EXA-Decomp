@@ -319,9 +319,14 @@ of the other screens play through `battle_menu_field` (`battle_menu.c`).
 | Scripts on other screens | Played over the screen as it opens: the System Menu (0x46), Battle (0x32), Test Program (0x33), Battle Arena (0x35), Shop (0x3C), Mission (0x34), OKE Configuration (0x1E), Select OKE Card (0x1F), Hardware (0x20; the CPU, armour and weapon lists as keys 2, 3, 4), Software (0x21) and a chip's settings by chip id, Customize (0x1E key 4), Emblems (0x22), Notes (0x23), Team Formation (0x28 on the top menu, 0x29 the team cards, 0x2A the members) | Not on screens the port lacks or doesn't reach: the replay camera (0x50), the sample programs (0x5A), the hardware keys 10 / 11 |
 | Lesson battles | Battle's script sets the lesson's record (op 0x10 flag 0x80000000); Mission plays its script and builds the battle from records 0-37; after it the record's `_succeed` (a win) or `_fail` script (`+0x3BC` .. `+0x3C8`) plays | |
 | The end of a lesson and a day | ReportEnd on every script's end; the day's last card done ends the briefing and the story goes on (`--story-step` applies earlier days with their states) | |
-| Highlights (op 0x29 / 0x2A) | The game's rectangles | Drawn as the port's pulsing cursor frame |
+| Highlights (op 0x29 / 0x2A) | The game's rectangles, drawn as `CEventScriptWnd +0x140`: a window of `parts/bf/lc_cur_wind00` (the orange frame) that op 0x29 starts at half size in the rectangle's middle and grows to the whole of it (`FUN_088b3f40`) | The grow's time (0.15 s) and the frame's border (8) |
 | Button names (0x25-0x28), the pointer (0x23 / 0x24) | Read | Not drawn |
 | The input lock (0x2D / 0x2E) | Stored at `+0x2B28` | Not enforced: the game checks it in 17 places (`FUN_0895ea0c`, `FUN_0893c16c` and others, with tables at `0x08c82038` and `0x08c815f8`) to grey out every item but the one a lesson points at |
+
+`chexa-story-test` also replays every step's scripts and lists the step that unlocks
+each chip (Story Mode offers no chip at first, `tutorial_a` the first three, all 52 by
+`tutorial_m`; Battle Mode all of them), and checks the cards' program mark (the manual
+lesson Agrios Manual, an Attack chip alone Auto, a blank program none).
 
 `chexa-story-test` checks the card table (lesson numbers to cards, titles), a card
 offered and done through the state op with its notice and tests, and day one ending

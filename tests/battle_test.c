@@ -16,6 +16,9 @@
  *          between poses) and the body doesn't jig back and forth
  * --contact the Agrios and a drone 15 units apart mustn't push each other; walking
  *          into the drone must stop at its hit boxes, not 24 units off
+ * --attacks the lesson program's Attack chip set to Attack Low, High and Far in turn:
+ *          each plays its own swing (0x24, 0x23, 0x22), Far lunges forward, not
+ *          sideways, and the swings that reach the drone hit it
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
@@ -147,12 +150,22 @@ static int manual_test(int verbose)
 
 /* The OKE Controls lesson's battle with the drone (oke[1]) put `ahead` units in front
  * of the Agrios, facing it, and the other drone out of the way. */
+/* The Attack chip's kind (b2: 0 Low, 1 High, 2 Far, 3 Auto, CSoftString 0x74 + kind)
+ * for the lesson OKE's program; -1 leaves the lesson's (3). */
+static int g_attack_kind = -1;
+
 static bool lesson_battle(Battle *b, float ahead)
 {
     memset(b, 0, sizeof *b);
     if (!load("preset/lecture/oke_l00_1.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec)) {
         printf("FAIL: the OKE Controls lesson's designs aren't in the pack\n");
         return false;
+    }
+    if (g_attack_kind >= 0) {
+        uint8_t *sw = (uint8_t *)&b->oke[0].rec + 0xFE0; /* the software block, 8 bytes a chip */
+        for (int i = 0; i < 225 + 2 * 49; i++)
+            if ((sw[8 * i] & 0x3F) == 0x23)
+                sw[8 * i + 2] = (uint8_t)g_attack_kind;
     }
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
@@ -233,6 +246,61 @@ static int melee_test(int verbose)
     if (verbose || script != 0x22)
         printf("%s drone 40.0 ahead: script 0x%02x (the lunge, 0x22, expected)\n", script == 0x22 ? "  " : "FAIL", script);
     fails += script != 0x22;
+    return fails ? -1 : 1;
+}
+
+/* The four attacks (CBattleOke::Attack FUN_08844a88): Low plays 0x24, High 0x23,
+ * Far 0x22 whatever the range; Far's 0x200 push lunges along the facing. */
+static int attacks_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    static const struct { int kind, script; float ahead; bool must_hit; const char *name; } k[] = {
+        {0, 0x24, 10.0f, true, "Attack Low"},
+        {1, 0x23, 10.0f, true, "Attack High"},
+        {2, 0x22, 18.0f, true, "Attack Far"},
+        {3, 0x24, 10.0f, true, "Auto Attack"},
+    };
+    for (int i = 0; i < 4; i++) {
+        g_attack_kind = k[i].kind;
+        bool loaded = lesson_battle(&b, k[i].ahead);
+        g_attack_kind = -1;
+        if (!loaded)
+            return -1;
+        memset(g_se, 0, sizeof g_se);
+        b.sound = count_sound;
+        Oke *a = &b.oke[0], *d = &b.oke[1];
+        float x0 = a->x, y0 = a->y, h = a->heading * 3.14159265f / 180.0f;
+        int script = -1, armed = 0, hp0 = d->hp;
+        float fwd = 0.0f, side = 0.0f, low = 1e9f, high = -1e9f;
+        b.pad_buttons = 0x2000;
+        for (float t = 0; t < 2.5f; t += DT) {
+            if (t > 0.1f)
+                b.pad_buttons = 0;
+            battle_sim_step(&b, DT);
+            if (a->motion.script >= 0x22 && a->motion.script <= 0x24 && script < 0)
+                script = a->motion.script;
+            for (int n = 0; n < OKE_ATTACKS; n++) {
+                armed |= a->seg_on[n] << n;
+                if (a->seg_on[n] && a->seg_ok[n])
+                    for (int e = 0; e < 2; e++) {
+                        low = fminf(low, a->seg[n][e][1]);
+                        high = fmaxf(high, a->seg[n][e][1]);
+                    }
+            }
+            float dx = a->x - x0, dy = a->y - y0;
+            fwd = fmaxf(fwd, dx * sinf(h) - dy * cosf(h));
+            side = fmaxf(side, fabsf(dx * cosf(h) + dy * sinf(h)));
+        }
+        bool ok = script == k[i].script && armed && g_se[0x44] > 0 && (!k[i].must_hit || (a->melee_hits > 0 && d->hp < hp0));
+        if (k[i].kind == 2)
+            ok = ok && fwd > 3.0f && side < fwd * 0.3f;
+        if (verbose || !ok)
+            printf("%s %-11s drone %4.1f ahead: script 0x%02x, segments 0x%x, %d hits, HP %d -> %d; moved %.2f forward, "
+                   "%.2f sideways; the armed blade from %.1f to %.1f high\n",
+                   ok ? "  " : "FAIL", k[i].name, k[i].ahead, script, armed, a->melee_hits, hp0, d->hp, fwd, side, low, high);
+        fails += !ok;
+    }
     return fails ? -1 : 1;
 }
 
@@ -419,6 +487,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--melee")) all = 5;
         else if (!strcmp(argv[i], "--turn")) all = 6;
         else if (!strcmp(argv[i], "--contact")) all = 7;
+        else if (!strcmp(argv[i], "--attacks")) all = 8;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
         else {
@@ -437,9 +506,12 @@ int main(int argc, char **argv)
     }
     gamedata_open(elf);
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 7) {
-        int r = all == 4 ? manual_test(verbose) : all == 5 ? melee_test(verbose) : all == 6 ? turn_test(verbose)
-                                                                                           : contact_test(verbose);
+    if (all >= 4 && all <= 8) {
+        int r = all == 4   ? manual_test(verbose)
+                : all == 5 ? melee_test(verbose)
+                : all == 6 ? turn_test(verbose)
+                : all == 7 ? contact_test(verbose)
+                           : attacks_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 3) {

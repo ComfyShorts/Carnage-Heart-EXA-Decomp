@@ -284,6 +284,7 @@ static struct {
     Picture *page;                      /* +0x120: parts/bf/sd_page0.gim */
     char notice[LINE_MAX];
     int rect[4];        /* op 0x29: a lesson's highlight (x, y, w, h), w 0 none */
+    float rect_t;       /* seconds since it was set (its grow-in) */
     int review;         /* +0x90: 1 while a done lesson is taken again (local 10) */
     char id[0x41];      /* the script's name, for ReportEnd */
     char voice[0x41];   /* the page's voice (op 0xE), for the backlog */
@@ -875,8 +876,10 @@ static void run_commands(void)
             int r[4];
             for (int i = 0; i < 4; i++)
                 r[i] = next_int();
-            if (taking())
+            if (taking()) {
                 memcpy(w.rect, r, sizeof r);
+                w.rect_t = 0.0f;
+            }
             break;
         }
         case 0x2A:
@@ -937,6 +940,7 @@ int scene_update(float dt)
     if (!w.active)
         return 0;
     w.t += dt;
+    w.rect_t += dt;
     switch (w.state) {
     case ST_WAIT:
         if (w.wait > 0 && !skipping())
@@ -1101,8 +1105,19 @@ void scene_draw(void)
     if (!w.active)
         return;
     pic_draw(&w.bg);
-    if (w.rect[2] > 0 && w.rect[3] > 0) /* the port's pulsing frame for the game's highlight */
-        ui_frame(ui_part(PART_BF_CUR0), w.rect[0], w.rect[1], w.rect[2], w.rect[3], 6, ui_pulse(w.t));
+    if (w.rect[2] > 0 && w.rect[3] > 0) {
+        /* CEventScriptWnd +0x140, a window of parts/bf/lc_cur_wind00 (the orange
+         * frame): op 0x29 places it at half size in the rectangle's middle and grows
+         * it to the whole rectangle (FUN_088b3f40). The grow's time and the frame's
+         * border width are the port's. */
+        static Picture *frame;
+        if (!frame)
+            frame = picture_load("parts/bf/lc_cur_wind00.gim");
+        float k = SDL_min(1.0f, w.rect_t / 0.15f), f = 0.5f + 0.5f * k;
+        int rw = (int)(w.rect[2] * f), rh = (int)(w.rect[3] * f);
+        int rx = w.rect[0] + (w.rect[2] - rw) / 2, ry = w.rect[1] + (w.rect[3] - rh) / 2;
+        ui_frame(frame ? frame : ui_part(PART_BF_CUR0), rx, ry, rw, rh, 8, 1.0f);
+    }
     for (int i = PORTRAITS - 1; i >= 0; i--)
         pic_draw(&w.chara[i]);
     if (w.state != ST_HIDDEN) {
