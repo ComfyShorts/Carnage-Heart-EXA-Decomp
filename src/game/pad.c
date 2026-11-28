@@ -9,6 +9,7 @@
 #define REPEAT_RATE 6   /* then one repeat every this many */
 
 static uint32_t g_now, g_prev, g_repeat;
+static uint8_t g_lx = 0x80, g_ly = 0x80; /* DAT_08cd2f6c / 6d: before the dead zone */
 static int g_held_frames;
 
 void pad_update(int frames)
@@ -18,6 +19,10 @@ void pad_update(int frames)
         return;
     g_prev = g_now;
     g_now = d.buttons;
+    g_lx = d.lx;
+    g_ly = d.ly;
+    if (d.buttons & 0x20000) /* HOLD: the stick reads centred */
+        g_lx = g_ly = 0x80;
     g_repeat = g_now & ~g_prev;
     if (g_now && g_now == g_prev) {
         int before = g_held_frames;
@@ -29,6 +34,17 @@ void pad_update(int frames)
     } else {
         g_held_frames = 0;
     }
+}
+
+uint32_t pad_buttons(void)
+{
+    return g_now;
+}
+
+void pad_stick(uint8_t *lx, uint8_t *ly)
+{
+    *lx = g_lx;
+    *ly = g_ly;
 }
 
 int pad_held(uint32_t mask)

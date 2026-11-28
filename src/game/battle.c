@@ -68,7 +68,9 @@ static struct {
     int map;    /* the loaded land/mapNN, -1 none */
     Terrain *land;
     Gmo *sky;
+    Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
     OkeModel *body[MAX_OKES];
+    float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3];
     bool cam_valid;
 } g_scene;
@@ -81,6 +83,7 @@ static int hw_word(const OkeDataBase *rec, int off)
 }
 
 #define SKY_TABLE 0x00476598u /* 25 pointers, 0x08c7a598 */
+#define DISTANT_TABLE 0x00476D58u /* 25 x 3 pointers, 0x08c7ad58 */
 #define SKY_MAPS 25
 
 const char *battle_sky_path(int map)
@@ -110,6 +113,16 @@ static void scene_load(void)
         g_scene.land = terrain_load(map);
         const char *sky = battle_sky_path(map); /* the game's table: not every map has one */
         g_scene.sky = sky ? gmo_load(sky) : NULL;
+        /* FUN_088c37fc loads the map's three distant models from FUN_088c3c68's table
+         * (0x08c7ad58: 12 bytes a map, an empty slot is 0). */
+        for (int k = 0; k < 3; k++) {
+            gmo_free(g_scene.distant[k]);
+            g_scene.distant[k] = NULL;
+            uint32_t p = map >= 0 && map < SKY_MAPS ? gamedata_word(DISTANT_TABLE + 12u * (uint32_t)map + 4u * (uint32_t)k, 0) : 0;
+            const char *path = p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
+            if (path)
+                g_scene.distant[k] = gmo_load(path);
+        }
         g_scene.map = map;
     }
     for (int i = 0; i < MAX_OKES; i++) {
@@ -120,6 +133,8 @@ static void scene_load(void)
             g_scene.body[i] = okemodel_load(hw_word(rec, OKE_HW_BODY), hw_word(rec, OKE_HW_PAINT));
         }
     }
+    for (int i = 0; i < g_b.count; i++)
+        g_scene.top[i] = oke_body_height(g_b.oke[i].motion.s);
     g_scene.cam_valid = false;
 }
 
@@ -135,9 +150,12 @@ static struct {
     bool exit_request;
     int watch;        /* the OKE the camera and the HUD follow (Battle.oke index) */
     const char *label[MAX_OKES];
+    bool direct;      /* --mission: straight into one battle */
 } g;
 
-#define START_BANNER 1.5f /* seconds of BATTLE START before the fight */
+/* CBattleScene +0xd4b70 (set in FUN_08868e24, run down in FUN_08864c64): the fight
+ * starts 1.2 s after the battle screen opens (FUN_0885fc94). */
+#define START_BANNER 1.2f
 
 static void enter(Screen s)
 {
@@ -155,6 +173,8 @@ static int battle_team_count(int side)
 
 /* From the choices made on the Battle Mode screens (battle_menu.c). */
 static void battle_sound(void *user, int se, float x, float y);
+
+static void build_hints(const Oke *o);
 
 static bool start_battle(void)
 {
@@ -190,7 +210,13 @@ static bool start_battle(void)
     /* FUN_088754d8: a battle that names its own track plays it (FUN_08b34e88);
      * Battle Mode's don't, so the battle list (FUN_0888dfb0) */
     music_battle();
-    g.watch = 0; /* your leader */
+    g.watch = 0; /* your leader, or the OKE you control */
+    for (int i = 0; i < g_b.count; i++)
+        if (g_b.oke[i].manual && g_b.oke[i].side == 0) {
+            g.watch = i;
+            break;
+        }
+    build_hints(&g_b.oke[g.watch]);
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
     if (perf_t0)
@@ -294,16 +320,29 @@ static void draw_oke3d(int i)
     okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
-/* Stand-in for CBattleSceneCamera: follows the watched OKE from behind and above,
- * eased. */
+/* CBattleSceneCamera's pursue view (UpdateViewPursue, FUN_0886e1b4 area) takes a
+ * per-body entry of 0x08c7911c (16 bytes by body id: 0, a distance, a height and a
+ * look height; Agrios 12, 8, 3.5). The port follows from that distance and height
+ * behind the watched OKE, looking at the look height 20 ahead, eased. The real
+ * view's spherical easing, collision with the field and the pad-driven modes
+ * aren't ported. */
+#define CAMERA_TABLE 0x0047511Cu
+
+static float ed_float(uint32_t addr, float fallback);
+
 static void update_camera(float dt)
 {
     const Oke *o = &g_b.oke[g.watch];
     float p[3];
     world_pos(o->x, o->y, p);
+    int body = hw_word(&o->rec, OKE_HW_BODY);
+    uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
+    float dist = ed_float(e + 4, 12.0f), height = ed_float(e + 8, 8.0f), look = ed_float(e + 12, 3.5f);
+    if (dist <= 0.0f)
+        dist = 12.0f;
     float h = o->heading * DEG, fx = sinf(h), fz = -cosf(h);
-    float eye[3] = {p[0] - fx * 34.0f, p[1] + 16.0f, p[2] - fz * 34.0f};
-    float at[3] = {p[0] + fx * 30.0f, p[1] + 4.0f, p[2] + fz * 30.0f};
+    float eye[3] = {p[0] - fx * dist, p[1] + height, p[2] - fz * dist};
+    float at[3] = {p[0] + fx * 20.0f, p[1] + look, p[2] + fz * 20.0f};
     if (g_scene.land) {
         float ground = terrain_height(g_scene.land, eye[0], eye[2]) + 4.0f;
         if (eye[1] < ground)
@@ -361,7 +400,7 @@ static void draw_scene3d(void)
     sceGuViewport(2048, 2048, 480, 272);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
-    sceGumPerspective(55.0f, 480.0f / 272.0f, 1.0f, 2000.0f);
+    sceGumPerspective(55.0f, 480.0f / 272.0f, 1.0f, 4000.0f);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
     ScePspFVector3 eye = {g_scene.cam_eye[0], g_scene.cam_eye[1], g_scene.cam_eye[2]};
@@ -384,6 +423,12 @@ static void draw_scene3d(void)
     sceGuEnable(GU_DEPTH_TEST);
     sceGuDepthMask(0);
     sceGuDepthFunc(7);
+    for (int k = 0; k < 3; k++)
+        if (g_scene.distant[k]) { /* placed at the field's centre (assumed; the draw isn't read) */
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            gmo_draw(g_scene.distant[k]);
+        }
     terrain_draw(g_scene.land);
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
@@ -529,6 +574,245 @@ static void draw_friends(const Oke *me)
     }
 }
 
+static uint8_t ed_byte(uint32_t addr, uint8_t fallback)
+{
+    if (!gamedata_available())
+        return fallback;
+    return (uint8_t)(gamedata_word(addr & ~3u, 0) >> (8 * (addr & 3)));
+}
+
+/* CIndicatorTime (FUN_08911010; init FUN_08911080, draw FUN_089113e8): the time left
+ * in tenths, (int)(limit x 10) - (int)(elapsed x 10) (FUN_08915a50), in bs_tnum0's
+ * 17 x 10 digits cut by the table at 0x08bf47a8 (u, v, w, h; entry 10 is the dot).
+ * As many digit places as the limit's whole seconds have, right-aligned, leading
+ * zeros left blank; then the dot, the tenths and bs_sec0's "S". Centred in window 0. */
+#define TIME_CELLS 0x003F07A8u /* 0x08bf47a8 */
+
+static void draw_time(void)
+{
+    Picture *digits = pic("parts/bs/bs_tnum0.gim"), *sec = pic("parts/bs/bs_sec0.gim");
+    if (!digits)
+        return;
+    int limit = (int)(battle_time_limit(&g_b) * 10.0f);
+    if (limit < 1)
+        return;
+    int tenths = limit - (int)(g_b.time * 10.0f);
+    if (tenths < 0)
+        tenths = 0;
+    int places = 0;
+    for (int v = limit / 10; v > 0; v /= 10)
+        places++;
+    if (places < 1)
+        places = 1;
+    int cw = ed_byte(TIME_CELLS + 2, 17), ch = ed_byte(TIME_CELLS + 3, 10);
+    int dot_w = ed_byte(TIME_CELLS + 40 + 2, 17);
+    HudRect w = hud_window(0);
+    int x = w.x + (w.w - ((places + 2) * cw + dot_w + 2)) / 2, y = w.y + (w.h - ch) / 2;
+    draw_hud_window(0);
+    int whole = tenths / 10, digit[12];
+    for (int i = 0; i < places && i < 12; i++, whole /= 10)
+        digit[i] = whole % 10;
+    bool shown = false;
+    for (int i = places - 1; i >= 0; i--, x += cw) {
+        if (i > 0 && !shown && digit[i] == 0)
+            continue;
+        shown = true;
+        int u = ed_byte(TIME_CELLS + 4u * (uint32_t)digit[i], (uint8_t)(17 * digit[i]));
+        int v = ed_byte(TIME_CELLS + 4u * (uint32_t)digit[i] + 1, 0);
+        picture_draw_rect(digits, x, y, 0, u, v, cw, ch, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+    int t = tenths % 10;
+    picture_draw_rect(digits, x + dot_w, y, 0, ed_byte(TIME_CELLS + 4u * (uint32_t)t, (uint8_t)(17 * t)),
+                      ed_byte(TIME_CELLS + 4u * (uint32_t)t + 1, 0), cw, ch, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    picture_draw_rect(digits, x, y, 0, ed_byte(TIME_CELLS + 40, 0xAA), ed_byte(TIME_CELLS + 41, 0), dot_w,
+                      ed_byte(TIME_CELLS + 43, 10), BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    if (sec)
+        picture_draw(sec, x + dot_w + cw + 2, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+/* CIndicatorStartSignal (FUN_0890f18c; init FUN_0890f1d4, update FUN_0890f2f4, draw
+ * FUN_0890f650). While the scene counts down its 1.2 s, a white pie at (240.5, 77.5)
+ * of radius 10 shrinks clockwise from the top (64 steps for the whole countdown,
+ * FUN_0890fd68) inside the bs_start_t ring at (229, 66) (FUN_0890fb9c), under
+ * bs_start at (176, 32) (FUN_0890f6fc). When it reaches 0 the start sound (10) plays
+ * (FUN_0890ffd4) and for 0.3 s (0x08bf4344) the banner grows to 1 + 16 (0x08bf4334)
+ * times its size around its centre on a sine ease (FUN_08b7dbc8) while it and the
+ * ring fade on 1 + e^-4 - e^(-4t/T). Then it's gone. */
+#define START_FADE 0x003F0344u /* 0x08bf4344 */
+#define START_GROW 0x003F0334u /* 0x08bf4334 */
+
+static float ed_float(uint32_t addr, float fallback)
+{
+    uint32_t w = gamedata_word(addr, 0);
+    float f;
+    if (!gamedata_available())
+        return fallback;
+    memcpy(&f, &w, sizeof f);
+    return f;
+}
+
+static void draw_start_signal(void)
+{
+    float T = ed_float(START_FADE, 0.3f), grow_to = ed_float(START_GROW, 16.0f);
+    float after = g.t - START_BANNER;
+    if (after >= T)
+        return;
+    float alpha = 1.0f, grow = 0.0f;
+    if (after > 0.0f) {
+        alpha = 1.0f - (expf(-4.0f) + 1.0f - expf(-4.0f * after / T));
+        grow = (sinf(after / T * 3.14159265f - 1.5707964f) + 1.0f) * 0.5f * grow_to;
+    }
+    uint32_t a = (uint32_t)(SDL_clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24 | 0xFFFFFF;
+    float left = START_BANNER - g.t;
+    int n = left >= START_BANNER ? 64 : (int)(left * 64.0f / START_BANNER + 0.5f);
+    if (n >= 1) {
+        struct { float x, y, z; } *v = sceGuGetMemory((n + 3) * (int)sizeof *v);
+        if (v) {
+            v[0].x = 240.5f, v[0].y = 77.5f, v[0].z = 0;
+            for (int i = 0; i <= n; i++) {
+                float t = (float)i * 6.2831855f / 64.0f;
+                v[i + 1].x = sinf(t) * 10.0f + 240.5f, v[i + 1].y = 77.5f - cosf(t) * 10.0f, v[i + 1].z = 0;
+            }
+            v[n + 2] = v[0];
+            sceGuDisable(GU_TEXTURE_2D);
+            sceGuColor(0xFFFFFFFF);
+            sceGuDrawArray(GU_TRIANGLE_FAN, GU_VERTEX_32BITF | GU_TRANSFORM_2D, n + 3, NULL, v);
+        }
+    }
+    Picture *ring = pic("parts/bs/bs_start_t.gim"), *banner = pic("parts/bs/bs_start.gim");
+    if (ring)
+        picture_draw(ring, 229, 66, 0, BLEND_ALPHA, a, 0, 0);
+    if (!banner)
+        return;
+    if (alpha < 1.0f) {
+        int w = picture_width(banner), h = picture_height(banner);
+        int gw = (int)((float)w * grow + 0.5f), gh = (int)((float)h * grow + 0.5f);
+        picture_draw_ex(banner, 176 - gw / 2, 32 - gh / 2, 0, w + gw, h + gh, 0, 0, w, h, BLEND_ALPHA, a, 0, 0, 0,
+                        0);
+    } else
+        picture_draw(banner, 176, 32, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+/* CIndicatorMarker (FUN_089048b0; draw FUN_089056a0): a badge over every other OKE
+ * on screen, 1.5 above its position. Team colours are bs_mark1's palettes (1 for an
+ * even team, FUN_0890552c; red for the opponent, blue for yours), each with a
+ * one-pixel black shadow (FUN_08904cd0: 13 x 15 at -7, -23), and the member's number
+ * from bs_font0 (FUN_08904e68: 7 x 5 at -4, -18, cut at u = 0x08bf2c2c[member],
+ * v = 10). The watched OKE's lock target is drawn last with bs_mark0. The marker's
+ * range check (the watched OKE's +0x9f8c) and the ring at the target's feet aren't
+ * ported. */
+#define MARKER_DIGIT_U 0x003EEC2Cu /* 0x08bf2c2c */
+
+static void draw_marker(const Oke *o, Picture *badge)
+{
+    float p[3], sx, sy;
+    world_pos(o->x, o->y, p);
+    p[1] += g_scene.top[o->index] + 1.5f;
+    if (!badge || !project(p, &sx, &sy) || sx < -16 || sx > 496 || sy < 0 || sy > 300)
+        return;
+    int x = (int)sx, y = (int)sy;
+    picture_set_palette(badge, (o->side & 1) == 0);
+    picture_draw_ex(badge, x - 6, y - 22, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFF000000, 0, 0, 0, 0);
+    picture_draw_ex(badge, x - 7, y - 23, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_set_palette(badge, -1);
+    Picture *font = pic("parts/bs/bs_font0.gim");
+    int m = SDL_clamp(o->member, 0, 2);
+    int u = (int16_t)ed_short(MARKER_DIGIT_U + 2u * (uint32_t)m, (int16_t)(8 + 8 * m));
+    if (font)
+        picture_draw_ex(font, x - 4, y - 18, 0, 7, 5, u, 10, 7, 5, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+static void draw_markers(const Oke *me)
+{
+    Picture *badge = pic("parts/bs/bs_mark1.gim"), *locked = pic("parts/bs/bs_mark0.gim");
+    const Oke *target = me->target >= 0 && me->target < g_b.count && me->locked ? &g_b.oke[me->target] : NULL;
+    for (int pass = 0; pass < 2; pass++) /* the opponents first, then team-mates */
+        for (int i = 0; i < g_b.count; i++) {
+            const Oke *o = &g_b.oke[i];
+            if (i != g.watch && o != target && o->hp > 0 && (o->side == me->side) == (pass == 1))
+                draw_marker(o, badge);
+        }
+    if (target && target->hp > 0)
+        draw_marker(target, locked);
+}
+
+/* On-screen button hints for a manual OKE (the port's; the game has none): what each
+ * button does in its program, read from the main program's Button Assignment chips
+ * and the action chip their branch leads to. */
+static char g_hint[2][96];
+
+static const char *action_name(const PgChipCommand *c)
+{
+    static const char *const k_move[8] = {"Slide left", "Slide right", "Forward", "Back", "Fwd-left",
+                                          "Fwd-right", "Back-left", "Back-right"};
+    switch (pgchip_type(c)) {
+    case 0x1D: return "Stop";
+    case 0x1E: return k_move[c->b[2] & 7];
+    case 0x1F: return c->b[2] ? "Turn right" : "Turn left";
+    case 0x20: return "Jump";
+    case 0x21: return "Dash";
+    case 0x22: return "Quick turn";
+    case 0x23: return "Attack";
+    case 0x24: return "Defend";
+    case 0x26: case 0x29: case 0x2B: return "Fire";
+    default: return pgchip_type_name(pgchip_type(c));
+    }
+}
+
+static void build_hints(const Oke *o)
+{
+    g_hint[0][0] = g_hint[1][0] = 0;
+    const PgChipProgram *main_prog = &o->vm.prog[0];
+    if (!o->manual || !main_prog->chips || main_prog->width <= 0)
+        return;
+    static const char *const k_btn[10] = {"Up", "Down", "Right", "Left", "O", "X", "/\\", "[]", "L", "R"};
+    char line[192] = "";
+    int n = main_prog->width * main_prog->width;
+    for (int i = 0; i < n; i++) {
+        const PgChipCommand *c = &main_prog->chips[i];
+        if (pgchip_type(c) != 0x1B || !pgchip_active(c))
+            continue;
+        PgChipProgram walk = *main_prog;
+        walk.current = i;
+        pgchip_advance(&walk, (unsigned)pgchip_branch(c));
+        const PgChipCommand *a = &main_prog->chips[walk.current];
+        for (int k = 0; k < 4 && (pgchip_type(a) <= 1 || !pgchip_active(a)); k++) { /* through NOPs */
+            pgchip_advance(&walk, (unsigned)pgchip_exit(a));
+            a = &main_prog->chips[walk.current];
+        }
+        if (pgchip_type(a) < 0x1D || pgchip_type(a) > 0x34)
+            continue;
+        int bits = (c->b[2] | c->b[3] << 8) & 0x3FF;
+        char item[48] = "";
+        for (int b = 0; b < 10; b++)
+            if (bits & (1 << b))
+                snprintf(item + strlen(item), sizeof item - strlen(item), "%s%s", item[0] ? "+" : "", k_btn[b]);
+        snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s %s", line[0] ? "  " : "", item,
+                 action_name(a));
+    }
+    /* split at a gap near the middle */
+    size_t len = strlen(line), cut = len;
+    if (len > 60)
+        for (size_t k = len / 2; k < len; k++)
+            if (line[k] == ' ' && line[k + 1] == ' ') {
+                cut = k;
+                break;
+            }
+    snprintf(g_hint[0], sizeof g_hint[0], "%.*s", (int)cut, line);
+    snprintf(g_hint[1], sizeof g_hint[1], "%s", cut < len ? line + cut + 2 : "");
+}
+
+static void draw_hints(void)
+{
+    if (!g_hint[0][0])
+        return;
+    TextStyle st = text_style(0, 5, 10, 10, 0, 4, 0xFFE0E0E0, 0);
+    int rows = g_hint[1][0] ? 2 : 1;
+    fill_rect(0, 196 - rows * 12, 300, rows * 12 + 2, 0x80000000);
+    for (int r = 0; r < rows; r++)
+        text_draw(g_hint[r], &st, 4, 197 - (rows - r) * 12, 0, NULL, NULL);
+}
+
 static void draw_hud(void)
 {
     const Oke *me = &g_b.oke[g.watch];
@@ -538,6 +822,9 @@ static void draw_hud(void)
     draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
     draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
     draw_friends(me);
+    draw_markers(me);
+    draw_time();
+    draw_hints();
     /* Radar window (3) with the game's radar frame and a marker per OKE, centred on
      * the watched one. Their placement, scale and colours are stand-ins:
      * CIndicatorRadar (FUN_08909a98) isn't read yet. */
@@ -574,14 +861,14 @@ static void draw_hud(void)
     const BattleSetup *set = battle_menu_setup();
     int foe = me->side ^ 1;
     text(g.label[g.watch] ? g.label[g.watch] : "", 6, 6, me->side == 0 ? 0xFFFFC080 : 0xFF8080FF);
-    text_right(set->team_label[foe], 474, 6, foe == 0 ? 0xFFFFC080 : 0xFF8080FF);
+    text_right(set->team_label[foe], 474, 22, foe == 0 ? 0xFFFFC080 : 0xFF8080FF);
     char line[24];
     if (set->count[foe] > 1)
         snprintf(line, sizeof line, "%d/%d  %d%%", battle_team_alive(&g_b, foe), set->count[foe],
                  battle_team_percent(&g_b, foe));
     else
         snprintf(line, sizeof line, "%d%%", battle_team_percent(&g_b, foe));
-    text_right(line, 474, 22, 0xFFFFFFFF);
+    text_right(line, 474, 38, 0xFFFFFFFF);
 }
 
 static void draw_battle(void)
@@ -589,15 +876,8 @@ static void draw_battle(void)
     update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
     draw_scene3d();
     draw_hud();
-    char t[16];
-    float left = battle_time_limit(&g_b) - g_b.time;
-    snprintf(t, sizeof t, "%3d", left > 0 ? (int)ceilf(left) : 0);
-    text_centered(t, 240, 8, 0xFFFFFFFF);
-
-    if (g.screen == SCR_BATTLE && g.t < START_BANNER) {
-        Picture *p = pic("parts/bs/bs_start.gim");
-        picture_draw(p, 240 - picture_width(p) / 2, 120, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-    }
+    if (g.screen == SCR_BATTLE)
+        draw_start_signal();
     if (g.screen == SCR_RESULT) {
         static const char *k_names[3] = {"parts/bs/rs_vict0.gim", "parts/bs/rs_lose0.gim",
                                          "parts/bs/rs_drow0.gim"};
@@ -626,7 +906,7 @@ static void battle_draw(void *ctx)
 
 int g_battle_forced_result = -1;
 
-static void mode_start(bool story)
+static void mode_start(bool story, bool menu)
 {
     memset(&g, 0, sizeof g);
     g_scene.map = -1;
@@ -638,15 +918,30 @@ static void mode_start(bool story)
         SDL_Log("[battle] OpenFileSet(\"battlescene\") failed: no HUD art");
     render_add_node(render_instance(), 2, battle_draw, &g);
     g.node_added = true;
-    if (story)
+    if (!menu)
+        ; /* the caller sets up the screens (--mission) */
+    else if (story)
         battle_menu_start_story();
     else
         battle_menu_start();
     enter(SCR_MENU);
 }
 
-void battle_mode_start(void) { mode_start(false); }
-void battle_mode_start_story(void) { mode_start(true); }
+void battle_mode_start(void) { mode_start(false, true); }
+
+int g_battle_mission = -1;
+
+void battle_mode_start_mission(int rec)
+{
+    mode_start(true, false);
+    g.direct = true;
+    battle_menu_direct_mission(rec);
+    if (start_battle())
+        enter(SCR_BATTLE);
+    else
+        g.exit_request = true;
+}
+void battle_mode_start_story(void) { mode_start(true, true); }
 
 int battle_mode_update(float dt)
 {
@@ -676,7 +971,7 @@ int battle_mode_update(float dt)
     case SCR_BATTLE:
         /* The watched OKE: L and R step through every OKE on the field (the port's
          * buttons; CBattleSceneCamera's own switching isn't read yet). */
-        if (pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) && g_b.count > 1) {
+        if (g_b.manual_count == 0 && pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) && g_b.count > 1) {
             int d = pad_pressed(PSP_CTRL_RTRIGGER) ? 1 : g_b.count - 1;
             g.watch = (g.watch + d) % g_b.count;
             g_scene.cam_valid = false;
@@ -689,7 +984,11 @@ int battle_mode_update(float dt)
             enter(SCR_RESULT);
             break;
         }
+        if (g.t >= START_BANNER && g.t - dt < START_BANNER)
+            sound_se(SE_START, 1.0f); /* FUN_0890ffd4(10) as the signal goes */
         if (g.t >= START_BANNER) {
+            g_b.pad_buttons = pad_buttons();
+            pad_stick(&g_b.pad_lx, &g_b.pad_ly);
             battle_sim_step(&g_b, dt);
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};
@@ -704,6 +1003,10 @@ int battle_mode_update(float dt)
         if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
             sound_se(SE_DECIDE, 1.0f);
             sound_bank_close(SE_BANK_BATTLE);
+            if (g.direct) { /* --mission: back to the title */
+                g.exit_request = true;
+                break;
+            }
             battle_menu_battle_over(g_b.result);
             battle_menu_resume();
             enter(SCR_MENU);

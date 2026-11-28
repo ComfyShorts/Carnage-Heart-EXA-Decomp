@@ -8,6 +8,7 @@
 
 #include "gamedata.h"
 #include "psp_shim.h"
+#include "team_trade.h"
 
 #define DEG (3.14159265f / 180.0f)
 
@@ -215,20 +216,56 @@ static int t_action_finished(PgChipTarget *t, int category)
     return O(t)->act == ACT_NONE && O(t)->firing < 0;
 }
 static int t_fire_finished(PgChipTarget *t) { return O(t)->firing < 0 && O(t)->fire_left <= 0.0f; }
+/* FUN_0884cee8 categories 1 and 2: is the playing script a movement (walks, quick
+ * moves) or a turn? Without scripts, the stand-in action kind. */
+static bool action_in(const Oke *o, int category)
+{
+    if (!o->motion.s)
+        return category == 1 ? o->act == ACT_MOVE : o->act == ACT_TURN;
+    int sc = o->down_left > 0.0f ? 0x5b : o->motion.script; /* FUN_0883eff4 */
+    if (category == 1)
+        return (sc >= 1 && sc <= 4) || (sc >= 7 && sc <= 10) || (sc >= 0x18 && sc <= 0x1f);
+    return sc == 5 || sc == 6 || sc == 0x20 || sc == 0x21;
+}
+
+static void halt(Oke *o)
+{
+    o->act = ACT_NONE;
+    o->scripted = false;
+    oke_motion_stop(&o->motion); /* SetScript(0) */
+    o->vx = o->vy = o->turn_rate = 0.0f;
+}
+
+/* CBattleOke Halt Action (FUN_08844278): 0 stops everything, the weapons too; 1 stops
+ * a movement and 2 a turn, each only if that is what's playing (so a program can
+ * let go of one button without stopping what another started); 3 stops firing. */
 static int t_halt_action(PgChipTarget *t, int category)
 {
-    (void)category;
-    O(t)->act = ACT_NONE;
-    O(t)->scripted = false;
-    oke_motion_stop(&O(t)->motion);
-    O(t)->vx = O(t)->vy = O(t)->turn_rate = 0.0f;
+    Oke *o = O(t);
+    switch (category) {
+    case 0:
+        REFUSE_IF_REACTING(t);
+        halt(o);
+        o->firing = -1;
+        o->burst_left = 0;
+        break;
+    case 1:
+    case 2:
+        if (action_in(o, category))
+            halt(o);
+        break;
+    case 3:
+        o->firing = -1;
+        o->burst_left = 0;
+        break;
+    }
     return 0;
 }
 
-/* Move directions in the order of the game's action names (EBOOT strings at
- * 0x003ed040): forward, backward, right, left, forward right, forward left, back
- * right, back left. */
-static const float k_dir_angle[8] = {0.0f, 180.0f, 90.0f, -90.0f, 45.0f, -45.0f, 135.0f, -135.0f};
+/* Move's direction codes as the lesson OKE uses them (preset/lecture/oke_l00_1.bin:
+ * Up 2, Down 3, L 0, R 1): 0 left, 1 right, 2 forward, 3 back, then the diagonals in
+ * the order of their scripts in 0x08bd2414 (assumed). */
+static const float k_dir_angle[8] = {-90.0f, 90.0f, 0.0f, 180.0f, -45.0f, 45.0f, -135.0f, 135.0f};
 
 static void set_velocity(Oke *o, int dir, float speed)
 {
@@ -240,6 +277,17 @@ static void set_velocity(Oke *o, int dir, float speed)
 /* CBattleOke's Move / Rotate (FUN_08844450 / FUN_088445b0): start the motion
  * script; the observer (FUN_0883aaec, at +0xb430) watches for `amount - 0.5`. */
 static const int k_move_script[8] = {4, 3, 1, 2, 8, 7, 10, 9}; /* 0x08bd2414 */
+
+/* CBattleOke::SetScript (FUN_0883ed94 -> FUN_088433cc): asking for the script that is
+ * already playing, and not finished, leaves it playing; a held button that repeats
+ * a Move every pass keeps walking instead of starting the step over. */
+static void set_script(Oke *o, int script)
+{
+    if (o->motion.script == script && oke_motion_busy(&o->motion))
+        return;
+    o->motion.script = -1; /* a finished one starts over */
+    oke_motion_start(&o->motion, script);
+}
 
 static void observe(Oke *o, ActKind k, int amount, float fallback)
 {
@@ -260,7 +308,7 @@ static int t_move(PgChipTarget *t, int dir, int amount)
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
-        oke_motion_start(&o->motion, k_move_script[dir & 7]);
+        set_script(o, k_move_script[dir & 7]);
         observe(o, ACT_MOVE, amount, 40.0f);
         return 0;
     }
@@ -275,12 +323,12 @@ static int t_rotate(PgChipTarget *t, int dir, int amount)
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
-        oke_motion_start(&o->motion, dir ? 5 : 6); /* 0 clockwise: script 6 (0x204) */
+        set_script(o, dir ? 5 : 6); /* 1 turns right (the lesson OKE's Right button) */
         observe(o, ACT_TURN, amount, 45.0f);
         return 0;
     }
     float deg = amount > 0 ? (float)amount : 45.0f;
-    o->turn_rate = dir ? -TURN_SPEED : TURN_SPEED; /* 0 clockwise, 1 counter-clockwise */
+    o->turn_rate = dir ? TURN_SPEED : -TURN_SPEED; /* 0 left (script 6), 1 right (script 5) */
     start_action(o, ACT_TURN, deg / TURN_SPEED);
     return 0;
 }
@@ -304,7 +352,7 @@ static bool start_quick(Oke *o, int script, ActKind k)
 {
     if (!o->motion.s || o->motion.s->count[script] == 0)
         return false;
-    oke_motion_start(&o->motion, script);
+    set_script(o, script);
     observe(o, k, 0, 1e9f);
     return true;
 }
@@ -932,7 +980,7 @@ static int t_judge_action(PgChipTarget *t, int b2)
         return o->act == ACT_TURN && (b2 == 5) == (o->turn_rate > 0);
     if (b2 == 8 || o->act != ACT_MOVE)
         return 0;
-    static const int k_dir_for[11] = {-1, 0, 1, 2, 3, -1, -1, 4, 5, 6, 7};
+    static const int k_dir_for[11] = {-1, 2, 3, 1, 0, -1, -1, 5, 4, 7, 6}; /* k_move_script inverted */
     if (b2 > 10 || k_dir_for[b2] < 0)
         return 0;
     float h = atan2f(o->vx, -o->vy) / DEG - o->heading;
@@ -996,12 +1044,77 @@ static int t_zero5(PgChipTarget *t, int a, int b, int c, int d, int e)
     (void)t; (void)a; (void)b; (void)c; (void)d; (void)e;
     return 0;
 }
+/* ---- the manual chips ---- */
+
+/* Button Input (FUN_08848044): the pad's buttons without SELECT, START, HOME and HOLD
+ * (mask 0xfffcfff6), latched into +0xb504. Without waiting it always latches; waiting,
+ * only once the buttons differ from the last latched state. An OKE without the pad
+ * reads no buttons. */
+#define BUTTON_INPUT_MASK 0xFFFCFFF6u
+
 static int t_button_input(PgChipTarget *t, int wait, int *pressed)
 {
-    (void)t; (void)wait;
-    if (pressed)
+    Oke *o = O(t);
+    uint32_t now = o->manual ? o->battle->pad_buttons & BUTTON_INPUT_MASK : 0;
+    if (!wait || now != o->btn_cur) { /* FUN_0883c9e0, FUN_0883c9c8 */
+        o->btn_prev = o->btn_cur;
+        o->btn_cur = now;
+        o->btn_valid = true;
+        if (pressed)
+            *pressed = 1;
+    } else if (pressed) {
         *pressed = 0;
+    }
     return 0;
+}
+
+/* The chip's ten button bits as PSP buttons (FUN_089fab24 / FUN_089facec, table at
+ * 0x08c1c828): up, down, right, left, circle, cross, triangle, square, L, R. */
+#define CHIP_BUTTONS 0x00418828u
+
+static uint32_t chip_buttons(int bits)
+{
+    static const uint32_t k_fallback[10] = {0x10, 0x40, 0x20, 0x80, 0x2000, 0x4000, 0x1000, 0x8000, 0x100, 0x200};
+    uint32_t mask = 0;
+    for (int i = 0; i < 10; i++)
+        if (bits & (1 << i))
+            mask |= (uint32_t)word_at(CHIP_BUTTONS + 4u * (uint32_t)i, (int)k_fallback[i]);
+    return mask;
+}
+
+/* Assign Button (FUN_08847e50) on the latched buttons: 0 all held, 1 any held, 2 newly
+ * pressed, 3 released, 4 changed. 0x13 when Button Input hasn't latched yet. */
+static int t_judge_button_assign(PgChipTarget *t, int bits, int mode)
+{
+    Oke *o = O(t);
+    uint32_t m = chip_buttons(bits & 0x3FF), prev = o->btn_prev, cur = o->btn_cur;
+    if (!o->btn_valid)
+        return 0x13;
+    switch (mode) {
+    case 0: return (cur & m) == m;                 /* FUN_0883ca7c */
+    case 1: return (cur & m) != 0;                 /* FUN_0883ca6c */
+    case 2: return ((prev ^ cur) & cur & m) != 0;  /* FUN_0883ca90 */
+    case 3: return ((prev ^ cur) & ~cur & m) != 0; /* FUN_0883caac */
+    case 4: return ((prev ^ cur) & m) != 0;        /* FUN_0883cacc */
+    default: return mode < 5 ? 0 : 0x13;
+    }
+}
+
+/* The game's three-way comparison (FUN_08a184f0): 0 at least, 2 equal, else at most. */
+static int compare(int value, int to, int how)
+{
+    return how == 2 ? value == to : how == 0 ? value >= to : value <= to;
+}
+
+/* Assess Analog (FUN_0884810c): the stick's x (b2 = 0) or y against b3 + 0x80, read
+ * live from the pad; 0 for an OKE without the pad. */
+static int t_judge_analog(PgChipTarget *t, int axis, int threshold, int how)
+{
+    Oke *o = O(t);
+    if (!o->manual)
+        return 0;
+    int v = axis == 0 ? o->battle->pad_lx : o->battle->pad_ly;
+    return compare(v, threshold + 0x80, how);
 }
 
 static const PgChipTargetOps k_oke_ops = {
@@ -1051,9 +1164,9 @@ static const PgChipTargetOps k_oke_ops = {
     .send_counter = t_zero2,
     .receive_counter = t_zero2,
     .camera_view = t_zero2,
-    .judge_button_assign = t_zero2,
+    .judge_button_assign = t_judge_button_assign,
     .button_input = t_button_input,
-    .judge_analog = t_zero3,
+    .judge_analog = t_judge_analog,
     .start_reticle = t_start_reticle,
     .move_reticle = t_move_reticle,
     .shoot_reticle = t_shoot_reticle,
@@ -1532,4 +1645,17 @@ void battle_sim_start(Battle *b, uint32_t seed)
         else
             oke_init(o, b, 1, FIELD * 0.5f + fx, FIELD * 0.5f + fz, 180.0f);
     }
+    /* CBattleScene::ControllerSet (FUN_0885f244), local play: every OKE whose program
+     * has a manual chip gets the pad, on either team. The game asserts there's at most
+     * one ("iCount <= 1"). */
+    b->manual_count = 0;
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        o->manual = team_trade_manual(&o->rec);
+        o->btn_prev = o->btn_cur = 0;
+        o->btn_valid = false;
+        b->manual_count += o->manual;
+    }
+    if (b->manual_count > 1)
+        SDL_Log("[battle] %d manual OKEs: the game expects at most one", b->manual_count);
 }

@@ -136,6 +136,8 @@ add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_manual COMMAND chexa-battle-test --manual -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME controls_mapping COMMAND chexa-controls-test)

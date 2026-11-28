@@ -592,11 +592,26 @@ static void build_arena_battle(void)
  * (FUN_08836ed4): the record of the save's current mission: stage at +0, enemy count
  * at +8, their designs at +0xC + 0x40 n with spots at +0xCC + 4 n, the time limit at
  * +0x114. The player's side is the team card chosen on the mission screen. */
+static void build_mission_record(int rec);
+
 static void build_mission_battle(void)
+{
+    build_mission_record(savedata_story_battle());
+}
+
+void battle_menu_direct_mission(int rec)
+{
+    memset(&g, 0, sizeof g); /* not menu_start: no hub, no hidden script */
+    g.story = true;
+    g.mission_rec = rec;
+    g.arena_team = 0; /* the story preset's team (savedata_story_preset) */
+    build_mission_record(rec);
+}
+
+static void build_mission_record(int rec)
 {
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
-    int rec = savedata_story_battle();
     g.mission_rec = rec;
     uint32_t base = MISSION_RECORDS + MISSION_STRIDE * (uint32_t)rec;
     for (int m = 0; m < TEAM_MEMBERS; m++) {

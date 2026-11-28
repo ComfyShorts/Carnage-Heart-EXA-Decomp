@@ -77,8 +77,15 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         char *v = strtok(NULL, "\r\n");
         int bone;
         float x, y, z;
-        if (v && sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0 && y < s->ground)
-            s->ground = y;
+        if (v && sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0) {
+            if (y < s->ground)
+                s->ground = y;
+            if (s->n_feet < 4) {
+                s->foot_bone[s->n_feet] = bone;
+                s->foot[s->n_feet][0] = x, s->foot[s->n_feet][1] = y, s->foot[s->n_feet][2] = z;
+                s->n_feet++;
+            }
+        }
     } else if (section == 2 && s->n_poses > 0 && !strcmp(key, "TRANSLATE")) {
         char *v = strtok(NULL, "\r\n");
         float *r = s->pose_root[s->n_poses - 1];
@@ -146,6 +153,90 @@ static void bone_frames(const OkeScripts *s, int pose, float frame[OKE_BONES][12
             mat_mul(p >= 0 ? frame[p] : root, local, frame[b]);
             done[b] = true;
         }
+}
+
+static void apply(const float m[12], const float p[3], float out[3])
+{
+    for (int r = 0; r < 3; r++)
+        out[r] = m[0 * 3 + r] * p[0] + m[1 * 3 + r] * p[1] + m[2 * 3 + r] * p[2] + m[9 + r];
+}
+
+/* A foot's point in the body frame with the body in `pose` (the EARTH point is in
+ * its bone's frame). */
+static void foot_at(const OkeScripts *s, const float frame[OKE_BONES][12], int i, float out[3])
+{
+    int b = s->foot_bone[i];
+    if (b >= 0 && b < s->n_bones)
+        apply(frame[b], s->foot[i], out);
+    else
+        memcpy(out, s->foot[i], 3 * sizeof(float));
+}
+
+float oke_body_height(const OkeScripts *s)
+{
+    if (!s || s->n_boxes <= 0)
+        return 6.0f;
+    float frame[OKE_BONES][12];
+    bone_frames(s, 0, frame);
+    float top = 0.0f, low = 1e9f;
+    for (int i = 0; i < s->n_boxes; i++) {
+        const OkeBox *b = &s->box[i];
+        if (b->bone < 0 || b->bone >= s->n_bones)
+            continue;
+        for (int k = 0; k < 8; k++) {
+            float c[3] = {b->c[0] + (k & 1 ? 0.5f : -0.5f) * b->s[0], b->c[1] + (k & 2 ? 0.5f : -0.5f) * b->s[1],
+                          b->c[2] + (k & 4 ? 0.5f : -0.5f) * b->s[2]};
+            float w[3];
+            apply(frame[b->bone], c, w);
+            if (w[1] > top)
+                top = w[1];
+        }
+    }
+    for (int i = 0; i < s->n_feet; i++) {
+        float f[3];
+        foot_at(s, frame, i, f);
+        if (f[1] < low)
+            low = f[1];
+    }
+    return s->n_feet ? top - low : top;
+}
+
+/* FUN_0884f434's walk for a pose change from `from` to `to` over t seconds: the
+ * planted feet (0x20f's timers running, and within 0.3 of the lowest foot) stay
+ * where they are, so the body moves by the opposite of their mean move (+0xb070,
+ * a displacement: turning comes from the scripts' 0x204/0x205).
+ * The game takes the feet from the blended skeleton every frame; here the pose blend
+ * is taken as linear over the command's frames. */
+static void plan_walk(OkeMotion *m, int from, int to, float t)
+{
+    const OkeScripts *s = m->s;
+    m->slide_t = 0.0f;
+    if (t <= 0.0f || from < 0 || from == to || s->n_feet == 0)
+        return;
+    float fa[OKE_BONES][12], fb[OKE_BONES][12];
+    bone_frames(s, from, fa);
+    bone_frames(s, to, fb);
+    float a[4][3], b[4][3], low = 1e9f;
+    for (int i = 0; i < s->n_feet; i++) {
+        foot_at(s, fa, i, a[i]);
+        foot_at(s, fb, i, b[i]);
+        if (b[i][1] < low)
+            low = b[i][1];
+    }
+    float dx = 0, dz = 0;
+    int n = 0;
+    for (int i = 0; i < s->n_feet; i++) {
+        if (m->foot_t[i] <= 0.0f || b[i][1] > low + 0.3f)
+            continue;
+        dx += b[i][0] - a[i][0];
+        dz += b[i][2] - a[i][2];
+        n++;
+    }
+    if (!n)
+        return;
+    m->slide[0] = -dx / (float)n / t;
+    m->slide[1] = -dz / (float)n / t;
+    m->slide_t = t;
 }
 
 int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centre[3])
@@ -282,6 +373,7 @@ void oke_motion_stop(OkeMotion *m)
         m->pc = 0;
         m->wait = 0.0f;
     }
+    m->slide_t = 0.0f;
 }
 
 bool oke_motion_busy(const OkeMotion *m)
@@ -328,7 +420,9 @@ static void run_script(OkeMotion *m, float dt, float heading)
         case 0x204: case 0x205: {
             int ch = c->cmd - 0x204;
             if (t != 0.0f)
-                m->spin[ch] = (ch ? -1.0f : 1.0f) * c->value * SPIN_SCALE / DEG;
+                /* FUN_088484f8 / FUN_088485cc: 0x204 spins about +y (counter-clockwise
+                 * from above, a left turn), 0x205 about -y */
+                m->spin[ch] = (ch ? 1.0f : -1.0f) * c->value * SPIN_SCALE / DEG;
             m->spin_t[ch] = t;
             m->pc++;
             break;
@@ -355,17 +449,23 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 m->trigger[c->value - 1]++;
             m->pc++;
             break;
+        case 0x20f: /* plant foot value-1 for the frames (FUN_088591d0 -> +0xb5a8) */
+            if (c->value >= 1 && c->value <= 4 && t != 0.0f)
+                m->foot_t[c->value - 1] = t;
+            m->pc++;
+            break;
         case 0x211: /* holds */
             return;
         default:
             if (c->cmd < 0x200) {
                 /* A pose: the game waits until the body has blended to it. The
                  * blend isn't modelled; the command's frame count stands in. */
+                plan_walk(m, m->pose, c->cmd, t);
                 m->pose = c->cmd;
                 m->wait = t > 0.0f ? t : 1.0f / 30.0f;
                 return;
             }
-            m->pc++; /* 0x206 pose speed, 0x207/0x208/0x20a-0x210: not modelled */
+            m->pc++; /* 0x206 pose speed, 0x207/0x208/0x20a/0x20c-0x20e/0x210: not modelled */
             break;
         }
     }
@@ -411,6 +511,16 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         *x += m->vx * st;
         *y += m->vy * st;
         *heading += m->omega * st;
+        if (m->slide_t > 0.0f) {
+            float h = *heading * DEG, k2 = fminf(st, m->slide_t);
+            float fx = sinf(h), fy = -cosf(h), rx = cosf(h), ry = sinf(h);
+            *x += (fx * m->slide[1] - rx * m->slide[0]) * k2;
+            *y += (fy * m->slide[1] - ry * m->slide[0]) * k2;
+            m->slide_t -= st;
+        }
+        for (int i = 0; i < 4; i++)
+            if (m->foot_t[i] > 0.0f)
+                m->foot_t[i] = fmaxf(0.0f, m->foot_t[i] - st);
     }
     while (*heading > 180.0f)
         *heading -= 360.0f;

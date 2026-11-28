@@ -54,6 +54,9 @@ typedef struct OkeScripts {
     OkeBox box[OKE_BOXES];
     int mount_bone[OKE_MOUNTS];
     float ground; /* lowest EARTH point */
+    int n_feet;   /* the EARTH points (CBattleOke +0x9710, 0x20 each): the feet */
+    int foot_bone[4];
+    float foot[4][3];
     int n_poses;
     float (*pose_root)[3];
     float (*pose_rot)[OKE_BONES][3];
@@ -70,6 +73,10 @@ int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centr
  * old stand-in movement). */
 const OkeScripts *oke_scripts_get(int body);
 
+/* How tall the body stands in its first pose: its highest hit box corner over the
+ * ground. */
+float oke_body_height(const OkeScripts *s);
+
 /* Script player and physics state for one OKE, in the battle plane: x right, y
  * down the field, heading in degrees clockwise from "up". */
 typedef struct OkeMotion {
@@ -84,6 +91,10 @@ typedef struct OkeMotion {
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
     float vx, vy, omega; /* units/s, degrees/s */
+    /* Walking on the feet: command 0x20f n plants foot n-1 for its frames (+0xb5a8);
+     * a pose change then moves the body against the planted feet (FUN_0884f434). */
+    float foot_t[4];
+    float slide[2], slide_t; /* body frame (x left, z forward), units/s */
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);

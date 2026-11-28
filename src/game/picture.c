@@ -38,6 +38,7 @@ struct Picture {
     GimImage image, palette;
     int has_palette;
     int frame;
+    int palette_frame; /* -1: the image frame's */
 };
 
 #define MAX_PICTURES 256
@@ -115,6 +116,7 @@ static Picture *picture_from_file(const char *name, uint8_t *file, int32_t size)
     SDL_strlcpy(p->name, name, sizeof p->name);
     p->file = file;
     p->refs = 1;
+    p->palette_frame = -1;
     parse_blocks(p, file + 16, file + size);
     if (!p->image.width) {
         SDL_Log("[picture] %s: no image block", name);
@@ -162,6 +164,7 @@ Picture *picture_from_pixels(const char *name, int format, int w, int h, const v
     SDL_strlcpy(p->name, name, sizeof p->name);
     p->file = buf;
     p->refs = 1;
+    p->palette_frame = -1;
     p->image = (GimImage){.format = format, .width = w, .height = h, .bpp = format == 4 ? 4 : 8, .pitch_px = w,
                           .frames = 1, .frame_data = {buf}};
     p->palette = (GimImage){.format = 3, .width = format == 4 ? 16 : 256, .height = 1, .bpp = 32,
@@ -259,6 +262,12 @@ void picture_set_frame(Picture *p, int frame)
         p->frame = frame;
 }
 
+void picture_set_palette(Picture *p, int frame)
+{
+    if (p)
+        p->palette_frame = frame;
+}
+
 static int pow2_at_least(int v)
 {
     int r = 1;
@@ -277,7 +286,9 @@ void picture_bind(const Picture *p)
     sceGuTexImage(0, pow2_at_least(im->width), pow2_at_least(im->height), im->pitch_px, im->frame_data[f]);
     if (im->format >= 4) {
         const GimImage *pal = &p->palette;
-        int pf = f < pal->frames ? f : pal->frames - 1;
+        int pf = p->palette_frame >= 0 ? p->palette_frame : f;
+        if (pf >= pal->frames)
+            pf = pal->frames - 1;
         int entries = pal->width * pal->height;
         int bytes = entries * pal->bpp / 8;
         sceGuClutMode(pal->format, 0, 0xFF, 0);

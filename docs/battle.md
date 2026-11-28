@@ -13,7 +13,7 @@ choices:
   (`0x08c21854`, field 0 = `land/mapNN`); "Select Randomly" picks one of 00-24;
 - the time limit: the Test Time, or the opponent's (`+0x114` of its record).
 
-"BATTLE START", then every robot runs its own chip program until one team has no OKE
+"BATTLE START" (the game's countdown and signal), then every robot runs its own chip program until one team has no OKE
 left or time runs out. WINNER, LOSER or DRAW follows, and circle goes back to the screen
 the battle was started from. The cards you can field are the save's 32 (blank for a
 new game, or the ones of the Battle Data loaded with Continue, see "Save data" in
@@ -49,6 +49,83 @@ build/pc-m32/chexa-pc --disc DIR --startup --map 15 --oke 3 --shot 20 orig/map.p
 build/pc-m32/chexa-pc --disc DIR --startup --gmo land/map01/map01_sky.gmo --shot 20 orig/m.png
 ```
 
+## Manual control and the lesson battles
+
+Story Mode's lesson battles and some missions are fought by hand: the player's OKE
+runs a program of manual-control chips that reads the pad. The first is the **OKE
+Controls** lesson (card 3, the second card on the Lesson screen; mission record 0,
+stage 26 = map 02, 180 s): Kyle's Agrios (`preset/lecture/oke_l00_1.bin`, body 31)
+against two drones (`oke_l03_1.bin`, whose program is a single Return). Its program is
+Button Input, seven Button Assignment chips in mode 1 (up, down, L, left, circle, R,
+right), Move ×4, Rotate ×2, Attack and Halt Action ×2; see `docs/controls.md`
+("Driving a manual OKE") for the chips and the buttons.
+
+In the game the lesson runs like this:
+1. On the Lesson screen the card's first script, `tutorial03a`, gives Agrios and the
+   Battle item, and hides `tutorial03b` on Battle.
+2. `tutorial03b` points at Mission, sets battle mission 3 (record 0), and hides
+   `tutorial03c` there.
+3. `tutorial03c` is Chi-Ling's briefing with the battle illustration `lc_03_c01`, ending
+   on "Start Mission". Then come the team list and the battle.
+4. After the battle, `tutorial03_succeed` or `tutorial03_fail` plays.
+
+No script runs during the battle itself: no `.chs` file hides a script on a battle
+screen (the only battle-side screen used is 0x50, the replay camera, in lesson 9), and
+the indicator manager has no script window. All of this already runs in the port's
+Story Mode; a scripted run from a new game:
+
+```sh
+B="--press 200 circle --press 500 circle --press 600 cross --press 700 down"     # Lesson, OKE Overview, System Menu
+B="$B --press 740 circle --press 900 cross --press 980 up --press 1020 circle"  # tutorial02b, back to Lesson
+B="$B --press 1100 circle --press 1300 cross --press 1400 down --press 1440 circle" # OKE Controls, Battle
+B="$B --press 1560 down --press 1600 circle --press 1820 circle --press 1860 circle" # Mission, team, start
+build/pc-m32/chexa-pc --disc DIR --startup --story-step 2 --auto-scenes $B --frames 2400
+build/pc-m32/chexa-pc --disc DIR --startup --mission 0     # straight into that battle
+build/pc-m32/chexa-battle-test --manual -v                 # the Agrios driven by held buttons
+```
+
+`--mission N` starts mission record N's battle on a new game with the story's preset
+OKEs, skipping the menus; circle on the result screen returns to the title.
+
+### The audit: what the battle has and what is a stand-in
+
+The comparison was against the game's code and the reference screenshot of
+the lesson battle's start (`orig/battle-start-reference.png`, not committed). It
+shows "BATTLE START", the countdown pie and ring, "180.0S", the drones' red badges and a
+low camera behind Agrios in a stadium.
+
+| Part | Status | Detail |
+|---|---|---|
+| Manual control: which OKE gets the pad | **Real** | `CBattleScene::ControllerSet` (`FUN_0885f244`, `FUN_089ee26c`); `battle_sim_start` |
+| Button Input, Button Assignment, Assess Analog | **Real** | `FUN_08848044`, `FUN_08847e50` (table `0x08c1c828`), `FUN_0884810c`; the battle passes the pad's buttons and stick to the simulation each frame |
+| Move / Rotate held down | **Real** | `CBattleOke::SetScript` (`FUN_0883ed94` → `FUN_088433cc`) leaves a running script alone when asked for it again, so a held button keeps walking instead of restarting the step |
+| Halt Action | **Real** | `FUN_08844278`: 0 stops everything (weapons too), 1 only a movement (scripts 1-4, 7-10, 0x18-0x1F), 2 only a turn (5, 6, 0x20, 0x21; `FUN_0884cee8`), 3 firing. It used to stop everything, so letting go of left / right stopped the walk up had started |
+| Move directions | **Real** | 0 left, 1 right, 2 forward, 3 back, then the diagonals (`PGCHIP::DIR_LEFT` .. `DIR_RIGHT_BACK`, script table `0x08bd2414`). The no-script fallback had them as forward / back / right / left |
+| Turn direction | **Real** | 0x204 spins about +y (counter-clockwise from above: a left turn) and 0x205 about -y (`FUN_088484f8` / `FUN_088485cc`). Rotate 0 plays script 6 (left) and 1 script 5 (right), `FUN_088445b0`. The port had both turns the wrong way round |
+| Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves against the planted feet (`FUN_0884f434`). The port takes each foot from the old and new pose's bone frames and spreads the move over the pose's frames; the game reads the blended skeleton every frame |
+| Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
+| Input Counter's pad sources, Change Camera View | Missing | Counters aren't modelled (`FUN_08854c1c`) |
+| BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
+| Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
+| Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
+| Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). Props (`build*`, `piece_*`, `nature*`, placed by the `.mpp`), the `.dlg` file and the lights aren't drawn |
+| Battle camera | Stand-in, closer | `CBattleSceneCamera`'s pursue view takes a per-body entry of `0x08c7911c` (Agrios: 0, 12, 8, 3.5). The port sits that distance behind and that height up, looking 20 ahead at the third value; the real view's spherical easing, collisions and modes aren't ported |
+| Button hints | The port's | Over the status window for a manual OKE, from its own program (`docs/controls.md`) |
+| Names and the other team's count | Stand-in | Plain text; the timer moved the other team's name below window 0 |
+| Radar | Stand-in | Unchanged (`CIndicatorRadar` `FUN_08909a98` isn't read) |
+| Weapon gauge, CPU / chip window, damage console, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x80` .. `+0x90`, `+0x9c`) |
+| Shots, hits, damage, heat | As before | See the table below |
+| Effects, explosions | Missing | Shots are dots |
+| Fuel / energy | Missing | Shows full |
+| Combat Menu (SELECT) | Missing | `bd_pause` |
+| Result screens | Stand-in | The WINNER / LOSER / DRAW banner only (`rs_vict0` / `rs_lose0` / `rs_drow0`); the result panels (`rs_obi_*`, `rp_*`) aren't drawn |
+
+Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
+`battle_before.png` are the port before this work, `battle_after_start.png`,
+`battle_after_zoom.png` and `battle_after.png` after it (frames 40, 76 and 230 of
+`--mission 0`, up held from frame 120).
+
 ## What is the game's and what isn't
 
 | Part | Status | Source |
@@ -63,13 +140,13 @@ build/pc-m32/chexa-pc --disc DIR --startup --gmo land/map01/map01_sky.gmo --shot
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
 | Colours, polish and emblem | Not drawn | hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16 \| A<<24, 0-100 each, -1 unset), `+0x250` polish 0-4, `+0` / `+0x200` the 32 x 32 emblem and its 16 colours, `+0x254` the emblem's places (bits 0-2). OKE Configuration edits them all (`docs/screens.md`); the battle models don't use them yet |
-| Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer), 0x209 loops (`FUN_08858fd8`), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`) |
+| Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`) |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
 | Hit boxes and part armour | **Real** (mostly) | the `BBOX2` lines of `okeedit/TYPE.txt` (bone, class, centre, size: `CBattleOkeSetupBody` copies them into `CBattleOke`'s 32 slots at `+0x98b0`, `FUN_0885a2c8` / `FUN_088496a0`) placed on the posed bone tree. Each shot's step is swept against them in half-unit samples; the class gives the damage and heat factor (`0x08bd1814`: 1.0 / 0.7 / 0.1). Each bone starts with armour (`+0xa010`): twice the HP times its share of the class-weighted box volume (weights 1.5 / 3 / 5 at `0x08bd1820`), plus 180 per `WEAPON2` mount on it, plus 5 × the armour value. Hits wear it down (`FUN_088412b0`); at 0 the part breaks off (no longer drawn), hits there skip the armour and class factors, and a weapon mounted there can't fire (`FUN_0883dd78`) |
 | Hit reactions | **Real** (partly) | from `FUN_0884d284`: the stagger value from the body table (`+0x30`, doubled while defending); a hit above it knocks down 1 time in 8 (always above 3×), otherwise flinches; smaller hits flinch 1 time in 20. A flinch plays script 0x57-0x5a by the side the shot came from (`FUN_08843c90`); a knock-down plays 0x5b. Orders are refused meanwhile. Knock-back pushes along the shot, turned up to 30° towards the side hit (`FUN_08842a94`), d / 3t × 2500 for one 30 Hz physics step, plus a yaw kick from the lever arm capped at 100 |
 | Hits: what's still approximate | Stand-in | boxes are tested as vertical columns (shots have no height); the knock-down ragdoll (`CRagdoll`) is a 2.5 s tilt; the flinch side's mirror and the spin's sign aren't checked against the game; broken parts vanish instead of flying off as their `_b` models; shields (option type 9) and the game options that can turn knock-downs and part breaking off aren't read. Only shotgun pellets spread (stand-in); single shots fly straight with the bullet's speed jitter (`+0x10`, real). Heat cools at 8% of the limit per second and has no effect; fuel reads 100%. Gravity (hand grenades: `+0x30` = 49) and hitting the ground aren't simulated, so grenades fly flat; a burst fires every 0.1 s; melee takes 10% of max HP. Mines: the land mine's pop-up within 12 units and its blast effect are a plain contact hit, the aerial mine's height search (targets 8 below) is taken as always true, and mines last until they hit or are spent |
-| Movement modifiers | Stand-in | `FUN_08858c8c` / `FUN_08858d44` scale each command by the OKE's performance (legs, weight); taken as 100%, so every body of a type moves alike. Commands 0x206-0x208 and 0x20a-0x210 (pose speed, waits, altitude, loop mode) are skipped |
+| Movement modifiers | Stand-in | `FUN_08858c8c` / `FUN_08858d44` scale each command by the OKE's performance (legs, weight); taken as 100%, so every body of a type moves alike. Commands 0x206-0x208, 0x20a and 0x20c-0x210 except 0x20F (pose speed, waits, altitude, loop mode) are skipped |
 | Poses | Partly | the pose each script's pose command names is drawn straight away; the game blends to it over the command's frames. No blending yet |
 | Weapons on the body | Stand-in | the `PARTS2` defaults; the equipment-dependent part choice isn't read |
 | Map choice | **Real** | the stage picked on the Test Program's map screen (the stages the save opens, map state 1; the Shop sells more), or the arena opponent's stage, through `CPresetStage` (`FUN_08a35844`, table at `0x08c21854`). Map size and barricade are chosen but not simulated (the field stays 720×720) |
@@ -77,10 +154,10 @@ build/pc-m32/chexa-pc --disc DIR --startup --gmo land/map01/map01_sky.gmo --shot
 | Teams and spawn positions | **Real** | up to three OKEs a side (`TEAM_SIZE`, `CTeamDataBase`'s three `CFormationDataBase`). Placement as `CBattleScene` `FUN_08869a28` does it: each member's formation spot (`+0x24`: 0-8) is a point of the 3 × 3 grid at `0x08bd7d10` (x ±60 / 0, z -60 / -120 / -180), scaled by map size / 540; the enemy team (the game's team 0) keeps the point and faces the centre, yours takes it mirrored (-x, -z) and turned round. A member without a spot takes the free ones in the order at `0x08c3e228` (4, 3, 5, ...: the middle of the second row, then its sides). Arena opponents' spots come from their record (`+0xD4`). The game's nudge of 16 units away from obstacles near a spot isn't done |
 | End of the battle and the winner | **Real** (partly) | the judge (`FUN_088689c8`) ends the battle once a team has no live OKE (`FUN_0881f908`), or at the time limit. A team with none left loses. Otherwise the winner is chosen by the Test Program's default condition (`CBattleParam +0x14` = 0, "Durability Left %", string 0x4B): the team with the higher average HP %, destroyed OKEs counting 0; equal is a draw. The other conditions (Remaining OKEs, OKEs & Durability, Defeat Leader) and the arena opponents' own conditions aren't chosen yet, and the leader isn't treated specially |
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
-| Watched OKE | Stand-in | the camera and the HUD follow your leader; L and R step through every OKE on the field (the port's buttons; `CBattleSceneCamera`'s own switching isn't read) |
+| Watched OKE | Stand-in | the camera and the HUD follow your leader, or your manual OKE; L and R step through every OKE on the field while no OKE is manual (the port's buttons; `CBattleSceneCamera`'s own switching isn't read) |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
 | Terrain height scale and tiles | Stand-in | height = byte × block-0 height / 255 over the used cells; one tile texture (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
-| Battle camera | Stand-in | a chase camera behind the watched OKE (`CBattleSceneCamera` isn't read) |
+| Battle camera | Stand-in | a chase camera behind the watched OKE at the body's distances from `0x08c7911c` (see "Manual control") |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
 | HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Windows 2 (status, for the watched OKE), 3 (radar) and 4 are drawn. Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
@@ -88,7 +165,7 @@ build/pc-m32/chexa-pc --disc DIR --startup --gmo land/map01/map01_sky.gmo --shot
 | Lock-on and gun sight | **Real** (mostly) | Lock-On (`FUN_088464b0`) locks a target found in range and otherwise keeps the old lock; only Cancel Lock-On clears it (`FUN_088465dc`). `CBattleOkeGunSightController` (`+0xb470`) at 30 Hz: the tracker (`FUN_0883baa4`) gives the locked target's direction and distance (200 without a lock, the sight then holds its last yaw, straight ahead at first); the sight turns half the remaining angle a frame, at most 30° (body table `+0x50`), with up to 50% extra while it keeps turning one way, aiming one frame ahead (`FUN_0884a1c8`, `FUN_0883b300`, `FUN_0883b214`). The HUD mark eases after the aim point at (0.5 + momentum) of the way, at most 20 a frame (`+0x54`, `FUN_0884a4d8`): `gunsite` while locked, `gundot` otherwise |
 | Reticle chips and lead | **Real** (mostly) | Start Reticle (`FUN_0883be40`) readies weapon 1-5 (8: broken off, 9: empty slot), 5 puts it away and resets the sight, 6 readies the next usable one. "Current weapon" in the fire chips means the readied one; with none they fail with 0x11. Move Reticle (`FUN_0883c0d4`) sets the sight's goal yaw (0.01°, ±180, relative with b2 = 1) and holds the tracker off for 2 s; it is ignored while firing in mode 2 or 3. Shoot Reticle (`FUN_08848288`) fires at the sight's HUD point (mode 1), Select and Fire at the target itself (mode 2), Firing Direction along its angle (mode 3) (`FUN_0883c298`). The gun rises while the fire control aims, at 2 × body `+0x38` / 100 per second, and drops at once otherwise (`FUN_088509bc`). Once fully raised, with the chip's spread setting 0, 1 or 4 (table `0x08cce2c0` is 0 there), the shot leads: target + its velocity × distance / bullet speed, one pass (`FUN_0883e2c4`). In mode 1 the lead goes into the sight, in mode 2 into the shot. The fire control stays aiming until the weapon is put away |
 | Pitch, muzzle cone, part targeting | Stand-in | pitch isn't simulated (shots have no height), so the reticle's pitch is ignored and the mark's height is a stand-in. Shots leave from the body's centre, not the muzzle (`+0x30` of the slot), and aren't limited to the weapon's aiming cone (`DAT_08cce2d8`, `FUN_08810edc`) or its turret limits. Selecting a target part (weapon mounts) isn't ported. The spread values themselves (table `0x08cce2c0`) aren't applied as scatter |
-| Names, timer | Stand-in | plain text where the game has its top windows: the watched OKE's name, the other team's name, its OKEs left and durability |
+| Names | Stand-in | plain text where the game has its top windows: the watched OKE's name, the other team's name, its OKEs left and durability. The timer, start signal and badges are the game's (see "Manual control") |
 | Parts the player owns | **Real** | the save's parts stock (`+0x47BBC`, 2 = owned): OKE Configuration offers only owned parts, the Shop sells the rest for Victory Points (`+0x48394`); a new Battle Mode game owns all but two bodies (`FUN_08918d5c`) |
 | Victory Points from battles | Missing | the game adds them after battles (`FUN_0889d308`, called from `FUN_08808f98` and `FUN_0881da8c`); the port doesn't yet, so the money only comes from the save |
 | Selection screens | **Real** (partly) | the game's Battle Mode, Battle, Test Program and Battle Arena screens; their stand-ins are listed in `docs/screens.md` |
@@ -241,8 +318,8 @@ screen. See "Music" in `docs/screens.md`.
 
 ## Missing
 
-- **The battle field**: scenery models (`mapNN_nature*.gmo`, `piece_*`, `distant*`),
-  obstacles, the `.bbx` collision boxes, map size and barricades, and CLandTexture's
+- **The battle field**: scenery props (`mapNN_nature*.gmo`, `build*`, `piece_*`; the
+  distant models are drawn), obstacles, the `.bbx` collision boxes, map size and barricades, and CLandTexture's
   tiles.
 - **The robots**: pose blending, the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
@@ -251,8 +328,7 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: shots are dots. There are no explosions, muzzle flashes or damage
   smoke, although the effect models are in "battlescene".
 - **HUD**: the other indicator windows (CPU / chip window, weapon gauge `bs_wepguage`,
-  `bs_tnum0` timer digits, alerts), the radar's own layout and the gun sight's
-  movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+  alerts), the target ring, the radar's own layout and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits and the music play ("Battle sounds"); the
   movement, explosion, ground-hit and HUD sounds don't.

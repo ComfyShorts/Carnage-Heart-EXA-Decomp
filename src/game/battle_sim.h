@@ -92,6 +92,12 @@ typedef struct Oke {
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
     float sight_hold;  /* +0x18: seconds Move Reticle holds off the tracker */
     float last_x, last_y, vel_x, vel_y; /* for the target's velocity (FUN_0883f648) */
+    /* Manual control (CBattleScene::ControllerSet FUN_0885f244): an OKE whose program
+     * has a manual chip (FUN_089ee26c) gets the pad (+0xb500). Button Input latches the
+     * buttons into +0xb504: the previous and current state and whether it was read. */
+    bool manual;
+    uint32_t btn_prev, btn_cur;
+    bool btn_valid;
 } Oke;
 
 typedef struct Shot {
@@ -124,6 +130,11 @@ typedef struct Battle {
     /* optional: sound effect `se` (a row of the SE table) at field point x, y */
     void (*sound)(void *user, int se, float x, float y);
     void *sound_user;
+    /* The pad as the manual chips read it (FUN_08b0e36c): held PSP_CTRL_* buttons and
+     * the stick without a dead zone (0x80 centred). Set before each step. */
+    uint32_t pad_buttons;
+    uint8_t pad_lx, pad_ly;
+    int manual_count; /* OKEs given the pad */
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */

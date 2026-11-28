@@ -36,6 +36,8 @@
  *   --oke ID          with --startup: show an assembled OKE body (--oke-pose N)
  *   --map N           with --startup: show the generated terrain of map N (on its own,
  *                     or with the model of --oke / --gmo standing on it)
+ *   --mission N       with --startup: a new story save, then mission record N's battle
+ *                     (0 = the OKE Controls lesson, card 3, with the manual Agrios); for testing
  *   --story-step N    with --startup: start Story Mode on step N (0-84) of a new game,
  *                     85 for the ending
  *                     (the scenes and lessons before it are applied to the save)
@@ -386,6 +388,8 @@ int main(int argc, char **argv)
             g_modelview_oke = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--map") && i + 1 < argc)
             g_modelview_map = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--mission") && i + 1 < argc)
+            g_battle_mission = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--story-step") && i + 1 < argc)
             g_story_step = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--auto-scenes"))
@@ -425,7 +429,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--audio-driver NAME] [--tone] [--skip-movie] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] "
                     "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
