@@ -1492,6 +1492,32 @@ static bool counter_face(const PgChipCommand *c, float x, float y, uint32_t colo
     return true;
 }
 
+/* Button Assignment's face (FUN_08a12e5c): the pad, then the mode's label.
+ * FUN_08a0f800: for each of the 10 buttons (bit i of the chip's u16 at +2, masked
+ * 0x3FF by FUN_089faa78; FUN_089fab90 / FUN_089fac58), the table at 0x08c1edc4 gives
+ * 8 bytes: the glyph when the bit is clear, the glyph when it is set, and its place
+ * in the chip (u16 x, u16 y), drawn there as is (FUN_08a0ca88). FUN_08a0f8b0: the
+ * label is glyph s32 0x08c1ee14[byte +4] in placement 11 (lower half), one pixel right. */
+#define T_PAD_FACE ADDR(0x08C1EDC4u)
+#define T_PAD_LABEL ADDR(0x08C1EE14u)
+#define PAD_FACE_BUTTONS 10
+
+static bool pad_face(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x1B)
+        return false;
+    int mask = (c->b[2] | c->b[3] << 8) & 0x3FF;
+    for (int i = 0; i < PAD_FACE_BUTTONS; i++) {
+        uint32_t a = T_PAD_FACE + 8u * (uint32_t)i;
+        int lit = mask >> i & 1;
+        Sprite s = glyph(rd16(a + 2u * (uint32_t)lit));
+        draw_sprite(soft_pic(PIC_ICON), s, x + 1 + rd16(a + 4), y + 1 + rd16(a + 6), color);
+    }
+    if (c->b[4] < 5) /* the table's 5 modes */
+        draw_glyph(11, rd32(T_PAD_LABEL + 4u * c->b[4]), x + 1, y, color);
+    return true;
+}
+
 static Sprite tile_rec(uint32_t a)
 {
     return (Sprite){rd16(a), rd16(a + 2), rd8(a + 4), rd8(a + 5)};
@@ -1499,6 +1525,7 @@ static Sprite tile_rec(uint32_t a)
 
 /* FUN_08a0c008: the chip's tile (blue / green / red / yellow by kind, the Return
  * tile), the faded row when it's switched off (bit 7 clear). */
+static bool g_no_face; /* soft_draw_chip_px(.., false): the tile alone */
 static void draw_tile(const PgChipCommand *c, float x, float y)
 {
     int t = pgchip_type(c);
@@ -1508,10 +1535,10 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
     Sprite s = t == PGCHIP_RETURN ? tile_rec(T_TILE_RETURN + 6u * (uint32_t)faded)
                                   : tile_rec(T_TILE_KIND + 0x18u * (uint32_t)faded + 6u * (uint32_t)pgchip_kind(t));
     draw_sprite(soft_pic(PIC_CHIP), s, x, y, 0xFFFFFFFF);
-    if (t == PGCHIP_RETURN)
+    if (t == PGCHIP_RETURN || g_no_face)
         return;
     uint32_t color = faded ? 0x80FFFFFF : 0xFFFFFFFF;
-    if (counter_face(c, x, y, color))
+    if (counter_face(c, x, y, color) || pad_face(c, x, y, color))
         return;
     int layout, gi = face_glyph(c, &layout);
     draw_glyph(layout, gi, x, y, color);
@@ -1519,6 +1546,17 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the
  * direction; the branch's arrows are the row 0x80 down, the faded ones 0x100 right. */
+
+void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face)
+{
+    bool keep = g_px;
+    g_px = true;
+    g_no_face = !face;
+    draw_tile(c, (float)x, (float)y);
+    g_no_face = false;
+    g_px = keep;
+}
+
 static void draw_arrow(const PgChipCommand *c, int dir, bool branch, float x, float y, bool faded)
 {
     if (dir < 0)

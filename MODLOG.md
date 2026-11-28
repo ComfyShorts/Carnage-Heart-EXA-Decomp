@@ -2,6 +2,49 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: chip-pad-emblem (Button Assignment's pad face, chip face check)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `chip-pad-emblem` (from `oke-config-view`; commit in this branch; not merged)
+- **What changed:**
+  - The red Button Assignment chip (type 0x1B) now shows the game's pad: the d-pad,
+    the four face buttons and L / R, with the chip's chosen buttons lit, and the
+    mode's label (ALL, ANY, ANY F, ANY L, ANY C). It was the only chip type drawn
+    with a blank tile. Grid and chip list share the drawing, so both show it.
+  - New test `chip_faces` (`chexa-chip-face-test`): renders every chip type through
+    the software GE with the user's chip pictures and checks each draws a face over
+    its tile; checks each of the 10 button bits lights part of the pad and the 5
+    modes' labels differ. `--png FILE` writes a sheet of all chips (game art: keep
+    it in orig/).
+- **Why:** the owner saw red Conditional Branch chips without an emblem.
+- **Real or guess or not tested:**
+  - The pad face: **real** (`FUN_08a12e5c`, `FUN_08a0f800`, `FUN_08a0f8b0`, tables
+    `0x08c1edc4` / `0x08c1ee14`). Checked by the new test, which fails without the
+    fix (type 0x1B: 0 pixels of face).
+  - Button Input (type 9) is one glyph, as before: **real** (`FUN_08a12ee4`).
+  - All 19 red types (0x0A-0x1C) now draw a face: **real** (test). Their numbers
+    and small marks (e.g. Assess Analog's stick picture and value) are still not
+    drawn: **not ported**, as before.
+  - The parameter menus: Assign Button's checklist was already there; the chip
+    shown beside the menus is still a text box: **not ported**.
+  - Zoom and mini-map: the game draws the areas at zoom 1.0 (full size) and has a
+    mini-map window at the top right (`CPgChipWnd::CInfoWnd`). **Real** from the
+    code, **not ported**: it means reworking the editor's view, so I am asking first.
+  - Correction to oke-config-view: the bottom-left guide exists (CDesignString
+    0x8A), in a separate full-screen view mode of OKE Configuration (`FUN_088be640`),
+    most likely Snapshot. **Real** that the string and mode exist; that it is
+    Snapshot: **guess**. Not ported.
+  - No PPSSPP screenshot of the chip editor was found in orig/; compared with the
+    code only. Windows: **not tested**.
+- **How to test:** `ctest --test-dir build/pc-m32 -R chip_faces -V` (each red type
+  with its pixel count, then the pad checks, OK). In the game: OKE Configuration →
+  Software → Edit Chips → circle on an empty cell → Conditional Branch page: Button
+  Assignment shows the pad with ALL.
+- **Docs updated:** `docs/screens.md` (Software Setup: the chip areas; the OKE beside
+  the menus).
+- **Known gaps:** full-size areas and the mini-map; Snapshot; the faces' numbers and
+  small marks; Rotate / Quick Rotation draw scattered glyphs with default parameters.
+
 ## 2026-11-28: oke-config-view (OKE Configuration: paint, emblem, camera, title band)
 
 - **Date:** 2026-11-28

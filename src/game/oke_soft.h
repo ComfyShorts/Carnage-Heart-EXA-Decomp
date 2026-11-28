@@ -10,4 +10,11 @@ int soft_update(float dt);
 void soft_draw(void);
 const char *soft_help(void);
 
+#include <stdbool.h>
+
+#include "pgchip.h"
+/* One chip (tile and face) at screen pixel (x, y), full size, as the chip list draws
+ * it; `face` false draws the tile alone (for tests comparing the two). */
+void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face);
+
 #endif
