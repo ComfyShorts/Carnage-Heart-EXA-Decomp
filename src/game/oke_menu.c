@@ -934,6 +934,15 @@ static const char *help_text(void)
     }
 }
 
+/* CMenuTitleWnd's band and "OKE Configuration". */
+static void draw_title(void)
+{
+    Picture *banner = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
+    ui_pic(banner, 0, 0, 1.0f, false);
+    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
+    ui_text(nz(dstr(0xC6)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+}
+
 void oke_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
@@ -954,10 +963,7 @@ void oke_menu_draw(void)
      * one with the gear; CMenuTitleWnd::Initialize loads bf_ttl0-7 for colours 0-7).
      * Colour 1 (bf_ttl1, the lecture band with the cap) is only the Lesson screen's
      * (FUN_08936d50); OKE Configuration uses 2 in lessons too. */
-    Picture *banner = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
-    ui_pic(banner, 0, 0, 1.0f, false);
-    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    ui_text(nz(dstr(0xC6)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+    draw_title();
     int c = current();
     switch (g.mode) {
     case MODE_TOP:
@@ -981,6 +987,9 @@ void oke_menu_draw(void)
         break;
     case MODE_SOFTWARE:
         soft_draw();
+        /* the full-size grid scrolls under the title band (the band is a window
+         * over CPgChipWnd: not checked, the port's choice) */
+        draw_title();
         break;
     case MODE_NAME:
     case MODE_PRIVACY:

@@ -213,6 +213,33 @@ int main(int argc, char **argv)
             distinct += differ(mode_px[a], mode_px[b]) > 0;
     CHECK(distinct == 10, "Button Assignment: the 5 modes draw 5 different labels (%d of 10 pairs differ)", distinct);
 
+    /* The mini-map (CPgChipWnd::CInfoWnd::Create FUN_08a2d4ec). Layouts from
+     * FUN_08a1ff4c; sizes from the tables at 0x08c20650 / 0x08c206ce / 0x08c2074c.
+     * Layout 3's background (sd_minw5) is the map's exact size; layout 2's is one
+     * pixel short of it (the last step), layouts 0 and 1 draw a larger one. */
+    static const struct { int main, sub1, sub2, base, w, h; } k_maps[] = {
+        {4, 0, 0, 0, 76, 76}, {6, 0, 0, 1, 76, 76}, {10, 0, 0, 2, 84, 84}, {15, 7, 7, 3, 119, 79},
+    };
+    for (size_t i = 0; i < sizeof k_maps / sizeof k_maps[0]; i++) {
+        int base, x, y, w, h, bw = 0, bh = 0;
+        bool ok = soft_minimap_layout(k_maps[i].main, k_maps[i].sub1, k_maps[i].sub2, &base, &x, &y, &w, &h);
+        soft_minimap_back_size(base, &bw, &bh);
+        CHECK(ok && base == k_maps[i].base && w == k_maps[i].w && h == k_maps[i].h && x == 480 - w && y == 0,
+              "mini-map for areas %d/%d/%d: layout %d, %dx%d at (%d, %d); background %dx%d", k_maps[i].main,
+              k_maps[i].sub1, k_maps[i].sub2, base, w, h, x, y, bw, bh);
+        CHECK(bw >= w - 1 && bh >= h - 1, "layout %d's background (%dx%d) covers the map (%dx%d)", base, bw, bh, w, h);
+    }
+    int base, x, y, w, h;
+    CHECK(!soft_minimap_layout(8, 0, 0, &base, &x, &y, &w, &h) && base == -1, "areas 8/0/0: no mini-map");
+    CHECK(!soft_minimap_layout(15, 7, 0, &base, &x, &y, &w, &h), "areas 15/7/0: no mini-map");
+    /* The scroll (FUN_08a2e854): box x 0x50, 0x100 wide; a cursor inside stays put,
+     * one past the right edge by 0x30 scrolls 0x30, one left of it scrolls back. */
+    CHECK(soft_scroll_box(0, 0x60, 0x40, 0x50, 0x100) == 0, "scroll: cursor inside the box, no scroll");
+    CHECK(soft_scroll_box(0, 0x140, 0x40, 0x50, 0x100) == 0x30, "scroll: 0x30 past the right edge scrolls 0x30");
+    CHECK(soft_scroll_box(0x100, 0x120, 0x40, 0x50, 0x100) == 0xD0, "scroll: 0x30 left of the box scrolls back 0x30");
+    CHECK(soft_scroll_box(0, 0x2D, 0x40, 0x50, 0x100) == -0x23,
+          "scroll: no clamp at the areas' edge (the first cell, 0x2D, scrolls to -0x23)");
+
     if (png) {
         SDL_Surface *s = SDL_CreateSurfaceFrom(7 * CELL, 12 * CELL, SDL_PIXELFORMAT_ABGR8888, g_sheet, 7 * CELL * 4);
         if (s && SDL_SavePNG(s, png))

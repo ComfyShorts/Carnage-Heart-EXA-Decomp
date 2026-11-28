@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: chip-grid-fullsize (the chip editor at full size, with the mini-map)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `chip-grid-fullsize` (from `chip-pad-emblem`; not merged)
+- **What changed:**
+  - Software Setup's chip grid is drawn at full size over the whole screen, as the
+    game does (it was half size inside a framed box). Cells sit where the game puts
+    them (0x50 apart, the first 0x2D into its area).
+  - The grid scrolls by the game's rule: the cursor is kept inside a box, and the
+    grid moves by however far the cursor would leave it.
+  - The mini-map at the top right: the layout's background, a small cell per chip
+    coloured by kind and showing its exits, the cursor, and a frame for the part of
+    the grid on screen.
+  - The status box moved under the mini-map; the title band is drawn over the grid.
+  - `chexa-chip-face-test` checks the mini-map's layout and size for each layout, and
+    the scroll rule.
+- **Why:** the owner asked for it after Task C found the game's editor is zoom 1.0
+  with a mini-map.
+- **Real or guess or not tested:**
+  - Real (from the Ghidra export): cell places, the scroll box and its rule, the
+    mini-map's layouts, size, place, pictures, palettes per kind, cell selection by
+    exit and branch, the cursor colour, the visible-part frame formula.
+  - Guess: the nine-slice drawing (border sizes are the game's, the slicing is the
+    port's); easing the grid instead of gliding the cursor; the title band on top.
+  - Not understood: layouts 0 and 1's backgrounds are 96 x 80 for a 76 x 76 map.
+  - Not tested: on Windows, and against PPSSPP side by side. Looked at in Linux
+    screenshots only (layout 3, the test save's Simulation 1).
+- **How to test:** `ctest --test-dir build/pc-m32 -R chip_faces` (prints OK). In the
+  game: OKE Configuration > a card > Software > Edit chips. The grid fills the
+  screen; moving the cursor right or down past the middle scrolls the grid; the
+  mini-map at the top right shows the chips as small coloured squares, an orange
+  square at the cursor and a white frame around the part on screen.
+- **Docs updated:** `docs/DESIGN.md` (plan), `docs/screens.md`
+- **Known gaps:** the mini-map's other-mode cursors; the area windows' frames; the
+  cursor's glide; layouts 0 and 1's background size.
+
 ## 2026-11-28: chip-pad-emblem (Button Assignment's pad face, chip face check)
 
 - **Date:** 2026-11-28
