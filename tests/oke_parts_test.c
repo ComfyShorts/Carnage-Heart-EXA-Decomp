@@ -12,11 +12,13 @@
  *   chexa-oke-parts-test [--disc DIR] [--elf FILE] [-v]
  *
  * Exits 77 (CTest "skipped") when the game files or the EBOOT aren't there. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "gamedata.h"
+#include "oke_view.h"
 #include "oke_parts.h"
 #include "packfile.h"
 #include "psp_shim.h"
@@ -129,5 +131,23 @@ int main(int argc, char **argv)
     }
     pack_close(&g_pack);
     printf("%d preset designs checked, %d failure(s)\n", checked, failures);
+    /* The design viewer's framing (oke_view.c): the body's distance from 0x08c7ebb0,
+     * the look-at point at half the height, the eye 0.25 rad above and 0.45 round. */
+    static const struct { int body; float dist; } k_views[] = {{31, 23.6f}, {30, 23.6f}, {14, 37.6f}, {12, 27.0f}, {10, 22.0f}};
+    for (size_t i = 0; i < sizeof k_views / sizeof k_views[0]; i++) {
+        OkeViewFrame v;
+        oke_view_frame(k_views[i].body, 10.0f, &v);
+        float dx = v.eye[0] - v.at[0], dy = v.eye[1] - v.at[1], dz = v.eye[2] - v.at[2];
+        float d = sqrtf(dx * dx + dy * dy + dz * dz);
+        bool ok = fabsf(v.distance - k_views[i].dist) < 0.05f && fabsf(d - v.distance) < 0.01f &&
+                  fabsf(v.at[1] - 5.0f) < 1e-4f && fabsf(asinf(dy / d) - 0.25f) < 1e-3f &&
+                  fabsf(atan2f(dx, dz) - 0.45f) < 1e-3f && fabsf(v.fovy_deg - 30.0f) < 0.01f &&
+                  v.x == 90 && v.y == -20 && v.w == 390 && v.h == 272;
+        if (!ok || g_verbose)
+            printf("%s body %d view: distance %.2f (table %.1f), eye %.2f above the look-at at %.2f, fov %.1f, view %d,%d %dx%d\n",
+                   ok ? "  " : "FAIL", k_views[i].body, d, v.distance, dy, v.at[1], v.fovy_deg, v.x, v.y, v.w, v.h);
+        failures += !ok;
+        checked++;
+    }
     return checked && !failures ? 0 : 1;
 }

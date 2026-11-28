@@ -24,6 +24,7 @@
 #include "psp_shim.h"
 #include "render.h"
 #include "savedata.h"
+#include "save_files.h"
 #include "ui.h"
 
 #define MENU_TWEEN_TIME UI_TWEEN_TIME
@@ -289,6 +290,7 @@ typedef struct EntranceMngr {
     /* Phase 6, the port's stand-in for CSystemMngr's load screens. */
     Wnd load_wnd;       /* an empty stack entry for the phase */
     UiMenu load_menu;
+    SaveFiles load_files; /* the kind's files (CSaveMngr's list, save_files.c) */
     int load_state;
     int load_kind;      /* SAVE_STORY / SAVE_BATTLE, chosen in the kind menu */
     const char *load_msg;
@@ -409,7 +411,7 @@ static void phase_top_menu(EntranceMngr *m)
  * (mode 4), then CSaveMngr's own list of that kind's files (exec type 1, drawn by
  * UpdateSelectFileList FUN_08a676f0). The port shows the two game kinds, Story Data
  * and Battle Data (their names from the EBOOT, FUN_08ab82f0), then the kind's files in
- * a plain menu, loads the chosen one (state 0x2B) and opens its mode on it. The other
+ * CSaveMngr's list (save_files.c), loads the chosen one (state 0x2B) and opens its mode on it. The other
  * texts here are the port's. */
 #define LOAD_X 150
 #define LOAD_Y 64
@@ -428,28 +430,6 @@ static void load_kinds(EntranceMngr *m)
     ui_menu_open(&m->load_menu);
 }
 
-static void load_build(EntranceMngr *m)
-{
-    const SaveListEntry *list;
-    int n = savedata_list(&list);
-    ui_menu_init(&m->load_menu, LOAD_X + 10, LOAD_Y + 24, 24 - 5, 12,
-                 text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
-    static char names[UI_MENU_MAX][SAVE_FILE_MAX];
-    for (int i = 0; i < n && i < UI_MENU_MAX; i++) {
-        snprintf(names[i], sizeof names[i], "%.*s", (int)strlen(list[i].file) - 4, list[i].file);
-        UiMenuItem *it = ui_menu_add(&m->load_menu, names[i], i, 0, PART_BF_MENB4, PART_BF_MENL4);
-        it->disabled = list[i].broken;
-    }
-    if (n > 0) {
-        ui_menu_open(&m->load_menu);
-        m->load_msg = m->load_kind == SAVE_STORY ? "Choose the Story Data to load." : "Choose the Battle Data to load.";
-    } else {
-        m->load_msg = savedata_result()            ? "The save data couldn't be read."
-                      : m->load_kind == SAVE_STORY ? "There is no Story Data."
-                                                   : "There is no Battle Data.";
-    }
-}
-
 static void phase_load(EntranceMngr *m, float dt)
 {
     switch (m->load_state) {
@@ -465,35 +445,20 @@ static void phase_load(EntranceMngr *m, float dt)
             sound_se(SE_DECIDE, 1.0f);
             m->load_kind = ui_menu_id(&m->load_menu);
             m->load_msg = NULL;
-            m->load_state = 0;
-            savedata_list_start((SaveKind)m->load_kind);
-        }
-        break;
-    case 0: /* the file list */
-        if (!savedata_list_update()) {
-            load_build(m);
             m->load_state = 1;
+            save_files_open(&m->load_files, (SaveKind)m->load_kind, false);
         }
         break;
-    case 1: /* choosing */
-        ui_menu_update(&m->load_menu, dt);
-        if (m->load_menu.count)
-            ui_menu_input(&m->load_menu);
-        if (pad_pressed(PSP_CTRL_CROSS)) {
-            sound_se(SE_CANCEL, 1.0f);
+    case 1: /* the file list, choosing */
+        switch (save_files_update(&m->load_files, dt)) {
+        case SAVE_FILES_CANCEL:
             load_kinds(m);
-        } else if (pad_pressed(PSP_CTRL_CIRCLE) && m->load_menu.count) {
-            sound_se(SE_DECIDE, 1.0f);
-            const SaveListEntry *list;
-            savedata_list(&list);
-            const SaveListEntry *e = &list[m->load_menu.cursor];
-            if (e->broken) {
-                m->load_msg = "This data is damaged.";
-            } else {
-                savedata_load_start((SaveKind)m->load_kind, e->file);
-                m->load_msg = "Loading...";
-                m->load_state = 2;
-            }
+            break;
+        case SAVE_FILES_CHOSEN:
+            savedata_load_start((SaveKind)m->load_kind, m->load_files.chosen);
+            m->load_msg = "Loading...";
+            m->load_state = 2;
+            break;
         }
         break;
     case 2: /* loading */
@@ -507,7 +472,8 @@ static void phase_load(EntranceMngr *m, float dt)
             m->loaded = true;
             m->done = true;
         } else {
-            m->load_msg = "The save data couldn't be read.";
+            m->load_files.msg = "The save data couldn't be read.";
+            m->load_msg = NULL;
             m->load_state = 1;
         }
         break;
@@ -648,7 +614,11 @@ static void mngr_draw(void *ctx)
     for (int i = 0; i < m->stack.count; i++)
         wnd_draw(m->stack.e[i].wnd);
     ui_ask_draw(&m->ask);
-    if (phase == PHASE_LOAD) {
+    if (phase == PHASE_LOAD && m->load_state != 3) {
+        save_files_draw(&m->load_files);
+        if (m->load_msg)
+            ui_help_draw(m->load_msg);
+    } else if (phase == PHASE_LOAD) {
         int rows = m->load_menu.count > 0 ? m->load_menu.count : 1;
         ui_frame(ui_part(PART_BF_SWND4), LOAD_X, LOAD_Y, 180, 34 + 19 * rows, 8, 1.0f);
         /* "Story Data" / "Battle Data" (FUN_08ab82f0); none over the kind menu. */

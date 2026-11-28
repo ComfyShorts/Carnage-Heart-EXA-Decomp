@@ -18,6 +18,7 @@
 #include "music.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "save_files.h"
 #include "scene.h"
 #include "storydb.h"
 #include "oke_menu.h"
@@ -221,6 +222,8 @@ static struct {
     UiAsk ask;
     int ask_kind;           /* what the question is for */
     bool saving;            /* the System Menu's save is running */
+    bool picking;           /* the save's file list is open */
+    SaveFiles files;
     char save_msg[64];
     const char *message;    /* an error in the help window, until the next move */
     char value[4][24];
@@ -774,9 +777,9 @@ static void open_ask(bool arena)
 }
 
 /* System Menu (top menu id 5). The game opens CSystemMngr with its own menu (save,
- * load, settings: FUN_088b6cb0); the port asks string 56, "Save your progress?", and
- * saves the Battle Data through CSaveMngr's save path: to the file it was loaded from,
- * else NEWDATA.CHE (the name the game's keyboard starts with, FUN_08a62160). */
+ * load, settings: FUN_088b6cb0); the port asks string 56, "Save your progress?", then
+ * opens CSaveMngr's file list (save_files.c): a file to save over or New Data, named
+ * on the keyboard. */
 static void open_save_ask(void)
 {
     g.ask_kind = ASK_SAVE;
@@ -1127,18 +1130,9 @@ static int update_ask(float dt)
         build_mission_battle();
         return 2;
     }
-    if (g.ask_kind == ASK_SAVE && g.story) {
-        savedata_save_start(SAVE_STORY, g_save.story_file[0] ? g_save.story_file : "NEWDATA.CHE");
-        g.saving = true;
-        snprintf(g.save_msg, sizeof g.save_msg, "Saving...");
-        g.message = g.save_msg;
-        return 1;
-    }
-    if (g.ask_kind == ASK_SAVE) {
-        savedata_save_start(SAVE_BATTLE, g_save.battle_file[0] ? g_save.battle_file : "NEWDATA.CHE");
-        g.saving = true;
-        snprintf(g.save_msg, sizeof g.save_msg, "Saving...");
-        g.message = g.save_msg;
+    if (g.ask_kind == ASK_SAVE) { /* CSaveMngr's list: a file to save over, or New Data */
+        save_files_open(&g.files, g.story ? SAVE_STORY : SAVE_BATTLE, true);
+        g.picking = true;
         return 1;
     }
     if (g.ask_kind == ASK_ARENA)
@@ -1152,6 +1146,18 @@ int battle_menu_update(float dt)
 {
     if (g.saving) {
         update_save();
+        return 1;
+    }
+    if (g.picking) {
+        int r = save_files_update(&g.files, dt);
+        if (r != SAVE_FILES_RUNNING)
+            g.picking = false;
+        if (r == SAVE_FILES_CHOSEN) {
+            savedata_save_start(g.files.kind, g.files.chosen);
+            g.saving = true;
+            snprintf(g.save_msg, sizeof g.save_msg, "Saving...");
+            g.message = g.save_msg;
+        }
         return 1;
     }
     if (g.overlay) { /* a screen's hidden script (battle_menu_field) takes the input */
@@ -1506,7 +1512,9 @@ void battle_menu_draw(void)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);
-    if (top() != SCR_SCENE) /* the scene draws its own guide */
+    if (g.picking)
+        save_files_draw(&g.files);
+    else if (top() != SCR_SCENE) /* the scene draws its own guide */
         ui_help_draw(help_text());
     sceGuEnable(GU_TEXTURE_2D);
 }

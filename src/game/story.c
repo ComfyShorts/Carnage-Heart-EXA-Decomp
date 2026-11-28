@@ -24,6 +24,7 @@
 #include "psp_shim.h"
 #include "render.h"
 #include "savedata.h"
+#include "save_files.h"
 #include "scene.h"
 #include "movie.h"
 #include "voice.h"
@@ -42,9 +43,6 @@
  * CBattleTestString 32 at 0x08c6ad50). */
 #define NO_STRING_PTR (0x00466D50u + 4u * 32u)
 
-/* The file Story Data is saved to. The game's save (CSaveMngr type 1, exec 5) lets the
- * player pick or name the file; the port saves to the one loaded, else this. */
-#define STORY_NEW_FILE "NEWDATA.CHE"
 
 int g_story_step = -1;
 
@@ -110,6 +108,8 @@ static struct {
     bool fading_out;   /* +0x28: ended, fading */
     UiAsk ask;         /* the dialog at +0x2FAC */
     bool saving;
+    bool picking;      /* CSaveMngr's file list is open */
+    SaveFiles files;
     char script[0x40];
     char script_id[0x41];
     float t;
@@ -124,11 +124,27 @@ static void release_chapter(void)
     g.chapter = NULL;
 }
 
-/* Saves Story Data (CSaveMngr type 1): to the file loaded or saved last. */
+/* Saves Story Data (CSaveMngr type 1, exec 5): the file list first, a file to save
+ * over or New Data (save_files.c). */
 static void begin_save(void)
 {
-    savedata_save_start(SAVE_STORY, g_save.story_file[0] ? g_save.story_file : STORY_NEW_FILE);
+    save_files_open(&g.files, SAVE_STORY, true);
+    g.picking = true;
+}
+
+/* While the list is open: 1 still choosing, 0 the save began, -1 cancelled. Then
+ * g.saving runs the save as before. */
+static int pick_update(float dt)
+{
+    int r = save_files_update(&g.files, dt);
+    if (r == SAVE_FILES_RUNNING)
+        return 1;
+    g.picking = false;
+    if (r == SAVE_FILES_CANCEL)
+        return -1;
+    savedata_save_start(SAVE_STORY, g.files.chosen);
     g.saving = true;
+    return 0;
 }
 
 static void open_question(int msg)
@@ -257,6 +273,11 @@ static void adventure_update(float dt)
         break;
     }
     case MNGR_SAVE: /* FUN_08ab23f8 */
+        if (g.picking) {
+            if (pick_update(dt) < 0)
+                title_show();
+            break;
+        }
         if (!savedata_io_update()) {
             g.saving = false;
             if (savedata_result() != 0)
@@ -301,6 +322,11 @@ static void ending_update(float dt)
 
 static void clear_update(float dt)
 {
+    if (g.picking) {
+        if (pick_update(dt) < 0)
+            child_finish();
+        return;
+    }
     if (g.saving) {
         if (!savedata_io_update()) {
             g.saving = false;
@@ -334,6 +360,8 @@ static void draw(void *ctx)
         scene_draw(); /* FUN_08ab2c58 */
     }
     ui_ask_draw(&g.ask);
+    if (g.picking)
+        save_files_draw(&g.files);
 }
 
 /* ---- the flow ---- */
@@ -348,6 +376,7 @@ static void begin(int type)
     g.child = CHILD_NONE;
     g.child_done = false;
     g.saving = false;
+    g.picking = false;
     /* moveAdventurePart's sound bank (FUN_08ae179c): the story effects. */
     if (!sound_bank_open(SE_BANK_ADV))
         SDL_Log("[story] the story sound bank couldn't be opened");

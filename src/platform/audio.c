@@ -21,12 +21,24 @@
 #define AUDIO_ERR_NOT_RESERVED 0x80260008
 #define AUDIO_ERR_NO_FREE 0x80260002
 
+#define AUDIO_MAX_SAMPLES 4096
+/* The blocking outputs wait until a channel holds no more than this much (about 60 ms,
+ * at least two buffers). The PSP's hardware takes a buffer as the last one ends; here
+ * the device pulls from SDL's stream on its own schedule (WASAPI's shared-mode period
+ * is about 10 ms), and a queue of two 512-sample buffers (23 ms) ran dry whenever the
+ * game's sound thread was a little late. */
+#define AUDIO_QUEUE_SAMPLES 2646
+
 typedef struct AudioChannel {
     bool reserved;
     int samples;   /* per output call */
     bool mono;
     SDL_AudioStream *stream;
     uint64_t next_ns; /* muted: when the last buffer would have finished */
+    /* each channel's own scratch: the music and the sound effects come from different
+     * game threads at once, and one shared buffer let them overwrite each other */
+    int16_t tmp[2 * AUDIO_MAX_SAMPLES];
+    SDL_AtomicInt fed_ms; /* SDL_GetTicks() of the last output, for the underrun count */
 } AudioChannel;
 
 static struct {
@@ -34,8 +46,26 @@ static struct {
     SDL_AtomicInt closed; /* psp_audio_shutdown ran: outputs only keep the timing */
     SDL_AtomicInt busy;   /* output calls in progress */
     SDL_AudioDeviceID dev;
+    SDL_AtomicInt underruns; /* the device asked a playing channel for more than it held */
     AudioChannel ch[AUDIO_CHANNELS + 1];
 } g_audio;
+
+int psp_audio_take_underruns(void)
+{
+    return SDL_SetAtomicInt(&g_audio.underruns, 0);
+}
+
+/* SDL asks each stream for audio as the device needs it; `additional` is what the
+ * stream couldn't supply from its queue. A channel fed in the last quarter second
+ * that comes up short has run dry: a gap the listener hears as a crackle. Idle
+ * channels (nothing playing) aren't counted. */
+static void SDLCALL stream_pull(void *user, SDL_AudioStream *stream, int additional, int total)
+{
+    (void)stream, (void)total;
+    AudioChannel *c = user;
+    if (additional > 0 && (int)(SDL_GetTicks() - (uint32_t)SDL_GetAtomicInt(&c->fed_ms)) < 250)
+        SDL_AddAtomicInt(&g_audio.underruns, 1);
+}
 
 void psp_audio_set_mute(bool mute)
 {
@@ -154,9 +184,12 @@ static int channel_open(int ch, int samples, int format)
     c->samples = samples;
     c->mono = format == AUDIO_FORMAT_MONO;
     c->next_ns = 0;
+    SDL_SetAtomicInt(&c->fed_ms, (int)SDL_GetTicks() - 100000); /* idle until fed */
     if (g_audio.dev && !c->stream) {
         SDL_AudioSpec spec = {SDL_AUDIO_S16LE, 2, 44100};
         c->stream = SDL_CreateAudioStream(&spec, &spec);
+        if (c->stream)
+            SDL_SetAudioStreamGetCallback(c->stream, stream_pull, c);
         if (c->stream && !SDL_BindAudioStream(g_audio.dev, c->stream)) {
             SDL_DestroyAudioStream(c->stream);
             c->stream = NULL;
@@ -191,9 +224,9 @@ static int channel_output(AudioChannel *c, int l, int r, const void *buf, bool b
             SDL_DelayNS(c->next_ns - now - 2 * len);
         return n;
     }
-    static int16_t tmp[2 * 4096];
-    if (n > 4096)
-        n = 4096;
+    int16_t *tmp = c->tmp;
+    if (n > AUDIO_MAX_SAMPLES)
+        n = AUDIO_MAX_SAMPLES;
     const int16_t *in = buf;
     for (int i = 0; i < n; i++) {
         int sl = c->mono ? in[i] : in[2 * i], sr = c->mono ? in[i] : in[2 * i + 1];
@@ -201,8 +234,10 @@ static int channel_output(AudioChannel *c, int l, int r, const void *buf, bool b
         tmp[2 * i + 1] = (int16_t)(sr * r / 0x8000);
     }
     SDL_PutAudioStreamData(c->stream, tmp, n * 4);
+    SDL_SetAtomicInt(&c->fed_ms, (int)SDL_GetTicks());
+    int keep = 2 * n > AUDIO_QUEUE_SAMPLES ? 2 * n : AUDIO_QUEUE_SAMPLES;
     if (blocking)
-        while (!SDL_GetAtomicInt(&g_audio.closed) && SDL_GetAudioStreamQueued(c->stream) > 2 * n * 4)
+        while (!SDL_GetAtomicInt(&g_audio.closed) && SDL_GetAudioStreamQueued(c->stream) > keep * 4)
             SDL_Delay(1);
     SDL_AddAtomicInt(&g_audio.busy, -1);
     return n;

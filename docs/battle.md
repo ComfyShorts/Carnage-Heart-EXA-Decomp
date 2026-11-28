@@ -228,6 +228,26 @@ at the start of the lesson battle. The lesson text says drones are hard to hit w
 Attack High; in the port the high swing's lower end (4.2) still meets the drone's top
 box when it stands 10 units ahead, which isn't checked against the game.
 
+What Circle runs in the lesson battle: the manual OKE's program (`oke_l00_1.bin`)
+starts with Button Input (type 9) and goes through Button Assignment (0x1B) judges,
+one of them Circle (bit 4, the button table at `0x08c1c828`), to the Attack chip
+(0x23, b2 = 3, Auto). So Circle does run the Attack chip; there is no other action on
+it. At the start the drones stand 44.7 units away, past the Agrios' reach (25), so
+Auto plays the Far lunge (0x22): the "strange lunge" is the game's Far attack. The
+port lunged straight ahead, though, while the drones stand 26.6 degrees off: the turn
+towards the target was missing. `FUN_08840be4`, run from CBattleOke's 30 Hz update
+(`FUN_0884fa9c`) while the body is in an attack (action category 5) and not reeling,
+turns the body towards the enemy Attack picked (`+0x9f78`) by the angle to it, at
+most the body table's `+0x58` degrees a frame (10 for the Agrios) for the first 0.1 s
+(`+0xb110`) and `+0x5c` (3) after; the port now does that (`home_tick`). Walked up to
+a drone, Circle gives the low swing (0x24).
+
+`chexa-battle-test --circle` (CTest `battle_circle`) lays the lesson battle out as
+mission record 0 does (Agrios on spot 1, the drones on spots 2 and 0, 180 m) and
+presses Circle: at the start it plays 0x22, arms segment 1 and turns from 26.6 degrees
+off to straight at the nearest drone; with a drone 10 ahead and 15 degrees right it
+plays 0x24, arms segment 2, turns to it, hits and destroys it.
+
 `chexa-battle-test --attacks` (CTest `battle_attacks`) sets the lesson program's
 Attack chip to each kind: each plays its script, arms its segment, hits and destroys
 the drone; Far moves the body forward (over 3 units, sideways under a third of that).

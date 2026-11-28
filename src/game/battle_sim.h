@@ -108,7 +108,9 @@ typedef struct Oke {
     int overkill;
     float wreck_left;
     bool wrecked;
-    int melee_hits;    /* hits its attack segments landed */
+    int melee_hits;
+    float home_t;      /* +0xb110: seconds the attack has been turning to its target */
+    int attack_target; /* +0x9f78: the enemy Attack picked, -1 none */    /* hits its attack segments landed */
 } Oke;
 
 typedef struct Shot {

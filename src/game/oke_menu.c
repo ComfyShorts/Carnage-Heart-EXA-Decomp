@@ -33,6 +33,7 @@
 #include "oke_notes.h"
 #include "oke_parts.h"
 #include "oke_soft.h"
+#include "oke_view.h"
 #include "osk.h"
 #include "pad.h"
 #include "sound.h"
@@ -935,6 +936,13 @@ void oke_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
+    /* The design viewer's OKE beside the menus (oke_view.c); the full-screen editors
+     * (Software Setup, Notes, Emblems) cover it. */
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM) {
+        oke_view_draw(savedata_card(g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK ? g.card_cursor
+                                                                                                    : current()));
+        sceGuEnable(GU_BLEND);
+    }
     /* The title: Battle Mode's banner for its item 1, bf_ttl1. */
     Picture *banner = ui_part(PART_BF_TTL0 + 1);
     ui_pic(banner, 0, 0, 1.0f, false);
