@@ -35,6 +35,23 @@ Both downloads are checked against SHA-256 sums in the script. The FFmpeg tarbal
 was taken after checking its release signature (FFmpeg release key
 `FCF9 86EA 15E6 E293 A564 4F10 B432 2F04 D676 58D8`).
 
+### Copying it to Windows
+
+From WSL, `tools/deploy_windows.sh [DEST]` runs `tools/build_windows.sh` and copies
+`dist/chexa-pc-windows/` to `DEST` (default `/mnt/c/chexa-pc-windows`, which is
+`C:\chexa-pc-windows`):
+
+- It copies with `rsync` and never deletes anything in `DEST`. Files there that aren't
+  part of the package (`EBOOT.elf`, saves, config, anything else) are kept; the
+  package's own files (`chexa-pc.exe`, the DLLs, `run.bat`, `README.txt`,
+  `licenses/`) are replaced by the new build.
+- If `DEST` has no `EBOOT.elf`, it copies yours from `/mnt/c/psp/chexa` or `orig/`
+  (never over an existing one), or prints where to put it. The EBOOT goes only to
+  `DEST`, never into the repository.
+- It prints the files copied, the files kept, and `DEST` as a Windows path.
+
+Then double-click `run.bat` in that folder on Windows.
+
 Options:
 - `--deps-only`: steps 1 and 2 only.
 - `--no-package`: skips step 4.
