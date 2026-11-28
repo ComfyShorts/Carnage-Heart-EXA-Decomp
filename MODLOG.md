@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-28: chip-pad-emblem (Button Assignment's pad face, chip face check)
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `chip-pad-emblem` (from `oke-config-view`; commit in this branch; not merged)
+- **Branch and commit:** `chip-pad-emblem`, `83de233` (from `oke-config-view`; not merged)
 - **What changed:**
   - The red Button Assignment chip (type 0x1B) now shows the game's pad: the d-pad,
     the four face buttons and L / R, with the chip's chosen buttons lit, and the
