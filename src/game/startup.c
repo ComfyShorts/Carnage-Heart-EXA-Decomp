@@ -386,6 +386,11 @@ static void main_loop(void)
     if (g_modelview_path || g_modelview_oke >= 0 || g_modelview_map >= 0) {
         modelview_start();
         entrance_running = 3;
+    } else if (g_battle_mission >= 0) {
+        savedata_new_game();
+        savedata_story_preset();
+        battle_mode_start_mission(g_battle_mission);
+        entrance_running = 2;
     } else if (g_story_step >= 0) {
         story_start_at(g_story_step);
         entrance_running = 4;

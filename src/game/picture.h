@@ -41,6 +41,8 @@ int picture_frames(const Picture *p);
 
 /* FUN_08b57950: which frame (animation/sub-image) binding uses. */
 void picture_set_frame(Picture *p, int frame);
+/* FUN_08b579a0: which palette (CLUT frame) binding uses; -1 follows the image frame. */
+void picture_set_palette(Picture *p, int frame);
 
 /* FUN_08b088b4 -> FUN_08b58d14: texture mode, image and palette into the list. */
 void picture_bind(const Picture *p);

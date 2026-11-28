@@ -26,6 +26,12 @@ void battle_mode_start_story(void);
  * a second in as won, lost or drawn. */
 extern int g_battle_forced_result;
 
+/* --mission N: a new Story Mode save with the story preset (the lessons' Agrios), then
+ * mission record N's battle (0 is the OKE Controls lesson's, lesson card 3); back to the title
+ * after it. -1: off. */
+extern int g_battle_mission;
+void battle_mode_start_mission(int rec);
+
 /* One main-loop step. Returns 0 when the player backs out to the title. */
 int battle_mode_update(float dt);
 

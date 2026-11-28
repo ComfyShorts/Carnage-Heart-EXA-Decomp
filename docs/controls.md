@@ -95,12 +95,48 @@ gamepad's, if one is connected), for example `D-pad Up/Down/Left/Right | pad D-p
 stick` on Select Area. The log says the same (`[input] this screen's help names: ...`).
 The game's own screen is left as it is.
 
+## Driving a manual OKE
+
+A program with manual-control chips drives its OKE from the pad, as on the PSP: the
+OKE Controls lesson's Agrios (lesson card 3, the second card on the Lesson screen), the
+programs built in the later lessons, and any program you write with Button Input and
+Button Assignment chips. The chips read the same PSP buttons as the menus, so every
+key and gamepad binding above works in battle too; nothing is battle-specific.
+
+- **Which OKE gets the pad.** As `CBattleScene::ControllerSet` (`FUN_0885f244`) does it:
+  the OKEs whose program holds a manual chip (`FUN_089ee26c`: chip types 9, 0x1B, 0x1C,
+  or Input Counter 5 reading sources 0x26-0x28). In local play there is one pad, so the
+  game allows one such OKE ("iCount <= 1"); the port gives the pad to every flagged OKE
+  and logs it when there are more.
+- **Button Input** (`FUN_08848044`) takes the buttons without SELECT, START, HOME and
+  HOLD (`pad & 0xFFFCFFF6`) and keeps the previous and current state.
+- **Button Assignment** (`FUN_08847e50`) tests ten buttons through the table at
+  `0x08c1c828`: up, down, right, left, circle, cross, triangle, square, L, R. Mode 0:
+  all held, 1: any held, 2: just pressed, 3: just released, 4: changed. Before any
+  Button Input it fails with 0x13.
+- **Assess Analog** (`FUN_0884810c`) compares the stick's x (b2 = 0) or y with
+  b3 + 0x80: mode 2 equal, 0 at least, else at most. It reads the raw stick, before
+  the 0x40 dead zone (`FUN_08b0e36c`).
+- **What the buttons do** is the program's choice. For the OKE Controls lesson: up /
+  down walk forward and back, left / right turn, L / R slide sideways and circle
+  attacks. The battle shows this as a hint over the status window, read from the
+  program's Button Assignment chips and the action chip each one's branch leads to
+  (the port's hint; the game has none).
+- **L and R** switch the watched OKE only while no OKE in the battle is manual; with a
+  manual OKE they belong to its program.
+- **SELECT** opens the game's Combat Menu in the real battle (the lesson says so); the
+  port has no Combat Menu yet, so SELECT does nothing in battle.
+
+What isn't ported: Input Counter's pad sources (0x26 the buttons × 100, 0x27 / 0x28 the
+stick's (v - 128) × 100, `FUN_08854c1c`), since counters aren't modelled; the
+Change Camera View chip; network play's second pad.
+
 ## What is real and what is the port's
 
 | Part | Real (the game's or the PSP's) | The port's choice |
 |---|---|---|
 | The buttons | The 12 PSP buttons and their bits (`PSP_CTRL_*`), read once a frame through `sceCtrlPeekBufferPositive` as the game does (`FUN_08b1ed50`) | Which key or gamepad input stands for each |
-| The stick | The game sets analog sampling at start-up and keeps the stick's position, counting anything within 0x40 of the centre (0x80) as centred (`FUN_08b1ed50`). The only reader found hands it to the program chips' pad state (`FUN_08b0e36c`, `FUN_08974dfc`) | The stick is passed through in analog mode. The manual-control chips (Button Input, Assign Button, Assess Analog) aren't wired to the pad in the battle stand-in yet, so the stick has no effect in battle |
+| The stick | The game sets analog sampling at start-up and keeps the stick's position, counting anything within 0x40 of the centre (0x80) as centred (`FUN_08b1ed50`). The only reader found hands it to the program chips' pad state (`FUN_08b0e36c`, `FUN_08974dfc`) | The stick is passed through in analog mode. In battle the manual-control chips read it (Assess Analog), and with `stick_moves_dpad` on it also presses the D-pad that Button Assignment chips read (see "Driving a manual OKE") |
 | The stick moving the D-pad | On the PSP it doesn't: the menus read only the D-pad | `stick_moves_dpad = yes` by default, as asked for; turn it off in the config |
 | Deadzone | The game's own 0x40 of 0x80, i.e. 50% | The same 50% by default, also used for triggers as L / R |
 | Help hints | The words come from the game's help strings | Matching them to keys and showing them in the title bar |

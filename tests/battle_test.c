@@ -7,8 +7,13 @@
  * --all    your side: the test designs and tutorial answers; opponents: arena 01-10
  * --arena  every arena design against every other
  * --teams  three-OKE arena teams (opponents 51-75 against 76-100), on their spots
+ * --manual the OKE Controls lesson's manual Agrios driven by held buttons: it must
+ *          stand still without input, walk forward / back on up / down, turn right /
+ *          left on right / left and slide on L / R
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
+#include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +80,65 @@ static int fight(const char *mine, const char *theirs, int verbose, int *decided
     return 1;
 }
 
+/* Holds `buttons` for `seconds` on the lesson's manual OKE (Battle.pad_buttons, as
+ * battle.c fills it from the pad each frame) and returns how it moved, in its own
+ * frame at the start: forward, right (field units) and the turn (degrees, clockwise). */
+static void drive(Battle *b, uint32_t buttons, float seconds, float *fwd, float *right, float *turn)
+{
+    Oke *o = &b->oke[0];
+    float x = o->x, y = o->y, r = o->heading * 3.14159265f / 180.0f;
+    *turn = 0.0f;
+    for (float t = 0; t < seconds + 1.0f && b->result < 0; t += DT) { /* then let go: it stops */
+        b->pad_buttons = t < seconds ? buttons : 0;
+        float h = o->heading;
+        battle_sim_step(b, DT);
+        float d = o->heading - h;
+        *turn += d > 180.0f ? d - 360.0f : d < -180.0f ? d + 360.0f : d;
+    }
+    b->pad_buttons = 0;
+    float dx = o->x - x, dy = o->y - y;
+    *fwd = dx * sinf(r) - dy * cosf(r);
+    *right = dx * cosf(r) + dy * sinf(r);
+}
+
+static int manual_test(int verbose)
+{
+    static Battle b;
+    memset(&b, 0, sizeof b);
+    if (!load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec)) {
+        printf("FAIL: the OKE Controls lesson's designs aren't in the pack\n");
+        return -1;
+    }
+    b.oke[1].side = 1;
+    b.time_limit = 180.0f;
+    battle_sim_start(&b, 1);
+    if (!b.oke[0].manual || b.oke[1].manual || b.manual_count != 1) {
+        printf("FAIL: manual flags %d %d (count %d), expected the Agrios only\n", b.oke[0].manual, b.oke[1].manual,
+               b.manual_count);
+        return -1;
+    }
+    static const struct { const char *name; uint32_t buttons; int axis; float sign; } k_moves[] = {
+        {"nothing", 0, -1, 0}, {"up", 0x10, 0, 1}, {"down", 0x40, 0, -1}, {"right", 0x20, 2, 1},
+        {"left", 0x80, 2, -1}, {"L", 0x100, 1, -1}, {"R", 0x200, 1, 1},
+    };
+    int fails = 0;
+    for (size_t i = 0; i < sizeof k_moves / sizeof k_moves[0]; i++) {
+        float m[3];
+        drive(&b, k_moves[i].buttons, 2.0f, &m[0], &m[1], &m[2]);
+        bool ok;
+        if (k_moves[i].axis < 0)
+            ok = fabsf(m[0]) < 0.5f && fabsf(m[1]) < 0.5f && fabsf(m[2]) < 1.0f;
+        else /* clearly along its axis, and more than across */
+            ok = m[k_moves[i].axis] * k_moves[i].sign > (k_moves[i].axis == 2 ? 30.0f : 5.0f) &&
+                 (k_moves[i].axis == 2 || fabsf(m[k_moves[i].axis]) > 2.0f * fabsf(m[1 - k_moves[i].axis]));
+        if (verbose || !ok)
+            printf("%s %-7s forward %6.1f  right %6.1f  turn %7.1f\n", ok ? "  " : "FAIL", k_moves[i].name, m[0], m[1],
+                   m[2]);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
 /* An arena opponent's team (CBattleSettingInfo in the EBOOT: count +4, records at
  * +0x14 + 0x40 n, spots at +0xD4 + 4 n) as one side. */
 #define ARENA_RECORDS 0x0044DC10u
@@ -139,6 +203,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--all")) all = 1;
         else if (!strcmp(argv[i], "--arena")) all = 2;
         else if (!strcmp(argv[i], "--teams")) all = 3;
+        else if (!strcmp(argv[i], "--manual")) all = 4;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
         else {
@@ -157,7 +222,11 @@ int main(int argc, char **argv)
     }
     gamedata_open(elf);
     int fought = 0, failures = 0, decided = 0;
-    if (all == 3) {
+    if (all == 4) {
+        int r = manual_test(verbose);
+        fought += r > 0;
+        failures += r < 0;
+    } else if (all == 3) {
         for (int i = 50; i < 75; i++) {
             int r = fight_teams(i, i + 25, verbose, &decided);
             fought += r > 0;
