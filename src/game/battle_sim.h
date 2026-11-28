@@ -32,6 +32,10 @@
 #define MAX_OKES (2 * TEAM_SIZE)
 #define FORMATION_SPOTS 9   /* the formation grid (0x08bd7d10) */
 
+/* --debug-actions: log, per frame and OKE, the action chips run (program, cell,
+ * chip type and bytes), what each action did and the motion script that plays. */
+extern bool g_battle_debug_actions;
+
 typedef enum { ACT_NONE, ACT_MOVE, ACT_TURN, ACT_ATTACK, ACT_DEFEND, ACT_JUMP } ActKind;
 
 typedef struct Oke {
@@ -110,7 +114,10 @@ typedef struct Oke {
     bool wrecked;
     int melee_hits;
     float home_t;      /* +0xb110: seconds the attack has been turning to its target */
-    int attack_target; /* +0x9f78: the enemy Attack picked, -1 none */    /* hits its attack segments landed */
+    int attack_target; /* +0x9f78: the enemy Attack picked, -1 none */
+    /* --debug-actions: the action chips run this frame, and what was last printed */
+    char dbg[192];
+    int dbg_len, dbg_script, dbg_pc, dbg_queue, dbg_segs;
 } Oke;
 
 typedef struct Shot {

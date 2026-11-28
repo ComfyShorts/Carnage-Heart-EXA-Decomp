@@ -19,6 +19,8 @@
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
  *                     loading times (see docs/graphics.md, "Performance")
+ *   --debug-actions   log each battle frame's action chips, the actions they start and
+ *                     the motion script that plays, per OKE (see docs/battle.md)
  *   --audio-driver NAME  SDL's audio driver (pulseaudio, pipewire, alsa, dummy...;
  *                     default: SDL's choice, or $SDL_AUDIO_DRIVER)
  *   --frames N        quit after N frames (for scripted runs). With --startup, N frames
@@ -69,6 +71,7 @@
 #include "modelview.h"
 #include "story.h"
 #include "battle.h"
+#include "battle_sim.h"
 #include "scene.h"
 #include "gamedata.h"
 #include "savedata.h"
@@ -363,6 +366,8 @@ int main(int argc, char **argv)
             savedata_unlock_all = true;
         else if (!strcmp(argv[i], "--perf"))
             psp_perf_enable(true);
+        else if (!strcmp(argv[i], "--debug-actions"))
+            g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "--skip-movie"))
             movie_set_skip_all(true);
         else if (!strcmp(argv[i], "--tone"))
@@ -432,7 +437,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] "
                     "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

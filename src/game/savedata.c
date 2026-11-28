@@ -733,6 +733,14 @@ void savedata_team_set_member(int team, int m, int card, int spot)
     put_word(t + 0x290 + 0x30 * m + 0x24, card >= 0 && spot >= 0 ? (uint32_t)spot : 0xFFFFFFFFu);
 }
 
+void savedata_team_set_card(int team, int m, int card)
+{
+    uint8_t *t = team_card(team);
+    if (!t || m < 0 || m >= TEAM_MEMBERS)
+        return;
+    put_word(t + 0x290 + 0x30 * m + 0x20, card >= 0 ? (uint32_t)card : 0xFFFFFFFFu);
+}
+
 bool savedata_story_completed(void)
 {
     return get_word(g_save.system + 0x74) != 0;

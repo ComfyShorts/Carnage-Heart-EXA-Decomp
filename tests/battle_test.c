@@ -399,6 +399,238 @@ static int attacks_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Walking and turning together (the play-test report: Up + Right did only one) ----
+ * The lesson OKE's program runs Rotate, then Move, every pass (both no-wait). In the
+ * game a Rotate while a walk plays doesn't replace it: it queues the turn (+0xb59c,
+ * FUN_088445b0 with FUN_0884cee8 category 0x15), a Move while a turn plays keeps the
+ * turn queued (FUN_08844450, category 0x18), and each of the walk's pose commands
+ * turns the body with the body table's +0x3C (FUN_08848844). */
+/* moved: the distance walked along the body's own facing, frame by frame (walking
+ * while turning goes round a circle, so the end point alone says little); away: how
+ * far the end point is from the start. */
+typedef struct Held { float moved, away, turned; int queue_frames; } Held;
+
+static Held hold(uint32_t buttons, float seconds)
+{
+    static Battle b;
+    Held r = {0, 0, 0, 0};
+    if (!lesson_battle(&b, 200.0f))
+        return r;
+    Oke *a = &b.oke[0];
+    step(&b, 0, 0.3f);
+    float x0 = a->x, y0 = a->y;
+    float prev = a->heading;
+    b.pad_buttons = buttons;
+    for (float t = 0; t < seconds; t += DT) {
+        float px = a->x, py = a->y, h = a->heading * 3.14159265f / 180.0f;
+        battle_sim_step(&b, DT);
+        r.moved += (a->x - px) * sinf(h) - (a->y - py) * cosf(h);
+        float d = a->heading - prev;
+        while (d > 180.0f) d -= 360.0f;
+        while (d < -180.0f) d += 360.0f;
+        r.turned += d;
+        prev = a->heading;
+        r.queue_frames += a->motion.turn_queue >= 0;
+    }
+    b.pad_buttons = 0;
+    r.away = hypotf(a->x - x0, a->y - y0);
+    return r;
+}
+
+static int move_turn_test(int verbose)
+{
+    int fails = 0;
+    Held up = hold(0x10, 2.0f), right = hold(0x20, 2.0f), down = hold(0x40, 2.0f), left = hold(0x80, 2.0f);
+    Held ur = hold(0x10 | 0x20, 2.0f), ul = hold(0x10 | 0x80, 2.0f), dr = hold(0x40 | 0x20, 2.0f),
+         dl = hold(0x40 | 0x80, 2.0f);
+    struct { const char *name; Held r, walk, turn; int fsign, tsign; } k[] = {
+        {"Up + Right", ur, up, right, 1, 1},
+        {"Up + Left", ul, up, left, 1, -1},
+        {"Down + Right", dr, down, right, -1, 1},
+        {"Down + Left", dl, down, left, -1, -1},
+    };
+    if (verbose)
+        printf("   alone: Up moves %.1f (turns %.1f), Down %.1f, Right turns %.1f (moves %.1f), Left %.1f\n", up.moved,
+               up.turned, down.moved, right.turned, right.moved, left.turned);
+    bool base = up.moved > 5.0f && down.moved < -2.0f && right.turned > 20.0f && left.turned < -20.0f;
+    if (!base)
+        printf("FAIL  one button alone: Up %.1f, Down %.1f, Right %.1f, Left %.1f degrees\n", up.moved, down.moved,
+               right.turned, left.turned);
+    fails += !base;
+    for (int i = 0; i < 4; i++) {
+        Held r = k[i].r;
+        bool ok = r.moved * (float)k[i].fsign > 0.5f * fabsf(k[i].walk.moved) &&
+                  r.turned * (float)k[i].tsign > 10.0f && r.queue_frames > 0;
+        if (verbose || !ok)
+            printf("%s %-12s 2 s: walked %.1f along its facing (alone %.1f), ended %.1f from the start, turned "
+                   "%.1f degrees (alone %.1f), the turn queued on %d frames\n",
+                   ok ? "  " : "FAIL", k[i].name, r.moved, k[i].walk.moved, r.away, r.turned, k[i].turn.turned,
+                   r.queue_frames);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
+/* ---- One Attack chip on a program-driven OKE (the play-test's Software Setup card) ----
+ * Card 2 of a new story (preset/lecture/oke_l00_2.bin: an Agrios with a blank
+ * program) with one chip at the start cell: Attack, kind b2, exit down into a Return.
+ * No pad chip, so the battle doesn't give it the pad (ControllerSet / FUN_089ee26c):
+ * held buttons must change nothing. */
+static bool one_chip_battle(Battle *b, int kind, float ahead)
+{
+    memset(b, 0, sizeof *b);
+    if (!load("preset/lecture/oke_l00_2.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec)) {
+        printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
+        return false;
+    }
+    PgChipCommand *c = b->oke[0].rec.software.main; /* program 0, width 6 (compact), start 0 */
+    memset(&c[0], 0, sizeof c[0]);
+    c[0].b[0] = 0xC0 | 0x23; /* live Attack */
+    c[0].b[1] = 0x44;        /* exits down (4) */
+    c[0].b[2] = (uint8_t)kind;
+    c[0].b[3] = 0;           /* wait for it to finish */
+    memset(&c[6], 0, sizeof c[6]);
+    c[6].b[0] = 0x80 | PGCHIP_RETURN;
+    c[6].b[1] = 0x40;
+    b->oke[0].rec.software.start[0] = 0;
+    b->oke[1].side = 1;
+    b->time_limit = 180.0f;
+    b->map_size = 180.0f;
+    battle_sim_start(b, 1);
+    Oke *a = &b->oke[0], *d = &b->oke[1];
+    float h = a->heading * 3.14159265f / 180.0f;
+    d->x = a->x + sinf(h) * ahead;
+    d->y = a->y - cosf(h) * ahead;
+    d->heading = a->heading + 180.0f;
+    return true;
+}
+
+/* What a script asks for: the segments 0x20a arms, the push channels 0x200-0x203 it
+ * starts, its pose time (no loops in the attacks). */
+typedef struct ScriptWants { int segs, pushes; float seconds; int fwd; bool loops; } ScriptWants;
+
+static ScriptWants script_wants(const OkeScripts *s, int script)
+{
+    ScriptWants w = {0, 0, 0.0f, 0, false};
+    const OkeScriptCmd *c = s->cmds + s->first[script];
+    for (int i = 0; i < s->count[script]; i++) {
+        if (c[i].cmd == 0x20a && c[i].value >= 1 && c[i].value <= OKE_ATTACKS && c[i].frames)
+            w.segs |= 1 << (c[i].value - 1);
+        else if (c[i].cmd >= 0x200 && c[i].cmd <= 0x203 && c[i].frames) {
+            w.pushes |= 1 << (c[i].cmd - 0x200);
+            w.fwd += (c[i].cmd == 0x200 ? 1 : c[i].cmd == 0x201 ? -1 : 0) * c[i].value * c[i].frames;
+        } else if (c[i].cmd == 0x209)
+            w.loops = true;
+        else if (c[i].cmd < 0x200)
+            w.seconds += c[i].frames / 30.0f;
+    }
+    return w;
+}
+
+typedef struct ChipRun {
+    int script, segs, pushes, hits, other;
+    float played, moved, side, x, y, heading;
+    bool manual;
+} ChipRun;
+
+static ChipRun run_chip(int kind, float ahead, uint32_t pad)
+{
+    static Battle b;
+    ChipRun r = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false};
+    if (!one_chip_battle(&b, kind, ahead))
+        return r;
+    Oke *a = &b.oke[0];
+    r.manual = a->manual;
+    float x0 = a->x, y0 = a->y, h = a->heading * 3.14159265f / 180.0f;
+    bool playing = false, done = false;
+    b.pad_buttons = pad;
+    for (float t = 0; t < 3.0f; t += DT) {
+        battle_sim_step(&b, DT);
+        int sc = a->motion.script;
+        if (r.script < 0 && sc >= 0x22 && sc <= 0x24) {
+            r.script = sc;
+            playing = true;
+        }
+        if (playing && !done) {
+            if (sc == r.script && oke_motion_busy(&a->motion)) {
+                r.played += DT;
+                for (int n = 0; n < OKE_ATTACKS; n++)
+                    r.segs |= (a->motion.attack_t[n] > 0.0f) << n;
+                for (int ch = 0; ch < 4; ch++)
+                    r.pushes |= (a->motion.push_t[ch] > 0.0f) << ch;
+            } else {
+                done = true;
+                float dx = a->x - x0, dy = a->y - y0;
+                r.moved = dx * sinf(h) - dy * cosf(h);
+                r.side = dx * cosf(h) + dy * sinf(h);
+            }
+        }
+        if (sc > 0 && (sc < 0x22 || sc > 0x24))
+            r.other++;
+    }
+    r.hits = a->melee_hits;
+    r.x = a->x;
+    r.y = a->y;
+    r.heading = a->heading;
+    return r;
+}
+
+static int chip_attacks_test(int verbose)
+{
+    static const struct { int kind; float ahead; int script; const char *name; } k[] = {
+        {0, 10.0f, 0x24, "Attack Low"},
+        {1, 10.0f, 0x23, "Attack High"},
+        {2, 18.0f, 0x22, "Attack Far"},
+        {3, 10.0f, 0x24, "Auto (near)"},
+        {3, 40.0f, 0x22, "Auto (far)"},
+    };
+    const OkeScripts *s = NULL;
+    {
+        static Battle b;
+        if (!one_chip_battle(&b, 0, 10.0f))
+            return -1;
+        s = b.oke[0].motion.s;
+    }
+    if (!s) {
+        printf("FAIL: no motion scripts for the Agrios\n");
+        return -1;
+    }
+    int fails = 0;
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        ChipRun r = run_chip(k[i].kind, k[i].ahead, 0);
+        ChipRun p = run_chip(k[i].kind, k[i].ahead, 0x10 | 0x20 | 0x2000); /* Up + Right + Circle held */
+        ScriptWants w = script_wants(s, k[i].script);
+        bool ok = r.script == k[i].script && !r.manual && r.segs == w.segs && r.pushes == w.pushes &&
+                  (w.loops || r.played >= w.seconds - 0.1f) && r.other == 0 &&
+                  (w.fwd <= 0 || r.moved > 0.5f) && (w.fwd >= 0 || r.moved < -0.5f) &&
+                  p.x == r.x && p.y == r.y && p.heading == r.heading;
+        if (verbose || !ok)
+            printf("%s %-11s drone %4.1f ahead: script 0x%02x (0x%02x expected), manual %d; segments armed 0x%x "
+                   "(script arms 0x%x), push channels 0x%x (script 0x%x, forward %+d), played %.2f s (poses %.2f s), "
+                   "moved %.2f forward %.2f sideways, %d hits; with the pad held: %s\n",
+                   ok ? "  " : "FAIL", k[i].name, k[i].ahead, r.script, k[i].script, r.manual, r.segs, w.segs, r.pushes,
+                   w.pushes, w.fwd, r.played, w.seconds, r.moved, r.side, r.hits,
+                   p.x == r.x && p.y == r.y && p.heading == r.heading ? "the same run" : "DIFFERENT");
+        fails += !ok;
+    }
+    /* The other case: the lesson OKE has pad chips, so it gets the pad and Up walks it. */
+    {
+        static Battle b;
+        if (!lesson_battle(&b, 200.0f))
+            return -1;
+        Oke *a = &b.oke[0];
+        float y0 = a->y, x0 = a->x;
+        step(&b, 0x10, 1.5f);
+        float moved = hypotf(a->x - x0, a->y - y0);
+        bool ok = a->manual && moved > 5.0f;
+        if (verbose || !ok)
+            printf("%s the lesson OKE (pad chips): manual %d, Up held 1.5 s moved it %.1f\n", ok ? "  " : "FAIL",
+                   a->manual, moved);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
 /* Holding right turns the Agrios with script 5. The drawn skeleton must change
  * smoothly from frame to frame (the pose blend), where snapping from pose to pose
  * moves bones by much more, and the body mustn't jig back and forth. */
@@ -584,6 +816,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--contact")) all = 7;
         else if (!strcmp(argv[i], "--attacks")) all = 8;
         else if (!strcmp(argv[i], "--circle")) all = 9;
+        else if (!strcmp(argv[i], "--move-turn")) all = 10;
+        else if (!strcmp(argv[i], "--chip-attacks")) all = 11;
+        else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
         else {
@@ -602,13 +837,15 @@ int main(int argc, char **argv)
     }
     gamedata_open(elf);
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 9) {
+    if (all >= 4 && all <= 11) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
                 : all == 7 ? contact_test(verbose)
                 : all == 8 ? attacks_test(verbose)
-                           : circle_test(verbose);
+                : all == 9 ? circle_test(verbose)
+                : all == 10 ? move_turn_test(verbose)
+                           : chip_attacks_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 3) {

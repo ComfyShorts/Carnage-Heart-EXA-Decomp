@@ -252,6 +252,122 @@ plays 0x24, arms segment 2, turns to it, hits and destroys it.
 Attack chip to each kind: each plays its script, arms its segment, hits and destroys
 the drone; Far moves the body forward (over 3 units, sideways under a third of that).
 
+### The Software Setup card: which OKE fights, who drives it, walking while turning
+
+The play-test after the Software Setup lesson reported three problems: every attack
+chip gave a small forward lunge, the pad still moved an OKE whose card said Auto, and
+Up or Down with Left or Right did only one of the two.
+
+**Which OKE fought (the cause of the first two).** Scene op 0x2C ("the battle team's
+member", `FUN_088e6e30` case 0x2c) sets the game-common block's selected team to 0
+(`+0x40c04`) and rewrites team 0: member 0 becomes card v (`FUN_08ad31fc`, the spot
+is kept), members 1 and 2 are emptied. The port read the op's argument and did
+nothing with it. In the scripts, `tutorial03a` sets card 1 (op 0x2B, the current
+card) and team card 1, and `tutorial03_succeed` sets card 2 for both. Card 2 is the
+story's second preset (`oke_l00_2.bin`), an Agrios whose program holds only Returns,
+and Software Setup has the player program it. So in the port the lessons after OKE
+Controls still fought with card 1, the lesson-3 manual Agrios:
+- Its program has Button Input and Button Assignment chips, so the battle gave it the
+  pad.
+- Its one Attack chip is Auto behind Circle. With the drone past reach, Auto plays
+  0x22, the Far lunge.
+
+The chips the user placed on card 2 never ran. The port now carries out op 0x2C.
+
+**Who drives an OKE.** `CBattleScene::ControllerSet` (`FUN_0885f244`) gives a controller
+to every OKE, on either team, whose program has a pad chip (`FUN_089ee26c`: Button
+Input 9, Button Assignment 0x1B, Analog 0x1C, or a type 5 chip with b3 0x26-0x28). It
+asserts at most one. The card's Manual mark (`drawWeightLine`, `FUN_089e4cf0`) uses
+the same test. No mission or battle setting is involved: `buildBattle`
+(`FUN_08819478`) sets no control flag, and `+0x6c8` of the battle settings only picks
+which controller object is made. The other kind wasn't followed, since it may be
+the network one. The port already used this rule (`team_trade_manual`, the same test
+as `oke_card.c`). With op 0x2C the OKE that fights is now the card the player
+programmed.
+
+**Walking while turning.** The lesson OKE's program runs Rotate (Right / Left) and then
+Move (Up / Down) on every pass, both with b3 = 1 (no wait). The port had one motion
+script per OKE, so each chip's script replaced the other's: Up + Right turned at 671°
+in 2 s and moved 2.4 units (Up alone: 32.5). The game keeps a second slot, `+0xb59c`:
+- Rotate (`FUN_088445b0`) while a walk plays (`FUN_0884cee8` category 0x15: scripts
+  1-4, 7-10) doesn't call SetScript; it puts the turn script (5 right, 6 left) in
+  `+0xb59c`.
+- Move (`FUN_08844450`) while a turn plays (category 0x18: script 5 or 6) first puts
+  that turn in `+0xb59c`, then starts the walk.
+- Each pose command (`FUN_088486e0`) first calls `FUN_08848844`:
+  - On the idle script (category 0), the queued turn becomes the script.
+  - On something that isn't a walk (category 0x17: 1-4, 7-10, 0xf-0x17), the queue
+    is dropped.
+  - On a walk, the turn command's own handler runs: CBattleOke's vtable `+0x1fc`
+    (`FUN_088485cc`, as 0x205) for 5, `+0x1f4` (`FUN_088484f8`, as 0x204) for 6. Its
+    value is the body table's `+0x3C` (`+0x40` for scripts 0xf-0x17), over the pose's
+    time.
+- Halt Action 2 drops the queue, 0 too; Halt Action 1 stops the walk, so a queued turn
+  starts at the idle script's first pose (`FUN_08844278`).
+- `FUN_0883f0b4` lists the scripts that play: the main one, `+0xb59c`, the weapon
+  slot.
+
+The port does the same (`turn_queue` in `OkeMotion`, `queued_turn` in `oke_script.c`).
+For the Agrios the body's `+0x3C` is 4 and turn script 5 is "0x205 value 4, 5 frames"
+before each 5-frame pose, so walking while turning turns as fast as turning alone.
+Holding both now walks 33 units along the facing and turns 383° in 2 s, round a
+circle.
+
+| Part | Real or guess |
+|---|---|
+| Op 0x2C rewrites team 0 to card v alone, spots kept | **Real** (`FUN_088e6e30`); the selected-team word `+0x40c04` has no port equivalent (the story's mission screen uses team 0) |
+| Pad control only for a program with a pad chip, same test as the Manual mark | **Real** (`FUN_0885f244`, `FUN_089ee26c`); the second controller kind (`+0x6c8`) not followed |
+| The attack chips on a program OKE | **Real**, unchanged: they already played 0x24 / 0x23 / 0x22 / Auto's pick (see "The four attacks") |
+| The turn queue: Rotate during a walk, Move during a turn, Halt 0 / 1 / 2 | **Real** (`FUN_088445b0`, `FUN_08844450`, `FUN_08844278`) |
+| The queued turn at each walk pose, value body `+0x3C` / `+0x40` | **Real** rule; the turn's time being the pose's time is read from the call (Ghidra hides the float registers): a **guess** that agrees with the data |
+| The `+0xb6b0` / `+0xb6ac` state check in `FUN_08848844` | Not ported |
+| SetScript's script types (`FUN_08859720`: type 2 stops and clears `+0xb59c`) | Not ported; the port's `set_script` acts like types 1 and 3 |
+| Attack's `FUN_08843b74` check before starting (the script's slot and the player's `+0x180`, the reaction scripts 0x57-0x60, state `+0xb6a0`) | Partly: the port refuses during a reaction only. Not needed for these reports, not tested |
+
+Tests (CTest `battle_move_turn`, `battle_chip_attacks`, `story_steps`):
+
+```sh
+build/pc-m32/chexa-battle-test --move-turn -v     # Up/Down + Left/Right: walks and turns
+build/pc-m32/chexa-battle-test --chip-attacks -v  # one Attack chip on card 2, no pad
+build/pc-m32/chexa-story-test -v | grep -E "lesson 3|fights|attack chips"
+```
+
+- `--move-turn`: each pair walks at least half as far along the facing as the walk
+  alone, turns more than 10° the right way, and has the turn queued.
+- `--chip-attacks`: card 2 with one Attack chip (exits into a Return). For Low, High,
+  Far, Auto near and Auto far it checks:
+  - the script (0x24, 0x23, 0x22, 0x24, 0x22);
+  - that the segments armed and the push channels used equal those the script's
+    commands name (0x20A, 0x200-0x203);
+  - that the script plays its whole pose time;
+  - that the OKE isn't manual, and holding Up + Right + Circle gives exactly the same
+    run.
+
+  The lesson OKE, with its pad chips, is manual and Up walks it.
+- The story test: after `tutorial03_succeed` the team is card 2 alone on spot 1.
+  Card 2 with only Attack chips is Auto on the card and not manual in the battle.
+
+**`--debug-actions`** (the game and `chexa-battle-test`) logs, at the battle's start,
+one line per OKE: "manual, the pad drives it" or "program", and the chip that makes it
+manual. Then one line per OKE for each frame where it ran an action chip, or its
+script, pose command, queued turn or armed segments changed:
+
+```
+[actions] oke0 side 0 "": program (no pad chip: the program alone)
+[actions] t=22 oke0 manual pad=0030 | chip p0 (1,4) 0x1E b2=2 b3=1 -> move(2,0)=0 | script 0x01 pc 1/11 turn-queue 5 | push fwd 0 left 0 spin 600 | segs 0x0 | at 359.9,399.7 heading 0.5
+```
+
+The fields are:
+- the battle tick and the OKE;
+- the pad bits it reads (manual only);
+- each action chip run that frame: program, row and column, chip type, b2, b3, the
+  action with its arguments and its result (0 accepted, 0x10 refused while reacting);
+- the motion script (the animation id) and its command index;
+- the queued turn;
+- the active pushes along and across the facing, and the spin;
+- the armed attack segments (bit n = segment n);
+- the position and heading.
+
 ### The audit: what the battle has and what is a stand-in
 
 The comparison was against the game's code and the reference screenshot of
@@ -305,7 +421,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
 | Colours, polish and emblem | Not drawn | hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16 \| A<<24, 0-100 each, -1 unset), `+0x250` polish 0-4, `+0` / `+0x200` the 32 x 32 emblem and its 16 colours, `+0x254` the emblem's places (bits 0-2). OKE Configuration edits them all (`docs/screens.md`); the battle models don't use them yet |
-| Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`) |
+| Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`). A Rotate during a walk is queued at `+0xb59c` and turns the body at each walk pose (see "The Software Setup card") |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
 | Hit boxes and part armour | **Real** (mostly) | the `BBOX2` lines of `okeedit/TYPE.txt` (bone, class, centre, size: `CBattleOkeSetupBody` copies them into `CBattleOke`'s 32 slots at `+0x98b0`, `FUN_0885a2c8` / `FUN_088496a0`) placed on the posed bone tree. Each shot's step is swept against them in half-unit samples; the class gives the damage and heat factor (`0x08bd1814`: 1.0 / 0.7 / 0.1). Each bone starts with armour (`+0xa010`): twice the HP times its share of the class-weighted box volume (weights 1.5 / 3 / 5 at `0x08bd1820`), plus 180 per `WEAPON2` mount on it, plus 5 × the armour value. Hits wear it down (`FUN_088412b0`); at 0 the part breaks off (no longer drawn), hits there skip the armour and class factors, and a weapon mounted there can't fire (`FUN_0883dd78`) |

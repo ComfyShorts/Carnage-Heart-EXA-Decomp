@@ -852,9 +852,18 @@ static void run_commands(void)
             int v = next_int();
             if (!taking())
                 break;
-            if (op == 0x2B && v >= 1 && v <= 32)
+            if (op == 0x2B && v >= 1 && v <= 32) {
                 savedata_set_current_card(v - 1);
-            else if (op == 0x2D && v >= 1 && v <= 0xBE)
+                SDL_Log("[scene] op 0x2B: the current OKE card is now %d", v);
+            } else if (op == 0x2C && v >= 1 && v <= 32) {
+                /* FUN_088e6e30 case 0x2c: the selected team becomes 0 (+0x40c04) and its
+                 * card's members become card v alone (FUN_08ad31fc on members 0-2;
+                 * the spots stay). The lesson battle then fights with that card. */
+                savedata_team_set_card(0, 0, v - 1);
+                savedata_team_set_card(0, 1, -1);
+                savedata_team_set_card(0, 2, -1);
+                SDL_Log("[scene] op 0x2C: the battle team is now card %d alone", v);
+            } else if (op == 0x2D && v >= 1 && v <= 0xBE)
                 savedata_story_set_2b28(v - 1);
             break;
         }
@@ -1201,7 +1210,22 @@ int scene_apply_file(const char *path)
     return done;
 }
 
+static int scan(const char *path, const char *id, int want, int *out, int max, int *found);
+
 int scene_dry_run(const char *path, const char *id)
+{
+    return scan(path, id, -1, NULL, 0, NULL);
+}
+
+int scene_op_values(const char *path, const char *id, int op, int *out, int max)
+{
+    int found = 0;
+    return scan(path, id, op, out, max, &found) < 0 ? -1 : found;
+}
+
+/* Decodes the script with the player's argument table (FUN_088e6e30): the number of
+ * ops, -1 when it doesn't decode. `want`'s first integer arguments go into out. */
+static int scan(const char *path, const char *id, int want, int *out, int max, int *found)
 {
     if (!file_open(path, id))
         return -1;
@@ -1229,11 +1253,16 @@ int scene_dry_run(const char *path, const char *id)
         n++;
         if (op == 0)
             break;
+        bool first = true;
         for (const char *a = k_args[op]; *a; a++)
-            if (*a == 's')
+            if (*a == 's') {
                 next_string();
-            else
-                next_word();
+            } else {
+                uint32_t v = next_word();
+                if ((int)op == want && first && found && *found < max)
+                    out[(*found)++] = (int)v;
+                first = false;
+            }
         if (f.bad) {
             file_free();
             return -1;
