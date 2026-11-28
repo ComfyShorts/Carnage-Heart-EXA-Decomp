@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-28: story-save-mission (Battle > Mission stayed greyed in lessons 4 and 5)
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `story-save-mission` (from `main`; not merged)
+- **Branch and commit:** `story-save-mission`, `0115803` (from `main`; not merged)
 - **What changed:**
   - The Battle screen's menu (Test Program, Mission, ...) is now built each time
     Battle is opened. It was built once when the hub started, so Mission kept the
