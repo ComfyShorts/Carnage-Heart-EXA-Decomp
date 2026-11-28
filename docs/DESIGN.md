@@ -145,6 +145,51 @@ current screen through CRender (`render.c`). The first screen is the entrance
 (`entrance.c`: logo, opening movie, title, menus). See [startup.md](startup.md) and
 [screens.md](screens.md).
 
+## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
+
+What the game does (from the Ghidra export; details in `docs/screens.md`, "Software Setup"):
+
+- `CPgChipWnd` sits at screen (0, 0) at zoom 1.0. A cell is 0x40 px and cells are 0x50
+  apart. In an area, cell `c` starts at `0x50 c + 0x2D` (`FUN_08a20840`, `FUN_08a1f794`).
+  The port put cells at half size and at `0x50 c + 0x30`.
+- Scrolling (`FUN_08a2e854`): the cursor's 0x40 x 0x40 rectangle must stay inside a box.
+  The box runs from x 0x50 to (0x1E0 - 0x50 - max(0x50, 0x1F0 - mini-map x)) wide, and
+  from y 0x50, 0x70 high (built in `CPgChipWnd::Create` for `FUN_08a20494`). When the
+  cursor leaves it, the whole window moves by the overshoot. There is no clamp at the
+  areas' edges.
+- The mini-map, `CPgChipWnd::CInfoWnd` (`FUN_08a2d4ec` create, `FUN_08a1fbd4` draw):
+  - Layout ("base type", `FUN_08a1ff4c`): a main area 4, 6 or 10 wide with no sub
+    areas, or 15 with two 7s, gives layout 0, 1, 2 or 3. Any other layout has no map.
+  - Size: offset x 2 + (cell + step) x columns, and the same for rows, with the cell,
+    step and offset per layout read from the EBOOT (`0x08c20650`, `0x08c2074c`,
+    `0x08c206ce`).
+  - Place: x 0x1E0 - width, y 0 (top right).
+  - Drawn in this order:
+    1. the layout's background, picture type 39 + layout (`sd_minw2`..`5`);
+    2. each chip that isn't a Return and has an exit, as a small cell of `sd_minw0`:
+       u = layout's start + size x branch-direction index, v = start + size x
+       exit-direction index (`0x08c205d0`, `0x08c204a0`); the palette frame comes
+       from the chip's kind (`0x08c20514`);
+    3. the cursor, as an additive nine-slice of `sd_minw1` (colour FC 7F 6A, 2-px
+       border, `FUN_08a2de88`);
+    4. the part of the grid on screen, as an additive nine-slice of `sd_minw1`
+       (4-px border, `FUN_08a2dab8`).
+  - The game's picture types are the port's `soft_pic` index + 4 (`FUN_08a9d03c` reads
+    the name table from 0x08c8aac8).
+
+Steps:
+
+1. Layout: scale 1, the view the whole screen, cells at `+0x2D`, the box scroll rule.
+   Check: a unit test of the scroll rule, and a screenshot.
+2. The mini-map: layout, background, chips, cursor, visible frame. Check: the test
+   compares each layout's computed size with its background picture, and renders the
+   map for a shipped design.
+3. Docs, MODLOG, README.
+
+Not planned: the other modes' mini-map cursors (Select Area etc., `FUN_08a2e41c`,
+`FUN_08a2e13c`), the area windows' frames, and the cursor's glide (the port keeps its
+smoothing on the view).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

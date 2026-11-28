@@ -1,0 +1,189 @@
+/* Checks OKE Configuration's model viewer against the user's EBOOT and disc:
+ *   - the paint colours (COkeObject::UpdatePaintColor FUN_08a6c3f0, from the card's
+ *     hardware +0x248 / +0x24C through FUN_08859da8): the Agrios' paint textures have
+ *     a mask frame; after the story's card 2 colours are applied every marked entry
+ *     is the loaded entry's brightness times the colour, unmarked ones are untouched;
+ *   - the title band: OKE Configuration's colour is MTW_BG_COLOR_OKE_D (2), bf_ttl2.
+ *
+ *   chexa-oke-view-test [--disc DIR] [--elf FILE] [-v]
+ *
+ * Exits 77 (CTest "skipped") when the game files or the EBOOT aren't there. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "fileio.h"
+#include "gamedata.h"
+#include "heap.h"
+#include "oke_view.h"
+#include "okemodel.h"
+#include "psp_shim.h"
+#include "ui.h"
+
+static int failures, verbose;
+
+#define CHECK(cond, ...)                                     \
+    do {                                                     \
+        if (!(cond)) {                                       \
+            failures++;                                      \
+            printf("FAIL  ");                                \
+        } else if (verbose) {                                \
+            printf("ok    ");                                \
+        }                                                    \
+        if (!(cond) || verbose) {                            \
+            printf(__VA_ARGS__);                             \
+            printf("\n");                                    \
+        }                                                    \
+    } while (0)
+
+static void drop_log(void *u, int c, SDL_LogPriority p, const char *m)
+{
+    (void)u; (void)c; (void)p; (void)m;
+}
+
+static float luma(uint32_t c)
+{
+    return (float)(c & 0xFF) * 0.299f + (float)(c >> 8 & 0xFF) * 0.587f + (float)(c >> 16 & 0xFF) * 0.114f;
+}
+
+int main(int argc, char **argv)
+{
+    const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
+    if (!disc)
+        disc = "/mnt/c/psp/chexa";
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
+        else if (!strcmp(argv[i], "--elf") && i + 1 < argc) elf = argv[++i];
+        else if (!strcmp(argv[i], "-v")) verbose = 1;
+    }
+    if (!verbose)
+        SDL_SetLogOutputFunction(drop_log, NULL);
+    if (!psp_io_mount_disc(disc)) {
+        printf("SKIP: game files not found at %s\n", disc);
+        return 77;
+    }
+    if (!gamedata_open(elf)) {
+        printf("SKIP: no EBOOT at %s\n", elf);
+        return 77;
+    }
+    static uint8_t heap_mem[24 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL: can't read the pack index\n");
+        return 1;
+    }
+
+    /* The story's card 2: an Agrios (body 31), paint 0, main 0xFF464646, accent
+     * 0xFF646464 (preset/lecture/oke_l00_2.bin hardware +0x248 / +0x24C). */
+    const uint32_t k_main = 0xFF464646u, k_accent = 0xFF646464u;
+    OkeModel *m = okemodel_load(31, 0);
+    CHECK(m != NULL, "the Agrios (body 31) loads with paint 0");
+    if (m) {
+        uint32_t n_main = 0, n_accent = 0;
+        int tex = okemodel_paint_entries(m, &n_main, &n_accent);
+        CHECK(tex > 0 && n_main > 0, "paint 0 has %d textures; their masks mark %u main entries, %u accent entries",
+              tex, n_main, n_accent);
+        /* As loaded, the marked entries: their mean colour (the placeholder the
+         * port used to draw). */
+        double sum[3] = {0, 0, 0};
+        int count = 0;
+        for (int t = 0; t < tex; t++)
+            for (int e = 0; e < 256; e++) {
+                uint32_t k = okemodel_paint_mask(m, t, e) & 0xFFFFFF, c = okemodel_paint_entry(m, t, e, true);
+                if (k == 0xFF || k == 0xFF0000) {
+                    sum[0] += c & 0xFF;
+                    sum[1] += c >> 8 & 0xFF;
+                    sum[2] += c >> 16 & 0xFF;
+                    count++;
+                }
+            }
+        if (count && verbose)
+            printf("      marked entries as loaded: mean R %.0f G %.0f B %.0f\n", sum[0] / count, sum[1] / count,
+                   sum[2] / count);
+        CHECK(okemodel_paint_color(k_main) == 0xFFA7A7A7u && okemodel_paint_color(k_accent) == 0xFFE3E3E3u,
+              "FUN_08859da8: 0x%08X -> 0x%08X, 0x%08X -> 0x%08X", k_main, okemodel_paint_color(k_main), k_accent,
+              okemodel_paint_color(k_accent));
+
+        okemodel_set_paint_colors(m, k_main, k_accent);
+        float top = 1.0f;
+        for (int t = 0; t < tex; t++)
+            for (int e = 0; e < 256; e++) {
+                uint32_t k = okemodel_paint_mask(m, t, e);
+                if ((k & 0xFF) == 0xFF || (k & 0xFF0000) == 0xFF0000)
+                    top = fmaxf(top, luma(okemodel_paint_entry(m, t, e, true)));
+            }
+        int bad = 0, grey = 0, marked = 0, kept = 0, unmarked = 0;
+        for (int t = 0; t < tex; t++)
+            for (int e = 0; e < 256; e++) {
+                uint32_t k = okemodel_paint_mask(m, t, e) & 0xFFFFFF;
+                uint32_t src = okemodel_paint_entry(m, t, e, true), now = okemodel_paint_entry(m, t, e, false);
+                if (k == 0xFF || k == 0xFF0000) {
+                    uint32_t col = okemodel_paint_color(k == 0xFF ? k_main : k_accent);
+                    float f = luma(src) * 1.5f * 255.0f / top;
+                    float want = fminf(255.0f, f * (float)(col & 0xFF) / 255.0f);
+                    marked++;
+                    bad += fabsf((float)(now & 0xFF) - floorf(want)) > 1.0f || (now >> 24) != 0xFF;
+                    grey += (now & 0xFF) == (now >> 8 & 0xFF) && (now & 0xFF) == (now >> 16 & 0xFF);
+                } else if (src) { /* entries past a 16-colour palette read as 0 */
+                    unmarked++;
+                    kept += now == src;
+                }
+            }
+        CHECK(marked > 0 && bad == 0 && grey == marked,
+              "card 2's colours: %d marked entries rebuilt (%d off the formula), %d of them grey", marked, bad, grey);
+        CHECK(kept == unmarked, "%d of %d unmarked entries untouched", kept, unmarked);
+
+        /* The emblem slots: the table at 0x08c2b65e gives the Agrios materials 0, 1
+         * and 2, which must be the ones drawn with EMBLEM01. Card 2 (+0x254 = 1)
+         * shows slot 0 only; its emblem is all index 0, palette entry 0 alpha 0, so
+         * nothing shows on the chest. */
+        int hidden = 0, n_emblem = okemodel_emblem_materials(m, &hidden);
+        CHECK(n_emblem == 3 && hidden == 0, "%d materials drawn with EMBLEM01, %d hidden before a card", n_emblem,
+              hidden);
+        static const uint8_t blank[512];
+        static const uint32_t pal2[16] = {0x001C1C1Cu};
+        okemodel_set_emblem(m, blank, pal2, 1);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 2, "card 2's slots (+0x254 = 1): %d of the 3 emblem materials hidden", hidden);
+        okemodel_set_emblem(m, blank, pal2, 7);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 0, "slots 7: %d hidden", hidden);
+        okemodel_free(m);
+    }
+
+    /* The stick's turn (FUN_088fd20c mode 1): full right for one second (60 frames,
+     * x 0xFF) turns 60 x 127 x 0.0006 = 4.572 rad round, wrapped to -1.711; full down
+     * for 60 frames stops at pi/2 on the up-and-down angle, full up at -1.0208; the
+     * framing adds -0.25 and clamps again. */
+    OkeViewTurn t = {0, 0};
+    for (int f = 0; f < 60; f++)
+        oke_view_turn(&t, 0xFF, 0x80);
+    CHECK(fabsf(t.yaw - (4.572f - 2.0f * 3.1415927f)) < 1e-3f && t.pitch == 0.0f,
+          "stick right 60 frames: round %.3f rad (4.572 wrapped), up-down %.3f", t.yaw, t.pitch);
+    for (int f = 0; f < 60; f++)
+        oke_view_turn(&t, 0x80, 0xFF);
+    CHECK(fabsf(t.pitch - 1.5707964f) < 1e-5f, "stick down 60 frames: up-down %.4f (pi/2)", t.pitch);
+    for (int f = 0; f < 120; f++)
+        oke_view_turn(&t, 0x80, 0x00);
+    CHECK(fabsf(t.pitch + 1.0207964f) < 1e-5f, "stick up 120 frames: up-down %.4f (-1.0208)", t.pitch);
+    OkeViewTurn none = {0, 0}, centred = {0, 0};
+    for (int f = 0; f < 600; f++)
+        oke_view_turn(&centred, 0x80, 0x80);
+    CHECK(centred.pitch == 0.0f && centred.yaw == 0.0f, "stick centred: no turn");
+    OkeViewFrame a, b;
+    oke_view_frame(31, 10.0f, &none, &a);
+    oke_view_frame(31, 10.0f, &t, &b);
+    float pa = asinf((a.eye[1] - a.at[1]) / a.distance), pb = asinf((b.eye[1] - b.at[1]) / b.distance);
+    CHECK(fabsf(pa - 0.25f) < 1e-3f && fabsf(pb - 1.0207964f) < 1e-3f && a.x == 20 && a.w == 480,
+          "framing: eye %.3f rad off level unturned, %.3f at the clamp; view x %d w %d (mode 1)", pa, pb, a.x, a.w);
+
+    CHECK(MTW_COLOR_OKE_DESIGN == 2 && MTW_COLOR_LECTURE == 1,
+          "OKE Configuration's title colour is 2 (bf_ttl2), the lessons' 1 (bf_ttl1)");
+
+    printf("%s\n", failures ? "FAILED" : "OK");
+    return failures ? 1 : 0;
+}

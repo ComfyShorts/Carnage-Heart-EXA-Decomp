@@ -106,7 +106,7 @@ static void parse_blocks(Picture *p, const uint8_t *b, const uint8_t *end)
     }
 }
 
-static Picture *picture_from_file(const char *name, uint8_t *file, int32_t size)
+static Picture *picture_from_file(const char *name, uint8_t *file, int32_t size, bool palette_only_ok)
 {
     if (size < 0x20 || memcmp(file, "MIG.00.1PSP", 11) != 0) {
         SDL_Log("[picture] %s is not a GIM file", name);
@@ -118,6 +118,8 @@ static Picture *picture_from_file(const char *name, uint8_t *file, int32_t size)
     p->refs = 1;
     p->palette_frame = -1;
     parse_blocks(p, file + 16, file + size);
+    if (!p->image.width && palette_only_ok && p->has_palette)
+        return p; /* a palette alone (an OKE paint's source and mask, see okemodel.c) */
     if (!p->image.width) {
         SDL_Log("[picture] %s: no image block", name);
         SDL_free(p);
@@ -131,13 +133,25 @@ static Picture *picture_from_file(const char *name, uint8_t *file, int32_t size)
     return p;
 }
 
+static Picture *from_memory(const char *name, const void *data, int32_t size, bool palette_only_ok);
+
 Picture *picture_from_memory(const char *name, const void *data, int32_t size)
+{
+    return from_memory(name, data, size, false);
+}
+
+Picture *picture_from_memory_any(const char *name, const void *data, int32_t size)
+{
+    return from_memory(name, data, size, true);
+}
+
+static Picture *from_memory(const char *name, const void *data, int32_t size, bool palette_only_ok)
 {
     uint8_t *file = heap_alloc(&g_default_heap, (uint32_t)size, 16, "texture", 0);
     if (!file)
         return NULL;
     memcpy(file, data, (size_t)size);
-    Picture *p = picture_from_file(name, file, size);
+    Picture *p = picture_from_file(name, file, size, palette_only_ok);
     if (!p)
         heap_free(&g_default_heap, file);
     return p; /* not in the by-name cache: the owner releases it */
@@ -206,7 +220,7 @@ Picture *picture_load(const char *name)
             heap_free(&g_default_heap, file);
         return NULL;
     }
-    Picture *p = picture_from_file(name, file, size);
+    Picture *p = picture_from_file(name, file, size, false);
     if (!p) {
         heap_free(&g_default_heap, file);
         return NULL;
@@ -256,6 +270,25 @@ int picture_frames(const Picture *p)
     return p ? p->image.frames : 0;
 }
 
+uint8_t *picture_image_bytes(Picture *p, int *bytes)
+{
+    *bytes = 0;
+    if (!p || !p->image.width || !p->image.frame_data[0] || (p->image.bpp != 4 && p->image.bpp != 8))
+        return NULL;
+    *bytes = p->image.pitch_px * p->image.height * p->image.bpp / 8;
+    return (uint8_t *)(uintptr_t)p->image.frame_data[0]; /* inside p->file */
+}
+
+uint32_t *picture_palette_entries(Picture *p, int frame, int *count)
+{
+    *count = 0;
+    if (!p || !p->has_palette || p->palette.format != 3 || frame < 0 || frame >= p->palette.frames ||
+        !p->palette.frame_data[frame])
+        return NULL;
+    *count = p->palette.width * p->palette.height;
+    return (uint32_t *)(uintptr_t)p->palette.frame_data[frame]; /* inside p->file, the picture's own copy */
+}
+
 void picture_set_frame(Picture *p, int frame)
 {
     if (p)
@@ -278,8 +311,8 @@ static int pow2_at_least(int v)
 
 void picture_bind(const Picture *p)
 {
-    if (!p)
-        return;
+    if (!p || !p->image.width)
+        return; /* nothing to bind for a palette alone */
     const GimImage *im = &p->image;
     int f = p->frame < 0 ? 0 : p->frame >= im->frames ? im->frames - 1 : p->frame;
     sceGuTexMode(im->format, 0, 0, im->swizzled);

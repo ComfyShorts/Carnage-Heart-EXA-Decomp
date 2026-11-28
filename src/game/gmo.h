@@ -10,7 +10,10 @@
 #ifndef GAME_GMO_H
 #define GAME_GMO_H
 
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "picture.h"
 
 typedef struct Gmo Gmo;
 
@@ -23,6 +26,18 @@ void gmo_free(Gmo *g);
 void gmo_use_textures_from(Gmo *g, const Gmo *textures);
 
 int gmo_part_count(const Gmo *g);
+/* The first image whose name (its 0x8012 chunk) is `name` up to an extension, -1
+ * none (CGmo's texture by name, FUN_08b09bc8). */
+int gmo_find_picture(const Gmo *g, const char *name);
+/* The materials, the image each uses (-1 none), and hiding one from drawing (the
+ * game sets its colour to 0, FUN_08b091e8). */
+int gmo_material_count(const Gmo *g);
+int gmo_material_file(const Gmo *g, int material);
+void gmo_set_material_hidden(Gmo *g, int material, bool hidden);
+bool gmo_material_hidden(const Gmo *g, int material);
+/* The model's embedded image files (its 0x0A chunks), in file order. */
+int gmo_picture_count(const Gmo *g);
+Picture *gmo_picture(const Gmo *g, int i);
 const char *gmo_part_name(const Gmo *g, int part);
 int gmo_find_part(const Gmo *g, const char *name);
 

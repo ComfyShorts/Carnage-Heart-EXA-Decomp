@@ -2,6 +2,138 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: chip-grid-fullsize (the chip editor at full size, with the mini-map)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `chip-grid-fullsize`, `d98e0d0` (from `chip-pad-emblem`; not merged)
+- **What changed:**
+  - Software Setup's chip grid is drawn at full size over the whole screen, as the
+    game does (it was half size inside a framed box). Cells sit where the game puts
+    them (0x50 apart, the first 0x2D into its area).
+  - The grid scrolls by the game's rule: the cursor is kept inside a box, and the
+    grid moves by however far the cursor would leave it.
+  - The mini-map at the top right: the layout's background, a small cell per chip
+    coloured by kind and showing its exits, the cursor, and a frame for the part of
+    the grid on screen.
+  - The status box moved under the mini-map; the title band is drawn over the grid.
+  - `chexa-chip-face-test` checks the mini-map's layout and size for each layout, and
+    the scroll rule.
+- **Why:** the owner asked for it after Task C found the game's editor is zoom 1.0
+  with a mini-map.
+- **Real or guess or not tested:**
+  - Real (from the Ghidra export): cell places, the scroll box and its rule, the
+    mini-map's layouts, size, place, pictures, palettes per kind, cell selection by
+    exit and branch, the cursor colour, the visible-part frame formula.
+  - Guess: the nine-slice drawing (border sizes are the game's, the slicing is the
+    port's); easing the grid instead of gliding the cursor; the title band on top.
+  - Not understood: layouts 0 and 1's backgrounds are 96 x 80 for a 76 x 76 map.
+  - Not tested: on Windows, and against PPSSPP side by side. Looked at in Linux
+    screenshots only (layout 3, the test save's Simulation 1).
+- **How to test:** `ctest --test-dir build/pc-m32 -R chip_faces` (prints OK). In the
+  game: OKE Configuration > a card > Software > Edit chips. The grid fills the
+  screen; moving the cursor right or down past the middle scrolls the grid; the
+  mini-map at the top right shows the chips as small coloured squares, an orange
+  square at the cursor and a white frame around the part on screen.
+- **Docs updated:** `docs/DESIGN.md` (plan), `docs/screens.md`
+- **Known gaps:** the mini-map's other-mode cursors; the area windows' frames; the
+  cursor's glide; layouts 0 and 1's background size.
+
+## 2026-11-28: chip-pad-emblem (Button Assignment's pad face, chip face check)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `chip-pad-emblem`, `83de233` (from `oke-config-view`; not merged)
+- **What changed:**
+  - The red Button Assignment chip (type 0x1B) now shows the game's pad: the d-pad,
+    the four face buttons and L / R, with the chip's chosen buttons lit, and the
+    mode's label (ALL, ANY, ANY F, ANY L, ANY C). It was the only chip type drawn
+    with a blank tile. Grid and chip list share the drawing, so both show it.
+  - New test `chip_faces` (`chexa-chip-face-test`): renders every chip type through
+    the software GE with the user's chip pictures and checks each draws a face over
+    its tile; checks each of the 10 button bits lights part of the pad and the 5
+    modes' labels differ. `--png FILE` writes a sheet of all chips (game art: keep
+    it in orig/).
+- **Why:** the owner saw red Conditional Branch chips without an emblem.
+- **Real or guess or not tested:**
+  - The pad face: **real** (`FUN_08a12e5c`, `FUN_08a0f800`, `FUN_08a0f8b0`, tables
+    `0x08c1edc4` / `0x08c1ee14`). Checked by the new test, which fails without the
+    fix (type 0x1B: 0 pixels of face).
+  - Button Input (type 9) is one glyph, as before: **real** (`FUN_08a12ee4`).
+  - All 19 red types (0x0A-0x1C) now draw a face: **real** (test). Their numbers
+    and small marks (e.g. Assess Analog's stick picture and value) are still not
+    drawn: **not ported**, as before.
+  - The parameter menus: Assign Button's checklist was already there; the chip
+    shown beside the menus is still a text box: **not ported**.
+  - Zoom and mini-map: the game draws the areas at zoom 1.0 (full size) and has a
+    mini-map window at the top right (`CPgChipWnd::CInfoWnd`). **Real** from the
+    code, **not ported**: it means reworking the editor's view, so I am asking first.
+  - Correction to oke-config-view: the bottom-left guide exists (CDesignString
+    0x8A), in a separate full-screen view mode of OKE Configuration (`FUN_088be640`),
+    most likely Snapshot. **Real** that the string and mode exist; that it is
+    Snapshot: **guess**. Not ported.
+  - No PPSSPP screenshot of the chip editor was found in orig/; compared with the
+    code only. Windows: **not tested**.
+- **How to test:** `ctest --test-dir build/pc-m32 -R chip_faces -V` (each red type
+  with its pixel count, then the pad checks, OK). In the game: OKE Configuration →
+  Software → Edit Chips → circle on an empty cell → Conditional Branch page: Button
+  Assignment shows the pad with ALL.
+- **Docs updated:** `docs/screens.md` (Software Setup: the chip areas; the OKE beside
+  the menus).
+- **Known gaps:** full-size areas and the mini-map; Snapshot; the faces' numbers and
+  small marks; Rotate / Quick Rotation draw scattered glyphs with default parameters.
+
+## 2026-11-28: oke-config-view (OKE Configuration: paint, emblem, camera, title band)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `oke-config-view`, `9c7cfae` (not merged)
+- **What changed:**
+  - The OKE beside the menus is now painted with the card's main and accent colours.
+    The story's Agrios (card 2) is grey and pale grey with its blue panels, not red.
+  - The card's emblem goes on the model, in the slots the card turns on. The black
+    triangle on the chest was the paint file's placeholder emblem.
+  - The view is mode 1's (480 x 272 from x 20, so the model sits 25 px further left).
+    The analog stick (or I/J/K/L) turns the camera round and up and down.
+  - The title band is `bf_ttl2` (blue, gear) instead of `bf_ttl1` (purple, cap).
+  - GMO files keep palette-only images and image names, and materials can be hidden.
+  - New `--stick N F X Y` option to script the analog stick. New test `oke_view`; the
+    story test checks card 2's mark as loaded; `oke_parts` checks the mode-1 view.
+- **Why:** differences from PPSSPP on OKE Configuration reported by the owner.
+- **Real or guess or not tested:**
+  - Header: colour 2 for OKE Configuration, 1 only for the Lesson screen. **Real**
+    (`FUN_0895ef54` callers; CMenuTitleWnd loads `bf_ttl0-7`).
+  - Paint: the mask twins and the colour rule. **Real** (`FUN_08a6c3f0`,
+    `FUN_08859da8`, `FUN_0885b938`; the twins and masks read from the user's
+    `paint0.gmo`). The test checks every marked entry against the formula.
+    That the twin's palette frame 1 is what `FUN_08b08924(tex, i, 1)` returns:
+    **guess**, strongly supported (0x0000FF / 0xFF0000 words only in those frames).
+    The specular colour (`+0x250`) is **not ported**.
+  - Emblem: card pixels / palette into `EMBLEM01`, slots from `+0x254`. **Real**
+    (`FUN_08a6b050`, `FUN_08a6b33c`, `FUN_08a6b464`, table `0x08c2b65e`). The test
+    checks the table's materials are the three drawn with `EMBLEM01`. Card 2's
+    emblem is blank (all index 0, alpha 0), so nothing shows.
+  - Mode-1 view, stick rate 0.0006 rad per unit per frame, clamps -1.0208 .. pi/2,
+    yaw wrap. **Real** (`FUN_088fb530`, `FUN_088fd20c`, `FUN_088fd7f0`).
+    Raw stick without a dead zone: **guess** (the vtable call behind `FUN_08b0ebb4`
+    wasn't followed). The exact yaw wrap: **guess** (Ghidra's form mirrors).
+    Resetting the turn when OKE Configuration opens: **guess**.
+  - "Bigger, closer": distance, field of view and look-at height match the code; I
+    found no cause for a bigger model. Which way yaw and pitch turn is **not
+    settled**: the close-up presets suggest the yaw sign is mirrored. Left as it was.
+  - "Rotate Camera" hint at the bottom left: **not found** (EBOOT strings, part
+    names, disc text). Not drawn.
+  - Auto/Manual: the port's rule is the game's (`drawWeightLine`, `FUN_089f85b0`).
+    Card 1 is Manual and card 2 as loaded is blank (no mark), Auto once any
+    non-pad chip is placed. So a different mark on the same card number is a
+    save-state difference. **Real** (story test).
+  - Windows: **not tested**.
+- **How to test:** `cmake --build build/pc-m32 && ctest --test-dir build/pc-m32` (28 tests
+  pass); `build/pc-m32/chexa-oke-view-test -v` lists each check. In the game, Story Mode
+  → OKE Configuration: the blue gear band, a grey Agrios without the chest triangle;
+  push the stick (or I/J/K/L) to turn it.
+- **Docs updated:** `docs/screens.md` (OKE Configuration: top menu, the OKE beside the
+  menus), `README.md` (`--stick`).
+- **Known gaps:** specular colour; lighting and hangar; yaw/pitch sign; battle models
+  are still drawn unpainted and without emblems (`battle.c`, not part of this task).
+
 ## 2026-11-28: melee-control (the Software Setup card, pad control, walking while turning)
 
 - **Date:** 2026-11-28

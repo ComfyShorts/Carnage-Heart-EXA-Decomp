@@ -206,11 +206,12 @@ static struct {
 #define GAP 0x10
 #define PITCH (CELL + GAP)
 #define MARGIN 0x20
-#define SCALE 0.5f
-#define VIEW_X 10
-#define VIEW_Y 30
-#define VIEW_W 460
-#define VIEW_H 190
+/* CPgChipWnd is at screen (0, 0) at zoom 1.0 (FUN_08a25f84): the areas at full size,
+ * scrolled by moving the whole window (follow_cursor). */
+#define SCALE 1.0f
+#define VIEW_X 0
+#define VIEW_Y 0
+#define CELL_IN (GAP + 0x1D) /* a cell's place in its area: 0x50 c + 0x2D (FUN_08a20840) */
 
 static int area_w(int program)
 {
@@ -273,8 +274,8 @@ static void cell_px(int program, int x, int y, int *px, int *py)
 {
     int ox, oy;
     area_px_origin(program, &ox, &oy);
-    *px = ox + MARGIN + GAP + PITCH * x;
-    *py = oy + MARGIN + GAP + PITCH * y;
+    *px = ox + CELL_IN + PITCH * x;
+    *py = oy + CELL_IN + PITCH * y;
 }
 
 /* The cursor moves a cell at a time and jumps the gap between areas; it stays put
@@ -308,34 +309,105 @@ static void place_cursor(int program, int x, int y)
     g.cy = oy + y;
 }
 
+/* ---- the mini-map's layout (CPgChipWnd::CInfoWnd::Create, FUN_08a2d4ec) ---- */
+
+#define T_MINI_SIZE ADDR(0x08C20650u)   /* a cell's size by layout, s16 x, y */
+#define T_MINI_OFFSET ADDR(0x08C206CEu) /* the first cell's offset in the map */
+#define T_MINI_STEP ADDR(0x08C2074Cu)   /* the gap between cells */
+#define T_MINI_START ADDR(0x08C205D0u)  /* where the layout's cells start in sd_minw0 */
+#define T_MINI_DIR ADDR(0x08C204A0u)    /* an exit direction's column / row there, s32 */
+#define T_MINI_KIND ADDR(0x08C20514u)   /* a chip kind's palette frame, s32 */
+#define T_MINI_VIEW_IN ADDR(0x08C20D36u)  /* the visible frame's adjustments, s16 x, y */
+#define T_MINI_VIEW_OUT ADDR(0x08C20D46u)
+/* the game's CSoftPicture types are soft_pic's index + 4 (FUN_08a9d03c) */
+#define SD(t) ((t) - 4)
+
+static int rds16(uint32_t a)
+{
+    return (int16_t)rd16(a);
+}
+
+/* areaSizeToBaseType (FUN_08a1ff4c): a main area 4, 6 or 10 wide alone, or 15 with
+ * two sub areas 7 wide; -1 for any other (the game asserts). */
+static int minimap_base(int main, int sub1, int sub2)
+{
+    if (sub1 <= 0 && sub2 <= 0)
+        return main == 4 ? 0 : main == 6 ? 1 : main == 10 ? 2 : -1;
+    return main == 15 && sub1 == 7 && sub2 == 7 ? 3 : -1;
+}
+
+bool soft_minimap_layout(int main, int sub1, int sub2, int *base, int *x, int *y, int *w, int *h)
+{
+    int b = minimap_base(main, sub1, sub2);
+    *base = b;
+    if (b < 0)
+        return false;
+    int cols = sub1 > 0 ? main + 1 + sub1 : main, rows = sub2 > 0 ? sub1 + 1 + sub2 : main;
+    uint32_t k = 4u * (uint32_t)b;
+    *w = rds16(T_MINI_OFFSET + k) * 2 + (rds16(T_MINI_SIZE + k) + rds16(T_MINI_STEP + k)) * cols;
+    *h = rds16(T_MINI_OFFSET + k + 2) * 2 + (rds16(T_MINI_SIZE + k + 2) + rds16(T_MINI_STEP + k + 2)) * rows;
+    /* at least 0x40 square: a smaller map is centred in that */
+    int fw = *w < 0x40 ? 0x40 - (0x40 - *w) / 2 : *w, fh = *h < 0x40 ? 0x40 - (0x40 - *h) / 2 : *h;
+    *x = 0x1E0 - fw;
+    *y = fh - *h;
+    return true;
+}
+
+bool soft_minimap_back_size(int base, int *w, int *h)
+{
+    Picture *p = base >= 0 && base < 4 ? soft_pic(SD(39 + base)) : NULL;
+    if (!p)
+        return false;
+    *w = picture_width(p);
+    *h = picture_height(p);
+    return true;
+}
+
+static bool minimap(int *base, int *x, int *y, int *w, int *h)
+{
+    return soft_minimap_layout(area_w(0), area_w(1), area_w(2), base, x, y, w, h);
+}
+
+/* FUN_08a2e854: the cursor's rectangle (at `cursor`, `size` long, on screen) is kept in
+ * the box [lo, lo + len] by moving the window; returns the new scroll. */
+int soft_scroll_box(int scroll, int cursor, int size, int lo, int len)
+{
+    int on_screen = cursor - scroll;
+    if (on_screen < lo)
+        return scroll - (lo - on_screen);
+    if (on_screen + size > lo + len)
+        return scroll + (on_screen + size - (lo + len));
+    return scroll;
+}
+
+/* The box (CPgChipWnd::Create, for the cursor FUN_08a20494): 0x50 in from the left and
+ * the top, to 0x10 short of the mini-map (at least 0x50 from the right), 0x70 high. */
+static void scroll_box(int *x, int *w, int *y, int *h)
+{
+    int base, mx, my, mw, mh;
+    if (!minimap(&base, &mx, &my, &mw, &mh))
+        mx = 0x1E0;
+    int right = 0x1F0 - mx;
+    if (right < PITCH)
+        right = PITCH;
+    *x = PITCH;
+    *w = 0x1E0 - PITCH - right;
+    *y = PITCH;
+    *h = 0x110 - 2 * PITCH;
+}
+
 static void follow_cursor(float dt)
 {
     int x, y, p = cursor_area(&x, &y);
     if (p < 0)
         return;
-    int px, py;
+    int px, py, bx, bw, by, bh;
     cell_px(p, x, y, &px, &py);
-    float vw = VIEW_W / SCALE, vh = VIEW_H / SCALE, edge = PITCH;
-    float tx = g.view_x, ty = g.view_y;
-    if (px - edge < tx)
-        tx = px - edge;
-    if (px + CELL + edge > tx + vw)
-        tx = px + CELL + edge - vw;
-    if (py - edge < ty)
-        ty = py - edge;
-    if (py + CELL + edge > ty + vh)
-        ty = py + CELL + edge - vh;
-    float total_w = area_px(0) + area_px(1), total_h = area_px(0);
-    if (area_px(1) + area_px(2) > total_h)
-        total_h = area_px(1) + area_px(2);
-    if (tx > total_w - vw)
-        tx = total_w - vw;
-    if (ty > total_h - vh)
-        ty = total_h - vh;
-    if (tx < 0)
-        tx = 0;
-    if (ty < 0)
-        ty = 0;
+    scroll_box(&bx, &bw, &by, &bh);
+    /* the game moves the window at once as its cursor glides to the cell; the port
+     * moves the cursor at once and eases the window (a stand-in for the glide) */
+    float tx = (float)soft_scroll_box((int)(g.view_x + 0.5f), px, CELL, bx, bw);
+    float ty = (float)soft_scroll_box((int)(g.view_y + 0.5f), py, CELL, by, bh);
     float k = dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f;
     g.view_x += (tx - g.view_x) * k;
     g.view_y += (ty - g.view_y) * k;
@@ -1492,6 +1564,32 @@ static bool counter_face(const PgChipCommand *c, float x, float y, uint32_t colo
     return true;
 }
 
+/* Button Assignment's face (FUN_08a12e5c): the pad, then the mode's label.
+ * FUN_08a0f800: for each of the 10 buttons (bit i of the chip's u16 at +2, masked
+ * 0x3FF by FUN_089faa78; FUN_089fab90 / FUN_089fac58), the table at 0x08c1edc4 gives
+ * 8 bytes: the glyph when the bit is clear, the glyph when it is set, and its place
+ * in the chip (u16 x, u16 y), drawn there as is (FUN_08a0ca88). FUN_08a0f8b0: the
+ * label is glyph s32 0x08c1ee14[byte +4] in placement 11 (lower half), one pixel right. */
+#define T_PAD_FACE ADDR(0x08C1EDC4u)
+#define T_PAD_LABEL ADDR(0x08C1EE14u)
+#define PAD_FACE_BUTTONS 10
+
+static bool pad_face(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x1B)
+        return false;
+    int mask = (c->b[2] | c->b[3] << 8) & 0x3FF;
+    for (int i = 0; i < PAD_FACE_BUTTONS; i++) {
+        uint32_t a = T_PAD_FACE + 8u * (uint32_t)i;
+        int lit = mask >> i & 1;
+        Sprite s = glyph(rd16(a + 2u * (uint32_t)lit));
+        draw_sprite(soft_pic(PIC_ICON), s, x + 1 + rd16(a + 4), y + 1 + rd16(a + 6), color);
+    }
+    if (c->b[4] < 5) /* the table's 5 modes */
+        draw_glyph(11, rd32(T_PAD_LABEL + 4u * c->b[4]), x + 1, y, color);
+    return true;
+}
+
 static Sprite tile_rec(uint32_t a)
 {
     return (Sprite){rd16(a), rd16(a + 2), rd8(a + 4), rd8(a + 5)};
@@ -1499,6 +1597,7 @@ static Sprite tile_rec(uint32_t a)
 
 /* FUN_08a0c008: the chip's tile (blue / green / red / yellow by kind, the Return
  * tile), the faded row when it's switched off (bit 7 clear). */
+static bool g_no_face; /* soft_draw_chip_px(.., false): the tile alone */
 static void draw_tile(const PgChipCommand *c, float x, float y)
 {
     int t = pgchip_type(c);
@@ -1508,10 +1607,10 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
     Sprite s = t == PGCHIP_RETURN ? tile_rec(T_TILE_RETURN + 6u * (uint32_t)faded)
                                   : tile_rec(T_TILE_KIND + 0x18u * (uint32_t)faded + 6u * (uint32_t)pgchip_kind(t));
     draw_sprite(soft_pic(PIC_CHIP), s, x, y, 0xFFFFFFFF);
-    if (t == PGCHIP_RETURN)
+    if (t == PGCHIP_RETURN || g_no_face)
         return;
     uint32_t color = faded ? 0x80FFFFFF : 0xFFFFFFFF;
-    if (counter_face(c, x, y, color))
+    if (counter_face(c, x, y, color) || pad_face(c, x, y, color))
         return;
     int layout, gi = face_glyph(c, &layout);
     draw_glyph(layout, gi, x, y, color);
@@ -1519,6 +1618,17 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the
  * direction; the branch's arrows are the row 0x80 down, the faded ones 0x100 right. */
+
+void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face)
+{
+    bool keep = g_px;
+    g_px = true;
+    g_no_face = !face;
+    draw_tile(c, (float)x, (float)y);
+    g_no_face = false;
+    g_px = keep;
+}
+
 static void draw_arrow(const PgChipCommand *c, int dir, bool branch, float x, float y, bool faded)
 {
     if (dir < 0)
@@ -1613,10 +1723,87 @@ static void draw_cursor_box(int x, int y, int w, int h)
     ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t));
 }
 
+/* A nine-slice of `pic` with `border` pixels kept (CWnd's FUN_08ae4308), blended. */
+static void nine_slice(Picture *pic, int x, int y, int w, int h, int border, uint32_t color, int blend)
+{
+    if (!pic || w <= 0 || h <= 0)
+        return;
+    int pw = picture_width(pic), ph = picture_height(pic), b = border;
+    if (w < 2 * b) w = 2 * b;
+    if (h < 2 * b) h = 2 * b;
+    int xs[3] = {x, x + b, x + w - b}, ws[3] = {b, w - 2 * b, b};
+    int ys[3] = {y, y + b, y + h - b}, hs[3] = {b, h - 2 * b, b};
+    int us[3] = {0, b, pw - b}, uw[3] = {b, pw - 2 * b, b};
+    int vs[3] = {0, b, ph - b}, vh[3] = {b, ph - 2 * b, b};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (ws[i] > 0 && hs[j] > 0)
+                picture_draw_ex(pic, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], blend, color, 0, 0, 0, 0);
+}
+
+/* CPgChipWnd::CInfoWnd's draw (FUN_08a1fbd4): the layout's background (FUN_08a1fd00,
+ * picture type 39 + layout), the chips (FUN_08a2d814), the cursor (FUN_08a2de88) and
+ * the part of the grid on screen (FUN_08a2dab8). */
+static void draw_minimap(bool cursor)
+{
+    int base, mx, my, mw, mh;
+    if (!minimap(&base, &mx, &my, &mw, &mh))
+        return;
+    uint32_t k = 4u * (uint32_t)base;
+    int sw = rds16(T_MINI_SIZE + k), sh = rds16(T_MINI_SIZE + k + 2);
+    int ox = rds16(T_MINI_OFFSET + k), oy = rds16(T_MINI_OFFSET + k + 2);
+    int tx = rds16(T_MINI_STEP + k), ty = rds16(T_MINI_STEP + k + 2);
+    int u0 = rds16(T_MINI_START + k), v0 = rds16(T_MINI_START + k + 2);
+    Picture *back = soft_pic(SD(39 + base));
+    if (back)
+        picture_draw(back, mx, my, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    /* the chips, a pass per kind with that kind's palette (0x08c20514) */
+    Picture *cells = soft_pic(SD(0x25));
+    int cols = area_w(1) ? area_w(0) + 1 + area_w(1) : area_w(0);
+    int rows = area_w(2) ? area_w(1) + 1 + area_w(2) : area_w(0);
+    for (int kind = 0; cells && kind < 4; kind++) {
+        picture_set_palette(cells, rd32(T_MINI_KIND + 4u * (uint32_t)kind));
+        for (int gy = 0; gy < rows; gy++)
+            for (int gx = 0; gx < cols; gx++) {
+                int ax, ay, p = area_at(gx, gy, &ax, &ay);
+                if (p < 0)
+                    continue;
+                PgChipArea a = pgchip_area(&g.sw, p);
+                const PgChipCommand *c = pgchip_at(&a, ax, ay);
+                int exit = pgchip_is_chip(c) ? pgchip_exit_dir(c) : -1;
+                if (exit < 0 || pgchip_kind(pgchip_type(c)) != kind)
+                    continue; /* FUN_08a1fdf4: a chip, not a Return, with an exit */
+                int branch = pgchip_branch_dir(c);
+                if (branch < 0)
+                    branch = exit;
+                int u = u0 + sw * rd32(T_MINI_DIR + 4u * (uint32_t)branch);
+                int v = v0 + sh * rd32(T_MINI_DIR + 4u * (uint32_t)exit);
+                picture_draw_ex(cells, mx + ox + gx * (sw + tx), my + oy + gy * (sh + ty), 0, sw, sh, u, v, sw, sh,
+                                BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+            }
+    }
+    if (cells)
+        picture_set_palette(cells, -1);
+    Picture *frame = soft_pic(SD(0x26));
+    /* the cursor's cell, colour FC 7F 6A, a 2-pixel border, added */
+    if (cursor)
+        nine_slice(frame, mx + ox + g.cx * (sw + tx), my + oy + g.cy * (sh + ty), sw, sh, 2, 0xFF6A7FFC, BLEND_ADD);
+    /* the screen's part of the grid, scaled to the map, a 4-pixel border, added */
+    int gw = (area_w(1) ? area_px(0) + area_px(1) : area_px(0)) - 0x40;
+    int gh = (area_w(2) ? area_px(1) + area_px(2) : area_px(0)) - 0x40;
+    int iw = mw - 2 * ox, ih = mh - 2 * oy;
+    int main_x = -(int)(g.view_x + 0.5f), main_y = -(int)(g.view_y + 0.5f);
+    int ax0 = rds16(T_MINI_VIEW_IN + k), ay0 = rds16(T_MINI_VIEW_IN + k + 2);
+    int ax1 = rds16(T_MINI_VIEW_OUT + k), ay1 = rds16(T_MINI_VIEW_OUT + k + 2);
+    if (gw > 0 && gh > 0)
+        nine_slice(frame, mx + ox - ((main_x + 0x1D) * iw + gw / 2) / gw + ax0,
+                   my + oy - ((main_y + 0x1D) * ih + gh / 2) / gh + ay0, (iw * 0x1E0 + gw / 2) / gw - ax0 - ax1,
+                   (ih * 0x110 + gh / 2) / gh - ay0 - ay1, 4, 0xFFFFFFFF, BLEND_ADD);
+}
+
 static void draw_areas(void)
 {
-    ui_frame(ui_part(PART_BF_SWND4), 4, 22, 472, 202, 8, 1.0f);
-    sceGuScissor(VIEW_X, VIEW_Y - 4, VIEW_W, VIEW_H + 2);
+    sceGuScissor(0, 0, 480, 272);
     sceGuEnable(GU_SCISSOR_TEST);
     for (int p = 0; p < PGCHIP_PROGRAM_MAX; p++)
         draw_area(p);
@@ -1628,8 +1815,8 @@ static void draw_areas(void)
         cell_px(p, x, y, &px, &py);
         draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
     }
-    sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
+    draw_minimap(p >= 0 && g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_OSK);
 }
 
 /* The line over the help: the area and the chip under the cursor, with its error. */
@@ -1643,7 +1830,10 @@ static void draw_status(void)
     const PgChipCommand *c = cursor_chip();
     int t = c ? pgchip_type(c) : 0;
     snprintf(line, sizeof line, "%s%s(%d, %d)", sstr(k_area[p]), p ? " " : "", x + 1, y + 1);
-    const int bx = 300, by = 28, bw = 172;
+    /* the port's stand-in box, under the mini-map at the top right */
+    int base, mx, my, mw, mh;
+    const int bw = 172, bx = 480 - bw - 4;
+    int by = minimap(&base, &mx, &my, &mw, &mh) ? my + mh + 4 : 28;
     ui_fill(bx, by, bw, 46, 0xC0202020);
     ui_text(line, style(10, 0xFFC0C0C0), bx + 6, by + 3, 1.0f);
     if (pgchip_valid_type(t))

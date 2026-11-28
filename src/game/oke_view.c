@@ -9,15 +9,27 @@
 #include "gu.h"
 #include "oke_script.h"
 #include "okemodel.h"
+#include "pad.h"
 
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: a float per body type */
 #define VIEW_PITCH (-0.25f)         /* 0xbe800000 */
 #define VIEW_YAW 0.45f              /* 0x3ee66666 */
-#define VIEW_X 0x5A
+/* FUN_088fb530's view in mode 1 (the mode OKE Configuration sets, FUN_088fcab8(.., 1,
+ * 1)): x 0x14, y -0x14, 0x1E0 x 0x110. Mode 2's 0x5A / 0x186 (+0x18a78..) are only
+ * used in the other modes. */
+#define VIEW_X 0x14
 #define VIEW_Y (-0x14)
-#define VIEW_W 0x186
+#define VIEW_W 0x1E0
 #define VIEW_H 0x110
 #define VIEW_FOV 0.5235988f /* 0x3f05f92d */
+/* The analog stick's turn (FUN_088fd20c mode 1): (stick - 0x80) x 0.0006 rad a frame
+ * (+0x1ab60 = 0x3a1d4952), x on +0x18bf8 (round), y on +0x18bf4 (up and down); the
+ * up-and-down angle is kept in -1.0207964 .. pi/2 (DAT_08bec878, 0x3fc90fdb), also
+ * after adding the start's -0.25 (FUN_088fd7f0 mode 1), and round wraps at +-pi. */
+#define VIEW_TURN 0.0006f
+#define VIEW_PITCH_MIN (-1.0207964f)
+#define VIEW_PITCH_MAX 1.5707964f
+#define VIEW_PI 3.1415927f
 
 static float float_word(uint32_t splat, float fallback)
 {
@@ -29,16 +41,34 @@ static float float_word(uint32_t splat, float fallback)
     return f;
 }
 
-void oke_view_frame(int body, float height, OkeViewFrame *v)
+static float clampf(float x, float lo, float hi)
+{
+    return x < lo ? lo : x > hi ? hi : x;
+}
+
+void oke_view_turn(OkeViewTurn *t, int lx, int ly)
+{
+    t->yaw += (float)(lx - 0x80) * VIEW_TURN;
+    t->pitch = clampf(t->pitch + (float)(ly - 0x80) * VIEW_TURN, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    if (t->yaw < -VIEW_PI)
+        t->yaw += 2.0f * VIEW_PI;
+    else if (t->yaw > VIEW_PI)
+        t->yaw -= 2.0f * VIEW_PI;
+}
+
+void oke_view_frame(int body, float height, const OkeViewTurn *turn, OkeViewFrame *v)
 {
     memset(v, 0, sizeof *v);
     v->distance = body >= 0 && body < 37 ? float_word(VIEW_DIST_TABLE + 4u * (uint32_t)body, 23.6f) : 23.6f;
     v->at[1] = height * 0.5f;
-    /* The eye: the distance back along the view, turned by the two angles. */
-    float cp = cosf(VIEW_PITCH), sp = sinf(VIEW_PITCH);
-    v->eye[0] = v->at[0] + v->distance * cp * sinf(VIEW_YAW);
+    /* The eye: the distance back along the view, turned by the two angles plus the
+     * stick's turn. */
+    float pitch = clampf(VIEW_PITCH + (turn ? turn->pitch : 0.0f), VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    float yaw = VIEW_YAW + (turn ? turn->yaw : 0.0f);
+    float cp = cosf(pitch), sp = sinf(pitch);
+    v->eye[0] = v->at[0] + v->distance * cp * sinf(yaw);
     v->eye[1] = v->at[1] - v->distance * sp;
-    v->eye[2] = v->at[2] + v->distance * cp * cosf(VIEW_YAW);
+    v->eye[2] = v->at[2] + v->distance * cp * cosf(yaw);
     v->fovy_deg = VIEW_FOV * 180.0f / 3.14159265f;
     v->x = VIEW_X;
     v->y = VIEW_Y;
@@ -51,7 +81,23 @@ static struct {
     OkeModel *model;
     int body, paint;
     float height;
-} g_view = {NULL, -1, -1, 0};
+    OkeViewTurn turn; /* kept across cards, as +0x18bf4 / +0x18bf8 are */
+} g_view = {NULL, -1, -1, 0, {0, 0}};
+
+void oke_view_input(void)
+{
+    /* FUN_088fcaf4: only while a model is shown */
+    if (!g_view.model)
+        return;
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    oke_view_turn(&g_view.turn, lx, ly);
+}
+
+void oke_view_reset_turn(void)
+{
+    g_view.turn.pitch = g_view.turn.yaw = 0.0f;
+}
 
 static int hw_word(const OkeDataBase *rec, int off)
 {
@@ -82,8 +128,19 @@ void oke_view_draw(const OkeDataBase *card)
     }
     if (!g_view.model)
         return;
+    /* CHardDesignOke (FUN_088fb12c -> FUN_0885c07c -> FUN_0885b938): the card's main and
+     * accent colours (hardware +0x248 / +0x24C) recolour the paint's marked palette
+     * entries (COkeObject::UpdatePaintColor); unpainted, those are the files'
+     * placeholder red. Only redone when the colours change (the Colour editor). */
+    okemodel_set_paint_colors(g_view.model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
+    /* The card's emblem (hardware +0, palette +0x200) into the paint's EMBLEM01 and the
+     * slots of +0x254 (FUN_0885b938 -> FUN_0885b478 -> FUN_08a6b050); without it the
+     * placeholder emblem (a black triangle) shows on every slot. */
+    uint32_t emblem_pal[16];
+    memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
+    okemodel_set_emblem(g_view.model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
     OkeViewFrame v;
-    oke_view_frame(body, g_view.height, &v);
+    oke_view_frame(body, g_view.height, &g_view.turn, &v);
     /* The view's centre on screen, from the GE's 2048 offset (the screen's centre). */
     sceGuViewport(2048 - 240 + v.x + v.w / 2, 2048 - 136 + v.y + v.h / 2, v.w, v.h);
     sceGumMatrixMode(GU_PROJECTION);

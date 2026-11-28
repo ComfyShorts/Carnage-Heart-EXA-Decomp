@@ -71,6 +71,7 @@ build/pc-m32/chexa-pc --disc /path/to/disc --startup --debug-actions   # per bat
 build/pc-m32/chexa-pc --disc /path/to/disc --startup   # run the game's start-up path (--trace: log every import call)
 build/pc-m32/chexa-pc --disc /path/to/disc --startup --gu-trace 3 --screenshot   # sceGu calls of 3 frames, first frame to orig/
 build/pc-m32/chexa-pc --disc /path/to/disc --startup --shot 60 orig/title.png --press 70 circle --shot 100 orig/menu.png
+build/pc-m32/chexa-pc --disc /path/to/disc --startup --stick 200 40 255 128   # hold the analog stick right for 40 frames from frame 200
 CHEXA_DISC=/path/to/disc ctest --test-dir build/pc-m32
 ```
 

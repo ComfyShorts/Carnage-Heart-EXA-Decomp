@@ -273,6 +273,29 @@ static uint32_t scripted_buttons(void)
     return b;
 }
 
+#define MAX_STICK 16
+static struct { uint32_t frame, frames; uint8_t lx, ly; } g_stick[MAX_STICK];
+static int g_stick_count;
+
+void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t ly)
+{
+    if (g_stick_count < MAX_STICK)
+        g_stick[g_stick_count++] = (typeof(g_stick[0])){frame, frames, lx, ly};
+}
+
+/* The scripted stick on this frame, if any. */
+static bool scripted_stick(uint8_t *lx, uint8_t *ly)
+{
+    uint32_t now = psp_display_frame_count();
+    for (int i = 0; i < g_stick_count; i++)
+        if (now >= g_stick[i].frame && now < g_stick[i].frame + g_stick[i].frames) {
+            *lx = g_stick[i].lx;
+            *ly = g_stick[i].ly;
+            return true;
+        }
+    return false;
+}
+
 /* ---- sceCtrl (2 imports) ---- */
 
 static int g_sampling_mode; /* 0 digital, 1 analog */
@@ -299,6 +322,8 @@ int32_t sceCtrlPeekBufferPositive(SceCtrlData *data, int count)
         /* The stick in analog mode (the game sets it at start-up), centred otherwise. */
         data[i].lx = g_sampling_mode == 1 ? s.lx : 0x80;
         data[i].ly = g_sampling_mode == 1 ? s.ly : 0x80;
+        if (g_sampling_mode == 1)
+            scripted_stick(&data[i].lx, &data[i].ly);
     }
     PSP_TRACE(count, "%p, %d", (void *)data, count);
     return count;

@@ -39,6 +39,10 @@ struct OkeModel {
     OkePose *poses;
     int n_poses;
     float ground; /* lowest EARTH point below the root */
+    /* COkeObject's paint colours: the colours last applied. */
+    uint32_t paint_main, paint_accent;
+    bool painted;
+    int oke_id;
 };
 
 static const char *table_string(int oke_id, int field)
@@ -177,6 +181,7 @@ OkeModel *okemodel_load(int oke_id, int paint)
     int set = set_name ? fileset_open(set_name, &g_default_heap, 1, 0) : -1;
     OkeModel *m = SDL_calloc(1, sizeof *m);
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
+    m->oke_id = oke_id;
     m->parts = gmo_load(gmo);
     if (paint_path)
         m->paint = gmo_load(paint_path);
@@ -203,6 +208,193 @@ OkeModel *okemodel_load(int oke_id, int paint)
     SDL_Log("[okemodel] id %d (%s): %d parts, %d bones, %d poses, paint %s", oke_id, okemodel_type_name(oke_id),
             m->n_intact, m->n_bones, m->n_poses, paint_path ? paint_path : "-");
     return m;
+}
+
+/* ---- paint colours (COkeObject::UpdatePaintColor, FUN_08a6c3f0) ---- */
+
+/* A paint file holds its n textures (image + palette), then n palette-only GIMs in
+ * the same order and with the same names: frame 0 the colours as drawn, frame 1 the
+ * mask (0x0000FF marks a main-colour entry, 0xFF0000 an accent one). They are
+ * COkeObject's source textures (+0x49c) and the drawn ones its destination (+0x498):
+ * UpdatePaintColor reads the source and mask, and writes the destination's palette.
+ * Texture i's entries, or 0 when it has no twin of the same size. */
+static int paint_palette(const OkeModel *m, int i, uint32_t **dst, uint32_t **src, uint32_t **mask)
+{
+    int n = gmo_picture_count(m->paint);
+    if (n % 2 || i < 0 || i >= n / 2)
+        return 0;
+    int nd = 0, ns = 0, nm = 0;
+    *dst = picture_palette_entries(gmo_picture(m->paint, i), 0, &nd);
+    *src = picture_palette_entries(gmo_picture(m->paint, i + n / 2), 0, &ns);
+    *mask = picture_palette_entries(gmo_picture(m->paint, i + n / 2), 1, &nm);
+    return *dst && *src && *mask && nd == ns && ns == nm ? nd : 0;
+}
+
+static int paint_textures(const OkeModel *m)
+{
+    return gmo_picture_count(m->paint) / 2;
+}
+
+/* CBattleOkeSetupBody (FUN_08859da8): each channel of a card colour becomes c x 2 +
+ * 0x1B, alpha 0xFF (the products ORed together, as the game does). */
+uint32_t okemodel_paint_color(uint32_t c)
+{
+    return (((c >> 8 & 0xFF) * 2 + 0x1B) * 0x100) | ((c & 0xFF) * 2 + 0x1B) |
+           (((c >> 16 & 0xFF) * 2 + 0x1B) * 0x10000) | 0xFF000000u;
+}
+
+static float luma(uint32_t c)
+{
+    return (float)(c & 0xFF) * 0.299f + (float)(c >> 8 & 0xFF) * 0.587f + (float)(c >> 16 & 0xFF) * 0.114f;
+}
+
+static uint32_t channel(float v)
+{
+    if (v < 0.0f)
+        return 0;
+    return v < 255.0f ? (uint32_t)v : 255;
+}
+
+void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_card)
+{
+    if (!m || !m->paint || (m->painted && m->paint_main == main_card && m->paint_accent == accent_card))
+        return;
+    uint32_t main = okemodel_paint_color(main_card), accent = okemodel_paint_color(accent_card);
+    uint32_t *d, *s, *k;
+    /* The brightest source entry the mask marks, over every texture (from 1). */
+    float top = 1.0f;
+    for (int i = 0; i < paint_textures(m); i++) {
+        int n = paint_palette(m, i, &d, &s, &k);
+        for (int e = 0; e < n; e++)
+            if ((k[e] & 0xFF) == 0xFF || (k[e] & 0xFF0000) == 0xFF0000)
+                top = SDL_max(top, luma(s[e]));
+    }
+    float scale = 255.0f / top;
+    /* Each marked entry: the source's brightness x 1.5 x scale, times the colour. */
+    for (int i = 0; i < paint_textures(m); i++) {
+        int n = paint_palette(m, i, &d, &s, &k);
+        for (int e = 0; e < n; e++) {
+            uint32_t mk = k[e] & 0xFFFFFF, col;
+            if (mk == 0xFF)
+                col = main;
+            else if (mk == 0xFF0000)
+                col = accent;
+            else
+                continue;
+            float f = luma(s[e]) * 1.5f * scale;
+            d[e] = (col & 0xFF000000u) | channel(f * (float)(col >> 16 & 0xFF) / 255.0f) << 16 |
+                   channel(f * (float)(col >> 8 & 0xFF) / 255.0f) << 8 | channel(f * (float)(col & 0xFF) / 255.0f);
+        }
+    }
+    m->paint_main = main_card;
+    m->paint_accent = accent_card;
+    m->painted = true;
+}
+
+int okemodel_paint_entries(const OkeModel *m, uint32_t *main_n, uint32_t *accent_n)
+{
+    int n_main = 0, n_accent = 0, tex = 0;
+    uint32_t *d, *s, *k;
+    for (int i = 0; m && i < paint_textures(m); i++) {
+        int n = paint_palette(m, i, &d, &s, &k);
+        tex += n > 0;
+        for (int e = 0; e < n; e++) {
+            n_main += (k[e] & 0xFFFFFF) == 0xFF;
+            n_accent += (k[e] & 0xFFFFFF) == 0xFF0000;
+        }
+    }
+    if (main_n)
+        *main_n = (uint32_t)n_main;
+    if (accent_n)
+        *accent_n = (uint32_t)n_accent;
+    return m ? paint_textures(m) : 0;
+}
+
+uint32_t okemodel_paint_entry(const OkeModel *m, int texture, int entry, bool source)
+{
+    uint32_t *d, *s, *k;
+    int n = m ? paint_palette(m, texture, &d, &s, &k) : 0;
+    return entry >= 0 && entry < n ? (source ? s[entry] : d[entry]) : 0;
+}
+
+uint32_t okemodel_paint_mask(const OkeModel *m, int texture, int entry)
+{
+    uint32_t *d, *s, *k;
+    int n = m ? paint_palette(m, texture, &d, &s, &k) : 0;
+    return entry >= 0 && entry < n ? k[entry] : 0;
+}
+
+/* COkeObject's emblem slots (FUN_08a6b288 finds them, FUN_08a6b050 updates them):
+ * the paint's EMBLEM01 image takes the card's emblem (hardware +0 pixels, +0x200
+ * palette: FUN_0885b938), and of the materials drawn with it, slot i shows only when
+ * bit i of hardware +0x254 is set. For the bodies in the table at 0x08c2b65e (key =
+ * body id, then three lists of up to 14 material numbers ending at -1, FUN_08a6b33c
+ * / FUN_08a6b464), slot i is list i; for any other body, slot i is the i-th material
+ * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing. */
+#define EMBLEM_BODIES 0x0042F79Eu /* 0x08c2b65e */
+#define EMBLEM_BODY_SIZE 0x56
+#define EMBLEM_BODY_COUNT 4
+
+static int16_t eboot_s16(uint32_t addr)
+{
+    uint32_t w = gamedata_word(addr & ~3u, 0);
+    return (int16_t)(addr & 2 ? w >> 16 : w & 0xFFFF);
+}
+
+static bool uses_emblem(const OkeModel *m, int material, int image)
+{
+    return image >= 0 && gmo_material_file(m->parts, material) == image;
+}
+
+void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots)
+{
+    if (!m || !m->paint)
+        return;
+    int image = gmo_find_picture(m->paint, "EMBLEM01");
+    if (image < 0)
+        return;
+    Picture *pic = gmo_picture(m->paint, image);
+    int bytes = 0, entries = 0;
+    uint8_t *dst = picture_image_bytes(pic, &bytes);
+    uint32_t *pal = picture_palette_entries(pic, 0, &entries);
+    if (dst && pixels)
+        memcpy(dst, pixels, (size_t)bytes); /* FUN_08a6b050: w * h / 2 bytes */
+    if (pal && palette)
+        memcpy(pal, palette, (size_t)entries * 4);
+    int n = gmo_material_count(m->parts);
+    for (int k = 0; k < EMBLEM_BODY_COUNT; k++) {
+        uint32_t rec = EMBLEM_BODIES + (uint32_t)k * EMBLEM_BODY_SIZE;
+        if ((uint16_t)eboot_s16(rec) != (uint32_t)m->oke_id)
+            continue;
+        for (int s = 0; s < 3; s++)
+            for (int j = 0; j < 14; j++) {
+                int mat = eboot_s16(rec + 2 + (uint32_t)s * 0x1C + (uint32_t)j * 2);
+                if (mat == -1)
+                    break;
+                gmo_set_material_hidden(m->parts, mat, !(slots >> s & 1));
+            }
+        return;
+    }
+    int slot = 0;
+    for (int mi = 0; mi < n; mi++)
+        if (uses_emblem(m, mi, image)) {
+            gmo_set_material_hidden(m->parts, mi, !(slot < 3 && (slots >> slot & 1)));
+            slot++;
+        }
+}
+
+int okemodel_emblem_materials(const OkeModel *m, int *hidden)
+{
+    int image = m && m->paint ? gmo_find_picture(m->paint, "EMBLEM01") : -1, n = 0;
+    if (hidden)
+        *hidden = 0;
+    for (int mi = 0; m && mi < gmo_material_count(m->parts); mi++)
+        if (uses_emblem(m, mi, image)) {
+            n++;
+            if (hidden)
+                *hidden += gmo_material_hidden(m->parts, mi);
+        }
+    return n;
 }
 
 void okemodel_free(OkeModel *m)
