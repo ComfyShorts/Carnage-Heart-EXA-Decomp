@@ -12,8 +12,12 @@
  *                (0x08cce2d0, set by a static initializer) (FUN_088484f8 ...)
  *   0x209        loop back `value` commands while the action's counter allows
  *                (FUN_08858fd8; the chips set the counter to -1: repeat until stopped)
+ *   0x20a        arm attack segment `value` for the frames (FUN_088590dc ->
+ *                FUN_08848a00: +0xa604 + n x 0x50, and the body's swing sound)
  *   0x20b        pull weapon `value`'s trigger (FUN_0885910c -> FUN_08848a68)
- *   < 0x200      blend to that pose and wait
+ *   0x20f        plant foot `value` for the frames (FUN_088591d0 -> +0xb5a8)
+ *   < 0x200      blend to that pose over the frames and wait (FUN_088486e0 ->
+ *                COkeMotion, FUN_08a6c240 / FUN_08a6cddc)
  *
  * CBattleOke's physics step (FUN_0884df08) sums the active pushes into an
  * acceleration, brakes with 12/s (0.4 x 30) whenever no push is active, damps the
@@ -35,6 +39,7 @@ typedef struct OkeScriptCmd {
 #define OKE_BONES 24
 #define OKE_BOXES 32 /* CBattleOke's part box slots at +0x98b0 */
 #define OKE_MOUNTS 6 /* weapon mounts at +0x9790 */
+#define OKE_ATTACKS 4 /* the ATTACK segments at +0x9eb0 (0x30 each) */
 
 /* A BBOX2 line: a box on a bone, in the bone's frame. Class picks the damage
  * factor (0x08bd1814: 1.0, 0.7, 0.1) and the armour share weight (1.5, 3, 5). */
@@ -57,6 +62,10 @@ typedef struct OkeScripts {
     int n_feet;   /* the EARTH points (CBattleOke +0x9710, 0x20 each): the feet */
     int foot_bone[4];
     float foot[4][3];
+    /* ATTACK lines: a bone (-1 none) and the segment's two ends in its frame. */
+    int n_attacks;
+    int attack_bone[OKE_ATTACKS];
+    float attack[OKE_ATTACKS][2][3];
     int n_poses;
     float (*pose_root)[3];
     float (*pose_rot)[OKE_BONES][3];
@@ -77,6 +86,39 @@ const OkeScripts *oke_scripts_get(int body);
  * ground. */
 float oke_body_height(const OkeScripts *s);
 
+/* A skeleton pose: the root's offset and each bone's rotation as a quaternion
+ * (x, y, z, w), as COkePose keeps it (4 floats a bone; the blend FUN_08a6b784 lerps
+ * the root and interpolates the rotations). */
+typedef struct OkeSkel {
+    float root[3];
+    float q[OKE_BONES][4];
+} OkeSkel;
+
+/* `pose` of the body's !POSE list as a skeleton (the rest pose for -1). */
+void oke_skel_pose(const OkeScripts *s, int pose, OkeSkel *out);
+
+/* A box in the body frame (x left, y up, z forward, feet at y = 0): centre, three
+ * unit axes and half sizes. */
+typedef struct OkeObb {
+    float c[3], ax[3][3], h[3];
+} OkeObb;
+
+/* The BBOX2 boxes placed on skeleton k; returns how many (box i is out[i]). */
+int oke_skel_boxes(const OkeScripts *s, const OkeSkel *k, OkeObb out[OKE_BOXES]);
+
+/* Attack segment n's two ends in the body frame on skeleton k; false if the body
+ * has no such segment. */
+bool oke_skel_attack(const OkeScripts *s, const OkeSkel *k, int n, float a[3], float b[3]);
+
+/* Bone b's origin in the body frame on skeleton k; false if there's no such bone. */
+bool oke_skel_bone(const OkeScripts *s, const OkeSkel *k, int b, float out[3]);
+
+/* Whether two boxes overlap (separating axes; FUN_08b0bec4's test). */
+bool oke_obb_overlap(const OkeObb *a, const OkeObb *b);
+
+/* Whether a point is inside a box. */
+bool oke_obb_contains(const OkeObb *b, const float p[3]);
+
 /* Script player and physics state for one OKE, in the battle plane: x right, y
  * down the field, heading in degrees clockwise from "up". */
 typedef struct OkeMotion {
@@ -91,13 +133,28 @@ typedef struct OkeMotion {
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
     float vx, vy, omega; /* units/s, degrees/s */
+    /* The pose blend: from the skeleton as it stood when the pose command came
+     * (FUN_08a6c240 copies it) to pose `pose`, linearly over the command's time,
+     * plus value 1-4's sine overshoot (FUN_088486e0: +0.2, +0.4, -0.2, -0.4). */
+    OkeSkel from, cur;
+    float blend_left, blend_total, blend_kick;
+    bool skel_ok;
     /* Walking on the feet: command 0x20f n plants foot n-1 for its frames (+0xb5a8);
-     * a pose change then moves the body against the planted feet (FUN_0884f434). */
+     * the body then moves so the planted feet stay where they are on the ground
+     * (FUN_0884f434). foot_w is each foot's last offset from the body's centre in
+     * the field plane. */
     float foot_t[4];
-    float slide[2], slide_t; /* body frame (x left, z forward), units/s */
+    float foot_w[4][2];
+    bool foot_w_ok;
+    float attack_t[OKE_ATTACKS]; /* 0x20a: seconds each segment stays armed (+0xa604) */
+    int swings;                  /* 0x20a commands not yet heard (the swing sound) */
+    float contact[2];            /* +0xb060: contact normals summed this frame */
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
+/* The body frame point p (x left, y up, z forward) in the field plane for a body at
+ * x, y with heading degrees; out[0], out[1] are field x, y. */
+void oke_body_to_field(float x, float y, float heading, const float p[3], float out[2]);
 void oke_motion_start(OkeMotion *m, int script); /* SetScript; the counter goes to -1 */
 void oke_motion_stop(OkeMotion *m);              /* back to the idle script 0 */
 bool oke_motion_busy(const OkeMotion *m);        /* a non-idle script is running */

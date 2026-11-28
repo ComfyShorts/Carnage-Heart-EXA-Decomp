@@ -377,11 +377,70 @@ static int t_quick_rotate(PgChipTarget *t, int dir)
     return 0;
 }
 
+static int word_at(uint32_t splat, int fallback);
+static float float_at(uint32_t splat, float fallback);
+
+#define BODY_TABLE 0x00410D84u      /* 0x08c14d84, 0x68 a body */
+#define BODY_SOUNDS 0x0047FF2Cu     /* 0x08c83f2c, 0x20 a body: +8 swing, +0x10 wreck */
+#define SE_MELEE_HIT 0x56           /* CBattleScene::Collision, a segment's hit */
+#define SE_PART_BURST 0x2E          /* FUN_08842fa4 */
+
+static int body_of(const Oke *o)
+{
+    int32_t body;
+    memcpy(&body, o->rec.hardware + 0x240, sizeof body);
+    return body >= 0 && body < 64 ? body : 0;
+}
+
+/* Bone 0's height in the body's current pose (FUN_0883d5c0 + 0x34). */
+static float root_height(const Oke *o)
+{
+    float p[3];
+    if (!o->motion.skel_ok || !oke_skel_bone(o->motion.s, &o->motion.cur, 0, p))
+        return 0.0f;
+    return p[1];
+}
+
+/* CBattleOke::Attack (FUN_08844a88): kind 0 plays script 0x24, 1 0x23, 2 0x22. Kind
+ * 3 picks: the nearest enemy within 50 units and 90 degrees either side
+ * (FUN_088424c0 with that CRange) that is closer than the body's reach (body table
+ * +0x60, FUN_089eda60) and less than 90 degrees off gets 0x24, or 0x23 when it
+ * stands higher (bone 0); otherwise 0x22, the lunge. The swing's ATTACK segments do
+ * the damage (melee_frame). */
 static int t_attack(PgChipTarget *t, int kind)
 {
     REFUSE_IF_REACTING(t);
-    (void)kind;
     Oke *o = O(t), *e = ENEMY(o);
+    if (o->motion.s) {
+        int script = kind == 0 ? 0x24 : kind == 1 ? 0x23 : 0x22;
+        Oke *pick = NULL;
+        if (kind >= 3) {
+            Battle *b = o->battle;
+            float best = 0.0f;
+            for (int i = 0; i < b->count; i++) {
+                Oke *c = &b->oke[i];
+                float d = hypotf(c->x - o->x, c->y - o->y);
+                if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c->x, c->y)) > 90.0f)
+                    continue;
+                if (!pick || d < best) {
+                    pick = c;
+                    best = d;
+                }
+            }
+            float reach = float_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x60, 25.0f);
+            if (pick) {
+                float dh = root_height(o) - root_height(pick);
+                if (sqrtf(best * best + dh * dh) < reach && fabsf(bearing(o, pick->x, pick->y)) < 90.0f)
+                    script = root_height(o) < root_height(pick) ? 0x23 : 0x24;
+            }
+        }
+        if (o->motion.s->count[script] > 0) {
+            set_script(o, script);
+            observe(o, ACT_ATTACK, 0, 1e9f);
+            o->target = pick ? pick->index : o->target; /* +0x9f78 */
+            return 0;
+        }
+    }
     o->vx = o->vy = o->turn_rate = 0.0f;
     start_action(o, ACT_ATTACK, 0.5f);
     if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e->x, e->y)) < 60.0f &&
@@ -541,7 +600,7 @@ static void fire_child(Battle *b, int from, float x, float y, float tx, float ty
             b->shots[i] = (Shot){true, b->oke[from].side, x, y, (tx - x) / d * speed, (ty - y) / d * speed,
                                  0.0f, 0.0f, 0.0f, float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f),
                                  bullet_stat(bullet, 0), bullet_stat(bullet, 1), bullet_stat(bullet, 2),
-                                 -1, 0, 0.0f, 0.0f, false, from, bullet};
+                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false};
             return;
         }
 }
@@ -626,7 +685,7 @@ static void fire_at(Oke *o, float tx, float ty, float speed, int weapon, float s
                                  (ux * s + uy * c) * speed, drag, min_speed, 0.0f, falloff,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
-                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1};
+                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false};
             int disp = word_at(0x003D1580u + (uint32_t)weapon * 20, NO_DISPENSER);
             if (disp != NO_DISPENSER && disp >= 0 && disp < 32) {
                 /* CBattleDispenser's launch (FUN_08815948): a velocity of +0x2c x
@@ -1219,6 +1278,12 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
     oke_motion_reset(&o->motion, oke_scripts_get(body));
     o->scripted = false;
+    memset(o->seg_ok, 0, sizeof o->seg_ok);
+    memset(o->seg_on, 0, sizeof o->seg_on);
+    o->overkill = 0;
+    o->wreck_left = -1.0f; /* +0xa094 starts at -1 (FUN_0884c... reset) */
+    o->wrecked = false;
+    o->melee_hits = 0;
     for (int i = 0; i < 5; i++) {
         memcpy(&o->weapon[i], o->rec.hardware + 0x258 + 4 * i, sizeof(int32_t));
         memcpy(&o->ammo[i], o->rec.hardware + 0x26c + 4 * i, sizeof(int32_t));
@@ -1257,6 +1322,8 @@ static void oke_step(Oke *o, float dt)
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f)
         sight_tick(o);
     fire_step(o, dt);
+    for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
+        emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->scripted) {
@@ -1392,16 +1459,19 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
                      ((s->flags & 0x10) && e->armour_type == 2)))
         d *= 0.7f;
     bool defending = e->defend_left > 0.0f;
-    if (defending) /* script 0x25 */
-        d *= 0.7f;
+    if (defending) /* script 0x25: a segment's hit is cut to 0.4 instead */
+        d *= s->melee ? 0.4f : 0.7f;
     if (armoured)
         d = d * k - d * k * (e->armour / 100.0f) - e->armour * 0.5f;
     if (d <= 1.0f)
         d = 1.0f;
     int dmg = (int)d;
-    e->hp -= dmg; /* FUN_0883d7f4 */
-    if (e->hp < 0)
+    e->hp -= dmg; /* FUN_0883d7f4: below 0, the rest adds to +0xa090 until the wreck starts */
+    if (e->hp < 0) {
+        if (e->wreck_left < 0.0f && !e->wrecked)
+            e->overkill -= e->hp;
         e->hp = 0;
+    }
     if (bone >= 0 && e->part_hp[bone] > 0) { /* FUN_088412b0 */
         e->part_hp[bone] -= dmg;
         if (e->part_hp[bone] <= 0) {
@@ -1486,6 +1556,277 @@ static int hit_box(const Oke *e, float x, float y, int *cls)
     return e->motion.s->box[i].bone;
 }
 
+/* ---- CBattleScene::Collision (FUN_08865a2c), once a 30 Hz frame ---- */
+
+static void add_fx(Battle *b, FxKind kind, float x, float h, float y)
+{
+    BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
+    f->kind = kind;
+    f->x = x;
+    f->h = h;
+    f->y = y;
+    f->age = 0.0f;
+}
+
+/* A body-frame point (x left, y up, z forward) in the field: x, height, y. */
+static void to_field(const Oke *o, const float p[3], float out[3])
+{
+    float f[2];
+    oke_body_to_field(o->x, o->y, o->heading, p, f);
+    out[0] = f[0];
+    out[1] = p[1];
+    out[2] = f[1];
+}
+
+/* The body's hit boxes in the field frame (x, height, y). */
+static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES])
+{
+    const OkeScripts *s = o->motion.s;
+    if (!s || !o->motion.skel_ok)
+        return 0;
+    int n = oke_skel_boxes(s, &o->motion.cur, out);
+    static const float k_zero[3] = {0, 0, 0};
+    float origin[3];
+    to_field(o, k_zero, origin);
+    for (int i = 0; i < n; i++) {
+        float c[3];
+        to_field(o, out[i].c, c);
+        memcpy(out[i].c, c, sizeof c);
+        for (int a = 0; a < 3; a++) {
+            float e[3];
+            to_field(o, out[i].ax[a], e);
+            for (int r = 0; r < 3; r++)
+                out[i].ax[a][r] = e[r] - origin[r];
+        }
+    }
+    return n;
+}
+
+/* FUN_0883a5ac: the segment's ends now, the last frame's kept; armed while its 0x20a
+ * time runs (+0x44 counted down a frame, +0x40 set while it was non-zero). */
+static void track_segments(Oke *o)
+{
+    for (int n = 0; n < OKE_ATTACKS; n++) {
+        float a[3], c[3];
+        o->seg_on[n] = false;
+        if (!o->motion.s || !oke_skel_attack(o->motion.s, &o->motion.cur, n, a, c)) {
+            o->seg_ok[n] = false;
+            continue;
+        }
+        memcpy(o->seg_prev[n], o->seg[n], sizeof o->seg[n]);
+        to_field(o, a, o->seg[n][0]);
+        to_field(o, c, o->seg[n][1]);
+        if (!o->seg_ok[n])
+            memcpy(o->seg_prev[n], o->seg[n], sizeof o->seg[n]);
+        o->seg_ok[n] = true;
+        float *t = &o->motion.attack_t[n];
+        if (*t != 0.0f)
+            o->seg_on[n] = true;
+        *t -= 1.0f / 30.0f;
+        if (*t < 1e-5f)
+            *t = 0.0f;
+    }
+}
+
+/* FUN_08b0afa0's test of the quad swept by a segment (last frame's ends to this
+ * frame's) against a box, by sampling the quad every half unit. */
+static bool sweep_hits(const float prev[2][3], const float now[2][3], const OkeObb *box, float at[3])
+{
+    float lp = 0.0f, ln = 0.0f, la = 0.0f, lb = 0.0f;
+    for (int r = 0; r < 3; r++) {
+        lp += (prev[1][r] - prev[0][r]) * (prev[1][r] - prev[0][r]);
+        ln += (now[1][r] - now[0][r]) * (now[1][r] - now[0][r]);
+        la += (now[0][r] - prev[0][r]) * (now[0][r] - prev[0][r]);
+        lb += (now[1][r] - prev[1][r]) * (now[1][r] - prev[1][r]);
+    }
+    int nv = (int)(sqrtf(fmaxf(lp, ln)) / 0.5f) + 1, nu = (int)(sqrtf(fmaxf(la, lb)) / 0.5f) + 1;
+    nv = nv > 32 ? 32 : nv;
+    nu = nu > 32 ? 32 : nu;
+    for (int iu = nu; iu >= 0; iu--) { /* this frame's end first */
+        float u = (float)iu / (float)nu;
+        for (int iv = 0; iv <= nv; iv++) {
+            float v = (float)iv / (float)nv, p[3];
+            for (int r = 0; r < 3; r++) {
+                float a = prev[0][r] + (now[0][r] - prev[0][r]) * u, c = prev[1][r] + (now[1][r] - prev[1][r]) * u;
+                p[r] = a + (c - a) * v;
+            }
+            if (oke_obb_contains(box, p)) {
+                memcpy(at, p, 3 * sizeof(float));
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Each armed segment of each OKE against the other team's live OKEs' boxes: the
+ * first box it meets takes a hit record of the body's attack for that segment (body
+ * table +0x1c + 4n, CBattleOke::GetAttack FUN_0883f1ec), no heat, flagged as melee,
+ * pushed along the attacker's facing; sound 0x56 at the point. Every frame it
+ * overlaps is a hit, as in the game. */
+static void melee_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        if (o->hp <= 0)
+            continue;
+        for (int n = 0; n < OKE_ATTACKS; n++) {
+            if (!o->seg_on[n])
+                continue;
+            for (int j = 0; j < b->count; j++) {
+                Oke *e = &b->oke[j];
+                if (j == i || e->side == o->side || e->hp <= 0)
+                    continue;
+                OkeObb boxes[OKE_BOXES];
+                int nb = field_boxes(e, boxes);
+                for (int k = 0; k < nb; k++) {
+                    float at[3];
+                    if (!sweep_hits(o->seg_prev[n], o->seg[n], &boxes[k], at))
+                        continue;
+                    Shot s = {0};
+                    s.attack = word_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x1c + 4u * (uint32_t)n, 0);
+                    s.falloff_after = 1e9f;
+                    s.melee = true;
+                    s.from = o->index;
+                    s.vx = sinf(o->heading * DEG);
+                    s.vy = -cosf(o->heading * DEG);
+                    const OkeBox *bx = &e->motion.s->box[k];
+                    receive_hit(e, &s, bx->bone, bx->cls, at[0], at[2]);
+                    o->hits++;
+                    o->melee_hits++;
+                    SDL_Log("[battle] OKE %d's attack segment %d hits OKE %d (box %d) for %d: HP %d", o->index, n,
+                            e->index, k, s.attack, e->hp);
+                    emit(b, SE_MELEE_HIT, at[0], at[2]);
+                    add_fx(b, FX_MELEE_HIT, at[0], at[1], at[2]);
+                    break; /* the next segment (LAB_08867d50) */
+                }
+            }
+        }
+    }
+}
+
+/* Two bodies touch when a hit box of one overlaps a hit box of the other
+ * (FUN_08b0bec4). Each then gets a push of 500 away from the other in the ground
+ * plane, turned by a random 0-5 degrees, into its one-step acceleration (+0xb040),
+ * and the direction into its contact normal (+0xb060), which takes the velocity
+ * towards the other away (FUN_088628f0, FUN_0883f688 with 0). Bodies without boxes
+ * keep the old 12-unit circles. */
+static void contact_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++)
+        b->oke[i].motion.contact[0] = b->oke[i].motion.contact[1] = 0.0f;
+    for (int i = 0; i < b->count; i++)
+        for (int j = i + 1; j < b->count; j++) {
+            Oke *p = &b->oke[i], *q = &b->oke[j];
+            float dx = p->x - q->x, dy = p->y - q->y, d = hypotf(dx, dy);
+            OkeObb bp[OKE_BOXES], bq[OKE_BOXES];
+            int np = field_boxes(p, bp), nq = field_boxes(q, bq);
+            if (!np || !nq) {
+                if (d < 2 * OKE_RADIUS && d > 0.01f) {
+                    float push = (2 * OKE_RADIUS - d) / 2;
+                    p->x += dx / d * push; p->y += dy / d * push;
+                    q->x -= dx / d * push; q->y -= dy / d * push;
+                }
+                continue;
+            }
+            if (d > 60.0f)
+                continue;
+            bool touch = false;
+            for (int a = 0; a < np && !touch; a++)
+                for (int c = 0; c < nq && !touch; c++)
+                    touch = oke_obb_overlap(&bp[a], &bq[c]);
+            if (!touch)
+                continue;
+            float nx, ny;
+            if (d > 1e-5f) {
+                nx = dx / d;
+                ny = dy / d;
+            } else { /* on top of each other: against the relative velocity */
+                float rx = q->motion.vx - p->motion.vx, ry = q->motion.vy - p->motion.vy, r = hypotf(rx, ry);
+                nx = r > 1e-5f ? rx / r : 1.0f;
+                ny = r > 1e-5f ? ry / r : 0.0f;
+            }
+            for (int side = 0; side < 2; side++) {
+                Oke *o = side ? q : p;
+                float sx = side ? -nx : nx, sy = side ? -ny : ny;
+                float a = (float)(rnd(b) & 0x7FFFFF) / 8388607.0f * 5.0f * DEG; /* FUN_08b047c0 x 5 deg */
+                float px = sx * cosf(a) + sy * sinf(a), py = sy * cosf(a) - sx * sinf(a);
+                o->push_x += px * 500.0f;
+                o->push_y += py * 500.0f;
+                o->motion.contact[0] += sx;
+                o->motion.contact[1] += sy;
+            }
+        }
+}
+
+/* FUN_08842fa4: a random part that still has armour breaks off with effect 0x12 and
+ * sound 0x2e at its bone. */
+static void part_burst(Battle *b, Oke *o)
+{
+    const OkeScripts *s = o->motion.s;
+    int parts[OKE_BONES], n = 0;
+    for (int k = 0; s && k < s->n_bones && k < OKE_BONES; k++)
+        if (o->part_hp[k] > 0)
+            parts[n++] = k;
+    float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
+    if (n) {
+        int k = parts[rnd(b) % (uint32_t)n];
+        o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
+        oke_skel_bone(s, &o->motion.cur, k, p);
+    }
+    to_field(o, p, w);
+    emit(b, SE_PART_BURST, w[0], w[2]);
+    add_fx(b, FX_PART_BURST, w[0], w[1], w[2]);
+}
+
+/* FUN_0884c24c's blast: effect 0x2d over the body and its wreck sound (body sound
+ * table +0x10, FUN_089f2794). The crash option's blast damage isn't ported. */
+static void final_blast(Battle *b, Oke *o)
+{
+    SDL_Log("[battle] OKE %d blows up (overkill %d)", o->index, o->overkill);
+    o->wrecked = true;
+    o->wreck_left = 0.0f;
+    float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
+    to_field(o, p, w);
+    emit(b, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 0x10, -1), w[0], w[2]);
+    add_fx(b, FX_BLAST, w[0], w[1], w[2]);
+}
+
+/* After an OKE is destroyed (FUN_08851d30): the overkill o (damage past 0 HP) sets
+ * 0.5 + (1 - o / 100) x 0.833 seconds of part bursts, one at once and then one
+ * frame in five, before the blast; 100 or more blows it up at once. */
+static void wreck_frame(Battle *b, Oke *o)
+{
+    if (o->hp > 0 || o->wrecked)
+        return;
+    if (o->wreck_left < 0.0f) {
+        float f = SDL_clamp((float)o->overkill / 100.0f, 0.0f, 1.0f);
+        float t = f >= 1.0f ? 0.0f : (1.0f - f) * 0.8333334f + 0.5f;
+        if (t <= 0.0f) {
+            final_blast(b, o);
+        } else {
+            o->wreck_left = t;
+            part_burst(b, o);
+        }
+        return;
+    }
+    o->wreck_left -= 1.0f / 30.0f;
+    if (o->wreck_left <= 0.0f)
+        final_blast(b, o);
+    else if (rnd(b) % 5 == 0)
+        part_burst(b, o);
+}
+
+static void collision_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++)
+        track_segments(&b->oke[i]);
+    contact_frame(b);
+    melee_frame(b);
+    for (int i = 0; i < b->count; i++)
+        wreck_frame(b, &b->oke[i]);
+}
+
 void battle_sim_step(Battle *b, float dt)
 {
     b->tick++;
@@ -1497,17 +1838,11 @@ void battle_sim_step(Battle *b, float dt)
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)
         oke_step(&b->oke[i], dt);
-    /* No two can overlap. */
-    for (int i = 0; i < b->count; i++)
-        for (int j = i + 1; j < b->count; j++) {
-            Oke *a = &b->oke[i], *c = &b->oke[j];
-            float dx = c->x - a->x, dy = c->y - a->y, d = hypotf(dx, dy);
-            if (d < 2 * OKE_RADIUS && d > 0.01f) {
-                float push = (2 * OKE_RADIUS - d) / 2;
-                a->x -= dx / d * push; a->y -= dy / d * push;
-                c->x += dx / d * push; c->y += dy / d * push;
-            }
-        }
+    for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
+        collision_frame(b);
+    for (int i = 0; i < MAX_FX; i++)
+        if (b->fx[i].kind != FX_NONE && (b->fx[i].age += dt) > 1.5f)
+            b->fx[i].kind = FX_NONE;
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live)

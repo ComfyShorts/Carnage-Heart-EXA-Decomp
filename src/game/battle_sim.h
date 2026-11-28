@@ -22,8 +22,8 @@
 #define QUICK_SPEED 160.0f
 #define TURN_SPEED 180.0f   /* degrees per second */
 #define BURST_GAP 0.1f      /* stand-in: seconds between the shots of a burst */
-#define MELEE_RANGE 36.0f
-#define MELEE_DAMAGE 10     /* stand-in: % of max HP */
+#define MELEE_RANGE 36.0f   /* stand-in for bodies without motion scripts */
+#define MELEE_DAMAGE 10     /* stand-in: % of max HP, for the same */
 #define DOWN_TIME 2.5f      /* stand-in: seconds a knocked-down OKE stays down */
 #define COOLING 0.08f       /* stand-in: share of max heat shed per second */
 #define TIME_LIMIT 120.0f   /* seconds */
@@ -98,6 +98,17 @@ typedef struct Oke {
     bool manual;
     uint32_t btn_prev, btn_cur;
     bool btn_valid;
+    /* Melee (CBattleOke +0xa5c0, 0x50 a segment): each ATTACK segment's ends in the
+     * field (x, height, y) this collision frame and the last (FUN_0883a5ac), and
+     * whether 0x20a has it armed (+0x40). */
+    float seg[OKE_ATTACKS][2][3], seg_prev[OKE_ATTACKS][2][3];
+    bool seg_ok[OKE_ATTACKS], seg_on[OKE_ATTACKS];
+    /* Destruction (FUN_08851d30): damage past 0 HP (+0xa090), the seconds of part
+     * bursts left (+0xa094, < 0 not started), and whether the final blast went off. */
+    int overkill;
+    float wreck_left;
+    bool wrecked;
+    int melee_hits;    /* hits its attack segments landed */
 } Oke;
 
 typedef struct Shot {
@@ -114,7 +125,19 @@ typedef struct Shot {
     bool hover;
     int from;                 /* the OKE that fired it (Battle.oke index) */
     int bullet;               /* its bullet row (the sounds and effects), -1 none */
+    bool melee;               /* an attack segment's hit record (+0x18 = 1) */
 } Shot;
+
+/* What the renderer shows for the game's effect calls (FUN_08b0fe5c with these
+ * effect numbers). The effect library in "battlescene" isn't ported, so battle.c
+ * draws stand-ins. */
+typedef enum { FX_NONE, FX_MELEE_HIT, FX_PART_BURST = 0x12, FX_BLAST = 0x2d } FxKind;
+#define MAX_FX 32
+typedef struct BattleFx {
+    FxKind kind;
+    float x, h, y; /* field point and height */
+    float age;
+} BattleFx;
 
 typedef struct Battle {
     Oke oke[MAX_OKES];
@@ -135,6 +158,9 @@ typedef struct Battle {
     uint32_t pad_buttons;
     uint8_t pad_lx, pad_ly;
     int manual_count; /* OKEs given the pad */
+    float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
+    BattleFx fx[MAX_FX];
+    int fx_next;
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */

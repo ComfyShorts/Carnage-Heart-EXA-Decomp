@@ -71,7 +71,7 @@ static struct {
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
-    float cam_eye[3], cam_at[3];
+    float cam_eye[3], cam_at[3], cam_target[3], cam_yaw;
     bool cam_valid;
 } g_scene;
 
@@ -317,16 +317,22 @@ static void draw_oke3d(int i)
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))
             broken |= 1u << b;
-    okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
+    if (o->motion.skel_ok) /* the pose blend (COkeMotion::Animate) */
+        okemodel_draw_skel(g_scene.body[i], o->motion.cur.root, (const float (*)[4])o->motion.cur.q, OKE_BONES,
+                           broken);
+    else
+        okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
-/* CBattleSceneCamera's pursue view (UpdateViewPursue, FUN_0886e1b4 area) takes a
- * per-body entry of 0x08c7911c (16 bytes by body id: 0, a distance, a height and a
- * look height; Agrios 12, 8, 3.5). The port follows from that distance and height
- * behind the watched OKE, looking at the look height 20 ahead, eased. The real
- * view's spherical easing, collision with the field and the pad-driven modes
- * aren't ported. */
-#define CAMERA_TABLE 0x0047511Cu
+/* CBattleSceneCamera's pursue view. InitViewPursue (FUN_0886fc..) reads the body's
+ * row of 0x08c79118 (16 bytes by body id): +0 the look-at height over bone 0 (+0x140),
+ * +8 the distance (+0x144); +0xc is where the body starts fading as the camera comes
+ * near (FUN_08863888), not a height. The update (FUN_0886ffe8) eases the look-at
+ * point and the view's angles towards the body at 12 per second and orbits at the
+ * distance. The elevation angle and the lock-on pan aren't read: 10 degrees down is
+ * a stand-in, as are the collision with the field and the pad-driven modes. */
+#define CAMERA_TABLE 0x00475118u
+#define CAMERA_PITCH (10.0f * DEG)
 
 static float ed_float(uint32_t addr, float fallback);
 
@@ -337,22 +343,37 @@ static void update_camera(float dt)
     world_pos(o->x, o->y, p);
     int body = hw_word(&o->rec, OKE_HW_BODY);
     uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
-    float dist = ed_float(e + 4, 12.0f), height = ed_float(e + 8, 8.0f), look = ed_float(e + 12, 3.5f);
+    float look = ed_float(e, 2.0f), dist = ed_float(e + 8, 12.0f);
     if (dist <= 0.0f)
         dist = 12.0f;
-    float h = o->heading * DEG, fx = sinf(h), fz = -cosf(h);
-    float eye[3] = {p[0] - fx * dist, p[1] + height, p[2] - fz * dist};
-    float at[3] = {p[0] + fx * 20.0f, p[1] + look, p[2] + fz * 20.0f};
+    float root = 0.0f, b0[3];
+    if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
+        root = b0[1];
+    float at[3] = {p[0], p[1] + root + look, p[2]};
+    float yaw = o->heading * DEG;
+    float k = g_scene.cam_valid ? fminf(1.0f, dt * 12.0f) : 1.0f;
+    if (!g_scene.cam_valid) {
+        g_scene.cam_yaw = yaw;
+        memcpy(g_scene.cam_target, at, sizeof at);
+    }
+    float dy = yaw - g_scene.cam_yaw;
+    while (dy > 3.14159265f)
+        dy -= 6.2831853f;
+    while (dy < -3.14159265f)
+        dy += 6.2831853f;
+    g_scene.cam_yaw += dy * k;
+    for (int i = 0; i < 3; i++)
+        g_scene.cam_target[i] += (at[i] - g_scene.cam_target[i]) * k;
+    float fx = sinf(g_scene.cam_yaw), fz = -cosf(g_scene.cam_yaw);
+    float back = dist * cosf(CAMERA_PITCH), up = dist * sinf(CAMERA_PITCH);
+    float eye[3] = {g_scene.cam_target[0] - fx * back, g_scene.cam_target[1] + up, g_scene.cam_target[2] - fz * back};
     if (g_scene.land) {
-        float ground = terrain_height(g_scene.land, eye[0], eye[2]) + 4.0f;
+        float ground = terrain_height(g_scene.land, eye[0], eye[2]) + 1.0f;
         if (eye[1] < ground)
             eye[1] = ground;
     }
-    float k = g_scene.cam_valid ? 1.0f - expf(-dt * 8.0f) : 1.0f;
-    for (int i = 0; i < 3; i++) {
-        g_scene.cam_eye[i] += (eye[i] - g_scene.cam_eye[i]) * k;
-        g_scene.cam_at[i] += (at[i] - g_scene.cam_at[i]) * k;
-    }
+    memcpy(g_scene.cam_eye, eye, sizeof eye);
+    memcpy(g_scene.cam_at, g_scene.cam_target, sizeof eye);
     g_scene.cam_valid = true;
     sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
 }
@@ -395,6 +416,48 @@ static void draw_shots3d(void)
     sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF, n, NULL, v);
 }
 
+/* Stand-ins for the effect library's sparks and explosions (FUN_08b0fe5c effects
+ * 0x12 part burst and 0x2d blast; the melee hit's spark): a camera-facing disc that
+ * grows and fades, drawn additively. */
+static void draw_fx3d(void)
+{
+    float right[3] = {g_scene.cam_at[2] - g_scene.cam_eye[2], 0.0f, -(g_scene.cam_at[0] - g_scene.cam_eye[0])};
+    float rl = hypotf(right[0], right[2]);
+    if (rl < 1e-4f)
+        return;
+    right[0] /= rl;
+    right[2] /= rl;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuEnable(GU_BLEND);
+    sceGuBlendFunc(0, 2, 10, 0xFFFFFFFF, 0xFFFFFFFF); /* additive */
+    sceGuDepthMask(1);
+    for (int i = 0; i < MAX_FX; i++) {
+        const BattleFx *f = &g_b.fx[i];
+        if (f->kind == FX_NONE)
+            continue;
+        float life = f->kind == FX_BLAST ? 1.2f : f->kind == FX_PART_BURST ? 0.6f : 0.25f;
+        if (f->age >= life)
+            continue;
+        float t = f->age / life, size = f->kind == FX_BLAST ? 4.0f + 14.0f * t : f->kind == FX_PART_BURST ? 2.0f + 6.0f * t : 1.0f + 2.5f * t;
+        uint32_t a = (uint32_t)(255.0f * (1.0f - t)), rgb = f->kind == FX_MELEE_HIT ? 0xFFFFE0u : t < 0.3f ? 0xA0E0FFu : 0x2060FFu;
+        float c[3];
+        world_pos(f->x, f->y, c);
+        c[1] += f->h;
+        ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * 18);
+        v[0] = (ShotVertex){a << 24 | rgb, c[0], c[1], c[2]};
+        for (int k = 0; k <= 16; k++) {
+            float ang = (float)k / 16.0f * 6.2831853f, x = cosf(ang) * size, y = sinf(ang) * size;
+            v[k + 1] = (ShotVertex){0x00000000u | (rgb & 0x0000FFu), c[0] + right[0] * x, c[1] + y, c[2] + right[2] * x};
+        }
+        sceGuDrawArray(GU_TRIANGLE_FAN, GU_COLOR_8888 | GU_VERTEX_32BITF, 18, NULL, v);
+    }
+    sceGuDepthMask(0);
+    sceGuDisable(GU_BLEND);
+}
+
 static void draw_scene3d(void)
 {
     sceGuViewport(2048, 2048, 480, 272);
@@ -433,6 +496,7 @@ static void draw_scene3d(void)
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
     draw_shots3d();
+    draw_fx3d();
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
