@@ -16,6 +16,11 @@
  *          between poses) and the body doesn't jig back and forth
  * --contact the Agrios and a drone 15 units apart mustn't push each other; walking
  *          into the drone must stop at its hit boxes, not 24 units off
+ * --circle the lesson battle as mission record 0 lays it out (the Agrios on spot 1,
+ *          drones on spots 2 and 0, 180 m): Circle goes through Button Input and
+ *          Button Assignment to the Attack chip (Auto); with the drones out of reach
+ *          that's the Far lunge (0x22), which turns to the nearest drone; walked up to
+ *          a drone it's the low swing (0x24) with its blade segment, and it hits
  * --attacks the lesson program's Attack chip set to Attack Low, High and Far in turn:
  *          each plays its own swing (0x24, 0x23, 0x22), Far lunges forward, not
  *          sideways, and the swings that reach the drone hit it
@@ -246,6 +251,96 @@ static int melee_test(int verbose)
     if (verbose || script != 0x22)
         printf("%s drone 40.0 ahead: script 0x%02x (the lunge, 0x22, expected)\n", script == 0x22 ? "  " : "FAIL", script);
     fails += script != 0x22;
+    return fails ? -1 : 1;
+}
+
+static void lesson_layout(Battle *b)
+{
+    memset(b, 0, sizeof *b);
+    load("preset/lecture/oke_l00_1.bin", &b->oke[0].rec);
+    load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec);
+    load("preset/lecture/oke_l03_1.bin", &b->oke[2].rec);
+    b->count = 3;
+    b->oke[0].spot = 1;
+    b->oke[1].side = 1;
+    b->oke[1].spot = 2;
+    b->oke[2].side = 1;
+    b->oke[2].spot = 0;
+    b->oke[2].member = 1;
+    b->map_size = 180.0f;
+    b->time_limit = 180.0f;
+    battle_sim_start(b, 1);
+}
+
+/* What Circle runs: the script, the segments armed, the hits and how far the body
+ * turned towards drone `d` (its bearing at the press and at the end). */
+typedef struct CircleRun {
+    int script, armed, hits, other_scripts;
+    float bearing0, bearing1, hp;
+} CircleRun;
+
+static float bearing_to(const Oke *a, const Oke *d)
+{
+    float b = atan2f(d->x - a->x, -(d->y - a->y)) * 180.0f / 3.14159265f - a->heading;
+    while (b > 180.0f) b -= 360.0f;
+    while (b < -180.0f) b += 360.0f;
+    return b;
+}
+
+static CircleRun press_circle(Battle *b, const Oke *d)
+{
+    Oke *a = &b->oke[0];
+    CircleRun r = {-1, 0, 0, 0, bearing_to(a, d), 0, 0};
+    int hits0 = a->melee_hits;
+    b->pad_buttons = 0x2000;
+    for (float t = 0; t < 1.8f; t += DT) {
+        if (t > 0.1f)
+            b->pad_buttons = 0;
+        battle_sim_step(b, DT);
+        int sc = a->motion.script;
+        if (sc >= 0x22 && sc <= 0x24 && r.script < 0)
+            r.script = sc;
+        else if (sc > 0 && (sc < 0x22 || sc > 0x24))
+            r.other_scripts++;
+        for (int n = 0; n < OKE_ATTACKS; n++)
+            r.armed |= a->seg_on[n] << n;
+    }
+    r.hits = a->melee_hits - hits0;
+    r.bearing1 = bearing_to(a, d);
+    r.hp = (float)d->hp;
+    return r;
+}
+
+static int circle_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    lesson_layout(&b);
+    Oke *a = &b.oke[0], *d1 = &b.oke[1], *d2 = &b.oke[2];
+    float g1 = hypotf(d1->x - a->x, d1->y - a->y), g2 = hypotf(d2->x - a->x, d2->y - a->y);
+    Oke *near = g1 <= g2 ? d1 : d2;
+    step(&b, 0, 0.5f);
+    CircleRun r = press_circle(&b, near);
+    bool ok = r.script == 0x22 && (r.armed & 1) && r.other_scripts == 0 &&
+              fabsf(r.bearing1) < fabsf(r.bearing0) - 5.0f;
+    if (verbose || !ok)
+        printf("%s at the start (drones %.1f and %.1f away, reach 25): script 0x%02x (Far, 0x22, expected), "
+               "segments 0x%x, other scripts %d, the nearest drone from %.1f to %.1f degrees off\n",
+               ok ? "  " : "FAIL", g1, g2, r.script, r.armed, r.other_scripts, r.bearing0, r.bearing1);
+    fails += !ok;
+    /* walked up: the drone 10 ahead, off to the side by 15 degrees */
+    lesson_layout(&b);
+    float h = (a->heading + 15.0f) * 3.14159265f / 180.0f;
+    d1->x = a->x + sinf(h) * 10.0f;
+    d1->y = a->y - cosf(h) * 10.0f;
+    step(&b, 0, 0.5f);
+    r = press_circle(&b, d1);
+    ok = r.script == 0x24 && (r.armed & 2) && r.hits > 0 && r.hp <= 0 && r.other_scripts == 0;
+    if (verbose || !ok)
+        printf("%s a drone 10 ahead, 15 degrees right: script 0x%02x (Low, 0x24, expected), segments 0x%x, %d hits, "
+               "drone HP %.0f, turned from %.1f to %.1f degrees off\n",
+               ok ? "  " : "FAIL", r.script, r.armed, r.hits, r.hp, r.bearing0, r.bearing1);
+    fails += !ok;
     return fails ? -1 : 1;
 }
 
@@ -488,6 +583,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--turn")) all = 6;
         else if (!strcmp(argv[i], "--contact")) all = 7;
         else if (!strcmp(argv[i], "--attacks")) all = 8;
+        else if (!strcmp(argv[i], "--circle")) all = 9;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
         else {
@@ -506,12 +602,13 @@ int main(int argc, char **argv)
     }
     gamedata_open(elf);
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 8) {
+    if (all >= 4 && all <= 9) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
                 : all == 7 ? contact_test(verbose)
-                           : attacks_test(verbose);
+                : all == 8 ? attacks_test(verbose)
+                           : circle_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 3) {

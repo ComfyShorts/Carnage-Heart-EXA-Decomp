@@ -17,6 +17,7 @@
 #include "psp_imports.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "save_files.h"
 #include "team_trade.h"
 
 static int failures;
@@ -137,6 +138,38 @@ int main(int argc, char **argv)
     }
     CHECK(good >= 0, "UNIT.CHE listed as good");
     CHECK(bad >= 0, "SHORT.CHE listed as broken");
+
+    /* Several saves of a kind (CSaveMngr's list, FUN_08a672f8): each name its own
+     * file, all of them listed, and the save list's New Data entry after them. */
+    static const char *k_slots[] = {"SLOTA.CHE", "SLOTB.CHE", "SLOTC.CHE", "SLOTD.CHE", "SLOTE.CHE"};
+    for (int i = 0; i < 5; i++) {
+        g_save.battle[0x10] = (uint8_t)(0x40 + i);
+        savedata_save_start(SAVE_BATTLE, k_slots[i]);
+        CHECK(savedata_run(savedata_io_update) == 0, "save %s", k_slots[i]);
+    }
+    SaveFiles pick;
+    save_files_open(&pick, SAVE_BATTLE, true);
+    for (int i = 0; i < 10 && save_files_update(&pick, 1.0f / 60) == SAVE_FILES_RUNNING && pick.count == 0; i++)
+        ;
+    n = savedata_list(&list);
+    CHECK(n == 7, "seven files listed, five slots and the two before (%d)", n);
+    CHECK(pick.count == n + 1, "the save list adds New Data after them (%d entries)", pick.count);
+    for (int i = 0; i < 5; i++) {
+        bool found = false;
+        for (int j = 0; j < n; j++)
+            found |= !strcmp(list[j].file, k_slots[i]);
+        CHECK(found, "%s listed", k_slots[i]);
+    }
+    save_files_open(&pick, SAVE_BATTLE, false);
+    for (int i = 0; i < 10 && pick.count == 0; i++)
+        save_files_update(&pick, 1.0f / 60);
+    CHECK(pick.count == n, "the load list has no New Data (%d entries)", pick.count);
+    savedata_load_start(SAVE_BATTLE, "SLOTC.CHE");
+    CHECK(savedata_run(savedata_io_update) == 0 && g_save.battle[0x10] == 0x42, "SLOTC.CHE loads its own data");
+    CHECK(save_files_name_ok("NEWDATA") && save_files_name_ok("A1"), "names of A-Z and 0-9 are taken");
+    CHECK(!save_files_name_ok("ICONX") && !save_files_name_ok("PIC1") && !save_files_name_ok("SND") &&
+              !save_files_name_ok("low") && !save_files_name_ok("TOOLONGNM") && !save_files_name_ok(""),
+          "ICON / PIC / SND starts, lower case, over 8 and empty are refused");
 
     savedata_new_game();
     CHECK(!savedata_card_used(0), "new game: card 1 blank");

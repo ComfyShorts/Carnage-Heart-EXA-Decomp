@@ -113,6 +113,8 @@ void psp_perf_frame(int vblanks, int interval)
             ms(g.acc[PERF_GE], n), ms(g.acc[PERF_GE] - g.acc[PERF_RASTER], n), ms(g.acc[PERF_RASTER], n),
             k_names[PERF_WAIT], ms(g.acc[PERF_WAIT], n), (prims - g.prims0) / (unsigned)n,
             (pixels - g.pixels0) / (unsigned)n / 1000);
+    int dry = psp_audio_take_underruns();
+    SDL_Log("[perf] audio: %d underrun%s (a playing channel ran dry)", dry, dry == 1 ? "" : "s");
     if (g.worst.busy > 14000000)
         SDL_Log("[perf] slowest frame (%u since --perf started): busy %.2f ms, raster %.2f, %u prims, %uk pixels; "
                 "the game thread ran %.2f ms of the frame",

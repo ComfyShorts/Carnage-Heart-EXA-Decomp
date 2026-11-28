@@ -437,7 +437,9 @@ static int t_attack(PgChipTarget *t, int kind)
         if (o->motion.s->count[script] > 0) {
             set_script(o, script);
             observe(o, ACT_ATTACK, 0, 1e9f);
-            o->target = pick ? pick->index : o->target; /* +0x9f78 */
+            o->target = pick ? pick->index : o->target;
+            o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
+            o->home_t = 0.0f;
             return 0;
         }
     }
@@ -481,6 +483,25 @@ static float weapon_speed(int id)
     float v;
     memcpy(&v, &bits, sizeof v);
     return v > 1.0f && v < 10000.0f ? v : 100.0f;
+}
+
+/* FUN_08840be4, from CBattleOke's 30 Hz update (FUN_0884fa9c) while it's alive and
+ * not reeling: during an attack (action category 5) the body turns towards the enemy
+ * Attack picked (+0x9f78) by the angle to it, but at most the body table's +0x58
+ * degrees (Agrios 10) a frame for the first 0.1 s (+0xb110) and +0x5c (3) after. */
+static void home_tick(Oke *o)
+{
+    Oke *e = o->attack_target >= 0 && o->attack_target < o->battle->count ? &o->battle->oke[o->attack_target] : NULL;
+    bool attacking = o->act == ACT_ATTACK && o->scripted && o->motion.script >= 0x22 && o->motion.script <= 0x24;
+    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || o->react_left > 0.0f || o->down_left > 0.0f) {
+        o->home_t = 0.0f;
+        return;
+    }
+    uint32_t row = BODY_TABLE + (uint32_t)body_of(o) * 0x68;
+    float most = float_at(row + (o->home_t >= 0.1f ? 0x5C : 0x58), o->home_t >= 0.1f ? 3.0f : 10.0f);
+    float a = bearing(o, e->x, e->y);
+    o->heading += a > most ? most : a < -most ? -most : a;
+    o->home_t += 1.0f / 30.0f;
 }
 
 static int word_at(uint32_t splat, int fallback)
@@ -1284,6 +1305,8 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->wreck_left = -1.0f; /* +0xa094 starts at -1 (FUN_0884c... reset) */
     o->wrecked = false;
     o->melee_hits = 0;
+    o->home_t = 0.0f;
+    o->attack_target = -1;
     for (int i = 0; i < 5; i++) {
         memcpy(&o->weapon[i], o->rec.hardware + 0x258 + 4 * i, sizeof(int32_t));
         memcpy(&o->ammo[i], o->rec.hardware + 0x26c + 4 * i, sizeof(int32_t));
@@ -1319,8 +1342,10 @@ static void oke_step(Oke *o, float dt)
     /* FUN_088509bc: the gun rises while the fire control aims and drops at once
      * otherwise. */
     o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + dt * o->raise_rate) : 0.0f;
-    for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f)
+    for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
         sight_tick(o);
+        home_tick(o);
+    }
     fire_step(o, dt);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);

@@ -34,7 +34,7 @@
 #define SAVE_TEAMS 16
 #define TEAM_CARD_SIZE 0x340
 #define SAVE_FILE_MAX 13                /* "NAMENAME.CHE" + NUL */
-#define SAVE_LIST_MAX 32
+#define SAVE_LIST_MAX 0x400 /* the FILES buffer FUN_08a672f8 lists (0x14000 bytes of 0x50) */
 
 /* The shared block (FUN_0889c92c): 32 COkeDataBase cards, 16 team cards, then the
  * rest (rankings, shop, matches...), kept as bytes. */

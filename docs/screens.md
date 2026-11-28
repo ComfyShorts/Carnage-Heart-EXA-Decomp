@@ -140,6 +140,7 @@ Menu writes it to the file.
 |---|---|---|---|
 | Top menu | `setupTopMenu` `FUN_088b9c28` | Items from `DAT_08bfe348` (0-8), text id + 0x18, help id + 0x23, on `bf_menb2` / `bf_menl2` / `bf_new00` (parts 8, 9, 0x85). Battle Mode's menu limits (`FUN_0895de04` on entry, read by `FUN_0895e3c4`) leave out Snapshot. On an installed card (status 2/3, `FUN_089eea58`) all but Notes are disabled (string 0x6F). Software and the rest need a design first (string 0x2E) | The title banner (`bf_ttl1`) and the menu's place are the port's (as Team Formation's); Snapshot isn't ported |
 | The card window | `COkeCard` (`src/game/oke_card.c`): `Initialize` `FUN_089e5dcc`, `Draw` `FUN_089e4b50` = `drawWeightLine` `FUN_089e4cf0` + `drawType` `FUN_089e4f48` + `drawHardware` `FUN_089e6324`; on OKE Configuration's screens a `COkeCardNumber` (`FUN_089e69f4` / `FUN_089e6a28`) placed by `CDesignMngr`'s draw (`FUN_088bce14`) | The card itself: the weight band `oc_wbg0-3` by the weight state (`FUN_089edf40`; `oc_wbg1` empty, `oc_wbg4` selected) with the program mark at `+0x76` (CHardString 0xFE "Manual" when a program holds Button Input, Button Assignment, Analog or an Input Counter on 0x26-0x28, `FUN_089ee26c` / `FUN_089f85b0`; else 0xFD "Auto" when the programs hold any chip, `FUN_089e4608`; else nothing), the name band `oc_stbg0/1` with the card's name or its body's (`FUN_089eebc0`), the hardware band `oc_hdbg` with the OKE's picture (`CreatePicture` `FUN_089e431c`: 48 x 48 index8 at hardware `+0x2B0`, 256 colours at `+0xBB0`), the emblem (`FUN_089e447c`: 32 x 32 index4 at `+0`, 16 colours at `+0x200`), `oc_bso_0`, and `CEquipmentIcon` (`FUN_088d88a4`) cells of `bf_icon0`: weapons (icon by ability and category, `FUN_088d8770`), armour, additional armour, options. On OKE Configuration the current card alone at (0x140, 0x6C), its number (card + 1) at (+3, +3); the lessons' highlight rectangles fit it (Software Setup's "Auto indicator" is (433, 104, 48, 26), the whole card (318, 106, 162, 91)) | The number's digits are text, not the game's number picture (`FUN_088c4814`); the slide the card comes in with (`+0x7130`), the privacy key (`oc_key`) and the "new" mark aren't drawn; the mark's colour on a selected card (colour 10) and the half-dark squares behind the pictures (colour 1, alpha 0x7F) are guesses. The port used to show a bigger window with the stats; the game has none |
+| The OKE beside the menus | the design viewer `DAT_08c7a860` (draw `FUN_088fb530`, opened in mode 1 by `FUN_088bcfb4` / `FUN_088fad64`, framed by `FUN_088fde78` mode 2 from `FUN_088fb12c`); `src/game/oke_view.c` | The current card's model (the card under the cursor in the card list), in the view at x 0x5A, y -0x14, 0x186 x 0x110 with CCamera's 30-degree field (`FUN_08b08708`, aspect from the view `FUN_08b08804`, near 1, far 1000); looking at the middle of the body's height from the body's distance in `0x08c7ebb0` (23.6; 22, 27, 26.1, 37.6, 25.6 for bodies 10, 12, 13, 14, 32), 0.25 rad down and 0.45 rad round. Not drawn under Software Setup, Notes and Emblems | Which side 0.45 rad turns to and the model's facing; the bounding box's middle is the hit boxes' (`oke_body_height` / 2), not `+0xb164`; the lighting and the hangar round it; the part screens' close-ups (`0x08c7d770`, 4 presets of look-at x, y, distance and two angles a body) and the easing between them. The port showed no model before, which looked like a camera far back |
 | Select OKE Card | `FUN_089e6ba8`, `COkeCardSelectMngr` | The 32 cards; circle makes the card current ("Currently editing OKE Card." 0x124 / "This OKE Card is blank." 0x125), installed cards refused (0x6F). Square asks "Delete this design?" (0x66) and clears the card (`FUN_089eea80`), triangle copies: choose where (0x65), "Copy OKE Card here?" (0x67 / 0x68 over a used card) | A deleted card also leaves the teams it was on (the port's choice); the list layout; the card labels (number and name, the body's name without one) |
 | Hardware | `CHardDesignMngr` modes 1 (`FUN_088f6748` / `FUN_088f7b00`), menu `FUN_088f9694` | Body, CPU, Armor Thickness, Additional Armor, Weapon 1-5 (as many as the body's `+0x18`), Energy, Engine Output, Option 1-4 (the body's `+0x14`); text `CHardString` 0xCF + item, help 2 / 3 / 0xF3 / 0xF4 / 4 / 0xED / 0xEE / 6. On a blank card only Body can be chosen (`FUN_08ad8944`; 0xF6 for the rest) | The window layout |
 | The parts lists | `CEquipmentSelectWnd` `FUN_088da8b8`: `FUN_088d95f8` bodies, `FUN_088d976c` CPUs, `FUN_088d98cc` / `FUN_088d9a2c` armour, `FUN_088d9b8c` weapons, `FUN_088d9df0` options | The parts the save owns (stock 2, see Shop below): a new Battle Mode game (`FUN_08918d5c`) owns everything but bodies 14 and 33, and the Shop sells the rest. Bodies in the order at `0x08be8a80`; weapons by category, "No Weapon" when the slot may be empty, a weapon only where the body's slot table (`0x08c15c88`, `FUN_089eda88`) takes its type. The help line is the part's `CHardString` text (bodies 0xB+, CPUs 0x30+, weapons 0x4D+, options 0x8A+, armour 0x95, additional armour 0x96+). Choosing: a body takes its default loadout (`FUN_089f3a14`) and keeps paint, colours, CPU, armour and energy (`FUN_088f4df4`); a CPU resizes the program (`FUN_088f5020` → `FUN_089eeb44`: main 4 / 6 / 10 / 15 by the CPU's class at `0x08bd5f68`, sub-programs 7 for class 3; chips inside the new size kept, new ones blank as `FUN_089fcddc`); a weapon of the same category keeps its ammo up to the slot's capacity, another gets 100 rounds (types 1-8), 30 (type 9) or the slot's amount (`FUN_088da16c`, `FUN_089edb24`). On a blank card the chosen body starts a new design (status 1, CPU TP-16, a 4 x 4 program) | The info window's numbers are a choice of the game's stat labels (0x31-0x51); the ammo count window the game opens after some weapons (mode `+0x294` = 1, `FUN_089e15ac`) isn't ported; where the start chip goes when a program shrinks is the port's (kept if inside, else the corner) |
@@ -412,21 +413,32 @@ The sequences are `CSaveMngr`'s (`UpdateUT` `FUN_08a65b54`, result tables at
   is there). The game's message dialogs on errors (no memory stick, broken data) are
   logged instead, and it goes on with the defaults. State 0x51 between 0x18 and the
   create path isn't traced: the port creates without asking.
-- **Game data list** (Continue): FILES on `ULJM05698S` or `ULJM05698B`, normal
-  files; the ones of five characters or more ending in `.CHE` (`FUN_08a641dc`); a
-  size other than the kind's (0x4AF26 / 0x4C6C2, `FUN_08ab8114` type 3) marks the
-  entry broken (`FUN_08a672f8`'s `+0x30`).
+- **Game data list** (`FUN_08a672f8`, `UpdateSelectFileList` `FUN_08a676f0`;
+  `src/game/save_files.c`): FILES on `ULJM05698S` or `ULJM05698B`, normal files, up
+  to 0x400 (the FILES buffer); the ones of five characters or more ending in `.CHE`
+  (`FUN_08a641dc`); a size other than the kind's (0x4AF26 / 0x4C6C2, `FUN_08ab8114`
+  type 3) marks the entry broken (`+0x30`). Every save is a file of its own, so a
+  kind has as many saves as there are files. When saving (exec 1) the list ends with
+  a New Data entry (type 1, label "New Data" `0x08c857c8`) while it has fewer than
+  0x400. Four rows show (`min(count, 4)`), 0x33 apart, and the list scrolls under
+  them. New Data opens the keyboard on "NEWDATA" (`FUN_08a62160`: "Enter data name.",
+  8 characters); a file chosen to save over asks first (`FUN_08a62cac` 0xD). The
+  name rule is the game's help line (`0x08c3adc4`): A-Z and 0-9, not starting with
+  ICON, PIC or SND. Continue, Battle Mode's System Menu save and the Story saves use
+  it; `chexa-savedata-test` saves five named files, lists them all with New Data
+  after them, and loads one back.
 - **Load** (state 0x2B): READSECURE of the file, then as the load in `0x088b7590`:
   skip the version (`FUN_08ab8604` compares it, a mismatch is only logged), copy the
   shared block and the mode's block (Story Mode or Battle Mode).
 - **Save** (`BeginDataSave` `FUN_08a63290`): FILES, GETSIZE, then MAKEDATA when the
   directory is new (`+0x50` = 0) else WRITE, of the buffer `FUN_08abb680` builds.
 
-Stand-ins: Continue's menus (the game first offers the kinds of save, `CSystemMngr`
-mode 4, then `CSaveMngr`'s own file list, `UpdateSelectFileList` `FUN_08a676f0`) are
-plain menus: Story Data and Battle Data (names from the EBOOT), then the kind's files,
-with the port's other texts; the keyboard for a new
-file's name isn't there (`NEWDATA.CHE`, the name it starts with in `FUN_08a62160`); a
+Stand-ins: Continue's kinds of save (`CSystemMngr` mode 4) are a plain menu, Story
+Data and Battle Data (names from the EBOOT); the file list's window, rows and cursor,
+the date line's order (`"     %02d:%02d %02d/%02d/%04d"` filled hour, minute,
+month, day, year), the overwrite questions' wording ("Overwrite this data?", "Data
+with the same name exists. Overwrite?") and the other texts are the port's; Team
+Formation's From Save Data still uses a plain menu of up to 12 files; a
 new game's shared block has the cards, teams and the words `FUN_0889c92c`,
 `FUN_0889c420` and `FUN_0889c51c` set, but the sub-blocks after the team cards whose
 constructors aren't ported (rankings, matches) start zeroed; Battle Mode's new game then
@@ -531,7 +543,12 @@ numbers; "PPTN" tones of 0x60 bytes (+0x00 sample, +0x20 volume with 0x1000 full
   ignored.
 - `src/platform/audio.c`: `sceAudio*` on SDL3: each channel is an SDL audio stream on
   one 44100 Hz 16-bit stereo device; the blocking calls wait while the channel holds
-  more than two buffers. With `--mute`, or with no device, the calls keep the timing
+  more than 2646 samples (60 ms) or two buffers, whichever is more. The game feeds four
+  channels from four threads at once (the SRC channel and 7, 6 with 512-sample buffers,
+  5 with 2048), so each channel converts its buffer in its own scratch; a single shared
+  one let the threads write over each other's samples. `--perf` prints the underruns
+  (a channel fed in the last quarter second that came up short when the device pulled,
+  from SDL's stream callback). With `--mute`, or with no device, the calls keep the timing
   only. The device opens at start-up and the log names the SDL driver, the drivers
   built in and the device (`--audio-driver NAME` chooses the driver, `--tone` plays a
   test tone). Under WSL2 the driver is `pulseaudio` on WSLg's "RDP Sink". The 32-bit
@@ -662,12 +679,11 @@ the pad (arrows, Z = circle, X = cross by default): see `docs/controls.md`, or r
 
 - The ending movie (`movie/ending.pmf`, the same player with skip mode 0) once Story
   Mode's end is ported; the player's overlay picture (`FUN_08b1bffc`).
-- `CSystemMngr`'s own menus (the kinds of save, settings) and `CSaveMngr`'s file list
-  and message dialogs; Story Data; the keyboard for save names.
+- `CSystemMngr`'s own menus (the kinds of save, settings) and `CSaveMngr`'s message
+  dialogs (the file list and the save-name keyboard are in, see "Save data").
 - The phases after the menus: 0xC (new story game), 7 (the player-name keyboard),
   6 for network play, 10 (attract after 65 s idle).
 - Shift-JIS text is drawn (see "Two-byte text"); the game's wrapping of long help lines.
-- OKE Configuration: Software Setup's range editor 3D view and number pad, drag / pull, the test program, Snapshot, the note templates, and the 3D model
-  beside the menus.
+- OKE Configuration: Software Setup's range editor 3D view and number pad, drag / pull, the test program, Snapshot and the note templates.
 - Voices and the ATRAC3plus effects (the decoder is in, their players aren't); the BGM
   Player screen; the remaining menu effects.

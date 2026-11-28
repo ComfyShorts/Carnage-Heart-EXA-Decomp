@@ -58,6 +58,8 @@ void psp_audio_shutdown(void); /* psp_platform_shutdown: before SDL goes */
 void psp_audio_set_driver(const char *name);
 const char *psp_audio_driver(void); /* the driver in use, NULL before the device opens */
 void psp_audio_open(void);          /* open (and log) the device now rather than on first use */
+/* Underruns since the last call (a playing channel's queue ran dry), for --perf. */
+int psp_audio_take_underruns(void);
 
 /* Kernel (kernel.c). */
 int psp_kernel_threads_alive(void);  /* PSP threads currently running */
