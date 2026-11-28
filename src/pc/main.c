@@ -31,6 +31,8 @@
  *                     (default orig/first_frame.png)
  *   --shot N FILE     save displayed frame N as a PNG (repeatable, up to 8)
  *   --press N BUTTON  press a PSP button for 4 frames from displayed frame N
+ *   --stick N F X Y   hold the analog stick at X, Y (0-255, 128 centred) for F frames
+ *                     from displayed frame N
  *                     (circle, cross, square, triangle, up, down, left, right,
  *                     start, select, l, r; repeatable)
  *   --gmo FILE        with --startup: show a GMO model from the pack instead of the
@@ -388,6 +390,10 @@ int main(int argc, char **argv)
             }
             psp_ctrl_script_press((uint32_t)strtoul(argv[i + 1], NULL, 0), b);
             i += 2;
+        } else if (!strcmp(argv[i], "--stick") && i + 4 < argc) {
+            psp_ctrl_script_stick((uint32_t)strtoul(argv[i + 1], NULL, 0), (uint32_t)strtoul(argv[i + 2], NULL, 0),
+                                  (uint8_t)strtoul(argv[i + 3], NULL, 0), (uint8_t)strtoul(argv[i + 4], NULL, 0));
+            i += 4;
         } else if (!strcmp(argv[i], "--gmo") && i + 1 < argc)
             g_modelview_path = argv[++i];
         else if (!strcmp(argv[i], "--gmo-tex") && i + 1 < argc)
@@ -438,7 +444,7 @@ int main(int argc, char **argv)
         else {
             fprintf(stderr,
                     "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
-                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] "
+                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
                     "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
             return 2;

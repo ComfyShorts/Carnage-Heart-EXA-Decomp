@@ -2,6 +2,59 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: oke-config-view (OKE Configuration: paint, emblem, camera, title band)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `oke-config-view` (commit in this branch; not merged)
+- **What changed:**
+  - The OKE beside the menus is now painted with the card's main and accent colours.
+    The story's Agrios (card 2) is grey and pale grey with its blue panels, not red.
+  - The card's emblem goes on the model, in the slots the card turns on. The black
+    triangle on the chest was the paint file's placeholder emblem.
+  - The view is mode 1's (480 x 272 from x 20, so the model sits 25 px further left).
+    The analog stick (or I/J/K/L) turns the camera round and up and down.
+  - The title band is `bf_ttl2` (blue, gear) instead of `bf_ttl1` (purple, cap).
+  - GMO files keep palette-only images and image names, and materials can be hidden.
+  - New `--stick N F X Y` option to script the analog stick. New test `oke_view`; the
+    story test checks card 2's mark as loaded; `oke_parts` checks the mode-1 view.
+- **Why:** differences from PPSSPP on OKE Configuration reported by the owner.
+- **Real or guess or not tested:**
+  - Header: colour 2 for OKE Configuration, 1 only for the Lesson screen. **Real**
+    (`FUN_0895ef54` callers; CMenuTitleWnd loads `bf_ttl0-7`).
+  - Paint: the mask twins and the colour rule. **Real** (`FUN_08a6c3f0`,
+    `FUN_08859da8`, `FUN_0885b938`; the twins and masks read from the user's
+    `paint0.gmo`). The test checks every marked entry against the formula.
+    That the twin's palette frame 1 is what `FUN_08b08924(tex, i, 1)` returns:
+    **guess**, strongly supported (0x0000FF / 0xFF0000 words only in those frames).
+    The specular colour (`+0x250`) is **not ported**.
+  - Emblem: card pixels / palette into `EMBLEM01`, slots from `+0x254`. **Real**
+    (`FUN_08a6b050`, `FUN_08a6b33c`, `FUN_08a6b464`, table `0x08c2b65e`). The test
+    checks the table's materials are the three drawn with `EMBLEM01`. Card 2's
+    emblem is blank (all index 0, alpha 0), so nothing shows.
+  - Mode-1 view, stick rate 0.0006 rad per unit per frame, clamps -1.0208 .. pi/2,
+    yaw wrap. **Real** (`FUN_088fb530`, `FUN_088fd20c`, `FUN_088fd7f0`).
+    Raw stick without a dead zone: **guess** (the vtable call behind `FUN_08b0ebb4`
+    wasn't followed). The exact yaw wrap: **guess** (Ghidra's form mirrors).
+    Resetting the turn when OKE Configuration opens: **guess**.
+  - "Bigger, closer": distance, field of view and look-at height match the code; I
+    found no cause for a bigger model. Which way yaw and pitch turn is **not
+    settled**: the close-up presets suggest the yaw sign is mirrored. Left as it was.
+  - "Rotate Camera" hint at the bottom left: **not found** (EBOOT strings, part
+    names, disc text). Not drawn.
+  - Auto/Manual: the port's rule is the game's (`drawWeightLine`, `FUN_089f85b0`).
+    Card 1 is Manual and card 2 as loaded is blank (no mark), Auto once any
+    non-pad chip is placed. So a different mark on the same card number is a
+    save-state difference. **Real** (story test).
+  - Windows: **not tested**.
+- **How to test:** `cmake --build build/pc-m32 && ctest --test-dir build/pc-m32` (28 tests
+  pass); `build/pc-m32/chexa-oke-view-test -v` lists each check. In the game, Story Mode
+  → OKE Configuration: the blue gear band, a grey Agrios without the chest triangle;
+  push the stick (or I/J/K/L) to turn it.
+- **Docs updated:** `docs/screens.md` (OKE Configuration: top menu, the OKE beside the
+  menus), `README.md` (`--stick`).
+- **Known gaps:** specular colour; lighting and hangar; yaw/pitch sign; battle models
+  are still drawn unpainted and without emblems (`battle.c`, not part of this task).
+
 ## 2026-11-28: melee-control (the Software Setup card, pad control, walking while turning)
 
 - **Date:** 2026-11-28

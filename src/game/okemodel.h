@@ -42,7 +42,27 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden);
  * quaternion (x, y, z, w) in PARTS2 order, as oke_script.c's OkeSkel holds them. */
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden);
 
+/* COkeObject::UpdatePaintColor (FUN_08a6c3f0) with a card's main and accent colours
+ * (hardware +0x248 / +0x24C, CBattleOkeSetupBody FUN_08859da8): every paint palette
+ * entry its mask frame marks is rebuilt from the loaded colour's brightness and the
+ * colour. Does nothing when the colours are the ones already applied. */
+void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_card);
+/* FUN_08859da8's per-channel c x 2 + 0x1B. */
+uint32_t okemodel_paint_color(uint32_t card_color);
+/* For tests: the paint textures (returned), the main and accent entries,
+ * one entry's colour now or as loaded, and its mask word. */
+int okemodel_paint_entries(const OkeModel *m, uint32_t *main_n, uint32_t *accent_n);
+uint32_t okemodel_paint_entry(const OkeModel *m, int texture, int entry, bool source);
+uint32_t okemodel_paint_mask(const OkeModel *m, int texture, int entry);
+
 /* The body type's directory name ("tri", "neg", ...), or "" */
 const char *okemodel_type_name(int oke_id);
+
+/* The card's emblem on the model (COkeObject, FUN_08a6b050): `pixels` the 32 x 32
+ * index4 emblem (card hardware +0), `palette` its 16 colours (+0x200), `slots` the
+ * shown emblem slots, bit i = slot i (+0x254). */
+void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots);
+/* For tests: the materials drawn with the emblem image, and how many are hidden. */
+int okemodel_emblem_materials(const OkeModel *m, int *hidden);
 
 #endif

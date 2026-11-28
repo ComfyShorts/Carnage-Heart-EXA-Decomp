@@ -22,6 +22,8 @@ void picture_release(Picture *p);
 
 /* A picture from a GIM image in memory (copied), e.g. one embedded in a model. */
 Picture *picture_from_memory(const char *name, const void *data, int32_t size);
+/* The same, also taking a GIM that holds only a palette (no image block). */
+Picture *picture_from_memory_any(const char *name, const void *data, int32_t size);
 
 /* CPicture::Create from pixels (FUN_08b089d8): an index4 (format 4) or index8 (5)
  * image of w x h, its palette 8888 words (16 or 256), both copied. The owner releases
@@ -38,6 +40,13 @@ bool picture_index4_data(const Picture *p, int w, int h, const uint8_t **pixels,
 int picture_width(const Picture *p);  /* FUN_08b57b9c(level 0) */
 int picture_height(const Picture *p); /* FUN_08b57bec(level 0) */
 int picture_frames(const Picture *p);
+/* Palette frame `frame`'s entries as 8888 words (FUN_08b08924(picture, level 0,
+ * frame)), writable; NULL unless the picture has an 8888 palette with that frame.
+ * *count gets the number of entries (FUN_08b57b9c of the palette). */
+/* An indexed picture's frame-0 pixel bytes, as stored (swizzled or not), and their
+ * count; NULL for other formats. */
+uint8_t *picture_image_bytes(Picture *p, int *bytes);
+uint32_t *picture_palette_entries(Picture *p, int frame, int *count);
 
 /* FUN_08b57950: which frame (animation/sub-image) binding uses. */
 void picture_set_frame(Picture *p, int frame);

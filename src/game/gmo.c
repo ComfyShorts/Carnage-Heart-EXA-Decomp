@@ -47,6 +47,7 @@ typedef struct Bone {
 typedef struct Material {
     uint32_t diffuse; /* ABGR */
     int file;         /* image index, or -1 */
+    bool hidden;      /* gmo_set_material_hidden */
 } Material;
 
 struct Gmo {
@@ -61,6 +62,7 @@ struct Gmo {
     Bone *bones; int n_bones;
     Material *materials; int n_materials;
     Picture **files; int n_files;
+    const char **file_names; int n_file_names; /* each image's 0x8012 name, in data */
     const Gmo *tex_src;
 };
 
@@ -131,7 +133,7 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
         return;
     }
     case 8: { /* material */
-        Material m = {0xFFFFFFFF, -1};
+        Material m = {0xFFFFFFFF, -1, false};
         PUSH(g->materials, g->n_materials, m);
         c->cur_material = g->n_materials - 1;
         break;
@@ -139,15 +141,20 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
     case 0x0A: { /* image file: 0x8012 name, 0x8013 u32 size + GIM */
         const uint8_t *q = p + child, *e = p + size;
         Picture *pic = NULL;
+        const char *name = "";
         while (q + 8 <= e) {
             uint32_t sz = rd32(q + 4);
             if (sz < 8 || q + sz > e)
                 break;
+            if (rd16(q) == 0x8012 && sz > 8 && memchr(q + 8, 0, sz - 8))
+                name = (const char *)q + 8;
             if (rd16(q) == 0x8013 && sz > 12)
-                pic = picture_from_memory(c->path, q + 12, (int32_t)rd32(q + 8));
+                /* palette-only GIMs too: an OKE paint file's second half */
+                pic = picture_from_memory_any(c->path, q + 12, (int32_t)rd32(q + 8));
             q += sz;
         }
         PUSH(g->files, g->n_files, pic);
+        PUSH(g->file_names, g->n_file_names, name);
         return;
     }
     case 0x0B: /* motion: not used yet */
@@ -274,6 +281,7 @@ void gmo_free(Gmo *g)
     SDL_free(g->bones);
     SDL_free(g->materials);
     SDL_free(g->files);
+    SDL_free(g->file_names);
     if (g->data)
         heap_free(&g_default_heap, g->data);
     SDL_free(g);
@@ -288,6 +296,49 @@ void gmo_use_textures_from(Gmo *g, const Gmo *textures)
 int gmo_part_count(const Gmo *g)
 {
     return g ? g->n_parts : 0;
+}
+
+int gmo_find_picture(const Gmo *g, const char *name)
+{
+    size_t len = strlen(name);
+    for (int i = 0; g && i < g->n_file_names; i++) {
+        const char *n = g->file_names[i];
+        /* "EMBLEM01" names "EMBLEM01.bmp": the name up to its extension */
+        if (g->files[i] && SDL_strncasecmp(n, name, len) == 0 && (n[len] == 0 || n[len] == '.'))
+            return i;
+    }
+    return -1;
+}
+
+int gmo_material_count(const Gmo *g)
+{
+    return g ? g->n_materials : 0;
+}
+
+int gmo_material_file(const Gmo *g, int material)
+{
+    return g && material >= 0 && material < g->n_materials ? g->materials[material].file : -1;
+}
+
+void gmo_set_material_hidden(Gmo *g, int material, bool hidden)
+{
+    if (g && material >= 0 && material < g->n_materials)
+        g->materials[material].hidden = hidden;
+}
+
+bool gmo_material_hidden(const Gmo *g, int material)
+{
+    return g && material >= 0 && material < g->n_materials && g->materials[material].hidden;
+}
+
+int gmo_picture_count(const Gmo *g)
+{
+    return g ? g->n_files : 0;
+}
+
+Picture *gmo_picture(const Gmo *g, int i)
+{
+    return g && i >= 0 && i < g->n_files ? g->files[i] : NULL;
 }
 
 const char *gmo_part_name(const Gmo *g, int part)
@@ -328,6 +379,8 @@ static void draw_part_now(const Gmo *g, int part)
         uint32_t color = 0xFFFFFFFF;
         Picture *pic = NULL;
         if (m->material >= 0 && m->material < g->n_materials) {
+            if (g->materials[m->material].hidden)
+                continue;
             color = g->materials[m->material].diffuse;
             pic = material_picture(g, &g->materials[m->material]);
         }

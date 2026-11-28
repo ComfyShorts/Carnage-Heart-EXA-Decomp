@@ -191,6 +191,7 @@ static void build_top_menu(void)
 void oke_menu_open(void)
 {
     memset(&g, 0, sizeof g);
+    oke_view_reset_turn(); /* not checked: when the game clears +0x18bf4 / +0x18bf8 */
     build_top_menu();
     g.mode = MODE_TOP;
     ui_menu_open(&g.top);
@@ -651,6 +652,11 @@ int oke_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
     g.top.active = g.mode == MODE_TOP;
+    /* Lesson 3's script tells the player the analog stick turns the camera here: the
+     * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
+     * model is shown, whatever menu has the cursor. */
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM)
+        oke_view_input();
     switch (g.mode) {
     case MODE_TOP: update_top(); break;
     case MODE_CARDS: update_cards(); break;
@@ -943,8 +949,12 @@ void oke_menu_draw(void)
                                                                                                     : current()));
         sceGuEnable(GU_BLEND);
     }
-    /* The title: Battle Mode's banner for its item 1, bf_ttl1. */
-    Picture *banner = ui_part(PART_BF_TTL0 + 1);
+    /* The title: COkeConfigMngr pushes "OKE Configuration" on CMenuTitleWnd with colour
+     * 2 (FUN_0895ef54(.., 2, 1)), MTW_BG_COLOR_OKE_D, whose band is bf_ttl2 (the blue
+     * one with the gear; CMenuTitleWnd::Initialize loads bf_ttl0-7 for colours 0-7).
+     * Colour 1 (bf_ttl1, the lecture band with the cap) is only the Lesson screen's
+     * (FUN_08936d50); OKE Configuration uses 2 in lessons too. */
+    Picture *banner = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
     ui_pic(banner, 0, 0, 1.0f, false);
     TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
     ui_text(nz(dstr(0xC6)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);

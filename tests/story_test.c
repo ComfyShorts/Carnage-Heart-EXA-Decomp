@@ -153,6 +153,9 @@ int main(int argc, char **argv)
     {
         CHECK(oke_card_program_mark(0) == 0xFE, "card 1 (the manual Agrios) shows Manual (mark 0x%X)",
               oke_card_program_mark(0));
+        /* As loaded, card 2's program is blank: no mark until chips are placed, so a
+         * card 2 showing Auto has had chips put on it (a later save). */
+        CHECK(oke_card_program_mark(1) == 0, "card 2 as loaded (oke_l00_2) has no mark (0x%X)", oke_card_program_mark(1));
         OkeDataBase *c = savedata_card_edit(1);
         CHECK(c != NULL, "card 2 can be edited");
         if (c) {

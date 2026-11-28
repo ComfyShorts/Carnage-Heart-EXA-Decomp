@@ -136,13 +136,13 @@ int main(int argc, char **argv)
     static const struct { int body; float dist; } k_views[] = {{31, 23.6f}, {30, 23.6f}, {14, 37.6f}, {12, 27.0f}, {10, 22.0f}};
     for (size_t i = 0; i < sizeof k_views / sizeof k_views[0]; i++) {
         OkeViewFrame v;
-        oke_view_frame(k_views[i].body, 10.0f, &v);
+        oke_view_frame(k_views[i].body, 10.0f, NULL, &v);
         float dx = v.eye[0] - v.at[0], dy = v.eye[1] - v.at[1], dz = v.eye[2] - v.at[2];
         float d = sqrtf(dx * dx + dy * dy + dz * dz);
         bool ok = fabsf(v.distance - k_views[i].dist) < 0.05f && fabsf(d - v.distance) < 0.01f &&
                   fabsf(v.at[1] - 5.0f) < 1e-4f && fabsf(asinf(dy / d) - 0.25f) < 1e-3f &&
                   fabsf(atan2f(dx, dz) - 0.45f) < 1e-3f && fabsf(v.fovy_deg - 30.0f) < 0.01f &&
-                  v.x == 90 && v.y == -20 && v.w == 390 && v.h == 272;
+                  v.x == 20 && v.y == -20 && v.w == 480 && v.h == 272;
         if (!ok || g_verbose)
             printf("%s body %d view: distance %.2f (table %.1f), eye %.2f above the look-at at %.2f, fov %.1f, view %d,%d %dx%d\n",
                    ok ? "  " : "FAIL", k_views[i].body, d, v.distance, dy, v.at[1], v.fovy_deg, v.x, v.y, v.w, v.h);

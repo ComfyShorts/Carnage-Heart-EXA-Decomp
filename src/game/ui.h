@@ -19,6 +19,18 @@
 
 /* ---- parts ---- */
 
+/* CMenuTitleWnd's band colours (the MTW_BG_COLOR_* of its Initialize asserts): colour
+ * n draws bf_ttl<n>, so PART_BF_TTL0 + colour. */
+enum {
+    MTW_COLOR_ROOT = 0,
+    MTW_COLOR_LECTURE = 1,
+    MTW_COLOR_OKE_DESIGN = 2,
+    MTW_COLOR_TEAM = 3,
+    MTW_COLOR_BATTLE = 4,
+    MTW_COLOR_SHOP = 5,
+    MTW_COLOR_LOUNGE = 6,
+};
+
 enum {
     PART_BF_BACK = 0x00,
     PART_BF_NOENTRY0 = 0x05,

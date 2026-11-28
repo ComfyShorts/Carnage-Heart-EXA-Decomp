@@ -89,6 +89,8 @@ void psp_ctrl_pads_poll(void);                            /* once per pump */
 void psp_ctrl_pads_close(void);
 int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */
+/* hold the analog stick at (lx, ly) for `frames` displayed frames from `frame` */
+void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t ly);
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */

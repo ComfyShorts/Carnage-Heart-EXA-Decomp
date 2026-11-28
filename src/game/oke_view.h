@@ -7,9 +7,11 @@
  *  - distance: the body's word of 0x08c7ebb0 (23.6 for most bodies; 22, 27, 26.1,
  *    37.6 and 25.6 for bodies 10, 12, 13, 14 and 32; FUN_0883d63c)
  *  - angles: -0.25 rad (looking down) and 0.45 rad round the body (+0x18b00)
- *  - the view: x 0x5a, y -0x14, 0x186 x 0x110 (+0x18a78..), so the model sits right
- *    of the menus; CCamera's default 30-degree field (0x3f05f92d, FUN_08b08708), the
- *    aspect of the view (FUN_08b08804), near 1 and far 1000
+ *  - the view: in mode 1, x 0x14, y -0x14, 0x1E0 x 0x110 (FUN_088fb530; mode 2's
+ *    0x5a / 0x186 at +0x18a78 is for the other modes); CCamera's default 30-degree
+ *    field (0x3f05f92d, FUN_08b08708), the aspect of the view (FUN_08b08804), near 1
+ *    and far 1000
+ *  - the analog stick turns the view (FUN_088fd20c mode 1, oke_view_turn)
  *
  * The game also has close-up presets per body (0x08c7d770, 4 x 5 floats a body:
  * look-at x, y, distance, two angles; the fourth is the whole body at 23.6) that its
@@ -26,8 +28,21 @@ typedef struct OkeViewFrame {
     float distance;
 } OkeViewFrame;
 
-/* The game's framing for body type `body` standing `height` tall (feet at 0). */
-void oke_view_frame(int body, float height, OkeViewFrame *out);
+/* The stick's turn added to the two angles (+0x18bf4 up and down, +0x18bf8 round). */
+typedef struct OkeViewTurn {
+    float pitch, yaw;
+} OkeViewTurn;
+
+/* One frame of the stick (0x80 centred) on the turn. */
+void oke_view_turn(OkeViewTurn *t, int lx, int ly);
+
+/* The game's framing for body type `body` standing `height` tall (feet at 0), turned
+ * by `turn` (NULL: not turned). */
+void oke_view_frame(int body, float height, const OkeViewTurn *turn, OkeViewFrame *out);
+
+/* Reads the stick and turns the view, once a frame while the model is shown. */
+void oke_view_input(void);
+void oke_view_reset_turn(void);
 
 /* Draws card's OKE in the view (the model is loaded on first use and kept while the
  * body and paint stay the same). */
