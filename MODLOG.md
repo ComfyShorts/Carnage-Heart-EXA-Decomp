@@ -1,0 +1,339 @@
+# MODLOG
+
+Each change gets an entry in the format of `MODLOG-template.md`, newest first.
+
+## Backfilled history (written 2026-11-28)
+
+The entries below were written afterwards from `git log` on main, the commit messages
+and `docs/`. They summarise each merged branch; the full details are in the commit
+(`git show <hash>`). Unless an entry says otherwise, every claim is **from the commit
+message, not re-checked for this log**. Fields the commits don't record say "not
+recorded". Each test named below is a CTest name: run it with
+`ctest --test-dir build/pc-m32 -R <name>` (game files needed, otherwise it skips).
+
+## 2026-11-28: play-fixes
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `play-fixes`, `1a24b98` (merged as `b5e90a8`)
+- **What changed:** in battle, an attack now turns the OKE towards its target. Each
+  audio channel has its own buffer and keeps 60 ms queued, and `--perf` counts
+  underruns. Saving and loading use the game's file list, so there can be many saves
+  (New Data plus a name keyboard). OKE Configuration shows the OKE model with the
+  game's camera framing.
+- **Why:** problems found playing the Windows build: a strange melee lunge, crackling
+  audio, only one save slot, and no OKE model / a camera that looked too far back.
+- **Real or guess or not tested:** the attack turn, the save list layout and the
+  camera values: real (read from the game's code). That the audio change fixes the
+  Windows crackle: guess, not tested on real Windows. The camera's turn direction:
+  guess.
+- **How to test:** tests `battle_circle`, `savedata_roundtrip`, `oke_parts`; in the
+  app, `--perf` prints an "audio: N underruns" line.
+- **Docs updated:** `docs/battle.md`, `docs/screens.md`
+- **Known gaps:** UI differences seen on Windows weren't investigated yet (photos
+  pending). Team Formation's From Save Data still uses a plain list of up to 12 files.
+
+## 2026-11-28: lesson-fixes
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `lesson-fixes`, `3ec351c` (merged as `bd0f01d`)
+- **What changed:** the OKE card panel and its Auto / Manual mark, the lesson
+  highlight frame, Story Mode chip unlocks (with `--unlock-all`), the chip list's
+  layout, and the four melee attacks (Low, High, Far, Auto).
+- **Why:** differences between PPSSPP and the port in the story lesson.
+- **Real or guess or not tested:** see the commit message and `docs/battle.md` /
+  `docs/screens.md` / `docs/story.md`, which label each part.
+- **How to test:** test `battle_attacks`, `story_steps`
+- **Docs updated:** `docs/battle.md`, `docs/screens.md`, `docs/story.md`
+- **Known gaps:** not recorded
+
+## 2026-11-28: mission1-fixes
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `mission1-fixes`, `265a574` (merged as `d14db2c`)
+- **What changed:** the stage map size, melee swings, the pose blend and box contact
+  in Story Mode mission 1.
+- **Why:** problems seen playing mission 1.
+- **Real or guess or not tested:** not recorded beyond the commit message
+- **How to test:** tests `battle_melee`, `battle_turn`, `battle_contact`
+- **Docs updated:** `docs/battle.md` (Mission 1 section)
+- **Known gaps:** not recorded
+
+## 2026-11-28: battle-play
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `battle-play`, `27bb714` (merged as `609f77a`)
+- **What changed:** manual control of an OKE, the game's start signal, the timer and
+  badges, the stadium.
+- **Why:** to make the battles playable by hand, as in the OKE Controls lesson.
+- **Real or guess or not tested:** `docs/battle.md` lists what is real and what is a
+  stand-in.
+- **How to test:** test `battle_manual` (`chexa-battle-test --manual`)
+- **Docs updated:** `docs/battle.md`, `docs/controls.md`
+- **Known gaps:** see `docs/battle.md`
+
+## 2026-11-28: windows
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `windows`, `00920d5` (merged as `9e25639`)
+- **What changed:** a native Windows build cross-compiled with MinGW-w64
+  (`tools/build_windows.sh`), `--list-gamepads`, saves under `%APPDATA%`.
+- **Why:** to run the port on Windows without WSL.
+- **Real or guess or not tested:** the commit says it was tested under Wine 10.
+  Wine is not proof of real Windows behaviour.
+- **How to test:** `tools/build_windows.sh`, then run `dist/chexa-pc-windows/run.bat`
+  on Windows; test `list_gamepads`
+- **Docs updated:** `docs/windows.md`
+- **Known gaps:** not recorded
+
+## 2026-11-28: controls
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `controls`, `e73b6a5` (merged as `afe7ad2`)
+- **What changed:** gamepad support, every PSP button on the keyboard, rebindable
+  controls, `--controls`.
+- **Why:** to play with a controller or a keyboard.
+- **Real or guess or not tested:** not recorded
+- **How to test:** test `controls_mapping`; `chexa-pc --controls` prints the table
+- **Docs updated:** `docs/controls.md`
+- **Known gaps:** not recorded
+
+## 2026-11-28: map-fixes
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `map-fixes`, `8f2ed9e` and `78efd76` (merged as `133c93f`)
+- **What changed:** the model view's `--map` works without a model; the battle scene
+  uses the game's sky table and the OKE file sets.
+- **Why:** not recorded
+- **Real or guess or not tested:** not recorded
+- **How to test:** test `map_view`
+- **Docs updated:** not recorded
+- **Known gaps:** not recorded
+
+## 2026-11-28: small-items
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `small-items`, six commits (merged as `2604450`)
+- **What changed:** Team Formation's Enter Team Name, Emblems and Transfer Team Data;
+  Save Macro and Paste Macro in the chip editor; thermal erosion in the terrain; the
+  battlescene file set closed on exit; start-up switching from the boot file set to
+  gamecommon as the game does.
+- **Why:** not recorded
+- **Real or guess or not tested:** not recorded
+- **How to test:** not recorded
+- **Docs updated:** `docs/startup.md` and others (not recorded in detail)
+- **Known gaps:** not recorded
+
+## 2026-11-27: story-finish
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `story-finish`, four commits (merged as `49808f7`)
+- **What changed:** the ending movie, the lessons, the backlog, voice volumes and
+  fade times.
+- **Why:** to finish the Story Mode port started in `story-mode`.
+- **Real or guess or not tested:** `docs/story.md` lists what is real and what is a
+  stand-in.
+- **How to test:** test `story_steps`
+- **Docs updated:** `docs/story.md`
+- **Known gaps:** see the end of `docs/story.md`
+
+## 2026-11-27: story-mode
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `story-mode`, five commits (merged as `53c421b`)
+- **What changed:** Story Mode's New Game, the step list and Story Data, the scene
+  player, the briefing hub and mission battles, scene music and voices, the lessons'
+  first scripts and highlights. `--story-step N` starts on a step.
+- **Why:** to port Story Mode.
+- **Real or guess or not tested:** the lessons were partly a stand-in at this point
+  (per the commit message).
+- **How to test:** tests `story_steps`, `scene_files`
+- **Docs updated:** `docs/story.md`
+- **Known gaps:** see `docs/story.md`
+
+## 2026-11-27: chip-edit
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `chip-edit`, three commits (merged as `737190b`)
+- **What changed:** Software Setup: editing chip programs in OKE Configuration, with
+  each chip's parameter sub-menus.
+- **Why:** to edit OKE programs as in the game.
+- **Real or guess or not tested:** macros, the test program and example solutions
+  were not ported at this point (per the commit message).
+- **How to test:** test `chip_edit_roundtrip`
+- **Docs updated:** `docs/screens.md`
+- **Known gaps:** see "Software Setup" in `docs/screens.md`
+
+## 2026-11-27: oke-edit
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `oke-edit`, two commits (merged as `99c9116`)
+- **What changed:** OKE Configuration's emblems (samples, your own pictures, range
+  selection), names, notes, privacy, customization and energy settings.
+- **Why:** to port the rest of OKE Configuration.
+- **Real or guess or not tested:** `docs/screens.md` and `docs/battle.md` say what is
+  real and what is a stand-in.
+- **How to test:** not recorded
+- **Docs updated:** `docs/screens.md`, `docs/battle.md`
+- **Known gaps:** see `docs/screens.md`
+
+## 2026-11-27: perf
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `perf`, `5a4e26f` (merged as `8d71787`)
+- **What changed:** an optimized build, `--perf`, and a faster software rasterizer,
+  so the port runs at 60 fps.
+- **Why:** the port ran slower than the PSP's 60 frames a second.
+- **Real or guess or not tested:** the numbers are in `docs/graphics.md`.
+- **How to test:** `build/pc-m32/chexa-pc --disc DIR --startup --perf`
+- **Docs updated:** `docs/graphics.md` ("Performance")
+- **Known gaps:** not recorded
+
+## 2026-11-27: movie
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `movie`, `50e67ed` (merged as `1b97c28`)
+- **What changed:** the opening movie plays through `sceMpeg` on libavcodec.
+- **Why:** to show the game's opening movie.
+- **Real or guess or not tested:** not recorded
+- **How to test:** tests `movie_decode`, `movie_skip`
+- **Docs updated:** `docs/screens.md` ("Opening movie")
+- **Known gaps:** not recorded
+
+## 2026-11-27: sound
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `sound`, four commits (merged as `db85368`)
+- **What changed:** sound effects (the `sceSas` mixer on SDL3 audio), music
+  (`sceAtrac3plus` on libavcodec, the BGM player), PulseAudio in the 32-bit build, and
+  stopping audio before SDL quits.
+- **Why:** to add the game's sound.
+- **Real or guess or not tested:** not recorded
+- **How to test:** tests `sound_effects`, `music_decode`
+- **Docs updated:** `docs/screens.md` ("Sound", "Music")
+- **Known gaps:** not recorded
+
+## 2026-11-27: shop
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `shop`, `a7b0039` (merged as `6a636b0`)
+- **What changed:** the Shop: categories, item lists with prices, buying with Victory
+  Points. `--make-test-save` adds 5000 Victory Points.
+- **Why:** to port the Shop.
+- **Real or guess or not tested:** not recorded
+- **How to test:** see "Shop" in `docs/screens.md`
+- **Docs updated:** `docs/screens.md`
+- **Known gaps:** not recorded
+
+## 2026-11-27: oke-config
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `oke-config`, `d53442e` (merged as `02cb3fd`)
+- **What changed:** OKE Configuration: card select, hardware and the program view.
+- **Why:** to port OKE Configuration.
+- **Real or guess or not tested:** some parts were stand-ins (per the commit message).
+- **How to test:** test `oke_parts`
+- **Docs updated:** `docs/screens.md`
+- **Known gaps:** see `docs/screens.md`
+
+## 2026-11-27: team-formation
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `team-formation`, `bf3f4d9` (merged as `c620b02`)
+- **What changed:** Team Formation, and battles between teams of up to three OKEs.
+  `--make-test-save` writes 12 preset cards and two teams.
+- **Why:** to port Team Formation.
+- **Real or guess or not tested:** not recorded
+- **How to test:** tests `battle_teams`, `savedata_roundtrip`
+- **Docs updated:** `docs/screens.md`, `docs/battle.md`
+- **Known gaps:** not recorded
+
+## 2026-11-27: save-data
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `save-data`, `ff139e2` (merged as `b754b09`)
+- **What changed:** the start-up save-data check, load and save, and battles using the
+  saved OKEs. `--make-test-save` writes a test save.
+- **Why:** to port saving and loading.
+- **Real or guess or not tested:** not recorded
+- **How to test:** test `savedata_roundtrip`
+- **Docs updated:** `docs/screens.md` ("Save data"), `docs/battle.md`
+- **Known gaps:** not recorded
+
+## 2026-11-27: battle-select
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `battle-select`, `ab9b008` (merged as `f33c9a2`)
+- **What changed:** the game's Battle Mode screens (top menu, Test Program, Battle
+  Arena), with the battle started from them.
+- **Why:** to reach battles through the game's own menus.
+- **Real or guess or not tested:** not recorded
+- **How to test:** not recorded
+- **Docs updated:** `docs/screens.md`, `docs/battle.md`
+- **Known gaps:** not recorded
+
+## 2026-11-27: battle-real (merged twice)
+
+- **Date:** 2026-11-27
+- **Branch and commit:** `battle-real`, twelve commits (merged as `138dfac`, then again
+  as `d7d51d6`)
+- **What changed:** GMO models and OKE bodies, terrain generation, a 3D battle view,
+  the HUD, movement by motion scripts and the game's physics, weapons, damage, hit
+  boxes and reactions; then the gun sight and lock-on, reticle chips, bullets in
+  flight and mines.
+- **Why:** to replace the battle's stand-ins with the game's behaviour.
+- **Real or guess or not tested:** `docs/battle.md` lists what is real and what is a
+  stand-in.
+- **How to test:** test `battle_presets`
+- **Docs updated:** `docs/battle.md`
+- **Known gaps:** see `docs/battle.md`
+
+## 2026-11-26: pc-port
+
+- **Date:** 2026-11-26
+- **Branch and commit:** `pc-port`, `4609609` (merged as `87c9cfa`)
+- **What changed:** the PC port's skeleton: CMake/Ninja, a 32-bit build, SDL3 window,
+  and a logging stub for each of the 299 PSP imports (`tools/gen_shim_stubs.py`).
+- **Why:** to start the native port.
+- **Real or guess or not tested:** not recorded
+- **How to test:** `cmake --preset m32 && cmake --build --preset m32`
+- **Docs updated:** not recorded
+- **Known gaps:** everything after the skeleton
+
+## 2026-11-26: work committed directly on main (startup, graphics, title screens, first battles)
+
+Not a merged branch: these commits went straight to main after `pc-port` was merged.
+
+- **Date:** 2026-11-26
+- **Branch and commit:** `main`: `375a31f` (file shim, chip interpreter), `efb7904`
+  (start-up path), `357cfdb` (software GE renderer), `6542b74` (GIM textures, sprites,
+  pad, EBOOT strings), `1f76c72` (title screen and mode menu), `e14453a` (Battle Mode
+  playable with preset OKEs)
+- **What changed:** the `sceIo` file layer and the chip interpreter, the game's
+  start-up path up to the first graphics call, a software renderer for the PSP's
+  graphics chip (GE), the title screen and its Story Mode / Battle Mode menu, and
+  first battles between preset OKEs running their chip programs.
+- **Why:** the first steps of the port: start-up, graphics, title/mode screens and
+  battles.
+- **Real or guess or not tested:** not recorded beyond the commit messages
+- **How to test:** tests `io_disc`, `pgchip_one_record`, `pgchip_all_records`,
+  `startup_path`, `gu_render`, `battle_presets`
+- **Docs updated:** `docs/startup.md`, `docs/graphics.md`, `docs/screens.md`,
+  `docs/battle.md`, `docs/program-format.md`
+- **Known gaps:** not recorded
+
+## 2026-11-26: before the port (main)
+
+- **Date:** 2026-11-26
+- **Branch and commit:** `main`: `ef2855d`, `f5cb746`, `36ab5b7`, `bcb990f`
+- **What changed:** the `.gitignore`; a splat split that rebuilds the EBOOT
+  byte-for-byte (`make check`); the import list (`docs/imports.md`); the chip program
+  format document and its check against the shipped OKE records.
+- **Why:** to understand the executable before porting it.
+- **Real or guess or not tested:** `docs/program-format.md` labels its claims
+  confirmed / likely / guess.
+- **How to test:** `make setup && make split && make check` (needs `orig/EBOOT.elf`)
+- **Docs updated:** `docs/imports.md`, `docs/program-format.md`
+- **Known gaps:** not recorded
+
+The README's own edits (five "Update README.md" commits on 2026-11-27) were made by the
+owner on GitHub and aren't summarised here.
