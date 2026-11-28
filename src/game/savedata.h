@@ -171,6 +171,8 @@ void savedata_team_create(int team, const char *name, const char *owner);
 void savedata_team_delete(int team);
 /* Registers card (or -1 to unregister) as member m, on formation spot `spot`. */
 void savedata_team_set_member(int team, int m, int card, int spot);
+/* Member m's card only (FUN_08ad31fc: +0x20), the spot left as it is; -1 empties it. */
+void savedata_team_set_card(int team, int m, int card);
 
 /* ---- what the player owns (shared block; all saved with the Battle Data) ----
  * The parts stock (CCarnageHeart + 0x3AE80 + 0x47BBC, FUN_0889d288): a word per item,

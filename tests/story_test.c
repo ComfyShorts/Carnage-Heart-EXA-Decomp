@@ -30,6 +30,7 @@
 #include "savedata.h"
 #include "scene.h"
 #include "storydb.h"
+#include "team_trade.h"
 #include "voice.h"
 
 static int failures;
@@ -270,6 +271,80 @@ int main(int argc, char **argv)
                   vbuf[0x16] == 1, total, rms, peak, clipped, crossings);
         }
         free(vbuf);
+    }
+
+    /* The lessons' card ops: 0x2B (the current OKE card) and 0x2C (the battle team
+     * becomes that card alone), listed with -v. Lesson 3 (OKE Controls) fights with
+     * card 1, the manual Agrios; its succeed script moves both to card 2 (a blank
+     * Agrios), which Lesson 4 (Software Setup) has the player program and fight with. */
+    {
+        static const char k_suffix[][9] = {"a", "b", "c", "d", "e", "f", "g", "h", "_succeed", "_fail"};
+        int after3_team = -1, after3_card = -1;
+        for (int day = 0; day < 13; day++) {
+            char path[32];
+            snprintf(path, sizeof path, "adv/tutorial_%c.chs", 'a' + day);
+            for (int nn = 2; nn <= 50; nn++)
+                for (size_t k = 0; k < sizeof k_suffix / sizeof k_suffix[0]; k++) {
+                    char id[24];
+                    snprintf(id, sizeof id, "tutorial%02d%.9s", nn, k_suffix[k]);
+                    int v2b[8], v2c[8];
+                    int n2b = scene_op_values(path, id, 0x2B, v2b, 8), n2c = scene_op_values(path, id, 0x2C, v2c, 8);
+                    if (n2b <= 0 && n2c <= 0)
+                        continue;
+                    if (verbose) {
+                        printf("      %s %s:", path, id);
+                        for (int i = 0; i < n2b; i++)
+                            printf(" 0x2B card %d", v2b[i]);
+                        for (int i = 0; i < n2c; i++)
+                            printf(" 0x2C team card %d", v2c[i]);
+                        printf("\n");
+                    }
+                    if (!strcmp(id, "tutorial03_succeed")) {
+                        after3_team = n2c > 0 ? v2c[n2c - 1] : -1;
+                        after3_card = n2b > 0 ? v2b[n2b - 1] : -1;
+                    }
+                }
+        }
+        CHECK(after3_team == 2 && after3_card == 2,
+              "after lesson 3, the current card is %d and the battle team card %d (ops 0x2B / 0x2C; 2 and 2)",
+              after3_card, after3_team);
+    }
+
+    /* The fighting card and its control mode after lesson 3 (the play-test report: the
+     * card showed Auto but the battle took the pad). A new story's battle team is card
+     * 1 (Manual); tutorial03_succeed's op 0x2C makes it card 2, which the player then
+     * programs with only Attack chips: the battle's manual check (ControllerSet) and the
+     * card's mark (drawWeightLine) must both say Auto for the card that fights. */
+    {
+        savedata_new_game();
+        savedata_story_new();
+        savedata_story_preset();
+        int before = savedata_team_member(0, 0);
+        bool before_manual = before >= 0 && team_trade_manual(savedata_card(before));
+        CHECK(before == 0 && before_manual && oke_card_program_mark(before) == 0xFE,
+              "a new story fights with card %d, manual %d, mark 0x%X (card 1, manual, Manual)", before + 1,
+              before_manual, before >= 0 ? oke_card_program_mark(before) : 0);
+        bool applied = scene_apply("adv/tutorial_a.chs", "tutorial03_succeed");
+        int after = savedata_team_member(0, 0);
+        CHECK(applied && after == 1 && savedata_team_member(0, 1) < 0 && savedata_team_member(0, 2) < 0 &&
+                  savedata_team_spot(0, 0) == 1,
+              "after tutorial03_succeed the team is card %d alone on spot %d (card 2, spot 1 kept)", after + 1,
+              savedata_team_spot(0, 0));
+        OkeDataBase *c = savedata_card_edit(1);
+        if (c && after == 1) {
+            /* what the user built in Software Setup: Attack Low, High and Far chips */
+            PgChipArea a = pgchip_area(&c->software, 0);
+            for (int k = 0; k < 3 && k + 1 < a.width; k++) {
+                PgChipCommand *ch = &a.chips[k + 1];
+                memset(ch, 0, sizeof *ch);
+                ch->b[0] = 0x23;
+                ch->b[2] = (uint8_t)k;
+            }
+            bool manual = team_trade_manual(savedata_card(1));
+            int mark = oke_card_program_mark(1);
+            CHECK(!manual && mark == 0xFD, "card 2 with attack chips: manual %d, mark 0x%X (0, Auto 0xFD)", manual,
+                  mark);
+        }
     }
 
     printf("%d steps, %d script commands read; %s\n", STORY_STEPS, commands,

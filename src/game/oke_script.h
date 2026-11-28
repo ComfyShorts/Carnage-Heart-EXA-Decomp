@@ -152,6 +152,10 @@ typedef struct OkeMotion {
     float attack_t[OKE_ATTACKS]; /* 0x20a: seconds each segment stays armed (+0xa604) */
     int swings;                  /* 0x20a commands not yet heard (the swing sound) */
     float contact[2];            /* +0xb060: contact normals summed this frame */
+    /* +0xb59c: a turn script (5 right, 6 left) asked for while a walk plays; -1 none.
+     * Each of the walk's pose commands turns the body by walk_turn (FUN_08848844). */
+    int turn_queue;
+    float walk_turn[2];          /* body table +0x3C (walks), +0x40 (scripts 0xf-0x17) */
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);

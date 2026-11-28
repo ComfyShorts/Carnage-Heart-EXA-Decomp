@@ -2,11 +2,13 @@
 #include "battle_sim.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
 
 #include "gamedata.h"
+#include "pgchip_edit.h"
 #include "psp_shim.h"
 #include "team_trade.h"
 
@@ -239,7 +241,7 @@ static void halt(Oke *o)
 /* CBattleOke Halt Action (FUN_08844278): 0 stops everything, the weapons too; 1 stops
  * a movement and 2 a turn, each only if that is what's playing (so a program can
  * let go of one button without stopping what another started); 3 stops firing. */
-static int t_halt_action(PgChipTarget *t, int category)
+static int do_halt_action(PgChipTarget *t, int category)
 {
     Oke *o = O(t);
     switch (category) {
@@ -248,11 +250,16 @@ static int t_halt_action(PgChipTarget *t, int category)
         halt(o);
         o->firing = -1;
         o->burst_left = 0;
+        o->motion.turn_queue = -1;
         break;
     case 1:
+        if (action_in(o, category))
+            halt(o); /* a queued turn then starts at the idle script's first pose */
+        break;
     case 2:
         if (action_in(o, category))
             halt(o);
+        o->motion.turn_queue = -1; /* case 2 also drops the queued turn (+0xb59c) */
         break;
     case 3:
         o->firing = -1;
@@ -277,6 +284,12 @@ static void set_velocity(Oke *o, int dir, float speed)
 /* CBattleOke's Move / Rotate (FUN_08844450 / FUN_088445b0): start the motion
  * script; the observer (FUN_0883aaec, at +0xb430) watches for `amount - 0.5`. */
 static const int k_move_script[8] = {4, 3, 1, 2, 8, 7, 10, 9}; /* 0x08bd2414 */
+
+/* FUN_0884cee8 category 0x15: the walks (Move's scripts). */
+static bool is_walk(int script)
+{
+    return (script >= 1 && script <= 4) || (script >= 7 && script <= 10);
+}
 
 /* CBattleOke::SetScript (FUN_0883ed94 -> FUN_088433cc): asking for the script that is
  * already playing, and not finished, leaves it playing; a held button that repeats
@@ -303,11 +316,15 @@ static void observe(Oke *o, ActKind k, int amount, float fallback)
     o->obs_last_heading = o->heading;
 }
 
-static int t_move(PgChipTarget *t, int dir, int amount)
+static int do_move(PgChipTarget *t, int dir, int amount)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
+        /* FUN_08844450: a turn that is playing (FUN_0884cee8 category 0x18: script 5
+         * or 6) is kept at +0xb59c and goes on during the walk. */
+        if (o->motion.script == 5 || o->motion.script == 6)
+            o->motion.turn_queue = o->motion.script;
         set_script(o, k_move_script[dir & 7]);
         observe(o, ACT_MOVE, amount, 40.0f);
         return 0;
@@ -318,12 +335,20 @@ static int t_move(PgChipTarget *t, int dir, int amount)
     return 0;
 }
 
-static int t_rotate(PgChipTarget *t, int dir, int amount)
+static int do_rotate(PgChipTarget *t, int dir, int amount)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
-        set_script(o, dir ? 5 : 6); /* 1 turns right (the lesson OKE's Right button) */
+        int script = dir ? 5 : 6; /* 1 turns right (the lesson OKE's Right button) */
+        /* FUN_088445b0: while a walk plays (FUN_0884cee8 category 0x15: scripts 1-4,
+         * 7-10) the turn doesn't replace it. It waits at +0xb59c, and each of the
+         * walk's poses turns the body (FUN_08848844, in oke_script.c). */
+        if (is_walk(o->motion.script)) {
+            o->motion.turn_queue = script;
+            return 0;
+        }
+        set_script(o, script);
         observe(o, ACT_TURN, amount, 45.0f);
         return 0;
     }
@@ -333,7 +358,7 @@ static int t_rotate(PgChipTarget *t, int dir, int amount)
     return 0;
 }
 
-static int t_jump(PgChipTarget *t, int dir)
+static int do_jump(PgChipTarget *t, int dir)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
@@ -357,7 +382,7 @@ static bool start_quick(Oke *o, int script, ActKind k)
     return true;
 }
 
-static int t_quick_move(PgChipTarget *t, int dir)
+static int do_quick_move(PgChipTarget *t, int dir)
 {
     REFUSE_IF_REACTING(t);
     if (start_quick(O(t), k_quick_script[dir & 7], ACT_MOVE))
@@ -367,7 +392,7 @@ static int t_quick_move(PgChipTarget *t, int dir)
     return 0;
 }
 
-static int t_quick_rotate(PgChipTarget *t, int dir)
+static int do_quick_rotate(PgChipTarget *t, int dir)
 {
     REFUSE_IF_REACTING(t);
     if (start_quick(O(t), dir ? 0x20 : 0x21, ACT_TURN))
@@ -407,7 +432,7 @@ static float root_height(const Oke *o)
  * +0x60, FUN_089eda60) and less than 90 degrees off gets 0x24, or 0x23 when it
  * stands higher (bone 0); otherwise 0x22, the lunge. The swing's ATTACK segments do
  * the damage (melee_frame). */
-static int t_attack(PgChipTarget *t, int kind)
+static int do_attack(PgChipTarget *t, int kind)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t), *e = ENEMY(o);
@@ -453,7 +478,7 @@ static int t_attack(PgChipTarget *t, int kind)
     return 0;
 }
 
-static int t_defense(PgChipTarget *t, int kind, int b3)
+static int do_defense(PgChipTarget *t, int kind, int b3)
 {
     REFUSE_IF_REACTING(t);
     (void)kind;
@@ -463,7 +488,7 @@ static int t_defense(PgChipTarget *t, int kind, int b3)
     return 0;
 }
 
-static int t_special_move(PgChipTarget *t, int kind) { return t_quick_move(t, kind ? 2 : 6); }
+static int do_special_move(PgChipTarget *t, int kind) { return do_quick_move(t, kind ? 2 : 6); }
 
 /* CBattleOkeEquipment::GetBulletSpeed (FUN_08856528): the weapon table at
  * 0x08bd5574 ({type, ability, bullet, dispenser, category}, 20 bytes per weapon)
@@ -1197,6 +1222,91 @@ static int t_judge_analog(PgChipTarget *t, int axis, int threshold, int how)
     return compare(v, threshold + 0x80, how);
 }
 
+/* ---- --debug-actions ---- */
+
+bool g_battle_debug_actions;
+
+/* Appends "name(args)=result" with the chip that asked for it to this frame's note. */
+static int note_action(PgChipTarget *t, const char *name, int a, int b, int result)
+{
+    Oke *o = O(t);
+    if (!g_battle_debug_actions)
+        return result;
+    const PgChipProgram *p = &o->vm.prog[o->vm.current];
+    const PgChipCommand *c = p->chips && p->width > 0 ? &p->chips[p->current] : NULL;
+    int left = (int)sizeof o->dbg - o->dbg_len;
+    if (left > 1 && c) {
+        int n = snprintf(o->dbg + o->dbg_len, (size_t)left, "%schip p%d (%d,%d) 0x%02X b2=%d b3=%d -> %s(%d,%d)=%d",
+                         o->dbg_len ? "; " : "", p->id, p->current / p->width, p->current % p->width,
+                         pgchip_type(c), c->b[2], c->b[3], name, a, b, result);
+        o->dbg_len += n < left ? n : left - 1;
+    }
+    return result;
+}
+
+static int t_halt_action(PgChipTarget *t, int c) { return note_action(t, "halt", c, 0, do_halt_action(t, c)); }
+static int t_move(PgChipTarget *t, int d, int n) { return note_action(t, "move", d, n, do_move(t, d, n)); }
+static int t_rotate(PgChipTarget *t, int d, int n) { return note_action(t, "rotate", d, n, do_rotate(t, d, n)); }
+static int t_jump(PgChipTarget *t, int d) { return note_action(t, "jump", d, 0, do_jump(t, d)); }
+static int t_quick_move(PgChipTarget *t, int d) { return note_action(t, "quick_move", d, 0, do_quick_move(t, d)); }
+static int t_quick_rotate(PgChipTarget *t, int d) { return note_action(t, "quick_rotate", d, 0, do_quick_rotate(t, d)); }
+static int t_attack(PgChipTarget *t, int k) { return note_action(t, "attack", k, 0, do_attack(t, k)); }
+static int t_defense(PgChipTarget *t, int k, int b3) { return note_action(t, "defense", k, b3, do_defense(t, k, b3)); }
+static int t_special_move(PgChipTarget *t, int k) { return note_action(t, "special", k, 0, do_special_move(t, k)); }
+
+/* At the start: who drives each OKE, and the chip that makes it manual. */
+static void debug_control(const Oke *o)
+{
+    char why[64] = "no pad chip: the program alone";
+    for (int p = 0; p < PGCHIP_PROGRAM_MAX && o->manual; p++) {
+        PgChipArea a = pgchip_area((SoftwareDataBase *)&o->rec.software, p);
+        for (int i = 0; i < a.width * a.width; i++) {
+            int type = pgchip_type(&a.chips[i]);
+            if (type == 9 || type == 0x1B || type == 0x1C || (type == 5 && a.chips[i].b[3] >= 0x26 && a.chips[i].b[3] <= 0x28)) {
+                snprintf(why, sizeof why, "pad chip 0x%02X at p%d (%d,%d)", type, p, i / a.width, i % a.width);
+                p = PGCHIP_PROGRAM_MAX;
+                break;
+            }
+        }
+    }
+    SDL_Log("[actions] oke%d side %d \"%.24s\": %s (%s)", o->index, o->side, (const char *)o->rec.header + 4,
+            o->manual ? "manual, the pad drives it" : "program", why);
+}
+
+/* After the OKE's step: one line when it ran an action chip, or its script, pose
+ * command, queued turn or armed segments changed. */
+static void debug_frame(Battle *b, Oke *o)
+{
+    int segs = 0;
+    for (int n = 0; n < OKE_ATTACKS; n++)
+        segs |= (o->seg_on[n] ? 1 : 0) << n;
+    int queue = o->motion.turn_queue;
+    if (!o->dbg_len && o->motion.script == o->dbg_script && o->motion.pc == o->dbg_pc && queue == o->dbg_queue &&
+        segs == o->dbg_segs)
+        return;
+    float fwd = 0.0f, left = 0.0f;
+    float h = o->heading * DEG, f[2] = {sinf(h), -cosf(h)}, r[2] = {cosf(h), sinf(h)};
+    for (int ch = 0; ch < 4; ch++)
+        if (o->motion.push_t[ch] > 0.0f) {
+            fwd += o->motion.push[ch][0] * f[0] + o->motion.push[ch][1] * f[1];
+            left -= o->motion.push[ch][0] * r[0] + o->motion.push[ch][1] * r[1];
+        }
+    float spin = (o->motion.spin_t[0] > 0.0f ? o->motion.spin[0] : 0.0f) +
+                 (o->motion.spin_t[1] > 0.0f ? o->motion.spin[1] : 0.0f);
+    SDL_Log("[actions] t=%u oke%d %s pad=%04X | %s | script 0x%02X pc %d/%d turn-queue %d | push fwd %.0f left %.0f "
+            "spin %.0f | segs 0x%X | at %.1f,%.1f heading %.1f",
+            (unsigned)b->tick, o->index, o->manual ? "manual" : "program",
+            o->manual ? (unsigned)(b->pad_buttons & 0xFFFF) : 0u, o->dbg_len ? o->dbg : "-", o->motion.script,
+            o->motion.pc, o->motion.s && o->motion.script >= 0 ? o->motion.s->count[o->motion.script] : 0, queue, fwd,
+            left, spin, segs, o->x, o->y, o->heading);
+    o->dbg_len = 0;
+    o->dbg[0] = 0;
+    o->dbg_script = o->motion.script;
+    o->dbg_pc = o->motion.pc;
+    o->dbg_queue = queue;
+    o->dbg_segs = segs;
+}
+
 static const PgChipTargetOps k_oke_ops = {
     .timestamp = t_timestamp,
     .halt_start = t_halt_start,
@@ -1298,6 +1408,11 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->mark_x = x + sinf(heading * DEG) * 200.0f;
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
     oke_motion_reset(&o->motion, oke_scripts_get(body));
+    /* FUN_089ed970 / FUN_089ed998: the body's turn during a walk, an int word read
+     * as the turn command's value (FUN_08848844 converts it to float). */
+    o->motion.walk_turn[0] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x3c, 0);
+    o->motion.walk_turn[1] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x40, 0);
+    o->dbg_queue = -2; /* the first frame is logged */
     o->scripted = false;
     memset(o->seg_ok, 0, sizeof o->seg_ok);
     memset(o->seg_on, 0, sizeof o->seg_on);
@@ -1863,6 +1978,9 @@ void battle_sim_step(Battle *b, float dt)
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)
         oke_step(&b->oke[i], dt);
+    if (g_battle_debug_actions)
+        for (int i = 0; i < b->count; i++)
+            debug_frame(b, &b->oke[i]);
     for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
         collision_frame(b);
     for (int i = 0; i < MAX_FX; i++)
@@ -2015,6 +2133,8 @@ void battle_sim_start(Battle *b, uint32_t seed)
         o->btn_prev = o->btn_cur = 0;
         o->btn_valid = false;
         b->manual_count += o->manual;
+        if (g_battle_debug_actions)
+            debug_control(o);
     }
     if (b->manual_count > 1)
         SDL_Log("[battle] %d manual OKEs: the game expects at most one", b->manual_count);

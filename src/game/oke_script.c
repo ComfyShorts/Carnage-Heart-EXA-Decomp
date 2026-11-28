@@ -498,6 +498,7 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     memset(m, 0, sizeof *m);
     m->s = s;
     m->script = -1;
+    m->turn_queue = -1;
     if (s) {
         oke_skel_pose(s, 0, &m->cur);
         m->from = m->cur;
@@ -538,6 +539,39 @@ bool oke_motion_busy(const OkeMotion *m)
 static float seconds(const OkeScriptCmd *c)
 {
     return c->frames / 30.0f;
+}
+
+/* FUN_08848844, at each pose command: the turn queued at +0xb59c (Rotate during a
+ * walk, or a turn a Move interrupted).
+ *   - The idle script plays (FUN_0884cee8 category 0): the turn script starts
+ *     (SetScript) and the queue empties; returns true.
+ *   - Not a walk (category 0x17: scripts 1-4, 7-10, 0xf-0x17): the queue empties.
+ *   - A walk: the turn command's handler runs as if the script had one, with the
+ *     body's walking turn (body table +0x3C, +0x40 for scripts 0xf-0x17) as the value
+ *     and this pose's time: 5 (right) through FUN_088485cc, as command 0x205; 6 (left)
+ *     through FUN_088484f8, as 0x204 (CBattleOke's vtable +0x1fc / +0x1f4).
+ * Not ported: the check of +0xb6b0 / +0xb6ac that skips it in some states. */
+static bool queued_turn(OkeMotion *m, float t)
+{
+    int q = m->turn_queue;
+    if (q < 0)
+        return false;
+    if (m->script == 0) {
+        m->turn_queue = -1;
+        oke_motion_start(m, q);
+        return true;
+    }
+    int sc = m->script;
+    bool second = sc >= 0xf && sc <= 0x17;
+    if (!((sc >= 1 && sc <= 4) || (sc >= 7 && sc <= 10) || second)) {
+        m->turn_queue = -1;
+        return false;
+    }
+    int ch = q == 5 ? 1 : 0;
+    if (t != 0.0f)
+        m->spin[ch] = (ch ? 1.0f : -1.0f) * m->walk_turn[second] * SPIN_SCALE / DEG;
+    m->spin_t[ch] = t;
+    return false;
 }
 
 static void run_script(OkeMotion *m, float dt, float heading)
@@ -623,8 +657,12 @@ static void run_script(OkeMotion *m, float dt, float heading)
             return;
         default:
             if (c->cmd < 0x200) {
-                /* A pose (FUN_088486e0): blend from where the body stands to it
-                 * over the frames, and wait until it's done (FUN_0884922c). */
+                /* A pose (FUN_088486e0) first applies a queued turn (FUN_08848844);
+                 * on the idle script that starts the turn script itself. */
+                if (queued_turn(m, t))
+                    return;
+                /* Blend from where the body stands to the pose over the frames,
+                 * and wait until it's done (FUN_0884922c). */
                 m->from = m->cur;
                 m->pose = c->cmd;
                 m->blend_total = m->blend_left = t;

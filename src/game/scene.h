@@ -42,6 +42,9 @@ int scene_apply_file(const char *path);
 /* For tools and tests: run the loaded script's commands to the end without waiting,
  * counting them. Returns the number of commands, -1 on a bad command. */
 int scene_dry_run(const char *path, const char *id);
+/* The first integer argument of every `op` in script `id`, in order (up to max); the
+ * number found, or -1 when the script doesn't decode. For tests and traces. */
+int scene_op_values(const char *path, const char *id, int op, int *out, int max);
 
 /* --auto-scenes: scripts skip through on their own (pages and notices too). */
 extern int g_scene_auto;

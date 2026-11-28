@@ -172,7 +172,7 @@ reliable argument table.)
 | 0x22 | i | what the end does: 1 asks to read the tutorial again |
 | 0x25 / 0x26 | s i / | a lesson label / clear |
 | 0x29 / 0x2A | i i i i / | a lesson highlight rectangle / clear |
-| 0x2B / 0x2C | i | the current OKE card / the battle team's member (cards 1-32) |
+| 0x2B / 0x2C | i | the current OKE card / the battle team becomes that card alone (team 0's member 0 = card v, members 1-2 emptied, spots kept; cards 1-32). `tutorial03_succeed` moves both to card 2, the card Software Setup programs (battle.md, "The Software Setup card") |
 | 0x2D / 0x2E | i / | set / clear the save block's `+0x2B28` |
 | 0x2F | | show the page (variant) |
 

@@ -2,10 +2,70 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: melee-control (the Software Setup card, pad control, walking while turning)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `melee-control` (commit in this branch; not merged)
+- **What changed:**
+  - Scene op 0x2C now sets the battle team: team 0 becomes that card alone. After
+    lesson 3 the story fights with card 2, the card Software Setup programs. Before,
+    it kept fighting with card 1, the lesson-3 manual Agrios.
+  - A Rotate during a walk, or a Move during a turn, now keeps both going, as the
+    game's turn queue (`+0xb59c`) does: the OKE walks and turns at once.
+  - New `--debug-actions` log (game and `chexa-battle-test`): who drives each OKE, then
+    per frame chip → action → motion script, pushes, armed segments, position.
+  - New tests: `battle_move_turn`, `battle_chip_attacks`, and story-test checks of the
+    lesson card ops.
+- **Why:** play-test of main on Windows. Every attack chip was a small forward lunge,
+  the pad moved an OKE whose card showed Auto, and Up/Down + Left/Right did only one.
+- **Real or guess or not tested:**
+  - The cause of the first two reports was the unhandled op 0x2C. **Real**:
+    `FUN_088e6e30` case 0x2c; the story test reads the real scripts (`tutorial03a`
+    card 1, `tutorial03_succeed` card 2). Card 1's only Attack chip is Auto, and Auto
+    out of reach plays the Far lunge 0x22.
+  - The attack chips on a program OKE (Low 0x24, High 0x23, Far 0x22, Auto by range)
+    were already right. **Real**: `battle_chip_attacks` passed before any change. It
+    checks script id, the segments armed and the push channels against the script's
+    own commands, the whole script plays, and the held pad changes nothing.
+  - Pad control only for an OKE whose program has a pad chip, the same test as the
+    card's Manual mark. **Real** (`FUN_0885f244`, `FUN_089ee26c`). The port's rule
+    was already this; no mission setting is involved. The second controller kind
+    (`+0x6c8`) not followed.
+  - The turn queue: Rotate while walking, Move while turning, Halt 0/1/2. **Real**
+    (`FUN_088445b0`, `FUN_08844450`, `FUN_08844278`, `FUN_08848844`).
+  - The queued turn is applied for the walk pose's time with the body's `+0x3C`:
+    **guess** on the time argument (Ghidra hides the float registers). It agrees with
+    the data: turn script 5 uses the same value 4 over 5-frame poses.
+  - Before the fix (same test, old metric): Up+Right moved 2.4 forward, turned 671°,
+    0 frames queued. After: walked 33.3 along its facing (Up alone 32.5), turned 382.6°
+    (Right alone 382.1).
+  - In the app: `--story-step 48` to a mission battle logged "op 0x2C: the battle team
+    is now card 2 alone" and `oke0 ... program (no pad chip)`. **Real** (Linux build).
+  - On real Windows: **not tested**. Old saves still hold team 0 = card 1, see Known gaps.
+- **How to test:**
+  - `ctest --test-dir build/pc-m32` → 27/27 pass.
+  - `build/pc-m32/chexa-battle-test --move-turn -v` → four OK lines (walked ~30,
+    turned ~380°).
+  - `build/pc-m32/chexa-battle-test --chip-attacks -v` → five attack lines with
+    "manual 0" and "the same run", plus the lesson OKE "manual 1".
+  - On Windows, start the battle with `--debug-actions` (add it to the command in
+    `run.bat`). The log's `[actions] oke0 ... program` line says the pad doesn't
+    drive it.
+- **Docs updated:** `docs/battle.md` ("The Software Setup card: which OKE fights, who
+  drives it, walking while turning", the walking row), `docs/story.md` (op 0x2C),
+  `README.md` (`--debug-actions`).
+- **Known gaps:**
+  - A story save made before this fix still has team 0 = card 1. A new story works.
+    Replaying lesson 3 (OKE Controls) to its win should also set it, since its
+    succeed script runs op 0x2C: **not tested**.
+  - Not ported: the `+0xb6b0`/`+0xb6ac` check in `FUN_08848844`, SetScript's script
+    types (`FUN_08859720`), most of Attack's `FUN_08843b74` start check.
+  - The plan wasn't written to `docs/DESIGN.md` first; the architecture is unchanged.
+
 ## 2026-11-28: deploy-windows
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `deploy-windows` (commit in this branch; not merged)
+- **Branch and commit:** `deploy-windows`, `a6e91d5` (merged into main as `c998dd6`)
 - **What changed:** new `tools/deploy_windows.sh [DEST]`: builds the Windows package
   and copies it to `DEST` (default `/mnt/c/chexa-pc-windows` = `C:\chexa-pc-windows`),
   keeping everything already there, and adds `EBOOT.elf` from `/mnt/c/psp/chexa` or
