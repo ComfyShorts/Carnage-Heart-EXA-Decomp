@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-28: oke-config-view (OKE Configuration: paint, emblem, camera, title band)
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `oke-config-view` (commit in this branch; not merged)
+- **Branch and commit:** `oke-config-view`, `9c7cfae` (not merged)
 - **What changed:**
   - The OKE beside the menus is now painted with the card's main and accent colours.
     The story's Agrios (card 2) is grey and pale grey with its blue panels, not red.
