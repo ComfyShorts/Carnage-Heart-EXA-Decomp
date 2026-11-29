@@ -2,6 +2,50 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: the late chips that did nothing (target judges, options, line of fire)
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-7e9amh` (not merged)
+- **What changed:** 10 of the 11 chips that did nothing in battle now act, written
+  from their `CBattleOke` code in the Ghidra export: Determine Remaining (0x0A),
+  Assess Target Movement (0x15), Target Code (0x16), Target Lock-On Alert (0x17),
+  Target Weapon (0x18), Assess Line of Fire (0x19), Activate Option (0x2D), Change
+  Sight Location (0x30), Change Camera View (0x33) and Alert (0x34). Options now have
+  uses and a run time, and Input Counter 0x20-0x23 read the uses left. All in
+  `src/game/battle_sim.c`; new fields in `battle_sim.h`.
+- **Why:** the coverage audit (`docs/coverage.md`) listed them as doing nothing; most
+  programs from Story step 26 on use them.
+- **Real or guess or not tested:**
+  - Real (from the export): Determine Remaining, Target Movement (with the action
+    categories of `FUN_0884cee8`), Target Code, Lock-On Alert, Target Weapon, Activate
+    Option's uses / refusals / run time, Change Sight Location's stored value, the
+    Alert and Camera View parameters.
+  - Guess: the option timer counting down by frame time; Line of Fire's aim point (the
+    target's bone 0, or 200 ahead without a lock) and start point without a readied
+    weapon; Line of Fire's team table fallback (own team) when the EBOOT can't be read;
+    the alert clearing itself when its time runs out; Camera View's "next mode" from no
+    mode yet.
+  - Port's: the stand-in Jump / Defense / firing count by their action kind in Target
+    Movement; Line of Fire's ground and obstacle checks never block (flat ground, no
+    obstacles in the battle).
+  - Tested in the cloud: new `chexa-chip-judge-test` (ctest `late_chips`, no disc)
+    passes 47 of 47; `ctest --test-dir build/pc-m32` 33 of 33 pass, but the 26 tests
+    that need the disc were skipped there.
+  - **Not tested**: the disc tests (`battle_*`, `pgchip_all_records`) with these
+    changes; Windows; PPSSPP comparison.
+- **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32`: all
+  pass, including `late_chips`. `build/pc-m32/chexa-chip-judge-test -v` prints one
+  "ok" line per check and "PASS: 47 of 47 checks passed". In the game,
+  `--debug-actions` logs "alert:" and "camera view:" lines when those chips run.
+- **Docs updated:** `docs/battle.md` ("The target judges and the other late chips",
+  the Input Counter table, the audit table), `docs/coverage.md`,
+  `docs/program-format.md` (the chip tables), `docs/DESIGN.md` (the plan), `README.md`
+  (tests list).
+- **Known gaps:** Set Flying Altitude (0x2C) still does nothing: its function isn't in
+  the export (needs `asm/` from WSL) and flying isn't simulated. Options have no
+  effects. Change Sight Location doesn't change the aim (`FUN_0881efcc` missing). Alert
+  and Camera View change nothing on screen. Line of Fire can't see ground or obstacles.
+
 ## 2026-11-29: STATUS.md for the --mission and --unlock-all changes
 
 - **Date:** 2026-11-29

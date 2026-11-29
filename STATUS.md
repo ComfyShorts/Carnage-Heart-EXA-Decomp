@@ -1,5 +1,19 @@
 # Status
 
+## The late chips that did nothing: on branch `claude/project-thread-7e9amh` (not merged)
+
+10 of the 11 chips that did nothing in battle now act, from the game's `CBattleOke`
+code: Determine Remaining, the four target judges (0x15-0x18), Assess Line of Fire,
+Activate Option, Change Sight Location, Change Camera View and Alert. Details and
+what is real or guessed: `docs/battle.md`, "The target judges and the other late
+chips"; the chip list: `docs/coverage.md`.
+
+- Tested in the cloud: `late_chips` (new, no disc) 47 of 47; ctest 33 of 33, but the
+  disc tests were skipped there. **Not tested**: the disc tests on WSL, Windows, PPSSPP.
+- Still not done: Set Flying Altitude (its function isn't in the Ghidra export; it
+  needs the splat disassembly in `asm/`), the options' effects, what Change Sight
+  Location aims at, drawing the alert and the camera modes.
+
 ## Two testing-flag fixes: done on main
 
 Both merged into main on 2026-11-28, as `59f4133` and `2ee8c14` (branches kept, also on

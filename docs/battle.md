@@ -511,8 +511,8 @@ and are refused (0xC) without one; source 8 writes 0 instead.
 | 0x16 / 0x17 / 0x18 | heat, HP, fuel ratio x 10000 | heat and HP real; fuel isn't simulated, reads full |
 | 0x19 / 0x1A | own / target speed in km/h, rounded | real (units per second x 3.6) |
 | 0x1B-0x1F | ammo of weapon 1-5, 0 once broken off | real |
-| 0x20-0x23 | `+0xa2a0[n]` (options, probably) | **not done** (writes 0) |
-| 0x24 | `+0x9f8c` (500 from the constructor, doubled by something) | 500; the doubling isn't traced |
+| 0x20-0x23 | `+0xa2a0[n]`: option slot n's uses left | real (Activate Option, see "The target judges and the other late chips") |
+| 0x24 | `+0x9f8c` (500 from the constructor, doubled while an option of type 7 runs) | 500; the doubling isn't done |
 | 0x25 | 3.14 | real |
 | 0x26 | latched buttons as the chip's 10 bits | real |
 | 0x27 / 0x28 | stick x / y - 128, manual OKE only | real |
@@ -534,6 +534,116 @@ weapon (0x11).
 **Not compared with PPSSPP.** Nothing here has been checked against the game running;
 the test's expected values are worked out by hand from the export.
 
+### The target judges and the other late chips
+
+Ten chips that did nothing before (branch `claude/project-thread-7e9amh`). Each is
+written from its `CPgChipTarget` slot in the Ghidra export; the parts the export
+doesn't show are marked **guess**. Test: `chexa-chip-judge-test` (ctest `late_chips`,
+no disc needed). **None of it has been compared with PPSSPP.**
+
+"The lock" below is `CBattleOke +0x9f74`: the OKE Lock-On or Counter and Lock-On
+picked. Without one, `FUN_08843708` returns 0xC and the judges answer "no". In the
+port it is `Oke.locked` with `Oke.target`.
+
+**Determine Remaining (0x0A, `FUN_088456e4`), real.** b4 picks what to count: 0 the
+readied weapon's rounds (0 with nothing readied or its mount broken off), 1-5 that
+slot's rounds (`+0xa304`, 0 if broken off), 6 and up the uses left of option slot
+b4 - 6 (`+0xa2a0`). Compared with the 16-bit b2 by `FUN_08a184f0` (b5: 0 at least,
+2 equal, else at most). The game reads past option slot 3 unchecked; the port answers
+0 there.
+
+**Assess Target Movement (0x15, `FUN_08846c94`), real.** b2 0-8 is the target's action
+category (`FUN_0884cee8`, 2 is changed to 0x1c), 9 its shield option (part type 9) is
+running (`FUN_0883e0bc`), 10 its heat is over its limit (`FUN_0883d8e0` > 1), 11 its
+own lock is this OKE. The categories by the script in the body's main layer
+(`FUN_0883eff4`; 0x5b while knocked down):
+
+| b2 | Category | Scripts |
+|---|---|---|
+| 0 | still | 0 |
+| 1 | moving | 1-4, 7-10, 0x18-0x1f |
+| 2 (0x1c) | turning | a turn queued (`+0xb59c`), or 5, 6, 0x20, 0x21 |
+| 3 | jumping | 0xf-0x17; the export's case falls into 4 otherwise, so firing also counts |
+| 4 | firing | layer 2 (the weapon layer) 0x2a-0x2e |
+| 5 | attacking | 0x22-0x24 |
+| 6 | defending | 0x25, 0x26 |
+| 7 | special move | 0x27-0x29 |
+| 8 | hit | 0x57-0x60 |
+
+The other categories (0x15-0x1b) are in `action_category()` too. The port plays
+weapon scripts in the main layer, and its Jump, Defense and firing are stand-ins
+without their scripts, so their action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing
+weapon) count as well (port's).
+
+**Assess Target Code (0x16, `FUN_08846de8`), real.** True when the target's body id
+(hardware `+0x240`) equals b2 (signed), or, for b2 0x25 and up, when its body class
+(the word 4 bytes before its body table row, `FUN_089ee008`) equals b2 - 0x25. With no
+lock, a negative b2 (0x80-0xFF) is true and any other false. What the classes mean
+isn't mapped.
+
+**Assess Target Lock-On Alert (0x17, `FUN_08846ed0` -> `FUN_0881f400`), real.** Counts
+the live OKEs, of both teams, whose lock is this OKE; "at least" b2.
+
+**Assess Target Weapon (0x18, `FUN_08846f34`), real.** The target's weapon slot b2
+(signed): its EQUIPMENT_ABILITY (weapon table `0x08bd5578`, the word after the one
+`weapon_speed` calls the type) equals b3. b3 15 matches 15-18; b3 16 is also true when
+the slot has a weapon whose mount bone is broken off. Slots past the body's weapon
+count (body table `+0x18`) read 0. What each ability number means isn't mapped.
+
+**Assess Line of Fire (0x19, `FUN_08847320`), partly.** A segment from the readied
+weapon's mount bone (`+0x9794 + slot x 0x30`), or the body's default bone (`+0x9700`)
+with none readied, to the aim point on the target (`FUN_08841a30`):
+
+- b2 0: the ground's triangles in the way (`FUN_08860f50`). The battle's ground is
+  flat, so never (port's).
+- b2 1: an OKE in the way (`FUN_088612b0`): live, not itself, of the team that table
+  `0x08bd7804` gives for this OKE's team and choice 0, tested against each OKE's box
+  (`+0xb164`). The port uses the hit boxes (circles of 12 for bodies without them). If
+  the table can't be read the port takes its own team (**guess**: the chip is meant to
+  warn of team-mates in the way).
+- b2 2: the stage's obstacle models (`FUN_08861094`). None in the battle yet, so never.
+- b2 3: any of the three.
+
+The aim point's function (`FUN_0881efcc`) has no body in the export: the port aims at
+the target's bone 0, or 200 ahead along the sight without a lock, and starts from bone
+0 when no weapon is readied (all **guesses**).
+
+**Change Sight Location (0x30, `FUN_088471f0`), partly.** With a lock, stores b2 - 1
+at `+0x9f80` (-1 at the start); without one it's refused with 0xC. `FUN_0883d598`
+passes the value to the aim point (`FUN_0881efcc`) while no Attack target is set. Its
+body is missing, so what 0, 1 and 2 aim at isn't known and the port's aim doesn't
+change yet.
+
+**Activate Option (0x2D, `FUN_08844f28`), partly.** Option slot b2: 10 with no uses
+left, 11 while it still runs; otherwise a use is spent and its timer (`+0xa2b0`) gains
+the part's frames (table `0x08bd600c`) / 30 seconds. At the start each of the body's
+option slots (body table `+0x14`, `FUN_089ed7ac`) gets its part's uses from
+`0x08bd5fe0` (hardware `+0x28c` holds the part numbers, `FUN_0883dc50` in the set-up).
+Input Counter 0x20-0x23 now read the uses left. Not done: the sound it plays
+(`FUN_089f26c0`) and what each option does. Where the timer counts down wasn't found;
+the port counts it down by the frame time (**guess**). Effects seen in the export, for
+later: type 9 tints the body (`0xffffc0c0`) and is what Target Movement 9 asks; type 7
+doubles `+0x9f8c` (the 500 Counter and Lock-On and Input Counter 0x24 use); type 8
+scales something by 0.7 (one running) or 0.4 (two); type 6 takes 20 or 40 off and
+types 2-3 add 10 to a percentage (`FUN_088416dc`, which also uses the HP percentage);
+type 8 is in `FUN_08842760`.
+
+**Alert (0x34, `FUN_08848474` -> `FUN_08900e1c`), state only.** The OKE's alert object
+(`+0xb56c`) gets display type b3 and sound type b2, each for b4 seconds; 5 turns that
+one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out, a
+**guess**) but battle.c draws and plays nothing yet.
+
+**Change Camera View (0x33, `FUN_08847dbc`), state only.** The camera manager
+(`scene + 0xd4800`) gets mode b2 (0-6) with b3 (0-2; 2 takes a distance by the body,
+table `0x08c79120`), or for b2 7 the next mode ((current + 1) mod 7, `FUN_0886a42c`).
+The game ignores it unless the camera follows this OKE. The port keeps the last request
+in `Battle.camera_*`; battle.c's camera has only its pursue view, so nothing changes on
+screen.
+
+**Set Flying Altitude (0x2C), not done.** Its slot (+0x98) points at a function Ghidra
+didn't define, so its code isn't in the export. Flying bodies aren't simulated either.
+Reading it needs the splat disassembly in `asm/` (only on the owner's WSL).
+
 ### The audit: what the battle has and what is a stand-in
 
 The comparison was against the game's code and the reference screenshot of
@@ -552,7 +662,7 @@ low camera behind Agrios in a stadium.
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
-| Change Camera View | Missing | |
+| Change Camera View | State only | `FUN_08847dbc`: the request is kept in `Battle.camera_*`; the camera's other modes aren't ported (see "The target judges and the other late chips") |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |

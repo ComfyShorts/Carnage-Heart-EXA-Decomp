@@ -32,6 +32,7 @@
 #define TEAM_SIZE 3         /* CTeamDataBase: three CFormationDataBase entries */
 #define MAX_OKES (2 * TEAM_SIZE)
 #define FORMATION_SPOTS 9   /* the formation grid (0x08bd7d10) */
+#define OKE_OPTIONS 4       /* option slots (CHardwareDataBase, FUN_089ed4a4 asserts 0-3) */
 
 /* --debug-actions: log, per frame and OKE, the action chips run (program, cell,
  * chip type and bytes), what each action did and the motion script that plays. */
@@ -72,6 +73,18 @@ typedef struct Oke {
     float halt_left, fire_left, defend_left;
     bool locked;
     int32_t counters[PGCOUNTER_COUNT]; /* +0xaf18: value x 100 (pgcounter.h) */
+    /* Option parts: the body's option slots (body table +0x14, FUN_089ed7ac), each
+     * slot's part (hardware +0x28c, FUN_089ed4a4), its uses left (+0xa2a0, from the
+     * table at 0x08bd5fe0) and the seconds it still runs (+0xa2b0). Activate Option
+     * spends a use; what each option does isn't simulated. */
+    int option_slots;
+    int option_id[OKE_OPTIONS], option_uses[OKE_OPTIONS];
+    float option_left[OKE_OPTIONS];
+    int sight_part;    /* +0x9f80: Change Sight Location's b2 - 1, -1 at the start */
+    /* The alert object (+0xb56c, FUN_08900e1c): Alert's display type and sound type
+     * (-1 off) and the seconds each still runs. battle.c doesn't show them yet. */
+    int alert_display, alert_sound;
+    float alert_display_left, alert_sound_left;
     int shots_fired, hits;
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;
@@ -177,6 +190,10 @@ typedef struct Battle {
     /* The OKE manager's counter channels (+0x38 + team * 0x20): 8 a side, written by
      * Send Counter and read by Receive Counter (FUN_0881f9b8 / FUN_0881f9d0). */
     int32_t channel[2][PGCOUNTER_COUNT];
+    /* Change Camera View's last request (the camera manager at scene +0xd4800,
+     * FUN_0886a4b8): the mode (0-6, -1 none), its b3 and the OKE that asked. The
+     * battle camera in battle.c has only its pursue view, so nothing reads it yet. */
+    int camera_mode, camera_b3, camera_from;
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
