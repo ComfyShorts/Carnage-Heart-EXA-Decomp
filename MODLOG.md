@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-29: battle HUD like PPSSPP (windows, round radar, chip window) and chip faces
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-qmst2f`, `2729548` (PR #4, not merged)
 - **What changed:**
   - Battle HUD: windows are translucent again (the 3D effects pass left blending off);
     only the windows the game shows are drawn, in the game's order, from the save's
