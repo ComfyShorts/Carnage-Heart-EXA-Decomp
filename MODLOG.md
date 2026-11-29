@@ -42,6 +42,11 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   Mode, OKE Configuration, Software, Edit Chips; press Right Shift (or the
   controller's Select / Back) a few times. The grid shrinks each press, the box at the
   top right says the level, and at Fit the whole program is on screen.
+- **Fix (second commit):** the test failed on the owner's WSL with `libavcodec.so.62:
+  cannot open shared object file`: `chexa-soft-zoom-test` links the game library, which
+  links libavcodec from `.deps/sysroot`, but it wasn't on CMake's list of programs that
+  get that folder baked in (RPATH). Added it. Reproduced in the cloud after installing
+  libavcodec (same error before, passes after).
 - **Docs updated:** `docs/DESIGN.md` ("Plan: zoom levels for the chip grid"),
   `docs/controls.md` (SELECT in Software Setup, the real / port's table),
   `docs/screens.md` (the chip areas row), `README.md`.
