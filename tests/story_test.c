@@ -12,6 +12,7 @@
  *   chexa-story-test [--disc DIR] [--elf FILE] [-v]
  *
  * Exits 77 (CTest "skipped") when the game files or the EBOOT aren't there. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 #include "scene.h"
 #include "storydb.h"
 #include "team_trade.h"
+#include "terrain.h"
 #include "voice.h"
 
 static int failures, trace_day1;
@@ -439,6 +441,13 @@ int main(int argc, char **argv)
               battle_menu_select_state(0), battle_menu_select_state(1), battle_menu_select_state(2),
               battle_menu_select_state(3));
     }
+
+    /* The stage's gravity (FUN_0885ecd4): the map's CHLG word +8 picks a CStageSetup row
+     * whose kind picks 117.6, 19.6 or 294. */
+    CHECK(fabsf(terrain_gravity(2, 0.0f) - 117.6f) < 0.01f && fabsf(terrain_gravity(7, 0.0f) - 19.6f) < 0.01f &&
+              fabsf(terrain_gravity(10, 0.0f) - 294.0f) < 0.01f && fabsf(terrain_gravity(13, 0.0f) - 294.0f) < 0.01f,
+          "gravity: map 02 %.1f, map 07 %.1f, map 10 %.1f, map 13 %.1f (117.6, 19.6, 294, 294)", terrain_gravity(2, 0.0f),
+          terrain_gravity(7, 0.0f), terrain_gravity(10, 0.0f), terrain_gravity(13, 0.0f));
 
     printf("%d steps, %d script commands read; %s\n", STORY_STEPS, commands,
            failures ? "FAILED" : "all passed");

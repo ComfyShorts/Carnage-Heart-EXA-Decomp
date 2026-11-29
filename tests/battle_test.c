@@ -399,6 +399,110 @@ static int attacks_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- The attack lunge (--lunge) ----
+ * Each Attack chip on the lesson Agrios (body 31) with nothing in the way: the
+ * distance along its facing and across, the highest point, the time airborne and the
+ * frames the attack script runs. Expected values come from the game's rules, worked
+ * out by hand (docs/battle.md, "The attack lunge"):
+ *   Far 0x22: 0x20e pushes 11 x 67.5 up and 0x200 28 x 67.5 forward for 1/30 s
+ *     (24.75 and 63 units/s); in the air gravity 117.6 and no brake, only the 0.3/s
+ *     drag: top about 2.6 (v^2 / 2g, less the drag), airborne about 0.4 s, about 24
+ *     forward in the air and 4.5 more braking on the ground; 4 pose frames before the
+ *     leap, the script holds while airborne (0x208), 14 frames after landing.
+ *   Low 0x24 / High 0x23: no push: never airborne; the script lasts its pose frames.
+ * The port runs each pose about one 1/60 s step long (its wait leaves float dust over
+ * n/30 s), so the scripts last a few frames more than their poses: allowed here, and
+ * listed in docs/battle.md (fixing it changes the turn speed a lot, not checked). */
+typedef struct Lunge { int script, frames, air_frames; float along, across, top; } Lunge;
+
+static int pose_frames(const OkeScripts *s, int script)
+{
+    int n = 0;
+    for (int k = 0; k < s->count[script]; k++) {
+        const OkeScriptCmd *c = &s->cmds[s->first[script] + k];
+        if (c->cmd < 0x200)
+            n += c->frames;
+    }
+    return n;
+}
+
+static bool lunge(int kind, float ahead, float gravity, Lunge *r)
+{
+    static Battle b;
+    memset(r, 0, sizeof *r);
+    r->script = -1;
+    g_attack_kind = kind;
+    bool loaded = lesson_battle(&b, ahead);
+    g_attack_kind = -1;
+    if (!loaded)
+        return false;
+    Oke *a = &b.oke[0];
+    if (gravity > 0.0f)
+        a->motion.gravity = gravity;
+    float x0 = a->x, y0 = a->y, h = a->heading * 3.14159265f / 180.0f;
+    b.pad_buttons = 0x2000;
+    bool ended = false;
+    for (float t = 0; t < 6.0f && !ended; t += DT) {
+        if (t > 0.1f)
+            b.pad_buttons = 0;
+        battle_sim_step(&b, DT);
+        int sc = a->motion.script;
+        if (sc >= 0x22 && sc <= 0x24) {
+            if (r->script < 0)
+                r->script = sc;
+            r->frames++;
+        } else if (r->script >= 0) {
+            ended = true;
+        }
+        if (r->script >= 0) {
+            r->top = fmaxf(r->top, a->motion.h);
+            r->air_frames += a->motion.airborne;
+        }
+    }
+    step(&b, 0, 0.5f); /* until it stops sliding */
+    float dx = a->x - x0, dy = a->y - y0;
+    r->along = dx * sinf(h) - dy * cosf(h);
+    r->across = dx * cosf(h) + dy * sinf(h);
+    return r->script >= 0;
+}
+
+static int lunge_test(int verbose)
+{
+    const OkeScripts *s = oke_scripts_get(31);
+    if (!s)
+        return -1;
+    int fails = 0;
+    static const struct { int kind; float ahead, gravity; int script; const char *name; } k[] = {
+        {0, 200.0f, 0, 0x24, "Attack Low"},  {1, 200.0f, 0, 0x23, "Attack High"}, {2, 200.0f, 0, 0x22, "Attack Far"},
+        {3, 200.0f, 0, 0x22, "Auto (far)"}, {3, 10.0f, 0, 0x24, "Auto (near)"},
+        {2, 400.0f, 19.6f, 0x22, "Far, g 19.6"}, /* map 7's gravity (CStageSetup kind 1) */
+    };
+    for (int i = 0; i < 6; i++) {
+        Lunge r;
+        bool ran = lunge(k[i].kind, k[i].ahead, k[i].gravity, &r);
+        bool ok = ran && r.script == k[i].script;
+        float air = r.air_frames * DT;
+        int f30 = (int)(r.frames * DT * 30.0f + 0.5f); /* the game's 30 Hz frames */
+        if (r.script == 0x22 && k[i].gravity > 0.0f) {
+            /* v^2 / 2g = 15.6 less the drag; about 2 v / g = 2.5 s up and down */
+            ok = ok && r.top > 12.0f && r.top < 16.0f && air > 2.0f && air < 2.6f;
+        } else if (r.script == 0x22) {
+            ok = ok && r.top > 2.1f && r.top < 2.8f && air > 0.33f && air < 0.47f && r.along > 25.0f && r.along < 34.0f &&
+                 fabsf(r.across) < 1.0f && f30 >= 27 && f30 <= 36;
+        } else if (ran) {
+            int want = pose_frames(s, r.script);
+            ok = ok && r.top == 0.0f && r.air_frames == 0 && f30 >= want && f30 <= want + 5;
+        }
+        if (verbose || !ok)
+            printf("%s %-11s target %5.1f ahead: script 0x%02X, %d frames at 30 Hz (%.2f s), airborne %.2f s, top %.2f, moved %.2f "
+                   "along, %.2f across\n",
+                   ok ? "  " : "FAIL", k[i].name, k[i].ahead, r.script, f30, r.frames * DT, air, r.top, r.along,
+                   r.across);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
 /* ---- Walking and turning together (the play-test report: Up + Right did only one) ----
  * The lesson OKE's program runs Rotate, then Move, every pass (both no-wait). In the
  * game a Rotate while a walk plays doesn't replace it: it queues the turn (+0xb59c,
@@ -797,6 +901,7 @@ static int fight_teams(int mine, int theirs, int verbose, int *decided)
 
 int main(int argc, char **argv)
 {
+    int dump_body = -1, dump_script = -1;
     const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
     const char *mine = "preset/oke_t01_1.bin", *theirs = "preset/arena/oke_b01_1.bin";
     int all = 0, verbose = 0;
@@ -818,9 +923,14 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--circle")) all = 9;
         else if (!strcmp(argv[i], "--move-turn")) all = 10;
         else if (!strcmp(argv[i], "--chip-attacks")) all = 11;
+        else if (!strcmp(argv[i], "--lunge")) all = 12;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--dump-script") && i + 2 < argc) {
+            dump_body = atoi(argv[++i]);
+            dump_script = (int)strtol(argv[++i], NULL, 0);
+        }
         else {
             fprintf(stderr, "usage: %s [--disc DIR] [--elf FILE] [--mine PATH] [--theirs PATH] [--all] [--arena] [--teams] [-v] [--trace N]\n",
                     argv[0]);
@@ -836,8 +946,22 @@ int main(int argc, char **argv)
         return 1;
     }
     gamedata_open(elf);
+    if (dump_body >= 0) { /* --dump-script BODY ID: a motion script's commands */
+        const OkeScripts *sc = oke_scripts_get(dump_body);
+        if (!sc || dump_script < 0 || dump_script >= OKE_SCRIPTS) {
+            printf("no script %d for body %d\n", dump_script, dump_body);
+            return 1;
+        }
+        printf("body %d script 0x%02X: %d commands\n", dump_body, dump_script, sc->count[dump_script]);
+        for (int k = 0; k < sc->count[dump_script]; k++) {
+            const OkeScriptCmd *c = &sc->cmds[sc->first[dump_script] + k];
+            printf("  %2d  cmd 0x%03X  mod %d  value %u  frames %u\n", k, (unsigned)(uint16_t)c->cmd, c->mod, c->value,
+                   c->frames);
+        }
+        return 0;
+    }
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 11) {
+    if (all >= 4 && all <= 12) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
@@ -845,7 +969,8 @@ int main(int argc, char **argv)
                 : all == 8 ? attacks_test(verbose)
                 : all == 9 ? circle_test(verbose)
                 : all == 10 ? move_turn_test(verbose)
-                           : chip_attacks_test(verbose);
+                : all == 11 ? chip_attacks_test(verbose)
+                           : lunge_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 3) {

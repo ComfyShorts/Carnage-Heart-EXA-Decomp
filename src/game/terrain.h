@@ -18,6 +18,8 @@ typedef struct Terrain Terrain;
 
 Terrain *terrain_load(int map);
 void terrain_free(Terrain *t);
+/* The stage's gravity for map `map` (117.6, 19.6 or 294), or `fallback`. */
+float terrain_gravity(int map, float fallback);
 
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);

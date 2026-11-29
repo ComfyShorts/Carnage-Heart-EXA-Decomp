@@ -20,6 +20,8 @@
 #define SPIN_SCALE 2.6179938f    /* 0x08cce2d0 (0x40278d36), radians */
 #define GROUND_BRAKE 12.0f       /* 0.4 x 29.999998 in FUN_0884df08 */
 #define DRAG 0.3f                /* +0xb6f4 default (0x3e99999a) */
+#define GRAVITY 117.6f           /* +0xb6b4 default (0x42eb3334), CStageSetup kind 0 */
+#define GROUND_SNAP 0.3f         /* FUN_0884df08: ground this close below counts as touching */
 #define SPIN_DRAG 1.0f           /* +0xb714 default */
 
 static const OkeScripts *g_cache[OKE_ID_MAX + 1];
@@ -499,6 +501,7 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     m->s = s;
     m->script = -1;
     m->turn_queue = -1;
+    m->gravity = GRAVITY;
     if (s) {
         oke_skel_pose(s, 0, &m->cur);
         m->from = m->cur;
@@ -619,6 +622,17 @@ static void run_script(OkeMotion *m, float dt, float heading)
             m->pc++;
             break;
         }
+        case 0x20e: /* FUN_08849084: channel 4, along the body's up row (+0x40) */
+            if (t != 0.0f)
+                m->lift = c->value * PUSH_SCALE;
+            m->push_t[4] = t;
+            m->pc++;
+            break;
+        case 0x208: /* FUN_08849248: value 0 holds the script while airborne */
+            if (c->value == 0 && m->airborne)
+                return;
+            m->pc++;
+            break;
         case 0x209: /* FUN_08858fd8 */
             if (c->mod == 4) {
                 if (m->loop_key != c->frames) {
@@ -757,12 +771,16 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
     /* FUN_0884df08, in 1/60 s steps. */
     for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
         float st = left < 1.0f / 60.0f ? left : 1.0f / 60.0f;
-        float ax = 0, ay = 0, alpha = 0;
+        float ax = 0, ay = 0, az = 0, alpha = 0;
         bool pushed = false;
         for (int i = 0; i < 6; i++)
             if (m->push_t[i] > 0.0f) {
-                ax += m->push[i][0];
-                ay += m->push[i][1];
+                if (i == 4) {
+                    az += m->lift;
+                } else {
+                    ax += m->push[i][0];
+                    ay += m->push[i][1];
+                }
                 pushed = true;
                 m->push_t[i] -= st;
                 if (m->push_t[i] < 1e-5f)
@@ -776,16 +794,23 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
                 if (m->spin_t[i] < 1e-5f)
                     m->spin_t[i] = 0.0f;
             }
-        if (!pushed) {
+        /* gravity: added and taken away on the ground, taken away in the air */
+        if (m->airborne)
+            az -= m->gravity;
+        /* the brake (0.4 x 30) works only on the ground and with no push active */
+        if (!pushed && !m->airborne) {
             ax -= GROUND_BRAKE * m->vx;
             ay -= GROUND_BRAKE * m->vy;
+            az -= GROUND_BRAKE * m->vz;
             alpha -= GROUND_BRAKE * m->omega;
         }
         m->vx += ax * st;
         m->vy += ay * st;
+        m->vz += az * st;
         float k = expf(-DRAG * st);
         m->vx *= k;
         m->vy *= k;
+        m->vz *= k;
         m->omega += alpha * st;
         m->omega *= expf(-SPIN_DRAG * st);
         /* +0xb060: moving into another body loses up to 80% of that part of the
@@ -801,6 +826,23 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         }
         *x += m->vx * st;
         *y += m->vy * st;
+        m->h += m->vz * st;
+        /* The ground test after the move: the ground within 0.3 below keeps the body
+         * on it (moved onto it); a grounded body without it becomes airborne, an
+         * airborne one with it lands. */
+        if (m->h <= GROUND_SNAP) {
+            m->h = 0.0f;
+            if (m->airborne) {
+                m->airborne = false;
+                if (m->vz < 0.0f)
+                    m->vz = 0.0f; /* not seen in the export: the port's choice */
+            }
+        } else if (!m->airborne) {
+            m->airborne = true;
+            m->air_time = 0.0f;
+        }
+        if (m->airborne)
+            m->air_time += st;
         *heading += m->omega * st;
         blend_step(m, st);
         walk_step(m, x, y, *heading);

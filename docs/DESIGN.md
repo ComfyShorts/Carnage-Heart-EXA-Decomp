@@ -190,6 +190,46 @@ Not planned: the other modes' mini-map cursors (Select Area etc., `FUN_08a2e41c`
 `FUN_08a2e13c`), the area windows' frames, and the cursor's glide (the port keeps its
 smoothing on the view).
 
+## Plan: the attack lunge and the leap (done on `melee-lunge`, steps 1-4)
+
+What the game does (Ghidra export; details in `docs/battle.md`, "The attack lunge"):
+
+- The attack scripts (Agrios, body 31): Low 0x24 and High 0x23 have no push at all;
+  they move only by planted feet (0x20F) and poses. Far 0x22 pushes up (0x20E, value
+  11, 1 frame) and forward (0x200, value 28, 1 frame) together, then waits while the
+  body is airborne (0x208 value 0, `FUN_08849248`: `+0xb6ac` != 0).
+- A push is value x 67.5 for frames / 30 s; the up push is channel 4 (`+0xb610`,
+  `FUN_08849084`). The physics step (`FUN_0884df08`) adds the up channel into the
+  acceleration, adds gravity (`+0xb6b4`) only while airborne (`+0xb6ac` = 1), and brakes
+  (12/s) only on the ground with no push active. After moving, the body is grounded
+  when the ground is within 0.3 of it; leaving that makes it airborne, touching down
+  lands it.
+- Gravity is per stage: the map's CHLG file (`land/param/mapNN_a.mpp`) word +8 picks a
+  `CStageSetup` row (`0x08c39138`, 16 bytes), whose first word picks 117.6, 19.6 or 294
+  (`0x08c392c8`).
+- No range scaling: Attack (`FUN_08844a88`) only picks the script; the scripts'
+  modifiers are 0 (scaled by the OKE's `+0x10`, 100 from the constructor
+  `FUN_08858aa4`, no other writer found) or 4 (unscaled).
+- The port braked as soon as the 1-frame push ended, kept the OKE on the ground and
+  skipped 0x208, so the Far lunge was about a quarter of the game's.
+
+Steps:
+
+1. `oke_script.c`: a height and vertical speed, the 0x20E channel, gravity, the
+   airborne flag and its 0.3 landing test on the battle's flat ground, the brake only
+   on the ground, 0x208 value 0. `battle_sim`: gravity from the map; the model drawn
+   at its height; the melee segment raised by it.
+2. `--debug-actions`: a line per frame while an attack runs (position, height,
+   velocities, airborne).
+3. `chexa-battle-test --lunge`: per chip (Low, High, Far, Auto near and far) the
+   distance, the highest point and the time, against values worked out from the
+   game's rules.
+4. Docs, MODLOG.
+
+Not planned: flight and hovering bodies (`+0xb68c`, the vertical speed clamps
+`+0xb694` / `+0xb698`), slopes and terrain heights in the simulation (the ground stays
+flat), 0x208 value 1 (waits for weapons).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
