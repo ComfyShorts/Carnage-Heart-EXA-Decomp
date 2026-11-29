@@ -2,6 +2,43 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: the counter chips in battle
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-r2vkex`, not committed yet (not merged)
+- **What changed:** the 7 counter chips (Input 0x05, Control 0x06, Send 0x07, Receive
+  0x08, Assess 0x1A, Counter-Type Reticle 0x28, Counter and Lock-On 0x31) now work in
+  battle instead of doing nothing. Each OKE has 8 counters (value x 100) and each team
+  shares 8 channels. New `src/game/pgcounter.c` (the arithmetic), new test
+  `chexa-counter-test` (ctest `counter_chips`). Move Reticle's sight code is shared
+  with Counter-Type Reticle (`sight_to`), with no change to what it does.
+- **Why:** programs from story step 44 on (and many arena / late opponents) branch on
+  counters; Assess Counter always said "no", so they took one path only.
+- **Real or guess or not tested:**
+  - Real (read from the Ghidra export): the storage and clamps, the team channels,
+    all 19 Control Counter operations and their refusals, Assess Counter's
+    comparison, Counter-Type Reticle, Counter and Lock-On's number rule, and 36 of the
+    44 Input Counter sources.
+  - Guess: power's base (the export loses that argument), the world origin and zero
+    heading for the position / heading sources, the sign of the direction / elevation
+    to the target, Counter and Lock-On's range check (a +-500 square; the function's
+    body is missing), OKE numbers in the port's order, counters starting at 0.
+  - Not done: Input Counter's fuel (reads full), options 0x20-0x23, action code
+    0x10 / 0x15, the sight's elevation.
+  - Tested (cloud, no disc): `chexa-counter-test`, 75 of 75 checks pass; the whole
+    ctest run passes, but every test that needs the disc was skipped there.
+  - Not tested: the battle tests with the game files (`battle_presets`,
+    `battle_teams`, `pgchip_all_records`), Windows, and any comparison with PPSSPP.
+- **How to test:** `cmake --preset m32 && cmake --build --preset m32`, then
+  `build/pc-m32/chexa-counter-test -v` (every line "ok", last line
+  "PASS: 75 of 75 checks passed") and `ctest --test-dir build/pc-m32` (all pass).
+  In the game: a story step 44 program that sends a counter from one OKE and
+  branches on it in another should now take the branch, as in PPSSPP.
+- **Docs updated:** `docs/battle.md` ("Counters", the audit row, the presets note),
+  `docs/coverage.md`, `docs/program-format.md` (counter chip bytes), `docs/DESIGN.md`
+  (the plan), `README.md` (new files).
+- **Known gaps:** the Input Counter sources above; nothing compared with PPSSPP yet.
+
 ## 2026-11-29: coverage audit of chips and parts (docs only)
 
 - **Date:** 2026-11-29

@@ -438,6 +438,99 @@ These are the time since the attack started, the script command, the distance fr
 where it started (along its heading then, and across), the height above the ground
 with the highest so far, grounded or airborne, and the forward and upward speeds.
 
+### Counters
+
+The counter chips, from the Ghidra export (`CBattleOke`). Code: `src/game/pgcounter.c`
+(arithmetic) and the "counter chips" part of `src/game/battle_sim.c`. Test:
+`chexa-counter-test` (ctest `counter_chips`), which needs no game files.
+
+**Storage (real).** Each OKE has 8 counters at `+0xaf18`: 32-bit integers holding the
+value x 100, so 1.5 is 150. Every write is clamped to -9,999,999 .. 9,999,999. The
+port starts them at 0 each battle (the constructor's clearing wasn't traced: a guess
+that matches every chip reading 0 before any write).
+
+**Team channels (real).** The OKE manager (`scene + 0xd28e0`, `FUN_0886023c`) keeps 8
+channels per team at `+0x38 + team * 0x20 + channel * 4`. Send Counter (0x07,
+`FUN_08847cd0` -> `FUN_0881f9b8`) writes counter b2 into channel b3 of its own team
+(`+0x9f84`); Receive Counter (0x08, `FUN_08847d48` -> `FUN_0881f9d0`) reads channel b3
+into counter b2. The other team's 8 are separate, so the enemy can't read yours. There
+is no delay: a Receive later in the same frame sees the Send. In the port they are
+`Battle.channel[side][8]`, cleared by `battle_sim_start`.
+
+**Control Counter (0x06, `FUN_088555ac`, real).** The operand is the chip's 32-bit
+value (b4's signed 16 bits above b2's 16 bits), or counter b6-high when that is below
+8; the result goes to counter b6-low. Byte 7:
+
+| b7 | Operation | Notes |
+|---|---|---|
+| 0 | set | also any value above 18 |
+| 1 / 2 | add / subtract | |
+| 3 | multiply | in float, to thousandths, +1 when the last digit is above 4, then / 10 (so it nearly always truncates) |
+| 4 | divide | by 0: refused, 0xE |
+| 5 | whole part of the operand | toward zero |
+| 6 | power | exponent 0: refused, 0xE. The export loses the base's argument; the port takes the counter (a guess) |
+| 7 | absolute value of the operand | |
+| 8 / 9 | larger / smaller | |
+| 10 | square root of the operand | negative: refused, 0xF |
+| 11 / 12 / 13 | sin / cos / tan of the operand in degrees | tan at 90 + 180n: refused, 0x10. The functions are the fdlibm `sinf` / `cosf` / `tanf` (`FUN_08b47828` / `FUN_08b475ec` / `FUN_08b4793c`) |
+| 14 | arctan, in degrees | |
+| 15 | NOT | on whole numbers |
+| 16 / 17 / 18 | AND / OR / XOR | on whole numbers |
+
+Multiply, divide, power and square root limit the float to +-99999.99 first. A
+refusal is only the chip's result; the counter keeps its value.
+
+**Assess Counter (0x1A, `FUN_08847c58`, real).** Counter b6-low against the operand
+(same rule as Control Counter), with `FUN_08a184f0`: b7 0 "at least", 2 "equal",
+anything else "at most". 1 takes the branch.
+
+**Input Counter (0x05, `FUN_08854c1c`).** Writes source b3, x 100, into counter b2.
+Sources 9-0x12 and 0x1A need a target (`+0x9f74`, set by the search and lock chips)
+and are refused (0xC) without one; source 8 writes 0 instead.
+
+| b3 | Source | Port |
+|---|---|---|
+| 0 | live team-mates, not counting itself | real |
+| 1 | live enemies | real |
+| 2 | seconds elapsed, in tenths (limit - left) | real |
+| 3 | random 0-99999 | real (the port's own generator) |
+| 4 / 5 / 6 | own x, z, height | x, z from the field's centre: a guess about the origin |
+| 7 | own heading, degrees | the port's heading wrapped to +-180: a guess about the zero direction and the sign |
+| 8 | target number + 1 | real |
+| 9 / 10 | direction / elevation to the target from the body | clockwise like the sight (a guess about the sign) |
+| 0x0B-0x0D | target x, z, height | as 4-6 |
+| 0x0E | target heading | as 7 |
+| 0x0F | target body type + 1 | real (`FUN_089ed210`) |
+| 0x10 / 0x15 | target's / own action code (`FUN_0883f15c`) | **not done** (writes 0) |
+| 0x11 / 0x12 | distance to the target, with / without height | real |
+| 0x13 | seconds left | real |
+| 0x14 | own number + 1 | real |
+| 0x16 / 0x17 / 0x18 | heat, HP, fuel ratio x 10000 | heat and HP real; fuel isn't simulated, reads full |
+| 0x19 / 0x1A | own / target speed in km/h, rounded | real (units per second x 3.6) |
+| 0x1B-0x1F | ammo of weapon 1-5, 0 once broken off | real |
+| 0x20-0x23 | `+0xa2a0[n]` (options, probably) | **not done** (writes 0) |
+| 0x24 | `+0x9f8c` (500 from the constructor, doubled by something) | 500; the doubling isn't traced |
+| 0x25 | 3.14 | real |
+| 0x26 | latched buttons as the chip's 10 bits | real |
+| 0x27 / 0x28 | stick x / y - 128, manual OKE only | real |
+| 0x29 / 0x2A | the sight's direction / elevation | direction real; elevation isn't simulated (0) |
+| 0x2B | readied weapon + 1 | real |
+
+**Counter and Lock-On (0x31, `FUN_088475a0`).** Counter b2, rounded, / 100, minus 1 is
+an OKE number. If it isn't the OKE itself and passes `FUN_088604e0` (with the size
+`+0x9f8c` = 500 and twice that), it becomes the target; otherwise 0xD. It can lock a
+team-mate. `FUN_088604e0`'s body (`FUN_08820820`) isn't in the export: the port takes a
+square 2 x 500 wide around the OKE (a guess). OKE numbers are the port's `Oke.index`;
+that the game numbers them in the same order is a guess.
+
+**Counter-Type Reticle (0x28, `FUN_08847b3c`).** Like Move Reticle (`FUN_0883c0d4`) with
+the direction from counter b2 (clamped to +-180 degrees) and the elevation from counter
+b3 (+-90, not simulated); b4 = 1 is relative to where the sight points. Needs a readied
+weapon (0x11).
+
+**Not compared with PPSSPP.** Nothing here has been checked against the game running;
+the test's expected values are worked out by hand from the export.
+
 ### The audit: what the battle has and what is a stand-in
 
 The comparison was against the game's code and the reference screenshot of
@@ -455,7 +548,8 @@ low camera behind Agrios in a stadium.
 | Turn direction | **Real** | 0x204 spins about +y (counter-clockwise from above: a left turn) and 0x205 about -y (`FUN_088484f8` / `FUN_088485cc`). Rotate 0 plays script 6 (left) and 1 script 5 (right), `FUN_088445b0`. The port had both turns the wrong way round |
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
-| Input Counter's pad sources, Change Camera View | Missing | Counters aren't modelled (`FUN_08854c1c`) |
+| Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
+| Change Camera View | Missing | |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
@@ -577,7 +671,8 @@ battles, about 270 end with a robot destroyed. Ten designs fire in nearly all th
 battles (04, 15, 20, 24, 26, 29, 33, 40, 45, 47). Many others never shoot, because
 their programs wait on chips the stand-in answers with "no":
 
-- **Counters** (Input / Control / Assess / Send / Receive Counter): not modelled.
+- **Counters** (Input / Control / Assess / Send / Receive Counter): done since
+  `claude/project-thread-r2vkex`, so these numbers may have changed; not re-run yet.
 - **Target code, target movement, target weapon, line of fire, remaining ammunition.**
 - **Status Assessment** is a guess (b2 armour, b3 percentage, b4 comparison).
 

@@ -2,7 +2,8 @@
 
 A checklist of every chip type and every robot part category the game defines, and how
 far the PC port has got with each one. Written 2026-11-29 as a read-only audit of
-`main` at `a5c3aad`. No code was changed for it.
+`main` at `a5c3aad`. No code was changed for it. Updated the same day for the counter
+chips (branch `claude/project-thread-r2vkex`).
 
 ## How to read this
 
@@ -29,10 +30,10 @@ them out of the repo. The port reads them from your EBOOT at run time.
   unchanged (`chip_edit_roundtrip`, `pgchip_all_records`).
 - **What each chip makes the robot do is the weak spot.** The interpreter hands each
   chip to the robot (`CPgChipTarget`), and the robot side is in
-  `src/game/battle_sim.c`. There, 16 of the 53 chips follow the game's code,
-  13 are partial, 6 are the port's own stand-ins, and **18 do nothing**,
-  including every counter chip (shared variables between team-mates, used by many
-  advanced programs).
+  `src/game/battle_sim.c`. There, 20 of the 53 chips follow the game's code,
+  16 are partial, 6 are the port's own stand-ins, and **11 do nothing**. The counter
+  chips (shared variables between team-mates, used by many advanced programs) now
+  work: 4 fully, 3 partly (see "Counters" below).
 - **Parts:** choosing, buying and fitting every part works on the menus. In battle,
   the CPU, armour and most weapons have their real effect. Flying and hovering bodies,
   the 11 option parts, fuel, engine output and the hardware's effect on speed are not
@@ -204,13 +205,13 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x05 | Input Counter | **Not done** | `t_zero2` |
-| 0x06 | Control Counter (set / add) | **Not done** | `t_zero5` |
-| 0x07 | Send Counter (to team-mates) | **Not done** | `t_zero2` |
-| 0x08 | Receive Counter | **Not done** | `t_zero2` |
-| 0x1A | Assess Counter | **Not done** | `t_zero5`: always "no", so programs that branch on counters take one path only |
-| 0x28 | Counter-Type Reticle | **Not done** | `t_zero3` |
-| 0x31 | Counter and Lock-On | **Not done** | `t_zero1` |
+| 0x05 | Input Counter | **Partial** | `FUN_08854c1c`; 36 of the 44 sources; `counter_chips`. Missing: fuel (reads full), options 0x20-0x23, the action code 0x10 / 0x15, the sight's elevation; positions and headings use a guessed origin and zero direction |
+| 0x06 | Control Counter (all 19 operations) | **Handled** (untested in PPSSPP) | `FUN_088555ac`; `counter_chips` checks every operation, the clamps and the refusals. Power's base is a guess |
+| 0x07 | Send Counter (to team-mates) | **Handled** (untested in PPSSPP) | `FUN_08847cd0` / `FUN_0881f9b8`; `counter_chips` |
+| 0x08 | Receive Counter | **Handled** (untested in PPSSPP) | `FUN_08847d48` / `FUN_0881f9d0`; `counter_chips`: the team-mate reads it, the enemy doesn't |
+| 0x1A | Assess Counter | **Handled** (untested in PPSSPP) | `FUN_08847c58` / `FUN_08a184f0`; `counter_chips` |
+| 0x28 | Counter-Type Reticle | **Partial** | `FUN_08847b3c`; the direction is real, the elevation isn't simulated (like Move Reticle); `counter_chips` |
+| 0x31 | Counter and Lock-On | **Partial** | `FUN_088475a0`; the range check `FUN_088604e0` has no body in the export, the port uses a +-500 square (a guess); `counter_chips` |
 
 ### Return (placed by the editor)
 
@@ -220,9 +221,11 @@ the order the lesson shows them.
 
 ### Counters (all in the last lesson file)
 
-The robot has an 8-counter array (`Oke.counters`), but nothing reads or writes it
-(`docs/battle.md`: "Counters aren't modelled", `FUN_08854c1c`). So Assess Counter
-always answers "no", and programs that branch on counters always take the same path.
+Done on `claude/project-thread-r2vkex`. Each OKE has 8 counters holding value x 100,
+and each team shares 8 channels (`docs/battle.md`, "Counters"). The pure arithmetic is
+`src/game/pgcounter.c`; the chips are in `battle_sim.c`. `chexa-counter-test` (ctest
+`counter_chips`, no disc needed) checks every Control Counter operation and runs each
+chip in a small battle. None of it has been compared with PPSSPP yet.
 
 ### In the chip editor (all chips)
 
@@ -282,9 +285,10 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 ## What this means for later in the game
 
-- **Programs that use counters** (step 44) will run differently from the game,
-  because Assess Counter always answers "no". This affects team play between
-  team-mates and many arena and late mission opponents.
+- **Programs that use counters** (step 44) now run their counters, but a program
+  that reads fuel, options, the action code or the sight's elevation through Input
+  Counter still gets the wrong number, and positions / headings may be offset (see
+  "Counters").
 - **Flying and hovering OKEs**, as yours or as enemies, will stay on the ground and
   ignore Set Flying Altitude.
 - **Options** (shields and the like) do nothing.
@@ -295,7 +299,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 1. Add a parts unlock list to `chexa-story-test`, like the chip one, so the parts
    can be ordered by fact too.
-2. Counters (the counter chips, from `FUN_08854c1c` and the slots +0x160 .. +0x198).
+2. ~~Counters~~ (done, see "Counters"; still to compare with PPSSPP).
 3. The target judges (0x15 to 0x18) and Determine Remaining (0x0A).
 4. Map which bodies fly or hover, then flying bodies and Set Flying Altitude.
 5. Options and Activate Option.

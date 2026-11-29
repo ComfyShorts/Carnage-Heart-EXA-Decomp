@@ -360,7 +360,7 @@ tables below doesn't over-read.
 - 0x2C Set Flying Altitude: b2 = 20-100, b3 = 0-2.
 - 0x2D Activate Option: b2 = 0-3.
 - 0x30 Change Sight Location: b2 = 1-3.
-- 0x31 Counter and Lock-On: b2 = 0-7, likely a counter index.
+- 0x31 Counter and Lock-On: b2 = 0-7, the counter holding the OKE number (confirmed, `FUN_088475a0`).
 - 0x33 Change Camera View: b3 always 2.
 - Range chips: b2 bit 0 is set in 374 of 3302 range chips; b6/b7 are small enums (e.g. Scan for
   OKE b7 = 1, 2 or 17; Lock-On b7 = 0-6).
@@ -393,10 +393,10 @@ passed to the call.
 
 | Type | Name | Target slot | Params |
 |---|---|---|---|
-| 0x05 | Input Counter | +0x160 | b2 = counter index (0-7, confirmed in data), b3 |
-| 0x06 | Control Counter | +0x168 | 16-bit at b2, 16-bit at b4, b6 low nibble (always 0-7: likely a counter index) / high nibble (mostly 8), b7 |
-| 0x07 | Send Counter | +0x190 | b2 = counter index (0-7), b3 (0/1) |
-| 0x08 | Receive Counter | +0x198 | b2 = counter index (0-7), b3 (0/1) |
+| 0x05 | Input Counter | +0x160 | b2 = counter index (0-7, confirmed in data), b3 = source 0-0x2B (confirmed, `FUN_08854c1c`; list in `docs/battle.md`, "Counters") |
+| 0x06 | Control Counter | +0x168 | 32-bit value (b4 high, b2 low), b6 low nibble = counter written, high nibble = operand counter (8 = the value), b7 = operation 0-18 (all confirmed, `FUN_088555ac`) |
+| 0x07 | Send Counter | +0x190 | b2 = counter index (0-7), b3 = team channel (0-7; 0/1 in the data; confirmed, `FUN_08847cd0`) |
+| 0x08 | Receive Counter | +0x198 | b2 = counter index (0-7), b3 = team channel (confirmed, `FUN_08847d48`) |
 | 0x09 | Button Input | +0x1B0 | b2 (zero = multi-tick wait for input) |
 | 0x1B | Button Assignment (judge) | +0x1A8 | 16-bit at b2, b4 |
 | 0x1C | Assess Analog (judge) | +0x1B8 | b2, b3, b4 |
@@ -421,7 +421,7 @@ passed to the call.
 | 0x17 | Assess Target Lock-On Alert | +0x130 | b2 |
 | 0x18 | Assess Target Weapon | +0x138 | b2, b3 |
 | 0x19 | Assess Line of Fire | +0x158 | b2 |
-| 0x1A | Assess Counter | +0x188 | 16-bit at b2, 16-bit at b4, b6 nibbles (low always 0-7, high mostly 8), b7 |
+| 0x1A | Assess Counter | +0x188 | as Control Counter; b6 low = counter tested, b7 = 0 at least / 2 equal / else at most (confirmed, `FUN_08847c58`) |
 
 ### Movement and actions (multi-tick: issue the order, then poll until done)
 
@@ -454,7 +454,7 @@ missed it.
 
 | Type | Name | Target method | Target slot | Params |
 |---|---|---|---|---|
-| 0x28 | Counter-Type Reticle | — | +0x180 | b4, b2, b3 |
+| 0x28 | Counter-Type Reticle | — | +0x180 | b4 = relative (1), b2 = direction counter, b3 = elevation counter (`FUN_08847b3c`) |
 | 0x29 | Start Reticle | — | +0x1C0 | b2 |
 | 0x2A | Move Reticle | — | +0x1C8 | b2, 16-bit at b4, 16-bit at b6 |
 | 0x2B | Shoot Reticle | `CBattleOke::SetPgChipCommandGunSightShoot` (confirmed) | +0x1D0 | b2, b3, b4 (multi-tick unless b5 set) |
