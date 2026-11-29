@@ -230,6 +230,54 @@ Not planned: flight and hovering bodies (`+0xb68c`, the vertical speed clamps
 `+0xb694` / `+0xb698`), slopes and terrain heights in the simulation (the ground stays
 flat), 0x208 value 1 (waits for weapons).
 
+## Plan: the counter chips (done on `claude/project-thread-r2vkex`, steps 1-4)
+
+What the game does (Ghidra export, `CBattleOke`; details in `docs/battle.md`, "Counters"):
+
+- **Storage.** Each OKE has 8 counters, 32-bit integers at `+0xaf18`, holding the
+  value x 100 (so 1.5 is 150). Every write is clamped to -9,999,999 .. 9,999,999.
+- **Team channels.** The OKE manager (`scene + 0xd28e0`) has 8 channels per team at
+  `+0x38 + team * 0x20 + channel * 4`. Send Counter (0x07, `FUN_08847cd0`) copies
+  counter b2 into channel b3 of the sender's team; Receive Counter (0x08,
+  `FUN_08847d48`) copies channel b3 into counter b2. The other team has its own 8.
+- **Control Counter** (0x06, `FUN_088555ac`): the operand is the 32-bit value in
+  bytes 2-5, or counter b6-high when that is below 8; the result goes to counter
+  b6-low. Byte 7 is the operation: 0 set, 1 add, 2 subtract, 3 multiply, 4 divide,
+  5 whole part, 6 power, 7 absolute, 8 larger, 9 smaller, 10 square root, 11 sin,
+  12 cos, 13 tan, 14 arctan (degrees), 15 NOT, 16 AND, 17 OR, 18 XOR. Divide by 0,
+  square root of a negative and tan of 90 degrees refuse (0xE, 0xF, 0x10) and leave
+  the counter alone.
+- **Assess Counter** (0x1A, `FUN_08847c58` + `FUN_08a184f0`): counter b6-low against
+  the value (or counter b6-high); byte 7: 0 "at least", 2 "equal", else "at most".
+- **Input Counter** (0x05, `FUN_08854c1c`): 44 sources (b3) written x 100 into counter
+  b2: team counts, time, random, own and target position / heading / distance / speed,
+  HP, heat, fuel ratios, ammo, buttons, the stick, the sight. Sources about the target
+  refuse (0xC) without one; source 8 (target number) writes 0 instead.
+- **Counter and Lock-On** (0x31, `FUN_088475a0`): counter b2 / 100 - 1 is an OKE
+  number; not itself and passing a range check (`FUN_088604e0`, size `+0x9f8c` = 500),
+  it becomes the target. Otherwise 0xD.
+- **Counter-Type Reticle** (0x28, `FUN_08847b3c`): Move Reticle with the direction from
+  counter b2 (clamped +-180 degrees) and the elevation from counter b3 (+-90); b4 = 1
+  makes it relative. Needs a readied weapon (0x11).
+
+Steps:
+
+1. `src/game/pgcounter.c`: the counter maths (clamp, Control Counter's 19
+   operations, the comparison, the team channels), no battle state, so it can be
+   tested without the disc.
+2. `battle_sim.c`: the counters and channels in `Oke` / `Battle`, the 7 chips, and
+   every Input Counter source the port has state for.
+3. Tests: `chexa-counter-test` (no disc: every operation, the clamps, refusals, the
+   chip bytes through the interpreter), and `chexa-battle-test --counters` (disc:
+   Send/Receive between team-mates and not to the enemy, Input Counter sources,
+   Counter and Lock-On, Counter-Type Reticle).
+4. Docs (`battle.md`, `coverage.md`, `program-format.md`), MODLOG.
+
+Stays unknown or partial: Input Counter sources whose state the port lacks (fuel,
+options 0x20-0x23, the action code 0x10 / 0x15, the sight's elevation); the zero
+direction of the heading sources (7, 0x0E) and the world origin for positions; what
+`FUN_088604e0` checks exactly (its body is missing from the export).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

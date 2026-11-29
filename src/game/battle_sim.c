@@ -833,10 +833,22 @@ static int t_start_reticle(PgChipTarget *t, int which)
     return 0;
 }
 
+/* FUN_0883c0d4, shared by Move Reticle and Counter-Type Reticle: the sight's goal
+ * becomes yaw/100 degrees (clamped to +-180), relative to where it points when `rel`
+ * is 1, and the tracker is held off for 2 seconds. Pitch isn't simulated. */
+static void sight_to(Oke *o, int rel, int yaw)
+{
+    float g = (float)yaw * 0.01f;
+    g = g < -180.0f ? -180.0f : g > 180.0f ? 180.0f : g;
+    if (rel == 1)
+        g = wrap180(g + o->sight_yaw);
+    o->sight_goal = g;
+    o->sight_hold = 2.0f;
+}
+
 /* Move Reticle (FUN_088481d8 -> FUN_0883c0d4): needs a readied weapon; ignored
- * while firing in mode 2 or 3. Sets the sight's goal to yaw/100 degrees (pitch
- * isn't simulated), relative to where it points when b2 is 1, and holds the
- * tracker off for 2 seconds. */
+ * while firing in mode 2 or 3; Move Reticle's angle is unsigned, above 180 degrees
+ * it wraps negative. */
 static int t_move_reticle(PgChipTarget *t, int rel, int yaw, int pitch)
 {
     (void)pitch;
@@ -848,12 +860,7 @@ static int t_move_reticle(PgChipTarget *t, int rel, int yaw, int pitch)
     int v = yaw & 0xffff;
     if (v > 18000)
         v -= 36000;
-    float g = (float)v * 0.01f;
-    g = g < -180.0f ? -180.0f : g > 180.0f ? 180.0f : g;
-    if (rel == 1)
-        g = wrap180(g + o->sight_yaw);
-    o->sight_goal = g;
-    o->sight_hold = 2.0f;
+    sight_to(o, rel, v);
     return 0;
 }
 
@@ -1144,11 +1151,6 @@ static int t_auto_rotate(PgChipTarget *t, PgChipRange r, int b6)
 static int t_zero1(PgChipTarget *t, int a) { (void)t; (void)a; return 0; }
 static int t_zero2(PgChipTarget *t, int a, int b) { (void)t; (void)a; (void)b; return 0; }
 static int t_zero3(PgChipTarget *t, int a, int b, int c) { (void)t; (void)a; (void)b; (void)c; return 0; }
-static int t_zero5(PgChipTarget *t, int a, int b, int c, int d, int e)
-{
-    (void)t; (void)a; (void)b; (void)c; (void)d; (void)e;
-    return 0;
-}
 /* ---- the manual chips ---- */
 
 /* Button Input (FUN_08848044): the pad's buttons without SELECT, START, HOME and HOLD
@@ -1220,6 +1222,196 @@ static int t_judge_analog(PgChipTarget *t, int axis, int threshold, int how)
         return 0;
     int v = axis == 0 ? o->battle->pad_lx : o->battle->pad_ly;
     return compare(v, threshold + 0x80, how);
+}
+
+/* ---- the counter chips ---- */
+
+/* The OKE the counter chips mean by "the target": CBattleOke +0x9f74 looked up in the
+ * manager (FUN_08843708, FUN_0881ec78). Unlike ENEMY(), no nearest-enemy fallback. */
+static Oke *counter_target(Oke *o)
+{
+    Battle *b = o->battle;
+    return o->target >= 0 && o->target < b->count ? &b->oke[o->target] : NULL;
+}
+
+/* x 100 and rounded half away from zero, as the speed sources do. */
+static int32_t round_int(float f) { return (int32_t)(f >= 0.0f ? f + 0.5f : f - 0.5f); }
+
+/* An OKE's speed in km/h, rounded (FUN_0883e244: the frame's displacement x 30, then
+ * x 3.6 in FUN_08854c1c). */
+static int32_t speed_kmh(const Oke *o)
+{
+    float v = sqrtf(o->vel_x * o->vel_x + o->vel_y * o->vel_y + o->motion.vz * o->motion.vz);
+    return round_int(v * 3.6f);
+}
+
+/* The latched buttons as the chip's ten bits (FUN_0883c9f0 through the button table
+ * Assign Button uses). */
+static int32_t chip_bits_of(uint32_t buttons)
+{
+    int32_t bits = 0;
+    for (int i = 0; i < 10; i++) {
+        uint32_t m = chip_buttons(1 << i);
+        if (m && (buttons & m) == m)
+            bits |= 1 << i;
+    }
+    return bits;
+}
+
+/* Input Counter (FUN_08854c1c): source b3 into counter b2, x 100. Sources 9-0x12 and
+ * 0x1A need a target (0xC without one); source 8 writes 0 then. The port's world
+ * origin is the field's centre and heading 0 is "up the screen", turning clockwise:
+ * both guesses, see docs/battle.md. Sources it has no state for write 0. */
+static int t_input_counter(PgChipTarget *t, int which, int source)
+{
+    Oke *o = O(t);
+    Battle *b = o->battle;
+    Oke *e = counter_target(o);
+    which &= 0xFF;
+    if (which >= PGCOUNTER_COUNT)
+        return 0;
+    switch (source) {
+    case 8:
+        if (!e) {
+            o->counters[which] = 0;
+            return 0;
+        }
+        break;
+    case 9: case 10: case 0x0B: case 0x0C: case 0x0D: case 0x0E: case 0x0F: case 0x10:
+    case 0x11: case 0x12: case 0x1A:
+        if (!e)
+            return 0xC;
+        break;
+    default:
+        break;
+    }
+    const float c = FIELD * 0.5f;
+    int64_t v = 0;
+    switch (source) {
+    case 0: { /* live team-mates, not counting itself */
+        int n = battle_team_alive(b, o->side);
+        v = n >= 1 ? (int64_t)n * 100 - 100 : 0;
+        break;
+    }
+    case 1: v = (int64_t)battle_team_alive(b, 1 - o->side) * 100; break; /* live enemies */
+    case 2: { /* elapsed seconds, in tenths: limit - remaining (FUN_0885fc20) */
+        float limit = battle_time_limit(b), left = limit - b->time;
+        v = (int64_t)((float)((int)(limit * 10.0f) - (int)(left * 10.0f)) / 10.0f * 100.0f);
+        break;
+    }
+    case 3: v = (int64_t)((float)(rnd(b) % 100000u) * 100.0f); break;
+    case 4: v = (int64_t)((o->x - c) * 100.0f); break;
+    case 5: v = (int64_t)((o->y - c) * 100.0f); break;
+    case 6: v = (int64_t)(o->motion.h * 100.0f); break;
+    case 7: v = (int64_t)(wrap180(o->heading) * 100.0f); break;
+    case 8: v = (int64_t)e->index * 100 + 100; break;
+    case 9: v = (int64_t)(bearing(o, e->x, e->y) * 100.0f); break;
+    case 10: { /* elevation to the target */
+        float d = hypotf(e->x - o->x, e->y - o->y);
+        v = (int64_t)(atan2f(e->motion.h - o->motion.h, d) / DEG * 100.0f);
+        break;
+    }
+    case 0x0B: v = (int64_t)((e->x - c) * 100.0f); break;
+    case 0x0C: v = (int64_t)((e->y - c) * 100.0f); break;
+    case 0x0D: v = (int64_t)(e->motion.h * 100.0f); break;
+    case 0x0E: v = (int64_t)(wrap180(e->heading) * 100.0f); break;
+    case 0x0F: v = (int64_t)body_of(e) * 100 + 100; break; /* the target's body type */
+    case 0x11: { /* distance to the target, with height */
+        float dx = o->x - e->x, dy = o->y - e->y, dh = o->motion.h - e->motion.h;
+        v = (int64_t)(sqrtf(dx * dx + dh * dh + dy * dy) * 100.0f);
+        break;
+    }
+    case 0x12: v = (int64_t)(hypotf(o->x - e->x, o->y - e->y) * 100.0f); break;
+    case 0x13: v = (int64_t)((battle_time_limit(b) - b->time) * 100.0f); break; /* seconds left */
+    case 0x14: v = (int64_t)o->index * 100 + 100; break;                          /* its own number */
+    case 0x16: v = o->heat_max > 0 ? (int64_t)((float)o->heat / (float)o->heat_max * 10000.0f) : 0; break;
+    case 0x17: v = o->hp_max > 0 ? (int64_t)((float)o->hp / (float)o->hp_max * 10000.0f) : 10000; break;
+    case 0x18: v = 10000; break; /* fuel isn't simulated: always full */
+    case 0x19: v = (int64_t)speed_kmh(o) * 100; break;
+    case 0x1A: v = (int64_t)speed_kmh(e) * 100; break;
+    case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: { /* ammo, 0 once broken off */
+        int slot = source - 0x1B;
+        v = weapon_lost(o, slot) ? 0 : (int64_t)o->ammo[slot] * 100;
+        break;
+    }
+    case 0x24: v = 50000; break; /* +0x9f8c: 500 from the constructor; doubling not done */
+    case 0x25: v = 314; break;   /* pi, as the game writes it */
+    case 0x26: v = (int64_t)chip_bits_of(o->btn_cur) * 100; break;
+    case 0x27: v = o->manual ? (int64_t)b->pad_lx * 100 - 0x3200 : 0; break;
+    case 0x28: v = o->manual ? (int64_t)b->pad_ly * 100 - 0x3200 : 0; break;
+    case 0x29: v = (int64_t)(o->sight_yaw * 100.0f); break;
+    case 0x2A: v = 0; break; /* the sight's elevation isn't simulated */
+    case 0x2B: v = (int64_t)(o->readied + 1) * 100; break;
+    default: v = 0; break; /* 0x10 / 0x15 action code, 0x20-0x23 options: not done */
+    }
+    o->counters[which] = pgcounter_clamp(v);
+    return 0;
+}
+
+/* Control Counter (FUN_088555ac). */
+static int t_control_counter(PgChipTarget *t, int b2, int b4, int dest, int src, int op)
+{
+    return pgcounter_control(O(t)->counters, dest, src, pgcounter_value(b2, b4), op);
+}
+
+/* Assess Counter (FUN_08847c58): 1 branches. */
+static int t_judge_counter(PgChipTarget *t, int b2, int b4, int which, int src, int how)
+{
+    return pgcounter_assess(O(t)->counters, which, src, pgcounter_value(b2, b4), how);
+}
+
+/* Send Counter (FUN_08847cd0): counter b2 into the team's channel b3. */
+static int t_send_counter(PgChipTarget *t, int which, int channel)
+{
+    Oke *o = O(t);
+    if (o->side >= 0 && o->side < 2)
+        o->battle->channel[o->side][channel & 7] = o->counters[which & 7];
+    return 0;
+}
+
+/* Receive Counter (FUN_08847d48): the team's channel b3 into counter b2. */
+static int t_receive_counter(PgChipTarget *t, int which, int channel)
+{
+    Oke *o = O(t);
+    if (o->side >= 0 && o->side < 2)
+        o->counters[which & 7] = o->battle->channel[o->side][channel & 7];
+    return 0;
+}
+
+/* Counter and Lock-On (FUN_088475a0): the OKE numbered by counter b2 (number = value
+ * - 1) becomes the target, if it isn't itself and passes FUN_088604e0 with the range
+ * +0x9f8c (500). That check's body is missing from the export: the port takes a
+ * square 2 x 500 wide centred on the OKE (a guess). Otherwise 0xD. Any team. */
+static int t_counter_lock_on(PgChipTarget *t, int which)
+{
+    Oke *o = O(t);
+    Battle *b = o->battle;
+    int n = pgcounter_oke_number(o->counters[which & 7]);
+    if (n < 0 || n == o->index || n >= b->count)
+        return 0xD;
+    const Oke *e = &b->oke[n];
+    if (fabsf(e->x - o->x) > 500.0f || fabsf(e->y - o->y) > 500.0f)
+        return 0xD;
+    o->target = n;
+    o->locked = true;
+    return 0;
+}
+
+/* Counter-Type Reticle (FUN_08847b3c): Move Reticle with the direction from counter
+ * b2 (+-180 degrees) and the elevation from counter b3 (+-90, not simulated); b4 = 1
+ * is relative. Needs a readied weapon. */
+static int t_counter_reticle(PgChipTarget *t, int rel, int dir, int elev)
+{
+    (void)elev;
+    Oke *o = O(t);
+    if (o->readied < 0)
+        return 0x11;
+    if (o->aiming && (o->aim_mode == 2 || o->aim_mode == 3))
+        return 0;
+    int32_t yaw = o->counters[dir & 7];
+    yaw = yaw < -18000 ? -18000 : yaw > 18000 ? 18000 : yaw;
+    sight_to(o, rel, yaw);
+    return 0;
 }
 
 /* ---- --debug-actions ---- */
@@ -1371,13 +1563,13 @@ static const PgChipTargetOps k_oke_ops = {
     .auto_rotate = t_auto_rotate,
     .sight_location = t_zero1,
     .judge_line_of_fire = t_zero1,
-    .input_counter = t_zero2,
-    .control_counter = t_zero5,
-    .counter_lock_on = t_zero1,
-    .counter_reticle = t_zero3,
-    .judge_counter = t_zero5,
-    .send_counter = t_zero2,
-    .receive_counter = t_zero2,
+    .input_counter = t_input_counter,
+    .control_counter = t_control_counter,
+    .counter_lock_on = t_counter_lock_on,
+    .counter_reticle = t_counter_reticle,
+    .judge_counter = t_judge_counter,
+    .send_counter = t_send_counter,
+    .receive_counter = t_receive_counter,
     .camera_view = t_zero2,
     .judge_button_assign = t_judge_button_assign,
     .button_input = t_button_input,
@@ -1448,6 +1640,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->wreck_left = -1.0f; /* +0xa094 starts at -1 (FUN_0884c... reset) */
     o->wrecked = false;
     o->melee_hits = 0;
+    memset(o->counters, 0, sizeof o->counters);
     o->home_t = 0.0f;
     o->attack_target = -1;
     for (int i = 0; i < 5; i++) {
@@ -2113,6 +2306,7 @@ float battle_time_limit(const Battle *b)
 void battle_sim_start(Battle *b, uint32_t seed)
 {
     memset(b->shots, 0, sizeof b->shots);
+    memset(b->channel, 0, sizeof b->channel);
     b->time = 0.0f;
     b->tick = 0;
     b->rng = seed;

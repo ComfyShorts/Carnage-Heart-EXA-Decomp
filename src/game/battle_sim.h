@@ -15,6 +15,7 @@
 #include "oke_script.h"
 #include "okedb.h"
 #include "pgchip.h"
+#include "pgcounter.h"
 
 #define FIELD 720.0f        /* square arena = the terrain's 720 x 720 world units */
 #define OKE_RADIUS 12.0f
@@ -70,7 +71,7 @@ typedef struct Oke {
     float vx, vy, turn_rate;
     float halt_left, fire_left, defend_left;
     bool locked;
-    int counters[8];
+    int32_t counters[PGCOUNTER_COUNT]; /* +0xaf18: value x 100 (pgcounter.h) */
     int shots_fired, hits;
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;
@@ -173,6 +174,9 @@ typedef struct Battle {
     float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
     BattleFx fx[MAX_FX];
     int fx_next;
+    /* The OKE manager's counter channels (+0x38 + team * 0x20): 8 a side, written by
+     * Send Counter and read by Receive Counter (FUN_0881f9b8 / FUN_0881f9d0). */
+    int32_t channel[2][PGCOUNTER_COUNT];
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
