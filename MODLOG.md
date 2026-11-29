@@ -16,8 +16,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     table) and the docs it cites.
   - Real (owner's run): Button Input is unlocked first (step 2), all 52 by the end;
     step 44 unlocks the counter chips 6, 7, 8, 0x1A, 0x28, 0x31.
-  - Guess: the order of chip groups 3-5; the full list comes from
-    `chexa-story-test -v 2>/dev/null | grep "unlocks chip"`.
+  - Real (owner's full run, same day): the chips are listed by the story step that
+    unlocks each one, all 52 (`chexa-story-test -v 2>/dev/null | grep "unlocks chip"`).
   - Not tested: nothing was built or run; the Ghidra export was not opened.
 - **How to test:** read `docs/coverage.md`; run the command above and compare.
 - **Docs updated:** `docs/coverage.md` (new).

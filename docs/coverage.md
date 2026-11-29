@@ -37,9 +37,9 @@ them out of the repo. The port reads them from your EBOOT at run time.
   the CPU, armour and most weapons have their real effect. Flying and hovering bodies,
   the 11 option parts, fuel, engine output and the hardware's effect on speed are not
   done.
-- Our testing so far covered the first lesson days, which only use the manual chips
-  (Move, Rotate, buttons) and the attacks. Those are the best-covered chips. Almost
-  everything a player meets after that has a gap.
+- Our testing so far covered the first lesson days (steps 2 to 10: buttons, Attack,
+  flow, Rotate, Move). Every chip from those steps is handled except Wait, which is
+  partial. From step 26 on, almost every lesson unlocks chips that do nothing yet.
 
 ## How the port gets chip behaviour
 
@@ -66,123 +66,163 @@ works.
 
 ### Where players meet them
 
-The order below is by **when a player first gets the chip in Story Mode**. Only part
-of that order is known for certain:
+The order below is **confirmed**: it is the owner's run of `chexa-story-test -v` on
+2026-11-29, which applies every Story Mode step's scripts and prints the step that
+unlocks each chip. A new story offers no chips; the lesson scripts unlock them
+(op 0x10 entries 151-202), and all 52 placeable chips are open after the last lesson
+file. Battle Mode offers all of them from the start. Return (0x35) is never in the
+list: the editor places it by itself.
 
-- **Confirmed:** a new story offers no chips. The lesson scripts unlock them (op 0x10
-  entries 151-202). The first lesson day unlocks the first three, and all 52 placeable
-  chips are open by the last lesson day (`tutorial_m`). Battle Mode offers all of them
-  from the start (`tests/story_test.c`, lines 213-246).
-- **Confirmed:** the first lesson days teach manual control (Button Input, Assign
-  Button, Assess Analog, Move, Rotate, Halt Action) and the attacks. The day 4 chip
-  editor lesson points at the chips with keys `fight`, `button_detect` and `turn`
-  (`docs/story.md`).
-- **Confirmed (owner's run, 2026-11-29):** `chexa-story-test -v` reports "the story
-  unlocks chip 9 first, at step 2; 52 of 52 by the end". So Button Input (0x09) is
-  the first chip a player gets.
-- **Confirmed (same run):** the last lesson day (step 44, `adv/tutorial_m.chs`)
-  unlocks chips 0x06 Control Counter, 0x07 Send Counter, 0x08 Receive Counter,
-  0x1A Assess Counter, 0x28 Counter-Type Reticle and 0x31 Counter and Lock-On. The
-  counter chips really are the last ones taught, as Group 6 guessed. (These six are
-  the lines visible in the owner's screenshot; step 44 may unlock more above them.)
-- **Not extracted yet:** the step for every chip between those two ends. The test's
-  log lines go to stderr, which a plain `| grep` doesn't filter. This keeps only the
-  unlock lines and saves them in the gitignored `orig/` folder:
+To print the list again (log lines hidden, saved in the gitignored `orig/` folder):
 
 ```sh
 build/pc-m32/chexa-story-test -v 2>/dev/null | grep "unlocks chip" > orig/chip-unlocks.txt
 cat orig/chip-unlocks.txt
 ```
 
-Groups 3 to 5 below are ordered by **guess** (simple flow and sensing first, then
-weapons, then movement extras) until that list replaces the guess.
+The test prints chip numbers in decimal; the tables use hex (decimal 30 = 0x1E).
+"Lesson file" is the script file of that story step (`adv/tutorial_X.chs`); no step
+unlocks chips from `tutorial_f`. Within one step the order is the chip number, not
+the order the lesson shows them.
 
-### Group 1: first lesson days, manual control (order confirmed)
+| Story step | Lesson file | Chips unlocked | Do nothing yet |
+|---|---|---|---|
+| 2 | `tutorial_a` | 3 | 0 |
+| 6 | `tutorial_b` | 5 | 0 |
+| 10 | `tutorial_c` | 1 | 0 |
+| 13 | `tutorial_d` | 6 | 1 |
+| 16 | `tutorial_e` | 5 | 0 |
+| 22 | `tutorial_g` | 2 | 0 |
+| 26 | `tutorial_h` | 4 | 2 |
+| 29 | `tutorial_i` | 2 | 0 |
+| 33 | `tutorial_j` | 6 | 2 |
+| 36 | `tutorial_k` | 6 | 2 |
+| 40 | `tutorial_l` | 5 | 4 |
+| 44 | `tutorial_m` | 7 | 7 |
+
+### Step 2: `tutorial_a`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x09 | Button Input | **Handled** | `t_button_input`, from `FUN_08848044`; `battle_manual` test; owner's Windows test |
 | 0x1B | Assign Button (judge) | **Handled** | `t_judge_button_assign`, `FUN_08847e50`, all five modes; `battle_manual` |
-| 0x1C | Assess Analog | **Handled** | `t_judge_analog`, `FUN_0884810c`; `controls_mapping` |
-| 0x1E | Move | **Handled** (walking bodies) | motion scripts and feet, `FUN_08844450`; `battle_circle`, `battle_move_turn`. Speed changes from legs and weight not done (see Parts) |
-| 0x1F | Rotate | **Handled** (walking bodies) | `FUN_088445b0`, the turn queued while walking; `battle_turn`, `battle_move_turn`. The chip's face in the editor is wrong (handoff list) |
-| 0x1D | Halt Action | **Handled** | `do_halt_action`, `FUN_08844278`, all four kinds |
 | 0x23 | Attack | **Handled** (Low, High, Far, Auto) | `do_attack`, `FUN_08844a88`; `battle_attacks`, `battle_chip_attacks`, `battle_lunge`; owner compared with PPSSPP. Known: each attack runs 2-4 frames long (`STATUS.md`) |
 
-### Group 2: program flow (used from the first programs on)
+### Step 6: `tutorial_b`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x01 | NOP | **Handled** | interpreter only |
-| 0x35 | Return | **Handled** | interpreter only; editor places it itself |
 | 0x02 | Halt (wait n/30 s) | **Handled** | `t_halt_start` / `t_halt_finished` |
-| 0x04 | Call Sub-Program | **Handled** | interpreter; only CPUs of class 3 have sub-programs; `pgchip_all_records` |
 | 0x03 | Wait (for an action) | **Partial** | `t_action_finished` ignores which action category the chip names, so it waits for *any* action to finish |
-| 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
+| 0x1D | Halt Action | **Handled** | `do_halt_action`, `FUN_08844278`, all four kinds |
+| 0x1F | Rotate | **Handled** (walking bodies) | `FUN_088445b0`, the turn queued while walking; `battle_turn`, `battle_move_turn`. The chip's face in the editor is wrong (handoff list) |
 
-### Group 3: sensing (guess at order)
-
-| Type | Chip | Status | Evidence |
-|---|---|---|---|
-| 0x0C | Scan for OKE | **Partial** | range shape and distances are the game's; b6/b7 (which OKEs count: enemy, ally, type) ignored, always looks for the nearest enemy |
-| 0x0E | Scan for Projectiles | **Partial** | enemy shots in range; b6/b7 ignored; shots have no height |
-| 0x0D | Scan for Obstacles | **Stand-in** | only the field's edge counts: the battle has no obstacles yet, and rectangles are treated as sectors |
-| 0x0B | Assess Battle Area | **Stand-in** | same as Scan for Obstacles (field edge only) |
-| 0x0F | Status Assessment | **Partial** | HP and heat percentages are the game's (`FUN_088462a4`); fuel always reads 100% |
-| 0x10 | Action Assessment | **Partial** | moving / turning / still read from the motion script; other action numbers (0-16 in the data) mostly answer "no" |
-| 0x12 | Assess Time | **Stand-in** | b4 / b5 meanings guessed |
-| 0x0A | Determine Remaining | **Not done** | `t_zero3`: always "no". Probably ammo or weapons left (guess) |
-| 0x19 | Assess Line of Fire | **Not done** | `t_zero1` |
-
-### Group 4: aiming and weapons (guess at order)
+### Step 10: `tutorial_c`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x2E | Lock-On | **Partial** | `FUN_088464b0`: lock kept until cancelled; b6/b7 (target choice) ignored |
-| 0x32 | Cancel Lock-On | **Handled** | `FUN_088465dc` |
-| 0x26 | Select and Fire | **Partial** | `FUN_08845038`: weapon slot, shot count, lead; b6 split values partly read |
-| 0x27 | Firing Direction | **Partial** | `FUN_088452c8`; the angle conversion is a stand-in; pitch ignored |
+| 0x1E | Move | **Handled** (walking bodies) | motion scripts and feet, `FUN_08844450`; `battle_circle`, `battle_move_turn`. Speed changes from legs and weight not done (see Parts) |
+
+### Step 13: `tutorial_d`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x1C | Assess Analog | **Handled** | `t_judge_analog`, `FUN_0884810c`; `controls_mapping` |
+| 0x21 | Quick Movement | **Handled** (bodies with the scripts) | `FUN_08844940`, script table `0x08bd2568`; stand-in for bodies without them. Not tested on its own |
+| 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
+| 0x24 | Defense | **Partial** | the damage factor while defending is the game's (×0.7, doubled stagger); the guard pose and the b2 kind are not |
+| 0x25 | Special Move | **Stand-in** | does a quick side step (`do_special_move`); the real per-body special moves are not read |
+| 0x33 | Change Camera View | **Not done** | `t_zero2` |
+
+### Step 16: `tutorial_e`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
 | 0x29 | Start Reticle | **Handled** | `FUN_0883be40`, all seven values |
 | 0x2A | Move Reticle | **Partial** | yaw from `FUN_0883c0d4`; pitch ignored (shots have no height) |
 | 0x2B | Shoot Reticle | **Partial** | `FUN_08848288`; spread values not applied as scatter |
+| 0x2E | Lock-On | **Partial** | `FUN_088464b0`: lock kept until cancelled; b6/b7 (target choice) ignored |
+| 0x32 | Cancel Lock-On | **Handled** | `FUN_088465dc` |
+
+### Step 22: `tutorial_g`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x20 | Jump | **Stand-in** | a fixed 0.6 s slide; no height, no jump script (`do_jump`) |
+| 0x2F | Auto-Rotate to Target | **Stand-in** | turns at a fixed 180°/s instead of playing the turn script |
+
+### Step 26: `tutorial_h`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x0A | Determine Remaining | **Not done** | `t_zero3`: always "no". Probably ammo or weapons left (guess) |
+| 0x0C | Scan for OKE | **Partial** | range shape and distances are the game's; b6/b7 (which OKEs count: enemy, ally, type) ignored, always looks for the nearest enemy |
+| 0x0F | Status Assessment | **Partial** | HP and heat percentages are the game's (`FUN_088462a4`); fuel always reads 100% |
+| 0x2D | Activate Option | **Not done** | `t_zero1`. Needs option parts (see Parts) |
+
+### Step 29: `tutorial_i`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x0B | Assess Battle Area | **Stand-in** | same as Scan for Obstacles (field edge only) |
+| 0x0D | Scan for Obstacles | **Stand-in** | only the field's edge counts: the battle has no obstacles yet, and rectangles are treated as sectors |
+
+### Step 33: `tutorial_j`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x0E | Scan for Projectiles | **Partial** | enemy shots in range; b6/b7 ignored; shots have no height |
+| 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
+| 0x26 | Select and Fire | **Partial** | `FUN_08845038`: weapon slot, shot count, lead; b6 split values partly read |
+| 0x27 | Firing Direction | **Partial** | `FUN_088452c8`; the angle conversion is a stand-in; pitch ignored |
+| 0x2C | Set Flying Altitude | **Not done** | `t_zero2`. Needs flying bodies (see Parts) |
+| 0x34 | Alert | **Not done** | `t_zero3` (no sound, no on-screen alert) |
+
+### Step 36: `tutorial_k`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x10 | Action Assessment | **Partial** | moving / turning / still read from the motion script; other action numbers (0-16 in the data) mostly answer "no" |
+| 0x12 | Assess Time | **Stand-in** | b4 / b5 meanings guessed |
 | 0x13 | Assess Target Location | **Partial** | real range test, needs a lock; one enemy at a time |
 | 0x14 | Assess Location From Target | **Partial** | same; b6 ignored |
-| 0x2F | Auto-Rotate to Target | **Stand-in** | turns at a fixed 180°/s instead of playing the turn script |
 | 0x15 | Assess Target Movement | **Not done** | `t_zero1` |
+| 0x19 | Assess Line of Fire | **Not done** | `t_zero1` |
+
+### Step 40: `tutorial_l`
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x04 | Call Sub-Program | **Handled** | interpreter; only CPUs of class 3 have sub-programs; `pgchip_all_records` |
 | 0x16 | Assess Target Code | **Not done** | `t_zero1` |
 | 0x17 | Assess Target Lock-On Alert | **Not done** | `t_zero1` |
 | 0x18 | Assess Target Weapon | **Not done** | `t_zero2` |
 | 0x30 | Change Sight Location | **Not done** | `t_zero1` |
 
-### Group 5: movement extras (guess at order)
-
-| Type | Chip | Status | Evidence |
-|---|---|---|---|
-| 0x21 | Quick Movement | **Handled** (bodies with the scripts) | `FUN_08844940`, script table `0x08bd2568`; stand-in for bodies without them. Not tested on its own |
-| 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
-| 0x20 | Jump | **Stand-in** | a fixed 0.6 s slide; no height, no jump script (`do_jump`) |
-| 0x24 | Defense | **Partial** | the damage factor while defending is the game's (×0.7, doubled stagger); the guard pose and the b2 kind are not |
-| 0x25 | Special Move | **Stand-in** | does a quick side step (`do_special_move`); the real per-body special moves are not read |
-| 0x2C | Set Flying Altitude | **Not done** | `t_zero2`. Needs flying bodies (see Parts) |
-| 0x2D | Activate Option | **Not done** | `t_zero1`. Needs option parts (see Parts) |
-
-### Group 6: counters, team play and extras (counters confirmed last, step 44)
-
-None of these do anything yet. The robot has an 8-counter array (`Oke.counters`) but
-nothing reads or writes it (`docs/battle.md`: "Counters aren't modelled",
-`FUN_08854c1c`).
+### Step 44: `tutorial_m`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x05 | Input Counter | **Not done** | `t_zero2` |
 | 0x06 | Control Counter (set / add) | **Not done** | `t_zero5` |
-| 0x1A | Assess Counter | **Not done** | `t_zero5`: always "no", so programs that branch on counters take one path only |
 | 0x07 | Send Counter (to team-mates) | **Not done** | `t_zero2` |
 | 0x08 | Receive Counter | **Not done** | `t_zero2` |
+| 0x1A | Assess Counter | **Not done** | `t_zero5`: always "no", so programs that branch on counters take one path only |
 | 0x28 | Counter-Type Reticle | **Not done** | `t_zero3` |
 | 0x31 | Counter and Lock-On | **Not done** | `t_zero1` |
-| 0x33 | Change Camera View | **Not done** | `t_zero2` |
-| 0x34 | Alert | **Not done** | `t_zero3` (no sound, no on-screen alert) |
+
+### Return (placed by the editor)
+
+| Type | Chip | Status | Evidence |
+|---|---|---|---|
+| 0x35 | Return | **Handled** | interpreter only; editor places it itself |
+
+### Counters (all in the last lesson file)
+
+The robot has an 8-counter array (`Oke.counters`), but nothing reads or writes it
+(`docs/battle.md`: "Counters aren't modelled", `FUN_08854c1c`). So Assess Counter
+always answers "no", and programs that branch on counters always take the same path.
 
 ### In the chip editor (all chips)
 
@@ -242,7 +282,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 ## What this means for later in the game
 
-- **Programs that use counters** (Group 6) will run differently from the game,
+- **Programs that use counters** (step 44) will run differently from the game,
   because Assess Counter always answers "no". This affects team play between
   team-mates and many arena and late mission opponents.
 - **Flying and hovering OKEs**, as yours or as enemies, will stay on the ground and
@@ -253,9 +293,9 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 ## Suggested order to close the gaps
 
-1. Run the chip unlock command above, and add the same for parts, so this list can be
-   re-ordered by fact instead of guess.
-2. Counters (Group 6, from `FUN_08854c1c` and the slots +0x160 .. +0x198).
+1. Add a parts unlock list to `chexa-story-test`, like the chip one, so the parts
+   can be ordered by fact too.
+2. Counters (the counter chips, from `FUN_08854c1c` and the slots +0x160 .. +0x198).
 3. The target judges (0x15 to 0x18) and Determine Remaining (0x0A).
 4. Map which bodies fly or hover, then flying bodies and Set Flying Altitude.
 5. Options and Activate Option.
