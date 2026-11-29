@@ -85,7 +85,10 @@ build/pc-m32/chexa-battle-test --manual -v                 # the Agrios driven b
 ```
 
 `--mission N` starts mission record N's battle on a new game with the story's preset
-OKEs, skipping the menus; circle on the result screen returns to the title.
+OKEs, skipping the menus; circle on the result screen returns to the title. N is 0 to
+48 (the game's 49 records); anything else is refused with exit code 2 (ctest
+`mission_range`). Before that check, 49 and up read the bytes after the table as a
+battle (the wrong name, stage 0 or 1, "can't read" with garbage).
 
 ### Mission 1 (the OKE Controls lesson battle): what was wrong and what changed
 

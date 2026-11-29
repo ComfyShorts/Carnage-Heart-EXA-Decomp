@@ -177,6 +177,9 @@ add_test(NAME controls_mapping COMMAND chexa-controls-test)
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
 set_tests_properties(list_gamepads PROPERTIES ENVIRONMENT "CHEXA_TEST_VIRTUAL_PAD=1;CHEXA_CONTROLS=${CMAKE_CURRENT_BINARY_DIR}/no-controls.ini"
                      PASS_REGULAR_EXPRESSION "chexa test pad.*east[^\n]*= circle")
+# --mission past the 49 mission records is refused before anything is loaded.
+add_test(NAME mission_range COMMAND chexa-pc --mission 49)
+set_tests_properties(mission_range PROPERTIES PASS_REGULAR_EXPRESSION "--mission: .49. is not a mission number \\(0 to 48\\)")
 add_test(NAME scene_files COMMAND chexa-scene-files-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME story_steps COMMAND chexa-story-test

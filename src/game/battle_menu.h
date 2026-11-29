@@ -72,8 +72,11 @@ const BattleSetup *battle_menu_setup(void);
 /* After the battle: back to the screen it was started from. */
 void battle_menu_resume(void);
 
+/* CBattleMissionDataBase's record count (49 at 0x08c6b110). */
+#define MISSION_COUNT 49
+
 /* For --mission N: the screens' state as Story Mode's, and the battle of mission
- * record N (0-48; 0-37 are the lessons') with team 0. */
+ * record N (0 to MISSION_COUNT - 1; 0-37 are the lessons') with team 0. */
 void battle_menu_direct_mission(int rec);
 
 #endif
