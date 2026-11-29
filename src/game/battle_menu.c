@@ -22,6 +22,7 @@
 #include "scene.h"
 #include "storydb.h"
 #include "oke_menu.h"
+#include "osk.h"
 #include "shop_menu.h"
 #include "team_menu.h"
 #include "ui.h"
@@ -198,6 +199,7 @@ typedef enum {
     SCR_SHOP,       /* the Shop (shop_menu.c) */
     SCR_SCENE,      /* Story Mode: a script hidden on the screen (scene.c) */
     SCR_LESSON,     /* Story Mode: the Lesson card screen (lesson.c) */
+    SCR_SYSTEM,     /* the System Menu (CSystemMngr mode 1) */
 } ScreenId;
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
@@ -205,7 +207,7 @@ enum { TEAM_ENEMY, TEAM_FRIEND };
 static struct {
     ScreenId stack[8];
     int depth;
-    UiMenu mode, select, test, field, arena;
+    UiMenu mode, select, test, field, arena, sys;
     int team_side;          /* Select OKE to Test: 0 Enemy, 1 Friend */
     int team_slot;          /* and the member slot, 0-2 */
     int team[2][SETUP_TEAM_MAX]; /* the registered cards per team, packed, -1 none */
@@ -222,6 +224,7 @@ static struct {
     int ask_kind;           /* what the question is for */
     bool saving;            /* the System Menu's save is running */
     bool picking;           /* the save's file list is open */
+    bool naming;            /* Change Player Name: the keyboard is open */
     SaveFiles files;
     char save_msg[64];
     const char *message;    /* an error in the help window, until the next move */
@@ -268,6 +271,7 @@ static UiMenu *menu_of(ScreenId s)
     case SCR_TEST: return &g.test;
     case SCR_FIELD: return &g.field;
     case SCR_ARENA: return &g.arena;
+    case SCR_SYSTEM: return &g.sys;
     default: return NULL;
     }
 }
@@ -713,7 +717,7 @@ static void open_mission(void)
 
 /* ---- per-screen input ---- */
 
-static void open_save_ask(void);
+static void open_system_menu(void);
 
 static int update_mode(void)
 {
@@ -736,7 +740,7 @@ static int update_mode(void)
             if (play_field(field_of(0x46))) /* the System Menu's lesson script first */
                 g.scene_then_save = true;
             else
-                open_save_ask();
+                open_system_menu();
         } else if (it->id == 2) { /* eTOP_MENU_TYPE 1: CTeamFormationFlow */
             team_menu_open();
             push(SCR_TEAMFORM);
@@ -806,7 +810,7 @@ static int update_select(void)
     return 1;
 }
 
-enum { ASK_TEST, ASK_ARENA, ASK_SAVE, ASK_MISSION };
+enum { ASK_TEST, ASK_ARENA, ASK_TITLE, ASK_MISSION };
 
 static void open_ask(bool arena)
 {
@@ -815,15 +819,99 @@ static void open_ask(bool arena)
     push(SCR_ASK);
 }
 
-/* System Menu (top menu id 5). The game opens CSystemMngr with its own menu (save,
- * load, settings: FUN_088b6cb0); the port asks string 56, "Save your progress?", then
- * opens CSaveMngr's file list (save_files.c): a file to save over or New Data, named
- * on the keyboard. */
-static void open_save_ask(void)
+/* System Menu (top menu id 5): CSystemMngr (src/product/systemmngr.cpp). Its
+ * Initialize (FUN_08ab9e50) builds a CTopMenuWnd at (0, 0x1C) from the nine ids at
+ * 0x08bfe4cc (0-8, FUN_0893b54c); an item shows when its menu limit word 0x67 + id
+ * (CMenuLimitDataBase + 0x19C, FUN_0895e874) isn't 0. Text: design string 0xA7 + id;
+ * help 0xB8 + id. Mode 1's input (FUN_08ab6420) on circle:
+ *   0 Save Game: mode 0x18 (FUN_08ab60bc), CSaveMngr's save list at once (exec 5);
+ *   1: mode 4, 2: mode 5, 3: mode 6, 4: mode 0x13, 5: mode 8 (not ported);
+ *   6 Change Player Name: mode 9 (FUN_08ab5ac4), the keyboard on the name;
+ *   8: mode 2 (FUN_08ab5224), the question design string 0x6A; yes ends the
+ *      System Menu with 8 (FUN_08ab6908), which its caller takes as back to the title.
+ * Cross leaves the System Menu (result 9). */
+#define SYS_ITEMS 9
+#define SYS_LIMIT LIMIT_SYSTEM
+#define STR_ENTER_PLAYER_NAME 0x00437B1Cu /* "Enter Player Name" (0x08c3bb1c) */
+
+static void build_system_menu(void)
 {
-    g.ask_kind = ASK_SAVE;
-    ui_ask_open(&g.ask, s_mode(56), design_string(5, 1), s_test(32), 0);
-    push(SCR_ASK);
+    top_menu(&g.sys, 0);
+    for (int id = 0; id < SYS_ITEMS; id++) {
+        int state = savedata_menu_limit(SYS_LIMIT + id);
+        if (!state)
+            continue;
+        UiMenuItem *it = ui_menu_add(&g.sys, design_string(0xA7 + id, 1), id, 0xB8 + id, PART_BF_MENB4, PART_BF_MENL4);
+        if (it)
+            it->is_new = state == 2;
+    }
+}
+
+static void open_system_menu(void)
+{
+    build_system_menu();
+    if (g.sys.count == 0) {
+        SDL_Log("[battle-menu] System Menu: every item's menu limit (words 0x67-0x6F) is off");
+        g.message = s_mode(0x16);
+        return;
+    }
+    push(SCR_SYSTEM);
+    ui_menu_open(&g.sys);
+}
+
+static int update_system(void)
+{
+    UiMenu *m = &g.sys;
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        UiMenuItem *it = &m->item[m->cursor];
+        if (it->is_new) { /* seen */
+            if (savedata_menu_limit(SYS_LIMIT + it->id) == 2)
+                savedata_set_menu_limit(SYS_LIMIT + it->id, 1);
+            it->is_new = false;
+        }
+        switch (it->id) {
+        case 0: /* Save Game: the file list, a file to save over or New Data */
+            save_files_open(&g.files, g.story ? SAVE_STORY : SAVE_BATTLE, true);
+            g.picking = true;
+            break;
+        case 6: { /* Change Player Name */
+            char name[PLAYER_NAME_INPUT + 1];
+            savedata_player_name(name, sizeof name);
+            osk_open(gamedata_string(STR_ENTER_PLAYER_NAME), name, PLAYER_NAME_INPUT);
+            g.naming = true;
+            break;
+        }
+        case 8:
+            g.ask_kind = ASK_TITLE;
+            ui_ask_open(&g.ask, design_string(0x6A, 1), design_string(5, 1), s_test(32), 1);
+            push(SCR_ASK);
+            break;
+        default:
+            SDL_Log("[battle-menu] System Menu: \"%s\" isn't ported", it->text ? it->text : "?");
+            g.message = it->text;
+            break;
+        }
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+        ui_menu_open(&g.mode);
+    }
+    return 1;
+}
+
+/* FUN_08ab7258: on OK the name goes in (and to the player's team cards); either way
+ * back to the System Menu. */
+static void update_naming(void)
+{
+    int r = osk_update();
+    if (r == OSK_RUNNING)
+        return;
+    g.naming = false;
+    if (r == OSK_OK) {
+        savedata_set_player_name(osk_text(), true);
+        SDL_Log("[battle-menu] player name \"%s\"", osk_text());
+    }
 }
 
 static void update_save(void)
@@ -1169,9 +1257,9 @@ static int update_ask(float dt)
         build_mission_battle();
         return 2;
     }
-    if (g.ask_kind == ASK_SAVE) { /* CSaveMngr's list: a file to save over, or New Data */
-        save_files_open(&g.files, g.story ? SAVE_STORY : SAVE_BATTLE, true);
-        g.picking = true;
+    if (g.ask_kind == ASK_TITLE) { /* the System Menu's item 8 */
+        SDL_Log("[battle-menu] System Menu: back to the title");
+        g.back_to_title = true;
         return 1;
     }
     if (g.ask_kind == ASK_ARENA)
@@ -1185,6 +1273,10 @@ int battle_menu_update(float dt)
 {
     if (g.saving) {
         update_save();
+        return 1;
+    }
+    if (g.naming) {
+        update_naming();
         return 1;
     }
     if (g.picking) {
@@ -1235,6 +1327,7 @@ int battle_menu_update(float dt)
     case SCR_ARENA: r = update_arena(); break;
     case SCR_OPPONENTS: r = update_opponents(); break;
     case SCR_ASK: r = update_ask(dt); break;
+    case SCR_SYSTEM: r = update_system(); break;
     case SCR_TEAMS: r = update_teams(); break;
     case SCR_TEAMFORM:
         if (!team_menu_update(dt)) {
@@ -1275,7 +1368,7 @@ int battle_menu_update(float dt)
             }
             if (g.scene_then_save) {
                 g.scene_then_save = false;
-                open_save_ask();
+                open_system_menu();
             }
         }
         break;
@@ -1332,6 +1425,7 @@ static const char *help_text(void)
     case SCR_STAGES: return s_test(68);
     case SCR_OPPONENTS: return s_arena(45);
     case SCR_TEAMS: return team_string(0x41);
+    case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
     case SCR_SCENE: return NULL;
     case SCR_LESSON: return NULL;
     default: return NULL;
@@ -1498,6 +1592,10 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_ASK:
         ui_ask_draw(&g.ask);
         break;
+    case SCR_SYSTEM:
+        draw_title(PART_BF_TTL0, s_mode(5 + 4));
+        ui_menu_draw(&g.sys);
+        break;
     case SCR_TEAMS:
         draw_list_window(130, 30, 170, TEAM_ROWS, g.team_scroll, SAVE_TEAMS, g.team_cursor, team_label, s_arena(4), NULL);
         break;
@@ -1547,11 +1645,13 @@ void battle_menu_draw(void)
     int from = 0;
     for (int i = 0; i < g.depth; i++)
         if (g.stack[i] == SCR_MODE || g.stack[i] == SCR_SELECT || g.stack[i] == SCR_TEST ||
-            g.stack[i] == SCR_ARENA)
+            g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);
-    if (g.picking)
+    if (g.naming)
+        osk_draw(); /* over everything, as the system keyboard is */
+    else if (g.picking)
         save_files_draw(&g.files);
     else if (top() != SCR_SCENE) /* the scene draws its own guide */
         ui_help_draw(help_text());
