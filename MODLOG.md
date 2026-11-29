@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-28: story-save-mission, part 2 (Battle lists items by their menu words)
 
 - **Date:** 2026-11-28
-- **Branch and commit:** `story-save-mission` (commit after `d7bffd7`; not merged)
+- **Branch and commit:** `story-save-mission` `1786d17` (not merged)
 - **What changed:**
   - The Battle screen lists an item only when its menu word (0x35 + item) is on, as
     the game's `setupTopMenu` (`FUN_088838f8`) does. A word at 2 shows the "new" mark,
