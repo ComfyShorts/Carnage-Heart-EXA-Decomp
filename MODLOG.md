@@ -41,6 +41,10 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   then on the weight at the top right, then on the specs strip at the bottom.
 - **Docs updated:** `docs/DESIGN.md` (plan), `docs/screens.md` (the parts lists row),
   `STATUS.md`.
+- **Fix after the owner's first run:** `chexa-oke-parts-test` failed to start on WSL
+  ("libavcodec.so.62: cannot open shared object file"): the test now uses `scene.c`,
+  which links the music code, and the test wasn't in CMakeLists.txt's list of programs
+  that get the `.deps` library path (RPATH). Added it there.
 - **Known gaps:** the box (312, 22, 68, 38) ("the weight turns yellow") still points at
   nothing: not understood. Other screens whose layout is "the port's" (the Hardware
   menu, Select OKE Card, Team Formation) may have the same problem in their lessons.
