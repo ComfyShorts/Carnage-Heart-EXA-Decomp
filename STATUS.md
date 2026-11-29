@@ -1,5 +1,21 @@
 # Status
 
+## Spinning part window on the parts lists: on a branch, not merged
+
+Branch `claude/project-thread-klb1pg`. OKE Configuration's parts lists show the game's
+turning part window at the top right (`src/game/part_view.c`), and `gmo.c` now draws
+every part a bone lists (18 part models drew half). Details in `MODLOG.md` and
+`docs/DESIGN.md`, "the spinning part window".
+
+- Tested in the cloud with the disc: new `part_view` test passes (15 of 15; with the
+  `gmo.c` fix taken out it fails); `ctest`: everything else passes or skips except
+  `io_disc`, `story_steps` and `music_decode`, which fail the same way on main there
+  (the cloud copy has no `voice.dat`, sound or movie folders). Screenshots of the CPU,
+  weapon, additional armour and body lists. No sky or distant battle model has a bone
+  with two parts, so battles draw the same.
+- **Not tested**: Windows; side by side with PPSSPP (turn direction, the Body list).
+- Looks off: the window's inside is see-through, PPSSPP's is dark grey with stripes.
+
 ## Lesson highlight boxes on the parts lists: on a branch, not merged
 
 Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orange box in the lessons was right; the

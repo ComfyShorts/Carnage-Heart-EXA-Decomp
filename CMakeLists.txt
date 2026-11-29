@@ -109,6 +109,9 @@ target_link_libraries(chexa-oke-parts-test PRIVATE chexa_core)
 add_executable(chexa-oke-view-test tests/oke_view_test.c)
 chexa_target_setup(chexa-oke-view-test)
 target_link_libraries(chexa-oke-view-test PRIVATE chexa_core)
+add_executable(chexa-part-view-test tests/part_view_test.c)
+chexa_target_setup(chexa-part-view-test)
+target_link_libraries(chexa-part-view-test PRIVATE chexa_core)
 
 add_executable(chexa-chip-face-test tests/chip_face_test.c)
 chexa_target_setup(chexa-chip-face-test)
@@ -174,6 +177,8 @@ add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME part_view COMMAND chexa-part-view-test -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
@@ -219,7 +224,7 @@ add_test(NAME map_view COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --sk
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
 set_tests_properties(map_view PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 14: 33x33 grid.*the game called sceKernelExitGame")
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not

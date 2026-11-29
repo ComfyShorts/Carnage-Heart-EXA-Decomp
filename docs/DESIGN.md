@@ -360,12 +360,52 @@ additional armour `FUN_088dd440`, weapon `FUN_088dd7fc`, option `FUN_088dd534`.
    lessons lands on a window of the layout (edges within 4 px) or on a cell's label and
    number. The old layout fails it.
 
-**Left out / guesses** (listed again in `docs/screens.md`): the viewer window (the port
-keeps its full-screen OKE behind the menus), the equipment icon before the name, the
+**Left out / guesses** (listed again in `docs/screens.md`): the viewer window (since
+ported, see "the spinning part window" below), the equipment icon before the name, the
 ammo window (mode +0x294), the game's number pictures (text instead), the scroll bar's
 look. The box (312, 22, 68, 38) of the Armor Thickness lesson ("the weight turns
 yellow") isn't on the parts screen: the script shows a slide then ("Armor Overview",
 seen on the owner's Windows run), and the box sits on the slide's weight number.
+
+## Plan: the spinning part window on the parts lists (branch `claude/project-thread-klb1pg`)
+
+**Problem.** On OKE Configuration's parts lists PPSSPP shows a small window at the top
+right where the part under the cursor turns slowly (the owner's screenshot: a CPU).
+The port left it out (see "Left out" above).
+
+**What the game does.** The window is `CEquipmentViewerWnd` (CHardDesignMngr `+0x1350`):
+
+| What | Game code | Value |
+|---|---|---|
+| Window | create `FUN_088de520`, frame `FUN_088de444` | (0x1E0 - 0x80, 0x23), 0x80 x 0x80 (`FUN_088de5ec`); frame of five pictures, parts 0xD4-0xD8 |
+| Which model | SetMode `FUN_088de8e0(kind, id, kind2, id2)`, index `FUN_088dea48` | kind 1 body, 2 CPU, 3 armour, 4 additional armour, 5 weapon, 6 option (callers `FUN_088f3af4`, `FUN_088f3c48`, `FUN_088f3de0`, `FUN_088f45c4`, `FUN_088f4a28`). Index into the 0x60 model names at `0x08c7d3c0` (`parts/hard/gmo/...`): armour id, CPU id + 0xC, additional armour id + 0x13, option id + 0x1A, weapon id + 0x24; id 0 of the last three shows nothing |
+| Second model | the same | additional armour (kind 4) also draws the card's armour thickness model (hardware `+0x280`, `FUN_089ed414`) |
+| The 3D view | `FUN_088fa2c4` / `FUN_088fa634` (the viewer at `+0xD0`) | viewport at the window + 4, 0x78 x 0x78; CCamera's default 30-degree field; camera 24 back (`-0x3e400000` = -24.0 in the camera matrix) |
+| The spin | `FUN_088fa634` | the model matrix: turned 0.47 rad round x (`0x3ef0a3d7`), then by the angle round y; each draw the angle loses the frame's time (`FUN_088deac8` passes it on), wrapping at +-pi. So about 1 rad a second, one turn in 6.3 s |
+| Bodies | `FUN_088de5fc`: a design viewer (as `DAT_08c7a860`) in mode 4 | the body under the cursor; pitch -0.4 (`0xbecccccd`), yaw +0.018 each update (`FUN_088fd20c` mode 4), starting from the default framing's (`FUN_088fde78` mode 2); distance = the body's 0x08c7ebb0 word / the third float of `0x08c7e9f0` (3 a body), the look-at height + its second float (`FUN_088fd7f0`); the view at (0x165, 0x28) 0x73 x 0x76 (`FUN_088fb530` modes 4 / 5, x plus the window's slide `+0x1ab64`) |
+
+**Found on the way.** A GMO bone can draw several parts (one 0x804E record each).
+`gmo.c` kept only the last, so the part models drew half (hcpu04: only the green ring).
+
+**Steps.**
+1. `gmo.c`: a bone draws every part it lists.
+2. New `src/game/part_view.c`: the model index, loading (kept while the index stays),
+   the spin, drawing in the window's viewport; bodies through `okemodel`.
+3. `oke_menu.c`: set the model when the cursor moves, update the spin, draw the frame
+   (parts 0xD4-0xD8) and the model on the parts lists.
+4. Test `part_view` (needs the disc): the index table against the game's mapping, every
+   index loads a model with parts, the spin after a second. Screenshots in the cloud.
+
+**Guesses** (to check against PPSSPP): which way the angle turns the model (the VFPU
+rotation sign, as for the OKE view); the order of the two turns; the body's eye (the
+export loses the VFPU turn of the offset (0, second float, distance), the port turns it
+as `oke_view.c` does) and so how close the body looks (with these numbers it is a
+close-up that overflows the window, clipped to it); the body's colours (the card's);
+the yaw restarting at 0.45 on each body; no lighting (the game sets a light,
+`FUN_08b0f17c`, not ported); the window's inside (PPSSPP shows it dark grey with
+stripes; the port's five-piece frame leaves it see-through, the same open question as
+the other five-piece windows). Wrapping below -pi is as decompiled (`pi - (a + pi)`,
+which flips the sign; the turn jumps by under 0.05 rad), probably a decompiler slip.
 
 ## Tests
 

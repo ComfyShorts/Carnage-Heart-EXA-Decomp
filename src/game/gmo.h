@@ -43,6 +43,8 @@ int gmo_find_part(const Gmo *g, const char *name);
 
 /* Bounding box of the whole model, model units: min xyz then max xyz. */
 void gmo_bounds(const Gmo *g, float out[6]);
+/* For tests: how many parts bone `bone` draws (its 0x804E records). */
+int gmo_bone_draws(const Gmo *g, int bone);
 
 /* Draws the whole model through its bone hierarchy, or (models without bones) every
  * part, with the current libgum model matrix as the root. */
