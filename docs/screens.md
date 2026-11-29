@@ -108,8 +108,8 @@ over to the scene `FUN_0882fba4` (mode 4 of `FUN_088d3d80`), which runs
 | Screen | Game | Real | Stand-in |
 |---|---|---|---|
 | Phase 9 question | `FUN_088d4c84` / `FUN_088d5eb8` | Text (design string 0x11, "Yes" 5), circle on Yes goes on, No or cross stays; skipped when the system data's `+0x74` (`FUN_0889c400`, Story Mode completed) is set | Dialog layout; "No" comes from `CBattleTestString` 32 (the dialog class `FUN_088c0ba0` isn't in the export) |
-| Phase 7 player name | `FUN_088d497c` / `FUN_088d5a70` (sceUtility OSK) | | Skipped: no on-screen keyboard; the name isn't taken |
-| Battle Mode top menu | `CBattleModeMngr::Initialize` `FUN_08838aa0`, help `FUN_088387a4` | Items from `0x08c76be0` (1-5), buttons `bf_scmb2-6` / `bf_scml2-6` (parts 0x87 + id, 0x8D + id), text id + 4 and help cursor + 0x10 from the table at `0x08c7a6b0`, menu at (-8, 48), 32 px pitch | Battle opens its flow. System Menu saves: the game opens `CSystemMngr` with its own menu (save, load, settings; `FUN_088b6cb0`), the port asks string 56 ("Save your progress?") and writes the Battle Data through `CSaveMngr`'s save path, to the file it was loaded from or `NEWDATA.CHE`. OKE Configuration, Team Formation and Shop open their screens (below). The picture on the right (`bf_ttl(id+1)_pic`) and its place are the port's reading; the 3D scene behind the menus isn't drawn (`bf_back` instead). The game's "back to the title?" question on cross isn't ported |
+| Phase 7 player name | `FUN_088d497c` / `FUN_088d5a70` (sceUtility OSK) | A new Battle Mode game (after phase 9's Yes, or straight away once Story Mode is completed): the keyboard titled "Input Player name" (`0x08be78d0`) on "Player" (`0x08be78c8`), up to 12 characters. OK keeps the name and opens Battle Mode; the new game's Battle Mode block gets it (`startup.c` after `savedata_battle_mode_new`, the game's strcpy into `+0x860F0`). Cancel goes back to the mode menu | The keyboard is the port's stand-in (see "On-screen keyboard"); the game's phase 7 background isn't drawn (the title stays) |
+| Battle Mode top menu | `CBattleModeMngr::Initialize` `FUN_08838aa0`, help `FUN_088387a4` | Items from `0x08c76be0` (1-5), buttons `bf_scmb2-6` / `bf_scml2-6` (parts 0x87 + id, 0x8D + id), text id + 4 and help cursor + 0x10 from the table at `0x08c7a6b0`, menu at (-8, 48), 32 px pitch | Battle opens its flow. System Menu opens `CSystemMngr`'s menu (see "System Menu" below). OKE Configuration, Team Formation and Shop open their screens (below). The picture on the right (`bf_ttl(id+1)_pic`) and its place are the port's reading; the 3D scene behind the menus isn't drawn (`bf_back` instead). The game's "back to the title?" question on cross isn't ported |
 | Story Mode's briefing hub | `CBriefingMngr` `FUN_088926d0` / `FUN_08892c1c`, menu `FUN_08894664` | The same screens with the hub's six items (Lesson first) and Mission under Battle; see docs/story.md, "The briefing hub and mission battles" | See docs/story.md |
 | Story Mode's Lesson card screen | `CLectureMngr` Initialize `FUN_08936d50`, input `FUN_0893834c`, draw `FUN_08938d80`; cards `CLectureCredit` (`0x08c80f00`), `CLectureCard::Draw` `FUN_08933a90` | The listed lesson cards two to a row on the right (`lc_wnd_b` / `lc_wnd_l`, title, lesson icon and its done / not done label), the cursor `lc_cur`, the rows sliding, help 0x18, Stop Lesson (square) while a lesson is taken, the start / start over / stop questions; a card's first script plays on the screen. See docs/story.md, "Lessons" | The cards' 3D drum is drawn flat (the five near rows); the question box is the port's |
 | Story Mode's hidden scripts on the screens | `CEventScriptField` Seek in each screen's start (`FUN_08ac27cc` and the screens' own, menus 0x1E-0x5A) | Played over the screen as it opens: System Menu, Battle, Test Program, Battle Arena, Mission, Shop, OKE Configuration and its card select, hardware lists, software, chip settings (by chip id), customize, emblems and notes, Team Formation's top menu, team cards and members | The replay camera and the sample programs (screens the port doesn't reach) |
@@ -255,6 +255,28 @@ with its unit), `chipparam_5_placed.png` (placed on Confirm, reopened),
 (Assign Button), `chipparam_9_warn.png` (0x18E), `chipparam_10_value.png` (mode 0x15).
 There is no screenshot of the real game to compare with, so
 the layout is the port's.
+
+#### System Menu
+
+`CSystemMngr` (`src/product/systemmngr.cpp`), opened by the top menu's System Menu in
+Battle Mode and on the Story Mode hub (after the hub's hidden script for menu 0x46).
+Code: `battle_menu.c` (`SCR_SYSTEM`).
+
+| Part | Game | Ported | Not ported / port's |
+|---|---|---|---|
+| The menu | Initialize `FUN_08ab9e50`; items `FUN_0893b54c` (ids 0-8 from `0x08bfe4cc`); input `FUN_08ab6420` (mode 1) | A CTopMenuWnd at (0, 0x1C). An item shows when its menu limit word 0x67 + id (`CMenuLimitDataBase + 0x19C`, `FUN_0895e874`) isn't 0, with the new mark at 2. Text design string 0xA7 + id, help 0xB8 + id. Cross goes back to the top menu | The title band's colour (bf_ttl0) and title text (the top menu's "System Menu") are the port's |
+| 0 Save Game | mode 0x18 `FUN_08ab60bc`: `CSaveMngr` exec 5 | The file list at once (no question): a file to save over or New Data with the save-name keyboard (see "Save data") | |
+| 6 Change Player Name | mode 9 `FUN_08ab5ac4`, its end `FUN_08ab7258` | The keyboard titled "Enter Player Name" (`0x08c3bb1c`) on the name, up to 12 characters. OK copies it into the Battle Mode block (`+0x860F0`) and into the owner's name (`+0x269`) of every team card of the player's (status 1); either way back to the menu | The keyboard is the port's stand-in |
+| 8 Title Screen | mode 2 `FUN_08ab5224` (question design string 0x6A), `FUN_08ab6908` | Yes ends the System Menu and goes back to the title (Battle Mode and Story Mode) | The cursor starts on No (the game's start isn't read) |
+| 1 Load Game, 2 Sound Levels, 3 Customize Music, 4 Replay, 5 Backlight, 7 Installed Data | modes 4, 5, 6, 0x13, 8 | | Not ported: the item's name in the help line and a log line |
+
+Which items show comes from the save: a new Battle Mode game switches words 0x67-0x6F
+on except 0x6A (Customize Music) and 0x6E (Installed Data, `FUN_0895de04`), so
+Change Player Name is there. A new Story Mode game starts with only Load Game (word
+0x68 = 2, `FUN_0895ddd4`); the story scripts switch the others on (the menu-limit variables, `var_limit` in `scene.c`). On
+the owner's Story Data `AA.CHE` (day 1) the menu has Save Game, Load Game, Sound Levels,
+Backlight, Installed Data and Title Screen: no Change Player Name, as its word is 0
+there. Whether PPSSPP shows the same at that point is **not checked**.
 
 #### On-screen keyboard
 
@@ -424,7 +446,7 @@ The sequences are `CSaveMngr`'s (`UpdateUT` `FUN_08a65b54`, result tables at
   them. New Data opens the keyboard on "NEWDATA" (`FUN_08a62160`: "Enter data name.",
   8 characters); a file chosen to save over asks first (`FUN_08a62cac` 0xD). The
   name rule is the game's help line (`0x08c3adc4`): A-Z and 0-9, not starting with
-  ICON, PIC or SND. Continue, Battle Mode's System Menu save and the Story saves use
+  ICON, PIC or SND. Continue, the System Menu's Save Game and the Story saves use
   it; `chexa-savedata-test` saves five named files, lists them all with New Data
   after them, and loads one back.
 - **Load** (state 0x2B): READSECURE of the file, then as the load in `0x088b7590`:
@@ -679,10 +701,11 @@ the pad (arrows, Z = circle, X = cross by default): see `docs/controls.md`, or r
 
 - The ending movie (`movie/ending.pmf`, the same player with skip mode 0) once Story
   Mode's end is ported; the player's overlay picture (`FUN_08b1bffc`).
-- `CSystemMngr`'s own menus (the kinds of save, settings) and `CSaveMngr`'s message
-  dialogs (the file list and the save-name keyboard are in, see "Save data").
-- The phases after the menus: 0xC (new story game), 7 (the player-name keyboard),
-  6 for network play, 10 (attract after 65 s idle).
+- The System Menu's Load Game, sound, music, replay, backlight and installed-data
+  items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
+  and Title Screen are in, see "System Menu").
+- The phases after the menus: 0xC (new story game), 6 for network play, 10 (attract
+  after 65 s idle). Phase 7 (the player-name keyboard) is in.
 - Shift-JIS text is drawn (see "Two-byte text"); the game's wrapping of long help lines.
 - OKE Configuration: Software Setup's range editor 3D view and number pad, drag / pull, the test program, Snapshot and the note templates.
 - Voices and the ATRAC3plus effects (the decoder is in, their players aren't); the BGM

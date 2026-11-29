@@ -280,7 +280,7 @@ Ported in `src/game/story.c` (the flow), `src/game/storydb.c` (the step list) an
 | Mission | The briefing hidden on menu 0x34 plays over the menu with the scene player (`adv/missionNN.chs`), once; then the 16 team cards; then "Start battle?" | The game's mission screen (`CBattleMissionMngr`: its own team window at (0xBE, 0x10) and layout) is the port's team list |
 | The mission battle | `buildBattle` from the record of `0x08c6b110`: stage `+0`, enemy count `+8`, designs `+0xC + 0x40 n` (`preset/mission/oke_mNN_n.bin`), spots `+0xCC + 4 n`, time limit `+0x114`; the chosen team on its spots; the battle and chip interpreter Battle Mode runs | The robots' side of the battle is Battle Mode's stand-in simulation (battle.md) |
 | After the battle | A win on a mission's stage (0x40-0x4A) on a step that isn't a lesson's ends the hub, and the story goes on; a loss or draw goes back to the Battle menu | |
-| System Menu | Its hidden script (menu 0x46) plays first; saves Story Data (to the file loaded, else `NEWDATA.CHE`) | As in Battle Mode: the port's question in place of `CSystemMngr`'s menu |
+| System Menu | Its hidden script (menu 0x46) plays first; then `CSystemMngr`'s menu, the items the story's menu limits switch on (see screens.md "System Menu"): Save Game (the file list), Change Player Name, Title Screen | Load Game, Sound Levels, Backlight, Installed Data and the others |
 | Lesson | The Lesson card screen (part 5) | |
 
 `--story-step N` also runs the scenes and lesson days before step N for their

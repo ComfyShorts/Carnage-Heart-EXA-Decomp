@@ -25,6 +25,7 @@
 #include "render.h"
 #include "savedata.h"
 #include "save_files.h"
+#include "osk.h"
 #include "ui.h"
 
 #define MENU_TWEEN_TIME UI_TWEEN_TIME
@@ -295,6 +296,9 @@ typedef struct EntranceMngr {
     int load_kind;      /* SAVE_STORY / SAVE_BATTLE, chosen in the kind menu */
     const char *load_msg;
     bool loaded;        /* the entrance ended on a loaded Story Data / Battle Data save */
+    bool naming;        /* phase 7: the player-name keyboard is open */
+    bool named;         /* and ended with OK: player_name holds the name */
+    char player_name[PLAYER_NAME_INPUT + 1];
 } EntranceMngr;
 
 static EntranceMngr g_mngr;
@@ -488,9 +492,43 @@ static const char *k_no(void)
     return p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
 }
 
+#define STR_PLAYER 0x003E38C8u            /* "Player" (0x08be78c8) */
+#define STR_INPUT_PLAYER_NAME 0x003E38D0u /* "Input Player name" (0x08be78d0) */
+
+/* Phase 7 (FUN_088d497c): the keyboard on "Player", up to 12 characters. */
+static void open_name_entry(EntranceMngr *m)
+{
+    osk_open(gamedata_string(STR_INPUT_PLAYER_NAME), gamedata_string(STR_PLAYER), PLAYER_NAME_INPUT);
+    m->naming = true;
+    m->mode_menu.active = false;
+}
+
+/* FUN_088d5a70: OK keeps the name, sets game mode 2 and fades out (phase 0xB); cancel
+ * plays sound 0xB and goes back to the mode menu (phase 2). */
+static void update_name_entry(EntranceMngr *m)
+{
+    int r = osk_update();
+    if (r == OSK_RUNNING)
+        return;
+    m->naming = false;
+    if (r == OSK_OK) {
+        snprintf(m->player_name, sizeof m->player_name, "%s", osk_text());
+        m->named = true;
+        SDL_Log("[entrance] Battle Mode: player name \"%s\"; opening Battle Mode", m->player_name);
+        m->done = true;
+    } else {
+        sound_se(SE_CANCEL, 1.0f);
+        m->mode_menu.active = true;
+    }
+}
+
 /* FUN_088d5510 */
 static void phase_mode_menu(EntranceMngr *m)
 {
+    if (m->naming) {
+        update_name_entry(m);
+        return;
+    }
     if (m->closing_mode) {
         if (menu_anim_done(&m->mode_menu))
             mngr_pop_phase(m);
@@ -500,14 +538,10 @@ static void phase_mode_menu(EntranceMngr *m)
         /* Phase 9 (FUN_088d5eb8): circle on Yes goes on to phase 7, the player-name
          * keyboard (sceUtility OSK); No or cross stays on the mode menu. */
         int r = ui_ask_update(&m->ask, 1.0f / 60.0f);
-        if (r == 1) {
-            /* Phase 7 (FUN_088d5a70) saves the name, sets game mode 2 and fades out
-             * (phase 0xB). There's no on-screen keyboard here: the name isn't taken. */
-            SDL_Log("[entrance] Battle Mode: player-name entry (OSK) skipped; opening Battle Mode");
-            m->done = true;
-        }
-        if (r >= 0)
+        if (r == 0)
             m->mode_menu.active = true;
+        else if (r == 1)
+            open_name_entry(m);
         return;
     }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
@@ -516,8 +550,8 @@ static void phase_mode_menu(EntranceMngr *m)
         if (m->selection == 1 && savedata_story_completed()) {
             /* FUN_0889c400: the system data's +0x74, Story Mode completed. Then
              * there's no question: straight to phase 7. */
-            SDL_Log("[entrance] Battle Mode: Story Mode completed, no question; player-name entry (OSK) skipped");
-            m->done = true;
+            SDL_Log("[entrance] Battle Mode: Story Mode completed, no question");
+            open_name_entry(m);
             return;
         }
         if (m->selection == 1) {
@@ -614,6 +648,8 @@ static void mngr_draw(void *ctx)
     for (int i = 0; i < m->stack.count; i++)
         wnd_draw(m->stack.e[i].wnd);
     ui_ask_draw(&m->ask);
+    if (m->naming)
+        osk_draw(); /* over everything, as the system keyboard is */
     if (phase == PHASE_LOAD && m->load_state != 3) {
         save_files_draw(&m->load_files);
         if (m->load_msg)
@@ -656,6 +692,11 @@ int entrance_selection(void)
 bool entrance_loaded(void)
 {
     return g_mngr.loaded;
+}
+
+const char *entrance_player_name(void)
+{
+    return g_mngr.named ? g_mngr.player_name : NULL;
 }
 
 int entrance_update(float dt)

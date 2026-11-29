@@ -105,6 +105,25 @@ int main(int argc, char **argv)
     savedata_team_set_member(2, 1, 0, 0);
     CHECK(savedata_team_status(2) == 1 && savedata_team_count(2) == 2, "team 3 made with two members");
     CHECK(savedata_team_member(2, 2) == -1 && savedata_team_spot(2, 2) == -1, "its third slot is empty");
+    /* The player's name: the System Menu's Change Player Name also renames the owner
+     * of the player's teams (FUN_08ab7258); a new Battle Mode game's only the block
+     * (FUN_088d5a70). At most 12 characters, as the keyboard takes. */
+    {
+        char got[PLAYER_NAME_INPUT + 1];
+        savedata_player_name(got, sizeof got);
+        CHECK(!strcmp(got, "PLAYER"), "the player's name is read from the Battle Mode block (\"%s\")", got);
+        uint8_t *team = (uint8_t *)g_save.db.team[2];
+        savedata_set_player_name("NEWNAME", false);
+        CHECK(!strcmp((char *)g_save.battle, "NEWNAME") && !strcmp((char *)team + 0x269, "Owner"),
+              "a new game's name leaves the teams' owner alone");
+        savedata_set_player_name("RENAMED", true);
+        CHECK(!strcmp((char *)g_save.battle, "RENAMED") && !strcmp((char *)team + 0x269, "RENAMED"),
+              "Change Player Name renames the owner of the player's team");
+        savedata_set_player_name("ABCDEFGHIJKLMNOP", true);
+        savedata_player_name(got, sizeof got);
+        CHECK(!strcmp(got, "ABCDEFGHIJKL"), "names are cut to 12 characters (\"%s\")", got);
+        memcpy(g_save.battle, "PLAYER\0", 7);
+    }
     savedata_save_start(SAVE_BATTLE, "UNIT.CHE");
     CHECK(savedata_run(savedata_io_update) == 0, "save UNIT.CHE (new: MAKEDATA)");
     snprintf(path, sizeof path, "%s/ULJM05698B/UNIT.CHE", root);
