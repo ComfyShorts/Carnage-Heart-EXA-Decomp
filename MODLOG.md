@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-29: battle camera modes (Active, Tracking, Manual)
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (PR #4, not merged)
+- **Branch and commit:** `claude/project-thread-qmst2f`, `df19e12` (PR #4, not merged)
 - **What changed:**
   - The battle menu's **Camera Mode** now changes the camera:
     - **Active:** TV-style cuts every 3 s between six kinds of shot (orbit, behind,
