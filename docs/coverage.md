@@ -233,6 +233,7 @@ chip in a small battle. None of it has been compared with PPSSPP yet.
 |---|---|---|
 | Placing, wiring and setting every chip | **Handled** | `src/game/pgchip_edit.c`; `chip_edit_roundtrip` |
 | Story Mode offers only unlocked chips | **Handled** | `story_steps`; `--unlock-all` opens them all |
+| `--unlock-all` offers every part (port's flag, not the game's) | **Handled** | `oke_parts`: a Story save's lists match Battle Mode's plus bodies 14 and 33; the save isn't changed |
 | Chip faces (pictures) | **Partial** | `chip_faces` test; Rotate and Quick Rotation faces wrong, small extras on red chips missing (handoff list) |
 | Greyed chips that don't fit the hardware | **Not done** | handoff list |
 | Range editor's 3D view, number pad, drag / pull, macros, sample programs | **Not done** | `docs/battle.md` "Missing", `docs/screens.md` |

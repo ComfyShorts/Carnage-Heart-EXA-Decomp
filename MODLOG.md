@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: --unlock-all offers every part too
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `unlock-all-parts` (not merged). Branched
+  from `mission-range-check` (`f867ec5`), so it carries the `--mission` fix.
+- **What changed:** with `--unlock-all`, OKE Configuration's parts lists (bodies, CPUs,
+  armour, additional armour, weapons, options) offer every part, in Story Mode and
+  Battle Mode, as the chip editor already offered every chip. One line in `owned()`
+  (`src/game/oke_parts.c`). The save isn't changed: without the flag nothing differs.
+- **Why:** the owner asked for it, to test parts in Story Mode without playing to them.
+- **Real or guess or not tested:**
+  - The flag is the port's, not the game's (a testing aid).
+  - Tested on WSL: `oke_parts` new check: a new Story save with the flag lists 153
+    parts, the same as a new Battle Mode save (151) plus bodies 14 Hades and 33
+    Nidhogg; without the flag the Story save lists 1. With `owned()` reverted the
+    check fails (checked). `ctest --test-dir build/pc-m32` 32 of 32 pass. The Windows
+    build compiles.
+  - Not tested: the screens in the running game (OKE Configuration with the flag), and
+    Windows.
+- **How to test:** `ctest --test-dir build/pc-m32 -R oke_parts` passes;
+  `build/pc-m32/chexa-oke-parts-test -v | grep unlock` prints "153 parts listed
+  (Battle Mode 151, Story without it 1), bodies 37 (Battle Mode 35)". In the game:
+  `chexa-pc.exe --disc C:\psp\chexa --startup --unlock-all`, Story Mode, OKE
+  Configuration: every list is full, Hades and Nidhogg among the bodies.
+- **Docs updated:** `docs/coverage.md`, `docs/screens.md` (the parts lists).
+- **Known gaps:** Hades and Nidhogg still show in the Shop in Battle Mode (it reads the
+  save, which the flag doesn't change). The Shop's "Other" items aren't touched.
+
 ## 2026-11-28: --mission refuses numbers past the mission records
 
 - **Date:** 2026-11-28
