@@ -226,6 +226,83 @@ int oke_weight_state(const OkeDataBase *card)
     return pct < 130.0f ? 2 : 3;
 }
 
+/* ---- the parts list's specs window (CEquipmentSelectWnd's info window) ---- */
+
+#define T_BODY_TYPE_NAME 0x0048108Cu /* six pointers, "Two Legged".. (0x08c8508c, FUN_089f3620) */
+#define T_ARMOR_STAT 0x003D1ED8u     /* 0xC bytes a thickness (FUN_088568a4 / c4 / e4) */
+#define T_OPTION_STAT 0x003D1FE0u    /* FUN_0885685c */
+#define T_OPTION_TIME 0x003D200Cu    /* FUN_08856874, frames */
+#define T_BULLET_ALIAS 0x00465410u   /* 0x1C bytes a bullet: +4 set means use bullet +0 (0x08c69410) */
+#define T_BULLET 0x003C71A4u         /* 0x14 bytes: +0 power, +4 impact heat (0x08bcb1a4) */
+#define T_MISSILE 0x003C78E8u        /* 0x34 bytes: +0 bullet, +4 * +8 non-zero fires it, +0x18 power, +0x1C impact heat */
+#define NO_BULLET 0x4D
+#define NO_MISSILE 10
+
+int body_type(int body) { return body_word(body, -4); }
+
+const char *oke_body_type_name(int type) { return named(T_BODY_TYPE_NAME, type, 6); }
+
+int cpu_speed(int cpu) { return cpu >= 0 && cpu < OKE_CPUS ? word(T_CPU_SPEED + 4u * (uint32_t)cpu) : 0; }
+
+int cpu_memory(int cpu)
+{
+    int m = 0;
+    for (int p = 0; p < 3; p++)
+        m += cpu_program_width(cpu, p) * cpu_program_width(cpu, p);
+    return m;
+}
+
+int armor_stat(int armor, int i)
+{
+    return armor >= 0 && armor < OKE_ARMORS && i >= 0 && i < 3 ? word(T_ARMOR_STAT + 0xCu * (uint32_t)armor + 4u * (uint32_t)i)
+                                                               : 0;
+}
+
+int add_armor_rate(int a) { return a >= 0 && a < OKE_ADD_ARMORS ? word(T_ADD_ARMOR_WEIGHT + 4u * (uint32_t)a) : 0; }
+
+int option_stat(int o) { return o >= 0 && o < OKE_OPTIONS ? word(T_OPTION_STAT + 4u * (uint32_t)o) : 0; }
+int option_time(int o) { return o >= 0 && o < OKE_OPTIONS ? word(T_OPTION_TIME + 4u * (uint32_t)o) : 0; }
+
+static int weapon_word(int w, int off)
+{
+    return w >= 0 && w < OKE_WEAPONS ? word(T_WEAPON + 0x14u * (uint32_t)w + (uint32_t)off) : 0;
+}
+
+/* FUN_08810584 / FUN_08810500: a bullet's power (+0) or impact heat (+4), through its
+ * alias when it has one (FUN_088104e0). */
+static int bullet_value(int b, int off)
+{
+    int alias = word(T_BULLET_ALIAS + 0x1Cu * (uint32_t)b + 4) ? word(T_BULLET_ALIAS + 0x1Cu * (uint32_t)b) : b;
+    return word(T_BULLET + 0x14u * (uint32_t)alias + (uint32_t)off);
+}
+
+/* FUN_08815f90 / FUN_08815f30: a missile's own value, or its bullet's when it fires
+ * some (FUN_08815efc). */
+static int missile_value(int m, int off)
+{
+    uint32_t r = T_MISSILE + 0x34u * (uint32_t)m;
+    if (word(r + 4) * word(r + 8) == 0)
+        return word(r + 0x18 + (uint32_t)off);
+    return bullet_value(word(r), off);
+}
+
+/* FUN_08856480 (off 0) / FUN_08856368 (off 4): 7 / 13 without a bullet or a missile. */
+static int weapon_hit(int w, int off, int none)
+{
+    int v = none, b = weapon_word(w, 8), m = weapon_word(w, 0xC);
+    if (w < 0 || w >= OKE_WEAPONS)
+        return 0;
+    if (b != NO_BULLET)
+        v = bullet_value(b, off);
+    if (m != NO_MISSILE)
+        v = missile_value(m, off);
+    return v;
+}
+
+int weapon_power(int w) { return weapon_hit(w, 0, 7); }
+int weapon_impact_heat(int w) { return weapon_hit(w, 4, 0xD); }
+int weapon_launch_heat(int w) { return weapon_word(w, 0x4BC); } /* 0x08bd5a30 + 0x14 w */
+
 int cpu_program_width(int cpu, int program)
 {
     int cls = cpu_class(cpu);

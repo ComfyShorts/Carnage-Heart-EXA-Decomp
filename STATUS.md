@@ -1,5 +1,18 @@
 # Status
 
+## Lesson highlight boxes on the parts lists: on a branch, not merged
+
+Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orange box in the lessons was right; the
+parts list screen under it was the port's own layout. It now uses the game's windows
+(details in `MODLOG.md` and `docs/DESIGN.md`, "the parts list screen").
+
+- Tested on WSL with the disc (the owner's run): `oke_parts` passes, one MISS for
+  (312, 22, 68, 38), which is on the lesson's "Armor Overview" slide, not this screen.
+- Tested on Windows (the owner's screenshots): the boxes land on the list, the weight
+  window, the specs strip and the CPU's Memory Capacity / Computing Speed cells.
+- **Not tested**: PPSSPP comparison of the screen and the stat numbers.
+- Looks off: the five-piece windows are streaky (the port's guess at the pieces).
+
 ## The late chips that did nothing: done on main
 
 Merged into main on 2026-11-29 as `52892b9` (PR #1; branch `claude/project-thread-7e9amh`,

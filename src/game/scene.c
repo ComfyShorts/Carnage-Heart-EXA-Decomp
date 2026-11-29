@@ -334,6 +334,10 @@ static uint32_t game_color(int index, int alpha)
     return (uint32_t)alpha << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
 }
 
+/* scene_highlights: where op 0x29's boxes are collected, NULL when not asked */
+static int (*s_rects)[4];
+static int s_rect_n, s_rect_max;
+
 /* FUN_088e4bd0: L or R held skips fades, waits and pages. */
 int g_scene_auto; /* --auto-scenes (scripted runs): every script skipped as if L/R were held */
 
@@ -885,6 +889,8 @@ static void run_commands(void)
             int r[4];
             for (int i = 0; i < 4; i++)
                 r[i] = next_int();
+            if (taking() && s_rects && s_rect_n < s_rect_max)
+                memcpy(s_rects[s_rect_n++], r, sizeof r);
             if (taking()) {
                 memcpy(w.rect, r, sizeof r);
                 w.rect_t = 0.0f;
@@ -1155,6 +1161,16 @@ void scene_draw(void)
             ui_help_draw(g);
         }
     }
+}
+
+int scene_highlights(const char *path, const char *id, int (*rects)[4], int max)
+{
+    s_rects = rects;
+    s_rect_n = 0;
+    s_rect_max = max;
+    bool ok = scene_apply(path, id);
+    s_rects = NULL;
+    return ok ? s_rect_n : -1;
 }
 
 bool scene_apply(const char *path, const char *id)

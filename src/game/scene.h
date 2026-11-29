@@ -35,6 +35,11 @@ void scene_stop(void);
  * scenes before the step it starts at. */
 bool scene_apply(const char *path, const char *id);
 
+/* Runs script `id` as scene_apply does and copies the lesson highlight boxes it sets
+ * (op 0x29: x, y, w, h) into `rects`, up to `max`. Returns how many, -1 when the
+ * script can't be read. For the tests. */
+int scene_highlights(const char *path, const char *id, int (*rects)[4], int max);
+
 /* The same for every script of a file, in the file's order (a lesson day's scripts:
  * the stand-in for a lesson until CLectureFlow is ported). Returns how many ran. */
 int scene_apply_file(const char *path);

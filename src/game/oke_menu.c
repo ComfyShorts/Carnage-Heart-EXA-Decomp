@@ -701,12 +701,6 @@ static void label_value(const char *label, const char *value, int x, int y, int 
     ui_text(nz(value), vs ? vs : small(), vx, y, 1.0f);
 }
 
-static uint32_t weight_color(int state)
-{
-    static const uint32_t k[4] = {0xFF303030, 0xFF206020, 0xFF0070C0, 0xFF0000C0};
-    return k[state & 3];
-}
-
 /* CDesignMngr's draw (FUN_088bce14) puts the current card, a COkeCardNumber
  * (FUN_089e69f4 -> FUN_089e6a28), at (0x140, 0x6C) on every screen of OKE
  * Configuration: the COkeCard, its number (card + 1, FUN_088c4814) at (+3, +3) and
@@ -838,79 +832,205 @@ static void draw_slider(int x, int y)
     (void)body;
 }
 
-/* The parts window (CEquipmentSelectWnd) and beside it the part's numbers, with the
- * card's weight as it would be with the part (FUN_088dad64 does the same on a copy). */
-static void draw_parts(int x, int y)
+/* ---- the parts list (CHardDesignMngr modes 2-0xE) ----
+ * The game's three windows, placed as CHardDesignMngr's Initialize does (see
+ * docs/DESIGN.md, "the parts list screen"): the list, the weight at the top right
+ * and the specs along the bottom. The lessons' highlight boxes (op 0x29) point at them. */
+
+void oke_parts_layout(OkePartsLayout *l)
 {
+    *l = (OkePartsLayout){
+        .list = {2, 0x18, 0xA4, 0x8D},             /* FUN_088d91a0 (2, title band 0x18), FUN_088b28d0 */
+        .weight = {0x1E0 - 0xBC, 2, 0xBC, 0x1E},   /* FUN_089f664c, FUN_089f66d4 / FUN_089f66dc */
+        .specs = {-10, 0x18 + 0x8D, 500, 0x3E},    /* FUN_088dcd0c: below the list */
+    };
+}
+
+/* A text cell's anchors in the specs window: the label at (+0x12 + 0x60 c, +4 + 0x1A r),
+ * the number at (+0x12 + 0x60 c, +0x12 + 0x1A r) (FUN_088ddd18 / FUN_088de028). */
+void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy)
+{
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    *lx = l.specs[0] + 0x12 + 0x60 * col;
+    *ly = l.specs[1] + 4 + 0x1A * row;
+    *vx = *lx;
+    *vy = l.specs[1] + 0x12 + 0x1A * row;
+}
+
+/* The windows made of parts 0xCA-0xCE / 0xCF-0xD3 (FUN_08ab2d60's five pictures): the
+ * top and bottom pieces across, the first middle one stretched between them. How the
+ * game lays the five out isn't in the export; this is the port's. */
+static void five_piece(int first, int x, int y, int w, int h)
+{
+    Picture *top = ui_part(first), *mid = ui_part(first + 1), *bot = ui_part(first + 4);
+    if (!top || !mid || !bot) {
+        ui_fill(x, y, w, h, 0xC0F0F0F0);
+        return;
+    }
+    int th = picture_height(top), bh = picture_height(bot);
+    if (th + bh > h)
+        th = bh = h / 2;
+    picture_draw_ex(top, x, y, 0, w, th, 0, 0, picture_width(top), th, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    if (h - th - bh > 0)
+        picture_draw_ex(mid, x, y + th, 0, w, h - th - bh, 0, 0, picture_width(mid), picture_height(mid), BLEND_ALPHA,
+                        0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(bot, x, y + h - bh, 0, w, bh, 0, picture_height(bot) - bh, picture_width(bot), bh, BLEND_ALPHA,
+                    0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+/* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0) with `alpha`. */
+static uint32_t game_color(int index, int alpha)
+{
+    uint32_t a = 0x004440D0u + 3u * (uint32_t)index;
+    uint8_t b[3];
+    for (int i = 0; i < 3; i++)
+        b[i] = (uint8_t)(gamedata_word((a + (uint32_t)i) & ~3u, 0) >> (8 * ((a + (uint32_t)i) & 3)));
+    return (uint32_t)alpha << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
+}
+
+static const TextStyle *spec_label(void) /* +0x1CC: font 6, 12 x 12, 0xFF3F3F3F */
+{
+    static TextStyle st;
+    st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
+    return &st;
+}
+
+static void spec_number(int row, int col, int label, int value)
+{
+    int lx, ly, vx, vy;
+    oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
+    char v[16];
+    snprintf(v, sizeof v, "%d", value);
+    ui_text(nz(dstr(label)), spec_label(), lx, ly, 1.0f);
+    ui_text(v, dark(), vx, vy, 1.0f);
+}
+
+/* FUN_088de028: a text value, 0xC further right, in 0xA08160. */
+static void spec_text(int row, int col, int label, const char *value)
+{
+    int lx, ly, vx, vy;
+    oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFA08160, 0);
+    ui_text(nz(dstr(label)), spec_label(), lx, ly, 1.0f);
+    ui_text(nz(value), &st, vx + 0xC, vy, 1.0f);
+}
+
+/* The specs window's cells by kind. `preview` is the card with the part on. */
+static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
+{
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
+    /* the name (+0x1AC: font 7, 14 x 14) after the equipment icon (not drawn) */
+    TextStyle name = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
+    ui_text(nz(part_name(item, id)), &name, l.specs[0] + 0x24, l.specs[1] + 5, 1.0f);
+    if (item == HWI_BODY) { /* FUN_088dceec, on a copy with the body on */
+        spec_text(0, 2, 0x30, oke_body_type_name(body_type(id)));
+        spec_number(0, 3, 0x31, body_durability(id));
+        spec_number(0, 4, 0x32, body_weight(id) + oke_energy_weight(preview));
+        spec_number(1, 0, 0x33, oke_payload(preview));
+        spec_number(1, 1, 0x34, body_weapons(id));
+        spec_number(1, 2, 0x35, body_energy(id));
+        spec_number(1, 3, 0x36, oke_heat_resist(preview));
+    } else if (item == HWI_CPU) { /* FUN_088dd15c */
+        spec_number(1, 0, 0x37, cpu_memory(id));
+        spec_number(1, 1, 0x38, cpu_speed(id));
+        spec_number(1, 2, 0x39, cpu_weight(id));
+    } else if (item == HWI_ARMOR) { /* FUN_088dd2c8: the weight only with a card */
+        spec_number(1, 0, 0x42, armor_stat(id, 1));
+        spec_number(1, 1, 0x43, armor_stat(id, 2));
+        spec_number(1, 2, 0x44, armor_stat(id, 0));
+        if (used)
+            spec_number(1, 3, 0x45, armor_weight(preview, id));
+    } else if (item == HWI_ADD_ARMOR) { /* FUN_088dd440 */
+        if (id <= 0)
+            return;
+        spec_number(1, 0, 0x46, add_armor_rate(id));
+        if (used)
+            spec_number(1, 1, 0x47, add_armor_weight(preview, id));
+    } else if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) { /* FUN_088dd7fc, mode 0 */
+        if (id <= 0)
+            return;
+        int slot = item - HWI_WEAPON1, cap = slot_capacity(preview, slot, weapon_type(id));
+        spec_text(0, 2, 0x3A, oke_category_name(weapon_category(id)));
+        spec_number(1, 0, 0x3B, weapon_power(id));
+        spec_number(1, 1, 0x3C, weapon_launch_heat(id));
+        spec_number(1, 2, 0x3D, weapon_impact_heat(id));
+        if (used) {
+            spec_number(1, 3, 0x40, cap);
+            spec_number(1, 4, 0x41, weapon_weight(id, cap));
+        }
+    } else if (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS) { /* FUN_088dd534 */
+        if (id <= 0)
+            return;
+        spec_number(1, 0, 0x4F, option_stat(id));
+        spec_number(1, 1, 0x50, option_time(id) / 30);
+        spec_number(1, 2, 0x51, option_weight(id));
+    }
+}
+
+/* The weight window (FUN_089f68a8, colours FUN_089f67a8): message 0x27, the weight
+ * as it would be with the part, "/", the payload. */
+static void draw_weight(const OkeDataBase *preview)
+{
+    static const uint32_t k[4] = {0xFF539C56, 0xFF303030, 0xFF0F84DF, 0xFF1717D4};
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    int x = l.weight[0], y = l.weight[1];
+    five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
+    uint32_t p = gamedata_word(0x004766B0u + 4u * 0x27u, 0); /* 0x08c7a6b0 (FUN_088af824) */
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
+    ui_text(p ? nz(gamedata_string(p)) : "", &st, x + 6, y + 9, 1.0f);
+    char v[16];
+    snprintf(v, sizeof v, "%5d", oke_weight(preview));
+    TextStyle ws = text_style(0, 6, 12, 12, 0, 4, k[oke_weight_state(preview) & 3], 0);
+    ui_text(v, &ws, x + 0x2E, y + 8, 1.0f);
+    ui_text("/", &st, x + 0x64, y + 9, 1.0f);
+    snprintf(v, sizeof v, "%5d", oke_payload(preview));
+    ui_text(v, dark(), x + 0x6C, y + 8, 1.0f);
+}
+
+/* CEquipmentSelectWnd's list (draw FUN_088dc490): the frame bf_swnd2, rows 16 px, the
+ * name at (+0xB, +8 + 16 r), the part on the card marked by a 0x98 x 0xC bar in colour 10
+ * and the cursor over the row. */
+static void draw_parts(void)
+{
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    int x = l.list[0], y = l.list[1];
     int item = g.hw_items[g.hw_cursor];
-    const int w = 178;
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, PART_ROWS * 18 + 30, 8, 1.0f);
-    ui_text(nz(hard_string(0xCF + item)), dark(), x + 10, y + 6, 1.0f);
     const OkeDataBase *card = savedata_card(current());
-    int now = savedata_card_used(current()) ? hw_item_part(card, item) : -1;
+    bool used = savedata_card_used(current());
+    ui_frame(ui_part(PART_BF_SWND2), x, y, l.list[2], l.list[3], 8, 1.0f);
+    int now = used ? hw_item_part(card, item) : -1;
     for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count; r++) {
-        int i = g.part_scroll + r, ry = y + 24 + r * 18, id = g.parts[i];
+        int i = g.part_scroll + r, ry = y + 8 + r * 16, id = g.parts[i];
+        if (id == now)
+            ui_fill(x + 8, ry, 0x98, 0xC, game_color(10, 0xFF));
         if (i == g.part_cursor)
-            draw_cursor(x + 4, ry - 3, w - 8, 18);
-        ui_text(nz(part_name(item, id)), id == now ? small_color(0xFF206020) : dark(), x + 12, ry, 1.0f);
+            draw_cursor(x + 8, ry, 0x98, 0xC);
+        ui_text(nz(part_name(item, id)), dark(), x + 0xB, ry, 1.0f);
     }
-    if (g.part_count > PART_ROWS) {
-        char pos[24]; /* two ints and a slash */
-        snprintf(pos, sizeof pos, "%d/%d", g.part_cursor + 1, g.part_count);
-        ui_text(pos, small(), x + w - 44, y + 8, 1.0f);
+    /* the scroll bar (FUN_088b28d0 at +0xA4, shown from 9 parts): the port's look */
+    if (g.part_count >= PART_ROWS) {
+        int bh = l.list[3] - 16, th = bh * PART_ROWS / g.part_count;
+        int ty = y + 8 + (bh - th) * g.part_scroll / SDL_max(1, g.part_count - PART_ROWS);
+        ui_fill(x + l.list[2] - 6, y + 8, 3, bh, 0x40000000);
+        ui_fill(x + l.list[2] - 6, ty, 3, th, 0xC0606060);
     }
-    /* the info window */
-    int ix = x + w + 4, iy = y, iw = 476 - ix;
-    ui_frame(ui_part(PART_BF_SWND5), ix, iy, iw, 150, 8, 1.0f);
     if (g.part_count <= 0)
         return;
-    int id = g.parts[g.part_cursor], lx = ix + 10, vx = ix + 116, ly = iy + 10;
-    char v[48];
+    int id = g.parts[g.part_cursor];
     OkeDataBase preview = *card;
-    if (!savedata_card_used(current()))
+    if (!used)
         hw_new_design(&preview, id);
     else
         hw_equip(&preview, item, id);
-    if (item == HWI_BODY) {
-        snprintf(v, sizeof v, "%d", body_durability(id));
-        label_value(dstr(0x31), v, lx, ly, vx, NULL);
-        snprintf(v, sizeof v, "%d", body_weight(id));
-        label_value(dstr(0x32), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", body_payload(id));
-        label_value(dstr(0x33), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", body_weapons(id));
-        label_value(dstr(0x34), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", body_energy(id));
-        label_value(dstr(0x35), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", body_heat(id));
-        label_value(dstr(0x36), v, lx, ly += 11, vx, NULL);
-    } else if (item == HWI_CPU) {
-        snprintf(v, sizeof v, "%d x %d", cpu_program_width(id, 0), cpu_program_width(id, 0));
-        label_value(dstr(0x37), v, lx, ly, vx, NULL);
-        snprintf(v, sizeof v, "%d", cpu_weight(id));
-        label_value(dstr(0x39), v, lx, ly += 11, vx, NULL);
-    } else if (item == HWI_ARMOR) {
-        snprintf(v, sizeof v, "%d", armor_weight(&preview, id));
-        label_value(dstr(0x45), v, lx, ly, vx, NULL);
-    } else if (item == HWI_ADD_ARMOR) {
-        snprintf(v, sizeof v, "%d", add_armor_weight(&preview, id));
-        label_value(dstr(0x47), v, lx, ly, vx, NULL);
-    } else if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) {
-        int slot = item - HWI_WEAPON1, ammo = hw_get(&preview, HW_AMMO + 4 * slot);
-        label_value(dstr(0x3A), oke_category_name(weapon_category(id)), lx, ly, vx, NULL);
-        snprintf(v, sizeof v, "%d", ammo);
-        label_value(dstr(0x3E), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", id ? slot_capacity(&preview, slot, weapon_type(id)) : 0);
-        label_value(dstr(0x40), v, lx, ly += 11, vx, NULL);
-        snprintf(v, sizeof v, "%d", weapon_weight(id, ammo));
-        label_value(dstr(0x3F), v, lx, ly += 11, vx, NULL);
-    } else {
-        snprintf(v, sizeof v, "%d", option_weight(id));
-        label_value(dstr(0x51), v, lx, ly, vx, NULL);
-    }
-    ly = iy + 150 - 24;
-    snprintf(v, sizeof v, "%d / %d", oke_weight(&preview), oke_payload(&preview));
-    label_value(dstr(0x32), v, lx, ly, vx, small_color(weight_color(oke_weight_state(&preview))));
+    draw_weight(&preview);
+    draw_specs(item, id, &preview, used);
 }
 
 static const char *help_text(void)
@@ -983,7 +1103,7 @@ void oke_menu_draw(void)
         draw_card(c);
         break;
     case MODE_PARTS:
-        draw_parts(4, 22);
+        draw_parts();
         break;
     case MODE_SOFTWARE:
         soft_draw();

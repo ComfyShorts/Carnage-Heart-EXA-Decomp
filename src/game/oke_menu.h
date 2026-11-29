@@ -17,4 +17,13 @@ int oke_menu_update(float dt);
 /* The whole screen, background and help window included. */
 void oke_menu_draw(void);
 
+/* The parts list's windows (CHardDesignMngr's Initialize), x y w h on the 480 x 272
+ * screen: the list, the weight window and the specs window. */
+typedef struct OkePartsLayout {
+    int list[4], weight[4], specs[4];
+} OkePartsLayout;
+void oke_parts_layout(OkePartsLayout *l);
+/* Where the specs window's cell (row, col) puts its label and its number. */
+void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy);
+
 #endif
