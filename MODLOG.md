@@ -2,6 +2,20 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: STATUS.md for the --mission and --unlock-all changes
+
+- **Date:** 2026-11-29
+- **Branch and commit:** main
+- **What changed:** STATUS.md has a new top section on the `--mission` range check
+  and `--unlock-all` covering parts: what changed, the merge commits, what was tested
+  on WSL and what isn't tested yet. The counter chips' test count notes 32 of 32 now.
+- **Why:** the owner asked for it.
+- **Real or guess or not tested:** docs only; the numbers are from the test runs
+  recorded in the two entries below.
+- **How to test:** read STATUS.md.
+- **Docs updated:** `STATUS.md`.
+- **Known gaps:** none.
+
 ## 2026-11-28: --unlock-all offers every part too
 
 - **Date:** 2026-11-28

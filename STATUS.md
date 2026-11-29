@@ -1,5 +1,44 @@
 # Status
 
+## Two testing-flag fixes: done on main
+
+Both merged into main on 2026-11-28, as `59f4133` and `2ee8c14` (branches kept, also on
+GitHub). Tests on WSL: `ctest --test-dir build/pc-m32`, 32 of 32 pass on main.
+
+### `--mission N` only takes 0 to 48
+
+- Branch `mission-range-check`, `f867ec5`, merged as `59f4133`.
+- Before: nothing checked the upper limit. `--mission 49` and up built a battle from
+  the bytes after the game's 49 mission records (the wrong name, stage 0 or 1,
+  "[battle] can't read" with garbage), and `abc` quietly became mission 0.
+- Now: anything but a whole number 0 to 48 prints "--mission: 'X' is not a mission
+  number (0 to 48)" and exits with code 2 before loading anything. `MISSION_COUNT`
+  moved to `battle_menu.h` so the check and the game code share it.
+- Tested on WSL: 49, 200, -1, `abc`, `3x` and empty are refused; 0 and 48 still start
+  Battle Mission 1 and 49; new ctest `mission_range` (no disc needed).
+- **Not tested** on Windows (deployed to `C:\chexa-pc-windows`, waiting for the
+  owner's run).
+
+### `--unlock-all` also offers every part
+
+- Branch `unlock-all-parts`, `527f5ec`, merged as `2ee8c14`.
+- Before: the flag opened every chip in Story Mode, but the parts lists still showed
+  only owned parts.
+- Now: OKE Configuration lists every body, CPU, armour, additional armour, weapon and
+  option, in Story Mode and Battle Mode (one line in `owned()`,
+  `src/game/oke_parts.c`). The save isn't changed; without the flag nothing differs.
+  In Battle Mode this adds only bodies 14 (Hades) and 33 (Nidhogg).
+- Tested on WSL: a new check in `oke_parts`: a new Story save with the flag lists 153
+  parts, the Battle Mode list (151) plus those two bodies; without it, 1. With the fix
+  removed the check fails.
+- **Not tested**: the OKE Configuration screen in the running game, and Windows.
+- Known gap: Hades and Nidhogg still show for sale in the Shop with the flag (the Shop
+  reads the save). The Shop's "Other" items aren't touched. The flag is the port's,
+  not the game's.
+
+On Windows, pass the flags through `run.bat` from a Command Prompt in
+`C:\chexa-pc-windows`: `run.bat --unlock-all`, `run.bat --mission 48`.
+
 ## Counter chips: done on main
 
 The 7 counter chips work in battle: Input Counter (0x05), Control Counter, Send
@@ -13,8 +52,8 @@ kept). Details in `docs/battle.md`; the full chip and robot parts audit is in
 
 ## What I know for certain
 
-- Tests on WSL (`ctest --test-dir build/pc-m32`): 31 of 31 pass on main after the
-  merge. The new test `counter_chips` passes 75 of 75 checks (no disc needed).
+- Tests on WSL (`ctest --test-dir build/pc-m32`): 31 of 31 passed on main after the
+  merge (32 of 32 now, with `mission_range`). The new test `counter_chips` passes 75 of 75 checks (no disc needed).
 - **Not tested** on real Windows or against PPSSPP yet.
 
 ## What I only guess
