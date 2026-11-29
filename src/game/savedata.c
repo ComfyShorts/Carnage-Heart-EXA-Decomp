@@ -704,6 +704,24 @@ void savedata_team_set_name(int team, const char *name)
     snprintf((char *)t + 0x250, TEAM_NAME_MAX, "%s", name ? name : "");
 }
 
+void savedata_player_name(char *out, size_t n)
+{
+    if (n)
+        snprintf(out, n, "%.*s", PLAYER_NAME_INPUT, (const char *)g_save.battle);
+}
+
+void savedata_set_player_name(const char *name, bool owners)
+{
+    char text[PLAYER_NAME_INPUT + 1];
+    snprintf(text, sizeof text, "%s", name ? name : "");
+    memcpy(g_save.battle, text, strlen(text) + 1); /* the string and its NUL only */
+    for (int i = 0; owners && i < SAVE_TEAMS; i++) {
+        uint8_t *t = team_card(i);
+        if (t && get_word(t) == 1)
+            memcpy(t + 0x269, text, strlen(text) + 1);
+    }
+}
+
 void savedata_team_create(int team, const char *name, const char *owner)
 {
     uint8_t *t = team_card(team);

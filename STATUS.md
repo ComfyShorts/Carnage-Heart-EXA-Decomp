@@ -1,5 +1,18 @@
 # Status
 
+## System Menu and player name: on a branch, not merged
+
+Branch `claude/project-thread-kobtfp`, `513ab73`. The System Menu is now the game's menu (Save
+Game, Change Player Name, Title Screen work; the other items aren't ported), and a new
+Battle Mode game asks for the player's name. Details in `MODLOG.md` and
+`docs/screens.md` ("System Menu").
+
+- Tested in the cloud with the disc: both keyboards, the name reaching the save, Save
+  Game, Title Screen; `savedata_roundtrip` passes.
+- **Not tested**: real Windows; PPSSPP comparison of which items show in Story Mode.
+- In the owner's Story Data (day 1) Change Player Name is hidden: its menu-limit word
+  is 0 in the save. I believe that is the game's behaviour, but I haven't checked it in PPSSPP.
+
 ## Lesson highlight boxes on the parts lists: on a branch, not merged
 
 Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orange box in the lessons was right; the

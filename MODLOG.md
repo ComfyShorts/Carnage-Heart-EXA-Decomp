@@ -2,6 +2,46 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: the System Menu and the player-name keyboard
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-kobtfp`, `513ab73` (not merged)
+- **What changed:** System Menu (Battle Mode and the Story Mode hub) now opens the
+  game's own menu instead of the port's "Save your progress?" question. The items
+  come from the save's menu limits: Save Game, Load Game, Sound Levels, Customize
+  Music, Replay, Backlight, Change Player Name, Installed Data, Title Screen. Save Game
+  opens the file list at once. Change Player Name opens the keyboard ("Enter Player
+  Name", 12 characters) and writes the name into the save and into the owner name of
+  the player's teams. Title Screen asks "Return to Title Screen?" and goes back to the
+  title. Starting a new Battle Mode game now asks for the player's name ("Input Player
+  name", starting from "Player") instead of skipping it.
+- **Why:** the owner: "the system menu only seems to have the ability to save with no
+  character entry".
+- **Real or guess or not tested:**
+  - Real (read from the game's code): the nine items and their ids, which menu-limit
+    word shows each, the texts and help lines (design strings 0xA7 / 0xB8 + id), what
+    Save Game, Change Player Name and Title Screen do, the keyboards' titles, starting
+    text and 12-character limit, where the name is stored.
+  - Port's guess: the System Menu's title band and title text, the Title Screen
+    question starting on No.
+  - Tested in the cloud with the owner's disc (offscreen, screenshots looked at):
+    a new Battle Mode game asks the name, the System Menu shows 7 items, Change Player
+    Name shows that name and changes it, Save Game writes `NEWDATA.CHE` with the name
+    in it ("Player Name:" line in PARAM.SFO), Title Screen goes back to the title from
+    Story Mode. The owner's Story Data `AA.CHE` shows 6 items, without Change Player
+    Name (its menu-limit word is 0 in that save).
+  - **Not tested:** on real Windows; against PPSSPP (which items PPSSPP shows in Story
+    Mode at that point).
+- **How to test:** `ctest --test-dir build/pc-m32 -R savedata_roundtrip` (4 new name
+  checks). In the game: Start Game → Battle Mode → Yes: a keyboard titled "Input
+  Player name" with "Player" in it; Start accepts. Then System Menu: a list of items;
+  Change Player Name opens a keyboard with your name.
+- **Docs updated:** `docs/screens.md` (new "System Menu" section, phase 7 row, the
+  gaps list), `docs/story.md` (System Menu row).
+- **Known gaps:** Load Game, Sound Levels, Customize Music, Replay, Backlight and
+  Installed Data only show their name in the help line. The keyboard is still the
+  port's stand-in for the PSP's.
+
 ## 2026-11-29: zoom levels for Software Setup's chip grid
 
 - **Date:** 2026-11-29

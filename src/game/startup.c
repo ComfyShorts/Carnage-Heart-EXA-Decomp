@@ -417,6 +417,8 @@ static void main_loop(void)
                 if (!entrance_loaded()) { /* Start Game: CCarnageHeart::Reinitialize */
                     savedata_new_game();
                     savedata_battle_mode_new(); /* FUN_088d3d80 mode 1 */
+                    if (entrance_player_name()) /* phase 7's keyboard */
+                        savedata_set_player_name(entrance_player_name(), false);
                 } else if (savedata_stock(STOCK_WEAPON, 0) == 0) {
                     /* A Battle Data file written before the port kept the stock (the
                      * game keeps "No Weapon" owned): give it a new game's. */

@@ -162,6 +162,17 @@ int savedata_team_count(int team); /* registered members */
 void savedata_team_name(int team, char *out, size_t n);
 const uint8_t *savedata_team_emblem(int team);
 uint8_t *savedata_team_emblem_edit(int team);
+/* The player's name: the Battle Mode block's first bytes (CCarnageHeart + 0x860F0,
+ * FUN_0889ead8), set with a strcpy (FUN_089ee9f0). Typed on the keyboard, up to 12
+ * characters, in two places:
+ *   - a new Battle Mode game (CEntranceMngr phase 7, FUN_088d497c / FUN_088d5a70):
+ *     "Input Player name" on "Player"; only the block;
+ *   - the System Menu's Change Player Name (CSystemMngr mode 9, FUN_08ab5ac4 /
+ *     FUN_08ab7258): "Enter Player Name" on the name; also the owner's name (+0x269,
+ *     FUN_08ad32a4) of every team card of the player's (status 1): `owners`. */
+#define PLAYER_NAME_INPUT 12
+void savedata_player_name(char *out, size_t n);
+void savedata_set_player_name(const char *name, bool owners);
 /* Team Formation's Enter Team Name: the name at +0x250 (up to 12 characters typed). */
 void savedata_team_set_name(int team, const char *name);
 /* CTeamFormationMngr::createTeam (FUN_08ac42f4 with FUN_089f38a0): a new team of the
