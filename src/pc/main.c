@@ -14,7 +14,8 @@
  *   --make-test-save [NAME]  write a Battle Data save NAME.CHE (default TESTDATA) holding
  *                     a few of the shipped preset OKEs, then go on (needs --disc)
  *   --mute            no sound output (the sound code still runs, timed by the clock)
- *   --unlock-all      the chip editor offers every chip in Story Mode too
+ *   --unlock-all      every chip in the chip editor and every part in OKE Configuration,
+ *                     in Story Mode too (the save isn't changed)
  *   --tone            play a 1 s 440 Hz tone through sceAudio and exit (an audio check)
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle

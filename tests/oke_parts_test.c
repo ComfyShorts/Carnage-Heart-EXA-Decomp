@@ -8,6 +8,8 @@
  *   - resizing a preset's program to its own CPU leaves it unchanged;
  *   - a body change gives a loadout the new body's lists accept, and a CPU change
  *     resizes the program to the CPU's widths.
+ * and --unlock-all (savedata_unlock_all): on a new Story save every parts list is the
+ * Battle Mode one, plus bodies 14 and 33; without it Story offers fewer parts.
  *
  *   chexa-oke-parts-test [--disc DIR] [--elf FILE] [-v]
  *
@@ -59,6 +61,72 @@ static int check_loadout(const char *path, const OkeDataBase *card)
             printf("FAIL: %s: option slot %d\n", path, s + 1);
             bad++;
         }
+    return bad;
+}
+
+/* The lists for every hardware item of the card, one after the other in out. */
+static int all_lists(const OkeDataBase *card, int *out, int *counts)
+{
+    int total = 0;
+    for (int item = 0; item < HWI_COUNT; item++) {
+        counts[item] = part_list(card, item, out + total);
+        total += counts[item];
+    }
+    return total;
+}
+
+/* --unlock-all: a new Story save offers what a new Battle Mode save does, plus the two
+ * bodies Battle Mode sells (14 Hades, 33 Nidhogg); the flag off, Story offers less. */
+static int check_unlock_all(void)
+{
+    static OkeDataBase card;
+    if (!load("preset/arena/oke_b01_1.bin", &card)) {
+        printf("FAIL: --unlock-all check: can't read preset/arena/oke_b01_1.bin\n");
+        return 1;
+    }
+    static int battle[HWI_COUNT * PART_LIST_MAX], unlocked[HWI_COUNT * PART_LIST_MAX], story[HWI_COUNT * PART_LIST_MAX];
+    int nb[HWI_COUNT], nu[HWI_COUNT], ns[HWI_COUNT];
+    int bad = 0;
+    savedata_unlock_all = false;
+    savedata_new_game();
+    savedata_battle_mode_new();
+    int tb = all_lists(&card, battle, nb);
+    int hades_before = listed(&card, HWI_BODY, 14), nidhogg_before = listed(&card, HWI_BODY, 33);
+    savedata_new_game(); /* a Story save's stock */
+    int ts = all_lists(&card, story, ns);
+    savedata_unlock_all = true;
+    int tu = all_lists(&card, unlocked, nu);
+    int hades = listed(&card, HWI_BODY, 14), nidhogg = listed(&card, HWI_BODY, 33);
+    savedata_unlock_all = false;
+    if (hades_before || nidhogg_before || !hades || !nidhogg) {
+        printf("FAIL: bodies 14 / 33 listed: Battle Mode %d / %d (want 0 / 0), --unlock-all %d / %d (want 1 / 1)\n",
+               hades_before, nidhogg_before, hades, nidhogg);
+        bad++;
+    }
+    for (int item = 0, ob = 0, ou = 0; item < HWI_COUNT; ob += nb[item], ou += nu[item], item++) {
+        int want = nb[item] + (item == HWI_BODY ? 2 : 0);
+        if (nu[item] != want) {
+            printf("FAIL: --unlock-all item %d: %d parts listed, Battle Mode %d (want %d)\n", item, nu[item], nb[item], want);
+            bad++;
+            continue;
+        }
+        for (int i = 0; i < nb[item]; i++) {
+            int found = 0;
+            for (int j = 0; j < nu[item]; j++)
+                found |= unlocked[ou + j] == battle[ob + i];
+            if (!found) {
+                printf("FAIL: --unlock-all item %d: part %d from Battle Mode missing\n", item, battle[ob + i]);
+                bad++;
+            }
+        }
+    }
+    if (ts >= tu) {
+        printf("FAIL: a Story save without --unlock-all lists %d parts, with it %d (want fewer without)\n", ts, tu);
+        bad++;
+    }
+    if (g_verbose || bad)
+        printf("%s --unlock-all: %d parts listed (Battle Mode %d, Story without it %d), bodies %d (Battle Mode %d)\n",
+               bad ? "FAIL" : "  ", tu, tb, ts, nu[HWI_BODY], nb[HWI_BODY]);
     return bad;
 }
 
@@ -129,6 +197,8 @@ int main(int argc, char **argv)
             failures++;
         }
     }
+    failures += check_unlock_all();
+    checked++;
     pack_close(&g_pack);
     printf("%d preset designs checked, %d failure(s)\n", checked, failures);
     /* The design viewer's framing (oke_view.c): the body's distance from 0x08c7ebb0,

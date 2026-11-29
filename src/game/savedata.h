@@ -199,7 +199,8 @@ int savedata_play_mode(void);
 void savedata_set_play_mode(int mode);
 /* FUN_0889ecdc: whether chip type t (1..0x34) is offered in the chip editor. In Story
  * Mode only the owned chips (stock 2, the story scripts' op 0x10 unlocks them); in the
- * other modes all of them. --unlock-all (savedata_unlock_all) offers all of them. */
+ * other modes all of them. --unlock-all (savedata_unlock_all) offers all of them, and
+ * every part in the parts lists (oke_parts.c), in every mode. */
 bool savedata_chip_unlocked(int type);
 extern bool savedata_unlock_all;
 /* FUN_08919354: then FUN_08919694 keeps the "none" entries (no additional armour,

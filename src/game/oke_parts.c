@@ -237,10 +237,12 @@ int cpu_program_width(int cpu, int program)
 /* ---- the parts lists ---- */
 
 /* The lists offer only the parts the player owns: stock 2 in the save (savedata.h;
- * a new Battle Mode game owns all but bodies 14 and 33, the Shop sells the rest). */
+ * a new Battle Mode game owns all but bodies 14 and 33, the Shop sells the rest).
+ * --unlock-all (the port's, not the game's) offers every part in every mode without
+ * changing the save. */
 static bool owned(int group, int id)
 {
-    return savedata_stock(group, id) == 2;
+    return savedata_unlock_all || savedata_stock(group, id) == 2;
 }
 
 bool hw_item_shown(const OkeDataBase *card, int item)
