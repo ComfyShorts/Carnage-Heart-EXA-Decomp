@@ -405,7 +405,7 @@ passed to the call.
 
 | Type | Name | Target slot | Params |
 |---|---|---|---|
-| 0x0A | Determine Remaining | +0xB8 | b4, 16-bit at b2, b5 |
+| 0x0A | Determine Remaining | +0xB8 | b4 = what (0 readied weapon, 1-5 weapon slot, 6+ option slot b4-6), 16-bit b2 = value, b5 = 0 at least / 2 equal / else at most (confirmed, `FUN_088456e4`) |
 | 0x0B | Assess Battle Area | +0xC0 | 4 bytes at b2 |
 | 0x0C | Scan for OKE (`CBattleOke::IsPgChipCommandJudgeOke(tagRANGE, …)`, confirmed) | +0xC8 | range at b2-5, b6/b7 nibbles |
 | 0x0D | Scan for Obstacles | +0xD0 | range at b2-5, b6, b7 |
@@ -416,11 +416,11 @@ passed to the call.
 | 0x12 | Assess Time | +0xF8 | 16-bit at b2, b4, b5 |
 | 0x13 | Assess Target Loc. | +0x110 | 4 bytes at b2 |
 | 0x14 | Assess Location From Target | +0x118 | 4 bytes at b2, b6 |
-| 0x15 | Assess Target Mov. | +0x120 | b2 |
-| 0x16 | Assess Target Code | +0x128 | b2 |
-| 0x17 | Assess Target Lock-On Alert | +0x130 | b2 |
-| 0x18 | Assess Target Weapon | +0x138 | b2, b3 |
-| 0x19 | Assess Line of Fire | +0x158 | b2 |
+| 0x15 | Assess Target Mov. | +0x120 | b2 = 0-8 the target's action category, 9 shield running, 10 overheated, 11 locked on to us (confirmed, `FUN_08846c94`) |
+| 0x16 | Assess Target Code | +0x128 | b2 (signed) = body id, or 0x25 + body class (confirmed, `FUN_08846de8`) |
+| 0x17 | Assess Target Lock-On Alert | +0x130 | b2 = how many OKEs lock on to us, at least (confirmed, `FUN_08846ed0`) |
+| 0x18 | Assess Target Weapon | +0x138 | b2 = the target's weapon slot, b3 = EQUIPMENT_ABILITY (15 = any of 15-18, 16 also = broken off) (confirmed, `FUN_08846f34`) |
+| 0x19 | Assess Line of Fire | +0x158 | b2 = 0 ground, 1 an OKE, 2 obstacles, 3 any, in the way (confirmed, `FUN_08847320`) |
 | 0x1A | Assess Counter | +0x188 | as Control Counter; b6 low = counter tested, b7 = 0 at least / 2 equal / else at most (confirmed, `FUN_08847c58`) |
 
 ### Movement and actions (multi-tick: issue the order, then poll until done)
@@ -458,15 +458,15 @@ missed it.
 | 0x29 | Start Reticle | — | +0x1C0 | b2 |
 | 0x2A | Move Reticle | — | +0x1C8 | b2, 16-bit at b4, 16-bit at b6 |
 | 0x2B | Shoot Reticle | `CBattleOke::SetPgChipCommandGunSightShoot` (confirmed) | +0x1D0 | b2, b3, b4 (multi-tick unless b5 set) |
-| 0x2C | Set Flying Altitude | — | +0x98 | b3, b2 |
-| 0x2D | Activate Option | — | +0xB0 | b2 |
+| 0x2C | Set Flying Altitude | — | +0x98 | b3, b2 (the function isn't in the export) |
+| 0x2D | Activate Option | — | +0xB0 | b2 = option slot 0-3; 10 no uses left, 11 still running (confirmed, `FUN_08844f28`) |
 | 0x2E | Lock-On | — | +0x100 | 4 bytes at b2, b6 nibbles, b7 |
 | 0x2F | Auto-Rotate Targ. | — | +0x140 | 4 bytes at b2, b6 |
-| 0x30 | Change Sight Location | — | +0x148 | b2 |
+| 0x30 | Change Sight Location | — | +0x148 | b2: stored as b2 - 1 at `+0x9f80` (confirmed, `FUN_088471f0`); its meaning isn't known |
 | 0x31 | Counter and Lock-On | — | +0x170 | b2 |
 | 0x32 | Cancel Lock-On | — | +0x108 | — |
-| 0x33 | Change Camera View | — | +0x1A0 | b2, b3 |
-| 0x34 | Alert | — | +0x1D8 | b2, b3, b4 |
+| 0x33 | Change Camera View | — | +0x1A0 | b2 = camera mode 0-6, 7 the next one; b3 (confirmed, `FUN_08847dbc`) |
+| 0x34 | Alert | — | +0x1D8 | b2 = sound type, b3 = display type (5 = off), b4 = seconds (confirmed, `FUN_08848474`) |
 
 `CBattleOke::SetPgChipCommandCounterShoot` exists in the vtable at +0x178, but no chip
 calls it directly. It's probably used through Counter-Type Reticle or Counter and Lock-On.

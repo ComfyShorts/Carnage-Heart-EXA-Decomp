@@ -80,6 +80,9 @@ target_link_libraries(chexa-pgchip-test PRIVATE chexa_core)
 add_executable(chexa-counter-test tests/counter_test.c)
 chexa_target_setup(chexa-counter-test)
 target_link_libraries(chexa-counter-test PRIVATE chexa_core)
+add_executable(chexa-chip-judge-test tests/chip_judge_test.c)
+chexa_target_setup(chexa-chip-judge-test)
+target_link_libraries(chexa-chip-judge-test PRIVATE chexa_core)
 add_executable(chexa-battle-test tests/battle_test.c)
 chexa_target_setup(chexa-battle-test)
 target_link_libraries(chexa-battle-test PRIVATE chexa_core)
@@ -144,6 +147,7 @@ add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BIN
 add_test(NAME pgchip_one_record COMMAND chexa-pgchip-test --ticks 20 -q)
 add_test(NAME pgchip_all_records COMMAND chexa-pgchip-test --all --ticks 600)
 add_test(NAME counter_chips COMMAND chexa-counter-test)
+add_test(NAME late_chips COMMAND chexa-chip-judge-test)
 add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams

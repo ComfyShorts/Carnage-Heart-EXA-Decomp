@@ -1148,9 +1148,7 @@ static int t_auto_rotate(PgChipTarget *t, PgChipRange r, int b6)
     return 0;
 }
 
-static int t_zero1(PgChipTarget *t, int a) { (void)t; (void)a; return 0; }
 static int t_zero2(PgChipTarget *t, int a, int b) { (void)t; (void)a; (void)b; return 0; }
-static int t_zero3(PgChipTarget *t, int a, int b, int c) { (void)t; (void)a; (void)b; (void)c; return 0; }
 /* ---- the manual chips ---- */
 
 /* Button Input (FUN_08848044): the pad's buttons without SELECT, START, HOME and HOLD
@@ -1342,7 +1340,10 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 0x29: v = (int64_t)(o->sight_yaw * 100.0f); break;
     case 0x2A: v = 0; break; /* the sight's elevation isn't simulated */
     case 0x2B: v = (int64_t)(o->readied + 1) * 100; break;
-    default: v = 0; break; /* 0x10 / 0x15 action code, 0x20-0x23 options: not done */
+    case 0x20: case 0x21: case 0x22: case 0x23: /* option slot uses left (FUN_0883dc68) */
+        v = (int64_t)o->option_uses[source - 0x20] * 100;
+        break;
+    default: v = 0; break; /* 0x10 / 0x15 action code: not done */
     }
     o->counters[which] = pgcounter_clamp(v);
     return 0;
@@ -1417,6 +1418,365 @@ static int t_counter_reticle(PgChipTarget *t, int rel, int dir, int elev)
 /* ---- --debug-actions ---- */
 
 bool g_battle_debug_actions;
+
+/* ---- the target judges, options, line of fire, sight, alert and camera ----
+ * Written from CBattleOke's CPgChipTarget slots in the Ghidra export; see
+ * docs/battle.md, "The target judges and the other late chips". */
+
+#define WEAPON_ABILITY 0x003D1578u /* 0x08bd5578: EQUIPMENT_ABILITY, 20 bytes a weapon (FUN_08855fb8) */
+#define OPTION_USES 0x003D1FE0u    /* 0x08bd5fe0: uses per option part (FUN_0885685c) */
+#define OPTION_FRAMES 0x003D200Cu  /* 0x08bd600c: frames one use runs (FUN_08856874) */
+#define OPTION_PARTS 11            /* the two tables above hold 11 words each */
+#define LOF_TEAM 0x003D3804u       /* 0x08bd7804: team for each team and choice (FUN_088612b0) */
+
+static void to_field(const Oke *o, const float p[3], float out[3]);
+static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES]);
+
+/* At battle start (after FUN_0883d4bc's weapon copy): each of the body's option slots
+ * gets its part's uses (FUN_0883dc50), and nothing runs. */
+static void setup_options(Oke *o)
+{
+    int slots = word_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x14, 0);
+    o->option_slots = slots < 0 ? 0 : slots > OKE_OPTIONS ? OKE_OPTIONS : slots;
+    for (int i = 0; i < OKE_OPTIONS; i++) {
+        int32_t id;
+        memcpy(&id, o->rec.hardware + 0x28c + 4 * i, sizeof id);
+        o->option_id[i] = id;
+        o->option_uses[i] = 0;
+        o->option_left[i] = 0.0f;
+        if (i < o->option_slots && id >= 0 && id < OPTION_PARTS)
+            o->option_uses[i] = word_at(OPTION_USES + 4u * (uint32_t)id, 0);
+    }
+}
+
+/* Is an option part of this type running (FUN_0883e0bc for type 9, FUN_0883dfec for 1)? */
+static bool option_running(const Oke *o, int type)
+{
+    for (int i = 0; i < OKE_OPTIONS; i++)
+        if (o->option_id[i] == type && o->option_left[i] > 0.0f)
+            return true;
+    return false;
+}
+
+/* The lock (+0x9f74): the target, or NULL when there is none (FUN_08843708's 0xC). */
+static Oke *lock_target(Oke *o)
+{
+    Battle *b = o->battle;
+    return o->locked && o->target >= 0 && o->target < b->count ? &b->oke[o->target] : NULL;
+}
+
+/* The script playing in the body's main layer (FUN_0883eff4 with 0): 0x5b while
+ * knocked down. The port plays weapon scripts in the same layer, so layer 2's
+ * answer is the same number. */
+static int main_script(const Oke *o)
+{
+    if (o->down_left > 0.0f)
+        return 0x5b;
+    return o->motion.s && o->motion.script > 0 ? o->motion.script : 0;
+}
+
+/* CBattleOke's action categories (FUN_0884cee8), by script number. For what the port
+ * does without a script (bodies without motion scripts, and its stand-ins for Jump,
+ * Defense and firing) the matching action kind counts too. */
+static bool action_category(const Oke *o, int cat)
+{
+    int sc = main_script(o);
+    bool walk = (sc >= 1 && sc <= 4) || (sc >= 7 && sc <= 10);
+    bool move = walk || (sc >= 0x18 && sc <= 0x1f);
+    bool turn = sc == 5 || sc == 6 || sc == 0x20 || sc == 0x21;
+    bool jump = (sc >= 0xf && sc <= 0x17) || o->act == ACT_JUMP;
+    bool fire = (sc >= 0x2a && sc <= 0x2e) || o->firing >= 0;
+    bool queued = o->motion.s && o->motion.turn_queue != -1;
+    if (!o->motion.s) {
+        move = walk = o->act == ACT_MOVE;
+        turn = o->act == ACT_TURN;
+    }
+    switch (cat) {
+    case 0: return sc == 0 && o->act == ACT_NONE && o->firing < 0;
+    case 1: return move;
+    case 2: return turn;
+    case 3: /* the export's case 3 falls into case 4 when no jump plays */
+        return jump || fire;
+    case 4: return fire;
+    case 5: return (sc >= 0x22 && sc <= 0x24) || o->act == ACT_ATTACK;
+    case 6: return sc == 0x25 || sc == 0x26 || o->act == ACT_DEFEND;
+    case 7: return sc >= 0x27 && sc <= 0x29;
+    case 8: return (sc >= 0x57 && sc <= 0x60) || reacting(o);
+    case 0x15: return walk;
+    case 0x16: return queued || sc == 5 || sc == 6;
+    case 0x17: return walk || jump;
+    case 0x18: return sc == 5 || sc == 6;
+    case 0x19: return jump;
+    case 0x1a: return (sc >= 0x2a && sc <= 0x33) || o->firing >= 0;
+    case 0x1b: return sc <= 10 || jump;
+    case 0x1c: return queued || turn;
+    default: return false;
+    }
+}
+
+/* Determine Remaining (FUN_088456e4): b4 0 the readied weapon's rounds (0 with none
+ * readied or its mount broken off), 1-5 that slot's rounds (0 if broken off), 6 and
+ * up the uses left of option slot b4 - 6; against the 16-bit b2 (FUN_08a184f0). */
+static int t_judge_remaining(PgChipTarget *t, int what, int value, int how)
+{
+    Oke *o = O(t);
+    int n = 0;
+    if (what == 0) {
+        int w = o->readied;
+        if (w >= 0 && w < 5 && !weapon_lost(o, w))
+            n = o->ammo[w];
+    } else if (what <= 5) {
+        n = weapon_lost(o, what - 1) ? 0 : o->ammo[what - 1];
+    } else if (what - 6 < OKE_OPTIONS) { /* the game reads past slot 3 unchecked */
+        n = o->option_uses[what - 6];
+    }
+    return compare(n, value, how);
+}
+
+/* Assess Target Movement (FUN_08846c94), with a lock: b2 0-8 the target's action
+ * category (2 means 0x1c: turning or a turn queued), 9 its shield option (type 9)
+ * runs, 10 its heat is over the limit (FUN_0883d8e0 > 1), 11 it has this OKE locked. */
+static int t_judge_target_movement(PgChipTarget *t, int what)
+{
+    Oke *o = O(t), *e = lock_target(o);
+    if (!e)
+        return 0;
+    if (what < 9)
+        return action_category(e, what == 2 ? 0x1c : what);
+    if (what == 9)
+        return option_running(e, 9);
+    if (what == 10)
+        return e->heat_max > 0 && (float)e->heat / (float)e->heat_max > 1.0f;
+    if (what == 11)
+        return e->locked && e->target == o->index;
+    return 0;
+}
+
+/* Assess Target Code (FUN_08846de8): the target's body id (hardware +0x240) is b2, or
+ * for b2 0x25 and up its body class (body table -4, FUN_089ee008) is b2 - 0x25.
+ * Without a lock, a negative b2 (0x80-0xFF) is true. */
+static int t_judge_target_code(PgChipTarget *t, int b2)
+{
+    Oke *o = O(t), *e = lock_target(o);
+    int code = (int8_t)b2;
+    if (!e)
+        return code < 0;
+    int32_t body;
+    memcpy(&body, e->rec.hardware + 0x240, sizeof body);
+    if (body == code)
+        return 1;
+    if (code > 0x24) {
+        int cls = word_at(BODY_TABLE - 4 + (uint32_t)body_of(e) * 0x68, 5);
+        return cls == code - 0x25;
+    }
+    return 0;
+}
+
+/* Assess Target Lock-On Alert (FUN_08846ed0 -> FUN_0881f400): how many live OKEs, of
+ * either team, have this OKE as their lock; "at least" b2. */
+static int t_judge_target_alert(PgChipTarget *t, int at_least)
+{
+    Oke *o = O(t);
+    Battle *b = o->battle;
+    int n = 0;
+    for (int i = 0; i < b->count; i++) {
+        const Oke *e = &b->oke[i];
+        if (e->hp > 0 && e->locked && e->target == o->index)
+            n++;
+    }
+    return compare(n, at_least, 0);
+}
+
+/* Assess Target Weapon (FUN_08846f34): the EQUIPMENT_ABILITY (weapon table +4) of
+ * the target's weapon slot b2 is b3; b3 15 means any of 15-18, and b3 16 is also
+ * true when that slot has a weapon whose mount is broken off. Slots past the body's
+ * weapon count (body table +0x18) read 0. */
+static int weapon_ability(const Oke *e, int slot)
+{
+    int count = word_at(BODY_TABLE + (uint32_t)body_of(e) * 0x68 + 0x18, 5);
+    if (slot < 0 || slot >= count || slot >= 5)
+        return 0;
+    return word_at(WEAPON_ABILITY + (uint32_t)e->weapon[slot] * 20, 0);
+}
+
+static int t_judge_target_weapon(PgChipTarget *t, int b2, int want)
+{
+    Oke *o = O(t), *e = lock_target(o);
+    int slot = (int8_t)b2;
+    if (!e)
+        return 0;
+    int ability = weapon_ability(e, slot);
+    if (want == 16 && ability != 0 && weapon_lost(e, slot))
+        return 1;
+    if (want == 15)
+        return ability > 14 && ability < 19;
+    return ability == want;
+}
+
+/* A segment against an oriented box (slabs along its three axes). */
+static bool segment_hits_box(const float a[3], const float b[3], const OkeObb *box)
+{
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int k = 0; k < 3; k++) {
+        const float *ax = box->ax[k];
+        float pa = (a[0] - box->c[0]) * ax[0] + (a[1] - box->c[1]) * ax[1] + (a[2] - box->c[2]) * ax[2];
+        float da = (b[0] - a[0]) * ax[0] + (b[1] - a[1]) * ax[1] + (b[2] - a[2]) * ax[2];
+        if (fabsf(da) < 1e-6f) {
+            if (fabsf(pa) > box->h[k])
+                return false;
+            continue;
+        }
+        float e0 = (-box->h[k] - pa) / da, e1 = (box->h[k] - pa) / da;
+        if (e0 > e1) {
+            float s = e0;
+            e0 = e1;
+            e1 = s;
+        }
+        t0 = fmaxf(t0, e0);
+        t1 = fminf(t1, e1);
+        if (t0 > t1)
+            return false;
+    }
+    return true;
+}
+
+/* Does the segment touch OKE c: its hit boxes, or a 12-unit circle without them? */
+static bool segment_hits_oke(const Oke *c, const float a[3], const float b[3])
+{
+    OkeObb box[OKE_BOXES];
+    int n = field_boxes(c, box);
+    for (int i = 0; i < n; i++)
+        if (segment_hits_box(a, b, &box[i]))
+            return true;
+    if (n)
+        return false;
+    float dx = b[0] - a[0], dy = b[2] - a[2], len2 = dx * dx + dy * dy;
+    float u = len2 > 0.0f ? ((c->x - a[0]) * dx + (c->y - a[2]) * dy) / len2 : 0.0f;
+    u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+    return hypotf(a[0] + dx * u - c->x, a[2] + dy * u - c->y) < OKE_RADIUS;
+}
+
+/* A bone's point in the field (x, height, y); the OKE's foot point without one. */
+static void bone_point(const Oke *o, int bone, float out[3])
+{
+    float p[3];
+    if (bone >= 0 && o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, bone, p)) {
+        to_field(o, p, out);
+        return;
+    }
+    out[0] = o->x;
+    out[1] = o->motion.h;
+    out[2] = o->y;
+}
+
+/* Assess Line of Fire (FUN_08847320): from the readied weapon's mount bone (or the
+ * body's default bone) to the aim point (FUN_08841a30). b2 0 the ground in the way
+ * (FUN_08860f50), 1 an OKE of the team table 0x08bd7804 names (FUN_088612b0), 2 one
+ * of the stage's obstacle models (FUN_08861094), 3 any of them. The battle here has
+ * flat ground and no obstacles, so only 1 can be true. The aim point's code
+ * (FUN_0881efcc) isn't in the export: the port aims at the target's bone 0, or 200
+ * ahead along the sight without a lock (guesses), and starts from bone 0 when no
+ * weapon is readied (the game's default bone, +0x9700, isn't read). */
+static int t_judge_line_of_fire(PgChipTarget *t, int what)
+{
+    Oke *o = O(t), *e = lock_target(o);
+    Battle *b = o->battle;
+    if (what > 3)
+        return 0;
+    int w = o->readied;
+    int bone = w >= 0 && w < OKE_MOUNTS && o->motion.s ? o->motion.s->mount_bone[w] : 0;
+    float from[3], to[3];
+    bone_point(o, bone, from);
+    if (e) {
+        bone_point(e, 0, to);
+    } else {
+        float h = (o->heading + o->sight_yaw) * DEG;
+        to[0] = from[0] + sinf(h) * 200.0f;
+        to[1] = from[1];
+        to[2] = from[2] - cosf(h) * 200.0f;
+    }
+    if (what == 0 || what == 2)
+        return 0; /* no ground relief and no obstacles in the simulation */
+    int team = word_at(LOF_TEAM + (uint32_t)o->side * 8, o->side); /* choice 0; fallback: its own team (a guess) */
+    for (int i = 0; i < b->count; i++) {
+        const Oke *c = &b->oke[i];
+        if (c == o || c->hp <= 0 || (team >= 0 && c->side != team))
+            continue;
+        if (segment_hits_oke(c, from, to))
+            return 1;
+    }
+    return 0;
+}
+
+/* Change Sight Location (FUN_088471f0): with a lock, +0x9f80 = b2 - 1; otherwise
+ * refused (0xC). What the value picks on the target (FUN_0881efcc) isn't in the
+ * export, so the port's aim doesn't change yet. */
+static int t_sight_location(PgChipTarget *t, int b2)
+{
+    Oke *o = O(t);
+    if (!lock_target(o))
+        return 0xC;
+    o->sight_part = b2 - 1;
+    return 0;
+}
+
+/* Activate Option (FUN_08844f28): option slot b2. 10 with no uses left, 11 while it
+ * still runs; otherwise a use is spent and the timer gains the part's frames / 30 s.
+ * The game also plays a sound (FUN_089f26c0), not ported; what the option does isn't
+ * simulated either. */
+static int t_activate_option(PgChipTarget *t, int slot)
+{
+    Oke *o = O(t);
+    if (slot < 0 || slot >= OKE_OPTIONS || o->option_uses[slot] == 0)
+        return 10;
+    if (o->option_left[slot] > 0.0f)
+        return 0xB;
+    o->option_uses[slot]--;
+    int id = o->option_id[slot];
+    int frames = id >= 0 && id < OPTION_PARTS ? word_at(OPTION_FRAMES + 4u * (uint32_t)id, 0) : 0;
+    o->option_left[slot] += (float)frames * (1.0f / 30.0f);
+    return 0;
+}
+
+/* Alert (FUN_08848474 -> FUN_08900e1c on +0xb56c): display type b3 and sound type b2,
+ * each for b4 seconds; 5 turns that one off. Always accepted. */
+static int t_alert(PgChipTarget *t, int sound, int display, int secs)
+{
+    Oke *o = O(t);
+    if (display == 5) {
+        o->alert_display = -1;
+        o->alert_display_left = 0.0f;
+    } else {
+        o->alert_display = display;
+        o->alert_display_left = (float)secs;
+    }
+    if (sound == 5) {
+        o->alert_sound = -1;
+        o->alert_sound_left = 0.0f;
+    } else {
+        o->alert_sound = sound;
+        o->alert_sound_left = (float)secs;
+    }
+    if (g_battle_debug_actions)
+        SDL_Log("[actions] oke%d alert: display %d, sound %d, %d s", o->index, display, sound, secs);
+    return 0;
+}
+
+/* Change Camera View (FUN_08847dbc): the camera manager's mode b2 (0-6; 7 steps to
+ * the next one) with b3. The game acts only when the camera follows this OKE; the
+ * port keeps the request for battle.c. Always accepted. */
+static int t_camera_view(PgChipTarget *t, int mode, int b3)
+{
+    Oke *o = O(t);
+    Battle *b = o->battle;
+    b->camera_mode = mode == 7 ? (b->camera_mode < 0 ? 1 : (b->camera_mode + 1) % 7) : mode;
+    b->camera_b3 = b3;
+    b->camera_from = o->index;
+    if (g_battle_debug_actions)
+        SDL_Log("[actions] oke%d camera view: mode %d, %d", o->index, mode, b3);
+    return 0;
+}
+
 
 /* Appends "name(args)=result" with the chip that asked for it to this frame's note. */
 static int note_action(PgChipTarget *t, const char *name, int a, int b, int result)
@@ -1539,11 +1899,11 @@ static const PgChipTargetOps k_oke_ops = {
     .attack = t_attack,
     .defense = t_defense,
     .special_move = t_special_move,
-    .set_altitude = t_zero2,
+    .set_altitude = t_zero2, /* its function isn't in the export; no flying bodies yet */
     .select_fire = t_select_fire,
     .firing_direction = t_firing_direction,
-    .activate_option = t_zero1,
-    .judge_remaining = t_zero3,
+    .activate_option = t_activate_option,
+    .judge_remaining = t_judge_remaining,
     .judge_area = t_judge_area,
     .scan_oke = t_scan_oke,
     .scan_obstacles = t_scan_obstacles,
@@ -1556,13 +1916,13 @@ static const PgChipTargetOps k_oke_ops = {
     .cancel_lock_on = t_cancel_lock_on,
     .judge_target_location = t_judge_target_location,
     .judge_location_from_target = t_judge_location_from_target,
-    .judge_target_movement = t_zero1,
-    .judge_target_code = t_zero1,
-    .judge_target_alert = t_zero1,
-    .judge_target_weapon = t_zero2,
+    .judge_target_movement = t_judge_target_movement,
+    .judge_target_code = t_judge_target_code,
+    .judge_target_alert = t_judge_target_alert,
+    .judge_target_weapon = t_judge_target_weapon,
     .auto_rotate = t_auto_rotate,
-    .sight_location = t_zero1,
-    .judge_line_of_fire = t_zero1,
+    .sight_location = t_sight_location,
+    .judge_line_of_fire = t_judge_line_of_fire,
     .input_counter = t_input_counter,
     .control_counter = t_control_counter,
     .counter_lock_on = t_counter_lock_on,
@@ -1570,14 +1930,14 @@ static const PgChipTargetOps k_oke_ops = {
     .judge_counter = t_judge_counter,
     .send_counter = t_send_counter,
     .receive_counter = t_receive_counter,
-    .camera_view = t_zero2,
+    .camera_view = t_camera_view,
     .judge_button_assign = t_judge_button_assign,
     .button_input = t_button_input,
     .judge_analog = t_judge_analog,
     .start_reticle = t_start_reticle,
     .move_reticle = t_move_reticle,
     .shoot_reticle = t_shoot_reticle,
-    .alert = t_zero3,
+    .alert = t_alert,
 };
 
 static void oke_init(Oke *o, Battle *b, int side, float x, float y, float heading)
@@ -1641,6 +2001,10 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->wrecked = false;
     o->melee_hits = 0;
     memset(o->counters, 0, sizeof o->counters);
+    setup_options(o);
+    o->sight_part = -1; /* +0x9f80 = -1 at the start */
+    o->alert_display = o->alert_sound = -1;
+    o->alert_display_left = o->alert_sound_left = 0.0f;
     o->home_t = 0.0f;
     o->attack_target = -1;
     for (int i = 0; i < 5; i++) {
@@ -1669,6 +2033,15 @@ static void oke_step(Oke *o, float dt)
         o->react_left -= dt;
     if (o->down_left > 0.0f)
         o->down_left -= dt;
+    /* Running options and alerts count down. Where the game does this isn't found in
+     * the export: counting down by the frame time is a guess. */
+    for (int i = 0; i < OKE_OPTIONS; i++)
+        if (o->option_left[i] > 0.0f)
+            o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
+    if (o->alert_display_left > 0.0f && (o->alert_display_left -= dt) <= 0.0f)
+        o->alert_display = -1;
+    if (o->alert_sound_left > 0.0f && (o->alert_sound_left -= dt) <= 0.0f)
+        o->alert_sound = -1;
     /* Knock-back acts for one 30 Hz physics step (FUN_0884df08 adds +0xb040 /
      * +0xb050 to the accelerations, then they're cleared). */
     o->motion.vx += o->push_x / 30.0f;
@@ -2307,6 +2680,9 @@ void battle_sim_start(Battle *b, uint32_t seed)
 {
     memset(b->shots, 0, sizeof b->shots);
     memset(b->channel, 0, sizeof b->channel);
+    b->camera_mode = -1;
+    b->camera_b3 = 0;
+    b->camera_from = -1;
     b->time = 0.0f;
     b->tick = 0;
     b->rng = seed;

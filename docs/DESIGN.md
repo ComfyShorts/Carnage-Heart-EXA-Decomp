@@ -278,6 +278,55 @@ options 0x20-0x23, the action code 0x10 / 0x15, the sight's elevation); the zero
 direction of the heading sources (7, 0x0E) and the world origin for positions; what
 `FUN_088604e0` checks exactly (its body is missing from the export).
 
+## Plan: the remaining no-op chips (branch `claude/project-thread-7e9amh`)
+
+Before this branch 11 chips did nothing in battle (`docs/coverage.md`). What the game
+does, read from the Ghidra export (`CBattleOke`'s `CPgChipTarget` slots):
+
+- **Determine Remaining** (0x0A, `FUN_088456e4`): b4 picks what to count: 0 the readied
+  weapon's rounds (0 with none readied or its mount broken off), 1-5 that slot's
+  rounds (0 if broken off), 6 and up the uses left of option slot b4 - 6 (`+0xa2a0`).
+  Compared with the 16-bit b2 by the usual three-way test (b5).
+- **Assess Target Movement** (0x15, `FUN_08846c94`): needs a lock (`+0x9f74`). b2 0-8
+  asks the target's action category (`FUN_0884cee8`; 2 becomes 0x1c, "turning, or a
+  turn queued"); 9 its shield option (option type 9) is running; 10 its heat is over
+  the limit; 11 it has locked on to this OKE.
+- **Assess Target Code** (0x16, `FUN_08846de8`): the target's body id equals b2; b2 0x25
+  and up compares the body's class (body table -4) with b2 - 0x25. With no lock, a
+  negative b2 (0x80-0xFF) is "true".
+- **Assess Target Lock-On Alert** (0x17, `FUN_08846ed0`): how many live OKEs (either
+  team) have this OKE as their lock (`FUN_0881f400`), "at least" b2.
+- **Assess Target Weapon** (0x18, `FUN_08846f34`): the type (weapon table +0) of the
+  target's weapon slot b2 equals b3; b3 15 means any of types 15-18, b3 16 "that
+  slot's mount is broken off". Slots past the body's slot count read 0.
+- **Assess Line of Fire** (0x19, `FUN_08847320`): a segment from the readied weapon's
+  mount bone (or a default bone) to the aim point on the target. b2 0 the ground
+  (terrain triangles), 1 another OKE of a team from table `0x08bd7804`, 2 the
+  stage's obstacle models, 3 any of them.
+- **Change Sight Location** (0x30, `FUN_088471f0`): needs a lock; stores b2 - 1 at
+  `+0x9f80`, which the aim point (`FUN_08841a30` -> `FUN_0881efcc`) uses while no
+  Attack target is set. `FUN_0881efcc` has no body in the export.
+- **Activate Option** (0x2D, `FUN_08844f28`): option slot b2. 10 when no uses are left,
+  11 while it still runs; otherwise one use is spent and its timer gains the option
+  table's frames / 30 s (`0x08bd600c`). Uses start from `0x08bd5fe0` for each of the
+  body's option slots (`FUN_089ed7ac`).
+- **Alert** (0x34, `FUN_08848474` -> `FUN_08900e1c`): display type b3 and sound type b2
+  (5 = off) for b4 seconds, kept in the OKE's alert object (`+0xb56c`).
+- **Change Camera View** (0x33, `FUN_08847dbc`): the battle camera's mode b2 (0-6, 7 =
+  the next one) and b3, only for the OKE the camera follows.
+- **Set Flying Altitude** (0x2C, slot +0x98): its function is not in the export.
+
+Steps:
+1. Judges with full game logic: Determine Remaining, Target Movement, Target Code,
+   Lock-On Alert, Target Weapon (one helper for `FUN_0884cee8`'s categories).
+2. Activate Option's bookkeeping (uses, timers) so Determine Remaining and Target
+   Movement 9 read real numbers. The options' effects stay not done.
+3. Line of Fire with what the battle simulation has: OKE hit boxes (flat ground and
+   no obstacles, so 0 and 2 never block). Change Sight Location stores its value.
+4. Alert and Camera View keep their state for battle.c; nothing is drawn or played
+   yet. Set Flying Altitude stays a no-op until flying bodies exist.
+5. Tests in a new `chexa-chip-judge-test` (no disc), then docs and MODLOG.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

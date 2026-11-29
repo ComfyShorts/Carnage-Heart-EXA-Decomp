@@ -3,7 +3,8 @@
 A checklist of every chip type and every robot part category the game defines, and how
 far the PC port has got with each one. Written 2026-11-29 as a read-only audit of
 `main` at `a5c3aad`. No code was changed for it. Updated the same day for the counter
-chips (branch `claude/project-thread-r2vkex`).
+chips (branch `claude/project-thread-r2vkex`) and for the late chips that did nothing
+(branch `claude/project-thread-7e9amh`).
 
 ## How to read this
 
@@ -30,17 +31,21 @@ them out of the repo. The port reads them from your EBOOT at run time.
   unchanged (`chip_edit_roundtrip`, `pgchip_all_records`).
 - **What each chip makes the robot do is the weak spot.** The interpreter hands each
   chip to the robot (`CPgChipTarget`), and the robot side is in
-  `src/game/battle_sim.c`. There, 20 of the 53 chips follow the game's code,
-  16 are partial, 6 are the port's own stand-ins, and **11 do nothing**. The counter
-  chips (shared variables between team-mates, used by many advanced programs) now
-  work: 4 fully, 3 partly (see "Counters" below).
+  `src/game/battle_sim.c`. There, 25 of the 53 chips follow the game's code,
+  21 are partial, 6 are the port's own stand-ins, and **1 does nothing** (Set Flying
+  Altitude: its code isn't in the export). The counter chips (shared variables between
+  team-mates, used by many advanced programs) work: 4 fully, 3 partly (see
+  "Counters" below). The target judges, Determine Remaining and the other late chips
+  were added on `claude/project-thread-7e9amh` (see `docs/battle.md`, "The target
+  judges and the other late chips"); none of it is compared with PPSSPP yet.
 - **Parts:** choosing, buying and fitting every part works on the menus. In battle,
   the CPU, armour and most weapons have their real effect. Flying and hovering bodies,
   the 11 option parts, fuel, engine output and the hardware's effect on speed are not
   done.
 - Our testing so far covered the first lesson days (steps 2 to 10: buttons, Attack,
   flow, Rotate, Move). Every chip from those steps is handled except Wait, which is
-  partial. From step 26 on, almost every lesson unlocks chips that do nothing yet.
+  partial. From step 26 on, the lessons unlocked chips that did nothing; now only Set
+  Flying Altitude (step 33) does nothing, and several are partial (see the tables).
 
 ## How the port gets chip behaviour
 
@@ -91,15 +96,15 @@ the order the lesson shows them.
 | 2 | `tutorial_a` | 3 | 0 |
 | 6 | `tutorial_b` | 5 | 0 |
 | 10 | `tutorial_c` | 1 | 0 |
-| 13 | `tutorial_d` | 6 | 1 |
+| 13 | `tutorial_d` | 6 | 0 |
 | 16 | `tutorial_e` | 5 | 0 |
 | 22 | `tutorial_g` | 2 | 0 |
-| 26 | `tutorial_h` | 4 | 2 |
+| 26 | `tutorial_h` | 4 | 0 |
 | 29 | `tutorial_i` | 2 | 0 |
-| 33 | `tutorial_j` | 6 | 2 |
-| 36 | `tutorial_k` | 6 | 2 |
-| 40 | `tutorial_l` | 5 | 4 |
-| 44 | `tutorial_m` | 7 | 7 |
+| 33 | `tutorial_j` | 6 | 1 |
+| 36 | `tutorial_k` | 6 | 0 |
+| 40 | `tutorial_l` | 5 | 0 |
+| 44 | `tutorial_m` | 7 | 0 |
 
 ### Step 2: `tutorial_a`
 
@@ -134,7 +139,7 @@ the order the lesson shows them.
 | 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
 | 0x24 | Defense | **Partial** | the damage factor while defending is the game's (×0.7, doubled stagger); the guard pose and the b2 kind are not |
 | 0x25 | Special Move | **Stand-in** | does a quick side step (`do_special_move`); the real per-body special moves are not read |
-| 0x33 | Change Camera View | **Not done** | `t_zero2` |
+| 0x33 | Change Camera View | **Partial** (state only) | `FUN_08847dbc`: the mode request is kept in `Battle.camera_*`; battle.c's camera has only its pursue view, so nothing changes on screen; `late_chips` |
 
 ### Step 16: `tutorial_e`
 
@@ -157,10 +162,10 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x0A | Determine Remaining | **Not done** | `t_zero3`: always "no". Probably ammo or weapons left (guess) |
+| 0x0A | Determine Remaining | **Handled** (untested in PPSSPP) | `FUN_088456e4`: rounds left in the readied weapon or slot 1-5, or option slot uses; `late_chips` |
 | 0x0C | Scan for OKE | **Partial** | range shape and distances are the game's; b6/b7 (which OKEs count: enemy, ally, type) ignored, always looks for the nearest enemy |
 | 0x0F | Status Assessment | **Partial** | HP and heat percentages are the game's (`FUN_088462a4`); fuel always reads 100% |
-| 0x2D | Activate Option | **Not done** | `t_zero1`. Needs option parts (see Parts) |
+| 0x2D | Activate Option | **Partial** | `FUN_08844f28`: uses and run time are the game's (refusals 10 / 11 too); the option's effect and sound are not done; the countdown is a guess; `late_chips` |
 
 ### Step 29: `tutorial_i`
 
@@ -177,8 +182,8 @@ the order the lesson shows them.
 | 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
 | 0x26 | Select and Fire | **Partial** | `FUN_08845038`: weapon slot, shot count, lead; b6 split values partly read |
 | 0x27 | Firing Direction | **Partial** | `FUN_088452c8`; the angle conversion is a stand-in; pitch ignored |
-| 0x2C | Set Flying Altitude | **Not done** | `t_zero2`. Needs flying bodies (see Parts) |
-| 0x34 | Alert | **Not done** | `t_zero3` (no sound, no on-screen alert) |
+| 0x2C | Set Flying Altitude | **Not done** | `t_zero2`. Its function (slot +0x98) isn't in the Ghidra export, and flying bodies aren't simulated (see Parts) |
+| 0x34 | Alert | **Partial** (state only) | `FUN_08848474` / `FUN_08900e1c`: display and sound type and time kept on the OKE; nothing drawn or played yet; `late_chips` |
 
 ### Step 36: `tutorial_k`
 
@@ -188,24 +193,24 @@ the order the lesson shows them.
 | 0x12 | Assess Time | **Stand-in** | b4 / b5 meanings guessed |
 | 0x13 | Assess Target Location | **Partial** | real range test, needs a lock; one enemy at a time |
 | 0x14 | Assess Location From Target | **Partial** | same; b6 ignored |
-| 0x15 | Assess Target Movement | **Not done** | `t_zero1` |
-| 0x19 | Assess Line of Fire | **Not done** | `t_zero1` |
+| 0x15 | Assess Target Movement | **Handled** (untested in PPSSPP) | `FUN_08846c94` with `FUN_0884cee8`'s categories; the port's stand-in Jump / Defense count by their action kind; `late_chips` |
+| 0x19 | Assess Line of Fire | **Partial** | `FUN_08847320`: OKEs in the way against hit boxes; ground and obstacles never block (flat, none in the battle); the aim point and the team table's fallback are guesses; `late_chips` |
 
 ### Step 40: `tutorial_l`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x04 | Call Sub-Program | **Handled** | interpreter; only CPUs of class 3 have sub-programs; `pgchip_all_records` |
-| 0x16 | Assess Target Code | **Not done** | `t_zero1` |
-| 0x17 | Assess Target Lock-On Alert | **Not done** | `t_zero1` |
-| 0x18 | Assess Target Weapon | **Not done** | `t_zero2` |
-| 0x30 | Change Sight Location | **Not done** | `t_zero1` |
+| 0x16 | Assess Target Code | **Handled** (untested in PPSSPP) | `FUN_08846de8`: body id, or body class for 0x25 and up; `late_chips` |
+| 0x17 | Assess Target Lock-On Alert | **Handled** (untested in PPSSPP) | `FUN_08846ed0` / `FUN_0881f400`: how many OKEs lock on to it; `late_chips` |
+| 0x18 | Assess Target Weapon | **Handled** (untested in PPSSPP) | `FUN_08846f34`: the weapon's EQUIPMENT_ABILITY from the EBOOT; the cloud test can only check the fallback 0; `late_chips` |
+| 0x30 | Change Sight Location | **Partial** | `FUN_088471f0`: the value is stored (0xC without a lock); what it aims at (`FUN_0881efcc`) isn't in the export, so aiming doesn't change; `late_chips` |
 
 ### Step 44: `tutorial_m`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x05 | Input Counter | **Partial** | `FUN_08854c1c`; 36 of the 44 sources; `counter_chips`. Missing: fuel (reads full), options 0x20-0x23, the action code 0x10 / 0x15, the sight's elevation; positions and headings use a guessed origin and zero direction |
+| 0x05 | Input Counter | **Partial** | `FUN_08854c1c`; 40 of the 44 sources (options 0x20-0x23, the uses left, added with Activate Option); `counter_chips`, `late_chips`. Missing: fuel (reads full), the action code 0x10 / 0x15, the sight's elevation; positions and headings use a guessed origin and zero direction |
 | 0x06 | Control Counter (all 19 operations) | **Handled** (untested in PPSSPP) | `FUN_088555ac`; `counter_chips` checks every operation, the clamps and the refusals. Power's base is a guess |
 | 0x07 | Send Counter (to team-mates) | **Handled** (untested in PPSSPP) | `FUN_08847cd0` / `FUN_0881f9b8`; `counter_chips` |
 | 0x08 | Receive Counter | **Handled** (untested in PPSSPP) | `FUN_08847d48` / `FUN_0881f9d0`; `counter_chips`: the team-mate reads it, the enemy doesn't |
@@ -267,7 +272,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 | **Armour thickness** | 12 | **Handled** (untested in PPSSPP) | armour value in the damage formula and part armour (`FUN_0884d284`) |
 | **Additional armour** | 8 | **Partial** | the ×0.7 damage cut against the matching shot type and ×0.7 heat for type 4 are in; the other types' effects not checked |
 | **Weapons** | 60 (0x3C), 22 weapon types, 20 categories | **Partial** | see below |
-| **Options** | 11 | **Not done** | Activate Option does nothing. Shields (option type 9) and the other options have no effect. The crash option's blast is not ported |
+| **Options** | 11 | **Partial** | Activate Option counts uses and run time (and Target Movement 9 sees a running shield), but no option has its effect yet: shields (type 9) and the others do nothing. The crash option's blast is not ported. Effects found so far are listed in `docs/battle.md` |
 | **On-board energy (fuel)** | slider | **Not done** | fuel always reads 100%; the energy gauge shows full |
 | **Engine output** | slider | **Not done** in battle | only its weight and heat numbers on the menu |
 | **Heat** | from the body | **Partial** | heat builds from firing and hits; it cools at a stand-in 8% a second and has no effect when high |
@@ -292,7 +297,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
   "Counters").
 - **Flying and hovering OKEs**, as yours or as enemies, will stay on the ground and
   ignore Set Flying Altitude.
-- **Options** (shields and the like) do nothing.
+- **Options** (shields and the like) can be switched on and used up, but do nothing.
 - **Who wins** a battle against a later opponent says little about the real game
   until the items above are done. `docs/battle.md` already says this.
 
@@ -301,9 +306,10 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 1. Add a parts unlock list to `chexa-story-test`, like the chip one, so the parts
    can be ordered by fact too.
 2. ~~Counters~~ (done, see "Counters"; still to compare with PPSSPP).
-3. The target judges (0x15 to 0x18) and Determine Remaining (0x0A).
+3. ~~The target judges (0x15 to 0x18) and Determine Remaining (0x0A).~~ (done; still to
+   compare with PPSSPP)
 4. Map which bodies fly or hover, then flying bodies and Set Flying Altitude.
-5. Options and Activate Option.
+5. The options' effects (Activate Option's bookkeeping is done).
 6. Fuel, engine output and the hardware's effect on speed.
 7. Missile guidance (check first whether the game has any).
 
