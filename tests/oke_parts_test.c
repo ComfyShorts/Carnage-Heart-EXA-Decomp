@@ -10,6 +10,10 @@
  *     resizes the program to the CPU's widths.
  * and --unlock-all (savedata_unlock_all): on a new Story save every parts list is the
  * Battle Mode one, plus bodies 14 and 33; without it Story offers fewer parts.
+ * And the parts list's layout (oke_parts_layout in oke_menu.c): every highlight box
+ * (op 0x29) of the lessons that explain the list (Armor Thickness tutorial12c, CPU
+ * tutorial16c, Weapon tutorial23d, read from the disc's scripts at run time) lands on
+ * one of its windows (each edge within 4 px) or holds a specs cell's label and number.
  *
  *   chexa-oke-parts-test [--disc DIR] [--elf FILE] [-v]
  *
@@ -19,8 +23,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fileio.h"
 #include "gamedata.h"
+#include "heap.h"
+#include "oke_menu.h"
 #include "oke_view.h"
+#include "scene.h"
 #include "oke_parts.h"
 #include "packfile.h"
 #include "psp_shim.h"
@@ -130,6 +138,99 @@ static int check_unlock_all(void)
     return bad;
 }
 
+/* r on screen: a window's rectangle clipped to the 480 x 272 screen. */
+static void clip(const int in[4], int out[4])
+{
+    int x0 = in[0] < 0 ? 0 : in[0], y0 = in[1] < 0 ? 0 : in[1];
+    int x1 = in[0] + in[2] > 480 ? 480 : in[0] + in[2], y1 = in[1] + in[3] > 272 ? 272 : in[1] + in[3];
+    out[0] = x0, out[1] = y0, out[2] = x1 - x0, out[3] = y1 - y0;
+}
+
+static int near(const int a[4], const int b[4])
+{
+    return abs(a[0] - b[0]) <= 4 && abs(a[1] - b[1]) <= 4 && abs(a[0] + a[2] - b[0] - b[2]) <= 4 &&
+           abs(a[1] + a[3] - b[1] - b[3]) <= 4;
+}
+
+static int holds(const int r[4], int x, int y)
+{
+    return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+}
+
+/* What box r points at on the parts screen, or NULL. */
+static const char *box_target(const int r[4])
+{
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    int w[4];
+    clip(l.list, w);
+    if (near(r, w))
+        return "the list";
+    clip(l.weight, w);
+    if (near(r, w))
+        return "the weight window";
+    clip(l.specs, w);
+    if (near(r, w))
+        return "the specs window";
+    static char cell[32];
+    for (int row = 0; row < 2; row++)
+        for (int col = 0; col < 5; col++) {
+            int lx, ly, vx, vy;
+            oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
+            /* the box holds the label's and the number's first glyphs (12 x 12) and
+             * no other cell's */
+            int ox, oy, ovx, ovy;
+            oke_parts_cell(row, col + 1, &ox, &oy, &ovx, &ovy);
+            if (holds(r, lx, ly) && holds(r, vx + 11, vy + 11) && !holds(r, ox, oy)) {
+                snprintf(cell, sizeof cell, "specs cell %d,%d", row, col);
+                return cell;
+            }
+        }
+    return NULL;
+}
+
+static int check_lesson_boxes(void)
+{
+    /* The lines about the parts list. Armor Thickness's "the weight turns yellow" box
+     * (the third of tutorial12c) is on the lesson's slide (the "Armor Overview" picture
+     * the script shows as its background), not on the parts screen: it is allowed to
+     * miss. */
+    static const struct { const char *file, *id; int may_miss; } k[] = {
+        {"adv/tutorial_c.chs", "tutorial12c", 1},
+        {"adv/tutorial_c.chs", "tutorial16c", 0},
+        {"adv/tutorial_f.chs", "tutorial23d", 0},
+    };
+    int failures = 0;
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        int rects[32][4];
+        savedata_story_new();
+        int n = scene_highlights(k[i].file, k[i].id, rects, 32);
+        if (n <= 0) {
+            printf("FAIL: %s %s: no highlight boxes read\n", k[i].file, k[i].id);
+            failures++;
+            continue;
+        }
+        int missed = 0, seen = 0;
+        for (int j = 0; j < n; j++) {
+            /* the same box set twice in a row counts once */
+            if (j > 0 && !memcmp(rects[j], rects[j - 1], sizeof rects[j]))
+                continue;
+            seen++;
+            const char *t = box_target(rects[j]);
+            if (!t)
+                missed++;
+            if (g_verbose || !t)
+                printf("%s %s box (%d, %d, %d, %d): %s\n", t ? "  " : "MISS", k[i].id, rects[j][0], rects[j][1],
+                       rects[j][2], rects[j][3], t ? t : "nothing on the parts screen");
+        }
+        if (missed > k[i].may_miss) {
+            printf("FAIL: %s: %d of %d boxes point at nothing\n", k[i].id, missed, seen);
+            failures++;
+        }
+    }
+    return failures;
+}
+
 int main(int argc, char **argv)
 {
     const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
@@ -198,6 +299,11 @@ int main(int argc, char **argv)
         }
     }
     failures += check_unlock_all();
+    checked++;
+    static uint8_t heap_mem[8 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    failures += check_lesson_boxes();
     checked++;
     pack_close(&g_pack);
     printf("%d preset designs checked, %d failure(s)\n", checked, failures);
