@@ -9,8 +9,9 @@
  *   0x200-0x203  push along +forward, -forward, +left, -left (the body matrix's
  *                +0x50 and +0x30 rows): an acceleration of value x 67.5
  *                (0x08bd6930) for frames / 30 s (FUN_08848d8c ...)
- *   0x20e        push along +up (+0x40, FUN_08849084): a hop; not modelled, the
- *                battle has no heights
+ *   0x20e        push along +up (+0x40, channel 4 at +0xb610, FUN_08849084)
+ *   0x208        value 0: wait while airborne (FUN_08849248, +0xb6ac != 0); value 1
+ *                (wait for the weapons) isn't ported
  *   0x204-0x205  turn: an angular acceleration of value x 2.618 rad/s^2
  *                (0x08cce2d0, set by a static initializer) (FUN_088484f8 ...)
  *   0x209        loop back `value` commands while the action's counter allows
@@ -23,9 +24,10 @@
  *                COkeMotion, FUN_08a6c240 / FUN_08a6cddc)
  *
  * CBattleOke's physics step (FUN_0884df08) sums the active pushes into an
- * acceleration, brakes with 12/s (0.4 x 30) whenever no push is active, damps the
- * velocity by exp(-0.3 t) (+0xb6f4) and the turn rate by exp(-1.0 t) (+0xb714),
- * then moves the body. See docs/battle.md for what's approximated. */
+ * acceleration, adds gravity (+0xb6b4) while airborne (+0xb6ac = 1), brakes with 12/s
+ * (0.4 x 30) only on the ground with no push active, damps the velocity by
+ * exp(-0.3 t) (+0xb6f4) and the turn rate by exp(-1.0 t) (+0xb714), then moves the
+ * body; ground within 0.3 below it keeps or makes it grounded, else it's airborne. See docs/battle.md for what's approximated. */
 #ifndef GAME_OKE_SCRIPT_H
 #define GAME_OKE_SCRIPT_H
 
@@ -136,6 +138,12 @@ typedef struct OkeMotion {
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
     float vx, vy, omega; /* units/s, degrees/s */
+    /* Height above the battle's (flat) ground and vertical speed, up positive. */
+    float h, vz;
+    bool airborne;   /* +0xb6ac = 1 */
+    float air_time;  /* +0xb69c: seconds since it left the ground */
+    float lift;      /* channel 4 (0x20e): upward acceleration while push_t[4] runs */
+    float gravity;   /* +0xb6b4, from the stage (CStageSetup, 0x08c392c8); 117.6 */
     /* The pose blend: from the skeleton as it stood when the pose command came
      * (FUN_08a6c240 copies it) to pose `pose`, linearly over the command's time,
      * plus value 1-4's sine overshoot (FUN_088486e0: +0.2, +0.4, -0.2, -0.4). */

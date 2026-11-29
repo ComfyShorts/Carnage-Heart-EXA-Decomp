@@ -217,9 +217,10 @@ body's reach and less than 90° off, else 0x22 (see "Mission 1"). For the Agrios
 - 0x24 (Low) arms segment 2 (bone 20, the arm's blade) low: the blade sweeps from 1.0
   to 6.3 units high;
 - 0x23 (High) arms the same segment high: 4.2 to 10.3;
-- 0x22 (Far) plants a foot, hops (0x20E, along the up axis: not modelled, the battle
-  has no heights), pushes forward (0x200, 28) and arms segment 1 (bone 19) for 20
-  frames: a lunge of about 8 units, hitting a drone 18 units off.
+- 0x22 (Far) plants a foot, leaps (0x20E, 11 up, and 0x200, 28 forward, together for
+  one frame), arms segment 1 (bone 19) for 20 frames and holds while airborne (0x208):
+  a leap about 2.7 high and 0.4 s long, about 30 units forward in all (see "The attack
+  lunge" below).
 
 All four go through the same segments, hits, damage, sounds and wreck as "Mission 1"
 describes. The user saw only a side shuffle: the Far lunge's 0x200 push went sideways
@@ -251,6 +252,63 @@ plays 0x24, arms segment 2, turns to it, hits and destroys it.
 `chexa-battle-test --attacks` (CTest `battle_attacks`) sets the lesson program's
 Attack chip to each kind: each plays its script, arms its segment, hits and destroys
 the drone; Far moves the body forward (over 3 units, sideways under a third of that).
+
+### The attack lunge
+
+The play-test report: the lunge was too short and the OKE never left the ground. What
+the game does (Ghidra export), and what the port did before this change:
+
+| | the game | the port before |
+|---|---|---|
+| Low 0x24, High 0x23 | no push at all: they move only by planted feet (0x20F) and the poses | the same |
+| Far 0x22, the leap | 0x20E: push channel 4 along the body's up row (`FUN_08849084`, `+0xb610`), 11 x 67.5 for 1/30 s, with 0x200 28 x 67.5 forward | 0x20E skipped |
+| gravity | `+0xb6b4`, in the acceleration only while airborne (`+0xb6ac` = 1); per stage (below) | none |
+| the brake (12/s) | only on the ground with no push active (`FUN_0884df08`) | whenever no push was active, so the forward speed died a frame after the push |
+| ground contact | after the move: ground within 0.3 below keeps it grounded (moved onto it); otherwise airborne; touching down lands it | none |
+| 0x208 value 0 | holds the script while airborne (`FUN_08849248`) | skipped |
+| range | not used: Attack (`FUN_08844a88`) only picks the script; the modifiers are 0 (scaled by the OKE's `+0x10`, 100 from the constructor `FUN_08858aa4`, no other writer found) or 4 (none) | the same |
+
+Gravity: `CBattleScene` (`FUN_0885ecd4`) reads the map's CHLG file
+(`land/param/mapNN_a.mpp`); its word +8 picks a `CStageSetup` row (`0x08c39138`, 16
+bytes), whose first word picks 117.6, 19.6 or 294 (`0x08c392c8`, `FUN_08ab1508`), set on
+each OKE (`FUN_0883eef8`). On the owner's disc map 07 has 19.6, maps 10 and 13 have
+294, and the others 117.6 (`terrain_gravity`, read from the files at run time).
+
+The port now does all of the rows above (`oke_motion_step`, `run_script`). The battle
+ground stays flat in the simulation, so "ground" is height 0; the model, its marker
+and its blades are drawn and tested at that height plus the leap's.
+
+`chexa-battle-test --lunge` (CTest `battle_lunge`), the lesson Agrios with nothing in
+the way, at gravity 117.6:
+
+| chip | script | at 30 Hz | airborne | top | moved along |
+|---|---|---|---|---|---|
+| Attack Low | 0x24 | 35 frames | 0 | 0 | 9.6 |
+| Attack High | 0x23 | 46 frames | 0 | 0 | 19.7 |
+| Attack Far | 0x22 | 33 frames | 0.40 s | 2.68 | 30.5 |
+| Auto, target 200 off | 0x22 | as Far | | | |
+| Auto, target 10 off | 0x24 | 35 frames | 0 | 0 | 2.4 (it stops at the drone) |
+| Far at gravity 19.6 | 0x22 | 89 frames | 2.25 s | 12.6 | 107 |
+
+By hand from the game's rules: the leap starts at 24.75 units/s up and 63 forward, so
+the top is v²/2g = 2.6 (a little less with the 0.3/s drag), about 0.4 s in the air
+with no brake, about 25 units then and 4.5 more braking on the ground. Before the
+change Far moved 7.3 units and never left the ground (checked by taking the up push
+out: the test fails).
+
+Known differences:
+- Each pose lasts a step or so longer in the port than its frames say (its wait leaves
+  float dust over n/30 s), so Low runs 35 frames for its 32 pose frames and High 46
+  for 42. Fixing the wait changed the turn script enough to fail `battle_turn` (the
+  body path while turning 17 against 7), so it's left as it was; not compared with
+  the game.
+- The distances Low and High move come from planted feet (0x20F) and the poses, which
+  this change doesn't touch; they aren't checked against the game.
+- Flying and hovering bodies (`+0xb68c` hover height, the vertical speed clamps
+  `+0xb694` / `+0xb698` from the body table) and 0x208 value 1 (wait for the weapons)
+  aren't ported. The camera stays on the ground point during a leap.
+- What happens to the vertical speed on landing isn't in the export's landing branch;
+  the port zeroes a downward speed.
 
 ### The Software Setup card: which OKE fights, who drives it, walking while turning
 
@@ -367,6 +425,18 @@ The fields are:
 - the active pushes along and across the facing, and the spin;
 - the armed attack segments (bit n = segment n);
 - the position and heading.
+
+During an attack (scripts 0x22-0x24) it also logs one `[attack]` line every frame,
+then one when the script ends:
+
+```
+[attack] t=20 oke0 script 0x22 0.317 s pc 7 | moved 13.87 along, -0.05 across | height 2.56 (top 2.56) airborne | speed along 59.8 up 6.3
+[attack] t=67 oke0 script 0x22 ended after 1.100 s
+```
+
+These are the time since the attack started, the script command, the distance from
+where it started (along its heading then, and across), the height above the ground
+with the highest so far, grounded or airborne, and the forward and upward speeds.
 
 ### The audit: what the battle has and what is a stand-in
 

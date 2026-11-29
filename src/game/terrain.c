@@ -21,6 +21,7 @@
 #include <SDL3/SDL.h>
 
 #include "fileio.h"
+#include "gamedata.h"
 #include "gu.h"
 #include "heap.h"
 #include "picture.h"
@@ -625,7 +626,35 @@ Terrain *terrain_load(int map)
     t->tex = picture_load(path);
     SDL_Log("[terrain] map %02d: %dx%d grid (%dx%d cells), %.0fx%.0f units, height %.0f, texture %s", map, t->size,
             t->size, t->cells_x, t->cells_z, t->size_x, t->size_z, t->height, t->tex ? path : "none");
+    SDL_Log("[terrain] map %02d: gravity %.1f", map, terrain_gravity(map, 117.6f));
     return t;
+}
+
+/* CBattleScene's gravity (FUN_0885ecd4 -> FUN_088619e0): the CHLG file's word +8 is a
+ * CStageSetup row (0x08c39138, 16 bytes), whose first word picks one of three
+ * gravities (0x08c392c8, FUN_08ab1508: kinds 0-2). */
+#define STAGE_SETUP 0x00435138u /* 0x08c39138 */
+#define GRAVITIES 0x004352C8u   /* 0x08c392c8 */
+
+float terrain_gravity(int map, float fallback)
+{
+    char path[64];
+    SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
+    uint8_t p[0x140]; /* read as terrain_load does (a short read isn't allowed) */
+    if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
+        memcmp(p, "CHLG", 4))
+        return fallback;
+    int32_t row;
+    memcpy(&row, p + 8, 4);
+    if (row < 0 || row > 0xFF)
+        return fallback;
+    int kind = (int)gamedata_word(STAGE_SETUP + 16u * (uint32_t)row, 0xFFFFFFFFu);
+    if (kind < 0 || kind > 2)
+        return fallback;
+    uint32_t w = gamedata_word(GRAVITIES + 4u * (uint32_t)kind, 0);
+    float g;
+    memcpy(&g, &w, sizeof g);
+    return g > 0.0f ? g : fallback;
 }
 
 void terrain_free(Terrain *t)

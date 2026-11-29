@@ -199,6 +199,8 @@ static bool start_battle(void)
         return false;
     g_b.time_limit = set->time_limit;
     g_b.map_size = set->map_size;
+    g_b.gravity = terrain_gravity(set->map, 0.0f);
+    SDL_Log("[battle] map %02d gravity %.1f (CStageSetup)", set->map, g_b.gravity > 0.0f ? g_b.gravity : 117.6f);
     const BattleOke *lead = &set->oke[1][0];
     uint32_t seed = 0x12345678u;
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
@@ -304,6 +306,7 @@ static void draw_oke3d(int i)
     const Oke *o = &g_b.oke[i];
     float p[3];
     world_pos(o->x, o->y, p);
+    p[1] += o->motion.h; /* a leap (0x20e): height over the ground */
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     ScePspFVector3 t = {p[0], p[1], p[2]};
@@ -771,7 +774,7 @@ static void draw_marker(const Oke *o, Picture *badge)
 {
     float p[3], sx, sy;
     world_pos(o->x, o->y, p);
-    p[1] += g_scene.top[o->index] + 1.5f;
+    p[1] += o->motion.h + g_scene.top[o->index] + 1.5f;
     if (!badge || !project(p, &sx, &sy) || sx < -16 || sx > 496 || sy < 0 || sy > 300)
         return;
     int x = (int)sx, y = (int)sy;

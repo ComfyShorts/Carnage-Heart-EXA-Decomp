@@ -1277,6 +1277,31 @@ static void debug_control(const Oke *o)
  * command, queued turn or armed segments changed. */
 static void debug_frame(Battle *b, Oke *o)
 {
+    /* An attack (scripts 0x22-0x24): a line every frame with the distance from where
+     * it started, along its heading then and across, the height and the speeds. */
+    int sc = o->motion.script;
+    if (sc >= 0x22 && sc <= 0x24) {
+        if (o->dbg_attack != sc) {
+            o->dbg_attack = sc;
+            o->dbg_attack_x = o->x;
+            o->dbg_attack_y = o->y;
+            o->dbg_attack_heading = o->heading;
+            o->dbg_attack_top = 0.0f;
+            o->dbg_attack_t0 = b->time;
+        }
+        float ah = o->dbg_attack_heading * DEG, dx = o->x - o->dbg_attack_x, dy = o->y - o->dbg_attack_y;
+        float along = dx * sinf(ah) - dy * cosf(ah), across = dx * cosf(ah) + dy * sinf(ah);
+        float vf = o->motion.vx * sinf(ah) - o->motion.vy * cosf(ah);
+        o->dbg_attack_top = fmaxf(o->dbg_attack_top, o->motion.h);
+        SDL_Log("[attack] t=%u oke%d script 0x%02X %.3f s pc %d | moved %.2f along, %.2f across | height %.2f "
+                "(top %.2f) %s | speed along %.1f up %.1f",
+                (unsigned)b->tick, o->index, sc, b->time - o->dbg_attack_t0, o->motion.pc, along, across, o->motion.h,
+                o->dbg_attack_top, o->motion.airborne ? "airborne" : "grounded", vf, o->motion.vz);
+    } else if (o->dbg_attack >= 0) {
+        SDL_Log("[attack] t=%u oke%d script 0x%02X ended after %.3f s", (unsigned)b->tick, o->index, o->dbg_attack,
+                b->time - o->dbg_attack_t0);
+        o->dbg_attack = -1;
+    }
     int segs = 0;
     for (int n = 0; n < OKE_ATTACKS; n++)
         segs |= (o->seg_on[n] ? 1 : 0) << n;
@@ -1408,11 +1433,14 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->mark_x = x + sinf(heading * DEG) * 200.0f;
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
     oke_motion_reset(&o->motion, oke_scripts_get(body));
+    if (b->gravity > 0.0f) /* CBattleOke +0xb6b4 from the stage (FUN_0883eef8) */
+        o->motion.gravity = b->gravity;
     /* FUN_089ed970 / FUN_089ed998: the body's turn during a walk, an int word read
      * as the turn command's value (FUN_08848844 converts it to float). */
     o->motion.walk_turn[0] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x3c, 0);
     o->motion.walk_turn[1] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x40, 0);
     o->dbg_queue = -2; /* the first frame is logged */
+    o->dbg_attack = -1;
     o->scripted = false;
     memset(o->seg_ok, 0, sizeof o->seg_ok);
     memset(o->seg_on, 0, sizeof o->seg_on);
@@ -1714,7 +1742,7 @@ static void to_field(const Oke *o, const float p[3], float out[3])
     float f[2];
     oke_body_to_field(o->x, o->y, o->heading, p, f);
     out[0] = f[0];
-    out[1] = p[1];
+    out[1] = p[1] + o->motion.h; /* over the ground by the leap's height */
     out[2] = f[1];
 }
 

@@ -118,6 +118,8 @@ typedef struct Oke {
     /* --debug-actions: the action chips run this frame, and what was last printed */
     char dbg[192];
     int dbg_len, dbg_script, dbg_pc, dbg_queue, dbg_segs;
+    int dbg_attack; /* the attack script being traced, -1 none */
+    float dbg_attack_x, dbg_attack_y, dbg_attack_heading, dbg_attack_top, dbg_attack_t0;
 } Oke;
 
 typedef struct Shot {
@@ -155,6 +157,7 @@ typedef struct Battle {
     float time;
     float time_limit; /* seconds; 0 means TIME_LIMIT */
     float map_size;   /* metres, 180-540 (CBattleParam +4); 0 means 540 */
+    float gravity;    /* the stage's (terrain_gravity); 0 means 117.6 */
     int tick;
     uint32_t rng;
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */

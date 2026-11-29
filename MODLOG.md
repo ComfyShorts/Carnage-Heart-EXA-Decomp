@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: melee-lunge (the Far attack leaps, gravity per stage)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `melee-lunge`, not committed yet (not merged)
+- **What changed:**
+  - The motion step has a height, a vertical speed and an airborne flag. 0x20E pushes
+    up (channel 4); gravity acts while airborne; the 12/s brake works only on the
+    ground; landing is at 0.3 above the ground; 0x208 value 0 holds the script while
+    airborne.
+  - Gravity comes from the map (`terrain_gravity`: CHLG +8 → CStageSetup → 117.6 /
+    19.6 / 294), logged as `[battle] map NN gravity G`.
+  - The model, its marker and its attack segments are raised by the leap's height.
+  - `--debug-actions` logs an `[attack]` line every frame of an attack: distance along
+    and across, height, top, airborne, speeds.
+  - `chexa-battle-test --lunge` (CTest `battle_lunge`) and a gravity check in the
+    story test; `--dump-script BODY ID` prints a body's motion script.
+- **Why:** the play-test report: the lunge was too short and the OKE didn't leap.
+- **Real or guess or not tested:**
+  - Real (Ghidra export): Low and High have no push; Far's 0x20E + 0x200 pushes; gravity
+    only while airborne; the brake only on the ground; the 0.3 contact; 0x208; the
+    stage gravity table; no range scaling (modifier 0 at 100, or 4).
+  - Real (tests): Far leaps 2.68 high for 0.40 s and moves 30.5 forward; Low and High
+    stay on the ground; Auto picks 0x22 far off and 0x24 near; map 07 is 19.6, maps 10
+    and 13 are 294. Without the up push the test fails (7.3 forward, no height).
+  - Guess: zeroing the downward speed on landing (not in the export's landing branch);
+    the expected numbers are worked out by hand from the game's rules, not measured
+    in PPSSPP.
+  - Not tested: on Windows; against PPSSPP; how it looks (a screenshot can't show the
+    height); the camera during a leap (stays on the ground point).
+  - Known: poses run a step longer than their frames (Low 35 for 32, High 46 for 42);
+    fixing it broke `battle_turn`, so it's left and recorded.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_lunge|story_steps"`, or
+  `build/pc-m32/chexa-battle-test --lunge -v` (six lines, Far: top 2.68, airborne 0.40
+  s, moved 30.48). On Windows: mission 1 with `--debug-actions`, press Circle at the
+  start: the Agrios leaps forward; the log shows `[attack] ... airborne` lines with
+  the height up to about 2.7.
+- **Docs updated:** `docs/battle.md` ("The four attacks", "The attack lunge",
+  `--debug-actions`), `docs/DESIGN.md` (plan), `README.md`, `oke_script.h`.
+- **Known gaps:** flying and hovering bodies, 0x208 value 1, the flat ground in the
+  simulation, the camera height.
+
 ## 2026-11-28: story-save-mission, part 2 (Battle lists items by their menu words)
 
 - **Date:** 2026-11-28
