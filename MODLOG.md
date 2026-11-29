@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-29: the System Menu and the player-name keyboard
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-kobtfp`, commit not made yet (not merged)
+- **Branch and commit:** `claude/project-thread-kobtfp`, `513ab73` (not merged)
 - **What changed:** System Menu (Battle Mode and the Story Mode hub) now opens the
   game's own menu instead of the port's "Save your progress?" question. The items
   come from the save's menu limits: Save Game, Load Game, Sound Levels, Customize

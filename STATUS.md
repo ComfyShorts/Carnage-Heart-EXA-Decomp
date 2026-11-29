@@ -1,8 +1,8 @@
 # Status
 
-## System Menu and player name: on a branch, not committed yet
+## System Menu and player name: on a branch, not merged
 
-Branch `claude/project-thread-kobtfp`. The System Menu is now the game's menu (Save
+Branch `claude/project-thread-kobtfp`, `513ab73`. The System Menu is now the game's menu (Save
 Game, Change Player Name, Title Screen work; the other items aren't ported), and a new
 Battle Mode game asks for the player's name. Details in `MODLOG.md` and
 `docs/screens.md` ("System Menu").
