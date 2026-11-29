@@ -2,10 +2,29 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: merge the counter chips into main, STATUS.md
+
+- **Date:** 2026-11-28
+- **Branch and commit:** merged `claude/project-thread-r2vkex` (`d38a898`) into main as
+  `729d941` (branch kept), pushed. STATUS.md and this entry: on main, not
+  committed yet.
+- **What changed:** main now has the 7 counter chips. STATUS.md says so, lists the
+  guesses and what isn't done, and points to `docs/coverage.md`.
+- **Why:** the owner asked for the merge and a status update.
+- **Real or guess or not tested:**
+  - Tested on WSL with the game files: `ctest --test-dir build/pc-m32`, 31 of 31 pass
+    (including `battle_presets`, `battle_teams`, `pgchip_all_records`, which the cloud
+    run skipped); `counter_chips` 75 of 75 checks.
+  - Not tested: Windows, comparison with PPSSPP.
+- **How to test:** `cmake --preset m32 && cmake --build --preset m32 && ctest --test-dir
+  build/pc-m32`: "100% tests passed, 0 tests failed out of 31".
+- **Docs updated:** `STATUS.md`.
+- **Known gaps:** as in the entry below.
+
 ## 2026-11-29: the counter chips in battle
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-r2vkex`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-r2vkex`, `d38a898` (merged into main as `729d941`)
 - **What changed:** the 7 counter chips (Input 0x05, Control 0x06, Send 0x07, Receive
   0x08, Assess 0x1A, Counter-Type Reticle 0x28, Counter and Lock-On 0x31) now work in
   battle instead of doing nothing. Each OKE has 8 counters (value x 100) and each team
