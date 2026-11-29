@@ -123,9 +123,16 @@ key and gamepad binding above works in battle too; nothing is battle-specific.
   program's Button Assignment chips and the action chip each one's branch leads to
   (the port's hint; the game has none).
 - **L and R** switch the watched OKE only while no OKE in the battle is manual; with a
-  manual OKE they belong to its program.
-- **SELECT** opens the game's Combat Menu in the real battle (the lesson says so); the
-  port has no Combat Menu yet, so SELECT does nothing in battle.
+  manual OKE they belong to its program. In the Manual camera L and R slide the camera,
+  and the left stick switches the OKE instead (right: next, left: previous; back to the
+  middle before the next switch).
+- **The camera** (no manual OKE): the battle menu's Camera Mode picks how the d-pad and
+  face buttons move it. Active: d-pad turns the view, circle cuts. Tracking: d-pad
+  orbits, triangle / circle zoom, square / cross raise / lower. Manual: d-pad turns,
+  triangle / circle fly forward / back, square / cross up / down. See
+  `docs/battle.md`, "Battle camera modes".
+- **SELECT** opens the battle menu and **START** pauses (`docs/battle.md`, "Battle menu,
+  pause and speed").
 
 **SELECT in Software Setup** (the PC port's addition, not in the game): on the chip
 grid (Edit Chips, picking chips, Select Area, placing a moved / copied block, Move

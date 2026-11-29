@@ -38,6 +38,7 @@ typedef struct BattleSetup {
     float map_size;       /* metres: 180, 360 or 540 */
     int barricade;        /* 0 none, 1 normal, 2 damaging */
     bool arena;           /* from the Battle Arena (else the Test Program) */
+    int kind;             /* CBattleParam +0x6c4 (BKIND_* in battle_pause.h): the battle menu's rows */
 } BattleSetup;
 
 void battle_menu_start(void);

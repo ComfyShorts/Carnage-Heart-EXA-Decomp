@@ -406,6 +406,135 @@ addition. It stays off by default: the grid opens at the game's 100 %.
 program's cells are about 10 pixels (20 on the default 2x window): the layout and the
 chip colours read, the faces and arrows are blurred. A sharper Fit would need the grid
 drawn at the window's resolution, which is a bigger change.
+## Plan: the battle menu (SELECT), pause (START) and battle speed (branch `claude/project-thread-qmst2f`)
+
+**Problem.** In a battle, START and SELECT did nothing. In the game, START pauses and
+SELECT opens the battle menu. That menu sets the display options and the battle speed
+(Fast / Normal / Slow / Frame), which the owner needs to see where a program gets stuck.
+
+**What the game does.**
+- `CBattleDisplayMngr` (`FUN_0882d364`) runs a stack of modes (`FUN_0882c448` opens,
+  `FUN_0882c53c` updates): 0 the HUD, 1 the menu, 2 "Restart battle?", 3 "End battle?" /
+  "Quit battle?", 4 "Cancel battle?", 5 OKE notes, 6 replay camera.
+- SELECT (`FUN_088620b8`) opens mode 1 (`FUN_0882dd18`). SELECT or cross closes it. While
+  it is open, pause flag 1 (`CBattleScene +0xd4bc4`, `FUN_0885f9e8`) is set.
+- START (`FUN_08863fc4`) flips pause flag 0 (+0xd4bc0). `CBattlePauseWnd` (`FUN_0885d954`,
+  draw `FUN_0885de20`) shows `bd_pause` at (0xA5, 0x54) while the flag is set. It fades
+  in over 0.1 s (`0x08bd72e0`) and goes at once.
+- The menu (`CBattleMenuWnd`, tree `FUN_08835708`, draw `FUN_08835b40`):
+  - Rows are 14 px apart from (4, 4). Each row has a 160 x 15 title (`bs_menb0`) and its
+    options in 320 / n wide cells (`bs_menb1`) from x 160.
+  - The cursor's row is drawn with `bs_menl0`, and the chosen option with `bs_menl1`. Both
+    fade in over 1/6 s. The text is 0xFF8C8C8C, or white on a highlight.
+  - Disabled rows get a 50% black cover, and items marked new get `bf_new00` at +0x90.
+- **The rows:** 18 menu types. Type t is shown when bit t is set in both:
+  - the mode mask at `0x08bce418` (by the battle's kind, `FUN_0887e440`: Test Program 1,
+    Arena 2, Mission 6 or 7);
+  - the save's battle menu limits (`CMenuLimitDataBase +0x1c0`, word 0x70 + t).
+
+  State 2 means new, and changing an option clears it (`FUN_0893c0b4`). The text comes
+  from `CBattleDisplayString` (0x5F pointers at `0x08c6aeb8`): the title is t + 2, the
+  options start at the base in `0x08bcff7c`, the counts are in `0x08bcff30`, and the help
+  is 0x3A + t.
+- **Settings:** the 12 words at save +0x40C08 (`FUN_0889ce6c`), where word t belongs to
+  menu type t. Word 11 is the battle speed, which defaults to 1 (Normal). The radar
+  level has its own rules (`FUN_0882d010` / `FUN_0882edcc` / `FUN_0882cf78`):
+  - with the Map radar, only Auto and Lv4 can be chosen;
+  - with the radar hidden, the row is disabled.
+- **Battle speed** (`CBattleScene` update, `0x08865100`):
+  - Normal steps the battle once per update.
+  - Slow steps when the accumulator (+0xd4bc8) is past 0.1 s.
+  - Frame steps when the accumulator is past 0.5 s.
+  - Fast steps 1/30 s per update and sets the frame manager's no-draw flag
+    (`FUN_08b205a4`, which skips the vsync wait in `FUN_08b200ec`) for 29 updates out of
+    30. So Fast runs as fast as the machine can, and shows one frame in 30.
+  - The camera isn't slowed (help string 0x45).
+
+**Steps.**
+1. `savedata`: a setter for the display words.
+2. `battle_pause.c` (new): the menu, the pause window and the speed rule. The speed rule
+   is `battle_speed_steps` (how many steps this update, and how long each is), a pure
+   function a test can call.
+3. `battle.c`: START / SELECT, no steps while paused, the steps from the speed rule, the
+   menu and the pause drawn over the HUD, Restart and End Battle / Quit.
+4. Test `battle_speed` (no disc needed): the step counts for each speed, and the menu's
+   rows for each battle kind and limit set.
+
+**Left out / guesses** (also in `docs/battle.md`):
+- The camera modes and the replay camera aren't ported. The choice is stored, but the
+  camera stays as it was.
+- The OKE notes window (type 12) isn't ported.
+- Fast on the PC runs 30 steps per drawn frame, capped by a time budget so the window
+  keeps responding. The PSP's real rate depended on its CPU, so Fast will be faster here
+  than on a PSP or PPSSPP.
+- The menu's font size is matched by eye to a PPSSPP screenshot.
+- End Battle / Quit leave the battle without a result. What the game does after
+  `+0xd4b58` hasn't been traced.
+
+## Plan: the battle camera modes (branch `claude/project-thread-qmst2f`)
+
+**Problem.** The battle menu's Camera Mode row (Active / Tracking / Manual) was saved but
+did nothing: the port always showed one chase view behind the watched OKE.
+
+**What the game does.** `CBattleSceneCamera` lives at `CBattleScene +0xd4800`. Its
+update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three views:
+
+- **Active (0, `FUN_0886db78`)**: TV-style cuts. A cut lasts 3 s (+0 to 2 s more when the
+  OKE in it is firing or being hit). A new cut (`FUN_0886b5c8`) picks an OKE (one of the
+  other team that is in action, else the next one alive) and a shot type at random,
+  never the same type twice in a row:
+  - 0 `SetActiveType01` (`FUN_08871044`): orbit the OKE at a random height, angle,
+    distance and turning speed; with an enemy within 100, from behind the enemy.
+  - 1 `SetActiveType02` (`FUN_08871880`): from behind the OKE, looking at its target.
+  - 2 `SetActiveType03` (`FUN_08872840`): a fly-by. The eye starts 60 away, drifts at 16/s
+    and turns to follow the OKE.
+  - 3 `SetActiveType04` (`FUN_08872f50`): a side view of the OKE and its target that keeps
+    both on screen (only when they are within 120).
+  - 4 `SetActiveType05` (`FUN_088739f0`): from beyond the OKE, looking at its target.
+  - 5 (`FUN_08874228`): while the start countdown runs, a slow orbit over the middle of
+    all the OKEs.
+  - The d-pad turns the view up to 60 degrees off the shot, and circle cuts at once.
+- **Tracking (1, `FUN_0886e088` / `FUN_0886eeec`)**: behind the watched OKE at its
+  table distance (`0x08c79118` +8), looking at +0 over bone 0. The d-pad orbits,
+  triangle / circle zoom (10 to 150), square / cross raise and lower the look point (-100
+  to 100). The settings carry over to the next OKE and the next battle.
+- **Manual (2, `FUN_0886f628` / `FUN_0886ad98`)**: a free camera. The d-pad turns it,
+  triangle / circle fly forward / back, L / R slide sideways, square / cross go up / down.
+  It stays inside +-270 across and 0 to 200 high. The left stick (not L / R) picks the
+  watched OKE in this mode (`0x08865290`).
+- Every view is a position plus three angles (`Rz * Ry * Rx`, the view looks down -z),
+  eased at 12 per second, and is pushed up out of the ground (`FUN_0886a7c8` /
+  `FUN_0886a9d8`: the four corners of the near plane).
+- Button steps speed up while held (to 3.6 / update and 3.2 degrees / update, easing 4%
+  a frame). The pad is off while an OKE is driven by the player (the RC view, `+0x68`,
+  then runs), and the camera doesn't move while the battle menu is open. START's pause
+  stops Active's cuts, but Tracking and Manual can still be moved.
+
+**Steps.**
+1. `battle_camera.c` (new): the three views as pure code. It gets the OKEs' positions,
+   facings, teams, targets and table rows, a ground function and the pad, and gives an
+   eye and three angles. No game data inside.
+2. `battle.c`: fill that in from the battle, update the camera in the battle update (not
+   in drawing), use its eye and angles for the 3D view and the sound listener, the left
+   stick picks the OKE in Manual mode. A battle with a manual OKE keeps the old chase
+   view (the RC view isn't ported).
+3. Test `battle_camera` (no disc needed): each mode on a made-up field: Tracking sits
+   behind at the table distance and zooms within its limits, Manual stays in its box,
+   Active cuts every 3 s without repeating a shot type, nothing goes under the ground.
+4. Cloud screenshots of each mode, docs, README, MODLOG.
+
+**Left out / guesses:**
+- The RC view (`FUN_0886fbf4` / `FUN_0886ffe8`, used when you drive an OKE) and the
+  Change Camera View chip's views stay as the old chase view.
+- The replay camera: the port has no replays.
+- "In action" (`FUN_0883ef60` / `FUN_0883efac`: motion scripts 0x22-0x24, upper body
+  0x2a-0x2e, reactions 0x57-0x60) is read from the port's state: firing, attacking or
+  flinching.
+- The fly-by's line-of-sight lift (`FUN_08860f50` / `FUN_0886d118`) samples the ground
+  along the line instead of the game's routine.
+- The field of view and near plane are the port's (55 degrees, 1).
+- The game scales its button steps by dt x 30 in place every update, which only works at
+  its fixed 30 updates a second. The port keeps the unscaled step and scales a copy.
 
 ## Tests
 

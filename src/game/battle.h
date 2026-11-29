@@ -15,6 +15,8 @@
 #ifndef GAME_BATTLE_H
 #define GAME_BATTLE_H
 
+#include <stdbool.h>
+
 /* Starts at the Battle Mode top menu. Registers its own render node. */
 void battle_mode_start(void);
 
@@ -31,6 +33,17 @@ extern int g_battle_forced_result;
  * after it. -1: off. */
 extern int g_battle_mission;
 void battle_mode_start_mission(int rec);
+
+/* --battle-hints: show the port's own line of what each button does for a manual OKE
+ * (the game has no such line). Off by default. */
+extern bool g_battle_hints;
+
+/* The OKE radar's zoom level (CIndicatorRadarOke::Update FUN_0890dfa8) for the
+ * distance d = min(radar range, farthest other OKE + 10): `level` -1 picks the first
+ * one (the highest whose low..high holds d), otherwise it steps one down or up.
+ * `fixed` is display setting 2: not 0 fixes the level at fixed - 1. Levels 0-3 are
+ * 80, 160, 320 and 640 m (0x08bf4100). */
+int battle_radar_pick_level(int level, float d, int fixed);
 
 /* One main-loop step. Returns 0 when the player backs out to the title. */
 int battle_mode_update(float dt);
