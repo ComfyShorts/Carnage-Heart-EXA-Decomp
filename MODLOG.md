@@ -2,6 +2,51 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: battle HUD like PPSSPP (windows, round radar, chip window) and chip faces
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **What changed:**
+  - Battle HUD: windows are translucent again (the 3D effects pass left blending off);
+    only the windows the game shows are drawn, in the game's order, from the save's
+    display settings and unlocks; the port's own name / team / percent text is gone;
+    HUD text uses the game's 8 x 8 font and colours; the button hints need
+    `--battle-hints`.
+  - The round OKE radar (the default): heading-up, centred on the watched OKE, zoom
+    levels LV01-LV04, range rings, red field edge clipped to the disc, team marks with
+    numbers, "LVxx" and "500M".
+  - The chip-program window: a small picture of the watched OKE's program, chips
+    coloured by group with their arrows, white squares on the chips run this frame.
+  - Chip grid faces: Rotate (0x1F), Quick Rotation (0x22) and the other table-picked
+    faces no longer draw scattered glyphs; Move / Rotate show the infinity mark.
+- **Why:** the owner's PPSSPP comparison screenshots of Battle Mission 7 and the chip
+  grid.
+- **Real or guess or not tested:**
+  - Window table, visibility rules, draw order, font, radar, chip window, face glyph
+    mask: real (from the Ghidra export; tables read from the EBOOT at run time).
+  - Radar mark cull radius 36 px: guess (`DAT_08c7f5c8` is set at start-up).
+  - Clearing the radar window's stencil first: port's choice, to get what PPSSPP shows.
+  - Pink squares in the chip window (result not 0): not checked against the game.
+  - Map radar (display setting 1): not compared with PPSSPP.
+  - Checked by cloud screenshots (Linux, story step 48) only. **Windows: not tested.**
+- **How to test:**
+  - `cmake --preset m32 && cmake --build --preset m32`
+  - `build/pc-m32/chexa-hud-test -v`: 12 "ok" lines, then OK.
+  - `build/pc-m32/chexa-chip-face-test --disc /path/to/disc -v`: "default chips' face
+    glyphs inside sd_cicn0's table (0 out of range)" and "Rotate (0x1F) default face:
+    glyph 5".
+  - In a battle with the HUD windows unlocked (e.g. Battle Mission 7 from your save):
+    the radar at the bottom left is a dark disc with your OKE's mark in the middle
+    pointing up, "LV0x" and "500M" under it, and the red field edge when near it; the
+    chip window at the top left shows the program with white squares moving. Compare
+    with PPSSPP.
+- **Docs updated:** `docs/battle.md` (new "Battle HUD" section, the HUD rows),
+  `docs/screens.md` (chip faces), `README.md` (tests list).
+- **Known gaps:** weapon gauge, damage console, counter channel and alerts; radar
+  shots / beams / mines; face numbers (e.g. a Rotate's angle); the floor uses one tile
+  texture for the whole map and the OKEs' paint colours look wrong (both not fixed
+  here).
+
 ## 2026-11-29: STATUS.md and MODLOG for the late chips merge
 
 - **Date:** 2026-11-29

@@ -175,6 +175,9 @@ static int battle_team_count(int side)
 static void battle_sound(void *user, int se, float x, float y);
 
 static void build_hints(const Oke *o);
+static void radar_reset(void);
+static void oke_radar_reset(void);
+static void chip_trail_attach(void);
 
 static bool start_battle(void)
 {
@@ -219,6 +222,8 @@ static bool start_battle(void)
             break;
         }
     build_hints(&g_b.oke[g.watch]);
+    radar_reset();
+    chip_trail_attach();
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
     if (perf_t0)
@@ -245,20 +250,6 @@ static void fill_rect(int x, int y, int w, int h, uint32_t abgr)
     v[1] = (ColorVertex){abgr, (int16_t)(x + w), (int16_t)(y + h), 0, 0};
     sceGuDisable(GU_TEXTURE_2D);
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, v);
-}
-
-static void text(const char *s, int x, int y, uint32_t color)
-{
-    TextStyle st = text_style(0, 6, 14, 14, 0, 4, color, 0);
-    text_draw(s, &st, x, y, 0, NULL, NULL);
-}
-
-static void text_right(const char *s, int rx, int y, uint32_t color)
-{
-    TextStyle st = text_style(0, 6, 14, 14, 0, 4, color, 0);
-    int w, h;
-    text_measure(s, &st, &w, &h);
-    text_draw(s, &st, rx - w, y, 0, NULL, NULL);
 }
 
 static void text_centered(const char *s, int cx, int y, uint32_t color)
@@ -458,7 +449,10 @@ static void draw_fx3d(void)
         sceGuDrawArray(GU_TRIANGLE_FAN, GU_COLOR_8888 | GU_VERTEX_32BITF, 18, NULL, v);
     }
     sceGuDepthMask(0);
-    sceGuDisable(GU_BLEND);
+    /* Back to the frame's state (render.c): blending on, with the alpha function.
+     * Leaving it off drew every HUD picture after this without its alpha, so the
+     * see-through HUD windows came out solid black and the text blocky. */
+    picture_set_blend(BLEND_ALPHA);
 }
 
 static void draw_scene3d(void)
@@ -510,19 +504,38 @@ static void draw_scene3d(void)
 }
 
 /* ---- HUD ----
- * CIndicatorBase windows (FUN_089011d8 / FUN_0890126c): a table of 12-byte entries
- * {x, y, w, h, ...} at 0x003ed78c; each window is the same rectangle cut from the
- * full-screen atlas bs_wind0. The status window (2) holds the gauges drawn by
- * FUN_089104fc (HP, bs_hpguage), FUN_089106ac (heat, bs_htguage) and FUN_08910860
- * (energy, bs_enguage): 130 pixels for 1000/1000, positions at 0x003f0514 and
- * heights at 0x003f0508, relative to the window. Numbers come from the EBOOT at run
- * time, with the values below as fall-backs. */
-#define HUD_WINDOWS 0x003ED78Cu
+ * CIndicatorBase windows: a table of 12-byte entries {u, v, x, y, w, h} at
+ * 0x08bf1788 (drawn by FUN_08901428; the getters FUN_089011d8 / FUN_0890126c /
+ * FUN_08901300 / FUN_08901394 return x, y, w, h). Each window is the rectangle at
+ * (u, v) of the full-screen atlas bs_wind0, drawn at (x, y); only window 6 has u
+ * different from x. The status window (2) holds the gauges drawn by FUN_089104fc
+ * (HP, bs_hpguage), FUN_089106ac (heat, bs_htguage) and FUN_08910860 (energy,
+ * bs_enguage): 130 pixels for 1000/1000, positions at 0x003f0514 and heights at
+ * 0x003f0508, relative to the window. Numbers come from the EBOOT at run time,
+ * with the values below as fall-backs. */
+#define HUD_WINDOWS 0x003ED788u
 #define HUD_GAUGE_POS 0x003F0514u
 #define HUD_GAUGE_H 0x003F0508u
 
+/* The windows by their CIndicatorWnd member (FUN_08916788 draws each member when its
+ * window shows). */
+enum {
+    WND_TIME,        /* CIndicatorTime */
+    WND_RADAR,       /* CIndicatorRadar: the OKE radar (setting 0) or the map (1) */
+    WND_STATUS,      /* CIndicatorStatus, CIndicatorAction, CIndicatorFriend */
+    WND_WEAPON,      /* CIndicatorWeapon, CIndicatorWeaponName */
+    WND_FRIEND,      /* the strip under the status window; shows with it */
+    WND_CHIPS_C3,    /* CIndicatorPgChipArea, CPU class 3 */
+    WND_CHIPS,       /* CIndicatorPgChipArea, CPU classes 0-2 */
+    WND_CONSOLE,     /* CIndicatorPgChipConsole */
+    WND_DAMAGE,      /* CIndicatorDamageConsole */
+    WND_COUNTER,     /* CIndicatorCounterChannel */
+    WND_STATUS2,     /* shows with the status window */
+    WND_COUNT
+};
+
 typedef struct HudRect {
-    int x, y, w, h;
+    int x, y, w, h, u, v;
 } HudRect;
 
 static int16_t ed_short(uint32_t addr, int16_t fallback)
@@ -535,14 +548,15 @@ static int16_t ed_short(uint32_t addr, int16_t fallback)
 
 static HudRect hud_window(int i)
 {
-    static const HudRect k_fallback[11] = {{361, 0, 119, 19}, {0, 156, 89, 96}, {89, 223, 302, 29},
-                                           {402, 180, 78, 71}, {0, 252, 480, 20}, {0, 0, 126, 84},
-                                           {0, 85, 117, 69},   {365, 19, 115, 68}, {132, 0, 217, 84},
-                                           {100, 195, 268, 28}, {0, 0, 0, 0}};
+    static const int16_t k_fallback[WND_COUNT][6] = {
+        {361, 0, 361, 0, 119, 19},  {0, 156, 0, 156, 89, 96}, {89, 223, 89, 223, 302, 29},
+        {402, 180, 402, 180, 78, 71}, {0, 252, 0, 252, 480, 20}, {0, 0, 0, 0, 126, 84},
+        {10, 0, 0, 0, 120, 84},     {0, 85, 0, 85, 117, 69},  {365, 19, 365, 19, 115, 68},
+        {132, 0, 132, 0, 217, 84},  {100, 195, 100, 195, 268, 28}};
     uint32_t a = HUD_WINDOWS + (uint32_t)i * 12;
-    HudRect f = k_fallback[i];
-    return (HudRect){ed_short(a, (int16_t)f.x), ed_short(a + 2, (int16_t)f.y), ed_short(a + 4, (int16_t)f.w),
-                     ed_short(a + 6, (int16_t)f.h)};
+    const int16_t *f = k_fallback[i];
+    return (HudRect){ed_short(a + 4, f[2]), ed_short(a + 6, f[3]), ed_short(a + 8, f[4]),
+                     ed_short(a + 10, f[5]), ed_short(a, f[0]), ed_short(a + 2, f[1])};
 }
 
 static void draw_hud_window(int i)
@@ -550,7 +564,76 @@ static void draw_hud_window(int i)
     Picture *atlas = pic("parts/bs/bs_wind0.gim");
     HudRect r = hud_window(i);
     if (atlas && r.w > 0)
-        picture_draw_rect(atlas, r.x, r.y, 0, r.x, r.y, r.w, r.h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        picture_draw_rect(atlas, r.x, r.y, 0, r.u, r.v, r.w, r.h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+/* Which windows show (CIndicatorWnd, FUN_08916cb8 with the switch FUN_08915454).
+ *
+ * A window first has to be unlocked. CBattleDisplayMngr (FUN_0882c210) makes a mask
+ * with bit k set when menu-limit word 0x70 + k is on (CLimitData filled by
+ * FUN_0893b5f4 from CMenuLimitDataBase +0x1C0), and CIndicatorWnd's create
+ * (FUN_089161ec) takes bit 3 for the time, 1 for the radar, 4 for the status and
+ * weapon windows, 7 for the chip window, 8, 9 and 10 for the console, damage and
+ * counter windows. The story's scripts switch the words on as it goes (Battle Mode
+ * has them all on), so early missions show only some windows.
+ *
+ * An unlocked window then shows unless its display setting (the save's words at
+ * +0x40C08, all 0 in a new save) equals the "off" value of the table at 0x08bf539c
+ * (-1 for the windows that have no setting). The chip window is window 5 for a CPU
+ * of class 3 and window 6 for the others. The base draws the friend strip (4) when
+ * the status window shows (FUN_089010ec copies window 2's flag to 4).
+ *
+ * Not read: the mode mask at 0x08bce418 and the 0x107F mask of FUN_0882c210's last
+ * argument (the bits used here are inside the mode masks). */
+#define HUD_UNLOCK_WORD 0x70
+#define HUD_OFF_VALUES 0x003F139Cu /* 0x08bf539c */
+#define CPU_CLASS_TABLE 0x003D1F68u /* 0x08bd5f68, FUN_088566ec */
+
+static int hud_off_value(int w)
+{
+    static const int k_off[WND_COUNT] = {-1, 2, 1, 1, -1, 1, 1, 1, 1, 1, -1};
+    return (int)gamedata_word(HUD_OFF_VALUES + 4u * (uint32_t)w, (uint32_t)k_off[w]);
+}
+
+/* The CPU's class 0-3 (4: none) from the table at 0x08bd5f68 (FUN_088566ec). */
+static int hud_cpu_class(const Oke *me)
+{
+    int cpu = oke_cpu_part(&me->rec);
+    int cls = cpu >= 0 && cpu < 8 ? (int)gamedata_word(CPU_CLASS_TABLE + 4u * (uint32_t)cpu, 4) : 4;
+    return cls >= 0 && cls <= 3 ? cls : 4;
+}
+
+static int hud_setting(int w, const Oke *me, bool unlocked)
+{
+    int off = hud_off_value(w);
+    if (!unlocked)
+        return off;
+    int cls = hud_cpu_class(me);
+    switch (w) {
+    case WND_TIME: return savedata_display_setting(3);
+    case WND_RADAR: return savedata_display_setting(1);
+    case WND_STATUS: case WND_WEAPON: case WND_STATUS2: return savedata_display_setting(4);
+    case WND_FRIEND: return 1;
+    case WND_CHIPS_C3: return cls == 3 ? savedata_display_setting(7) : off;
+    case WND_CHIPS: return cls >= 0 && cls <= 2 ? savedata_display_setting(7) : off;
+    case WND_CONSOLE: return savedata_display_setting(8);
+    case WND_DAMAGE: return savedata_display_setting(9);
+    case WND_COUNTER: return savedata_display_setting(10);
+    }
+    return off;
+}
+
+static void hud_windows(const Oke *me, bool shown[WND_COUNT], int *radar_mode)
+{
+    static const int k_bit[WND_COUNT] = {3, 1, 4, 4, -1, 7, 7, 8, 9, 10, 4};
+    int setting[WND_COUNT];
+    for (int w = 0; w < WND_COUNT; w++) {
+        bool unlocked = k_bit[w] < 0 || savedata_menu_limit(HUD_UNLOCK_WORD + k_bit[w]) != 0;
+        setting[w] = hud_setting(w, me, unlocked);
+        shown[w] = setting[w] != hud_off_value(w);
+    }
+    shown[WND_FRIEND] = shown[WND_STATUS];
+    *radar_mode = setting[WND_RADAR];
 }
 
 /* One gauge: width = value / 1000 of 130 pixels; the HP texture is 12 pixels
@@ -612,8 +695,7 @@ static void draw_friends(const Oke *me)
         n += mate[k] != NULL;
     if (n < 2)
         return;
-    draw_hud_window(4);
-    HudRect w = hud_window(4);
+    HudRect w = hud_window(WND_FRIEND);
     static const int16_t k_rows[2][2] = {{330, 0}, {0, 0}}, k_offs[2][2] = {{19, 5}, {19, 5}};
     static const int16_t k_marks[3][2] = {{0, 0}, {20, 0}, {40, 0}};
     Picture *marks = pic("parts/bs/bs_memark0.gim"), *bar = pic("parts/bs/bs_hpguage.gim");
@@ -675,7 +757,6 @@ static void draw_time(void)
     int dot_w = ed_byte(TIME_CELLS + 40 + 2, 17);
     HudRect w = hud_window(0);
     int x = w.x + (w.w - ((places + 2) * cw + dot_w + 2)) / 2, y = w.y + (w.h - ch) / 2;
-    draw_hud_window(0);
     int whole = tenths / 10, digit[12];
     for (int i = 0; i < places && i < 12; i++, whole /= 10)
         digit[i] = whole % 10;
@@ -880,39 +961,667 @@ static void draw_hints(void)
         text_draw(g_hint[r], &st, 4, 197 - (rows - r) * 12, 0, NULL, NULL);
 }
 
+/* CIndicatorFont (FUN_08903234 / FUN_08903708), style 0: 8 x 8 cells of bs_font0,
+ * ASCII 0x20-0x5F by the cell table at 0x08bf2360 (u, v), in the colour of the
+ * indicator colour table (0x08bf228c, FUN_0890306c). Align 1 ends the text at x. */
+#define FONT_CELLS 0x003EE360u /* 0x08bf2360 */
+#define HUD_COLORS 0x003EE28Cu /* 0x08bf228c */
+
+static uint32_t hud_color(int i)
+{
+    static const uint32_t k_colors[8] = {0xFF7BEFA5, 0xFF7474FF, 0xFFFFE266, 0xFFFF8551,
+                                         0xFF0000B3, 0xFFFFFFFF, 0xFF4C4CB8, 0xFF000000};
+    return gamedata_word(HUD_COLORS + 4u * (uint32_t)i, i < 8 ? k_colors[i] : 0xFFFFFFFF);
+}
+
+static void hud_text(const char *s, int x, int y, bool right, int color)
+{
+    Picture *font = pic("parts/bs/bs_font0.gim");
+    if (!font)
+        return;
+    int n = (int)strlen(s);
+    if (right)
+        x -= 8 * n;
+    for (int i = 0; i < n; i++, x += 8) {
+        unsigned c = (uint8_t)s[i];
+        if (c < 0x20 || c >= 0x60)
+            c = 0x20;
+        c -= 0x20;
+        int u = ed_byte(FONT_CELLS + 4u * c, (uint8_t)(c % 16 * 8));
+        int v = ed_byte(FONT_CELLS + 4u * c + 1, (uint8_t)(c / 16 * 8));
+        picture_draw_rect(font, x, y, 0, u, v, 8, 8, BLEND_ALPHA, hud_color(color), 0, 0);
+    }
+}
+
+/* CIndicatorRadarMap, the map radar (display setting 1; draw FUN_08909504, update
+ * FUN_0890b538), in window 1. A north-up view of a square `range` units wide around the middle of the
+ * OKEs' bounding box, scaled into 79 pixels from (x + 4, y + 6) (FUN_0890b368):
+ *   - the zoom level picks the range from the table at 0x08bf3f54 ({range, low,
+ *     high} x 4: 180, 360, 540, 720 m). The first level is the highest whose
+ *     low..high holds the bounding box's larger side; after that it steps down when
+ *     the side is under `low` and up when over `high`. Display setting 2 of 4 or
+ *     more fixes it at setting - 1. Range and centre ease to new values over 0.267 s
+ *     (0x08bf3f48) on (sin(t pi - pi/2) + 1) / 2 (FUN_0890ae48);
+ *   - clipped to 80 x 80 at (x + 3, y + 5): grid lines every 45 units, 1 pixel, in
+ *     colour 0 at alpha 0.5 and 0.25 by turn (FUN_0890a298); then the bs_radf0 frame;
+ *   - clipped to 78 x 78: the battle field's edge in colour 6, 2 x (1, 1, 0.5, 0.5)
+ *     pixels thick by level (0x08bf3fd4, FUN_0890a758);
+ *   - unclipped: a 15 x 15 mark per OKE turned to its heading, the watched team's
+ *     with bs_radm0 when its team number is even (else bs_radm1) and the other team
+ *     with the other picture, drawn first; each with its number from bs_ranum (4 x 7,
+ *     u = 4 x number) (FUN_0890bc8c, FUN_089096a8, FUN_089098d8);
+ *   - "LV%02d" (level + 1) at (x + 3, y + 0x56) and the watched OKE's radar range
+ *     "%dM" ending at (x + 0x54, y + 0x56), both white (FUN_08908d00, FUN_08909288).
+ *     The range is 500 (CBattleOke +0x9f8c, 0x43fa0000), doubled while an option of
+ *     type 7 runs.
+ * Not ported: shots (list 0, bs_radm2), beams (list 2), mines (list 3), the cross
+ * through the watched OKE (FUN_0890a97c). */
+#define RADAR_LEVELS 0x003EFF54u /* 0x08bf3f54 */
+#define RADAR_EASE 0x003EFF48u   /* 0x08bf3f48 */
+#define RADAR_EDGE 0x003EFFD4u   /* 0x08bf3fd4 */
+
+typedef struct Ease {
+    float from, to, t; /* t < 0: settled at `to` */
+} Ease;
+
+static struct {
+    int level;     /* -1 until the first update */
+    Ease range, cx, cy;
+    float last_time;
+} g_radar = {.level = -1};
+
+static void radar_reset(void)
+{
+    g_radar.level = -1;
+    g_radar.last_time = 0.0f;
+    oke_radar_reset();
+}
+
+static float ease_value(const Ease *e, float T)
+{
+    if (e->t < 0.0f || e->t >= T || T <= 0.0f)
+        return e->to;
+    return (sinf(e->t / T * 3.1415927f - 1.5707964f) + 1.0f) * 0.5f * (e->to - e->from) + e->from;
+}
+
+static void ease_to(Ease *e, float to, float T)
+{
+    if (fabsf(e->to - to) <= 0.01f)
+        return;
+    e->from = ease_value(e, T);
+    e->to = to;
+    e->t = 0.0f;
+}
+
+static float radar_level_value(int level, int k, float fallback)
+{
+    return ed_float(RADAR_LEVELS + 12u * (uint32_t)level + 4u * (uint32_t)k, fallback);
+}
+
+static float radar_range_of(int level)
+{
+    return radar_level_value(level, 0, 180.0f * (float)(level + 1));
+}
+
+static void radar_update(void)
+{
+    float T = ed_float(RADAR_EASE, 0.26666668f);
+    float dt = g_b.time - g_radar.last_time;
+    g_radar.last_time = g_b.time;
+    if (dt < 0.0f || dt > 0.5f)
+        dt = 0.0f;
+    /* the OKEs' bounding box (FUN_0890ac8c), from the field's centre */
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    bool any = false;
+    for (int i = 0; i < g_b.count; i++) {
+        const Oke *o = &g_b.oke[i];
+        if (o->hp <= 0)
+            continue;
+        float x = o->x - FIELD * 0.5f, y = o->y - FIELD * 0.5f;
+        if (!any || x < x0) x0 = x;
+        if (!any || x > x1) x1 = x;
+        if (!any || y < y0) y0 = y;
+        if (!any || y > y1) y1 = y;
+        any = true;
+    }
+    float side = SDL_max(x1 - x0, y1 - y0), mx = (x0 + x1) * 0.5f, my = (y0 + y1) * 0.5f;
+    int fixed = savedata_display_setting(2);
+    if (g_radar.level < 0) {
+        g_radar.level = 3;
+        if (fixed >= 4)
+            g_radar.level = SDL_min(fixed - 1, 3);
+        else
+            for (int l = 3; l >= 0; l--)
+                if (radar_level_value(l, 1, 160.0f * l) <= side && side <= radar_level_value(l, 2, 180.0f * (l + 1))) {
+                    g_radar.level = l;
+                    break;
+                }
+        g_radar.range = (Ease){0, radar_range_of(g_radar.level), -1.0f};
+        g_radar.cx = (Ease){0, mx, -1.0f};
+        g_radar.cy = (Ease){0, my, -1.0f};
+        return;
+    }
+    for (Ease *e = &g_radar.range; e <= &g_radar.cy; e++)
+        if (e->t >= 0.0f)
+            e->t += dt;
+    int level = g_radar.level;
+    if (fixed >= 4)
+        level = SDL_min(fixed - 1, 3);
+    else if (side < radar_level_value(level, 1, 160.0f * level) && level > 0)
+        level--;
+    else if (side > radar_level_value(level, 2, 1e30f) && level < 3)
+        level++;
+    g_radar.level = level;
+    ease_to(&g_radar.range, radar_range_of(level), T);
+    ease_to(&g_radar.cx, mx, T);
+    ease_to(&g_radar.cy, my, T);
+}
+
+typedef struct HudTexVertex {
+    uint16_t u, v;
+    float x, y, z;
+} HudTexVertex;
+
+/* The watched OKE's radar range: CBattleOke +0x9f8c, 500, doubled while an option
+ * of type 7 runs (FUN_0883da98). */
+static float radar_sensor(const Oke *me)
+{
+    float sensor = 500.0f;
+    for (int i = 0; i < OKE_OPTIONS; i++)
+        if (me->option_id[i] == 7 && me->option_left[i] > 0.0f)
+            sensor *= 2.0f;
+    return sensor;
+}
+
+/* "LV%02d" (level + 1) at (x + 3, y + 0x56) and "%dM" ending at (x + 0x54, y + 0x56),
+ * both white (FUN_08908d00, FUN_08909288): shared by both radars. */
+static void radar_labels(const Oke *me, HudRect w, int level)
+{
+    char line[16];
+    if (level >= 0) {
+        snprintf(line, sizeof line, "LV%02d", (level + 1) % 100);
+        hud_text(line, w.x + 3, w.y + 0x56, false, 5);
+    }
+    snprintf(line, sizeof line, "%dM", (int)(radar_sensor(me) + 0.5f));
+    hud_text(line, w.x + 0x54, w.y + 0x56, true, 5);
+}
+
+static void draw_radar_map(const Oke *me)
+{
+    radar_update();
+    HudRect w = hud_window(WND_RADAR);
+    float T = ed_float(RADAR_EASE, 0.26666668f);
+    float range = SDL_max(ease_value(&g_radar.range, T), 10.0f);
+    float cx = ease_value(&g_radar.cx, T), cy = ease_value(&g_radar.cy, T);
+    float k = 79.0f / range, ox = (float)w.x + 4.0f, oy = (float)w.y + 6.0f;
+#define RX(px) (((px) - cx + range * 0.5f) * k + ox)
+#define RY(py) (((py) - cy + range * 0.5f) * k + oy)
+    /* grid */
+    sceGuScissor(w.x + 3, w.y + 5, 80, 80);
+    int lines = (int)(range / 45.0f + 0.5f) + 2;
+    int gx = (int)((cx - range * 0.5f) / 45.0f) - 1, gy = (int)((cy - range * 0.5f) / 45.0f) - 1;
+    float reach = range * 0.5f * 1.1f;
+    uint32_t grid = hud_color(0) & 0xFFFFFF;
+    for (int i = 0; i < lines; i++) {
+        uint32_t a = ((gx + i) & 1) ? 0x40000000u : 0x80000000u;
+        float x = RX((float)(gx + i) * 45.0f);
+        fill_rect((int)(x - 0.5f), (int)RY(cy - reach), 1, (int)(2 * reach * k) + 1, a | grid);
+        a = ((gy + i) & 1) ? 0x40000000u : 0x80000000u;
+        float y = RY((float)(gy + i) * 45.0f);
+        fill_rect((int)RX(cx - reach), (int)(y - 0.5f), (int)(2 * reach * k) + 1, 1, a | grid);
+    }
+    Picture *frame = pic("parts/bs/bs_radf0.gim");
+    if (frame)
+        picture_draw(frame, w.x + 3, w.y + 5, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    /* the field's edge */
+    sceGuScissor(w.x + 4, w.y + 6, 78, 78);
+    float half = (g_b.map_size >= 180.0f && g_b.map_size <= 540.0f ? g_b.map_size : 540.0f) * 0.5f;
+    float t = ed_float(RADAR_EDGE + 4u * (uint32_t)g_radar.level, g_radar.level < 2 ? 1.0f : 0.5f);
+    int l = (int)(RX(-half) - t), r = (int)(RX(half) + t), tp = (int)(RY(-half) - t), bt = (int)(RY(half) + t);
+    int th = SDL_max(1, (int)(2 * t + 0.5f));
+    uint32_t edge = hud_color(6);
+    fill_rect(l, tp, th, bt - tp, edge);
+    fill_rect(r - th, tp, th, bt - tp, edge);
+    fill_rect(l, tp, r - l, th, edge);
+    fill_rect(l, bt - th, r - l, th, edge);
+    sceGuScissor(0, 0, 480, 272);
+    /* the marks: the other team first, then the watched OKE's team */
+    Picture *mark_even = pic("parts/bs/bs_radm0.gim"), *mark_odd = pic("parts/bs/bs_radm1.gim");
+    Picture *digits = pic("parts/bs/bs_ranum.gim");
+    bool even = (me->side & 1) == 0;
+    for (int pass = 0; pass < 2; pass++) {
+        Picture *mark = (pass == 1) == even ? mark_even : mark_odd;
+        for (int i = 0; i < g_b.count; i++) {
+            const Oke *o = &g_b.oke[i];
+            if (o->hp <= 0 || (o->side == me->side) != (pass == 1))
+                continue;
+            float px = RX(o->x - FIELD * 0.5f) - ox, py = RY(o->y - FIELD * 0.5f) - oy;
+            if (px < -2.0f || px > 81.0f || py < -2.0f || py > 81.0f)
+                continue;
+            px += ox;
+            py += oy;
+            float dx = cosf(o->heading * DEG), dy = sinf(o->heading * DEG);
+            float f4 = (dx - dy) * 6.5f, f5 = (dy + dx) * 6.5f;
+            HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+            if (mark && v) {
+                v[0] = (HudTexVertex){0, 0, px - f4, py - f5, 0};
+                v[1] = (HudTexVertex){15, 0, px + f5, py - f4, 0};
+                v[2] = (HudTexVertex){0, 15, px - f5, py + f4, 0};
+                v[3] = (HudTexVertex){15, 15, px + f4, py + f5, 0};
+                sceGuEnable(GU_TEXTURE_2D);
+                sceGuColor(0xFFFFFFFF);
+                picture_bind(mark);
+                sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+            }
+            if (digits)
+                picture_draw_rect(digits, (int)(px - 2.0f), (int)(py - 3.5f), 0, 4 * SDL_clamp(o->member, 0, 2), 0,
+                                  4, 7, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        }
+    }
+#undef RX
+#undef RY
+    radar_labels(me, w, g_radar.level);
+}
+
+/* CIndicatorRadarOke, the OKE radar (display setting 0, the default; constructor
+ * FUN_0890c704, update FUN_0890dfa8, draw FUN_0890c964), in window 1. A round view
+ * centred on the watched OKE and turned so it faces up, 36 pixels for `range`:
+ *   - centre (x + 2 + 41, y + 4 + 41); a 33-point circle table of 32 points at
+ *     i x 2 pi / 33 closed by the first again;
+ *   - the zoom level comes from the table at 0x08bf4100 ({range, low, high} x 4:
+ *     80, 160, 320, 640) by d = min(the watched OKE's radar range, the farthest
+ *     other OKE + 10) (FUN_0890daac): first the highest level whose low..high holds
+ *     d, after that one step down under `low` or up over `high`. Display setting 2,
+ *     when not 0, fixes it at setting - 1. The range is min(level's range, radar
+ *     range) and eases over 0.267 s (0x08bf40f8) when it moves by more than 0.01;
+ *     never under 10 (FUN_0890dc30);
+ *   - rings for the levels up to this one (3 at most) at radius table range x 36 /
+ *     range while under 36, colour 0 at alpha 0.1, 0.2, 0.3, 0.4 (FUN_0890d624);
+ *   - bs_radr0 at (x + 2, y + 4) writes the stencil, and the field's edges within
+ *     range x 1.1 of the watched OKE are drawn through it in colour 6, (1, 1, 0.5,
+ *     0.5) x 2 pixels thick by level (0x08bf4178, FUN_0890d898 / FUN_0890ed28);
+ *   - without the stencil: the other team's marks inside radar range, then the
+ *     watched team's, then the watched OKE's own, each 15 x 15 turned by its heading
+ *     less the watched one's, with its number from bs_ranum (FUN_0890e46c, mark
+ *     FUN_0890cacc, number FUN_0890cce0).
+ * A mark further than a set radius from the centre is skipped (DAT_08c7f5c8); that
+ * value is set at start-up and isn't in the export, so 36 pixels (the ring limit) is
+ * a guess. Not ported: shots (list 0, bs_radm2), beams (2), mines (3). */
+#define OKE_RADAR_LEVELS 0x003F0100u /* 0x08bf4100 */
+#define OKE_RADAR_EASE 0x003F00F8u   /* 0x08bf40f8 */
+#define OKE_RADAR_EDGE 0x003F0178u   /* 0x08bf4178 */
+#define OKE_RADAR_MARK_R2 (36.0f * 36.0f)
+
+typedef struct FColorVertex {
+    uint32_t color;
+    float x, y, z;
+} FColorVertex;
+
+static struct {
+    int level; /* -1 until the first update */
+    Ease range;
+    float last_time;
+} g_oke_radar = {.level = -1};
+
+static void oke_radar_reset(void)
+{
+    g_oke_radar.level = -1;
+    g_oke_radar.last_time = 0.0f;
+}
+
+static float oke_radar_level(int level, int k)
+{
+    static const float fallback[4][3] = {{80, 0, 80}, {160, 70, 160}, {320, 140, 320}, {640, 280, 3.4e38f}};
+    level = SDL_clamp(level, 0, 3);
+    return ed_float(OKE_RADAR_LEVELS + 12u * (uint32_t)level + 4u * (uint32_t)k, fallback[level][k]);
+}
+
+static float oke_radar_update(const Oke *me)
+{
+    float T = ed_float(OKE_RADAR_EASE, 0.26666668f);
+    float dt = g_b.time - g_oke_radar.last_time;
+    g_oke_radar.last_time = g_b.time;
+    if (dt < 0.0f || dt > 0.5f)
+        dt = 0.0f;
+    float sensor = radar_sensor(me), far2 = 0.0f;
+    for (int i = 0; i < g_b.count; i++) {
+        const Oke *o = &g_b.oke[i];
+        if (o == me || o->hp <= 0)
+            continue;
+        float dx = o->x - me->x, dy = o->y - me->y;
+        far2 = SDL_max(far2, dx * dx + dy * dy);
+    }
+    float d = SDL_min(sensor, sqrtf(far2) + 10.0f);
+    bool first = g_oke_radar.level < 0 || g_oke_radar.level > 3;
+    int level = battle_radar_pick_level(g_oke_radar.level, d, savedata_display_setting(2));
+    g_oke_radar.level = level;
+    if (first) {
+        g_oke_radar.range = (Ease){0, SDL_min(oke_radar_level(level, 0), sensor), -1.0f};
+    } else {
+        if (g_oke_radar.range.t >= 0.0f)
+            g_oke_radar.range.t += dt;
+        ease_to(&g_oke_radar.range, SDL_min(oke_radar_level(level, 0), sensor), T);
+    }
+    return SDL_max(ease_value(&g_oke_radar.range, T), 10.0f);
+}
+
+int battle_radar_pick_level(int level, float d, int fixed)
+{
+    if (fixed != 0)
+        return SDL_clamp(fixed - 1, 0, 3);
+    if (level < 0 || level > 3) {
+        for (int l = 3; l >= 0; l--)
+            if (oke_radar_level(l, 1) <= d && d <= oke_radar_level(l, 2))
+                return l;
+        return 3;
+    }
+    if (d < oke_radar_level(level, 1) && level > 0)
+        return level - 1;
+    if (d > oke_radar_level(level, 2) && level < 3)
+        return level + 1;
+    return level;
+}
+
+static void draw_radar_oke(const Oke *me)
+{
+    HudRect w = hud_window(WND_RADAR);
+    float range = oke_radar_update(me);
+    int level = g_oke_radar.level;
+    float scale = 36.0f / range;
+    float ccx = (float)w.x + 2.0f + 41.0f, ccy = (float)w.y + 4.0f + 41.0f;
+    float hc = cosf(me->heading * DEG), hs = sinf(me->heading * DEG);
+    /* world (port units, y down) to the radar: turn back by the watched heading */
+#define OX(px, py) ((((px) - me->x) * hc + ((py) - me->y) * hs) * scale)
+#define OY(px, py) ((-((px) - me->x) * hs + ((py) - me->y) * hc) * scale)
+    radar_labels(me, w, -1); /* the range text comes first (FUN_08909288) */
+
+    /* rings */
+    int rings = level == 3 ? 3 : level + 1;
+    for (int r = 0; r < rings; r++) {
+        float radius = scale * oke_radar_level(r, 0);
+        if (radius >= 36.0f)
+            break;
+        uint32_t c = (hud_color(0) & 0xFFFFFFu) | (uint32_t)(0.1f * (float)(r + 1) * 255.0f) << 24;
+        FColorVertex *v = sceGuGetMemory(33 * (int)sizeof *v);
+        if (!v)
+            break;
+        for (int i = 0; i < 33; i++) {
+            float a = (float)(i % 32) * 6.2831855f / 33.0f;
+            v[i] = (FColorVertex){c, radius * cosf(a) + ccx, radius * sinf(a) + ccy, 0.0f};
+        }
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_LINE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 33, NULL, v);
+    }
+
+    /* the disc writes the stencil; the port clears the window's stencil first, as
+     * the game expects it at 0 there (PPSSPP clips the edge to the disc) */
+    Picture *disc = pic("parts/bs/bs_radr0.gim");
+    sceGuEnable(GU_STENCIL_TEST);
+    sceGuDisable(GU_ALPHA_TEST);
+    sceGuStencilFunc(1, 0, 0xFF);
+    sceGuStencilOp(1, 1, 1);
+    fill_rect(w.x, w.y, w.w, w.h, 0x00000000);
+    sceGuEnable(GU_ALPHA_TEST);
+    sceGuStencilFunc(1, 0xFF, 0xFF);
+    sceGuStencilOp(0, 0, 2);
+    if (disc)
+        picture_draw(disc, w.x + 2, w.y + 4, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    sceGuStencilFunc(4, 0, 0xFF);
+    sceGuStencilOp(0, 0, 0);
+
+    /* the field's edges */
+    float half = (g_b.map_size >= 180.0f && g_b.map_size <= 540.0f ? g_b.map_size : 540.0f) * 0.5f;
+    float t = ed_float(OKE_RADAR_EDGE + 4u * (uint32_t)level, level < 2 ? 1.0f : 0.5f);
+    float near = range * 1.1f, mid = FIELD * 0.5f;
+    float px = me->x - mid, py = me->y - mid;
+    uint32_t edge = hud_color(6);
+    for (int e = 0; e < 4; e++) {
+        float ax, ay, bx, by;
+        if (e < 2) {
+            float ex = e == 0 ? -half : half;
+            if (fabsf(px - ex) >= near)
+                continue;
+            ax = bx = ex + mid;
+            ay = mid - half;
+            by = mid + half;
+        } else {
+            float ey = e == 2 ? -half : half;
+            if (fabsf(py - ey) >= near)
+                continue;
+            ay = by = ey + mid;
+            ax = mid - half;
+            bx = mid + half;
+        }
+        float x0 = OX(ax, ay) + ccx, y0 = OY(ax, ay) + ccy, x1 = OX(bx, by) + ccx, y1 = OY(bx, by) + ccy;
+        float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        if (len <= 0.0f)
+            continue;
+        float ux = (x1 - x0) / len * t, uy = (y1 - y0) / len * t;
+        FColorVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+        if (!v)
+            break;
+        v[0] = (FColorVertex){edge, x0 - ux - uy, y0 - uy + ux, 0.0f};
+        v[1] = (FColorVertex){edge, x0 - ux + uy, y0 - uy - ux, 0.0f};
+        v[2] = (FColorVertex){edge, x1 + ux - uy, y1 + uy + ux, 0.0f};
+        v[3] = (FColorVertex){edge, x1 + ux + uy, y1 + uy - ux, 0.0f};
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+    }
+    sceGuDisable(GU_STENCIL_TEST);
+
+    /* the marks: the other team, the watched team, then the watched OKE */
+    Picture *mark_even = pic("parts/bs/bs_radm0.gim"), *mark_odd = pic("parts/bs/bs_radm1.gim");
+    Picture *digits = pic("parts/bs/bs_ranum.gim");
+    bool even = (me->side & 1) == 0;
+    float sensor = radar_sensor(me);
+    for (int pass = 0; pass < 3; pass++) {
+        Picture *mark = (pass >= 1) == even ? mark_even : mark_odd;
+        for (int i = 0; i < g_b.count; i++) {
+            const Oke *o = &g_b.oke[i];
+            if (o->hp <= 0 && o != me)
+                continue;
+            if (pass == 2 ? o != me : o == me || (o->side == me->side) != (pass == 1))
+                continue;
+            float dx = o->x - me->x, dy = o->y - me->y;
+            if (o != me && dx * dx + dy * dy >= sensor * sensor)
+                continue;
+            float mx = OX(o->x, o->y), my = OY(o->x, o->y);
+            if (mx * mx + my * my > OKE_RADAR_MARK_R2)
+                continue;
+            mx += ccx;
+            my += ccy;
+            float rel = (o->heading - me->heading) * DEG;
+            float hx = cosf(rel), hy = sinf(rel);
+            float f4 = (hx - hy) * 6.5f, f5 = (hy + hx) * 6.5f;
+            HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+            if (mark && v) {
+                v[0] = (HudTexVertex){0, 0, mx - f4, my - f5, 0};
+                v[1] = (HudTexVertex){15, 0, mx + f5, my - f4, 0};
+                v[2] = (HudTexVertex){0, 15, mx - f5, my + f4, 0};
+                v[3] = (HudTexVertex){15, 15, mx + f4, my + f5, 0};
+                sceGuEnable(GU_TEXTURE_2D);
+                sceGuColor(0xFFFFFFFF);
+                picture_bind(mark);
+                sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+            }
+            if (digits)
+                picture_draw_rect(digits, (int)(mx - 2.0f), (int)(my - 3.5f), 0, 4 * SDL_clamp(o->member, 0, 2), 0,
+                                  4, 7, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        }
+    }
+#undef OX
+#undef OY
+    char line[16];
+    snprintf(line, sizeof line, "LV%02d", (level + 1) % 100);
+    hud_text(line, w.x + 3, w.y + 0x56, false, 5);
+}
+
+static void draw_radar(const Oke *me, int mode)
+{
+    if (mode == 0)
+        draw_radar_oke(me);
+    else if (mode == 1)
+        draw_radar_map(me);
+}
+
+/* CIndicatorPgChipArea (SetBase FUN_08906e24, update FUN_08907318, draw
+ * FUN_08907050), in window 5 (CPU class 3) or 6 (classes 0-2): a small picture of the
+ * watched OKE's programs with the chips run this frame marked.
+ *   - per class c, from tables in the EBOOT: cell size (0x08bf2e00: 17, 11, 7, 5),
+ *     gap (0x08bf2e10), origin (0x08bf2e40), inset (0x08bf2e50), atlas offset u, v
+ *     (0x08bf2e20 / 0x08bf2e30), and each program's corner (0x08bf2e60, {x, y} x 3;
+ *     class 3 shows the main program and both subs, the others the main only);
+ *   - the background bs_cpu0(3 - c) at the main program's corner (FUN_0890756c);
+ *   - each chip, cell x cell from bs_chip2 at (corner + origin + column / row x (cell
+ *     + gap)): chip types 1-0x34 sort into four groups (0x08c1cbe4), drawn group by
+ *     group with palette (3, 1, 0, 2)[group] (0x08bf2df0). The picture's row is the
+ *     exit arrow and its column the branch arrow (group 1) or the exit again, each
+ *     mapped by (4, 3, 2, 1, 0, 7, 6, 5) (0x08bf2dd0); u = cell x column + u offset,
+ *     v = cell x row + v offset (FUN_089075cc, FUN_08907160, FUN_08907964);
+ *   - a square cell - 2 x inset wide at each chip this OKE ran this frame (the
+ *     COkePgChipHistory, cleared every battle update by FUN_08860344 / FUN_089f3714)
+ *     and at the running program's last position, white, or 0xff8080ff when that
+ *     chip's result was not 0 (FUN_089076f8, sixteen at most). */
+#define CHIP_AREA_CELL 0x003EEE00u   /* 0x08bf2e00 */
+#define CHIP_AREA_GAP 0x003EEE10u    /* 0x08bf2e10 */
+#define CHIP_AREA_U 0x003EEE20u      /* 0x08bf2e20 */
+#define CHIP_AREA_V 0x003EEE30u      /* 0x08bf2e30 */
+#define CHIP_AREA_ORIGIN 0x003EEE40u /* 0x08bf2e40 */
+#define CHIP_AREA_INSET 0x003EEE50u  /* 0x08bf2e50 */
+#define CHIP_AREA_POS 0x003EEE60u    /* 0x08bf2e60 */
+#define CHIP_AREA_ARROW 0x003EEDD0u  /* 0x08bf2dd0 */
+#define CHIP_AREA_CLUT 0x003EEDF0u   /* 0x08bf2df0 */
+#define CHIP_GROUPS 0x00418BE4u      /* 0x08c1cbe4 */
+
+/* The chips each OKE ran since the last frame drawn (the game's COkePgChipHistory);
+ * attached in start_battle to OKEs that have no history of their own. */
+static PgChipHistory g_chip_trail[MAX_OKES];
+
+static void chip_trail_attach(void)
+{
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++)
+        if (!g_b.history[i]) {
+            g_chip_trail[i].count = 0;
+            g_b.history[i] = &g_chip_trail[i];
+        }
+}
+
+static void chip_trail_clear(void)
+{
+    for (int i = 0; i < MAX_OKES; i++)
+        if (g_b.history[i] == &g_chip_trail[i])
+            g_chip_trail[i].count = 0;
+}
+
+static int chip_area_word(uint32_t table, int cls, int fallback)
+{
+    return (int)gamedata_word(table + 4u * (uint32_t)cls, (uint32_t)fallback);
+}
+
+typedef struct ChipSquare {
+    int x, y;
+    bool flag;
+} ChipSquare;
+
+/* FUN_08907440 / FUN_08907bd8: a square for program `prog`'s cell `pos`, once. */
+static void chip_square_add(ChipSquare *sq, int *n, int cls, const PgChipVm *vm, int prog, int pos, bool flag)
+{
+    int progs = cls == 3 ? 3 : 1;
+    if (prog < 0 || prog >= progs || prog >= PGCHIP_PROGRAM_MAX)
+        return;
+    int w = vm->prog[prog].width;
+    if (w <= 0 || pos < 0 || pos >= w * w || *n >= 16)
+        return;
+    int step = chip_area_word(CHIP_AREA_CELL, cls, 7) + chip_area_word(CHIP_AREA_GAP, cls, 1);
+    int off = chip_area_word(CHIP_AREA_ORIGIN, cls, 2) + chip_area_word(CHIP_AREA_INSET, cls, 1);
+    int x = (int16_t)ed_short(CHIP_AREA_POS + 12u * (uint32_t)cls + 4u * (uint32_t)prog, 0) + pos % w * step + off;
+    int y = (int16_t)ed_short(CHIP_AREA_POS + 12u * (uint32_t)cls + 4u * (uint32_t)prog + 2u, 0) + pos / w * step + off;
+    for (int i = 0; i < *n; i++)
+        if (sq[i].x == x && sq[i].y == y) {
+            sq[i].flag = flag;
+            return;
+        }
+    sq[(*n)++] = (ChipSquare){x, y, flag};
+}
+
+static void draw_chip_area(const Oke *me, int window)
+{
+    (void)window;
+    int cls = hud_cpu_class(me);
+    if (cls > 3)
+        return;
+    const PgChipVm *vm = &me->vm;
+    int cell = chip_area_word(CHIP_AREA_CELL, cls, 7), gap = chip_area_word(CHIP_AREA_GAP, cls, 1);
+    int origin = chip_area_word(CHIP_AREA_ORIGIN, cls, 2);
+    int progs = cls == 3 ? 3 : 1;
+    uint32_t pos_at = CHIP_AREA_POS + 12u * (uint32_t)cls;
+    char name[32];
+    snprintf(name, sizeof name, "parts/bs/bs_cpu%02d.gim", 3 - cls);
+    Picture *back = pic(name);
+    if (back)
+        picture_draw(back, (int16_t)ed_short(pos_at, 0), (int16_t)ed_short(pos_at + 2u, 0), 0, BLEND_ALPHA,
+                     0xFFFFFFFF, 0, 0);
+    Picture *chips = pic("parts/bs/bs_chip2.gim");
+    if (chips) {
+        int u0 = chip_area_word(CHIP_AREA_U, cls, 0), v0 = chip_area_word(CHIP_AREA_V, cls, 0);
+        for (int group = 0; group < 4; group++) {
+            picture_set_palette(chips, chip_area_word(CHIP_AREA_CLUT, group, group));
+            for (int prog = 0; prog < progs && prog < PGCHIP_PROGRAM_MAX; prog++) {
+                const PgChipProgram *pr = &vm->prog[prog];
+                if (!pr->chips || pr->width <= 0)
+                    continue;
+                int px = (int16_t)ed_short(pos_at + 4u * (uint32_t)prog, 0) + origin;
+                int py = (int16_t)ed_short(pos_at + 4u * (uint32_t)prog + 2u, 0) + origin;
+                for (int i = 0; i < pr->width * pr->width; i++) {
+                    const PgChipCommand *c = &pr->chips[i];
+                    int type = pgchip_type(c);
+                    if (type <= 0 || type >= 0x36 || type == 0x35)
+                        continue;
+                    int g = (int8_t)ed_byte(CHIP_GROUPS + (uint32_t)type, 0xFF);
+                    if (g != group)
+                        continue;
+                    int exit = c->b[1] & 0x0F, branch = c->b[1] >> 4;
+                    if (exit > 7)
+                        continue;
+                    int col = group == 1 && branch < 8 ? branch : exit;
+                    int u = cell * chip_area_word(CHIP_AREA_ARROW, col, 0) + u0;
+                    int v = cell * chip_area_word(CHIP_AREA_ARROW, exit, 0) + v0;
+                    picture_draw_rect(chips, px + i % pr->width * (cell + gap), py + i / pr->width * (cell + gap), 0,
+                                      u, v, cell, cell, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+                }
+            }
+        }
+        picture_set_palette(chips, -1);
+    }
+    /* the chips run this frame, then where the running program stands */
+    ChipSquare sq[16];
+    int n = 0;
+    const PgChipHistory *h = me->index >= 0 && me->index < MAX_OKES ? g_b.history[me->index] : NULL;
+    for (int i = 0; h && i < h->count; i++) {
+        const PgChipHistoryEntry *e = &h->entries[i];
+        if (e->result >= 0 && e->result < 0x14)
+            chip_square_add(sq, &n, cls, vm, e->program, e->position, e->result != 0);
+    }
+    if (vm->current >= 0 && vm->current < PGCHIP_PROGRAM_MAX)
+        chip_square_add(sq, &n, cls, vm, vm->current, vm->prog[vm->current].last_pos,
+                        vm->prog[vm->current].last_result != 0);
+    int size = cell - 2 * chip_area_word(CHIP_AREA_INSET, cls, 1);
+    for (int i = 0; i < n; i++)
+        fill_rect(sq[i].x, sq[i].y, size, size, sq[i].flag ? 0xFF8080FFu : 0xFFFFFFFFu);
+}
+
+/* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
+ * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
+ * then each indicator whose window shows, the time last. */
+bool g_battle_hints;
+
 static void draw_hud(void)
 {
     const Oke *me = &g_b.oke[g.watch];
-    /* Status window with HP and heat; energy isn't simulated, so it shows full. */
-    draw_hud_window(2);
-    draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
-    draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
-    draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
-    draw_friends(me);
+    bool shown[WND_COUNT];
+    int radar_mode;
+    hud_windows(me, shown, &radar_mode);
     draw_markers(me);
-    draw_time();
-    draw_hints();
-    /* Radar window (3) with the game's radar frame and a marker per OKE, centred on
-     * the watched one. Their placement, scale and colours are stand-ins:
-     * CIndicatorRadar (FUN_08909a98) isn't read yet. */
-    draw_hud_window(3);
-    HudRect rw = hud_window(3);
-    Picture *frame = pic("parts/bs/bs_radf0.gim");
-    int cx = rw.x + rw.w / 2, cy = rw.y + rw.h / 2;
-    if (frame)
-        picture_draw_ex(frame, rw.x + 2, rw.y + 2, 0, rw.w - 4, rw.h - 4, 0, 0, picture_width(frame),
-                        picture_height(frame), BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    Picture *dot = pic("parts/bs/bs_radm2.gim");
-    float scale = (float)(rw.h - 12) / FIELD;
-    for (int i = 0; i < g_b.count; i++) {
-        const Oke *o = &g_b.oke[i];
-        int x = cx + (int)((o->x - me->x) * scale), y = cy + (int)((o->y - me->y) * scale);
-        if (x < rw.x + 4 || x > rw.x + rw.w - 4 || y < rw.y + 4 || y > rw.y + rw.h - 4)
-            continue;
-        uint32_t c = o->hp <= 0 ? 0xFF606060 : i == g.watch ? 0xFFFFFFFF : o->side == me->side ? 0xFFFFC080 : 0xFF4040FF;
-        if (dot)
-            picture_draw(dot, x - 4, y - 4, 0, BLEND_ALPHA, c, 0, 0);
-    }
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims; the gunsite mark while locked on, else the dot. The
      * height is a stand-in (the sight's pitch isn't simulated). */
@@ -923,19 +1632,25 @@ static void draw_hud(void)
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
-    /* Names: plain text until the game's top windows are read. The watched OKE's
-     * name, and the other team with its OKEs left. */
-    const BattleSetup *set = battle_menu_setup();
-    int foe = me->side ^ 1;
-    text(g.label[g.watch] ? g.label[g.watch] : "", 6, 6, me->side == 0 ? 0xFFFFC080 : 0xFF8080FF);
-    text_right(set->team_label[foe], 474, 22, foe == 0 ? 0xFFFFC080 : 0xFF8080FF);
-    char line[24];
-    if (set->count[foe] > 1)
-        snprintf(line, sizeof line, "%d/%d  %d%%", battle_team_alive(&g_b, foe), set->count[foe],
-                 battle_team_percent(&g_b, foe));
-    else
-        snprintf(line, sizeof line, "%d%%", battle_team_percent(&g_b, foe));
-    text_right(line, 474, 38, 0xFFFFFFFF);
+    for (int w = 0; w < WND_COUNT; w++)
+        if (shown[w] && w != WND_COUNTER && w != WND_CONSOLE) /* the console's lines aren't ported */
+            draw_hud_window(w);
+    if (shown[WND_CHIPS_C3] || shown[WND_CHIPS])
+        draw_chip_area(me, shown[WND_CHIPS_C3] ? WND_CHIPS_C3 : WND_CHIPS);
+    if (shown[WND_STATUS]) {
+        /* HP and heat; energy isn't simulated, so it shows full. */
+        draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
+        draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
+        draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+        draw_friends(me);
+    }
+    if (shown[WND_RADAR])
+        draw_radar(me, radar_mode);
+    if (shown[WND_TIME])
+        draw_time();
+    if (g_battle_hints)
+        draw_hints();
+    chip_trail_clear(); /* the game clears the history every update (FUN_089f3714) */
 }
 
 static void draw_battle(void)

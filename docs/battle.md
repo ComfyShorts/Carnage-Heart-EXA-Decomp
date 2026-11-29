@@ -669,10 +669,11 @@ low camera behind Agrios in a stadium.
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
 | Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). Props (`build*`, `piece_*`, `nature*`, placed by the `.mpp`), the `.dlg` file and the lights aren't drawn |
 | Battle camera | **Real** (partly) | `CBattleSceneCamera`'s pursue view: the body's row of `0x08c79118` (Agrios: look height 2.0, distance 12), the look-at point and angles eased at 12/s. The elevation (10°) is a guess; collisions and the other modes aren't ported (see "Mission 1") |
-| Button hints | The port's | Over the status window for a manual OKE, from its own program (`docs/controls.md`) |
-| Names and the other team's count | Stand-in | Plain text; the timer moved the other team's name below window 0 |
-| Radar | Stand-in | Unchanged (`CIndicatorRadar` `FUN_08909a98` isn't read) |
-| Weapon gauge, CPU / chip window, damage console, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x80` .. `+0x90`, `+0x9c`) |
+| Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
+| Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
+| Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
+| CPU / chip window | **Real** (mostly) | See "Battle HUD" below |
+| Weapon gauge, damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x84` .. `+0x90`, `+0x9c`) |
 | Shots, hits, damage, heat | As before | See the table below |
 | Effects, explosions | Stand-in | Shots are dots. The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library isn't ported |
 | Fuel / energy | Missing | Shows full |
@@ -718,9 +719,9 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Battle camera | **Real** (partly) | the pursue view's distance, look height and easing from `0x08c79118` (see "Mission 1") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
-| HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Windows 2 (status, for the watched OKE), 3 (radar) and 4 are drawn. Energy isn't simulated and shows full; heat shows the simulated heat |
+| HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Which windows show follows the game's rules (see "Battle HUD" at the end). Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
-| Radar contents | Stand-in | a `bs_radm2` dot for every OKE, placed by hand inside window 3 and centred on the watched OKE: white for it, orange for its team, blue for the other, grey when destroyed. `CIndicatorRadar` (`FUN_08909a98`) isn't read |
+| Radar contents | **Real** (mostly) | See "Battle HUD" at the end: the round OKE radar replaces the old `bs_radm2` dots |
 | Lock-on and gun sight | **Real** (mostly) | Lock-On (`FUN_088464b0`) locks a target found in range and otherwise keeps the old lock; only Cancel Lock-On clears it (`FUN_088465dc`). `CBattleOkeGunSightController` (`+0xb470`) at 30 Hz: the tracker (`FUN_0883baa4`) gives the locked target's direction and distance (200 without a lock, the sight then holds its last yaw, straight ahead at first); the sight turns half the remaining angle a frame, at most 30° (body table `+0x50`), with up to 50% extra while it keeps turning one way, aiming one frame ahead (`FUN_0884a1c8`, `FUN_0883b300`, `FUN_0883b214`). The HUD mark eases after the aim point at (0.5 + momentum) of the way, at most 20 a frame (`+0x54`, `FUN_0884a4d8`): `gunsite` while locked, `gundot` otherwise |
 | Reticle chips and lead | **Real** (mostly) | Start Reticle (`FUN_0883be40`) readies weapon 1-5 (8: broken off, 9: empty slot), 5 puts it away and resets the sight, 6 readies the next usable one. "Current weapon" in the fire chips means the readied one; with none they fail with 0x11. Move Reticle (`FUN_0883c0d4`) sets the sight's goal yaw (0.01°, ±180, relative with b2 = 1) and holds the tracker off for 2 s; it is ignored while firing in mode 2 or 3. Shoot Reticle (`FUN_08848288`) fires at the sight's HUD point (mode 1), Select and Fire at the target itself (mode 2), Firing Direction along its angle (mode 3) (`FUN_0883c298`). The gun rises while the fire control aims, at 2 × body `+0x38` / 100 per second, and drops at once otherwise (`FUN_088509bc`). Once fully raised, with the chip's spread setting 0, 1 or 4 (table `0x08cce2c0` is 0 there), the shot leads: target + its velocity × distance / bullet speed, one pass (`FUN_0883e2c4`). In mode 1 the lead goes into the sight, in mode 2 into the shot. The fire control stays aiming until the weapon is put away |
 | Pitch, muzzle cone, part targeting | Stand-in | pitch isn't simulated (shots have no height), so the reticle's pitch is ignored and the mark's height is a stand-in. Shots leave from the body's centre, not the muzzle (`+0x30` of the slot), and aren't limited to the weapon's aiming cone (`DAT_08cce2d8`, `FUN_08810edc`) or its turret limits. Selecting a target part (weapon mounts) isn't ported. The spread values themselves (table `0x08cce2c0`) aren't applied as scatter |
@@ -891,8 +892,8 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
-- **HUD**: the other indicator windows (CPU / chip window, weapon gauge `bs_wepguage`,
-  alerts), the target ring, the radar's own layout and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **HUD**: the other indicator windows (weapon gauge `bs_wepguage`, damage console,
+  counter channel, alerts), the target ring, the radar's shots / beams / mines and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts and the music play ("Battle sounds"); the movement, ground-hit and HUD
@@ -904,3 +905,42 @@ screen. See "Music" in `docs/screens.md`.
   `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the colours, polish and emblem on the battle models,
   the Shop's stand-ins (`docs/screens.md`), Victory Points won in battles, missions and
   matchmaking.
+
+## Battle HUD
+
+`CIndicatorWnd` (draw `FUN_08916788`) owns the windows; `src/game/battle.c` follows it.
+
+- **Windows.** The table at `0x08bf1788` has 11 entries of 12 bytes, `{u, v, x, y, w, h}`
+  in the `bs_wind0` atlas. A window shows when its display setting (save words at
+  `0x40C08`, `savedata_display_setting`) differs from its "off" value at `0x08bf539c`,
+  and the setting counts only once its menu-limit word (`0x70 + bit`) is unlocked
+  (`FUN_0882c210`; bits 3 time, 1 radar, 4 status, 7 chips, 8-10 consoles). Window 4
+  copies window 2's flag (`FUN_089010ec`). The chip window is 5 for CPU class 3 and 6
+  for classes 0-2 (`0x08bd5f68`). Order: markers, sight, windows, chip area, status,
+  radar, time. **Real.**
+- **Blending.** The 3D effects pass left blending off, which made the whole HUD opaque;
+  it now puts the frame's alpha blend back. **Real** (checked in a cloud screenshot).
+- **Text.** "LV02" / "500M" and the other HUD text use `bs_font0`'s 8 x 8 cells
+  (`0x08bf2360`) and the indicator colours (`0x08bf228c`). **Real.**
+- **OKE radar** (`CIndicatorRadarOke`, setting 0, the default; `FUN_0890c704`,
+  `FUN_0890dfa8`, `FUN_0890c964`): round, centred on the watched OKE and turned so it
+  faces up, 36 pixels for the range. Level from `0x08bf4100` (80 / 160 / 320 / 640 m,
+  with low..high overlap) by min(radar range, farthest OKE + 10); display setting 2
+  fixes it. Range rings at alpha 0.1-0.4, `bs_radr0` as a stencil disc that clips the
+  red field edge (thickness `0x08bf4178`), marks from `bs_radm0` / `bs_radm1` turned by
+  heading, numbers from `bs_ranum`. **Real**, except: the mark cull radius
+  (`DAT_08c7f5c8`, set at start-up) is a **guess** of 36 pixels; the port clears the
+  window's stencil before the disc (the game relies on it being 0 there, as PPSSPP
+  shows). Shots, beams and mines on the radar aren't ported.
+- **Map radar** (`CIndicatorRadarMap`, setting 1; `FUN_08909504`): north-up grid
+  around the OKEs' bounding box. Written from the code, **not compared** with PPSSPP.
+- **Chip window** (`CIndicatorPgChipArea`, `FUN_08906e24` / `FUN_08907318` /
+  `FUN_08907050`): `bs_cpu0(3 - class)` behind, each chip a cell of `bs_chip2` picked by
+  its exit and branch arrows (`0x08bf2dd0`) in its group's palette (`0x08c1cbe4`,
+  `0x08bf2df0`), sizes and corners per class (`0x08bf2e00` .. `0x08bf2e60`); a white
+  square on every chip the OKE ran since the last frame (the game's `COkePgChipHistory`,
+  cleared each update) and on the running program's last position, `0xff8080ff` when
+  that chip's result was not 0. **Real**; the port attaches its own history to OKEs
+  that have none. Whether the pink squares match the game's results is **not checked**
+  (PPSSPP's screenshots only show white ones).
+- `chexa-hud-test` checks the radar level rules (no game files needed).

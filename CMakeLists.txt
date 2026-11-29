@@ -110,6 +110,9 @@ add_executable(chexa-oke-view-test tests/oke_view_test.c)
 chexa_target_setup(chexa-oke-view-test)
 target_link_libraries(chexa-oke-view-test PRIVATE chexa_core)
 
+add_executable(chexa-hud-test tests/hud_test.c)
+chexa_target_setup(chexa-hud-test)
+target_link_libraries(chexa-hud-test PRIVATE chexa_core)
 add_executable(chexa-chip-face-test tests/chip_face_test.c)
 chexa_target_setup(chexa-chip-face-test)
 target_link_libraries(chexa-chip-face-test PRIVATE chexa_core)
@@ -148,6 +151,7 @@ add_test(NAME pgchip_one_record COMMAND chexa-pgchip-test --ticks 20 -q)
 add_test(NAME pgchip_all_records COMMAND chexa-pgchip-test --all --ticks 600)
 add_test(NAME counter_chips COMMAND chexa-counter-test)
 add_test(NAME late_chips COMMAND chexa-chip-judge-test)
+add_test(NAME hud_radar COMMAND chexa-hud-test -v)
 add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams
@@ -228,7 +232,7 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-controls-test chexa-chip-face-test)
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-controls-test chexa-chip-face-test chexa-hud-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")
   endforeach()

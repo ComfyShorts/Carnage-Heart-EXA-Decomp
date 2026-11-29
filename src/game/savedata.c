@@ -542,6 +542,11 @@ void savedata_set_menu_limit(int word, int value)
         put_word(db_bytes() + LIMIT_BASE + 4 * word, (uint32_t)value);
 }
 
+int savedata_display_setting(int i)
+{
+    return i >= 0 && i < 12 ? (int)get_word(db_bytes() + 0x40C08 + 4 * i) : 0;
+}
+
 int savedata_map_state(int stage)
 {
     return stage >= 0 && stage < SAVE_STAGES ? (int)get_word(db_bytes() + MAP_BASE + 4 * stage) : -1;

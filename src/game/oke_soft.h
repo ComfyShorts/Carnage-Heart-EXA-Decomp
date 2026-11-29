@@ -17,6 +17,9 @@ const char *soft_help(void);
  * it; `face` false draws the tile alone (for tests comparing the two). */
 void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face);
 
+/* For tests. The main glyph of a chip's face (an index into sd_cicn0's glyph table
+ * at 0x08c1df90), or -1 for none. */
+int soft_face_glyph(const PgChipCommand *c);
 /* For tests. The mini-map's layout for areas `main`, `sub1`, `sub2` wide (0: none):
  * its layout number (-1 none, then false), place and size (FUN_08a2d4ec). */
 bool soft_minimap_layout(int main, int sub1, int sub2, int *base, int *x, int *y, int *w, int *h);

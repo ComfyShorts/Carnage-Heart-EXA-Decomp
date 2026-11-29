@@ -1547,7 +1547,32 @@ static int face_glyph(const PgChipCommand *c, int *layout)
     int v = c->b[f->byte];
     if (f->shift >= 0)
         v = (v >> f->shift) & 0xF;
-    return rd32(f->table + 4u * (uint32_t)v);
+    /* The tables hold s32 words, but the face routines pass them on as a u16
+     * (FUN_08a0d2b0 takes the glyph as a halfword): Rotate's 0x00010005 is glyph 5.
+     * The upper half (0x0001, 0x0002, 0x0100: which way the picture faces) isn't
+     * read on this path. */
+    int32_t g = rd32(f->table + 4u * (uint32_t)v);
+    return g < 0 ? -1 : (int)(g & 0xFFFF);
+}
+
+int soft_face_glyph(const PgChipCommand *c)
+{
+    int layout;
+    return pgchip_valid_type(pgchip_type(c)) ? face_glyph(c, &layout) : -1;
+}
+
+/* Rotate / Turn (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, glyph 0xE0
+ * (the infinity mark) when the chip's u16 at +4 is 0, centred, at the row
+ * FUN_08a0c844 gives: (0x1F - glyph 0xAC's height) / 3 + 0x1F. A nonzero value is
+ * drawn as a number (FUN_08a0daf8 / FUN_08a0dbec), which isn't ported. */
+static void rotate_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    int t = pgchip_type(c);
+    if ((t != 0x1E && t != 0x1F) || (c->b[4] | c->b[5]) != 0)
+        return;
+    Sprite s = glyph(0xE0);
+    int row = (0x1F - glyph(0xAC).h) / 3 + 0x1F;
+    draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
 }
 
 /* The counter chips (FUN_08a0f660): the counter's name across the upper half. */
@@ -1614,6 +1639,7 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
         return;
     int layout, gi = face_glyph(c, &layout);
     draw_glyph(layout, gi, x, y, color);
+    rotate_face_extra(c, x, y, color);
 }
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the
