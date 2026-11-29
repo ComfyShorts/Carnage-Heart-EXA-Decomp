@@ -207,8 +207,8 @@ static struct {
 #define PITCH (CELL + GAP)
 #define MARGIN 0x20
 /* CPgChipWnd is at screen (0, 0) at zoom 1.0 (FUN_08a25f84): the areas at full size,
- * scrolled by moving the whole window (follow_cursor). */
-#define SCALE 1.0f
+ * scrolled by moving the whole window (follow_cursor). The game never changes that
+ * scale; the zoom levels below are the PC port's (docs/DESIGN.md, "zoom levels"). */
 #define VIEW_X 0
 #define VIEW_Y 0
 #define CELL_IN (GAP + 0x1D) /* a cell's place in its area: 0x50 c + 0x2D (FUN_08a20840) */
@@ -396,6 +396,11 @@ static void scroll_box(int *x, int *w, int *y, int *h)
     *h = 0x110 - 2 * PITCH;
 }
 
+static float zoom(void);
+static bool g_zoom_home; /* back at 100 % from the port's zoom: scroll from (0, 0) */
+static void grid_px(int *w, int *h);
+static void fit_box(int *x, int *y, int *w, int *h);
+
 static void follow_cursor(float dt)
 {
     int x, y, p = cursor_area(&x, &y);
@@ -406,11 +411,121 @@ static void follow_cursor(float dt)
     scroll_box(&bx, &bw, &by, &bh);
     /* the game moves the window at once as its cursor glides to the cell; the port
      * moves the cursor at once and eases the window (a stand-in for the glide) */
-    float tx = (float)soft_scroll_box((int)(g.view_x + 0.5f), px, CELL, bx, bw);
-    float ty = (float)soft_scroll_box((int)(g.view_y + 0.5f), py, CELL, by, bh);
+    float tx, ty, s = zoom();
+    if (s == 1.0f) { /* the game's view */
+        if (g_zoom_home) { /* leaving the port's zoom: as if scrolled from (0, 0) */
+            g.view_x = g.view_y = 0.0f;
+            g_zoom_home = false;
+        }
+        tx = (float)soft_scroll_box((int)(g.view_x + 0.5f), px, CELL, bx, bw);
+        ty = (float)soft_scroll_box((int)(g.view_y + 0.5f), py, CELL, by, bh);
+    } else { /* zoomed out (the port's): the same box, in screen pixels */
+        tx = (float)soft_scroll_box((int)(g.view_x * s + 0.5f), (int)(px * s), (int)(CELL * s + 0.5f), bx, bw) / s;
+        ty = (float)soft_scroll_box((int)(g.view_y * s + 0.5f), (int)(py * s), (int)(CELL * s + 0.5f), by, bh) / s;
+        /* a side that fits on screen is centred instead (always, under Fit) */
+        int gw, gh, fx, fy, fw, fh;
+        grid_px(&gw, &gh);
+        fit_box(&fx, &fy, &fw, &fh);
+        if (gw * s <= fw)
+            tx = -(fx + (fw - gw * s) / 2) / s;
+        if (gh * s <= fh)
+            ty = -(fy + (fh - gh * s) / 2) / s;
+    }
     float k = dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f;
     g.view_x += (tx - g.view_x) * k;
     g.view_y += (ty - g.view_y) * k;
+}
+
+/* ---- the PC port's zoom levels (not in the game) ---- */
+
+/* The fixed levels; SOFT_ZOOM_FIT is the whole grid. Level 0 is the game's view. */
+static const float k_zoom[SOFT_ZOOM_FIT] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f};
+static int g_zoom; /* outside g: kept while the game runs (soft_open clears g) */
+
+/* Where Fit puts the grid: under the title band, over the help line (ui.c's HELP_Y),
+ * left of the status box and the mini-map at the top right. */
+#define FIT_TOP 24
+#define FIT_BOTTOM 226
+#define STATUS_W 172
+#define STATUS_X (480 - STATUS_W - 4)
+
+float soft_zoom_fit(int grid_w, int grid_h, int box_w, int box_h)
+{
+    if (grid_w <= 0 || grid_h <= 0 || box_w <= 0 || box_h <= 0)
+        return 1.0f;
+    float sx = (float)box_w / (float)grid_w, sy = (float)box_h / (float)grid_h;
+    float s = sx < sy ? sx : sy;
+    return s > 1.0f ? 1.0f : s;
+}
+
+float soft_zoom_scale(int level, float fit)
+{
+    if (level >= 0 && level < SOFT_ZOOM_FIT && k_zoom[level] > fit)
+        return k_zoom[level];
+    return fit;
+}
+
+int soft_zoom_next(int level, float fit)
+{
+    for (int i = 0; i < SOFT_ZOOM_LEVELS; i++) {
+        level = (level + 1) % SOFT_ZOOM_LEVELS;
+        if (level == SOFT_ZOOM_FIT || k_zoom[level] > fit)
+            return level;
+    }
+    return 0;
+}
+
+/* The three areas' extent in the areas' pixels (sub 1 right of the main area, sub 2
+ * under sub 1). */
+static int width_px(int w)
+{
+    return w > 0 ? PITCH * w + GAP + 2 * MARGIN : 0; /* area_px's rule */
+}
+
+void soft_grid_px(int main, int sub1, int sub2, int *w, int *h)
+{
+    *w = width_px(main) + (sub1 > 0 ? width_px(sub1) : 0);
+    int side = sub1 > 0 ? width_px(sub1) + width_px(sub2) : 0;
+    *h = width_px(main) > side ? width_px(main) : side;
+}
+
+static void grid_px(int *w, int *h)
+{
+    soft_grid_px(area_w(0), area_w(1), area_w(2), w, h);
+}
+
+static void fit_box(int *x, int *y, int *w, int *h)
+{
+    int base, mx, my, mw, mh, right = STATUS_X;
+    if (minimap(&base, &mx, &my, &mw, &mh) && mx < right)
+        right = mx;
+    *x = 4;
+    *y = FIT_TOP;
+    *w = right - 4 - *x;
+    *h = FIT_BOTTOM - *y;
+}
+
+static float zoom_fit(void)
+{
+    int gw, gh, bx, by, bw, bh;
+    grid_px(&gw, &gh);
+    fit_box(&bx, &by, &bw, &bh);
+    return soft_zoom_fit(gw, gh, bw, bh);
+}
+
+static float zoom(void)
+{
+    return g_zoom ? soft_zoom_scale(g_zoom, zoom_fit()) : 1.0f;
+}
+
+/* The modes that show the grid with its cursor, where SELECT changes the zoom (no
+ * Software Setup mode reads SELECT in the game). */
+static bool zoom_mode(void)
+{
+    switch (g.mode) {
+    case M_EDIT: case M_PICK: case M_RANGE: case M_PASTE: case M_START: return true;
+    default: return false;
+    }
 }
 
 /* ---- edits ---- */
@@ -459,6 +574,9 @@ void soft_open(int card)
     ui_menu_open(&g.menu);
     g.mode = M_MENU;
     g.page = savedata_chip_page();
+    /* a level kept from a bigger program that this one doesn't need becomes Fit */
+    if (g_zoom > 0 && g_zoom < SOFT_ZOOM_FIT && soft_zoom_next(g_zoom - 1, zoom_fit()) != g_zoom)
+        g_zoom = SOFT_ZOOM_FIT;
     SDL_Log("[soft] Software Setup (CSoftDesignMngr), card %d: main %d x %d, subs %d / %d", card + 1, area_w(0),
             area_w(0), area_w(1), area_w(2));
 }
@@ -1405,6 +1523,12 @@ int soft_update(float dt)
     }
     if ((int)g.mode < 0)
         return 0;
+    if (zoom_mode() && pad_pressed(PSP_CTRL_SELECT)) { /* the port's zoom levels */
+        g_zoom = soft_zoom_next(g_zoom, zoom_fit());
+        g_zoom_home = g_zoom == 0;
+        sound_se(SE_CURSOR, 1.0f);
+        SDL_Log("[soft] zoom: %s (scale %.2f)", soft_zoom_label(g_zoom), zoom());
+    }
     follow_cursor(dt);
     return 1;
 }
@@ -1445,9 +1569,11 @@ static void glyph_pos(int layout, Sprite s, int *x, int *y)
 /* Drawing in the areas' pixels: everything goes through the view's scale. */
 /* g_px: the chip list draws its chips in screen pixels at full size instead. */
 static bool g_px;
-static int sx(float x) { return g_px ? (int)x : VIEW_X + (int)((x - g.view_x) * SCALE); }
-static int sy(float y) { return g_px ? (int)y : VIEW_Y + (int)((y - g.view_y) * SCALE); }
-static int sl(int len) { return g_px ? len : (int)(len * SCALE + 0.5f); }
+/* g_scale: the zoom for this frame (soft_draw sets it; 1.0 is the game's). */
+static float g_scale = 1.0f;
+static int sx(float x) { return g_px ? (int)x : VIEW_X + (int)SDL_floorf((x - g.view_x) * g_scale); }
+static int sy(float y) { return g_px ? (int)y : VIEW_Y + (int)SDL_floorf((y - g.view_y) * g_scale); }
+static int sl(int len) { return g_px ? len : (int)(len * g_scale + 0.5f); }
 
 static void draw_sprite(Picture *pic, Sprite s, float x, float y, uint32_t color)
 {
@@ -1547,7 +1673,32 @@ static int face_glyph(const PgChipCommand *c, int *layout)
     int v = c->b[f->byte];
     if (f->shift >= 0)
         v = (v >> f->shift) & 0xF;
-    return rd32(f->table + 4u * (uint32_t)v);
+    /* The tables hold s32 words, but the face routines pass them on as a u16
+     * (FUN_08a0d2b0 takes the glyph as a halfword): Rotate's 0x00010005 is glyph 5.
+     * The upper half (0x0001, 0x0002, 0x0100: which way the picture faces) isn't
+     * read on this path. */
+    int32_t g = rd32(f->table + 4u * (uint32_t)v);
+    return g < 0 ? -1 : (int)(g & 0xFFFF);
+}
+
+int soft_face_glyph(const PgChipCommand *c)
+{
+    int layout;
+    return pgchip_valid_type(pgchip_type(c)) ? face_glyph(c, &layout) : -1;
+}
+
+/* Rotate / Turn (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, glyph 0xE0
+ * (the infinity mark) when the chip's u16 at +4 is 0, centred, at the row
+ * FUN_08a0c844 gives: (0x1F - glyph 0xAC's height) / 3 + 0x1F. A nonzero value is
+ * drawn as a number (FUN_08a0daf8 / FUN_08a0dbec), which isn't ported. */
+static void rotate_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    int t = pgchip_type(c);
+    if ((t != 0x1E && t != 0x1F) || (c->b[4] | c->b[5]) != 0)
+        return;
+    Sprite s = glyph(0xE0);
+    int row = (0x1F - glyph(0xAC).h) / 3 + 0x1F;
+    draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
 }
 
 /* The counter chips (FUN_08a0f660): the counter's name across the upper half. */
@@ -1614,6 +1765,7 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
         return;
     int layout, gi = face_glyph(c, &layout);
     draw_glyph(layout, gi, x, y, color);
+    rotate_face_extra(c, x, y, color);
 }
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the
@@ -1792,13 +1944,16 @@ static void draw_minimap(bool cursor)
     int gw = (area_w(1) ? area_px(0) + area_px(1) : area_px(0)) - 0x40;
     int gh = (area_w(2) ? area_px(1) + area_px(2) : area_px(0)) - 0x40;
     int iw = mw - 2 * ox, ih = mh - 2 * oy;
-    int main_x = -(int)(g.view_x + 0.5f), main_y = -(int)(g.view_y + 0.5f);
+    int main_x = -(int)SDL_floorf(g.view_x + 0.5f), main_y = -(int)SDL_floorf(g.view_y + 0.5f);
+    /* the screen in the areas' pixels: 0x1E0 x 0x110 at the game's 1.0, more when the
+     * port's zoom is out */
+    int vw = (int)(0x1E0 / g_scale + 0.5f), vh = (int)(0x110 / g_scale + 0.5f);
     int ax0 = rds16(T_MINI_VIEW_IN + k), ay0 = rds16(T_MINI_VIEW_IN + k + 2);
     int ax1 = rds16(T_MINI_VIEW_OUT + k), ay1 = rds16(T_MINI_VIEW_OUT + k + 2);
     if (gw > 0 && gh > 0)
         nine_slice(frame, mx + ox - ((main_x + 0x1D) * iw + gw / 2) / gw + ax0,
-                   my + oy - ((main_y + 0x1D) * ih + gh / 2) / gh + ay0, (iw * 0x1E0 + gw / 2) / gw - ax0 - ax1,
-                   (ih * 0x110 + gh / 2) / gh - ay0 - ay1, 4, 0xFFFFFFFF, BLEND_ADD);
+                   my + oy - ((main_y + 0x1D) * ih + gh / 2) / gh + ay0, (iw * vw + gw / 2) / gw - ax0 - ax1,
+                   (ih * vh + gh / 2) / gh - ay0 - ay1, 4, 0xFFFFFFFF, BLEND_ADD);
 }
 
 static void draw_areas(void)
@@ -1832,9 +1987,13 @@ static void draw_status(void)
     snprintf(line, sizeof line, "%s%s(%d, %d)", sstr(k_area[p]), p ? " " : "", x + 1, y + 1);
     /* the port's stand-in box, under the mini-map at the top right */
     int base, mx, my, mw, mh;
-    const int bw = 172, bx = 480 - bw - 4;
+    const int bw = STATUS_W, bx = STATUS_X;
     int by = minimap(&base, &mx, &my, &mw, &mh) ? my + mh + 4 : 28;
-    ui_fill(bx, by, bw, 46, 0xC0202020);
+    ui_fill(bx, by, bw, 58, 0xC0202020);
+    /* the port's zoom level and its button (not in the game) */
+    char zl[32];
+    snprintf(zl, sizeof zl, "Zoom %s  (SELECT)", soft_zoom_label(g_zoom));
+    ui_text(zl, style(10, 0xFF80D0FF), bx + 6, by + 45, 1.0f);
     ui_text(line, style(10, 0xFFC0C0C0), bx + 6, by + 3, 1.0f);
     if (pgchip_valid_type(t))
         ui_text(chip_name(t), style(12, 0xFFFFFFFF), bx + 6, by + 16, 1.0f);
@@ -1952,8 +2111,15 @@ static void draw_macros(void)
     draw_cursor_box(x + 6, y + 5 + g.macro_cursor * 14, 158, 14);
 }
 
+const char *soft_zoom_label(int level)
+{
+    static const char *const k_label[SOFT_ZOOM_LEVELS] = {"100%", "75%", "50%", "33%", "Fit"};
+    return level >= 0 && level < SOFT_ZOOM_LEVELS ? k_label[level] : "?";
+}
+
 void soft_draw(void)
 {
+    g_scale = zoom();
     draw_areas();
     if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS)
         draw_status();

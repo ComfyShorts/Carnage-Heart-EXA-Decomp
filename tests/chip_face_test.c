@@ -213,6 +213,29 @@ int main(int argc, char **argv)
             distinct += differ(mode_px[a], mode_px[b]) > 0;
     CHECK(distinct == 10, "Button Assignment: the 5 modes draw 5 different labels (%d of 10 pairs differ)", distinct);
 
+    /* Faces picked from a table by a parameter (Rotate 0x1F, Quick Rotation 0x22, ...):
+     * the tables hold s32 words with flags in the upper half (Rotate's 0x00010005),
+     * and the face routines take the low halfword as the glyph (FUN_08a0d2b0). Each
+     * type's default chip must give a glyph inside sd_cicn0's table (0x08c1df90 up to
+     * the ASCII table at 0x08c1e81e: 365 entries); before the fix Rotate read 65541. */
+    {
+        int bad = 0;
+        for (int t = 1; t < PGCHIP_TYPE_END; t++) {
+            if (!pgchip_valid_type(t))
+                continue;
+            PgChipCommand c = chip(t);
+            int g = soft_face_glyph(&c);
+            if (g >= 365) {
+                bad++;
+                printf("      type 0x%02X: glyph %d\n", t, g);
+            }
+        }
+        CHECK(bad == 0, "default chips' face glyphs inside sd_cicn0's table (%d out of range)", bad);
+        PgChipCommand rot = chip(0x1F);
+        CHECK(soft_face_glyph(&rot) == 5, "Rotate (0x1F) default face: glyph 5 (the table's 0x00010005), got %d",
+              soft_face_glyph(&rot));
+    }
+
     /* The mini-map (CPgChipWnd::CInfoWnd::Create FUN_08a2d4ec). Layouts from
      * FUN_08a1ff4c; sizes from the tables at 0x08c20650 / 0x08c206ce / 0x08c2074c.
      * Layout 3's background (sd_minw5) is the map's exact size; layout 2's is one

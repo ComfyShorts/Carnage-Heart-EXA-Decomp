@@ -17,6 +17,9 @@ const char *soft_help(void);
  * it; `face` false draws the tile alone (for tests comparing the two). */
 void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face);
 
+/* For tests. The main glyph of a chip's face (an index into sd_cicn0's glyph table
+ * at 0x08c1df90), or -1 for none. */
+int soft_face_glyph(const PgChipCommand *c);
 /* For tests. The mini-map's layout for areas `main`, `sub1`, `sub2` wide (0: none):
  * its layout number (-1 none, then false), place and size (FUN_08a2d4ec). */
 bool soft_minimap_layout(int main, int sub1, int sub2, int *base, int *x, int *y, int *w, int *h);
@@ -24,5 +27,18 @@ bool soft_minimap_layout(int main, int sub1, int sub2, int *base, int *x, int *y
 bool soft_minimap_back_size(int base, int *w, int *h);
 /* The scroll that keeps a cursor at `cursor` (`size` long) in [lo, lo + len] on screen. */
 int soft_scroll_box(int scroll, int cursor, int size, int lo, int len);
+
+/* The PC port's zoom levels for the chip grid (the game has only 100 %): 0 100 %,
+ * 1 75 %, 2 50 %, 3 33 %, SOFT_ZOOM_FIT the whole grid. SELECT cycles them. */
+enum { SOFT_ZOOM_FIT = 4, SOFT_ZOOM_LEVELS = 5 };
+/* The scale that fits a grid_w x grid_h grid (pixels) in box_w x box_h, at most 1. */
+float soft_zoom_fit(int grid_w, int grid_h, int box_w, int box_h);
+/* A level's scale: its own, or `fit` for Fit and for fixed levels no bigger than it. */
+float soft_zoom_scale(int level, float fit);
+/* The level after `level`, skipping fixed levels no bigger than `fit`. */
+int soft_zoom_next(int level, float fit);
+const char *soft_zoom_label(int level); /* "100%", ..., "Fit" */
+/* The three areas' extent in pixels at 100 % for areas `main`, `sub1`, `sub2` wide. */
+void soft_grid_px(int main, int sub1, int sub2, int *w, int *h);
 
 #endif

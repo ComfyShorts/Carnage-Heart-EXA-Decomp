@@ -36,6 +36,218 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** the window's dark inside, the light, the equipment icon before the
   names (still not drawn), the window's slide-in.
 
+## 2026-11-29: zoom levels for Software Setup's chip grid
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-isv1as`, `4058882` + `21de7cf` (PR #5, not merged)
+- **What changed:** in Software Setup, SELECT now cycles the chip grid's zoom: 100 %
+  (the game's view), 75 %, 50 %, 33 % and **Fit**, which shows the whole program
+  (main area and both sub-programs) at once. Small programs skip levels they don't
+  need (a 6 x 6 program goes 100 / 75 / 50 / Fit). The level is shown in the info box
+  at the top right ("Zoom 50 %  (SELECT)") and kept until the game is closed. Zoomed
+  out, the cursor still scrolls the grid with the game's scroll box (in screen
+  pixels), a side that fits on screen is centred, and the mini-map's white "visible
+  part" frame grows with the zoom. New pure functions `soft_zoom_fit`,
+  `soft_zoom_scale`, `soft_zoom_next`, `soft_grid_px` and a test,
+  `chexa-soft-zoom-test` (no game files needed).
+- **Why:** the owner can't see their whole chip program while editing: at the game's
+  full size only about four cells fit across the screen.
+- **Real or guess or not tested:**
+  - Real (Ghidra export): the game has no zoom. `CPgChipWnd::Create` (`FUN_08a25f84`)
+    makes the window at scale 1.0 and nothing changes it; the only "scale level" in the
+    program code is `PGCHIP::CRange`'s (range chips). Edit Chips (`FUN_08a7d644`) reads
+    cross, circle, triangle, square, L, R; no pad query in `CSoftDesignMngr`'s code reads
+    SELECT or START. So SELECT is free there, and 100 % stays the default.
+  - Port's choice: the levels, SELECT as the button, where Fit puts the grid (x 4 to
+    the info box, y 24 to the help line at 226; the 24 is the title band's height as
+    the port draws it, a guess), centring, keeping the level between visits.
+  - Checked in the cloud (Linux, 32-bit build, the owner's EBOOT and disc staged into
+    the cloud machine, nothing committed): `chexa-soft-zoom-test` passes; screenshots
+    of a 6 x 6 and a 15 x 15 + 7 + 7 program at every level look right (kept out of the
+    repo). The full test suite: 27 pass, 4 skip, 3 fail only because the staged disc
+    copy lacks voice.dat, the music and the movie folder (io_disc, story_steps,
+    music_decode); not caused by this change.
+  - Windows: the MinGW cross build compiles with no warnings (built without libavcodec,
+    since the cloud can't download FFmpeg); not run. Not tested on real Windows, nor with a
+    real controller's Back button. No PPSSPP comparison is possible: the game has no zoom.
+- **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32 -R soft_zoom -V`:
+  you should see `passed: 0 failure(s)` and lines like
+  `15 + 7 + 7: SELECT from 100% goes 75% 50% 33% Fit 100% 75%`. In the game: Battle
+  Mode, OKE Configuration, Software, Edit Chips; press Right Shift (or the
+  controller's Select / Back) a few times. The grid shrinks each press, the box at the
+  top right says the level, and at Fit the whole program is on screen.
+- **Fix (second commit):** the test failed on the owner's WSL with `libavcodec.so.62:
+  cannot open shared object file`: `chexa-soft-zoom-test` links the game library, which
+  links libavcodec from `.deps/sysroot`, but it wasn't on CMake's list of programs that
+  get that folder baked in (RPATH). Added it. Reproduced in the cloud after installing
+  libavcodec (same error before, passes after).
+- **Docs updated:** `docs/DESIGN.md` ("Plan: zoom levels for the chip grid"),
+  `docs/controls.md` (SELECT in Software Setup, the real / port's table),
+  `docs/screens.md` (the chip areas row), `README.md`.
+- **Known gaps:** at Fit a 15 x 15 program's cells are about 10 pixels in the PSP's
+  480 x 272 frame (20 on the default 2x window): the program's shape, chip colours and
+  arrows read, the chip faces are hard to make out. A sharper Fit would need the grid
+  drawn at the window's resolution. The level isn't saved in the config file.
+## 2026-11-29: battle camera modes (Active, Tracking, Manual)
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, `df19e12` (PR #4, not merged)
+- **What changed:**
+  - The battle menu's **Camera Mode** now changes the camera:
+    - **Active:** TV-style cuts every 3 s between six kinds of shot (orbit, behind,
+      fly-by, side view of two OKEs, from beyond, and an overview during the start
+      countdown). The d-pad turns the view, circle cuts at once.
+    - **Tracking:** behind the watched OKE. The d-pad orbits, triangle / circle zoom,
+      square / cross raise and lower the look point.
+    - **Manual:** a free camera. The d-pad turns, triangle / circle fly, L / R slide,
+      square / cross go up and down, the left stick picks the watched OKE.
+  - The camera now updates in the battle update (it used to in drawing), stops while the
+    battle menu is open, and keeps moving in START's pause (Active's cuts wait).
+  - Files: new `src/game/battle_camera.c` / `.h`; `battle.c` (feeding it, the stick
+    switch, the view's up vector); new test `tests/battle_camera_test.c`.
+- **Why:** the owner asked for the camera options; the menu saved the choice but the
+  camera never changed.
+- **Real or guess or not tested:**
+  - **Real:** the three modes, the six shots and how they are picked, the limits, the
+    button steps and the easing, read from `CBattleSceneCamera` (`FUN_0886d5f4`,
+    `FUN_0886db78`, `FUN_0886e088` / `FUN_0886eeec`, `FUN_0886f628` / `FUN_0886ad98`,
+    `FUN_08871044`-`FUN_08874228`).
+  - **Guesses:** "in action" from the port's firing / attacking / flinching state; the
+    fly-by's lift over a hill; the field of view (the port's 55°).
+  - **Not ported:** the RC view for a battle where you drive an OKE (the old chase view
+    stays there), the Change Camera View chip's views, the replay camera.
+  - **Not tested:** on Windows, and not compared with PPSSPP.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_camera` (31 checks, "OK").
+  In a battle: SELECT, Camera Mode, pick each one and close the menu. Active should cut
+  every few seconds; Tracking should sit behind your OKE and move with the d-pad and face
+  buttons; Manual should fly with the d-pad, face buttons and L / R.
+- **Docs updated:** `docs/battle.md` ("Battle camera modes", the camera rows),
+  `docs/DESIGN.md` (the plan), `README.md`.
+- **Known gaps:** the player's OKE in Story mission 39 (body 31) sits low in the
+  Tracking view, as it did in the old chase view: possibly its skeleton against its mesh,
+  not checked.
+
+## 2026-11-29: battle menu (SELECT), pause (START) and battle speed
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, `d225302` (PR #4, not merged)
+- **What changed:**
+  - **SELECT** in a battle opens the game's battle menu. It holds the display options
+    and Battle Speed, with the help text at the bottom and Restart / End Battle / Quit
+    and their Yes / No question.
+  - **START** pauses, with the PAUSE banner.
+  - **Battle Speed** changes how often the battle steps:
+    - Normal: every update.
+    - Slow: every 0.1 s.
+    - Frame: every 0.5 s.
+    - Fast: as fast as the PC can go.
+  - The chip window keeps the last step's chips until the next step.
+  - Files: new `src/game/battle_pause.c` / `.h`; `battle.c` (input, stepping, drawing);
+    `battle_menu.c/.h` (the battle's kind); `savedata.c/.h` (a setter for the display
+    words).
+- **Why:** the owner's report: Start and Select did nothing in missions. The owner
+  needs the battle speed to see where a robot's program gets stuck.
+- **Real or guess or not tested:**
+  - **Real:**
+    - the menu's rows, text, layout and pictures (`CBattleMenuWnd`, `FUN_08835708` /
+      `FUN_08835b40`);
+    - the row masks per battle kind and the unlocks;
+    - the radar level rules;
+    - the pause window;
+    - the speed rule (`CBattleScene` update at `0x08865100`).
+  - **Guesses:**
+    - Story Mode battles use the Test Program's rows (Restart, End Battle), going by the
+      owner's PPSSPP screenshot. The game's flow for this isn't traced.
+    - Fast's real rate depended on the PSP's CPU. The port runs 30 steps per drawn
+      frame, within about 12 ms.
+    - After End Battle / Quit, the port goes back to the menus with no result.
+  - **Not ported:** the camera modes, the replay camera, the OKE notes window, the
+    cursor's breathing highlight.
+  - **Checked:** test `battle_speed` passes. Cloud screenshots show the menu, PAUSE, Slow
+    (the timer at 296.4 s) and Fast (the battle over in a few seconds).
+    **Windows (owner, 2026-11-29):** pause, the menu, the speeds and End Battle
+    confirmed.
+- **How to test:** build and deploy, then start a mission.
+  - Press START (Space): PAUSE shows and the timer stops. Press START again to resume.
+  - Press SELECT (Right Shift, or Back / Select on the pad): the menu opens over a
+    darkened screen.
+  - Go down to Battle Speed and press left / right. The timer and the robots then move
+    at that speed.
+  - SELECT or cross closes the menu. End Battle asks "End battle?", and Yes leaves the
+    battle.
+- **Docs updated:**
+  - `docs/DESIGN.md` (plan);
+  - `docs/battle.md` (table rows, the "Battle menu, pause and speed" section, tests);
+  - `README.md`.
+- **Known gaps:** the gaps listed under "Not ported".
+
+## 2026-11-29: each OKE's own colours and emblem in battle
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, `d225302` (PR #4, not merged)
+- **What changed:** in battle every OKE now wears its own main / accent colours and
+  emblem from its hardware block, instead of the paint files' placeholder red (pink)
+  on every robot. `src/game/battle.c` (scene load).
+- **Why:** the owner's report: the equipped colour scheme changed in missions and all
+  robots, friend or foe, had the same colours.
+- **Real or guess or not tested:**
+  - Real: the game's battle setup recolours each OKE from its card
+    (`CBattleOkeSetupBody::SetupPaint` `FUN_0885a678`, `FUN_08859da8`), the same
+    routine the design viewer uses, which the port already had.
+  - Checked by a cloud screenshot (story step 48: the enemies grey / blue instead of
+    pink). No automated test for the battle wiring. **Windows: confirmed by the owner
+    (2026-11-29).**
+  - The polish / specular colour (+0x250) isn't ported.
+- **How to test:** build and deploy, start any mission: your OKE has the colours shown
+  in OKE Configuration (e.g. Bernie dark green and red), and the enemies have their own.
+- **Docs updated:** `docs/battle.md` ("Colours, polish and emblem" row).
+- **Known gaps:** polish; the floor still uses one tile texture.
+
+## 2026-11-29: battle HUD like PPSSPP (windows, round radar, chip window) and chip faces
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, `2729548` (PR #4, not merged)
+- **What changed:**
+  - Battle HUD: windows are translucent again (the 3D effects pass left blending off);
+    only the windows the game shows are drawn, in the game's order, from the save's
+    display settings and unlocks; the port's own name / team / percent text is gone;
+    HUD text uses the game's 8 x 8 font and colours; the button hints need
+    `--battle-hints`.
+  - The round OKE radar (the default): heading-up, centred on the watched OKE, zoom
+    levels LV01-LV04, range rings, red field edge clipped to the disc, team marks with
+    numbers, "LVxx" and "500M".
+  - The chip-program window: a small picture of the watched OKE's program, chips
+    coloured by group with their arrows, white squares on the chips run this frame.
+  - Chip grid faces: Rotate (0x1F), Quick Rotation (0x22) and the other table-picked
+    faces no longer draw scattered glyphs; Move / Rotate show the infinity mark.
+- **Why:** the owner's PPSSPP comparison screenshots of Battle Mission 7 and the chip
+  grid.
+- **Real or guess or not tested:**
+  - Window table, visibility rules, draw order, font, radar, chip window, face glyph
+    mask: real (from the Ghidra export; tables read from the EBOOT at run time).
+  - Radar mark cull radius 36 px: guess (`DAT_08c7f5c8` is set at start-up).
+  - Clearing the radar window's stencil first: port's choice, to get what PPSSPP shows.
+  - Pink squares in the chip window (result not 0): not checked against the game.
+  - Map radar (display setting 1): not compared with PPSSPP.
+  - Checked by cloud screenshots (Linux, story step 48) only. **Windows: not tested.**
+- **How to test:**
+  - `cmake --preset m32 && cmake --build --preset m32`
+  - `build/pc-m32/chexa-hud-test -v`: 12 "ok" lines, then OK.
+  - `build/pc-m32/chexa-chip-face-test --disc /path/to/disc -v`: "default chips' face
+    glyphs inside sd_cicn0's table (0 out of range)" and "Rotate (0x1F) default face:
+    glyph 5".
+  - In a battle with the HUD windows unlocked (e.g. Battle Mission 7 from your save):
+    the radar at the bottom left is a dark disc with your OKE's mark in the middle
+    pointing up, "LV0x" and "500M" under it, and the red field edge when near it; the
+    chip window at the top left shows the program with white squares moving. Compare
+    with PPSSPP.
+- **Docs updated:** `docs/battle.md` (new "Battle HUD" section, the HUD rows),
+  `docs/screens.md` (chip faces), `README.md` (tests list).
+- **Known gaps:** weapon gauge, damage console, counter channel and alerts; radar
+  shots / beams / mines; face numbers (e.g. a Rotate's angle); the floor uses one tile
+  texture for the whole map and the OKEs' paint colours look wrong (both not fixed
+  here).
+
 ## 2026-11-29: the parts list screen in the game's layout (lesson boxes)
 
 - **Date:** 2026-11-29
