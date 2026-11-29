@@ -316,21 +316,33 @@ static void build_story_menu(void)
 }
 
 /* CBattleSelectMngr::setupTopMenu (FUN_088838f8): items 0-3 (Test Program, Mission,
- * Battle Arena, Matchmaking), text id + 3; in Battle Mode (game mode 2) Mission is
- * left out. Help from FUN_088832a0. */
+ * Battle Arena, Matchmaking; ids at 0x08bfe404), text id + 3, help FUN_088832a0. An
+ * item is listed when its menu word (FUN_0895e6e4: 0x35 + item) is 1, or 2 with the
+ * "new" mark (FUN_0893adf0, FUN_08ad79a8); Story Mode (play mode 1) leaves out
+ * Matchmaking, Battle Mode Mission. Mission is greyed, with help 0x15, while the
+ * mission word is below 0 (FUN_08882d20). */
+#define SELECT_LIMIT 0x35
+
 static void build_select_menu(void)
 {
     top_menu(&g.select, 0);
-    if (g.story) { /* Story Mode (game mode 1) has Mission, enabled while one is set */
-        static const int k_ids[4] = {0, 1, 2, 3}, k_help[4] = {0x10, 0x11, 0x12, 0x14};
-        for (int i = 0; i < 4; i++)
-            ui_menu_add(&g.select, s_select(k_ids[i] + 3), k_ids[i], k_help[i], PART_BF_MENB4, PART_BF_MENL4);
-        g.select.item[1].disabled = savedata_story_battle() < 0 || savedata_story_battle() >= MISSION_COUNT;
-        return;
+    static const int k_help[4] = {0x10, 0x11, 0x12, 0x14};
+    for (int id = 0; id < 4; id++) {
+        if (id == (g.story ? 3 : 1))
+            continue;
+        int state = savedata_menu_limit(SELECT_LIMIT + id);
+        if (state != 1 && state != 2)
+            continue;
+        ui_menu_add(&g.select, s_select(id + 3), id, k_help[id], PART_BF_MENB4, PART_BF_MENL4);
+        UiMenuItem *it = &g.select.item[g.select.count - 1];
+        it->is_new = state == 2;
+        if (id == 1 && (savedata_story_battle() < 0 || savedata_story_battle() >= MISSION_COUNT)) {
+            it->disabled = true;
+            it->help = 0x15;
+        }
     }
-    static const int k_ids[3] = {0, 2, 3}, k_help[3] = {0x10, 0x12, 0x14};
-    for (int i = 0; i < 3; i++)
-        ui_menu_add(&g.select, s_select(k_ids[i] + 3), k_ids[i], k_help[i], PART_BF_MENB4, PART_BF_MENL4);
+    if (g.select.count == 0) /* the game reports "not exist enable top menu" */
+        SDL_Log("[battle-menu] Battle: no item's menu word is on");
 }
 
 /* The hub's Battle item and Battle Mode's (eTOP_MENU_TYPE 2): CBattleSelectFlow is
@@ -349,12 +361,12 @@ void battle_menu_open_select(void)
     battle_menu_field(0x32, 0);
 }
 
-bool battle_menu_select_disabled(int id)
+int battle_menu_select_state(int id)
 {
     for (int i = 0; i < g.select.count; i++)
         if (g.select.item[i].id == id)
-            return g.select.item[i].disabled;
-    return true;
+            return g.select.item[i].disabled ? 1 : 0;
+    return -1;
 }
 
 /* CBattleTestMngr::setupTopMenu (FUN_08828db8): Select OKE to Test, Map, Test Time,
@@ -757,8 +769,14 @@ static int update_mode(void)
 static int update_select(void)
 {
     UiMenu *m = &g.select;
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
         sound_se(SE_DECIDE, 1.0f);
+        UiMenuItem *it = &m->item[m->cursor];
+        if (it->is_new && !it->disabled) { /* FUN_0893bb9c: seen */
+            if (savedata_menu_limit(SELECT_LIMIT + it->id) == 2)
+                savedata_set_menu_limit(SELECT_LIMIT + it->id, 1);
+            it->is_new = false;
+        }
         switch (ui_menu_id(m)) {
         case 0: /* CBattleTestFlow */
             push(SCR_TEST);
@@ -1306,7 +1324,7 @@ static const char *help_text(void)
         return g.message;
     switch (top()) {
     case SCR_MODE: return s_mode(g.mode.item[g.mode.cursor].help);
-    case SCR_SELECT: return s_select(g.select.item[g.select.cursor].help);
+    case SCR_SELECT: return g.select.count ? s_select(g.select.item[g.select.cursor].help) : NULL;
     case SCR_TEST: return s_test(g.test.item[g.test.cursor].help);
     case SCR_FIELD: return s_test(g.field.item[g.field.cursor].help);
     case SCR_ARENA: return s_arena(g.arena.item[g.arena.cursor].help);

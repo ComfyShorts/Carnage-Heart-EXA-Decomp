@@ -391,19 +391,53 @@ int main(int argc, char **argv)
         savedata_new_game();
         savedata_story_new();
         savedata_set_story_step(2);
+        int before = savedata_menu_limit(0x36);
+        scene_apply("adv/tutorial_a.chs", "tutorial01a"); /* the hub plays the day's first */
         battle_menu_start_story();
         battle_menu_open_select();
-        CHECK(battle_menu_select_disabled(1), "day 1 before a lesson's mission: Battle > Mission greyed (mission %d)",
+        CHECK(before == 0 && savedata_menu_limit(0x36) == 1, "Mission's menu word: %d in a new story, %d after tutorial01a",
+              before, savedata_menu_limit(0x36));
+        CHECK(battle_menu_select_state(1) == 1, "day 1 before a lesson's mission: Battle > Mission greyed (mission %d)",
               savedata_story_battle());
         bool applied = scene_apply("adv/tutorial_a.chs", "tutorial04d");
         CHECK(applied && savedata_story_battle() == 1, "tutorial04d (on OKE Configuration) sets mission %d (1)",
               savedata_story_battle());
         battle_menu_open_select();
-        CHECK(!battle_menu_select_disabled(1), "Battle opened after it: Mission enabled");
+        CHECK(battle_menu_select_state(1) == 0, "Battle opened after it: Mission enabled");
         scene_apply("adv/tutorial_a.chs", "tutorial04_succeed");
         battle_menu_open_select();
-        CHECK(battle_menu_select_disabled(1) && savedata_story_battle() == -1,
+        CHECK(battle_menu_select_state(1) == 1 && savedata_story_battle() == -1,
               "after tutorial04_succeed: Mission greyed again (mission %d)", savedata_story_battle());
+    }
+    /* The items listed (FUN_088838f8): those whose menu word (0x35 + item) is 1 or 2;
+     * Story Mode never lists Matchmaking, Battle Mode never Mission. Day 1's opening
+     * script turns on Mission's word alone (the lessons don't change these), Battle Mode's new game
+     * all but Mission's (FUN_0895de04). */
+    {
+        savedata_new_game();
+        savedata_story_new();
+        savedata_set_story_step(2);
+        scene_apply("adv/tutorial_a.chs", "tutorial01a"); /* the hub plays the day's first */
+        battle_menu_start_story();
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == -1 && battle_menu_select_state(1) >= 0 &&
+                  battle_menu_select_state(2) == -1 && battle_menu_select_state(3) == -1,
+              "a new story's Battle lists Mission alone (states %d %d %d %d)", battle_menu_select_state(0),
+              battle_menu_select_state(1), battle_menu_select_state(2), battle_menu_select_state(3));
+        for (int w = 0x35; w <= 0x38; w++)
+            savedata_set_menu_limit(w, 2);
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == 0 && battle_menu_select_state(2) == 0 && battle_menu_select_state(3) == -1,
+              "all four words on in Story Mode: Test Program and Battle Arena listed, Matchmaking not (%d %d %d)",
+              battle_menu_select_state(0), battle_menu_select_state(2), battle_menu_select_state(3));
+        savedata_battle_mode_new();
+        battle_menu_start();
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == 0 && battle_menu_select_state(1) == -1 && battle_menu_select_state(2) == 0 &&
+                  battle_menu_select_state(3) == 0,
+              "Battle Mode's new game: Test Program, Battle Arena, Matchmaking; no Mission (%d %d %d %d)",
+              battle_menu_select_state(0), battle_menu_select_state(1), battle_menu_select_state(2),
+              battle_menu_select_state(3));
     }
 
     printf("%d steps, %d script commands read; %s\n", STORY_STEPS, commands,

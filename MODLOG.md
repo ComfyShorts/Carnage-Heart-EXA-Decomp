@@ -2,6 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: story-save-mission, part 2 (Battle lists items by their menu words)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `story-save-mission` (commit after `d7bffd7`; not merged)
+- **What changed:**
+  - The Battle screen lists an item only when its menu word (0x35 + item) is on, as
+    the game's `setupTopMenu` (`FUN_088838f8`) does. A word at 2 shows the "new" mark,
+    and choosing the item clears it (`FUN_0893bb9c`). Story Mode never lists
+    Matchmaking; Battle Mode never lists Mission.
+  - A greyed Mission shows help 0x15 instead of Mission's usual help (`FUN_08882d20`).
+  - Story test: a new story's Battle lists Mission alone (after `tutorial01a`, which
+    turns its word on); with all four words on, Story Mode lists Test Program and
+    Battle Arena but not Matchmaking; Battle Mode's new game lists Test Program,
+    Battle Arena and Matchmaking, not Mission.
+- **Why:** the owner asked for it after part 1 found the port listed all four items
+  whatever the words said.
+- **Real or guess or not tested:**
+  - Real: the listing rule, the "new" mark and its clearing, the Story / Battle Mode
+    exclusions, help 0x15 (all from the Ghidra export); the tests above.
+  - Real (Linux app, a copy of the owner's NEWDATA): Battle shows Mission alone,
+    enabled after lesson 4's `tutorial04d`.
+  - Not tested: on Windows; Battle Mode in the app (the unit test covers its new
+    game); a Story save from later days, where scripts turn on Test Program and
+    Battle Arena.
+  - Not drawn: the game's lesson highlight on an item (`FUN_0893c16c`).
+- **How to test:** `ctest --test-dir build/pc-m32 -R story_steps`. On Windows: load
+  NEWDATA, OKE Configuration, back, Battle: the list has Mission only.
+- **Docs updated:** `docs/story.md` (Battle's menu)
+- **Known gaps:** the lesson highlight.
+
 ## 2026-11-28: story-save-mission (Battle > Mission stayed greyed in lessons 4 and 5)
 
 - **Date:** 2026-11-28
@@ -54,9 +84,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   NEWDATA, choose OKE Configuration (lesson 4's next script plays), go back, choose
   Battle: Mission is no longer greyed.
 - **Docs updated:** `docs/story.md` (Battle's menu, Continue)
-- **Known gaps:** the Battle screen lists all four items in Story Mode; the game
-  shows only those whose menu word (0x35-0x38) is on and never Matchmaking in Story
-  Mode. On day 1 that is Mission alone. Not changed (asks first: it hides items).
+- **Known gaps:** the Battle screen listed all four items in Story Mode; fixed in
+  part 2 above.
 
 ## 2026-11-28: chip-grid-fullsize (the chip editor at full size, with the mini-map)
 
