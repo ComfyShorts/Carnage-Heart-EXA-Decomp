@@ -327,6 +327,45 @@ Steps:
    yet. Set Flying Altitude stays a no-op until flying bodies exist.
 5. Tests in a new `chexa-chip-judge-test` (no disc), then docs and MODLOG.
 
+## Plan: the parts list screen in the game's layout (branch `claude/project-thread-oif4f0`)
+
+**Problem.** In the lessons, Chi-Ling's orange box (script op 0x29) points at empty
+space on OKE Configuration's parts lists (Hardware → Armor Thickness, CPU, Weapon...).
+The box code is right: `scene.c` reads op 0x29's x, y, w, h exactly as the game does
+(`CEventScriptWnd` `FUN_088e6e30`), and the numbers come from the disc's lesson scripts.
+The screen under it is wrong: `draw_parts` in `oke_menu.c` was a stand-in layout (a
+178-wide list with a title and a big info panel on the right).
+
+**What the game does** (`CHardDesignMngr` Initialize, the code at `FUN_088f6748`'s caller;
+the windows' own code beside each):
+
+| Window | Class / code | Place on the 480x272 screen |
+|---|---|---|
+| The list | `CEquipmentSelectWnd` (+0x864), create `FUN_088d91a0`, draw `FUN_088dc490` / `FUN_088db7a4` | (2, 0x18) 0xA4 x 0x8D, frame `bf_swnd2` (part 0x99, border 8); rows 16 px, name at (+0xB, +8 + 16 r), the current part's mark and the cursor 0x98 x 0xC at (+8, +8 + 16 r), 9 rows, a scroll bar at x +0xA4 when 9 or more |
+| The weight | +0xD0, create `FUN_089f6500` / `FUN_089f664c`, draw `FUN_089f68a8` | (0x1E0 - 0xBC, 2) 0xBC x 0x1E, parts 0xCA-0xCE; message 0x27 at (+6, +9), the weight at (+0x2E, +8) coloured by its state, "/" at (+0x64, +9), the payload at (+0x6C, +8): the card as it would be with the part under the cursor (`FUN_088dad64`) |
+| The specs | +0x114C, create `FUN_088dcb90` / `FUN_088dcd0c`, draw `FUN_088dce10` | (-10, 0x18 + 0x8D) 500 x 0x3E, parts 0xCF-0xD3; the part's name at (+0x24, +5); cell (row, column): label at (+0x12 + 0x60 c, +4 + 0x1A r), number at (+0x12 + 0x60 c, +0x12 + 0x1A r); a text cell's value at (+0x1E + 0x60 c, +0x12 + 0x1A r) in colour 0xA08160 |
+| The viewer | `CEquipmentViewerWnd` (+0x1350), `FUN_088de520` | (0x1E0 - 0x80, 0x23) 0x80 x 0x80: the part's picture or the OKE |
+
+The cells per kind: body `FUN_088dceec`, CPU `FUN_088dd15c`, armour `FUN_088dd2c8`,
+additional armour `FUN_088dd440`, weapon `FUN_088dd7fc`, option `FUN_088dd534`.
+
+**Steps.**
+1. `oke_parts.c`: the numbers the cells need that the port doesn't have yet (body type,
+   CPU speed and memory, the armour, additional armour and option tables, a weapon's
+   power, launch heat and impact heat), read from the EBOOT as the rest.
+2. `oke_menu.c`: `draw_parts` rebuilt as the three windows above; the windows' places
+   in one exported layout (`oke_parts_layout`) so a test can read them.
+3. `scene.c`: `scene_highlights` runs a script headless and returns its op 0x29 boxes.
+4. Test (`oke_parts`, needs the disc): every box of the Armor Thickness, CPU and Weapon
+   lessons lands on a window of the layout (edges within 4 px) or on a cell's label and
+   number. The old layout fails it.
+
+**Left out / guesses** (listed again in `docs/screens.md`): the viewer window (the port
+keeps its full-screen OKE behind the menus), the equipment icon before the name, the
+ammo window (mode +0x294), the game's number pictures (text instead), the scroll bar's
+look, and what the box (312, 22, 68, 38) of the Armor Thickness lesson points at (the
+"yellow weight" line; no window of the parts screen is there).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

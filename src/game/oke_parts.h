@@ -105,6 +105,19 @@ int add_armor_weight(const OkeDataBase *card, int add_armor); /* FUN_089eddcc */
 int option_weight(int option);                  /* FUN_0885688c */
 int cpu_program_width(int cpu, int program);    /* FUN_0885680c / FUN_08856824 */
 
+/* ---- what the parts list's specs window shows (FUN_088dceec .. FUN_088dd7fc) ---- */
+int body_type(int body);                  /* -4 (FUN_089ee008): 0-5 */
+const char *oke_body_type_name(int type); /* FUN_089f3620: "Two Legged".. */
+int cpu_speed(int cpu);                   /* FUN_08856704 */
+int cpu_memory(int cpu);                  /* the three programs' cells (FUN_088dd15c) */
+int armor_stat(int armor, int i);         /* i 0 FUN_088568a4 (+0), 1 FUN_088568c4, 2 FUN_088568e4 */
+int add_armor_rate(int add_armor);        /* FUN_08856904 */
+int option_stat(int option);              /* FUN_0885685c */
+int option_time(int option);              /* FUN_08856874, frames (shown / 30) */
+int weapon_power(int weapon);             /* FUN_08856480 */
+int weapon_launch_heat(int weapon);       /* FUN_08856304 */
+int weapon_impact_heat(int weapon);       /* FUN_08856368 */
+
 /* ---- the parts lists (CEquipmentSelectWnd, FUN_088da8b8) ----
  * The ids of the parts the player can choose for item `item` on `card`, in the
  * game's order: bodies by the table at 0x08be8a80, weapons by category; parts not

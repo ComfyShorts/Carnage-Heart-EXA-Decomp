@@ -2,6 +2,49 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: the parts list screen in the game's layout (lesson boxes)
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-oif4f0` (not committed yet)
+- **What changed:** OKE Configuration's parts lists (Hardware → Body, CPU, Armor
+  Thickness, Additional Armor, Weapon, Option) are drawn as the game places them: the
+  list at the top left (2, 24) 164 x 141 with 16 px rows, a weight window at the top
+  right (292, 2) 188 x 30 (the weight with the part under the cursor, "/", the
+  payload) and a specs strip along the bottom (-10, 165) 500 x 62 with the part's name
+  and its numbers in the game's cells. Before, the port drew its own layout (a wider
+  list with a title and a big panel on the right), so Chi-Ling's orange box in the
+  lessons pointed at empty space. New numbers in `oke_parts.c` for the cells (body type,
+  CPU speed and memory, the armour, additional armour and option tables, weapon power,
+  launch heat and impact heat). `scene_highlights` (scene.c) collects a script's
+  highlight boxes for the test.
+- **Why:** the owner's screenshots of the Armor Thickness and CPU lessons: the box
+  wasn't over anything.
+- **Real or guess or not tested:**
+  - Real: the box code already matched the game (`FUN_088e6e30` op 0x29); the boxes'
+    numbers are the disc's (read from the owner's ISO, not copied into the repo); the
+    windows' places and sizes, the rows, the cells' places and which numbers go in them
+    (CHardDesignMngr's Initialize and the windows' draw functions, see docs/DESIGN.md).
+  - Checked offline (a Python copy of the test's rules on the boxes read from the ISO,
+    nothing committed): with the new layout every box of tutorial12c / 16c / 23d lands on
+    a window or a cell except (312, 22, 68, 38); with the old layout none did.
+  - Guess / port's: how the five-piece windows (parts 0xCA-0xCE, 0xCF-0xD3) are
+    stretched, the scroll bar's look, the "on the card" bar's colour 10 at full alpha,
+    text instead of the number pictures. Not drawn: the viewer window (part picture),
+    the equipment icon, the weapon's shot count, the ammo window.
+  - Not tested: the C test with the disc (the cloud has no EBOOT.elf; it skips), the
+    screen itself, Windows, PPSSPP comparison. The new stat numbers are not checked
+    against PPSSPP.
+- **How to test:** on WSL, `cmake --build --preset m32 && ctest --test-dir build/pc-m32 -R oke_parts -V`.
+  You should see `oke_parts` pass and, with `-V`, no `MISS` line except one for
+  `tutorial12c box (312, 22, 68, 38)`. In the game: Story Mode, retake the Armor
+  Thickness lesson (Lesson Day with "Armor Thickness"); the box should sit on the list,
+  then on the weight at the top right, then on the specs strip at the bottom.
+- **Docs updated:** `docs/DESIGN.md` (plan), `docs/screens.md` (the parts lists row),
+  `STATUS.md`.
+- **Known gaps:** the box (312, 22, 68, 38) ("the weight turns yellow") still points at
+  nothing: not understood. Other screens whose layout is "the port's" (the Hardware
+  menu, Select OKE Card, Team Formation) may have the same problem in their lessons.
+
 ## 2026-11-29: STATUS.md and MODLOG for the late chips merge
 
 - **Date:** 2026-11-29

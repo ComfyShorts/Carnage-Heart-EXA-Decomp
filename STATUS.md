@@ -1,5 +1,17 @@
 # Status
 
+## Lesson highlight boxes on the parts lists: on a branch, not committed yet
+
+Branch `claude/project-thread-oif4f0`. The orange box in the lessons was right; the
+parts list screen under it was the port's own layout. It now uses the game's windows
+(details in `MODLOG.md` and `docs/DESIGN.md`, "the parts list screen").
+
+- Tested in the cloud: the build, and `ctest` 33 of 33 (the disc tests skip there,
+  `oke_parts` included). A Python copy of the new test's rules on the boxes from the
+  ISO: every box lands except (312, 22, 68, 38).
+- **Not tested**: `oke_parts` with the disc, the screen in the game, Windows, PPSSPP.
+- Not understood: what the Armor Thickness box (312, 22, 68, 38) points at.
+
 ## The late chips that did nothing: done on main
 
 Merged into main on 2026-11-29 as `52892b9` (PR #1; branch `claude/project-thread-7e9amh`,
