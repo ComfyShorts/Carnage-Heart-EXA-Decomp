@@ -2,6 +2,7 @@
  * there; sound calls, the save data, the 3D scenes behind the menus, network play and
  * the screens not listed are left out and logged. */
 #include "battle_menu.h"
+#include "battle_pause.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -595,6 +596,7 @@ static void build_test_battle(void)
     s->time_limit = (float)g.test_time;
     s->map_size = stage_size(g.stage, g.map_size);
     s->barricade = g.barricade;
+    s->kind = BKIND_TEST; /* FUN_08823774 */
     SDL_Log("[battle-menu] Test Program: %s (%d) vs %s (%d) on stage %d (map %02d), %d s", s->team_label[0],
             s->count[0], s->team_label[1], s->count[1], s->stage, s->map, g.test_time);
 }
@@ -637,6 +639,7 @@ static void build_arena_battle(void)
     s->map_size = stage_size(s->stage, 2);
     s->barricade = 1;
     s->arena = true;
+    s->kind = BKIND_ARENA; /* FUN_088098e0 */
     SDL_Log("[battle-menu] Battle Arena: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
             s->count[0], s->team_label[1], s->count[1], s->stage, s->map, s->time_limit);
 }
@@ -699,6 +702,10 @@ static void build_mission_record(int rec)
     s->map_size = stage_size(s->stage, 2);
     s->barricade = 1;
     s->arena = true;
+    /* CBattleMissionFlow sets kind 6 (FUN_08819478), whose menu has Quit. The owner's
+     * PPSSPP screenshot of a Story Mode battle shows Restart and End Battle, kind 1's
+     * rows: Story Mode's battles take that (the flow that sets it isn't traced). */
+    s->kind = g.story ? BKIND_TEST : BKIND_MISSION;
     SDL_Log("[battle-menu] %s: %s (%d) vs %d OKEs on stage %d (map %02d, %.0f m), %.0f s", name ? name : "Mission",
             s->team_label[0], s->count[0], s->count[1], s->stage, s->map, s->map_size, s->time_limit);
 }

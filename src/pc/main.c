@@ -20,6 +20,8 @@
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
  *                     loading times (see docs/graphics.md, "Performance")
+ *   --battle-hints    in battle, show the port's line of what each button does for a
+ *                     manual OKE (the game has none)
  *   --debug-actions   log each battle frame's action chips, the actions they start and
  *                     the motion script that plays, per OKE (see docs/battle.md)
  *   --audio-driver NAME  SDL's audio driver (pulseaudio, pipewire, alsa, dummy...;
@@ -370,6 +372,8 @@ int main(int argc, char **argv)
             savedata_unlock_all = true;
         else if (!strcmp(argv[i], "--perf"))
             psp_perf_enable(true);
+        else if (!strcmp(argv[i], "--battle-hints"))
+            g_battle_hints = true;
         else if (!strcmp(argv[i], "--debug-actions"))
             g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "--skip-movie"))
@@ -456,7 +460,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
                     "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

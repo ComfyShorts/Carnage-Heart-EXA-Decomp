@@ -1,0 +1,88 @@
+/* The battle camera's three modes, as CBattleSceneCamera (CBattleScene +0xd4800,
+ * update FUN_0886d5f4) runs them. Display word 0 picks the mode:
+ *
+ *   - Active (0, FUN_0886db78): TV-style cuts of 3 s between six shot types.
+ *   - Tracking (1, FUN_0886e088): behind the watched OKE; the pad orbits and zooms.
+ *   - Manual (2, FUN_0886f628): a free camera the pad flies.
+ *
+ * The code here is pure: battle.c fills a BattleCamWorld (the OKEs, the ground, the
+ * pad) and reads back an eye and three angles. No game data lives here; the body's
+ * camera row (0x08c79118) comes in through BattleCamOke. The RC view (an OKE driven by
+ * the player) and the replay camera aren't ported. See docs/battle.md. */
+#ifndef GAME_BATTLE_CAMERA_H
+#define GAME_BATTLE_CAMERA_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define BCAM_OKES 6 /* the camera walks six OKE slots, as the game's does */
+
+enum { BCAM_ACTIVE = 0, BCAM_TRACKING = 1, BCAM_MANUAL = 2 };
+
+/* The field of view and near plane the port draws with (battle.c), which the ground
+ * test (FUN_0886a7c8: the near plane's four corners) uses. */
+#define BCAM_FOV_DEG 55.0f
+#define BCAM_NEAR 1.0f
+#define BCAM_ASPECT (480.0f / 272.0f)
+
+typedef struct BattleCamOke {
+    bool present;
+    bool alive; /* +0xb6a8 */
+    bool busy;  /* firing, attacking or flinching (FUN_0883ef60 / FUN_0883efac) */
+    int team;   /* +0x9f84 */
+    int target; /* +0x9f78: the slot it attacks, -1 none */
+    float pos[3]; /* bone 0 in the world (FUN_0883d5c0 +0x30) */
+    float fwd[3]; /* its facing (+0x50) */
+    /* the body's row of 0x08c79118: +0 look height, +4 pitch, +8 distance */
+    float look, pitch, dist;
+} BattleCamOke;
+
+typedef struct BattleCamWorld {
+    BattleCamOke oke[BCAM_OKES];
+    int watch;      /* the watched OKE (FUN_0886025c) */
+    bool countdown; /* the start countdown runs (+0xd4b70 > 0) */
+    bool paused;    /* START's pause (flag 0): Active's cuts stop */
+    bool pad_on;    /* +0x40 */
+    uint32_t held, pressed; /* PSP_CTRL_* */
+    float (*ground)(void *user, float x, float z); /* FUN_0885ff0c */
+    void *user;
+} BattleCamWorld;
+
+typedef struct BattleCamera {
+    int mode;        /* +0x44; 3 before the first update */
+    uint32_t seed;   /* the port's random numbers (the game's FUN_08b0474c) */
+    float rot[3];    /* +0x70: the view's angles (x pitch, y yaw, z roll) */
+    float eye[3];    /* +0x80 */
+    float base[3];   /* +0x90: Tracking's pad angles, a shot's added angles */
+    float at[3];     /* +0xb0 */
+    float goal_rot[3]; /* +0xc0 */
+    float goal_at[3];  /* +0xd0 */
+    float smooth[3];   /* +0xf0: shot 1's eased orbit angles */
+    float view_off[2]; /* +0x110: Active's d-pad turn */
+    float dist_speed;  /* +0x128 */
+    float move_step, turn_step; /* +0x130 / +0x134, unscaled (see battle_camera.c) */
+    float move_eff, turn_eff;   /* the same scaled by dt x 30, as last update used them */
+    float active_step; /* +0x138 */
+    float yaw_speed;   /* +0x134 in the shots */
+    float dist;        /* +0x13c */
+    float height;      /* +0x140 */
+    float goal_dist;   /* +0x144 */
+    float lim[4];      /* +0x148: height low / high, distance low / high */
+    float look;        /* +0xa4: Tracking's look height */
+    float vel[3];      /* +0x120: shot 2's drift */
+    int shot;          /* +0x50 */
+    float shot_left;   /* +0x54 */
+    int shot_oke;      /* +0x58 */
+    bool shot_watch;   /* +0x5c */
+    int subject, partner; /* +0x1b0 / +0x1b4, -1 none */
+} BattleCamera;
+
+void battle_camera_reset(BattleCamera *c, uint32_t seed); /* FUN_0886a170 */
+/* One update. `mode` is display word 0. */
+void battle_camera_update(BattleCamera *c, const BattleCamWorld *w, int mode, float dt);
+/* The view (FUN_0886d5f4's tail): the eye, a point it looks at and its up. */
+void battle_camera_view(const BattleCamera *c, float eye[3], float at[3], float up[3]);
+/* What Tracking and Manual remember across battles (DAT_08c79368 / DAT_08c7936c). */
+void battle_camera_forget(void);
+
+#endif
