@@ -85,7 +85,7 @@ void psp_display_request_screenshot(const char *path)
     g_shot_done = false;
 }
 
-#define MAX_SHOTS 8
+#define MAX_SHOTS 64
 static struct { uint32_t frame; char path[512]; } g_shots[MAX_SHOTS];
 static int g_shot_count;
 

@@ -43,6 +43,11 @@ void part_view_release(void);
  * model's part count (0 without one). */
 float part_view_angle(void);
 float part_view_body_yaw(void);
+
+/* The body close-up's camera for `body` at `yaw` (FUN_088fde78 mode 2 then
+ * FUN_088fd7f0 mode 4): the eye swings round the origin by the pitch -0.4 and the yaw;
+ * the look-at stays at the hit boxes' middle plus the body's lift. */
+void part_view_body_camera(int body, float yaw, float eye[3], float look[3]);
 int part_view_loaded_parts(void);
 
 #endif

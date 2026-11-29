@@ -299,6 +299,33 @@ float oke_body_height(const OkeScripts *s)
     return s->n_feet ? top - low : top;
 }
 
+void oke_body_box_range(const OkeScripts *s, float *low, float *high)
+{
+    *low = 0.0f;
+    *high = 0.0f;
+    if (!s || s->n_boxes <= 0)
+        return;
+    float frame[OKE_BONES][12];
+    bone_frames(s, 0, frame);
+    bool any = false;
+    for (int i = 0; i < s->n_boxes; i++) {
+        const OkeBox *b = &s->box[i];
+        if (b->bone < 0 || b->bone >= s->n_bones)
+            continue;
+        for (int k = 0; k < 8; k++) {
+            float c[3] = {b->c[0] + (k & 1 ? 0.5f : -0.5f) * b->s[0], b->c[1] + (k & 2 ? 0.5f : -0.5f) * b->s[1],
+                          b->c[2] + (k & 4 ? 0.5f : -0.5f) * b->s[2]};
+            float w[3];
+            apply(frame[b->bone], c, w);
+            if (!any || w[1] < *low)
+                *low = w[1];
+            if (!any || w[1] > *high)
+                *high = w[1];
+            any = true;
+        }
+    }
+}
+
 int oke_skel_boxes(const OkeScripts *s, const OkeSkel *k, OkeObb out[OKE_BOXES])
 {
     if (!s)
