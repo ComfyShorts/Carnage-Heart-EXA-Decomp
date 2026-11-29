@@ -547,6 +547,12 @@ int savedata_display_setting(int i)
     return i >= 0 && i < 12 ? (int)get_word(db_bytes() + 0x40C08 + 4 * i) : 0;
 }
 
+void savedata_set_display_setting(int i, int value)
+{
+    if (i >= 0 && i < 12)
+        put_word(db_bytes() + 0x40C08 + 4 * i, (uint32_t)value);
+}
+
 int savedata_map_state(int stage)
 {
     return stage >= 0 && stage < SAVE_STAGES ? (int)get_word(db_bytes() + MAP_BASE + 4 * stage) : -1;

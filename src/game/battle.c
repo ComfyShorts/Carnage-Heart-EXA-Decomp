@@ -2,6 +2,7 @@
 #include "battle.h"
 #include "battle_sim.h"
 #include "battle_menu.h"
+#include "battle_pause.h"
 #include "savedata.h"
 
 #include <math.h>
@@ -64,6 +65,10 @@ static Battle g_b;
 /* The 3D scene: the field and a body per OKE (see docs/battle.md). */
 #define OKE_HW_BODY 0x240   /* s32 in the hardware block: body type (COkeFile id) */
 #define OKE_HW_PAINT 0x244  /* s32: paint scheme 0-3 (assumed from the presets) */
+#define OKE_HW_MAIN_COLOR 0x248   /* the card's main colour (FUN_089ed24c) */
+#define OKE_HW_ACCENT_COLOR 0x24C /* its accent colour (FUN_089ed25c) */
+#define OKE_HW_EMBLEM_PAL 0x200   /* the emblem's 16-colour palette; pixels at +0 */
+#define OKE_HW_EMBLEM_SLOTS 0x254 /* which emblem slots show (FUN_08a6b288) */
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
     Terrain *land;
@@ -131,6 +136,20 @@ static void scene_load(void)
         if (i < g_b.count) {
             const OkeDataBase *rec = &g_b.oke[i].rec;
             g_scene.body[i] = okemodel_load(hw_word(rec, OKE_HW_BODY), hw_word(rec, OKE_HW_PAINT));
+            /* CBattleOkeSetupBody::SetupPaint (FUN_0885a678 -> FUN_08a6a378, FUN_08859da8):
+             * each OKE's own main and accent colours (hardware +0x248 / +0x24C) recolour
+             * the paint's marked palette entries, and its emblem (hardware +0, palette
+             * +0x200, slots +0x254) goes on the body, as the design viewer does
+             * (oke_view.c). Without this every OKE showed the paint files' placeholder
+             * red. The specular colour (+0x250) isn't ported. */
+            if (g_scene.body[i]) {
+                okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
+                                          (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
+                uint32_t emblem_pal[16];
+                memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
+                okemodel_set_emblem(g_scene.body[i], rec->hardware, emblem_pal,
+                                    (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
+            }
         }
     }
     for (int i = 0; i < g_b.count; i++)
@@ -151,6 +170,7 @@ static struct {
     int watch;        /* the OKE the camera and the HUD follow (Battle.oke index) */
     const char *label[MAX_OKES];
     bool direct;      /* --mission: straight into one battle */
+    BattleSpeedClock speed_clock;
 } g;
 
 /* CBattleScene +0xd4b70 (set in FUN_08868e24, run down in FUN_08864c64): the fight
@@ -224,6 +244,8 @@ static bool start_battle(void)
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
     chip_trail_attach();
+    battle_pause_reset(set->kind);
+    g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
     if (perf_t0)
@@ -1650,7 +1672,6 @@ static void draw_hud(void)
         draw_time();
     if (g_battle_hints)
         draw_hints();
-    chip_trail_clear(); /* the game clears the history every update (FUN_089f3714) */
 }
 
 static void draw_battle(void)
@@ -1658,8 +1679,10 @@ static void draw_battle(void)
     update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
     draw_scene3d();
     draw_hud();
-    if (g.screen == SCR_BATTLE)
+    if (g.screen == SCR_BATTLE) {
         draw_start_signal();
+        battle_pause_draw();
+    }
     if (g.screen == SCR_RESULT) {
         static const char *k_names[3] = {"parts/bs/rs_vict0.gim", "parts/bs/rs_lose0.gim",
                                          "parts/bs/rs_drow0.gim"};
@@ -1750,7 +1773,32 @@ int battle_mode_update(float dt)
             enter(SCR_BATTLE);
         break;
     }
-    case SCR_BATTLE:
+    case SCR_BATTLE: {
+        /* START pauses, SELECT opens the battle menu (battle_pause.c). */
+        int action = battle_pause_update(dt, g_b.oke[g.watch].manual);
+        if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
+            SDL_Log("[battle] restart");
+            if (start_battle())
+                enter(SCR_BATTLE);
+            else
+                g.exit_request = true;
+            break;
+        }
+        if (action == BPAUSE_END) { /* "End battle?" / "Quit battle?" yes (FUN_0885f96c) */
+            SDL_Log("[battle] ended from the battle menu");
+            sound_bank_close(SE_BANK_BATTLE);
+            if (g.direct) {
+                g.exit_request = true;
+                break;
+            }
+            battle_menu_resume();
+            enter(SCR_MENU);
+            break;
+        }
+        if (battle_pause_holds()) {
+            g.t -= dt; /* the countdown (+0xd4b70) waits too */
+            break;
+        }
         /* The watched OKE: L and R step through every OKE on the field (the port's
          * buttons; CBattleSceneCamera's own switching isn't read yet). */
         if (g_b.manual_count == 0 && pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) && g_b.count > 1) {
@@ -1771,7 +1819,21 @@ int battle_mode_update(float dt)
         if (g.t >= START_BANNER) {
             g_b.pad_buttons = pad_buttons();
             pad_stick(&g_b.pad_lx, &g_b.pad_ly);
-            battle_sim_step(&g_b, dt);
+            /* Battle Speed (display word 11): CBattleScene's update steps the battle
+             * once, every 0.1 s (Slow) or 0.5 s (Frame), or as fast as it can with
+             * one frame drawn in 30 (Fast; here 30 steps, cut short after ~12 ms). */
+            float step_dt;
+            int steps = battle_speed_steps(savedata_display_setting(BMENU_SPEED), dt, &g.speed_clock, &step_dt);
+            uint64_t t0 = SDL_GetTicksNS();
+            for (int i = 0; i < steps && g_b.result < 0; i++) {
+                if (i > 0 && SDL_GetTicksNS() - t0 > 12000000u)
+                    break;
+                /* The game clears the chip history every battle update (FUN_089f3714),
+                 * so the chip window shows the last step's chips, also while Slow or
+                 * Frame waits. */
+                chip_trail_clear();
+                battle_sim_step(&g_b, step_dt);
+            }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};
                 SDL_Log("[battle] over after %.1f s: %s (OKEs left %d vs %d, durability %d%% vs %d%%)", g_b.time,
@@ -1781,6 +1843,7 @@ int battle_mode_update(float dt)
             }
         }
         break;
+    }
     case SCR_RESULT:
         if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
             sound_se(SE_DECIDE, 1.0f);

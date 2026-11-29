@@ -2,6 +2,80 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: battle menu (SELECT), pause (START) and battle speed
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **What changed:**
+  - **SELECT** in a battle opens the game's battle menu. It holds the display options
+    and Battle Speed, with the help text at the bottom and Restart / End Battle / Quit
+    and their Yes / No question.
+  - **START** pauses, with the PAUSE banner.
+  - **Battle Speed** changes how often the battle steps:
+    - Normal: every update.
+    - Slow: every 0.1 s.
+    - Frame: every 0.5 s.
+    - Fast: as fast as the PC can go.
+  - The chip window keeps the last step's chips until the next step.
+  - Files: new `src/game/battle_pause.c` / `.h`; `battle.c` (input, stepping, drawing);
+    `battle_menu.c/.h` (the battle's kind); `savedata.c/.h` (a setter for the display
+    words).
+- **Why:** the owner's report: Start and Select did nothing in missions. The owner
+  needs the battle speed to see where a robot's program gets stuck.
+- **Real or guess or not tested:**
+  - **Real:**
+    - the menu's rows, text, layout and pictures (`CBattleMenuWnd`, `FUN_08835708` /
+      `FUN_08835b40`);
+    - the row masks per battle kind and the unlocks;
+    - the radar level rules;
+    - the pause window;
+    - the speed rule (`CBattleScene` update at `0x08865100`).
+  - **Guesses:**
+    - Story Mode battles use the Test Program's rows (Restart, End Battle), going by the
+      owner's PPSSPP screenshot. The game's flow for this isn't traced.
+    - Fast's real rate depended on the PSP's CPU. The port runs 30 steps per drawn
+      frame, within about 12 ms.
+    - After End Battle / Quit, the port goes back to the menus with no result.
+  - **Not ported:** the camera modes, the replay camera, the OKE notes window, the
+    cursor's breathing highlight.
+  - **Checked:** test `battle_speed` passes. Cloud screenshots show the menu, PAUSE, Slow
+    (the timer at 296.4 s) and Fast (the battle over in a few seconds).
+    **Windows: not tested.**
+- **How to test:** build and deploy, then start a mission.
+  - Press START (Space): PAUSE shows and the timer stops. Press START again to resume.
+  - Press SELECT (Right Shift, or Back / Select on the pad): the menu opens over a
+    darkened screen.
+  - Go down to Battle Speed and press left / right. The timer and the robots then move
+    at that speed.
+  - SELECT or cross closes the menu. End Battle asks "End battle?", and Yes leaves the
+    battle.
+- **Docs updated:**
+  - `docs/DESIGN.md` (plan);
+  - `docs/battle.md` (table rows, the "Battle menu, pause and speed" section, tests);
+  - `README.md`.
+- **Known gaps:** the gaps listed under "Not ported".
+
+## 2026-11-29: each OKE's own colours and emblem in battle
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **What changed:** in battle every OKE now wears its own main / accent colours and
+  emblem from its hardware block, instead of the paint files' placeholder red (pink)
+  on every robot. `src/game/battle.c` (scene load).
+- **Why:** the owner's report: the equipped colour scheme changed in missions and all
+  robots, friend or foe, had the same colours.
+- **Real or guess or not tested:**
+  - Real: the game's battle setup recolours each OKE from its card
+    (`CBattleOkeSetupBody::SetupPaint` `FUN_0885a678`, `FUN_08859da8`), the same
+    routine the design viewer uses, which the port already had.
+  - Checked by a cloud screenshot (story step 48: the enemies grey / blue instead of
+    pink). No automated test for the battle wiring. **Windows: not tested.**
+  - The polish / specular colour (+0x250) isn't ported.
+- **How to test:** build and deploy, start any mission: your OKE has the colours shown
+  in OKE Configuration (e.g. Bernie dark green and red), and the enemies have their own.
+- **Docs updated:** `docs/battle.md` ("Colours, polish and emblem" row).
+- **Known gaps:** polish; the floor still uses one tile texture.
+
 ## 2026-11-29: battle HUD like PPSSPP (windows, round radar, chip window) and chip faces
 
 - **Date:** 2026-11-29

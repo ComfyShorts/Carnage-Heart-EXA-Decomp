@@ -224,6 +224,8 @@ void savedata_set_menu_limit(int word, int value);
  * CIndicatorWnd reads words 1, 3, 4, 7-10 as the battle HUD's display settings
  * (FUN_08916cb8, getters FUN_0889c46c..FUN_0889c4fc). */
 int savedata_display_setting(int i);
+/* The battle menu's choices (CBattleDisplayMngr: word i is menu type i, 11 the speed). */
+void savedata_set_display_setting(int i, int value);
 
 /* CSoftwareSceneDataBase (+0x41370, FUN_0889ce8c; built by FUN_0889c724): the chip
  * editor's memory. A chip per type, the last one placed, which new chips of that

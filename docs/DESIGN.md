@@ -367,6 +367,71 @@ look. The box (312, 22, 68, 38) of the Armor Thickness lesson ("the weight turns
 yellow") isn't on the parts screen: the script shows a slide then ("Armor Overview",
 seen on the owner's Windows run), and the box sits on the slide's weight number.
 
+## Plan: the battle menu (SELECT), pause (START) and battle speed (branch `claude/project-thread-qmst2f`)
+
+**Problem.** In a battle, START and SELECT did nothing. In the game, START pauses and
+SELECT opens the battle menu. That menu sets the display options and the battle speed
+(Fast / Normal / Slow / Frame), which the owner needs to see where a program gets stuck.
+
+**What the game does.**
+- `CBattleDisplayMngr` (`FUN_0882d364`) runs a stack of modes (`FUN_0882c448` opens,
+  `FUN_0882c53c` updates): 0 the HUD, 1 the menu, 2 "Restart battle?", 3 "End battle?" /
+  "Quit battle?", 4 "Cancel battle?", 5 OKE notes, 6 replay camera.
+- SELECT (`FUN_088620b8`) opens mode 1 (`FUN_0882dd18`). SELECT or cross closes it. While
+  it is open, pause flag 1 (`CBattleScene +0xd4bc4`, `FUN_0885f9e8`) is set.
+- START (`FUN_08863fc4`) flips pause flag 0 (+0xd4bc0). `CBattlePauseWnd` (`FUN_0885d954`,
+  draw `FUN_0885de20`) shows `bd_pause` at (0xA5, 0x54) while the flag is set. It fades
+  in over 0.1 s (`0x08bd72e0`) and goes at once.
+- The menu (`CBattleMenuWnd`, tree `FUN_08835708`, draw `FUN_08835b40`):
+  - Rows are 14 px apart from (4, 4). Each row has a 160 x 15 title (`bs_menb0`) and its
+    options in 320 / n wide cells (`bs_menb1`) from x 160.
+  - The cursor's row is drawn with `bs_menl0`, and the chosen option with `bs_menl1`. Both
+    fade in over 1/6 s. The text is 0xFF8C8C8C, or white on a highlight.
+  - Disabled rows get a 50% black cover, and items marked new get `bf_new00` at +0x90.
+- **The rows:** 18 menu types. Type t is shown when bit t is set in both:
+  - the mode mask at `0x08bce418` (by the battle's kind, `FUN_0887e440`: Test Program 1,
+    Arena 2, Mission 6 or 7);
+  - the save's battle menu limits (`CMenuLimitDataBase +0x1c0`, word 0x70 + t).
+
+  State 2 means new, and changing an option clears it (`FUN_0893c0b4`). The text comes
+  from `CBattleDisplayString` (0x5F pointers at `0x08c6aeb8`): the title is t + 2, the
+  options start at the base in `0x08bcff7c`, the counts are in `0x08bcff30`, and the help
+  is 0x3A + t.
+- **Settings:** the 12 words at save +0x40C08 (`FUN_0889ce6c`), where word t belongs to
+  menu type t. Word 11 is the battle speed, which defaults to 1 (Normal). The radar
+  level has its own rules (`FUN_0882d010` / `FUN_0882edcc` / `FUN_0882cf78`):
+  - with the Map radar, only Auto and Lv4 can be chosen;
+  - with the radar hidden, the row is disabled.
+- **Battle speed** (`CBattleScene` update, `0x08865100`):
+  - Normal steps the battle once per update.
+  - Slow steps when the accumulator (+0xd4bc8) is past 0.1 s.
+  - Frame steps when the accumulator is past 0.5 s.
+  - Fast steps 1/30 s per update and sets the frame manager's no-draw flag
+    (`FUN_08b205a4`, which skips the vsync wait in `FUN_08b200ec`) for 29 updates out of
+    30. So Fast runs as fast as the machine can, and shows one frame in 30.
+  - The camera isn't slowed (help string 0x45).
+
+**Steps.**
+1. `savedata`: a setter for the display words.
+2. `battle_pause.c` (new): the menu, the pause window and the speed rule. The speed rule
+   is `battle_speed_steps` (how many steps this update, and how long each is), a pure
+   function a test can call.
+3. `battle.c`: START / SELECT, no steps while paused, the steps from the speed rule, the
+   menu and the pause drawn over the HUD, Restart and End Battle / Quit.
+4. Test `battle_speed` (no disc needed): the step counts for each speed, and the menu's
+   rows for each battle kind and limit set.
+
+**Left out / guesses** (also in `docs/battle.md`):
+- The camera modes and the replay camera aren't ported. The choice is stored, but the
+  camera stays as it was.
+- The OKE notes window (type 12) isn't ported.
+- Fast on the PC runs 30 steps per drawn frame, capped by a time budget so the window
+  keeps responding. The PSP's real rate depended on its CPU, so Fast will be faster here
+  than on a PSP or PPSSPP.
+- The menu's font size is matched by eye to a PPSSPP screenshot.
+- End Battle / Quit leave the battle without a result. What the game does after
+  `+0xd4b58` hasn't been traced.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

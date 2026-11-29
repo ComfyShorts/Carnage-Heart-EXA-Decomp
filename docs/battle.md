@@ -677,7 +677,9 @@ low camera behind Agrios in a stadium.
 | Shots, hits, damage, heat | As before | See the table below |
 | Effects, explosions | Stand-in | Shots are dots. The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library isn't ported |
 | Fuel / energy | Missing | Shows full |
-| Combat Menu (SELECT) | Missing | `bd_pause` |
+| Battle menu (SELECT) | **Real** (mostly) | `CBattleMenuWnd` (`FUN_08835708` rows, `FUN_08835b40` draw, `FUN_0882e6b8` input) in `battle_pause.c`, see "Battle menu, pause and speed" below |
+| Pause (START) | **Real** | `CBattlePauseWnd` (`FUN_0885d954` / `FUN_0885de20`): `bd_pause` at (0xA5, 0x54), fading in over 0.1 s while pause flag 0 is set (`FUN_08863fc4`) |
+| Battle speed | **Real** (Fast approximated) | `CBattleScene` update (`0x08865100`), see below |
 | Result screens | Stand-in | The WINNER / LOSER / DRAW banner only (`rs_vict0` / `rs_lose0` / `rs_drow0`); the result panels (`rs_obi_*`, `rp_*`) aren't drawn |
 
 Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
@@ -698,7 +700,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain | **Real** (mostly) | `terrain.c`: `CStageGenerator` (`FUN_08aa610c`) and its LANDGEN passes from `land/param/mapNN_a.mpp`, see "Terrain" below |
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
-| Colours, polish and emblem | Not drawn | hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16 \| A<<24, 0-100 each, -1 unset), `+0x250` polish 0-4, `+0` / `+0x200` the 32 x 32 emblem and its 16 colours, `+0x254` the emblem's places (bits 0-2). OKE Configuration edits them all (`docs/screens.md`); the battle models don't use them yet |
+| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) isn't ported |
 | Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`). A Rotate during a walk is queued at `+0xb59c` and turns the body at each walk pose (see "The Software Setup card") |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
@@ -902,7 +904,7 @@ screen. See "Music" in `docs/screens.md`.
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.
 - **Flow**: name entry, the parts of OKE Configuration listed as stand-ins in
-  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the colours, polish and emblem on the battle models,
+  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the polish (specular colour) on the battle models,
   the Shop's stand-ins (`docs/screens.md`), Victory Points won in battles, missions and
   matchmaking.
 
@@ -944,3 +946,56 @@ screen. See "Music" in `docs/screens.md`.
   that have none. Whether the pink squares match the game's results is **not checked**
   (PPSSPP's screenshots only show white ones).
 - `chexa-hud-test` checks the radar level rules (no game files needed).
+- `chexa-battle-speed-test` (test `battle_speed`) checks the battle speed step counts
+  (no game files needed) and, with the EBOOT, the battle menu's rows for each battle
+  kind.
+
+## Battle menu, pause and speed
+
+The plan and the game's functions are in `docs/DESIGN.md` ("Plan: the battle menu").
+In short:
+
+- **START** pauses and shows PAUSE. START again resumes. It works with the menu open
+  too, as in the game.
+- **SELECT** opens the battle menu. The battle waits while it is open.
+  - Up / down picks a row, and left / right changes its option. A held button repeats
+    and stops at the ends; a fresh press wraps around.
+  - SELECT or cross closes the menu.
+  - Circle on Restart, End Battle or Quit asks the game's question ("Restart battle?"
+    etc.) with Yes / No.
+- **The rows:** a row shows when both of these allow it: the battle's kind (the masks
+  at `0x08bce418`) and the save's battle menu unlocks (menu limit words 0x70-0x81).
+  - Kind 1 (Test Program) has Restart and End Battle. Kinds 2 and 6 (Arena, Battle Mode
+    missions) have Quit.
+  - Story Mode battles use kind 1, because the owner's PPSSPP screenshot of one shows
+    Restart and End Battle. The flow that sets this in Story Mode isn't traced.
+  - A "NEW" badge marks a row whose unlock is in state 2. Changing the row's option
+    clears it, as `FUN_0893c0b4` does.
+- **Settings:** the choices are the save's display words (+0x40C08). The HUD reads them
+  every frame, so a change shows at once. They stay in the save when you save.
+- **Battle speed** (word 11):
+  - Normal: one battle step per update.
+  - Slow: a step once 0.1 s has gone by, about quarter speed.
+  - Frame: a step once 0.5 s has gone by.
+  - Fast: the game runs 1/30 s steps without waiting for the screen and draws one frame
+    in 30. The port runs 30 steps per drawn frame and stops early after about 12 ms, so
+    Fast is as quick as the PC allows. It is faster than on a PSP or in PPSSPP.
+  - The camera keeps its speed in every mode, as the help text says.
+- **The chip window** now keeps the chips of the last battle step until the next one,
+  instead of clearing at each draw. This matches the game, which clears the history at
+  each battle update. In Slow and Frame, the white squares stay on the chips that ran.
+
+**Not ported:**
+- The camera modes (Active / Tracking / Manual) and the replay camera: the choice is
+  saved, but the camera doesn't change.
+- The OKE notes window: the row is shown greyed.
+- Lock-on warning sound, abnormal status warning, program log, damage log and the
+  counter window: the choices are saved, but those HUD parts aren't drawn (see the
+  table above).
+- After End Battle / Quit, the port goes back to the menus without a result. What the
+  game records then isn't traced.
+- The cursor's breathing highlight and the menu's slide-in: only the fades are drawn.
+
+**Checked:** cloud screenshots of the menu (15 rows on the test save), PAUSE, and a
+Slow and a Fast run (the timer at 296.4 s after Slow, against the battle over in Fast).
+**Windows: not tested.**
