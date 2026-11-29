@@ -2,6 +2,28 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: coverage audit of chips and parts (docs only)
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-96esrd`, not committed yet (not merged)
+- **What changed:** new `docs/coverage.md`: every chip type (53) and every part
+  category, marked handled / partial / stand-in / not done, with the code or test
+  behind each mark. No code changed.
+- **Why:** testing so far only covered the first lesson days; the owner asked whether
+  the later chips and parts were taken into account.
+- **Real or guess or not tested:**
+  - Real: each chip's status is read from `src/game/battle_sim.c` (its `CPgChipTarget`
+    table) and the docs it cites.
+  - Real (owner's run): Button Input is unlocked first (step 2), all 52 by the end;
+    step 44 unlocks the counter chips 6, 7, 8, 0x1A, 0x28, 0x31.
+  - Guess: the order of chip groups 3-5; the full list comes from
+    `chexa-story-test -v 2>/dev/null | grep "unlocks chip"`.
+  - Not tested: nothing was built or run; the Ghidra export was not opened.
+- **How to test:** read `docs/coverage.md`; run the command above and compare.
+- **Docs updated:** `docs/coverage.md` (new).
+- **Known gaps:** the Story order of parts is not extracted; which bodies fly or hover
+  is not mapped; missile guidance status is unsure.
+
 ## 2026-11-28: melee-lunge (the Far attack leaps, gravity per stage)
 
 - **Date:** 2026-11-28
