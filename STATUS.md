@@ -6,11 +6,12 @@ Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orang
 parts list screen under it was the port's own layout. It now uses the game's windows
 (details in `MODLOG.md` and `docs/DESIGN.md`, "the parts list screen").
 
-- Tested in the cloud: the build, and `ctest` 33 of 33 (the disc tests skip there,
-  `oke_parts` included). A Python copy of the new test's rules on the boxes from the
-  ISO: every box lands except (312, 22, 68, 38).
-- **Not tested**: `oke_parts` with the disc, the screen in the game, Windows, PPSSPP.
-- Not understood: what the Armor Thickness box (312, 22, 68, 38) points at.
+- Tested on WSL with the disc (the owner's run): `oke_parts` passes, one MISS for
+  (312, 22, 68, 38), which is on the lesson's "Armor Overview" slide, not this screen.
+- Tested on Windows (the owner's screenshots): the boxes land on the list, the weight
+  window, the specs strip and the CPU's Memory Capacity / Computing Speed cells.
+- **Not tested**: PPSSPP comparison of the screen and the stat numbers.
+- Looks off: the five-piece windows are streaky (the port's guess at the pieces).
 
 ## The late chips that did nothing: done on main
 

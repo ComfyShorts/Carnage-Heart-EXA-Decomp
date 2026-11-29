@@ -363,8 +363,9 @@ additional armour `FUN_088dd440`, weapon `FUN_088dd7fc`, option `FUN_088dd534`.
 **Left out / guesses** (listed again in `docs/screens.md`): the viewer window (the port
 keeps its full-screen OKE behind the menus), the equipment icon before the name, the
 ammo window (mode +0x294), the game's number pictures (text instead), the scroll bar's
-look, and what the box (312, 22, 68, 38) of the Armor Thickness lesson points at (the
-"yellow weight" line; no window of the parts screen is there).
+look. The box (312, 22, 68, 38) of the Armor Thickness lesson ("the weight turns
+yellow") isn't on the parts screen: the script shows a slide then ("Armor Overview",
+seen on the owner's Windows run), and the box sits on the slide's weight number.
 
 ## Tests
 

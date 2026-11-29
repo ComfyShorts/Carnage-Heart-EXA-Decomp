@@ -192,8 +192,9 @@ static const char *box_target(const int r[4])
 static int check_lesson_boxes(void)
 {
     /* The lines about the parts list. Armor Thickness's "the weight turns yellow" box
-     * (the third of tutorial12c) points at something this screen doesn't have (see
-     * docs/screens.md): it is allowed to miss. */
+     * (the third of tutorial12c) is on the lesson's slide (the "Armor Overview" picture
+     * the script shows as its background), not on the parts screen: it is allowed to
+     * miss. */
     static const struct { const char *file, *id; int may_miss; } k[] = {
         {"adv/tutorial_c.chs", "tutorial12c", 1},
         {"adv/tutorial_c.chs", "tutorial16c", 0},

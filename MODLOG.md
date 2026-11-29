@@ -45,8 +45,13 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   ("libavcodec.so.62: cannot open shared object file"): the test now uses `scene.c`,
   which links the music code, and the test wasn't in CMakeLists.txt's list of programs
   that get the `.deps` library path (RPATH). Added it there.
-- **Known gaps:** the box (312, 22, 68, 38) ("the weight turns yellow") still points at
-  nothing: not understood. Other screens whose layout is "the port's" (the Hardware
+- **Owner's Windows run (2026-11-29):** the boxes land on the list, the weight window,
+  the specs strip and the CPU cells. The box (312, 22, 68, 38) is on the lesson's
+  "Armor Overview" slide (the weight number), which the script shows as its background:
+  that was right all along. The five-piece windows look streaky (the port's guess at
+  how the pieces are laid out).
+- **Known gaps:** the five-piece windows' look; the list's per-row weight colours and
+  size icons (seen on the slides). Other screens whose layout is "the port's" (the Hardware
   menu, Select OKE Card, Team Formation) may have the same problem in their lessons.
 
 ## 2026-11-29: STATUS.md and MODLOG for the late chips merge
