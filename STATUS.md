@@ -1,6 +1,20 @@
 # Status
 
-## Spinning part window on the parts lists: on a branch, not merged
+## Parts screen fixes from the owner's PPSSPP screenshots: on a branch, not merged
+
+Branch `claude/part-view-fixes` (from main after PR #6). The five-piece windows (weight,
+specs, the part window) are striped and dark inside like PPSSPP instead of see-through;
+the parts list shows 8 rows (the 9th was hidden under the specs window); the Body list's
+Heat Resist shows the body's value (1700 for Moonlight, as PPSSPP). Details in
+`docs/DESIGN.md`, "Checked against the owner's PPSSPP and Windows screenshots".
+
+- Tested in the cloud: `oke_parts`, `oke_view`, `part_view` pass; screenshots of the
+  CPU and Body lists.
+- **Not tested**: Windows.
+- Not fixed: the Body close-up sits about 16 px low; the units (kg, P, GJ) and number
+  pictures.
+
+## Spinning part window on the parts lists: done on main (PR #6)
 
 Branch `claude/project-thread-klb1pg`. OKE Configuration's parts lists show the game's
 turning part window at the top right (`src/game/part_view.c`), and `gmo.c` now draws
@@ -14,7 +28,7 @@ every part a bone lists (18 part models drew half). Details in `MODLOG.md` and
   weapon, additional armour and body lists. No sky or distant battle model has a bone
   with two parts, so battles draw the same.
 - **Not tested**: Windows; side by side with PPSSPP (turn direction, the Body list).
-- Looks off: the window's inside is see-through, PPSSPP's is dark grey with stripes.
+- Owner's check: turns clockwise as in PPSSPP. The window's inside is fixed on `claude/part-view-fixes`.
 
 ## System Menu and player name: on a branch, not merged
 

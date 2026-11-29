@@ -2,6 +2,31 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: parts screen fixes from the owner's PPSSPP screenshots
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/part-view-fixes` (commit pending, not merged)
+- **What changed:** the five-piece windows on the parts lists (weight, specs and the part
+  window) are drawn as top edge, repeated light-dark stripes, bottom edge, so they are
+  striped and dark like PPSSPP instead of see-through. The parts list shows 8 rows, so
+  the cursor's row is no longer hidden under the specs window. The Body list's Heat
+  Resist is the body's heat value scaled by the on-board energy (it showed 100).
+- **Why:** the owner's Windows and PPSSPP screenshots of the Body list.
+- **Real or guess or not tested:**
+  - Real: the pictures' contents (read from the disc: rows 0-8 top, 2-row stripes,
+    11-row bottom); 8 rows and 1700 for Moonlight match PPSSPP; the body's heat value is
+    the body table's +0x10.
+  - Guess: which stripe picture the game repeats; the Heat Resist scaling away from 100 %
+    on-board energy.
+  - Checked: the spin direction is already clockwise from above (the owner's check), no
+    change.
+  - Not tested: Windows.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "oke_parts|oke_view|part_view"`: all
+  pass. In the game: OKE Configuration → Hardware → Body: the windows are striped, 8
+  names show and the highlighted one is fully visible, Heat Resist shows four digits.
+- **Docs updated:** `docs/DESIGN.md`, `docs/screens.md`.
+- **Known gaps:** the Body close-up sits about 16 px low; units and number pictures.
+
 ## 2026-11-29: the spinning part window on the parts lists
 
 - **Date:** 2026-11-29
