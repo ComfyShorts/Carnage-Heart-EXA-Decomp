@@ -3,6 +3,7 @@
 #include "battle_sim.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_camera.h"
 #include "savedata.h"
 
 #include <math.h>
@@ -76,9 +77,11 @@ static struct {
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
-    float cam_eye[3], cam_at[3], cam_target[3], cam_yaw;
+    float cam_eye[3], cam_at[3], cam_up[3], cam_target[3], cam_yaw;
     bool cam_valid;
 } g_scene;
+
+static BattleCamera g_cam; /* the menu's camera modes (battle_camera.c) */
 
 static int hw_word(const OkeDataBase *rec, int off)
 {
@@ -171,6 +174,7 @@ static struct {
     const char *label[MAX_OKES];
     bool direct;      /* --mission: straight into one battle */
     BattleSpeedClock speed_clock;
+    int stick_latch;  /* Manual camera's OKE switch by the stick (+0xd4ba8) */
 } g;
 
 /* CBattleScene +0xd4b70 (set in FUN_08868e24, run down in FUN_08864c64): the fight
@@ -248,6 +252,8 @@ static bool start_battle(void)
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
+    battle_camera_reset(&g_cam, seed);
+    g.stick_latch = 0;
     if (perf_t0)
         SDL_Log("[perf] battle loaded in %.1f ms (field and models %.1f ms)",
                 (double)(psp_perf_now() - perf_t0) / 1e6, (double)(psp_perf_now() - perf_t1) / 1e6);
@@ -340,13 +346,14 @@ static void draw_oke3d(int i)
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
-/* CBattleSceneCamera's pursue view. InitViewPursue (FUN_0886fc..) reads the body's
- * row of 0x08c79118 (16 bytes by body id): +0 the look-at height over bone 0 (+0x140),
- * +8 the distance (+0x144); +0xc is where the body starts fading as the camera comes
- * near (FUN_08863888), not a height. The update (FUN_0886ffe8) eases the look-at
- * point and the view's angles towards the body at 12 per second and orbits at the
- * distance. The elevation angle and the lock-on pan aren't read: 10 degrees down is
- * a stand-in, as are the collision with the field and the pad-driven modes. */
+/* The chase view for a battle where the player drives an OKE. The game runs its RC
+ * view then (InitViewRC FUN_0886fbf4, update FUN_0886ffe8), which isn't ported; this
+ * stands in for it. It reads the body's row of 0x08c79118 (16 bytes by body id): +0
+ * the look-at height over bone 0, +8 the distance; +0xc is where the body starts
+ * fading as the camera comes near (FUN_08863888), not a height. It eases the look-at
+ * point and the yaw towards the body at 12 per second and orbits at the distance, 10
+ * degrees down (a stand-in). Every other battle uses the menu's camera modes
+ * (battle_camera.c). */
 #define CAMERA_TABLE 0x00475118u
 #define CAMERA_PITCH (10.0f * DEG)
 
@@ -390,8 +397,130 @@ static void update_camera(float dt)
     }
     memcpy(g_scene.cam_eye, eye, sizeof eye);
     memcpy(g_scene.cam_at, g_scene.cam_target, sizeof eye);
+    g_scene.cam_up[0] = g_scene.cam_up[2] = 0.0f;
+    g_scene.cam_up[1] = 1.0f;
     g_scene.cam_valid = true;
     sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
+}
+
+/* The camera modes of the battle menu (battle_camera.c): Active, Tracking and Manual.
+ * They run while no OKE is driven by the player; a battle with a manual OKE keeps the
+ * chase view above (the game's RC view isn't ported). */
+
+static float cam_ground(void *user, float x, float z)
+{
+    (void)user;
+    return g_scene.land ? terrain_height(g_scene.land, x, z) : 0.0f;
+}
+
+static bool cam_modes_on(void)
+{
+    return g_b.manual_count == 0;
+}
+
+static int cam_mode(void)
+{
+    int m = savedata_display_setting(BMENU_CAMERA);
+    return m >= BCAM_ACTIVE && m <= BCAM_MANUAL ? m : BCAM_ACTIVE;
+}
+
+static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
+{
+    memset(w, 0, sizeof *w);
+    for (int i = 0; i < g_b.count && i < BCAM_OKES; i++) {
+        const Oke *o = &g_b.oke[i];
+        BattleCamOke *c = &w->oke[i];
+        c->present = true;
+        c->alive = o->hp > 0 && !o->wrecked;
+        /* "in action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions
+         * 0x57-0x60) from the port's state */
+        c->busy = o->firing >= 0 || o->act == ACT_ATTACK || o->react_left > 0.0f;
+        c->team = o->side;
+        c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
+        world_pos(o->x, o->y, c->pos);
+        float b0[3];
+        if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
+            c->pos[1] += b0[1];
+        float h = o->heading * DEG;
+        c->fwd[0] = sinf(h);
+        c->fwd[2] = -cosf(h);
+        int body = hw_word(&o->rec, OKE_HW_BODY);
+        uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
+        c->look = ed_float(e, 2.0f);
+        c->pitch = ed_float(e + 4, 0.0f);
+        c->dist = ed_float(e + 8, 12.0f);
+    }
+    w->watch = g.watch < BCAM_OKES ? g.watch : 0;
+    w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;
+    w->paused = paused;
+    w->pad_on = pad_on;
+    if (pad_on) {
+        w->held = pad_buttons();
+        for (uint32_t bit = 1; bit; bit <<= 1)
+            if ((w->held & bit) && pad_pressed(bit))
+                w->pressed |= bit;
+    }
+    w->ground = cam_ground;
+}
+
+/* One camera update; the view goes to the 3D scene and the sound listener. */
+static void camera_tick(float dt, bool pad_on, bool paused)
+{
+    if (!cam_modes_on())
+        return;
+    BattleCamWorld w;
+    cam_world(&w, pad_on, paused);
+    int mode0 = g_cam.mode;
+    battle_camera_update(&g_cam, &w, cam_mode(), dt);
+    if (g_cam.mode != mode0)
+        SDL_Log("[camera] mode %d (%s)", g_cam.mode,
+                g_cam.mode == BCAM_ACTIVE ? "Active" : g_cam.mode == BCAM_TRACKING ? "Tracking" : "Manual");
+    battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
+    g_scene.cam_valid = true;
+    sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
+}
+
+/* The watched OKE: L and R step through every OKE on the field; in the Manual camera
+ * L and R move it, so the stick does (0x08865290: past the dead zone to the right is
+ * the next, to the left the one before, and it has to come back to the middle). */
+static void switch_watch(void)
+{
+    if (g_b.manual_count != 0 || g_b.count < 2)
+        return;
+    int d = 0;
+    if (cam_modes_on() && cam_mode() == BCAM_MANUAL) {
+        uint8_t lx, ly;
+        pad_stick(&lx, &ly);
+        int x = lx;
+        if (abs(x - 0x80) < 0x40) /* the pad reader's dead zone */
+            x = 0x80;
+        if (g.stick_latch == -1) {
+            if (x > 0x80) {
+                g.stick_latch = 1;
+                d = 1;
+            }
+        } else if (x >= 0x80) {
+            if (g.stick_latch != 1 && x > 0x80) {
+                g.stick_latch = 1;
+                d = 1;
+            }
+        } else {
+            g.stick_latch = -1;
+            d = -1;
+        }
+        if (x == 0x80)
+            g.stick_latch = 0;
+    } else if (pad_pressed(PSP_CTRL_LTRIGGER)) {
+        d = -1;
+    } else if (pad_pressed(PSP_CTRL_RTRIGGER)) {
+        d = 1;
+    }
+    if (!d)
+        return;
+    g.watch = (g.watch + (d > 0 ? 1 : g_b.count - 1)) % g_b.count;
+    if (!cam_modes_on())
+        g_scene.cam_valid = false;
+    SDL_Log("[battle] watching %s", g.label[g.watch] ? g.label[g.watch] : "?");
 }
 
 /* The sim's sound events, placed at the field point (FUN_08b36cac). */
@@ -486,7 +615,8 @@ static void draw_scene3d(void)
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
     ScePspFVector3 eye = {g_scene.cam_eye[0], g_scene.cam_eye[1], g_scene.cam_eye[2]};
-    ScePspFVector3 at = {g_scene.cam_at[0], g_scene.cam_at[1], g_scene.cam_at[2]}, up = {0, 1, 0};
+    ScePspFVector3 at = {g_scene.cam_at[0], g_scene.cam_at[1], g_scene.cam_at[2]};
+    ScePspFVector3 up = {g_scene.cam_up[0], g_scene.cam_up[1], g_scene.cam_up[2]};
     sceGumLookAt(&eye, &at, &up);
     sceGuDisable(GU_CULL_FACE);
     sceGuShadeModel(1);
@@ -1676,7 +1806,10 @@ static void draw_hud(void)
 
 static void draw_battle(void)
 {
-    update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
+    if (!cam_modes_on())
+        update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
+    else if (!g_scene.cam_valid)
+        camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
     draw_hud();
     if (g.screen == SCR_BATTLE) {
@@ -1795,17 +1928,16 @@ int battle_mode_update(float dt)
             enter(SCR_MENU);
             break;
         }
+        /* CBattleScene's update: with the battle menu open (pause flag 1) neither the
+         * OKE switch nor the camera runs; START's pause (flag 0) stops the battle and
+         * Active's cuts, but the switch and the other camera modes still work. */
+        if (!battle_pause_menu_open()) {
+            switch_watch();
+            camera_tick(dt, true, battle_pause_holds());
+        }
         if (battle_pause_holds()) {
             g.t -= dt; /* the countdown (+0xd4b70) waits too */
             break;
-        }
-        /* The watched OKE: L and R step through every OKE on the field (the port's
-         * buttons; CBattleSceneCamera's own switching isn't read yet). */
-        if (g_b.manual_count == 0 && pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER) && g_b.count > 1) {
-            int d = pad_pressed(PSP_CTRL_RTRIGGER) ? 1 : g_b.count - 1;
-            g.watch = (g.watch + d) % g_b.count;
-            g_scene.cam_valid = false;
-            SDL_Log("[battle] watching %s", g.label[g.watch] ? g.label[g.watch] : "?");
         }
         if (g_battle_forced_result >= 0 && g_battle_forced_result <= 2 && g.t >= START_BANNER + 1.0f &&
             g_b.result < 0) {
@@ -1845,6 +1977,7 @@ int battle_mode_update(float dt)
         break;
     }
     case SCR_RESULT:
+        camera_tick(dt, false, false);
         if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
             sound_se(SE_DECIDE, 1.0f);
             sound_bank_close(SE_BANK_BATTLE);

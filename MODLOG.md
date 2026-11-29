@@ -2,10 +2,49 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: battle camera modes (Active, Tracking, Manual)
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (PR #4, not merged)
+- **What changed:**
+  - The battle menu's **Camera Mode** now changes the camera:
+    - **Active:** TV-style cuts every 3 s between six kinds of shot (orbit, behind,
+      fly-by, side view of two OKEs, from beyond, and an overview during the start
+      countdown). The d-pad turns the view, circle cuts at once.
+    - **Tracking:** behind the watched OKE. The d-pad orbits, triangle / circle zoom,
+      square / cross raise and lower the look point.
+    - **Manual:** a free camera. The d-pad turns, triangle / circle fly, L / R slide,
+      square / cross go up and down, the left stick picks the watched OKE.
+  - The camera now updates in the battle update (it used to in drawing), stops while the
+    battle menu is open, and keeps moving in START's pause (Active's cuts wait).
+  - Files: new `src/game/battle_camera.c` / `.h`; `battle.c` (feeding it, the stick
+    switch, the view's up vector); new test `tests/battle_camera_test.c`.
+- **Why:** the owner asked for the camera options; the menu saved the choice but the
+  camera never changed.
+- **Real or guess or not tested:**
+  - **Real:** the three modes, the six shots and how they are picked, the limits, the
+    button steps and the easing, read from `CBattleSceneCamera` (`FUN_0886d5f4`,
+    `FUN_0886db78`, `FUN_0886e088` / `FUN_0886eeec`, `FUN_0886f628` / `FUN_0886ad98`,
+    `FUN_08871044`-`FUN_08874228`).
+  - **Guesses:** "in action" from the port's firing / attacking / flinching state; the
+    fly-by's lift over a hill; the field of view (the port's 55°).
+  - **Not ported:** the RC view for a battle where you drive an OKE (the old chase view
+    stays there), the Change Camera View chip's views, the replay camera.
+  - **Not tested:** on Windows, and not compared with PPSSPP.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_camera` (31 checks, "OK").
+  In a battle: SELECT, Camera Mode, pick each one and close the menu. Active should cut
+  every few seconds; Tracking should sit behind your OKE and move with the d-pad and face
+  buttons; Manual should fly with the d-pad, face buttons and L / R.
+- **Docs updated:** `docs/battle.md` ("Battle camera modes", the camera rows),
+  `docs/DESIGN.md` (the plan), `README.md`.
+- **Known gaps:** the player's OKE in Story mission 39 (body 31) sits low in the
+  Tracking view, as it did in the old chase view: possibly its skeleton against its mesh,
+  not checked.
+
 ## 2026-11-29: battle menu (SELECT), pause (START) and battle speed
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-qmst2f`, `d225302` (PR #4, not merged)
 - **What changed:**
   - **SELECT** in a battle opens the game's battle menu. It holds the display options
     and Battle Speed, with the help text at the bottom and Restart / End Battle / Quit
@@ -40,7 +79,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     cursor's breathing highlight.
   - **Checked:** test `battle_speed` passes. Cloud screenshots show the menu, PAUSE, Slow
     (the timer at 296.4 s) and Fast (the battle over in a few seconds).
-    **Windows: not tested.**
+    **Windows (owner, 2026-11-29):** pause, the menu, the speeds and End Battle
+    confirmed.
 - **How to test:** build and deploy, then start a mission.
   - Press START (Space): PAUSE shows and the timer stops. Press START again to resume.
   - Press SELECT (Right Shift, or Back / Select on the pad): the menu opens over a
@@ -58,7 +98,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-29: each OKE's own colours and emblem in battle
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-qmst2f`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-qmst2f`, `d225302` (PR #4, not merged)
 - **What changed:** in battle every OKE now wears its own main / accent colours and
   emblem from its hardware block, instead of the paint files' placeholder red (pink)
   on every robot. `src/game/battle.c` (scene load).
@@ -69,7 +109,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     (`CBattleOkeSetupBody::SetupPaint` `FUN_0885a678`, `FUN_08859da8`), the same
     routine the design viewer uses, which the port already had.
   - Checked by a cloud screenshot (story step 48: the enemies grey / blue instead of
-    pink). No automated test for the battle wiring. **Windows: not tested.**
+    pink). No automated test for the battle wiring. **Windows: confirmed by the owner
+    (2026-11-29).**
   - The polish / specular colour (+0x250) isn't ported.
 - **How to test:** build and deploy, start any mission: your OKE has the colours shown
   in OKE Configuration (e.g. Bernie dark green and red), and the enemies have their own.

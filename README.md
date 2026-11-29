@@ -47,7 +47,10 @@ Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
 Formation, the Shop, the Test Program, the Battle Arena) and a battle between teams of up to three robots running
 their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
 options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
-tested on Windows; the camera modes and replay camera aren't ported). See `docs/startup.md`, `docs/graphics.md`,
+tested on Windows; the replay camera isn't ported). The menu's Camera Mode works:
+Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
+Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
+drive an OKE keeps the older chase view. See `docs/startup.md`, `docs/graphics.md`,
 `docs/screens.md` and `docs/battle.md`. Without
 it, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
 in `src/game/` are exercised by the tests.
