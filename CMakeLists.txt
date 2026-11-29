@@ -123,6 +123,10 @@ add_executable(chexa-chip-face-test tests/chip_face_test.c)
 chexa_target_setup(chexa-chip-face-test)
 target_link_libraries(chexa-chip-face-test PRIVATE chexa_core)
 
+add_executable(chexa-soft-zoom-test tests/soft_zoom_test.c)
+chexa_target_setup(chexa-soft-zoom-test)
+target_link_libraries(chexa-soft-zoom-test PRIVATE chexa_core)
+
 add_executable(chexa-sound-test tests/sound_test.c)
 chexa_target_setup(chexa-sound-test)
 target_link_libraries(chexa-sound-test PRIVATE chexa_core)
@@ -189,6 +193,7 @@ add_test(NAME oke_view COMMAND chexa-oke-view-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
 # --list-gamepads with one virtual pad: listed as a gamepad, east bound to circle.
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
@@ -241,7 +246,7 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test)
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")
   endforeach()

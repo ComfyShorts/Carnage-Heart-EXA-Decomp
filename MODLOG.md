@@ -2,6 +2,58 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: zoom levels for Software Setup's chip grid
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-isv1as`, `4058882` + `21de7cf` (PR #5, not merged)
+- **What changed:** in Software Setup, SELECT now cycles the chip grid's zoom: 100 %
+  (the game's view), 75 %, 50 %, 33 % and **Fit**, which shows the whole program
+  (main area and both sub-programs) at once. Small programs skip levels they don't
+  need (a 6 x 6 program goes 100 / 75 / 50 / Fit). The level is shown in the info box
+  at the top right ("Zoom 50 %  (SELECT)") and kept until the game is closed. Zoomed
+  out, the cursor still scrolls the grid with the game's scroll box (in screen
+  pixels), a side that fits on screen is centred, and the mini-map's white "visible
+  part" frame grows with the zoom. New pure functions `soft_zoom_fit`,
+  `soft_zoom_scale`, `soft_zoom_next`, `soft_grid_px` and a test,
+  `chexa-soft-zoom-test` (no game files needed).
+- **Why:** the owner can't see their whole chip program while editing: at the game's
+  full size only about four cells fit across the screen.
+- **Real or guess or not tested:**
+  - Real (Ghidra export): the game has no zoom. `CPgChipWnd::Create` (`FUN_08a25f84`)
+    makes the window at scale 1.0 and nothing changes it; the only "scale level" in the
+    program code is `PGCHIP::CRange`'s (range chips). Edit Chips (`FUN_08a7d644`) reads
+    cross, circle, triangle, square, L, R; no pad query in `CSoftDesignMngr`'s code reads
+    SELECT or START. So SELECT is free there, and 100 % stays the default.
+  - Port's choice: the levels, SELECT as the button, where Fit puts the grid (x 4 to
+    the info box, y 24 to the help line at 226; the 24 is the title band's height as
+    the port draws it, a guess), centring, keeping the level between visits.
+  - Checked in the cloud (Linux, 32-bit build, the owner's EBOOT and disc staged into
+    the cloud machine, nothing committed): `chexa-soft-zoom-test` passes; screenshots
+    of a 6 x 6 and a 15 x 15 + 7 + 7 program at every level look right (kept out of the
+    repo). The full test suite: 27 pass, 4 skip, 3 fail only because the staged disc
+    copy lacks voice.dat, the music and the movie folder (io_disc, story_steps,
+    music_decode); not caused by this change.
+  - Windows: the MinGW cross build compiles with no warnings (built without libavcodec,
+    since the cloud can't download FFmpeg); not run. Not tested on real Windows, nor with a
+    real controller's Back button. No PPSSPP comparison is possible: the game has no zoom.
+- **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32 -R soft_zoom -V`:
+  you should see `passed: 0 failure(s)` and lines like
+  `15 + 7 + 7: SELECT from 100% goes 75% 50% 33% Fit 100% 75%`. In the game: Battle
+  Mode, OKE Configuration, Software, Edit Chips; press Right Shift (or the
+  controller's Select / Back) a few times. The grid shrinks each press, the box at the
+  top right says the level, and at Fit the whole program is on screen.
+- **Fix (second commit):** the test failed on the owner's WSL with `libavcodec.so.62:
+  cannot open shared object file`: `chexa-soft-zoom-test` links the game library, which
+  links libavcodec from `.deps/sysroot`, but it wasn't on CMake's list of programs that
+  get that folder baked in (RPATH). Added it. Reproduced in the cloud after installing
+  libavcodec (same error before, passes after).
+- **Docs updated:** `docs/DESIGN.md` ("Plan: zoom levels for the chip grid"),
+  `docs/controls.md` (SELECT in Software Setup, the real / port's table),
+  `docs/screens.md` (the chip areas row), `README.md`.
+- **Known gaps:** at Fit a 15 x 15 program's cells are about 10 pixels in the PSP's
+  480 x 272 frame (20 on the default 2x window): the program's shape, chip colours and
+  arrows read, the chip faces are hard to make out. A sharper Fit would need the grid
+  drawn at the window's resolution. The level isn't saved in the config file.
 ## 2026-11-29: battle camera modes (Active, Tracking, Manual)
 
 - **Date:** 2026-11-29
