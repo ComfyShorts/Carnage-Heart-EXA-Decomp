@@ -608,7 +608,10 @@ static void update_hardware(void)
     }
 }
 
-#define PART_ROWS 9
+/* Rows shown: 8 fit the list's 0x8D (8 + 8 x 16 + the frame); the scroll bar shows
+ * from 9 parts (FUN_088b28d0). PPSSPP shows 8 (the owner's screenshot); the port drew
+ * a 9th over the specs window. */
+#define PART_ROWS 8
 
 static void update_parts(void)
 {
@@ -869,25 +872,34 @@ void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy)
     *vy = l.specs[1] + 0x12 + 0x1A * row;
 }
 
-/* The windows made of parts 0xCA-0xCE / 0xCF-0xD3 (FUN_08ab2d60's five pictures): the
- * top and bottom pieces across, the first middle one stretched between them. How the
- * game lays the five out isn't in the export; this is the port's. */
+/* The windows made of parts 0xCA-0xCE / 0xCF-0xD3 / 0xD4-0xD8 (FUN_08ab2d60's five
+ * pictures). How the game lays the five out isn't in the export. What the pictures hold
+ * (all three sets alike): the first is the top edge in its first 9 rows, the second and
+ * third a light and a dark 2-row stripe, the fourth the two together (4 rows), the
+ * fifth the bottom edge in 11 rows (stripes, the border, a shadow); the rest of each
+ * picture is see-through. The port draws the top, fills the middle with the fourth
+ * picture's light-dark pair over and over, and the bottom; this gives PPSSPP's striped
+ * windows (the owner's screenshots), but which picture the game repeats is a guess. */
+#define FIVE_TOP_ROWS 9
+#define FIVE_STRIPE_ROWS 4
+#define FIVE_BOTTOM_ROWS 11
 static void five_piece(int first, int x, int y, int w, int h)
 {
-    Picture *top = ui_part(first), *mid = ui_part(first + 1), *bot = ui_part(first + 4);
-    if (!top || !mid || !bot) {
+    Picture *top = ui_part(first), *stripe = ui_part(first + 3), *bot = ui_part(first + 4);
+    if (!top || !stripe || !bot) {
         ui_fill(x, y, w, h, 0xC0F0F0F0);
         return;
     }
-    int th = picture_height(top), bh = picture_height(bot);
+    int th = SDL_min(FIVE_TOP_ROWS, picture_height(top)), bh = SDL_min(FIVE_BOTTOM_ROWS, picture_height(bot));
     if (th + bh > h)
         th = bh = h / 2;
     picture_draw_ex(top, x, y, 0, w, th, 0, 0, picture_width(top), th, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    if (h - th - bh > 0)
-        picture_draw_ex(mid, x, y + th, 0, w, h - th - bh, 0, 0, picture_width(mid), picture_height(mid), BLEND_ALPHA,
-                        0xFFFFFFFF, 0, 0, 0, 0);
-    picture_draw_ex(bot, x, y + h - bh, 0, w, bh, 0, picture_height(bot) - bh, picture_width(bot), bh, BLEND_ALPHA,
-                    0xFFFFFFFF, 0, 0, 0, 0);
+    for (int sy = y + th; sy < y + h - bh; sy += FIVE_STRIPE_ROWS) {
+        int rows = SDL_min(FIVE_STRIPE_ROWS, y + h - bh - sy);
+        picture_draw_ex(stripe, x, sy, 0, w, rows, 0, 0, picture_width(stripe), rows, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0,
+                        0);
+    }
+    picture_draw_ex(bot, x, y + h - bh, 0, w, bh, 0, 0, picture_width(bot), bh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
 }
 
 /* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0) with `alpha`. */
@@ -943,7 +955,10 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
         spec_number(1, 0, 0x33, oke_payload(preview));
         spec_number(1, 1, 0x34, body_weapons(id));
         spec_number(1, 2, 0x35, body_energy(id));
-        spec_number(1, 3, 0x36, oke_heat_resist(preview));
+        /* the body's heat value (+0x10) scaled by FUN_089edfdc's 200 - on-board %:
+         * Moonlight at 100 % shows 1700 as in PPSSPP (the owner's screenshot); the
+         * scaling away from 100 % is a guess */
+        spec_number(1, 3, 0x36, body_heat(id) * oke_heat_resist(preview) / 100);
     } else if (item == HWI_CPU) { /* FUN_088dd15c */
         spec_number(1, 0, 0x37, cpu_memory(id));
         spec_number(1, 1, 0x38, cpu_speed(id));
@@ -1026,7 +1041,7 @@ static void draw_parts(void)
         ui_text(nz(part_name(item, id)), dark(), x + 0xB, ry, 1.0f);
     }
     /* the scroll bar (FUN_088b28d0 at +0xA4, shown from 9 parts): the port's look */
-    if (g.part_count >= PART_ROWS) {
+    if (g.part_count > PART_ROWS) {
         int bh = l.list[3] - 16, th = bh * PART_ROWS / g.part_count;
         int ty = y + 8 + (bh - th) * g.part_scroll / SDL_max(1, g.part_count - PART_ROWS);
         ui_fill(x + l.list[2] - 6, y + 8, 3, bh, 0x40000000);

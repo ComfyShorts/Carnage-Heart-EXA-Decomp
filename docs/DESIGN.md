@@ -341,7 +341,7 @@ the windows' own code beside each):
 
 | Window | Class / code | Place on the 480x272 screen |
 |---|---|---|
-| The list | `CEquipmentSelectWnd` (+0x864), create `FUN_088d91a0`, draw `FUN_088dc490` / `FUN_088db7a4` | (2, 0x18) 0xA4 x 0x8D, frame `bf_swnd2` (part 0x99, border 8); rows 16 px, name at (+0xB, +8 + 16 r), the current part's mark and the cursor 0x98 x 0xC at (+8, +8 + 16 r), 9 rows, a scroll bar at x +0xA4 when 9 or more |
+| The list | `CEquipmentSelectWnd` (+0x864), create `FUN_088d91a0`, draw `FUN_088dc490` / `FUN_088db7a4` | (2, 0x18) 0xA4 x 0x8D, frame `bf_swnd2` (part 0x99, border 8); rows 16 px, name at (+0xB, +8 + 16 r), the current part's mark and the cursor 0x98 x 0xC at (+8, +8 + 16 r), 8 rows shown (PPSSPP; a 9th doesn't fit the 0x8D), a scroll bar at x +0xA4 when 9 or more |
 | The weight | +0xD0, create `FUN_089f6500` / `FUN_089f664c`, draw `FUN_089f68a8` | (0x1E0 - 0xBC, 2) 0xBC x 0x1E, parts 0xCA-0xCE; message 0x27 at (+6, +9), the weight at (+0x2E, +8) coloured by its state, "/" at (+0x64, +9), the payload at (+0x6C, +8): the card as it would be with the part under the cursor (`FUN_088dad64`) |
 | The specs | +0x114C, create `FUN_088dcb90` / `FUN_088dcd0c`, draw `FUN_088dce10` | (-10, 0x18 + 0x8D) 500 x 0x3E, parts 0xCF-0xD3; the part's name at (+0x24, +5); cell (row, column): label at (+0x12 + 0x60 c, +4 + 0x1A r), number at (+0x12 + 0x60 c, +0x12 + 0x1A r); a text cell's value at (+0x1E + 0x60 c, +0x12 + 0x1A r) in colour 0xA08160 |
 | The viewer | `CEquipmentViewerWnd` (+0x1350), `FUN_088de520` | (0x1E0 - 0x80, 0x23) 0x80 x 0x80: the part's picture or the OKE |
@@ -402,10 +402,28 @@ export loses the VFPU turn of the offset (0, second float, distance), the port t
 as `oke_view.c` does) and so how close the body looks (with these numbers it is a
 close-up that overflows the window, clipped to it); the body's colours (the card's);
 the yaw restarting at 0.45 on each body; no lighting (the game sets a light,
-`FUN_08b0f17c`, not ported); the window's inside (PPSSPP shows it dark grey with
-stripes; the port's five-piece frame leaves it see-through, the same open question as
-the other five-piece windows). Wrapping below -pi is as decompiled (`pi - (a + pi)`,
+`FUN_08b0f17c`, not ported); which picture of the five fills the window's inside (see below). Wrapping below -pi is as decompiled (`pi - (a + pi)`,
 which flips the sign; the turn jumps by under 0.05 rad), probably a decompiler slip.
+
+**Checked against the owner's PPSSPP and Windows screenshots (2026-11-29).**
+- Spin: parts and bodies turn clockwise seen from above, in the port as in the game
+  (the owner's check). No change.
+- Body close-up: the same size as PPSSPP's (Moonlight: head top to eyes about 50 px in
+  both), but the port's sits about 16 px lower in the window, so the game looks about
+  0.9 units lower. Not fixed: the likely cause is the look-at height (the port uses the
+  hit boxes' height / 2, the game the model's bounding box `+0xb164`), not confirmed.
+- The five-piece windows (weight, specs, the part window): all three sets hold the top
+  edge in their first picture's first 9 rows, a light and a dark 2-row stripe in the
+  second and third, the pair (4 rows) in the fourth, the bottom edge in the fifth's
+  first 11 rows; the rest is see-through. The port drew each picture whole and
+  stretched, so the insides were see-through. It now draws the top, repeats the fourth
+  picture's stripe pair, then the bottom: striped like PPSSPP. Which picture the game
+  repeats is a guess.
+- The list shows 8 rows (PPSSPP); the port's 9th row sat under the specs window.
+- Heat Resist on the Body list is the body's heat value (+0x10) x (200 - on-board %) /
+  100: 1700 for Moonlight at 100 %, as PPSSPP. Away from 100 % the scaling is a guess.
+- Not done: the units after the numbers (kg, P, GJ) and the big number digits: the game
+  draws them as number pictures, which the port doesn't have yet.
 
 ## Plan: zoom levels for the chip grid (done on `claude/project-thread-isv1as`, steps 1-6)
 
