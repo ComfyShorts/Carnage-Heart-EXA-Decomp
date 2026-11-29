@@ -127,6 +127,14 @@ key and gamepad binding above works in battle too; nothing is battle-specific.
 - **SELECT** opens the game's Combat Menu in the real battle (the lesson says so); the
   port has no Combat Menu yet, so SELECT does nothing in battle.
 
+**SELECT in Software Setup** (the PC port's addition, not in the game): on the chip
+grid (Edit Chips, picking chips, Select Area, placing a moved / copied block, Move
+Start Location) SELECT cycles the grid's zoom: 100 % (the game's view), 75 %, 50 %,
+33 % and Fit (the whole program, all three areas). Small programs skip the levels they
+don't need. The level shows in the box at the top right. Keyboard: Right Shift by
+default; controller: Back / View (8BitDo: Select). The game reads no SELECT anywhere in
+Software Setup, so nothing of the game's is taken away.
+
 What isn't ported: Input Counter's pad sources (0x26 the buttons × 100, 0x27 / 0x28 the
 stick's (v - 128) × 100, `FUN_08854c1c`), since counters aren't modelled; the
 Change Camera View chip; network play's second pad.
@@ -140,3 +148,4 @@ Change Camera View chip; network play's second pad.
 | The stick moving the D-pad | On the PSP it doesn't: the menus read only the D-pad | `stick_moves_dpad = yes` by default, as asked for; turn it off in the config |
 | Deadzone | The game's own 0x40 of 0x80, i.e. 50% | The same 50% by default, also used for triggers as L / R |
 | Help hints | The words come from the game's help strings | Matching them to keys and showing them in the title bar |
+| Chip grid zoom | The game shows the grid only at 100 % (`CPgChipWnd::Create` `FUN_08a25f84`, scale 1.0) | SELECT cycles 75 % / 50 % / 33 % / Fit in Software Setup (docs/DESIGN.md, "zoom levels") |

@@ -367,6 +367,46 @@ look. The box (312, 22, 68, 38) of the Armor Thickness lesson ("the weight turns
 yellow") isn't on the parts screen: the script shows a slide then ("Armor Overview",
 seen on the owner's Windows run), and the box sits on the slide's weight number.
 
+## Plan: zoom levels for the chip grid (done on `claude/project-thread-isv1as`, steps 1-6)
+
+**The ask.** The owner wants to see a whole program while editing it. The game shows
+the grid at full size (0x40 cells, about four cells across a 480 x 272 screen) and
+scrolls it with the cursor, so a 15 x 15 program with two 7 x 7 sub-programs can
+only be seen through the small mini-map.
+
+**What the game does (checked in the Ghidra export).** `CPgChipWnd::Create`
+(`FUN_08a25f84`) builds the window at scale 1.0 (the `0x3f800000` passed to the
+window base `FUN_08ae27a8` and to each area). Nothing in Software Setup changes it
+afterwards: the only "scale level" in the program code is `PGCHIP::CRange`'s
+(`FUN_089fc14c` and its two neighbours, 5 levels), which is the range chips' radar
+scale, not the view. Edit Chips (`FUN_08a7d644`) reads cross, circle, triangle,
+square, L and R; no Software Setup mode reads SELECT or START (searched every pad
+query in `CSoftDesignMngr`'s code). So **the game has no zoom**; this is a PC port
+addition. It stays off by default: the grid opens at the game's 100 %.
+
+**Design.**
+1. A zoom level in `oke_soft.c`: 100 % (the game's), 75 %, 50 %, 33 % and **Fit**
+   (the whole grid, all three areas, on screen). Fixed levels at or below the Fit
+   scale are skipped (a 4 x 4 program fits at about 50 %, so it only offers 100 %, 75 %
+   and Fit). The level is kept while the game runs, not saved.
+2. **SELECT** cycles the levels (keyboard: Right Shift; controller: Back / View),
+   in the grid modes: Edit Chips, chips picked one by one, Select Area, placing a
+   moved / copied block, Move Start Location. SELECT is free there in the game.
+3. Drawing already goes through `sx` / `sy` / `sl` (area pixels to screen); the fixed
+   `SCALE 1.0f` becomes the current zoom. The cursor-follow scroll works in screen
+   pixels (`soft_scroll_box` on the scaled positions). Under Fit the view is fixed:
+   the grid is centred in the space left of the status box, between the title band
+   and the help line.
+4. The mini-map's "visible part" frame is scaled by the zoom too.
+5. The current level is shown in the status box: "Zoom 50 %  (SELECT)".
+6. The scale and the Fit rectangle are pure functions (`soft_zoom_scale`,
+   `soft_zoom_fit`) so a test can check them without the disc.
+
+**Known limits.** The port draws into the PSP's 480 x 272 frame, so at Fit a 15 x 15
+program's cells are about 10 pixels (20 on the default 2x window): the layout and the
+chip colours read, the faces and arrows are blurred. A sharper Fit would need the grid
+drawn at the window's resolution, which is a bigger change.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

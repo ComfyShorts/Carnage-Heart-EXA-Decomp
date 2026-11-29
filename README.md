@@ -46,7 +46,9 @@ software GE renderer, up to the title screen and its Story Mode / Battle Mode me
 Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
 Formation, the Shop, the Test Program, the Battle Arena) and a battle between teams of up to three robots running
 their chip programs. See `docs/startup.md`, `docs/graphics.md`,
-`docs/screens.md` and `docs/battle.md`. Without
+`docs/screens.md` and `docs/battle.md`. Software Setup's chip grid has zoom levels the
+game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at once
+(tested in the cloud build only; not tested on Windows yet). Without
 it, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
 in `src/game/` are exercised by the tests.
 
