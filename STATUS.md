@@ -1,8 +1,8 @@
 # Status
 
-## Lesson highlight boxes on the parts lists: on a branch, not committed yet
+## Lesson highlight boxes on the parts lists: on a branch, not merged
 
-Branch `claude/project-thread-oif4f0`. The orange box in the lessons was right; the
+Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orange box in the lessons was right; the
 parts list screen under it was the port's own layout. It now uses the game's windows
 (details in `MODLOG.md` and `docs/DESIGN.md`, "the parts list screen").
 

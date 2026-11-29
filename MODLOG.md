@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-11-29: the parts list screen in the game's layout (lesson boxes)
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-oif4f0` (not committed yet)
+- **Branch and commit:** `claude/project-thread-oif4f0`, `2137de2` (not merged)
 - **What changed:** OKE Configuration's parts lists (Hardware → Body, CPU, Armor
   Thickness, Additional Armor, Weapon, Option) are drawn as the game places them: the
   list at the top left (2, 24) 164 x 141 with 16 px rows, a weight window at the top
