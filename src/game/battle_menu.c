@@ -46,7 +46,6 @@
 #define MISSION_RECORDS 0x00467110u /* 0x08c6b110: CBattleMissionDataBase, 49 records */
 #define MISSION_NAMES 0x00467040u   /* 0x08c6b040: "Battle Mission 1".. */
 #define MISSION_STRIDE 0x3D0u
-#define MISSION_COUNT 49
 #define FIELD_HUB 0      /* CEventScriptField menu 10: the hub ("This is the Main Menu") */
 #define FIELD_MISSION 13 /* menu 0x34: Battle, Mission (CBattleMissionMngr) */
 /* The battles that move the story on (FUN_08818ff0): the missions' stages. */

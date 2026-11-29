@@ -41,7 +41,7 @@
  *   --oke ID          with --startup: show an assembled OKE body (--oke-pose N)
  *   --map N           with --startup: show the generated terrain of map N (on its own,
  *                     or with the model of --oke / --gmo standing on it)
- *   --mission N       with --startup: a new story save, then mission record N's battle
+ *   --mission N       with --startup: a new story save, then mission record N's battle (0-48)
  *                     (0 = the OKE Controls lesson, card 3, with the manual Agrios); for testing
  *   --story-step N    with --startup: start Story Mode on step N (0-84) of a new game,
  *                     85 for the ending
@@ -73,6 +73,7 @@
 #include "modelview.h"
 #include "story.h"
 #include "battle.h"
+#include "battle_menu.h"
 #include "battle_sim.h"
 #include "scene.h"
 #include "gamedata.h"
@@ -402,8 +403,19 @@ int main(int argc, char **argv)
             g_modelview_oke = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--map") && i + 1 < argc)
             g_modelview_map = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--mission") && i + 1 < argc)
-            g_battle_mission = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--mission") && i + 1 < argc) {
+            /* Only the game's mission records: a number past them would read the
+             * bytes after the table as a battle. */
+            const char *arg = argv[++i];
+            char *end;
+            long n = strtol(arg, &end, 10);
+            if (end == arg || *end || n < 0 || n >= MISSION_COUNT) {
+                fprintf(stderr, "--mission: '%s' is not a mission number (0 to %d)\n", arg,
+                        MISSION_COUNT - 1);
+                return 2;
+            }
+            g_battle_mission = (int)n;
+        }
         else if (!strcmp(argv[i], "--story-step") && i + 1 < argc)
             g_story_step = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--auto-scenes"))

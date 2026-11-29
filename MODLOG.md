@@ -2,6 +2,29 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: --mission refuses numbers past the mission records
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `mission-range-check` (not merged)
+- **What changed:** `--mission N` accepts only 0 to 48. Anything else (49, 200, -1,
+  `abc`, `3x`, empty) prints "--mission: 'X' is not a mission number (0 to 48)" and
+  exits with code 2 before loading anything. `MISSION_COUNT` moved from
+  `battle_menu.c` to `battle_menu.h` so `main.c` uses the same number.
+- **Why:** there was no upper check. `--mission 49` and `--mission 200` built a battle
+  from the bytes after the table (seen before the fix: "Battle Mission 2" on stage 1 or
+  0, then "[battle] can't read" with garbage). `atoi` also turned `abc` into mission 0.
+- **Real or guess or not tested:**
+  - Real: 49 records (the existing `MISSION_COUNT`, `CBattleMissionDataBase`).
+  - Tested on WSL: the bad values above are refused with exit 2; `--mission 0` and
+    `--mission 48` still start Battle Mission 1 and 49; new ctest `mission_range`;
+    `ctest --test-dir build/pc-m32` 32 of 32 pass. The Windows build compiles.
+  - Not tested: on Windows.
+- **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32 -R
+  mission_range` ("1 tests passed"); `build/pc-m32/chexa-pc --mission 49; echo $?`
+  prints the message and 2.
+- **Docs updated:** `docs/battle.md` (the `--mission` paragraph).
+- **Known gaps:** none.
+
 ## 2026-11-28: merge the counter chips into main, STATUS.md
 
 - **Date:** 2026-11-28
