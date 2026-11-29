@@ -38,8 +38,13 @@ typedef struct Part {
     int first_mesh, meshes;
 } Part;
 
+#define BONE_PARTS 8
+
+/* A bone can draw several parts: one 0x804E record each, drawn in order (the hardware
+ * screen's part models, parts/hard/gmo/, have two on one bone). */
 typedef struct Bone {
-    int parent, part;
+    int parent, n_draw;
+    int part[BONE_PARTS];
     bool has_matrix;
     float m[16];
 } Bone;
@@ -103,7 +108,7 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
     const char *name = (const char *)(p + 16);
     switch (type) {
     case 4: { /* bone */
-        Bone b = {.parent = -1, .part = -1};
+        Bone b = {.parent = -1};
         PUSH(g->bones, g->n_bones, b);
         c->cur_bone = g->n_bones - 1;
         break;
@@ -196,8 +201,10 @@ static void value(Ctx *c, int type, const uint8_t *v, uint32_t len, int parent_t
         }
         break;
     case 0x804E: /* bone: draws a part */
-        if (parent_type == 4)
-            g->bones[c->cur_bone].part = (int)(rd32(v) & 0xFFF);
+        if (parent_type == 4 && g->bones[c->cur_bone].n_draw < BONE_PARTS) {
+            Bone *b = &g->bones[c->cur_bone];
+            b->part[b->n_draw++] = (int)(rd32(v) & 0xFFF);
+        }
         break;
     case 0x8061: /* mesh: material */
         if (parent_type == 6)
@@ -433,12 +440,18 @@ static void draw_bone(const Gmo *g, int bone, int depth)
     sceGumPushMatrix();
     if (b->has_matrix)
         sceGumMultMatrix((const ScePspFMatrix4 *)b->m);
-    if (b->part >= 0 && b->part < g->n_parts)
-        gmo_draw_part(g, b->part);
+    for (int i = 0; i < b->n_draw; i++)
+        if (b->part[i] >= 0 && b->part[i] < g->n_parts)
+            gmo_draw_part(g, b->part[i]);
     for (int i = 0; i < g->n_bones && depth < 32; i++)
         if (g->bones[i].parent == bone && i != bone)
             draw_bone(g, i, depth + 1);
     sceGumPopMatrix();
+}
+
+int gmo_bone_draws(const Gmo *g, int bone)
+{
+    return g && bone >= 0 && bone < g->n_bones ? g->bones[bone].n_draw : 0;
 }
 
 void gmo_draw(const Gmo *g)

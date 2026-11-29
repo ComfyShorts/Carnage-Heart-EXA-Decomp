@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: the spinning part window on the parts lists
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-klb1pg` (commit pending, not merged)
+- **What changed:** OKE Configuration's parts lists now show the game's small window at
+  the top right (352, 35) 128 x 128, with the part under the cursor turning in 3D: CPUs,
+  armour, additional armour (drawn over the card's armour plate, as the game does),
+  weapons and options use their own models from `parts/hard/gmo/`; the Body list shows a
+  close-up of the body's OKE model. New `src/game/part_view.c`. Also fixed in `gmo.c`: a
+  bone can draw several parts; the reader kept only the last one, so 18 of the 96 part
+  models drew half (a CPU showed only its green ring).
+- **Why:** the owner noticed PPSSPP's turning part window, which the port left out.
+- **Real or guess or not tested:**
+  - Real (from the Ghidra export, `CEquipmentViewerWnd` and the viewer at `+0xD0`): the
+    window's place and size, its frame pictures 0xD4-0xD8, which model each part shows
+    (the table at `0x08c7d3c0`, read from your EBOOT), the camera 24 back with a 30-degree
+    view, the 0.47 rad tilt, the angle losing the frame's time (about one turn in 6.3 s),
+    the body viewer's pitch -0.4, +0.018 a frame, its table at `0x08c7e9f0` and its view
+    rectangle. The multi-part bones: checked on all 96 models.
+  - Checked in the cloud screenshots: the MP-100H looks like the one in the owner's
+    PPSSPP screenshot (a pod with two side cylinders) and about the same size in the window.
+  - Guess: which way it turns; the body's camera (the export loses the turn of its eye
+    offset), so how close the body looks; the body's colours (the card's); no light; the
+    window's see-through inside (PPSSPP's is dark grey with stripes).
+  - Not tested: Windows, the spin side by side with PPSSPP, the Body list against PPSSPP.
+- **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32 -R part_view -V`:
+  15 `ok` lines and `OK`. In the game: Battle Mode → Continue → OKE Configuration →
+  Hardware → CPU: the window at the top right shows the CPU under the cursor turning
+  slowly; move the cursor and it changes. Try Weapon, Option, Additional Armor and Body.
+- **Docs updated:** `docs/DESIGN.md` ("Plan: the spinning part window"), `docs/screens.md`
+  (the parts lists row).
+- **Known gaps:** the window's dark inside, the light, the equipment icon before the
+  names (still not drawn), the window's slide-in.
+
 ## 2026-11-29: the System Menu and the player-name keyboard
 
 - **Date:** 2026-11-29

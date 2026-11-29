@@ -34,6 +34,7 @@
 #include "oke_parts.h"
 #include "oke_soft.h"
 #include "oke_view.h"
+#include "part_view.h"
 #include "osk.h"
 #include "pad.h"
 #include "sound.h"
@@ -348,6 +349,7 @@ static void update_top(void)
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.closing = true;
+        part_view_release(); /* the viewer's models (FUN_088de8c4 -> FUN_088fa590) */
     }
 }
 
@@ -663,7 +665,16 @@ int oke_menu_update(float dt)
     case MODE_COPY: update_copy(); break;
     case MODE_ASK: update_ask(dt); break;
     case MODE_HARDWARE: update_hardware(); break;
-    case MODE_PARTS: update_parts(); break;
+    case MODE_PARTS:
+        update_parts();
+        /* CEquipmentViewerWnd: the part under the cursor (SetMode FUN_088de8e0, called
+         * by each list's cursor code) turns in its window */
+        if (g.mode == MODE_PARTS && g.part_count > 0) {
+            part_view_set(g.hw_items[g.hw_cursor], g.parts[g.part_cursor],
+                          savedata_card_used(current()) ? savedata_card(current()) : NULL);
+            part_view_update(dt);
+        }
+        break;
     case MODE_SOFTWARE:
         if (!soft_update(dt)) {
             g.mode = MODE_TOP;
@@ -1031,6 +1042,11 @@ static void draw_parts(void)
         hw_equip(&preview, item, id);
     draw_weight(&preview);
     draw_specs(item, id, &preview, used);
+    /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
+     * from FUN_088de444) and the part turning inside it (part_view.c) */
+    five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
+    sceGuEnable(GU_BLEND);
 }
 
 static const char *help_text(void)
