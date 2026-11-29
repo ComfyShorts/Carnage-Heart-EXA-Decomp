@@ -2,10 +2,22 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: STATUS.md and MODLOG for the late chips merge
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-7e9amh` (restarted from main after PR #1)
+- **What changed:** STATUS.md and the late chips' MODLOG entry say PR #1 is merged
+  into main (`52892b9`) and that the owner's WSL run with the disc passed 33 of 33.
+- **Why:** the owner asked for it.
+- **Real or guess or not tested:** docs only; the test count is the owner's report.
+- **How to test:** read STATUS.md.
+- **Docs updated:** `STATUS.md`, `MODLOG.md`.
+- **Known gaps:** none.
+
 ## 2026-11-29: the late chips that did nothing (target judges, options, line of fire)
 
 - **Date:** 2026-11-29
-- **Branch and commit:** `claude/project-thread-7e9amh` (not merged)
+- **Branch and commit:** `claude/project-thread-7e9amh`, `1ffdaf9` (merged into main as `52892b9`, PR #1)
 - **What changed:** 10 of the 11 chips that did nothing in battle now act, written
   from their `CBattleOke` code in the Ghidra export: Determine Remaining (0x0A),
   Assess Target Movement (0x15), Target Code (0x16), Target Lock-On Alert (0x17),
@@ -31,8 +43,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   - Tested in the cloud: new `chexa-chip-judge-test` (ctest `late_chips`, no disc)
     passes 47 of 47; `ctest --test-dir build/pc-m32` 33 of 33 pass, but the 26 tests
     that need the disc were skipped there.
-  - **Not tested**: the disc tests (`battle_*`, `pgchip_all_records`) with these
-    changes; Windows; PPSSPP comparison.
+  - Tested on WSL after the merge (the owner's run, with the disc): ctest 33 of 33
+    pass on main.
+  - **Not tested**: Windows; PPSSPP comparison.
 - **How to test:** `cmake --build --preset m32 && ctest --test-dir build/pc-m32`: all
   pass, including `late_chips`. `build/pc-m32/chexa-chip-judge-test -v` prints one
   "ok" line per check and "PASS: 47 of 47 checks passed". In the game,

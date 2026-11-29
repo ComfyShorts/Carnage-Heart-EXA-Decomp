@@ -1,15 +1,17 @@
 # Status
 
-## The late chips that did nothing: on branch `claude/project-thread-7e9amh` (not merged)
+## The late chips that did nothing: done on main
 
-10 of the 11 chips that did nothing in battle now act, from the game's `CBattleOke`
-code: Determine Remaining, the four target judges (0x15-0x18), Assess Line of Fire,
-Activate Option, Change Sight Location, Change Camera View and Alert. Details and
-what is real or guessed: `docs/battle.md`, "The target judges and the other late
-chips"; the chip list: `docs/coverage.md`.
+Merged into main on 2026-11-29 as `52892b9` (PR #1; branch `claude/project-thread-7e9amh`,
+`1ffdaf9`, kept). 10 of the 11 chips that did nothing in battle now act, from the
+game's `CBattleOke` code: Determine Remaining, the four target judges (0x15-0x18),
+Assess Line of Fire, Activate Option, Change Sight Location, Change Camera View and
+Alert. Details and what is real or guessed: `docs/battle.md`, "The target judges and
+the other late chips"; the chip list: `docs/coverage.md`.
 
-- Tested in the cloud: `late_chips` (new, no disc) 47 of 47; ctest 33 of 33, but the
-  disc tests were skipped there. **Not tested**: the disc tests on WSL, Windows, PPSSPP.
+- Tested on WSL (the owner's run, with the disc): `ctest --test-dir build/pc-m32`,
+  33 of 33 pass on main, including the new `late_chips` (47 of 47 checks).
+- **Not tested**: Windows, and a comparison with PPSSPP.
 - Still not done: Set Flying Altitude (its function isn't in the Ghidra export; it
   needs the splat disassembly in `asm/`), the options' effects, what Change Sight
   Location aims at, drawing the alert and the camera modes.
