@@ -2,6 +2,91 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-28: story-save-mission, part 2 (Battle lists items by their menu words)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `story-save-mission` `1786d17` (not merged)
+- **What changed:**
+  - The Battle screen lists an item only when its menu word (0x35 + item) is on, as
+    the game's `setupTopMenu` (`FUN_088838f8`) does. A word at 2 shows the "new" mark,
+    and choosing the item clears it (`FUN_0893bb9c`). Story Mode never lists
+    Matchmaking; Battle Mode never lists Mission.
+  - A greyed Mission shows help 0x15 instead of Mission's usual help (`FUN_08882d20`).
+  - Story test: a new story's Battle lists Mission alone (after `tutorial01a`, which
+    turns its word on); with all four words on, Story Mode lists Test Program and
+    Battle Arena but not Matchmaking; Battle Mode's new game lists Test Program,
+    Battle Arena and Matchmaking, not Mission.
+- **Why:** the owner asked for it after part 1 found the port listed all four items
+  whatever the words said.
+- **Real or guess or not tested:**
+  - Real: the listing rule, the "new" mark and its clearing, the Story / Battle Mode
+    exclusions, help 0x15 (all from the Ghidra export); the tests above.
+  - Real (Linux app, a copy of the owner's NEWDATA): Battle shows Mission alone,
+    enabled after lesson 4's `tutorial04d`.
+  - Not tested: on Windows; Battle Mode in the app (the unit test covers its new
+    game); a Story save from later days, where scripts turn on Test Program and
+    Battle Arena.
+  - Not drawn: the game's lesson highlight on an item (`FUN_0893c16c`).
+- **How to test:** `ctest --test-dir build/pc-m32 -R story_steps`. On Windows: load
+  NEWDATA, OKE Configuration, back, Battle: the list has Mission only.
+- **Docs updated:** `docs/story.md` (Battle's menu)
+- **Known gaps:** the lesson highlight.
+
+## 2026-11-28: story-save-mission (Battle > Mission stayed greyed in lessons 4 and 5)
+
+- **Date:** 2026-11-28
+- **Branch and commit:** `story-save-mission`, `0115803` (from `main`; not merged)
+- **What changed:**
+  - The Battle screen's menu (Test Program, Mission, ...) is now built each time
+    Battle is opened. It was built once when the hub started, so Mission kept the
+    greyed state it had then.
+  - New `chexa-story-test` checks: on day 1, Mission is greyed before a lesson's
+    mission, enabled after `tutorial04d`, greyed again after `tutorial04_succeed`.
+  - `chexa-story-test --trace-day1` prints the mission word and the menu words after
+    each of day 1's scripts (a diagnostic).
+- **Why:** the owner's four Story saves (AA, NEW, NEWDATA, NEWDATAM) never offered
+  Mission on Windows.
+- **Findings (from the saves, copies in a temp folder; the saves aren't in the repo):**
+  - All four are at story step 2 (day 1's lessons) with mission word -1. AA is in
+    lesson 5 with `tutorial05c` waiting on OKE Configuration; NEWDATA is in lesson 4
+    with `tutorial04d` waiting there; NEW has lessons 1-2 done and no lesson taken;
+    NEWDATAM is in lesson 2.
+  - Mission is greyed while the mission word is below 0, in the game too
+    (`FUN_08882d20`). On day 1 the word is set only by the lesson script that sends
+    the player to Mission (`tutorial03b`, `tutorial04d`, `tutorial05c`) and cleared by
+    the lesson's success script. So -1 is right for where each save stopped, and a
+    fresh game at the same point has -1 too.
+  - The bug: lessons 4 and 5 set the word from OKE Configuration. The Battle menu,
+    built when the hub opened, kept Mission greyed. Lesson 3 sets it on the Battle
+    screen itself, which already rebuilt the menu, so a new game through lesson 3
+    worked. Loading only made it likelier, since the next lessons are 4 and 5.
+  - Loading restores the same state a fresh game has at that point (lesson taken,
+    next script hidden). It also replays the day's opening script over the hub, as
+    the game's `hideEventScriptBeforeBriefing` does.
+  - The lesson 3 card change (op 0x2C) is not involved: it changes the team and card
+    only.
+- **Real or guess or not tested:**
+  - Real: the Mission rule (`FUN_08882d20`); the day-1 scripts that set and clear
+    the mission word (`--trace-day1`); the saves' fields; the cause (the test fails
+    without the fix: "Battle opened after it: Mission enabled").
+  - Real (Linux app, copies of the owner's saves): NEWDATA loaded, OKE Configuration
+    played `tutorial04d` (mission 1), and Battle showed Mission enabled; before the
+    fix it was greyed. AA: `tutorial05c` set mission 2; the Battle screen wasn't
+    reached in that scripted run (the lesson goes on into the chip editor).
+  - Guess: that the game rebuilds the menu on each visit. `CBattleSelectFlow` is
+    created per visit, and the Mission check runs in its setup.
+  - Not tested: on Windows; NEW and NEWDATAM in the app (no lesson is waiting on a
+    mission there; Mission opens in lesson 3 as in a new game).
+  - No migration: the saves hold the right values; nothing in them is wrong.
+  - NEWDATAM has `+0x2B28` (the input limit) at 0, not -1. The port never reads it,
+    so it does nothing here.
+- **How to test:** `ctest --test-dir build/pc-m32 -R story_steps`. On Windows: load
+  NEWDATA, choose OKE Configuration (lesson 4's next script plays), go back, choose
+  Battle: Mission is no longer greyed.
+- **Docs updated:** `docs/story.md` (Battle's menu, Continue)
+- **Known gaps:** the Battle screen listed all four items in Story Mode; fixed in
+  part 2 above.
+
 ## 2026-11-28: chip-grid-fullsize (the chip editor at full size, with the mini-map)
 
 - **Date:** 2026-11-28

@@ -18,6 +18,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "battle_menu.h"
 #include "fileio.h"
 #include "gamedata.h"
 #include "heap.h"
@@ -33,7 +34,7 @@
 #include "team_trade.h"
 #include "voice.h"
 
-static int failures;
+static int failures, trace_day1;
 static int verbose;
 
 #define CHECK(cond, ...)                      \
@@ -59,6 +60,7 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--disc") && i + 1 < argc) disc = argv[++i];
         else if (!strcmp(argv[i], "--elf") && i + 1 < argc) elf = argv[++i];
         else if (!strcmp(argv[i], "-v")) verbose = 1;
+        else if (!strcmp(argv[i], "--trace-day1")) trace_day1 = 1;
         else {
             fprintf(stderr, "usage: %s [--disc DIR] [--elf FILE] [-v]\n", argv[0]);
             return 2;
@@ -137,6 +139,36 @@ int main(int argc, char **argv)
               "closing gives its memory and slot back");
         fileset_close(entrance);
         fileset_close(boot);
+    }
+
+    if (trace_day1) {
+        /* --trace-day1: day 1's scripts in file order on a new story, with the mission
+         * word and the Battle menu's words after each (a diagnostic, not a check). */
+        savedata_new_game();
+        savedata_story_new();
+        savedata_set_story_step(2);
+        const char *path = "adv/tutorial_a.chs";
+        int32_t size = fileio_file_size(path);
+        uint8_t *data = size > 0x20 ? malloc((size_t)size + 1) : NULL;
+        if (data && fileio_read_file(path, data, (uint32_t)size) == size) {
+            uint32_t count, table, pool;
+            memcpy(&count, data + 8, 4);
+            memcpy(&table, data + 0x10, 4);
+            memcpy(&pool, data + 0x1C, 4);
+            for (uint32_t i = 0; i < count; i++) {
+                uint32_t off;
+                memcpy(&off, data + table + 8 * i, 4);
+                char id[0x41];
+                snprintf(id, sizeof id, "%s", (const char *)data + pool + off);
+                scene_apply(path, id);
+                printf("%-22s mission %3d  hub %d%d%d%d%d%d  battle menu %d%d%d%d\n", id, savedata_story_battle(),
+                       savedata_menu_limit(0), savedata_menu_limit(1), savedata_menu_limit(2), savedata_menu_limit(3),
+                       savedata_menu_limit(4), savedata_menu_limit(5), savedata_menu_limit(0x35),
+                       savedata_menu_limit(0x36), savedata_menu_limit(0x37), savedata_menu_limit(0x38));
+            }
+        }
+        free(data);
+        return 0;
     }
 
     savedata_new_game();
@@ -348,6 +380,64 @@ int main(int argc, char **argv)
             CHECK(!manual && mark == 0xFD, "card 2 with attack chips: manual %d, mark 0x%X (0, Auto 0xFD)", manual,
                   mark);
         }
+    }
+
+    /* The Battle screen's Mission item (FUN_08882d20: greyed while the mission word,
+     * +0x2B2C, is below 0). Lessons 4 and 5 set the mission from OKE Configuration
+     * (tutorial04d, tutorial05c), not from the Battle screen, so the Battle menu must be
+     * built when it opens, not once with the hub: a story saved in lesson 4 and loaded,
+     * or played on from lesson 3, had Mission greyed for good. */
+    {
+        savedata_new_game();
+        savedata_story_new();
+        savedata_set_story_step(2);
+        int before = savedata_menu_limit(0x36);
+        scene_apply("adv/tutorial_a.chs", "tutorial01a"); /* the hub plays the day's first */
+        battle_menu_start_story();
+        battle_menu_open_select();
+        CHECK(before == 0 && savedata_menu_limit(0x36) == 1, "Mission's menu word: %d in a new story, %d after tutorial01a",
+              before, savedata_menu_limit(0x36));
+        CHECK(battle_menu_select_state(1) == 1, "day 1 before a lesson's mission: Battle > Mission greyed (mission %d)",
+              savedata_story_battle());
+        bool applied = scene_apply("adv/tutorial_a.chs", "tutorial04d");
+        CHECK(applied && savedata_story_battle() == 1, "tutorial04d (on OKE Configuration) sets mission %d (1)",
+              savedata_story_battle());
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(1) == 0, "Battle opened after it: Mission enabled");
+        scene_apply("adv/tutorial_a.chs", "tutorial04_succeed");
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(1) == 1 && savedata_story_battle() == -1,
+              "after tutorial04_succeed: Mission greyed again (mission %d)", savedata_story_battle());
+    }
+    /* The items listed (FUN_088838f8): those whose menu word (0x35 + item) is 1 or 2;
+     * Story Mode never lists Matchmaking, Battle Mode never Mission. Day 1's opening
+     * script turns on Mission's word alone (the lessons don't change these), Battle Mode's new game
+     * all but Mission's (FUN_0895de04). */
+    {
+        savedata_new_game();
+        savedata_story_new();
+        savedata_set_story_step(2);
+        scene_apply("adv/tutorial_a.chs", "tutorial01a"); /* the hub plays the day's first */
+        battle_menu_start_story();
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == -1 && battle_menu_select_state(1) >= 0 &&
+                  battle_menu_select_state(2) == -1 && battle_menu_select_state(3) == -1,
+              "a new story's Battle lists Mission alone (states %d %d %d %d)", battle_menu_select_state(0),
+              battle_menu_select_state(1), battle_menu_select_state(2), battle_menu_select_state(3));
+        for (int w = 0x35; w <= 0x38; w++)
+            savedata_set_menu_limit(w, 2);
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == 0 && battle_menu_select_state(2) == 0 && battle_menu_select_state(3) == -1,
+              "all four words on in Story Mode: Test Program and Battle Arena listed, Matchmaking not (%d %d %d)",
+              battle_menu_select_state(0), battle_menu_select_state(2), battle_menu_select_state(3));
+        savedata_battle_mode_new();
+        battle_menu_start();
+        battle_menu_open_select();
+        CHECK(battle_menu_select_state(0) == 0 && battle_menu_select_state(1) == -1 && battle_menu_select_state(2) == 0 &&
+                  battle_menu_select_state(3) == 0,
+              "Battle Mode's new game: Test Program, Battle Arena, Matchmaking; no Mission (%d %d %d %d)",
+              battle_menu_select_state(0), battle_menu_select_state(1), battle_menu_select_state(2),
+              battle_menu_select_state(3));
     }
 
     printf("%d steps, %d script commands read; %s\n", STORY_STEPS, commands,
