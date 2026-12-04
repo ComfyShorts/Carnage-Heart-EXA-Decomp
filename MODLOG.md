@@ -2,6 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: docs/mod-features, one page per non-native feature (docs only)
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-1e1hbc` (commit pending, not merged)
+- **What changed:** new folder `docs/mod-features/` with a page for each thing the
+  port adds that the PSP game lacks: chip grid zoom, the chip grid status box,
+  `--battle-hints`, keyboard / gamepad / `controls.ini`, the key names in the title
+  bar, the text keyboard stand-in, the window and `--scale`, `--unlock-all`, and the
+  other command-line options. Each says what it does, the buttons or keys, and its
+  limits. `README.md` there indexes them and lists what was checked and found to be the
+  game's own (camera modes, battle menu, System Menu, part window and others).
+  `docs/controls.md` points to the folder. No code changed.
+- **Why:** the owner's standing rule: every non-native feature gets its own document.
+- **Real or guess or not tested:**
+  - Real: every button, key and option on the pages was read from the code on `main`
+    (`a98671c`): `controls.c` defaults, `oke_soft.c` (SELECT in five grid modes),
+    `osk.c` (the keyboard's buttons), `battle.c` (`build_hints`), `main.c` (options),
+    `sdl_platform.c` (Escape, resizable letterbox window).
+  - Real: "native" for the camera modes, battle menu, System Menu and part window
+    comes from their MODLOG entries and docs, which trace them to the game's code.
+  - Not tested: nothing was run; docs only. "A part fitted under `--unlock-all` stays
+    on the saved card" and "counter names with small letters" are marked not tested on
+    their pages.
+  - Not found: an OKE Configuration view zoom added by the port. The game has its own
+    (L / R in a separate view mode, probably Snapshot), not ported.
+- **How to test:** nothing to build. Read `docs/mod-features/README.md` on GitHub and
+  try the buttons it lists in the game.
+- **Docs updated:** `docs/mod-features/` (new), `docs/controls.md`.
+- **Known gaps:** none known. New features must add their page in the same PR.
+
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 
 - **Date:** 2026-11-29
