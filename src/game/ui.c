@@ -182,6 +182,15 @@ int ui_text_width(const char *s, const TextStyle *st)
     return w;
 }
 
+uint32_t ui_game_color(int index, int alpha)
+{
+    uint32_t a = 0x004440D0u + 3u * (uint32_t)index;
+    uint8_t b[3];
+    for (int i = 0; i < 3; i++)
+        b[i] = (uint8_t)(gamedata_word((a + (uint32_t)i) & ~3u, 0) >> (8 * ((a + (uint32_t)i) & 3)));
+    return (uint32_t)(alpha & 0xFF) << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
+}
+
 float ui_pulse(float t)
 {
     float s = sinf(t * 2.0f * (float)M_PI / 1.2f - (float)M_PI / 2.0f);
@@ -352,11 +361,11 @@ void ui_menu_draw(const UiMenu *m)
                 picture_draw(button, x0, y, 0, BLEND_ALPHA,
                              it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xCFCFCF : alpha_white(alpha), 0, 0);
             }
+            /* FUN_08897248: a button that isn't selected (+0x3C clear) draws its text
+             * in the game's colour 9 (7F7F7F), disabled or not; the selected one in
+             * the style's colour */
             TextStyle st = m->style;
-            if (selected)
-                st.color = m->selected_color;
-            if (it->disabled)
-                st.color = 0xFF808080;
+            st.color = selected ? m->selected_color : ui_game_color(9, 0xFF);
             int th = st.height;
             ui_text(it->text, &st, x0 + m->text_x, y + (bh - th) / 2, alpha);
             if (it->value && m->value_x) {

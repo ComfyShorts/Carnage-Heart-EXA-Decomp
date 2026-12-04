@@ -27,6 +27,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
 #include "numeric.h"
 #include "oke_card.h"
 #include "oke_custom.h"
@@ -97,7 +98,9 @@ static struct {
     int copy_from;
     AskKind ask_kind;
     UiAsk ask;
-    int hw_items[HWI_COUNT], hw_count, hw_cursor;
+    int hw_items[HWI_COUNT], hw_count, hw_cursor; /* the shown page's items */
+    UiMenu hw_menu;  /* CTopMenuWndEx's page (FUN_08ad7cd4) */
+    int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
     int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
     int slider_item, slider_value, slider_keep; /* the tuning slider (CTuneWnd's +0xB4 / +0xB8) */
@@ -205,22 +208,57 @@ void oke_menu_open(void)
 
 /* ---- the hardware menu ---- */
 
-static void build_hw_items(void)
-{
-    const OkeDataBase *card = savedata_card(current());
-    g.hw_count = 0;
-    for (int i = 0; i < HWI_COUNT; i++)
-        if (hw_item_shown(card, i))
-            g.hw_items[g.hw_count++] = i;
-    if (g.hw_cursor >= g.hw_count)
-        g.hw_cursor = 0;
-}
-
 static bool hw_item_enabled(int item)
 {
     if (!savedata_card_used(current()))
         return item == HWI_BODY; /* FUN_088f9694: FUN_08ad8944 on the rest */
     return true;
+}
+
+/* Whether a category goes on the second page (FUN_088f9694 fills page 1 with Body, CPU,
+ * Armor, Add. Armor and the body's weapons, page 2 with Energy, Output and options). */
+static bool hw_on_page(int item, int page)
+{
+    return (item >= HWI_ENERGY) == (page == 1);
+}
+
+static int hw_page_count(int page)
+{
+    const OkeDataBase *card = savedata_card(current());
+    int n = 0;
+    for (int i = 0; i < HWI_COUNT; i++)
+        n += hw_item_shown(card, i) && hw_on_page(i, page);
+    return n;
+}
+
+/* The shown page's CTopMenuWnd, at (0, 0x18 + 4) as the top menu, on bf_menb2 /
+ * bf_menl2, buttons the picture's height - 5 apart (FUN_08ad7cd4). */
+static void build_hw_items(void)
+{
+    const OkeDataBase *card = savedata_card(current());
+    if (g.hw_page == 1 && hw_page_count(1) == 0)
+        g.hw_page = 0;
+    g.hw_count = 0;
+    for (int i = 0; i < HWI_COUNT; i++)
+        if (hw_item_shown(card, i) && hw_on_page(i, g.hw_page))
+            g.hw_items[g.hw_count++] = i;
+    if (g.hw_cursor >= g.hw_count)
+        g.hw_cursor = g.hw_count > 0 ? g.hw_count - 1 : 0;
+    Tween fade = g.hw_menu.fade, slide = g.hw_menu.slide;
+    bool active = g.hw_menu.active;
+    float pulse = g.hw_menu.pulse_t;
+    ui_menu_init(&g.hw_menu, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    for (int r = 0; r < g.hw_count; r++) {
+        int item = g.hw_items[r];
+        UiMenuItem *it = ui_menu_add(&g.hw_menu, hard_string(0xCF + item), item, 0, PART_BF_MENB2, PART_BF_MENL2);
+        if (it && !hw_item_enabled(item))
+            it->disabled = true;
+    }
+    g.hw_menu.cursor = g.hw_cursor;
+    g.hw_menu.fade = fade;
+    g.hw_menu.slide = slide;
+    g.hw_menu.active = active;
+    g.hw_menu.pulse_t = pulse;
 }
 
 /* The help line of each category: CHardString 2 Body, 3 CPU, 0xF3 / 0xF4 armour,
@@ -268,7 +306,9 @@ static void enter_item(int id)
     case ITEM_HARDWARE: /* CHardDesignFlow */
         g.mode = MODE_HARDWARE;
         g.hw_cursor = 0;
+        g.hw_page = 0;
         build_hw_items();
+        ui_menu_open(&g.hw_menu);
         battle_menu_field(0x20, 0); /* FUN_088f6748 */
         break;
     case ITEM_SOFTWARE: /* CSoftDesignFlow; string 0x2E until the hardware is set */
@@ -573,18 +613,27 @@ static void update_privacy(void)
     }
 }
 
+/* CTopMenuWndEx's input: the page's up / down (FUN_08ad75ec), and right or left
+ * (FUN_08ad8ad4) turning to the other page when both have buttons, the cursor kept
+ * on its row or the new page's last. */
 static void update_hardware(void)
 {
-    int old_cursor = g.hw_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.hw_cursor = (g.hw_cursor + g.hw_count - 1) % g.hw_count;
+    if (g.hw_count <= 0)
+        build_hw_items();
+    if (g.hw_count <= 0)
+        return;
+    g.hw_menu.cursor = g.hw_cursor;
+    if (ui_menu_input(&g.hw_menu)) /* plays sound 9 */
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.hw_cursor = (g.hw_cursor + 1) % g.hw_count;
+    g.hw_cursor = g.hw_menu.cursor;
+    if ((pad_pressed(PSP_CTRL_RIGHT) || pad_pressed(PSP_CTRL_LEFT)) && hw_page_count(0) > 0 &&
+        hw_page_count(1) > 0) {
+        g.hw_page ^= 1;
+        build_hw_items();
+        ui_menu_open(&g.hw_menu);
+        sound_se(SE_CURSOR, 1.0f);
         g.message = NULL;
     }
-    if (g.hw_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
     int item = g.hw_items[g.hw_cursor];
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
@@ -662,6 +711,8 @@ int oke_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
     g.top.active = g.mode == MODE_TOP;
+    ui_menu_update(&g.hw_menu, dt);
+    g.hw_menu.active = g.mode == MODE_HARDWARE;
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
@@ -772,38 +823,15 @@ static void draw_card_list(int x, int y, int w)
     }
 }
 
-static void draw_hardware(int x, int y)
-{
-    const OkeDataBase *card = savedata_card(current());
-    const int w = 196, pitch = 13;
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, g.hw_count * pitch + 30, 8, 1.0f);
-    ui_text(nz(dstr(0x19)), dark(), x + 10, y + 6, 1.0f);
-    for (int r = 0; r < g.hw_count; r++) {
-        int item = g.hw_items[r], ry = y + 24 + r * pitch;
-        if (r == g.hw_cursor)
-            draw_cursor(x + 4, ry - 2, w - 8, pitch + 1);
-        const TextStyle *st = hw_item_enabled(item) ? small() : small_color(0xFF808080);
-        ui_text(nz(hard_string(0xCF + item)), st, x + 10, ry, 1.0f);
-        char v[48] = "";
-        if (savedata_card_used(current())) {
-            int part = hw_item_part(card, item);
-            if (item == HWI_ENERGY || item == HWI_OUTPUT)
-                snprintf(v, sizeof v, "%d%%", part);
-            else
-                snprintf(v, sizeof v, "%s", nz(part_name(item, part)));
-        }
-        ui_text(v, st, x + 92, ry, 1.0f);
-    }
-}
-
 /* The slider (FUN_08adf624): its title, the gauge (op_svf_l's left end and body,
  * bf_cur7 filled to value / 150 of its width) and the value; beside it the numbers
  * the setting changes (FUN_08adff5c for the energy, FUN_08ae07a0 for the output). */
 static void draw_slider(int x, int y)
 {
     const OkeDataBase *card = savedata_card(current());
-    const int w = 214, h = 44;
-    ui_frame(ui_part(PART_BF_TWND2), x, y, w, h, 8, 1.0f);
+    Picture *frame = ui_part(PART_BF_TWND2);
+    const int w = 214, h = frame ? picture_height(frame) : 44;
+    ui_frame(frame, x, y, w, h, 8, 1.0f);
     /* the window's title is a literal of the class (0x08c40a18 / 0x08c40a24) */
     const char *title = gamedata_string(g.slider_item == HWI_ENERGY ? 0x0043CA18u : 0x0043CA24u);
     ui_text(nz(title), dark(), x + 0xC, y + 4, 1.0f);
@@ -827,7 +855,8 @@ static void draw_slider(int x, int y)
     snprintf(v, sizeof v, "%d%%", g.slider_value);
     ui_text(v, dark(), x + w - 44, y + 4, 1.0f);
     /* the numbers it changes */
-    int ix = x, iy = y + h + 4, lx = ix + 10, vx = ix + 0x46 + 40;
+    /* the numbers window right under it (FUN_08adfd8c at y + bf_twnd2's height) */
+    int ix = x, iy = y + h, lx = ix + 10, vx = ix + 0x46 + 40;
     ui_frame(ui_part(PART_BF_SWND4), ix, iy, w, 0x52, 8, 1.0f);
     int body = hw_get(card, HW_BODY);
     if (g.slider_item == HWI_ENERGY) {
@@ -1059,6 +1088,199 @@ static void draw_weight(const OkeDataBase *preview)
     numeric_draw_unit(NUM_UNIT_KG, false, x + 0xA0, y + 9, 1.0f);
 }
 
+/* ---- the hardware menu's windows (CHardDesignMngr mode 1, FUN_088f6748) ---- */
+
+/* CTopMenuWndEx's arrow (draw FUN_08ad8cd4, part 0x86): while the menu takes input,
+ * pointing right on page 1 (source (16, 0, 16, 19) at (+0x88, +9)) and left on page 2
+ * ((0, 0, 16, 19) at (+0x8C, +9)), at the menu's alpha. */
+#define PART_HW_ARROW 0x86
+static void draw_hw_arrow(void)
+{
+    Picture *p = ui_part(PART_HW_ARROW);
+    if (!p || g.mode != MODE_HARDWARE || hw_page_count(0) <= 0 || hw_page_count(1) <= 0)
+        return;
+    uint32_t a = (uint32_t)(tween_value(&g.hw_menu.fade) * 255.0f) & 0xFF;
+    int x = g.hw_menu.x, y = g.hw_menu.y;
+    if (g.hw_page == 0)
+        picture_draw_rect(p, x + 0x88, y + 9, 0, 0x10, 0, 0x10, 0x13, BLEND_ALPHA, a << 24 | 0xFFFFFF, 0, 0);
+    else
+        picture_draw_rect(p, x + 0x8C, y + 9, 0, 0, 0, 0x10, 0x13, BLEND_ALPHA, a << 24 | 0xFFFFFF, 0, 0);
+}
+
+/* The info window (class at 0x08c99fa8: Initialize FUN_089f42f8, Create FUN_089f4474,
+ * draw FUN_089f46b4): a CStripeWnd of parts 0xCF-0xD3, 0xB4 wide, at x 300 and 3 px
+ * below the weight window; its height by category (FUN_089f5ab0). It shows the part
+ * the card has in the menu's category (FUN_089f41a8, only for a card in use) and is
+ * hidden for an empty additional armour, weapon or option slot (FUN_089f45c4). */
+#define HW_INFO_X 300
+#define HW_INFO_W 0xB4
+static int hw_info_height(int item)
+{
+    switch (item) {
+    case HWI_BODY: return 0x9A;
+    case HWI_CPU: return 0x5A;
+    case HWI_ARMOR: return 0x6A;
+    case HWI_ADD_ARMOR: return 0x4A;
+    case HWI_ENERGY: return 0x6A;
+    case HWI_OUTPUT: return 0x5A;
+    default: return item >= HWI_OPTION1 ? 0x5A : 0x8A;
+    }
+}
+
+static const TextStyle *hw_info_label(void) /* +0x1CC */
+{
+    static TextStyle st;
+    st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
+    return &st;
+}
+
+/* FUN_089f5758 (the title without an icon, at (+6, +10)) and FUN_089f5be8 (the part's
+ * icon (FUN_088d88a4) at (+6, +10), the name at (+0x18, +10)); style +0x1AC. */
+static void hw_info_title(const char *name, int icon_item, int id, int x, int y)
+{
+    TextStyle st = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
+    if (icon_item >= 0) {
+        draw_part_icon(icon_item, id, x + 6, y + 10);
+        ui_text(nz(name), &st, x + 0x18, y + 10, 1.0f);
+    } else {
+        ui_text(nz(name), &st, x + 6, y + 10, 1.0f);
+    }
+}
+
+/* FUN_089f58fc: row r's label at (+6, +0x22 + 16 r). */
+static void hw_info_row_label(int row, int label, int x, int y)
+{
+    ui_text(nz(dstr(label)), hw_info_label(), x + 6, y + 0x22 + 0x10 * row, 1.0f);
+}
+
+/* FUN_089f5e54: the label, and the number (FUN_088c4814: +0xBC, or +0x12C with 3
+ * digits and a decimal for unit 0xC) at (+w * 11 / 20, +0x22 + 16 r). */
+static void hw_info_number2(int row, int label, int value, int second, int unit, int x, int y)
+{
+    hw_info_row_label(row, label, x, y);
+    NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
+    numeric_draw(&st, (float)value, second, unit, x + HW_INFO_W * 11 / 20, y + 0x22 + 0x10 * row, 1.0f);
+}
+
+static void hw_info_number(int row, int label, int value, int unit, int x, int y)
+{
+    hw_info_number2(row, label, value, 0, unit, x, y);
+}
+
+/* FUN_089f6050: a text value. With a label, the label and then the text in 0xA08160 at
+ * (+w * 11 / 20 + offset); without, the text in the label's style at (+6). The callers
+ * pass 0x32 - 6 x the text's length as the offset. */
+static void hw_info_text(int row, int label, const char *text, int x, int y)
+{
+    int ry = y + 0x22 + 0x10 * row;
+    if (label < 0) {
+        ui_text(nz(text), hw_info_label(), x + 6, ry, 1.0f);
+        return;
+    }
+    hw_info_row_label(row, label, x, y);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFA08160, 0);
+    int off = 0x32 - 6 * (int)strlen(nz(text));
+    ui_text(nz(text), &st, x + HW_INFO_W * 11 / 20 + off, ry, 1.0f);
+}
+
+static void draw_hw_info(int item)
+{
+    const OkeDataBase *card = savedata_card(current());
+    if (!savedata_card_used(current()))
+        return;
+    int id = hw_item_part(card, item);
+    bool slot = item == HWI_ADD_ARMOR || (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) ||
+                (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS);
+    if (slot && id <= 0)
+        return;
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    int x = HW_INFO_X, y = l.weight[1] + l.weight[3] + 3;
+    five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
+    switch (item) {
+    case HWI_BODY: /* FUN_089f4850 */
+        hw_info_title(oke_body_name(id), -1, id, x, y);
+        hw_info_text(0, 0x30, oke_body_type_name(body_type(id)), x, y);
+        hw_info_number(1, 0x31, body_durability(id), NUM_UNIT_P, x, y);
+        hw_info_number(2, 0x32, body_weight(id) + oke_energy_weight(card), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x33, oke_payload(card), NUM_UNIT_KG, x, y);
+        hw_info_number(4, 0x34, body_weapons(id), NUM_UNIT_NONE, x, y);
+        hw_info_number(5, 0x35, body_energy(id), NUM_UNIT_GJ, x, y);
+        /* FUN_089ed718; the port's value as the parts list's (draw_specs) */
+        hw_info_number(6, 0x36, body_heat(id) * oke_heat_resist(card) / 100, NUM_UNIT_P, x, y);
+        break;
+    case HWI_CPU: /* FUN_089f4b64 */
+        hw_info_title(oke_cpu_name(id), -1, id, x, y);
+        hw_info_number(0, 0x37, cpu_memory(id), 6, x, y);
+        hw_info_number(1, 0x38, cpu_speed(id), 8, x, y);
+        hw_info_number(2, 0x39, cpu_weight(id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ARMOR: /* FUN_089f4ce0 */
+        hw_info_title(oke_armor_name(id), HWI_ARMOR, id, x, y);
+        hw_info_number(0, 0x42, armor_stat(id, 1), NUM_UNIT_P, x, y);
+        hw_info_number(1, 0x43, armor_stat(id, 2), NUM_UNIT_P, x, y);
+        hw_info_number(2, 0x44, armor_stat(id, 0), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x45, armor_weight(card, id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ADD_ARMOR: /* FUN_089f4e60 */
+        hw_info_title(oke_add_armor_name(id), HWI_ADD_ARMOR, id, x, y);
+        hw_info_number(0, 0x46, add_armor_rate(id), NUM_UNIT_KG, x, y);
+        hw_info_number(1, 0x47, add_armor_weight(card, id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ENERGY: /* FUN_089f52d4: the title is a literal of the class, "Energy" */
+        hw_info_title(gamedata_string(0x004181FCu), -1, 0, x, y);
+        hw_info_number(0, 0x48, hw_get(card, HW_ENERGY), 7, x, y);
+        hw_info_number(1, 0x49, oke_energy_amount(card), NUM_UNIT_GJ, x, y);
+        hw_info_number(2, 0x4A, oke_energy_weight(card), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x4B, oke_heat_resist(card), 7, x, y);
+        break;
+    case HWI_OUTPUT: /* FUN_089f5460: "Engine" */
+        hw_info_title(gamedata_string(0x00418204u), -1, 0, x, y);
+        hw_info_number(0, 0x4C, hw_get(card, HW_OUTPUT), 7, x, y);
+        hw_info_number(1, 0x4D, oke_payload(card), NUM_UNIT_KG, x, y);
+        hw_info_number(2, 0x4E, oke_consumption(card), 7, x, y);
+        break;
+    default:
+        if (item >= HWI_OPTION1) { /* FUN_089f5598 */
+            hw_info_title(oke_option_name(id), HWI_OPTION1, id, x, y);
+            hw_info_number(0, 0x4F, option_stat(id), 0xB, x, y);
+            hw_info_number(1, 0x50, option_time(id) / 30, 0xC, x, y);
+            hw_info_number(2, 0x51, option_weight(id), NUM_UNIT_KG, x, y);
+        } else { /* FUN_089f4fc8: a weapon slot */
+            int slot_no = item - HWI_WEAPON1, ammo = hw_get(card, HW_AMMO + 4 * slot_no);
+            hw_info_title(oke_weapon_name(id), HWI_WEAPON1, id, x, y);
+            hw_info_text(0, -1, oke_category_name(weapon_category(id)), x, y);
+            hw_info_number2(1, 0x3B, weapon_power(id), weapon_shots(id), NUM_UNIT_P, x, y);
+            hw_info_number(2, 0x3C, weapon_launch_heat(id), NUM_UNIT_P, x, y);
+            hw_info_number(3, 0x3D, weapon_impact_heat(id), NUM_UNIT_P, x, y);
+            hw_info_number(4, 0x3E, ammo, 10, x, y);
+            hw_info_number(5, 0x3F, weapon_weight(id, ammo), NUM_UNIT_KG, x, y);
+        }
+        break;
+    }
+}
+
+/* CHardDesignMngr's key guide (+0x64, a CKeyGuideWnd at (1, 0xCE) on cm_btn_p of the
+ * hard pictures, style (0, 6, 12, 12) white): the draw (FUN_088f9010) sets
+ * CHardString 0xC2 "#aRotate Camera  #h#jChange Menu" while the menu takes input
+ * and the OKE can be turned, 0xBF "#h#jChange Menu" when it can't (a new card),
+ * and 0xC3 "#aRotate Camera" in the sliders and lists. Which test FUN_088fd15c makes
+ * isn't checked: the port turns the OKE whenever the card is in use. */
+static void draw_hw_guide(void)
+{
+    static Picture *sheet;
+    if (!sheet)
+        sheet = picture_load("parts/hard/cm_btn_p.gim");
+    bool turn = savedata_card_used(current());
+    const char *text;
+    if (g.mode == MODE_HARDWARE)
+        text = hard_string(turn ? 0xC2 : 0xBF);
+    else
+        text = turn ? hard_string(0xC3) : "";
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(text, sheet, &st, 1, 0xCE, 1.0f);
+}
+
 /* CEquipmentSelectWnd's list (draw FUN_088da750: FUN_088dc490 for bodies and CPUs,
  * FUN_088db7a4 with icons for the rest): the frame bf_swnd2, rows 16 px.
  *  - The cursor (+0x374, FUN_088b3b8c with no picture) is a 0x98 x 0xC bar in the
@@ -1221,8 +1443,12 @@ void oke_menu_draw(void)
             ui_ask_draw(&g.ask);
         break;
     case MODE_HARDWARE:
-        draw_hardware(4, 22);
-        draw_card(c);
+        draw_hw_guide();
+        ui_menu_draw(&g.hw_menu);
+        draw_hw_arrow();
+        draw_weight(savedata_card(c));
+        if (g.hw_count > 0)
+            draw_hw_info(g.hw_items[g.hw_cursor]);
         break;
     case MODE_PARTS:
         draw_parts();
@@ -1251,9 +1477,14 @@ void oke_menu_draw(void)
         draw_card(c);
         break;
     case MODE_SLIDER:
-        draw_hardware(4, 22);
-        draw_card(c);
-        draw_slider(130, 90);
+        draw_hw_guide();
+        ui_menu_draw(&g.hw_menu);
+        draw_weight(savedata_card(c));
+        draw_hw_info(g.slider_item);
+        { /* CHardDesignMngr's Initialize: the slider at (2, bf_ttl2's height) (FUN_08adf2f4) */
+            Picture *band = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
+            draw_slider(2, band ? picture_height(band) : 0x18);
+        }
         break;
     }
     if (!(g.mode == MODE_NOTES && notes_help_hidden()))

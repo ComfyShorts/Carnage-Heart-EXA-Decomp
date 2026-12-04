@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: Hardware screen rebuilt from the game's code
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** OKE Configuration > Hardware no longer shows the port's made-up
+  white table and the card window. It now has the game's layout: the category buttons
+  on two pages (Body .. Weapons, then Energy, Output and Options) with an arrow, turned
+  with Left / Right; the weight window at the top right; an info window under it with
+  the part the card holds in the selected category (labels, numbers and units); and the
+  button guide strip "Rotate Camera / Change Menu" at the bottom left, with the game's
+  button pictures. Menu buttons everywhere now draw unselected text in the game's grey
+  (7F7F7F) instead of dark grey.
+- **Why:** the owner's PPSSPP screenshot of the Hardware screen.
+- **Real or guess or not tested:**
+  - Real: page split and arrow (`FUN_088f9694`, `FUN_08ad7cd4`, `FUN_08ad8ad4`,
+    `FUN_08ad8cd4`); info window place, size, heights, rows and units (`FUN_089f42f8`,
+    `FUN_089f4474` read from the machine code for 0xB4 x 0x8C, `FUN_089f5ab0`,
+    `FUN_089f4850` .. `FUN_089f6050`); guide strings and switching (`FUN_088f9010`, the
+    screen's draw); guide layout and colours (`FUN_0891b438`, `FUN_0891b26c`, `FUN_08919c04`);
+    button text colour (`FUN_08897248`).
+  - Checked: cloud screenshots of Weapon 1 and Engine Output on page 2 against the
+    owner's PPSSPP shot: buttons on the same rows (28, 47, 66 ..), arrow, windows and
+    guide in place, values match (Tungsten Shell 76 P / 44 P / 40 P).
+  - Guess: when "Rotate Camera" is left out (the port shows it whenever the card is in
+    use); the page change animation is the menu's open slide.
+  - Not tested: real Windows; Body, CPU, armour and option info windows were not
+    screenshotted (same code path as the weapon one).
+- **How to test:** Battle Mode > OKE Configuration > Hardware. Up / down moves through
+  the categories; the window on the right shows the fitted part; Left or Right shows
+  Energy, Engine Output and the options and back.
+- **Docs updated:** `docs/screens.md` (Hardware row, "Button guides").
+- **Known gaps:** the info window's fade; the stripe window is still the port's
+  five-piece approximation.
+
 ## 2026-12-04: Battle Mode menu layout and help text size
 
 - **Date:** 2026-12-04
