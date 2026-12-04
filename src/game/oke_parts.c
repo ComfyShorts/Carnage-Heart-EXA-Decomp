@@ -455,6 +455,68 @@ const char *part_help(int item, int id)
     }
 }
 
+/* ---- the list's colours and icons ---- */
+
+int part_weight_state(const OkeDataBase *card, bool used, int item, int id)
+{
+    if (!used && item == HWI_BODY) /* FUN_089eea18 false: no weighing */
+        return id == 0x19 || id == 0x1A || id == 0x1C || id == 0x1D || id == 0x23;
+    OkeDataBase preview = *card;
+    hw_equip(&preview, item, id);
+    return oke_weight_state(&preview);
+}
+
+uint32_t part_state_color(int state)
+{
+    switch (state) {
+    case 0: return 0xFF539C56;
+    case 1: return 0xFF3F3F3F; /* FUN_08b168e0(8): 3F 3F 3F */
+    case 2: return 0xFF0F84DF;
+    case 3: return 0xFF1717D4;
+    default: return 0;
+    }
+}
+
+/* FUN_088d8770: the weapon's icon number from its ability; the missiles (ability
+ * 0xB) and rockets (0xC) by category. 0 means none. */
+static int weapon_icon(int w)
+{
+    int ability = weapon_ability(w), cat = weapon_category(w);
+    if (ability == 0xB)
+        return cat == 11 ? 0x15 : cat == 12 ? 0x14 : cat == 13 ? 0x13 : 0;
+    if (ability == 0xC)
+        return cat == 14 ? 0x18 : cat == 15 ? 0x17 : cat == 16 ? 0x16 : 0;
+    return ability >= 1 && ability <= 0x12 ? ability : 0;
+}
+
+bool part_icon(int item, int id, int *u, int *v)
+{
+    int cell, row0;
+    if (item == HWI_ARMOR) {
+        if (id < 0 || id >= OKE_ARMORS)
+            return false;
+        cell = id, row0 = 0x30;
+    } else if (item == HWI_ADD_ARMOR) {
+        if (id <= 0 || id >= OKE_ADD_ARMORS)
+            return false;
+        cell = id - 1, row0 = 0x50;
+    } else if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) {
+        int n = id > 0 && id < OKE_WEAPONS ? weapon_icon(id) : 0;
+        if (n <= 0)
+            return false;
+        cell = n - 1, row0 = 0;
+    } else if (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS) {
+        if (id <= 0 || id >= OKE_OPTIONS)
+            return false;
+        cell = id - 1, row0 = 0x60;
+    } else {
+        return false;
+    }
+    *u = (cell & 7) * 16;
+    *v = (cell >> 3) * 16 + row0;
+    return true;
+}
+
 /* ---- changing parts ---- */
 
 /* FUN_089f3a14: a body's defaults. Each weapon slot gets the first weapon type it
