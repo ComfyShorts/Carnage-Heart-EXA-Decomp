@@ -37,6 +37,14 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   feet at the bottom).
 - **Docs updated:** `docs/DESIGN.md` ("the parts screen's number pictures and the body
   close-up"), `docs/screens.md` (the parts lists), `README.md`.
+- **Fix (2026-12-04):** on the owner's WSL `part_view` failed to start: "libavcodec.so.62:
+  cannot open shared object file". The test now uses the number drawing, which pulls in
+  code linked to libavcodec, and the test wasn't in the CMakeLists list of programs that
+  get the `.deps` library folder baked in (RPATH). Added it, and the four other tests
+  missing from that list (`oke_view`, `counter`, `chip_judge`, `chip_edit`). Real: the
+  error and the missing list entries; checked in the cloud that the five binaries now
+  carry the RPATH. Not tested: the cloud build has no libavcodec, so the owner's run is
+  the real check.
 - **Known gaps:** the weapon's shot count after its power isn't drawn; the main OKE view
   (`oke_view.c`) should turn its eye round the origin too (small difference, not
   changed); Shop prices and the card number are still text.
