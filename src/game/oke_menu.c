@@ -1143,13 +1143,50 @@ static const char *help_text(void)
     }
 }
 
-/* CMenuTitleWnd's band and "OKE Configuration". */
+/* CHardDesignMngr's title, a literal of the class (s_Hardware_08beb94c). */
+static const char *hard_title(void)
+{
+    return gamedata_string(0x003E794Cu);
+}
+
+/* The title bands (menu_title.c): Battle Mode's (battle_menu_titles), then what
+ * OKE Configuration pushes, all with colour 2 (MTW_BG_COLOR_OKE_D, bf_ttl2, the blue
+ * band with the gear):
+ *   CDesignMngr's top menu (mode 1, FUN_088be348): "OKE Configuration" (0xC6);
+ *   Select OKE Card (COkeCard FUN_089e76a8): CDesignString 0x18;
+ *   OKE Customization (mode 2, FUN_088ba534), Emblems (mode 7, FUN_088bad64) and
+ *     Notes (mode 10, FUN_088bb110): the top menu item's text; Name OKE (9) and
+ *     Privacy Level (0xB) push nothing;
+ *   CHardDesignMngr: "Hardware" (FUN_088f6748), then a category's list or slider the
+ *     category's text (FUN_088f6ac0 and the others: FUN_08ad8358 of the menu);
+ *   Software Setup: oke_soft.c's own (soft_titles). */
 static void draw_title(void)
 {
-    Picture *banner = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
-    ui_pic(banner, 0, 0, 1.0f, false);
-    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    ui_text(nz(dstr(0xC6)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+    MenuTitle t[MENU_TITLE_MAX];
+    int n = battle_menu_titles(t, MENU_TITLE_MAX);
+    if (n < MENU_TITLE_MAX)
+        t[n++] = (MenuTitle){nz(dstr(0xC6)), MTW_COLOR_OKE_DESIGN};
+    const char *sub[2] = {NULL, NULL};
+    switch (g.mode) {
+    case MODE_CARDS: case MODE_COPY: case MODE_ASK: sub[0] = dstr(0x18); break;
+    case MODE_CUSTOM: sub[0] = dstr(0x18 + ITEM_CUSTOMIZE); break;
+    case MODE_EMBLEM: sub[0] = dstr(0x18 + ITEM_EMBLEMS); break;
+    case MODE_NOTES: sub[0] = dstr(0x18 + ITEM_NOTES); break;
+    case MODE_HARDWARE: sub[0] = hard_title(); break;
+    case MODE_PARTS:
+        sub[0] = hard_title();
+        sub[1] = g.hw_count ? hard_string(0xCF + g.hw_items[g.hw_cursor]) : NULL;
+        break;
+    case MODE_SLIDER:
+        sub[0] = hard_title();
+        sub[1] = hard_string(0xCF + g.slider_item);
+        break;
+    case MODE_SOFTWARE: n += soft_titles(t + n, MENU_TITLE_MAX - n); break;
+    default: break;
+    }
+    for (int i = 0; i < 2 && sub[i] && n < MENU_TITLE_MAX; i++)
+        t[n++] = (MenuTitle){sub[i], MTW_COLOR_OKE_DESIGN};
+    menu_title_draw(t, n);
 }
 
 void oke_menu_draw(void)
@@ -1167,11 +1204,7 @@ void oke_menu_draw(void)
                                                                                                     : current()));
         sceGuEnable(GU_BLEND);
     }
-    /* The title: COkeConfigMngr pushes "OKE Configuration" on CMenuTitleWnd with colour
-     * 2 (FUN_0895ef54(.., 2, 1)), MTW_BG_COLOR_OKE_D, whose band is bf_ttl2 (the blue
-     * one with the gear; CMenuTitleWnd::Initialize loads bf_ttl0-7 for colours 0-7).
-     * Colour 1 (bf_ttl1, the lecture band with the cap) is only the Lesson screen's
-     * (FUN_08936d50); OKE Configuration uses 2 in lessons too. */
+    /* the title bands (draw_title); OKE Configuration uses colour 2 in lessons too */
     draw_title();
     int c = current();
     switch (g.mode) {

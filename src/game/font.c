@@ -55,6 +55,15 @@ TextStyle text_style(int font, int half_adv, int full_adv, int height, int space
     return (TextStyle){font, half_adv, full_adv, height, space_x, space_y, color, mode};
 }
 
+TextStyle text_style_native(int font, int space_x, int space_y, uint32_t color, int mode)
+{
+    font_init();
+    int half = g_font.single.cell_w > 0 ? g_font.single.cell_w : 8;
+    int full = g_font.wide.cell_w > 0 ? g_font.wide.cell_w : 16;
+    int h = g_font.single.cell_h > 0 ? g_font.single.cell_h : 16;
+    return text_style(font, half, full, h, space_x, space_y, color, mode);
+}
+
 int font_init(void)
 {
     if (g_font.ready)

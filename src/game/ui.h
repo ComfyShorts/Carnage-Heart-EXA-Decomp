@@ -120,9 +120,14 @@ typedef struct UiMenu {
     bool active;     /* takes input (top of the window stack) */
     Tween fade, slide;
     float pulse_t;   /* seconds since the cursor moved */
+    bool root;       /* CTopMenuWndRoot's buttons (ui_menu_init_root) */
 } UiMenu;
 
 void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle style);
+/* CTopMenuWndRoot (Create FUN_08ad9150, draw FUN_08ad99b8), the Battle Mode and Story
+ * Mode top menus: buttons 0x1B apart, text (0, 7, 14, 14) at (+0x20, +4); the selected
+ * button grows (see ui_menu_draw). */
+void ui_menu_init_root(UiMenu *m, int x, int y);
 UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int button, int cursor);
 void ui_menu_open(UiMenu *m);
 void ui_menu_close(UiMenu *m);

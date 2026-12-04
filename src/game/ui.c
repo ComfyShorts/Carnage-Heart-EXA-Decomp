@@ -202,6 +202,12 @@ void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle styl
     m->fade.from = 1.0f; /* drawn fully until opened */
 }
 
+void ui_menu_init_root(UiMenu *m, int x, int y)
+{
+    ui_menu_init(m, x, y, 0x1B, 0x20, text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0));
+    m->root = true;
+}
+
 UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int button, int cursor)
 {
     if (m->count >= UI_MENU_MAX)
@@ -270,11 +276,60 @@ int ui_menu_id(const UiMenu *m)
  * instead, growing over 0.1 s to 1/10 wider and 2 pixels taller about its centre. */
 #define UI_SELECT_TIME 0.1f
 
+/* A CTopMenuWndRoot button (FUN_08898b84; draw FUN_08899078 with FUN_088999e4 and
+ * FUN_08899e0c), drawn in list order (FUN_08ad99b8):
+ *   unselected: the button picture at (x, y), tinted 0xAFAFAF when disabled, the text
+ *     at (+0x20, +4);
+ *   selected: g eases 0 -> 2 over 0.1 s; the button's top-left 0x9C x 0x19 is drawn
+ *     stretched to (0x9C + g * 156 / 25 * 2) x (0x19 + 2 g) at (x - 2, y - g), the cursor
+ *     picture the same way with the cursor's pulse as alpha, then the text 2 px larger
+ *     at (+0x22, +3) with that alpha. */
+static void root_button(const UiMenu *m, const UiMenuItem *it, int x, int y, bool selected, float alpha)
+{
+    Picture *button = ui_part(it->button), *sel = ui_part(it->cursor);
+    TextStyle st = m->style;
+    if (!selected) {
+        if (button)
+            picture_draw(button, x, y, 0, BLEND_ALPHA,
+                         it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xAFAFAF : alpha_white(alpha), 0, 0);
+        if (it->disabled)
+            st.color = 0xFF808080;
+        ui_text(it->text, &st, x + 0x20, y + 4, alpha);
+        return;
+    }
+    float t = m->pulse_t, g = 2.0f;
+    if (t < UI_SELECT_TIME)
+        g = 2.0f * (1.0f + expf(-4.0f) - expf(-4.0f * t / UI_SELECT_TIME));
+    int w = (int)(g * 156.0f / 25.0f * 2.0f) + 0x9C, h = (int)(g * 2.0f) + 0x19;
+    float pulse = ui_pulse(t);
+    if (button)
+        picture_draw_ex(button, x - 2, y - (int)g, 0, w, h, 0, 0, 0x9C, 0x19, BLEND_ALPHA, alpha_white(alpha), 0, 0, 0,
+                        0);
+    if (sel)
+        picture_draw_ex(sel, x - 2, y - (int)g, 0, w, h, 0, 0, 0x9C, 0x19, BLEND_ALPHA, alpha_white(alpha * pulse), 0,
+                        0, 0, 0);
+    st.full_adv += 2;
+    st.height += 2;
+    st.color = m->selected_color;
+    ui_text(it->text, &st, x + 0x22, y + 3, alpha * pulse);
+}
+
 void ui_menu_draw(const UiMenu *m)
 {
     float alpha = tween_value(&m->fade);
     if (alpha <= 0.0f)
         return;
+    if (m->root) {
+        int x0 = m->x + (int)tween_value(&m->slide);
+        sceGuDisable(GU_DITHER);
+        for (int i = 0; i < m->count; i++) {
+            root_button(m, &m->item[i], x0, m->y + i * m->pitch, i == m->cursor && m->active, alpha);
+            if (m->item[i].is_new)
+                ui_pic(ui_part(PART_BF_NEW00), x0 + 160 - 28, m->y + i * m->pitch - 4, alpha, false);
+        }
+        sceGuEnable(GU_DITHER);
+        return;
+    }
     int x0 = m->x + (int)tween_value(&m->slide);
     float grow = SDL_min(m->pulse_t / UI_SELECT_TIME, 1.0f);
     sceGuDisable(GU_DITHER);
@@ -330,7 +385,7 @@ void ui_help_draw(const char *text)
     ui_frame(ui_part(PART_SD_WIND0), 0, HELP_Y, 480, 272 - HELP_Y, 8, 0.9f);
     if (!text)
         return;
-    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 4, 0xff3f3f3f) */
+    TextStyle st = text_style_native(0, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
     ui_text(text, &st, 8 - 2, HELP_Y + 5, 1.0f);
 }
 

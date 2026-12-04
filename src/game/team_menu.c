@@ -998,17 +998,21 @@ void team_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    /* The title: Battle Mode's banner for its item 2, bf_ttl2. */
-    Picture *banner = ui_part(PART_BF_TTL0 + 2);
-    ui_pic(banner, 0, 0, 1.0f, false);
-    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    /* the title pushed with the mode (pushMenu FUN_08ac408c: 7 Emblems, 8 Transfer
-     * Team Data, 0xC From Save Data) */
-    int title = g.mode == MODE_EMBLEM                                  ? 7
-                : g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL ? 0xC
-                : transfer_mode()                                    ? 8
-                                                                     : 2;
-    ui_text(team_string(title), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+    /* The title bands (menu_title.c): Battle Mode's, then CTeamFormationMngr's,
+     * pushed by pushMenuTitle (FUN_08ac40c4) with colour 3, MTW_BG_COLOR_TEAM
+     * (bf_ttl3): "Team Formation" (2) and on it 7 Emblems or 8 Transfer Team Data,
+     * with 0xC From Save Data on Transfer. The other titles the class pushes (3, 4, 5,
+     * 0xD from FUN_08ac408c's callers) aren't matched to the port's modes yet. */
+    MenuTitle tt[MENU_TITLE_MAX];
+    int tn = battle_menu_titles(tt, MENU_TITLE_MAX - 3);
+    tt[tn++] = (MenuTitle){team_string(2), MTW_COLOR_TEAM};
+    if (g.mode == MODE_EMBLEM)
+        tt[tn++] = (MenuTitle){team_string(7), MTW_COLOR_TEAM};
+    if (transfer_mode() || g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
+        tt[tn++] = (MenuTitle){team_string(8), MTW_COLOR_TEAM};
+    if (g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
+        tt[tn++] = (MenuTitle){team_string(0xC), MTW_COLOR_TEAM};
+    menu_title_draw(tt, tn);
     if (transfer_mode()) {
         ui_menu_draw(&g.sub);
         draw_dock(200, 24);
