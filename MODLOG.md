@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-04: the weapon's shot count on the parts screen
 
 - **Date:** 2026-12-04
-- **Branch and commit:** `claude/weapon-shot-count` (commit pending, not merged)
+- **Branch and commit:** `claude/weapon-shot-count` `fdab53d` (PR #10, Windows checked by the owner: matches PPSSPP)
 - **What changed:** on the weapon lists, Destruct. P. now shows the power, a mark and the
   number of pieces a shot fires when there is more than one, as the game draws it (for
   example Cluster Hammer "70x4P", Particle Explosive "32x8P"). Plain shells and beams
@@ -17,13 +17,43 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     (`0x08c69414` + 0x1C a bullet, 0 for a single bullet) or the missile's +4 x +8.
     The drawing (`CDrawNumeric`'s second number after the mark) was already ported.
   - Checked in the cloud: screenshots of the Cluster Hammer and Particle Explosive lists.
-  - Not tested: Windows, and side by side with PPSSPP (no PPSSPP shot of a multi-shot
-    weapon yet).
+  - Checked by the owner on Windows: matches PPSSPP.
 - **How to test:** `ctest --test-dir build/pc-m32 -R part_view` (needs the disc): passes,
   with a new shot count check. In the game: a weapon list with a grenade, a missile or
   a cluster weapon shows "power x count" under Destruct. P.
 - **Docs updated:** `docs/screens.md` (the parts lists), `docs/DESIGN.md`.
 - **Known gaps:** the main OKE view's eye (same camera function as the close-up).
+
+## 2026-12-04: docs/mod-features, one page per non-native feature (docs only)
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-1e1hbc` (commit pending, not merged)
+- **What changed:** new folder `docs/mod-features/` with a page for each thing the
+  port adds that the PSP game lacks: chip grid zoom, the chip grid status box,
+  `--battle-hints`, keyboard / gamepad / `controls.ini`, the key names in the title
+  bar, the text keyboard stand-in, the window and `--scale`, `--unlock-all`, and the
+  other command-line options. Each says what it does, the buttons or keys, and its
+  limits. `README.md` there indexes them and lists what was checked and found to be the
+  game's own (camera modes, battle menu, System Menu, part window and others).
+  `docs/controls.md` points to the folder. No code changed.
+- **Why:** the owner's standing rule: every non-native feature gets its own document.
+- **Real or guess or not tested:**
+  - Real: every button, key and option on the pages was read from the code on `main`
+    (`a98671c`): `controls.c` defaults, `oke_soft.c` (SELECT in five grid modes),
+    `osk.c` (the keyboard's buttons), `battle.c` (`build_hints`), `main.c` (options),
+    `sdl_platform.c` (Escape, resizable letterbox window).
+  - Real: "native" for the camera modes, battle menu, System Menu and part window
+    comes from their MODLOG entries and docs, which trace them to the game's code.
+  - Not tested: nothing was run; docs only. "A part fitted under `--unlock-all` stays
+    on the saved card" and "counter names with small letters" are marked not tested on
+    their pages.
+  - Not found: an OKE Configuration view zoom added by the port. The game has its own
+    (L / R in a separate view mode, probably Snapshot), not ported.
+- **How to test:** nothing to build. Read `docs/mod-features/README.md` on GitHub and
+  try the buttons it lists in the game.
+- **Docs updated:** `docs/mod-features/` (new), `docs/controls.md`.
+- **Known gaps:** none known. New features must add their page in the same PR.
+
 
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 

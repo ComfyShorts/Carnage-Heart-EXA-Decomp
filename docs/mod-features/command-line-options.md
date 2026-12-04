@@ -1,0 +1,87 @@
+# Command-line options (testing and debugging)
+
+**Not in the original game.** The PSP game has no start-up options. The port has many,
+mostly for testing and for finding bugs. They are grouped on one page because each is
+small and most are for development, not for play. The options a player is most likely
+to want have their own pages:
+
+- `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
+- `--unlock-all`: [unlock-all.md](unlock-all.md)
+- `--scale N`: [window-and-scaling.md](window-and-scaling.md)
+- `--controls`, `--list-gamepads`, `--write-controls`:
+  [controls-and-rebinding.md](controls-and-rebinding.md)
+
+## How to pass an option
+
+- **Windows:** `run.bat` already runs `chexa-pc.exe --disc C:\psp\chexa --startup` and
+  passes on anything you add after it. Either add the option to the end of the
+  `chexa-pc.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
+  Command Prompt in the game folder:
+
+  ```
+  run.bat --skip-movie --mute
+  ```
+- **Linux / WSL:**
+
+  ```sh
+  build/pc-m32/chexa-pc --disc /path/to/disc --startup --skip-movie --mute
+  ```
+
+Type an unknown option and the game prints the full list and exits.
+
+## Playing and setup
+
+| Option | What it does |
+|---|---|
+| `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). `run.bat` sets `C:\psp\chexa` |
+| `--startup` | Runs the game itself. Without it the program only opens an empty window (an old test mode). `run.bat` adds it |
+| `--saves DIR` | Where saves go. Default `%APPDATA%\chexa-pc\saves` on Windows, `saves/` on Linux |
+| `--ms DIR` | A folder to act as the PSP's memory stick |
+| `--elf FILE` | Where your decrypted `EBOOT.elf` is. Without it the port tries `orig/EBOOT.elf`, then `EBOOT.elf` beside the program, then in the `--disc` folder |
+| `--skip-movie` | Leaves out the opening movie |
+| `--mute` | No sound |
+| `--audio-driver NAME` | Picks SDL's audio driver (for example `pulseaudio`, `dummy`) |
+| `--tone` | Plays a one-second test tone and exits (to check sound works) |
+
+## Jumping straight to a place
+
+| Option | What it does |
+|---|---|
+| `--mission N` | Starts mission record N's battle on a new game, skipping the menus. N is 0 to 48; anything else is refused. Circle on the result screen returns to the title |
+| `--story-step N` | Starts a new Story Mode game at step N (0 to 84; 85 is the ending), with the earlier steps' effects applied |
+| `--battle-result win`, `lose` or `draw` | Ends every battle about a second in with that result |
+| `--auto-scenes` | Skips every story script by itself (pages and notices too) |
+| `--make-test-save [NAME]` | Writes a Battle Data save with twelve of the game's preset OKEs, two teams and 5000 Victory Points (file `TESTDATA.CHE`, or `NAME.CHE`), then carries on starting the game. It reads the OKEs from your disc; nothing is stored in the repo |
+
+## Finding bugs
+
+| Option | What it does |
+|---|---|
+| `--perf` | Logs the frame rate and where each frame's time goes, every 120 frames (see `docs/graphics.md`, "Performance") |
+| `--debug-actions` | In battle, logs each frame: which chip ran, the action it started, the motion script, position (see `docs/battle.md`) |
+| `--trace` | Logs every PSP system call the game makes (very long) |
+| `--gu-trace N`, `--ge-trace` | Log the graphics commands |
+| `--call-all-stubs` | Calls every PSP system call that is still a stub once, to check the logging |
+
+## Scripted runs and screenshots
+
+These let a test drive the game without anyone at the keyboard.
+
+| Option | What it does |
+|---|---|
+| `--frames N` | Quits after N frames (for scripted runs) |
+| `--press N BUTTON` | Holds a PSP button for 4 frames from frame N (`circle`, `cross`, `square`, `triangle`, `up`, `down`, `left`, `right`, `start`, `select`, `l`, `r`) |
+| `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
+| `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
+| `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
+
+## Model viewer
+
+`--gmo FILE`, `--gmo-tex FILE`, `--oke N`, `--map N`, `--oke-pose N` and
+`--gmo-angle A` open a viewer for the game's 3D models and maps instead of the game.
+They are for checking the model code.
+
+## Where it lives
+
+- Code: `src/pc/main.c` (the option list and the usage line).
+- More detail: `README.md`, `docs/story.md`, `docs/battle.md`, `docs/graphics.md`.
