@@ -103,6 +103,10 @@ static struct {
     int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
     int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
+    /* The Ammo Amount prompt (CEquipmentSelectWnd +0x294 = 1, its CNumListWnd at
+     * +0x2A8 holding a CNumSupport): value, the range and the step */
+    bool ammo_open;
+    int ammo_value, ammo_min, ammo_max, ammo_step;
     int slider_item, slider_value, slider_keep; /* the tuning slider (CTuneWnd's +0xB4 / +0xB8) */
     int privacy;     /* CSecretLevelWnd +0xB0: 0 Public, 1 Private */
     const char *message;
@@ -289,6 +293,7 @@ static void open_parts(int item)
         if (g.parts[i] == now)
             g.part_cursor = i;
     g.part_scroll = 0;
+    g.ammo_open = false;
     g.mode = MODE_PARTS;
 }
 
@@ -667,10 +672,78 @@ static void update_hardware(void)
  * a 9th over the specs window. */
 #define PART_ROWS 8
 
+/* The weapon lists' circle (FUN_088db208): a weapon other than "None" opens the Ammo
+ * Amount prompt instead of fitting it. Its CNumSupport (FUN_089e306c) runs from 0 to
+ * the slot's capacity for the weapon's type (FUN_089eda88) in steps of 5 when the
+ * capacity is 100 or more and a multiple of 10, else 1; the ends are moved onto the
+ * step's grid from the starting value. */
+static void open_ammo(int item, int id)
+{
+    const OkeDataBase *card = savedata_card(current());
+    int slot = item - HWI_WEAPON1, cap = slot_capacity(card, slot, weapon_type(id));
+    int v = weapon_prompt_ammo(card, slot, id);
+    int step = cap > 99 && cap % 10 == 0 ? 5 : 1;
+    if (cap > 0 && v >= 0 && v <= cap && step <= cap) {
+        g.ammo_max = v + step * ((cap - v) / step);
+        g.ammo_min = v + step * ((0 - v) / step); /* C division truncates, as the game's */
+    } else { /* the game keeps its last CNumSupport then; the port clamps */
+        step = 1;
+        g.ammo_min = 0;
+        g.ammo_max = cap > 0 ? cap : 0;
+        v = SDL_clamp(v, g.ammo_min, g.ammo_max);
+    }
+    g.ammo_value = v;
+    g.ammo_step = step;
+    g.ammo_open = true;
+}
+
+/* CNumListWnd's number (CNumWnd input FUN_089e2590): up adds the step, down takes it
+ * away (held keys repeat); past an end a held key stops and a fresh press wraps to the
+ * other end (AddVal / SubVal FUN_089e33dc / FUN_089e34b0); sound 0x10 on a change.
+ * Circle fits the weapon with that ammo (FUN_088f45c4), cross closes the prompt
+ * (FUN_088da3c4). */
+static void update_ammo(void)
+{
+    int old = g.ammo_value;
+    bool up = pad_repeat(PSP_CTRL_UP), down = pad_repeat(PSP_CTRL_DOWN);
+    if (up && !down) {
+        g.ammo_value += g.ammo_step;
+        if (g.ammo_value > g.ammo_max)
+            g.ammo_value = pad_trigger(PSP_CTRL_UP) ? g.ammo_min : g.ammo_max;
+    } else if (down && !up) {
+        g.ammo_value -= g.ammo_step;
+        if (g.ammo_value < g.ammo_min)
+            g.ammo_value = pad_trigger(PSP_CTRL_DOWN) ? g.ammo_max : g.ammo_min;
+    }
+    if (g.ammo_value != old)
+        sound_se(0x10, 1.0f);
+    int item = g.hw_items[g.hw_cursor], id = g.parts[g.part_cursor];
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        int c = current(), slot = item - HWI_WEAPON1;
+        OkeDataBase *card = savedata_card_edit(c);
+        hw_equip(card, item, id);
+        hw_set(card, HW_AMMO + 4 * slot, g.ammo_value);
+        SDL_Log("[oke] card %d: %s = %s, %d rounds (weight %d / %d)", c + 1, nz(hard_string(0xCF + item)),
+                nz(part_name(item, id)), g.ammo_value, oke_weight(card), oke_payload(card));
+        g.ammo_open = false;
+        build_hw_items();
+        build_top_menu();
+        g.mode = MODE_HARDWARE;
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.ammo_open = false;
+    }
+}
+
 static void update_parts(void)
 {
     if (g.part_count <= 0) {
         g.mode = MODE_HARDWARE;
+        return;
+    }
+    if (g.ammo_open) {
+        update_ammo();
         return;
     }
     int old_cursor = g.part_cursor;
@@ -688,6 +761,10 @@ static void update_parts(void)
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         int c = current();
+        if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS && id > 0 && savedata_card_used(c)) {
+            open_ammo(item, id);
+            return;
+        }
         OkeDataBase *card = savedata_card_edit(c);
         if (!savedata_card_used(c)) { /* a new design: the card becomes the player's */
             hw_new_design(card, id);
@@ -993,8 +1070,10 @@ static void draw_part_icon(int item, int id, int x, int y)
     picture_draw_rect(sheet, x, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
 }
 
-/* The specs window's cells by kind. `preview` is the card with the part on. */
-static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
+/* The specs window's cells by kind. `preview` is the card with the part on. `ammo` is
+ * the Ammo Amount prompt's value while it is open (the window's mode 1, FUN_088dca38),
+ * else -1. */
+static void draw_specs(int item, int id, const OkeDataBase *preview, bool used, int ammo)
 {
     OkePartsLayout l;
     oke_parts_layout(&l);
@@ -1046,7 +1125,10 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
         spec_number2(1, 0, 0x3B, weapon_power(id), weapon_shots(id), NUM_UNIT_P);
         spec_number(1, 1, 0x3C, weapon_launch_heat(id), NUM_UNIT_P);
         spec_number(1, 2, 0x3D, weapon_impact_heat(id), NUM_UNIT_P);
-        if (used) {
+        if (used && ammo >= 0) { /* mode 1: Ammo Amount and its Weight */
+            spec_number(1, 3, 0x3E, ammo, 10);
+            spec_number(1, 4, 0x3F, weapon_weight(id, ammo), NUM_UNIT_KG);
+        } else if (used) {
             spec_number(1, 3, 0x40, cap, 10);
             spec_number(1, 4, 0x41, weapon_weight(id, cap), NUM_UNIT_KG);
         }
@@ -1281,6 +1363,90 @@ static void draw_hw_guide(void)
     key_guide_draw(text, sheet, &st, 1, 0xCE, 1.0f);
 }
 
+/* The list's scroll bar picture (CCtrlScrollBarListAni, part 0x42); its width is how
+ * far right of the list the prompt opens when the bar is shown (FUN_088b29cc). */
+#define PART_SCROLL_BAR 0x42
+static int scroll_width(void)
+{
+    Picture *p = ui_part(PART_SCROLL_BAR);
+    return p ? picture_width(p) : 0x10;
+}
+
+/* The Ammo Amount prompt, CNumListWnd (Create FUN_089e10e0 from FUN_088d91a0, layout
+ * FUN_089e2b14, draw FUN_089e1c20) on bf_swnd2, at the list's right and the cursor's
+ * row + 8 (FUN_088db208):
+ *   - CDesignString 0x3E "Ammo Amount" in the list's style (0, 6, 12, 12, colour 8)
+ *     at (+0x1C, number's y + (0x12 - 12) / 2);
+ *   - the number (CNumWnd, FUN_089e2724) at (label width + 0x20, 0xD): sd_wind4 as a
+ *     4 | stretched | 4 strip 0x12 high and digits x 10 + 0xC wide (FUN_089e283c),
+ *     the digits from sd_num1's 10 x 11 cells from +6, leading zeros left out
+ *     (FUN_089e2dac);
+ *   - bf_cnt_u above it (y - 8) while the value can go up, bf_cnt_d below while it
+ *     can go down, centred (FUN_089e1fac);
+ *   - the unit, CUnitPicture 9 of sd_tani0 (0x08c40c60: Shl), at the number's right
+ *     edge - 1 (FUN_089e1ea4);
+ *   - the window 0x10 wider than that, 0x12 + 0x1B high. */
+#define PART_SD_WIND4 0x53
+#define PART_SD_TANI0 0x55
+#define PART_SD_NUM1 0x5C
+#define PART_CNT_UP 0xA3
+#define PART_CNT_DOWN 0xA4
+static int digit_count(int v)
+{
+    int n = 1;
+    while ((v /= 10) != 0)
+        n++;
+    return n;
+}
+
+static void draw_ammo(int x, int y)
+{
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, game_color(8, 0xFF), 0);
+    const char *label = nz(dstr(0x3E));
+    int lw = ui_text_width(label, &st);
+    int digits = digit_count(g.ammo_max), nw = digits * 10 + 0xC, nh = 0x12;
+    int nx = lw + 0x20, ny = 0xD;
+    uint32_t r = gamedata_available() ? gamedata_word(0x0043CC60u + 4u * 9u, 0) : 0x0B0C0C00u; /* 0x08c40c60 */
+    int uu = (int)(r & 0xFF), uv = (int)(r >> 8 & 0xFF), uw = (int)(r >> 16 & 0xFF), uh = (int)(r >> 24);
+    int w = nx + nw - 1 + uw + 0x10, h = nh + 0x1B;
+    ui_frame(ui_part(PART_BF_SWND2), x, y, w, h, 8, 1.0f);
+    ui_text(label, &st, x + 0x1C, y + ny + (nh - st.height) / 2, 1.0f);
+    int bx = x + nx, by = y + ny;
+    Picture *bg = ui_part(PART_SD_WIND4);
+    if (bg) {
+        picture_draw_ex(bg, bx, by, 0, 4, nh, 0, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        if (nw > 8)
+            picture_draw_ex(bg, bx + 4, by, 0, nw - 8, nh, 4, 0, nw - 8 < 0x2B ? nw - 8 : 0x23, nh, BLEND_ALPHA,
+                            0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(bg, bx + nw - 4, by, 0, 4, nh, 0x27, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    } else {
+        ui_fill(bx, by, nw, nh, 0xFF606060);
+    }
+    Picture *num = ui_part(PART_SD_NUM1);
+    int dx = bx + 6, dy = by + (nh - 0xB) / 2;
+    bool started = false;
+    for (int i = digits - 1; i >= 0; i--) {
+        int p = 1;
+        for (int k = 0; k < i; k++)
+            p *= 10;
+        int dgt = g.ammo_value / p % 10;
+        if (started || dgt > 0 || i == 0) {
+            if (num)
+                picture_draw_rect(num, dx, dy, 0, dgt * 10, 0, 10, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            started = true;
+        }
+        dx += 10;
+    }
+    Picture *unit = ui_part(PART_SD_TANI0);
+    if (unit && uw > 0)
+        picture_draw_rect(unit, bx + nw - 1, by + (nh - uh) / 2, 0, uu, uv, uw, uh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    int ax = bx + (nw - 0xB) / 2;
+    if (g.ammo_value < g.ammo_max)
+        ui_pic(ui_part(PART_CNT_UP), ax, by - 8, 1.0f, false);
+    if (g.ammo_value > g.ammo_min)
+        ui_pic(ui_part(PART_CNT_DOWN), ax, by + nh, 1.0f, false);
+}
+
 /* CEquipmentSelectWnd's list (draw FUN_088da750: FUN_088dc490 for bodies and CPUs,
  * FUN_088db7a4 with icons for the rest): the frame bf_swnd2, rows 16 px.
  *  - The cursor (+0x374, FUN_088b3b8c with no picture) is a 0x98 x 0xC bar in the
@@ -1335,13 +1501,18 @@ static void draw_parts(void)
         hw_new_design(&preview, id);
     else
         hw_equip(&preview, item, id);
+    if (g.ammo_open) /* GetTemporary's mode 1 (FUN_088dad64): the prompt's ammo */
+        hw_set(&preview, HW_AMMO + 4 * (item - HWI_WEAPON1), g.ammo_value);
     draw_weight(&preview);
-    draw_specs(item, id, &preview, used);
+    draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
     five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
     part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
     sceGuEnable(GU_BLEND);
+    if (g.ammo_open)
+        draw_ammo(x + l.list[2] + (g.part_count > PART_ROWS ? scroll_width() : 0),
+                  y + 8 + (g.part_cursor - g.part_scroll) * 16);
 }
 
 static const char *help_text(void)

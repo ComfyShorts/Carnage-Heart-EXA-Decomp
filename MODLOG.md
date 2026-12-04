@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: Ammo Amount prompt when choosing a weapon
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** choosing a weapon (not "None") in a Weapon list now opens the game's
+  "Ammo Amount" prompt beside the list. Up / Down change the amount, Circle fits the
+  weapon with it, Cross goes back to the list. While it is open the weight and the
+  bottom strip ("Ammo Amount", "Weight") follow the amount. Before, the port fitted the
+  weapon at once with 100 rounds or the old amount.
+- **Why:** the owner's PPSSPP screenshot (Tungsten Shell, 110 rounds, weight 8160 where
+  the port showed 8100: 10 rounds x 6 kg).
+- **Real or guess or not tested:**
+  - Real: when it opens, start value, range and step (`FUN_088db208`, `FUN_089e306c`),
+    input (`FUN_089e2590`, `FUN_089e33dc`, `FUN_089e34b0`), layout and pictures
+    (`FUN_089e10e0`, `FUN_089e2b14`, `FUN_089e283c`, `FUN_089e2dac`, `FUN_089e1fac`), the
+    specs window's mode 1 (`FUN_088dd7fc`), fitting (`FUN_088f45c4`).
+  - Checked: cloud run: Tungsten Shell on Target Drone, two ups from 0 gave 10 (step 5,
+    capacity 990), weight and strip followed, circle fitted it with 10 rounds.
+  - Guess: the frame's border width; when the game's range is invalid (it keeps the last
+    one) the port clamps instead.
+  - Not tested: real Windows; the window's slide-in.
+- **How to test:** OKE Configuration > Hardware > Weapon 1, Circle on a weapon: the
+  prompt opens; Up / Down change it in steps of 5 (most guns) or 1; Circle fits it, and
+  the Hardware info window shows the new Ammo Amount and Weight.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known beyond the above.
+
 ## 2026-12-04: Hardware screen rebuilt from the game's code
 
 - **Date:** 2026-12-04

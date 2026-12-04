@@ -128,6 +128,14 @@ static int default_ammo(const OkeDataBase *card, int slot, int type)
     return cap;
 }
 
+int weapon_prompt_ammo(const OkeDataBase *card, int slot, int weapon)
+{
+    int type = weapon_type(weapon);
+    if (weapon_type(hw_get(card, HW_WEAPON + 4 * slot)) == type)
+        return hw_get(card, HW_AMMO + 4 * slot);
+    return default_ammo(card, slot, type);
+}
+
 /* ---- weights ---- */
 
 /* FUN_089ed6b0: the energy carried, the body's capacity (+0xC) x on-board %. */
