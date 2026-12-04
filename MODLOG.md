@@ -2,6 +2,29 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: the weapon's shot count on the parts screen
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/weapon-shot-count` (commit pending, not merged)
+- **What changed:** on the weapon lists, Destruct. P. now shows the power, a mark and the
+  number of pieces a shot fires when there is more than one, as the game draws it (for
+  example Cluster Hammer "70x4P", Particle Explosive "32x8P"). Plain shells and beams
+  show the power alone. New `weapon_shots` in `src/game/oke_parts.c`.
+- **Why:** the last gap left on the parts screens after PR #9.
+- **Real or guess or not tested:**
+  - Real: the count is `FUN_088561ac`, read from the EBOOT's machine code: the weapon's
+    own count (table at `0x08bd5a24`); when that is 1, the bullet's piece count
+    (`0x08c69414` + 0x1C a bullet, 0 for a single bullet) or the missile's +4 x +8.
+    The drawing (`CDrawNumeric`'s second number after the mark) was already ported.
+  - Checked in the cloud: screenshots of the Cluster Hammer and Particle Explosive lists.
+  - Not tested: Windows, and side by side with PPSSPP (no PPSSPP shot of a multi-shot
+    weapon yet).
+- **How to test:** `ctest --test-dir build/pc-m32 -R part_view` (needs the disc): passes,
+  with a new shot count check. In the game: a weapon list with a grenade, a missile or
+  a cluster weapon shows "power x count" under Destruct. P.
+- **Docs updated:** `docs/screens.md` (the parts lists), `docs/DESIGN.md`.
+- **Known gaps:** the main OKE view's eye (same camera function as the close-up).
+
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 
 - **Date:** 2026-11-29

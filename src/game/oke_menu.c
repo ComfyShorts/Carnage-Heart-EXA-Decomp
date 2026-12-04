@@ -923,13 +923,18 @@ static const TextStyle *spec_label(void) /* +0x1CC: font 6, 12 x 12, 0xFF3F3F3F 
 /* FUN_088ddd18: the label, and 14 px below it the number with its unit in the game's
  * number pictures (CDrawNumeric +0xBC: 5 digits; unit 0xC uses +0x12C: 3 digits and
  * 1 decimal). */
-static void spec_number(int row, int col, int label, int value, int unit)
+static void spec_number2(int row, int col, int label, int value, int second, int unit)
 {
     int lx, ly, vx, vy;
     oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
     ui_text(nz(dstr(label)), spec_label(), lx, ly, 1.0f);
     NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
-    numeric_draw(&st, (float)value, 0, unit, vx, vy, 1.0f);
+    numeric_draw(&st, (float)value, second, unit, vx, vy, 1.0f);
+}
+
+static void spec_number(int row, int col, int label, int value, int unit)
+{
+    spec_number2(row, col, label, value, 0, unit);
 }
 
 /* FUN_088de028: a text value, 0xC further right, in 0xA08160. */
@@ -983,7 +988,9 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
             return;
         int slot = item - HWI_WEAPON1, cap = slot_capacity(preview, slot, weapon_type(id));
         spec_text(0, 2, 0x3A, oke_category_name(weapon_category(id)));
-        spec_number(1, 0, 0x3B, weapon_power(id), NUM_UNIT_P);
+        /* the power, then a mark and the shot count when it isn't 0 (FUN_088dd7fc passes
+         * FUN_088561ac's count to FUN_088ddd18) */
+        spec_number2(1, 0, 0x3B, weapon_power(id), weapon_shots(id), NUM_UNIT_P);
         spec_number(1, 1, 0x3C, weapon_launch_heat(id), NUM_UNIT_P);
         spec_number(1, 2, 0x3D, weapon_impact_heat(id), NUM_UNIT_P);
         if (used) {

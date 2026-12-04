@@ -465,8 +465,8 @@ further away for Moonlight (11.7 instead of 10.4 in front of the origin).
 matches within about 2 px (the port's had the body smaller). **Not tested** on
 Windows.
 
-**Guesses / left out.** The weapon's shot count after its power (`FUN_088561ac`) isn't
-read, so it isn't drawn. The main OKE view (`oke_view.c`, mode 1) uses the same
+**Guesses / left out.** The weapon's shot count after its power (`FUN_088561ac`): done
+later (`weapon_shots`, read from the machine code; the export drops the calls' tables). The main OKE view (`oke_view.c`, mode 1) uses the same
 function and so should also turn its eye round the origin; it isn't changed here (with
 pitch -0.25 the difference is small: about 4 % closer). The other screens that draw
 numbers as text (Shop prices, the card number) aren't changed.
