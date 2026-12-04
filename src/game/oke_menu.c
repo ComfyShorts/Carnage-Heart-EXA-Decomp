@@ -99,6 +99,7 @@ static struct {
     UiAsk ask;
     int hw_items[HWI_COUNT], hw_count, hw_cursor;
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
+    int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
     int slider_item, slider_value, slider_keep; /* the tuning slider (CTuneWnd's +0xB4 / +0xB8) */
     int privacy;     /* CSecretLevelWnd +0xB0: 0 Public, 1 Private */
     const char *message;
@@ -241,6 +242,9 @@ static void open_parts(int item)
 {
     const OkeDataBase *card = savedata_card(current());
     g.part_count = part_list(card, item, g.parts);
+    bool used = savedata_card_used(current());
+    for (int i = 0; i < g.part_count; i++) /* FUN_088dad64, once as the list is built */
+        g.part_state[i] = part_weight_state(card, used, item, g.parts[i]);
     g.part_cursor = 0;
     int now = hw_item_part(card, item);
     for (int i = 0; i < g.part_count; i++)
@@ -942,15 +946,35 @@ static void spec_text(int row, int col, int label, const char *value)
     ui_text(nz(value), &st, vx + 0xC, vy, 1.0f);
 }
 
+/* CEquipmentIcon's draw (FUN_088d88a4): the plate (bf part 0x9F), then the part's
+ * 16 x 16 cell of the icon sheet (bf part 7) at the same corner, in white. */
+static void draw_part_icon(int item, int id, int x, int y)
+{
+    int u, v;
+    Picture *plate = ui_part(PART_ICON_PLATE), *sheet = ui_part(PART_ICON_SHEET);
+    if (!part_icon(item, id, &u, &v) || !sheet)
+        return;
+    if (plate)
+        picture_draw(plate, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    picture_draw_rect(sheet, x, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
 /* The specs window's cells by kind. `preview` is the card with the part on. */
 static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
 {
     OkePartsLayout l;
     oke_parts_layout(&l);
     five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
-    /* the name (+0x1AC: font 7, 14 x 14) after the equipment icon (not drawn) */
+    /* the name (+0x1AC: font 7, 14 x 14): bodies and CPUs at +0x12 (FUN_088dd658),
+     * the rest after their icon at (+0x12, +4), at +0x24 (FUN_088ddaac). "None"
+     * (id 0) of the additional armour, weapons and options shows nothing. */
+    if (id <= 0 && item != HWI_BODY && item != HWI_CPU && item != HWI_ARMOR)
+        return;
     TextStyle name = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
-    ui_text(nz(part_name(item, id)), &name, l.specs[0] + 0x24, l.specs[1] + 5, 1.0f);
+    bool icon = item != HWI_BODY && item != HWI_CPU;
+    if (icon)
+        draw_part_icon(item, id, l.specs[0] + 0x12, l.specs[1] + 4);
+    ui_text(nz(part_name(item, id)), &name, l.specs[0] + (icon ? 0x24 : 0x12), l.specs[1] + 5, 1.0f);
     if (item == HWI_BODY) { /* FUN_088dceec, on a copy with the body on */
         spec_text(0, 2, 0x30, oke_body_type_name(body_type(id)));
         spec_number(0, 3, 0x31, body_durability(id), NUM_UNIT_P);
@@ -1028,9 +1052,19 @@ static void draw_weight(const OkeDataBase *preview)
     numeric_draw_unit(NUM_UNIT_KG, false, x + 0xA0, y + 9, 1.0f);
 }
 
-/* CEquipmentSelectWnd's list (draw FUN_088dc490): the frame bf_swnd2, rows 16 px, the
- * name at (+0xB, +8 + 16 r), the part on the card marked by a 0x98 x 0xC bar in colour 10
- * and the cursor over the row. */
+/* CEquipmentSelectWnd's list (draw FUN_088da750: FUN_088dc490 for bodies and CPUs,
+ * FUN_088db7a4 with icons for the rest): the frame bf_swnd2, rows 16 px.
+ *  - The cursor (+0x374, FUN_088b3b8c with no picture) is a 0x98 x 0xC bar in the
+ *    game's colour 8 (3F3F3F) at (+8, +8 + 16 r), drawn first into the stencil.
+ *  - Outside it (stencil GEQUAL 0): the part on the card marked by a 0x98 x 0xC bar
+ *    in colour 10 (BFBFBF), and each name in its weight-state colour (+0x6CC,
+ *    FUN_088da22c: green when the OKE would stay under 70% of its payload, dark grey
+ *    to 100%, orange to 130%, red over).
+ *  - Inside it (stencil LESS 0): the name in colour 0, white (+0x7C0, FUN_088da2c0).
+ *  - Names at +0xB, or at +0x1E after the part's icon at (+0xB, +6 + 16 r) (none for
+ *    id 0 of the additional armour, weapons and options).
+ * The game slides its cursor from row to row in 1/12 s (+0x158); the port's jumps,
+ * so the text is either all white or all coloured. */
 static void draw_parts(void)
 {
     OkePartsLayout l;
@@ -1041,13 +1075,21 @@ static void draw_parts(void)
     bool used = savedata_card_used(current());
     ui_frame(ui_part(PART_BF_SWND2), x, y, l.list[2], l.list[3], 8, 1.0f);
     int now = used ? hw_item_part(card, item) : -1;
+    bool icons = item != HWI_BODY && item != HWI_CPU;
     for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count; r++) {
         int i = g.part_scroll + r, ry = y + 8 + r * 16, id = g.parts[i];
-        if (id == now)
+        bool cur = i == g.part_cursor;
+        if (cur)
+            ui_fill(x + 8, ry, 0x98, 0xC, game_color(8, 0xFF));
+        else if (id == now)
             ui_fill(x + 8, ry, 0x98, 0xC, game_color(10, 0xFF));
-        if (i == g.part_cursor)
-            draw_cursor(x + 8, ry, 0x98, 0xC);
-        ui_text(nz(part_name(item, id)), dark(), x + 0xB, ry, 1.0f);
+        TextStyle st = *dark();
+        st.color = cur ? game_color(0, 0xFF) : part_state_color(g.part_state[i]);
+        int u, v;
+        bool icon = icons && part_icon(item, id, &u, &v);
+        ui_text(nz(part_name(item, id)), &st, x + (icon ? 0x1E : 0xB), ry, 1.0f);
+        if (icon)
+            draw_part_icon(item, id, x + 0xB, ry - 2);
     }
     /* the scroll bar (FUN_088b28d0 at +0xA4, shown from 9 parts): the port's look */
     if (g.part_count > PART_ROWS) {

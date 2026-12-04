@@ -2,6 +2,46 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: parts list icons, name colours and cursor bar
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-k53gga` (not merged)
+- **What changed:** on OKE Configuration's parts lists every armour, additional armour,
+  weapon and option name has its icon before it, as does the name in the specs strip
+  below. Names are coloured by the weight the OKE would have with that part on: green
+  under 70 % of the payload, dark grey up to 100 %, orange up to 130 %, red over. The
+  cursor is now the game's solid dark-grey bar with the name in white (it was the yellow
+  pulsing frame). Bodies and CPUs have no icon, as in the game; "No Weapon" / "none"
+  rows have no icon and the specs strip shows nothing for them. New `part_weight_state`,
+  `part_state_color` and `part_icon` in `src/game/oke_parts.c`.
+- **Why:** the owner's PPSSPP screenshot (Weapon 1, Gravestone, Cluster Hammer) showed
+  icons and green names the port didn't draw.
+- **Real or guess or not tested:**
+  - Real: the colours and what they mean (`FUN_088dad64` puts the part on a copy of the
+    card and takes `FUN_089edf40`'s weight state; `FUN_088da22c` maps it to
+    0xFF539C56 / colour 8 / 0xFF0F84DF / 0xFF1717D4), the cursor's colour 8 bar
+    (`FUN_088b3b8c`, no picture) and the white name inside it (stencil passes in
+    `FUN_088db7a4` / `FUN_088dc490`), the icon pictures (parts 7 `bf_icon1` and 0x9F
+    `bf_icon2`) and cells (`FUN_088d88a4`, `FUN_088d8770`), the places (+0xB / +0x1E,
+    specs +0x12 / +0x24). So green means "fitting this part keeps the OKE light (under
+    70 % of its payload)", not owned or unlocked.
+  - Real: in PPSSPP Napalm Rain sits on the light bar (fitted) and Cluster Hammer under
+    the dark cursor; 6760 / 10200 is 66 %, so the other two names are green.
+  - Checked in the cloud: screenshots of the Body list and a weapon list (Target Drone,
+    test save): colours, icons and bars as described. The Cluster Hammer list itself was
+    not reproduced.
+  - Guess: none in the rules. The cursor doesn't slide between rows as the game's does.
+  - Not tested: Windows.
+  - The body texture in the PPSSPP shot is the owner's own paint (Gravestone, paint
+    pattern 1 with brown / red colours; the port draws pattern 1 the same way). No change.
+- **How to test:** `ctest --test-dir build/pc-m32 -R oke_parts` (needs the disc): passes,
+  with the new icon and colour checks. In the game: Battle Mode → OKE Configuration →
+  Hardware → Weapon 1: icons before the names, the cursor row dark with a white name,
+  other names green / dark grey / orange / red by the weight shown top right when you
+  move onto them.
+- **Docs updated:** `docs/screens.md` (the parts lists), `README.md`.
+- **Known gaps:** the cursor's slide animation; the scroll bar is still the port's.
+
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 
 - **Date:** 2026-11-29

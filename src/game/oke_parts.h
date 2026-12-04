@@ -140,6 +140,26 @@ int hw_item_part(const OkeDataBase *card, int item);
  *   the rest set the field. */
 void hw_equip(OkeDataBase *card, int item, int id);
 
+/* CEquipmentSelectWnd FUN_088dad64: the weight state (oke_weight_state) the OKE would
+ * be in with part `id` on item `item`, which colours the part's name in the list
+ * (FUN_088da22c: part_state_color). For the body list of a card not yet used (a new
+ * design) the game doesn't weigh: bodies 0x19, 0x1A, 0x1C, 0x1D and 0x23 are state 1,
+ * the rest state 0. */
+int part_weight_state(const OkeDataBase *card, bool used, int item, int id);
+/* FUN_088da22c: the list name's colour (ABGR) for a weight state: green under 70%,
+ * the game's colour 8 (dark grey) up to 100%, orange, red. */
+uint32_t part_state_color(int state);
+
+/* CEquipmentIcon (FUN_088d88a4): the 16 x 16 cell of the icon sheet (bf part 7,
+ * drawn over the plate, bf part 0x9F) for part `id` of item `item`. False when the
+ * part has no icon: bodies, CPUs, and "none" (id 0) for the additional armour,
+ * weapons and options. Weapons take their cell from the ability and category
+ * (FUN_088d85d0 / FUN_088d8770); armour from row 3, additional armour from row 5,
+ * options from row 6 of the sheet, 8 cells a row. */
+#define PART_ICON_PLATE 0x9F
+#define PART_ICON_SHEET 0x07
+bool part_icon(int item, int id, int *u, int *v);
+
 /* FUN_089f3a14 on a blank card, then FUN_089eeb44: a new design with `body`. */
 void hw_new_design(OkeDataBase *card, int body);
 
