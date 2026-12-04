@@ -9,7 +9,8 @@
  *    1000), its matrix moved 24 back (-0x3e400000 = -24.0), the viewport at the
  *    window + 4, 0x78 x 0x78 (FUN_088fa2c4 from FUN_088de520 / FUN_088deac8).
  *  - Each draw (FUN_088fa634 state 3): angle -= the frame's time, wrapped to +-pi; the
- *    model matrix is a turn of 0.47 rad round x (0x3ef0a3d7) and the angle round y.
+ *    model matrix is a turn of 0.47 rad round x (0x3ef0a3d7), then that turned by
+ *    the angle round y (the part leans, and the lean swings round as it spins).
  *  - Bodies (kind 1, FUN_088de5fc): a design viewer in mode 4 with the body under the
  *    cursor. Mode 4 adds 0.018 to the yaw each update (FUN_088fd20c) and looks from
  *    pitch -0.4 (0xbecccccd); the distance is the body's word of 0x08c7ebb0 divided by
@@ -282,8 +283,13 @@ void part_view_draw(int x, int y, const OkeDataBase *card)
     sceGumTranslate(&back);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
-    sceGumRotateX(TILT);
+    /* FUN_088fa634 builds the turn round x first and then turns that round y
+     * (FUN_08b532dc, then FUN_08b53338 on its result): the part is tilted, and the
+     * tilted part spins round the upright axis, so on screen it leans left and right
+     * as it turns (the owner's PPSSPP shot of Tungsten Shell). In gum order that is
+     * the y turn first. */
     sceGumRotateY(g.angle);
+    sceGumRotateX(TILT);
     gmo_draw(g.model);
     gmo_draw(g.second);
     end_view();

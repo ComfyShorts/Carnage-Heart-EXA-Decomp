@@ -2,6 +2,25 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: Part window: the part leans as it spins
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the spinning part in the parts screen's preview window now leans
+  sideways as it turns, as in PPSSPP. Before, the port did the game's two turns in the
+  other order, so the part always stood upright on screen.
+- **Why:** the owner's PPSSPP Weapon 1 shot shows Tungsten Shell tilted diagonally.
+- **Real or guess or not tested:**
+  - Real: the order of the turns (`FUN_088fa634`: x turn built first, y turn applied to
+    it). The order alone explains the shot: with the old order the part's axis can only
+    lean toward or away from the camera, never sideways.
+  - Checked: cloud shots of Tungsten Shell at four moments: it leans and the lean swings.
+  - Not tested: real Windows; the game's light (still not ported).
+- **How to test:** OKE Configuration > Hardware > Weapon 1: the shell in the right-hand
+  window leans and sways as it spins.
+- **Docs updated:** `docs/DESIGN.md` (the spinning part window).
+- **Known gaps:** none known.
+
 ## 2026-12-04: Parts list scroll bar as the game draws it
 
 - **Date:** 2026-12-04
