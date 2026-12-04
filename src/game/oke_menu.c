@@ -1372,6 +1372,30 @@ static int scroll_width(void)
     return p ? picture_width(p) : 0x10;
 }
 
+/* CCtrlScrollBarListAnim (Create FUN_088b28d0 at the list's +0xA4, as tall as the list;
+ * shown from 9 parts; draw FUN_088b2f00): part 0x42's top half and bottom half make
+ * the frame (as wide as the picture), a well in colour 8 at (+4, +4) (w - 0xB) x
+ * (h - 0xB), and the thumb, a white bar (w - 0xD) wide at x + 5: (h - 0xD) x rows /
+ * count high (at least 1), at y + 5 + (h - 0xD) x top / count, or at the bottom
+ * (h - its height - 8) once the last row shows (FUN_088b2b7c). The game slides the
+ * thumb (FUN_088b3f40); the port's jumps. */
+static void draw_scroll_bar(int x, int y, int h)
+{
+    Picture *p = ui_part(PART_SCROLL_BAR);
+    int w = scroll_width();
+    if (p) {
+        int ph = picture_height(p), top = h / 2, bot = h / 2 + (h & 1);
+        picture_draw_ex(p, x, y, 0, w, top, 0, 0, picture_width(p), top, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(p, x, y + top, 0, w, bot, 0, ph - bot, picture_width(p), bot, BLEND_ALPHA, 0xFFFFFFFF, 0, 0,
+                        0, 0);
+    }
+    ui_fill(x + 4, y + 4, w - 0xB, h - 0xB, game_color(8, 0xFF));
+    int count = g.part_count, rows = PART_ROWS, first = g.part_scroll;
+    int th = count > rows ? SDL_max(1, (h - 0xD) * rows / count) : h - 0xD;
+    int ty = first + rows < count ? y + 5 + (h - 0xD) * first / count : y + h - th - 8;
+    ui_fill(x + 5, ty, w - 0xD, th, game_color(0, 0xFF));
+}
+
 /* The Ammo Amount prompt, CNumListWnd (Create FUN_089e10e0 from FUN_088d91a0, layout
  * FUN_089e2b14, draw FUN_089e1c20) on bf_swnd2, at the list's right and the cursor's
  * row + 8 (FUN_088db208):
@@ -1486,13 +1510,8 @@ static void draw_parts(void)
         if (icon)
             draw_part_icon(item, id, x + 0xB, ry - 2);
     }
-    /* the scroll bar (FUN_088b28d0 at +0xA4, shown from 9 parts): the port's look */
-    if (g.part_count > PART_ROWS) {
-        int bh = l.list[3] - 16, th = bh * PART_ROWS / g.part_count;
-        int ty = y + 8 + (bh - th) * g.part_scroll / SDL_max(1, g.part_count - PART_ROWS);
-        ui_fill(x + l.list[2] - 6, y + 8, 3, bh, 0x40000000);
-        ui_fill(x + l.list[2] - 6, ty, 3, th, 0xC0606060);
-    }
+    if (g.part_count > PART_ROWS)
+        draw_scroll_bar(x + l.list[2], y, l.list[3]);
     if (g.part_count <= 0)
         return;
     int id = g.parts[g.part_cursor];

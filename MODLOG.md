@@ -2,6 +2,24 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: Parts list scroll bar as the game draws it
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the parts lists' scroll bar is now the game's: a separate box right
+  of the list (picture part 0x42), a dark well and a white thumb. Before, the port drew a
+  thin bar of its own.
+- **Why:** the owner's PPSSPP Weapon 1 screenshot shows the bar as its own dark box.
+- **Real or guess or not tested:**
+  - Real: `CCtrlScrollBarListAnim` (`FUN_088b2f00`, `FUN_088b2b7c`): place, size, well
+    inset, thumb size and position.
+  - Checked: cloud run on the Body list (thumb moves as the list scrolls).
+  - Not tested: real Windows; not compared pixel by pixel with PPSSPP.
+- **How to test:** OKE Configuration > Hardware > Body, scroll down: the box right of the
+  list has a white thumb that moves down.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known.
+
 ## 2026-12-04: Ammo Amount prompt when choosing a weapon
 
 - **Date:** 2026-12-04
