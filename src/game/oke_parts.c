@@ -237,6 +237,7 @@ int oke_weight_state(const OkeDataBase *card)
 #define T_MISSILE 0x003C78E8u        /* 0x34 bytes: +0 bullet, +4 * +8 non-zero fires it, +0x18 power, +0x1C impact heat */
 #define NO_BULLET 0x4D
 #define NO_MISSILE 10
+#define T_WEAPON_SHOTS 0x003D1A24u   /* 0x14 bytes a weapon (0x08bd5a24, FUN_08856148): +0 shots, +0xC launch heat */
 
 int body_type(int body) { return body_word(body, -4); }
 
@@ -300,6 +301,26 @@ static int weapon_hit(int w, int off, int none)
 }
 
 int weapon_power(int w) { return weapon_hit(w, 0, 7); }
+
+/* FUN_088561ac, read from the machine code: the weapon's own count (FUN_08856148); when
+ * that is 1, the count of the bullet's pieces (FUN_088104e0: the bullet's +4 at
+ * 0x08c69414, 0 for a plain bullet) and then, for a missile, its +4 x +8 (FUN_08815efc). */
+int weapon_shots(int w)
+{
+    if (w < 0 || w >= OKE_WEAPONS)
+        return 0;
+    int n = word(T_WEAPON_SHOTS + 0x14u * (uint32_t)w);
+    if (n != 1)
+        return n;
+    int b = weapon_word(w, 8), m = weapon_word(w, 0xC);
+    if (b != NO_BULLET)
+        n = word(T_BULLET_ALIAS + 0x1Cu * (uint32_t)b + 4);
+    if (m != NO_MISSILE) {
+        uint32_t r = T_MISSILE + 0x34u * (uint32_t)m;
+        n = word(r + 4) * word(r + 8);
+    }
+    return n;
+}
 int weapon_impact_heat(int w) { return weapon_hit(w, 4, 0xD); }
 int weapon_launch_heat(int w) { return weapon_word(w, 0x4BC); } /* 0x08bd5a30 + 0x14 w */
 

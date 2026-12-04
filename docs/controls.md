@@ -12,6 +12,9 @@ The code is `src/platform/controls.c` (the bindings, the config file, the help h
 and `src/platform/input.c` (the live state, hotplug, `sceCtrlPeekBufferPositive`).
 `chexa-controls-test` checks the mapping.
 
+The port's additions (features the PSP game doesn't have) each have a how-to page in
+`docs/mod-features/`; start at its `README.md`.
+
 ## The defaults
 
 | PSP | Keyboard | Gamepad (SDL names) |

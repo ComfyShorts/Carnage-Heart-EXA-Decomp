@@ -115,6 +115,7 @@ int add_armor_rate(int add_armor);        /* FUN_08856904 */
 int option_stat(int option);              /* FUN_0885685c */
 int option_time(int option);              /* FUN_08856874, frames (shown / 30) */
 int weapon_power(int weapon);             /* FUN_08856480 */
+int weapon_shots(int weapon);             /* FUN_088561ac: pieces a shot, 0 for one bullet */
 int weapon_launch_heat(int weapon);       /* FUN_08856304 */
 int weapon_impact_heat(int weapon);       /* FUN_08856368 */
 

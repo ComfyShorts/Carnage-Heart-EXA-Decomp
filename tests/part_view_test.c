@@ -193,6 +193,14 @@ int main(int argc, char **argv)
           dark ? picture_height(dark) : 0);
     picture_release(units);
 
+    /* FUN_088561ac's shot count, from the EBOOT's tables: weapons with their own
+     * count (14-16: 8, 10, 12), bullets in pieces (11: 8), missiles (49: 12), and the
+     * plain shells (1: none, so no mark is drawn) */
+    CHECK(weapon_shots(1) == 0 && weapon_shots(11) == 8 && weapon_shots(14) == 8 && weapon_shots(16) == 12 &&
+              weapon_shots(49) == 12 && weapon_shots(52) == 18,
+          "shot counts: weapon 1 %d (0), 11 %d (8), 14 %d (8), 16 %d (12), 49 %d (12), 52 %d (18)", weapon_shots(1),
+          weapon_shots(11), weapon_shots(14), weapon_shots(16), weapon_shots(49), weapon_shots(52));
+
     printf("%s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }
