@@ -13,8 +13,8 @@ pictures and the body close-up".
   the cloud copy doesn't have (same as before). Screenshots next to the owner's PPSSPP
   shot of the Body list.
 - **Not tested**: Windows.
-- Left: the weapon's shot count after its power; the main OKE view's eye (same camera
-  function, small difference).
+- Merged as PR #9. The weapon's shot count followed on `claude/weapon-shot-count`.
+- Left: the main OKE view's eye (same camera function, small difference).
 
 ## Parts screen fixes from the owner's PPSSPP screenshots: on a branch, not merged
 
