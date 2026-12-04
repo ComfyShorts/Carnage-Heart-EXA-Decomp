@@ -53,7 +53,10 @@ Manual (a free camera); checked in the cloud, not tested on Windows. A battle wh
 drive an OKE keeps the older chase view. See `docs/startup.md`, `docs/graphics.md`,
 `docs/screens.md` and `docs/battle.md`. Software Setup's chip grid has zoom levels the
 game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at once
-(tested in the cloud build only; not tested on Windows yet). Without
+(tested in the cloud build only; not tested on Windows yet). OKE Configuration's
+parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
+the Body list's close-up uses the game's camera (both checked against a PPSSPP
+screenshot in the cloud; not tested on Windows). Without
 it, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
 in `src/game/` are exercised by the tests.
 

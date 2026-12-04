@@ -1,5 +1,21 @@
 # Status
 
+## Parts screen numbers, units and body close-up: on a branch, not merged
+
+Branch `claude/project-thread-c2m92k` (from main after PR #8). The parts lists draw
+their numbers with the game's digit pictures and units (kg, P, GJ, ...), and the Body
+list's close-up uses the game's camera (the eye turns round the origin; read from the
+machine code). Details in `MODLOG.md` and `docs/DESIGN.md`, "the parts screen's number
+pictures and the body close-up".
+
+- Tested in the cloud: `part_view` passes with the new checks; the full `ctest` passes
+  or skips except `io_disc`, `story_steps` and `music_decode`, which need disc folders
+  the cloud copy doesn't have (same as before). Screenshots next to the owner's PPSSPP
+  shot of the Body list.
+- **Not tested**: Windows.
+- Left: the weapon's shot count after its power; the main OKE view's eye (same camera
+  function, small difference).
+
 ## Parts screen fixes from the owner's PPSSPP screenshots: on a branch, not merged
 
 Branch `claude/part-view-fixes` (from main after PR #6). The five-piece windows (weight,
@@ -11,8 +27,8 @@ Heat Resist shows the body's value (1700 for Moonlight, as PPSSPP). Details in
 - Tested in the cloud: `oke_parts`, `oke_view`, `part_view` pass; screenshots of the
   CPU and Body lists.
 - **Not tested**: Windows.
-- Not fixed: the Body close-up sits about 16 px low; the units (kg, P, GJ) and number
-  pictures.
+- Since fixed on `claude/project-thread-c2m92k`: the Body close-up and the units and
+  number pictures.
 
 ## Spinning part window on the parts lists: done on main (PR #6)
 

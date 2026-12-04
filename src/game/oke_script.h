@@ -91,6 +91,11 @@ const OkeScripts *oke_scripts_get(int body);
  * ground. */
 float oke_body_height(const OkeScripts *s);
 
+/* The lowest and highest hit box corner in the first pose, in the model's own frame
+ * (FUN_0883f7e0: each box is the unit cube scaled and placed on its bone; the box
+ * round them all is CBattleOke +0xb164). 0, 0 without boxes. */
+void oke_body_box_range(const OkeScripts *s, float *low, float *high);
+
 /* A skeleton pose: the root's offset and each bone's rotation as a quaternion
  * (x, y, z, w), as COkePose keeps it (4 floats a bone; the blend FUN_08a6b784 lerps
  * the root and interpolates the rotations). */

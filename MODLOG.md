@@ -2,6 +2,53 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-11-29: parts screen numbers, units and the body close-up camera
+
+- **Date:** 2026-11-29
+- **Branch and commit:** `claude/project-thread-c2m92k` (commit pending, not merged)
+- **What changed:** on OKE Configuration's parts lists the numbers are drawn with the
+  game's own digit pictures, with their units after them (kg, P, GJ and the CPU, weapon
+  and option units), in the specs strip and the weight window; the weight is tinted
+  green, orange or red by the weight state as in the game. The Body list's close-up now
+  places its camera as the game does, so the body sits where PPSSPP shows it. New
+  `src/game/numeric.c` (the game's `CDrawNumeric`); `part_view_body_camera` in
+  `src/game/part_view.c`; `oke_body_box_range` in `src/game/oke_script.c`. The
+  screenshot option now takes up to 64 `--shot` frames (was 8).
+- **Why:** the two gaps left after PR #8 (the owner's PPSSPP screenshot of the Body list).
+- **Real or guess or not tested:**
+  - Real: the digit pictures (parts 0xDE / 0xDF), the unit picture and its table at
+    `0x08c7af50` (read from the EBOOT at run time), each cell's unit and the weight
+    window's places and tints, all from the export (`FUN_088c4814`, `FUN_088c4610`,
+    `FUN_088ddd18` and the cell functions, `FUN_089f664c` / `FUN_089f67a8`).
+  - Real: the close-up's eye swings round the origin, not the look-at. The export loses
+    this; it comes from the machine code at `0x088fd7f0` (the eye is the translation row
+    of the matrix the pitch and yaw calls multiply).
+  - Checked in the cloud: screenshots of the Body list next to the owner's PPSSPP shot
+    (Moonlight): digits, units and colours match; the close-up from the front matches
+    within about 2 px. The old "16 px low" estimate came from shots at different turns.
+  - Guess: none new in the numbers. The turn's sign follows `oke_view.c` (the flipped
+    sign was tried and looks clearly wrong next to PPSSPP).
+  - Not tested: Windows.
+- **How to test:** `ctest --test-dir build/pc-m32 -R part_view` (needs the disc): passes,
+  with the new unit, picture and camera checks. In the game: Battle Mode → OKE
+  Configuration → Hardware → Body, put the cursor on Moonlight: "800P", "4440kg",
+  "2200GJ", "1700P" in blue digits, "6714 / 12800 kg" at the top right with the weight in
+  green, and the close-up framed like PPSSPP (top of the body near the top of the window,
+  feet at the bottom).
+- **Docs updated:** `docs/DESIGN.md` ("the parts screen's number pictures and the body
+  close-up"), `docs/screens.md` (the parts lists), `README.md`.
+- **Fix (2026-12-04):** on the owner's WSL `part_view` failed to start: "libavcodec.so.62:
+  cannot open shared object file". The test now uses the number drawing, which pulls in
+  code linked to libavcodec, and the test wasn't in the CMakeLists list of programs that
+  get the `.deps` library folder baked in (RPATH). Added it, and the four other tests
+  missing from that list (`oke_view`, `counter`, `chip_judge`, `chip_edit`). Real: the
+  error and the missing list entries; checked in the cloud that the five binaries now
+  carry the RPATH. Not tested: the cloud build has no libavcodec, so the owner's run is
+  the real check.
+- **Known gaps:** the weapon's shot count after its power isn't drawn; the main OKE view
+  (`oke_view.c`) should turn its eye round the origin too (small difference, not
+  changed); Shop prices and the card number are still text.
+
 ## 2026-11-29: parts screen fixes from the owner's PPSSPP screenshots
 
 - **Date:** 2026-11-29

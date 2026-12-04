@@ -14,11 +14,13 @@
  *    cursor. Mode 4 adds 0.018 to the yaw each update (FUN_088fd20c) and looks from
  *    pitch -0.4 (0xbecccccd); the distance is the body's word of 0x08c7ebb0 divided by
  *    the third float of the body's entry at 0x08c7e9f0, and the look-at height gains
- *    its second float (FUN_088fd7f0). Its view is at (0x165, 0x28), 0x73 x 0x76
+ *    its second float (FUN_088fd7f0). The eye turns round the origin, not round the
+ *    look-at (part_view_body_camera). Its view is at (0x165, 0x28), 0x73 x 0x76
  *    (FUN_088fb530 modes 4 / 5).
  *
  * Not ported: the game's light (FUN_08b0f17c). The rotation signs follow oke_view.c's
- * reading of the VFPU turns (not checked against PPSSPP). */
+ * reading of the VFPU turns; for bodies the result was compared with the owner's
+ * PPSSPP screenshot (Moonlight seen from the front: within about 2 px). */
 #include "part_view.h"
 
 #include <math.h>
@@ -56,7 +58,7 @@ static struct {
     /* bodies */
     OkeModel *body;
     int body_id, body_paint;
-    float body_height, body_yaw;
+    float body_yaw;
 } g = {.kind = -1, .index = -1, .index2 = -1, .body_id = -1, .body_paint = -1};
 
 static float float_word(uint32_t splat, float fallback)
@@ -198,6 +200,38 @@ static void end_view(void)
     sceGumUpdateMatrix();
 }
 
+void part_view_body_camera(int body, float yaw, float eye[3], float look[3])
+{
+    bool known = body >= 0 && body < 37;
+    float dist = known ? float_word(VIEW_DIST_TABLE + 4u * (uint32_t)body, 23.6f) : 23.6f;
+    float div = known ? float_word(BODY_VIEW_TABLE + 12u * (uint32_t)body + 8u, 1.0f) : 1.0f;
+    float lift = known ? float_word(BODY_VIEW_TABLE + 12u * (uint32_t)body + 4u, 0.0f) : 0.0f;
+    if (div <= 0.0f)
+        div = 1.0f;
+    dist /= div;
+    /* FUN_088fde78 mode 2: the look-at's height is the middle of the box round the hit
+     * boxes (CBattleOke +0xb164, FUN_0883f7e0) */
+    float lo = 0.0f, hi = 8.0f;
+    const OkeScripts *s = known ? oke_scripts_get(body) : NULL;
+    if (s)
+        oke_body_box_range(s, &lo, &hi);
+    /* FUN_088fd7f0 mode 4, read from the machine code (the export loses it): the eye
+     * starts at (x, the middle + the table's second float, the distance / the third
+     * float) and the look-at at (x, the middle + that float, z), x and z the model's
+     * place (0 here). The eye is the translation row of a matrix (sp + 0x80) that
+     * FUN_08b53394 then turns by the pitch and FUN_08b53338 by the yaw, so it swings
+     * round the origin, not round the look-at; the look-at isn't turned. */
+    float mid = (lo + hi) * 0.5f + lift;
+    float cp = cosf(BODY_PITCH), sp = sinf(BODY_PITCH);
+    float ey = mid * cp - dist * sp, ez = mid * sp + dist * cp;
+    eye[0] = ez * sinf(yaw);
+    eye[1] = ey;
+    eye[2] = ez * cosf(yaw);
+    look[0] = 0.0f;
+    look[1] = mid;
+    look[2] = 0.0f;
+}
+
 static void draw_body(int x, int y, const OkeDataBase *card)
 {
     int body = g.id;
@@ -209,8 +243,6 @@ static void draw_body(int x, int y, const OkeDataBase *card)
         g.body = okemodel_load(body, paint);
         g.body_id = body;
         g.body_paint = paint;
-        const OkeScripts *s = oke_scripts_get(body);
-        g.body_height = s ? oke_body_height(s) : 8.0f;
     }
     if (!g.body)
         return;
@@ -220,21 +252,9 @@ static void draw_body(int x, int y, const OkeDataBase *card)
         memcpy(pal, card->hardware + 0x200, sizeof pal);
         okemodel_set_emblem(g.body, card->hardware, pal, (uint32_t)hw_get(card, 0x254));
     }
-    float dist = body >= 0 && body < 37 ? float_word(VIEW_DIST_TABLE + 4u * (uint32_t)body, 23.6f) : 23.6f;
-    float div = body >= 0 && body < 37 ? float_word(BODY_VIEW_TABLE + 12u * (uint32_t)body + 8u, 1.0f) : 1.0f;
-    float lift = body >= 0 && body < 37 ? float_word(BODY_VIEW_TABLE + 12u * (uint32_t)body + 4u, 0.0f) : 0.0f;
-    if (div <= 0.0f)
-        div = 1.0f;
-    dist /= div;
-    /* FUN_088fd7f0 mode 4: the look-at (+0x18ae0..) raised by the table's second float;
-     * the eye's offset from the unraised look-at is (0, that float, distance / the third
-     * float), turned by the pitch and the yaw (the VFPU turn itself is lost in the
-     * export; the order is oke_view.c's) */
-    float at[3] = {0, g.body_height * 0.5f + lift, 0};
-    float cp = cosf(BODY_PITCH), sp = sinf(BODY_PITCH);
-    float oy = lift * cp - dist * sp, oz = lift * sp + dist * cp;
-    ScePspFVector3 eye = {at[0] + oz * sinf(g.body_yaw), at[1] + oy, at[2] + oz * cosf(g.body_yaw)};
-    ScePspFVector3 look = {at[0], at[1], at[2]}, up = {0, 1, 0};
+    float e[3], l[3];
+    part_view_body_camera(body, g.body_yaw, e, l);
+    ScePspFVector3 eye = {e[0], e[1], e[2]}, look = {l[0], l[1], l[2]}, up = {0, 1, 0};
     /* FUN_088fb530 modes 4 / 5: the view at (0x165 + the window's slide, 0x28),
      * 0x73 x 0x76: the window's inside from its corner + 5 */
     begin_view(x + BODY_INNER, y + BODY_INNER, BODY_VIEW_W, BODY_VIEW_H);

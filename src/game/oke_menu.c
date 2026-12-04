@@ -27,6 +27,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "numeric.h"
 #include "oke_card.h"
 #include "oke_custom.h"
 #include "oke_emblem.h"
@@ -919,14 +920,16 @@ static const TextStyle *spec_label(void) /* +0x1CC: font 6, 12 x 12, 0xFF3F3F3F 
     return &st;
 }
 
-static void spec_number(int row, int col, int label, int value)
+/* FUN_088ddd18: the label, and 14 px below it the number with its unit in the game's
+ * number pictures (CDrawNumeric +0xBC: 5 digits; unit 0xC uses +0x12C: 3 digits and
+ * 1 decimal). */
+static void spec_number(int row, int col, int label, int value, int unit)
 {
     int lx, ly, vx, vy;
     oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
-    char v[16];
-    snprintf(v, sizeof v, "%d", value);
     ui_text(nz(dstr(label)), spec_label(), lx, ly, 1.0f);
-    ui_text(v, dark(), vx, vy, 1.0f);
+    NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
+    numeric_draw(&st, (float)value, 0, unit, vx, vy, 1.0f);
 }
 
 /* FUN_088de028: a text value, 0xC further right, in 0xA08160. */
@@ -950,49 +953,49 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
     ui_text(nz(part_name(item, id)), &name, l.specs[0] + 0x24, l.specs[1] + 5, 1.0f);
     if (item == HWI_BODY) { /* FUN_088dceec, on a copy with the body on */
         spec_text(0, 2, 0x30, oke_body_type_name(body_type(id)));
-        spec_number(0, 3, 0x31, body_durability(id));
-        spec_number(0, 4, 0x32, body_weight(id) + oke_energy_weight(preview));
-        spec_number(1, 0, 0x33, oke_payload(preview));
-        spec_number(1, 1, 0x34, body_weapons(id));
-        spec_number(1, 2, 0x35, body_energy(id));
+        spec_number(0, 3, 0x31, body_durability(id), NUM_UNIT_P);
+        spec_number(0, 4, 0x32, body_weight(id) + oke_energy_weight(preview), NUM_UNIT_KG);
+        spec_number(1, 0, 0x33, oke_payload(preview), NUM_UNIT_KG);
+        spec_number(1, 1, 0x34, body_weapons(id), NUM_UNIT_NONE);
+        spec_number(1, 2, 0x35, body_energy(id), NUM_UNIT_GJ);
         /* the body's heat value (+0x10) scaled by FUN_089edfdc's 200 - on-board %:
          * Moonlight at 100 % shows 1700 as in PPSSPP (the owner's screenshot); the
          * scaling away from 100 % is a guess */
-        spec_number(1, 3, 0x36, body_heat(id) * oke_heat_resist(preview) / 100);
+        spec_number(1, 3, 0x36, body_heat(id) * oke_heat_resist(preview) / 100, NUM_UNIT_P);
     } else if (item == HWI_CPU) { /* FUN_088dd15c */
-        spec_number(1, 0, 0x37, cpu_memory(id));
-        spec_number(1, 1, 0x38, cpu_speed(id));
-        spec_number(1, 2, 0x39, cpu_weight(id));
+        spec_number(1, 0, 0x37, cpu_memory(id), 6);
+        spec_number(1, 1, 0x38, cpu_speed(id), 8);
+        spec_number(1, 2, 0x39, cpu_weight(id), NUM_UNIT_KG);
     } else if (item == HWI_ARMOR) { /* FUN_088dd2c8: the weight only with a card */
-        spec_number(1, 0, 0x42, armor_stat(id, 1));
-        spec_number(1, 1, 0x43, armor_stat(id, 2));
-        spec_number(1, 2, 0x44, armor_stat(id, 0));
+        spec_number(1, 0, 0x42, armor_stat(id, 1), NUM_UNIT_P);
+        spec_number(1, 1, 0x43, armor_stat(id, 2), NUM_UNIT_P);
+        spec_number(1, 2, 0x44, armor_stat(id, 0), NUM_UNIT_KG);
         if (used)
-            spec_number(1, 3, 0x45, armor_weight(preview, id));
+            spec_number(1, 3, 0x45, armor_weight(preview, id), NUM_UNIT_KG);
     } else if (item == HWI_ADD_ARMOR) { /* FUN_088dd440 */
         if (id <= 0)
             return;
-        spec_number(1, 0, 0x46, add_armor_rate(id));
+        spec_number(1, 0, 0x46, add_armor_rate(id), NUM_UNIT_KG);
         if (used)
-            spec_number(1, 1, 0x47, add_armor_weight(preview, id));
+            spec_number(1, 1, 0x47, add_armor_weight(preview, id), NUM_UNIT_KG);
     } else if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) { /* FUN_088dd7fc, mode 0 */
         if (id <= 0)
             return;
         int slot = item - HWI_WEAPON1, cap = slot_capacity(preview, slot, weapon_type(id));
         spec_text(0, 2, 0x3A, oke_category_name(weapon_category(id)));
-        spec_number(1, 0, 0x3B, weapon_power(id));
-        spec_number(1, 1, 0x3C, weapon_launch_heat(id));
-        spec_number(1, 2, 0x3D, weapon_impact_heat(id));
+        spec_number(1, 0, 0x3B, weapon_power(id), NUM_UNIT_P);
+        spec_number(1, 1, 0x3C, weapon_launch_heat(id), NUM_UNIT_P);
+        spec_number(1, 2, 0x3D, weapon_impact_heat(id), NUM_UNIT_P);
         if (used) {
-            spec_number(1, 3, 0x40, cap);
-            spec_number(1, 4, 0x41, weapon_weight(id, cap));
+            spec_number(1, 3, 0x40, cap, 10);
+            spec_number(1, 4, 0x41, weapon_weight(id, cap), NUM_UNIT_KG);
         }
     } else if (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS) { /* FUN_088dd534 */
         if (id <= 0)
             return;
-        spec_number(1, 0, 0x4F, option_stat(id));
-        spec_number(1, 1, 0x50, option_time(id) / 30);
-        spec_number(1, 2, 0x51, option_weight(id));
+        spec_number(1, 0, 0x4F, option_stat(id), 0xB);
+        spec_number(1, 1, 0x50, option_time(id) / 30, 0xC);
+        spec_number(1, 2, 0x51, option_weight(id), NUM_UNIT_KG);
     }
 }
 
@@ -1000,7 +1003,6 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
  * as it would be with the part, "/", the payload. */
 static void draw_weight(const OkeDataBase *preview)
 {
-    static const uint32_t k[4] = {0xFF539C56, 0xFF303030, 0xFF0F84DF, 0xFF1717D4};
     OkePartsLayout l;
     oke_parts_layout(&l);
     int x = l.weight[0], y = l.weight[1];
@@ -1010,13 +1012,20 @@ static void draw_weight(const OkeDataBase *preview)
         p -= 0x08804000u;
     TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
     ui_text(p ? nz(gamedata_string(p)) : "", &st, x + 6, y + 9, 1.0f);
-    char v[16];
-    snprintf(v, sizeof v, "%5d", oke_weight(preview));
-    TextStyle ws = text_style(0, 6, 12, 12, 0, 4, k[oke_weight_state(preview) & 3], 0);
-    ui_text(v, &ws, x + 0x2E, y + 8, 1.0f);
-    ui_text("/", &st, x + 0x64, y + 9, 1.0f);
-    snprintf(v, sizeof v, "%5d", oke_payload(preview));
-    ui_text(v, dark(), x + 0x6C, y + 8, 1.0f);
+    /* the weight (+0xE0, 5 digits at (0x2E, 8)): the white digits tinted green,
+     * orange or red by the weight state, the dark ones in state 1 (FUN_089f67a8);
+     * "/" at (0x2E + 0x36, 9); the payload (+0x150, at (0x6C, 8)); the unit kg alone
+     * (+0x1C0, at (0xA0, 9)) */
+    static const uint32_t tint[4] = {0xFF539C56, 0xFFFFFFFF, 0xFF0F84DF, 0xFF1717D4};
+    int state = oke_weight_state(preview) & 3;
+    NumericStyle w = numeric_style(5, 0);
+    w.selected = state != 1;
+    w.color = tint[state];
+    numeric_draw(&w, (float)oke_weight(preview), 0, NUM_UNIT_NONE, x + 0x2E, y + 8, 1.0f);
+    ui_text("/", &st, x + 0x2E + 0x36, y + 9, 1.0f);
+    NumericStyle pay = numeric_style(5, 0);
+    numeric_draw(&pay, (float)oke_payload(preview), 0, NUM_UNIT_NONE, x + 0x6C, y + 8, 1.0f);
+    numeric_draw_unit(NUM_UNIT_KG, false, x + 0xA0, y + 9, 1.0f);
 }
 
 /* CEquipmentSelectWnd's list (draw FUN_088dc490): the frame bf_swnd2, rows 16 px, the

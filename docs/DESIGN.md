@@ -362,7 +362,7 @@ additional armour `FUN_088dd440`, weapon `FUN_088dd7fc`, option `FUN_088dd534`.
 
 **Left out / guesses** (listed again in `docs/screens.md`): the viewer window (since
 ported, see "the spinning part window" below), the equipment icon before the name, the
-ammo window (mode +0x294), the game's number pictures (text instead), the scroll bar's
+ammo window (mode +0x294), the game's number pictures (since ported), the scroll bar's
 look. The box (312, 22, 68, 38) of the Armor Thickness lesson ("the weight turns
 yellow") isn't on the parts screen: the script shows a slide then ("Armor Overview",
 seen on the owner's Windows run), and the box sits on the slide's weight number.
@@ -408,10 +408,9 @@ which flips the sign; the turn jumps by under 0.05 rad), probably a decompiler s
 **Checked against the owner's PPSSPP and Windows screenshots (2026-11-29).**
 - Spin: parts and bodies turn clockwise seen from above, in the port as in the game
   (the owner's check). No change.
-- Body close-up: the same size as PPSSPP's (Moonlight: head top to eyes about 50 px in
-  both), but the port's sits about 16 px lower in the window, so the game looks about
-  0.9 units lower. Not fixed: the likely cause is the look-at height (the port uses the
-  hit boxes' height / 2, the game the model's bounding box `+0xb164`), not confirmed.
+- Body close-up: the port's sat lower in the window than PPSSPP's. Fixed later, see
+  "the parts screen's number pictures and the body close-up" below: the cause was the
+  eye's turn, not the look-at height.
 - The five-piece windows (weight, specs, the part window): all three sets hold the top
   edge in their first picture's first 9 rows, a light and a dark 2-row stripe in the
   second and third, the pair (4 rows) in the fourth, the bottom edge in the fifth's
@@ -422,8 +421,55 @@ which flips the sign; the turn jumps by under 0.05 rad), probably a decompiler s
 - The list shows 8 rows (PPSSPP); the port's 9th row sat under the specs window.
 - Heat Resist on the Body list is the body's heat value (+0x10) x (200 - on-board %) /
   100: 1700 for Moonlight at 100 %, as PPSSPP. Away from 100 % the scaling is a guess.
-- Not done: the units after the numbers (kg, P, GJ) and the big number digits: the game
-  draws them as number pictures, which the port doesn't have yet.
+- The units after the numbers (kg, P, GJ) and the number digits: done later, see the
+  next section.
+
+## The parts screen's number pictures and the body close-up (branch `claude/project-thread-c2m92k`)
+
+**Problem.** Two gaps left on OKE Configuration's parts lists after PR #8 (the owner's
+PPSSPP screenshot of the Body list): the numbers were plain text with no units, and the
+Body list's close-up sat lower in the part window than PPSSPP's.
+
+**What the game does: numbers.** The windows draw numbers with `CDrawNumeric`:
+
+| What | Game code | Value |
+|---|---|---|
+| Pictures | Initialize `FUN_088c3fa4` | digits: interface parts 0xDE (dark) and 0xDF (white, for tinting); units: `parts/bf/sd_tani0.gim`, read twice, the second copy's first 15 palette entries made white |
+| Defaults | `FUN_088c3f5c` | 5 digit cells, no decimals, no leading zeros, colour 0xFFFFFFFF; setters `FUN_088c3e4c` (+0x3C picture), `FUN_088c3e54` (+0x44 unit), `FUN_088c3e5c` (+0x58 value), `FUN_088c3e64` (+0x60 colour), `FUN_088c3e6c` (+0x64 cells), `FUN_088c3e74` (+0x68 decimals) |
+| Draw | `FUN_088c4814` | cells of 10 x 12 at u = digit x 10; the number right-aligned in the cells; then a point (u 100) and the decimals; a second number (the weapon's shot count) after a mark (u 0x82) in the last cells; then the unit |
+| Units | DrawUnit `FUN_088c4610` | unit n's rectangle {u, v, w, h} at `0x08c7af50` + 16 n (2 P, 3 kg, 4 GJ, 6 / 8 the CPU's, 10 rounds, 0xB / 0xC the option's); white x the window's alpha |
+| Specs cells | `FUN_088ddd18` | the number 14 px under its label with numeric +0xBC (5 cells), or +0x12C (3 cells, 1 decimal) for unit 0xC; units per cell in `FUN_088dceec` (body), `FUN_088dd15c` (CPU), `FUN_088dd2c8` (armour), `FUN_088dd440` (additional armour), `FUN_088dd7fc` (weapon), `FUN_088dd534` (option) |
+| Weight window | `FUN_089f664c` / `FUN_089f67a8` / `FUN_089f68a8` | the weight at (0x2E, 8), the payload at (0x6C, 8), 5 cells each; kg alone at (0xA0, 9); the weight in the white digits tinted 0xFF539C56 / 0xFF0F84DF / 0xFF1717D4 by the weight state, the dark ones in state 1 |
+
+**What the game does: the close-up camera.** `FUN_088fd7f0` mode 4 (the export loses
+part of it; read from the machine code at `0x088fd7f0`): the eye starts at (x, the hit
+boxes' middle + the body's second float at `0x08c7e9f0`, the distance at `0x08c7ebb0` /
+the third float) and the look-at at (x, the middle + the second float, z). The eye's
+three floats are the translation row of a 4 x 4 matrix on the stack (sp + 0x80); the
+calls that build the pitch (-0.4) and yaw turns (`FUN_08b53394`, `FUN_08b53338`)
+multiply that matrix, so the eye swings round the origin. The look-at is not turned.
+The port had turned the eye's offset round the look-at, which puts the eye about 1.4
+further away for Moonlight (11.7 instead of 10.4 in front of the origin).
+
+**Steps.**
+1. New `src/game/numeric.c`: `CDrawNumeric` (Draw and DrawUnit), the unit table read
+   from the EBOOT at run time.
+2. `oke_menu.c`: the specs cells and the weight window use it, with each cell's unit.
+3. `part_view.c`: `part_view_body_camera`, the game's eye; `oke_script.c`:
+   `oke_body_box_range` (the hit boxes' lowest and highest corner, as `FUN_0883f7e0`).
+4. Test `part_view`: the units' rectangles, the unit's place, the digit pictures load,
+   Moonlight's eye and look-at, the eye staying as far from the origin as it starts.
+
+**Checked.** Cloud screenshots of the Body list next to the owner's PPSSPP shot
+(Moonlight): the digits, units and colours match; the close-up seen from the front
+matches within about 2 px (the port's had the body smaller). **Not tested** on
+Windows.
+
+**Guesses / left out.** The weapon's shot count after its power (`FUN_088561ac`) isn't
+read, so it isn't drawn. The main OKE view (`oke_view.c`, mode 1) uses the same
+function and so should also turn its eye round the origin; it isn't changed here (with
+pitch -0.25 the difference is small: about 4 % closer). The other screens that draw
+numbers as text (Shop prices, the card number) aren't changed.
 
 ## Plan: zoom levels for the chip grid (done on `claude/project-thread-isv1as`, steps 1-6)
 

@@ -23,7 +23,10 @@
 #include "gmo.h"
 #include "heap.h"
 #include "oke_parts.h"
+#include "numeric.h"
 #include "part_view.h"
+#include "picture.h"
+#include "ui.h"
 #include "psp_shim.h"
 
 static int failures, verbose;
@@ -152,6 +155,43 @@ int main(int argc, char **argv)
     CHECK(fabsf(part_view_body_yaw() - (0.45f + 0.18f)) < 1e-4f, "a body's yaw after 10 updates: %.4f (0.63)",
           part_view_body_yaw());
     part_view_release();
+
+    /* The body close-up's camera (FUN_088fd7f0 mode 4, read from the machine code):
+     * Moonlight (8): look-at at the hit boxes' middle (3.50) + 0.25; the eye starts at
+     * (0, 3.75, 23.6 / 1.84) and turns round the origin by pitch -0.4, so it stays as
+     * far from the origin and ends at (0, 8.44, 10.36) at yaw 0 */
+    float eye[3], look[3];
+    part_view_body_camera(8, 0.0f, eye, look);
+    float base = sqrtf(look[1] * look[1] + (23.6f / 1.84f) * (23.6f / 1.84f));
+    float r = sqrtf(eye[0] * eye[0] + eye[1] * eye[1] + eye[2] * eye[2]);
+    CHECK(fabsf(look[1] - 3.75f) < 0.03f && look[0] == 0.0f && look[2] == 0.0f,
+          "Moonlight's close-up looks at height %.3f (3.75)", look[1]);
+    CHECK(fabsf(eye[0]) < 1e-4f && fabsf(eye[1] - 8.44f) < 0.05f && fabsf(eye[2] - 10.36f) < 0.05f,
+          "its eye at yaw 0: %.3f %.3f %.3f (0, 8.44, 10.36)", eye[0], eye[1], eye[2]);
+    CHECK(fabsf(r - base) < 1e-3f, "the eye swings round the origin: %.4f from it (%.4f)", r, base);
+    part_view_body_camera(8, 1.5707964f, eye, look);
+    CHECK(fabsf(eye[0] - 10.36f) < 0.05f && fabsf(eye[2]) < 1e-3f, "a quarter turn moves it to x %.3f, z %.3f",
+          eye[0], eye[2]);
+
+    /* CDrawNumeric's pictures: the units from 0x08c7af50 (P, kg, GJ as the screens use
+     * them; unit 0 none), the digit cells 0xDE / 0xDF and sd_tani0.gim on the disc */
+    int u, v, w, h;
+    CHECK(!numeric_unit_rect(NUM_UNIT_NONE, &u, &v, &w, &h), "unit 0 draws nothing");
+    CHECK(numeric_unit_rect(NUM_UNIT_P, &u, &v, &w, &h) && u == 17 && v == 0 && w == 10 && h == 12,
+          "unit P is (%d, %d) %d x %d (17, 0, 10 x 12)", u, v, w, h);
+    CHECK(numeric_unit_rect(NUM_UNIT_KG, &u, &v, &w, &h) && u == 26 && w == 16 && h == 12,
+          "unit kg is (%d, %d) %d x %d (26, 0, 16 x 12)", u, v, w, h);
+    CHECK(numeric_unit_rect(NUM_UNIT_GJ, &u, &v, &w, &h) && u == 43 && w == 13 && h == 12,
+          "unit GJ is (%d, %d) %d x %d (43, 0, 13 x 12)", u, v, w, h);
+    NumericStyle five = numeric_style(5, 0), tenth = numeric_style(3, 1);
+    CHECK(numeric_unit_x(&five, 100) == 150 && numeric_unit_x(&tenth, 100) == 150,
+          "the unit goes after 5 cells (%d) or 3 cells, the point and a decimal (%d)", numeric_unit_x(&five, 100),
+          numeric_unit_x(&tenth, 100));
+    Picture *dark = ui_part(0xDE), *white = ui_part(0xDF), *units = picture_load("parts/bf/sd_tani0.gim");
+    CHECK(dark && white && picture_width(dark) >= 0x82 + 10 && picture_height(dark) >= 12 && units,
+          "the digit pictures (%d x %d) and the unit picture load", dark ? picture_width(dark) : 0,
+          dark ? picture_height(dark) : 0);
+    picture_release(units);
 
     printf("%s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
