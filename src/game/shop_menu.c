@@ -31,6 +31,7 @@
 #include "sound.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "battle_menu.h"
 #include "ui.h"
 
 #define PART_BF_MENB5 0x0E
@@ -505,11 +506,15 @@ void shop_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    /* The title (FUN_0895ef54(.., "Shop", 5, 1)): banner bf_ttl5. */
-    Picture *banner = ui_part(PART_BF_TTL0 + 5);
-    ui_pic(banner, 0, 0, 1.0f, false);
-    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    ui_text(nz(gamedata_string(S_SHOP)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+    /* The title bands (menu_title.c): Battle Mode's, then "Shop" (CShopMngr
+     * FUN_08a73798) and, in a category, the category's menu text (FUN_08a74510), both
+     * with colour 5, MTW_BG_COLOR_SHOP (bf_ttl5). */
+    MenuTitle tt[MENU_TITLE_MAX];
+    int tn = battle_menu_titles(tt, MENU_TITLE_MAX - 2);
+    tt[tn++] = (MenuTitle){nz(gamedata_string(S_SHOP)), MTW_COLOR_SHOP};
+    if (g.mode != MODE_TOP && g.top.count > 0)
+        tt[tn++] = (MenuTitle){g.top.item[g.top.cursor].text, MTW_COLOR_SHOP};
+    menu_title_draw(tt, tn);
     draw_money();
     if (g.mode == MODE_TOP) {
         ui_menu_draw(&g.top);

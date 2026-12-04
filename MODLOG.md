@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: title bands stacked as the game does
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the title bar at the top left of the menu screens is now the game's
+  stack of bands (`src/game/menu_title.c`, CMenuTitleWnd). Each screen shows its own
+  name ("Hardware", "Weapon 1", "Edit Chips", "Software Setup", a chip's settings such as
+  "Button Assignment") with the earlier screens' bands peeking out behind it, instead of
+  "OKE Configuration" everywhere. Battle Mode has the trophy band (`bf_ttl7`), Team
+  Formation the team colour (3), the System Menu "System" on colour 6. Bands slide in and
+  out as in the game. The band sits 30 px further left and the text is 16 px (it was 14).
+- **Why:** the owner's PPSSPP screenshots (Battle Mode, Hardware, Weapon 1, Edit Chips,
+  Button Assignment) showed other titles, a trophy icon and stacked bands.
+- **Real or guess or not tested:**
+  - Real: the band places, text place and size, animations and push / pop rules
+    (`FUN_0895f74c`, `FUN_089610ac`, `FUN_0895ef54`); the titles and colours each screen
+    pushes (see docs/screens.md, "Title bands").
+  - Real: band counts match the PPSSPP shots (3 on Hardware, 4 on Weapon 1 and Edit Chips).
+  - Checked in the cloud: screenshots of Battle Mode, Select OKE Card, OKE Configuration,
+    Hardware, Weapon 1, Software Setup, Edit Chips and Start Reticle's settings.
+  - Guess: Team Formation's From Save Data sits on Transfer Team Data; Team
+    Formation's other titles aren't matched to its modes.
+  - Not tested: on real Windows; the Lesson screen (no band yet), Shop categories, Team
+    Formation and the System Menu were not screenshotted.
+- **How to test:** `cmake --build --preset m32 && ./build/pc-m32/chexa-menu-title-test -v`
+  (all "ok"). In the game: Battle Mode shows a trophy band; OKE Configuration >
+  Hardware > Weapon 1 shows "Weapon 1" with three bands behind it.
+- **Docs updated:** `docs/screens.md` ("Title bands", and the OKE Configuration, Software
+  Setup, System Menu, Team Formation rows).
+- **Known gaps:** the guide arrow beside the band; the Lesson screen's "Lesson" band.
+
 ## 2026-12-04: parts list icons, name colours and cursor bar
 
 - **Date:** 2026-12-04

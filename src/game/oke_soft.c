@@ -44,6 +44,7 @@
 #define T_SOFT_STRING 0x00486BA0u  /* CSoftString, PTR_DAT_08c8aba0, 0x2A3 entries */
 #define T_SOFT_PICTURE 0x00486AD8u /* CSoftPicture's names (sd_chip0, sd_cicn0, ...) */
 #define T_CHIP_NAME 0x00481100u    /* PGCHIP::GetCommandName, PTR_DAT_08c85100 */
+#define T_CHIP_SHORT 0x004811D8u   /* PGCHIP::GetCommandSh.. (FUN_089fd5fc), DAT_08c851d8: a title, or 0 */
 #define T_COUNTER_NAME 0x004810B8u /* the default counter names CNT_A.., PTR_s_CNT_A_08c850b8 */
 #define T_GLYPH 0x00419F90u        /* sd_cicn0's glyphs: u16 u, u16 v, u8 w, u8 h */
 #define T_GLYPH_ASCII 0x0041A81Eu  /* a glyph per ASCII code, u16 */
@@ -198,6 +199,11 @@ static struct {
     bool macro_paste;     /* the block being pasted is a macro: back to the list after */
     const char *message;
     float t;
+    /* the titles CSoftDesignMngr has pushed (menu_title.h), and the mode they're for */
+    const char *title[MENU_TITLE_MAX];
+    int title_count;
+    Mode title_mode;
+    bool title_set;
 } g;
 
 /* ---- the areas' layout (CPgChipWnd::Create) ---- */
@@ -561,6 +567,80 @@ static void build_menu(void)
     }
     if (keep < g.menu.count)
         g.menu.cursor = keep;
+}
+
+/* ---- the title bands ---- */
+
+/* The chip's title (FUN_08a8a284 -> FUN_08a8a220): its short name, else its name;
+ * none for Return (0x35) and blanks. */
+static const char *chip_title(int type)
+{
+    if (!pgchip_valid_type(type) || type == PGCHIP_RETURN)
+        return NULL;
+    const char *s = ptr_string(T_CHIP_SHORT, type);
+    return s && *s ? s : chip_name(type);
+}
+
+/* CSoftDesignMngr::pushMenuTitle (FUN_08a8a11c): a title already in the stack pops
+ * back to it, a new one is pushed. */
+static void title_push(const char *t)
+{
+    if (!t || !*t)
+        return;
+    for (int i = g.title_count - 1; i >= 0; i--)
+        if (strcmp(g.title[i], t) == 0) {
+            g.title_count = i + 1;
+            return;
+        }
+    if (g.title_count < MENU_TITLE_MAX)
+        g.title[g.title_count++] = t;
+}
+
+/* What each mode's setup pushes, from the mode switch FUN_08a7a... (case n calls the
+ * setup that pushes): 0x10 the menu and 0x1F the macro list "Software Setup" (8);
+ * 3 Edit Chips, 6 the picked chips and 0x12 the chip list "Edit Chips" (0x12); 4 / 5
+ * Select Area (0x14); 0x11 the range menu 0x14 after an area, else 0x12; 7 / 10 Move
+ * (0x1C), 8 / 0xB Copy (0x1D); 0xE Paste Macro (0x18); 0xF Move Start Location
+ * (0x16); 0x13 the parameters and 0x1A the exits the chip's title (FUN_08a8a284);
+ * 0x1D / 0x1E saving a macro 0x14 / 0x12; the card list "From Another OKE Card"
+ * (0x20). The questions, counters and keyboards push nothing. */
+static void title_for_mode(void)
+{
+    const PgChipCommand *c;
+    switch (g.mode) {
+    case M_MENU: case M_MACROS: title_push(sstr(8)); break;
+    case M_EDIT: case M_PICK: case M_SELECT: title_push(sstr(0x12)); break;
+    case M_RANGE: title_push(sstr(0x14)); break;
+    case M_RANGE_MENU: case M_MACRO_SAVE: title_push(sstr(g.range_from_pick ? 0x12 : 0x14)); break;
+    case M_PASTE: title_push(sstr(g.macro_paste ? 0x18 : g.moving ? 0x1C : 0x1D)); break;
+    case M_START: title_push(sstr(0x16)); break;
+    case M_CARDS: title_push(sstr(0x20)); break;
+    case M_PARAM:
+        if (g.param_from_list && g.list_count > 0) {
+            title_push(chip_title(g.list[g.list_cursor]));
+            break;
+        }
+        /* fall through */
+    case M_CONNECT:
+        c = cursor_chip();
+        if (c)
+            title_push(chip_title(pgchip_type(c)));
+        break;
+    default: break;
+    }
+}
+
+int soft_titles(MenuTitle *out, int max)
+{
+    if (!g.title_set || g.title_mode != g.mode) {
+        g.title_set = true;
+        g.title_mode = g.mode;
+        title_for_mode();
+    }
+    int n = 0;
+    for (int i = 0; i < g.title_count && n < max; i++)
+        out[n++] = (MenuTitle){g.title[i], MTW_COLOR_OKE_DESIGN};
+    return n;
 }
 
 void soft_open(int card)

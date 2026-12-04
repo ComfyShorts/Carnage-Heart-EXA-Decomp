@@ -18,6 +18,8 @@
 
 #include <stdbool.h>
 
+#include "menu_title.h"
+
 /* What the screens hand to the battle. */
 #define SETUP_TEAM_MAX 3 /* CTeamDataBase's three members */
 
@@ -42,6 +44,10 @@ typedef struct BattleSetup {
 } BattleSetup;
 
 void battle_menu_start(void);
+
+/* The title bands the Battle Mode screens stand under, root first (menu_title.h);
+ * OKE Configuration, Team Formation and the Shop push theirs on these. */
+int battle_menu_titles(MenuTitle *out, int max);
 
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */

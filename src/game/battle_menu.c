@@ -34,6 +34,7 @@
 #define STR_SELECT 0x00475410u  /* CBattleSelectString (FUN_088861e4), 0x16 */
 #define STR_TEST 0x00466D50u    /* CBattleTestString (FUN_0882bce4), 0x5A */
 #define STR_ARENA 0x00465338u   /* CBattleArenaString (FUN_0880ff74), 0x33 */
+#define SYSTEM_TITLE 0x004380F0u /* "System", CSystemMngr's title (0x08c3c0f0) */
 #define STAGE_NAMES 0x004812F8u /* CPresetStage names (FUN_08a359dc), 0xAF */
 #define STAGE_TABLE 0x0041D854u /* CPresetStage entries, 0x14 bytes: map, local type, ... */
 #define STAGE_PART 0x00434FC4u  /* CStageSelectWnd: stage -> preview part (FUN_08aaf62c) */
@@ -1407,14 +1408,29 @@ static const TextStyle *style_dark(void)
     return &st;
 }
 
-/* The title bar: pushMenuTitle (FUN_08826ad0) stacks the menu names; the port draws
- * the latest one on its banner. bf_ttl4 (the fist, like bf_scmb4) is the Battle menus' banner. */
-static void draw_title(int banner, const char *text)
+/* The title bands (menu_title.c). The root is pushed after a clear: "Story Mode"
+ * with colour 0 (CBriefingMngr FUN_08892c1c / FUN_08894c60) or "Battle Mode" with
+ * colour 7, the trophy band (FUN_08838468). The sub-menus are pushed on it by
+ * pushMenuTitle (CBattleTestMngr FUN_08826ad0, CBattleSelectMngr FUN_08883d90,
+ * CBattleArenaMngr's own: colour 4, the fist band,
+ * popping back when the title is already in the stack); the System Menu pushes
+ * "System" with colour 6 (CSystemMngr FUN_08abaa14). */
+int battle_menu_titles(MenuTitle *out, int max)
 {
-    Picture *p = ui_part(banner);
-    ui_pic(p, 0, 0, 1.0f, false);
-    TextStyle st = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    ui_text(text, &st, 64, (p ? picture_height(p) : 24) / 2 - 8, 1.0f);
+    int n = 0;
+    if (max <= 0)
+        return 0;
+    out[n++] = (MenuTitle){s_mode(g.story ? 2 : 3), g.story ? MTW_COLOR_ROOT : MTW_COLOR_ROOT_BATTLE};
+    for (int i = 0; i < g.depth && n < max; i++) {
+        switch (g.stack[i]) {
+        case SCR_SELECT: out[n++] = (MenuTitle){s_select(2), MTW_COLOR_BATTLE}; break;
+        case SCR_TEST: out[n++] = (MenuTitle){s_test(2), MTW_COLOR_BATTLE}; break;
+        case SCR_ARENA: out[n++] = (MenuTitle){s_arena(2), MTW_COLOR_BATTLE}; break;
+        case SCR_SYSTEM: out[n++] = (MenuTitle){gamedata_string(SYSTEM_TITLE), MTW_COLOR_LOUNGE}; break;
+        default: break;
+        }
+    }
+    return n;
 }
 
 static const char *help_text(void)
@@ -1560,17 +1576,14 @@ static void draw_screen(ScreenId s, bool is_top)
         int id = g.mode.item[g.mode.cursor].id;
         if (is_top)
             ui_pic(ui_part(PART_BF_TTL1_PIC + id), 480 - 288, 32, 1.0f, false);
-        draw_title(PART_BF_TTL0, s_mode(g.story ? 2 : 3));
         ui_menu_draw(&g.mode);
         break;
     }
     case SCR_SELECT:
         ui_pic(ui_part(PART_BF_TTL1_PIC + 3), 480 - 288, 32, 0.5f, false);
-        draw_title(PART_BF_TTL0 + 4, s_select(2));
         ui_menu_draw(&g.select);
         break;
     case SCR_TEST:
-        draw_title(PART_BF_TTL0 + 4, s_test(2));
         ui_menu_draw(&g.test);
         draw_test_side();
         break;
@@ -1589,7 +1602,6 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     }
     case SCR_ARENA:
-        draw_title(PART_BF_TTL0 + 4, s_arena(2));
         ui_menu_draw(&g.arena);
         draw_opponent_info(300, 30);
         break;
@@ -1600,7 +1612,6 @@ static void draw_screen(ScreenId s, bool is_top)
         ui_ask_draw(&g.ask);
         break;
     case SCR_SYSTEM:
-        draw_title(PART_BF_TTL0, s_mode(5 + 4));
         ui_menu_draw(&g.sys);
         break;
     case SCR_TEAMS:
@@ -1656,6 +1667,10 @@ void battle_menu_draw(void)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);
+    if (top() != SCR_SCENE) {
+        MenuTitle titles[MENU_TITLE_MAX];
+        menu_title_draw(titles, battle_menu_titles(titles, MENU_TITLE_MAX));
+    }
     if (g.naming)
         osk_draw(); /* over everything, as the system keyboard is */
     else if (g.picking)
