@@ -291,7 +291,7 @@ static void top_menu(UiMenu *m, int x)
  * finds nothing to buy; nothing is for sale without save data, so it is. */
 static void build_mode_menu(void)
 {
-    ui_menu_init(&g.mode, -8, 0x18 * 2, 32, 40, text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0));
+    ui_menu_init_root(&g.mode, -8, 0x18 * 2); /* CTopMenuWndRoot at (-8, title height x 2) */
     for (int i = 0; i < 5; i++) {
         int id = (int)gamedata_word(MODE_ITEMS + 4u * (uint32_t)i, (uint32_t)(i + 1));
         ui_menu_add(&g.mode, s_mode(id + 4), id, i + 0x10, PART_BF_SCMB1 + id, PART_BF_SCML1 + id);
@@ -305,7 +305,7 @@ static void build_mode_menu(void)
  * (group 0, FUN_0895e2fc) is 1, and with the "new" mark when it is 2. */
 static void build_story_menu(void)
 {
-    ui_menu_init(&g.mode, -8, 0x18 + 12, 30, 40, text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0));
+    ui_menu_init_root(&g.mode, -8, 0x18 * 2); /* as Battle Mode's (FUN_08894664) */
     for (int i = 0; i < 6; i++) {
         int id = (int)gamedata_word(STORY_ITEMS + 4u * (uint32_t)i, (uint32_t)i);
         int state = savedata_menu_limit(i);
@@ -1572,15 +1572,17 @@ static void draw_screen(ScreenId s, bool is_top)
 {
     switch (s) {
     case SCR_MODE: {
-        /* The picture of the item under the cursor, bf_ttl(id + 1)_pic. */
+        /* The picture of the item under the cursor, bf_ttl(id + 1)_pic (FUN_08a609e8),
+         * at (0x1D6 - its 0x120 width, 10) (FUN_08a604e8 from FUN_08838aa0 and
+         * FUN_08894c60). Its rise from 1/10 lower over 0.25 s isn't ported. */
         int id = g.mode.item[g.mode.cursor].id;
         if (is_top)
-            ui_pic(ui_part(PART_BF_TTL1_PIC + id), 480 - 288, 32, 1.0f, false);
+            ui_pic(ui_part(PART_BF_TTL1_PIC + id), 0x1D6 - 0x120, 10, 1.0f, false);
         ui_menu_draw(&g.mode);
         break;
     }
     case SCR_SELECT:
-        ui_pic(ui_part(PART_BF_TTL1_PIC + 3), 480 - 288, 32, 0.5f, false);
+        ui_pic(ui_part(PART_BF_TTL1_PIC + 3), 0x1D6 - 0x120, 10, 0.5f, false); /* the port's */
         ui_menu_draw(&g.select);
         break;
     case SCR_TEST:

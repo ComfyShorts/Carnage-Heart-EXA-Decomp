@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-04: Battle Mode menu layout and help text size
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the Battle Mode and Story Mode top menus use the game's
+  `CTopMenuWndRoot` layout: buttons 27 px apart (were 32), text 32 px from the button's
+  left (was 40), and the selected button grows and pulses as in the game. The picture on
+  the right (chip panel, robot, weapon) is at (182, 10) (was (192, 32)). The help text at
+  the bottom uses the font's own size, 8 x 16 (was 6 x 12), on every screen.
+- **Why:** the owner's PPSSPP screenshot of Battle Mode showed tighter buttons, the
+  picture higher and larger help text.
+- **Real or guess or not tested:**
+  - Real: pitch 0x1B, places and the selected button's growth (`FUN_08ad9150`,
+    `FUN_08899078`, `FUN_088999e4`, `FUN_08899e0c`); picture place (`FUN_08a604e8` with
+    0x1D6 - 0x120, 10); help style from the font's cell sizes (`FUN_08b15d98` ->
+    `FUN_08b15df0`).
+  - Checked: a cloud screenshot of Battle Mode lies on the PPSSPP one (scaled) to within
+    a pixel or two; the help text's width now matches on Battle Mode and Weapon 1.
+  - Guess: the pulse curve is the port's old approximation of `FUN_0888f870`; the
+    selected text takes the pulse as alpha, as the code reads.
+  - Not tested: real Windows; the Story Mode hub was not screenshotted.
+- **How to test:** start the game, load a save, open Battle Mode: the five buttons sit
+  closer together, the picture on the right is higher, and the help text is larger.
+- **Docs updated:** `docs/screens.md` (Battle Mode top menu row).
+- **Known gaps:** the picture's rise-in animation.
+
 ## 2026-12-04: title bands stacked as the game does
 
 - **Date:** 2026-12-04

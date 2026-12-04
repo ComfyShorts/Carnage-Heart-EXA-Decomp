@@ -25,6 +25,10 @@ typedef struct TextStyle {
 TextStyle text_style(int font, int half_adv, int full_adv, int height, int space_x, int space_y,
                      uint32_t color, int mode);
 
+/* CStyle::Initialize (FUN_08b15df0, made by FUN_08b15d98): the font's own sizes,
+ * its cells' widths (single-byte, double-byte) and height (8, 16, 16 for gothic). */
+TextStyle text_style_native(int font, int space_x, int space_y, uint32_t color, int mode);
+
 /* Loads the table and the single-byte sheet. Returns 0 if they're missing. */
 int font_init(void);
 
