@@ -39,6 +39,39 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   one thread (rare). The window's own scaling (`SDL_Blit...Scale`, ~5% of a core on the
   main thread) is unchanged.
 
+## 2026-12-05: Matchmaking card stacks (3D carousel)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-xkzexv` (not merged)
+- **What changed:** the cards scrolled out of view in Select Match Card and Select Team
+  now show as the game's stack of tilted cards below (and above) the list
+  (`ui_card_stack_draw` in ui.c). Team Formation's and the Battle Arena's Select Team
+  get it too (same list code). Matchmaking's Select Team got its scroll bar; Select
+  Match Card draws its third row under the key guide as the game does.
+  The green cursor frame on Select Team (Team Formation, Battle Arena, Matchmaking)
+  no longer runs into the next card: it is as wide as the row - 1 and as high as the
+  row pitch, 2 px above the card (it used the 0x70-high card picture).
+- **Why:** the owner's PPSSPP shots show the stacks; the port had none. The owner saw
+  the cursor frame overlap the 2nd card on Windows.
+- **Real or guess or not tested:**
+  - geometry (cylinder, 3 degree step, camera places, viewport, card pictures 0x2F1 /
+    0x34 / 0x33, which cards are drawn and in what order): real, read from
+    FUN_08aceeb4 / FUN_08acf2dc / FUN_08acf72c / FUN_08ad1948 and the Match Card copy
+    FUN_08940eb4 / FUN_08943358; checked against the owner's shots (within 3 px).
+  - which of the two maths routines is sine and which is cosine: worked out from the
+    shots (the other way round puts the stack in the wrong place).
+  - Team Formation / Battle Arena stacks: not compared with PPSSPP.
+  - cursor frame: measured from the owner's PPSSPP shot (lines at y 14-15 and 116-117,
+    x 189-190 and 463-464 for the first card); the port's now lands on the same pixels.
+    The entered-team frame is 1 px off on the 2nd card (rows 0x68 apart in the port,
+    0x69 in the shot).
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Battle > Matchmaking > Select Match Card: a fan of card tops under the two cards, to
+  their left. `chexa-card-stack-test -v` checks the places.
+- **Docs updated:** `docs/matchmaking.md`.
+- **Known gaps:** the stack's scroll ease and slide-in animations.
+
 ## 2026-12-05: Matchmaking screens
 
 - **Date:** 2026-12-05

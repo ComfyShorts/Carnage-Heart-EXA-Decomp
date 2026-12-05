@@ -1275,7 +1275,11 @@ static void draw_info(int kind)
 static void draw_card_list(void)
 {
     int bottom = 0xE2, y0 = bottom - 2 * CARD_SMALL_H;
-    for (int r = 0; r < 2; r++) {
+    /* the cards out of view (FUN_08940eb4: picture 0x2F1, camera (-1.07, -0.77, 1.0)
+     * and the viewport at x + 0x624, FUN_08943358) */
+    static const UiCardStack stack = {0x2F1, 0xFC, 0xE2, CARD_SMALL_H, 2, -1.07f, -0.77f, 1.0f, 0x624};
+    ui_card_stack_draw(&stack, CARDS, g.card_scroll);
+    for (int r = 0; r < 3; r++) { /* the third row shows under the key guide */
         int c = g.card_scroll + r;
         if (c < CARDS)
             draw_card(c, 0xFC, y0 + r * CARD_SMALL_H, false);
@@ -1296,7 +1300,10 @@ static void draw_card_list(void)
 #define TEAM_PITCH 0x68
 static void draw_teams(void)
 {
-    int ch = team_card_height(TEAM_CARD_TOP);
+    /* the teams out of view (FUN_08aceeb4, list mode 0xB: picture 0x34, camera
+     * (-0.9, -0.95, 0.7), viewport at x + 0x624, FUN_08ad1948) */
+    static const UiCardStack stack = {0x34, TEAM_X, 0xE2, TEAM_PITCH, 2, -0.9f, -0.95f, 0.7f, 0x624};
+    ui_card_stack_draw(&stack, g.team_count, g.team_scroll);
     for (int r = 0; r <= 2; r++) {
         int k = g.team_scroll + r;
         if (k >= g.team_count)
@@ -1305,14 +1312,16 @@ static void draw_teams(void)
         bool entered = pending_index(t) >= 0;
         team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, false);
         if (entered) {
-            ui_fill(TEAM_X + 2, y + 2, TEAM_CARD_W - 7, ch - 7, 0x66000000);
-            ui_frame(ui_part(0xB6), TEAM_X - 1, y - 1, TEAM_CARD_W - 1, ch - 1, 6, 1.0f);
+            ui_fill(TEAM_X + 2, y + 2, TEAM_CARD_W - 7, TEAM_PITCH - 9, 0x66000000);
+            ui_frame(ui_part(0xB6), TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH - 1, 6, 1.0f);
             ui_pic(ui_part(0x6F), TEAM_X + 0x55, y + 0x29, 1.0f, false);
         }
     }
     if (g.team_count > 0)
-        ui_frame(ui_part(0xB6), TEAM_X - 1, TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 1, TEAM_CARD_W + 2,
-                 ch + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+        ui_frame(ui_part(0xB6), TEAM_X - 1, TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 2, TEAM_CARD_W - 1,
+                 TEAM_PITCH, 6, ui_pulse(SDL_GetTicks() / 1000.0f)); /* as team_card_list_draw */
+    /* the list's scroll bar (+0xB0, as team_card_list_draw places it) */
+    ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, g.team_count, 2, g.team_scroll);
 }
 
 /* View Match Chart, a tournament (the tree window +0x84, Create FUN_08addaf4, lines
