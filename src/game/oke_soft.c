@@ -28,6 +28,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
 #include "oke_card.h"
 #include "oke_param.h"
 #include "osk.h"
@@ -2197,12 +2198,68 @@ const char *soft_zoom_label(int level)
     return level >= 0 && level < SOFT_ZOOM_LEVELS ? k_label[level] : "?";
 }
 
+/* The button guide over the help line (CKeyGuideWnd at +0x48, text from
+ * UpdateKeyGuide FUN_08a94ae4: a CSoftString per mode, picture type 0 cm_btn_p from
+ * parts/soft/; style (0, 6, 12, 12)). It sits on the help window, its height above it
+ * (0xCE), at x 2, or right-aligned at 0x1DE - width in the chip list (mode 0x12).
+ * Only the modes the port has are listed; the paste modes' flip / turn guides
+ * (0x198-0x19D) are left out because the port can't flip or turn a block yet. */
+static int key_guide_string(void)
+{
+    switch (g.mode) {
+    case M_EDIT: { /* mode 3 */
+        const PgChipCommand *c = cursor_chip();
+        if (!c)
+            return 0x192;
+        int type = pgchip_type(c);
+        if (!pgchip_valid_type(type))
+            return 0x193; /* an empty cell: Select Individually, Pull */
+        if (type == PGCHIP_RETURN)
+            return 0x194;
+        return pgchip_kind(type) == 1 ? 0x196 : 0x195; /* FUN_089fd528: judges turn the branch too */
+    }
+    case M_SELECT:
+        return 0x19E;
+    case M_PICK: { /* mode 6: FUN_08a1b368, the chip under the cursor is picked */
+        int x, y, p = cursor_area(&x, &y);
+        return p >= 0 && p == g.pick_program && g.picked[p][y * area_w(p) + x] ? 0x1A2 : 0x1A1;
+    }
+    case M_START: /* mode 0xF: only with a sub-program */
+        return area_w(1) > 0 || area_w(2) > 0 ? 0x197 : -1;
+    case M_CONNECT: /* mode 0x1A */
+        return g.branch_step ? 0x1B7 : 0x1B6;
+    default:
+        return -1;
+    }
+}
+
+static void draw_key_guide(void)
+{
+    static Picture *sheet;
+    static bool tried;
+    int id = key_guide_string();
+    const char *text = id >= 0 ? sstr(id) : NULL;
+    if (!text || !*text)
+        return;
+    if (!tried) {
+        tried = true;
+        const char *name = ptr_string(T_SOFT_PICTURE - 0x10, 0); /* 0x08c8aac8: "cm_btn_p" */
+        char path[64];
+        snprintf(path, sizeof path, "parts/soft/%s.gim", name && *name ? name : "cm_btn_p");
+        sheet = picture_load(path);
+    }
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    int x = g.mode == M_SELECT ? 0x1DE - key_guide_width(text, &st) : 2;
+    key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
+}
+
 void soft_draw(void)
 {
     g_scale = zoom();
     draw_areas();
     if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS)
         draw_status();
+    draw_key_guide();
     switch (g.mode) {
     case M_MENU:
         ui_menu_draw(&g.menu);

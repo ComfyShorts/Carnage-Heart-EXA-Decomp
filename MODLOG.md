@@ -2,6 +2,28 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Edit Chips button guide
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Edit Chips now shows the game's button guide above the help line
+  ("Select Individually / Drag / Rotate Destination", with "Rotate Branch" on judge
+  chips and "Pull" on empty cells). The chip list, chip picking, Move Start Location and
+  the exit step show theirs too.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: which text per mode and per cell (`FUN_08a94ae4`), the picture
+    (`parts/soft/cm_btn_p.gim`, `FUN_08a9d03c` type 0), place (x 2, or 0x1DE - width in
+    the chip list; on top of the help window).
+  - Checked: cloud shot of Edit Chips against the owner's PPSSPP shot: same place, same
+    text for a chip; judge chip shows L Rotate Branch as the code says.
+  - Not tested: real Windows. Square (Drag / Pull) itself still isn't ported.
+- **How to test:** Software Setup > Edit Chips: the guide sits just above the help text
+  and changes between empty cells, chips and judge chips.
+- **Docs updated:** `docs/screens.md` (Edit Chips row).
+- **Known gaps:** the paste modes' flip / turn guides are left out (the port can't flip
+  or turn a pasted block yet).
+
 ## 2026-12-04: Part window: the part leans as it spins
 
 - **Date:** 2026-12-04

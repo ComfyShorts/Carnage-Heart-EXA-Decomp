@@ -164,6 +164,22 @@ int key_guide_layout(const char *text, const TextStyle *st, int x, int y, KeyGui
     return n;
 }
 
+int key_guide_width(const char *text, const TextStyle *st)
+{
+    int best = 0;
+    for (const char *line = text; line && *line;) {
+        const char *end = strchr(line, '\n');
+        if (!end)
+            end = line + strlen(line);
+        int w, h;
+        line_size(line, end, st, &w, &h);
+        if (w > best)
+            best = w;
+        line = *end ? end + 1 : end;
+    }
+    return best;
+}
+
 static void draw_key(Picture *sheet, uint32_t rect, int x, int y, float alpha)
 {
     int u = (int)(rect & 0xFF), v = (int)(rect >> 8 & 0xFF), w = (int)(rect >> 16 & 0xFF), h = (int)(rect >> 24);

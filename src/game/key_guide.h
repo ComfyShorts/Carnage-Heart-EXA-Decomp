@@ -57,6 +57,9 @@ typedef struct KeyGuideItem {
  * Items come in the game's draw order. */
 int key_guide_layout(const char *text, const TextStyle *st, int x, int y, KeyGuideItem *out, int max);
 
+/* The widest line's width (GetGuideSize, FUN_0891a780). */
+int key_guide_width(const char *text, const TextStyle *st);
+
 /* Draws the guide from `sheet` (cm_btn_p). */
 void key_guide_draw(const char *text, Picture *sheet, const TextStyle *st, int x, int y, float alpha);
 
