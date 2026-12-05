@@ -142,7 +142,7 @@ bool psp_platform_pump(void)
         return false;
     bool was_open = overlay_is_open();
     while (SDL_PollEvent(&ev)) {
-        /* The settings overlay first: F1 / Guide, and everything while it's open. */
+        /* The settings overlay first: F1, and everything while it's open. */
         if (overlay_event(&ev))
             continue;
         if (ev.type == SDL_EVENT_QUIT)
@@ -158,11 +158,16 @@ bool psp_platform_pump(void)
         if (ev.type == SDL_EVENT_GAMEPAD_REMOVED)
             psp_ctrl_pad_removed(ev.gdevice.which);
     }
+    /* The gamepads: START + SELECT together opens and closes the overlay (input.c
+     * keeps that press from the game). */
+    psp_ctrl_set_blocked(overlay_is_open());
+    psp_ctrl_pads_poll();
+    if (psp_ctrl_take_menu_combo())
+        overlay_set_open(!overlay_is_open());
     /* While the overlay is open the game sees no buttons at all. */
     if (overlay_is_open() != was_open || overlay_is_open())
         psp_ctrl_release_all();
     psp_ctrl_set_blocked(overlay_is_open());
-    psp_ctrl_pads_poll();
     /* The keys for the buttons the screen's help text names, in the title bar. */
     char hint[256], title[400];
     if (psp_help_hint(hint, sizeof hint) && g_window) {

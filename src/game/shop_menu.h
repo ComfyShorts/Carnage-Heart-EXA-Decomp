@@ -30,12 +30,13 @@ int shop_menu_body_weight(int body);
 void shop_apply_other(int id);
 
 /* ---- the port's Shop unlock (not in the game; docs/mod-features/shop-unlocked.md) ----
- * Battle Mode starts with everything the Shop sells already bought, for free: every
- * stock word at 1 (for sale) becomes 2 (owned), with the Other items' effects. The
- * Shop's own code is unchanged, so an item put on sale later (stock 1) is sold as
- * usual. On by default; --shop-locked (main.c) turns it off. Returns the number of
+ * When it's on, Battle Mode starts with everything the Shop sells already bought, for
+ * free: every stock word at 1 (for sale) becomes 2 (owned), with the Other items'
+ * effects. The Shop's own code is unchanged, so an item put on sale later (stock 1)
+ * is sold as usual. Off by default (the game's own Shop); --unlock-shop or the
+ * settings menu's "Unlock all Shop items" (main.c) turns it on. Returns the number of
  * items unlocked. In shop_unlock.c. */
-extern bool shop_unlocked_by_default;
+extern bool shop_unlock_enabled;
 int shop_unlock_all(void);
 
 #endif

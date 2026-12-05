@@ -15,12 +15,12 @@
  *   window_scale = 2
  *   show_fps = no
  *   [folders]
- *   disc = C:\psp\chexa
+ *   disc = C:\psp\chexa     # relative paths are from the executable's folder
  *   saves =
  *   elf =
  *   [port]
  *   unlock_all = no
- *   shop_locked = no
+ *   unlock_shop = no
  *   battle_hints = no
  *   [menu]
  *   opacity = 85
@@ -56,7 +56,7 @@ typedef struct Settings {
     char elf[SETTINGS_PATH_MAX];
     /* [port]: the port's optional features; next start */
     bool unlock_all;
-    bool shop_locked;
+    bool unlock_shop; /* every Shop item owned (Battle Mode); off = the game's Shop */
     bool battle_hints;
     /* [menu]: the overlay itself */
     int menu_opacity; /* 30..100 percent */
@@ -75,8 +75,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size);
 const char *settings_filter_name(int filter); /* "sharp", ... */
 const char *settings_fit_name(int fit);       /* "keep_shape", ... */
 
-/* CHEXA_SETTINGS, else settings.ini next to controls.ini (%APPDATA%\chexa-pc\ on
- * Windows, ~/.config/chexa-pc/ on Linux). NULL if none can be found. */
+/* CHEXA_SETTINGS, else settings.ini in the port's data folder beside the executable
+ * (portable.h: data/settings.ini), next to controls.ini and the saves. */
 const char *settings_config_path(void);
 /* Loads g_settings from the file (defaults if it isn't there). Logs what it did. */
 void settings_load(void);

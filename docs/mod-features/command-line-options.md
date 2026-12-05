@@ -7,7 +7,8 @@ to want have their own pages:
 
 - `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
-- `--shop-locked`: [shop-unlocked.md](shop-unlocked.md)
+- `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
+  accepted and does nothing: the Shop is locked by default now)
 - `--scale N`: [window-and-scaling.md](window-and-scaling.md)
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)
@@ -41,7 +42,7 @@ Type an unknown option and the game prints the full list and exits.
 | `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). Wins over the settings menu's Folders page |
 | `--default-disc DIR` | The disc folder to use only when neither `--disc`, `CHEXA_DISC` nor the settings menu names one. `run.bat` passes `C:\psp\chexa` |
 | `--startup` | Runs the game itself. Without it the program only opens an empty window (an old test mode). `run.bat` adds it |
-| `--saves DIR` | Where saves go. Default `%APPDATA%\chexa-pc\saves` on Windows, `saves/` on Linux |
+| `--saves DIR` | Where saves go. Default `data/saves` next to the executable ([portable-install.md](portable-install.md)) |
 | `--ms DIR` | A folder to act as the PSP's memory stick |
 | `--elf FILE` | Where your decrypted `EBOOT.elf` is. Without it the port tries `orig/EBOOT.elf`, then `EBOOT.elf` beside the program, then in the `--disc` folder |
 | `--skip-movie` | Leaves out the opening movie |

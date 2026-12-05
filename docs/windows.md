@@ -90,8 +90,12 @@ Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
   stays open so you can read it. If your files are elsewhere, set the folder in the F1
   settings menu (Settings > Folders > Game files; used from the next start) or edit the
   path in `run.bat`.
-- **F1** opens the port's settings menu (see `docs/mod-features/settings-overlay.md`).
-  Its settings go to `%APPDATA%\chexa-pc\settings.ini`.
+- **F1**, or **START + SELECT** together on a gamepad, opens the port's settings menu
+  (see `docs/mod-features/settings-overlay.md`). Its settings go to
+  `data\settings.ini` next to `chexa-pc.exe`.
+- **The port is portable** (`docs/mod-features/portable-install.md`): everything it
+  writes is in `data\` next to `chexa-pc.exe`, so the whole folder can be copied to a USB
+  drive. The game files can travel with it in a folder named `disc` next to the exe.
 - **From PowerShell:**
 
   ```powershell
@@ -108,12 +112,13 @@ PowerShell.
 
 - **`--disc`** takes Windows paths: `C:\psp\chexa`, `C:\psp\chexa\`, `C:/psp/chexa`, a
   relative path, or the `PSP_GAME\USRDIR` folder itself. Lookups are case-insensitive.
-- **Saves** go to `%APPDATA%\chexa-pc\saves` (for example
-  `C:\Users\you\AppData\Roaming\chexa-pc\saves`), one folder per save, unless you pass
-  `--saves DIR`. The folder is created on the first run. On Linux the default is still
-  `saves/` in the current folder.
-- **`controls.ini`** is `%APPDATA%\chexa-pc\controls.ini` (`chexa-pc --write-controls`
-  writes one to edit; see `docs/controls.md`). `CHEXA_CONTROLS` can name another file.
+- **Saves** go to `data\saves` next to `chexa-pc.exe`, one folder per save, unless you
+  pass `--saves DIR` or set a folder in the settings menu. The folder is created on the
+  first run. (Before 2026-12-05 they were in `%APPDATA%\chexa-pc\saves`; the first start
+  of the new port copies them into `data\saves` and leaves the old folder alone.)
+- **`controls.ini`** is `data\controls.ini` next to `chexa-pc.exe` (`chexa-pc
+  --write-controls` writes one to edit; see `docs/controls.md`). `CHEXA_CONTROLS` can
+  name another file.
 - **The decrypted EBOOT** gives the menus their text (see `docs/screens.md`). Without
   `--elf FILE`, the port looks in three places, in order:
   1. `orig\EBOOT.elf` under the current folder;

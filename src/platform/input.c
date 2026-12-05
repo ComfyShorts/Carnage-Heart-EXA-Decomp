@@ -173,12 +173,24 @@ static bool g_blocked;
  * psp_ctrl_key_event then). */
 void psp_ctrl_set_blocked(bool blocked) { g_blocked = blocked; }
 
-/* Once per pump: every connected pad's buttons and stick, merged. */
+static MenuCombo g_combo;
+static bool g_combo_fired;
+
+/* START + SELECT on a gamepad was pressed since the last call (controls_menu_combo). */
+bool psp_ctrl_take_menu_combo(void)
+{
+    bool f = g_combo_fired;
+    g_combo_fired = false;
+    return f;
+}
+
+/* Once per pump: every connected pad's buttons and stick, merged. The pads are read
+ * even while blocked, so START + SELECT can close the settings menu. */
 void psp_ctrl_pads_poll(void)
 {
     controls_ready();
     CtlState all = {0, 0x80, 0x80};
-    for (int i = 0; i < MAX_PADS && !g_blocked; i++) {
+    for (int i = 0; i < MAX_PADS; i++) {
         if (!g_pads[i])
             continue;
         bool buttons[CTL_PAD_BUTTONS] = {false};
@@ -189,6 +201,14 @@ void psp_ctrl_pads_poll(void)
             axes[a] = SDL_GetGamepadAxis(g_pads[i], (SDL_GamepadAxis)a);
         all = controls_merge(all, controls_from_gamepad(&g_controls, buttons, axes));
     }
+    bool fired = false;
+    all.buttons = controls_menu_combo(&g_combo, all.buttons, SDL_GetTicks(), &fired);
+    if (fired) {
+        g_combo_fired = true;
+        SDL_Log("[input] START + SELECT: the settings menu");
+    }
+    if (g_blocked || fired)
+        all = (CtlState){0, 0x80, 0x80};
     SDL_SetAtomicInt(&g_pad_state, pack(all));
 }
 

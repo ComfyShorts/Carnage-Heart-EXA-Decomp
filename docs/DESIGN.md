@@ -147,6 +147,18 @@ current screen through CRender (`render.c`). The first screen is the entrance
 (`entrance.c`: logo, opening movie, title, menus). See [startup.md](startup.md) and
 [screens.md](screens.md).
 
+## The portable install (data folder)
+
+Everything the port writes lives in `data/` next to the executable
+(`src/platform/portable.c`, `docs/mod-features/portable-install.md`): `settings.ini`,
+`controls.ini` and the saves. Paths in `settings.ini` are read relative to the
+executable's folder (on Windows `\x` means the executable's drive), and the folder
+picker stores them that way, so the folder still works from a USB drive with another
+letter. Game files are looked for in `disc/` next to the executable before run.bat's
+`C:\psp\chexa`. On Windows, the first start that makes `data\` copies the old
+`%APPDATA%\chexa-pc` files into it (never over a file, the old folder left alone).
+If `data/` can't be made, that run falls back to the old per-user folder.
+
 ## The port's settings menu (F1 overlay)
 
 The port has its own PC settings menu, separate from the game's screens
@@ -158,8 +170,10 @@ The port has its own PC settings menu, separate from the game's screens
 - **The menu** is `src/overlay/overlay.cpp`, the only C++ in the project, drawn with
   Dear ImGui's SDL3 and SDL_Renderer backends. The rest of the port calls it through a
   small C interface (`overlay.h`). Without Dear ImGui, `overlay_none.c` stands in.
-- **Events** go to the menu first (`psp_platform_pump`). F1 / Guide toggles it, F11 is
-  fullscreen. While it is open it takes every input event and the pads read as
+- **Events** go to the menu first (`psp_platform_pump`). F1 toggles it, F11 is
+  fullscreen. On a gamepad START + SELECT toggles it: `psp_ctrl_pads_poll` runs the
+  merged pad buttons through `controls_menu_combo` (`controls.c`), which holds a lone
+  START or SELECT back for 100 ms so the game never sees the combo's press. While it is open it takes every input event and the pads read as
   untouched (`psp_ctrl_set_blocked`), so the game sees no buttons; the game thread keeps
   running.
 - **Drawing:** the menu is drawn last, on the main thread, over the scaled game picture,

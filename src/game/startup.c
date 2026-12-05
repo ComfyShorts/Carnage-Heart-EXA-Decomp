@@ -386,9 +386,9 @@ static int start_mode(SaveKind kind, bool loaded)
             SDL_Log("[startup] the save has no parts stock: a new Battle Mode game's");
             savedata_battle_mode_new();
         }
-        /* The port's Shop unlock (not in the game): a new game and every loaded save
-         * get what the Shop sells, bought for free. */
-        if (shop_unlocked_by_default)
+        /* The port's Shop unlock (not in the game, off by default): a new game and
+         * every loaded save get what the Shop sells, bought for free. */
+        if (shop_unlock_enabled)
             shop_unlock_all();
         battle_mode_start();
         return 2;

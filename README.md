@@ -67,12 +67,15 @@ as the game takes it, when you leave Hardware Setup, Customization or Emblems (c
 in the cloud against the game's own stored pictures; not tested on Windows). The lists also show each part's icon,
 the game's dark cursor bar, and names coloured by the weight the OKE would have with
 that part (green under 70 % of the payload, dark grey to 100 %, orange, red; cloud
-screenshots only, not tested on Windows). **F1** (or the
-gamepad's Guide / Home button) opens the port's own settings menu over the game, drawn
+screenshots only, not tested on Windows). **F1** (or
+START + SELECT together on the gamepad) opens the port's own settings menu over the game, drawn
 with Dear ImGui: fullscreen (also F11), picture filter, fit to window, vsync, an FPS
 counter, renderer, drawing threads, window size, folders and the port's optional
 features, saved in `settings.ini` (see `docs/mod-features/settings-overlay.md`; built
 and tested in the cloud on Linux, the Windows exe compiles, not tested on Windows).
+The port is a portable install: settings, controls and saves go in `data/` next to the
+executable, so the whole folder can live on a USB drive
+(`docs/mod-features/portable-install.md`; not tested on Windows).
 Without `--startup`, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
 in `src/game/` are exercised by the tests.
 
@@ -112,7 +115,7 @@ or from PowerShell) is cross-compiled with MinGW-w64 by `tools/build_windows.sh`
 `disc0:/PSP_GAME/USRDIR/...`. Lookups are case-insensitive like the UMD. `--ms` serves a
 writable folder as the memory stick (`ms0:`). Without it the game is told no memory
 stick is inserted. Save data (`sceUtilitySavedata*`) goes in the folder given with
-`--saves DIR`, default `saves/` (gitignored; on Windows `%APPDATA%\chexa-pc\saves`), one directory per save as on a memory
+`--saves DIR`, default `data/saves` next to the executable (the portable install; `build/` is gitignored), one directory per save as on a memory
 stick; `--make-test-save` writes a Battle Data save holding twelve of the shipped preset
 OKEs, two teams of them and 5000 Victory Points for the Shop (see "Save data" and
 "Shop" in `docs/screens.md`). The file and UMD imports are implemented (sync and async open, read,

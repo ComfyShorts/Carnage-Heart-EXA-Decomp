@@ -26,7 +26,7 @@ int main(void)
     CHECK(!s.fullscreen && s.filter == FILTER_SHARP && s.fit == FIT_KEEP_SHAPE && s.vsync);
     CHECK(s.raster_threads == 0 && s.window_scale == 2 && !s.show_fps && !s.renderer[0]);
     CHECK(!s.disc[0] && !s.saves[0] && !s.elf[0]);
-    CHECK(!s.unlock_all && !s.shop_locked && !s.battle_hints);
+    CHECK(!s.unlock_all && !s.unlock_shop && !s.battle_hints); /* the Shop is the game's */
 
     /* A file as a person might write it. */
     const char *text = "# comment\n"
@@ -44,7 +44,7 @@ int main(void)
                        "saves = D:\\my #1 saves\n"
                        "[port]\n"
                        "unlock_all = true\n"
-                       "shop_locked = yes\n"
+                       "unlock_shop = yes\n"
                        "battle_hints = yes\n"
                        "[menu]\n"
                        "opacity = 60\n"
@@ -58,7 +58,7 @@ int main(void)
     CHECK(!strcmp(s.renderer, "opengl") && s.raster_threads == 4 && s.window_scale == 3 && s.show_fps);
     CHECK(!strcmp(s.disc, "C:\\psp\\chexa"));
     CHECK(!strcmp(s.saves, "D:\\my #1 saves")); /* " #" is kept in a path */
-    CHECK(s.unlock_all && s.shop_locked && s.battle_hints);
+    CHECK(s.unlock_all && s.unlock_shop && s.battle_hints);
     CHECK(s.menu_opacity == 60 && s.menu_size == 150);
 
     /* Bad lines are counted, the first is described, the rest of the file still works. */
@@ -76,6 +76,11 @@ int main(void)
     CHECK(bad == 6);
     CHECK(!strncmp(err, "line 1:", 7));
     CHECK(s.vsync && s.filter == FILTER_SHARP && s.raster_threads == 0 && s.fit == FIT_STRETCH);
+
+    /* An older file's "shop_locked" is accepted and does nothing: the Shop is locked
+     * unless unlock_shop says otherwise. */
+    settings_defaults(&s);
+    CHECK(settings_parse(&s, "[port]\nshop_locked = no\n", err, sizeof err) == 0 && !s.unlock_shop);
 
     /* "renderer = auto" is SDL's choice. */
     settings_defaults(&s);

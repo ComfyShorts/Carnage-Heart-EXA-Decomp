@@ -40,13 +40,11 @@ The port's additions (features the PSP game doesn't have) each have a how-to pag
 
 ## The config file
 
-Your own bindings go in `controls.ini` in your config folder, never in the repository:
-
-| System | File |
-|---|---|
-| Linux / BSD | `$XDG_CONFIG_HOME/chexa-pc/controls.ini`, else `~/.config/chexa-pc/controls.ini` |
-| Windows | `%APPDATA%\chexa-pc\controls.ini` |
-| macOS | `~/Library/Application Support/chexa-pc/controls.ini` |
+Your own bindings go in `controls.ini` in the port's data folder, never in the
+repository: `data/controls.ini` next to the executable on every system (the port is a
+portable install, `docs/mod-features/portable-install.md`). Before 2026-12-05 it was
+`%APPDATA%\chexa-pc\controls.ini` (Windows) or `~/.config/chexa-pc/controls.ini`; on
+Windows the old file is copied once into `data\` on the first start.
 
 The environment variable `CHEXA_CONTROLS` can name another file. `chexa-pc
 --write-controls` writes the current bindings there, with comments, to edit. It won't

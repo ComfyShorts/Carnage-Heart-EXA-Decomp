@@ -5,9 +5,10 @@
 #
 # 1. Runs tools/build_windows.sh (deps, build, package into dist/chexa-pc-windows/).
 # 2. Copies the package into DEST with rsync, without --delete: files in DEST that
-#    aren't in the package (EBOOT.elf, saves, config, anything else) are kept. Only
-#    the package's own files (chexa-pc.exe, the DLLs, run.bat, README.txt, licenses/)
-#    are replaced by their new versions. Nothing in DEST is ever deleted.
+#    aren't in the package (EBOOT.elf, the data/ folder with the saves and config,
+#    anything else) are kept. Only the package's own files (chexa-pc.exe, the DLLs,
+#    run.bat, README.txt, licenses/) are replaced by their new versions. Nothing in
+#    DEST is ever deleted.
 # 3. If DEST has no EBOOT.elf, copies one from /mnt/c/psp/chexa or the repository's
 #    orig/ (never over an existing one), or says where to put it. The EBOOT is your
 #    own game file: it only goes to DEST, never into the repository.
@@ -84,4 +85,5 @@ fi
 
 echo
 echo "Deployed to $(win_path "$DEST")"
-echo "On Windows, double-click run.bat there (it expects the disc at C:\\psp\\chexa)."
+echo "On Windows, double-click run.bat there. Saves and settings are in its data folder (portable)."
+echo "Game files: the settings menu's folder, else a disc folder beside chexa-pc.exe, else C:\\psp\\chexa."
