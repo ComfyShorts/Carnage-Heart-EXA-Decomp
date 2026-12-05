@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Replay folder window and the battle result panels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not committed yet)
+- **What changed:**
+  - Save / Load Replay Data: triangle (Select Folder) opens the game's folder wheel
+    (`replay_folders.c`): the Replay Data folders on a turning wheel, New Folder, the
+    picked folder becomes the save's folder number.
+  - `savedata.c`: lists the `REPLAY<>` folders and makes a folder by number.
+  - After a battle the port draws the game's result panels (`battle_result.c`): both
+    teams' cards with HP bars and broken marks, names, emblem, average durability,
+    WINNER / LOSER / DRAW; the Replay Menu dims them as the game does.
+  - `oke_card_draw_record` draws a card from a battle record (not a saved card).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - wheel places, ease, timings, parts, keys, panels, places, strings: real (export,
+    see battle.md "The folder window" and "The result screen")
+  - the 1 s port banner before the panels, when the folder window opens by itself:
+    guesses / stand-ins
+  - enemy emblem, Rating / Time lines: not ported
+  - `ctest -R savedata_roundtrip` covers folder make and list; cloud screenshots
+    checked against the owner's PPSSPP Replay Menu shot; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, win or lose a
+  battle: the result panels show; triangle dims them under the Replay Menu. Save Replay
+  Data > triangle: the folder wheel; left / right turn it, circle picks, New Folder
+  makes one.
+
 ## 2026-12-05: OKE Configuration's Snapshot
 
 - **Date:** 2026-12-05

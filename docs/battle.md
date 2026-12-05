@@ -1343,9 +1343,8 @@ The port (`src/game/replay_files.c`, the replay kind in `savedata.c`):
   in the parts, so the port draws a dark button with text; the panels' 0xCC width is
   measured; the Test Program's teams show no name (as PPSSPP), other battles show the
   setup's team label.
-- **Not ported:** the folder window (triangle logs "isn't ported yet": the port uses
-  the folder number in the save, 0 = `REPLAY0`), the PSP-side checks (no memory stick,
-  corrupt folder), the movie conversions (Convert to Low / S. / H. Res.).
+- **Not ported:** the PSP-side checks (no memory stick, corrupt folder), the movie
+  conversions (Convert to Low / S. / H. Res.). The folder window is ported (below).
 - The port's sound shim frees a sound bank only after stopping every voice that
   plays from it (`psp_sas_release_data`): a replay that ends a second after "Battle
   Start" crashed the sound thread before.
@@ -1357,6 +1356,50 @@ with `--battle-result win`, Save Replay Data (create folder, New Data, saved,
 overwrite, delete) compared with the owner's PPSSPP shots; Battle Mode System Menu >
 Replay > Play Replay played the saved file (`[replay] ended after 60 of 60 steps ...
 the same as the battle`) and came back to the System Menu. **Windows:** not tested.
+
+### The folder window (Select Folder)
+
+How the game does it (`CReplayFolderWnd`: Create `FUN_08a5beac`, open `FUN_08a5c154`,
+list `FUN_08a5c2e0`, update `FUN_08a5db60`, input `FUN_08a5e2c4`, draw `FUN_08a5edf0`):
+
+- The Replay Data folders (`REPLAY0`..`REPLAY9`, a PSP LIST of `REPLAY<>`) stand on a
+  **wheel**: folder i at the angle the table at `0x08c85830` (30 angles, filled by code at
+  `0x08a5f3a8`) gives, placed by `FUN_08a5c8d4`: x = 240 + cos x 175, y = 136 + sin x
+  54 - 24, scale (sin + 1) x 0.2 + 0.6, drawn back to front. Each is part 0x83
+  `rp_folder` (122 x 59) with a shadow strip, its number in part 0x84
+  `rp_folder_font`, and its date. The front folder has the cursor: palette 1 (yellow
+  outline) pulsing, the others palette 2 at a quarter alpha.
+- Left / right turn the wheel (0.1 s, the game's ease `from + (to - from) x (1 + e^-4
+  - e^(-4t/T))`); held, it stops at the ends, a fresh press wraps. Circle picks the
+  front folder (or "New Folder", which asks "Create a new Replay Data folder?" and
+  makes the first free number), cross goes back. The window fades in over 0.2 s; key
+  guide at (0x1A0, 0xCE).
+
+The port (`src/game/replay_folders.c`, `savedata_replay_folders_start` /
+`savedata_replay_folder_make_start` in `savedata.c`): the same wheel, ease, parts and
+keys. Triangle in Save / Load Replay Data opens it; the picked folder becomes the
+save's folder number and the file list is read again. When the save's folder is gone
+but others exist, the window opens by itself and cross asks "Cancel saving / loading
+Replay Data?" (**guess**: when the game does this, `FUN_08a59098`, isn't traced).
+
+### The result screen (after a battle)
+
+How the game does it (`CBattleSceneMngr` mode 2, draw `FUN_08878160`, data
+`FUN_0887b06c`): the battle ends in mode 10 (`FUN_0887a9c0`), then mode 2 draws the
+result over the background part 0 `bf_back`: three bands (parts 0x77 / 0x78 / 0x79 at
+y 0, 0x7E, 0xFC, 31 x 31 stretched to 480), the enemy row (part 0x76 `rs_enemy`) and
+your row (0x75 `rs_friend`) with each OKE's card (`FUN_0887cb4c` -> `FUN_088c04f4`), its
+HP bar (part 0xC9) and `rs_broken` (0x74) on a destroyed one, the team names and
+emblem, "Average durability" (design string 0xEC, grey) and WINNER / LOSER / DRAW
+(battle parts 0x17 / 0x16 / 0x15) sliding in. The key guide (0xD3) says triangle =
+Replay Menu, circle = go on. With the Replay Menu open (mode 3) the result is dimmed
+with black at alpha 0x80 (`FUN_0888ec28`).
+
+The port (`src/game/battle_result.c`, `oke_card_draw_record` in `oke_card.c`): the same
+panels from the battle's records. **Stand-ins / not ported:** the port shows its
+"WIN / LOSE" banner over the battle for 1 s before the panels (the game's battle-end
+pictures in mode 10 aren't traced); the enemy team's emblem isn't drawn; the other
+battle kinds' stat lines (Rating, Time) and the escape flag aren't ported.
 
 **Checked:** `ctest -R battle_replay` (`chexa-battle-test --replay`): six arena team
 battles recorded with uneven step lengths and a changing pad, then run again from the

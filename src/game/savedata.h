@@ -388,6 +388,18 @@ void savedata_replay_file_set(const uint8_t *data, size_t size);
 const uint8_t *savedata_replay_file(size_t *size);
 bool savedata_list_found(void);
 void savedata_replay_folder_start(void);
+/* CReplayFolderWnd's list: the folders REPLAY0..REPLAY9 there are, with their times
+ * (savedata_replay_folders_start, run by savedata_list_update), and making folder n
+ * without changing the folder number (CSaveMngr type 6, exec 9; run by
+ * savedata_io_update). */
+#define REPLAY_FOLDERS 10
+typedef struct ReplayFolder {
+    int number;
+    ScePspDateTime mtime;
+} ReplayFolder;
+void savedata_replay_folders_start(void);
+int savedata_replay_folders(const ReplayFolder **out);
+void savedata_replay_folder_make_start(int folder);
 void savedata_erase_start(SaveKind kind, const char *file);
 
 /* The last sequence's outcome: 0 fine, else the sceUtility result (or -1). */

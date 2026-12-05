@@ -417,6 +417,17 @@ int main(int argc, char **argv)
     savedata_list_start(SAVE_REPLAY);
     savedata_run(savedata_list_update);
     CHECK(savedata_list_found() && savedata_list(&rl) == 0, "the folder stays, empty");
+    /* Select Replay Folder: REPLAY7 made without changing the folder number, then both
+     * folders listed (replay_folders.c). */
+    savedata_replay_folder_make_start(7);
+    CHECK(savedata_run(savedata_io_update) == 0 && savedata_replay_folder() == 3, "REPLAY7 made, folder still 3");
+    savedata_replay_folders_start();
+    CHECK(savedata_run(savedata_list_update) == 0, "folders listed");
+    const ReplayFolder *rf;
+    int nf = savedata_replay_folders(&rf), seen = 0;
+    for (int i = 0; i < nf; i++)
+        seen |= 1 << rf[i].number;
+    CHECK(nf == 2 && seen == (1 << 3 | 1 << 7), "REPLAY3 and REPLAY7 listed");
     savedata_set_replay_folder(0);
 
     printf(failures ? "%d failure(s)\n" : "all passed\n", failures);

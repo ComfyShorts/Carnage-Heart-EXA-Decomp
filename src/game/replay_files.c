@@ -14,6 +14,7 @@
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
+#include "replay_folders.h"
 #include "savedata.h"
 #include "sound.h"
 #include "team_card.h"
@@ -37,6 +38,9 @@ enum { HELP_CHECKING = 1, HELP_SAVE = 0x17, HELP_LOAD = 0x18, HELP_SAVING = 0x19
 #define MSG_OVERWRITE 0x004369FCu      /* "Overwrite Replay Data?" */
 #define MSG_DELETE 0x00436A14u         /* "Delete Replay Data?" */
 #define MSG_CORRUPT 0x00436AD4u        /* "Replay Data is corrupt." */
+#define MSG_CANCEL_SAVE 0x00436944u    /* "Cancel saving Replay Data?" */
+#define MSG_CANCEL_LOAD 0x00436960u    /* "Cancel loading Replay Data?" */
+#define MSG_NEW_FOLDER 0x00436C94u     /* "Create new Replay Data folder?" */
 
 /* FUN_08a5a988 / FUN_08a5b48c / FUN_08a5996c: the window at (0, 0); rows of part 0x82
  * 0x33 apart from the window's top + 0x18, 0xCC of them in view; the cursor (part 0x81, corners of 4)
@@ -64,6 +68,7 @@ enum {
     ST_CHOOSE,
     ST_MESSAGE,  /* a message with its buttons */
     ST_WORKING,  /* a save, load, delete or the folder being made */
+    ST_FOLDERS,  /* Select Replay Folder (+0xB8, replay_folders.c) */
 };
 
 /* What the message's answer leads to. */
@@ -73,9 +78,12 @@ enum {
     AFTER_CREATE,    /* Yes: make the folder; No: close */
     AFTER_OVERWRITE, /* Yes: save over the file under the cursor */
     AFTER_DELETE,    /* Yes: delete it */
+    AFTER_FOLDERS,   /* back to Select Replay Folder, listed again */
+    AFTER_NEW_FOLDER, /* Yes: make the folder Select Replay Folder chose */
+    AFTER_CANCEL,    /* Yes: the screen closes; No: back to Select Replay Folder */
 };
 
-enum { WORK_CREATE, WORK_SAVE, WORK_LOAD, WORK_DELETE };
+enum { WORK_CREATE, WORK_SAVE, WORK_LOAD, WORK_DELETE, WORK_NEW_FOLDER };
 
 typedef struct Entry {
     char file[SAVE_FILE_MAX];
@@ -103,6 +111,7 @@ static struct {
     Replay preview;
     Replay loaded;
     bool loaded_ok;
+    int new_folder; /* the folder WORK_NEW_FOLDER makes */
 } g;
 
 static const char *table_string(uint32_t table, int i)
@@ -172,6 +181,16 @@ static int by_number(const void *a, const void *b)
 }
 
 /* After the folder's files were listed. */
+/* Whether any REPLAY<n> folder is there (the port's reading of FUN_08a59098: the
+ * game opens Select Replay Folder when its folder is missing; not traced further). */
+static bool other_folders(void)
+{
+    savedata_replay_folders_start();
+    savedata_run(savedata_list_update);
+    const ReplayFolder *f;
+    return savedata_replay_folders(&f) > 0;
+}
+
 static void build(void)
 {
     const SaveListEntry *l;
@@ -197,7 +216,10 @@ static void build(void)
     if (!savedata_list_found()) {
         if (savedata_result() != 0)
             message_at(g.saving ? MSG_NOT_SAVED : MSG_CORRUPT, "The data couldn't be read.", 1, AFTER_CLOSE);
-        else if (g.saving) /* the folder window's question (FUN_08a59630 with 1) */
+        else if (other_folders()) { /* FUN_08a59630 with 1: pick one of the others */
+            g.state = ST_FOLDERS;
+            replay_folders_open(g.saving, true);
+        } else if (g.saving)
             message_at(MSG_NO_FOLDER_SAVE, "Create Replay Data folder?", 2, AFTER_CREATE);
         else
             message_at(MSG_NO_FOLDER_LOAD, "There's no Replay Data folder.", 1, AFTER_CLOSE);
@@ -224,6 +246,9 @@ static void work(int what, const char *file)
     switch (what) {
     case WORK_CREATE:
         savedata_replay_folder_start();
+        break;
+    case WORK_NEW_FOLDER:
+        savedata_replay_folder_make_start(g.new_folder);
         break;
     case WORK_SAVE: {
         const Replay *r = replay_last();
@@ -273,6 +298,12 @@ static void work_done(void)
 {
     int32_t r = savedata_result();
     switch (g.work) {
+    case WORK_NEW_FOLDER:
+        if (r == 0)
+            message_at(MSG_CREATED, "Created Replay Data folder.", 1, AFTER_FOLDERS);
+        else
+            message_at(MSG_CREATE_FAILED, "Failed to create Replay Data folder.", 1, AFTER_FOLDERS);
+        break;
     case WORK_CREATE:
         if (r == 0)
             message_at(MSG_CREATED, "Created Replay Data folder.", 1, AFTER_LIST);
@@ -334,9 +365,11 @@ static int update_choose(void)
         g.state = ST_CLOSED;
         return REPLAY_FILES_DONE;
     }
-    if (pad_pressed(PSP_CTRL_TRIANGLE)) { /* the folder window (+0xB8, FUN_08a5c154) */
-        sound_se(SE_ERROR, 1.0f);
-        SDL_Log("[replay] \"%s\" (the folder window) isn't ported yet", edit_string(0x5E));
+    if (pad_pressed(PSP_CTRL_TRIANGLE)) { /* the folder window (+0xB8, FUN_08a59630 with 0) */
+        sound_se(SE_DECIDE, 1.0f);
+        preview_drop();
+        g.state = ST_FOLDERS;
+        replay_folders_open(g.saving, false);
         return REPLAY_FILES_RUNNING;
     }
     bool on_file = g.cursor < g.files;
@@ -411,6 +444,26 @@ static int update_message(float dt)
         if (yes)
             work(WORK_DELETE, g.list[g.cursor].file);
         break;
+    case AFTER_FOLDERS:
+        g.state = ST_FOLDERS;
+        replay_folders_relist();
+        break;
+    case AFTER_NEW_FOLDER:
+        if (yes) {
+            work(WORK_NEW_FOLDER, NULL);
+        } else {
+            g.state = ST_FOLDERS;
+            replay_folders_relist();
+        }
+        break;
+    case AFTER_CANCEL:
+        if (yes) {
+            g.state = ST_CLOSED;
+            return REPLAY_FILES_DONE;
+        }
+        g.state = ST_FOLDERS;
+        replay_folders_relist();
+        break;
     }
     return REPLAY_FILES_RUNNING;
 }
@@ -430,6 +483,27 @@ int replay_files_update(float dt)
         return g.state == ST_CLOSED ? REPLAY_FILES_LOADED : REPLAY_FILES_RUNNING;
     case ST_MESSAGE:
         return update_message(dt);
+    case ST_FOLDERS:
+        switch (replay_folders_update(dt)) {
+        case REPLAY_FOLDERS_PICKED: /* FUN_08a59400: the folder number, then the list again */
+            savedata_set_replay_folder(replay_folders_chosen());
+            SDL_Log("[replay] folder REPLAY%d chosen", replay_folders_chosen());
+            /* fall through */
+        case REPLAY_FOLDERS_BACK:
+            g.cursor = g.top = 0;
+            g.state = ST_LISTING;
+            savedata_list_start(SAVE_REPLAY);
+            break;
+        case REPLAY_FOLDERS_CREATE: /* CSaveMngr type 6, exec 9 */
+            g.new_folder = replay_folders_chosen();
+            message_at(MSG_NEW_FOLDER, "Create new Replay Data folder?", 2, AFTER_NEW_FOLDER);
+            break;
+        case REPLAY_FOLDERS_CANCEL: /* exec 0xE */
+            message_at(g.saving ? MSG_CANCEL_SAVE : MSG_CANCEL_LOAD,
+                       g.saving ? "Cancel saving Replay Data?" : "Cancel loading Replay Data?", 2, AFTER_CANCEL);
+            break;
+        }
+        return REPLAY_FILES_RUNNING;
     case ST_CHOOSE: {
         int r = update_choose();
         if (g.state == ST_CHOOSE)
@@ -546,8 +620,21 @@ void replay_files_draw(void)
     Picture *back = ui_part(PART_BF_BACK);
     if (back)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
-    MenuTitle title = {edit_string(g.saving ? 0x5C : 0x5D), g.saving ? 4 : 6};
+    bool folders = g.state == ST_FOLDERS || (g.state == ST_MESSAGE && g.after >= AFTER_FOLDERS) ||
+                   (g.state == ST_WORKING && g.work == WORK_NEW_FOLDER);
+    /* FUN_08a5c154: the title becomes "Select Replay Folder" in the same colour */
+    MenuTitle title = {edit_string(folders ? 0x5E : g.saving ? 0x5C : 0x5D), g.saving ? 4 : 6};
     menu_title_draw(&title, 1);
+    if (folders) { /* the list window is hidden under it (FUN_08ae6234) */
+        replay_folders_draw(g.state == ST_FOLDERS);
+        if (g.state == ST_WORKING)
+            ui_help_draw(or_text(table_string(HELP_STRINGS, HELP_CREATING), ""));
+        if (g.state == ST_MESSAGE) {
+            ui_help_draw("");
+            draw_message();
+        }
+        return;
+    }
     if (g.state != ST_LISTING && savedata_list_found()) {
         int shown = g.count < ROWS_SHOWN ? g.count : ROWS_SHOWN;
         for (int r = 0; r < shown && g.top + r < g.count; r++)

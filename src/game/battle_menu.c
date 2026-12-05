@@ -2459,6 +2459,11 @@ static int record_arena(int y)
  * window at (0x1E0 - 0xAA, 2), "Victory Points" (CBattleModeMngr string 0x28) at
  * (+10, +9), the points in 5 number cells with the P unit at (+0x60, +9). The Shop
  * has the same window at the same place (CShopMngr +0x6E4, FUN_08a73798). */
+int battle_menu_player_team(void)
+{
+    return g.arena_team;
+}
+
 void battle_menu_draw_vp(void)
 {
     int vx = 0x1E0 - VP_W, vy = 2;

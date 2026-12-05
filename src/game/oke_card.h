@@ -15,6 +15,10 @@ void oke_card_label(int number, char *out, size_t n);
 
 /* Draws card `number` at (x, y), highlighted when `selected`; returns its height. */
 int oke_card_draw(int number, int x, int y, bool selected);
+/* The same from a record that may not be a saved card (a battle's OKE, as the result
+ * screen's FUN_088c04f4 draws them), named `label`; slot 0-5 keeps its pictures apart. */
+struct OkeDataBase;
+int oke_card_draw_record(const struct OkeDataBase *rec, int slot, const char *label, int x, int y, bool selected);
 
 /* The weight band's program mark (drawWeightLine): 0xFE "Manual" when a program
  * reads the pad, 0xFD "Auto" when the programs hold any other chip, 0 when they're
