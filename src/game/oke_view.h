@@ -15,9 +15,11 @@
  *
  * The game also has close-up presets per body (0x08c7d770, 4 x 5 floats a body:
  * look-at x, y, distance, two angles; the fourth is the whole body at 23.6) that its
- * part screens ease to; those aren't used here. */
+ * part screens ease to; the emblem editor uses the first three (oke_view_close_up). */
 #ifndef GAME_OKE_VIEW_H
 #define GAME_OKE_VIEW_H
+
+#include <stdbool.h>
 
 #include "okedb.h"
 
@@ -48,5 +50,12 @@ void oke_view_reset_turn(void);
  * body and paint stay the same). */
 void oke_view_draw(const OkeDataBase *card);
 void oke_view_release(void);
+
+/* The close-up presets (0x08c7d770, FUN_088fde78 with +0x18ac8 set): preset 0-3 of the
+ * card's body; the emblem editor uses 0-2 for its three places (+0x88). `snap` jumps
+ * there (mode 0), otherwise the view eases there over 1/6 s (mode 1). */
+void oke_view_close_up(const OkeDataBase *card, int preset, bool snap);
+/* Draws the card's OKE from the close-up in the view (x, y, w, h), clipped to it. */
+void oke_view_draw_close_up(const OkeDataBase *card, int x, int y, int w, int h);
 
 #endif

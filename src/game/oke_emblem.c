@@ -48,6 +48,8 @@
 #include "gu.h"
 #include "oke_custom.h"
 #include "oke_parts.h"
+#include "oke_view.h"
+#include "key_guide.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_imports.h"
@@ -225,6 +227,8 @@ static void open_on(int card, int team, const uint8_t *pix, const uint8_t *pal)
     memcpy(g.pal, pal, sizeof g.pal);
     g.grid = true; /* +0x74 = 1 */
     g.mode = E_MENU;
+    if (team < 0) /* FUN_088ccb10: the view on the place's close-up at once (FUN_088fde78 mode 0) */
+        oke_view_close_up(savedata_card(card), g.place, true);
     setup_samples();
     SDL_Log("[emblem] %s %d, %d samples", team >= 0 ? "team" : "card", (team >= 0 ? team : card) + 1, g.nsamples);
 }
@@ -1060,8 +1064,10 @@ static void update_place(void) /* mode 10, FUN_088cdbec */
         else if (pad_trigger(PSP_CTRL_RIGHT))
             g.place = 0;
     }
-    if (g.place != old)
+    if (g.place != old) {
         sound_se(SE_CURSOR, 1.0f);
+        oke_view_close_up(savedata_card(g.card), g.place, false); /* FUN_088cbba0: eases there */
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         int32_t m = hw_get(savedata_card(g.card), HW_EMBLEM_PLACE) ^ (1 << g.place);
         hw_set(savedata_card_edit(g.card), HW_EMBLEM_PLACE, m);
@@ -1072,8 +1078,39 @@ static void update_place(void) /* mode 10, FUN_088cdbec */
     }
 }
 
+/* FUN_088d2554, each frame before the mode's update: the key guide's CHardString for
+ * the mode, the OKE card's or the team's (+0xC4), -1 for none. With none, or in the
+ * palette, the view's turn goes back to the preset (FUN_088cbe88). */
+static int guide_id(void)
+{
+    bool team = g.team >= 0;
+    switch (g.mode) {
+    case E_MENU: return team ? 0xC4 : 0xC0;
+    case E_PENCIL:
+    case E_LINE:
+    case E_RECT:
+    case E_OVAL:
+    case E_PAINT:
+        if (g.stage == 0)
+            return team ? 0xC9 : 0xBB;
+        return team ? 0xCE : 0xC0;
+    case E_PALETTE: return team ? 0xCB : 0xBD;
+    case E_PLACE: return team ? -1 : 0xC1;
+    case E_SAMPLES: return team ? 0xC7 : 0xC5;
+    case E_USER: return team ? 0xC8 : 0xC6;
+    case E_RANGE_MOVE: return team ? 0xCA : 0xBC;
+    default: return -1;
+    }
+}
+
 int emblem_update(float dt)
 {
+    if (g.team < 0) {
+        if (guide_id() < 0 || g.mode == E_PALETTE)
+            oke_view_reset_turn();
+        else
+            oke_view_input();
+    }
     switch (g.mode) {
     case E_MENU: pick_color(); update_menu(); break; /* FUN_088c82d8 case 1 */
     case E_PENCIL: pick_color(); erase(); update_pencil(); break;
@@ -1216,17 +1253,35 @@ void emblem_draw(void)
     Picture *bg = hard_part(HP_EM_BGWND);
     ui_frame(bg, 0x31, 0x1C, 0xA7, 0xA7, 8, 1.0f);
     ui_frame(bg, 0xFB, 0x1C, 0x27, 0x27, 8, 1.0f);
+    if (g.team < 0) {
+        /* the OKE card's close-up (+0x78c, FUN_088d2784 / draw FUN_088d2814): em_bgwnd at
+         * (0x130, 0x1C) 0x83 square, inside it the game's colour 8, then the design
+         * viewer in its view (0x132, 0x1E) 0x7C square (+0x18a78) */
+        ui_frame(bg, 0x130, 0x1C, 0x83, 0x83, 8, 1.0f);
+        ui_fill(0x132, 0x1E, 0x83 - 7, 0x83 - 7, ui_game_color(8, 0xFF));
+        oke_view_draw_close_up(savedata_card(g.card), 0x132, 0x1E, 0x7C, 0x7C);
+    }
+    /* the key guide (+0xec, FUN_08919ec8 at (0x2C, 0xCE) on hard part 0x68) */
+    int guide = guide_id();
+    if (guide >= 0) {
+        TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+        key_guide_draw(nz(hard_string(guide)), hard_part(0x68), &st, 0x2C, 0xCE, 1.0f);
+    }
     for (int y = 0; y < EMBLEM_W; y++)
         for (int x = 0; x < EMBLEM_W; x++) {
             uint32_t c = pal_color(pixel(x, y));
             ui_fill(CANVAS_X + x * CELL, CANVAS_Y + y * CELL, CELL, CELL, c);
             ui_fill(0xFD + x, 0x1E + y, 1, 1, c);
         }
-    if (g.grid) /* FUN_088c8380: 33 lines each way, 5 apart */
+    if (g.grid) { /* FUN_088c8380: 33 lines each way, 5 apart, in 0x20FFFFFF; then the
+                   * middle two again in 0x40FFFFFF */
         for (int i = 0; i <= EMBLEM_W; i++) {
-            ui_fill(0x32 + i * CELL, 0x1D, 1, 0xA1, 0x60FFFFFF);
-            ui_fill(0x32, 0x1D + i * CELL, 0xA1, 1, 0x60FFFFFF);
+            ui_fill(0x32 + i * CELL, 0x1D, 1, 0xA2, 0x20FFFFFF);
+            ui_fill(0x32, 0x1D + i * CELL, 0xA2, 1, 0x20FFFFFF);
         }
+        ui_fill(0x32, 0x6D, 0xA2, 1, 0x40FFFFFF);
+        ui_fill(0x82, 0x1D, 1, 0xA2, 0x40FFFFFF);
+    }
     /* the palette (FUN_088c8a04): em_plt at (0x31, 0xBE), 16 swatches 9 apart */
     Picture *plt = hard_part(HP_EM_PLT);
     if (plt)

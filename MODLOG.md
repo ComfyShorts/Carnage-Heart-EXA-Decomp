@@ -2,10 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Emblems: the OKE close-up, the button guide and the game's grid
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - A close-up of your OKE on the right of the Emblems screen, in its own framed
+    window, looking at the emblem place the editor is on. In Placement, moving
+    between places 1-3 swings the camera to each place. The analog stick turns it.
+  - The button guide under the canvas ("Rotate Camera", "L R Select Color", and the
+    other modes' guides), from the game's own strings.
+  - The grid lines are faint, as in the game, with the middle two lines brighter.
+- **Why:** the owner's Emblems screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: window and view `FUN_088ccb10` / `FUN_088d2814`, camera presets
+    `FUN_088fde78` (table `0x08c7d770`), place change `FUN_088cbba0`, guide strings
+    `FUN_088d2554`, grid `FUN_088c8380`.
+  - Checked: cloud shots of the screen and of Placement moving through the places.
+  - Guess: the easing between places is linear over 1/6 s; the close-up shows the
+    card's saved emblem, not your edits before you leave.
+  - Not tested: real Windows; a side-by-side with PPSSPP on the same card.
+- **How to test:** OKE Configuration > Emblems. Move the analog stick, then pick
+  Placement and press left / right.
+- **Docs updated:** `docs/screens.md` (Emblems and OKE viewer rows).
+- **Known gaps:** the team emblem editor has no close-up (the game has none there
+  either).
+
 ## 2026-12-05: OKE Customization laid out as the game's
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, not merged)
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, merged)
 - **What changed:**
   - The colour info window on the right: "Paint Pattern n", "Polish Level n", and
     Main and Accent colour swatches that show the colour and the polish, as in the
@@ -36,7 +62,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-05: Chip grid: no more light lines; the zoom hint moves to the button strip
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, not merged)
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, merged)
 - **What changed:**
   - The thin light lines across the chip grid (one down, one across, near the
     cursor) are gone. They were a port bug: the floor tiles' screen places were
