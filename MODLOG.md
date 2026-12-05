@@ -2,10 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-05: Emblems: the OKE close-up, the button guide and the game's grid
+## 2026-12-05: Notes laid out as the game's
 
 - **Date:** 2026-12-05
 - **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The ten notes now sit in one white panel, as in the game, instead of seven
+    separate boxes. Your OKE shows faintly through it.
+  - A scroll bar on the right.
+  - The button guide at the bottom left ("Select Individually", "Edit All", and the
+    guides for marking, moving and copying), on the game's dark band.
+  - The cursor box is the game's size.
+- **Why:** the owner's Notes screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: panel `FUN_088ace40`, cursor `FUN_088ab724`, window and scroll bar
+    `FUN_088a6a10` / `FUN_088b28d0`, guide strings `FUN_088a7900` / `FUN_088a7bac` /
+    `FUN_088a7d44` / `FUN_088a7dac`, band `FUN_088aa55c`.
+  - Checked: cloud shot of the screen.
+  - Guess: which guide shows while a menu is open (the last one, as the game doesn't
+    change it there).
+  - Not tested: real Windows; marking, moving and copying against PPSSPP.
+- **How to test:** OKE Configuration > Notes.
+- **Docs updated:** `docs/screens.md` (Notes and OKE viewer rows).
+- **Known gaps:** the scroll bar's thumb jumps instead of sliding.
+
+## 2026-12-05: Emblems: the OKE close-up, the button guide and the game's grid
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 17, merged)
 - **What changed:**
   - A close-up of your OKE on the right of the Emblems screen, in its own framed
     window, looking at the emblem place the editor is on. In Placement, moving

@@ -1567,9 +1567,9 @@ void oke_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    /* The design viewer's OKE beside the menus (oke_view.c); the full-screen editors
-     * (Software Setup, Notes, Emblems) cover it. */
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM) {
+    /* The design viewer's OKE beside the menus (oke_view.c); Software Setup and Emblems
+     * cover it, Notes' panel lets it show through. */
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM) {
         oke_view_draw(savedata_card(g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK ? g.card_cursor
                                                                                                     : current()));
         sceGuEnable(GU_BLEND);
