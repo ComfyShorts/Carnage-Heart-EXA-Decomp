@@ -704,7 +704,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain | **Real** (mostly) | `terrain.c`: `CStageGenerator` (`FUN_08aa610c`) and its LANDGEN passes from `land/param/mapNN_a.mpp`, see "Terrain" below |
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
-| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) is set on the model (`okemodel_set_polish`) and drawn in the design viewer since 2026-12-05, but the battle draws its models unlit, so it isn't seen in battle yet (the battle's lights, `FUN_08ae7748` / `FUN_0886936c`, aren't traced) |
+| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) is set on the model (`okemodel_set_polish`) and, since the battle lights the OKEs with the stage's lights (see "Lights" below), shines in battle too |
 | Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`). A Rotate during a walk is queued at `+0xb59c` and turns the body at each walk pose (see "The Software Setup card") |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
@@ -721,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -1023,6 +1023,34 @@ while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below
 (`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
 ported.
 
+### Lights
+
+The stage's parameter file also holds its lights: the global ambient colour at 0xF0
+(ABGR, `FUN_08924f50`) and two directional lights at 0x100 (`FUN_08924f60`): u32 on
+flags at 0x100 / 0x104, diffuse colours (ABGR) at 0x108 / 0x10C and directions (three
+floats each) at 0x110 / 0x120. CBattleScene's set-up (`FUN_0886936c`) makes a CLight
+for each light that is on (directional, diffuse and specular: `FUN_08b17cf4`; diffuse
+from the file `FUN_08b17ccc`; ambient black and specular white by default; the
+direction copied as the light's position) and adds it to the scene. The scene's draw
+(`FUN_08b214d4`) sets the stage's ambient as the GE's global ambient
+(`FUN_08b17bb8`). Each OKE's draw (`COkeObject` `FUN_08a6a074`) turns its lights on
+around the model (`CEntryLightUser::PushLight` `FUN_08b180c0` / `PopLight`
+`FUN_08b181b0`). The OKE materials are white in ambient and diffuse, so the OKE's
+paint is the texture times (stage ambient + light diffuse × N.L), and the polish adds
+its specular on top. Examples: map 00 ambient 0x787878, light 0 0xFFE6EB from
+(-0.24, 0.94, 0.24); maps 16-19 and 23 ambient 0x404040; maps 01, 14 and 20 have
+light 1 on too.
+
+The port (`terrain_lights`, `oke_lights_on` in `battle.c`) does the same for the OKEs.
+The land's draw (`FUN_08927090`) also turns GE lighting on, with vertices that carry
+normals and colours; the port lights its ground once per vertex with the same formula,
+assuming white vertex colours and materials (not read). Not ported: the OKE fade's
+ambient alpha (`+0x5c8`, `FUN_08a6a074`), the battle-end dimming (`FUN_088632cc` /
+`FUN_0886356c`, light and ambient scaled by fade × 0.8 + 0.2), and whether the scenery,
+sky and distant models are lit (drawn unlit). Battle logs each OKE's polish level
+(`[battle] OKE n: polish level m`) and the stage's lights (`[terrain] map nn lights`).
+Test: `stage_lights` (map 01's values).
+
 
 ## Battle sounds
 
@@ -1068,8 +1096,8 @@ screen. See "Music" in `docs/screens.md`.
   centre unscaled: **not read yet**).
 - **The robots**: the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
-  equipment, wreck parts, flying types. The renderer still lacks GE lighting and
-  skinning.
+  equipment, wreck parts, flying types. The renderer lights the OKEs and the ground
+  (see "Lights") but not the scenery, sky or distant models, and lacks skinning.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
@@ -1083,7 +1111,8 @@ screen. See "Music" in `docs/screens.md`.
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.
 - **Flow**: name entry, the parts of OKE Configuration listed as stand-ins in
-  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the polish (specular colour) on the battle models,
+  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the battle-end dimming of the stage's lights (`FUN_088632cc` / `FUN_0886356c`), the
+  OKE fade's ambient alpha (`COkeObject` `+0x5c8`),
   the Shop's stand-ins (`docs/screens.md`), Victory Points won in battles, missions and
   matchmaking.
 

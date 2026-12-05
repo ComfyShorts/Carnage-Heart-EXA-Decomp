@@ -117,11 +117,13 @@ diffuse-and-specular kind, its specular ((N.H)^power, H = L + (0, 0, 1), only wh
 N.L >= 0). It works in world space with the world-transformed normal, as PPSSPP does.
 The colour material bits (0x53) take the vertex colour (or the material ambient when
 the vertex has none). With LMODE 1 the specular is a second colour, interpolated and
-added after texturing, before fog; with 0 it joins the primary colour. Only the design
-viewer turns lighting on (`oke_view.c`); everything else is still drawn unlit, which
-matches the game wherever its white ambient saturates the lit colour (true for the OKE
-paint materials, ambient 0x8085 = white). Check: `chexa-gu-test` (lit squares facing
-and facing away from a light).
+added after texturing, before fog; with 0 it joins the primary colour. The design
+viewer turns lighting on (`oke_view.c`) with the game's white ambient and one light
+from the camera. Battle turns it on for the OKEs (`battle.c`, `oke_lights_on`) with the
+stage's own ambient and lights from the map's parameter file (see `docs/battle.md`,
+"Lights"). The rest (sky, distant models, scenery, shots, effects) is still drawn
+unlit: not traced whether the game lights them. Check: `chexa-gu-test` (lit squares
+facing and facing away from a light).
 
 Not yet (each logs once when met): skinning and morphing, Bezier and
 spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,

@@ -37,6 +37,41 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** `docs/graphics.md` (libgum's matrix stack and OKE models), STATUS.md.
 - **Known gaps:** `gmo.c`'s own bone drawing still pushes per level (not checked);
   Norlander, Blockhead and Nidhogg not compared with PPSSPP.
+
+## 2026-12-05: Battle lights (OKEs and ground lit, polish shines in battle)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - `terrain.c` reads each stage's lights from its parameter file (ambient at 0xF0, two
+    directional lights at 0x100), `terrain_lights()`.
+  - `battle.c` applies each OKE's polish level to its model and draws the OKEs with GE
+    lighting on: the stage's ambient and lights (`oke_lights_on` / `oke_lights_off`).
+  - The ground's vertex shading now uses the stage's ambient and lights (ambient +
+    diffuse x max(N.L, 0)) instead of the old 0.45 + 0.55 x N.L stand-in.
+  - Logs: `[battle] OKE n: polish level m`, `[terrain] map nn lights: ...`.
+  - New test `stage_lights` (map 01's light values).
+- **Why:** the owner asked for the polish shine and the game's shading in battle after
+  PR 43 (the battle drew its models unlit).
+- **Real or guess or not tested:**
+  - the file layout, the lights' type and colours, the global ambient, the OKE draw
+    pushing the lights: real (export: `FUN_0886936c`, `FUN_08924f50/60`,
+    `FUN_08b17cf4`, `FUN_08b17ccc`, `FUN_08b214d4`, `FUN_08a6a074`, `FUN_08b180c0`)
+  - ground: the game lights the land with the GE (`FUN_08927090`), but its vertex
+    colours and the material state there aren't read: white is assumed (guess). The
+    desert ground is still darker than in PPSSPP (about 100 vs 140 in the red channel),
+    as before this change: the cause is not found (not the lighting)
+  - scenery, sky, distant models: drawn unlit as before; not traced
+  - not ported: battle-end dimming, the OKE fade's ambient alpha
+  - 3v3 desert battle in the cloud: GE command time up about 0.3-0.5 ms a frame, raster
+    the same (cloud timings are noisy)
+  - full ctest passes except the four known partial-disc fails
+  - on Windows: not tested
+- **How to test:** start any battle with an OKE whose polish is level 5 (OKE
+  Customization > Polish): its painted parts show a white shine on faces turned up
+  towards the sun; at level 1 none. Every OKE is shaded (darker on faces away from the
+  light) on every map.
+
 ## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
 
 - **Date:** 2026-12-05
