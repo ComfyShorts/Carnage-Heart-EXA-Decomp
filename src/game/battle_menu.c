@@ -422,6 +422,7 @@ static void refresh_values(void)
 
 static bool play_field(int field);
 static bool stage_ok(int stage);
+static int stage_index(int stage);
 
 /* CBattleTestMngr::normalizeDataBase (FUN_08824084): a stage that can't be chosen
  * becomes stage 2. The port first repairs what older port saves left blank. */
@@ -1221,7 +1222,7 @@ static int update_field(void)
     if (pad_pressed(PSP_CTRL_CIRCLE) && id == 0) {
         sound_se(SE_DECIDE, 1.0f);
         int st = savedata_test_stage();
-        g.stage_cursor = st == STAGE_RANDOM ? 0 : (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)st, (uint32_t)st);
+        g.stage_cursor = stage_index(st);
         g.stage_scroll = SDL_max(0, g.stage_cursor - STAGE_SHOWN + 1);
         push(SCR_STAGES);
     } else if (pad_pressed(PSP_CTRL_CIRCLE) && id > 0) {
@@ -1284,9 +1285,27 @@ static bool stage_ok(int stage)
     return stage == STAGE_LIST - 1 || savedata_stage_available(stage);
 }
 
-static bool stage_enabled(int pos)
+/* The places whose stage is switched on, in place order. The game's list relayout
+ * (FUN_08aaf7a4) puts only the switched-on entries in the row, one after another, so
+ * a stage the save doesn't have is left out, not shown locked; the cursor's next /
+ * previous (FUN_08aaf430 / FUN_08aaf364) step over the others the same way. */
+static int stage_list(int out[STAGE_LIST])
 {
-    return stage_ok(stage_at(pos));
+    int n = 0;
+    for (int pos = 0; pos < STAGE_LIST; pos++)
+        if (stage_ok(stage_at(pos)))
+            out[n++] = stage_at(pos);
+    return n;
+}
+
+/* The row index of a stage, or 0 (the first entry) when the stage isn't listed. */
+static int stage_index(int stage)
+{
+    int list[STAGE_LIST], n = stage_list(list);
+    for (int i = 0; i < n; i++)
+        if (list[i] == stage)
+            return i;
+    return 0;
 }
 
 /* CStageSelectWnd (Create FUN_08aae130 at (0, 0x50)): the stage pictures in a row
@@ -1295,16 +1314,14 @@ static bool stage_enabled(int pos)
  * them, 0x1E0 wide, the name centred in white (FUN_08aaff5c). Left / right move;
  * triangle is "Select Randomly" (string 54). The game's random choice marks several
  * stages (CBattleParam +0x6C4); the port's stands for it with stage 25. */
-static int stage_count(void)
-{
-    return STAGE_LIST; /* place 0 is "Select Randomly" (stage 25, order table entry 0) */
-}
-
 static int update_stages(void)
 {
-    int old_cursor = g.stage_cursor, n = stage_count();
+    int list[STAGE_LIST], n = stage_list(list); /* place 0 is "Select Randomly" (stage 25) */
+    int old_cursor = g.stage_cursor;
     if (g.stage_cursor >= n)
         g.stage_cursor = 0;
+    /* FUN_08ab00d0: a held key stops at either end; a fresh press there goes round to
+     * the other end. */
     if (pad_repeat(PSP_CTRL_LEFT)) {
         if (g.stage_cursor > 0)
             g.stage_cursor--;
@@ -1322,12 +1339,10 @@ static int update_stages(void)
         g.stage_scroll = g.stage_cursor;
     if (g.stage_cursor >= g.stage_scroll + STAGE_SHOWN)
         g.stage_scroll = g.stage_cursor - STAGE_SHOWN + 1;
-    if (pad_pressed(PSP_CTRL_CIRCLE) && stage_enabled(g.stage_cursor)) {
+    if (pad_pressed(PSP_CTRL_CIRCLE) && n > 0) {
         sound_se(SE_DECIDE, 1.0f);
-        savedata_set_test_stage(stage_at(g.stage_cursor));
+        savedata_set_test_stage(list[g.stage_cursor]);
         pop();
-    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        sound_se(SE_ERROR, 1.0f); /* a locked stage */
     } else if (pad_pressed(PSP_CTRL_TRIANGLE)) {
         sound_se(SE_DECIDE, 1.0f);
         savedata_set_test_stage(STAGE_RANDOM);
@@ -1885,35 +1900,44 @@ static void draw_turned(Picture *p, int x, int y, bool left)
     sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 4, NULL, v);
 }
 
-/* CStageSelectWnd's row (see update_stages): up to four pictures from the scroll
- * place, each with a dark shadow 4 right and down (measured on PPSSPP, the
- * shadow's source isn't found), the stages that can't be chosen dimmed; yellow
- * arrows (part 0x57, not verified as the game's) beside the cursor's picture;
- * the name window across the screen at y 164 with the cursor stage's name centred
- * in white; the "Select Randomly" key guide at (1, 0xCE). */
+/* CStageSelectWnd's row (see update_stages): the listed stages' pictures from one
+ * before the scroll place (cut by the screen's left edge) to one after the three
+ * shown, each with a dark shadow 4 right and down (measured on PPSSPP, the shadow's
+ * source isn't found); the cursor window's yellow arrows (part 0x56, FUN_08ab0be0)
+ * at the cursor picture's left edge when there is an entry before it (+0x48) and at
+ * its right edge when there is one after it (+0x4C); the name window across the
+ * screen at y 164 with the cursor stage's name centred in white; the "Select
+ * Randomly" key guide at (1, 0xCE). */
 static void draw_stage_row(void)
 {
+    int list[STAGE_LIST], n = stage_list(list);
+    if (n == 0)
+        return;
     Picture *first = ui_part(stage_part(STAGE_RANDOM));
     int pw = first ? picture_width(first) : 128, ph = first ? picture_height(first) : 72;
-    int x0 = (0x1D0 - 3 * pw) / 2, y = 0x50, n = stage_count();
-    for (int i = 0; i < STAGE_SHOWN + 1 && g.stage_scroll + i < n; i++) {
-        int pos = g.stage_scroll + i, x = x0 + (pw + 8) * i;
+    int x0 = (0x1D0 - 3 * pw) / 2, y = 0x50;
+    for (int i = -1; i <= STAGE_SHOWN; i++) {
+        int idx = g.stage_scroll + i, x = x0 + (pw + 8) * i;
+        if (idx < 0 || idx >= n)
+            continue;
         ui_fill(x + 4, y + 4, pw, ph, 0x5A000000);
-        ui_pic(ui_part(stage_enabled(pos) ? stage_part(stage_at(pos)) : 0x57), x, y, 1.0f, false);
+        ui_pic(ui_part(stage_part(list[idx])), x, y, 1.0f, false);
     }
     int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
     Picture *arrow = ui_part(0x56); /* sd_arro1, turned a quarter each way */
     if (arrow) {
         int ay = y + ph / 2 - 16;
-        draw_turned(arrow, cx - 11, ay, true);
-        draw_turned(arrow, cx + pw - 5, ay, false);
+        if (g.stage_cursor > 0)
+            draw_turned(arrow, cx - 11, ay, true);
+        if (g.stage_cursor < n - 1)
+            draw_turned(arrow, cx + pw - 5, ay, false);
     }
     Picture *bar = ui_part(PART_BF_MPWIND);
     if (bar)
         picture_draw_ex(bar, 0, 164, 0, 0x1E0, picture_height(bar), 0, 0, picture_width(bar), picture_height(bar),
                         BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
     TextStyle white = text_style(0, 8, 16, 16, 0, 0, 0xFFFFFFFF, 0); /* measured on PPSSPP */
-    const char *name = s_stage(stage_at(g.stage_cursor));
+    const char *name = s_stage(list[SDL_min(g.stage_cursor, n - 1)]);
     if (name)
         ui_text(name, &white, 240 - ui_text_width(name, &white) / 2, 164 + (bar ? picture_height(bar) : 28) / 2 - 8,
                 1.0f);
