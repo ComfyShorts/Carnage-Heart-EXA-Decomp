@@ -11,7 +11,9 @@
  *   0x90 block 4  u8 erosion threshold, u8 erosion passes
  *   0xA0 block 5  u8 thermal threshold, u8 thermal passes (maps 05, 06, 08, 14)
  *   0xB0 block 6  u8 terrace step, u8 stretch
- *   0x110        light direction (f32 x3)
+ *   0xF0         the global ambient colour (ABGR, FUN_08924f50)
+ *   0x100        two lights (FUN_08924f60): u32 on x2, diffuse ABGR x2, then at 0x110
+ *                and 0x120 their directions (f32 x3 each)
  *   0x130        fog: u32 on, u32 colour (ABGR), f32 near, f32 far (FUN_08924f70,
  *                read by CBattleScene's set-up FUN_0886936c)
  */
@@ -465,7 +467,7 @@ struct Terrain {
     int size, off_x, off_z, cells_x, cells_z;
     uint8_t *h;
     float min_x, min_z, size_x, size_z, height;
-    float light[3];
+    TerrainLights lights;
     TerrainFog fog;
     TVertex *verts; /* (cells_x + 1) * 2 per row strip, cells_z strips */
     Picture *tex;
@@ -483,6 +485,11 @@ struct Terrain {
     TerrainProp *props; /* CStageGenerator's scenery (place_props) */
     int n_props;
 };
+
+const TerrainLights *terrain_lights(const Terrain *t)
+{
+    return t ? &t->lights : NULL;
+}
 
 const TerrainFog *terrain_fog(const Terrain *t)
 {
@@ -583,8 +590,16 @@ static bool generate(Terrain *t, const uint8_t *p)
     t->size_x = rdf(b0 + 16);
     t->height = rdf(b0 + 20);
     t->size_z = rdf(b0 + 24);
-    for (int k = 0; k < 3; k++)
-        t->light[k] = rdf(p + 0x110 + 4 * k);
+    t->lights.ambient = rd32(p + 0xF0);
+    for (int l = 0; l < 2; l++) {
+        t->lights.on[l] = rd32(p + 0x100 + 4 * l) != 0;
+        t->lights.diffuse[l] = rd32(p + 0x108 + 4 * l);
+        for (int k = 0; k < 3; k++)
+            t->lights.dir[l][k] = rdf(p + 0x110 + 0x10 * l + 4 * k);
+    }
+    SDL_Log("[terrain] map %02d lights: ambient 0x%08X, light 0 %s 0x%08X, light 1 %s 0x%08X", t->map,
+            (unsigned)t->lights.ambient, t->lights.on[0] ? "on" : "off", (unsigned)t->lights.diffuse[0],
+            t->lights.on[1] ? "on" : "off", (unsigned)t->lights.diffuse[1]);
     t->fog.on = rd32(p + 0x130) != 0;
     t->fog.color = rd32(p + 0x134);
     t->fog.near = rdf(p + 0x138);
@@ -1623,11 +1638,6 @@ static void build_mesh(Terrain *t)
 {
     int w = t->cells_x + 1;
     float dx = t->size_x / (float)t->cells_x, dz = t->size_z / (float)t->cells_z;
-    float ll = sqrtf(t->light[0] * t->light[0] + t->light[1] * t->light[1] + t->light[2] * t->light[2]);
-    if (ll < 1e-3f) {
-        t->light[1] = 1.0f;
-        ll = 1.0f;
-    }
     /* In the PSP heap: the GE reads vertices through PSP addresses. */
     t->verts = heap_alloc(&g_default_heap, (uint32_t)(sizeof(TVertex) * (size_t)(w * 2 * t->cells_z)), 16, "land", 0);
     if (!t->verts)
@@ -1637,14 +1647,32 @@ static void build_mesh(Terrain *t)
             for (int k = 0; k < 2; k++) {
                 int u = t->off_x + i, v = t->off_z + row + k;
                 TVertex *o = &t->verts[(row * w + i) * 2 + k];
-                /* Shade from the map's light direction, as a stand-in for the GE's
-                 * lighting the port doesn't do yet. */
+                /* The game draws the land with the GE's lighting on (FUN_08927090:
+                 * vertices with normals, the stage's ambient and lights). Lit once
+                 * here per vertex the same way: ambient + diffuse x max(N.L, 0) per
+                 * light, which assumes white land vertex colours and white materials
+                 * (not traced: the land's vertex colours and the material state at
+                 * its draw are unread). */
                 float nx = (cell_h(t, u - 1, v) - cell_h(t, u + 1, v)) / (2 * dx);
                 float nz = (cell_h(t, u, v - 1) - cell_h(t, u, v + 1)) / (2 * dz);
                 float nl = sqrtf(nx * nx + 1 + nz * nz);
-                float lam = (nx * t->light[0] + t->light[1] + nz * t->light[2]) / (nl * ll);
-                int c = clampi((int)(255 * (0.45f + 0.55f * SDL_max(lam, 0.0f))), 0, 255);
-                o->color = 0xFF000000u | (uint32_t)c << 16 | (uint32_t)c << 8 | (uint32_t)c;
+                float rgb[3];
+                for (int ch = 0; ch < 3; ch++)
+                    rgb[ch] = (float)((t->lights.ambient >> (8 * ch)) & 0xFF);
+                for (int l = 0; l < 2; l++) {
+                    if (!t->lights.on[l])
+                        continue;
+                    const float *d = t->lights.dir[l];
+                    float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                    if (dl < 1e-6f)
+                        continue;
+                    float lam = SDL_max((nx * d[0] + d[1] + nz * d[2]) / (nl * dl), 0.0f);
+                    for (int ch = 0; ch < 3; ch++)
+                        rgb[ch] += lam * (float)((t->lights.diffuse[l] >> (8 * ch)) & 0xFF);
+                }
+                o->color = 0xFF000000u;
+                for (int ch = 0; ch < 3; ch++)
+                    o->color |= (uint32_t)clampi((int)rgb[ch], 0, 255) << (8 * ch);
                 o->u = (float)i;
                 o->v = (float)(row + k);
                 o->x = t->min_x + (float)i * dx;
