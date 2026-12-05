@@ -398,6 +398,21 @@ int main(int argc, char **argv)
     failures += check_shop_unlock();
     checked++;
     {
+        /* The Shop's Body list shows Hades at 11960 kg in PPSSPP (the owner's shot,
+         * 2026-12-05): the body's 11400 plus its full energy's 2800 x 0.2. */
+        int hades = -1;
+        for (int b = 0; b < OKE_BODIES; b++)
+            if (oke_body_name(b) && !strcmp(oke_body_name(b), "Hades"))
+                hades = b;
+        int w = hades >= 0 ? shop_menu_body_weight(hades) : -1;
+        if (g_verbose)
+            printf("shop: Hades (body %d) weighs %d in the specs window\n", hades, w);
+        if (w != 11960) {
+            printf("FAIL: the Shop's specs window gives Hades %d kg, PPSSPP shows 11960\n", w);
+            failures++;
+        }
+    }
+    {
         static OkeDataBase preset;
         if (load("preset/arena/oke_b01_1.bin", &preset))
             failures += check_icons_colors(&preset);

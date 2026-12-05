@@ -26,4 +26,12 @@ void oke_parts_layout(OkePartsLayout *l);
 /* Where the specs window's cell (row, col) puts its label and its number. */
 void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy);
 
+#include <stdbool.h>
+#include "okedb.h"
+/* The specs window (FUN_088dce10) at the layout's place, for part `id` of the hardware
+ * item `item` (HwItem): `preview` is the card the numbers are read from, `used` says
+ * whether it is a real card (the weights that depend on one), `ammo` the Ammo Amount
+ * prompt's value or -1. The Shop draws the same window (CShopMngr +0x82C). */
+void oke_parts_draw_specs(int item, int id, const OkeDataBase *preview, bool used, int ammo);
+
 #endif

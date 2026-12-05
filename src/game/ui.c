@@ -145,6 +145,24 @@ void ui_frame(Picture *p, int x, int y, int w, int h, int b, float alpha)
                                 c, 0, 0, 0, 0);
 }
 
+/* CWnd's frame with its own borders (FUN_08ae2b28 / FUN_08ae4e78): left, top,
+ * right and bottom kept from the picture's edges, the middle stretched. */
+void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b)
+{
+    if (!p)
+        return;
+    int pw = picture_width(p), ph = picture_height(p);
+    int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
+    int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
+    int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
+    int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (ws[i] > 0 && hs[j] > 0)
+                picture_draw_ex(p, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
+                                0xFFFFFFFF, 0, 0, 0, 0);
+}
+
 typedef struct ColorVertex {
     uint32_t color;
     int16_t x, y, z, pad;

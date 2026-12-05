@@ -1031,7 +1031,7 @@ static void draw_part_icon(int item, int id, int x, int y)
 /* The specs window's cells by kind. `preview` is the card with the part on. `ammo` is
  * the Ammo Amount prompt's value while it is open (the window's mode 1, FUN_088dca38),
  * else -1. */
-static void draw_specs(int item, int id, const OkeDataBase *preview, bool used, int ammo)
+void oke_parts_draw_specs(int item, int id, const OkeDataBase *preview, bool used, int ammo)
 {
     OkePartsLayout l;
     oke_parts_layout(&l);
@@ -1469,7 +1469,7 @@ static void draw_parts(void)
     if (g.ammo_open) /* GetTemporary's mode 1 (FUN_088dad64): the prompt's ammo */
         hw_set(&preview, HW_AMMO + 4 * (item - HWI_WEAPON1), g.ammo_value);
     draw_weight(&preview);
-    draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
+    oke_parts_draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
     ui_five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
