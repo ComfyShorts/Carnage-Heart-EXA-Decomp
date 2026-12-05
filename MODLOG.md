@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Chip list (picker) laid out as the game's; striped windows' exact layout
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip list that opens from Edit Chips now has the game's striped
+  window at the game's place, the five page tabs above it in the game's order and look
+  (Process, Conditional Branch, Action Order, Direction Order, All Sorts; the current
+  one bright, drawn over the title band), the chip name in its own small window under
+  the list, and the game's scroll bar. The port used to label the pages with the wrong
+  tab pictures (page 0 showed "Action Order"). The striped windows everywhere
+  (`CStripeWnd`) are now drawn exactly as the game does (edges kept at 16 px, the
+  light stripe before the bottom edge); the shared drawing moved to `ui.c`.
+- **Why:** the owner's PPSSPP chip list screenshot.
+- **Real or guess or not tested:**
+  - Real: `FUN_08a16bc8` (sizes and place), `FUN_08a1736c` (draw and clip),
+    `FUN_08a14e28` (tabs), `FUN_08a16870` / `FUN_08a16a74` (name window),
+    `FUN_08ab2d60` / `FUN_08ab317c` / `FUN_08ab31cc` (striped window).
+  - Checked: cloud shots against the owner's PPSSPP shot (place, tabs, name bar, scroll
+    bar), and the Hardware screen's windows still match.
+  - Guess: the scroll bar's thumb counts rows (the game counts pixels).
+  - Not tested: real Windows.
+- **How to test:** Edit Chips, Circle on an empty cell: the list opens with the tabs
+  on top; L / R move the bright tab; the chip's name shows in the small bar below.
+- **Docs updated:** `docs/screens.md` (the chip list row).
+- **Known gaps:** the cursor is still the port's; the window looks a little see-through
+  over the grid (not compared, PPSSPP's list was full there).
+
 ## 2026-12-05: Chip faces: numbers, mirrored arrows, Halt and Wait labels
 
 - **Date:** 2026-12-05

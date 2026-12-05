@@ -2237,25 +2237,35 @@ static void draw_status(void)
 
 /* CPgChipSelectWnd: the page's title (CDesignString 0xCF + page), its chips 9 to a
  * row, the cursor and the chip's name. */
+/* CPgChipSelectWnd's draw (FUN_08a1736c), made by FUN_08a16bc8 from FUN_08a7f0d0's
+ * call at (0x28, 0x16), 6 x 0x40 + 0x13 by 0xB6, a five-piece window of
+ * CDesignPicture 0xCF-0xD3:
+ *   - the tabs (FUN_08a14e28): page i's picture (+0xB8 + 4 i: sd_tag3a "Process",
+ *     tag1a, tag0a, tag2a, tag4a "All Sorts") whole at (x + 4 + 0x48 i, y - its
+ *     height), the others from the last back at half brightness, the current one
+ *     last at full;
+ *   - the page, clipped to (x + 8, y + 6, w - 0x11, h - 0xD), its chips from (9, 7);
+ *   - the name window (+0xE0, FUN_08a16870: 0xD8 x 0x14 at (0, h), CDesignPicture
+ *     0xCF-0xD3) with the chip's name at (+9, middle) in colour 8 (FUN_08a16a74);
+ *   - the scroll bar (+0xE4: CCtrlScrollBarList, part 0x42, at (w - 2, 0), h + 1 tall).
+ * The game scrolls the page by pixels (FUN_08a14d24); the port by rows. */
+static const int k_tab_pic[CHIP_PAGES] = {0x1E, 0x1C, 0x1B, 0x1D, 0x1F};
 static void draw_list(void)
 {
-    const int x = (480 - LIST_W) / 2, y = 0x16, w = LIST_W, h = LIST_H;
-    /* the page tabs: sd_tag0a-4a (CSoftPicture 0x17-0x1B) along the window's top, the
-     * current one in front; the window behind them is CDesignPicture 0xCF-0xD3, which
-     * isn't drawn */
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, h, 8, 1.0f);
-    for (int k = 0; k < CHIP_PAGES; k++) {
-        int p = (g.page + 1 + k) % CHIP_PAGES; /* the current page last, on top */
-        Picture *tab = soft_pic(0x17 + p);
-        if (!tab)
+    const int x = 0x28, y = 0x16, w = LIST_W, h = LIST_H;
+    ui_five_piece(0xCF, x, y, w, h);
+    for (int k = CHIP_PAGES - 1; k >= -1; k--) {
+        int p = k < 0 ? g.page : k;
+        if (k >= 0 && p == g.page)
             continue;
-        picture_draw_ex(tab, x + 6 + p * 78, y + 4, 0, 80, 16, 0, 0, picture_width(tab), picture_height(tab),
-                        BLEND_ALPHA, p == g.page ? 0xFFFFFFFF : 0xFF909090, 0, 0, 0, 0);
+        Picture *tab = soft_pic(SD(k_tab_pic[p]));
+        if (tab)
+            picture_draw(tab, x + 4 + 0x48 * p, y - picture_height(tab), 0, BLEND_ALPHA,
+                         p == g.page ? 0xFFFFFFFF : 0xFF808080, 0, 0);
     }
-    /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped to
-     * the list's view */
-    const int vx = x + 0x13 / 2, vy = y + 22;
-    sceGuScissor(vx, vy, LIST_COLS * LIST_CELL, h - 26);
+    /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped */
+    const int vx = x + 9, vy = y + 7;
+    sceGuScissor(x + 8, y + 6, w - 0x11, h - 0xD);
     sceGuEnable(GU_SCISSOR_TEST);
     g_px = true;
     int cur_x = -1, cur_y = -1;
@@ -2273,17 +2283,16 @@ static void draw_list(void)
     g_px = false;
     if (cur_x >= 0)
         draw_cursor_box(cur_x - 1, cur_y - 1, LIST_CELL + 1, LIST_CELL + 1);
+    sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
-    /* the scroll mark: more rows below or above */
-    int rows = (g.list_count + LIST_COLS - 1) / LIST_COLS;
-    if (rows > LIST_SHOWN) {
-        int bar_h = (h - 30) * LIST_SHOWN / rows;
-        int bar_y = vy + (h - 30 - bar_h) * g.list_top / SDL_max(1, rows - LIST_SHOWN);
-        ui_fill(x + w - 8, bar_y, 3, bar_h, 0xA0505050);
+    /* the name window */
+    ui_five_piece(0xCF, x, y + h, 0xD8, 0x14);
+    if (g.list_count) {
+        TextStyle st = text_style(0, 6, 12, 12, 0, 0, ui_game_color(8, 0xFF), 0);
+        ui_text(chip_name(g.list[g.list_cursor]), &st, x + 9, y + h + (0x14 - 12) / 2, 1.0f);
     }
-    /* the chip's name under the window (CPgChipSelectWnd +0xE4, placed at w - 2, h + 1) */
-    if (g.list_count)
-        ui_text(chip_name(g.list[g.list_cursor]), style(12, 0xFF303030), x + 12, y + h + 1, 1.0f);
+    int rows = (g.list_count + LIST_COLS - 1) / LIST_COLS;
+    ui_scroll_bar(x + w - 2, y, h + 1, rows, LIST_SHOWN, g.list_top);
 }
 
 static void draw_range_menu(void)
@@ -2339,6 +2348,14 @@ static void draw_macros(void)
         ui_text(name, style(12, macro_used(i) ? 0xFF303030 : 0xFF909090), x + 12, y + 6 + i * 14, 1.0f);
     }
     draw_cursor_box(x + 6, y + 5 + g.macro_cursor * 14, 158, 14);
+}
+
+/* Windows the game puts in front of the title band: the chip list's tabs stand on top
+ * of it in PPSSPP (the owner's screenshot). */
+void soft_draw_over(void)
+{
+    if (g.mode == M_SELECT)
+        draw_list();
 }
 
 const char *soft_zoom_label(int level)
@@ -2413,8 +2430,7 @@ void soft_draw(void)
     case M_MENU:
         ui_menu_draw(&g.menu);
         break;
-    case M_SELECT:
-        draw_list();
+    case M_SELECT: /* soft_draw_over: over the title band */
         break;
     case M_PARAM:
         param_draw();

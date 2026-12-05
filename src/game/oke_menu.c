@@ -983,36 +983,6 @@ void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy)
     *vy = l.specs[1] + 0x12 + 0x1A * row;
 }
 
-/* The windows made of parts 0xCA-0xCE / 0xCF-0xD3 / 0xD4-0xD8 (FUN_08ab2d60's five
- * pictures). How the game lays the five out isn't in the export. What the pictures hold
- * (all three sets alike): the first is the top edge in its first 9 rows, the second and
- * third a light and a dark 2-row stripe, the fourth the two together (4 rows), the
- * fifth the bottom edge in 11 rows (stripes, the border, a shadow); the rest of each
- * picture is see-through. The port draws the top, fills the middle with the fourth
- * picture's light-dark pair over and over, and the bottom; this gives PPSSPP's striped
- * windows (the owner's screenshots), but which picture the game repeats is a guess. */
-#define FIVE_TOP_ROWS 9
-#define FIVE_STRIPE_ROWS 4
-#define FIVE_BOTTOM_ROWS 11
-static void five_piece(int first, int x, int y, int w, int h)
-{
-    Picture *top = ui_part(first), *stripe = ui_part(first + 3), *bot = ui_part(first + 4);
-    if (!top || !stripe || !bot) {
-        ui_fill(x, y, w, h, 0xC0F0F0F0);
-        return;
-    }
-    int th = SDL_min(FIVE_TOP_ROWS, picture_height(top)), bh = SDL_min(FIVE_BOTTOM_ROWS, picture_height(bot));
-    if (th + bh > h)
-        th = bh = h / 2;
-    picture_draw_ex(top, x, y, 0, w, th, 0, 0, picture_width(top), th, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    for (int sy = y + th; sy < y + h - bh; sy += FIVE_STRIPE_ROWS) {
-        int rows = SDL_min(FIVE_STRIPE_ROWS, y + h - bh - sy);
-        picture_draw_ex(stripe, x, sy, 0, w, rows, 0, 0, picture_width(stripe), rows, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0,
-                        0);
-    }
-    picture_draw_ex(bot, x, y + h - bh, 0, w, bh, 0, 0, picture_width(bot), bh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-}
-
 /* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0) with `alpha`. */
 static uint32_t game_color(int index, int alpha)
 {
@@ -1077,7 +1047,7 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used, 
 {
     OkePartsLayout l;
     oke_parts_layout(&l);
-    five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
+    ui_five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
     /* the name (+0x1AC: font 7, 14 x 14): bodies and CPUs at +0x12 (FUN_088dd658),
      * the rest after their icon at (+0x12, +4), at +0x24 (FUN_088ddaac). "None"
      * (id 0) of the additional armour, weapons and options shows nothing. */
@@ -1148,7 +1118,7 @@ static void draw_weight(const OkeDataBase *preview)
     OkePartsLayout l;
     oke_parts_layout(&l);
     int x = l.weight[0], y = l.weight[1];
-    five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
+    ui_five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
     uint32_t p = gamedata_word(0x004766B0u + 4u * 0x27u, 0); /* 0x08c7a6b0 (FUN_088af824) */
     if (p >= 0x08804000u)
         p -= 0x08804000u;
@@ -1278,7 +1248,7 @@ static void draw_hw_info(int item)
     OkePartsLayout l;
     oke_parts_layout(&l);
     int x = HW_INFO_X, y = l.weight[1] + l.weight[3] + 3;
-    five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
+    ui_five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
     switch (item) {
     case HWI_BODY: /* FUN_089f4850 */
         hw_info_title(oke_body_name(id), -1, id, x, y);
@@ -1381,19 +1351,7 @@ static int scroll_width(void)
  * thumb (FUN_088b3f40); the port's jumps. */
 static void draw_scroll_bar(int x, int y, int h)
 {
-    Picture *p = ui_part(PART_SCROLL_BAR);
-    int w = scroll_width();
-    if (p) {
-        int ph = picture_height(p), top = h / 2, bot = h / 2 + (h & 1);
-        picture_draw_ex(p, x, y, 0, w, top, 0, 0, picture_width(p), top, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-        picture_draw_ex(p, x, y + top, 0, w, bot, 0, ph - bot, picture_width(p), bot, BLEND_ALPHA, 0xFFFFFFFF, 0, 0,
-                        0, 0);
-    }
-    ui_fill(x + 4, y + 4, w - 0xB, h - 0xB, game_color(8, 0xFF));
-    int count = g.part_count, rows = PART_ROWS, first = g.part_scroll;
-    int th = count > rows ? SDL_max(1, (h - 0xD) * rows / count) : h - 0xD;
-    int ty = first + rows < count ? y + 5 + (h - 0xD) * first / count : y + h - th - 8;
-    ui_fill(x + 5, ty, w - 0xD, th, game_color(0, 0xFF));
+    ui_scroll_bar(x, y, h, g.part_count, PART_ROWS, g.part_scroll);
 }
 
 /* The Ammo Amount prompt, CNumListWnd (Create FUN_089e10e0 from FUN_088d91a0, layout
@@ -1526,7 +1484,7 @@ static void draw_parts(void)
     draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
-    five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    ui_five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
     part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
     sceGuEnable(GU_BLEND);
     if (g.ammo_open)
@@ -1648,6 +1606,7 @@ void oke_menu_draw(void)
         /* the full-size grid scrolls under the title band (the band is a window
          * over CPgChipWnd: not checked, the port's choice) */
         draw_title();
+        soft_draw_over();
         break;
     case MODE_NAME:
     case MODE_PRIVACY:

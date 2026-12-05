@@ -463,3 +463,60 @@ void ui_ask_draw(const UiAsk *a)
         ui_text(label[i], &bs, bx + bw / 2 - lw / 2, by + 5, alpha);
     }
 }
+
+/* CStripeWnd (Initialize FUN_08ab2d60, rows FUN_08ab317c, draw FUN_08ab31cc): five
+ * pictures top, center 1, center 2, center, bottom (parts 0xCA-0xCE, 0xCF-0xD3 or
+ * 0xD4-0xD8). Rows: top 9, stripe 2 + 2, bottom margin 0xC; the stripe count is
+ * ceil((h - 9 - 0xC - 2) / 4). Drawn: the top picture at y, the center picture at
+ * y + 9 + 4 i for each stripe, center 1 at y + 9 + 4 n, the bottom picture 2 below that;
+ * every picture at its own full height, cut in three across (16 px, the middle
+ * stretched to w - 32, 16 px). Center 2 isn't drawn. */
+static void stripe_row(Picture *p, int x, int y, int w)
+{
+    int pw = picture_width(p), ph = picture_height(p);
+    picture_draw_ex(p, x, y, 0, 0x10, ph, 0, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + 0x10, y, 0, w - 0x20, ph, 0x10, 0, pw - 0x20, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + w - 0x10, y, 0, 0x10, ph, pw - 0x10, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+void ui_five_piece(int first, int x, int y, int w, int h)
+{
+    Picture *top = ui_part(first), *c1 = ui_part(first + 1), *center = ui_part(first + 3), *bot = ui_part(first + 4);
+    if (!top || !c1 || !center || !bot) {
+        ui_fill(x, y, w, h, 0xC0F0F0F0);
+        return;
+    }
+    int rest = h - 9 - 0xC - 2, n = rest / 4 + (rest % 4 > 0);
+    stripe_row(top, x, y, w);
+    for (int i = 0; i < n; i++)
+        stripe_row(center, x, y + 9 + 4 * i, w);
+    stripe_row(c1, x, y + 9 + 4 * n, w);
+    stripe_row(bot, x, y + 9 + 4 * n + 2, w);
+}
+
+/* CCtrlScrollBarList / ...Anim (FUN_088b2f00, the thumb FUN_088b2b7c): part 0x42's
+ * top half and bottom half make the frame (as wide as the picture), a well in colour 8
+ * at (+4, +4) (w - 0xB) x (h - 0xB), and a white thumb (w - 0xD) wide at x + 5:
+ * (h - 0xD) x shown / count high (at least 1), at y + 5 + (h - 0xD) x top / count, or
+ * at the bottom (h - its height - 8) once the end shows. Counts in rows or pixels. */
+int ui_scroll_bar_width(void)
+{
+    Picture *p = ui_part(0x42);
+    return p ? picture_width(p) : 0x10;
+}
+
+void ui_scroll_bar(int x, int y, int h, int count, int shown, int top)
+{
+    Picture *p = ui_part(0x42);
+    int w = ui_scroll_bar_width();
+    if (p) {
+        int ph = picture_height(p), t = h / 2, b = h / 2 + (h & 1);
+        picture_draw_ex(p, x, y, 0, w, t, 0, 0, picture_width(p), t, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(p, x, y + t, 0, w, b, 0, ph - b, picture_width(p), b, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    }
+    ui_fill(x + 4, y + 4, w - 0xB, h - 0xB, ui_game_color(8, 0xFF));
+    int th = count > shown && count > 0 ? SDL_max(1, (h - 0xD) * shown / count) : h - 0xD;
+    int ty = count > 0 && top + shown < count ? y + 5 + (h - 0xD) * top / count : y + h - th - 8;
+    ui_fill(x + 5, ty, w - 0xD, th, ui_game_color(0, 0xFF));
+}
+
