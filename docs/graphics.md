@@ -103,7 +103,10 @@ log2 of the largest texel step per pixel plus the bias, worked out per pixel of 
 triangle (the quotient rule on the perspective-correct u and v) and per sprite. The
 hardware's exact rounding isn't known. `picture_bind` binds every level a GIM file has,
 as the game's texture set-up does (`FUN_08b581c4`). Before 2026-12-05 only level 0 was
-used, which made shrunken textures (Mass Driver's walls and floor) speckled.
+used, which made shrunken textures (Mass Driver's walls and floor) speckled. A picture
+made from pixels at run time (`picture_from_pixels`: the OKE card pictures and emblems)
+has one level, its own data; until the fix below it had no level list, so the bind gave
+the GE no level 0 and the cards showed noise (test in `chexa-gu-test`).
 
 Not yet (each logs once when met): lighting, skinning and morphing, Bezier and
 spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,

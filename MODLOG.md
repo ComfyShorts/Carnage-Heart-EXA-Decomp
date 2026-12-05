@@ -2,6 +2,25 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Fix garbled OKE card pictures (regression from the mipmap change)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/fix-card-pictures` (not merged)
+- **What changed:** pictures made from pixels at run time (`picture_from_pixels`: the
+  48 x 48 OKE card pictures and the card emblems) now carry their one mipmap level,
+  and `picture_bind` always binds the frame's own data as level 0.
+- **Why:** after PR 27 the cards in Select OKE to Test, Register Member and the Test
+  Program ENEMY / FRIEND boxes showed noise. PR 27's `picture_bind` binds the levels
+  from a list only GIM files filled in; these pictures had none, so the GE got a level
+  count of -1 and no texture address.
+- **Real or guess or not tested:** reproduced in the cloud on main (Select OKE to Test
+  noise) and fixed (the cards show their OKEs again). Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Test Program
+  > Select OKE to Test, and Register Member. `ctest -R gu` (the new check: "a picture
+  made from pixels draws its own texels").
+- **Docs updated:** `docs/graphics.md` (mipmaps).
+- **Known gaps:** none known.
+
 ## 2026-12-05: Built maps' pieces: buildings, tanks and crates
 
 - **Date:** 2026-12-05
