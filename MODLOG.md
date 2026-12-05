@@ -2,6 +2,43 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay.c` / `replay.h`: every battle is recorded (its setup, each
+    OKE's record, the seed, and every battle step's length and pad).
+  - `battle.c`: on the result screen, triangle opens the game's Replay Menu (title
+    0xDD, Start Replay / Save Replay Data / Replay Camera, help 0xE1-0xE3, key guide
+    0xD3). Start Replay runs the battle again from the record; End Battle in the battle
+    menu stops it; at its end the result screen comes back. Save Replay Data and Replay
+    Camera are greyed (later PRs).
+  - `chexa-battle-test --replay` and the ctest `battle_replay`.
+- **Why:** the owner's report that Replay isn't ported (System Menu > Replay, step 1 of 4).
+- **Real or guess or not tested:**
+  - the game re-runs the battle from recorded pad input and the seed (CReplayCenter,
+    CReplayController, ControllerSet): real (export)
+  - the menu's strings, parts 0xC / 0xD / 0x85, title colour 4, triangle on state 2,
+    cross / circle handling: real (export)
+  - the key guide's and the menu's places on the screen: guess (no PPSSPP shot yet)
+  - recording step lengths instead of fixed 1/30 s updates: port's own (its battle runs
+    one step per drawn frame)
+  - replays stay in step: real for the port's battle (ctest `battle_replay`, six team
+    battles step by step; cloud Story mission 39: 628 of 628 steps, "the same as the
+    battle"); a record from another port build may play out differently
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then in Battle
+  Mode or Story Mode fight any battle to the end. On the WINNER / LOSER screen press
+  triangle: "Replay" title and three buttons; circle on Start Replay plays the same
+  battle again (the OKEs move exactly as before); at its end the result screen comes
+  back. Cross closes the menu; circle on the result screen goes on as before.
+- **Docs updated:** `docs/battle.md` (new "Replays" section, not-ported lists),
+  `docs/DESIGN.md`, `docs/screens.md` (System Menu Replay row), `README.md`.
+- **Known gaps:** Save Replay Data, System Menu > Replay (Play Replay list), the Replay
+  Camera editor and the movie conversion aren't ported; the `+0x288` rule that hides
+  the menu isn't followed; the per-second OKE data isn't kept yet.
+
 ## 2026-12-05: OKE Customization polish shine and Polish window
 
 - **Date:** 2026-12-05
