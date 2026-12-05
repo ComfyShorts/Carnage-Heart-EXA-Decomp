@@ -2,6 +2,113 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Picture cache full: battle clock, radar numbers and battle menu bars missing
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged; PR 25)
+- **What changed:** the picture cache grows from 256 to 2304 slots, and a picture that
+  can't load is logged once instead of every frame.
+- **Why:** the owner's console filled with `[picture] can't load parts/bs/bs_tnum0.gim
+  ... (cache full)` in a desert battle. Pictures are never freed in the port, so after
+  enough menus the 256 slots were used up: the battle clock (`bs_tnum0`, `bs_sec0`),
+  the radar's numbers (`bs_ranum`) and the battle menu's bars (`bs_menb*`, `bs_menl*`)
+  couldn't load, which is why the clock was missing and the battle menu showed plain
+  text with a thin help line.
+- **Real or guess or not tested:** checked in the cloud: with the cache cut to 100
+  slots the clock disappears, with the fix it shows; the battle menu with its pictures
+  loaded matches the PPSSPP shot (grey bars, green selection, two-line help). Not
+  tested on Windows. The cache still never frees anything, so memory use grows over a
+  session (see `docs/graphics.md` "Pictures").
+- **How to test:** play through several menus, then a battle: the clock shows at the
+  top right, and the battle menu (SELECT) has its bars. `ctest -R scene_files` loads
+  275 pictures at once.
+- **Docs updated:** `docs/graphics.md` ("Pictures").
+- **Known gaps:** pictures aren't released when a screen closes (the game does).
+
+## 2026-12-05: Desert fog, rock pillars and boulders, radar rock dots
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged; same PR as the
+  battle HUD entry below)
+- **What changed:**
+  - The GE renderer now does fog (it was ignored before), and battles turn on the
+    stage's own fog from its parameter file. On the desert that is a pink haze from 100
+    to 2500 units, so the far hills fade as in PPSSPP.
+  - The desert's rock pillars and boulders are drawn: the game's generator scatters 20
+    of them with a random walk on a 48 x 48 grid, each one of three rock models with
+    one of 16 turns, standing on the ground.
+  - The radar shows each rock's collision boxes as small yellow squares, as the game
+    does (these were the yellow dots in the PPSSPP shots).
+- **Why:** the owner's side-by-side shots (port vs PPSSPP, same direction) showed no
+  rocks, no yellow radar dots and a harsher sky and hills.
+- **Real or guess or not tested:**
+  - Real (from the game's code): the fog values and when fog is on (`FUN_0886936c`,
+    `FUN_08b214d4`, `FUN_08927090`); the scatter (`FUN_08aa53cc`, `FUN_0892137c`,
+    `FUN_08aacebc`); the placement (`FUN_08aad64c`); the radar boxes (`FUN_088630a8`,
+    `FUN_0890ce64`, `FUN_0890ea88`) and their colour (texel 0 of `bs_radm2`).
+  - Not checked: that the 20 rocks stand where the game puts them (it needs the whole
+    terrain generator's random sequence to match the game's); whether the game fogs
+    the sky (the port doesn't).
+  - Checked: cloud screenshots of a Test Program battle on the desert (rocks, dots,
+    hazy hills). New unit check in `gu_render` (fog), new test `desert_scenery`; ctest
+    in the cloud: only the usual disc-file failures (io_disc, story_steps,
+    music_decode, movie_skip). Not tested on Windows.
+- **Not bugs (checked):** in the owner's shots Ferdiad is a different OKE in each
+  game (other body model, a 10 x 10 program full of chips vs a small one, no second
+  team member, radar LV04 vs LV03), so the weapon window (110 / 30 vs 220 / 3), the
+  chip grid, the program log's CANCEL lines and the camera distance follow from that.
+  The radar's disc, rings and turning arena square already matched.
+- **How to test:** Battle Mode > Test Program, Map > Select Map > Desert, Start Test.
+  You should see rock pillars and boulders on the sand, small yellow squares on the
+  radar, and the far hills fading pink. `ctest -R "desert|gu_render"`.
+- **Docs updated:** `docs/battle.md` ("Scenery (rocks)", "Fog", "Missing", status
+  table), `docs/graphics.md` (fog), `README.md`.
+- **Known gaps:** the rocks aren't obstacles yet (OKEs and shots pass through, and
+  the Scan for Obstacles chip doesn't see them); the desert's distant mountains are
+  lower and further than in PPSSPP (where the game places them isn't read yet); GE
+  lighting is still missing, so models are a little brighter than in PPSSPP.
+
+## 2026-12-05: Battle HUD text, weapons and program log; desert ground tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged)
+- **What changed:**
+  - The battle HUD now draws the game's program log (the left panel listing the last
+    9 chips the watched OKE ran, like `IF-BTN:BLUE`), the weapon window (weapon icons,
+    ammunition counts and bars, option uses), the status window's "HP / HEAT / ENER"
+    labels, the OKE's name in the HP bar, its member tab ("1"), the orange team marks
+    beside the bottom bar (one per live team member), the action text above the bar
+    ("Still", "Shoot 1", ...) and the speed ("0KM").
+  - The friend strip's member marks use the game's palette rule.
+  - The desert (and other maps whose terrain file says so) now paints its ground with
+    the game's three tile layers (rock, gravel, rippled sand by height, five variants
+    each) blended at their edges, instead of one rock tile everywhere.
+- **Why:** the owner's battle screenshots (port vs PPSSPP) showed these HUD parts
+  missing and the desert's ground looking wrong.
+- **Real or guess or not tested:**
+  - Real (from the game's code): every HUD position, table and string listed in
+    `docs/battle.md` "Battle HUD"; the tile painter `FUN_08aa69d0` and the blended
+    tile passes `FUN_0892783c`.
+  - Guess: which action name shows (the port's motion script number stands in for the
+    game's motion state; Shoot 1-5 while firing).
+  - Checked: cloud screenshots of a Test Program battle on the desert; the HUD parts
+    sit where they do in the owner's PPSSPP shot. ctest: only the usual disc-file
+    failures in the cloud (io_disc, story_steps, music_decode, movie_skip); new test
+    `desert_tiles` passes.
+  - Not checked: whether the ground layers fall where PPSSPP shows them (the heights
+    themselves aren't verified). Not tested on Windows.
+- **How to test:** Battle Mode > Test Program: pick an Enemy and a Friend, Map >
+  Select Map > Desert, Start Test. You should see the program log under the chip
+  window, the weapon window at the bottom right, "HP / HEAT / ENER", the name and tab
+  in the status window, the action text and the speed, and sand / gravel / rock
+  patches on the ground. `ctest -R desert_tiles` checks the painter's numbers.
+- **Docs updated:** `docs/battle.md` ("Battle HUD", "Ground tiles", "Missing", the
+  status table), `README.md`.
+- **Known gaps:** the desert's rock pillars and other scenery aren't drawn (and so
+  aren't on the radar); the `bs_trnbrk` marks, the flying height, the weapon name
+  pop-up, the damage console and counter window; maps with the other painter
+  (`FUN_08aa6ee0`) keep one tile.
+
 ## 2026-12-05: Chip labels and the chip help line in Edit Chips
 
 - **Date:** 2026-12-05

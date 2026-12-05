@@ -1243,6 +1243,8 @@ static int32_t speed_kmh(const Oke *o)
     return round_int(v * 3.6f);
 }
 
+int oke_speed_kmh(const Oke *o) { return (int)speed_kmh(o); }
+
 /* The latched buttons as the chip's ten bits (FUN_0883c9f0 through the button table
  * Assign Button uses). */
 static int32_t chip_bits_of(uint32_t buttons)
@@ -2143,6 +2145,27 @@ static bool weapon_lost(const Oke *o, int slot)
         return false;
     int bone = s->mount_bone[slot];
     return bone >= 0 && bone < OKE_BONES && o->part_hp[bone] < 1;
+}
+
+bool oke_weapon_lost(const Oke *o, int slot) { return weapon_lost(o, slot); }
+
+int oke_weapon_slots(const Oke *o)
+{
+    int n = word_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x18, 0);
+    return n < 0 ? 0 : n > 5 ? 5 : n;
+}
+
+int oke_weapon_ammo_max(const Oke *o, int slot)
+{
+    int32_t v = 0;
+    if (slot >= 0 && slot < 5)
+        memcpy(&v, o->rec.hardware + 0x26c + 4 * slot, sizeof v);
+    return v;
+}
+
+int oke_option_uses_max(int part)
+{
+    return part >= 0 && part < OPTION_PARTS ? word_at(OPTION_USES + 4u * (uint32_t)part, 0) : 0;
 }
 
 static bool reacting(const Oke *o) { return o->down_left > 0.0f || o->react_left > 0.0f; }

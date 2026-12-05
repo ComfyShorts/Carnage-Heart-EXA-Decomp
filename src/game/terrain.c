@@ -11,7 +11,9 @@
  *   0x90 block 4  u8 erosion threshold, u8 erosion passes
  *   0xA0 block 5  u8 thermal threshold, u8 thermal passes (maps 05, 06, 08, 14)
  *   0xB0 block 6  u8 terrace step, u8 stretch
- *   0x110        light direction (f32 x3), fog range at 0x138
+ *   0x110        light direction (f32 x3)
+ *   0x130        fog: u32 on, u32 colour (ABGR), f32 near, f32 far (FUN_08924f70,
+ *                read by CBattleScene's set-up FUN_0886936c)
  */
 #include "terrain.h"
 
@@ -454,9 +456,25 @@ struct Terrain {
     uint8_t *h;
     float min_x, min_z, size_x, size_z, height;
     float light[3];
+    TerrainFog fog;
     TVertex *verts; /* (cells_x + 1) * 2 per row strip, cells_z strips */
     Picture *tex;
+    /* CLandTexture (see paint_tiles): the tile byte of each grid point (layer << 4 |
+     * variant), NULL when the map doesn't use the painter; each cell's tile for the
+     * three passes (layer * 5 + variant, -1 none); the tile pictures. */
+    uint8_t *tile;
+    int8_t (*pass)[3];
+    TVertex *cell_verts; /* 4 per cell, its corners; alpha per blend pass below */
+    uint8_t (*corner_alpha)[2][4];
+    Picture *tiles[3][5];
+    TerrainProp *props; /* CStageGenerator's scenery (place_props) */
+    int n_props;
 };
+
+const TerrainFog *terrain_fog(const Terrain *t)
+{
+    return t && t->fog.on ? &t->fog : NULL;
+}
 
 static float rdf(const uint8_t *p)
 {
@@ -469,6 +487,9 @@ static uint32_t rd32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
+
+static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p);
+static void place_props(Terrain *t, const uint8_t *p);
 
 /* CStageGenerator, FUN_08aa610c. */
 static bool generate(Terrain *t, const uint8_t *p)
@@ -551,7 +572,228 @@ static bool generate(Terrain *t, const uint8_t *p)
     t->size_z = rdf(b0 + 24);
     for (int k = 0; k < 3; k++)
         t->light[k] = rdf(p + 0x110 + 4 * k);
+    t->fog.on = rd32(p + 0x130) != 0;
+    t->fog.color = rd32(p + 0x134);
+    t->fog.near = rdf(p + 0x138);
+    t->fog.far = rdf(p + 0x13C);
+    if (b0[0x1F] == 0) { /* FUN_08aa49b4: this painter; byte 0x1F = 1 uses FUN_08aa6ee0 (not ported) */
+        t->tile = paint_tiles(t, p);
+        place_props(t, p);
+    }
     return true;
+}
+
+/* LANDGEN::RandomWalk (FUN_0892137c, called through FUN_0891f48c with no mask): from
+ * (sx, sy) on a w x h wrapping grid, `count` x (int)(log10(count) + 1.5) walks at
+ * most, until `count` cells are marked. Each walk takes 1..dist steps, each a random
+ * direction of the eight at 0x08bf7320 ({dx, dy} ints); a step straight back the way
+ * the last one came becomes a jump of `dist` cells onward instead. The cell a walk
+ * ends on counts up (a new one is marked 1). Returns false without the table. */
+#define WALK_DIRS 0x003F3320u /* 0x08bf7320 */
+static bool random_walk(int w, int h, int sx, int sy, int dist, int count, uint8_t *grid)
+{
+    int dir[8][2];
+    if (!gamedata_available())
+        return false;
+    for (int k = 0; k < 8; k++)
+        for (int c = 0; c < 2; c++)
+            dir[k][c] = (int32_t)gamedata_word(WALK_DIRS + 8u * (uint32_t)k + 4u * (uint32_t)c, 0);
+    memset(grid, 0, (size_t)(w * h));
+    int placed = 1, x = sx, y = sy;
+    grid[y * w + x] = 1;
+    int walks = count * (int)(log10f((float)count) + 1.5f), back = 8;
+    for (int n = 0; n < walks && placed < count; n++) {
+        for (int steps = rnd_range(dist - 1) + 1; steps > 0; steps--) {
+            int d = rnd_range(7), dx, dy, next = d + 4;
+            if (d == back) {
+                next &= 7;
+                dx = dir[next][0] * dist;
+                dy = dir[next][1] * dist;
+                next += 4;
+            } else {
+                dx = dir[d][0];
+                dy = dir[d][1];
+            }
+            x = (x + dx + w) % w;
+            y = (y + dy + h) % h;
+            back = next & 7;
+        }
+        uint8_t *c = &grid[y * w + x];
+        if (*c == 0) {
+            placed++;
+            *c = 1;
+        } else if (*c != 0xFF) {
+            (*c)++;
+        }
+    }
+    return true;
+}
+
+/* CStageGenerator's scenery, for maps whose block 0 byte 0x1F is 0 (FUN_08aa53cc,
+ * after FUN_08aa5014). FUN_08aa5014 builds a shadow map (CastShadow, then
+ * GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion) that nothing here
+ * uses, but its smoothing draws random numbers, so the same passes run on a blank
+ * map to keep the sequence. Then a random walk on a (cells x 2) square grid from its
+ * middle, block 9 (file 0xE0) bytes 0 and 1 the distance and count; every marked
+ * cell (row by row) gets ((random % 3) + 1) << 4 | (random & 15) (FUN_08aacebc): the
+ * model, nature00..02, and a turn of 2 pi - turn x pi / 8 about the vertical. The
+ * stage model's set-up (FUN_08aad64c) stands each at its cell's middle on the ground
+ * (FUN_08926d04). The other painter's maps (byte 0x1F = 1) place pieces instead
+ * (FUN_08aa77f8, not ported). */
+static void place_props(Terrain *t, const uint8_t *p)
+{
+    const uint8_t *b8 = p + 0xD0, *b9 = p + 0xE0;
+    int n = t->size;
+    if (b8[3]) {
+        uint8_t *blank = SDL_calloc(2, (size_t)(n * n));
+        if (!blank)
+            return;
+        pass_smoothing(n, n, b8[3], blank + n * n, blank);
+        SDL_free(blank);
+    }
+    int g = t->cells_x * 2, dist = b9[0], count = b9[1];
+    if (g < 1 || dist < 1 || count < 1)
+        return;
+    uint8_t *grid = SDL_malloc((size_t)(g * g));
+    if (!grid || !random_walk(g, g, g / 2, g / 2, dist, count, grid)) {
+        SDL_free(grid);
+        return;
+    }
+    int marked = 0;
+    for (int i = 0; i < g * g; i++)
+        marked += grid[i] != 0;
+    t->props = SDL_calloc((size_t)SDL_max(marked, 1), sizeof *t->props);
+    if (!t->props) {
+        SDL_free(grid);
+        return;
+    }
+    float cw = t->size_x / (float)g, ch = t->size_z / (float)g;
+    for (int y = 0; y < g; y++)
+        for (int x = 0; x < g; x++) {
+            if (!grid[y * g + x])
+                continue;
+            int type = rnd() % 3, turn = rnd() & 15;
+            TerrainProp *pr = &t->props[t->n_props++];
+            pr->model = type % 3;
+            pr->turn = turn;
+            pr->x = t->min_x + (float)x * cw + cw * 0.5f;
+            pr->z = t->min_z + (float)y * ch + ch * 0.5f;
+        }
+    SDL_free(grid);
+    SDL_Log("[terrain] map %02d scenery: %d pieces (walk %d x %d, distance %d, count %d)", t->map, t->n_props, g, g,
+            dist, count);
+}
+
+const TerrainProp *terrain_props(const Terrain *t, int *count)
+{
+    *count = t ? t->n_props : 0;
+    return t ? t->props : NULL;
+}
+
+/* CStageGenerator's tile painter (FUN_08aa69d0), for maps whose block 0 byte 0x1F
+ * is 0. Block 7 (file 0xC0): b7[0] picks the source (0 the heights, else the slope
+ * map of FUN_0891eb80, which the maps checked don't use and isn't ported), b7[1..3]
+ * set the bands. Over the used grid (cells + 1 points from the clip corner) the mean,
+ * low and high of the source (FUN_0891ed68, mean rounded); the middle moves from the
+ * mean towards the low (b7[2] < 0x80) or the high by (0x80 - b7[2]) / 0x7F of the way;
+ * then layer 0 up to middle - (middle - low) x (255 - b7[1]) / 255, layer 1 up to
+ * middle + (high - middle) x (255 - b7[3]) / 255, layer 2 above (FUN_08921204: the
+ * first band whose top is >= the value). Every point then gets a variant
+ * random % 5 (FUN_08924fec), after all the generator's other random numbers. */
+static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p)
+{
+    const uint8_t *b7 = p + 0xC0;
+    int n = t->size;
+    if (b7[0]) {
+        SDL_Log("[terrain] map %02d: tile bands from the slope map aren't ported", t->map);
+        return NULL;
+    }
+    const uint8_t *src = t->h;
+    int w = t->cells_x + 1, hgt = t->cells_z + 1;
+    if (t->off_x + w > n || t->off_z + hgt > n)
+        return NULL;
+    int lo = 0xFF, hi = 0, sum = 0;
+    for (int y = t->off_z; y < t->off_z + hgt; y++)
+        for (int x = t->off_x; x < t->off_x + w; x++) {
+            int v = src[y * n + x];
+            sum += v;
+            lo = SDL_min(lo, v);
+            hi = SDL_max(hi, v);
+        }
+    int mean = ((sum + w * hgt / 2) / (w * hgt)) & 0xFF, adj;
+    if (b7[2] < 0x80)
+        adj = -(((0x80 - b7[2]) * (mean - lo)) / 0x7F);
+    else
+        adj = ((b7[2] - 0x80) * (hi - mean)) / 0x7F;
+    int mid = (mean + adj) & 0xFF;
+    uint8_t band[3];
+    band[0] = (uint8_t)((int8_t)(mean + adj) - (int8_t)(((mid - lo) * (0xFF - b7[1])) / 0xFF));
+    band[1] = (uint8_t)((int8_t)(mean + adj) + (int8_t)(((hi - mid) * (0xFF - b7[3])) / 0xFF));
+    band[2] = 0xFF;
+    uint8_t *tile = SDL_calloc(1, (size_t)(n * n));
+    if (!tile)
+        return NULL;
+    for (int i = 0; i < n * n; i++)
+        for (int k = 0; k < 3; k++)
+            if (src[i] <= band[k]) {
+                tile[i] = (uint8_t)(k << 4);
+                break;
+            }
+    for (int i = 0; i < n * n; i++)
+        tile[i] |= (uint8_t)(rnd() % 5);
+    SDL_Log("[terrain] map %02d tiles: mean %d, low %d, high %d, bands %d / %d", t->map, mean, lo, hi, band[0],
+            band[1]);
+    return tile;
+}
+
+/* The cells' tiles (CLand FUN_0892783c, the blended build used when block 0 byte
+ * 0x1F is 0). For each cell, its four corners' layers (3 and up count as 0) and the
+ * last variant seen for each: pass 0 gets layer 0's tile when a corner has it; then
+ * layers 1 and 2 in turn while fewer than four corners are counted: a layer on all
+ * four corners replaces pass 0; otherwise it goes on its own pass, blended by the
+ * corners' alpha (255 on a corner of that layer, else 0; 0 all along the field's
+ * edge), with tile (0, 0) in pass 0 when nothing is under it yet. */
+static void build_passes(Terrain *t)
+{
+    int n = t->size, cx = t->cells_x, cz = t->cells_z;
+    t->pass = SDL_malloc(sizeof *t->pass * (size_t)(cx * cz));
+    t->corner_alpha = SDL_calloc((size_t)(cx * cz), sizeof *t->corner_alpha);
+    if (!t->pass || !t->corner_alpha)
+        return;
+    static const int k_corner[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+    for (int z = 0; z < cz; z++)
+        for (int x = 0; x < cx; x++) {
+            int cell = z * cx + x, count[3] = {0, 0, 0}, var[3] = {0, 0, 0};
+            int8_t *ps = t->pass[cell];
+            ps[0] = ps[1] = ps[2] = -1;
+            for (int k = 0; k < 4; k++) {
+                int px = x + k_corner[k][0], pz = z + k_corner[k][1];
+                uint8_t b = t->tile[(t->off_z + pz) * n + t->off_x + px];
+                int layer = b >> 4, v = b & 15;
+                count[layer < 3 ? layer : 0]++;
+                if (v < 5 && layer < 3)
+                    var[layer] = v;
+                for (int L = 1; L < 3; L++) { /* FUN_08b85f58: the blend meshes' alpha */
+                    bool edge = px == 0 || pz == 0 || px == cx || pz == cz;
+                    t->corner_alpha[cell][L - 1][k] = !edge && layer == L ? 0xFF : 0;
+                }
+            }
+            if (count[0] > 0)
+                ps[0] = (int8_t)var[0];
+            int seen = count[0];
+            for (int L = 1; L < 3 && seen < 4; L++) {
+                if (count[L]) {
+                    if (count[L] == 4) {
+                        ps[0] = (int8_t)(L * 5 + var[L]);
+                    } else {
+                        ps[L] = (int8_t)(L * 5 + var[L]);
+                        if (seen == 0)
+                            ps[0] = 0;
+                    }
+                }
+                seen += count[L];
+            }
+        }
 }
 
 static float cell_h(const Terrain *t, int u, int v)
@@ -593,6 +835,24 @@ static void build_mesh(Terrain *t)
                 o->z = t->min_z + (float)(row + k) * dz;
                 o->y = cell_h(t, u, v);
             }
+    if (!t->tile)
+        return;
+    /* The tiled ground: each cell's four corners (as a strip: 0,0 1,0 0,1 1,1), one
+     * tile per cell, as the game's grid mesh maps them. */
+    build_passes(t);
+    t->cell_verts = heap_alloc(&g_default_heap, (uint32_t)(sizeof(TVertex) * 4u * (size_t)(t->cells_x * t->cells_z)),
+                               16, "land", 0);
+    if (!t->cell_verts || !t->pass)
+        return;
+    for (int z = 0; z < t->cells_z; z++)
+        for (int x = 0; x < t->cells_x; x++)
+            for (int k = 0; k < 4; k++) {
+                const TVertex *g = &t->verts[(z * w + x + k % 2) * 2 + k / 2];
+                TVertex *o = &t->cell_verts[(z * t->cells_x + x) * 4 + k];
+                *o = *g;
+                o->u = (float)(k % 2);
+                o->v = (float)(k / 2);
+            }
 }
 
 Terrain *terrain_load(int map)
@@ -624,6 +884,15 @@ Terrain *terrain_load(int map)
     build_mesh(t);
     SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
     t->tex = picture_load(path);
+    if (t->tile && t->cell_verts) {
+        static const char k_layer[3] = {'a', 'b', 'c'};
+        for (int L = 0; L < 3; L++)
+            for (int v = 0; v < 5; v++) {
+                SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_%c%02d.gim", map, map, k_layer[L], v);
+                t->tiles[L][v] = picture_load(path);
+            }
+        SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
+    }
     SDL_Log("[terrain] map %02d: %dx%d grid (%dx%d cells), %.0fx%.0f units, height %.0f, texture %s", map, t->size,
             t->size, t->cells_x, t->cells_z, t->size_x, t->size_z, t->height, t->tex ? path : "none");
     SDL_Log("[terrain] map %02d: gravity %.1f", map, terrain_gravity(map, 117.6f));
@@ -663,6 +932,16 @@ void terrain_free(Terrain *t)
         return;
     if (t->tex)
         picture_release(t->tex);
+    for (int L = 0; L < 3; L++)
+        for (int v = 0; v < 5; v++)
+            if (t->tiles[L][v])
+                picture_release(t->tiles[L][v]);
+    if (t->cell_verts)
+        heap_free(&g_default_heap, t->cell_verts);
+    SDL_free(t->tile);
+    SDL_free(t->props);
+    SDL_free(t->pass);
+    SDL_free(t->corner_alpha);
     SDL_free(t->h);
     if (t->verts)
         heap_free(&g_default_heap, t->verts);
@@ -690,10 +969,65 @@ float terrain_height(const Terrain *t, float x, float z)
     return (h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b;
 }
 
+/* CLand's draw (FUN_08927090): pass 0 cell by cell in its tile, then the two blend
+ * passes over it with the corners' alpha. The game groups the cells by tile; the
+ * order inside a pass doesn't change the picture. */
+static void draw_tiled(const Terrain *t)
+{
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexWrap(0, 0);
+    sceGuTexScale(1.0f, 1.0f);
+    sceGuTexOffset(0.0f, 0.0f);
+    sceGuTexFunc(0, 1);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    int cells = t->cells_x * t->cells_z;
+    for (int pass = 0; pass < 3; pass++) {
+        if (pass == 1) {
+            sceGuEnable(GU_BLEND);
+            sceGuBlendFunc(0, 2, 3, 0, 0); /* add, source alpha, 1 - source alpha */
+            sceGuDepthMask(1); /* the overlays don't write depth (same surface, GEQUAL passes) */
+        }
+        const Picture *bound = NULL;
+        for (int c = 0; c < cells; c++) {
+            int tile = t->pass[c][pass];
+            if (tile < 0)
+                continue;
+            const Picture *pic = t->tiles[tile / 5][tile % 5];
+            if (!pic)
+                pic = t->tiles[tile / 5][0] ? t->tiles[tile / 5][0] : t->tex;
+            if (!pic)
+                continue;
+            if (pic != bound) {
+                picture_bind(pic);
+                bound = pic;
+            }
+            TVertex *v = &t->cell_verts[c * 4];
+            if (pass > 0) {
+                TVertex *o = sceGuGetMemory(4 * (int)sizeof *o);
+                if (!o)
+                    continue;
+                for (int k = 0; k < 4; k++) {
+                    o[k] = v[k];
+                    o[k].color = (v[k].color & 0x00FFFFFFu) | (uint32_t)t->corner_alpha[c][pass - 1][k] << 24;
+                }
+                v = o;
+            }
+            sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, 4, NULL, v);
+        }
+    }
+    sceGuDepthMask(0);
+}
+
 void terrain_draw(const Terrain *t)
 {
     if (!t || !t->verts)
         return;
+    if (t->tile && t->cell_verts && t->pass) {
+        draw_tiled(t);
+        return;
+    }
     if (t->tex) {
         sceGuEnable(GU_TEXTURE_2D);
         picture_bind(t->tex);

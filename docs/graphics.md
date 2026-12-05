@@ -91,13 +91,28 @@ near-plane clipping), points, lines, triangles, strips, fans, sprites, flat and
 Gouraud shading, perspective-correct texturing, 565/5551/4444/8888 and CLUT4/8/16/32
 textures, swizzling, nearest/bilinear filtering, repeat/clamp, texture functions,
 alpha/stencil/depth tests, stencil ops, blending, pixel masks, clear mode, block
-transfers, signal/finish callbacks.
+transfers, signal/finish callbacks, and fog: per transformed vertex,
+(view z + FOG1) x FOG2 clamped to 0..1 (1 is clear, as `sceGuFog` writes FOG1 = far
+and FOG2 = 1 / (far - near)), interpolated across the primitive and mixed with the fog
+colour after texturing (the battle's stage fog uses it).
 
-Not yet (each logs once when met): lighting, fog, skinning and morphing, Bezier and
+Not yet (each logs once when met): lighting, skinning and morphing, Bezier and
 spline patches, DXT textures, mipmaps beyond level 0, color test, logic ops,
 dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.
+
+## Pictures (`picture.c`)
+
+`picture_load` keeps every picture for the rest of the session: the screens keep their
+own pointers (static caches), so nothing is evicted. The cache has 2304 slots (the disc
+has 2177 `.gim` files). It used to have 256, and a long session (menus, then a battle)
+filled them: the battle clock's digits, the radar numbers and the battle menu's bars
+then failed to load every frame (`[picture] can't load ... (cache full)`). A failure
+is now logged once per name. Every picture held costs heap; the game itself frees a
+screen's pictures when it leaves (not ported), so a very long session could still run
+the 18 MiB default heap low (**not seen yet**). Test: `scene_files` loads all 275
+ground tiles at once.
 
 ## Performance
 

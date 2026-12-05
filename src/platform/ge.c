@@ -8,7 +8,10 @@
  * repeat/clamp, the five texture functions, alpha/stencil/depth tests, stencil
  * operations, blending, pixel masks, clear mode, and block transfers.
  *
- * Not yet: lighting, fog, skinning and morphing (the first position is used), Bezier
+ * Fog: per vertex from the view-space depth, (z + FOG1) x FOG2 clamped to 0..1 (1
+ * is clear), interpolated across the primitive and mixed with FC after texturing.
+ *
+ * Not yet: lighting, skinning and morphing (the first position is used), Bezier
  * and spline patches, DXT textures, mipmaps (level 0 only), color test, logic ops,
  * dithering, texture projection/environment mapping. Each logs once when met. */
 #include "ge.h"
@@ -79,7 +82,7 @@ enum {
     CMD_CBP = 0xB0, CMD_CBPH = 0xB1, CMD_TRXSBP = 0xB2, CMD_TRXSBW = 0xB3, CMD_TRXDBP = 0xB4,
     CMD_TRXDBW = 0xB5, CMD_TSIZE0 = 0xB8, CMD_TMAP = 0xC0, CMD_TMODE = 0xC2, CMD_TPF = 0xC3,
     CMD_CLOAD = 0xC4, CMD_CLUT = 0xC5, CMD_TFLT = 0xC6, CMD_TWRAP = 0xC7, CMD_TFUNC = 0xC9,
-    CMD_TEC = 0xCA, CMD_FPF = 0xD2, CMD_CMODE = 0xD3, CMD_SCISSOR1 = 0xD4, CMD_SCISSOR2 = 0xD5,
+    CMD_TEC = 0xCA, CMD_FOG1 = 0xCD, CMD_FOG2 = 0xCE, CMD_FC = 0xCF, CMD_FPF = 0xD2, CMD_CMODE = 0xD3, CMD_SCISSOR1 = 0xD4, CMD_SCISSOR2 = 0xD5,
     CMD_MINZ = 0xD6, CMD_MAXZ = 0xD7, CMD_ATST = 0xDB, CMD_STST = 0xDC, CMD_SOP = 0xDD,
     CMD_ZTST = 0xDE, CMD_ALPHA = 0xDF, CMD_SFIX = 0xE0, CMD_DFIX = 0xE1, CMD_ZMSK = 0xE7,
     CMD_PMSKC = 0xE8, CMD_PMSKA = 0xE9, CMD_TRXKICK = 0xEA, CMD_TRXSPOS = 0xEB, CMD_TRXDPOS = 0xEC,
@@ -349,6 +352,7 @@ typedef struct Vtx {
     float x, y, z, w;   /* screen x/y (pixels in the draw buffer), depth, clip w */
     float u, v;         /* texel units for through mode, normalised otherwise */
     float c[4];         /* r g b a, 0..255 */
+    float fog;          /* 1 = no fog, 0 = all fog colour */
 } Vtx;
 
 typedef struct VFmt {
@@ -440,6 +444,7 @@ static void decode_vertex(const VFmt *f, const uint8_t *p, Vtx *v, Clip *clip)
     }
     for (int i = 0; i < 4; i++)
         v->c[i] = (float)((col >> (i * 8)) & 255);
+    v->fog = 1.0f;
     float pos[3];
     for (int i = 0; i < 3; i++)
         pos[i] = comp(p + f->pos_off, f->pos, i, !f->through, true);
@@ -453,6 +458,10 @@ static void decode_vertex(const VFmt *f, const uint8_t *p, Vtx *v, Clip *clip)
     float wp[3], vp[3];
     mul43(g_ge.world, pos, wp);
     mul43(g_ge.view, wp, vp);
+    if (g_ge.reg[CMD_FGE] & 1) {
+        float f = (vp[2] + f24(arg(CMD_FOG1))) * f24(arg(CMD_FOG2));
+        v->fog = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    }
     const float *m = g_ge.proj;
     clip->x = m[0] * vp[0] + m[4] * vp[1] + m[8] * vp[2] + m[12];
     clip->y = m[1] * vp[0] + m[5] * vp[1] + m[9] * vp[2] + m[13];
@@ -505,6 +514,8 @@ typedef struct Target {
     int sf, df, op;
     uint32_t sfix, dfix;
     uint32_t keep;          /* bits a write keeps (pixel masks, stencil) */
+    bool fog;               /* fog on a transformed primitive */
+    uint32_t fog_color;
 } Target;
 
 static bool compare(int func, uint32_t a, uint32_t b)
@@ -670,7 +681,21 @@ static void stencil_op(const Target *t, int x, int y, int op)
     write_fb(t, x, y, (dst & 0xFFFFFF) | n << 24, 0x00FFFFFF);
 }
 
-static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, bool magnify)
+static inline uint32_t fog_mix(const Target *t, uint32_t c, float f)
+{
+    if (f >= 1.0f)
+        return c;
+    int k = (int)(f * 256.0f + 0.5f);
+    uint32_t out = c & 0xFF000000u;
+    for (int ch = 0; ch < 24; ch += 8) {
+        int a = (c >> ch) & 255, b = (t->fog_color >> ch) & 255;
+        out |= (uint32_t)((a * k + b * (256 - k)) >> 8) << ch;
+    }
+    return out;
+}
+
+static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, bool magnify,
+                        float fog)
 {
     if (x < t->bx0 || x > t->bx1 || y < t->by0 || y > t->by1)
         return;
@@ -686,6 +711,8 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
     }
     if (t->tex)
         color = tex_function(t, color, sample(&t->tx, u, v, magnify));
+    if (t->fog)
+        color = fog_mix(t, color, fog);
     if (t->ate && !compare(t->at_func, (color >> 24) & t->at_mask, t->at_ref & t->at_mask))
         return;
     if (t->ste_test) {
@@ -785,6 +812,8 @@ static bool target(Target *t, bool through)
     t->sfix = arg(CMD_SFIX);
     t->dfix = arg(CMD_DFIX);
     t->blend_std = t->sf == 2 && t->df == 3 && t->op == 0;
+    t->fog = (g_ge.reg[CMD_FGE] & 1) && !through && !t->clear;
+    t->fog_color = arg(CMD_FC);
     t->keep = arg(CMD_PMSKC) | (g_ge.reg[CMD_PMSKA] & 255) << 24;
     if (t->ste)
         t->keep |= 0xFF000000u; /* alpha holds the stencil, already written */
@@ -857,7 +886,7 @@ static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
     for (int y = ys; y <= ye; y++) {
         float v = va + (y + 0.5f - ya) * dv;
         for (int x = xs; x <= xe; x++)
-            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, mag);
+            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, mag, b->fog);
     }
 }
 
@@ -1013,7 +1042,8 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
                 u = (w0 * uv[0][0] * iw[0] + w1 * uv[1][0] * iw[1] + w2 * uv[2][0] * iw[2]) / q;
                 v = (w0 * uv[0][1] * iw[0] + w1 * uv[1][1] * iw[1] + w2 * uv[2][1] * iw[2]) / q;
             }
-            plot(t, x, y, z, color, u, v, true);
+            float fog = t->fog ? w0 * v0->fog + w1 * v1->fog + w2 * v2->fog : 1.0f;
+            plot(t, x, y, z, color, u, v, true, fog);
         }
     }
 }
@@ -1077,7 +1107,7 @@ static void draw_line(const Target *t, const Vtx *a, const Vtx *b)
         for (int k = 0; k < 4; k++)
             c[k] = a->c[k] + (b->c[k] - a->c[k]) * s;
         plot(t, (int)floorf(a->x + dx * s), (int)floorf(a->y + dy * s), a->z + (b->z - a->z) * s,
-             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, true);
+             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, true, a->fog + (b->fog - a->fog) * s);
     }
 }
 
@@ -1092,6 +1122,7 @@ static void lerp_vertex(const Vtx *a, const Clip *ca, const Vtx *b, const Clip *
     o->v = a->v + (b->v - a->v) * s;
     for (int i = 0; i < 4; i++)
         o->c[i] = a->c[i] + (b->c[i] - a->c[i]) * s;
+    o->fog = a->fog + (b->fog - a->fog) * s;
 }
 
 /* A transformed triangle: clip against z > -w, then project and fan out. */
@@ -1146,8 +1177,6 @@ static void do_prim(uint32_t data)
         unsupported("vertex morphing (first set used)");
     if ((g_ge.reg[CMD_LTE] & 1) && !f.through)
         unsupported("lighting");
-    if (g_ge.reg[CMD_FGE] & 1)
-        unsupported("fog");
     if (g_ge.reg[CMD_LOE] & 1)
         unsupported("logic ops");
     if (g_ge.reg[CMD_CTE] & 1)
@@ -1180,7 +1209,7 @@ static void do_prim(uint32_t data)
                 if (c.w <= 1e-6f) break;
                 project(&v, &c);
             }
-            RASTER(plot(&t, (int)floorf(v.x), (int)floorf(v.y), v.z, pack(v.c), v.u, v.v, true));
+            RASTER(plot(&t, (int)floorf(v.x), (int)floorf(v.y), v.z, pack(v.c), v.u, v.v, true, v.fog));
             break;
         case 1: case 2: /* lines, line strip */
             if (!f.through) {
