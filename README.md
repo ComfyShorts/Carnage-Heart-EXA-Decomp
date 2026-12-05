@@ -1,8 +1,5 @@
 
-# <p align="center">Carnage Heart EXA Decomp</p>
-
-<p align="center"><img width="1450" height="688" alt="carnage_heart_exa" src="https://github.com/user-attachments/assets/cb6cfb72-6097-4707-873c-1fc95891c659" /></p>
-
+# <p align="center"><img width="1450" height="688" alt="carnage_heart_exa" src="https://github.com/user-attachments/assets/cb6cfb72-6097-4707-873c-1fc95891c659" /></p>
 
 This is a work-in-progress non-matching decompilation of Carnage Heart EXA (Sony PSP [NPUH10188]) into a native application for Windows, built from your own copy of the game. You need your own dump; nothing from
 `iso/` or `orig/` is committed.
