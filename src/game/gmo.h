@@ -35,6 +35,9 @@ int gmo_material_count(const Gmo *g);
 int gmo_material_file(const Gmo *g, int material);
 void gmo_set_material_hidden(Gmo *g, int material, bool hidden);
 bool gmo_material_hidden(const Gmo *g, int material);
+/* A material's colour (ABGR; FUN_08b091e8 sets layer 0x85's, else 0x82's). */
+void gmo_set_material_color(Gmo *g, int material, uint32_t abgr);
+uint32_t gmo_material_color(const Gmo *g, int material);
 /* The model's embedded image files (its 0x0A chunks), in file order. */
 int gmo_picture_count(const Gmo *g);
 Picture *gmo_picture(const Gmo *g, int i);
