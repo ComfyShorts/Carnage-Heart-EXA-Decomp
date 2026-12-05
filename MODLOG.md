@@ -2,6 +2,43 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Chip labels and the chip help line in Edit Chips
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Every chip face now has the game's small labels under or beside the main
+    picture: Shoot Reticle "W1 10", Start Reticle "ON" over "W1", Special Move's
+    number, counter names, distances, times, percentages and their units, Counter
+    Input's source pictures, and so on (`face_extra` in `src/game/oke_soft.c`).
+  - The help line describes the chip under the cursor from its settings, as the game
+    does: "Fire 10 shot(s) of Weapon 1 in Normal Mode." (new `src/game/chip_help.c`).
+    A chip with an error shows the error in red on the help line. The parameter menu
+    shows the edited chip's sentence, and the red warning on Processing Mode for an
+    endless Move / Rotate.
+  - The port's stand-in status box under the mini-map ("(5, 7) Shoot Reticle") is
+    removed: the game shows the chip and its error on the help line instead. Its
+    mod-features page is deleted. The zoom's Fit area keeps the same size.
+- **Why:** the owner's Edit Chips shots against PPSSPP (chip grid, and a chip clicked).
+- **Real or guess or not tested:**
+  - Real: the face routines (table `0x08C1F150`, `FUN_08a10730`..`FUN_08a1328c`) and
+    their helpers (`FUN_08a0d2d8`..`FUN_08a10254`); `MakePgChipHelp` `FUN_08a96f9c` and
+    its caller `FUN_08a95424`; three arguments the export dropped were read from the
+    machine code (the comparison byte for types 0x1A, 0x1C, 0x2E).
+  - Checked: Shoot Reticle's sentence equals the PPSSPP shot word for word (test);
+    cloud screenshots of Edit Chips and the parameter menu; a sheet of all chip faces;
+    `chexa-chip-face-test` (ten new face checks, help sentences for every type); ctest.
+  - Not checked on screen: a counter operation's sentence with its arrow (Shift-JIS)
+    character; the faces of chips not in the test save against PPSSPP.
+  - Not tested: real Windows.
+- **How to test:** OKE Configuration > a card > Software > Edit Chips; move the cursor
+  over chips and read the help line; circle on a chip and read it again.
+- **Docs updated:** `docs/screens.md` (The chip areas, Edit Chips), `docs/DESIGN.md`
+  (zoom), `docs/mod-features/` (status box page removed), `README.md`.
+- **Known gaps:** the scan range and angle pictures (sector / rectangle fans and the
+  direction / elevation dials) aren't drawn; the parameter windows' button guides
+  stay where the port had them.
+
 ## 2026-12-05: System Menu: Sound Levels, Load Game, Backlight removed
 
 - **Date:** 2026-12-05

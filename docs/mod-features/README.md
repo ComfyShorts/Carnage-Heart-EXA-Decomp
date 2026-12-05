@@ -13,7 +13,6 @@ use yours.
 | Feature | How to use it | Page |
 |---|---|---|
 | Chip grid zoom (100 / 75 / 50 / 33 % / Fit) | **SELECT** in Software Setup's grid: Right Shift, or the pad's Back / View (8BitDo: Select) | [chip-grid-zoom.md](chip-grid-zoom.md) |
-| Chip grid status box (cell, chip name, error, zoom level) | Shows by itself in Software Setup | [chip-grid-status-box.md](chip-grid-status-box.md) |
 | Button hints for a manual OKE in battle | Start the game with `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
