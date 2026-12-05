@@ -221,6 +221,7 @@ typedef struct UiAsk {
     float pulse_t;
 } UiAsk;
 
+/* `no` NULL: one button (a notice). A question of several lines grows the box. */
 void ui_ask_open(UiAsk *a, const char *question, const char *yes, const char *no, int cursor);
 /* Returns 1 for yes, 0 for no (circle on No or cross), -1 while undecided. */
 int ui_ask_update(UiAsk *a, float dt);

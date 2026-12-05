@@ -70,4 +70,7 @@ bool battle_pause_holds(void); /* either pause flag: no battle steps */
 bool battle_pause_menu_open(void);
 void battle_pause_draw(void);  /* over the HUD */
 
+/* CBattleDisplayString's "Yes" / "No" (0x34 / 0x35), for the battle's other questions. */
+const char *battle_yes_no(bool yes);
+
 #endif

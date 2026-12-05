@@ -12,6 +12,7 @@
  *
  *   chexa-battle-camera-test [-v] */
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -329,6 +330,63 @@ static void test_rc(void)
           "pull back: the eye moves 5 back along the line of sight (eye z %.2f)", eye[2]);
 }
 
+
+/* The replay camera (CReplayCamera): each frame type films its OKE from where its
+ * code puts the eye; the frame's end and circle hand over to Active's cuts. */
+static uint32_t frame_word(int type, int p0, int p1, int p2, int len, int row)
+{
+    return 0x80000000u | ((uint32_t)row << 25) | ((uint32_t)len << 16) | (uint32_t)type | ((uint32_t)p0 << 4) |
+           ((uint32_t)p1 << 8) | ((uint32_t)p2 << 12);
+}
+
+static void test_replay(void)
+{
+    BattleCamWorld w;
+    memset(&w, 0, sizeof w);
+    w.ground = flat;
+    put(&w, 0, 0, 0.0f, 0.0f, 0.0f);
+    put(&w, 1, 1, 0.0f, -80.0f, 180.0f);
+    for (int i = 0; i < 2; i++)
+        memcpy(w.oke[i].aim, w.oke[i].fwd, sizeof w.oke[i].aim);
+    w.replay = true;
+    w.second = 1;
+    for (int type = 0; type < 5; type++) {
+        BattleCamera c;
+        battle_camera_reset(&c, 7);
+        w.frame = frame_word(type, 0, 0, 0, 5, 0);
+        w.frame_start = 1;
+        run(&c, &w, BCAM_ACTIVE, 30);
+        float eye[3], at[3], up[3];
+        battle_camera_view(&c, eye, at, up);
+        bool finite = isfinite(eye[0]) && isfinite(eye[1]) && isfinite(eye[2]);
+        CHECK(finite && c.rp.word == w.frame && !c.rp.active, "replay type %d: plays the frame", type);
+        CHECK(eye[1] > -0.5f, "replay type %d: the eye stays over the ground (%.2f)", type, eye[1]);
+        float d = dist3(eye, w.oke[0].pos);
+        CHECK(d > 5.0f && d < 400.0f, "replay type %d: the OKE in range (%.1f)", type, d);
+        if (verbose)
+            printf("type %d: eye %.1f %.1f %.1f\n", type, eye[0], eye[1], eye[2]);
+    }
+    /* Circle OKE, distance 0: closes in from 100 at 20 a second, not under the body's 12 */
+    BattleCamera c;
+    battle_camera_reset(&c, 7);
+    w.frame = frame_word(0, 2, 0, 2, 10, 0);
+    run(&c, &w, BCAM_ACTIVE, 31);
+    CHECK(fabsf(c.rp.dist - 80.0f) < 0.5f, "replay Circle OKE: 20 closer after a second (%.2f)", c.rp.dist);
+    run(&c, &w, BCAM_ACTIVE, 150);
+    CHECK(fabsf(c.rp.dist - 12.0f) < 0.01f, "replay Circle OKE: held at the body's distance (%.2f)", c.rp.dist);
+    /* no frame: an Active cut of 3 s */
+    w.frame = 0;
+    w.second = 20;
+    run(&c, &w, BCAM_ACTIVE, 1);
+    CHECK(c.rp.active && c.shot_left > 2.5f, "replay: a second without a frame runs a cut (%.2f s)", c.shot_left);
+    /* past the record's end the view holds */
+    w.past_end = true;
+    float e0[3];
+    memcpy(e0, c.eye, sizeof e0);
+    run(&c, &w, BCAM_ACTIVE, 10);
+    CHECK(dist3(e0, c.eye) < 1e-6f, "replay: past the end the view holds");
+}
+
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)
@@ -339,6 +397,7 @@ int main(int argc, char **argv)
     test_manual();
     test_active();
     test_rc();
+    test_replay();
     printf(failures ? "FAILED\n" : "OK\n");
     return failures ? 1 : 0;
 }

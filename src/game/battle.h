@@ -48,6 +48,19 @@ int battle_radar_pick_level(int level, float d, int fixed);
 /* One main-loop step. Returns 0 when the player backs out to the title. */
 int battle_mode_update(float dt);
 
+/* The battle's stage (sky, surroundings, ground, scenery; no OKEs) seen from `eye`
+ * towards `at` in the screen rectangle (x, y, w, h), as CReplayCameraFieldView draws
+ * it (its own CCameraPerspective: 30 degrees, near 5, far 10000, the rectangle's
+ * aspect); `models` then draws into the same view (model matrix mode). For the
+ * Replay Camera editor's preview, while the battle's stage is still loaded. */
+void battle_preview_draw(const float eye[3], const float at[3], const float up[3], int x, int y, int w, int h,
+                         void (*models)(void *user), void *user);
+/* The stage's ground height at (x, z), 0 without a stage. */
+float battle_ground_height(float x, float z);
+/* The body id (COkeFile id) of an OKE record. */
+struct OkeDataBase;
+int battle_record_body(const struct OkeDataBase *rec);
+
 /* FUN_088a0438: the sky model of map 0-24 from the game's table (0x08c7a598), or NULL
  * for a map that has none (02, 04, 05, 08-14, 24); 17 and 23 use map 16's. Without the
  * EBOOT, "land/mapNN/mapNN_sky.gmo" for the maps that have their own. */

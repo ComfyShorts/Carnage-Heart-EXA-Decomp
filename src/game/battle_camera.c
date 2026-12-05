@@ -1013,6 +1013,602 @@ void battle_camera_pull_back(float eye[3], float at[3], float near)
     }
 }
 
+/* ---- the replay camera (CReplayCamera, FUN_08a4d2c0 / FUN_08a4d368) ---- */
+
+/* The yaw tables the game fills at start-up (FUN_08a50f54): a start direction by
+ * setting. */
+static const float k_dir_a[4] = {3.0f * HALF_PI, HALF_PI, 0.0f, PI}; /* 0x08c857f8 */
+static const float k_dir_b[4] = {PI, 0.0f, HALF_PI, 3.0f * HALF_PI}; /* 0x08c85808 */
+/* The game's own numbers for the frames (its data words at 0x08c25128.. and statics). */
+static const float k_circle_dist[3] = {100.0f, 25.0f, 60.0f}; /* 0x08c25174 */
+static const float k_side[3] = {0.0f, 6.0f, -6.0f};           /* 0x08c25128 */
+static const float k_track_dist[2] = {50.0f, 80.0f};          /* 0x08c25240 */
+static const float k_track_height[2] = {0.0f, 30.0f};         /* 0x08c25248 */
+static const float k_track_turn[4] = {0.0f, PI, 3.0f * HALF_PI, HALF_PI}; /* DAT_08ca4970 */
+static const float k_pair_min[2] = {40.0f, 60.0f};            /* 0x08c85818 */
+static const float k_pair_pitch[2] = {1.0f, 2.0f};            /* 0x08c2527c */
+#define RP_CIRCLE_SPEED 0.43633232f /* 25 degrees a second */
+#define RP_ROUND_SPEED 0.2617994f   /* 15 degrees a second */
+#define RP_ALL_PITCH (-0.436332f)   /* DAT_08ca4988 */
+
+static void rp_cross(const float a[3], const float b[3], float o[3])
+{
+    o[0] = a[1] * b[2] - a[2] * b[1];
+    o[1] = a[2] * b[0] - a[0] * b[2];
+    o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+static void rp_norm(float v[3])
+{
+    float n = len(v);
+    if (n > 1e-6f)
+        for (int i = 0; i < 3; i++)
+            v[i] /= n;
+}
+
+static bool rp_outside(const BattleCamWorld *w, float x, float z)
+{
+    return w->outside && w->outside(w->user, x, z);
+}
+
+static const BattleCamOke *rp_oke(const BattleCamWorld *w, const BattleReplayCam *r)
+{
+    return oke(w, r->oke);
+}
+
+/* FUN_0886a7c8 + FUN_0886aa68 with FUN_08a4d908's angles: FUN_08a4d768 lifts an eye
+ * by what the near plane would sink into the ground looking at `at` (twice that), or
+ * in the map's border by at least 25. */
+static void rp_lift(const BattleCamWorld *w, const float eye[3], const float at[3], float out[3])
+{
+    float d[3];
+    sub(at, eye, d);
+    rp_norm(d);
+    /* FUN_0887e560: -atan2(y, z), not the horizontal length; held at 0 and up */
+    float r[3] = {-atan2f(d[1], d[2]), atan2f(d[0], d[2]), 0.0f};
+    if (r[0] < 0.0f)
+        r[0] = 0.0f;
+    float push = ground_push(w, eye, r);
+    if (!rp_outside(w, eye[0], eye[2]))
+        push *= 2.0f;
+    else
+        push = (push < 1.0f ? 1.0f : push) * 10.0f + 15.0f;
+    out[0] = eye[0];
+    out[1] = eye[1] + push;
+    out[2] = eye[2];
+}
+
+/* FUN_08a4d5e8: the middle of a box and the distance that keeps it in the picture. */
+static float rp_fit(const float lo[3], const float hi[3], float mid[3])
+{
+    float e[3];
+    for (int i = 0; i < 3; i++) {
+        e[i] = hi[i] - lo[i];
+        mid[i] = (hi[i] + lo[i]) * 0.5f;
+    }
+    float t = tanf(BCAM_FOV_DEG * DEG * 0.5f);
+    float by_h = fabsf(e[1]) * 1.2f * 0.5f / t;
+    float by_w = len(e) * 1.2f * 0.5f / (t * BCAM_ASPECT);
+    return by_w > by_h ? by_w : by_h;
+}
+
+/* FUN_0886cac4 + FUN_08a4e688: the box round a team's standing OKEs (`which` 0 team 0,
+ * 1 team 1, 2 both), at least 50 wide and deep. Returns false with nobody standing. */
+static bool rp_team_box(const BattleCamWorld *w, int *which, float lo[3], float hi[3])
+{
+    int n[2] = {0, 0};
+    for (int i = 0; i < BCAM_OKES; i++)
+        if (alive(w, i))
+            n[w->oke[i].team ? 1 : 0]++;
+    if ((*which == 0 && n[0] == 0) || (*which == 1 && n[1] == 0))
+        *which = 2;
+    if (n[0] == 0 && n[1] == 0)
+        return false;
+    for (int k = 0; k < 3; k++) {
+        lo[k] = 1e6f;
+        hi[k] = -1e6f;
+    }
+    for (int i = 0; i < BCAM_OKES; i++) {
+        if (!alive(w, i))
+            continue;
+        int team = w->oke[i].team ? 1 : 0;
+        if ((team == 0 && *which == 1) || (team == 1 && *which == 0))
+            continue;
+        for (int k = 0; k < 3; k++) {
+            lo[k] = fminf(lo[k], w->oke[i].pos[k]);
+            hi[k] = fmaxf(hi[k], w->oke[i].pos[k]);
+        }
+    }
+    for (int k = 0; k < 3; k += 2)
+        if (hi[k] - lo[k] < 50.0f) {
+            float m = (hi[k] + lo[k]) * 0.5f;
+            lo[k] = m - 25.0f;
+            hi[k] = m + 25.0f;
+        }
+    return true;
+}
+
+/* FUN_0886ab0c (worker +0x34): the nearest standing OKE of the other team within 1024. */
+static int rp_nearest_enemy(const BattleCamWorld *w, int i)
+{
+    const BattleCamOke *o = oke(w, i);
+    int best = -1;
+    float bd = 1024.0f;
+    for (int k = 0; o && k < BCAM_OKES; k++) {
+        if (k == i || !alive(w, k) || w->oke[k].team == o->team)
+            continue;
+        float d[3];
+        sub(w->oke[k].pos, o->pos, d);
+        float l = len(d);
+        if (l < bd) {
+            bd = l;
+            best = k;
+        }
+    }
+    return best;
+}
+
+/* InitModeArround (FUN_08a4e8cc): Circle OKE. Settings: angle (start side), distance
+ * (0 closes in from 100, 1 backs off from the body's own, 2 holds 60), direction. */
+static void rp_init_circle(BattleReplayCam *r, const BattleCamWorld *w)
+{
+    const BattleCamOke *o = rp_oke(w, r);
+    r->p[0] = r->p[0] < 3 ? r->p[0] : 3;
+    r->p[1] = r->p[1] < 2 ? r->p[1] : 2;
+    r->p[2] = r->p[2] < 2 ? r->p[2] : 2;
+    if (!o)
+        return;
+    r->yaw0 = atan2f(o->fwd[0], o->fwd[2]) + k_dir_a[r->p[0]];
+    r->dist0 = r->p[1] == 1 ? o->dist : k_circle_dist[r->p[1]];
+    memset(r->rot, 0, sizeof r->rot);
+    memcpy(r->target, o->pos, sizeof r->target);
+    r->rot[0] = o->pitch;
+    r->rot[1] = r->yaw0;
+    r->dist = r->dist0;
+    r->t = 0.0f;
+    r->look_eye = false;
+}
+
+/* FUN_08a4d9c0 */
+static void rp_update_circle(BattleReplayCam *r, const BattleCamWorld *w, float dt)
+{
+    const BattleCamOke *o = rp_oke(w, r);
+    if (!o)
+        return;
+    float goal[3] = {o->pos[0], o->pos[1] + o->look, o->pos[2]};
+    r->t += dt;
+    if (r->p[2] == 0)
+        r->rot[1] = r->yaw0 - RP_CIRCLE_SPEED * r->t;
+    else if (r->p[2] == 1)
+        r->rot[1] = r->yaw0 + RP_CIRCLE_SPEED * r->t;
+    r->rot[1] = wrap(r->rot[1]);
+    if (r->p[1] == 0)
+        r->dist = r->dist0 - r->t * 20.0f;
+    else if (r->p[1] == 1)
+        r->dist = r->dist0 + r->t * 20.0f;
+    /* never under the body's own distance nor past 150 */
+    float d = r->dist, lim = d < 150.0f ? d : 150.0f, v = o->dist;
+    if (v <= lim)
+        v = d < 150.0f ? d : 150.0f;
+    r->dist = v;
+    lerp(r->target, goal, dt * 12.0f);
+}
+
+/* The facing the rear views film from: the OKE's (or its turret's), and the side
+ * vector the location setting moves along. */
+static void rp_rear_dirs(const BattleCamOke *o, bool turret, float back[3], float side[3])
+{
+    float d[3];
+    memcpy(d, turret ? o->aim : o->fwd, sizeof d);
+    rp_norm(d);
+    static const float up[3] = {0.0f, 1.0f, 0.0f};
+    rp_cross(d, up, side);
+    rp_norm(side);
+    for (int i = 0; i < 3; i++)
+        back[i] = -d[i];
+}
+
+/* The rear views' shared part (InitModeView FUN_08a4eac8 / UpdateModeView FUN_08a4fde0):
+ * the goal angles behind the OKE, raised (and brought in) while the near plane would
+ * sink into the ground, like Tracking's. */
+static void rp_rear_goal(BattleReplayCam *r, const BattleCamWorld *w, const BattleCamOke *o, float side[3],
+                         float prev_pitch)
+{
+    /* the look point, raised over the ground (and the raise kept) */
+    for (int i = 0; i < 3; i++)
+        r->look[i] = o->pos[i] + r->off[i];
+    float g = ground(w, r->look[0], r->look[2]);
+    if (r->look[1] + r->lift < g)
+        r->lift = g - r->look[1];
+    r->look[1] += r->lift;
+    float back[3];
+    rp_rear_dirs(o, r->p[1] == 1, back, side);
+    float base[3] = {o->pitch, atan2f(back[0], back[2]), 0.0f};
+    for (int i = 0; i < 3; i++)
+        r->goal_ang[i] = base[i] + r->off_ang[i];
+    r->goal_ang[1] = wrap(r->goal_ang[1]);
+    float eye[3];
+    orbit(r->look, r->goal_ang, r->dist_goal, eye);
+    if (ground_push(w, eye, r->goal_ang) <= 0.0f)
+        return;
+    if (prev_pitch < r->off_ang[0])
+        r->off_ang[0] = prev_pitch;
+    for (int i = 0; i < 3; i++)
+        r->goal_ang[i] = base[i] + r->off_ang[i];
+    orbit(r->look, r->goal_ang, r->dist_goal, eye);
+    float push = ground_push(w, eye, r->goal_ang);
+    if (push > 0.0f) {
+        eye[1] += push;
+        float v[3];
+        sub(eye, r->look, v);
+        r->off_ang[0] = pitch_of(v) - base[0];
+        for (int i = 0; i < 3; i++)
+            r->goal_ang[i] = base[i] + r->off_ang[i];
+        r->ang[0] = r->goal_ang[0];
+        r->dist_goal = len(v);
+    }
+    r->goal_ang[1] = wrap(r->goal_ang[1]);
+}
+
+static void rp_rear_place(BattleReplayCam *r, const float side[3])
+{
+    memcpy(r->rot, r->ang, sizeof r->rot);
+    memcpy(r->target, r->base, sizeof r->target);
+    orbit(r->target, r->rot, r->dist, r->eye);
+    float s = k_side[r->p[0]];
+    for (int i = 0; i < 3; i++) {
+        r->target[i] += side[i] * s;
+        r->eye[i] += side[i] * s;
+    }
+}
+
+/* InitModeView (FUN_08a4eac8): Fixed Rear. Settings: location (middle, right, left),
+ * angle (body, turret). */
+static void rp_init_rear(BattleReplayCam *r, const BattleCamWorld *w)
+{
+    r->p[0] = r->p[0] < 2 ? r->p[0] : 2;
+    r->p[1] = r->p[1] != 0;
+    const BattleCamOke *o = rp_oke(w, r);
+    if (!o)
+        return;
+    memset(r->off_ang, 0, sizeof r->off_ang);
+    r->lift = 0.0f;
+    r->dist_goal = o->dist;
+    r->off[0] = r->off[2] = 0.0f;
+    r->off[1] = o->look;
+    float side[3];
+    rp_rear_goal(r, w, o, side, r->off_ang[0]);
+    r->dist = r->dist_goal;
+    memcpy(r->base, r->look, sizeof r->base);
+    memcpy(r->ang, r->goal_ang, sizeof r->ang);
+    r->look_eye = true;
+    rp_rear_place(r, side);
+    r->t = 0.0f;
+}
+
+/* UpdateModeView (FUN_08a4fde0) */
+static void rp_update_rear(BattleReplayCam *r, const BattleCamWorld *w, float dt)
+{
+    const BattleCamOke *o = rp_oke(w, r);
+    if (!o)
+        return;
+    r->t += dt;
+    float prev = r->off_ang[0], k = dt * 12.0f;
+    r->off_ang[0] = clampf(r->off_ang[0], -HALF_PI, HALF_PI);
+    r->off_ang[1] = wrap(r->off_ang[1]);
+    float side[3];
+    rp_rear_goal(r, w, o, side, prev);
+    lerp(r->base, r->look, k);
+    float d[3] = {wrap(r->goal_ang[0] - r->ang[0]), wrap(r->goal_ang[1] - r->ang[1]), r->goal_ang[2] - r->ang[2]};
+    for (int i = 0; i < 3; i++)
+        r->ang[i] += d[i] * k;
+    /* the game's own blend: mostly the goal distance each update */
+    r->dist = r->dist_goal + (r->dist - r->dist_goal) * k;
+    r->ang[0] = wrap(r->ang[0]);
+    r->ang[1] = wrap(r->ang[1]);
+    rp_rear_place(r, side);
+}
+
+/* InitTraceMode (FUN_08a4f404): Track. Settings: height (ground, high), angle (start
+ * side), move (still, towards, away, either side) at 10 a second. */
+static void rp_init_track(BattleReplayCam *r, const BattleCamWorld *w)
+{
+    r->p[0] = r->p[0] != 0;
+    r->p[1] = r->p[1] < 3 ? r->p[1] : 3;
+    r->p[2] = r->p[2] < 4 ? r->p[2] : 4;
+    r->yaw0 = k_dir_a[r->p[1]];
+    r->dist0 = k_track_dist[r->p[0]];
+    const BattleCamOke *o = rp_oke(w, r);
+    if (!o)
+        return;
+    memcpy(r->target, o->pos, sizeof r->target);
+    memset(r->rot, 0, sizeof r->rot);
+    r->rot[1] = r->yaw0;
+    r->dist = r->dist0;
+    /* the facing, flat, as long as the distance, turned by the angle */
+    float f[3] = {o->fwd[0], 0.0f, o->fwd[2]};
+    rp_norm(f);
+    float c = cosf(r->rot[1]), s = sinf(r->rot[1]);
+    float v[3] = {(c * f[0] + s * f[2]) * r->dist, 0.0f, (-s * f[0] + c * f[2]) * r->dist};
+    float eye[3] = {r->target[0] + v[0], 0.0f, r->target[2] + v[2]};
+    eye[1] = r->p[0] == 0 ? k_track_height[0] : r->target[1] + k_track_height[1];
+    rp_lift(w, eye, r->target, r->eye);
+    memcpy(r->track_from, r->eye, sizeof r->track_from);
+    if (r->p[2] == 0) {
+        memset(r->track_dir, 0, sizeof r->track_dir);
+    } else {
+        float d[3] = {r->target[0] - r->eye[0], 0.0f, r->target[2] - r->eye[2]};
+        rp_norm(d);
+        float a = k_track_turn[r->p[2] - 1], ca = cosf(a), sa = sinf(a);
+        r->track_dir[0] = ca * d[0] + sa * d[2];
+        r->track_dir[1] = 0.0f;
+        r->track_dir[2] = -sa * d[0] + ca * d[2];
+    }
+    r->t = 0.0f;
+    r->look_eye = true;
+}
+
+/* FUN_08a4dcb4 */
+static void rp_update_track(BattleReplayCam *r, const BattleCamWorld *w, float dt)
+{
+    const BattleCamOke *o = rp_oke(w, r);
+    r->t += dt;
+    if (!o)
+        return;
+    float goal[3] = {o->pos[0], o->pos[1] + o->look, o->pos[2]};
+    float e[3];
+    for (int i = 0; i < 3; i++)
+        e[i] = r->track_from[i] + r->track_dir[i] * r->t * 10.0f;
+    rp_lift(w, e, r->target, e);
+    lerp(r->target, goal, dt * 12.0f);
+    lerp(r->eye, e, dt * 12.0f);
+}
+
+/* InitDoubleRound (FUN_08a4f830): Circle Pair, round the OKE and its nearest enemy;
+ * with none, a Circle OKE instead. Settings: height (ground, high), angle, direction. */
+static void rp_init_pair(BattleCamera *c, BattleReplayCam *r, const BattleCamWorld *w)
+{
+    r->p[0] = r->p[0] != 0;
+    r->p[1] = r->p[1] < 3 ? r->p[1] : 3;
+    r->p[2] = r->p[2] < 2 ? r->p[2] : 2;
+    const BattleCamOke *o = rp_oke(w, r);
+    r->pair = rp_nearest_enemy(w, r->oke);
+    if (!o || r->pair < 0) {
+        r->type = 0;
+        r->p[0] = r->p[1];
+        r->p[1] = (int)(rnd(c) % 3u);
+        rp_init_circle(r, w);
+        return;
+    }
+    memcpy(r->b, w->oke[r->pair].pos, sizeof r->b);
+    r->dist0 = k_pair_min[r->p[0]];
+    memcpy(r->a, o->pos, sizeof r->a);
+    float d = rp_fit(r->a, r->b, r->target);
+    r->dist = d < r->dist0 ? r->dist0 : d;
+    r->target[1] += o->look;
+    float v[3];
+    sub(r->b, r->a, v);
+    r->yaw0 = atan2f(v[0], v[2]) + k_dir_a[r->p[1]];
+    memset(r->rot, 0, sizeof r->rot);
+    r->look_eye = false;
+    r->rot[1] = r->yaw0;
+    r->t = 0.0f;
+    r->rot[0] = o->pitch * k_pair_pitch[r->p[0]];
+}
+
+/* FUN_08a50b00 */
+static void rp_update_pair(BattleReplayCam *r, const BattleCamWorld *w, float dt)
+{
+    const BattleCamOke *o = rp_oke(w, r);
+    if (!o)
+        return;
+    memcpy(r->a, o->pos, sizeof r->a);
+    if (oke(w, r->pair))
+        memcpy(r->b, w->oke[r->pair].pos, sizeof r->b);
+    float mid[3];
+    float d = rp_fit(r->a, r->b, mid);
+    if (d < r->dist0)
+        d = r->dist0;
+    mid[1] += o->look;
+    float v[3];
+    sub(r->b, r->a, v);
+    float yaw = atan2f(v[0], v[2]) + k_dir_a[r->p[1]];
+    r->t += dt;
+    if (r->p[2] == 0)
+        yaw -= RP_ROUND_SPEED * r->t;
+    else if (r->p[2] == 1)
+        yaw += RP_ROUND_SPEED * r->t;
+    r->yaw0 = wrap(yaw);
+    float k = dt * 12.0f;
+    r->dist += (d - r->dist) * k;
+    lerp(r->target, mid, k);
+    r->rot[1] = r->yaw0 + wrap(r->rot[1] - r->yaw0) * k;
+}
+
+/* InitFieldView (FUN_08a4fb50): Circle All, round a team's (or everyone's) box.
+ * Settings: target (team 0, team 1, both), start direction, direction. */
+static void rp_init_all(BattleReplayCam *r, const BattleCamWorld *w)
+{
+    r->p[0] = r->p[0] < 2 ? r->p[0] : 2;
+    r->p[1] = r->p[1] < 3 ? r->p[1] : 3;
+    r->p[2] = r->p[2] < 2 ? r->p[2] : 2;
+    float lo[3], hi[3];
+    if (!rp_team_box(w, &r->p[0], lo, hi)) {
+        memset(r->target, 0, sizeof r->target);
+        r->dist = 80.0f;
+    } else {
+        float d = rp_fit(lo, hi, r->target);
+        if (d < 40.0f)
+            d = 40.0f;
+        if (hi[1] - lo[1] > 20.0f)
+            d *= (hi[1] - lo[1] - 20.0f) / 100.0f + 1.0f;
+        r->dist = d;
+    }
+    memset(r->rot, 0, sizeof r->rot);
+    r->yaw0 = k_dir_b[r->p[1]];
+    r->rot[0] = RP_ALL_PITCH;
+    r->rot[1] = r->yaw0;
+    r->look_eye = false;
+    r->t = 0.0f;
+}
+
+/* FUN_08a4de38 */
+static void rp_update_all(BattleReplayCam *r, const BattleCamWorld *w, float dt)
+{
+    float lo[3], hi[3], mid[3];
+    float d = r->dist;
+    memcpy(mid, r->target, sizeof mid);
+    if (rp_team_box(w, &r->p[0], lo, hi)) {
+        d = rp_fit(lo, hi, mid);
+        if (d < 40.0f)
+            d = 40.0f;
+        if (hi[1] - lo[1] > 20.0f)
+            d *= (hi[1] - lo[1] - 20.0f) / 100.0f + 1.0f;
+    }
+    r->t += dt;
+    if (r->p[2] == 0)
+        r->rot[1] = r->yaw0 - RP_ROUND_SPEED * r->t;
+    else if (r->p[2] == 1)
+        r->rot[1] = r->yaw0 + RP_ROUND_SPEED * r->t;
+    r->rot[1] = wrap(r->rot[1]);
+    float k = dt * 12.0f;
+    r->dist += (d - r->dist) * k;
+    lerp(r->target, mid, k);
+}
+
+/* FUN_08a4e198: the orbit views' eye. Circle Pair on the ground puts the eye 2 over
+ * the ground (lifted clear of it) and eases it there; in the map's border it goes up
+ * at twice the body's pitch instead. */
+static void rp_orbit_view(BattleReplayCam *r, const BattleCamWorld *w, float dt, float eye[3], float rot[3])
+{
+    orbit(r->target, r->rot, r->dist, eye);
+    memcpy(rot, r->rot, 3 * sizeof(float));
+    if (r->type != 3 || r->p[0] != 0)
+        return;
+    const BattleCamOke *o = rp_oke(w, r);
+    float e[3];
+    if (!rp_outside(w, eye[0], eye[2])) {
+        eye[1] = ground(w, eye[0], eye[2]) + 2.0f;
+        rp_lift(w, eye, r->target, e);
+        if (r->t == 0.0f)
+            memcpy(r->eye, e, sizeof e);
+        else
+            lerp(r->eye, e, dt * 12.0f);
+    } else {
+        float rr[3] = {(o ? o->pitch : 0.0f) * 2.0f, r->rot[1], r->rot[2]};
+        orbit(r->target, rr, r->dist, e);
+        if (r->t == 0.0f)
+            memcpy(r->eye, e, sizeof e);
+        else
+            lerp(r->eye, e, dt * 1.2f);
+    }
+    memcpy(eye, r->eye, 3 * sizeof(float));
+    float v[3];
+    sub(eye, r->target, v);
+    rot[0] = pitch_of(v);
+    rot[1] = yaw_of(v);
+    rot[2] = 0.0f;
+}
+
+/* FUN_08a4d2c0: a new frame; its settings start it on the next update. */
+static void rp_set(BattleReplayCam *r, uint32_t word, int start)
+{
+    r->word = word;
+    r->start = start;
+    r->type = (int)(word & 0xFu);
+    r->p[0] = (int)((word >> 4) & 0xFu);
+    r->p[1] = (int)((word >> 8) & 0xFu);
+    r->p[2] = (int)((word >> 12) & 0xFu);
+    r->oke = (int)((word >> 25) & 7u);
+    r->fresh = true;
+}
+
+/* FUN_08a4d368: start or run the frame, then the eye and angles. */
+static void rp_run(BattleCamera *c, const BattleCamWorld *w, float dt)
+{
+    BattleReplayCam *r = &c->rp;
+    if (r->fresh) {
+        r->fresh = false;
+        switch (r->type) {
+        case 1: rp_init_rear(r, w); break;
+        case 2: rp_init_track(r, w); break;
+        case 3: rp_init_pair(c, r, w); break;
+        case 4: rp_init_all(r, w); break;
+        default: rp_init_circle(r, w); break;
+        }
+    } else {
+        switch (r->type) {
+        case 1: rp_update_rear(r, w, dt); break;
+        case 2: rp_update_track(r, w, dt); break;
+        case 3: rp_update_pair(r, w, dt); break;
+        case 4: rp_update_all(r, w, dt); break;
+        default: rp_update_circle(r, w, dt); break;
+        }
+    }
+    c->view_off[0] = c->view_off[1] = 0.0f;
+    if (!r->look_eye) {
+        rp_orbit_view(r, w, dt, c->eye, c->rot);
+        return;
+    }
+    /* FUN_08a4d528: from the eye at the target */
+    float v[3];
+    sub(r->eye, r->target, v);
+    memcpy(c->eye, r->eye, sizeof c->eye);
+    c->rot[0] = pitch_of(v);
+    c->rot[1] = yaw_of(v);
+    c->rot[2] = 0.0f;
+}
+
+/* FUN_0886aefc: Active in a replay. The frame covering this second plays; circle, or a
+ * second no frame covers, runs one of Active's cuts to its end first (FUN_0886c704 /
+ * FUN_0886c838). The START pause holds the view, and past the record's end the last
+ * view stays. */
+static void replay_update(BattleCamera *c, const BattleCamWorld *w, float dt)
+{
+    BattleReplayCam *r = &c->rp;
+    if (w->paused || w->past_end)
+        return;
+    if (w->pad_on && (w->pressed & B_CIRCLE)) {
+        c->shot_left = 0.0f;
+        r->active = true;
+        r->word = 0;
+        active_update(c, w, dt);
+        return;
+    }
+    for (;;) {
+        if (r->active) {
+            if (c->shot_left > 0.0f) {
+                active_update(c, w, dt);
+                return;
+            }
+            r->active = false;
+            r->word = 0;
+        }
+        if (r->word && w->second < r->start + (int)((r->word >> 16) & 0x1FFu))
+            break;
+        if (w->frame) {
+            rp_set(r, w->frame, w->frame_start);
+            break;
+        }
+        /* no frame: a cut, 3 s */
+        c->shot_left = 0.0f;
+        r->active = true;
+        r->start = w->second;
+        active_update(c, w, dt);
+        return;
+    }
+    rp_run(c, w, dt);
+}
+
+void battle_camera_replay_frame(BattleCamera *c, const BattleCamWorld *w, uint32_t word, bool restart, float dt)
+{
+    if (restart) {
+        rp_set(&c->rp, word, 0);
+        dt = 0.0f;
+    }
+    rp_run(c, w, dt);
+}
+
 /* ---- the mode ---- */
 
 void battle_camera_update(BattleCamera *c, const BattleCamWorld *w, int mode, float dt)
@@ -1033,7 +1629,9 @@ void battle_camera_update(BattleCamera *c, const BattleCamWorld *w, int mode, fl
             manual_init(c, prev == 3);
         }
     }
-    if (mode == BCAM_ACTIVE)
+    if (mode == BCAM_ACTIVE && w->replay)
+        replay_update(c, w, dt);
+    else if (mode == BCAM_ACTIVE)
         active_update(c, w, dt);
     else if (mode == BCAM_TRACKING)
         track_update(c, w, dt);

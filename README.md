@@ -50,12 +50,13 @@ Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
 Formation, the Shop, the Test Program, the Battle Arena, Matchmaking's menus, cards and settings, see `docs/matchmaking.md`; checked in cloud screenshots, not tested on Windows, its matches don't run yet) and a battle between teams of up to three robots running
 their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
 options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
-tested on Windows; the replay camera isn't ported). After a battle, triangle on the
+tested on Windows). After a battle, triangle on the
 result screen opens the Replay Menu: Start Replay plays the battle again and Save
 Replay Data keeps it as a file, which the System Menu's Replay > Play Replay plays
 later, with the game's result panels and folder wheel (checked in the cloud, not
-tested on Windows; the Replay Camera and the movie conversion aren't ported yet; a replay only plays the same on
-the port build that made it). The menu's Camera Mode works:
+tested on Windows). Replays film themselves with the game's automatic replay camera,
+and the Replay Menu's Replay Camera opens the camera editor with its preview (checked in the cloud, not tested on Windows; a replay only plays the same on
+the port build that made it). System Menu > Replay > Convert to Low / S. / H. Res. turns a saved replay into a .avi movie with sound (checked in the cloud, not tested on Windows). The menu's Camera Mode works:
 Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
 Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
 drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles, its rock pillars and boulders stand where the game's generator scatters them (also as yellow dots on the radar), the built maps (Mass Driver, Waste Disposal Site and others) get the game's floor painter's roads, panels and slope tiles and their towers, tanks and crates, and the stage's fog fades the distant hills (all checked in cloud screenshots, not tested on Windows; the rocks don't block movement or shots yet, and the desert's distant mountains are still lower than in PPSSPP). See `docs/startup.md`, `docs/graphics.md`,

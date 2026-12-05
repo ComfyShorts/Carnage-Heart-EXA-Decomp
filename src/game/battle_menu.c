@@ -38,6 +38,7 @@
 #include "picture.h"
 #include "voice.h"
 #include "replay_files.h"
+#include "replay_movie.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
 
@@ -278,6 +279,7 @@ static struct {
     UiPopup load_popup;
     UiPopup replay_popup;
     bool replay_files;      /* Load Replay Data is open (mode 0x12, CReplayFileWnd +0x84) */
+    int movie_quality;      /* the Replay popup's Convert row (MOVIE_LOW..), -1 Play Replay */
     bool replay_loaded;     /* ... and read a replay: battle_menu_update returns 3 once */
     SaveFiles files;
     char save_msg[64];
@@ -621,6 +623,14 @@ bool battle_menu_field(int menu, int key)
 const BattleSetup *battle_menu_setup(void)
 {
     return &g.setup;
+}
+
+/* The movie conversion's closing message (0x80 + status) over the System Menu. Where
+ * the game shows it isn't traced. */
+void battle_menu_movie_message(int status)
+{
+    replay_files_notice(replay_movie_string(0x80 + status));
+    g.replay_files = true;
 }
 
 void battle_menu_resume(void)
@@ -995,8 +1005,8 @@ static void open_load_kind(void)
  * Play Replay and the three movie conversions (design strings 0xD5-0xD8, help 0xD9 +
  * row). Play Replay opens Load Replay Data (mode 0x12, CReplayFileWnd); a replay it
  * reads plays at once (battle_menu_update returns 3) and the System Menu comes back
- * after it. The conversions (Convert to Low / S. / H. Res., a .avi movie of the
- * replay) aren't ported. */
+ * after it. The conversions (Convert to Low / S. / H. Res.) open the same list, then
+ * the replay plays into a .avi movie (replay_movie.c). */
 static void open_replay_popup(void)
 {
     ui_popup_init(&g.replay_popup, 0x8C, g.sys.cursor * 0x13 + 0x1A, 0x80);
@@ -1008,13 +1018,14 @@ static void open_replay_popup(void)
 static int update_replay_popup(void)
 {
     int r = ui_popup_update(&g.replay_popup);
-    if (r == 0) {
+    if (r >= 0) {
         sound_se(SE_DECIDE, 1.0f);
-        replay_files_open(false);
+        g.movie_quality = r - 1;
+        if (r == 0)
+            replay_files_open(false);
+        else
+            replay_files_open_convert();
         g.replay_files = true;
-    } else if (r > 0) {
-        sound_se(SE_ERROR, 1.0f);
-        SDL_Log("[battle-menu] Replay: \"%s\" (a movie of the replay) isn't ported", design_string(0xD5 + r, 1));
     } else if (r == -2) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
@@ -1704,8 +1715,11 @@ int battle_menu_update(float dt)
             return 1;
         g.replay_files = false;
         menu_title_reset(); /* the screen had its own band (FUN_0895ef54 with 1 clears) */
-        if (r == REPLAY_FILES_LOADED && replay_files_loaded())
+        if (r == REPLAY_FILES_LOADED && replay_files_loaded()) {
+            replay_movie_choose(g.movie_quality, replay_files_hide_hud());
+            g.movie_quality = -1;
             return 3;
+        }
         return 1;
     }
     if (g.picking) {
@@ -2614,7 +2628,7 @@ void battle_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    if (g.replay_files) { /* Load Replay Data, alone on the background (owner's shot) */
+    if (g.replay_files && !replay_files_notice_open()) { /* Load Replay Data, alone on the background (owner's shot) */
         replay_files_draw();
         return;
     }
@@ -2637,5 +2651,7 @@ void battle_menu_draw(void)
         save_files_draw(&g.files);
     else if (top() != SCR_SCENE) /* the scene draws its own guide */
         ui_help_draw(help_text());
+    if (g.replay_files) /* a movie conversion's closing message */
+        replay_files_draw();
     sceGuEnable(GU_TEXTURE_2D);
 }

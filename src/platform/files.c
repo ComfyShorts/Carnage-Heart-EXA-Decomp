@@ -258,6 +258,12 @@ static void fill_stat(const struct stat *st, bool writable, SceIoStat *out)
     to_psp_time(st->st_mtime, &out->sce_mtime);
 }
 
+bool psp_io_host_path(const char *psp, char *out, size_t cap)
+{
+    int32_t err = 0;
+    return resolve(psp, out, cap, &err) != NULL;
+}
+
 /* ---- synchronous operations (callers hold the lock) ---- */
 
 static SceUID do_open(const char *file, int flags, SceMode mode, bool keep_failed)

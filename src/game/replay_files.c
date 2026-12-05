@@ -1,5 +1,6 @@
 /* The Save / Load Replay Data screen: see replay_files.h. */
 #include "replay_files.h"
+#include "replay_camera_edit.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,7 @@
 #include "picture.h"
 #include "psp_shim.h"
 #include "replay_folders.h"
+#include "replay_movie.h"
 #include "savedata.h"
 #include "sound.h"
 #include "team_card.h"
@@ -81,6 +83,8 @@ enum {
     AFTER_FOLDERS,   /* back to Select Replay Folder, listed again */
     AFTER_NEW_FOLDER, /* Yes: make the folder Select Replay Folder chose */
     AFTER_CANCEL,    /* Yes: the screen closes; No: back to Select Replay Folder */
+    AFTER_DISPLAY,   /* converting: Display Mode? (0x7E), then the notice */
+    AFTER_LOADED,    /* converting: the notice (0x7F) read, the replay plays */
 };
 
 enum { WORK_CREATE, WORK_SAVE, WORK_LOAD, WORK_DELETE, WORK_NEW_FOLDER };
@@ -112,6 +116,9 @@ static struct {
     Replay loaded;
     bool loaded_ok;
     int new_folder; /* the folder WORK_NEW_FOLDER makes */
+    bool convert;   /* loading for a movie conversion */
+    bool hide_hud;  /* ... with Display Mode */
+    bool notice;    /* only a message, over the caller's screen */
 } g;
 
 static const char *table_string(uint32_t table, int i)
@@ -141,12 +148,35 @@ void replay_files_open(bool saving)
     replay_free(&g.loaded);
     g.loaded_ok = false;
     g.saving = saving;
+    g.convert = g.notice = false;
     g.state = ST_LISTING;
     g.cursor = g.top = 0;
     g.t = 0.0f;
     savedata_list_start(SAVE_REPLAY);
     SDL_Log("[replay] %s Replay Data (folder REPLAY%d)", saving ? "Save" : "Load", savedata_replay_folder());
 }
+
+/* Load Replay Data for a movie conversion: a replay read asks Display Mode (0x7E,
+ * Yes / No) and shows the notice (0x7F) before it plays. The order (after the file,
+ * not before the list) is the port's guess: the game's flow isn't traced. */
+void replay_files_open_convert(void)
+{
+    replay_files_open(false);
+    g.convert = true;
+    g.hide_hud = false;
+}
+
+bool replay_files_hide_hud(void) { return g.hide_hud; }
+
+static void message(const char *text, int buttons, int after);
+
+void replay_files_notice(const char *text)
+{
+    g.notice = true;
+    message(text, 1, AFTER_CLOSE);
+}
+
+bool replay_files_notice_open(void) { return g.notice && g.state == ST_MESSAGE; }
 
 static void message(const char *text, int buttons, int after)
 {
@@ -312,9 +342,10 @@ static void work_done(void)
         break;
     case WORK_SAVE:
         sound_se(r == 0 ? SE_DECIDE : SE_ERROR, 1.0f);
-        if (r == 0)
+        if (r == 0) {
+            replay_camera_edit_set_dirty(false); /* FUN_08a61e44 -> FUN_08a4c238 */
             message_at(MSG_SAVED, "Replay Data saved.", 1, AFTER_CLOSE);
-        else
+        } else
             message_at(MSG_NOT_SAVED, "Replay Data wasn't saved.", 1, AFTER_LIST);
         break;
     case WORK_LOAD: {
@@ -330,6 +361,10 @@ static void work_done(void)
         if (!replay_build_matches(&g.loaded))
             SDL_Log("[replay] %s was made by port build %s (this is %s): it may play out differently",
                     g.work_file, g.loaded.build, replay_build());
+        if (g.convert) {
+            message(replay_movie_string(0x7E), 2, AFTER_DISPLAY);
+            break;
+        }
         g.state = ST_CLOSED;
         break;
     }
@@ -422,7 +457,19 @@ static int update_message(float dt)
     switch (g.after) {
     case AFTER_CLOSE:
         g.state = ST_CLOSED;
+        g.notice = false;
         return REPLAY_FILES_DONE;
+    case AFTER_DISPLAY:
+        if (cross) { /* back to the list (port's choice) */
+            g.loaded_ok = false;
+            break;
+        }
+        g.hide_hud = yes;
+        message(replay_movie_string(0x7F), 1, AFTER_LOADED);
+        break;
+    case AFTER_LOADED:
+        g.state = ST_CLOSED;
+        return REPLAY_FILES_LOADED;
     case AFTER_CREATE:
         if (!yes) {
             g.state = ST_CLOSED;
@@ -616,11 +663,15 @@ void replay_files_draw(void)
 {
     if (g.state == ST_CLOSED)
         return;
+    if (g.notice) {
+        draw_message();
+        return;
+    }
     /* the menus' background (bf_back), also over a battle's result */
     Picture *back = ui_part(PART_BF_BACK);
     if (back)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
-    bool folders = g.state == ST_FOLDERS || (g.state == ST_MESSAGE && g.after >= AFTER_FOLDERS) ||
+    bool folders = g.state == ST_FOLDERS || (g.state == ST_MESSAGE && g.after >= AFTER_FOLDERS && g.after < AFTER_DISPLAY) ||
                    (g.state == ST_WORKING && g.work == WORK_NEW_FOLDER);
     /* FUN_08a5c154: the title becomes "Select Replay Folder" in the same colour */
     MenuTitle title = {edit_string(folders ? 0x5E : g.saving ? 0x5C : 0x5D), g.saving ? 4 : 6};
