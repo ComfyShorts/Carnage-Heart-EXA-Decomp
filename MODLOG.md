@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle camera pulled back 5 units, the game's RC view, texture mipmaps
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Every battle view is pulled back 5 units along its line of sight, as the game's
+    camera update does (the near distance taken off the view matrix). Your OKE is
+    about a quarter smaller on screen.
+  - A battle where you drive an OKE (button chips) uses the game's RC view instead
+    of the port's old chase view: behind the OKE at its body's distance, easing at
+    12 a second, turning to pitch at a target in front. The Change Camera View chip
+    now turns and zooms it (views 0-4).
+  - Textures use their mipmap levels: the GE reads every level and picks one per
+    pixel by the texel step; `picture_bind` binds all of a GIM file's levels. The
+    battle's 3D draws use the frame's filter (7, 1) instead of the port's (1, 1).
+- **Why:** the owner's Plains, Wasteland and Mass Driver shots (same body, Moonlight)
+  showed the port's OKE too big next to PPSSPP, and Mass Driver's walls and floor
+  speckled.
+- **Real or guess or not tested:**
+  - the 5-unit pull-back: real (`FUN_0886d5f4`'s tail, `FUN_08b086e4` = near).
+  - RC view: real (`FUN_0886fbf4`, `FUN_0886ffe8`, `FUN_0886a4b8`, read in the export
+    and the machine code), except a 10° tilt kept as a stand-in: by the code the view
+    is level, PPSSPP shows it about 9° down. Views 5 and 6 aren't ported.
+  - mipmaps: the game binds every level (`FUN_08b581c4`) and its frame state is
+    filter 7 / 1 (real); the GE's level of detail rounding is a guess.
+  - checked in the cloud with a forced driven OKE: Plains and Mass Driver, smoother
+    walls and floor far away. Not tested on Windows; Moonlight itself not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then the same
+  Plains / Mass Driver battles with Moonlight. `ctest -R "battle_camera|gu"`.
+- **Docs updated:** `docs/battle.md` ("Battle camera modes", Change Camera View),
+  `docs/graphics.md` (mipmaps).
+- **Known gaps:** the RC view's tilt (above); the battle runs about 5 % slower in the
+  cloud with per-pixel mipmap levels.
+
 ## 2026-12-05: Battle maps: the game's 30° camera, sky and distant hills at 3/4 size, planet glow
 
 - **Date:** 2026-12-05

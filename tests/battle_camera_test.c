@@ -6,6 +6,9 @@
  *   - Active: a cut every 3 s, never the same shot type twice in a row, the overview
  *     (type 5) during the countdown, the side views (3, 4) only with a target, and the
  *     camera never under the ground.
+ *   - RC (an OKE the player drives): behind it at its body's distance, following it;
+ *     the Change Camera View chip turns the orbit and sets the zoom distance.
+ *   - Every view is pulled back by the near distance (5) along its line of sight.
  *
  *   chexa-battle-camera-test [-v] */
 #include <math.h>
@@ -283,6 +286,49 @@ static void test_lens(void)
           (double)BCAM_NEAR, (double)BCAM_FAR);
 }
 
+static void test_rc(void)
+{
+    battle_camera_forget();
+    BattleCamWorld w = {0};
+    w.ground = flat;
+    put(&w, 0, 0, 0, 0, 0); /* facing -z */
+    put(&w, 1, 1, 0, -200, 180);
+    w.rc_dist[0] = 100.0f;
+    w.rc_dist[1] = 50.0f;
+    w.rc_dist[2] = 15.0f;
+    w.rc_turn[0] = 180.0f;
+    w.rc_turn[2] = 90.0f;
+    w.rc_turn[3] = 270.0f;
+    BattleCamera c;
+    battle_camera_reset(&c, 7);
+    battle_camera_rc_update(&c, &w, DT);
+    float look[3] = {0, 6, 0};
+    float d = dist3(c.eye, look);
+    CHECK(fabsf(d - 12.0f) < 0.01f && c.eye[2] > 11.0f,
+          "RC: starts behind the OKE at its body's distance (eye %.2f %.2f %.2f, %.2f away)", c.eye[0], c.eye[1],
+          c.eye[2], d);
+    for (int i = 0; i < 90; i++) {
+        w.oke[0].pos[0] += 0.5f; /* walks across */
+        battle_camera_rc_update(&c, &w, DT);
+    }
+    CHECK(fabsf(c.at[0] - w.oke[0].pos[0]) < 1.0f, "RC: follows the OKE (at x %.2f, OKE x %.2f)", c.at[0],
+          w.oke[0].pos[0]);
+    battle_camera_rc_chip(&c, &w, 0, 1); /* from the front, zoom 1 */
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(fabsf(c.goal_dist - 50.0f) < 1e-3f && c.eye[2] < -40.0f,
+          "RC: Change Camera View 0 zoom 1 orbits to the front at 50 (dist %.2f, eye z %.2f)", c.goal_dist,
+          c.eye[2]);
+    battle_camera_rc_chip(&c, &w, 1, 2); /* back to the plain chase */
+    CHECK(c.rc_view == -1 && fabsf(c.goal_dist - 12.0f) < 1e-3f,
+          "RC: view 1 zoom 2 is the plain chase again (view %d, dist %.2f)", c.rc_view, c.goal_dist);
+
+    float eye[3] = {0, 10, 10}, at[3] = {0, 10, 0};
+    battle_camera_pull_back(eye, at, BCAM_NEAR);
+    CHECK(fabsf(eye[2] - 15.0f) < 1e-4f && fabsf(at[2] - 5.0f) < 1e-4f && fabsf(eye[1] - 10.0f) < 1e-4f,
+          "pull back: the eye moves 5 back along the line of sight (eye z %.2f)", eye[2]);
+}
+
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)
@@ -292,6 +338,7 @@ int main(int argc, char **argv)
     test_tracking();
     test_manual();
     test_active();
+    test_rc();
     printf(failures ? "FAILED\n" : "OK\n");
     return failures ? 1 : 0;
 }

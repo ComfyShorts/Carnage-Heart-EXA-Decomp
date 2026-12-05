@@ -8,11 +8,16 @@
  * repeat/clamp, the five texture functions, alpha/stencil/depth tests, stencil
  * operations, blending, pixel masks, clear mode, and block transfers.
  *
+ * Mipmaps: TMODE's level count, each level's TBP/TBW/TSIZE, the minifying filter's
+ * mipmap modes (4-7) and TLEVEL's auto, constant and slope modes with its bias. The
+ * level of detail is log2 of the largest texel step per pixel, worked out per pixel
+ * of a triangle (per sprite for sprites). The hardware's exact rounding isn't known.
+ *
  * Fog: per vertex from the view-space depth, (z + FOG1) x FOG2 clamped to 0..1 (1
  * is clear), interpolated across the primitive and mixed with FC after texturing.
  *
  * Not yet: lighting, skinning and morphing (the first position is used), Bezier
- * and spline patches, DXT textures, mipmaps (level 0 only), color test, logic ops,
+ * and spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
  * dithering, texture projection/environment mapping. Each logs once when met. */
 #include "ge.h"
 #include "psp_imports.h"
@@ -81,7 +86,7 @@ enum {
     CMD_FBP = 0x9C, CMD_FBW = 0x9D, CMD_ZBP = 0x9E, CMD_ZBW = 0x9F, CMD_TBP0 = 0xA0, CMD_TBW0 = 0xA8,
     CMD_CBP = 0xB0, CMD_CBPH = 0xB1, CMD_TRXSBP = 0xB2, CMD_TRXSBW = 0xB3, CMD_TRXDBP = 0xB4,
     CMD_TRXDBW = 0xB5, CMD_TSIZE0 = 0xB8, CMD_TMAP = 0xC0, CMD_TMODE = 0xC2, CMD_TPF = 0xC3,
-    CMD_CLOAD = 0xC4, CMD_CLUT = 0xC5, CMD_TFLT = 0xC6, CMD_TWRAP = 0xC7, CMD_TFUNC = 0xC9,
+    CMD_CLOAD = 0xC4, CMD_CLUT = 0xC5, CMD_TFLT = 0xC6, CMD_TWRAP = 0xC7, CMD_TLEVEL = 0xC8, CMD_TFUNC = 0xC9,
     CMD_TEC = 0xCA, CMD_FOG1 = 0xCD, CMD_FOG2 = 0xCE, CMD_FC = 0xCF, CMD_FPF = 0xD2, CMD_CMODE = 0xD3, CMD_SCISSOR1 = 0xD4, CMD_SCISSOR2 = 0xD5,
     CMD_MINZ = 0xD6, CMD_MAXZ = 0xD7, CMD_ATST = 0xDB, CMD_STST = 0xDC, CMD_SOP = 0xDD,
     CMD_ZTST = 0xDE, CMD_ALPHA = 0xDF, CMD_SFIX = 0xE0, CMD_DFIX = 0xE1, CMD_ZMSK = 0xE7,
@@ -195,13 +200,23 @@ static uint16_t encode16(uint32_t c, int fmt)
 
 /* One primitive's texture state, decoded from the registers once (tex_setup) instead
  * of for every texel. */
-typedef struct Tex {
+typedef struct TexLevel {
     const uint8_t *base;
-    int tpf, bpp, stride;
-    bool swizzle;
+    int stride, w, h;
     uint32_t row_blocks;  /* swizzled: 16-byte blocks per row of the buffer */
-    int w, h, cu, cv;     /* size, clamp (1) or wrap (0) */
+    float su, sv;         /* this level's size over level 0's */
+} TexLevel;
+
+typedef struct Tex {
+    int tpf, bpp;
+    bool swizzle;
+    TexLevel lv[8];
+    int levels;           /* TMODE's maximum level + 1 */
+    int cu, cv;           /* clamp (1) or wrap (0) */
     int filter_min, filter_mag;
+    int mip;              /* the minifying filter's mipmap part: 0 none, 1 nearest level, 2 between two */
+    int lod_mode;         /* TLEVEL: 0 auto, 1 constant, 2 slope */
+    float lod_bias;       /* TLEVEL's signed 4.4 bias */
     int clut_shift, clut_mask, clut_offset;
     const uint32_t *clut; /* 512 entries as RGBA, for the CLUT formats */
 } Tex;
@@ -239,17 +254,34 @@ static const uint32_t *clut_table(int fmt)
 static void tex_setup(Tex *x)
 {
     x->tpf = arg(CMD_TPF) & 15;
-    x->stride = g_ge.reg[CMD_TBW0] & 0x7FF;
     x->bpp = bits_per_texel(x->tpf);
-    x->base = psp_ge_ptr(tex_addr(0));
     x->swizzle = arg(CMD_TMODE) & 1;
-    x->row_blocks = (uint32_t)x->stride * (uint32_t)x->bpp / 8 / 16;
-    x->w = 1 << (arg(CMD_TSIZE0) & 15);
-    x->h = 1 << ((arg(CMD_TSIZE0) >> 8) & 15);
+    x->levels = ((arg(CMD_TMODE) >> 16) & 7) + 1;
+    for (int l = 0; l < x->levels; l++) {
+        TexLevel *L = &x->lv[l];
+        L->stride = g_ge.reg[CMD_TBW0 + l] & 0x7FF;
+        L->base = psp_ge_ptr(tex_addr(l));
+        L->row_blocks = (uint32_t)L->stride * (uint32_t)x->bpp / 8 / 16;
+        L->w = 1 << (arg(CMD_TSIZE0 + l) & 15);
+        L->h = 1 << ((arg(CMD_TSIZE0 + l) >> 8) & 15);
+        L->su = (float)L->w / (float)x->lv[0].w;
+        L->sv = (float)L->h / (float)x->lv[0].h;
+        if (!L->base || L->stride == 0) {
+            x->levels = l > 0 ? l : 1;
+            break;
+        }
+    }
     x->cu = arg(CMD_TWRAP) & 1;
     x->cv = (arg(CMD_TWRAP) >> 8) & 1;
-    x->filter_min = arg(CMD_TFLT) & 1;
+    int fmin = arg(CMD_TFLT) & 7;
+    x->filter_min = fmin & 1;
     x->filter_mag = (arg(CMD_TFLT) >> 8) & 1;
+    x->mip = fmin >= 6 ? 2 : fmin >= 4 ? 1 : 0;
+    if (x->levels < 2)
+        x->mip = 0;
+    uint32_t lev = arg(CMD_TLEVEL);
+    x->lod_mode = lev & 3;
+    x->lod_bias = (float)(int8_t)((lev >> 16) & 0xFF) / 16.0f;
     uint32_t mode = arg(CMD_CLUT);
     x->clut_shift = (mode >> 2) & 31;
     x->clut_mask = (mode >> 8) & 255;
@@ -265,19 +297,19 @@ static inline uint32_t clut_lookup(const Tex *x, uint32_t index)
 }
 
 /* One texel of level 0, (u, v) already wrapped into range. */
-static inline uint32_t texel(const Tex *x, int u, int v)
+static inline uint32_t texel(const Tex *x, const TexLevel *L, int u, int v)
 {
     uint32_t off_bits;
     if (x->swizzle) {
         /* 16-byte by 8-row blocks laid out row of blocks after row. */
         uint32_t xb = (uint32_t)u * (uint32_t)x->bpp / 8;
-        uint32_t block = (uint32_t)(v / 8) * x->row_blocks + xb / 16;
+        uint32_t block = (uint32_t)(v / 8) * L->row_blocks + xb / 16;
         uint32_t byte = block * 128 + (uint32_t)(v % 8) * 16 + xb % 16;
         off_bits = byte * 8 + (x->bpp == 4 ? (u & 1) * 4 : 0);
     } else {
-        off_bits = ((uint32_t)v * (uint32_t)x->stride + (uint32_t)u) * (uint32_t)x->bpp;
+        off_bits = ((uint32_t)v * (uint32_t)L->stride + (uint32_t)u) * (uint32_t)x->bpp;
     }
-    const uint8_t *p = x->base + off_bits / 8;
+    const uint8_t *p = L->base + off_bits / 8;
     switch (x->tpf) {
     case 0: case 1: case 2: return decode16(*(const uint16_t *)p, x->tpf);
     case 3: return *(const uint32_t *)p;
@@ -332,18 +364,57 @@ static inline uint32_t bilerp(uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3
 #endif
 }
 
-/* Sample at texel coordinates (u, v) (texel centres at +0.5). */
-static inline uint32_t sample(const Tex *x, float u, float v, bool magnify)
+/* Sample one level at its own texel coordinates (texel centres at +0.5). */
+static inline uint32_t sample_level(const Tex *x, const TexLevel *L, float u, float v, int filter)
 {
-    int filter = magnify ? x->filter_mag : x->filter_min;
     if (!filter)
-        return texel(x, wrap(ifloor(u), x->w, x->cu), wrap(ifloor(v), x->h, x->cv));
+        return texel(x, L, wrap(ifloor(u), L->w, x->cu), wrap(ifloor(v), L->h, x->cv));
     float fu = u - 0.5f, fv = v - 0.5f;
     int u0 = ifloor(fu), v0 = ifloor(fv);
     float au = fu - u0, av = fv - v0;
-    int ua = wrap(u0, x->w, x->cu), ub = wrap(u0 + 1, x->w, x->cu);
-    int va = wrap(v0, x->h, x->cv), vb = wrap(v0 + 1, x->h, x->cv);
-    return bilerp(texel(x, ua, va), texel(x, ub, va), texel(x, ua, vb), texel(x, ub, vb), au, av);
+    int ua = wrap(u0, L->w, x->cu), ub = wrap(u0 + 1, L->w, x->cu);
+    int va = wrap(v0, L->h, x->cv), vb = wrap(v0 + 1, L->h, x->cv);
+    return bilerp(texel(x, L, ua, va), texel(x, L, ub, va), texel(x, L, ua, vb), texel(x, L, ub, vb), au, av);
+}
+
+static inline uint32_t mix(uint32_t a, uint32_t b, float t)
+{
+    uint32_t out = 0;
+    for (int s = 0; s < 32; s += 8) {
+        float c = ((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t;
+        out |= (uint32_t)(c + 0.5f) << s;
+    }
+    return out;
+}
+
+/* The level of detail for a texel step of `step` level-0 texels per pixel (TLEVEL). */
+static inline float lod_of(const Tex *x, float step)
+{
+    if (x->lod_mode == 1)
+        return x->lod_bias;
+    return (step > 0.0f ? log2f(step) : -16.0f) + x->lod_bias;
+}
+
+/* Sample at level-0 texel coordinates (u, v), `lod` levels down (<= 0 magnifies). */
+static inline uint32_t sample(const Tex *x, float u, float v, float lod)
+{
+    if (lod <= 0.0f || !x->mip)
+        return sample_level(x, &x->lv[0], u, v, lod <= 0.0f ? x->filter_mag : x->filter_min);
+    float top = (float)(x->levels - 1);
+    if (lod > top)
+        lod = top;
+    if (x->mip == 1) {
+        const TexLevel *L = &x->lv[(int)(lod + 0.5f)];
+        return sample_level(x, L, u * L->su, v * L->sv, x->filter_min);
+    }
+    int l0 = (int)lod;
+    float f = lod - (float)l0;
+    const TexLevel *A = &x->lv[l0];
+    uint32_t a = sample_level(x, A, u * A->su, v * A->sv, x->filter_min);
+    if (f <= 0.0f || l0 + 1 >= x->levels)
+        return a;
+    const TexLevel *B = &x->lv[l0 + 1];
+    return mix(a, sample_level(x, B, u * B->su, v * B->sv, x->filter_min), f);
 }
 
 /* ---- vertices ---- */
@@ -694,7 +765,7 @@ static inline uint32_t fog_mix(const Target *t, uint32_t c, float f)
     return out;
 }
 
-static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, bool magnify,
+static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
                         float fog)
 {
     if (x < t->bx0 || x > t->bx1 || y < t->by0 || y > t->by1)
@@ -710,7 +781,7 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
         return;
     }
     if (t->tex)
-        color = tex_function(t, color, sample(&t->tx, u, v, magnify));
+        color = tex_function(t, color, sample(&t->tx, u, v, lod));
     if (t->fog)
         color = fog_mix(t, color, fog);
     if (t->ate && !compare(t->at_func, (color >> 24) & t->at_mask, t->at_ref & t->at_mask))
@@ -844,7 +915,7 @@ static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
     int y0 = (int)ceilf(ya - 0.5f), y1 = (int)ceilf(yb - 0.5f);
     uint32_t color = pack(b->c);
     float du = xb > xa ? (ub - ua) / (xb - xa) : 0, dv = yb > ya ? (vb - va) / (yb - ya) : 0;
-    bool mag = fabsf(du) < 1.0f && fabsf(dv) < 1.0f;
+    float lod = fabsf(du) < 1.0f && fabsf(dv) < 1.0f ? -1.0f : lod_of(&t->tx, fmaxf(fabsf(du), fabsf(dv)));
     /* Only the pixels plot() would keep: the scissor within the buffer. */
     int ys = y0 < t->by0 ? t->by0 : y0, ye = y1 - 1 < t->by1 ? y1 - 1 : t->by1;
     int xs = x0 < t->bx0 ? t->bx0 : x0, xe = x1 - 1 < t->bx1 ? x1 - 1 : t->bx1;
@@ -886,7 +957,7 @@ static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
     for (int y = ys; y <= ye; y++) {
         float v = va + (y + 0.5f - ya) * dv;
         for (int x = xs; x <= xe; x++)
-            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, mag, b->fog);
+            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, lod, b->fog);
     }
 }
 
@@ -996,6 +1067,24 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
     bool need_z = t->clear ? t->clear_z : t->ztest;
     uint32_t flat = pack(v2->c);
     Tri r = {v0, v1, v2, area};
+    /* For the mipmap level: how the weights change a pixel across and down, and from
+     * that the texel step at each pixel (the quotient rule on u = U / Q). */
+    bool lod_px = t->tex && t->tx.mip && t->tx.lod_mode != 1;
+    float dwx[3] = {0, 0, 0}, dwy[3] = {0, 0, 0}, dUx = 0, dUy = 0, dVx = 0, dVy = 0, dQx = 0, dQy = 0;
+    if (lod_px) {
+        const Vtx *vv[3] = {v0, v1, v2};
+        for (int i = 0; i < 3; i++) {
+            const Vtx *a = vv[(i + 1) % 3], *b = vv[(i + 2) % 3];
+            dwx[i] = (edge(a, b, 1.0f, 0.0f) - edge(a, b, 0.0f, 0.0f)) / area;
+            dwy[i] = (edge(a, b, 0.0f, 1.0f) - edge(a, b, 0.0f, 0.0f)) / area;
+            dUx += dwx[i] * uv[i][0] * iw[i];
+            dUy += dwy[i] * uv[i][0] * iw[i];
+            dVx += dwx[i] * uv[i][1] * iw[i];
+            dVy += dwy[i] * uv[i][1] * iw[i];
+            dQx += dwx[i] * iw[i];
+            dQy += dwy[i] * iw[i];
+        }
+    }
     float s = area > 0 ? 1.0f : -1.0f;
     /* Far outside the screen the edge functions lose precision: test the whole row. */
     float big = fmaxf(fmaxf(fabsf(minx), fabsf(maxx)), fmaxf(fabsf(miny), fabsf(maxy)));
@@ -1036,14 +1125,21 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
                     c[i] = w0 * v0->c[i] + w1 * v1->c[i] + w2 * v2->c[i];
                 color = pack(c);
             }
-            float u = 0, v = 0;
+            float u = 0, v = 0, lod = -1.0f;
             if (t->tex) {
                 float q = w0 * iw[0] + w1 * iw[1] + w2 * iw[2];
                 u = (w0 * uv[0][0] * iw[0] + w1 * uv[1][0] * iw[1] + w2 * uv[2][0] * iw[2]) / q;
                 v = (w0 * uv[0][1] * iw[0] + w1 * uv[1][1] * iw[1] + w2 * uv[2][1] * iw[2]) / q;
+                if (lod_px) {
+                    float step = fmaxf(fmaxf(fabsf(dUx - u * dQx), fabsf(dVx - v * dQx)),
+                                       fmaxf(fabsf(dUy - u * dQy), fabsf(dVy - v * dQy))) / q;
+                    lod = lod_of(&t->tx, step);
+                } else if (t->tx.mip) {
+                    lod = t->tx.lod_bias; /* TLEVEL constant */
+                }
             }
             float fog = t->fog ? w0 * v0->fog + w1 * v1->fog + w2 * v2->fog : 1.0f;
-            plot(t, x, y, z, color, u, v, true, fog);
+            plot(t, x, y, z, color, u, v, lod, fog);
         }
     }
 }
@@ -1107,7 +1203,7 @@ static void draw_line(const Target *t, const Vtx *a, const Vtx *b)
         for (int k = 0; k < 4; k++)
             c[k] = a->c[k] + (b->c[k] - a->c[k]) * s;
         plot(t, (int)floorf(a->x + dx * s), (int)floorf(a->y + dy * s), a->z + (b->z - a->z) * s,
-             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, true, a->fog + (b->fog - a->fog) * s);
+             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, -1.0f, a->fog + (b->fog - a->fog) * s);
     }
 }
 

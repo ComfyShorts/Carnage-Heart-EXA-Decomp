@@ -199,7 +199,7 @@ without hit boxes keep the old circles.
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
 | Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
 | Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights), and the knock-down ragdoll's contact branch (state 2) isn't ported |
-| Camera fields, 12/s easing | **Real**. The menu's camera modes are ported now (see "Battle camera modes"); the 10° elevation is left only in the chase view for a battle with a manual OKE |
+| Camera fields, 12/s easing | **Real**. The menu's camera modes and the RC view are ported (see "Battle camera modes"); a 10° tilt is left in the RC view as a stand-in |
 
 `chexa-battle-test --melee`, `--turn` and `--contact` test the three (CTest
 `battle_melee`, `battle_turn`, `battle_contact`):
@@ -637,8 +637,11 @@ one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out
 (`scene + 0xd4800`) gets mode b2 (0-6) with b3 (0-2; 2 takes a distance by the body,
 table `0x08c79120`), or for b2 7 the next mode ((current + 1) mod 7, `FUN_0886a42c`).
 The game ignores it unless the camera follows this OKE. The port keeps the last request
-in `Battle.camera_*`. These are the RC view's modes (used when you drive an OKE), which
-aren't ported, so nothing changes on screen.
+in `Battle.camera_*`, and battle.c hands it to the RC view (used when you drive an OKE)
+when the driven OKE made it: views 0-4 turn the orbit (0x08c7937c: 180, 0, 90, 270
+degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or the
+body's). View 1 with zoom 2 is the plain chase again. Views 5 and 6 (`FUN_0883fb3c`,
+`FUN_0886c178`) aren't ported and keep the chase.
 
 **Set Flying Altitude (0x2C), not done.** Its slot (+0x98) points at a function Ghidra
 didn't define, so its code isn't in the export. Flying bodies aren't simulated either.
@@ -662,13 +665,13 @@ low camera behind Agrios in a stadium.
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
-| Change Camera View | State only | `FUN_08847dbc`: the request is kept in `Battle.camera_*`; the camera's other modes aren't ported (see "The target judges and the other late chips") |
+| Change Camera View | **Real** (views 0-4) | `FUN_08847dbc` / `FUN_0886a4b8`: turns and zooms the RC view; views 5 and 6 aren't ported (see "The target judges and the other late chips") |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
 | Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
-| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu (see "Battle camera modes"). A battle where you drive an OKE keeps the old chase view (the RC view isn't ported) |
+| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu, and the RC view when you drive an OKE (see "Battle camera modes") |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
 | Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
@@ -1152,10 +1155,30 @@ can still be moved. Tracking's zoom, height and angles and Manual's position car
 to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
 `DAT_08c7936c`).
 
+**The RC view (an OKE you drive).** While an OKE has the pad (the battle set-up
+`FUN_0885f7a0` sets the camera's flag +0x68), `FUN_0886d5f4` runs the RC view instead of
+the menu's mode: InitViewRC (`FUN_0886fbf4`) once, then `FUN_0886ffe8` each update. It
+looks at bone 0 plus the body's look height (0x08c79118 +0), from the body's distance
+(+8), behind the OKE (its negated facing). The look-at point, the orbit angles and the
+distance ease at 12 a second. When the OKE's target is in front of it (`FUN_0887e610`,
+within ±90°), the view also turns, at 3.6 a second, to pitch at the target's body
+(held to ±60°); the eye stays on the orbit. The near-plane ground test lifts the eye.
+Port: `battle_camera_rc_update`.
+
+**Every view is pulled back by the near distance.** The tail of `FUN_0886d5f4` takes
+the camera's near distance (5, `FUN_08b086e4`) off the view matrix's z translation for
+every mode, which moves the eye 5 units back along its line of sight. The port skipped
+this until 2026-12-05, so your OKE looked about a third bigger than in PPSSPP (Moonlight
+filled 54 % of the width in the port, 41 % in PPSSPP). Port:
+`battle_camera_pull_back`.
+
 **Guesses and left out:**
-- A battle where you drive an OKE uses the game's RC view (`FUN_0886fbf4` /
-  `FUN_0886ffe8`) and the Change Camera View chip's modes. Neither is ported; the port
-  keeps its old chase view there.
+- The RC view's tilt: by the code it is level (the body table's pitch, +4, is 0 for
+  every body, and only the turn to the target is added), but PPSSPP shows it about 9°
+  down. The port keeps a 10° tilt (`RC_TILT_STANDIN`) until the reason is found. A
+  **stand-in**.
+- The RC view's views 5 and 6 (`FUN_0883fb3c`, `FUN_0886c178`) and the RC view's
+  3-second switch-off when no OKE is driven any more aren't ported.
 - "In action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions 0x57-0x60) is
   taken from the port's state: firing, attacking or flinching.
 - The fly-by's lift over a hill between the eye and the OKE (`FUN_08860f50`,
@@ -1169,7 +1192,7 @@ to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
   its 30 updates a second; the port scales a copy, the same at 30 a second.
 - The replay camera isn't ported (no replays).
 
-**Checked:** `chexa-battle-camera-test` (31 checks, no disc). Cloud screenshots of Story
+**Checked:** `chexa-battle-camera-test` (36 checks, no disc). Cloud screenshots of Story
 mission 39: the countdown overview, Active cuts (overview, behind, fly-by, orbit),
 Tracking zoomed out and orbited, Manual flown forward and turned. In that mission the
 player's OKE (body 31, a low wide body) sits low in the Tracking view: its look point
