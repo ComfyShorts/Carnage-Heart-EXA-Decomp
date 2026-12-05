@@ -52,6 +52,8 @@ int battle_menu_titles(MenuTitle *out, int max);
 /* CVictoryPointWnd at the top right: "Victory Points" and the save's points (the
  * Battle screen's and the Shop's, FUN_0885e0c4). */
 void battle_menu_draw_vp(void);
+/* Your team in a Battle Arena or mission battle (a team card 0-15), -1 none. */
+int battle_menu_player_team(void);
 
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */

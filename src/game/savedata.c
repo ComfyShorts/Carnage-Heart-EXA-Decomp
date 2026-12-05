@@ -1106,11 +1106,13 @@ const uint8_t *savedata_replay_file(size_t *size)
 
 /* FUN_08a617f8: the save names at 0x08c858f8 ("T", "S", "B", ...); the system data's
  * is empty. */
+static int g_replay_folder_make = -1; /* the folder a make (CSaveMngr type 6, exec 9) is for */
 static const char *save_name(int type)
 {
     if (type == SAVE_REPLAY) { /* "REPLAY%d" (0x08c26758) with the folder number */
-        static char name[16];
-        snprintf(name, sizeof name, "REPLAY%d", savedata_replay_folder());
+        static char name[20];
+        int n = g_replay_folder_make >= 0 ? g_replay_folder_make : savedata_replay_folder();
+        snprintf(name, sizeof name, "REPLAY%d", n >= 0 && n < 10000 ? n : 0);
         return name;
     }
     return type == SAVE_TYPE_BATTLE ? "B" : type == SAVE_TYPE_STORY ? "S" : type == SAVE_TEAM ? "TEAM" : "";
@@ -1341,6 +1343,7 @@ enum {
     ST_GAME_SIZE = 0x0E,
     ST_GAME_WRITE = 0x10,
     ST_GAME_ERASE = 0x40, /* the port's: the game's delete states aren't traced */
+    ST_FOLDERS = 0x41,    /* the port's: the folder list (FUN_08b24768) */
     ST_DONE = -1,
 };
 
@@ -1356,6 +1359,8 @@ static struct {
     SaveListEntry list[SAVE_LIST_MAX];
     int list_count;
     bool peek;      /* the load goes to g_peek, not the game */
+    ReplayFolder folders[REPLAY_FOLDERS];
+    int folder_count;
 } g_seq;
 
 static void seq_begin(SeqKind kind, int state)
@@ -1555,11 +1560,71 @@ void savedata_list_start(SaveKind kind)
     g_seq.save_kind = kind;
 }
 
+static SceUtilitySavedataIdListEntry g_id_entries[32];
+static SceUtilitySavedataIdListInfo g_id_list;
+
+/* FUN_08b24768: the save folders whose name starts with REPLAY (LIST, "REPLAY<>"). */
+static void call_folders(void)
+{
+    param_begin(SAVE_REPLAY, PSP_UTILITY_SAVEDATA_LIST);
+    snprintf(g_param.saveName, sizeof g_param.saveName, "REPLAY<>");
+    memset(&g_id_list, 0, sizeof g_id_list);
+    g_id_list.maxCount = (int32_t)(sizeof g_id_entries / sizeof g_id_entries[0]);
+    g_id_list.entries = g_id_entries;
+    g_param.idList = &g_id_list;
+    util_start();
+}
+
+/* CReplayFolderWnd FUN_08a5c2e0 reads the folder number from the name's 7th character
+ * ("REPLAY0".."REPLAY9"). */
+static void collect_folders(void)
+{
+    g_seq.folder_count = 0;
+    for (int32_t i = 0; i < g_id_list.resultCount && g_seq.folder_count < REPLAY_FOLDERS; i++) {
+        const SceUtilitySavedataIdListEntry *e = &g_id_entries[i];
+        if (strncmp(e->name, "REPLAY", 6) || e->name[6] < '0' || e->name[6] > '9' || e->name[7])
+            continue;
+        ReplayFolder *f = &g_seq.folders[g_seq.folder_count++];
+        f->number = e->name[6] - '0';
+        f->mtime = e->sce_mtime;
+    }
+}
+
+void savedata_replay_folders_start(void)
+{
+    g_seq.folder_count = 0;
+    seq_begin(SEQ_LIST, ST_FOLDERS);
+    g_seq.save_kind = SAVE_REPLAY;
+}
+
+int savedata_replay_folders(const ReplayFolder **out)
+{
+    *out = g_seq.folders;
+    return g_seq.folder_count;
+}
+
+void savedata_replay_folder_make_start(int folder)
+{
+    g_replay_folder_make = folder;
+    savedata_save_start(SAVE_REPLAY, "");
+}
+
 int savedata_list_update(void)
 {
     if (g_seq.kind != SEQ_LIST)
         return 0;
     int32_t r;
+    if (g_seq.state == ST_FOLDERS) {
+        if (!seq_call(call_folders, &r))
+            return 1;
+        if (r == 0)
+            collect_folders();
+        else
+            g_seq.result = r;
+        SDL_Log("[save] Replay Data: %d folder(s)", g_seq.folder_count);
+        seq_goto(ST_DONE);
+        return 1;
+    }
     if (g_seq.state == ST_GAME_FILES) {
         if (!seq_call(call_game_files, &r))
             return 1;
@@ -1737,6 +1802,7 @@ static int io_update(void)
         seq_goto(ST_DONE);
         return 1;
     default:
+        g_replay_folder_make = -1;
         g_seq.kind = SEQ_IDLE;
         return 0;
     }

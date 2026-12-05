@@ -3,6 +3,7 @@
 #include "battle_sim.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
 #include "replay_files.h"
@@ -233,6 +234,7 @@ static struct {
     bool replay_menu;
     bool play_from_menu; /* the replay came from the System Menu's Play Replay */
     bool saving_replay;  /* Save Replay Data is open over the result */
+    bool result_panels;  /* the result screen (mode 2) has come up over the battle */
     bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
     UiMenu rmenu;
 } g;
@@ -248,6 +250,10 @@ static void enter(Screen s)
 {
     g.screen = s;
     g.t = 0.0f;
+    if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
+        battle_result_capture(&g_b, battle_setup());
+        g.result_panels = false;
+    }
 }
 
 static int battle_team_count(int side)
@@ -369,13 +375,6 @@ static void fill_rect(int x, int y, int w, int h, uint32_t abgr)
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, v);
 }
 
-static void text_centered(const char *s, int cx, int y, uint32_t color)
-{
-    TextStyle st = text_style(0, 6, 14, 14, 0, 4, color, 0);
-    int w, h;
-    text_measure(s, &st, &w, &h);
-    text_draw(s, &st, cx - w / 2, y, 0, NULL, NULL);
-}
 
 static Picture *pic(const char *name)
 {
@@ -2444,8 +2443,21 @@ static void draw_hud(void)
         draw_hints();
 }
 
+/* The battle's end: the port's banner over the battle for RESULT_BANNER s, then the
+ * game's result screen (CBattleSceneMngr mode 2, battle_result.c). What the game shows
+ * between the battle's end and mode 2 (CBattleScene's end) isn't traced. */
+#define RESULT_BANNER 1.0f
+
 static void draw_battle(void)
 {
+    if (g.screen == SCR_RESULT && g.result_panels) {
+        battle_result_draw();
+        if (g.replay_menu) /* FUN_0887d318: the result window dims (black, alpha 0x80) */
+            ui_fill(0, 0, 480, 272, 0x80000000u);
+        if (!g.direct)
+            replay_menu_draw();
+        return;
+    }
     if (!cam_modes_on())
         update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 0.0f);
     else if (!g_scene.cam_valid)
@@ -2461,10 +2473,6 @@ static void draw_battle(void)
                                          "parts/bs/rs_drow0.gim"};
         Picture *p = pic(k_names[g_b.result]);
         picture_draw(p, 240 - picture_width(p) / 2, 112, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-        if (g.t > 1.0f && !g.replay_menu)
-            text_centered("O continue", 240, 236, 0xFFFFFFFF);
-        if (!g.direct)
-            replay_menu_draw();
     }
 }
 
@@ -2666,7 +2674,7 @@ static void replay_menu_draw(void)
         ui_menu_draw(&g.rmenu);
         const UiMenuItem *it = &g.rmenu.item[g.rmenu.cursor];
         ui_help_draw(design_string(it->help, 1));
-    } else if (g.t > 1.0f && replay_last()) { /* state 2's key guide, 0xD3 */
+    } else if (replay_last()) { /* state 2's key guide, 0xD3 */
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(design_string(0xD3, 1), ui_part(0xE0), &st, 4, 0xFD - 21, 1.0f);
     }
@@ -2799,6 +2807,13 @@ int battle_mode_update(float dt)
     }
     case SCR_RESULT:
         camera_tick(dt, false, false);
+        if (!g.result_panels) {
+            if (g.t < RESULT_BANNER)
+                break;
+            g.result_panels = true; /* mode 10 -> 2 (FUN_0887a9c0) */
+            battle_result_open();
+        }
+        battle_result_update(dt);
         if (g.saving_replay) {
             if (replay_files_update(dt) == REPLAY_FILES_RUNNING)
                 break;
@@ -2811,12 +2826,12 @@ int battle_mode_update(float dt)
             replay_menu_update(dt);
             break;
         }
-        if (g.t > 1.0f && !g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
+        if (!g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
             sound_se(SE_DECIDE, 1.0f);
             replay_menu_open();
             break;
         }
-        if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
+        if (pad_pressed(PSP_CTRL_CIRCLE)) {
             if (g.titles_used) /* the menus draw their own bands again */
                 menu_title_reset();
             g.titles_used = false;

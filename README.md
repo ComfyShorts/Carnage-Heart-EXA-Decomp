@@ -53,8 +53,8 @@ options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, no
 tested on Windows; the replay camera isn't ported). After a battle, triangle on the
 result screen opens the Replay Menu: Start Replay plays the battle again and Save
 Replay Data keeps it as a file, which the System Menu's Replay > Play Replay plays
-later (checked in the cloud, not tested on Windows; the Replay Camera, the folder
-window and the movie conversion aren't ported yet; a replay only plays the same on
+later, with the game's result panels and folder wheel (checked in the cloud, not
+tested on Windows; the Replay Camera and the movie conversion aren't ported yet; a replay only plays the same on
 the port build that made it). The menu's Camera Mode works:
 Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
 Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
