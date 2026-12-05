@@ -206,7 +206,7 @@ static void back_to_top(void)
 }
 
 /* FUN_08a721a8: what an Other item does. */
-static void apply_other(int id)
+void shop_apply_other(int id)
 {
     int type = other_type(id), value = other_value(id);
     switch (type) {
@@ -243,7 +243,7 @@ static void buy(void)
         savedata_spend_money(cost);
         savedata_set_stock(g.cat, id, 2);
         if (g.cat == CAT_OTHER)
-            apply_other(id);
+            shop_apply_other(id);
         /* "Purchased %s.": the name put in place of the %s. */
         const char *fmt = nz(gamedata_string(S_PURCHASED)), *at = strstr(fmt, "%s");
         if (at)

@@ -9,6 +9,8 @@
 #ifndef GAME_SHOP_MENU_H
 #define GAME_SHOP_MENU_H
 
+#include <stdbool.h>
+
 /* CShopMngr::Initialize (FUN_08a73798) with its top menu (FUN_08a73d78). */
 void shop_menu_open(void);
 
@@ -18,5 +20,18 @@ int shop_menu_update(float dt);
 
 /* The whole screen, background and help window included. */
 void shop_menu_draw(void);
+
+/* FUN_08a721a8: what buying Other item `id` (the table at 0x08c8a570) does: a map
+ * made available, or a menu item switched on. */
+void shop_apply_other(int id);
+
+/* ---- the port's Shop unlock (not in the game; docs/mod-features/shop-unlocked.md) ----
+ * Battle Mode starts with everything the Shop sells already bought, for free: every
+ * stock word at 1 (for sale) becomes 2 (owned), with the Other items' effects. The
+ * Shop's own code is unchanged, so an item put on sale later (stock 1) is sold as
+ * usual. On by default; --shop-locked (main.c) turns it off. Returns the number of
+ * items unlocked. In shop_unlock.c. */
+extern bool shop_unlocked_by_default;
+int shop_unlock_all(void);
 
 #endif
