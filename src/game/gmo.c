@@ -51,6 +51,10 @@ typedef struct Bone {
 
 typedef struct Material {
     uint32_t diffuse; /* ABGR */
+    /* The lit colours (used only while GU_LIGHTING is on): ambient 0x8085, specular
+     * 0x8083 with its power, emission 0x8084. */
+    uint32_t ambient, specular, emission;
+    float power;
     int file;         /* image index, or -1 */
     bool hidden;      /* gmo_set_material_hidden */
     bool blend;       /* a layer's 0x8094 blend function */
@@ -165,7 +169,8 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
         return;
     }
     case 8: { /* material */
-        Material m = {.diffuse = 0xFFFFFFFF, .file = -1};
+        Material m = {.diffuse = 0xFFFFFFFF, .ambient = 0xFFFFFFFF, .specular = 0xFF000000u,
+                      .emission = 0xFF000000u, .file = -1};
         PUSH(g->materials, g->n_materials, m);
         c->cur_material = g->n_materials - 1;
         break;
@@ -255,6 +260,24 @@ static void value(Ctx *c, int type, const uint8_t *v, uint32_t len, int parent_t
             g->materials[c->cur_material].diffuse = (uint32_t)to8(rdf(v + 12)) << 24 |
                                                     (uint32_t)to8(rdf(v + 8)) << 16 |
                                                     (uint32_t)to8(rdf(v + 4)) << 8 | to8(rdf(v));
+        break;
+    case 0x8083: /* material: specular RGBA, then the power */
+    case 0x8084: /* material: emission RGBA */
+    case 0x8085: /* material: ambient RGBA */
+        if (parent_type == 8 && c->cur_material >= 0 && len >= 16) {
+            Material *m = &g->materials[c->cur_material];
+            uint32_t col = (uint32_t)to8(rdf(v + 12)) << 24 | (uint32_t)to8(rdf(v + 8)) << 16 |
+                           (uint32_t)to8(rdf(v + 4)) << 8 | to8(rdf(v));
+            if (type == 0x8083) {
+                m->specular = col;
+                if (len >= 20)
+                    m->power = rdf(v + 16);
+            } else if (type == 0x8084) {
+                m->emission = col;
+            } else {
+                m->ambient = col;
+            }
+        }
         break;
     case 0x8081: /* material: render state (state, value); 5 is the depth write (assumed:
                   * it comes only with the 0x8094 blends, as on a glow) */
@@ -382,6 +405,19 @@ void gmo_set_material_color(Gmo *g, int material, uint32_t abgr)
         g->materials[material].diffuse = abgr;
 }
 
+void gmo_set_material_specular(Gmo *g, int material, uint32_t abgr, float power)
+{
+    if (g && material >= 0 && material < g->n_materials) {
+        g->materials[material].specular = abgr;
+        g->materials[material].power = power;
+    }
+}
+
+uint32_t gmo_material_specular(const Gmo *g, int material)
+{
+    return g && material >= 0 && material < g->n_materials ? g->materials[material].specular : 0;
+}
+
 uint32_t gmo_material_color(const Gmo *g, int material)
 {
     return g && material >= 0 && material < g->n_materials ? g->materials[material].diffuse : 0;
@@ -496,6 +532,16 @@ static void draw_part_now(const Gmo *g, int part)
             sceGuDisable(GU_TEXTURE_2D);
         }
         sceGuColor(color);
+        if (mat && sceGuGetStatus(GU_LIGHTING)) {
+            /* Lit, the material's colours as the GMO runtime sends them (FUN_08b64170:
+             * diffuse, specular, ambient, the power, and the separate specular mode for
+             * a textured layer). The alpha stays the diffuse's, which the port's own
+             * emblem and fade changes set. */
+            sceGuModelColor(mat->emission, mat->ambient, color, mat->specular);
+            sceGuMaterial(GU_AMBIENT, (mat->ambient & 0xFFFFFF) | (color & 0xFF000000u));
+            sceGuSpecular(mat->power);
+            sceGuLightMode(pic ? 1 : 0);
+        }
         for (int di = 0; di < m->draws; di++) {
             const Draw *d = &g->draws[m->first_draw + di];
             if (d->arrays < 0 || d->arrays >= g->n_arrays)

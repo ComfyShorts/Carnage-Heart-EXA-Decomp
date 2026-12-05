@@ -137,6 +137,20 @@ int main(int argc, char **argv)
               "card 2's colours: %d marked entries rebuilt (%d off the formula), %d of them grey", marked, bad, grey);
         CHECK(kept == unmarked, "%d of %d unmarked entries untouched", kept, unmarked);
 
+        /* The polish (hardware +0x250, FUN_08859da8): the tables at 0x08bd6d10 /
+         * 0x08bd6d24 give every painted material power 50 and a specular of black,
+         * 0x40, 0x80, 0xC0 grey or white. */
+        static const uint32_t k_polish[5] = {0xFF000000u, 0xFF404040u, 0xFF808080u, 0xFFC0C0C0u, 0xFFFFFFFFu};
+        int polish_bad = 0, n_polish = 0;
+        for (int p = 4; p >= 0; p--) {
+            uint32_t spec = 0;
+            okemodel_set_polish(m, p);
+            n_polish = okemodel_polish_materials(m, &spec);
+            polish_bad += spec != k_polish[p];
+        }
+        CHECK(n_polish > 0 && polish_bad == 0, "polish 0-4: %d painted materials take the table's specular (%d wrong)",
+              n_polish, polish_bad);
+
         /* The emblem slots: the table at 0x08c2b65e gives the Agrios materials 0, 1
          * and 2, which must be the ones drawn with EMBLEM01. Card 2 (+0x254 = 1)
          * shows slot 0 only; its emblem is all index 0, palette entry 0 alpha 0, so

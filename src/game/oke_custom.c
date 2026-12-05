@@ -63,7 +63,8 @@ static struct {
     int value, keep;          /* Design / Polish */
     ColorEdit color;
     bool closed;
-    Tween cursor_x; /* CColorDesignWnd's cursor (+0xFC) sliding to its digit, 1/12 s */
+    Tween cursor_x; /* CColorDesignWnd's cursor (+0xFC) sliding to its digit, 1/12 s;
+                     * CColorLusterWnd's marker (+0xB8 .. +0xC8) to its level, 0.2 s */
     float t;
 } g;
 
@@ -135,6 +136,8 @@ static void open_window(int item)
     default: /* FUN_088bac08 */
         g.value = g.keep = hw_get(card, HW_POLISH);
         g.state = C_POLISH;
+        g.cursor_x = (Tween){0};
+        tween_start(&g.cursor_x, (float)(g.value * 16), (float)(g.value * 16), 0.0f);
         break;
     }
 }
@@ -189,10 +192,15 @@ static void update_value(int field, int max, int sound)
         sound_se(sound, 1.0f);
         if (g.state == C_DESIGN) /* FUN_088b3f40: the cursor slides over 1/12 s */
             tween_start(&g.cursor_x, tween_value(&g.cursor_x), (float)(0x24 + g.value * 0xE), 1.0f / 12.0f);
+        else /* FUN_088a3a30: the marker slides from where it is to value x 16 over 0.2 s */
+            tween_start(&g.cursor_x, tween_value(&g.cursor_x), (float)(g.value * 16), 0.2f);
     }
     int d = decide();
-    if (d == 0)
+    if (d == 0) {
         g.value = g.keep;
+        if (g.state == C_POLISH) /* cross: the kept level at once */
+            tween_start(&g.cursor_x, (float)(g.keep * 16), (float)(g.keep * 16), 0.0f);
+    }
     write_field(field, g.value);
     if (d >= 0)
         back_to_menu(dstr(0x106 + g.item), g.value);
@@ -391,7 +399,10 @@ static void draw_guide(void)
 }
 
 /* CColorLusterWnd (FUN_088a3d40): "Polish", the scale 0xA1 at (0x23, 0x19) between
- * two caps of 0x43, a marker 0xF x 9 at value * 16, the value + 1 at 0x91. */
+ * two caps of 0x43, the marker: a 0xF x 9 outline in the game's colour 2 (red) at the
+ * sliding x (FUN_08ae3fbc, eight line ends), then the unit 5 ("Lv", DrawUnit
+ * FUN_088c4610) at (0x82, 0x19) and the level + 1 in the number pictures (one digit,
+ * FUN_088c3e6c, the dark 0xDE ones, FUN_088c4814) at (0x91, 0x18). */
 static void draw_polish(int x, int y)
 {
     value_window(x, y, 0xAA, 0x2C); /* Create FUN_088a3918: 0xAA x 0x2C */
@@ -403,10 +414,10 @@ static void draw_polish(int x, int y)
         picture_draw_rect(cap, x + 0x18, y + 0x18, 0, 0x12, 0, 10, 0xD, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         picture_draw_rect(cap, x + 0x73, y + 0x18, 0, 0x9E, 0, 10, 0xD, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     }
-    ui_fill(x + 0x23 + g.value * 16, y + 0x19, 0xF, 9, 0xA0FFFFFF); /* the game adds it (FUN_08ae3fbc mode 2) */
-    char n[16];
-    snprintf(n, sizeof n, "%d", g.value + 1);
-    ui_text(n, dark(), x + 0x91, y + 0x18, 1.0f);
+    ui_line_box(x + 0x23 + (int)tween_value(&g.cursor_x), y + 0x19, 0xF, 9, ui_game_color(2, 0xFF));
+    numeric_draw_unit(5, false, x + 0x82, y + 0x19, 1.0f);
+    NumericStyle num = numeric_style(1, 0);
+    numeric_draw(&num, (float)(g.value + 1), 0, NUM_UNIT_NONE, x + 0x91, y + 0x18, 1.0f);
 }
 
 void custom_draw(void)

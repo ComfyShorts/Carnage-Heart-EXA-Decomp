@@ -145,6 +145,8 @@ static bool prepare(const OkeDataBase *card)
     uint32_t emblem_pal[16];
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
     okemodel_set_emblem(g_view.model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
+    /* The polish (+0x250): the paint's specular (FUN_08859da8 -> COkeObject). */
+    okemodel_set_polish(g_view.model, hw_word(card, 0x250));
     return true;
 }
 
@@ -153,6 +155,36 @@ static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model);
 static void draw_frame(const OkeViewFrame *v, bool scissor)
 {
     draw_model(v, scissor, g_view.model);
+}
+
+/* The viewer's light (the scene's CLight, FUN_08b17cf4 / FUN_08b17bd4: directional,
+ * diffuse and specular, ambient black, diffuse and specular white), placed each frame
+ * by FUN_088fd7f0 at the eye minus the look-at (+0xa4c0, read from the machine code:
+ * the eye there is the turned translation row), so it shines from the camera. The
+ * global ambient is white (CEntryLightUser, FUN_08b18280 / FUN_08b20770), which with
+ * the paint materials' white ambient leaves the lit colour at full: only the specular
+ * (the polish) shows, added after the texture (the GMO runtime's LMODE 1). */
+static void lights_on(const OkeViewFrame *v)
+{
+    ScePspFVector3 dir = {v->eye[0] - v->at[0], v->eye[1] - v->at[1], v->eye[2] - v->at[2]};
+    sceGuEnable(GU_LIGHTING);
+    sceGuEnable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHT1);
+    sceGuDisable(GU_LIGHT2);
+    sceGuDisable(GU_LIGHT3);
+    sceGuAmbient(0xFFFFFFFF);
+    sceGuColorMaterial(0);
+    sceGuLight(0, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &dir);
+    sceGuLightColor(0, GU_AMBIENT, 0xFF000000u);
+    sceGuLightColor(0, GU_DIFFUSE, 0xFFFFFFFFu);
+    sceGuLightColor(0, GU_SPECULAR, 0xFFFFFFFFu);
+}
+
+static void lights_off(void)
+{
+    sceGuDisable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHTING);
+    sceGuLightMode(0);
 }
 
 static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model)
@@ -180,7 +212,9 @@ static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model)
     sceGuShadeModel(1);
     sceGuTexFunc(0, 1);
     sceGuTexFilter(1, 1);
+    lights_on(v);
     okemodel_draw(model, 0);
+    lights_off();
     sceGuDisable(GU_DEPTH_TEST);
     sceGuEnable(GU_CULL_FACE);
     if (scissor) {
@@ -312,6 +346,7 @@ bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
     uint32_t emblem_pal[16];
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
     okemodel_set_emblem(g_snap_model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
+    okemodel_set_polish(g_snap_model, hw_word(card, 0x250));
     /* FUN_08a77758 -> FUN_088fde78(viewer, 3, 0): the "snapshot" camera. It looks at a
      * bone of the body (SNAP_TABLE +0, a short) plus an offset (+0x10/+0x14/+0x18), from
      * half the distance at +0x20, at the overall view's angles (-0.25, 0.45) turned by

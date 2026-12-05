@@ -318,6 +318,60 @@ int main(int argc, char **argv)
     CHECK(px(28, 258) == 0x00FF00 && px(48, 258) == 0x0000FF,
           "a buffer drawn into, then read as a texture, then drawn over (got %08X, %08X)", px(28, 258), px(48, 258));
 
+    /* Lighting (the OKE viewer's polish, oke_view.c): global ambient white times a grey
+     * material ambient 0x40, one directional light from +z with black ambient, no
+     * diffuse and white specular, material specular 0x80, power 50, the separate
+     * specular mode. A square facing the light gets 0x40 + 0x80 (N.H = 1); one facing
+     * away keeps 0x40 (the specular needs N.L >= 0). Non-separate, the specular joins
+     * the colour the same way untextured. */
+    sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGumMatrixMode(GU_PROJECTION);
+    sceGumLoadIdentity();
+    sceGumOrtho(-1, 1, -1, 1, -1, 1);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceGuEnable(GU_LIGHTING);
+    sceGuEnable(GU_LIGHT0);
+    sceGuAmbient(0xFFFFFFFF);
+    sceGuColorMaterial(0);
+    ScePspFVector3 ldir = {0, 0, 1};
+    sceGuLight(0, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &ldir);
+    sceGuLightColor(0, GU_AMBIENT, 0xFF000000u);
+    sceGuLightColor(0, GU_DIFFUSE, 0xFF000000u);
+    sceGuLightColor(0, GU_SPECULAR, 0xFFFFFFFFu);
+    sceGuModelColor(0xFF000000u, 0xFF404040u, 0xFF404040u, 0xFF808080u);
+    sceGuMaterial(GU_AMBIENT, 0xFF404040u);
+    sceGuSpecular(50.0f);
+    typedef struct { float nx, ny, nz, x, y, z; } NrmVtx;
+    NrmVtx *lv = sceGuGetMemory(18 * sizeof *lv);
+    for (int k = 0; k < 3; k++) {
+        float nz = k == 1 ? -1.0f : 1.0f, x0 = 0.1f + 0.3f * (float)k; /* 72 px apart */
+        lv[6 * k + 0] = (NrmVtx){0, 0, nz, x0, -0.98f, 0};
+        lv[6 * k + 1] = (NrmVtx){0, 0, nz, x0 + 0.2f, -0.98f, 0};
+        lv[6 * k + 2] = (NrmVtx){0, 0, nz, x0 + 0.2f, -0.88f, 0};
+        lv[6 * k + 3] = (NrmVtx){0, 0, nz, x0, -0.98f, 0};
+        lv[6 * k + 4] = (NrmVtx){0, 0, nz, x0 + 0.2f, -0.88f, 0};
+        lv[6 * k + 5] = (NrmVtx){0, 0, nz, x0, -0.88f, 0};
+    }
+    sceGuLightMode(1);
+    sceGuDrawArray(GU_TRIANGLES, GU_NORMAL_32BITF | GU_VERTEX_32BITF, 12, NULL, lv);
+    sceGuLightMode(0);
+    sceGuDrawArray(GU_TRIANGLES, GU_NORMAL_32BITF | GU_VERTEX_32BITF, 6, NULL, lv + 12);
+    sceGuDisable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHTING);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    /* x0 0.1 / 0.4 / 0.7 + 0.1 -> pixels 288 / 360 / 432, y -0.93 -> 262. */
+    CHECK(px(288, 262) == 0xC0C0C0 && px(360, 262) == 0x404040 && px(432, 262) == 0xC0C0C0,
+          "lighting: ambient 0x40 + specular 0x80 facing the light, 0x40 facing away, the same "
+          "non-separate (got %08X, %08X, %08X)",
+          px(288, 262), px(360, 262), px(432, 262));
+
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];
     sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);

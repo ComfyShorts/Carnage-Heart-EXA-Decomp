@@ -16,7 +16,16 @@
  * Fog: per vertex from the view-space depth, (z + FOG1) x FOG2 clamped to 0..1 (1
  * is clear), interpolated across the primitive and mixed with FC after texturing.
  *
- * Not yet: lighting, skinning and morphing (the first position is used), Bezier
+ * Lighting: per vertex, as the PSP does it: the emissive colour, the global ambient
+ * times the material's, and for each of the four lights its ambient, its diffuse
+ * (N.L, or (N.L)^power for the powered kind) and its specular ((N.H)^power with H =
+ * L + (0, 0, 1), only on the side the light reaches), with attenuation and the spot
+ * cone, worked out in world space from the world-transformed normal. The colour
+ * material bits (0x53) take the vertex colour for ambient / diffuse / specular. In the
+ * separate-specular mode (LMODE 1) the specular sum is a second colour, interpolated
+ * and added after texturing (before fog); otherwise it joins the primary colour.
+ *
+ * Not yet: skinning and morphing (the first position is used), Bezier
  * and spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
  * dithering, texture projection/environment mapping. Each logs once when met. */
 #include "ge.h"
@@ -89,7 +98,10 @@ enum {
     CMD_VMS = 0x3C, CMD_VIEW = 0x3D, CMD_PMS = 0x3E, CMD_PROJ = 0x3F, CMD_TMS = 0x40,
     CMD_TMATRIX = 0x41, CMD_SX = 0x42, CMD_SY = 0x43, CMD_SZ = 0x44, CMD_TX = 0x45, CMD_TY = 0x46,
     CMD_TZ = 0x47, CMD_SU = 0x48, CMD_SV = 0x49, CMD_TU = 0x4A, CMD_TV = 0x4B, CMD_OFFSETX = 0x4C,
-    CMD_OFFSETY = 0x4D, CMD_SHADE = 0x50, CMD_AMC = 0x55, CMD_AMA = 0x58, CMD_FFACE = 0x9B,
+    CMD_OFFSETY = 0x4D, CMD_SHADE = 0x50, CMD_RNORM = 0x51, CMD_CMAT = 0x53, CMD_EMC = 0x54,
+    CMD_AMC = 0x55, CMD_DMC = 0x56, CMD_SMC = 0x57, CMD_AMA = 0x58, CMD_SPOW = 0x5B, CMD_ALC = 0x5C,
+    CMD_ALA = 0x5D, CMD_LMODE = 0x5E, CMD_LT0 = 0x5F, CMD_LXP0 = 0x63, CMD_LXD0 = 0x6F, CMD_LCA0 = 0x7B,
+    CMD_SPOTEXP0 = 0x87, CMD_SPOTCUT0 = 0x8B, CMD_LAC0 = 0x8F, CMD_LTE0 = 0x18, CMD_FFACE = 0x9B,
     CMD_FBP = 0x9C, CMD_FBW = 0x9D, CMD_ZBP = 0x9E, CMD_ZBW = 0x9F, CMD_TBP0 = 0xA0, CMD_TBW0 = 0xA8,
     CMD_CBP = 0xB0, CMD_CBPH = 0xB1, CMD_TRXSBP = 0xB2, CMD_TRXSBW = 0xB3, CMD_TRXDBP = 0xB4,
     CMD_TRXDBW = 0xB5, CMD_TSIZE0 = 0xB8, CMD_TMAP = 0xC0, CMD_TMODE = 0xC2, CMD_TPF = 0xC3,
@@ -480,12 +492,13 @@ typedef struct Vtx {
     float u, v;         /* texel units for through mode, normalised otherwise */
     float c[4];         /* r g b a, 0..255 */
     float fog;          /* 1 = no fog, 0 = all fog colour */
+    float s[3];         /* the separate specular colour, r g b 0..255 (LMODE 1) */
 } Vtx;
 
 typedef struct VFmt {
     int tc, col, nrm, pos, wgt, idx, wcount, morph;
     bool through;
-    int size, tc_off, col_off, pos_off;
+    int size, tc_off, col_off, nrm_off, pos_off;
 } VFmt;
 
 static int align_to(int v, int a)
@@ -519,7 +532,9 @@ static VFmt vfmt(uint32_t t)
         if (csz[f.col] > maxa) maxa = csz[f.col];
     }
     if (f.nrm) {
-        off = align_to(off, nsz[f.nrm]) + nsz[f.nrm] * 3;
+        off = align_to(off, nsz[f.nrm]);
+        f.nrm_off = off;
+        off += nsz[f.nrm] * 3;
         if (nsz[f.nrm] > maxa) maxa = nsz[f.nrm];
     }
     if (f.pos) {
@@ -555,6 +570,122 @@ static void mul43(const float *m, const float *in, float *out)
         out[r] = m[r] * in[0] + m[3 + r] * in[1] + m[6 + r] * in[2] + m[9 + r];
 }
 
+/* A colour register's r g b (0..1). */
+static void rgb_of(uint32_t c, float out[3])
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = (float)((c >> (i * 8)) & 255) / 255.0f;
+}
+
+static float clamp01(float x)
+{
+    return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x;
+}
+
+/* x^p for the light powers (0^0 taken as 1, as on the PSP). */
+static float light_pow(float x, float p)
+{
+    if (x <= 0.0f)
+        return p == 0.0f ? 1.0f : 0.0f;
+    return powf(x, p);
+}
+
+/* The vertex's lit colour (see the top): `col` the vertex colour (the material
+ * ambient when the vertex has none, as on the PSP) in ABGR, `wp` the world position, `n` the model
+ * normal. Writes the primary colour (0..255) and the separate specular. */
+static void light_vertex(uint32_t col, const float wp[3], const float n[3], Vtx *v)
+{
+    uint32_t cmat = arg(CMD_CMAT) & 7;
+    float vc[3], amb[3], dif[3], spe[3], emi[3], gam[3];
+    rgb_of(col, vc);
+    rgb_of(arg(CMD_AMC), amb);
+    rgb_of(arg(CMD_DMC), dif);
+    rgb_of(arg(CMD_SMC), spe);
+    rgb_of(arg(CMD_EMC), emi);
+    rgb_of(arg(CMD_ALC), gam);
+    float amb_a = (float)(g_ge.reg[CMD_AMA] & 255) / 255.0f;
+    if (cmat & 1) {
+        memcpy(amb, vc, sizeof amb);
+        amb_a = (float)(col >> 24) / 255.0f;
+    }
+    if (cmat & 2)
+        memcpy(dif, vc, sizeof dif);
+    if (cmat & 4)
+        memcpy(spe, vc, sizeof spe);
+    /* The normal in world space (the world matrix's 3 x 3 part), unit length. */
+    float wn[3];
+    for (int r = 0; r < 3; r++)
+        wn[r] = g_ge.world[r] * n[0] + g_ge.world[3 + r] * n[1] + g_ge.world[6 + r] * n[2];
+    if (g_ge.reg[CMD_RNORM] & 1)
+        wn[0] = -wn[0], wn[1] = -wn[1], wn[2] = -wn[2];
+    float len = sqrtf(wn[0] * wn[0] + wn[1] * wn[1] + wn[2] * wn[2]);
+    if (len > 0.0f)
+        wn[0] /= len, wn[1] /= len, wn[2] /= len;
+    else
+        wn[0] = 0.0f, wn[1] = 0.0f, wn[2] = 1.0f;
+    float c[3], sp[3] = {0, 0, 0};
+    for (int i = 0; i < 3; i++)
+        c[i] = emi[i] + gam[i] * amb[i];
+    float spow = f24(arg(CMD_SPOW));
+    for (int l = 0; l < 4; l++) {
+        if (!(g_ge.reg[CMD_LTE0 + l] & 1))
+            continue;
+        uint32_t lt = arg(CMD_LT0 + l);
+        int type = (int)(lt >> 8) & 3, kind = (int)lt & 3;
+        float lp[3] = {f24(arg(CMD_LXP0 + 3 * l)), f24(arg(CMD_LXP0 + 3 * l + 1)), f24(arg(CMD_LXP0 + 3 * l + 2))};
+        float L[3], att = 1.0f;
+        if (type == 0) { /* directional: the position is the direction to the light */
+            memcpy(L, lp, sizeof L);
+        } else {
+            for (int i = 0; i < 3; i++)
+                L[i] = lp[i] - wp[i];
+        }
+        float d = sqrtf(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
+        if (d > 0.0f)
+            L[0] /= d, L[1] /= d, L[2] /= d;
+        if (type != 0) {
+            float k0 = f24(arg(CMD_LCA0 + 3 * l)), k1 = f24(arg(CMD_LCA0 + 3 * l + 1)),
+                  k2 = f24(arg(CMD_LCA0 + 3 * l + 2));
+            float den = k0 + k1 * d + k2 * d * d;
+            att = den > 0.0f ? clamp01(1.0f / den) : 1.0f;
+            if (type == 2) { /* spot: the cone round the direction */
+                float sd[3] = {f24(arg(CMD_LXD0 + 3 * l)), f24(arg(CMD_LXD0 + 3 * l + 1)),
+                               f24(arg(CMD_LXD0 + 3 * l + 2))};
+                float sl = sqrtf(sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2]);
+                float cosang = sl > 0.0f ? -(L[0] * sd[0] + L[1] * sd[1] + L[2] * sd[2]) / sl : 0.0f;
+                float cut = f24(arg(CMD_SPOTCUT0 + l));
+                att = cosang >= cut ? att * light_pow(cosang, f24(arg(CMD_SPOTEXP0 + l))) : 0.0f;
+            }
+        }
+        float la[3], ld[3], ls[3];
+        rgb_of(arg(CMD_LAC0 + 3 * l), la);
+        rgb_of(arg(CMD_LAC0 + 3 * l + 1), ld);
+        rgb_of(arg(CMD_LAC0 + 3 * l + 2), ls);
+        float ndl = wn[0] * L[0] + wn[1] * L[1] + wn[2] * L[2];
+        float df = kind == 2 ? light_pow(ndl, spow) : (ndl > 0.0f ? ndl : 0.0f);
+        for (int i = 0; i < 3; i++)
+            c[i] += (la[i] * amb[i] + ld[i] * dif[i] * df) * att;
+        if (kind == 1 && ndl >= 0.0f) {
+            float H[3] = {L[0], L[1], L[2] + 1.0f};
+            float hl = sqrtf(H[0] * H[0] + H[1] * H[1] + H[2] * H[2]);
+            float ndh = hl > 0.0f ? (wn[0] * H[0] + wn[1] * H[1] + wn[2] * H[2]) / hl : 0.0f;
+            float sf = light_pow(ndh, spow);
+            for (int i = 0; i < 3; i++)
+                sp[i] += ls[i] * spe[i] * sf * att;
+        }
+    }
+    bool separate = arg(CMD_LMODE) & 1;
+    for (int i = 0; i < 3; i++) {
+        if (separate) {
+            v->c[i] = clamp01(c[i]) * 255.0f;
+            v->s[i] = clamp01(sp[i]) * 255.0f;
+        } else {
+            v->c[i] = clamp01(c[i] + sp[i]) * 255.0f;
+        }
+    }
+    v->c[3] = clamp01(amb_a * (float)(g_ge.reg[CMD_ALA] & 255) / 255.0f) * 255.0f;
+}
+
 static void decode_vertex(const VFmt *f, const uint8_t *p, Vtx *v, Clip *clip)
 {
     memset(v, 0, sizeof *v);
@@ -585,6 +716,13 @@ static void decode_vertex(const VFmt *f, const uint8_t *p, Vtx *v, Clip *clip)
     float wp[3], vp[3];
     mul43(g_ge.world, pos, wp);
     mul43(g_ge.view, wp, vp);
+    if (g_ge.reg[CMD_LTE] & 1) {
+        float n[3] = {0, 0, 0};
+        if (f->nrm)
+            for (int i = 0; i < 3; i++)
+                n[i] = comp(p + f->nrm_off, f->nrm, i, true, true);
+        light_vertex(col, wp, n, v);
+    }
     if (g_ge.reg[CMD_FGE] & 1) {
         float f = (vp[2] + f24(arg(CMD_FOG1))) * f24(arg(CMD_FOG2));
         v->fog = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
@@ -642,6 +780,7 @@ typedef struct Target {
     uint32_t sfix, dfix;
     uint32_t keep;          /* bits a write keeps (pixel masks, stencil) */
     bool fog;               /* fog on a transformed primitive */
+    bool spec;              /* lit with the separate specular colour (LMODE 1) */
     uint32_t fog_color;
     bool cull, cull_ccw;    /* back-face culling (BCE), and which winding is culled (FFACE) */
     float tsu, tsv;         /* level 0's size, for normalised texture coordinates */
@@ -835,8 +974,19 @@ static inline bool z_rejects(const Target *t, int x, int y, float z)
     return !compare(t->z_func, (uint32_t)zi, t->zb[y * t->zbw + x]);
 }
 
+/* The separate specular colour added to a textured colour, each channel to 255. */
+static inline uint32_t add_spec(uint32_t c, uint32_t s)
+{
+    uint32_t out = c & 0xFF000000u;
+    for (int ch = 0; ch < 24; ch += 8) {
+        uint32_t a = ((c >> ch) & 255) + ((s >> ch) & 255);
+        out |= (a > 255 ? 255 : a) << ch;
+    }
+    return out;
+}
+
 static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
-                        float fog)
+                        float fog, uint32_t spec)
 {
     if (x < t->bx0 || x > t->bx1 || y < t->by0 || y > t->by1)
         return;
@@ -852,6 +1002,8 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
     }
     if (t->tex)
         color = tex_function(t, color, sample(&t->tx, u, v, lod));
+    if (spec)
+        color = add_spec(color, spec);
     if (t->fog)
         color = fog_mix(t, color, fog);
     if (t->ate && !compare(t->at_func, (color >> 24) & t->at_mask, t->at_ref & t->at_mask))
@@ -954,6 +1106,7 @@ static bool target(Target *t, bool through)
     t->dfix = arg(CMD_DFIX);
     t->blend_std = t->sf == 2 && t->df == 3 && t->op == 0;
     t->fog = (g_ge.reg[CMD_FGE] & 1) && !through && !t->clear;
+    t->spec = (g_ge.reg[CMD_LTE] & 1) && (arg(CMD_LMODE) & 1) && !through && !t->clear;
     t->fog_color = arg(CMD_FC);
     t->keep = arg(CMD_PMSKC) | (g_ge.reg[CMD_PMSKA] & 255) << 24;
     t->cull = (g_ge.reg[CMD_BCE] & 1) && !through && !t->clear;
@@ -1032,7 +1185,7 @@ static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
     for (int y = ys; y <= ye; y++) {
         float v = va + (y + 0.5f - ya) * dv;
         for (int x = xs; x <= xe; x++)
-            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, lod, b->fog);
+            plot(t, x, y, b->z, color, ua + (x + 0.5f - xa) * du, v, lod, b->fog, 0);
     }
 }
 
@@ -1142,6 +1295,11 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
     bool need_z = t->clear ? t->clear_z : t->ztest;
     bool early_z = !t->clear && t->ztest && !t->ste;
     uint32_t flat = pack(v2->c);
+    uint32_t flat_spec = 0;
+    if (t->spec) {
+        float sc[4] = {v2->s[0], v2->s[1], v2->s[2], 0};
+        flat_spec = pack(sc) & 0xFFFFFF;
+    }
     Tri r = {v0, v1, v2, area};
     /* For the mipmap level: how the weights change a pixel across and down, and from
      * that the texel step at each pixel (the quotient rule on u = U / Q). */
@@ -1219,7 +1377,18 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
                 }
             }
             float fog = t->fog ? w0 * v0->fog + w1 * v1->fog + w2 * v2->fog : 1.0f;
-            plot(t, x, y, z, color, u, v, lod, fog);
+            uint32_t spec = 0;
+            if (t->spec) {
+                if (gouraud) {
+                    float sc[4] = {0, 0, 0, 0};
+                    for (int i = 0; i < 3; i++)
+                        sc[i] = w0 * v0->s[i] + w1 * v1->s[i] + w2 * v2->s[i];
+                    spec = pack(sc) & 0xFFFFFF;
+                } else {
+                    spec = flat_spec;
+                }
+            }
+            plot(t, x, y, z, color, u, v, lod, fog, spec);
         }
     }
 }
@@ -1283,7 +1452,7 @@ static void draw_line(const Target *t, const Vtx *a, const Vtx *b)
         for (int k = 0; k < 4; k++)
             c[k] = a->c[k] + (b->c[k] - a->c[k]) * s;
         plot(t, (int)floorf(a->x + dx * s), (int)floorf(a->y + dy * s), a->z + (b->z - a->z) * s,
-             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, -1.0f, a->fog + (b->fog - a->fog) * s);
+             pack(c), ua + (ub - ua) * s, va + (vb - va) * s, -1.0f, a->fog + (b->fog - a->fog) * s, 0);
     }
 }
 
@@ -1392,7 +1561,7 @@ static void raster_band(int y0, int y1, uint32_t *pixels)
         switch (j->kind) {
         case JOB_POINT:
             plot(&t, (int)floorf(j->v[0].x), (int)floorf(j->v[0].y), j->v[0].z, pack(j->v[0].c), j->v[0].u,
-                 j->v[0].v, true, j->v[0].fog);
+                 j->v[0].v, true, j->v[0].fog, 0);
             break;
         case JOB_LINE: draw_line(&t, &j->v[0], &j->v[1]); break;
         case JOB_SPRITE: draw_sprite(&t, &j->v[0], &j->v[1]); break;
@@ -1584,7 +1753,7 @@ direct: {
     uint64_t t0 = PERF_BEGIN();
     switch (kind) {
     case JOB_POINT:
-        plot(t, (int)floorf(a->x), (int)floorf(a->y), a->z, pack(a->c), a->u, a->v, true, a->fog);
+        plot(t, (int)floorf(a->x), (int)floorf(a->y), a->z, pack(a->c), a->u, a->v, true, a->fog, 0);
         break;
     case JOB_LINE: draw_line(t, a, b); break;
     case JOB_SPRITE: draw_sprite(t, a, b); break;
@@ -1612,6 +1781,8 @@ static void lerp_vertex(const Vtx *a, const Clip *ca, const Vtx *b, const Clip *
     for (int i = 0; i < 4; i++)
         o->c[i] = a->c[i] + (b->c[i] - a->c[i]) * s;
     o->fog = a->fog + (b->fog - a->fog) * s;
+    for (int i = 0; i < 3; i++)
+        o->s[i] = a->s[i] + (b->s[i] - a->s[i]) * s;
 }
 
 /* A transformed triangle: clip against z > -w, then project and fan out. */
@@ -1643,7 +1814,8 @@ static void clip_triangle(const Target *t, Vtx *in, Clip *cin, bool gouraud)
         /* Keep the last vertex as the flat-shading colour source. */
         Vtx a = out[0], b = out[i], c = out[i + 1];
         if (!gouraud)
-            memcpy(a.c, in[2].c, sizeof a.c), memcpy(b.c, in[2].c, sizeof b.c), memcpy(c.c, in[2].c, sizeof c.c);
+            memcpy(a.c, in[2].c, sizeof a.c), memcpy(b.c, in[2].c, sizeof b.c), memcpy(c.c, in[2].c, sizeof c.c),
+            memcpy(a.s, in[2].s, sizeof a.s), memcpy(b.s, in[2].s, sizeof b.s), memcpy(c.s, in[2].s, sizeof c.s);
         emit_tri(t, &a, &b, &c, gouraud);
     }
 }
@@ -1656,8 +1828,6 @@ static void do_prim(uint32_t data)
         unsupported("vertex skinning (weights ignored)");
     if (f.morph > 1)
         unsupported("vertex morphing (first set used)");
-    if ((g_ge.reg[CMD_LTE] & 1) && !f.through)
-        unsupported("lighting");
     if (g_ge.reg[CMD_LOE] & 1)
         unsupported("logic ops");
     if (g_ge.reg[CMD_CTE] & 1)

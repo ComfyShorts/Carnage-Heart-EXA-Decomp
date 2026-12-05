@@ -43,6 +43,7 @@ struct OkeModel {
     /* COkeObject's paint colours: the colours last applied. */
     uint32_t paint_main, paint_accent;
     bool painted;
+    int polish; /* the polish last applied, or -1 */
     int oke_id;
 };
 
@@ -182,6 +183,7 @@ OkeModel *okemodel_load(int oke_id, int paint)
     int set = set_name ? fileset_open(set_name, &g_default_heap, 1, 0) : -1;
     OkeModel *m = SDL_calloc(1, sizeof *m);
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
+    m->polish = -1;
     m->oke_id = oke_id;
     m->parts = gmo_load(gmo);
     if (paint_path)
@@ -290,6 +292,57 @@ void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_
     m->paint_main = main_card;
     m->paint_accent = accent_card;
     m->painted = true;
+}
+
+/* CBattleOkeSetupBody's polish tables (FUN_08859da8): the specular power (0x08bd6d10,
+ * 50 at every level) and colour (0x08bd6d24, black, 0x40, 0x80, 0xC0 grey and white)
+ * per level 0-4. */
+#define POLISH_POWER_TABLE 0x003D2D10u
+#define POLISH_COLOR_TABLE 0x003D2D24u
+
+/* Texture i has entries the mask marks (UpdatePaintColor's bit for it). */
+static bool texture_painted(const OkeModel *m, int i)
+{
+    uint32_t *d, *s, *k;
+    int n = paint_palette(m, i, &d, &s, &k);
+    for (int e = 0; e < n; e++)
+        if ((k[e] & 0xFFFFFF) == 0xFF || (k[e] & 0xFFFFFF) == 0xFF0000)
+            return true;
+    return false;
+}
+
+void okemodel_set_polish(OkeModel *m, int polish)
+{
+    if (!m || !m->parts || polish < 0 || polish > 4 || m->polish == polish)
+        return;
+    uint32_t color = gamedata_word(POLISH_COLOR_TABLE + 4u * (uint32_t)polish, 0xFF000000u);
+    uint32_t pw = gamedata_word(POLISH_POWER_TABLE + 4u * (uint32_t)polish, 0x42480000u);
+    float power;
+    memcpy(&power, &pw, sizeof power);
+    /* The end of UpdatePaintColor (FUN_08a6c3f0): every material drawn with a painted
+     * texture gets COkeObject's specular colour and power (+0x5c0 / +0x5c4,
+     * FUN_08b09204); the others keep the file's. */
+    int n = gmo_material_count(m->parts);
+    for (int i = 0; i < n; i++) {
+        int f = gmo_material_file(m->parts, i);
+        if (f >= 0 && f < paint_textures(m) && texture_painted(m, f))
+            gmo_set_material_specular(m->parts, i, color, power);
+    }
+    m->polish = polish;
+}
+
+int okemodel_polish_materials(const OkeModel *m, uint32_t *specular)
+{
+    int count = 0;
+    for (int i = 0; m && m->parts && i < gmo_material_count(m->parts); i++) {
+        int f = gmo_material_file(m->parts, i);
+        if (f >= 0 && f < paint_textures(m) && texture_painted(m, f)) {
+            if (specular && !count)
+                *specular = gmo_material_specular(m->parts, i);
+            count++;
+        }
+    }
+    return count;
 }
 
 int okemodel_paint_entries(const OkeModel *m, uint32_t *main_n, uint32_t *accent_n)

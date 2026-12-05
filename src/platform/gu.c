@@ -661,6 +661,56 @@ void sceGuColor(uint32_t color)
     material(7, color);
 }
 
+void sceGuModelColor(uint32_t emissive, uint32_t ambient, uint32_t diffuse, uint32_t specular)
+{
+    trace("sceGuModelColor(0x%06X, 0x%06X, 0x%06X, 0x%06X)", (unsigned)(emissive & 0xFFFFFF),
+          (unsigned)(ambient & 0xFFFFFF), (unsigned)(diffuse & 0xFFFFFF), (unsigned)(specular & 0xFFFFFF));
+    emit(0x54, emissive);
+    emit(0x55, ambient);
+    emit(0x56, diffuse);
+    emit(0x57, specular);
+}
+
+/* ---- lights (LTn 0x5F + n, position 0x63 + 3n, colours 0x8F + 3n, attenuation
+ * 0x7B + 3n) ---- */
+
+void sceGuLight(int light, int type, int components, const ScePspFVector3 *position)
+{
+    trace("sceGuLight(%d, %d, %d, ...)", light, type, components);
+    if (light < 0 || light > 3)
+        return;
+    /* The library's kind: 1 with specular (diffuse and specular), 2 the powered
+     * diffuse (GU_UNKNOWN_LIGHT_COMPONENT), else 0. */
+    int kind = components == GU_UNKNOWN_LIGHT_COMPONENT ? 2 : components == GU_DIFFUSE_AND_SPECULAR ? 1 : 0;
+    emit(0x5F + light, (uint32_t)((type & 3) << 8 | kind));
+    emit(0x63 + light * 3, f24(position->x));
+    emit(0x64 + light * 3, f24(position->y));
+    emit(0x65 + light * 3, f24(position->z));
+}
+
+void sceGuLightColor(int light, int component, uint32_t color)
+{
+    trace("sceGuLightColor(%d, %d, 0x%06X)", light, component, (unsigned)(color & 0xFFFFFF));
+    if (light < 0 || light > 3)
+        return;
+    if (component & GU_AMBIENT)
+        emit(0x8F + light * 3, color);
+    if (component & GU_DIFFUSE)
+        emit(0x90 + light * 3, color);
+    if (component & GU_SPECULAR)
+        emit(0x91 + light * 3, color);
+}
+
+void sceGuLightAtt(int light, float atten0, float atten1, float atten2)
+{
+    trace("sceGuLightAtt(%d, %g, %g, %g)", light, atten0, atten1, atten2);
+    if (light < 0 || light > 3)
+        return;
+    emit(0x7B + light * 3, f24(atten0));
+    emit(0x7C + light * 3, f24(atten1));
+    emit(0x7D + light * 3, f24(atten2));
+}
+
 /* ---- textures ---- */
 
 void sceGuTexMode(int psm, int maxmips, int a2, int swizzle)
