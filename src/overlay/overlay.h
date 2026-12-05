@@ -38,6 +38,10 @@ bool overlay_is_open(void);
 /* Opens the menu on a page by name ("general", "graphics", "controls", "folders",
  * "features"), for --settings-menu. False for an unknown name. */
 bool overlay_open_page(const char *name);
+/* Starts changing a binding on the Controls page, as pressing it does: control `id`
+ * (ControlId), slot 0-3 (4 = add one), from the gamepad or the keyboard. The next key
+ * or pad input becomes it. For the tests. */
+void overlay_begin_rebind(int id, int slot, bool pad);
 void overlay_set_open(bool open);
 
 /* Draws the overlay (and the FPS counter, if on) over the frame, just before
