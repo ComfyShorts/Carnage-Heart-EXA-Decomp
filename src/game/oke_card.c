@@ -49,7 +49,14 @@ static const char *const k_names[P_COUNT] = {
     "parts/bf/oc_hdbg1.gim", "parts/bf/oc_bso_0.gim", "parts/bf/bf_icon0.gim",
 };
 static Picture *g_parts[P_COUNT];
-static Picture *g_picture, *g_emblem; /* refilled from the card on every draw */
+/* A picture and an emblem per card, refilled from the card on every draw: the draws
+ * of one frame read the pixels when the list runs, so cards can't share one. */
+static Picture *g_picture[SAVE_CARDS + 1], *g_emblem[SAVE_CARDS + 1];
+
+static int pic_slot(int number)
+{
+    return number >= 0 && number < SAVE_CARDS ? number : SAVE_CARDS;
+}
 
 static Picture *part(int i)
 {
@@ -138,6 +145,20 @@ int oke_card_program_mark(int number)
     return card && card->header[0] ? program_mark(card) : 0;
 }
 
+void oke_card_label(int number, char *out, size_t n)
+{
+    const OkeDataBase *card = savedata_card(number);
+    if (n)
+        out[0] = 0;
+    if (!card || !card->header[0])
+        return;
+    savedata_card_name(number, out, n);
+    if (!out[0]) {
+        const char *body = oke_body_name(hw_get(card, HW_BODY));
+        snprintf(out, n, "%s", body ? body : "");
+    }
+}
+
 int oke_card_draw(int number, int x, int y, bool selected)
 {
     const OkeDataBase *card = savedata_card(number);
@@ -151,11 +172,8 @@ int oke_card_draw(int number, int x, int y, bool selected)
     Picture *st = part(state >= 2 && state <= 3 ? P_STBG1 : P_STBG0);
     blit(st, x, y);
     char name[32] = "";
-    if (state) { /* FUN_089eebc0: the card's name, or its body's when it has none */
-        savedata_card_name(number, name, sizeof name);
-        if (!name[0])
-            snprintf(name, sizeof name, "%s", oke_body_name(hw_get(card, HW_BODY)) ? oke_body_name(hw_get(card, HW_BODY)) : "");
-    }
+    if (state)
+        oke_card_label(number, name, sizeof name);
     /* the text at +0x3C (FUN_089e5dcc: font 0, 6, 12 x 12, spacing 4) */
     TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0); /* colour 0 */
     ui_text(name, &ts, x + 7, y + (height(st) - 12) / 2, 1.0f);
@@ -177,9 +195,9 @@ int oke_card_draw(int number, int x, int y, bool selected)
     if (state) {
         ui_fill(x + 4, y + 2, 0x30, 0x30, 0x7F000000);
         ui_fill(x + 0x7A, y + 0x13, 0x20, 0x20, 0x7F000000);
-        blit(card_picture(&g_picture, "card picture", 5, 48, card->hardware + HW_PICTURE,
+        blit(card_picture(&g_picture[pic_slot(number)], "card picture", 5, 48, card->hardware + HW_PICTURE,
                           card->hardware + HW_PICTURE_PALETTE), x + 4, y + 2);
-        blit(card_picture(&g_emblem, "card emblem", 4, 32, card->hardware + HW_EMBLEM,
+        blit(card_picture(&g_emblem[pic_slot(number)], "card emblem", 4, 32, card->hardware + HW_EMBLEM,
                           card->hardware + HW_EMBLEM_PALETTE), x + 0x7A, y + 0x13);
         blit(part(P_BSO), x + 0x35, y + 5);
         int body = hw_get(card, HW_BODY), ix = 0x3F;
@@ -203,6 +221,17 @@ int oke_card_draw(int number, int x, int y, bool selected)
     }
     y += height(hd);
     return y - top;
+}
+
+void oke_card_draw_picture(int number, int x, int y, int w, int h, uint32_t color)
+{
+    const OkeDataBase *card = savedata_card(number);
+    if (!card || !card->header[0])
+        return;
+    Picture *p = card_picture(&g_picture[pic_slot(number)], "card picture", 5, 48, card->hardware + HW_PICTURE,
+                              card->hardware + HW_PICTURE_PALETTE);
+    if (p)
+        picture_draw_ex(p, x, y, 0, w, h, 0, 0, 0x30, 0x30, BLEND_ALPHA, color, 0, 0, 0, 0);
 }
 
 int oke_card_draw_numbered(int number, int x, int y, bool selected)

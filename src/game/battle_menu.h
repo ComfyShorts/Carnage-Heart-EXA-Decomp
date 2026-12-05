@@ -56,6 +56,8 @@ void battle_menu_start_story(void);
 void battle_menu_battle_over(int result);
 /* The hub has ended because the step is done (battle_menu_update returned 0). */
 bool battle_menu_story_advanced(void);
+/* The screens are Story Mode's briefing hub (not Battle Mode's menu). */
+bool battle_menu_is_story(void);
 /* Story Mode: the script hidden on a screen (CEventScriptField menu `menu`, as ops
  * 0x1F / 0x20 number them, and key) plays over it once, as the screen opens. False
  * when there's none. */

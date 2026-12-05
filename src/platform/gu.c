@@ -123,6 +123,24 @@ static void update_stall(void)
         sceGeListUpdateStallAddr(g.qid, g.ctx[GU_DIRECT].cur);
 }
 
+/* A host pointer as a GE address: inside the VRAM buffer it is 0x04000000 + offset. */
+static uint32_t ge_addr(const void *p)
+{
+    const uint8_t *v = psp_ge_vram();
+    if ((const uint8_t *)p >= v && (const uint8_t *)p < v + PSP_EDRAM_SIZE)
+        return 0x04000000u + (uint32_t)((const uint8_t *)p - v);
+    return addr_of(p);
+}
+
+void *psp_gu_frame_buffer(bool display, int *psm, int *fbw)
+{
+    if (psm)
+        *psm = g.draw_psm;
+    if (fbw)
+        *fbw = display ? g.disp_fbw : g.draw_fbw;
+    return psp_ge_vram() + (display ? g.disp_fbp : g.draw_fbp);
+}
+
 /* ---- GE callbacks ---- */
 
 static void on_signal(int id, void *arg)
@@ -864,6 +882,22 @@ void sceGuSprite(int x, int y, int z, int u, int v, int flip, int corner)
     emit_addr(0x01, p);
     emit(0x04, (uint32_t)(GU_SPRITES << 16 | 2));
     update_stall();
+}
+
+/* sceGuCopyImage: a block transfer (TRXSBP .. TRXKICK); 8 high address bits in the
+ * buffer-width words, as the other addresses here (ge.h). */
+void sceGuCopyImage(int psm, int sx, int sy, int width, int height, int srcw, void *src, int dx, int dy,
+                    int destw, void *dest)
+{
+    uint32_t s = ge_addr(src), d = ge_addr(dest);
+    emit(0xB2, s & 0xFFFFFF);
+    emit(0xB3, (s >> 8 & 0xFF0000) | (uint32_t)(srcw & 0x7FF));
+    emit(0xEB, (uint32_t)(sy << 10 | sx));
+    emit(0xB4, d & 0xFFFFFF);
+    emit(0xB5, (d >> 8 & 0xFF0000) | (uint32_t)(destw & 0x7FF));
+    emit(0xEC, (uint32_t)(dy << 10 | dx));
+    emit(0xEE, (uint32_t)((height - 1) << 10 | (width - 1)));
+    emit(0xEA, psm == GU_PSM_8888 ? 1 : 0);
 }
 
 /* ---- libgum ---- */

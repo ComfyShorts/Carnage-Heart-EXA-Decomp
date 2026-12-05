@@ -31,7 +31,4 @@ const char *team_string(int id);
 /* A team card's line in the team list: number, name and OKE count. */
 void team_label(int team, char *out, size_t n);
 
-/* The team window: emblem, name, OKE count and the three members. */
-void team_panel_draw(int team, int x, int y, int cursor);
-
 #endif

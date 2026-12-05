@@ -58,7 +58,9 @@ game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at o
 (tested in the cloud build only; not tested on Windows yet). OKE Configuration's
 parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
 the Body list's close-up uses the game's camera (both checked against a PPSSPP
-screenshot in the cloud; not tested on Windows). The lists also show each part's icon,
+screenshot in the cloud; not tested on Windows). Each OKE card's picture is taken
+as the game takes it, when you leave Hardware Setup, Customization or Emblems (checked
+in the cloud against the game's own stored pictures; not tested on Windows). The lists also show each part's icon,
 the game's dark cursor bar, and names coloured by the weight the OKE would have with
 that part (green under 70 % of the payload, dark grey to 100 %, orange, red; cloud
 screenshots only, not tested on Windows). Without

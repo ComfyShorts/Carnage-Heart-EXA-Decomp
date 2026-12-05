@@ -5,8 +5,13 @@
 #define GAME_OKE_CARD_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #define OKE_CARD_W 0x9E
+
+/* FUN_089eebc0: the card's name, or its body's when it has none; "" when unused. */
+void oke_card_label(int number, char *out, size_t n);
 
 /* Draws card `number` at (x, y), highlighted when `selected`; returns its height. */
 int oke_card_draw(int number, int x, int y, bool selected);
@@ -19,6 +24,10 @@ int oke_card_program_mark(int number);
 /* COkeCardNumber (FUN_089e6a28): the card, then its number + 1 in two white number
  * pictures at (+3, +3) (CDrawNumeric, 2 digits with leading zeros). */
 int oke_card_draw_numbered(int number, int x, int y, bool selected);
+
+/* The card's OKE picture (48 x 48) drawn into w x h, as the team card draws its
+ * members (FUN_08acbf3c); nothing for an unused card. */
+void oke_card_draw_picture(int number, int x, int y, int w, int h, uint32_t color);
 
 /* COkeCardSelectMngr's grid of cards (FUN_089e9618 / FUN_089eaa08 / FUN_089e9048):
  * two columns 0xA0 apart from x 0x91, rows 0x58 apart from y 0x30, two rows in view

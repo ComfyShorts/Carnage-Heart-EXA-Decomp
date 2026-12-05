@@ -455,6 +455,7 @@ void battle_menu_start(void) { menu_start(false); }
 void battle_menu_start_story(void) { menu_start(true); }
 
 bool battle_menu_story_advanced(void) { return g.story_advance; }
+bool battle_menu_is_story(void) { return g.story; }
 
 /* CBattleMissionFlow's result (FUN_08818ff0): a won battle on a mission's stage moves
  * the story on, unless the step is a lesson's (FUN_08a69a64). */

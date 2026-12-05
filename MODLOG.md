@@ -2,6 +2,74 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: OKE card pictures taken as the game takes them
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The port now takes each OKE card's picture (the 48 x 48 close-up on the card) when
+    you leave Hardware Setup, OKE Customization or Emblems on a card in use, as the
+    game does. Before, it never took one, so cards designed in the port showed an
+    empty dark grey box.
+  - Port-only repair: cards in use whose picture is blank get it when OKE
+    Configuration or Team Formation opens
+    (`docs/mod-features/card-picture-repair.md`).
+  - Platform: `sceGuCopyImage` (a GE block transfer) and `psp_gu_frame_buffer`.
+  - `okemodel_bone_position`: where a bone sits in a pose.
+- **Why:** the owner's report "there were no icons in the select OKE card menu".
+- **Real or guess or not tested:**
+  - Real: `FUN_08a77758` (background, snapshot camera, copy of the 0x60 square halved
+    to 0x30), `FUN_088fde78` mode 3 (table `0x08c7e300`), the close-up viewport in
+    `FUN_088fb530`.
+  - Checked: all 12 test-save cards retaken in the cloud and compared with the
+    pictures the game stored in them: same framing and size.
+  - Guess: the colour reduction (median cut, not the game's `FUN_08a37184`).
+  - Failures on the way: the first try read the frame buffer while the frame was
+    still being built (every card got the same stale picture); the second copied from
+    the draw buffer, but `render.c` swaps buffers before the packet runs; the third
+    drew the shared viewer model, which the screen recoloured later in the same
+    packet. The fix uses the displayed buffer at build time and a model of its own.
+  - Not tested: real Windows; a card made from scratch in the port (tested by
+    retaking the test save's cards).
+- **How to test:** see the PR.
+- **Docs updated:** `docs/screens.md` ("The OKE card's picture"),
+  `docs/mod-features/card-picture-repair.md`.
+- **Known gaps:** the card's picture zoom and pan words aren't applied.
+
+## 2026-12-05: Team Formation as the game draws it
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The game's team card: number, name, owner, the members' names and pictures,
+    the emblem, the formation grid, and "Battles No." and "Rating" in Battle Mode.
+  - Top menu: the card shows the selected team, and nothing shows when no team is
+    selected (it used to show an empty window).
+  - Select Team: a column of team cards with the cursor and a scroll bar, under the
+    "Select Team" title, instead of a text list.
+  - Register Member: the team card at the top right, the formation grid beside it,
+    and three panels (First / Second / Third OKE) with the member's card or the
+    "ENTRY" picture; left / right move between them, as in the game (it was up /
+    down). The button guide "Select OKE / Unregister / Formation".
+  - Picking an OKE for a team uses the Select OKE Card grid.
+  - "No team is selected" and the other Team Formation warnings are red.
+  - Each OKE card keeps its own picture, so a screen with several cards can't show
+    one card's picture on another.
+- **Why:** the owner's Team Formation screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `CTeamCardDrawer` (`FUN_08acd908` and its parts), layout `FUN_08ad2c84`,
+    `CTeamMemberCardListWnd` (`FUN_08ac86f0`, `FUN_08ac9cf0`), `CTeamFormationWnd`
+    (`FUN_08abe480`, `FUN_08abe5c8`), help colours `FUN_08ac77d4`.
+  - Checked: cloud shots of every screen, compared with the owner's shots.
+  - Guess: the spacing of Select Team's cards (0x68, measured; the game bends them
+    on a carousel); the key guide's part and place.
+  - Not tested: real Windows; Story Mode's team card; installed teams.
+- **How to test:** Battle Mode > Team Formation: Select Team, Register Member,
+  then circle on a slot.
+- **Docs updated:** `docs/screens.md` (Team Formation).
+- **Known gaps:** an OKE that takes more than one spot isn't shown across slots;
+  the grid marks don't slide; the "new" mark and the card shine aren't drawn.
+
 ## 2026-12-05: Select OKE Card as the game's card grid; help text wraps
 
 - **Date:** 2026-12-05
