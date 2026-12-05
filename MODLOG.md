@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-05: OKE Customization laid out as the game's
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/project-thread-p7piz7` (PR 15, not merged)
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, not merged)
 - **What changed:**
   - The colour info window on the right: "Paint Pattern n", "Polish Level n", and
     Main and Accent colour swatches that show the colour and the polish, as in the
@@ -36,7 +36,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-05: Chip grid: no more light lines; the zoom hint moves to the button strip
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/project-thread-p7piz7` (PR 15, not merged)
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, not merged)
 - **What changed:**
   - The thin light lines across the chip grid (one down, one across, near the
     cursor) are gone. They were a port bug: the floor tiles' screen places were
