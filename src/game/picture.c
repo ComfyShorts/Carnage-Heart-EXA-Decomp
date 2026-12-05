@@ -195,8 +195,9 @@ Picture *picture_from_pixels(const char *name, int format, int w, int h, const v
     p->file = buf;
     p->refs = 1;
     p->palette_frame = -1;
+    /* One level (picture_bind binds level_data, so it must be set as parse_image does). */
     p->image = (GimImage){.format = format, .width = w, .height = h, .bpp = format == 4 ? 4 : 8, .pitch_px = w,
-                          .frames = 1, .frame_data = {buf}};
+                          .pitch_align = 1, .frames = 1, .levels = 1, .frame_data = {buf}, .level_data = {{buf}}};
     p->palette = (GimImage){.format = 3, .width = format == 4 ? 16 : 256, .height = 1, .bpp = 32,
                             .pitch_px = format == 4 ? 16 : 256, .frames = 1, .frame_data = {buf + ib}};
     p->has_palette = 1;
@@ -352,13 +353,17 @@ void picture_bind(const Picture *p)
     /* Every mipmap level, as the game's texture set-up does (FUN_08b581c4: TMODE's
      * level count, then TBP/TBW/TSIZE for each level, each half the size of the one
      * before). The GE picks a level by how far apart the texels land on screen. */
-    sceGuTexMode(im->format, im->levels - 1, 0, im->swizzled);
-    for (int l = 0; l < im->levels; l++) {
+    int levels = im->levels < 1 ? 1 : im->levels;
+    sceGuTexMode(im->format, levels - 1, 0, im->swizzled);
+    for (int l = 0; l < levels; l++) {
         int w = im->width >> l, h = im->height >> l;
         w = w < 1 ? 1 : w;
         h = h < 1 ? 1 : h;
         int pitch = l == 0 ? im->pitch_px : level_pitch(im, w);
-        sceGuTexImage(l, pow2_at_least(w), pow2_at_least(h), pitch, im->level_data[f][l]);
+        /* Level 0 is always the frame's own data (a picture made from pixels has no
+         * level list of its own). */
+        const uint8_t *data = l == 0 ? im->frame_data[f] : im->level_data[f][l];
+        sceGuTexImage(l, pow2_at_least(w), pow2_at_least(h), pitch, data);
     }
     if (im->format >= 4) {
         const GimImage *pal = &p->palette;

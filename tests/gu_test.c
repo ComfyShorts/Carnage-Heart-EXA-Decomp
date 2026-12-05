@@ -9,6 +9,8 @@
 
 #include "ge.h"
 #include "gu.h"
+#include "heap.h"
+#include "picture.h"
 #include "psp_imports.h"
 
 static int failures;
@@ -242,6 +244,30 @@ int main(int argc, char **argv)
     CHECK(px(401, 201) == 0x00FF00, "mipmap: 4 texels a pixel use the smaller level (got %08X)", px(401, 201));
     CHECK(px(420, 210) == 0x0000FF, "mipmap: stretched, level 0 (got %08X)", px(420, 210));
     CHECK(px(401, 241) == 0x0000FF, "mipmap: no level count, level 0 only (got %08X)", px(401, 241));
+
+    /* A picture made from pixels (the OKE card pictures, picture_from_pixels) binds its
+     * own data: it has no GIM level list, and binding no level 0 drew noise (PR 27). */
+    static uint8_t heap_mem[1 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    static uint8_t idx[16 * 16];
+    static uint32_t pal[256];
+    memset(idx, 1, sizeof idx);
+    pal[1] = 0xFF00FF00;
+    Picture *made = picture_from_pixels("test card", 5, 16, 16, idx, pal);
+    CHECK(made != NULL, "picture_from_pixels");
+    sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+    sceGuEnable(GU_TEXTURE_2D);
+    picture_bind(made);
+    sceGuTexFilter(0, 0);
+    sceGuTexFunc(3, 1);
+    TexVtx *pq = sceGuGetMemory(2 * sizeof *pq);
+    pq[0] = (TexVtx){0, 0, 0xFFFFFFFF, 440, 200, 0};
+    pq[1] = (TexVtx){16, 16, 0xFFFFFFFF, 456, 216, 0};
+    sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, pq);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    CHECK(px(448, 208) == 0x00FF00, "a picture made from pixels draws its own texels (got %08X)", px(448, 208));
 
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];
