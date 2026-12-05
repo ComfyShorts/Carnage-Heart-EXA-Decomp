@@ -2031,17 +2031,23 @@ static int record_arena(int y)
     return 0x3A;
 }
 
-static void draw_select_records(void)
+/* CVictoryPointWnd (FUN_0885e0c4, FUN_0885e1d8, draw FUN_0885e358): the stripe
+ * window at (0x1E0 - 0xAA, 2), "Victory Points" (CBattleModeMngr string 0x28) at
+ * (+10, +9), the points in 5 number cells with the P unit at (+0x60, +9). The Shop
+ * has the same window at the same place (CShopMngr +0x6E4, FUN_08a73798). */
+void battle_menu_draw_vp(void)
 {
-    /* CVictoryPointWnd (FUN_0885e0c4, FUN_0885e1d8, draw FUN_0885e358): the stripe
-     * window at (0x1E0 - 0xAA, 2), "Victory Points" (CBattleModeMngr string 0x28) at
-     * (+10, +9), the points in 5 number cells with the P unit at (+0x60, +9). */
     int vx = 0x1E0 - VP_W, vy = 2;
     ui_five_piece(PART_SW0T0, vx, vy, VP_W, VP_H);
     TextStyle vp = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
     ui_text(s_mode(0x28), &vp, vx + 10, vy + 9, 1.0f);
     NumericStyle num = numeric_style(5, 0);
     numeric_draw(&num, (float)savedata_money(), 0, NUM_UNIT_P, vx + 0x60, vy + 9, 1.0f);
+}
+
+static void draw_select_records(void)
+{
+    battle_menu_draw_vp();
     /* The record window (FUN_08821a50): Battle Mode shows Test Programs Run, the arena
      * record and Number of Battles; Story Mode shows the rows of the hub's items that
      * are on its menu (Test Program, Battle Arena, Mission: Completed Missions). */
