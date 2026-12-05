@@ -67,6 +67,44 @@ const Controls *psp_controls(void)
     return &g_controls;
 }
 
+static void keys_changed(void);
+
+/* The settings menu's Controls page: new bindings, live (main thread, as the event
+ * pump that reads them). */
+void psp_controls_replace(const Controls *c)
+{
+    controls_ready();
+    g_controls = *c;
+    keys_changed();
+}
+
+/* Writes the bindings in use to controls.ini (making its folder). */
+bool psp_controls_save(void)
+{
+    controls_ready();
+    const char *path = controls_config_path();
+    if (!path)
+        return false;
+    char dir[1024];
+    snprintf(dir, sizeof dir, "%s", path);
+    char *slash = strrchr(dir, '/'), *bslash = strrchr(dir, '\\');
+    if (bslash && (!slash || bslash > slash))
+        slash = bslash;
+    if (slash) {
+        *slash = 0;
+        SDL_CreateDirectory(dir);
+    }
+    static char buf[8192];
+    size_t n = controls_write(&g_controls, buf, sizeof buf);
+    if (n >= sizeof buf || !SDL_SaveFile(path, buf, n)) {
+        SDL_Log("[input] can't write %s: %s", path, SDL_GetError());
+        return false;
+    }
+    snprintf(g_config_status, sizeof g_config_status, "%s", path);
+    SDL_Log("[input] controls saved to %s", path);
+    return true;
+}
+
 const char *psp_controls_status(void)
 {
     controls_ready();

@@ -15,6 +15,14 @@ static char g_title[128];
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_screen;
 static bool g_quit_requested; /* the overlay's Quit button */
+static bool g_focused = true;  /* the window has the keyboard (for "mute in the background") */
+static int g_logical_w = PSP_SCREEN_W, g_logical_h = PSP_SCREEN_H; /* the aspect setting's shape */
+
+static void apply_audio(void)
+{
+    psp_audio_set_levels(g_settings.volume, g_settings.music, g_settings.effects,
+                         g_settings.mute || (g_settings.mute_in_background && !g_focused));
+}
 
 static SDL_ScaleMode filter_mode(void)
 {
@@ -30,23 +38,35 @@ static SDL_ScaleMode filter_mode(void)
     }
 }
 
-/* The live graphics settings: fullscreen, filter, fit and vsync. Called at start and
- * whenever the overlay changes one. The defaults are what the port always did. */
+/* The live settings: fullscreen, filter, fit, aspect, vsync, the GE's picture options
+ * and the audio levels. Called at start and whenever the overlay changes one. The
+ * defaults are what the port always did. */
 void psp_platform_apply_display(void)
 {
+    psp_ge_set_enhancements(g_settings.texture_filter, g_settings.trilinear, g_settings.dither);
+    apply_audio();
     if (!g_window || !g_renderer)
         return;
     SDL_SetWindowFullscreen(g_window, g_settings.fullscreen);
     SDL_RendererLogicalPresentation fit = g_settings.fit == FIT_INTEGER   ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
                                           : g_settings.fit == FIT_STRETCH ? SDL_LOGICAL_PRESENTATION_STRETCH
                                                                           : SDL_LOGICAL_PRESENTATION_LETTERBOX;
-    /* Keep the PSP's 480x272 coordinate space whatever the window size. */
-    SDL_SetRenderLogicalPresentation(g_renderer, PSP_SCREEN_W, PSP_SCREEN_H, fit);
+    /* The PSP's 480 x 272 (very nearly 16:9), or the shape picked in the settings: the
+     * picture is stretched to it. */
+    g_logical_h = PSP_SCREEN_H;
+    g_logical_w = g_settings.aspect == ASPECT_16_9    ? (PSP_SCREEN_H * 16 + 4) / 9
+                  : g_settings.aspect == ASPECT_16_10 ? (PSP_SCREEN_H * 16 + 5) / 10
+                  : g_settings.aspect == ASPECT_4_3   ? (PSP_SCREEN_H * 4 + 1) / 3
+                                                      : PSP_SCREEN_W;
+    SDL_SetRenderLogicalPresentation(g_renderer, g_logical_w, g_logical_h, fit);
     SDL_SetRenderVSync(g_renderer, g_settings.vsync ? 1 : 0);
     if (g_screen)
         SDL_SetTextureScaleMode(g_screen, filter_mode());
-    SDL_Log("[platform] display: %s, filter %s, fit %s, vsync %s", g_settings.fullscreen ? "fullscreen" : "window",
-            settings_filter_name(g_settings.filter), settings_fit_name(g_settings.fit), g_settings.vsync ? "on" : "off");
+    SDL_Log("[platform] display: %s, filter %s, fit %s, aspect %s, vsync %s; textures %s%s, dithering %s",
+            g_settings.fullscreen ? "fullscreen" : "window", settings_filter_name(g_settings.filter),
+            settings_fit_name(g_settings.fit), settings_aspect_name(g_settings.aspect), g_settings.vsync ? "on" : "off",
+            settings_texfilter_name(g_settings.texture_filter), g_settings.trilinear ? " + trilinear" : "",
+            g_settings.dither ? "as the PSP" : "off");
 }
 
 static void overlay_quit(void) { g_quit_requested = true; }
@@ -142,6 +162,10 @@ bool psp_platform_pump(void)
         return false;
     bool was_open = overlay_is_open();
     while (SDL_PollEvent(&ev)) {
+        if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST || ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            g_focused = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+            apply_audio();
+        }
         /* The settings overlay first: F1, and everything while it's open. */
         if (overlay_event(&ev))
             continue;
@@ -168,6 +192,13 @@ bool psp_platform_pump(void)
     if (overlay_is_open() != was_open || overlay_is_open())
         psp_ctrl_release_all();
     psp_ctrl_set_blocked(overlay_is_open());
+    /* "Pause the game while this menu is open": no vertical blanks, no sound. */
+    bool pause = overlay_is_open() && g_settings.menu_pause;
+    if (pause != psp_display_paused()) {
+        psp_display_set_paused(pause);
+        psp_audio_set_paused(pause);
+        SDL_Log("[platform] game %s", pause ? "paused (settings menu open)" : "running");
+    }
     /* The keys for the buttons the screen's help text names, in the title bar. */
     char hint[256], title[400];
     if (psp_help_hint(hint, sizeof hint) && g_window) {
@@ -208,7 +239,7 @@ void psp_platform_present(void)
         }
     } else {
         SDL_SetRenderDrawColor(g_renderer, 24, 32, 48, 255);
-        SDL_FRect screen = {0, 0, PSP_SCREEN_W, PSP_SCREEN_H};
+        SDL_FRect screen = {0, 0, (float)g_logical_w, (float)g_logical_h};
         SDL_RenderFillRect(g_renderer, &screen);
         SDL_SetRenderDrawColor(g_renderer, 90, 120, 170, 255);
         SDL_RenderRect(g_renderer, &screen);

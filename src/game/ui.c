@@ -180,6 +180,22 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr)
     sceGuEnable(GU_TEXTURE_2D);
 }
 
+void ui_line_box(int x, int y, int w, int h, uint32_t abgr)
+{
+    ColorVertex *v = sceGuGetMemory(8 * (int)sizeof *v);
+    if (!v)
+        return;
+    const int16_t px[8] = {(int16_t)x, (int16_t)x, (int16_t)x, (int16_t)(x + w + 1),
+                           (int16_t)(x + w), (int16_t)(x + w), (int16_t)(x + w), (int16_t)x};
+    const int16_t py[8] = {(int16_t)y, (int16_t)(y + h), (int16_t)(y + h), (int16_t)(y + h),
+                           (int16_t)(y + h + 1), (int16_t)y, (int16_t)y, (int16_t)y};
+    for (int i = 0; i < 8; i++)
+        v[i] = (ColorVertex){abgr, px[i], py[i], 0, 0};
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 8, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
 int ui_text(const char *s, const TextStyle *st, int x, int y, float alpha)
 {
     if (!s || alpha <= 0.0f)

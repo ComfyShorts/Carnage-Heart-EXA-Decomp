@@ -108,7 +108,22 @@ made from pixels at run time (`picture_from_pixels`: the OKE card pictures and e
 has one level, its own data; until the fix below it had no level list, so the bind gave
 the GE no level 0 and the cards showed noise (test in `chexa-gu-test`).
 
-Not yet (each logs once when met): lighting, skinning and morphing, Bezier and
+Lighting (2026-12-05, for the OKE viewer's polish): per vertex, as the PSP does it. The
+colour is the emissive (0x54) plus the global ambient (0x5C/0x5D) times the material
+ambient, plus for each enabled light (0x18-0x1B; type and kind 0x5F + n, position
+0x63 + 3n, colours 0x8F + 3n, attenuation 0x7B + 3n, spot 0x87 / 0x8B + n) its
+ambient, its diffuse (N.L, or (N.L)^power for the powered kind) and, for the
+diffuse-and-specular kind, its specular ((N.H)^power, H = L + (0, 0, 1), only where
+N.L >= 0). It works in world space with the world-transformed normal, as PPSSPP does.
+The colour material bits (0x53) take the vertex colour (or the material ambient when
+the vertex has none). With LMODE 1 the specular is a second colour, interpolated and
+added after texturing, before fog; with 0 it joins the primary colour. Only the design
+viewer turns lighting on (`oke_view.c`); everything else is still drawn unlit, which
+matches the game wherever its white ambient saturates the lit colour (true for the OKE
+paint materials, ambient 0x8085 = white). Check: `chexa-gu-test` (lit squares facing
+and facing away from a light).
+
+Not yet (each logs once when met): skinning and morphing, Bezier and
 spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
 dithering, texture projection and environment mapping.
 
