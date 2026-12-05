@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: OKE Customization laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 15, not merged)
+- **What changed:**
+  - The colour info window on the right: "Paint Pattern n", "Polish Level n", and
+    Main and Accent colour swatches that show the colour and the polish, as in the
+    game. It replaces the card window, which the game doesn't show here.
+  - The Paint Pattern window: the game's size and frame, the big number pictures, a
+    dark box under the current number with the number in white, sliding as you move,
+    and the saved pattern marked. Polish uses the same frame and the game's width.
+  - "Rotate Camera" in the button strip at the bottom left.
+  - The menu keeps its selected button while a window is open.
+  - The help line now stays "Change the color of your OKE..." in every part of this
+    screen, as the game does (the port used to show each item's own line, which the
+    game never shows).
+- **Why:** the owner's OKE Customization screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: setup `FUN_088ba534`, info window `FUN_088a30dc` / `FUN_088a31f8` /
+    `FUN_088a3310`, swatch `FUN_088a4528` / `FUN_088a4bf0`, design window
+    `FUN_088a07a8` / `FUN_088a0b80`, frame `FUN_08ae2b28` / `FUN_08ae4e78`, help
+    `FUN_088bc9fc`; sizes read from the machine code where the export lost them.
+  - Checked: cloud shots against the owner's PPSSPP shot.
+  - Guess: the white digit under the cursor is clipped with a scissor (the game uses
+    the stencil); same look.
+  - Not tested: real Windows; Main / Accent Color and Polish against PPSSPP.
+- **How to test:** OKE Configuration > OKE Customization, then Design, Main Color,
+  Polish.
+- **Docs updated:** `docs/screens.md` (OKE Customization row).
+- **Known gaps:** the windows' slide-in animations are the port's.
+
 ## 2026-12-05: Chip grid: no more light lines; the zoom hint moves to the button strip
 
 - **Date:** 2026-12-05
