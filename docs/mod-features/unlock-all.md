@@ -34,7 +34,8 @@ There's no button for it in the game.
 ## Limits
 
 - It doesn't unlock menus, missions or Shop items, only the chip list and the parts
-  lists.
+  lists. (The Shop's Battle Mode items are given for free by default anyway: see
+  [shop-unlocked.md](shop-unlocked.md).)
 - A Story Mode lesson can expect you to have only some chips; with everything open the
   lists look different from the lesson's pictures.
 
