@@ -46,7 +46,10 @@ void psp_platform_apply_display(void)
 {
     psp_ge_set_enhancements(g_settings.texture_filter, g_settings.trilinear, g_settings.dither);
     psp_ge_set_anisotropy(g_settings.anisotropy);
-    psp_ge_set_render_scale(settings_draw_scale(&g_settings));
+    /* With the GPU renderer the GPU draws the large picture (gpu.c); the software GE
+     * draws VRAM's at 1x only. Antialiasing isn't on the GPU yet (step 6). */
+    psp_ge_set_render_scale(psp_gpu_active() ? 1 : settings_draw_scale(&g_settings));
+    psp_gpu_set_scale(g_settings.resolution);
     apply_audio();
     if (!g_window || !g_renderer)
         return;
@@ -167,6 +170,7 @@ bool psp_platform_init(const char *title, int scale)
         SDL_Quit();
         return false;
     }
+    psp_ge_set_gpu(psp_gpu_active());
     psp_platform_apply_display();
     SDL_Log("[platform] SDL %d.%d.%d, video driver %s, renderer %s, window %dx%d",
             SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
@@ -233,6 +237,8 @@ bool psp_platform_pump(void)
     return true;
 }
 
+static bool g_gpu_logged;
+
 void psp_platform_present(void)
 {
     /* The frame buffer the game is displaying, or a dark placeholder with the screen
@@ -241,6 +247,8 @@ void psp_platform_present(void)
     static int cap, tex_w, tex_h;
     int res = g_settings.resolution < 1 ? 1 : g_settings.resolution;
     int aa = settings_draw_scale(&g_settings) / res;
+    if (psp_gpu_active())
+        res = aa = 1; /* the GPU draws the large picture; the software one is 1x */
     if (cap < PSP_SCREEN_W * PSP_SCREEN_H * res * res) {
         SDL_free(pixels);
         cap = PSP_SCREEN_W * PSP_SCREEN_H * res * res;
@@ -253,7 +261,19 @@ void psp_platform_present(void)
     SDL_RenderClear(g_renderer);
     int w = 0, h = 0;
     SDL_Texture *gpu_pic = NULL;
-    if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h) && psp_gpu_active() &&
+    uint32_t off;
+    int bufw, psm;
+    if (psp_gpu_active() && psp_display_buffer(&off, &bufw, &psm) &&
+        (gpu_pic = psp_gpu_ge_shown(off, psm, bufw)) != NULL) {
+        /* The GPU renderer drew this picture itself (everything in it was something
+         * it can draw). */
+        SDL_SetTextureScaleMode(gpu_pic, filter_mode());
+        SDL_RenderTexture(g_renderer, gpu_pic, NULL, NULL);
+        if (!g_gpu_logged) {
+            g_gpu_logged = true;
+            SDL_Log("[gpu] a frame drawn by the GPU is on screen");
+        }
+    } else if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h) && psp_gpu_active() &&
         (gpu_pic = psp_gpu_picture(pixels, w, h)) != NULL) {
         /* The GPU renderer: the picture went through its shader into a GPU texture. */
         SDL_SetTextureScaleMode(gpu_pic, filter_mode());

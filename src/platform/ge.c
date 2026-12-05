@@ -32,6 +32,7 @@
  * Internal resolution (the settings menu, off by default): see "internal resolution"
  * below. The 1x picture in VRAM is always drawn exactly as before. */
 #include "ge.h"
+#include "gpu.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
 
@@ -819,6 +820,7 @@ typedef struct Target {
     int aniso;              /* anisotropic filtering's most samples (1 = off) */
     int qslot;              /* 0 the VRAM buffer, 1 its high-resolution shadow (queue_target) */
     const struct Target *hi; /* do_prim's: the shadow drawn alongside, or NULL */
+    const GpuState *gpu;    /* do_prim's: the GPU renderer draws it too (gpu.c), or NULL */
     bool fog;               /* fog on a transformed primitive */
     bool spec;              /* lit with the separate specular colour (LMODE 1) */
     uint32_t fog_color;
@@ -1597,6 +1599,20 @@ typedef struct ShadowZ {
 static Shadow g_sh[MAX_SHADOWS];
 static ShadowZ g_shz[2];
 static SDL_Mutex *g_sh_lock;      /* the shadow table, against the display's reads */
+void psp_ge_decode_rows(const uint8_t *src, int psm, int fbw, int w, int h, uint32_t *rgba)
+{
+    for (int y = 0; y < h; y++) {
+        uint32_t *o = rgba + (size_t)y * w;
+        if (psm == 3) {
+            memcpy(o, src + (size_t)y * fbw * 4, (size_t)w * 4);
+            continue;
+        }
+        const uint16_t *row = (const uint16_t *)(src + (size_t)y * fbw * 2);
+        for (int x = 0; x < w; x++)
+            o[x] = decode16(row[x], psm);
+    }
+}
+
 static SDL_AtomicInt g_scale_req; /* the settings' scale (0/1 = off) */
 static int g_scale = 1;           /* the scale the shadows use, changed between lists */
 static uint32_t g_list_gen = 1;
@@ -1618,6 +1634,15 @@ void psp_ge_note_display(uint32_t off, int bufw, int psm)
 }
 
 static int px_bytes(int psm) { return psm == 3 ? 4 : 2; }
+
+/* One of the last two buffers the game displayed. */
+static bool is_displayed(uint32_t fbp, int psm, int fbw)
+{
+    for (int i = 0; i < 2; i++)
+        if (g_disp_fb[i].fbw && g_disp_fb[i].fbp == fbp && g_disp_fb[i].psm == psm && g_disp_fb[i].fbw == fbw)
+            return true;
+    return false;
+}
 
 static void shadow_free(Shadow *S)
 {
@@ -1676,11 +1701,7 @@ static Shadow *shadow_find(uint32_t fbp, int psm, int fbw)
 static Shadow *shadow_for(const Target *t)
 {
     uint32_t fbp = (uint32_t)(t->fb - g_vram);
-    bool shown = false;
-    for (int i = 0; i < 2; i++)
-        shown |= g_disp_fb[i].fbw && g_disp_fb[i].fbp == fbp && g_disp_fb[i].psm == t->psm &&
-                 g_disp_fb[i].fbw == t->fbw;
-    if (!shown)
+    if (!is_displayed(fbp, t->psm, t->fbw))
         return NULL;
     Shadow *S = shadow_find(fbp, t->psm, t->fbw);
     if (S)
@@ -2168,6 +2189,127 @@ direct: {
 }
 }
 
+/* ---- the GPU renderer (gpu.c) ----
+ *
+ * With the GPU renderer on, every primitive aimed at a buffer the game displays is also
+ * sent to the GPU as screen-space triangles, which draws its own copy of that buffer
+ * at the internal resolution. VRAM is still drawn here, exactly as before. Step 2 of
+ * the plan (docs/DESIGN.md): what the GPU can't draw yet marks the copy incomplete, and
+ * the display shows the software picture for it. */
+
+static bool g_gpu_on;
+
+void psp_ge_set_gpu(bool on) { g_gpu_on = on; }
+
+/* The GPU's state for a primitive; false if it can't draw it yet. */
+static bool gpu_begin(const Target *t, GpuState *s)
+{
+    uint32_t fbp = (uint32_t)(t->fb - g_vram);
+    if (!is_displayed(fbp, t->psm, t->fbw) || !psp_gpu_ge_target(fbp, t->psm, t->fbw, t->fb))
+        return false;
+    uint32_t keep = t->clear ? 0 : t->keep;
+    if (t->psm == 0)
+        keep &= 0xFFFFFFu; /* 565 has no alpha */
+    const char *no = t->tex                        ? "textures"
+                     : t->ate && t->at_func != 1   ? "alpha test"
+                     : t->fog                      ? "fog"
+                     : t->spec                     ? "separate specular colour"
+                     : t->ste && !t->clear         ? "stencil"
+                     : keep                        ? "pixel masks"
+                     : (g_ge.reg[CMD_LOE] & 1)     ? "logic ops"
+                     : (g_ge.reg[CMD_CTE] & 1)     ? "color test"
+                                                   : NULL;
+    if (no) {
+        psp_gpu_ge_unsupported(no);
+        return false;
+    }
+    memset(s, 0, sizeof *s);
+    s->clear = t->clear;
+    if (t->clear) {
+        s->write_rgb = (t->cmode & 0x100) != 0;
+        s->write_a = (t->cmode & 0x200) && t->psm != 0;
+        s->write_z = t->clear_z;
+    } else {
+        s->write_rgb = true;
+        s->write_a = t->psm != 0;
+        s->write_z = t->zwrite;
+        s->ztest = t->ztest;
+        s->zfunc = (uint8_t)t->z_func;
+        s->blend = t->abe;
+        s->sf = (uint8_t)t->sf;
+        s->df = (uint8_t)t->df;
+        s->op = (uint8_t)t->op;
+        s->sfix = t->sfix;
+        s->dfix = t->dfix;
+    }
+    s->x0 = (int16_t)t->x0;
+    s->y0 = (int16_t)t->y0;
+    s->x1 = (int16_t)t->x1;
+    s->y1 = (int16_t)t->y1;
+    return true;
+}
+
+static GpuVtx gpu_vtx(float x, float y, float z, uint32_t color)
+{
+    float d = z / 65535.0f;
+    GpuVtx v = {x, y, d < 0 ? 0 : d > 1 ? 1 : d, color};
+    return v;
+}
+
+/* A quad p0 p1 p2 p3 (in order round it) as two triangles. */
+static void gpu_quad(GpuVtx *o, GpuVtx p0, GpuVtx p1, GpuVtx p2, GpuVtx p3)
+{
+    o[0] = p0, o[1] = p1, o[2] = p2;
+    o[3] = p0, o[4] = p2, o[5] = p3;
+}
+
+/* A primitive as the software GE draws it (draw_triangle, draw_sprite, draw_line, plot). */
+static void gpu_emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c)
+{
+    GpuVtx v[6];
+    int n = 6;
+    switch (kind) {
+    case JOB_POINT: {
+        float x = floorf(a->x), y = floorf(a->y);
+        uint32_t col = pack(a->c);
+        gpu_quad(v, gpu_vtx(x, y, a->z, col), gpu_vtx(x + 1, y, a->z, col), gpu_vtx(x + 1, y + 1, a->z, col),
+                 gpu_vtx(x, y + 1, a->z, col));
+        break;
+    }
+    case JOB_LINE: {
+        /* One pixel wide, across the line's major axis; the last pixel isn't drawn. */
+        uint32_t ca = pack(a->c), cb = pack(b->c);
+        float ax = floorf(a->x), ay = floorf(a->y), bx = floorf(b->x), by = floorf(b->y);
+        if (fabsf(b->x - a->x) >= fabsf(b->y - a->y))
+            gpu_quad(v, gpu_vtx(ax, ay, a->z, ca), gpu_vtx(bx, by, b->z, cb), gpu_vtx(bx, by + 1, b->z, cb),
+                     gpu_vtx(ax, ay + 1, a->z, ca));
+        else
+            gpu_quad(v, gpu_vtx(ax, ay, a->z, ca), gpu_vtx(bx, by, b->z, cb), gpu_vtx(bx + 1, by, b->z, cb),
+                     gpu_vtx(ax + 1, ay, a->z, ca));
+        break;
+    }
+    case JOB_SPRITE: {
+        uint32_t col = pack(b->c);
+        gpu_quad(v, gpu_vtx(a->x, a->y, b->z, col), gpu_vtx(b->x, a->y, b->z, col), gpu_vtx(b->x, b->y, b->z, col),
+                 gpu_vtx(a->x, b->y, b->z, col));
+        break;
+    }
+    default: {
+        float area = edge(a, b, c->x, c->y);
+        if (area == 0 || (t->cull && (area < 0) == t->cull_ccw))
+            return;
+        bool g = kind == JOB_TRI_GOURAUD;
+        uint32_t flat = pack(c->c);
+        v[0] = gpu_vtx(a->x, a->y, a->z, g ? pack(a->c) : flat);
+        v[1] = gpu_vtx(b->x, b->y, b->z, g ? pack(b->c) : flat);
+        v[2] = gpu_vtx(c->x, c->y, c->z, flat);
+        n = 3;
+        break;
+    }
+    }
+    psp_gpu_ge_draw(t->gpu, v, n);
+}
+
 static Vtx scaled(const Vtx *v, float n)
 {
     Vtx o = *v;
@@ -2183,6 +2325,8 @@ static Vtx scaled(const Vtx *v, float n)
  * their size. */
 static void emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c, float lo, float hi)
 {
+    if (t->gpu)
+        gpu_emit(t, kind, a, b, c);
     const Target *h = t->hi;
     if (h) {
         if (g_rq.threads > 1 && !g_rq.direct)
@@ -2299,6 +2443,9 @@ static void do_prim(uint32_t data)
     Target hi;
     if (shadow_target(&t, &hi))
         t.hi = &hi;
+    GpuState gs;
+    if (g_gpu_on && gpu_begin(&t, &gs))
+        t.gpu = &gs;
 
     Vtx win[3];
     Clip cwin[3];
@@ -2403,6 +2550,9 @@ static void do_transfer(void)
     for (int y = 0; y < h; y++)
         memmove(d + ((size_t)(dy + y) * dw + dx) * bpp, s + ((size_t)(sy + y) * sw + sx) * bpp, (size_t)w * bpp);
     shadow_transfer(d, dw, bpp, dx, dy, w, h);
+    if (g_gpu_on && d >= g_vram && d < g_vram + PSP_EDRAM_SIZE)
+        psp_gpu_ge_reload((uint32_t)(d - g_vram) + (uint32_t)((dy * dw + dx) * bpp),
+                          (uint32_t)(((h - 1) * dw + w) * bpp));
 }
 
 /* ---- list execution ---- */
@@ -2465,6 +2615,8 @@ static void run_list(GeList *l)
     run_list_queued(l);
     raster_flush();
     shadow_after_list();
+    if (g_gpu_on)
+        psp_gpu_ge_end_list();
 }
 
 static void run_list_queued(GeList *l)
