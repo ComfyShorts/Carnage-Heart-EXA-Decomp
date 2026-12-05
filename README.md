@@ -73,6 +73,11 @@ with Dear ImGui: fullscreen (also F11), picture filter, fit to window, vsync, an
 counter, renderer, drawing threads, window size, folders and the port's optional
 features, saved in `settings.ini` (see `docs/mod-features/settings-overlay.md`; built
 and tested in the cloud on Linux, the Windows exe compiles, not tested on Windows).
+The menu also pauses the game while it's open (can be turned off), rebinds the
+keyboard and gamepad (saved to `controls.ini`), sets master / music / effects volume
+and mute, the picture's aspect ratio, and the texture options: forced texture
+filtering, trilinear filtering and the PSP's dithering (tested in the cloud on test
+drawings and the menu's own tests; not tested with the game or on Windows).
 The port is a portable install: settings, controls and saves go in `data/` next to the
 executable, so the whole folder can live on a USB drive
 (`docs/mod-features/portable-install.md`; not tested on Windows).
