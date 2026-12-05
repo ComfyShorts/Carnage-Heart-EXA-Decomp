@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Deep bone chains on OKE models (Moonlight's launcher, arm and gun)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - OKE models draw each part under one matrix push that walks its bone chain from the
+    root, instead of one push per bone level (`src/game/okemodel.c`, `draw_bone`; the
+    battle's motion skeleton uses the same code).
+  - libgum counts pushes that found the stack full (`gum_push_misses`, port-only,
+    `src/platform/gu.c`).
+- **Why:** the owner's PPSSPP shots of Moonlight with Weapon 3 = Flying Decoy: the
+  launcher box stands on top of the dome; in the port only its top showed through. The
+  model matrix stack holds 8 matrices (`render.c`); Moonlight's chain body > turret >
+  arm > forearm > hand > gun ran past it, the push did nothing, and the pop after it
+  dropped the turret's place, so every bone drawn after (right arm, Weapon 1 gun,
+  Weapon 3 launcher) sat 0.64 too low.
+- **Real or guess or not tested:**
+  - the cause: real (printed the matrix each bone was drawn with: bone 17 at y 5.66
+    instead of 6.30; the data puts the launcher's foot on the dome's surface)
+  - Moonlight's launcher now stands on the dome in cloud screenshots, as in PPSSPP: real
+  - Norlander, Blockhead and Nidhogg (deep chains too) also change; Nidhogg's tail is
+    now one chain instead of pieces stacked under the body. Not compared with PPSSPP
+  - Sem (shallow chains) draws pixel for pixel the same as before: real
+  - the weight: the owner's same build shows 9194 kg in the port and in PPSSPP, so the
+    earlier gaps came from different builds in the two saves (real)
+  - on Windows: not tested
+  - `chexa-oke-view-test`: draws all 37 bodies (pose and motion skeleton) with two outer
+    pushes; no push finds the stack full (it found 32 before the fix)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware on Moonlight with Weapon 3 = Flying Decoy: the olive launcher
+  box stands on top of the dome, in front of the antenna. Rotate the camera: the right
+  arm and the Weapon 1 gun hang at the same height as the left side.
+- **Docs updated:** `docs/graphics.md` (libgum's matrix stack and OKE models), STATUS.md.
+- **Known gaps:** `gmo.c`'s own bone drawing still pushes per level (not checked);
+  Norlander, Blockhead and Nidhogg not compared with PPSSPP.
+
 ## 2026-12-05: The equipped weapons show on the OKE model
 
 - **Date:** 2026-12-05

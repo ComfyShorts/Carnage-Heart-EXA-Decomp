@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "fileio.h"
+#include "gu.h"
 #include "gamedata.h"
 #include "heap.h"
 #include "oke_view.h"
@@ -287,6 +288,48 @@ int main(int argc, char **argv)
               "weapon mounts: %d bodies, %d weapon shapes (%d the model lacks, kept), %d not drawn, %d changed by "
               "an empty slot",
               bodies, shapes, missing, wrong, kept_bad);
+    }
+
+    /* Drawing every body (pose 0, and a motion's skeleton) never runs past the model
+     * matrix stack. CRender gives libgum 8 model matrices (render.c); drawing a bone
+     * chain one push per level ran out on deep chains (Moonlight's turret > arm >
+     * hand > gun, Norlander, Blockhead, Nidhogg's tail): the push did nothing and the
+     * pop after it dropped a parent's place, so Moonlight's right arm, gun and Weapon 3
+     * launcher sat 0.64 low, inside the dome. */
+    {
+        static _Alignas(64) uint32_t list[0x40000];
+        static ScePspFMatrix4 stack[16];
+        static float q[OKE_MAX_BONES][4];
+        for (int i = 0; i < OKE_MAX_BONES; i++)
+            q[i][3] = 1.0f;
+        float root[3] = {0, 0, 0};
+        sceGuInit();
+        sceGumSetMatrixStack(stack, 4, 4, 8, 0);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumPushMatrix(); /* the screen's own push and the viewer's */
+        sceGumPushMatrix();
+        int misses = gum_push_misses(), drawn = 0;
+        for (int body = 0; body <= OKE_ID_MAX; body++) {
+            OkeModel *o = okemodel_load(body, 0);
+            if (!o)
+                continue;
+            sceGuStart(GU_DIRECT, list, sizeof list);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuOffset(2048 - 240, 2048 - 136);
+            sceGuViewport(2048, 2048, 480, 272);
+            okemodel_draw(o, 0);
+            okemodel_draw_skel(o, root, (const float (*)[4])q, OKE_MAX_BONES, 0);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            drawn++;
+            okemodel_free(o);
+        }
+        sceGumPopMatrix();
+        sceGumPopMatrix();
+        CHECK(drawn == OKE_ID_MAX + 1 && gum_push_misses() == misses,
+              "model drawing keeps to the 8-matrix stack: %d bodies, %d pushes with the stack full", drawn,
+              gum_push_misses() - misses);
     }
 
     return failures ? 1 : 0;

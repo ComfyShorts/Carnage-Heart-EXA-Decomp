@@ -149,6 +149,9 @@ void sceGumLoadIdentity(void);
 void sceGumLoadMatrix(const ScePspFMatrix4 *m);
 void sceGumMultMatrix(const ScePspFMatrix4 *m);
 void sceGumPushMatrix(void);
+/* The port's own: how many sceGumPushMatrix calls found their stack full and did
+ * nothing (libgum gives no sign; the pop that follows then drops a matrix). */
+int gum_push_misses(void);
 void sceGumPopMatrix(void);
 void sceGumOrtho(float left, float right, float bottom, float top, float near, float far);
 void sceGumPerspective(float fovy, float aspect, float near, float far);
