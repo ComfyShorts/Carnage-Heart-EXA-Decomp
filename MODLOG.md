@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: GPU renderer step 2 (untextured drawing on the GPU)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c`: GPU copies of the displayed buffers (colour + depth, at the internal
+    resolution), a pipeline per state (colour/alpha/depth writes, depth test, blend
+    factors and ops), batches submitted at the end of each display list, VRAM copied up
+    when the game writes the buffer itself or by a block transfer.
+  - `ge.c`: primitives aimed at a displayed buffer also go to the GPU (clears, flat and
+    Gouraud triangles, sprites, lines, points; culling on the CPU). What the GPU can't
+    draw yet marks the copy incomplete until the next full clear.
+  - Display: shows the GPU copy when it is complete, else the software picture. In GPU
+    mode the software GE draws only 1x.
+  - New shaders `ge.vert` / `ge.frag`; new test `tests/gpu_ge_test.c`.
+- **Why:** step 2 of the GPU renderer plan.
+- **Real or guess or not tested:**
+  - GPU vs software on a test scene at 1x and 2x, drawn on a separate thread: tested
+    (`gpu_ge_draw`, `gpu_ge_draw_2x`, lavapipe); 26 edge pixels of 130560 differ at 1x
+  - the incomplete/complete switch and the game-written pixel: tested (same test)
+  - with the game: **not tested** (no disc in the cloud this session); on Windows:
+    **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat` with
+  Drawing: GPU. The game should look as before (1x even with Internal resolution 2x),
+  with `[gpu] not on the GPU yet: textures` in the log and no crash.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
 ## 2026-12-05: GPU renderer step 1 (device, shared renderer, present shader)
 
 - **Date:** 2026-12-05

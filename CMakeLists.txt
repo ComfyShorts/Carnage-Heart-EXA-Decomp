@@ -103,6 +103,9 @@ target_link_libraries(chexa-portable-test PRIVATE chexa_core)
 add_executable(chexa-gpu-test tests/gpu_test.c)
 chexa_target_setup(chexa-gpu-test)
 target_link_libraries(chexa-gpu-test PRIVATE chexa_core)
+add_executable(chexa-gpu-ge-test tests/gpu_ge_test.c)
+chexa_target_setup(chexa-gpu-ge-test)
+target_link_libraries(chexa-gpu-ge-test PRIVATE chexa_core)
 
 add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
 chexa_target_setup(chexa-overlay-input-test)
@@ -283,6 +286,10 @@ endif()
 # The GPU renderer's device, shared renderer and present shader (skips without Vulkan).
 add_test(NAME gpu_present COMMAND chexa-gpu-test)
 set_tests_properties(gpu_present PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+# GPU step 2: the GE's untextured primitives on the GPU, against the software picture.
+add_test(NAME gpu_ge_draw COMMAND chexa-gpu-ge-test)
+add_test(NAME gpu_ge_draw_2x COMMAND chexa-gpu-ge-test --scale 2)
+set_tests_properties(gpu_ge_draw gpu_ge_draw_2x PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
 set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
                      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")

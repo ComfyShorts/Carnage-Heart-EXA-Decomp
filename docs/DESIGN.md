@@ -252,7 +252,7 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
-## Plan: a GPU renderer (approved 2026-12-05; step 1 done)
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-2 done)
 
 **Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
 `ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
@@ -359,6 +359,28 @@ before that the game can't run on the GPU.
   yet:** step 1 checks it on the owner's PC before anything else is built.
 - The picture won't be pixel-identical to the PSP's (GPUs round differently). That's
   why software stays the default.
+
+### How step 2 works (2026-12-05)
+
+- The software GE keeps drawing VRAM at 1x, exactly as before. With the GPU renderer on,
+  `ge.c` also sends each primitive aimed at a **displayed** buffer to `gpu.c` as
+  screen-space triangles (culling done on the CPU as `draw_triangle` does it; sprites,
+  lines and points become quads). The GPU draws them into its own copy of that buffer
+  (a colour and a depth texture) at the internal resolution.
+- A primitive the GPU can't draw yet (textures, alpha test, fog, separate specular,
+  stencil, pixel masks, logic ops, colour test, doubled-alpha or ABS blends) marks the
+  copy **incomplete** until the next full-screen clear (libgu clears in strips: the
+  strips in a row are added up). The window shows the GPU copy only when it is complete
+  and VRAM holds nothing the game wrote itself; otherwise the software picture, at 1x.
+- At the end of each list the copy notes VRAM as the GE left it (a "mirror"). A row
+  that differs later was written by the game (a movie): the next list copies VRAM up
+  again, and so does a block transfer into the buffer.
+- In GPU mode the software GE's own internal-resolution copy is off (it would draw the
+  same pixels twice on the CPU). Until step 3, game screens nearly all use textures, so
+  the window mostly shows the 1x software picture, enlarged.
+- Test: `gpu_ge_draw` / `gpu_ge_draw_2x` (tests/gpu_ge_test.c) draw clears, flat and
+  Gouraud triangles, sprites, four blends, the depth test, culling, lines and points on
+  a game-like thread and compare the GPU copy with VRAM.
 
 ### The owner's answers (2026-12-05)
 

@@ -71,6 +71,12 @@ typedef struct PspGeShadow {
 bool psp_ge_shadow_lock(uint32_t off, int bufw, int psm, PspGeShadow *out);
 void psp_ge_shadow_unlock(void);
 
+/* The GPU renderer (gpu.c) draws a copy of the displayed buffers. Call at start-up. */
+void psp_ge_set_gpu(bool on);
+/* Rows 0..h-1, columns 0..w-1 of a buffer in a frame-buffer format (psm 0-3), as
+ * RGBA8888 (R in the low byte; 565's alpha is 255). */
+void psp_ge_decode_rows(const uint8_t *src, int psm, int fbw, int w, int h, uint32_t *rgba);
+
 /* Log every GE command executed (with --gu-trace). */
 void psp_ge_set_trace(bool on);
 
@@ -82,6 +88,9 @@ bool psp_display_snapshot(uint32_t *rgba, uint32_t *frame_number);
  * must hold 480 * 272 * res * res pixels. Sets *w, *h. */
 bool psp_display_snapshot_hi(uint32_t *rgba, int res, int aa, int *w, int *h);
 uint32_t psp_display_frame_count(void);
+/* The displayed buffer as a VRAM offset; false while the display is off or shows
+ * memory outside VRAM. */
+bool psp_display_buffer(uint32_t *off, int *bufw, int *psm);
 /* The settings menu's pause: while on, sceDisplayWaitVblankStartCB waits and the
  * vertical blank count stands still. */
 void psp_display_set_paused(bool paused);

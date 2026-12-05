@@ -346,9 +346,10 @@ void page_graphics(void)
         int v = g_settings.gpu ? 1 : 0;
         ImGui::TextUnformatted("Drawing");
         next_start_note();
-        help_marker("GPU: the graphics card (Vulkan). Being built in steps: for now it only shows the finished "
-                    "picture through the graphics card, and the game is still drawn by the CPU. If the GPU can't "
-                    "start, the port uses software and the log says why. Present with doesn't apply to GPU.");
+        help_marker("GPU: the graphics card (Vulkan). Being built in steps: for now it draws only untextured "
+                    "shapes, alongside the CPU, and the window shows the CPU's picture (at 1x) whenever a frame "
+                    "has textures. If the GPU can't start, the port uses software and the log says why. Present "
+                    "with doesn't apply to GPU.");
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##backend", &v, be, 2)) {
             g_settings.gpu = v == 1;

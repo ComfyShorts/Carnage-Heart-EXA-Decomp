@@ -173,6 +173,22 @@ bool psp_display_snapshot_hi(uint32_t *rgba, int res, int aa, int *w, int *h)
     return true;
 }
 
+bool psp_display_buffer(uint32_t *off, int *bufw, int *psm)
+{
+    SDL_LockSpinlock(&g_lock);
+    void *top = g_top;
+    *bufw = g_bufw;
+    *psm = g_psm;
+    SDL_UnlockSpinlock(&g_lock);
+    if (!top)
+        return false;
+    uintptr_t o = (uintptr_t)((uint8_t *)top - psp_ge_vram());
+    if (o >= PSP_EDRAM_SIZE)
+        return false;
+    *off = (uint32_t)o;
+    return true;
+}
+
 uint32_t psp_display_frame_count(void)
 {
     SDL_LockSpinlock(&g_lock);
