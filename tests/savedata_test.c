@@ -382,6 +382,43 @@ int main(int argc, char **argv)
               savedata_team_member(BATTLE_TEAM(1), 0) == -1 && savedata_team_member(BATTLE_TEAM(0), 0) == SIM_CARD_FIRST,
           "the repair restores the new game's settings and empties zeroed members only");
 
+    /* Replay Data: the folder REPLAY<n> made empty, a file of any size saved, listed,
+     * read back and deleted (replay_files.c's sequences). */
+    savedata_set_replay_folder(3);
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(!savedata_list_found(), "no REPLAY3 folder yet");
+    savedata_replay_folder_start();
+    int32_t made = savedata_run(savedata_io_update);
+    snprintf(path, sizeof path, "%s/%sREPLAY3/PARAM.SFO", root, SAVE_GAME_NAME);
+    CHECK(made == 0 && size_of(path) > 0, "REPLAY3 made with its PARAM.SFO");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    const SaveListEntry *rl;
+    CHECK(savedata_list_found() && savedata_list(&rl) == 0, "REPLAY3 found, empty");
+    static uint8_t rbytes[5000];
+    for (size_t i = 0; i < sizeof rbytes; i++)
+        rbytes[i] = (uint8_t)(i * 7);
+    savedata_replay_file_set(rbytes, sizeof rbytes);
+    savedata_save_start(SAVE_REPLAY, "REPL1.CHE");
+    CHECK(savedata_run(savedata_io_update) == 0, "REPL1.CHE saved");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(savedata_list(&rl) == 1 && !strcmp(rl[0].file, "REPL1.CHE") && !rl[0].broken, "REPL1.CHE listed");
+    savedata_replay_file_set(rbytes, 10); /* to see the load replace it */
+    savedata_load_start(SAVE_REPLAY, "REPL1.CHE");
+    size_t rsize = 0;
+    int32_t rread = savedata_run(savedata_io_update);
+    const uint8_t *rdata = savedata_replay_file(&rsize);
+    CHECK(rread == 0 && rsize == sizeof rbytes && !memcmp(rdata, rbytes, sizeof rbytes), "REPL1.CHE read back (%zu)",
+          rsize);
+    savedata_erase_start(SAVE_REPLAY, "REPL1.CHE");
+    CHECK(savedata_run(savedata_io_update) == 0, "REPL1.CHE deleted");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(savedata_list_found() && savedata_list(&rl) == 0, "the folder stays, empty");
+    savedata_set_replay_folder(0);
+
     printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

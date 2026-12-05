@@ -1248,7 +1248,8 @@ The port (`src/game/replay.c`, `battle.c`):
   SELECT, the camera modes and the OKE switch work as in a battle, and the battle
   menu's End Battle stops the replay. At its end (or when stopped) the result screen
   comes back with the Replay Menu.
-- Save Replay Data and Replay Camera are shown greyed (later PRs).
+- Save Replay Data opens the Save Replay Data screen (`replay_files.c`, below); the
+  Replay Camera is shown greyed (a later PR).
 - **Port-only limits:** the port's battle isn't the game's yet (see "The audit"), so a
   record only gives the same battle on the same port build. Each record keeps the
   build's name and the log warns when they differ. The log's last replay line says
@@ -1256,8 +1257,77 @@ The port (`src/game/replay.c`, `battle.c`):
   steps ...: the same as the battle`).
 - The `+0x288` rule isn't followed: the menu is always there after a recorded battle
   (Battle Mode and Story Mode).
-- Guesses to check against PPSSPP: the key guide's place (bottom left, at (4, 0xFD -
-  21)) and the menu's place (centred, under the title band).
+- The menu sits at the top left under its title band, as the owner's PPSSPP shot
+  shows it (`FUN_0887d318`: y = the band's height + 2). Still a guess: the key guide's
+  place (bottom left, at (4, 0xFD - 21)).
+
+### Saved replays (Save / Load Replay Data)
+
+How the game does it (`CReplayFileWnd`: ctor `FUN_08a5a660`, Create `FUN_08a5a988`,
+open `FUN_08a58dbc`, update `FUN_08a5ad2c`, draw `FUN_08a5b7e0`):
+
+- Replays are files `REPL<n>.CHE` in a **Replay Data folder**, the save folder
+  `ULJM05698REPLAY<n>` (`"REPLAY%d"` at `0x08c26758`). The folder number is kept in
+  the shared block at `+0x481EC` (`FUN_0889d2c8` / `FUN_0889d2d8`, 0 in a new game).
+  The game's file is its `CReplayCenter`, 0x46690 bytes (`FUN_08ab8114` kind 3).
+- The window runs the files through `CSaveMngr` type 6 (exec 7 / 8 list, 10 / 11
+  load / save). With no folder it opens the **folder window** (`+0xB8`,
+  `FUN_08a5c154`, a wheel of up to 10 folders, parts `rp_folder*`), which asks to
+  create one; triangle ("Select Folder", string 0x5E) opens the same window.
+- Title `CReplayCameraEditString` 0x5C "Save Replay Data" (colour 4) or 0x5D "Load
+  Replay Data" (colour 6), pushed on a cleared stack. Help lines are `CSaveMngr`'s
+  (table `0x08c88c18`: 0x17 save, 0x18 load, 0x19-0x1C saving / loading / creating /
+  deleting, 1 checking).
+- Rows (`FUN_08a5b48c`): part 0x82 `rp_dat_win0` at (0, 0x18 + 0x33 x row), 0xCC of
+  them in view (four); the text `[%s]` (0x61, the file name) at (+6, +7) in white
+  and the date (0x62, `"     %02d:%02d %02d/%02d/%04d"`: hour, minute, day, month,
+  year) at (+6, +0x1C) in black (styles `+0xDC` / `+0xFC`: font 0, 8 / 12 / 12, line
+  space 4). When saving, "New Data" (0x60) comes after the files. The cursor
+  (`FUN_08a5996c`) is part 0x81's corners and edges, 0xFA x 0x2F, its alpha pulsing.
+  The scroll bar (part 0x42) at x 0xFC, 0xE4 high (`FUN_08a59464`).
+- The row under the cursor shows its two teams at (0x10E, 0xE) and (0x10E, 0x76)
+  (`FUN_08a59bc4`: `CTeamCardDrawer` with the layout at `0x08c26690`: name (0x2C,
+  0x11), members (0x38, 0x2D), grid (8, 0x2F)), the player's team first in green.
+- Key guide (part 0xE0, string 0x59 "Square Delete, Triangle Select Folder") at
+  (0x138, 0xCE).
+
+The port (`src/game/replay_files.c`, the replay kind in `savedata.c`):
+
+- The same folders and names; the file holds **the port's own record** (`replay.h`:
+  magic `CHEXA-PC REPLAY`, version 1, the build, the setup, the OKE records, the seed
+  and the steps), not the game's `CReplayCenter`: a PSP replay file can't be played
+  and the port's can't be played on a PSP.
+- Save Replay Data (Replay Menu) and Load Replay Data (System Menu > Replay > Play
+  Replay) list the folder; New Data saves as the first free `REPL<n>.CHE` (from 1),
+  a file asks "Overwrite Replay Data?", square asks "Delete Replay Data?" (cursor on
+  No). "Replay Data saved." closes the screen; Load plays the replay at once and the
+  System Menu comes back after it.
+- With no folder: Save asks the game's "There's no Reply Data folder ... Create
+  Replay Data folder?" and makes an empty folder (PARAM.SFO "Replay Data folder" /
+  "Replay Data is stored here.", icon `icon0_replay.png`); Load shows "... Cancel
+  loading Replay Data." with Close. An empty folder on Load: "There's no Replay Data
+  in the Replay Data folder."
+- The messages are drawn as the owner's PPSSPP shots show them: `bf_dlg_w` (part
+  0xB0) round the text, Yes / No the pictures `bf_dlgb0` / `bf_dlgl0` /
+  `bf_dlgb1` / `bf_dlgl1`. **Guesses / stand-ins:** the game's message class isn't
+  traced (sizes and button places are measured on the shots); "Close" has no picture
+  in the parts, so the port draws a dark button with text; the panels' 0xCC width is
+  measured; the Test Program's teams show no name (as PPSSPP), other battles show the
+  setup's team label.
+- **Not ported:** the folder window (triangle logs "isn't ported yet": the port uses
+  the folder number in the save, 0 = `REPLAY0`), the PSP-side checks (no memory stick,
+  corrupt folder), the movie conversions (Convert to Low / S. / H. Res.).
+- The port's sound shim frees a sound bank only after stopping every voice that
+  plays from it (`psp_sas_release_data`): a replay that ends a second after "Battle
+  Start" crashed the sound thread before.
+
+**Checked:** `ctest -R battle_replay` now sends each record through a file's bytes
+(and refuses a cut file and a wrong magic); `ctest -R savedata_roundtrip` makes
+`REPLAY3`, saves, lists, reads back and deletes a file. Cloud runs: Story mission 39
+with `--battle-result win`, Save Replay Data (create folder, New Data, saved,
+overwrite, delete) compared with the owner's PPSSPP shots; Battle Mode System Menu >
+Replay > Play Replay played the saved file (`[replay] ended after 60 of 60 steps ...
+the same as the battle`) and came back to the System Menu. **Windows:** not tested.
 
 **Checked:** `ctest -R battle_replay` (`chexa-battle-test --replay`): six arena team
 battles recorded with uneven step lengths and a changing pad, then run again from the

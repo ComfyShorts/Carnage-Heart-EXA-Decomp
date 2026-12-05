@@ -2,6 +2,52 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle replays, step 2 (Save / Load Replay Data, System Menu Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay_files.c` / `.h`: the game's `CReplayFileWnd` screen for Save
+    Replay Data and Load Replay Data (file rows, New Data, the cursor, both teams of the
+    row under the cursor, scroll bar, key guide, help lines, and the messages: create
+    the folder?, created, saved, overwrite?, delete?, no folder / no data).
+  - `savedata.c`: the replay kind (`SAVE_REPLAY`, folders `ULJM05698REPLAY<n>`, the
+    folder number at the shared block's +0x481EC, files of any size), making an empty
+    folder, deleting a file. `src/platform/savedata.c`: MAKEDATA with no file name
+    makes the folder alone.
+  - `replay.c`: the replay file format (the port's own record behind the game's names).
+  - `battle.c`: the Replay Menu at the top left (owner's PPSSPP shot); Save Replay Data
+    works; a replay from the System Menu returns to it.
+  - `battle_menu.c`: System Menu > Replay opens the game's popup (Play Replay, Convert
+    to Low / S. / H. Res.); Play Replay opens Load Replay Data and plays the file.
+  - `team_card.c`: the replay screen's team panel.
+  - Sound fix: closing a sound bank now stops every voice still reading it
+    (`psp_sas_release_data`); a replay that ended one second in crashed the sound
+    thread.
+  - Tests: `battle_replay` sends each record through a file's bytes; `savedata_roundtrip`
+    makes a Replay Data folder, saves, lists, reads back and deletes a file.
+- **Why:** the owner's report that Replay isn't ported (step 2 of 4), with the owner's
+  11 PPSSPP shots as the reference.
+- **Real or guess or not tested:**
+  - folder and file names, folder number, strings, help lines, title colours, row /
+    cursor / text / date / panel / scroll bar / key guide places: real (export)
+  - the message box size and button places, the panel width (0xCC), the popup width
+    (0x80): measured on the owner's PPSSPP shots
+  - "Close" drawn as text on a dark button (no picture found): port's stand-in
+  - the file contents: port's own (a PSP replay can't be played, nor the other way)
+  - the folder window (Select Folder) and the movie conversions: not ported
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Fight any
+  battle to the end, press triangle on the result screen, pick Save Replay Data: with
+  no folder yet it asks to create one (Yes), then circle on New Data saves
+  `REPL1.CHE` ("Replay Data saved."). Then System Menu > Replay > Play Replay: the
+  file is listed with its date and both teams on the right; circle plays it, and the
+  System Menu comes back at its end. Square on a file asks to delete it.
+- **Docs updated:** `docs/battle.md` ("Saved replays"), `docs/screens.md` (System Menu
+  Replay row, Replay Data save kind), `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** the folder window (triangle), the Replay Camera editor, the movie
+  conversion, the per-second OKE data; the Total Play Time window on the System Menu.
+
 ## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
 
 - **Date:** 2026-12-05

@@ -321,7 +321,7 @@ Code: `battle_menu.c` (`SCR_SYSTEM`).
 | 8 Title Screen | mode 2 `FUN_08ab5224` (question design string 0x6A), `FUN_08ab6908` | Yes ends the System Menu and goes back to the title (Battle Mode and Story Mode) | The cursor starts on No (the game's start isn't read) |
 | 1 Load Game | mode 4 `FUN_08ab53a4` / `FUN_08abb0b8`: the PSP load list (`FUN_08b23e4c`) on both the Story Data and Battle Data names (`FUN_08a61820`); once a file is in, the game mode follows its kind (`FUN_0889ddb0`) and the System Menu ends with result 1, which restarts that mode | A Story Data / Battle Data popup at (0x8C, the item's row x 0x13 + 0x1A), then the port's file list (as Continue); the loaded save restarts Battle Mode or Story Mode | The popup and list are the port's stand-ins for the PSP's load list (the owner chose to keep the port's save layout, 2026-12-05) |
 | 2 Sound Levels | mode 5 `FUN_08ab5450`; `CSoundVolumeWnd` (ctor `FUN_08aa2e6c`, Create `FUN_08aa3004`, input `FUN_08aa3bf8`, draw `FUN_08aa4270`) | The window at (0x8C, row x 0x13 + 0x1A), 0x109 x 0x3D, frame part 0x9D; rows BGM / SE / VOICE 0x11 apart (parts 0x45-0x4A, track 0x43 / 0x44, bar 0x3F + row stretched to the value 0-0x80). Up / down, left / right by one (wraps on a fresh press), sound 0x10 / 9; triangle on VOICE plays the sample voice (key guide 0x105); cross closes. The value is the system data's +0 / +4 / +8 x 128; each goes into its sound category at once and at start-up (`FUN_08b35770` music, `FUN_08b3551c` effects, `FUN_08b359e4` voice) | A new system block has the voice at 0 (`FUN_0889c0c0`) while voices are heard on the PSP, which isn't understood: the port turns a block still at the untouched defaults (1, 1, 0) into voice 1 at start-up (port's choice). The cursor bar's colour and slide are guesses. The game's Total Play Time window (`CPlayTimeWnd`) beside the menu isn't ported. The system data isn't written when the window closes (the port writes it with the start-up check) |
-| 4 Replay | mode 0x13 `FUN_08ab55b0` / `FUN_08ab7734`: Play Replay / Convert (design strings 0xD5-0xD8), then the replay list (mode 0x12) | | Not ported yet: it plays battles saved with "Save Replay Data". The port records battles and replays the last one from the result screen (see "Replays" in battle.md); saving and this list are the next step |
+| 4 Replay | mode 0x13 `FUN_08ab55b0` / `FUN_08ab7734`: Play Replay / Convert (design strings 0xD5-0xD8, help 0xD9 + row), then the replay list (mode 0x12, `CReplayFileWnd` +0x84) | Popup at (0x8C, row x 0x13 + 0x1A), 0x80 wide (measured on the owner's PPSSPP shot); Play Replay opens Load Replay Data (`replay_files.c`, see "Saved replays" in battle.md), the replay plays at once and the popup comes back after it | Convert to Low / S. / H. Res. (a .avi movie of the replay) log "isn't ported"; the folder window |
 | 5 Backlight | mode 8 | **Left out of the menu** (not native, see `docs/mod-features/no-backlight-item.md`) | |
 | 3 Customize Music, 7 Installed Data | mode 6 (Customize Music); Installed Data not traced | | Not ported: the item's name in the help line and a log line |
 
@@ -527,8 +527,10 @@ directory per save, named game name + save name.
 | Team Data folder | `ULJM05698TEAM/TEAM<n>.CHE`, normal | One `CExportTeamData` (0x5FC0 bytes, Team Formation's Export; see "Team Formation"). SFO title "Team Data folder" (`0x08c3bd78`), detail "Team Cards for transfers are stored here." (`0x08c8b9b8`), icon `icon0_team.png` (`FUN_08ab82f0` type 5) | MAKEDATA / WRITE |
 | Story Data | `ULJM05698S/<NAME>.CHE`, normal | The version, the shared block, then the Story Mode block (`CScenarioModeDataBase`, `+0x83570`, 0x2B80 bytes; see [story.md](story.md)). 0x4AF26 bytes in all. Detail line: the step's progress title ("Progress :Chapter 2", `FUN_08a69b74`) | MAKEDATA / WRITE |
 
-The other kinds (the tutorial block `T`, replays `R`, `TEAM`, `REPLAY`, `MATCH`; names
-from `0x08c858f8`) aren't ported. All share the param setup of `CUtility`
+| Replay Data | `ULJM05698REPLAY<n>/REPL<n>.CHE`, normal | The game's: its `CReplayCenter` (kind 3, 0x46690 bytes). The port's: its own replay record (`replay.h`, any size up to 2 MiB). Folder number at the shared block's `+0x481EC`. SFO title "Replay Data folder" (`0x08c3bde4`), detail "Replay Data is stored here." (`0x08c3b9ac`), icon `icon0_replay.png`. The port makes an empty folder with a MAKEDATA that names no file (PARAM.SFO and icon only; not checked on a PSP) | MAKEDATA / WRITE, ERASE to delete |
+
+The other kinds (the tutorial block `T`, replays `R`, `MATCH`; names from `0x08c858f8`)
+aren't ported. All share the param setup of `CUtility`
 (`FUN_08b25354`, `FUN_08b24da4`, `FUN_08b25090`): game name `ULJM05698`, key `CHEXA`,
 SFO title "CARNAGE HEART EXA", the save's title and detail from
 `CSystemMngr::GetSaveGameDataName` (`FUN_08ab82f0`: "System Data" with the play time
@@ -812,7 +814,7 @@ the pad (arrows, Z = circle, X = cross by default): see `docs/controls.md`, or r
 
 - The ending movie (`movie/ending.pmf`, the same player with skip mode 0) once Story
   Mode's end is ported; the player's overlay picture (`FUN_08b1bffc`).
-- The System Menu's Customize Music, Replay and Installed Data items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
+- The System Menu's Customize Music and Installed Data items, Replay's movie conversions, and `CSaveMngr`'s message dialogs (Replay Data's are drawn, see "Saved replays" in battle.md) (the menu, Save Game, Change Player Name
   and Title Screen are in, see "System Menu").
 - The phases after the menus: 0xC (new story game), 6 for network play, 10 (attract
   after 65 s idle). Phase 7 (the player-name keyboard) is in.
