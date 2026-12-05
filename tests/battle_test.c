@@ -26,7 +26,9 @@
  *          sideways, and the swings that reach the drone hit it
  * --replay three-OKE teams fought with uneven step lengths and a changing pad are
  *          recorded (replay.c) and fought again from the record: every step's
- *          replay_hash and the result must be the same (what Start Replay relies on)
+ *          replay_hash and the result must be the same (what Start Replay relies on);
+ *          the record goes through a replay file's bytes first (replay_to_file /
+ *          replay_from_file, as Save / Load Replay Data do)
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
@@ -40,6 +42,7 @@
 #include "packfile.h"
 #include "psp_shim.h"
 #include "replay.h"
+#include "replay_camera.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -926,15 +929,66 @@ static int replay_teams(int mine, int theirs, int verbose)
         b.pad_ly = (uint8_t)(r >> 11);
         replay_record_step(dt, b.pad_buttons, b.pad_lx, b.pad_ly);
         battle_sim_step(&b, dt);
+        replay_record_second(&b);
         hashes[n++] = replay_hash(&b);
     }
     replay_record_end(&b);
-    const Replay *rp = replay_last();
-    if (!rp || rp->steps != n) {
-        printf("FAIL replay %d vs %d: %d steps recorded of %d\n", mine + 1, theirs + 1, rp ? rp->steps : -1, n);
+    const Replay *last = replay_last();
+    if (!last || last->steps != n) {
+        printf("FAIL replay %d vs %d: %d steps recorded of %d\n", mine + 1, theirs + 1, last ? last->steps : -1, n);
         return -1;
     }
-    /* again, from the record alone */
+    /* through a replay file's bytes (Save Replay Data, then Load Replay Data) */
+    static Replay loaded;
+    size_t size = replay_file_size(last);
+    uint8_t *file = malloc(size);
+    bool read_back = file != NULL;
+    if (file) {
+        replay_to_file(last, file);
+        replay_free(&loaded);
+        read_back = replay_from_file(&loaded, file, size);
+        /* a cut file and a wrong magic must be refused */
+        static Replay bad;
+        if (read_back && (replay_from_file(&bad, file, size - 1) || (file[0] ^= 1, replay_from_file(&bad, file, size))))
+            read_back = false;
+        free(file);
+    }
+    if (read_back && (last->seconds < 1 || loaded.seconds != last->seconds ||
+                      memcmp(loaded.sec, last->sec, sizeof loaded.sec) || (last->sec[0][0].flags & 0x3FFu) == 0)) {
+        printf("FAIL replay %d vs %d: the per-second data didn't record or read back (%d s)\n", mine + 1, theirs + 1,
+               last->seconds);
+        return -1;
+    }
+    {   /* the battle's own camera (replay_camera_auto): frames that don't overlap, on
+         * OKEs of the battle, 1-30 s long, and every second of the battle filmed */
+        int covered = 0, frames = 0;
+        bool bad_frame = false;
+        for (int t = 0; t < REPLAY_CAMERA_SLOTS; t++) {
+            uint32_t w = last->camera[t];
+            if (!(w & CAM_USED))
+                continue;
+            frames++;
+            int len = (int)CAM_LEN(w);
+            if (len < 1 || len > 30 || (int)CAM_ROW(w) >= last->count || (w & 0xF) >= 5)
+                bad_frame = true;
+            for (int k = t + 1; k < t + len && k < REPLAY_CAMERA_SLOTS; k++)
+                if (last->camera[k] & CAM_USED)
+                    bad_frame = true;
+            covered += len;
+        }
+        if (!frames || bad_frame || memcmp(loaded.camera, last->camera, sizeof loaded.camera)) {
+            printf("FAIL replay %d vs %d: the battle's camera frames are wrong (%d frames, %d s of %d)\n", mine + 1,
+                   theirs + 1, frames, covered, last->seconds);
+            return -1;
+        }
+        printf("  camera: %d frames over %d s (battle %d s)\n", frames, covered, last->seconds);
+    }
+    if (!read_back || loaded.steps != n || loaded.seed != last->seed || loaded.count != last->count) {
+        printf("FAIL replay %d vs %d: the replay file didn't read back (%zu bytes)\n", mine + 1, theirs + 1, size);
+        return -1;
+    }
+    const Replay *rp = &loaded;
+    /* again, from the file's record alone */
     memset(&b, 0, sizeof b);
     b.count = rp->count;
     for (int i = 0; i < rp->count; i++) {
@@ -961,8 +1015,8 @@ static int replay_teams(int mine, int theirs, int verbose)
         return -1;
     }
     if (verbose)
-        printf("replay team %3d vs team %3d  %5d steps  %5.1f s  result %d  same\n", mine + 1, theirs + 1, n, b.time,
-               b.result);
+        printf("replay team %3d vs team %3d  %5d steps  %5.1f s  result %d  same (file %zu bytes)\n", mine + 1,
+               theirs + 1, n, b.time, b.result, size);
     return 1;
 }
 

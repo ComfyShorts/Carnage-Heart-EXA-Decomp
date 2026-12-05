@@ -204,6 +204,8 @@ void sound_bank_close(int bank)
                 __sceSasSetVolume(g.core, v, 0, 0, 0, 0);
                 g.last[v].id = g.last[v].bank = -1;
             }
+    if (b->pbd) /* the fading ones too (a replay or End battle can close it at once) */
+        psp_sas_release_data(b->pbd, (size_t)b->pbd_size);
     free(b->phd);
     free(b->pbd);
     memset(b, 0, sizeof *b);

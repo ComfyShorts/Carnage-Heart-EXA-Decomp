@@ -38,6 +38,286 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** sharp render-to-texture (step 3); lines and points are drawn as
   thicker copies, not checked against how they should look.
 
+## 2026-12-05: Replay movie conversion (.avi)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - System Menu > Replay > Convert to Low / S. / H. Res. open Load Replay Data; the
+    replay read asks Display Mode (0x7E), shows the notice (0x7F), then plays into a
+    `.avi` movie; SELECT stops; the closing message (0x80 + status) shows after.
+  - `movie_avi.c`: the port's own JPEG encoder and Motion JPEG AVI writer (480 x 272,
+    29.97 frames a second, 44100 Hz stereo PCM). `replay_movie.c`: the file, the movie
+    clock, the statuses.
+  - `audio.c`: a capture of every channel's output (`psp_audio_capture_*`);
+    `files.c`: `psp_io_host_path`.
+  - Files go to `ms0:/VIDEO` with `--ms`, else `data/VIDEO` (non-native, documented in
+    `docs/mod-features/movie-folder.md`).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - the format, frame rate, sound rate, 330 s, 999 files, messages and statuses: real
+    (export, see battle.md "Movie conversion")
+  - the JPEG qualities 60 / 88 / 100, the file name `CHEXA%03d.avi`, the order of the
+    two messages and where the closing one shows: guesses
+  - `ctest -R movie_avi`; cloud: converted a saved replay (Display Mode Yes and No,
+    SELECT stop), ffmpeg decodes it with sound; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, save a
+  replay, System Menu > Replay > Convert to S. Res., pick it, No, Close: the replay
+  plays, then "Movie file conversion successfully completed."; open
+  `data\VIDEO\CHEXA001.avi` in a video player.
+
+## 2026-12-05: Replay camera (automatic frames, playback, camera editor)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - Battles keep each OKE's per-second data (HP, shot / hit / melee, lock, place,
+    facing) and, at the end, the game's automatic camera frames (`replay_camera.c`).
+    Replay files are version 2 (old files still load).
+  - Replays film themselves with those frames: the five camera types of
+    `CReplayCamera` in `battle_camera.c` (Circle OKE, Fixed Rear, Track, Circle Pair,
+    Circle All); circle or a gap plays an Active cut.
+  - The Replay Menu's Replay Camera opens the camera editor (`replay_camera_edit.c`):
+    timeline, name panel, settings, keys, and the preview (the stage through the
+    frame's camera, OKE boxes with team flags); leaving the result screen with unsaved
+    frames asks first.
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - frames, director, camera types, editor layout, keys and strings: real (export, see
+    battle.md "The replay camera" and "The camera editor")
+  - the border test, the port's heading as the facing: stand-ins
+  - slide animations, the boxes' lighting, a dead OKE's fade: not ported
+  - `ctest -R "battle_camera|battle_replay"`, cloud screenshots against the owner's
+    PPSSPP editor shots; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, play a battle
+  to its end, triangle, Start Replay: the camera cuts between the frames (the log
+  names each). Triangle again, Replay Camera: the editor; move, lengthen and change a
+  frame, cross, then circle on the result screen asks about unsaved changes.
+
+## 2026-12-05: Replay folder window and the battle result panels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, d8fbc03 (PR 52)
+- **What changed:**
+  - Save / Load Replay Data: triangle (Select Folder) opens the game's folder wheel
+    (`replay_folders.c`): the Replay Data folders on a turning wheel, New Folder, the
+    picked folder becomes the save's folder number.
+  - `savedata.c`: lists the `REPLAY<>` folders and makes a folder by number.
+  - After a battle the port draws the game's result panels (`battle_result.c`): both
+    teams' cards with HP bars and broken marks, names, emblem, average durability,
+    WINNER / LOSER / DRAW; the Replay Menu dims them as the game does.
+  - `oke_card_draw_record` draws a card from a battle record (not a saved card).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - wheel places, ease, timings, parts, keys, panels, places, strings: real (export,
+    see battle.md "The folder window" and "The result screen")
+  - the 1 s port banner before the panels, when the folder window opens by itself:
+    guesses / stand-ins
+  - enemy emblem, Rating / Time lines: not ported
+  - `ctest -R savedata_roundtrip` covers folder make and list; cloud screenshots
+    checked against the owner's PPSSPP Replay Menu shot; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, win or lose a
+  battle: the result panels show; triangle dims them under the Replay Menu. Save Replay
+  Data > triangle: the folder wheel; left / right turn it, circle picks, New Folder
+  makes one.
+
+## 2026-12-05: OKE Configuration's Snapshot
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-chftjz` (not merged)
+- **What changed:**
+  - The top menu's Snapshot works (was "isn't ported"). It is the game's way to frame
+    the OKE card's own icon picture, not a photo saved to a file. The menu and the card
+    window hide, the title band says "Snapshot", the key guide shows "Rotate / Move /
+    Zoom In / Zoom Out / Change Background / Reset", a grey square marks the part that
+    becomes the icon and the OKE is drawn from the icon's camera.
+  - Controls: stick turns, d-pad moves, L zooms in, R zooms out, triangle changes the
+    grey, square resets, circle keeps it (the card picture is taken again), cross leaves
+    without saving.
+  - The card picture now uses the card's zoom and move words too (they were ignored).
+  - After the owner's PPSSPP shots: the Snapshot window (`FUN_08a77008`): everything round
+    the icon square darkened (black at half alpha), a white outline round the square
+    and a white cross at its middle.
+- **Why:** the owner found Snapshot logging "isn't ported".
+- **Real or guess or not tested:**
+  - what the mode does, the buttons, steps, limits, sounds, the square, the strings and
+    the card fields: real (export: `FUN_088be640`, `FUN_088bf2f8`, `FUN_088bcdac`,
+    `FUN_088bd2a4`, `FUN_088fde78` mode 3, `FUN_088fd7f0`, `FUN_08a772b4`..`FUN_08a773f4`)
+  - which way the d-pad moves the picture on screen: checked against the owner's PPSSPP
+    shot (right moves the OKE left)
+  - the help line keeping the item's help text during Snapshot: checked against PPSSPP
+  - the window's fade-in: not ported (drawn at full alpha)
+  - `chexa-snapshot-cam-test` passes; cloud screenshots of the screen, zoom, turn and the
+    new card picture look right; full ctest passes except the known partial-disc fails
+  - compared with PPSSPP: layout, darkening, outline, cross, help line and d-pad
+    direction match the owner's 3 shots (different OKE, so the exact framing isn't
+    compared); on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode
+  (with Snapshot bought in the Shop, or the F1 menu's "Unlock all Shop items" and buy it)
+  > OKE Configuration > Snapshot. Turn with the stick, move with the d-pad, zoom with
+  L / R, triangle for the grey, circle: the card window's picture shows the new framing.
+  Cross instead: the picture stays as it was.
+- **Docs updated:** `docs/screens.md` ("Snapshot", card picture), `docs/DESIGN.md` (plan),
+  `README.md`.
+- **Known gaps:** the top menu's own "Rotate Camera" key guide (the code shows one; the
+  port draws none, not checked against PPSSPP).
+
+## 2026-12-05: Battle replays, step 2 (Save / Load Replay Data, System Menu Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay_files.c` / `.h`: the game's `CReplayFileWnd` screen for Save
+    Replay Data and Load Replay Data (file rows, New Data, the cursor, both teams of the
+    row under the cursor, scroll bar, key guide, help lines, and the messages: create
+    the folder?, created, saved, overwrite?, delete?, no folder / no data).
+  - `savedata.c`: the replay kind (`SAVE_REPLAY`, folders `ULJM05698REPLAY<n>`, the
+    folder number at the shared block's +0x481EC, files of any size), making an empty
+    folder, deleting a file. `src/platform/savedata.c`: MAKEDATA with no file name
+    makes the folder alone.
+  - `replay.c`: the replay file format (the port's own record behind the game's names).
+  - `battle.c`: the Replay Menu at the top left (owner's PPSSPP shot); Save Replay Data
+    works; a replay from the System Menu returns to it.
+  - `battle_menu.c`: System Menu > Replay opens the game's popup (Play Replay, Convert
+    to Low / S. / H. Res.); Play Replay opens Load Replay Data and plays the file.
+  - `team_card.c`: the replay screen's team panel.
+  - Sound fix: closing a sound bank now stops every voice still reading it
+    (`psp_sas_release_data`); a replay that ended one second in crashed the sound
+    thread.
+  - Tests: `battle_replay` sends each record through a file's bytes; `savedata_roundtrip`
+    makes a Replay Data folder, saves, lists, reads back and deletes a file.
+- **Why:** the owner's report that Replay isn't ported (step 2 of 4), with the owner's
+  11 PPSSPP shots as the reference.
+- **Real or guess or not tested:**
+  - folder and file names, folder number, strings, help lines, title colours, row /
+    cursor / text / date / panel / scroll bar / key guide places: real (export)
+  - the message box size and button places, the panel width (0xCC), the popup width
+    (0x80): measured on the owner's PPSSPP shots
+  - "Close" drawn as text on a dark button (no picture found): port's stand-in
+  - the file contents: port's own (a PSP replay can't be played, nor the other way)
+  - the folder window (Select Folder) and the movie conversions: not ported
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Fight any
+  battle to the end, press triangle on the result screen, pick Save Replay Data: with
+  no folder yet it asks to create one (Yes), then circle on New Data saves
+  `REPL1.CHE` ("Replay Data saved."). Then System Menu > Replay > Play Replay: the
+  file is listed with its date and both teams on the right; circle plays it, and the
+  System Menu comes back at its end. Square on a file asks to delete it.
+- **Docs updated:** `docs/battle.md` ("Saved replays"), `docs/screens.md` (System Menu
+  Replay row, Replay Data save kind), `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** the folder window (triangle), the Replay Camera editor, the movie
+  conversion, the per-second OKE data; the Total Play Time window on the System Menu.
+
+## 2026-12-05: Customize Music (System Menu)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-u8n47s` (not merged)
+- **What changed:**
+  - The System Menu's Customize Music opens the game's window (`src/game/bgm_custom.c`,
+    CBgmCustomWnd): the three play lists (Battle Mode, OKE Configuration, battles) with
+    what each plays, and a track list to tick tracks (triangle), listen (square), keep
+    (circle) or cancel (cross). Triangle on a list with 2+ tracks changes Repeat /
+    Shuffle / Random.
+  - The choices go into the save's BGM Player settings (new setters in `savedata.c`)
+    and the lists are rebuilt at once (`music.c`); keeping the Battle Mode list fades
+    the music out over 0.2 s and starts the new list.
+  - Software Setup now plays the OKE Configuration list (`music_design`, FUN_0888d9d4;
+    Story Mode plays row 0x11) and Battle Mode's list again when it closes. Before,
+    the port never played that list.
+  - New test `chexa-bgm-custom-test` (CTest `bgm_custom`).
+- **Why:** the owner's log showed `"Customize Music" isn't ported` (Shop item 0x1D
+  unlocks the menu item).
+- **Real or guess or not tested:**
+  - window layout, input, strings, sounds, save words, list rebuild, format cycle, the
+    0-or-1-ticked rule: real (export of FUN_08887bf4..FUN_0888c358, machine code at
+    0x088891cc for the 0-or-1 branch)
+  - Software Setup playing list 1: real (CSoftDesignFlow FUN_08a789fc calls FUN_0888d9d4);
+    the menu music starting again when Software Setup closes: guess (the Battle Mode
+    flow re-initialising, FUN_088377e8, calls FUN_0888d2ac)
+  - stencil text inside the cursor bar, the cursor's breathing and the list's slide
+    while scrolling: not ported (the port draws the cursor's row white and jumps)
+  - compared with PPSSPP: **not tested** (no PPSSPP shot of this screen yet); on real
+    Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the port,
+  Continue a Battle Data file that has Customize Music (buy it in the Shop, or tick
+  "Unlock all Shop items" in F1 > Port features), System Menu > Customize Music.
+  Circle on "Battle Mode", tick two tracks with triangle, circle: the left shows
+  "Repeat Play (3 Songs)" and the menu music changes. Square on a track plays it.
+  In the cloud: `ctest -R bgm_custom` (needs the disc).
+- **Docs updated:** `docs/screens.md` ("System Menu", new "Customize Music", "Music",
+  "Next"), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** no PPSSPP comparison yet; the Total Play Time window and the two
+  windows the game hides during this screen aren't ported anyway.
+## 2026-12-05: Deep bone chains on OKE models (Moonlight's launcher, arm and gun)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - OKE models draw each part under one matrix push that walks its bone chain from the
+    root, instead of one push per bone level (`src/game/okemodel.c`, `draw_bone`; the
+    battle's motion skeleton uses the same code).
+  - libgum counts pushes that found the stack full (`gum_push_misses`, port-only,
+    `src/platform/gu.c`).
+- **Why:** the owner's PPSSPP shots of Moonlight with Weapon 3 = Flying Decoy: the
+  launcher box stands on top of the dome; in the port only its top showed through. The
+  model matrix stack holds 8 matrices (`render.c`); Moonlight's chain body > turret >
+  arm > forearm > hand > gun ran past it, the push did nothing, and the pop after it
+  dropped the turret's place, so every bone drawn after (right arm, Weapon 1 gun,
+  Weapon 3 launcher) sat 0.64 too low.
+- **Real or guess or not tested:**
+  - the cause: real (printed the matrix each bone was drawn with: bone 17 at y 5.66
+    instead of 6.30; the data puts the launcher's foot on the dome's surface)
+  - Moonlight's launcher now stands on the dome in cloud screenshots, as in PPSSPP: real
+  - Norlander, Blockhead and Nidhogg (deep chains too) also change; Nidhogg's tail is
+    now one chain instead of pieces stacked under the body. Not compared with PPSSPP
+  - Sem (shallow chains) draws pixel for pixel the same as before: real
+  - the weight: the owner's same build shows 9194 kg in the port and in PPSSPP, so the
+    earlier gaps came from different builds in the two saves (real)
+  - on Windows: not tested
+  - `chexa-oke-view-test`: draws all 37 bodies (pose and motion skeleton) with two outer
+    pushes; no push finds the stack full (it found 32 before the fix)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware on Moonlight with Weapon 3 = Flying Decoy: the olive launcher
+  box stands on top of the dome, in front of the antenna. Rotate the camera: the right
+  arm and the Weapon 1 gun hang at the same height as the left side.
+- **Docs updated:** `docs/graphics.md` (libgum's matrix stack and OKE models), STATUS.md.
+- **Known gaps:** `gmo.c`'s own bone drawing still pushes per level (not checked);
+  Norlander, Blockhead and Nidhogg not compared with PPSSPP.
+
+## 2026-12-05: Battle lights (OKEs and ground lit, polish shines in battle)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - `terrain.c` reads each stage's lights from its parameter file (ambient at 0xF0, two
+    directional lights at 0x100), `terrain_lights()`.
+  - `battle.c` applies each OKE's polish level to its model and draws the OKEs with GE
+    lighting on: the stage's ambient and lights (`oke_lights_on` / `oke_lights_off`).
+  - The ground's vertex shading now uses the stage's ambient and lights (ambient +
+    diffuse x max(N.L, 0)) instead of the old 0.45 + 0.55 x N.L stand-in.
+  - Logs: `[battle] OKE n: polish level m`, `[terrain] map nn lights: ...`.
+  - New test `stage_lights` (map 01's light values).
+- **Why:** the owner asked for the polish shine and the game's shading in battle after
+  PR 43 (the battle drew its models unlit).
+- **Real or guess or not tested:**
+  - the file layout, the lights' type and colours, the global ambient, the OKE draw
+    pushing the lights: real (export: `FUN_0886936c`, `FUN_08924f50/60`,
+    `FUN_08b17cf4`, `FUN_08b17ccc`, `FUN_08b214d4`, `FUN_08a6a074`, `FUN_08b180c0`)
+  - ground: the game lights the land with the GE (`FUN_08927090`), but its vertex
+    colours and the material state there aren't read: white is assumed (guess). The
+    desert ground is still darker than in PPSSPP (about 100 vs 140 in the red channel),
+    as before this change: the cause is not found (not the lighting)
+  - scenery, sky, distant models: drawn unlit as before; not traced
+  - not ported: battle-end dimming, the OKE fade's ambient alpha
+  - 3v3 desert battle in the cloud: GE command time up about 0.3-0.5 ms a frame, raster
+    the same (cloud timings are noisy)
+  - full ctest passes except the four known partial-disc fails
+  - on Windows: not tested
+- **How to test:** start any battle with an OKE whose polish is level 5 (OKE
+  Customization > Polish): its painted parts show a white shine on faces turned up
+  towards the sun; at level 1 none. Every OKE is shaded (darker on faces away from the
+  light) on every map.
+
 ## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
 
 - **Date:** 2026-12-05

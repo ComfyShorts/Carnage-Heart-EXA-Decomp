@@ -128,6 +128,8 @@ static const char *bd_string(int id)
     return p ? gamedata_string(p) : NULL;
 }
 
+const char *battle_yes_no(bool yes) { return bd_string(yes ? STR_YES : STR_NO); }
+
 static int option_count(int type)
 {
     int n = (int)gamedata_word(MENU_OPTION_COUNT + 4u * (uint32_t)type, 0);

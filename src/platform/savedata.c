@@ -355,13 +355,18 @@ static int32_t do_save(SceUtilitySavedataParam *p, bool dialog, bool create)
         return SCE_UTILITY_SAVEDATA_ERROR_RW_NO_DATA;
     if (!exists && (!make_root() || host_mkdir(dir, 0777) != 0))
         return dialog ? SCE_UTILITY_SAVEDATA_ERROR_SAVE_ACCESS_ERROR : SCE_UTILITY_SAVEDATA_ERROR_RW_ACCESS_ERROR;
-    int32_t r = file_path(p, dir, path, sizeof path);
-    if (r)
-        return r;
     char name[16];
     field(name, sizeof name, p->fileName, sizeof p->fileName);
-    if (!write_blob(dir, name, p->dataBuf, p->dataBuf ? p->dataSize : 0))
-        return dialog ? SCE_UTILITY_SAVEDATA_ERROR_SAVE_ACCESS_ERROR : SCE_UTILITY_SAVEDATA_ERROR_RW_ACCESS_ERROR;
+    /* MAKEDATA with no file name and no data: the folder with its PARAM.SFO and icon
+     * alone (how the port makes an empty Replay Data folder; not checked on a PSP). */
+    bool folder_only = !name[0] && !p->dataBuf && p->mode == PSP_UTILITY_SAVEDATA_MAKEDATA;
+    if (!folder_only) {
+        int32_t r = file_path(p, dir, path, sizeof path);
+        if (r)
+            return r;
+        if (!write_blob(dir, name, p->dataBuf, p->dataBuf ? p->dataSize : 0))
+            return dialog ? SCE_UTILITY_SAVEDATA_ERROR_SAVE_ACCESS_ERROR : SCE_UTILITY_SAVEDATA_ERROR_RW_ACCESS_ERROR;
+    }
 
     Sfo sfo;
     sfo_read(dir, &sfo);
@@ -376,7 +381,8 @@ static int32_t do_save(SceUtilitySavedataParam *p, bool dialog, bool create)
     }
     const char *slash = strrchr(dir, '/');
     snprintf(sfo.directory, sizeof sfo.directory, "%.63s", slash ? slash + 1 : dir);
-    sfo_set_file(&sfo, name, is_secure_mode(p->mode));
+    if (!folder_only)
+        sfo_set_file(&sfo, name, is_secure_mode(p->mode));
     if (!sfo_write(dir, &sfo))
         return dialog ? SCE_UTILITY_SAVEDATA_ERROR_SAVE_ACCESS_ERROR : SCE_UTILITY_SAVEDATA_ERROR_RW_ACCESS_ERROR;
 

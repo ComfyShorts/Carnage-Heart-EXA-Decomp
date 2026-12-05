@@ -56,6 +56,82 @@ static struct {
 static SDL_AtomicInt g_level_master = {100}, g_level_music = {100}, g_level_fx = {100}, g_level_mute;
 static SDL_AtomicInt g_out_paused;
 
+/* ---- capture (psp_audio_capture_*) ----
+ * The replay movie conversion records what the game plays: each channel's output, at
+ * its level (the menu's music / effects levels, not the master or mute), goes into a
+ * ring of its own while a capture runs, and psp_audio_capture_read() mixes them. A
+ * ring keeps the newest second; a reader that falls behind loses the oldest sound. */
+#define CAPTURE_FRAMES 44100
+
+static struct {
+    SDL_SpinLock lock;
+    bool on;
+    int16_t *ring[AUDIO_CHANNELS + 1];
+    int head[AUDIO_CHANNELS + 1], count[AUDIO_CHANNELS + 1];
+} g_cap;
+
+static void capture_put(int ch, const int16_t *stereo, int n)
+{
+    SDL_LockSpinlock(&g_cap.lock);
+    int16_t *r = g_cap.on ? g_cap.ring[ch] : NULL;
+    if (r)
+        for (int i = 0; i < n; i++) {
+            int at = (g_cap.head[ch] + g_cap.count[ch]) % CAPTURE_FRAMES;
+            r[2 * at] = stereo[2 * i];
+            r[2 * at + 1] = stereo[2 * i + 1];
+            if (g_cap.count[ch] < CAPTURE_FRAMES)
+                g_cap.count[ch]++;
+            else
+                g_cap.head[ch] = (g_cap.head[ch] + 1) % CAPTURE_FRAMES;
+        }
+    SDL_UnlockSpinlock(&g_cap.lock);
+}
+
+bool psp_audio_capture_start(void)
+{
+    SDL_LockSpinlock(&g_cap.lock);
+    bool ok = true;
+    for (int i = 0; i <= AUDIO_CHANNELS; i++) {
+        if (!g_cap.ring[i])
+            g_cap.ring[i] = SDL_malloc(CAPTURE_FRAMES * 4);
+        ok = ok && g_cap.ring[i];
+        g_cap.head[i] = g_cap.count[i] = 0;
+    }
+    g_cap.on = ok;
+    SDL_UnlockSpinlock(&g_cap.lock);
+    return ok;
+}
+
+void psp_audio_capture_stop(void)
+{
+    SDL_LockSpinlock(&g_cap.lock);
+    g_cap.on = false;
+    for (int i = 0; i <= AUDIO_CHANNELS; i++) {
+        SDL_free(g_cap.ring[i]);
+        g_cap.ring[i] = NULL;
+    }
+    SDL_UnlockSpinlock(&g_cap.lock);
+}
+
+void psp_audio_capture_read(int16_t *out, int frames)
+{
+    memset(out, 0, (size_t)frames * 4);
+    SDL_LockSpinlock(&g_cap.lock);
+    for (int ch = 0; ch <= AUDIO_CHANNELS && g_cap.on; ch++) {
+        int n = g_cap.count[ch] < frames ? g_cap.count[ch] : frames;
+        for (int i = 0; i < n; i++) {
+            int at = (g_cap.head[ch] + i) % CAPTURE_FRAMES;
+            for (int k = 0; k < 2; k++) {
+                int v = out[2 * i + k] + g_cap.ring[ch][2 * at + k];
+                out[2 * i + k] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+            }
+        }
+        g_cap.head[ch] = (g_cap.head[ch] + n) % CAPTURE_FRAMES;
+        g_cap.count[ch] -= n;
+    }
+    SDL_UnlockSpinlock(&g_cap.lock);
+}
+
 static void apply_device_gain(void)
 {
     if (!g_audio.dev)
@@ -251,6 +327,22 @@ static int channel_output(AudioChannel *c, int l, int r, const void *buf, bool b
 {
     SDL_AddAtomicInt(&g_audio.busy, 1);
     int n = c->samples;
+    if (n > AUDIO_MAX_SAMPLES)
+        n = AUDIO_MAX_SAMPLES;
+    int16_t *tmp = c->tmp;
+    int level = SDL_GetAtomicInt(c == &g_audio.ch[AUDIO_SRC] ? &g_level_fx : &g_level_music);
+    if (level != 100) {
+        l = l * level / 100;
+        r = r * level / 100;
+    }
+    const int16_t *in = buf;
+    for (int i = 0; i < n; i++) {
+        int sl = c->mono ? in[i] : in[2 * i], sr = c->mono ? in[i] : in[2 * i + 1];
+        tmp[2 * i] = (int16_t)(sl * l / 0x8000);
+        tmp[2 * i + 1] = (int16_t)(sr * r / 0x8000);
+    }
+    if (g_cap.on)
+        capture_put((int)(c - g_audio.ch), tmp, n);
     if (SDL_GetAtomicInt(&g_audio.closed) || !g_audio.dev || g_audio.mute || !c->stream) {
         SDL_AddAtomicInt(&g_audio.busy, -1);
         /* keep the pace without a device */
@@ -261,20 +353,6 @@ static int channel_output(AudioChannel *c, int l, int r, const void *buf, bool b
         if (blocking && c->next_ns > now + 2 * len)
             SDL_DelayNS(c->next_ns - now - 2 * len);
         return n;
-    }
-    int16_t *tmp = c->tmp;
-    int level = SDL_GetAtomicInt(c == &g_audio.ch[AUDIO_SRC] ? &g_level_fx : &g_level_music);
-    if (level != 100) {
-        l = l * level / 100;
-        r = r * level / 100;
-    }
-    if (n > AUDIO_MAX_SAMPLES)
-        n = AUDIO_MAX_SAMPLES;
-    const int16_t *in = buf;
-    for (int i = 0; i < n; i++) {
-        int sl = c->mono ? in[i] : in[2 * i], sr = c->mono ? in[i] : in[2 * i + 1];
-        tmp[2 * i] = (int16_t)(sl * l / 0x8000);
-        tmp[2 * i + 1] = (int16_t)(sr * r / 0x8000);
     }
     SDL_PutAudioStreamData(c->stream, tmp, n * 4);
     SDL_SetAtomicInt(&c->fed_ms, (int)SDL_GetTicks());

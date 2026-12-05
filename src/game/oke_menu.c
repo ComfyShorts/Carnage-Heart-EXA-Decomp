@@ -15,8 +15,9 @@
  *     0x08c85100).
  * OKE Customization (oke_custom.c), Emblems (oke_emblem.c), Name OKE (the stand-in
  * keyboard osk.c), Notes (oke_notes.c) and Privacy Level (CSecretLevelWnd, here);
- * the card itself is COkeCard (oke_card.c). Snapshot and chip editing aren't ported. */
+ * the card itself is COkeCard (oke_card.c); Snapshot (CDesignMngr mode 8, here). */
 #include "oke_menu.h"
+#include "music.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -88,6 +89,7 @@ typedef enum {
     MODE_NOTES,      /* mode 10: CCommentWnd (oke_notes.c) */
     MODE_CUSTOM,     /* modes 2-6: OKE Customization (oke_custom.c) */
     MODE_EMBLEM,     /* mode 7: CEmblemEditor (oke_emblem.c) */
+    MODE_SNAPSHOT,   /* mode 8: the card picture's framing (FUN_088be640 / FUN_088bf2f8) */
 } Mode;
 
 typedef enum { ASK_DELETE, ASK_COPY } AskKind;
@@ -110,6 +112,7 @@ static struct {
     int ammo_value, ammo_min, ammo_max, ammo_step;
     int slider_item, slider_value, slider_keep; /* the tuning slider (CTuneWnd's +0xB4 / +0xB8) */
     int privacy;     /* CSecretLevelWnd +0xB0: 0 Public, 1 Private */
+    OkeSnapCam snap; /* Snapshot's settings while it is open (+0x6ff4 / +0x7010 hold the menu's) */
     const char *message;
     bool closing;
 } g;
@@ -323,6 +326,7 @@ static void enter_item(int id)
         }
         soft_open(card);
         g.mode = MODE_SOFTWARE;
+        music_design(); /* CSoftDesignFlow FUN_08a789fc: FUN_0888d9d4 */
         battle_menu_field(0x21, 0); /* FUN_08a7d210 */
         break;
     case ITEM_NAME: { /* mode 9, FUN_088bafa8 */
@@ -365,6 +369,17 @@ static void enter_item(int id)
         battle_menu_field(0x23, 0); /* FUN_088bb110 */
         g.mode = MODE_NOTES;
         break;
+    case ITEM_SNAPSHOT: /* mode 8, FUN_088be640 (from FUN_088be9f0: only on a card in use) */
+        if (!savedata_card_used(card)) {
+            g.message = dstr(0x2E);
+            return;
+        }
+        /* the viewer takes the card's own framing (+0x1EA0); the menu's turn is kept
+         * apart and comes back on leaving, as +0x6ff4 holds it in the game */
+        oke_snapcam_from_card(savedata_card(card), &g.snap);
+        g.mode = MODE_SNAPSHOT;
+        SDL_Log("[oke] card %d: Snapshot", card + 1);
+        break;
     case ITEM_PRIVACY: /* mode 0xB, FUN_088bb318: starts on Private when card+0x20 is 1 */
         if (!savedata_card_used(card)) {
             g.message = dstr(0x2E);
@@ -383,6 +398,62 @@ static void enter_item(int id)
         return;
     }
     g.message = NULL;
+}
+
+/* Snapshot (FUN_088bf2f8): circle keeps the framing in the card and takes its picture
+ * again (mode 0xC), cross leaves it as it was; square resets, triangle changes the
+ * background grey; the stick turns, the d-pad moves, L / R zoom
+ * (oke_snapcam_input). */
+static void update_snapshot(void)
+{
+    int card = current();
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        OkeDataBase *rec = savedata_card_edit(card);
+        if (rec)
+            oke_snapcam_to_card(&g.snap, rec);
+        sound_se(8, 1.0f);
+        oke_snapshot_queue(card); /* mode 0xC, FUN_088bc698 -> FUN_08a775a0 */
+        SDL_Log("[oke] card %d: Snapshot kept (turn %.3f %.3f, zoom %.1f, move %.1f %.1f %.1f, background %d)",
+                card + 1, (double)g.snap.pitch, (double)g.snap.yaw, (double)g.snap.zoom, (double)g.snap.move[0],
+                (double)g.snap.move[1], (double)g.snap.move[2], g.snap.back);
+        g.mode = MODE_TOP;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MODE_TOP;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_SQUARE)) { /* FUN_088fb0dc, background 1 */
+        oke_snapcam_reset(&g.snap);
+        sound_se(0x11, 1.0f);
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_TRIANGLE)) { /* FUN_08a773f4 */
+        oke_snapcam_next_back(&g.snap);
+        sound_se(0x11, 1.0f);
+        return;
+    }
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    uint32_t held = 0;
+    static const uint32_t keys[] = {PSP_CTRL_UP, PSP_CTRL_DOWN, PSP_CTRL_LEFT, PSP_CTRL_RIGHT, PSP_CTRL_LTRIGGER,
+                                    PSP_CTRL_RTRIGGER};
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (pad_held(keys[i]))
+            held |= keys[i];
+    oke_snapcam_input(&g.snap, lx, ly, held);
+}
+
+/* Snapshot's key guide: the CKeyGuideWnd at +0x58 ((1, 0xCE) on part 0xE0, style (0, 6,
+ * 12, 12) white) with CDesignString 0x8A. */
+static void draw_snapshot_guide(void)
+{
+    const char *s = dstr(0x8A);
+    if (!s || !*s)
+        return;
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
 }
 
 static void update_top(void)
@@ -798,7 +869,7 @@ int oke_menu_update(float dt)
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM)
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM && g.mode != MODE_SNAPSHOT)
         oke_view_input();
     switch (g.mode) {
     case MODE_TOP: update_top(); break;
@@ -820,11 +891,13 @@ int oke_menu_update(float dt)
         if (!soft_update(dt)) {
             g.mode = MODE_TOP;
             build_top_menu();
+            music_menu(); /* the flow behind it starts again with FUN_0888d2ac (FUN_088377e8) */
         }
         break;
     case MODE_SLIDER: update_slider(); break;
     case MODE_NAME: update_name(); break;
     case MODE_PRIVACY: update_privacy(); break;
+    case MODE_SNAPSHOT: update_snapshot(); break;
     case MODE_EMBLEM:
         if (!emblem_update(dt)) {
             g.mode = MODE_TOP;
@@ -1498,6 +1571,7 @@ static const char *help_text(void)
     case MODE_NOTES: return notes_help();
     case MODE_CUSTOM: return custom_help();
     case MODE_EMBLEM: return emblem_help();
+    case MODE_SNAPSHOT: return dstr(0x23 + ITEM_SNAPSHOT); /* the item's help stays (not checked) */
     default: return NULL;
     }
 }
@@ -1530,6 +1604,7 @@ static void draw_title(void)
     case MODE_CARDS: case MODE_COPY: case MODE_ASK: sub[0] = dstr(0x18); break;
     case MODE_CUSTOM: sub[0] = dstr(0x18 + ITEM_CUSTOMIZE); break;
     case MODE_EMBLEM: sub[0] = dstr(0x18 + ITEM_EMBLEMS); break;
+    case MODE_SNAPSHOT: sub[0] = dstr(0x18 + ITEM_SNAPSHOT); break; /* FUN_0895ef54(.., 2, 1) */
     case MODE_NOTES: sub[0] = dstr(0x18 + ITEM_NOTES); break;
     case MODE_HARDWARE: sub[0] = hard_title(); break;
     case MODE_PARTS:
@@ -1548,6 +1623,23 @@ static void draw_title(void)
     menu_title_draw(t, n);
 }
 
+/* Snapshot's window (+0x6ee0, draw FUN_08a77008, made 0x1E0 x 0x110 by FUN_08a76f08):
+ * colour 1 at alpha 0x80 over everything round the picture's 0x60 square, then in
+ * colour 0 an outline round it (0xBF, 0x57, 0x61 x 0x61) and a cross at its middle.
+ * The outline and cross take the window's fade alpha; the port draws them at full
+ * (the fade's timing isn't ported). */
+static void draw_snapshot_window(void)
+{
+    uint32_t dim = game_color(1, 0x80), line = game_color(0, 0xFF);
+    ui_fill(0, 0, 0x1E0, 0x58, dim);
+    ui_fill(0, 0xB8, 0x1E0, 0x58, dim);
+    ui_fill(0, 0x58, 0xC0, 0x60, dim);
+    ui_fill(0x120, 0x58, 0xC0, 0x60, dim);
+    ui_line_box(0xBF, 0x57, 0x61, 0x61, line);
+    ui_fill(0xEF, 0x84, 2, 8, line);
+    ui_fill(0xEC, 0x87, 8, 2, line);
+}
+
 void oke_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
@@ -1560,7 +1652,14 @@ void oke_menu_draw(void)
     /* The design viewer's OKE beside the menus (oke_view.c); Software Setup and Emblems
      * cover it, Notes' panel lets it show through. */
     bool cards = g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK;
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
+    if (g.mode == MODE_SNAPSHOT) {
+        /* FUN_088bcdac: the background grey under the 0x60 square that becomes the
+         * picture, then the OKE from the snapshot camera over the whole screen */
+        ui_fill(0xC0, 0x58, 0x60, 0x60, oke_snapcam_back_color(g.snap.back));
+        oke_view_draw_snapshot_live(savedata_card(current()), &g.snap);
+        sceGuEnable(GU_BLEND);
+        draw_snapshot_window();
+    } else if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
         oke_view_draw(savedata_card(current()));
         sceGuEnable(GU_BLEND);
     }
@@ -1610,6 +1709,9 @@ void oke_menu_draw(void)
         break;
     case MODE_EMBLEM:
         emblem_draw();
+        break;
+    case MODE_SNAPSHOT: /* the top menu and the card window are hidden (FUN_088be640) */
+        draw_snapshot_guide();
         break;
     case MODE_CUSTOM: /* the colour info window takes the card window's place (mode 2) */
         custom_draw();

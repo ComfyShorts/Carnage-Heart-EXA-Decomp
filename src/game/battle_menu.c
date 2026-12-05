@@ -3,6 +3,7 @@
  * the screens not listed are left out and logged. */
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "bgm_custom.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,8 @@
 #include "heap.h"
 #include "picture.h"
 #include "voice.h"
+#include "replay_files.h"
+#include "replay_movie.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
 
@@ -237,7 +240,9 @@ typedef enum {
     SCR_LESSON,     /* Story Mode: the Lesson card screen (lesson.c) */
     SCR_SYSTEM,     /* the System Menu (CSystemMngr mode 1) */
     SCR_SOUND,      /* Sound Levels (mode 5, CSoundVolumeWnd) */
+    SCR_MUSIC,      /* Customize Music (mode 6, CBgmCustomWnd, bgm_custom.c) */
     SCR_LOAD_KIND,  /* Load Game: Story Data or Battle Data (the port's, see update_system) */
+    SCR_REPLAY,     /* Replay's popup (mode 0x13, FUN_08ab7734) */
 } ScreenId;
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
@@ -272,6 +277,10 @@ static struct {
     int vol_cursor;         /* Sound Levels' row: 0 music, 1 effects, 2 voice */
     int vol_y;              /* its window's y (the item's row) */
     UiPopup load_popup;
+    UiPopup replay_popup;
+    bool replay_files;      /* Load Replay Data is open (mode 0x12, CReplayFileWnd +0x84) */
+    int movie_quality;      /* the Replay popup's Convert row (MOVIE_LOW..), -1 Play Replay */
+    bool replay_loaded;     /* ... and read a replay: battle_menu_update returns 3 once */
     SaveFiles files;
     char save_msg[64];
     const char *message;    /* an error in the help window, until the next move */
@@ -616,6 +625,14 @@ const BattleSetup *battle_menu_setup(void)
     return &g.setup;
 }
 
+/* The movie conversion's closing message (0x80 + status) over the System Menu. Where
+ * the game shows it isn't traced. */
+void battle_menu_movie_message(int status)
+{
+    replay_files_notice(replay_movie_string(0x80 + status));
+    g.replay_files = true;
+}
+
 void battle_menu_resume(void)
 {
     music_menu();
@@ -950,6 +967,7 @@ static void open_system_menu(void)
         g.message = s_mode(0x16);
         return;
     }
+    bgm_custom_reset(); /* a new CSystemMngr */
     push(SCR_SYSTEM);
     ui_menu_open(&g.sys);
 }
@@ -980,6 +998,39 @@ static void open_load_kind(void)
     ui_popup_add(&g.load_popup, gamedata_string(STR_BATTLE_DATA), 0xB9);
     g.load_popup.cursor = g.story ? 0 : 1;
     push(SCR_LOAD_KIND);
+}
+
+/* Replay (mode 0x13, FUN_08ab7734): a popup beside the item (CPopupMenu at x 0x8C, the
+ * item's row x 0x13 + 0x1A, 0x80 wide as the owner's PPSSPP shot measures it) with
+ * Play Replay and the three movie conversions (design strings 0xD5-0xD8, help 0xD9 +
+ * row). Play Replay opens Load Replay Data (mode 0x12, CReplayFileWnd); a replay it
+ * reads plays at once (battle_menu_update returns 3) and the System Menu comes back
+ * after it. The conversions (Convert to Low / S. / H. Res.) open the same list, then
+ * the replay plays into a .avi movie (replay_movie.c). */
+static void open_replay_popup(void)
+{
+    ui_popup_init(&g.replay_popup, 0x8C, g.sys.cursor * 0x13 + 0x1A, 0x80);
+    for (int i = 0; i < 4; i++)
+        ui_popup_add(&g.replay_popup, design_string(0xD5 + i, 1), 0xD9 + i);
+    push(SCR_REPLAY);
+}
+
+static int update_replay_popup(void)
+{
+    int r = ui_popup_update(&g.replay_popup);
+    if (r >= 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        g.movie_quality = r - 1;
+        if (r == 0)
+            replay_files_open(false);
+        else
+            replay_files_open_convert();
+        g.replay_files = true;
+    } else if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+    }
+    return 1;
 }
 
 static int update_load_kind(void)
@@ -1131,10 +1182,17 @@ static int update_system(void)
         case 1: /* Load Game: mode 4 */
             open_load_kind();
             break;
+        case 4: /* Replay: mode 0x13 */
+            open_replay_popup();
+            break;
         case 2: /* Sound Levels: mode 5 (FUN_08ab5450) */
             g.vol_cursor = 0;
             g.vol_y = m->cursor * 0x13 + 0x1A;
             push(SCR_SOUND);
+            break;
+        case 3: /* Customize Music: mode 6 (FUN_08ab54e0), Battle Mode only (help 0xCA) */
+            bgm_custom_open();
+            push(SCR_MUSIC);
             break;
         case 6: { /* Change Player Name */
             char name[PLAYER_NAME_INPUT + 1];
@@ -1651,6 +1709,19 @@ int battle_menu_update(float dt)
         update_load();
         return g_loaded_kind >= 0 ? 0 : 1;
     }
+    if (g.replay_files) {
+        int r = replay_files_update(dt);
+        if (r == REPLAY_FILES_RUNNING)
+            return 1;
+        g.replay_files = false;
+        menu_title_reset(); /* the screen had its own band (FUN_0895ef54 with 1 clears) */
+        if (r == REPLAY_FILES_LOADED && replay_files_loaded()) {
+            replay_movie_choose(g.movie_quality, replay_files_hide_hud());
+            g.movie_quality = -1;
+            return 3;
+        }
+        return 1;
+    }
     if (g.picking) {
         int r = save_files_update(&g.files, dt);
         if (r != SAVE_FILES_RUNNING)
@@ -1705,7 +1776,12 @@ int battle_menu_update(float dt)
     case SCR_ASK: r = update_ask(dt); break;
     case SCR_SYSTEM: r = update_system(); break;
     case SCR_SOUND: r = update_sound(); break;
+    case SCR_MUSIC:
+        if (!bgm_custom_update(dt))
+            pop(); /* FUN_08ab6c4c: back to mode 1 */
+        break;
     case SCR_LOAD_KIND: r = update_load_kind(); break;
+    case SCR_REPLAY: r = update_replay_popup(); break;
     case SCR_TEAMS: r = update_teams(); break;
     case SCR_TEAMFORM:
         if (!team_menu_update(dt)) {
@@ -1828,7 +1904,9 @@ static const char *help_text(void)
     case SCR_TEAMS: return g.teams_for_mission ? team_string(0x41) : s_arena(46); /* FUN_0880e834 */
     case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
     case SCR_SOUND: return design_string(0xCB + g.vol_cursor, 1);
+    case SCR_MUSIC: return bgm_custom_help();
     case SCR_LOAD_KIND: return design_string(0xB9, 1);
+    case SCR_REPLAY: return design_string(g.replay_popup.help[g.replay_popup.cursor], 1);
     case SCR_SCENE: return NULL;
     case SCR_LESSON: return NULL;
     default: return NULL;
@@ -2395,6 +2473,11 @@ static int record_arena(int y)
  * window at (0x1E0 - 0xAA, 2), "Victory Points" (CBattleModeMngr string 0x28) at
  * (+10, +9), the points in 5 number cells with the P unit at (+0x60, +9). The Shop
  * has the same window at the same place (CShopMngr +0x6E4, FUN_08a73798). */
+int battle_menu_player_team(void)
+{
+    return g.arena_team;
+}
+
 void battle_menu_draw_vp(void)
 {
     int vx = 0x1E0 - VP_W, vy = 2;
@@ -2486,8 +2569,14 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_SOUND:
         draw_sound();
         break;
+    case SCR_MUSIC:
+        bgm_custom_draw();
+        break;
     case SCR_LOAD_KIND:
         ui_popup_draw(&g.load_popup);
+        break;
+    case SCR_REPLAY:
+        ui_popup_draw(&g.replay_popup);
         break;
     case SCR_TEAMS:
         team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
@@ -2539,6 +2628,10 @@ void battle_menu_draw(void)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
+    if (g.replay_files && !replay_files_notice_open()) { /* Load Replay Data, alone on the background (owner's shot) */
+        replay_files_draw();
+        return;
+    }
     /* Only the latest titled screen and what's pushed on it are drawn. */
     int from = 0;
     for (int i = 0; i < g.depth; i++)
@@ -2558,5 +2651,7 @@ void battle_menu_draw(void)
         save_files_draw(&g.files);
     else if (top() != SCR_SCENE) /* the scene draws its own guide */
         ui_help_draw(help_text());
+    if (g.replay_files) /* a movie conversion's closing message */
+        replay_files_draw();
     sceGuEnable(GU_TEXTURE_2D);
 }

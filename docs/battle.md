@@ -704,7 +704,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain | **Real** (mostly) | `terrain.c`: `CStageGenerator` (`FUN_08aa610c`) and its LANDGEN passes from `land/param/mapNN_a.mpp`, see "Terrain" below |
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
-| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) is set on the model (`okemodel_set_polish`) and drawn in the design viewer since 2026-12-05, but the battle draws its models unlit, so it isn't seen in battle yet (the battle's lights, `FUN_08ae7748` / `FUN_0886936c`, aren't traced) |
+| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) is set on the model (`okemodel_set_polish`) and, since the battle lights the OKEs with the stage's lights (see "Lights" below), shines in battle too |
 | Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`). A Rotate during a walk is queued at `+0xb59c` and turns the body at each walk pose (see "The Software Setup card") |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
@@ -721,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -1023,6 +1023,34 @@ while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below
 (`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
 ported.
 
+### Lights
+
+The stage's parameter file also holds its lights: the global ambient colour at 0xF0
+(ABGR, `FUN_08924f50`) and two directional lights at 0x100 (`FUN_08924f60`): u32 on
+flags at 0x100 / 0x104, diffuse colours (ABGR) at 0x108 / 0x10C and directions (three
+floats each) at 0x110 / 0x120. CBattleScene's set-up (`FUN_0886936c`) makes a CLight
+for each light that is on (directional, diffuse and specular: `FUN_08b17cf4`; diffuse
+from the file `FUN_08b17ccc`; ambient black and specular white by default; the
+direction copied as the light's position) and adds it to the scene. The scene's draw
+(`FUN_08b214d4`) sets the stage's ambient as the GE's global ambient
+(`FUN_08b17bb8`). Each OKE's draw (`COkeObject` `FUN_08a6a074`) turns its lights on
+around the model (`CEntryLightUser::PushLight` `FUN_08b180c0` / `PopLight`
+`FUN_08b181b0`). The OKE materials are white in ambient and diffuse, so the OKE's
+paint is the texture times (stage ambient + light diffuse × N.L), and the polish adds
+its specular on top. Examples: map 00 ambient 0x787878, light 0 0xFFE6EB from
+(-0.24, 0.94, 0.24); maps 16-19 and 23 ambient 0x404040; maps 01, 14 and 20 have
+light 1 on too.
+
+The port (`terrain_lights`, `oke_lights_on` in `battle.c`) does the same for the OKEs.
+The land's draw (`FUN_08927090`) also turns GE lighting on, with vertices that carry
+normals and colours; the port lights its ground once per vertex with the same formula,
+assuming white vertex colours and materials (not read). Not ported: the OKE fade's
+ambient alpha (`+0x5c8`, `FUN_08a6a074`), the battle-end dimming (`FUN_088632cc` /
+`FUN_0886356c`, light and ambient scaled by fade × 0.8 + 0.2), and whether the scenery,
+sky and distant models are lit (drawn unlit). Battle logs each OKE's polish level
+(`[battle] OKE n: polish level m`) and the stage's lights (`[terrain] map nn lights`).
+Test: `stage_lights` (map 01's values).
+
 
 ## Battle sounds
 
@@ -1068,8 +1096,8 @@ screen. See "Music" in `docs/screens.md`.
   centre unscaled: **not read yet**).
 - **The robots**: the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
-  equipment, wreck parts, flying types. The renderer still lacks GE lighting and
-  skinning.
+  equipment, wreck parts, flying types. The renderer lights the OKEs and the ground
+  (see "Lights") but not the scenery, sky or distant models, and lacks skinning.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
@@ -1083,7 +1111,8 @@ screen. See "Music" in `docs/screens.md`.
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.
 - **Flow**: name entry, the parts of OKE Configuration listed as stand-ins in
-  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the polish (specular colour) on the battle models,
+  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the battle-end dimming of the stage's lights (`FUN_088632cc` / `FUN_0886356c`), the
+  OKE fade's ambient alpha (`COkeObject` `+0x5c8`),
   the Shop's stand-ins (`docs/screens.md`), Victory Points won in battles, missions and
   matchmaking.
 
@@ -1192,9 +1221,9 @@ In short:
   each battle update. In Slow and Frame, the white squares stay on the chips that ran.
 
 **Not ported:**
-- The replay camera (the Replay Camera row): replays play now (see "Replays") but the
-  camera editor isn't ported yet, so the row stays greyed. (The camera modes are ported,
-  see "Battle camera modes".)
+- The battle menu's Replay Camera command (type 13, "only available when viewing a
+  replay"): what it does in a replay isn't traced, so the row stays greyed. The replay
+  camera itself is ported (see "The replay camera").
 - The OKE notes window: the row is shown greyed.
 - Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
   table above).
@@ -1231,8 +1260,8 @@ How the game does it (`CReplayCenter`, the battle scene's `+0xd4c80`):
   Its update (`FUN_0887dd8c`): cross closes it (back to state 2), circle on Start
   Replay goes to state 0xB (the replay, with a fade), Save Replay Data to state 4 (the
   file window `CReplayFileWnd`, `+0x270`), Replay Camera to state 5 (the editor
-  `CReplayCameraEditWnd`, `+0x268`). With unsaved camera changes it asks first
-  (state 9, "The changes to the Replay Data are not saved.").
+  `CReplayCameraEditWnd`, `+0x268`). Leaving the result screen with unsaved camera
+  changes asks first (state 8, see "The camera editor").
 - The menu is left out (`+0x288` = 1) when the scene's menu limit word 0 is 0 or a
   Battle Mode block word (`+0x8a410 + 0x45d74`) is 1; what those two are isn't traced.
 
@@ -1248,7 +1277,8 @@ The port (`src/game/replay.c`, `battle.c`):
   SELECT, the camera modes and the OKE switch work as in a battle, and the battle
   menu's End Battle stops the replay. At its end (or when stopped) the result screen
   comes back with the Replay Menu.
-- Save Replay Data and Replay Camera are shown greyed (later PRs).
+- Save Replay Data opens the Save Replay Data screen (`replay_files.c`, below); Replay
+  Camera opens the camera editor (below).
 - **Port-only limits:** the port's battle isn't the game's yet (see "The audit"), so a
   record only gives the same battle on the same port build. Each record keeps the
   build's name and the log warns when they differ. The log's last replay line says
@@ -1256,14 +1286,261 @@ The port (`src/game/replay.c`, `battle.c`):
   steps ...: the same as the battle`).
 - The `+0x288` rule isn't followed: the menu is always there after a recorded battle
   (Battle Mode and Story Mode).
-- Guesses to check against PPSSPP: the key guide's place (bottom left, at (4, 0xFD -
-  21)) and the menu's place (centred, under the title band).
+- The menu sits at the top left under its title band, as the owner's PPSSPP shot
+  shows it (`FUN_0887d318`: y = the band's height + 2). Still a guess: the key guide's
+  place (bottom left, at (4, 0xFD - 21)).
+
+### The replay camera
+
+How the game does it:
+
+- **The frames.** `SReplayCameraData` (`CReplayCenter +0x3a0e0`) holds 301 words, one
+  per battle second. A used word (bit 31) is a camera frame: bits 0-3 the type, 4-15
+  three more settings, 16-24 the length in seconds (1-30, `0x08c248c0`), 25-27 the
+  filmed OKE. A frame sits in the slot of its first second.
+- **The automatic camera.** When a battle ends (`FUN_08a44a18`) a director
+  (`FUN_08a51010`) fills the frames from the per-second data: each second scores 15 for
+  a hit, 10 for a shot, 20 for melee, +2 with a lock; it starts with a random
+  camera, films each OKE's death, fills the rest with 3-5 s frames and random settings.
+- **Playback** (`FUN_0886aefc`, the battle camera's Active mode in a replay,
+  `CBattleSceneCamera +0x60` set by `FUN_0886a348(1)` when a replay starts): the second
+  is `int(battle time) + 1` (0 in the countdown); the frame covering it plays through
+  `CReplayCamera` (`+0x1c0`): `FUN_08a4d2c0` takes a new frame, `FUN_08a4d368` starts
+  it on the next update, then runs it. Circle, or a second with no frame, plays one of
+  Active's 3 s cuts first (`FUN_0886c704` / `FUN_0886c838`). START's pause holds the
+  view, and past the record's end the last view stays. Tracking and Manual work as in
+  a battle.
+- **The five types** (init / update; the numbers are the game's):
+  - 0 Circle OKE (`FUN_08a4e8cc` / `FUN_08a4d9c0`): orbits the OKE at 25 degrees a
+    second from a start side (`0x08c857f8`: behind-left, right, front, back by the
+    OKE's facing); distance closes from 100, backs off from the body's own (20 a
+    second) or holds 60, never under the body's distance nor past 150.
+  - 1 Fixed Rear (`FUN_08a4eac8` / `FUN_08a4fde0`): behind the OKE (or its turret) at
+    the body's distance, moved 6 to the right or left (`0x08c25128`), raised like
+    Tracking when the near plane would sink into the ground.
+  - 2 Track (`FUN_08a4f404` / `FUN_08a4dcb4`): a fixed point 50 (ground) or 80 (high,
+    30 up) from the OKE, lifted clear of the ground (`FUN_08a4d768`), still or moving
+    10 a second towards, away or to either side, looking at the OKE.
+  - 3 Circle Pair (`FUN_08a4f830` / `FUN_08a50b00`): round the OKE and its nearest
+    enemy (`FUN_0886ab0c`, within 1024) at 15 degrees a second, far enough to keep both
+    in the picture (`FUN_08a4d5e8`, at least 40 / 60); on the ground the eye stays 2
+    over it. With no enemy it becomes a Circle OKE.
+  - 4 Circle All (`FUN_08a4fb50` / `FUN_08a4de38`): round the box of a team's (or
+    everyone's) standing OKEs, 25 degrees down, at 15 degrees a second.
+
+The port (`replay_camera.c`, `battle_camera.c` "the replay camera"): the frames and
+the director as above; each replay file keeps the per-second data and the frames
+(file version 2; version 1 files still load, with no frames). Playback follows the code
+above. **Guesses / stand-ins:** the border test (`FUN_08ae6e80`, "outside the play
+field") always says no; the per-second facing is the port's heading; the field's
+`FUN_0887e560` tilt for the ground lift is taken as written (`-atan2(y, z)`).
+**Checked:** `ctest -R battle_camera` (each type films its OKE, the Circle OKE
+distance, the cut without a frame, the hold at the end) and a cloud replay of the
+Story Mode battle (the log names each frame as it starts). Not compared with PPSSPP;
+Windows: not tested.
+
+### The camera editor (Edit Replay Camera)
+
+How the game does it (`CReplayCameraEditWnd`, ctor `FUN_08a4b378`, Create
+`FUN_08a4c244`, update `FUN_08a4c59c`, draw `FUN_08a4cdfc`; the Replay Menu's third
+item, scene manager state 5):
+
+- The window covers the screen at (0, 0): the title (CReplayCameraEditString 0x5B,
+  colour 4), the **timeline** at (2, 0x14) (`FUN_08a456d4`: six OKE rows of 11 x 13
+  cells, 42 seconds in view, the HP of each second, shot / hit / melee marks, the
+  frames as boxes, the cursor and the preview time), the filmed OKE's **name panel**
+  at (2, 0x76), the frame's **settings list** at (4, 0x8E) and the **preview** at
+  (0xC4, 0x76) (`CReplayCameraFieldView`), the key guide (part 0xE0) and help.
+- Timeline keys (`FUN_08a452c4`): left / right / up / down move the cursor; triangle
+  held with the d-pad moves the frame (left / right) or changes its OKE (up / down); L
+  shrinks it, R lengthens it (to 30); circle on an empty second adds a frame, on a
+  frame opens its settings; square deletes it; cross leaves.
+- Settings keys (`FUN_08a43474`): up / down pick a row, left / right change it (the
+  type resets the others), triangle picks random settings, L / R change the length,
+  circle goes back, cross restores the settings it opened with.
+- Changing frames marks the replay unsaved (`DAT_08cd1c58`); saving it clears that.
+  Leaving the result screen with unsaved frames asks first (scene state 8,
+  CReplayCameraEditString 0x5F "The changes to the Replay Data are not saved. Is this
+  OK?", the cursor on No).
+
+- **The preview** (`CReplayCameraFieldView`, draw `FUN_08a555fc`): the battle's stage
+  (sky, surroundings, ground) through its own camera in (0xC6, 0x78, 0x116, 0x54),
+  played by a `CReplayCamera` over the frame under the cursor from its first second,
+  again and again (`FUN_08a55ef8` / `FUN_08a55178`). Its worker (`FUN_08a539f4`) reads
+  the OKEs from the per-second data, not the battle. Each standing OKE is a box
+  (`rp_oke_friend.gmo` / `rp_oke_enemy.gmo`, sized by body from `0x08c25630`, lowered by
+  `0x08c25880`), with its team flag (bs part 9 `bs_mark1`, the team's palette, a black
+  shadow 1 down-right) and member number (part 7 `bs_font0`, u from `0x08c25cdc`) 2.5
+  over it (`FUN_08a562c4`).
+
+The port (`replay_camera_edit.c`, the stage through `battle_preview_draw` in
+`battle.c`) draws and runs all of the above. **Not ported:** the frames' slide
+animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
+unlit). The places between seconds are eased straight (the worker's easing isn't
+read). Checked in cloud screenshots against the
+owner's PPSSPP shots 07-09; Windows: not tested.
+
+### Saved replays (Save / Load Replay Data)
+
+How the game does it (`CReplayFileWnd`: ctor `FUN_08a5a660`, Create `FUN_08a5a988`,
+open `FUN_08a58dbc`, update `FUN_08a5ad2c`, draw `FUN_08a5b7e0`):
+
+- Replays are files `REPL<n>.CHE` in a **Replay Data folder**, the save folder
+  `ULJM05698REPLAY<n>` (`"REPLAY%d"` at `0x08c26758`). The folder number is kept in
+  the shared block at `+0x481EC` (`FUN_0889d2c8` / `FUN_0889d2d8`, 0 in a new game).
+  The game's file is its `CReplayCenter`, 0x46690 bytes (`FUN_08ab8114` kind 3).
+- The window runs the files through `CSaveMngr` type 6 (exec 7 / 8 list, 10 / 11
+  load / save). With no folder it opens the **folder window** (`+0xB8`,
+  `FUN_08a5c154`, a wheel of up to 10 folders, parts `rp_folder*`), which asks to
+  create one; triangle ("Select Folder", string 0x5E) opens the same window.
+- Title `CReplayCameraEditString` 0x5C "Save Replay Data" (colour 4) or 0x5D "Load
+  Replay Data" (colour 6), pushed on a cleared stack. Help lines are `CSaveMngr`'s
+  (table `0x08c88c18`: 0x17 save, 0x18 load, 0x19-0x1C saving / loading / creating /
+  deleting, 1 checking).
+- Rows (`FUN_08a5b48c`): part 0x82 `rp_dat_win0` at (0, 0x18 + 0x33 x row), 0xCC of
+  them in view (four); the text `[%s]` (0x61, the file name) at (+6, +7) in white
+  and the date (0x62, `"     %02d:%02d %02d/%02d/%04d"`: hour, minute, day, month,
+  year) at (+6, +0x1C) in black (styles `+0xDC` / `+0xFC`: font 0, 8 / 12 / 12, line
+  space 4). When saving, "New Data" (0x60) comes after the files. The cursor
+  (`FUN_08a5996c`) is part 0x81's corners and edges, 0xFA x 0x2F, its alpha pulsing.
+  The scroll bar (part 0x42) at x 0xFC, 0xE4 high (`FUN_08a59464`).
+- The row under the cursor shows its two teams at (0x10E, 0xE) and (0x10E, 0x76)
+  (`FUN_08a59bc4`: `CTeamCardDrawer` with the layout at `0x08c26690`: name (0x2C,
+  0x11), members (0x38, 0x2D), grid (8, 0x2F)), the player's team first in green.
+- Key guide (part 0xE0, string 0x59 "Square Delete, Triangle Select Folder") at
+  (0x138, 0xCE).
+
+The port (`src/game/replay_files.c`, the replay kind in `savedata.c`):
+
+- The same folders and names; the file holds **the port's own record** (`replay.h`:
+  magic `CHEXA-PC REPLAY`, version 1, the build, the setup, the OKE records, the seed
+  and the steps), not the game's `CReplayCenter`: a PSP replay file can't be played
+  and the port's can't be played on a PSP.
+- Save Replay Data (Replay Menu) and Load Replay Data (System Menu > Replay > Play
+  Replay) list the folder; New Data saves as the first free `REPL<n>.CHE` (from 1),
+  a file asks "Overwrite Replay Data?", square asks "Delete Replay Data?" (cursor on
+  No). "Replay Data saved." closes the screen; Load plays the replay at once and the
+  System Menu comes back after it.
+- With no folder: Save asks the game's "There's no Reply Data folder ... Create
+  Replay Data folder?" and makes an empty folder (PARAM.SFO "Replay Data folder" /
+  "Replay Data is stored here.", icon `icon0_replay.png`); Load shows "... Cancel
+  loading Replay Data." with Close. An empty folder on Load: "There's no Replay Data
+  in the Replay Data folder."
+- The messages are drawn as the owner's PPSSPP shots show them: `bf_dlg_w` (part
+  0xB0) round the text, Yes / No the pictures `bf_dlgb0` / `bf_dlgl0` /
+  `bf_dlgb1` / `bf_dlgl1`. **Guesses / stand-ins:** the game's message class isn't
+  traced (sizes and button places are measured on the shots); "Close" has no picture
+  in the parts, so the port draws a dark button with text; the panels' 0xCC width is
+  measured; the Test Program's teams show no name (as PPSSPP), other battles show the
+  setup's team label.
+- **Not ported:** the PSP-side checks (no memory stick, corrupt folder). The folder
+  window and the movie conversions are ported (below).
+- The port's sound shim frees a sound bank only after stopping every voice that
+  plays from it (`psp_sas_release_data`): a replay that ends a second after "Battle
+  Start" crashed the sound thread before.
+
+**Checked:** `ctest -R battle_replay` now sends each record through a file's bytes
+(and refuses a cut file and a wrong magic); `ctest -R savedata_roundtrip` makes
+`REPLAY3`, saves, lists, reads back and deletes a file. Cloud runs: Story mission 39
+with `--battle-result win`, Save Replay Data (create folder, New Data, saved,
+overwrite, delete) compared with the owner's PPSSPP shots; Battle Mode System Menu >
+Replay > Play Replay played the saved file (`[replay] ended after 60 of 60 steps ...
+the same as the battle`) and came back to the System Menu. **Windows:** not tested.
+
+### The folder window (Select Folder)
+
+How the game does it (`CReplayFolderWnd`: Create `FUN_08a5beac`, open `FUN_08a5c154`,
+list `FUN_08a5c2e0`, update `FUN_08a5db60`, input `FUN_08a5e2c4`, draw `FUN_08a5edf0`):
+
+- The Replay Data folders (`REPLAY0`..`REPLAY9`, a PSP LIST of `REPLAY<>`) stand on a
+  **wheel**: folder i at the angle the table at `0x08c85830` (30 angles, filled by code at
+  `0x08a5f3a8`) gives, placed by `FUN_08a5c8d4`: x = 240 + cos x 175, y = 136 + sin x
+  54 - 24, scale (sin + 1) x 0.2 + 0.6, drawn back to front. Each is part 0x83
+  `rp_folder` (122 x 59) with a shadow strip, its number in part 0x84
+  `rp_folder_font`, and its date. The front folder has the cursor: palette 1 (yellow
+  outline) pulsing, the others palette 2 at a quarter alpha.
+- Left / right turn the wheel (0.1 s, the game's ease `from + (to - from) x (1 + e^-4
+  - e^(-4t/T))`); held, it stops at the ends, a fresh press wraps. Circle picks the
+  front folder (or "New Folder", which asks "Create a new Replay Data folder?" and
+  makes the first free number), cross goes back. The window fades in over 0.2 s; key
+  guide at (0x1A0, 0xCE).
+
+The port (`src/game/replay_folders.c`, `savedata_replay_folders_start` /
+`savedata_replay_folder_make_start` in `savedata.c`): the same wheel, ease, parts and
+keys. Triangle in Save / Load Replay Data opens it; the picked folder becomes the
+save's folder number and the file list is read again. When the save's folder is gone
+but others exist, the window opens by itself and cross asks "Cancel saving / loading
+Replay Data?" (**guess**: when the game does this, `FUN_08a59098`, isn't traced).
+
+### The result screen (after a battle)
+
+How the game does it (`CBattleSceneMngr` mode 2, draw `FUN_08878160`, data
+`FUN_0887b06c`): the battle ends in mode 10 (`FUN_0887a9c0`), then mode 2 draws the
+result over the background part 0 `bf_back`: three bands (parts 0x77 / 0x78 / 0x79 at
+y 0, 0x7E, 0xFC, 31 x 31 stretched to 480), the enemy row (part 0x76 `rs_enemy`) and
+your row (0x75 `rs_friend`) with each OKE's card (`FUN_0887cb4c` -> `FUN_088c04f4`), its
+HP bar (part 0xC9) and `rs_broken` (0x74) on a destroyed one, the team names and
+emblem, "Average durability" (design string 0xEC, grey) and WINNER / LOSER / DRAW
+(battle parts 0x17 / 0x16 / 0x15) sliding in. The key guide (0xD3) says triangle =
+Replay Menu, circle = go on. With the Replay Menu open (mode 3) the result is dimmed
+with black at alpha 0x80 (`FUN_0888ec28`).
+
+The port (`src/game/battle_result.c`, `oke_card_draw_record` in `oke_card.c`): the same
+panels from the battle's records. **Stand-ins / not ported:** the port shows its
+"WIN / LOSE" banner over the battle for 1 s before the panels (the game's battle-end
+pictures in mode 10 aren't traced); the enemy team's emblem isn't drawn; the other
+battle kinds' stat lines (Rating, Time) and the escape flag aren't ported.
 
 **Checked:** `ctest -R battle_replay` (`chexa-battle-test --replay`): six arena team
 battles recorded with uneven step lengths and a changing pad, then run again from the
 record: every step's digest and the results are the same. Cloud run of Story mission
 39 (a real 10.5 s battle, then Start Replay): `[replay] ended after 628 of 628 steps,
 10.5 s, result 1: the same as the battle`. **Windows:** not tested.
+
+### Movie conversion (Convert to Low / S. / H. Res.)
+
+How the game does it (System Menu > Replay, rows 1-3 of the popup; the battle scene's
+`+0x34` holds 2 / 3 / 4 for them):
+
+- A movie library inside the EBOOT writes an **AVI** (`FUN_08b39e5c`: "00dc" video,
+  "01wb" sound): 480 x 272 at 29.97 frames a second (30 x 99900 / 100000), the
+  pictures JPEG from the PSP's encoder (`FUN_08b744a8`, `FUN_08b74424` with the level
+  from `0x08c4db98` = 100 / 20 / 0 for Low / S. / H. Res.), sound 16-bit stereo at
+  44100 Hz (`0x08c4dba4` row 2), at most 330 s (`0x14a`), in `ms0:/VIDEO`, up to 999
+  files. The name looks like `CHEXA001` .. (`"%s%03d"` beside `"CHEXA"`), not traced
+  through.
+- Start `FUN_08b37a34` when the replay starts (scene state 5); each frame of the main
+  loop `FUN_08b37bcc` -> `FUN_08b3841c` adds the shown frame and 1471 or 1472 sound
+  samples (`0x5bf` / `0x5c0` by an accumulator); `FUN_08b37bb8` stops (the battle's
+  end, SELECT). The CPU clock goes up while it runs (`FUN_08805d3c(.., 1)`).
+- A status picks the closing message: replay message `0x80 + status` (table
+  `0x08c8b77c`): 0 done, 1 stopped with SELECT, 2 the media filled, 3-8 couldn't
+  start (no space, 999 files, sound, no media, write-protected, other), 9-10 a
+  corrupt file. 0x7E asks "Use Display Mode ...?" (Yes hides the HUD in the movie,
+  No keeps the battle's own display settings) and 0x7F is the notice ("Press the
+  SELECT button to stop ...").
+
+The port (`src/game/replay_movie.c`, `movie_avi.c`, the capture in
+`src/platform/audio.c`):
+
+- The rows open Load Replay Data; the replay read asks 0x7E (Yes / No), shows 0x7F
+  (Close), then plays at Normal speed into the file. SELECT stops it; the closing
+  message shows over the System Menu. **Guess:** the order of the two messages (after
+  the file, not before the list) and where the closing message shows: the game's
+  flow between the popup and the scene isn't traced.
+- Its own baseline JPEG encoder (4:2:0) and AVI writer (an `idx1` index, MJPG video,
+  PCM sound). JPEG qualities 60 / 88 / 100 for Low / S. / H. Res.: the PSP encoder's
+  levels aren't JPEG qualities, so these are picked to come near the help text's 45
+  / 94 / 228 MB a minute on battle pictures (**a guess**).
+- The port's loop isn't 30 Hz, so a movie clock adds each update's time and writes a
+  frame (the last shown picture) for every 1/29.97 s passed, each with its share of
+  the sound. The sound is every channel's output at its menu level, mixed (not the
+  master volume or mute), so the file has sound with `--mute` too.
+- Files: `CHEXA001.avi` .. in `ms0:/VIDEO` when `--ms` mounts a memory stick folder,
+  else in the `VIDEO` folder of the port's data folder (see
+  `docs/mod-features/movie-folder.md`). With 999 files: message 0x84.
+- Test: `ctest -R movie_avi` (a JPEG and an AVI written and walked);
+  cloud: a conversion of a saved replay decodes in ffmpeg with sound.
 
 ## Battle camera modes
 

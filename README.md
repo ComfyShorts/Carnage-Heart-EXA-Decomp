@@ -50,10 +50,13 @@ Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
 Formation, the Shop, the Test Program, the Battle Arena, Matchmaking's menus, cards and settings, see `docs/matchmaking.md`; checked in cloud screenshots, not tested on Windows, its matches don't run yet) and a battle between teams of up to three robots running
 their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
 options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
-tested on Windows; the replay camera isn't ported). After a battle, triangle on the
-result screen opens the Replay Menu and Start Replay plays the battle again (checked in
-the cloud, not tested on Windows; Save Replay Data and the Replay Camera aren't ported
-yet). The menu's Camera Mode works:
+tested on Windows). After a battle, triangle on the
+result screen opens the Replay Menu: Start Replay plays the battle again and Save
+Replay Data keeps it as a file, which the System Menu's Replay > Play Replay plays
+later, with the game's result panels and folder wheel (checked in the cloud, not
+tested on Windows). Replays film themselves with the game's automatic replay camera,
+and the Replay Menu's Replay Camera opens the camera editor with its preview (checked in the cloud, not tested on Windows; a replay only plays the same on
+the port build that made it). System Menu > Replay > Convert to Low / S. / H. Res. turns a saved replay into a .avi movie with sound (checked in the cloud, not tested on Windows). The menu's Camera Mode works:
 Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
 Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
 drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles, its rock pillars and boulders stand where the game's generator scatters them (also as yellow dots on the radar), the built maps (Mass Driver, Waste Disposal Site and others) get the game's floor painter's roads, panels and slope tiles and their towers, tanks and crates, and the stage's fog fades the distant hills (all checked in cloud screenshots, not tested on Windows; the rocks don't block movement or shots yet, and the desert's distant mountains are still lower than in PPSSPP). See `docs/startup.md`, `docs/graphics.md`,
@@ -62,12 +65,12 @@ game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at o
 (tested in the cloud build only; not tested on Windows yet). The chips show the game's
 small labels ("W1 10", "ON", counter names, ...) and the help line describes the chip
 under the cursor from its settings, as the game does (checked against PPSSPP shots in
-the cloud; not tested on Windows), now with the scan range pictures ("100M 0M") and the direction / elevation dials. The OKE model shows the weapons that are fitted (the gun changes with the weapon in each slot, as in PPSSPP; checked in cloud screenshots, not tested on Windows). Move Reticle's Specify Direction and Specify Elevation, and every chip's Specify Range (polar and cartesian), are the game's full-screen 3D views (compass, arrow, the card's OKE; checked in cloud screenshots against PPSSPP, not tested on Windows; the stick doesn't rotate the camera yet). OKE Configuration's
+the cloud; not tested on Windows), now with the scan range pictures ("100M 0M") and the direction / elevation dials. The OKE model shows the weapons that are fitted (the gun changes with the weapon in each slot, as in PPSSPP; checked in cloud screenshots, not tested on Windows). Move Reticle's Specify Direction and Specify Elevation, and every chip's Specify Range (polar and cartesian), are the game's full-screen 3D views (compass, arrow, the card's OKE; checked in cloud screenshots against PPSSPP, not tested on Windows; the stick doesn't rotate the camera yet). OKE Configuration's Snapshot is in: the stick, d-pad and L / R frame the card's icon picture, triangle changes its background grey, square resets, circle keeps it and retakes the picture (checked in cloud screenshots against the owner's PPSSPP shots; not tested on Windows). OKE Configuration's
 parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
 the Body list's close-up uses the game's camera (both checked against a PPSSPP
 screenshot in the cloud; not tested on Windows). Each OKE card's picture is taken
 as the game takes it, when you leave Hardware Setup, Customization or Emblems (checked
-in the cloud against the game's own stored pictures; not tested on Windows). OKE Customization's Polish now shines on the model as in the game (the paint's specular highlight, none at level 1, brightest at level 5), and the Polish window has the game's red marker box sliding between levels and the "Lv" number pictures (checked in cloud screenshots against PPSSPP, not tested on Windows; the battle models don't shine yet). The lists also show each part's icon,
+in the cloud against the game's own stored pictures; not tested on Windows). OKE Customization's Polish now shines on the model as in the game (the paint's specular highlight, none at level 1, brightest at level 5), and the Polish window has the game's red marker box sliding between levels and the "Lv" number pictures (checked in cloud screenshots against PPSSPP, not tested on Windows). In battle the OKEs are now lit by each map's own ambient and lights, so the polish shines there too and the ground is shaded the same way (checked in cloud screenshots; not tested on Windows). The lists also show each part's icon,
 the game's dark cursor bar, and names coloured by the weight the OKE would have with
 that part (green under 70 % of the payload, dark grey to 100 %, orange, red; cloud
 screenshots only, not tested on Windows). **F1** (or
@@ -97,7 +100,7 @@ in `src/game/` are exercised by the tests.
 | `src/platform/` | PSP shim: one file per subsystem (`files`, `input`, `threads`, `graphics`, `audio`, `video`, `net`, `system`) with a stub for each of the 299 imports in `docs/imports.md`, the implemented kernel imports (`kernel.c`), libgu (`gu.c`), the GE interpreter and software renderer (`ge.c`), the display (`display.c`), plus the SDL3 window layer |
 | `src/overlay/` | the port's F1 settings menu (C++ with Dear ImGui, downloaded into `.deps/` by `cmake/imgui.cmake`; not game code) |
 | `src/pc/` | entry point |
-| `tests/` | `chexa-io-test` (file shim), `chexa-gu-test` (renderer pixels), `chexa-pgchip-test` (loads robot records from the pack and steps them) and `chexa-battle-test` (headless battles between preset designs) and `chexa-oke-parts-test` (OKE Configuration's hardware rules against the preset designs) and `chexa-counter-test` (the counter chips; needs no game files) and `chexa-chip-judge-test` (the target judges and the other late chips; needs no game files) and `chexa-hud-test` (the battle radar's zoom rules; needs no game files) and `chexa-battle-speed-test` (battle speed steps and the battle menu's rows) and `chexa-key-guide-test` (the button guide's layout; needs no game files) |
+| `tests/` | `chexa-io-test` (file shim), `chexa-gu-test` (renderer pixels), `chexa-pgchip-test` (loads robot records from the pack and steps them) and `chexa-battle-test` (headless battles between preset designs) and `chexa-oke-parts-test` (OKE Configuration's hardware rules against the preset designs) and `chexa-counter-test` (the counter chips; needs no game files) and `chexa-chip-judge-test` (the target judges and the other late chips; needs no game files) and `chexa-hud-test` (the battle radar's zoom rules; needs no game files) and `chexa-battle-speed-test` (battle speed steps and the battle menu's rows) and `chexa-key-guide-test` (the button guide's layout; needs no game files) and `chexa-snapshot-cam-test` (Snapshot's camera controls; needs no game files) |
 
 The default build is 32-bit (`-m32`) so pointers and `long` are 4 bytes and decompiled
 structs keep their PSP layout. It is optimized (`-O2 -g`, SSE2 floating point) and runs at the
@@ -154,7 +157,8 @@ a one-second 440 Hz tone and exits, as a check.
 
 Sound plays through SDL3 audio (see above): the menus' cursor, decide, cancel, OK and error sounds,
 the battle's gun reports, launches and hits, and the music (the title's, Battle Mode's
-menu and battle play lists from the save); `--mute` turns the output off. The music is
+menu, Software Setup's and battle play lists from the save, chosen with the System
+Menu's Customize Music); `--mute` turns the output off. The music is
 ATRAC3plus, decoded by the system libavcodec (FFmpeg, LGPL-2.1-or-later), linked
 dynamically: `tools/setup_pc_deps.sh --libavcodec` fetches the 32-bit one into `.deps`
 (`--libavcodec-only` for just that step). Without it the port builds with effects only.

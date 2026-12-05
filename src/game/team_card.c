@@ -228,6 +228,35 @@ int team_card_draw_battle(int side, int x, int y)
     return bg ? picture_height(bg) : 0x60;
 }
 
+void team_card_draw_replay(bool friend_side, const char *team, const char *const names[TEAM_CARD_REPLAY_MEMBERS],
+                           const int spot[TEAM_CARD_REPLAY_MEMBERS], int x, int y)
+{
+    /* bm_can00 cut to 0xCC wide (its left part and its last 16 columns), as the PPSSPP
+     * shot measures the panel; how the drawer narrows it isn't traced */
+    Picture *bg = ui_part(PART_BG_SHORT);
+    if (bg) {
+        int pw = picture_width(bg), ph = picture_height(bg), w = TEAM_CARD_REPLAY_W;
+        picture_set_frame(bg, friend_side ? 0 : 1);
+        picture_draw_ex(bg, x, y, 0, w - 16, ph, 0, 0, w - 16, ph, BLEND_ALPHA, WHITE, 0, 0, 0, 0);
+        picture_draw_ex(bg, x + w - 16, y, 0, 16, ph, pw - 16, 0, 16, ph, BLEND_ALPHA, WHITE, 0, 0, 0, 0);
+        picture_set_frame(bg, 0);
+    }
+    TextStyle white = style(WHITE), dark = style(DARK);
+    if (team && team[0])
+        ui_text(team, &white, x + 0x2C, y + 0x11, 1.0f);
+    int gx = x + 8, gy = y + 0x2F;
+    whole(PART_GRID, gx, gy, BLEND_ALPHA);
+    whole(PART_GRID_FACE, gx, gy, BLEND_ALPHA);
+    for (int m = 0; m < TEAM_CARD_REPLAY_MEMBERS; m++) {
+        int ry = y + 0x2D + m * 0xC;
+        rect(PART_FONT, x + 0x38 - 0xF, ry + 2, 0x36, m * 0xC + 4, 9, 10);
+        if (names[m] && names[m][0])
+            ui_text(names[m], &dark, x + 0x38, ry, 1.0f);
+        if (spot[m] >= 0 && spot[m] < 9)
+            rect(PART_MARKS + m, gx + 3 + (spot[m] % 3) * 0xB, gy + 3 + (spot[m] / 3) * 0xB, 0, 0, 6, 8);
+    }
+}
+
 /* CTeamFormationWnd (FUN_08abdb94, draw FUN_08abe480 / FUN_08abe5c8): the grid, its
  * frame (bf_fmlt at (-7, -7)), the members' marks (0x38 + m, 0x3B + m for the one
  * being set up, over bf_fmcur1 added). */

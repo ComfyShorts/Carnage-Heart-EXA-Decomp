@@ -123,7 +123,9 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   "Manual" in [battle.md](battle.md).
 - Replays (`replay.c`): every battle is recorded as its setup, the seed and each
   step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
-  game also re-runs the battle instead of storing pictures). See "Replays" in
+  game also re-runs the battle instead of storing pictures). `replay_files.c` saves
+  and loads records as `REPL<n>.CHE` in the Replay Data folders (the port's own file
+  contents in the game's folders). See "Replays" in
   [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
@@ -736,7 +738,7 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 **Left out / guesses:**
 - The RC view (`FUN_0886fbf4` / `FUN_0886ffe8`, used when you drive an OKE) and the
   Change Camera View chip's views stay as the old chase view.
-- The replay camera: the port has no replays.
+- The replay camera (the Replay Camera editor isn't ported).
 - "In action" (`FUN_0883ef60` / `FUN_0883efac`: motion scripts 0x22-0x24, upper body
   0x2a-0x2e, reactions 0x57-0x60) is read from the port's state: firing, attacking or
   flinching.
@@ -784,6 +786,105 @@ Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floo
 test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps'
 pieces", test `built_pieces`). Each step is
 committed on its own once the owner says so.
+
+## Plan: OKE Configuration's Snapshot (branch `claude/project-thread-chftjz`)
+
+**What the game's Snapshot is** (read from the export, not yet compared with PPSSPP):
+it is not a photo saved to a file. It is how the player frames the OKE card's own
+picture, the 48 x 48 icon its card window shows (help string 0x28: "Create an icon of
+your OKE. Select how you want your OKE to appear in the icon."). It is CDesignMngr
+mode 8: enter `FUN_088be640`, each frame `FUN_088bf2f8`, draw `FUN_088bcdac`.
+
+- On entry the top menu and the card window are hidden, the title band gets
+  "Snapshot", the key guide (1, 0xCE) shows CDesignString 0x8A ("Rotate / Move / Zoom
+  In / Zoom Out / Change Background / Reset") and the viewer switches to the snapshot
+  camera (`FUN_088fde78` mode 3: a body bone plus an offset, half the table's distance).
+  The camera starts from the card's own settings, COkeDataBase +0x1EA0: turn up/down,
+  turn round, zoom, move x, y, z (floats) and the background grey (0-7, default 1).
+- Each frame: the stick turns the view at half the menu's speed (0.0003 rad a frame);
+  the d-pad (held) moves the camera 0.1 a frame along the view's right / up axes
+  (`FUN_088bd2a4`); L / R (held) zoom 0.2 a frame in / out; zoom stays in -5 .. 50 and
+  each move axis in -5 .. 5. Triangle steps the background grey (0-7, wraps); Square
+  resets everything (background back to 1). Both play sound 0x11.
+- The screen draws the background grey as a 0x60 square at (0xC0, 0x58), the part of
+  the screen that becomes the icon, and the OKE over the whole screen.
+- Circle (sound 8) writes the settings into the card and goes to mode 0xC, which takes
+  the card picture again (the port's `oke_snapshot_queue`). Cross (sound 0xB) leaves
+  without saving. Either way the menu's own view comes back as it was.
+- Battle Mode only shows the item once the Shop's "Snapshot" (menu limit 0x10005) is
+  bought; that part is already ported.
+
+**Steps**
+1. `oke_view`: the snapshot camera with the card's zoom and move applied, used both for
+   the picture (fixes cards whose zoom / move aren't 0) and for a live full-screen view.
+2. `oke_menu`: mode `MODE_SNAPSHOT` with the controls above, the grey square, the key
+   guide and the title band; save on Circle and retake the picture.
+3. A test for the camera maths (move along the view's axes, clamps, reset), docs
+   (`docs/screens.md`), MODLOG, README.
+
+**Checked against PPSSPP (2026-12-05):** d-pad right moves the OKE left, the help line
+keeps the item's help, and the screen has the Snapshot window (`FUN_08a77008`: the rest
+of the screen darkened, an outline and a cross on the square). Still open: the top
+menu's own "Rotate Camera" key guide (+0x58 is shown there by the code, the port draws none).
+
+## Plan: saved replays (branch `claude/project-thread-bmklc9`, Replay step 2)
+
+Status: steps 1-5 done in the cloud (not tested on Windows); see "Saved replays" in
+battle.md. Left for later: the folder window (Select Folder), the Replay Camera editor
+(step 3 of the Replay work), the movie conversion (step 4).
+
+Step 1 (PR 45) records every battle and replays the last one. Step 2 saves replays and
+plays them from the System Menu, as the game does (see "Replays" in battle.md):
+
+1. The Replay Menu at the top left under its title (owner's PPSSPP shot), not centred.
+2. A replay file: the game keeps replays as `REPL<n>.CHE` in save folders
+   `ULJM05698REPLAY<n>` (kind 3, 0x46690 bytes; folder name `REPLAY%d`, file `REPL%d`).
+   The port uses the same folders and names, but its own contents (the step-1 record:
+   setup, OKE records, seed, steps), because its battle isn't the game's. `savedata.c`
+   gets the replay kind with a variable size.
+3. `replay_files.c`: `CReplayFileWnd`'s screen for Save Replay Data and Load Replay
+   Data: the list (rows 0x33 apart, `[REPL1.CHE]` and the date, New Data), both teams
+   on the right (formation grid and names), the key guide (square Delete, triangle
+   Select Folder), and the messages (create the folder?, overwrite?, saved).
+4. The Replay Menu's Save Replay Data opens it; the System Menu's Replay item opens the
+   popup Play Replay / Convert to Low / S. / H. Res. (the converts log "isn't ported"),
+   and Play Replay loads a file and plays it, then returns to the System Menu.
+5. Tests (a file written and read back plays the same), cloud screenshots, docs.
+
+## Plan: Customize Music (done on `claude/project-thread-u8n47s`, steps 1-4)
+
+The System Menu's Customize Music (item 3, mode 6, `CBgmCustomWnd`, ctor `FUN_08887bf4`,
+Create `FUN_08887e2c`, input `FUN_08888af8`, draws `FUN_0888a328` / `FUN_0888ad48` /
+`FUN_0888b6f8`, key guide `FUN_0888c358`). Battle Mode only (help string 0xCA); the Shop
+sells it (menu limit 0x6A).
+
+What the game does:
+- Two panes. The left (a copy of Sound Levels' frame, part 0x9D, 0x109 x 0x3D at
+  (0x90, 0x53)) lists the three play lists: Battle Mode (the menus), OKE Configuration
+  (the software designer) and battles (labels parts 0x4B-0x50), each with "No Music",
+  the one track's title, or "Repeat / Shuffle / Random Play (%d Songs)" (design strings
+  0x101-0x104). The right (part 0x9D, 0xBB x 0xCC at (0x10D, 0x18)) lists the BGM
+  table's tracks (rows 1-0x36 that have a file), 12 at a time, with the ticked ones
+  marked and a scroll bar.
+- Left pane: up / down, circle opens the list's tracks (a working copy of its ticks),
+  triangle changes the play format (only with 2 or more tracks: Repeat -> Shuffle ->
+  Random), cross closes.
+- Right pane: up / down (scrolling), triangle ticks / unticks, square plays the track,
+  circle keeps the ticks (with 0 or 1 ticked, only the cursor's track is kept and the
+  format goes back to Repeat), cross throws the changes away. Leaving the pane plays the
+  menu list again.
+- The ticks are the save's BGM Player settings, already read by `music.c`; the lists are
+  rebuilt at once, and changing the menu list fades the music out over 0.2 s and starts it.
+
+Steps:
+1. `savedata`: setters for the ticks and the play format. `music.c`: the track list
+   (`FUN_08b351c0` / `FUN_08b35234`), rebuilding one list, its count and rows, the play
+   format change, and the OKE Configuration list (`FUN_0888d9d4`).
+2. `bgm_custom.c`: the window (input, both panes, key guide, help line), opened from
+   the System Menu.
+3. Software Setup plays the OKE Configuration list (CSoftDesignFlow `FUN_08a789fc`),
+   and the menu list again when it closes.
+4. A test (`bgm_custom` logic without the disc), docs/screens.md, MODLOG, README.
 
 ## Tests
 

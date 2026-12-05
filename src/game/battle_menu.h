@@ -52,6 +52,8 @@ int battle_menu_titles(MenuTitle *out, int max);
 /* CVictoryPointWnd at the top right: "Victory Points" and the save's points (the
  * Battle screen's and the Shop's, FUN_0885e0c4). */
 void battle_menu_draw_vp(void);
+/* Your team in a Battle Arena or mission battle (a team card 0-15), -1 none. */
+int battle_menu_player_team(void);
 
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */
@@ -68,7 +70,8 @@ bool battle_menu_is_story(void);
 bool battle_menu_field(int menu, int key);
 
 /* One step. Returns 1 while the menus run, 2 when a battle should start
- * (battle_menu_setup() has it), 0 when the player backs out to the title (Story
+ * (battle_menu_setup() has it), 3 when the System Menu's Play Replay read a replay to
+ * play (replay_files_loaded()), 0 when the player backs out to the title (Story
  * Mode: when the step is done). */
 int battle_menu_update(float dt);
 /* Opens the Battle screen (CBattleSelectFlow) as the hub's Battle item does: its menu is
@@ -94,6 +97,8 @@ const char *battle_menu_test_string(int id);
  * after battle_menu_update returned 0 for it; else -1. The caller starts that mode
  * with the loaded data, as the game's CSystemMngr result 1 does. */
 int battle_menu_take_loaded(void);
+/* After a movie conversion (replay_movie.h): its closing message for `status`. */
+void battle_menu_movie_message(int status);
 
 const BattleSetup *battle_menu_setup(void);
 

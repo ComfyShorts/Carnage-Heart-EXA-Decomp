@@ -41,6 +41,8 @@ void psp_import_report(void);
 /* File system (files.c): serve PSP device `device` (without the colon, e.g. "disc0")
  * from a host directory. disc0: is the disc root, the folder that holds PSP_GAME/. */
 bool psp_io_mount(const char *device, const char *host_dir, bool writable);
+/* The host path of "dev:/a/b" (false when the device isn't mounted). */
+bool psp_io_host_path(const char *psp, char *out, size_t cap);
 /* Mount disc0: from either the disc root or its PSP_GAME/USRDIR folder. */
 bool psp_io_mount_disc(const char *dir);
 
@@ -48,6 +50,10 @@ bool psp_io_mount_disc(const char *dir);
  * PSP/SAVEDATA, one directory per save. Default "saves". */
 void psp_savedata_set_root(const char *dir);
 const char *psp_savedata_root(void);
+/* The PC port's own: stop at once every sceSas voice that plays from [data, data +
+ * size), before that memory is freed (a key-off voice still reads its data while it
+ * fades, which on the PC runs on another thread). */
+void psp_sas_release_data(const void *data, size_t size);
 
 /* Audio (audio.c): --mute keeps the sound code running without a device. */
 void psp_audio_set_mute(bool mute);
@@ -63,6 +69,11 @@ const char *psp_audio_driver(void); /* the driver in use, NULL before the device
 void psp_audio_open(void);          /* open (and log) the device now rather than on first use */
 /* Underruns since the last call (a playing channel's queue ran dry), for --perf. */
 int psp_audio_take_underruns(void);
+/* The replay movie's sound: while a capture runs, every channel's output (at its menu
+ * level) is kept; read takes `frames` stereo samples of the mix (silence where none). */
+bool psp_audio_capture_start(void);
+void psp_audio_capture_stop(void);
+void psp_audio_capture_read(int16_t *out, int frames);
 
 /* Kernel (kernel.c). */
 int psp_kernel_threads_alive(void);  /* PSP threads currently running */
