@@ -42,6 +42,127 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   "Next"), `docs/DESIGN.md` (plan), `README.md`.
 - **Known gaps:** no PPSSPP comparison yet; the Total Play Time window and the two
   windows the game hides during this screen aren't ported anyway.
+## 2026-12-05: Battle lights (OKEs and ground lit, polish shines in battle)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - `terrain.c` reads each stage's lights from its parameter file (ambient at 0xF0, two
+    directional lights at 0x100), `terrain_lights()`.
+  - `battle.c` applies each OKE's polish level to its model and draws the OKEs with GE
+    lighting on: the stage's ambient and lights (`oke_lights_on` / `oke_lights_off`).
+  - The ground's vertex shading now uses the stage's ambient and lights (ambient +
+    diffuse x max(N.L, 0)) instead of the old 0.45 + 0.55 x N.L stand-in.
+  - Logs: `[battle] OKE n: polish level m`, `[terrain] map nn lights: ...`.
+  - New test `stage_lights` (map 01's light values).
+- **Why:** the owner asked for the polish shine and the game's shading in battle after
+  PR 43 (the battle drew its models unlit).
+- **Real or guess or not tested:**
+  - the file layout, the lights' type and colours, the global ambient, the OKE draw
+    pushing the lights: real (export: `FUN_0886936c`, `FUN_08924f50/60`,
+    `FUN_08b17cf4`, `FUN_08b17ccc`, `FUN_08b214d4`, `FUN_08a6a074`, `FUN_08b180c0`)
+  - ground: the game lights the land with the GE (`FUN_08927090`), but its vertex
+    colours and the material state there aren't read: white is assumed (guess). The
+    desert ground is still darker than in PPSSPP (about 100 vs 140 in the red channel),
+    as before this change: the cause is not found (not the lighting)
+  - scenery, sky, distant models: drawn unlit as before; not traced
+  - not ported: battle-end dimming, the OKE fade's ambient alpha
+  - 3v3 desert battle in the cloud: GE command time up about 0.3-0.5 ms a frame, raster
+    the same (cloud timings are noisy)
+  - full ctest passes except the four known partial-disc fails
+  - on Windows: not tested
+- **How to test:** start any battle with an OKE whose polish is level 5 (OKE
+  Customization > Polish): its painted parts show a white shine on faces turned up
+  towards the sun; at level 1 none. Every OKE is shaded (darker on faces away from the
+  light) on every map.
+
+## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay.c` / `replay.h`: every battle is recorded (its setup, each
+    OKE's record, the seed, and every battle step's length and pad).
+  - `battle.c`: on the result screen, triangle opens the game's Replay Menu (title
+    0xDD, Start Replay / Save Replay Data / Replay Camera, help 0xE1-0xE3, key guide
+    0xD3). Start Replay runs the battle again from the record; End Battle in the battle
+    menu stops it; at its end the result screen comes back. Save Replay Data and Replay
+    Camera are greyed (later PRs).
+  - `chexa-battle-test --replay` and the ctest `battle_replay`.
+- **Why:** the owner's report that Replay isn't ported (System Menu > Replay, step 1 of 4).
+- **Real or guess or not tested:**
+  - the game re-runs the battle from recorded pad input and the seed (CReplayCenter,
+    CReplayController, ControllerSet): real (export)
+  - the menu's strings, parts 0xC / 0xD / 0x85, title colour 4, triangle on state 2,
+    cross / circle handling: real (export)
+  - the key guide's and the menu's places on the screen: guess (no PPSSPP shot yet)
+  - recording step lengths instead of fixed 1/30 s updates: port's own (its battle runs
+    one step per drawn frame)
+  - replays stay in step: real for the port's battle (ctest `battle_replay`, six team
+    battles step by step; cloud Story mission 39: 628 of 628 steps, "the same as the
+    battle"); a record from another port build may play out differently
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then in Battle
+  Mode or Story Mode fight any battle to the end. On the WINNER / LOSER screen press
+  triangle: "Replay" title and three buttons; circle on Start Replay plays the same
+  battle again (the OKEs move exactly as before); at its end the result screen comes
+  back. Cross closes the menu; circle on the result screen goes on as before.
+- **Docs updated:** `docs/battle.md` (new "Replays" section, not-ported lists),
+  `docs/DESIGN.md`, `docs/screens.md` (System Menu Replay row), `README.md`.
+- **Known gaps:** Save Replay Data, System Menu > Replay (Play Replay list), the Replay
+  Camera editor and the movie conversion aren't ported; the `+0x288` rule that hides
+  the menu isn't followed; the per-second OKE data isn't kept yet.
+
+## 2026-12-05: Settings menu round 2: rebinding, audio, pause, texture options
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - The F1 / START + SELECT menu **pauses the game** while open (on by default;
+    General > "Pause the game while this menu is open"). The display clock leaves the
+    paused time out and the audio device pauses.
+  - **Controls page rebinds** keys and gamepad inputs (click a binding or +, press the
+    new one; Remove; Escape cancels), plus stick-moves-D-pad, deadzone and "Restore the
+    default controls". Live at once, saved to `controls.ini` when the menu closes.
+  - New **Audio** page: master, music, effects, mute, mute in the background, audio
+    driver (next start). New `[audio]` section in `settings.ini`.
+  - **Graphics:** aspect ratio (PSP's / 16:9 / 16:10 / 4:3, stretches the same
+    picture), and a Textures section: texture filtering (game's / always nearest /
+    always bilinear), trilinear filtering, PSP dithering (on = as the PSP).
+  - The GE now does the PSP's **dithering** (DTE, the DITH1-4 matrix) when the game
+    turns it on and draws into a 16-bit buffer. Before, it was ignored.
+  - Not added, on purpose: an FPS cap of 30 (the game's `dt` comes from the display's
+    frame interval and battles step once a frame, so it would change battles) and HUD
+    scaling (the HUD is part of the one 480 x 272 picture).
+  - Plan for internal resolution / supersampling AA / anisotropic filtering written in
+    `docs/DESIGN.md` ("Planned: a high-resolution renderer"); nothing built yet.
+- **Why:** the owner asked for all three follow-ups (rebinding, audio, pause) and more
+  graphics options from their list.
+- **Real or guess or not tested:**
+  - the dither matrix registers (0xE2-0xE5, signed 4-bit, added before the 16-bit
+    write) and DTE: real for the PSP's GE (as PPSSPP documents and does); whether this
+    game turns DTE on at all: **not tested** (no disc in the cloud; the log line
+    `[ge] the game draws with dithering on` will say)
+  - texture filter override, trilinear, dithering: tested on test drawings
+    (`chexa-gu-test`, 1 and 4 threads)
+  - pause, rebinding (keyboard and virtual gamepad), controls.ini written on close,
+    pause off lets the game run: tested (`chexa-overlay-input-test`)
+  - settings.ini new keys: tested (`chexa-settings-test`)
+  - audio levels and pause with real sound, the look of the texture options in the
+    game, aspect ratio in a real window: **not tested** (cloud has no disc or sound)
+  - full ctest: 51/51 pass (disc tests skipped). The Windows exe compiles (MinGW) and
+    imports only SDL3 and system DLLs. On Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start with
+  `run.bat`, press F1. General: the game stops behind the menu (music too) and resumes
+  on close. Audio: lower Music, hear the music drop. Controls: click Z next to
+  circle, press M, close the menu: M confirms. Graphics > Textures: Always smooth blurs
+  textures; Trilinear smooths the battle ground in the distance.
+- **Docs updated:** `docs/mod-features/settings-overlay.md`,
+  `docs/mod-features/controls-and-rebinding.md`, `docs/mod-features/README.md`,
+  `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** high-res renderer (internal resolution, AA, anisotropic) is only a
+  plan; "level of depth" from the owner's list is waiting for the owner to say what
+  they mean.
 
 ## 2026-12-05: OKE Customization polish shine and Polish window
 

@@ -24,6 +24,9 @@
  * --attacks the lesson program's Attack chip set to Attack Low, High and Far in turn:
  *          each plays its own swing (0x24, 0x23, 0x22), Far lunges forward, not
  *          sideways, and the swings that reach the drone hit it
+ * --replay three-OKE teams fought with uneven step lengths and a changing pad are
+ *          recorded (replay.c) and fought again from the record: every step's
+ *          replay_hash and the result must be the same (what Start Replay relies on)
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
@@ -36,6 +39,7 @@
 #include "gamedata.h"
 #include "packfile.h"
 #include "psp_shim.h"
+#include "replay.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -899,6 +903,69 @@ static int fight_teams(int mine, int theirs, int verbose, int *decided)
     return 1;
 }
 
+/* --replay: one team battle recorded, then played back from the record. */
+static int replay_teams(int mine, int theirs, int verbose)
+{
+    static Battle b;
+    static uint32_t hashes[60 * 400];
+    memset(&b, 0, sizeof b);
+    if (!gamedata_available() || !load_team(&b, 0, mine) || !load_team(&b, 1, theirs))
+        return 0;
+    BattleSetup set;
+    memset(&set, 0, sizeof set);
+    uint32_t seed = 0x1234u + (uint32_t)mine;
+    battle_sim_start(&b, seed);
+    replay_record_begin(&set, &b, seed);
+    uint32_t r = 99;
+    int n = 0;
+    while (b.result < 0 && n < (int)(sizeof hashes / sizeof hashes[0])) {
+        r = r * 1103515245u + 12345u;
+        float dt = (1.0f / 120.0f) + (float)(r >> 16 & 0xFF) / 255.0f * (1.0f / 30.0f - 1.0f / 120.0f);
+        b.pad_buttons = r >> 8 & 0xF3F9; /* buttons and directions */
+        b.pad_lx = (uint8_t)(r >> 3);
+        b.pad_ly = (uint8_t)(r >> 11);
+        replay_record_step(dt, b.pad_buttons, b.pad_lx, b.pad_ly);
+        battle_sim_step(&b, dt);
+        hashes[n++] = replay_hash(&b);
+    }
+    replay_record_end(&b);
+    const Replay *rp = replay_last();
+    if (!rp || rp->steps != n) {
+        printf("FAIL replay %d vs %d: %d steps recorded of %d\n", mine + 1, theirs + 1, rp ? rp->steps : -1, n);
+        return -1;
+    }
+    /* again, from the record alone */
+    memset(&b, 0, sizeof b);
+    b.count = rp->count;
+    for (int i = 0; i < rp->count; i++) {
+        b.oke[i].rec = rp->rec[i];
+        b.oke[i].side = rp->side[i];
+        b.oke[i].member = rp->member[i];
+        b.oke[i].spot = rp->spot[i];
+    }
+    battle_sim_start(&b, rp->seed);
+    for (int i = 0; i < rp->steps; i++) {
+        const ReplayStep *st = &rp->step[i];
+        b.pad_buttons = st->buttons;
+        b.pad_lx = st->lx;
+        b.pad_ly = st->ly;
+        battle_sim_step(&b, st->dt);
+        if (replay_hash(&b) != hashes[i]) {
+            printf("FAIL replay %d vs %d: out of step at step %d of %d (%.2f s)\n", mine + 1, theirs + 1, i, n,
+                   b.time);
+            return -1;
+        }
+    }
+    if (b.result != rp->result || replay_hash(&b) != rp->end_hash) {
+        printf("FAIL replay %d vs %d: ended %d, recorded %d\n", mine + 1, theirs + 1, b.result, rp->result);
+        return -1;
+    }
+    if (verbose)
+        printf("replay team %3d vs team %3d  %5d steps  %5.1f s  result %d  same\n", mine + 1, theirs + 1, n, b.time,
+               b.result);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -924,6 +991,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--move-turn")) all = 10;
         else if (!strcmp(argv[i], "--chip-attacks")) all = 11;
         else if (!strcmp(argv[i], "--lunge")) all = 12;
+        else if (!strcmp(argv[i], "--replay")) all = 13;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -973,6 +1041,12 @@ int main(int argc, char **argv)
                            : lunge_test(verbose);
         fought += r > 0;
         failures += r < 0;
+    } else if (all == 13) {
+        for (int i = 50; i < 56; i++) {
+            int r = replay_teams(i, i + 25, verbose);
+            fought += r > 0;
+            failures += r < 0;
+        }
     } else if (all == 3) {
         for (int i = 50; i < 75; i++) {
             int r = fight_teams(i, i + 25, verbose, &decided);

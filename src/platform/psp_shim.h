@@ -52,7 +52,10 @@ const char *psp_savedata_root(void);
 /* Audio (audio.c): --mute keeps the sound code running without a device. */
 void psp_audio_set_mute(bool mute);
 bool psp_audio_muted(void);
-void psp_audio_shutdown(void); /* psp_platform_shutdown: before SDL goes */
+void psp_audio_shutdown(void);
+/* The settings menu: volumes in percent (master, music, effects) and mute, live. */
+void psp_audio_set_levels(int master, int music, int effects, bool mute);
+void psp_audio_set_paused(bool paused); /* the menu's pause: the device stops */ /* psp_platform_shutdown: before SDL goes */
 /* --audio-driver: SDL's driver to use ("pulseaudio", "pipewire", "alsa", "dummy"...),
  * set before the device opens; NULL or "" lets SDL choose. */
 void psp_audio_set_driver(const char *name);
@@ -96,6 +99,8 @@ void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t 
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */
+void psp_controls_replace(const struct Controls *c); /* the settings menu: new bindings, live */
+bool psp_controls_save(void);              /* the bindings in use to controls.ini */
 void psp_controls_log(void);               /* the short list, logged at start-up */
 /* The game's help window text (ui_help_draw, game thread), and on the main thread the
  * keys for the buttons it names; true when that changed. */

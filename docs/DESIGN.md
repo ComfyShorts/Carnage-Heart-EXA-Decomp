@@ -121,6 +121,10 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   the HUD and the camera.
 - Manual control: the lesson OKE reads the pad through its Button Input chips; see
   "Manual" in [battle.md](battle.md).
+- Replays (`replay.c`): every battle is recorded as its setup, the seed and each
+  step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
+  game also re-runs the battle instead of storing pictures). See "Replays" in
+  [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
 damage as stand-ins; later commits ported them, so that comment may be out of date.
@@ -174,20 +178,82 @@ The port has its own PC settings menu, separate from the game's screens
   fullscreen. On a gamepad START + SELECT toggles it: `psp_ctrl_pads_poll` runs the
   merged pad buttons through `controls_menu_combo` (`controls.c`), which holds a lone
   START or SELECT back for 100 ms so the game never sees the combo's press. While it is open it takes every input event and the pads read as
-  untouched (`psp_ctrl_set_blocked`), so the game sees no buttons; the game thread keeps
-  running.
+  untouched (`psp_ctrl_set_blocked`), so the game sees no buttons.
+- **Pause** (on by default, `[menu] pause`): `psp_display_set_paused` stops the game
+  thread at its next `sceDisplayWaitVblankStartCB` and leaves the paused time out of
+  the display clock (so the game's frame count doesn't jump), and `psp_audio_set_paused`
+  pauses the audio device. The game is never stopped in the middle of a frame.
+- **Rebinding** edits a copy of the controls (`Controls`), which `psp_controls_replace`
+  makes live at once; `psp_controls_save` writes `controls.ini` when the menu closes.
+  While a "press a key" window is open, the next key, pad button or stick push is the
+  new binding, and nothing else sees it.
+- **Audio levels:** master and mute are the SDL device gain; music (PSP audio channels
+  0-7) and effects (the sound mixer's source) are scaled in `channel_output`.
+- **Picture options in the renderer:** `psp_ge_set_enhancements` sets atomics the
+  rasterizer reads as each primitive starts: a forced texture filter, trilinear (mip
+  mode 2 and bilinear wherever a texture has levels) and the PSP's dither (the DTE
+  4 x 4 matrix from DITH1-4 added to the colour before a 16-bit write).
 - **Drawing:** the menu is drawn last, on the main thread, over the scaled game picture,
   just before `SDL_RenderPresent`. The PSP-sized logical presentation is lifted while it
   draws, so it uses the window's own pixels.
-- **What is live and what waits:** fullscreen, filter, fit, vsync, the FPS counter and
-  the menu's own look apply at once (`psp_platform_apply_display`). The renderer,
+- **What is live and what waits:** fullscreen, filter, fit, vsync, the FPS counter,
+  aspect, the texture options, audio levels, pause and the menu's own look apply at once (`psp_platform_apply_display`). The renderer,
   raster threads, window size, folders and the port's features are read at start-up,
   so they apply at the next start.
-- **Why not the PDF's other steps (yet):** the game draws through a software GE at
-  480 x 272 in PSP coordinates, at the PSP's 60 Hz. There is no GPU backend to pass MSAA
-  or texture filtering to, and internal resolution, widescreen or frame interpolation
-  would change the renderer and the game's layout. Each would be its own planned step,
-  off by default.
+- **Not offered:** an FPS cap below 60. The game's clock is the PSP frame: the
+  display's frame interval sets the game's `dt`, and battles step once a frame with that
+  `dt`, so fewer frames would change how a battle plays out. HUD scaling: the HUD is
+  drawn into the same 480 x 272 picture as everything else.
+
+## Planned: a high-resolution renderer (not started; for the owner to approve)
+
+The owner asked for internal resolution, anti-aliasing and anisotropic filtering. All
+three need the software GE (`ge.c`) to draw more pixels than the PSP's 480 x 272. This
+is a big change to the renderer, so this plan is written first and nothing is built
+until the owner agrees.
+
+**How it would work (the PPSSPP idea, in software):**
+
+1. **A scale N (1-4) for the GE.** Every frame buffer the game draws into keeps its
+   1x copy in VRAM, because the game reads VRAM back (render-to-texture, the emblem
+   and card pictures, `sceGuCopyImage`, the snapshot). Next to each one the port keeps
+   an N x N "shadow" buffer (colour and depth), keyed by the VRAM address and format.
+2. **The rasterizer draws into the shadow** at N times the coordinates (vertices after
+   the viewport are multiplied by N; scissor and region too), with depth at the same
+   scale. Texture coordinates don't change, so textures are sampled more finely.
+3. **Keeping VRAM right:** when the game reads a buffer (as a texture, by a copy, or
+   the CPU through the snapshot), the shadow is averaged down into VRAM first. When the
+   game writes VRAM by itself (a CPU copy or clear), the shadow is dropped and redrawn
+   from 1x. A texture taken from a buffer with a shadow is sampled from the shadow, so
+   render-to-texture pictures are sharp too.
+4. **The display** shows the shadow of the displayed buffer: N x 480 by N x 272 pixels
+   to SDL, so the window gets the sharper picture.
+5. **Anti-aliasing = supersampling:** draw at N and show it averaged down to the
+   window (2x2 or 4x4 SSAA). MSAA as such is a GPU feature; supersampling is the
+   software equivalent and looks the same or better.
+6. **Anisotropic filtering:** in `sample()`, when a pixel's texel steps differ a lot
+   between u and v (ground seen at a low angle), take 2-16 samples along the longer
+   step instead of one blurrier mipmap. This is independent of the scale and could be
+   a separate, smaller step.
+
+**The cost, honestly:** the frame time is almost all rasterizing (battle-performance
+measurements: 11-15 ms a 3v3 battle frame on 4 cloud threads at 1x). 2x is 4 times the
+pixels, so about 45-60 ms: roughly 20 fps in a busy battle on that machine, unless it
+gets faster. 4x is 16 times. A real Windows PC with more cores will do better, but
+2x at a steady 60 in battle is **not certain** on the CPU. The other road is a GPU
+renderer (SDL_GPU / Direct3D), which makes any scale nearly free but is a rewrite of
+the whole GE back end: a much bigger job, not planned unless the owner asks.
+
+**Steps (each its own PR, each off by default, each with tests and a mod-features page):**
+
+1. Anisotropic filtering in `sample()` (1x, small).
+2. Shadow buffers and the scale in the rasterizer for the displayed buffer only
+   (menus and battle at 2x), with `--perf` numbers at 1x/2x/3x.
+3. Render-to-texture and copies through shadows (sharp emblem and card pictures).
+4. Supersampling AA (draw at N, show averaged down).
+
+**Open questions for the owner:** is 2x at below 60 fps in big battles acceptable
+(the setting would say so), or should step 2 wait for a GPU renderer instead?
 
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 

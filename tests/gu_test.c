@@ -372,6 +372,102 @@ int main(int argc, char **argv)
           "non-separate (got %08X, %08X, %08X)",
           px(288, 262), px(360, 262), px(432, 262));
 
+    /* The settings menu's picture options (psp_ge_set_enhancements), drawn off screen
+     * into a buffer at 0x170000 (8888) and one at 0x180000 (5551, 16-bit). */
+    {
+        const uint32_t *off = (const uint32_t *)(psp_ge_vram() + 0x170000);
+        /* Texture filtering: a 2 x 2 texture, left column black, right white,
+         * stretched over 16 pixels. Pixel 6 (u 0.81) is black with nearest and
+         * grey-ish with bilinear (u - 0.5 = 0.31 into the white texel). */
+        static _Alignas(16) uint32_t bw[2 * 2] = {0xFF000000, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF};
+        const int filt[3][3] = {{0, 0, 0}, {2, 0, 0}, {1, 1, 1}}; /* setting, game min, game mag */
+        uint32_t got[3];
+        for (int k = 0; k < 3; k++) {
+            psp_ge_set_enhancements(filt[k][0], false, true);
+            sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+            sceGuDrawBuffer(GU_PSM_8888, 0x170000, 512);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+            sceGuTexImage(0, 2, 2, 2, bw);
+            sceGuTexFilter(filt[k][1], filt[k][2]);
+            sceGuTexFunc(3, 1);
+            TexVtx *fq = sceGuGetMemory(2 * sizeof *fq);
+            fq[0] = (TexVtx){0, 0, 0xFFFFFFFF, 0, (int16_t)(4 * k), 0};
+            fq[1] = (TexVtx){2, 2, 0xFFFFFFFF, 16, (int16_t)(4 * k + 16), 0};
+            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2,
+                           NULL, fq);
+            sceGuDisable(GU_TEXTURE_2D);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            got[k] = off[(4 * k) * 512 + 6] & 0xFFFFFF;
+        }
+        uint32_t g = got[1] & 0xFF;
+        CHECK(got[0] == 0 && g > 0x30 && g < 0xC0 && got[2] == 0,
+              "texture filter: the game's nearest black, forced bilinear grey, forced nearest over the game's "
+              "bilinear black (got %06X, %06X, %06X)",
+              got[0], got[1], got[2]);
+
+        /* Trilinear: the mipmap texture above (level 0 red, level 1 green), 16 texels
+         * over 11 pixels (level 0.54), with nearest-mipmap-nearest (filter 4). The
+         * game's setting picks level 1, green; trilinear blends red and green. */
+        for (int k = 0; k < 2; k++) {
+            psp_ge_set_enhancements(0, k == 1, true);
+            sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+            sceGuDrawBuffer(GU_PSM_8888, 0x170000, 512);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuTexMode(GU_PSM_8888, 1, 0, 0);
+            sceGuTexImage(0, 16, 16, 16, lv0);
+            sceGuTexImage(1, 8, 8, 8, lv1);
+            sceGuTexFilter(4, 1);
+            sceGuTexFunc(3, 1);
+            TexVtx *tq = sceGuGetMemory(2 * sizeof *tq);
+            tq[0] = (TexVtx){0, 0, 0xFFFFFFFF, 40, (int16_t)(20 * k), 0};
+            tq[1] = (TexVtx){16, 16, 0xFFFFFFFF, 51, (int16_t)(20 * k + 11), 0};
+            sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2,
+                           NULL, tq);
+            sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+            sceGuDisable(GU_TEXTURE_2D);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            got[k] = off[(20 * k + 5) * 512 + 45] & 0xFFFFFF;
+        }
+        uint32_t r = got[1] & 0xFF, gr = (got[1] >> 8) & 0xFF;
+        CHECK(got[0] == 0x00FF00 && r > 0x20 && gr > 0x20,
+              "trilinear: off picks level 1 (green), on blends red and green (got %06X, %06X)", got[0], got[1]);
+        psp_ge_set_enhancements(0, false, true);
+
+        /* Dithering: flat 0x808080 into a 16-bit (5551) buffer with GU_DITHER on.
+         * The PSP's matrix (-4..3) moves some pixels to the next 5-bit step, so a 4 x 4
+         * block holds two values; with dithering off in the menu it is one value. */
+        const uint16_t *fb16 = (const uint16_t *)(psp_ge_vram() + 0x180000);
+        int kinds[2];
+        for (int k = 0; k < 2; k++) {
+            psp_ge_set_enhancements(0, false, k == 0);
+            sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+            sceGuDrawBuffer(GU_PSM_5551, 0x180000, 512);
+            sceGuEnable(GU_DITHER);
+            ColVtx *dq = sceGuGetMemory(2 * sizeof *dq);
+            dq[0] = (ColVtx){0xFF808080, 0, (int16_t)(8 * k), 0};
+            dq[1] = (ColVtx){0xFF808080, 8, (int16_t)(8 * k + 8), 0};
+            sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, dq);
+            sceGuDisable(GU_DITHER);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            uint16_t a = fb16[(8 * k) * 512] & 0x7FFF;
+            kinds[k] = 1;
+            for (int y = 0; y < 4; y++)
+                for (int x = 0; x < 4; x++)
+                    if ((fb16[(8 * k + y) * 512 + x] & 0x7FFF) != a)
+                        kinds[k] = 2;
+        }
+        CHECK(kinds[0] == 2 && kinds[1] == 1, "dithering: on varies a flat colour, off leaves it flat (%d, %d values)",
+              kinds[0], kinds[1]);
+        psp_ge_set_enhancements(0, false, true);
+    }
+
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];
     sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);

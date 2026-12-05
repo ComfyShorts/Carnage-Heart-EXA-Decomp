@@ -123,6 +123,20 @@ typedef struct Ge {
 } Ge;
 
 static Ge g_ge;
+
+/* The settings menu's picture options (psp_ge_set_enhancements), set from the main
+ * thread and read as each primitive starts. The defaults draw what the game asks for. */
+static SDL_AtomicInt g_enh_filter;    /* 0 the game's, 1 always nearest, 2 always bilinear */
+static SDL_AtomicInt g_enh_trilinear; /* blend between mipmap levels wherever there are some */
+static SDL_AtomicInt g_enh_no_dither; /* leave out the PSP's dithering */
+static SDL_AtomicInt g_dither_seen;
+
+void psp_ge_set_enhancements(int tex_filter, bool trilinear, bool dither)
+{
+    SDL_SetAtomicInt(&g_enh_filter, tex_filter);
+    SDL_SetAtomicInt(&g_enh_trilinear, trilinear);
+    SDL_SetAtomicInt(&g_enh_no_dither, !dither);
+}
 static SDL_Mutex *g_ge_lock;
 static bool g_ge_trace;
 
@@ -341,6 +355,18 @@ static void tex_setup(Tex *x)
     x->filter_min = fmin & 1;
     x->filter_mag = (arg(CMD_TFLT) >> 8) & 1;
     x->mip = fmin >= 6 ? 2 : fmin >= 4 ? 1 : 0;
+    /* The settings menu: a forced filter, and trilinear (bilinear inside a level,
+     * blended between two) wherever the texture has mipmap levels. */
+    int force = SDL_GetAtomicInt(&g_enh_filter);
+    if (force == 1)
+        x->filter_min = x->filter_mag = 0;
+    else if (force == 2)
+        x->filter_min = x->filter_mag = 1;
+    if (SDL_GetAtomicInt(&g_enh_trilinear) && x->levels >= 2) {
+        x->mip = 2;
+        if (force != 1)
+            x->filter_min = 1;
+    }
     if (x->levels < 2)
         x->mip = 0;
     uint32_t lev = arg(CMD_TLEVEL);
@@ -779,6 +805,8 @@ typedef struct Target {
     int sf, df, op;
     uint32_t sfix, dfix;
     uint32_t keep;          /* bits a write keeps (pixel masks, stencil) */
+    bool dither;            /* the PSP's 4x4 dithering into a 16-bit buffer */
+    int8_t dmat[16];        /* its matrix (DITH1-4), [y & 3][x & 3], -8..7 */
     bool fog;               /* fog on a transformed primitive */
     bool spec;              /* lit with the separate specular colour (LMODE 1) */
     uint32_t fog_color;
@@ -985,6 +1013,19 @@ static inline uint32_t add_spec(uint32_t c, uint32_t s)
     return out;
 }
 
+/* The PSP adds the dither matrix's value for the pixel to R, G and B before the colour
+ * is cut to the buffer's 4-6 bits (the hardware's DTE; PPSSPP does the same). */
+static inline uint32_t dither_px(const Target *t, int x, int y, uint32_t c)
+{
+    int d = t->dmat[(y & 3) * 4 + (x & 3)];
+    uint32_t out = c & 0xFF000000u;
+    for (int ch = 0; ch < 24; ch += 8) {
+        int v = (int)((c >> ch) & 255) + d;
+        out |= (uint32_t)(v < 0 ? 0 : v > 255 ? 255 : v) << ch;
+    }
+    return out;
+}
+
 static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
                         float fog, uint32_t spec)
 {
@@ -1029,6 +1070,8 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
         stencil_op(t, x, y, t->sop_zpass);
     if (t->abe)
         color = blend(t, color, read_fb(t, x, y));
+    if (t->dither)
+        color = dither_px(t, x, y, color);
     write_fb(t, x, y, color, t->keep);
     if (t->zwrite)
         t->zb[y * t->zbw + x] = (uint16_t)zi;
@@ -1109,6 +1152,16 @@ static bool target(Target *t, bool through)
     t->spec = (g_ge.reg[CMD_LTE] & 1) && (arg(CMD_LMODE) & 1) && !through && !t->clear;
     t->fog_color = arg(CMD_FC);
     t->keep = arg(CMD_PMSKC) | (g_ge.reg[CMD_PMSKA] & 255) << 24;
+    t->dither = (g_ge.reg[CMD_DTE] & 1) && t->psm != 3 && !t->clear && !SDL_GetAtomicInt(&g_enh_no_dither);
+    if (t->dither) {
+        for (int row = 0; row < 4; row++) {
+            uint32_t m = arg(0xE2 + row); /* DITH1-4: four signed 4-bit values a row */
+            for (int col = 0; col < 4; col++)
+                t->dmat[row * 4 + col] = (int8_t)((int)((m >> (col * 4)) & 15) << 28 >> 28);
+        }
+        if (!SDL_SetAtomicInt(&g_dither_seen, 1))
+            SDL_Log("[ge] the game draws with dithering on (a 16-bit buffer): the PSP's dither applied");
+    }
     t->cull = (g_ge.reg[CMD_BCE] & 1) && !through && !t->clear;
     t->cull_ccw = (g_ge.reg[CMD_FFACE] & 1) != 0;
     t->tsu = (float)(1 << (arg(CMD_TSIZE0) & 15));
