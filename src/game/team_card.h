@@ -28,4 +28,12 @@ int team_card_draw_battle(int side, int x, int y);
  * with member `slot` marked; `moving_spot` >= 0 draws that member there instead. */
 void team_formation_draw(int team, int slot, int moving_spot, int x, int y);
 
+/* Select Team's column of team cards (FUN_08acfde8: x 0xBE, y 0x10), shared by
+ * Team Formation and the Battle Arena; the card under `cursor` framed. */
+#define TEAM_LIST_X 0xBE
+#define TEAM_LIST_Y 0x10
+#define TEAM_LIST_PITCH 0x68 /* measured on the owner's PPSSPP shot; the game bends its cards on a carousel */
+#define TEAM_LIST_ROWS 2
+void team_card_list_draw(int cursor, int scroll);
+
 #endif

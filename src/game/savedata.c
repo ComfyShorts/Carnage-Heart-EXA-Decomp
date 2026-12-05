@@ -698,6 +698,13 @@ int savedata_arena_result_count(int result)
     return n;
 }
 
+int savedata_arena_result(int opponent)
+{
+    if (opponent < 0 || opponent >= 100)
+        return 0;
+    return (int)get_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * opponent);
+}
+
 void savedata_spend_money(int amount)
 {
     int v = savedata_money() - amount;
