@@ -266,6 +266,13 @@ add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startu
 set_tests_properties(desert_scenery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 06 scenery: 20 pieces \\(walk 48 x 48, distance 10, count 20\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# Frozen Planet (map 03): its fog starts behind the camera (near -1000, far 2500), so
+# everything, the OKEs too, is part fogged, as on the PSP.
+add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 3 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(frozen_fog PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 03 fog: on, colour 0xFFDCDCD2, -1000\\.\\.2500.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those

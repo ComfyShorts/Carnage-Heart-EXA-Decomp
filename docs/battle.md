@@ -667,7 +667,7 @@ low camera behind Agrios in a stadium.
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
-| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
 | Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu (see "Battle camera modes"). A battle where you drive an OKE keeps the old chase view (the RC view isn't ported) |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
@@ -811,6 +811,14 @@ offset, a data offset and a name; data chunks (0x8000 and up) hold values after 
 - `0x8061` mesh material, `0x8066` draw: arrays index (local to the part), primitive,
   vertices per strip, strip count, u16 indices.
 - `0x8082` diffuse colour, `0x8091` texture → image file, `0x8013` GIM bytes.
+- `0x8094` (in a texture layer) blend function: op, source, destination. The only one
+  on the disc is 0 / 6 / 1, read as add, source alpha, one (an additive glow: the
+  Frozen Planet sky's planet, OKE glow parts). The factor numbering is a **guess**
+  (OpenGL's order); before it was read the planet showed in a black box.
+- `0x8081` (in a material) render state: state, value. Seen: 3 / 0 (most OKE parts;
+  **guess** culling off, not acted on), 0 / 0 (**guess** lighting off, not acted on) and
+  5 / 0, which comes only with the blends above and is read as depth writes off
+  (**guess**).
 
 OKE bodies (`battle/TYPE/part.gmo`) have no bones: each part is centred on its own
 pivot, and there are two of each (`part-X` and the wrecked `part-X_b`). `PARTS2` in
@@ -920,8 +928,11 @@ far (the desert: on, 0xFF9A5AB4 pink, 100 to 2500). CBattleScene's set-up
 each frame and the land's draw (`FUN_08927090`) turns GU_FOG on when the stage has
 it; effects that turn fog off put it back on after (`FUN_08a9d854`), so it stays on
 for the rest of the 3D scene. The port turns it on for the distant models, the land,
-the scenery, the OKEs, shots and effects, and off for the sky and the HUD. Whether the
-game's sky is fogged isn't read (**guess**: not). The overhead camera's fog
+the scenery, the OKEs, shots and effects, and off for the sky and the HUD. The sky's fog is
+off in the game too: its loader `FUN_088a0490` sets the model's property 2 (fog) to 0,
+while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below 0
+(Frozen Planet, map 03: -1000 to 2500, colour 0xDCDCD2; Wasteland, map 01: -800 to
+2500) means part fog even next to the camera, so the OKEs are hazed there too. The overhead camera's fog
 (`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
 ported.
 
@@ -1149,7 +1160,11 @@ to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
   taken from the port's state: firing, attacking or flinching.
 - The fly-by's lift over a hill between the eye and the OKE (`FUN_08860f50`,
   `FUN_0886d118`) samples the ground along the line instead.
-- The field of view and near plane are the port's (55°, 1).
+- The field of view, near and far planes are the game's: CBattleScene's two
+  CCameraPerspective cameras (`+0x6260`, `+0x63b0`) keep the class's own 30° field of
+  view (`0x3f05f92d` radians, `FUN_08b08708`; nothing in the battle sets another) and
+  get near 5, far 10000 (`FUN_08b086dc` / `FUN_08b086ec`). The port used 55° and 1 / 4000
+  until 2026-12-05, which made every map look zoomed out next to PPSSPP.
 - The game scales its button steps by dt × 30 in place each update, which only holds at
   its 30 updates a second; the port scales a copy, the same at 30 a second.
 - The replay camera isn't ported (no replays).

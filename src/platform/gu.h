@@ -95,6 +95,9 @@ void sceGuDepthOffset(int offset);
 void sceGuDepthRange(int near, int far);
 void sceGuDepthFunc(int func);
 void sceGuDepthMask(int mask);
+/* The port's own: the depth mask as last set (the PSP library keeps no getter). */
+int gu_depth_mask(void);
+int sceGuGetStatus(int state);
 void sceGuAlphaFunc(int func, int ref, int mask);
 void sceGuStencilFunc(int func, int ref, int mask);
 void sceGuStencilOp(int fail, int zfail, int zpass);

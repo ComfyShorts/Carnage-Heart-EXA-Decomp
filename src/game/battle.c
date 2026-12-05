@@ -668,7 +668,7 @@ static void draw_scene3d(void)
     sceGuViewport(2048, 2048, 480, 272);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
-    sceGumPerspective(55.0f, 480.0f / 272.0f, 1.0f, 4000.0f);
+    sceGumPerspective(BCAM_FOV_DEG, BCAM_ASPECT, BCAM_NEAR, BCAM_FAR);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
     ScePspFVector3 eye = {g_scene.cam_eye[0], g_scene.cam_eye[1], g_scene.cam_eye[2]};
@@ -683,10 +683,15 @@ static void draw_scene3d(void)
     sceGuDisable(GU_DEPTH_TEST);
     sceGuDepthMask(1);
     fill_rect(0, 0, 480, 272, 0xFF000000);
+    /* CCelestialSphere (FUN_088a009c) and CDistantLandscape (FUN_088c35b8) set their
+     * matrix once, a scale of 0.75 at the world's origin, and their updates
+     * (FUN_088a0334, FUN_088c3a58) only copy it to the models: neither follows the
+     * camera. */
+    static const ScePspFVector3 k_backdrop_scale = {0.75f, 0.75f, 0.75f};
     if (g_scene.sky) {
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
-        sceGumTranslate(&eye);
+        sceGumScale(&k_backdrop_scale);
         gmo_draw(g_scene.sky);
     }
     sceGuEnable(GU_DEPTH_TEST);
@@ -701,10 +706,11 @@ static void draw_scene3d(void)
         sceGuFog(fog->near, fog->far, fog->color);
         sceGuEnable(GU_FOG);
     }
-    for (int k = 0; k < 3; k++)
-        if (g_scene.distant[k]) { /* placed at the field's centre (assumed; the draw isn't read) */
+    for (int k = 0; k < 3; k++) /* with the stage's fog (FUN_088c3bb8 turns it on for them) */
+        if (g_scene.distant[k]) {
             sceGumMatrixMode(GU_MODEL);
             sceGumLoadIdentity();
+            sceGumScale(&k_backdrop_scale);
             gmo_draw(g_scene.distant[k]);
         }
     terrain_draw(g_scene.land);

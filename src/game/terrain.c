@@ -576,6 +576,8 @@ static bool generate(Terrain *t, const uint8_t *p)
     t->fog.color = rd32(p + 0x134);
     t->fog.near = rdf(p + 0x138);
     t->fog.far = rdf(p + 0x13C);
+    SDL_Log("[terrain] map %02d fog: %s, colour 0x%08X, %.0f..%.0f", t->map, t->fog.on ? "on" : "off",
+            (unsigned)t->fog.color, t->fog.near, t->fog.far);
     if (b0[0x1F] == 0) { /* FUN_08aa49b4: this painter; byte 0x1F = 1 uses FUN_08aa6ee0 (not ported) */
         t->tile = paint_tiles(t, p);
         place_props(t, p);

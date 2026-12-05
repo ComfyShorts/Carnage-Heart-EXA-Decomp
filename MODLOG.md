@@ -2,6 +2,43 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle maps: the game's 30° camera, sky and distant hills at 3/4 size, planet glow
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - The battle camera's field of view is 30° (was 55°), with near 5 and far 10000
+    (was 1 and 4000). Everything past the player's OKE is about twice as big on
+    screen: trees, rocks, pillars, the enemy, the distant hills.
+  - The sky and the distant landscape are drawn at 0.75 scale at the world's origin,
+    as the game sets them up; the sky used to follow the camera at full size.
+  - GMO materials with a blend function (chunk 0x8094) are drawn with it, so the
+    Frozen Planet's planet is an additive glow instead of a picture in a black box.
+- **Why:** the owner's Plains, Wasteland, Special Research Area and Frozen Planet
+  shots (port next to PPSSPP) all showed the port zoomed out: small scenery, low
+  hills, small enemy, sky where PPSSPP shows hillside.
+- **Real or guess or not tested:**
+  - 30°, 5, 10000: real (CCameraPerspective's constructor `FUN_08b08708` and the
+    battle set-up's calls; nothing in the battle changes the field of view).
+  - sky and distant at 0.75 scale, fixed at the origin: real (constructors
+    `FUN_088a009c`, `FUN_088c35b8`; their updates read in the machine code).
+  - the blend factor numbering and the depth-write state: guess (only one value, 0 /
+    6 / 1, is on the disc, and additive fits a glow). The planet was not seen in a
+    cloud shot (the 30° camera rarely looks that high): not tested.
+  - checked in the cloud: Plains (map 00) now shows the green hillside behind the
+    field, Wasteland (map 01) the orange haze with large pillars, Frozen Planet (map
+    03) white and hazed, Desert (map 06) higher hills. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Free
+  Battle on Plains, Wasteland, Frozen Planet and Special Research Area. `ctest -R
+  "battle_camera|frozen_fog"`.
+- **Docs updated:** `docs/battle.md` (camera notes, "Stadium and distant scenery",
+  "Fog", "GMO notes").
+- **Known gaps:** the Special Research Area and the other maps whose parameter byte
+  0x1F is 1 (02, 04, 05, 08-15, 21, 24) still lack the game's pieces (containers,
+  buildings, towers: `FUN_08aa77f8`) and floor painter (`FUN_08aa6ee0`). Scenery
+  positions on Plains differ from PPSSPP (random number drift, as on the desert).
+  Fog on Frozen Planet looks lighter than PPSSPP's (not chased).
+
 ## 2026-12-05: Picture cache full: battle clock, radar numbers and battle menu bars missing
 
 - **Date:** 2026-12-05

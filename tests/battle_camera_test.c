@@ -274,11 +274,21 @@ static void test_active(void)
     }
 }
 
+/* CBattleScene's cameras: CCameraPerspective's own 30 degree field of view
+ * (0x3f05f92d radians, FUN_08b08708), near 5 and far 10000 (FUN_08b086dc / ec). */
+static void test_lens(void)
+{
+    CHECK(BCAM_FOV_DEG == 30.0f, "field of view %g, the game's is 30", (double)BCAM_FOV_DEG);
+    CHECK(BCAM_NEAR == 5.0f && BCAM_FAR == 10000.0f, "near %g far %g, the game's are 5 and 10000",
+          (double)BCAM_NEAR, (double)BCAM_FAR);
+}
+
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
+    test_lens();
     test_tracking();
     test_manual();
     test_active();

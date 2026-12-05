@@ -19,10 +19,13 @@
 
 enum { BCAM_ACTIVE = 0, BCAM_TRACKING = 1, BCAM_MANUAL = 2 };
 
-/* The field of view and near plane the port draws with (battle.c), which the ground
- * test (FUN_0886a7c8: the near plane's four corners) uses. */
-#define BCAM_FOV_DEG 55.0f
-#define BCAM_NEAR 1.0f
+/* The battle scene's cameras (CBattleScene's set-up, +0x6260 and +0x63b0): CCamera-
+ * Perspective's own field of view, 0x3f05f92d radians (30 degrees, FUN_08b08708; the
+ * battle never sets another), near 5 and far 10000 (FUN_08b086dc / FUN_08b086ec). The
+ * ground test (FUN_0886a7c8: the near plane's four corners) uses the same values. */
+#define BCAM_FOV_DEG 30.0f
+#define BCAM_NEAR 5.0f
+#define BCAM_FAR 10000.0f
 #define BCAM_ASPECT (480.0f / 272.0f)
 
 typedef struct BattleCamOke {
