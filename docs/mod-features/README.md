@@ -21,6 +21,7 @@ use yours.
 | Resizable window, `--scale` | Drag the window's edges; `--scale N` | [window-and-scaling.md](window-and-scaling.md) |
 | Unlock every chip and part | Start the game with `--unlock-all` | [unlock-all.md](unlock-all.md) |
 | Blank OKE card pictures filled in (cards made before the port took pictures) | Shows by itself when OKE Configuration or Team Formation opens | [card-picture-repair.md](card-picture-repair.md) |
+| Backlight left out of the System Menu (a PC has no PSP backlight) | Nothing to press: the item doesn't show | [no-backlight-item.md](no-backlight-item.md) |
 | Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
 
 ## Checked and found to be the game's own (no page here)

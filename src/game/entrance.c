@@ -724,6 +724,7 @@ int entrance_update(float dt)
         if (savedata_check_update())
             break;
         g_entrance.checked = true;
+        savedata_apply_volumes(); /* the system data's volumes into the sound categories */
         /* FUN_088d35a4: CEntranceMngr joins the layer list and initialises. */
         mngr_init(&g_mngr);
         g_entrance.state = 2;

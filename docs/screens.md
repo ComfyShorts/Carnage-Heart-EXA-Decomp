@@ -303,7 +303,11 @@ Code: `battle_menu.c` (`SCR_SYSTEM`).
 | 0 Save Game | mode 0x18 `FUN_08ab60bc`: `CSaveMngr` exec 5 | The file list at once (no question): a file to save over or New Data with the save-name keyboard (see "Save data") | |
 | 6 Change Player Name | mode 9 `FUN_08ab5ac4`, its end `FUN_08ab7258` | The keyboard titled "Enter Player Name" (`0x08c3bb1c`) on the name, up to 12 characters. OK copies it into the Battle Mode block (`+0x860F0`) and into the owner's name (`+0x269`) of every team card of the player's (status 1); either way back to the menu | The keyboard is the port's stand-in |
 | 8 Title Screen | mode 2 `FUN_08ab5224` (question design string 0x6A), `FUN_08ab6908` | Yes ends the System Menu and goes back to the title (Battle Mode and Story Mode) | The cursor starts on No (the game's start isn't read) |
-| 1 Load Game, 2 Sound Levels, 3 Customize Music, 4 Replay, 5 Backlight, 7 Installed Data | modes 4, 5, 6, 0x13, 8 | | Not ported: the item's name in the help line and a log line |
+| 1 Load Game | mode 4 `FUN_08ab53a4` / `FUN_08abb0b8`: the PSP load list (`FUN_08b23e4c`) on both the Story Data and Battle Data names (`FUN_08a61820`); once a file is in, the game mode follows its kind (`FUN_0889ddb0`) and the System Menu ends with result 1, which restarts that mode | A Story Data / Battle Data popup at (0x8C, the item's row x 0x13 + 0x1A), then the port's file list (as Continue); the loaded save restarts Battle Mode or Story Mode | The popup and list are the port's stand-ins for the PSP's load list (the owner chose to keep the port's save layout, 2026-12-05) |
+| 2 Sound Levels | mode 5 `FUN_08ab5450`; `CSoundVolumeWnd` (ctor `FUN_08aa2e6c`, Create `FUN_08aa3004`, input `FUN_08aa3bf8`, draw `FUN_08aa4270`) | The window at (0x8C, row x 0x13 + 0x1A), 0x109 x 0x3D, frame part 0x9D; rows BGM / SE / VOICE 0x11 apart (parts 0x45-0x4A, track 0x43 / 0x44, bar 0x3F + row stretched to the value 0-0x80). Up / down, left / right by one (wraps on a fresh press), sound 0x10 / 9; triangle on VOICE plays the sample voice (key guide 0x105); cross closes. The value is the system data's +0 / +4 / +8 x 128; each goes into its sound category at once and at start-up (`FUN_08b35770` music, `FUN_08b3551c` effects, `FUN_08b359e4` voice) | A new system block has the voice at 0 (`FUN_0889c0c0`) while voices are heard on the PSP, which isn't understood: the port turns a block still at the untouched defaults (1, 1, 0) into voice 1 at start-up (port's choice). The cursor bar's colour and slide are guesses. The game's Total Play Time window (`CPlayTimeWnd`) beside the menu isn't ported. The system data isn't written when the window closes (the port writes it with the start-up check) |
+| 4 Replay | mode 0x13 `FUN_08ab55b0` / `FUN_08ab7734`: Play Replay / Convert (design strings 0xD5-0xD8), then the replay list (mode 0x12) | | Not ported (the owner chose a later PR, 2026-12-05): it plays battles saved with "Save Replay Data", which the port doesn't record yet |
+| 5 Backlight | mode 8 | **Left out of the menu** (not native, see `docs/mod-features/no-backlight-item.md`) | |
+| 3 Customize Music, 7 Installed Data | mode 6 (Customize Music); Installed Data not traced | | Not ported: the item's name in the help line and a log line |
 
 Which items show comes from the save: a new Battle Mode game switches words 0x67-0x6F
 on except 0x6A (Customize Music) and 0x6E (Installed Data, `FUN_0895de04`), so
@@ -792,8 +796,7 @@ the pad (arrows, Z = circle, X = cross by default): see `docs/controls.md`, or r
 
 - The ending movie (`movie/ending.pmf`, the same player with skip mode 0) once Story
   Mode's end is ported; the player's overlay picture (`FUN_08b1bffc`).
-- The System Menu's Load Game, sound, music, replay, backlight and installed-data
-  items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
+- The System Menu's Customize Music, Replay and Installed Data items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
   and Title Screen are in, see "System Menu").
 - The phases after the menus: 0xC (new story game), 6 for network play, 10 (attract
   after 65 s idle). Phase 7 (the player-name keyboard) is in.

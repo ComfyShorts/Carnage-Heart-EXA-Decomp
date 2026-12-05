@@ -31,6 +31,7 @@
 #include "team_card.h"
 #include "team_members.h"
 #include "ui.h"
+#include "voice.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
 
@@ -196,6 +197,8 @@ typedef enum {
     SCR_SCENE,      /* Story Mode: a script hidden on the screen (scene.c) */
     SCR_LESSON,     /* Story Mode: the Lesson card screen (lesson.c) */
     SCR_SYSTEM,     /* the System Menu (CSystemMngr mode 1) */
+    SCR_SOUND,      /* Sound Levels (mode 5, CSoundVolumeWnd) */
+    SCR_LOAD_KIND,  /* Load Game: Story Data or Battle Data (the port's, see update_system) */
 } ScreenId;
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
@@ -219,6 +222,10 @@ static struct {
     bool saving;            /* the System Menu's save is running */
     bool picking;           /* the save's file list is open */
     bool naming;            /* Change Player Name: the keyboard is open */
+    bool loading;           /* Load Game: the file is being read */
+    int vol_cursor;         /* Sound Levels' row: 0 music, 1 effects, 2 voice */
+    int vol_y;              /* its window's y (the item's row) */
+    UiPopup load_popup;
     SaveFiles files;
     char save_msg[64];
     const char *message;    /* an error in the help window, until the next move */
@@ -861,6 +868,9 @@ static void open_ask(bool arena)
  *      System Menu with 8 (FUN_08ab6908), which its caller takes as back to the title.
  * Cross leaves the System Menu (result 9). */
 #define SYS_ITEMS 9
+/* Backlight (id 5) sets the PSP screen's backlight time, which a PC doesn't have: the
+ * port leaves it out of the menu (not native, docs/mod-features/no-backlight-item.md). */
+#define SYS_BACKLIGHT 5
 #define SYS_LIMIT LIMIT_SYSTEM
 #define STR_ENTER_PLAYER_NAME 0x00437B1Cu /* "Enter Player Name" (0x08c3bb1c) */
 
@@ -869,7 +879,7 @@ static void build_system_menu(void)
     top_menu(&g.sys, 0);
     for (int id = 0; id < SYS_ITEMS; id++) {
         int state = savedata_menu_limit(SYS_LIMIT + id);
-        if (!state)
+        if (!state || id == SYS_BACKLIGHT)
             continue;
         UiMenuItem *it = ui_menu_add(&g.sys, design_string(0xA7 + id, 1), id, 0xB8 + id, PART_BF_MENB4, PART_BF_MENL4);
         if (it)
@@ -889,6 +899,164 @@ static void open_system_menu(void)
     ui_menu_open(&g.sys);
 }
 
+static int g_loaded_kind = -1; /* Load Game's kind once its file is in, else -1 */
+
+int battle_menu_take_loaded(void)
+{
+    int k = g_loaded_kind;
+    g_loaded_kind = -1;
+    return k;
+}
+
+/* Load Game (mode 4, FUN_08abb0b8): the game opens the PSP's own load list
+ * (CUtility::InitStartListLoad FUN_08b23e4c) on the Story Data and Battle Data
+ * names together (FUN_08a61820, types 1 / 2: two name filters); once a file is in it
+ * sets the game mode from the file's kind (FUN_0889ddb0: 1 Story, 2 Battle) and
+ * ends the System Menu, which restarts that mode with the loaded data. The port has
+ * no PSP list: as its Continue does, it asks Story Data or Battle Data first (the
+ * entrance's two strings), then lists that kind's files (save_files.c). */
+#define STR_STORY_DATA 0x00437D58u
+#define STR_BATTLE_DATA 0x00437D64u
+
+static void open_load_kind(void)
+{
+    ui_popup_init(&g.load_popup, 0x8C, g.sys.cursor * 0x13 + 0x1A, 0x6E);
+    ui_popup_add(&g.load_popup, gamedata_string(STR_STORY_DATA), 0xB9);
+    ui_popup_add(&g.load_popup, gamedata_string(STR_BATTLE_DATA), 0xB9);
+    g.load_popup.cursor = g.story ? 0 : 1;
+    push(SCR_LOAD_KIND);
+}
+
+static int update_load_kind(void)
+{
+    int r = ui_popup_update(&g.load_popup);
+    if (r >= 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        save_files_open(&g.files, r == 0 ? SAVE_STORY : SAVE_BATTLE, false);
+        g.picking = true;
+    } else if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+    }
+    return 1;
+}
+
+static void update_load(void)
+{
+    if (savedata_io_update())
+        return;
+    g.loading = false;
+    if (savedata_result() == 0) {
+        g_loaded_kind = g.files.kind;
+        SDL_Log("[battle-menu] Load Game: %s %s loaded: restarting that mode",
+                g.files.kind == SAVE_STORY ? "Story Data" : "Battle Data", g.files.chosen);
+    } else {
+        g.files.msg = "The save data couldn't be read.";
+        g.picking = true; /* back to the list */
+    }
+}
+
+/* Sound Levels (mode 5): CSoundVolumeWnd (ctor FUN_08aa2e6c, Create FUN_08aa3004 at
+ * (0x8C, the item's row x 0x13 + 0x1A), 0x109 x 0x3D; input FUN_08aa3bf8, draw
+ * FUN_08aa4270). Three rows 0x11 apart: music, sound effects, voice, each a value
+ * 0..0x80 (the system data's volume x 128, FUN_08aa3784). Up / down move (a fresh
+ * press past either end wraps), left / right change the value by one (held repeats;
+ * a fresh press past either end wraps 0 <-> 0x80), each change goes into the system
+ * data and the sound category at once (FUN_08aa37f0) with sound 0x10; triangle on
+ * the voice row plays the sample voice (FUN_08b3761c, "voice/til/til0023380.at3",
+ * key guide design string 0x105); cross stops it and closes the window (sound 0xB).
+ * The help line is design string 0xCB + row. */
+#define VOL_X 0x8C
+#define VOL_W 0x109
+#define VOL_H 0x3D
+#define SAMPLE_VOICE 0x00433C08u /* 0x08c37c08 "voice/til/til0023380.at3" */
+
+static int vol_value(int row)
+{
+    return (int)(savedata_volume(row) * 128.0f);
+}
+
+static void vol_set(int row, int v)
+{
+    savedata_set_volume(row, (float)v * (1.0f / 128.0f));
+    savedata_apply_volume(row);
+}
+
+static int update_sound(void)
+{
+    int row = g.vol_cursor, before = vol_value(row);
+    if (pad_pressed(PSP_CTRL_TRIANGLE) && row == 2) {
+        voice_play(gamedata_string(SAMPLE_VOICE));
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        voice_stop();
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+        return 1;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
+        if (row > 0)
+            g.vol_cursor--;
+        else if (pad_trigger(PSP_CTRL_UP))
+            g.vol_cursor = 2;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        if (row < 2)
+            g.vol_cursor++;
+        else if (pad_trigger(PSP_CTRL_DOWN))
+            g.vol_cursor = 0;
+    } else if (pad_repeat(PSP_CTRL_LEFT)) {
+        int v = before;
+        if (v > 0)
+            v--;
+        else if (pad_trigger(PSP_CTRL_LEFT))
+            v = 0x80;
+        vol_set(row, v);
+    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
+        int v = before;
+        if (v < 0x80)
+            v++;
+        else if (pad_trigger(PSP_CTRL_RIGHT))
+            v = 0;
+        vol_set(row, v);
+    }
+    if (g.vol_cursor != row)
+        sound_se(SE_CURSOR, 1.0f);
+    else if (vol_value(row) != before)
+        sound_se(0x10, 1.0f);
+    return 1;
+}
+
+/* FUN_08aa4270: the frame (part 0x9D, 12-pixel borders); the cursor bar at (8, row x
+ * 0x11 + 6), 0xFD x 0xD (FUN_088b3d78); each row's name picture (0x45 / 0x47 / 0x49)
+ * at (0xE, +6) and the track (0x43) at (0x43, centred in 0xD), the cursor's row with
+ * the lit pictures (0x46 / 0x48 / 0x4A, 0x44: the game draws them through a stencil
+ * of the cursor bar); then the row's bar (0x3F + row) at (0x60, centred) stretched
+ * to the value's width; the key guide on the voice row. The bar's colour and its
+ * slide between rows are the port's guesses (the cursor class isn't traced). */
+static void draw_sound(void)
+{
+    int x = VOL_X, y = g.vol_y;
+    ui_frame(ui_part(0x9D), x, y, VOL_W, VOL_H, 12, 1.0f);
+    ui_fill(x + 8, y + g.vol_cursor * 0x11 + 6, 0xFD, 0xD, 0xFF6D6D6D);
+    for (int row = 0; row < 3; row++) {
+        bool on = row == g.vol_cursor;
+        int ry = y + row * 0x11;
+        ui_pic(ui_part(0x45 + 2 * row + (on ? 1 : 0)), x + 0xE, ry + 6, 1.0f, false);
+        Picture *track = ui_part(on ? 0x44 : 0x43);
+        int th = track ? picture_height(track) : 0xD;
+        ui_pic(track, x + 0x43, ry + (0xD - th) / 2 + 6, 1.0f, false);
+        Picture *bar = ui_part(0x3F + row);
+        if (bar) {
+            int bw = picture_width(bar), bh = picture_height(bar), v = vol_value(row);
+            if (v > 0)
+                picture_draw_ex(bar, x + 0x60, ry + (0xD - bh) / 2 + 6, 0, v, bh, 0, 0, bw, bh, BLEND_ALPHA,
+                                0xFFFFFFFF, 0, 0, 0, 0);
+        }
+    }
+    if (g.vol_cursor == 2) {
+        TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+        key_guide_draw(design_string(0x105, 1), ui_part(0xE0), &st, 1, 0xCE, 1.0f);
+    }
+}
+
 static int update_system(void)
 {
     UiMenu *m = &g.sys;
@@ -904,6 +1072,14 @@ static int update_system(void)
         case 0: /* Save Game: the file list, a file to save over or New Data */
             save_files_open(&g.files, g.story ? SAVE_STORY : SAVE_BATTLE, true);
             g.picking = true;
+            break;
+        case 1: /* Load Game: mode 4 */
+            open_load_kind();
+            break;
+        case 2: /* Sound Levels: mode 5 (FUN_08ab5450) */
+            g.vol_cursor = 0;
+            g.vol_y = m->cursor * 0x13 + 0x1A;
+            push(SCR_SOUND);
             break;
         case 6: { /* Change Player Name */
             char name[PLAYER_NAME_INPUT + 1];
@@ -1307,11 +1483,18 @@ int battle_menu_update(float dt)
         update_naming();
         return 1;
     }
+    if (g.loading) {
+        update_load();
+        return g_loaded_kind >= 0 ? 0 : 1;
+    }
     if (g.picking) {
         int r = save_files_update(&g.files, dt);
         if (r != SAVE_FILES_RUNNING)
             g.picking = false;
-        if (r == SAVE_FILES_CHOSEN) {
+        if (r == SAVE_FILES_CHOSEN && !g.files.saving) { /* Load Game */
+            savedata_load_start(g.files.kind, g.files.chosen);
+            g.loading = true;
+        } else if (r == SAVE_FILES_CHOSEN) {
             savedata_save_start(g.files.kind, g.files.chosen);
             g.saving = true;
             snprintf(g.save_msg, sizeof g.save_msg, "Saving...");
@@ -1357,6 +1540,8 @@ int battle_menu_update(float dt)
     case SCR_OPPONENTS: r = update_opponents(); break;
     case SCR_ASK: r = update_ask(dt); break;
     case SCR_SYSTEM: r = update_system(); break;
+    case SCR_SOUND: r = update_sound(); break;
+    case SCR_LOAD_KIND: r = update_load_kind(); break;
     case SCR_TEAMS: r = update_teams(); break;
     case SCR_TEAMFORM:
         if (!team_menu_update(dt)) {
@@ -1474,6 +1659,8 @@ static const char *help_text(void)
     case SCR_OPPONENTS: return s_arena(45);
     case SCR_TEAMS: return team_string(0x41);
     case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
+    case SCR_SOUND: return design_string(0xCB + g.vol_cursor, 1);
+    case SCR_LOAD_KIND: return design_string(0xB9, 1);
     case SCR_SCENE: return NULL;
     case SCR_LESSON: return NULL;
     default: return NULL;
@@ -1899,6 +2086,12 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_SYSTEM:
         ui_menu_draw(&g.sys);
+        break;
+    case SCR_SOUND:
+        draw_sound();
+        break;
+    case SCR_LOAD_KIND:
+        ui_popup_draw(&g.load_popup);
         break;
     case SCR_TEAMS:
         draw_list_window(130, 30, 170, TEAM_ROWS, g.team_scroll, SAVE_TEAMS, g.team_cursor, team_label, s_arena(4), NULL);
