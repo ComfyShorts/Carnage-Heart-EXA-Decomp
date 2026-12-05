@@ -525,6 +525,31 @@ void savedata_add_money(int amount)
     put_word(db_bytes() + MONEY, (uint32_t)(v < 100000 ? v : 99999));
 }
 
+#define RECORD_BASE 0x481F0
+
+int savedata_record_word(int offset)
+{
+    if (offset < 0 || offset > 0x1A0 || (offset & 3))
+        return 0;
+    return (int)get_word(db_bytes() + RECORD_BASE + offset);
+}
+
+void savedata_record_add(int offset)
+{
+    if (offset < 0 || offset > 0x1A0 || (offset & 3))
+        return;
+    int v = savedata_record_word(offset) + 1;
+    put_word(db_bytes() + RECORD_BASE + offset, (uint32_t)(v < 0 ? 0 : v < 100000 ? v : 99999));
+}
+
+int savedata_arena_result_count(int result)
+{
+    int n = 0;
+    for (int i = 0; i < 100; i++)
+        n += (int)get_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * i) == result;
+    return n;
+}
+
 void savedata_spend_money(int amount)
 {
     int v = savedata_money() - amount;

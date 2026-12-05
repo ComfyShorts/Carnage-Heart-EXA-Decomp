@@ -17,6 +17,7 @@
 #include "pad.h"
 #include "sound.h"
 #include "music.h"
+#include "numeric.h"
 #include "psp_shim.h"
 #include "savedata.h"
 #include "save_files.h"
@@ -205,6 +206,7 @@ typedef enum {
 } ScreenId;
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
+enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION };
 
 static struct {
     ScreenId stack[8];
@@ -240,6 +242,7 @@ static struct {
     bool scene_then_teams;  /* after the scene: the mission's team */
     bool scene_then_save;   /* after the scene: the System Menu */
     int mission_rec;        /* the mission record of the battle built, -1 none */
+    int launched;           /* LAUNCH_*: the flow that built the battle, for its record */
     char after_file[0x41], after_id[0x41]; /* its _succeed / _fail script, to play */
     bool overlay;           /* a hidden script plays over a screen drawn on its own */
 } g;
@@ -469,6 +472,17 @@ static const char *record_string(int rec, uint32_t off)
 
 void battle_menu_battle_over(int result)
 {
+    /* The battle records each flow adds one to after its battle, whatever the result:
+     * CBattleTestFlow (FUN_088234f8), CBattleArenaFlow (FUN_08808f98), CBattleMissionFlow
+     * (FUN_08818ff0). The arena's result and Victory Points (the rest of FUN_08808f98)
+     * aren't ported. */
+    if (g.launched == LAUNCH_TEST)
+        savedata_record_add(REC_TEST_RUNS);
+    else if (g.launched == LAUNCH_ARENA)
+        savedata_record_add(REC_ARENA);
+    else if (g.launched == LAUNCH_MISSION)
+        savedata_record_add(REC_MISSIONS);
+    g.launched = LAUNCH_NONE;
     if (!g.story)
         return;
     /* The record's script for a win (+0x3BC file, +0x3C0 name) or else (+0x3C4,
@@ -581,6 +595,7 @@ static void build_test_battle(void)
 {
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
+    g.launched = LAUNCH_TEST;
     /* CTeamDataBase2Use: the Friend team fights as yours, the Enemy team against it;
      * the members take the free spots in order (FUN_08ac8eec). */
     static const int k_team[2] = {TEAM_FRIEND, TEAM_ENEMY};
@@ -610,6 +625,7 @@ static void build_arena_battle(void)
 {
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
+    g.launched = LAUNCH_ARENA;
     for (int m = 0; m < TEAM_MEMBERS; m++) {
         int card = savedata_team_member(g.arena_team, m);
         if (card >= 0)
@@ -672,6 +688,7 @@ static void build_mission_record(int rec)
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
     g.mission_rec = rec;
+    g.launched = LAUNCH_MISSION;
     uint32_t base = MISSION_RECORDS + MISSION_STRIDE * (uint32_t)rec;
     for (int m = 0; m < TEAM_MEMBERS; m++) {
         int card = savedata_team_member(g.arena_team, m);
@@ -1569,6 +1586,97 @@ static void draw_opponent_info(int x, int y)
     draw_stage_panel(x + 20, y + 98, arena_word(g.opponent, 0, 75), s_arena(16));
 }
 
+/* ---- Battle (select): the Victory Points window and the record window ---- */
+
+#define PART_SW0T0 0xCA        /* bf_sw0t0 .. bf_sw0b0: the VP window's stripes */
+#define PART_BF_INF0 0xEC      /* a record row's frame */
+#define PART_BF_MDL_INF0 0xED  /* the arena record's frame */
+#define PART_MDL_GLD 0xEE      /* gold, silver, bronze medals */
+#define RECORD_X 0x126         /* CBattleSelectMngr's record window (FUN_0888206c) */
+#define RECORD_Y 0x22
+#define VP_W 0xAA              /* CVictoryPointWnd (FUN_0885e254 / FUN_0885e25c) */
+#define VP_H 0x1E
+#define RECORD_BLUE 0xFFB2916Bu /* FUN_08822960's text colour */
+
+/* The record window's two text styles (FUN_08822960). */
+static TextStyle record_style(bool big)
+{
+    return big ? text_style(0, 8, 14, 14, -1, 2, RECORD_BLUE, 0) : text_style(0, 7, 13, 13, -1, 2, RECORD_BLUE, 0);
+}
+
+/* FUN_08822754: a count right-aligned on x in the bigger style. */
+static void record_count(int value, int right, int y)
+{
+    char n[16];
+    snprintf(n, sizeof n, "%d", value);
+    TextStyle big = record_style(true);
+    ui_text(n, &big, right - ui_text_width(n, &big), y, 1.0f);
+}
+
+/* A row with its frame: bf_inf0, the label at (+0x1F, +6), the count ending at +0xA0
+ * (FUN_08821e6c, FUN_08822444, FUN_088225cc). */
+static int record_row(int y, int label, int value)
+{
+    ui_pic(ui_part(PART_BF_INF0), RECORD_X, y, 1.0f, false);
+    TextStyle small = record_style(false);
+    ui_text(s_select(label), &small, RECORD_X + 0x1F, y + 6, 1.0f);
+    record_count(value, RECORD_X + 0xA0, y + 5);
+    return 0x1B;
+}
+
+/* The arena record (FUN_08821ff4): its frame and title, then a medal and its count for
+ * each kind won, gold first, spread by how many kinds there are (FUN_08822178 ..
+ * FUN_08822354, FUN_08822808: the count at (+0x1B, +0x10) from the medal). */
+static int record_arena(int y)
+{
+    ui_pic(ui_part(PART_BF_MDL_INF0), RECORD_X, y, 1.0f, false);
+    TextStyle small = record_style(false), big = record_style(true);
+    ui_text(s_select(9), &small, RECORD_X + 0x1F, y + 3, 1.0f);
+    int count[4], kinds = 0;
+    for (int r = 1; r <= 3; r++)
+        kinds += (count[r] = savedata_arena_result_count(r)) > 0;
+    int x = RECORD_X + (kinds == 1 ? 0x4A : kinds == 2 ? 0x2B : 0x12), step = kinds == 2 ? 0x40 : 0x38;
+    for (int r = 3; r >= 1 && kinds; r--) {
+        if (count[r] <= 0)
+            continue;
+        ui_pic(ui_part(PART_MDL_GLD + 3 - r), x, y + 0x12, 1.0f, false);
+        char n[16];
+        snprintf(n, sizeof n, "%d", count[r]);
+        ui_text(n, &big, x + 0x1B, y + 0x12 + 0x10, 1.0f);
+        x += step;
+    }
+    return 0x3A;
+}
+
+static void draw_select_records(void)
+{
+    /* CVictoryPointWnd (FUN_0885e0c4, FUN_0885e1d8, draw FUN_0885e358): the stripe
+     * window at (0x1E0 - 0xAA, 2), "Victory Points" (CBattleModeMngr string 0x28) at
+     * (+10, +9), the points in 5 number cells with the P unit at (+0x60, +9). */
+    int vx = 0x1E0 - VP_W, vy = 2;
+    ui_five_piece(PART_SW0T0, vx, vy, VP_W, VP_H);
+    TextStyle vp = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
+    ui_text(s_mode(0x28), &vp, vx + 10, vy + 9, 1.0f);
+    NumericStyle num = numeric_style(5, 0);
+    numeric_draw(&num, (float)savedata_money(), 0, NUM_UNIT_P, vx + 0x60, vy + 9, 1.0f);
+    /* The record window (FUN_08821a50): Battle Mode shows Test Programs Run, the arena
+     * record and Number of Battles; Story Mode shows the rows of the hub's items that
+     * are on its menu (Test Program, Battle Arena, Mission: Completed Missions). */
+    int y = RECORD_Y;
+    if (!g.story) {
+        y += record_row(y, 8, savedata_record_word(REC_TEST_RUNS));
+        y += record_arena(y);
+        record_row(y, 7, savedata_record_word(REC_BATTLES));
+        return;
+    }
+    if (battle_menu_select_state(0) >= 0)
+        y += record_row(y, 8, savedata_record_word(REC_TEST_RUNS));
+    if (battle_menu_select_state(2) >= 0)
+        y += record_arena(y);
+    if (battle_menu_select_state(1) >= 0)
+        record_row(y, 10, savedata_record_word(REC_MISSIONS_DONE));
+}
+
 static void draw_screen(ScreenId s, bool is_top)
 {
     switch (s) {
@@ -1583,7 +1691,8 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     }
     case SCR_SELECT:
-        ui_pic(ui_part(PART_BF_TTL1_PIC + 3), 0x1D6 - 0x120, 10, 0.5f, false); /* the port's */
+        if (is_top)
+            draw_select_records();
         ui_menu_draw(&g.select);
         break;
     case SCR_TEST:

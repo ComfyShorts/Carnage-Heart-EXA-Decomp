@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle screen's Victory Points and record windows
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The Battle screen (Test Program / Battle Arena / Matchmaking) now shows the game's
+    "Victory Points" window at the top right and the record window under it: "Test
+    Programs Run", "Battle Arena Record" with medals, "Number of Battles" (Story Mode:
+    the rows of its menu items, with "Completed Missions").
+  - The picture of two OKEs the port drew there was the port's own; removed.
+  - After a test, arena or mission battle, its record goes up by one, as in the game.
+- **Why:** the owner's Battle menu screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_0888206c`, `FUN_08821a50` and its rows, `FUN_0885e0c4` / `FUN_0885e358`,
+    the records at `+0x481F0`.
+  - Checked: a cloud screenshot against the owner's PPSSPP shot.
+  - Not tested: real Windows; Story Mode's rows; medals (the test save has none).
+- **How to test:** Battle Mode > Battle.
+- **Docs updated:** `docs/screens.md` (Battle (select)).
+- **Known gaps:** the arena's medal and Victory Points award after a win aren't ported.
+
 ## 2026-12-05: OKE card pictures taken as the game takes them
 
 - **Date:** 2026-12-05
