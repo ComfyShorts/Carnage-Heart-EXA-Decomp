@@ -20,6 +20,7 @@
 #include "gamedata.h"
 #include "heap.h"
 #include "okemodel.h"
+#include "picture.h"
 #include "psp_shim.h"
 
 static int failures;
@@ -115,6 +116,25 @@ int main(int argc, char **argv)
     }
     CHECK(bodies == OKE_ID_MAX + 1 && loads > bodies, "%d bodies, %d body + paint loads", bodies, loads);
     CHECK(heap_largest_free(&g_default_heap) == free_before, "the OKE file sets are closed after loading");
+
+    /* The picture cache holds a whole session's pictures: once it held only 256 names,
+     * and after the menus a battle's clock digits couldn't load. Every map's ground
+     * tiles (up to 15 a map) are more than 256 pictures. */
+    static Picture *tiles[25 * 15];
+    int present = 0, loaded = 0;
+    for (int map = 0; map < 25; map++)
+        for (int k = 0; k < 15; k++) {
+            char name[48];
+            snprintf(name, sizeof name, "land/map%02d/map%02d_%c%02d.gim", map, map, "abc"[k / 5], k % 5);
+            if (fileio_file_size(name) <= 0)
+                continue;
+            present++;
+            tiles[map * 15 + k] = picture_load(name);
+            loaded += tiles[map * 15 + k] != NULL;
+        }
+    CHECK(present > 256 && loaded == present, "%d of %d ground tiles load at once (more than 256)", loaded, present);
+    for (int i = 0; i < 25 * 15; i++)
+        picture_release(tiles[i]);
 
     printf("%s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;

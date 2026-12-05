@@ -102,6 +102,18 @@ dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.
 
+## Pictures (`picture.c`)
+
+`picture_load` keeps every picture for the rest of the session: the screens keep their
+own pointers (static caches), so nothing is evicted. The cache has 2304 slots (the disc
+has 2177 `.gim` files). It used to have 256, and a long session (menus, then a battle)
+filled them: the battle clock's digits, the radar numbers and the battle menu's bars
+then failed to load every frame (`[picture] can't load ... (cache full)`). A failure
+is now logged once per name. Every picture held costs heap; the game itself frees a
+screen's pictures when it leaves (not ported), so a very long session could still run
+the 18 MiB default heap low (**not seen yet**). Test: `scene_files` loads all 275
+ground tiles at once.
+
 ## Performance
 
 The port runs at the PSP's 60 Hz: the game thread builds a frame, waits for the

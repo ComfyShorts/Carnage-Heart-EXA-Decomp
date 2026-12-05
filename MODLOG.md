@@ -2,6 +2,29 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Picture cache full: battle clock, radar numbers and battle menu bars missing
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged; PR 25)
+- **What changed:** the picture cache grows from 256 to 2304 slots, and a picture that
+  can't load is logged once instead of every frame.
+- **Why:** the owner's console filled with `[picture] can't load parts/bs/bs_tnum0.gim
+  ... (cache full)` in a desert battle. Pictures are never freed in the port, so after
+  enough menus the 256 slots were used up: the battle clock (`bs_tnum0`, `bs_sec0`),
+  the radar's numbers (`bs_ranum`) and the battle menu's bars (`bs_menb*`, `bs_menl*`)
+  couldn't load, which is why the clock was missing and the battle menu showed plain
+  text with a thin help line.
+- **Real or guess or not tested:** checked in the cloud: with the cache cut to 100
+  slots the clock disappears, with the fix it shows; the battle menu with its pictures
+  loaded matches the PPSSPP shot (grey bars, green selection, two-line help). Not
+  tested on Windows. The cache still never frees anything, so memory use grows over a
+  session (see `docs/graphics.md` "Pictures").
+- **How to test:** play through several menus, then a battle: the clock shows at the
+  top right, and the battle menu (SELECT) has its bars. `ctest -R scene_files` loads
+  275 pictures at once.
+- **Docs updated:** `docs/graphics.md` ("Pictures").
+- **Known gaps:** pictures aren't released when a screen closes (the game does).
+
 ## 2026-12-05: Desert fog, rock pillars and boulders, radar rock dots
 
 - **Date:** 2026-12-05

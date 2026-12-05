@@ -41,7 +41,11 @@ struct Picture {
     int palette_frame; /* -1: the image frame's */
 };
 
-#define MAX_PICTURES 256
+/* Pictures stay loaded for the whole session: the screens keep their own pointers to
+ * them (static caches), so none is evicted. 256 slots were too few for a long session
+ * (menus, then a battle: the battle clock's digits and the radar numbers then failed to
+ * load every frame); the disc has 2177 .gim files, so this many never runs out. */
+#define MAX_PICTURES 2304
 static Picture *g_pictures[MAX_PICTURES];
 
 static uint16_t rd16(const uint8_t *p)
@@ -210,7 +214,17 @@ Picture *picture_load(const char *name)
             slot = i;
     int32_t size = fileio_file_size(name);
     if (size <= 0 || slot < 0) {
-        SDL_Log("[picture] can't load %s%s", name, slot < 0 ? " (cache full)" : " (not in an open file set)");
+        /* once per name: callers that look a picture up every frame would flood the log */
+        static char failed[32][64];
+        static int n_failed;
+        bool seen = false;
+        for (int i = 0; i < n_failed && !seen; i++)
+            seen = !SDL_strcasecmp(failed[i], name);
+        if (!seen) {
+            SDL_Log("[picture] can't load %s%s", name, slot < 0 ? " (cache full)" : " (not in an open file set)");
+            if (n_failed < 32)
+                SDL_strlcpy(failed[n_failed++], name, sizeof failed[0]);
+        }
         return NULL;
     }
     uint8_t *file = heap_alloc(&g_default_heap, (uint32_t)size, 16, "texture", 0);
