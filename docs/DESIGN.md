@@ -252,6 +252,121 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
+## Plan: a GPU renderer (approved 2026-12-05; step 1 done)
+
+**Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
+`ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
+owner's Ryzen 7 7800X3D a big battle ran at about 20 fps at 2x and 8 fps at 2x with 2x
+anti-aliasing (2026-12-05). A graphics card draws pixels thousands at a time, so 4x
+with anti-aliasing at 60 fps becomes easy. This is how PPSSPP does it.
+
+**Ground rules:**
+
+- **The GPU renderer becomes the default** (owner's decision, 2026-12-05), once step 6
+  passes the owner's screen-by-screen comparison. Until then each GPU step is an
+  option and software stays the default, so the game never breaks mid-way.
+- The software renderer stays, unchanged, as an option: the exact reference the GPU
+  renderer is checked against, and the automatic fallback when the GPU can't start (a
+  log line says so). The settings menu gets **Renderer: GPU / Software** (next start).
+- The game code (`src/game`) doesn't change: both renderers take the same GE display
+  lists.
+- Each step is its own PR with tests, docs and a MODLOG entry, as usual.
+
+### How it would work
+
+1. **SDL 3.4's GPU API (SDL_GPU)** on the graphics card: Direct3D 12 on Windows (the
+   32-bit `d3d12.dll` ships with Windows 10), Vulkan as the fallback. The window's
+   SDL_Renderer is created on the same GPU device (`SDL_CreateGPURenderer`), so the F1
+   menu, the FPS counter and the picture filters keep working, and the GE's finished
+   picture is handed to it without a copy (`SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER`).
+   Both are in the SDL the port already builds (checked in its headers).
+2. **Vertices stay on the CPU.** `ge.c` already decodes, transforms, lights and clips
+   every vertex (about 0.65 ms a battle frame); that code is shared. The GPU gets the
+   finished screen-space vertices in batches and only draws the pixels.
+3. **One shader for the PSP's pixel stage:** the five texture functions, alpha test,
+   fog, the separate specular colour, clear mode, and (an option) the PSP's 16-bit
+   colour and dithering. Blending, depth, stencil, culling and colour masks map to GPU
+   pipeline state, cached by state. The PSP modes a GPU can't blend directly (rare: two
+   different fixed colours) fall back to blending in the shader.
+4. **Textures** are decoded on the CPU into RGBA (the PSP formats, CLUTs, swizzling:
+   `ge.c`'s decoder, shared) and uploaded once, kept in a cache by address, format and
+   a hash of the data and CLUT. Mipmaps, trilinear and anisotropic filtering become the
+   GPU's own samplers (free).
+5. **Frame buffers:** each VRAM buffer the game draws into gets a GPU render target at
+   the internal resolution, with depth and stencil. When the game uses a buffer as a
+   texture (emblems, card pictures), the GPU target is used directly, so those are
+   sharp too (the step the software renderer couldn't do).
+6. **Keeping VRAM right** (the hard part): the game can read VRAM back and write it
+   itself. After each list, the buffers it drew are averaged down to 1x on the GPU and
+   copied back into VRAM, so the game reads what it expects. Rows the game wrote itself
+   (movies) are found with the same "mirror" check as now and uploaded. Block
+   transfers and `sceGuCopyImage` go through the same path. A `--perf` counter shows
+   how much is copied back each frame, so it can be trimmed to what the game really
+   reads once that is known.
+7. **Anti-aliasing:** real MSAA (2x/4x/8x) becomes possible, much cheaper than
+   supersampling; supersampling stays as an option.
+
+### Change after step 1: Vulkan first
+
+Step 1 uses **Vulkan only** (SPIR-V shaders), on Windows too, instead of Direct3D 12
+first: one shader format, no runtime shader compiler, and the same path runs in the
+cloud tests (Mesa's lavapipe). NVIDIA (the owner's RTX 3060), AMD and Intel ship 32-bit
+Vulkan drivers. Direct3D 12 is added only if Vulkan causes trouble.
+
+### Shaders and the build
+
+Shaders are written once in GLSL. At build time `glslang` makes SPIR-V (Vulkan) and
+`spirv-cross` makes HLSL (Direct3D 12), compiled when the game starts with Windows' own
+`d3dcompiler_47.dll`. Only those generated files and the GLSL are kept in the repo (no
+game data). No new DLL ships with the game.
+
+### Testing
+
+- The cloud has no graphics card, but Mesa's `lavapipe` runs Vulkan on the CPU, so the
+  GPU renderer can run in the tests there (slowly).
+- `chexa-gu-test` draws every renderer check through both renderers and compares the
+  pictures (with a small tolerance: GPUs round differently from the PSP).
+- Game screens still need the owner's Windows tests (no disc in the cloud), with
+  `--window-shot` pairs: software vs GPU.
+
+### Steps (each its own PR)
+
+1. **Device and window:** the GPU device, the shared SDL_Renderer, the shader build,
+   and the menu's Renderer choice. The game still draws in software; this proves the
+   GPU path works on the owner's PC (Direct3D 12 and Vulkan).
+2. **Untextured drawing:** clears, flat and Gouraud triangles and sprites, depth, into
+   GPU render targets, shown in the window. Test scenes compared with software.
+3. **Textures:** decoding, the cache, texture functions, alpha test, blending.
+4. **The rest of the pixel stage:** fog, specular, stencil, masks, dithering, mipmaps,
+   lines and points.
+5. **VRAM in step:** buffers as textures, copy-back after each list, movies, block
+   transfers. First full game screens on the GPU.
+6. **Internal resolution, MSAA, anisotropic on the GPU,** the docs page, and the owner's
+   comparison of every screen type: menus, story, battles.
+
+**Size, honestly:** this is the biggest job in the port so far, roughly as big as the
+software GE itself. Expect the six PRs to take several working sessions, with the
+owner's Windows test after each. Each step only matters once step 5 is in, because
+before that the game can't run on the GPU.
+
+**Risks:**
+
+- How often the game reads VRAM back isn't known. If it reads every frame (some games
+  read the screen for a blur or a menu background), the copy-back costs time. The step 5
+  counter will tell.
+- 32-bit: SDL_GPU on 32-bit Windows needs a 32-bit Direct3D 12 or Vulkan driver.
+  Windows 10 ships 32-bit Direct3D 12; NVIDIA and AMD ship 32-bit Vulkan. **Not tested
+  yet:** step 1 checks it on the owner's PC before anything else is built.
+- The picture won't be pixel-identical to the PSP's (GPUs round differently). That's
+  why software stays the default.
+
+### The owner's answers (2026-12-05)
+
+1. Graphics card: GeForce RTX 3060 (NVIDIA ships 32-bit Direct3D 12 and Vulkan drivers).
+2. GPU the default, software kept as an option (see the ground rules above).
+3. PR 46 (the CPU internal resolution) stays: it is the exact option, and the GPU
+   renderer uses the same Internal resolution / Anti-aliasing settings.
+
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 
 What the game does (from the Ghidra export; details in `docs/screens.md`, "Software Setup"):

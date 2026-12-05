@@ -191,7 +191,11 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_int(v, 0, 8, &s->raster_threads);
             else if (!SDL_strcasecmp(key, "window_scale"))
                 ok = parse_int(v, 1, 8, &s->window_scale);
-            else if (!SDL_strcasecmp(key, "renderer")) {
+            else if (!SDL_strcasecmp(key, "backend")) {
+                ok = !SDL_strcasecmp(v, "gpu") || !SDL_strcasecmp(v, "software");
+                if (ok)
+                    s->gpu = !SDL_strcasecmp(v, "gpu");
+            } else if (!SDL_strcasecmp(key, "renderer")) {
                 ok = strlen(v) < sizeof s->renderer;
                 if (ok)
                     snprintf(s->renderer, sizeof s->renderer, "%s", SDL_strcasecmp(v, "auto") ? v : "");
@@ -279,6 +283,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "fit = %s # keep_shape, integer or stretch\n"
         "vsync = %s\n"
         "renderer = %s # auto, or an SDL render driver (next start)\n"
+        "backend = %s # software, or gpu: the GPU renderer, in development (next start)\n"
         "raster_threads = %d # 0 = all CPU threads, at most 8 (next start)\n"
         "window_scale = %d # window size at start: 1 = 480 x 272\n"
         "show_fps = %s\n"
@@ -316,7 +321,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "size = %d # percent, 75 to 200\n"
         "pause = %s # the game stops while the menu is open\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
-        s->renderer[0] ? s->renderer : "auto", s->raster_threads, s->window_scale, YN(s->show_fps),
+        s->renderer[0] ? s->renderer : "auto", s->gpu ? "gpu" : "software", s->raster_threads, s->window_scale, YN(s->show_fps),
         settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),

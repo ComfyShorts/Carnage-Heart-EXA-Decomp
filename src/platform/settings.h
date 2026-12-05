@@ -11,6 +11,7 @@
  *   fit = keep_shape          # keep_shape, integer or stretch
  *   vsync = yes
  *   renderer = auto           # SDL's render driver: auto, direct3d11, opengl, ...
+ *   backend = software        # software, or gpu (the GPU renderer, in development; next start)
  *   raster_threads = 0        # 0 = all CPU threads (at most 8)
  *   window_scale = 2
  *   show_fps = no
@@ -64,6 +65,7 @@ typedef struct Settings {
     int fit;            /* FIT_* */
     bool vsync;
     char renderer[32];  /* "" = SDL's choice; takes effect on the next start */
+    bool gpu;           /* the GPU renderer (gpu.c) instead of the usual SDL renderer; next start */
     int raster_threads; /* 0 = auto; next start */
     int window_scale;   /* 1..8; next start */
     bool show_fps;

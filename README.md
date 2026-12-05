@@ -87,7 +87,10 @@ drawings and the menu's own tests; dithering confirmed in the game on Windows).
 Off by default: an internal resolution of 2x-4x and supersampling anti-aliasing
 (the game's own 480 x 272 picture is still drawn alongside, unchanged; costs a lot of
 CPU) and anisotropic filtering (tested in the cloud on test drawings; not tested with
-the game or on Windows).
+the game or on Windows). A GPU renderer is in development (settings menu > Drawing >
+GPU, off by default): step 1 starts the graphics card (Vulkan) and shows the picture
+through it; the game is still drawn by the CPU (tested in the cloud with Mesa's
+lavapipe; not tested on Windows).
 The port is a portable install: settings, controls and saves go in `data/` next to the
 executable, so the whole folder can live on a USB drive
 (`docs/mod-features/portable-install.md`; not tested on Windows).

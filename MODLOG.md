@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: GPU renderer step 1 (device, shared renderer, present shader)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - New `src/platform/gpu.c`: an SDL_GPU device (Vulkan), the window's SDL_Renderer
+    made on it (`SDL_CreateGPURenderer`), and the finished picture uploaded and drawn
+    through the port's own shader into a GPU texture the renderer shows.
+  - Settings > Graphics > Drawing: Software (default) / GPU (in development), next
+    start; `settings.ini` `backend`. If the GPU can't start, the usual renderer.
+  - Shaders: GLSL in `src/platform/shaders/`, `tools/build_shaders.sh` makes the
+    SPIR-V headers in `gen/` (committed: the build needs no shader tools).
+  - `tools/setup_pc_deps.sh`: the Linux SDL is built with Vulkan and SDL_GPU (for the
+    tests; it loads Vulkan only when asked).
+  - Plan change: Vulkan first on Windows too (DESIGN.md).
+- **Why:** step 1 of the GPU renderer plan the owner approved.
+- **Real or guess or not tested:**
+  - device, shared renderer, present shader, picture unchanged at 480 x 272 and
+    960 x 544: tested (`gpu_present`, Mesa lavapipe in the cloud)
+  - the F1 menu drawn on the GPU renderer: checked with a window shot in the cloud
+  - on Windows with the RTX 3060: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, F1 >
+  Graphics > Drawing: GPU, close, restart. The log shows `[gpu] GPU device: vulkan` and
+  `renderer gpu`; the game looks and runs as before; F1 still works.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md` (new), `settings-overlay.md`,
+  `docs/mod-features/README.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** the game is still drawn by the CPU (steps 2-6).
+
 ## 2026-12-05: Internal resolution, supersampling and anisotropic filtering
 
 - **Date:** 2026-12-05

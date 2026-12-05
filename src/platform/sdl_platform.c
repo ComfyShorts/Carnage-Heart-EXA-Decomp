@@ -3,6 +3,7 @@
  * the display settings in g_settings (settings.h) are applied here. */
 #include "psp_shim.h"
 #include "ge.h"
+#include "gpu.h"
 #include "overlay.h"
 #include "settings.h"
 
@@ -134,11 +135,26 @@ bool psp_platform_init(const char *title, int scale)
     psp_controls_log();
     if (scale < 1)
         scale = 1;
+    /* The GPU renderer (settings.ini backend = gpu): the window's renderer is made on
+     * its GPU device. If the GPU can't start, the usual renderer below. */
+    if (g_settings.gpu) {
+        g_window = SDL_CreateWindow(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale, SDL_WINDOW_RESIZABLE);
+        if (g_window && !psp_gpu_init(g_window, &g_renderer)) {
+            SDL_Log("[platform] the GPU renderer can't start: drawing as before (software)");
+            g_renderer = SDL_CreateRenderer(g_window, NULL);
+        }
+        if (!g_window || !g_renderer) {
+            SDL_Log("[platform] window creation failed: %s", SDL_GetError());
+            SDL_Quit();
+            return false;
+        }
+    }
     /* The settings' renderer (settings.ini, "Present with"); "" = SDL's choice. */
-    if (g_settings.renderer[0])
+    if (!g_window && g_settings.renderer[0])
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, g_settings.renderer);
-    if (!SDL_CreateWindowAndRenderer(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale,
-                                     SDL_WINDOW_RESIZABLE, &g_window, &g_renderer) &&
+    if (!g_window &&
+        !SDL_CreateWindowAndRenderer(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale, SDL_WINDOW_RESIZABLE,
+                                     &g_window, &g_renderer) &&
         g_settings.renderer[0]) {
         SDL_Log("[platform] renderer %s failed (%s): trying SDL's choice", g_settings.renderer, SDL_GetError());
         SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
@@ -236,7 +252,14 @@ void psp_platform_present(void)
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
     int w = 0, h = 0;
-    if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h)) {
+    SDL_Texture *gpu_pic = NULL;
+    if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h) && psp_gpu_active() &&
+        (gpu_pic = psp_gpu_picture(pixels, w, h)) != NULL) {
+        /* The GPU renderer: the picture went through its shader into a GPU texture. */
+        SDL_SetTextureScaleMode(gpu_pic, filter_mode());
+        SDL_SetTextureBlendMode(gpu_pic, SDL_BLENDMODE_NONE);
+        SDL_RenderTexture(g_renderer, gpu_pic, NULL, NULL);
+    } else if (pixels && w > 0) {
         if (g_screen && (w != tex_w || h != tex_h)) {
             SDL_DestroyTexture(g_screen);
             g_screen = NULL;
@@ -283,7 +306,10 @@ void psp_platform_shutdown(void)
     if (g_screen)
         SDL_DestroyTexture(g_screen);
     g_screen = NULL;
-    SDL_DestroyRenderer(g_renderer);
+    if (psp_gpu_active())
+        psp_gpu_shutdown(); /* its renderer, then its device */
+    else
+        SDL_DestroyRenderer(g_renderer);
     SDL_DestroyWindow(g_window);
     g_renderer = NULL;
     g_window = NULL;
