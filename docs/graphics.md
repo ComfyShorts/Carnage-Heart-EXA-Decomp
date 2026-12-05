@@ -96,8 +96,17 @@ transfers, signal/finish callbacks, and fog: per transformed vertex,
 and FOG2 = 1 / (far - near)), interpolated across the primitive and mixed with the fog
 colour after texturing (the battle's stage fog uses it).
 
+Mipmaps: TMODE's level count and each level's TBP / TBW / TSIZE are read; the
+minifying filter's mipmap modes (4-7: nearest or linear within a level, nearest level
+or linear between two) and TLEVEL's mode and bias are applied. The level of detail is
+log2 of the largest texel step per pixel plus the bias, worked out per pixel of a
+triangle (the quotient rule on the perspective-correct u and v) and per sprite. The
+hardware's exact rounding isn't known. `picture_bind` binds every level a GIM file has,
+as the game's texture set-up does (`FUN_08b581c4`). Before 2026-12-05 only level 0 was
+used, which made shrunken textures (Mass Driver's walls and floor) speckled.
+
 Not yet (each logs once when met): lighting, skinning and morphing, Bezier and
-spline patches, DXT textures, mipmaps beyond level 0, color test, logic ops,
+spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
 dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.

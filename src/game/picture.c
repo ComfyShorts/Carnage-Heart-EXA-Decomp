@@ -27,8 +27,11 @@
 
 typedef struct GimImage {
     int format, swizzled, width, height, bpp, pitch_px;
+    int pitch_align; /* bytes */
     int frames;
+    int levels; /* mipmap levels, 1-8: level l is (width >> l) x (height >> l) */
     const uint8_t *frame_data[16];
+    const uint8_t *level_data[16][8]; /* [frame][level]; [f][0] is frame_data[f] */
 } GimImage;
 
 struct Picture {
@@ -70,6 +73,7 @@ static int parse_image(const uint8_t *hdr, const uint8_t *end, GimImage *out)
     int pitch_align = rd16(hdr + 0x0E);
     if (out->bpp <= 0 || out->width <= 0 || pitch_align <= 0)
         return 0;
+    out->pitch_align = pitch_align;
     int row_bytes = (out->width * out->bpp / 8 + pitch_align - 1) / pitch_align * pitch_align;
     out->pitch_px = row_bytes * 8 / out->bpp;
     uint32_t table = rd32(hdr + 0x18);
@@ -81,14 +85,22 @@ static int parse_image(const uint8_t *hdr, const uint8_t *end, GimImage *out)
         out->frames = 16;
     if (levels < 1)
         levels = 1;
+    int stored = levels;
+    out->levels = levels > 8 ? 8 : levels;
     for (int f = 0; f < out->frames; f++) {
         /* The offset table lists level 0..n-1 of frame 0, then of frame 1, ... */
-        const uint8_t *e = hdr + table + 4u * (uint32_t)(f * levels);
-        if (e + 4 > end)
-            return 0;
-        out->frame_data[f] = hdr + rd32(e);
-        if (out->frame_data[f] >= end)
-            return 0;
+        for (int l = 0; l < out->levels; l++) {
+            const uint8_t *e = hdr + table + 4u * (uint32_t)(f * stored + l);
+            const uint8_t *d = e + 4 <= end ? hdr + rd32(e) : end;
+            if (d >= end) {
+                if (l == 0)
+                    return 0;
+                out->levels = l; /* keep the levels every frame has */
+                break;
+            }
+            out->level_data[f][l] = d;
+        }
+        out->frame_data[f] = out->level_data[f][0];
     }
     return 1;
 }
@@ -323,14 +335,31 @@ static int pow2_at_least(int v)
     return r;
 }
 
+/* A level's row length in texels: its row, rounded up as level 0's is (to a multiple of
+ * the header's alignment in bytes). */
+static int level_pitch(const GimImage *im, int w)
+{
+    int row = (w * im->bpp / 8 + im->pitch_align - 1) / im->pitch_align * im->pitch_align;
+    return row * 8 / im->bpp;
+}
+
 void picture_bind(const Picture *p)
 {
     if (!p || !p->image.width)
         return; /* nothing to bind for a palette alone */
     const GimImage *im = &p->image;
     int f = p->frame < 0 ? 0 : p->frame >= im->frames ? im->frames - 1 : p->frame;
-    sceGuTexMode(im->format, 0, 0, im->swizzled);
-    sceGuTexImage(0, pow2_at_least(im->width), pow2_at_least(im->height), im->pitch_px, im->frame_data[f]);
+    /* Every mipmap level, as the game's texture set-up does (FUN_08b581c4: TMODE's
+     * level count, then TBP/TBW/TSIZE for each level, each half the size of the one
+     * before). The GE picks a level by how far apart the texels land on screen. */
+    sceGuTexMode(im->format, im->levels - 1, 0, im->swizzled);
+    for (int l = 0; l < im->levels; l++) {
+        int w = im->width >> l, h = im->height >> l;
+        w = w < 1 ? 1 : w;
+        h = h < 1 ? 1 : h;
+        int pitch = l == 0 ? im->pitch_px : level_pitch(im, w);
+        sceGuTexImage(l, pow2_at_least(w), pow2_at_least(h), pitch, im->level_data[f][l]);
+    }
     if (im->format >= 4) {
         const GimImage *pal = &p->palette;
         int pf = p->palette_frame >= 0 ? p->palette_frame : f;

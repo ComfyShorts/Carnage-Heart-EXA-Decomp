@@ -92,21 +92,19 @@ static int clampi(int v, int lo, int hi)
 
 /* ---- the game's qsort (FUN_08b41288): Bentley-McIlroy, as in 4.4BSD ----
  * Its exact comparison order matters because the generator sorts with a random
- * comparator to shuffle. Only int arrays are needed here. */
+ * comparator to shuffle, and the built maps' cluster list keeps the order it gives
+ * clusters of equal size. Elements are `es` ints (1 for plain ints, 2 for the
+ * cluster list's (label, count) pairs). */
 
 typedef int (*IntCmp)(const int *a, const int *b);
 
-static void iswap(int *a, int *b)
-{
-    int t = *a;
-    *a = *b;
-    *b = t;
-}
-
 static void ivecswap(int *a, int *b, int n)
 {
-    while (n-- > 0)
-        iswap(a++, b++);
+    while (n-- > 0) {
+        int t = *a;
+        *a++ = *b;
+        *b++ = t;
+    }
 }
 
 static int *med3(int *a, int *b, int *c, IntCmp cmp)
@@ -115,70 +113,82 @@ static int *med3(int *a, int *b, int *c, IntCmp cmp)
                          : (cmp(b, c) > 0 ? b : (cmp(a, c) < 0 ? a : c));
 }
 
-static void game_qsort(int *a, int n, IntCmp cmp)
+static void insertion_sort(int *a, int n, int es, IntCmp cmp)
+{
+    for (int *m = a + es; m < a + n * es; m += es)
+        for (int *l = m; l > a && cmp(l - es, l) > 0; l -= es)
+            ivecswap(l, l - es, es);
+}
+
+static void game_qsort_es(int *a, int n, int es, IntCmp cmp)
 {
     for (;;) {
         int swapped = 0;
         if (n < 7) {
-            for (int *m = a + 1; m < a + n; m++)
-                for (int *l = m; l > a && cmp(l - 1, l) > 0; l--)
-                    iswap(l, l - 1);
+            insertion_sort(a, n, es, cmp);
             return;
         }
-        int *pm = a + n / 2;
+        int *pm = a + (n / 2) * es;
         if (n > 7) {
-            int *pl = a, *pn = a + n - 1;
+            int *pl = a, *pn = a + (n - 1) * es;
             if (n > 40) {
-                int d = n / 8;
+                int d = (n / 8) * es;
                 pl = med3(pl, pl + d, pl + 2 * d, cmp);
                 pm = med3(pm - d, pm, pm + d, cmp);
                 pn = med3(pn - 2 * d, pn - d, pn, cmp);
             }
             pm = med3(pl, pm, pn, cmp);
         }
-        iswap(a, pm);
-        int *pa = a + 1, *pb = a + 1, *pc = a + n - 1, *pd = a + n - 1;
+        ivecswap(a, pm, es);
+        int *pa = a + es, *pb = a + es, *pc = a + (n - 1) * es, *pd = a + (n - 1) * es;
         for (;;) {
             int r;
             while (pb <= pc && (r = cmp(pb, a)) <= 0) {
                 if (r == 0) {
                     swapped = 1;
-                    iswap(pa++, pb);
+                    ivecswap(pa, pb, es);
+                    pa += es;
                 }
-                pb++;
+                pb += es;
             }
             while (pb <= pc && (r = cmp(pc, a)) >= 0) {
                 if (r == 0) {
                     swapped = 1;
-                    iswap(pc, pd--);
+                    ivecswap(pc, pd, es);
+                    pd -= es;
                 }
-                pc--;
+                pc -= es;
             }
             if (pb > pc)
                 break;
-            iswap(pb++, pc--);
+            ivecswap(pb, pc, es);
+            pb += es;
+            pc -= es;
             swapped = 1;
         }
         if (!swapped) {
-            for (int *m = a + 1; m < a + n; m++)
-                for (int *l = m; l > a && cmp(l - 1, l) > 0; l--)
-                    iswap(l, l - 1);
+            insertion_sort(a, n, es, cmp);
             return;
         }
-        int *pn = a + n;
+        int *pn = a + n * es;
         int r = (int)SDL_min(pa - a, pb - pa);
         ivecswap(a, pb - r, r);
-        r = (int)SDL_min(pd - pc, pn - pd - 1);
+        r = (int)SDL_min(pd - pc, pn - pd - es);
         ivecswap(pb, pn - r, r);
-        if ((r = (int)(pb - pa)) > 1)
-            game_qsort(a, r, cmp);
-        if ((r = (int)(pd - pc)) > 1) {
+        if ((r = (int)(pb - pa)) > es)
+            game_qsort_es(a, r / es, es, cmp);
+        if ((r = (int)(pd - pc)) > es) {
             a = pn - r;
-            n = r;
+            n = r / es;
             continue;
         }
         return;
     }
+}
+
+static void game_qsort(int *a, int n, IntCmp cmp)
+{
+    game_qsort_es(a, n, 1, cmp);
 }
 
 static int cmp_random(const int *a, const int *b) /* FUN_0891fcfc */
@@ -459,14 +469,17 @@ struct Terrain {
     TerrainFog fog;
     TVertex *verts; /* (cells_x + 1) * 2 per row strip, cells_z strips */
     Picture *tex;
-    /* CLandTexture (see paint_tiles): the tile byte of each grid point (layer << 4 |
-     * variant), NULL when the map doesn't use the painter; each cell's tile for the
-     * three passes (layer * 5 + variant, -1 none); the tile pictures. */
+    /* CLandTexture (see paint_tiles and paint_built): the tile byte of each grid
+     * point (set << 4 | variant), NULL when the map has no painter; `built` when the
+     * built-map painter made it (one tile per cell, no blending); each cell's tile
+     * for the three passes (set << 4 | variant, -1 none); the tile pictures (sets
+     * a-d, up to 12 variants). */
     uint8_t *tile;
+    bool built;
     int8_t (*pass)[3];
     TVertex *cell_verts; /* 4 per cell, its corners; alpha per blend pass below */
     uint8_t (*corner_alpha)[2][4];
-    Picture *tiles[3][5];
+    Picture *tiles[4][12];
     TerrainProp *props; /* CStageGenerator's scenery (place_props) */
     int n_props;
 };
@@ -489,6 +502,7 @@ static uint32_t rd32(const uint8_t *p)
 }
 
 static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p);
+static uint8_t *paint_built(Terrain *t, const uint8_t *p, const uint8_t *edge);
 static void place_props(Terrain *t, const uint8_t *p);
 
 /* CStageGenerator, FUN_08aa610c. */
@@ -562,7 +576,6 @@ static bool generate(Terrain *t, const uint8_t *p)
             if (edge[i])
                 d[i] = edge[i];
     }
-    SDL_free(edge);
     SDL_free(vor);
 
     t->min_x = rdf(b0 + 4);
@@ -576,10 +589,20 @@ static bool generate(Terrain *t, const uint8_t *p)
     t->fog.color = rd32(p + 0x134);
     t->fog.near = rdf(p + 0x138);
     t->fog.far = rdf(p + 0x13C);
-    if (b0[0x1F] == 0) { /* FUN_08aa49b4: this painter; byte 0x1F = 1 uses FUN_08aa6ee0 (not ported) */
+    SDL_Log("[terrain] map %02d fog: %s, colour 0x%08X, %.0f..%.0f", t->map, t->fog.on ? "on" : "off",
+            (unsigned)t->fog.color, t->fog.near, t->fog.far);
+    /* FUN_08aa49b4: byte 0x1F = 0 paints with FUN_08aa69d0 and scatters rocks; 1 is a
+     * built map: clusters (FUN_08aa5240), the painter FUN_08aa6ee0 and the pieces
+     * (FUN_08aa77f8). The game keeps the edge map only when byte 0x1E
+     * is set; an all-zero one changes nothing below. */
+    if (b0[0x1F] == 0) {
         t->tile = paint_tiles(t, p);
         place_props(t, p);
+    } else if (b0[0x1F] == 1) {
+        t->tile = paint_built(t, p, edge);
+        t->built = t->tile != NULL;
     }
+    SDL_free(edge);
     return true;
 }
 
@@ -640,17 +663,28 @@ static bool random_walk(int w, int h, int sx, int sy, int dist, int count, uint8
  * stage model's set-up (FUN_08aad64c) stands each at its cell's middle on the ground
  * (FUN_08926d04). The other painter's maps (byte 0x1F = 1) place pieces instead
  * (FUN_08aa77f8, not ported). */
-static void place_props(Terrain *t, const uint8_t *p)
+/* FUN_08aa5014, the shadow map nothing in the port uses: only its GlobalSmoothing
+ * passes (block 8 byte 3) draw random numbers, so they run on a blank map to keep the
+ * sequence in step. It runs between the painter and the scenery on both kinds of map. */
+static bool shadow_randoms(const Terrain *t, const uint8_t *p)
 {
-    const uint8_t *b8 = p + 0xD0, *b9 = p + 0xE0;
+    const uint8_t *b8 = p + 0xD0;
     int n = t->size;
     if (b8[3]) {
         uint8_t *blank = SDL_calloc(2, (size_t)(n * n));
         if (!blank)
-            return;
+            return false;
         pass_smoothing(n, n, b8[3], blank + n * n, blank);
         SDL_free(blank);
     }
+    return true;
+}
+
+static void place_props(Terrain *t, const uint8_t *p)
+{
+    const uint8_t *b9 = p + 0xE0;
+    if (!shadow_randoms(t, p))
+        return;
     int g = t->cells_x * 2, dist = b9[0], count = b9[1];
     if (g < 1 || dist < 1 || count < 1)
         return;
@@ -746,6 +780,777 @@ static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p)
     return tile;
 }
 
+/* ---- built maps (block 0 byte 0x1F == 1): clusters, corner codes, roads ---- */
+
+/* Direction tables of LANDGEN, read from the EBOOT ({dx, dy} ints). */
+#define DIRS_LABEL 0x003F3520u /* 0x08bf7520: left, up, right, down */
+#define QUADS_LABEL 0x003F3540u /* 0x08bf7540: the four (+-1, +-1) */
+#define DIRS_MERGE 0x003F33A0u /* 0x08bf73a0 */
+#define OFFS_FLAT 0x003F33C0u  /* 0x08bf73c0: (1,0) (0,1) (1,1) */
+#define QUADS_CENTRE 0x003F33E0u /* 0x08bf73e0 */
+#define DIRS_ROAD 0x003F3480u  /* 0x08bf7480: left, down, right, up */
+#define PAINTER_CODE 0x002A2EE0u /* FUN_08aa6ee0 */
+#define TILE_ID_CALL 0x0C04854Eu /* jal FUN_08925538 */
+
+typedef struct BuiltDirs {
+    int label[4][2], quad[4][2], merge[4][2], flat[3][2], centre[4][2], road[4][2];
+} BuiltDirs;
+
+static bool read_dirs(uint32_t addr, int count, int (*out)[2])
+{
+    for (int k = 0; k < count; k++)
+        for (int c = 0; c < 2; c++) {
+            uint32_t w = gamedata_word(addr + 8u * (uint32_t)k + 4u * (uint32_t)c, 0x80000000u);
+            if (w == 0x80000000u)
+                return false;
+            out[k][c] = (int32_t)w;
+        }
+    return true;
+}
+
+static bool in_grid(int x, int y, int w, int h)
+{
+    return x >= 0 && y >= 0 && x < w && y < h;
+}
+
+/* FUN_0892422c: label cells of equal height. Seeds go out from the middle in rings
+ * (ring r: (cx + i * qx, cy + (r - i) * qy) for i = 0..r and the four quadrant
+ * signs q); an unlabelled seed takes the label of its one neighbour in direction q
+ * when that has the same height, else a new label. Each seed then floods ring by
+ * ring around itself (same rings), giving its label to unlabelled cells of its
+ * height that touch it, until a ring adds nothing. The game doesn't bounds-check
+ * the flood's neighbour reads; here one off the grid never matches. */
+static int label_cells(int w, int h, const uint8_t *ht, int *lab, const BuiltDirs *dd)
+{
+    for (int i = 0; i < w * h; i++)
+        lab[i] = -1;
+    int m = SDL_max(w, h), next = 0, cx = w / 2, cy = h / 2;
+    for (int r = 1; r < m; r++)
+        for (int i = 0; i <= r; i++)
+            for (int q = 0; q < 4; q++) {
+                int x = cx + i * dd->quad[q][0], y = cy + (r - i) * dd->quad[q][1];
+                if (!in_grid(x, y, w, h))
+                    continue;
+                int c = y * w + x;
+                if (lab[c] < 0) {
+                    int nx = x + dd->label[q][0], ny = y + dd->label[q][1];
+                    if (in_grid(nx, ny, w, h) && lab[ny * w + nx] >= 0 && ht[c] == ht[ny * w + nx])
+                        lab[c] = lab[ny * w + nx];
+                    if (lab[c] < 0)
+                        lab[c] = next++;
+                }
+                for (int s = 1; s < m; s++) {
+                    int added = 0;
+                    for (int j = 0; j <= s; j++)
+                        for (int q2 = 0; q2 < 4; q2++) {
+                            int x2 = x + j * dd->quad[q2][0], y2 = y + (s - j) * dd->quad[q2][1];
+                            if (!in_grid(x2, y2, w, h))
+                                continue;
+                            int c2 = y2 * w + x2;
+                            if (lab[c2] >= 0 || ht[c2] != ht[c])
+                                continue;
+                            bool touch = false;
+                            for (int k = 0; k < 4 && !touch; k++) {
+                                int idx = (y2 + dd->label[k][1]) * w + x2 + dd->label[k][0];
+                                touch = idx >= 0 && idx < w * h && lab[idx] == lab[c];
+                            }
+                            if (touch) {
+                                lab[c2] = lab[c];
+                                added++;
+                                break;
+                            }
+                        }
+                    if (!added)
+                        break;
+                }
+            }
+    return next;
+}
+
+/* FUN_0892189c: join touching labels of equal height (relabel the whole grid), then
+ * keep a label only on cells whose right, lower and lower-right neighbours carry it
+ * too (a flat cell); the rest become -1. */
+static void merge_labels(int w, int h, const uint8_t *ht, int *lab, const BuiltDirs *dd)
+{
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int c = y * w + x, l = lab[c];
+            for (int k = 0; k < 4; k++) {
+                int nx = x + dd->merge[k][0], ny = y + dd->merge[k][1];
+                if (!in_grid(nx, ny, w, h))
+                    continue;
+                int nl = lab[ny * w + nx];
+                if (l != nl && ht[ny * w + nx] == ht[c])
+                    for (int i = 0; i < w * h; i++)
+                        if (lab[i] == nl)
+                            lab[i] = l;
+            }
+        }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int *c = &lab[y * w + x];
+            for (int k = 0; k < 3; k++) {
+                int nx = x + dd->flat[k][0], ny = y + dd->flat[k][1];
+                if (nx >= w || ny >= h || lab[ny * w + nx] != *c) {
+                    *c = -1;
+                    break;
+                }
+            }
+        }
+}
+
+/* FUN_08921ab4: a cluster's centre: the mean cell, or when that isn't in the cluster
+ * the first cell of it on rings around the mean. */
+static bool cluster_centre(int w, int h, int id, const int *lab, const BuiltDirs *dd, int *ox, int *oy)
+{
+    int sx = 0, sy = 0, cnt = 0;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (lab[y * w + x] == id) {
+                sx += x;
+                sy += y;
+                cnt++;
+            }
+    if (cnt < 1)
+        return false;
+    int mx = sx / cnt, my = sy / cnt;
+    if (lab[my * w + mx] == id) {
+        *ox = mx;
+        *oy = my;
+        return true;
+    }
+    int m = SDL_max(w, h);
+    for (int r = 1; r < m; r++)
+        for (int i = 0; i <= r; i++)
+            for (int q = 0; q < 4; q++) {
+                int x = mx + i * dd->centre[q][0], y = my + (r - i) * dd->centre[q][1];
+                if (in_grid(x, y, w, h) && lab[y * w + x] == id) {
+                    *ox = x;
+                    *oy = y;
+                    return true;
+                }
+            }
+    return false;
+}
+
+static int cmp_count_desc(const int *a, const int *b) /* LAB_08921a80 */
+{
+    return b[1] < a[1] ? -1 : a[1] < b[1] ? 1 : 0;
+}
+
+typedef struct Cluster {
+    int index, x, y, count, height;
+} Cluster;
+
+/* FUN_08921cd0 / FUN_08921f8c (with the edge mask: edge cells lose their label):
+ * label, merge, sort the labels by cell count (largest first, the game's qsort),
+ * then for up to `max` of them in that order: its centre, count and height, and its
+ * index in `map` (0xFF elsewhere). Stops at the first label with no cells. */
+static int find_clusters(int w, int h, int max, const uint8_t *ht, const uint8_t *edge, uint8_t *map,
+                         Cluster *out, const BuiltDirs *dd)
+{
+    int *lab = SDL_malloc(sizeof *lab * (size_t)(w * h));
+    if (!lab)
+        return 0;
+    int nlab = label_cells(w, h, ht, lab, dd);
+    merge_labels(w, h, ht, lab, dd);
+    if (edge)
+        for (int i = 0; i < w * h; i++)
+            if (edge[i])
+                lab[i] = -1;
+    int *pair = SDL_malloc(sizeof *pair * 2 * (size_t)SDL_max(nlab, 1));
+    if (!pair) {
+        SDL_free(lab);
+        return 0;
+    }
+    for (int k = 0; k < nlab; k++) {
+        pair[2 * k] = k;
+        pair[2 * k + 1] = 0;
+    }
+    for (int i = 0; i < w * h; i++)
+        if (lab[i] >= 0 && lab[i] < nlab)
+            pair[2 * lab[i] + 1]++;
+    game_qsort_es(pair, nlab, 2, cmp_count_desc);
+    memset(map, 0xFF, (size_t)(w * h));
+    int k = 0;
+    for (; k < max && k < nlab; k++) {
+        Cluster *c = &out[k];
+        if (!cluster_centre(w, h, pair[2 * k], lab, dd, &c->x, &c->y)) {
+            c->index = -1;
+            c->count = 0;
+            break;
+        }
+        c->index = k;
+        c->count = pair[2 * k + 1];
+        c->height = ht[c->y * w + c->x];
+        for (int i = 0; i < w * h; i++)
+            if (lab[i] == pair[2 * k])
+                map[i] = (uint8_t)k;
+    }
+    SDL_free(pair);
+    SDL_free(lab);
+    return k;
+}
+
+/* FUN_08922284: the shape of a cell from its corners' heights, a = (x, y),
+ * b = (x+1, y), c = (x+1, y+1), d = (x, y+1): 0 flat; 1-8 three corners level
+ * (the odd one low or high); 9-14 two level pairs (edges or diagonal); 15-38 one
+ * level pair and two others; 39-54 all different, by which corners are above
+ * their mean. */
+static int corner_code(int a, int b, int c, int d)
+{
+    if (a == b && b == c && c == d)
+        return 0;
+    if (a == b && b == c)
+        return d < c ? 1 : 5;
+    if (b == c && c == d)
+        return a < d ? 2 : 6;
+    if (c == d && a == d)
+        return b < a ? 3 : 7;
+    if (a == d && a == b)
+        return c < b ? 4 : 8;
+    if (a == b && c == d)
+        return c < a ? 9 : 10;
+    if (b == c && a == d)
+        return d < b ? 11 : 12;
+    if (a == c && b == d)
+        return b < a ? 13 : 14;
+    if (a == b)
+        return a < c ? (a < d ? 15 : 16) : (a < d ? 17 : 18);
+    if (b == c)
+        return b < d ? (b < a ? 19 : 20) : (b < a ? 21 : 22);
+    if (c == d)
+        return c < a ? (c < b ? 23 : 24) : (c < b ? 25 : 26);
+    if (a == d)
+        return d < b ? (d < c ? 27 : 28) : (d < c ? 29 : 30);
+    if (a == c)
+        return a < b ? (a < d ? 31 : 32) : (a < d ? 33 : 34);
+    if (b == d)
+        return b < a ? (b < c ? 35 : 36) : (b < c ? 37 : 38);
+    int sum = a + b + c + d, mean = sum / 4; /* rounds towards 0, as the game's shift */
+    int low_c = c <= mean, high_d = mean < d;
+    int code;
+    if (mean < a) {
+        if (b <= mean)
+            code = low_c ? 46 : 44;
+        else
+            code = low_c ? 42 : 40;
+    } else {
+        if (b <= mean)
+            code = low_c ? 54 : 52;
+        else
+            code = low_c ? 50 : 48;
+    }
+    return high_d ? code - 1 : code;
+}
+
+/* FUN_08922678: may a road cross a cell of this corner code in direction d? */
+static bool road_passes(int code, int d)
+{
+    if (code == 0)
+        return true;
+    if (code == 9 || code == 10)
+        return d == 3 || d == 1;
+    if (code == 11 || code == 12)
+        return d == 2 || d == 0;
+    return false;
+}
+
+/* FUN_089226fc: from a cluster's centre, a road in each of the four directions,
+ * cell by cell while the next cell stays off the grid's outer ring and both cells
+ * either carry a road already or let one pass; each cell gets the bit of the way
+ * out (1 << d) and the next the bit back (1 << opposite). */
+static void lay_roads(int w, int h, int x0, int y0, const uint8_t *corner, uint8_t *road, const BuiltDirs *dd)
+{
+    for (int d = 0; d < 4; d++) {
+        int back = (d + 2) & 3, x = x0, y = y0;
+        int nx = x + dd->road[d][0], ny = y + dd->road[d][1];
+        while (nx > 0 && ny > 0 && nx < w - 1 && ny < h - 1) {
+            uint8_t *cur = &road[y * w + x], *nxt = &road[ny * w + nx];
+            if ((*cur == 0 && !road_passes(corner[y * w + x], d)) ||
+                (*nxt == 0 && !road_passes(corner[ny * w + nx], back)))
+                break;
+            *cur |= (uint8_t)(1 << d);
+            *nxt |= (uint8_t)(1 << back);
+            x = nx;
+            y = ny;
+            nx += dd->road[d][0];
+            ny += dd->road[d][1];
+        }
+    }
+}
+
+/* The painter's two tile tables (DAT_08ca4b68, 55 by corner code; DAT_08ca4b9f, 16
+ * by road bits), which FUN_08aa6ee0 fills on first use with FUN_08925538(set,
+ * variant) calls. The numbers are immediates in its machine code, so they're taken
+ * from there: each `jal FUN_08925538` with the set from the last `ori $a0, $zero,
+ * n` / `move $a0, $zero` before it and the variant in its delay slot. */
+static bool painter_tables(uint8_t corner_tile[55], uint8_t road_tile[16])
+{
+    int found = 0, a0 = -1;
+    for (uint32_t off = 0; off < 0x800 && found < 71; off += 4) {
+        uint32_t w = gamedata_word(PAINTER_CODE + off, 0);
+        if ((w >> 16) == 0x3404u)
+            a0 = (int)(w & 0xFFFF);
+        else if (w == 0x00002025u || w == 0x00002021u)
+            a0 = 0;
+        else if (w == TILE_ID_CALL) {
+            uint32_t s = gamedata_word(PAINTER_CODE + off + 4, 0);
+            int a1 = (s >> 16) == 0x3405u ? (int)(s & 0xFFFF) : (s == 0x00002825u || s == 0x00002821u) ? 0 : -1;
+            if (a0 < 0 || a1 < 0)
+                return false;
+            uint8_t id = (uint8_t)((a0 & 15) << 4 | (a1 & 15));
+            if (found < 55)
+                corner_tile[found] = id;
+            else
+                road_tile[found - 55] = id;
+            found++;
+        }
+    }
+    return found == 71;
+}
+
+/* ---- built maps' pieces (CStageGenerator FUN_08aa77f8) ----
+ * A grid of (cells x 2) squares (+0x1498), each 0 or a piece byte ((model % 7) + 1)
+ * << 4 | turn (FUN_08aacf40), filled cluster by cluster by four placers. Their tables
+ * are read from the EBOOT. */
+#define PIECE_SUB 0x0043426Cu       /* 0x08c3826c: a cell's 4 squares, {dx, dy} */
+#define PIECE_EDGE_TURN 0x0043428Cu /* 0x08c3828c: 8 turn bytes */
+#define PIECE_EDGE_SLOT 0x00434294u /* 0x08c38294: [mask 16][square 4] turn slot, -1 none */
+#define PIECE_EDGE_PROB 0x00434394u /* 0x08c38394: [mask 16] percent */
+#define PIECE_LINE_TURN 0x004343D4u /* 0x08c383d4: 8 turn bytes */
+#define PIECE_LINE_SLOT 0x004343DCu /* 0x08c383dc: [first 2][direction 8][square 4] */
+#define PIECE_LINE_PROB 0x004344DCu /* 0x08c384dc: [direction 8] percent */
+#define PIECE_RING_ROAD 0x004344FCu /* 0x08c384fc: 4 ring quadrants */
+#define PIECE_DIR8 0x0043451Cu      /* 0x08c3851c: 8 directions */
+#define PIECE_RING_EDGE 0x004346ACu /* 0x08c386ac: 4 ring quadrants */
+#define PIECE_PATTERNS 0x00433D2Cu  /* 0x08c37d2c: 21 patterns, 8 x 8 signed bytes */
+#define PIECE_ROUNDS 0x004876B0u    /* 0x08c8b6b0: passes of step 1, rounds of step 2 */
+#define NEIGHBOUR_DIRS 0x003F314Cu  /* 0x08bf714c */
+
+typedef struct PieceGen {
+    const Terrain *t;
+    const uint8_t *cmap, *road; /* n x n: cluster index (0xFF none), road bits */
+    const Cluster *cl;
+    int count, g;
+    uint8_t *grid; /* g x g */
+    int sub[4][2], nb[4][2], dir8[8][2], ring_road[4][2], ring_edge[4][2];
+    int edge_slot[64], edge_prob[16], line_slot[64], line_prob[8];
+    uint8_t edge_turn[8], line_turn[8];
+    int8_t pattern[21 * 64];
+    int passes, rounds;
+} PieceGen;
+
+static bool read_ints(uint32_t addr, int count, int *out)
+{
+    for (int k = 0; k < count; k++) {
+        uint32_t w = gamedata_word(addr + 4u * (uint32_t)k, 0x7FFFFFFFu);
+        if (w == 0x7FFFFFFFu)
+            return false;
+        out[k] = (int32_t)w;
+    }
+    return true;
+}
+
+static bool read_bytes(uint32_t addr, int count, uint8_t *out)
+{
+    for (int k = 0; k < count; k += 4) {
+        uint32_t w = gamedata_word(addr + (uint32_t)k, 0x7FFFFFFFu);
+        if (w == 0x7FFFFFFFu)
+            return false;
+        for (int b = 0; b < 4 && k + b < count; b++)
+            out[k + b] = (uint8_t)(w >> (8 * b));
+    }
+    return true;
+}
+
+static uint8_t piece_byte(int model, int turn) /* FUN_08aacf40 */
+{
+    return (uint8_t)((((model & 0xFF) % 7) + 1) << 4 | (turn & 15));
+}
+
+/* FUN_08aa5858: put a cell's four squares (buf, 0 = none) on the grid where free. */
+static int put_squares(PieceGen *s, int cx, int cy, const uint8_t buf[4])
+{
+    int placed = 0;
+    for (int k = 0; k < 4; k++) {
+        if (!buf[k])
+            continue;
+        int gx = cx * 2 + s->sub[k][0], gy = cy * 2 + s->sub[k][1];
+        if (gx < s->g && gy < s->g && !s->grid[gy * s->g + gx]) {
+            s->grid[gy * s->g + gx] = buf[k];
+            placed++;
+        }
+    }
+    return placed;
+}
+
+/* FUN_0891f9b8 with one map: -1 when the cell is blocked (a road there, or outside
+ * any cluster); else a bit per neighbour (0x08bf714c) on a road / in another cluster. */
+static int neighbour_mask(const PieceGen *s, int x, int y, const uint8_t *clusters, const uint8_t *roads)
+{
+    int n = s->t->size, i = y * n + x, mask = 0;
+    int c = clusters ? (int8_t)clusters[i] : -1;
+    if (clusters && c == -1)
+        return -1;
+    if (roads && roads[i])
+        return -1;
+    for (int k = 0; k < 4; k++) {
+        int nx = x + s->nb[k][0], ny = y + s->nb[k][1];
+        if (!in_grid(nx, ny, n, n))
+            continue;
+        int j = ny * n + nx;
+        if ((clusters && (int8_t)clusters[j] != c) || (roads && roads[j]))
+            mask |= 1 << k;
+    }
+    return mask;
+}
+
+/* FUN_08aa5974: a cell's squares from its neighbour mask, each with the mask's chance. */
+static int edge_squares(PieceGen *s, int mask, int model, uint8_t buf[4])
+{
+    int got = 0;
+    for (int k = 0; k < 4; k++) {
+        int slot = s->edge_slot[mask * 4 + k];
+        buf[k] = 0;
+        if (slot == -1 || s->edge_prob[mask] < rnd() % 100)
+            continue;
+        buf[k] = piece_byte(model, s->edge_turn[slot & 7]);
+        got++;
+    }
+    return got;
+}
+
+/* FUN_08aa5a78: a line's squares, by its direction (and whether it's the first cell). */
+static int line_squares(PieceGen *s, int dir, int model, bool first, uint8_t buf[4])
+{
+    int got = 0;
+    for (int k = 0; k < 4; k++) {
+        int slot = s->line_slot[(first ? 32 : 0) + dir * 4 + k];
+        buf[k] = 0;
+        if (slot == -1 || s->line_prob[dir] < rnd() % 100)
+            continue;
+        buf[k] = piece_byte(model, s->line_turn[slot & 7]);
+        got++;
+    }
+    return got;
+}
+
+/* FUN_08aa5b88 (along roads) and FUN_08aa8304 (along the cluster's edge): rings
+ * of growing size around the cluster's centre, in the four quadrants; a cell of the
+ * cluster with no road on it whose neighbour mask (roads, or other clusters) gives
+ * squares gets them. */
+static int ring_pieces(PieceGen *s, int idx, int model, int want, bool along_road)
+{
+    const Terrain *t = s->t;
+    if (idx < 0 || idx >= s->count || want < 1)
+        return 0;
+    int n = t->size, cells = t->cells_x, placed = 0;
+    const Cluster *c = &s->cl[idx];
+    const int (*ring)[2] = along_road ? s->ring_road : s->ring_edge;
+    for (int r = 0; r < cells && placed < want; r++)
+        for (int q = 0; q < 4 && placed < want; q++)
+            for (int i = 0; i < r && placed < want; i++) {
+                int a = r - i, b = i;
+                if (q & 1) {
+                    a = i;
+                    b = r - i;
+                }
+                int x = c->x + a * ring[q][0], y = c->y + b * ring[q][1];
+                if (x < t->off_x || y < t->off_z || x >= cells + t->off_x || y >= cells + t->off_z)
+                    continue;
+                if (s->cmap[y * n + x] != (uint8_t)idx)
+                    continue;
+                int mask;
+                if (along_road) {
+                    mask = neighbour_mask(s, x, y, NULL, s->road);
+                } else {
+                    if (s->road[y * n + x])
+                        continue;
+                    mask = neighbour_mask(s, x, y, s->cmap, NULL);
+                }
+                if (mask == -1)
+                    continue;
+                uint8_t buf[4];
+                if (edge_squares(s, mask, model, buf) < 1)
+                    continue;
+                placed += put_squares(s, x - t->off_x, y - t->off_z, buf);
+            }
+    return placed;
+}
+
+/* FUN_08aa5ea4: two lines out of the cluster's centre, in two of the diagonals
+ * (1, 3, 5, 7 shuffled with the random comparator), over the cluster's road-free
+ * cells. */
+static int line_pieces(PieceGen *s, int idx, int model, int want)
+{
+    const Terrain *t = s->t;
+    if (idx < 0 || idx >= s->count || want < 1)
+        return 0;
+    int dirs[4] = {1, 3, 5, 7}, n = t->size, cells = t->cells_x, placed = 0;
+    game_qsort(dirs, 4, cmp_random);
+    for (int l = 0; l < 2 && placed < want; l++) {
+        int d = dirs[l], x = s->cl[idx].x - t->off_x, y = s->cl[idx].y - t->off_z;
+        bool first = true;
+        while (x >= 0 && y >= 0 && x < cells && y < cells && placed < want) {
+            int i = (y + t->off_z) * n + x + t->off_x;
+            if (!s->road[i] && s->cmap[i] == (uint8_t)idx) {
+                uint8_t buf[4];
+                line_squares(s, d, model, first, buf);
+                placed += put_squares(s, x, y, buf);
+            }
+            first = false;
+            x += s->dir8[d][0];
+            y += s->dir8[d][1];
+        }
+    }
+    return placed;
+}
+
+/* FUN_08aa7d00: one of the 21 8 x 8 patterns at the cluster's centre (in squares),
+ * flipped by a random quarter and maybe transposed, shifted by a random amount that
+ * grows with `spread`; each square of the cluster, off the roads and free, takes the
+ * pattern's model (>= 0) with the given turn. */
+static int pattern_pieces(PieceGen *s, int idx, int pat, int want, int turn, int spread)
+{
+    const Terrain *t = s->t;
+    if (idx < 0 || idx >= s->count || want < 1)
+        return 0;
+    int r = rnd() & 7, q = r / 2, transpose = r & 1;
+    int c0 = (q & 1) ? 7 : 0, c1 = (q & 1) ? -1 : 8, cs = (q & 1) ? -1 : 1;
+    int r0 = (q & 2) ? 7 : 0, r1 = (q & 2) ? -1 : 8, rs = (q & 2) ? -1 : 1;
+    int ox = 0, oy = 0;
+    if (spread > 0) {
+        int a = ((rnd() & 7) + spread * 8 - 8) / 2;
+        int b = ((rnd() & 7) + spread * 8 - 8) / 2;
+        int side = rnd() & 3;
+        ox = side >= 2 ? a : -a;
+        oy = side == 1 || side == 3 ? b : -b;
+    }
+    int n = t->size, placed = 0;
+    const Cluster *c = &s->cl[idx];
+    const int8_t *p = &s->pattern[pat * 64];
+    for (int row = r0, rc = 0; row != r1 && rc < 8 && placed < want; row += rs, rc++)
+        for (int col = c0, cc = 0; col != c1 && cc < 8 && placed < want; col += cs, cc++) {
+            int gx = ox + col + (c->x - t->off_x) * 2, gy = oy + row + (c->y - t->off_z) * 2;
+            if (gx < 0 || gy < 0 || gx >= s->g || gy >= s->g)
+                continue;
+            int i = (t->off_z + gy / 2) * n + t->off_x + gx / 2;
+            if (s->cmap[i] != (uint8_t)idx || s->road[i] || s->grid[gy * s->g + gx])
+                continue;
+            int v = transpose ? p[rc + 8 * cc] : p[rc * 8 + cc];
+            if (v >= 0) {
+                s->grid[gy * s->g + gx] = piece_byte(v, turn);
+                placed++;
+            }
+        }
+    return placed;
+}
+
+/* The list sorts (FUN_08aa5820 with LAB_08aa5670 / 560c / 56c8): clusters with no
+ * cells last; else by size, by height (both largest first) or by distance from
+ * grid cell (16, 16) (nearest first). */
+static const Cluster *g_sort_cl;
+static int cmp_cl_guard(const Cluster *a, const Cluster *b)
+{
+    return a->count <= 0 ? 1 : b->count <= 0 ? -1 : 0;
+}
+static int cmp_cl_count(const int *a, const int *b)
+{
+    const Cluster *x = &g_sort_cl[*a], *y = &g_sort_cl[*b];
+    int gd = cmp_cl_guard(x, y);
+    return gd ? gd : y->count < x->count ? -1 : x->count < y->count ? 1 : 0;
+}
+static int cmp_cl_height(const int *a, const int *b)
+{
+    const Cluster *x = &g_sort_cl[*a], *y = &g_sort_cl[*b];
+    int gd = cmp_cl_guard(x, y);
+    return gd ? gd : y->height < x->height ? -1 : x->height < y->height ? 1 : 0;
+}
+static int cmp_cl_middle(const int *a, const int *b)
+{
+    const Cluster *x = &g_sort_cl[*a], *y = &g_sort_cl[*b];
+    int gd = cmp_cl_guard(x, y);
+    if (gd)
+        return gd;
+    int dx = (16 - x->x) * (16 - x->x) + (16 - x->y) * (16 - x->y);
+    int dy = (16 - y->x) * (16 - y->x) + (16 - y->y) * (16 - y->y);
+    return dx < dy ? -1 : dy < dx ? 1 : 0;
+}
+
+static int round_log2(int v) /* (int)(logf(v) / logf(2) +- 0.5) */
+{
+    float f = logf((float)v) / logf(2.0f);
+    return (int)(f >= 0.0f ? f + 0.5f : f - 0.5f);
+}
+
+static bool piece_tables(PieceGen *s)
+{
+    int rounds[2], pat[21 * 16];
+    if (!read_dirs(PIECE_SUB, 4, s->sub) || !read_dirs(NEIGHBOUR_DIRS, 4, s->nb) ||
+        !read_dirs(PIECE_DIR8, 8, s->dir8) || !read_dirs(PIECE_RING_ROAD, 4, s->ring_road) ||
+        !read_dirs(PIECE_RING_EDGE, 4, s->ring_edge) || !read_ints(PIECE_EDGE_SLOT, 64, s->edge_slot) ||
+        !read_ints(PIECE_EDGE_PROB, 16, s->edge_prob) || !read_ints(PIECE_LINE_SLOT, 64, s->line_slot) ||
+        !read_ints(PIECE_LINE_PROB, 8, s->line_prob) || !read_bytes(PIECE_EDGE_TURN, 8, s->edge_turn) ||
+        !read_bytes(PIECE_LINE_TURN, 8, s->line_turn) || !read_ints(PIECE_ROUNDS, 2, rounds) ||
+        !read_ints(PIECE_PATTERNS, 21 * 16, pat))
+        return false;
+    memcpy(s->pattern, pat, sizeof s->pattern);
+    s->passes = rounds[0];
+    s->rounds = rounds[1];
+    return true;
+}
+
+/* FUN_08aa77f8. Block 9 (file 0xE0) bytes 2 and 3: how many squares step 1 and
+ * step 2 place. Step 1 (passes of 0x08c8b6b0, 1): every cluster in the sorted list
+ * (by size, then height, then nearest the middle) gets about log2(size) squares
+ * from a placer picked by random % 5: 0-1 the cluster's edge, 2-3 along roads, 4
+ * two lines (each with random model 0 / 1). Step 2 (rounds of 0x08c8b6b0 + 4, 8;
+ * clusters by height): a random pattern at each cluster, spread by log2(round) + 1,
+ * turned by a random even turn. */
+static void place_pieces(Terrain *t, const uint8_t *p, const uint8_t *cmap, const uint8_t *road, const Cluster *cl,
+                         int count)
+{
+    const uint8_t *b9 = p + 0xE0;
+    int want1 = b9[2], want2 = b9[3];
+    PieceGen s = {.t = t, .cmap = cmap, .road = road, .cl = cl, .count = count, .g = t->cells_x * 2};
+    if (s.g < 1 || count < 1 || !piece_tables(&s))
+        return;
+    s.grid = SDL_calloc(1, (size_t)(s.g * s.g));
+    int *list = SDL_malloc(sizeof *list * (size_t)count);
+    if (!s.grid || !list) {
+        SDL_free(s.grid);
+        SDL_free(list);
+        return;
+    }
+    for (int k = 0; k < count; k++)
+        list[k] = k;
+    g_sort_cl = cl;
+    game_qsort(list, count, cmp_cl_count);
+    game_qsort(list, count, cmp_cl_height);
+    game_qsort(list, count, cmp_cl_middle);
+    int placed = 0;
+    for (int pass = 0; pass < s.passes && placed < want1; pass++)
+        for (int k = 0; k < count && placed < want1; k++) {
+            const Cluster *c = &cl[list[k]];
+            int want = SDL_min(round_log2(c->count), want1 - placed);
+            int pick = rnd() % 5, model = (rnd() & 1) == 0;
+            if (pick < 2)
+                placed += ring_pieces(&s, c->index, model, want, false);
+            else if (pick < 4)
+                placed += ring_pieces(&s, c->index, model, want, true);
+            else
+                placed += line_pieces(&s, c->index, model, want);
+        }
+    int step1 = placed;
+    game_qsort(list, count, cmp_cl_height);
+    placed = 0;
+    for (int round = 1; round <= s.rounds && placed < want2; round++)
+        for (int k = 0; k < count && placed < want2; k++) {
+            int spread = round_log2(round);
+            int pat = rnd() % 21, turn = (rnd() & 7) * 2;
+            placed += pattern_pieces(&s, cl[list[k]].index, pat, want2 - placed, turn, spread + 1);
+        }
+    SDL_free(list);
+    int marked = 0;
+    for (int i = 0; i < s.g * s.g; i++)
+        marked += s.grid[i] != 0;
+    t->props = SDL_calloc((size_t)SDL_max(marked, 1), sizeof *t->props);
+    if (t->props) {
+        /* FUN_08aadaec: each square's piece at its middle, as the scenery. */
+        float cw = t->size_x / (float)s.g, ch = t->size_z / (float)s.g;
+        for (int y = 0; y < s.g; y++)
+            for (int x = 0; x < s.g; x++) {
+                uint8_t b = s.grid[y * s.g + x];
+                if (!b)
+                    continue;
+                TerrainProp *pr = &t->props[t->n_props++];
+                pr->model = (uint8_t)(TERRAIN_BUILD_MODEL + ((b >> 4) - 1) % 7);
+                pr->turn = b & 15;
+                pr->x = t->min_x + (float)x * cw + cw * 0.5f;
+                pr->z = t->min_z + (float)y * ch + ch * 0.5f;
+            }
+    }
+    SDL_free(s.grid);
+    SDL_Log("[terrain] map %02d pieces: %d (step 1 %d of %d, step 2 %d of %d)", t->map, t->n_props, step1, want1,
+            placed, want2);
+}
+
+/* CStageGenerator's built-map steps: clusters (FUN_08aa5240: up to 256, of the whole
+ * n x n height grid) and the painter (FUN_08aa6ee0). Every cell gets its corner
+ * code (FUN_0891f7c8) and roads run out from the three biggest clusters
+ * (FUN_0891f8e0); on the field's top and bottom rows a vertical road (bits 10)
+ * ends there (2 / 8), on its left and right columns a horizontal one (5) does
+ * (4 / 1). Then every grid cell, in order: a road's tile, else a slope's tile by
+ * corner code, else a flat tile, set b on odd clusters (and outside any) and c on
+ * even ones, variant random % 3. */
+static uint8_t *paint_built(Terrain *t, const uint8_t *p, const uint8_t *edge)
+{
+    BuiltDirs dd;
+    uint8_t corner_tile[55], road_tile[16];
+    if (!gamedata_available() || !read_dirs(DIRS_LABEL, 4, dd.label) || !read_dirs(QUADS_LABEL, 4, dd.quad) ||
+        !read_dirs(DIRS_MERGE, 4, dd.merge) || !read_dirs(OFFS_FLAT, 3, dd.flat) ||
+        !read_dirs(QUADS_CENTRE, 4, dd.centre) || !read_dirs(DIRS_ROAD, 4, dd.road) ||
+        !painter_tables(corner_tile, road_tile)) {
+        SDL_Log("[terrain] map %02d: built-map painter needs the EBOOT's tables", t->map);
+        return NULL;
+    }
+    int n = t->size, nn = n * n;
+    uint8_t *cmap = SDL_malloc((size_t)nn), *corner = SDL_calloc(1, (size_t)nn), *road = SDL_calloc(1, (size_t)nn);
+    uint8_t *tile = SDL_calloc(1, (size_t)nn);
+    Cluster *cl = SDL_calloc(256, sizeof *cl);
+    if (!cmap || !corner || !road || !tile || !cl) {
+        SDL_free(cmap);
+        SDL_free(corner);
+        SDL_free(road);
+        SDL_free(tile);
+        SDL_free(cl);
+        return NULL;
+    }
+    int count = find_clusters(n, n, 256, t->h, edge, cmap, cl, &dd);
+    for (int y = 0; y + 1 < n; y++)
+        for (int x = 0; x + 1 < n; x++)
+            corner[y * n + x] = (uint8_t)corner_code(t->h[y * n + x], t->h[y * n + x + 1], t->h[(y + 1) * n + x + 1],
+                                                     t->h[(y + 1) * n + x]);
+    for (int k = 0; k < SDL_min(3, count); k++)
+        lay_roads(n, n, cl[k].x, cl[k].y, corner, road, &dd);
+    for (int x = t->off_x; x < t->off_x + t->cells_x; x++) {
+        uint8_t *top = &road[t->off_z * n + x], *bottom = &road[(t->off_z + t->cells_z - 1) * n + x];
+        if (*top == 10)
+            *top = 2;
+        if (*bottom == 10)
+            *bottom = 8;
+    }
+    for (int y = t->off_z; y < t->off_z + t->cells_z; y++) {
+        uint8_t *left = &road[y * n + t->off_x], *right = &road[y * n + t->off_x + t->cells_x - 1];
+        if (*left == 5)
+            *left = 4;
+        if (*right == 5)
+            *right = 1;
+    }
+    int roads = 0;
+    for (int i = 0; i < nn; i++) {
+        if (road[i]) {
+            tile[i] = road_tile[road[i] & 15];
+            roads++;
+        } else if (corner[i]) {
+            tile[i] = corner_tile[SDL_min(corner[i], 54)];
+        } else {
+            int set = (cmap[i] & 1) ? 1 : 2;
+            tile[i] = (uint8_t)(set << 4 | (rnd() % 3));
+        }
+    }
+    SDL_Log("[terrain] map %02d built tiles: %d clusters (biggest %d cells), %d road cells", t->map, count,
+            count ? cl[0].count : 0, roads);
+    if (shadow_randoms(t, p))
+        place_pieces(t, p, cmap, road, cl, count);
+    SDL_free(cmap);
+    SDL_free(corner);
+    SDL_free(road);
+    SDL_free(cl);
+    return tile;
+}
+
 /* The cells' tiles (CLand FUN_0892783c, the blended build used when block 0 byte
  * 0x1F is 0). For each cell, its four corners' layers (3 and up count as 0) and the
  * last variant seen for each: pass 0 gets layer 0's tile when a corner has it; then
@@ -760,6 +1565,17 @@ static void build_passes(Terrain *t)
     t->corner_alpha = SDL_calloc((size_t)(cx * cz), sizeof *t->corner_alpha);
     if (!t->pass || !t->corner_alpha)
         return;
+    if (t->built) {
+        /* FUN_08926f54, the built maps' land: cell (x, z) of the field gets the tile
+         * of grid cell (off_x + x, off_z + z), one pass, no rotation. */
+        for (int z = 0; z < cz; z++)
+            for (int x = 0; x < cx; x++) {
+                int8_t *ps = t->pass[z * cx + x];
+                ps[0] = (int8_t)t->tile[(t->off_z + z) * n + t->off_x + x];
+                ps[1] = ps[2] = -1;
+            }
+        return;
+    }
     static const int k_corner[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
     for (int z = 0; z < cz; z++)
         for (int x = 0; x < cx; x++) {
@@ -784,9 +1600,9 @@ static void build_passes(Terrain *t)
             for (int L = 1; L < 3 && seen < 4; L++) {
                 if (count[L]) {
                     if (count[L] == 4) {
-                        ps[0] = (int8_t)(L * 5 + var[L]);
+                        ps[0] = (int8_t)(L << 4 | var[L]);
                     } else {
-                        ps[L] = (int8_t)(L * 5 + var[L]);
+                        ps[L] = (int8_t)(L << 4 | var[L]);
                         if (seen == 0)
                             ps[0] = 0;
                     }
@@ -885,10 +1701,10 @@ Terrain *terrain_load(int map)
     SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
     t->tex = picture_load(path);
     if (t->tile && t->cell_verts) {
-        static const char k_layer[3] = {'a', 'b', 'c'};
-        for (int L = 0; L < 3; L++)
-            for (int v = 0; v < 5; v++) {
-                SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_%c%02d.gim", map, map, k_layer[L], v);
+        /* Blended maps use sets a-c with 5 variants; built maps a-d, a and d with 12. */
+        for (int L = 0; L < (t->built ? 4 : 3); L++)
+            for (int v = 0; v < (t->built && (L == 0 || L == 3) ? 12 : 5); v++) {
+                SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_%c%02d.gim", map, map, 'a' + L, v);
                 t->tiles[L][v] = picture_load(path);
             }
         SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
@@ -932,8 +1748,8 @@ void terrain_free(Terrain *t)
         return;
     if (t->tex)
         picture_release(t->tex);
-    for (int L = 0; L < 3; L++)
-        for (int v = 0; v < 5; v++)
+    for (int L = 0; L < 4; L++)
+        for (int v = 0; v < 12; v++)
             if (t->tiles[L][v])
                 picture_release(t->tiles[L][v]);
     if (t->cell_verts)
@@ -994,9 +1810,9 @@ static void draw_tiled(const Terrain *t)
             int tile = t->pass[c][pass];
             if (tile < 0)
                 continue;
-            const Picture *pic = t->tiles[tile / 5][tile % 5];
+            const Picture *pic = (tile & 15) < 12 ? t->tiles[(tile >> 4) & 3][tile & 15] : NULL;
             if (!pic)
-                pic = t->tiles[tile / 5][0] ? t->tiles[tile / 5][0] : t->tex;
+                pic = t->tiles[(tile >> 4) & 3][0] ? t->tiles[(tile >> 4) & 3][0] : t->tex;
             if (!pic)
                 continue;
             if (pic != bound) {

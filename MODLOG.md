@@ -2,6 +2,132 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Built maps' pieces: buildings, tanks and crates
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Built maps (Mass Driver, Waste Disposal Site and the others painted by the
+    built-map painter) now get the game's pieces: the generator's step 1 (edges,
+    roadsides and diagonal lines of each flat area) and step 2 (8 x 8 patterns), on a
+    grid of half-cell squares, drawn with the map's `buildNN.gmo` models and shown as
+    yellow boxes on the radar like the desert's rocks.
+  - The shadow map's random numbers are now drawn on built maps too, before the
+    pieces, as the game's generator does.
+- **Why:** the owner's Mass Driver and Waste Disposal shots have towers, tanks and
+  crates that the port didn't show.
+- **Real or guess or not tested:**
+  - the generator: real (`FUN_08aa77f8` and its placers, read in the export, the
+    sort comparators in the machine code; all tables read from the EBOOT).
+  - where the pieces land: not checked against PPSSPP (needs the heights and the
+    whole random sequence to match). Checked in the cloud: towers on Mass Driver,
+    crates on Waste Disposal. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R "built_"` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' pieces"), `docs/DESIGN.md`.
+- **Known gaps:** the pieces don't block movement or shots; map number aliases
+  (12, 13, 17, 23) for the build models aren't applied.
+
+## 2026-12-05: Built maps' floor: clusters, roads and slope tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Maps whose parameter file marks them as built (block 0 byte 0x1F = 1: Mass
+    Driver, Waste Disposal Site, the Special Research Area, Beginning Training and
+    others) get the game's floor painter instead of one tile everywhere: flat areas
+    found as clusters, roads out from the three biggest, slope and ramp tiles from
+    each cell's corner heights, plain floor tiles from the `b` and `c` sets.
+  - Their land draws one whole tile per cell from sets a-d (up to 12 variants).
+  - The port's copy of the game's qsort now sorts multi-int elements too (the
+    cluster list sorts (label, count) pairs); plain int sorts are unchanged (the
+    desert tests still give the same numbers).
+- **Why:** the owner's Mass Driver and Waste Disposal shots showed the port's floor as
+  one repeated tile, where PPSSPP has roads, panels and slope edges.
+- **Real or guess or not tested:**
+  - the clustering, corner codes, roads and tile choice: real (`FUN_08aa5240`,
+    `FUN_08aa6ee0` and helpers, read in the export, the unclear parts checked in the
+    machine code). The tile tables are read from the painter's code at run time.
+  - where the roads fall: depends on the heights, which aren't checked against the
+    game yet. Checked in the cloud: Mass Driver and Waste Disposal show road and
+    panel tiles like PPSSPP's. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R built_tiles` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' floor"), `docs/DESIGN.md` (plan
+  steps 1-3 done).
+- **Known gaps:** the built maps' pieces (buildings, tanks, crates) aren't ported yet.
+
+## 2026-12-05: Battle camera pulled back 5 units, the game's RC view, texture mipmaps
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Every battle view is pulled back 5 units along its line of sight, as the game's
+    camera update does (the near distance taken off the view matrix). Your OKE is
+    about a quarter smaller on screen.
+  - A battle where you drive an OKE (button chips) uses the game's RC view instead
+    of the port's old chase view: behind the OKE at its body's distance, easing at
+    12 a second, turning to pitch at a target in front. The Change Camera View chip
+    now turns and zooms it (views 0-4).
+  - Textures use their mipmap levels: the GE reads every level and picks one per
+    pixel by the texel step; `picture_bind` binds all of a GIM file's levels. The
+    battle's 3D draws use the frame's filter (7, 1) instead of the port's (1, 1).
+- **Why:** the owner's Plains, Wasteland and Mass Driver shots (same body, Moonlight)
+  showed the port's OKE too big next to PPSSPP, and Mass Driver's walls and floor
+  speckled.
+- **Real or guess or not tested:**
+  - the 5-unit pull-back: real (`FUN_0886d5f4`'s tail, `FUN_08b086e4` = near).
+  - RC view: real (`FUN_0886fbf4`, `FUN_0886ffe8`, `FUN_0886a4b8`, read in the export
+    and the machine code), except a 10° tilt kept as a stand-in: by the code the view
+    is level, PPSSPP shows it about 9° down. Views 5 and 6 aren't ported.
+  - mipmaps: the game binds every level (`FUN_08b581c4`) and its frame state is
+    filter 7 / 1 (real); the GE's level of detail rounding is a guess.
+  - checked in the cloud with a forced driven OKE: Plains and Mass Driver, smoother
+    walls and floor far away. Not tested on Windows; Moonlight itself not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then the same
+  Plains / Mass Driver battles with Moonlight. `ctest -R "battle_camera|gu"`.
+- **Docs updated:** `docs/battle.md` ("Battle camera modes", Change Camera View),
+  `docs/graphics.md` (mipmaps).
+- **Known gaps:** the RC view's tilt (above); the battle runs about 5 % slower in the
+  cloud with per-pixel mipmap levels.
+
+## 2026-12-05: Battle maps: the game's 30° camera, sky and distant hills at 3/4 size, planet glow
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - The battle camera's field of view is 30° (was 55°), with near 5 and far 10000
+    (was 1 and 4000). Everything past the player's OKE is about twice as big on
+    screen: trees, rocks, pillars, the enemy, the distant hills.
+  - The sky and the distant landscape are drawn at 0.75 scale at the world's origin,
+    as the game sets them up; the sky used to follow the camera at full size.
+  - GMO materials with a blend function (chunk 0x8094) are drawn with it, so the
+    Frozen Planet's planet is an additive glow instead of a picture in a black box.
+- **Why:** the owner's Plains, Wasteland, Special Research Area and Frozen Planet
+  shots (port next to PPSSPP) all showed the port zoomed out: small scenery, low
+  hills, small enemy, sky where PPSSPP shows hillside.
+- **Real or guess or not tested:**
+  - 30°, 5, 10000: real (CCameraPerspective's constructor `FUN_08b08708` and the
+    battle set-up's calls; nothing in the battle changes the field of view).
+  - sky and distant at 0.75 scale, fixed at the origin: real (constructors
+    `FUN_088a009c`, `FUN_088c35b8`; their updates read in the machine code).
+  - the blend factor numbering and the depth-write state: guess (only one value, 0 /
+    6 / 1, is on the disc, and additive fits a glow). The planet was not seen in a
+    cloud shot (the 30° camera rarely looks that high): not tested.
+  - checked in the cloud: Plains (map 00) now shows the green hillside behind the
+    field, Wasteland (map 01) the orange haze with large pillars, Frozen Planet (map
+    03) white and hazed, Desert (map 06) higher hills. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Free
+  Battle on Plains, Wasteland, Frozen Planet and Special Research Area. `ctest -R
+  "battle_camera|frozen_fog"`.
+- **Docs updated:** `docs/battle.md` (camera notes, "Stadium and distant scenery",
+  "Fog", "GMO notes").
+- **Known gaps:** the Special Research Area and the other maps whose parameter byte
+  0x1F is 1 (02, 04, 05, 08-15, 21, 24) still lack the game's pieces (containers,
+  buildings, towers: `FUN_08aa77f8`) and floor painter (`FUN_08aa6ee0`). Scenery
+  positions on Plains differ from PPSSPP (random number drift, as on the desert).
+  Fog on Frozen Planet looks lighter than PPSSPP's (not chased).
+
 ## 2026-12-05: Select Map lists only the maps the save has
 
 - **Date:** 2026-12-05

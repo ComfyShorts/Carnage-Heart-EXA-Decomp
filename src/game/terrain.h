@@ -39,8 +39,11 @@ typedef struct TerrainFog {
 } TerrainFog;
 const TerrainFog *terrain_fog(const Terrain *t);
 
-/* The generator's scenery: model 0..2 (land/mapNN/mapNN_nature0M.gmo), at (x, z) on
- * the ground, turned 2 pi - turn x pi / 8 about the vertical. */
+/* The generator's scenery: model 0..2 (land/mapNN/mapNN_nature0M.gmo) or, on built
+ * maps, TERRAIN_BUILD_MODEL + 0..6 (mapNN_build0M.gmo), at (x, z) on the ground,
+ * turned 2 pi - turn x pi / 8 about the vertical. */
+#define TERRAIN_BUILD_MODEL 3
+#define TERRAIN_MODELS 10
 typedef struct TerrainProp {
     float x, z;
     uint8_t model, turn;

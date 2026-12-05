@@ -197,6 +197,7 @@ void battle_camera_reset(BattleCamera *c, uint32_t seed)
     c->eye[2] = 50.0f;
     c->dist = 50.0f;
     c->subject = c->partner = -1;
+    c->rc_view = -1;
 }
 
 /* ---- Tracking ---- */
@@ -896,6 +897,120 @@ static void active_update(BattleCamera *c, const BattleCamWorld *w, float dt)
         c->shot_left = 1.0f;
     }
     c->shot_left = fmaxf(0.0f, c->shot_left - dt);
+}
+
+/* ---- RC: the view while the player drives an OKE ---- */
+
+/* A tilt the game's code doesn't show: InitViewRC sets the pitch from the body's row
+ * (+4, 0 for every body) and FUN_0886ffe8 adds only the turn to the target, so by the
+ * code the view is level, but PPSSPP shows the RC view about 9 degrees down. Until
+ * that's found, the port keeps the 10 degrees its old chase view used. A stand-in,
+ * not the game's. */
+#define RC_TILT_STANDIN (-10.0f * DEG)
+
+/* InitViewRC (FUN_0886fbf4): behind the driven OKE at its body's height, pitch and
+ * distance (0x08c79118 +0, +4, +8), snapped there. */
+static void rc_start(BattleCamera *c, const BattleCamWorld *w)
+{
+    c->subject = w->watch;
+    c->partner = -1;
+    const BattleCamOke *o = oke(w, c->subject);
+    memset(c->rot, 0, sizeof c->rot);
+    memset(c->goal_rot, 0, sizeof c->goal_rot);
+    memset(c->base, 0, sizeof c->base);
+    memset(c->smooth, 0, sizeof c->smooth);
+    memset(c->aim, 0, sizeof c->aim);
+    if (!o)
+        return;
+    c->height = o->look;
+    c->base[0] = o->pitch + RC_TILT_STANDIN;
+    c->goal_dist = o->dist;
+    c->goal_rot[0] = wrap(c->base[0]);
+    c->goal_rot[1] = wrap(yaw_behind(o) + c->base[1]);
+    c->goal_rot[2] = c->base[2];
+    memcpy(c->goal_at, o->pos, sizeof c->goal_at);
+    c->dist = c->goal_dist;
+    c->goal_at[1] += c->height;
+    memcpy(c->at, c->goal_at, sizeof c->at);
+    memcpy(c->rot, c->goal_rot, sizeof c->rot);
+    memcpy(c->smooth, c->goal_rot, sizeof c->smooth);
+}
+
+void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, int zoom)
+{
+    if (view < 0 || view > 6 || zoom < 0 || zoom > 2 || !c->rc_ready)
+        return;
+    if (view == c->rc_view && zoom == c->rc_zoom)
+        return;
+    if (view == 6)
+        return; /* FUN_0886bf94's view isn't ported */
+    if (!(c->rc_view < 5 && c->rc_view == view))
+        rc_start(c, w);
+    const BattleCamOke *o = oke(w, w->watch);
+    c->base[1] = w->rc_turn[view] * DEG;
+    if (view == 4)
+        c->base[0] = -HALF_PI; /* from above */
+    c->goal_dist = zoom == 2 ? (o ? o->dist : c->goal_dist) : w->rc_dist[zoom];
+    c->rc_view = view == 1 && zoom == 2 ? -1 : view;
+    c->rc_zoom = zoom;
+}
+
+/* FUN_0886ffe8, its plain chase (views -1 to 4): the look-at point and the orbit ease
+ * behind the OKE at 12 a second; the view also turns, at 3.6 a second, to pitch at
+ * its target when the target is in front (the turn is held to 60 degrees). */
+void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
+{
+    if (!c->rc_ready) {
+        rc_start(c, w);
+        c->rc_ready = true;
+    }
+    const BattleCamOke *o = oke(w, c->subject);
+    if (!o)
+        return;
+    c->partner = o->target >= 0 && oke(w, o->target) ? o->target : -1;
+    float k = dt * 12.0f;
+    memcpy(c->goal_at, o->pos, sizeof c->goal_at);
+    c->goal_at[1] += c->height;
+    c->goal_rot[0] = wrap(c->base[0]);
+    c->goal_rot[1] = wrap(yaw_behind(o) + c->base[1]);
+    c->goal_rot[2] = c->base[2];
+    lerp(c->at, c->goal_at, k);
+    ease_angles(c->smooth, c->goal_rot, k);
+    c->dist = c->goal_dist + (c->dist - c->goal_dist) * k;
+    orbit(c->at, c->smooth, c->dist, c->eye);
+    float want[3] = {0.0f, 0.0f, 0.0f};
+    const BattleCamOke *t = oke(w, c->partner);
+    if (t && (c->rc_view == -1 || c->rc_view == 1 || c->rc_view == 5)) {
+        float d[3];
+        sub(t->pos, o->pos, d);
+        if (o->fwd[0] * d[0] + o->fwd[1] * d[1] + o->fwd[2] * d[2] > 0.0f) {
+            float v[3];
+            sub(c->eye, t->pos, v);
+            want[0] = clampf(wrap(pitch_of(v)), -60.0f * DEG, 60.0f * DEG);
+        }
+    }
+    float d[3] = {wrap(want[0] - c->aim[0]), wrap(want[1] - c->aim[1]), want[2] - c->aim[2]};
+    for (int i = 0; i < 3; i++) {
+        c->aim[i] += d[i] * dt * 3.6f;
+        c->goal_rot[i] += c->aim[i];
+    }
+    ease_angles(c->rot, c->goal_rot, k);
+    float push = ground_push(w, c->eye, c->rot);
+    if (push > 0.0f)
+        c->eye[1] += push;
+}
+
+void battle_camera_pull_back(float eye[3], float at[3], float near)
+{
+    float f[3];
+    sub(at, eye, f);
+    float n = len(f);
+    if (n < 1e-6f)
+        return;
+    for (int i = 0; i < 3; i++) {
+        eye[i] -= f[i] / n * near;
+        at[i] -= f[i] / n * near;
+    }
 }
 
 /* ---- the mode ---- */

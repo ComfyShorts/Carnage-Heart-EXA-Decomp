@@ -199,7 +199,7 @@ without hit boxes keep the old circles.
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
 | Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
 | Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights), and the knock-down ragdoll's contact branch (state 2) isn't ported |
-| Camera fields, 12/s easing | **Real**. The menu's camera modes are ported now (see "Battle camera modes"); the 10° elevation is left only in the chase view for a battle with a manual OKE |
+| Camera fields, 12/s easing | **Real**. The menu's camera modes and the RC view are ported (see "Battle camera modes"); a 10° tilt is left in the RC view as a stand-in |
 
 `chexa-battle-test --melee`, `--turn` and `--contact` test the three (CTest
 `battle_melee`, `battle_turn`, `battle_contact`):
@@ -637,8 +637,11 @@ one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out
 (`scene + 0xd4800`) gets mode b2 (0-6) with b3 (0-2; 2 takes a distance by the body,
 table `0x08c79120`), or for b2 7 the next mode ((current + 1) mod 7, `FUN_0886a42c`).
 The game ignores it unless the camera follows this OKE. The port keeps the last request
-in `Battle.camera_*`. These are the RC view's modes (used when you drive an OKE), which
-aren't ported, so nothing changes on screen.
+in `Battle.camera_*`, and battle.c hands it to the RC view (used when you drive an OKE)
+when the driven OKE made it: views 0-4 turn the orbit (0x08c7937c: 180, 0, 90, 270
+degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or the
+body's). View 1 with zoom 2 is the plain chase again. Views 5 and 6 (`FUN_0883fb3c`,
+`FUN_0886c178`) aren't ported and keep the chase.
 
 **Set Flying Altitude (0x2C), not done.** Its slot (+0x98) points at a function Ghidra
 didn't define, so its code isn't in the export. Flying bodies aren't simulated either.
@@ -662,13 +665,13 @@ low camera behind Agrios in a stadium.
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
-| Change Camera View | State only | `FUN_08847dbc`: the request is kept in `Battle.camera_*`; the camera's other modes aren't ported (see "The target judges and the other late chips") |
+| Change Camera View | **Real** (views 0-4) | `FUN_08847dbc` / `FUN_0886a4b8`: turns and zooms the RC view; views 5 and 6 aren't ported (see "The target judges and the other late chips") |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
-| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
-| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu (see "Battle camera modes"). A battle where you drive an OKE keeps the old chase view (the RC view isn't ported) |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
+| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu, and the RC view when you drive an OKE (see "Battle camera modes") |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
 | Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
@@ -718,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in (tiles partly real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"); the others still use one tile (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -811,6 +814,14 @@ offset, a data offset and a name; data chunks (0x8000 and up) hold values after 
 - `0x8061` mesh material, `0x8066` draw: arrays index (local to the part), primitive,
   vertices per strip, strip count, u16 indices.
 - `0x8082` diffuse colour, `0x8091` texture → image file, `0x8013` GIM bytes.
+- `0x8094` (in a texture layer) blend function: op, source, destination. The only one
+  on the disc is 0 / 6 / 1, read as add, source alpha, one (an additive glow: the
+  Frozen Planet sky's planet, OKE glow parts). The factor numbering is a **guess**
+  (OpenGL's order); before it was read the planet showed in a black box.
+- `0x8081` (in a material) render state: state, value. Seen: 3 / 0 (most OKE parts;
+  **guess** culling off, not acted on), 0 / 0 (**guess** lighting off, not acted on) and
+  5 / 0, which comes only with the blends above and is read as depth writes off
+  (**guess**).
 
 OKE bodies (`battle/TYPE/part.gmo`) have no bones: each part is centred on its own
 pivot, and there are two of each (`part-X` and the wrecked `part-X_b`). `PARTS2` in
@@ -853,7 +864,7 @@ height map dumped from a running game or emulator.
 
 Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
 `+0x34`). For maps whose block 0 byte 0x1F is 0 the painter is `FUN_08aa69d0`
-(maps with 1 use `FUN_08aa6ee0`, **not ported**: they keep the single `a00` tile):
+(maps with 1 use `FUN_08aa6ee0`, see "Built maps' floor" below):
 
 - Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
   `FUN_0891eb80` for other values is **not ported**; no map checked uses it).
@@ -877,6 +888,90 @@ tile; the port draws them cell by cell.
 Desert (map 06): mean 74, low 30, high 155, bands 52 / 83 (test `desert_tiles`).
 **Not checked** against the game: the heights themselves aren't verified, so where
 the sand, gravel and rock fall may differ from PPSSPP.
+
+### Built maps' floor
+
+Maps whose block 0 byte 0x1F is 1 (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste
+Disposal Site, the Special Research Area and others) are painted by `FUN_08aa6ee0`
+after the clusters (`FUN_08aa5240`):
+
+- **Clusters** (`FUN_08921cd0`, or `FUN_08921f8c` when block 0 byte 0x1E keeps an
+  edge map: edge cells lose their label). `FUN_0892422c` labels the n x n height grid:
+  seeds on rings out from the middle ((cx + i qx, cy + (r - i) qy), the quadrant signs
+  at `0x08bf7540`); an unlabelled seed takes the label of its one neighbour in the
+  matching direction (`0x08bf7520`) when the heights are equal, else a new one; each
+  seed floods ring by ring to unlabelled cells of its height touching its label.
+  `FUN_0892189c` joins touching labels of equal height, then keeps a label only on
+  cells whose right, lower and lower-right neighbours share it. The labels are sorted
+  by cell count, largest first, with the game's qsort (comparator `0x08921a80`), and
+  up to 256 kept: centre (`FUN_08921ab4`: the mean cell, or the first of the cluster
+  on rings around it), count, height, and the cluster map gets the index (0xFF
+  elsewhere).
+- **Corner codes** (`FUN_0891f7c8` -> `FUN_08922284`): every cell's shape from its
+  four corner heights, 0 (flat) to 54.
+- **Roads** (`FUN_0891f8e0` -> `FUN_089226fc`): from the centres of the three biggest
+  clusters, straight out in the four directions of `0x08bf7480` while the next cell
+  stays inside the grid's outer ring and both cells either have a road already or let
+  one pass (`FUN_08922678`: flat, or a ramp along that direction, codes 9-12). Each
+  cell gets a bit per direction. A vertical road ends on the field's top and bottom
+  rows, a horizontal one on its left and right columns.
+- **Tiles**, every grid cell in order: a road's tile (by its 4 bits), else a slope's
+  (by corner code), else `b` on odd clusters (and outside any) or `c` on even ones,
+  variant random % 3. The two tables are filled by `FUN_08925538(set, variant)` calls
+  with immediate values; the port reads those from the painter's machine code in the
+  EBOOT at run time (each `jal` with the last `ori $a0` before it and the `ori $a1` in
+  its delay slot) instead of copying them. Files `mapNN_{a,b,c,d}NN.gim`, a and d with
+  12 variants, b and c with 5.
+- **Land** (`FUN_08926f54`): field cell (x, z) shows the tile of grid cell (off_x + x,
+  off_z + z), whole, not turned, no blending.
+
+Real: all of the above, read in the export and checked in the machine code where the
+export was unclear (the labelling's single-neighbour test, the comparator, byte loads).
+Mass Driver: 4 clusters (biggest 192 cells), 149 road cells (test `built_tiles`).
+**Not checked** against the game: the heights themselves (see above), so the roads
+may fall elsewhere than on PPSSPP. The pieces are under "Built maps' pieces".
+
+### Built maps' pieces
+
+After the painter and the shadow map's random numbers (`FUN_08aa5014`, as for the
+rocks), `FUN_08aa77f8` fills a grid of (cells x 2) squares (2 per cell a side) with
+piece bytes ((model % 7) + 1) << 4 | turn (`FUN_08aacf40`). Block 9 (file 0xE0)
+bytes 2 and 3 are how many squares step 1 and step 2 place (Mass Driver 5 and 20).
+
+- The cluster list is sorted three times with the game's qsort: by size, by height
+  (largest first), then by distance from grid cell (16, 16) (nearest first);
+  clusters with no cells go last (`LAB_08aa5670`, `560c`, `56c8`).
+- **Step 1**, once (`0x08c8b6b0` = 1): each cluster in that order gets up to
+  round(log2(size)) squares from one placer picked by random % 5, with model random
+  & 1 == 0 (build00 or build01):
+  - 0-1 `FUN_08aa8304`, 2-3 `FUN_08aa5b88`: rings growing round the cluster's
+    centre (quadrants `0x08c386ac` / `0x08c384fc`); a road-free cell of the cluster
+    takes a bit per neighbour (`FUN_0891f9b8`, directions `0x08bf714c`) in another
+    cluster (8304) or on a road (5b88); the bit mask picks the cell's four squares
+    (`0x08c38294`, turn bytes `0x08c3828c`), each with the mask's chance in percent
+    (`0x08c38394`, `FUN_08aa5974`).
+  - 4 `FUN_08aa5ea4`: two lines from the centre along two of the diagonals 1, 3, 5,
+    7 (shuffled with the random comparator; directions `0x08c3851c`), squares from
+    `0x08c383dc` by direction and whether it is the line's first cell, chance
+    `0x08c384dc` (`FUN_08aa5a78`).
+  - `FUN_08aa5858` puts a cell's squares (offsets `0x08c3826c`) where the grid is free.
+- **Step 2**, clusters re-sorted by height, rounds 1..8 (`0x08c8b6b4`): each cluster
+  gets one of the 21 8 x 8 patterns at `0x08c37d2c` (random % 21, a turn (random & 7)
+  x 2), `FUN_08aa7d00`: mirrored by a random quarter, maybe transposed, shifted by
+  ((random & 7) + 8 x spread - 8) / 2 squares each way (spread = round(log2(round))
+  + 1, random signs); a square of the cluster off the roads and free takes the
+  pattern's model when it is 0 or more.
+- **Placement** (`FUN_08aadaec`): each square's piece at its middle on the ground,
+  model `mapNN_build0M.gmo` ((byte >> 4) - 1) % 7, turned like the rocks; its
+  `_n.bbx` boxes show on the radar the same way. A build model the map lacks is
+  skipped (`FUN_08aab1fc` refuses 6 on maps 9, 14 and 24, 5 and 6 on map 21).
+
+Real: all of the above (export, machine code for the comparators, tables read from
+the EBOOT). Mass Driver: 25 pieces (test `built_pieces`), Waste Disposal 30.
+**Not checked** against the game: where they land, which needs the heights and the
+whole random sequence to match PPSSPP. **Not ported**: the pieces as obstacles,
+their `_d.bbx` boxes, the map number aliases of `FUN_08aab1fc` (12 -> 2, 13 -> 9,
+17 and 23 -> 16), and `piece_s/m/l.gmo`, which the generator doesn't place.
 
 ### Scenery (rocks)
 
@@ -909,8 +1004,8 @@ Real: all of the above. **Not checked**: that the port's 20 desert pieces land w
 the game's do (it depends on the random sequence matching through the whole
 generator, which no test compares with the game yet; test `desert_scenery` pins the
 count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
-Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20, and the other
-painter's maps (byte 0x1F = 1), which place `piece_s/m/l` instead (`FUN_08aa77f8`).
+Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20. Built maps (byte 0x1F = 1) place their own
+pieces instead (see "Built maps' pieces").
 
 ### Fog
 
@@ -920,8 +1015,11 @@ far (the desert: on, 0xFF9A5AB4 pink, 100 to 2500). CBattleScene's set-up
 each frame and the land's draw (`FUN_08927090`) turns GU_FOG on when the stage has
 it; effects that turn fog off put it back on after (`FUN_08a9d854`), so it stays on
 for the rest of the 3D scene. The port turns it on for the distant models, the land,
-the scenery, the OKEs, shots and effects, and off for the sky and the HUD. Whether the
-game's sky is fogged isn't read (**guess**: not). The overhead camera's fog
+the scenery, the OKEs, shots and effects, and off for the sky and the HUD. The sky's fog is
+off in the game too: its loader `FUN_088a0490` sets the model's property 2 (fog) to 0,
+while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below 0
+(Frozen Planet, map 03: -1000 to 2500, colour 0xDCDCD2; Wasteland, map 01: -800 to
+2500) means part fog even next to the camera, so the OKEs are hazed there too. The overhead camera's fog
 (`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
 ported.
 
@@ -1141,20 +1239,44 @@ can still be moved. Tracking's zoom, height and angles and Manual's position car
 to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
 `DAT_08c7936c`).
 
+**The RC view (an OKE you drive).** While an OKE has the pad (the battle set-up
+`FUN_0885f7a0` sets the camera's flag +0x68), `FUN_0886d5f4` runs the RC view instead of
+the menu's mode: InitViewRC (`FUN_0886fbf4`) once, then `FUN_0886ffe8` each update. It
+looks at bone 0 plus the body's look height (0x08c79118 +0), from the body's distance
+(+8), behind the OKE (its negated facing). The look-at point, the orbit angles and the
+distance ease at 12 a second. When the OKE's target is in front of it (`FUN_0887e610`,
+within ±90°), the view also turns, at 3.6 a second, to pitch at the target's body
+(held to ±60°); the eye stays on the orbit. The near-plane ground test lifts the eye.
+Port: `battle_camera_rc_update`.
+
+**Every view is pulled back by the near distance.** The tail of `FUN_0886d5f4` takes
+the camera's near distance (5, `FUN_08b086e4`) off the view matrix's z translation for
+every mode, which moves the eye 5 units back along its line of sight. The port skipped
+this until 2026-12-05, so your OKE looked about a third bigger than in PPSSPP (Moonlight
+filled 54 % of the width in the port, 41 % in PPSSPP). Port:
+`battle_camera_pull_back`.
+
 **Guesses and left out:**
-- A battle where you drive an OKE uses the game's RC view (`FUN_0886fbf4` /
-  `FUN_0886ffe8`) and the Change Camera View chip's modes. Neither is ported; the port
-  keeps its old chase view there.
+- The RC view's tilt: by the code it is level (the body table's pitch, +4, is 0 for
+  every body, and only the turn to the target is added), but PPSSPP shows it about 9°
+  down. The port keeps a 10° tilt (`RC_TILT_STANDIN`) until the reason is found. A
+  **stand-in**.
+- The RC view's views 5 and 6 (`FUN_0883fb3c`, `FUN_0886c178`) and the RC view's
+  3-second switch-off when no OKE is driven any more aren't ported.
 - "In action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions 0x57-0x60) is
   taken from the port's state: firing, attacking or flinching.
 - The fly-by's lift over a hill between the eye and the OKE (`FUN_08860f50`,
   `FUN_0886d118`) samples the ground along the line instead.
-- The field of view and near plane are the port's (55°, 1).
+- The field of view, near and far planes are the game's: CBattleScene's two
+  CCameraPerspective cameras (`+0x6260`, `+0x63b0`) keep the class's own 30° field of
+  view (`0x3f05f92d` radians, `FUN_08b08708`; nothing in the battle sets another) and
+  get near 5, far 10000 (`FUN_08b086dc` / `FUN_08b086ec`). The port used 55° and 1 / 4000
+  until 2026-12-05, which made every map look zoomed out next to PPSSPP.
 - The game scales its button steps by dt × 30 in place each update, which only holds at
   its 30 updates a second; the port scales a copy, the same at 30 a second.
 - The replay camera isn't ported (no replays).
 
-**Checked:** `chexa-battle-camera-test` (31 checks, no disc). Cloud screenshots of Story
+**Checked:** `chexa-battle-camera-test` (36 checks, no disc). Cloud screenshots of Story
 mission 39: the countdown overview, Active cuts (overview, behind, fly-by, orbit),
 Tracking zoomed out and orbited, Manual flown forward and turned. In that mission the
 player's OKE (body 31, a low wide body) sits low in the Tracking view: its look point

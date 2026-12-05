@@ -1,6 +1,6 @@
 /* Checks the GE software renderer through the libgu replacement: clears, flat and
  * textured sprites, a Gouraud triangle, a CLUT texture, alpha blending, the depth
- * test, and a transformed (3D) triangle. Pixels are read back from video memory.
+ * test, a transformed (3D) triangle, and mipmap levels picked by texel step. Pixels are read back from video memory.
  *   chexa-gu-test [--png FILE]   also saves the result as a PNG */
 #include <stdio.h>
 #include <string.h>
@@ -200,6 +200,48 @@ int main(int argc, char **argv)
               copy[0] == 0 && copy[3 * 8 + 1] == 0,
           "sceGuCopyImage copies the frame buffer's pixels into RAM (got %08X %08X %08X %08X)", copy[9], copy[11], copy[18],
           copy[20]);
+
+    /* Mipmaps: level 0 (16 x 16) red, level 1 (8 x 8) green, linear between levels when
+     * shrinking (filter 7). Two triangles squeezing 16 texels into 4 pixels (a step of
+     * 4, level 2, held to the last level) show green; stretching them over 32 pixels
+     * (a step of 0.5) shows level 0's red. Level 0 alone (no level count) stays red. */
+    static _Alignas(16) uint32_t lv0[16 * 16], lv1[8 * 8];
+    for (int i = 0; i < 16 * 16; i++)
+        lv0[i] = 0xFF0000FF;
+    for (int i = 0; i < 8 * 8; i++)
+        lv1[i] = 0xFF00FF00;
+    sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 1, 0, 0);
+    sceGuTexImage(0, 16, 16, 16, lv0);
+    sceGuTexImage(1, 8, 8, 8, lv1);
+    sceGuTexFilter(7, 1);
+    sceGuTexFunc(3, 1);
+    TexVtx *mq = sceGuGetMemory(12 * sizeof *mq);
+    int qx[2] = {400, 410}, qs[2] = {4, 32};
+    for (int k = 0; k < 2; k++) {
+        int x0 = qx[k], y0 = 200, x1 = qx[k] + qs[k], y1 = 200 + qs[k];
+        TexVtx *o = mq + 6 * k;
+        o[0] = (TexVtx){0, 0, 0xFFFFFFFF, (int16_t)x0, (int16_t)y0, 0};
+        o[1] = (TexVtx){16, 0, 0xFFFFFFFF, (int16_t)x1, (int16_t)y0, 0};
+        o[2] = (TexVtx){0, 16, 0xFFFFFFFF, (int16_t)x0, (int16_t)y1, 0};
+        o[3] = (TexVtx){16, 0, 0xFFFFFFFF, (int16_t)x1, (int16_t)y0, 0};
+        o[4] = (TexVtx){16, 16, 0xFFFFFFFF, (int16_t)x1, (int16_t)y1, 0};
+        o[5] = (TexVtx){0, 16, 0xFFFFFFFF, (int16_t)x0, (int16_t)y1, 0};
+    }
+    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 12, NULL, mq);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    TexVtx *one = sceGuGetMemory(6 * sizeof *one);
+    memcpy(one, mq, 6 * sizeof *one);
+    for (int i = 0; i < 6; i++)
+        one[i].y = (int16_t)(one[i].y + 40);
+    sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 6, NULL, one);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    CHECK(px(401, 201) == 0x00FF00, "mipmap: 4 texels a pixel use the smaller level (got %08X)", px(401, 201));
+    CHECK(px(420, 210) == 0x0000FF, "mipmap: stretched, level 0 (got %08X)", px(420, 210));
+    CHECK(px(401, 241) == 0x0000FF, "mipmap: no level count, level 0 only (got %08X)", px(401, 241));
 
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];

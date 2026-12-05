@@ -436,8 +436,24 @@ static void texfunc_cmd(void)
     emit(0xC9, (uint32_t)(g.tfx | g.tcc << 8 | g.frag2x << 16));
 }
 
+/* What sceGuGetStatus reports, and the depth mask, as last set. */
+static bool g_state_on[GU_STATE_COUNT];
+static int g_depth_mask;
+
+int sceGuGetStatus(int state)
+{
+    return state >= 0 && state < GU_STATE_COUNT && g_state_on[state];
+}
+
+int gu_depth_mask(void)
+{
+    return g_depth_mask;
+}
+
 static void set_state(int state, bool on)
 {
+    if (state >= 0 && state < GU_STATE_COUNT)
+        g_state_on[state] = on;
     static const uint8_t cmds[GU_STATE_COUNT] = {
         0x22, 0x23, 0, 0x24, 0x21, 0x1D, 0x20, 0x1F, 0x1C, 0x1E, 0x17, 0x18, 0x19,
         0x1A, 0x1B, 0x25, 0x26, 0x27, 0x28, 0x51, 0x38, 0,
@@ -540,6 +556,7 @@ void sceGuDepthFunc(int func)
 void sceGuDepthMask(int mask)
 {
     trace("sceGuDepthMask(%d)", mask);
+    g_depth_mask = mask;
     emit(0xE7, (uint32_t)mask);
 }
 

@@ -53,6 +53,9 @@ typedef struct Material {
     uint32_t diffuse; /* ABGR */
     int file;         /* image index, or -1 */
     bool hidden;      /* gmo_set_material_hidden */
+    bool blend;       /* a layer's 0x8094 blend function */
+    int blend_op, blend_src, blend_dst;
+    bool no_depth_write; /* 0x8081 render state 5 (depth write) set to 0 */
 } Material;
 
 struct Gmo {
@@ -138,7 +141,7 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
         return;
     }
     case 8: { /* material */
-        Material m = {0xFFFFFFFF, -1, false};
+        Material m = {.diffuse = 0xFFFFFFFF, .file = -1};
         PUSH(g->materials, g->n_materials, m);
         c->cur_material = g->n_materials - 1;
         break;
@@ -226,6 +229,20 @@ static void value(Ctx *c, int type, const uint8_t *v, uint32_t len, int parent_t
             g->materials[c->cur_material].diffuse = (uint32_t)to8(rdf(v + 12)) << 24 |
                                                     (uint32_t)to8(rdf(v + 8)) << 16 |
                                                     (uint32_t)to8(rdf(v + 4)) << 8 | to8(rdf(v));
+        break;
+    case 0x8081: /* material: render state (state, value); 5 is the depth write (assumed:
+                  * it comes only with the 0x8094 blends, as on a glow) */
+        if (parent_type == 8 && c->cur_material >= 0 && len >= 8 && rd32(v) == 5)
+            g->materials[c->cur_material].no_depth_write = rd32(v + 4) == 0;
+        break;
+    case 0x8094: /* texture layer: blend function (op, source, destination) */
+        if (parent_type == 9 && c->cur_material >= 0 && len >= 12) {
+            Material *m = &g->materials[c->cur_material];
+            m->blend = true;
+            m->blend_op = (int)rd32(v);
+            m->blend_src = (int)rd32(v + 4);
+            m->blend_dst = (int)rd32(v + 8);
+        }
         break;
     case 0x8091: /* texture: image file */
         if (parent_type == 9 && c->cur_material >= 0)
@@ -378,6 +395,42 @@ static Picture *material_picture(const Gmo *g, const Material *m)
     return NULL;
 }
 
+/* A GMO blend factor (0 zero, 1 one, 2/3 source colour and its inverse, 4/5
+ * destination colour, 6/7 source alpha, 8/9 destination alpha: the order seen on the
+ * disc's glows, 0 / 6 / 1, an additive blend; the numbering is assumed) as the GE's
+ * source or destination factor; ONE and ZERO are the fixed colour. */
+static int blend_factor(int f, bool dst, uint32_t *fix)
+{
+    switch (f) {
+    case 0: *fix = 0; return 10;
+    case 1: *fix = 0xFFFFFFFF; return 10;
+    case 2: case 3: return dst ? f - 2 : (*fix = 0xFFFFFFFF, 10);
+    case 4: case 5: return dst ? (*fix = 0xFFFFFFFF, 10) : f - 4;
+    case 6: case 7: case 8: case 9: return f - 4;
+    default: *fix = 0xFFFFFFFF; return 10;
+    }
+}
+
+static void material_blend_on(const Material *m, int *was_blend, int *was_mask)
+{
+    *was_blend = sceGuGetStatus(GU_BLEND);
+    *was_mask = gu_depth_mask();
+    uint32_t fa = 0xFFFFFFFF, fb = 0xFFFFFFFF;
+    int src = blend_factor(m->blend_src, false, &fa), dst = blend_factor(m->blend_dst, true, &fb);
+    sceGuEnable(GU_BLEND);
+    sceGuBlendFunc(m->blend_op, src, dst, fa, fb);
+    if (m->no_depth_write)
+        sceGuDepthMask(1);
+}
+
+static void material_blend_off(int was_blend, int was_mask)
+{
+    sceGuBlendFunc(0, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF); /* back to the alpha blend (CPicture mode 1) */
+    if (!was_blend)
+        sceGuDisable(GU_BLEND);
+    sceGuDepthMask(was_mask);
+}
+
 static void draw_part_now(const Gmo *g, int part)
 {
     const Part *pt = &g->parts[part];
@@ -385,12 +438,17 @@ static void draw_part_now(const Gmo *g, int part)
         const Mesh *m = &g->meshes[pt->first_mesh + mi];
         uint32_t color = 0xFFFFFFFF;
         Picture *pic = NULL;
+        const Material *mat = NULL;
         if (m->material >= 0 && m->material < g->n_materials) {
-            if (g->materials[m->material].hidden)
+            mat = &g->materials[m->material];
+            if (mat->hidden)
                 continue;
-            color = g->materials[m->material].diffuse;
-            pic = material_picture(g, &g->materials[m->material]);
+            color = mat->diffuse;
+            pic = material_picture(g, mat);
         }
+        int was_blend = 0, was_mask = 0;
+        if (mat && mat->blend)
+            material_blend_on(mat, &was_blend, &was_mask);
         if (pic) {
             sceGuEnable(GU_TEXTURE_2D);
             picture_bind(pic);
@@ -410,6 +468,8 @@ static void draw_part_now(const Gmo *g, int part)
             for (int s = 0; s < d->count; s++)
                 sceGuDrawArray(d->prim, vtype, d->n, d->idx + (size_t)s * (size_t)d->n * 2, a->verts);
         }
+        if (mat && mat->blend)
+            material_blend_off(was_blend, was_mask);
     }
 }
 

@@ -641,6 +641,45 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 - The game scales its button steps by dt x 30 in place every update, which only works at
   its fixed 30 updates a second. The port keeps the unscaled step and scales a copy.
 
+## Plan: the built maps' floor and pieces (branch `claude/project-thread-ny9ctp`)
+
+Thirteen maps (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste Disposal Site, the Special
+Research Area and others) have mpp block 0 byte 0x1F set to 1. `CStageGenerator`
+(`FUN_08aa49b4`) takes another road for them after the height map (`FUN_08aa610c`,
+already ported):
+
+1. **Clusters** (`FUN_08aa5240` -> `FUN_08921cd0` / `FUN_08921f8c`): label the
+   height map's flat areas (cells of one height joined across their four sides,
+   `FUN_0892422c` spiralling out from the middle, `FUN_0892189c` merging touching
+   labels and dropping cells whose 2 x 2 block isn't one label), sort the labels by
+   size with the game's qsort (`FUN_08b41288`, comparator `0x08921a80`), and keep up to
+   256: each gets its centre cell (`FUN_08921ab4`), its size and its height, and the
+   cluster map (+0x54) gets the label per cell. No random numbers.
+2. **Floor painter** (`FUN_08aa6ee0`): each cell's corner code from its four corner
+   heights (`FUN_08922284`, 55 codes), roads from the centres of the three biggest
+   clusters out in four directions while the ground is flat (`FUN_0891f8e0`,
+   `FUN_089226fc`, a 4-bit mask per cell), the field's edge rows and columns fixed
+   up, then the tile per cell: a road's tile from the table at `0x08ca4b9f` (16), a
+   slope's from `0x08ca4b68` (55), a flat cell `b` (cluster label odd) or `c`, variant
+   `rnd() % 3`. A tile byte is set << 4 | variant over the files `mapNN_{a,b,c,d}NN.gim`
+   (a and d 12 each, b and c 5). The game fills both tables once with calls that take
+   immediate values (`FUN_08925538(set, variant)`); the port reads the tables from the
+   EBOOT's code at run time rather than copying them (done: the `jal` / `ori` immediates).
+3. **The land mesh** for these maps: the non-blended build (`FUN_08926f54`), one tile
+   per cell.
+4. **Pieces** (`FUN_08aa77f8` and its helpers `FUN_08aa7d00`, `5ea4`, `8304`, `5b88`,
+   `5a78`, `5974`, `5858`, `FUN_0891f9b8`): buildings, towers, tanks and crates on the
+   clusters, with random numbers; then their placement (`FUN_08aadaec`): the map's
+   `buildNN.gmo` models, turned, with radar boxes from `buildNN_n.bbx`.
+5. **Check** in the cloud on Mass Driver (05), Waste Disposal (04) and Beginning
+   Training (02) against the owner's PPSSPP shots, and add a test per step
+   (`chexa-scene-files-test` style: cluster counts, tile histogram, piece count).
+
+Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floor";
+test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps'
+pieces", test `built_pieces`). Each step is
+committed on its own once the owner says so.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

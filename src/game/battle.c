@@ -83,12 +83,14 @@ static struct {
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
-    Gmo *nature[3];  /* the generator's scenery models (CStageModel, FUN_08aaa3ac) */
-    SceneryBox nature_box[3][SCENERY_BOXES]; /* each model's _n.bbx boxes */
-    int nature_boxes[3];
+    /* the generator's scenery models (CStageModel, FUN_08aaa3ac): nature00-02, then
+     * a built map's build00-06 (TERRAIN_BUILD_MODEL on) */
+    Gmo *nature[TERRAIN_MODELS];
+    SceneryBox nature_box[TERRAIN_MODELS][SCENERY_BOXES]; /* each model's _n.bbx boxes */
+    int nature_boxes[TERRAIN_MODELS];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
-    float cam_eye[3], cam_at[3], cam_up[3], cam_target[3], cam_yaw;
+    float cam_eye[3], cam_at[3], cam_up[3];
     bool cam_valid;
 } g_scene;
 
@@ -142,16 +144,19 @@ static void scene_load(void)
             if (path)
                 g_scene.distant[k] = gmo_load(path);
         }
-        /* CStageModel (FUN_08aaa3ac): the scenery models and their boxes */
-        for (int k = 0; k < 3; k++) {
+        /* CStageModel (FUN_08aaa3ac, FUN_08aab128 / FUN_08aab1fc): the scenery models
+         * and their boxes; a missing build model is skipped, as the game's list does. */
+        for (int k = 0; k < TERRAIN_MODELS; k++) {
             gmo_free(g_scene.nature[k]);
             g_scene.nature[k] = NULL;
             g_scene.nature_boxes[k] = 0;
             char path[64];
-            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d.gmo", map, map, k);
+            const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
+            int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", map, map, kind, m);
             if (fileio_file_size(path) > 0)
                 g_scene.nature[k] = gmo_load(path);
-            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d_n.bbx", map, map, k);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", map, map, kind, m);
             int32_t size = fileio_file_size(path);
             uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
             if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
@@ -384,62 +389,15 @@ static void draw_oke3d(int i)
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
-/* The chase view for a battle where the player drives an OKE. The game runs its RC
- * view then (InitViewRC FUN_0886fbf4, update FUN_0886ffe8), which isn't ported; this
- * stands in for it. It reads the body's row of 0x08c79118 (16 bytes by body id): +0
- * the look-at height over bone 0, +8 the distance; +0xc is where the body starts
- * fading as the camera comes near (FUN_08863888), not a height. It eases the look-at
- * point and the yaw towards the body at 12 per second and orbits at the distance, 10
- * degrees down (a stand-in). Every other battle uses the menu's camera modes
- * (battle_camera.c). */
+/* The body's camera row (16 bytes by body id at 0x08c79118): +0 the look-at height
+ * over bone 0, +4 the pitch, +8 the distance; +0xc is where the body starts fading as
+ * the camera comes near (FUN_08863888). The RC view's zoom distances (0x08c79370) and
+ * view turns (0x08c7937c) follow. */
 #define CAMERA_TABLE 0x00475118u
-#define CAMERA_PITCH (10.0f * DEG)
+#define CAMERA_RC_DIST 0x00475370u
+#define CAMERA_RC_TURN 0x0047537Cu
 
 static float ed_float(uint32_t addr, float fallback);
-
-static void update_camera(float dt)
-{
-    const Oke *o = &g_b.oke[g.watch];
-    float p[3];
-    world_pos(o->x, o->y, p);
-    int body = hw_word(&o->rec, OKE_HW_BODY);
-    uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
-    float look = ed_float(e, 2.0f), dist = ed_float(e + 8, 12.0f);
-    if (dist <= 0.0f)
-        dist = 12.0f;
-    float root = 0.0f, b0[3];
-    if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
-        root = b0[1];
-    float at[3] = {p[0], p[1] + root + look, p[2]};
-    float yaw = o->heading * DEG;
-    float k = g_scene.cam_valid ? fminf(1.0f, dt * 12.0f) : 1.0f;
-    if (!g_scene.cam_valid) {
-        g_scene.cam_yaw = yaw;
-        memcpy(g_scene.cam_target, at, sizeof at);
-    }
-    float dy = yaw - g_scene.cam_yaw;
-    while (dy > 3.14159265f)
-        dy -= 6.2831853f;
-    while (dy < -3.14159265f)
-        dy += 6.2831853f;
-    g_scene.cam_yaw += dy * k;
-    for (int i = 0; i < 3; i++)
-        g_scene.cam_target[i] += (at[i] - g_scene.cam_target[i]) * k;
-    float fx = sinf(g_scene.cam_yaw), fz = -cosf(g_scene.cam_yaw);
-    float back = dist * cosf(CAMERA_PITCH), up = dist * sinf(CAMERA_PITCH);
-    float eye[3] = {g_scene.cam_target[0] - fx * back, g_scene.cam_target[1] + up, g_scene.cam_target[2] - fz * back};
-    if (g_scene.land) {
-        float ground = terrain_height(g_scene.land, eye[0], eye[2]) + 1.0f;
-        if (eye[1] < ground)
-            eye[1] = ground;
-    }
-    memcpy(g_scene.cam_eye, eye, sizeof eye);
-    memcpy(g_scene.cam_at, g_scene.cam_target, sizeof eye);
-    g_scene.cam_up[0] = g_scene.cam_up[2] = 0.0f;
-    g_scene.cam_up[1] = 1.0f;
-    g_scene.cam_valid = true;
-    sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
-}
 
 /* The camera modes of the battle menu (battle_camera.c): Active, Tracking and Manual.
  * They run while no OKE is driven by the player; a battle with a manual OKE keeps the
@@ -499,6 +457,10 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
                 w->pressed |= bit;
     }
     w->ground = cam_ground;
+    for (int i = 0; i < 3; i++)
+        w->rc_dist[i] = ed_float(CAMERA_RC_DIST + 4u * (uint32_t)i, 0.0f);
+    for (int i = 0; i < 7; i++)
+        w->rc_turn[i] = ed_float(CAMERA_RC_TURN + 4u * (uint32_t)i, 0.0f);
 }
 
 /* One camera update; the view goes to the 3D scene and the sound listener. */
@@ -514,6 +476,25 @@ static void camera_tick(float dt, bool pad_on, bool paused)
         SDL_Log("[camera] mode %d (%s)", g_cam.mode,
                 g_cam.mode == BCAM_ACTIVE ? "Active" : g_cam.mode == BCAM_TRACKING ? "Tracking" : "Manual");
     battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
+    battle_camera_pull_back(g_scene.cam_eye, g_scene.cam_at, BCAM_NEAR);
+    g_scene.cam_valid = true;
+    sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
+}
+
+/* A battle where the player drives an OKE: the game's RC view (battle_camera.c), with
+ * the Change Camera View chip's last request when the driven OKE made it. */
+static void update_camera(float dt)
+{
+    BattleCamWorld w;
+    cam_world(&w, false, false);
+    if (g_b.camera_from >= 0) {
+        if (g_b.camera_from == w.watch)
+            battle_camera_rc_chip(&g_cam, &w, g_b.camera_mode, g_b.camera_b3);
+        g_b.camera_from = -1;
+    }
+    battle_camera_rc_update(&g_cam, &w, dt);
+    battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
+    battle_camera_pull_back(g_scene.cam_eye, g_scene.cam_at, BCAM_NEAR);
     g_scene.cam_valid = true;
     sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
 }
@@ -668,7 +649,7 @@ static void draw_scene3d(void)
     sceGuViewport(2048, 2048, 480, 272);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
-    sceGumPerspective(55.0f, 480.0f / 272.0f, 1.0f, 4000.0f);
+    sceGumPerspective(BCAM_FOV_DEG, BCAM_ASPECT, BCAM_NEAR, BCAM_FAR);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
     ScePspFVector3 eye = {g_scene.cam_eye[0], g_scene.cam_eye[1], g_scene.cam_eye[2]};
@@ -677,16 +658,25 @@ static void draw_scene3d(void)
     sceGumLookAt(&eye, &at, &up);
     sceGuDisable(GU_CULL_FACE);
     sceGuShadeModel(1);
-    sceGuTexFilter(1, 1);
+    /* The frame's reset state (render.c), which the game's 2D windows also go back to
+     * (FUN_088c8784 and others): linear between mipmap levels when shrinking, linear
+     * when growing. The game's GMO texture set-up (FUN_08b581c4) changes it only for
+     * a material with its own filter flag (0x400); the port doesn't read that flag. */
+    sceGuTexFilter(7, 1);
     sceGuTexFunc(0, 1);
     /* The sky model around the camera, behind everything. */
     sceGuDisable(GU_DEPTH_TEST);
     sceGuDepthMask(1);
     fill_rect(0, 0, 480, 272, 0xFF000000);
+    /* CCelestialSphere (FUN_088a009c) and CDistantLandscape (FUN_088c35b8) set their
+     * matrix once, a scale of 0.75 at the world's origin, and their updates
+     * (FUN_088a0334, FUN_088c3a58) only copy it to the models: neither follows the
+     * camera. */
+    static const ScePspFVector3 k_backdrop_scale = {0.75f, 0.75f, 0.75f};
     if (g_scene.sky) {
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
-        sceGumTranslate(&eye);
+        sceGumScale(&k_backdrop_scale);
         gmo_draw(g_scene.sky);
     }
     sceGuEnable(GU_DEPTH_TEST);
@@ -701,10 +691,11 @@ static void draw_scene3d(void)
         sceGuFog(fog->near, fog->far, fog->color);
         sceGuEnable(GU_FOG);
     }
-    for (int k = 0; k < 3; k++)
-        if (g_scene.distant[k]) { /* placed at the field's centre (assumed; the draw isn't read) */
+    for (int k = 0; k < 3; k++) /* with the stage's fog (FUN_088c3bb8 turns it on for them) */
+        if (g_scene.distant[k]) {
             sceGumMatrixMode(GU_MODEL);
             sceGumLoadIdentity();
+            sceGumScale(&k_backdrop_scale);
             gmo_draw(g_scene.distant[k]);
         }
     terrain_draw(g_scene.land);
@@ -2369,7 +2360,7 @@ static void draw_hud(void)
 static void draw_battle(void)
 {
     if (!cam_modes_on())
-        update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
+        update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 0.0f);
     else if (!g_scene.cam_valid)
         camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
