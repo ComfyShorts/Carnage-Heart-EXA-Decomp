@@ -286,6 +286,19 @@ void page_graphics(void)
         apply_display();
     help_marker("Wherever a texture has smaller copies (mipmaps), blend smoothly between them, so distant ground "
                 "doesn't shimmer or show seams between detail levels. Off = the game's own choice.");
+    {
+        static const char *const an[] = {"Off (as on the PSP)", "2x", "4x", "8x", "16x"};
+        int idx = 0;
+        while (idx < 4 && (1 << idx) < g_settings.anisotropy)
+            idx++;
+        if (combo("Anisotropic filtering", &idx, an, 5)) {
+            g_settings.anisotropy = 1 << idx;
+            apply_display();
+        }
+        help_marker("Keeps textures sharp on surfaces seen at a low angle, like the battle ground stretching "
+                    "into the distance, by taking several samples along the slant. Costs drawing time on the "
+                    "ground: try 4x first and watch the frame rate in big battles.");
+    }
     if (ImGui::Checkbox("PSP dithering", &g_settings.dither))
         apply_display();
     help_marker("The game draws in 16-bit colour. Where it turns dithering on, the PSP adds a fine 4 x 4 pattern "
@@ -293,11 +306,38 @@ void page_graphics(void)
                 "a little cleaner up close.");
 
     ImGui::TableNextColumn();
+    ImGui::SeparatorText("Resolution");
+    {
+        static const char *const res[] = {"1x (480 x 272, the PSP's)", "2x (960 x 544)", "3x (1440 x 816)",
+                                          "4x (1920 x 1088)"};
+        int r = g_settings.resolution - 1;
+        if (combo("Internal resolution", &r, res, 4)) {
+            g_settings.resolution = r + 1;
+            apply_display();
+        }
+        help_marker("Draws the game's 3D and menus at a larger size, so edges and textures are sharper in a big "
+                    "window. The CPU draws every pixel, so 2x is about 4 times the drawing work and 3x 9 times: "
+                    "watch the frame rate (Show the frame rate) in big battles. The game's own picture is still "
+                    "drawn at 480 x 272 alongside, exactly as before.");
+        static const char *const ss[] = {"Off", "2x (supersampling)", "3x (supersampling)"};
+        int a = g_settings.antialiasing - 1;
+        if (combo("Anti-aliasing", &a, ss, 3)) {
+            g_settings.antialiasing = a + 1;
+            apply_display();
+        }
+        help_marker("Smooths jagged edges by drawing the picture 2 or 3 times larger still and averaging it "
+                    "down (supersampling). Costs the same as that much more internal resolution: 2x is 4 "
+                    "times the drawing work. Internal resolution x anti-aliasing is at most 8.");
+        int scale = settings_draw_scale(&g_settings);
+        if (scale > 1)
+            ImGui::TextDisabled("Drawn at %d x %d, shown at %d x %d", 480 * scale, 272 * scale,
+                                480 * g_settings.resolution, 272 * g_settings.resolution);
+    }
+
     ImGui::SeparatorText("Renderer");
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(g_window, &w, &h);
     ImGui::Text("Window: %d x %d", w, h);
-    ImGui::Text("Game picture: 480 x 272 (the PSP's)");
     ImGui::Text("In use: %s, %d drawing thread%s", g_host.renderer ? g_host.renderer : "?", g_host.raster_threads,
                 g_host.raster_threads == 1 ? "" : "s");
 

@@ -17,6 +17,9 @@
  *   aspect = psp              # psp, 16:9, 16:10 or 4:3
  *   texture_filter = game     # game, nearest or linear
  *   trilinear = no
+ *   anisotropy = 1            # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples
+ *   resolution = 1            # internal resolution: 1 (the PSP's 480 x 272) to 4
+ *   antialiasing = 1          # supersampling: 1 (off), 2 or 3 (drawn that much larger, averaged)
  *   dither = yes              # the PSP's dithering of 16-bit colour, when the game asks
  *   [audio]
  *   volume = 100              # master, percent
@@ -67,6 +70,9 @@ typedef struct Settings {
     int aspect;         /* ASPECT_*: the shape the picture is shown at */
     int texture_filter; /* TEXFILTER_*: the GE's texture filter, or the game's choice */
     bool trilinear;     /* blend between mipmap levels wherever a texture has them */
+    int anisotropy;     /* anisotropic filtering's samples: 1 (off), 2, 4, 8, 16 */
+    int resolution;     /* internal resolution, 1 (the PSP's) to 4 */
+    int antialiasing;   /* supersampling factor, 1 (off) to 3; resolution x this is at most 8 */
     bool dither;        /* the PSP's dithering, where the game turns it on */
     /* [audio] (percent); live, except the driver */
     int volume, music, effects;
@@ -99,6 +105,8 @@ const char *settings_filter_name(int filter); /* "sharp", ... */
 const char *settings_fit_name(int fit);       /* "keep_shape", ... */
 const char *settings_aspect_name(int aspect); /* "psp", "16:9", ... */
 const char *settings_texfilter_name(int f);   /* "game", "nearest", "linear" */
+/* The GE's drawing scale: resolution x antialiasing, at most 8 (antialiasing lowered to fit). */
+int settings_draw_scale(const Settings *s);
 
 /* CHEXA_SETTINGS, else settings.ini in the port's data folder beside the executable
  * (portable.h: data/settings.ini), next to controls.ini and the saves. */

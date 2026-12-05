@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Internal resolution, supersampling and anisotropic filtering
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - Settings > Graphics > Resolution: **Internal resolution** 1x-4x and
+    **Anti-aliasing** off / 2x / 3x (supersampling). Off by default. The GE draws every
+    primitive aimed at a displayed buffer twice: into VRAM as before, and into a
+    "shadow" N times larger with its own depth buffer, which the window shows.
+  - Settings > Graphics > Textures: **Anisotropic filtering** off / 2x-16x (samples
+    along the slant of mipmapped 3D textures). Off by default.
+  - `settings.ini`: `resolution`, `antialiasing`, `anisotropy` in `[graphics]`.
+- **Why:** the owner asked to start the high-resolution renderer plan (DESIGN.md).
+- **Real or guess or not tested:**
+  - VRAM byte-identical at 1x, 2x, 3x, 4x: tested (`gu_render`, and `gu_render_scaled`
+    runs every renderer check with the 2x copy on, 1 and 4 threads)
+  - sharper edges in the large picture, a row the game wrote shown from VRAM,
+    supersampling's in-between colours, anisotropic keeps level 0 on a slant: tested
+    on test drawings
+  - SDL3 shows the larger texture at full window resolution under the 480 x 272
+    logical presentation: checked with SDL's software renderer in the cloud
+  - speed: test drawing on 4 cloud threads 1x 4.3 ms, 2x 17 ms, 3x 33 ms; in a real
+    battle: **not tested** (no disc in the cloud)
+  - with the game, and on Windows: **not tested**
+  - render-to-texture pictures (emblems, card pictures) stay 1x: known, by design for
+    now
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, F1 >
+  Graphics: Internal resolution 2x, turn on Show the frame rate, enter a battle. Edges
+  and textures are sharper; note the frame rate. Then Anti-aliasing 2x: smooth edges.
+  Anisotropic 4x: the distant battle ground is sharper.
+- **Docs updated:** `docs/mod-features/internal-resolution.md` (new),
+  `docs/mod-features/settings-overlay.md`, `docs/mod-features/README.md`,
+  `docs/graphics.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** sharp render-to-texture (step 3); lines and points are drawn as
+  thicker copies, not checked against how they should look.
+
 ## 2026-12-05: Settings menu round 2: rebinding, audio, pause, texture options
 
 - **Date:** 2026-12-05

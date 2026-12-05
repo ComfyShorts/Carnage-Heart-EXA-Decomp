@@ -21,6 +21,15 @@ static const char *const k_texfilters[TEXFILTER_COUNT] = {"game", "nearest", "li
 const char *settings_filter_name(int f) { return f >= 0 && f < FILTER_COUNT ? k_filters[f] : "?"; }
 const char *settings_fit_name(int f) { return f >= 0 && f < FIT_COUNT ? k_fits[f] : "?"; }
 const char *settings_aspect_name(int a) { return a >= 0 && a < ASPECT_COUNT ? k_aspects[a] : "?"; }
+int settings_draw_scale(const Settings *s)
+{
+    int r = s->resolution < 1 ? 1 : s->resolution > 4 ? 4 : s->resolution;
+    int a = s->antialiasing < 1 ? 1 : s->antialiasing > 3 ? 3 : s->antialiasing;
+    while (a > 1 && r * a > 8)
+        a--;
+    return r * a;
+}
+
 const char *settings_texfilter_name(int f) { return f >= 0 && f < TEXFILTER_COUNT ? k_texfilters[f] : "?"; }
 
 void settings_defaults(Settings *s)
@@ -36,6 +45,9 @@ void settings_defaults(Settings *s)
     s->aspect = ASPECT_PSP;
     s->texture_filter = TEXFILTER_GAME;
     s->dither = true;
+    s->anisotropy = 1;
+    s->resolution = 1;
+    s->antialiasing = 1;
     s->volume = s->music = s->effects = 100;
 }
 
@@ -160,6 +172,19 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = (n = find_name(v, k_texfilters, TEXFILTER_COUNT)) >= 0 && (s->texture_filter = n, true);
             else if (!SDL_strcasecmp(key, "trilinear"))
                 ok = parse_bool(v, &b) && (s->trilinear = b, true);
+            else if (!SDL_strcasecmp(key, "resolution"))
+                ok = parse_int(v, 1, 4, &s->resolution);
+            else if (!SDL_strcasecmp(key, "antialiasing"))
+                ok = parse_int(v, 1, 3, &s->antialiasing);
+            else if (!SDL_strcasecmp(key, "anisotropy")) {
+                ok = parse_int(v, 1, 16, &n);
+                if (ok) { /* to the power of two at or below */
+                    int p2 = 1;
+                    while (p2 * 2 <= n)
+                        p2 *= 2;
+                    s->anisotropy = p2;
+                }
+            }
             else if (!SDL_strcasecmp(key, "dither"))
                 ok = parse_bool(v, &b) && (s->dither = b, true);
             else if (!SDL_strcasecmp(key, "raster_threads"))
@@ -260,6 +285,9 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "aspect = %s # psp, 16:9, 16:10 or 4:3\n"
         "texture_filter = %s # game, nearest or linear\n"
         "trilinear = %s\n"
+        "anisotropy = %d # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples\n"
+        "resolution = %d # internal resolution: 1 = the PSP's 480 x 272, up to 4\n"
+        "antialiasing = %d # supersampling: 1 = off, 2 or 3\n"
         "dither = %s # the PSP's dithering, where the game turns it on\n"
         "\n"
         "[audio]\n"
@@ -289,7 +317,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "pause = %s # the game stops while the menu is open\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->raster_threads, s->window_scale, YN(s->show_fps),
-        settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), YN(s->dither),
+        settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
         YN(s->unlock_shop), YN(s->battle_hints), s->menu_opacity, s->menu_size, YN(s->menu_pause));

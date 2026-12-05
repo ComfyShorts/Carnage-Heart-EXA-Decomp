@@ -141,6 +141,16 @@ screen's pictures when it leaves (not ported), so a very long session could stil
 the 18 MiB default heap low (**not seen yet**). Test: `scene_files` loads all 275
 ground tiles at once.
 
+## Internal resolution (port option, off by default)
+
+With the settings menu's internal resolution above 1x, `ge.c` draws every primitive
+aimed at a displayed buffer twice: into VRAM exactly as the PSP would, and into a
+"shadow" N times larger with its own depth buffer. The window shows the shadow
+(`psp_display_snapshot_hi`, averaged down for supersampling). VRAM, and so everything
+the game reads back, is byte-identical to 1x (test `gu_render_scaled`). Rows the game
+writes itself (movies) show VRAM's pixels. Render-to-texture buffers stay 1x. See
+`docs/mod-features/internal-resolution.md` and DESIGN.md.
+
 ## Performance
 
 The port runs at the PSP's 60 Hz: the game thread builds a frame, waits for the

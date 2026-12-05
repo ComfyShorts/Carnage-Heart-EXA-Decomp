@@ -202,6 +202,8 @@ enable_testing()
 add_test(NAME io_disc COMMAND chexa-io-test)
 add_test(NAME gu_render COMMAND chexa-gu-test)
 add_test(NAME gu_render_threads COMMAND chexa-gu-test --threads 4)
+# Every check again with the internal resolution's 2x copy drawn alongside: VRAM must not change.
+add_test(NAME gu_render_scaled COMMAND chexa-gu-test --threads 4 --scale 2)
 add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/unit)
 add_test(NAME pgchip_one_record COMMAND chexa-pgchip-test --ticks 20 -q)
 add_test(NAME pgchip_all_records COMMAND chexa-pgchip-test --all --ticks 600)
