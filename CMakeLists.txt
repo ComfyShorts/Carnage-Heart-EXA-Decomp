@@ -274,6 +274,13 @@ add_test(NAME built_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup -
 set_tests_properties(built_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 05 built tiles: 4 clusters \\(biggest 192 cells\\), 149 road cells.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# Mass Driver's pieces (FUN_08aa77f8): both steps place what block 9 asks (5 and 20
+# squares); where they land is the port's, not checked against the game.
+add_test(NAME built_pieces COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(built_pieces PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 05 pieces: 25 \\(step 1 5 of 5, step 2 20 of 20\\).*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # Frozen Planet (map 03): its fog starts behind the camera (near -1000, far 2500), so
 # everything, the OKEs too, is part fogged, as on the PSP.
 add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 3 --frames 20

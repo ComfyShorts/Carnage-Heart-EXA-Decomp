@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Built maps' pieces: buildings, tanks and crates
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Built maps (Mass Driver, Waste Disposal Site and the others painted by the
+    built-map painter) now get the game's pieces: the generator's step 1 (edges,
+    roadsides and diagonal lines of each flat area) and step 2 (8 x 8 patterns), on a
+    grid of half-cell squares, drawn with the map's `buildNN.gmo` models and shown as
+    yellow boxes on the radar like the desert's rocks.
+  - The shadow map's random numbers are now drawn on built maps too, before the
+    pieces, as the game's generator does.
+- **Why:** the owner's Mass Driver and Waste Disposal shots have towers, tanks and
+  crates that the port didn't show.
+- **Real or guess or not tested:**
+  - the generator: real (`FUN_08aa77f8` and its placers, read in the export, the
+    sort comparators in the machine code; all tables read from the EBOOT).
+  - where the pieces land: not checked against PPSSPP (needs the heights and the
+    whole random sequence to match). Checked in the cloud: towers on Mass Driver,
+    crates on Waste Disposal. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R "built_"` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' pieces"), `docs/DESIGN.md`.
+- **Known gaps:** the pieces don't block movement or shots; map number aliases
+  (12, 13, 17, 23) for the build models aren't applied.
+
 ## 2026-12-05: Built maps' floor: clusters, roads and slope tiles
 
 - **Date:** 2026-12-05

@@ -83,9 +83,11 @@ static struct {
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
-    Gmo *nature[3];  /* the generator's scenery models (CStageModel, FUN_08aaa3ac) */
-    SceneryBox nature_box[3][SCENERY_BOXES]; /* each model's _n.bbx boxes */
-    int nature_boxes[3];
+    /* the generator's scenery models (CStageModel, FUN_08aaa3ac): nature00-02, then
+     * a built map's build00-06 (TERRAIN_BUILD_MODEL on) */
+    Gmo *nature[TERRAIN_MODELS];
+    SceneryBox nature_box[TERRAIN_MODELS][SCENERY_BOXES]; /* each model's _n.bbx boxes */
+    int nature_boxes[TERRAIN_MODELS];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3];
@@ -142,16 +144,19 @@ static void scene_load(void)
             if (path)
                 g_scene.distant[k] = gmo_load(path);
         }
-        /* CStageModel (FUN_08aaa3ac): the scenery models and their boxes */
-        for (int k = 0; k < 3; k++) {
+        /* CStageModel (FUN_08aaa3ac, FUN_08aab128 / FUN_08aab1fc): the scenery models
+         * and their boxes; a missing build model is skipped, as the game's list does. */
+        for (int k = 0; k < TERRAIN_MODELS; k++) {
             gmo_free(g_scene.nature[k]);
             g_scene.nature[k] = NULL;
             g_scene.nature_boxes[k] = 0;
             char path[64];
-            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d.gmo", map, map, k);
+            const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
+            int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", map, map, kind, m);
             if (fileio_file_size(path) > 0)
                 g_scene.nature[k] = gmo_load(path);
-            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d_n.bbx", map, map, k);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", map, map, kind, m);
             int32_t size = fileio_file_size(path);
             uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
             if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {

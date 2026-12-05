@@ -676,7 +676,8 @@ already ported):
    (`chexa-scene-files-test` style: cluster counts, tile histogram, piece count).
 
 Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floor";
-test `built_tiles`); step 4 the pillars, tanks and crates (not started). Each step is
+test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps'
+pieces", test `built_pieces`). Each step is
 committed on its own once the owner says so.
 
 ## Tests

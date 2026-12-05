@@ -721,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting; the built maps' pieces aren't ported |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -929,8 +929,49 @@ Real: all of the above, read in the export and checked in the machine code where
 export was unclear (the labelling's single-neighbour test, the comparator, byte loads).
 Mass Driver: 4 clusters (biggest 192 cells), 149 road cells (test `built_tiles`).
 **Not checked** against the game: the heights themselves (see above), so the roads
-may fall elsewhere than on PPSSPP. **Not ported**: the pieces (buildings, tanks,
-crates, `FUN_08aa77f8`).
+may fall elsewhere than on PPSSPP. The pieces are under "Built maps' pieces".
+
+### Built maps' pieces
+
+After the painter and the shadow map's random numbers (`FUN_08aa5014`, as for the
+rocks), `FUN_08aa77f8` fills a grid of (cells x 2) squares (2 per cell a side) with
+piece bytes ((model % 7) + 1) << 4 | turn (`FUN_08aacf40`). Block 9 (file 0xE0)
+bytes 2 and 3 are how many squares step 1 and step 2 place (Mass Driver 5 and 20).
+
+- The cluster list is sorted three times with the game's qsort: by size, by height
+  (largest first), then by distance from grid cell (16, 16) (nearest first);
+  clusters with no cells go last (`LAB_08aa5670`, `560c`, `56c8`).
+- **Step 1**, once (`0x08c8b6b0` = 1): each cluster in that order gets up to
+  round(log2(size)) squares from one placer picked by random % 5, with model random
+  & 1 == 0 (build00 or build01):
+  - 0-1 `FUN_08aa8304`, 2-3 `FUN_08aa5b88`: rings growing round the cluster's
+    centre (quadrants `0x08c386ac` / `0x08c384fc`); a road-free cell of the cluster
+    takes a bit per neighbour (`FUN_0891f9b8`, directions `0x08bf714c`) in another
+    cluster (8304) or on a road (5b88); the bit mask picks the cell's four squares
+    (`0x08c38294`, turn bytes `0x08c3828c`), each with the mask's chance in percent
+    (`0x08c38394`, `FUN_08aa5974`).
+  - 4 `FUN_08aa5ea4`: two lines from the centre along two of the diagonals 1, 3, 5,
+    7 (shuffled with the random comparator; directions `0x08c3851c`), squares from
+    `0x08c383dc` by direction and whether it is the line's first cell, chance
+    `0x08c384dc` (`FUN_08aa5a78`).
+  - `FUN_08aa5858` puts a cell's squares (offsets `0x08c3826c`) where the grid is free.
+- **Step 2**, clusters re-sorted by height, rounds 1..8 (`0x08c8b6b4`): each cluster
+  gets one of the 21 8 x 8 patterns at `0x08c37d2c` (random % 21, a turn (random & 7)
+  x 2), `FUN_08aa7d00`: mirrored by a random quarter, maybe transposed, shifted by
+  ((random & 7) + 8 x spread - 8) / 2 squares each way (spread = round(log2(round))
+  + 1, random signs); a square of the cluster off the roads and free takes the
+  pattern's model when it is 0 or more.
+- **Placement** (`FUN_08aadaec`): each square's piece at its middle on the ground,
+  model `mapNN_build0M.gmo` ((byte >> 4) - 1) % 7, turned like the rocks; its
+  `_n.bbx` boxes show on the radar the same way. A build model the map lacks is
+  skipped (`FUN_08aab1fc` refuses 6 on maps 9, 14 and 24, 5 and 6 on map 21).
+
+Real: all of the above (export, machine code for the comparators, tables read from
+the EBOOT). Mass Driver: 25 pieces (test `built_pieces`), Waste Disposal 30.
+**Not checked** against the game: where they land, which needs the heights and the
+whole random sequence to match PPSSPP. **Not ported**: the pieces as obstacles,
+their `_d.bbx` boxes, the map number aliases of `FUN_08aab1fc` (12 -> 2, 13 -> 9,
+17 and 23 -> 16), and `piece_s/m/l.gmo`, which the generator doesn't place.
 
 ### Scenery (rocks)
 
@@ -963,8 +1004,8 @@ Real: all of the above. **Not checked**: that the port's 20 desert pieces land w
 the game's do (it depends on the random sequence matching through the whole
 generator, which no test compares with the game yet; test `desert_scenery` pins the
 count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
-Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20, and the other
-painter's maps (byte 0x1F = 1), which place `piece_s/m/l` instead (`FUN_08aa77f8`).
+Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20. Built maps (byte 0x1F = 1) place their own
+pieces instead (see "Built maps' pieces").
 
 ### Fog
 
