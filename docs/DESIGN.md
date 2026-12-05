@@ -252,7 +252,7 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
-## Plan: a GPU renderer (approved 2026-12-05; steps 1-2 done)
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-3 done)
 
 **Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
 `ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
@@ -381,6 +381,29 @@ before that the game can't run on the GPU.
 - Test: `gpu_ge_draw` / `gpu_ge_draw_2x` (tests/gpu_ge_test.c) draw clears, flat and
   Gouraud triangles, sprites, four blends, the depth test, culling, lines and points on
   a game-like thread and compare the GPU copy with VRAM.
+
+### How step 3 works (2026-12-05)
+
+- Textures: `ge.c` decodes level 0 to RGBA with the software GE's own `texel()` (every
+  format, swizzling, CLUTs), so the GPU sees exactly the software's texels. They are
+  kept on the GPU by a 64-bit key: a hash of the texture's address, format, size, CLUT
+  mode, the CLUT's entries and the texture's bytes. The bytes are hashed again only when
+  the texture state, the CLUT or the display list changes, or when a primitive or block
+  transfer writes over them. Textures that queued software primitives still draw into
+  are drawn first. Up to 1024 textures / 256 MB, least recently used out first.
+- `ge.frag` does the texture function (modulate, decal, blend, replace, add, alpha from
+  the texture, doubling) and the alpha test in the same integer arithmetic as
+  `tex_function` / `plot_tx`. Colours are interpolated without perspective (as the
+  software GE does), texture coordinates with it (the vertex carries clip w).
+- Filtering as the software GE picks it: triangles without mipmaps take the magnifying
+  filter; a sprite takes the minifying or magnifying one from its texel step, measured
+  at the size the GPU draws it (so it matches the software internal resolution).
+- Still incomplete frames: fog, separate specular, stencil, mipmaps, pixel masks, logic
+  ops, colour test, textured lines/points, doubled-alpha and ABS blends.
+- Test: `gpu_ge_draw`, `_2x`, `_3x`, `_4x` compare with VRAM at 1x and with the software
+  GE's own internal-resolution copy above that. With the disc (cloud, lavapipe): menus
+  and story scenes are drawn by the GPU and look the same as Software at 2x; battles are
+  shown from the software picture (fog).
 
 ### The owner's answers (2026-12-05)
 

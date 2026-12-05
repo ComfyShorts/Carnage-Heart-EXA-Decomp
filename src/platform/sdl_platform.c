@@ -238,6 +238,7 @@ bool psp_platform_pump(void)
 }
 
 static bool g_gpu_logged;
+static uint32_t g_frames_gpu, g_frames_soft; /* GPU renderer: frames shown from each */
 
 void psp_platform_present(void)
 {
@@ -269,17 +270,19 @@ void psp_platform_present(void)
          * it can draw). */
         SDL_SetTextureScaleMode(gpu_pic, filter_mode());
         SDL_RenderTexture(g_renderer, gpu_pic, NULL, NULL);
+        g_frames_gpu++;
         if (!g_gpu_logged) {
             g_gpu_logged = true;
             SDL_Log("[gpu] a frame drawn by the GPU is on screen");
         }
-    } else if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h) && psp_gpu_active() &&
-        (gpu_pic = psp_gpu_picture(pixels, w, h)) != NULL) {
-        /* The GPU renderer: the picture went through its shader into a GPU texture. */
+    } else if (psp_gpu_active() && pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h) &&
+               (gpu_pic = psp_gpu_picture(pixels, w, h)) != NULL) {
+        /* The software GE's picture, through the GPU's present shader. */
         SDL_SetTextureScaleMode(gpu_pic, filter_mode());
         SDL_SetTextureBlendMode(gpu_pic, SDL_BLENDMODE_NONE);
         SDL_RenderTexture(g_renderer, gpu_pic, NULL, NULL);
-    } else if (pixels && w > 0) {
+        g_frames_soft++;
+    } else if (!psp_gpu_active() && pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h)) {
         if (g_screen && (w != tex_w || h != tex_h)) {
             SDL_DestroyTexture(g_screen);
             g_screen = NULL;
@@ -326,8 +329,11 @@ void psp_platform_shutdown(void)
     if (g_screen)
         SDL_DestroyTexture(g_screen);
     g_screen = NULL;
-    if (psp_gpu_active())
+    if (psp_gpu_active()) {
+        SDL_Log("[gpu] frames shown: %u drawn by the GPU, %u from the software GE (what the GPU can't draw yet)",
+                (unsigned)g_frames_gpu, (unsigned)g_frames_soft);
         psp_gpu_shutdown(); /* its renderer, then its device */
+    }
     else
         SDL_DestroyRenderer(g_renderer);
     SDL_DestroyWindow(g_window);

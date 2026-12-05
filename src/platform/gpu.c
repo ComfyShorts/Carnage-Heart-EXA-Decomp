@@ -1,6 +1,7 @@
 /* The GPU renderer (see gpu.h). */
 #include "gpu.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "ge.h"
@@ -86,7 +87,7 @@ bool psp_gpu_init(SDL_Window *window, SDL_Renderer **renderer)
         return false;
     }
     *renderer = g.renderer;
-    SDL_Log("[gpu] GPU device: %s (the picture is shown through the GPU; the game is still drawn by the CPU)",
+    SDL_Log("[gpu] GPU device: %s (it draws what it can of the game; the CPU still draws everything too)",
             SDL_GetGPUDeviceDriver(g.dev));
     return true;
 }
@@ -217,7 +218,18 @@ typedef struct Batch {
     int pipe, first, count;
     int sx, sy, sw, sh;      /* scissor in target pixels */
     float bc[4];             /* blend constant */
+    int tex, sampler;        /* texture number (-1: the white one), sampler 0-15 */
+    struct { int32_t mode[4]; float env[4]; } frag; /* ge.frag's uniforms */
 } Batch;
+
+#define MAX_TEX 1024
+#define TEX_BUDGET (256u << 20) /* bytes of textures kept */
+
+typedef struct GTex {
+    uint64_t key;
+    SDL_GPUTexture *tex;
+    uint32_t bytes, used;   /* used: list generation */
+} GTex;
 
 static struct {
     GTarget t[MAX_GT];
@@ -235,6 +247,13 @@ static struct {
     SDL_GPUBuffer *vbuf;
     SDL_GPUTransferBuffer *vtb;
     uint32_t vsize;
+    GTex tex[MAX_TEX];
+    int ntex;
+    uint32_t tex_bytes;
+    SDL_GPUTexture *white;   /* 1 x 1, for untextured primitives */
+    SDL_GPUSampler *samplers[16]; /* bit 0 bilinear minifying, 1 magnifying, 2 clamp u, 3 clamp v */
+    SDL_GPUTransferBuffer *tex_tb;
+    uint32_t tex_tb_size;
     SDL_GPUTexture *stage;   /* 480 x 272, for copying VRAM up */
     SDL_GPUTransferBuffer *stage_tb;
     uint32_t *rgba;          /* 480 x 272 */
@@ -284,6 +303,12 @@ static void ge_shutdown(void)
         SDL_ReleaseGPUGraphicsPipeline(g.dev, ge.pipes[i].p);
     if (ge.vbuf) SDL_ReleaseGPUBuffer(g.dev, ge.vbuf);
     if (ge.vtb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.vtb);
+    for (int i = 0; i < ge.ntex; i++)
+        if (ge.tex[i].tex) SDL_ReleaseGPUTexture(g.dev, ge.tex[i].tex);
+    if (ge.white) SDL_ReleaseGPUTexture(g.dev, ge.white);
+    for (int i = 0; i < 16; i++)
+        if (ge.samplers[i]) SDL_ReleaseGPUSampler(g.dev, ge.samplers[i]);
+    if (ge.tex_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.tex_tb);
     if (ge.stage) SDL_ReleaseGPUTexture(g.dev, ge.stage);
     if (ge.stage_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.stage_tb);
     SDL_free(ge.v);
@@ -428,6 +453,8 @@ bool psp_gpu_ge_target(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
     return true;
 }
 
+int psp_gpu_ge_scale(void) { return ge.scale; }
+
 void psp_gpu_ge_reload(uint32_t off, uint32_t len)
 {
     for (int i = 0; i < MAX_GT; i++) {
@@ -485,6 +512,137 @@ static int blend_factor(int sel, bool is_src, uint32_t fix, bool *uses_const)
     }
 }
 
+/* ---- Step 3: textures ---- */
+
+static SDL_GPUTexture *make_texture(int w, int h)
+{
+    SDL_GPUTextureCreateInfo ti = {.type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                   .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)w, .height = (Uint32)h,
+                                   .layer_count_or_depth = 1, .num_levels = 1};
+    return SDL_CreateGPUTexture(g.dev, &ti);
+}
+
+/* RGBA pixels into a texture, in a command buffer of its own (submitted before the
+ * draws that use it). */
+static bool upload_texture(SDL_GPUTexture *tex, const uint32_t *rgba, int w, int h)
+{
+    uint32_t bytes = (uint32_t)w * (uint32_t)h * 4;
+    if (bytes > ge.tex_tb_size) {
+        if (ge.tex_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.tex_tb);
+        SDL_GPUTransferBufferCreateInfo bi = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
+                                              .size = SDL_max(bytes, 1u << 20)};
+        ge.tex_tb = SDL_CreateGPUTransferBuffer(g.dev, &bi);
+        ge.tex_tb_size = ge.tex_tb ? bi.size : 0;
+        if (!ge.tex_tb)
+            return false;
+    }
+    void *map = SDL_MapGPUTransferBuffer(g.dev, ge.tex_tb, true);
+    if (!map)
+        return false;
+    memcpy(map, rgba, bytes);
+    SDL_UnmapGPUTransferBuffer(g.dev, ge.tex_tb);
+    SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(g.dev);
+    if (!cb)
+        return false;
+    SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
+    SDL_GPUTextureTransferInfo from = {.transfer_buffer = ge.tex_tb, .pixels_per_row = (Uint32)w};
+    SDL_GPUTextureRegion to = {.texture = tex, .w = (Uint32)w, .h = (Uint32)h, .d = 1};
+    SDL_UploadToGPUTexture(cp, &from, &to, false);
+    SDL_EndGPUCopyPass(cp);
+    return SDL_SubmitGPUCommandBuffer(cb);
+}
+
+static SDL_GPUSampler *sampler(int i)
+{
+    if (!ge.samplers[i]) {
+        SDL_GPUSamplerCreateInfo si = {
+            .min_filter = (i & 1) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
+            .mag_filter = (i & 2) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
+            .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+            .address_mode_u = (i & 4) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+            .address_mode_v = (i & 8) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+            .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        };
+        ge.samplers[i] = SDL_CreateGPUSampler(g.dev, &si);
+    }
+    return ge.samplers[i];
+}
+
+int psp_gpu_tex_find(uint64_t key)
+{
+    static int hint;
+    if (hint < ge.ntex && ge.tex[hint].tex && ge.tex[hint].key == key) {
+        ge.tex[hint].used = ge.gen;
+        return hint;
+    }
+    for (int i = 0; i < ge.ntex; i++)
+        if (ge.tex[i].tex && ge.tex[i].key == key) {
+            ge.tex[i].used = ge.gen;
+            return hint = i;
+        }
+    return -1;
+}
+
+/* The least recently used texture goes, and its number is free; one used in this list
+ * only after a flush (batches waiting to be drawn point to it). */
+static int tex_evict(void)
+{
+    int pick = -1;
+    for (int i = 0; i < ge.ntex; i++)
+        if (ge.tex[i].tex && (pick < 0 || ge.tex[i].used < ge.tex[pick].used))
+            pick = i;
+    if (pick < 0)
+        return -1;
+    if (ge.tex[pick].used == ge.gen)
+        psp_gpu_ge_flush();
+    SDL_ReleaseGPUTexture(g.dev, ge.tex[pick].tex); /* SDL keeps it until the GPU is done */
+    ge.tex_bytes -= ge.tex[pick].bytes;
+    memset(&ge.tex[pick], 0, sizeof ge.tex[pick]);
+    return pick;
+}
+
+int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h)
+{
+    if (!g.dev || w < 1 || h < 1 || w > 1024 || h > 1024)
+        return -1;
+    uint32_t bytes = (uint32_t)w * (uint32_t)h * 4;
+    int slot = -1;
+    while (ge.tex_bytes + bytes > TEX_BUDGET && (slot = tex_evict()) >= 0) {
+    }
+    if (slot < 0)
+        for (int i = 0; i < ge.ntex && slot < 0; i++)
+            if (!ge.tex[i].tex)
+                slot = i;
+    if (slot < 0)
+        slot = ge.ntex < MAX_TEX ? ge.ntex++ : tex_evict();
+    if (slot < 0)
+        return -1;
+    SDL_GPUTexture *t = make_texture(w, h);
+    if (!t || !upload_texture(t, rgba, w, h)) {
+        SDL_Log("[gpu] texture %d x %d failed: %s", w, h, SDL_GetError());
+        if (t) SDL_ReleaseGPUTexture(g.dev, t);
+        return -1;
+    }
+    GTex *e = &ge.tex[slot];
+    e->key = key;
+    e->tex = t;
+    e->bytes = bytes;
+    e->used = ge.gen;
+    ge.tex_bytes += bytes;
+    return slot;
+}
+
+static SDL_GPUTexture *white(void)
+{
+    if (!ge.white) {
+        uint32_t px = 0xFFFFFFFFu;
+        ge.white = make_texture(1, 1);
+        if (ge.white)
+            upload_texture(ge.white, &px, 1, 1);
+    }
+    return ge.white;
+}
+
 static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
 {
     for (int i = 0; i < ge.npipes; i++)
@@ -493,7 +651,7 @@ static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
     if (ge.npipes == MAX_PIPES)
         return NULL;
     SDL_GPUShader *vs = shader(k_ge_vert_spv, sizeof k_ge_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 1);
-    SDL_GPUShader *fs = shader(k_ge_frag_spv, sizeof k_ge_frag_spv, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0);
+    SDL_GPUShader *fs = shader(k_ge_frag_spv, sizeof k_ge_frag_spv, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
     if (!vs || !fs) {
         if (vs) SDL_ReleaseGPUShader(g.dev, vs);
         if (fs) SDL_ReleaseGPUShader(g.dev, fs);
@@ -516,15 +674,19 @@ static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
         },
     };
     SDL_GPUVertexBufferDescription vb = {.slot = 0, .pitch = sizeof(GpuVtx), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX};
-    SDL_GPUVertexAttribute va[2] = {
-        {.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, .offset = 0},
-        {.location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, .offset = 12},
+    SDL_GPUVertexAttribute va[3] = {
+        {.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
+         .offset = offsetof(GpuVtx, x)},
+        {.location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+         .offset = offsetof(GpuVtx, u)},
+        {.location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+         .offset = offsetof(GpuVtx, color)},
     };
     SDL_GPUGraphicsPipelineCreateInfo pi = {
         .vertex_shader = vs,
         .fragment_shader = fs,
         .vertex_input_state = {.vertex_buffer_descriptions = &vb, .num_vertex_buffers = 1,
-                               .vertex_attributes = va, .num_vertex_attributes = 2},
+                               .vertex_attributes = va, .num_vertex_attributes = 3},
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .rasterizer_state = {.fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE},
         .depth_stencil_state = {
@@ -614,6 +776,17 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     } else {
         t->clr_x0 = t->clr_x1 = 0;
     }
+    int tex = s->tex >= 0 && s->tex < ge.ntex && ge.tex[s->tex].tex ? s->tex : -1;
+    int smp = s->min_linear | s->mag_linear << 1 | s->clamp_u << 2 | s->clamp_v << 3;
+    Batch fb = {0};
+    fb.frag.mode[0] = (tex >= 0) | (s->tfunc & 7) << 1 | s->trgba << 4 | s->tdbl << 5;
+    fb.frag.mode[1] = s->atest && !s->clear ? s->at_func & 7 : 8;
+    fb.frag.mode[2] = s->at_ref;
+    fb.frag.mode[3] = s->at_mask;
+    for (int i = 0; i < 4; i++)
+        fb.frag.env[i] = (float)((s->tenv >> (8 * i)) & 255) / 255.0f;
+    if (tex < 0)
+        smp = 0;
     int sc = t->scale;
     int sx = SDL_max(s->x0, 0) * sc, sy = SDL_max(s->y0, 0) * sc;
     int ex = SDL_min(s->x1 + 1, GT_W) * sc, ey = SDL_min(s->y1 + 1, GT_H) * sc;
@@ -630,7 +803,8 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     memcpy(ge.v + ge.nv, v, sizeof *v * (size_t)n);
     Batch *last = ge.nb ? &ge.b[ge.nb - 1] : NULL;
     if (last && last->t == t && last->pipe == pi && last->first + last->count == ge.nv && last->sx == sx &&
-        last->sy == sy && last->sw == ex - sx && last->sh == ey - sy && !memcmp(last->bc, bc, sizeof bc)) {
+        last->sy == sy && last->sw == ex - sx && last->sh == ey - sy && !memcmp(last->bc, bc, sizeof bc) &&
+        last->tex == tex && last->sampler == smp && !memcmp(&last->frag, &fb.frag, sizeof fb.frag)) {
         last->count += n;
     } else {
         if (ge.nb == ge.capb) {
@@ -651,6 +825,9 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
         b->sw = ex - sx;
         b->sh = ey - sy;
         memcpy(b->bc, bc, sizeof bc);
+        b->tex = tex;
+        b->sampler = smp;
+        b->frag = fb.frag;
     }
     ge.nv += n;
 }
@@ -688,6 +865,7 @@ void psp_gpu_ge_flush(void)
     SDL_GPUBufferRegion to = {.buffer = ge.vbuf, .size = bytes};
     SDL_UploadToGPUBuffer(cp, &from, &to, true);
     SDL_EndGPUCopyPass(cp);
+    white(); /* made (and uploaded) before the draws */
     float scale[4] = {2.0f / GT_W, 2.0f / GT_H, 0, 0};
     SDL_PushGPUVertexUniformData(cb, 0, scale, sizeof scale);
     for (int i = 0; i < ge.nb;) {
@@ -707,12 +885,21 @@ void psp_gpu_ge_flush(void)
         SDL_GPUBufferBinding vbb = {.buffer = ge.vbuf};
         SDL_BindGPUVertexBuffers(rp, 0, &vbb, 1);
         int last_pipe = -1;
+        const Batch *prev = NULL;
         for (; i < ge.nb && ge.b[i].t == t; i++) {
             const Batch *b = &ge.b[i];
             if (b->pipe != last_pipe) {
                 SDL_BindGPUGraphicsPipeline(rp, ge.pipes[b->pipe].p);
                 last_pipe = b->pipe;
             }
+            if (!prev || prev->tex != b->tex || prev->sampler != b->sampler) {
+                SDL_GPUTextureSamplerBinding tsb = {.texture = b->tex >= 0 ? ge.tex[b->tex].tex : white(),
+                                                    .sampler = sampler(b->sampler)};
+                SDL_BindGPUFragmentSamplers(rp, 0, &tsb, 1);
+            }
+            if (!prev || memcmp(&prev->frag, &b->frag, sizeof b->frag))
+                SDL_PushGPUFragmentUniformData(cb, 0, &b->frag, sizeof b->frag);
+            prev = b;
             SDL_Rect r = {b->sx, b->sy, b->sw, b->sh};
             SDL_SetGPUScissor(rp, &r);
             SDL_FColor c = {b->bc[0], b->bc[1], b->bc[2], b->bc[3]};

@@ -5,14 +5,14 @@ software copy of the PSP's graphics chip. The GPU renderer moves that drawing on
 graphics card, so the internal resolution and anti-aliasing can run at full speed. It
 is being built in steps (the plan: `docs/DESIGN.md`, "Plan: a GPU renderer").
 
-**What it does today (step 2):** the port starts the graphics card (Vulkan) and makes the
-window's renderer on it (step 1). The game's untextured drawing (clears, flat and
-shaded triangles, sprites, lines, points, blending, the depth test) is now also drawn
-by the graphics card, at the internal resolution, into its own copy of the screen.
-**The CPU still draws everything as well**, and the window shows the graphics card's
-picture only when a whole frame was something it can draw. Nearly every game screen
-uses textures, which come in step 3, so for now you will almost always see the CPU's
-picture. This step checks that the GPU's drawing matches the CPU's.
+**What it does today (step 3):** the port starts the graphics card (Vulkan) and makes the
+window's renderer on it. The graphics card draws the game's primitives (shapes, sprites,
+textures in every PSP format, the texture functions, the alpha test, blending, the
+depth test) at the internal resolution, into its own copy of the screen. **The CPU still
+draws everything as well**, and the window shows the graphics card's picture only when a
+whole frame was something it can draw. In practice that means **menus and story scenes
+come from the graphics card** (sharp at 2x and above), while **battles are still the
+CPU's picture** until fog and stencil arrive in step 4.
 
 Software is the default for now. Once the GPU renderer draws the game and matches the
 software picture on your tests, GPU becomes the default and Software stays as an
@@ -26,10 +26,11 @@ option.
 3. Close the menu and **restart the game** (it takes effect at the next start).
 4. In the log (the `run.bat` window), look for:
    - `[gpu] GPU device: vulkan ...` and `renderer gpu`: it works.
-   - `[gpu] not on the GPU yet: textures (...)`: expected in step 2; that frame is
-     shown from the CPU's picture.
    - `[gpu] a frame drawn by the GPU is on screen`: the graphics card's own picture was
-     shown (only on screens without textures, so maybe never in step 2).
+     shown (a menu, for example).
+   - `[gpu] not on the GPU yet: fog (...)` (or stencil, mipmaps): expected; such frames
+     (battles) are shown from the CPU's picture.
+   - When you quit: `[gpu] frames shown: N drawn by the GPU, M from the software GE`.
    - `[platform] the GPU renderer can't start: drawing as before (software)`, with a
      `[gpu]` line saying why above it: it didn't, and the game carries on in software.
 
@@ -52,21 +53,27 @@ To go back: Drawing > Software, or `backend = software`, and restart.
 
 ## Limits
 
-- Step 2: textures aren't on the GPU yet, so game screens are still shown from the
-  CPU's picture.
-- **With GPU on, the internal resolution and anti-aliasing apply only to the GPU's
-  picture.** The CPU's picture is drawn at 1x then (drawing it large as well would cost
-  the CPU time the GPU renderer is meant to save), so until step 3 the game looks like
-  1x with GPU on. Use Software for the sharp CPU picture in the meantime.
+- Step 3: fog, the separate specular colour, stencil, mipmaps, pixel masks, textured
+  lines and points aren't on the GPU yet (step 4), nor pictures the game draws into a
+  texture and reads back (step 5). A frame with any of them is shown from the CPU's
+  picture. That covers battles.
+- **With GPU on, the internal resolution applies only to the GPU's picture.** The
+  CPU's picture is drawn at 1x then (drawing it large as well would cost the CPU time
+  the GPU renderer is meant to save), so **battles look like 1x with GPU on** until
+  step 4. Use Software for sharp battles in the meantime.
 - Anti-aliasing isn't on the GPU yet (step 6).
-- Tested in the cloud with Mesa's lavapipe (Vulkan on the CPU). Step 1 was checked on
-  Windows with an RTX 3060; **step 2 on Windows: not tested yet.**
+- The GPU's picture keeps 8 bits a channel where the game draws into a 16-bit buffer,
+  and doesn't dither it yet: smooth gradients can look a touch smoother than the PSP's.
+- Tested in the cloud with Mesa's lavapipe (Vulkan on the CPU), on test drawings and on
+  the game's menus, story and a battle. Step 1 was checked on Windows with an RTX 3060;
+  **step 3 on Windows: not tested yet.**
 
 ## Where it lives
 
 - `src/platform/gpu.c` / `gpu.h`: the GPU device, the shared renderer, the present
   shader's pipeline; the GPU copies of the displayed buffers and their pipelines.
-- `src/platform/ge.c`: "the GPU renderer" section sends primitives to `gpu.c`.
+- `src/platform/ge.c`: "the GPU renderer" section sends primitives to `gpu.c`, and
+  decodes textures for it (kept on the GPU by a hash of their bytes and CLUT).
 - `src/platform/shaders/*.vert`, `*.frag`: the shaders (GLSL). `tools/build_shaders.sh`
   compiles them to SPIR-V into `src/platform/shaders/gen/` (kept in the repository, so
   building the port doesn't need the shader tools).

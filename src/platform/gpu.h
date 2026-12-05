@@ -29,6 +29,8 @@ SDL_Texture *psp_gpu_picture(const uint32_t *rgba, int w, int h);
 
 typedef struct GpuVtx {
     float x, y, z;  /* the buffer's 1x pixels; z 0..1 (the PSP's 0..65535) */
+    float w;        /* clip w, for perspective-correct texture coordinates (1: none) */
+    float u, v;     /* texture coordinates, 0..1 across level 0 */
     uint32_t color; /* R in the low byte, A (the PSP's stencil) in the high byte */
 } GpuVtx;
 
@@ -41,6 +43,14 @@ typedef struct GpuState {
     uint8_t sf, df, op;              /* the PSP's ALPHA register fields */
     uint32_t sfix, dfix;
     int16_t x0, y0, x1, y1;          /* scissor, 1x pixels, inclusive */
+    int tex;                         /* a texture from psp_gpu_tex_find/add, or -1 */
+    uint8_t tfunc;                   /* TFUNC: function 0-4 */
+    bool trgba, tdbl;                /* its alpha-from-texture and colour-doubling bits */
+    bool min_linear, mag_linear;     /* the sampler: bilinear when minifying, magnifying */
+    bool clamp_u, clamp_v;           /* clamp (else wrap) */
+    uint32_t tenv;                   /* TEC: the environment colour */
+    bool atest;                      /* the alpha test */
+    uint8_t at_func, at_ref, at_mask;
 } GpuState;
 
 /* The GPU scale (the internal resolution; 1 = 480 x 272). From the next list on. */
@@ -49,6 +59,8 @@ void psp_gpu_set_scale(int n);
  * draw; `vram` is that buffer in VRAM, read when the game wrote it itself). False if
  * there is none (the GPU renderer isn't running, or it couldn't be made). */
 bool psp_gpu_ge_target(uint32_t fbp, int psm, int fbw, const uint8_t *vram);
+/* The scale the GPU copies are drawn at (game thread). */
+int psp_gpu_ge_scale(void);
 /* Triangles (n a multiple of 3) for the selected target, with that state. */
 void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n);
 /* The selected target got a primitive the GPU can't draw yet: its picture is not
@@ -62,6 +74,13 @@ void psp_gpu_ge_flush(void);
 /* At the end of each display list, after the software GE has drawn it: submits, and
  * notes VRAM as the GE left it. */
 void psp_gpu_ge_end_list(void);
+/* Step 3: textures, decoded to RGBA by ge.c and kept on the GPU by a key (ge.c's
+ * hash of the texture's place, format, CLUT and bytes). -1 if there is none. Valid
+ * until the end of the display list it was found in. */
+int psp_gpu_tex_find(uint64_t key);
+/* The texture is w x h RGBA (R in the low byte); returns its number, or -1. */
+int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h);
+
 /* Main thread: the GPU picture of the displayed buffer, if it is complete and VRAM
  * holds nothing the game wrote itself since; else NULL (show the software picture). */
 SDL_Texture *psp_gpu_ge_shown(uint32_t fbp, int psm, int fbw);
