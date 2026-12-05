@@ -304,6 +304,17 @@ int main(int argc, char **argv)
               savedata_team_member(2, 0) == 4 && savedata_team_member(2, 1) == 5 && team_trade_cards_used() == 6,
           "UNIT.CHE's team 3 installed as team 3 on cards 5 and 6");
 
+    /* The battle records (+0x481F0): AddBattle adds one, at most 99999; the Victory
+     * Points word follows them at +0x48394 (0x481F0 + 0x1A4). */
+    int runs = savedata_record_word(REC_TEST_RUNS);
+    savedata_record_add(REC_TEST_RUNS);
+    int money = savedata_money();
+    CHECK(savedata_record_word(REC_TEST_RUNS) == runs + 1 && savedata_money() == money,
+          "Test Programs Run %d -> %d, Victory Points untouched (%d)", runs, savedata_record_word(REC_TEST_RUNS), money);
+    savedata_record_add(REC_MISSIONS_DONE);
+    CHECK(savedata_money() == money, "the last record word (+0x1A0) is below the Victory Points");
+    CHECK(savedata_record_word(0x1A4) == 0 && savedata_record_word(2) == 0, "offsets outside the records read 0");
+
     printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

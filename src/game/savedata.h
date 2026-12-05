@@ -229,6 +229,22 @@ int savedata_money(void);
 void savedata_add_money(int amount);
 void savedata_spend_money(int amount);
 
+/* The battle records (+0x481F0, FUN_0889d2e8 through FUN_08885f58): words read by
+ * the Battle screen's record window (CBattleSelectMngr, FUN_08821c18). */
+enum {
+    REC_TEST_RUNS = 0x000,     /* Test Programs Run (FUN_088234f8 adds one a test battle) */
+    REC_BATTLES = 0x004,       /* Number of Battles (FUN_08947f38) */
+    REC_ARENA = 0x008,         /* Battle Arena battles (FUN_08808f98), then 100 results */
+    REC_MISSIONS = 0x19C,      /* Story Mode's mission battles (FUN_08818ff0) */
+    REC_MISSIONS_DONE = 0x1A0, /* Completed Missions */
+};
+int savedata_record_word(int offset);
+/* CBaseRecordDataBase::AddBattle (FUN_08821268 / FUN_08821238): one more, at most 99999. */
+void savedata_record_add(int offset);
+/* CBattleArenaRecordDataBase (FUN_08821540): how many of the 100 arena opponents
+ * have result `result` (0 none, 1 bronze, 2 silver, 3 gold). */
+int savedata_arena_result_count(int result);
+
 /* CMenuLimitDataBase (+0x479B0, FUN_0889d278): words of 0 / 1 that switch menu items
  * off and on. Word 6 + n is OKE Configuration's item n (FUN_0895e3c4), word 0x67 + n
  * the System Menu's (FUN_0895e8d4). */
