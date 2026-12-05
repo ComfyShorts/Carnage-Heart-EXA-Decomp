@@ -13,6 +13,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
 #include "lesson.h"
 #include "pad.h"
 #include "sound.h"
@@ -41,6 +42,7 @@
 #define STAGE_NAMES 0x004812F8u /* CPresetStage names (FUN_08a359dc), 0xAF */
 #define STAGE_TABLE 0x0041D854u /* CPresetStage entries, 0x14 bytes: map, local type, ... */
 #define STAGE_PART 0x00434FC4u  /* CStageSelectWnd: stage -> preview part (FUN_08aaf62c) */
+#define STAGE_SHOWN 3 /* CStageSelectWnd shows three pictures and part of a fourth */
 #define STAGE_ORDER 0x0043502Cu /* stage -> list position (FUN_08aaf678) */
 #define MODE_ITEMS 0x00472BE0u  /* the top menu's item ids, 5 words */
 #define ARENA_NAMES 0x0044D8F0u /* the opponents' names, 100 pointers */
@@ -182,6 +184,7 @@ typedef enum {
     SCR_TEST_SIDE,  /* the Enemy / Friend popup (CBattleTestMngr +0x78) */
     SCR_TEST_TEAM,  /* Select OKE to Test: Register Member on a battle team */
     SCR_FIELD,      /* the field menu: Select Map, Map Size, Barricade */
+    SCR_FIELD_POPUP, /* Map Size / Barricade's popup (CBattleTestMngr +0x90 / +0x94) */
     SCR_STAGES,     /* CStageSelectWnd */
     SCR_ARENA,      /* CBattleArenaMngr top menu */
     SCR_OPPONENTS,  /* CBattleArenaSelectWnd */
@@ -204,6 +207,8 @@ static struct {
     UiMenu mode, select, test, field, arena, sys;
     int team_side;          /* Select OKE to Test: 0 Enemy, 1 Friend */
     UiPopup side_popup;
+    UiPopup field_popup;    /* Map Size or Barricade, whichever is open */
+    int field_popup_id;     /* 1 Map Size, 2 Barricade */
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
     int stage_cursor, stage_scroll;
     int opponent, opp_scroll;
@@ -377,8 +382,7 @@ static void build_test_menu(void)
 /* setupFieldMenu (FUN_088291cc): Select Map, Map Size, Barricade; help 0x44-0x46. */
 static void build_field_menu(void)
 {
-    top_menu(&g.field, 136);
-    g.field.value_x = 134;
+    top_menu(&g.field, 0);
     for (int i = 0; i < 3; i++)
         ui_menu_add(&g.field, s_test(11 + i), i, 0x44 + i, PART_BF_MENB4, PART_BF_MENL4);
 }
@@ -404,13 +408,9 @@ static int map_size_index(void)
     return SDL_clamp(savedata_test_map_size() / 180 - 1, 0, 2);
 }
 
-/* The Test Program's top menu shows no values (the time is drawn by CBattleInfoWnd);
- * the field menu's values are the port's until that screen is ported. */
+/* Neither menu shows values: CBattleInfoWnd and CStageInfoWnd draw them. */
 static void refresh_values(void)
 {
-    g.field.item[0].value = s_stage(savedata_test_stage());
-    g.field.item[1].value = s_test(14 + map_size_index());
-    g.field.item[2].value = s_test(17 + savedata_test_barricade());
 }
 
 static bool play_field(int field);
@@ -1045,19 +1045,48 @@ static int update_field(void)
     if (pad_pressed(PSP_CTRL_CIRCLE) && id == 0) {
         sound_se(SE_DECIDE, 1.0f);
         int st = savedata_test_stage();
-        g.stage_cursor = (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)st, (uint32_t)st);
+        g.stage_cursor = st == STAGE_RANDOM ? 0 : (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)st, (uint32_t)st);
+        g.stage_scroll = SDL_max(0, g.stage_cursor - STAGE_SHOWN + 1);
         push(SCR_STAGES);
-    } else if (id > 0 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
-        int d = pad_repeat(PSP_CTRL_RIGHT) ? 1 : -1;
-        if (id == 1)
-            savedata_set_test_map_size(((map_size_index() + d + 3) % 3 + 1) * 180);
-        else
-            savedata_set_test_barricade((savedata_test_barricade() + d + 3) % 3);
-        refresh_values();
+    } else if (pad_pressed(PSP_CTRL_CIRCLE) && id > 0) {
+        /* FUN_08827c98's popups: Map Size (+0x90) at (0x8C, title + 0x15), 0x50 wide,
+         * strings 14-16 (180 / 360 / 540 m, 0x08bd89d8); Barricade (+0x94) at (0x8C,
+         * title + 0x28), 0x9E wide, strings 17-19. Each opens on the current value. */
+        sound_se(SE_DECIDE, 1.0f);
+        g.field_popup_id = id;
+        if (id == 1) {
+            ui_popup_init(&g.field_popup, 0x8C, 0x19 + 0x15, 0x50);
+            for (int i = 0; i < 3; i++)
+                ui_popup_add(&g.field_popup, s_test(14 + i), 0x45);
+            g.field_popup.cursor = map_size_index();
+        } else {
+            ui_popup_init(&g.field_popup, 0x8C, 0x19 + 0x28, 0x9E);
+            for (int i = 0; i < 3; i++)
+                ui_popup_add(&g.field_popup, s_test(17 + i), 0x46);
+            g.field_popup.cursor = savedata_test_barricade();
+        }
+        push(SCR_FIELD_POPUP);
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
         ui_menu_open(&g.test);
+    }
+    return 1;
+}
+
+static int update_field_popup(void)
+{
+    int r = ui_popup_update(&g.field_popup);
+    if (r >= 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        if (g.field_popup_id == 1)
+            savedata_set_test_map_size((r + 1) * 180); /* FUN_0887e2b8 */
+        else
+            savedata_set_test_barricade(r);             /* FUN_0887e378 */
+        pop();
+    } else if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
     }
     return 1;
 }
@@ -1084,35 +1113,49 @@ static bool stage_enabled(int pos)
     return stage_ok(stage_at(pos));
 }
 
-#define STAGE_ROWS 9
+/* CStageSelectWnd (Create FUN_08aae130 at (0, 0x50)): the stage pictures in a row
+ * from x (0x1D0 - 3 x width) / 2, a picture's width + 8 apart (the cursor window is
+ * 3 x width + 0x10), the name window (bf_mpwind, FUN_08aafd10) at (0, 0x54) under
+ * them, 0x1E0 wide, the name centred in white (FUN_08aaff5c). Left / right move;
+ * triangle is "Select Randomly" (string 54). The game's random choice marks several
+ * stages (CBattleParam +0x6C4); the port's stands for it with stage 25. */
+static int stage_count(void)
+{
+    return STAGE_LIST; /* place 0 is "Select Randomly" (stage 25, order table entry 0) */
+}
 
 static int update_stages(void)
 {
-    int old_cursor = g.stage_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old_cursor = g.stage_cursor, n = stage_count();
+    if (g.stage_cursor >= n)
+        g.stage_cursor = 0;
+    if (pad_repeat(PSP_CTRL_LEFT)) {
         if (g.stage_cursor > 0)
             g.stage_cursor--;
-        else if (pad_trigger(PSP_CTRL_UP))
-            g.stage_cursor = STAGE_LIST - 1;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        if (g.stage_cursor < STAGE_LIST - 1)
+        else if (pad_trigger(PSP_CTRL_LEFT))
+            g.stage_cursor = n - 1;
+    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
+        if (g.stage_cursor < n - 1)
             g.stage_cursor++;
-        else if (pad_trigger(PSP_CTRL_DOWN))
+        else if (pad_trigger(PSP_CTRL_RIGHT))
             g.stage_cursor = 0;
     }
     if (g.stage_cursor != old_cursor)
         sound_se(SE_CURSOR, 1.0f);
     if (g.stage_cursor < g.stage_scroll)
         g.stage_scroll = g.stage_cursor;
-    if (g.stage_cursor >= g.stage_scroll + STAGE_ROWS)
-        g.stage_scroll = g.stage_cursor - STAGE_ROWS + 1;
+    if (g.stage_cursor >= g.stage_scroll + STAGE_SHOWN)
+        g.stage_scroll = g.stage_cursor - STAGE_SHOWN + 1;
     if (pad_pressed(PSP_CTRL_CIRCLE) && stage_enabled(g.stage_cursor)) {
         sound_se(SE_DECIDE, 1.0f);
         savedata_set_test_stage(stage_at(g.stage_cursor));
-        refresh_values();
         pop();
     } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_ERROR, 1.0f); /* a locked stage */
+    } else if (pad_pressed(PSP_CTRL_TRIANGLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        savedata_set_test_stage(STAGE_RANDOM);
+        pop();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
@@ -1308,6 +1351,7 @@ int battle_menu_update(float dt)
     case SCR_TEST_SIDE: r = update_test_side(); break;
     case SCR_TEST_TEAM: r = update_test_team(); break;
     case SCR_FIELD: r = update_field(); break;
+    case SCR_FIELD_POPUP: r = update_field_popup(); break;
     case SCR_STAGES: r = update_stages(); break;
     case SCR_ARENA: r = update_arena(); break;
     case SCR_OPPONENTS: r = update_opponents(); break;
@@ -1403,6 +1447,8 @@ int battle_menu_titles(MenuTitle *out, int max)
         case SCR_SELECT: out[n++] = (MenuTitle){s_select(2), MTW_COLOR_BATTLE}; break;
         case SCR_TEST: out[n++] = (MenuTitle){s_test(2), MTW_COLOR_BATTLE}; break;
         case SCR_TEST_TEAM: out[n++] = (MenuTitle){s_test(3), MTW_COLOR_BATTLE}; break; /* FUN_08826a98(3) */
+        case SCR_FIELD: out[n++] = (MenuTitle){s_test(4), MTW_COLOR_BATTLE}; break;
+        case SCR_STAGES: out[n++] = (MenuTitle){s_test(11), MTW_COLOR_BATTLE}; break;
         case SCR_ARENA: out[n++] = (MenuTitle){s_arena(2), MTW_COLOR_BATTLE}; break;
         case SCR_SYSTEM: out[n++] = (MenuTitle){gamedata_string(SYSTEM_TITLE), MTW_COLOR_LOUNGE}; break;
         default: break;
@@ -1424,6 +1470,7 @@ static const char *help_text(void)
     case SCR_TEST_SIDE: return s_test(g.side_popup.help[g.side_popup.cursor]);
     case SCR_TEST_TEAM: return team_members_help();
     case SCR_STAGES: return s_test(68);
+    case SCR_FIELD_POPUP: return s_test(g.field_popup.help[g.field_popup.cursor]);
     case SCR_OPPONENTS: return s_arena(45);
     case SCR_TEAMS: return team_string(0x41);
     case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
@@ -1490,18 +1537,51 @@ static void frame_row(int left, int right, int x, int y, int w, int v, int h)
                           BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
 }
 
-static void draw_stage_info(int x, int y, int stage)
+/* Mode 1 (the Map menu) puts a 0x1E-high top over it, part 0x2ED with both ends
+ * from the one picture: "FIELD%02d" (the stage's list place, FUN_08aae854) and the stage's
+ * name in white at (+4, +2) and (+4, +0x11), "RANDOM" and stage 0x19's name for a
+ * random stage (FUN_08aa8f2c); the picture and the rows start at +0x21. */
+#define STAGE_FIELD_FMT 0x0043485Cu /* 0x08c3885c "FIELD%02d" */
+#define STAGE_RANDOM_STR 0x00434868u /* 0x08c38868 "RANDOM" */
+
+static void draw_info_top(int x, int y, int w)
+{
+    Picture *t = ui_part(0x2ED);
+    if (!t)
+        return;
+    int tw = picture_width(t);
+    picture_draw_rect(t, x, y, 0, 0, 0, 10, 0x1E, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    picture_draw_ex(t, x + 10, y, 0, w - 20, 0x1E, 10, 0, 10, 0x1E, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_rect(t, x + w - 10, y, 0, tw - 10, 0, 10, 0x1E, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+static void draw_stage_info(int x, int y, int stage, bool mode1)
 {
     TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0); /* FUN_08aa8b68 / FUN_08aa8bd0 */
     Picture *size_pic = ui_part(stage_part(STAGE_RANDOM));        /* the size comes from 0x19's */
     int pw = size_pic ? picture_width(size_pic) : 128, ph = size_pic ? picture_height(size_pic) : 72;
     int w = pw + ui_text_width(info_label(2), &st) + 0xE;
-    int rows = (ph - 0xB + 3) / 4;
-    frame_row(0x2E7, 0x2E8, x, y, w, 0, 9);
+    int top = mode1 ? 0x1E : 9, py = mode1 ? 0x21 : 4;
+    int rows = mode1 ? (ph - 3 + 3) / 4 : (ph - 0xB + 3) / 4;
+    if (mode1) {
+        draw_info_top(x, y, w);
+        TextStyle white = text_style(0, 6, 12, 12, 0, 0, 0xFFFFFFFF, 0);
+        char field[16];
+        if (stage == STAGE_RANDOM)
+            snprintf(field, sizeof field, "%s", gamedata_string(STAGE_RANDOM_STR));
+        else
+            snprintf(field, sizeof field, gamedata_string(STAGE_FIELD_FMT),
+                     (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)stage, (uint32_t)stage));
+        ui_text(field, &white, x + 4, y + 2, 1.0f);
+        const char *name = s_stage(stage);
+        ui_text(name ? name : "", &white, x + 4, y + 0x11, 1.0f);
+    } else {
+        frame_row(0x2E7, 0x2E8, x, y, w, 0, 9);
+    }
     for (int i = 0; i < rows; i++)
-        frame_row(0x2E9, 0x2EA, x, y + 9 + 4 * i, w, 0, 4);
-    frame_row(0x2EB, 0x2EC, x, y + 9 + 4 * rows, w, 2, 10);
-    ui_pic(ui_part(stage_part(stage)), x + 4, y + 4, 1.0f, false);
+        frame_row(0x2E9, 0x2EA, x, y + top + 4 * i, w, 0, 4);
+    frame_row(0x2EB, 0x2EC, x, y + top + 4 * rows, w, 2, 10);
+    ui_pic(ui_part(stage_part(stage)), x + 4, y + py, 1.0f, false);
     char size[16], temp[16];
     snprintf(size, sizeof size, "%d%s", savedata_test_map_size(), info_label(3));
     if (stage == STAGE_RANDOM)
@@ -1510,7 +1590,7 @@ static void draw_stage_info(int x, int y, int stage)
         snprintf(temp, sizeof temp, "%d%s", (int)gamedata_word(STAGE_TEMPS + 0x10u * (uint32_t)stage, 0), info_label(4));
     const char *text[6] = {info_label(0), size, info_label(1), temp, info_label(2),
                            info_label(5 + savedata_test_barricade())};
-    int lx = x + pw + 8, rx = x + w - 6, ty = y + 4;
+    int lx = x + pw + 8, rx = x + w - 6, ty = y + py;
     for (int i = 0; i < 6; i++, ty += 12) {
         int tx = i & 1 ? rx - ui_text_width(text[i], &st) : lx;
         ui_text(text[i], &st, tx, ty, 1.0f);
@@ -1560,16 +1640,11 @@ static void draw_test_info(void)
     if (unit && (r >> 16 & 0xFF))
         picture_draw_rect(unit, x, y, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16 & 0xFF), (int)(r >> 24),
                           BLEND_ALPHA, 0xFF404040, 0, 0);
-    draw_stage_info(2, 146, savedata_test_stage());
+    draw_stage_info(2, 146, savedata_test_stage(), false);
 }
 
 static void draw_test_side(void)
 {
-    if (top() == SCR_FIELD || top() == SCR_STAGES) {
-        int st = top() == SCR_STAGES ? stage_at(g.stage_cursor) : savedata_test_stage();
-        draw_stage_panel(330, 120, st, NULL);
-        return;
-    }
     draw_test_info();
 }
 
@@ -1599,10 +1674,64 @@ static void draw_list_window(int x, int y, int w, int rows, int first, int count
     }
 }
 
-static void stage_label(int pos, char *out, size_t n)
+/* sd_arro1's 32 x 16 picture (a triangle pointing up in its top half) turned a
+ * quarter to point left or right, into a 16 x 32 box at (x, y). The PSP turns a
+ * sprite by giving its corners in another order; the port's sprites don't, so this
+ * draws it as a textured strip. */
+typedef struct TurnVertex {
+    int16_t u, v, x, y, z;
+} TurnVertex;
+
+static void draw_turned(Picture *p, int x, int y, bool left)
 {
-    const char *s = s_stage(stage_at(pos));
-    snprintf(out, n, "%s", s ? s : "?");
+    TurnVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+    if (!p || !v)
+        return;
+    int16_t a = left ? 0 : 16, b = left ? 16 : 0;
+    v[0] = (TurnVertex){0, a, (int16_t)x, (int16_t)y, 0};
+    v[1] = (TurnVertex){0, b, (int16_t)(x + 16), (int16_t)y, 0};
+    v[2] = (TurnVertex){32, a, (int16_t)x, (int16_t)(y + 32), 0};
+    v[3] = (TurnVertex){32, b, (int16_t)(x + 16), (int16_t)(y + 32), 0};
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuColor(0xFFFFFFFF);
+    picture_bind(p);
+    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 4, NULL, v);
+}
+
+/* CStageSelectWnd's row (see update_stages): up to four pictures from the scroll
+ * place, each with a dark shadow 4 right and down (measured on PPSSPP, the
+ * shadow's source isn't found), the stages that can't be chosen dimmed; yellow
+ * arrows (part 0x57, not verified as the game's) beside the cursor's picture;
+ * the name window across the screen at y 164 with the cursor stage's name centred
+ * in white; the "Select Randomly" key guide at (1, 0xCE). */
+static void draw_stage_row(void)
+{
+    Picture *first = ui_part(stage_part(STAGE_RANDOM));
+    int pw = first ? picture_width(first) : 128, ph = first ? picture_height(first) : 72;
+    int x0 = (0x1D0 - 3 * pw) / 2, y = 0x50, n = stage_count();
+    for (int i = 0; i < STAGE_SHOWN + 1 && g.stage_scroll + i < n; i++) {
+        int pos = g.stage_scroll + i, x = x0 + (pw + 8) * i;
+        ui_fill(x + 4, y + 4, pw, ph, 0x5A000000);
+        ui_pic(ui_part(stage_enabled(pos) ? stage_part(stage_at(pos)) : 0x57), x, y, 1.0f, false);
+    }
+    int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
+    Picture *arrow = ui_part(0x56); /* sd_arro1, turned a quarter each way */
+    if (arrow) {
+        int ay = y + ph / 2 - 16;
+        draw_turned(arrow, cx - 11, ay, true);
+        draw_turned(arrow, cx + pw - 5, ay, false);
+    }
+    Picture *bar = ui_part(PART_BF_MPWIND);
+    if (bar)
+        picture_draw_ex(bar, 0, 164, 0, 0x1E0, picture_height(bar), 0, 0, picture_width(bar), picture_height(bar),
+                        BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    TextStyle white = text_style(0, 8, 16, 16, 0, 0, 0xFFFFFFFF, 0); /* measured on PPSSPP */
+    const char *name = s_stage(stage_at(g.stage_cursor));
+    if (name)
+        ui_text(name, &white, 240 - ui_text_width(name, &white) / 2, 164 + (bar ? picture_height(bar) : 28) / 2 - 8,
+                1.0f);
+    TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s_test(54), ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
 }
 
 static void opp_label(int i, char *out, size_t n)
@@ -1750,12 +1879,14 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_FIELD:
         ui_menu_draw(&g.field);
+        draw_stage_info(210, 80, savedata_test_stage(), true); /* CBattleInfoWnd mode 1 */
         break;
-    case SCR_STAGES: {
-        draw_list_window(140, 30, 170, STAGE_ROWS, g.stage_scroll, STAGE_LIST, g.stage_cursor, stage_label,
-                         s_test(11), stage_enabled);
+    case SCR_FIELD_POPUP:
+        ui_popup_draw(&g.field_popup);
         break;
-    }
+    case SCR_STAGES:
+        draw_stage_row();
+        break;
     case SCR_ARENA:
         ui_menu_draw(&g.arena);
         draw_opponent_info(300, 30);
@@ -1818,7 +1949,8 @@ void battle_menu_draw(void)
     int from = 0;
     for (int i = 0; i < g.depth; i++)
         if (g.stack[i] == SCR_MODE || g.stack[i] == SCR_SELECT || g.stack[i] == SCR_TEST ||
-            g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM || g.stack[i] == SCR_TEST_TEAM)
+            g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM || g.stack[i] == SCR_TEST_TEAM ||
+            g.stack[i] == SCR_FIELD || g.stack[i] == SCR_STAGES)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);

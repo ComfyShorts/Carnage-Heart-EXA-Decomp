@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Map menu, Select Map picture row, Map Size and Barricade popups
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Map Size and Barricade now open the game's small popups (180 / 360 / 540 m;
+    No / Normal / Damaging Barricade) with the cursor on the current value. Before,
+    pressing circle on them did nothing (the port used left / right instead).
+  - The Map menu shows the stage window on the right as the game does (mode 1):
+    "FIELDnn" and the stage name on a top band, then the picture, Map, Air Temp. and
+    Barricade. A random stage shows "RANDOM" and "Select Randomly".
+  - Select Map is now the game's picture row: three pictures and part of a fourth,
+    yellow arrows beside the cursor's picture, the name bar under them and the
+    "Select Randomly" key guide. Left / right move (wrapping), circle picks,
+    triangle picks randomly, cross goes back. Place 0 of the row is the "RANDOM"
+    picture, as in the game's order table.
+  - Locked stages show the `bf_mpil` picture and can't be chosen.
+- **Why:** the owner's Map menu, Select Map and Map Size screenshots (port vs PPSSPP),
+  and "clicking on Map Size does nothing".
+- **Real or guess or not tested:**
+  - Real: the popups (`CPopupMenu` places and strings 14-19, help 0x45 / 0x46),
+    `CStageInfoWnd` mode 1 (`FUN_08aa8f2c`: "FIELD%02d" from the order table,
+    `FUN_08aae854`, "RANDOM" and stage 0x19's name), the order table with "RANDOM"
+    at place 0, `CStageSelectWnd` at (0, 0x50), pictures 136 apart, name window at
+    y 164, key guide string 54.
+  - Guess (matched to PPSSPP, not found in the code): the pictures' shadow, the
+    arrows (`sd_arro1` turned a quarter, drawn as a strip because the port's sprites
+    can't turn), the name bar's 8 x 16 text, and `bf_mpil` as the locked picture.
+  - Checked: cloud screenshots of the Map menu, both popups, Select Map, a random
+    stage, and ctest (only the expected disc-file failures).
+  - Not tested: real Windows.
+- **How to test:** Battle > Test Program > Map.
+- **Docs updated:** `docs/screens.md` (Map).
+- **Known gaps:** the game's random choice marks several stages (`+0x6c4`); the port
+  keeps one (stage 25).
+
 ## 2026-12-05: Select OKE to Test: the Enemy / Friend popup and Register Member
 
 - **Date:** 2026-12-05
