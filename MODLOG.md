@@ -44,6 +44,74 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** battle models are still unlit, so no polish in battle; the Snapshot
   screen isn't ported.
 
+## 2026-12-05: The equipped weapons show on the OKE model
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - The OKE model now shows the weapon that is fitted: each body has a bone per weapon
+    slot (the `WEAPON2` lines of `okeedit/<body>.txt`) and up to 50 weapon shapes in its
+    model (`part-WA01` .. `part-WE10`). A table in the EBOOT (`0x08bd2fe0`) picks the
+    shape for the weapon's type, body and slot (`FUN_0885a8bc`, `src/game/okemodel.c`,
+    `okemodel_set_weapons`).
+  - A model starts with its body file's `!EQUIPMENT` default weapons; OKE Configuration
+    (and the OKE card's picture) then puts the card's weapons on (`oke_view.c`).
+  - `tools/chexa_pack.py` takes the game folder from `CHEXA_USRDIR` (for the cloud).
+- **Why:** the owner's PPSSPP shots: swapping Weapon 1 between Nobelium Shell, Gallium
+  Beam Gun and 215 mm Shell changes the gun on the model; the port always drew the same one.
+- **Real or guess or not tested:**
+  - the shapes, the table and the bones: real (read from the code and the machine code of
+    `FUN_08a6af0c` / `FUN_08a6ac8c`); Sem with those three weapons matches the owner's
+    PPSSPP shots in cloud screenshots
+  - an empty slot keeps the last shape: real (the code skips it)
+  - battle shows the body's default weapons, not the card's: what the code says, not
+    checked against PPSSPP
+  - the weight total: the port's sum is the game's function for function
+    (`FUN_089edebc`); the 100 kg difference in the owner's shots is not explained yet
+  - on Windows: not tested
+  - `chexa-oke-view-test`: every body, slot and weapon (2034 shapes, 16 the model lacks
+    on the nh body, kept as the game does) passes
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware > Weapon 1 on a Sem: fit Nobelium Shell (short assault gun),
+  Gallium Beam Gun (long thin gun) and 215 mm Shell (thick cannon); the gun on the model
+  changes each time.
+- **Docs updated:** `docs/screens.md` (The OKE beside the menus), README.
+- **Known gaps:** battle not compared with PPSSPP; weight difference not found.
+
+## 2026-12-05: Specify Range 3D views and the info panel's range picture
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-53mcmk` (not merged)
+- **What changed:**
+  - Specify Range (Polar / Cartesian) is now the game's full-screen 3D view
+    (`soft_range_draw` in `src/game/soft_angle.c`): the compass or square floor, the
+    distance labels for the range's zoom level (50m / 100m ... 400m / 800m), the range as
+    a yellow-to-red sector or box, the card's OKE, the game's camera that backs off as
+    the range grows (eased over 1/3 s), and the Long / Short / Direct. / Width or
+    Breadth / Height / X Loc. / Y Loc. window at the top right.
+  - The parameter screen's info panel draws the range picture (fan or box on
+    `sd_csys0`), the orange frame while the cursor is on Specify Range, and the four
+    values, in place of the "Specify Range / Polar Coordinate System" text.
+  - `gmo.c`: a whole-model colour (`gmo_set_tint`) for the floor's grey and fades.
+  - The old flat stand-in range window is gone.
+- **Why:** the owner's PPSSPP comparison shots of Assess Battle Area's Specify Range.
+- **Real or guess or not tested:**
+  - models, levels, camera, colours, value window, info panel: real (read from the
+    code; compared with the owner's PPSSPP shots in cloud screenshots)
+  - the floor's shade at higher levels is a little lighter than PPSSPP (the model colour
+    applied as a multiply: a guess); the cross-fade's per-frame alpha: the port's
+  - on Windows: not tested
+  - `chexa-chip-face-test` adds the range levels against the shots (98 m, 115 m, a 200 m
+    box at 185 m) and three Assess Battle Area face checks; full ctest passes except the
+    known partial-disc fails (io_disc, story_steps, music_decode)
+- **How to test:** Edit Chips, place Assess Battle Area (Conditional Branch page), choose
+  Specify Range > Polar Coordinate System: a 3D compass with a yellow-red sector and the
+  value window top right; up / down change Long and the rings relabel (50m/100m to
+  100m/200m) as the camera backs off. Cartesian shows the square grid and a box.
+- **Docs updated:** `docs/screens.md` (Range editor, Software), README.
+- **Known gaps:** the Specify Range popup's place and look (PR 3, with the other popups);
+  the stick's ease.
+
 ## 2026-12-05: Move Reticle screens and chip-face pictures
 
 - **Date:** 2026-12-05

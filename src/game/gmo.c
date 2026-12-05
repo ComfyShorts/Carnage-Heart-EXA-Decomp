@@ -76,6 +76,7 @@ struct Gmo {
     Picture **files; int n_files;
     const char **file_names; int n_file_names; /* each image's 0x8012 name, in data */
     const Gmo *tex_src;
+    uint32_t tint; /* the model's colour, ABGR (CGmo +0x40); 0 = white */
 };
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
@@ -399,6 +400,12 @@ void gmo_set_material_hidden(Gmo *g, int material, bool hidden)
         g->materials[material].hidden = hidden;
 }
 
+void gmo_set_tint(Gmo *g, uint32_t abgr)
+{
+    if (g)
+        g->tint = abgr == 0xFFFFFFFF ? 0 : abgr;
+}
+
 void gmo_set_material_color(Gmo *g, int material, uint32_t abgr)
 {
     if (g && material >= 0 && material < g->n_materials)
@@ -504,6 +511,14 @@ static void material_blend_off(int was_blend, int was_mask)
     sceGuDepthMask(was_mask);
 }
 
+static uint32_t mul_abgr(uint32_t a, uint32_t b)
+{
+    uint32_t r = 0;
+    for (int sh = 0; sh < 32; sh += 8)
+        r |= ((a >> sh & 0xFF) * (b >> sh & 0xFF) / 255) << sh;
+    return r;
+}
+
 static void draw_part_now(const Gmo *g, int part)
 {
     const Part *pt = &g->parts[part];
@@ -531,14 +546,24 @@ static void draw_part_now(const Gmo *g, int part)
         } else {
             sceGuDisable(GU_TEXTURE_2D);
         }
+        bool tint_blend = false;
+        if (g->tint) {
+            color = mul_abgr(color, g->tint);
+            if ((color >> 24) < 0xFF && !(mat && mat->blend) && !sceGuGetStatus(GU_BLEND)) {
+                sceGuEnable(GU_BLEND);
+                sceGuBlendFunc(0, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF);
+                tint_blend = true;
+            }
+        }
         sceGuColor(color);
         if (mat && sceGuGetStatus(GU_LIGHTING)) {
             /* Lit, the material's colours as the GMO runtime sends them (FUN_08b64170:
              * diffuse, specular, ambient, the power, and the separate specular mode for
              * a textured layer). The alpha stays the diffuse's, which the port's own
              * emblem and fade changes set. */
-            sceGuModelColor(mat->emission, mat->ambient, color, mat->specular);
-            sceGuMaterial(GU_AMBIENT, (mat->ambient & 0xFFFFFF) | (color & 0xFF000000u));
+            uint32_t amb = g->tint ? mul_abgr(mat->ambient, g->tint) : mat->ambient; /* the tint too */
+            sceGuModelColor(mat->emission, amb, color, mat->specular);
+            sceGuMaterial(GU_AMBIENT, (amb & 0xFFFFFF) | (color & 0xFF000000u));
             sceGuSpecular(mat->power);
             sceGuLightMode(pic ? 1 : 0);
         }
@@ -553,6 +578,8 @@ static void draw_part_now(const Gmo *g, int part)
         }
         if (mat && mat->blend)
             material_blend_off(was_blend, was_mask);
+        if (tint_blend)
+            sceGuDisable(GU_BLEND);
     }
 }
 

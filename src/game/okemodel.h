@@ -5,8 +5,8 @@
  *
  * Read from okeedit/TYPE.txt: the !BODY section's PARTS2 lines (parent bone, part,
  * pivot, rotation limits) and the !POSE sections (root translation plus one
- * rotation per bone). Weapons use the parts PARTS2 names; the equipment-dependent
- * choice isn't read yet. */
+ * rotation per bone), the !EQUIPMENT default weapons and the WEAPON2 mount bones.
+ * Which part a weapon mount draws follows the weapons: okemodel_set_weapons. */
 #ifndef GAME_OKEMODEL_H
 #define GAME_OKEMODEL_H
 
@@ -15,6 +15,8 @@
 
 #define OKE_ID_MAX 0x24
 #define OKE_MAX_BONES 24
+#define OKEMODEL_WEAPON_SLOTS 5
+#define OKE_WEAPON_MOUNTS 6 /* WEAPON2 lines read (FUN_0885a470) */
 
 typedef struct OkeModel OkeModel;
 
@@ -77,5 +79,20 @@ void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *pal
 int okemodel_emblem_materials(const OkeModel *m, int *hidden);
 /* For tests: how many shown emblem materials have a colour alpha of 0 (drawn clear). */
 int okemodel_emblem_clear(const OkeModel *m);
+
+/* FUN_0885a8bc: puts each slot's weapon (hardware +0x258.., 0x3C = none) on its
+ * mount: the body's table (0x08bd2fe0) picks a shape for the weapon's type and slot,
+ * and the slot's WEAPON2 bone draws that part ("part-WA01".."part-WE10"). Empty slots
+ * leave the mount as it was. okemodel_load puts the file's default weapons on. */
+void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS]);
+/* The table's mount row and shape column for a weapon in a slot of a body; false
+ * when it has none. */
+bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col);
+/* For tests: the intact part named by the table at 0x08c8a038 for (row, col), -1
+ * when the model has none; a bone's part; a slot's mount bone; a part's name. */
+int okemodel_weapon_part(const OkeModel *m, int row, int col);
+int okemodel_bone_part(const OkeModel *m, int bone);
+int okemodel_weapon_bone(const OkeModel *m, int slot);
+const char *okemodel_part_name(const OkeModel *m, int part);
 
 #endif

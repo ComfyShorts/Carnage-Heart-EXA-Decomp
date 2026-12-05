@@ -13,6 +13,7 @@
 #include "gmo.h"
 #include "gu.h"
 #include "heap.h"
+#include "oke_parts.h"
 
 #define MAX_POSES 512
 
@@ -45,6 +46,12 @@ struct OkeModel {
     bool painted;
     int polish; /* the polish last applied, or -1 */
     int oke_id;
+    /* COkeFile's weapon mounts: the WEAPON2 lines' bone per weapon slot (-1 none,
+     * file +0x7F0, FUN_0885a470 -> COkeObject +0x5A4), and the !EQUIPMENT WEAPON
+     * defaults (file +0x2C, FUN_0885aa80; 0x3C = none). */
+    int weapon_bone[OKE_WEAPON_MOUNTS];
+    int equipment[OKEMODEL_WEAPON_SLOTS];
+    int n_weapon2;
 };
 
 static const char *table_string(int oke_id, int field)
@@ -96,13 +103,14 @@ static void parse_description(OkeModel *m, char *text, int32_t size)
 {
     Lines l = {text, text + size};
     char *s;
-    int section = 0; /* 1 body, 2 pose */
+    int section = 0; /* 1 body, 2 pose, 3 equipment */
+    int n_equip = 0;
     OkePose *pose = NULL;
     int rot = 0;
     m->ground = 0.0f;
     while ((s = next_line(&l))) {
         if (s[0] == '!') {
-            section = !strcmp(s, "!BODY") ? 1 : !strcmp(s, "!POSE") ? 2 : 0;
+            section = !strcmp(s, "!BODY") ? 1 : !strcmp(s, "!POSE") ? 2 : !strcmp(s, "!EQUIPMENT") ? 3 : 0;
             pose = NULL;
             if (section == 2 && m->n_poses < MAX_POSES) {
                 pose = &m->poses[m->n_poses++];
@@ -117,6 +125,20 @@ static void parse_description(OkeModel *m, char *text, int32_t size)
             if (v && sscanf(v, "%d %d %f %f %f", &b->parent, &b->part, &b->pivot[0], &b->pivot[1],
                             &b->pivot[2]) == 5)
                 m->n_bones++;
+        } else if (section == 3 && !strcmp(s, "WEAPON")) {
+            /* FUN_0885aa80: up to five "WEAPON" / number pairs */
+            char *v = next_line(&l);
+            int w;
+            if (v && sscanf(v, "%d", &w) == 1 && n_equip < OKEMODEL_WEAPON_SLOTS)
+                m->equipment[n_equip] = w;
+            n_equip++;
+        } else if (section == 1 && !strcmp(s, "WEAPON2")) {
+            /* FUN_0885cea0: "%d %d %f %f %f %f %f %f", the first number the slot's bone */
+            char *v = next_line(&l);
+            int bone, part;
+            if (v && sscanf(v, "%d %d", &bone, &part) == 2 && m->n_weapon2 < OKE_WEAPON_MOUNTS)
+                m->weapon_bone[m->n_weapon2] = bone;
+            m->n_weapon2++;
         } else if (section == 1 && !strcmp(s, "EARTH")) {
             char *v = next_line(&l);
             int bone;
@@ -185,6 +207,10 @@ OkeModel *okemodel_load(int oke_id, int paint)
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
     m->polish = -1;
     m->oke_id = oke_id;
+    for (int i = 0; i < OKE_WEAPON_MOUNTS; i++)
+        m->weapon_bone[i] = -1;
+    for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
+        m->equipment[i] = OKE_WEAPONS; /* FUN_0885a858 */
     m->parts = gmo_load(gmo);
     if (paint_path)
         m->paint = gmo_load(paint_path);
@@ -208,9 +234,88 @@ OkeModel *okemodel_load(int oke_id, int paint)
         parse_description(m, text, size);
         heap_free(&g_default_heap, text);
     }
+    /* CBattleOkeSetupBody (FUN_0885b794): the file's default weapons go on the mounts
+     * whenever the body is set up; the design viewer then puts the card's on. */
+    okemodel_set_weapons(m, m->equipment);
     SDL_Log("[okemodel] id %d (%s): %d parts, %d bones, %d poses, paint %s", oke_id, okemodel_type_name(oke_id),
             m->n_intact, m->n_bones, m->n_poses, paint_path ? paint_path : "-");
     return m;
+}
+
+/* ---- weapons on the mounts (FUN_0885a8bc, COkeObject FUN_08a6af0c) ---- */
+
+/* COkeObject's weapon parts (FUN_08a6a1f4): the model's parts named in the table at
+ * 0x08c8a038, 5 mounts x 10 shapes ("part-WA01" .. "part-WE10"), each as its part
+ * number / 2, i.e. the intact part (parts come in intact / broken pairs). */
+#define WEAPON_PART_NAMES 0x00486038u /* 0x08c8a038 */
+/* FUN_088565f4 / FUN_08856634: per body (0xDC), weapon type (10) and slot (2) the
+ * mount row and shape column, signed bytes, -1 for none. */
+#define WEAPON_SHAPES 0x003CEFE0u /* 0x08bd2fe0 */
+
+static int8_t eboot_s8(uint32_t addr)
+{
+    uint32_t w = gamedata_word(addr & ~3u, 0);
+    return (int8_t)(w >> (8 * (addr & 3)));
+}
+
+int okemodel_weapon_part(const OkeModel *m, int row, int col)
+{
+    if (!m || row < 0 || row >= 5 || col < 0 || col >= 10)
+        return -1;
+    uint32_t p = gamedata_word(WEAPON_PART_NAMES + (uint32_t)(row * 10 + col) * 4, 0);
+    const char *name = p ? gamedata_string(p) : NULL;
+    if (!name)
+        return -1;
+    for (int k = 0; k < m->n_intact; k++)
+        if (!SDL_strcasecmp(gmo_part_name(m->parts, m->part_of[k]), name)) /* FUN_08b0993c ignores case */
+            return k;
+    return -1;
+}
+
+bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col)
+{
+    *row = *col = -1;
+    if (body < 0 || body > OKE_ID_MAX || slot < 0 || slot >= OKEMODEL_WEAPON_SLOTS || weapon < 0 ||
+        weapon >= OKE_WEAPONS)
+        return false;
+    int type = weapon_type(weapon); /* FUN_08855f54 */
+    if (type < 0 || type >= OKE_WEAPON_TYPES)
+        return false;
+    uint32_t a = WEAPON_SHAPES + (uint32_t)(body * 0xDC + type * 10 + slot * 2);
+    *row = eboot_s8(a);
+    *col = eboot_s8(a + 1);
+    return *col >= 0;
+}
+
+void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS])
+{
+    if (!m || !weapons)
+        return;
+    for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+        int row, col;
+        /* an empty slot (0x3C) changes nothing: the mount keeps the shape it had */
+        if (weapons[slot] == OKE_WEAPONS || !okemodel_weapon_shape(m->oke_id, slot, weapons[slot], &row, &col))
+            continue;
+        int bone = m->weapon_bone[slot], part = okemodel_weapon_part(m, row, col);
+        /* FUN_08a6af0c -> FUN_08a6ac8c: the mount bone now draws that part */
+        if (bone >= 0 && bone < m->n_bones && part >= 0)
+            m->bones[bone].part = part;
+    }
+}
+
+int okemodel_bone_part(const OkeModel *m, int bone)
+{
+    return m && bone >= 0 && bone < m->n_bones ? m->bones[bone].part : -1;
+}
+
+int okemodel_weapon_bone(const OkeModel *m, int slot)
+{
+    return m && slot >= 0 && slot < OKEMODEL_WEAPON_SLOTS ? m->weapon_bone[slot] : -1;
+}
+
+const char *okemodel_part_name(const OkeModel *m, int part)
+{
+    return m && part >= 0 && part < m->n_intact ? gmo_part_name(m->parts, m->part_of[part]) : "";
 }
 
 /* ---- paint colours (COkeObject::UpdatePaintColor, FUN_08a6c3f0) ---- */

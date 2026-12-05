@@ -117,6 +117,17 @@ void oke_view_release(void)
     g_view.body = g_view.paint = -1;
 }
 
+/* FUN_0885c184 (CHardDesignMngr, when the card's weapons change): the card's five
+ * weapons (hardware +0x258) onto the model's mounts. The body's file defaults went on
+ * at load (FUN_0885b794); an empty slot keeps what its mount showed. */
+static void put_weapons(OkeModel *model, const OkeDataBase *card)
+{
+    int w[OKEMODEL_WEAPON_SLOTS];
+    for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
+        w[i] = hw_word(card, 0x258 + 4 * i);
+    okemodel_set_weapons(model, w);
+}
+
 /* Loads card's model when the body or paint changed, and gives the paint the card's
  * colours and emblem. False when there's nothing to draw. */
 static bool prepare(const OkeDataBase *card)
@@ -147,6 +158,7 @@ static bool prepare(const OkeDataBase *card)
     okemodel_set_emblem(g_view.model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
     /* The polish (+0x250): the paint's specular (FUN_08859da8 -> COkeObject). */
     okemodel_set_polish(g_view.model, hw_word(card, 0x250));
+    put_weapons(g_view.model, card);
     return true;
 }
 
@@ -347,6 +359,7 @@ bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
     okemodel_set_emblem(g_snap_model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
     okemodel_set_polish(g_snap_model, hw_word(card, 0x250));
+    put_weapons(g_snap_model, card);
     /* FUN_08a77758 -> FUN_088fde78(viewer, 3, 0): the "snapshot" camera. It looks at a
      * bone of the body (SNAP_TABLE +0, a short) plus an offset (+0x10/+0x14/+0x18), from
      * half the distance at +0x20, at the overall view's angles (-0.25, 0.45) turned by

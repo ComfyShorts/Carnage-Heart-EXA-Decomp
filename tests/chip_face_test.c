@@ -25,6 +25,7 @@
 #include "gu.h"
 #include "heap.h"
 #include "oke_soft.h"
+#include "soft_angle.h"
 #include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -298,6 +299,10 @@ int main(int argc, char **argv)
             {0x2A, 5, 0, 0x23, "Move Reticle: the direction dial's needle (FUN_08a0e3ac, 88 deg)"},
             {0x2A, 7, 0, 0x0F, "Move Reticle: the elevation dial's needle (FUN_08a0e5d4, 38 deg)"},
             {0x27, 2, 0, 45, "Select and Fire: the direction dial's needle (FUN_08a11018)"},
+            /* the range pictures (FUN_08a0eea8): Assess Battle Area's fan and box */
+            {0x0B, 4, 25, 50, "Assess Battle Area: the fan's far distance and its label (50M / 100M)"},
+            {0x0B, 5, 0, 45, "Assess Battle Area: the fan's direction"},
+            {0x0B, 2, 0x5A, 0x5B, "Assess Battle Area: a fan (bit 0 clear) vs a box (set)"},
         };
         for (size_t i = 0; i < sizeof k_pairs / sizeof k_pairs[0]; i++) {
             PgChipCommand pa = chip(k_pairs[i].type), pb = pa;
@@ -309,6 +314,23 @@ int main(int argc, char **argv)
             CHECK(differ(a_px, b_px) > 0, "%s: byte %d = %d and %d draw differently", k_pairs[i].what,
                   k_pairs[i].byte, k_pairs[i].a, k_pairs[i].b);
         }
+    }
+
+    /* The range editor's zoom (FUN_08a9dac0, PGCHIP::CRange's levels): the owner's
+     * PPSSPP shots show 50m / 100m rings at Long 98 m, 100m / 200m at 115 m, and
+     * 200m / 400m squares for a 200 m box at Y 185 m. */
+    {
+        uint8_t fan98[4] = {0, 45, 49, 0}, fan115[4] = {0, 45, 53, 0}, box185[4] = {0x5B, 0, 0, 0};
+        box185[1] = (uint8_t)soft_range_step(200);
+        box185[0] = (uint8_t)(soft_range_step(200) << 1 | 1);
+        box185[3] = (uint8_t)soft_range_step(185);
+        CHECK(pgchip_range_distance(49) == 98 && soft_range_level(fan98) == 1,
+              "range level: Long %d m is level %d (50m / 100m rings)", pgchip_range_distance(49), soft_range_level(fan98));
+        CHECK(pgchip_range_distance(53) == 115 && soft_range_level(fan115) == 2,
+              "range level: Long %d m is level %d (100m / 200m rings)", pgchip_range_distance(53),
+              soft_range_level(fan115));
+        CHECK(soft_range_level(box185) == 3, "range level: a 200 m box at Y %d m is level %d (200m / 400m)",
+              pgchip_range_distance((int8_t)box185[3]), soft_range_level(box185));
     }
 
     /* The help line's sentence (MakePgChipHelp FUN_08a96f9c), against the owner's
