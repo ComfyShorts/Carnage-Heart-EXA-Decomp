@@ -22,6 +22,7 @@ use yours.
 | Everything the Shop sells owned from the start in Battle Mode (bodies 14 and 33, nine maps, Customize Music, Snapshot) | On by default; `--shop-locked` turns it off | [shop-unlocked.md](shop-unlocked.md) |
 | Blank OKE card pictures filled in (cards made before the port took pictures) | Shows by itself when OKE Configuration or Team Formation opens | [card-picture-repair.md](card-picture-repair.md) |
 | Backlight left out of the System Menu (a PC has no PSP backlight) | Nothing to press: the item doesn't show | [no-backlight-item.md](no-backlight-item.md) |
+| Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
 | Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
 
 ## Checked and found to be the game's own (no page here)

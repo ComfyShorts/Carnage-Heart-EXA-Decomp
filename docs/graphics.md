@@ -187,3 +187,55 @@ identical: screenshots of ten scenes (title, Battle Mode menu, team screen, four
 frames, OKE Configuration, map, sky) match the unchanged rasterizer's pixel for pixel
 (`tools/png_diff.py A.png B.png`). The software renderer now has about 6 ms of headroom
 in a battle, so the GPU path through SDL3 wasn't needed.
+
+### Multi-OKE battles and the raster threads (2026-12-05)
+
+The headroom above didn't last: the owner saw heavy slowdown in battles with more than
+one OKE a side. Measured in the cloud (4-thread container, slower than the owner's PC;
+`--perf`, a 3-on-3 Test Program battle on the Desert, the test save's Simulation 1, 2
+and Drone against Blockhead, Simulation 1 and 2), the GE's rasterizer took nearly all
+of each frame, and it had grown with later features:
+
+| Build (cloud, same 3-OKE battle, mission 41) | Raster per frame |
+|---|---|
+| Before the fog and rocks (PR 25) | 23-25 ms |
+| After fog and rocks | 40-41 ms (more pixels: rocks) |
+| After mipmaps and the built-map floor (PR 27) | 51-58 ms (per-pixel mipmap level) |
+
+Logic, chips and building the list stayed under 1 ms. What changed (`src/platform/ge.c`):
+
+- **Hidden pixels skip the texture.** Without stencil operations, a pixel that fails
+  the depth test changes nothing whichever test drops it first, so triangles now test
+  depth before working out texture coordinates, the mipmap level and the texel.
+- **No `log2f` when magnifying.** Under one texel per pixel with no positive bias the
+  level is negative, and `sample()` only asks whether it is <= 0.
+- **Per-pixel helpers forced inline** (texel fetch, bilinear sample, 16-bit colour
+  codecs, the compare and blend factors), which GCC had kept as calls.
+- **Raster threads** (`--raster-threads N`, default the CPU's threads, at most 8;
+  `docs/mod-features/raster-threads.md`). `do_prim` no longer draws: it queues each
+  primitive (its decoded `Target`, once per PRIM command, and its screen-space
+  vertices). When the list stops (`run_list` returns), the queue is drawn in bands of
+  8 rows that the threads take in turn; each band draws every queued primitive in order
+  with its `Target`'s rows clipped to the band. Every pixel is drawn by one band, in
+  list order, with the same code, so the picture is identical to one thread. The queue
+  is drawn first before a block transfer, a SIGNAL or FINISH callback, a primitive whose
+  texture lies in VRAM a queued primitive draws into, or one that draws into VRAM a
+  queued one reads. A primitive that reads the buffer it draws into is drawn at once on
+  the game thread. Decoded CLUTs go into a pool so each queued primitive keeps its own.
+  The pixel count for `--perf` is summed per thread.
+
+| 3-on-3 Desert battle, cloud | Busy per frame | Frame rate |
+|---|---|---|
+| Before | 41-45 ms | 18-19 fps |
+| One thread, the first three changes | 33-41 ms | |
+| 2 threads | 19-26 ms | |
+| 4 threads | 11-15 ms | 59-60 fps |
+
+Checked: screenshots of the 3-on-3 battle (5 frames), missions 21 and 41 (6 frames
+each), the Battle Mode menus, team and map screens (16 frames) and a Story Mode battle
+(7 frames) are byte-identical to the unchanged renderer with 1, 2 and 4 threads (some
+menu frames differ between two runs of the *same* build because of their animation
+timing; those were left out). `chexa-gu-test --threads 4` (CTest `gu_render_threads`)
+runs the renderer checks on the queued path, including a buffer drawn into, read as a
+texture and drawn over in one list, which fails if the hazard check is removed.
+On Windows: compiles with MinGW, not run.

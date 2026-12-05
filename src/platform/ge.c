@@ -39,6 +39,13 @@
 _Static_assert(sizeof(void *) == 4, "GE lists carry 32-bit host addresses");
 #endif
 
+/* The rasterizer's per-pixel helpers: GCC otherwise keeps some of them as calls. */
+#if defined(__GNUC__)
+#define HOT inline __attribute__((always_inline))
+#else
+#define HOT inline
+#endif
+
 static _Alignas(64) uint8_t g_vram[PSP_EDRAM_SIZE];
 
 uint8_t *psp_ge_vram(void)
@@ -167,7 +174,7 @@ static void unsupported(const char *what)
 
 /* ---- colors (PSP order: R in the low bits) ---- */
 
-static uint32_t decode16(uint16_t c, int fmt)
+static HOT uint32_t decode16(uint16_t c, int fmt)
 {
     uint32_t r, g, b, a;
     switch (fmt) {
@@ -186,7 +193,7 @@ static uint32_t decode16(uint16_t c, int fmt)
     return r | g << 8 | b << 16 | a << 24;
 }
 
-static uint16_t encode16(uint32_t c, int fmt)
+static HOT uint16_t encode16(uint32_t c, int fmt)
 {
     uint32_t r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255, a = c >> 24;
     switch (fmt) {
@@ -234,14 +241,59 @@ static int bits_per_texel(int tpf)
 
 /* The CLUT as RGBA, decoded again only after a CLOAD or when its format changes.
  * A 32-bit CLUT has 256 entries; the table repeats them so that an index masked
- * with 511 works for both. */
-static uint32_t g_clut_rgba[512];
+ * with 511 works for both.
+ *
+ * While primitives wait to be drawn (the parallel rasterizer, below) each decoded
+ * table stays where they point to until they are drawn: a new one goes into the next
+ * block of a pool that is emptied once they are, keeping the current table. */
+static uint32_t g_clut_rgba0[512];
+static uint32_t *g_clut_rgba = g_clut_rgba0;
 static uint32_t g_clut_gen = 1, g_clut_rgba_gen;
 static int g_clut_rgba_fmt = -1;
+static struct {
+    uint32_t **block;
+    int used, cap;
+    bool on;          /* primitives are queued (more than one raster thread) */
+} g_clut_pool;
+
+static uint32_t *clut_pool_next(void)
+{
+    if (g_clut_pool.used == g_clut_pool.cap) {
+        int cap = g_clut_pool.cap ? g_clut_pool.cap * 2 : 64;
+        uint32_t **b = SDL_realloc(g_clut_pool.block, sizeof *b * (size_t)cap);
+        if (!b)
+            return NULL;
+        for (int i = g_clut_pool.cap; i < cap; i++)
+            b[i] = NULL;
+        g_clut_pool.block = b;
+        g_clut_pool.cap = cap;
+    }
+    uint32_t **slot = &g_clut_pool.block[g_clut_pool.used];
+    if (!*slot && !(*slot = SDL_malloc(512 * sizeof(uint32_t))))
+        return NULL;
+    g_clut_pool.used++;
+    return *slot;
+}
+
+/* After the queue is drawn: the current table becomes the pool's first block. */
+static void clut_pool_reset(void)
+{
+    for (int i = 0; i < g_clut_pool.used; i++)
+        if (g_clut_pool.block[i] == g_clut_rgba) {
+            uint32_t *b = g_clut_pool.block[0];
+            g_clut_pool.block[0] = g_clut_pool.block[i];
+            g_clut_pool.block[i] = b;
+            g_clut_pool.used = 1;
+            return;
+        }
+    g_clut_pool.used = 0;
+}
 
 static const uint32_t *clut_table(int fmt)
 {
     if (g_clut_rgba_gen != g_clut_gen || g_clut_rgba_fmt != fmt) {
+        uint32_t *table = g_clut_pool.on ? clut_pool_next() : NULL;
+        g_clut_rgba = table ? table : g_clut_rgba0;
         for (int i = 0; i < 512; i++)
             g_clut_rgba[i] = fmt == 3 ? ((const uint32_t *)g_ge.clut)[i & 255]
                                       : decode16(((const uint16_t *)g_ge.clut)[i], fmt);
@@ -297,7 +349,7 @@ static inline uint32_t clut_lookup(const Tex *x, uint32_t index)
 }
 
 /* One texel of level 0, (u, v) already wrapped into range. */
-static inline uint32_t texel(const Tex *x, const TexLevel *L, int u, int v)
+static HOT uint32_t texel(const Tex *x, const TexLevel *L, int u, int v)
 {
     uint32_t off_bits;
     if (x->swizzle) {
@@ -365,7 +417,7 @@ static inline uint32_t bilerp(uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3
 }
 
 /* Sample one level at its own texel coordinates (texel centres at +0.5). */
-static inline uint32_t sample_level(const Tex *x, const TexLevel *L, float u, float v, int filter)
+static HOT uint32_t sample_level(const Tex *x, const TexLevel *L, float u, float v, int filter)
 {
     if (!filter)
         return texel(x, L, wrap(ifloor(u), L->w, x->cu), wrap(ifloor(v), L->h, x->cv));
@@ -392,6 +444,10 @@ static inline float lod_of(const Tex *x, float step)
 {
     if (x->lod_mode == 1)
         return x->lod_bias;
+    /* Under one texel a pixel with no positive bias magnifies: log2f is negative there,
+     * and sample() only asks whether the level is <= 0. */
+    if (step < 1.0f && x->lod_bias <= 0.0f)
+        return -1.0f;
     return (step > 0.0f ? log2f(step) : -16.0f) + x->lod_bias;
 }
 
@@ -587,9 +643,12 @@ typedef struct Target {
     uint32_t keep;          /* bits a write keeps (pixel masks, stencil) */
     bool fog;               /* fog on a transformed primitive */
     uint32_t fog_color;
+    bool cull, cull_ccw;    /* back-face culling (BCE), and which winding is culled (FFACE) */
+    float tsu, tsv;         /* level 0's size, for normalised texture coordinates */
+    uint32_t *pixels;       /* where the drawn pixels are counted (--perf) */
 } Target;
 
-static bool compare(int func, uint32_t a, uint32_t b)
+static HOT bool compare(int func, uint32_t a, uint32_t b)
 {
     switch (func) {
     case 0: return false;
@@ -625,7 +684,7 @@ static inline void write_fb(const Target *t, int x, int y, uint32_t c, uint32_t 
     }
 }
 
-static uint32_t blend_factor(int sel, uint32_t src, uint32_t dst, uint32_t fix, int ch, bool is_src)
+static HOT uint32_t blend_factor(int sel, uint32_t src, uint32_t dst, uint32_t fix, int ch, bool is_src)
 {
     uint32_t sa = src >> 24, da = dst >> 24;
     uint32_t other = is_src ? (dst >> ch) & 255 : (src >> ch) & 255;
@@ -765,12 +824,23 @@ static inline uint32_t fog_mix(const Target *t, uint32_t c, float f)
     return out;
 }
 
+/* The depth test of plot(), done before the pixel's colour and texture are worked
+ * out. Without stencil operations a pixel that fails it changes nothing, whichever
+ * of the alpha test and the depth test would have dropped it first, so the result
+ * is the same and the texture isn't sampled for hidden pixels. */
+static inline bool z_rejects(const Target *t, int x, int y, float z)
+{
+    int zi = (int)(z + 0.5f);
+    zi = zi < 0 ? 0 : zi > 65535 ? 65535 : zi;
+    return !compare(t->z_func, (uint32_t)zi, t->zb[y * t->zbw + x]);
+}
+
 static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
                         float fog)
 {
     if (x < t->bx0 || x > t->bx1 || y < t->by0 || y > t->by1)
         return;
-    g_ge.pixels++;
+    (*t->pixels)++;
     if (t->clear) {
         int zi = (int)(z + 0.5f);
         zi = zi < 0 ? 0 : zi > 65535 ? 65535 : zi;
@@ -886,6 +956,11 @@ static bool target(Target *t, bool through)
     t->fog = (g_ge.reg[CMD_FGE] & 1) && !through && !t->clear;
     t->fog_color = arg(CMD_FC);
     t->keep = arg(CMD_PMSKC) | (g_ge.reg[CMD_PMSKA] & 255) << 24;
+    t->cull = (g_ge.reg[CMD_BCE] & 1) && !through && !t->clear;
+    t->cull_ccw = (g_ge.reg[CMD_FFACE] & 1) != 0;
+    t->tsu = (float)(1 << (arg(CMD_TSIZE0) & 15));
+    t->tsv = (float)(1 << ((arg(CMD_TSIZE0) >> 8) & 15));
+    t->pixels = &g_ge.pixels;
     if (t->ste)
         t->keep |= 0xFF000000u; /* alpha holds the stencil, already written */
     return t->fbw > 0;
@@ -898,8 +973,8 @@ static void texcoords(const Target *t, const Vtx *v, float *u, float *vv)
         *u = v->u;
         *vv = v->v;
     } else {
-        *u = v->u * (float)(1 << (arg(CMD_TSIZE0) & 15));
-        *vv = v->v * (float)(1 << ((arg(CMD_TSIZE0) >> 8) & 15));
+        *u = v->u * t->tsu;
+        *vv = v->v * t->tsv;
     }
 }
 
@@ -951,7 +1026,7 @@ static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
                 for (int x = xs; x <= xe; x++) z[x] = (uint16_t)zi;
             }
         }
-        g_ge.pixels += (uint32_t)((xe - xs + 1) * (ye - ys + 1));
+        *t->pixels += (uint32_t)((xe - xs + 1) * (ye - ys + 1));
         return;
     }
     for (int y = ys; y <= ye; y++) {
@@ -1033,10 +1108,10 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
     float area = edge(v0, v1, v2->x, v2->y);
     if (area == 0)
         return;
-    if ((g_ge.reg[CMD_BCE] & 1) && !t->through && !t->clear) {
+    if (t->cull) {
         /* Front faces are counter-clockwise on screen when FFACE is 0. */
         bool ccw = area < 0;
-        if (ccw == ((g_ge.reg[CMD_FFACE] & 1) != 0))
+        if (ccw == t->cull_ccw)
             return;
     }
     float minx = fminf(v0->x, fminf(v1->x, v2->x)), maxx = fmaxf(v0->x, fmaxf(v1->x, v2->x));
@@ -1065,6 +1140,7 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
         iw[2] = 1 / v2->w;
     }
     bool need_z = t->clear ? t->clear_z : t->ztest;
+    bool early_z = !t->clear && t->ztest && !t->ste;
     uint32_t flat = pack(v2->c);
     Tri r = {v0, v1, v2, area};
     /* For the mipmap level: how the weights change a pixel across and down, and from
@@ -1118,6 +1194,10 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
             if (!covered(&r, &w, x, &w0, &w1, &w2))
                 continue;
             float z = need_z ? w0 * v0->z + w1 * v1->z + w2 * v2->z : 0;
+            if (early_z && z_rejects(t, x, y, z)) {
+                (*t->pixels)++;
+                continue;
+            }
             uint32_t color = flat;
             if (gouraud) {
                 float c[4];
@@ -1207,6 +1287,317 @@ static void draw_line(const Target *t, const Vtx *a, const Vtx *b)
     }
 }
 
+/* ---- parallel rasterizing ----
+ *
+ * With more than one raster thread (--raster-threads, default: the CPU's threads, at
+ * most 8) the primitives of a list are not drawn as they come: each is queued with
+ * its decoded state and screen-space vertices, and the queue is drawn when the list
+ * stops (or before anything that could see its pixels: a block transfer, a signal or
+ * finish callback, a texture read from a buffer a queued primitive draws into, or a
+ * primitive drawing into a texture a queued one reads). Drawing splits the frame
+ * buffer into bands of rows; the threads take bands in turn, and each band draws every
+ * queued primitive in order, clipped to its rows. A pixel is only ever touched by its
+ * band, in the same order as before, with the same arithmetic, so the picture is the
+ * same as drawing on one thread. */
+
+#define BAND_ROWS 8
+#define MAX_RASTER_THREADS 8
+
+enum { JOB_POINT, JOB_LINE, JOB_SPRITE, JOB_TRI, JOB_TRI_GOURAUD };
+
+typedef struct Job {
+    int target;          /* index into the queue's targets */
+    int16_t ymin, ymax;  /* rows it can touch */
+    uint8_t kind;
+    Vtx v[3];
+} Job;
+
+typedef struct Range {
+    uintptr_t lo, hi;
+} Range;
+
+static struct {
+    int threads;         /* raster threads, the game's own included; 1 draws at once */
+    Target *targets;
+    int ntargets, cap_targets;
+    Job *jobs;
+    int njobs, cap_jobs;
+    int ymin, ymax;      /* rows of all queued jobs */
+    int cur;             /* the queued copy of do_prim's target, or -1 */
+    bool direct;         /* this primitive is drawn at once (it reads what it draws) */
+    Range writes[8];     /* buffers the queued primitives draw into */
+    int nwrites;
+    Range *reads;        /* VRAM textures they read */
+    int nreads, cap_reads;
+    SDL_Thread *thread[MAX_RASTER_THREADS];
+    SDL_Semaphore *go, *done;
+    SDL_AtomicInt next_band, quit;
+    int nbands;
+    SDL_AtomicInt pixels;
+} g_rq = {.threads = 1, .cur = -1};
+
+static bool overlaps(Range a, Range b)
+{
+    return a.lo < b.hi && b.lo < a.hi;
+}
+
+/* The VRAM a target's draws can write: colour (and stencil) and depth, rows 0..by1. */
+static int target_writes(const Target *t, Range *out)
+{
+    int n = 0;
+    size_t rows = (size_t)t->by1 + 1;
+    out[n].lo = (uintptr_t)t->fb;
+    out[n++].hi = (uintptr_t)t->fb + rows * (size_t)t->fbw * (t->psm == 3 ? 4 : 2);
+    if (t->zb && (t->ztest || t->clear_z)) {
+        out[n].lo = (uintptr_t)t->zb;
+        out[n++].hi = (uintptr_t)t->zb + rows * (size_t)t->zbw * 2;
+    }
+    return n;
+}
+
+/* The VRAM its texture levels can read (textures in main memory are never drawn to). */
+static int target_reads(const Target *t, Range *out)
+{
+    int n = 0;
+    if (!t->tex)
+        return 0;
+    uintptr_t v0 = (uintptr_t)g_vram, v1 = v0 + PSP_EDRAM_SIZE;
+    for (int l = 0; l < t->tx.levels; l++) {
+        const TexLevel *L = &t->tx.lv[l];
+        uintptr_t lo = (uintptr_t)L->base;
+        if (lo < v0 || lo >= v1)
+            continue;
+        size_t rows = (size_t)((L->h + 7) & ~7);
+        out[n].lo = lo;
+        out[n++].hi = lo + rows * (size_t)L->stride * (size_t)t->tx.bpp / 8 + 16;
+    }
+    return n;
+}
+
+static void raster_band(int y0, int y1, uint32_t *pixels)
+{
+    Target t;
+    int cur = -1;
+    for (int i = 0; i < g_rq.njobs; i++) {
+        const Job *j = &g_rq.jobs[i];
+        if (j->ymax < y0 || j->ymin > y1)
+            continue;
+        if (j->target != cur) {
+            cur = j->target;
+            t = g_rq.targets[cur];
+            if (t.by0 < y0) t.by0 = y0;
+            if (t.by1 > y1) t.by1 = y1;
+            t.pixels = pixels;
+        }
+        switch (j->kind) {
+        case JOB_POINT:
+            plot(&t, (int)floorf(j->v[0].x), (int)floorf(j->v[0].y), j->v[0].z, pack(j->v[0].c), j->v[0].u,
+                 j->v[0].v, true, j->v[0].fog);
+            break;
+        case JOB_LINE: draw_line(&t, &j->v[0], &j->v[1]); break;
+        case JOB_SPRITE: draw_sprite(&t, &j->v[0], &j->v[1]); break;
+        default: draw_triangle(&t, &j->v[0], &j->v[1], &j->v[2], j->kind == JOB_TRI_GOURAUD); break;
+        }
+    }
+}
+
+static void raster_bands(void)
+{
+    uint32_t pixels = 0;
+    int b;
+    while ((b = SDL_AddAtomicInt(&g_rq.next_band, 1)) < g_rq.nbands) {
+        int y0 = g_rq.ymin + b * BAND_ROWS;
+        raster_band(y0, y0 + BAND_ROWS - 1, &pixels);
+    }
+    SDL_AddAtomicInt(&g_rq.pixels, (int)pixels);
+}
+
+static int SDLCALL raster_worker(void *unused)
+{
+    (void)unused;
+    for (;;) {
+        SDL_WaitSemaphore(g_rq.go);
+        if (SDL_GetAtomicInt(&g_rq.quit))
+            return 0;
+        raster_bands();
+        SDL_SignalSemaphore(g_rq.done);
+    }
+}
+
+/* Draws the queue and empties it. */
+static void raster_flush(void)
+{
+    if (g_rq.njobs) {
+        uint64_t t0 = PERF_BEGIN();
+        g_rq.nbands = (g_rq.ymax - g_rq.ymin) / BAND_ROWS + 1;
+        SDL_SetAtomicInt(&g_rq.next_band, 0);
+        SDL_SetAtomicInt(&g_rq.pixels, 0);
+        int helpers = 0;
+        for (int i = 0; i < g_rq.threads - 1 && i < g_rq.nbands - 1 && g_rq.thread[i]; i++)
+            helpers++;
+        for (int i = 0; i < helpers; i++)
+            SDL_SignalSemaphore(g_rq.go);
+        raster_bands();
+        for (int i = 0; i < helpers; i++)
+            SDL_WaitSemaphore(g_rq.done);
+        g_ge.pixels += (uint32_t)SDL_GetAtomicInt(&g_rq.pixels);
+        psp_perf_end(PERF_RASTER, t0);
+    }
+    g_rq.njobs = g_rq.ntargets = g_rq.nwrites = g_rq.nreads = 0;
+    g_rq.cur = -1;
+    clut_pool_reset();
+}
+
+void psp_ge_set_raster_threads(int n)
+{
+    if (n <= 0) {
+        n = SDL_GetNumLogicalCPUCores();
+        if (n > MAX_RASTER_THREADS)
+            n = MAX_RASTER_THREADS;
+    }
+    if (n > MAX_RASTER_THREADS)
+        n = MAX_RASTER_THREADS;
+    if (n < 1)
+        n = 1;
+    if (n > 1 && !g_rq.go) {
+        g_rq.go = SDL_CreateSemaphore(0);
+        g_rq.done = SDL_CreateSemaphore(0);
+        int made = 1;
+        for (int i = 0; i < n - 1 && g_rq.go && g_rq.done; i++) {
+            g_rq.thread[i] = SDL_CreateThread(raster_worker, "raster", NULL);
+            if (!g_rq.thread[i])
+                break;
+            made++;
+        }
+        n = made;
+    }
+    g_rq.threads = n;
+    g_clut_pool.on = n > 1;
+    SDL_Log("[ge] rasterizing on %d thread%s", n, n == 1 ? "" : "s");
+}
+
+/* do_prim's target, queued once for the jobs that follow, after the checks above. */
+static int queue_target(const Target *t)
+{
+    if (g_rq.cur >= 0)
+        return g_rq.cur;
+    Range w[2], r[8];
+    int nw = target_writes(t, w), nr = target_reads(t, r);
+    bool self = false;
+    for (int i = 0; i < nr; i++)
+        for (int k = 0; k < nw; k++)
+            self |= overlaps(r[i], w[k]);
+    bool hazard = self;
+    for (int i = 0; i < nr && !hazard; i++)
+        for (int k = 0; k < g_rq.nwrites; k++)
+            hazard |= overlaps(r[i], g_rq.writes[k]);
+    for (int k = 0; k < nw && !hazard; k++) {
+        bool known = false;
+        for (int i = 0; i < g_rq.nwrites; i++)
+            known |= g_rq.writes[i].lo == w[k].lo && g_rq.writes[i].hi == w[k].hi;
+        for (int i = 0; i < g_rq.nreads && !known && !hazard; i++)
+            hazard |= overlaps(g_rq.reads[i], w[k]);
+    }
+    if (hazard)
+        raster_flush();
+    if (self) {
+        g_rq.direct = true;
+        return -1;
+    }
+    for (int k = 0; k < nw; k++) {
+        bool known = false;
+        for (int i = 0; i < g_rq.nwrites; i++)
+            known |= g_rq.writes[i].lo == w[k].lo && g_rq.writes[i].hi == w[k].hi;
+        if (known)
+            continue;
+        if (g_rq.nwrites == 8)
+            raster_flush();
+        g_rq.writes[g_rq.nwrites++] = w[k];
+    }
+    for (int i = 0; i < nr; i++) {
+        if (g_rq.nreads && g_rq.reads[g_rq.nreads - 1].lo == r[i].lo && g_rq.reads[g_rq.nreads - 1].hi == r[i].hi)
+            continue;
+        if (g_rq.nreads == g_rq.cap_reads) {
+            int cap = g_rq.cap_reads ? g_rq.cap_reads * 2 : 256;
+            Range *n = SDL_realloc(g_rq.reads, sizeof *n * (size_t)cap);
+            if (!n) {
+                raster_flush();
+                g_rq.direct = true;
+                return -1;
+            }
+            g_rq.reads = n;
+            g_rq.cap_reads = cap;
+        }
+        g_rq.reads[g_rq.nreads++] = r[i];
+    }
+    if (g_rq.ntargets == g_rq.cap_targets) {
+        int cap = g_rq.cap_targets ? g_rq.cap_targets * 2 : 256;
+        Target *n = SDL_realloc(g_rq.targets, sizeof *n * (size_t)cap);
+        if (!n) {
+            raster_flush();
+            g_rq.direct = true;
+            return -1;
+        }
+        g_rq.targets = n;
+        g_rq.cap_targets = cap;
+    }
+    g_rq.targets[g_rq.ntargets] = *t;
+    return g_rq.cur = g_rq.ntargets++;
+}
+
+/* Queues a primitive whose vertices span rows lo..hi (floats, conservative), or draws
+ * it at once with one raster thread. */
+static void emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c, float lo, float hi)
+{
+    if (g_rq.threads > 1 && !g_rq.direct) {
+        float y0 = fmaxf(floorf(lo) - 1.0f, (float)t->by0), y1 = fminf(ceilf(hi) + 1.0f, (float)t->by1);
+        if (!(y0 <= y1))
+            return; /* no row of the buffer: nothing would be drawn */
+        int ti = queue_target(t);
+        if (ti >= 0) {
+            if (g_rq.njobs == g_rq.cap_jobs) {
+                int cap = g_rq.cap_jobs ? g_rq.cap_jobs * 2 : 1024;
+                Job *n = SDL_realloc(g_rq.jobs, sizeof *n * (size_t)cap);
+                if (!n) {
+                    raster_flush();
+                    goto direct;
+                }
+                g_rq.jobs = n;
+                g_rq.cap_jobs = cap;
+            }
+            Job *j = &g_rq.jobs[g_rq.njobs++];
+            j->target = ti;
+            j->ymin = (int16_t)y0;
+            j->ymax = (int16_t)y1;
+            j->kind = (uint8_t)kind;
+            j->v[0] = *a;
+            if (b) j->v[1] = *b;
+            if (c) j->v[2] = *c;
+            if (g_rq.njobs == 1 || j->ymin < g_rq.ymin) g_rq.ymin = j->ymin;
+            if (g_rq.njobs == 1 || j->ymax > g_rq.ymax) g_rq.ymax = j->ymax;
+            return;
+        }
+    }
+direct: {
+    uint64_t t0 = PERF_BEGIN();
+    switch (kind) {
+    case JOB_POINT:
+        plot(t, (int)floorf(a->x), (int)floorf(a->y), a->z, pack(a->c), a->u, a->v, true, a->fog);
+        break;
+    case JOB_LINE: draw_line(t, a, b); break;
+    case JOB_SPRITE: draw_sprite(t, a, b); break;
+    default: draw_triangle(t, a, b, c, kind == JOB_TRI_GOURAUD); break;
+    }
+    psp_perf_end(PERF_RASTER, t0);
+}
+}
+
+static void emit_tri(const Target *t, const Vtx *a, const Vtx *b, const Vtx *c, bool gouraud)
+{
+    emit(t, gouraud ? JOB_TRI_GOURAUD : JOB_TRI, a, b, c, fminf(a->y, fminf(b->y, c->y)),
+         fmaxf(a->y, fmaxf(b->y, c->y)));
+}
+
 /* Interpolates between two clip-space vertices for near-plane clipping. */
 static void lerp_vertex(const Vtx *a, const Clip *ca, const Vtx *b, const Clip *cb, float s, Vtx *o, Clip *co)
 {
@@ -1251,17 +1642,9 @@ static void clip_triangle(const Target *t, Vtx *in, Clip *cin, bool gouraud)
         Vtx a = out[0], b = out[i], c = out[i + 1];
         if (!gouraud)
             memcpy(a.c, in[2].c, sizeof a.c), memcpy(b.c, in[2].c, sizeof b.c), memcpy(c.c, in[2].c, sizeof c.c);
-        draw_triangle(t, &a, &b, &c, gouraud);
+        emit_tri(t, &a, &b, &c, gouraud);
     }
 }
-
-/* --perf: the rasterizer's share of the GE time. */
-#define RASTER(call)                              \
-    do {                                          \
-        uint64_t perf_t0_ = PERF_BEGIN();         \
-        call;                                     \
-        psp_perf_end(PERF_RASTER, perf_t0_);      \
-    } while (0)
 
 static void do_prim(uint32_t data)
 {
@@ -1284,6 +1667,8 @@ static void do_prim(uint32_t data)
     const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;
     bool gouraud = (g_ge.reg[CMD_SHADE] & 1) || t.clear;
     g_ge.prims++;
+    g_rq.cur = -1; /* a new target: queued with this primitive's first job */
+    g_rq.direct = false;
     count_prim_into(arg(CMD_FBP) & (PSP_EDRAM_SIZE - 1));
 
     Vtx win[3];
@@ -1305,7 +1690,7 @@ static void do_prim(uint32_t data)
                 if (c.w <= 1e-6f) break;
                 project(&v, &c);
             }
-            RASTER(plot(&t, (int)floorf(v.x), (int)floorf(v.y), v.z, pack(v.c), v.u, v.v, true, v.fog));
+            emit(&t, JOB_POINT, &v, NULL, NULL, v.y, v.y);
             break;
         case 1: case 2: /* lines, line strip */
             if (!f.through) {
@@ -1313,7 +1698,7 @@ static void do_prim(uint32_t data)
                 project(&v, &c);
             }
             if (have && (type == 2 || (i & 1)))
-                RASTER(draw_line(&t, &win[0], &v));
+                emit(&t, JOB_LINE, &win[0], &v, NULL, fminf(win[0].y, v.y), fmaxf(win[0].y, v.y));
             win[0] = v;
             have = 1;
             break;
@@ -1323,7 +1708,7 @@ static void do_prim(uint32_t data)
                 project(&v, &c);
             }
             if (i & 1)
-                RASTER(draw_sprite(&t, &win[0], &v));
+                emit(&t, JOB_SPRITE, &win[0], &v, NULL, fminf(win[0].y, v.y), fmaxf(win[0].y, v.y));
             win[0] = v;
             break;
         default: { /* triangles, strip, fan */
@@ -1361,9 +1746,9 @@ static void do_prim(uint32_t data)
                 tri[2] = win[1]; ctri[2] = cwin[1];
             }
             if (f.through)
-                RASTER(draw_triangle(&t, &tri[0], &tri[1], &tri[2], gouraud));
+                emit_tri(&t, &tri[0], &tri[1], &tri[2], gouraud);
             else
-                RASTER(clip_triangle(&t, tri, ctri, gouraud));
+                clip_triangle(&t, tri, ctri, gouraud);
             break;
         }
         }
@@ -1440,8 +1825,17 @@ static uint32_t list_target(uint32_t a)
     return ((g_ge.reg[CMD_BASE] & 0xFF0000) << 8 | a) + (arg(CMD_OFFSETADDR) << 8);
 }
 
-/* Runs a list until it ends or reaches its stall address. */
+static void run_list_queued(GeList *l);
+
+/* Runs a list until it ends or reaches its stall address; then every primitive it
+ * queued has been drawn. */
 static void run_list(GeList *l)
+{
+    run_list_queued(l);
+    raster_flush();
+}
+
+static void run_list_queued(GeList *l)
 {
     while (!l->done) {
         if (l->stall && l->pc == l->stall)
@@ -1474,10 +1868,12 @@ static void run_list(GeList *l)
             l->done = true;
             break;
         case CMD_SIGNAL:
+            raster_flush();
             if (l->cbid >= 0 && l->cbid < 16 && g_callback_used[l->cbid] && g_callbacks[l->cbid].signal_func)
                 g_callbacks[l->cbid].signal_func(a & 0xFFFF, g_callbacks[l->cbid].signal_arg);
             break;
         case CMD_FINISH:
+            raster_flush();
             if (l->cbid >= 0 && l->cbid < 16 && g_callback_used[l->cbid] && g_callbacks[l->cbid].finish_func)
                 g_callbacks[l->cbid].finish_func(a & 0xFFFF, g_callbacks[l->cbid].finish_arg);
             break;
@@ -1496,7 +1892,7 @@ static void run_list(GeList *l)
             g_clut_gen++; /* the decoded table is stale */
             break;
         }
-        case CMD_TRXKICK: g_ge.reg[cmd] = op; do_transfer(); break;
+        case CMD_TRXKICK: g_ge.reg[cmd] = op; raster_flush(); do_transfer(); break;
         default: g_ge.reg[cmd] = op; break;
         }
     }
