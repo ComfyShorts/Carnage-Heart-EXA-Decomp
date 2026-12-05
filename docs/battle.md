@@ -721,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in (tiles partly real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"); the others still use one tile (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter (see "Built maps' floor"); vertex shading from the map's light direction instead of GE lighting; the built maps' pieces aren't ported |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -864,7 +864,7 @@ height map dumped from a running game or emulator.
 
 Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
 `+0x34`). For maps whose block 0 byte 0x1F is 0 the painter is `FUN_08aa69d0`
-(maps with 1 use `FUN_08aa6ee0`, **not ported**: they keep the single `a00` tile):
+(maps with 1 use `FUN_08aa6ee0`, see "Built maps' floor" below):
 
 - Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
   `FUN_0891eb80` for other values is **not ported**; no map checked uses it).
@@ -888,6 +888,49 @@ tile; the port draws them cell by cell.
 Desert (map 06): mean 74, low 30, high 155, bands 52 / 83 (test `desert_tiles`).
 **Not checked** against the game: the heights themselves aren't verified, so where
 the sand, gravel and rock fall may differ from PPSSPP.
+
+### Built maps' floor
+
+Maps whose block 0 byte 0x1F is 1 (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste
+Disposal Site, the Special Research Area and others) are painted by `FUN_08aa6ee0`
+after the clusters (`FUN_08aa5240`):
+
+- **Clusters** (`FUN_08921cd0`, or `FUN_08921f8c` when block 0 byte 0x1E keeps an
+  edge map: edge cells lose their label). `FUN_0892422c` labels the n x n height grid:
+  seeds on rings out from the middle ((cx + i qx, cy + (r - i) qy), the quadrant signs
+  at `0x08bf7540`); an unlabelled seed takes the label of its one neighbour in the
+  matching direction (`0x08bf7520`) when the heights are equal, else a new one; each
+  seed floods ring by ring to unlabelled cells of its height touching its label.
+  `FUN_0892189c` joins touching labels of equal height, then keeps a label only on
+  cells whose right, lower and lower-right neighbours share it. The labels are sorted
+  by cell count, largest first, with the game's qsort (comparator `0x08921a80`), and
+  up to 256 kept: centre (`FUN_08921ab4`: the mean cell, or the first of the cluster
+  on rings around it), count, height, and the cluster map gets the index (0xFF
+  elsewhere).
+- **Corner codes** (`FUN_0891f7c8` -> `FUN_08922284`): every cell's shape from its
+  four corner heights, 0 (flat) to 54.
+- **Roads** (`FUN_0891f8e0` -> `FUN_089226fc`): from the centres of the three biggest
+  clusters, straight out in the four directions of `0x08bf7480` while the next cell
+  stays inside the grid's outer ring and both cells either have a road already or let
+  one pass (`FUN_08922678`: flat, or a ramp along that direction, codes 9-12). Each
+  cell gets a bit per direction. A vertical road ends on the field's top and bottom
+  rows, a horizontal one on its left and right columns.
+- **Tiles**, every grid cell in order: a road's tile (by its 4 bits), else a slope's
+  (by corner code), else `b` on odd clusters (and outside any) or `c` on even ones,
+  variant random % 3. The two tables are filled by `FUN_08925538(set, variant)` calls
+  with immediate values; the port reads those from the painter's machine code in the
+  EBOOT at run time (each `jal` with the last `ori $a0` before it and the `ori $a1` in
+  its delay slot) instead of copying them. Files `mapNN_{a,b,c,d}NN.gim`, a and d with
+  12 variants, b and c with 5.
+- **Land** (`FUN_08926f54`): field cell (x, z) shows the tile of grid cell (off_x + x,
+  off_z + z), whole, not turned, no blending.
+
+Real: all of the above, read in the export and checked in the machine code where the
+export was unclear (the labelling's single-neighbour test, the comparator, byte loads).
+Mass Driver: 4 clusters (biggest 192 cells), 149 road cells (test `built_tiles`).
+**Not checked** against the game: the heights themselves (see above), so the roads
+may fall elsewhere than on PPSSPP. **Not ported**: the pieces (buildings, tanks,
+crates, `FUN_08aa77f8`).
 
 ### Scenery (rocks)
 

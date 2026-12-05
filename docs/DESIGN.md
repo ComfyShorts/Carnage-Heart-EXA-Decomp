@@ -664,7 +664,7 @@ already ported):
    `rnd() % 3`. A tile byte is set << 4 | variant over the files `mapNN_{a,b,c,d}NN.gim`
    (a and d 12 each, b and c 5). The game fills both tables once with calls that take
    immediate values (`FUN_08925538(set, variant)`); the port reads the tables from the
-   EBOOT's code at run time rather than copying them (how exactly is decided in step 2).
+   EBOOT's code at run time rather than copying them (done: the `jal` / `ori` immediates).
 3. **The land mesh** for these maps: the non-blended build (`FUN_08926f54`), one tile
    per cell.
 4. **Pieces** (`FUN_08aa77f8` and its helpers `FUN_08aa7d00`, `5ea4`, `8304`, `5b88`,
@@ -675,7 +675,8 @@ already ported):
    Training (02) against the owner's PPSSPP shots, and add a test per step
    (`chexa-scene-files-test` style: cluster counts, tile histogram, piece count).
 
-Steps 1-3 give the painted floor; step 4 the pillars, tanks and crates. Each step is
+Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floor";
+test `built_tiles`); step 4 the pillars, tanks and crates (not started). Each step is
 committed on its own once the owner says so.
 
 ## Tests

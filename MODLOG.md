@@ -2,6 +2,35 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Built maps' floor: clusters, roads and slope tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Maps whose parameter file marks them as built (block 0 byte 0x1F = 1: Mass
+    Driver, Waste Disposal Site, the Special Research Area, Beginning Training and
+    others) get the game's floor painter instead of one tile everywhere: flat areas
+    found as clusters, roads out from the three biggest, slope and ramp tiles from
+    each cell's corner heights, plain floor tiles from the `b` and `c` sets.
+  - Their land draws one whole tile per cell from sets a-d (up to 12 variants).
+  - The port's copy of the game's qsort now sorts multi-int elements too (the
+    cluster list sorts (label, count) pairs); plain int sorts are unchanged (the
+    desert tests still give the same numbers).
+- **Why:** the owner's Mass Driver and Waste Disposal shots showed the port's floor as
+  one repeated tile, where PPSSPP has roads, panels and slope edges.
+- **Real or guess or not tested:**
+  - the clustering, corner codes, roads and tile choice: real (`FUN_08aa5240`,
+    `FUN_08aa6ee0` and helpers, read in the export, the unclear parts checked in the
+    machine code). The tile tables are read from the painter's code at run time.
+  - where the roads fall: depends on the heights, which aren't checked against the
+    game yet. Checked in the cloud: Mass Driver and Waste Disposal show road and
+    panel tiles like PPSSPP's. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R built_tiles` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' floor"), `docs/DESIGN.md` (plan
+  steps 1-3 done).
+- **Known gaps:** the built maps' pieces (buildings, tanks, crates) aren't ported yet.
+
 ## 2026-12-05: Battle camera pulled back 5 units, the game's RC view, texture mipmaps
 
 - **Date:** 2026-12-05

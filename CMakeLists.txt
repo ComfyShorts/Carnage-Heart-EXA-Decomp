@@ -266,6 +266,14 @@ add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startu
 set_tests_properties(desert_scenery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 06 scenery: 20 pieces \\(walk 48 x 48, distance 10, count 20\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# Mass Driver (map 05), a built map (block 0 byte 0x1F = 1): the clusters, roads and
+# floor painter (FUN_08aa6ee0), pinned to the numbers the port gives now (the tile
+# layout itself is not checked against the game).
+add_test(NAME built_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(built_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 05 built tiles: 4 clusters \\(biggest 192 cells\\), 149 road cells.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # Frozen Planet (map 03): its fog starts behind the camera (near -1000, far 2500), so
 # everything, the OKEs too, is part fogged, as on the PSP.
 add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 3 --frames 20
