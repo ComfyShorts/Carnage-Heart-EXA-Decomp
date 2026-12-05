@@ -41,6 +41,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** the list's and cursor's slides, the windows' slide in, the body view
   hiding while scrolling; the top menu's selected button looks ~5 px shorter than
   PPSSPP's (shared menu code, not changed).
+
 ## 2026-12-05: Fix garbled OKE card pictures (regression from the mipmap change)
 
 - **Date:** 2026-12-05
