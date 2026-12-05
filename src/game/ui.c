@@ -388,11 +388,23 @@ void ui_menu_draw(const UiMenu *m)
 
 void ui_help_draw(const char *text)
 {
+    ui_help_draw_kind(text, UI_HELP_NORMAL);
+}
+
+/* FUN_088ffe94: the help text's colour from the two words at 0x08bf1028 (0xff3f3f3f
+ * grey, 0xff5f5fff red). */
+#define HELP_COLORS 0x003ED028u
+
+void ui_help_draw_kind(const char *text, int kind)
+{
     psp_help_text(text); /* the PC port lists the keys for the buttons it names */
     ui_frame(ui_part(PART_SD_WIND0), 0, UI_HELP_Y, 480, 272 - UI_HELP_Y, 8, 0.9f);
     if (!text)
         return;
-    TextStyle st = text_style_native(0, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
+    uint32_t color = gamedata_word(HELP_COLORS + 4u * (uint32_t)(kind == UI_HELP_ERROR), 0);
+    if (!color)
+        color = kind == UI_HELP_ERROR ? 0xFF5F5FFFu : 0xFF3F3F3Fu;
+    TextStyle st = text_style_native(0, 0, 4, color, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
     /* FUN_088ffcac sets the text box: x 8, y 5, 0x1E0 - 2*8 wide, two lines; the draw
      * (FUN_088ffec0) clips the text into it, so a long help wraps onto the second line. */
     int lines_h = 2 * (st.height + st.space_y);

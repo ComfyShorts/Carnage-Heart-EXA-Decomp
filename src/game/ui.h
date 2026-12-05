@@ -154,6 +154,10 @@ int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 #define UI_HELP_Y 226 /* the panel's top: the port's place (see ui.c) */
 
 void ui_help_draw(const char *text);
+/* The same in the help window's other colour: CHelpWnd's SetColor (FUN_088ffe94) 1,
+ * red, which Team Formation uses for its strings 0x44-0x49. */
+enum { UI_HELP_NORMAL, UI_HELP_ERROR };
+void ui_help_draw_kind(const char *text, int kind);
 
 /* ---- Yes/No question ---- */
 

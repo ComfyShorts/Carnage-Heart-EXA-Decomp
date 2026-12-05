@@ -1,0 +1,28 @@
+/* CTeamCardDrawer (FUN_08acd908): the team card the Team Formation screens show, in
+ * the shapes the game uses there:
+ *   - TEAM_CARD_TOP (types 2 / 3, FUN_08aca50c): bm_cat00, the number, name, owner,
+ *     the members' names and pictures, the emblem, the formation grid, and in Battle
+ *     Mode "Battles No." and "Rating"; the top menu's (CTeamDataWnd type 3 at
+ *     (0xBE, 0x41)) and Select Team's list (type 2);
+ *   - TEAM_CARD_MEMBERS (type 4, FUN_08aca850): bm_can00, the same without the grid
+ *     and the records (Register Member's, at (0xCD, 0xC)).
+ * An unused team shows the background and its number only. */
+#ifndef GAME_TEAM_CARD_H
+#define GAME_TEAM_CARD_H
+
+#include <stdbool.h>
+
+#define TEAM_CARD_W 0x115 /* FUN_08ad2c44 */
+
+enum { TEAM_CARD_TOP = 2, TEAM_CARD_MEMBERS = 4 };
+
+int team_card_height(int type);
+/* Team `team` (or -1) with `number` (1-16) at (x, y); `lit` picks the background's
+ * first frame (the window's sub-type 1). Returns the height. */
+int team_card_draw(int team, int number, int type, int x, int y, bool lit);
+
+/* CTeamFormationWnd (0x22 square, at (0x1B6, 0x12) on Register Member): the grid
+ * with member `slot` marked; `moving_spot` >= 0 draws that member there instead. */
+void team_formation_draw(int team, int slot, int moving_spot, int x, int y);
+
+#endif

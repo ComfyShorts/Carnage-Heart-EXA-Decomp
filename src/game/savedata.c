@@ -683,6 +683,23 @@ void savedata_team_name(int team, char *out, size_t n)
     copy_text(out, n, t + 0x250, TEAM_NAME_MAX);
 }
 
+void savedata_team_owner(int team, char *out, size_t n)
+{
+    uint8_t *t = team_card(team);
+    if (!t) {
+        if (n)
+            out[0] = 0;
+        return;
+    }
+    copy_text(out, n, t + 0x269, 0x290 - 0x269);
+}
+
+int savedata_team_word(int team, int offset)
+{
+    uint8_t *t = team_card(team);
+    return t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE ? (int)get_word(t + offset) : 0;
+}
+
 const uint8_t *savedata_team_emblem(int team)
 {
     uint8_t *t = team_card(team);

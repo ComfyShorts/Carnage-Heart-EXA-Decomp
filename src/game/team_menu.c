@@ -29,6 +29,10 @@
 #include <SDL3/SDL.h>
 
 #include "battle_menu.h"
+#include "key_guide.h"
+#include "oke_card.h"
+#include "picture.h"
+#include "team_card.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -87,17 +91,6 @@ void team_label(int team, char *out, size_t n)
     snprintf(out, n, "%02d  %s  (%d)", team + 1, name, savedata_team_count(team));
 }
 
-static void card_line(int card, char *out, size_t n)
-{
-    if (!savedata_card_used(card)) {
-        snprintf(out, n, "%02d  -", card + 1);
-        return;
-    }
-    char name[32];
-    savedata_card_name(card, name, sizeof name);
-    snprintf(out, n, "%02d  %s", card + 1, name[0] ? name : "No Name");
-}
-
 /* ---- state ---- */
 
 typedef enum {
@@ -125,7 +118,8 @@ static struct {
     UiMenu top;
     int team_cursor, team_scroll;
     int slot;              /* Register Member: the slot 0-2 */
-    int card_cursor, card_scroll;
+    int card_cursor;
+    OkeCardGrid grid;      /* mode 6's cards: COkeCardSelectMngr (+0x64 + 0x90) */
     int spot;              /* Formation: the slot's spot being moved */
     UiAsk ask;
     const char *message;
@@ -614,7 +608,12 @@ static void update_top(void)
     }
 }
 
-#define TEAM_ROWS 8
+/* Select Team's list (FUN_08acfde8: x 0xBE, y 0x10, 0xE2 high): one column of
+ * team cards, two in view (the next shows under the help window). */
+#define TEAM_LIST_X 0xBE
+#define TEAM_LIST_Y 0x10
+#define TEAM_PITCH 0x68 /* measured on the owner's PPSSPP shot; the game bends its cards on a carousel */
+#define TEAM_ROWS 2
 
 static void update_teams(void)
 {
@@ -666,12 +665,20 @@ static void update_members(void)
         battle_menu_field(0x28, 0); /* back on the top menu */
         return;
     }
+    /* CTeamMemberCardListWnd (FUN_08ac9828): left and right move between the three
+     * slots, a fresh press past either end wraps */
     int old_cursor = g.slot;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.slot = (g.slot + TEAM_MEMBERS - 1) % TEAM_MEMBERS;
+    if (pad_repeat(PSP_CTRL_LEFT)) {
+        if (g.slot > 0)
+            g.slot--;
+        else if (pad_trigger(PSP_CTRL_LEFT))
+            g.slot = TEAM_MEMBERS - 1;
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.slot = (g.slot + 1) % TEAM_MEMBERS;
+    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
+        if (g.slot < TEAM_MEMBERS - 1)
+            g.slot++;
+        else if (pad_trigger(PSP_CTRL_RIGHT))
+            g.slot = 0;
         g.message = NULL;
     }
     if (g.slot != old_cursor)
@@ -686,6 +693,8 @@ static void update_members(void)
                     g.card_cursor = i;
                     break;
                 }
+        g.grid.count = SAVE_CARDS;
+        oke_card_grid_set(&g.grid, g.card_cursor);
         g.mode = MODE_CARDS;
         g.message = NULL;
     } else if (pad_pressed(PSP_CTRL_SQUARE) && card >= 0) { /* -> mode 7 */
@@ -705,24 +714,12 @@ static void update_members(void)
     }
 }
 
-#define CARD_ROWS 9
-
 static void update_cards(void)
 {
-    int old_cursor = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.card_cursor = g.card_cursor > 0 ? g.card_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_CARDS - 1 : 0;
+    /* COkeCardSelectMngr's movement (FUN_089eaa08), as OKE Configuration's */
+    if (oke_card_grid_move(&g.grid))
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.card_cursor = g.card_cursor < SAVE_CARDS - 1 ? g.card_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.card_cursor;
-        g.message = NULL;
-    }
-    if (g.card_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    if (g.card_cursor < g.card_scroll)
-        g.card_scroll = g.card_cursor;
-    if (g.card_cursor >= g.card_scroll + CARD_ROWS)
-        g.card_scroll = g.card_cursor - CARD_ROWS + 1;
+    g.card_cursor = g.grid.cursor;
     int team = team_menu_selected();
     if (pad_pressed(PSP_CTRL_CIRCLE) && team >= 0) {
         sound_se(SE_DECIDE, 1.0f);
@@ -847,77 +844,67 @@ static const TextStyle *small(void)
     return &st;
 }
 
-/* The emblem as CTeamDataBase keeps it (FUN_08ad2b54 makes a texture of it): 32 x 32
- * pixels of 4 bits, the low nibble first, then 16 palette words (A B G R). */
-static void draw_emblem(const uint8_t *e, int x, int y)
+/* Select Team (mode 4): the 16 team cards in a column (type 2), the cursor (lc_cur)
+ * on the one under it, the scroll bar at the screen's right. */
+static void draw_team_list(void)
 {
-    ui_fill(x - 1, y - 1, 34, 34, 0xFF303030);
-    if (!e)
-        return;
-    for (int py = 0; py < 32; py++)
-        for (int px = 0; px < 32;) {
-            int c = (e[py * 16 + px / 2] >> ((px & 1) * 4)) & 15, run = 1;
-            while (px + run < 32 && ((e[py * 16 + (px + run) / 2] >> (((px + run) & 1) * 4)) & 15) == c)
-                run++;
-            uint32_t w;
-            memcpy(&w, e + 0x200 + 4 * c, 4);
-            if (w >> 24)
-                ui_fill(x + px, y + py, run, 1, w);
-            px += run;
-        }
+    for (int r = 0; r <= TEAM_ROWS; r++) {
+        int t = g.team_scroll + r;
+        if (t >= SAVE_TEAMS)
+            break;
+        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_PITCH, true);
+    }
+    int h = team_card_height(TEAM_CARD_TOP);
+    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 1,
+             TEAM_CARD_W + 2, h + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    Picture *bar = ui_part(0x42);
+    int bw = bar ? picture_width(bar) : 0x10;
+    ui_scroll_bar(0x1E0 - bw, 2, 0xE0, SAVE_TEAMS, TEAM_ROWS, g.team_scroll);
 }
 
-void team_panel_draw(int team, int x, int y, int cursor)
+/* Register Member's three slots (CTeamMemberCardListWnd at (1, 0x66), FUN_08ac86f0:
+ * windows 0xA0 apart): the header (bm_cwind0) with "First / Second / Third OKE"
+ * (strings 0x16-0x18 at (+0x3C, +2), FUN_08ac9ee0), below it at (+0, +0x11) the
+ * member's card with its number (FUN_089e69f4) or the slot's ENTRY picture (bf_cao0a-c,
+ * FUN_08ac9fd4); the cursor (lc_cur) at (-1, +0x10), 0xA0 x 0x59. */
+#define SLOTS_X 1
+#define SLOTS_Y 0x66
+#define SLOT_DX 0xA0
+
+static void draw_member_slots(int team)
 {
-    ui_frame(ui_part(PART_BF_SWND4), x, y, 250, 136, 8, 1.0f);
-    if (team < 0 || savedata_team_status(team) == 0) {
-        Picture *none = ui_part(PART_BF_NOENTRY0);
-        if (none)
-            picture_draw_ex(none, x + 90, y + 50, 0, 70, 36, 0, 0, picture_width(none), picture_height(none),
-                            BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-        return;
-    }
-    draw_emblem(savedata_team_emblem(team), x + 12, y + 10);
-    char name[TEAM_NAME_MAX + 1], line[64];
-    savedata_team_name(team, name, sizeof name);
-    ui_text(name, dark(), x + 54, y + 10, 1.0f);
-    /* "# of OKEs  n / 3 OKE(s)" (strings 0x12, 0x14, 0x15) */
-    snprintf(line, sizeof line, "%s  %d %s %d %s", team_string(0x12), savedata_team_count(team), team_string(0x14),
-             TEAM_MEMBERS, team_string(0x15));
-    ui_text(line, small(), x + 54, y + 28, 1.0f);
+    TextStyle st = text_style(0, 7, 13, 13, -1, 2, ui_game_color(0, 0xFF), 0); /* FUN_08aca33c */
     for (int m = 0; m < TEAM_MEMBERS; m++) {
-        int ry = y + 52 + m * 26;
-        if (m == cursor)
-            ui_frame(ui_part(PART_BF_CUR0), x + 6, ry - 3, 238, 24, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-        ui_text(team_string(0x16 + m), small(), x + 12, ry, 1.0f); /* First / Second / Third OKE */
+        int x = SLOTS_X + m * SLOT_DX, y = SLOTS_Y;
+        Picture *head = ui_part(4);
+        if (head)
+            picture_draw(head, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        ui_text(team_string(0x16 + m), &st, x + 0x3C, y + 2, 1.0f);
         int card = savedata_team_member(team, m);
-        if (card >= 0)
-            card_line(card, line, sizeof line);
-        else
-            snprintf(line, sizeof line, "-");
-        ui_text(line, dark(), x + 90, ry + 4, 1.0f);
-    }
-}
-
-/* The formation grid beside the team window: the members' spots, the moving one
- * highlighted. The front row is at the top. */
-static void draw_formation(int team, int x, int y)
-{
-    ui_frame(ui_part(PART_BF_SWND2), x, y, 92, 92, 8, 1.0f);
-    for (int s = 0; s < SPOTS; s++) {
-        int cx = x + 12 + (s % 3) * 24, cy = y + 12 + (s / 3) * 24;
-        ui_fill(cx, cy, 20, 20, 0x60303030);
-        for (int m = 0; m < TEAM_MEMBERS; m++) {
-            bool moving = g.mode == MODE_FORMATION && m == g.slot;
-            int spot = moving ? g.spot : savedata_team_spot(team, m);
-            if (savedata_team_member(team, m) < 0 || spot != s)
-                continue;
-            ui_fill(cx + 2, cy + 2, 16, 16, moving ? 0xFF40C0FF : 0xFFC08040);
-            char n[4];
-            snprintf(n, sizeof n, "%d", m + 1);
-            ui_text(n, small(), cx + 6, cy + 4, 1.0f);
+        if (card >= 0 && savedata_card_used(card)) {
+            oke_card_draw_numbered(card, x, y + 0x11, false);
+        } else {
+            Picture *entry = ui_part(1 + m);
+            if (entry)
+                picture_draw(entry, x, y + 0x11, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         }
     }
+    if (g.mode == MODE_MEMBERS)
+        ui_frame(ui_part(0xB6), SLOTS_X + g.slot * SLOT_DX - 1, SLOTS_Y + 0x10, 0xA0, 0x59, 6,
+                 ui_pulse(SDL_GetTicks() / 1000.0f));
+}
+
+/* The button guide (CKeyGuideWnd at (1, 0xCE)): 0x2E "Select OKE" on an empty slot,
+ * 0x2F "Select OKE / Unregister / Formation" on a filled one. */
+static void draw_member_guide(int team)
+{
+    if (g.mode != MODE_MEMBERS)
+        return;
+    const char *s = team_string(savedata_team_member(team, g.slot) >= 0 ? 0x2F : 0x2E);
+    if (!s || !*s)
+        return;
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
 }
 
 static void draw_list(int x, int y, int w, int rows, int first, int count, int cursor,
@@ -976,7 +963,8 @@ static const char *help_text(void)
         return g.message;
     switch (g.mode) {
     case MODE_TOP: return team_string(g.top.item[g.top.cursor].help);
-    case MODE_TEAMS: return team_string(0x3B);
+    case MODE_TEAMS: /* FUN_08ac77d4: 0x33, 0x3B in Story Mode */
+        return team_string(battle_menu_is_story() ? 0x3B : 0x33);
     case MODE_MEMBERS: return team_string(0x34);
     case MODE_CARDS: return team_string(0x3C);
     case MODE_FORMATION: return team_string(0x3D);
@@ -1008,6 +996,13 @@ void team_menu_draw(void)
     tt[tn++] = (MenuTitle){team_string(2), MTW_COLOR_TEAM};
     if (g.mode == MODE_EMBLEM)
         tt[tn++] = (MenuTitle){team_string(7), MTW_COLOR_TEAM};
+    /* FUN_08ac408c with the mode: 4 Select Team, 5 Register Member, 3 Select OKE Card */
+    if (g.mode == MODE_TEAMS || g.mode == MODE_DELETE)
+        tt[tn++] = (MenuTitle){team_string(4), MTW_COLOR_TEAM};
+    if (g.mode == MODE_MEMBERS || g.mode == MODE_UNREGISTER || g.mode == MODE_FORMATION || g.mode == MODE_CARDS)
+        tt[tn++] = (MenuTitle){team_string(5), MTW_COLOR_TEAM};
+    if (g.mode == MODE_CARDS)
+        tt[tn++] = (MenuTitle){team_string(3), MTW_COLOR_TEAM};
     if (transfer_mode() || g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
         tt[tn++] = (MenuTitle){team_string(8), MTW_COLOR_TEAM};
     if (g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
@@ -1021,7 +1016,7 @@ void team_menu_draw(void)
                       team_string(0x41));
         else if (g.mode == MODE_FROM_SAVE || g.mode == MODE_IMPORT)
             ui_menu_draw(&g.files);
-    } else if (g.mode != MODE_EMBLEM)
+    } else if (g.mode == MODE_TOP || g.mode == MODE_NAME)
         ui_menu_draw(&g.top);
     int sel = team_menu_selected();
     switch (g.mode) {
@@ -1029,29 +1024,39 @@ void team_menu_draw(void)
         emblem_draw();
         break;
     case MODE_NAME:
-    case MODE_TOP:
-        team_panel_draw(sel, 190, 65, -1); /* CTeamDataWnd at (0xBE, 0x41) */
+    case MODE_TOP: /* CTeamDataWnd type 3 at (0xBE, 0x41), shown with a selected team */
+        if (sel >= 0)
+            team_card_draw(sel, sel + 1, TEAM_CARD_TOP, 0xBE, 0x41, true);
         break;
     case MODE_TEAMS:
     case MODE_DELETE:
-        draw_list(190, 16, 226, TEAM_ROWS, g.team_scroll, SAVE_TEAMS, g.team_cursor, team_label, team_string(4));
+        draw_team_list();
         break;
     case MODE_MEMBERS:
     case MODE_UNREGISTER:
     case MODE_FORMATION:
-        team_panel_draw(sel, 205, 12, g.slot); /* the Register Member window at (0xCD, 0xC) */
-        draw_formation(sel, 370, 152);
+        /* FUN_08ac5edc: the team card type 4 at (0xCD, 0xC), the formation window at
+         * (0x1B6, 0x12), the slots */
+        team_card_draw(sel, sel + 1, TEAM_CARD_MEMBERS, 0xCD, 0xC, true);
+        team_formation_draw(sel, g.slot, g.mode == MODE_FORMATION ? g.spot : -1, 0x1B6, 0x12);
+        draw_member_slots(sel);
+        draw_member_guide(sel);
         break;
     case MODE_CARDS:
-        team_panel_draw(sel, 205, 12, g.slot);
-        draw_list(102, 40, 190, CARD_ROWS, g.card_scroll, SAVE_CARDS, g.card_cursor, card_line, team_string(3));
+        oke_card_grid_draw(&g.grid, NULL);
         break;
     default: /* the transfer modes, drawn above */
         break;
     }
     if (g.mode == MODE_DELETE || g.mode == MODE_UNREGISTER)
         ui_ask_draw(&g.ask);
-    ui_help_draw(help_text());
+    /* FUN_08ac77d4: strings 0x44-0x49 in the help window's red */
+    const char *help = help_text();
+    int kind = UI_HELP_NORMAL;
+    for (int id = 0x44; id <= 0x49 && help; id++)
+        if (help == team_string(id))
+            kind = UI_HELP_ERROR;
+    ui_help_draw_kind(help, kind);
     osk_draw(); /* over everything, as the system keyboard is */
     sceGuEnable(GU_TEXTURE_2D);
 }

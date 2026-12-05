@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Team Formation as the game draws it
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The game's team card: number, name, owner, the members' names and pictures,
+    the emblem, the formation grid, and "Battles No." and "Rating" in Battle Mode.
+  - Top menu: the card shows the selected team, and nothing shows when no team is
+    selected (it used to show an empty window).
+  - Select Team: a column of team cards with the cursor and a scroll bar, under the
+    "Select Team" title, instead of a text list.
+  - Register Member: the team card at the top right, the formation grid beside it,
+    and three panels (First / Second / Third OKE) with the member's card or the
+    "ENTRY" picture; left / right move between them, as in the game (it was up /
+    down). The button guide "Select OKE / Unregister / Formation".
+  - Picking an OKE for a team uses the Select OKE Card grid.
+  - "No team is selected" and the other Team Formation warnings are red.
+  - Each OKE card keeps its own picture, so a screen with several cards can't show
+    one card's picture on another.
+- **Why:** the owner's Team Formation screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `CTeamCardDrawer` (`FUN_08acd908` and its parts), layout `FUN_08ad2c84`,
+    `CTeamMemberCardListWnd` (`FUN_08ac86f0`, `FUN_08ac9cf0`), `CTeamFormationWnd`
+    (`FUN_08abe480`, `FUN_08abe5c8`), help colours `FUN_08ac77d4`.
+  - Checked: cloud shots of every screen, compared with the owner's shots.
+  - Guess: the spacing of Select Team's cards (0x68, measured; the game bends them
+    on a carousel); the key guide's part and place.
+  - Not tested: real Windows; Story Mode's team card; installed teams.
+- **How to test:** Battle Mode > Team Formation: Select Team, Register Member,
+  then circle on a slot.
+- **Docs updated:** `docs/screens.md` (Team Formation).
+- **Known gaps:** an OKE that takes more than one spot isn't shown across slots;
+  the grid marks don't slide; the "new" mark and the card shine aren't drawn.
+
 ## 2026-12-05: Select OKE Card as the game's card grid; help text wraps
 
 - **Date:** 2026-12-05
