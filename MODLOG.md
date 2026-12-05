@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: The equipped weapons show on the OKE model
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - The OKE model now shows the weapon that is fitted: each body has a bone per weapon
+    slot (the `WEAPON2` lines of `okeedit/<body>.txt`) and up to 50 weapon shapes in its
+    model (`part-WA01` .. `part-WE10`). A table in the EBOOT (`0x08bd2fe0`) picks the
+    shape for the weapon's type, body and slot (`FUN_0885a8bc`, `src/game/okemodel.c`,
+    `okemodel_set_weapons`).
+  - A model starts with its body file's `!EQUIPMENT` default weapons; OKE Configuration
+    (and the OKE card's picture) then puts the card's weapons on (`oke_view.c`).
+  - `tools/chexa_pack.py` takes the game folder from `CHEXA_USRDIR` (for the cloud).
+- **Why:** the owner's PPSSPP shots: swapping Weapon 1 between Nobelium Shell, Gallium
+  Beam Gun and 215 mm Shell changes the gun on the model; the port always drew the same one.
+- **Real or guess or not tested:**
+  - the shapes, the table and the bones: real (read from the code and the machine code of
+    `FUN_08a6af0c` / `FUN_08a6ac8c`); Sem with those three weapons matches the owner's
+    PPSSPP shots in cloud screenshots
+  - an empty slot keeps the last shape: real (the code skips it)
+  - battle shows the body's default weapons, not the card's: what the code says, not
+    checked against PPSSPP
+  - the weight total: the port's sum is the game's function for function
+    (`FUN_089edebc`); the 100 kg difference in the owner's shots is not explained yet
+  - on Windows: not tested
+  - `chexa-oke-view-test`: every body, slot and weapon (2034 shapes, 16 the model lacks
+    on the nh body, kept as the game does) passes
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware > Weapon 1 on a Sem: fit Nobelium Shell (short assault gun),
+  Gallium Beam Gun (long thin gun) and 215 mm Shell (thick cannon); the gun on the model
+  changes each time.
+- **Docs updated:** `docs/screens.md` (The OKE beside the menus), README.
+- **Known gaps:** battle not compared with PPSSPP; weight difference not found.
+
 ## 2026-12-05: Move Reticle screens and chip-face pictures
 
 - **Date:** 2026-12-05
