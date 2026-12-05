@@ -38,6 +38,13 @@ to quit). The full reference is `docs/controls.md`; this page is the short versi
 
 ## Changing the buttons
 
+**The easy way:** open the settings menu (**F1**, or **START + SELECT** on the gamepad),
+go to **Controls**, click a binding and press the new key or button. It works at once
+and is saved to `controls.ini` when you close the menu. See
+[settings-overlay.md](settings-overlay.md#settings--controls).
+
+**By hand:**
+
 1. Write a starting file with the current bindings:
    - Windows (PowerShell or Command Prompt, in the game folder):
      `chexa-pc.exe --write-controls`

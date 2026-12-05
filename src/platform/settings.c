@@ -15,9 +15,13 @@ Settings g_settings;
 
 static const char *const k_filters[FILTER_COUNT] = {"sharp", "smooth", "pixelart"};
 static const char *const k_fits[FIT_COUNT] = {"keep_shape", "integer", "stretch"};
+static const char *const k_aspects[ASPECT_COUNT] = {"psp", "16:9", "16:10", "4:3"};
+static const char *const k_texfilters[TEXFILTER_COUNT] = {"game", "nearest", "linear"};
 
 const char *settings_filter_name(int f) { return f >= 0 && f < FILTER_COUNT ? k_filters[f] : "?"; }
 const char *settings_fit_name(int f) { return f >= 0 && f < FIT_COUNT ? k_fits[f] : "?"; }
+const char *settings_aspect_name(int a) { return a >= 0 && a < ASPECT_COUNT ? k_aspects[a] : "?"; }
+const char *settings_texfilter_name(int f) { return f >= 0 && f < TEXFILTER_COUNT ? k_texfilters[f] : "?"; }
 
 void settings_defaults(Settings *s)
 {
@@ -28,6 +32,11 @@ void settings_defaults(Settings *s)
     s->window_scale = 2;
     s->menu_opacity = 85;
     s->menu_size = 100;
+    s->menu_pause = true;
+    s->aspect = ASPECT_PSP;
+    s->texture_filter = TEXFILTER_GAME;
+    s->dither = true;
+    s->volume = s->music = s->effects = 100;
 }
 
 static char *trim(char *s)
@@ -69,7 +78,7 @@ static int find_name(const char *s, const char *const *names, int count)
     return -1;
 }
 
-enum { SEC_NONE, SEC_GRAPHICS, SEC_FOLDERS, SEC_PORT, SEC_MENU };
+enum { SEC_NONE, SEC_GRAPHICS, SEC_FOLDERS, SEC_PORT, SEC_MENU, SEC_AUDIO };
 
 int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
 {
@@ -113,6 +122,7 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                   : !SDL_strcasecmp(t, "folders") ? SEC_FOLDERS
                   : !SDL_strcasecmp(t, "port")    ? SEC_PORT
                   : !SDL_strcasecmp(t, "menu")    ? SEC_MENU
+                  : !SDL_strcasecmp(t, "audio")   ? SEC_AUDIO
                                                   : SEC_NONE;
             if (sec == SEC_NONE)
                 BAD("unknown section [%s]", t);
@@ -144,6 +154,14 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = (n = find_name(v, k_filters, FILTER_COUNT)) >= 0 && (s->filter = n, true);
             else if (!SDL_strcasecmp(key, "fit"))
                 ok = (n = find_name(v, k_fits, FIT_COUNT)) >= 0 && (s->fit = n, true);
+            else if (!SDL_strcasecmp(key, "aspect"))
+                ok = (n = find_name(v, k_aspects, ASPECT_COUNT)) >= 0 && (s->aspect = n, true);
+            else if (!SDL_strcasecmp(key, "texture_filter"))
+                ok = (n = find_name(v, k_texfilters, TEXFILTER_COUNT)) >= 0 && (s->texture_filter = n, true);
+            else if (!SDL_strcasecmp(key, "trilinear"))
+                ok = parse_bool(v, &b) && (s->trilinear = b, true);
+            else if (!SDL_strcasecmp(key, "dither"))
+                ok = parse_bool(v, &b) && (s->dither = b, true);
             else if (!SDL_strcasecmp(key, "raster_threads"))
                 ok = parse_int(v, 0, 8, &s->raster_threads);
             else if (!SDL_strcasecmp(key, "window_scale"))
@@ -183,7 +201,27 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_int(v, 30, 100, &s->menu_opacity);
             else if (!SDL_strcasecmp(key, "size"))
                 ok = parse_int(v, 75, 200, &s->menu_size);
+            else if (!SDL_strcasecmp(key, "pause"))
+                ok = parse_bool(v, &b) && (s->menu_pause = b, true);
             else
+                known = false;
+            break;
+        case SEC_AUDIO:
+            if (!SDL_strcasecmp(key, "volume"))
+                ok = parse_int(v, 0, 100, &s->volume);
+            else if (!SDL_strcasecmp(key, "music"))
+                ok = parse_int(v, 0, 100, &s->music);
+            else if (!SDL_strcasecmp(key, "effects"))
+                ok = parse_int(v, 0, 100, &s->effects);
+            else if (!SDL_strcasecmp(key, "mute"))
+                ok = parse_bool(v, &b) && (s->mute = b, true);
+            else if (!SDL_strcasecmp(key, "mute_in_background"))
+                ok = parse_bool(v, &b) && (s->mute_in_background = b, true);
+            else if (!SDL_strcasecmp(key, "driver")) {
+                ok = strlen(v) < sizeof s->audio_driver;
+                if (ok)
+                    snprintf(s->audio_driver, sizeof s->audio_driver, "%s", SDL_strcasecmp(v, "auto") ? v : "");
+            } else
                 known = false;
             break;
         default:
@@ -219,6 +257,18 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "raster_threads = %d # 0 = all CPU threads, at most 8 (next start)\n"
         "window_scale = %d # window size at start: 1 = 480 x 272\n"
         "show_fps = %s\n"
+        "aspect = %s # psp, 16:9, 16:10 or 4:3\n"
+        "texture_filter = %s # game, nearest or linear\n"
+        "trilinear = %s\n"
+        "dither = %s # the PSP's dithering, where the game turns it on\n"
+        "\n"
+        "[audio]\n"
+        "volume = %d # percent, 0 to 100\n"
+        "music = %d\n"
+        "effects = %d\n"
+        "mute = %s\n"
+        "mute_in_background = %s\n"
+        "driver = %s # auto, or an SDL audio driver (next start)\n"
         "\n"
         "[folders]\n"
         "# Empty = the port's default. Used at the next start, when the command line doesn't name one.\n"
@@ -235,11 +285,14 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "\n"
         "[menu]\n"
         "opacity = %d # percent, 30 to 100\n"
-        "size = %d # percent, 75 to 200\n",
+        "size = %d # percent, 75 to 200\n"
+        "pause = %s # the game stops while the menu is open\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
-        s->renderer[0] ? s->renderer : "auto", s->raster_threads, s->window_scale, YN(s->show_fps), s->disc,
-        s->saves, s->elf, YN(s->unlock_all), YN(s->unlock_shop), YN(s->battle_hints), s->menu_opacity,
-        s->menu_size);
+        s->renderer[0] ? s->renderer : "auto", s->raster_threads, s->window_scale, YN(s->show_fps),
+        settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), YN(s->dither),
+        s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
+        s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
+        YN(s->unlock_shop), YN(s->battle_hints), s->menu_opacity, s->menu_size, YN(s->menu_pause));
 }
 
 const char *settings_config_path(void)

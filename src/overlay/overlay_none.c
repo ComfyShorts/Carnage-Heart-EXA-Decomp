@@ -22,6 +22,13 @@ bool overlay_event(const SDL_Event *ev)
 bool overlay_is_open(void) { return false; }
 void overlay_set_open(bool open) { (void)open; }
 void overlay_render(unsigned game_frames) { (void)game_frames; }
+void overlay_begin_rebind(int id, int slot, bool pad)
+{
+    (void)id;
+    (void)slot;
+    (void)pad;
+}
+
 bool overlay_open_page(const char *name)
 {
     (void)name;
