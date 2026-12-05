@@ -240,7 +240,10 @@ int oke_card_draw_numbered(int number, int x, int y, bool selected)
     NumericStyle ns = numeric_style(2, 0); /* FUN_089e67a4: 2 digits, leading zeros */
     ns.zeros = true;
     ns.selected = true; /* drawn with the white pictures (FUN_088c4814 with 1) */
-    numeric_draw(&ns, (float)(number + 1), 0, 0, x + 3, y + 3, 1.0f);
+    /* the simulation OKEs follow the 32 cards in the Test Program's list: 33, 34 (the
+     * owner's PPSSPP shot of Select OKE to Test shows Target Drone as 33) */
+    int shown = number >= SIM_CARD_FIRST ? SAVE_CARDS + number - SIM_CARD_FIRST + 1 : number + 1;
+    numeric_draw(&ns, (float)shown, 0, 0, x + 3, y + 3, 1.0f);
     return h;
 }
 

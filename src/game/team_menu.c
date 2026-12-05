@@ -34,6 +34,7 @@
 #include "oke_snapshot.h"
 #include "picture.h"
 #include "team_card.h"
+#include "team_members.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -48,8 +49,6 @@
 
 #define STR_TEAM 0x00487A60u   /* CTeamFormationString, 0x4B pointers (0x08c8ba60) */
 #define TEAM_NAMES 0x00487A08u /* "Team 01".. "Team 16" (0x08c8ba08), createTeam's names */
-#define SPOT_ORDER 0x0043A228u /* the free-spot order (0x08c3e228, FUN_08ac8eec) */
-#define SPOTS 9
 
 /* The parts CTeamFormationMngr::Initialize asks of the file set. */
 #define PART_BF_MENB3 0x0A
@@ -98,9 +97,7 @@ typedef enum {
     MODE_TOP = 3,
     MODE_TEAMS = 4,
     MODE_MEMBERS = 5,
-    MODE_CARDS = 6,
-    MODE_UNREGISTER = 7,
-    MODE_FORMATION = 8,
+    /* 6 the cards, 7 unregister, 8 formation: team_members.c runs them inside 5 */
     MODE_NAME = 9,
     MODE_EMBLEM = 10,
     MODE_TRANSFER = 0xB,
@@ -118,10 +115,6 @@ static struct {
     Mode mode;
     UiMenu top;
     int team_cursor, team_scroll;
-    int slot;              /* Register Member: the slot 0-2 */
-    int card_cursor;
-    OkeCardGrid grid;      /* mode 6's cards: COkeCardSelectMngr (+0x64 + 0x90) */
-    int spot;              /* Formation: the slot's spot being moved */
     UiAsk ask;
     const char *message;
     bool closing;
@@ -160,21 +153,16 @@ void team_menu_open(void)
 
 /* ---- the modes ---- */
 
-/* FUN_08ac8eec: the first spot, in the order at 0x08c3e228, that no other member of
- * the team stands on. */
-static int free_spot(int team, int except)
+/* Register Member's strings (CTeamFormationString): guide 0x2E / 0x2F, help 0x34 /
+ * 0x3C / 0x3D, "Unregister?" 0x1D, the blank card 0x24. */
+static const TeamMembersText k_members_text = {
+    team_string, 0x2E, 0x2F, 0x34, 0x3C, 0x3D, 0x1D, 0x24,
+};
+
+/* Type 4 at (0xCD, 0xC) under the members (FUN_08ac5edc). */
+static void members_card(int team)
 {
-    static const int k_order[SPOTS] = {4, 3, 5, 1, 0, 2, 7, 6, 8};
-    for (int k = 0; k < SPOTS; k++) {
-        int spot = (int)gamedata_word(SPOT_ORDER + 4u * (uint32_t)k, (uint32_t)k_order[k]);
-        bool taken = false;
-        for (int m = 0; m < TEAM_MEMBERS; m++)
-            if (m != except && savedata_team_member(team, m) >= 0 && savedata_team_spot(team, m) == spot)
-                taken = true;
-        if (!taken)
-            return spot;
-    }
-    return 0;
+    team_card_draw(team, team + 1, TEAM_CARD_MEMBERS, 0xCD, 0xC, true);
 }
 
 /* FUN_08ac4628: the selected team when it's the player's own (status 1), else -1. */
@@ -577,7 +565,7 @@ static void update_top(void)
             } else {
                 g.mode = MODE_MEMBERS;
                 battle_menu_field(0x2A, 0); /* on the members */
-                g.slot = 0;
+                team_members_open(team_menu_selected(), false, &k_members_text);
             }
             break;
         case 2: /* -> mode 9 (FUN_08ac1bec): the selected team must be the player's own
@@ -659,127 +647,6 @@ static void update_teams(void)
     }
 }
 
-static void update_members(void)
-{
-    int team = team_menu_selected();
-    if (team < 0) {
-        g.mode = MODE_TOP;
-        battle_menu_field(0x28, 0); /* back on the top menu */
-        return;
-    }
-    /* CTeamMemberCardListWnd (FUN_08ac9828): left and right move between the three
-     * slots, a fresh press past either end wraps */
-    int old_cursor = g.slot;
-    if (pad_repeat(PSP_CTRL_LEFT)) {
-        if (g.slot > 0)
-            g.slot--;
-        else if (pad_trigger(PSP_CTRL_LEFT))
-            g.slot = TEAM_MEMBERS - 1;
-        g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
-        if (g.slot < TEAM_MEMBERS - 1)
-            g.slot++;
-        else if (pad_trigger(PSP_CTRL_RIGHT))
-            g.slot = 0;
-        g.message = NULL;
-    }
-    if (g.slot != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    int card = savedata_team_member(team, g.slot);
-    if (pad_pressed(PSP_CTRL_CIRCLE)) { /* -> mode 6 */
-        sound_se(SE_DECIDE, 1.0f);
-        g.card_cursor = card >= 0 ? card : 0;
-        if (card < 0)
-            for (int i = 0; i < SAVE_CARDS; i++)
-                if (savedata_card_used(i)) {
-                    g.card_cursor = i;
-                    break;
-                }
-        g.grid.count = SAVE_CARDS;
-        oke_card_grid_set(&g.grid, g.card_cursor);
-        g.mode = MODE_CARDS;
-        g.message = NULL;
-    } else if (pad_pressed(PSP_CTRL_SQUARE) && card >= 0) { /* -> mode 7 */
-        ui_ask_open(&g.ask, team_string(0x1D), yes_no(0x1F), yes_no(0x20), 1);
-        g.mode = MODE_UNREGISTER;
-    } else if (pad_pressed(PSP_CTRL_TRIANGLE) && card >= 0) { /* -> mode 8 */
-        g.spot = savedata_team_spot(team, g.slot);
-        if (g.spot < 0)
-            g.spot = free_spot(team, g.slot);
-        g.mode = MODE_FORMATION;
-        g.message = NULL;
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
-        sound_se(SE_CANCEL, 1.0f);
-        g.mode = MODE_TOP;
-        battle_menu_field(0x28, 0); /* back on the top menu */
-        g.message = NULL;
-    }
-}
-
-static void update_cards(void)
-{
-    /* COkeCardSelectMngr's movement (FUN_089eaa08), as OKE Configuration's */
-    if (oke_card_grid_move(&g.grid))
-        g.message = NULL;
-    g.card_cursor = g.grid.cursor;
-    int team = team_menu_selected();
-    if (pad_pressed(PSP_CTRL_CIRCLE) && team >= 0) {
-        sound_se(SE_DECIDE, 1.0f);
-        /* FUN_08ac8144: a blank card returns 9, string 0x24. The weight, manual-OKE
-         * and team-count rules it also checks (FUN_08891fc8) aren't ported. */
-        if (!savedata_card_used(g.card_cursor)) {
-            g.message = team_string(0x24);
-            return;
-        }
-        /* A new member takes the first free spot (FUN_08ac8eec); a replaced one
-         * keeps its own. */
-        int spot = savedata_team_member(team, g.slot) >= 0 ? savedata_team_spot(team, g.slot) : -1;
-        if (spot < 0)
-            spot = free_spot(team, g.slot);
-        savedata_team_set_member(team, g.slot, g.card_cursor, spot);
-        SDL_Log("[team] team %d member %d: card %d on spot %d", team + 1, g.slot + 1, g.card_cursor + 1, spot);
-        g.mode = MODE_MEMBERS;
-        g.message = NULL;
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
-        sound_se(SE_CANCEL, 1.0f);
-        g.mode = MODE_MEMBERS;
-        g.message = NULL;
-    }
-}
-
-/* Formation: the slot's member moves over the 3 x 3 grid (spot = row x 3 + column;
- * row 0 is the front, column 0 the left as the team faces the enemy: the grid's
- * x = +60 at 0x08bd7d10, which battle_sim.c mirrors for your side). A spot
- * another member stands on is swapped. */
-static void update_formation(void)
-{
-    int team = team_menu_selected();
-    int row = g.spot / 3, col = g.spot % 3;
-    if (pad_repeat(PSP_CTRL_UP) && row > 0)
-        row--;
-    else if (pad_repeat(PSP_CTRL_DOWN) && row < 2)
-        row++;
-    else if (pad_repeat(PSP_CTRL_LEFT) && col > 0)
-        col--;
-    else if (pad_repeat(PSP_CTRL_RIGHT) && col < 2)
-        col++;
-    if (row * 3 + col != g.spot)
-        sound_se(SE_CURSOR, 1.0f);
-    g.spot = row * 3 + col;
-    if (pad_pressed(PSP_CTRL_CIRCLE) && team >= 0) {
-        sound_se(SE_DECIDE, 1.0f);
-        int old = savedata_team_spot(team, g.slot);
-        for (int m = 0; m < TEAM_MEMBERS; m++)
-            if (m != g.slot && savedata_team_member(team, m) >= 0 && savedata_team_spot(team, m) == g.spot)
-                savedata_team_set_member(team, m, savedata_team_member(team, m), old >= 0 ? old : free_spot(team, m));
-        savedata_team_set_member(team, g.slot, savedata_team_member(team, g.slot), g.spot);
-        g.mode = MODE_MEMBERS;
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
-        sound_se(SE_CANCEL, 1.0f);
-        g.mode = MODE_MEMBERS;
-    }
-}
-
 static void update_ask(float dt)
 {
     int r = ui_ask_update(&g.ask, dt);
@@ -791,10 +658,8 @@ static void update_ask(float dt)
         if (g_selected == team)
             g_selected = -1;
         SDL_Log("[team] team %d deleted", team + 1);
-    } else if (r == 1 && g.mode == MODE_UNREGISTER) { /* FUN_08ac854c */
-        savedata_team_set_member(team, g.slot, -1, -1);
     }
-    g.mode = g.mode == MODE_DELETE ? MODE_TEAMS : MODE_MEMBERS;
+    g.mode = MODE_TEAMS;
 }
 
 int team_menu_update(float dt)
@@ -806,9 +671,13 @@ int team_menu_update(float dt)
     switch (g.mode) {
     case MODE_TOP: update_top(); break;
     case MODE_TEAMS: update_teams(); break;
-    case MODE_MEMBERS: update_members(); break;
-    case MODE_CARDS: update_cards(); break;
-    case MODE_FORMATION: update_formation(); break;
+    case MODE_MEMBERS:
+        if (team_menu_selected() < 0 || !team_members_update(dt)) {
+            g.mode = MODE_TOP;
+            battle_menu_field(0x28, 0); /* back on the top menu */
+            g.message = NULL;
+        }
+        break;
     case MODE_NAME: update_name(); break;
     case MODE_TRANSFER: update_transfer(dt); break;
     case MODE_FROM_SAVE: update_from_save(dt); break;
@@ -820,7 +689,6 @@ int team_menu_update(float dt)
         if (!emblem_update(dt))
             g.mode = MODE_TOP;
         break;
-    case MODE_UNREGISTER:
     case MODE_DELETE: update_ask(dt); break;
     }
     if (g.closing) {
@@ -862,51 +730,6 @@ static void draw_team_list(void)
     Picture *bar = ui_part(0x42);
     int bw = bar ? picture_width(bar) : 0x10;
     ui_scroll_bar(0x1E0 - bw, 2, 0xE0, SAVE_TEAMS, TEAM_ROWS, g.team_scroll);
-}
-
-/* Register Member's three slots (CTeamMemberCardListWnd at (1, 0x66), FUN_08ac86f0:
- * windows 0xA0 apart): the header (bm_cwind0) with "First / Second / Third OKE"
- * (strings 0x16-0x18 at (+0x3C, +2), FUN_08ac9ee0), below it at (+0, +0x11) the
- * member's card with its number (FUN_089e69f4) or the slot's ENTRY picture (bf_cao0a-c,
- * FUN_08ac9fd4); the cursor (lc_cur) at (-1, +0x10), 0xA0 x 0x59. */
-#define SLOTS_X 1
-#define SLOTS_Y 0x66
-#define SLOT_DX 0xA0
-
-static void draw_member_slots(int team)
-{
-    TextStyle st = text_style(0, 7, 13, 13, -1, 2, ui_game_color(0, 0xFF), 0); /* FUN_08aca33c */
-    for (int m = 0; m < TEAM_MEMBERS; m++) {
-        int x = SLOTS_X + m * SLOT_DX, y = SLOTS_Y;
-        Picture *head = ui_part(4);
-        if (head)
-            picture_draw(head, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-        ui_text(team_string(0x16 + m), &st, x + 0x3C, y + 2, 1.0f);
-        int card = savedata_team_member(team, m);
-        if (card >= 0 && savedata_card_used(card)) {
-            oke_card_draw_numbered(card, x, y + 0x11, false);
-        } else {
-            Picture *entry = ui_part(1 + m);
-            if (entry)
-                picture_draw(entry, x, y + 0x11, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-        }
-    }
-    if (g.mode == MODE_MEMBERS)
-        ui_frame(ui_part(0xB6), SLOTS_X + g.slot * SLOT_DX - 1, SLOTS_Y + 0x10, 0xA0, 0x59, 6,
-                 ui_pulse(SDL_GetTicks() / 1000.0f));
-}
-
-/* The button guide (CKeyGuideWnd at (1, 0xCE)): 0x2E "Select OKE" on an empty slot,
- * 0x2F "Select OKE / Unregister / Formation" on a filled one. */
-static void draw_member_guide(int team)
-{
-    if (g.mode != MODE_MEMBERS)
-        return;
-    const char *s = team_string(savedata_team_member(team, g.slot) >= 0 ? 0x2F : 0x2E);
-    if (!s || !*s)
-        return;
-    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
-    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
 }
 
 static void draw_list(int x, int y, int w, int rows, int first, int count, int cursor,
@@ -967,9 +790,7 @@ static const char *help_text(void)
     case MODE_TOP: return team_string(g.top.item[g.top.cursor].help);
     case MODE_TEAMS: /* FUN_08ac77d4: 0x33, 0x3B in Story Mode */
         return team_string(battle_menu_is_story() ? 0x3B : 0x33);
-    case MODE_MEMBERS: return team_string(0x34);
-    case MODE_CARDS: return team_string(0x3C);
-    case MODE_FORMATION: return team_string(0x3D);
+    case MODE_MEMBERS: return team_members_help();
     case MODE_EMBLEM: return emblem_help();
     case MODE_TRANSFER:
     case MODE_FOLDER: return team_string(g.sub.item[g.sub.cursor].help);
@@ -1002,9 +823,9 @@ void team_menu_draw(void)
     /* FUN_08ac408c with the mode: 4 Select Team, 5 Register Member, 3 Select OKE Card */
     if (g.mode == MODE_TEAMS || g.mode == MODE_DELETE)
         tt[tn++] = (MenuTitle){team_string(4), MTW_COLOR_TEAM};
-    if (g.mode == MODE_MEMBERS || g.mode == MODE_UNREGISTER || g.mode == MODE_FORMATION || g.mode == MODE_CARDS)
+    if (g.mode == MODE_MEMBERS)
         tt[tn++] = (MenuTitle){team_string(5), MTW_COLOR_TEAM};
-    if (g.mode == MODE_CARDS)
+    if (g.mode == MODE_MEMBERS && team_members_mode() == TM_CARDS)
         tt[tn++] = (MenuTitle){team_string(3), MTW_COLOR_TEAM};
     if (transfer_mode() || g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
         tt[tn++] = (MenuTitle){team_string(8), MTW_COLOR_TEAM};
@@ -1036,22 +857,12 @@ void team_menu_draw(void)
         draw_team_list();
         break;
     case MODE_MEMBERS:
-    case MODE_UNREGISTER:
-    case MODE_FORMATION:
-        /* FUN_08ac5edc: the team card type 4 at (0xCD, 0xC), the formation window at
-         * (0x1B6, 0x12), the slots */
-        team_card_draw(sel, sel + 1, TEAM_CARD_MEMBERS, 0xCD, 0xC, true);
-        team_formation_draw(sel, g.slot, g.mode == MODE_FORMATION ? g.spot : -1, 0x1B6, 0x12);
-        draw_member_slots(sel);
-        draw_member_guide(sel);
-        break;
-    case MODE_CARDS:
-        oke_card_grid_draw(&g.grid, NULL);
+        team_members_draw(members_card);
         break;
     default: /* the transfer modes, drawn above */
         break;
     }
-    if (g.mode == MODE_DELETE || g.mode == MODE_UNREGISTER)
+    if (g.mode == MODE_DELETE)
         ui_ask_draw(&g.ask);
     /* FUN_08ac77d4: strings 0x44-0x49 in the help window's red */
     const char *help = help_text();

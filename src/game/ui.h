@@ -159,6 +159,28 @@ void ui_help_draw(const char *text);
 enum { UI_HELP_NORMAL, UI_HELP_ERROR };
 void ui_help_draw_kind(const char *text, int kind);
 
+/* ---- CPopupMenu ---- */
+
+/* CPopupMenu (Create FUN_08a6fce8, input FUN_08a700c0): a small list window opened
+ * beside a menu, as the Test Program's Enemy / Friend. The window is part 0x9B with
+ * borders 12, 4, 6, 6 (FUN_08ae2b28), w wide and (rows of 14 + 1 apart) + 10 high;
+ * the list (CSelectListWnd FUN_08a6f1b0) at (8, 4), w - 12 wide. */
+#define UI_POPUP_MAX 6
+
+typedef struct UiPopup {
+    int x, y, w;
+    const char *item[UI_POPUP_MAX];
+    int help[UI_POPUP_MAX];
+    int count, cursor;
+} UiPopup;
+
+void ui_popup_init(UiPopup *p, int x, int y, int w);
+void ui_popup_add(UiPopup *p, const char *text, int help);
+/* Up / down (hold repeats, a fresh press past either end wraps); returns the row
+ * chosen with circle, -2 for cross, else -1. */
+int ui_popup_update(UiPopup *p);
+void ui_popup_draw(const UiPopup *p);
+
 /* ---- Yes/No question ---- */
 
 typedef struct UiAsk {

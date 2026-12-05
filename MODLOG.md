@@ -2,6 +2,31 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Select OKE to Test: the Enemy / Friend popup and Register Member
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Select OKE to Test now opens the game's small Enemy / Friend popup.
+  - Choosing a side opens the same Register Member screen as Team Formation (three
+    slots, team card, formation, key guide), on that test team; up / down change team.
+  - The card grid lists the 32 cards, then Target Drone and the other simulation OKE
+    as 33 and 34.
+  - Register Member's code moved from `team_menu.c` to `team_members.c` so both
+    screens share it. Team Formation is unchanged on screen.
+  - New `UiPopup` (CPopupMenu) in `ui.c`, for the Map Size and Barricade popups next.
+- **Why:** the owner's Select OKE to Test screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_08827c98` (popup and card), `FUN_08a6fce8`, `FUN_08a700c0`,
+    `FUN_08829970`, CBattleTestString 0x25, 0x2C, 0x2F, 0x30, 0x3F-0x43.
+  - Guess: the popup's cursor bar look and its y, matched to the PPSSPP shot.
+  - Checked: cloud screenshots of the popup, slots, card grid, a registered Target
+    Drone, and Team Formation's Register Member and card grid.
+  - Not tested: real Windows.
+- **How to test:** Battle > Test Program > Select OKE to Test.
+- **Docs updated:** `docs/screens.md` (Select OKE to Test).
+- **Known gaps:** the weight / manual-OKE / team-count checks aren't ported.
+
 ## 2026-12-05: Test Program screen as the game draws it
 
 - **Date:** 2026-12-05

@@ -28,6 +28,7 @@
 #include "shop_menu.h"
 #include "team_menu.h"
 #include "team_card.h"
+#include "team_members.h"
 #include "ui.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
@@ -127,26 +128,9 @@ static const char *arena_name(int i)
  * for a new game (CCarnageHeart::Reinitialize, FUN_0889f260), or the ones of the
  * Battle Data loaded through Continue. After them come the two simulation OKEs the
  * game loads into cards 32 + 6 and 32 + 7 on every start (SIM_CARD_FIRST), which
- * aren't saved. The port's card list shows the 32, then the two: list position
- * PLAYER_CARDS + k is card SIM_CARD_FIRST + k. */
+ * aren't saved. */
 
 #define PLAYER_CARDS SAVE_CARDS
-#define CARD_COUNT (PLAYER_CARDS + SIM_CARDS)
-
-static int list_card(int pos)
-{
-    return pos >= PLAYER_CARDS ? SIM_CARD_FIRST + pos - PLAYER_CARDS : pos;
-}
-
-static int card_pos(int card)
-{
-    return card >= SIM_CARD_FIRST ? PLAYER_CARDS + card - SIM_CARD_FIRST : card;
-}
-
-static bool card_used(int card)
-{
-    return card >= SIM_CARD_FIRST ? card < SIM_CARD_FIRST + SIM_CARDS : savedata_card_used(card);
-}
 
 /* The simulation OKEs' records in the pack; NULL for the player's cards. */
 static const char *card_path(int card)
@@ -175,22 +159,6 @@ static void card_label(int card, char *out, size_t n)
     }
 }
 
-/* Where the card list opens with nothing registered: the first saved card, else the
- * simulation OKEs. */
-static int first_card(void)
-{
-    for (int i = 0; i < PLAYER_CARDS; i++)
-        if (savedata_card_used(i))
-            return i;
-    return SIM_CARD_FIRST;
-}
-
-/* The card list's line for a position. */
-static void list_label(int pos, char *out, size_t n)
-{
-    card_label(list_card(pos), out, n);
-}
-
 /* Hands a card to the battle as member m of a side: a saved card by index, a
  * simulation OKE by path. */
 static void setup_card(BattleSetup *s, int side, int m, int card, int spot)
@@ -211,8 +179,8 @@ typedef enum {
     SCR_MODE,       /* CBattleModeMngr top menu */
     SCR_SELECT,     /* CBattleSelectMngr */
     SCR_TEST,       /* CBattleTestMngr top menu */
-    SCR_TEST_TEAM,  /* Select OKE to Test: the team windows */
-    SCR_CARDS,      /* the OKE card list (COkeCardSelectMngr) */
+    SCR_TEST_SIDE,  /* the Enemy / Friend popup (CBattleTestMngr +0x78) */
+    SCR_TEST_TEAM,  /* Select OKE to Test: Register Member on a battle team */
     SCR_FIELD,      /* the field menu: Select Map, Map Size, Barricade */
     SCR_STAGES,     /* CStageSelectWnd */
     SCR_ARENA,      /* CBattleArenaMngr top menu */
@@ -235,9 +203,8 @@ static struct {
     int depth;
     UiMenu mode, select, test, field, arena, sys;
     int team_side;          /* Select OKE to Test: 0 Enemy, 1 Friend */
-    int team_slot;          /* and the member slot, 0-2 */
+    UiPopup side_popup;
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
-    int card_cursor, card_scroll; /* list positions (list_card) */
     int stage_cursor, stage_scroll;
     int opponent, opp_scroll;
     int arena_team;         /* the arena team: a team card 0-15, -1 none */
@@ -402,6 +369,9 @@ static void build_test_menu(void)
     top_menu(&g.test, 0);
     for (int id = 0; id < 6; id++)
         ui_menu_add(&g.test, s_test(id + 3), id, id + 0x39, PART_BF_MENB4, PART_BF_MENL4);
+    ui_popup_init(&g.side_popup, 0x8C, 0x19 + 2, 0x50);
+    ui_popup_add(&g.side_popup, s_test(9), 0x3F);
+    ui_popup_add(&g.side_popup, s_test(10), 0x40);
 }
 
 /* setupFieldMenu (FUN_088291cc): Select Map, Map Size, Barricade; help 0x44-0x46. */
@@ -992,8 +962,9 @@ static int update_test(void)
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         switch (ui_menu_id(m)) {
-        case 0:
-            push(SCR_TEST_TEAM);
+        case 0: /* FUN_08824970: the Enemy / Friend popup */
+            g.side_popup.cursor = g.team_side;
+            push(SCR_TEST_SIDE);
             break;
         case 1:
             push(SCR_FIELD);
@@ -1028,111 +999,41 @@ static int update_test(void)
     return 1;
 }
 
-static int team_count(int side)
-{
-    int n = 0;
-    while (n < SETUP_TEAM_MAX && test_member(side, n) >= 0)
-        n++;
-    return n;
-}
+/* Select OKE to Test's strings (CBattleTestString): guide 0x2F / 0x30 with "Change
+ * Team", help 0x41 / 0x43 / 0x42, "Unregister OKE?" 0x25, the blank card 0x2C. */
+static const char *s_test_id(int id) { return s_test(id); }
+static const TeamMembersText k_test_members = {
+    s_test_id, 0x2F, 0x30, 0x41, 0x43, 0x42, 0x25, 0x2C,
+};
 
-/* FUN_08ac8eec: the first spot, in the order at 0x08c3e228, that no other member of
- * the team stands on. */
-static int test_free_spot(int side, int except)
+/* The popup (CPopupMenu at +0x78, made in FUN_08827c98: x 0x8C, 0x50 wide, Enemy and
+ * Friend, strings 9 / 10, help 0x3F / 0x40). Its y is the title's height + 2
+ * (FUN_0895ef4c); 0x19 + 2 matches the owner's PPSSPP shot. */
+static int update_test_side(void)
 {
-    static const int k_order[9] = {4, 3, 5, 1, 0, 2, 7, 6, 8};
-    int team = BATTLE_TEAM(side);
-    for (int k = 0; k < 9; k++) {
-        int spot = (int)gamedata_word(0x0043A228u + 4u * (uint32_t)k, (uint32_t)k_order[k]);
-        bool taken = false;
-        for (int m = 0; m < TEAM_MEMBERS; m++)
-            if (m != except && savedata_team_member(team, m) >= 0 && savedata_team_spot(team, m) == spot)
-                taken = true;
-        if (!taken)
-            return spot;
-    }
-    return 0;
-}
-
-/* Select OKE to Test: two team windows of three slots. The slots fill in order (the
- * game refuses a later member before the earlier ones, string 38), so the cursor
- * goes no further than the first empty one. */
-static int update_test_team(void)
-{
-    int team = BATTLE_TEAM(g.team_side);
-    int last = SDL_min(team_count(g.team_side), SETUP_TEAM_MAX - 1);
-    int old_cursor = g.team_slot;
-    if (pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
-        g.team_side ^= 1; /* string 47: "Change Team" */
-        sound_se(SE_CURSOR, 1.0f);
-        g.team_slot = SDL_min(g.team_slot, SDL_min(team_count(g.team_side), SETUP_TEAM_MAX - 1));
-        g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_UP)) {
-        g.team_slot = g.team_slot > 0 ? g.team_slot - 1 : last;
-        g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.team_slot = g.team_slot < last ? g.team_slot + 1 : 0;
-        g.message = NULL;
-    if (g.team_slot != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    int r = ui_popup_update(&g.side_popup);
+    if (r >= 0) {
         sound_se(SE_DECIDE, 1.0f);
-        int cur = test_member(g.team_side, g.team_slot);
-        g.card_cursor = card_pos(cur >= 0 ? cur : first_card());
-        push(SCR_CARDS);
-    } else if (pad_pressed(PSP_CTRL_SQUARE) && test_member(g.team_side, g.team_slot) >= 0) {
-        /* string 48: "Unregister"; the members after it move up */
-        for (int m = g.team_slot; m < TEAM_MEMBERS - 1; m++)
-            savedata_team_set_member(team, m, savedata_team_member(team, m + 1), savedata_team_spot(team, m + 1));
-        savedata_team_set_member(team, TEAM_MEMBERS - 1, -1, -1);
-        g.team_slot = SDL_min(g.team_slot, SDL_min(team_count(g.team_side), SETUP_TEAM_MAX - 1));
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        g.team_side = r; /* beginModeMember (FUN_08829970) on that team */
+        team_members_open(BATTLE_TEAM(r), true, &k_test_members);
+        g.depth--; /* the popup closes */
+        push(SCR_TEST_TEAM);
+    } else if (r == -2) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
     }
     return 1;
 }
 
-#define CARD_ROWS 9
-
-static int update_cards(void)
+static int update_test_team(void)
 {
-    int old_cursor = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        if (g.card_cursor > 0)
-            g.card_cursor--;
-        else if (pad_trigger(PSP_CTRL_UP))
-            g.card_cursor = CARD_COUNT - 1;
-        g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        if (g.card_cursor < CARD_COUNT - 1)
-            g.card_cursor++;
-        else if (pad_trigger(PSP_CTRL_DOWN))
-            g.card_cursor = 0;
-        g.message = NULL;
-    }
-    if (g.card_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    if (g.card_cursor < g.card_scroll)
-        g.card_scroll = g.card_cursor;
-    if (g.card_cursor >= g.card_scroll + CARD_ROWS)
-        g.card_scroll = g.card_cursor - CARD_ROWS + 1;
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        sound_se(SE_DECIDE, 1.0f);
-        int card = list_card(g.card_cursor);
-        if (!card_used(card)) {
-            g.message = s_test(44);
-        } else {
-            /* a new member takes the first free formation spot (FUN_08ac8eec) */
-            int team = BATTLE_TEAM(g.team_side), spot = savedata_team_spot(team, g.team_slot);
-            if (savedata_team_member(team, g.team_slot) < 0 || spot < 0)
-                spot = test_free_spot(g.team_side, g.team_slot);
-            savedata_team_set_member(team, g.team_slot, card, spot);
-            pop();
-        }
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
-        sound_se(SE_CANCEL, 1.0f);
+    int r = team_members_update(1.0f / 60.0f);
+    if (r == 0) {
         pop();
+        ui_menu_open(&g.test);
+    } else if (r == 2) { /* "Change Team" */
+        g.team_side ^= 1;
+        team_members_set_team(BATTLE_TEAM(g.team_side));
     }
     return 1;
 }
@@ -1404,8 +1305,8 @@ int battle_menu_update(float dt)
     case SCR_MODE: r = update_mode(); break;
     case SCR_SELECT: r = update_select(); break;
     case SCR_TEST: r = update_test(); break;
+    case SCR_TEST_SIDE: r = update_test_side(); break;
     case SCR_TEST_TEAM: r = update_test_team(); break;
-    case SCR_CARDS: r = update_cards(); break;
     case SCR_FIELD: r = update_field(); break;
     case SCR_STAGES: r = update_stages(); break;
     case SCR_ARENA: r = update_arena(); break;
@@ -1501,6 +1402,7 @@ int battle_menu_titles(MenuTitle *out, int max)
         switch (g.stack[i]) {
         case SCR_SELECT: out[n++] = (MenuTitle){s_select(2), MTW_COLOR_BATTLE}; break;
         case SCR_TEST: out[n++] = (MenuTitle){s_test(2), MTW_COLOR_BATTLE}; break;
+        case SCR_TEST_TEAM: out[n++] = (MenuTitle){s_test(3), MTW_COLOR_BATTLE}; break; /* FUN_08826a98(3) */
         case SCR_ARENA: out[n++] = (MenuTitle){s_arena(2), MTW_COLOR_BATTLE}; break;
         case SCR_SYSTEM: out[n++] = (MenuTitle){gamedata_string(SYSTEM_TITLE), MTW_COLOR_LOUNGE}; break;
         default: break;
@@ -1519,8 +1421,8 @@ static const char *help_text(void)
     case SCR_TEST: return s_test(g.test.item[g.test.cursor].help);
     case SCR_FIELD: return s_test(g.field.item[g.field.cursor].help);
     case SCR_ARENA: return s_arena(g.arena.item[g.arena.cursor].help);
-    case SCR_TEST_TEAM: return s_test(g.team_side == TEAM_ENEMY ? 63 : 64);
-    case SCR_CARDS: return s_test(67);
+    case SCR_TEST_SIDE: return s_test(g.side_popup.help[g.side_popup.cursor]);
+    case SCR_TEST_TEAM: return team_members_help();
     case SCR_STAGES: return s_test(68);
     case SCR_OPPONENTS: return s_arena(45);
     case SCR_TEAMS: return team_string(0x41);
@@ -1669,12 +1571,14 @@ static void draw_test_side(void)
         return;
     }
     draw_test_info();
-    if (top() == SCR_TEST_TEAM) {
-        /* the port's cursor on the member being chosen, until Select OKE to Test is
-         * ported (docs/screens.md) */
-        int y = (g.team_side == TEAM_ENEMY ? 12 : 130) + 0x2E + g.team_slot * 0xC - 1;
-        ui_frame(ui_part(PART_BF_CUR0), 205 + 0x6C, y, 0x9C, 14, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-    }
+}
+
+/* Select OKE to Test's card: CTeamDataWnd type 10 at (0xCD, 0xC) (FUN_08827c98),
+ * drawn as type 8 with the side's frame and header; the formation window goes over
+ * its grid. */
+static void test_team_card(int team)
+{
+    team_card_draw_battle(team - BATTLE_TEAM(0), 0xCD, 0xC);
 }
 
 /* `enabled` (NULL: all) greys the rows that can't be chosen. */
@@ -1838,11 +1742,11 @@ static void draw_screen(ScreenId s, bool is_top)
         ui_menu_draw(&g.test);
         draw_test_side();
         break;
+    case SCR_TEST_SIDE:
+        ui_popup_draw(&g.side_popup);
+        break;
     case SCR_TEST_TEAM:
-        break; /* drawn by SCR_TEST's side panel with its cursor */
-    case SCR_CARDS:
-        draw_list_window(140, 30, 160, CARD_ROWS, g.card_scroll, CARD_COUNT, g.card_cursor, list_label,
-                         s_test(g.team_side == TEAM_ENEMY ? 9 : 10), NULL);
+        team_members_draw(test_team_card);
         break;
     case SCR_FIELD:
         ui_menu_draw(&g.field);
@@ -1914,7 +1818,7 @@ void battle_menu_draw(void)
     int from = 0;
     for (int i = 0; i < g.depth; i++)
         if (g.stack[i] == SCR_MODE || g.stack[i] == SCR_SELECT || g.stack[i] == SCR_TEST ||
-            g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM)
+            g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM || g.stack[i] == SCR_TEST_TEAM)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);
