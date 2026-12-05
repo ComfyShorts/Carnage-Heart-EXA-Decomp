@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fetch and build what the 32-bit PC port needs, without root, into .deps/ (git-ignored).
 #
-#  1. Ubuntu's multilib dev packages (32-bit crt files, libgcc, stubs-32.h) and X11
+#  1. Ubuntu's multilib dev packages (32-bit crt files, libgcc, libstdc++ for the
+#     settings overlay, stubs-32.h) and X11
 #     headers, fetched with `apt-get download` and unpacked into .deps/sysroot.
 #  2. 32-bit X11 runtime libraries from Ubuntu's i386 archive. apt uses a private
 #     package list under .deps/apt-i386, so i386 doesn't need to be enabled system-wide.
@@ -44,7 +45,7 @@ SDL_VER=3.4.2
 SDL_SHA256=ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c
 
 GCC_MAJOR=$(gcc -dumpversion | cut -d. -f1)
-DEV_PKGS=(libc6-dev-i386 "lib32gcc-${GCC_MAJOR}-dev" libx11-dev x11proto-dev libxext-dev
+DEV_PKGS=(libc6-dev-i386 "lib32gcc-${GCC_MAJOR}-dev" "lib32stdc++-${GCC_MAJOR}-dev" libx11-dev x11proto-dev libxext-dev
           libxrandr-dev libxrender-dev libxi-dev libxfixes-dev libxcursor-dev)
 I386_PKGS=(libx11-6 libxcb1 libxau6 libxdmcp6 libbsd0 libmd0 libxext6 libxrandr2
            libxrender1 libxi6 libxfixes3 libxcursor1)

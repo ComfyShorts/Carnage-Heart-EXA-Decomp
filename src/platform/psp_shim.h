@@ -86,6 +86,7 @@ void psp_ctrl_release_all(void);                          /* the window lost foc
 void psp_ctrl_pad_added(uint32_t id);                     /* SDL_EVENT_GAMEPAD_ADDED */
 void psp_ctrl_pad_removed(uint32_t id);                   /* SDL_EVENT_GAMEPAD_REMOVED */
 void psp_ctrl_pads_poll(void);                            /* once per pump */
+void psp_ctrl_set_blocked(bool blocked);                  /* the settings overlay is open */
 void psp_ctrl_pads_close(void);
 int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */
@@ -109,6 +110,10 @@ bool psp_platform_init(const char *title, int scale);
 bool psp_platform_pump(void);   /* handle window events; false once the user quits */
 void psp_platform_present(void);
 void psp_platform_shutdown(void);
+void psp_platform_apply_display(void);
+void psp_platform_window_shot_at(uint32_t frame, const char *path); /* --window-shot */ /* g_settings' fullscreen, filter, fit, vsync */
+/* Starts the F1 settings overlay, with what this run uses (shown on its pages). */
+void psp_platform_overlay_start(const char *disc, const char *saves, const char *elf, int raster_threads);
 
 /* --perf (perf.c): per-frame timings, logged every 120 frames. PERF_BEGIN returns 0
  * when it is off, and psp_perf_end ignores a 0 start. */

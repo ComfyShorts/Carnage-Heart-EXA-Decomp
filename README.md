@@ -67,14 +67,20 @@ as the game takes it, when you leave Hardware Setup, Customization or Emblems (c
 in the cloud against the game's own stored pictures; not tested on Windows). The lists also show each part's icon,
 the game's dark cursor bar, and names coloured by the weight the OKE would have with
 that part (green under 70 % of the payload, dark grey to 100 %, orange, red; cloud
-screenshots only, not tested on Windows). Without
-it, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
+screenshots only, not tested on Windows). **F1** (or the
+gamepad's Guide / Home button) opens the port's own settings menu over the game, drawn
+with Dear ImGui: fullscreen (also F11), picture filter, fit to window, vsync, an FPS
+counter, renderer, drawing threads, window size, folders and the port's optional
+features, saved in `settings.ini` (see `docs/mod-features/settings-overlay.md`; built
+and tested in the cloud on Linux, the Windows exe compiles, not tested on Windows).
+Without `--startup`, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
 in `src/game/` are exercised by the tests.
 
 | Path | Contents |
 |---|---|
 | `src/game/` | hand-written game C: start-up path (`startup.c`), CRender frame loop (`render.c`), the title screens (`entrance.c`), Battle Mode (`battle.c`, `battle_menu.c`, `battle_pause.c` (the battle menu, pause and speed), `oke_menu.c` with `oke_parts.c`, `team_menu.c`, `battle_sim.c`), GIM textures and sprites (`picture.c`), bitmap text (`font.c`), pad (`pad.c`), strings read from your EBOOT (`gamedata.c`), the game's file layer and file sets (`fileio.c`), heap allocator stand-in (`heap.c`), chip program interpreter (`pgchip.c`), the counter chips' arithmetic (`pgcounter.c`), robot record layout (`okedb.h`), pack index and ARZ reader (`packfile.c`, `lz.c`) |
 | `src/platform/` | PSP shim: one file per subsystem (`files`, `input`, `threads`, `graphics`, `audio`, `video`, `net`, `system`) with a stub for each of the 299 imports in `docs/imports.md`, the implemented kernel imports (`kernel.c`), libgu (`gu.c`), the GE interpreter and software renderer (`ge.c`), the display (`display.c`), plus the SDL3 window layer |
+| `src/overlay/` | the port's F1 settings menu (C++ with Dear ImGui, downloaded into `.deps/` by `cmake/imgui.cmake`; not game code) |
 | `src/pc/` | entry point |
 | `tests/` | `chexa-io-test` (file shim), `chexa-gu-test` (renderer pixels), `chexa-pgchip-test` (loads robot records from the pack and steps them) and `chexa-battle-test` (headless battles between preset designs) and `chexa-oke-parts-test` (OKE Configuration's hardware rules against the preset designs) and `chexa-counter-test` (the counter chips; needs no game files) and `chexa-chip-judge-test` (the target judges and the other late chips; needs no game files) and `chexa-hud-test` (the battle radar's zoom rules; needs no game files) and `chexa-battle-speed-test` (battle speed steps and the battle menu's rows) and `chexa-key-guide-test` (the button guide's layout; needs no game files) |
 
@@ -114,7 +120,9 @@ write, seek, close, directory listing, stat, mkdir, rename). The tests skip them
 (exit 77) when the game files aren't found; they default to `$CHEXA_DISC`, then
 `/mnt/c/psp/chexa`.
 
-Needs `cmake`, `ninja-build` and `build-essential`. `setup_pc_deps.sh` fetches Ubuntu's
+Needs `cmake`, `ninja-build` and `build-essential` (g++ for the F1 settings menu; the
+first configure downloads Dear ImGui into `.deps/`, and without g++ or a network the
+port builds without the menu). `setup_pc_deps.sh` fetches Ubuntu's
 multilib and 32-bit X11 packages with `apt-get download` and unpacks them into `.deps/`, so
 `gcc-multilib` isn't required. Installing these system-wide works too:
 `gcc-multilib libx11-6:i386 libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386`

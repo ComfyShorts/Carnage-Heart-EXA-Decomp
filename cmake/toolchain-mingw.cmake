@@ -21,6 +21,6 @@ set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
-# No libgcc DLL to ship; the win32-thread GCC needs no winpthread DLL either.
+# No libgcc or libstdc++ DLL to ship (the settings overlay is C++); the win32-thread GCC needs no winpthread DLL either.
 # --large-address-aware: the 32-bit exe may use up to 4 GB on 64-bit Windows.
-set(CMAKE_EXE_LINKER_FLAGS_INIT "-static-libgcc -Wl,--large-address-aware")
+set(CMAKE_EXE_LINKER_FLAGS_INIT "-static-libgcc -static-libstdc++ -Wl,--large-address-aware")

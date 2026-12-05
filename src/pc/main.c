@@ -73,6 +73,8 @@
 #include <SDL3/SDL_main.h>
 
 #include "controls.h"
+#include "settings.h"
+#include "overlay.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
 #include "ge.h"
@@ -358,12 +360,29 @@ int main(int argc, char **argv)
     int startup = 0;
     int tone = 0;
     const char *disc = getenv("CHEXA_DISC");
+    const char *default_disc = NULL;
+    const char *settings_page = NULL;
     const char *ms = NULL;
     const char *test_save = NULL;
     int saves_given = 0, elf_given = 0;
+    /* The port's settings.ini (the F1 menu's): the command line below wins over it. */
+    settings_load();
+    scale = g_settings.window_scale;
+    raster_threads = g_settings.raster_threads;
+    savedata_unlock_all = g_settings.unlock_all;
+    shop_unlocked_by_default = !g_settings.shop_locked;
+    g_battle_hints = g_settings.battle_hints;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--disc") && i + 1 < argc)
             disc = argv[++i];
+        else if (!strcmp(argv[i], "--default-disc") && i + 1 < argc)
+            default_disc = argv[++i];
+        else if (!strcmp(argv[i], "--settings-menu") && i + 1 < argc)
+            settings_page = argv[++i];
+        else if (!strcmp(argv[i], "--window-shot") && i + 2 < argc) {
+            psp_platform_window_shot_at((uint32_t)strtoul(argv[i + 1], NULL, 0), argv[i + 2]);
+            i += 2;
+        }
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc)
             ms = argv[++i];
         else if (!strcmp(argv[i], "--saves") && i + 1 < argc) {
@@ -470,9 +489,9 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--shop-locked] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--shop-locked] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
-                    "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
+                    "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
             return 2;
         }
@@ -480,6 +499,21 @@ int main(int argc, char **argv)
 
     SDL_Log("[pc] chexa-pc, %d-bit build, %d PSP imports stubbed", (int)(sizeof(void *) * 8),
             psp_import_count);
+    /* Folders: the command line (or CHEXA_DISC), else settings.ini, else run.bat's
+     * --default-disc and the port's defaults. */
+    if (!disc && g_settings.disc[0])
+        disc = g_settings.disc;
+    if (!disc)
+        disc = default_disc;
+    if (!saves_given && g_settings.saves[0]) {
+        psp_savedata_set_root(g_settings.saves);
+        saves_given = 1;
+        SDL_Log("[pc] saves: %s (settings.ini)", psp_savedata_root());
+    }
+    if (!elf_given && g_settings.elf[0]) {
+        g_game_elf_path = g_settings.elf;
+        elf_given = 1;
+    }
     if (!saves_given)
         default_saves_dir();
     if (!elf_given)
@@ -520,6 +554,10 @@ int main(int argc, char **argv)
         return 1;
     psp_audio_open(); /* logs the audio driver and device */
     psp_ge_set_raster_threads(raster_threads);
+    psp_platform_overlay_start(disc, psp_savedata_root(), g_game_elf_path, psp_ge_raster_threads());
+    if (settings_page && !overlay_open_page(settings_page))
+        SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, controls, folders, features), "
+                "or the port was built without the overlay", settings_page);
     if (tone)
         return play_tone();
 

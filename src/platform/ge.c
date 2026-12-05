@@ -1448,6 +1448,8 @@ static void raster_flush(void)
     clut_pool_reset();
 }
 
+int psp_ge_raster_threads(void) { return g_rq.threads ? g_rq.threads : 1; }
+
 void psp_ge_set_raster_threads(int n)
 {
     if (n <= 0) {

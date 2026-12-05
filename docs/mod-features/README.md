@@ -17,6 +17,7 @@ use yours.
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
 | The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
+| Settings menu over the game (graphics, folders, the port's features), `settings.ini` | **F1** or the gamepad's **Guide / Home** button; **F11** fullscreen | [settings-overlay.md](settings-overlay.md) |
 | Resizable window, `--scale` | Drag the window's edges; `--scale N` | [window-and-scaling.md](window-and-scaling.md) |
 | Unlock every chip and part | Start the game with `--unlock-all` | [unlock-all.md](unlock-all.md) |
 | Everything the Shop sells owned from the start in Battle Mode (bodies 14 and 33, nine maps, Customize Music, Snapshot) | On by default; `--shop-locked` turns it off | [shop-unlocked.md](shop-unlocked.md) |

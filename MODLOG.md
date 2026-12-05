@@ -2,6 +2,58 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: The F1 settings menu (PC overlay) and settings.ini
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:** a PC settings menu over the game, opened with **F1** or the
+  gamepad's **Guide / Home** button, drawn with Dear ImGui (downloaded at configure
+  time by `cmake/imgui.cmake`, not kept in the repo). Laid out like the owner's
+  reference (Ship of Harkinian): tabs along the top (Settings, Port features), pages
+  down the left (General, Graphics, Controls, Folders; Features), blue widgets, titled
+  sections, Close and Quit on the right. Settings: fullscreen (also **F11**), picture
+  filter (sharp / smooth / pixel art), fit (keep shape / whole-number / stretch),
+  vsync, FPS counter, SDL renderer, raster threads, window size, the disc / saves /
+  EBOOT folders (with Browse), unlock-all, shop-locked, battle hints, and the menu's
+  opacity and size. They are saved in `settings.ini` next to `controls.ini`. New options
+  `--default-disc` (run.bat now uses it, so the menu's disc folder can win),
+  `--settings-menu PAGE` and `--window-shot N FILE`. While the menu is open the game
+  sees no buttons; Escape closes the menu instead of quitting.
+- **Why:** the owner asked for a PC-native overlay settings menu (their PDF and
+  screenshots).
+- **Real or guess or not tested:**
+  - settings.ini read / write / bad lines: real (CTest `settings_file`)
+  - the menu draws, every page: real (cloud screenshots, offscreen SDL, software
+    renderer; CTest `settings_overlay`)
+  - F1, Guide, Escape, F11 and no keyboard or gamepad input reaching the game while
+    the menu is open: real (CTest `settings_overlay_input`, SDL's virtual gamepad)
+  - all 50 Linux tests pass: real (cloud, no game files, so the disc tests skip)
+  - the Windows exe compiles and links with no new DLL (libstdc++ static): real (cloud
+    MinGW build without FFmpeg). Running it on Windows: **not tested**
+  - first Windows run failed: "libstdc++-6.dll was not found". Cause: the owner's
+    `build/win32` was configured before this branch, and the toolchain file's
+    `-static-libstdc++` only reaches a build folder on its first configure. Fixed by
+    setting the static runtimes in `CMakeLists.txt` (reproduced in the cloud with an
+    old build folder: the exe imported libstdc++-6.dll before, not after), and
+    `build_windows.sh` now stops if the exe needs a MinGW runtime DLL: real
+  - filter, fit, vsync, fullscreen on a real monitor; the folder pickers; the renderer
+    choice; the 8BitDo's Home button reaching SDL as Guide: **not tested**
+  - the menu over a running game (title or battle): **not tested** in the cloud (no
+    disc staged); only over the empty window
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the game
+  with `run.bat`, press F1: the menu opens over the game. Try each page; close it (F1,
+  Escape or Close) and check `%APPDATA%\chexa-pc\settings.ini`. Linux:
+  `ctest --test-dir build/pc-m32 -R settings`.
+- **Docs updated:** `docs/mod-features/settings-overlay.md` (new), the mod-features
+  README, `command-line-options.md`, `window-and-scaling.md`,
+  `controls-and-rebinding.md`, `docs/windows.md`, `docs/DESIGN.md` ("The port's
+  settings menu"), `README.md`.
+- **Known gaps:** rebinding inside the menu, audio settings, pausing while open; no
+  internal resolution, widescreen, MSAA or frame interpolation (the software GE draws
+  at 480 x 272; see DESIGN.md). The WSL 32-bit Linux build needs
+  `tools/setup_pc_deps.sh` run again for the 32-bit libstdc++, or it builds without the
+  menu.
+
 ## 2026-12-05: Emblems on the OKE model (clear emblem colour, table address)
 
 - **Date:** 2026-12-05

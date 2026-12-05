@@ -167,12 +167,18 @@ int psp_ctrl_pad_count(void)
     return n;
 }
 
+static bool g_blocked;
+
+/* The settings overlay is open: the pads read as untouched (the keys don't reach
+ * psp_ctrl_key_event then). */
+void psp_ctrl_set_blocked(bool blocked) { g_blocked = blocked; }
+
 /* Once per pump: every connected pad's buttons and stick, merged. */
 void psp_ctrl_pads_poll(void)
 {
     controls_ready();
     CtlState all = {0, 0x80, 0x80};
-    for (int i = 0; i < MAX_PADS; i++) {
+    for (int i = 0; i < MAX_PADS && !g_blocked; i++) {
         if (!g_pads[i])
             continue;
         bool buttons[CTL_PAD_BUTTONS] = {false};
