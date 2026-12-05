@@ -59,7 +59,7 @@ game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at o
 (tested in the cloud build only; not tested on Windows yet). The chips show the game's
 small labels ("W1 10", "ON", counter names, ...) and the help line describes the chip
 under the cursor from its settings, as the game does (checked against PPSSPP shots in
-the cloud; not tested on Windows), now with the scan range pictures ("100M 0M") and the direction / elevation dials. Move Reticle's Specify Direction and Specify Elevation, and every chip's Specify Range (polar and cartesian), are the game's full-screen 3D views (compass, arrow, the card's OKE; checked in cloud screenshots against PPSSPP, not tested on Windows; the stick doesn't rotate the camera yet). OKE Configuration's
+the cloud; not tested on Windows), now with the scan range pictures ("100M 0M") and the direction / elevation dials. The OKE model shows the weapons that are fitted (the gun changes with the weapon in each slot, as in PPSSPP; checked in cloud screenshots, not tested on Windows). Move Reticle's Specify Direction and Specify Elevation, and every chip's Specify Range (polar and cartesian), are the game's full-screen 3D views (compass, arrow, the card's OKE; checked in cloud screenshots against PPSSPP, not tested on Windows; the stick doesn't rotate the camera yet). OKE Configuration's
 parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
 the Body list's close-up uses the game's camera (both checked against a PPSSPP
 screenshot in the cloud; not tested on Windows). Each OKE card's picture is taken

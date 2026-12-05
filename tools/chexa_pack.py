@@ -29,7 +29,7 @@ import struct
 import sys
 from pathlib import Path
 
-USRDIR = Path("/mnt/c/psp/chexa/PSP_GAME/USRDIR")
+USRDIR = Path(__import__("os").environ.get("CHEXA_USRDIR", "/mnt/c/psp/chexa/PSP_GAME/USRDIR"))
 
 
 class Pack:

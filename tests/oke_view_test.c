@@ -234,5 +234,60 @@ int main(int argc, char **argv)
           "OKE Configuration's title colour is 2 (bf_ttl2), the lessons' 1 (bf_ttl1)");
 
     printf("%s\n", failures ? "FAILED" : "OK");
+    /* Weapons on the mounts (FUN_0885a8bc): every body, every slot with a WEAPON2
+     * bone, every weapon type the body's table (0x08bd2fe0) gives a shape for: the
+     * shape's part ("part-WA01".."part-WE10", table 0x08c8a038) is in the model and,
+     * once the weapon is put on, the mount bone draws it. An empty slot (0x3C) leaves
+     * the mount alone. */
+    {
+        int shapes = 0, missing = 0, wrong = 0, kept_bad = 0, bodies = 0;
+        for (int body = 0; body <= OKE_ID_MAX; body++) {
+            OkeModel *o = okemodel_load(body, 0);
+            if (!o)
+                continue;
+            bodies++;
+            for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+                int bone = okemodel_weapon_bone(o, slot);
+                if (bone < 0)
+                    continue;
+                for (int w = 0; w < 0x3C; w++) {
+                    int row, col;
+                    if (!okemodel_weapon_shape(body, slot, w, &row, &col))
+                        continue;
+                    shapes++;
+                    int part = okemodel_weapon_part(o, row, col);
+                    int ws[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+                    ws[slot] = w;
+                    int had = okemodel_bone_part(o, bone);
+                    okemodel_set_weapons(o, ws);
+                    if (part < 0) {
+                        /* the model has no such part: FUN_08a6af0c does nothing */
+                        missing++;
+                        wrong += okemodel_bone_part(o, bone) != had;
+                        continue;
+                    }
+                    wrong += okemodel_bone_part(o, bone) != part;
+                    int before = okemodel_bone_part(o, bone);
+                    int none[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+                    okemodel_set_weapons(o, none);
+                    kept_bad += okemodel_bone_part(o, bone) != before;
+                }
+            }
+            if (verbose) {
+                printf("      body %2d %-4s mounts", body, okemodel_type_name(body));
+                for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++)
+                    printf(" %d", okemodel_weapon_bone(o, slot));
+                printf("\n");
+            }
+            okemodel_free(o);
+        }
+        /* Only the type-33 body (nh) is given shapes its model lacks (WC/WD/WE on
+         * slots 2-4): 16 of them, left as they are. */
+        CHECK(bodies == OKE_ID_MAX + 1 && shapes > 2000 && missing == 16 && wrong == 0 && kept_bad == 0,
+              "weapon mounts: %d bodies, %d weapon shapes (%d the model lacks, kept), %d not drawn, %d changed by "
+              "an empty slot",
+              bodies, shapes, missing, wrong, kept_bad);
+    }
+
     return failures ? 1 : 0;
 }
