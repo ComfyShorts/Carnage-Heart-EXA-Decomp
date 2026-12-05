@@ -17,6 +17,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <SDL3/SDL.h>
 
@@ -25,18 +26,28 @@
 #include "oke_view.h"
 #include "okemodel.h"
 #include "pad.h"
+#include "pgchip_edit.h"
 #include "psp_shim.h"
 
 #define PI_F 3.14159265f
 #define DEG (PI_F / 180.0f)
 
-enum { M_CIRCLE, M_CIRCLE050, M_N025, M_N050, M_ARROW, M_BUNDOKI, M_COUNT };
-static const char *const k_model_name[M_COUNT] = {"circle", "circle050", "n025", "n050", "arrow", "bundoki"};
+/* CSoftModel's numbers (the names at 0x08c8aa90). */
+enum {
+    M_SQUARE000, M_SQUARE050, M_SQUARE, M_CIRCLE050, M_CIRCLE, M_N025, M_N050, M_N100, M_N200, M_N400, M_N800,
+    M_BUNDOKI, M_ARROW, M_COUNT
+};
+static const char *const k_model_name[M_COUNT] = {"square000", "square050", "square", "circle050", "circle", "n025",
+                                                  "n050", "n100", "n200", "n400", "n800", "bundoki", "arrow"};
 
 static struct {
     Gmo *model[M_COUNT];
     bool tried[M_COUNT];
     float pitch, yaw; /* the direction view's camera (+0x204 / +0x208) */
+    /* the range view (CSoftRangeWnd::CRangeWnd): the scale level shown, the one
+     * before it and the change's progress (1/3 s, +0x2E04.. / +0x2E1C..) */
+    int level, old_level, kind;
+    float scale_from, change_t;
 } g;
 
 static Gmo *model(int i)
@@ -187,6 +198,198 @@ void soft_angle_draw(const OkeDataBase *card, bool elevation, int centideg, bool
         draw_at(M_BUNDOKI, 0, 0, 0);
         draw_at(M_ARROW, 0, (float)centideg / 100.0f * DEG, 2);
     }
+    end_view();
+}
+
+/* ---- the range view (CSoftRangeWnd::CRangeWnd, FUN_08a9d508 / FUN_08a9d730) ---- */
+
+#define RANGE_CHANGE_S (1.0f / 3.0f) /* 0x3eaaaaab */
+
+/* The models of each kind (0 fan, 1 box) and scale level (the table at 0x08c30af8):
+ * the floor, its rings or squares, the near and far labels. */
+static const uint8_t k_range_models[2][5][4] = {
+    {{M_CIRCLE, M_CIRCLE050, M_N025, M_N050}, {M_CIRCLE, M_CIRCLE050, M_N050, M_N100},
+     {M_CIRCLE, M_CIRCLE050, M_N100, M_N200}, {M_CIRCLE, M_CIRCLE050, M_N200, M_N400},
+     {M_CIRCLE, M_CIRCLE050, M_N400, M_N800}},
+    {{M_SQUARE, M_SQUARE050, M_N025, M_N050}, {M_SQUARE, M_SQUARE050, M_N050, M_N100},
+     {M_SQUARE, M_SQUARE050, M_N100, M_N200}, {M_SQUARE, M_SQUARE050, M_N200, M_N400},
+     {M_SQUARE, M_SQUARE050, M_N400, M_N800}},
+};
+/* The floor's grey at each level (0x08c30b98). */
+static const uint8_t k_range_grey[5] = {255, 205, 164, 131, 105};
+
+/* PGCHIP::CRange's scale levels (FUN_089fc2f0 on a step): where each starts. */
+static int range_level_of_step(int step)
+{
+    if (step < 25)
+        return 0;
+    if (step < 50)
+        return 1;
+    if (step < 70)
+        return 2;
+    return step < 90 ? 3 : 4;
+}
+
+/* The steps a distance needs (FUN_089fc410, the inverse of pgchip_range_distance). */
+int soft_range_step(int metres)
+{
+    if (metres < 0)
+        return -soft_range_step(-metres);
+    static const int start_m[5] = {0, 50, 100, 200, 400}, per[5] = {2, 2, 5, 10, 20}, first[5] = {0, 25, 50, 70, 90};
+    for (int i = 4; i >= 0; i--)
+        if (metres >= start_m[i])
+            return first[i] + (metres - start_m[i]) / per[i];
+    return 0;
+}
+
+/* FUN_08a9dac0: a fan's level by its far step; a box's by the farther of its sides. */
+int soft_range_level(const uint8_t *r)
+{
+    if (!(r[0] & 1))
+        return range_level_of_step(r[2]);
+    int x = abs(pgchip_range_distance((int8_t)r[2])) + pgchip_range_distance(r[1]) / 2;
+    int y = abs(pgchip_range_distance((int8_t)r[3])) + pgchip_range_distance(r[0] >> 1) / 2;
+    return range_level_of_step(soft_range_step(y < x ? x : y));
+}
+
+static float ease(float t) /* (sin(t pi - pi/2) + 1) / 2 */
+{
+    if (t <= 0.0f)
+        return 0.0f;
+    if (t >= 1.0f)
+        return 1.0f;
+    return (sinf(t * PI_F - PI_F / 2) + 1.0f) * 0.5f;
+}
+
+void soft_range_open(const uint8_t *r)
+{
+    soft_angle_open(false);
+    g.kind = r[0] & 1;
+    g.level = g.old_level = soft_range_level(r);
+    g.scale_from = (float)(1 << g.level);
+    g.change_t = 1.0f;
+}
+
+static float range_scale(void)
+{
+    float to = (float)(1 << g.level);
+    return g.scale_from + (to - g.scale_from) * ease(g.change_t);
+}
+
+/* One level's models (FUN_08aa0404's matrices): the floor and rings scaled by 2^level,
+ * the labels also moved -16.2 / -39.2 along x before the scale; `alpha` fades them. */
+static void draw_range_models(int kind, int level, float alpha)
+{
+    float k = (float)(1 << level);
+    uint8_t a = (uint8_t)(alpha * 255.0f);
+    if (a == 0)
+        return;
+    for (int i = 0; i < 4; i++) {
+        Gmo *m = model(k_range_models[kind][level][i]);
+        if (!m)
+            continue;
+        uint32_t c = 0x00FFFFFFu;
+        if (i == 0) {
+            uint32_t gy = k_range_grey[level];
+            c = gy | gy << 8 | gy << 16;
+        }
+        gmo_set_tint(m, c | (uint32_t)a << 24);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        ScePspFVector3 sc = {k, k, k};
+        sceGumScale(&sc);
+        if (i >= 2) {
+            ScePspFVector3 t = {i == 2 ? -16.2f : -39.2f, 0, 0};
+            sceGumTranslate(&t);
+        }
+        gmo_draw(m);
+        gmo_set_tint(m, 0xFFFFFFFFu);
+    }
+}
+
+/* FUN_08aa09b8: the range as a strip on the floor (y 0.2), yellow (FF00C0C0) at the
+ * near side and red (FF0000C0) at the far (0x08c307a0), in metres: a fan every 2
+ * degrees (x r sin a, z -r cos a), or a box clipped to the largest step's distance;
+ * drawn added on (FUN_08a9d854). */
+static void draw_range_area(const uint8_t *r)
+{
+    typedef struct {
+        uint32_t color;
+        float x, y, z;
+    } V;
+    const uint32_t c_near = 0xFF00C0C0u, c_far = 0xFF0000C0u;
+    V *v = sceGuGetMemory(0x16C * (int)sizeof(V));
+    if (!v)
+        return;
+    int n = 0;
+    if (!(r[0] & 1)) {
+        float far = (float)pgchip_range_distance(r[2]), near = (float)pgchip_range_distance(r[0] >> 1);
+        int hi = r[3] * 2 + r[1], lo = r[3] * 2 - r[1];
+        float nx = 0, nz = 0;
+        for (int a = hi; a >= lo && n + 2 <= 0x16C; a -= 2) {
+            int d = a < 0 ? a + 360 : a > 360 ? a - 360 : a;
+            float t = (float)d * 0.017453292f;
+            nx = near * sinf(t), nz = -(near * cosf(t));
+            v[n++] = (V){c_near, nx, 0.2f, nz};
+            v[n++] = (V){c_far, far * sinf(t), 0.2f, -(far * cosf(t))};
+        }
+        if (n == 2)
+            v[n++] = (V){c_near, nx, 0.2f, nz};
+    } else {
+        int lim = pgchip_range_distance(0x6E);
+        int x = pgchip_range_distance((int8_t)r[2]), y = pgchip_range_distance((int8_t)r[3]);
+        int w = pgchip_range_distance(r[1]), d = pgchip_range_distance(r[0] >> 1);
+        int x0 = SDL_max(x - w / 2, -lim), x1 = SDL_min(x + w / 2, lim);
+        int z0 = SDL_max(-y - d / 2, -lim), z1 = SDL_min(-y + d / 2, lim);
+        v[n++] = (V){c_near, (float)x1, 0.2f, (float)z1};
+        v[n++] = (V){c_far, (float)x1, 0.2f, (float)z0};
+        v[n++] = (V){c_near, (float)x0, 0.2f, (float)z1};
+        v[n++] = (V){c_far, (float)x0, 0.2f, (float)z0};
+    }
+    if (n < 3)
+        return;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuEnable(GU_BLEND);
+    sceGuBlendFunc(0, 2, 10, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF, n, NULL, v);
+    sceGuBlendFunc(0, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+void soft_range_draw(const OkeDataBase *card, const uint8_t *r)
+{
+    int level = soft_range_level(r), kind = r[0] & 1;
+    if (kind != g.kind) { /* a new shape: no change to show */
+        g.kind = kind;
+        g.level = g.old_level = level;
+        g.scale_from = (float)(1 << level);
+        g.change_t = 1.0f;
+    } else if (level != g.level) { /* FUN_08a9dba0: start the change from where it is */
+        g.scale_from = range_scale();
+        g.old_level = g.level;
+        g.level = level;
+        g.change_t = 0.0f;
+    }
+    if (g.change_t < 1.0f)
+        g.change_t += 1.0f / 60.0f / RANGE_CHANGE_S;
+    float s = range_scale(), t = ease(g.change_t);
+    begin_view();
+    camera(g.pitch, g.yaw, -14.0f * s, 140.0f * s);
+    OkeModel *oke = oke_view_model(card);
+    if (oke) {
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumRotateY(PI_F);
+        okemodel_draw(oke, 0);
+    }
+    sceGuDepthMask(1);
+    draw_range_models(kind, g.level, g.old_level == g.level ? 1.0f : t);
+    if (g.old_level != g.level && t < 1.0f)
+        draw_range_models(kind, g.old_level, 1.0f - t);
+    draw_range_area(r);
     end_view();
 }
 
