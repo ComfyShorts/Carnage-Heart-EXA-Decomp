@@ -1652,15 +1652,20 @@ static void glyph_pos(int layout, Sprite s, int *x, int *y)
 static bool g_px;
 /* g_scale: the zoom for this frame (soft_draw sets it; 1.0 is the game's). */
 static float g_scale = 1.0f;
-static int sx(float x) { return g_px ? (int)x : VIEW_X + (int)SDL_floorf((x - g.view_x) * g_scale); }
-static int sy(float y) { return g_px ? (int)y : VIEW_Y + (int)SDL_floorf((y - g.view_y) * g_scale); }
+/* In double: in float, x - view_x can round up to the next whole pixel for one tile and
+ * not its neighbour, leaving a 1-pixel seam where the background shows (the owner's
+ * white lines across the grid). */
+static int sx(float x) { return g_px ? (int)x : VIEW_X + (int)SDL_floor(((double)x - g.view_x) * g_scale); }
+static int sy(float y) { return g_px ? (int)y : VIEW_Y + (int)SDL_floor(((double)y - g.view_y) * g_scale); }
 static int sl(int len) { return g_px ? len : (int)(len * g_scale + 0.5f); }
 
 static void draw_sprite(Picture *pic, Sprite s, float x, float y, uint32_t color)
 {
     if (!pic || s.w <= 0 || s.h <= 0)
         return;
-    picture_draw_ex(pic, sx(x), sy(y), 0, sl(s.w), sl(s.h), s.u, s.v, s.w, s.h, BLEND_ALPHA, color, 0, 0, 0, 0);
+    /* to where the next tile starts, so neighbouring tiles always meet */
+    int x0 = sx(x), y0 = sy(y), w = g_px ? s.w : sx(x + s.w) - x0, h = g_px ? s.h : sy(y + s.h) - y0;
+    picture_draw_ex(pic, x0, y0, 0, w, h, s.u, s.v, s.w, s.h, BLEND_ALPHA, color, 0, 0, 0, 0);
 }
 
 static void draw_glyph(int layout, int index, float x, float y, uint32_t color)
@@ -2219,11 +2224,7 @@ static void draw_status(void)
     int base, mx, my, mw, mh;
     const int bw = STATUS_W, bx = STATUS_X;
     int by = minimap(&base, &mx, &my, &mw, &mh) ? my + mh + 4 : 28;
-    ui_fill(bx, by, bw, 58, 0xC0202020);
-    /* the port's zoom level and its button (not in the game) */
-    char zl[32];
-    snprintf(zl, sizeof zl, "Zoom %s  (SELECT)", soft_zoom_label(g_zoom));
-    ui_text(zl, style(10, 0xFF80D0FF), bx + 6, by + 45, 1.0f);
+    ui_fill(bx, by, bw, 46, 0xC0202020);
     ui_text(line, style(10, 0xFFC0C0C0), bx + 6, by + 3, 1.0f);
     if (pgchip_valid_type(t))
         ui_text(chip_name(t), style(12, 0xFFFFFFFF), bx + 6, by + 16, 1.0f);
@@ -2405,7 +2406,8 @@ static void draw_key_guide(void)
     static bool tried;
     int id = key_guide_string();
     const char *text = id >= 0 ? sstr(id) : NULL;
-    if (!text || !*text)
+    bool zoom = zoom_mode();
+    if ((!text || !*text) && !zoom)
         return;
     if (!tried) {
         tried = true;
@@ -2416,7 +2418,23 @@ static void draw_key_guide(void)
     }
     TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
     int x = g.mode == M_SELECT ? 0x1DE - key_guide_width(text, &st) : 2;
-    key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
+    int right = 0; /* where the game's guide ends */
+    if (text && *text) {
+        key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
+        right = x + key_guide_width(text, &st);
+    }
+    if (!zoom)
+        return;
+    /* The port's zoom (not in the game, docs/mod-features/chip-grid-zoom.md), drawn as
+     * the guide's text: "SELECT Zoom 100%" at the right end of the strip, or a line
+     * higher when the game's guide reaches it. cm_btn_p has no SELECT button picture,
+     * so SELECT is written out. */
+    char z[48];
+    snprintf(z, sizeof z, "SELECT Zoom %s", soft_zoom_label(g_zoom));
+    int zw = key_guide_width(z, &st), zx = 0x1DE - zw, zy = 0xCE;
+    if (right + 8 > zx)
+        zy -= 0x15; /* a key guide line is as tall as a button (21) */
+    key_guide_draw(z, sheet, &st, zx, zy, 1.0f);
 }
 
 /* CPgChipRefWnd (Create FUN_08a13b08, draw FUN_08a13dc4): a CStripeWnd (parts

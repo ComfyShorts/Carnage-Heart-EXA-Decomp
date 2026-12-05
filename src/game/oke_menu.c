@@ -1621,9 +1621,8 @@ void oke_menu_draw(void)
     case MODE_EMBLEM:
         emblem_draw();
         break;
-    case MODE_CUSTOM:
+    case MODE_CUSTOM: /* the colour info window takes the card window's place (mode 2) */
         custom_draw();
-        draw_card(c);
         break;
     case MODE_SLIDER:
         draw_hw_guide();
