@@ -5,6 +5,8 @@
 #include <math.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "gamedata.h"
 #include "gu.h"
 #include "oke_script.h"
@@ -12,6 +14,7 @@
 #include "pad.h"
 
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: a float per body type */
+#define CLOSE_UP_TABLE 0x00479770u  /* 0x08c7d770: 4 x (at x, at y, distance, two angles) a body */
 #define VIEW_PITCH (-0.25f)         /* 0xbe800000 */
 #define VIEW_YAW 0.45f              /* 0x3ee66666 */
 /* FUN_088fb530's view in mode 1 (the mode OKE Configuration sets, FUN_088fcab8(.., 1,
@@ -113,10 +116,12 @@ void oke_view_release(void)
     g_view.body = g_view.paint = -1;
 }
 
-void oke_view_draw(const OkeDataBase *card)
+/* Loads card's model when the body or paint changed, and gives the paint the card's
+ * colours and emblem. False when there's nothing to draw. */
+static bool prepare(const OkeDataBase *card)
 {
     if (!card || !card->header[0])
-        return;
+        return false;
     int body = hw_word(card, 0x240), paint = hw_word(card, 0x244);
     if (body != g_view.body || paint != g_view.paint) {
         oke_view_release();
@@ -127,7 +132,7 @@ void oke_view_draw(const OkeDataBase *card)
         g_view.height = s ? oke_body_height(s) : 8.0f;
     }
     if (!g_view.model)
-        return;
+        return false;
     /* CHardDesignOke (FUN_088fb12c -> FUN_0885c07c -> FUN_0885b938): the card's main and
      * accent colours (hardware +0x248 / +0x24C) recolour the paint's marked palette
      * entries (COkeObject::UpdatePaintColor); unpainted, those are the files'
@@ -139,16 +144,23 @@ void oke_view_draw(const OkeDataBase *card)
     uint32_t emblem_pal[16];
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
     okemodel_set_emblem(g_view.model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
-    OkeViewFrame v;
-    oke_view_frame(body, g_view.height, &g_view.turn, &v);
+    return true;
+}
+
+static void draw_frame(const OkeViewFrame *v, bool scissor)
+{
     /* The view's centre on screen, from the GE's 2048 offset (the screen's centre). */
-    sceGuViewport(2048 - 240 + v.x + v.w / 2, 2048 - 136 + v.y + v.h / 2, v.w, v.h);
+    sceGuViewport(2048 - 240 + v->x + v->w / 2, 2048 - 136 + v->y + v->h / 2, v->w, v->h);
+    if (scissor) {
+        sceGuEnable(GU_SCISSOR_TEST);
+        sceGuScissor(v->x, v->y, v->w, v->h);
+    }
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
-    sceGumPerspective(v.fovy_deg, v.aspect, 1.0f, 1000.0f);
+    sceGumPerspective(v->fovy_deg, v->aspect, 1.0f, 1000.0f);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
-    ScePspFVector3 eye = {v.eye[0], v.eye[1], v.eye[2]}, at = {v.at[0], v.at[1], v.at[2]}, up = {0, 1, 0};
+    ScePspFVector3 eye = {v->eye[0], v->eye[1], v->eye[2]}, at = {v->at[0], v->at[1], v->at[2]}, up = {0, 1, 0};
     sceGumLookAt(&eye, &at, &up);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
@@ -163,8 +175,100 @@ void oke_view_draw(const OkeDataBase *card)
     okemodel_draw(g_view.model, 0);
     sceGuDisable(GU_DEPTH_TEST);
     sceGuEnable(GU_CULL_FACE);
+    if (scissor) {
+        sceGuScissor(0, 0, 480, 272);
+        sceGuDisable(GU_SCISSOR_TEST);
+    }
     sceGuViewport(2048, 2048, 480, 272);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
+}
+
+void oke_view_draw(const OkeDataBase *card)
+{
+    if (!prepare(card))
+        return;
+    OkeViewFrame v;
+    oke_view_frame(g_view.body, g_view.height, &g_view.turn, &v);
+    draw_frame(&v, false);
+}
+
+/* ---- the close-ups (FUN_088fde78 modes 0 and 1 with +0x18ac8 set) ---- */
+
+static struct {
+    int body, preset;
+    float from[5], to[5];
+    uint64_t start;
+} g_close = {-1, -1, {0}, {0}, 0};
+
+static float wrap_pi(float a)
+{
+    while (a > VIEW_PI)
+        a -= 2.0f * VIEW_PI;
+    while (a < -VIEW_PI)
+        a += 2.0f * VIEW_PI;
+    return a;
+}
+
+static void close_now(float out[5])
+{
+    float t = g_close.start ? (float)(SDL_GetTicks() - g_close.start) / (1000.0f / 6.0f) : 1.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    for (int i = 0; i < 5; i++)
+        out[i] = g_close.from[i] + (g_close.to[i] - g_close.from[i]) * t;
+}
+
+void oke_view_close_up(const OkeDataBase *card, int preset, bool snap)
+{
+    if (!card || !card->header[0])
+        return;
+    int body = hw_word(card, 0x240);
+    if (body < 0 || body >= 37 || preset < 0 || preset > 3)
+        return;
+    if (body == g_close.body && preset == g_close.preset && !snap)
+        return;
+    float to[5];
+    for (int i = 0; i < 5; i++)
+        to[i] = float_word(CLOSE_UP_TABLE + 0x50u * (uint32_t)body + 0x14u * (uint32_t)preset + 4u * (uint32_t)i, 0.0f);
+    if (snap || g_close.body != body) {
+        memcpy(g_close.from, to, sizeof to);
+        g_close.start = 0;
+    } else {
+        close_now(g_close.from);
+        /* the angles turn the short way round (FUN_088fde78 mode 1) */
+        to[3] = g_close.from[3] + wrap_pi(to[3] - g_close.from[3]);
+        to[4] = g_close.from[4] + wrap_pi(to[4] - g_close.from[4]);
+        g_close.start = SDL_GetTicks();
+    }
+    memcpy(g_close.to, to, sizeof to);
+    g_close.body = body;
+    g_close.preset = preset;
+}
+
+void oke_view_draw_close_up(const OkeDataBase *card, int x, int y, int w, int h)
+{
+    if (!prepare(card) || g_close.body != g_view.body)
+        return;
+    float c[5];
+    close_now(c);
+    OkeViewFrame v;
+    memset(&v, 0, sizeof v);
+    v.at[0] = c[0];
+    v.at[1] = c[1];
+    v.distance = c[2];
+    float pitch = clampf(c[3] + g_view.turn.pitch, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    float yaw = c[4] + g_view.turn.yaw;
+    float cp = cosf(pitch), sp = sinf(pitch);
+    v.eye[0] = v.at[0] + v.distance * cp * sinf(yaw);
+    v.eye[1] = v.at[1] - v.distance * sp;
+    v.eye[2] = v.at[2] + v.distance * cp * cosf(yaw);
+    v.fovy_deg = VIEW_FOV * 180.0f / 3.14159265f;
+    v.x = x;
+    v.y = y;
+    v.w = w;
+    v.h = h;
+    v.aspect = (float)w / (float)h;
+    draw_frame(&v, true);
 }
