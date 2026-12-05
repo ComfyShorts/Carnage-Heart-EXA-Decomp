@@ -37,6 +37,10 @@ void gmo_set_material_hidden(Gmo *g, int material, bool hidden);
 bool gmo_material_hidden(const Gmo *g, int material);
 /* A material's colour (ABGR; FUN_08b091e8 sets layer 0x85's, else 0x82's). */
 void gmo_set_material_color(Gmo *g, int material, uint32_t abgr);
+/* A material's specular colour (ABGR) and power: drawn only while GU_LIGHTING is on
+ * (the polish on OKE paint, COkeObject +0x5c0 / +0x5c4). */
+void gmo_set_material_specular(Gmo *g, int material, uint32_t abgr, float power);
+uint32_t gmo_material_specular(const Gmo *g, int material);
 /* The whole model's colour, multiplied into each material's (CGmo +0x40,
  * FUN_08b61f98); white by default. */
 void gmo_set_tint(Gmo *g, uint32_t abgr);

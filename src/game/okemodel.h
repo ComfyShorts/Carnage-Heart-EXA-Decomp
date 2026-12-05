@@ -53,6 +53,13 @@ bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3])
  * entry its mask frame marks is rebuilt from the loaded colour's brightness and the
  * colour. Does nothing when the colours are the ones already applied. */
 void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_card);
+/* The card's polish 0-4 (hardware +0x250, CBattleOkeSetupBody FUN_08859da8): the
+ * specular colour (black, then greys up to white) and power of every material drawn
+ * with a painted texture, as UpdatePaintColor's end gives them. Seen only when the
+ * model is drawn lit (oke_view.c). Does nothing when that polish is applied already. */
+void okemodel_set_polish(OkeModel *m, int polish);
+/* For tests: how many materials take the polish, and the first one's specular. */
+int okemodel_polish_materials(const OkeModel *m, uint32_t *specular);
 /* FUN_08859da8's per-channel c x 2 + 0x1B. */
 uint32_t okemodel_paint_color(uint32_t card_color);
 /* For tests: the paint textures (returned), the main and accent entries,

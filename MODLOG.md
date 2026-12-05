@@ -2,6 +2,48 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: OKE Customization polish shine and Polish window
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - The GE now does lighting (`src/platform/ge.c`): ambient, diffuse and specular per
+    vertex, the four lights, colour material, and the separate specular colour added
+    after the texture. New libgu calls: `sceGuLight`, `sceGuLightColor`,
+    `sceGuLightAtt`, `sceGuModelColor`.
+  - `gmo.c` reads the materials' ambient, specular (with power) and emission records
+    and sends them while lighting is on.
+  - `okemodel_set_polish`: the card's polish level gives every painted material the
+    game's specular colour and power. The design viewer (`oke_view.c`) draws the model
+    with the game's light from the camera, so level 5 shines and level 1 doesn't.
+  - The Polish window: the red outline marker (was a white fill) sliding over 0.2 s,
+    "Lv" and the level in the game's number pictures (was plain text).
+- **Why:** the owner's PPSSPP comparison of OKE Customization at polish 1 and 5: the
+  port's model looked the same at every level.
+- **Real or guess or not tested:**
+  - polish tables, which materials take them, the light (type, colours, place at eye -
+    look-at), the separate specular mode: real (export + machine code of
+    `FUN_088fd7f0`, `FUN_08859da8`, `FUN_08a6c3f0`, `FUN_08b64170`)
+  - the global ambient being white in the viewer: real-ish (the light user's default
+    and the GE init set 0xFFFFFFFF; no other write found), and the unlit look at level 1
+    matching PPSSPP supports it
+  - lighting in world space with H = L + (0, 0, 1): as PPSSPP does; real hardware not
+    checked
+  - lit alpha: the port keeps the diffuse alpha (its emblem and fade changes use it);
+    the game uses the ambient alpha (guess that it never differs here)
+  - the marker box: real (`FUN_08ae3fbc`); its line ends leave a 1-pixel tail at the
+    bottom right in the port, PPSSPP (upscaled) shows none: not sure which is right
+  - `chexa-gu-test` (lighting case) and `chexa-oke-view-test` (polish case) pass; full
+    ctest passes except the known partial-disc fails
+  - on Windows: not tested
+- **How to test:** OKE Configuration > OKE Customization > Polish, press right to
+  level 5: the model gets a white shine on the faces turned to the camera, which moves
+  as you rotate with the stick; at level 1 there is none. The marker is a red box.
+- **Docs updated:** `docs/graphics.md` (lighting), `docs/screens.md` (OKE
+  Customization, the polish on the model), `docs/battle.md`, `docs/coverage.md`, README.
+- **Known gaps:** battle models are still unlit, so no polish in battle; the Snapshot
+  screen isn't ported.
+
 ## 2026-12-05: The equipped weapons show on the OKE model
 
 - **Date:** 2026-12-05

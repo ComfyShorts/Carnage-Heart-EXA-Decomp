@@ -91,6 +91,9 @@ void ui_frame(Picture *p, int x, int y, int w, int h, int border, float alpha);
 void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b);
 
 void ui_fill(int x, int y, int w, int h, uint32_t abgr);
+/* FUN_08ae3fbc: the outline of a w x h box at (x, y) as four lines (eight ends: down
+ * the left, along the bottom to w + 1, up the right, back along the top). */
+void ui_line_box(int x, int y, int w, int h, uint32_t abgr);
 
 /* Text in the given style with its colour's alpha scaled; returns the width. */
 int ui_text(const char *s, const TextStyle *st, int x, int y, float alpha);
