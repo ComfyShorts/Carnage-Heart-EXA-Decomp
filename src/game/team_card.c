@@ -72,7 +72,12 @@ int team_card_height(int type)
 }
 
 /* The emblem (FUN_08ad2b54 makes a 32 x 32 index4 texture of +0x10). */
-static void draw_emblem(int team, int x, int y)
+void team_card_draw_emblem(int team, int x, int y)
+{
+    team_card_draw_emblem_size(team, x, y, 32);
+}
+
+void team_card_draw_emblem_size(int team, int x, int y, int size)
 {
     static Picture *pics[SAVE_TEAMS];
     const uint8_t *e = savedata_team_emblem(team);
@@ -83,7 +88,7 @@ static void draw_emblem(int team, int x, int y)
     else
         picture_set_pixels(pics[team], e, e + 0x200);
     if (pics[team])
-        picture_draw(pics[team], x, y, 0, BLEND_ALPHA, WHITE, 0, 0);
+        picture_draw_ex(pics[team], x, y, 0, size, size, 0, 0, 32, 32, BLEND_ALPHA, WHITE, 0, 0, 0, 0);
 }
 
 /* FUN_08acc45c: the number in bf_num_l's digits, 10 x 11 each, right to left from
@@ -195,7 +200,7 @@ int team_card_draw(int team, int number, int type, int x, int y, bool lit)
     savedata_team_owner(team, text, sizeof text);
     ui_text(text, &dark, x + L_OWNER_X, y + L_OWNER_Y, 1.0f);
     draw_member_names(team, x, y);
-    draw_emblem(team, x + L_EMBLEM_X, y + L_EMBLEM_Y);
+    team_card_draw_emblem(team, x + L_EMBLEM_X, y + L_EMBLEM_Y);
     draw_pictures(team, x, y);
     if (type != TEAM_CARD_MEMBERS)
         draw_records(team, x, y);

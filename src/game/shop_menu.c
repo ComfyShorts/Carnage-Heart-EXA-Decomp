@@ -154,7 +154,7 @@ static bool category_shown(int cat)
 static int build_top_menu(void)
 {
     int keep = g.top.cursor;
-    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int cat = 0; cat < CATEGORIES; cat++)
         if (category_shown(cat))
             ui_menu_add(&g.top, design_string(0xB0 + cat, 1), cat + 1, 0x118 + cat + 1, PART_BF_MENB5, PART_BF_MENL5);

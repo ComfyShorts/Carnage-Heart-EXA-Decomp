@@ -47,7 +47,7 @@ game is included. It reads the game's files from your own dump at runtime. With
 `CApplication::Init`) and the graphics side of its main loop, drawing through a
 software GE renderer, up to the title screen and its Story Mode / Battle Mode menu.
 Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
-Formation, the Shop, the Test Program, the Battle Arena) and a battle between teams of up to three robots running
+Formation, the Shop, the Test Program, the Battle Arena, Matchmaking's menus, cards and settings, see `docs/matchmaking.md`; checked in cloud screenshots, not tested on Windows, its matches don't run yet) and a battle between teams of up to three robots running
 their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
 options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
 tested on Windows; the replay camera isn't ported). The menu's Camera Mode works:

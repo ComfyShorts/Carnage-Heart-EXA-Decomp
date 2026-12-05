@@ -39,6 +39,45 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   one thread (rare). The window's own scaling (`SDL_Blit...Scale`, ~5% of a core on the
   main thread) is unchanged.
 
+## 2026-12-05: Matchmaking screens
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-xkzexv` (not merged)
+- **What changed:** Battle > Matchmaking now opens the game's Matchmaking screens
+  (new `src/game/matchmake.c`): the top menu, Select Match Card (new / delete cards),
+  Rules, Limited and its five limit lists, Match, Match Time, Map (Select Map with
+  several maps, Map Size, Barricade and the off-map time), Damage Settings, Conditions,
+  Select Team, View Match Chart (shuffle, Fixed Random Number Mode), Change Match Name,
+  Transfer Match Data's menu and "Start battle?". The cards are kept in the Battle Mode
+  save block, as the game keeps them. The popup list (`UiPopup`) can now scroll and mark
+  rows, and its window can be drawn on its own (`ui_popup_frame`).
+  After the owner's 16 PPSSPP shots: Rules' map window without its top, the game's
+  number boxes (digits, arrows, "s"), popup row colours / heights / outside scroll bar
+  (shared with the Test Program popups, which now mark their current value), Select
+  Team's ENTRY stamp, the Transfer count window, Select Map's cursor and arrows
+  (`battle_menu_draw_stage_arrows`), and the tournament tree with VICTORY.
+  Second pass ("still different"): menu button text at x + 8 as the game's
+  CTopMenuWnd (was 12, every sub menu), the league table (CLeagueWnd) with its cursor,
+  the tree's lines with the game's shadow and colour, team boxes at x 2, the tree
+  builder traced (same split as the port's).
+- **Why:** the owner asked for all the Matchmaking screens. Matchmaking is an offline
+  tournament / league between team cards, not network play (only string 0xC2 mentions
+  wireless play).
+- **Real or guess or not tested:**
+  - menus, items, help strings, greying, popup lists and widths, card data and
+    defaults, messages: real (read from `CMatchMakeMngr` and its windows).
+  - places checked against the owner's PPSSPP shots; the measured-only parts (popup
+    heights and colours, number box layout, tree boxes, byes) are listed as guesses
+    in `docs/matchmaking.md`.
+  - checked in cloud screenshots; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Battle > Matchmaking. Make a card in Select Match Card, change its rules, enter two
+  teams in Select Team (triangle, then circle), look at View Match Chart.
+- **Docs updated:** `docs/matchmaking.md` (new), `docs/screens.md`, `README.md`.
+- **Known gaps:** Start Match's matches (CMatchMakeProgressMngr) don't run: "Yes" shows
+  "Battle stopped..." (0x61). Transfer Match Data's file lists, the team rule check,
+  installed cards, the card stacks, the PSP system keyboard look.
+
 ## 2026-12-05: Battle Arena screens match the game
 
 - **Date:** 2026-12-05
