@@ -252,6 +252,13 @@ add_test(NAME map_view COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --sk
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
 set_tests_properties(map_view PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 14: 33x33 grid.*the game called sceKernelExitGame")
+# The desert (map 06): the ground tile painter's bands (FUN_08aa69d0), pinned to the
+# numbers the port gives now (not checked against the game).
+add_test(NAME desert_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(desert_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 06 tiles: mean 74, low 30, high 155, bands 52 / 83.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those

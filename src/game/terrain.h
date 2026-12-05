@@ -5,9 +5,10 @@
  * Real: the parameter blocks, the random source (MT19937 seeded from the file, as
  * FUN_08b52254 / FUN_08b469c0), the BSD qsort the game shuffles with, and the passes
  * midpoint displacement, Voronoi + merge, global smoothing, hydraulic erosion and
- * aliasing (terracing) and the stretch copy. Not yet: thermal erosion (logged and
- * skipped when a map asks for it), CLandGridMngr's exact height scale and
- * CLandTexture's tile choice (see docs/battle.md). */
+ * aliasing (terracing) and the stretch copy, and for maps whose block 0 byte 0x1F
+ * is 0 the tile painter (FUN_08aa69d0) with the blended tile passes. Not yet:
+ * CLandGridMngr's exact height scale and the other maps' painter (see
+ * docs/battle.md, "Ground tiles"). */
 #ifndef GAME_TERRAIN_H
 #define GAME_TERRAIN_H
 

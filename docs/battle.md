@@ -673,7 +673,8 @@ low camera behind Agrios in a stadium.
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
 | Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
 | CPU / chip window | **Real** (mostly) | See "Battle HUD" below |
-| Weapon gauge, damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x84` .. `+0x90`, `+0x9c`) |
+| Weapon window, program log, status text, action text | **Real** (mostly) | See "Battle HUD" at the end (`+0x84`, `+0x90`, `+0x98`, `+0x9c`) |
+| Damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x88`, `+0x8c`, `+0xb4`, `+0xb8`) |
 | Shots, hits, damage, heat | As before | See the table below |
 | Effects, explosions | Stand-in | Shots are dots. The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library isn't ported |
 | Fuel / energy | Missing | Shows full |
@@ -717,7 +718,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in | height = byte × block-0 height / 255 over the used cells; one tile texture (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles partly real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"); the others still use one tile (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -848,6 +849,36 @@ pits and gullies fill; map 14's lowest point goes from 0 to 35), terracing (`FUN
 Nothing is checked against the game's output yet: the next step is comparing a
 height map dumped from a running game or emulator.
 
+### Ground tiles
+
+Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
+`+0x34`). For maps whose block 0 byte 0x1F is 0 the painter is `FUN_08aa69d0`
+(maps with 1 use `FUN_08aa6ee0`, **not ported**: they keep the single `a00` tile):
+
+- Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
+  `FUN_0891eb80` for other values is **not ported**; no map checked uses it).
+- Over the used grid points the mean (rounded), low and high (`FUN_0891ed68`). The
+  middle moves from the mean towards the low when byte 2 is under 0x80 (by
+  (0x80 - byte 2) / 0x7F of the way), else towards the high.
+- Layer 0 (`a` tiles) up to middle - (middle - low) x (255 - byte 1) / 255, layer 1
+  (`b`) up to middle + (high - middle) x (255 - byte 3) / 255, layer 2 (`c`) above
+  (`FUN_08921204`).
+- Each point then gets the variant random % 5 (`FUN_08924fec`, the same MT19937,
+  after the generator's other numbers).
+
+The land (`FUN_0892783c`, the blended build used for byte 0x1F = 0) gives each cell a
+tile for up to three passes from its corners: layer 0's tile when a corner has it;
+then layers 1 and 2 while fewer than four corners are counted: on all four corners the
+layer replaces pass 0, otherwise it goes on its own pass, drawn over pass 0 with
+alpha 255 on that layer's corners and 0 elsewhere (and 0 along the field's edge).
+Each cell shows one whole 64 x 64 tile. The draw (`FUN_08927090`) groups cells by
+tile; the port draws them cell by cell.
+
+Desert (map 06): mean 74, low 30, high 155, bands 52 / 83 (test `desert_tiles`).
+**Not checked** against the game: the heights themselves aren't verified, so where
+the sand, gravel and rock fall may differ from PPSSPP.
+
+
 ## Battle sounds
 
 The battle bank (`sound/se/seset_01bat`, effects `SE_BTL_020`..`099`) is loaded when a
@@ -894,8 +925,11 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
-- **HUD**: the other indicator windows (weapon gauge `bs_wepguage`, damage console,
-  counter channel, alerts), the target ring, the radar's shots / beams / mines and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **The desert's scenery**: the rock pillars and stones (`map06_nature00`-`02`,
+  `piece_s/m/l`, placed by `FUN_08aa53cc`) aren't drawn; the yellow dots on PPSSPP's
+  radar are probably these obstacles (**guess**).
+- **HUD**: the other indicator windows (damage console, counter channel, alerts,
+  the weapon name pop-up `FUN_0891464c`), the target ring, the radar's shots / beams / mines and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts and the music play ("Battle sounds"); the movement, ground-hit and HUD
@@ -945,6 +979,33 @@ screen. See "Music" in `docs/screens.md`.
   that chip's result was not 0. **Real**; the port attaches its own history to OKEs
   that have none. Whether the pink squares match the game's results is **not checked**
   (PPSSPP's screenshots only show white ones).
+- **Status** (`CIndicatorStatus`, draw `FUN_08910468`), in window 2: the
+  `bs_warning` marks, one row per live OKE of the watched OKE's team (at most 3,
+  `FUN_08915790`), two pieces each from the table at `0x08bf4520`; "HP" / "HEAT" /
+  "ENER" (strings `0x08c7f5d0`) at `0x08c7f5dc` in font style 0; the gauges; the
+  OKE's name at (+0x6C, +0x15); its member tab (`bs_memark0` 23 x 25 at (+0x3F, +1),
+  palette 1 for team 0). **Real.** The friend strip's marks now use the same palette
+  rule (`FUN_08904520`).
+- **Action** (`CIndicatorAction`, `FUN_08900240`): the action names (table
+  `0x08c7f248`, "Defeated" once down) centred on x 0xF3 just above window 2, and the
+  speed "%dKM" right-aligned at (+0x125, +0x14). **Real**, except which action is
+  shown: the port uses the body's motion script number (the game's index into the same
+  table) and Shoot 1-5 while a weapon fires (**guess** for the second action
+  `+0xb59c`, not shown). Not ported: the two `bs_trnbrk` marks and the flying height.
+- **Weapons** (`CIndicatorWeapon`, `FUN_0891315c`), in window 3: per weapon slot a
+  row 14 high: the ammunition bar (alpha 0x4D, `bs_wepguage`), the `bs_icon0` icon
+  (`FUN_08914174`; the readied weapon blinks on a 0.5 s clock) and the count in
+  style 0; options in the right column. **Real.**
+- **Program log** (`CIndicatorPgChipConsole`, `FUN_08908244`), in window 7: the last
+  9 chips each OKE ran, from the chip history at each battle update, command
+  (`0x08c7f488`) right-aligned at +0x42 and result (`0x08c7f560`) at +0x43 in font
+  style 2, colours `0x08bf3544`. Hidden for a card of state 2 / 3 with word +0x20 = 1.
+  **Real.**
+- **Font styles 1 and 2** (`CIndicatorFont`): cells of their own width
+  (`0x08bf2460`, `0x08bf2560`), queued and drawn after the windows (`FUN_08903708`).
+- Checked: cloud screenshots of a Test Program battle on the desert against the
+  owner's PPSSPP shot (positions of every part above match within a pixel or two).
+  Not tested on Windows.
 - `chexa-hud-test` checks the radar level rules (no game files needed).
 - `chexa-battle-speed-test` (test `battle_speed`) checks the battle speed step counts
   (no game files needed) and, with the EBOOT, the battle menu's rows for each battle
@@ -989,8 +1050,7 @@ In short:
 - The replay camera: the port has no replays. (The camera modes are ported now, see
   "Battle camera modes".)
 - The OKE notes window: the row is shown greyed.
-- Lock-on warning sound, abnormal status warning, program log, damage log and the
-  counter window: the choices are saved, but those HUD parts aren't drawn (see the
+- Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
   table above).
 - After End Battle / Quit, the port goes back to the menus without a result. What the
   game records then isn't traced.

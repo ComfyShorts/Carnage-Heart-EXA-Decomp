@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle HUD text, weapons and program log; desert ground tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/battle-hud-desert` (not merged)
+- **What changed:**
+  - The battle HUD now draws the game's program log (the left panel listing the last
+    9 chips the watched OKE ran, like `IF-BTN:BLUE`), the weapon window (weapon icons,
+    ammunition counts and bars, option uses), the status window's "HP / HEAT / ENER"
+    labels, the OKE's name in the HP bar, its member tab ("1"), the orange team marks
+    beside the bottom bar (one per live team member), the action text above the bar
+    ("Still", "Shoot 1", ...) and the speed ("0KM").
+  - The friend strip's member marks use the game's palette rule.
+  - The desert (and other maps whose terrain file says so) now paints its ground with
+    the game's three tile layers (rock, gravel, rippled sand by height, five variants
+    each) blended at their edges, instead of one rock tile everywhere.
+- **Why:** the owner's battle screenshots (port vs PPSSPP) showed these HUD parts
+  missing and the desert's ground looking wrong.
+- **Real or guess or not tested:**
+  - Real (from the game's code): every HUD position, table and string listed in
+    `docs/battle.md` "Battle HUD"; the tile painter `FUN_08aa69d0` and the blended
+    tile passes `FUN_0892783c`.
+  - Guess: which action name shows (the port's motion script number stands in for the
+    game's motion state; Shoot 1-5 while firing).
+  - Checked: cloud screenshots of a Test Program battle on the desert; the HUD parts
+    sit where they do in the owner's PPSSPP shot. ctest: only the usual disc-file
+    failures in the cloud (io_disc, story_steps, music_decode, movie_skip); new test
+    `desert_tiles` passes.
+  - Not checked: whether the ground layers fall where PPSSPP shows them (the heights
+    themselves aren't verified). Not tested on Windows.
+- **How to test:** Battle Mode > Test Program: pick an Enemy and a Friend, Map >
+  Select Map > Desert, Start Test. You should see the program log under the chip
+  window, the weapon window at the bottom right, "HP / HEAT / ENER", the name and tab
+  in the status window, the action text and the speed, and sand / gravel / rock
+  patches on the ground. `ctest -R desert_tiles` checks the painter's numbers.
+- **Docs updated:** `docs/battle.md` ("Battle HUD", "Ground tiles", "Missing", the
+  status table), `README.md`.
+- **Known gaps:** the desert's rock pillars and other scenery aren't drawn (and so
+  aren't on the radar); the `bs_trnbrk` marks, the flying height, the weapon name
+  pop-up, the damage console and counter window; maps with the other painter
+  (`FUN_08aa6ee0`) keep one tile.
+
 ## 2026-12-05: Map menu, Select Map picture row, Map Size and Barricade popups
 
 - **Date:** 2026-12-05

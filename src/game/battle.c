@@ -200,6 +200,8 @@ static void battle_sound(void *user, int se, float x, float y);
 
 static void build_hints(const Oke *o);
 static void radar_reset(void);
+static void console_reset(void);
+static float g_weapon_clock;
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 
@@ -248,6 +250,8 @@ static bool start_battle(void)
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
     chip_trail_attach();
+    console_reset();
+    g_weapon_clock = 0.0f;
     battle_pause_reset(set->kind);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
@@ -864,9 +868,12 @@ static void draw_friends(const Oke *me)
         int oy = ed_short(FRIEND_OFFS + (uint32_t)row * 4 + 2, k_offs[row][1]);
         int mu = ed_short(FRIEND_MARKS + (uint32_t)m * 4, k_marks[m][0]);
         int mv = ed_short(FRIEND_MARKS + (uint32_t)m * 4 + 2, k_marks[m][1]);
-        if (marks)
+        if (marks) { /* palette 1 for team 0, as the status mark (FUN_08904520) */
+            picture_set_palette(marks, (me->side & 1) == 0);
             picture_draw_ex(marks, rx, ry + 1, 0, 16, 18, mu, mv, 16, 18, BLEND_ALPHA,
                             o->hp > 0 ? 0xFFFFFFFF : 0xFF808080, 0, 0, 0, 0);
+            picture_set_palette(marks, -1);
+        }
         int len = o->hp > 0 ? oke_hp_percent(o) * 0x82 / 100 : 0;
         if (bar && len > 0)
             picture_draw_ex(bar, rx + ox, ry + oy, 0, len, 12, 0, 0, 12, 12, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
@@ -1142,6 +1149,452 @@ static void hud_text(const char *s, int x, int y, bool right, int color)
         int u = ed_byte(FONT_CELLS + 4u * c, (uint8_t)(c % 16 * 8));
         int v = ed_byte(FONT_CELLS + 4u * c + 1, (uint8_t)(c / 16 * 8));
         picture_draw_rect(font, x, y, 0, u, v, 8, 8, BLEND_ALPHA, hud_color(color), 0, 0);
+    }
+}
+
+/* ---- CIndicatorFont styles 1 and 2, and the status, action, weapon and console
+ * indicators ----
+ * CIndicatorFont queues each string and draws the queue last (FUN_08903708 ->
+ * FUN_08903890): style 0 in 8 x 8 cells (0x08bf2360, u v), styles 1 and 2 in cells
+ * of their own width (0x08bf2460 / 0x08bf2560: u, v, w, h), standing on y + 8.
+ * Align 1 ends the text at x. The characters are ASCII 0x20-0x5F; anything else is a
+ * blank cell (FUN_08903eb8). Text is read from the EBOOT at run time. */
+#define FONT_CELLS1 0x003EE460u /* 0x08bf2460 */
+#define FONT_CELLS2 0x003EE560u /* 0x08bf2560 */
+
+typedef struct HudText {
+    char s[40];
+    int16_t x, y;
+    uint8_t style, align, color;
+} HudText;
+
+static HudText g_hud_text[48];
+static int g_hud_texts;
+
+/* FUN_08903234: queue a string. */
+static void hud_text_queue(const char *s, int x, int y, int style, int align, int color)
+{
+    if (g_hud_texts >= (int)SDL_arraysize(g_hud_text) || !s || !s[0])
+        return;
+    HudText *t = &g_hud_text[g_hud_texts++];
+    snprintf(t->s, sizeof t->s, "%s", s);
+    t->x = (int16_t)x;
+    t->y = (int16_t)y;
+    t->style = (uint8_t)style;
+    t->align = (uint8_t)align;
+    t->color = (uint8_t)color;
+}
+
+static int hud_glyph(unsigned char c)
+{
+    return c >= 0x20 && c < 0x60 ? c - 0x20 : 0;
+}
+
+/* FUN_08903984 / FUN_08903a40 (style 0), FUN_08903b08 / FUN_08903bf0 (1),
+ * FUN_08903ce0 / FUN_08903dc8 (2). */
+static void hud_text_draw(const HudText *t)
+{
+    Picture *font = pic("parts/bs/bs_font0.gim");
+    if (!font)
+        return;
+    int n = (int)strlen(t->s);
+    uint32_t col = hud_color(t->color);
+    if (t->style == 0) {
+        int x = t->align ? t->x - 8 * n : t->x;
+        for (int i = 0; i < n; i++, x += 8) {
+            int c = hud_glyph((unsigned char)t->s[i]);
+            int u = ed_byte(FONT_CELLS + 4u * (uint32_t)c, (uint8_t)(c % 16 * 8));
+            int v = ed_byte(FONT_CELLS + 4u * (uint32_t)c + 1, (uint8_t)(c / 16 * 8));
+            picture_draw_rect(font, x, t->y, 0, u, v, 8, 8, BLEND_ALPHA, col, 0, 0);
+        }
+        return;
+    }
+    uint32_t table = t->style == 1 ? FONT_CELLS1 : FONT_CELLS2;
+    int x = t->x;
+    for (int k = 0; k < n; k++) {
+        int i = t->align ? n - 1 - k : k;
+        int c = hud_glyph((unsigned char)t->s[i]);
+        uint32_t a = table + 4u * (uint32_t)c;
+        int u = ed_byte(a, (uint8_t)(c % 16 * 8)), v = ed_byte(a + 1, (uint8_t)(c / 16 * 8));
+        int w = ed_byte(a + 2, 8), h = ed_byte(a + 3, 8);
+        if (t->align)
+            x -= w;
+        picture_draw_rect(font, x, t->y - h + 8, 0, u, v, w, h, BLEND_ALPHA, col, 0, 0);
+        if (!t->align)
+            x += w;
+    }
+}
+
+static void hud_text_flush(void)
+{
+    for (int i = 0; i < g_hud_texts; i++)
+        hud_text_draw(&g_hud_text[i]);
+    g_hud_texts = 0;
+}
+
+/* A string the EBOOT points to from a table of pointers (relocated as offsets from
+ * the load address); "" when the game files aren't there. */
+static const char *ed_string_at(uint32_t ptr_table, int index, char *out, size_t n)
+{
+    out[0] = 0;
+    uint32_t p = gamedata_word(ptr_table + 4u * (uint32_t)index, 0);
+    if (!p)
+        return out;
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        uint8_t c = ed_byte(p + (uint32_t)i, 0);
+        if (!c)
+            break;
+        out[i] = (char)c;
+    }
+    out[i] = 0;
+    return out;
+}
+
+/* A string stored in the EBOOT itself (a printf format, for one). */
+static const char *ed_string(uint32_t addr, char *out, size_t n)
+{
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        uint8_t c = ed_byte(addr + (uint32_t)i, 0);
+        if (!c)
+            break;
+        out[i] = (char)c;
+    }
+    out[i] = 0;
+    return out;
+}
+
+static int team_alive_count(int side)
+{
+    int n = 0;
+    for (int i = 0; i < g_b.count; i++)
+        n += g_b.oke[i].side == side && g_b.oke[i].hp > 0;
+    return n;
+}
+
+/* CIndicatorStatus (create FUN_089101bc, update FUN_089103c0, draw FUN_08910468), in
+ * window 2, in this order:
+ *   - the bs_warning marks (FUN_08910ac8), one row per live OKE of the watched OKE's
+ *     team, at most 3 (CIndicatorWnd FUN_08915790 with FUN_0881f400); each row is two
+ *     pieces of the table at 0x08bf4520 (u, v, x, y, w, h: six words), only while the
+ *     OKE is alive (+0xb6a8);
+ *   - "HP", "HEAT", "ENER" (strings at 0x08c7f5d0) in font style 0, colour 5, at
+ *     0x08c7f5dc (FUN_089109dc);
+ *   - the HP, heat and energy gauges (draw_gauge);
+ *   - the OKE's name (FUN_089eebc0) at (+0x6C, +0x15), font 0, 5 / 10 x 12, white
+ *     (FUN_08910d5c);
+ *   - its member mark from bs_memark0, 23 x 25 at (+0x3F, +1), cut at 0x08bf44fa by
+ *     member, in palette 1 for team 0 (FUN_08910bec). */
+#define STATUS_WARN 0x003F0520u    /* 0x08bf4520 */
+#define STATUS_LABELS 0x0047B5D0u  /* 0x08c7f5d0 */
+#define STATUS_LABEL_POS 0x0047B5DCu /* 0x08c7f5dc */
+#define STATUS_MARKS 0x003F04FAu   /* 0x08bf44fa */
+
+/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
+const char *oke_body_name(int body);
+
+static void card_name(const OkeDataBase *rec, char *out, size_t n)
+{
+    size_t len = strnlen((const char *)rec->header + 4, 0x1C), k = 0;
+    for (size_t i = 0; i < len && k + 1 < n; i++) {
+        unsigned char c = rec->header[4 + i];
+        out[k++] = c < 0x20 || c >= 0x7F ? '?' : (char)c;
+    }
+    out[k] = 0;
+    if (!out[0]) {
+        int32_t body;
+        memcpy(&body, rec->hardware + 0x240, sizeof body);
+        const char *b = oke_body_name(body);
+        snprintf(out, n, "%s", b ? b : "");
+    }
+}
+
+static void draw_status(const Oke *me)
+{
+    HudRect w = hud_window(WND_STATUS);
+    bool alive = me->hp > 0;
+    Picture *warn = pic("parts/bs/bs_warning.gim");
+    int rows = SDL_min(team_alive_count(me->side), 3);
+    static const int k_warn[3][2][6] = {{{0, 0, 8, 11, 22, 5}, {44, 6, 272, 11, 22, 5}},
+                                        {{22, 0, 28, 11, 22, 5}, {22, 6, 253, 11, 22, 5}},
+                                        {{44, 0, 48, 11, 22, 5}, {0, 6, 233, 11, 22, 5}}};
+    for (int r = 0; alive && warn && r < rows; r++)
+        for (int k = 0; k < 2; k++) {
+            int e[6];
+            for (int j = 0; j < 6; j++)
+                e[j] = (int)gamedata_word(STATUS_WARN + 4u * (uint32_t)((r * 2 + k) * 6 + j),
+                                          (uint32_t)k_warn[r][k][j]);
+            picture_draw_rect(warn, w.x + e[2], w.y + e[3], 0, e[0], e[1], e[4], e[5], BLEND_ALPHA, 0xFFFFFFFF, 0,
+                              0);
+        }
+    static const char *k_label[3] = {"HP", "HEAT", "ENER"};
+    static const int16_t k_pos[3][2] = {{86, 24}, {70, 33}, {70, 41}};
+    for (int i = 0; i < 3; i++) {
+        char s[16];
+        ed_string_at(STATUS_LABELS, i, s, sizeof s);
+        if (!s[0] && !gamedata_available())
+            snprintf(s, sizeof s, "%s", k_label[i]);
+        hud_text_queue(s, w.x + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i, k_pos[i][0]),
+                       w.y + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i + 2, k_pos[i][1]), 0, 0, 5);
+    }
+    /* HP and heat; energy isn't simulated, so it shows full. */
+    draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
+    draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
+    draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+    char name[32];
+    card_name(&me->rec, name, sizeof name);
+    TextStyle st = text_style(0, 5, 10, 12, 0, 0, hud_color(5), 0);
+    text_draw(name, &st, w.x + 0x6C, w.y + 0x15, 0, NULL, NULL);
+    Picture *marks = pic("parts/bs/bs_memark0.gim");
+    if (marks) {
+        int m = SDL_clamp(me->member, 0, 2);
+        static const int16_t k_mark[3][2] = {{0, 20}, {25, 20}, {50, 20}};
+        int mu = ed_short(STATUS_MARKS + 4u * (uint32_t)m, k_mark[m][0]);
+        int mv = ed_short(STATUS_MARKS + 4u * (uint32_t)m + 2, k_mark[m][1]);
+        picture_set_palette(marks, (me->side & 1) == 0);
+        picture_draw_rect(marks, w.x + 0x3F, w.y + 1, 0, mu, mv, 0x17, 0x19, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        picture_set_palette(marks, -1);
+    }
+}
+
+/* CIndicatorAction (create FUN_089000d8, draw FUN_08900240), in window 2's frame:
+ *   - the OKE's actions (FUN_089005f8): "Defeated" (0x08c7f3cc) once it's down,
+ *     otherwise the names (table 0x08c7f248, 97 entries) of its body motion
+ *     (FUN_0883eff4 channel 0; 0x5B while knocked down), its second action (+0xb59c)
+ *     and its weapon motion when that is Shoot 1-5 (0x2A-0x2E), joined by the
+ *     separator at 0x08bf1508 (FUN_0883f0b4); centred on x 0xF3 at y - 3, in font 0
+ *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
+ *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
+ *     style 1, right-aligned at (+0x125, +0x14), colour 5.
+ * Not ported: the two bs_trnbrk marks (state +0xb6a0 at (+0xED, +0x10), +0xb118 at
+ * (+0x11A, +1)) and the "H:%dM" height of flying OKEs (state 4), which the port's
+ * simulation doesn't have. */
+#define ACTION_NAMES 0x0047B248u   /* 0x08c7f248 */
+#define ACTION_DEFEATED 0x0047B3CCu /* 0x08c7f3cc */
+#define ACTION_JOIN 0x003ED508u    /* 0x08bf1508 */
+#define ACTION_KMH 0x003ED514u     /* 0x08bf1514 */
+
+static void draw_action(const Oke *me)
+{
+    HudRect w = hud_window(WND_STATUS);
+    char text[128] = "", part[40];
+    if (me->hp <= 0) {
+        ed_string_at(ACTION_DEFEATED, 0, text, sizeof text);
+    } else {
+        int act[2], n = 0;
+        int body = me->down_left > 0.0f ? 0x5B : me->motion.script >= 0 ? me->motion.script : 0;
+        act[n++] = body;
+        if (me->firing >= 0 && me->firing < 5 && body != 0x2A + me->firing)
+            act[n++] = 0x2A + me->firing;
+        char join[8];
+        ed_string(ACTION_JOIN, join, sizeof join);
+        for (int i = 0; i < n; i++) {
+            if (act[i] < 0 || act[i] >= 0x61)
+                continue;
+            if (i)
+                SDL_strlcat(text, join, sizeof text);
+            SDL_strlcat(text, ed_string_at(ACTION_NAMES, act[i], part, sizeof part), sizeof text);
+        }
+    }
+    if (text[0]) {
+        TextStyle st = strlen(text) < 0x17 ? text_style(0, 6, 12, 12, 0, 0, hud_color(5), 0)
+                                           : text_style(0, 6, 9, 12, 0, 0, hud_color(5), 0);
+        int tw = 0, th = 0;
+        text_measure(text, &st, &tw, &th);
+        text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
+    }
+    if (me->hp > 0) {
+        char fmt[16], s[16];
+        ed_string(ACTION_KMH, fmt, sizeof fmt);
+        if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
+            snprintf(fmt, sizeof fmt, "%%dKM");
+        snprintf(s, sizeof s, fmt, oke_speed_kmh(me) % 10000);
+        hud_text_queue(s, w.x + 0x125, w.y + 0x14, 1, 1, 5);
+    }
+}
+
+/* CIndicatorWeapon (create FUN_08912fc4, update FUN_0891312c, draw FUN_0891315c), in
+ * window 3: a row 14 pixels high for each of the body's weapon slots (FUN_089ed784),
+ * and to their right one for each option slot (FUN_089ed7ac):
+ *   - behind, at alpha 0x4D, a bs_wepguage bar 13 high for the ammunition left over the
+ *     card's (43 pixels for full; the first row is cut from (0, 0), the others stretch
+ *     its 8-pixel piece at (4, 0)), from (+1, +1); an option's uses left over its
+ *     part's, 31 pixels from (+47, +1) (FUN_0891361c / FUN_08913888);
+ *   - the bs_icon0 icon, 16 x 16 at (+2, row): the weapon's (FUN_08914174 of its
+ *     ability and category, 0x08bd5578 +0 / +0xc), cell (n - 1) % 8, (n - 1) / 8; the
+ *     readied weapon's from 0x80 lower while the 0.5 s clock is past 0.25; an empty
+ *     slot's (0x20, 0x10); nothing for a weapon whose mount broke off. Options at
+ *     (+0x30, row), 0x60 lower, an empty slot (0x30, 0x70) (FUN_08913204 / FUN_08913404);
+ *   - the ammunition (at most 999) in font style 0, right-aligned at (+0x29, row + 5),
+ *     colour 5, or 1 when it's out; an option's uses (at most 9) at +0x49, or, while
+ *     it runs, its seconds left "%d.%d" in style 1, colour 2, without the icon. */
+#define WEAPON_ABILITY_TABLE 0x003D1578u /* 0x08bd5578, 20 bytes a weapon */
+#define WEAPON_FMT_COUNT 0x003F1064u     /* 0x08bf5064 */
+#define WEAPON_FMT_TIME 0x003F1068u      /* 0x08bf5068 */
+
+static float g_weapon_clock; /* CIndicatorWeapon +0x14, 0..0.5 s */
+
+static int weapon_icon(int part)
+{
+    if (part <= 0 || part >= 60)
+        return -1;
+    int type = (int)gamedata_word(WEAPON_ABILITY_TABLE + (uint32_t)part * 20, 0);
+    int cat = (int)gamedata_word(WEAPON_ABILITY_TABLE + (uint32_t)part * 20 + 0xC, 0);
+    if ((type >= 1 && type <= 10) || (type >= 0xD && type <= 0x12))
+        return type;
+    if (type == 0xB)
+        return cat == 11 ? 0x15 : cat == 12 ? 0x14 : cat == 13 ? 0x13 : -1;
+    if (type == 0xC)
+        return cat == 14 ? 0x18 : cat == 15 ? 0x17 : cat == 16 ? 0x16 : -1;
+    return -1;
+}
+
+static void draw_weapons(const Oke *me)
+{
+    HudRect w = hud_window(WND_WEAPON);
+    Picture *bar = pic("parts/bs/bs_wepguage.gim"), *icons = pic("parts/bs/bs_icon0.gim");
+    int slots = oke_weapon_slots(me), opts = SDL_clamp(me->option_slots, 0, OKE_OPTIONS);
+    char fmt[16], s[16];
+    ed_string(WEAPON_FMT_COUNT, fmt, sizeof fmt);
+    if (strcmp(fmt, "%d"))
+        snprintf(fmt, sizeof fmt, "%%d");
+    if (bar) {
+        for (int i = 0; i < slots; i++) {
+            int max = oke_weapon_ammo_max(me, i);
+            float f = max > 0 ? (float)me->ammo[i] / (float)max : 0.0f;
+            if (f <= 0.0f || oke_weapon_lost(me, i))
+                continue;
+            int len = (int)(f * 43.0f);
+            if (i == 0)
+                picture_draw_ex(bar, w.x + 1, w.y + 1, 0, len, 13, 0, 0, len, 13, BLEND_ALPHA, 0x4DFFFFFF, 0, 0, 0, 0);
+            else
+                picture_draw_ex(bar, w.x + 1, w.y + 1 + 14 * i, 0, len, 13, 4, 0, 8, 13, BLEND_ALPHA, 0x4DFFFFFF, 0, 0,
+                                0, 0);
+        }
+        for (int i = 0; i < opts; i++) {
+            int max = oke_option_uses_max(me->option_id[i]);
+            float f = max > 0 ? (float)me->option_uses[i] / (float)max : 0.0f;
+            if (f > 0.0f)
+                picture_draw_ex(bar, w.x + 47, w.y + 1 + 14 * i, 0, (int)(f * 31.0f), 13, 4, 0, 8, 13, BLEND_ALPHA,
+                                0x4DFFFFFF, 0, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i < slots; i++) {
+        int y = w.y + 14 * i, part = me->weapon[i], icon = weapon_icon(part);
+        int u = 0x20, v = 0x10;
+        if (part > 0 && icon < 0)
+            continue; /* the game's icon lookup gives -1: nothing drawn either */
+        if (part > 0) {
+            if (oke_weapon_lost(me, i))
+                continue;
+            int ammo = SDL_min(me->ammo[i], 999);
+            snprintf(s, sizeof s, fmt, ammo);
+            hud_text_queue(s, w.x + 0x29, y + 5, 0, 1, me->ammo[i] > 0 ? 5 : 1);
+            u = (icon - 1) % 8 * 16;
+            v = (icon - 1) / 8 * 16;
+            if (i == me->readied && g_weapon_clock >= 0.25f)
+                v += 0x80;
+        }
+        if (icons)
+            picture_draw_rect(icons, w.x + 2, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+    for (int i = 0; i < opts; i++) {
+        int y = w.y + 14 * i, part = me->option_id[i];
+        int u = 0x30, v = 0x70;
+        if (part > 0) {
+            if (me->option_left[i] > 0.0f) {
+                int t = SDL_min((int)(me->option_left[i] * 10.0f), 999);
+                char tf[16];
+                ed_string(WEAPON_FMT_TIME, tf, sizeof tf);
+                if (strcmp(tf, "%d.%d"))
+                    snprintf(tf, sizeof tf, "%%d.%%d");
+                snprintf(s, sizeof s, tf, t / 10, t % 10);
+                hud_text_queue(s, w.x + 0x49, y + 5, 1, 1, 2);
+                continue;
+            }
+            snprintf(s, sizeof s, fmt, SDL_min(me->option_uses[i], 9));
+            hud_text_queue(s, w.x + 0x49, y + 5, 0, 1, me->option_uses[i] > 0 ? 5 : 1);
+            u = (part - 1) % 8 * 16;
+            v = (part - 1) / 8 * 16 + 0x60;
+        }
+        if (icons)
+            picture_draw_rect(icons, w.x + 0x30, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+}
+
+/* CIndicatorPgChipConsole (create FUN_08907d08, update FUN_08908070, draw
+ * FUN_08908244), in window 7: the last 9 chips each OKE ran (a ring per OKE,
+ * FUN_08b7f100), oldest at the top, the watched OKE's shown. At each battle update
+ * every entry of the chip history goes in (FUN_0890851c: the chip's command, its
+ * byte 0 & 0x3F, and its result). A line is 7 pixels below the last, from y + 3: the
+ * command (table 0x08c7f488) in font style 2 right-aligned at +0x42, then the result
+ * (0x08c7f560) at +0x43, except after Return (0x35); colour 0x08bf3544[result]. The
+ * window and the lines don't show for a card of state 2 or 3 whose word +0x20 is 1
+ * (FUN_08908474). */
+#define CONSOLE_COMMANDS 0x0047B488u /* 0x08c7f488 */
+#define CONSOLE_RESULTS 0x0047B560u  /* 0x08c7f560 */
+#define CONSOLE_COLORS 0x003EF544u   /* 0x08bf3544 */
+#define CONSOLE_LINES 9
+
+typedef struct ConsoleLine {
+    uint8_t command, result;
+} ConsoleLine;
+
+static struct {
+    ConsoleLine line[CONSOLE_LINES];
+    int begin, end; /* FUN_08b7f2ec / FUN_08b7f328: positions, end - begin <= 9 */
+} g_console[MAX_OKES];
+
+static void console_reset(void) { memset(g_console, 0, sizeof g_console); }
+
+static void console_update(void)
+{
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++) {
+        const PgChipHistory *h = g_b.history[i];
+        const Oke *o = &g_b.oke[i];
+        if (!h)
+            continue;
+        for (int k = 0; k < h->count; k++) {
+            const PgChipHistoryEntry *e = &h->entries[k];
+            if (e->program < 0 || e->program > 2 || e->position < 0 || e->result < 0 || e->result >= 0x14)
+                continue;
+            const PgChipProgram *p = &o->vm.prog[e->program];
+            if (!p->chips || p->width <= 0 || e->position >= p->width * p->width)
+                continue;
+            int at = g_console[i].end++ % CONSOLE_LINES;
+            if (g_console[i].end - g_console[i].begin > CONSOLE_LINES)
+                g_console[i].begin = g_console[i].end - CONSOLE_LINES;
+            g_console[i].line[at].command = (uint8_t)pgchip_type(&p->chips[e->position]);
+            g_console[i].line[at].result = (uint8_t)e->result;
+        }
+    }
+}
+
+static bool console_hidden(const Oke *me)
+{
+    int32_t flag;
+    memcpy(&flag, me->rec.header + 0x20, sizeof flag);
+    return (me->rec.header[0] == 2 || me->rec.header[0] == 3) && flag == 1;
+}
+
+static void draw_console(const Oke *me)
+{
+    if (me->index < 0 || me->index >= MAX_OKES)
+        return;
+    HudRect w = hud_window(WND_CONSOLE);
+    int y = w.y + 3;
+    for (int pos = g_console[me->index].begin; pos < g_console[me->index].end; pos++, y += 7) {
+        const ConsoleLine *l = &g_console[me->index].line[pos % CONSOLE_LINES];
+        if (l->command < 1 || l->command > 0x35)
+            continue;
+        int color = (int)gamedata_word(CONSOLE_COLORS + 4u * l->result, l->result < 2 ? 0 : 1);
+        char s[24];
+        if (l->command != PGCHIP_RETURN)
+            hud_text_queue(ed_string_at(CONSOLE_RESULTS, l->result, s, sizeof s), w.x + 0x43, y, 2, 0, color);
+        hud_text_queue(ed_string_at(CONSOLE_COMMANDS, l->command, s, sizeof s), w.x + 0x42, y, 2, 1, color);
     }
 }
 
@@ -1784,20 +2237,25 @@ static void draw_hud(void)
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
+    bool console = shown[WND_CONSOLE] && !console_hidden(me);
     for (int w = 0; w < WND_COUNT; w++)
-        if (shown[w] && w != WND_COUNTER && w != WND_CONSOLE) /* the console's lines aren't ported */
+        if (shown[w] && w != WND_COUNTER && (w != WND_CONSOLE || console))
             draw_hud_window(w);
+    g_hud_texts = 0;
     if (shown[WND_CHIPS_C3] || shown[WND_CHIPS])
         draw_chip_area(me, shown[WND_CHIPS_C3] ? WND_CHIPS_C3 : WND_CHIPS);
+    if (console)
+        draw_console(me);
+    if (shown[WND_WEAPON])
+        draw_weapons(me);
     if (shown[WND_STATUS]) {
-        /* HP and heat; energy isn't simulated, so it shows full. */
-        draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
-        draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
-        draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+        draw_status(me);
+        draw_action(me);
         draw_friends(me);
     }
     if (shown[WND_RADAR])
         draw_radar(me, radar_mode);
+    hud_text_flush(); /* FUN_08903708: the CIndicatorFont queue, after the windows */
     if (shown[WND_TIME])
         draw_time();
     if (g_battle_hints)
@@ -1965,6 +2423,12 @@ int battle_mode_update(float dt)
                  * Frame waits. */
                 chip_trail_clear();
                 battle_sim_step(&g_b, step_dt);
+                console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
+            }
+            if (steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
+                g_weapon_clock += dt;
+                if (g_weapon_clock >= 0.5f)
+                    g_weapon_clock -= 0.5f;
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};
