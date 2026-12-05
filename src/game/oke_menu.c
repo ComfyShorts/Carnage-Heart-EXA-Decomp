@@ -94,7 +94,7 @@ typedef enum { ASK_DELETE, ASK_COPY } AskKind;
 static struct {
     Mode mode;
     UiMenu top;
-    int card_cursor, card_scroll;
+    int card_cursor;
     int copy_from;
     AskKind ask_kind;
     UiAsk ask;
@@ -166,13 +166,6 @@ static const TextStyle *small(void)
 {
     static TextStyle st;
     st = text_style(0, 5, 10, 10, 0, 4, 0xFF303030, 0);
-    return &st;
-}
-
-static const TextStyle *small_color(uint32_t c)
-{
-    static TextStyle st;
-    st = text_style(0, 5, 10, 10, 0, 4, c, 0);
     return &st;
 }
 
@@ -297,6 +290,9 @@ static void open_parts(int item)
     g.mode = MODE_PARTS;
 }
 
+/* COkeCardSelectMngr's grid (oke_card.c, FUN_089eaa08). */
+static OkeCardGrid g_grid;
+
 /* ---- per-mode input ---- */
 
 static void enter_item(int id)
@@ -306,6 +302,8 @@ static void enter_item(int id)
     case ITEM_SELECT_CARD: /* FUN_089e6ba8 */
         g.mode = MODE_CARDS;
         g.card_cursor = card;
+        g_grid.count = SAVE_CARDS;
+        oke_card_grid_set(&g_grid, card);
         battle_menu_field(0x1F, 0); /* Story Mode: a lesson's script (FUN_089e76a8) */
         break;
     case ITEM_HARDWARE: /* CHardDesignFlow */
@@ -403,35 +401,39 @@ static void update_top(void)
     }
 }
 
-#define CARD_ROWS 9
-
-static void card_line(int card, char *out, size_t n)
-{
-    if (!savedata_card_used(card)) {
-        snprintf(out, n, "%02d  -", card + 1);
-        return;
-    }
-    char name[32];
-    savedata_card_name(card, name, sizeof name);
-    snprintf(out, n, "%02d  %s", card + 1, name[0] ? name : nz(oke_body_name(hw_get(savedata_card(card), HW_BODY))));
-}
-
 static void move_card_cursor(void)
 {
-    int old_cursor = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.card_cursor = g.card_cursor > 0 ? g.card_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_CARDS - 1 : 0;
+    g_grid.count = SAVE_CARDS;
+    if (oke_card_grid_move(&g_grid))
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.card_cursor = g.card_cursor < SAVE_CARDS - 1 ? g.card_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.card_cursor;
-        g.message = NULL;
-    }
-    if (g.card_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    if (g.card_cursor < g.card_scroll)
-        g.card_scroll = g.card_cursor;
-    if (g.card_cursor >= g.card_scroll + CARD_ROWS)
-        g.card_scroll = g.card_cursor - CARD_ROWS + 1;
+    g.card_cursor = g_grid.cursor;
+}
+
+/* COkeCardSelectMngr's messages (FUN_088af824, the table at 0x08c7a6b0). */
+static const char *card_msg(int id)
+{
+    uint32_t p = gamedata_word(0x004766B0u + 4u * (uint32_t)id, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : NULL;
+}
+
+/* The key guide (+0x308 at (1, 0xCE) on part 0xE0): in the grid (FUN_089ea1e4) 0x23
+ * "Delete / Copy" on a used card, nothing (0x22) on an empty one; copying
+ * (FUN_089e7fc8) 0x26 "Paste", nothing on an installed card. */
+static void draw_card_guide(void)
+{
+    const OkeDataBase *card = savedata_card(g.card_cursor);
+    int state = card ? (int)card->header[0] : 0, id;
+    if (g.mode == MODE_COPY)
+        id = state == 2 || state == 3 ? 0x22 : 0x26;
+    else
+        id = state ? 0x23 : 0x22;
+    const char *s = card_msg(id);
+    if (!s || !*s)
+        return;
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
 }
 
 /* Select OKE Card: circle makes the card current (an installed one can't be,
@@ -458,7 +460,7 @@ static void update_cards(void)
     } else if (pad_pressed(PSP_CTRL_TRIANGLE) && savedata_card_used(c)) {
         g.copy_from = c;
         g.mode = MODE_COPY;
-        g.message = dstr(0x65);
+        g.message = NULL;
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MODE_TOP;
@@ -469,8 +471,6 @@ static void update_cards(void)
 static void update_copy(void)
 {
     move_card_cursor();
-    if (g.message == NULL)
-        g.message = dstr(0x65);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         if (g.card_cursor == g.copy_from || installed(g.card_cursor)) {
@@ -857,11 +857,7 @@ static void label_value(const char *label, const char *value, int x, int y, int 
 #define CARD_Y 0x6C
 static void draw_card(int number)
 {
-    oke_card_draw(number, CARD_X, CARD_Y, false);
-    char n[16];
-    snprintf(n, sizeof n, "%02d", (number + 1) % 100);
-    TextStyle ts = text_style(0, 5, 10, 10, 0, 2, 0xFFFFFFFF, 0);
-    ui_text(n, &ts, CARD_X + 3, CARD_Y + 3, 1.0f);
+    oke_card_draw_numbered(number, CARD_X, CARD_Y, false);
 }
 
 static void draw_cursor(int x, int y, int w, int h)
@@ -879,25 +875,6 @@ static void draw_privacy(void)
     for (int i = 0; i < 2; i++)
         ui_text(nz(dstr(0x61 + i)), dark(), x + 0xC, y + 6 + i * 0xC, 1.0f);
     draw_cursor(x + 8, y + 6 + g.privacy * 0xC, 0x58, 0xC);
-}
-
-static void draw_card_list(int x, int y, int w)
-{
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, CARD_ROWS * 18 + 30, 8, 1.0f);
-    ui_text(nz(dstr(0x18)), dark(), x + 10, y + 6, 1.0f);
-    for (int r = 0; r < CARD_ROWS && g.card_scroll + r < SAVE_CARDS; r++) {
-        int i = g.card_scroll + r, ry = y + 24 + r * 18;
-        if (i == g.card_cursor)
-            draw_cursor(x + 4, ry - 3, w - 8, 18);
-        char text[64];
-        card_line(i, text, sizeof text);
-        const TextStyle *st = dark();
-        if (g.mode == MODE_COPY && i == g.copy_from)
-            st = small_color(0xFF0070C0);
-        else if (i == current())
-            st = small_color(0xFF206020);
-        ui_text(text, st, x + 12, ry, 1.0f);
-    }
 }
 
 /* The slider (FUN_08adf624): its title, the gauge (op_svf_l's left end and body,
@@ -1498,8 +1475,9 @@ static const char *help_text(void)
         return g.message;
     switch (g.mode) {
     case MODE_TOP: return dstr(g.top.item[g.top.cursor].help);
-    case MODE_CARDS: return dstr(0x23);
-    case MODE_COPY: return dstr(0x65);
+    case MODE_CARDS:
+    case MODE_ASK: return card_msg(0x1D);  /* FUN_089ea1e4 */
+    case MODE_COPY: return card_msg(0x1E); /* FUN_089e7fc8 */
     case MODE_HARDWARE: return g.hw_count ? hw_item_help(g.hw_items[g.hw_cursor]) : NULL;
     case MODE_PARTS:
         return g.part_count ? part_help(g.hw_items[g.hw_cursor], g.parts[g.part_cursor]) : NULL;
@@ -1569,9 +1547,9 @@ void oke_menu_draw(void)
         ui_fill(0, 0, 480, 272, 0xFF404040);
     /* The design viewer's OKE beside the menus (oke_view.c); Software Setup and Emblems
      * cover it, Notes' panel lets it show through. */
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM) {
-        oke_view_draw(savedata_card(g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK ? g.card_cursor
-                                                                                                    : current()));
+    bool cards = g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK;
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
+        oke_view_draw(savedata_card(current()));
         sceGuEnable(GU_BLEND);
     }
     /* the title bands (draw_title); OKE Configuration uses colour 2 in lessons too */
@@ -1585,8 +1563,8 @@ void oke_menu_draw(void)
     case MODE_CARDS:
     case MODE_COPY:
     case MODE_ASK:
-        draw_card_list(4, 22, 196);
-        draw_card(g.card_cursor);
+        oke_card_grid_draw(&g_grid, NULL);
+        draw_card_guide();
         if (g.mode == MODE_ASK)
             ui_ask_draw(&g.ask);
         break;
