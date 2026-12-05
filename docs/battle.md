@@ -1192,8 +1192,9 @@ In short:
   each battle update. In Slow and Frame, the white squares stay on the chips that ran.
 
 **Not ported:**
-- The replay camera: the port has no replays. (The camera modes are ported now, see
-  "Battle camera modes".)
+- The replay camera (the Replay Camera row): replays play now (see "Replays") but the
+  camera editor isn't ported yet, so the row stays greyed. (The camera modes are ported,
+  see "Battle camera modes".)
 - The OKE notes window: the row is shown greyed.
 - Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
   table above).
@@ -1204,6 +1205,65 @@ In short:
 **Checked:** cloud screenshots of the menu (15 rows on the test save), PAUSE, and a
 Slow and a Fast run (the timer at 296.4 s after Slow, against the battle over in Fast).
 **Windows:** the owner confirmed the pause, the menu, the speeds and End Battle (2026-11-29).
+
+## Replays
+
+How the game does it (`CReplayCenter`, the battle scene's `+0xd4c80`):
+
+- **It records inputs, not pictures.** Each of the six OKEs has a `CReplayController`
+  (constructor `FUN_08b0e48c`), a pad controller over a 36000-byte buffer: 9000
+  run-length entries of 4 bytes (the buttons packed in 12 bits, stick x, stick y and a
+  6-bit repeat count; record `FUN_08b0e5ac`, play `FUN_08b0e538` / `FUN_08b0e69c`, seek
+  `FUN_08b0e50c`). 9000 is 300 s at 30 updates a second.
+- `CBattleScene::ControllerSet` gives a manual OKE the real pad wrapped in the recorder
+  (`FUN_08b0ecfc` records every update), or in a replay (`CBattleParam +0x6c8`,
+  `FUN_0887e454`) a controller fed from the record. Program-driven OKEs run their chips
+  again from the same seed (`CBattleParam`, a new one before each battle, `FUN_0887e46c`).
+- Once a second it also keeps each OKE's HP x 10, lock-on target, position x 32 and
+  facing x 1024 (`SOkeSecondData`, 12 bytes, 300 of them: `FUN_08a5753c`,
+  `FUN_08a5780c`, `FUN_08a5799c`, kept each second by `FUN_08a57b04`). The Replay
+  Camera editor's timeline and field view use them. `+0x3a0e0` holds the replay
+  camera's keys (`SReplayCameraData`).
+- **The Replay Menu** (`CBattleSceneMngr +0x70`, a `CTopMenuWnd` made in the scene
+  manager's set-up on parts 0xC / 0xD / 0x85): state 2 (the screen after the battle)
+  shows the key guide 0xD3 ("Triangle Replay Menu"); triangle opens state 3
+  (`FUN_0887d318`): the title 0xDD in colour 4, the menu under it, help 0xE1 + item.
+  Its update (`FUN_0887dd8c`): cross closes it (back to state 2), circle on Start
+  Replay goes to state 0xB (the replay, with a fade), Save Replay Data to state 4 (the
+  file window `CReplayFileWnd`, `+0x270`), Replay Camera to state 5 (the editor
+  `CReplayCameraEditWnd`, `+0x268`). With unsaved camera changes it asks first
+  (state 9, "The changes to the Replay Data are not saved.").
+- The menu is left out (`+0x288` = 1) when the scene's menu limit word 0 is 0 or a
+  Battle Mode block word (`+0x8a410 + 0x45d74`) is 1; what those two are isn't traced.
+
+The port (`src/game/replay.c`, `battle.c`):
+
+- Every battle is recorded: a copy of the setup (`battle_menu_setup()`), each OKE's
+  record as the battle loaded it, the seed, and for **every battle step** its length
+  and the pad as the manual chips read it (12 bytes a step). The port keeps the step
+  length because its battle runs one step per drawn frame at Normal speed (the game's
+  updates are a fixed 1/30 s). Only battles that reach the result screen are kept.
+- After the battle, on the result screen, triangle opens the Replay Menu. Start
+  Replay runs the battle again from the record, at the Battle Speed setting; START,
+  SELECT, the camera modes and the OKE switch work as in a battle, and the battle
+  menu's End Battle stops the replay. At its end (or when stopped) the result screen
+  comes back with the Replay Menu.
+- Save Replay Data and Replay Camera are shown greyed (later PRs).
+- **Port-only limits:** the port's battle isn't the game's yet (see "The audit"), so a
+  record only gives the same battle on the same port build. Each record keeps the
+  build's name and the log warns when they differ. The log's last replay line says
+  whether the replay ended exactly as the battle did (`[replay] ended after N of N
+  steps ...: the same as the battle`).
+- The `+0x288` rule isn't followed: the menu is always there after a recorded battle
+  (Battle Mode and Story Mode).
+- Guesses to check against PPSSPP: the key guide's place (bottom left, at (4, 0xFD -
+  21)) and the menu's place (centred, under the title band).
+
+**Checked:** `ctest -R battle_replay` (`chexa-battle-test --replay`): six arena team
+battles recorded with uneven step lengths and a changing pad, then run again from the
+record: every step's digest and the results are the same. Cloud run of Story mission
+39 (a real 10.5 s battle, then Start Replay): `[replay] ended after 628 of 628 steps,
+10.5 s, result 1: the same as the battle`. **Windows:** not tested.
 
 ## Battle camera modes
 
@@ -1274,7 +1334,7 @@ filled 54 % of the width in the port, 41 % in PPSSPP). Port:
   until 2026-12-05, which made every map look zoomed out next to PPSSPP.
 - The game scales its button steps by dt × 30 in place each update, which only holds at
   its 30 updates a second; the port scales a copy, the same at 30 a second.
-- The replay camera isn't ported (no replays).
+- The replay camera isn't ported (replays play with the ordinary camera modes; see "Replays").
 
 **Checked:** `chexa-battle-camera-test` (36 checks, no disc). Cloud screenshots of Story
 mission 39: the countdown overview, Active cuts (overview, behind, fly-by, orbit),

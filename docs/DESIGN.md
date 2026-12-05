@@ -121,6 +121,10 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   the HUD and the camera.
 - Manual control: the lesson OKE reads the pad through its Button Input chips; see
   "Manual" in [battle.md](battle.md).
+- Replays (`replay.c`): every battle is recorded as its setup, the seed and each
+  step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
+  game also re-runs the battle instead of storing pictures). See "Replays" in
+  [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
 damage as stand-ins; later commits ported them, so that comment may be out of date.
