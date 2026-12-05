@@ -1874,6 +1874,55 @@ static void draw_arrow(const PgChipCommand *c, int dir, bool branch, float x, fl
     draw_sprite(arrow_pic(), s, x + dx, y + dy, 0xFFFFFFFF);
 }
 
+/* CAreaWnd's floor (FUN_08a2c7d4): sd_soct0-3 (CSoftPicture 0x15-0x18) tiled on the
+ * cells' 0x50 pitch: soct0 (0x40 x 0x40) on every cell from -1 to the width, soct1
+ * (0x10 wide) in the column gaps, soct2 (0x10 high) in the row gaps, soct3 where the
+ * gaps cross; the gaps start at the window + 0x1D. Clipped to the window. */
+static void draw_floor(int program, int ox, int oy, int w, int n)
+{
+    int x0 = ox + 0x1D, y0 = oy + 0x1D;
+    sceGuScissor(SDL_max(sx(ox), 0), SDL_max(sy(oy), 0), SDL_min(sx(ox) + sl(w), 480) - SDL_max(sx(ox), 0),
+                 SDL_min(sy(oy) + sl(w), 272) - SDL_max(sy(oy), 0));
+    for (int j = -1; j <= n; j++)
+        for (int k = -1; k <= n; k++) {
+            int cx = x0 + GAP + PITCH * k, cy = y0 + GAP + PITCH * j, gx = x0 + PITCH * k, gy = y0 + PITCH * j;
+            draw_sprite(soft_pic(SD(0x15)), (Sprite){0, 0, CELL, CELL}, cx, cy, 0xFFFFFFFF);
+            if (k >= 0)
+                draw_sprite(soft_pic(SD(0x16)), (Sprite){0, 0, GAP, CELL}, gx, cy, 0xFFFFFFFF);
+            if (j >= 0)
+                draw_sprite(soft_pic(SD(0x17)), (Sprite){0, 0, CELL, GAP}, cx, gy, 0xFFFFFFFF);
+            if (j >= 0 && k >= 0)
+                draw_sprite(soft_pic(SD(0x18)), (Sprite){0, 0, GAP, GAP}, gx, gy, 0xFFFFFFFF);
+        }
+    sceGuScissor(0, 0, 480, 272);
+    (void)program;
+}
+
+/* CAreaWnd's frame (FUN_08a2cddc), drawn over the floor and chips: sd_wind1
+ * (CSoftPicture 0x21, W x H) cut 0x25 from the top and left and 0x2B from the right and
+ * bottom; the corners, then the edges' middles (W - 0x50 wide, H - 0x50 high) repeated
+ * from the corner on while they start before the far corner. */
+static void draw_frame(int ox, int oy, int w, int h)
+{
+    Picture *p = soft_pic(SD(0x21));
+    if (!p)
+        return;
+    int W = picture_width(p), H = picture_height(p), ew = W - 0x50, eh = H - 0x50;
+    int rx = ox + w - 0x2B, by = oy + h - 0x2B;
+    draw_sprite(p, (Sprite){0, 0, 0x25, 0x25}, ox, oy, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){W - 0x2B, 0, 0x2B, 0x25}, rx, oy, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){0, H - 0x2B, 0x25, 0x2B}, ox, by, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){W - 0x2B, H - 0x2B, 0x2B, 0x2B}, rx, by, 0xFFFFFFFF);
+    for (int x = ox + 0x25; ew > 0 && x < rx; x += ew) {
+        draw_sprite(p, (Sprite){0x25, 0, ew, 0x25}, x, oy, 0xFFFFFFFF);
+        draw_sprite(p, (Sprite){0x25, H - 0x2B, ew, 0x2B}, x, by, 0xFFFFFFFF);
+    }
+    for (int y = oy + 0x25; eh > 0 && y < by; y += eh) {
+        draw_sprite(p, (Sprite){0, 0x25, 0x25, eh}, ox, y, 0xFFFFFFFF);
+        draw_sprite(p, (Sprite){W - 0x2B, 0x25, 0x2B, eh}, rx, y, 0xFFFFFFFF);
+    }
+}
+
 static void draw_area(int program)
 {
     PgChipArea a = pgchip_area(&g.sw, program);
@@ -1882,17 +1931,15 @@ static void draw_area(int program)
     int ox, oy;
     area_px_origin(program, &ox, &oy);
     int w = area_px(program);
-    /* the area's panel (a plain one; CAreaWnd's own frame isn't ported) */
-    ui_fill(sx(ox + 8), sy(oy + 8), sl(w - 16), sl(w - 16), 0x50303030);
+    draw_floor(program, ox, oy, w, a.width);
+    /* the chips (FUN_08a2b3d8: only cells holding a chip, FUN_089fcdf8; an empty cell
+     * shows the floor) */
     for (int y = 0; y < a.width; y++)
         for (int x = 0; x < a.width; x++) {
             int px, py;
             cell_px(program, x, y, &px, &py);
             const PgChipCommand *c = pgchip_at(&a, x, y);
-            if (!pgchip_valid_type(pgchip_type(c))) {
-                ui_fill(sx(px + 4), sy(py + 4), sl(CELL - 8), sl(CELL - 8), 0x28000000);
-                draw_sprite(soft_pic(PIC_CHIP), tile_rec(T_TILE_BLANK), px, py, 0xFFFFFFFF);
-            } else
+            if (pgchip_valid_type(pgchip_type(c)))
                 draw_tile(c, px, py);
         }
     /* the arrows over the chips */
@@ -1907,6 +1954,7 @@ static void draw_area(int program)
             draw_arrow(c, pgchip_exit_dir(c), false, px, py, faded);
             draw_arrow(c, pgchip_branch_dir(c), true, px, py, faded);
         }
+    draw_frame(ox, oy, w, w);
     /* START over the start column (sd_start, CSoftPicture 0x15) */
     int px, py;
     cell_px(program, *a.start, 0, &px, &py);

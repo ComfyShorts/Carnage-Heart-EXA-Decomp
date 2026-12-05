@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Edit Chips grid frame and floor
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip grid now has the game's rounded metal frame (with the notches
+  along the top) and its patterned floor. Empty cells show the floor instead of grey boxes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: `CAreaWnd`'s floor (`FUN_08a2c7d4`, pictures `sd_soct0`-`3`, sizes 0x40 / 0x10
+    from `FUN_08a0bd64`..`7c`) and frame (`FUN_08a2cddc`, `sd_wind1`), and that empty
+    cells draw no tile (`FUN_08a2b3d8`).
+  - Guess: the floor is clipped to the area's window (PPSSPP shows no floor outside it).
+  - Checked: cloud shot against the owner's PPSSPP shot (frame place and look match).
+  - Not tested: real Windows; the zoomed-out levels (the port's zoom) were not looked at
+    closely.
+- **How to test:** Software Setup > Edit Chips: a rounded frame round the grid, START in
+  a notch at the top, empty cells patterned rather than grey.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the floor pictures are partly see-through, so the menu background's
+  thin light lines show through in places; whether PPSSPP shows the same isn't checked.
+
 ## 2026-12-05: Edit Chips button guide
 
 - **Date:** 2026-12-05
