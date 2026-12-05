@@ -19,4 +19,8 @@ int shop_menu_update(float dt);
 /* The whole screen, background and help window included. */
 void shop_menu_draw(void);
 
+/* The OKE Weight the Shop's specs window shows for `body`: the body's weight plus its
+ * full energy's, read from a blank card with only the body (FUN_088dceec), for tests. */
+int shop_menu_body_weight(int body);
+
 #endif

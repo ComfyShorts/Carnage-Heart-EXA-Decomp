@@ -2,6 +2,46 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Shop screens matched to PPSSPP
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-66qhjt` (not merged)
+- **What changed:**
+  - Shop top menu and lists: the top-right window is now the game's Victory Points
+    window ("Victory Points" and the points with a P), the same one as the Battle
+    screen's.
+  - Item lists: the game's window size (0xE0 x 0x8D) and frame borders, a dark cursor
+    bar with white text, prices as the game's number pictures with the P unit (blue,
+    white under the cursor), the game's scroll bar beside the list. Items the player
+    can't afford are no longer greyed (the game doesn't).
+  - Parts (Body .. Option): the spinning part window at the top right (a body as a
+    close-up in its default greys) and the full-width specs strip along the bottom
+    (OKE Type, Durability, OKE Weight, Payload, ... with units), the same windows as
+    OKE Configuration's parts lists. The port's own text panel is gone.
+  - Body weight: the specs strip shows the body plus its full energy (Hades 11960 kg),
+    as the game; the port showed the body alone (11400).
+  - Other (maps): the map's picture in its own framed window, without the name.
+- **Why:** the owner's port/PPSSPP screenshot pairs of the Shop, Body and Other screens.
+- **Real or guess or not tested:**
+  - window places, sizes, parts, text colours, number pictures, viewer mode 5, specs
+    modes, map window and picture table: real (CShopMngr's Initialize `FUN_08a73798`,
+    `FUN_08a74510`, `FUN_08a7604c`, `FUN_0882f79c` / `FUN_0882fa04`, arguments read in the
+    machine code where the export dropped them).
+  - the list names at +0xB: guess from PPSSPP (the code reads +0x1E from a getter not
+    pinned down).
+  - Hades 11960 kg: real (matches PPSSPP; `oke_parts` test).
+  - cloud screenshots of the top menu, Body, Other and Weapon lists compared by eye
+    with the owner's PPSSPP shots. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Shop: the Victory Points window at the top right; Body shows Hades / Nidhogg with
+  4000P / 3000P, the turning body at the right and the stats strip (OKE Weight 11960kg);
+  Other shows the map list with 200P prices and the map picture in a frame.
+  `ctest -R oke_parts` (needs the disc).
+- **Docs updated:** `docs/screens.md` (Shop: Categories, Item list, Item info).
+- **Known gaps:** the list's and cursor's slides, the windows' slide in, the body view
+  hiding while scrolling; the top menu's selected button looks ~5 px shorter than
+  PPSSPP's (shared menu code, not changed).
+
 ## 2026-12-05: Built maps' pieces: buildings, tanks and crates
 
 - **Date:** 2026-12-05
