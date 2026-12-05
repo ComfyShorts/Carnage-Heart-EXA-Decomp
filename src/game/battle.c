@@ -4,6 +4,10 @@
 #include "battle_menu.h"
 #include "battle_pause.h"
 #include "battle_camera.h"
+#include "replay.h"
+#include "key_guide.h"
+#include "menu_title.h"
+#include "ui.h"
 #include "savedata.h"
 
 #include <math.h>
@@ -62,6 +66,8 @@ static bool load_record(const char *path, OkeDataBase *out)
 }
 
 static Battle g_b;
+static const BattleSetup *battle_setup(void);
+static void replay_menu_draw(void);
 
 /* The 3D scene: the field and a body per OKE (see docs/battle.md). */
 #define OKE_HW_BODY 0x240   /* s32 in the hardware block: body type (COkeFile id) */
@@ -127,7 +133,7 @@ const char *battle_sky_path(int map)
 
 static void scene_load(void)
 {
-    int map = battle_menu_setup()->map;
+    int map = battle_setup()->map;
     if (!g_scene.land || g_scene.map != map) {
         terrain_free(g_scene.land);
         gmo_free(g_scene.sky);
@@ -183,7 +189,8 @@ static void scene_load(void)
              * the paint's marked palette entries, and its emblem (hardware +0, palette
              * +0x200, slots +0x254) goes on the body, as the design viewer does
              * (oke_view.c). Without this every OKE showed the paint files' placeholder
-             * red. The specular colour (+0x250) isn't ported. */
+             * red. The polish level (+0x250) sets the painted materials' specular, as
+             * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
                 okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
                                           (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
@@ -191,6 +198,8 @@ static void scene_load(void)
                 memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
                 okemodel_set_emblem(g_scene.body[i], rec->hardware, emblem_pal,
                                     (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
+                okemodel_set_polish(g_scene.body[i], hw_word(rec, 0x250));
+                SDL_Log("[battle] OKE %d: polish level %d", i, hw_word(rec, 0x250) + 1);
             }
         }
     }
@@ -214,7 +223,19 @@ static struct {
     bool direct;      /* --mission: straight into one battle */
     BattleSpeedClock speed_clock;
     int stick_latch;  /* Manual camera's OKE switch by the stick (+0xd4ba8) */
+    /* Replays (replay.h): the record being played (NULL: a real battle, which is
+     * recorded), the next step to run, and the playback clock's time not yet used. */
+    const Replay *play;
+    int play_at;
+    float play_acc;
+    /* The Replay Menu on the result screen (CBattleSceneMngr state 3, FUN_0887d318). */
+    bool replay_menu;
+    bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
+    UiMenu rmenu;
 } g;
+
+/* The battle's setup: the replay's while one plays. */
+static const BattleSetup *battle_setup(void) { return g.play ? &g.play->setup : battle_menu_setup(); }
 
 /* CBattleScene +0xd4b70 (set in FUN_08868e24, run down in FUN_08864c64): the fight
  * starts 1.2 s after the battle screen opens (FUN_0885fc94). */
@@ -247,22 +268,36 @@ static void chip_trail_attach(void);
 static bool start_battle(void)
 {
     uint64_t perf_t0 = PERF_BEGIN();
-    const BattleSetup *set = battle_menu_setup();
+    const BattleSetup *set = battle_setup();
     memset(&g_b, 0, sizeof g_b);
-    for (int side = 0; side < 2; side++)
-        for (int m = 0; m < set->count[side] && m < SETUP_TEAM_MAX; m++) {
-            const BattleOke *bo = &set->oke[side][m];
-            Oke *o = &g_b.oke[g_b.count];
-            const OkeDataBase *card = savedata_card(bo->card);
-            if (card) /* a saved OKE card */
-                o->rec = *card;
-            else if (!open_pack() || !load_record(bo->path, &o->rec))
-                return false;
-            o->side = side;
-            o->member = m;
-            o->spot = bo->spot;
-            g.label[g_b.count++] = bo->label;
+    g.play_at = 0;
+    g.play_acc = 0.0f;
+    if (g.play) { /* the records as the recorded battle loaded them */
+        for (int i = 0; i < g.play->count && i < MAX_OKES; i++) {
+            Oke *o = &g_b.oke[i];
+            o->rec = g.play->rec[i];
+            o->side = g.play->side[i];
+            o->member = g.play->member[i];
+            o->spot = g.play->spot[i];
+            g.label[i] = set->oke[o->side][o->member].label;
         }
+        g_b.count = g.play->count;
+    } else {
+        for (int side = 0; side < 2; side++)
+            for (int m = 0; m < set->count[side] && m < SETUP_TEAM_MAX; m++) {
+                const BattleOke *bo = &set->oke[side][m];
+                Oke *o = &g_b.oke[g_b.count];
+                const OkeDataBase *card = savedata_card(bo->card);
+                if (card) /* a saved OKE card */
+                    o->rec = *card;
+                else if (!open_pack() || !load_record(bo->path, &o->rec))
+                    return false;
+                o->side = side;
+                o->member = m;
+                o->spot = bo->spot;
+                g.label[g_b.count++] = bo->label;
+            }
+    }
     if (battle_team_count(0) == 0 || battle_team_count(1) == 0)
         return false;
     g_b.time_limit = set->time_limit;
@@ -273,8 +308,16 @@ static bool start_battle(void)
     uint32_t seed = 0x12345678u;
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
         seed = seed * 31u + (uint8_t)*c;
+    seed ^= (uint32_t)set->map;
+    if (g.play)
+        seed = g.play->seed;
     g_b.sound = battle_sound;
-    battle_sim_start(&g_b, seed ^ (uint32_t)set->map);
+    battle_sim_start(&g_b, seed);
+    if (g.play)
+        SDL_Log("[replay] playing %d steps (%.1f s)%s", g.play->steps, g.play->end_time,
+                replay_build_matches(g.play) ? "" : "; made by another port build, it may play out differently");
+    else
+        replay_record_begin(set, &g_b, seed);
     /* the battle bank (FUN_08b26998(.., 1, "sound/se/seset_01bat.phd", ".pbd")) */
     sound_bank_open(SE_BANK_BATTLE);
     /* FUN_088754d8: a battle that names its own track plays it (FUN_08b34e88);
@@ -644,6 +687,45 @@ static void draw_scenery(void)
     }
 }
 
+/* The stage's lights on the OKEs. CBattleScene's set-up (FUN_0886936c) makes the
+ * parameter file's lights (directional, diffuse and specular: CLight FUN_08b17cf4,
+ * diffuse from the file by FUN_08b17ccc, ambient left black and specular white, the
+ * direction copied as the position) and the scene's draw (FUN_08b214d4) sets the
+ * stage's ambient as the GE's global ambient (FUN_08b17bb8). Each OKE's draw
+ * (FUN_08a6a074) turns its lights on around the model (CEntryLightUser::PushLight
+ * FUN_08b180c0 / PopLight FUN_08b181b0). The OKE materials are white in ambient and
+ * diffuse, so the stage's light shades the paint; the polish (specular) adds the
+ * shine. */
+static void oke_lights_on(void)
+{
+    const TerrainLights *lt = terrain_lights(g_scene.land);
+    if (!lt)
+        return;
+    sceGuEnable(GU_LIGHTING);
+    sceGuAmbient(lt->ambient);
+    sceGuColorMaterial(0);
+    for (int l = 0; l < 2; l++) {
+        if (!lt->on[l]) {
+            sceGuDisable(GU_LIGHT0 + l);
+            continue;
+        }
+        ScePspFVector3 dir = {lt->dir[l][0], lt->dir[l][1], lt->dir[l][2]};
+        sceGuEnable(GU_LIGHT0 + l);
+        sceGuLight(l, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &dir);
+        sceGuLightColor(l, GU_AMBIENT, 0xFF000000u);
+        sceGuLightColor(l, GU_DIFFUSE, lt->diffuse[l]);
+        sceGuLightColor(l, GU_SPECULAR, 0xFFFFFFFFu);
+    }
+}
+
+static void oke_lights_off(void)
+{
+    sceGuDisable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHT1);
+    sceGuDisable(GU_LIGHTING);
+    sceGuLightMode(0);
+}
+
 static void draw_scene3d(void)
 {
     sceGuViewport(2048, 2048, 480, 272);
@@ -700,8 +782,10 @@ static void draw_scene3d(void)
         }
     terrain_draw(g_scene.land);
     draw_scenery();
+    oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
+    oke_lights_off();
     draw_shots3d();
     draw_fx3d();
     sceGuDisable(GU_FOG);
@@ -2374,8 +2458,10 @@ static void draw_battle(void)
                                          "parts/bs/rs_drow0.gim"};
         Picture *p = pic(k_names[g_b.result]);
         picture_draw(p, 240 - picture_width(p) / 2, 112, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-        if (g.t > 1.0f)
+        if (g.t > 1.0f && !g.replay_menu)
             text_centered("O continue", 240, 236, 0xFFFFFFFF);
+        if (!g.direct)
+            replay_menu_draw();
     }
 }
 
@@ -2434,6 +2520,137 @@ void battle_mode_start_mission(int rec)
 }
 void battle_mode_start_story(void) { mode_start(true, true); }
 
+/* ---- replays ---- */
+
+/* The replay has ended or was stopped: back to the result screen of the battle it
+ * replayed, where the Replay Menu is again. */
+static void replay_finish(void)
+{
+    g_b.result = g.play->result;
+    g.play = NULL;
+    enter(SCR_RESULT);
+}
+
+/* One update of a replay (Start Replay, FUN_0887dd8c item 0 -> state 0xB): the
+ * recorded steps the clock has reached, each with its own length and the pad it was
+ * recorded with (CReplayController), at the Battle Speed setting as in a battle. */
+static void replay_play(float dt)
+{
+    const Replay *r = g.play;
+    int speed = savedata_display_setting(BMENU_SPEED);
+    float unused;
+    int budget = 1 << 30;
+    if (speed == BSPEED_FAST)
+        budget = 30;
+    else if (speed == BSPEED_SLOW || speed == BSPEED_FRAME)
+        budget = battle_speed_steps(speed, dt, &g.speed_clock, &unused);
+    else
+        g.play_acc += dt;
+    uint64_t t0 = SDL_GetTicksNS();
+    int ran = 0;
+    while (g.play_at < r->steps && g_b.result < 0 && ran < budget) {
+        const ReplayStep *st = &r->step[g.play_at];
+        if (speed != BSPEED_FAST && speed != BSPEED_SLOW && speed != BSPEED_FRAME) {
+            if (g.play_acc + 1e-6f < st->dt)
+                break;
+            g.play_acc -= st->dt;
+        } else if (ran > 0 && SDL_GetTicksNS() - t0 > 12000000u) {
+            break;
+        }
+        g_b.pad_buttons = st->buttons;
+        g_b.pad_lx = st->lx;
+        g_b.pad_ly = st->ly;
+        chip_trail_clear();
+        battle_sim_step(&g_b, st->dt);
+        console_update();
+        g.play_at++;
+        ran++;
+    }
+    if (ran > 0) {
+        g_weapon_clock += dt;
+        if (g_weapon_clock >= 0.5f)
+            g_weapon_clock -= 0.5f;
+    }
+    if (g_b.result >= 0 || g.play_at >= r->steps) {
+        uint32_t h = replay_hash(&g_b);
+        /* (a --battle-result battle ends by fiat, so only the steps and the digest count) */
+        bool same = g.play_at == r->steps && h == r->end_hash;
+        SDL_Log("[replay] ended after %d of %d steps, %.1f s, result %d: %s", g.play_at, r->steps, g_b.time,
+                g_b.result, same ? "the same as the battle" : "NOT the same as the battle (out of step)");
+        replay_finish();
+    }
+}
+
+/* The Replay Menu (CBattleSceneMngr +0x70, a CTopMenuWnd made in FUN_0887be60 on
+ * parts 0xC / 0xD / 0x85 with the design strings 0xDE-0xE0, opened by state 3
+ * FUN_0887d318 under the title 0xDD in colour 4, help 0xE1 + item). Triangle on the
+ * result screen opens it (state 2's update) when the battle was recorded. */
+enum { RITEM_START, RITEM_SAVE, RITEM_CAMERA };
+
+static void replay_menu_open(void)
+{
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
+    Picture *btn = ui_part(0xC);
+    int w = btn ? picture_width(btn) : 0xB0;
+    ui_menu_init(&g.rmenu, 240 - w / 2, 0x18 + 2, btn ? picture_height(btn) - 5 : 19, 8, st);
+    for (int i = 0; i < 3; i++) {
+        UiMenuItem *it = ui_menu_add(&g.rmenu, design_string(0xDE + i, 1), i, 0xE1 + i, 0xC, 0xD);
+        /* Save Replay Data and Replay Camera come in later PRs */
+        if (it && i != RITEM_START)
+            it->disabled = true;
+    }
+    ui_menu_open(&g.rmenu);
+    g.replay_menu = true;
+    g.titles_used = true;
+}
+
+/* FUN_0887dd8c: cross closes (state 2), circle runs the item. */
+static void replay_menu_update(float dt)
+{
+    ui_menu_update(&g.rmenu, dt);
+    ui_menu_input(&g.rmenu);
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        ui_menu_close(&g.rmenu);
+        g.replay_menu = false;
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE))
+        return;
+    int id = ui_menu_id(&g.rmenu);
+    if (id != RITEM_START) {
+        sound_se(SE_ERROR, 1.0f);
+        SDL_Log("[replay] \"%s\" isn't ported yet", design_string(0xDE + id, 1));
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    g.replay_menu = false;
+    menu_title_reset();
+    g.titles_used = false;
+    g.play = replay_last();
+    if (g.play && start_battle()) {
+        enter(SCR_BATTLE);
+    } else {
+        g.play = NULL;
+        SDL_Log("[replay] couldn't start the replay");
+    }
+}
+
+static void replay_menu_draw(void)
+{
+    MenuTitle t = {design_string(0xDD, 1), 4};
+    if (g.titles_used) /* the band slides in and out with the menu */
+        menu_title_draw(&t, g.replay_menu ? 1 : 0);
+    if (g.replay_menu) {
+        ui_menu_draw(&g.rmenu);
+        const UiMenuItem *it = &g.rmenu.item[g.rmenu.cursor];
+        ui_help_draw(design_string(it->help, 1));
+    } else if (g.t > 1.0f && replay_last()) { /* state 2's key guide, 0xD3 */
+        TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+        key_guide_draw(design_string(0xD3, 1), ui_part(0xE0), &st, 4, 0xFD - 21, 1.0f);
+    }
+}
+
 int battle_mode_update(float dt)
 {
     if (g.exit_request) {
@@ -2470,6 +2687,11 @@ int battle_mode_update(float dt)
                 g.exit_request = true;
             break;
         }
+        if (action == BPAUSE_END && g.play) { /* a replay stops: back to the result */
+            SDL_Log("[replay] stopped from the battle menu");
+            replay_finish();
+            break;
+        }
         if (action == BPAUSE_END) { /* "End battle?" / "Quit battle?" yes (FUN_0885f96c) */
             SDL_Log("[battle] ended from the battle menu");
             sound_bank_close(SE_BANK_BATTLE);
@@ -2493,15 +2715,20 @@ int battle_mode_update(float dt)
             break;
         }
         if (g_battle_forced_result >= 0 && g_battle_forced_result <= 2 && g.t >= START_BANNER + 1.0f &&
-            g_b.result < 0) {
+            g_b.result < 0 && !g.play) {
             g_b.result = g_battle_forced_result;
             SDL_Log("[battle] ended as result %d (--battle-result)", g_b.result);
+            replay_record_end(&g_b);
             enter(SCR_RESULT);
             break;
         }
         if (g.t >= START_BANNER && g.t - dt < START_BANNER)
             sound_se(SE_START, 1.0f); /* FUN_0890ffd4(10) as the signal goes */
         if (g.t >= START_BANNER) {
+            if (g.play) {
+                replay_play(dt);
+                break;
+            }
             g_b.pad_buttons = pad_buttons();
             pad_stick(&g_b.pad_lx, &g_b.pad_ly);
             /* Battle Speed (display word 11): CBattleScene's update steps the battle
@@ -2517,6 +2744,7 @@ int battle_mode_update(float dt)
                  * so the chip window shows the last step's chips, also while Slow or
                  * Frame waits. */
                 chip_trail_clear();
+                replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
             }
@@ -2530,6 +2758,7 @@ int battle_mode_update(float dt)
                 SDL_Log("[battle] over after %.1f s: %s (OKEs left %d vs %d, durability %d%% vs %d%%)", g_b.time,
                         k_res[g_b.result], battle_team_alive(&g_b, 0), battle_team_alive(&g_b, 1),
                         battle_team_percent(&g_b, 0), battle_team_percent(&g_b, 1));
+                replay_record_end(&g_b);
                 enter(SCR_RESULT);
             }
         }
@@ -2537,7 +2766,19 @@ int battle_mode_update(float dt)
     }
     case SCR_RESULT:
         camera_tick(dt, false, false);
+        if (g.replay_menu) {
+            replay_menu_update(dt);
+            break;
+        }
+        if (g.t > 1.0f && !g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
+            sound_se(SE_DECIDE, 1.0f);
+            replay_menu_open();
+            break;
+        }
         if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
+            if (g.titles_used) /* the menus draw their own bands again */
+                menu_title_reset();
+            g.titles_used = false;
             sound_se(SE_DECIDE, 1.0f);
             sound_bank_close(SE_BANK_BATTLE);
             if (g.direct) { /* --mission: back to the title */

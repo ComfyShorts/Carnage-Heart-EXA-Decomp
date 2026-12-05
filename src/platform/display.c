@@ -16,6 +16,10 @@ static void *g_top;
 static int g_bufw, g_psm;
 static uint32_t g_frames;          /* sceDisplaySetFrameBuf calls with a buffer */
 static uint64_t g_start_ns;
+/* Paused by the settings menu (psp_display_set_paused): the vertical blanks stop, so
+ * the game waits in sceDisplayWaitVblankStartCB and its clock doesn't jump after. */
+static SDL_AtomicInt g_paused;
+static uint64_t g_pause_from_ns, g_paused_ns; /* under g_lock */
 static char g_shot_path[512];
 static bool g_shot_done;
 
@@ -25,11 +29,37 @@ static void init_once(void)
         g_start_ns = SDL_GetTicksNS();
 }
 
-static uint32_t vcount(void)
+/* Nanoseconds of PSP time since start: the paused stretches left out. */
+static uint64_t clock_ns(void)
 {
     init_once();
-    return (uint32_t)((SDL_GetTicksNS() - g_start_ns) / VBLANK_NS);
+    uint64_t now = SDL_GetTicksNS();
+    SDL_LockSpinlock(&g_lock);
+    uint64_t paused = g_paused_ns + (SDL_GetAtomicInt(&g_paused) ? now - g_pause_from_ns : 0);
+    SDL_UnlockSpinlock(&g_lock);
+    return now - g_start_ns - paused;
 }
+
+static uint32_t vcount(void)
+{
+    return (uint32_t)(clock_ns() / VBLANK_NS);
+}
+
+void psp_display_set_paused(bool paused)
+{
+    init_once();
+    uint64_t now = SDL_GetTicksNS();
+    SDL_LockSpinlock(&g_lock);
+    bool was = SDL_GetAtomicInt(&g_paused) != 0;
+    if (paused && !was)
+        g_pause_from_ns = now;
+    else if (!paused && was)
+        g_paused_ns += now - g_pause_from_ns;
+    SDL_SetAtomicInt(&g_paused, paused);
+    SDL_UnlockSpinlock(&g_lock);
+}
+
+bool psp_display_paused(void) { return SDL_GetAtomicInt(&g_paused) != 0; }
 
 static void convert(uint32_t *rgba, const uint8_t *src, int bufw, int psm)
 {
@@ -169,7 +199,12 @@ int32_t sceDisplayGetVcount(void)
 int32_t sceDisplayWaitVblankStartCB(void)
 {
     init_once();
-    uint64_t now = SDL_GetTicksNS() - g_start_ns;
+    /* The settings menu's pause: no vertical blank comes until it ends. */
+    while (SDL_GetAtomicInt(&g_paused)) {
+        psp_kernel_run_callbacks();
+        SDL_Delay(5);
+    }
+    uint64_t now = clock_ns();
     uint64_t next = (now / VBLANK_NS + 1) * VBLANK_NS;
     psp_kernel_run_callbacks();
     SDL_DelayPrecise(next - now);

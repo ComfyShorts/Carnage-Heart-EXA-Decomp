@@ -219,6 +219,8 @@ add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_replay COMMAND chexa-battle-test --replay -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_manual COMMAND chexa-battle-test --manual -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_melee COMMAND chexa-battle-test --melee -v
@@ -319,6 +321,13 @@ add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startu
 set_tests_properties(desert_scenery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 06 scenery: 20 pieces \\(walk 48 x 48, distance 10, count 20\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# The stage's lights (parameter file 0xF0 / 0x100, read by CBattleScene's set-up
+# FUN_0886936c): map 01 is one of the three maps with both lights on.
+add_test(NAME stage_lights COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 1 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(stage_lights PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 01 lights: ambient 0xFF646E78, light 0 on 0xFFB4BEC8, light 1 on 0xFF040EC8.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # Mass Driver (map 05), a built map (block 0 byte 0x1F = 1): the clusters, roads and
 # floor painter (FUN_08aa6ee0), pinned to the numbers the port gives now (the tile
 # layout itself is not checked against the game).
@@ -341,7 +350,7 @@ add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --
 set_tests_properties(frozen_fog PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 03 fog: on, colour 0xFFDCDCD2, -1000\\.\\.2500.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not

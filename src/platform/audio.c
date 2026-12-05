@@ -50,6 +50,41 @@ static struct {
     AudioChannel ch[AUDIO_CHANNELS + 1];
 } g_audio;
 
+/* The settings menu's audio levels (psp_audio_set_levels), percent. Music is the
+ * sceAudioChReserve channels (music.c, the movie), effects the SRC channel
+ * (sceAudioOutput2, the sound driver's mix). Master and mute are the device's gain. */
+static SDL_AtomicInt g_level_master = {100}, g_level_music = {100}, g_level_fx = {100}, g_level_mute;
+static SDL_AtomicInt g_out_paused;
+
+static void apply_device_gain(void)
+{
+    if (!g_audio.dev)
+        return;
+    float g = SDL_GetAtomicInt(&g_level_mute) ? 0.0f : (float)SDL_GetAtomicInt(&g_level_master) / 100.0f;
+    SDL_SetAudioDeviceGain(g_audio.dev, g);
+}
+
+void psp_audio_set_levels(int master, int music, int effects, bool mute)
+{
+    SDL_SetAtomicInt(&g_level_master, master);
+    SDL_SetAtomicInt(&g_level_music, music);
+    SDL_SetAtomicInt(&g_level_fx, effects);
+    SDL_SetAtomicInt(&g_level_mute, mute);
+    apply_device_gain();
+}
+
+/* The settings menu's pause: the device stops pulling, so the game's blocking outputs
+ * wait and its sound threads stand still with it. */
+void psp_audio_set_paused(bool paused)
+{
+    if (SDL_SetAtomicInt(&g_out_paused, paused) == (int)paused || !g_audio.dev)
+        return;
+    if (paused)
+        SDL_PauseAudioDevice(g_audio.dev);
+    else
+        SDL_ResumeAudioDevice(g_audio.dev);
+}
+
 int psp_audio_take_underruns(void)
 {
     return SDL_SetAtomicInt(&g_audio.underruns, 0);
@@ -169,6 +204,9 @@ static void audio_open_device(void)
     SDL_GetAudioDeviceFormat(g_audio.dev, &got, &frames);
     SDL_Log("[audio] playback on \"%s\": %d Hz, %d channels, format 0x%X, %d-frame buffer",
             SDL_GetAudioDeviceName(g_audio.dev), got.freq, got.channels, (unsigned)got.format, frames);
+    apply_device_gain();
+    if (SDL_GetAtomicInt(&g_out_paused))
+        SDL_PauseAudioDevice(g_audio.dev);
 }
 
 void psp_audio_open(void)
@@ -225,6 +263,11 @@ static int channel_output(AudioChannel *c, int l, int r, const void *buf, bool b
         return n;
     }
     int16_t *tmp = c->tmp;
+    int level = SDL_GetAtomicInt(c == &g_audio.ch[AUDIO_SRC] ? &g_level_fx : &g_level_music);
+    if (level != 100) {
+        l = l * level / 100;
+        r = r * level / 100;
+    }
     if (n > AUDIO_MAX_SAMPLES)
         n = AUDIO_MAX_SAMPLES;
     const int16_t *in = buf;

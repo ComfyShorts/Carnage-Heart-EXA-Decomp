@@ -28,6 +28,10 @@ int main(void)
     CHECK(!s.disc[0] && !s.saves[0] && !s.elf[0]);
     CHECK(!s.unlock_all && !s.unlock_shop && !s.battle_hints); /* the Shop is the game's */
 
+    CHECK(s.aspect == ASPECT_PSP && s.texture_filter == TEXFILTER_GAME && !s.trilinear && s.dither);
+    CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
+    CHECK(s.menu_pause && !s.audio_driver[0]);
+
     /* A file as a person might write it. */
     const char *text = "# comment\n"
                        "[graphics]\n"
@@ -39,6 +43,17 @@ int main(void)
                        "raster_threads = 4\n"
                        "window_scale = 3\n"
                        "show_fps = 1\n"
+                       "aspect = 4:3\n"
+                       "texture_filter = linear\n"
+                       "trilinear = yes\n"
+                       "dither = no\n"
+                       "[audio]\n"
+                       "volume = 70\n"
+                       "music = 40\n"
+                       "effects = 0\n"
+                       "mute = yes\n"
+                       "mute_in_background = yes\n"
+                       "driver = wasapi\n"
                        "[folders]\n"
                        "disc = C:\\psp\\chexa\n"
                        "saves = D:\\my #1 saves\n"
@@ -48,7 +63,8 @@ int main(void)
                        "battle_hints = yes\n"
                        "[menu]\n"
                        "opacity = 60\n"
-                       "size = 150\r\n";
+                       "size = 150\r\n"
+                       "pause = no\n";
     settings_defaults(&s);
     int bad = settings_parse(&s, text, err, sizeof err);
     CHECK(bad == 0);
@@ -59,7 +75,10 @@ int main(void)
     CHECK(!strcmp(s.disc, "C:\\psp\\chexa"));
     CHECK(!strcmp(s.saves, "D:\\my #1 saves")); /* " #" is kept in a path */
     CHECK(s.unlock_all && s.unlock_shop && s.battle_hints);
-    CHECK(s.menu_opacity == 60 && s.menu_size == 150);
+    CHECK(s.menu_opacity == 60 && s.menu_size == 150 && !s.menu_pause);
+    CHECK(s.aspect == ASPECT_4_3 && s.texture_filter == TEXFILTER_LINEAR && s.trilinear && !s.dither);
+    CHECK(s.volume == 70 && s.music == 40 && s.effects == 0 && s.mute && s.mute_in_background);
+    CHECK(!strcmp(s.audio_driver, "wasapi"));
 
     /* Bad lines are counted, the first is described, the rest of the file still works. */
     settings_defaults(&s);

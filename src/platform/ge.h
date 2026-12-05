@@ -46,6 +46,11 @@ uint32_t psp_ge_stats_pixels(void);
  * 8; 1 draws every primitive at once on the calling thread. Call once at start-up. */
 void psp_ge_set_raster_threads(int n);
 int psp_ge_raster_threads(void); /* the count in use */
+/* The settings menu's picture options: tex_filter 0 = the game's choice, 1 = always
+ * nearest, 2 = always bilinear; trilinear blends between mipmap levels wherever a
+ * texture has them; dither = the PSP's dithering where the game turns it on. Safe to
+ * call from any thread; taken from the next primitive on. */
+void psp_ge_set_enhancements(int tex_filter, bool trilinear, bool dither);
 
 /* Log every GE command executed (with --gu-trace). */
 void psp_ge_set_trace(bool on);
@@ -54,6 +59,10 @@ void psp_ge_set_trace(bool on);
  * 480x272. Returns false while the display is off. */
 bool psp_display_snapshot(uint32_t *rgba, uint32_t *frame_number);
 uint32_t psp_display_frame_count(void);
+/* The settings menu's pause: while on, sceDisplayWaitVblankStartCB waits and the
+ * vertical blank count stands still. */
+void psp_display_set_paused(bool paused);
+bool psp_display_paused(void);
 /* Save the first frame the GE drew into, once it is shown, as PNG. */
 void psp_display_request_screenshot(const char *path);
 /* Save the frame shown as display frame number `frame` (counted from 1). */

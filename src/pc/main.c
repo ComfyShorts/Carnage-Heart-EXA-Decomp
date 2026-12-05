@@ -370,6 +370,8 @@ int main(int argc, char **argv)
     savedata_unlock_all = g_settings.unlock_all;
     shop_unlock_enabled = g_settings.unlock_shop;
     g_battle_hints = g_settings.battle_hints;
+    if (g_settings.audio_driver[0])
+        psp_audio_set_driver(g_settings.audio_driver); /* --audio-driver below wins */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--disc") && i + 1 < argc)
             disc = argv[++i];
