@@ -39,6 +39,57 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   Camera editor and the movie conversion aren't ported; the `+0x288` rule that hides
   the menu isn't followed; the per-second OKE data isn't kept yet.
 
+## 2026-12-05: Settings menu round 2: rebinding, audio, pause, texture options
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - The F1 / START + SELECT menu **pauses the game** while open (on by default;
+    General > "Pause the game while this menu is open"). The display clock leaves the
+    paused time out and the audio device pauses.
+  - **Controls page rebinds** keys and gamepad inputs (click a binding or +, press the
+    new one; Remove; Escape cancels), plus stick-moves-D-pad, deadzone and "Restore the
+    default controls". Live at once, saved to `controls.ini` when the menu closes.
+  - New **Audio** page: master, music, effects, mute, mute in the background, audio
+    driver (next start). New `[audio]` section in `settings.ini`.
+  - **Graphics:** aspect ratio (PSP's / 16:9 / 16:10 / 4:3, stretches the same
+    picture), and a Textures section: texture filtering (game's / always nearest /
+    always bilinear), trilinear filtering, PSP dithering (on = as the PSP).
+  - The GE now does the PSP's **dithering** (DTE, the DITH1-4 matrix) when the game
+    turns it on and draws into a 16-bit buffer. Before, it was ignored.
+  - Not added, on purpose: an FPS cap of 30 (the game's `dt` comes from the display's
+    frame interval and battles step once a frame, so it would change battles) and HUD
+    scaling (the HUD is part of the one 480 x 272 picture).
+  - Plan for internal resolution / supersampling AA / anisotropic filtering written in
+    `docs/DESIGN.md` ("Planned: a high-resolution renderer"); nothing built yet.
+- **Why:** the owner asked for all three follow-ups (rebinding, audio, pause) and more
+  graphics options from their list.
+- **Real or guess or not tested:**
+  - the dither matrix registers (0xE2-0xE5, signed 4-bit, added before the 16-bit
+    write) and DTE: real for the PSP's GE (as PPSSPP documents and does); whether this
+    game turns DTE on at all: **not tested** (no disc in the cloud; the log line
+    `[ge] the game draws with dithering on` will say)
+  - texture filter override, trilinear, dithering: tested on test drawings
+    (`chexa-gu-test`, 1 and 4 threads)
+  - pause, rebinding (keyboard and virtual gamepad), controls.ini written on close,
+    pause off lets the game run: tested (`chexa-overlay-input-test`)
+  - settings.ini new keys: tested (`chexa-settings-test`)
+  - audio levels and pause with real sound, the look of the texture options in the
+    game, aspect ratio in a real window: **not tested** (cloud has no disc or sound)
+  - full ctest: 51/51 pass (disc tests skipped). The Windows exe compiles (MinGW) and
+    imports only SDL3 and system DLLs. On Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start with
+  `run.bat`, press F1. General: the game stops behind the menu (music too) and resumes
+  on close. Audio: lower Music, hear the music drop. Controls: click Z next to
+  circle, press M, close the menu: M confirms. Graphics > Textures: Always smooth blurs
+  textures; Trilinear smooths the battle ground in the distance.
+- **Docs updated:** `docs/mod-features/settings-overlay.md`,
+  `docs/mod-features/controls-and-rebinding.md`, `docs/mod-features/README.md`,
+  `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** high-res renderer (internal resolution, AA, anisotropic) is only a
+  plan; "level of depth" from the owner's list is waiting for the owner to say what
+  they mean.
+
 ## 2026-12-05: OKE Customization polish shine and Polish window
 
 - **Date:** 2026-12-05

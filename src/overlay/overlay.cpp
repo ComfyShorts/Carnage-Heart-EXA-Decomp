@@ -22,6 +22,8 @@ extern "C" {
 #include "settings.h"
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
+void psp_controls_replace(const struct Controls *c);
+bool psp_controls_save(void);
 }
 
 namespace {
@@ -45,7 +47,7 @@ unsigned g_fps_f0;
 float g_fps;
 
 const char *const k_tabs[] = {"Settings", "Port features"};
-const char *const k_pages0[] = {"General", "Graphics", "Controls", "Folders"};
+const char *const k_pages0[] = {"General", "Graphics", "Audio", "Controls", "Folders"};
 const char *const k_pages1[] = {"Features"};
 
 /* Blue on near-black, like the reference ports' menus. */
@@ -192,9 +194,13 @@ void page_general(void)
     ImGui::TextUnformatted("Menu size");
     if (stepper_int("size", &g_settings.menu_size, 75, 200, "%d%%"))
         changed();
+    if (ImGui::Checkbox("Pause the game while this menu is open", &g_settings.menu_pause))
+        changed();
+    help_marker("On (default): the game, its music and its clock stop until you close the menu. Off: the game "
+                "keeps running behind the menu (a battle carries on), but never sees your buttons.");
     ImGui::Spacing();
     ImGui::TextWrapped("Open and close this menu with F1, or START + SELECT together on the gamepad. Escape also closes "
-                       "it. The game keeps running behind it but doesn't see your buttons.");
+                       "it. While it's open the game doesn't see your buttons.");
 
     ImGui::SeparatorText("Settings file");
     const char *path = settings_config_path();
@@ -261,6 +267,31 @@ void page_graphics(void)
         changed();
     help_marker("A small counter in the top-left corner: the frames a second the game shows.");
 
+    static const char *const aspects[ASPECT_COUNT] = {"The PSP's (480 x 272, about 16:9)", "16:9", "16:10",
+                                                      "4:3 (squeezed)"};
+    if (combo("Aspect ratio", &g_settings.aspect, aspects, ASPECT_COUNT))
+        apply_display();
+    help_marker("The shape the picture is shown at. The PSP's screen is already almost exactly 16:9, so there is "
+                "no extra picture to show: other shapes stretch or squeeze the same picture. \"Stretch to fill "
+                "the window\" above ignores this.");
+
+    ImGui::SeparatorText("Textures");
+    static const char *const texf[TEXFILTER_COUNT] = {"The game's choice (as on the PSP)", "Always sharp (nearest)",
+                                                      "Always smooth (bilinear)"};
+    if (combo("Texture filtering", &g_settings.texture_filter, texf, TEXFILTER_COUNT))
+        apply_display();
+    help_marker("How textures on the 3D models, maps and menus are sampled. The game picks sharp or smooth for "
+                "each texture; this can force one everywhere. Forcing smooth can blur text and pixel art.");
+    if (ImGui::Checkbox("Trilinear filtering", &g_settings.trilinear))
+        apply_display();
+    help_marker("Wherever a texture has smaller copies (mipmaps), blend smoothly between them, so distant ground "
+                "doesn't shimmer or show seams between detail levels. Off = the game's own choice.");
+    if (ImGui::Checkbox("PSP dithering", &g_settings.dither))
+        apply_display();
+    help_marker("The game draws in 16-bit colour. Where it turns dithering on, the PSP adds a fine 4 x 4 pattern "
+                "that hides colour banding; this does the same (on = as the PSP). Off = flat bands of colour, "
+                "a little cleaner up close.");
+
     ImGui::TableNextColumn();
     ImGui::SeparatorText("Renderer");
     int w = 0, h = 0;
@@ -308,6 +339,67 @@ void page_graphics(void)
     ImGui::EndTable();
 }
 
+void page_audio(void)
+{
+    if (!begin_columns())
+        return;
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("Volume");
+    ImGui::TextUnformatted("Master volume");
+    if (stepper_int("volume", &g_settings.volume, 0, 100, "%d%%"))
+        apply_display();
+    ImGui::TextUnformatted("Music");
+    if (stepper_int("music", &g_settings.music, 0, 100, "%d%%"))
+        apply_display();
+    help_marker("The background music and the opening movie's sound.");
+    ImGui::TextUnformatted("Sound effects");
+    if (stepper_int("effects", &g_settings.effects, 0, 100, "%d%%"))
+        apply_display();
+    help_marker("The menus' sounds, gunfire, explosions and the other effects.");
+    if (ImGui::Checkbox("Mute", &g_settings.mute))
+        apply_display();
+    if (ImGui::Checkbox("Mute while the game window is in the background", &g_settings.mute_in_background))
+        apply_display();
+    ImGui::Spacing();
+    ImGui::TextWrapped("These act on top of the game's own Sound Levels (System Menu), which stay as they are "
+                       "in your save.");
+
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("Device");
+    const char *drv = SDL_GetCurrentAudioDriver();
+    ImGui::Text("In use: %s", drv ? drv : "(no sound)");
+    ImGui::TextUnformatted("Audio driver");
+    next_start_note();
+    help_marker("SDL's way of reaching the sound card (Windows: wasapi or directsound). Automatic is almost always "
+                "right. --audio-driver on the command line wins.");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##audiodrv", g_settings.audio_driver[0] ? g_settings.audio_driver : "Automatic")) {
+        if (ImGui::Selectable("Automatic", !g_settings.audio_driver[0])) {
+            g_settings.audio_driver[0] = 0;
+            changed();
+        }
+        for (int i = 0; i < SDL_GetNumAudioDrivers(); i++) {
+            const char *n = SDL_GetAudioDriver(i);
+            if (n && ImGui::Selectable(n, !strcmp(n, g_settings.audio_driver))) {
+                snprintf(g_settings.audio_driver, sizeof g_settings.audio_driver, "%s", n);
+                changed();
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::EndTable();
+}
+
+/* ---- controls: the bindings, changed by pressing the new key or button ---- */
+
+Controls g_edit;         /* the bindings being edited (a copy of the ones in use) */
+bool g_controls_dirty;   /* controls.ini needs writing when the menu closes */
+bool g_cap;              /* waiting for a key or pad input */
+bool g_cap_pad;          /* ... from the gamepad (else the keyboard) */
+int g_cap_id, g_cap_slot; /* the control, and its slot (CTL_MAX_BINDS = a new one) */
+bool g_cap_open_popup;
+char g_cap_note[160];
+
 void pad_name(PadSource s, bool stick, char *buf, size_t size)
 {
     const char *n = s.kind == PAD_BUTTON ? SDL_GetGamepadStringForButton((SDL_GamepadButton)s.code)
@@ -317,13 +409,180 @@ void pad_name(PadSource s, bool stick, char *buf, size_t size)
              s.kind == PAD_AXIS_NEG ? "-" : s.kind == PAD_AXIS_POS && stick ? "+" : "");
 }
 
+void controls_apply(void)
+{
+    psp_controls_replace(&g_edit);
+    g_controls_dirty = true;
+}
+
+/* Slot k of a control's keys or pad inputs taken out, the rest moved up. */
+void unbind(int id, int k, bool pad)
+{
+    for (int i = k; i < CTL_MAX_BINDS - 1; i++) {
+        if (pad)
+            g_edit.pad[id][i] = g_edit.pad[id][i + 1];
+        else
+            g_edit.keys[id][i] = g_edit.keys[id][i + 1];
+    }
+    if (pad)
+        g_edit.pad[id][CTL_MAX_BINDS - 1] = PadSource{PAD_NONE, 0};
+    else
+        g_edit.keys[id][CTL_MAX_BINDS - 1] = 0;
+    controls_apply();
+}
+
+int bind_count(int id, bool pad)
+{
+    int n = 0;
+    while (n < CTL_MAX_BINDS && (pad ? g_edit.pad[id][n].kind != PAD_NONE : g_edit.keys[id][n] != 0))
+        n++;
+    return n;
+}
+
+void start_capture(int id, int slot, bool pad)
+{
+    g_cap = true;
+    g_cap_pad = pad;
+    g_cap_id = id;
+    g_cap_slot = slot;
+    g_cap_open_popup = true;
+    g_cap_note[0] = 0;
+}
+
+void finish_capture_key(int scancode)
+{
+    int id = g_cap_id, n = bind_count(id, false);
+    int slot = g_cap_slot < n ? g_cap_slot : n;
+    if (slot >= CTL_MAX_BINDS)
+        slot = CTL_MAX_BINDS - 1;
+    g_edit.keys[id][slot] = scancode;
+    g_cap = false;
+    controls_apply();
+}
+
+void finish_capture_pad(PadSource src)
+{
+    int id = g_cap_id, n = bind_count(id, true);
+    int slot = g_cap_slot < n ? g_cap_slot : n;
+    if (slot >= CTL_MAX_BINDS)
+        slot = CTL_MAX_BINDS - 1;
+    g_edit.pad[id][slot] = src;
+    g_cap = false;
+    controls_apply();
+}
+
+/* One cell: a button per binding (press it to change that one) and + to add one. */
+void bind_cell(int id, bool pad)
+{
+    ImGui::PushID(pad ? 1000 + id : id);
+    int n = bind_count(id, pad);
+    for (int k = 0; k < n; k++) {
+        char label[64];
+        if (pad)
+            pad_name(g_edit.pad[id][k], id >= CTL_STICK_UP, label, sizeof label);
+        else
+            snprintf(label, sizeof label, "%s", SDL_GetScancodeName((SDL_Scancode)g_edit.keys[id][k]));
+        ImGui::PushID(k);
+        if (ImGui::SmallButton(label[0] ? label : "?"))
+            start_capture(id, k, pad);
+        ImGui::PopID();
+        ImGui::SameLine();
+    }
+    if (n < CTL_MAX_BINDS) {
+        if (ImGui::SmallButton("+"))
+            start_capture(id, CTL_MAX_BINDS, pad);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Add a %s", pad ? "gamepad input" : "key");
+    } else {
+        ImGui::NewLine();
+    }
+    ImGui::PopID();
+}
+
+void capture_popup(void)
+{
+    if (g_cap_open_popup) {
+        ImGui::OpenPopup("Change a binding");
+        g_cap_open_popup = false;
+    }
+    if (!ImGui::BeginPopupModal("Change a binding", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+        return;
+    if (!g_cap) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    ImGui::Text("%s for: %s", g_cap_pad ? "Press a gamepad button, or push a stick or trigger" : "Press a key",
+                controls_name((ControlId)g_cap_id));
+    ImGui::TextDisabled("Escape cancels. F1, F11 and Escape can't be bound.");
+    if (g_cap_note[0])
+        ImGui::TextColored(ImVec4(1, 0.8f, 0.3f, 1), "%s", g_cap_note);
+    bool exists = g_cap_slot < bind_count(g_cap_id, g_cap_pad);
+    if (exists && ImGui::Button("Remove this binding")) {
+        unbind(g_cap_id, g_cap_slot, g_cap_pad);
+        g_cap = false;
+    }
+    if (exists)
+        ImGui::SameLine();
+    if (ImGui::Button("Cancel"))
+        g_cap = false;
+    if (!g_cap)
+        ImGui::CloseCurrentPopup();
+    ImGui::EndPopup();
+}
+
+/* While capturing: the next key or pad input becomes the binding. True when used. */
+bool capture_event(const SDL_Event *ev)
+{
+    if (!g_cap)
+        return false;
+    if (ev->type == SDL_EVENT_KEY_DOWN) {
+        if (ev->key.repeat)
+            return true;
+        if (ev->key.key == SDLK_ESCAPE) {
+            g_cap = false;
+            return true;
+        }
+        if (g_cap_pad)
+            return true;
+        if (ev->key.key == SDLK_F1 || ev->key.key == SDLK_F11) {
+            snprintf(g_cap_note, sizeof g_cap_note, "%s is the port's own key: pick another.",
+                     ev->key.key == SDLK_F1 ? "F1" : "F11");
+            return true;
+        }
+        if (ev->key.scancode > 0 && ev->key.scancode < CTL_SCANCODES)
+            finish_capture_key((int)ev->key.scancode);
+        return true;
+    }
+    if (ev->type == SDL_EVENT_KEY_UP)
+        return true;
+    if (!g_cap_pad)
+        return ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || ev->type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+               ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (ev->gbutton.button < CTL_PAD_BUTTONS)
+            finish_capture_pad(PadSource{PAD_BUTTON, ev->gbutton.button});
+        return true;
+    }
+    if (ev->type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
+        int v = ev->gaxis.value;
+        bool trigger = ev->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || ev->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+        if (ev->gaxis.axis < CTL_PAD_AXES && (v > 24000 || (!trigger && v < -24000)))
+            finish_capture_pad(PadSource{v > 0 ? PAD_AXIS_POS : PAD_AXIS_NEG, ev->gaxis.axis});
+        return true;
+    }
+    return ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+}
+
 void page_controls(void)
 {
-    const Controls *c = psp_controls();
+    if (!g_controls_dirty && !g_cap)
+        g_edit = *psp_controls();
     ImGui::SeparatorText("The game's buttons");
-    ImGui::TextWrapped("From %s. To change them, edit controls.ini (docs/mod-features/controls-and-rebinding.md) "
-                       "and restart. Changing them here is planned for a later version.",
-                       psp_controls_status());
+    ImGui::TextWrapped("Press a binding to change it (or remove it), + to add one; up to %d each. Changes work at "
+                       "once and are saved to controls.ini when you close this menu.",
+                       CTL_MAX_BINDS);
+    ImGui::TextDisabled("From %s", psp_controls_status());
     if (ImGui::BeginTable("controls", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
                                              ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("PSP", 0, 1.0f);
@@ -333,30 +592,27 @@ void page_controls(void)
         for (int id = 0; id < CTL_COUNT; id++) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(controls_name((ControlId)id));
-            char keys[160] = "", pads[160] = "";
-            for (int k = 0; k < CTL_MAX_BINDS; k++) {
-                if (c->keys[id][k]) {
-                    size_t n = strlen(keys);
-                    snprintf(keys + n, sizeof keys - n, "%s%s", n ? ", " : "",
-                             SDL_GetScancodeName((SDL_Scancode)c->keys[id][k]));
-                }
-                if (c->pad[id][k].kind != PAD_NONE) {
-                    char one[48];
-                    pad_name(c->pad[id][k], id >= CTL_STICK_UP, one, sizeof one);
-                    size_t n = strlen(pads);
-                    snprintf(pads + n, sizeof pads - n, "%s%s", n ? ", " : "", one);
-                }
-            }
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(keys[0] ? keys : "-");
+            bind_cell(id, false);
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(pads[0] ? pads : "-");
+            bind_cell(id, true);
         }
         ImGui::EndTable();
     }
-    ImGui::Text("The stick also moves the D-pad: %s. Deadzone: %d%%.", c->stick_moves_dpad ? "yes" : "no",
-                c->deadzone);
+    capture_popup();
+    if (ImGui::Checkbox("The left stick also moves the D-pad", &g_edit.stick_moves_dpad))
+        controls_apply();
+    help_marker("So the stick works in the menus. On the PSP the menus read only the D-pad.");
+    ImGui::TextUnformatted("Stick deadzone");
+    if (stepper_int("deadzone", &g_edit.deadzone, 1, 99, "%d%%"))
+        controls_apply();
+    help_marker("How far a stick or trigger must go to count. 50% is the game's own centre zone.");
+    if (ImGui::Button("Restore the default controls")) {
+        controls_defaults(&g_edit);
+        controls_apply();
+    }
     ImGui::SeparatorText("The port's own keys");
     ImGui::BulletText("F1, or START + SELECT together on the gamepad: open or close this menu");
     ImGui::BulletText("F11: fullscreen on or off");
@@ -566,8 +822,9 @@ void draw_menu(void)
         switch (page) {
         case 0: page_general(); break;
         case 1: page_graphics(); break;
-        case 2: page_controls(); break;
-        case 3: page_folders(); break;
+        case 2: page_audio(); break;
+        case 3: page_controls(); break;
+        case 4: page_folders(); break;
         }
     } else {
         page_features();
@@ -614,6 +871,9 @@ void overlay_shutdown(void)
     if (g_dirty)
         settings_save();
     g_dirty = false;
+    if (g_controls_dirty)
+        psp_controls_save();
+    g_controls_dirty = false;
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -622,10 +882,18 @@ void overlay_shutdown(void)
 
 bool overlay_is_open(void) { return g_open; }
 
+void overlay_begin_rebind(int id, int slot, bool pad)
+{
+    if (!g_controls_dirty)
+        g_edit = *psp_controls();
+    start_capture(id, slot, pad);
+}
+
 bool overlay_open_page(const char *name)
 {
     static const struct { const char *name; int tab, page; } k[] = {
-        {"general", 0, 0}, {"graphics", 0, 1}, {"controls", 0, 2}, {"folders", 0, 3}, {"features", 1, 0},
+        {"general", 0, 0}, {"graphics", 0, 1}, {"audio", 0, 2}, {"controls", 0, 3}, {"folders", 0, 4},
+        {"features", 1, 0},
     };
     for (const auto &e : k)
         if (!SDL_strcasecmp(name, e.name)) {
@@ -643,9 +911,15 @@ void overlay_set_open(bool open)
         return;
     g_open = open;
     SDL_Log("[overlay] settings menu %s", open ? "opened" : "closed");
+    if (!open)
+        g_cap = false;
     if (!open && g_dirty) {
         settings_save();
         g_dirty = false;
+    }
+    if (!open && g_controls_dirty) {
+        psp_controls_save();
+        g_controls_dirty = false;
     }
 }
 
@@ -673,6 +947,8 @@ bool overlay_event(const SDL_Event *ev)
         return true;
     if (!g_open)
         return false;
+    if (capture_event(ev))
+        return true;
     /* Escape closes the menu (outside a popup) instead of quitting the game. */
     if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.key == SDLK_ESCAPE && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
         overlay_set_open(false);
