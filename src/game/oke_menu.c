@@ -1626,7 +1626,7 @@ void oke_menu_draw(void)
         break;
     }
     if (!(g.mode == MODE_NOTES && notes_help_hidden()))
-        ui_help_draw(help_text());
+        ui_help_draw_kind(help_text(), g.mode == MODE_SOFTWARE && soft_help_error() ? UI_HELP_ERROR : UI_HELP_NORMAL);
     osk_draw(); /* over everything, as the system keyboard is; nothing when it's closed */
     sceGuEnable(GU_TEXTURE_2D);
 }

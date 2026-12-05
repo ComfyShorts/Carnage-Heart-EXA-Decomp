@@ -18,6 +18,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "chip_help.h"
 #include "fileio.h"
 #include "gamedata.h"
 #include "ge.h"
@@ -109,13 +110,13 @@ static PgChipCommand chip(int type)
 }
 
 /* --png: a sheet, 7 chips a row. */
-static uint32_t g_sheet[7 * CELL * 12 * CELL];
+static uint32_t g_sheet[7 * CELL * 14 * CELL];
 static int g_sheet_n;
 
 static void sheet_add(const uint32_t *px)
 {
     int col = g_sheet_n % 7, row = g_sheet_n / 7;
-    if (row >= 12)
+    if (row >= 14)
         return;
     for (int y = 0; y < CELL; y++)
         for (int x = 0; x < CELL; x++)
@@ -278,6 +279,74 @@ int main(int argc, char **argv)
         render(&h1, true, b_px);
         sheet_add(b_px);
         CHECK(differ(a_px, b_px) > 0, "Halt: the time (byte 2) is drawn");
+
+        /* The other routines' marks (the owner's PPSSPP shots: Shoot Reticle "W1 10",
+         * Start Reticle "ON" over "W1", Special Move "Special" over its number). Each
+         * pair differs only in the byte the routine draws. */
+        static const struct { int type, byte, a, b; const char *what; } k_pairs[] = {
+            {0x2B, 4, 3, 10, "Shoot Reticle: the shot count (FUN_08a0f2b4)"},
+            {0x2B, 2, 0, 1, "Shoot Reticle: current weapon \"WC\" vs \"W1\""},
+            {0x29, 2, 0, 1, "Start Reticle: the weapon (FUN_08a0f128)"},
+            {0x29, 2, 0, 5, "Start Reticle: cancel (glyph 0xA8)"},
+            {0x25, 2, 0, 1, "Special Move: its number (FUN_08a0ef08)"},
+            {0x24, 3, 5, 25, "Defend: the time in /30 s (FUN_08a10c84)"},
+            {0x1D, 2, 0, 1, "Halt Action: the picture of byte 2 (FUN_08a108ac)"},
+            {0x30, 2, 0, 3, "Aim: none vs weapon 3 (FUN_08a12490)"},
+            {0x11, 2, 10, 90, "Random branch: the percentage (FUN_08a11ac8)"},
+            {0x05, 3, 0, 4, "Counter Input: the source's picture (0x08c1ee28's routines)"},
+        };
+        for (size_t i = 0; i < sizeof k_pairs / sizeof k_pairs[0]; i++) {
+            PgChipCommand pa = chip(k_pairs[i].type), pb = pa;
+            pa.b[k_pairs[i].byte] = (uint8_t)k_pairs[i].a;
+            pb.b[k_pairs[i].byte] = (uint8_t)k_pairs[i].b;
+            render(&pa, true, a_px);
+            render(&pb, true, b_px);
+            sheet_add(b_px);
+            CHECK(differ(a_px, b_px) > 0, "%s: byte %d = %d and %d draw differently", k_pairs[i].what,
+                  k_pairs[i].byte, k_pairs[i].a, k_pairs[i].b);
+        }
+    }
+
+    /* The help line's sentence (MakePgChipHelp FUN_08a96f9c), against the owner's
+     * PPSSPP shot: Shoot Reticle, Weapon 1, Normal, 10 shots. */
+    {
+        char text[256];
+        PgChipCommand shoot = chip(0x2B);
+        shoot.b[2] = 1;
+        shoot.b[3] = 0;
+        shoot.b[4] = 10;
+        chip_help_text(&shoot, true, NULL, text, sizeof text);
+        /* (the sentence itself is the game's text, so it isn't written here: the
+         * owner's shot reads it word for word; check its three filled places) */
+        CHECK(strstr(text, " 10 ") && strstr(text, "Weapon 1 ") && strstr(text, "Normal") && !strchr(text, '%'),
+              "Shoot Reticle's help: \"%s\" (10 shots, Weapon 1, Normal)", text);
+        PgChipCommand rot = chip(0x1F);
+        rot.b[2] = 0;
+        rot.b[4] = rot.b[5] = 0;
+        char param[256];
+        chip_help_text(&rot, true, NULL, text, sizeof text);
+        chip_help_text(&rot, false, NULL, param, sizeof param);
+        CHECK(strstr(text, "Left") && strlen(param) > strlen(text) + 10,
+              "endless Rotate: \"%s\" in Edit Chips, a third line in the parameter menu", text);
+        PgChipCommand cnt = chip(0x06);
+        cnt.b[6] = 0x80; /* CNT-A <- value */
+        cnt.b[7] = 1;    /* + */
+        cnt.b[2] = 0x96; /* 150 hundredths */
+        cnt.b[3] = cnt.b[4] = cnt.b[5] = 0;
+        chip_help_text(&cnt, true, NULL, text, sizeof text);
+        CHECK(strstr(text, "CNT-A") && strstr(text, "1.5"), "counter operation: \"%s\" (hundredths as 1.5)", text);
+        int empty = 0;
+        for (int t = 1; t < PGCHIP_TYPE_END; t++) {
+            if (!pgchip_valid_type(t) || t == PGCHIP_RETURN)
+                continue;
+            PgChipCommand c = chip(t);
+            if (!chip_help_text(&c, false, NULL, text, sizeof text)) {
+                empty++;
+                printf("      type 0x%02X: no help sentence\n", t);
+            } else if (verbose)
+                printf("      0x%02X %s\n", t, text);
+        }
+        CHECK(empty == 0, "every chip type's default chip has a help sentence (%d without)", empty);
     }
 
     /* The mini-map (CPgChipWnd::CInfoWnd::Create FUN_08a2d4ec). Layouts from
@@ -308,7 +377,7 @@ int main(int argc, char **argv)
           "scroll: no clamp at the areas' edge (the first cell, 0x2D, scrolls to -0x23)");
 
     if (png) {
-        SDL_Surface *s = SDL_CreateSurfaceFrom(7 * CELL, 12 * CELL, SDL_PIXELFORMAT_ABGR8888, g_sheet, 7 * CELL * 4);
+        SDL_Surface *s = SDL_CreateSurfaceFrom(7 * CELL, 14 * CELL, SDL_PIXELFORMAT_ABGR8888, g_sheet, 7 * CELL * 4);
         if (s && SDL_SavePNG(s, png))
             printf("wrote %s\n", png);
         SDL_DestroySurface(s);
