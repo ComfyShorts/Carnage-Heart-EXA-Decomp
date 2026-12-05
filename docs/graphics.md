@@ -131,6 +131,23 @@ dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.
 
+### libgum's matrix stack and OKE models
+
+`CRender` gives libgum 4 projection, 4 view and 8 model matrices (`render.c`, as the
+game's object holds them). libgum does nothing when a push finds its stack full, and the
+pop after it then drops a matrix that was still needed. The game draws OKE models with
+its own node tree, but the port's `okemodel.c` draws them with libgum, and it used to
+push once per bone level: a deep chain (Moonlight: body > turret > arm > forearm > hand
+> gun) ran past the 8 matrices, so every bone drawn after it lost its parent's place.
+Moonlight's right arm, its Weapon 1 gun and its Weapon 3 launcher sat 0.64 too low
+(the launcher inside the dome); Norlander, Blockhead and Nidhogg's tail were broken the
+same way. Since 2026-12-05 each part is drawn under one push that walks its whole chain
+from the root (`draw_bone`), so a model never needs more than two model matrices of its
+own. `gum_push_misses()` (port-only) counts pushes that found the stack full;
+`chexa-oke-view-test` draws every body with two outer pushes and expects none.
+`gmo.c`'s own bone drawing (GMO files with bones) still pushes per level (not checked
+for depth).
+
 ## Pictures (`picture.c`)
 
 `picture_load` keeps every picture for the rest of the session: the screens keep their
