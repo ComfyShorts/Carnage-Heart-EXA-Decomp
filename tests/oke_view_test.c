@@ -161,6 +161,49 @@ int main(int argc, char **argv)
         okemodel_free(m);
     }
 
+    /* Body 35 (gs) is in the same table with eight emblem materials: slot 0 is
+     * material 0, slot 1 materials 1-3, slot 2 materials 4-7. Read from the wrong
+     * address the table matched no body, so slot i was only the i-th material and
+     * materials 3-7 never showed. */
+    m = okemodel_load(35, 0);
+    CHECK(m != NULL, "body 35 (gs) loads with paint 0");
+    if (m) {
+        static const uint8_t blank[512];
+        static const uint32_t pal[16] = {0};
+        int hidden = 0, n_emblem = okemodel_emblem_materials(m, &hidden);
+        CHECK(n_emblem == 8, "body 35: %d materials drawn with EMBLEM01 (8)", n_emblem);
+        okemodel_set_emblem(m, blank, pal, 7);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 0, "body 35 slots 7: %d of 8 hidden (0)", hidden);
+        okemodel_set_emblem(m, blank, pal, 2);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 5, "body 35 slot 1 only: %d of 8 hidden (5: materials 1-3 show)", hidden);
+        okemodel_set_emblem(m, blank, pal, 4);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 4, "body 35 slot 2 only: %d of 8 hidden (4: materials 4-7 show)", hidden);
+        okemodel_free(m);
+    }
+
+    /* Bodies 5, 23 and 24: their files give the emblem materials colour 0x00FFFFFF,
+     * alpha 0. The game sets a shown slot's colour to 0xFFFFFFFF (FUN_08a6b464 ->
+     * FUN_08b091e8), or the emblem never shows. */
+    static const int clear_bodies[3] = {5, 23, 24};
+    for (int k = 0; k < 3; k++) {
+        m = okemodel_load(clear_bodies[k], 0);
+        CHECK(m != NULL, "body %d loads with paint 0", clear_bodies[k]);
+        if (!m)
+            continue;
+        static const uint8_t blank[512];
+        static const uint32_t pal[16] = {0};
+        int clear_before = okemodel_emblem_clear(m), hidden = 0;
+        okemodel_set_emblem(m, blank, pal, 7);
+        int n = okemodel_emblem_materials(m, &hidden), clear_after = okemodel_emblem_clear(m);
+        CHECK(n == 3 && clear_before == 3 && clear_after == 0 && hidden == 0,
+              "body %d: %d emblem materials, %d clear (alpha 0) as loaded, %d clear with slots 7 (0)",
+              clear_bodies[k], n, clear_before, clear_after);
+        okemodel_free(m);
+    }
+
     /* The stick's turn (FUN_088fd20c mode 1): full right for one second (60 frames,
      * x 0xFF) turns 60 x 127 x 0.0006 = 4.572 rad round, wrapped to -1.711; full down
      * for 60 frames stops at pi/2 on the up-and-down angle, full up at -1.0208; the

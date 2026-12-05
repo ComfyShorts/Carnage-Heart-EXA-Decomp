@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Emblems on the OKE model (clear emblem colour, table address)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-apvb4x` (PR 37, not merged)
+- **What changed:**
+  1. A shown emblem place now sets its materials' colour to 0xFFFFFFFF, as the game
+     does (FUN_08a6b464 -> FUN_08b091e8; a hidden place gets colour 0). On bodies 5,
+     23 and 24 the model files give the emblem materials colour 0x00FFFFFF (alpha 0),
+     so the port drew them fully clear: no emblem on those bodies at all, in OKE
+     Configuration, the Emblems close-ups, the snapshot and battle. New
+     `gmo_set_material_color` / `gmo_material_color`.
+  2. The emblem-place table (0x08c2b65e, bodies 31, 34, 35, 36) was read from a wrong
+     address (0x0042F79E, right is 0x0042765E), so it matched no body. Only bodies 35
+     (gs) and 36 (gaz) change: their eight emblem materials now all show (before,
+     five never did).
+- **Why:** the owner saw no emblem on several bodies (the biped, the hover and the
+  four-legged crab shapes: bodies 5, 23, 24). Card 01's first body (8) had its emblem
+  on places 2 (top) and 3 (back) only, which the front view doesn't show; that one was
+  drawing correctly.
+- **Real or guess or not tested:**
+  - alpha-0 emblem colours on bodies 5, 23, 24 (all four paints), and none elsewhere:
+    real (read from every body's model files in the cloud)
+  - the game's show/hide colours: real (FUN_08a6b33c / FUN_08a6b464)
+  - emblem now drawn on bodies 5, 23, 24: real (cloud screenshots, OKE Configuration)
+  - table address and contents: real (read from the EBOOT)
+  - the layer flags the game also sets on a shown place (0xC000, FUN_08b63024 /
+    FUN_08b63064) are not ported; their meaning is unknown (guess: no visible effect)
+  - Placement toggles with Circle and Cross leaves (FUN_088cdbec masks 0x2000 /
+    0x4000); the game's own key guide (CHardString 0xC1) says "x On / Off". PPSSPP's
+    behaviour: not tested
+  - battle (same okemodel_set_emblem call): not tested in a battle
+  - Windows build: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then pick a card
+  with the biped, hover or crab body, OKE Configuration > Emblems > Placement, turn a
+  place on with Circle: the emblem shows in the close-up and on the model. CTest
+  `oke_view` checks bodies 5, 23, 24 and body 35's eight materials.
+- **Docs updated:** none.
+- **Known gaps:** the 0xC000 layer flags above.
+
 ## 2026-12-05: Faster drawing for battles with several OKEs (raster threads)
 
 - **Date:** 2026-12-05

@@ -68,5 +68,7 @@ const char *okemodel_type_name(int oke_id);
 void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots);
 /* For tests: the materials drawn with the emblem image, and how many are hidden. */
 int okemodel_emblem_materials(const OkeModel *m, int *hidden);
+/* For tests: how many shown emblem materials have a colour alpha of 0 (drawn clear). */
+int okemodel_emblem_clear(const OkeModel *m);
 
 #endif

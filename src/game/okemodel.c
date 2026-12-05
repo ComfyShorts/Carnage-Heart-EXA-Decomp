@@ -331,8 +331,11 @@ uint32_t okemodel_paint_mask(const OkeModel *m, int texture, int entry)
  * bit i of hardware +0x254 is set. For the bodies in the table at 0x08c2b65e (key =
  * body id, then three lists of up to 14 material numbers ending at -1, FUN_08a6b33c
  * / FUN_08a6b464), slot i is list i; for any other body, slot i is the i-th material
- * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing. */
-#define EMBLEM_BODIES 0x0042F79Eu /* 0x08c2b65e */
+ * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing;
+ * a shown slot's to 0xFFFFFFFF. That matters: on some bodies (the type-5 biped's
+ * part-dh / part-master, for one) the file gives the emblem materials colour
+ * 0x00FFFFFF, alpha 0, so without it they never show. */
+#define EMBLEM_BODIES 0x0042765Eu /* 0x08c2b65e */
 #define EMBLEM_BODY_SIZE 0x56
 #define EMBLEM_BODY_COUNT 4
 
@@ -345,6 +348,14 @@ static int16_t eboot_s16(uint32_t addr)
 static bool uses_emblem(const OkeModel *m, int material, int image)
 {
     return image >= 0 && gmo_material_file(m->parts, material) == image;
+}
+
+/* FUN_08a6b33c hides (colour 0) and FUN_08a6b464 shows (colour 0xFFFFFFFF) a slot. */
+static void show_emblem(OkeModel *m, int material, bool shown)
+{
+    gmo_set_material_hidden(m->parts, material, !shown);
+    if (shown)
+        gmo_set_material_color(m->parts, material, 0xFFFFFFFFu);
 }
 
 void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots)
@@ -372,14 +383,14 @@ void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *pal
                 int mat = eboot_s16(rec + 2 + (uint32_t)s * 0x1C + (uint32_t)j * 2);
                 if (mat == -1)
                     break;
-                gmo_set_material_hidden(m->parts, mat, !(slots >> s & 1));
+                show_emblem(m, mat, slots >> s & 1);
             }
         return;
     }
     int slot = 0;
     for (int mi = 0; mi < n; mi++)
         if (uses_emblem(m, mi, image)) {
-            gmo_set_material_hidden(m->parts, mi, !(slot < 3 && (slots >> slot & 1)));
+            show_emblem(m, mi, slot < 3 && (slots >> slot & 1));
             slot++;
         }
 }
@@ -395,6 +406,15 @@ int okemodel_emblem_materials(const OkeModel *m, int *hidden)
             if (hidden)
                 *hidden += gmo_material_hidden(m->parts, mi);
         }
+    return n;
+}
+
+int okemodel_emblem_clear(const OkeModel *m)
+{
+    int image = m && m->paint ? gmo_find_picture(m->paint, "EMBLEM01") : -1, n = 0;
+    for (int mi = 0; m && mi < gmo_material_count(m->parts); mi++)
+        if (uses_emblem(m, mi, image) && !gmo_material_hidden(m->parts, mi) && !(gmo_material_color(m->parts, mi) >> 24))
+            n++;
     return n;
 }
 

@@ -350,6 +350,17 @@ void gmo_set_material_hidden(Gmo *g, int material, bool hidden)
         g->materials[material].hidden = hidden;
 }
 
+void gmo_set_material_color(Gmo *g, int material, uint32_t abgr)
+{
+    if (g && material >= 0 && material < g->n_materials)
+        g->materials[material].diffuse = abgr;
+}
+
+uint32_t gmo_material_color(const Gmo *g, int material)
+{
+    return g && material >= 0 && material < g->n_materials ? g->materials[material].diffuse : 0;
+}
+
 bool gmo_material_hidden(const Gmo *g, int material)
 {
     return g && material >= 0 && material < g->n_materials && g->materials[material].hidden;
