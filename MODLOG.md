@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-05: Battle HUD text, weapons and program log; desert ground tiles
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/battle-hud-desert` (not merged)
+- **Branch and commit:** `claude/project-thread-v72775` (not merged)
 - **What changed:**
   - The battle HUD now draws the game's program log (the left panel listing the last
     9 chips the watched OKE ran, like `IF-BTN:BLUE`), the weapon window (weapon icons,
