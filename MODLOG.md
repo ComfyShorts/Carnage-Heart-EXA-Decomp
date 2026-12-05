@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Placed-chip menu (parameter sub-menu) laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** circle on a placed chip now shows the game's layout: the
+  sub-menus as the game's button column under the title band; the chip itself in a
+  small striped window at the bottom left, on top of the help line; and a wide striped
+  panel to its right listing the chip's settings ("Assign Button 4", "Button Status
+  Press Any Once"), numbers in the game's digit pictures with their unit, text in the
+  game's blue, and a faint white bar under the row the cursor is on. The status box
+  (cell and chip name) is hidden here, as in PPSSPP. The help window's top is now
+  `UI_HELP_Y` in `ui.h`.
+- **Why:** the owner's PPSSPP "Button Assignment" screenshot.
+- **Real or guess or not tested:**
+  - Real: `SetupSubMenu` `FUN_08a8ddbc`, `CPgChipRefWnd` `FUN_08a13b08` /
+    `FUN_08a13dc4`, `CPgChipInfoWnd` `FUN_08a06084`, its rows `FUN_08a063f0` /
+    `FUN_08a03c24` / `FUN_08a04828` / `FUN_08a041d8`, values `FUN_08a09a30`,
+    numbers `FUN_08a05150` / `FUN_08a052ac` / `FUN_08a0521c`, highlight `FUN_08a05a4c`.
+  - Checked: cloud shots of Action Assessment, Lock-On (two columns) and Halt (digits
+    with the "/30s" unit) against the PPSSPP shot's layout.
+  - Guess: the help window's top (226) is still the port's, and the windows sit on it.
+  - Not tested: real Windows; the Button Input chip itself (the test save has none).
+- **How to test:** OKE Configuration > Software > Edit Chips, Circle on a placed chip.
+- **Docs updated:** `docs/screens.md` (Parameter sub-menu row).
+- **Known gaps:** the range / direction pictures in the panel's left column are text;
+  the list and dial windows that open from the menu keep the port's places.
+
 ## 2026-12-05: Chip list (picker) laid out as the game's; striped windows' exact layout
 
 - **Date:** 2026-12-05

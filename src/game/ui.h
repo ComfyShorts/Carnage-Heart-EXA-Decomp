@@ -151,6 +151,8 @@ int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */
 
+#define UI_HELP_Y 226 /* the panel's top: the port's place (see ui.c) */
+
 void ui_help_draw(const char *text);
 
 /* ---- Yes/No question ---- */

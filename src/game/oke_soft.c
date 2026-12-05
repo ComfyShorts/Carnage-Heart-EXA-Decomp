@@ -449,7 +449,7 @@ static void follow_cursor(float dt)
 static const float k_zoom[SOFT_ZOOM_FIT] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f};
 static int g_zoom; /* outside g: kept while the game runs (soft_open clears g) */
 
-/* Where Fit puts the grid: under the title band, over the help line (ui.c's HELP_Y),
+/* Where Fit puts the grid: under the title band, over the help line (UI_HELP_Y),
  * left of the status box and the mini-map at the top right. */
 #define FIT_TOP 24
 #define FIT_BOTTOM 226
@@ -2419,11 +2419,28 @@ static void draw_key_guide(void)
     key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
 }
 
+/* CPgChipRefWnd (Create FUN_08a13b08, draw FUN_08a13dc4): a CStripeWnd (parts
+ * 0xCF-0xD3) the chip's size + (0x12, 10), on the help window's top at x 0; sd_wind6
+ * nine-sliced (8) at (10, 4), the chip's size + 2; the chip as it is being edited at
+ * (12, 6). */
+static void draw_param_ref(void)
+{
+    const int x = 0, y = param_reference_y();
+    ui_five_piece(0xCF, x, y, CELL + 0x12, CELL + 10);
+    nine_slice(soft_pic(SD(0x24)), x + 10, y + 4, CELL + 2, CELL + 2, 8, 0xFFFFFFFF, BLEND_ALPHA);
+    PgChipCommand c = *param_chip();
+    c.b[0] |= 0x80;
+    g_px = true;
+    draw_tile(&c, (float)(x + 12), (float)(y + 6));
+    g_px = false;
+}
+
 void soft_draw(void)
 {
     g_scale = zoom();
     draw_areas();
-    if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS)
+    /* the status window isn't up in the parameter sub-menu (PPSSPP shot) */
+    if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_PARAM)
         draw_status();
     draw_key_guide();
     switch (g.mode) {
@@ -2433,6 +2450,8 @@ void soft_draw(void)
     case M_SELECT: /* soft_draw_over: over the title band */
         break;
     case M_PARAM:
+        if (param_reference_shown())
+            draw_param_ref();
         param_draw();
         break;
     case M_RANGE_MENU:

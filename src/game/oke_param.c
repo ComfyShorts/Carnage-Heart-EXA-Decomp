@@ -21,6 +21,7 @@
 
 #include "font.h"
 #include "gamedata.h"
+#include "gu.h"
 #include "oke_parts.h"
 #include "pad.h"
 #include "psp_shim.h"
@@ -42,6 +43,9 @@
 #define SOFT_STRINGS 0x2A3
 #define PIC_UNIT "parts/soft/sd_tani0.gim" /* CSoftPicture 44 */
 #define PART_BF_SWND2 0x99
+#define PART_BF_MENB2 0x08 /* SetupSubMenu's CTopMenuWnd parts (as oke_soft.c's menu) */
+#define PART_BF_MENL2 0x09
+#define T_SOFT_PICTURE ADDR(0x08C8AAC8u) /* CSoftPicture's names, by the game's type */
 
 /* ---- the game's text ---- */
 
@@ -167,6 +171,9 @@ static struct {
     bool elevation;
     int angle, angle_step;
     float t;
+    UiMenu menu;                      /* the sub-menus, a CTopMenuWnd */
+    Tween hl[PGCHIP_SUB_ITEMS];       /* CPgChipInfoWnd's row highlights, per menu item */
+    int hl_on;                        /* the item whose highlight is fading in, -1 none */
 } p;
 
 /* ---- the chip's parameters ---- */
@@ -318,6 +325,13 @@ void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const Oke
     }
     p.count = pgchip_sub_menus(type(), p.subs);
     p.win = W_MENU;
+    /* SetupSubMenu (FUN_08a8ddbc): a CTopMenuWnd of parts 8 / 9 at (0, the title band
+     * + 4), items 0x18 - 5 apart, text (0, 6, 12, 12) */
+    ui_menu_init(&p.menu, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    for (int i = 0; i < p.count; i++)
+        ui_menu_add(&p.menu, sstr(label(p.subs[i])), p.subs[i], -1, PART_BF_MENB2, PART_BF_MENL2);
+    ui_menu_open(&p.menu);
+    p.hl_on = -1;
     SDL_Log("[soft] %s: %d sub-menus", ptr_string(T_CHIP_NAME, type()), p.count);
 }
 
@@ -604,6 +618,21 @@ static bool buttons_ok(void)
 ParamResult param_update(float dt)
 {
     p.t += dt;
+    ui_menu_update(&p.menu, dt);
+    if (p.menu.cursor != p.cursor) {
+        p.menu.cursor = p.cursor;
+        p.menu.pulse_t = 0.0f;
+    }
+    /* FUN_08a06d44: the cursor's row fades in over DAT_08c1da28 (1/6 s), the others out */
+    int on = p.cursor >= 0 && p.cursor < p.count ? p.cursor : -1;
+    if (on != p.hl_on) {
+        for (int i = 0; i < p.count; i++)
+            if (i == on || i == p.hl_on)
+                tween_start(&p.hl[i], tween_value(&p.hl[i]), i == on ? 1.0f : 0.0f, UI_TWEEN_TIME);
+        p.hl_on = on;
+    }
+    for (int i = 0; i < p.count; i++)
+        tween_step(&p.hl[i], dt);
     switch (p.win) {
     case W_MENU:
         if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -645,9 +674,8 @@ ParamResult param_update(float dt)
 
 /* ---- drawing ---- */
 
-#define MENU_X 8
-#define MENU_Y 40
-#define MENU_W 150
+#define MENU_Y (0x18 + 4) /* the sub-menu (p.menu) */
+#define MENU_PITCH (24 - 5)
 #define WIN_X 164
 #define ROW 14
 
@@ -673,38 +701,255 @@ static void draw_unit(int unit, int x, int y)
 
 static void draw_menu(void)
 {
-    int h = p.count * ROW + 12;
-    ui_frame(ui_part(PART_BF_SWND2), MENU_X, MENU_Y, MENU_W, h, 8, 1.0f);
-    for (int i = 0; i < p.count; i++)
-        ui_text(sstr(label(p.subs[i])), style(12, 0xFF303030), MENU_X + 14, MENU_Y + 6 + i * ROW, 1.0f);
-    draw_cursor_box(MENU_X + 8, MENU_Y + 5 + p.cursor * ROW, MENU_W - 16, ROW);
+    ui_menu_draw(&p.menu);
 }
 
-/* The chip's values beside the menu: a stand-in for CPgChipRefWnd (FUN_08a13b08). */
-static void draw_reference(void)
+/* ---- CPgChipInfoWnd (Create FUN_08a06084, its CInfoWnd FUN_08a03984) ----
+ * A CStripeWnd (parts 0xCF-0xD3) right of CPgChipRefWnd, out to x 0x1E8, 0x40 + 10
+ * high. Inside it, 6 pixels in, the chip's values sit in up to 2 columns of 4 rows
+ * (FUN_08a063f0): with 5 or more, the first half in the left column; the range and
+ * angle sub-menus (2-6) take the left column for a picture and the rest go right.
+ * Confirm (0) and Preview (1) are left out. */
+
+#define REF_W (0x40 + 0x12) /* CPgChipRefWnd: the chip's size (FUN_08a0bd64 / 6c) + 0x12, + 10 */
+#define REF_H (0x40 + 10)
+#define INFO_X REF_W
+#define INFO_W (0x1E8 - INFO_X)
+#define INFO_IN 6
+
+static Picture *soft_picture(int type)
 {
-    const int x = 300, y = 78, w = 172;
-    int rows = 0;
-    for (int i = 0; i < p.count; i++)
-        rows += p.subs[i] != PGCHIP_SUB_CONFIRM;
-    ui_fill(x, y, w, rows * 22 + 6, 0xC0202020);
-    int r = 0;
+    static Picture *cache[0x32];
+    static bool tried[0x32];
+    if (type < 0 || type >= 0x32)
+        return NULL;
+    if (!tried[type]) {
+        tried[type] = true;
+        const char *name = ptr_string(T_SOFT_PICTURE, type);
+        if (name && *name) {
+            char path[64];
+            snprintf(path, sizeof path, "parts/soft/%s.gim", name);
+            cache[type] = picture_load(path);
+        }
+    }
+    return cache[type];
+}
+
+int param_reference_y(void)
+{
+    return UI_HELP_Y - REF_H;
+}
+
+bool param_reference_shown(void)
+{
+    return p.win != W_RANGE && p.win != W_ANGLE && p.win != W_WARN;
+}
+
+/* FUN_08a03e58 / FUN_08a03eb4: the labels (0, 7, 13, 13) in colour 8, the values
+ * (0, 6, 12, 13) in 0xFFB2916B. */
+static TextStyle label_style(void)
+{
+    return text_style(0, 7, 13, 13, 0, 0, ui_game_color(8, 0xFF), 0);
+}
+
+static TextStyle value_style(void)
+{
+    return text_style(0, 6, 12, 13, 0, 0, 0xFFB2916B, 0);
+}
+
+/* sd_num2 (CSoftPicture 0x12): digits 10 x 11 at u = 10 d, '.' at u 100 (6 wide), '-'
+ * at u 120; drawn on the baseline (FUN_08a053e4 / FUN_08a0550c / FUN_08a0584c). */
+static void num_piece(int u, int w, int dw, int x, int base)
+{
+    Picture *pic = soft_picture(0x12);
+    if (pic)
+        picture_draw_ex(pic, x, base - 0xB, 0, dw, 0xB, u, 0, w, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+/* FUN_08a05150: the digits 9 apart, then the unit 2 further on its baseline. */
+static int draw_digits(int x, int base, int32_t v, int unit)
+{
+    if (v < 0)
+        v = -v;
+    char d[16];
+    int n = snprintf(d, sizeof d, "%d", (int)v);
+    for (int i = 0; i < n; i++, x += 9)
+        num_piece((d[i] - '0') * 10, 10, 10, x, base);
+    if (unit >= 0) {
+        uint32_t r = gamedata_word(T_UNIT + 4u * (uint32_t)unit, 0);
+        int h = r >> 24 & 0xFF;
+        draw_unit(unit, x + 2, base - h);
+        x += r >> 16 & 0xFF;
+    }
+    return x;
+}
+
+/* FUN_08a052ac: hundredths, "-" first, the point and the tenths / hundredths only when
+ * they aren't 0. */
+static void draw_hundredths(int x, int base, int32_t v)
+{
+    if (v < 0) {
+        num_piece(120, 10, 10, x, base);
+        x += 9;
+        v = -v;
+    }
+    x = draw_digits(x, base, v / 100, -1);
+    if (v % 100) {
+        num_piece(100, 6, 6, x - 2, base);
+        num_piece(v / 10 % 10 * 10, 10, 10, x + 5, base);
+        x += 0xE;
+        if (v % 10)
+            num_piece(v % 10 * 10, 10, 10, x, base);
+    }
+}
+
+/* The units FUN_08a09a30 puts after a number: -1 for a bare number, -2 for text. */
+static int number_unit(int sub)
+{
+    switch (sub) {
+    case 0x0D: case 0x0E: return 0x12;
+    case 0x12: case 0x23: case 0x3A: return 8;
+    case 0x16: case 0x19: case 0x1B: return 9;
+    case 0x21: case 0x2D: return 0x10;
+    case 0x25: case 0x26: return 6;
+    case 0x2A: case 0x48: return 0xB;
+    case 0x3B: return 0x11;
+    case 0x22: case 0x37: case 0x3F: case 0x42: return -1;
+    default: return -2;
+    }
+}
+
+/* FUN_08a09a30: one value at (x, baseline). */
+static void draw_value(int sub, int x, int base, int w)
+{
+    int32_t v = get(sub);
+    if (sub == 0x35 || (sub == 0x36 && v == 8)) {
+        draw_hundredths(x, base, sub == 0x35 ? v : get(0x35));
+        return;
+    }
+    if (sub == 0x4C && p.chip.b[3] == 2) {
+        draw_digits(x, base, get(0x12), 8);
+        return;
+    }
+    int unit = number_unit(sub);
+    if (unit >= -1) {
+        if (sub == 0x22 || sub == 0x37)
+            v++;
+        if (sub == 0x42 && v < 0) { /* FUN_08a0521c: a 7-wide "-" */
+            num_piece(120, 10, 7, x, base);
+            x += 6;
+        }
+        draw_digits(x, base, v, unit);
+        return;
+    }
+    char t[96];
+    value_text(sub, t, sizeof t);
+    TextStyle st = value_style();
+    (void)w;
+    ui_text(t, &st, x, base - st.height, 1.0f);
+}
+
+/* FUN_08a05a4c: the highlight, 15 high, white at 0.4 of `alpha`: clear at x, full from
+ * 24 to 48, clear again at x + w. */
+static void draw_highlight(int x, int y, int w, float alpha)
+{
+    typedef struct {
+        uint32_t color;
+        float x, y, z;
+    } V;
+    V *v = sceGuGetMemory(8 * (int)sizeof *v);
+    if (!v)
+        return;
+    uint32_t on = (uint32_t)(alpha * 0.4f * 255.0f) << 24 | 0xFFFFFF, off = 0x00FFFFFF;
+    float xs[4] = {(float)x, x + 24.0f, x + 48.0f, (float)(x + w)};
+    uint32_t cs[4] = {off, on, on, off};
+    for (int i = 0; i < 4; i++) {
+        v[2 * i] = (V){cs[i], xs[i], (float)y, 0.0f};
+        v[2 * i + 1] = (V){cs[i], xs[i], (float)(y + 15), 0.0f};
+    }
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 8, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+static bool is_picture_sub(int sub)
+{
+    return sub >= PGCHIP_SUB_RANGE && sub <= PGCHIP_SUB_ELEVATION;
+}
+
+static void draw_info(void)
+{
+    const int y = param_reference_y();
+    ui_five_piece(0xCF, INFO_X, y, INFO_W, REF_H);
+    const int ix = INFO_X + INFO_IN, iy = y + INFO_IN, iw = INFO_W - 2 * INFO_IN, ih = REF_H - 2 * INFO_IN;
+    /* where each menu item goes */
+    int col[PGCHIP_SUB_ITEMS], row[PGCHIP_SUB_ITEMS], total = 0;
+    bool picture = false;
+    for (int i = 0; i < p.count; i++) {
+        col[i] = -1;
+        if (is_picture_sub(p.subs[i]))
+            picture = true;
+        else if (p.subs[i] > 1)
+            total++;
+    }
+    int k = 0, r0 = 0, r1 = 0;
     for (int i = 0; i < p.count; i++) {
         int sub = p.subs[i];
-        if (sub == PGCHIP_SUB_CONFIRM)
+        if (sub <= 1)
             continue;
-        char v[96];
-        value_text(sub, v, sizeof v);
-        ui_text(sstr(label(sub)), style(10, 0xFFC0C0C0), x + 6, y + 3 + r * 22, 1.0f);
-        ui_text(v, style(10, 0xFFFFFFFF), x + 14, y + 13 + r * 22, 1.0f);
-        r++;
+        if (picture) {
+            if (is_picture_sub(sub))
+                col[i] = 0, row[i] = 0;
+            else
+                col[i] = 1, row[i] = r1++;
+        } else if (total < 5)
+            col[i] = 0, row[i] = r0++;
+        else {
+            col[i] = k < total / 2 ? 0 : 1;
+            row[i] = col[i] ? r1++ : r0++;
+            k++;
+        }
+        if (row[i] > 3)
+            col[i] = -1;
+    }
+    TextStyle ls = label_style();
+    int lw[2] = {0, 0};
+    for (int i = 0; i < p.count; i++)
+        if (col[i] >= 0 && !is_picture_sub(p.subs[i])) {
+            int w = ui_text_width(sstr(label(p.subs[i])), &ls);
+            if (w > lw[col[i]])
+                lw[col[i]] = w;
+        }
+    /* FUN_08a041d8: the rows' baselines spread over the height */
+    const int rh = 13;
+    for (int i = 0; i < p.count; i++) {
+        if (col[i] < 0)
+            continue;
+        int sub = p.subs[i];
+        int cx = col[i] ? iw / 2 : 0;
+        int base = rh * (row[i] + 1) + row[i] * ((ih - 4 * rh) / 3);
+        if (is_picture_sub(sub)) {
+            /* FUN_08a044d0 / FUN_08a04698 draw the range or the angle here: a stand-in */
+            char v[64];
+            value_text(sub, v, sizeof v);
+            ui_text(sstr(label(sub)), &ls, ix + cx, iy + base - ls.height, 1.0f);
+            TextStyle vs = value_style();
+            ui_text(v, &vs, ix + cx, iy + base + 3, 1.0f);
+            continue;
+        }
+        float a = tween_value(&p.hl[i]);
+        if (a > 0.0f)
+            draw_highlight(ix + cx - 2, iy + base - (rh + 15) / 2, iw / 2, a);
+        ui_text(sstr(label(sub)), &ls, ix + cx, iy + base - ls.height, 1.0f);
+        int vx = cx + lw[col[i]] + 0xC;
+        draw_value(sub, ix + vx, iy + base, iw - vx);
     }
 }
 
 static void draw_list(void)
 {
     int shown = p.n < LIST_SHOWN ? p.n : LIST_SHOWN;
-    const int y = MENU_Y + p.cursor * ROW;
+    const int y = MENU_Y + p.cursor * MENU_PITCH;
     int w = 130;
     for (int i = 0; i < p.n; i++) {
         char e[64];
@@ -737,7 +982,7 @@ static void draw_list(void)
 
 static void draw_dial(void)
 {
-    const int y = MENU_Y + p.cursor * ROW, w = 130;
+    const int y = MENU_Y + p.cursor * MENU_PITCH, w = 130;
     ui_frame(ui_part(PART_BF_SWND2), WIN_X, y, w, 46, 8, 1.0f);
     ui_text(sstr(label(p.then_sub >= 0 ? p.then_sub : p.dial->sub)), style(10, 0xFF606060), WIN_X + 10, y + 5, 1.0f);
     char s[24];
@@ -860,8 +1105,8 @@ static void draw_angle(void)
 
 void param_draw(void)
 {
-    if (p.win != W_RANGE && p.win != W_ANGLE && p.win != W_WARN)
-        draw_reference();
+    if (param_reference_shown())
+        draw_info();
     draw_menu();
     switch (p.win) {
     case W_LIST:

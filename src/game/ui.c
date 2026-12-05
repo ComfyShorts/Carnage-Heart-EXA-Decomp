@@ -386,16 +386,14 @@ void ui_menu_draw(const UiMenu *m)
  * (FUN_088ffec0) puts the text at the window's offset (8, 5) less 2. The panel's
  * place at the bottom of the screen is the port's. */
 
-#define HELP_Y 226
-
 void ui_help_draw(const char *text)
 {
     psp_help_text(text); /* the PC port lists the keys for the buttons it names */
-    ui_frame(ui_part(PART_SD_WIND0), 0, HELP_Y, 480, 272 - HELP_Y, 8, 0.9f);
+    ui_frame(ui_part(PART_SD_WIND0), 0, UI_HELP_Y, 480, 272 - UI_HELP_Y, 8, 0.9f);
     if (!text)
         return;
     TextStyle st = text_style_native(0, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
-    ui_text(text, &st, 8 - 2, HELP_Y + 5, 1.0f);
+    ui_text(text, &st, 8 - 2, UI_HELP_Y + 5, 1.0f);
 }
 
 /* ---- Yes/No question ---- */
