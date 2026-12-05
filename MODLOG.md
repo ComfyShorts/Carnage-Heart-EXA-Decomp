@@ -128,6 +128,24 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   positions on Plains differ from PPSSPP (random number drift, as on the desert).
   Fog on Frozen Planet looks lighter than PPSSPP's (not chased).
 
+## 2026-12-05: Title menu labels 2 px lower (measured)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the title menu's button labels (Start Game, Continue, Network
+  Play, and the Story / Battle menu after it) are drawn 2 px lower.
+- **Why:** the owner's PPSSPP shot has them 2 px lower than the port. The port's
+  placement follows `FUN_088d7efc` (y + dy -4 + (button 24 - text 18) / 2) and the
+  font code down to the sprite; no reason for the 2 px was found, so the owner chose a
+  measured correction (`MENU_TEXT_NUDGE` in `entrance.c`). The copyright line already
+  matched.
+- **Real or guess or not tested:** measured, not from the code. A cloud screenshot
+  now matches the PPSSPP shot row for row. Not tested on Windows.
+- **How to test:** start the port: the labels sit centred on the buttons as in PPSSPP.
+- **Docs updated:** `docs/screens.md` (CEntranceWnd row).
+- **Known gaps:** the cause of the 2 px is unknown. The help line text looked about
+  1 px lower in PPSSPP too (not changed).
+
 ## 2026-12-05: Select Map lists only the maps the save has
 
 - **Date:** 2026-12-05
