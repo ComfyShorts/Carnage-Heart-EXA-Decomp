@@ -104,6 +104,30 @@ typedef struct Ctx {
 
 static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type);
 
+
+/* A TIM2 image (the format's PSP form, which Sony's GMO runtime also takes): the
+ * Software Setup models (parts/soft/gmo/) carry their labels this way. Header 16
+ * bytes ("TIM2", version, format, u16 picture count); the first picture's header:
+ * u32 total, CLUT and image sizes, u16 header size, u16 colours, u8 format, mipmaps,
+ * CLUT type, image type, u16 width, height; then the pixels, then the CLUT. Only
+ * what these files use is read: 4- or 8-bit indexes (types 4 / 5), one level, a
+ * 32-bit CLUT (type 3, R G B A with A 0-255) in order. */
+static Picture *tim2_picture(const char *name, const uint8_t *d, int32_t size, const uint8_t *end)
+{
+    if (size < 16 + 48 || d + size > end)
+        return NULL;
+    const uint8_t *h = d + 16;
+    uint32_t clut = rd32(h + 4), img = rd32(h + 8);
+    uint16_t hs = rd16(h + 12), colours = rd16(h + 14);
+    int clut_type = h[18], type = h[19], w = rd16(h + 20), ht = rd16(h + 22);
+    if ((type != 4 && type != 5) || (clut_type & 0x3F) != 3 || w <= 0 || ht <= 0 ||
+        16 + (int64_t)hs + img + clut > size || colours > 256 || clut < 4u * colours)
+        return NULL;
+    uint32_t pal[256] = {0};
+    memcpy(pal, h + hs + img, 4u * colours);
+    return picture_from_pixels(name, type, w, ht, h + hs, pal);
+}
+
 static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
 {
     Gmo *g = c->g;
@@ -156,7 +180,9 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
                 break;
             if (rd16(q) == 0x8012 && sz > 8 && memchr(q + 8, 0, sz - 8))
                 name = (const char *)q + 8;
-            if (rd16(q) == 0x8013 && sz > 12)
+            if (rd16(q) == 0x8013 && sz > 12 && sz >= 12 + 4 && !memcmp(q + 12, "TIM2", 4))
+                pic = tim2_picture(c->path, q + 12, (int32_t)rd32(q + 8), q + sz);
+            else if (rd16(q) == 0x8013 && sz > 12)
                 /* palette-only GIMs too: an OKE paint file's second half */
                 pic = picture_from_memory_any(c->path, q + 12, (int32_t)rd32(q + 8));
             q += sz;

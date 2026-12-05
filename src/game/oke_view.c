@@ -193,6 +193,11 @@ static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model)
     sceGumUpdateMatrix();
 }
 
+OkeModel *oke_view_model(const OkeDataBase *card)
+{
+    return prepare(card) ? g_view.model : NULL;
+}
+
 void oke_view_draw(const OkeDataBase *card)
 {
     if (!prepare(card))
