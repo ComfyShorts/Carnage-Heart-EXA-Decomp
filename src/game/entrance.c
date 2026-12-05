@@ -61,6 +61,13 @@ typedef struct Wnd {
 
 #define MENU_ROW 21 /* item pitch in pixels */
 
+/* The labels sit 2 px lower in PPSSPP than this draw puts them (measured on the
+ * owner's title screen shot, 2026-12-05). FUN_088d7efc places the text at
+ * y + dy (-4) + (button height 24 - text height 18) / 2, as this file does, and
+ * the font code draws at that y; no reason for the 2 px was found in the code, so
+ * this is a measured correction, not the game's own number. */
+#define MENU_TEXT_NUDGE 2
+
 /* CEntranceWnd::Create (FUN_088d7104) */
 static void menu_create(Wnd *w, int tex_button, int tex_cursor, int first, int last, int x, int y)
 {
@@ -176,7 +183,8 @@ static void menu_draw(const Wnd *w)
             st.color = color;
             int tw, th;
             text_measure(s, &st, &tw, &th);
-            text_draw(s, &st, w->x + (bw - tw) / 2 - 4, y + w->text_dy + (bh - th) / 2, 0, NULL, NULL);
+            text_draw(s, &st, w->x + (bw - tw) / 2 - 4, y + w->text_dy + (bh - th) / 2 + MENU_TEXT_NUDGE, 0,
+                      NULL, NULL);
         }
     }
     if (cursor) {
