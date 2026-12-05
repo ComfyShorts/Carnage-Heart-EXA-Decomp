@@ -190,7 +190,8 @@ static void scene_load(void)
              * the paint's marked palette entries, and its emblem (hardware +0, palette
              * +0x200, slots +0x254) goes on the body, as the design viewer does
              * (oke_view.c). Without this every OKE showed the paint files' placeholder
-             * red. The specular colour (+0x250) isn't ported. */
+             * red. The polish level (+0x250) sets the painted materials' specular, as
+             * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
                 okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
                                           (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
@@ -198,6 +199,8 @@ static void scene_load(void)
                 memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
                 okemodel_set_emblem(g_scene.body[i], rec->hardware, emblem_pal,
                                     (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
+                okemodel_set_polish(g_scene.body[i], hw_word(rec, 0x250));
+                SDL_Log("[battle] OKE %d: polish level %d", i, hw_word(rec, 0x250) + 1);
             }
         }
     }
@@ -687,6 +690,45 @@ static void draw_scenery(void)
     }
 }
 
+/* The stage's lights on the OKEs. CBattleScene's set-up (FUN_0886936c) makes the
+ * parameter file's lights (directional, diffuse and specular: CLight FUN_08b17cf4,
+ * diffuse from the file by FUN_08b17ccc, ambient left black and specular white, the
+ * direction copied as the position) and the scene's draw (FUN_08b214d4) sets the
+ * stage's ambient as the GE's global ambient (FUN_08b17bb8). Each OKE's draw
+ * (FUN_08a6a074) turns its lights on around the model (CEntryLightUser::PushLight
+ * FUN_08b180c0 / PopLight FUN_08b181b0). The OKE materials are white in ambient and
+ * diffuse, so the stage's light shades the paint; the polish (specular) adds the
+ * shine. */
+static void oke_lights_on(void)
+{
+    const TerrainLights *lt = terrain_lights(g_scene.land);
+    if (!lt)
+        return;
+    sceGuEnable(GU_LIGHTING);
+    sceGuAmbient(lt->ambient);
+    sceGuColorMaterial(0);
+    for (int l = 0; l < 2; l++) {
+        if (!lt->on[l]) {
+            sceGuDisable(GU_LIGHT0 + l);
+            continue;
+        }
+        ScePspFVector3 dir = {lt->dir[l][0], lt->dir[l][1], lt->dir[l][2]};
+        sceGuEnable(GU_LIGHT0 + l);
+        sceGuLight(l, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &dir);
+        sceGuLightColor(l, GU_AMBIENT, 0xFF000000u);
+        sceGuLightColor(l, GU_DIFFUSE, lt->diffuse[l]);
+        sceGuLightColor(l, GU_SPECULAR, 0xFFFFFFFFu);
+    }
+}
+
+static void oke_lights_off(void)
+{
+    sceGuDisable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHT1);
+    sceGuDisable(GU_LIGHTING);
+    sceGuLightMode(0);
+}
+
 static void draw_scene3d(void)
 {
     sceGuViewport(2048, 2048, 480, 272);
@@ -743,8 +785,10 @@ static void draw_scene3d(void)
         }
     terrain_draw(g_scene.land);
     draw_scenery();
+    oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
+    oke_lights_off();
     draw_shots3d();
     draw_fx3d();
     sceGuDisable(GU_FOG);

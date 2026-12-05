@@ -48,6 +48,116 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** the folder window (triangle), the Replay Camera editor, the movie
   conversion, the per-second OKE data; the Total Play Time window on the System Menu.
 
+## 2026-12-05: Customize Music (System Menu)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-u8n47s` (not merged)
+- **What changed:**
+  - The System Menu's Customize Music opens the game's window (`src/game/bgm_custom.c`,
+    CBgmCustomWnd): the three play lists (Battle Mode, OKE Configuration, battles) with
+    what each plays, and a track list to tick tracks (triangle), listen (square), keep
+    (circle) or cancel (cross). Triangle on a list with 2+ tracks changes Repeat /
+    Shuffle / Random.
+  - The choices go into the save's BGM Player settings (new setters in `savedata.c`)
+    and the lists are rebuilt at once (`music.c`); keeping the Battle Mode list fades
+    the music out over 0.2 s and starts the new list.
+  - Software Setup now plays the OKE Configuration list (`music_design`, FUN_0888d9d4;
+    Story Mode plays row 0x11) and Battle Mode's list again when it closes. Before,
+    the port never played that list.
+  - New test `chexa-bgm-custom-test` (CTest `bgm_custom`).
+- **Why:** the owner's log showed `"Customize Music" isn't ported` (Shop item 0x1D
+  unlocks the menu item).
+- **Real or guess or not tested:**
+  - window layout, input, strings, sounds, save words, list rebuild, format cycle, the
+    0-or-1-ticked rule: real (export of FUN_08887bf4..FUN_0888c358, machine code at
+    0x088891cc for the 0-or-1 branch)
+  - Software Setup playing list 1: real (CSoftDesignFlow FUN_08a789fc calls FUN_0888d9d4);
+    the menu music starting again when Software Setup closes: guess (the Battle Mode
+    flow re-initialising, FUN_088377e8, calls FUN_0888d2ac)
+  - stencil text inside the cursor bar, the cursor's breathing and the list's slide
+    while scrolling: not ported (the port draws the cursor's row white and jumps)
+  - compared with PPSSPP: **not tested** (no PPSSPP shot of this screen yet); on real
+    Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the port,
+  Continue a Battle Data file that has Customize Music (buy it in the Shop, or tick
+  "Unlock all Shop items" in F1 > Port features), System Menu > Customize Music.
+  Circle on "Battle Mode", tick two tracks with triangle, circle: the left shows
+  "Repeat Play (3 Songs)" and the menu music changes. Square on a track plays it.
+  In the cloud: `ctest -R bgm_custom` (needs the disc).
+- **Docs updated:** `docs/screens.md` ("System Menu", new "Customize Music", "Music",
+  "Next"), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** no PPSSPP comparison yet; the Total Play Time window and the two
+  windows the game hides during this screen aren't ported anyway.
+## 2026-12-05: Deep bone chains on OKE models (Moonlight's launcher, arm and gun)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - OKE models draw each part under one matrix push that walks its bone chain from the
+    root, instead of one push per bone level (`src/game/okemodel.c`, `draw_bone`; the
+    battle's motion skeleton uses the same code).
+  - libgum counts pushes that found the stack full (`gum_push_misses`, port-only,
+    `src/platform/gu.c`).
+- **Why:** the owner's PPSSPP shots of Moonlight with Weapon 3 = Flying Decoy: the
+  launcher box stands on top of the dome; in the port only its top showed through. The
+  model matrix stack holds 8 matrices (`render.c`); Moonlight's chain body > turret >
+  arm > forearm > hand > gun ran past it, the push did nothing, and the pop after it
+  dropped the turret's place, so every bone drawn after (right arm, Weapon 1 gun,
+  Weapon 3 launcher) sat 0.64 too low.
+- **Real or guess or not tested:**
+  - the cause: real (printed the matrix each bone was drawn with: bone 17 at y 5.66
+    instead of 6.30; the data puts the launcher's foot on the dome's surface)
+  - Moonlight's launcher now stands on the dome in cloud screenshots, as in PPSSPP: real
+  - Norlander, Blockhead and Nidhogg (deep chains too) also change; Nidhogg's tail is
+    now one chain instead of pieces stacked under the body. Not compared with PPSSPP
+  - Sem (shallow chains) draws pixel for pixel the same as before: real
+  - the weight: the owner's same build shows 9194 kg in the port and in PPSSPP, so the
+    earlier gaps came from different builds in the two saves (real)
+  - on Windows: not tested
+  - `chexa-oke-view-test`: draws all 37 bodies (pose and motion skeleton) with two outer
+    pushes; no push finds the stack full (it found 32 before the fix)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware on Moonlight with Weapon 3 = Flying Decoy: the olive launcher
+  box stands on top of the dome, in front of the antenna. Rotate the camera: the right
+  arm and the Weapon 1 gun hang at the same height as the left side.
+- **Docs updated:** `docs/graphics.md` (libgum's matrix stack and OKE models), STATUS.md.
+- **Known gaps:** `gmo.c`'s own bone drawing still pushes per level (not checked);
+  Norlander, Blockhead and Nidhogg not compared with PPSSPP.
+
+## 2026-12-05: Battle lights (OKEs and ground lit, polish shines in battle)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - `terrain.c` reads each stage's lights from its parameter file (ambient at 0xF0, two
+    directional lights at 0x100), `terrain_lights()`.
+  - `battle.c` applies each OKE's polish level to its model and draws the OKEs with GE
+    lighting on: the stage's ambient and lights (`oke_lights_on` / `oke_lights_off`).
+  - The ground's vertex shading now uses the stage's ambient and lights (ambient +
+    diffuse x max(N.L, 0)) instead of the old 0.45 + 0.55 x N.L stand-in.
+  - Logs: `[battle] OKE n: polish level m`, `[terrain] map nn lights: ...`.
+  - New test `stage_lights` (map 01's light values).
+- **Why:** the owner asked for the polish shine and the game's shading in battle after
+  PR 43 (the battle drew its models unlit).
+- **Real or guess or not tested:**
+  - the file layout, the lights' type and colours, the global ambient, the OKE draw
+    pushing the lights: real (export: `FUN_0886936c`, `FUN_08924f50/60`,
+    `FUN_08b17cf4`, `FUN_08b17ccc`, `FUN_08b214d4`, `FUN_08a6a074`, `FUN_08b180c0`)
+  - ground: the game lights the land with the GE (`FUN_08927090`), but its vertex
+    colours and the material state there aren't read: white is assumed (guess). The
+    desert ground is still darker than in PPSSPP (about 100 vs 140 in the red channel),
+    as before this change: the cause is not found (not the lighting)
+  - scenery, sky, distant models: drawn unlit as before; not traced
+  - not ported: battle-end dimming, the OKE fade's ambient alpha
+  - 3v3 desert battle in the cloud: GE command time up about 0.3-0.5 ms a frame, raster
+    the same (cloud timings are noisy)
+  - full ctest passes except the four known partial-disc fails
+  - on Windows: not tested
+- **How to test:** start any battle with an OKE whose polish is level 5 (OKE
+  Customization > Polish): its painted parts show a white shine on faces turned up
+  towards the sun; at level 1 none. Every OKE is shaded (darker on faces away from the
+  light) on every map.
+
 ## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
 
 - **Date:** 2026-12-05

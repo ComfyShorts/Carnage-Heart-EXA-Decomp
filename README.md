@@ -69,7 +69,7 @@ parts lists show the numbers with the game's digit pictures and units (kg, P, GJ
 the Body list's close-up uses the game's camera (both checked against a PPSSPP
 screenshot in the cloud; not tested on Windows). Each OKE card's picture is taken
 as the game takes it, when you leave Hardware Setup, Customization or Emblems (checked
-in the cloud against the game's own stored pictures; not tested on Windows). OKE Customization's Polish now shines on the model as in the game (the paint's specular highlight, none at level 1, brightest at level 5), and the Polish window has the game's red marker box sliding between levels and the "Lv" number pictures (checked in cloud screenshots against PPSSPP, not tested on Windows; the battle models don't shine yet). The lists also show each part's icon,
+in the cloud against the game's own stored pictures; not tested on Windows). OKE Customization's Polish now shines on the model as in the game (the paint's specular highlight, none at level 1, brightest at level 5), and the Polish window has the game's red marker box sliding between levels and the "Lv" number pictures (checked in cloud screenshots against PPSSPP, not tested on Windows). In battle the OKEs are now lit by each map's own ambient and lights, so the polish shines there too and the ground is shaded the same way (checked in cloud screenshots; not tested on Windows). The lists also show each part's icon,
 the game's dark cursor bar, and names coloured by the weight the OKE would have with
 that part (green under 70 % of the payload, dark grey to 100 %, orange, red; cloud
 screenshots only, not tested on Windows). **F1** (or
@@ -152,7 +152,8 @@ a one-second 440 Hz tone and exits, as a check.
 
 Sound plays through SDL3 audio (see above): the menus' cursor, decide, cancel, OK and error sounds,
 the battle's gun reports, launches and hits, and the music (the title's, Battle Mode's
-menu and battle play lists from the save); `--mute` turns the output off. The music is
+menu, Software Setup's and battle play lists from the save, chosen with the System
+Menu's Customize Music); `--mute` turns the output off. The music is
 ATRAC3plus, decoded by the system libavcodec (FFmpeg, LGPL-2.1-or-later), linked
 dynamically: `tools/setup_pc_deps.sh --libavcodec` fetches the 32-bit one into `.deps`
 (`--libavcodec-only` for just that step). Without it the port builds with effects only.

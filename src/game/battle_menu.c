@@ -3,6 +3,7 @@
  * the screens not listed are left out and logged. */
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "bgm_custom.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -238,6 +239,7 @@ typedef enum {
     SCR_LESSON,     /* Story Mode: the Lesson card screen (lesson.c) */
     SCR_SYSTEM,     /* the System Menu (CSystemMngr mode 1) */
     SCR_SOUND,      /* Sound Levels (mode 5, CSoundVolumeWnd) */
+    SCR_MUSIC,      /* Customize Music (mode 6, CBgmCustomWnd, bgm_custom.c) */
     SCR_LOAD_KIND,  /* Load Game: Story Data or Battle Data (the port's, see update_system) */
     SCR_REPLAY,     /* Replay's popup (mode 0x13, FUN_08ab7734) */
 } ScreenId;
@@ -955,6 +957,7 @@ static void open_system_menu(void)
         g.message = s_mode(0x16);
         return;
     }
+    bgm_custom_reset(); /* a new CSystemMngr */
     push(SCR_SYSTEM);
     ui_menu_open(&g.sys);
 }
@@ -1175,6 +1178,10 @@ static int update_system(void)
             g.vol_cursor = 0;
             g.vol_y = m->cursor * 0x13 + 0x1A;
             push(SCR_SOUND);
+            break;
+        case 3: /* Customize Music: mode 6 (FUN_08ab54e0), Battle Mode only (help 0xCA) */
+            bgm_custom_open();
+            push(SCR_MUSIC);
             break;
         case 6: { /* Change Player Name */
             char name[PLAYER_NAME_INPUT + 1];
@@ -1755,6 +1762,10 @@ int battle_menu_update(float dt)
     case SCR_ASK: r = update_ask(dt); break;
     case SCR_SYSTEM: r = update_system(); break;
     case SCR_SOUND: r = update_sound(); break;
+    case SCR_MUSIC:
+        if (!bgm_custom_update(dt))
+            pop(); /* FUN_08ab6c4c: back to mode 1 */
+        break;
     case SCR_LOAD_KIND: r = update_load_kind(); break;
     case SCR_REPLAY: r = update_replay_popup(); break;
     case SCR_TEAMS: r = update_teams(); break;
@@ -1879,6 +1890,7 @@ static const char *help_text(void)
     case SCR_TEAMS: return g.teams_for_mission ? team_string(0x41) : s_arena(46); /* FUN_0880e834 */
     case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
     case SCR_SOUND: return design_string(0xCB + g.vol_cursor, 1);
+    case SCR_MUSIC: return bgm_custom_help();
     case SCR_LOAD_KIND: return design_string(0xB9, 1);
     case SCR_REPLAY: return design_string(g.replay_popup.help[g.replay_popup.cursor], 1);
     case SCR_SCENE: return NULL;
@@ -2537,6 +2549,9 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_SOUND:
         draw_sound();
+        break;
+    case SCR_MUSIC:
+        bgm_custom_draw();
         break;
     case SCR_LOAD_KIND:
         ui_popup_draw(&g.load_popup);

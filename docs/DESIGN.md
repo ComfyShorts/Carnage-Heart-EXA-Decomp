@@ -816,6 +816,41 @@ plays them from the System Menu, as the game does (see "Replays" in battle.md):
    and Play Replay loads a file and plays it, then returns to the System Menu.
 5. Tests (a file written and read back plays the same), cloud screenshots, docs.
 
+## Plan: Customize Music (done on `claude/project-thread-u8n47s`, steps 1-4)
+
+The System Menu's Customize Music (item 3, mode 6, `CBgmCustomWnd`, ctor `FUN_08887bf4`,
+Create `FUN_08887e2c`, input `FUN_08888af8`, draws `FUN_0888a328` / `FUN_0888ad48` /
+`FUN_0888b6f8`, key guide `FUN_0888c358`). Battle Mode only (help string 0xCA); the Shop
+sells it (menu limit 0x6A).
+
+What the game does:
+- Two panes. The left (a copy of Sound Levels' frame, part 0x9D, 0x109 x 0x3D at
+  (0x90, 0x53)) lists the three play lists: Battle Mode (the menus), OKE Configuration
+  (the software designer) and battles (labels parts 0x4B-0x50), each with "No Music",
+  the one track's title, or "Repeat / Shuffle / Random Play (%d Songs)" (design strings
+  0x101-0x104). The right (part 0x9D, 0xBB x 0xCC at (0x10D, 0x18)) lists the BGM
+  table's tracks (rows 1-0x36 that have a file), 12 at a time, with the ticked ones
+  marked and a scroll bar.
+- Left pane: up / down, circle opens the list's tracks (a working copy of its ticks),
+  triangle changes the play format (only with 2 or more tracks: Repeat -> Shuffle ->
+  Random), cross closes.
+- Right pane: up / down (scrolling), triangle ticks / unticks, square plays the track,
+  circle keeps the ticks (with 0 or 1 ticked, only the cursor's track is kept and the
+  format goes back to Repeat), cross throws the changes away. Leaving the pane plays the
+  menu list again.
+- The ticks are the save's BGM Player settings, already read by `music.c`; the lists are
+  rebuilt at once, and changing the menu list fades the music out over 0.2 s and starts it.
+
+Steps:
+1. `savedata`: setters for the ticks and the play format. `music.c`: the track list
+   (`FUN_08b351c0` / `FUN_08b35234`), rebuilding one list, its count and rows, the play
+   format change, and the OKE Configuration list (`FUN_0888d9d4`).
+2. `bgm_custom.c`: the window (input, both panes, key guide, help line), opened from
+   the System Menu.
+3. Software Setup plays the OKE Configuration list (CSoftDesignFlow `FUN_08a789fc`),
+   and the menu list again when it closes.
+4. A test (`bgm_custom` logic without the disc), docs/screens.md, MODLOG, README.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

@@ -333,6 +333,8 @@ void savedata_set_chip_page_cursor(int page, int index);
  * 1 shuffled, 2 at random). FUN_0889cf68 / FUN_0889d048 / FUN_0889d128, FUN_0889d208.. */
 bool savedata_bgm_enabled(int list, int row);
 int savedata_bgm_mode(int list);
+void savedata_set_bgm_enabled(int list, int row, bool on);
+void savedata_set_bgm_mode(int list, int mode);
 
 int savedata_map_state(int stage);
 void savedata_set_map_state(int stage, int value);

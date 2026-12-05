@@ -591,25 +591,62 @@ int okemodel_pose_count(const OkeModel *m)
     return m ? m->n_poses : 0;
 }
 
-static void draw_bone(const OkeModel *m, const OkePose *p, int bone, int depth, uint32_t hidden)
+/* A bone's own turn: the pose's angles, or a motion's quaternion. */
+typedef struct BoneTurns {
+    const OkePose *pose;
+    const float (*q)[4];
+    int n;
+} BoneTurns;
+
+static void bone_local(const OkeModel *m, const BoneTurns *t, int bone)
+{
+    const OkeBone *b = &m->bones[bone];
+    ScePspFVector3 v = {b->pivot[0], b->pivot[1], b->pivot[2]};
+    sceGumTranslate(&v);
+    if (t->pose) {
+        sceGumRotateY(t->pose->rot[bone][1]);
+        sceGumRotateX(t->pose->rot[bone][0]);
+        sceGumRotateZ(t->pose->rot[bone][2]);
+    } else if (t->q && bone < t->n) {
+        float x = t->q[bone][0], y = t->q[bone][1], z = t->q[bone][2], w = t->q[bone][3];
+        ScePspFMatrix4 r = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+                             2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+                             2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+                             0, 0, 0, 1}};
+        sceGumMultMatrix(&r);
+    }
+}
+
+/* Draws a bone and its children. Each part is drawn under one pushed matrix that
+ * walks the whole chain from the root (chain[0..depth]), not one push per level:
+ * the model stack holds 8 matrices (CRender, render.c), and a deep chain such as
+ * body > turret > arm > forearm > hand > gun used to run past it, so the push did
+ * nothing and the later pop dropped the turret's place: Moonlight's right arm, its
+ * Weapon 1 gun and its Weapon 3 launcher sat 0.64 too low (inside the dome). */
+static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chain, int depth, uint32_t hidden)
 {
     if (bone < 32 && (hidden >> bone) & 1)
         return;
+    chain[depth] = bone;
     const OkeBone *b = &m->bones[bone];
-    sceGumPushMatrix();
-    ScePspFVector3 t = {b->pivot[0], b->pivot[1], b->pivot[2]};
-    sceGumTranslate(&t);
-    if (p) {
-        sceGumRotateY(p->rot[bone][1]);
-        sceGumRotateX(p->rot[bone][0]);
-        sceGumRotateZ(p->rot[bone][2]);
-    }
-    if (b->part >= 0 && b->part < m->n_intact)
+    if (b->part >= 0 && b->part < m->n_intact) {
+        sceGumPushMatrix();
+        for (int i = 0; i <= depth; i++)
+            bone_local(m, t, chain[i]);
         gmo_draw_part(m->parts, m->part_of[b->part]);
-    for (int i = 0; i < m->n_bones && depth < OKE_MAX_BONES; i++)
+        sceGumPopMatrix();
+    }
+    for (int i = 0; i < m->n_bones && depth + 1 < OKE_MAX_BONES; i++)
         if (m->bones[i].parent == bone && i != bone)
-            draw_bone(m, p, i, depth + 1, hidden);
-    sceGumPopMatrix();
+            draw_bone(m, t, i, chain, depth + 1, hidden);
+}
+
+static void draw_bones(const OkeModel *m, const BoneTurns *t, uint32_t hidden)
+{
+    int chain[OKE_MAX_BONES];
+    for (int i = 0; i < m->n_bones; i++)
+        if (m->bones[i].parent < 0)
+            draw_bone(m, t, i, chain, 0, hidden);
 }
 
 void okemodel_draw(const OkeModel *m, int pose)
@@ -625,9 +662,8 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden)
     sceGumPushMatrix();
     ScePspFVector3 root = {p ? p->root[0] : 0, p ? p->root[1] : -m->ground, p ? p->root[2] : 0};
     sceGumTranslate(&root);
-    for (int i = 0; i < m->n_bones; i++)
-        if (m->bones[i].parent < 0)
-            draw_bone(m, p, i, 0, hidden);
+    BoneTurns t = {p, NULL, 0};
+    draw_bones(m, &t, hidden);
     sceGumPopMatrix();
 }
 
@@ -691,30 +727,6 @@ bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3])
     return true;
 }
 
-static void draw_bone_q(const OkeModel *m, const float (*q)[4], int n, int bone, int depth, uint32_t hidden)
-{
-    if (bone < 32 && (hidden >> bone) & 1)
-        return;
-    const OkeBone *b = &m->bones[bone];
-    sceGumPushMatrix();
-    ScePspFVector3 t = {b->pivot[0], b->pivot[1], b->pivot[2]};
-    sceGumTranslate(&t);
-    if (bone < n) {
-        float x = q[bone][0], y = q[bone][1], z = q[bone][2], w = q[bone][3];
-        ScePspFMatrix4 r = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-                             2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-                             2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
-                             0, 0, 0, 1}};
-        sceGumMultMatrix(&r);
-    }
-    if (b->part >= 0 && b->part < m->n_intact)
-        gmo_draw_part(m->parts, m->part_of[b->part]);
-    for (int i = 0; i < m->n_bones && depth < OKE_MAX_BONES; i++)
-        if (m->bones[i].parent == bone && i != bone)
-            draw_bone_q(m, q, n, i, depth + 1, hidden);
-    sceGumPopMatrix();
-}
-
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden)
 {
     if (!m)
@@ -722,8 +734,7 @@ void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)
     sceGumPushMatrix();
     ScePspFVector3 r = {root[0], root[1], root[2]};
     sceGumTranslate(&r);
-    for (int i = 0; i < m->n_bones; i++)
-        if (m->bones[i].parent < 0)
-            draw_bone_q(m, q, n, i, 0, hidden);
+    BoneTurns t = {NULL, q, n};
+    draw_bones(m, &t, hidden);
     sceGumPopMatrix();
 }
