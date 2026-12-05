@@ -65,6 +65,20 @@ void replay_record_begin(const BattleSetup *set, const Battle *b, uint32_t seed)
 void replay_record_step(float dt, uint32_t buttons, uint8_t lx, uint8_t ly);
 void replay_record_end(const Battle *b);
 
+/* Replay files (REPL<n>.CHE in the save folders ULJM05698REPLAY<n>). The game's
+ * files hold its CReplayCenter (kind 3, 0x46690 bytes); the port's hold its own
+ * record instead: "CHEXA-PC REPLAY", a version, then the fields above and the steps,
+ * little-endian. replay_file_size / replay_to_file fill `out` (replay_file_size bytes);
+ * replay_from_file checks and reads one into `r` (its steps allocated). */
+size_t replay_file_size(const Replay *r);
+void replay_to_file(const Replay *r, uint8_t *out);
+bool replay_from_file(Replay *r, const uint8_t *data, size_t size);
+void replay_free(Replay *r);
+/* An OKE's name as the record holds it (header +4, up to 0x1C bytes). */
+void replay_oke_name(const Replay *r, int i, char *out, size_t n);
+/* Make `r` the replay Start Replay plays (a copy; e.g. one loaded from a file). */
+void replay_set_last(const Replay *r);
+
 /* The last battle's record (the one Start Replay plays), or NULL. */
 const Replay *replay_last(void);
 void replay_clear(void);

@@ -123,7 +123,9 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   "Manual" in [battle.md](battle.md).
 - Replays (`replay.c`): every battle is recorded as its setup, the seed and each
   step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
-  game also re-runs the battle instead of storing pictures). See "Replays" in
+  game also re-runs the battle instead of storing pictures). `replay_files.c` saves
+  and loads records as `REPL<n>.CHE` in the Replay Data folders (the port's own file
+  contents in the game's folders). See "Replays" in
   [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
@@ -741,7 +743,7 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 **Left out / guesses:**
 - The RC view (`FUN_0886fbf4` / `FUN_0886ffe8`, used when you drive an OKE) and the
   Change Camera View chip's views stay as the old chase view.
-- The replay camera: the port has no replays.
+- The replay camera (the Replay Camera editor isn't ported).
 - "In action" (`FUN_0883ef60` / `FUN_0883efac`: motion scripts 0x22-0x24, upper body
   0x2a-0x2e, reactions 0x57-0x60) is read from the port's state: firing, attacking or
   flinching.
@@ -789,6 +791,30 @@ Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floo
 test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps'
 pieces", test `built_pieces`). Each step is
 committed on its own once the owner says so.
+
+## Plan: saved replays (branch `claude/project-thread-bmklc9`, Replay step 2)
+
+Status: steps 1-5 done in the cloud (not tested on Windows); see "Saved replays" in
+battle.md. Left for later: the folder window (Select Folder), the Replay Camera editor
+(step 3 of the Replay work), the movie conversion (step 4).
+
+Step 1 (PR 45) records every battle and replays the last one. Step 2 saves replays and
+plays them from the System Menu, as the game does (see "Replays" in battle.md):
+
+1. The Replay Menu at the top left under its title (owner's PPSSPP shot), not centred.
+2. A replay file: the game keeps replays as `REPL<n>.CHE` in save folders
+   `ULJM05698REPLAY<n>` (kind 3, 0x46690 bytes; folder name `REPLAY%d`, file `REPL%d`).
+   The port uses the same folders and names, but its own contents (the step-1 record:
+   setup, OKE records, seed, steps), because its battle isn't the game's. `savedata.c`
+   gets the replay kind with a variable size.
+3. `replay_files.c`: `CReplayFileWnd`'s screen for Save Replay Data and Load Replay
+   Data: the list (rows 0x33 apart, `[REPL1.CHE]` and the date, New Data), both teams
+   on the right (formation grid and names), the key guide (square Delete, triangle
+   Select Folder), and the messages (create the folder?, overwrite?, saved).
+4. The Replay Menu's Save Replay Data opens it; the System Menu's Replay item opens the
+   popup Play Replay / Convert to Low / S. / H. Res. (the converts log "isn't ported"),
+   and Play Replay loads a file and plays it, then returns to the System Menu.
+5. Tests (a file written and read back plays the same), cloud screenshots, docs.
 
 ## Plan: Customize Music (done on `claude/project-thread-u8n47s`, steps 1-4)
 
