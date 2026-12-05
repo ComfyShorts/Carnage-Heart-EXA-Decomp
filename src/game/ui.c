@@ -650,3 +650,70 @@ void ui_popup_draw(const UiPopup *p)
     if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
         ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);
 }
+
+/* The carousel lists' 3D card stacks (CTeamCardList FUN_08aceeb4: camera FUN_08acef9c,
+ * strips FUN_08acf2dc / FUN_08acf72c, sizes FUN_08ad1948; the Match Card list's copy
+ * FUN_08940eb4 / FUN_08943358). The list's rows are flat 2D; the cards scrolled out
+ * of it are sprites on a cylinder round the x axis, 3 degrees apart, seen through a
+ * 45 degree perspective (aspect 480 / 272, near 1, far 1000) from (ex, ey + 0.5,
+ * ez + 0.5) looking down -z, the viewport centred at (x + view_x - 0x710, 136).
+ * World units are the card picture's width: a card spans x 0..1 and the picture's
+ * height / width in y. With h the row height and y the window's top (bottom - rows h):
+ *   above = ceil(y / h), below = (h - y - rows h + 0x10F) / h,
+ *   r = (rows + above + below - 1) / 2 * h / W, y0 = (y / h - above) * h / W;
+ * card k after the shown rows (k >= top + rows + below), angle a = 3 (k - top - rows
+ * - below + 1): top edge y0 - r cos a, depth -r sin a, drawn from the last card on;
+ * card k before them (k < top - above), a = 3 (top - above - k): top y0 + r cos a.
+ * Both sprites are parallel to the screen, so each lands as a plain rectangle. The
+ * scroll eases (+0x114 / +0x12C) and the slide-in (+0x174) are not ported. */
+/* One hidden card's rectangle at angle a_deg; false when it lands off screen. */
+static bool card_stack_one(const UiCardStack *s, float a_deg, bool after, float r, float y0, float d4, int cx,
+                           int rect[4])
+{
+    float a = a_deg * 3.1415927f / 180.0f;
+    float top = after ? y0 - r * SDL_cosf(a) : y0 + r * SDL_cosf(a);
+    float z = -r * SDL_sinf(a);
+    float d = s->eye_z + 0.5f - z;
+    if (d <= 0.01f)
+        return false;
+    float k = (1.0f / SDL_tanf(3.1415927f / 8.0f)) * 136.0f / d; /* 240 / aspect = 136 */
+    float ey = s->eye_y + 0.5f;
+    int l = (int)SDL_floorf(cx + k * (0.0f - s->eye_x) + 0.5f), rr = (int)SDL_floorf(cx + k * (1.0f - s->eye_x) + 0.5f);
+    int t = (int)SDL_floorf(136.0f - k * (top - ey) + 0.5f), b = (int)SDL_floorf(136.0f - k * (top - d4 - ey) + 0.5f);
+    if (rr <= l || b <= t || t >= 272 || b <= 0)
+        return false;
+    rect[0] = l, rect[1] = t, rect[2] = rr - l, rect[3] = b - t;
+    return true;
+}
+
+int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, int top, int rects[][4], int max)
+{
+    if (s->item_h <= 0 || pic_w <= 0)
+        return 0;
+    float w = (float)pic_w;
+    int h = s->item_h, y = s->bottom - s->rows * h, n = 0;
+    int above = (y + h - 1) / h, below = (h - y - s->rows * h + 0x10F) / h;
+    float d0 = (float)h / w, d4 = (float)pic_h / w;
+    float r = (float)(s->rows + above + below - 1) * 0.5f * d0;
+    float y0 = ((float)(y - above * h) / (float)h) * d0;
+    int cx = s->x + s->view_x - 0x710;
+    for (int k = 0; k < top - above && n < max; k++) /* FUN_08acf2dc */
+        if (card_stack_one(s, 3.0f * (float)(top - above - k), false, r, y0, d4, cx, rects[n]))
+            n++;
+    for (int k = count - 1; k >= top + s->rows + below && n < max; k--) /* FUN_08acf72c */
+        if (card_stack_one(s, 3.0f * (float)(k - top - s->rows - below + 1), true, r, y0, d4, cx, rects[n]))
+            n++;
+    return n;
+}
+
+void ui_card_stack_draw(const UiCardStack *s, int count, int top)
+{
+    Picture *pic = ui_part(s->part);
+    if (!pic)
+        return;
+    int rects[64][4];
+    int n = ui_card_stack_rects(s, picture_width(pic), picture_height(pic), count, top, rects, 64);
+    for (int i = 0; i < n; i++)
+        picture_draw_ex(pic, rects[i][0], rects[i][1], 0, rects[i][2], rects[i][3], 0, 0, picture_width(pic),
+                        picture_height(pic), BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}

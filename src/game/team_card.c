@@ -253,6 +253,11 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y)
  * it, the scroll bar at the screen's right. */
 void team_card_list_draw(int cursor, int scroll)
 {
+    /* the teams out of view (FUN_08aceeb4, list mode 2: picture 0x33, camera
+     * (-0.85, -0.95, 0.65), viewport at x + 0x61E, FUN_08ad1948) */
+    static const UiCardStack stack = {0x33, TEAM_LIST_X, 0xE2, TEAM_LIST_PITCH, TEAM_LIST_ROWS, -0.85f, -0.95f, 0.65f,
+                                      0x61E};
+    ui_card_stack_draw(&stack, SAVE_TEAMS, scroll);
     for (int r = 0; r <= TEAM_LIST_ROWS; r++) {
         int t = scroll + r;
         if (t >= SAVE_TEAMS)
