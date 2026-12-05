@@ -266,6 +266,9 @@ void savedata_record_add(int offset);
 /* CBattleArenaRecordDataBase (FUN_08821540): how many of the 100 arena opponents
  * have result `result` (0 none, 1 bronze, 2 silver, 3 gold). */
 int savedata_arena_result_count(int result);
+/* FUN_088214a8: the medal won against arena opponent 0-99 (0 none, 1 bronze, 2 silver,
+ * 3 gold). */
+int savedata_arena_result(int opponent);
 
 /* The Test Program's settings, CBattleParam at +0x40C40 (reset FUN_0887e190, a new
  * game then sets the time to 120, FUN_0889c51c) and the stage at +0x41300

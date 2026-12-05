@@ -86,6 +86,9 @@ void ui_pic(Picture *p, int x, int y, float alpha, bool additive);
 
 /* A picture stretched to w x h as a nine-slice with `border` pixels kept. */
 void ui_frame(Picture *p, int x, int y, int w, int h, int border, float alpha);
+/* CWnd's frame with its own borders (FUN_08ae2b28): left, top, right and bottom kept
+ * from the picture's edges, the middle stretched. */
+void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b);
 
 void ui_fill(int x, int y, int w, int h, uint32_t abgr);
 

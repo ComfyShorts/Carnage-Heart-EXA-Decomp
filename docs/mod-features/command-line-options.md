@@ -7,6 +7,7 @@ to want have their own pages:
 
 - `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
+- `--shop-locked`: [shop-unlocked.md](shop-unlocked.md)
 - `--scale N`: [window-and-scaling.md](window-and-scaling.md)
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)

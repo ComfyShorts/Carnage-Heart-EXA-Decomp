@@ -33,6 +33,7 @@
 #include "packfile.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "shop_menu.h"
 
 static Pack g_pack;
 static int g_verbose;
@@ -288,6 +289,43 @@ static int check_icons_colors(const OkeDataBase *card)
     return bad;
 }
 
+/* The port's Shop unlock (shop_unlock.c, docs/mod-features/shop-unlocked.md): a new
+ * Battle Mode game sells bodies 14 and 33 and the Other items 0x14-0x1E (nine maps,
+ * Customize Music, Snapshot); after shop_unlock_all they are all owned, with the
+ * maps available and the two menu items on, nothing is for sale and no Victory
+ * Points are spent. An item put on sale afterwards (a mod) is unlocked the same way. */
+static int check_shop_unlock(void)
+{
+    int bad = 0;
+    savedata_battle_mode_new();
+    int money = savedata_money();
+    int n = shop_unlock_all();
+    if (n != 13)
+        printf("FAIL: shop unlock: %d items unlocked, 13 expected\n", n), bad++;
+    if (savedata_stock(STOCK_BODY, 14) != 2 || savedata_stock(STOCK_BODY, 33) != 2)
+        printf("FAIL: shop unlock: bodies 14 / 33 at %d / %d, not owned\n", savedata_stock(STOCK_BODY, 14),
+               savedata_stock(STOCK_BODY, 33)), bad++;
+    static const int k_maps[] = {0xE, 0xF, 0x10, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18};
+    for (unsigned i = 0; i < sizeof k_maps / sizeof k_maps[0]; i++)
+        if (!savedata_stage_available(k_maps[i]))
+            printf("FAIL: shop unlock: map %d not available\n", k_maps[i]), bad++;
+    if (savedata_menu_limit(LIMIT_SYSTEM + 3) != 1 || savedata_menu_limit(LIMIT_DESIGN + 5) != 1)
+        printf("FAIL: shop unlock: Customize Music / Snapshot not switched on\n"), bad++;
+    for (int g = 0; g < STOCK_GROUPS; g++)
+        for (int id = 0; id < 0x40; id++)
+            if (savedata_stock(g, id) == 1)
+                printf("FAIL: shop unlock: group %d item %d still for sale\n", g, id), bad++;
+    if (savedata_money() != money)
+        printf("FAIL: shop unlock spent Victory Points (%d -> %d)\n", money, savedata_money()), bad++;
+    savedata_set_stock(STOCK_WEAPON, 5, 1); /* a "modded" item put on sale */
+    if (shop_unlock_all() != 1 || savedata_stock(STOCK_WEAPON, 5) != 2 || shop_unlock_all() != 0)
+        printf("FAIL: shop unlock: an item put on sale later isn't unlocked once\n"), bad++;
+    if (g_verbose || bad)
+        printf("shop unlock: %d failure(s)\n", bad);
+    savedata_battle_mode_new();
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
@@ -357,6 +395,23 @@ int main(int argc, char **argv)
     }
     failures += check_unlock_all();
     checked++;
+    failures += check_shop_unlock();
+    checked++;
+    {
+        /* The Shop's Body list shows Hades at 11960 kg in PPSSPP (the owner's shot,
+         * 2026-12-05): the body's 11400 plus its full energy's 2800 x 0.2. */
+        int hades = -1;
+        for (int b = 0; b < OKE_BODIES; b++)
+            if (oke_body_name(b) && !strcmp(oke_body_name(b), "Hades"))
+                hades = b;
+        int w = hades >= 0 ? shop_menu_body_weight(hades) : -1;
+        if (g_verbose)
+            printf("shop: Hades (body %d) weighs %d in the specs window\n", hades, w);
+        if (w != 11960) {
+            printf("FAIL: the Shop's specs window gives Hades %d kg, PPSSPP shows 11960\n", w);
+            failures++;
+        }
+    }
     {
         static OkeDataBase preset;
         if (load("preset/arena/oke_b01_1.bin", &preset))

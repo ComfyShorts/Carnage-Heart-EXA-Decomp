@@ -252,29 +252,11 @@ static void cursor_box(int x, int y, int w, int h)
     ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
 }
 
-/* CWnd's frame with its own borders (FUN_08ae2b28 / FUN_08ae4e78): left, top,
- * right and bottom kept from the picture's edges, the middle stretched. */
-static void frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b)
-{
-    if (!p)
-        return;
-    int pw = picture_width(p), ph = picture_height(p);
-    int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
-    int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
-    int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
-    int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
-    for (int j = 0; j < 3; j++)
-        for (int i = 0; i < 3; i++)
-            if (ws[i] > 0 && hs[j] > 0)
-                picture_draw_ex(p, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
-                                0xFFFFFFFF, 0, 0, 0, 0);
-}
-
 /* CColorDesignWnd and CColorLusterWnd's frame: bf_twnd2 with borders 0x12, 0x12, 8, 8
  * (FUN_088a06dc / FUN_088a3730). */
 static void value_window(int x, int y, int w, int h)
 {
-    frame4(ui_part(PART_BF_TWND2), x, y, w, h, 0x12, 0x12, 8, 8);
+    ui_frame4(ui_part(PART_BF_TWND2), x, y, w, h, 0x12, 0x12, 8, 8);
 }
 
 /* CColorDesignWnd (Create FUN_088a07a8: 0x78 x 0x2C; draw FUN_088a0b80): the opening

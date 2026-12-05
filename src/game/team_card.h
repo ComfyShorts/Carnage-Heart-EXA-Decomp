@@ -32,5 +32,12 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y);
 void team_card_draw_emblem(int team, int x, int y);
 /* The same squeezed to size x size (the league table draws it 16 x 16). */
 void team_card_draw_emblem_size(int team, int x, int y, int size);
+/* Select Team's column of team cards (FUN_08acfde8: x 0xBE, y 0x10), shared by
+ * Team Formation and the Battle Arena; the card under `cursor` framed. */
+#define TEAM_LIST_X 0xBE
+#define TEAM_LIST_Y 0x10
+#define TEAM_LIST_PITCH 0x68 /* measured on the owner's PPSSPP shot; the game bends its cards on a carousel */
+#define TEAM_LIST_ROWS 2
+void team_card_list_draw(int cursor, int scroll);
 
 #endif

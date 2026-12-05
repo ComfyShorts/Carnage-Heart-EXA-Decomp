@@ -598,12 +598,8 @@ static void update_top(void)
     }
 }
 
-/* Select Team's list (FUN_08acfde8: x 0xBE, y 0x10, 0xE2 high): one column of
- * team cards, two in view (the next shows under the help window). */
-#define TEAM_LIST_X 0xBE
-#define TEAM_LIST_Y 0x10
-#define TEAM_PITCH 0x68 /* measured on the owner's PPSSPP shot; the game bends its cards on a carousel */
-#define TEAM_ROWS 2
+/* Select Team's list (FUN_08acfde8, team_card_list_draw): two cards in view. */
+#define TEAM_ROWS TEAM_LIST_ROWS
 
 static void update_teams(void)
 {
@@ -712,24 +708,6 @@ static const TextStyle *small(void)
     static TextStyle st;
     st = text_style(0, 5, 10, 10, 0, 4, 0xFF303030, 0);
     return &st;
-}
-
-/* Select Team (mode 4): the 16 team cards in a column (type 2), the cursor (lc_cur)
- * on the one under it, the scroll bar at the screen's right. */
-static void draw_team_list(void)
-{
-    for (int r = 0; r <= TEAM_ROWS; r++) {
-        int t = g.team_scroll + r;
-        if (t >= SAVE_TEAMS)
-            break;
-        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_PITCH, true);
-    }
-    int h = team_card_height(TEAM_CARD_TOP);
-    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 1,
-             TEAM_CARD_W + 2, h + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-    Picture *bar = ui_part(0x42);
-    int bw = bar ? picture_width(bar) : 0x10;
-    ui_scroll_bar(0x1E0 - bw, 2, 0xE0, SAVE_TEAMS, TEAM_ROWS, g.team_scroll);
 }
 
 static void draw_list(int x, int y, int w, int rows, int first, int count, int cursor,
@@ -854,7 +832,7 @@ void team_menu_draw(void)
         break;
     case MODE_TEAMS:
     case MODE_DELETE:
-        draw_team_list();
+        team_card_list_draw(g.team_cursor, g.team_scroll);
         break;
     case MODE_MEMBERS:
         team_members_draw(members_card);

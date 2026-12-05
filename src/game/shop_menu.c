@@ -26,7 +26,10 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "numeric.h"
+#include "oke_menu.h"
 #include "oke_parts.h"
+#include "part_view.h"
 #include "pad.h"
 #include "sound.h"
 #include "psp_shim.h"
@@ -37,9 +40,7 @@
 #define PART_BF_MENB5 0x0E
 #define PART_BF_MENL5 0x0F
 #define PART_BF_SWND5 0x9C
-#define PART_BF_SW0T0 0xCA /* the money window: top, three middles, bottom */
-#define PART_BF_SW0C0 0xCB
-#define PART_BF_SW0B0 0xCE
+#define PART_VIEW_FRAME 0xD4 /* parts 0xD4-0xD8: the viewer's and the map window's frame */
 
 /* splat addresses (Ghidra - 0x08804000) */
 #define S_SHOP 0x004286D4u         /* "Shop" */
@@ -57,6 +58,12 @@
 #define LIST_MAX 0x3D
 #define ROWS 8
 #define ROW_PITCH 16
+#define LIST_X 2      /* CShopSelectWnd (FUN_08a75148 from FUN_08a73798): (2, the title's */
+#define LIST_Y 0x18   /* bottom), 0xE0 x 0x8D (FUN_08a751fc) */
+#define LIST_W 0xE0
+#define LIST_H 0x8D
+#define MAP_WND 0x8B  /* the map window (FUN_0882f920 / FUN_0882f940): 0x8B x 0x8B */
+#define MAP_AREA 0x88 /* its picture is centred in 0x88 x 0x88 (FUN_0882fa04) */
 
 /* The price tables FUN_08a75b14 picks, a word per item, by stock group. */
 static const uint32_t k_price[CATEGORIES] = {
@@ -65,6 +72,11 @@ static const uint32_t k_price[CATEGORIES] = {
 /* The ids each list starts from (FUN_08a75440: CPUs from 0; additional armour,
  * weapons and options from 1, past "none"). */
 static const uint8_t k_first[CATEGORIES] = {0, 0, 0, 1, 1, 1, 0, 0};
+/* The category's hardware item (HwItem) for the viewer and the specs window: the
+ * Shop passes the specs window 0, 1, 2, 3, 4 and 7 (FUN_08a74510 -> FUN_088dca40),
+ * the modes FUN_088dce10 draws as bodies .. weapons and options; the Other items
+ * get 9, which it draws nothing for, and the window is hidden. */
+static const int8_t k_item[CATEGORIES] = {HWI_BODY, HWI_CPU, HWI_ARMOR, HWI_ADD_ARMOR, HWI_WEAPON1, HWI_OPTION1, -1, -1};
 static const uint8_t k_count[CATEGORIES] = {OKE_BODIES, OKE_CPUS, OKE_ARMORS, OKE_ADD_ARMORS,
                                             OKE_WEAPONS, OKE_OPTIONS, 0x36, 0x1F};
 
@@ -197,6 +209,7 @@ static void open_list(int cat)
 /* FUN_08a73698: back to the categories, rebuilt. */
 static void back_to_top(void)
 {
+    part_view_release(); /* FUN_08a72b44: the viewer cleared (FUN_088de8e0 0, FUN_088de6ec) */
     g.mode = MODE_TOP;
     if (build_top_menu() == 0) {
         g.done = true;
@@ -206,7 +219,7 @@ static void back_to_top(void)
 }
 
 /* FUN_08a721a8: what an Other item does. */
-static void apply_other(int id)
+void shop_apply_other(int id)
 {
     int type = other_type(id), value = other_value(id);
     switch (type) {
@@ -243,7 +256,7 @@ static void buy(void)
         savedata_spend_money(cost);
         savedata_set_stock(g.cat, id, 2);
         if (g.cat == CAT_OTHER)
-            apply_other(id);
+            shop_apply_other(id);
         /* "Purchased %s.": the name put in place of the %s. */
         const char *fmt = nz(gamedata_string(S_PURCHASED)), *at = strstr(fmt, "%s");
         if (at)
@@ -329,7 +342,14 @@ int shop_menu_update(float dt)
         case MODE_MESSAGE: update_message(); break;
         }
     }
+    /* The viewer follows the cursor (FUN_08a72cb4 .. FUN_08a73124: FUN_088de8e0 with
+     * the category's kind and the item under the cursor). */
+    if (!g.done && g.mode != MODE_TOP && g.count > 0 && k_item[g.cat] >= 0) {
+        part_view_set(k_item[g.cat], g.ids[g.cursor], NULL);
+        part_view_update(dt);
+    }
     if (g.done) {
+        part_view_release();
         SDL_Log("[shop] back to the Battle Mode menu, %d Victory Points", savedata_money());
         return 0;
     }
@@ -345,132 +365,105 @@ static const TextStyle *dark(void)
     return &st;
 }
 
-static const TextStyle *small(void)
+/* CShopSelectWnd (FUN_08a74dc4, Create FUN_08a75148, draw FUN_08a7604c), a
+ * CItemSelectList (FUN_08918900):
+ *  - the frame bf_swnd5 (part 0x9C) with borders 0x1F, 0x12, 8, 8 (FUN_08ae2b28);
+ *  - the cursor (+0x29C, FUN_088b3d78 with no picture, FUN_088b3cc0) a 0xD4 x 0xC bar
+ *    at (8, 8 + 16 r), drawn into the stencil: the game's colour 8, dark grey;
+ *  - each row's name in (0, 6, 12, 12) colour 8 outside the bar (+0x94) and colour 0,
+ *    white, inside it (+0xB4); the price (+0x404, CDrawNumeric with 4 cells,
+ *    FUN_088c3e6c) at (+0xA4, +8 + 16 r) with the unit P, the dark (blue) digits
+ *    outside the bar and the white ones inside;
+ *  - the scroll bar (+0xD4, FUN_088b28d0 at +0xE0, 0x8D high), from 9 rows.
+ * The name's x: the code puts it 0x1E past a getter of the window this reading didn't
+ * pin down; PPSSPP (the owner's shots, Body and Other) shows it 0xB past the window's
+ * left edge, as on OKE Configuration's lists, so the port uses 0xB. Nothing in the
+ * draw greys the items the player can't afford (PPSSPP at 0 P draws them all alike).
+ * The game slides the list and the cursor between rows; the port's jump. */
+static void draw_list(void)
 {
-    static TextStyle st;
-    st = text_style(0, 5, 10, 10, 0, 4, 0xFF303030, 0);
-    return &st;
-}
-
-static void text_right(const char *s, const TextStyle *st, int right, int y)
-{
-    ui_text(s, st, right - ui_text_width(s, st), y, 1.0f);
-}
-
-static void label_value(const char *label, const char *value, int x, int y, int vx)
-{
-    ui_text(nz(label), small(), x, y, 1.0f);
-    ui_text(nz(value), small(), vx, y, 1.0f);
-}
-
-/* The money window (FUN_0885e0c4: parts 0xCA-0xCE, five digits), at the right
- * edge (0x1E0 - its width, y 2). */
-static void draw_money(void)
-{
-    Picture *top = ui_part(PART_BF_SW0T0), *mid = ui_part(PART_BF_SW0C0), *bot = ui_part(PART_BF_SW0B0);
-    int w = top ? picture_width(top) : 64, x = 480 - w - 4, y = 2;
-    if (top && mid && bot) {
-        ui_pic(top, x, y, 1.0f, false);
-        ui_pic(mid, x, y + 16, 1.0f, false);
-        ui_pic(bot, x, y + 24, 1.0f, false);
-    } else {
-        ui_fill(x, y, w, 40, 0xC0F0F0F0);
-    }
-    char v[16];
-    snprintf(v, sizeof v, "%5d", savedata_money());
-    text_right(v, dark(), x + w - 8, y + 14);
-}
-
-/* CShopSelectWnd (part 0x9C, bf_swnd5): eight rows of 16, the name at +0x1E, the
- * price at +0xA4; the cursor bar 0xD4 x 0xC at (8, row * 16 + 8). */
-static void draw_list(int x, int y)
-{
-    const int w = 248, h = 144;
-    ui_frame(ui_part(PART_BF_SWND5), x, y, w, h, 8, 1.0f);
+    const int x = LIST_X, y = LIST_Y;
+    ui_frame4(ui_part(PART_BF_SWND5), x, y, LIST_W, LIST_H, 0x1F, 0x12, 8, 8);
+    TextStyle dark = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
+    TextStyle white = text_style(0, 6, 12, 12, 0, 4, ui_game_color(0, 0xFF), 0);
+    NumericStyle num = numeric_style(4, 0);
     for (int r = 0; r < ROWS && g.scroll + r < g.count; r++) {
         int i = g.scroll + r, id = g.ids[i], ry = y + 8 + r * ROW_PITCH;
-        if (i == g.cursor && g.mode == MODE_LIST)
-            ui_frame(ui_part(PART_BF_CUR0), x + 8 - 2, ry - 2, 0xD4 + 4, ROW_PITCH, 6,
-                     ui_pulse(SDL_GetTicks() / 1000.0f));
-        bool afford = price(g.cat, id) <= savedata_money();
-        TextStyle st = text_style(0, 6, 12, 12, 0, 4, afford ? 0xFF303030 : 0xFF909090, 0);
-        const char *name = nz(item_name(g.cat, id));
-        TextStyle narrow = text_style(0, 5, 10, 12, 0, 4, st.color, 0);
-        bool fits = ui_text_width(name, &st) <= 0xA4 - 0x1E + 0x30 - 34;
-        ui_text(name, fits ? &st : &narrow, x + 0x1E, ry + 1, 1.0f);
-        char v[16];
-        snprintf(v, sizeof v, "%d", price(g.cat, id));
-        text_right(v, &st, x + 0xA4 + 0x30, ry + 1);
+        bool cur = i == g.cursor && g.mode != MODE_TOP;
+        if (cur)
+            ui_fill(x + 8, ry, 0xD4, 0xC, ui_game_color(8, 0xFF));
+        ui_text(nz(item_name(g.cat, id)), cur ? &white : &dark, x + 0xB, ry, 1.0f);
+        num.selected = cur;
+        numeric_draw(&num, (float)price(g.cat, id), 0, NUM_UNIT_P, x + 0xA4, ry, 1.0f);
     }
-    if (g.count > ROWS) {
-        /* the scroll bar (FUN_088b28d0 at x 0xE0, 0x8D high) */
-        int bar = h - 12, kh = SDL_max(8, bar * ROWS / g.count);
-        int ky = y + 6 + (bar - kh) * g.scroll / SDL_max(1, g.count - ROWS);
-        ui_fill(x + 0xE0, y + 6, 4, bar, 0x40000000);
-        ui_fill(x + 0xE0, ky, 4, kh, 0xC0303030);
-    }
+    if (g.count > ROWS)
+        ui_scroll_bar(x + LIST_W, y, LIST_H, g.count, ROWS, g.scroll);
 }
 
-/* The windows at the right (0x1E0 - width, y 0x23): the part's numbers (the parts
- * data window FUN_088de8e0) or, for a map, its preview (FUN_0882f6a4). */
-static void draw_detail(int x, int y)
+/* FUN_089ed150 then FUN_089ed208: the blank card with only the body set that the
+ * specs window reads a body's numbers from (FUN_088dceec): energy and output 100 %,
+ * so the weight is the body's plus its full energy's (Hades: 11400 + 560 = 11960). */
+static void blank_card(OkeDataBase *card, int body)
+{
+    memset(card, 0, sizeof *card);
+    hw_set(card, HW_BODY, body);
+    hw_set(card, 0x248, -1);
+    hw_set(card, 0x24C, -1);
+    hw_set(card, 0x288, 1);
+    hw_set(card, HW_ENERGY, 100);
+    hw_set(card, HW_OUTPUT, 100);
+}
+
+int shop_menu_body_weight(int body)
+{
+    OkeDataBase card;
+    blank_card(&card, body);
+    return body_weight(body) + oke_energy_weight(&card); /* as FUN_088dceec's cell 0x32 */
+}
+
+/* The windows beside the list (CShopMngr's Initialize FUN_08a73798):
+ *  - a part: the viewer (+0xA30, CEquipmentViewerWnd at (0x1E0 - 0x80, 0x23), the
+ *    part turning or the body, set per category FUN_08a72cb4 .. FUN_08a73124) and the
+ *    specs window (+0x82C, FUN_088dcb90 at (-10, title + 0x8D) 500 x 0x3E, the same
+ *    cells as OKE Configuration's lists, with no card: FUN_088dca40(0, mode));
+ *  - a map (Other items 7 .. 0x1C, FUN_08a73208): the map window (+0xAB68,
+ *    FUN_0882f79c: frame parts 0xD4-0xD8, 0x8B x 0x8B at (0x1E0 - 0x8B, 0x23)) with
+ *    the map's picture (the table at 0x08bcf360, the same parts as the stage table
+ *    0x08c38fc4) at its own size, centred in 0x88 x 0x88 (FUN_0882fa04). No name. */
+static void draw_detail(void)
 {
     if (g.count <= 0)
         return;
-    int id = g.ids[g.cursor], w = 476 - x, lx = x + 10, vx = x + 108, ly = y + 10;
-    ui_frame(ui_part(PART_BF_SWND5), x, y, w, 150, 8, 1.0f);
-    ui_text(nz(item_name(g.cat, id)), dark(), lx, ly, 1.0f);
-    ly += 18;
-    char v[48];
-    const OkeDataBase *card = savedata_card(savedata_current_card());
-    bool used = savedata_card_used(savedata_current_card());
-    switch (g.cat) {
-    case 0:
-        snprintf(v, sizeof v, "%d", body_durability(id));
-        label_value(design_string(0x31, 1), v, lx, ly, vx);
-        snprintf(v, sizeof v, "%d", body_weight(id));
-        label_value(design_string(0x32, 1), v, lx, ly += 11, vx);
-        snprintf(v, sizeof v, "%d", body_payload(id));
-        label_value(design_string(0x33, 1), v, lx, ly += 11, vx);
-        snprintf(v, sizeof v, "%d", body_weapons(id));
-        label_value(design_string(0x34, 1), v, lx, ly += 11, vx);
-        snprintf(v, sizeof v, "%d", body_energy(id));
-        label_value(design_string(0x35, 1), v, lx, ly += 11, vx);
-        snprintf(v, sizeof v, "%d", body_heat(id));
-        label_value(design_string(0x36, 1), v, lx, ly += 11, vx);
-        break;
-    case 1:
-        snprintf(v, sizeof v, "%d x %d", cpu_program_width(id, 0), cpu_program_width(id, 0));
-        label_value(design_string(0x37, 1), v, lx, ly, vx);
-        snprintf(v, sizeof v, "%d", cpu_weight(id));
-        label_value(design_string(0x39, 1), v, lx, ly += 11, vx);
-        break;
-    case 2:
-    case 3:
-        if (used) { /* the weight depends on the body: the current card's */
-            snprintf(v, sizeof v, "%d", g.cat == 2 ? armor_weight(card, id) : add_armor_weight(card, id));
-            label_value(design_string(g.cat == 2 ? 0x45 : 0x47, 1), v, lx, ly, vx);
-        }
-        break;
-    case 4:
-        ui_text(nz(design_string(0x3A, 1)), small(), lx, ly, 1.0f); /* the type on its own line: names run long */
-        ui_text(nz(oke_category_name(weapon_category(id))), small(), lx + 8, ly + 11, 1.0f);
-        break;
-    case 5:
-        snprintf(v, sizeof v, "%d", option_weight(id));
-        label_value(design_string(0x51, 1), v, lx, ly, vx);
-        break;
-    case CAT_OTHER:
-        if (other_type(id) == 2) {
-            int stage = other_value(id);
-            Picture *pv = ui_part((int)gamedata_word(T_STAGE_PART + 4u * (uint32_t)stage, 0));
-            ui_text(nz(ptr_string(T_STAGE_NAMES, stage)), small(), lx, ly, 1.0f);
-            if (pv)
-                picture_draw_ex(pv, lx, ly + 14, 0, 96, 96, 0, 0, picture_width(pv), picture_height(pv), BLEND_ALPHA,
-                                0xFFFFFFFF, 0, 0, 0, 0);
-        }
-        break;
+    int id = g.ids[g.cursor];
+    if (g.cat == CAT_OTHER) {
+        if (other_type(id) != 2)
+            return;
+        int x = 0x1E0 - MAP_WND, y = 0x23;
+        ui_five_piece(PART_VIEW_FRAME, x, y, MAP_WND, MAP_WND);
+        Picture *pv = ui_part((int)gamedata_word(T_STAGE_PART + 4u * (uint32_t)other_value(id), 0));
+        if (pv)
+            picture_draw(pv, x + (MAP_AREA - picture_width(pv)) / 2, y + (MAP_AREA - picture_height(pv)) / 2, 0,
+                         BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        return;
     }
+    if (k_item[g.cat] < 0)
+        return;
+    ui_five_piece(PART_VIEW_FRAME, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    OkeDataBase card;
+    if (g.cat == 0) {
+        /* The Shop's viewer is the design viewer's mode 5 (FUN_088de344(1) ->
+         * FUN_088de5fc -> FUN_088fcab8(5)): framed as mode 4, but its card is a new
+         * design of the body (FUN_088fcc14 -> FUN_089f3dd4), so the body shows the
+         * default colours (dark and light grey), not the current card's. */
+        memset(&card, 0, sizeof card);
+        hw_new_design(&card, id);
+        part_view_draw(PART_VIEW_X, PART_VIEW_Y, &card);
+    } else {
+        part_view_draw(PART_VIEW_X, PART_VIEW_Y, NULL);
+    }
+    sceGuEnable(GU_BLEND);
+    blank_card(&card, g.cat == 0 ? id : 0);
+    oke_parts_draw_specs(k_item[g.cat], id, &card, false, -1);
 }
 
 static void draw_message(void)
@@ -515,12 +508,12 @@ void shop_menu_draw(void)
     if (g.mode != MODE_TOP && g.top.count > 0)
         tt[tn++] = (MenuTitle){g.top.item[g.top.cursor].text, MTW_COLOR_SHOP};
     menu_title_draw(tt, tn);
-    draw_money();
+    battle_menu_draw_vp(); /* CShopMngr +0x6E4, refreshed every frame (FUN_08a74058) */
     if (g.mode == MODE_TOP) {
         ui_menu_draw(&g.top);
     } else {
-        draw_list(2, 0x18 + 2);
-        draw_detail(256, 0x23);
+        draw_list();
+        draw_detail();
         if (g.mode == MODE_MESSAGE)
             draw_message();
     }

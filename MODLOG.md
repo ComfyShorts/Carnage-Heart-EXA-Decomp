@@ -41,6 +41,108 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   "Battle stopped..." (0x61). Transfer Match Data's file lists, the team rule check,
   installed cards, the card stacks, the PSP system keyboard look.
 
+## 2026-12-05: Battle Arena screens match the game
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-r9ytdj` (not merged)
+- **What changed:**
+  - Battle Arena top menu: the chosen team's card at the top right and the
+    opponent's info window (title BATTLE ARENA Bnn, name, Conditions, Enemy Info,
+    Map, Victory Points, medal) at the bottom right, over a slideshow of the
+    opponent's three pictures. The port's own panels are gone.
+  - Select Opponent: the game's list window (12 rows, medals, scroll bar), the
+    opponent's own help text, and the tall info window with Match Time and the map
+    picture. Battle Mode lists B01..B50 (ids 50..99), Story Mode S01..S50.
+  - Select Team: Team Formation's card list (shared through `team_card_list_draw`).
+  - The arena battle now uses the opponent's barricade setting instead of always 1.
+- **Why:** the owner's PPSSPP shots of the three screens differed from the port.
+- **Real or guess or not tested:**
+  - layout, strings, values, slideshow timing, list behaviour: real (read from
+    `CBattleArenaMngr` and its windows in the export and machine code; strings and
+    tables are read from the EBOOT). Checked in the cloud against the owner's shots.
+  - cursor bar grey 0x6D6D6D: measured from the shot (guess at the source).
+  - the info frame's middle piece tiling (top 4 rows of the texture): guess that
+    matches the shot.
+  - the empty team card having no number: guess.
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle
+  Mode > Battle > Battle Arena; open Select Opponent, move through the list, pick
+  one, then Select Team; the member pictures on the team cards show the OKEs.
+  `chexa-savedata-test` checks the medal reader.
+- **Docs updated:** `docs/screens.md` (Battle Arena row).
+- **Known gaps:** Story Mode unlock filter, the rules window (square), list
+  slide animations, the 3D background, the VP and medal award after a win.
+
+## 2026-12-05: Everything in the Shop unlocked by default (Battle Mode)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-j8vwgq` (not merged)
+- **What changed:** when Battle Mode starts (new game, save loaded at the title, or the
+  System Menu's Load Game), everything the Shop has for sale is bought for free: bodies
+  14 and 33 (Hades, Nidhogg), the nine extra Battle Field maps, Customize Music and
+  Snapshot. No Victory Points are spent. The Shop's code is unchanged and stays in the
+  menu; anything put on sale later still sells there. New option `--shop-locked` turns
+  the unlock off. Story Mode is not touched. New file `src/game/shop_unlock.c`; the
+  Shop's Other-item effect is now `shop_apply_other` so the unlock reuses it.
+- **Why:** the owner wants all Shop items available from the start, and the Shop kept
+  for modding later.
+- **Real or guess or not tested:**
+  - what the Shop sells in a new Battle Mode game and what each Other item does: real
+    (the game's new-game stock `FUN_08918d5c`, the Other table read from the EBOOT).
+  - the unlock: tested in the cloud (`oke_parts` test, and a `--startup` run on a test
+    save: the log shows 19 items unlocked, Shop opens and closes at once with nothing
+    for sale; with `--shop-locked` the Shop shows 7 categories). Not tested on Windows.
+  - Select Map showing the nine maps and Customize Music / Snapshot showing in their
+    menus: follows from the code (same effect as buying them), not looked at in a shot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start Battle
+  Mode, then Battle > Map > Select Map (the extra maps), OKE Configuration > Body list
+  (Hades, Nidhogg), the System Menu (Customize Music), and the Shop (closes at once).
+  `ctest -R oke_parts` checks it.
+- **Docs updated:** `docs/mod-features/shop-unlocked.md` (new), its index
+  `docs/mod-features/README.md`, `command-line-options.md`, `unlock-all.md`.
+- **Known gaps:** a save made with the unlock keeps the items even with
+  `--shop-locked`. The how-to for adding modded items to the Shop is not started.
+
+## 2026-12-05: Shop screens matched to PPSSPP
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-66qhjt` (not merged)
+- **What changed:**
+  - Shop top menu and lists: the top-right window is now the game's Victory Points
+    window ("Victory Points" and the points with a P), the same one as the Battle
+    screen's.
+  - Item lists: the game's window size (0xE0 x 0x8D) and frame borders, a dark cursor
+    bar with white text, prices as the game's number pictures with the P unit (blue,
+    white under the cursor), the game's scroll bar beside the list. Items the player
+    can't afford are no longer greyed (the game doesn't).
+  - Parts (Body .. Option): the spinning part window at the top right (a body as a
+    close-up in its default greys) and the full-width specs strip along the bottom
+    (OKE Type, Durability, OKE Weight, Payload, ... with units), the same windows as
+    OKE Configuration's parts lists. The port's own text panel is gone.
+  - Body weight: the specs strip shows the body plus its full energy (Hades 11960 kg),
+    as the game; the port showed the body alone (11400).
+  - Other (maps): the map's picture in its own framed window, without the name.
+- **Why:** the owner's port/PPSSPP screenshot pairs of the Shop, Body and Other screens.
+- **Real or guess or not tested:**
+  - window places, sizes, parts, text colours, number pictures, viewer mode 5, specs
+    modes, map window and picture table: real (CShopMngr's Initialize `FUN_08a73798`,
+    `FUN_08a74510`, `FUN_08a7604c`, `FUN_0882f79c` / `FUN_0882fa04`, arguments read in the
+    machine code where the export dropped them).
+  - the list names at +0xB: guess from PPSSPP (the code reads +0x1E from a getter not
+    pinned down).
+  - Hades 11960 kg: real (matches PPSSPP; `oke_parts` test).
+  - cloud screenshots of the top menu, Body, Other and Weapon lists compared by eye
+    with the owner's PPSSPP shots. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Shop: the Victory Points window at the top right; Body shows Hades / Nidhogg with
+  4000P / 3000P, the turning body at the right and the stats strip (OKE Weight 11960kg);
+  Other shows the map list with 200P prices and the map picture in a frame.
+  `ctest -R oke_parts` (needs the disc).
+- **Docs updated:** `docs/screens.md` (Shop: Categories, Item list, Item info).
+- **Known gaps:** the list's and cursor's slides, the windows' slide in, the body view
+  hiding while scrolling; the top menu's selected button looks ~5 px shorter than
+  PPSSPP's (shared menu code, not changed).
+
 ## 2026-12-05: Fix garbled OKE card pictures (regression from the mipmap change)
 
 - **Date:** 2026-12-05
