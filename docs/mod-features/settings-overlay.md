@@ -72,6 +72,7 @@ were loaded from.
 | Fit to window | **Keep the PSP's shape** (black bars), **Whole-number scale only** (2x, 3x... the sharpest; bigger black bars), **Stretch to fill** (changes the picture's shape) | Keep shape | at once |
 | Vsync | Wait for the monitor before showing a frame (no tearing) | on | at once |
 | Show the frame rate | A small FPS counter in the top-left corner: how many frames a second the game shows (the PSP's is 60) | off | at once |
+| Drawing | **Software** (the CPU, as before) or **GPU (in development)**: the graphics card. Step 1 of the GPU renderer only shows the finished picture through the GPU; see [gpu-renderer.md](gpu-renderer.md) | Software | next start |
 | Present with | The SDL renderer that puts the picture on screen: Automatic, `direct3d11`, `direct3d12`, `direct3d`, `opengl`, `vulkan`, `gpu`, `software` (the list shows what your SDL has). If the one you pick fails, the port falls back to Automatic | Automatic | next start |
 | Drawing threads | CPU threads that draw the game's picture (0 = Automatic, all cores up to 8; 1 = the old one-thread drawing). See [raster-threads.md](raster-threads.md) | Automatic | next start |
 | Window size at start | 1x (480 x 272) to 8x | 2x (960 x 544) | next start |
@@ -188,6 +189,7 @@ filter = sharp # sharp, smooth or pixelart
 fit = keep_shape # keep_shape, integer or stretch
 vsync = yes
 renderer = auto # auto, or an SDL render driver (next start)
+backend = software # software, or gpu: the GPU renderer, in development (next start)
 raster_threads = 0 # 0 = all CPU threads, at most 8 (next start)
 window_scale = 2 # window size at start: 1 = 480 x 272
 show_fps = no

@@ -100,6 +100,10 @@ add_executable(chexa-portable-test tests/portable_test.c)
 chexa_target_setup(chexa-portable-test)
 target_link_libraries(chexa-portable-test PRIVATE chexa_core)
 
+add_executable(chexa-gpu-test tests/gpu_test.c)
+chexa_target_setup(chexa-gpu-test)
+target_link_libraries(chexa-gpu-test PRIVATE chexa_core)
+
 add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
 chexa_target_setup(chexa-overlay-input-test)
 target_link_libraries(chexa-overlay-input-test PRIVATE chexa_core)
@@ -276,6 +280,9 @@ if(CHEXA_HAVE_OVERLAY)
   set_tests_properties(settings_overlay PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                        PASS_REGULAR_EXPRESSION "settings menu opened.*window \\(frame 0\\) saved")
 endif()
+# The GPU renderer's device, shared renderer and present shader (skips without Vulkan).
+add_test(NAME gpu_present COMMAND chexa-gpu-test)
+set_tests_properties(gpu_present PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
 set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
                      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
