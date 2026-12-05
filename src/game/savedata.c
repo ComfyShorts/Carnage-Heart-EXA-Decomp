@@ -990,17 +990,24 @@ void savedata_apply_volume(int which)
         for (int c = SOUND_CAT_SE; c < SOUND_CATS; c++)
             sound_set_category_volume(c, v);
         break;
-    case 2:
-        /* FUN_08b359e4 sets category 1 (voice) to this, but a new system block has it
-         * at 0 and the voices still play on the PSP as far as we know, so what the
-         * category does there isn't clear yet. Not applied until it is checked
-         * against PPSSPP. */
+    case 2: /* FUN_08b359e4: category 1 */
+        sound_set_category_volume(SOUND_CAT_VOICE, v);
         break;
     }
 }
 
 void savedata_apply_volumes(void)
 {
+    /* A new system block (FUN_0889c0c0) has the voice volume at 0, yet the voices are
+     * heard on the PSP / PPSSPP, so how the game gets them heard with it isn't
+     * understood. The port starts the voice at full instead: a block still at the
+     * untouched defaults (music 1, effects 1, voice 0) gets voice 1. A player who
+     * really set the voice to 0 with music and effects at full gets it back at full
+     * once (the port's choice, see docs/screens.md "System Menu"). */
+    if (savedata_volume(0) == 1.0f && savedata_volume(1) == 1.0f && savedata_volume(2) == 0.0f) {
+        SDL_Log("[save] system data voice volume 0 with the other defaults: the port starts it at full");
+        savedata_set_volume(2, 1.0f);
+    }
     for (int i = 0; i < SAVE_VOLUMES; i++)
         savedata_apply_volume(i);
 }

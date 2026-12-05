@@ -96,13 +96,17 @@ int main(int argc, char **argv)
     savedata_new_system();
     CHECK(savedata_volume(0) == 1.0f && savedata_volume(1) == 1.0f && savedata_volume(2) == 0.0f,
           "new system volumes 1 / 1 / 0");
+    savedata_apply_volumes();
+    CHECK(savedata_volume(2) == 1.0f && sound_category_volume(SOUND_CAT_VOICE) == 1.0f,
+          "untouched defaults: the voice starts at full (port)");
     savedata_set_volume(0, 64.0f / 128.0f);
     savedata_set_volume(1, 32.0f / 128.0f);
+    savedata_set_volume(2, 16.0f / 128.0f);
     savedata_apply_volumes();
     CHECK(savedata_volume(0) == 0.5f && sound_category_volume(SOUND_CAT_MUSIC) == 0.5f, "music volume 0.5 applied");
     CHECK(sound_category_volume(SOUND_CAT_SE) == 0.25f && sound_category_volume(SOUND_CATS - 1) == 0.25f,
           "effect volume 0.25 in every effect category");
-    CHECK(sound_category_volume(SOUND_CAT_VOICE) == 1.0f, "voice category left alone (not understood yet)");
+    CHECK(sound_category_volume(SOUND_CAT_VOICE) == 0.125f, "voice volume 0.125 applied");
 
     /* Battle Data: two cards, saved, cleared, listed, loaded. */
     savedata_new_game();

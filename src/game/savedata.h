@@ -98,7 +98,8 @@ void savedata_set_current_card(int card);
 void savedata_card_clear(int card);
 void savedata_card_copy(int from, int to);
 /* System data +0x0 / +0x4 / +0x8 (FUN_0889c130 .. FUN_0889c158): the music, sound
- * effect and voice volumes, 0..1 (a new system block: 1, 1, 0). `which` 0-2. */
+ * effect and voice volumes, 0..1 (a new system block: 1, 1, 0; savedata_apply_volumes
+ * makes that voice 0 a 1, the port's choice). `which` 0-2. */
 #define SAVE_VOLUMES 3
 float savedata_volume(int which);
 void savedata_set_volume(int which, float volume);

@@ -9,8 +9,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **What changed:**
   - **Sound Levels** opens the game's volume window (BGM, SE, VOICE bars). Left /
     right change a volume, up / down move, triangle on VOICE plays the sample voice,
-    cross closes. Music and sound-effect volumes now really change the sound, and the
-    saved volumes are applied when the game starts.
+    cross closes. Music, sound-effect and voice volumes now really change the sound,
+    and the saved volumes are applied when the game starts.
   - **Load Game** asks Story Data or Battle Data, lists that kind's saves, loads the
     one chosen and restarts Battle Mode or Story Mode with it (from either mode).
   - **Backlight** is left out of the System Menu (a PC has no PSP backlight). This is
@@ -24,8 +24,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     kinds (`FUN_08a61820`) and its end (`FUN_08abb0b8` case 6).
   - Guess: the cursor bar colour in Sound Levels; the Story / Battle popup and file
     list stand in for the PSP's own load list.
-  - Uncertain: the voice volume is stored and shown but not applied (a new system
-    block has it at 0, yet voices play), until it's checked on PPSSPP.
+  - Uncertain: a new system block has the voice volume at 0, yet voices are heard on
+    the PSP. The port starts a block still at the untouched defaults (1, 1, 0) with
+    voice 1 (port's choice; the owner reported the VOICE bar did nothing before).
   - Checked: cloud screenshots of Sound Levels and the Load Game popup and list;
     Load Game from Battle Mode into Battle Mode and into Story Mode (logs); ctest.
   - Not tested: real Windows; hearing the volume change (the cloud has no audio).
