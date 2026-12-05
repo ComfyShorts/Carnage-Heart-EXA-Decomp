@@ -50,6 +50,9 @@ void oke_view_reset_turn(void);
  * body and paint stay the same). */
 void oke_view_draw(const OkeDataBase *card);
 void oke_view_release(void);
+/* The viewer's model of card's OKE (DAT_08c7a860's), loaded as oke_view_draw does; NULL
+ * when there is none. Software Setup's direction view draws it (soft_angle.c). */
+struct OkeModel *oke_view_model(const OkeDataBase *card);
 
 /* The close-up presets (0x08c7d770, FUN_088fde78 with +0x18ac8 set): preset 0-3 of the
  * card's body; the emblem editor uses 0-2 for its three places (+0x88). `snap` jumps

@@ -205,6 +205,7 @@ static struct {
     const char *title[MENU_TITLE_MAX];
     int title_count;
     Mode title_mode;
+    int title_param; /* param_title() when the titles were last set */
     bool title_set;
 } g;
 
@@ -603,7 +604,8 @@ static void title_push(const char *t)
  * 3 Edit Chips, 6 the picked chips and 0x12 the chip list "Edit Chips" (0x12); 4 / 5
  * Select Area (0x14); 0x11 the range menu 0x14 after an area, else 0x12; 7 / 10 Move
  * (0x1C), 8 / 0xB Copy (0x1D); 0xE Paste Macro (0x18); 0xF Move Start Location
- * (0x16); 0x13 the parameters and 0x1A the exits the chip's title (FUN_08a8a284);
+ * (0x16); 0x13 the parameters and 0x1A the exits the chip's title (FUN_08a8a284),
+ * the range / direction / elevation editors 0x25 / 0x26 / 0x27 over it;
  * 0x1D / 0x1E saving a macro 0x14 / 0x12; the card list "From Another OKE Card"
  * (0x20). The questions, counters and keyboards push nothing. */
 static void title_for_mode(void)
@@ -634,10 +636,14 @@ static void title_for_mode(void)
 
 int soft_titles(MenuTitle *out, int max)
 {
-    if (!g.title_set || g.title_mode != g.mode) {
+    int pt = g.mode == M_PARAM ? param_title() : -1;
+    if (!g.title_set || g.title_mode != g.mode || g.title_param != pt) {
         g.title_set = true;
         g.title_mode = g.mode;
+        g.title_param = pt;
         title_for_mode();
+        if (pt >= 0) /* the editors' own titles (FUN_08a7b620 / b748 / b858) */
+            title_push(sstr(pt));
     }
     int n = 0;
     for (int i = 0; i < g.title_count && n < max; i++)
@@ -719,6 +725,10 @@ static void update_param(float dt)
         g.mode = M_EDIT;
         return;
     }
+    /* Confirm (FUN_08a87894, item 0) pops the menu and pushes the exit step (0x1A)
+     * whichever way the menu was opened: from the chip list or from a chip on the grid
+     * (the owner's PPSSPP shot of Edit Chips after a Move Reticle edit is the step
+     * after this one, circle on the exits). */
     enter_connect();
 }
 
@@ -1795,8 +1805,8 @@ int soft_face_glyph(const PgChipCommand *c)
 
 /* ---- the smaller marks of the face routines (0x08C1F150's routines) ----
  * Each routine gets the chip's corner plus one (X, Y below); the helpers here are
- * the game's own, by their addresses. The range and angle pictures (FUN_08a0eea8's
- * fans, FUN_08a0e3ac / FUN_08a0e5d4) are drawn with GU lines and aren't ported. */
+ * the game's own, by their addresses, the range pictures (FUN_08a0eea8) and the
+ * angle dials (FUN_08a0e3ac / e5d4) among them. */
 
 static int gw(int g) { return glyph(g).w; }
 static int gh(int g) { return glyph(g).h; }
@@ -1806,6 +1816,165 @@ static void put(int g, int X, int Y, uint32_t color)
 {
     if (g >= 0)
         draw_sprite(soft_pic(PIC_ICON), glyph(g), (float)X, (float)Y, color);
+}
+
+/* FUN_08a0dc74: (r sin a, -r cos a), a in degrees wrapped once into 0..360. */
+static void polar(float r, int deg, float *x, float *y)
+{
+    if (deg < 0)
+        deg += 360;
+    else if (deg > 360)
+        deg -= 360;
+    float a = (float)deg * 0.017453292f;
+    *x = r * SDL_sinf(a);
+    *y = -(r * SDL_cosf(a));
+}
+
+/* Untextured primitives in face coordinates (the routines' through-mode vertices:
+ * colour 8888, float x y z), mapped onto the grid view like the sprites. */
+static void flat_draw(int prim, int n, const float *xs, const float *ys, uint32_t color)
+{
+    typedef struct {
+        uint32_t color;
+        float x, y, z;
+    } V;
+    V *v = sceGuGetMemory(n * (int)sizeof *v);
+    if (!v)
+        return;
+    for (int i = 0; i < n; i++) {
+        float X = g_px ? xs[i] : VIEW_X + (float)(((double)xs[i] - g.view_x) * g_scale);
+        float Y = g_px ? ys[i] : VIEW_Y + (float)(((double)ys[i] - g.view_y) * g_scale);
+        v[i] = (V){color, X, Y, 0.0f};
+    }
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(prim, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, n, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+/* The needle of FUN_08a0e3ac / FUN_08a0e5d4: a strip 2 wide (1 each side) and 7
+ * long from (cx, cy) at `deg`, in the chip's colour (DAT_08c852d8, white). */
+static void needle(float cx, float cy, int deg, uint32_t color)
+{
+    float lx, ly, px, py;
+    polar(7.0f, deg, &lx, &ly);
+    polar(1.0f, deg + 90, &px, &py);
+    float xs[4] = {cx - px, cx + lx - px, cx + px, cx + lx + px};
+    float ys[4] = {cy - py, cy + ly - py, cy + py, cy + ly + py};
+    flat_draw(GU_TRIANGLE_STRIP, 4, xs, ys, color);
+}
+
+/* FUN_08a0e3ac: the direction dial (glyph 0x6F) at (X, Y), its needle from the middle
+ * (+ 0.5); FUN_08a0e5d4: the elevation half dial (0x75), the needle from 2 left of its
+ * middle, 0 pointing right. Both take whole degrees / 2 and double them (FUN_089fc4d4). */
+static void dial_direction(int half, int X, int Y, uint32_t color)
+{
+    put(0x6F, X, Y, color);
+    needle((float)(X + gw(0x6F) / 2) + 0.5f, (float)(Y + gh(0x6F) / 2) + 0.5f, half * 2, color);
+}
+
+static void dial_elevation(int half, int X, int Y, uint32_t color)
+{
+    put(0x75, X, Y, color);
+    needle((float)(X + gw(0x75) / 2 - 2), (float)(Y + gh(0x75) / 2) + 0.5f, 90 - half * 2, color);
+}
+
+/* The pair under Select and Fire / Move Reticle (FUN_08a11018 / FUN_08a13044). */
+static void dial_pair(int dir_half, int elev_half, int X, int Y, uint32_t color)
+{
+    int w = gw(0x6F);
+    X += (-w - w / 2 + 0x3A) / 2;
+    dial_direction(dir_half, X, Y, color);
+    dial_elevation(elev_half, X + w / 2 + 4, Y, color);
+}
+
+/* ---- the range pictures (FUN_08a0eea8: the routine table at 0x08c1ed68, three by
+ * the range's kind, bit 0 of its first byte: 0 a fan round the OKE, 1 a box) ----
+ * The range's bytes: [0] the near / depth step << 1 | kind, [1] the width,
+ * [2] the far step (box: x), [3] the direction in 2 degrees (box: y). */
+static void int_right(int v, int slots, int X, int Y, uint32_t color);
+#define RANGE_COLOR 0xFFFFFFFFu /* DAT_08c852d8: the fans and boxes are white */
+
+/* PolarDraw (FUN_08a0dd10): glyph 0x6F in the chip's colour, then the fan between the near and far
+ * distances as a triangle strip, 36 degrees a step. */
+static void range_fan(const uint8_t *r, int X, int Y, uint32_t color)
+{
+    put(0x6F, X, Y, color);
+    if (r[1] == 0)
+        return;
+    int w = r[1] < 0x5A ? r[1] + 0x11 : r[1];
+    w = w / 18 * 18;
+    float cx = (float)(X + gw(0x6F) / 2) + 0.5f, cy = (float)(Y + gh(0x6F) / 2) + 0.5f;
+    int hi = (int8_t)r[3] * 2 + w, lo = (int8_t)r[3] * 2 - w;
+    int far = pgchip_range_distance(r[2]);
+    if (far <= 0)
+        return;
+    float inner = (float)pgchip_range_distance(r[0] >> 1) / (float)far * 7.0f;
+    float xs[64], ys[64];
+    int n = 0;
+    for (int a = hi; a >= lo && n + 2 <= 64; a -= 36) {
+        polar(inner, a, &xs[n], &ys[n]);
+        polar(7.0f, a, &xs[n + 1], &ys[n + 1]);
+        n += 2;
+    }
+    for (int i = 0; i < n; i++)
+        xs[i] += cx, ys[i] += cy;
+    if (n == 2) { /* one edge: the inner point again, a line-thin triangle */
+        xs[2] = xs[0], ys[2] = ys[0];
+        n = 3;
+    }
+    flat_draw(GU_TRIANGLE_STRIP, n, xs, ys, RANGE_COLOR);
+}
+
+/* FUN_08a0e0a8: glyph 0x70, then the box (x, y) +/- half its width and depth, in
+ * steps scaled by 8/110 and clipped to +/-110, as one sprite 1.5 wider each side. */
+static void range_box(const uint8_t *r, int X, int Y, uint32_t color)
+{
+    put(0x70, X, Y, color);
+    if (r[1] == 0 || (r[0] & 0xFE) == 0)
+        return;
+    const float k = 0.07272727f;
+    float cx = (float)(X + gw(0x70) / 2) + 0.5f, cy = (float)(Y + gh(0x70) / 2) + 0.5f;
+    int full = pgchip_range_distance(0x6E);
+    if (full == 0)
+        return;
+    int hw = pgchip_range_distance(r[1]) * 0x6E / full, hd = pgchip_range_distance(r[0] >> 1) * 0x6E / full;
+    hw = (hw + 1) / 2;
+    hd = (hd + 1) / 2;
+    int x = (int8_t)r[2], y = -(int8_t)r[3];
+    int x0 = SDL_max(x - hw, -0x6E), x1 = SDL_min(x + hw, 0x6E);
+    int y0 = SDL_max(y - hd, -0x6E), y1 = SDL_min(y + hd, 0x6E);
+    float xs[2] = {cx + (float)x0 * k - 1.5f, cx + (float)x1 * k + 1.5f};
+    float ys[2] = {cy + (float)y0 * k - 1.5f, cy + (float)y1 * k + 1.5f};
+    flat_draw(GU_SPRITES, 2, xs, ys, RANGE_COLOR);
+}
+
+/* FUN_08a0db64: a distance right-aligned in 3 digits, then "M" (glyph 0xD0). */
+static void range_metres(int v, int X, int Y, uint32_t color)
+{
+    int_right(v, 3, X, Y, color);
+    put(0xD0, X + gw(0xAC) * 3 + 1, Y, color);
+}
+
+/* FUN_08a0eea8 with routine 1 (FUN_08a0e8c8 / ec10: the picture's middle 0x23
+ * down) or 2 (FUN_08a0ea04 / ed4c: 3/8 of the glyph lower); with `labels`, the two
+ * distances to its right: far over near (a box: x over y). */
+static void range_picture(int routine, const uint8_t *r, bool labels, int X, int Y, uint32_t color)
+{
+    bool box = r[0] & 1;
+    int w = gw(0x6F), h = gh(0x6F);
+    X += (w >> 2) - 2;
+    Y += routine == 1 ? 0x23 : (h * 3 >> 3) + (box ? 0x1F : 0x21);
+    if (box)
+        range_box(r, X, Y - h / 2, color);
+    else
+        range_fan(r, X, Y - h / 2, color);
+    X += w + 3;
+    if (!labels)
+        return;
+    int top = box ? pgchip_range_distance((int8_t)r[2]) : pgchip_range_distance(r[2]);
+    int bottom = box ? pgchip_range_distance((int8_t)r[3]) : pgchip_range_distance(r[0] >> 1);
+    range_metres(top, X, Y - gh(0xAC) - 1, color);
+    range_metres(bottom, X, Y, color);
 }
 
 /* FUN_08a0d26c with an explicit corner: a placement from (X, Y). */
@@ -2100,6 +2269,10 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         break;
     }
     case 0x09: break;
+    case 0x0B: /* FUN_08a113d8 */
+    case 0x13: /* FUN_08a11e9c */
+        range_picture(2, b + 2, true, X, Y, color);
+        break;
     case 0x0A: { /* FUN_08a1119c: the weapon / option, then the count and its unit */
         int u = b[4], nx = X, ny = Y;
         if (u <= 9) {
@@ -2117,6 +2290,7 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         break;
     }
     case 0x0C: { /* FUN_08a1144c */
+        range_picture(1, b + 2, true, X, Y, color);
         int g = tab(0x08C1EF9Cu, b[6] & 0xF, 4), x2 = X + 0x1F, yc = row_c(Y);
         put(g, x2 - gw(g) * 3 / 2, yc, color);
         int_draw(b[7] & 0xF, 1, x2 - gw(g) / 2, yc, color);
@@ -2124,6 +2298,7 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         break;
     }
     case 0x0D: { /* FUN_08a115a8 */
+        range_picture(1, b + 2, true, X, Y, color);
         int x4 = X - gw(0xBD) * 3 / 2 + 0x1F, yc = row_c(Y), off = (2 - digit_count(b[6])) * gw(0xAC) / 2;
         int_centre(b[6], 2, x4, yc, color, &end);
         put(0xBD, x4 - gw(0xBD) + off, yc, color);
@@ -2133,6 +2308,7 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         break;
     }
     case 0x0E: { /* FUN_08a116e4 */
+        range_picture(1, b + 2, true, X, Y, color);
         int yc = row_c(Y);
         int_draw(b[7] & 0xF, 1, X + 0x1F - gw(0xAC), yc, color);
         unit_mark(b[7] >> 4, X + 0x1F, yc, color);
@@ -2178,6 +2354,7 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         break;
     }
     case 0x14: /* FUN_08a11f10 */
+        range_picture(1, b + 2, true, X, Y, color);
         place(11, tab(0x08C1F078u, b[6], 2), X, Y, color);
         break;
     case 0x15: /* FUN_08a11fb8 */
@@ -2249,15 +2426,17 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         put(0x16A, xs + gw(0x169) + 0x1F, r, color);
         break;
     }
-    case 0x26: { /* FUN_08a10f6c: the mode mark, weapon and count (the range isn't) */
+    case 0x26: { /* FUN_08a10f6c: the mode mark, weapon and count, the range */
         int g = tab(0x08C1ED80u, b[7] & 0xF, 3);
         if (g != 0x16B)
             put(g, X - gw(g) / 2 + 0x2E, Y + 0xF, color);
         weapon_count(b[6] & 7, (b[6] & 0xF8) >> 3, X, row_c(Y), color);
+        range_picture(1, b + 2, true, X, Y, color);
         break;
     }
-    case 0x27: /* FUN_08a11018 (the angle pictures aren't) */
+    case 0x27: /* FUN_08a11018 */
         weapon_count(b[4], b[5], X, row_c(Y), color);
+        dial_pair(b[2], (int8_t)b[3], X, Y - gh(0x6F) / 2 + 0x23, color);
         break;
     case 0x28: { /* FUN_08a12840: the mark, then the two counters' names */
         int g = b[4] == 0 ? 0xBB : 0xC3, aw = gw(0xAC), x4 = X - aw + 0x1D, y2 = Y + 0x23, y3;
@@ -2285,9 +2464,10 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         }
         break;
     }
-    case 0x2A: { /* Move Reticle (FUN_08a0f418; the angle pictures aren't) */
+    case 0x2A: { /* Move Reticle (FUN_08a13044: FUN_08a0f418, then the dials) */
         int g = b[2] == 0 ? 0xBB : 0xC3;
         put(g, gw(g) / 2 + X + 0x1F, Y - gh(g) + 0x1F, color);
+        dial_pair((b[4] | b[5] << 8) / 200, (int16_t)(b[6] | b[7] << 8) / 200, X, Y + 0x1F, color);
         break;
     }
     case 0x2B: { /* Shoot Reticle (FUN_08a0ef3c from (X + 1, Y + 8), FUN_08a0f2b4) */
@@ -2309,8 +2489,9 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
         }
         break;
     }
-    case 0x2E: { /* FUN_08a11d48 (the range isn't) */
+    case 0x2E: { /* FUN_08a11d48 */
         put(tab(0x08C1F044u, b[6] & 0xF, 3), X + 0x21, Y + 0x11, color);
+        range_picture(1, b + 2, true, X, Y, color);
         int g4 = tab(0x08C1F050u, b[6] >> 4, 3), yd = row_d(Y);
         put(g4, X + 0x1F - 2 * gw(g4), yd, color);
         put(tab(0x08C1F05Cu, b[7], 7), X + 0x1F - gw(g4) / 2, yd + gh(g4) - 0x12, color);
@@ -2319,6 +2500,7 @@ static void face_extra(const PgChipCommand *c, int X, int Y, uint32_t color)
     case 0x2F: { /* FUN_08a12334 */
         int r = row_a(Y), w = gw(0xC4);
         if (b[6] == 1) {
+            range_picture(2, b + 2, false, X + 2, Y, color);
             put(0xC4, X + 0x1F + w, r, color);
             put(0xC3, X + 0x1F + 2 * w, r, color);
         } else {
@@ -2828,9 +3010,15 @@ const char *soft_zoom_label(int level)
  * (0xCE), at x 2, or right-aligned at 0x1DE - width in the chip list (mode 0x12).
  * Only the modes the port has are listed; the paste modes' flip / turn guides
  * (0x198-0x19D) are left out because the port can't flip or turn a block yet. */
+static bool g_guide_right, g_guide_above_info; /* where key_guide_string's guide goes */
+
 static int key_guide_string(void)
 {
+    g_guide_right = g.mode == M_SELECT;
+    g_guide_above_info = false;
     switch (g.mode) {
+    case M_PARAM:
+        return param_key_guide(&g_guide_right, &g_guide_above_info);
     case M_EDIT: { /* mode 3 */
         const PgChipCommand *c = cursor_chip();
         if (!c)
@@ -2874,10 +3062,13 @@ static void draw_key_guide(void)
         sheet = picture_load(path);
     }
     TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
-    int x = g.mode == M_SELECT ? 0x1DE - key_guide_width(text, &st) : 2;
+    int x = g_guide_right ? 0x1DE - key_guide_width(text, &st) : 2;
+    /* on the help window, or (value windows) on CPgChipInfoWnd: its top - the guide's
+     * height (FUN_08a94ae4's ends) */
+    int y = g_guide_above_info ? param_reference_y() - (UI_HELP_Y - 0xCE) : 0xCE;
     int right = 0; /* where the game's guide ends */
     if (text && *text) {
-        key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
+        key_guide_draw(text, sheet, &st, x, y, 1.0f);
         right = x + key_guide_width(text, &st);
     }
     if (!zoom)
@@ -2895,12 +3086,12 @@ static void draw_key_guide(void)
 }
 
 /* CPgChipRefWnd (Create FUN_08a13b08, draw FUN_08a13dc4): a CStripeWnd (parts
- * 0xCF-0xD3) the chip's size + (0x12, 10), on the help window's top at x 0; sd_wind6
+ * 0xCF-0xD3) the chip's size + (0x12, 10), on the help window's top at x -4; sd_wind6
  * nine-sliced (8) at (10, 4), the chip's size + 2; the chip as it is being edited at
  * (12, 6). */
 static void draw_param_ref(void)
 {
-    const int x = 0, y = param_reference_y();
+    const int x = param_reference_x(), y = param_reference_y();
     ui_five_piece(0xCF, x, y, CELL + 0x12, CELL + 10);
     nine_slice(soft_pic(SD(0x24)), x + 10, y + 4, CELL + 2, CELL + 2, 8, 0xFFFFFFFF, BLEND_ALPHA);
     PgChipCommand c = *param_chip();
@@ -2913,7 +3104,10 @@ static void draw_param_ref(void)
 void soft_draw(void)
 {
     g_scale = zoom();
-    draw_areas();
+    if (g.mode != M_PARAM || !param_full_screen())
+        draw_areas();
+    else
+        param_draw(); /* under the key guide */
     draw_key_guide();
     switch (g.mode) {
     case M_MENU:
@@ -2922,6 +3116,8 @@ void soft_draw(void)
     case M_SELECT: /* soft_draw_over: over the title band */
         break;
     case M_PARAM:
+        if (param_full_screen())
+            break; /* drawn above */
         if (param_reference_shown())
             draw_param_ref();
         param_draw();

@@ -27,10 +27,18 @@ const PgChipCommand *param_chip(void);
 /* param_draw draws the menu and CPgChipInfoWnd; oke_soft.c draws CPgChipRefWnd (the
  * chip) at (0, param_reference_y()) when param_reference_shown(). */
 void param_draw(void);
+/* The direction / elevation editors cover the whole screen: the grid isn't drawn. */
+bool param_full_screen(void);
 bool param_reference_shown(void);
+int param_reference_x(void);
 int param_reference_y(void);
 /* The help line, or NULL for the chip's own sentence; `error` when it is one of the
  * game's red warnings. */
 const char *param_help(bool *error);
+/* The key guide's CSoftString for the current window, -1 none (UpdateKeyGuide
+ * FUN_08a94ae4); where it goes: right-aligned, and over the info window. */
+int param_key_guide(bool *right, bool *above_info);
+/* The CSoftString the open editor pushes onto the title stack, -1 none. */
+int param_title(void);
 
 #endif

@@ -28,6 +28,7 @@
 #include "pgchip_edit.h"
 #include "picture.h"
 #include "sound.h"
+#include "soft_angle.h"
 #include "ui.h"
 
 #define ADDR(a) ((a) - 0x08804000u)
@@ -152,6 +153,7 @@ typedef enum {
 static struct {
     PgChipCommand chip;
     const SoftwareDataBase *sw;
+    const OkeDataBase *card; /* its OKE stands in the direction view */
     int weapons, options, cpu_class;
     int subs[PGCHIP_SUB_ITEMS], count, cursor;
     Window win;
@@ -317,6 +319,7 @@ void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const Oke
     memset(&p, 0, sizeof p);
     p.chip = *chip;
     p.sw = sw;
+    p.card = card;
     if (card) {
         int body = hw_get(card, HW_BODY), cpu = oke_cpu_part(card);
         p.weapons = body_weapons(body);
@@ -381,6 +384,7 @@ static void choose(void)
         pgchip_angle_get(&p.chip, p.elevation, &p.angle);
         p.angle_step = pgchip_angle_step(&p.chip);
         p.win = W_ANGLE;
+        soft_angle_open(p.elevation);
         sound_se(SE_DECIDE, 1.0f);
         return;
     }
@@ -581,6 +585,8 @@ static void update_range(void)
 
 static void update_angle(void)
 {
+    if (!p.elevation)
+        soft_angle_input();
     if (pad_pressed(PSP_CTRL_CROSS)) {
         back_to_menu(SE_CANCEL);
         return;
@@ -713,7 +719,8 @@ static void draw_menu(void)
 
 #define REF_W (0x40 + 0x12) /* CPgChipRefWnd: the chip's size (FUN_08a0bd64 / 6c) + 0x12, + 10 */
 #define REF_H (0x40 + 10)
-#define INFO_X REF_W
+#define REF_X (-4) /* CPgChipRefWnd::Create (FUN_08a13b08) puts it 4 left of the screen */
+#define INFO_X (REF_X + REF_W)
 #define INFO_W (0x1E8 - INFO_X)
 #define INFO_IN 6
 
@@ -733,6 +740,11 @@ static Picture *soft_picture(int type)
         }
     }
     return cache[type];
+}
+
+int param_reference_x(void)
+{
+    return REF_X;
 }
 
 int param_reference_y(void)
@@ -877,6 +889,102 @@ static bool is_picture_sub(int sub)
     return sub >= PGCHIP_SUB_RANGE && sub <= PGCHIP_SUB_ELEVATION;
 }
 
+static bool is_angle_sub(int sub)
+{
+    return sub == PGCHIP_SUB_DIRECTION || sub == PGCHIP_SUB_ELEVATION;
+}
+
+/* FUN_08a04788: (r sin a, -r cos a), a in whole degrees wrapped once into 0..360. */
+static void polar(float r, int deg, float *x, float *y)
+{
+    if (deg < 0)
+        deg += 360;
+    else if (deg > 360)
+        deg -= 360;
+    float a = (float)deg * 0.017453292f;
+    *x = r * SDL_sinf(a);
+    *y = -(r * SDL_cosf(a));
+}
+
+/* The needle of FUN_08a070c4 / FUN_08a07a40: a strip 3 wide (1.5 each side) and 22.5
+ * long from (cx, cy), both ends 0xFF417560 (DAT_08c1d918) at the window's alpha, added
+ * to what is under it (sceGuBlendFunc(ADD, SRC_ALPHA, FIX 0xFFFFFFFF)). */
+static void info_needle(float cx, float cy, int deg, float alpha)
+{
+    typedef struct {
+        uint32_t color;
+        float x, y, z;
+    } V;
+    V *v = sceGuGetMemory(4 * (int)sizeof *v);
+    if (!v)
+        return;
+    float lx, ly, px, py;
+    polar(22.5f, deg, &lx, &ly);
+    polar(1.5f, deg + 90, &px, &py);
+    uint32_t c = (uint32_t)(0xFF * alpha) << 24 | 0x417560;
+    v[0] = (V){c, cx - px, cy - py, 0.0f};
+    v[1] = (V){c, cx + lx - px, cy + ly - py, 0.0f};
+    v[2] = (V){c, cx + px, cy + py, 0.0f};
+    v[3] = (V){c, cx + lx + px, cy + ly + py, 0.0f};
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuBlendFunc(0, 2, 10, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+    sceGuBlendFunc(0, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+/* FUN_08a04698: the direction and elevation pictures (sd_csys0 / sd_csys2, CSoftPicture
+ * 0xB / 0xD, the second 8 pixels into the first) with their needles, then "Direct." and
+ * "Elevat." (CSoftString 0xB / 0xC) on rows 0 and 1 right of them (FUN_08a03f88: the
+ * pictures' widths - 8), the values after the wider label + 6 (FUN_08a04034 /
+ * FUN_08a04e7c): whole degrees, a tenth when Move Reticle is in its 0.1-degree mode
+ * (byte 2 = 1), then the degree mark (unit 0x11). A direction past 180 shows as
+ * negative. Returns the labels' x. */
+static int draw_angle_info(int ix, int iy, int base0, int base1, const int hl_item[2])
+{
+    Picture *dir_pic = soft_picture(0xB), *elev_pic = soft_picture(0xD);
+    int dw = dir_pic ? picture_width(dir_pic) : 0x38, ew = elev_pic ? picture_width(elev_pic) : 0x20;
+    int dir = 0, elev = 0;
+    pgchip_angle_get(&p.chip, false, &dir);
+    pgchip_angle_get(&p.chip, true, &elev);
+    if (dir_pic)
+        picture_draw(dir_pic, ix, iy, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    info_needle((float)ix + 23.5f, (float)iy + 23.5f + 1.0f, dir / 100, 1.0f);
+    if (elev_pic)
+        picture_draw(elev_pic, ix + dw - 8, iy, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    info_needle((float)(ix + dw - 8) + 1.5f, (float)iy + 23.5f + 1.0f, 90 - elev / 100, 1.0f);
+    int lx = dw + ew - 8;
+    TextStyle ls = label_style();
+    const int base[2] = {base0, base1};
+    for (int r = 0; r < 2; r++) {
+        float a = hl_item[r] >= 0 ? tween_value(&p.hl[hl_item[r]]) : 0.0f;
+        if (a > 0.0f)
+            draw_highlight(ix + lx - 2, iy + base[r] - (13 + 15) / 2, (INFO_W - 2 * INFO_IN) / 2 - lx, a);
+        ui_text(sstr(0xB + r), &ls, ix + lx, iy + base[r] - ls.height, 1.0f);
+    }
+    int vx = ix + lx + ui_text_width(sstr(0xB), &ls) + 0xC - 6;
+    int tenths = type() == 0x2A && p.chip.b[2] == 1;
+    const int32_t v[2] = {dir > 18000 ? dir - 36000 : dir, elev};
+    for (int r = 0; r < 2; r++) {
+        int x = vx, b = iy + base[r];
+        int32_t a = v[r];
+        if (a < 0) {
+            num_piece(120, 10, 10, x, b); /* FUN_08a0584c */
+            x += 9;
+            a = -a;
+        }
+        x = draw_digits(x, b, a / 100, -1);
+        if (tenths) {
+            num_piece(100, 6, 6, x, b); /* FUN_08a0550c, then the tenth 5 on */
+            num_piece(a / 10 % 10 * 10, 10, 10, x + 5, b);
+            x += 0xE;
+        }
+        uint32_t ur = gamedata_word(T_UNIT + 4u * 0x11u, 0);
+        draw_unit(0x11, x + 2, b - (int)(ur >> 24 & 0xFF)); /* FUN_08a05748 */
+    }
+    return lx;
+}
+
 static void draw_info(void)
 {
     const int y = param_reference_y();
@@ -892,7 +1000,13 @@ static void draw_info(void)
         else if (p.subs[i] > 1)
             total++;
     }
-    int k = 0, r0 = 0, r1 = 0;
+    int k = 0, r0 = 0, r1 = 0, angle_hl[2] = {-1, -1};
+    bool angle = false;
+    for (int i = 0; i < p.count; i++)
+        if (is_angle_sub(p.subs[i])) {
+            angle = true;
+            angle_hl[p.subs[i] == PGCHIP_SUB_ELEVATION] = i;
+        }
     for (int i = 0; i < p.count; i++) {
         int sub = p.subs[i];
         if (sub <= 1)
@@ -928,8 +1042,10 @@ static void draw_info(void)
         int sub = p.subs[i];
         int cx = col[i] ? iw / 2 : 0;
         int base = rh * (row[i] + 1) + row[i] * ((ih - 4 * rh) / 3);
+        if (is_angle_sub(sub))
+            continue; /* drawn once below */
         if (is_picture_sub(sub)) {
-            /* FUN_08a044d0 / FUN_08a04698 draw the range or the angle here: a stand-in */
+            /* FUN_08a044d0 draws the range here: a stand-in */
             char v[64];
             value_text(sub, v, sizeof v);
             ui_text(sstr(label(sub)), &ls, ix + cx, iy + base - ls.height, 1.0f);
@@ -944,6 +1060,8 @@ static void draw_info(void)
         int vx = cx + lw[col[i]] + 0xC;
         draw_value(sub, ix + vx, iy + base, iw - vx);
     }
+    if (angle)
+        draw_angle_info(ix, iy, rh, rh * 2 + (ih - 4 * rh) / 3, angle_hl);
 }
 
 static void draw_list(void)
@@ -1075,36 +1193,60 @@ static void draw_range(void)
     ui_text(s, style(10, 0xFF303030), x + 10, y + h - 17, 1.0f);
 }
 
+/* The value window of CSoftDirectionWnd / CSoftElevationWnd (CInfoWnd, Create
+ * FUN_08a9a01c / FUN_08a9bb1c, draw FUN_08a9a314 / FUN_08a9be14): a CStripeWnd (parts
+ * 0xCF-0xD3) as wide as the degree mark (unit 0x11) + 9 a decimal + 99 (direction,
+ * FUN_08a9aaf8) or + 0x5A (elevation, FUN_08a9c5e8), the text's height + 0x10 high;
+ * the direction's at the top right (y 4, x 0x1E0 - its width - 1), the elevation's
+ * at (0x8B, 0x62). Inside: "Direct." / "Elevat." (CSoftString 0xB / 0xC) at (8, 8) in
+ * the labels' style; the number from x 0x38 (FUN_08a9a51c): a 7-wide minus there, the
+ * digits from 6 on, 9 apart, sd_num2 10 x 11 on the text's line (y + 7 + its height
+ * - 0xC); a decimal point 3 back and the tenth after it; the degree mark 2 on
+ * (FUN_08a9a9e8). The direction past 180 shows as negative (FUN_08a9a370). */
 static void draw_angle(void)
 {
-    const int x = WIN_X, y = 40, w = 200, h = 170;
-    ui_frame(ui_part(PART_BF_SWND2), x, y, w, h, 8, 1.0f);
-    ui_text(sstr(label(p.elevation ? PGCHIP_SUB_ELEVATION : PGCHIP_SUB_DIRECTION)), style(10, 0xFF606060), x + 10,
-            y + 5, 1.0f);
-    const float cx = x + w / 2.0f, cy = y + h / 2.0f + 4, rr = 60.0f;
-    float t = p.angle / 100.0f * 3.14159265f / 180.0f;
-    if (!p.elevation) { /* from above, 0 ahead, clockwise */
-        for (int a = 0; a < 360; a += 5) {
-            float u = a * 3.14159265f / 180.0f;
-            dot(cx + rr * SDL_sinf(u), cy - rr * SDL_cosf(u), a % 90 ? 0xFFC8C8C8 : 0xFF808080);
-        }
-        line(cx, cy, cx + rr * SDL_sinf(t), cy - rr * SDL_cosf(t), 0xFFE05020);
-    } else { /* from the side, the OKE facing right */
-        for (int a = -90; a <= 90; a += 5) {
-            float u = a * 3.14159265f / 180.0f;
-            dot(cx - 30 + rr * SDL_cosf(u), cy - rr * SDL_sinf(u), a % 45 ? 0xFFC8C8C8 : 0xFF808080);
-        }
-        line(cx - 30, cy, cx - 30 + rr * SDL_cosf(t), cy - rr * SDL_sinf(t), 0xFFE05020);
+    uint32_t ur = gamedata_word(T_UNIT + 4u * 0x11u, 0);
+    int unit_w = (int)(ur >> 16 & 0xFF), unit_h = (int)(ur >> 24 & 0xFF);
+    bool tenths = p.angle_step < 100;
+    TextStyle ls = label_style();
+    int w = unit_w + (tenths ? 9 : 0) + (p.elevation ? 0x5A : 99), h = ls.height + 0x10;
+    int x = p.elevation ? 0x8B : 0x1E0 - w - 1, y = p.elevation ? 0x62 : 4;
+    ui_five_piece(0xCF, x, y, w, h);
+    ui_text(sstr(p.elevation ? 0xC : 0xB), &ls, x + 8, y + 8, 1.0f);
+    int32_t v = p.angle;
+    if (!p.elevation && v > 18000)
+        v -= 36000;
+    int nx = x + 0x38, base = y + 7 + ls.height - 0xC + 0xB; /* num_piece draws up from the baseline */
+    if (v < 0) {
+        num_piece(120, 7, 7, nx, base);
+        v = -v;
     }
-    char s[24];
-    snprintf(s, sizeof s, "%s%d.%02d", p.angle < 0 ? "-" : "", (p.angle < 0 ? -p.angle : p.angle) / 100,
-             (p.angle < 0 ? -p.angle : p.angle) % 100);
-    ui_text(s, style(12, 0xFF303030), x + 10, y + h - 20, 1.0f);
-    draw_unit(0x11, x + 12 + ui_text_width(s, style(12, 0xFF303030)), y + h - 18);
+    nx += 6;
+    char d[16];
+    int n = snprintf(d, sizeof d, "%d", (int)(v / 100));
+    for (int i = 0; i < n; i++, nx += 9)
+        num_piece((d[i] - '0') * 10, 10, 10, nx, base);
+    if (tenths) {
+        num_piece(100, 10, 10, nx - 3, base);
+        nx += 3;
+        num_piece(v / 10 % 10 * 10, 10, 10, nx, base);
+        nx += 9;
+    }
+    draw_unit(0x11, nx + 2, y + 8 + ls.height - unit_h - 1);
+}
+
+bool param_full_screen(void)
+{
+    return p.win == W_ANGLE;
 }
 
 void param_draw(void)
 {
+    if (p.win == W_ANGLE) { /* the whole screen (CSoftDirectionWnd / CSoftElevationWnd) */
+        soft_angle_draw(p.card, p.elevation, p.angle, p.angle_step < 100);
+        draw_angle();
+        return;
+    }
     if (param_reference_shown())
         draw_info();
     draw_menu();
@@ -1113,7 +1255,6 @@ void param_draw(void)
     case W_CHECK: draw_list(); break;
     case W_DIAL: draw_dial(); break;
     case W_RANGE: draw_range(); break;
-    case W_ANGLE: draw_angle(); break;
     case W_WARN: {
         ui_frame(ui_part(PART_BF_SWND2), 90, 100, 300, 50, 8, 1.0f);
         ui_text(sstr(0x18E), style(12, 0xFF303030), 104, 108, 1.0f);
@@ -1123,43 +1264,63 @@ void param_draw(void)
     }
 }
 
-/* The game's button guides (CSoftString 0x1A4-0x1B5) with the buttons as text, on
- * two lines when long. */
-static const char *guide(int id)
+
+/* UpdateKeyGuide (FUN_08a94ae4) for modes 0x13-0x19: the CSoftString of the guide,
+ * -1 none. `right`: drawn right-aligned (x 0x1DE - its width; a value window
+ * over a menu of 6 or more items, or Weapon / Option's list); `above_info`: on top of
+ * CPgChipInfoWnd (modes 0x14 / 0x15) instead of the help window. */
+int param_key_guide(bool *right, bool *above_info)
 {
-    static char out[160];
-    const char *s = sstr(id);
-    size_t n = 0, half = strlen(s) / 2;
-    bool broke = strlen(s) < 48;
-    for (const char *s0 = s; *s && n + 12 < sizeof out; s++) {
-        if (*s != '#' || !s[1]) {
-            out[n++] = *s;
-            continue;
+    *right = false;
+    *above_info = false;
+    switch (p.win) {
+    case W_LIST:
+    case W_DIAL:
+    case W_CHECK: { /* mode 0x14 (0x15 for the number after "Value") */
+        int sub = p.win == W_DIAL && p.then_sub >= 0 ? p.then_sub : p.sub;
+        *above_info = true;
+        *right = sub == 0x39 || p.count >= 6;
+        if (p.win == W_DIAL && p.then_sub >= 0) /* mode 0x15: only 0x36's number */
+            return p.then_sub == 0x36 ? 0x1A4 : -1;
+        switch (sub) {
+        case 0x22: return 0x1A5; /* FUN_08a87da4(0x22) holds */
+        case 0x39: return 0x1A3;
+        case 0x3F: return p.mask >> p.sel & 1 ? 0x1A7 : 0x1A6;
+        case 0x47: return 0x1AA;
+        case 0x0D: case 0x0E: case 0x16: case 0x1B: case 0x23: case 0x25: case 0x26: case 0x2A:
+        case 0x35: case 0x3A: case 0x3B: case 0x42: return 0x1A4; /* FUN_08a87da4 */
+        default: return -1;
         }
-        if (!broke && (size_t)(s - s0) >= half && n && out[n - 1] == ' ') {
-            out[n - 1] = '\n';
-            broke = true;
-        }
-        const char *b;
-        switch (*++s) {
-        case 'a': b = "Stick: "; break;
-        case 'd': b = "D-pad: "; break;
-        case 'l': b = "L: "; break;
-        case 'r': b = "R: "; break;
-        case 't': b = "Triangle: "; break;
-        case 's': b = "Square: "; break;
-        case 'o': b = "Circle: "; break;
-        case 'x': b = "Cross: "; break;
-        default: b = ""; break;
-        }
-        size_t l = strlen(b);
-        if (n + l >= sizeof out - 1)
-            break;
-        memcpy(out + n, b, l);
-        n += l;
     }
-    out[n] = 0;
-    return out;
+    case W_RANGE: { /* mode 0x17: L and R pick the guide */
+        bool cart = p.range[0] & 1, l = pad_held(PSP_CTRL_LTRIGGER), r = pad_held(PSP_CTRL_RTRIGGER);
+        if (l && r)
+            return cart ? 0x1B5 : 0x1B1;
+        if (l)
+            return cart ? 0x1B3 : 0x1AF;
+        if (r)
+            return cart ? 0x1B4 : 0x1B0;
+        return cart ? 0x1B2 : 0x1AE;
+    }
+    case W_ANGLE: /* modes 0x18 / 0x19; 0x18 with L held: 0x1AC */
+        if (p.elevation)
+            return 0x1AD;
+        return pad_held(PSP_CTRL_LTRIGGER) ? 0x1AC : 0x1AB;
+    default:
+        return -1;
+    }
+}
+
+/* The title the editor's setup pushes over the chip's (CSoftString): the range 0x25
+ * (FUN_08a7b620), direction 0x26 (FUN_08a7b748), elevation 0x27 (FUN_08a7b858); the
+ * value windows keep the chip's title (FUN_08a8a284), -1. */
+int param_title(void)
+{
+    if (p.win == W_RANGE)
+        return 0x25;
+    if (p.win == W_ANGLE)
+        return p.elevation ? 0x27 : 0x26;
+    return -1;
 }
 
 const char *param_help(bool *error)
@@ -1173,13 +1334,6 @@ const char *param_help(bool *error)
             return sstr(type() == 0x1E ? 0x292 : 0x293);
         }
         return NULL;
-    case W_RANGE:
-        if (p.range[0] & 1)
-            return guide(pad_held(PSP_CTRL_RTRIGGER) ? 0x1B4 : 0x1B2);
-        return guide(pad_held(PSP_CTRL_RTRIGGER) ? 0x1B0 : 0x1AE);
-    case W_ANGLE: return guide(p.elevation ? 0x1AD : 0x1AB);
-    case W_CHECK: return guide(p.mask >> p.sel & 1 ? 0x1A7 : 0x1A6);
-    case W_LIST: return p.sub == 0x47 ? guide(0x1AA) : NULL;
     default: return NULL;
     }
 }

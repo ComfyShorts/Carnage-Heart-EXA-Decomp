@@ -294,6 +294,10 @@ int main(int argc, char **argv)
             {0x30, 2, 0, 3, "Aim: none vs weapon 3 (FUN_08a12490)"},
             {0x11, 2, 10, 90, "Random branch: the percentage (FUN_08a11ac8)"},
             {0x05, 3, 0, 4, "Counter Input: the source's picture (0x08c1ee28's routines)"},
+            /* the owner's PPSSPP shots: Move Reticle's two dials under the "F" */
+            {0x2A, 5, 0, 0x23, "Move Reticle: the direction dial's needle (FUN_08a0e3ac, 88 deg)"},
+            {0x2A, 7, 0, 0x0F, "Move Reticle: the elevation dial's needle (FUN_08a0e5d4, 38 deg)"},
+            {0x27, 2, 0, 45, "Select and Fire: the direction dial's needle (FUN_08a11018)"},
         };
         for (size_t i = 0; i < sizeof k_pairs / sizeof k_pairs[0]; i++) {
             PgChipCommand pa = chip(k_pairs[i].type), pb = pa;

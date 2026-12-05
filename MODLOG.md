@@ -2,6 +2,39 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Move Reticle screens and chip-face pictures
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-53mcmk` (not merged)
+- **What changed:**
+  - Chip faces: the scan range pictures (a white fan or box over glyph 0x6F / 0x70 with
+    the far and near distances, "100M 0M") on the scan, judge and fire chips, and the
+    direction / elevation dials on Select and Fire and Move Reticle (`oke_soft.c`).
+  - Specify Direction / Specify Elevation are now the game's full-screen 3D views
+    (new `src/game/soft_angle.c`): the compass models from `parts/soft/gmo/`, the
+    arrow, the card's OKE, the game's camera, and the value box ("Direct. 10°").
+  - `gmo.c` decodes TIM2 pictures inside GMO files (the compass labels).
+  - The parameter screen's info panel draws the game's angle pictures and labels,
+    and sits at x -4 as the game's (`oke_param.c`).
+  - Titles (CSoftString 0x25-0x27) and key guides (0x1A3-0x1AD) of the value,
+    direction and elevation windows, placed as `UpdateKeyGuide` does.
+- **Why:** the owner's PPSSPP comparison shots of the Move Reticle editor and the
+  chip picker.
+- **Real or guess or not tested:**
+  - range pictures, dials, 3D views, value box, titles, guides: real (read from the
+    code; compared with the owner's PPSSPP shots in cloud screenshots)
+  - on Windows: not tested
+  - `chexa-chip-face-test` (3 new dial cases) passes; the full ctest passes except the
+    known partial-disc fails (io_disc, story_steps, music_decode)
+- **How to test:** Software > Edit Chips, place a Move Reticle chip, open
+  Specify Direction: a 3D compass with FRONT / RIGHT / LEFT / BACK, 25m / 50m, a yellow
+  arrow and the OKE; left / right turn the arrow. The Conditional Branch picker's scan
+  chips show a small fan with "100M 0M".
+- **Docs updated:** `docs/screens.md` (The chip areas, Direction / elevation), README.
+- **Known gaps:** the stick's camera rotation isn't ported; the info panel's range
+  pictures (`FUN_08a044d0`) are still text; the value box is about 1 px taller than
+  PPSSPP's.
+
 ## 2026-12-05: START + SELECT opens the settings menu, portable install, Shop locked by default
 
 - **Date:** 2026-12-05
