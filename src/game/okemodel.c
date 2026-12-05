@@ -332,7 +332,7 @@ uint32_t okemodel_paint_mask(const OkeModel *m, int texture, int entry)
  * body id, then three lists of up to 14 material numbers ending at -1, FUN_08a6b33c
  * / FUN_08a6b464), slot i is list i; for any other body, slot i is the i-th material
  * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing. */
-#define EMBLEM_BODIES 0x0042F79Eu /* 0x08c2b65e */
+#define EMBLEM_BODIES 0x0042765Eu /* 0x08c2b65e */
 #define EMBLEM_BODY_SIZE 0x56
 #define EMBLEM_BODY_COUNT 4
 

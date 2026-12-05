@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Emblem places on the OKE model (table address fix)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-apvb4x` (not merged)
+- **What changed:** the emblem-place table (0x08c2b65e, which emblem materials belong to
+  places 1-3 for bodies 31, 34, 35 and 36) was read from a wrong address
+  (0x0042F79E instead of 0x0042765E), so it never matched a body. Now it is read from
+  the right place. Only bodies 35 (gs) and 36 (gaz) look different: they have eight
+  emblem materials, and places 2 and 3 now show all of theirs (before, materials 3-7
+  never showed). The other bodies' table entries give the same result as the fallback.
+- **Why:** the owner saw no emblem on card 01 Ferdiad's model. Traced with the owner's
+  own save in the cloud: the card's places are 2 (top) and 3 (back) only
+  (hardware +0x254 = 6), so the front view of OKE Configuration shows none. The model
+  draws them correctly there (the Emblems editor's Placement view shows the club on
+  the top and back). Not a rendering bug; the table address was a separate bug found
+  on the way.
+- **Real or guess or not tested:**
+  - table address and its contents: real (read from the EBOOT; bodies 31/34/35/36)
+  - owner's card has places 2 and 3 on, and they draw: real (cloud screenshots)
+  - Placement toggles with Circle, Cross leaves (FUN_088cdbec masks 0x2000 / 0x4000):
+    real from the code; the game's own key guide (CHardString 0xC1) says "x On / Off".
+    Whether PPSSPP behaves the same: not tested
+  - battle uses the same emblem code (okemodel_set_emblem): not tested in a battle
+  - Windows build: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Emblems > Placement: left / right picks place 1-3, Circle turns it
+  on or off, the close-up shows the emblem appear / disappear. CTest `oke_view`
+  checks body 35's eight materials.
+- **Docs updated:** none.
+- **Known gaps:** none known for the emblem places.
+
 ## 2026-12-05: Matchmaking screens
 
 - **Date:** 2026-12-05
