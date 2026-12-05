@@ -102,6 +102,29 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   positions on Plains differ from PPSSPP (random number drift, as on the desert).
   Fog on Frozen Planet looks lighter than PPSSPP's (not chased).
 
+## 2026-12-05: Select Map lists only the maps the save has
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** Battle Mode's Select Map row now holds only the maps the save has
+  (plus "RANDOM"); maps not bought from the Shop are left out instead of showing as
+  olive boxes. The row also shows the cut-off picture at the left edge, the arrows
+  show only when there is a map that way, and choosing a locked map is gone.
+- **Why:** the owner's port shot showed the Shop maps as empty olive boxes after
+  Docking Bay; PPSSPP stops at Docking Bay. The game's list relayout (`FUN_08aaf7a4`)
+  places only the switched-on entries, and the cursor's arrows follow whether an entry
+  exists before / after it (`FUN_08aafae4`, `FUN_08ab0be0`).
+- **Real or guess or not tested:** from the game code and compared with the owner's
+  PPSSPP shot in the cloud (a save with three maps gives the same row and arrow as the
+  shot). With every map switched on (a temporary test change, not committed) all 25
+  pictures load, the Shop maps included. Not tested on Windows. No automatic test
+  (the row needs the disc's order table).
+- **How to test:** Battle Mode > Test Program > Map > Select Map: the row ends at
+  the last map you own; buy a map in the Shop and it appears with its picture.
+- **Docs updated:** `docs/screens.md` (Map row).
+- **Known gaps:** the cursor jumps instead of easing, and the fading cursor frame
+  (part 0x5A) isn't drawn.
+
 ## 2026-12-05: Picture cache full: battle clock, radar numbers and battle menu bars missing
 
 - **Date:** 2026-12-05
