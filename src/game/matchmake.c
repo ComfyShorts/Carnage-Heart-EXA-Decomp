@@ -1,0 +1,1840 @@
+/* See matchmake.h and docs/matchmaking.md. Hand-written from:
+ *   CMatchMakeMngr: ctor FUN_089510a0, Initialize FUN_089516cc, the mode switch
+ *     FUN_0894bdec with its begin functions FUN_0894c10c..FUN_0894d738, the menus
+ *     FUN_08951b5c (top), FUN_08951f70 (Rules), FUN_08952384 (Limited), FUN_08952798
+ *     (Map), FUN_08953bb0 (Transfer), the popups FUN_08952bac, the per-frame greying
+ *     FUN_08955d78, the inputs FUN_08955aac (top), FUN_0894d88c (Select Match Card),
+ *     FUN_0894db40 / FUN_0894dc74 (delete), FUN_0894dd3c (Rules), FUN_0894df5c
+ *     (Limited), FUN_0894e11c.. (the limit lists), FUN_0894ec80 (Map), FUN_0894edf8
+ *     (Select Map), FUN_0894f618 (Select Team), FUN_0894fbf8 / FUN_0894fd58 (chart),
+ *     FUN_0894fe6c (Transfer); createMatch FUN_08950890, deleteMatch FUN_08950954;
+ *   CMatchMakeDataBase (0x394 bytes, FUN_08945aac, new card FUN_089467cc) and its
+ *     rules, CRegulationDataBase (FUN_08a40d10) over a CBattleParam (FUN_0887e120);
+ *   CMatchCardWnd (draw FUN_0894412c: FUN_089442d8 small, FUN_08944688 large);
+ *   the info window FUN_0894a310 (kinds FUN_0894ac70, places 0x08c00240..);
+ *   the emblem window FUN_08946d90 (draw FUN_0894727c / FUN_0894748c);
+ *   CDamageSettingWnd (Create FUN_088b53d4, input FUN_088b56a4, draw FUN_088b59cc).
+ * What is a guess is marked here and listed in docs/matchmaking.md. */
+#include "matchmake.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "battle_menu.h"
+#include "font.h"
+#include "gamedata.h"
+#include "gu.h"
+#include "key_guide.h"
+#include "menu_title.h"
+#include "numeric.h"
+#include "osk.h"
+#include "pad.h"
+#include "picture.h"
+#include "psp_shim.h"
+#include "savedata.h"
+#include "sound.h"
+#include "team_card.h"
+#include "ui.h"
+
+/* ---- data in the EBOOT (Ghidra - 0x08804000) ---- */
+
+#define T_STRINGS 0x0047DD10u    /* CMatchMakeString (FUN_0895af20), 0xCA pointers */
+#define T_CARD_NAMES 0x0047DCC0u /* "Match 01".. (createMatch, 0x08c81cc0) */
+#define T_MATCH_FMT 0x0047DBF0u  /* PTR_s_MATCH_02d_08c81bf0: "MATCH%02d" */
+#define T_BODY_ORDER 0x003E4A80u /* OKE Limit's rows: body ids (FUN_088d9590) */
+#define T_BODY_NAME 0x00480DACu  /* COkeName (FUN_089f354c), 2 words a body */
+#define T_WEAPON_NAME 0x0047744Cu /* FUN_088d8c0c, 0x3C */
+#define T_OPTION_NAME 0x0047753Cu /* FUN_088d8c68, 0xB */
+#define T_CPU_NAME 0x004775C8u    /* FUN_088d8d7c, 8 */
+#define T_CHIP_NAME 0x00481100u   /* PGCHIP::GetCommandName (FUN_089fd570) */
+#define T_POPUP_W 0x003FC410u     /* the nine popups' widths (0x08c00410) */
+#define STR_COUNT 0xCA
+
+/* ---- the Match Cards (Battle Mode block + 0x8F0, 0x394 each) ---- */
+
+#define CARDS 16
+#define CARD_SIZE 0x394
+#define CARD_BASE 0x8F0
+#define CARD_SELECTED 0x4230
+#define TEAM_MAX 16
+/* card offsets */
+#define C_STATUS 0x000
+#define C_NAME 0x004
+#define C_NAME_MAX 12 /* help 0x85: "You can use up to 12 characters." */
+#define C_ENTRIES 0x020
+#define C_ENTRY 0x024  /* 16 x 0x1C: +0 team, +0x14, +0x18 progress (-1) */
+#define C_ORDER 0x1E4  /* 16 words */
+#define C_STYLE 0x224
+#define C_REG 0x228
+#define C_STAGES 0x310 /* 25 words */
+#define C_FIXED 0x374
+#define C_SEED 0x378
+#define C_PROGRESS 0x38C
+#define C_RESULTS 0x390
+/* the rules (CRegulationDataBase) from C_REG: a CBattleParam, then the flags */
+#define R_COND 0x00
+#define R_SIZE 0x04
+#define R_TIME 0x08
+#define R_OFFMAP 0x0C
+#define R_BARRICADE 0x10
+#define R_DAMAGE 0x18
+#define R_OKE 0x34    /* 0x25 bodies */
+#define R_WEAPON 0x59 /* 0x3C weapons (0 none) */
+#define R_OPTION 0x95 /* 0xB options (0 none) */
+#define R_CPU 0xA0    /* 8 */
+#define R_CHIP 0xA8   /* 0x36 chips (0 none) */
+#define R_TEAM 0xE0   /* OKEs a team: 1-3 */
+#define STAGES 25
+
+static uint8_t *card(int i)
+{
+    return g_save.battle + CARD_BASE + CARD_SIZE * i;
+}
+
+static int rd(const uint8_t *p)
+{
+    int32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
+static void wr(uint8_t *p, int v)
+{
+    int32_t x = v;
+    memcpy(p, &x, 4);
+}
+
+static float rdf(const uint8_t *p)
+{
+    float f;
+    memcpy(&f, p, 4);
+    return f;
+}
+
+static void wrf(uint8_t *p, float f)
+{
+    memcpy(p, &f, 4);
+}
+
+static int card_status(int i) { return i >= 0 && i < CARDS ? rd(card(i) + C_STATUS) : 0; }
+
+/* FUN_08950bb4: the selected card, if it is in use; else -1. */
+static int selected(void)
+{
+    int i = rd(g_save.battle + CARD_SELECTED);
+    return i >= 0 && i < CARDS && card_status(i) != 0 ? i : -1;
+}
+
+static void set_selected(int i)
+{
+    wr(g_save.battle + CARD_SELECTED, i);
+}
+
+static uint8_t *reg(int i) { return card(i) + C_REG; }
+static int entries(int i) { return SDL_clamp(rd(card(i) + C_ENTRIES), 0, TEAM_MAX); }
+static int entry_team(int i, int e) { return rd(card(i) + C_ENTRY + 0x1C * e); }
+
+/* CMatchMakeDataBase's ctor (FUN_08945aac with FUN_089459f0, FUN_08a40d10 and
+ * FUN_0887e120), then the new card's FUN_089467cc and createMatch's name. The port's
+ * save starts the block zeroed, so the ctor's defaults are written here too. */
+static void card_create(int i)
+{
+    uint8_t *c = card(i);
+    memset(c, 0, CARD_SIZE);
+    for (int e = 0; e < TEAM_MAX; e++) {
+        wr(c + C_ENTRY + 0x1C * e, -1);
+        wr(c + C_ENTRY + 0x1C * e + 0x18, -1);
+        wr(c + C_ORDER + 4 * e, -1);
+    }
+    uint8_t *r = c + C_REG;
+    wrf(r + R_SIZE, 540.0f);
+    wrf(r + R_TIME, 30.0f);
+    wrf(r + R_OFFMAP, 1.0f);
+    wr(r + R_BARRICADE, 1);
+    for (int d = 0; d < 4; d++)
+        wr(r + R_DAMAGE + 4 * d, 1);
+    memset(r + R_OKE, 1, 0x25);
+    memset(r + R_WEAPON, 1, 0x3C);
+    memset(r + R_OPTION, 1, 0xB);
+    memset(r + R_CPU, 1, 8);
+    memset(r + R_CHIP, 1, 0x36);
+    memset(r + 0xDE, 1, 2);
+    wr(r + R_TEAM, 3);
+    wr(r + 0xE4, 0x19);
+    wr(c + C_PROGRESS, -1);
+    /* FUN_089467cc */
+    wr(c + C_STATUS, 1);
+    wr(c + C_STYLE, 0);
+    wr(c + C_STAGES + 4 * 12, 1);
+    wrf(r + R_TIME, 120.0f);
+    uint32_t p = gamedata_word(T_CARD_NAMES + 4u * (uint32_t)i, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    const char *name = p ? gamedata_string(p) : NULL;
+    snprintf((char *)c + C_NAME, C_NAME_MAX + 1, "%s", name ? name : "Match");
+    SDL_Log("[matchmake] card %d created", i + 1);
+}
+
+/* deleteMatch (FUN_08950954, FUN_0889aac0): the slot is unused again. */
+static void card_delete(int i)
+{
+    if (selected() == i)
+        set_selected(-1);
+    memset(card(i), 0, CARD_SIZE);
+    SDL_Log("[matchmake] card %d deleted", i + 1);
+}
+
+/* FUN_08946530: any rule limits something ("Limited: Yes"). */
+static bool all_on(const uint8_t *p, int from, int n)
+{
+    for (int k = from; k < n; k++)
+        if (p[k] != 1)
+            return false;
+    return true;
+}
+
+static bool oke_limited(int i) { return !all_on(reg(i) + R_OKE, 0, 0x25); }
+static bool weapon_limited(int i) { return !all_on(reg(i) + R_WEAPON, 1, 0x3C) || !all_on(reg(i) + R_OPTION, 1, 0xB); }
+static bool cpu_limited(int i) { return !all_on(reg(i) + R_CPU, 0, 8); }
+static bool chip_limited(int i) { return !all_on(reg(i) + R_CHIP, 1, 0x36); }
+static int team_limit(int i) { return SDL_clamp(rd(reg(i) + R_TEAM), 1, 3); }
+
+static bool limited(int i)
+{
+    return oke_limited(i) || weapon_limited(i) || team_limit(i) < 3 || cpu_limited(i) || chip_limited(i);
+}
+
+static int stage_count(int i)
+{
+    int n = 0;
+    for (int s = 0; s < STAGES; s++)
+        n += rd(card(i) + C_STAGES + 4 * s) != 0;
+    return n;
+}
+
+/* The stage the info window shows: the one map, or RANDOM (0x19) for several. */
+static int shown_stage(int i)
+{
+    if (stage_count(i) != 1)
+        return 0x19;
+    for (int s = 0; s < STAGES; s++)
+        if (rd(card(i) + C_STAGES + 4 * s))
+            return s;
+    return 0x19;
+}
+
+/* SetEntry (FUN_08946860): add a team at the end, or take one out and close the gap. */
+static void entry_set(int i, int team, bool on)
+{
+    uint8_t *c = card(i);
+    int n = entries(i), at = -1;
+    for (int e = 0; e < n; e++)
+        if (entry_team(i, e) == team)
+            at = e;
+    if (on && at < 0 && n < TEAM_MAX) {
+        wr(c + C_ENTRY + 0x1C * n, team);
+        wr(c + C_ENTRY + 0x1C * n + 0x18, -1);
+        wr(c + C_ORDER + 4 * n, n);
+        wr(c + C_ENTRIES, n + 1);
+    } else if (!on && at >= 0) {
+        memmove(c + C_ENTRY + 0x1C * at, c + C_ENTRY + 0x1C * (at + 1), (size_t)(0x1C * (n - at - 1)));
+        wr(c + C_ENTRY + 0x1C * (n - 1), -1);
+        wr(c + C_ENTRY + 0x1C * (n - 1) + 0x18, -1);
+        /* the order: drop `at`, number the later ones down */
+        int out = 0;
+        for (int e = 0; e < n; e++) {
+            int o = rd(c + C_ORDER + 4 * e);
+            if (o == at)
+                continue;
+            wr(c + C_ORDER + 4 * out++, o > at ? o - 1 : o);
+        }
+        for (; out < TEAM_MAX; out++)
+            wr(c + C_ORDER + 4 * out, -1);
+        wr(c + C_ENTRIES, n - 1);
+    }
+}
+
+/* FUN_08945f2c: shuffle the battle order (Fisher-Yates from the end). */
+static void shuffle(int i)
+{
+    uint8_t *c = card(i);
+    for (int k = entries(i) - 1; k > 0; k--) {
+        int j = (int)(SDL_rand_bits() % (uint32_t)k);
+        int a = rd(c + C_ORDER + 4 * k), b = rd(c + C_ORDER + 4 * j);
+        wr(c + C_ORDER + 4 * k, b);
+        wr(c + C_ORDER + 4 * j, a);
+    }
+}
+
+/* ---- strings ---- */
+
+static const char *ptr_string(uint32_t table, int i)
+{
+    uint32_t p = gamedata_word(table + 4u * (uint32_t)i, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : NULL;
+}
+
+static const char *nz(const char *s) { return s ? s : ""; }
+
+/* CMatchMakeString::GetString: out of range gives "<<Error>>" (1). */
+static const char *S(int id)
+{
+    return nz(ptr_string(T_STRINGS, id >= 0 && id < STR_COUNT ? id : 1));
+}
+
+/* "%s" filled in, as the game's sprintf (FUN_08b3fa60) does. */
+static const char *fmt1(char *out, size_t n, int id, const char *arg)
+{
+    const char *f = S(id), *p = strstr(f, "%s");
+    if (!p)
+        snprintf(out, n, "%s", f);
+    else
+        snprintf(out, n, "%.*s%s%s", (int)(p - f), f, arg, p + 2);
+    return out;
+}
+
+static const char *body_name(int body) { return nz(ptr_string(T_BODY_NAME, 2 * body)); }
+
+/* ---- screens ---- */
+
+typedef enum {
+    MM_TOP,      /* mode 2 */
+    MM_CARDS,    /* 3: Select Match Card */
+    MM_RULES,    /* 6 */
+    MM_LIMIT,    /* 7: Limited */
+    MM_LIST,     /* 8-0xD, 0x11, 0x12, 0x15: a popup (which: g.list_kind) */
+    MM_NUMBER,   /* 0xE Match Time, 0x13 the off-map time limit */
+    MM_FIELD,    /* 0xF: Map */
+    MM_STAGES,   /* 0x10: Select Map */
+    MM_DAMAGE,   /* 0x14 */
+    MM_TEAMS,    /* 0x16: Select Team */
+    MM_CHART,    /* 0x17: View Match Chart */
+    MM_NAME,     /* 0x19: Change Match Name */
+    MM_TRANSFER, /* 0x1A */
+    MM_ASK,      /* 4, 5, 0x18, 0x1E */
+    MM_MESSAGE,  /* 0x20 */
+} Mode;
+
+enum { POP_OKE, POP_WEAPON, POP_TEAM, POP_CPU, POP_CHIP, POP_MATCH, POP_SIZE, POP_BARRICADE, POP_COND, POPUPS };
+enum { ASK_DELETE, ASK_FIX, ASK_START };
+
+#define TITLE_H 0x19 /* the title stack's height (FUN_0895ef4c), as the port's popups use it */
+#define CARD_SMALL_W 0xD2
+#define CARD_SMALL_H 0x53
+#define CARD_LARGE_W 0xFD
+#define CARD_LARGE_H 0xE0
+
+static struct {
+    Mode mode, back; /* back: where a message or question returns */
+    UiMenu top, rules, limit, field, transfer;
+    UiPopup pop;
+    int list_kind;
+    int number, number_min, number_max; /* the number box's value */
+    bool number_offmap;
+    int damage[4], damage_row;
+    int card_cursor, card_scroll;
+    int team_cursor, team_scroll, team_list[TEAM_MAX], team_count;
+    int pending[TEAM_MAX], pending_count; /* Select Team's choice before circle */
+    int stage_list[STAGES], stage_n, stage_cursor, stage_scroll;
+    int lg_row, lg_col, lg_rtop, lg_ctop; /* the league table's cursor cell and scroll */
+    bool stage_mark[STAGES];
+    UiAsk ask;
+    int ask_kind, ask_card;
+    const char *message;
+    char message_buf[160];
+    bool naming, done;
+} g;
+
+/* ---- menus ---- */
+
+static void sub_menu(UiMenu *m)
+{
+    ui_menu_init(m, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+}
+
+/* setupTopMenu & co.: an item is listed when its menu word (0x35 + id, FUN_0895e6e4)
+ * is 1, or 2 with the "new" mark. */
+static void build(UiMenu *m, int word, int count, int text, int help)
+{
+    sub_menu(m);
+    for (int id = 0; id < count; id++) {
+        int state = savedata_menu_limit(word + id);
+        if (state != 1 && state != 2)
+            continue;
+        UiMenuItem *it = ui_menu_add(m, S(text + id), id, help + id, PART_BF_MENB4, PART_BF_MENL4);
+        if (it)
+            it->is_new = state == 2;
+    }
+}
+
+static UiMenuItem *item_of(UiMenu *m, int id)
+{
+    for (int i = 0; i < m->count; i++)
+        if (m->item[i].id == id)
+            return &m->item[i];
+    return NULL;
+}
+
+static void grey(UiMenu *m, int id, bool off, int help)
+{
+    UiMenuItem *it = item_of(m, id);
+    if (it) {
+        it->disabled = off;
+        it->help = help;
+    }
+}
+
+/* FUN_08955d78: each frame, which items are greyed and their help. The rule check of
+ * the entered teams (+0x48's flags) isn't ported: every team passes. */
+static void refresh_items(void)
+{
+    int i = selected();
+    bool has = i >= 0, installed = has && card_status(i) == 3, two = has && entries(i) > 1;
+    for (int id = 0; id < 7; id++)
+        grey(&g.top, id, false, 0x81 + id);
+    if (!has)
+        for (int id = 1; id < 7; id++)
+            if (id != 5)
+                grey(&g.top, id, true, 0xB9);
+    if (has) {
+        if (installed)
+            grey(&g.top, 1, false, 0xB2);
+        if (!two) {
+            grey(&g.top, 3, true, 0xBD);
+            grey(&g.top, 6, true, 0xBD);
+        }
+        if (installed)
+            grey(&g.top, 4, true, 0xC3);
+    }
+    for (int id = 0; id < 6; id++)
+        grey(&g.rules, id, installed && id != 0, installed ? (id == 0 ? 0xB3 : 0xC3) : 0x88 + id);
+    for (int id = 0; id < 5; id++)
+        grey(&g.limit, id, false, installed ? 0xB4 + id : 0x8E + id);
+    /* Transfer: Import needs room (0xC5 no card, 0xC6 no team, 0xC7 no OKE card: only
+     * the first is checked); Export a card of the player's with two teams; Export
+     * Results a finished match (progress 1). */
+    bool room = false;
+    for (int c = 0; c < CARDS; c++)
+        room |= card_status(c) == 0;
+    grey(&g.transfer, 0, !room, room ? 0x99 : 0xC5);
+    grey(&g.transfer, 1, !has || installed || !two, !has ? 0xBA : installed ? 0xC4 : !two ? 0xBE : 0x9A);
+    bool done = has && rd(card(i) + C_PROGRESS) == 1 && rd(card(i) + C_RESULTS) != 0;
+    grey(&g.transfer, 2, !done, !has ? 0xBA : rd(card(i) + C_PROGRESS) != 1 ? 0xBB : !done ? 0xC9 : 0x9B);
+}
+
+/* ---- popups (FUN_08952bac): x 0x8C, the width from 0x08c00410, at most 0xC6 high ---- */
+
+static const int k_pop_y[POPUPS] = {2, 2, 0x28, 0x3B, 2, 0x15, 0x15, 0x28, 0x61}; /* + the title height */
+
+static void open_list(int kind)
+{
+    int i = selected();
+    UiPopup *p = &g.pop;
+    ui_popup_init(p, 0x8C, TITLE_H + k_pop_y[kind], (int)gamedata_word(T_POPUP_W + 4u * (uint32_t)kind, 0x8C));
+    p->max_h = 0xC6;
+    const uint8_t *r = reg(i);
+    switch (kind) {
+    case POP_OKE: /* FUN_088d9590's order; marked = banned (FUN_0894e11c saves !mark) */
+        for (int row = 0; row < 0x25; row++) {
+            int body = (int)gamedata_word(T_BODY_ORDER + 4u * (uint32_t)row, (uint32_t)row);
+            ui_popup_add(p, body_name(body), 0x8E);
+            p->mark[row] = r[R_OKE + SDL_clamp(body, 0, 0x24)] == 0;
+        }
+        break;
+    case POP_WEAPON: /* weapons 1-0x3B, then options 1-10 */
+        for (int w = 1; w < 0x3C; w++) {
+            ui_popup_add(p, nz(ptr_string(T_WEAPON_NAME, w)), 0x8F);
+            p->mark[p->count - 1] = r[R_WEAPON + w] == 0;
+        }
+        for (int o = 1; o < 0xB; o++) {
+            ui_popup_add(p, nz(ptr_string(T_OPTION_NAME, o)), 0x8F);
+            p->mark[p->count - 1] = r[R_OPTION + o] == 0;
+        }
+        break;
+    case POP_TEAM: /* "Up to 3 OKEs" (3), "Up to 2 OKEs" (2), "1 OKE" (1) */
+        for (int k = 0; k < 3; k++)
+            ui_popup_add(p, S(0x1F + k), 0x90);
+        p->cursor = 3 - team_limit(i);
+        break;
+    case POP_CPU:
+        for (int c = 0; c < 8; c++) {
+            ui_popup_add(p, nz(ptr_string(T_CPU_NAME, c)), 0x91);
+            p->mark[c] = r[R_CPU + c] == 0;
+        }
+        break;
+    case POP_CHIP:
+        for (int c = 1; c < 0x36; c++) {
+            ui_popup_add(p, nz(ptr_string(T_CHIP_NAME, c)), 0x92);
+            p->mark[c - 1] = r[R_CHIP + c] == 0;
+        }
+        break;
+    case POP_MATCH:
+        for (int k = 0; k < 3; k++)
+            ui_popup_add(p, S(0x22 + k), 0x93 + k);
+        p->cursor = SDL_clamp(rd(card(i) + C_STYLE), 0, 2);
+        break;
+    case POP_SIZE:
+        for (int k = 0; k < 3; k++)
+            ui_popup_add(p, S(0x25 + k), 0x97);
+        p->cursor = SDL_clamp((int)rdf(r + R_SIZE) / 180 - 1, 0, 2);
+        break;
+    case POP_BARRICADE:
+        for (int k = 0; k < 3; k++)
+            ui_popup_add(p, S(0x28 + k), 0x98);
+        p->cursor = SDL_clamp(rd(r + R_BARRICADE), 0, 2);
+        break;
+    case POP_COND:
+        for (int k = 0; k < 4; k++)
+            ui_popup_add(p, S(0x32 + k), 0xA0 + k);
+        p->cursor = SDL_clamp(rd(r + R_COND), 0, 3);
+        break;
+    }
+    if (kind == POP_TEAM || kind == POP_MATCH || kind == POP_SIZE || kind == POP_BARRICADE || kind == POP_COND)
+        p->mark[p->cursor] = true; /* the current value, lit as PPSSPP shows it */
+    p->top = 0;
+    if (p->cursor >= ui_popup_rows(p))
+        p->top = p->cursor - ui_popup_rows(p) + 1;
+    g.list_kind = kind;
+    g.mode = MM_LIST;
+}
+
+static bool multi_list(int kind)
+{
+    return kind == POP_OKE || kind == POP_WEAPON || kind == POP_CPU || kind == POP_CHIP;
+}
+
+static void close_list_to_menu(void)
+{
+    int k = g.list_kind;
+    g.mode = k == POP_SIZE || k == POP_BARRICADE ? MM_FIELD : k == POP_MATCH || k == POP_COND ? MM_RULES : MM_LIMIT;
+}
+
+static void open_number(bool offmap)
+{
+    int i = selected();
+    g.number_offmap = offmap;
+    if (offmap) { /* +0x74 under the barricade popup: 1-10 s (FUN_0887e338) */
+        g.number = (int)rdf(reg(i) + R_OFFMAP);
+        g.number_min = 1;
+        g.number_max = 10;
+    } else { /* +0x70: 30-300 s (FUN_0887e2f8) */
+        g.number = (int)rdf(reg(i) + R_TIME);
+        g.number_min = 30;
+        g.number_max = 300;
+    }
+    g.number = SDL_clamp(g.number, g.number_min, g.number_max);
+    g.mode = MM_NUMBER;
+}
+
+static void message(const char *text, Mode back)
+{
+    snprintf(g.message_buf, sizeof g.message_buf, "%s", nz(text));
+    g.message = g.message_buf;
+    g.back = back;
+    g.mode = MM_MESSAGE;
+}
+
+static void ask(int kind, const char *question, Mode back)
+{
+    g.ask_kind = kind;
+    g.back = back;
+    ui_ask_open(&g.ask, question, S(0x4D), S(0x4E), 1); /* FUN_088c10b4(1): on No */
+    g.mode = MM_ASK;
+}
+
+/* ---- Select Map (CStageSelectWnd +0x7C, several marked) ---- */
+
+static void open_stages(void)
+{
+    int i = selected();
+    g.stage_n = 0;
+    for (int place = 0; place < STAGES + 1 && g.stage_n < STAGES; place++)
+        for (int s = 0; s < STAGES; s++)
+            if (battle_menu_stage_place(s) == place && savedata_stage_available(s))
+                g.stage_list[g.stage_n++] = s;
+    /* beginModeRegulationFieldSelect (FUN_0894caa8): one map is the cursor's; several
+     * are marked, the cursor on the first in list order. */
+    int count = stage_count(i);
+    g.stage_cursor = 0;
+    for (int k = 0; k < g.stage_n; k++) {
+        bool on = rd(card(i) + C_STAGES + 4 * g.stage_list[k]) != 0;
+        g.stage_mark[k] = on && count > 1;
+        if (on && (count == 1 || !g.stage_mark[g.stage_cursor]))
+            g.stage_cursor = k;
+    }
+    g.stage_scroll = SDL_max(0, g.stage_cursor - 2); /* as battle_menu.c opens the row */
+    g.mode = MM_STAGES;
+}
+
+/* ---- Select Team (+0x68: the player's teams in use) ---- */
+
+static void open_teams(void)
+{
+    int i = selected();
+    g.team_count = 0;
+    for (int t = 0; t < SAVE_TEAMS; t++)
+        if (savedata_team_status(t) != 0)
+            g.team_list[g.team_count++] = t;
+    g.pending_count = 0;
+    for (int e = 0; e < entries(i); e++)
+        g.pending[g.pending_count++] = entry_team(i, e);
+    g.team_cursor = SDL_clamp(g.team_cursor, 0, SDL_max(0, g.team_count - 1));
+    g.mode = MM_TEAMS;
+}
+
+static int pending_index(int team)
+{
+    for (int k = 0; k < g.pending_count; k++)
+        if (g.pending[k] == team)
+            return k;
+    return -1;
+}
+
+/* ---- open ---- */
+
+void matchmake_open(void)
+{
+    memset(&g, 0, sizeof g);
+    build(&g.top, 0x47, 7, 7, 0x81);
+    build(&g.rules, 0x4E, 6, 0xE, 0x88);
+    build(&g.limit, 0x54, 5, 0x14, 0x8E);
+    build(&g.field, 0x59, 3, 0x19, 0x96);
+    build(&g.transfer, 0x5C, 3, 0x1C, 0x99);
+    refresh_items();
+    ui_menu_open(&g.top);
+    g.mode = MM_TOP;
+    int s = selected();
+    g.card_cursor = s >= 0 ? s : 0;
+    SDL_Log("[matchmake] open, card %d selected", s + 1);
+}
+
+/* ---- update ---- */
+
+static bool installed(void)
+{
+    return selected() >= 0 && card_status(selected()) == 3;
+}
+
+static void update_top(void)
+{
+    UiMenu *m = &g.top;
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.done = true;
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE) || m->count == 0)
+        return;
+    UiMenuItem *it = &m->item[m->cursor];
+    if (it->disabled) {
+        sound_se(SE_ERROR, 1.0f);
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    if (it->is_new) { /* FUN_0893be88 / FUN_08ad79a8 */
+        savedata_set_menu_limit(0x47 + it->id, 1);
+        it->is_new = false;
+    }
+    switch (it->id) {
+    case 0:
+        g.card_cursor = selected() >= 0 ? selected() : g.card_cursor;
+        g.mode = MM_CARDS;
+        break;
+    case 1:
+        g.mode = MM_RULES;
+        ui_menu_open(&g.rules);
+        break;
+    case 2:
+        open_teams();
+        break;
+    case 3:
+        g.mode = MM_CHART;
+        g.lg_row = g.lg_col = g.lg_rtop = g.lg_ctop = 0;
+        break;
+    case 4: {
+        char name[C_NAME_MAX + 1];
+        snprintf(name, sizeof name, "%s", (const char *)card(selected()) + C_NAME);
+        osk_open(S(0xB), name, C_NAME_MAX);
+        g.naming = true;
+        g.mode = MM_NAME;
+        break;
+    }
+    case 5:
+        g.mode = MM_TRANSFER;
+        ui_menu_open(&g.transfer);
+        break;
+    case 6:
+        ask(ASK_START, S(0x59), MM_TOP);
+        break;
+    }
+}
+
+static void update_cards(void)
+{
+    int old = g.card_cursor;
+    if (pad_repeat(PSP_CTRL_UP))
+        g.card_cursor = g.card_cursor > 0 ? g.card_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? CARDS - 1 : 0;
+    else if (pad_repeat(PSP_CTRL_DOWN))
+        g.card_cursor = g.card_cursor < CARDS - 1 ? g.card_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.card_cursor;
+    if (g.card_cursor != old)
+        sound_se(SE_CURSOR, 1.0f);
+    if (g.card_cursor < g.card_scroll)
+        g.card_scroll = g.card_cursor;
+    if (g.card_cursor >= g.card_scroll + 2)
+        g.card_scroll = g.card_cursor - 1;
+    int c = g.card_cursor;
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        if (card_status(c) == 0)
+            card_create(c);
+        set_selected(c); /* setSelectMatch (FUN_08950ac8) */
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+    } else if (pad_pressed(PSP_CTRL_SQUARE) && card_status(c) != 0) {
+        g.ask_card = c; /* mode 4 (0x5C), or 5 (0x5D) for an installed card */
+        ask(ASK_DELETE, S(card_status(c) == 3 ? 0x5D : 0x5C), MM_CARDS);
+    }
+}
+
+static void update_rules(void)
+{
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE) || g.rules.count == 0)
+        return;
+    UiMenuItem *it = &g.rules.item[g.rules.cursor];
+    if (it->disabled) {
+        sound_se(SE_ERROR, 1.0f);
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    switch (it->id) {
+    case 0: g.mode = MM_LIMIT; ui_menu_open(&g.limit); break;
+    case 1: open_list(POP_MATCH); break;
+    case 2: open_number(false); break;
+    case 3: g.mode = MM_FIELD; ui_menu_open(&g.field); break;
+    case 4: { /* CDamageSettingWnd: the four switches of the card's CBattleParam */
+        for (int d = 0; d < 4; d++)
+            g.damage[d] = rd(reg(selected()) + R_DAMAGE + 4 * d) != 0;
+        g.damage_row = 0;
+        g.mode = MM_DAMAGE;
+        break;
+    }
+    case 5: open_list(POP_COND); break;
+    }
+}
+
+static void update_limit(void)
+{
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_RULES;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CIRCLE) && g.limit.count > 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        static const int k_kind[5] = {POP_OKE, POP_WEAPON, POP_TEAM, POP_CPU, POP_CHIP};
+        open_list(k_kind[ui_menu_id(&g.limit)]);
+    }
+}
+
+static void update_field(void)
+{
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_RULES;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CIRCLE) && g.field.count > 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        switch (ui_menu_id(&g.field)) {
+        case 0: open_stages(); break;
+        case 1: open_list(POP_SIZE); break;
+        case 2: open_list(POP_BARRICADE); break;
+        }
+    }
+}
+
+/* The lists: up / down, circle keeps, cross drops. In the four limit lists triangle
+ * marks a row (Select Item / Cancel Item), refused on an installed card (0xC3). */
+static void update_list(void)
+{
+    int k = g.list_kind, i = selected();
+    if (multi_list(k) && pad_pressed(PSP_CTRL_TRIANGLE)) {
+        if (installed()) {
+            message(S(0xC3), MM_LIST);
+            return;
+        }
+        g.pop.mark[g.pop.cursor] = !g.pop.mark[g.pop.cursor];
+        sound_se(SE_DECIDE, 1.0f);
+        return;
+    }
+    int r = ui_popup_update(&g.pop);
+    if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        close_list_to_menu();
+        return;
+    }
+    if (r < 0)
+        return;
+    sound_se(SE_DECIDE, 1.0f);
+    uint8_t *rg = reg(i);
+    switch (k) {
+    case POP_OKE:
+        if (!installed())
+            for (int row = 0; row < 0x25; row++) {
+                int body = (int)gamedata_word(T_BODY_ORDER + 4u * (uint32_t)row, (uint32_t)row);
+                rg[R_OKE + SDL_clamp(body, 0, 0x24)] = !g.pop.mark[row];
+            }
+        break;
+    case POP_WEAPON:
+        if (!installed()) {
+            for (int w = 1; w < 0x3C; w++)
+                rg[R_WEAPON + w] = !g.pop.mark[w - 1];
+            for (int o = 1; o < 0xB; o++)
+                rg[R_OPTION + o] = !g.pop.mark[0x3B + o - 1];
+        }
+        break;
+    case POP_TEAM: wr(rg + R_TEAM, 3 - r); break;
+    case POP_CPU:
+        if (!installed())
+            for (int c = 0; c < 8; c++)
+                rg[R_CPU + c] = !g.pop.mark[c];
+        break;
+    case POP_CHIP:
+        if (!installed())
+            for (int c = 1; c < 0x36; c++)
+                rg[R_CHIP + c] = !g.pop.mark[c - 1];
+        break;
+    case POP_MATCH: wr(card(i) + C_STYLE, r); break;
+    case POP_SIZE: wrf(rg + R_SIZE, 180.0f * (float)(r + 1)); break;
+    case POP_BARRICADE: /* mode 0x12 -> 0x13: then the off-map time limit (guess: for any barricade) */
+        wr(rg + R_BARRICADE, r);
+        memset(g.pop.mark, 0, sizeof g.pop.mark); /* the popup stays, the choice lit */
+        g.pop.mark[r] = true;
+        open_number(true);
+        return;
+    case POP_COND: wr(rg + R_COND, r); break;
+    }
+    close_list_to_menu();
+}
+
+/* CNumberInput (FUN_089e10e0): the port steps the value with up / down (1) and left /
+ * right (10), circle keeps it, cross drops it (the game's digit-by-digit editing isn't
+ * traced: guess). */
+static void update_number(void)
+{
+    int old = g.number;
+    if (pad_repeat(PSP_CTRL_UP))
+        g.number++;
+    else if (pad_repeat(PSP_CTRL_DOWN))
+        g.number--;
+    else if (pad_repeat(PSP_CTRL_RIGHT))
+        g.number += 10;
+    else if (pad_repeat(PSP_CTRL_LEFT))
+        g.number -= 10;
+    g.number = SDL_clamp(g.number, g.number_min, g.number_max);
+    if (g.number != old)
+        sound_se(SE_CURSOR, 1.0f);
+    Mode back = g.number_offmap ? MM_FIELD : MM_RULES;
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        wrf(reg(selected()) + (g.number_offmap ? R_OFFMAP : R_TIME), (float)g.number);
+        g.mode = back;
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = back;
+    }
+}
+
+/* FUN_088b56a4: up / down move (a fresh press wraps), left / right switch the row,
+ * circle keeps, cross drops. */
+static void update_damage(void)
+{
+    int old = g.damage_row, old_v = g.damage[g.damage_row];
+    if (pad_repeat(PSP_CTRL_UP))
+        g.damage_row = g.damage_row > 0 ? g.damage_row - 1 : pad_trigger(PSP_CTRL_UP) ? 3 : 0;
+    else if (pad_repeat(PSP_CTRL_DOWN))
+        g.damage_row = g.damage_row < 3 ? g.damage_row + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : 3;
+    else if (pad_pressed(PSP_CTRL_LEFT) || pad_pressed(PSP_CTRL_RIGHT))
+        g.damage[g.damage_row] = !g.damage[g.damage_row];
+    if (old != g.damage_row || old_v != g.damage[old])
+        sound_se(SE_CURSOR, 1.0f);
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        for (int d = 0; d < 4; d++)
+            wr(reg(selected()) + R_DAMAGE + 4 * d, g.damage[d]);
+        g.mode = MM_RULES;
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_RULES;
+    }
+}
+
+/* FUN_0894edf8: left / right move, triangle marks a map for the random choice, circle
+ * keeps the marked maps (or the cursor's alone when none is marked). */
+static void update_stages(void)
+{
+    int old = g.stage_cursor;
+    if (pad_repeat(PSP_CTRL_LEFT) && g.stage_cursor > 0)
+        g.stage_cursor--;
+    else if (pad_repeat(PSP_CTRL_RIGHT) && g.stage_cursor < g.stage_n - 1)
+        g.stage_cursor++;
+    if (old != g.stage_cursor)
+        sound_se(SE_CURSOR, 1.0f);
+    if (g.stage_cursor < g.stage_scroll)
+        g.stage_scroll = g.stage_cursor;
+    if (g.stage_cursor > g.stage_scroll + 2)
+        g.stage_scroll = g.stage_cursor - 2;
+    if (pad_pressed(PSP_CTRL_TRIANGLE) && g.stage_n > 0) {
+        g.stage_mark[g.stage_cursor] = !g.stage_mark[g.stage_cursor];
+        sound_se(SE_DECIDE, 1.0f);
+    } else if (pad_pressed(PSP_CTRL_CIRCLE) && g.stage_n > 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        uint8_t *c = card(selected());
+        int marked = 0;
+        for (int s = 0; s < STAGES; s++)
+            wr(c + C_STAGES + 4 * s, 0);
+        for (int k = 0; k < g.stage_n; k++)
+            if (g.stage_mark[k]) {
+                wr(c + C_STAGES + 4 * g.stage_list[k], 1);
+                marked++;
+            }
+        if (marked == 0)
+            wr(c + C_STAGES + 4 * g.stage_list[g.stage_cursor], 1);
+        g.mode = MM_FIELD;
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_FIELD;
+    }
+}
+
+/* FUN_0894f618: triangle enters / unregisters the team under the cursor (16 at most,
+ * 0x5E), circle keeps the choice, cross drops it. */
+static void update_teams(void)
+{
+    int old = g.team_cursor;
+    if (pad_repeat(PSP_CTRL_UP))
+        g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SDL_max(0, g.team_count - 1) : 0;
+    else if (pad_repeat(PSP_CTRL_DOWN))
+        g.team_cursor = g.team_cursor < g.team_count - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
+    if (g.team_cursor != old)
+        sound_se(SE_CURSOR, 1.0f);
+    if (g.team_cursor < g.team_scroll)
+        g.team_scroll = g.team_cursor;
+    if (g.team_cursor >= g.team_scroll + 2)
+        g.team_scroll = g.team_cursor - 1;
+    int i = selected();
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        for (int e = entries(i) - 1; e >= 0; e--)
+            if (pending_index(entry_team(i, e)) < 0)
+                entry_set(i, entry_team(i, e), false);
+        for (int k = 0; k < g.pending_count; k++)
+            entry_set(i, g.pending[k], true);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+    } else if (pad_pressed(PSP_CTRL_TRIANGLE) && g.team_count > 0) {
+        int team = g.team_list[g.team_cursor], at = pending_index(team);
+        if (at >= 0) {
+            memmove(g.pending + at, g.pending + at + 1, sizeof g.pending[0] * (size_t)(g.pending_count - at - 1));
+            g.pending_count--;
+            sound_se(SE_CANCEL, 1.0f);
+        } else if (g.pending_count >= TEAM_MAX) {
+            message(S(0x5E), MM_TEAMS);
+        } else {
+            g.pending[g.pending_count++] = team;
+            sound_se(SE_DECIDE, 1.0f);
+        }
+    }
+}
+
+/* FUN_0894fbf8: triangle shuffles (a fixed card gets a new seed), square asks to fix
+ * or free the random number, circle or cross leave. */
+static void update_chart(void)
+{
+    int i = selected();
+    if (pad_pressed(PSP_CTRL_CROSS) || pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+    } else if (pad_pressed(PSP_CTRL_TRIANGLE) && i >= 0) {
+        shuffle(i);
+        if (rd(card(i) + C_FIXED))
+            wr(card(i) + C_SEED, (int)SDL_rand_bits());
+        sound_se(SE_DECIDE, 1.0f);
+    } else if (pad_pressed(PSP_CTRL_SQUARE) && i >= 0) {
+        ask(ASK_FIX, S(rd(card(i) + C_FIXED) ? 0x60 : 0x5F), MM_CHART);
+    } else if (i >= 0 && rd(card(i) + C_STYLE) != 0) { /* a league: the cursor cell */
+        int n = entries(i), r = g.lg_row, c = g.lg_col;
+        if (pad_repeat(PSP_CTRL_UP)) r--;
+        if (pad_repeat(PSP_CTRL_DOWN)) r++;
+        if (pad_repeat(PSP_CTRL_LEFT)) c--;
+        if (pad_repeat(PSP_CTRL_RIGHT)) c++;
+        r = SDL_clamp(r, 0, SDL_max(0, n - 1));
+        c = SDL_clamp(c, 0, SDL_max(0, n - 1));
+        if (r != g.lg_row || c != g.lg_col)
+            sound_se(SE_CURSOR, 1.0f);
+        g.lg_row = r, g.lg_col = c;
+    }
+}
+
+static void update_name(void)
+{
+    int r = osk_update();
+    if (r == OSK_RUNNING)
+        return;
+    if (r == OSK_OK) {
+        char *name = (char *)card(selected()) + C_NAME;
+        memset(name, 0, C_NAME_MAX + 1);
+        snprintf(name, C_NAME_MAX + 1, "%s", osk_text());
+        SDL_Log("[matchmake] card %d named \"%s\"", selected() + 1, name);
+    }
+    g.naming = false;
+    g.mode = MM_TOP;
+    ui_menu_open(&g.top);
+}
+
+/* FUN_0894fe6c: Import / Export / Export Results open CMatchFileWnd's memory stick
+ * lists, which aren't ported. */
+static void update_transfer(void)
+{
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE) || g.transfer.count == 0)
+        return;
+    UiMenuItem *it = &g.transfer.item[g.transfer.cursor];
+    if (it->disabled) {
+        sound_se(SE_ERROR, 1.0f);
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    SDL_Log("[matchmake] \"%s\" (CMatchFileWnd) isn't ported", nz(it->text));
+    message(it->text, MM_TRANSFER);
+}
+
+static void update_ask(float dt)
+{
+    int r = ui_ask_update(&g.ask, dt);
+    if (r < 0)
+        return;
+    g.mode = g.back;
+    int i = selected();
+    switch (g.ask_kind) {
+    case ASK_DELETE:
+        if (r == 1)
+            card_delete(g.ask_card);
+        break;
+    case ASK_FIX: /* FUN_0894fd58 */
+        if (r == 1 && i >= 0) {
+            bool fix = !rd(card(i) + C_FIXED);
+            wr(card(i) + C_FIXED, fix);
+            if (fix)
+                wr(card(i) + C_SEED, (int)SDL_rand_bits());
+        }
+        break;
+    case ASK_START:
+        if (r == 1) { /* CMatchMakeProgressMngr: not ported yet */
+            SDL_Log("[matchmake] Start Match (CMatchMakeProgressMngr) isn't ported");
+            message(S(0x61), MM_TOP); /* "Battle stopped. ..." stands in for the progress screens */
+            return;
+        }
+        ui_menu_open(&g.top);
+        break;
+    }
+}
+
+int matchmake_update(float dt)
+{
+    refresh_items();
+    UiMenu *menus[] = {&g.top, &g.rules, &g.limit, &g.field, &g.transfer};
+    Mode owner[] = {MM_TOP, MM_RULES, MM_LIMIT, MM_FIELD, MM_TRANSFER};
+    for (int k = 0; k < 5; k++) {
+        ui_menu_update(menus[k], dt);
+        menus[k]->active = g.mode == owner[k];
+        if (g.mode == owner[k])
+            ui_menu_input(menus[k]);
+    }
+    switch (g.mode) {
+    case MM_TOP: update_top(); break;
+    case MM_CARDS: update_cards(); break;
+    case MM_RULES: update_rules(); break;
+    case MM_LIMIT: update_limit(); break;
+    case MM_LIST: update_list(); break;
+    case MM_NUMBER: update_number(); break;
+    case MM_FIELD: update_field(); break;
+    case MM_STAGES: update_stages(); break;
+    case MM_DAMAGE: update_damage(); break;
+    case MM_TEAMS: update_teams(); break;
+    case MM_CHART: update_chart(); break;
+    case MM_NAME: update_name(); break;
+    case MM_TRANSFER: update_transfer(); break;
+    case MM_ASK: update_ask(dt); break;
+    case MM_MESSAGE: /* CDlgMsgWnd: any of circle / cross closes it */
+        if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
+            g.mode = g.back;
+            g.message = NULL;
+            if (g.mode == MM_TOP)
+                ui_menu_open(&g.top);
+        }
+        break;
+    }
+    if (g.done) {
+        SDL_Log("[matchmake] back to the Battle screen");
+        return 0;
+    }
+    return 1;
+}
+
+/* ---- drawing ---- */
+
+/* FUN_08ae3a50: a part stretched to w x h, its l / r edge columns kept. */
+static void hslice(int part, int x, int y, int w, int h, int l, int r)
+{
+    Picture *p = ui_part(part);
+    if (!p)
+        return;
+    int pw = picture_width(p), ph = picture_height(p);
+    picture_draw_ex(p, x, y, 0, l, h, 0, 0, l, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + l, y, 0, w - l - r, h, l, 0, pw - l - r, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + w - r, y, 0, r, h, pw - r, 0, r, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+/* FUN_08ae3c3c(..., 2, 0): the middle part repeated down h pixels. */
+static void vtile(int part, int x, int y, int w, int h, int l, int r)
+{
+    Picture *p = ui_part(part);
+    int ph = p ? picture_height(p) : 0;
+    if (ph <= 0)
+        return;
+    for (int dy = 0; dy < h; dy += ph)
+        hslice(part, x, y + dy, w, SDL_min(ph, h - dy), l, r);
+}
+
+/* The 3-piece windows: top (th high), stripes, bottom (bh high). */
+static void frame3(int top, int mid, int bottom, int x, int y, int w, int h, int th, int bh)
+{
+    hslice(top, x, y, w, th, 0xC, 0xC);
+    vtile(mid, x, y + th, w, h - th - bh, 0xC, 0xC);
+    hslice(bottom, x, y + h - bh, w, bh, 0xC, 0xC);
+}
+
+static TextStyle st_white(void) { return text_style(0, 6, 12, 12, 0, 2, ui_game_color(0, 0xFF), 0); }
+static TextStyle st_label(void) { return text_style(0, 6, 12, 12, 0, 2, ui_game_color(8, 0xFF), 0); }
+static TextStyle st_value(void) { return text_style(0, 6, 12, 12, 0, 2, 0xFFB2916Bu, 0); }
+
+/* CMatchCardWnd (FUN_0894412c) for card `i` at (x, y): the small one (part 0x2F1) or
+ * the large one (parts 0x32 / 0xCD / 0xCE, 0xFD x 0xE0), "MATCH%02d" at (8, 2), the
+ * name at (8, 0x11), then the rows (labels at +6 / +8, values at +0x4B / +0x64, from
+ * +0x21 / +0x23, 14 apart). An unused slot shows its frame and number only. */
+static void draw_card(int i, int x, int y, bool large)
+{
+    if (large)
+        frame3(0x32, 0xCD, 0xCE, x, y, CARD_LARGE_W, CARD_LARGE_H, 0x1E, 0xC);
+    else
+        ui_pic(ui_part(0x2F1), x, y, 1.0f, false);
+    TextStyle w = st_white(), l = st_label(), v = st_value();
+    char buf[64];
+    const char *fmt = ptr_string(T_MATCH_FMT, 0);
+    snprintf(buf, sizeof buf, fmt ? fmt : "MATCH%02d", i + 1);
+    ui_text(buf, &w, x + 8, y + 2, 1.0f);
+    if (card_status(i) == 0)
+        return;
+    ui_text((const char *)card(i) + C_NAME, &w, x + 8, y + 0x11, 1.0f);
+    int lx = x + (large ? 8 : 6), vx = x + (large ? 0x64 : 0x4B), ry = y + (large ? 0x23 : 0x21), step = 0xE;
+    const uint8_t *r = reg(i);
+    const char *style = S(0x22 + SDL_clamp(rd(card(i) + C_STYLE), 0, 2));
+    const char *cond = S(0x32 + SDL_clamp(rd(r + R_COND), 0, 3));
+    if (!large) { /* FUN_089442d8 */
+        ui_text(S(0xE), &l, lx, ry, 1.0f);
+        ui_text(S(limited(i) ? 0x4D : 0x4E), &v, vx, ry, 1.0f);
+        ui_text(S(0xF), &l, lx, ry + step, 1.0f);
+        ui_text(style, &v, vx, ry + step, 1.0f);
+        ui_text(S(0x13), &l, lx, ry + 2 * step, 1.0f);
+        ui_text(cond, &v, vx, ry + 2 * step, 1.0f);
+        return;
+    }
+    /* FUN_08944688 */
+    const char *rows[5][2] = {
+        {S(0x14), S(oke_limited(i) ? 0x4D : 0x4E)},
+        {S(0x15), S(weapon_limited(i) ? 0x4D : 0x4E)},
+        {S(0x16), S(0x1F + 3 - team_limit(i))},
+        {S(0x17), S(cpu_limited(i) ? 0x4D : 0x4E)},
+        {S(0x18), S(chip_limited(i) ? 0x4D : 0x4E)},
+    };
+    for (int k = 0; k < 5; k++, ry += step) {
+        ui_text(rows[k][0], &l, lx, ry, 1.0f);
+        ui_text(rows[k][1], &v, vx, ry, 1.0f);
+    }
+    ui_text(S(0xF), &l, lx, ry, 1.0f);
+    ui_text(style, &v, vx, ry, 1.0f);
+    ry += step;
+    char n[16];
+    snprintf(n, sizeof n, "%d", entries(i));
+    ui_text(S(0x4A), &l, lx, ry, 1.0f);
+    ui_text(fmt1(buf, sizeof buf, 0x4B, n), &v, vx, ry, 1.0f);
+    ry += step;
+    snprintf(n, sizeof n, "%d", (int)rdf(r + R_TIME));
+    ui_text(S(0x10), &l, lx, ry, 1.0f);
+    ui_text(fmt1(buf, sizeof buf, 0x45, n), &v, vx, ry, 1.0f);
+    ry += step;
+    ui_text(S(0x12), &l, lx, ry, 1.0f);
+    for (int d = 0; d < 4; d++) {
+        if (d > 0)
+            ry += step;
+        ui_text(S(0x2C + d), &v, vx, ry, 1.0f);
+        ui_text(S(rd(r + R_DAMAGE + 4 * d) ? 0x30 : 0x31), &v, x + 0xAF, ry, 1.0f);
+    }
+    ry += step;
+    ui_text(S(0x13), &l, lx, ry, 1.0f);
+    ui_text(cond, &v, vx, ry, 1.0f);
+}
+
+/* The emblem window (FUN_08946d90): parts 0xCF / 0xD2 / 0xD3, the entered teams'
+ * emblems in 0x20 squares 0x21 apart from (+5, +5), 8 a row (0x114 x 0x4F) or 4
+ * (0x90 x 0x8F); an empty square is colour 1 at 30 %. */
+static void draw_emblems(int i, int x, int y, bool wide)
+{
+    int w = wide ? 0x114 : 0x90, h = wide ? 0x4F : 0x8F, per = wide ? 8 : 4;
+    frame3(0xCF, 0xD2, 0xD3, x, y, w, h, 9, 0xC);
+    int n = i >= 0 ? entries(i) : 0;
+    for (int k = 0; k < TEAM_MAX; k++) {
+        int ex = x + (k % per) * 0x21 + 5, ey = y + (k / per) * 0x21 + 5;
+        ui_fill(ex, ey, 0x20, 0x20, ui_game_color(1, 0x4C));
+        if (k < n)
+            team_card_draw_emblem(entry_team(i, k), ex, ey);
+    }
+}
+
+static void draw_stage(int i, int x, int y, bool mode1)
+{
+    const uint8_t *r = reg(i);
+    battle_menu_draw_stage_info(x, y, shown_stage(i), mode1, (int)rdf(r + R_SIZE), rd(r + R_BARRICADE));
+}
+
+/* The info window's kinds (FUN_0894ac70) with the places from 0x08c00240.. */
+static void draw_info(int kind)
+{
+    int i = selected();
+    switch (kind) {
+    case 0:
+        if (i >= 0)
+            draw_card(i, 0xEA, 0x22, false);
+        draw_emblems(i, 0xC8, 0x78, true);
+        break;
+    case 1:
+        draw_emblems(i, 0x1C, 0x32, false);
+        break;
+    case 2:
+        if (i >= 0) {
+            draw_card(i, 0xE2, 5, true);
+            draw_stage(i, 2, 0x92, false); /* no FIELD / name top, as PPSSPP shows */
+        }
+        break;
+    case 3:
+        if (i >= 0)
+            draw_card(i, 0xE2, 5, true);
+        break;
+    case 4:
+        if (i >= 0)
+            draw_stage(i, 0xD2, 0x50, true);
+        break;
+    case 5: /* "Fixed Random Number Mode" at (0x16E, 7), shadow first (FUN_0894a810) */
+        if (i >= 0 && rd(card(i) + C_FIXED)) {
+            TextStyle sh = text_style(0, 6, 12, 12, 0, 0, ui_game_color(1, 0xFF), 0);
+            TextStyle fg = text_style(0, 6, 12, 12, 0, 0, 0xFFAFCFEF, 0);
+            ui_text(S(0x4F), &sh, 0x16E, 7, 1.0f);
+            ui_text(S(0x4F), &fg, 0x16D, 6, 1.0f);
+        }
+        break;
+    }
+}
+
+/* Select Match Card (+0x64, Create FUN_08941bb0 at x 0xFC, two cards shown, the last
+ * ending at 0xE2): the cards 0x53 apart, the cursor frame on the chosen one. */
+static void draw_card_list(void)
+{
+    int bottom = 0xE2, y0 = bottom - 2 * CARD_SMALL_H;
+    for (int r = 0; r < 2; r++) {
+        int c = g.card_scroll + r;
+        if (c < CARDS)
+            draw_card(c, 0xFC, y0 + r * CARD_SMALL_H, false);
+    }
+    ui_frame(ui_part(0xB6), 0xFC - 1, y0 + (g.card_cursor - g.card_scroll) * CARD_SMALL_H - 1, CARD_SMALL_W + 2,
+             CARD_SMALL_H + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    Picture *bar = ui_part(0x42);
+    int bw = bar ? picture_width(bar) : 0x10;
+    ui_scroll_bar(0x1E0 - bw, y0, 2 * CARD_SMALL_H, CARDS, 2, g.card_scroll);
+}
+
+/* Select Team's list (FUN_08acfde8 at x 0xBE, y 0x10): the team cards as Team
+ * Formation's Select Team draws them. An entered team (FUN_08acd6a4): the card
+ * darkened (0x66000000 at +2, w - 7 x h - 7), the lc_cur frame (0xB6) at -1 and
+ * bm_entry (0x6F) at (+0x55, +0x29) (the layout of FUN_08ad2c84). */
+#define TEAM_X 0xBE
+#define TEAM_Y 0x10
+#define TEAM_PITCH 0x68
+static void draw_teams(void)
+{
+    int ch = team_card_height(TEAM_CARD_TOP);
+    for (int r = 0; r <= 2; r++) {
+        int k = g.team_scroll + r;
+        if (k >= g.team_count)
+            break;
+        int t = g.team_list[k], y = TEAM_Y + r * TEAM_PITCH;
+        bool entered = pending_index(t) >= 0;
+        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, false);
+        if (entered) {
+            ui_fill(TEAM_X + 2, y + 2, TEAM_CARD_W - 7, ch - 7, 0x66000000);
+            ui_frame(ui_part(0xB6), TEAM_X - 1, y - 1, TEAM_CARD_W - 1, ch - 1, 6, 1.0f);
+            ui_pic(ui_part(0x6F), TEAM_X + 0x55, y + 0x29, 1.0f, false);
+        }
+    }
+    if (g.team_count > 0)
+        ui_frame(ui_part(0xB6), TEAM_X - 1, TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 1, TEAM_CARD_W + 2,
+                 ch + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+}
+
+/* View Match Chart, a tournament (the tree window +0x84, Create FUN_08addaf4, lines
+ * FUN_08adc888 / FUN_08adce90, places FUN_08adc718): node (rank r, index p) of the
+ * bracket is a box 0x10 wide, on the left half at x 0xD6 - 0x10 r, on the right at
+ * 0xFA + 0x10 r; rank 1 at y 0x48, 0x5A high; rank 2 at 0x32 + 0x58 q, 0x2E high; rank
+ * 3 at 0x27 + 0x2C q, 0x18 high; the final (rank 0) is the line (0xD6, 0x74) 0x34 long.
+ * A node draws 2-pixel lines along its top and bottom (out to the team boxes' edge
+ * 0xA6 / 0x13A when that side is a team) and down its inner edge; the final's line
+ * runs from the left team / bracket to the right one, 8 px stubs where a bracket
+ * meets it. The team boxes (ts_hyo_fr_l, 0x67) and VICTORY (bm_champ, 0x6A) are placed as the owner's
+ * PPSSPP shot shows them (guess: the box drawing, the way byes are split and the
+ * line colour aren't traced). A league shows the teams in order (guess: the table
+ * window +0x80 isn't ported). */
+#define CHART_LINE 0xFF606060u
+typedef struct ChartNode {
+    int rank, index;
+} ChartNode;
+
+static void chart_rect(int rank, int p, int *x, int *y, int *w, int *h, bool *left)
+{
+    if (rank == 0) {
+        *x = 0xD6, *y = 0x74, *w = 0x34, *h = 2, *left = true;
+        return;
+    }
+    int half = (1 << rank) / 2;
+    *left = p < half;
+    if (!*left)
+        p -= half;
+    *x = *left ? 0xD6 - 0x10 * rank : 0xFA + 0x10 * rank;
+    *w = 0x10;
+    if (rank == 3)
+        *y = 0x27 + p * 0x2C, *h = 0x18;
+    else if (rank == 2)
+        *y = 0x32 + p * 0x58, *h = 0x2E;
+    else
+        *y = 0x48, *h = 0x5A;
+}
+
+/* The tree's lines (FUN_08adc888): each one twice, from two CLineStock lists, a shadow
+ * 0x23000000 moved 2 px right and down (vtable 0x08ca2e70) and the line 0xFF606060
+ * (0x08ca2dc8). Two more stocks (red 0xFF4040FF and a pulsing one) mark the winners'
+ * paths after matches are played, which the port does not run yet. */
+static void chart_line(int x, int y, int w, int h)
+{
+    ui_fill(x + 2, y + 2, w, h, 0x23000000u);
+    ui_fill(x, y, w, h, CHART_LINE);
+}
+
+static void chart_team(int team, bool left, int line_y)
+{
+    int bx = left ? 2 : 0x13A, by = line_y - 9; /* FUN_08adc21c */
+    ui_pic(ui_part(0x67), bx - 2, by - 2, 1.0f, false); /* ts_hyo_fr_l, 168 x 24 */
+    ui_frame(ui_part(0x64), bx, by, 0xA3, 0x13, 6, 1.0f); /* ts_hyo_kakoi round it (guess) */
+    char name[32] = "";
+    if (team >= 0)
+        savedata_team_name(team, name, sizeof name);
+    TextStyle d = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0);
+    ui_text(name, &d, bx + 0x12, by + 4, 1.0f);
+}
+
+/* Teams order[lo .. lo + n - 1] under node (rank, p); a single team is a leaf. */
+static void chart_node(int i, const int *teams, int lo, int n, int rank, int p)
+{
+    int x, y, w, h;
+    bool left;
+    chart_rect(rank, p, &x, &y, &w, &h, &left);
+    int na = (n + 1) / 2, nb = n - na;
+    int part[2][2] = {{lo, na}, {lo + na, nb}};
+    if (rank == 0) {
+        for (int c = 0; c < 2; c++) {
+            bool leaf = part[c][1] == 1;
+            if (c == 0)
+                chart_line(leaf ? 0xA6 : x, y, leaf ? x + 8 - 0xA6 : 8, h);
+            else
+                chart_line(x + w - 8, y, leaf ? 0x13A - (x + w - 8) : 8, h);
+            if (leaf)
+                chart_team(teams[part[c][0]], c == 0, y);
+            else
+                chart_node(i, teams, part[c][0], part[c][1], 1, c);
+        }
+        ui_pic(ui_part(0x6A), 240 - 32, 0x74 + 1 - 36, 1.0f, false); /* bm_champ, 64 x 72 */
+        return;
+    }
+    for (int c = 0; c < 2; c++) {
+        bool leaf = part[c][1] == 1;
+        int ly = c == 0 ? y : y + h - 2;
+        int lx = x, lw = w;
+        if (leaf && left)
+            lx = 0xA6, lw = x + w - 0xA6;
+        else if (leaf)
+            lw = 0x13A - x;
+        chart_line(lx, ly, lw, 2);
+        if (leaf)
+            chart_team(teams[part[c][0]], left, ly);
+        else if (part[c][1] > 1 && rank < 3)
+            chart_node(i, teams, part[c][0], part[c][1], rank + 1, 2 * p + c);
+    }
+    chart_line(left ? x + w - 2 : x, y + 2, 2, h - 4);
+}
+
+/* View Match Chart, a league (CLeagueWnd +0x80, Create FUN_0892fa48 at (6, title + 6),
+ * 0x1DA wide, down to above the key guide): the corner 0xBD x 0x13 stays empty; the
+ * row list (CHomeList FUN_089304d8, items FUN_0892b3d0) down the left, a row 0x13 high
+ * of a 0x17 box (ts_hyo_fr_s 0x65) with the number centred at +3 and a 0xA6 box
+ * (ts_hyo_fr_l 0x67) with the emblem 16 x 16 at (+0x18, +1) and the team name at
+ * (+0x28, +3) (FUN_0892c054, FUN_0892b6c0, FUN_0892b8f4, FUN_0892b7e4); the column
+ * list (FUN_08930ac8) across the top, a column 0x35 wide (ts_hyo_fr_m 0x66) with the
+ * number centred in 0x1C and the emblem at (+0x1D, +1) (FUN_0892d30c, FUN_0892cb3c);
+ * the cells (FUN_089316a8) 0x35 x 0x13 of ts_hyo_fr_m (FUN_0892e320), a team against
+ * itself crossed out by a black line and a white one under it from w/5 to 4w/5 at
+ * h/2 (FUN_0892e504), the cursor cell lit by bf_mpil (0x57) at 0.3 of a pulse
+ * (FUN_0892e810). Text (0, 6, 12 x 12) in colour 0x3F3F3F (FUN_0892f70c state 0).
+ * Results (no match runs in the port yet) aren't drawn. */
+static void draw_league(const int *teams, int n)
+{
+    int x0 = 6, y0 = TITLE_H + 6, w = 0x1DA, h = 0xCE - 2 - y0;
+    int rows = SDL_max(1, (h - 0x13) / 0x13), cols = SDL_max(1, (w - 0xBD) / 0x35);
+    if (g.lg_row < g.lg_rtop) g.lg_rtop = g.lg_row;
+    if (g.lg_row >= g.lg_rtop + rows) g.lg_rtop = g.lg_row - rows + 1;
+    if (g.lg_col < g.lg_ctop) g.lg_ctop = g.lg_col;
+    if (g.lg_col >= g.lg_ctop + cols) g.lg_ctop = g.lg_col - cols + 1;
+    g.lg_rtop = SDL_clamp(g.lg_rtop, 0, SDL_max(0, n - rows));
+    g.lg_ctop = SDL_clamp(g.lg_ctop, 0, SDL_max(0, n - cols));
+    Picture *fs = ui_part(0x65), *fm = ui_part(0x66), *fl = ui_part(0x67);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF3F3F3F, 0);
+    char num[12], name[32];
+    for (int r = 0; r < rows && g.lg_rtop + r < n; r++) { /* the rows */
+        int k = g.lg_rtop + r, ry = y0 + 0x13 + r * 0x13;
+        if (fs)
+            picture_draw_ex(fs, x0, ry, 0, 0x17, 0x13, 0, 0, 0x17, 0x13, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        if (fl)
+            picture_draw_ex(fl, x0 + 0x17, ry, 0, 0xA6, 0x13, 0, 0, 0xA6, 0x13, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        snprintf(num, sizeof num, "%d", k + 1);
+        ui_text(num, &st, x0 + (0x17 - (k + 1 < 10 ? 6 : 12)) / 2, ry + 3, 1.0f);
+        if (teams[k] >= 0) {
+            team_card_draw_emblem_size(teams[k], x0 + 0x18, ry + 1, 16);
+            savedata_team_name(teams[k], name, sizeof name);
+            ui_text(name, &st, x0 + 0x28, ry + 3, 1.0f);
+        }
+    }
+    for (int c = 0; c < cols && g.lg_ctop + c < n; c++) { /* the columns */
+        int k = g.lg_ctop + c, cx = x0 + 0xBD + c * 0x35;
+        if (fm)
+            picture_draw_ex(fm, cx, y0, 0, 0x35, 0x13, 0, 0, 0x35, 0x13, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        snprintf(num, sizeof num, "%d", k + 1);
+        ui_text(num, &st, cx + (0x1C - (k + 1 < 10 ? 6 : 12)) / 2, y0 + 3, 1.0f);
+        if (teams[k] >= 0)
+            team_card_draw_emblem_size(teams[k], cx + 0x1D, y0 + 1, 16);
+    }
+    for (int r = 0; r < rows && g.lg_rtop + r < n; r++) /* the cells */
+        for (int c = 0; c < cols && g.lg_ctop + c < n; c++) {
+            int cx = x0 + 0xBD + c * 0x35, cy = y0 + 0x13 + r * 0x13;
+            if (fm)
+                picture_draw_ex(fm, cx, cy, 0, 0x35, 0x13, 0, 0, 0x35, 0x13, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+            if (g.lg_rtop + r == g.lg_ctop + c) {
+                int lx = cx + 0x35 / 5, lw = 0x35 * 3 / 5, ly = cy + 0x13 / 2;
+                ui_fill(lx, ly, lw, 1, 0xFF000000);
+                ui_fill(lx + 1, ly + 1, lw, 1, 0xFFFFFFFF);
+            }
+            if (g.lg_rtop + r == g.lg_row && g.lg_ctop + c == g.lg_col) {
+                float a = 0.3f * (0.5f - 0.5f * SDL_cosf(SDL_GetTicks() / 1000.0f * 3.1415927f));
+                Picture *lit = ui_part(0x57);
+                if (lit)
+                    picture_draw_ex(lit, cx, cy, 0, 0x35 - 1, 0x13 - 1, 0, 0, picture_width(lit), picture_height(lit),
+                                    BLEND_ALPHA, (uint32_t)(a * 255.0f) << 24 | 0xFFFFFF, 0, 0, 0, 0);
+            }
+        }
+}
+
+static void draw_chart(void)
+{
+    int i = selected();
+    if (i < 0)
+        return;
+    int n = entries(i);
+    int teams[TEAM_MAX];
+    for (int k = 0; k < n && k < TEAM_MAX; k++) {
+        int o = rd(card(i) + C_ORDER + 4 * k);
+        teams[k] = o >= 0 && o < n ? entry_team(i, o) : -1;
+    }
+    if (rd(card(i) + C_STYLE) == 0 && n >= 2) {
+        chart_node(i, teams, 0, SDL_min(n, TEAM_MAX), 0, 0);
+        return;
+    }
+    if (n >= 2)
+        draw_league(teams, SDL_min(n, TEAM_MAX));
+}
+
+/* CDamageSettingWnd at (0x8C, title + 0x4E), 0xA2 x 0x47: the labels (CBattleTestString
+ * 0x15 + row) at (+0xC, +7 + 14 row), the switch's place lit (0x28 x 0xE at +0x4B for
+ * On, +0x76 for Off, colour 0xFF98A88A), "On" at +0x53, "Off" at +0x7E (the lit one
+ * white), the cursor box (8, 6 + 14 row, 0x42 x 0xE). */
+static void draw_damage(void)
+{
+    int x = 0x8C, y = TITLE_H + 0x4E, w = 0xA2, h = 0x47;
+    ui_popup_frame(x, y, w, h);
+    ui_fill(x + 8, y + 6 + 14 * g.damage_row, 0x42, 0xE, 0xFF3F3F3F); /* measured in PPSSPP */
+    for (int d = 0; d < 4; d++) {
+        int ry = y + 7 + 14 * d;
+        TextStyle lab = text_style(0, 6, 12, 12, 0, 4, d == g.damage_row ? 0xFFFFFFFF : 0xFF404040, 0);
+        ui_text(S(0x2C + d), &lab, x + 0xC, ry, 1.0f);
+        ui_fill(x + (g.damage[d] ? 0x4B : 0x76), ry - 1, 0x28, 0xE, 0xFF98A88A);
+        TextStyle on = text_style(0, 6, 12, 12, 0, 4, g.damage[d] ? 0xFFFFFFFF : 0xFF404040, 0);
+        TextStyle off = text_style(0, 6, 12, 12, 0, 4, g.damage[d] ? 0xFF404040 : 0xFFFFFFFF, 0);
+        ui_text(S(0x30), &on, x + 0x53, ry, 1.0f);
+        ui_text(S(0x31), &off, x + 0x7E, ry, 1.0f);
+    }
+}
+
+/* Transfer Match Data's count window (draw FUN_089456d0, background FUN_08945598):
+ * part 0x2DC as a frame (FUN_08ae4308 with 0x32 / 0xC kept), then three rows 0x12
+ * apart from +7: the label (0x50 + row) at +10, the count in 2 white number cells with
+ * leading zeros at (+0x6E, -1) (red 0xFF5F5FFF over the limit), "/" (0x56) at +0x84,
+ * the limit at +0x8C and the unit (0x53 + row) at +0xA0. Counts: used Match Cards
+ * (16), teams (16) and OKE cards (32) (FUN_0889d888 / FUN_0889ccd0 / FUN_0889cc70).
+ * The window's place and size are measured from the owner's PPSSPP shot (guess: its
+ * Create call isn't traced). */
+static void frame_xy(Picture *p, int x, int y, int w, int h, int bx, int by, int blend)
+{
+    if (!p)
+        return;
+    int pw = picture_width(p), ph = picture_height(p);
+    bx = SDL_min(bx, pw / 2), by = SDL_min(by, ph / 2);
+    int sx[3] = {0, bx, pw - bx}, sw[3] = {bx, pw - 2 * bx, bx};
+    int sy[3] = {0, by, ph - by}, sh[3] = {by, ph - 2 * by, by};
+    int dx[3] = {x, x + bx, x + w - bx}, dw[3] = {bx, w - 2 * bx, bx};
+    int dy[3] = {y, y + by, y + h - by}, dh[3] = {by, h - 2 * by, by};
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            if (dw[c] > 0 && dh[r] > 0 && sw[c] > 0 && sh[r] > 0)
+                picture_draw_ex(p, dx[c], dy[r], 0, dw[c], dh[r], sx[c], sy[r], sw[c], sh[r], blend,
+                                0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+static void draw_counts(void)
+{
+    int x = 2, y = 0x8F, w = 0xF1, h = 0x42; /* the part is 160 x 48 with clear edges: sized so its drawn part fills (2, 0x8F)-(0xDA, 0xCA) as in PPSSPP */
+    frame_xy(ui_part(0x2DC), x, y, w, h, 0x32, 0xC, BLEND_ALPHA);
+    int count[3] = {0, 0, 0}, limit[3] = {CARDS, 16, 32};
+    for (int c = 0; c < CARDS; c++)
+        count[0] += rd(card(c) + C_STATUS) != 0;
+    for (int t = 0; t < 16; t++)
+        count[1] += savedata_team_status(t) != 0;
+    for (int c = 0; c < 32; c++)
+        count[2] += savedata_card_used(c);
+    TextStyle st = st_white();
+    for (int row = 0; row < 3; row++) {
+        int ry = y + 7 + 0x12 * row;
+        ui_text(S(0x50 + row), &st, x + 10, ry, 1.0f);
+        NumericStyle ns = numeric_style(2, 0);
+        ns.zeros = true;
+        ns.selected = true;
+        ns.color = count[row] > limit[row] ? 0xFF5F5FFFu : 0xFFFFFFFFu;
+        numeric_draw(&ns, (float)count[row], 0, 0, x + 0x6E, ry - 1, 1.0f);
+        ui_text(S(0x56), &st, x + 0x84, ry, 1.0f);
+        ns.color = 0xFFFFFFFFu;
+        numeric_draw(&ns, (float)limit[row], 0, 0, x + 0x8C, ry - 1, 1.0f);
+        ui_text(S(0x53 + row), &st, x + 0xA0, ry, 1.0f);
+    }
+}
+
+/* The number boxes: CNumListWnd (Create FUN_089e10e0 from the rules flow) with the
+ * popup frame 0x9B, sd_num1 digits (0x5C), the sd_wind4 strip (0x53), bf_cnt_u / bf_cnt_d
+ * (0xA3 / 0xA4) and unit 0xB of sd_tani0 ("s", FUN_089e14e0): Match Time at
+ * (0x8C, title + 0x28) with no label, the off-map time under the barricade popup
+ * (popup bottom + 0xC) with "Off-Map Time Limit" (0x2B). The digit strip is drawn as
+ * Ammo Amount's (oke_menu.c); the label / strip places and the window's height are
+ * measured from the owner's PPSSPP shots (guess: the layout function isn't traced). */
+static void draw_number(void)
+{
+    int x = 0x8C, y = TITLE_H + 0x28;
+    const char *label = NULL;
+    if (g.number_offmap) {
+        y = g.pop.y + (14 + 1) * g.pop.count - 1 + 10 + 0xC;
+        label = S(0x2B);
+    }
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0);
+    int lw = label ? ui_text_width(label, &st) : 0;
+    int digits = 1;
+    for (int v = g.number_max; v >= 10; v /= 10)
+        digits++;
+    int nw = digits * 10 + 0xC, nh = 0x12, nx = label ? lw + 0x20 : 0x18, ny = 0xB;
+    int uu = 0x1C, uv = 0xC, uw = 0xC, uh = 0xB;
+    if (gamedata_available()) {
+        uint32_t r = gamedata_word(0x0043CC60u + 4u * 0xBu, 0); /* 0x08c40c60 */
+        uu = (int)(r & 0xFF), uv = (int)(r >> 8 & 0xFF), uw = (int)(r >> 16 & 0xFF), uh = (int)(r >> 24);
+    }
+    int w = nx + nw - 1 + uw + 0x10, h = 0x28;
+    ui_popup_frame(x, y, w, h);
+    if (label)
+        ui_text(label, &st, x + 0x1C, y + ny + (nh - st.height) / 2, 1.0f);
+    int bx = x + nx, by = y + ny;
+    Picture *bg = ui_part(0x53);
+    if (bg) {
+        picture_draw_ex(bg, bx, by, 0, 4, nh, 0, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(bg, bx + 4, by, 0, nw - 8, nh, 4, 0, nw - 8 < 0x2B ? nw - 8 : 0x23, nh, BLEND_ALPHA,
+                        0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(bg, bx + nw - 4, by, 0, 4, nh, 0x27, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    } else {
+        ui_fill(bx, by, nw, nh, 0xFF606060);
+    }
+    Picture *num = ui_part(0x5C);
+    int dx = bx + 6, dy = by + (nh - 0xB) / 2, p = 1;
+    for (int k = 1; k < digits; k++)
+        p *= 10;
+    bool started = false;
+    for (; p > 0; p /= 10, dx += 10) {
+        int d = g.number / p % 10;
+        if (started || d > 0 || p == 1) {
+            if (num)
+                picture_draw_rect(num, dx, dy, 0, d * 10, 0, 10, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            started = true;
+        }
+    }
+    Picture *unit = ui_part(0x55);
+    if (unit && uw > 0)
+        picture_draw_rect(unit, bx + nw - 1, by + (nh - uh) / 2, 0, uu, uv, uw, uh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    int ax = bx + (nw - 0xB) / 2;
+    if (g.number < g.number_max)
+        ui_pic(ui_part(0xA3), ax, by - 8, 1.0f, false);
+    if (g.number > g.number_min)
+        ui_pic(ui_part(0xA4), ax, by + nh, 1.0f, false);
+}
+
+/* Select Map (CStageSelectWnd at (0, 0x50)): the available maps' pictures in a row,
+ * the marked ones framed, the name across the screen under them. */
+static void draw_stages(void)
+{
+    if (g.stage_n == 0)
+        return;
+    Picture *first = ui_part(battle_menu_stage_part(0x19));
+    int pw = first ? picture_width(first) : 128, ph = first ? picture_height(first) : 72;
+    int x0 = (0x1D0 - 3 * pw) / 2, y = 0x50;
+    for (int k = -1; k <= 3; k++) {
+        int idx = g.stage_scroll + k, x = x0 + (pw + 8) * k;
+        if (idx < 0 || idx >= g.stage_n)
+            continue;
+        ui_fill(x + 4, y + 4, pw, ph, 0x5A000000);
+        ui_pic(ui_part(battle_menu_stage_part(g.stage_list[idx])), x, y, 1.0f, false);
+        if (g.stage_mark[idx]) /* the random choice's mark (guess: look) */
+            ui_frame(ui_part(PART_BF_CUR0), x - 2, y - 2, pw + 4, ph + 4, 6, 1.0f);
+    }
+    int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
+    /* the cursor frame: bm_selec (0x5A), orange in PPSSPP (guess: drawn as a frame
+     * the picture's size and added, as its middle is black; its fade not ported), and
+     * the arrows as in battle_menu.c */
+    frame_xy(ui_part(0x5A), cx, y, pw, ph, 8, 8, BLEND_ADD);
+    battle_menu_draw_stage_arrows(cx, y, pw, ph, g.stage_cursor > 0, g.stage_cursor < g.stage_n - 1);
+    Picture *bar = ui_part(PART_BF_MPWIND);
+    if (bar)
+        picture_draw_ex(bar, 0, 164, 0, 0x1E0, picture_height(bar), 0, 0, picture_width(bar), picture_height(bar),
+                        BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    TextStyle white = text_style(0, 8, 16, 16, 0, 0, 0xFFFFFFFF, 0);
+    const char *name = battle_menu_stage_name(g.stage_list[g.stage_cursor]);
+    if (name)
+        ui_text(name, &white, 240 - ui_text_width(name, &white) / 2, 164 + (bar ? picture_height(bar) : 28) / 2 - 8,
+                1.0f);
+}
+
+static const char *key_guide(void)
+{
+    switch (g.mode) {
+    case MM_CARDS: return S(0x70);
+    case MM_TEAMS: {
+        int t = g.team_count > 0 ? g.team_list[g.team_cursor] : -1;
+        return S(t >= 0 && pending_index(t) >= 0 ? 0x73 : 0x72);
+    }
+    case MM_LIST:
+        if (multi_list(g.list_kind))
+            return S(g.pop.mark[g.pop.cursor] ? 0x75 : 0x74);
+        return NULL;
+    case MM_STAGES: return S(g.stage_mark[g.stage_cursor] ? 0x77 : 0x76);
+    case MM_CHART: return S(selected() >= 0 && rd(card(selected()) + C_FIXED) ? 0x7A : 0x79);
+    default: return NULL;
+    }
+}
+
+static const char *help_text(void)
+{
+    switch (g.mode) {
+    case MM_TOP: return g.top.count ? S(g.top.item[g.top.cursor].help) : NULL;
+    case MM_CARDS: return S(0x81);
+    case MM_RULES: return g.rules.count ? S(g.rules.item[g.rules.cursor].help) : NULL;
+    case MM_LIMIT: return g.limit.count ? S(g.limit.item[g.limit.cursor].help) : NULL;
+    case MM_FIELD: return g.field.count ? S(g.field.item[g.field.cursor].help) : NULL;
+    case MM_TRANSFER: return g.transfer.count ? S(g.transfer.item[g.transfer.cursor].help) : NULL;
+    case MM_LIST: return g.pop.count ? S(g.pop.help[g.pop.cursor]) : NULL;
+    case MM_NUMBER: return S(g.number_offmap ? 0x98 : 0x8A);
+    case MM_DAMAGE: return S(0x9C + g.damage_row);
+    case MM_STAGES: return S(0x96);
+    case MM_TEAMS: return S(0x83);
+    case MM_CHART: return S(0x84);
+    case MM_MESSAGE: return g.message;
+    default: return NULL;
+    }
+}
+
+/* The title bands: Battle Mode's, then "Matchmaking" (string 2) and the screen's
+ * title (FUN_08950754's ids), colour 4. */
+static int titles(MenuTitle *tt)
+{
+    int n = battle_menu_titles(tt, MENU_TITLE_MAX - 4);
+    tt[n++] = (MenuTitle){S(2), MTW_COLOR_BATTLE};
+    int sub[3] = {0, 0, 0}, k = 0;
+    switch (g.mode == MM_ASK || g.mode == MM_MESSAGE ? g.back : g.mode) {
+    case MM_CARDS: sub[k++] = 7; break;
+    case MM_NUMBER:
+        sub[k++] = 8;
+        if (g.number_offmap)
+            sub[k++] = 0x11; /* under the Map menu */
+        break;
+    case MM_RULES: case MM_DAMAGE: sub[k++] = 8; break;
+    case MM_LIMIT: sub[k++] = 8; sub[k++] = 0xE; break;
+    case MM_LIST:
+        sub[k++] = 8;
+        if (g.list_kind <= POP_CHIP)
+            sub[k++] = 0xE;
+        else if (g.list_kind == POP_SIZE || g.list_kind == POP_BARRICADE)
+            sub[k++] = 0x11;
+        break;
+    case MM_FIELD: sub[k++] = 8; sub[k++] = 0x11; break;
+    case MM_STAGES: sub[k++] = 8; sub[k++] = 0x11; sub[k++] = 0x19; break;
+    case MM_TEAMS: sub[k++] = 9; break;
+    case MM_CHART: sub[k++] = 10; break;
+    case MM_NAME: sub[k++] = 0xB; break;
+    case MM_TRANSFER: sub[k++] = 0xC; break;
+    default: break;
+    }
+    for (int j = 0; j < k && n < MENU_TITLE_MAX; j++)
+        tt[n++] = (MenuTitle){S(sub[j]), MTW_COLOR_BATTLE};
+    return n;
+}
+
+void matchmake_draw(void)
+{
+    sceGuEnable(GU_BLEND);
+    Picture *back = ui_part(PART_BF_BACK);
+    if (back)
+        picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
+    else
+        ui_fill(0, 0, 480, 272, 0xFF404040);
+    Mode m = g.mode == MM_ASK || g.mode == MM_MESSAGE ? g.back : g.mode;
+    switch (m) {
+    case MM_TOP:
+    case MM_NAME:
+        ui_menu_draw(&g.top);
+        draw_info(0);
+        break;
+    case MM_CARDS:
+        draw_info(1);
+        draw_card_list();
+        break;
+    case MM_RULES:
+    case MM_NUMBER:
+    case MM_DAMAGE:
+        if (m == MM_NUMBER && g.number_offmap) { /* under the Map menu's barricade popup */
+            ui_menu_draw(&g.field);
+            draw_info(4);
+            ui_popup_draw(&g.pop);
+            draw_number();
+            break;
+        }
+        ui_menu_draw(&g.rules);
+        draw_info(2);
+        if (m == MM_DAMAGE)
+            draw_damage();
+        if (m == MM_NUMBER)
+            draw_number();
+        break;
+    case MM_LIMIT:
+        ui_menu_draw(&g.limit);
+        draw_info(3);
+        break;
+    case MM_LIST:
+        if (g.list_kind == POP_SIZE || g.list_kind == POP_BARRICADE) {
+            ui_menu_draw(&g.field);
+            draw_info(4);
+        } else if (g.list_kind == POP_MATCH || g.list_kind == POP_COND) {
+            ui_menu_draw(&g.rules);
+            draw_info(2);
+        } else {
+            ui_menu_draw(&g.limit);
+            draw_info(3);
+        }
+        ui_popup_draw(&g.pop);
+        break;
+    case MM_FIELD:
+        ui_menu_draw(&g.field);
+        draw_info(4);
+        break;
+    case MM_STAGES:
+        draw_stages();
+        break;
+    case MM_TEAMS:
+        draw_teams();
+        break;
+    case MM_CHART:
+        draw_chart();
+        draw_info(5);
+        break;
+    case MM_TRANSFER:
+        ui_menu_draw(&g.transfer);
+        draw_counts();
+        break;
+    default:
+        break;
+    }
+    if (g.mode == MM_ASK)
+        ui_ask_draw(&g.ask);
+    MenuTitle tt[MENU_TITLE_MAX];
+    menu_title_draw(tt, titles(tt));
+    const char *guide = key_guide();
+    if (guide && !g.naming) {
+        TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+        key_guide_draw(guide, ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
+    }
+    if (g.naming)
+        osk_draw();
+    else if (g.mode == MM_MESSAGE)
+        ui_help_draw_kind(help_text(), UI_HELP_ERROR);
+    else
+        ui_help_draw(help_text());
+    sceGuEnable(GU_TEXTURE_2D);
+}

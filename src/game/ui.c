@@ -536,6 +536,17 @@ void ui_scroll_bar(int x, int y, int h, int count, int shown, int top)
 
 /* ---- CPopupMenu ---- */
 
+#define POPUP_ROW 14 /* the style's 12 + (spacing 3 / 2) x 2 */
+#define POPUP_GAP 1  /* spacing 3 & 1 */
+
+int ui_popup_rows(const UiPopup *p)
+{
+    int n = p->count;
+    if (p->max_h > 0)
+        n = SDL_min(n, SDL_max(1, (p->max_h - 3) / (POPUP_ROW + POPUP_GAP))); /* 0xC6 holds 13, as PPSSPP shows */
+    return n;
+}
+
 void ui_popup_init(UiPopup *p, int x, int y, int w)
 {
     memset(p, 0, sizeof *p);
@@ -568,6 +579,11 @@ int ui_popup_update(UiPopup *p)
     }
     if (p->cursor != old)
         sound_se(SE_CURSOR, 1.0f); /* FUN_08ae329c(9) */
+    int shown = ui_popup_rows(p);
+    if (p->cursor < p->top)
+        p->top = p->cursor;
+    if (p->cursor >= p->top + shown)
+        p->top = p->cursor - shown + 1;
     if (pad_pressed(PSP_CTRL_CIRCLE))
         return p->cursor;
     if (pad_pressed(PSP_CTRL_CROSS))
@@ -575,18 +591,14 @@ int ui_popup_update(UiPopup *p)
     return -1;
 }
 
-#define POPUP_ROW 14 /* the style's 12 + (spacing 3 / 2) x 2 */
-#define POPUP_GAP 1  /* spacing 3 & 1 */
-
-void ui_popup_draw(const UiPopup *p)
+void ui_popup_frame(int x, int y, int w, int h)
 {
-    int h = (POPUP_ROW + POPUP_GAP) * p->count - POPUP_GAP + 10;
     Picture *frame = ui_part(0x9B);
     if (frame) { /* left 12, top 4, right 6, bottom 6 kept, the middle stretched */
         int pw = picture_width(frame), ph = picture_height(frame);
         int l = 12, t = 4, r = 6, b = 6;
-        int xs[3] = {p->x, p->x + l, p->x + p->w - r}, ws[3] = {l, p->w - l - r, r};
-        int ys[3] = {p->y, p->y + t, p->y + h - b}, hs[3] = {t, h - t - b, b};
+        int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
+        int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
         int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
         int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
         for (int j = 0; j < 3; j++)
@@ -595,15 +607,28 @@ void ui_popup_draw(const UiPopup *p)
                     picture_draw_ex(frame, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
                                     0xFFFFFFFF, 0, 0, 0, 0);
     }
-    /* The row under the cursor: a grey bar with the text white, as the owner's PPSSPP
+}
+
+void ui_popup_draw(const UiPopup *p)
+{
+    int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
+    int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
+    ui_popup_frame(p->x, p->y, p->w, h);
+    /* The row under the cursor: the text white (see below), as the owner's PPSSPP
      * shot shows it (the list cursor's own drawing isn't traced yet); the others in
      * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
-    for (int i = 0; i < p->count; i++) {
-        int rx = p->x + 8, ry = p->y + 4 + i * (POPUP_ROW + POPUP_GAP);
+    bool scrolls = shown < p->count;
+    for (int r = 0; r < shown; r++) {
+        int i = top + r, rx = p->x + 8, ry = p->y + 2 + r * (POPUP_ROW + POPUP_GAP);
         bool on = i == p->cursor;
-        if (on)
-            ui_fill(rx, ry, p->w - 12, POPUP_ROW, 0xFF6D6D6D);
+        /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
+         * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
+         * PPSSPP shots (the list's own drawing isn't traced). */
+        if (p->mark[i] || on)
+            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? 0xFF78826F : 0xFF3F3F3F) : 0xFF98A88A);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
         ui_text(p->item[i], &st, rx + 7, ry + 1, 1.0f);
     }
+    if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
+        ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);
 }

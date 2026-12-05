@@ -179,7 +179,7 @@ static const TextStyle *small(void)
 static void build_top_menu(void)
 {
     int keep = g.top.cursor;
-    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     int card = current();
     for (int id = 0; id < ITEM_COUNT; id++) {
         if (!savedata_menu_limit(LIMIT_DESIGN + id)) /* FUN_0895e3c4 */
@@ -246,7 +246,7 @@ static void build_hw_items(void)
     Tween fade = g.hw_menu.fade, slide = g.hw_menu.slide;
     bool active = g.hw_menu.active;
     float pulse = g.hw_menu.pulse_t;
-    ui_menu_init(&g.hw_menu, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.hw_menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int r = 0; r < g.hw_count; r++) {
         int item = g.hw_items[r];
         UiMenuItem *it = ui_menu_add(&g.hw_menu, hard_string(0xCF + item), item, 0, PART_BF_MENB2, PART_BF_MENL2);

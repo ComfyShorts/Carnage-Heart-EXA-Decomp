@@ -134,7 +134,7 @@ int team_menu_selected(void)
  * CTopMenuWnd parts 10 / 0xB / 0x85 (bf_menb3, bf_menl3, bf_new00), below the title. */
 static void build_top_menu(void)
 {
-    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int id = 0; id < 5; id++)
         ui_menu_add(&g.top, team_string(id + 4), id, id + 0x33, PART_BF_MENB3, PART_BF_MENL3);
 }
@@ -194,7 +194,7 @@ static void update_name(void)
  * help + 0x33), in the top menu's place while it's hidden. */
 static void build_sub(int first, int count, int help)
 {
-    ui_menu_init(&g.sub, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.sub, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int i = 0; i < count; i++)
         ui_menu_add(&g.sub, team_string(first + i), first + i, first + i + help, PART_BF_MENB3, PART_BF_MENL3);
     ui_menu_open(&g.sub);
@@ -220,7 +220,7 @@ static const char *k_battle_data(void) { return gamedata_string(0x00437D64u); } 
 /* The chooser: the kind of save (From Save Data only), then its files. */
 static void chooser_kinds(void)
 {
-    ui_menu_init(&g.files, 200, 84, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.files, 200, 84, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     ui_menu_add(&g.files, k_story_data(), SAVE_STORY, 0, PART_BF_MENB4, PART_BF_MENL4);
     ui_menu_add(&g.files, k_battle_data(), SAVE_BATTLE, 0, PART_BF_MENB4, PART_BF_MENL4);
     ui_menu_open(&g.files);
@@ -239,7 +239,7 @@ static void chooser_build(void)
 {
     const SaveListEntry *list;
     int n = savedata_list(&list);
-    ui_menu_init(&g.files, 200, 84, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.files, 200, 84, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     static char names[UI_MENU_MAX][SAVE_FILE_MAX];
     for (int i = 0; i < n && i < UI_MENU_MAX; i++) {
         snprintf(names[i], sizeof names[i], "%.*s", (int)strlen(list[i].file) - 4, list[i].file);
