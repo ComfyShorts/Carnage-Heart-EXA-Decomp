@@ -80,6 +80,16 @@ int battle_menu_select_state(int id);
 
 void battle_menu_draw(void);
 
+/* Shared with Matchmaking (matchmake.c): CStageInfoWnd (mode 1 adds the "FIELD" top)
+ * for `stage` with the given map size and barricade (0-2); a stage's preview part, its
+ * name, its place in CStageSelectWnd's order (FUN_08aaf678); CBattleTestString `id`. */
+void battle_menu_draw_stage_info(int x, int y, int stage, bool mode1, int metres, int barricade);
+int battle_menu_stage_part(int stage);
+const char *battle_menu_stage_name(int stage);
+int battle_menu_stage_place(int stage);
+const char *battle_menu_test_string(int id);
+
+
 /* The System Menu's Load Game read a file: its kind (SAVE_STORY / SAVE_BATTLE), once,
  * after battle_menu_update returned 0 for it; else -1. The caller starts that mode
  * with the loaded data, as the game's CSystemMngr result 1 does. */
@@ -96,5 +106,9 @@ void battle_menu_resume(void);
 /* For --mission N: the screens' state as Story Mode's, and the battle of mission
  * record N (0 to MISSION_COUNT - 1; 0-37 are the lessons') with team 0. */
 void battle_menu_direct_mission(int rec);
+
+/* Select Map's cursor arrows (sd_arro1 turned, FUN_08ab0be0) beside the picture at
+ * (cx, y), pw x ph: left when there is a stage before it, right when one after. */
+void battle_menu_draw_stage_arrows(int cx, int y, int pw, int ph, bool before, bool after);
 
 #endif

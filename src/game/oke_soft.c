@@ -561,7 +561,7 @@ enum {
 static void build_menu(void)
 {
     int keep = g.menu.cursor;
-    ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int id = 0; id < ITEMS; id++) {
         if (!savedata_menu_limit(LIMIT_SOFTWARE + id))
             continue;

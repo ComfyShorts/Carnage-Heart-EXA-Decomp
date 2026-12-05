@@ -28,6 +28,10 @@ int team_card_draw_battle(int side, int x, int y);
  * with member `slot` marked; `moving_spot` >= 0 draws that member there instead. */
 void team_formation_draw(int team, int slot, int moving_spot, int x, int y);
 
+/* The team's 32 x 32 emblem (FUN_08ad2b54's texture) at (x, y). */
+void team_card_draw_emblem(int team, int x, int y);
+/* The same squeezed to size x size (the league table draws it 16 x 16). */
+void team_card_draw_emblem_size(int team, int x, int y, int size);
 /* Select Team's column of team cards (FUN_08acfde8: x 0xBE, y 0x10), shared by
  * Team Formation and the Battle Arena; the card under `cursor` framed. */
 #define TEAM_LIST_X 0xBE

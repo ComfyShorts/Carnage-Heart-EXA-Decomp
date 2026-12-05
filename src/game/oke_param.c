@@ -327,7 +327,7 @@ void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const Oke
     p.win = W_MENU;
     /* SetupSubMenu (FUN_08a8ddbc): a CTopMenuWnd of parts 8 / 9 at (0, the title band
      * + 4), items 0x18 - 5 apart, text (0, 6, 12, 12) */
-    ui_menu_init(&p.menu, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&p.menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int i = 0; i < p.count; i++)
         ui_menu_add(&p.menu, sstr(label(p.subs[i])), p.subs[i], -1, PART_BF_MENB2, PART_BF_MENL2);
     ui_menu_open(&p.menu);

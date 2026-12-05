@@ -26,6 +26,7 @@
 #include "storydb.h"
 #include "oke_menu.h"
 #include "osk.h"
+#include "matchmake.h"
 #include "shop_menu.h"
 #include "team_menu.h"
 #include "team_card.h"
@@ -231,6 +232,7 @@ typedef enum {
     SCR_TEAMS,      /* the arena's Select Team: the team cards */
     SCR_OKECONFIG,  /* OKE Configuration (oke_menu.c) */
     SCR_SHOP,       /* the Shop (shop_menu.c) */
+    SCR_MATCHMAKE,  /* Matchmaking (matchmake.c) */
     SCR_SCENE,      /* Story Mode: a script hidden on the screen (scene.c) */
     SCR_LESSON,     /* Story Mode: the Lesson card screen (lesson.c) */
     SCR_SYSTEM,     /* the System Menu (CSystemMngr mode 1) */
@@ -323,10 +325,11 @@ static UiMenu *menu_of(ScreenId s)
 }
 
 /* The CTopMenuWnd most menus use: bf_menb4 / bf_menl4 / bf_new00 at (0, 0x18 + 4),
- * buttons 24 high with spacing -5 (FUN_088838f8, FUN_08828db8). */
+ * buttons 24 high with spacing -5 (FUN_088838f8, FUN_08828db8); each button's text at
+ * x + 8 (FUN_08ad6634; checked against PPSSPP, the port had 12). */
 static void top_menu(UiMenu *m, int x)
 {
-    ui_menu_init(m, x, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(m, x, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
 }
 
 /* CBattleModeMngr::Initialize (FUN_08838aa0): five buttons from the ids at
@@ -886,9 +889,9 @@ static int update_select(void)
             else
                 open_mission();
             break;
-        default:
-            SDL_Log("[battle-menu] Matchmaking (CMatchMakeFlow, network play) isn't ported");
-            g.message = s_select(6);
+        default: /* CMatchMakeFlow: an offline tournament/league organiser */
+            matchmake_open();
+            push(SCR_MATCHMAKE);
             break;
         }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1192,6 +1195,8 @@ static int update_test(void)
         switch (ui_menu_id(m)) {
         case 0: /* FUN_08824970: the Enemy / Friend popup */
             g.side_popup.cursor = g.team_side;
+            memset(g.side_popup.mark, 0, sizeof g.side_popup.mark);
+            g.side_popup.mark[g.team_side] = true;
             push(SCR_TEST_SIDE);
             break;
         case 1:
@@ -1287,11 +1292,13 @@ static int update_field(void)
             for (int i = 0; i < 3; i++)
                 ui_popup_add(&g.field_popup, s_test(14 + i), 0x45);
             g.field_popup.cursor = map_size_index();
+            g.field_popup.mark[g.field_popup.cursor] = true;
         } else {
             ui_popup_init(&g.field_popup, 0x8C, 0x19 + 0x28, 0x9E);
             for (int i = 0; i < 3; i++)
                 ui_popup_add(&g.field_popup, s_test(17 + i), 0x46);
             g.field_popup.cursor = savedata_test_barricade();
+            g.field_popup.mark[g.field_popup.cursor] = true;
         }
         push(SCR_FIELD_POPUP);
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1718,6 +1725,12 @@ int battle_menu_update(float dt)
             ui_menu_open(&g.mode);
         }
         break;
+    case SCR_MATCHMAKE:
+        if (!matchmake_update(dt)) {
+            pop();
+            ui_menu_open(&g.select);
+        }
+        break;
     case SCR_LESSON:
         if (!lesson_screen_update(dt)) {
             pop();
@@ -1918,6 +1931,31 @@ static void draw_stage_info(int x, int y, int stage, int mode, int metres, int b
     }
 }
 
+void battle_menu_draw_stage_info(int x, int y, int stage, bool mode1, int metres, int barricade)
+{
+    draw_stage_info(x, y, stage, mode1 ? 1 : 0, metres, barricade);
+}
+
+int battle_menu_stage_part(int stage)
+{
+    return stage_part(stage);
+}
+
+const char *battle_menu_stage_name(int stage)
+{
+    return s_stage(stage);
+}
+
+int battle_menu_stage_place(int stage)
+{
+    return (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)stage, (uint32_t)stage);
+}
+
+const char *battle_menu_test_string(int id)
+{
+    return s_test(id);
+}
+
 /* CBattleInfoWnd mode 0 (FUN_08830e0c, places from the tables at 0x08bcf514): the
  * Enemy and Friend cards (type 8) at (205, 12) and (205, 130), VS (part 0x3E) at
  * (324, 108), "Test time" (dark, 6 / 12 x 12) at (362, 108) and the time in part
@@ -2009,6 +2047,18 @@ static void draw_turned(Picture *p, int x, int y, bool left)
  * its right edge when there is one after it (+0x4C); the name window across the
  * screen at y 164 with the cursor stage's name centred in white; the "Select
  * Randomly" key guide at (1, 0xCE). */
+void battle_menu_draw_stage_arrows(int cx, int y, int pw, int ph, bool before, bool after)
+{
+    Picture *arrow = ui_part(0x56); /* sd_arro1, turned a quarter each way */
+    if (!arrow)
+        return;
+    int ay = y + ph / 2 - 16;
+    if (before)
+        draw_turned(arrow, cx - 11, ay, true);
+    if (after)
+        draw_turned(arrow, cx + pw - 5, ay, false);
+}
+
 static void draw_stage_row(void)
 {
     int list[STAGE_LIST], n = stage_list(list);
@@ -2025,14 +2075,7 @@ static void draw_stage_row(void)
         ui_pic(ui_part(stage_part(list[idx])), x, y, 1.0f, false);
     }
     int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
-    Picture *arrow = ui_part(0x56); /* sd_arro1, turned a quarter each way */
-    if (arrow) {
-        int ay = y + ph / 2 - 16;
-        if (g.stage_cursor > 0)
-            draw_turned(arrow, cx - 11, ay, true);
-        if (g.stage_cursor < n - 1)
-            draw_turned(arrow, cx + pw - 5, ay, false);
-    }
+    battle_menu_draw_stage_arrows(cx, y, pw, ph, g.stage_cursor > 0, g.stage_cursor < n - 1);
     Picture *bar = ui_part(PART_BF_MPWIND);
     if (bar)
         picture_draw_ex(bar, 0, 164, 0, 0x1E0, picture_height(bar), 0, 0, picture_width(bar), picture_height(bar),
@@ -2455,6 +2498,7 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_TEAMFORM:
     case SCR_OKECONFIG:
     case SCR_SHOP:
+    case SCR_MATCHMAKE:
     case SCR_LESSON:
         break; /* drawn on their own */
     }
@@ -2479,6 +2523,10 @@ void battle_menu_draw(void)
     }
     if (top() == SCR_SHOP) {
         shop_menu_draw();
+        return;
+    }
+    if (top() == SCR_MATCHMAKE) {
+        matchmake_draw();
         return;
     }
     if (top() == SCR_LESSON) {

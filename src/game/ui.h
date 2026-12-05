@@ -168,13 +168,19 @@ void ui_help_draw_kind(const char *text, int kind);
  * beside a menu, as the Test Program's Enemy / Friend. The window is part 0x9B with
  * borders 12, 4, 6, 6 (FUN_08ae2b28), w wide and (rows of 14 + 1 apart) + 10 high;
  * the list (CSelectListWnd FUN_08a6f1b0) at (8, 4), w - 12 wide. */
-#define UI_POPUP_MAX 6
+#define UI_POPUP_MAX 0x48 /* Matchmaking's Weapon Limit has 0x45 rows */
 
 typedef struct UiPopup {
     int x, y, w;
     const char *item[UI_POPUP_MAX];
     int help[UI_POPUP_MAX];
     int count, cursor;
+    /* A long list (FUN_08a6fce8's height limit, e.g. 0xC6): 0 for none. Only the rows
+     * that fit are drawn, scrolled with the cursor, with the scroll bar (part 0x42). */
+    int max_h, top;
+    /* CSelectListWnd's per-row state (FUN_08a6ede4 / FUN_08a6e3a0): the marked rows of
+     * a multi-choice list are drawn with the popup's colour behind them. */
+    bool mark[UI_POPUP_MAX];
 } UiPopup;
 
 void ui_popup_init(UiPopup *p, int x, int y, int w);
@@ -183,6 +189,10 @@ void ui_popup_add(UiPopup *p, const char *text, int help);
  * chosen with circle, -2 for cross, else -1. */
 int ui_popup_update(UiPopup *p);
 void ui_popup_draw(const UiPopup *p);
+/* The popup window (part 0x9B, nine pieces) at any size, for other small windows. */
+void ui_popup_frame(int x, int y, int w, int h);
+/* The rows drawn at once (all of them without max_h). */
+int ui_popup_rows(const UiPopup *p);
 
 /* ---- Yes/No question ---- */
 
