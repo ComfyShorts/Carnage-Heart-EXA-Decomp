@@ -230,6 +230,16 @@ int main(int argc, char **argv)
     savedata_team_delete(2);
     CHECK(savedata_team_status(2) == 0, "a deleted team is unused");
 
+    /* Battle Arena medals: opponent n's result is the record word at REC_ARENA + 4 + 4n
+     * (FUN_088214a8), read by the opponent list and the info window. */
+    for (int i = 0; i < 3; i++)
+        savedata_record_add(REC_ARENA + 4 + 4 * 57);
+    savedata_record_add(REC_ARENA + 4 + 4 * 99);
+    CHECK(savedata_arena_result(57) == 3 && savedata_arena_result(99) == 1 && savedata_arena_result(0) == 0,
+          "arena medals read back (gold %d, bronze %d)", savedata_arena_result(57), savedata_arena_result(99));
+    CHECK(savedata_arena_result(-1) == 0 && savedata_arena_result(100) == 0, "out-of-range opponents read 0");
+    CHECK(savedata_arena_result_count(3) >= 1, "the gold count includes opponent 57");
+
     savedata_load_start(SAVE_BATTLE, "SHORT.CHE");
     CHECK(savedata_run(savedata_io_update) != 0, "loading SHORT.CHE fails");
     savedata_load_start(SAVE_BATTLE, "NONE.CHE");

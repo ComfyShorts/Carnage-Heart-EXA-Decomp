@@ -31,6 +31,9 @@
 #include "team_card.h"
 #include "team_members.h"
 #include "ui.h"
+#include "fileio.h"
+#include "heap.h"
+#include "picture.h"
 #include "voice.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
@@ -49,6 +52,10 @@
 #define ARENA_NAMES 0x0044D8F0u /* the opponents' names, 100 pointers */
 #define ARENA_RECORDS 0x0044DC10u /* their CBattleSettingInfo records (FUN_08807dbc) */
 #define ARENA_STRIDE 0x3C0u
+#define ARENA_HELP 0x0044DA80u  /* 0x08c51a80: an opponent's help text (FUN_08808048) */
+#define ARENA_TITLE_S 0x00465318u /* 0x08c69318: "BATTLE ARENA S%02d", then "...B%02d" */
+#define ARENA_INFO_STR 0x00465320u /* 0x08c69320: "Match Time", "%s seconds", "Victory Points", "%sp" */
+#define MISSION_STR 0x00466C28u /* 0x08c6ac28: CBattleMissionString (FUN_0881e958), 0x32 */
 
 /* Story Mode (docs/story.md, "The briefing hub" and "Battles"). */
 #define STORY_ITEMS 0x003FA330u     /* 0x08bfe330: CBriefingMngr's item ids, 6 words */
@@ -124,6 +131,36 @@ static const char *arena_oke(int i, int n)
 static const char *arena_name(int i)
 {
     return table_string(ARENA_NAMES, i, ARENA_COUNT);
+}
+
+static const char *arena_help(int i)
+{
+    return table_string(ARENA_HELP, i, ARENA_COUNT);
+}
+
+/* CBattleMissionString (FUN_0881e958): the info window's labels and values. */
+static const char *s_mission(int id) { return table_string(MISSION_STR, id, 0x32); }
+
+/* CBattleSettingInfo as FUN_08807dbc fills it from an opponent's record: the enemy
+ * OKEs' kinds (+8 + 4 n, 0-0x24, -> +0x410), the map size (+0x110, a float the setter
+ * FUN_0887e2b8 takes only in 180-540 m, so the arena's 0 keeps CBattleParam's 540),
+ * the time (+0x114), the victory condition (+0x11C, 0-6), the barricade (+0x120) and
+ * the Victory Points (+0x3B8, -> +0x41C). */
+static int arena_kind(int i, int n) { return arena_word(i, 8u + 4u * (uint32_t)n, (uint32_t)-1); }
+static int arena_condition(int i) { return SDL_clamp(arena_word(i, 0x11C, 4), 0, 6); }
+static int arena_barricade(int i) { return SDL_clamp(arena_word(i, 0x120, 1), 0, 2); }
+static int arena_points(int i) { return arena_word(i, 0x3B8, 0); }
+
+static int arena_map_size(int i)
+{
+    float f = arena_float(i, 0x110);
+    return f >= 180.0f && f <= 540.0f ? (int)f : 540;
+}
+
+static int arena_time(int i)
+{
+    float t = arena_float(i, 0x114);
+    return t >= 30.0f && t <= 300.0f ? (int)t : 30;
 }
 
 /* ---- the OKE cards ----
@@ -214,7 +251,14 @@ static struct {
     int field_popup_id;     /* 1 Map Size, 2 Barricade */
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
     int stage_cursor, stage_scroll;
-    int opponent, opp_scroll;
+    int opponent;           /* the chosen opponent (FUN_088852cc), 0-99 */
+    int opp_ids[ARENA_COUNT], opp_count; /* CBattleArenaSelectWnd's list (FUN_0880ed88) */
+    int opp_row, opp_top;   /* its cursor row (+0x8C) and first row (+0x90) */
+    /* The opponent's pictures (CBattleArenaMngr +0x64, see arena_pics_update). */
+    int pic_set, pic_for;
+    Picture *pic[3];
+    int pic_count, pic_cur, pic_prev;
+    float pic_time, pic_fade;
     int arena_team;         /* the arena team: a team card 0-15, -1 none */
     int team_cursor, team_scroll;
     UiAsk ask;
@@ -449,8 +493,12 @@ static void menu_start(bool story)
     build_field_menu();
     build_arena_menu();
     g.arena_team = -1;
-    g.opponent = 50;     /* the first three-OKE team */
-    g.opp_scroll = 50 - 3;
+    /* FUN_0880ed88: Story Mode lists the first 50 opponents (S01-S50), Battle Mode
+     * the other 50 (B01-B50); FUN_0880cdf0 starts on the first of them. */
+    for (int i = story ? 0 : 50; i < (story ? 50 : ARENA_COUNT); i++)
+        g.opp_ids[g.opp_count++] = i;
+    g.opponent = story ? 0 : 50;
+    g.pic_set = g.pic_for = -1;
     refresh_values();
     g.stack[0] = SCR_MODE;
     g.depth = 1;
@@ -632,10 +680,13 @@ static void build_test_battle(void)
 /* The arena: your team card's members on their formation spots, against the
  * opponent's OKEs (CBattleSettingInfo: the count at +4, the records at +0x14 + 0x40 n,
  * GetEnemyOke FUN_08886384, and their spots at +0xD4 + 4 n). */
+static void arena_pics_close(void);
+
 static void build_arena_battle(void)
 {
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
+    arena_pics_close(); /* the battle needs the heap; the pictures load again after it */
     g.launched = LAUNCH_ARENA;
     for (int m = 0; m < TEAM_MEMBERS; m++) {
         int card = savedata_team_member(g.arena_team, m);
@@ -666,7 +717,7 @@ static void build_arena_battle(void)
     float t = arena_float(g.opponent, 0x114); /* -> CBattleParam +8 (FUN_0887e2f8: 30-300) */
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 30.0f;
     s->map_size = stage_size(s->stage, 2);
-    s->barricade = 1;
+    s->barricade = arena_barricade(g.opponent); /* +0x120 -> CBattleParam (FUN_0887e378) */
     s->arena = true;
     s->kind = BKIND_ARENA; /* FUN_088098e0 */
     SDL_Log("[battle-menu] Battle Arena: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
@@ -1354,17 +1405,93 @@ static int update_stages(void)
     return 1;
 }
 
+/* ---- the Battle Arena (CBattleArenaMngr, FUN_0880c944 / FUN_0880cdf0) ----
+ * Its windows: the top menu (+0x54), the team card (+0x58, CTeamDataWnd type 2 lit at
+ * (0xCC, 3)), the opponent's info (+0x60, CStageInfo-carrying CBattleArenaInfoWnd at x
+ * 0xF4, bottom 0xE3, 0xED wide), the opponent's pictures (+0x64 at (4, 0x48), 0x10C x
+ * 0x98), the opponent list (+0x68, CBattleArenaSelectWnd) and the team cards
+ * (+0x6C). Mode 2 (FUN_0880da38) shows the menu, the card, the info and the pictures;
+ * mode 3 (Select Opponent, FUN_0880df40) the list and the info in its tall form; mode
+ * 4 (Select Team, FUN_0880e214) the team cards. */
+
+static void arena_pics_close(void)
+{
+    for (int i = 0; i < 3; i++)
+        if (g.pic[i]) {
+            picture_release(g.pic[i]);
+            g.pic[i] = NULL;
+        }
+    if (g.pic_set >= 0)
+        fileset_close(g.pic_set);
+    g.pic_set = g.pic_for = -1;
+    g.pic_count = 0;
+}
+
+/* CBattleArenaFlow (FUN_08809e8c's loader) reads the file set "battlearena_b%02d"
+ * ("_s%02d" for the Story Mode opponents) of the chosen opponent; its three
+ * pictures, bar_NN_1..3 (sar_ for Story Mode), become the +0x64 window's slide show
+ * (FUN_08964720 / FUN_089648a0 / FUN_08964bb4): the first fades in over 1/60 s, each
+ * stays 3 s, then the next fades in over it in 1 s, round and round. The window is
+ * shown once the set is in (FUN_0880a50c from the flow). */
+static void arena_pics_update(float dt)
+{
+    if (g.pic_for != g.opponent) {
+        arena_pics_close();
+        bool b = g.opponent >= 50;
+        int n = b ? g.opponent - 49 : g.opponent + 1;
+        char name[32];
+        snprintf(name, sizeof name, "battlearena_%c%02d", b ? 'b' : 's', n);
+        g.pic_set = fileset_open(name, &g_default_heap, 0, 0);
+        g.pic_for = g.opponent;
+        if (g.pic_set < 0)
+            SDL_Log("[battle-menu] OpenFileSet(\"%s\") failed: no opponent pictures", name);
+        for (int i = 0; i < 3 && g.pic_set >= 0; i++) {
+            char path[48];
+            snprintf(path, sizeof path, "parts/bf/%car_%02d_%d.gim", b ? 'b' : 's', n, i + 1);
+            if ((g.pic[g.pic_count] = picture_load(path)) != NULL)
+                g.pic_count++;
+        }
+        g.pic_cur = 0;
+        g.pic_prev = -1;
+        g.pic_time = 0.0f;
+        g.pic_fade = 1.0f / 60.0f;
+        return;
+    }
+    if (g.pic_count == 0)
+        return;
+    g.pic_time += dt;
+    if (g.pic_time >= g.pic_fade + 3.0f && g.pic_count > 1) {
+        g.pic_prev = g.pic_cur;
+        g.pic_cur = (g.pic_cur + 1) % g.pic_count;
+        g.pic_time = 0.0f;
+        g.pic_fade = 1.0f;
+    }
+}
+
 static int update_arena(void)
 {
     UiMenu *m = &g.arena;
+    arena_pics_update(1.0f / 60.0f);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         switch (ui_menu_id(m)) {
-        case 0:
+        case 0: { /* FUN_0880f1c8: the list opens on the chosen opponent */
+            int at = 0, n = g.opp_count;
+            for (int i = 0; i < n; i++)
+                if (g.opp_ids[i] == g.opponent)
+                    at = i;
+            if (n < 13)
+                g.opp_top = 0, g.opp_row = at;
+            else if (at > n - 12)
+                g.opp_top = n - 12, g.opp_row = at - (n - 12);
+            else
+                g.opp_top = at, g.opp_row = 0;
             push(SCR_OPPONENTS);
             break;
+        }
         case 1: /* the Team Formation teams */
             g.team_cursor = g.arena_team >= 0 ? g.arena_team : SDL_max(team_menu_selected(), 0);
+            g.team_scroll = SDL_clamp(g.team_cursor, 0, SAVE_TEAMS - TEAM_LIST_ROWS);
             push(SCR_TEAMS);
             break;
         default:
@@ -1376,16 +1503,18 @@ static int update_arena(void)
         }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
+        arena_pics_close();
         pop();
         ui_menu_open(&g.select);
     }
     return 1;
 }
 
-#define TEAM_ROWS 8
+#define TEAM_ROWS TEAM_LIST_ROWS
 
-/* The arena's Select Team: the 16 team cards. A team must be the player's (status
- * 1) and have an OKE registered (team strings 0x1F and 0x49). */
+/* The arena's Select Team: the 16 team cards (FUN_0880a51c lists every card the save
+ * has in Battle Mode). A team must be the player's (status 1) and have an OKE
+ * registered (team strings 0x1F and 0x49). */
 static int update_teams(void)
 {
     int old_cursor = g.team_cursor;
@@ -1427,34 +1556,47 @@ static int update_teams(void)
     return 1;
 }
 
-#define OPP_ROWS 9
+/* CBattleArenaSelectWnd's input (FUN_0880f374): 12 rows in view; down moves the
+ * cursor to row 11 and then scrolls, and from the last entry a fresh press goes back
+ * to the first; up from the first a fresh press goes to the last. Circle chooses the
+ * opponent under the cursor, cross leaves the chosen one as it was (FUN_0880b224). */
+#define OPP_ROWS 12
+
+static int opp_under_cursor(void)
+{
+    return g.opp_count ? g.opp_ids[g.opp_top + g.opp_row] : g.opponent;
+}
 
 static int update_opponents(void)
 {
-    int old_cursor = g.opponent;
+    int old = g.opp_top + g.opp_row, n = g.opp_count;
     if (pad_repeat(PSP_CTRL_UP)) {
-        if (g.opponent > 0)
-            g.opponent--;
-        else if (pad_trigger(PSP_CTRL_UP))
-            g.opponent = ARENA_COUNT - 1;
+        if (g.opp_top + g.opp_row < 1) {
+            if (pad_trigger(PSP_CTRL_UP)) {
+                int shown = SDL_min(OPP_ROWS, n);
+                g.opp_row = shown - 1;
+                g.opp_top = n - shown;
+            }
+        } else if (g.opp_row < 1)
+            g.opp_top--;
+        else
+            g.opp_row--;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        if (g.opponent < ARENA_COUNT - 1)
-            g.opponent++;
-        else if (pad_trigger(PSP_CTRL_DOWN))
-            g.opponent = 0;
-    } else if (pad_repeat(PSP_CTRL_LEFT)) {
-        g.opponent = SDL_max(g.opponent - OPP_ROWS, 0);
-    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
-        g.opponent = SDL_min(g.opponent + OPP_ROWS, ARENA_COUNT - 1);
+        if (g.opp_top + g.opp_row < n - 1) {
+            if (g.opp_row > 10)
+                g.opp_top++;
+            else
+                g.opp_row++;
+        } else if (pad_trigger(PSP_CTRL_DOWN))
+            g.opp_row = g.opp_top = 0;
     }
-    if (g.opponent != old_cursor)
+    if (g.opp_top + g.opp_row != old) {
         sound_se(SE_CURSOR, 1.0f);
-    if (g.opponent < g.opp_scroll)
-        g.opp_scroll = g.opponent;
-    if (g.opponent >= g.opp_scroll + OPP_ROWS)
-        g.opp_scroll = g.opponent - OPP_ROWS + 1;
+        g.message = NULL;
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
+        g.opponent = opp_under_cursor();
         refresh_values();
         pop();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1622,13 +1764,6 @@ int battle_menu_update(float dt)
 
 /* ---- drawing ---- */
 
-static const TextStyle *style_dark(void)
-{
-    static TextStyle st;
-    st = text_style(0, 6, 12, 12, 0, 4, 0xFF303030, 0);
-    return &st;
-}
-
 /* The title bands (menu_title.c). The root is pushed after a clear: "Story Mode"
  * with colour 0 (CBriefingMngr FUN_08892c1c / FUN_08894c60) or "Battle Mode" with
  * colour 7, the trophy band (FUN_08838468). The sub-menus are pushed on it by
@@ -1650,6 +1785,11 @@ int battle_menu_titles(MenuTitle *out, int max)
         case SCR_FIELD: out[n++] = (MenuTitle){s_test(4), MTW_COLOR_BATTLE}; break;
         case SCR_STAGES: out[n++] = (MenuTitle){s_test(11), MTW_COLOR_BATTLE}; break;
         case SCR_ARENA: out[n++] = (MenuTitle){s_arena(2), MTW_COLOR_BATTLE}; break;
+        case SCR_OPPONENTS: out[n++] = (MenuTitle){s_arena(3), MTW_COLOR_BATTLE}; break; /* FUN_0880c440(3) */
+        case SCR_TEAMS: /* FUN_0880c440(4), the arena's (not the mission's) */
+            if (!g.teams_for_mission)
+                out[n++] = (MenuTitle){s_arena(4), MTW_COLOR_BATTLE};
+            break;
         case SCR_SYSTEM: out[n++] = (MenuTitle){gamedata_string(SYSTEM_TITLE), MTW_COLOR_LOUNGE}; break;
         default: break;
         }
@@ -1671,8 +1811,8 @@ static const char *help_text(void)
     case SCR_TEST_TEAM: return team_members_help();
     case SCR_STAGES: return s_test(68);
     case SCR_FIELD_POPUP: return s_test(g.field_popup.help[g.field_popup.cursor]);
-    case SCR_OPPONENTS: return s_arena(45);
-    case SCR_TEAMS: return team_string(0x41);
+    case SCR_OPPONENTS: return arena_help(opp_under_cursor()); /* FUN_08808048 into +0x3C */
+    case SCR_TEAMS: return g.teams_for_mission ? team_string(0x41) : s_arena(46); /* FUN_0880e834 */
     case SCR_SYSTEM: return design_string(g.sys.item[g.sys.cursor].help, 1);
     case SCR_SOUND: return design_string(0xCB + g.vol_cursor, 1);
     case SCR_LOAD_KIND: return design_string(0xB9, 1);
@@ -1680,33 +1820,6 @@ static const char *help_text(void)
     case SCR_LESSON: return NULL;
     default: return NULL;
     }
-}
-
-/* CStageSelectWnd's preview (the stage's bf_mpi picture) with its name window
- * (CNameWnd, bf_mpwind behind the name centred, FUN_08aaff5c). Placement is the
- * port's. */
-static void draw_stage_panel(int x, int y, int stage, const char *caption)
-{
-    /* Stages past the list (the arena's 75-174, named for the developers) show as
-     * the list stage of their map, CPresetStage's first field. */
-    if (stage >= STAGE_LIST) {
-        int map = stage_map(stage);
-        stage = map >= 0 && map < STAGE_RANDOM ? map : STAGE_RANDOM;
-    }
-    Picture *pic = ui_part(stage_part(stage));
-    int pw = pic ? picture_width(pic) : 128, ph = pic ? picture_height(pic) : 72;
-    ui_fill(x - 2, y - 2, pw + 4, ph + 4, 0xFF303030);
-    ui_pic(pic, x, y, 1.0f, false);
-    Picture *bar = ui_part(PART_BF_MPWIND);
-    if (bar)
-        picture_draw_ex(bar, x, y + ph - 16, 0, pw, 16, 0, 0, picture_width(bar), picture_height(bar),
-                        BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    const char *name = s_stage(stage);
-    TextStyle st = text_style(0, 5, 10, 10, 0, 0, 0xFFFFFFFF, 0);
-    int w = ui_text_width(name, &st);
-    ui_text(name, &st, x + pw / 2 - w / 2, y + ph - 14, 1.0f);
-    if (caption)
-        ui_text(caption, style_dark(), x, y - 16, 1.0f);
 }
 
 /* CStageInfoWnd mode 0 (size FUN_08aa8d00, frame FUN_08aa97d4, draw FUN_08aa8f2c,
@@ -1757,12 +1870,16 @@ static void draw_info_top(int x, int y, int w)
     picture_draw_rect(t, x + w - 10, y, 0, tw - 10, 0, 10, 0x1E, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
 }
 
-static void draw_stage_info(int x, int y, int stage, bool mode1)
+/* Mode 2 (the Battle Arena's info window, FUN_08b7bd10 at (+5, +0x78) of it) has no
+ * frame: the picture at (+4, +4), the labels at its right + 0xE, the window 0x14
+ * wider than the picture and "Barricade" (FUN_08aa8d00 / FUN_08aa8f2c). */
+static void draw_stage_info(int x, int y, int stage, int mode, int metres, int barricade)
 {
     TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0); /* FUN_08aa8b68 / FUN_08aa8bd0 */
     Picture *size_pic = ui_part(stage_part(STAGE_RANDOM));        /* the size comes from 0x19's */
     int pw = size_pic ? picture_width(size_pic) : 128, ph = size_pic ? picture_height(size_pic) : 72;
-    int w = pw + ui_text_width(info_label(2), &st) + 0xE;
+    bool mode1 = mode == 1;
+    int w = pw + ui_text_width(info_label(2), &st) + (mode == 2 ? 0x14 : 0xE);
     int top = mode1 ? 0x1E : 9, py = mode1 ? 0x21 : 4;
     int rows = mode1 ? (ph - 3 + 3) / 4 : (ph - 0xB + 3) / 4;
     if (mode1) {
@@ -1777,22 +1894,24 @@ static void draw_stage_info(int x, int y, int stage, bool mode1)
         ui_text(field, &white, x + 4, y + 2, 1.0f);
         const char *name = s_stage(stage);
         ui_text(name ? name : "", &white, x + 4, y + 0x11, 1.0f);
-    } else {
+    } else if (mode == 0) {
         frame_row(0x2E7, 0x2E8, x, y, w, 0, 9);
     }
-    for (int i = 0; i < rows; i++)
-        frame_row(0x2E9, 0x2EA, x, y + top + 4 * i, w, 0, 4);
-    frame_row(0x2EB, 0x2EC, x, y + top + 4 * rows, w, 2, 10);
+    if (mode != 2) {
+        for (int i = 0; i < rows; i++)
+            frame_row(0x2E9, 0x2EA, x, y + top + 4 * i, w, 0, 4);
+        frame_row(0x2EB, 0x2EC, x, y + top + 4 * rows, w, 2, 10);
+    }
     ui_pic(ui_part(stage_part(stage)), x + 4, y + py, 1.0f, false);
     char size[16], temp[16];
-    snprintf(size, sizeof size, "%d%s", savedata_test_map_size(), info_label(3));
+    snprintf(size, sizeof size, "%d%s", metres, info_label(3));
     if (stage == STAGE_RANDOM)
         snprintf(temp, sizeof temp, "%s", info_label(8));
     else
         snprintf(temp, sizeof temp, "%d%s", (int)gamedata_word(STAGE_TEMPS + 0x10u * (uint32_t)stage, 0), info_label(4));
     const char *text[6] = {info_label(0), size, info_label(1), temp, info_label(2),
-                           info_label(5 + savedata_test_barricade())};
-    int lx = x + pw + 8, rx = x + w - 6, ty = y + py;
+                           info_label(5 + SDL_clamp(barricade, 0, 2))};
+    int lx = x + pw + (mode == 2 ? 0xE : 8), rx = x + w - 6, ty = y + py;
     for (int i = 0; i < 6; i++, ty += 12) {
         int tx = i & 1 ? rx - ui_text_width(text[i], &st) : lx;
         ui_text(text[i], &st, tx, ty, 1.0f);
@@ -1842,7 +1961,7 @@ static void draw_test_info(void)
     if (unit && (r >> 16 & 0xFF))
         picture_draw_rect(unit, x, y, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16 & 0xFF), (int)(r >> 24),
                           BLEND_ALPHA, 0xFF404040, 0, 0);
-    draw_stage_info(2, 146, savedata_test_stage(), false);
+    draw_stage_info(2, 146, savedata_test_stage(), 0, savedata_test_map_size(), savedata_test_barricade());
 }
 
 static void draw_test_side(void)
@@ -1856,24 +1975,6 @@ static void draw_test_side(void)
 static void test_team_card(int team)
 {
     team_card_draw_battle(team - BATTLE_TEAM(0), 0xCD, 0xC);
-}
-
-/* `enabled` (NULL: all) greys the rows that can't be chosen. */
-static void draw_list_window(int x, int y, int w, int rows, int first, int count, int cursor,
-                             void (*label)(int, char *, size_t), const char *title, bool (*enabled)(int))
-{
-    TextStyle grey = text_style(0, 6, 12, 12, 0, 4, 0xFF909090, 0);
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, rows * 18 + 30, 8, 1.0f);
-    if (title)
-        ui_text(title, style_dark(), x + 10, y + 6, 1.0f);
-    for (int r = 0; r < rows && first + r < count; r++) {
-        int i = first + r, ry = y + 24 + r * 18;
-        if (i == cursor)
-            ui_frame(ui_part(PART_BF_CUR0), x + 4, ry - 3, w - 8, 18, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-        char text[64];
-        label(i, text, sizeof text);
-        ui_text(text, !enabled || enabled(i) ? style_dark() : &grey, x + 12, ry, 1.0f);
-    }
 }
 
 /* sd_arro1's 32 x 16 picture (a triangle pointing up in its top half) turned a
@@ -1945,28 +2046,244 @@ static void draw_stage_row(void)
     key_guide_draw(s_test(54), ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
 }
 
-static void opp_label(int i, char *out, size_t n)
+/* ---- the Battle Arena's windows ---- */
+
+/* A strip of a picture across w: `l` and `r` pixels of its ends kept, the middle
+ * stretched, the picture's first `h` rows (FUN_08ae3a50 / FUN_08ae3c14). */
+static void three_slice(int part, int x, int y, int w, int h, int l, int r)
 {
-    const char *s = arena_name(i);
-    snprintf(out, n, "%3d  %s", i + 1, s ? s : "?");
+    Picture *p = ui_part(part);
+    if (!p || w <= 0 || h <= 0)
+        return;
+    int pw = picture_width(p), sh = SDL_min(h, picture_height(p));
+    picture_draw_ex(p, x, y, 0, l, h, 0, 0, l, sh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + l, y, 0, w - l - r, h, l, 0, pw - l - r, sh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + w - r, y, 0, r, h, pw - r, 0, r, sh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
 }
 
-static void draw_opponent_info(int x, int y)
+/* FUN_08ae3c3c's (..., 0xC, 0xC, 2, 0): the same across, and down the picture's rows
+ * over and over. bf_sw0c2 is a 64 x 8 texture with only its top 4 rows drawn in (the
+ * edge lines and two stripes), so the rows repeated are the top half; reading the 2
+ * as that is a guess that gives PPSSPP's unbroken edges and thin stripes. */
+static void three_slice_tiled(int part, int x, int y, int w, int h, int l, int r)
 {
-    ui_frame(ui_part(PART_BF_SWND4), x, y, 170, 70, 8, 1.0f);
-    ui_text(s_arena(15), style_dark(), x + 10, y + 6, 1.0f);
-    const char *name = arena_name(g.opponent);
-    char line[64];
-    snprintf(line, sizeof line, "%s  %s", name ? name : "?", s_arena(22 + arena_word(g.opponent, 4, 1)));
-    ui_text(line, style_dark(), x + 14, y + 24, 1.0f);
-    if (g.arena_team >= 0) {
-        team_label(g.arena_team, line, sizeof line);
-        ui_text(line, style_dark(), x + 14, y + 44, 1.0f);
-    } else {
-        TextStyle small = text_style(0, 5, 10, 10, 0, 0, 0xFF303030, 0);
-        ui_text(s_arena(48), &small, x + 10, y + 46, 1.0f);
+    Picture *p = ui_part(part);
+    if (!p || w <= 0 || h <= 0)
+        return;
+    int pw = picture_width(p), unit = SDL_max(picture_height(p) / 2, 1);
+    for (int dy = 0; dy < h; dy += unit) {
+        int rh = SDL_min(unit, h - dy);
+        picture_draw_ex(p, x, y + dy, 0, l, rh, 0, 0, l, rh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(p, x + l, y + dy, 0, w - l - r, rh, l, 0, pw - l - r, rh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0,
+                        0);
+        picture_draw_ex(p, x + w - r, y + dy, 0, r, rh, pw - r, 0, r, rh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
     }
-    draw_stage_panel(x + 20, y + 98, arena_word(g.opponent, 0, 75), s_arena(16));
+}
+
+/* The enemy OKEs' kinds and how many of each (FUN_08b7bc34: the first three, kinds
+ * 0-0x24, in the order met). Returns the number of kinds. */
+static int arena_kinds(int id, int kind[3], int count[3])
+{
+    int n = 0, total = SDL_min(arena_word(id, 4, 1), 3);
+    for (int m = 0; m < total; m++) {
+        int k = arena_kind(id, m), j = 0;
+        if (k < 0 || k >= 0x25)
+            continue;
+        while (j < n && kind[j] != k)
+            j++;
+        if (j == n) {
+            kind[n] = k;
+            count[n++] = 0;
+        }
+        count[j]++;
+    }
+    return n;
+}
+
+#define OKE_NAMES 0x00480DACu /* 0x08c84dac: COkeName::Get (FUN_089f354c), 8 bytes a kind */
+
+static const char *oke_kind_name(int kind)
+{
+    uint32_t p = gamedata_word(OKE_NAMES + 8u * (uint32_t)kind, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : "";
+}
+
+static const char *arena_info_str(int i)
+{
+    return table_string(ARENA_INFO_STR, i, 4);
+}
+
+/* The list stage a stage is shown as (CPresetStage, FUN_08a359a8): its map's. */
+static int list_stage(int stage)
+{
+    if (stage < STAGE_LIST)
+        return stage;
+    int map = stage_map(stage);
+    return map >= 0 && map < STAGE_RANDOM ? map : STAGE_RANDOM;
+}
+
+/* CBattleArenaInfoWnd (the CMissionInfoWnd base FUN_08962300 with the arena's
+ * methods FUN_08b7ba30.. FUN_08b7c054): at x 0xF4 with its bottom at 0xE3, 0xED wide
+ * (it runs off the screen's right). Mode 0 (the top menu) is as high as its rows
+ * (FUN_089627c8 with the kinds + 3 rows); mode 1 (Select Opponent) is 0xD0 high
+ * (FUN_08b7bdf4) and adds "Match Time" and the stage window (CStageInfoWnd mode 2 at
+ * (+5, +0x78)). The frame: bf part 0x32 on top (0x1E high, ends 0xC / 0x12, 8 wider
+ * than the window), 0xCD tiled down the middle, 0xCE at the bottom (0xC high)
+ * (FUN_08962a90). The text (FUN_08962c80, styles FUN_08962ff4: font 0, 6, 12 x 12,
+ * spacing 2): "BATTLE ARENA B%02d" (S for the Story Mode opponents, FUN_08b7ba30) at
+ * (+8, +2) and the name at (+8, +0x11) in colour 0; from +0x24, rows 14 apart, the
+ * labels (CBattleMissionString 0xF-0x11, colour 8) at +8 and the values in blue
+ * (0xFFB2916B) at +0x50: the victory condition (0x12 + it), each enemy kind with its
+ * count ("x1".."x3", 0x18 + n) at the value width's end - 24, the map's name; then
+ * "Match Time" / "%s seconds" (mode 1), and "Victory Points" with the points, less a
+ * third for each medal already won (FUN_08b7ba94), at +0x78 (mode 1 at +0x6A). The
+ * medal won so far (parts 0xF0 bronze, 0xEF silver, 0xEE gold) at (+200, -2). */
+#define INFO_X 0xF4
+#define INFO_BOTTOM 0xE3
+#define INFO_W 0xED
+
+static void draw_arena_info(int id, bool select)
+{
+    int kind[3], count[3], kinds = arena_kinds(id, kind, count);
+    int h;
+    if (select)
+        h = 0xD0;
+    else {
+        int n = kinds + 3, u = (n * 12 + (n - 1) * 2 + 7) / 2; /* FUN_089627c8 */
+        h = u * 2 + (u % 2 == 0 ? 2 : 0) + 0x2A;
+    }
+    int x = INFO_X, y = INFO_BOTTOM - h, w = INFO_W;
+    three_slice(0x32, x, y, w + 8, 0x1E, 0xC, 0x12);
+    three_slice_tiled(0xCD, x, y + 0x1E, w, h - 0x2A, 0xC, 0xC);
+    three_slice(0xCE, x, y + h - 0xC, w, 0xC, 0xC, 0xC);
+    TextStyle title = text_style(0, 6, 12, 12, 0, 2, ui_game_color(0, 0xFF), 0);
+    TextStyle label = text_style(0, 6, 12, 12, 0, 2, ui_game_color(8, 0xFF), 0);
+    TextStyle value = text_style(0, 6, 12, 12, 0, 2, 0xFFB2916Bu, 0); /* FUN_08962ff4 */
+    char text[64];
+    snprintf(text, sizeof text, table_string(ARENA_TITLE_S, id < 50 ? 0 : 1, 2), id < 50 ? id + 1 : id - 0x31);
+    ui_text(text, &title, x + 8, y + 2, 1.0f);
+    const char *name = arena_name(id);
+    ui_text(name ? name : "", &title, x + 8, y + 0x11, 1.0f);
+    int vx = x + 0x50, cx = vx + (w - 0x58) - 2 * 12, ry = y + 0x24;
+    ui_text(s_mission(0xF), &label, x + 8, ry, 1.0f);
+    ui_text(s_mission(0x12 + arena_condition(id)), &value, vx, ry, 1.0f);
+    ry += 14;
+    if (kinds > 0) {
+        ui_text(s_mission(0x10), &label, x + 8, ry, 1.0f);
+        for (int k = 0; k < kinds; k++, ry += 14) {
+            ui_text(oke_kind_name(kind[k]), &value, vx, ry, 1.0f);
+            ui_text(s_mission(0x18 + count[k]), &value, cx, ry, 1.0f);
+        }
+    }
+    int stage = list_stage(arena_word(id, 0, 75));
+    ui_text(s_mission(0x11), &label, x + 8, ry, 1.0f);
+    const char *map = s_stage(stage);
+    ui_text(map ? map : "", &value, vx, ry, 1.0f);
+    ry += 14;
+    char num[16];
+    if (select) {
+        ui_text(arena_info_str(0), &label, x + 8, ry, 1.0f);
+        snprintf(num, sizeof num, "%d", arena_time(id));
+        snprintf(text, sizeof text, arena_info_str(1), num);
+        ui_text(text, &value, vx, ry, 1.0f);
+        ry = y + 0x6A;
+    }
+    int result = savedata_arena_result(id);
+    ui_text(arena_info_str(2), &label, x + 8, ry, 1.0f);
+    snprintf(num, sizeof num, "%d", arena_points(id) * (3 - SDL_clamp(result, 0, 3)) / 3);
+    snprintf(text, sizeof text, arena_info_str(3), num);
+    ui_text(text, &value, x + 0x78, ry, 1.0f);
+    if (result >= 1 && result <= 3)
+        ui_pic(ui_part(0xF1 - result), x + 200, y - 2, 1.0f, false);
+    if (select)
+        draw_stage_info(x + 5, y + 0x78, stage, 2, arena_map_size(id), arena_barricade(id));
+}
+
+/* CBattleArenaSelectWnd (FUN_0880eb90, placed by FUN_0880ed88, drawn by
+ * FUN_0880f104 / FUN_0880f71c): at (2, the title's bottom), 0xB4 x 0xCD, framed with
+ * bf part 0x9B (left 0x12, top / right / bottom 8 kept); the rows 16 apart from +8,
+ * the names at +0xD in colour 8 (font 0, 6, 12 x 12, spacing 4), clipped to
+ * (0, +6, 0xB4, 0xBF); the cursor (a CCtrl cursor, +0x298) a 0xA8 x 0xC bar at
+ * (+8, row) with the name on it in colour 0 (stencil passes); the row of the opponent
+ * already chosen, when the cursor isn't on it, a bar of colour 10 (0xBFBFBF); the
+ * cursor's own grey isn't traced: 0x6D6D6D is measured on PPSSPP; the medal won (parts 0xF3 bronze, 0xF2 silver, 0xF1
+ * gold) at (+0xA0, row - 1); the scroll bar (part 0x42) at (+0xB4, 0), 0xCD high,
+ * when there are 13 or more. Its slides (1/12 s) aren't ported. */
+#define OPP_X 2
+#define OPP_Y 0x18
+#define OPP_W 0xB4
+#define OPP_H 0xCD
+
+static void frame4(int part, int x, int y, int w, int h, int l, int t, int r, int b)
+{
+    Picture *p = ui_part(part);
+    if (!p)
+        return;
+    int pw = picture_width(p), ph = picture_height(p);
+    int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
+    int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
+    int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
+    int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (ws[i] > 0 && hs[j] > 0)
+                picture_draw_ex(p, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA, 0xFFFFFFFF,
+                                0, 0, 0, 0);
+}
+
+static void draw_opponent_list(void)
+{
+    int x = OPP_X, y = OPP_Y;
+    frame4(0x9B, x, y, OPP_W, OPP_H, 0x12, 8, 8, 8);
+    TextStyle normal = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
+    TextStyle on = text_style(0, 6, 12, 12, 0, 4, ui_game_color(0, 0xFF), 0);
+    for (int r = 0; r < OPP_ROWS && g.opp_top + r < g.opp_count; r++) {
+        int id = g.opp_ids[g.opp_top + r], ry = y + 8 + r * 16;
+        bool cur = r == g.opp_row;
+        if (cur)
+            ui_fill(x + 8, ry, 0xA8, 0xC, 0xFF6D6D6D);
+        else if (id == g.opponent)
+            ui_fill(x + 8, ry, 0xA8, 0xC, ui_game_color(10, 0xFF));
+        const char *name = arena_name(id);
+        ui_text(name ? name : "", cur ? &on : &normal, x + 0xD, ry, 1.0f);
+        int result = savedata_arena_result(id);
+        if (result >= 1 && result <= 3)
+            ui_pic(ui_part(0xF4 - result), x + 0xA0, ry - 1, 1.0f, false);
+    }
+    if (g.opp_count >= 13)
+        ui_scroll_bar(x + OPP_W, y, OPP_H, g.opp_count, OPP_ROWS, g.opp_top);
+}
+
+/* The +0x64 window: the opponent's picture, stretched to 0x10C x 0x98 at (4, 0x48),
+ * the next one fading in over it (FUN_08964bb4 / FUN_08964ef0). */
+static void draw_arena_pictures(void)
+{
+    if (g.pic_count == 0)
+        return;
+    float a = g.pic_fade > 0.0f ? SDL_min(g.pic_time / g.pic_fade, 1.0f) : 1.0f;
+    Picture *list[2] = {g.pic_prev >= 0 && a < 1.0f ? g.pic[g.pic_prev] : NULL, g.pic[g.pic_cur]};
+    float alpha[2] = {1.0f, a};
+    for (int i = 0; i < 2; i++) {
+        Picture *p = list[i];
+        if (!p)
+            continue;
+        uint32_t c = (uint32_t)(alpha[i] * 255.0f) << 24 | 0xFFFFFF;
+        picture_draw_ex(p, 4, 0x48, 0, 0x10C, 0x98, 0, 0, picture_width(p), picture_height(p), BLEND_ALPHA, c, 0, 0, 0,
+                        0);
+    }
+}
+
+/* The top menu's team card (+0x58: CTeamDataWnd type 2, lit, at (0xCC, 3)) with the
+ * chosen team, its place in the team list as its number (FUN_0880b9b0); no team
+ * empties it (FUN_08ad25cc). */
+static void draw_arena_team(void)
+{
+    if (g.arena_team >= 0)
+        team_card_draw(g.arena_team, g.arena_team + 1, TEAM_CARD_TOP, 0xCC, 3, true);
+    else
+        team_card_draw(-1, 0, TEAM_CARD_TOP, 0xCC, 3, true);
 }
 
 /* ---- Battle (select): the Victory Points window and the record window ---- */
@@ -2096,7 +2413,8 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_FIELD:
         ui_menu_draw(&g.field);
-        draw_stage_info(210, 80, savedata_test_stage(), true); /* CBattleInfoWnd mode 1 */
+        draw_stage_info(210, 80, savedata_test_stage(), 1, savedata_test_map_size(),
+                        savedata_test_barricade()); /* CBattleInfoWnd mode 1 */
         break;
     case SCR_FIELD_POPUP:
         ui_popup_draw(&g.field_popup);
@@ -2105,11 +2423,16 @@ static void draw_screen(ScreenId s, bool is_top)
         draw_stage_row();
         break;
     case SCR_ARENA:
+        if (top() == SCR_OPPONENTS || top() == SCR_TEAMS)
+            break; /* modes 3 and 4 show their own windows only */
+        draw_arena_pictures();
         ui_menu_draw(&g.arena);
-        draw_opponent_info(300, 30);
+        draw_arena_team();
+        draw_arena_info(g.opponent, false);
         break;
     case SCR_OPPONENTS:
-        draw_list_window(130, 30, 170, OPP_ROWS, g.opp_scroll, ARENA_COUNT, g.opponent, opp_label, s_arena(3), NULL);
+        draw_opponent_list();
+        draw_arena_info(opp_under_cursor(), true);
         break;
     case SCR_ASK:
         ui_ask_draw(&g.ask);
@@ -2124,7 +2447,7 @@ static void draw_screen(ScreenId s, bool is_top)
         ui_popup_draw(&g.load_popup);
         break;
     case SCR_TEAMS:
-        draw_list_window(130, 30, 170, TEAM_ROWS, g.team_scroll, SAVE_TEAMS, g.team_cursor, team_label, s_arena(4), NULL);
+        team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
         break;
     case SCR_SCENE:
         scene_draw();

@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <SDL3/SDL.h>
+
 #include "battle_menu.h"
 #include "font.h"
 #include "gamedata.h"
@@ -172,7 +174,8 @@ int team_card_draw(int team, int number, int type, int x, int y, bool lit)
         picture_draw(bg, x, y, 0, BLEND_ALPHA, WHITE, 0, 0);
         picture_set_frame(bg, 0);
     }
-    draw_number(number, x, y);
+    if (number > 0) /* the arena's card with no team chosen has none (guess, FUN_08ad25cc) */
+        draw_number(number, x, y);
     int h = team_card_height(type);
     if (team < 0 || savedata_team_status(team) == 0) /* the adapter's "empty" (0x64) */
         return h;
@@ -237,4 +240,22 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y)
             whole(0xEB, sx, sy, BLEND_ADD);
         whole(PART_MARKS + (m == slot ? 3 : 0) + m, sx + 3, sy + 3, BLEND_ALPHA);
     }
+}
+
+/* Select Team's list (FUN_08acfde8: x 0xBE, y 0x10, 0xE2 high), used by Team
+ * Formation and the Battle Arena (CBattleArenaMngr builds it with the same call):
+ * one column of team cards (type 2), the cursor (lc_cur, part 0xB6) on the one under
+ * it, the scroll bar at the screen's right. */
+void team_card_list_draw(int cursor, int scroll)
+{
+    for (int r = 0; r <= TEAM_LIST_ROWS; r++) {
+        int t = scroll + r;
+        if (t >= SAVE_TEAMS)
+            break;
+        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_LIST_PITCH, true);
+    }
+    int h = team_card_height(TEAM_CARD_TOP);
+    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 1, TEAM_CARD_W + 2,
+             h + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, SAVE_TEAMS, TEAM_LIST_ROWS, scroll);
 }

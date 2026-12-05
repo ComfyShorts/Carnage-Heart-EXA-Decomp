@@ -2,6 +2,38 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Battle Arena screens match the game
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-r9ytdj` (not merged)
+- **What changed:**
+  - Battle Arena top menu: the chosen team's card at the top right and the
+    opponent's info window (title BATTLE ARENA Bnn, name, Conditions, Enemy Info,
+    Map, Victory Points, medal) at the bottom right, over a slideshow of the
+    opponent's three pictures. The port's own panels are gone.
+  - Select Opponent: the game's list window (12 rows, medals, scroll bar), the
+    opponent's own help text, and the tall info window with Match Time and the map
+    picture. Battle Mode lists B01..B50 (ids 50..99), Story Mode S01..S50.
+  - Select Team: Team Formation's card list (shared through `team_card_list_draw`).
+  - The arena battle now uses the opponent's barricade setting instead of always 1.
+- **Why:** the owner's PPSSPP shots of the three screens differed from the port.
+- **Real or guess or not tested:**
+  - layout, strings, values, slideshow timing, list behaviour: real (read from
+    `CBattleArenaMngr` and its windows in the export and machine code; strings and
+    tables are read from the EBOOT). Checked in the cloud against the owner's shots.
+  - cursor bar grey 0x6D6D6D: measured from the shot (guess at the source).
+  - the info frame's middle piece tiling (top 4 rows of the texture): guess that
+    matches the shot.
+  - the empty team card having no number: guess.
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle
+  Mode > Battle > Battle Arena; open Select Opponent, move through the list, pick
+  one, then Select Team; the member pictures on the team cards show the OKEs.
+  `chexa-savedata-test` checks the medal reader.
+- **Docs updated:** `docs/screens.md` (Battle Arena row).
+- **Known gaps:** Story Mode unlock filter, the rules window (square), list
+  slide animations, the 3D background, the VP and medal award after a win.
+
 ## 2026-12-05: Everything in the Shop unlocked by default (Battle Mode)
 
 - **Date:** 2026-12-05
