@@ -27,6 +27,12 @@ find_package(SDL3 3.2 REQUIRED CONFIG)
 
 # Dear ImGui for the F1 settings overlay (downloaded into .deps/ on first configure).
 include(cmake/imgui.cmake)
+# MinGW: the C and C++ runtimes go inside the exe, so Windows needs no libgcc or
+# libstdc++ DLL. Set here, not only in the toolchain file, because the toolchain's
+# linker flags reach a build folder only when it is configured for the first time.
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  add_link_options(-static-libgcc $<$<LINK_LANGUAGE:CXX>:-static-libstdc++>)
+endif()
 if(CHEXA_HAVE_OVERLAY)
   set(OVERLAY_SOURCES "${CMAKE_SOURCE_DIR}/src/overlay/overlay.cpp")
 else()

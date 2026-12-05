@@ -133,6 +133,11 @@ missing=$("$TRIPLE-objdump" -p "$DIST"/*.exe "$DIST"/*.dll | sed -n 's/^\s*DLL N
 if [ -n "$missing" ]; then
   echo "warning: the package may also need: $missing" >&2
 fi
+# The MinGW runtimes must be linked in (CMakeLists.txt): their DLLs aren't shipped.
+if echo "$missing" | grep -qiE '^(libstdc\+\+|libgcc_s|libwinpthread)'; then
+  echo "error: chexa-pc.exe needs a MinGW runtime DLL ($missing). Delete build/win32 and run this script again." >&2
+  exit 1
+fi
 cp "$SDL_DIR/$TRIPLE/share/licenses/SDL3/LICENSE.txt" "$DIST/licenses/SDL3-LICENSE.txt"
 cp "$FF_PREFIX/COPYING.LGPLv2.1" "$DIST/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
 IMGUI_LICENSE=$(ls .deps/imgui-*/LICENSE.txt 2>/dev/null | tail -1 || true)

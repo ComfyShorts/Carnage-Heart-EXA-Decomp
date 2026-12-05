@@ -30,6 +30,12 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   - all 50 Linux tests pass: real (cloud, no game files, so the disc tests skip)
   - the Windows exe compiles and links with no new DLL (libstdc++ static): real (cloud
     MinGW build without FFmpeg). Running it on Windows: **not tested**
+  - first Windows run failed: "libstdc++-6.dll was not found". Cause: the owner's
+    `build/win32` was configured before this branch, and the toolchain file's
+    `-static-libstdc++` only reaches a build folder on its first configure. Fixed by
+    setting the static runtimes in `CMakeLists.txt` (reproduced in the cloud with an
+    old build folder: the exe imported libstdc++-6.dll before, not after), and
+    `build_windows.sh` now stops if the exe needs a MinGW runtime DLL: real
   - filter, fit, vsync, fullscreen on a real monitor; the folder pickers; the renderer
     choice; the 8BitDo's Home button reaching SDL as Guide: **not tested**
   - the menu over a running game (title or battle): **not tested** in the cloud (no
