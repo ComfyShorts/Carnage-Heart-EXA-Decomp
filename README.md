@@ -51,9 +51,11 @@ Formation, the Shop, the Test Program, the Battle Arena, Matchmaking's menus, ca
 their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
 options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
 tested on Windows; the replay camera isn't ported). After a battle, triangle on the
-result screen opens the Replay Menu and Start Replay plays the battle again (checked in
-the cloud, not tested on Windows; Save Replay Data and the Replay Camera aren't ported
-yet). The menu's Camera Mode works:
+result screen opens the Replay Menu: Start Replay plays the battle again and Save
+Replay Data keeps it as a file, which the System Menu's Replay > Play Replay plays
+later (checked in the cloud, not tested on Windows; the Replay Camera, the folder
+window and the movie conversion aren't ported yet; a replay only plays the same on
+the port build that made it). The menu's Camera Mode works:
 Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
 Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
 drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles, its rock pillars and boulders stand where the game's generator scatters them (also as yellow dots on the radar), the built maps (Mass Driver, Waste Disposal Site and others) get the game's floor painter's roads, panels and slope tiles and their towers, tanks and crates, and the stage's fog fades the distant hills (all checked in cloud screenshots, not tested on Windows; the rocks don't block movement or shots yet, and the desert's distant mountains are still lower than in PPSSPP). See `docs/startup.md`, `docs/graphics.md`,
@@ -150,7 +152,8 @@ a one-second 440 Hz tone and exits, as a check.
 
 Sound plays through SDL3 audio (see above): the menus' cursor, decide, cancel, OK and error sounds,
 the battle's gun reports, launches and hits, and the music (the title's, Battle Mode's
-menu and battle play lists from the save); `--mute` turns the output off. The music is
+menu, Software Setup's and battle play lists from the save, chosen with the System
+Menu's Customize Music); `--mute` turns the output off. The music is
 ATRAC3plus, decoded by the system libavcodec (FFmpeg, LGPL-2.1-or-later), linked
 dynamically: `tools/setup_pc_deps.sh --libavcodec` fetches the 32-bit one into `.deps`
 (`--libavcodec-only` for just that step). Without it the port builds with effects only.

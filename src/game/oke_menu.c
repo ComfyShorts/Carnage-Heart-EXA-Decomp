@@ -17,6 +17,7 @@
  * keyboard osk.c), Notes (oke_notes.c) and Privacy Level (CSecretLevelWnd, here);
  * the card itself is COkeCard (oke_card.c); Snapshot (CDesignMngr mode 8, here). */
 #include "oke_menu.h"
+#include "music.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -325,6 +326,7 @@ static void enter_item(int id)
         }
         soft_open(card);
         g.mode = MODE_SOFTWARE;
+        music_design(); /* CSoftDesignFlow FUN_08a789fc: FUN_0888d9d4 */
         battle_menu_field(0x21, 0); /* FUN_08a7d210 */
         break;
     case ITEM_NAME: { /* mode 9, FUN_088bafa8 */
@@ -889,6 +891,7 @@ int oke_menu_update(float dt)
         if (!soft_update(dt)) {
             g.mode = MODE_TOP;
             build_top_menu();
+            music_menu(); /* the flow behind it starts again with FUN_0888d2ac (FUN_088377e8) */
         }
         break;
     case MODE_SLIDER: update_slider(); break;

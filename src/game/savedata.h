@@ -67,8 +67,11 @@ typedef struct SaveState {
 
 /* The game-save kinds (CSystemMngr save types; save names "S" / "B" / "TEAM" from
  * 0x08c858f8). SAVE_TEAM is the Team Data folder of Team Formation's Team Trade Folder:
- * ULJM05698TEAM/TEAM<n>.CHE, one CExportTeamData each (TEAM_FILE_SIZE bytes). */
-typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_TEAM = 5 } SaveKind;
+ * ULJM05698TEAM/TEAM<n>.CHE, one CExportTeamData each (TEAM_FILE_SIZE bytes).
+ * SAVE_REPLAY is a Replay Data folder, ULJM05698REPLAY<n> ("REPLAY%d", the folder
+ * number savedata_replay_folder()), with REPL<n>.CHE files: the port's own replays
+ * (replay.h), of any size. */
+typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_REPLAY = 3, SAVE_TEAM = 5 } SaveKind;
 #define TEAM_FILE_SIZE 0x5FC0           /* FUN_08ab8114 type 5 */
 
 extern SaveState g_save;
@@ -330,6 +333,8 @@ void savedata_set_chip_page_cursor(int page, int index);
  * 1 shuffled, 2 at random). FUN_0889cf68 / FUN_0889d048 / FUN_0889d128, FUN_0889d208.. */
 bool savedata_bgm_enabled(int list, int row);
 int savedata_bgm_mode(int list);
+void savedata_set_bgm_enabled(int list, int row, bool on);
+void savedata_set_bgm_mode(int list, int mode);
 
 int savedata_map_state(int stage);
 void savedata_set_map_state(int stage, int value);
@@ -369,6 +374,22 @@ const GameDataBase *savedata_peeked(void);
 const uint8_t *savedata_team_file(void);
 void savedata_team_file_set(const uint8_t *data);
 int savedata_io_update(void);
+
+/* Replay Data (CReplayFileWnd, CSaveMngr type 6). The folder number is the shared
+ * block's +0x481EC (FUN_0889d2c8 / FUN_0889d2d8, 0 in a new game). A save writes the
+ * bytes given to savedata_replay_file_set; a load keeps the file's bytes
+ * (savedata_replay_file). savedata_list_found() says whether the last list found the
+ * folder at all. The folder is made empty (its PARAM.SFO and icon only) by
+ * savedata_replay_folder_start; savedata_erase_start deletes one file of a kind. */
+#define REPLAY_FILE_MAX 0x200000
+int savedata_replay_folder(void);
+void savedata_set_replay_folder(int folder);
+void savedata_replay_file_set(const uint8_t *data, size_t size);
+const uint8_t *savedata_replay_file(size_t *size);
+bool savedata_list_found(void);
+void savedata_replay_folder_start(void);
+void savedata_erase_start(SaveKind kind, const char *file);
+
 /* The last sequence's outcome: 0 fine, else the sceUtility result (or -1). */
 int32_t savedata_result(void);
 

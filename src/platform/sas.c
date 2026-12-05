@@ -281,6 +281,22 @@ int32_t __sceSasSetVoice(void *core, int i, const void *vag, int size, int loop)
     return 0;
 }
 
+void psp_sas_release_data(const void *data, size_t size)
+{
+    const uint8_t *lo = data, *hi = lo + size;
+    lock();
+    for (int i = 0; i < SAS_VOICES; i++) {
+        SasVoice *v = &g_sas.v[i];
+        if (v->vag && v->vag >= lo && v->vag < hi) {
+            v->on = false;
+            v->ended = true;
+            v->vag = NULL;
+            v->size = 0;
+        }
+    }
+    unlock();
+}
+
 int32_t __sceSasSetVoicePCM(void *core, int i, const void *pcm, int samples, int loop)
 {
     (void)core, (void)pcm, (void)samples, (void)loop;

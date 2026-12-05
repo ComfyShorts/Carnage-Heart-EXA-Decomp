@@ -68,7 +68,8 @@ bool battle_menu_is_story(void);
 bool battle_menu_field(int menu, int key);
 
 /* One step. Returns 1 while the menus run, 2 when a battle should start
- * (battle_menu_setup() has it), 0 when the player backs out to the title (Story
+ * (battle_menu_setup() has it), 3 when the System Menu's Play Replay read a replay to
+ * play (replay_files_loaded()), 0 when the player backs out to the title (Story
  * Mode: when the step is done). */
 int battle_menu_update(float dt);
 /* Opens the Battle screen (CBattleSelectFlow) as the hub's Battle item does: its menu is

@@ -48,6 +48,10 @@ bool psp_io_mount_disc(const char *dir);
  * PSP/SAVEDATA, one directory per save. Default "saves". */
 void psp_savedata_set_root(const char *dir);
 const char *psp_savedata_root(void);
+/* The PC port's own: stop at once every sceSas voice that plays from [data, data +
+ * size), before that memory is freed (a key-off voice still reads its data while it
+ * fades, which on the PC runs on another thread). */
+void psp_sas_release_data(const void *data, size_t size);
 
 /* Audio (audio.c): --mute keeps the sound code running without a device. */
 void psp_audio_set_mute(bool mute);

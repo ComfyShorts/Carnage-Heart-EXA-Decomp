@@ -5,6 +5,7 @@
 #include "battle_pause.h"
 #include "battle_camera.h"
 #include "replay.h"
+#include "replay_files.h"
 #include "key_guide.h"
 #include "menu_title.h"
 #include "ui.h"
@@ -230,6 +231,8 @@ static struct {
     float play_acc;
     /* The Replay Menu on the result screen (CBattleSceneMngr state 3, FUN_0887d318). */
     bool replay_menu;
+    bool play_from_menu; /* the replay came from the System Menu's Play Replay */
+    bool saving_replay;  /* Save Replay Data is open over the result */
     bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
     UiMenu rmenu;
 } g;
@@ -2528,6 +2531,13 @@ static void replay_finish(void)
 {
     g_b.result = g.play->result;
     g.play = NULL;
+    if (g.play_from_menu) { /* back to the System Menu's Replay */
+        g.play_from_menu = false;
+        sound_bank_close(SE_BANK_BATTLE);
+        battle_menu_resume();
+        enter(SCR_MENU);
+        return;
+    }
     enter(SCR_RESULT);
 }
 
@@ -2589,14 +2599,15 @@ enum { RITEM_START, RITEM_SAVE, RITEM_CAMERA };
 
 static void replay_menu_open(void)
 {
+    /* At the left under the title band, as the owner's PPSSPP shot shows it
+     * (FUN_0887d318: y = the title's height + 2). */
     TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
     Picture *btn = ui_part(0xC);
-    int w = btn ? picture_width(btn) : 0xB0;
-    ui_menu_init(&g.rmenu, 240 - w / 2, 0x18 + 2, btn ? picture_height(btn) - 5 : 19, 8, st);
+    ui_menu_init(&g.rmenu, 0, 0x18 + 2, btn ? picture_height(btn) - 5 : 19, 8, st);
     for (int i = 0; i < 3; i++) {
         UiMenuItem *it = ui_menu_add(&g.rmenu, design_string(0xDE + i, 1), i, 0xE1 + i, 0xC, 0xD);
-        /* Save Replay Data and Replay Camera come in later PRs */
-        if (it && i != RITEM_START)
+        /* Replay Camera (the camera editor, +0x268) comes in a later PR */
+        if (it && i == RITEM_CAMERA)
             it->disabled = true;
     }
     ui_menu_open(&g.rmenu);
@@ -2618,6 +2629,12 @@ static void replay_menu_update(float dt)
     if (!pad_pressed(PSP_CTRL_CIRCLE))
         return;
     int id = ui_menu_id(&g.rmenu);
+    if (id == RITEM_SAVE) { /* state 4: CReplayFileWnd (+0x270) to save */
+        sound_se(SE_DECIDE, 1.0f);
+        replay_files_open(true);
+        g.saving_replay = true;
+        return;
+    }
     if (id != RITEM_START) {
         sound_se(SE_ERROR, 1.0f);
         SDL_Log("[replay] \"%s\" isn't ported yet", design_string(0xDE + id, 1));
@@ -2638,6 +2655,10 @@ static void replay_menu_update(float dt)
 
 static void replay_menu_draw(void)
 {
+    if (g.saving_replay) { /* the screen over the result, its own band */
+        replay_files_draw();
+        return;
+    }
     MenuTitle t = {design_string(0xDD, 1), 4};
     if (g.titles_used) /* the band slides in and out with the menu */
         menu_title_draw(&t, g.replay_menu ? 1 : 0);
@@ -2674,6 +2695,18 @@ int battle_mode_update(float dt)
             g.exit_request = true;
         else if (r == 2 && start_battle())
             enter(SCR_BATTLE);
+        else if (r == 3) { /* System Menu, Replay, Play Replay */
+            g.play = replay_files_loaded();
+            g.play_from_menu = true;
+            if (g.play && start_battle()) {
+                enter(SCR_BATTLE);
+            } else {
+                SDL_Log("[replay] couldn't start the replay");
+                g.play = NULL;
+                g.play_from_menu = false;
+                battle_menu_resume();
+            }
+        }
         break;
     }
     case SCR_BATTLE: {
@@ -2766,6 +2799,14 @@ int battle_mode_update(float dt)
     }
     case SCR_RESULT:
         camera_tick(dt, false, false);
+        if (g.saving_replay) {
+            if (replay_files_update(dt) == REPLAY_FILES_RUNNING)
+                break;
+            g.saving_replay = false; /* back to the Replay Menu */
+            menu_title_reset();
+            ui_menu_open(&g.rmenu);
+            break;
+        }
         if (g.replay_menu) {
             replay_menu_update(dt);
             break;

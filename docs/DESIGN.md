@@ -123,7 +123,9 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   "Manual" in [battle.md](battle.md).
 - Replays (`replay.c`): every battle is recorded as its setup, the seed and each
   step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
-  game also re-runs the battle instead of storing pictures). See "Replays" in
+  game also re-runs the battle instead of storing pictures). `replay_files.c` saves
+  and loads records as `REPL<n>.CHE` in the Replay Data folders (the port's own file
+  contents in the game's folders). See "Replays" in
   [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
@@ -741,7 +743,7 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 **Left out / guesses:**
 - The RC view (`FUN_0886fbf4` / `FUN_0886ffe8`, used when you drive an OKE) and the
   Change Camera View chip's views stay as the old chase view.
-- The replay camera: the port has no replays.
+- The replay camera (the Replay Camera editor isn't ported).
 - "In action" (`FUN_0883ef60` / `FUN_0883efac`: motion scripts 0x22-0x24, upper body
   0x2a-0x2e, reactions 0x57-0x60) is read from the port's state: firing, attacking or
   flinching.
@@ -829,6 +831,65 @@ mode 8: enter `FUN_088be640`, each frame `FUN_088bf2f8`, draw `FUN_088bcdac`.
 keeps the item's help, and the screen has the Snapshot window (`FUN_08a77008`: the rest
 of the screen darkened, an outline and a cross on the square). Still open: the top
 menu's own "Rotate Camera" key guide (+0x58 is shown there by the code, the port draws none).
+
+## Plan: saved replays (branch `claude/project-thread-bmklc9`, Replay step 2)
+
+Status: steps 1-5 done in the cloud (not tested on Windows); see "Saved replays" in
+battle.md. Left for later: the folder window (Select Folder), the Replay Camera editor
+(step 3 of the Replay work), the movie conversion (step 4).
+
+Step 1 (PR 45) records every battle and replays the last one. Step 2 saves replays and
+plays them from the System Menu, as the game does (see "Replays" in battle.md):
+
+1. The Replay Menu at the top left under its title (owner's PPSSPP shot), not centred.
+2. A replay file: the game keeps replays as `REPL<n>.CHE` in save folders
+   `ULJM05698REPLAY<n>` (kind 3, 0x46690 bytes; folder name `REPLAY%d`, file `REPL%d`).
+   The port uses the same folders and names, but its own contents (the step-1 record:
+   setup, OKE records, seed, steps), because its battle isn't the game's. `savedata.c`
+   gets the replay kind with a variable size.
+3. `replay_files.c`: `CReplayFileWnd`'s screen for Save Replay Data and Load Replay
+   Data: the list (rows 0x33 apart, `[REPL1.CHE]` and the date, New Data), both teams
+   on the right (formation grid and names), the key guide (square Delete, triangle
+   Select Folder), and the messages (create the folder?, overwrite?, saved).
+4. The Replay Menu's Save Replay Data opens it; the System Menu's Replay item opens the
+   popup Play Replay / Convert to Low / S. / H. Res. (the converts log "isn't ported"),
+   and Play Replay loads a file and plays it, then returns to the System Menu.
+5. Tests (a file written and read back plays the same), cloud screenshots, docs.
+
+## Plan: Customize Music (done on `claude/project-thread-u8n47s`, steps 1-4)
+
+The System Menu's Customize Music (item 3, mode 6, `CBgmCustomWnd`, ctor `FUN_08887bf4`,
+Create `FUN_08887e2c`, input `FUN_08888af8`, draws `FUN_0888a328` / `FUN_0888ad48` /
+`FUN_0888b6f8`, key guide `FUN_0888c358`). Battle Mode only (help string 0xCA); the Shop
+sells it (menu limit 0x6A).
+
+What the game does:
+- Two panes. The left (a copy of Sound Levels' frame, part 0x9D, 0x109 x 0x3D at
+  (0x90, 0x53)) lists the three play lists: Battle Mode (the menus), OKE Configuration
+  (the software designer) and battles (labels parts 0x4B-0x50), each with "No Music",
+  the one track's title, or "Repeat / Shuffle / Random Play (%d Songs)" (design strings
+  0x101-0x104). The right (part 0x9D, 0xBB x 0xCC at (0x10D, 0x18)) lists the BGM
+  table's tracks (rows 1-0x36 that have a file), 12 at a time, with the ticked ones
+  marked and a scroll bar.
+- Left pane: up / down, circle opens the list's tracks (a working copy of its ticks),
+  triangle changes the play format (only with 2 or more tracks: Repeat -> Shuffle ->
+  Random), cross closes.
+- Right pane: up / down (scrolling), triangle ticks / unticks, square plays the track,
+  circle keeps the ticks (with 0 or 1 ticked, only the cursor's track is kept and the
+  format goes back to Repeat), cross throws the changes away. Leaving the pane plays the
+  menu list again.
+- The ticks are the save's BGM Player settings, already read by `music.c`; the lists are
+  rebuilt at once, and changing the menu list fades the music out over 0.2 s and starts it.
+
+Steps:
+1. `savedata`: setters for the ticks and the play format. `music.c`: the track list
+   (`FUN_08b351c0` / `FUN_08b35234`), rebuilding one list, its count and rows, the play
+   format change, and the OKE Configuration list (`FUN_0888d9d4`).
+2. `bgm_custom.c`: the window (input, both panes, key guide, help line), opened from
+   the System Menu.
+3. Software Setup plays the OKE Configuration list (CSoftDesignFlow `FUN_08a789fc`),
+   and the menu list again when it closes.
+4. A test (`bgm_custom` logic without the disc), docs/screens.md, MODLOG, README.
 
 ## Tests
 
