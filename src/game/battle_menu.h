@@ -76,6 +76,11 @@ int battle_menu_select_state(int id);
 
 void battle_menu_draw(void);
 
+/* The System Menu's Load Game read a file: its kind (SAVE_STORY / SAVE_BATTLE), once,
+ * after battle_menu_update returned 0 for it; else -1. The caller starts that mode
+ * with the loaded data, as the game's CSystemMngr result 1 does. */
+int battle_menu_take_loaded(void);
+
 const BattleSetup *battle_menu_setup(void);
 
 /* After the battle: back to the screen it was started from. */

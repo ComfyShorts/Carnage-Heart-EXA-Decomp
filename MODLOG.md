@@ -43,6 +43,39 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   pop-up, the damage console and counter window; maps with the other painter
   (`FUN_08aa6ee0`) keep one tile.
 
+## 2026-12-05: System Menu: Sound Levels, Load Game, Backlight removed
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - **Sound Levels** opens the game's volume window (BGM, SE, VOICE bars). Left /
+    right change a volume, up / down move, triangle on VOICE plays the sample voice,
+    cross closes. Music, sound-effect and voice volumes now really change the sound,
+    and the saved volumes are applied when the game starts.
+  - **Load Game** asks Story Data or Battle Data, lists that kind's saves, loads the
+    one chosen and restarts Battle Mode or Story Mode with it (from either mode).
+  - **Backlight** is left out of the System Menu (a PC has no PSP backlight). This is
+    not native: `docs/mod-features/no-backlight-item.md`.
+- **Why:** the owner's System Menu screenshot ("Load Game, Sound Levels and Replay
+  aren't ported", remove Backlight).
+- **Real or guess or not tested:**
+  - Real: `CSoundVolumeWnd` (Create `FUN_08aa3004`, input `FUN_08aa3bf8`, draw
+    `FUN_08aa4270`), the system data volumes (+0 / +4 / +8, `FUN_0889c130`..), the
+    sound categories (`FUN_08b2c2e8`, `FUN_08b35770`, `FUN_08b3551c`), Load Game's
+    kinds (`FUN_08a61820`) and its end (`FUN_08abb0b8` case 6).
+  - Guess: the cursor bar colour in Sound Levels; the Story / Battle popup and file
+    list stand in for the PSP's own load list.
+  - Uncertain: a new system block has the voice volume at 0, yet voices are heard on
+    the PSP. The port starts a block still at the untouched defaults (1, 1, 0) with
+    voice 1 (port's choice; the owner reported the VOICE bar did nothing before).
+  - Checked: cloud screenshots of Sound Levels and the Load Game popup and list;
+    Load Game from Battle Mode into Battle Mode and into Story Mode (logs); ctest.
+  - Not tested: real Windows; hearing the volume change (the cloud has no audio).
+- **How to test:** Battle Mode > System Menu > Sound Levels / Load Game.
+- **Docs updated:** `docs/screens.md` (System Menu), `docs/mod-features/`.
+- **Known gaps:** Replay (owner chose a later PR), Customize Music, Installed Data;
+  the system data isn't written when Sound Levels closes.
+
 ## 2026-12-05: Map menu, Select Map picture row, Map Size and Barricade popups
 
 - **Date:** 2026-12-05

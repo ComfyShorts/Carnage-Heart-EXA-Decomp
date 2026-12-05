@@ -52,6 +52,14 @@ int sound_se_pan(int id, float volume, float pan);
 void sound_set_listener(const float eye[3], const float at[3]);
 int sound_se_3d(int id, float volume, const float pos[3]);
 
+/* CSoundDriver's five sound categories (CSoundUnitCATE, FUN_08b2c2e8): 0 music,
+ * 1 voice, 2-4 the effects (an SE row's +0x16 names its own). Each has a volume
+ * 0..1 (FUN_08b31c1c, +0xC) that the System Menu's Sound Levels sets from the system
+ * data (CSound FUN_08b35770 music, FUN_08b3551c effects, FUN_08b359e4 voice). */
+enum { SOUND_CAT_MUSIC = 0, SOUND_CAT_VOICE = 1, SOUND_CAT_SE = 2, SOUND_CATS = 5 };
+void sound_set_category_volume(int cat, float volume);
+float sound_category_volume(int cat);
+
 /* Once a frame: the delayed effects (the table's random delays). */
 void sound_update(void);
 

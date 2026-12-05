@@ -26,6 +26,7 @@
 #include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
+#include "sound.h"
 #include "storydb.h"
 
 SaveState g_save;
@@ -963,6 +964,52 @@ void savedata_team_set_card(int team, int m, int card)
     if (!t || m < 0 || m >= TEAM_MEMBERS)
         return;
     put_word(t + 0x290 + 0x30 * m + 0x20, card >= 0 ? (uint32_t)card : 0xFFFFFFFFu);
+}
+
+float savedata_volume(int which)
+{
+    if (which < 0 || which >= SAVE_VOLUMES)
+        return 1.0f;
+    return get_float(g_save.system + 4 * which);
+}
+
+void savedata_set_volume(int which, float volume)
+{
+    if (which >= 0 && which < SAVE_VOLUMES)
+        put_float(g_save.system + 4 * which, volume);
+}
+
+void savedata_apply_volume(int which)
+{
+    float v = savedata_volume(which);
+    switch (which) {
+    case 0: /* FUN_08b35770: category 0 */
+        sound_set_category_volume(SOUND_CAT_MUSIC, v);
+        break;
+    case 1: /* FUN_08b3551c: the effect categories */
+        for (int c = SOUND_CAT_SE; c < SOUND_CATS; c++)
+            sound_set_category_volume(c, v);
+        break;
+    case 2: /* FUN_08b359e4: category 1 */
+        sound_set_category_volume(SOUND_CAT_VOICE, v);
+        break;
+    }
+}
+
+void savedata_apply_volumes(void)
+{
+    /* A new system block (FUN_0889c0c0) has the voice volume at 0, yet the voices are
+     * heard on the PSP / PPSSPP, so how the game gets them heard with it isn't
+     * understood. The port starts the voice at full instead: a block still at the
+     * untouched defaults (music 1, effects 1, voice 0) gets voice 1. A player who
+     * really set the voice to 0 with music and effects at full gets it back at full
+     * once (the port's choice, see docs/screens.md "System Menu"). */
+    if (savedata_volume(0) == 1.0f && savedata_volume(1) == 1.0f && savedata_volume(2) == 0.0f) {
+        SDL_Log("[save] system data voice volume 0 with the other defaults: the port starts it at full");
+        savedata_set_volume(2, 1.0f);
+    }
+    for (int i = 0; i < SAVE_VOLUMES; i++)
+        savedata_apply_volume(i);
 }
 
 bool savedata_story_completed(void)

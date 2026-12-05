@@ -20,6 +20,7 @@
  * are the port's: what plays fades out over half a second, the next starts at its
  * row's volume. Story Mode's choices (by story progress) aren't ported. */
 #include "music.h"
+#include "sound.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,7 +225,8 @@ static int SDLCALL str_thread(void *arg)
             player_take(p, grain);
             if (p->vol > p->target)
                 p->vol = SDL_max(p->vol - p->step, p->target);
-            sceAudioOutputPannedBlocking(g.channel, (int)(p->vol * 0x8000), (int)(p->vol * 0x8000), grain);
+            int out = (int)(p->vol * sound_category_volume(SOUND_CAT_MUSIC) * 0x8000);
+            sceAudioOutputPannedBlocking(g.channel, out, out, grain);
             if ((p->finished && p->avail == 0) || (p->target <= 0.0f && p->vol <= 0.0f)) {
                 player_release(p);
                 SDL_LockMutex(g.lock);
