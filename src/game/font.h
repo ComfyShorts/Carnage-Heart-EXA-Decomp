@@ -38,4 +38,8 @@ void text_measure(const char *s, const TextStyle *st, int *w, int *h);
 /* FSTRING::Draw (FUN_08b161d0): top-left at (x, y). out_w/out_h may be NULL. */
 void text_draw(const char *s, const TextStyle *st, int x, int y, int z, int *out_w, int *out_h);
 
+/* FSTRING::ClipDraw (FUN_08b164c4): Draw inside a w x h box, a new line wherever the
+ * next character would pass the right edge; nothing past the bottom. */
+void text_draw_clip(const char *s, const TextStyle *st, int x, int y, int z, int w, int h);
+
 #endif

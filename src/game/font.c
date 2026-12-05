@@ -167,13 +167,29 @@ static void draw_wide(uint8_t s1, uint8_t s2, const TextStyle *st, int x, int y,
     sceGuSprite(x, y, z, col * t->cell_w, row * t->cell_h, 0, 0);
 }
 
-/* Walks the string the way GetDrawSize and Draw both do (mode 0). */
-static void layout(const char *s, const TextStyle *st, int draw, int x0, int y0, int z, int *w, int *h)
+/* Walks the string the way GetDrawSize and Draw both do (mode 0). With a clip box
+ * (clip_w > 0) it works like FSTRING::ClipDraw (FUN_08b164c4): a character that would
+ * pass the right edge starts a new line, and a line that would pass the bottom ends
+ * the text. */
+static void layout_clip(const char *s, const TextStyle *st, int draw, int x0, int y0, int z,
+                        int clip_w, int clip_h, int *w, int *h)
 {
     int x = 0, y = 0, max_w = 0, lines_h = 0;
     const uint8_t *p = (const uint8_t *)s;
     for (;;) {
         int cls = char_class(*p);
+        if (clip_w > 0 && (cls == 0 || cls == 1)) {
+            int adv = cls == 0 ? st->half_adv : st->full_adv;
+            if (x > 0 && x + adv > clip_w) {
+                if (x > max_w)
+                    max_w = x;
+                lines_h += st->height + st->space_y;
+                y += st->height + st->space_y;
+                x = 0;
+            }
+            if (y + st->height > clip_h)
+                break;
+        }
         if (cls == 0) {
             if (draw)
                 draw_single(*p, st, x0 + x, y0 + y, z);
@@ -206,6 +222,11 @@ static void layout(const char *s, const TextStyle *st, int draw, int x0, int y0,
         *h = lines_h;
 }
 
+static void layout(const char *s, const TextStyle *st, int draw, int x0, int y0, int z, int *w, int *h)
+{
+    layout_clip(s, st, draw, x0, y0, z, 0, 0, w, h);
+}
+
 void text_measure(const char *s, const TextStyle *st, int *w, int *h)
 {
     if (!s) {
@@ -224,5 +245,16 @@ void text_draw(const char *s, const TextStyle *st, int x, int y, int z, int *out
     sceGuColor(st->color);
     sceGuTexWrap(1, 1);
     layout(s, st, 1, x, y, z, out_w, out_h);
+    sceGuTexWrap(0, 0);
+}
+
+void text_draw_clip(const char *s, const TextStyle *st, int x, int y, int z, int w, int h)
+{
+    if (!s || !font_init())
+        return;
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuColor(st->color);
+    sceGuTexWrap(1, 1);
+    layout_clip(s, st, 1, x, y, z, w, h, NULL, NULL);
     sceGuTexWrap(0, 0);
 }

@@ -393,7 +393,10 @@ void ui_help_draw(const char *text)
     if (!text)
         return;
     TextStyle st = text_style_native(0, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
-    ui_text(text, &st, 8 - 2, UI_HELP_Y + 5, 1.0f);
+    /* FUN_088ffcac sets the text box: x 8, y 5, 0x1E0 - 2*8 wide, two lines; the draw
+     * (FUN_088ffec0) clips the text into it, so a long help wraps onto the second line. */
+    int lines_h = 2 * (st.height + st.space_y);
+    text_draw_clip(text, &st, 8 - 2, UI_HELP_Y + 5, 0, 0x1E0 - 2 * 8, lines_h);
 }
 
 /* ---- Yes/No question ---- */

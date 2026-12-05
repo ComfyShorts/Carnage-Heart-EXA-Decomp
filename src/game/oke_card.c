@@ -22,8 +22,14 @@
 
 #include <stdio.h>
 
+#include <SDL3/SDL.h>
+
 #include "font.h"
 #include "gamedata.h"
+#include "numeric.h"
+#include "pad.h"
+#include "psp_shim.h"
+#include "sound.h"
 #include "oke_parts.h"
 #include "pgchip.h"
 #include "pgchip_edit.h"
@@ -197,4 +203,101 @@ int oke_card_draw(int number, int x, int y, bool selected)
     }
     y += height(hd);
     return y - top;
+}
+
+int oke_card_draw_numbered(int number, int x, int y, bool selected)
+{
+    int h = oke_card_draw(number, x, y, selected);
+    NumericStyle ns = numeric_style(2, 0); /* FUN_089e67a4: 2 digits, leading zeros */
+    ns.zeros = true;
+    ns.selected = true; /* drawn with the white pictures (FUN_088c4814 with 1) */
+    numeric_draw(&ns, (float)(number + 1), 0, 0, x + 3, y + 3, 1.0f);
+    return h;
+}
+
+/* ---- COkeCardSelectMngr's grid ---- */
+
+#define GRID_X 0x91
+#define GRID_Y 0x30
+#define GRID_DX 0xA0
+#define GRID_DY 0x58
+#define GRID_ROWS 2
+#define PART_LC_CUR 0xB6
+#define PART_SCROLL 0x42
+
+static int grid_rows(const OkeCardGrid *g)
+{
+    return (g->count + 1) / 2;
+}
+
+static void grid_show(OkeCardGrid *g)
+{
+    int row = g->cursor / 2, last = grid_rows(g) - GRID_ROWS;
+    if (row < g->top)
+        g->top = row;
+    if (row >= g->top + GRID_ROWS)
+        g->top = row - GRID_ROWS + 1;
+    if (g->top > last)
+        g->top = last;
+    if (g->top < 0)
+        g->top = 0;
+}
+
+void oke_card_grid_set(OkeCardGrid *g, int card)
+{
+    g->cursor = card < 0 ? 0 : card >= g->count ? g->count - 1 : card;
+    grid_show(g);
+}
+
+bool oke_card_grid_move(OkeCardGrid *g)
+{
+    int old = g->cursor, col = g->cursor % 2, row = g->cursor / 2, rows = grid_rows(g);
+    if (pad_repeat(PSP_CTRL_UP)) {
+        if (row > 0)
+            row--;
+        else if (pad_trigger(PSP_CTRL_UP))
+            row = rows - 1;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        if (row < rows - 1)
+            row++;
+        else if (pad_trigger(PSP_CTRL_DOWN))
+            row = 0;
+    } else if (pad_repeat(PSP_CTRL_LEFT)) {
+        if (col > 0)
+            col--;
+        else if (pad_trigger(PSP_CTRL_LEFT))
+            col = 1;
+    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
+        if (col < 1)
+            col++;
+        else if (pad_trigger(PSP_CTRL_RIGHT))
+            col = 0;
+    }
+    int c = row * 2 + col;
+    if (c >= g->count)
+        c = g->count - 1;
+    g->cursor = c;
+    grid_show(g);
+    if (c != old)
+        sound_se(SE_CURSOR, 1.0f);
+    return c != old;
+}
+
+void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell))
+{
+    /* the rows in view and the one below them (the game's carousel bends the others
+     * away; see docs/screens.md) */
+    for (int r = 0; r <= GRID_ROWS; r++)
+        for (int col = 0; col < 2; col++) {
+            int i = (g->top + r) * 2 + col;
+            if (i >= g->count)
+                continue;
+            oke_card_draw_numbered(number_of ? number_of(i) : i, GRID_X + col * GRID_DX, GRID_Y + r * GRID_DY, false);
+        }
+    int row = g->cursor / 2 - g->top, col = g->cursor % 2;
+    ui_frame(ui_part(PART_LC_CUR), GRID_X + col * GRID_DX, GRID_Y + row * GRID_DY, 0x9E, 0x57, 6,
+             ui_pulse(SDL_GetTicks() / 1000.0f));
+    Picture *bar = ui_part(PART_SCROLL);
+    int bw = bar ? picture_width(bar) : 0x10;
+    ui_scroll_bar(0x1E0 - bw, 2, 0xE0, grid_rows(g), GRID_ROWS, g->top);
 }

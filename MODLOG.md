@@ -2,10 +2,38 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-05: Notes laid out as the game's
+## 2026-12-05: Select OKE Card as the game's card grid; help text wraps
 
 - **Date:** 2026-12-05
 - **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Select OKE Card (and choosing where to copy) shows the cards as the game does:
+    two columns of full card windows, two rows at a time, with the game's number
+    pictures, the green cursor frame and a scroll bar on the right. Up, down, left
+    and right move between cards.
+  - The button guide "Delete / Copy" at the bottom left ("Paste" while copying), and
+    the game's help lines for these screens.
+  - On every screen, a help line too long for one row now wraps onto a second row
+    as in the game, instead of running off the right edge.
+  - The card grid is shared code, ready for Team Formation's Register Member.
+- **Why:** the owner's Select OKE Card screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `COkeCardSelectMngr` (`FUN_089e9618`, `FUN_089eaa08`, `FUN_089ebc94`),
+    help box `FUN_088ffcac` / `FUN_088ffec0`, FSTRING::ClipDraw `FUN_08b164c4`.
+  - Checked: cloud shots of the grid, scrolling, copy mode, the wrapped help line;
+    ctest (only the four partial-disc tests fail, as before).
+  - Guess: the exact wrap test (a character starts a new line when it would pass
+    464 px).
+  - Not tested: real Windows; the delete question against PPSSPP.
+- **How to test:** OKE Configuration > Select OKE Card.
+- **Docs updated:** `docs/screens.md` (Select OKE Card row).
+- **Known gaps:** the game's 3D carousel is drawn flat; the stacked card edges and
+  the "new" / key marks aren't drawn.
+
+## 2026-12-05: Notes laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 18, merged)
 - **What changed:**
   - The ten notes now sit in one white panel, as in the game, instead of seven
     separate boxes. Your OKE shows faintly through it.
