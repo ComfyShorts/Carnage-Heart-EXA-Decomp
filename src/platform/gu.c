@@ -1056,6 +1056,8 @@ void sceGumMultMatrix(const ScePspFMatrix4 *m)
     post_multiply(m);
 }
 
+static int g_push_misses;
+
 void sceGumPushMatrix(void)
 {
     trace("sceGumPushMatrix()");
@@ -1063,7 +1065,14 @@ void sceGumPushMatrix(void)
     if (gm.cur[i] && gm.cur[i] + 1 < gm.base[i] + gm.depth[i]) {
         gm.cur[i][1] = gm.cur[i][0];
         gm.cur[i]++;
+    } else {
+        g_push_misses++;
     }
+}
+
+int gum_push_misses(void)
+{
+    return g_push_misses;
 }
 
 void sceGumPopMatrix(void)
