@@ -11,7 +11,11 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   (`ui_card_stack_draw` in ui.c). Team Formation's and the Battle Arena's Select Team
   get it too (same list code). Matchmaking's Select Team got its scroll bar; Select
   Match Card draws its third row under the key guide as the game does.
-- **Why:** the owner's PPSSPP shots show the stacks; the port had none.
+  The green cursor frame on Select Team (Team Formation, Battle Arena, Matchmaking)
+  no longer runs into the next card: it is as wide as the row - 1 and as high as the
+  row pitch, 2 px above the card (it used the 0x70-high card picture).
+- **Why:** the owner's PPSSPP shots show the stacks; the port had none. The owner saw
+  the cursor frame overlap the 2nd card on Windows.
 - **Real or guess or not tested:**
   - geometry (cylinder, 3 degree step, camera places, viewport, card pictures 0x2F1 /
     0x34 / 0x33, which cards are drawn and in what order): real, read from
@@ -20,6 +24,10 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   - which of the two maths routines is sine and which is cosine: worked out from the
     shots (the other way round puts the stack in the wrong place).
   - Team Formation / Battle Arena stacks: not compared with PPSSPP.
+  - cursor frame: measured from the owner's PPSSPP shot (lines at y 14-15 and 116-117,
+    x 189-190 and 463-464 for the first card); the port's now lands on the same pixels.
+    The entered-team frame is 1 px off on the 2nd card (rows 0x68 apart in the port,
+    0x69 in the shot).
   - Windows: not tested.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
   Battle > Matchmaking > Select Match Card: a fan of card tops under the two cards, to
