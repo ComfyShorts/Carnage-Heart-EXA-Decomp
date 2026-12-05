@@ -31,7 +31,9 @@ to quit). The full reference is `docs/controls.md`; this page is the short versi
 - **Escape quits at once, without saving or asking.** This is the port's, not the
   game's. While the F1 settings menu is open, Escape only closes the menu
   ([settings-overlay.md](settings-overlay.md)).
-- **F1** (or the gamepad's Guide / Home button) opens the port's settings menu, and
+- **F1**, or **START + SELECT** pressed together on the gamepad, opens the port's
+  settings menu (a lone START or SELECT on the gamepad reaches the game 0.1 s late
+  because of that), and
   **F11** switches fullscreen. While the menu is open the game sees no buttons.
 
 ## Changing the buttons
@@ -43,8 +45,8 @@ to quit). The full reference is `docs/controls.md`; this page is the short versi
 
    It won't overwrite a file that's already there.
 2. Open the file in a text editor:
-   - Windows: `%APPDATA%\chexa-pc\controls.ini`
-   - Linux: `~/.config/chexa-pc/controls.ini`
+   - `data\controls.ini` next to `chexa-pc.exe` (Linux: `data/controls.ini` next to
+     `chexa-pc`); see [portable-install.md](portable-install.md)
    - Or the file named by the `CHEXA_CONTROLS` environment variable.
 3. Change the lines you want and save. Restart the game.
 

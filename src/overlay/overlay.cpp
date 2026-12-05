@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "controls.h"
+#include "portable.h"
 #include "settings.h"
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
@@ -192,7 +193,7 @@ void page_general(void)
     if (stepper_int("size", &g_settings.menu_size, 75, 200, "%d%%"))
         changed();
     ImGui::Spacing();
-    ImGui::TextWrapped("Open and close this menu with F1 or the gamepad's Guide / Home button. Escape also closes "
+    ImGui::TextWrapped("Open and close this menu with F1, or START + SELECT together on the gamepad. Escape also closes "
                        "it. The game keeps running behind it but doesn't see your buttons.");
 
     ImGui::SeparatorText("Settings file");
@@ -357,7 +358,7 @@ void page_controls(void)
     ImGui::Text("The stick also moves the D-pad: %s. Deadzone: %d%%.", c->stick_moves_dpad ? "yes" : "no",
                 c->deadzone);
     ImGui::SeparatorText("The port's own keys");
-    ImGui::BulletText("F1 or the gamepad's Guide / Home button: open or close this menu");
+    ImGui::BulletText("F1, or START + SELECT together on the gamepad: open or close this menu");
     ImGui::BulletText("F11: fullscreen on or off");
     ImGui::BulletText("Escape: close this menu; with the menu closed, quit the game (no save)");
     ImGui::BulletText("In this menu: mouse, or arrows + Enter, or the gamepad's D-pad + A / Cross (B / Circle backs out)");
@@ -381,7 +382,9 @@ void take_pick(void)
 {
     SDL_LockMutex(g_pick_lock);
     if (g_pick_ready && g_pick_target) {
-        snprintf(g_pick_target, SETTINGS_PATH_MAX, "%s", g_pick_path);
+        /* Kept relative to chexa-pc's folder where it can be (portable.h), so the
+         * install still works when its drive letter changes. */
+        portable_shorten(g_pick_path, g_pick_target, SETTINGS_PATH_MAX);
         changed();
     }
     g_pick_ready = false;
@@ -401,7 +404,8 @@ void folder_row(const char *label, char *value, const char *in_use, bool file, c
         changed();
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
-        const char *start = value[0] ? value : NULL;
+        static char resolved[1100];
+        const char *start = value[0] ? portable_resolve(value, resolved, sizeof resolved) : NULL;
         if (file) {
             static const SDL_DialogFileFilter elf_filter[] = {{"EBOOT.elf", "elf"}, {"All files", "*"}};
             SDL_ShowOpenFileDialog(folder_picked, value, g_window, elf_filter, 2, start, false);
@@ -424,13 +428,16 @@ void page_folders(void)
     take_pick();
     ImGui::SeparatorText("Folders and files");
     ImGui::TextWrapped("Empty means the port's default. These take effect when you restart the game. A folder given "
-                       "on the command line (--disc, --saves, --elf) wins over these for that run; run.bat's "
-                       "C:\\psp\\chexa is only used when the disc folder here is empty.");
+                       "on the command line (--disc, --saves, --elf) wins over these for that run.");
+    ImGui::TextWrapped("The port is portable: a folder inside chexa-pc's folder is kept as a relative path "
+                       "(\"disc\"), one elsewhere on the same drive without its drive letter (\"\\psp\\chexa\"), "
+                       "so it still works from a USB drive that gets another letter.");
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
-               "Your extracted disc. run.bat uses C:\\psp\\chexa when this is empty.");
+               "Your extracted disc. When this is empty: a folder named disc beside chexa-pc.exe if it holds "
+               "PSP_GAME, else C:\\psp\\chexa (run.bat).");
     folder_row("Saves", g_settings.saves, g_host.saves_dir, false,
-               "Where the game's save files go. Default: %APPDATA%\\chexa-pc\\saves on Windows. Moving it doesn't "
+               "Where the game's save files go. Default: data\\saves beside chexa-pc.exe. Moving it doesn't "
                "copy your old saves: copy them yourself.");
     folder_row("Decrypted EBOOT.elf (the menus' text)", g_settings.elf, g_host.elf_path, true,
                "Default: EBOOT.elf beside chexa-pc.exe, else in the game files folder.");
@@ -447,11 +454,11 @@ void page_features(void)
         changed();
     next_start_note();
     help_marker("Same as --unlock-all. Off = the game's own unlocking.");
-    if (ImGui::Checkbox("Keep the Shop locked (the game's own way)", &g_settings.shop_locked))
+    if (ImGui::Checkbox("Unlock all Shop items", &g_settings.unlock_shop))
         changed();
     next_start_note();
-    help_marker("Same as --shop-locked. Off (default) = everything the Battle Mode Shop sells is owned from the "
-                "start.");
+    help_marker("Same as --unlock-shop. On = Battle Mode owns everything the Shop sells (the extra maps, Customize "
+                "Music, Snapshot, both OKE bodies), for free. Off (default) = the game's own Shop.");
     if (ImGui::Checkbox("Button hints for a manual OKE in battle", &g_settings.battle_hints))
         changed();
     next_start_note();
@@ -494,7 +501,7 @@ void draw_menu(void)
             ImGui::PopStyleColor();
     }
     const ImGuiStyle &st = ImGui::GetStyle();
-    float close_w = ImGui::CalcTextSize("Close (F1)").x + st.FramePadding.x * 2;
+    float close_w = ImGui::CalcTextSize("Close (F1 / START+SELECT)").x + st.FramePadding.x * 2;
     float quit_w = ImGui::CalcTextSize("Quit game").x + st.FramePadding.x * 2;
     ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - close_w - quit_w - st.ItemSpacing.x);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.08f, 0.08f, 1));
@@ -504,7 +511,7 @@ void draw_menu(void)
     ImGui::PopStyleColor(2);
     ImGui::SameLine();
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.35f, 0.35f, 0.38f, 1));
-    if (ImGui::Button("Close (F1)"))
+    if (ImGui::Button("Close (F1 / START+SELECT)"))
         overlay_set_open(false);
     ImGui::PopStyleColor();
     ImGui::Separator();
@@ -596,7 +603,7 @@ bool overlay_init(SDL_Window *window, SDL_Renderer *renderer, const OverlayHost 
     }
     g_pick_lock = SDL_CreateMutex();
     g_ready = true;
-    SDL_Log("[overlay] settings menu ready (Dear ImGui %s): F1 or the gamepad's Guide button opens it", IMGUI_VERSION);
+    SDL_Log("[overlay] settings menu ready (Dear ImGui %s): F1 or the gamepad's START + SELECT opens it", IMGUI_VERSION);
     return true;
 }
 
@@ -657,15 +664,12 @@ bool overlay_event(const SDL_Event *ev)
             g_dirty = true;
         return true;
     }
-    bool toggle = (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat && ev->key.key == SDLK_F1) ||
-                  (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE);
-    if (toggle) {
+    /* F1 here; the gamepad's START + SELECT in psp_platform_pump (input.c). */
+    if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat && ev->key.key == SDLK_F1) {
         overlay_set_open(!g_open);
         return true;
     }
     if (ev->type == SDL_EVENT_KEY_UP && (ev->key.key == SDLK_F1 || ev->key.key == SDLK_F11))
-        return true;
-    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP && ev->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)
         return true;
     if (!g_open)
         return false;

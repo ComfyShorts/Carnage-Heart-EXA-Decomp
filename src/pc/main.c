@@ -9,15 +9,15 @@
  *   --trace           log every call of an implemented import, not just the first
  *   --ms DIR          folder to serve as the memory stick (ms0:), writable. Optional
  *   --saves DIR       folder for save data, laid out as the memory stick's PSP/SAVEDATA
- *                     (one directory per save). Default saves/, on Windows
- *                     %APPDATA%\chexa-pc\saves
+ *                     (one directory per save). Default data/saves beside the
+ *                     executable (the port is portable: src/platform/portable.h)
  *   --make-test-save [NAME]  write a Battle Data save NAME.CHE (default TESTDATA) holding
  *                     a few of the shipped preset OKEs, then go on (needs --disc)
  *   --mute            no sound output (the sound code still runs, timed by the clock)
  *   --unlock-all      every chip in the chip editor and every part in OKE Configuration,
  *                     in Story Mode too (the save isn't changed)
- *   --shop-locked     don't give Battle Mode everything the Shop sells for free (the
- *                     port's default); the Shop sells it as in the game
+ *   --unlock-shop     Battle Mode owns everything the Shop sells, for free (off by
+ *                     default: the Shop sells it as in the game)
  *   --tone            play a 1 s 440 Hz tone through sceAudio and exit (an audio check)
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
@@ -74,6 +74,7 @@
 
 #include "controls.h"
 #include "settings.h"
+#include "portable.h"
 #include "overlay.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -134,18 +135,12 @@ static int is_implemented(const PspImport *imp)
     return 0;
 }
 
-/* Without --saves: saves/ in the current folder, or on Windows %APPDATA%\chexa-pc\saves
- * (beside controls.ini), since a double-clicked exe's folder may not be writable. */
+/* Without --saves: data/saves beside the executable (the portable install), next to
+ * settings.ini and controls.ini. */
 static void default_saves_dir(void)
 {
-#ifdef _WIN32
-    static char dir[1024];
-    const char *appdata = SDL_getenv("APPDATA");
-    if (appdata && *appdata) {
-        snprintf(dir, sizeof dir, "%s\\chexa-pc\\saves", appdata);
-        psp_savedata_set_root(dir);
-    }
-#endif
+    char dir[1100];
+    psp_savedata_set_root(portable_data_path("saves", dir, sizeof dir));
     SDL_Log("[pc] saves: %s", psp_savedata_root());
 }
 
@@ -365,12 +360,15 @@ int main(int argc, char **argv)
     const char *ms = NULL;
     const char *test_save = NULL;
     int saves_given = 0, elf_given = 0;
-    /* The port's settings.ini (the F1 menu's): the command line below wins over it. */
+    /* The portable install: data/ beside the exe. On its first start, a copy of the
+     * old %APPDATA%\chexa-pc (Windows). Then the port's settings.ini (the F1 menu's):
+     * the command line below wins over it. */
+    portable_migrate_old_data();
     settings_load();
     scale = g_settings.window_scale;
     raster_threads = g_settings.raster_threads;
     savedata_unlock_all = g_settings.unlock_all;
-    shop_unlocked_by_default = !g_settings.shop_locked;
+    shop_unlock_enabled = g_settings.unlock_shop;
     g_battle_hints = g_settings.battle_hints;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--disc") && i + 1 < argc)
@@ -395,8 +393,10 @@ int main(int argc, char **argv)
             psp_audio_set_mute(true);
         else if (!strcmp(argv[i], "--unlock-all"))
             savedata_unlock_all = true;
+        else if (!strcmp(argv[i], "--unlock-shop"))
+            shop_unlock_enabled = true;
         else if (!strcmp(argv[i], "--shop-locked"))
-            shop_unlocked_by_default = false;
+            SDL_Log("[pc] --shop-locked: the Shop is locked by default now (--unlock-shop unlocks it)");
         else if (!strcmp(argv[i], "--perf"))
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--battle-hints"))
@@ -489,7 +489,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--shop-locked] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
@@ -499,19 +499,23 @@ int main(int argc, char **argv)
 
     SDL_Log("[pc] chexa-pc, %d-bit build, %d PSP imports stubbed", (int)(sizeof(void *) * 8),
             psp_import_count);
-    /* Folders: the command line (or CHEXA_DISC), else settings.ini, else run.bat's
+    /* Folders: the command line (or CHEXA_DISC), else settings.ini (its paths are from
+     * the exe's folder, portable.h), else disc/ beside the exe, else run.bat's
      * --default-disc and the port's defaults. */
+    static char disc_path[1100], saves_path[1100], elf_path[1100];
     if (!disc && g_settings.disc[0])
-        disc = g_settings.disc;
+        disc = portable_resolve(g_settings.disc, disc_path, sizeof disc_path);
+    if (!disc)
+        disc = portable_disc_dir(); /* disc/ beside the exe, if it holds PSP_GAME */
     if (!disc)
         disc = default_disc;
     if (!saves_given && g_settings.saves[0]) {
-        psp_savedata_set_root(g_settings.saves);
+        psp_savedata_set_root(portable_resolve(g_settings.saves, saves_path, sizeof saves_path));
         saves_given = 1;
         SDL_Log("[pc] saves: %s (settings.ini)", psp_savedata_root());
     }
     if (!elf_given && g_settings.elf[0]) {
-        g_game_elf_path = g_settings.elf;
+        g_game_elf_path = portable_resolve(g_settings.elf, elf_path, sizeof elf_path);
         elf_given = 1;
     }
     if (!saves_given)

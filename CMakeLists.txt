@@ -96,6 +96,10 @@ add_executable(chexa-settings-test tests/settings_test.c)
 chexa_target_setup(chexa-settings-test)
 target_link_libraries(chexa-settings-test PRIVATE chexa_core)
 
+add_executable(chexa-portable-test tests/portable_test.c)
+chexa_target_setup(chexa-portable-test)
+target_link_libraries(chexa-portable-test PRIVATE chexa_core)
+
 add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
 chexa_target_setup(chexa-overlay-input-test)
 target_link_libraries(chexa-overlay-input-test PRIVATE chexa_core)
@@ -243,6 +247,7 @@ add_test(NAME key_guide COMMAND chexa-key-guide-test -v)
 add_test(NAME card_stack COMMAND chexa-card-stack-test -v)
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
 add_test(NAME settings_file COMMAND chexa-settings-test)
+add_test(NAME portable_install COMMAND chexa-portable-test)
 # --list-gamepads with one virtual pad: listed as a gamepad, east bound to circle.
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
 set_tests_properties(list_gamepads PROPERTIES ENVIRONMENT "CHEXA_TEST_VIRTUAL_PAD=1;CHEXA_CONTROLS=${CMAKE_CURRENT_BINARY_DIR}/no-controls.ini"
@@ -340,7 +345,7 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-settings-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-settings-test chexa-portable-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test
           chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")

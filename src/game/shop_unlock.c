@@ -13,7 +13,7 @@
 #include "oke_parts.h"
 #include "savedata.h"
 
-bool shop_unlocked_by_default = true;
+bool shop_unlock_enabled = false;
 
 int shop_unlock_all(void)
 {
@@ -34,6 +34,6 @@ int shop_unlock_all(void)
                 shop_apply_other(id);
             n++;
         }
-    SDL_Log("[shop] unlocked by default: %d item(s) that were for sale are now owned (--shop-locked turns this off)", n);
+    SDL_Log("[shop] \"Unlock all Shop items\" is on: %d item(s) that were for sale are now owned", n);
     return n;
 }

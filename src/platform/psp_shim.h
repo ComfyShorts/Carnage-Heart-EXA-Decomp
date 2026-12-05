@@ -87,6 +87,7 @@ void psp_ctrl_pad_added(uint32_t id);                     /* SDL_EVENT_GAMEPAD_A
 void psp_ctrl_pad_removed(uint32_t id);                   /* SDL_EVENT_GAMEPAD_REMOVED */
 void psp_ctrl_pads_poll(void);                            /* once per pump */
 void psp_ctrl_set_blocked(bool blocked);                  /* the settings overlay is open */
+bool psp_ctrl_take_menu_combo(void);                      /* gamepad START + SELECT pressed */
 void psp_ctrl_pads_close(void);
 int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */

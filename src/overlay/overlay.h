@@ -1,5 +1,5 @@
 /* The port's settings overlay (not the game's): a PC menu drawn over the game's
- * picture with Dear ImGui, opened with F1 or the gamepad's Guide / Home button. While
+ * picture with Dear ImGui, opened with F1 or the gamepad's START + SELECT (held together). While
  * it is open the game sees no buttons; the game keeps running behind it.
  * docs/mod-features/settings-overlay.md says how to use it.
  *
@@ -32,7 +32,7 @@ bool overlay_init(SDL_Window *window, SDL_Renderer *renderer, const OverlayHost 
 void overlay_shutdown(void);
 
 /* Every SDL event, before the game's input sees it. True when the overlay used it (the
- * game must not see it). Opens and closes the overlay on F1 / Guide. */
+ * game must not see it). Opens and closes the overlay on F1 (START + SELECT: psp_platform_pump). */
 bool overlay_event(const SDL_Event *ev);
 bool overlay_is_open(void);
 /* Opens the menu on a page by name ("general", "graphics", "controls", "folders",

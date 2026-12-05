@@ -2,7 +2,8 @@
  * real event pump (src/platform/sdl_platform.c) in SDL's offscreen video driver:
  *   - F1 opens it, and while it's open neither keys nor the gamepad reach the game;
  *   - Escape closes it instead of quitting; with it closed, Escape quits as before;
- *   - the gamepad's Guide button opens and closes it;
+ *   - the gamepad's START + SELECT opens and closes it, and the game never sees that
+ *     START or SELECT; a lone START still reaches the game after a short wait;
  *   - F11 turns fullscreen on and saves settings.ini (CHEXA_SETTINGS, a temp file).
  *
  *   chexa-overlay-input-test [-v]
@@ -14,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "controls.h"
 #include "overlay.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -42,6 +44,37 @@ static void key(SDL_Scancode sc, SDL_Keycode k, bool down)
     ev.key.key = k;
     ev.key.down = down;
     SDL_PushEvent(&ev);
+}
+
+/* START, then SELECT 30 ms later (as a person presses both), both held for a few
+ * pumps, then let go; checks the game never sees either. */
+static int g_combo_leaks;
+
+static uint32_t buttons(void);
+
+static void combo(SDL_Joystick *joy)
+{
+    SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_START, true);
+    SDL_UpdateJoysticks();
+    psp_platform_pump();
+    g_combo_leaks += (buttons() & (PSP_CTRL_START | PSP_CTRL_SELECT)) != 0;
+    SDL_Delay(30);
+    SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_BACK, true);
+    SDL_UpdateJoysticks();
+    for (int i = 0; i < 3; i++) {
+        psp_platform_pump();
+        psp_platform_present();
+        g_combo_leaks += (buttons() & (PSP_CTRL_START | PSP_CTRL_SELECT)) != 0;
+        SDL_Delay(20);
+    }
+    SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_START, false);
+    SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_BACK, false);
+    SDL_UpdateJoysticks();
+    psp_platform_pump();
+    g_combo_leaks += (buttons() & (PSP_CTRL_START | PSP_CTRL_SELECT)) != 0;
+    SDL_Delay(MENU_COMBO_TAP_MS + 20); /* nothing comes out late either */
+    psp_platform_pump();
+    g_combo_leaks += (buttons() & (PSP_CTRL_START | PSP_CTRL_SELECT)) != 0;
 }
 
 static uint32_t buttons(void)
@@ -91,7 +124,7 @@ int main(int argc, char **argv)
     CHECK(buttons() == 0, "menu open: Z doesn't reach the game (0x%X)", buttons());
     key(SDL_SCANCODE_Z, SDLK_Z, false);
 
-    /* A gamepad: blocked while open, the Guide button toggles the menu. */
+    /* A gamepad: blocked while open, START + SELECT toggles the menu. */
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -110,16 +143,9 @@ int main(int argc, char **argv)
         SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_EAST, false);
         SDL_UpdateJoysticks();
         psp_platform_pump();
-        SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_GUIDE, true);
-        SDL_UpdateJoysticks();
-        psp_platform_pump();
-        SDL_Delay(300); /* SDL holds back a Guide release under 250 ms */
-        SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_GUIDE, false);
-        SDL_UpdateJoysticks();
-        SDL_Delay(10);
-        SDL_UpdateJoysticks();
-        psp_platform_pump();
-        CHECK(!overlay_is_open(), "Guide closes the menu");
+        combo(joy);
+        CHECK(!overlay_is_open(), "START + SELECT closes the menu");
+        CHECK(buttons() == 0, "and the game saw neither START nor SELECT (0x%X)", buttons());
         SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_EAST, true);
         SDL_UpdateJoysticks();
         psp_platform_pump();
@@ -127,6 +153,24 @@ int main(int argc, char **argv)
         SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_EAST, false);
         SDL_UpdateJoysticks();
         psp_platform_pump();
+
+        /* START alone: held back for a moment, then the game's. */
+        SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_START, true);
+        SDL_UpdateJoysticks();
+        psp_platform_pump();
+        CHECK(!(buttons() & PSP_CTRL_START), "START alone: not at once (0x%X)", buttons());
+        SDL_Delay(MENU_COMBO_WAIT_MS + 20);
+        psp_platform_pump();
+        CHECK((buttons() & PSP_CTRL_START) && !overlay_is_open(), "START alone reaches the game after %d ms (0x%X)",
+              MENU_COMBO_WAIT_MS, buttons());
+        SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_START, false);
+        SDL_UpdateJoysticks();
+        psp_platform_pump();
+
+        combo(joy);
+        CHECK(overlay_is_open(), "START + SELECT opens it again");
+        CHECK(buttons() == 0, "and nothing is held for the game (0x%X)", buttons());
+        /* The Guide button no longer does anything here. */
         SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_GUIDE, true);
         SDL_UpdateJoysticks();
         psp_platform_pump();
@@ -136,8 +180,7 @@ int main(int argc, char **argv)
         SDL_Delay(10);
         SDL_UpdateJoysticks();
         psp_platform_pump();
-        CHECK(overlay_is_open(), "Guide opens it again");
-        CHECK(buttons() == 0, "and nothing is held for the game (0x%X)", buttons());
+        CHECK(overlay_is_open(), "Guide doesn't close it");
     }
 
     /* Escape: closes the menu, doesn't quit. */
@@ -168,6 +211,7 @@ int main(int argc, char **argv)
     key(SDL_SCANCODE_ESCAPE, SDLK_ESCAPE, true);
     CHECK(!psp_platform_pump(), "menu closed: Escape quits");
 
+    CHECK(g_combo_leaks == 0, "the game never saw the combo's START or SELECT (%d leaks)", g_combo_leaks);
     if (joy) {
         SDL_CloseJoystick(joy);
         SDL_DetachVirtualJoystick(id);

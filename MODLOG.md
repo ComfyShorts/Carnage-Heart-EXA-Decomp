@@ -2,6 +2,73 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: START + SELECT opens the settings menu, portable install, Shop locked by default
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-wpf71j` (not merged)
+- **What changed:**
+  - **START + SELECT** pressed together on a gamepad opens and closes the F1 settings
+    menu; the Guide / Home button no longer does. F1 stays on the keyboard. So the game
+    never acts on that press, a lone gamepad START or SELECT is held back up to 100 ms
+    for the other one (`controls_menu_combo` in `controls.c`); held alone longer it is
+    the game's, a quick tap still reaches the game. The menu's Close button now reads
+    "Close (F1 / START+SELECT)".
+  - **Portable install:** `settings.ini`, `controls.ini` and the saves now live in
+    `data\` next to `chexa-pc.exe` instead of `%APPDATA%\chexa-pc` (new
+    `src/platform/portable.c`). Paths in `settings.ini` are read from the exe's folder;
+    the folder picker stores a folder inside the port's folder as relative (`disc`) and
+    one elsewhere on the same drive without its letter (`\psp\chexa`). Game files are
+    also looked for in a `disc\` folder next to the exe before run.bat's
+    `C:\psp\chexa`. **Old data:** on Windows, the first start that makes `data\`
+    copies the old `%APPDATA%\chexa-pc` settings.ini, controls.ini and saves into it,
+    never over a file, and leaves the old folder untouched (the owner can delete it
+    after checking). If `data\` can't be made, that run falls back to `%APPDATA%`.
+    `CHEXA_DATA` names another data folder; `CHEXA_SETTINGS` / `CHEXA_CONTROLS` still work.
+  - **Shop:** the owner reversed the earlier decision. The Shop is now the game's by
+    default; the "Keep the Shop locked" option is gone and a new **Unlock all Shop
+    items** checkbox (Port features, off by default; `unlock_shop` in settings.ini;
+    `--unlock-shop`) unlocks everything when on. `--shop-locked` and an old
+    `shop_locked` line are accepted and ignored. "Unlock every chip and part" is unchanged.
+  - run.bat comment, the package README.txt and deploy_windows.sh's messages updated.
+- **Why:** the owner asked for START + SELECT on the controller, a self-contained port
+  that can live on a USB drive, and an opt-in Shop unlock.
+- **Real or guess or not tested:**
+  - the START + SELECT timing rules (combo fires once, game sees neither button, lone
+    START after 100 ms, tap delivered, other buttons untouched): real (CTest
+    `controls_mapping`)
+  - START + SELECT through the real event pump with SDL's virtual gamepad opens and
+    closes the menu, the game never sees the combo's START / SELECT, Guide no longer
+    toggles: real (CTest `settings_overlay_input`)
+  - relative / drive-less paths, Windows and Linux rules, the drive letter changing,
+    the copy never overwriting and leaving the old folder alone: real (CTest
+    `portable_install`, run on Linux with Windows-style paths)
+  - `unlock_shop` off by default, read / written, old `shop_locked` ignored: real
+    (CTest `settings_file`); the unlock itself unchanged (`oke_parts`, needs the disc,
+    not run in the cloud this time)
+  - all 51 Linux tests pass (the disc tests skip, no game files in the cloud): real
+  - the Windows exe compiles and imports only SDL3.dll and system DLLs (no libstdc++ /
+    libgcc): real (cloud MinGW build; FFmpeg's download is blocked in the cloud, so
+    built without it)
+  - the 8BitDo Pro 3's Start + Select on Windows, the 0.1 s delay feeling fine in
+    battle (START pauses there), the migration from `%APPDATA%` on the owner's PC,
+    running from a USB drive with another letter, the folder picker's short paths on
+    Windows: **not tested**
+  - the Shop locked by default in a running game: **not tested** (one-line change in
+    `start_mode`; no disc staged)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then on Windows
+  double-click `run.bat` in `C:\chexa-pc-windows`. A `data` folder appears there with
+  your old settings.ini and saves copied in (log: `[data] first start of this install:
+  copied N file(s)`). Press Start + Select on the 8BitDo: the menu opens, the game
+  doesn't pause or open its menu. Port features shows "Unlock all Shop items",
+  unticked. Linux: `ctest --test-dir build/pc-m32 -R "controls|settings|portable"`.
+- **Docs updated:** `docs/mod-features/portable-install.md` (new),
+  `docs/mod-features/settings-overlay.md`, `shop-unlocked.md`,
+  `controls-and-rebinding.md`, `command-line-options.md`, the mod-features README,
+  `docs/controls.md`, `docs/windows.md`, `docs/DESIGN.md` ("The portable install"),
+  `README.md`.
+- **Known gaps:** the combo isn't rebindable (it follows whatever pad buttons are bound
+  to START and SELECT); no combo on the keyboard (F1 there).
+
 ## 2026-12-05: The F1 settings menu (PC overlay) and settings.ini
 
 - **Date:** 2026-12-05

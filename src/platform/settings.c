@@ -9,6 +9,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "portable.h"
+
 Settings g_settings;
 
 static const char *const k_filters[FILTER_COUNT] = {"sharp", "smooth", "pixelart"};
@@ -167,8 +169,10 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
         case SEC_PORT:
             if (!SDL_strcasecmp(key, "unlock_all"))
                 ok = parse_bool(v, &b) && (s->unlock_all = b, true);
+            else if (!SDL_strcasecmp(key, "unlock_shop"))
+                ok = parse_bool(v, &b) && (s->unlock_shop = b, true);
             else if (!SDL_strcasecmp(key, "shop_locked"))
-                ok = parse_bool(v, &b) && (s->shop_locked = b, true);
+                ok = parse_bool(v, &b); /* older files: the Shop is locked by default now */
             else if (!SDL_strcasecmp(key, "battle_hints"))
                 ok = parse_bool(v, &b) && (s->battle_hints = b, true);
             else
@@ -218,6 +222,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "\n"
         "[folders]\n"
         "# Empty = the port's default. Used at the next start, when the command line doesn't name one.\n"
+        "# A relative path is from chexa-pc's folder; on Windows \\path is on chexa-pc's own drive.\n"
         "disc = %s\n"
         "saves = %s\n"
         "elf = %s\n"
@@ -225,7 +230,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "[port]\n"
         "# The port's optional features (next start).\n"
         "unlock_all = %s\n"
-        "shop_locked = %s\n"
+        "unlock_shop = %s # every Shop item owned in Battle Mode\n"
         "battle_hints = %s\n"
         "\n"
         "[menu]\n"
@@ -233,36 +238,17 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "size = %d # percent, 75 to 200\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->raster_threads, s->window_scale, YN(s->show_fps), s->disc,
-        s->saves, s->elf, YN(s->unlock_all), YN(s->shop_locked), YN(s->battle_hints), s->menu_opacity,
+        s->saves, s->elf, YN(s->unlock_all), YN(s->unlock_shop), YN(s->battle_hints), s->menu_opacity,
         s->menu_size);
 }
 
 const char *settings_config_path(void)
 {
-    static char path[1024];
+    static char path[1100];
     const char *env = SDL_getenv("CHEXA_SETTINGS");
     if (env && *env)
         return env;
-#if defined(_WIN32)
-    const char *base = SDL_getenv("APPDATA");
-    if (!base || !*base)
-        return NULL;
-    snprintf(path, sizeof path, "%s\\chexa-pc\\settings.ini", base);
-#elif defined(__APPLE__)
-    const char *home = SDL_getenv("HOME");
-    if (!home || !*home)
-        return NULL;
-    snprintf(path, sizeof path, "%s/Library/Application Support/chexa-pc/settings.ini", home);
-#else
-    const char *xdg = SDL_getenv("XDG_CONFIG_HOME"), *home = SDL_getenv("HOME");
-    if (xdg && *xdg)
-        snprintf(path, sizeof path, "%s/chexa-pc/settings.ini", xdg);
-    else if (home && *home)
-        snprintf(path, sizeof path, "%s/.config/chexa-pc/settings.ini", home);
-    else
-        return NULL;
-#endif
-    return path;
+    return portable_data_path("settings.ini", path, sizeof path);
 }
 
 static char g_status[700];
