@@ -1,6 +1,10 @@
-/* SDL3 window and frame loop backing the PSP display. */
+/* SDL3 window and frame loop backing the PSP display, and the hooks for the port's
+ * settings overlay (src/overlay/, F1): its events come first, it is drawn last, and
+ * the display settings in g_settings (settings.h) are applied here. */
 #include "psp_shim.h"
 #include "ge.h"
+#include "overlay.h"
+#include "settings.h"
 
 #include <stdio.h>
 
@@ -10,6 +14,87 @@ static SDL_Window *g_window;
 static char g_title[128];
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_screen;
+static bool g_quit_requested; /* the overlay's Quit button */
+
+static SDL_ScaleMode filter_mode(void)
+{
+    switch (g_settings.filter) {
+    case FILTER_SMOOTH:
+        return SDL_SCALEMODE_LINEAR;
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    case FILTER_PIXELART:
+        return SDL_SCALEMODE_PIXELART;
+#endif
+    default:
+        return SDL_SCALEMODE_NEAREST;
+    }
+}
+
+/* The live graphics settings: fullscreen, filter, fit and vsync. Called at start and
+ * whenever the overlay changes one. The defaults are what the port always did. */
+void psp_platform_apply_display(void)
+{
+    if (!g_window || !g_renderer)
+        return;
+    SDL_SetWindowFullscreen(g_window, g_settings.fullscreen);
+    SDL_RendererLogicalPresentation fit = g_settings.fit == FIT_INTEGER   ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
+                                          : g_settings.fit == FIT_STRETCH ? SDL_LOGICAL_PRESENTATION_STRETCH
+                                                                          : SDL_LOGICAL_PRESENTATION_LETTERBOX;
+    /* Keep the PSP's 480x272 coordinate space whatever the window size. */
+    SDL_SetRenderLogicalPresentation(g_renderer, PSP_SCREEN_W, PSP_SCREEN_H, fit);
+    SDL_SetRenderVSync(g_renderer, g_settings.vsync ? 1 : 0);
+    if (g_screen)
+        SDL_SetTextureScaleMode(g_screen, filter_mode());
+    SDL_Log("[platform] display: %s, filter %s, fit %s, vsync %s", g_settings.fullscreen ? "fullscreen" : "window",
+            settings_filter_name(g_settings.filter), settings_fit_name(g_settings.fit), g_settings.vsync ? "on" : "off");
+}
+
+static void overlay_quit(void) { g_quit_requested = true; }
+
+/* --window-shot: the whole window as shown (the overlay included), unlike --shot,
+ * which saves the game's own frame buffer. */
+#define MAX_WINDOW_SHOTS 16
+static struct { uint32_t frame; char path[512]; bool done; } g_wshots[MAX_WINDOW_SHOTS];
+static int g_wshot_count;
+
+void psp_platform_window_shot_at(uint32_t frame, const char *path)
+{
+    if (g_wshot_count < MAX_WINDOW_SHOTS) {
+        g_wshots[g_wshot_count].frame = frame;
+        snprintf(g_wshots[g_wshot_count].path, sizeof g_wshots[0].path, "%s", path);
+        g_wshot_count++;
+    }
+}
+
+static void window_shots(void)
+{
+    uint32_t now = psp_display_frame_count();
+    for (int i = 0; i < g_wshot_count; i++) {
+        if (g_wshots[i].done || now < g_wshots[i].frame)
+            continue;
+        g_wshots[i].done = true;
+        SDL_Surface *s = SDL_RenderReadPixels(g_renderer, NULL);
+        if (s && SDL_SavePNG(s, g_wshots[i].path))
+            SDL_Log("[platform] window (frame %u) saved to %s", (unsigned)now, g_wshots[i].path);
+        else
+            SDL_Log("[platform] can't save the window to %s: %s", g_wshots[i].path, SDL_GetError());
+        SDL_DestroySurface(s);
+    }
+}
+
+void psp_platform_overlay_start(const char *disc, const char *saves, const char *elf, int raster_threads)
+{
+    OverlayHost host = {0};
+    host.apply_display = psp_platform_apply_display;
+    host.quit = overlay_quit;
+    host.disc_dir = disc;
+    host.saves_dir = saves;
+    host.elf_path = elf;
+    host.raster_threads = raster_threads;
+    host.renderer = g_renderer ? SDL_GetRendererName(g_renderer) : NULL;
+    if (g_window && g_renderer)
+        overlay_init(g_window, g_renderer, &host);
+}
 
 bool psp_platform_init(const char *title, int scale)
 {
@@ -25,16 +110,24 @@ bool psp_platform_init(const char *title, int scale)
     psp_controls_log();
     if (scale < 1)
         scale = 1;
+    /* The settings' renderer (settings.ini, "Present with"); "" = SDL's choice. */
+    if (g_settings.renderer[0])
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, g_settings.renderer);
     if (!SDL_CreateWindowAndRenderer(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale,
-                                     SDL_WINDOW_RESIZABLE, &g_window, &g_renderer)) {
+                                     SDL_WINDOW_RESIZABLE, &g_window, &g_renderer) &&
+        g_settings.renderer[0]) {
+        SDL_Log("[platform] renderer %s failed (%s): trying SDL's choice", g_settings.renderer, SDL_GetError());
+        SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
+        g_window = NULL;
+        g_renderer = NULL;
+    }
+    if (!g_window && !SDL_CreateWindowAndRenderer(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale,
+                                                  SDL_WINDOW_RESIZABLE, &g_window, &g_renderer)) {
         SDL_Log("[platform] window creation failed: %s", SDL_GetError());
         SDL_Quit();
         return false;
     }
-    /* Keep the PSP's 480x272 coordinate space whatever the window size. */
-    SDL_SetRenderLogicalPresentation(g_renderer, PSP_SCREEN_W, PSP_SCREEN_H,
-                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    SDL_SetRenderVSync(g_renderer, 1);
+    psp_platform_apply_display();
     SDL_Log("[platform] SDL %d.%d.%d, video driver %s, renderer %s, window %dx%d",
             SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
             SDL_VERSIONNUM_MICRO(SDL_GetVersion()), SDL_GetCurrentVideoDriver(),
@@ -45,7 +138,13 @@ bool psp_platform_init(const char *title, int scale)
 bool psp_platform_pump(void)
 {
     SDL_Event ev;
+    if (g_quit_requested)
+        return false;
+    bool was_open = overlay_is_open();
     while (SDL_PollEvent(&ev)) {
+        /* The settings overlay first: F1 / Guide, and everything while it's open. */
+        if (overlay_event(&ev))
+            continue;
         if (ev.type == SDL_EVENT_QUIT)
             return false;
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)
@@ -59,6 +158,10 @@ bool psp_platform_pump(void)
         if (ev.type == SDL_EVENT_GAMEPAD_REMOVED)
             psp_ctrl_pad_removed(ev.gdevice.which);
     }
+    /* While the overlay is open the game sees no buttons at all. */
+    if (overlay_is_open() != was_open || overlay_is_open())
+        psp_ctrl_release_all();
+    psp_ctrl_set_blocked(overlay_is_open());
     psp_ctrl_pads_poll();
     /* The keys for the buttons the screen's help text names, in the title bar. */
     char hint[256], title[400];
@@ -90,7 +193,7 @@ void psp_platform_present(void)
              * so copy the picture without blending: correct, and the renderer's
              * cheapest path. */
             if (g_screen) {
-                SDL_SetTextureScaleMode(g_screen, SDL_SCALEMODE_NEAREST);
+                SDL_SetTextureScaleMode(g_screen, filter_mode());
                 SDL_SetTextureBlendMode(g_screen, SDL_BLENDMODE_NONE);
             }
         }
@@ -105,6 +208,9 @@ void psp_platform_present(void)
         SDL_SetRenderDrawColor(g_renderer, 90, 120, 170, 255);
         SDL_RenderRect(g_renderer, &screen);
     }
+    overlay_render(psp_display_frame_count());
+    if (g_wshot_count)
+        window_shots();
     uint64_t t1 = PERF_BEGIN();
     SDL_RenderPresent(g_renderer);
     if (t0)
@@ -113,6 +219,7 @@ void psp_platform_present(void)
 
 void psp_platform_shutdown(void)
 {
+    overlay_shutdown();
     psp_audio_shutdown();
     psp_ctrl_pads_close();
     if (g_screen)

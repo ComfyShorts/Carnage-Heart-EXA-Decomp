@@ -71,8 +71,12 @@ A 64-bit build compiles, but its exe and heap sit above 4 GB, so the renderer wo
 follow truncated pointers. The exe is linked large-address-aware, so it can use up to
 4 GB.
 
-Only Windows' own DLLs are needed besides the three that ship. libgcc is linked
-statically, and MinGW's win32 thread model needs no `libwinpthread`. The packaging step
+Only Windows' own DLLs are needed besides the three that ship. libgcc and libstdc++
+(for the F1 settings menu, which is C++ with Dear ImGui) are linked statically, and
+MinGW's win32 thread model needs no `libwinpthread`. The first configure downloads Dear
+ImGui's source files (pinned, SHA-256 checked) into `.deps/imgui-*` (`cmake/imgui.cmake`);
+its licence goes to `licenses/DearImGui-LICENSE.txt`. Without `i686-w64-mingw32-g++`
+the exe is built without the settings menu. The packaging step
 checks the exe's and DLLs' imports and warns if anything else turns up.
 
 ## Running
@@ -81,9 +85,13 @@ Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
 `C:\Games\chexa-pc`. Put the game's files in `C:\psp\chexa`: the folder holding
 `PSP_GAME`, as for the Linux build.
 
-- **Double-click `run.bat`.** It runs `chexa-pc.exe --disc C:\psp\chexa --startup` and
-  passes on any extra arguments. If the program exits with an error, the window stays
-  open so you can read it. Edit the path in `run.bat` if your files are elsewhere.
+- **Double-click `run.bat`.** It runs `chexa-pc.exe --default-disc C:\psp\chexa --startup`
+  and passes on any extra arguments. If the program exits with an error, the window
+  stays open so you can read it. If your files are elsewhere, set the folder in the F1
+  settings menu (Settings > Folders > Game files; used from the next start) or edit the
+  path in `run.bat`.
+- **F1** opens the port's settings menu (see `docs/mod-features/settings-overlay.md`).
+  Its settings go to `%APPDATA%\chexa-pc\settings.ini`.
 - **From PowerShell:**
 
   ```powershell

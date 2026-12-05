@@ -12,9 +12,13 @@ to want have their own pages:
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)
 
+Most of the player's options can also be set once in the **F1 settings menu**, which
+saves them in `settings.ini` ([settings-overlay.md](settings-overlay.md)). An option on
+the command line wins over `settings.ini` for that run.
+
 ## How to pass an option
 
-- **Windows:** `run.bat` already runs `chexa-pc.exe --disc C:\psp\chexa --startup` and
+- **Windows:** `run.bat` already runs `chexa-pc.exe --default-disc C:\psp\chexa --startup` and
   passes on anything you add after it. Either add the option to the end of the
   `chexa-pc.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
   Command Prompt in the game folder:
@@ -34,7 +38,8 @@ Type an unknown option and the game prints the full list and exits.
 
 | Option | What it does |
 |---|---|
-| `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). `run.bat` sets `C:\psp\chexa` |
+| `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). Wins over the settings menu's Folders page |
+| `--default-disc DIR` | The disc folder to use only when neither `--disc`, `CHEXA_DISC` nor the settings menu names one. `run.bat` passes `C:\psp\chexa` |
 | `--startup` | Runs the game itself. Without it the program only opens an empty window (an old test mode). `run.bat` adds it |
 | `--saves DIR` | Where saves go. Default `%APPDATA%\chexa-pc\saves` on Windows, `saves/` on Linux |
 | `--ms DIR` | A folder to act as the PSP's memory stick |
@@ -76,6 +81,8 @@ These let a test drive the game without anyone at the keyboard.
 | `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
 | `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
 | `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
+| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `controls`, `folders`, `features`) |
+| `--window-shot N FILE` | Saves the whole window, the settings menu included, at displayed frame N (`--shot` saves only the game's picture) |
 
 ## Model viewer
 

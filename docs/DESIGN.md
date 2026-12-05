@@ -147,6 +147,34 @@ current screen through CRender (`render.c`). The first screen is the entrance
 (`entrance.c`: logo, opening movie, title, menus). See [startup.md](startup.md) and
 [screens.md](screens.md).
 
+## The port's settings menu (F1 overlay)
+
+The port has its own PC settings menu, separate from the game's screens
+(`docs/mod-features/settings-overlay.md`). How it fits in:
+
+- **Settings** live in one C struct, `g_settings` (`src/platform/settings.c`), loaded
+  from `settings.ini` before the command line is read. The command line wins for that
+  run and is never written back. Defaults keep the game as on the PSP.
+- **The menu** is `src/overlay/overlay.cpp`, the only C++ in the project, drawn with
+  Dear ImGui's SDL3 and SDL_Renderer backends. The rest of the port calls it through a
+  small C interface (`overlay.h`). Without Dear ImGui, `overlay_none.c` stands in.
+- **Events** go to the menu first (`psp_platform_pump`). F1 / Guide toggles it, F11 is
+  fullscreen. While it is open it takes every input event and the pads read as
+  untouched (`psp_ctrl_set_blocked`), so the game sees no buttons; the game thread keeps
+  running.
+- **Drawing:** the menu is drawn last, on the main thread, over the scaled game picture,
+  just before `SDL_RenderPresent`. The PSP-sized logical presentation is lifted while it
+  draws, so it uses the window's own pixels.
+- **What is live and what waits:** fullscreen, filter, fit, vsync, the FPS counter and
+  the menu's own look apply at once (`psp_platform_apply_display`). The renderer,
+  raster threads, window size, folders and the port's features are read at start-up,
+  so they apply at the next start.
+- **Why not the PDF's other steps (yet):** the game draws through a software GE at
+  480 x 272 in PSP coordinates, at the PSP's 60 Hz. There is no GPU backend to pass MSAA
+  or texture filtering to, and internal resolution, widescreen or frame interpolation
+  would change the renderer and the game's layout. Each would be its own planned step,
+  off by default.
+
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 
 What the game does (from the Ghidra export; details in `docs/screens.md`, "Software Setup"):

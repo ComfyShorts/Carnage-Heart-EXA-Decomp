@@ -45,6 +45,7 @@ uint32_t psp_ge_stats_pixels(void);
 /* Rasterizer threads (--raster-threads): n <= 0 picks the CPU's thread count, at most
  * 8; 1 draws every primitive at once on the calling thread. Call once at start-up. */
 void psp_ge_set_raster_threads(int n);
+int psp_ge_raster_threads(void); /* the count in use */
 
 /* Log every GE command executed (with --gu-trace). */
 void psp_ge_set_trace(bool on);

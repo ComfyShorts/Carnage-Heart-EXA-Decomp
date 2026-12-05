@@ -135,6 +135,8 @@ if [ -n "$missing" ]; then
 fi
 cp "$SDL_DIR/$TRIPLE/share/licenses/SDL3/LICENSE.txt" "$DIST/licenses/SDL3-LICENSE.txt"
 cp "$FF_PREFIX/COPYING.LGPLv2.1" "$DIST/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
+IMGUI_LICENSE=$(ls .deps/imgui-*/LICENSE.txt 2>/dev/null | tail -1 || true)
+[ -n "$IMGUI_LICENSE" ] && cp "$IMGUI_LICENSE" "$DIST/licenses/DearImGui-LICENSE.txt"
 cat > "$DIST/licenses/README.txt" <<EOF
 SDL3.dll: SDL $SDL_VER (zlib licence, SDL3-LICENSE.txt), the official MinGW build from
 $SDL_URL
@@ -144,8 +146,11 @@ built unmodified from $FFMPEG_URL with:
   --enable-shared --disable-everything --enable-decoder=h264 --enable-decoder=atrac3p
   (see tools/build_windows.sh in the chexa-pc source for the full configure line).
 The DLLs can be replaced with other builds of the same FFmpeg major version.
+
+The F1 settings menu: Dear ImGui (MIT licence, DearImGui-LICENSE.txt), built into
+chexa-pc.exe from https://github.com/ocornut/imgui (version in cmake/imgui.cmake).
 EOF
-printf '@echo off\r\nrem Runs the PC port on the game files in C:\\psp\\chexa. Edit the path if yours differ.\r\ncd /d "%%~dp0"\r\nchexa-pc.exe --disc C:\\psp\\chexa --startup %%*\r\nif errorlevel 1 pause\r\n' > "$DIST/run.bat"
-printf 'Carnage Heart EXA PC port (Windows build)\r\n\r\nrun.bat starts the game from C:\\psp\\chexa (the folder holding PSP_GAME).\r\nSaves and controls.ini go to %%APPDATA%%\\chexa-pc.\r\nchexa-pc.exe --controls lists the controls, --list-gamepads the controllers SDL sees.\r\nThe game files and the decrypted EBOOT are not included.\r\n' > "$DIST/README.txt"
+printf '@echo off\r\nrem Runs the PC port. The game files are C:\\psp\\chexa unless the F1 settings menu (Folders) names another folder.\r\ncd /d "%%~dp0"\r\nchexa-pc.exe --default-disc C:\\psp\\chexa --startup %%*\r\nif errorlevel 1 pause\r\n' > "$DIST/run.bat"
+printf 'Carnage Heart EXA PC port (Windows build)\r\n\r\nrun.bat starts the game from C:\\psp\\chexa (the folder holding PSP_GAME).\r\nSaves, controls.ini and settings.ini go to %%APPDATA%%\\chexa-pc.\r\nF1 (or the Guide button on a gamepad) opens the settings menu of the port.\r\nchexa-pc.exe --controls lists the controls, --list-gamepads the controllers SDL sees.\r\nThe game files and the decrypted EBOOT are not included.\r\n' > "$DIST/README.txt"
 (cd "$DIST" && ls -l)
 echo "== done: $DIST"

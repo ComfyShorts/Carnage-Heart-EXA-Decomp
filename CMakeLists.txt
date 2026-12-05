@@ -25,11 +25,19 @@ endif()
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/.deps/sdl3-m32")
 find_package(SDL3 3.2 REQUIRED CONFIG)
 
+# Dear ImGui for the F1 settings overlay (downloaded into .deps/ on first configure).
+include(cmake/imgui.cmake)
+if(CHEXA_HAVE_OVERLAY)
+  set(OVERLAY_SOURCES "${CMAKE_SOURCE_DIR}/src/overlay/overlay.cpp")
+else()
+  set(OVERLAY_SOURCES "${CMAKE_SOURCE_DIR}/src/overlay/overlay_none.c")
+endif()
+
 file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c")
 file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/platform/*.c")
 
 function(chexa_target_setup target)
-  target_include_directories(${target} PRIVATE src/platform src/game)
+  target_include_directories(${target} PRIVATE src/platform src/game src/overlay)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_compile_definitions(${target} PRIVATE PCPORT_M32=1)
@@ -44,8 +52,12 @@ function(chexa_target_setup target)
 endfunction()
 
 # PSP shim + decompiled game code, shared by the game and the tests.
-add_library(chexa_core STATIC ${PLATFORM_SOURCES} ${GAME_SOURCES})
+add_library(chexa_core STATIC ${PLATFORM_SOURCES} ${GAME_SOURCES} ${OVERLAY_SOURCES})
 chexa_target_setup(chexa_core)
+if(CHEXA_HAVE_OVERLAY)
+  target_link_libraries(chexa_core PUBLIC chexa_imgui)
+  target_compile_definitions(chexa_core PRIVATE CHEXA_HAVE_OVERLAY=1)
+endif()
 if(TARGET SDL3::SDL3-static)
   target_link_libraries(chexa_core PUBLIC SDL3::SDL3-static)
 else()
@@ -73,6 +85,14 @@ endif()
 add_executable(chexa-pc src/pc/main.c)
 chexa_target_setup(chexa-pc)
 target_link_libraries(chexa-pc PRIVATE chexa_core)
+
+add_executable(chexa-settings-test tests/settings_test.c)
+chexa_target_setup(chexa-settings-test)
+target_link_libraries(chexa-settings-test PRIVATE chexa_core)
+
+add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
+chexa_target_setup(chexa-overlay-input-test)
+target_link_libraries(chexa-overlay-input-test PRIVATE chexa_core)
 
 add_executable(chexa-pgchip-test tests/pgchip_test.c)
 chexa_target_setup(chexa-pgchip-test)
@@ -216,10 +236,21 @@ add_test(NAME menu_title COMMAND chexa-menu-title-test -v)
 add_test(NAME key_guide COMMAND chexa-key-guide-test -v)
 add_test(NAME card_stack COMMAND chexa-card-stack-test -v)
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
+add_test(NAME settings_file COMMAND chexa-settings-test)
 # --list-gamepads with one virtual pad: listed as a gamepad, east bound to circle.
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
 set_tests_properties(list_gamepads PROPERTIES ENVIRONMENT "CHEXA_TEST_VIRTUAL_PAD=1;CHEXA_CONTROLS=${CMAKE_CURRENT_BINARY_DIR}/no-controls.ini"
                      PASS_REGULAR_EXPRESSION "chexa test pad.*east[^\n]*= circle")
+# The F1 settings overlay opens on a page and is drawn into the window (no game files).
+if(CHEXA_HAVE_OVERLAY)
+  add_test(NAME settings_overlay COMMAND chexa-pc --settings-menu graphics --frames 3
+           --window-shot 0 ${CMAKE_CURRENT_BINARY_DIR}/settings-overlay.png)
+  set_tests_properties(settings_overlay PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                       PASS_REGULAR_EXPRESSION "settings menu opened.*window \\(frame 0\\) saved")
+endif()
+add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
+set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
+                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
 # --mission past the 49 mission records is refused before anything is loaded.
 add_test(NAME mission_range COMMAND chexa-pc --mission 49)
 set_tests_properties(mission_range PROPERTIES PASS_REGULAR_EXPRESSION "--mission: .49. is not a mission number \\(0 to 48\\)")
@@ -303,9 +334,17 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-settings-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test
           chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")
   endforeach()
+endif()
+
+# No test reads the developer's own settings.ini (it could turn on --unlock-all and the
+# like): point every test at a file that doesn't exist.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+if(_all_tests)
+  set_property(TEST ${_all_tests} APPEND PROPERTY ENVIRONMENT
+               "CHEXA_SETTINGS=${CMAKE_CURRENT_BINARY_DIR}/no-such-settings.ini")
 endif()

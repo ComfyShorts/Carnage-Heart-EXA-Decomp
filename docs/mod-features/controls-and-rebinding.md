@@ -29,7 +29,10 @@ to quit). The full reference is `docs/controls.md`; this page is the short versi
 - Keyboard and gamepad work at the same time. Gamepads can be plugged in and out while
   the game runs.
 - **Escape quits at once, without saving or asking.** This is the port's, not the
-  game's.
+  game's. While the F1 settings menu is open, Escape only closes the menu
+  ([settings-overlay.md](settings-overlay.md)).
+- **F1** (or the gamepad's Guide / Home button) opens the port's settings menu, and
+  **F11** switches fullscreen. While the menu is open the game sees no buttons.
 
 ## Changing the buttons
 
