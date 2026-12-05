@@ -10,6 +10,8 @@ void soft_open(int card);
 /* 1 while open, 0 once it has written the program back into the card and closed. */
 int soft_update(float dt);
 void soft_draw(void);
+/* What is drawn after the title band (the chip list). */
+void soft_draw_over(void);
 const char *soft_help(void);
 /* The titles Software Setup has pushed for where it is now (menu_title.h), oldest
  * first; they go on top of OKE Configuration's. */

@@ -28,6 +28,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
 #include "oke_card.h"
 #include "oke_param.h"
 #include "osk.h"
@@ -448,7 +449,7 @@ static void follow_cursor(float dt)
 static const float k_zoom[SOFT_ZOOM_FIT] = {1.0f, 0.75f, 0.5f, 1.0f / 3.0f};
 static int g_zoom; /* outside g: kept while the game runs (soft_open clears g) */
 
-/* Where Fit puts the grid: under the title band, over the help line (ui.c's HELP_Y),
+/* Where Fit puts the grid: under the title band, over the help line (UI_HELP_Y),
  * left of the status box and the mini-map at the top right. */
 #define FIT_TOP 24
 #define FIT_BOTTOM 226
@@ -1672,6 +1673,51 @@ static void draw_glyph(int layout, int index, float x, float y, uint32_t color)
     draw_sprite(soft_pic(PIC_ICON), s, x + 1 + gx, y + 1 + gy, color);
 }
 
+/* A face table's s32 word (FUN_08a0d2b0 splits it): the low half is the glyph, byte 2
+ * the sprite's flip bits (1 mirrors left-right: Rotate left's arrow), byte 3 its
+ * corner (a quarter turn: Move's sideways arrows), passed on to the sprite
+ * (FUN_08a0c9f8 -> FUN_08b76808). The sprite keeps the glyph's own width and height. */
+static void draw_glyph_word(int layout, int32_t word, float x, float y, uint32_t color)
+{
+    if (word < 0)
+        return;
+    Sprite s = glyph(word & 0xFFFF);
+    Picture *pic = soft_pic(PIC_ICON);
+    if (!pic || s.w <= 0 || s.h <= 0)
+        return;
+    int gx, gy;
+    glyph_pos(layout, s, &gx, &gy);
+    picture_draw_ex(pic, sx(x + 1 + gx), sy(y + 1 + gy), 0, sl(s.w), sl(s.h), s.u, s.v, s.w, s.h, BLEND_ALPHA,
+                    color, 0, 0, word >> 16 & 0xFF, word >> 24 & 0xFF);
+}
+
+/* IntegerCentring (FUN_08a0d43c) and IntegerDraw (FUN_08a0d2d8): the value's digits
+ * (glyphs 0xAC + digit, a minus 0xF8 before a negative one) centred in `slots`
+ * digit widths from x; returns where the digits end. */
+static float draw_number(int value, int slots, float x, float y, uint32_t color)
+{
+    int n = 1;
+    for (int v = value / 10; v; v /= 10)
+        n++;
+    int dw = glyph(0xAC).w;
+    float px = x + (float)((slots - n) * dw / 2);
+    float end = px + (float)(n * dw);
+    if (value < 0) {
+        Sprite m = glyph(0xF8);
+        draw_sprite(soft_pic(PIC_ICON), m, px - m.w, y, color);
+        value = -value;
+    }
+    int div = 1;
+    for (int i = 1; i < n; i++)
+        div *= 10;
+    for (; div; div /= 10) {
+        Sprite d = glyph(0xAC + value / div % 10);
+        draw_sprite(soft_pic(PIC_ICON), d, px, y, color);
+        px += d.w;
+    }
+    return end;
+}
+
 /* FUN_08a0d94c: glyph text by the ASCII table, centred on a row. */
 static void draw_glyph_text(const char *s, float x, float y, uint32_t color)
 {
@@ -1761,24 +1807,75 @@ static int face_glyph(const PgChipCommand *c, int *layout)
     return g < 0 ? -1 : (int)(g & 0xFFFF);
 }
 
+/* The whole table word (the glyph and its flip / turn bytes), or the fixed glyph. */
+static int32_t face_word(const PgChipCommand *c, int *layout)
+{
+    const Face *f = &k_face[pgchip_type(c)];
+    if (f->glyph >= 0) {
+        *layout = f->layout;
+        return face_glyph(c, layout);
+    }
+    *layout = f->layout;
+    int v = c->b[f->byte];
+    if (f->shift >= 0)
+        v = (v >> f->shift) & 0xF;
+    return (int32_t)rd32(f->table + 4u * (uint32_t)v);
+}
+
 int soft_face_glyph(const PgChipCommand *c)
 {
     int layout;
     return pgchip_valid_type(pgchip_type(c)) ? face_glyph(c, &layout) : -1;
 }
 
-/* Rotate / Turn (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, glyph 0xE0
- * (the infinity mark) when the chip's u16 at +4 is 0, centred, at the row
- * FUN_08a0c844 gives: (0x1F - glyph 0xAC's height) / 3 + 0x1F. A nonzero value is
- * drawn as a number (FUN_08a0daf8 / FUN_08a0dbec), which isn't ported. */
+/* Move / Rotate (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, at the row
+ * FUN_08a0c844 gives ((0x1F - glyph 0xAC's height) / 3 + 0x1F), the s16 at +4: 0 is the
+ * infinity mark (glyph 0xE0) centred; else the number in 3 digit places
+ * (FUN_08a0d43c) and its unit one pixel after it: Move's (glyph 0xD0, FUN_08a0daf8)
+ * from x + 0x1F - 2 x glyph 0xC4's width, Rotate's degree mark (glyph 0x104,
+ * FUN_08a0dbec) from x + 0x1F - 1.5 x that width. */
 static void rotate_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
 {
     int t = pgchip_type(c);
-    if ((t != 0x1E && t != 0x1F) || (c->b[4] | c->b[5]) != 0)
+    if (t != 0x1E && t != 0x1F)
         return;
-    Sprite s = glyph(0xE0);
+    int16_t v = (int16_t)(c->b[4] | c->b[5] << 8);
     int row = (0x1F - glyph(0xAC).h) / 3 + 0x1F;
-    draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
+    if (v == 0) {
+        Sprite s = glyph(0xE0);
+        draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
+        return;
+    }
+    int cw = glyph(0xC4).w;
+    float nx = x + 1 + 0x1F + (t == 0x1E ? -2 * cw : -cw - cw / 2);
+    float end = draw_number(v, 3, nx, y + 1 + row, color);
+    draw_sprite(soft_pic(PIC_ICON), glyph(t == 0x1E ? 0xD0 : 0x104), end + 1, y + 1 + row, color);
+}
+
+/* Halt (FUN_08a10760): glyph 1 (STOP over "/30") in placement 0, then byte 2 (the
+ * time in 1/30 s) right-aligned in 3 digit places from x + 0xF (IntegerRightDraw
+ * FUN_08a0d524), and the "s" (glyph 0x16A) after the picture's right edge, both on
+ * row 0x20. */
+static void halt_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x02)
+        return;
+    int v = c->b[2], n = 1;
+    for (int d = v / 10; d; d /= 10)
+        n++;
+    int dw = glyph(0xAC).w, w1 = glyph(1).w;
+    draw_number(v, n, x + 1 + 0xF + (3 - n) * dw, y + 1 + 0x20, color);
+    draw_sprite(soft_pic(PIC_ICON), glyph(0x16A), x + 1 + w1 + (0x3E - w1) / 2 + 2, y + 1 + 0x20, color);
+}
+
+/* Wait (FUN_08a10820): STOP (glyph 2, placement 4) and, in placement 9, the time's
+ * picture from the table at 0x08c1eed8 by byte 2 ("14/30s" and the like). */
+#define T_WAIT_TIME ADDR(0x08C1EED8u)
+static void wait_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x03 || c->b[2] >= 8)
+        return;
+    draw_glyph_word(9, (int32_t)rd32(T_WAIT_TIME + 4u * c->b[2]), x, y, color);
 }
 
 /* The counter chips (FUN_08a0f660): the counter's name across the upper half. */
@@ -1843,9 +1940,14 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
     uint32_t color = faded ? 0x80FFFFFF : 0xFFFFFFFF;
     if (counter_face(c, x, y, color) || pad_face(c, x, y, color))
         return;
-    int layout, gi = face_glyph(c, &layout);
-    draw_glyph(layout, gi, x, y, color);
+    int layout;
+    int32_t word = face_word(c, &layout);
+    if (word >= 0 && (word & 0xFFFF) == 0 && !layout && pgchip_type(c) != 1)
+        word = -1; /* face_glyph's rule: glyph 0 in placement 0 is only NOP's */
+    draw_glyph_word(layout, word, x, y, color);
     rotate_face_extra(c, x, y, color);
+    wait_face_extra(c, x, y, color);
+    halt_face_extra(c, x, y, color);
 }
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the
@@ -1873,6 +1975,55 @@ static void draw_arrow(const PgChipCommand *c, int dir, bool branch, float x, fl
     draw_sprite(arrow_pic(), s, x + dx, y + dy, 0xFFFFFFFF);
 }
 
+/* CAreaWnd's floor (FUN_08a2c7d4): sd_soct0-3 (CSoftPicture 0x15-0x18) tiled on the
+ * cells' 0x50 pitch: soct0 (0x40 x 0x40) on every cell from -1 to the width, soct1
+ * (0x10 wide) in the column gaps, soct2 (0x10 high) in the row gaps, soct3 where the
+ * gaps cross; the gaps start at the window + 0x1D. Clipped to the window. */
+static void draw_floor(int program, int ox, int oy, int w, int n)
+{
+    int x0 = ox + 0x1D, y0 = oy + 0x1D;
+    sceGuScissor(SDL_max(sx(ox), 0), SDL_max(sy(oy), 0), SDL_min(sx(ox) + sl(w), 480) - SDL_max(sx(ox), 0),
+                 SDL_min(sy(oy) + sl(w), 272) - SDL_max(sy(oy), 0));
+    for (int j = -1; j <= n; j++)
+        for (int k = -1; k <= n; k++) {
+            int cx = x0 + GAP + PITCH * k, cy = y0 + GAP + PITCH * j, gx = x0 + PITCH * k, gy = y0 + PITCH * j;
+            draw_sprite(soft_pic(SD(0x15)), (Sprite){0, 0, CELL, CELL}, cx, cy, 0xFFFFFFFF);
+            if (k >= 0)
+                draw_sprite(soft_pic(SD(0x16)), (Sprite){0, 0, GAP, CELL}, gx, cy, 0xFFFFFFFF);
+            if (j >= 0)
+                draw_sprite(soft_pic(SD(0x17)), (Sprite){0, 0, CELL, GAP}, cx, gy, 0xFFFFFFFF);
+            if (j >= 0 && k >= 0)
+                draw_sprite(soft_pic(SD(0x18)), (Sprite){0, 0, GAP, GAP}, gx, gy, 0xFFFFFFFF);
+        }
+    sceGuScissor(0, 0, 480, 272);
+    (void)program;
+}
+
+/* CAreaWnd's frame (FUN_08a2cddc), drawn over the floor and chips: sd_wind1
+ * (CSoftPicture 0x21, W x H) cut 0x25 from the top and left and 0x2B from the right and
+ * bottom; the corners, then the edges' middles (W - 0x50 wide, H - 0x50 high) repeated
+ * from the corner on while they start before the far corner. */
+static void draw_frame(int ox, int oy, int w, int h)
+{
+    Picture *p = soft_pic(SD(0x21));
+    if (!p)
+        return;
+    int W = picture_width(p), H = picture_height(p), ew = W - 0x50, eh = H - 0x50;
+    int rx = ox + w - 0x2B, by = oy + h - 0x2B;
+    draw_sprite(p, (Sprite){0, 0, 0x25, 0x25}, ox, oy, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){W - 0x2B, 0, 0x2B, 0x25}, rx, oy, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){0, H - 0x2B, 0x25, 0x2B}, ox, by, 0xFFFFFFFF);
+    draw_sprite(p, (Sprite){W - 0x2B, H - 0x2B, 0x2B, 0x2B}, rx, by, 0xFFFFFFFF);
+    for (int x = ox + 0x25; ew > 0 && x < rx; x += ew) {
+        draw_sprite(p, (Sprite){0x25, 0, ew, 0x25}, x, oy, 0xFFFFFFFF);
+        draw_sprite(p, (Sprite){0x25, H - 0x2B, ew, 0x2B}, x, by, 0xFFFFFFFF);
+    }
+    for (int y = oy + 0x25; eh > 0 && y < by; y += eh) {
+        draw_sprite(p, (Sprite){0, 0x25, 0x25, eh}, ox, y, 0xFFFFFFFF);
+        draw_sprite(p, (Sprite){W - 0x2B, 0x25, 0x2B, eh}, rx, y, 0xFFFFFFFF);
+    }
+}
+
 static void draw_area(int program)
 {
     PgChipArea a = pgchip_area(&g.sw, program);
@@ -1881,17 +2032,15 @@ static void draw_area(int program)
     int ox, oy;
     area_px_origin(program, &ox, &oy);
     int w = area_px(program);
-    /* the area's panel (a plain one; CAreaWnd's own frame isn't ported) */
-    ui_fill(sx(ox + 8), sy(oy + 8), sl(w - 16), sl(w - 16), 0x50303030);
+    draw_floor(program, ox, oy, w, a.width);
+    /* the chips (FUN_08a2b3d8: only cells holding a chip, FUN_089fcdf8; an empty cell
+     * shows the floor) */
     for (int y = 0; y < a.width; y++)
         for (int x = 0; x < a.width; x++) {
             int px, py;
             cell_px(program, x, y, &px, &py);
             const PgChipCommand *c = pgchip_at(&a, x, y);
-            if (!pgchip_valid_type(pgchip_type(c))) {
-                ui_fill(sx(px + 4), sy(py + 4), sl(CELL - 8), sl(CELL - 8), 0x28000000);
-                draw_sprite(soft_pic(PIC_CHIP), tile_rec(T_TILE_BLANK), px, py, 0xFFFFFFFF);
-            } else
+            if (pgchip_valid_type(pgchip_type(c)))
                 draw_tile(c, px, py);
         }
     /* the arrows over the chips */
@@ -1906,6 +2055,7 @@ static void draw_area(int program)
             draw_arrow(c, pgchip_exit_dir(c), false, px, py, faded);
             draw_arrow(c, pgchip_branch_dir(c), true, px, py, faded);
         }
+    draw_frame(ox, oy, w, w);
     /* START over the start column (sd_start, CSoftPicture 0x15) */
     int px, py;
     cell_px(program, *a.start, 0, &px, &py);
@@ -2087,25 +2237,35 @@ static void draw_status(void)
 
 /* CPgChipSelectWnd: the page's title (CDesignString 0xCF + page), its chips 9 to a
  * row, the cursor and the chip's name. */
+/* CPgChipSelectWnd's draw (FUN_08a1736c), made by FUN_08a16bc8 from FUN_08a7f0d0's
+ * call at (0x28, 0x16), 6 x 0x40 + 0x13 by 0xB6, a five-piece window of
+ * CDesignPicture 0xCF-0xD3:
+ *   - the tabs (FUN_08a14e28): page i's picture (+0xB8 + 4 i: sd_tag3a "Process",
+ *     tag1a, tag0a, tag2a, tag4a "All Sorts") whole at (x + 4 + 0x48 i, y - its
+ *     height), the others from the last back at half brightness, the current one
+ *     last at full;
+ *   - the page, clipped to (x + 8, y + 6, w - 0x11, h - 0xD), its chips from (9, 7);
+ *   - the name window (+0xE0, FUN_08a16870: 0xD8 x 0x14 at (0, h), CDesignPicture
+ *     0xCF-0xD3) with the chip's name at (+9, middle) in colour 8 (FUN_08a16a74);
+ *   - the scroll bar (+0xE4: CCtrlScrollBarList, part 0x42, at (w - 2, 0), h + 1 tall).
+ * The game scrolls the page by pixels (FUN_08a14d24); the port by rows. */
+static const int k_tab_pic[CHIP_PAGES] = {0x1E, 0x1C, 0x1B, 0x1D, 0x1F};
 static void draw_list(void)
 {
-    const int x = (480 - LIST_W) / 2, y = 0x16, w = LIST_W, h = LIST_H;
-    /* the page tabs: sd_tag0a-4a (CSoftPicture 0x17-0x1B) along the window's top, the
-     * current one in front; the window behind them is CDesignPicture 0xCF-0xD3, which
-     * isn't drawn */
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, h, 8, 1.0f);
-    for (int k = 0; k < CHIP_PAGES; k++) {
-        int p = (g.page + 1 + k) % CHIP_PAGES; /* the current page last, on top */
-        Picture *tab = soft_pic(0x17 + p);
-        if (!tab)
+    const int x = 0x28, y = 0x16, w = LIST_W, h = LIST_H;
+    ui_five_piece(0xCF, x, y, w, h);
+    for (int k = CHIP_PAGES - 1; k >= -1; k--) {
+        int p = k < 0 ? g.page : k;
+        if (k >= 0 && p == g.page)
             continue;
-        picture_draw_ex(tab, x + 6 + p * 78, y + 4, 0, 80, 16, 0, 0, picture_width(tab), picture_height(tab),
-                        BLEND_ALPHA, p == g.page ? 0xFFFFFFFF : 0xFF909090, 0, 0, 0, 0);
+        Picture *tab = soft_pic(SD(k_tab_pic[p]));
+        if (tab)
+            picture_draw(tab, x + 4 + 0x48 * p, y - picture_height(tab), 0, BLEND_ALPHA,
+                         p == g.page ? 0xFFFFFFFF : 0xFF808080, 0, 0);
     }
-    /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped to
-     * the list's view */
-    const int vx = x + 0x13 / 2, vy = y + 22;
-    sceGuScissor(vx, vy, LIST_COLS * LIST_CELL, h - 26);
+    /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped */
+    const int vx = x + 9, vy = y + 7;
+    sceGuScissor(x + 8, y + 6, w - 0x11, h - 0xD);
     sceGuEnable(GU_SCISSOR_TEST);
     g_px = true;
     int cur_x = -1, cur_y = -1;
@@ -2123,17 +2283,16 @@ static void draw_list(void)
     g_px = false;
     if (cur_x >= 0)
         draw_cursor_box(cur_x - 1, cur_y - 1, LIST_CELL + 1, LIST_CELL + 1);
+    sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
-    /* the scroll mark: more rows below or above */
-    int rows = (g.list_count + LIST_COLS - 1) / LIST_COLS;
-    if (rows > LIST_SHOWN) {
-        int bar_h = (h - 30) * LIST_SHOWN / rows;
-        int bar_y = vy + (h - 30 - bar_h) * g.list_top / SDL_max(1, rows - LIST_SHOWN);
-        ui_fill(x + w - 8, bar_y, 3, bar_h, 0xA0505050);
+    /* the name window */
+    ui_five_piece(0xCF, x, y + h, 0xD8, 0x14);
+    if (g.list_count) {
+        TextStyle st = text_style(0, 6, 12, 12, 0, 0, ui_game_color(8, 0xFF), 0);
+        ui_text(chip_name(g.list[g.list_cursor]), &st, x + 9, y + h + (0x14 - 12) / 2, 1.0f);
     }
-    /* the chip's name under the window (CPgChipSelectWnd +0xE4, placed at w - 2, h + 1) */
-    if (g.list_count)
-        ui_text(chip_name(g.list[g.list_cursor]), style(12, 0xFF303030), x + 12, y + h + 1, 1.0f);
+    int rows = (g.list_count + LIST_COLS - 1) / LIST_COLS;
+    ui_scroll_bar(x + w - 2, y, h + 1, rows, LIST_SHOWN, g.list_top);
 }
 
 static void draw_range_menu(void)
@@ -2191,26 +2350,108 @@ static void draw_macros(void)
     draw_cursor_box(x + 6, y + 5 + g.macro_cursor * 14, 158, 14);
 }
 
+/* Windows the game puts in front of the title band: the chip list's tabs stand on top
+ * of it in PPSSPP (the owner's screenshot). */
+void soft_draw_over(void)
+{
+    if (g.mode == M_SELECT)
+        draw_list();
+}
+
 const char *soft_zoom_label(int level)
 {
     static const char *const k_label[SOFT_ZOOM_LEVELS] = {"100%", "75%", "50%", "33%", "Fit"};
     return level >= 0 && level < SOFT_ZOOM_LEVELS ? k_label[level] : "?";
 }
 
+/* The button guide over the help line (CKeyGuideWnd at +0x48, text from
+ * UpdateKeyGuide FUN_08a94ae4: a CSoftString per mode, picture type 0 cm_btn_p from
+ * parts/soft/; style (0, 6, 12, 12)). It sits on the help window, its height above it
+ * (0xCE), at x 2, or right-aligned at 0x1DE - width in the chip list (mode 0x12).
+ * Only the modes the port has are listed; the paste modes' flip / turn guides
+ * (0x198-0x19D) are left out because the port can't flip or turn a block yet. */
+static int key_guide_string(void)
+{
+    switch (g.mode) {
+    case M_EDIT: { /* mode 3 */
+        const PgChipCommand *c = cursor_chip();
+        if (!c)
+            return 0x192;
+        int type = pgchip_type(c);
+        if (!pgchip_valid_type(type))
+            return 0x193; /* an empty cell: Select Individually, Pull */
+        if (type == PGCHIP_RETURN)
+            return 0x194;
+        return pgchip_kind(type) == 1 ? 0x196 : 0x195; /* FUN_089fd528: judges turn the branch too */
+    }
+    case M_SELECT:
+        return 0x19E;
+    case M_PICK: { /* mode 6: FUN_08a1b368, the chip under the cursor is picked */
+        int x, y, p = cursor_area(&x, &y);
+        return p >= 0 && p == g.pick_program && g.picked[p][y * area_w(p) + x] ? 0x1A2 : 0x1A1;
+    }
+    case M_START: /* mode 0xF: only with a sub-program */
+        return area_w(1) > 0 || area_w(2) > 0 ? 0x197 : -1;
+    case M_CONNECT: /* mode 0x1A */
+        return g.branch_step ? 0x1B7 : 0x1B6;
+    default:
+        return -1;
+    }
+}
+
+static void draw_key_guide(void)
+{
+    static Picture *sheet;
+    static bool tried;
+    int id = key_guide_string();
+    const char *text = id >= 0 ? sstr(id) : NULL;
+    if (!text || !*text)
+        return;
+    if (!tried) {
+        tried = true;
+        const char *name = ptr_string(T_SOFT_PICTURE - 0x10, 0); /* 0x08c8aac8: "cm_btn_p" */
+        char path[64];
+        snprintf(path, sizeof path, "parts/soft/%s.gim", name && *name ? name : "cm_btn_p");
+        sheet = picture_load(path);
+    }
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    int x = g.mode == M_SELECT ? 0x1DE - key_guide_width(text, &st) : 2;
+    key_guide_draw(text, sheet, &st, x, 0xCE, 1.0f);
+}
+
+/* CPgChipRefWnd (Create FUN_08a13b08, draw FUN_08a13dc4): a CStripeWnd (parts
+ * 0xCF-0xD3) the chip's size + (0x12, 10), on the help window's top at x 0; sd_wind6
+ * nine-sliced (8) at (10, 4), the chip's size + 2; the chip as it is being edited at
+ * (12, 6). */
+static void draw_param_ref(void)
+{
+    const int x = 0, y = param_reference_y();
+    ui_five_piece(0xCF, x, y, CELL + 0x12, CELL + 10);
+    nine_slice(soft_pic(SD(0x24)), x + 10, y + 4, CELL + 2, CELL + 2, 8, 0xFFFFFFFF, BLEND_ALPHA);
+    PgChipCommand c = *param_chip();
+    c.b[0] |= 0x80;
+    g_px = true;
+    draw_tile(&c, (float)(x + 12), (float)(y + 6));
+    g_px = false;
+}
+
 void soft_draw(void)
 {
     g_scale = zoom();
     draw_areas();
-    if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS)
+    /* the status window isn't up in the parameter sub-menu (PPSSPP shot) */
+    if (g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_PARAM)
         draw_status();
+    draw_key_guide();
     switch (g.mode) {
     case M_MENU:
         ui_menu_draw(&g.menu);
         break;
-    case M_SELECT:
-        draw_list();
+    case M_SELECT: /* soft_draw_over: over the title band */
         break;
     case M_PARAM:
+        if (param_reference_shown())
+            draw_param_ref();
         param_draw();
         break;
     case M_RANGE_MENU:

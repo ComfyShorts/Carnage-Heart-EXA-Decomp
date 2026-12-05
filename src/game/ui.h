@@ -93,6 +93,17 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr);
 int ui_text(const char *s, const TextStyle *st, int x, int y, float alpha);
 int ui_text_width(const char *s, const TextStyle *st);
 
+/* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0, read from the
+ * EBOOT) with `alpha`, as ABGR. */
+uint32_t ui_game_color(int index, int alpha);
+/* A window of five CDesignPicture parts from `first` (0xCA, 0xCF or 0xD4): top edge,
+ * stripes, bottom edge (FUN_08ab2d60's pictures). */
+void ui_five_piece(int first, int x, int y, int w, int h);
+/* The game's list scroll bar (part 0x42) at (x, y), h tall; count / shown / top in
+ * rows or pixels. */
+int ui_scroll_bar_width(void);
+void ui_scroll_bar(int x, int y, int h, int count, int shown, int top);
+
 /* The cursor's breathing highlight (FUN_0888f870, simplified): 0.3 .. 1. */
 float ui_pulse(float t);
 
@@ -139,6 +150,8 @@ void ui_menu_draw(const UiMenu *m);
 int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */
+
+#define UI_HELP_Y 226 /* the panel's top: the port's place (see ui.c) */
 
 void ui_help_draw(const char *text);
 

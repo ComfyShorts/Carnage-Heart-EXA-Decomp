@@ -24,7 +24,11 @@ bool param_has(int type);
 void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const OkeDataBase *card);
 ParamResult param_update(float dt);
 const PgChipCommand *param_chip(void);
+/* param_draw draws the menu and CPgChipInfoWnd; oke_soft.c draws CPgChipRefWnd (the
+ * chip) at (0, param_reference_y()) when param_reference_shown(). */
 void param_draw(void);
+bool param_reference_shown(void);
+int param_reference_y(void);
 /* The help line, or NULL for the chip's own. */
 const char *param_help(void);
 

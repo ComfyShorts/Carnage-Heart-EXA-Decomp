@@ -2,6 +2,229 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Placed-chip menu (parameter sub-menu) laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** circle on a placed chip now shows the game's layout: the
+  sub-menus as the game's button column under the title band; the chip itself in a
+  small striped window at the bottom left, on top of the help line; and a wide striped
+  panel to its right listing the chip's settings ("Assign Button 4", "Button Status
+  Press Any Once"), numbers in the game's digit pictures with their unit, text in the
+  game's blue, and a faint white bar under the row the cursor is on. The status box
+  (cell and chip name) is hidden here, as in PPSSPP. The help window's top is now
+  `UI_HELP_Y` in `ui.h`.
+- **Why:** the owner's PPSSPP "Button Assignment" screenshot.
+- **Real or guess or not tested:**
+  - Real: `SetupSubMenu` `FUN_08a8ddbc`, `CPgChipRefWnd` `FUN_08a13b08` /
+    `FUN_08a13dc4`, `CPgChipInfoWnd` `FUN_08a06084`, its rows `FUN_08a063f0` /
+    `FUN_08a03c24` / `FUN_08a04828` / `FUN_08a041d8`, values `FUN_08a09a30`,
+    numbers `FUN_08a05150` / `FUN_08a052ac` / `FUN_08a0521c`, highlight `FUN_08a05a4c`.
+  - Checked: cloud shots of Action Assessment, Lock-On (two columns) and Halt (digits
+    with the "/30s" unit) against the PPSSPP shot's layout.
+  - Guess: the help window's top (226) is still the port's, and the windows sit on it.
+  - Not tested: real Windows; the Button Input chip itself (the test save has none).
+- **How to test:** OKE Configuration > Software > Edit Chips, Circle on a placed chip.
+- **Docs updated:** `docs/screens.md` (Parameter sub-menu row).
+- **Known gaps:** the range / direction pictures in the panel's left column are text;
+  the list and dial windows that open from the menu keep the port's places.
+
+## 2026-12-05: Chip list (picker) laid out as the game's; striped windows' exact layout
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip list that opens from Edit Chips now has the game's striped
+  window at the game's place, the five page tabs above it in the game's order and look
+  (Process, Conditional Branch, Action Order, Direction Order, All Sorts; the current
+  one bright, drawn over the title band), the chip name in its own small window under
+  the list, and the game's scroll bar. The port used to label the pages with the wrong
+  tab pictures (page 0 showed "Action Order"). The striped windows everywhere
+  (`CStripeWnd`) are now drawn exactly as the game does (edges kept at 16 px, the
+  light stripe before the bottom edge); the shared drawing moved to `ui.c`.
+- **Why:** the owner's PPSSPP chip list screenshot.
+- **Real or guess or not tested:**
+  - Real: `FUN_08a16bc8` (sizes and place), `FUN_08a1736c` (draw and clip),
+    `FUN_08a14e28` (tabs), `FUN_08a16870` / `FUN_08a16a74` (name window),
+    `FUN_08ab2d60` / `FUN_08ab317c` / `FUN_08ab31cc` (striped window).
+  - Checked: cloud shots against the owner's PPSSPP shot (place, tabs, name bar, scroll
+    bar), and the Hardware screen's windows still match.
+  - Guess: the scroll bar's thumb counts rows (the game counts pixels).
+  - Not tested: real Windows.
+- **How to test:** Edit Chips, Circle on an empty cell: the list opens with the tabs
+  on top; L / R move the bright tab; the chip's name shows in the small bar below.
+- **Docs updated:** `docs/screens.md` (the chip list row).
+- **Known gaps:** the cursor is still the port's; the window looks a little see-through
+  over the grid (not compared, PPSSPP's list was full there).
+
+## 2026-12-05: Chip faces: numbers, mirrored arrows, Halt and Wait labels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Rotate and Move chips show their amount ("30°", "120m") instead of
+  nothing; Rotate left's arrow is mirrored as in the game; Halt shows its time
+  ("STOP 14/30s"); Wait shows its condition (ALL, MOVE, ...). Every face glyph now uses
+  its table's flip and turn bytes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot ("30°", "STOP 14/30s", a
+  left-turning Rotate arrow).
+- **Real or guess or not tested:**
+  - Real: `FUN_08a0d2b0` (glyph word split), `FUN_08a10a4c` / `FUN_08a10938` (numbers),
+    `FUN_08a0d43c` / `FUN_08a0d2d8` / `FUN_08a0d524` (number drawing), `FUN_08a10760`
+    (Halt), `FUN_08a10820` (Wait).
+  - Guess: byte 3 is the sprite's corner (quarter turn) as `picture_draw_ex` takes it;
+    read from the call chain, not checked on a sideways Move in PPSSPP.
+  - Checked: `chexa-chip-face-test` renders them (new checks for each); the sheet
+    matches the owner's PPSSPP shot for Rotate left 30° and STOP 14/30s.
+  - Not tested: real Windows.
+- **How to test:** Edit Chips on a program with Rotate, Move and Halt chips: the
+  numbers show under the arrows and under STOP.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the other types' small numbers and marks (Assess Analog's stick and
+  others) still aren't drawn. Your port shot showed "ANY" where PPSSPP shows "ANY F":
+  the port draws the label the chip holds, and the two programs differ elsewhere
+  too (a Return where PPSSPP has a chip), so the saves likely differ; not a code bug
+  as far as I can tell.
+
+## 2026-12-05: Edit Chips grid frame and floor
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip grid now has the game's rounded metal frame (with the notches
+  along the top) and its patterned floor. Empty cells show the floor instead of grey boxes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: `CAreaWnd`'s floor (`FUN_08a2c7d4`, pictures `sd_soct0`-`3`, sizes 0x40 / 0x10
+    from `FUN_08a0bd64`..`7c`) and frame (`FUN_08a2cddc`, `sd_wind1`), and that empty
+    cells draw no tile (`FUN_08a2b3d8`).
+  - Guess: the floor is clipped to the area's window (PPSSPP shows no floor outside it).
+  - Checked: cloud shot against the owner's PPSSPP shot (frame place and look match).
+  - Not tested: real Windows; the zoomed-out levels (the port's zoom) were not looked at
+    closely.
+- **How to test:** Software Setup > Edit Chips: a rounded frame round the grid, START in
+  a notch at the top, empty cells patterned rather than grey.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the floor pictures are partly see-through, so the menu background's
+  thin light lines show through in places; whether PPSSPP shows the same isn't checked.
+
+## 2026-12-05: Edit Chips button guide
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Edit Chips now shows the game's button guide above the help line
+  ("Select Individually / Drag / Rotate Destination", with "Rotate Branch" on judge
+  chips and "Pull" on empty cells). The chip list, chip picking, Move Start Location and
+  the exit step show theirs too.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: which text per mode and per cell (`FUN_08a94ae4`), the picture
+    (`parts/soft/cm_btn_p.gim`, `FUN_08a9d03c` type 0), place (x 2, or 0x1DE - width in
+    the chip list; on top of the help window).
+  - Checked: cloud shot of Edit Chips against the owner's PPSSPP shot: same place, same
+    text for a chip; judge chip shows L Rotate Branch as the code says.
+  - Not tested: real Windows. Square (Drag / Pull) itself still isn't ported.
+- **How to test:** Software Setup > Edit Chips: the guide sits just above the help text
+  and changes between empty cells, chips and judge chips.
+- **Docs updated:** `docs/screens.md` (Edit Chips row).
+- **Known gaps:** the paste modes' flip / turn guides are left out (the port can't flip
+  or turn a pasted block yet).
+
+## 2026-12-04: Part window: the part leans as it spins
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the spinning part in the parts screen's preview window now leans
+  sideways as it turns, as in PPSSPP. Before, the port did the game's two turns in the
+  other order, so the part always stood upright on screen.
+- **Why:** the owner's PPSSPP Weapon 1 shot shows Tungsten Shell tilted diagonally.
+- **Real or guess or not tested:**
+  - Real: the order of the turns (`FUN_088fa634`: x turn built first, y turn applied to
+    it). The order alone explains the shot: with the old order the part's axis can only
+    lean toward or away from the camera, never sideways.
+  - Checked: cloud shots of Tungsten Shell at four moments: it leans and the lean swings.
+  - Not tested: real Windows; the game's light (still not ported).
+- **How to test:** OKE Configuration > Hardware > Weapon 1: the shell in the right-hand
+  window leans and sways as it spins.
+- **Docs updated:** `docs/DESIGN.md` (the spinning part window).
+- **Known gaps:** none known.
+
+## 2026-12-04: Parts list scroll bar as the game draws it
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the parts lists' scroll bar is now the game's: a separate box right
+  of the list (picture part 0x42), a dark well and a white thumb. Before, the port drew a
+  thin bar of its own.
+- **Why:** the owner's PPSSPP Weapon 1 screenshot shows the bar as its own dark box.
+- **Real or guess or not tested:**
+  - Real: `CCtrlScrollBarListAnim` (`FUN_088b2f00`, `FUN_088b2b7c`): place, size, well
+    inset, thumb size and position.
+  - Checked: cloud run on the Body list (thumb moves as the list scrolls).
+  - Not tested: real Windows; not compared pixel by pixel with PPSSPP.
+- **How to test:** OKE Configuration > Hardware > Body, scroll down: the box right of the
+  list has a white thumb that moves down.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known.
+
+## 2026-12-04: Ammo Amount prompt when choosing a weapon
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** choosing a weapon (not "None") in a Weapon list now opens the game's
+  "Ammo Amount" prompt beside the list. Up / Down change the amount, Circle fits the
+  weapon with it, Cross goes back to the list. While it is open the weight and the
+  bottom strip ("Ammo Amount", "Weight") follow the amount. Before, the port fitted the
+  weapon at once with 100 rounds or the old amount.
+- **Why:** the owner's PPSSPP screenshot (Tungsten Shell, 110 rounds, weight 8160 where
+  the port showed 8100: 10 rounds x 6 kg).
+- **Real or guess or not tested:**
+  - Real: when it opens, start value, range and step (`FUN_088db208`, `FUN_089e306c`),
+    input (`FUN_089e2590`, `FUN_089e33dc`, `FUN_089e34b0`), layout and pictures
+    (`FUN_089e10e0`, `FUN_089e2b14`, `FUN_089e283c`, `FUN_089e2dac`, `FUN_089e1fac`), the
+    specs window's mode 1 (`FUN_088dd7fc`), fitting (`FUN_088f45c4`).
+  - Checked: cloud run: Tungsten Shell on Target Drone, two ups from 0 gave 10 (step 5,
+    capacity 990), weight and strip followed, circle fitted it with 10 rounds.
+  - Guess: the frame's border width; when the game's range is invalid (it keeps the last
+    one) the port clamps instead.
+  - Not tested: real Windows; the window's slide-in.
+- **How to test:** OKE Configuration > Hardware > Weapon 1, Circle on a weapon: the
+  prompt opens; Up / Down change it in steps of 5 (most guns) or 1; Circle fits it, and
+  the Hardware info window shows the new Ammo Amount and Weight.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known beyond the above.
+
+## 2026-12-04: Hardware screen rebuilt from the game's code
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** OKE Configuration > Hardware no longer shows the port's made-up
+  white table and the card window. It now has the game's layout: the category buttons
+  on two pages (Body .. Weapons, then Energy, Output and Options) with an arrow, turned
+  with Left / Right; the weight window at the top right; an info window under it with
+  the part the card holds in the selected category (labels, numbers and units); and the
+  button guide strip "Rotate Camera / Change Menu" at the bottom left, with the game's
+  button pictures. Menu buttons everywhere now draw unselected text in the game's grey
+  (7F7F7F) instead of dark grey.
+- **Why:** the owner's PPSSPP screenshot of the Hardware screen.
+- **Real or guess or not tested:**
+  - Real: page split and arrow (`FUN_088f9694`, `FUN_08ad7cd4`, `FUN_08ad8ad4`,
+    `FUN_08ad8cd4`); info window place, size, heights, rows and units (`FUN_089f42f8`,
+    `FUN_089f4474` read from the machine code for 0xB4 x 0x8C, `FUN_089f5ab0`,
+    `FUN_089f4850` .. `FUN_089f6050`); guide strings and switching (`FUN_088f9010`, the
+    screen's draw); guide layout and colours (`FUN_0891b438`, `FUN_0891b26c`, `FUN_08919c04`);
+    button text colour (`FUN_08897248`).
+  - Checked: cloud screenshots of Weapon 1 and Engine Output on page 2 against the
+    owner's PPSSPP shot: buttons on the same rows (28, 47, 66 ..), arrow, windows and
+    guide in place, values match (Tungsten Shell 76 P / 44 P / 40 P).
+  - Guess: when "Rotate Camera" is left out (the port shows it whenever the card is in
+    use); the page change animation is the menu's open slide.
+  - Not tested: real Windows; Body, CPU, armour and option info windows were not
+    screenshotted (same code path as the weapon one).
+- **How to test:** Battle Mode > OKE Configuration > Hardware. Up / down moves through
+  the categories; the window on the right shows the fitted part; Left or Right shows
+  Energy, Engine Output and the options and back.
+- **Docs updated:** `docs/screens.md` (Hardware row, "Button guides").
+- **Known gaps:** the info window's fade; the stripe window is still the port's
+  five-piece approximation.
+
 ## 2026-12-04: Battle Mode menu layout and help text size
 
 - **Date:** 2026-12-04

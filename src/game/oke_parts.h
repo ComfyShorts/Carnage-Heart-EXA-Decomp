@@ -141,6 +141,11 @@ int hw_item_part(const OkeDataBase *card, int item);
  *   the rest set the field. */
 void hw_equip(OkeDataBase *card, int item, int id);
 
+/* The Ammo Amount prompt's starting value (FUN_088db208): the slot's ammo when the
+ * weapon is of the same type (FUN_08855f54) as the one fitted, else what a newly
+ * fitted weapon gets (FUN_089edb24). */
+int weapon_prompt_ammo(const OkeDataBase *card, int slot, int weapon);
+
 /* CEquipmentSelectWnd FUN_088dad64: the weight state (oke_weight_state) the OKE would
  * be in with part `id` on item `item`, which colours the part's name in the list
  * (FUN_088da22c: part_state_color). For the body list of a card not yet used (a new
