@@ -724,6 +724,46 @@ test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps
 pieces", test `built_pieces`). Each step is
 committed on its own once the owner says so.
 
+## Plan: OKE Configuration's Snapshot (branch `claude/project-thread-chftjz`)
+
+**What the game's Snapshot is** (read from the export, not yet compared with PPSSPP):
+it is not a photo saved to a file. It is how the player frames the OKE card's own
+picture, the 48 x 48 icon its card window shows (help string 0x28: "Create an icon of
+your OKE. Select how you want your OKE to appear in the icon."). It is CDesignMngr
+mode 8: enter `FUN_088be640`, each frame `FUN_088bf2f8`, draw `FUN_088bcdac`.
+
+- On entry the top menu and the card window are hidden, the title band gets
+  "Snapshot", the key guide (1, 0xCE) shows CDesignString 0x8A ("Rotate / Move / Zoom
+  In / Zoom Out / Change Background / Reset") and the viewer switches to the snapshot
+  camera (`FUN_088fde78` mode 3: a body bone plus an offset, half the table's distance).
+  The camera starts from the card's own settings, COkeDataBase +0x1EA0: turn up/down,
+  turn round, zoom, move x, y, z (floats) and the background grey (0-7, default 1).
+- Each frame: the stick turns the view at half the menu's speed (0.0003 rad a frame);
+  the d-pad (held) moves the camera 0.1 a frame along the view's right / up axes
+  (`FUN_088bd2a4`); L / R (held) zoom 0.2 a frame in / out; zoom stays in -5 .. 50 and
+  each move axis in -5 .. 5. Triangle steps the background grey (0-7, wraps); Square
+  resets everything (background back to 1). Both play sound 0x11.
+- The screen draws the background grey as a 0x60 square at (0xC0, 0x58), the part of
+  the screen that becomes the icon, and the OKE over the whole screen.
+- Circle (sound 8) writes the settings into the card and goes to mode 0xC, which takes
+  the card picture again (the port's `oke_snapshot_queue`). Cross (sound 0xB) leaves
+  without saving. Either way the menu's own view comes back as it was.
+- Battle Mode only shows the item once the Shop's "Snapshot" (menu limit 0x10005) is
+  bought; that part is already ported.
+
+**Steps**
+1. `oke_view`: the snapshot camera with the card's zoom and move applied, used both for
+   the picture (fixes cards whose zoom / move aren't 0) and for a live full-screen view.
+2. `oke_menu`: mode `MODE_SNAPSHOT` with the controls above, the grey square, the key
+   guide and the title band; save on Circle and retake the picture.
+3. A test for the camera maths (move along the view's axes, clamps, reset), docs
+   (`docs/screens.md`), MODLOG, README.
+
+**Checked against PPSSPP (2026-12-05):** d-pad right moves the OKE left, the help line
+keeps the item's help, and the screen has the Snapshot window (`FUN_08a77008`: the rest
+of the screen darkened, an outline and a cross on the square). Still open: the top
+menu's own "Rotate Camera" key guide (+0x58 is shown there by the code, the port draws none).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

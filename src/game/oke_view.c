@@ -360,43 +360,181 @@ bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
     okemodel_set_emblem(g_snap_model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
     okemodel_set_polish(g_snap_model, hw_word(card, 0x250));
     put_weapons(g_snap_model, card);
-    /* FUN_08a77758 -> FUN_088fde78(viewer, 3, 0): the "snapshot" camera. It looks at a
-     * bone of the body (SNAP_TABLE +0, a short) plus an offset (+0x10/+0x14/+0x18), from
-     * half the distance at +0x20, at the overall view's angles (-0.25, 0.45) turned by
-     * the card's +0x1EA0 / +0x1EA4 (the viewer's +0x18bf4 / +0x18bf8). The viewer is
-     * still in its close-up state there, so it draws through the close-up viewport
-     * (0x14, -0x14, 0x1E0, 0x110, FUN_088fb530), not the mode's own one. The card's zoom and pan words (+0x1EA8..)
-     * are 0 on every card the port makes and aren't applied (not ported). */
+    /* FUN_08a77758 -> FUN_088fde78(viewer, 3, 0): the "snapshot" camera, framed by the
+     * card's own Snapshot settings (+0x1EA0, oke_snapcam_frame). */
     uint32_t row = SNAP_TABLE + 0x30u * (uint32_t)body;
     int bone = (int16_t)(gamedata_word(row, 0) & 0xFFFF);
     float at[3] = {0, 0, 0};
     okemodel_bone_position(g_snap_model, 0, bone, at);
-    float turn_pitch, turn_yaw;
-    memcpy(&turn_pitch, &card->color_block[0], 4);
-    memcpy(&turn_yaw, &card->color_block[1], 4);
-    if (!isfinite(turn_pitch) || !isfinite(turn_yaw))
-        turn_pitch = turn_yaw = 0.0f;
+    OkeSnapCam cam;
+    oke_snapcam_from_card(card, &cam);
     OkeViewFrame v;
-    memset(&v, 0, sizeof v);
-    for (int i = 0; i < 3; i++)
-        v.at[i] = at[i] + float_word(row + 0x10u + 4u * (uint32_t)i, 0.0f);
-    v.distance = float_word(row + 0x20u, 47.2f) * 0.5f;
-    float pitch = clampf(VIEW_PITCH + turn_pitch, VIEW_PITCH_MIN, VIEW_PITCH_MAX), yaw = VIEW_YAW + turn_yaw;
-    float cp = cosf(pitch), sp = sinf(pitch);
-    v.eye[0] = v.at[0] + v.distance * cp * sinf(yaw);
-    v.eye[1] = v.at[1] - v.distance * sp;
-    v.eye[2] = v.at[2] + v.distance * cp * cosf(yaw);
-    v.fovy_deg = VIEW_FOV * 180.0f / 3.14159265f;
-    /* only the box is kept */
-    v.x = VIEW_X;
-    v.y = VIEW_Y;
-    v.w = VIEW_W;
-    v.h = VIEW_H;
-    v.aspect = (float)VIEW_W / (float)VIEW_H;
+    oke_snapcam_frame(body, at, &cam, &v);
     sceGuEnable(GU_SCISSOR_TEST);
     sceGuScissor(x, y, w, h);
     draw_model(&v, false, g_snap_model);
     sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
     return true;
+}
+
+/* ---- Snapshot ---- */
+
+#define SNAP_BACK_COLORS 0x00486A00u /* 0x08c8aa00: 8 greys (FUN_08a7740c) */
+#define SNAP_TURN 0.0003f            /* 0x399d4952, +0x1ab60 in FUN_088fde78 mode 3 */
+#define SNAP_MOVE_STEP 0.1f          /* 0x3dcccccd */
+#define SNAP_ZOOM_STEP 0.2f
+#define SNAP_ZOOM_MIN (-5.0f)
+#define SNAP_ZOOM_MAX 50.0f
+#define SNAP_MOVE_MAX 5.0f
+
+static float card_float(const OkeDataBase *card, int i)
+{
+    float f;
+    memcpy(&f, &card->color_block[i], sizeof f);
+    return isfinite(f) ? f : 0.0f;
+}
+
+void oke_snapcam_from_card(const OkeDataBase *card, OkeSnapCam *c)
+{
+    memset(c, 0, sizeof *c);
+    c->back = 1;
+    if (!card)
+        return;
+    c->pitch = card_float(card, 0);
+    c->yaw = card_float(card, 1);
+    c->zoom = card_float(card, 2);
+    for (int i = 0; i < 3; i++)
+        c->move[i] = card_float(card, 3 + i);
+    c->back = card->color_block[6];
+}
+
+void oke_snapcam_to_card(const OkeSnapCam *c, OkeDataBase *card)
+{
+    float f[6] = {c->pitch, c->yaw, c->zoom, c->move[0], c->move[1], c->move[2]};
+    for (int i = 0; i < 6; i++)
+        memcpy(&card->color_block[i], &f[i], sizeof f[i]);
+    card->color_block[6] = c->back;
+}
+
+void oke_snapcam_reset(OkeSnapCam *c)
+{
+    memset(c, 0, sizeof *c);
+    c->back = 1;
+}
+
+void oke_snapcam_next_back(OkeSnapCam *c)
+{
+    c->back = c->back + 1 > 7 ? 0 : c->back + 1;
+}
+
+uint32_t oke_snapcam_back_color(int back)
+{
+    if (back < 0 || back >= 8)
+        return 0xFF3F3F3Fu;
+    uint32_t w = gamedata_word(SNAP_BACK_COLORS + 4u * (uint32_t)back, 0);
+    return w ? w : 0xFF3F3F3Fu;
+}
+
+/* The view's rotation in the port's convention (eye = look-at + d (cos p sin y, -sin p,
+ * cos p cos y), see oke_view_frame): camera x (right on screen) is (cos y, 0, -sin y),
+ * camera y (up on screen) is (sin p sin y, cos p, sin p cos y). FUN_088bd2a4 turns the
+ * move by the unclamped angles (+0x18b00 + +0x18bf4, +0x18b04 + +0x18bf8). Which way
+ * the game's dropped VFPU code turns it isn't checked. */
+void oke_snapcam_move_axes(const OkeSnapCam *c, float dx, float dy, float out[3])
+{
+    float p = VIEW_PITCH + c->pitch, y = VIEW_YAW + c->yaw;
+    float sp = sinf(p), cp = cosf(p), sy = sinf(y), cy = cosf(y);
+    out[0] = dx * cy + dy * sp * sy;
+    out[1] = dy * cp;
+    out[2] = -dx * sy + dy * sp * cy;
+}
+
+void oke_snapcam_input(OkeSnapCam *c, int lx, int ly, uint32_t held)
+{
+    /* the viewer's stick (FUN_088fd20c mode 1) at the snapshot speed */
+    c->yaw += (float)(lx - 0x80) * SNAP_TURN;
+    c->pitch = clampf(c->pitch + (float)(ly - 0x80) * SNAP_TURN, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    if (c->yaw < -VIEW_PI)
+        c->yaw += 2.0f * VIEW_PI;
+    else if (c->yaw > VIEW_PI)
+        c->yaw -= 2.0f * VIEW_PI;
+    /* FUN_088bf2f8: up 0x10 / down 0x40 on camera y, right 0x20 / left 0x80 on x; up
+     * wins over down and left over right */
+    float dy = 0.0f, dx = 0.0f;
+    if (held & 0x10)
+        dy = SNAP_MOVE_STEP;
+    else if (held & 0x40)
+        dy = -SNAP_MOVE_STEP;
+    if (held & 0x80)
+        dx = -SNAP_MOVE_STEP;
+    else if (held & 0x20)
+        dx = SNAP_MOVE_STEP;
+    /* Up / down and left / right are two calls of FUN_088bd2a4 on one matrix whose
+     * translation row holds the step: the second call (left / right) still carries the
+     * first one's y, so up + right moves up twice as far. Kept as the game does it. */
+    if (dy != 0.0f || dx != 0.0f) {
+        float step[3];
+        if (dy != 0.0f) {
+            oke_snapcam_move_axes(c, 0.0f, dy, step);
+            for (int i = 0; i < 3; i++)
+                c->move[i] += step[i];
+        }
+        if (dx != 0.0f) {
+            oke_snapcam_move_axes(c, dx, dy, step);
+            for (int i = 0; i < 3; i++)
+                c->move[i] += step[i];
+        }
+    }
+    /* L 0x100 zooms in, R 0x200 out */
+    if (held & 0x100)
+        c->zoom -= SNAP_ZOOM_STEP;
+    else if (held & 0x200)
+        c->zoom += SNAP_ZOOM_STEP;
+    c->zoom = clampf(c->zoom, SNAP_ZOOM_MIN, SNAP_ZOOM_MAX);
+    for (int i = 0; i < 3; i++)
+        c->move[i] = clampf(c->move[i], -SNAP_MOVE_MAX, SNAP_MOVE_MAX);
+}
+
+void oke_snapcam_frame(int body, const float bone_at[3], const OkeSnapCam *c, OkeViewFrame *v)
+{
+    memset(v, 0, sizeof *v);
+    if (body < 0 || body >= 37)
+        body = 0;
+    uint32_t row = SNAP_TABLE + 0x30u * (uint32_t)body;
+    /* FUN_088fde78 mode 3: the bone plus the row's offset (+0x10..), half the row's
+     * distance (+0x20), the overall view's angles (-0.25, 0.45). FUN_088fd7f0 adds the
+     * zoom to the distance and the move to both the eye and the look-at. */
+    for (int i = 0; i < 3; i++)
+        v->at[i] = bone_at[i] + float_word(row + 0x10u + 4u * (uint32_t)i, 0.0f);
+    v->distance = float_word(row + 0x20u, 47.2f) * 0.5f + c->zoom;
+    float pitch = clampf(VIEW_PITCH + c->pitch, VIEW_PITCH_MIN, VIEW_PITCH_MAX), yaw = VIEW_YAW + c->yaw;
+    float cp = cosf(pitch), sp = sinf(pitch);
+    v->eye[0] = v->at[0] + v->distance * cp * sinf(yaw);
+    v->eye[1] = v->at[1] - v->distance * sp;
+    v->eye[2] = v->at[2] + v->distance * cp * cosf(yaw);
+    for (int i = 0; i < 3; i++) {
+        v->eye[i] += c->move[i];
+        v->at[i] += c->move[i];
+    }
+    v->fovy_deg = VIEW_FOV * 180.0f / 3.14159265f;
+    /* The viewer stays in mode 1 (+0x18ac8), so FUN_088fb530 draws through mode 1's
+     * view, not the 0, 0, 0x1E0, 0x110 that mode 3 writes to +0x18a78. */
+    v->x = VIEW_X;
+    v->y = VIEW_Y;
+    v->w = VIEW_W;
+    v->h = VIEW_H;
+    v->aspect = (float)VIEW_W / (float)VIEW_H;
+}
+
+void oke_view_draw_snapshot_live(const OkeDataBase *card, const OkeSnapCam *c)
+{
+    if (!prepare(card))
+        return;
+    int bone = (int16_t)(gamedata_word(SNAP_TABLE + 0x30u * (uint32_t)g_view.body, 0) & 0xFFFF);
+    float at[3] = {0, 0, 0};
+    okemodel_bone_position(g_view.model, 0, bone, at);
+    OkeViewFrame v;
+    oke_snapcam_frame(g_view.body, at, c, &v);
+    draw_frame(&v, false);
 }

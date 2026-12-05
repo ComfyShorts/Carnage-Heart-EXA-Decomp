@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: OKE Configuration's Snapshot
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-chftjz` (not merged)
+- **What changed:**
+  - The top menu's Snapshot works (was "isn't ported"). It is the game's way to frame
+    the OKE card's own icon picture, not a photo saved to a file. The menu and the card
+    window hide, the title band says "Snapshot", the key guide shows "Rotate / Move /
+    Zoom In / Zoom Out / Change Background / Reset", a grey square marks the part that
+    becomes the icon and the OKE is drawn from the icon's camera.
+  - Controls: stick turns, d-pad moves, L zooms in, R zooms out, triangle changes the
+    grey, square resets, circle keeps it (the card picture is taken again), cross leaves
+    without saving.
+  - The card picture now uses the card's zoom and move words too (they were ignored).
+  - After the owner's PPSSPP shots: the Snapshot window (`FUN_08a77008`): everything round
+    the icon square darkened (black at half alpha), a white outline round the square
+    and a white cross at its middle.
+- **Why:** the owner found Snapshot logging "isn't ported".
+- **Real or guess or not tested:**
+  - what the mode does, the buttons, steps, limits, sounds, the square, the strings and
+    the card fields: real (export: `FUN_088be640`, `FUN_088bf2f8`, `FUN_088bcdac`,
+    `FUN_088bd2a4`, `FUN_088fde78` mode 3, `FUN_088fd7f0`, `FUN_08a772b4`..`FUN_08a773f4`)
+  - which way the d-pad moves the picture on screen: checked against the owner's PPSSPP
+    shot (right moves the OKE left)
+  - the help line keeping the item's help text during Snapshot: checked against PPSSPP
+  - the window's fade-in: not ported (drawn at full alpha)
+  - `chexa-snapshot-cam-test` passes; cloud screenshots of the screen, zoom, turn and the
+    new card picture look right; full ctest passes except the known partial-disc fails
+  - compared with PPSSPP: layout, darkening, outline, cross, help line and d-pad
+    direction match the owner's 3 shots (different OKE, so the exact framing isn't
+    compared); on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode
+  (with Snapshot bought in the Shop, or the F1 menu's "Unlock all Shop items" and buy it)
+  > OKE Configuration > Snapshot. Turn with the stick, move with the d-pad, zoom with
+  L / R, triangle for the grey, circle: the card window's picture shows the new framing.
+  Cross instead: the picture stays as it was.
+- **Docs updated:** `docs/screens.md` ("Snapshot", card picture), `docs/DESIGN.md` (plan),
+  `README.md`.
+- **Known gaps:** the top menu's own "Rotate Camera" key guide (the code shows one; the
+  port draws none, not checked against PPSSPP).
+
 ## 2026-12-05: OKE Customization polish shine and Polish window
 
 - **Date:** 2026-12-05
