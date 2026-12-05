@@ -60,7 +60,9 @@ arguments, in `src/platform/`, built on SDL3 and the host OS:
   library and the GE graphics chip. The port has its own `libgu` (`gu.c`) that builds
   the same display lists, a software renderer that executes them (`ge.c`), and a
   display that hands the finished 480x272 frame to SDL (`display.c`,
-  `sdl_platform.c`). See [graphics.md](graphics.md).
+  `sdl_platform.c`). The renderer queues a list's shapes and draws them when the list
+  stops, split into bands of rows over several CPU threads (same picture as one
+  thread; `--raster-threads`). See [graphics.md](graphics.md), "Performance".
 - **Input** (`input.c`, `controls.c`): keyboard and gamepads stand in for the PSP's
   buttons. See [controls.md](controls.md).
 - **Sound and video** (`audio.c`, `sas.c`, `atrac.c`, `video.c`): the PSP's audio
