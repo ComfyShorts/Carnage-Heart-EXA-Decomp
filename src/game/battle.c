@@ -6,6 +6,9 @@
 #include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
+#include "replay_camera.h"
+#include "replay_camera_edit.h"
+#include "replay_movie.h"
 #include "replay_files.h"
 #include "key_guide.h"
 #include "menu_title.h"
@@ -234,6 +237,10 @@ static struct {
     bool replay_menu;
     bool play_from_menu; /* the replay came from the System Menu's Play Replay */
     bool saving_replay;  /* Save Replay Data is open over the result */
+    bool editing_camera; /* Edit Replay Camera (mode 5, +0x268) is open over the result */
+    bool asking_leave;
+    bool movie_stopped; /* the conversion was stopped with SELECT */   /* mode 8: leave with the camera frames unsaved? */
+    UiAsk ask;
     bool result_panels;  /* the result screen (mode 2) has come up over the battle */
     bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
     UiMenu rmenu;
@@ -253,6 +260,8 @@ static void enter(Screen s)
     if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
         battle_result_capture(&g_b, battle_setup());
         g.result_panels = false;
+        if (!g.play) /* a new record: its frames are the director's (FUN_08a4c238) */
+            replay_camera_edit_set_dirty(false);
     }
 }
 
@@ -490,6 +499,9 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->look = ed_float(e, 2.0f);
         c->pitch = ed_float(e + 4, 0.0f);
         c->dist = ed_float(e + 8, 12.0f);
+        float a = (o->heading + o->sight_yaw) * DEG;
+        c->aim[0] = sinf(a);
+        c->aim[2] = -cosf(a);
     }
     w->watch = g.watch < BCAM_OKES ? g.watch : 0;
     w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;
@@ -502,6 +514,15 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
                 w->pressed |= bit;
     }
     w->ground = cam_ground;
+    if (g.play && g.screen == SCR_BATTLE) { /* FUN_0886a348(1): the replay's frames */
+        Replay *r = (Replay *)g.play;
+        w->replay = true;
+        w->second = w->countdown ? 0 : (int)g_b.time + 1;
+        w->past_end = w->second >= r->seconds + 1;
+        uint32_t *f = replay_cam_at(r, w->second);
+        w->frame = f ? *f : 0;
+        w->frame_start = f ? replay_cam_start(r, f) : 0;
+    }
     for (int i = 0; i < 3; i++)
         w->rc_dist[i] = ed_float(CAMERA_RC_DIST + 4u * (uint32_t)i, 0.0f);
     for (int i = 0; i < 7; i++)
@@ -516,7 +537,11 @@ static void camera_tick(float dt, bool pad_on, bool paused)
     BattleCamWorld w;
     cam_world(&w, pad_on, paused);
     int mode0 = g_cam.mode;
+    uint32_t frame0 = g_cam.rp.word;
     battle_camera_update(&g_cam, &w, cam_mode(), dt);
+    if (w.replay && g_cam.rp.word != frame0 && g_cam.rp.word)
+        SDL_Log("[replay] camera frame at %d s: type %u, OKE %u, %u s", g_cam.rp.start, g_cam.rp.word & 0xFu,
+                (g_cam.rp.word >> 25) & 7u, (g_cam.rp.word >> 16) & 0x1FFu);
     if (g_cam.mode != mode0)
         SDL_Log("[camera] mode %d (%s)", g_cam.mode,
                 g_cam.mode == BCAM_ACTIVE ? "Active" : g_cam.mode == BCAM_TRACKING ? "Tracking" : "Manual");
@@ -799,6 +824,78 @@ static void draw_scene3d(void)
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexFilter(7, 1); /* back to the frame's reset state (render.c) */
 }
+
+void battle_preview_draw(const float eye[3], const float at[3], const float up[3], int x, int y, int w, int h,
+                         void (*models)(void *user), void *user)
+{
+    sceGuViewport(2048 - 240 + x + w / 2, 2048 - 136 + y + h / 2, w, h);
+    sceGuScissor(x, y, w, h);
+    sceGuEnable(GU_SCISSOR_TEST);
+    sceGuClear(GU_DEPTH_BUFFER_BIT);
+    sceGumMatrixMode(GU_PROJECTION);
+    sceGumLoadIdentity();
+    sceGumPerspective(BCAM_FOV_DEG, (float)w / (float)h, BCAM_NEAR, BCAM_FAR);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    ScePspFVector3 e = {eye[0], eye[1], eye[2]}, a = {at[0], at[1], at[2]}, u = {up[0], up[1], up[2]};
+    sceGumLookAt(&e, &a, &u);
+    sceGuDisable(GU_CULL_FACE);
+    sceGuShadeModel(1);
+    sceGuTexFilter(7, 1);
+    sceGuTexFunc(0, 1);
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuDepthMask(1);
+    fill_rect(x, y, w, h, 0xFF000000);
+    static const ScePspFVector3 k_backdrop_scale = {0.75f, 0.75f, 0.75f};
+    if (g_scene.sky) {
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumScale(&k_backdrop_scale);
+        gmo_draw(g_scene.sky);
+    }
+    sceGuEnable(GU_DEPTH_TEST);
+    sceGuDepthMask(0);
+    sceGuDepthFunc(7);
+    const TerrainFog *fog = terrain_fog(g_scene.land);
+    if (fog) {
+        sceGuFog(fog->near, fog->far, fog->color);
+        sceGuEnable(GU_FOG);
+    }
+    for (int k = 0; k < 3; k++)
+        if (g_scene.distant[k]) {
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumScale(&k_backdrop_scale);
+            gmo_draw(g_scene.distant[k]);
+        }
+    if (g_scene.land)
+        terrain_draw(g_scene.land);
+    draw_scenery();
+    sceGuDisable(GU_FOG);
+    if (models) {
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        models(user);
+    }
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuEnable(GU_CULL_FACE);
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexFilter(7, 1);
+    sceGuViewport(2048, 2048, 480, 272);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+}
+
+float battle_ground_height(float x, float z) { return cam_ground(NULL, x, z); }
+
+int battle_record_body(const OkeDataBase *rec) { return hw_word(rec, OKE_HW_BODY); }
 
 /* ---- HUD ----
  * CIndicatorBase windows: a table of 12-byte entries {u, v, x, y, w, h} at
@@ -2456,6 +2553,8 @@ static void draw_battle(void)
             ui_fill(0, 0, 480, 272, 0x80000000u);
         if (!g.direct)
             replay_menu_draw();
+        if (g.asking_leave)
+            ui_ask_draw(&g.ask);
         return;
     }
     if (!cam_modes_on())
@@ -2463,7 +2562,8 @@ static void draw_battle(void)
     else if (!g_scene.cam_valid)
         camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
-    draw_hud();
+    if (!replay_movie_hide_hud()) /* a movie conversion in Display Mode (0x7E Yes) */
+        draw_hud();
     if (g.screen == SCR_BATTLE) {
         draw_start_signal();
         battle_pause_draw();
@@ -2539,10 +2639,14 @@ static void replay_finish(void)
 {
     g_b.result = g.play->result;
     g.play = NULL;
+    int movie = replay_movie_active() ? replay_movie_finish(g.movie_stopped) : -1;
+    g.movie_stopped = false;
     if (g.play_from_menu) { /* back to the System Menu's Replay */
         g.play_from_menu = false;
         sound_bank_close(SE_BANK_BATTLE);
         battle_menu_resume();
+        if (movie >= 0) /* the conversion's message (0x80 + status) */
+            battle_menu_movie_message(movie);
         enter(SCR_MENU);
         return;
     }
@@ -2556,6 +2660,8 @@ static void replay_play(float dt)
 {
     const Replay *r = g.play;
     int speed = savedata_display_setting(BMENU_SPEED);
+    if (replay_movie_active()) /* the movie keeps the battle's own time (port's choice) */
+        speed = BSPEED_NORMAL;
     float unused;
     int budget = 1 << 30;
     if (speed == BSPEED_FAST)
@@ -2613,10 +2719,7 @@ static void replay_menu_open(void)
     Picture *btn = ui_part(0xC);
     ui_menu_init(&g.rmenu, 0, 0x18 + 2, btn ? picture_height(btn) - 5 : 19, 8, st);
     for (int i = 0; i < 3; i++) {
-        UiMenuItem *it = ui_menu_add(&g.rmenu, design_string(0xDE + i, 1), i, 0xE1 + i, 0xC, 0xD);
-        /* Replay Camera (the camera editor, +0x268) comes in a later PR */
-        if (it && i == RITEM_CAMERA)
-            it->disabled = true;
+        ui_menu_add(&g.rmenu, design_string(0xDE + i, 1), i, 0xE1 + i, 0xC, 0xD);
     }
     ui_menu_open(&g.rmenu);
     g.replay_menu = true;
@@ -2643,9 +2746,13 @@ static void replay_menu_update(float dt)
         g.saving_replay = true;
         return;
     }
-    if (id != RITEM_START) {
-        sound_se(SE_ERROR, 1.0f);
-        SDL_Log("[replay] \"%s\" isn't ported yet", design_string(0xDE + id, 1));
+    if (id == RITEM_CAMERA) { /* mode 5 (FUN_08879ce8): the editor on the record */
+        Replay *r = replay_last_edit();
+        if (!r)
+            return;
+        sound_se(SE_DECIDE, 1.0f);
+        replay_camera_edit_open(r, (int)g_b.time);
+        g.editing_camera = true;
         return;
     }
     sound_se(SE_DECIDE, 1.0f);
@@ -2667,6 +2774,10 @@ static void replay_menu_draw(void)
         replay_files_draw();
         return;
     }
+    if (g.editing_camera) { /* the editor covers the screen (window at 0,0) */
+        replay_camera_edit_draw();
+        return;
+    }
     MenuTitle t = {design_string(0xDD, 1), 4};
     if (g.titles_used) /* the band slides in and out with the menu */
         menu_title_draw(&t, g.replay_menu ? 1 : 0);
@@ -2678,6 +2789,23 @@ static void replay_menu_draw(void)
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(design_string(0xD3, 1), ui_part(0xE0), &st, 4, 0xFD - 21, 1.0f);
     }
+}
+
+/* FUN_0887b42c: the result screen closes, back to the menus. */
+static void leave_result(void)
+{
+    if (g.titles_used) /* the menus draw their own bands again */
+        menu_title_reset();
+    g.titles_used = false;
+    sound_se(SE_DECIDE, 1.0f);
+    sound_bank_close(SE_BANK_BATTLE);
+    if (g.direct) { /* --mission: back to the title */
+        g.exit_request = true;
+        return;
+    }
+    battle_menu_battle_over(g_b.result);
+    battle_menu_resume();
+    enter(SCR_MENU);
 }
 
 int battle_mode_update(float dt)
@@ -2706,9 +2834,17 @@ int battle_mode_update(float dt)
         else if (r == 3) { /* System Menu, Replay, Play Replay */
             g.play = replay_files_loaded();
             g.play_from_menu = true;
-            if (g.play && start_battle()) {
+            int movie = replay_movie_chosen() >= 0 && g.play ? replay_movie_start() : -1;
+            if (movie > 0) { /* couldn't start converting: 0x80 + status */
+                g.play = NULL;
+                g.play_from_menu = false;
+                battle_menu_resume();
+                battle_menu_movie_message(movie);
+            } else if (g.play && start_battle()) {
                 enter(SCR_BATTLE);
             } else {
+                if (replay_movie_active())
+                    replay_movie_finish(true);
                 SDL_Log("[replay] couldn't start the replay");
                 g.play = NULL;
                 g.play_from_menu = false;
@@ -2718,6 +2854,15 @@ int battle_mode_update(float dt)
         break;
     }
     case SCR_BATTLE: {
+        if (replay_movie_active()) { /* converting: SELECT stops (0x7F), the frame goes in */
+            if (pad_pressed(PSP_CTRL_SELECT) && g.play) {
+                SDL_Log("[movie] stopped with SELECT");
+                g.movie_stopped = true;
+                replay_finish();
+                break;
+            }
+            replay_movie_tick(dt);
+        }
         /* START pauses, SELECT opens the battle menu (battle_pause.c). */
         int action = battle_pause_update(dt, g_b.oke[g.watch].manual);
         if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
@@ -2787,6 +2932,7 @@ int battle_mode_update(float dt)
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
             }
             if (steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
@@ -2822,8 +2968,26 @@ int battle_mode_update(float dt)
             ui_menu_open(&g.rmenu);
             break;
         }
+        if (g.editing_camera) { /* FUN_0887abcc: back to the Replay Menu */
+            if (replay_camera_edit_update(dt))
+                break;
+            g.editing_camera = false;
+            menu_title_reset();
+            ui_menu_open(&g.rmenu);
+            break;
+        }
         if (g.replay_menu) {
             replay_menu_update(dt);
+            break;
+        }
+        if (g.asking_leave) { /* FUN_0887a6a4: circle on Yes leaves, else back */
+            int a = ui_ask_update(&g.ask, dt);
+            if (a < 0)
+                break;
+            g.asking_leave = false;
+            if (a == 0)
+                break;
+            leave_result();
             break;
         }
         if (!g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
@@ -2832,18 +2996,15 @@ int battle_mode_update(float dt)
             break;
         }
         if (pad_pressed(PSP_CTRL_CIRCLE)) {
-            if (g.titles_used) /* the menus draw their own bands again */
-                menu_title_reset();
-            g.titles_used = false;
-            sound_se(SE_DECIDE, 1.0f);
-            sound_bank_close(SE_BANK_BATTLE);
-            if (g.direct) { /* --mission: back to the title */
-                g.exit_request = true;
+            /* FUN_0887d654: frames edited and not saved ask first (mode 8, the
+             * editor's string 0x5F, the cursor on No) */
+            if (!g.direct && replay_last() && replay_camera_edit_dirty()) {
+                sound_se(SE_DECIDE, 1.0f);
+                ui_ask_open(&g.ask, replay_camera_edit_string(0x5F), battle_yes_no(true), battle_yes_no(false), 1);
+                g.asking_leave = true;
                 break;
             }
-            battle_menu_battle_over(g_b.result);
-            battle_menu_resume();
-            enter(SCR_MENU);
+            leave_result();
         }
         break;
     }

@@ -30,5 +30,13 @@ int replay_files_update(float dt);
 void replay_files_draw(void);
 bool replay_files_open_now(void);
 const Replay *replay_files_loaded(void);
+/* Load Replay Data for a movie conversion (replay_movie.h): after the file, Display
+ * Mode? and the notice; replay_files_hide_hud() is the answer. */
+void replay_files_open_convert(void);
+bool replay_files_hide_hud(void);
+/* A message alone (one button), for the caller to draw its screen under:
+ * replay_files_update() runs it, replay_files_draw() draws only the box. */
+void replay_files_notice(const char *text);
+bool replay_files_notice_open(void);
 
 #endif

@@ -188,6 +188,10 @@ add_executable(chexa-movie-test tests/movie_test.c)
 chexa_target_setup(chexa-movie-test)
 target_link_libraries(chexa-movie-test PRIVATE chexa_core)
 
+add_executable(chexa-movie-avi-test tests/movie_avi_test.c)
+chexa_target_setup(chexa-movie-avi-test)
+target_link_libraries(chexa-movie-avi-test PRIVATE chexa_core)
+
 add_executable(chexa-controls-test tests/controls_test.c)
 chexa_target_setup(chexa-controls-test)
 target_link_libraries(chexa-controls-test PRIVATE chexa_core)
@@ -289,6 +293,7 @@ endif()
 add_test(NAME sound_effects COMMAND chexa-sound-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME movie_decode COMMAND chexa-movie-test)
+add_test(NAME movie_avi COMMAND chexa-movie-avi-test)
 add_test(NAME music_decode COMMAND chexa-sound-test --music
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 # Customize Music against the disc's BGM table (skipped without the game files).

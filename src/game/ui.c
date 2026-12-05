@@ -464,7 +464,7 @@ int ui_ask_update(UiAsk *a, float dt)
         return -1;
     tween_step(&a->fade, dt);
     a->pulse_t += dt;
-    if (pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+    if (a->no && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
         a->cursor ^= 1;
         a->pulse_t = 0.0f;
         sound_se(SE_CURSOR, 1.0f);
@@ -489,16 +489,25 @@ void ui_ask_draw(const UiAsk *a)
         return;
     float alpha = tween_value(&a->fade);
     TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0);
-    int w = 240, h = 84, x = (480 - w) / 2, y = 80;
+    /* a longer question (several lines) grows the box; one line keeps 240 x 84 */
+    int lines = 1;
+    for (const char *q = a->question; q && *q; q++)
+        lines += *q == '\n';
+    int tw = ui_text_width(a->question, &st);
+    int w = tw + 32 > 240 ? tw + 32 : 240, h = 84 + (lines - 1) * 14;
+    if (w > 470)
+        w = 470;
+    int x = (480 - w) / 2, y = (272 - h) / 2 - 14 < 80 ? (272 - h) / 2 - 14 : 80;
+    if (y < 4)
+        y = 4;
     ui_fill(0, 0, 480, 272, (uint32_t)(alpha * 0x60) << 24);
     ui_frame(ui_part(PART_SD_WIND0), x, y, w, h, 8, alpha);
-    int tw = ui_text_width(a->question, &st);
     ui_text(a->question, &st, x + (w - tw) / 2, y + 14, alpha);
     Picture *button = ui_part(PART_BF_MENB4), *cursor = ui_part(PART_BF_MENL4);
     int bw = button ? picture_width(button) : 96;
     const char *label[2] = {a->yes, a->no};
-    for (int i = 0; i < 2; i++) {
-        int bx = x + w / 2 - bw / 2 - 52 + i * 104, by = y + 46;
+    for (int i = 0; i < (a->no ? 2 : 1); i++) {
+        int bx = a->no ? x + w / 2 - bw / 2 - 52 + i * 104 : x + w / 2 - bw / 2, by = y + h - 38;
         bool sel = i == a->cursor;
         Picture *p = sel && cursor ? cursor : button;
         if (p)

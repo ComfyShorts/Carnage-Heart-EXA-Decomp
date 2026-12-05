@@ -1221,9 +1221,9 @@ In short:
   each battle update. In Slow and Frame, the white squares stay on the chips that ran.
 
 **Not ported:**
-- The replay camera (the Replay Camera row): replays play now (see "Replays") but the
-  camera editor isn't ported yet, so the row stays greyed. (The camera modes are ported,
-  see "Battle camera modes".)
+- The battle menu's Replay Camera command (type 13, "only available when viewing a
+  replay"): what it does in a replay isn't traced, so the row stays greyed. The replay
+  camera itself is ported (see "The replay camera").
 - The OKE notes window: the row is shown greyed.
 - Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
   table above).
@@ -1260,8 +1260,8 @@ How the game does it (`CReplayCenter`, the battle scene's `+0xd4c80`):
   Its update (`FUN_0887dd8c`): cross closes it (back to state 2), circle on Start
   Replay goes to state 0xB (the replay, with a fade), Save Replay Data to state 4 (the
   file window `CReplayFileWnd`, `+0x270`), Replay Camera to state 5 (the editor
-  `CReplayCameraEditWnd`, `+0x268`). With unsaved camera changes it asks first
-  (state 9, "The changes to the Replay Data are not saved.").
+  `CReplayCameraEditWnd`, `+0x268`). Leaving the result screen with unsaved camera
+  changes asks first (state 8, see "The camera editor").
 - The menu is left out (`+0x288` = 1) when the scene's menu limit word 0 is 0 or a
   Battle Mode block word (`+0x8a410 + 0x45d74`) is 1; what those two are isn't traced.
 
@@ -1277,8 +1277,8 @@ The port (`src/game/replay.c`, `battle.c`):
   SELECT, the camera modes and the OKE switch work as in a battle, and the battle
   menu's End Battle stops the replay. At its end (or when stopped) the result screen
   comes back with the Replay Menu.
-- Save Replay Data opens the Save Replay Data screen (`replay_files.c`, below); the
-  Replay Camera is shown greyed (a later PR).
+- Save Replay Data opens the Save Replay Data screen (`replay_files.c`, below); Replay
+  Camera opens the camera editor (below).
 - **Port-only limits:** the port's battle isn't the game's yet (see "The audit"), so a
   record only gives the same battle on the same port build. Each record keeps the
   build's name and the log warns when they differ. The log's last replay line says
@@ -1289,6 +1289,96 @@ The port (`src/game/replay.c`, `battle.c`):
 - The menu sits at the top left under its title band, as the owner's PPSSPP shot
   shows it (`FUN_0887d318`: y = the band's height + 2). Still a guess: the key guide's
   place (bottom left, at (4, 0xFD - 21)).
+
+### The replay camera
+
+How the game does it:
+
+- **The frames.** `SReplayCameraData` (`CReplayCenter +0x3a0e0`) holds 301 words, one
+  per battle second. A used word (bit 31) is a camera frame: bits 0-3 the type, 4-15
+  three more settings, 16-24 the length in seconds (1-30, `0x08c248c0`), 25-27 the
+  filmed OKE. A frame sits in the slot of its first second.
+- **The automatic camera.** When a battle ends (`FUN_08a44a18`) a director
+  (`FUN_08a51010`) fills the frames from the per-second data: each second scores 15 for
+  a hit, 10 for a shot, 20 for melee, +2 with a lock; it starts with a random
+  camera, films each OKE's death, fills the rest with 3-5 s frames and random settings.
+- **Playback** (`FUN_0886aefc`, the battle camera's Active mode in a replay,
+  `CBattleSceneCamera +0x60` set by `FUN_0886a348(1)` when a replay starts): the second
+  is `int(battle time) + 1` (0 in the countdown); the frame covering it plays through
+  `CReplayCamera` (`+0x1c0`): `FUN_08a4d2c0` takes a new frame, `FUN_08a4d368` starts
+  it on the next update, then runs it. Circle, or a second with no frame, plays one of
+  Active's 3 s cuts first (`FUN_0886c704` / `FUN_0886c838`). START's pause holds the
+  view, and past the record's end the last view stays. Tracking and Manual work as in
+  a battle.
+- **The five types** (init / update; the numbers are the game's):
+  - 0 Circle OKE (`FUN_08a4e8cc` / `FUN_08a4d9c0`): orbits the OKE at 25 degrees a
+    second from a start side (`0x08c857f8`: behind-left, right, front, back by the
+    OKE's facing); distance closes from 100, backs off from the body's own (20 a
+    second) or holds 60, never under the body's distance nor past 150.
+  - 1 Fixed Rear (`FUN_08a4eac8` / `FUN_08a4fde0`): behind the OKE (or its turret) at
+    the body's distance, moved 6 to the right or left (`0x08c25128`), raised like
+    Tracking when the near plane would sink into the ground.
+  - 2 Track (`FUN_08a4f404` / `FUN_08a4dcb4`): a fixed point 50 (ground) or 80 (high,
+    30 up) from the OKE, lifted clear of the ground (`FUN_08a4d768`), still or moving
+    10 a second towards, away or to either side, looking at the OKE.
+  - 3 Circle Pair (`FUN_08a4f830` / `FUN_08a50b00`): round the OKE and its nearest
+    enemy (`FUN_0886ab0c`, within 1024) at 15 degrees a second, far enough to keep both
+    in the picture (`FUN_08a4d5e8`, at least 40 / 60); on the ground the eye stays 2
+    over it. With no enemy it becomes a Circle OKE.
+  - 4 Circle All (`FUN_08a4fb50` / `FUN_08a4de38`): round the box of a team's (or
+    everyone's) standing OKEs, 25 degrees down, at 15 degrees a second.
+
+The port (`replay_camera.c`, `battle_camera.c` "the replay camera"): the frames and
+the director as above; each replay file keeps the per-second data and the frames
+(file version 2; version 1 files still load, with no frames). Playback follows the code
+above. **Guesses / stand-ins:** the border test (`FUN_08ae6e80`, "outside the play
+field") always says no; the per-second facing is the port's heading; the field's
+`FUN_0887e560` tilt for the ground lift is taken as written (`-atan2(y, z)`).
+**Checked:** `ctest -R battle_camera` (each type films its OKE, the Circle OKE
+distance, the cut without a frame, the hold at the end) and a cloud replay of the
+Story Mode battle (the log names each frame as it starts). Not compared with PPSSPP;
+Windows: not tested.
+
+### The camera editor (Edit Replay Camera)
+
+How the game does it (`CReplayCameraEditWnd`, ctor `FUN_08a4b378`, Create
+`FUN_08a4c244`, update `FUN_08a4c59c`, draw `FUN_08a4cdfc`; the Replay Menu's third
+item, scene manager state 5):
+
+- The window covers the screen at (0, 0): the title (CReplayCameraEditString 0x5B,
+  colour 4), the **timeline** at (2, 0x14) (`FUN_08a456d4`: six OKE rows of 11 x 13
+  cells, 42 seconds in view, the HP of each second, shot / hit / melee marks, the
+  frames as boxes, the cursor and the preview time), the filmed OKE's **name panel**
+  at (2, 0x76), the frame's **settings list** at (4, 0x8E) and the **preview** at
+  (0xC4, 0x76) (`CReplayCameraFieldView`), the key guide (part 0xE0) and help.
+- Timeline keys (`FUN_08a452c4`): left / right / up / down move the cursor; triangle
+  held with the d-pad moves the frame (left / right) or changes its OKE (up / down); L
+  shrinks it, R lengthens it (to 30); circle on an empty second adds a frame, on a
+  frame opens its settings; square deletes it; cross leaves.
+- Settings keys (`FUN_08a43474`): up / down pick a row, left / right change it (the
+  type resets the others), triangle picks random settings, L / R change the length,
+  circle goes back, cross restores the settings it opened with.
+- Changing frames marks the replay unsaved (`DAT_08cd1c58`); saving it clears that.
+  Leaving the result screen with unsaved frames asks first (scene state 8,
+  CReplayCameraEditString 0x5F "The changes to the Replay Data are not saved. Is this
+  OK?", the cursor on No).
+
+- **The preview** (`CReplayCameraFieldView`, draw `FUN_08a555fc`): the battle's stage
+  (sky, surroundings, ground) through its own camera in (0xC6, 0x78, 0x116, 0x54),
+  played by a `CReplayCamera` over the frame under the cursor from its first second,
+  again and again (`FUN_08a55ef8` / `FUN_08a55178`). Its worker (`FUN_08a539f4`) reads
+  the OKEs from the per-second data, not the battle. Each standing OKE is a box
+  (`rp_oke_friend.gmo` / `rp_oke_enemy.gmo`, sized by body from `0x08c25630`, lowered by
+  `0x08c25880`), with its team flag (bs part 9 `bs_mark1`, the team's palette, a black
+  shadow 1 down-right) and member number (part 7 `bs_font0`, u from `0x08c25cdc`) 2.5
+  over it (`FUN_08a562c4`).
+
+The port (`replay_camera_edit.c`, the stage through `battle_preview_draw` in
+`battle.c`) draws and runs all of the above. **Not ported:** the frames' slide
+animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
+unlit). The places between seconds are eased straight (the worker's easing isn't
+read). Checked in cloud screenshots against the
+owner's PPSSPP shots 07-09; Windows: not tested.
 
 ### Saved replays (Save / Load Replay Data)
 
@@ -1343,8 +1433,8 @@ The port (`src/game/replay_files.c`, the replay kind in `savedata.c`):
   in the parts, so the port draws a dark button with text; the panels' 0xCC width is
   measured; the Test Program's teams show no name (as PPSSPP), other battles show the
   setup's team label.
-- **Not ported:** the PSP-side checks (no memory stick, corrupt folder), the movie
-  conversions (Convert to Low / S. / H. Res.). The folder window is ported (below).
+- **Not ported:** the PSP-side checks (no memory stick, corrupt folder). The folder
+  window and the movie conversions are ported (below).
 - The port's sound shim frees a sound bank only after stopping every voice that
   plays from it (`psp_sas_release_data`): a replay that ends a second after "Battle
   Start" crashed the sound thread before.
@@ -1406,6 +1496,51 @@ battles recorded with uneven step lengths and a changing pad, then run again fro
 record: every step's digest and the results are the same. Cloud run of Story mission
 39 (a real 10.5 s battle, then Start Replay): `[replay] ended after 628 of 628 steps,
 10.5 s, result 1: the same as the battle`. **Windows:** not tested.
+
+### Movie conversion (Convert to Low / S. / H. Res.)
+
+How the game does it (System Menu > Replay, rows 1-3 of the popup; the battle scene's
+`+0x34` holds 2 / 3 / 4 for them):
+
+- A movie library inside the EBOOT writes an **AVI** (`FUN_08b39e5c`: "00dc" video,
+  "01wb" sound): 480 x 272 at 29.97 frames a second (30 x 99900 / 100000), the
+  pictures JPEG from the PSP's encoder (`FUN_08b744a8`, `FUN_08b74424` with the level
+  from `0x08c4db98` = 100 / 20 / 0 for Low / S. / H. Res.), sound 16-bit stereo at
+  44100 Hz (`0x08c4dba4` row 2), at most 330 s (`0x14a`), in `ms0:/VIDEO`, up to 999
+  files. The name looks like `CHEXA001` .. (`"%s%03d"` beside `"CHEXA"`), not traced
+  through.
+- Start `FUN_08b37a34` when the replay starts (scene state 5); each frame of the main
+  loop `FUN_08b37bcc` -> `FUN_08b3841c` adds the shown frame and 1471 or 1472 sound
+  samples (`0x5bf` / `0x5c0` by an accumulator); `FUN_08b37bb8` stops (the battle's
+  end, SELECT). The CPU clock goes up while it runs (`FUN_08805d3c(.., 1)`).
+- A status picks the closing message: replay message `0x80 + status` (table
+  `0x08c8b77c`): 0 done, 1 stopped with SELECT, 2 the media filled, 3-8 couldn't
+  start (no space, 999 files, sound, no media, write-protected, other), 9-10 a
+  corrupt file. 0x7E asks "Use Display Mode ...?" (Yes hides the HUD in the movie,
+  No keeps the battle's own display settings) and 0x7F is the notice ("Press the
+  SELECT button to stop ...").
+
+The port (`src/game/replay_movie.c`, `movie_avi.c`, the capture in
+`src/platform/audio.c`):
+
+- The rows open Load Replay Data; the replay read asks 0x7E (Yes / No), shows 0x7F
+  (Close), then plays at Normal speed into the file. SELECT stops it; the closing
+  message shows over the System Menu. **Guess:** the order of the two messages (after
+  the file, not before the list) and where the closing message shows: the game's
+  flow between the popup and the scene isn't traced.
+- Its own baseline JPEG encoder (4:2:0) and AVI writer (an `idx1` index, MJPG video,
+  PCM sound). JPEG qualities 60 / 88 / 100 for Low / S. / H. Res.: the PSP encoder's
+  levels aren't JPEG qualities, so these are picked to come near the help text's 45
+  / 94 / 228 MB a minute on battle pictures (**a guess**).
+- The port's loop isn't 30 Hz, so a movie clock adds each update's time and writes a
+  frame (the last shown picture) for every 1/29.97 s passed, each with its share of
+  the sound. The sound is every channel's output at its menu level, mixed (not the
+  master volume or mute), so the file has sound with `--mute` too.
+- Files: `CHEXA001.avi` .. in `ms0:/VIDEO` when `--ms` mounts a memory stick folder,
+  else in the `VIDEO` folder of the port's data folder (see
+  `docs/mod-features/movie-folder.md`). With 999 files: message 0x84.
+- Test: `ctest -R movie_avi` (a JPEG and an AVI written and walked);
+  cloud: a conversion of a saved replay decodes in ffmpeg with sound.
 
 ## Battle camera modes
 

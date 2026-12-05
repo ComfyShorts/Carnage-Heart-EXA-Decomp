@@ -42,6 +42,7 @@
 #include "packfile.h"
 #include "psp_shim.h"
 #include "replay.h"
+#include "replay_camera.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -928,6 +929,7 @@ static int replay_teams(int mine, int theirs, int verbose)
         b.pad_ly = (uint8_t)(r >> 11);
         replay_record_step(dt, b.pad_buttons, b.pad_lx, b.pad_ly);
         battle_sim_step(&b, dt);
+        replay_record_second(&b);
         hashes[n++] = replay_hash(&b);
     }
     replay_record_end(&b);
@@ -946,10 +948,40 @@ static int replay_teams(int mine, int theirs, int verbose)
         replay_free(&loaded);
         read_back = replay_from_file(&loaded, file, size);
         /* a cut file and a wrong magic must be refused */
-        Replay bad;
+        static Replay bad;
         if (read_back && (replay_from_file(&bad, file, size - 1) || (file[0] ^= 1, replay_from_file(&bad, file, size))))
             read_back = false;
         free(file);
+    }
+    if (read_back && (last->seconds < 1 || loaded.seconds != last->seconds ||
+                      memcmp(loaded.sec, last->sec, sizeof loaded.sec) || (last->sec[0][0].flags & 0x3FFu) == 0)) {
+        printf("FAIL replay %d vs %d: the per-second data didn't record or read back (%d s)\n", mine + 1, theirs + 1,
+               last->seconds);
+        return -1;
+    }
+    {   /* the battle's own camera (replay_camera_auto): frames that don't overlap, on
+         * OKEs of the battle, 1-30 s long, and every second of the battle filmed */
+        int covered = 0, frames = 0;
+        bool bad_frame = false;
+        for (int t = 0; t < REPLAY_CAMERA_SLOTS; t++) {
+            uint32_t w = last->camera[t];
+            if (!(w & CAM_USED))
+                continue;
+            frames++;
+            int len = (int)CAM_LEN(w);
+            if (len < 1 || len > 30 || (int)CAM_ROW(w) >= last->count || (w & 0xF) >= 5)
+                bad_frame = true;
+            for (int k = t + 1; k < t + len && k < REPLAY_CAMERA_SLOTS; k++)
+                if (last->camera[k] & CAM_USED)
+                    bad_frame = true;
+            covered += len;
+        }
+        if (!frames || bad_frame || memcmp(loaded.camera, last->camera, sizeof loaded.camera)) {
+            printf("FAIL replay %d vs %d: the battle's camera frames are wrong (%d frames, %d s of %d)\n", mine + 1,
+                   theirs + 1, frames, covered, last->seconds);
+            return -1;
+        }
+        printf("  camera: %d frames over %d s (battle %d s)\n", frames, covered, last->seconds);
     }
     if (!read_back || loaded.steps != n || loaded.seed != last->seed || loaded.count != last->count) {
         printf("FAIL replay %d vs %d: the replay file didn't read back (%zu bytes)\n", mine + 1, theirs + 1, size);

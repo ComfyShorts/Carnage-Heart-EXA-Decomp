@@ -38,6 +38,7 @@ typedef struct BattleCamOke {
     float fwd[3]; /* its facing (+0x50) */
     /* the body's row of 0x08c79118: +0 look height, +4 pitch, +8 distance */
     float look, pitch, dist;
+    float aim[3]; /* the turret's facing (FUN_0886d024's angle on +0x50), for the replay camera */
 } BattleCamOke;
 
 typedef struct BattleCamWorld {
@@ -53,7 +54,47 @@ typedef struct BattleCamWorld {
      * (0x08c79370, by the Change Camera View chip's zoom 0-2) and the view turns in
      * degrees (0x08c7937c, by its view 0-6). */
     float rc_dist[3], rc_turn[7];
+    /* A replay with its camera frames (CBattleSceneCamera +0x60, FUN_0886a348(1)):
+     * Active runs the frames (FUN_0886aefc). `second` is the battle second the camera
+     * reads (int(time) + 1, 0 in the countdown); `frame` the frame word covering it
+     * (0 none) and `frame_start` its first second; `past_end` once the record ends. */
+    bool replay;
+    int second;
+    uint32_t frame;
+    int frame_start;
+    bool past_end;
+    /* FUN_08ae6e80: a point in the map's border, outside the play field. NULL: never. */
+    bool (*outside)(void *user, float x, float z);
 } BattleCamWorld;
+
+/* CReplayCamera (CBattleSceneCamera +0x1c0): one camera frame played back. The fields
+ * are the game's words from +0x50 on. */
+typedef struct BattleReplayCam {
+    uint32_t word;     /* the frame (SCameraRect) */
+    int start;         /* +0x348: its first second */
+    bool active;       /* +0x340: an Active cut runs instead (circle, or no frame) */
+    bool fresh;        /* +0x54: the frame was just set; the next update starts it */
+    bool look_eye;     /* +0x50: view from `eye` at `target` (else orbit `target`) */
+    int type, p[3];    /* +0x5c.. */
+    int oke;           /* the filmed OKE (bits 25-27) */
+    float t;           /* +0x6c */
+    float yaw0, dist0; /* +0x70 / +0x74 */
+    float lift;        /* +0x78 */
+    float dist_goal;   /* +0x7c */
+    float base[3];     /* +0x80 */
+    float off_ang[3];  /* +0x90 */
+    float off[3];      /* +0xa0 */
+    float goal_ang[3]; /* +0xb0 */
+    float look[3];     /* +0xc0 */
+    float ang[3];      /* +0xd0 */
+    float track_from[3], track_dir[3]; /* +0xe0 / +0xf0 */
+    int pair;          /* +0x100 */
+    float a[3], b[3];  /* +0x110 / +0x120 */
+    float dist;        /* +0x130 */
+    float target[3];   /* +0x140 */
+    float eye[3];      /* +0x150 */
+    float rot[3];      /* +0x160 */
+} BattleReplayCam;
 
 typedef struct BattleCamera {
     int mode;        /* +0x44; 3 before the first update */
@@ -87,6 +128,7 @@ typedef struct BattleCamera {
     int rc_view;       /* +0x48: the camera chip's view, -1 the plain chase */
     int rc_zoom;       /* +0x4c */
     float aim[3];      /* +0x100: the turn towards the target */
+    BattleReplayCam rp; /* +0x1c0 */
 } BattleCamera;
 
 void battle_camera_reset(BattleCamera *c, uint32_t seed); /* FUN_0886a170 */
@@ -105,6 +147,9 @@ void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, i
  * update (FUN_0886d5f4's tail) takes the camera's near distance off the view matrix's
  * z translation, for every mode. */
 void battle_camera_pull_back(float eye[3], float at[3], float near);
+/* The Replay Camera editor's preview (CReplayCameraFieldView +0x56f0, FUN_08a55ef8):
+ * one camera frame on its own, from its start when `restart` (FUN_08a55178). */
+void battle_camera_replay_frame(BattleCamera *c, const BattleCamWorld *w, uint32_t word, bool restart, float dt);
 /* What Tracking and Manual remember across battles (DAT_08c79368 / DAT_08c7936c). */
 void battle_camera_forget(void);
 

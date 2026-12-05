@@ -2,10 +2,66 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Replay movie conversion (.avi)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - System Menu > Replay > Convert to Low / S. / H. Res. open Load Replay Data; the
+    replay read asks Display Mode (0x7E), shows the notice (0x7F), then plays into a
+    `.avi` movie; SELECT stops; the closing message (0x80 + status) shows after.
+  - `movie_avi.c`: the port's own JPEG encoder and Motion JPEG AVI writer (480 x 272,
+    29.97 frames a second, 44100 Hz stereo PCM). `replay_movie.c`: the file, the movie
+    clock, the statuses.
+  - `audio.c`: a capture of every channel's output (`psp_audio_capture_*`);
+    `files.c`: `psp_io_host_path`.
+  - Files go to `ms0:/VIDEO` with `--ms`, else `data/VIDEO` (non-native, documented in
+    `docs/mod-features/movie-folder.md`).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - the format, frame rate, sound rate, 330 s, 999 files, messages and statuses: real
+    (export, see battle.md "Movie conversion")
+  - the JPEG qualities 60 / 88 / 100, the file name `CHEXA%03d.avi`, the order of the
+    two messages and where the closing one shows: guesses
+  - `ctest -R movie_avi`; cloud: converted a saved replay (Display Mode Yes and No,
+    SELECT stop), ffmpeg decodes it with sound; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, save a
+  replay, System Menu > Replay > Convert to S. Res., pick it, No, Close: the replay
+  plays, then "Movie file conversion successfully completed."; open
+  `data\VIDEO\CHEXA001.avi` in a video player.
+
+## 2026-12-05: Replay camera (automatic frames, playback, camera editor)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - Battles keep each OKE's per-second data (HP, shot / hit / melee, lock, place,
+    facing) and, at the end, the game's automatic camera frames (`replay_camera.c`).
+    Replay files are version 2 (old files still load).
+  - Replays film themselves with those frames: the five camera types of
+    `CReplayCamera` in `battle_camera.c` (Circle OKE, Fixed Rear, Track, Circle Pair,
+    Circle All); circle or a gap plays an Active cut.
+  - The Replay Menu's Replay Camera opens the camera editor (`replay_camera_edit.c`):
+    timeline, name panel, settings, keys, and the preview (the stage through the
+    frame's camera, OKE boxes with team flags); leaving the result screen with unsaved
+    frames asks first.
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - frames, director, camera types, editor layout, keys and strings: real (export, see
+    battle.md "The replay camera" and "The camera editor")
+  - the border test, the port's heading as the facing: stand-ins
+  - slide animations, the boxes' lighting, a dead OKE's fade: not ported
+  - `ctest -R "battle_camera|battle_replay"`, cloud screenshots against the owner's
+    PPSSPP editor shots; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, play a battle
+  to its end, triangle, Start Replay: the camera cuts between the frames (the log
+  names each). Triangle again, Replay Camera: the editor; move, lengthen and change a
+  frame, cross, then circle on the result screen asks about unsaved changes.
+
 ## 2026-12-05: Replay folder window and the battle result panels
 
 - **Date:** 2026-12-05
-- **Branch and commit:** `claude/project-thread-bmklc9` (not committed yet)
+- **Branch and commit:** `claude/project-thread-bmklc9`, d8fbc03 (PR 52)
 - **What changed:**
   - Save / Load Replay Data: triangle (Select Folder) opens the game's folder wheel
     (`replay_folders.c`): the Replay Data folders on a turning wheel, New Folder, the

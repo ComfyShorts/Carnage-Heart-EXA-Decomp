@@ -97,6 +97,8 @@ const char *battle_menu_test_string(int id);
  * after battle_menu_update returned 0 for it; else -1. The caller starts that mode
  * with the loaded data, as the game's CSystemMngr result 1 does. */
 int battle_menu_take_loaded(void);
+/* After a movie conversion (replay_movie.h): its closing message for `status`. */
+void battle_menu_movie_message(int status);
 
 const BattleSetup *battle_menu_setup(void);
 
