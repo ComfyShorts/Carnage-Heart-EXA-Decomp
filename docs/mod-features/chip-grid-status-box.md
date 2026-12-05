@@ -14,9 +14,10 @@ While you edit chips, the box shows:
   (column, row), counted from 1;
 - the name of the chip under the cursor;
 - an error line, in red, when the chip there has a problem (the error text itself is
-  the game's own, read from your EBOOT);
-- the chip grid's zoom level, for example `Zoom 100 %  (SELECT)` (see
-  [chip-grid-zoom.md](chip-grid-zoom.md)).
+  the game's own, read from your EBOOT).
+
+The zoom level used to be shown here too; it is now in the button-hint strip (see
+[chip-grid-zoom.md](chip-grid-zoom.md)).
 
 ## How to use it
 
@@ -30,5 +31,5 @@ Edit Chips** and the other grid modes.
 
 ## Where it lives
 
-- Code: `src/game/oke_soft.c` (the status box drawing, near `Zoom %s  (SELECT)`).
+- Code: `src/game/oke_soft.c` (`draw_status`).
 - Notes: `docs/screens.md`, Software Setup, "The chip areas" row.

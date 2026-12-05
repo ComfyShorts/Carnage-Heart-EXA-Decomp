@@ -2,6 +2,31 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Chip grid: no more light lines; the zoom hint moves to the button strip
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 15, not merged)
+- **What changed:**
+  - The thin light lines across the chip grid (one down, one across, near the
+    cursor) are gone. They were a port bug: the floor tiles' screen places were
+    worked out in single precision, and for one column and one row the rounding came
+    out a pixel different from the tile beside it, leaving a 1-pixel gap where the
+    background showed through. The places are now worked out in double precision and
+    each tile runs to where the next one starts.
+  - The port's zoom hint (`SELECT Zoom 100%`) is now in the button-hint strip above
+    the help line, at its right end (a line higher when the game's hints fill the
+    strip), instead of in the dark info box.
+- **Why:** the owner's chip grid screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Checked: cloud shots with the background replaced by magenta show no gaps at
+    100% and 75%, before (gap at x 143 and y 143) and after.
+  - Not tested: real Windows.
+- **How to test:** Edit Chips: no light lines on the grid; press SELECT and watch the
+  hint at the bottom right change (100%, 75%, 50%, 33%, Fit).
+- **Docs updated:** `docs/mod-features/chip-grid-zoom.md`,
+  `docs/mod-features/chip-grid-status-box.md`, `docs/screens.md`.
+- **Known gaps:** the game's button sheet has no SELECT picture, so SELECT is text.
+
 ## 2026-12-05: Placed-chip menu (parameter sub-menu) laid out as the game's
 
 - **Date:** 2026-12-05
