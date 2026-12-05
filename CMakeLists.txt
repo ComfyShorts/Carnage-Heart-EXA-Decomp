@@ -286,10 +286,12 @@ endif()
 # The GPU renderer's device, shared renderer and present shader (skips without Vulkan).
 add_test(NAME gpu_present COMMAND chexa-gpu-test)
 set_tests_properties(gpu_present PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
-# GPU step 2: the GE's untextured primitives on the GPU, against the software picture.
+# GPU steps 2-3: the GE's primitives and textures on the GPU, against the software picture.
 add_test(NAME gpu_ge_draw COMMAND chexa-gpu-ge-test)
 add_test(NAME gpu_ge_draw_2x COMMAND chexa-gpu-ge-test --scale 2)
-set_tests_properties(gpu_ge_draw gpu_ge_draw_2x PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+add_test(NAME gpu_ge_draw_3x COMMAND chexa-gpu-ge-test --scale 3)
+add_test(NAME gpu_ge_draw_4x COMMAND chexa-gpu-ge-test --scale 4)
+set_tests_properties(gpu_ge_draw gpu_ge_draw_2x gpu_ge_draw_3x gpu_ge_draw_4x PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
 set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
                      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")

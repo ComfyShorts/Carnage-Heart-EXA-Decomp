@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: GPU renderer step 3 (textures on the GPU)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `ge.c`: textures decoded to RGBA with the software GE's `texel()` and kept on the
+    GPU by a hash of place, format, CLUT and bytes (hashed again only when they may have
+    changed); texture coordinates and clip w per vertex; the sprite filter chosen at
+    the GPU's size; alpha test on the GPU.
+  - `gpu.c`: texture cache (1024 / 256 MB, least recently used out), samplers, the
+    fragment uniforms; `ge.frag` does the texture functions and the alpha test.
+  - The log says at exit how many frames the GPU drew and how many came from software.
+  - `gpu_ge_draw` tests now cover textures (8888, 4444, 5551, CLUT4, CLUT8, swizzled,
+    wrap/clamp, nearest/bilinear, minified, every texture function, the alpha test, a
+    perspective quad) at 1x to 4x.
+- **Why:** step 3 of the GPU renderer plan.
+- **Real or guess or not tested:**
+  - test drawings vs the software picture, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): menus and story scenes drawn by the GPU, same as
+    Software at 2x apart from 16-bit rounding/dither; a battle shown from software (fog)
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, Drawing:
+  GPU, Internal resolution 2x. Menus and story scenes sharp; battles 1x for now. On
+  quit the log says `[gpu] frames shown: ...`.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
 ## 2026-12-05: GPU renderer step 2 (untextured drawing on the GPU)
 
 - **Date:** 2026-12-05

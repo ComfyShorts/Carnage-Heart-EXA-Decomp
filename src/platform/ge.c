@@ -2201,6 +2201,113 @@ static bool g_gpu_on;
 
 void psp_ge_set_gpu(bool on) { g_gpu_on = on; }
 
+/* Textures for the GPU (step 3): decoded to RGBA once and kept there by a key, the hash
+ * of their place, format, CLUT and bytes. The bytes are hashed again only when they may
+ * have changed: a new texture state, a new CLUT, a new list, or a draw or block
+ * transfer into them (render-to-texture). */
+static struct {
+    uint32_t sig[8];
+    uint32_t clut_gen, list_gen;
+    uintptr_t lo, hi;   /* the bytes level 0 reads */
+    bool dirty;
+    uint64_t key;
+    uint32_t *rgba;
+    size_t cap;
+} g_gtex;
+static uint32_t g_gpu_list_gen = 1;
+
+static uint64_t hash_bytes(uint64_t h, const void *p, size_t n)
+{
+    const uint8_t *b = p;
+    uint32_t h1 = (uint32_t)h, h2 = (uint32_t)(h >> 32);
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint32_t a, c;
+        memcpy(&a, b + i, 4);
+        memcpy(&c, b + i + 4, 4);
+        h1 = (h1 ^ a) * 0x01000193u;
+        h2 = (h2 ^ c) * 0x5bd1e995u;
+        h2 ^= h1 >> 15;
+    }
+    for (; i < n; i++)
+        h1 = (h1 ^ b[i]) * 0x01000193u;
+    return (uint64_t)h2 << 32 | h1;
+}
+
+/* A write into VRAM range lo..hi: the texture there is hashed again. */
+static void gpu_tex_written(uintptr_t lo, uintptr_t hi)
+{
+    if (lo < g_gtex.hi && g_gtex.lo < hi)
+        g_gtex.dirty = true;
+}
+
+/* The primitive's texture on the GPU: its number, or -1 (and why in *no). */
+static int gpu_texture(const Target *t, const char **no)
+{
+    const Tex *x = &t->tx;
+    const TexLevel *L = &x->lv[0];
+    if (x->tpf > 7) {
+        *no = "DXT textures";
+        return -1;
+    }
+    if (x->mip) {
+        *no = "mipmaps";
+        return -1;
+    }
+    if (!L->base || L->w > 1024 || L->h > 1024) {
+        *no = "an unusual texture size";
+        return -1;
+    }
+    size_t rows = x->swizzle ? (size_t)((L->h + 7) & ~7) : (size_t)L->h;
+    size_t bytes = rows * (size_t)L->stride * (size_t)x->bpp / 8;
+    uintptr_t lo = (uintptr_t)L->base, hi = lo + bytes;
+    /* Primitives still queued for the raster threads may draw into it: draw them first. */
+    if (g_rq.njobs)
+        for (int k = 0; k < g_rq.nwrites; k++)
+            if (overlaps((Range){lo, hi}, g_rq.writes[k])) {
+                raster_flush();
+                break;
+            }
+    uint32_t sig[8] = {(uint32_t)lo, (uint32_t)(x->tpf | x->swizzle << 4), (uint32_t)L->w, (uint32_t)L->h,
+                       (uint32_t)L->stride, (uint32_t)(x->clut_shift | x->clut_mask << 8 | x->clut_offset << 16),
+                       x->clut ? (uint32_t)(arg(CMD_CLUT) & 3) : 0u, 0};
+    bool same = !memcmp(sig, g_gtex.sig, sizeof sig) && !g_gtex.dirty && g_gtex.list_gen == g_gpu_list_gen &&
+                (!x->clut || g_gtex.clut_gen == g_clut_gen);
+    if (!same) {
+        uint64_t h = hash_bytes(0x9E3779B97F4A7C15ull, sig, sizeof sig);
+        h = hash_bytes(h, L->base, bytes);
+        if (x->clut)
+            h = hash_bytes(h, x->clut, 512 * 4);
+        memcpy(g_gtex.sig, sig, sizeof sig);
+        g_gtex.clut_gen = g_clut_gen;
+        g_gtex.list_gen = g_gpu_list_gen;
+        g_gtex.lo = lo;
+        g_gtex.hi = hi;
+        g_gtex.dirty = false;
+        g_gtex.key = h;
+    }
+    int n = psp_gpu_tex_find(g_gtex.key);
+    if (n >= 0)
+        return n;
+    size_t need = (size_t)L->w * (size_t)L->h;
+    if (need > g_gtex.cap) {
+        uint32_t *p = SDL_realloc(g_gtex.rgba, need * 4);
+        if (!p) {
+            *no = "a texture (out of memory)";
+            return -1;
+        }
+        g_gtex.rgba = p;
+        g_gtex.cap = need;
+    }
+    for (int v = 0; v < L->h; v++)
+        for (int u = 0; u < L->w; u++)
+            g_gtex.rgba[(size_t)v * L->w + u] = texel(x, L, u, v);
+    n = psp_gpu_tex_add(g_gtex.key, g_gtex.rgba, L->w, L->h);
+    if (n < 0)
+        *no = "a texture the GPU refused";
+    return n;
+}
+
 /* The GPU's state for a primitive; false if it can't draw it yet. */
 static bool gpu_begin(const Target *t, GpuState *s)
 {
@@ -2210,20 +2317,22 @@ static bool gpu_begin(const Target *t, GpuState *s)
     uint32_t keep = t->clear ? 0 : t->keep;
     if (t->psm == 0)
         keep &= 0xFFFFFFu; /* 565 has no alpha */
-    const char *no = t->tex                        ? "textures"
-                     : t->ate && t->at_func != 1   ? "alpha test"
-                     : t->fog                      ? "fog"
+    const char *no = t->fog                        ? "fog"
                      : t->spec                     ? "separate specular colour"
                      : t->ste && !t->clear         ? "stencil"
                      : keep                        ? "pixel masks"
                      : (g_ge.reg[CMD_LOE] & 1)     ? "logic ops"
                      : (g_ge.reg[CMD_CTE] & 1)     ? "color test"
                                                    : NULL;
+    int tex = -1;
+    if (!no && t->tex)
+        tex = gpu_texture(t, &no);
     if (no) {
         psp_gpu_ge_unsupported(no);
         return false;
     }
     memset(s, 0, sizeof *s);
+    s->tex = tex;
     s->clear = t->clear;
     if (t->clear) {
         s->write_rgb = (t->cmode & 0x100) != 0;
@@ -2241,6 +2350,20 @@ static bool gpu_begin(const Target *t, GpuState *s)
         s->op = (uint8_t)t->op;
         s->sfix = t->sfix;
         s->dfix = t->dfix;
+        s->atest = t->ate;
+        s->at_func = (uint8_t)t->at_func;
+        s->at_ref = (uint8_t)t->at_ref;
+        s->at_mask = (uint8_t)t->at_mask;
+    }
+    if (tex >= 0) {
+        s->tfunc = (uint8_t)t->tfunc;
+        s->trgba = t->trgba;
+        s->tdbl = t->tdbl;
+        s->tenv = t->tenv;
+        /* Triangles without mipmaps: the software GE always takes the magnifying filter. */
+        s->min_linear = s->mag_linear = t->tx.filter_mag;
+        s->clamp_u = t->tx.cu;
+        s->clamp_v = t->tx.cv;
     }
     s->x0 = (int16_t)t->x0;
     s->y0 = (int16_t)t->y0;
@@ -2252,7 +2375,20 @@ static bool gpu_begin(const Target *t, GpuState *s)
 static GpuVtx gpu_vtx(float x, float y, float z, uint32_t color)
 {
     float d = z / 65535.0f;
-    GpuVtx v = {x, y, d < 0 ? 0 : d > 1 ? 1 : d, color};
+    GpuVtx v = {x, y, d < 0 ? 0 : d > 1 ? 1 : d, 1, 0, 0, color};
+    return v;
+}
+
+/* A vertex with its texture coordinates, 0..1 across level 0 (through mode gives texels). */
+static GpuVtx gpu_vtx_tex(const Target *t, const Vtx *p, uint32_t color, bool persp)
+{
+    GpuVtx v = gpu_vtx(p->x, p->y, p->z, color);
+    if (t->tex) {
+        v.u = t->through ? p->u / t->tsu : p->u;
+        v.v = t->through ? p->v / t->tsv : p->v;
+    }
+    if (persp && !t->through)
+        v.w = p->w;
     return v;
 }
 
@@ -2268,6 +2404,12 @@ static void gpu_emit(const Target *t, int kind, const Vtx *a, const Vtx *b, cons
 {
     GpuVtx v[6];
     int n = 6;
+    const GpuState *st = t->gpu;
+    GpuState sprite_st;
+    if (t->tex && (kind == JOB_POINT || kind == JOB_LINE)) {
+        psp_gpu_ge_unsupported("textured points or lines");
+        return;
+    }
     switch (kind) {
     case JOB_POINT: {
         float x = floorf(a->x), y = floorf(a->y);
@@ -2290,8 +2432,26 @@ static void gpu_emit(const Target *t, int kind, const Vtx *a, const Vtx *b, cons
     }
     case JOB_SPRITE: {
         uint32_t col = pack(b->c);
-        gpu_quad(v, gpu_vtx(a->x, a->y, b->z, col), gpu_vtx(b->x, a->y, b->z, col), gpu_vtx(b->x, b->y, b->z, col),
-                 gpu_vtx(a->x, b->y, b->z, col));
+        GpuVtx pa = gpu_vtx_tex(t, a, col, false), pb = gpu_vtx_tex(t, b, col, false);
+        pa.z = pb.z;
+        GpuVtx p1 = pa, p3 = pa;
+        p1.x = pb.x, p1.u = pb.u;
+        p3.y = pb.y, p3.v = pb.v;
+        gpu_quad(v, pa, p1, pb, p3);
+        if (t->tex) {
+            /* draw_sprite: the minifying or the magnifying filter for the whole sprite,
+             * from its texel step at the size the GPU draws it. */
+            float ua, va, ub, vb;
+            texcoords(t, a, &ua, &va);
+            texcoords(t, b, &ub, &vb);
+            float k = (float)psp_gpu_ge_scale();
+            float du = b->x != a->x ? (ub - ua) / ((b->x - a->x) * k) : 0;
+            float dv = b->y != a->y ? (vb - va) / ((b->y - a->y) * k) : 0;
+            float lod = fabsf(du) < 1.0f && fabsf(dv) < 1.0f ? -1.0f : lod_of(&t->tx, fmaxf(fabsf(du), fabsf(dv)));
+            sprite_st = *st;
+            sprite_st.min_linear = sprite_st.mag_linear = lod <= 0.0f ? t->tx.filter_mag : t->tx.filter_min;
+            st = &sprite_st;
+        }
         break;
     }
     default: {
@@ -2300,14 +2460,14 @@ static void gpu_emit(const Target *t, int kind, const Vtx *a, const Vtx *b, cons
             return;
         bool g = kind == JOB_TRI_GOURAUD;
         uint32_t flat = pack(c->c);
-        v[0] = gpu_vtx(a->x, a->y, a->z, g ? pack(a->c) : flat);
-        v[1] = gpu_vtx(b->x, b->y, b->z, g ? pack(b->c) : flat);
-        v[2] = gpu_vtx(c->x, c->y, c->z, flat);
+        v[0] = gpu_vtx_tex(t, a, g ? pack(a->c) : flat, true);
+        v[1] = gpu_vtx_tex(t, b, g ? pack(b->c) : flat, true);
+        v[2] = gpu_vtx_tex(t, c, flat, true);
         n = 3;
         break;
     }
     }
-    psp_gpu_ge_draw(t->gpu, v, n);
+    psp_gpu_ge_draw(st, v, n);
 }
 
 static Vtx scaled(const Vtx *v, float n)
@@ -2444,8 +2604,12 @@ static void do_prim(uint32_t data)
     if (shadow_target(&t, &hi))
         t.hi = &hi;
     GpuState gs;
-    if (g_gpu_on && gpu_begin(&t, &gs))
-        t.gpu = &gs;
+    if (g_gpu_on) {
+        /* A draw into a texture the GPU keeps: hashed again at its next use. */
+        gpu_tex_written((uintptr_t)t.fb, (uintptr_t)t.fb + (size_t)t.fbw * (size_t)(t.by1 + 1) * (t.psm == 3 ? 4 : 2));
+        if (gpu_begin(&t, &gs))
+            t.gpu = &gs;
+    }
 
     Vtx win[3];
     Clip cwin[3];
@@ -2550,6 +2714,9 @@ static void do_transfer(void)
     for (int y = 0; y < h; y++)
         memmove(d + ((size_t)(dy + y) * dw + dx) * bpp, s + ((size_t)(sy + y) * sw + sx) * bpp, (size_t)w * bpp);
     shadow_transfer(d, dw, bpp, dx, dy, w, h);
+    if (g_gpu_on)
+        gpu_tex_written((uintptr_t)d + (uintptr_t)((dy * dw + dx) * bpp),
+                        (uintptr_t)d + (uintptr_t)(((dy + h - 1) * dw + dx + w) * bpp));
     if (g_gpu_on && d >= g_vram && d < g_vram + PSP_EDRAM_SIZE)
         psp_gpu_ge_reload((uint32_t)(d - g_vram) + (uint32_t)((dy * dw + dx) * bpp),
                           (uint32_t)(((h - 1) * dw + w) * bpp));
@@ -2615,8 +2782,10 @@ static void run_list(GeList *l)
     run_list_queued(l);
     raster_flush();
     shadow_after_list();
-    if (g_gpu_on)
+    if (g_gpu_on) {
         psp_gpu_ge_end_list();
+        g_gpu_list_gen++;
+    }
 }
 
 static void run_list_queued(GeList *l)
