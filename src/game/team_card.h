@@ -20,6 +20,9 @@ int team_card_height(int type);
 /* Team `team` (or -1) with `number` (1-16) at (x, y); `lit` picks the background's
  * first frame (the window's sub-type 1). Returns the height. */
 int team_card_draw(int team, int number, int type, int x, int y, bool lit);
+/* The Test Program's card of a battle team (type 8): side 0 Enemy, 1 Friend.
+ * Returns its height. */
+int team_card_draw_battle(int side, int x, int y);
 
 /* CTeamFormationWnd (0x22 square, at (0x1B6, 0x12) on Register Member): the grid
  * with member `slot` marked; `moving_spot` >= 0 draws that member there instead. */

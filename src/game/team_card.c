@@ -199,6 +199,27 @@ int team_card_draw(int team, int number, int type, int x, int y, bool lit)
     return h;
 }
 
+/* Type 8 (FUN_08acacb8, the Test Program's CBattleInfoWnd): bm_can00 in frame 1 for
+ * the Enemy (side 0) and frame 0 for the Friend, the header bm_enemy (0x2EF) or
+ * bm_friend (0x2EE) as a 0x60 x 0xD rect at the layout's (0x24, 2) (FUN_08acc8d0),
+ * the grid with the marks, "1 2 3" and the names, and the pictures; no number, name,
+ * owner, emblem or records. */
+int team_card_draw_battle(int side, int x, int y)
+{
+    int team = BATTLE_TEAM(side);
+    Picture *bg = ui_part(PART_BG_SHORT);
+    if (bg) {
+        picture_set_frame(bg, side == 0 ? 1 : 0);
+        picture_draw(bg, x, y, 0, BLEND_ALPHA, WHITE, 0, 0);
+        picture_set_frame(bg, 0);
+    }
+    rect(side == 0 ? 0x2EF : 0x2EE, x + 0x24, y + 2, 0, 0, 0x60, 0xD);
+    draw_grid(team, x, y);
+    draw_member_names(team, x, y);
+    draw_pictures(team, x, y);
+    return bg ? picture_height(bg) : 0x60;
+}
+
 /* CTeamFormationWnd (FUN_08abdb94, draw FUN_08abe480 / FUN_08abe5c8): the grid, its
  * frame (bf_fmlt at (-7, -7)), the members' marks (0x38 + m, 0x3B + m for the one
  * being set up, over bf_fmcur1 added). */

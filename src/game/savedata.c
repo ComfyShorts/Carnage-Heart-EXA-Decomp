@@ -79,12 +79,58 @@ void savedata_new_system(void)
 }
 
 /* FUN_08ad321c */
+static void put_float(uint8_t *p, float f)
+{
+    uint32_t w;
+    memcpy(&w, &f, 4);
+    put_word(p, w);
+}
+
+static float get_float(const uint8_t *p)
+{
+    uint32_t w = get_word(p);
+    float f;
+    memcpy(&f, &w, 4);
+    return f;
+}
+
+/* CTeamDataBase's constructor (FUN_08ad321c): the three formation entries
+ * (LAB_08ad3148) have +0xC and +0x1C 1.0 and no card or spot (-1). */
 static void new_team_card(uint8_t *t)
 {
     memset(t, 0, TEAM_CARD_SIZE);
     put_half(t + 0x320, 1);
     put_half(t + 0x322, 1);
     put_half(t + 0x324, 1);
+    for (int m = 0; m < 3; m++) {
+        uint8_t *f = t + 0x290 + 0x30 * m;
+        put_float(f + 0xC, 1.0f);
+        put_float(f + 0x1C, 1.0f);
+        put_word(f + 0x20, 0xFFFFFFFFu);
+        put_word(f + 0x24, 0xFFFFFFFFu);
+    }
+}
+
+/* CBattleParam (+0x40C40) and the test stage (+0x41300). */
+#define BATTLE_PARAM 0x40C40
+#define TEST_STAGE (BATTLE_PARAM + 0x6C0)
+
+static uint8_t *battle_param(void)
+{
+    return (uint8_t *)&g_save.db + BATTLE_PARAM;
+}
+
+/* FUN_0887e190, then the new game's 120 s (FUN_0889c51c: FUN_0887e2f8(120)). */
+static void new_battle_param(void)
+{
+    uint8_t *p = battle_param();
+    memset(p, 0, 0x34);
+    put_float(p + 4, 540.0f);
+    put_float(p + 8, 120.0f);
+    put_float(p + 0xC, 1.0f);
+    put_word(p + 0x10, 1);
+    for (int i = 0; i < 4; i++)
+        put_word(p + 0x18 + 4 * i, 1);
 }
 
 /* ---- the chip editor's block ---- */
@@ -274,11 +320,12 @@ void savedata_new_game(void)
         new_team_card(db->team[i]);
     uint8_t *b = (uint8_t *)db;
     put_word(b + 0x40C08 + 0x2C, 1);          /* FUN_0889c420 [0xB] */
-    for (int i = 0; i < 2; i++) {             /* FUN_0889c51c: two team cards, word 0 = 1 */
+    new_battle_param();                       /* FUN_0889c51c */
+    for (int i = 0; i < 2; i++) {             /* two team cards, word 0 = 1 */
         new_team_card(b + 0x40C80 + TEAM_CARD_SIZE * i);
         put_word(b + 0x40C80 + TEAM_CARD_SIZE * i, 1);
     }
-    put_word(b + 0x40C40 + 0x6C0, 0x19);
+    put_word(b + TEST_STAGE, 0x19);
     new_software_scene(b + SOFT_SCENE);
     put_word(b + 0x44EE8, 1);
     put_word(b + 0x45068, 1);
@@ -294,9 +341,37 @@ bool savedata_card_used(int card)
     return card >= 0 && card < SAVE_CARDS && get_word(g_save.db.card[card].header) != 0;
 }
 
+static OkeDataBase g_sim[SIM_CARDS];
+static bool g_sim_tried;
+
+/* CCarnageHeart::Reinitialize (FUN_0889f260): the simulation OKEs' records. */
+static void load_sim_cards(void)
+{
+    static const char *const k_path[SIM_CARDS] = {"preset/oke_t01_1.bin", "preset/oke_t01_2.bin"};
+    g_sim_tried = true;
+    Pack pack;
+    if (pack_open(&pack, "disc0:/PSP_GAME/USRDIR") < 0)
+        return;
+    for (int i = 0; i < SIM_CARDS; i++) {
+        const PackEntry *e = pack_find(&pack, k_path[i]);
+        if (!e || pack_read(&pack, e, &g_sim[i], sizeof g_sim[i]) != (long)sizeof g_sim[i]) {
+            memset(&g_sim[i], 0, sizeof g_sim[i]);
+            SDL_Log("[save] %s missing", k_path[i]);
+        }
+    }
+    pack_close(&pack);
+}
+
 const OkeDataBase *savedata_card(int card)
 {
-    return card >= 0 && card < SAVE_CARDS ? &g_save.db.card[card] : NULL;
+    if (card >= 0 && card < SAVE_CARDS)
+        return &g_save.db.card[card];
+    if (card >= SIM_CARD_FIRST && card < SIM_CARD_FIRST + SIM_CARDS) {
+        if (!g_sim_tried)
+            load_sim_cards();
+        return &g_sim[card - SIM_CARD_FIRST];
+    }
+    return NULL;
 }
 
 int savedata_card_status(int card)
@@ -337,10 +412,13 @@ void savedata_card_copy(int from, int to)
 
 void savedata_card_name(int card, char *out, size_t n)
 {
-    out[0] = 0;
-    if (card < 0 || card >= SAVE_CARDS || !n)
+    if (!n)
         return;
-    const char *name = (const char *)g_save.db.card[card].header + 4;
+    out[0] = 0;
+    const OkeDataBase *c = savedata_card(card);
+    if (!c)
+        return;
+    const char *name = (const char *)c->header + 4;
     size_t len = strnlen(name, 0x1C);
     if (len >= n)
         len = n - 1;
@@ -527,6 +605,75 @@ void savedata_add_money(int amount)
 
 #define RECORD_BASE 0x481F0
 
+static uint8_t *team_card(int team);
+
+void savedata_test_repair(void)
+{
+    static const uint8_t zero[0x34];
+    if (!memcmp(battle_param(), zero, 0x34))
+        new_battle_param();
+    for (int side = 0; side < 2; side++) {
+        uint8_t *t = team_card(BATTLE_TEAM(side));
+        for (int m = 0; m < 3; m++) {
+            uint8_t *f = t + 0x290 + 0x30 * m;
+            if (!memcmp(f, zero, 0x30)) {
+                put_float(f + 0xC, 1.0f);
+                put_float(f + 0x1C, 1.0f);
+                put_word(f + 0x20, 0xFFFFFFFFu);
+                put_word(f + 0x24, 0xFFFFFFFFu);
+            }
+        }
+    }
+}
+
+int savedata_test_stage(void)
+{
+    int st = (int)get_word((uint8_t *)&g_save.db + TEST_STAGE);
+    return st >= 0 && st <= 0x19 ? st : 0x19;
+}
+
+void savedata_set_test_stage(int stage)
+{
+    if (stage >= 0 && stage <= 0x19)
+        put_word((uint8_t *)&g_save.db + TEST_STAGE, (uint32_t)stage);
+}
+
+int savedata_test_map_size(void)
+{
+    float f = get_float(battle_param() + 4);
+    return f >= 180.0f && f <= 540.0f ? (int)f : 540;
+}
+
+void savedata_set_test_map_size(int metres)
+{
+    if (metres >= 180 && metres <= 540)
+        put_float(battle_param() + 4, (float)metres);
+}
+
+int savedata_test_time(void)
+{
+    float f = get_float(battle_param() + 8);
+    return f >= 30.0f && f <= 300.0f ? (int)f : 120;
+}
+
+void savedata_set_test_time(int seconds)
+{
+    if (seconds >= 30 && seconds <= 300)
+        put_float(battle_param() + 8, (float)seconds);
+}
+
+int savedata_test_barricade(void)
+{
+    int b = (int)get_word(battle_param() + 0x10);
+    return b >= 0 && b <= 2 ? b : 1;
+}
+
+void savedata_set_test_barricade(int b)
+{
+    if (b >= 0 && b <= 2)
+        put_word(battle_param() + 0x10, (uint32_t)b);
+}
+
 int savedata_record_word(int offset)
 {
     if (offset < 0 || offset > 0x1A0 || (offset & 3))
@@ -650,7 +797,11 @@ void savedata_battle_mode_new(void)
 
 static uint8_t *team_card(int team)
 {
-    return team >= 0 && team < SAVE_TEAMS ? g_save.db.team[team] : NULL;
+    if (team >= 0 && team < SAVE_TEAMS)
+        return g_save.db.team[team];
+    if (team >= BATTLE_TEAM(0) && team <= BATTLE_TEAM(1))
+        return (uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE * (team - BATTLE_TEAM(0));
+    return NULL;
 }
 
 int savedata_team_status(int team)
@@ -665,6 +816,8 @@ int savedata_team_member(int team, int m)
     if (!t || m < 0 || m >= TEAM_MEMBERS || get_word(t) == 0)
         return -1;
     int card = (int)get_word(t + 0x290 + 0x30 * m + 0x20);
+    if (team >= BATTLE_TEAM(0)) /* the battle teams also take the simulation OKEs */
+        return savedata_card(card) ? card : -1;
     return card >= 0 && card < SAVE_CARDS ? card : -1;
 }
 

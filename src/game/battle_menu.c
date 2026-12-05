@@ -27,6 +27,7 @@
 #include "osk.h"
 #include "shop_menu.h"
 #include "team_menu.h"
+#include "team_card.h"
 #include "ui.h"
 
 /* ---- data in the EBOOT (splat addresses) ---- */
@@ -125,22 +126,34 @@ static const char *arena_name(int i)
  * The player's 32 cards (FUN_0889ec18) are the save's (g_save, savedata.c): blank
  * for a new game (CCarnageHeart::Reinitialize, FUN_0889f260), or the ones of the
  * Battle Data loaded through Continue. After them come the two simulation OKEs the
- * game loads into slots 32 + 6 and 32 + 7 on every start, which aren't saved. */
+ * game loads into cards 32 + 6 and 32 + 7 on every start (SIM_CARD_FIRST), which
+ * aren't saved. The port's card list shows the 32, then the two: list position
+ * PLAYER_CARDS + k is card SIM_CARD_FIRST + k. */
 
 #define PLAYER_CARDS SAVE_CARDS
-#define CARD_COUNT (PLAYER_CARDS + 2)
+#define CARD_COUNT (PLAYER_CARDS + SIM_CARDS)
+
+static int list_card(int pos)
+{
+    return pos >= PLAYER_CARDS ? SIM_CARD_FIRST + pos - PLAYER_CARDS : pos;
+}
+
+static int card_pos(int card)
+{
+    return card >= SIM_CARD_FIRST ? PLAYER_CARDS + card - SIM_CARD_FIRST : card;
+}
 
 static bool card_used(int card)
 {
-    return card >= PLAYER_CARDS ? card < CARD_COUNT : savedata_card_used(card);
+    return card >= SIM_CARD_FIRST ? card < SIM_CARD_FIRST + SIM_CARDS : savedata_card_used(card);
 }
 
 /* The simulation OKEs' records in the pack; NULL for the player's cards. */
 static const char *card_path(int card)
 {
-    if (card == PLAYER_CARDS)
+    if (card == SIM_CARD_FIRST)
         return "preset/oke_t01_1.bin";
-    if (card == PLAYER_CARDS + 1)
+    if (card == SIM_CARD_FIRST + 1)
         return "preset/oke_t01_2.bin";
     return NULL;
 }
@@ -149,8 +162,10 @@ static const char *card_path(int card)
  * (docs/screens.md); a card without a name shows "No Name". */
 static void card_label(int card, char *out, size_t n)
 {
-    if (card >= PLAYER_CARDS) {
-        snprintf(out, n, "Simulation OKE %d", card - PLAYER_CARDS + 1);
+    if (card >= SIM_CARD_FIRST) {
+        char name[32];
+        savedata_card_name(card, name, sizeof name);
+        snprintf(out, n, "%s", name[0] ? name : "No Name");
     } else if (savedata_card_used(card)) {
         char name[32];
         savedata_card_name(card, name, sizeof name);
@@ -167,7 +182,13 @@ static int first_card(void)
     for (int i = 0; i < PLAYER_CARDS; i++)
         if (savedata_card_used(i))
             return i;
-    return PLAYER_CARDS;
+    return SIM_CARD_FIRST;
+}
+
+/* The card list's line for a position. */
+static void list_label(int pos, char *out, size_t n)
+{
+    card_label(list_card(pos), out, n);
 }
 
 /* Hands a card to the battle as member m of a side: a saved card by index, a
@@ -176,7 +197,8 @@ static void setup_card(BattleSetup *s, int side, int m, int card, int spot)
 {
     BattleOke *o = &s->oke[side][m];
     o->card = card < PLAYER_CARDS ? card : -1;
-    snprintf(o->path, sizeof o->path, "%s", card < PLAYER_CARDS ? "" : card_path(card));
+    const char *path = card_path(card);
+    snprintf(o->path, sizeof o->path, "%s", path ? path : "");
     card_label(card, o->label, sizeof o->label);
     o->spot = spot;
     if (s->count[side] < m + 1)
@@ -214,13 +236,9 @@ static struct {
     UiMenu mode, select, test, field, arena, sys;
     int team_side;          /* Select OKE to Test: 0 Enemy, 1 Friend */
     int team_slot;          /* and the member slot, 0-2 */
-    int team[2][SETUP_TEAM_MAX]; /* the registered cards per team, packed, -1 none */
-    int card_cursor, card_scroll;
-    int stage;              /* the Test Program's stage, 0-25 */
+    /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
+    int card_cursor, card_scroll; /* list positions (list_card) */
     int stage_cursor, stage_scroll;
-    int map_size;           /* 0-2: 180 / 360 / 540 m */
-    int barricade;          /* 0-2 */
-    int test_time;          /* seconds, 30-300 */
     int opponent, opp_scroll;
     int arena_team;         /* the arena team: a team card 0-15, -1 none */
     int team_cursor, team_scroll;
@@ -404,18 +422,38 @@ static void build_arena_menu(void)
         ui_menu_add(&g.arena, s_arena(3 + i), i, 0x2D + i, PART_BF_MENB4, PART_BF_MENL4);
 }
 
+/* The test teams' members (the save's battle teams, BATTLE_TEAM): card or -1. */
+static int test_member(int side, int m)
+{
+    return m < TEAM_MEMBERS ? savedata_team_member(BATTLE_TEAM(side), m) : -1;
+}
+
+/* Map Size's index for the field menu's strings 14-16: 180 / 360 / 540 m. */
+static int map_size_index(void)
+{
+    return SDL_clamp(savedata_test_map_size() / 180 - 1, 0, 2);
+}
+
+/* The Test Program's top menu shows no values (the time is drawn by CBattleInfoWnd);
+ * the field menu's values are the port's until that screen is ported. */
 static void refresh_values(void)
 {
-    static const int k_size[3] = {180, 360, 540};
-    (void)k_size;
-    snprintf(g.value[0], sizeof g.value[0], "%d", g.test_time);
-    g.test.item[2].value = g.value[0];
-    g.field.item[0].value = s_stage(g.stage);
-    g.field.item[1].value = s_test(14 + g.map_size);
-    g.field.item[2].value = s_test(17 + g.barricade);
+    g.field.item[0].value = s_stage(savedata_test_stage());
+    g.field.item[1].value = s_test(14 + map_size_index());
+    g.field.item[2].value = s_test(17 + savedata_test_barricade());
 }
 
 static bool play_field(int field);
+static bool stage_ok(int stage);
+
+/* CBattleTestMngr::normalizeDataBase (FUN_08824084): a stage that can't be chosen
+ * becomes stage 2. The port first repairs what older port saves left blank. */
+static void normalize_test(void)
+{
+    savedata_test_repair();
+    if (!savedata_stage_available(savedata_test_stage()))
+        savedata_set_test_stage(2);
+}
 
 static void menu_start(bool story)
 {
@@ -432,14 +470,7 @@ static void menu_start(bool story)
     build_test_menu();
     build_field_menu();
     build_arena_menu();
-    for (int t = 0; t < 2; t++)
-        for (int m = 0; m < SETUP_TEAM_MAX; m++)
-            g.team[t][m] = -1;
     g.arena_team = -1;
-    g.stage = 2;         /* normalizeDataBase (FUN_08824084): stage 2 if none is set */
-    g.map_size = 2;      /* CBattleParam's reset (FUN_0887e190): 540 m */
-    g.barricade = 1;     /* +0x10 = 1 */
-    g.test_time = 30;    /* 30 s */
     g.opponent = 50;     /* the first three-OKE team */
     g.opp_scroll = 50 - 3;
     refresh_values();
@@ -601,21 +632,23 @@ static void build_test_battle(void)
     static const int k_team[2] = {TEAM_FRIEND, TEAM_ENEMY};
     for (int side = 0; side < 2; side++) {
         for (int m = 0; m < SETUP_TEAM_MAX; m++)
-            if (g.team[k_team[side]][m] >= 0)
-                setup_card(s, side, s->count[side], g.team[k_team[side]][m], -1);
+            if (test_member(k_team[side], m) >= 0)
+                setup_card(s, side, s->count[side], test_member(k_team[side], m),
+                           savedata_team_spot(BATTLE_TEAM(k_team[side]), m));
         if (s->count[side] == 1)
             snprintf(s->team_label[side], sizeof s->team_label[side], "%s", s->oke[side][0].label);
         else
             snprintf(s->team_label[side], sizeof s->team_label[side], "%s", s_test(k_team[side] == TEAM_ENEMY ? 9 : 10));
     }
-    s->stage = g.stage;
-    s->map = resolve_map(g.stage);
-    s->time_limit = (float)g.test_time;
-    s->map_size = stage_size(g.stage, g.map_size);
-    s->barricade = g.barricade;
+    int stage = savedata_test_stage();
+    s->stage = stage;
+    s->map = resolve_map(stage);
+    s->time_limit = (float)savedata_test_time();
+    s->map_size = stage_size(stage, map_size_index());
+    s->barricade = savedata_test_barricade();
     s->kind = BKIND_TEST; /* FUN_08823774 */
     SDL_Log("[battle-menu] Test Program: %s (%d) vs %s (%d) on stage %d (map %02d), %d s", s->team_label[0],
-            s->count[0], s->team_label[1], s->count[1], s->stage, s->map, g.test_time);
+            s->count[0], s->team_label[1], s->count[1], s->stage, s->map, savedata_test_time());
 }
 
 /* The arena: your team card's members on their formation spots, against the
@@ -808,6 +841,7 @@ static int update_select(void)
         }
         switch (ui_menu_id(m)) {
         case 0: /* CBattleTestFlow */
+            normalize_test();
             push(SCR_TEST);
             ui_menu_open(&g.test);
             battle_menu_field(0x33, 0);
@@ -966,9 +1000,9 @@ static int update_test(void)
             ui_menu_open(&g.field);
             break;
         case 5: /* Start Test: the checks of procPopUiSynchronizerMode, then the question */
-            if (g.team[TEAM_ENEMY][0] < 0)
+            if (test_member(TEAM_ENEMY, 0) < 0)
                 g.message = s_test(84);
-            else if (g.team[TEAM_FRIEND][0] < 0)
+            else if (test_member(TEAM_FRIEND, 0) < 0)
                 g.message = s_test(85);
             else
                 open_ask(false);
@@ -984,9 +1018,8 @@ static int update_test(void)
     } else if (ui_menu_id(m) == 2 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
         /* Test Time: the game takes a number (string 52 "Start Inputting Value");
          * the port steps it by 10 s within CBattleParam's 30-300. */
-        g.test_time += pad_repeat(PSP_CTRL_RIGHT) ? 10 : -10;
-        g.test_time = SDL_clamp(g.test_time, 30, 300);
-        refresh_values();
+        int t = savedata_test_time() + (pad_repeat(PSP_CTRL_RIGHT) ? 10 : -10);
+        savedata_set_test_time(SDL_clamp(t, 30, 300));
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
@@ -998,9 +1031,27 @@ static int update_test(void)
 static int team_count(int side)
 {
     int n = 0;
-    while (n < SETUP_TEAM_MAX && g.team[side][n] >= 0)
+    while (n < SETUP_TEAM_MAX && test_member(side, n) >= 0)
         n++;
     return n;
+}
+
+/* FUN_08ac8eec: the first spot, in the order at 0x08c3e228, that no other member of
+ * the team stands on. */
+static int test_free_spot(int side, int except)
+{
+    static const int k_order[9] = {4, 3, 5, 1, 0, 2, 7, 6, 8};
+    int team = BATTLE_TEAM(side);
+    for (int k = 0; k < 9; k++) {
+        int spot = (int)gamedata_word(0x0043A228u + 4u * (uint32_t)k, (uint32_t)k_order[k]);
+        bool taken = false;
+        for (int m = 0; m < TEAM_MEMBERS; m++)
+            if (m != except && savedata_team_member(team, m) >= 0 && savedata_team_spot(team, m) == spot)
+                taken = true;
+        if (!taken)
+            return spot;
+    }
+    return 0;
 }
 
 /* Select OKE to Test: two team windows of three slots. The slots fill in order (the
@@ -1008,7 +1059,7 @@ static int team_count(int side)
  * goes no further than the first empty one. */
 static int update_test_team(void)
 {
-    int *team = g.team[g.team_side];
+    int team = BATTLE_TEAM(g.team_side);
     int last = SDL_min(team_count(g.team_side), SETUP_TEAM_MAX - 1);
     int old_cursor = g.team_slot;
     if (pad_pressed(PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
@@ -1026,14 +1077,14 @@ static int update_test_team(void)
         sound_se(SE_CURSOR, 1.0f);
     } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
-        int cur = team[g.team_slot];
-        g.card_cursor = cur >= 0 ? cur : first_card();
+        int cur = test_member(g.team_side, g.team_slot);
+        g.card_cursor = card_pos(cur >= 0 ? cur : first_card());
         push(SCR_CARDS);
-    } else if (pad_pressed(PSP_CTRL_SQUARE) && team[g.team_slot] >= 0) {
+    } else if (pad_pressed(PSP_CTRL_SQUARE) && test_member(g.team_side, g.team_slot) >= 0) {
         /* string 48: "Unregister"; the members after it move up */
-        for (int m = g.team_slot; m < SETUP_TEAM_MAX - 1; m++)
-            team[m] = team[m + 1];
-        team[SETUP_TEAM_MAX - 1] = -1;
+        for (int m = g.team_slot; m < TEAM_MEMBERS - 1; m++)
+            savedata_team_set_member(team, m, savedata_team_member(team, m + 1), savedata_team_spot(team, m + 1));
+        savedata_team_set_member(team, TEAM_MEMBERS - 1, -1, -1);
         g.team_slot = SDL_min(g.team_slot, SDL_min(team_count(g.team_side), SETUP_TEAM_MAX - 1));
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
@@ -1068,11 +1119,15 @@ static int update_cards(void)
         g.card_scroll = g.card_cursor - CARD_ROWS + 1;
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
-        if (!card_used(g.card_cursor)) {
+        int card = list_card(g.card_cursor);
+        if (!card_used(card)) {
             g.message = s_test(44);
         } else {
-            g.team[g.team_side][g.team_slot] = g.card_cursor;
-            refresh_values();
+            /* a new member takes the first free formation spot (FUN_08ac8eec) */
+            int team = BATTLE_TEAM(g.team_side), spot = savedata_team_spot(team, g.team_slot);
+            if (savedata_team_member(team, g.team_slot) < 0 || spot < 0)
+                spot = test_free_spot(g.team_side, g.team_slot);
+            savedata_team_set_member(team, g.team_slot, card, spot);
             pop();
         }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1088,12 +1143,15 @@ static int update_field(void)
     int id = ui_menu_id(m);
     if (pad_pressed(PSP_CTRL_CIRCLE) && id == 0) {
         sound_se(SE_DECIDE, 1.0f);
-        g.stage_cursor = (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)g.stage, (uint32_t)g.stage);
+        int st = savedata_test_stage();
+        g.stage_cursor = (int)gamedata_word(STAGE_ORDER + 4u * (uint32_t)st, (uint32_t)st);
         push(SCR_STAGES);
     } else if (id > 0 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
         int d = pad_repeat(PSP_CTRL_RIGHT) ? 1 : -1;
-        int *v = id == 1 ? &g.map_size : &g.barricade;
-        *v = (*v + d + 3) % 3;
+        if (id == 1)
+            savedata_set_test_map_size(((map_size_index() + d + 3) % 3 + 1) * 180);
+        else
+            savedata_set_test_barricade((savedata_test_barricade() + d + 3) % 3);
         refresh_values();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
@@ -1149,7 +1207,7 @@ static int update_stages(void)
         g.stage_scroll = g.stage_cursor - STAGE_ROWS + 1;
     if (pad_pressed(PSP_CTRL_CIRCLE) && stage_enabled(g.stage_cursor)) {
         sound_se(SE_DECIDE, 1.0f);
-        g.stage = stage_at(g.stage_cursor);
+        savedata_set_test_stage(stage_at(g.stage_cursor));
         refresh_values();
         pop();
     } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
@@ -1473,31 +1531,6 @@ static const char *help_text(void)
     }
 }
 
-static void draw_team_box(int x, int y, int side, bool selected)
-{
-    Picture *frame = ui_part(PART_BF_SWND4);
-    ui_frame(frame, x, y, 160, 74, 8, 1.0f);
-    ui_text(s_test(side == TEAM_ENEMY ? 9 : 10), style_dark(), x + 10, y + 5, 1.0f);
-    TextStyle small = text_style(0, 5, 10, 10, 0, 4, 0xFF303030, 0);
-    bool empty = g.team[side][0] < 0;
-    if (empty && !selected) {
-        Picture *none = ui_part(PART_BF_NOENTRY0);
-        if (none)
-            picture_draw_ex(none, x + 55, y + 28, 0, 50, 26, 0, 0, picture_width(none), picture_height(none),
-                            BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-        return;
-    }
-    for (int m = 0; m < SETUP_TEAM_MAX; m++) {
-        int ry = y + 22 + m * 16;
-        if (selected && m == g.team_slot)
-            ui_frame(ui_part(PART_BF_CUR0), x + 4, ry - 2, 152, 16, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-        char label[48] = "-";
-        if (g.team[side][m] >= 0)
-            card_label(g.team[side][m], label, sizeof label);
-        ui_text(label, &small, x + 12, ry, 1.0f);
-    }
-}
-
 /* CStageSelectWnd's preview (the stage's bf_mpi picture) with its name window
  * (CNameWnd, bf_mpwind behind the name centred, FUN_08aaff5c). Placement is the
  * port's. */
@@ -1525,17 +1558,123 @@ static void draw_stage_panel(int x, int y, int stage, const char *caption)
         ui_text(caption, style_dark(), x, y - 16, 1.0f);
 }
 
+/* CStageInfoWnd mode 0 (size FUN_08aa8d00, frame FUN_08aa97d4, draw FUN_08aa8f2c,
+ * values set by FUN_08aa887c): the stage's picture at (+4, +4), then "Map", the map
+ * size, "Air Temp.", the stage's temperature and "Barricade" with its setting, in
+ * rows 12 apart; the labels at the picture's right + 8, the values right-aligned at
+ * the window's right - 6. The frame is parts 0x2E7 / 0x2E8 on top (9 high), rows of
+ * 0x2E9 / 0x2EA stripes 4 high, and 0x2EB / 0x2EC at the bottom (10 high), each
+ * with 10-pixel ends and a stretched middle. */
+#define STAGE_LABELS 0x004876B8u /* 0x08c8b6b8: "Map", "Air Temp.", "Barricade", the units, ... */
+#define STAGE_TEMPS 0x00435140u  /* 0x08c39140: a stage's air temperature, 0x10 apart (FUN_08ab149c) */
+
+static const char *info_label(int i)
+{
+    uint32_t p = gamedata_word(STAGE_LABELS + 4u * (uint32_t)i, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : "";
+}
+
+static void frame_row(int left, int right, int x, int y, int w, int v, int h)
+{
+    Picture *l = ui_part(left), *r = ui_part(right);
+    if (l) {
+        picture_draw_rect(l, x, y, 0, 0, v, 10, h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        picture_draw_ex(l, x + 10, y, 0, w - 20, h, 10, v, 10, h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    }
+    if (r)
+        picture_draw_rect(r, x + w - 10, y, 0, right == 0x2EA ? 0x36 : picture_width(r) - 10, v, 10, h,
+                          BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+static void draw_stage_info(int x, int y, int stage)
+{
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0); /* FUN_08aa8b68 / FUN_08aa8bd0 */
+    Picture *size_pic = ui_part(stage_part(STAGE_RANDOM));        /* the size comes from 0x19's */
+    int pw = size_pic ? picture_width(size_pic) : 128, ph = size_pic ? picture_height(size_pic) : 72;
+    int w = pw + ui_text_width(info_label(2), &st) + 0xE;
+    int rows = (ph - 0xB + 3) / 4;
+    frame_row(0x2E7, 0x2E8, x, y, w, 0, 9);
+    for (int i = 0; i < rows; i++)
+        frame_row(0x2E9, 0x2EA, x, y + 9 + 4 * i, w, 0, 4);
+    frame_row(0x2EB, 0x2EC, x, y + 9 + 4 * rows, w, 2, 10);
+    ui_pic(ui_part(stage_part(stage)), x + 4, y + 4, 1.0f, false);
+    char size[16], temp[16];
+    snprintf(size, sizeof size, "%d%s", savedata_test_map_size(), info_label(3));
+    if (stage == STAGE_RANDOM)
+        snprintf(temp, sizeof temp, "%s", info_label(8));
+    else
+        snprintf(temp, sizeof temp, "%d%s", (int)gamedata_word(STAGE_TEMPS + 0x10u * (uint32_t)stage, 0), info_label(4));
+    const char *text[6] = {info_label(0), size, info_label(1), temp, info_label(2),
+                           info_label(5 + savedata_test_barricade())};
+    int lx = x + pw + 8, rx = x + w - 6, ty = y + 4;
+    for (int i = 0; i < 6; i++, ty += 12) {
+        int tx = i & 1 ? rx - ui_text_width(text[i], &st) : lx;
+        ui_text(text[i], &st, tx, ty, 1.0f);
+    }
+}
+
+/* CBattleInfoWnd mode 0 (FUN_08830e0c, places from the tables at 0x08bcf514): the
+ * Enemy and Friend cards (type 8) at (205, 12) and (205, 130), VS (part 0x3E) at
+ * (324, 108), "Test time" (dark, 6 / 12 x 12) at (362, 108) and the time in part
+ * 0x54's 10 x 12 digits, three places 9 apart from the text's end + 5 with the
+ * leading zeros left out, then the unit, CUnitPicture 0xB of part 0x55, both in the
+ * text style's colour (+0x80 is its colour word, 0xFF404040) (FUN_08831168);
+ * the stage window (CStageInfoWnd) at (2, 146). */
+#define UNIT_PICTURES 0x0043CC60u /* 0x08c40c60: u, v, w, h bytes per unit */
+#define TEST_TIME_LABEL 0x00467038u /* PTR_s_Test_time_08c6b038 */
+
+static const char *s_test_time_label(void)
+{
+    uint32_t p = gamedata_word(TEST_TIME_LABEL, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : "";
+}
+
+static void draw_test_info(void)
+{
+    team_card_draw_battle(TEAM_ENEMY, 205, 12);
+    team_card_draw_battle(TEAM_FRIEND, 205, 130);
+    ui_pic(ui_part(0x3E), 324, 108, 1.0f, false);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0);
+    const char *label = s_test_time_label();
+    int x = 362 + ui_text_width(label, &st) + 5, y = 108;
+    ui_text(label, &st, 362, y, 1.0f);
+    int t = savedata_test_time();
+    Picture *digits = ui_part(0x54);
+    bool started = false;
+    for (int place = 2, p = 100; place >= 0; place--, p /= 10, x += 9) {
+        int d = t / p % 10;
+        if (started || d > 0 || place == 0) {
+            if (digits)
+                picture_draw_rect(digits, x, y + 1, 0, d * 10, 0, 10, 12, BLEND_ALPHA, 0xFF404040, 0, 0);
+            started = true;
+        }
+    }
+    uint32_t r = gamedata_word(UNIT_PICTURES + 4u * 0xBu, 0);
+    Picture *unit = ui_part(0x55);
+    if (unit && (r >> 16 & 0xFF))
+        picture_draw_rect(unit, x, y, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), (int)(r >> 16 & 0xFF), (int)(r >> 24),
+                          BLEND_ALPHA, 0xFF404040, 0, 0);
+    draw_stage_info(2, 146, savedata_test_stage());
+}
+
 static void draw_test_side(void)
 {
     if (top() == SCR_FIELD || top() == SCR_STAGES) {
-        int st = top() == SCR_STAGES ? stage_at(g.stage_cursor) : g.stage;
+        int st = top() == SCR_STAGES ? stage_at(g.stage_cursor) : savedata_test_stage();
         draw_stage_panel(330, 120, st, NULL);
         return;
     }
-    draw_team_box(306, 26, TEAM_ENEMY, top() == SCR_TEST_TEAM && g.team_side == TEAM_ENEMY);
-    draw_team_box(306, 102, TEAM_FRIEND, top() == SCR_TEST_TEAM && g.team_side == TEAM_FRIEND);
-    if (top() != SCR_TEST_TEAM && top() != SCR_CARDS)
-        draw_stage_panel(326, 186, g.stage, NULL);
+    draw_test_info();
+    if (top() == SCR_TEST_TEAM) {
+        /* the port's cursor on the member being chosen, until Select OKE to Test is
+         * ported (docs/screens.md) */
+        int y = (g.team_side == TEAM_ENEMY ? 12 : 130) + 0x2E + g.team_slot * 0xC - 1;
+        ui_frame(ui_part(PART_BF_CUR0), 205 + 0x6C, y, 0x9C, 14, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    }
 }
 
 /* `enabled` (NULL: all) greys the rows that can't be chosen. */
@@ -1702,7 +1841,7 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_TEST_TEAM:
         break; /* drawn by SCR_TEST's side panel with its cursor */
     case SCR_CARDS:
-        draw_list_window(140, 30, 160, CARD_ROWS, g.card_scroll, CARD_COUNT, g.card_cursor, card_label,
+        draw_list_window(140, 30, 160, CARD_ROWS, g.card_scroll, CARD_COUNT, g.card_cursor, list_label,
                          s_test(g.team_side == TEAM_ENEMY ? 9 : 10), NULL);
         break;
     case SCR_FIELD:

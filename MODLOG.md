@@ -2,6 +2,35 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Test Program screen as the game draws it
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The Test Program screen now shows the game's ENEMY and FRIEND team cards (pictures,
+    names, formation grid), "VS", "Test time" with the time, and the map panel (stage
+    picture, Map size, Air Temp., Barricade) instead of the port's own boxes.
+  - The test teams and settings (stage, map size, test time, barricade) are now kept in
+    the save where the game keeps them, so they survive a save and load. A new game
+    starts at 120 s, 540 m, Normal, as in the game (the port used 30 s).
+  - The Test Time button no longer shows the value (the game's doesn't).
+  - The simulation OKEs (Target Drone) are game cards 32 + 6 and 32 + 7 with their own
+    names and pictures; they were "Simulation OKE 1 / 2" before.
+  - New team cards get "no card" members as the game's constructor sets them (before,
+    the port left card 0 there). Older port saves are repaired on entering the Test
+    Program.
+- **Why:** the owner's Test Program screenshot (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_08830e0c`, `FUN_08831168`, `FUN_08831424`, `FUN_08acacb8`, `FUN_08aa8d00`,
+    `FUN_08aa97d4`, `FUN_08aa8f2c`, `FUN_08aa887c`, `FUN_0887e190`, `FUN_0889c51c`,
+    `FUN_08824084`, `FUN_08ad321c`, `FUN_0889f260`.
+  - Checked: cloud screenshots against the owner's PPSSPP shot; savedata test cases.
+  - Not tested: real Windows; Story Mode's Test Program (type 9 cards drawn as type 8).
+- **How to test:** Battle Mode > Battle > Test Program; register an Enemy and a Friend.
+- **Docs updated:** `docs/screens.md` (Test Program, Select OKE to Test).
+- **Known gaps:** Select OKE to Test's own screen, the Map menu and its popups come in
+  the next PRs; the cursor on the member being chosen is the port's until then.
+
 ## 2026-12-05: Battle screen's Victory Points and record windows
 
 - **Date:** 2026-12-05

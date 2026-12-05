@@ -51,11 +51,11 @@ static const char *const k_names[P_COUNT] = {
 static Picture *g_parts[P_COUNT];
 /* A picture and an emblem per card, refilled from the card on every draw: the draws
  * of one frame read the pixels when the list runs, so cards can't share one. */
-static Picture *g_picture[SAVE_CARDS + 1], *g_emblem[SAVE_CARDS + 1];
+static Picture *g_picture[ALL_CARDS + 1], *g_emblem[ALL_CARDS + 1];
 
 static int pic_slot(int number)
 {
-    return number >= 0 && number < SAVE_CARDS ? number : SAVE_CARDS;
+    return number >= 0 && number < ALL_CARDS ? number : ALL_CARDS;
 }
 
 static Picture *part(int i)
