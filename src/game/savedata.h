@@ -32,6 +32,16 @@
 #define STORY_SAVE_SIZE (6 + GAME_DB_SIZE + STORY_DATA_SIZE)   /* strlen(version) + 0x4AF20 */
 #define SAVE_CARDS 32                   /* FUN_0889ec18 */
 #define SAVE_TEAMS 16
+/* The game-common block's cards follow the saved ones (FUN_0889eaf8: card - 32 at
+ * CCarnageHeart + 0x8A410, 0x42 in all, FUN_0889ec10). CCarnageHeart::Reinitialize
+ * (FUN_0889f260) loads the two simulation OKEs, preset/oke_t01_1.bin and _2.bin,
+ * into 32 + 6 and 32 + 7 on every start; they aren't saved. */
+#define ALL_CARDS 0x42
+#define SIM_CARD_FIRST (SAVE_CARDS + 6)
+#define SIM_CARDS 2
+/* The two battle teams (CGameCommonDataBase + 0x40, FUN_08ad34cc): team 0 the Test
+ * Program's Enemy, team 1 its Friend. The team functions take them as these numbers. */
+#define BATTLE_TEAM(side) (SAVE_TEAMS + (side))
 #define TEAM_CARD_SIZE 0x340
 #define SAVE_FILE_MAX 13                /* "NAMENAME.CHE" + NUL */
 #define SAVE_LIST_MAX 0x400 /* the FILES buffer FUN_08a672f8 lists (0x14000 bytes of 0x50) */
@@ -70,6 +80,8 @@ void savedata_new_system(void); /* FUN_0889c0c0 */
 
 /* A card is in use when its first word is set (FUN_089eea0c clears it). */
 bool savedata_card_used(int card);
+/* A saved card, or a simulation OKE (SIM_CARD_FIRST.., read from the pack the first
+ * time it's asked for); NULL for anything else. */
 const OkeDataBase *savedata_card(int card);
 /* The card's name (COkeDataBase + 4), "" when it has none. */
 void savedata_card_name(int card, char *out, size_t n);
@@ -244,6 +256,25 @@ void savedata_record_add(int offset);
 /* CBattleArenaRecordDataBase (FUN_08821540): how many of the 100 arena opponents
  * have result `result` (0 none, 1 bronze, 2 silver, 3 gold). */
 int savedata_arena_result_count(int result);
+
+/* The Test Program's settings, CBattleParam at +0x40C40 (reset FUN_0887e190, a new
+ * game then sets the time to 120, FUN_0889c51c) and the stage at +0x41300
+ * (FUN_0889c5c0 / FUN_0889c5c8, 25 "Select Randomly" for a new game). The setters
+ * refuse what the game's do: map size 180-540 m (FUN_0887e2b8), test time 30-300 s
+ * (FUN_0887e2f8), barricade 0-2 (FUN_0887e378). A value out of range (a save the
+ * port wrote before it kept these) reads as the new game's. */
+/* Saves the port wrote before it kept these have zeros there, which the game never
+ * writes: an all-zero CBattleParam gets the new game's, and an all-zero member entry
+ * of a battle team the constructor's (no card), not card 0. */
+void savedata_test_repair(void);
+int savedata_test_stage(void);
+void savedata_set_test_stage(int stage);
+int savedata_test_map_size(void); /* metres */
+void savedata_set_test_map_size(int metres);
+int savedata_test_time(void);     /* seconds */
+void savedata_set_test_time(int seconds);
+int savedata_test_barricade(void); /* 0 Off, 1 Normal, 2 Damage */
+void savedata_set_test_barricade(int b);
 
 /* CMenuLimitDataBase (+0x479B0, FUN_0889d278): words of 0 / 1 that switch menu items
  * off and on. Word 6 + n is OKE Configuration's item n (FUN_0895e3c4), word 0x67 + n

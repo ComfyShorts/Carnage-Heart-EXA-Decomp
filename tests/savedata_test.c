@@ -315,6 +315,45 @@ int main(int argc, char **argv)
     CHECK(savedata_money() == money, "the last record word (+0x1A0) is below the Victory Points");
     CHECK(savedata_record_word(0x1A4) == 0 && savedata_record_word(2) == 0, "offsets outside the records read 0");
 
+    /* The Test Program's settings (CBattleParam +0x40C40, stage +0x41300) and the
+     * battle teams: a new game's, the setters' ranges, the repair of zeroed blocks. */
+    savedata_new_game();
+    CHECK(savedata_test_map_size() == 540 && savedata_test_time() == 120 && savedata_test_barricade() == 1 &&
+              savedata_test_stage() == 0x19,
+          "new game: 540 m, 120 s, barricade 1, stage 25 (%d, %d, %d, %d)", savedata_test_map_size(),
+          savedata_test_time(), savedata_test_barricade(), savedata_test_stage());
+    CHECK(savedata_team_member(BATTLE_TEAM(0), 0) == -1 && savedata_team_spot(BATTLE_TEAM(1), 2) == -1,
+          "new game: the battle teams have no members");
+    savedata_set_test_time(20);
+    savedata_set_test_time(310);
+    savedata_set_test_map_size(100);
+    savedata_set_test_barricade(3);
+    CHECK(savedata_test_time() == 120 && savedata_test_map_size() == 540 && savedata_test_barricade() == 1,
+          "out-of-range settings are refused");
+    savedata_set_test_time(90);
+    savedata_set_test_map_size(360);
+    savedata_set_test_barricade(0);
+    savedata_set_test_stage(4);
+    {
+        float f;
+        memcpy(&f, (uint8_t *)&g_save.db + 0x40C40 + 8, 4);
+        CHECK(savedata_test_time() == 90 && f == 90.0f && savedata_test_map_size() == 360 &&
+                  savedata_test_barricade() == 0 && savedata_test_stage() == 4,
+              "settings kept as the game keeps them (time %g at +8)", f);
+    }
+    savedata_team_set_member(BATTLE_TEAM(0), 0, SIM_CARD_FIRST, 4);
+    savedata_team_set_member(SAVE_TEAMS - 1, 0, SIM_CARD_FIRST, 4);
+    CHECK(savedata_team_member(BATTLE_TEAM(0), 0) == SIM_CARD_FIRST && savedata_team_spot(BATTLE_TEAM(0), 0) == 4,
+          "a battle team takes a simulation OKE");
+    CHECK(savedata_team_member(SAVE_TEAMS - 1, 0) == -1, "a team card doesn't");
+    memset((uint8_t *)&g_save.db + 0x40C40, 0, 0x34);
+    memset((uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE + 0x290, 0, 0x90);
+    CHECK(savedata_team_member(BATTLE_TEAM(1), 0) == 0, "zeroed entries read as card 1 before the repair");
+    savedata_test_repair();
+    CHECK(savedata_test_time() == 120 && savedata_test_map_size() == 540 &&
+              savedata_team_member(BATTLE_TEAM(1), 0) == -1 && savedata_team_member(BATTLE_TEAM(0), 0) == SIM_CARD_FIRST,
+          "the repair restores the new game's settings and empties zeroed members only");
+
     printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

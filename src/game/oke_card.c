@@ -51,11 +51,11 @@ static const char *const k_names[P_COUNT] = {
 static Picture *g_parts[P_COUNT];
 /* A picture and an emblem per card, refilled from the card on every draw: the draws
  * of one frame read the pixels when the list runs, so cards can't share one. */
-static Picture *g_picture[SAVE_CARDS + 1], *g_emblem[SAVE_CARDS + 1];
+static Picture *g_picture[ALL_CARDS + 1], *g_emblem[ALL_CARDS + 1];
 
 static int pic_slot(int number)
 {
-    return number >= 0 && number < SAVE_CARDS ? number : SAVE_CARDS;
+    return number >= 0 && number < ALL_CARDS ? number : ALL_CARDS;
 }
 
 static Picture *part(int i)
@@ -240,7 +240,10 @@ int oke_card_draw_numbered(int number, int x, int y, bool selected)
     NumericStyle ns = numeric_style(2, 0); /* FUN_089e67a4: 2 digits, leading zeros */
     ns.zeros = true;
     ns.selected = true; /* drawn with the white pictures (FUN_088c4814 with 1) */
-    numeric_draw(&ns, (float)(number + 1), 0, 0, x + 3, y + 3, 1.0f);
+    /* the simulation OKEs follow the 32 cards in the Test Program's list: 33, 34 (the
+     * owner's PPSSPP shot of Select OKE to Test shows Target Drone as 33) */
+    int shown = number >= SIM_CARD_FIRST ? SAVE_CARDS + number - SIM_CARD_FIRST + 1 : number + 1;
+    numeric_draw(&ns, (float)shown, 0, 0, x + 3, y + 3, 1.0f);
     return h;
 }
 
