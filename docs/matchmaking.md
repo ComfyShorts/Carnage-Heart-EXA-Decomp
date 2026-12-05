@@ -138,13 +138,39 @@ large one adds the five limits, Entered Team, Match Time, Damage Settings and th
 - **Measured, not found in the code** (guess): popup heights (15 a row + 4) and row
   colours (current value 0x98A88A, cursor 0x3F3F3F, both (111, 130, 120)); the number
   boxes' label / strip places and height (0x28); the count window's place and size; the
-  tree's team boxes (ts_hyo_fr_l with ts_hyo_kakoi round it), VICTORY's place and the
-  line colour; Select Map's cursor (bm_selec, added); the way byes split in a tree of
-  3, 5, 6 ... teams (the game's tree builder isn't traced); every animation.
-- **Known differences left**: the stack of cards behind Select Match Card and Select
-  Team isn't drawn (a 3D card cylinder, FUN_08aceeb4); Change Match Name uses the port's
-  keyboard (the game opens the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with
-  its own look; there is no game art to copy).
+  tree's team boxes (ts_hyo_fr_l with ts_hyo_kakoi round it) and VICTORY's place;
+  Select Map's cursor (bm_selec, added); every animation.
+- **Read from the code in the second pass** (owner: "fix the stuff that's still different"):
+  - menu button text sits at x + 8 (CTopMenuWnd, FUN_08ad6634); the port used 12 on
+    every sub menu, which was the 3 px PPSSPP showed. Changed in every sub menu that uses
+    the shared menu (Battle, OKE Config, Shop, Team, Matchmaking).
+  - the tournament tree (TOURNAMENT::CTree FUN_08ada35c): n - 1 match nodes; each node
+    takes the next two nodes as its children and the rest split, the first half (rounded
+    up) to the left child (FUN_08ada6fc); a side without a child node holds a team, teams
+    numbered left to right (FUN_08ada9b0); a node's place is its depth and its slot as if
+    the tree were full (FUN_08ada820). This is the same split as the port's (n + 1) / 2,
+    checked in cloud shots with 3, 5, 8, 11 and 16 teams.
+  - the tree lines (FUN_08adc888) are drawn twice: a 0x23000000 shadow 2 px right and down,
+    then the line 0xFF606060. Team boxes at x 2 (left) and 0x13A (right), 9 above the line
+    (FUN_08adc21c). The winners' red (0xFF4040FF) and pulsing lines need played matches.
+  - the league table (CLeagueWnd, Create FUN_0892fa48): 0x17 + 0xA6 row headers 0x13 high
+    (number, 16 x 16 emblem, name), 0x35 column headers (number, emblem), fr_m cells, a dash
+    in a team's own cell, the d-pad moves a lit cell (bf_mpil). Checked in a cloud shot with
+    two teams; not compared with PPSSPP.
+- **Card stacks** (second follow-up): the cards scrolled out of Select Match Card and
+  Select Team are drawn as the game does, on a 3D cylinder round the x axis, 3 degrees a
+  card, through a 45 degree perspective camera (CTeamCardList FUN_08aceeb4 with sizes from
+  FUN_08ad1948; the Match Card list's copy FUN_08940eb4 / FUN_08943358). Pictures: 0x2F1
+  (match cards), 0x34 (Matchmaking's Select Team, list mode 0xB), 0x33 (list modes 2 / 3:
+  Team Formation and the Battle Arena, which share team_card_list_draw). The maths is in
+  `ui_card_stack_draw` (ui.c); `chexa-card-stack-test` checks it against the owner's
+  PPSSPP shots (first card (205, 186) vs (205, 185) and (146, 193) vs (146, 196)). Not
+  ported: the scroll ease of the stack (+0x114 / +0x12C) and its slide-in (+0x174).
+  Team Formation's and the Battle Arena's stacks are not compared with PPSSPP. Select
+  Team also got its scroll bar, and Select Match Card its third, half-hidden row.
+- **Known differences left**: Change Match Name uses the port's keyboard (the game opens
+  the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with its own look; there is
+  no game art to copy).
 - **Not ported**: the file windows of Transfer Match Data, Start Match's progress screens
   and battles, the rule check that stops a team breaking the limits (string 0x63-0x6E;
   the port lets every team in), team cards installed with a Match Card (status 2 / 3).

@@ -33,6 +33,76 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** none.
 - **Known gaps:** none known for the emblem places.
 
+## 2026-12-05: Faster drawing for battles with several OKEs (raster threads)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-h01js8` (not merged)
+- **What changed:** the software renderer (`src/platform/ge.c`) is faster and now
+  draws on several CPU threads. Hidden pixels no longer sample their texture, the
+  mipmap level skips `log2f` when the texture is magnified, the per-pixel helpers are
+  inlined, and each frame's shapes are queued and drawn in bands of 8 rows by up to 8
+  threads. New option `--raster-threads N` (default: the CPU's threads, at most 8;
+  `1` = the old one-thread drawing). `chexa-gu-test` takes `--threads N` and checks a
+  buffer drawn into, read as a texture and drawn over in one list.
+- **Why:** the owner saw heavy slowdown in battles with more than one OKE a side. In
+  the cloud a 3-on-3 Desert battle ran at 18-19 fps with 41-45 ms of work a frame,
+  nearly all of it the rasterizer, which had grown with the fog/rocks (PR 25) and
+  mipmap (PR 27) changes.
+- **Real or guess or not tested:**
+  - cause (rasterizer time, not logic or chips): real, measured with `--perf` and
+    `perf` in the cloud, and by building the commits before PR 25 and PR 27.
+  - 3-on-3 Desert battle 18-19 fps -> 59-60 fps on 4 cloud threads: real (cloud).
+  - same picture: real for every frame checked (3-on-3 battle, missions 21 and 41,
+    Battle Mode menus, a Story Mode battle) with 1, 2 and 4 threads, byte for byte.
+  - the speed on the owner's Windows PC: **not tested** (expected faster still: more
+    and quicker cores). The Windows code compiles with MinGW in the cloud; the full
+    Windows package couldn't be built there (FFmpeg download blocked).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then from
+  `C:\chexa-pc-windows` run `run.bat --perf`, start a 3-on-3 battle (Battle > Test
+  Program, three OKEs on each side). The log's first lines say
+  `[ge] rasterizing on N threads`; every 2 s `[perf] game:` should show about 60 fps
+  and `0 late` or close. Run once more with `run.bat --perf --raster-threads 1` to
+  compare (that is the old speed). `ctest -R gu_render` runs both renderer tests.
+- **Docs updated:** `docs/graphics.md` ("Multi-OKE battles and the raster threads"),
+  `docs/DESIGN.md` (Graphics), `docs/mod-features/raster-threads.md` (new),
+  `docs/mod-features/README.md`, `docs/mod-features/command-line-options.md`.
+- **Known gaps:** a primitive that textures from the buffer it draws into is drawn on
+  one thread (rare). The window's own scaling (`SDL_Blit...Scale`, ~5% of a core on the
+  main thread) is unchanged.
+
+## 2026-12-05: Matchmaking card stacks (3D carousel)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-xkzexv` (not merged)
+- **What changed:** the cards scrolled out of view in Select Match Card and Select Team
+  now show as the game's stack of tilted cards below (and above) the list
+  (`ui_card_stack_draw` in ui.c). Team Formation's and the Battle Arena's Select Team
+  get it too (same list code). Matchmaking's Select Team got its scroll bar; Select
+  Match Card draws its third row under the key guide as the game does.
+  The green cursor frame on Select Team (Team Formation, Battle Arena, Matchmaking)
+  no longer runs into the next card: it is as wide as the row - 1 and as high as the
+  row pitch, 2 px above the card (it used the 0x70-high card picture).
+- **Why:** the owner's PPSSPP shots show the stacks; the port had none. The owner saw
+  the cursor frame overlap the 2nd card on Windows.
+- **Real or guess or not tested:**
+  - geometry (cylinder, 3 degree step, camera places, viewport, card pictures 0x2F1 /
+    0x34 / 0x33, which cards are drawn and in what order): real, read from
+    FUN_08aceeb4 / FUN_08acf2dc / FUN_08acf72c / FUN_08ad1948 and the Match Card copy
+    FUN_08940eb4 / FUN_08943358; checked against the owner's shots (within 3 px).
+  - which of the two maths routines is sine and which is cosine: worked out from the
+    shots (the other way round puts the stack in the wrong place).
+  - Team Formation / Battle Arena stacks: not compared with PPSSPP.
+  - cursor frame: measured from the owner's PPSSPP shot (lines at y 14-15 and 116-117,
+    x 189-190 and 463-464 for the first card); the port's now lands on the same pixels.
+    The entered-team frame is 1 px off on the 2nd card (rows 0x68 apart in the port,
+    0x69 in the shot).
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Battle > Matchmaking > Select Match Card: a fan of card tops under the two cards, to
+  their left. `chexa-card-stack-test -v` checks the places.
+- **Docs updated:** `docs/matchmaking.md`.
+- **Known gaps:** the stack's scroll ease and slide-in animations.
+
 ## 2026-12-05: Matchmaking screens
 
 - **Date:** 2026-12-05

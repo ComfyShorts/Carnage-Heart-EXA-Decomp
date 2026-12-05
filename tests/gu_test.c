@@ -1,8 +1,12 @@
 /* Checks the GE software renderer through the libgu replacement: clears, flat and
  * textured sprites, a Gouraud triangle, a CLUT texture, alpha blending, the depth
- * test, a transformed (3D) triangle, and mipmap levels picked by texel step. Pixels are read back from video memory.
- *   chexa-gu-test [--png FILE]   also saves the result as a PNG */
+ * test, a transformed (3D) triangle, mipmap levels picked by texel step, and drawing
+ * into a buffer that is then read as a texture. Pixels are read back from video memory.
+ *   chexa-gu-test [--threads N] [--png FILE]
+ *     --threads N   rasterize on N threads (the queued path; default 1, drawn at once)
+ *     --png FILE    also save the result as a PNG */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -38,7 +42,15 @@ typedef struct { uint32_t color; float x, y, z; } Col3D;
 
 int main(int argc, char **argv)
 {
-    const char *png = argc == 3 && !strcmp(argv[1], "--png") ? argv[2] : NULL;
+    const char *png = NULL;
+    int threads = 1;
+    for (int i = 1; i + 1 < argc; i++) {
+        if (!strcmp(argv[i], "--png"))
+            png = argv[++i];
+        else if (!strcmp(argv[i], "--threads"))
+            threads = atoi(argv[++i]);
+    }
+    psp_ge_set_raster_threads(threads);
 
     CHECK(sceGuInit() == 0, "sceGuInit");
     sceGuStart(GU_DIRECT, g_list, sizeof g_list);
@@ -268,6 +280,43 @@ int main(int argc, char **argv)
     sceGuFinish();
     sceGuSync(0, 0);
     CHECK(px(448, 208) == 0x00FF00, "a picture made from pixels draws its own texels (got %08X)", px(448, 208));
+
+    /* Render to texture, in one list: green into a buffer at 0x160000, drawn on screen
+     * as a texture, then red over it and drawn again. With several raster threads the
+     * queue must be drawn before the texture is read and before it is drawn over, so
+     * the first copy is green and the second red. */
+    uint8_t *rtt = psp_ge_vram() + 0x160000;
+    sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuDisable(GU_TEXTURE_2D);
+    ColVtx *rs = sceGuGetMemory(4 * sizeof *rs);
+    rs[0] = (ColVtx){0xFF00FF00, 0, 0, 0};
+    rs[1] = (ColVtx){0xFF00FF00, 16, 16, 0};
+    rs[2] = (ColVtx){0xFF0000FF, 0, 0, 0};
+    rs[3] = (ColVtx){0xFF0000FF, 16, 16, 0};
+    TexVtx *rq = sceGuGetMemory(4 * sizeof *rq);
+    rq[0] = (TexVtx){0, 0, 0xFFFFFFFF, 20, 250, 0};
+    rq[1] = (TexVtx){16, 16, 0xFFFFFFFF, 36, 266, 0};
+    rq[2] = (TexVtx){0, 0, 0xFFFFFFFF, 40, 250, 0};
+    rq[3] = (TexVtx){16, 16, 0xFFFFFFFF, 56, 266, 0};
+    for (int k = 0; k < 2; k++) {
+        sceGuDrawBuffer(GU_PSM_8888, 0x160000, 512);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, rs + 2 * k);
+        sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+        sceGuEnable(GU_TEXTURE_2D);
+        sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+        sceGuTexImage(0, 16, 16, 512, rtt);
+        sceGuTexFilter(0, 0);
+        sceGuTexFunc(3, 1);
+        sceGuDrawArray(GU_SPRITES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL,
+                       rq + 2 * k);
+    }
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    CHECK(px(28, 258) == 0x00FF00 && px(48, 258) == 0x0000FF,
+          "a buffer drawn into, then read as a texture, then drawn over (got %08X, %08X)", px(28, 258), px(48, 258));
 
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];

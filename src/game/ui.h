@@ -107,6 +107,20 @@ void ui_five_piece(int first, int x, int y, int w, int h);
 int ui_scroll_bar_width(void);
 void ui_scroll_bar(int x, int y, int h, int count, int shown, int top);
 
+/* The stacks of the cards a carousel list doesn't show (FUN_08aceeb4 for the team
+ * lists, FUN_08940eb4 for Select Match Card): see ui_card_stack_draw in ui.c. */
+typedef struct UiCardStack {
+    int part;              /* the card picture drawn for each hidden card */
+    int x, bottom;         /* the list window: its x and where its rows end */
+    int item_h, rows;      /* one row's height and the rows shown */
+    float eye_x, eye_y, eye_z; /* the camera fields, before the game's + 0.5 on y and z */
+    int view_x;            /* added to x for the viewport's centre (0x624 / 0x61E) */
+} UiCardStack;
+void ui_card_stack_draw(const UiCardStack *s, int count, int top);
+/* The rectangles (x, y, w, h) it draws, in drawing order, for a card picture
+ * pic_w x pic_h; returns how many (at most max). */
+int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, int top, int rects[][4], int max);
+
 /* The cursor's breathing highlight (FUN_0888f870, simplified): 0.3 .. 1. */
 float ui_pulse(float t);
 
