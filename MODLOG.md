@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Customize Music (System Menu)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-u8n47s` (not merged)
+- **What changed:**
+  - The System Menu's Customize Music opens the game's window (`src/game/bgm_custom.c`,
+    CBgmCustomWnd): the three play lists (Battle Mode, OKE Configuration, battles) with
+    what each plays, and a track list to tick tracks (triangle), listen (square), keep
+    (circle) or cancel (cross). Triangle on a list with 2+ tracks changes Repeat /
+    Shuffle / Random.
+  - The choices go into the save's BGM Player settings (new setters in `savedata.c`)
+    and the lists are rebuilt at once (`music.c`); keeping the Battle Mode list fades
+    the music out over 0.2 s and starts the new list.
+  - Software Setup now plays the OKE Configuration list (`music_design`, FUN_0888d9d4;
+    Story Mode plays row 0x11) and Battle Mode's list again when it closes. Before,
+    the port never played that list.
+  - New test `chexa-bgm-custom-test` (CTest `bgm_custom`).
+- **Why:** the owner's log showed `"Customize Music" isn't ported` (Shop item 0x1D
+  unlocks the menu item).
+- **Real or guess or not tested:**
+  - window layout, input, strings, sounds, save words, list rebuild, format cycle, the
+    0-or-1-ticked rule: real (export of FUN_08887bf4..FUN_0888c358, machine code at
+    0x088891cc for the 0-or-1 branch)
+  - Software Setup playing list 1: real (CSoftDesignFlow FUN_08a789fc calls FUN_0888d9d4);
+    the menu music starting again when Software Setup closes: guess (the Battle Mode
+    flow re-initialising, FUN_088377e8, calls FUN_0888d2ac)
+  - stencil text inside the cursor bar, the cursor's breathing and the list's slide
+    while scrolling: not ported (the port draws the cursor's row white and jumps)
+  - compared with PPSSPP: **not tested** (no PPSSPP shot of this screen yet); on real
+    Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the port,
+  Continue a Battle Data file that has Customize Music (buy it in the Shop, or tick
+  "Unlock all Shop items" in F1 > Port features), System Menu > Customize Music.
+  Circle on "Battle Mode", tick two tracks with triangle, circle: the left shows
+  "Repeat Play (3 Songs)" and the menu music changes. Square on a track plays it.
+  In the cloud: `ctest -R bgm_custom` (needs the disc).
+- **Docs updated:** `docs/screens.md` ("System Menu", new "Customize Music", "Music",
+  "Next"), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** no PPSSPP comparison yet; the Total Play Time window and the two
+  windows the game hides during this screen aren't ported anyway.
+
 ## 2026-12-05: OKE Customization polish shine and Polish window
 
 - **Date:** 2026-12-05

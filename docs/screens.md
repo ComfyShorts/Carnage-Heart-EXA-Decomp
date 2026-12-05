@@ -323,7 +323,8 @@ Code: `battle_menu.c` (`SCR_SYSTEM`).
 | 2 Sound Levels | mode 5 `FUN_08ab5450`; `CSoundVolumeWnd` (ctor `FUN_08aa2e6c`, Create `FUN_08aa3004`, input `FUN_08aa3bf8`, draw `FUN_08aa4270`) | The window at (0x8C, row x 0x13 + 0x1A), 0x109 x 0x3D, frame part 0x9D; rows BGM / SE / VOICE 0x11 apart (parts 0x45-0x4A, track 0x43 / 0x44, bar 0x3F + row stretched to the value 0-0x80). Up / down, left / right by one (wraps on a fresh press), sound 0x10 / 9; triangle on VOICE plays the sample voice (key guide 0x105); cross closes. The value is the system data's +0 / +4 / +8 x 128; each goes into its sound category at once and at start-up (`FUN_08b35770` music, `FUN_08b3551c` effects, `FUN_08b359e4` voice) | A new system block has the voice at 0 (`FUN_0889c0c0`) while voices are heard on the PSP, which isn't understood: the port turns a block still at the untouched defaults (1, 1, 0) into voice 1 at start-up (port's choice). The cursor bar's colour and slide are guesses. The game's Total Play Time window (`CPlayTimeWnd`) beside the menu isn't ported. The system data isn't written when the window closes (the port writes it with the start-up check) |
 | 4 Replay | mode 0x13 `FUN_08ab55b0` / `FUN_08ab7734`: Play Replay / Convert (design strings 0xD5-0xD8), then the replay list (mode 0x12) | | Not ported (the owner chose a later PR, 2026-12-05): it plays battles saved with "Save Replay Data", which the port doesn't record yet |
 | 5 Backlight | mode 8 | **Left out of the menu** (not native, see `docs/mod-features/no-backlight-item.md`) | |
-| 3 Customize Music, 7 Installed Data | mode 6 (Customize Music); Installed Data not traced | | Not ported: the item's name in the help line and a log line |
+| 3 Customize Music | mode 6 `FUN_08ab54e0` / `FUN_08ab6c4c`: `CBgmCustomWnd` at (4, 0x18) | Yes, see "Customize Music" below. The help line is design string 0xCE + the list's row | The game hides two windows of its own (+0x90, +0x15C) while it is open; the port doesn't draw them anyway |
+| 7 Installed Data | not traced | | Not ported: the item's name in the help line and a log line |
 
 Which items show comes from the save: a new Battle Mode game switches words 0x67-0x6F
 on except 0x6A (Customize Music) and 0x6E (Installed Data, `FUN_0895de04`), so
@@ -713,6 +714,28 @@ or cases not ported yet, such as the system menus); the four system effects that
 ATRAC3plus files (`SE_SYS_002`..`005`, at3se 252..255) and every `SE_SCN_*` effect of the
 story scenes. See "Battle sounds" in `docs/battle.md` for the battle.
 
+#### Customize Music
+
+`CBgmCustomWnd` (`src/product/bgmcustomwnd.cpp`; ctor `FUN_08887bf4`, Create
+`FUN_08887e2c`, input `FUN_08888af8`, draw `FUN_08888310` / `FUN_0888a328` /
+`FUN_0888ad48` / `FUN_0888b6f8`, key guide `FUN_0888c358`), the System Menu's item 3
+(mode 6). Help string 0xCA says it is only in Battle Mode; a new Battle Mode game has
+its menu limit (0x6A) off and the Shop sells it (Other item 0x1D). Code:
+`src/game/bgm_custom.c`, the lists in `music.c`.
+
+| Part | Game | Ported | Not ported / port's |
+|---|---|---|---|
+| The lists (left) | Sound Levels' frame (part 0x9D, borders 12) at (0x90, 0x53), 0x109 x 0x3D; rows 0x11 apart: Battle Mode, OKE Configuration, battles (pictures 0x4B / 0x4D / 0x4F, lit 0x4C / 0x4E / 0x50, at (+0xE, +7)); what each plays at (+0x5A, +7): "No Music" (design string 0x101), the one track's title, or "Repeat / Shuffle / Random Play (%d Songs)" (0x102-0x104 by the list's format); text (0, 7, 12, 11), colour 8, white on the cursor's row; the cursor bar (+8, +6 + 0x11 row) 0xFD x 0xD, colour 8, colour 9 while the tracks are open | Yes; the pane slides in 50 px over 1/12 s (`DAT_08bdc558`) | The game draws the cursor's text through a stencil of the bar; the port draws the cursor's row white. The cursor bar's breathing and its slide between rows aren't ported |
+| Input on the lists | Up / down (hold repeats, a fresh press past either end wraps), sound 9; circle opens the list's tracks with a working copy of its ticks (sound 0xC); triangle, with 2 tracks or more in the list, changes the format Repeat -> Shuffle -> Random -> Repeat (`FUN_0888c88c` / `c970` / `ca54`) and rebuilds the list (sound 0x10); cross closes (sound 0xB) | Yes | |
+| The tracks (right) | Frame part 0x9D at (0x10D, 0x18), 0xBB x 0xCC; the BGM table's rows 1-0x36 that have a file (`FUN_08b351c0` / `FUN_08b35234`; 50 on the owner's disc), 12 at a time 0x10 apart; a ticked track on a bar of colour 10 (+8, +6) 0xAF x 0xD; titles at (+0x11, +7); the scroll bar (part 0x42) at the frame's right, 0xCC high | Yes; the pane slides in as the left | The list's 17-pixel slide when it scrolls (`DAT_08bdc54c`) isn't ported: it jumps |
+| Input on the tracks | Up / down as on the lists, the list scrolling with the cursor; triangle ticks / unticks the cursor's track (sound 0xC / 0xE); square plays it (`FUN_0888c648(row, 0, 1)`, sound 0xC); circle keeps the ticks: they go into the save (`FUN_0889cfe0` / `d0c0` / `d1a0`), the list is rebuilt, and for the Battle Mode list the music fades out over 0.2 s (`FUN_0888c7cc`); with **none or one** ticked only the cursor's track is kept and the format goes back to Repeat (checked in the machine code, 0x088891cc); cross throws the changes away (sound 0xB). Either way the Battle Mode list plays again (`FUN_0888d2ac`) | Yes | |
+| The key guide | (1, 0xCE): on the lists "Change Play Format" (0xFD / 0xFE / 0xFC by the format) when the list has 2 tracks or more, else none; on the tracks "Select Music" (0xFF) or "Remove Selected Music" (0x100) with "Play Music" | Yes | |
+
+The choices are the Battle Mode save's BGM Player settings ("Music" below), so Save Game
+keeps them. `chexa-bgm-custom-test` (CTest `bgm_custom`, needs the disc) drives the
+window and checks the save and the lists. There is no PPSSPP screenshot of this screen
+yet: the layout is from the code only.
+
 ### Music
 
 The ATRAC3plus decoder is the system **libavcodec** (FFmpeg's reverse-engineered
@@ -758,7 +781,7 @@ the picker that asked (kept at +0x11d9c, FUN_08b35400 reads it) and the loop fla
 | the title (top menu, FUN_088d4624) | FUN_0888c718, kind 0 | row 0x24 "THE DAWN" (`bgm35.at3`) |
 | Battle Mode's screens | FUN_0888d2ac, kind 1 | the next track of the menu list |
 | a battle | FUN_0888dfb0, kind 3 (from the battle scene FUN_088754d8, unless the battle names its own track, FUN_08b34e88) | the next track of the battle list |
-| the software designer | FUN_0888d9d4, kind 2 | the designer list (screen not ported) |
+| Software Setup (CSoftDesignFlow FUN_08a789fc) | FUN_0888d9d4, kind 2 | the next track of the OKE Configuration list (Story Mode: row 0x11); Battle Mode's list again when it closes |
 
 A picker does nothing while its kind is already playing, so the music carries on
 across Battle Mode's screens. The lists come from the save's BGM Player settings
@@ -769,6 +792,8 @@ designer, +0x451B0 battles: the rows ticked) and a mode each (+0x4533C..: 0 in o
 for battles. FUN_088d3d80 builds the lists when a mode starts (FUN_0888cbd4 /
 FUN_0888cd8c / FUN_0888cf44, shuffling in mode 1). In Story Mode the pickers choose by
 story progress instead; that isn't ported.
+
+The lists are chosen on the System Menu's Customize Music (below).
 
 `chexa-sound-test --music` (CTest `music_decode`) decodes `bgm01` and `bgm36` through the
 imports, checks the sample count against the file and that the loop wraps without a
@@ -812,11 +837,11 @@ the pad (arrows, Z = circle, X = cross by default): see `docs/controls.md`, or r
 
 - The ending movie (`movie/ending.pmf`, the same player with skip mode 0) once Story
   Mode's end is ported; the player's overlay picture (`FUN_08b1bffc`).
-- The System Menu's Customize Music, Replay and Installed Data items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
+- The System Menu's Replay and Installed Data items, and `CSaveMngr`'s message dialogs (the menu, Save Game, Change Player Name
   and Title Screen are in, see "System Menu").
 - The phases after the menus: 0xC (new story game), 6 for network play, 10 (attract
   after 65 s idle). Phase 7 (the player-name keyboard) is in.
 - Shift-JIS text is drawn (see "Two-byte text"); the game's wrapping of long help lines.
 - OKE Configuration: Software Setup's number pad, drag / pull, the test program, Snapshot and the note templates.
-- Voices and the ATRAC3plus effects (the decoder is in, their players aren't); the BGM
-  Player screen; the remaining menu effects.
+- Voices and the ATRAC3plus effects (the decoder is in, their players aren't); the remaining
+  menu effects.

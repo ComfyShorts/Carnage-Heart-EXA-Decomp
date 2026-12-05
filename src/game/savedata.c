@@ -459,6 +459,21 @@ int savedata_bgm_mode(int list)
     return list >= 0 && list <= 2 ? (int)get_word(db_bytes() + BGM_MODE + 4 * list) : 0;
 }
 
+/* FUN_0889cfe0 / FUN_0889d0c0 / FUN_0889d1a0 (rows 0..0x62) */
+void savedata_set_bgm_enabled(int list, int row, bool on)
+{
+    if (list < 0 || list > 2 || row < 0 || row > 0x62)
+        return;
+    put_word(db_bytes() + BGM_FLAGS + 0x18C * list + 4 * row, on ? 1u : 0u);
+}
+
+/* FUN_0889d218 / FUN_0889d238 / FUN_0889d258 */
+void savedata_set_bgm_mode(int list, int mode)
+{
+    if (list >= 0 && list <= 2)
+        put_word(db_bytes() + BGM_MODE + 4 * list, (uint32_t)mode);
+}
+
 static uint8_t *stock_word(int group, int id)
 {
     if (group < 0 || group >= STOCK_GROUPS || id < 0 || id >= k_stock[group].count)

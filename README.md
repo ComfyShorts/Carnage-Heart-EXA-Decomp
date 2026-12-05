@@ -142,7 +142,8 @@ a one-second 440 Hz tone and exits, as a check.
 
 Sound plays through SDL3 audio (see above): the menus' cursor, decide, cancel, OK and error sounds,
 the battle's gun reports, launches and hits, and the music (the title's, Battle Mode's
-menu and battle play lists from the save); `--mute` turns the output off. The music is
+menu, Software Setup's and battle play lists from the save, chosen with the System
+Menu's Customize Music); `--mute` turns the output off. The music is
 ATRAC3plus, decoded by the system libavcodec (FFmpeg, LGPL-2.1-or-later), linked
 dynamically: `tools/setup_pc_deps.sh --libavcodec` fetches the 32-bit one into `.deps`
 (`--libavcodec-only` for just that step). Without it the port builds with effects only.
