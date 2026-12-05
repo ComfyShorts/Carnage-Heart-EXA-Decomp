@@ -97,6 +97,15 @@ void savedata_set_current_card(int card);
 /* FUN_089eea80 (a blank card) and a whole-card copy, as Select OKE Card does. */
 void savedata_card_clear(int card);
 void savedata_card_copy(int from, int to);
+/* System data +0x0 / +0x4 / +0x8 (FUN_0889c130 .. FUN_0889c158): the music, sound
+ * effect and voice volumes, 0..1 (a new system block: 1, 1, 0). `which` 0-2. */
+#define SAVE_VOLUMES 3
+float savedata_volume(int which);
+void savedata_set_volume(int which, float volume);
+/* The volumes into the sound categories, as the entrance does once the system data is
+ * in (FUN_088d3a1c..) and Sound Levels does on each change (FUN_08aa38a0 ..). */
+void savedata_apply_volume(int which);
+void savedata_apply_volumes(void);
 /* System data +0x74 (FUN_0889c400 / FUN_0889c408): Story Mode was completed. */
 bool savedata_story_completed(void);
 void savedata_set_story_completed(bool done);

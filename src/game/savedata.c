@@ -26,6 +26,7 @@
 #include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
+#include "sound.h"
 #include "storydb.h"
 
 SaveState g_save;
@@ -963,6 +964,45 @@ void savedata_team_set_card(int team, int m, int card)
     if (!t || m < 0 || m >= TEAM_MEMBERS)
         return;
     put_word(t + 0x290 + 0x30 * m + 0x20, card >= 0 ? (uint32_t)card : 0xFFFFFFFFu);
+}
+
+float savedata_volume(int which)
+{
+    if (which < 0 || which >= SAVE_VOLUMES)
+        return 1.0f;
+    return get_float(g_save.system + 4 * which);
+}
+
+void savedata_set_volume(int which, float volume)
+{
+    if (which >= 0 && which < SAVE_VOLUMES)
+        put_float(g_save.system + 4 * which, volume);
+}
+
+void savedata_apply_volume(int which)
+{
+    float v = savedata_volume(which);
+    switch (which) {
+    case 0: /* FUN_08b35770: category 0 */
+        sound_set_category_volume(SOUND_CAT_MUSIC, v);
+        break;
+    case 1: /* FUN_08b3551c: the effect categories */
+        for (int c = SOUND_CAT_SE; c < SOUND_CATS; c++)
+            sound_set_category_volume(c, v);
+        break;
+    case 2:
+        /* FUN_08b359e4 sets category 1 (voice) to this, but a new system block has it
+         * at 0 and the voices still play on the PSP as far as we know, so what the
+         * category does there isn't clear yet. Not applied until it is checked
+         * against PPSSPP. */
+        break;
+    }
+}
+
+void savedata_apply_volumes(void)
+{
+    for (int i = 0; i < SAVE_VOLUMES; i++)
+        savedata_apply_volume(i);
 }
 
 bool savedata_story_completed(void)
