@@ -39,6 +39,18 @@ typedef struct TerrainFog {
 } TerrainFog;
 const TerrainFog *terrain_fog(const Terrain *t);
 
+/* The stage's lights (CBattleScene's set-up FUN_0886936c): the global ambient
+ * (FUN_08924f50, file 0xF0) and two directional lights (FUN_08924f60, 0x100: on
+ * flags, diffuse colours at 0x108, directions at 0x110 / 0x120). Ambient and
+ * diffuse are ABGR. */
+typedef struct TerrainLights {
+    uint32_t ambient;
+    bool on[2];
+    uint32_t diffuse[2];
+    float dir[2][3];
+} TerrainLights;
+const TerrainLights *terrain_lights(const Terrain *t);
+
 /* The generator's scenery: model 0..2 (land/mapNN/mapNN_nature0M.gmo) or, on built
  * maps, TERRAIN_BUILD_MODEL + 0..6 (mapNN_build0M.gmo), at (x, z) on the ground,
  * turned 2 pi - turn x pi / 8 about the vertical. */

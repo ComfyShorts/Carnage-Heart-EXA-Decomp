@@ -314,6 +314,13 @@ add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startu
 set_tests_properties(desert_scenery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 06 scenery: 20 pieces \\(walk 48 x 48, distance 10, count 20\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# The stage's lights (parameter file 0xF0 / 0x100, read by CBattleScene's set-up
+# FUN_0886936c): map 01 is one of the three maps with both lights on.
+add_test(NAME stage_lights COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 1 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(stage_lights PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 01 lights: ambient 0xFF646E78, light 0 on 0xFFB4BEC8, light 1 on 0xFF040EC8.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # Mass Driver (map 05), a built map (block 0 byte 0x1F = 1): the clusters, roads and
 # floor painter (FUN_08aa6ee0), pinned to the numbers the port gives now (the tile
 # layout itself is not checked against the game).
