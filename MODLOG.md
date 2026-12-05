@@ -34,6 +34,36 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** Story Mode unlock filter, the rules window (square), list
   slide animations, the 3D background, the VP and medal award after a win.
 
+## 2026-12-05: Everything in the Shop unlocked by default (Battle Mode)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-j8vwgq` (not merged)
+- **What changed:** when Battle Mode starts (new game, save loaded at the title, or the
+  System Menu's Load Game), everything the Shop has for sale is bought for free: bodies
+  14 and 33 (Hades, Nidhogg), the nine extra Battle Field maps, Customize Music and
+  Snapshot. No Victory Points are spent. The Shop's code is unchanged and stays in the
+  menu; anything put on sale later still sells there. New option `--shop-locked` turns
+  the unlock off. Story Mode is not touched. New file `src/game/shop_unlock.c`; the
+  Shop's Other-item effect is now `shop_apply_other` so the unlock reuses it.
+- **Why:** the owner wants all Shop items available from the start, and the Shop kept
+  for modding later.
+- **Real or guess or not tested:**
+  - what the Shop sells in a new Battle Mode game and what each Other item does: real
+    (the game's new-game stock `FUN_08918d5c`, the Other table read from the EBOOT).
+  - the unlock: tested in the cloud (`oke_parts` test, and a `--startup` run on a test
+    save: the log shows 19 items unlocked, Shop opens and closes at once with nothing
+    for sale; with `--shop-locked` the Shop shows 7 categories). Not tested on Windows.
+  - Select Map showing the nine maps and Customize Music / Snapshot showing in their
+    menus: follows from the code (same effect as buying them), not looked at in a shot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start Battle
+  Mode, then Battle > Map > Select Map (the extra maps), OKE Configuration > Body list
+  (Hades, Nidhogg), the System Menu (Customize Music), and the Shop (closes at once).
+  `ctest -R oke_parts` checks it.
+- **Docs updated:** `docs/mod-features/shop-unlocked.md` (new), its index
+  `docs/mod-features/README.md`, `command-line-options.md`, `unlock-all.md`.
+- **Known gaps:** a save made with the unlock keeps the items even with
+  `--shop-locked`. The how-to for adding modded items to the Shop is not started.
+
 ## 2026-12-05: Shop screens matched to PPSSPP
 
 - **Date:** 2026-12-05
