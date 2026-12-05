@@ -52,7 +52,7 @@ options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, no
 tested on Windows; the replay camera isn't ported). The menu's Camera Mode works:
 Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
 Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
-drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles (both checked in cloud screenshots, not tested on Windows; scenery such as the desert's rock pillars isn't drawn yet). See `docs/startup.md`, `docs/graphics.md`,
+drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles, its rock pillars and boulders stand where the game's generator scatters them (also as yellow dots on the radar), and the stage's fog fades the distant hills (all checked in cloud screenshots, not tested on Windows; the rocks don't block movement or shots yet, and the desert's distant mountains are still lower than in PPSSPP). See `docs/startup.md`, `docs/graphics.md`,
 `docs/screens.md` and `docs/battle.md`. Software Setup's chip grid has zoom levels the
 game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at once
 (tested in the cloud build only; not tested on Windows yet). OKE Configuration's

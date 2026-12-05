@@ -139,6 +139,24 @@ int main(int argc, char **argv)
     w[2] = (Col3D){0xFFFFFF00, 0.0f, 0.2f, 0};
     sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF, 3, NULL, w);
 
+    /* Fog (the battle's stage fog): near 0, far 2, black. A white triangle at view z
+     * -0.5 is (z + far) / (far - near) = 0.75 clear; one at z 0 isn't fogged. */
+    sceGumLoadIdentity();
+    ScePspFVector3 up = {0, 0.5f, 0};
+    sceGumTranslate(&up);
+    sceGumUpdateMatrix();
+    sceGuFog(0.0f, 2.0f, 0xFF000000);
+    sceGuEnable(GU_FOG);
+    w = sceGuGetMemory(6 * sizeof *w);
+    w[0] = (Col3D){0xFFFFFFFF, 0.6f, -0.2f, -0.5f};
+    w[1] = (Col3D){0xFFFFFFFF, 0.95f, -0.2f, -0.5f};
+    w[2] = (Col3D){0xFFFFFFFF, 0.775f, 0.2f, -0.5f};
+    w[3] = (Col3D){0xFFFFFFFF, -0.15f, -0.2f, 0.0f};
+    w[4] = (Col3D){0xFFFFFFFF, 0.15f, -0.2f, 0.0f};
+    w[5] = (Col3D){0xFFFFFFFF, 0.0f, 0.2f, 0.0f};
+    sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_32BITF, 6, NULL, w);
+    sceGuDisable(GU_FOG);
+
     int bytes = sceGuFinish();
     sceGuSync(0, 0);
     CHECK(bytes > 0, "list built and run: %d bytes", bytes);
@@ -160,6 +178,12 @@ int main(int argc, char **argv)
     CHECK(px(335, 45) == 0x00FF00 && px(350, 60) == 0xFFFFFF, "depth test hides the farther sprite");
     CHECK(px(240, 204) == 0xFFFF00 && px(240, 150) == 0x400000,
           "transformed triangle drawn below the centre (got %08X)", px(240, 204));
+
+    uint32_t fogged = px(426, 75), clear = px(240, 75);
+    CHECK((fogged & 0xFF) >= 0xBC && (fogged & 0xFF) <= 0xC2 && fogged == (fogged & 0xFF) * 0x010101u &&
+              clear == 0xFFFFFF,
+          "fog mixes the far triangle 3/4 white, 1/4 fog colour, and leaves the near one (got %08X, %08X)", fogged,
+          clear);
 
     /* sceGuCopyImage (the OKE card snapshot's read-back): the red sprite's corner out of
      * the frame buffer into RAM, 8888, 4 x 2 pixels from (58, 38). */

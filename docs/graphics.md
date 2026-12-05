@@ -91,9 +91,12 @@ near-plane clipping), points, lines, triangles, strips, fans, sprites, flat and
 Gouraud shading, perspective-correct texturing, 565/5551/4444/8888 and CLUT4/8/16/32
 textures, swizzling, nearest/bilinear filtering, repeat/clamp, texture functions,
 alpha/stencil/depth tests, stencil ops, blending, pixel masks, clear mode, block
-transfers, signal/finish callbacks.
+transfers, signal/finish callbacks, and fog: per transformed vertex,
+(view z + FOG1) x FOG2 clamped to 0..1 (1 is clear, as `sceGuFog` writes FOG1 = far
+and FOG2 = 1 / (far - near)), interpolated across the primitive and mixed with the fog
+colour after texturing (the battle's stage fog uses it).
 
-Not yet (each logs once when met): lighting, fog, skinning and morphing, Bezier and
+Not yet (each logs once when met): lighting, skinning and morphing, Bezier and
 spline patches, DXT textures, mipmaps beyond level 0, color test, logic ops,
 dithering, texture projection and environment mapping.
 

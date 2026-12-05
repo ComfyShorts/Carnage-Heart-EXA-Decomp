@@ -11,7 +11,9 @@
  *   0x90 block 4  u8 erosion threshold, u8 erosion passes
  *   0xA0 block 5  u8 thermal threshold, u8 thermal passes (maps 05, 06, 08, 14)
  *   0xB0 block 6  u8 terrace step, u8 stretch
- *   0x110        light direction (f32 x3), fog range at 0x138
+ *   0x110        light direction (f32 x3)
+ *   0x130        fog: u32 on, u32 colour (ABGR), f32 near, f32 far (FUN_08924f70,
+ *                read by CBattleScene's set-up FUN_0886936c)
  */
 #include "terrain.h"
 
@@ -454,6 +456,7 @@ struct Terrain {
     uint8_t *h;
     float min_x, min_z, size_x, size_z, height;
     float light[3];
+    TerrainFog fog;
     TVertex *verts; /* (cells_x + 1) * 2 per row strip, cells_z strips */
     Picture *tex;
     /* CLandTexture (see paint_tiles): the tile byte of each grid point (layer << 4 |
@@ -464,7 +467,14 @@ struct Terrain {
     TVertex *cell_verts; /* 4 per cell, its corners; alpha per blend pass below */
     uint8_t (*corner_alpha)[2][4];
     Picture *tiles[3][5];
+    TerrainProp *props; /* CStageGenerator's scenery (place_props) */
+    int n_props;
 };
+
+const TerrainFog *terrain_fog(const Terrain *t)
+{
+    return t && t->fog.on ? &t->fog : NULL;
+}
 
 static float rdf(const uint8_t *p)
 {
@@ -479,6 +489,7 @@ static uint32_t rd32(const uint8_t *p)
 }
 
 static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p);
+static void place_props(Terrain *t, const uint8_t *p);
 
 /* CStageGenerator, FUN_08aa610c. */
 static bool generate(Terrain *t, const uint8_t *p)
@@ -561,9 +572,122 @@ static bool generate(Terrain *t, const uint8_t *p)
     t->size_z = rdf(b0 + 24);
     for (int k = 0; k < 3; k++)
         t->light[k] = rdf(p + 0x110 + 4 * k);
-    if (b0[0x1F] == 0) /* FUN_08aa49b4: this painter; byte 0x1F = 1 uses FUN_08aa6ee0 (not ported) */
+    t->fog.on = rd32(p + 0x130) != 0;
+    t->fog.color = rd32(p + 0x134);
+    t->fog.near = rdf(p + 0x138);
+    t->fog.far = rdf(p + 0x13C);
+    if (b0[0x1F] == 0) { /* FUN_08aa49b4: this painter; byte 0x1F = 1 uses FUN_08aa6ee0 (not ported) */
         t->tile = paint_tiles(t, p);
+        place_props(t, p);
+    }
     return true;
+}
+
+/* LANDGEN::RandomWalk (FUN_0892137c, called through FUN_0891f48c with no mask): from
+ * (sx, sy) on a w x h wrapping grid, `count` x (int)(log10(count) + 1.5) walks at
+ * most, until `count` cells are marked. Each walk takes 1..dist steps, each a random
+ * direction of the eight at 0x08bf7320 ({dx, dy} ints); a step straight back the way
+ * the last one came becomes a jump of `dist` cells onward instead. The cell a walk
+ * ends on counts up (a new one is marked 1). Returns false without the table. */
+#define WALK_DIRS 0x003F3320u /* 0x08bf7320 */
+static bool random_walk(int w, int h, int sx, int sy, int dist, int count, uint8_t *grid)
+{
+    int dir[8][2];
+    if (!gamedata_available())
+        return false;
+    for (int k = 0; k < 8; k++)
+        for (int c = 0; c < 2; c++)
+            dir[k][c] = (int32_t)gamedata_word(WALK_DIRS + 8u * (uint32_t)k + 4u * (uint32_t)c, 0);
+    memset(grid, 0, (size_t)(w * h));
+    int placed = 1, x = sx, y = sy;
+    grid[y * w + x] = 1;
+    int walks = count * (int)(log10f((float)count) + 1.5f), back = 8;
+    for (int n = 0; n < walks && placed < count; n++) {
+        for (int steps = rnd_range(dist - 1) + 1; steps > 0; steps--) {
+            int d = rnd_range(7), dx, dy, next = d + 4;
+            if (d == back) {
+                next &= 7;
+                dx = dir[next][0] * dist;
+                dy = dir[next][1] * dist;
+                next += 4;
+            } else {
+                dx = dir[d][0];
+                dy = dir[d][1];
+            }
+            x = (x + dx + w) % w;
+            y = (y + dy + h) % h;
+            back = next & 7;
+        }
+        uint8_t *c = &grid[y * w + x];
+        if (*c == 0) {
+            placed++;
+            *c = 1;
+        } else if (*c != 0xFF) {
+            (*c)++;
+        }
+    }
+    return true;
+}
+
+/* CStageGenerator's scenery, for maps whose block 0 byte 0x1F is 0 (FUN_08aa53cc,
+ * after FUN_08aa5014). FUN_08aa5014 builds a shadow map (CastShadow, then
+ * GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion) that nothing here
+ * uses, but its smoothing draws random numbers, so the same passes run on a blank
+ * map to keep the sequence. Then a random walk on a (cells x 2) square grid from its
+ * middle, block 9 (file 0xE0) bytes 0 and 1 the distance and count; every marked
+ * cell (row by row) gets ((random % 3) + 1) << 4 | (random & 15) (FUN_08aacebc): the
+ * model, nature00..02, and a turn of 2 pi - turn x pi / 8 about the vertical. The
+ * stage model's set-up (FUN_08aad64c) stands each at its cell's middle on the ground
+ * (FUN_08926d04). The other painter's maps (byte 0x1F = 1) place pieces instead
+ * (FUN_08aa77f8, not ported). */
+static void place_props(Terrain *t, const uint8_t *p)
+{
+    const uint8_t *b8 = p + 0xD0, *b9 = p + 0xE0;
+    int n = t->size;
+    if (b8[3]) {
+        uint8_t *blank = SDL_calloc(2, (size_t)(n * n));
+        if (!blank)
+            return;
+        pass_smoothing(n, n, b8[3], blank + n * n, blank);
+        SDL_free(blank);
+    }
+    int g = t->cells_x * 2, dist = b9[0], count = b9[1];
+    if (g < 1 || dist < 1 || count < 1)
+        return;
+    uint8_t *grid = SDL_malloc((size_t)(g * g));
+    if (!grid || !random_walk(g, g, g / 2, g / 2, dist, count, grid)) {
+        SDL_free(grid);
+        return;
+    }
+    int marked = 0;
+    for (int i = 0; i < g * g; i++)
+        marked += grid[i] != 0;
+    t->props = SDL_calloc((size_t)SDL_max(marked, 1), sizeof *t->props);
+    if (!t->props) {
+        SDL_free(grid);
+        return;
+    }
+    float cw = t->size_x / (float)g, ch = t->size_z / (float)g;
+    for (int y = 0; y < g; y++)
+        for (int x = 0; x < g; x++) {
+            if (!grid[y * g + x])
+                continue;
+            int type = rnd() % 3, turn = rnd() & 15;
+            TerrainProp *pr = &t->props[t->n_props++];
+            pr->model = type % 3;
+            pr->turn = turn;
+            pr->x = t->min_x + (float)x * cw + cw * 0.5f;
+            pr->z = t->min_z + (float)y * ch + ch * 0.5f;
+        }
+    SDL_free(grid);
+    SDL_Log("[terrain] map %02d scenery: %d pieces (walk %d x %d, distance %d, count %d)", t->map, t->n_props, g, g,
+            dist, count);
+}
+
+const TerrainProp *terrain_props(const Terrain *t, int *count)
+{
+    *count = t ? t->n_props : 0;
+    return t ? t->props : NULL;
 }
 
 /* CStageGenerator's tile painter (FUN_08aa69d0), for maps whose block 0 byte 0x1F
@@ -815,6 +939,7 @@ void terrain_free(Terrain *t)
     if (t->cell_verts)
         heap_free(&g_default_heap, t->cell_verts);
     SDL_free(t->tile);
+    SDL_free(t->props);
     SDL_free(t->pass);
     SDL_free(t->corner_alpha);
     SDL_free(t->h);

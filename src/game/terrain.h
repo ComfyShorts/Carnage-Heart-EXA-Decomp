@@ -31,6 +31,22 @@ float terrain_height(const Terrain *t, float x, float z);
 /* Draws the ground with the current view and projection. */
 void terrain_draw(const Terrain *t);
 
+/* The stage's fog (parameter file 0x130), or NULL when the stage has none. */
+typedef struct TerrainFog {
+    bool on;
+    uint32_t color;
+    float near, far;
+} TerrainFog;
+const TerrainFog *terrain_fog(const Terrain *t);
+
+/* The generator's scenery: model 0..2 (land/mapNN/mapNN_nature0M.gmo), at (x, z) on
+ * the ground, turned 2 pi - turn x pi / 8 about the vertical. */
+typedef struct TerrainProp {
+    float x, z;
+    uint8_t model, turn;
+} TerrainProp;
+const TerrainProp *terrain_props(const Terrain *t, int *count);
+
 /* For tests: the generated height map (size x size bytes). */
 const uint8_t *terrain_heights(const Terrain *t, int *size);
 

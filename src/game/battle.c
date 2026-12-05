@@ -70,11 +70,22 @@ static Battle g_b;
 #define OKE_HW_ACCENT_COLOR 0x24C /* its accent colour (FUN_089ed25c) */
 #define OKE_HW_EMBLEM_PAL 0x200   /* the emblem's 16-colour palette; pixels at +0 */
 #define OKE_HW_EMBLEM_SLOTS 0x254 /* which emblem slots show (FUN_08a6b288) */
+/* A scenery model's box (land/mapNN/mapNN_nature0M_n.bbx, "BBOX": the count at 0x10,
+ * then 0x30 bytes a box from 0x40: centre f32 x 3 at +0, size f32 x 3 at +0x10, an int
+ * at +0x20, 0 in the desert's, not read). The radar shows each one (FUN_088630a8). */
+#define SCENERY_BOXES 8
+typedef struct SceneryBox {
+    float c[3], size[3];
+} SceneryBox;
+
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
+    Gmo *nature[3];  /* the generator's scenery models (CStageModel, FUN_08aaa3ac) */
+    SceneryBox nature_box[3][SCENERY_BOXES]; /* each model's _n.bbx boxes */
+    int nature_boxes[3];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3], cam_target[3], cam_yaw;
@@ -130,6 +141,29 @@ static void scene_load(void)
             const char *path = p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
             if (path)
                 g_scene.distant[k] = gmo_load(path);
+        }
+        /* CStageModel (FUN_08aaa3ac): the scenery models and their boxes */
+        for (int k = 0; k < 3; k++) {
+            gmo_free(g_scene.nature[k]);
+            g_scene.nature[k] = NULL;
+            g_scene.nature_boxes[k] = 0;
+            char path[64];
+            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d.gmo", map, map, k);
+            if (fileio_file_size(path) > 0)
+                g_scene.nature[k] = gmo_load(path);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_nature%02d_n.bbx", map, map, k);
+            int32_t size = fileio_file_size(path);
+            uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
+            if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
+                int32_t n;
+                memcpy(&n, b + 0x10, 4);
+                for (int i = 0; i < n && i < SCENERY_BOXES && 0x40 + 0x30 * (i + 1) <= size; i++) {
+                    SceneryBox *x = &g_scene.nature_box[k][g_scene.nature_boxes[k]++];
+                    memcpy(x->c, b + 0x40 + 0x30 * i, sizeof x->c);
+                    memcpy(x->size, b + 0x50 + 0x30 * i, sizeof x->size);
+                }
+            }
+            SDL_free(b);
         }
         g_scene.map = map;
     }
@@ -610,6 +644,25 @@ static void draw_fx3d(void)
     picture_set_blend(BLEND_ALPHA);
 }
 
+/* The stage model's scenery (FUN_08aad64c places them): each piece at its cell's
+ * middle on the ground, turned 2 pi - turn x pi / 8 about the vertical. */
+static void draw_scenery(void)
+{
+    int n;
+    const TerrainProp *props = terrain_props(g_scene.land, &n);
+    for (int i = 0; i < n; i++) {
+        const Gmo *g = g_scene.nature[props[i].model];
+        if (!g)
+            continue;
+        ScePspFVector3 at = {props[i].x, terrain_height(g_scene.land, props[i].x, props[i].z), props[i].z};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumTranslate(&at);
+        sceGumRotateY(6.2831855f - (float)props[i].turn * 3.1415927f * 0.125f);
+        gmo_draw(g);
+    }
+}
+
 static void draw_scene3d(void)
 {
     sceGuViewport(2048, 2048, 480, 272);
@@ -639,6 +692,15 @@ static void draw_scene3d(void)
     sceGuEnable(GU_DEPTH_TEST);
     sceGuDepthMask(0);
     sceGuDepthFunc(7);
+    /* The stage's fog (CBattleScene FUN_0886936c copies the parameter file's fog into
+     * the scene, FUN_08b214d4 sets it each frame, and the land's draw FUN_08927090
+     * turns GU_FOG on when the stage has it; the effects that turn it off put it back
+     * on after, FUN_08a9d854, so it stays on for the rest of the 3D scene). */
+    const TerrainFog *fog = terrain_fog(g_scene.land);
+    if (fog) {
+        sceGuFog(fog->near, fog->far, fog->color);
+        sceGuEnable(GU_FOG);
+    }
     for (int k = 0; k < 3; k++)
         if (g_scene.distant[k]) { /* placed at the field's centre (assumed; the draw isn't read) */
             sceGumMatrixMode(GU_MODEL);
@@ -646,10 +708,12 @@ static void draw_scene3d(void)
             gmo_draw(g_scene.distant[k]);
         }
     terrain_draw(g_scene.land);
+    draw_scenery();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
     draw_shots3d();
     draw_fx3d();
+    sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
@@ -1619,7 +1683,7 @@ static void draw_console(const Oke *me)
  *     "%dM" ending at (x + 0x54, y + 0x56), both white (FUN_08908d00, FUN_08909288).
  *     The range is 500 (CBattleOke +0x9f8c, 0x43fa0000), doubled while an option of
  *     type 7 runs.
- * Not ported: shots (list 0, bs_radm2), beams (list 2), mines (list 3), the cross
+ * Not ported: the scenery's boxes (list 0, bs_radm2), beams (list 2), dispenser items (list 3), the cross
  * through the watched OKE (FUN_0890a97c). */
 #define RADAR_LEVELS 0x003EFF54u /* 0x08bf3f54 */
 #define RADAR_EASE 0x003EFF48u   /* 0x08bf3f48 */
@@ -1851,7 +1915,7 @@ static void draw_radar_map(const Oke *me)
  *     FUN_0890cacc, number FUN_0890cce0).
  * A mark further than a set radius from the centre is skipped (DAT_08c7f5c8); that
  * value is set at start-up and isn't in the export, so 36 pixels (the ring limit) is
- * a guess. Not ported: shots (list 0, bs_radm2), beams (2), mines (3). */
+ * a guess. List 0 is the scenery's boxes (drawn below); not ported: beams (2) and dispenser items (3). */
 #define OKE_RADAR_LEVELS 0x003F0100u /* 0x08bf4100 */
 #define OKE_RADAR_EASE 0x003F00F8u   /* 0x08bf40f8 */
 #define OKE_RADAR_EDGE 0x003F0178u   /* 0x08bf4178 */
@@ -2011,6 +2075,46 @@ static void draw_radar_oke(const Oke *me)
         v[3] = (FColorVertex){edge, x1 + ux + uy, y1 + uy - ux, 0.0f};
         sceGuDisable(GU_TEXTURE_2D);
         sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+    }
+
+    /* the scenery's boxes, still through the disc (list 0, filled by FUN_088630a8 from
+     * the stage model's pieces, drawn by FUN_0890ce64 / FUN_0890ea88): each box's
+     * footprint, turned with its piece, widened by 0.7071 pixels a side, textured
+     * with texel (0, 0) of bs_radm2 (yellow). Only the outline of a box that is all
+     * outside the disc is cut by the stencil; FUN_0890dec8's own test isn't read. */
+    int n_props;
+    const TerrainProp *props = terrain_props(g_scene.land, &n_props);
+    Picture *dot = pic("parts/bs/bs_radm2.gim");
+    float ext[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, ext);
+    for (int i = 0; dot && i < n_props; i++) {
+        const TerrainProp *pr = &props[i];
+        float a = 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, c = cosf(a), sn = sinf(a);
+        for (int b = 0; b < g_scene.nature_boxes[pr->model]; b++) {
+            const SceneryBox *box = &g_scene.nature_box[pr->model][b];
+            float hx = box->size[0] * 0.5f + 0.70710677f / scale, hz = box->size[2] * 0.5f + 0.70710677f / scale;
+            static const float k_corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+            HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+            if (!v)
+                break;
+            bool near = false;
+            for (int k = 0; k < 4; k++) {
+                float lx = box->c[0] + k_corner[k][0] * hx, lz = box->c[2] + k_corner[k][1] * hz;
+                /* sceGumRotateY's turn: x' = c x + s z, z' = -s x + c z */
+                float wx = pr->x + c * lx + sn * lz, wz = pr->z - sn * lx + c * lz;
+                float sx = (wx - ext[0]) / ext[2] * FIELD, sy = (wz - ext[1]) / ext[3] * FIELD;
+                float mx = OX(sx, sy), my = OY(sx, sy);
+                near = near || mx * mx + my * my < 40.0f * 40.0f;
+                v[k] = (HudTexVertex){(uint16_t)(k & 1), (uint16_t)(k >> 1), mx + ccx, my + ccy, 0};
+            }
+            if (!near)
+                continue;
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuColor(0xFFFFFFFF);
+            picture_bind(dot);
+            sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+        }
     }
     sceGuDisable(GU_STENCIL_TEST);
 

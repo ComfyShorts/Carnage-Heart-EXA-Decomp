@@ -667,7 +667,7 @@ low camera behind Agrios in a stadium.
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
-| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). Props (`build*`, `piece_*`, `nature*`, placed by the `.mpp`), the `.dlg` file and the lights aren't drawn |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
 | Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu (see "Battle camera modes"). A battle where you drive an OKE keeps the old chase view (the RC view isn't ported) |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
@@ -878,6 +878,53 @@ Desert (map 06): mean 74, low 30, high 155, bands 52 / 83 (test `desert_tiles`).
 **Not checked** against the game: the heights themselves aren't verified, so where
 the sand, gravel and rock fall may differ from PPSSPP.
 
+### Scenery (rocks)
+
+For maps whose block 0 byte 0x1F is 0, the generator's last step (`FUN_08aa53cc`)
+scatters the scenery:
+
+- First `FUN_08aa5014` builds a shadow map nothing in the port uses (CastShadow, then
+  GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion), but the smoothing
+  draws random numbers, so the port runs the same passes on a blank map to keep the
+  MT19937 sequence in step.
+- `LANDGEN::RandomWalk` (`FUN_0892137c`) on a (cells x 2) square grid (48 x 48 on the
+  desert), from its middle, wrapping at the edges: block 9 (file 0xE0) byte 0 is the
+  distance (10), byte 1 the count (20). At most count x (int)(log10(count) + 1.5)
+  walks, each of 1..distance steps in one of the eight directions at `0x08bf7320`; a
+  step straight back becomes a jump of `distance` cells onward. The cell a walk ends
+  on is marked.
+- Every marked cell, row by row, gets ((random % 3) + 1) << 4 | (random & 15)
+  (`FUN_08aacebc`): the model (`mapNN_nature00`..`02`) and a turn.
+- The stage model (`FUN_08aad64c`) stands each piece at its cell's middle, on the
+  ground (`FUN_08926d04`), turned 2 pi - turn x pi / 8 about the vertical.
+
+On the radar (list 0, filled from the stage model by `FUN_088630a8`, drawn by
+`FUN_0890ce64` / `FUN_0890ea88` inside the disc's stencil) each piece's boxes
+(`mapNN_nature0M_n.bbx`: "BBOX", the count at 0x10, 0x30 bytes a box from 0x40,
+centre at +0 and size at +0x10) show as their footprint turned with the piece, 0.7071
+pixels wider a side, filled with texel (0, 0) of `bs_radm2` (yellow, 0xE4E179). These
+are the yellow dots on PPSSPP's radar.
+
+Real: all of the above. **Not checked**: that the port's 20 desert pieces land where
+the game's do (it depends on the random sequence matching through the whole
+generator, which no test compares with the game yet; test `desert_scenery` pins the
+count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
+Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20, and the other
+painter's maps (byte 0x1F = 1), which place `piece_s/m/l` instead (`FUN_08aa77f8`).
+
+### Fog
+
+The stage's parameter file has the fog at 0x130: on (u32), colour (ABGR), near and
+far (the desert: on, 0xFF9A5AB4 pink, 100 to 2500). CBattleScene's set-up
+(`FUN_0886936c`) copies it into the scene, the scene's draw (`FUN_08b214d4`) sets it
+each frame and the land's draw (`FUN_08927090`) turns GU_FOG on when the stage has
+it; effects that turn fog off put it back on after (`FUN_08a9d854`), so it stays on
+for the rest of the 3D scene. The port turns it on for the distant models, the land,
+the scenery, the OKEs, shots and effects, and off for the sky and the HUD. Whether the
+game's sky is fogged isn't read (**guess**: not). The overhead camera's fog
+(`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
+ported.
+
 
 ## Battle sounds
 
@@ -915,9 +962,12 @@ screen. See "Music" in `docs/screens.md`.
 
 ## Missing
 
-- **The battle field**: scenery props (`mapNN_nature*.gmo`, `build*`, `piece_*`; the
-  distant models are drawn), obstacles, the `.bbx` collision boxes, the map size's field and barricades, and CLandTexture's
-  tiles.
+- **The battle field**: scenery for the other painter's maps (`build*`, `piece_*`; the
+  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), obstacles (the
+  `.bbx` boxes as collision), the map size's field and barricades, the other maps'
+  tiles, and where the game puts the distant models (the desert's PPSSPP shots show
+  its mountains much taller and nearer than the port's, which stand at the field's
+  centre unscaled: **not read yet**).
 - **The robots**: the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
   equipment, wreck parts, flying types. The renderer still lacks GE lighting and
@@ -925,11 +975,8 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
-- **The desert's scenery**: the rock pillars and stones (`map06_nature00`-`02`,
-  `piece_s/m/l`, placed by `FUN_08aa53cc`) aren't drawn; the yellow dots on PPSSPP's
-  radar are probably these obstacles (**guess**).
 - **HUD**: the other indicator windows (damage console, counter channel, alerts,
-  the weapon name pop-up `FUN_0891464c`), the target ring, the radar's shots / beams / mines and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+  the weapon name pop-up `FUN_0891464c`), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts and the music play ("Battle sounds"); the movement, ground-hit and HUD
