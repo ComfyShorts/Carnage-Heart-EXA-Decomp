@@ -253,14 +253,21 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y)
  * it, the scroll bar at the screen's right. */
 void team_card_list_draw(int cursor, int scroll)
 {
+    /* the teams out of view (FUN_08aceeb4, list mode 2: picture 0x33, camera
+     * (-0.85, -0.95, 0.65), viewport at x + 0x61E, FUN_08ad1948) */
+    static const UiCardStack stack = {0x33, TEAM_LIST_X, 0xE2, TEAM_LIST_PITCH, TEAM_LIST_ROWS, -0.85f, -0.95f, 0.65f,
+                                      0x61E};
+    ui_card_stack_draw(&stack, SAVE_TEAMS, scroll);
     for (int r = 0; r <= TEAM_LIST_ROWS; r++) {
         int t = scroll + r;
         if (t >= SAVE_TEAMS)
             break;
         team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_LIST_PITCH, true);
     }
-    int h = team_card_height(TEAM_CARD_TOP);
-    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 1, TEAM_CARD_W + 2,
-             h + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    /* the cursor (FUN_088b3d78: the row's width - 1 at x - 1); its height is the row
+     * pitch, 2 px above the card, as the owner's PPSSPP shot measures it (the card
+     * picture is 0x70 high, taller than the row, so its height overlapped the next card) */
+    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1,
+             TEAM_LIST_PITCH, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
     ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, SAVE_TEAMS, TEAM_LIST_ROWS, scroll);
 }

@@ -138,6 +138,10 @@ add_executable(chexa-key-guide-test tests/key_guide_test.c)
 chexa_target_setup(chexa-key-guide-test)
 target_link_libraries(chexa-key-guide-test PRIVATE chexa_core)
 
+add_executable(chexa-card-stack-test tests/card_stack_test.c)
+chexa_target_setup(chexa-card-stack-test)
+target_link_libraries(chexa-card-stack-test PRIVATE chexa_core)
+
 add_executable(chexa-sound-test tests/sound_test.c)
 chexa_target_setup(chexa-sound-test)
 target_link_libraries(chexa-sound-test PRIVATE chexa_core)
@@ -209,6 +213,7 @@ add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
 add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
 add_test(NAME menu_title COMMAND chexa-menu-title-test -v)
 add_test(NAME key_guide COMMAND chexa-key-guide-test -v)
+add_test(NAME card_stack COMMAND chexa-card-stack-test -v)
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
 # --list-gamepads with one virtual pad: listed as a gamepad, east bound to circle.
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
