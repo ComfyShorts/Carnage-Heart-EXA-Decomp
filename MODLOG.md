@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-05: Chip faces: numbers, mirrored arrows, Halt and Wait labels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Rotate and Move chips show their amount ("30°", "120m") instead of
+  nothing; Rotate left's arrow is mirrored as in the game; Halt shows its time
+  ("STOP 14/30s"); Wait shows its condition (ALL, MOVE, ...). Every face glyph now uses
+  its table's flip and turn bytes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot ("30°", "STOP 14/30s", a
+  left-turning Rotate arrow).
+- **Real or guess or not tested:**
+  - Real: `FUN_08a0d2b0` (glyph word split), `FUN_08a10a4c` / `FUN_08a10938` (numbers),
+    `FUN_08a0d43c` / `FUN_08a0d2d8` / `FUN_08a0d524` (number drawing), `FUN_08a10760`
+    (Halt), `FUN_08a10820` (Wait).
+  - Guess: byte 3 is the sprite's corner (quarter turn) as `picture_draw_ex` takes it;
+    read from the call chain, not checked on a sideways Move in PPSSPP.
+  - Checked: `chexa-chip-face-test` renders them (new checks for each); the sheet
+    matches the owner's PPSSPP shot for Rotate left 30° and STOP 14/30s.
+  - Not tested: real Windows.
+- **How to test:** Edit Chips on a program with Rotate, Move and Halt chips: the
+  numbers show under the arrows and under STOP.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the other types' small numbers and marks (Assess Analog's stick and
+  others) still aren't drawn. Your port shot showed "ANY" where PPSSPP shows "ANY F":
+  the port draws the label the chip holds, and the two programs differ elsewhere
+  too (a Return where PPSSPP has a chip), so the saves likely differ; not a code bug
+  as far as I can tell.
+
 ## 2026-12-05: Edit Chips grid frame and floor
 
 - **Date:** 2026-12-05

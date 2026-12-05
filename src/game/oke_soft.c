@@ -1673,6 +1673,51 @@ static void draw_glyph(int layout, int index, float x, float y, uint32_t color)
     draw_sprite(soft_pic(PIC_ICON), s, x + 1 + gx, y + 1 + gy, color);
 }
 
+/* A face table's s32 word (FUN_08a0d2b0 splits it): the low half is the glyph, byte 2
+ * the sprite's flip bits (1 mirrors left-right: Rotate left's arrow), byte 3 its
+ * corner (a quarter turn: Move's sideways arrows), passed on to the sprite
+ * (FUN_08a0c9f8 -> FUN_08b76808). The sprite keeps the glyph's own width and height. */
+static void draw_glyph_word(int layout, int32_t word, float x, float y, uint32_t color)
+{
+    if (word < 0)
+        return;
+    Sprite s = glyph(word & 0xFFFF);
+    Picture *pic = soft_pic(PIC_ICON);
+    if (!pic || s.w <= 0 || s.h <= 0)
+        return;
+    int gx, gy;
+    glyph_pos(layout, s, &gx, &gy);
+    picture_draw_ex(pic, sx(x + 1 + gx), sy(y + 1 + gy), 0, sl(s.w), sl(s.h), s.u, s.v, s.w, s.h, BLEND_ALPHA,
+                    color, 0, 0, word >> 16 & 0xFF, word >> 24 & 0xFF);
+}
+
+/* IntegerCentring (FUN_08a0d43c) and IntegerDraw (FUN_08a0d2d8): the value's digits
+ * (glyphs 0xAC + digit, a minus 0xF8 before a negative one) centred in `slots`
+ * digit widths from x; returns where the digits end. */
+static float draw_number(int value, int slots, float x, float y, uint32_t color)
+{
+    int n = 1;
+    for (int v = value / 10; v; v /= 10)
+        n++;
+    int dw = glyph(0xAC).w;
+    float px = x + (float)((slots - n) * dw / 2);
+    float end = px + (float)(n * dw);
+    if (value < 0) {
+        Sprite m = glyph(0xF8);
+        draw_sprite(soft_pic(PIC_ICON), m, px - m.w, y, color);
+        value = -value;
+    }
+    int div = 1;
+    for (int i = 1; i < n; i++)
+        div *= 10;
+    for (; div; div /= 10) {
+        Sprite d = glyph(0xAC + value / div % 10);
+        draw_sprite(soft_pic(PIC_ICON), d, px, y, color);
+        px += d.w;
+    }
+    return end;
+}
+
 /* FUN_08a0d94c: glyph text by the ASCII table, centred on a row. */
 static void draw_glyph_text(const char *s, float x, float y, uint32_t color)
 {
@@ -1762,24 +1807,75 @@ static int face_glyph(const PgChipCommand *c, int *layout)
     return g < 0 ? -1 : (int)(g & 0xFFFF);
 }
 
+/* The whole table word (the glyph and its flip / turn bytes), or the fixed glyph. */
+static int32_t face_word(const PgChipCommand *c, int *layout)
+{
+    const Face *f = &k_face[pgchip_type(c)];
+    if (f->glyph >= 0) {
+        *layout = f->layout;
+        return face_glyph(c, layout);
+    }
+    *layout = f->layout;
+    int v = c->b[f->byte];
+    if (f->shift >= 0)
+        v = (v >> f->shift) & 0xF;
+    return (int32_t)rd32(f->table + 4u * (uint32_t)v);
+}
+
 int soft_face_glyph(const PgChipCommand *c)
 {
     int layout;
     return pgchip_valid_type(pgchip_type(c)) ? face_glyph(c, &layout) : -1;
 }
 
-/* Rotate / Turn (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, glyph 0xE0
- * (the infinity mark) when the chip's u16 at +4 is 0, centred, at the row
- * FUN_08a0c844 gives: (0x1F - glyph 0xAC's height) / 3 + 0x1F. A nonzero value is
- * drawn as a number (FUN_08a0daf8 / FUN_08a0dbec), which isn't ported. */
+/* Move / Rotate (0x1E FUN_08a10938, 0x1F FUN_08a10a4c): under the arrow, at the row
+ * FUN_08a0c844 gives ((0x1F - glyph 0xAC's height) / 3 + 0x1F), the s16 at +4: 0 is the
+ * infinity mark (glyph 0xE0) centred; else the number in 3 digit places
+ * (FUN_08a0d43c) and its unit one pixel after it: Move's (glyph 0xD0, FUN_08a0daf8)
+ * from x + 0x1F - 2 x glyph 0xC4's width, Rotate's degree mark (glyph 0x104,
+ * FUN_08a0dbec) from x + 0x1F - 1.5 x that width. */
 static void rotate_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
 {
     int t = pgchip_type(c);
-    if ((t != 0x1E && t != 0x1F) || (c->b[4] | c->b[5]) != 0)
+    if (t != 0x1E && t != 0x1F)
         return;
-    Sprite s = glyph(0xE0);
+    int16_t v = (int16_t)(c->b[4] | c->b[5] << 8);
     int row = (0x1F - glyph(0xAC).h) / 3 + 0x1F;
-    draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
+    if (v == 0) {
+        Sprite s = glyph(0xE0);
+        draw_sprite(soft_pic(PIC_ICON), s, x + 1 + (0x3E - s.w) / 2, y + 1 + row, color);
+        return;
+    }
+    int cw = glyph(0xC4).w;
+    float nx = x + 1 + 0x1F + (t == 0x1E ? -2 * cw : -cw - cw / 2);
+    float end = draw_number(v, 3, nx, y + 1 + row, color);
+    draw_sprite(soft_pic(PIC_ICON), glyph(t == 0x1E ? 0xD0 : 0x104), end + 1, y + 1 + row, color);
+}
+
+/* Halt (FUN_08a10760): glyph 1 (STOP over "/30") in placement 0, then byte 2 (the
+ * time in 1/30 s) right-aligned in 3 digit places from x + 0xF (IntegerRightDraw
+ * FUN_08a0d524), and the "s" (glyph 0x16A) after the picture's right edge, both on
+ * row 0x20. */
+static void halt_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x02)
+        return;
+    int v = c->b[2], n = 1;
+    for (int d = v / 10; d; d /= 10)
+        n++;
+    int dw = glyph(0xAC).w, w1 = glyph(1).w;
+    draw_number(v, n, x + 1 + 0xF + (3 - n) * dw, y + 1 + 0x20, color);
+    draw_sprite(soft_pic(PIC_ICON), glyph(0x16A), x + 1 + w1 + (0x3E - w1) / 2 + 2, y + 1 + 0x20, color);
+}
+
+/* Wait (FUN_08a10820): STOP (glyph 2, placement 4) and, in placement 9, the time's
+ * picture from the table at 0x08c1eed8 by byte 2 ("14/30s" and the like). */
+#define T_WAIT_TIME ADDR(0x08C1EED8u)
+static void wait_face_extra(const PgChipCommand *c, float x, float y, uint32_t color)
+{
+    if (pgchip_type(c) != 0x03 || c->b[2] >= 8)
+        return;
+    draw_glyph_word(9, (int32_t)rd32(T_WAIT_TIME + 4u * c->b[2]), x, y, color);
 }
 
 /* The counter chips (FUN_08a0f660): the counter's name across the upper half. */
@@ -1844,9 +1940,14 @@ static void draw_tile(const PgChipCommand *c, float x, float y)
     uint32_t color = faded ? 0x80FFFFFF : 0xFFFFFFFF;
     if (counter_face(c, x, y, color) || pad_face(c, x, y, color))
         return;
-    int layout, gi = face_glyph(c, &layout);
-    draw_glyph(layout, gi, x, y, color);
+    int layout;
+    int32_t word = face_word(c, &layout);
+    if (word >= 0 && (word & 0xFFFF) == 0 && !layout && pgchip_type(c) != 1)
+        word = -1; /* face_glyph's rule: glyph 0 in placement 0 is only NOP's */
+    draw_glyph_word(layout, word, x, y, color);
     rotate_face_extra(c, x, y, color);
+    wait_face_extra(c, x, y, color);
+    halt_face_extra(c, x, y, color);
 }
 
 /* FUN_08a13468: an exit's arrow, from sd_cara0 by the processing mode and the

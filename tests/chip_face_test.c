@@ -236,6 +236,50 @@ int main(int argc, char **argv)
               soft_face_glyph(&rot));
     }
 
+    /* The face's extras (FUN_08a0d2b0's flip byte, FUN_08a10a4c / FUN_08a10938's
+     * numbers, FUN_08a10820's time picture). */
+    {
+        static uint32_t a_px[CELL * CELL], b_px[CELL * CELL];
+        PgChipCommand left = chip(0x1F), right = chip(0x1F);
+        left.b[2] = 0;  /* 0x00010005: mirrored */
+        right.b[2] = 1; /* 0x00000005 */
+        left.b[4] = right.b[4] = 0;
+        left.b[5] = right.b[5] = 0;
+        render(&left, true, a_px);
+        render(&right, true, b_px);
+        sheet_add(a_px);
+        sheet_add(b_px);
+        CHECK(differ(a_px, b_px) > 0, "Rotate: left (flip byte 1) and right draw differently");
+        PgChipCommand thirty = left;
+        thirty.b[4] = 30;
+        render(&thirty, true, b_px);
+        sheet_add(b_px);
+        CHECK(differ(a_px, b_px) > 0, "Rotate 30: the number replaces the infinity mark");
+        PgChipCommand mv = chip(0x1E);
+        mv.b[4] = 0;
+        mv.b[5] = 0;
+        render(&mv, true, a_px);
+        mv.b[4] = 120;
+        render(&mv, true, b_px);
+        sheet_add(b_px);
+        CHECK(differ(a_px, b_px) > 0, "Move 120: the number replaces the infinity mark");
+        PgChipCommand w0 = chip(0x03), w1 = chip(0x03);
+        w0.b[2] = 0;
+        w1.b[2] = 1;
+        render(&w0, true, a_px);
+        render(&w1, true, b_px);
+        sheet_add(a_px);
+        sheet_add(b_px);
+        CHECK(differ(a_px, b_px) > 0, "Wait: the time's picture follows byte 2");
+        PgChipCommand h0 = chip(0x02), h1 = chip(0x02);
+        h0.b[2] = 1;
+        h1.b[2] = 14;
+        render(&h0, true, a_px);
+        render(&h1, true, b_px);
+        sheet_add(b_px);
+        CHECK(differ(a_px, b_px) > 0, "Halt: the time (byte 2) is drawn");
+    }
+
     /* The mini-map (CPgChipWnd::CInfoWnd::Create FUN_08a2d4ec). Layouts from
      * FUN_08a1ff4c; sizes from the tables at 0x08c20650 / 0x08c206ce / 0x08c2074c.
      * Layout 3's background (sd_minw5) is the map's exact size; layout 2's is one
