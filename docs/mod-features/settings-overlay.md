@@ -83,12 +83,12 @@ were loaded from.
 |---|---|---|---|
 | Texture filtering | **The game's choice** (as on the PSP: the game picks sharp or smooth for each texture), **Always sharp** (nearest), **Always smooth** (bilinear). Forcing smooth can blur text and pixel art | The game's choice | at once |
 | Trilinear filtering | Wherever a texture has smaller copies (mipmaps, e.g. the battle ground), blend smoothly between them and inside them, so distant ground doesn't shimmer or show a seam between detail levels | off (the game's own choice) | at once |
+| Anisotropic filtering | **Off** (as on the PSP), **2x**, **4x**, **8x**, **16x**: keeps textures sharp on surfaces seen at a low angle (the battle ground stretching away) by taking several samples along the slant. Costs drawing time on that ground: try 4x and watch the frame rate | Off | at once |
 | PSP dithering | The game draws into a 16-bit picture. Where it turns dithering on, the PSP adds a fine 4 x 4 pattern that hides colour banding; the port now does the same. Off = flat bands of colour | on (as the PSP) | at once |
 
-**What these don't do:** the game is still drawn at the PSP's 480 x 272 by the port's
-own software copy of the PSP's graphics chip. There is no higher internal resolution,
-anti-aliasing or anisotropic filtering yet: they need the renderer itself to change
-(see "Not done yet" below).
+**Resolution** (right-hand column): **Internal resolution** (1x the PSP's, 2x, 3x, 4x)
+and **Anti-aliasing** (Off, 2x, 3x supersampling). Both off by default, both at once.
+They cost a lot of CPU: see [internal-resolution.md](internal-resolution.md).
 
 **Not offered, on purpose:**
 
@@ -194,6 +194,9 @@ show_fps = no
 aspect = psp # psp, 16:9, 16:10 or 4:3
 texture_filter = game # game, nearest or linear
 trilinear = no
+anisotropy = 1 # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples
+resolution = 1 # internal resolution: 1 = the PSP's 480 x 272, up to 4
+antialiasing = 1 # supersampling: 1 = off, 2 or 3
 dither = yes # the PSP's dithering, where the game turns it on
 
 [audio]
@@ -234,11 +237,9 @@ Delete the file to go back to every default.
 
 ## Not done yet
 
-- **Higher internal resolution, anti-aliasing, anisotropic filtering.** The game is
-  drawn by a software copy of the PSP's graphics chip at 480 x 272. These need that
-  renderer to draw at a larger size, a bigger, separate job planned in
-  `docs/DESIGN.md` ("Planned: a high-resolution renderer"). Each will be off by
-  default.
+- **Sharp render-to-texture pictures** at the higher internal resolution (emblems,
+  card pictures stay PSP-size inside the sharper picture). See
+  [internal-resolution.md](internal-resolution.md).
 - **Widescreen with more picture, frame interpolation:** these would need the game's
   own screen layout or clock to change, so they are not planned.
 - A search box and presets, as in some other ports' menus.
@@ -274,4 +275,6 @@ Delete the file to go back to every default.
   START + SELECT (and the game never seeing it), Escape, F11, and no input reaching the
   game while it's open, the pause, rebinding a key and a gamepad button, controls.ini
   written on close); `controls_mapping` (the START + SELECT timing rules); `gu_render`
-  (the texture filter override, trilinear and dithering).
+  (the texture filter override, trilinear, anisotropic filtering, dithering, the
+  internal resolution and supersampling); `gu_render_scaled` (every renderer check with
+  the 2x copy drawn alongside).

@@ -61,29 +61,30 @@ void psp_display_set_paused(bool paused)
 
 bool psp_display_paused(void) { return SDL_GetAtomicInt(&g_paused) != 0; }
 
+/* Pixel i of a buffer as RGBA (opaque: the display ignores alpha, it holds the stencil). */
+static inline uint32_t pixel(const uint8_t *src, size_t i, int psm)
+{
+    if (psm == 3)
+        return ((const uint32_t *)src)[i] | 0xFF000000u;
+    uint16_t p = ((const uint16_t *)src)[i];
+    uint32_t r, g, b;
+    if (psm == 0) {
+        r = p & 31; g = (p >> 5) & 63; b = p >> 11;
+        r = r << 3 | r >> 2; g = g << 2 | g >> 4; b = b << 3 | b >> 2;
+    } else if (psm == 1) {
+        r = p & 31; g = (p >> 5) & 31; b = (p >> 10) & 31;
+        r = r << 3 | r >> 2; g = g << 3 | g >> 2; b = b << 3 | b >> 2;
+    } else {
+        r = (p & 15) * 17; g = ((p >> 4) & 15) * 17; b = ((p >> 8) & 15) * 17;
+    }
+    return r | g << 8 | b << 16 | 0xFF000000u;
+}
+
 static void convert(uint32_t *rgba, const uint8_t *src, int bufw, int psm)
 {
     for (int y = 0; y < PSP_SCREEN_H; y++)
-        for (int x = 0; x < PSP_SCREEN_W; x++) {
-            uint32_t c;
-            if (psm == 3) {
-                c = ((const uint32_t *)src)[y * bufw + x];
-            } else {
-                uint16_t p = ((const uint16_t *)src)[y * bufw + x];
-                uint32_t r, g, b;
-                if (psm == 0) {
-                    r = p & 31; g = (p >> 5) & 63; b = p >> 11;
-                    r = r << 3 | r >> 2; g = g << 2 | g >> 4; b = b << 3 | b >> 2;
-                } else if (psm == 1) {
-                    r = p & 31; g = (p >> 5) & 31; b = (p >> 10) & 31;
-                    r = r << 3 | r >> 2; g = g << 3 | g >> 2; b = b << 3 | b >> 2;
-                } else {
-                    r = (p & 15) * 17; g = ((p >> 4) & 15) * 17; b = ((p >> 8) & 15) * 17;
-                }
-                c = r | g << 8 | b << 16;
-            }
-            rgba[y * PSP_SCREEN_W + x] = c | 0xFF000000u; /* the display ignores alpha */
-        }
+        for (int x = 0; x < PSP_SCREEN_W; x++)
+            rgba[y * PSP_SCREEN_W + x] = pixel(src, (size_t)y * bufw + x, psm);
 }
 
 bool psp_display_snapshot(uint32_t *rgba, uint32_t *frame_number)
@@ -98,6 +99,77 @@ bool psp_display_snapshot(uint32_t *rgba, uint32_t *frame_number)
     if (!top || bufw < PSP_SCREEN_W)
         return false;
     convert(rgba, top, bufw, psm);
+    return true;
+}
+
+/* The internal resolution's picture: each output pixel the average of aa x aa shadow
+ * pixels; a row the game wrote itself (VRAM differs from the GE's mirror) shows VRAM's
+ * pixels, enlarged. */
+bool psp_display_snapshot_hi(uint32_t *rgba, int res, int aa, int *w, int *h)
+{
+    SDL_LockSpinlock(&g_lock);
+    void *top = g_top;
+    int bufw = g_bufw, psm = g_psm;
+    SDL_UnlockSpinlock(&g_lock);
+    if (!top || bufw < PSP_SCREEN_W)
+        return false;
+    PspGeShadow sh;
+    uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
+    if (res < 1)
+        res = 1;
+    if (aa < 1)
+        aa = 1;
+    bool have = res * aa > 1 && off < PSP_EDRAM_SIZE && psp_ge_shadow_lock((uint32_t)off, bufw, psm, &sh);
+    if (have && sh.scale != res * aa) {
+        psp_ge_shadow_unlock();
+        have = false;
+    }
+    if (!have) {
+        /* No large copy (yet): VRAM's picture, enlarged so the size stays the same. */
+        int ow = PSP_SCREEN_W * res;
+        for (int y = 0; y < PSP_SCREEN_H * res; y++)
+            for (int x = 0; x < ow; x++)
+                rgba[(size_t)y * ow + x] = pixel(top, (size_t)(y / res) * bufw + x / res, psm);
+        *w = ow;
+        *h = PSP_SCREEN_H * res;
+        return true;
+    }
+    int ow = PSP_SCREEN_W * res, n = sh.scale, bp = psm == 3 ? 4 : 2;
+    size_t rb = (size_t)bufw * bp;
+    float inv = 1.0f / (float)(aa * aa);
+    for (int y = 0; y < PSP_SCREEN_H; y++) {
+        const uint8_t *vrow = (const uint8_t *)top + y * rb;
+        bool own = memcmp(vrow, sh.mirror + y * rb, (size_t)PSP_SCREEN_W * bp) != 0;
+        for (int sy = 0; sy < res; sy++) {
+            uint32_t *o = rgba + (size_t)(y * res + sy) * ow;
+            if (own) {
+                for (int x = 0; x < ow; x++)
+                    o[x] = pixel(vrow, (size_t)(x / res), psm);
+                continue;
+            }
+            size_t r0 = (size_t)(y * n + sy * aa) * sh.stride;
+            if (aa == 1) {
+                for (int x = 0; x < ow; x++)
+                    o[x] = pixel(sh.px, r0 + x, psm);
+                continue;
+            }
+            for (int x = 0; x < ow; x++) {
+                uint32_t acc[3] = {0, 0, 0};
+                for (int j = 0; j < aa; j++)
+                    for (int i = 0; i < aa; i++) {
+                        uint32_t c = pixel(sh.px, r0 + (size_t)j * sh.stride + (size_t)x * aa + i, psm);
+                        acc[0] += c & 255;
+                        acc[1] += (c >> 8) & 255;
+                        acc[2] += (c >> 16) & 255;
+                    }
+                o[x] = (uint32_t)(acc[0] * inv + 0.5f) | (uint32_t)(acc[1] * inv + 0.5f) << 8 |
+                       (uint32_t)(acc[2] * inv + 0.5f) << 16 | 0xFF000000u;
+            }
+        }
+    }
+    psp_ge_shadow_unlock();
+    *w = ow;
+    *h = PSP_SCREEN_H * res;
     return true;
 }
 
@@ -164,6 +236,11 @@ int32_t sceDisplaySetFrameBuf(void *top, int bufw, int psm, int sync)
         g_frames++;
     SDL_UnlockSpinlock(&g_lock);
     PSP_TRACE(0, "%p, %d, %d, %d", top, bufw, psm, sync);
+    if (top) {
+        uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
+        if (off < PSP_EDRAM_SIZE)
+            psp_ge_note_display((uint32_t)off, bufw, psm & 3);
+    }
     /* The first frame shown that the GE has drawn into. */
     if (top && g_shot_path[0] && !g_shot_done) {
         uint32_t off = (uint32_t)((uint8_t *)top - psp_ge_vram());

@@ -207,55 +207,50 @@ The port has its own PC settings menu, separate from the game's screens
   `dt`, so fewer frames would change how a battle plays out. HUD scaling: the HUD is
   drawn into the same 480 x 272 picture as everything else.
 
-## Planned: a high-resolution renderer (not started; for the owner to approve)
+## The high-resolution renderer (branch `claude/project-thread-7ouiyv`, steps 1, 2 and 4 done)
 
-The owner asked for internal resolution, anti-aliasing and anisotropic filtering. All
-three need the software GE (`ge.c`) to draw more pixels than the PSP's 480 x 272. This
-is a big change to the renderer, so this plan is written first and nothing is built
-until the owner agrees.
+The owner asked for internal resolution, anti-aliasing and anisotropic filtering, and
+said go on 2026-12-05. All need the software GE (`ge.c`) to sample or draw more than
+the PSP does. Everything is off by default.
 
-**How it would work (the PPSSPP idea, in software):**
+**Step 1, anisotropic filtering (done):** in `draw_triangle`, when a mipmapped
+texture's footprint on a pixel is long one way and short the other (ground seen at a
+low angle), up to 16 samples are taken along the long axis, each at the level the
+short axis asks for, and averaged (`psp_ge_set_anisotropy`). Sprites are not affected.
 
-1. **A scale N (1-4) for the GE.** Every frame buffer the game draws into keeps its
-   1x copy in VRAM, because the game reads VRAM back (render-to-texture, the emblem
-   and card pictures, `sceGuCopyImage`, the snapshot). Next to each one the port keeps
-   an N x N "shadow" buffer (colour and depth), keyed by the VRAM address and format.
-2. **The rasterizer draws into the shadow** at N times the coordinates (vertices after
-   the viewport are multiplied by N; scissor and region too), with depth at the same
-   scale. Texture coordinates don't change, so textures are sampled more finely.
-3. **Keeping VRAM right:** when the game reads a buffer (as a texture, by a copy, or
-   the CPU through the snapshot), the shadow is averaged down into VRAM first. When the
-   game writes VRAM by itself (a CPU copy or clear), the shadow is dropped and redrawn
-   from 1x. A texture taken from a buffer with a shadow is sampled from the shadow, so
-   render-to-texture pictures are sharp too.
-4. **The display** shows the shadow of the displayed buffer: N x 480 by N x 272 pixels
-   to SDL, so the window gets the sharper picture.
-5. **Anti-aliasing = supersampling:** draw at N and show it averaged down to the
-   window (2x2 or 4x4 SSAA). MSAA as such is a GPU feature; supersampling is the
-   software equivalent and looks the same or better.
-6. **Anisotropic filtering:** in `sample()`, when a pixel's texel steps differ a lot
-   between u and v (ground seen at a low angle), take 2-16 samples along the longer
-   step instead of one blurrier mipmap. This is independent of the scale and could be
-   a separate, smaller step.
+**Step 2, internal resolution (done, by drawing twice):** the plan said "draw only into
+the shadow and average it down into VRAM when the game reads it". What was built is
+simpler and safer: every primitive drawn into a buffer the game *displays* is drawn
+twice, once into VRAM exactly as before and once into that buffer's shadow, N times
+wider and taller, with its own depth buffer (`shadow_target`, `emit`). So VRAM, which
+the game reads back, copies and uses as textures, never changes (a test checks it is
+byte-identical at 1x, 2x, 3x, 4x). The cost is 1 + N x N times the drawing, about 25 %
+more than drawing the shadow alone at 2x. Details in `ge.c` ("internal resolution"):
 
-**The cost, honestly:** the frame time is almost all rasterizing (battle-performance
-measurements: 11-15 ms a 3v3 battle frame on 4 cloud threads at 1x). 2x is 4 times the
-pixels, so about 45-60 ms: roughly 20 fps in a busy battle on that machine, unless it
-gets faster. 4x is 16 times. A real Windows PC with more cores will do better, but
-2x at a steady 60 in battle is **not certain** on the CPU. The other road is a GPU
-renderer (SDL_GPU / Direct3D), which makes any scale nearly free but is a rewrite of
-the whole GE back end: a much bigger job, not planned unless the owner asks.
+- A shadow is made at the first draw into a buffer `sceDisplaySetFrameBuf` showed
+  (the two most recent), at most 4, rows 0..271 only.
+- **Staying true to VRAM:** each shadow keeps a "mirror" of the 1x rows as the GE left
+  them. Before a list draws into it, VRAM rows that differ (the game wrote them: a
+  movie frame) are copied up; after the list the mirror takes VRAM's rows. A block
+  transfer into it is copied up at once. The display does the same row check.
+- Points become N x N squares and lines N lines side by side, to keep their size.
+- Raster threads: the shadow is a second queued target (`qslot` 1); its jobs go before
+  the 1x ones, so a primitive reading the buffer it draws into reads it first.
+- Changing the scale frees every shadow between two lists.
 
-**Steps (each its own PR, each off by default, each with tests and a mod-features page):**
+**Step 4, supersampling (done):** the shadow is drawn at resolution x anti-aliasing
+(at most 8) and `psp_display_snapshot_hi` averages each aa x aa block for the window.
 
-1. Anisotropic filtering in `sample()` (1x, small).
-2. Shadow buffers and the scale in the rasterizer for the displayed buffer only
-   (menus and battle at 2x), with `--perf` numbers at 1x/2x/3x.
-3. Render-to-texture and copies through shadows (sharp emblem and card pictures).
-4. Supersampling AA (draw at N, show averaged down).
+**Step 3, not done:** render-to-texture buffers (emblems, card pictures, any picture
+the game draws and then uses as a texture) are still drawn at 1x only, so they look as
+on the PSP inside the sharper picture. Doing them needs the shadow to be sampled as a
+texture: a later step if the owner wants it.
 
-**Open questions for the owner:** is 2x at below 60 fps in big battles acceptable
-(the setting would say so), or should step 2 wait for a GPU renderer instead?
+**Measured cost** (cloud, 4 threads, a synthetic 3-layer textured full screen, 5551):
+1x 4.3 ms, 2x 17 ms, 3x 33 ms. A busy 3v3 battle is 11-15 ms at 1x there, so 2x is
+likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no disc
+in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
+free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 

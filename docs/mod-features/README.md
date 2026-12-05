@@ -17,6 +17,7 @@ use yours.
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
 | The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
+| Internal resolution (2x-4x) and anti-aliasing (supersampling), off by default | Settings menu (**F1**) > Graphics > Resolution; `settings.ini` `resolution`, `antialiasing` | [internal-resolution.md](internal-resolution.md) |
 | Settings menu over the game (graphics and textures, audio, rebinding the controls, folders, the port's features; pauses the game), `settings.ini` | **F1**, or **START + SELECT** together on the gamepad; **F11** fullscreen | [settings-overlay.md](settings-overlay.md) |
 | Portable install: settings, controls and saves in `data\` next to `chexa-pc.exe` (USB drive), optional `disc\` folder | Nothing to press; copy the whole folder | [portable-install.md](portable-install.md) |
 | Resizable window, `--scale` | Drag the window's edges; `--scale N` | [window-and-scaling.md](window-and-scaling.md) |

@@ -2,8 +2,10 @@
  * textured sprites, a Gouraud triangle, a CLUT texture, alpha blending, the depth
  * test, a transformed (3D) triangle, mipmap levels picked by texel step, and drawing
  * into a buffer that is then read as a texture. Pixels are read back from video memory.
- *   chexa-gu-test [--threads N] [--png FILE]
+ *   chexa-gu-test [--threads N] [--scale N] [--png FILE]
  *     --threads N   rasterize on N threads (the queued path; default 1, drawn at once)
+ *     --scale N     draw the displayed buffer N times larger alongside (internal
+ *                   resolution) from the start: every VRAM check must still pass
  *     --png FILE    also save the result as a PNG */
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,16 +45,22 @@ typedef struct { uint32_t color; float x, y, z; } Col3D;
 int main(int argc, char **argv)
 {
     const char *png = NULL;
-    int threads = 1;
+    int threads = 1, scale = 1;
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--png"))
             png = argv[++i];
         else if (!strcmp(argv[i], "--threads"))
             threads = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--scale"))
+            scale = atoi(argv[++i]);
     }
     psp_ge_set_raster_threads(threads);
 
     CHECK(sceGuInit() == 0, "sceGuInit");
+    if (scale > 1) {
+        psp_ge_set_render_scale(scale);
+        sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);
+    }
     sceGuStart(GU_DIRECT, g_list, sizeof g_list);
     sceGuDrawBuffer(GU_PSM_8888, 0, 512);
     sceGuDispBuffer(480, 272, 0x88000, 512);
@@ -438,6 +446,48 @@ int main(int argc, char **argv)
               "trilinear: off picks level 1 (green), on blends red and green (got %06X, %06X)", got[0], got[1]);
         psp_ge_set_enhancements(0, false, true);
 
+        /* Anisotropic filtering: level 0 has black and white columns, level 1 is grey.
+         * 16 texels go into 16 pixels across but only 2 down (a slant): one sample
+         * takes level 1 (the long axis's step, 8), grey; with anisotropy the samples
+         * run down the long axis at level 0, so the columns stay black and white. */
+        static _Alignas(16) uint32_t col0[16 * 16], grey1[8 * 8];
+        for (int i = 0; i < 16 * 16; i++)
+            col0[i] = (i & 1) ? 0xFFFFFFFF : 0xFF000000;
+        for (int i = 0; i < 8 * 8; i++)
+            grey1[i] = 0xFF808080;
+        for (int k = 0; k < 2; k++) {
+            psp_ge_set_anisotropy(k ? 16 : 1);
+            sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+            sceGuDrawBuffer(GU_PSM_8888, 0x170000, 512);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuTexMode(GU_PSM_8888, 1, 0, 0);
+            sceGuTexImage(0, 16, 16, 16, col0);
+            sceGuTexImage(1, 8, 8, 8, grey1);
+            sceGuTexFilter(4, 0);
+            sceGuTexFunc(3, 1);
+            TexVtx *aq = sceGuGetMemory(6 * sizeof *aq);
+            int16_t x0 = 80, y0 = (int16_t)(40 + 8 * k), x1 = 96, y1 = (int16_t)(y0 + 2);
+            aq[0] = (TexVtx){0, 0, 0xFFFFFFFF, x0, y0, 0};
+            aq[1] = (TexVtx){16, 0, 0xFFFFFFFF, x1, y0, 0};
+            aq[2] = (TexVtx){0, 16, 0xFFFFFFFF, x0, y1, 0};
+            aq[3] = (TexVtx){16, 0, 0xFFFFFFFF, x1, y0, 0};
+            aq[4] = (TexVtx){16, 16, 0xFFFFFFFF, x1, y1, 0};
+            aq[5] = (TexVtx){0, 16, 0xFFFFFFFF, x0, y1, 0};
+            sceGuDrawArray(GU_TRIANGLES, GU_TEXTURE_16BIT | GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 6,
+                           NULL, aq);
+            sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+            sceGuDisable(GU_TEXTURE_2D);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuFinish();
+            sceGuSync(0, 0);
+        }
+        psp_ge_set_anisotropy(1);
+        uint32_t a0 = off[40 * 512 + 84] & 0xFFFFFF, a1 = off[48 * 512 + 84] & 0xFFFFFF,
+                 a2 = off[48 * 512 + 85] & 0xFFFFFF;
+        CHECK(a0 == 0x808080 && ((a1 == 0 && a2 == 0xFFFFFF) || (a1 == 0xFFFFFF && a2 == 0)),
+              "anisotropic: off takes the grey level, 16x keeps level 0's columns (got %06X; %06X %06X)", a0, a1,
+              a2);
+
         /* Dithering: flat 0x808080 into a 16-bit (5551) buffer with GU_DITHER on.
          * The PSP's matrix (-4..3) moves some pixels to the next 5-bit step, so a 4 x 4
          * block holds two values; with dithering off in the menu it is one value. */
@@ -473,6 +523,80 @@ int main(int argc, char **argv)
     sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);
     CHECK(psp_display_snapshot(shown, NULL) && shown[15 * 480 + 15] == 0xFF0000FF,
           "display snapshot shows the frame buffer (got %08X)", shown[15 * 480 + 15]);
+
+    /* Internal resolution (psp_ge_set_render_scale): a displayed buffer is also drawn
+     * N times larger. VRAM must come out exactly as at 1x; the large picture has
+     * detail inside the PSP's pixels along a slanted edge; a row the game writes itself
+     * shows VRAM's pixels; supersampling averages edges into in-between colours. */
+    {
+        static uint32_t ref[512 * 272], hi[480 * 272 * 4];
+        uint32_t *vram32 = (uint32_t *)psp_ge_vram();
+        sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);
+        for (int pass = 0; pass < 3; pass++) {
+            psp_ge_set_render_scale(pass == 0 ? 1 : pass == 1 ? 2 : 4);
+            sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuDisable(GU_DEPTH_TEST);
+            sceGuDisable(GU_TEXTURE_2D);
+            sceGuScissor(0, 0, 480, 272);
+            sceGuClearColor(0xFF000000);
+            sceGuClear(GU_COLOR_BUFFER_BIT | GU_DEPTH_BUFFER_BIT);
+            ColVtx *e = sceGuGetMemory(5 * sizeof *e);
+            e[0] = (ColVtx){0xFFFFFFFF, 10, 10, 0};  /* a white triangle with a slanted edge */
+            e[1] = (ColVtx){0xFFFFFFFF, 210, 60, 0};
+            e[2] = (ColVtx){0xFFFFFFFF, 10, 110, 0};
+            e[3] = (ColVtx){0xFF00FF00, 300, 20, 0}; /* a green sprite */
+            e[4] = (ColVtx){0xFF00FF00, 340, 60, 0};
+            sceGuDrawArray(GU_TRIANGLES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 3, NULL, e);
+            sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, e + 3);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            if (pass == 0) {
+                memcpy(ref, vram32, sizeof ref);
+                continue;
+            }
+            int diff = -1;
+            for (int i = 0; i < 512 * 272 && diff < 0; i++)
+                if (ref[i] != vram32[i])
+                    diff = i;
+            CHECK(diff < 0, "internal resolution %dx: VRAM is exactly the 1x picture (first difference at %d, %d)",
+                  pass == 1 ? 2 : 4, diff % 512, diff / 512);
+            int w = 0, h = 0;
+            if (pass == 1) {
+                CHECK(psp_display_snapshot_hi(hi, 2, 1, &w, &h) && w == 960 && h == 544,
+                      "internal resolution 2x: the window's picture is 960 x 544 (got %d x %d)", w, h);
+                /* Along the edge (y = 10 + x / 4 at 1x), some 2 x 2 block is split. */
+                int split = 0;
+                for (int y = 20; y < 100; y++)
+                    for (int x = 20; x < 200; x++) {
+                        uint32_t a = hi[(2 * y) * 960 + 2 * x], b = hi[(2 * y) * 960 + 2 * x + 1],
+                                 c = hi[(2 * y + 1) * 960 + 2 * x], d = hi[(2 * y + 1) * 960 + 2 * x + 1];
+                        split += !(a == b && b == c && c == d);
+                    }
+                CHECK(split > 20 && hi[(2 * 40 + 1) * 960 + 2 * 320] == 0xFF00FF00,
+                      "internal resolution 2x: the slanted edge has detail inside the PSP's pixels (%d split), "
+                      "flat colour stays (%08X)",
+                      split, hi[(2 * 40 + 1) * 960 + 2 * 320]);
+                for (int x = 0; x < 480; x++)
+                    vram32[200 * 512 + x] = 0xFF0000FF; /* the game writes a row itself */
+                psp_display_snapshot_hi(hi, 2, 1, &w, &h);
+                CHECK(hi[(2 * 200 + 1) * 960 + 101] == 0xFF0000FF,
+                      "internal resolution: a row the game wrote itself shows VRAM's pixels (got %08X)",
+                      hi[(2 * 200 + 1) * 960 + 101]);
+                memcpy(vram32 + 200 * 512, ref + 200 * 512, 512 * 4); /* the clear keeps alpha (stencil) */
+            } else {
+                CHECK(psp_display_snapshot_hi(hi, 2, 2, &w, &h) && w == 960 && h == 544,
+                      "anti-aliasing 2x at 2x: drawn at 4x, shown at 960 x 544 (got %d x %d)", w, h);
+                int mid = 0;
+                for (int i = 0; i < 960 * 544; i++) {
+                    uint32_t g = (hi[i] >> 8) & 255, r = hi[i] & 255;
+                    mid += r == g && g > 0x10 && g < 0xF0;
+                }
+                CHECK(mid > 50, "anti-aliasing: grey in-between pixels along the edge (%d)", mid);
+            }
+        }
+        psp_ge_set_render_scale(1);
+    }
 
     if (png) {
         SDL_Surface *surf = SDL_CreateSurface(480, 272, SDL_PIXELFORMAT_ABGR8888);

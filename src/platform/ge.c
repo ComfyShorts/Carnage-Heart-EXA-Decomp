@@ -27,7 +27,10 @@
  *
  * Not yet: skinning and morphing (the first position is used), Bezier
  * and spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
- * dithering, texture projection/environment mapping. Each logs once when met. */
+ * texture projection/environment mapping. Each logs once when met.
+ *
+ * Internal resolution (the settings menu, off by default): see "internal resolution"
+ * below. The 1x picture in VRAM is always drawn exactly as before. */
 #include "ge.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -129,6 +132,7 @@ static Ge g_ge;
 static SDL_AtomicInt g_enh_filter;    /* 0 the game's, 1 always nearest, 2 always bilinear */
 static SDL_AtomicInt g_enh_trilinear; /* blend between mipmap levels wherever there are some */
 static SDL_AtomicInt g_enh_no_dither; /* leave out the PSP's dithering */
+static SDL_AtomicInt g_enh_aniso;     /* anisotropic filtering: most samples a pixel (0/1 = off) */
 static SDL_AtomicInt g_dither_seen;
 
 void psp_ge_set_enhancements(int tex_filter, bool trilinear, bool dither)
@@ -136,6 +140,11 @@ void psp_ge_set_enhancements(int tex_filter, bool trilinear, bool dither)
     SDL_SetAtomicInt(&g_enh_filter, tex_filter);
     SDL_SetAtomicInt(&g_enh_trilinear, trilinear);
     SDL_SetAtomicInt(&g_enh_no_dither, !dither);
+}
+
+void psp_ge_set_anisotropy(int samples)
+{
+    SDL_SetAtomicInt(&g_enh_aniso, samples < 1 ? 1 : samples > 16 ? 16 : samples);
 }
 static SDL_Mutex *g_ge_lock;
 static bool g_ge_trace;
@@ -807,6 +816,9 @@ typedef struct Target {
     uint32_t keep;          /* bits a write keeps (pixel masks, stencil) */
     bool dither;            /* the PSP's 4x4 dithering into a 16-bit buffer */
     int8_t dmat[16];        /* its matrix (DITH1-4), [y & 3][x & 3], -8..7 */
+    int aniso;              /* anisotropic filtering's most samples (1 = off) */
+    int qslot;              /* 0 the VRAM buffer, 1 its high-resolution shadow (queue_target) */
+    const struct Target *hi; /* do_prim's: the shadow drawn alongside, or NULL */
     bool fog;               /* fog on a transformed primitive */
     bool spec;              /* lit with the separate specular colour (LMODE 1) */
     uint32_t fog_color;
@@ -1026,8 +1038,9 @@ static inline uint32_t dither_px(const Target *t, int x, int y, uint32_t c)
     return out;
 }
 
-static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
-                        float fog, uint32_t spec)
+/* `texel`, when given, is the texture's colour already sampled (anisotropic filtering). */
+static inline void plot_tx(const Target *t, int x, int y, float z, uint32_t color, const uint32_t *texel, float u,
+                           float v, float lod, float fog, uint32_t spec)
 {
     if (x < t->bx0 || x > t->bx1 || y < t->by0 || y > t->by1)
         return;
@@ -1042,7 +1055,7 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
         return;
     }
     if (t->tex)
-        color = tex_function(t, color, sample(&t->tx, u, v, lod));
+        color = tex_function(t, color, texel ? *texel : sample(&t->tx, u, v, lod));
     if (spec)
         color = add_spec(color, spec);
     if (t->fog)
@@ -1075,6 +1088,12 @@ static inline void plot(const Target *t, int x, int y, float z, uint32_t color, 
     write_fb(t, x, y, color, t->keep);
     if (t->zwrite)
         t->zb[y * t->zbw + x] = (uint16_t)zi;
+}
+
+static inline void plot(const Target *t, int x, int y, float z, uint32_t color, float u, float v, float lod,
+                        float fog, uint32_t spec)
+{
+    plot_tx(t, x, y, z, color, NULL, u, v, lod, fog, spec);
 }
 
 static uint32_t pack(const float c[4])
@@ -1152,6 +1171,7 @@ static bool target(Target *t, bool through)
     t->spec = (g_ge.reg[CMD_LTE] & 1) && (arg(CMD_LMODE) & 1) && !through && !t->clear;
     t->fog_color = arg(CMD_FC);
     t->keep = arg(CMD_PMSKC) | (g_ge.reg[CMD_PMSKA] & 255) << 24;
+    t->aniso = SDL_GetAtomicInt(&g_enh_aniso);
     t->dither = (g_ge.reg[CMD_DTE] & 1) && t->psm != 3 && !t->clear && !SDL_GetAtomicInt(&g_enh_no_dither);
     if (t->dither) {
         for (int row = 0; row < 4; row++) {
@@ -1417,11 +1437,39 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
                 color = pack(c);
             }
             float u = 0, v = 0, lod = -1.0f;
+            uint32_t texel, *tx = NULL;
             if (t->tex) {
                 float q = w0 * iw[0] + w1 * iw[1] + w2 * iw[2];
                 u = (w0 * uv[0][0] * iw[0] + w1 * uv[1][0] * iw[1] + w2 * uv[2][0] * iw[2]) / q;
                 v = (w0 * uv[0][1] * iw[0] + w1 * uv[1][1] * iw[1] + w2 * uv[2][1] * iw[2]) / q;
-                if (lod_px) {
+                if (lod_px && t->aniso > 1) {
+                    /* Anisotropic filtering (the settings menu): the pixel's footprint
+                     * in the texture is long along one axis and short along the other.
+                     * Take up to `aniso` samples spread along the long axis, each from
+                     * the level the short axis asks for, so slanted ground stays sharp
+                     * instead of taking the blurry level of the long axis. */
+                    float ux = (dUx - u * dQx) / q, vx = (dVx - v * dQx) / q;
+                    float uy = (dUy - u * dQy) / q, vy = (dVy - v * dQy) / q;
+                    float lx = sqrtf(ux * ux + vx * vx), ly = sqrtf(uy * uy + vy * vy);
+                    float major = lx >= ly ? lx : ly, minor = lx >= ly ? ly : lx;
+                    float au = lx >= ly ? ux : uy, av = lx >= ly ? vx : vy;
+                    int n = minor > 0.0f ? (int)ceilf(major / minor) : t->aniso;
+                    n = n < 1 ? 1 : n > t->aniso ? t->aniso : n;
+                    lod = lod_of(&t->tx, major / (float)n);
+                    if (n > 1) {
+                        float acc[4] = {0, 0, 0, 0};
+                        for (int i = 0; i < n; i++) {
+                            float o = ((float)i + 0.5f) / (float)n - 0.5f;
+                            uint32_t c = sample(&t->tx, u + au * o, v + av * o, lod);
+                            for (int ch = 0; ch < 4; ch++)
+                                acc[ch] += (float)((c >> (ch * 8)) & 255);
+                        }
+                        texel = 0;
+                        for (int ch = 0; ch < 4; ch++)
+                            texel |= (uint32_t)(acc[ch] / (float)n + 0.5f) << (ch * 8);
+                        tx = &texel;
+                    }
+                } else if (lod_px) {
                     float step = fmaxf(fmaxf(fabsf(dUx - u * dQx), fabsf(dVx - v * dQx)),
                                        fmaxf(fabsf(dUy - u * dQy), fabsf(dVy - v * dQy))) / q;
                     lod = lod_of(&t->tx, step);
@@ -1441,7 +1489,7 @@ static void draw_triangle(const Target *t, const Vtx *v0, const Vtx *v1, const V
                     spec = flat_spec;
                 }
             }
-            plot(t, x, y, z, color, u, v, lod, fog, spec);
+            plot_tx(t, x, y, z, color, tx, u, v, lod, fog, spec);
         }
     }
 }
@@ -1509,6 +1557,310 @@ static void draw_line(const Target *t, const Vtx *a, const Vtx *b)
     }
 }
 
+
+/* ---- internal resolution ----
+ *
+ * With an internal resolution N above 1 (the settings menu), every primitive drawn into
+ * a buffer the game displays is drawn twice: once into VRAM as always (so everything
+ * the game reads back, copies or uses as a texture is exactly what it was), and once
+ * into that buffer's "shadow", N times wider and taller, which the window shows
+ * instead. A shadow has its own depth buffer at the same scale.
+ *
+ * Keeping the shadow true to VRAM: each shadow keeps a "mirror", the 1x rows as the GE
+ * last left them. Before a list draws into it, rows of VRAM that differ from the mirror
+ * (written by the game itself: a movie frame, a copy) are copied up into the shadow;
+ * after the list, the mirror takes VRAM's rows. A block transfer into the buffer is
+ * copied up at once. The display does the same check, so a frame the game wrote
+ * itself shows as it is. Only rows 0..271 have a shadow. */
+
+#define SH_ROWS 272
+#define MAX_SHADOWS 4
+
+static void raster_flush(void);
+
+typedef struct Shadow {
+    uint32_t fbp;       /* VRAM offset of the 1x buffer */
+    int psm, fbw, scale;
+    uint8_t *px;        /* fbw * scale by SH_ROWS * scale pixels, in the buffer's format */
+    uint8_t *mirror;    /* the 1x rows 0..SH_ROWS-1 as the GE left them */
+    uint32_t synced;    /* the list generation it was last checked against VRAM in */
+    bool dirty;         /* drawn into since the mirror was taken */
+    uint32_t used;      /* the list generation it was last drawn in */
+} Shadow;
+
+typedef struct ShadowZ {
+    uint32_t zbp;
+    int zbw, scale;
+    uint16_t *z;
+} ShadowZ;
+
+static Shadow g_sh[MAX_SHADOWS];
+static ShadowZ g_shz[2];
+static SDL_Mutex *g_sh_lock;      /* the shadow table, against the display's reads */
+static SDL_AtomicInt g_scale_req; /* the settings' scale (0/1 = off) */
+static int g_scale = 1;           /* the scale the shadows use, changed between lists */
+static uint32_t g_list_gen = 1;
+static struct { uint32_t fbp; int psm, fbw; } g_disp_fb[2]; /* the last two buffers shown */
+
+void psp_ge_set_render_scale(int n)
+{
+    SDL_SetAtomicInt(&g_scale_req, n < 1 ? 1 : n > 8 ? 8 : n);
+}
+
+void psp_ge_note_display(uint32_t off, int bufw, int psm)
+{
+    if (g_disp_fb[0].fbp == off && g_disp_fb[0].psm == psm && g_disp_fb[0].fbw == bufw)
+        return;
+    g_disp_fb[1] = g_disp_fb[0]; /* the two most recent, newest first */
+    g_disp_fb[0].fbp = off;
+    g_disp_fb[0].psm = psm;
+    g_disp_fb[0].fbw = bufw;
+}
+
+static int px_bytes(int psm) { return psm == 3 ? 4 : 2; }
+
+static void shadow_free(Shadow *S)
+{
+    SDL_free(S->px);
+    SDL_free(S->mirror);
+    memset(S, 0, sizeof *S);
+}
+
+/* Row y of the 1x buffer, columns x0..x1 (inclusive), copied up into the shadow. */
+static void shadow_up(Shadow *S, int y, int x0, int x1)
+{
+    int n = S->scale, bp = px_bytes(S->psm);
+    size_t sw = (size_t)S->fbw * n;
+    const uint8_t *src = g_vram + S->fbp + (size_t)y * S->fbw * bp;
+    uint8_t *row = S->px + (size_t)y * n * sw * bp;
+    if (bp == 4) {
+        uint32_t *d = (uint32_t *)row;
+        for (int x = x0; x <= x1; x++)
+            for (int k = 0; k < n; k++)
+                d[(size_t)x * n + k] = ((const uint32_t *)src)[x];
+    } else {
+        uint16_t *d = (uint16_t *)row;
+        for (int x = x0; x <= x1; x++)
+            for (int k = 0; k < n; k++)
+                d[(size_t)x * n + k] = ((const uint16_t *)src)[x];
+    }
+    for (int k = 1; k < n; k++)
+        memcpy(row + (size_t)k * sw * bp + (size_t)x0 * n * bp, row + (size_t)x0 * n * bp,
+               (size_t)(x1 - x0 + 1) * n * bp);
+}
+
+/* Rows of VRAM that differ from the mirror (the game wrote them) go up into the shadow. */
+static void shadow_sync(Shadow *S)
+{
+    if (S->synced == g_list_gen)
+        return;
+    S->synced = g_list_gen;
+    size_t rb = (size_t)S->fbw * px_bytes(S->psm);
+    const uint8_t *v = g_vram + S->fbp;
+    for (int y = 0; y < SH_ROWS; y++)
+        if (memcmp(v + y * rb, S->mirror + y * rb, rb)) {
+            shadow_up(S, y, 0, S->fbw - 1);
+            memcpy(S->mirror + y * rb, v + y * rb, rb);
+        }
+}
+
+static Shadow *shadow_find(uint32_t fbp, int psm, int fbw)
+{
+    for (int i = 0; i < MAX_SHADOWS; i++)
+        if (g_sh[i].px && g_sh[i].fbp == fbp && g_sh[i].psm == psm && g_sh[i].fbw == fbw)
+            return &g_sh[i];
+    return NULL;
+}
+
+/* The shadow of a buffer the game displays, made at its first draw. */
+static Shadow *shadow_for(const Target *t)
+{
+    uint32_t fbp = (uint32_t)(t->fb - g_vram);
+    bool shown = false;
+    for (int i = 0; i < 2; i++)
+        shown |= g_disp_fb[i].fbw && g_disp_fb[i].fbp == fbp && g_disp_fb[i].psm == t->psm &&
+                 g_disp_fb[i].fbw == t->fbw;
+    if (!shown)
+        return NULL;
+    Shadow *S = shadow_find(fbp, t->psm, t->fbw);
+    if (S)
+        return S;
+    size_t rb = (size_t)t->fbw * px_bytes(t->psm);
+    if (fbp + rb * SH_ROWS > PSP_EDRAM_SIZE)
+        return NULL;
+    Shadow *pick = &g_sh[0];
+    for (int i = 0; i < MAX_SHADOWS; i++) {
+        if (!g_sh[i].px) {
+            pick = &g_sh[i];
+            break;
+        }
+        if (g_sh[i].used < pick->used)
+            pick = &g_sh[i];
+    }
+    if (pick->px)
+        raster_flush(); /* queued primitives may point into it */
+    SDL_LockMutex(g_sh_lock);
+    shadow_free(pick);
+    pick->px = SDL_malloc(rb * g_scale * g_scale * SH_ROWS);
+    pick->mirror = SDL_malloc(rb * SH_ROWS);
+    if (!pick->px || !pick->mirror) {
+        shadow_free(pick);
+        SDL_UnlockMutex(g_sh_lock);
+        SDL_Log("[ge] internal resolution: out of memory for a %dx picture", g_scale);
+        return NULL;
+    }
+    pick->fbp = fbp;
+    pick->psm = t->psm;
+    pick->fbw = t->fbw;
+    pick->scale = g_scale;
+    memcpy(pick->mirror, g_vram + fbp, rb * SH_ROWS);
+    for (int y = 0; y < SH_ROWS; y++)
+        shadow_up(pick, y, 0, t->fbw - 1);
+    pick->synced = g_list_gen;
+    SDL_UnlockMutex(g_sh_lock);
+    return pick;
+}
+
+static uint16_t *shadow_z(const Target *t)
+{
+    uint32_t zbp = (uint32_t)((uint8_t *)t->zb - g_vram);
+    for (int i = 0; i < 2; i++)
+        if (g_shz[i].z && g_shz[i].zbp == zbp && g_shz[i].zbw == t->zbw)
+            return g_shz[i].z;
+    ShadowZ *Z = !g_shz[0].z ? &g_shz[0] : !g_shz[1].z ? &g_shz[1] : NULL;
+    if (!Z) { /* both in use: drop the older (slot 1), the newest goes in slot 0 */
+        raster_flush(); /* queued primitives may point into it */
+        SDL_free(g_shz[1].z);
+        g_shz[1] = g_shz[0];
+        Z = &g_shz[0];
+        Z->z = NULL;
+    }
+    size_t w = (size_t)t->zbw * g_scale;
+    Z->z = SDL_malloc(w * SH_ROWS * g_scale * 2);
+    if (!Z->z)
+        return NULL;
+    Z->zbp = zbp;
+    Z->zbw = t->zbw;
+    Z->scale = g_scale;
+    /* Start from VRAM's depth, copied up. */
+    for (int y = 0; y < SH_ROWS * g_scale; y++)
+        for (size_t x = 0; x < w; x++) {
+            uint32_t off = zbp + (uint32_t)(((size_t)(y / g_scale) * t->zbw + x / g_scale) * 2);
+            Z->z[y * w + x] = off + 2 <= PSP_EDRAM_SIZE ? *(const uint16_t *)(g_vram + off) : 0;
+        }
+    return Z->z;
+}
+
+/* The shadow's copy of a primitive's target: the same state, N times the size. */
+static bool shadow_target(const Target *t, Target *h)
+{
+    if (g_scale <= 1)
+        return false;
+    Shadow *S = shadow_for(t);
+    if (!S)
+        return false;
+    shadow_sync(S);
+    int n = g_scale;
+    *h = *t;
+    h->fb = S->px;
+    h->fbw = t->fbw * n;
+    h->x0 = t->x0 * n;
+    h->y0 = t->y0 * n;
+    h->x1 = t->x1 * n + n - 1;
+    h->y1 = t->y1 * n + n - 1;
+    h->bx0 = t->bx0 * n;
+    h->by0 = t->by0 * n;
+    h->bx1 = t->bx1 * n + n - 1;
+    h->by1 = t->by1 * n + n - 1;
+    if (h->by1 > SH_ROWS * n - 1)
+        h->by1 = SH_ROWS * n - 1;
+    if (h->by0 > h->by1)
+        return false;
+    if (t->zb) {
+        h->zb = shadow_z(t);
+        h->zbw = t->zbw * n;
+        if (!h->zb) {
+            h->ztest = h->zwrite = h->clear_z = false;
+            h->zbw = 0;
+        }
+    }
+    h->qslot = 1;
+    h->hi = NULL;
+    S->dirty = true;
+    S->used = g_list_gen;
+    return true;
+}
+
+/* A block transfer into a displayed buffer: the rows it wrote go up at once. */
+static void shadow_transfer(const uint8_t *d, int dw, int bpp, int dx, int dy, int w, int h)
+{
+    for (int i = 0; i < MAX_SHADOWS; i++) {
+        Shadow *S = &g_sh[i];
+        if (!S->px || d != g_vram + S->fbp || dw != S->fbw || bpp != px_bytes(S->psm))
+            continue;
+        int x1 = dx + w - 1 < S->fbw - 1 ? dx + w - 1 : S->fbw - 1;
+        for (int y = dy; y < dy + h && y < SH_ROWS; y++)
+            shadow_up(S, y, dx, x1);
+        S->dirty = true;
+    }
+}
+
+static void shadow_before_list(void)
+{
+    int want = SDL_GetAtomicInt(&g_scale_req);
+    if (want < 1)
+        want = 1;
+    g_list_gen++;
+    if (want == g_scale)
+        return;
+    if (!g_sh_lock)
+        g_sh_lock = SDL_CreateMutex();
+    SDL_LockMutex(g_sh_lock);
+    for (int i = 0; i < MAX_SHADOWS; i++)
+        shadow_free(&g_sh[i]);
+    for (int i = 0; i < 2; i++) {
+        SDL_free(g_shz[i].z);
+        memset(&g_shz[i], 0, sizeof g_shz[i]);
+    }
+    g_scale = want;
+    SDL_UnlockMutex(g_sh_lock);
+    SDL_Log("[ge] internal resolution %dx (%d x %d)", want, 480 * want, 272 * want);
+}
+
+static void shadow_after_list(void)
+{
+    for (int i = 0; i < MAX_SHADOWS; i++) {
+        Shadow *S = &g_sh[i];
+        if (S->px && S->dirty) {
+            memcpy(S->mirror, g_vram + S->fbp, (size_t)S->fbw * px_bytes(S->psm) * SH_ROWS);
+            S->dirty = false;
+        }
+    }
+}
+
+bool psp_ge_shadow_lock(uint32_t off, int bufw, int psm, PspGeShadow *out)
+{
+    if (!g_sh_lock)
+        return false;
+    SDL_LockMutex(g_sh_lock);
+    Shadow *S = shadow_find(off, psm, bufw);
+    if (!S || S->scale != g_scale) {
+        SDL_UnlockMutex(g_sh_lock);
+        return false;
+    }
+    out->px = S->px;
+    out->mirror = S->mirror;
+    out->stride = S->fbw * S->scale;
+    out->scale = S->scale;
+    out->rows = SH_ROWS;
+    return true;
+}
+
+void psp_ge_shadow_unlock(void)
+{
+    SDL_UnlockMutex(g_sh_lock);
+}
+
 /* ---- parallel rasterizing ----
  *
  * With more than one raster thread (--raster-threads, default: the CPU's threads, at
@@ -1545,7 +1897,7 @@ static struct {
     Job *jobs;
     int njobs, cap_jobs;
     int ymin, ymax;      /* rows of all queued jobs */
-    int cur;             /* the queued copy of do_prim's target, or -1 */
+    int cur[2];          /* the queued copies of do_prim's target and its shadow, or -1 */
     bool direct;         /* this primitive is drawn at once (it reads what it draws) */
     Range writes[8];     /* buffers the queued primitives draw into */
     int nwrites;
@@ -1556,7 +1908,7 @@ static struct {
     SDL_AtomicInt next_band, quit;
     int nbands;
     SDL_AtomicInt pixels;
-} g_rq = {.threads = 1, .cur = -1};
+} g_rq = {.threads = 1, .cur = {-1, -1}};
 
 static bool overlaps(Range a, Range b)
 {
@@ -1666,7 +2018,7 @@ static void raster_flush(void)
         psp_perf_end(PERF_RASTER, t0);
     }
     g_rq.njobs = g_rq.ntargets = g_rq.nwrites = g_rq.nreads = 0;
-    g_rq.cur = -1;
+    g_rq.cur[0] = g_rq.cur[1] = -1;
     clut_pool_reset();
 }
 
@@ -1703,8 +2055,8 @@ void psp_ge_set_raster_threads(int n)
 /* do_prim's target, queued once for the jobs that follow, after the checks above. */
 static int queue_target(const Target *t)
 {
-    if (g_rq.cur >= 0)
-        return g_rq.cur;
+    if (g_rq.cur[t->qslot] >= 0)
+        return g_rq.cur[t->qslot];
     Range w[2], r[8];
     int nw = target_writes(t, w), nr = target_reads(t, r);
     bool self = false;
@@ -1766,12 +2118,12 @@ static int queue_target(const Target *t)
         g_rq.cap_targets = cap;
     }
     g_rq.targets[g_rq.ntargets] = *t;
-    return g_rq.cur = g_rq.ntargets++;
+    return g_rq.cur[t->qslot] = g_rq.ntargets++;
 }
 
 /* Queues a primitive whose vertices span rows lo..hi (floats, conservative), or draws
  * it at once with one raster thread. */
-static void emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c, float lo, float hi)
+static void emit_one(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c, float lo, float hi)
 {
     if (g_rq.threads > 1 && !g_rq.direct) {
         float y0 = fmaxf(floorf(lo) - 1.0f, (float)t->by0), y1 = fminf(ceilf(hi) + 1.0f, (float)t->by1);
@@ -1814,6 +2166,55 @@ direct: {
     }
     psp_perf_end(PERF_RASTER, t0);
 }
+}
+
+static Vtx scaled(const Vtx *v, float n)
+{
+    Vtx o = *v;
+    o.x *= n;
+    o.y *= n;
+    return o;
+}
+
+/* A primitive for the buffer, and with the internal resolution on, for its shadow:
+ * the same vertices N times further apart. The shadow goes first, so that a primitive
+ * reading the buffer it draws into (drawn at once) reads it before the 1x draw. A
+ * point becomes an N x N square and a line N lines side by side, so that they keep
+ * their size. */
+static void emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vtx *c, float lo, float hi)
+{
+    const Target *h = t->hi;
+    if (h) {
+        if (g_rq.threads > 1 && !g_rq.direct)
+            queue_target(t); /* finds out first whether the 1x draw must be drawn at once */
+        int n = g_scale;
+        float fn = (float)n;
+        Vtx sa = scaled(a, fn), sb, sc;
+        if (kind == JOB_POINT) {
+            sa.x = floorf(a->x) * fn;
+            sa.y = floorf(a->y) * fn;
+            sb = sa;
+            sb.x += fn;
+            sb.y += fn;
+            emit_one(h, JOB_SPRITE, &sa, &sb, NULL, sa.y, sb.y);
+        } else if (kind == JOB_LINE) {
+            sb = scaled(b, fn);
+            bool steep = fabsf(b->y - a->y) > fabsf(b->x - a->x);
+            for (int i = 0; i < n; i++) {
+                Vtx la = sa, lb = sb;
+                if (steep)
+                    la.x += (float)i, lb.x += (float)i;
+                else
+                    la.y += (float)i, lb.y += (float)i;
+                emit_one(h, JOB_LINE, &la, &lb, NULL, fminf(la.y, lb.y), fmaxf(la.y, lb.y));
+            }
+        } else {
+            if (b) sb = scaled(b, fn);
+            if (c) sc = scaled(c, fn);
+            emit_one(h, kind, &sa, b ? &sb : NULL, c ? &sc : NULL, lo * fn, hi * fn + fn);
+        }
+    }
+    emit_one(t, kind, a, b, c, lo, hi);
 }
 
 static void emit_tri(const Target *t, const Vtx *a, const Vtx *b, const Vtx *c, bool gouraud)
@@ -1892,9 +2293,12 @@ static void do_prim(uint32_t data)
     const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;
     bool gouraud = (g_ge.reg[CMD_SHADE] & 1) || t.clear;
     g_ge.prims++;
-    g_rq.cur = -1; /* a new target: queued with this primitive's first job */
+    g_rq.cur[0] = g_rq.cur[1] = -1; /* a new target: queued with this primitive's first job */
     g_rq.direct = false;
     count_prim_into(arg(CMD_FBP) & (PSP_EDRAM_SIZE - 1));
+    Target hi;
+    if (shadow_target(&t, &hi))
+        t.hi = &hi;
 
     Vtx win[3];
     Clip cwin[3];
@@ -1998,6 +2402,7 @@ static void do_transfer(void)
     uint8_t *d = psp_ge_ptr(dst);
     for (int y = 0; y < h; y++)
         memmove(d + ((size_t)(dy + y) * dw + dx) * bpp, s + ((size_t)(sy + y) * sw + sx) * bpp, (size_t)w * bpp);
+    shadow_transfer(d, dw, bpp, dx, dy, w, h);
 }
 
 /* ---- list execution ---- */
@@ -2056,8 +2461,10 @@ static void run_list_queued(GeList *l);
  * queued has been drawn. */
 static void run_list(GeList *l)
 {
+    shadow_before_list();
     run_list_queued(l);
     raster_flush();
+    shadow_after_list();
 }
 
 static void run_list_queued(GeList *l)

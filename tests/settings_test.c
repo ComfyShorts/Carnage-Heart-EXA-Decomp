@@ -29,6 +29,7 @@ int main(void)
     CHECK(!s.unlock_all && !s.unlock_shop && !s.battle_hints); /* the Shop is the game's */
 
     CHECK(s.aspect == ASPECT_PSP && s.texture_filter == TEXFILTER_GAME && !s.trilinear && s.dither);
+    CHECK(s.anisotropy == 1);
     CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
     CHECK(s.menu_pause && !s.audio_driver[0]);
 
@@ -46,6 +47,7 @@ int main(void)
                        "aspect = 4:3\n"
                        "texture_filter = linear\n"
                        "trilinear = yes\n"
+                       "anisotropy = 12\n"
                        "dither = no\n"
                        "[audio]\n"
                        "volume = 70\n"
@@ -77,6 +79,7 @@ int main(void)
     CHECK(s.unlock_all && s.unlock_shop && s.battle_hints);
     CHECK(s.menu_opacity == 60 && s.menu_size == 150 && !s.menu_pause);
     CHECK(s.aspect == ASPECT_4_3 && s.texture_filter == TEXFILTER_LINEAR && s.trilinear && !s.dither);
+    CHECK(s.anisotropy == 8); /* 12 rounds down to a power of two */
     CHECK(s.volume == 70 && s.music == 40 && s.effects == 0 && s.mute && s.mute_in_background);
     CHECK(!strcmp(s.audio_driver, "wasapi"));
 

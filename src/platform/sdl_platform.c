@@ -44,6 +44,8 @@ static SDL_ScaleMode filter_mode(void)
 void psp_platform_apply_display(void)
 {
     psp_ge_set_enhancements(g_settings.texture_filter, g_settings.trilinear, g_settings.dither);
+    psp_ge_set_anisotropy(g_settings.anisotropy);
+    psp_ge_set_render_scale(settings_draw_scale(&g_settings));
     apply_audio();
     if (!g_window || !g_renderer)
         return;
@@ -62,11 +64,13 @@ void psp_platform_apply_display(void)
     SDL_SetRenderVSync(g_renderer, g_settings.vsync ? 1 : 0);
     if (g_screen)
         SDL_SetTextureScaleMode(g_screen, filter_mode());
-    SDL_Log("[platform] display: %s, filter %s, fit %s, aspect %s, vsync %s; textures %s%s, dithering %s",
+    SDL_Log("[platform] display: %s, filter %s, fit %s, aspect %s, vsync %s; internal resolution %dx, "
+            "anti-aliasing %dx; textures %s%s, anisotropic %dx, dithering %s",
             g_settings.fullscreen ? "fullscreen" : "window", settings_filter_name(g_settings.filter),
             settings_fit_name(g_settings.fit), settings_aspect_name(g_settings.aspect), g_settings.vsync ? "on" : "off",
+            g_settings.resolution, settings_draw_scale(&g_settings) / g_settings.resolution,
             settings_texfilter_name(g_settings.texture_filter), g_settings.trilinear ? " + trilinear" : "",
-            g_settings.dither ? "as the PSP" : "off");
+            g_settings.anisotropy, g_settings.dither ? "as the PSP" : "off");
 }
 
 static void overlay_quit(void) { g_quit_requested = true; }
@@ -217,14 +221,32 @@ void psp_platform_present(void)
 {
     /* The frame buffer the game is displaying, or a dark placeholder with the screen
      * outline while the display is off. */
-    static uint32_t pixels[PSP_SCREEN_W * PSP_SCREEN_H];
+    static uint32_t *pixels;
+    static int cap, tex_w, tex_h;
+    int res = g_settings.resolution < 1 ? 1 : g_settings.resolution;
+    int aa = settings_draw_scale(&g_settings) / res;
+    if (cap < PSP_SCREEN_W * PSP_SCREEN_H * res * res) {
+        SDL_free(pixels);
+        cap = PSP_SCREEN_W * PSP_SCREEN_H * res * res;
+        pixels = SDL_malloc(sizeof *pixels * (size_t)cap);
+        if (!pixels)
+            cap = 0;
+    }
     uint64_t t0 = PERF_BEGIN();
     SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, 255);
     SDL_RenderClear(g_renderer);
-    if (psp_display_snapshot(pixels, NULL)) {
+    int w = 0, h = 0;
+    if (pixels && psp_display_snapshot_hi(pixels, res, aa, &w, &h)) {
+        if (g_screen && (w != tex_w || h != tex_h)) {
+            SDL_DestroyTexture(g_screen);
+            g_screen = NULL;
+        }
         if (!g_screen) {
-            g_screen = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING,
-                                         PSP_SCREEN_W, PSP_SCREEN_H);
+            /* The PSP's 480 x 272, or with the internal resolution that many times
+             * larger; drawn into the same 480 x 272 logical screen. */
+            g_screen = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            tex_w = w;
+            tex_h = h;
             /* The PSP's display ignores the frame buffer's alpha (it holds the stencil),
              * so copy the picture without blending: correct, and the renderer's
              * cheapest path. */
@@ -234,7 +256,7 @@ void psp_platform_present(void)
             }
         }
         if (g_screen) {
-            SDL_UpdateTexture(g_screen, NULL, pixels, PSP_SCREEN_W * 4);
+            SDL_UpdateTexture(g_screen, NULL, pixels, w * 4);
             SDL_RenderTexture(g_renderer, g_screen, NULL, NULL);
         }
     } else {
