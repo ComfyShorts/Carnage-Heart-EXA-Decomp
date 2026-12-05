@@ -499,10 +499,11 @@ addition. It stays off by default: the grid opens at the game's 100 %.
 3. Drawing already goes through `sx` / `sy` / `sl` (area pixels to screen); the fixed
    `SCALE 1.0f` becomes the current zoom. The cursor-follow scroll works in screen
    pixels (`soft_scroll_box` on the scaled positions). Under Fit the view is fixed:
-   the grid is centred in the space left of the status box, between the title band
-   and the help line.
+   the grid is centred in the space left of x 304 and the mini-map (where the port's
+   old status box began), between the title band and the help line.
 4. The mini-map's "visible part" frame is scaled by the zoom too.
-5. The current level is shown in the status box: "Zoom 50 %  (SELECT)".
+5. The current level is shown at the right end of the button-guide strip
+   ("SELECT Zoom 50%"; it was in the port's status box, now removed).
 6. The scale and the Fit rectangle are pure functions (`soft_zoom_scale`,
    `soft_zoom_fit`) so a test can check them without the disc.
 

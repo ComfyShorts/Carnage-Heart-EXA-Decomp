@@ -1162,9 +1162,17 @@ static const char *guide(int id)
     return out;
 }
 
-const char *param_help(void)
+const char *param_help(bool *error)
 {
+    *error = false;
     switch (p.win) {
+    case W_MENU: /* FUN_08a95424, mode 0x13: an endless Move / Rotate's processing mode */
+        if (p.subs[p.cursor] == PGCHIP_SUB_PROCESSING && (type() == 0x1E || type() == 0x1F) &&
+            !(p.chip.b[4] | p.chip.b[5])) {
+            *error = true;
+            return sstr(type() == 0x1E ? 0x292 : 0x293);
+        }
+        return NULL;
     case W_RANGE:
         if (p.range[0] & 1)
             return guide(pad_held(PSP_CTRL_RTRIGGER) ? 0x1B4 : 0x1B2);

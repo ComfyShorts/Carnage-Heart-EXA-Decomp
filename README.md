@@ -55,7 +55,10 @@ Manual (a free camera); checked in the cloud, not tested on Windows. A battle wh
 drive an OKE keeps the older chase view. The battle HUD now has the game's program log (the last chips run), weapon window (icons and ammunition), status labels, the OKE's name, member tab and team marks, the action text and the speed; the desert's ground uses the game's three blended ground tiles, its rock pillars and boulders stand where the game's generator scatters them (also as yellow dots on the radar), and the stage's fog fades the distant hills (all checked in cloud screenshots, not tested on Windows; the rocks don't block movement or shots yet, and the desert's distant mountains are still lower than in PPSSPP). See `docs/startup.md`, `docs/graphics.md`,
 `docs/screens.md` and `docs/battle.md`. Software Setup's chip grid has zoom levels the
 game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at once
-(tested in the cloud build only; not tested on Windows yet). OKE Configuration's
+(tested in the cloud build only; not tested on Windows yet). The chips show the game's
+small labels ("W1 10", "ON", counter names, ...) and the help line describes the chip
+under the cursor from its settings, as the game does (checked against PPSSPP shots in
+the cloud; not tested on Windows; the scan range and angle pictures aren't drawn yet). OKE Configuration's
 parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
 the Body list's close-up uses the game's camera (both checked against a PPSSPP
 screenshot in the cloud; not tested on Windows). Each OKE card's picture is taken

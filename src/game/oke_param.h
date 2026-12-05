@@ -29,7 +29,8 @@ const PgChipCommand *param_chip(void);
 void param_draw(void);
 bool param_reference_shown(void);
 int param_reference_y(void);
-/* The help line, or NULL for the chip's own. */
-const char *param_help(void);
+/* The help line, or NULL for the chip's own sentence; `error` when it is one of the
+ * game's red warnings. */
+const char *param_help(bool *error);
 
 #endif
