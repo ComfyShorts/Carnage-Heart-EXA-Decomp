@@ -157,4 +157,10 @@ void sceGumRotateY(float angle);
 void sceGumRotateZ(float angle);
 void sceGumUpdateMatrix(void);
 
+/* Port: a frame buffer as a host pointer into VRAM, with the draw pixel format (GU_PSM_*)
+ * and its width in pixels: the draw buffer, or (display) the one on screen. */
+void *psp_gu_frame_buffer(bool display, int *psm, int *fbw);
+void sceGuCopyImage(int psm, int sx, int sy, int width, int height, int srcw, void *src, int dx, int dy,
+                    int destw, void *dest);
+
 #endif

@@ -57,5 +57,10 @@ void oke_view_release(void);
 void oke_view_close_up(const OkeDataBase *card, int preset, bool snap);
 /* Draws the card's OKE from the close-up in the view (x, y, w, h), clipped to it. */
 void oke_view_draw_close_up(const OkeDataBase *card, int x, int y, int w, int h);
+/* The card snapshot's view (FUN_08a77758): close-up preset 3 with the card's own turn,
+ * drawn into the box only. False when the card has nothing to draw. */
+bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h);
+/* Frees the snapshot's model, once the frame that drew it has run. */
+void oke_view_snapshot_release(void);
 
 #endif

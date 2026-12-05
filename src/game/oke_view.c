@@ -14,6 +14,7 @@
 #include "pad.h"
 
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: a float per body type */
+#define SNAP_TABLE 0x0047A300u     /* 0x08c7e300: the snapshot camera, 0x30 a body */
 #define CLOSE_UP_TABLE 0x00479770u  /* 0x08c7d770: 4 x (at x, at y, distance, two angles) a body */
 #define VIEW_PITCH (-0.25f)         /* 0xbe800000 */
 #define VIEW_YAW 0.45f              /* 0x3ee66666 */
@@ -147,7 +148,14 @@ static bool prepare(const OkeDataBase *card)
     return true;
 }
 
+static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model);
+
 static void draw_frame(const OkeViewFrame *v, bool scissor)
+{
+    draw_model(v, scissor, g_view.model);
+}
+
+static void draw_model(const OkeViewFrame *v, bool scissor, OkeModel *model)
 {
     /* The view's centre on screen, from the GE's 2048 offset (the screen's centre). */
     sceGuViewport(2048 - 240 + v->x + v->w / 2, 2048 - 136 + v->y + v->h / 2, v->w, v->h);
@@ -172,7 +180,7 @@ static void draw_frame(const OkeViewFrame *v, bool scissor)
     sceGuShadeModel(1);
     sceGuTexFunc(0, 1);
     sceGuTexFilter(1, 1);
-    okemodel_draw(g_view.model, 0);
+    okemodel_draw(model, 0);
     sceGuDisable(GU_DEPTH_TEST);
     sceGuEnable(GU_CULL_FACE);
     if (scissor) {
@@ -271,4 +279,71 @@ void oke_view_draw_close_up(const OkeDataBase *card, int x, int y, int w, int h)
     v.h = h;
     v.aspect = (float)w / (float)h;
     draw_frame(&v, true);
+}
+
+/* The snapshot's own copy of the card's model: the screen may draw another card's model
+ * (and recolour the shared one) in the same packet, and the packet runs after the whole
+ * frame is built. Kept until oke_view_snapshot_release, once the packet has run. */
+static OkeModel *g_snap_model;
+
+void oke_view_snapshot_release(void)
+{
+    okemodel_free(g_snap_model);
+    g_snap_model = NULL;
+}
+
+bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
+{
+    if (!card || !card->header[0])
+        return false;
+    int body = hw_word(card, 0x240), paint = hw_word(card, 0x244);
+    if (body < 0 || body >= 37)
+        return false;
+    oke_view_snapshot_release();
+    g_snap_model = okemodel_load(body, paint);
+    if (!g_snap_model)
+        return false;
+    okemodel_set_paint_colors(g_snap_model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
+    uint32_t emblem_pal[16];
+    memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);
+    okemodel_set_emblem(g_snap_model, card->hardware, emblem_pal, (uint32_t)hw_word(card, 0x254));
+    /* FUN_08a77758 -> FUN_088fde78(viewer, 3, 0): the "snapshot" camera. It looks at a
+     * bone of the body (SNAP_TABLE +0, a short) plus an offset (+0x10/+0x14/+0x18), from
+     * half the distance at +0x20, at the overall view's angles (-0.25, 0.45) turned by
+     * the card's +0x1EA0 / +0x1EA4 (the viewer's +0x18bf4 / +0x18bf8). The viewer is
+     * still in its close-up state there, so it draws through the close-up viewport
+     * (0x14, -0x14, 0x1E0, 0x110, FUN_088fb530), not the mode's own one. The card's zoom and pan words (+0x1EA8..)
+     * are 0 on every card the port makes and aren't applied (not ported). */
+    uint32_t row = SNAP_TABLE + 0x30u * (uint32_t)body;
+    int bone = (int16_t)(gamedata_word(row, 0) & 0xFFFF);
+    float at[3] = {0, 0, 0};
+    okemodel_bone_position(g_snap_model, 0, bone, at);
+    float turn_pitch, turn_yaw;
+    memcpy(&turn_pitch, &card->color_block[0], 4);
+    memcpy(&turn_yaw, &card->color_block[1], 4);
+    if (!isfinite(turn_pitch) || !isfinite(turn_yaw))
+        turn_pitch = turn_yaw = 0.0f;
+    OkeViewFrame v;
+    memset(&v, 0, sizeof v);
+    for (int i = 0; i < 3; i++)
+        v.at[i] = at[i] + float_word(row + 0x10u + 4u * (uint32_t)i, 0.0f);
+    v.distance = float_word(row + 0x20u, 47.2f) * 0.5f;
+    float pitch = clampf(VIEW_PITCH + turn_pitch, VIEW_PITCH_MIN, VIEW_PITCH_MAX), yaw = VIEW_YAW + turn_yaw;
+    float cp = cosf(pitch), sp = sinf(pitch);
+    v.eye[0] = v.at[0] + v.distance * cp * sinf(yaw);
+    v.eye[1] = v.at[1] - v.distance * sp;
+    v.eye[2] = v.at[2] + v.distance * cp * cosf(yaw);
+    v.fovy_deg = VIEW_FOV * 180.0f / 3.14159265f;
+    /* only the box is kept */
+    v.x = VIEW_X;
+    v.y = VIEW_Y;
+    v.w = VIEW_W;
+    v.h = VIEW_H;
+    v.aspect = (float)VIEW_W / (float)VIEW_H;
+    sceGuEnable(GU_SCISSOR_TEST);
+    sceGuScissor(x, y, w, h);
+    draw_model(&v, false, g_snap_model);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+    return true;
 }

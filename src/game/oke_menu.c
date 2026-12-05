@@ -28,6 +28,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "oke_snapshot.h"
 #include "numeric.h"
 #include "oke_card.h"
 #include "oke_custom.h"
@@ -195,6 +196,7 @@ void oke_menu_open(void)
 {
     memset(&g, 0, sizeof g);
     oke_view_reset_turn(); /* not checked: when the game clears +0x18bf4 / +0x18bf8 */
+    oke_snapshot_queue_blank(); /* port-only: pictures of cards made before the port took them */
     build_top_menu();
     g.mode = MODE_TOP;
     ui_menu_open(&g.top);
@@ -664,6 +666,9 @@ static void update_hardware(void)
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MODE_TOP;
         g.message = NULL;
+        /* FUN_088bb668: leaving Hardware on a card in use takes its picture (mode 0xC) */
+        if (savedata_card_used(current()))
+            oke_snapshot_queue(current());
     }
 }
 
@@ -821,12 +826,18 @@ int oke_menu_update(float dt)
     case MODE_NAME: update_name(); break;
     case MODE_PRIVACY: update_privacy(); break;
     case MODE_EMBLEM:
-        if (!emblem_update(dt))
+        if (!emblem_update(dt)) {
             g.mode = MODE_TOP;
+            if (savedata_card_used(current())) /* FUN_088bc260: the picture (mode 0xC) */
+                oke_snapshot_queue(current());
+        }
         break;
     case MODE_CUSTOM:
-        if (!custom_update(dt))
+        if (!custom_update(dt)) {
             g.mode = MODE_TOP;
+            if (savedata_card_used(current())) /* FUN_088bf2f8: the picture (mode 0xC) */
+                oke_snapshot_queue(current());
+        }
         break;
     case MODE_NOTES:
         if (!notes_update(dt))
@@ -1540,6 +1551,7 @@ static void draw_title(void)
 void oke_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
+    oke_snapshot_run(); /* FUN_088bce14: under the screen, which covers it */
     Picture *back = ui_part(PART_BF_BACK);
     if (back)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);

@@ -161,6 +161,22 @@ int main(int argc, char **argv)
     CHECK(px(240, 204) == 0xFFFF00 && px(240, 150) == 0x400000,
           "transformed triangle drawn below the centre (got %08X)", px(240, 204));
 
+    /* sceGuCopyImage (the OKE card snapshot's read-back): the red sprite's corner out of
+     * the frame buffer into RAM, 8888, 4 x 2 pixels from (58, 38). */
+    static _Alignas(64) uint32_t copy[8 * 4];
+    memset(copy, 0, sizeof copy);
+    int psm = -1, fbw = 0;
+    void *fb = psp_gu_frame_buffer(false, &psm, &fbw);
+    sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+    sceGuCopyImage(psm, 58, 38, 4, 2, fbw, fb, 1, 1, 8, copy);
+    sceGuFinish();
+    sceGuSync(0, 0);
+    CHECK(psm == GU_PSM_8888 && fbw == 512 && (copy[8 + 1] & 0xFFFFFF) == 0x0000FF &&
+              (copy[8 + 3] & 0xFFFFFF) == 0x400000 && (copy[2 * 8 + 2] & 0xFFFFFF) == 0x0000FF && (copy[2 * 8 + 4] & 0xFFFFFF) == 0x400000 &&
+              copy[0] == 0 && copy[3 * 8 + 1] == 0,
+          "sceGuCopyImage copies the frame buffer's pixels into RAM (got %08X %08X %08X %08X)", copy[9], copy[11], copy[18],
+          copy[20]);
+
     /* The display path: show the buffer and read it back as the window would. */
     static uint32_t shown[480 * 272];
     sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);

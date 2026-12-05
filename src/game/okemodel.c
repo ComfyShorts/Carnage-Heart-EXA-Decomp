@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -450,6 +451,66 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden)
         if (m->bones[i].parent < 0)
             draw_bone(m, p, i, 0, hidden);
     sceGumPopMatrix();
+}
+
+/* ---- a bone's place (as draw_bone builds it) ---- */
+
+typedef float Mat3x4[3][4]; /* rows; column 3 the translation */
+
+static void mat_mul(Mat3x4 a, const Mat3x4 b)
+{
+    Mat3x4 r;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 4; j++) {
+            r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] + (j == 3 ? a[i][3] : 0.0f);
+        }
+    memcpy(a, r, sizeof r);
+}
+
+static void mat_translate(Mat3x4 a, const float t[3])
+{
+    Mat3x4 b = {{1, 0, 0, t[0]}, {0, 1, 0, t[1]}, {0, 0, 1, t[2]}};
+    mat_mul(a, b);
+}
+
+static void mat_rotate(Mat3x4 a, int axis, float r)
+{
+    float c = cosf(r), s = sinf(r);
+    Mat3x4 b = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    int i = (axis + 1) % 3, j = (axis + 2) % 3;
+    b[i][i] = c;
+    b[i][j] = -s;
+    b[j][i] = s;
+    b[j][j] = c;
+    mat_mul(a, b);
+}
+
+bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3])
+{
+    if (!m || bone < 0 || bone >= m->n_bones)
+        return false;
+    const OkePose *p = pose >= 0 && pose < m->n_poses ? &m->poses[pose] : NULL;
+    int chain[OKE_MAX_BONES], n = 0;
+    for (int b = bone; b >= 0 && n < OKE_MAX_BONES; b = m->bones[b].parent) {
+        chain[n++] = b;
+        if (m->bones[b].parent == b)
+            break;
+    }
+    Mat3x4 a = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    float root[3] = {p ? p->root[0] : 0, p ? p->root[1] : -m->ground, p ? p->root[2] : 0};
+    mat_translate(a, root);
+    while (n-- > 0) {
+        const OkeBone *b = &m->bones[chain[n]];
+        mat_translate(a, b->pivot);
+        if (n > 0 && p) {
+            mat_rotate(a, 1, p->rot[chain[n]][1]);
+            mat_rotate(a, 0, p->rot[chain[n]][0]);
+            mat_rotate(a, 2, p->rot[chain[n]][2]);
+        }
+    }
+    for (int i = 0; i < 3; i++)
+        out[i] = a[i][3];
+    return true;
 }
 
 static void draw_bone_q(const OkeModel *m, const float (*q)[4], int n, int bone, int depth, uint32_t hidden)

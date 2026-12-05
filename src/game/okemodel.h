@@ -42,6 +42,10 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden);
  * quaternion (x, y, z, w) in PARTS2 order, as oke_script.c's OkeSkel holds them. */
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden);
 
+/* Where bone `bone` (PARTS2 order) sits in a pose, relative to the ground point
+ * okemodel_draw draws from: the translation of its node's matrix. */
+bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3]);
+
 /* COkeObject::UpdatePaintColor (FUN_08a6c3f0) with a card's main and accent colours
  * (hardware +0x248 / +0x24C, CBattleOkeSetupBody FUN_08859da8): every paint palette
  * entry its mask frame marks is rebuilt from the loaded colour's brightness and the

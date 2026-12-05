@@ -152,6 +152,12 @@ int main(int argc, char **argv)
         okemodel_set_emblem(m, blank, pal2, 7);
         okemodel_emblem_materials(m, &hidden);
         CHECK(hidden == 0, "slots 7: %d hidden", hidden);
+        /* The snapshot camera's look-at (FUN_088fde78 mode 3): a bone's place in pose 0.
+         * A bone with no parent sits at the pose's root plus its pivot. */
+        float at[3];
+        CHECK(okemodel_bone_position(m, 0, 0, at) && isfinite(at[1]) && at[1] > 0.0f && at[1] < 20.0f,
+              "the Agrios' bone 0 in pose 0 at (%.2f, %.2f, %.2f)", at[0], at[1], at[2]);
+        CHECK(!okemodel_bone_position(m, 0, 99, at), "no bone 99");
         okemodel_free(m);
     }
 

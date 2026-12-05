@@ -31,6 +31,7 @@
 #include "battle_menu.h"
 #include "key_guide.h"
 #include "oke_card.h"
+#include "oke_snapshot.h"
 #include "picture.h"
 #include "team_card.h"
 #include "font.h"
@@ -149,6 +150,7 @@ void team_menu_open(void)
 {
     memset(&g, 0, sizeof g);
     build_top_menu();
+    oke_snapshot_queue_blank(); /* port-only: pictures of cards made before the port took them */
     g.mode = MODE_TOP;
     ui_menu_open(&g.top);
     int sel = team_menu_selected();
@@ -981,6 +983,7 @@ static const char *help_text(void)
 void team_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
+    oke_snapshot_run(); /* under the screen, which covers it */
     Picture *back = ui_part(PART_BF_BACK);
     if (back)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
