@@ -636,10 +636,13 @@ static void draw_shots3d(void)
             continue;
         float a[3], b[3];
         world_pos(s->x, s->y, a);
-        world_pos(s->x - s->vx * 0.05f, s->y - s->vy * 0.05f, b);
+        /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
+        float back = s->age < 0.05f ? s->age : 0.05f;
+        world_pos(s->x - s->vx * back, s->y - s->vy * back, b);
         uint32_t c = s->owner ? 0xFF4080FF : 0xFFFFC040; /* by side */
-        v[n++] = (ShotVertex){c, a[0], a[1] + 4.0f, a[2]};
-        v[n++] = (ShotVertex){c, b[0], b[1] + 4.0f, b[2]};
+        /* From its height over the ground (the muzzle's at first). */
+        v[n++] = (ShotVertex){c, a[0], a[1] + s->z, a[2]};
+        v[n++] = (ShotVertex){c, b[0], b[1] + s->z - s->vz * back, b[2]};
     }
     if (!n)
         return;

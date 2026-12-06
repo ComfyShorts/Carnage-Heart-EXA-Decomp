@@ -256,6 +256,8 @@ add_test(NAME battle_chip_attacks COMMAND chexa-battle-test --chip-attacks -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_lunge COMMAND chexa-battle-test --lunge -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_muzzle COMMAND chexa-battle-test --muzzle -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v

@@ -151,6 +151,10 @@ typedef struct Shot {
     int from;                 /* the OKE that fired it (Battle.oke index) */
     int bullet;               /* its bullet row (the sounds and effects), -1 none */
     bool melee;               /* an attack segment's hit record (+0x18 = 1) */
+    /* Height over the ground (where it is) and its change per second. Shown only:
+     * hits are still found in the field plane. A gun's shot starts at the muzzle
+     * (FUN_08851d30) and heads for the aim point's height. */
+    float z, vz;
 } Shot;
 
 /* What the renderer shows for the game's effect calls (FUN_08b0fe5c with these

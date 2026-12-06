@@ -63,6 +63,11 @@ typedef struct OkeScripts {
     int n_boxes;
     OkeBox box[OKE_BOXES];
     int mount_bone[OKE_MOUNTS];
+    /* The rest of each WEAPON2 line ("%d %d %f %f %f %f %f %f", CBattleOkeSetupBody
+     * +0x7f0, 0x30 a mount): the muzzle in the bone's frame (+0x10) and the spread
+     * of a multi-barrel mount (+0x20 width, +0x24 height, +0x28 unused here). */
+    float mount_ofs[OKE_MOUNTS][3];
+    float mount_spread[OKE_MOUNTS][3];
     float ground; /* lowest EARTH point */
     int n_feet;   /* the EARTH points (CBattleOke +0x9710, 0x20 each): the feet */
     int foot_bone[4];
@@ -119,6 +124,10 @@ int oke_skel_boxes(const OkeScripts *s, const OkeSkel *k, OkeObb out[OKE_BOXES])
 /* Attack segment n's two ends in the body frame on skeleton k; false if the body
  * has no such segment. */
 bool oke_skel_attack(const OkeScripts *s, const OkeSkel *k, int n, float a[3], float b[3]);
+
+/* A point given in bone b's frame, in the body frame on skeleton k; false if
+ * there's no such bone. */
+bool oke_skel_point(const OkeScripts *s, const OkeSkel *k, int b, const float local[3], float out[3]);
 
 /* Bone b's origin in the body frame on skeleton k; false if there's no such bone. */
 bool oke_skel_bone(const OkeScripts *s, const OkeSkel *k, int b, float out[3]);

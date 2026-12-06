@@ -72,9 +72,14 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
             s->box[s->n_boxes++] = b;
     } else if (section == 1 && !strcmp(key, "WEAPON2")) {
         char *v = strtok(NULL, "\r\n");
-        int bone;
-        if (v && *mounts < OKE_MOUNTS && sscanf(v, "%d", &bone) == 1)
+        int bone, bone2;
+        float f[6] = {0};
+        if (v && *mounts < OKE_MOUNTS && sscanf(v, "%d %d %f %f %f %f %f %f", &bone, &bone2, &f[0], &f[1], &f[2], &f[3],
+                                                &f[4], &f[5]) >= 1) {
+            memcpy(s->mount_ofs[*mounts], f, 3 * sizeof(float));
+            memcpy(s->mount_spread[*mounts], f + 3, 3 * sizeof(float));
             s->mount_bone[(*mounts)++] = bone;
+        }
     } else if (section == 1 && !strcmp(key, "ATTACK")) {
         char *v = strtok(NULL, "\r\n");
         int bone;
@@ -358,6 +363,16 @@ bool oke_skel_attack(const OkeScripts *s, const OkeSkel *k, int n, float a[3], f
     skel_frames(s, k, frame);
     apply(frame[s->attack_bone[n]], s->attack[n][0], a);
     apply(frame[s->attack_bone[n]], s->attack[n][1], b);
+    return true;
+}
+
+bool oke_skel_point(const OkeScripts *s, const OkeSkel *k, int b, const float local[3], float out[3])
+{
+    if (!s || b < 0 || b >= s->n_bones)
+        return false;
+    float frame[OKE_BONES][12];
+    skel_frames(s, k, frame);
+    apply(frame[b], local, out);
     return true;
 }
 

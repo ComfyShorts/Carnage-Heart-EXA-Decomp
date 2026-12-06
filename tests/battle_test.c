@@ -473,6 +473,54 @@ static bool lunge(int kind, float ahead, float gravity, Lunge *r)
     return r->script >= 0;
 }
 
+/* --muzzle: a gun's shot starts at its weapon mount's muzzle (FUN_08851d30: the
+ * WEAPON2 bone moved by the line's offset), not at the body's centre on the ground.
+ * Fights the arena presets until 20 shots have gone out and checks where each
+ * started: off the centre, above the ground, and at the muzzle's height range. */
+static int muzzle_test(int verbose)
+{
+    static Battle b;
+    int checked = 0, bad = 0;
+    for (int i = 1; i <= 50 && checked < 20; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        bool seen[MAX_SHOTS] = {0};
+        for (int steps = 0; b.result < 0 && steps < 60 * 60 && checked < 20; steps++) {
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < MAX_SHOTS; k++) {
+                const Shot *s = &b.shots[k];
+                if (!s->live) {
+                    seen[k] = false;
+                    continue;
+                }
+                if (seen[k] || s->mine >= 0 || s->melee || s->from < 0 || s->age > DT * 1.5f)
+                    continue;
+                seen[k] = true;
+                const Oke *o = &b.oke[s->from];
+                float sx = s->x - s->vx * s->age, sy = s->y - s->vy * s->age, sz = s->z - s->vz * s->age;
+                float off = hypotf(sx - o->x, sy - o->y);
+                bool ok = off > 0.3f && sz > 0.5f && sz < 40.0f;
+                if (verbose || !ok)
+                    printf("%s %-28s shot from %5.2f off the centre, %5.2f up (body at %.1f, %.1f)\n",
+                           ok ? "  " : "FAIL", s->from ? t : a, off, sz, o->x, o->y);
+                bad += !ok;
+                checked++;
+            }
+        }
+    }
+    if (checked < 5) {
+        printf("FAIL muzzle: only %d shots seen\n", checked);
+        return -1;
+    }
+    printf("muzzle: %d shots checked, %d bad\n", checked, bad);
+    return bad ? -1 : 1;
+}
+
 static int lunge_test(int verbose)
 {
     const OkeScripts *s = oke_scripts_get(31);
@@ -1046,6 +1094,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--chip-attacks")) all = 11;
         else if (!strcmp(argv[i], "--lunge")) all = 12;
         else if (!strcmp(argv[i], "--replay")) all = 13;
+        else if (!strcmp(argv[i], "--muzzle")) all = 14;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1083,7 +1132,7 @@ int main(int argc, char **argv)
         return 0;
     }
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 12) {
+    if ((all >= 4 && all <= 12) || all == 14) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
@@ -1092,7 +1141,8 @@ int main(int argc, char **argv)
                 : all == 9 ? circle_test(verbose)
                 : all == 10 ? move_turn_test(verbose)
                 : all == 11 ? chip_attacks_test(verbose)
-                           : lunge_test(verbose);
+                : all == 12 ? lunge_test(verbose)
+                           : muzzle_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 13) {
