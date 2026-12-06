@@ -175,6 +175,72 @@ static void new_software_scene(uint8_t *s)
         new_macro(s + SOFT_MACROS + MACRO_SIZE * i, i + 1);
 }
 
+/* CCommentSceneDataBase (+0x45348, FUN_0889d268): Notes' 8 template files. Each is
+ * a card's notes (0x460 bytes) with a word per note saying whether its tag (+0x460)
+ * and its text (+0x488) were taken (FUN_088a4dec / FUN_088a4e34), 0x4B4 bytes in all
+ * (FUN_088a51b8); then the names, 0x15 bytes each (+0x25A0, FUN_088a5218), and a word
+ * each, 1 once saved (+0x2648, FUN_088a5394). A new game names them "Template File 1"
+ * .. "Template File 8" (FUN_088a50dc, the literals at 0x08bdffc8, 0x10 apart). */
+#define NOTE_SCENE 0x45348
+#define NOTE_NAMES 0x25A0
+#define NOTE_SAVED 0x2648
+
+static void new_note_template_name(int i, char *out)
+{
+    const char *s = gamedata_string(0x003DBFC8u + 0x10u * (uint32_t)i);
+    memset(out, 0, NOTE_TEMPLATE_NAME);
+    if (s && !strncmp(s, "Template File ", 14))
+        snprintf(out, NOTE_TEMPLATE_NAME, "%s", s);
+    else
+        snprintf(out, NOTE_TEMPLATE_NAME, "Template File %d", (i + 1) % 10);
+}
+
+static void new_note_scene(uint8_t *s)
+{
+    memset(s, 0, NOTE_SAVED + 4 * NOTE_TEMPLATES);
+    for (int i = 0; i < NOTE_TEMPLATES; i++)
+        new_note_template_name(i, (char *)s + NOTE_NAMES + NOTE_TEMPLATE_NAME * i);
+}
+
+uint8_t *savedata_note_template(int i)
+{
+    return i >= 0 && i < NOTE_TEMPLATES ? (uint8_t *)&g_save.db + NOTE_SCENE + NOTE_TEMPLATE_SIZE * i : NULL;
+}
+
+const char *savedata_note_template_name(int i)
+{
+    if (i < 0 || i >= NOTE_TEMPLATES)
+        return "";
+    char *n = (char *)&g_save.db + NOTE_SCENE + NOTE_NAMES + NOTE_TEMPLATE_NAME * i;
+    n[NOTE_TEMPLATE_NAME - 1] = 0;
+    /* A port save from before Notes' templates were ported has the block zeroed; the
+     * game's always has the names, so give them back (the port's repair). */
+    if (!n[0] && !savedata_note_template_saved(i))
+        new_note_template_name(i, n);
+    return n;
+}
+
+void savedata_set_note_template_name(int i, const char *name)
+{
+    if (i < 0 || i >= NOTE_TEMPLATES || !name || strlen(name) >= NOTE_TEMPLATE_NAME)
+        return; /* FUN_088a5290 takes fewer than 0x15 bytes */
+    char *n = (char *)&g_save.db + NOTE_SCENE + NOTE_NAMES + NOTE_TEMPLATE_NAME * i;
+    memset(n, 0, NOTE_TEMPLATE_NAME);
+    memcpy(n, name, strlen(name));
+}
+
+bool savedata_note_template_saved(int i)
+{
+    return i >= 0 && i < NOTE_TEMPLATES &&
+           get_word((uint8_t *)&g_save.db + NOTE_SCENE + NOTE_SAVED + 4 * i) == 1;
+}
+
+void savedata_set_note_template_saved(int i, bool saved)
+{
+    if (i >= 0 && i < NOTE_TEMPLATES)
+        put_word((uint8_t *)&g_save.db + NOTE_SCENE + NOTE_SAVED + 4 * i, saved ? 1u : 0u);
+}
+
 uint8_t *savedata_macro(int i)
 {
     return i >= 0 && i < MACROS ? (uint8_t *)&g_save.db + SOFT_SCENE + SOFT_MACROS + MACRO_SIZE * i : NULL;
@@ -330,6 +396,7 @@ void savedata_new_game(void)
     }
     put_word(b + TEST_STAGE, 0x19);
     new_software_scene(b + SOFT_SCENE);
+    new_note_scene(b + NOTE_SCENE);            /* CCommentSceneDataBase (FUN_088a5038) */
     put_word(b + 0x44EE8, 1);
     put_word(b + 0x45068, 1);
     put_word(b + 0x45204, 1);
