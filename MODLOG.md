@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: Start Test Program uses the OKE in progress (port option)
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-s7zklr`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-s7zklr`, `cc586be` (not merged)
 - **What changed:**
   - Software Setup's **Start Test Program** now always puts the OKE being edited (with the
     program as it is on the grid) on the Friend team as Friend 1, on Friend 1's spot, when
