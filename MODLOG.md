@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: mouse fixes from the owner's Windows test, and the battle's Time Display
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 76, not merged)
+- **What changed:**
+  - The pointer now hides: Dear ImGui's backend showed the system pointer again every
+    frame while the F1 frame rate counter was on (`ImGui_ImplSDL3_UpdateMouseCursor`);
+    the overlay now sets `ImGuiConfigFlags_NoMouseCursorChange` while the menu is closed.
+  - A left click on a screen with no clickable items no longer presses circle (on the
+    chip grid it opened the menu of the chip under the cursor).
+  - The save lists and the OKE card grid take point and click.
+  - Battle menu → Time Display → Elapsed Time now shows the time gone. This was never
+    ported (the mouse did change the setting; the pad's change had no effect either):
+    the game's FUN_08915a50 picks FUN_0885fc00 (left) or FUN_0885fc20 (limit x 10 - left
+    x 10) by window 0's display setting (+0xD0, filled by FUN_08916cb8).
+- **Why:** the owner's Windows test of PR 76: saves and cards not clickable, Elapsed Time
+  did nothing, the pointer never hid, a click on the chip grid opened a chip's menu.
+- **Real or guess or not tested:**
+  - Real (cloud run): a click on TESTDATA in Continue's list loaded it; pointing at card 2
+    moved the cursor, a click on card 4 edited card 4; Elapsed Time showed 4.2 s counting
+    up after closing the menu. ctest `mouse_input` updated (no-target click does nothing).
+  - Real (read in imgui_impl_sdl3.cpp): the backend skips the cursor when that flag is set.
+  - Not tested: the pointer hiding on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in PR 76.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`.
+- **Known gaps:** chip grid and its menus (PR 3), parts lists and other lists.
+
 ## 2026-12-06: the mouse in menus
 
 - **Date:** 2026-12-06

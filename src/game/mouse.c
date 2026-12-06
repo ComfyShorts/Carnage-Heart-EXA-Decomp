@@ -70,12 +70,11 @@ uint32_t mouse_frame(void)
     g_moved = m.moves != g_prev.moves && m.inside;
     g_hit = m.seen && m.inside ? hit_test(m.x, m.y) : NULL;
     g_click = NULL;
-    if (m.left != g_prev.left && m.inside) {
-        if (g_n[g_cur ^ 1] == 0)
-            press |= PSP_CTRL_CIRCLE; /* a screen without targets: click = circle */
-        else if (g_hit && g_hit->owner)
-            g_click = g_hit;
-    }
+    /* A click lands only on a registered item. (Clicking a screen with no items used to
+     * press circle, but on a screen not mouse-aware yet, such as the chip grid, that
+     * confirmed whatever the cursor was on: the owner's test, 2026-12-06.) */
+    if (m.left != g_prev.left && m.inside && g_hit && g_hit->owner)
+        g_click = g_hit;
     if (m.right != g_prev.right)
         press |= PSP_CTRL_CROSS;
     g_wheel_pending += m.wheel - g_prev.wheel;

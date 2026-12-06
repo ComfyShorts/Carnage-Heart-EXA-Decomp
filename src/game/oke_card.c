@@ -27,6 +27,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "numeric.h"
+#include "mouse.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "sound.h"
@@ -295,7 +296,11 @@ void oke_card_grid_set(OkeCardGrid *g, int card)
 
 bool oke_card_grid_move(OkeCardGrid *g)
 {
-    int old = g->cursor, col = g->cursor % 2, row = g->cursor / 2, rows = grid_rows(g);
+    int old = g->cursor, hit;
+    /* The port's mouse (mouse.h): the card under the pointer */
+    if ((mouse_click(g, &hit) || mouse_hover(g, &hit)) && hit < g->count)
+        g->cursor = hit;
+    int col = g->cursor % 2, row = g->cursor / 2, rows = grid_rows(g);
     if (pad_repeat(PSP_CTRL_UP)) {
         if (row > 0)
             row--;
@@ -337,6 +342,8 @@ void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell))
             if (i >= g->count)
                 continue;
             oke_card_draw_numbered(number_of ? number_of(i) : i, GRID_X + col * GRID_DX, GRID_Y + r * GRID_DY, false);
+            if (r < GRID_ROWS) /* the port's mouse; the row below is under the help window */
+                mouse_target(g, i, GRID_X + col * GRID_DX, GRID_Y + r * GRID_DY, 0x9E, 0x57);
         }
     int row = g->cursor / 2 - g->top, col = g->cursor % 2;
     ui_frame(ui_part(PART_LC_CUR), GRID_X + col * GRID_DX, GRID_Y + row * GRID_DY, 0x9E, 0x57, 6,

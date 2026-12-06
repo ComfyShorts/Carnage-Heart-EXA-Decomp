@@ -9,8 +9,8 @@
  *   - mouse_click(): a left click landed on one of its items (move the cursor there;
  *     the click then becomes a circle press on the next frame, so the screen confirms
  *     the item through its own code).
- * Everywhere, a right click is a cross press and the wheel presses up / down. On a
- * screen that registered nothing, a left click is a circle press. */
+ * Everywhere, a right click is a cross press and the wheel presses up / down. A left
+ * click anywhere but on a registered item does nothing. */
 #ifndef GAME_MOUSE_H
 #define GAME_MOUSE_H
 

@@ -3,7 +3,7 @@
  *   - the window's pixels become PSP pixels (a 2x window: (200, 100) is (100, 50));
  *   - hovering a registered item reports it; a left click on it reports it and becomes
  *     a circle press on the next frame (not the same one);
- *   - a click outside every item does nothing; on a screen with no items it is circle;
+ *   - a click outside every item does nothing, also on a screen with no items;
  *   - a right click is cross; each wheel notch is one up or down press;
  *   - with the settings menu open the game sees no mouse.
  *
@@ -164,7 +164,9 @@ int main(void)
     button(20.0f, 20.0f, SDL_BUTTON_LEFT, true);
     button(20.0f, 20.0f, SDL_BUTTON_LEFT, false);
     frame();
-    CHECK(pad_pressed(PSP_CTRL_CIRCLE), "no items on screen: a left click is circle");
+    CHECK(!pad_held(PSP_CTRL_CIRCLE), "no items on screen: a left click does nothing");
+    frame();
+    CHECK(!pad_held(PSP_CTRL_CIRCLE), "not on the next frame either");
     frame();
     g_draw_items = true;
 

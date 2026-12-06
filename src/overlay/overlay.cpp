@@ -1192,6 +1192,13 @@ void overlay_render(unsigned game_frames)
     float scale = (h > 0 ? h / 720.0f : 1.0f) * g_settings.menu_size / 100.0f;
     st.FontScaleMain = scale < 0.6f ? 0.6f : scale;
 
+    /* With the menu closed (only the frame rate drawn) the game owns the mouse pointer:
+     * Dear ImGui's SDL backend would show it again every frame, undoing the port's
+     * hiding (sdl_platform.c, docs/mod-features/mouse-menus.md). */
+    if (g_open)
+        ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouseCursorChange;
+    else
+        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ImGui_ImplSDLRenderer3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

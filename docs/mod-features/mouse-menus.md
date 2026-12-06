@@ -11,8 +11,7 @@ and the emblem editor get their own pages when their mouse support is added.
 |---|---|
 | **Point** at a menu item | Moves the menu's cursor to it (with the cursor sound), as up / down would |
 | **Left click** on a menu item | Picks it: moves the cursor there, then presses circle on the next frame, so the screen does exactly what circle does |
-| **Left click** on a screen with no clickable items (title "press" screens, story text, movies, the battle itself) | Circle (in a battle that is circle for an OKE you drive with the pad) |
-| **Left click** anywhere else | Nothing |
+| **Left click** anywhere else | Nothing (also on screens that don't take the mouse yet, such as the chip grid) |
 | **Right click** | Cross (back / cancel), on any screen |
 | **Wheel** | Up / down, one press per notch, on any screen (moves through lists and menus) |
 
@@ -31,17 +30,21 @@ and the emblem editor get their own pages when their mouse support is added.
 - Every Yes / No question and OK notice: click **Yes**, **No** or **OK**.
 - The text keyboard: click a letter to type it (see also
   [keyboard-typing.md](keyboard-typing.md)).
+- The save lists (Continue's Story Data / Battle Data, Save, Load Game): click a save.
+- The OKE card grid (Select OKE Card, the card grid of Register Member and of the Notes'
+  Copy from Card): click a card. Only the two rows in full view; use the wheel to scroll.
 
-**Not yet:** the card grids (Select OKE Card, team cards), the parts lists, Select Map /
-Team / Opponent, save and replay lists and other screen-specific lists only take the
-wheel (up / down) and right click there; pointing and clicking on their entries comes
-later. The chip grid (Software Setup) and the emblem editor come in their own PRs.
+**Not yet:** the parts lists, Select Map / Team / Opponent, replay lists, the team card
+lists and other screen-specific lists only take the wheel (up / down) and right click;
+pointing and clicking on their entries comes later. The chip grid (Software Setup) and
+its menus, and the emblem editor, come in their own PRs.
 
 ## The pointer
 
 The system's mouse pointer shows while you use the mouse and hides after 3 seconds
 without moving, or as soon as you press a key or a gamepad button, so the screen looks
-like the game's when you play with the pad.
+like the game's when you play with the pad. (In the first test the frame rate counter
+kept showing it: fixed, the settings menu only shows the pointer while it is open.)
 
 ## The settings menu (F1)
 
@@ -65,7 +68,8 @@ clicks there never reach the game.
 - `src/game/mouse.c`: the clickable items each screen draws, hover and click, and the
   presses (right click, wheel, the click's circle) added in `src/game/pad.c`.
 - The widgets: `src/game/ui.c` (menus, popups, questions), `src/game/entrance.c` (title
-  menus), `src/game/osk.c` (keyboard), `src/game/battle_pause.c` (battle menu).
+  menus), `src/game/osk.c` (keyboard), `src/game/battle_pause.c` (battle menu),
+  `src/game/save_files.c` (save lists), `src/game/oke_card.c` (card grid).
 - Test: `ctest -R mouse_input` (`tests/mouse_input_test.c`). For scripted runs:
   `chexa-pc --mouse N X Y`, `--click N X Y left|right|middle`, `--wheel N D` (X, Y in
   PSP pixels, N a displayed frame, D notches, up positive).
