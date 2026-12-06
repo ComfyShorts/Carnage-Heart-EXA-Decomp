@@ -1397,10 +1397,13 @@ the height (the preview filmed from outside the map, under the ground; replay fi
 version 3 has world places, version 2 files still load with the old places), the
 marker sat 5 right of the line and the cursor bar didn't breathe. Also fixed: the preview's flags had the teams' colours swapped (the game's field
 view gives palette 1, blue, to team slot 1, which is the port's side 0).
-**Cam. Height (Circle Pair):** the body table's pitch column (`0x08c7911c`, read by
-`FUN_0886a798`) is 0 for every body, so High Altitude (`0x08c2527c`: pitch x 2) films
-level at the pair's middle from 60 away, and Ground films from 2 over the ground from
-40 away: the two can look alike. This follows the code; not compared with PPSSPP. **Not ported:** the frames' slide
+**Cam. Height (Circle Pair):** High Altitude films at the body's pitch x 2
+(`0x08c2527c`) from at least 60 away; Ground films from 2 over the ground from at least
+40 away. The body table's pitch column (`0x08c7911c`, read by `FUN_0886a798`) is 0 in
+the EBOOT's data: the game's start-up code at `0x088744b4` stores it (-7 to -12 degrees
+by body; the export doesn't show it). The port used to read the zeros, so High Altitude
+looked level like Ground; it now runs those stores (`battle_body_cam_pitch`). Checked
+against the owner's PPSSPP Ground / High Altitude pair and ctest `battle_replay`. **Not ported:** the frames' slide
 animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
 unlit). The places between seconds are eased straight (the worker's easing isn't
 read). Checked in cloud screenshots against the
@@ -1620,10 +1623,9 @@ filled 54 % of the width in the port, 41 % in PPSSPP). Port:
 `battle_camera_pull_back`.
 
 **Guesses and left out:**
-- The RC view's tilt: by the code it is level (the body table's pitch, +4, is 0 for
-  every body, and only the turn to the target is added), but PPSSPP shows it about 9°
-  down. The port keeps a 10° tilt (`RC_TILT_STANDIN`) until the reason is found. A
-  **stand-in**.
+- The RC view's tilt is the body table's pitch (+4), stored by the game's start-up
+  code (`0x088744b4`, -7 to -12 degrees), which matches the ~9° PPSSPP shows. Until
+  2026-12-06 the port read 0 from the EBOOT's data and used a 10° stand-in.
 - The RC view's views 5 and 6 (`FUN_0883fb3c`, `FUN_0886c178`) and the RC view's
   3-second switch-off when no OKE is driven any more aren't ported.
 - "In action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions 0x57-0x60) is

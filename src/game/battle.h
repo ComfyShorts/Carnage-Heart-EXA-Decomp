@@ -60,6 +60,8 @@ float battle_ground_height(float x, float z);
 /* The OKE's place in the world (x, ground height + its leap, z), as the game's
  * per-second replay data keeps it (FUN_08861a30). */
 void battle_oke_world_pos(int index, float out[3]);
+/* The body's camera pitch (0x08c7911c, filled at start-up by the game's code). */
+float battle_body_cam_pitch(int body);
 /* The body id (COkeFile id) of an OKE record. */
 struct OkeDataBase;
 int battle_record_body(const struct OkeDataBase *rec);

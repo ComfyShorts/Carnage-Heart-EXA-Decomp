@@ -668,7 +668,7 @@ static void preview_world(BattleCamWorld *w, float t)
         o->aim[2] = -cosf(tu);
         uint32_t e = CAMERA_TABLE + 16u * (uint32_t)body_of(i);
         o->look = game_float(e, 2.0f);
-        o->pitch = game_float(e + 4, 0.0f);
+        o->pitch = battle_body_cam_pitch(body_of(i));
         o->dist = game_float(e + 8, 12.0f);
     }
     w->ground = preview_ground;

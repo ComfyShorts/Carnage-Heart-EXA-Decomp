@@ -465,6 +465,46 @@ static void draw_oke3d(int i)
 
 static float ed_float(uint32_t addr, float fallback);
 
+/* The pitch column (+4) is 0 in the EBOOT's data: a start-up function (0x088744b4)
+ * stores it, one lui / ori / mtc1 / swc1 run per body (-7 to -12 degrees, looking
+ * down). The port runs those instructions once, reading them from the EBOOT. */
+#define CAMERA_PITCH_INIT 0x000704B4u
+#define CAMERA_BODIES 37
+
+float battle_body_cam_pitch(int body)
+{
+    static float pitch[CAMERA_BODIES];
+    static bool done;
+    if (!done && gamedata_available()) {
+        done = true;
+        uint32_t r[32] = {0}, f[32] = {0};
+        for (uint32_t pc = CAMERA_PITCH_INIT, n = 0; n < 1024; n++, pc += 4) {
+            uint32_t w = gamedata_word(pc, 0), op = w >> 26, rs = (w >> 21) & 31, rt = (w >> 16) & 31;
+            uint32_t imm = w & 0xFFFFu, simm = (uint32_t)(int32_t)(int16_t)imm;
+            if (op == 0 && (w & 0x3F) == 8) /* jr: the end */
+                break;
+            if (op == 0x0F) /* lui */
+                r[rt] = imm << 16;
+            else if (op == 0x0D) /* ori */
+                r[rt] = r[rs] | imm;
+            else if (op == 0x09) /* addiu */
+                r[rt] = r[rs] + simm;
+            else if (op == 0x11 && rs == 4) /* mtc1 */
+                f[(w >> 11) & 31] = r[rt];
+            else if (op == 0x39) { /* swc1 */
+                uint32_t a = r[rs] + simm;
+                if (a >= CAMERA_TABLE + 4u && (a - CAMERA_TABLE - 4u) % 16u == 0) {
+                    uint32_t i = (a - CAMERA_TABLE - 4u) / 16u;
+                    if (i < CAMERA_BODIES)
+                        memcpy(&pitch[i], &f[rt], sizeof(float));
+                }
+            }
+            r[0] = 0;
+        }
+    }
+    return body >= 0 && body < CAMERA_BODIES ? pitch[body] : 0.0f;
+}
+
 /* The camera modes of the battle menu (battle_camera.c): Active, Tracking and Manual.
  * They run while no OKE is driven by the player; a battle with a manual OKE keeps the
  * chase view above (the game's RC view isn't ported). */
@@ -512,7 +552,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         int body = hw_word(&o->rec, OKE_HW_BODY);
         uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
         c->look = ed_float(e, 2.0f);
-        c->pitch = ed_float(e + 4, 0.0f);
+        c->pitch = battle_body_cam_pitch(body >= 0 && body <= 0x24 ? body : 0);
         c->dist = ed_float(e + 8, 12.0f);
         float a = (o->heading + o->sight_yaw) * DEG;
         c->aim[0] = sinf(a);

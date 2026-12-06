@@ -1144,6 +1144,15 @@ static int replay_teams(int mine, int theirs, int verbose)
                last->seconds);
         return -1;
     }
+    for (int b = 0; b < 36; b++) {
+        /* the bodies' camera pitch, stored by the game's start-up code: -7 to -12
+         * degrees (body 0 is -9) */
+        float deg = battle_body_cam_pitch(b) * 57.29578f;
+        if (deg > -6.5f || deg < -12.5f || (b == 0 && fabsf(deg + 9.0f) > 0.01f)) {
+            printf("FAIL camera pitch of body %d is %.2f degrees\n", b, deg);
+            return -1;
+        }
+    }
     for (int i = 0; i < last->count; i++) {
         /* the per-second places are in world units (FUN_08861a30), standing on the
          * ground at the start: the editor's preview films them there */
