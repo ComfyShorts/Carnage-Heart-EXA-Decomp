@@ -375,6 +375,7 @@ int main(int argc, char **argv)
     savedata_unlock_all = g_settings.unlock_all;
     shop_unlock_enabled = g_settings.unlock_shop;
     g_battle_hints = g_settings.battle_hints;
+    g_test_oke_in_progress = g_settings.test_oke_in_progress;
     if (g_settings.audio_driver[0])
         psp_audio_set_driver(g_settings.audio_driver); /* --audio-driver below wins */
     for (int i = 1; i < argc; i++) {

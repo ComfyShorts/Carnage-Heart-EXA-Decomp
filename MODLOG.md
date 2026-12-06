@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Start Test Program uses the OKE in progress (port option)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-s7zklr`, `cc586be` (not merged)
+- **What changed:**
+  - Software Setup's **Start Test Program** now always puts the OKE being edited (with the
+    program as it is on the grid) on the Friend team as Friend 1, on Friend 1's spot, when
+    it isn't on the Friend team already. Friends 2 and 3 stay. The enemy team, map, map
+    size, barricade, test time, damage settings and conditions still come from Battle >
+    Test Program, whose team list is not changed.
+  - An empty Friend team no longer stops the test (an enemy is still needed).
+  - The question is always the game's "Start Test Program?" (0x187) while the option is
+    on, because the OKE in progress is always in the test.
+  - New option **F1 > Port features > Start Test Program uses the OKE in progress**,
+    `settings.ini` `[port] test_oke_in_progress`, **on by default** (the owner asked for
+    it always); off = the game's own behaviour. The first port option whose default isn't
+    the game's.
+- **Why:** the owner wanted to test the program they are writing without registering the
+  OKE in Battle > Test Program first.
+- **Real or guess or not tested:**
+  - Real (cloud run, owner's disc, test save with Simulation 1 as Enemy 1 and Simulation 2
+    as Friend 1): editing Simulation 1, Start Test Program asked "Start Test Program?",
+    Yes started "Simulation 1 vs Simulation 1"; the log says the OKE in progress is
+    Friend 1. Shots: `/mnt/project-files/software-setup/test-oke-in-progress-*.png`.
+  - Real: ctest `settings_file` checks the new key's default and parsing.
+  - Not tested: option off in a game run (code path is the old one); an empty Friend team
+    in a game run; Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then see
+  `docs/mod-features/test-program-oke-in-progress.md`.
+- **Docs updated:** `docs/mod-features/test-program-oke-in-progress.md` (new),
+  `docs/mod-features/README.md`, `docs/mod-features/settings-overlay.md`,
+  `docs/screens.md` (Start Test Program row), `README.md`.
+- **Known gaps:** no unit test of the team building itself (it needs the battle menu's
+  state); there's no command-line option for it.
+
 ## 2026-12-06: internal resolution up to 8x, picture effects, more graphics options
 
 - **Date:** 2026-12-06

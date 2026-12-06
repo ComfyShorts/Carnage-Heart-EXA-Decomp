@@ -1736,15 +1736,16 @@ static void update_menu(void)
         g.macro_help = g.menu.item[g.menu.cursor].help;
         open_macros(M_MACROS);
         break;
-    case ITEM_TEST: { /* mode 0x2D (FUN_08a7cbe8): 0x187 when the card is in a test team */
-        const char *why = battle_menu_test_missing();
+    case ITEM_TEST: { /* mode 0x2D (FUN_08a7cbe8): 0x187 when the card is in a test team.
+                       * With the port's option on the card always fights, so 0x187. */
+        const char *why = battle_menu_test_missing(g.card);
         if (why) { /* the port's: the game builds the battle anyway (not traced further) */
             g.message = why;
             error_se();
             return;
         }
         g.ask_kind = ASK_TEST;
-        ui_ask_open(&g.ask, sstr(battle_menu_test_has_card(g.card) ? 0x187 : 0x188), sstr(0x17F), sstr(0x180), 1);
+        ui_ask_open(&g.ask, sstr(battle_menu_test_uses_card(g.card) ? 0x187 : 0x188), sstr(0x17F), sstr(0x180), 1);
         g.mode = M_ASK;
         break;
     }
@@ -1775,6 +1776,7 @@ static void update_ask(float dt)
         /* FUN_08a7fb44: the start locations into the card (FUN_08a7a170), state 3: the
          * flow (CSoftDesignFlow FUN_08a78cb4) runs the test battle, then comes back */
         close_editor();
+        battle_menu_test_from_soft(g.card);
         g.test_request = true;
         g.mode = M_MENU;
         sound_se(SE_DECIDE, 1.0f);

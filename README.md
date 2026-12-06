@@ -45,7 +45,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 |---|---|---|
 | Start-up, opening movie, title screen and menus | Works | [docs/startup.md](docs/startup.md), [docs/screens.md](docs/screens.md) |
 | OKE Configuration, Team Formation, Shop, Test Program, Battle Arena | Works | [docs/screens.md](docs/screens.md) |
-| Software Setup (the chip grid editor) | Works, including Start Test Program and Example Solution (2026-12-06) | Adds zoom levels the game doesn't have; no number pad, drag / pull or flipping / turning pasted blocks |
+| Software Setup (the chip grid editor) | Works, including Start Test Program and Example Solution (2026-12-06); Start Test Program puts the OKE you are editing in the test (port option, on by default) | Adds zoom levels the game doesn't have; no number pad, drag / pull or flipping / turning pasted blocks |
 | Battles (up to three robots a side running chip programs) | Partial | The interpreter runs all 53 chip types; what some chips make the robot do is still a stand-in. See [docs/coverage.md](docs/coverage.md) |
 | Replays (play, save, camera editor, convert to .avi) | Works | [docs/battle.md](docs/battle.md) |
 | Sound and music | Works | Music needs libavcodec, see Requirements |

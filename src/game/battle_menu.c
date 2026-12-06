@@ -294,6 +294,7 @@ static struct {
     bool scene_then_teams;  /* after the scene: the mission's team */
     bool scene_then_save;   /* after the scene: the System Menu */
     int mission_rec;        /* the mission record of the battle built, -1 none */
+    int soft_card;          /* Start Test Program's OKE in progress (port option), -1 none */
     int launched;           /* LAUNCH_*: the flow that built the battle, for its record */
     char after_file[0x41], after_id[0x41]; /* its _succeed / _fail script, to play */
     bool overlay;           /* a hidden script plays over a screen drawn on its own */
@@ -475,13 +476,36 @@ bool battle_menu_test_has_card(int card)
     return false;
 }
 
-const char *battle_menu_test_missing(void)
+/* The port's option (docs/mod-features/test-program-oke-in-progress.md): Software
+ * Setup's Start Test Program always puts the OKE in progress on the Friend team. */
+bool g_test_oke_in_progress = true;
+
+/* The card is one of the Friend test team's members. */
+static bool friend_has_card(int card)
+{
+    for (int m = 0; m < TEAM_MEMBERS; m++)
+        if (card >= 0 && test_member(TEAM_FRIEND, m) == card)
+            return true;
+    return false;
+}
+
+bool battle_menu_test_uses_card(int card)
+{
+    return (g_test_oke_in_progress && card >= 0) || battle_menu_test_has_card(card);
+}
+
+const char *battle_menu_test_missing(int card)
 {
     if (test_member(TEAM_ENEMY, 0) < 0)
         return s_test(84);
-    if (test_member(TEAM_FRIEND, 0) < 0)
+    if (test_member(TEAM_FRIEND, 0) < 0 && !(g_test_oke_in_progress && card >= 0))
         return s_test(85);
     return NULL;
+}
+
+void battle_menu_test_from_soft(int card)
+{
+    g.soft_card = g_test_oke_in_progress ? card : -1;
 }
 
 /* Map Size's index for the field menu's strings 14-16: 180 / 360 / 540 m. */
@@ -513,6 +537,7 @@ static void menu_start(bool story)
     memset(&g, 0, sizeof g);
     g.story = story;
     g.mission_rec = -1;
+    g.soft_card = -1;
     savedata_set_play_mode(story ? PLAY_STORY : PLAY_BATTLE); /* FUN_0889dc38(1 / 2) */
     music_menu(); /* FUN_0888d2ac, from the Battle Mode screens and the hub */
     if (story)
@@ -689,19 +714,27 @@ static int resolve_map(int stage)
     return map;
 }
 
-static void build_test_battle(void)
+/* `own`: the OKE in progress from Software Setup (the port's option), -1 none. When it
+ * isn't already on the Friend team it takes member 1's place and spot there; members 2
+ * and 3 stay. The game itself only uses the teams as they are. */
+static void build_test_battle(int own)
 {
     BattleSetup *s = &g.setup;
     memset(s, 0, sizeof *s);
     g.launched = LAUNCH_TEST;
+    if (own >= 0 && friend_has_card(own))
+        own = -1;
+    if (own >= 0)
+        SDL_Log("[battle-menu] Test Program: the OKE in progress (card %d) is Friend 1", own + 1);
     /* CTeamDataBase2Use: the Friend team fights as yours, the Enemy team against it;
      * the members take the free spots in order (FUN_08ac8eec). */
     static const int k_team[2] = {TEAM_FRIEND, TEAM_ENEMY};
     for (int side = 0; side < 2; side++) {
-        for (int m = 0; m < SETUP_TEAM_MAX; m++)
-            if (test_member(k_team[side], m) >= 0)
-                setup_card(s, side, s->count[side], test_member(k_team[side], m),
-                           savedata_team_spot(BATTLE_TEAM(k_team[side]), m));
+        for (int m = 0; m < SETUP_TEAM_MAX; m++) {
+            int card = side == 0 && m == 0 && own >= 0 ? own : test_member(k_team[side], m);
+            if (card >= 0)
+                setup_card(s, side, s->count[side], card, savedata_team_spot(BATTLE_TEAM(k_team[side]), m));
+        }
         if (s->count[side] == 1)
             snprintf(s->team_label[side], sizeof s->team_label[side], "%s", s->oke[side][0].label);
         else
@@ -1712,7 +1745,7 @@ static int update_ask(float dt)
     if (g.ask_kind == ASK_ARENA)
         build_arena_battle();
     else
-        build_test_battle();
+        build_test_battle(-1);
     return 2;
 }
 
@@ -1814,7 +1847,8 @@ int battle_menu_update(float dt)
         int k = oke_menu_update(dt);
         if (k == 2) { /* Software Setup's Start Test Program: CSoftDesignFlow's own test */
             normalize_test();
-            build_test_battle();
+            build_test_battle(g.soft_card);
+            g.soft_card = -1;
             return 2;
         }
         if (!k) {
