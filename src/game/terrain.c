@@ -1699,6 +1699,24 @@ static void build_mesh(Terrain *t)
             }
 }
 
+/* CStageModel's file names (FUN_08aab128 nature, FUN_08aab1fc build, FUN_08aab330
+ * pieces) swap the map number before the sprintf: 12 -> 2, 13 -> 9, 17 and 23 -> 16.
+ * Those maps have their own land/param/mapNN_a.mpp (the generator, lights and fog)
+ * but no land/mapNN folder; the floor pictures' pointer table (0x08c7fc10, 0xC0 a
+ * map) points them at the same folders. Map 12 is the training area most story
+ * missions, the arena and many Test Program stages use: without the swap its floor
+ * had no pictures and drew black. */
+int terrain_files_map(int map)
+{
+    if (map == 12)
+        return 2;
+    if (map == 13)
+        return 9;
+    if (map == 17 || map == 23)
+        return 16;
+    return map;
+}
+
 Terrain *terrain_load(int map)
 {
     char path[64];
@@ -1726,16 +1744,17 @@ Terrain *terrain_load(int map)
         }
     SDL_Log("[terrain] map %02d heights: %d..%d, mean %ld", map, lo, hi, sum / ((t->cells_x + 1) * (t->cells_z + 1)));
     build_mesh(t);
-    SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
+    int fm = terrain_files_map(map);
+    SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", fm, fm);
     t->tex = picture_load(path);
     if (t->tile && t->cell_verts) {
         /* Blended maps use sets a-c with 5 variants; built maps a-d, a and d with 12. */
         for (int L = 0; L < (t->built ? 4 : 3); L++)
             for (int v = 0; v < (t->built && (L == 0 || L == 3) ? 12 : 5); v++) {
-                SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_%c%02d.gim", map, map, 'a' + L, v);
+                SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_%c%02d.gim", fm, fm, 'a' + L, v);
                 t->tiles[L][v] = picture_load(path);
             }
-        SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", map, map);
+        SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", fm, fm);
     }
     SDL_Log("[terrain] map %02d: %dx%d grid (%dx%d cells), %.0fx%.0f units, height %.0f, texture %s", map, t->size,
             t->size, t->cells_x, t->cells_z, t->size_x, t->size_z, t->height, t->tex ? path : "none");

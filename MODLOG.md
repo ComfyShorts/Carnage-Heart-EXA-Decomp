@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: internal resolution up to 8x, picture effects, more graphics options
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-pg9mzx` (commit pending, not merged)
+- **Branch and commit:** `claude/project-thread-pg9mzx`, `336e653` (PR 73, not merged)
 - **What changed:**
   - Internal resolution up to **8x** with the GPU renderer (5x-8x added; 6x = 2880 x 1632,
     8x = 3840 x 2176) and anti-aliasing up to **4x**; GPU resolution x anti-aliasing at
@@ -37,6 +37,33 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   colour-adjustments, sharpening, fxaa, scanlines), `README.md`.
 - **Known gaps:** effects don't apply with Software (except scanlines); MSAA, bloom,
   texture upscaling, CRT curvature left out (see DESIGN.md).
+
+## 2026-12-06: Map 12 (training area) floor drew black
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-loa2qh` (commit pending, not merged)
+- **What changed:** maps 12, 13, 17 and 23 now load their floor pictures and scenery /
+  building models from the folder the game uses (12 -> map02, 13 -> map09, 17 and 23 ->
+  map16), via `terrain_files_map` in `src/game/terrain.c`, used by `terrain_load` and the
+  battle scene's model loader (`src/game/battle.c`).
+- **Why:** owner report: the stadium-style training map had a black floor with only the
+  wall showing. That map is 12; the port looked for `land/map12/...`, which the disc
+  doesn't have, so the floor had no texture and the building pieces were missing.
+- **Real or guess or not tested:**
+  - Real: the number swap is in the game's name builders `FUN_08aab128` / `FUN_08aab1fc` /
+    `FUN_08aab330`, and the floor-picture table at `0x08c7fc10` lists map02 / map09 /
+    map16 pictures for maps 12 / 13 / 17 and 23 (read from the EBOOT).
+  - Checked in the cloud (software renderer only, the cloud has no GPU): `--mission 10`
+    (map 12) before = black floor, after = grey floor tiles and building pieces. New ctest
+    `shared_map_files`.
+  - Not tested: Windows; the GPU renderer (the fix only changes which files load, so it
+    should not depend on the renderer); maps 13, 17 and 23 in a battle; no PPSSPP battle
+    shot of map 12 to compare tile layout against.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then start the same
+  Test Program battle (or any early story mission): the arena floor should be grey tiles
+  with markings and some crate/building pieces, not black.
+- **Docs updated:** `docs/battle.md` ("Built maps' floor": shared folders).
+- **Known gaps:** `mapNN_light.gmo` and `piece_s/m/l.gmo` are still not loaded for any map.
 
 ## 2026-12-06: Move chip's side arrows, Start Test Program and Example Solution
 

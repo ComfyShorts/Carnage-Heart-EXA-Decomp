@@ -18,6 +18,9 @@
 typedef struct Terrain Terrain;
 
 Terrain *terrain_load(int map);
+/* The land/mapNN folder whose models and floor pictures map `map` uses: maps 12
+ * and 13 borrow 02's and 09's, 17 and 23 borrow 16's; the rest use their own. */
+int terrain_files_map(int map);
 void terrain_free(Terrain *t);
 /* The stage's gravity for map `map` (117.6, 19.6 or 294), or `fallback`. */
 float terrain_gravity(int map, float fallback);
