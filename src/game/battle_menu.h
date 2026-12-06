@@ -92,9 +92,17 @@ const char *battle_menu_stage_name(int stage);
 int battle_menu_stage_place(int stage);
 const char *battle_menu_test_string(int id);
 /* Software Setup's Start Test Program: the card is in a test team (FUN_08a80fd0), and
- * the Test Program screen's message when a team is empty (NULL: both have members). */
+ * the Test Program screen's message when a team is empty (NULL: both have members).
+ * The port's option g_test_oke_in_progress (default on, settings.ini [port]
+ * test_oke_in_progress; docs/mod-features/test-program-oke-in-progress.md) puts the OKE
+ * in progress on the Friend team: then battle_menu_test_uses_card is true for any card,
+ * an empty Friend team is fine, and battle_menu_test_from_soft(card) (called at Yes)
+ * makes the next test battle use that card as Friend 1. */
+extern bool g_test_oke_in_progress;
 bool battle_menu_test_has_card(int card);
-const char *battle_menu_test_missing(void);
+bool battle_menu_test_uses_card(int card);
+const char *battle_menu_test_missing(int card);
+void battle_menu_test_from_soft(int card);
 
 
 /* The System Menu's Load Game read a file: its kind (SAVE_STORY / SAVE_BATTLE), once,

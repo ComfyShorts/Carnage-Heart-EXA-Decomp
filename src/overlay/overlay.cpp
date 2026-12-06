@@ -907,6 +907,12 @@ void page_features(void)
         changed();
     next_start_note();
     help_marker("Same as --battle-hints.");
+    if (ImGui::Checkbox("Start Test Program uses the OKE in progress", &g_settings.test_oke_in_progress))
+        changed();
+    next_start_note();
+    help_marker("On (default) = Software Setup's Start Test Program always puts the OKE you are editing on the "
+                "Friend team (in member 1's place); the enemy, map, time and other settings still come from "
+                "Battle > Test Program. Off = the game's own: only the OKEs registered there fight.");
 }
 
 void draw_fps(void)

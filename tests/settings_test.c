@@ -27,6 +27,7 @@ int main(void)
     CHECK(s.raster_threads == 0 && s.window_scale == 2 && !s.show_fps && !s.renderer[0]);
     CHECK(!s.disc[0] && !s.saves[0] && !s.elf[0]);
     CHECK(!s.unlock_all && !s.unlock_shop && !s.battle_hints); /* the Shop is the game's */
+    CHECK(s.test_oke_in_progress); /* the owner's choice: on by default */
 
     CHECK(s.aspect == ASPECT_PSP && s.texture_filter == TEXFILTER_GAME && !s.trilinear && s.dither);
     CHECK(s.anisotropy == 1 && s.gpu);
@@ -77,6 +78,7 @@ int main(void)
                        "unlock_all = true\n"
                        "unlock_shop = yes\n"
                        "battle_hints = yes\n"
+                       "test_oke_in_progress = no\n"
                        "[menu]\n"
                        "opacity = 60\n"
                        "size = 150\r\n"
@@ -91,7 +93,7 @@ int main(void)
     CHECK(!strcmp(s.renderer, "opengl") && s.raster_threads == 4 && s.window_scale == 3 && s.show_fps);
     CHECK(!strcmp(s.disc, "C:\\psp\\chexa"));
     CHECK(!strcmp(s.saves, "D:\\my #1 saves")); /* " #" is kept in a path */
-    CHECK(s.unlock_all && s.unlock_shop && s.battle_hints);
+    CHECK(s.unlock_all && s.unlock_shop && s.battle_hints && !s.test_oke_in_progress);
     CHECK(s.menu_opacity == 60 && s.menu_size == 150 && !s.menu_pause);
     CHECK(s.aspect == ASPECT_4_3 && s.texture_filter == TEXFILTER_LINEAR && s.trilinear && !s.dither);
     CHECK(s.anisotropy == 8); /* 12 rounds down to a power of two */
@@ -152,6 +154,7 @@ int main(void)
         memcpy(d.saves, t.saves, sizeof d.saves);
         memcpy(d.elf, t.elf, sizeof d.elf);
         d.unlock_all = t.unlock_all, d.unlock_shop = t.unlock_shop, d.battle_hints = t.battle_hints;
+        d.test_oke_in_progress = t.test_oke_in_progress;
         d.menu_opacity = t.menu_opacity, d.menu_size = t.menu_size, d.menu_pause = t.menu_pause;
         CHECK(!memcmp(&t, &d, sizeof t));
     }

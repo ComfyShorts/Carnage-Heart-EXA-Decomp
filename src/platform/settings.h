@@ -45,13 +45,15 @@
  *   unlock_all = no
  *   unlock_shop = no
  *   battle_hints = no
+ *   test_oke_in_progress = yes  # the one default that isn't the game's (owner's choice)
  *   [menu]
  *   opacity = 85
  *   size = 100
  *   pause = yes               # the game stops while the menu is open
  *
- * Every default keeps the game as it is. A command-line option wins over the file for
- * that run and is never written back. Pure functions here, so the test needs no SDL
+ * Every default keeps the game as it is, except test_oke_in_progress (the owner asked
+ * for it). A command-line option wins over the file for that run and is never written
+ * back. Pure functions here, so the test needs no SDL
  * window; settings_config_path and the global live in settings.c too. */
 #ifndef PLATFORM_SETTINGS_H
 #define PLATFORM_SETTINGS_H
@@ -114,6 +116,7 @@ typedef struct Settings {
     bool unlock_all;
     bool unlock_shop; /* every Shop item owned (Battle Mode); off = the game's Shop */
     bool battle_hints;
+    bool test_oke_in_progress; /* Start Test Program uses the OKE in progress; on by default */
     /* [menu]: the overlay itself */
     int menu_opacity; /* 30..100 percent */
     int menu_size;    /* 75..200 percent */

@@ -202,6 +202,7 @@ at the **next start**; the command-line option still turns one on for a single r
 | Unlock every chip and part | `--unlock-all` | [unlock-all.md](unlock-all.md) |
 | Unlock all Shop items (off by default: the game's own Shop) | `--unlock-shop` | [shop-unlocked.md](shop-unlocked.md) |
 | Button hints for a manual OKE in battle | `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
+| Start Test Program uses the OKE in progress (**on** by default; untick for the game's own) | none (`settings.ini` only) | [test-program-oke-in-progress.md](test-program-oke-in-progress.md) |
 
 ## settings.ini
 
@@ -250,6 +251,7 @@ elf =
 unlock_all = no
 unlock_shop = no # every Shop item owned in Battle Mode
 battle_hints = no
+test_oke_in_progress = yes # Software Setup's Start Test Program uses the OKE being edited
 
 [menu]
 opacity = 85 # percent, 30 to 100
