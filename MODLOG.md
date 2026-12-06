@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: chip editor popups, Yes/No dialog and selection look match PPSSPP
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-53mcmk` (commit pending, not merged)
+- **What changed:**
+  - The parameter value windows (lists, Assign Button's checklist, number dials) are
+    drawn and placed as the game does: `draw_list` / `draw_dial` / `value_window_place`
+    in `src/game/oke_param.c`, new `UiPopup` options (`frame_part`, `mark_color`,
+    `text_dx`) and `ui_popup_frame_part` in `src/game/ui.c`.
+  - The Yes/No question (`ui_ask_draw`) is the game's `CDialogWnd`: picture window sized
+    to the text, picture Yes / No buttons, no dark overlay. This changes every Yes/No
+    question in the port. Copy OKE Card's question shows the copy guide and help text.
+  - Select Area's Move / Copy / Delete / Save Macro menu is a left column of buttons
+    (`open_range_menu` in `src/game/oke_soft.c`); selected chips draw pale with a frame
+    round the selection instead of orange fills.
+  - "SELECT Zoom n%" shows only while zoomed out (doc page updated).
+  - New test `value_window` (`tests/value_window_test.c`).
+- **Why:** the owner's PPSSPP comparison batches 2 and 5 (Assign Button, Copy OKE Card,
+  selection, Scan for OKE popups, Specify Range popup place).
+- **Real or guess or not tested:**
+  - Real: window place `FUN_08a9578c` / `FUN_08896950`; `CListWnd` `FUN_0893e3b4`,
+    `CPopupMenu` `FUN_08a8c4bc`; `CNumListWnd` `FUN_089e10e0` / `FUN_089e2b14` /
+    `FUN_089e2dac`; `CDialogWnd` `FUN_088c0ba0` / `FUN_088c0ed0` / `FUN_088c1328`;
+    pale tiles `FUN_08a0c008` mode 1 from `FUN_08a2b9c0`.
+  - Guess: the minus sign's place in the digit picture; part 0x99's empty bottom rows.
+  - Not ported: the windows' slide-in and fade, the cursor's ease, the dialog's open
+    animation.
+  - Checked in the cloud: cloud screenshots against the owner's PPSSPP shots (popups,
+    dialog, selection, menu); ctest passes except the 3 known disc tests.
+  - Not tested on Windows.
+
 ## 2026-12-06: Hades textures no longer scrambled (GMO texture scale)
 
 - **Date:** 2026-12-06

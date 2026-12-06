@@ -189,6 +189,7 @@ static struct {
     bool picked[PGCHIP_PROGRAM_MAX][PGCHIP_MAIN_CAP * PGCHIP_MAIN_CAP];
     int pick_program;
     int range_cursor;
+    UiMenu range_menu; /* mode 0x11's CTopMenuWnd */
     bool range_from_pick;
     PgChipClip clip;
     bool moving;
@@ -570,6 +571,20 @@ static void build_menu(void)
     }
     if (keep < g.menu.count)
         g.menu.cursor = keep;
+}
+
+/* Mode 0x11's menu: a CTopMenuWnd like the editor's own (parts 8 / 9 at (0, the title
+ * band + 4), items 0x18 - 5 apart) holding Move, Copy, Delete and Save Macro
+ * (CSoftString 0x1C-0x1F), as PPSSPP shows it. */
+static void open_range_menu(bool from_pick)
+{
+    g.range_from_pick = from_pick;
+    g.range_cursor = 0;
+    ui_menu_init(&g.range_menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    for (int i = 0; i < 4; i++)
+        ui_menu_add(&g.range_menu, sstr(0x1C + i), i, -1, PART_BF_MENB2, PART_BF_MENL2);
+    ui_menu_open(&g.range_menu);
+    g.mode = M_RANGE_MENU;
 }
 
 /* ---- the title bands ---- */
@@ -1035,9 +1050,7 @@ static void update_pick(void)
         return;
     }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        g.range_from_pick = true;
-        g.range_cursor = 0;
-        g.mode = M_RANGE_MENU;
+        open_range_menu(true);
         sound_se(SE_DECIDE, 1.0f);
         return;
     }
@@ -1074,9 +1087,7 @@ static void update_range(void)
         return;
     }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        g.range_from_pick = false;
-        g.range_cursor = 0;
-        g.mode = M_RANGE_MENU;
+        open_range_menu(false);
         sound_se(SE_DECIDE, 1.0f);
         return;
     }
@@ -1262,13 +1273,8 @@ static void update_macros(void)
 /* The menu of mode 0x11: Move, Copy, Delete, Save Macro (CSoftString 0x1C-0x1F). */
 static void update_range_menu(void)
 {
-    int old = g.range_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
-        g.range_cursor = (g.range_cursor + 3) % 4;
-    else if (pad_repeat(PSP_CTRL_DOWN))
-        g.range_cursor = (g.range_cursor + 1) % 4;
-    if (g.range_cursor != old)
-        sound_se(SE_CURSOR, 1.0f);
+    ui_menu_input(&g.range_menu);
+    g.range_cursor = g.range_menu.cursor;
     if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.mode = g.range_from_pick ? M_PICK : M_RANGE;
@@ -1592,6 +1598,7 @@ int soft_update(float dt)
 {
     g.t += dt;
     ui_menu_update(&g.menu, dt);
+    ui_menu_update(&g.range_menu, dt);
     g.menu.active = g.mode == M_MENU;
     switch (g.mode) {
     case M_MENU: update_menu(); break;
@@ -2595,14 +2602,19 @@ static Sprite tile_rec(uint32_t a)
 /* FUN_08a0c008: the chip's tile (blue / green / red / yellow by kind, the Return
  * tile), the faded row when it's switched off (bit 7 clear). */
 static bool g_no_face; /* soft_draw_chip_px(.., false): the tile alone */
+/* FUN_08a0c008's mode 1: the tile from the second set (sd_chip0's pale tiles), the
+ * face as usual. CPgChipWnd's draw (FUN_08a2b9c0) uses it for the cells being
+ * selected, as PPSSPP shows them (grey-white chips). */
+static bool g_tile_pale;
 static void draw_tile(const PgChipCommand *c, float x, float y)
 {
     int t = pgchip_type(c);
     if (!pgchip_valid_type(t))
         return;
     int faded = !(c->b[0] & 0x80) && t != PGCHIP_RETURN;
-    Sprite s = t == PGCHIP_RETURN ? tile_rec(T_TILE_RETURN + 6u * (uint32_t)faded)
-                                  : tile_rec(T_TILE_KIND + 0x18u * (uint32_t)faded + 6u * (uint32_t)pgchip_kind(t));
+    int set = faded || g_tile_pale;
+    Sprite s = t == PGCHIP_RETURN ? tile_rec(T_TILE_RETURN + 6u * (uint32_t)set)
+                                  : tile_rec(T_TILE_KIND + 0x18u * (uint32_t)set + 6u * (uint32_t)pgchip_kind(t));
     draw_sprite(soft_pic(PIC_CHIP), s, x, y, 0xFFFFFFFF);
     if (t == PGCHIP_RETURN || g_no_face)
         return;
@@ -2693,6 +2705,36 @@ static void draw_frame(int ox, int oy, int w, int h)
     }
 }
 
+/* The cells being selected in `program`: a range (Select Area, mode 4 and its menu)
+ * as x0..x1, y0..y1; false when none. */
+static bool range_in(int program, int *x0, int *y0, int *x1, int *y1)
+{
+    int ax, ay, bx, by;
+    if (!(g.mode == M_RANGE || (g.mode == M_RANGE_MENU && !g.range_from_pick)) ||
+        area_at(g.ax, g.ay, &ax, &ay) != program)
+        return false;
+    area_at(g.cx, g.cy, &bx, &by);
+    *x0 = ax < bx ? ax : bx;
+    *x1 = ax < bx ? bx : ax;
+    *y0 = ay < by ? ay : by;
+    *y1 = ay < by ? by : ay;
+    return true;
+}
+
+/* Picked one by one (mode 0x10 and its menu) */
+static bool picking(int program)
+{
+    return (g.mode == M_PICK || (g.mode == M_RANGE_MENU && g.range_from_pick)) && program == g.pick_program;
+}
+
+static bool cell_selected(int program, int x, int y)
+{
+    int x0, y0, x1, y1;
+    if (range_in(program, &x0, &y0, &x1, &y1))
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    return picking(program) && g.picked[program][y * area_w(program) + x];
+}
+
 static void draw_area(int program)
 {
     PgChipArea a = pgchip_area(&g.sw, program);
@@ -2709,8 +2751,11 @@ static void draw_area(int program)
             int px, py;
             cell_px(program, x, y, &px, &py);
             const PgChipCommand *c = pgchip_at(&a, x, y);
-            if (pgchip_valid_type(pgchip_type(c)))
+            if (pgchip_valid_type(pgchip_type(c))) {
+                g_tile_pale = cell_selected(program, x, y);
                 draw_tile(c, px, py);
+                g_tile_pale = false;
+            }
         }
     /* the arrows over the chips */
     for (int y = 0; y < a.width; y++)
@@ -2732,21 +2777,28 @@ static void draw_area(int program)
     if (start)
         picture_draw_ex(start, sx(px), sy(py - 0x20), 0, sl(0x40), sl(0x20), 0, 0, picture_width(start),
                         picture_height(start), BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    /* the selections */
-    if (g.mode == M_PICK && program == g.pick_program)
+    /* The selection's outline (CPgChipWnd::CRectCursor): the cursor's frame round the
+     * range, or round the picked chips' bounds, as PPSSPP shows it */
+    int x0, y0, x1, y1;
+    bool any = range_in(program, &x0, &y0, &x1, &y1);
+    if (!any && picking(program)) {
+        x0 = y0 = a.width;
+        x1 = y1 = -1;
         for (int i = 0; i < a.width * a.width; i++)
             if (g.picked[program][i]) {
-                cell_px(program, i % a.width, i / a.width, &px, &py);
-                ui_fill(sx(px), sy(py), sl(CELL), sl(CELL), 0x6000C0FF);
+                int cx = i % a.width, cy = i / a.width;
+                x0 = cx < x0 ? cx : x0;
+                x1 = cx > x1 ? cx : x1;
+                y0 = cy < y0 ? cy : y0;
+                y1 = cy > y1 ? cy : y1;
+                any = true;
             }
-    int ax, ay;
-    if ((g.mode == M_RANGE || (g.mode == M_RANGE_MENU && !g.range_from_pick)) && area_at(g.ax, g.ay, &ax, &ay) == program) {
-        int bx, by;
-        area_at(g.cx, g.cy, &bx, &by);
-        int x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+    }
+    if (any) {
         int qx, qy;
         cell_px(program, x0, y0, &qx, &qy);
-        ui_fill(sx(qx - 4), sy(qy - 4), sl(PITCH * (x1 - x0) + CELL + 8), sl(PITCH * (y1 - y0) + CELL + 8), 0x5000C0FF);
+        ui_frame(ui_part(PART_BF_CUR0), sx(qx) - 3, sy(qy) - 3, sl(PITCH * (x1 - x0) + CELL) + 6,
+                 sl(PITCH * (y1 - y0) + CELL) + 6, 6, 1.0f);
     }
 }
 
@@ -2937,11 +2989,7 @@ static void draw_list(void)
 
 static void draw_range_menu(void)
 {
-    const int x = 150, y = 70;
-    ui_frame(ui_part(PART_BF_SWND2), x, y, 120, 4 * 14 + 12, 8, 1.0f);
-    for (int i = 0; i < 4; i++)
-        ui_text(sstr(0x1C + i), style(12, i == 3 ? 0xFF909090 : 0xFF303030), x + 14, y + 6 + i * 14, 1.0f);
-    draw_cursor_box(x + 8, y + 5 + g.range_cursor * 14, 104, 14);
+    ui_menu_draw(&g.range_menu);
 }
 
 static void draw_cards(void)
@@ -3051,7 +3099,8 @@ static void draw_key_guide(void)
     static bool tried;
     int id = key_guide_string();
     const char *text = id >= 0 ? sstr(id) : NULL;
-    bool zoom = zoom_mode();
+    /* the port's zoom label only while zoomed out: at 100 % the screen is the game's */
+    bool zoom = zoom_mode() && g_zoom != 0;
     if ((!text || !*text) && !zoom)
         return;
     if (!tried) {

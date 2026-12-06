@@ -147,7 +147,14 @@ void ui_frame(Picture *p, int x, int y, int w, int h, int b, float alpha)
 
 /* CWnd's frame with its own borders (FUN_08ae2b28 / FUN_08ae4e78): left, top,
  * right and bottom kept from the picture's edges, the middle stretched. */
+static void frame4_color(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b, uint32_t color);
+
 void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b)
+{
+    frame4_color(p, x, y, w, h, l, t, r, b, 0xFFFFFFFF);
+}
+
+static void frame4_color(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b, uint32_t color)
 {
     if (!p)
         return;
@@ -160,7 +167,7 @@ void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int 
         for (int i = 0; i < 3; i++)
             if (ws[i] > 0 && hs[j] > 0)
                 picture_draw_ex(p, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
-                                0xFFFFFFFF, 0, 0, 0, 0);
+                                color, 0, 0, 0, 0);
 }
 
 typedef struct ColorVertex {
@@ -483,40 +490,68 @@ int ui_ask_update(UiAsk *a, float dt)
     return -1;
 }
 
+/* CDialogWnd (Create FUN_088c0ba0, size FUN_088c0ed0, draw FUN_088c1328): the
+ * pictures of CDialogWndPicture (FUN_088c23fc...): the window bf_dlg_w, Yes off / on
+ * bf_dlgb0 / bf_dlgl0, No off / on bf_dlgb1 / bf_dlgl1, OK off / on bf_dlak1 /
+ * bf_dlak0; the buttons' words are in the pictures. The question is style (0, 8,
+ * 16 x 16, spacing 1, 0) in the game's colour 8. The window is the window picture's
+ * size, or the question's width + 0x20 and its height + 16 + 0x18 where those are
+ * larger, centred on the screen, drawn in nine pieces with corners 0xF x 0x1C
+ * (FUN_08ae4308). The question is centred across the screen and down the window
+ * less its bottom 0x1C; the buttons stand in that bottom band, centred on
+ * (0x20 - their height) / 2 - 0x1C up from the bottom: Yes about a third across
+ * (x + w / 3 - its width / 2 + 2), No two thirds, OK in the middle. The chosen one
+ * is its "on" picture breathing with the cursor's pulse, the other its "off" one.
+ * The window slides in from 0x1E to the right while fading (FUN_088c11f8): only the
+ * fade is ported. The `yes` / `no` texts aren't drawn (the pictures carry them). */
+static Picture *dialog_picture(int i)
+{
+    static const char *names[7] = {"bf_dlg_w", "bf_dlgb0", "bf_dlgl0", "bf_dlgb1", "bf_dlgl1", "bf_dlak1", "bf_dlak0"};
+    static Picture *pic[7];
+    static bool tried[7];
+    if (!tried[i]) {
+        char path[48];
+        tried[i] = true;
+        snprintf(path, sizeof path, "parts/bf/%s.gim", names[i]);
+        pic[i] = picture_load(path);
+    }
+    return pic[i];
+}
+
+void ui_dialog_size(int pic_w, int pic_h, int text_w, int text_h, int line_h, int *w, int *h)
+{
+    *w = pic_w <= text_w ? text_w + 0x20 : pic_w;
+    *h = pic_h <= text_h + line_h + 0x18 ? text_h + line_h + 0x18 : pic_h;
+}
+
 void ui_ask_draw(const UiAsk *a)
 {
     if (!a->open)
         return;
     float alpha = tween_value(&a->fade);
-    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0);
-    /* a longer question (several lines) grows the box; one line keeps 240 x 84 */
-    int lines = 1;
-    for (const char *q = a->question; q && *q; q++)
-        lines += *q == '\n';
-    int tw = ui_text_width(a->question, &st);
-    int w = tw + 32 > 240 ? tw + 32 : 240, h = 84 + (lines - 1) * 14;
-    if (w > 470)
-        w = 470;
-    int x = (480 - w) / 2, y = (272 - h) / 2 - 14 < 80 ? (272 - h) / 2 - 14 : 80;
-    if (y < 4)
-        y = 4;
-    ui_fill(0, 0, 480, 272, (uint32_t)(alpha * 0x60) << 24);
-    ui_frame(ui_part(PART_SD_WIND0), x, y, w, h, 8, alpha);
-    ui_text(a->question, &st, x + (w - tw) / 2, y + 14, alpha);
-    Picture *button = ui_part(PART_BF_MENB4), *cursor = ui_part(PART_BF_MENL4);
-    int bw = button ? picture_width(button) : 96;
-    const char *label[2] = {a->yes, a->no};
-    for (int i = 0; i < (a->no ? 2 : 1); i++) {
-        int bx = a->no ? x + w / 2 - bw / 2 - 52 + i * 104 : x + w / 2 - bw / 2, by = y + h - 38;
-        bool sel = i == a->cursor;
-        Picture *p = sel && cursor ? cursor : button;
-        if (p)
-            picture_draw_ex(p, bx + 26, by, 0, bw - 52, picture_height(p), 0, 0, picture_width(p), picture_height(p),
-                            BLEND_ALPHA, alpha_white(alpha), 0, 0, 0, 0);
-        TextStyle bs = st;
-        bs.color = sel ? 0xFFFFFFFF : 0xFF303030;
-        int lw = ui_text_width(label[i], &bs);
-        ui_text(label[i], &bs, bx + bw / 2 - lw / 2, by + 5, alpha);
+    Picture *win = dialog_picture(0);
+    TextStyle st = text_style(0, 8, 16, 16, 1, 0, ui_game_color(8, 0xFF), 0);
+    int tw = 0, th = 0;
+    text_measure(a->question, &st, &tw, &th);
+    int w, h;
+    ui_dialog_size(win ? picture_width(win) : 0, win ? picture_height(win) : 0, tw, th, st.height, &w, &h);
+    int x = (0x1E0 - w) / 2, y = (0x110 - h) / 2;
+    if (win)
+        frame4_color(win, x, y, w, h, 0xF, 0x1C, 0xF, 0x1C, alpha_white(alpha));
+    ui_text(a->question, &st, (0x1E0 - tw) / 2, y + (h - th - 0x1C) / 2, alpha);
+    float pulse = ui_pulse(a->pulse_t);
+    if (a->no) {
+        Picture *yes = dialog_picture(a->cursor == 0 ? 2 : 1), *no = dialog_picture(a->cursor == 0 ? 3 : 4);
+        if (yes && no) {
+            int by = y + h + (0x20 - picture_height(yes)) / 2 - 0x1C;
+            ui_pic(yes, x + w / 3 - picture_width(yes) / 2 + 2, by, alpha * (a->cursor == 0 ? pulse : 1.0f), false);
+            ui_pic(no, x + w / 3 * 2 - picture_width(no) / 2 + 2, by, alpha * (a->cursor == 0 ? 1.0f : pulse), false);
+        }
+    } else {
+        Picture *ok = dialog_picture(6);
+        if (ok)
+            ui_pic(ok, (0x1E0 - picture_width(ok)) / 2 + 2, y + h + (0x20 - picture_height(ok)) / 2 - 0x1C,
+                   alpha * pulse, false);
     }
 }
 
@@ -636,7 +671,12 @@ int ui_popup_update(UiPopup *p)
 
 void ui_popup_frame(int x, int y, int w, int h)
 {
-    Picture *frame = ui_part(0x9B);
+    ui_popup_frame_part(0x9B, x, y, w, h);
+}
+
+void ui_popup_frame_part(int part, int x, int y, int w, int h)
+{
+    Picture *frame = ui_part(part);
     if (frame) { /* left 12, top 4, right 6, bottom 6 kept, the middle stretched */
         int pw = picture_width(frame), ph = picture_height(frame);
         int l = 12, t = 4, r = 6, b = 6;
@@ -656,7 +696,14 @@ void ui_popup_draw(const UiPopup *p)
 {
     int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
     int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
-    ui_popup_frame(p->x, p->y, p->w, h);
+    ui_popup_frame_part(p->frame_part ? p->frame_part : 0x9B, p->x, p->y, p->w, h);
+    uint32_t mark = p->mark_color ? p->mark_color : 0xFF98A88A;
+    /* The cursor over a marked row: measured as 0x3F3F3F at 0.36 over 0xFF98A88A */
+    uint32_t mark_on = 0xFF000000u;
+    for (int sh = 0; sh < 24; sh += 8) {
+        int c = (int)(mark >> sh & 0xFF);
+        mark_on |= (uint32_t)(c + (0x3F - c) * 36 / 100) << sh;
+    }
     /* The row under the cursor: the text white (see below), as the owner's PPSSPP
      * shot shows it (the list cursor's own drawing isn't traced yet); the others in
      * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
@@ -668,9 +715,9 @@ void ui_popup_draw(const UiPopup *p)
          * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
          * PPSSPP shots (the list's own drawing isn't traced). */
         if (p->mark[i] || on)
-            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? 0xFF78826F : 0xFF3F3F3F) : 0xFF98A88A);
+            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
-        ui_text(p->item[i], &st, rx + 7, ry + 1, 1.0f);
+        ui_text(p->item[i], &st, rx + (p->text_dx ? p->text_dx : 7), ry + 1, 1.0f);
     }
     if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
         ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);

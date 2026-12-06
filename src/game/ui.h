@@ -198,6 +198,13 @@ typedef struct UiPopup {
     /* CSelectListWnd's per-row state (FUN_08a6ede4 / FUN_08a6e3a0): the marked rows of
      * a multi-choice list are drawn with the popup's colour behind them. */
     bool mark[UI_POPUP_MAX];
+    /* 0 for the defaults: the frame part (0x9B), the marked rows' colour (0xFF98A88A,
+     * CPopupMenu's Create argument) and the text's x in its row (7). The Edit Chips
+     * value lists use part 0x99, Assign Button marks in 0xFFC79F83 (FUN_08a8c4bc), and
+     * CListWnd (FUN_0893e3b4) puts its text 5 nearer the row's left (text_dx 5). */
+    int frame_part;
+    uint32_t mark_color;
+    int text_dx;
 } UiPopup;
 
 void ui_popup_init(UiPopup *p, int x, int y, int w);
@@ -208,6 +215,8 @@ int ui_popup_update(UiPopup *p);
 void ui_popup_draw(const UiPopup *p);
 /* The popup window (part 0x9B, nine pieces) at any size, for other small windows. */
 void ui_popup_frame(int x, int y, int w, int h);
+/* The same nine pieces from another part (borders 12, 4, 6, 6). */
+void ui_popup_frame_part(int part, int x, int y, int w, int h);
 /* The rows drawn at once (all of them without max_h). */
 int ui_popup_rows(const UiPopup *p);
 
@@ -226,5 +235,8 @@ void ui_ask_open(UiAsk *a, const char *question, const char *yes, const char *no
 /* Returns 1 for yes, 0 for no (circle on No or cross), -1 while undecided. */
 int ui_ask_update(UiAsk *a, float dt);
 void ui_ask_draw(const UiAsk *a);
+/* CDialogWnd's size (FUN_088c0ed0): the window picture's, or the question's width +
+ * 0x20 and its height + one line + 0x18 where the picture is no larger. */
+void ui_dialog_size(int pic_w, int pic_h, int text_w, int text_h, int line_h, int *w, int *h);
 
 #endif
