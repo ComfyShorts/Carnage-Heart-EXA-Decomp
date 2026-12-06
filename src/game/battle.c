@@ -1,6 +1,7 @@
 /* See battle.h and docs/battle.md. */
 #include "battle.h"
 #include "battle_sim.h"
+#include "missile_smoke.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
 #include "battle_result.h"
@@ -278,8 +279,16 @@ static void battle_sound(void *user, int se, float x, float y);
 
 static void build_hints(const Oke *o);
 static void radar_reset(void);
+static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
+/* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
+static struct {
+    int watched, target; /* marker +0x18 and +0x28: what Update saw last */
+    float t, dur;        /* the fly-in's clock (+0x3c) and length (+0x38) */
+    bool on;             /* +0x40 */
+} g_lock = {-1, -1, 0, 0, false};
+
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 
@@ -352,6 +361,9 @@ static bool start_battle(void)
     chip_trail_attach();
     console_reset();
     g_weapon_clock = 0.0f;
+    g_lock.watched = g_lock.target = -1;
+    g_lock.on = false;
+    smoke_reset();
     battle_pause_reset(set->kind);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
@@ -629,14 +641,254 @@ typedef struct ShotVertex {
     float x, y, z;
 } ShotVertex;
 
+/* CBulletModelManager (Setup FUN_0889a1f4): the 61 bullet models, effect/ef_*.gmo
+ * named by the pointer table at 0x08c7a498, loaded once. Each bullet row (0x28 bytes
+ * at 0x08bca59c, the bullet's +0x184 row) names its head model (+0) and a second
+ * model (+4, the rocket flame ef_rf_s, or ef_pl01 / ef_mfire), 0x3d none, and the
+ * second model's scale (+8, float). +0x24 is a roll speed (radians a second, 12.6 for
+ * the hand grenades and napalm). The models point down -z: the nose at z = 0. */
+#define BULLET_MODELS 0x3d
+#define BULLET_MODEL_NAMES 0x00476498u /* 0x08c7a498 */
+#define BULLET_MODEL_ROWS 0x003C659Cu  /* 0x08bca59c */
+#define BULLET_ROWS 72
+
+static Gmo *g_bullet_gmo[BULLET_MODELS];
+static bool g_bullet_tried[BULLET_MODELS];
+
+static Gmo *bullet_model(int m)
+{
+    if (m < 0 || m >= BULLET_MODELS)
+        return NULL;
+    if (!g_bullet_tried[m]) {
+        g_bullet_tried[m] = true;
+        uint32_t p = gamedata_word(BULLET_MODEL_NAMES + 4u * (uint32_t)m, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u; /* relocated pointers are offsets from the load address */
+        const char *name = p ? gamedata_string(p) : NULL;
+        if (name && name[0])
+            g_bullet_gmo[m] = gmo_load(name);
+        if (!g_bullet_gmo[m])
+            SDL_Log("[battle] bullet model %d (%s) not loaded", m, name ? name : "?");
+    }
+    return g_bullet_gmo[m];
+}
+
+/* FUN_0881026c, CBattleBulletManager's draw: each bullet's two models with lighting
+ * off, at the bullet's place, turned to its flight (the bullet's matrix +0x70) and
+ * scaled (head 1, the second model by its row's +8). Returns false for a shot with
+ * no model, which draw_shots3d then shows as a line. */
+static bool draw_bullet3d(const Shot *s)
+{
+    if (s->bullet < 0 || s->bullet >= BULLET_ROWS)
+        return false;
+    uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+    int head = (int)gamedata_word(row, BULLET_MODELS), tail = (int)gamedata_word(row + 4, BULLET_MODELS);
+    Gmo *mh = bullet_model(head), *mt = bullet_model(tail);
+    if (!mh && !mt)
+        return false;
+    float p[3];
+    world_pos(s->x, s->y, p);
+    p[1] += s->z;
+    /* the flight direction (field x, height, y = world x, y, z) */
+    float z[3] = {s->vx, s->vz, s->vy};
+    float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    if (zl < 1e-4f)
+        return true;
+    for (int i = 0; i < 3; i++)
+        z[i] /= zl;
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(z[1]) > 0.99f) {
+        up[1] = 0.0f;
+        up[2] = 1.0f;
+    }
+    float x[3] = {up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]};
+    float xl = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    for (int i = 0; i < 3; i++)
+        x[i] /= xl;
+    float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+    float roll = ed_float(row + 0x24, 0.0f) * s->age;
+    if (roll != 0.0f) { /* turn x and y about the flight */
+        float c = cosf(roll), sn = sinf(roll), nx[3], ny[3];
+        for (int i = 0; i < 3; i++) {
+            nx[i] = x[i] * c + y[i] * sn;
+            ny[i] = y[i] * c - x[i] * sn;
+        }
+        memcpy(x, nx, sizeof x);
+        memcpy(y, ny, sizeof y);
+    }
+    for (int k = 0; k < 2; k++) {
+        Gmo *g = k ? mt : mh;
+        if (!g)
+            continue;
+        float sc = k ? ed_float(row + 8, 1.0f) : 1.0f;
+        ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
+                             z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&m);
+        gmo_draw(g);
+    }
+    return true;
+}
+
+/* CMissileSmokeMgr (0x100 smokes; update FUN_08961e9c / FUN_08961954, draw
+ * FUN_08961f18 / FUN_08961ac4). A bullet whose row has a smoke width (+0x1c > 0, the
+ * missiles and rockets) starts one at launch (FUN_08811940 -> FUN_08962040): width
+ * W = +0x1c, life 0.5 s (0.2 s when W < 0.6). Each bullet update (FUN_08810024 ->
+ * FUN_08961860) puts the newest point at the bullet's place moved by +0x20 along its
+ * flight (behind it), with half the bullet's velocity, and every third update keeps
+ * it and starts a new one (10 points at most, a ring). Each update every point but
+ * the newest ages, slows to 0.9 of its speed and drifts; points past the life drop
+ * off the tail, and the smoke ends when one point is left. Drawn lit by ambient only:
+ * between each two points the model 0x3c (ef_msm00, 5 long down -z) placed at the
+ * newer point, its z along the gap times 0.22 x the gap (x a fade over the last 0.1
+ * s), x and y times (1 + age / life) x W; ambient white with alpha 1 - age / life, skipped
+ * under 24 (0x08c82628). The game's smoke model is set in the constructor
+ * (LAB_08961740: +0x168 = 0x3c, a point every +0x17c = 3 updates). */
+#define SMOKE_MAX 64
+#define SMOKE_MODEL 0x3c
+#define SMOKE_ALPHA_MIN 0x0047E628u /* 0x08c82628 */
+
+typedef MissileSmoke Smoke;
+
+static Smoke g_smoke[SMOKE_MAX];
+static float g_smoke_shot_age[MAX_SHOTS]; /* each shot slot's age last update: a new shot restarts */
+static bool g_smoke_shot_has[MAX_SHOTS];
+
+static void smoke_reset(void)
+{
+    memset(g_smoke, 0, sizeof g_smoke);
+    memset(g_smoke_shot_has, 0, sizeof g_smoke_shot_has);
+}
+
+/* The bullet's smoke point (world) and half its velocity (world units a second). */
+static bool smoke_point(const Shot *s, float ofs, float p[3], float v[3])
+{
+    float d[3] = {s->vx, s->vz, s->vy};
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1e-4f)
+        return false;
+    world_pos(s->x, s->y, p);
+    p[1] += s->z;
+    for (int i = 0; i < 3; i++) {
+        p[i] += d[i] / l * ofs;
+        v[i] = d[i] * 0.5f;
+    }
+    return true;
+}
+
+static void smoke_update(float dt)
+{
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const Shot *s = &g_b.shots[i];
+        bool fresh = s->live && (!g_smoke_shot_has[i] || s->age < g_smoke_shot_age[i]);
+        if (!s->live || fresh)
+            for (int k = 0; k < SMOKE_MAX; k++) /* the old bullet ended: its smoke goes on alone */
+                if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
+                    g_smoke[k].attached = false;
+        g_smoke_shot_has[i] = s->live;
+        g_smoke_shot_age[i] = s->age;
+        if (!s->live || s->mine >= 0 || s->melee || s->bullet < 0 || s->bullet >= BULLET_ROWS)
+            continue;
+        uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+        float width = ed_float(row + 0x1c, 0.0f), ofs = ed_float(row + 0x20, 0.0f), p[3], v[3];
+        if (!(width > 0.0f) || !smoke_point(s, ofs, p, v))
+            continue;
+        Smoke *m = NULL;
+        if (!fresh)
+            for (int k = 0; k < SMOKE_MAX && !m; k++)
+                if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
+                    m = &g_smoke[k];
+        if (!m) {
+            if (!fresh)
+                continue; /* no room when it started */
+            for (int k = 0; k < SMOKE_MAX && !m; k++)
+                if (!g_smoke[k].live)
+                    m = &g_smoke[k];
+            if (!m)
+                continue;
+            missile_smoke_start(m, i, width, p, v); /* FUN_08961768 */
+            continue;
+        }
+        missile_smoke_add(m, p, v);
+    }
+    for (int k = 0; k < SMOKE_MAX; k++) /* FUN_08961954 for each smoke */
+        missile_smoke_age(&g_smoke[k], dt);
+}
+
+static void draw_smoke3d(void)
+{
+    Gmo *g = bullet_model(SMOKE_MODEL);
+    if (!g)
+        return;
+    int min_alpha = (int)gamedata_word(SMOKE_ALPHA_MIN, 24);
+    /* FUN_08961f18: lighting on with the four lights off, so the colour is the global
+     * ambient (white, the smoke's alpha) times the material's ambient; the material's
+     * diffuse is black, so unlit it would add nothing. */
+    sceGuEnable(GU_LIGHTING);
+    for (int l = 0; l < 4; l++)
+        sceGuDisable(GU_LIGHT0 + l);
+    for (int k = 0; k < SMOKE_MAX; k++) {
+        const Smoke *m = &g_smoke[k];
+        if (!m->live)
+            continue;
+        int j = m->start;
+        for (int n = 0; n < m->count - 1; n++, j = (j + 1) % SMOKE_POINTS) {
+            int nx = (j + 1) % SMOKE_POINTS;
+            float t = m->age[j] / m->life, left = m->life - m->age[j];
+            float fade = left < 0.1f ? left / 0.1f : 1.0f;
+            float a = SDL_clamp(1.0f - t, 0.0f, 1.0f);
+            if ((int)(a * 255.0f) < min_alpha)
+                continue;
+            /* FUN_08961528: z along the gap, x = up x z, y = z x x */
+            float z[3] = {m->pos[nx][0] - m->pos[j][0], m->pos[nx][1] - m->pos[j][1], m->pos[nx][2] - m->pos[j][2]};
+            float l = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+            if (l <= 0.01f)
+                continue;
+            for (int r = 0; r < 3; r++)
+                z[r] /= l;
+            float x[3] = {z[2], 0.0f, -z[0]}; /* (0,1,0) x z */
+            float xl = sqrtf(x[0] * x[0] + x[2] * x[2]);
+            if (xl < 0.0001f) { /* straight up or down: -((1,0,0) x z) */
+                x[0] = 0.0f;
+                x[1] = z[2];
+                x[2] = -z[1];
+                xl = sqrtf(x[1] * x[1] + x[2] * x[2]);
+            }
+            for (int r = 0; r < 3; r++)
+                x[r] /= xl;
+            float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+            float w = (t + 1.0f) * m->width, zl = fade * l * 0.22f;
+            ScePspFMatrix4 mm = {{x[0] * w, x[1] * w, x[2] * w, 0, y[0] * w, y[1] * w, y[2] * w, 0, z[0] * zl,
+                                  z[1] * zl, z[2] * zl, 0, m->pos[nx][0], m->pos[nx][1], m->pos[nx][2], 1}};
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadMatrix(&mm);
+            sceGuAmbient((uint32_t)(a * 255.0f) << 24 | 0xFFFFFFu);
+            gmo_draw(g);
+        }
+    }
+    sceGuAmbient(0xFFFFFFFFu);
+    sceGuDisable(GU_LIGHTING);
+}
+
 static void draw_shots3d(void)
 {
+    sceGuDisable(GU_LIGHTING);
+    for (int i = 0; i < MAX_SHOTS; i++)
+        if (g_b.shots[i].live && g_b.shots[i].mine < 0 && !g_b.shots[i].melee)
+            draw_bullet3d(&g_b.shots[i]);
+    picture_set_blend(BLEND_ALPHA);
     ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * MAX_SHOTS * 2);
     int n = 0;
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot *s = &g_b.shots[i];
         if (!s->live)
             continue;
+        if (s->mine < 0 && !s->melee && s->bullet >= 0 && s->bullet < BULLET_ROWS) {
+            uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+            if (bullet_model((int)gamedata_word(row, BULLET_MODELS)) ||
+                bullet_model((int)gamedata_word(row + 4, BULLET_MODELS)))
+                continue; /* drawn as its model above */
+        }
         float a[3], b[3];
         world_pos(s->x, s->y, a);
         /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
@@ -820,6 +1072,8 @@ static void draw_scene3d(void)
         draw_oke3d(i);
     oke_lights_off();
     draw_shots3d();
+    draw_smoke3d();
+    picture_set_blend(BLEND_ALPHA);
     draw_fx3d();
     sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_MODEL);
@@ -2506,6 +2760,170 @@ static void draw_chip_area(const Oke *me, int window)
         fill_rect(sq[i].x, sq[i].y, size, size, sq[i].flag ? 0xFF8080FFu : 0xFFFFFFFFu);
 }
 
+/* ---- The lock-on reticle (CIndicatorMarker, FUN_089056a0 -> FUN_089063f0 and
+ * FUN_08904f90) ----
+ * For the watched OKE's lock target (+0x9f74), when its marker point and the point
+ * 1.5 under it are both on screen: four corner brackets round the screen box of the
+ * target's 3D box (CBattleOke +0xb164, eight corners projected, the 2D box round
+ * them). Each corner is two bars (sprites, colour 0x40e4a2ff, added to the screen:
+ * src alpha + dst) and two red lines (0xff514ee9) from the tables at 0x08bf2d3e
+ * (bars: x, y, w, h) and 0x08bf2d7e (lines: x, y, dx, dy), moved out by the fly-in
+ * value times the corner's sign (0x08bf2dbe / 0x08bf2dc6). A corner shows only while
+ * its point is within 1.5 of the screen in NDC.
+ * When the lock target changes (the same OKE watched), the fly-in runs from 136 to 0
+ * over 0.2 s (0x08bf2ab0), easing (FUN_08904b20 / the CTimeValue in the marker:
+ * (e^-4 + 1 - e^(-4 t / 0.2)) x (0 - 136) + 136). While it runs no text shows.
+ * After it: from the bottom-right corner a line strip in the team colour (indicator
+ * colour 0x12 for an even team, 0x11 for an odd one) goes 8 right and 9 down, then
+ * 34 right; over it "%dM", the 2D distance rounded (FUN_0881ee54), in font style 1,
+ * and under it style 2 "BODY", or "W%d" for the sight's part +0x9f80 (Change Sight
+ * Location), both white (colour 5), at x + 10. */
+#define LOCK_BARS 0x003EED3Eu  /* 0x08bf2d3e */
+#define LOCK_LINES 0x003EED7Eu /* 0x08bf2d7e */
+#define LOCK_DX 0x003EEDBEu    /* 0x08bf2dbe */
+#define LOCK_DY 0x003EEDC6u    /* 0x08bf2dc6 */
+#define LOCK_TIME 0x003EEAB0u  /* 0x08bf2ab0 */
+#define LOCK_FLY 136.0f
+
+/* CIndicatorMarker::Update (FUN_08904b20), each battle update. */
+static void lock_update(float dt)
+{
+    if (g_lock.on && g_lock.t < g_lock.dur)
+        g_lock.t += dt;
+    const Oke *me = &g_b.oke[g.watch];
+    if (me->hp <= 0) {
+        g_lock.target = -1;
+        g_lock.watched = -1;
+        return;
+    }
+    int target = me->locked ? me->target : -1;
+    if (g_lock.watched == g.watch && target != g_lock.target) {
+        float dur = ed_float(LOCK_TIME, 0.2f);
+        if (dur > 0.0f) {
+            g_lock.t = 0.0f;
+            g_lock.dur = dur;
+            g_lock.on = true;
+        }
+    }
+    g_lock.target = target;
+    g_lock.watched = g.watch;
+}
+
+/* Field point (x, height over the OKE's ground, y) -> NDC; false when it's not
+ * 2 in front of the eye (FUN_08905550). */
+static bool lock_ndc(float fx, float h, float fy, float ground, float *nx, float *ny)
+{
+    float p[3], sx, sy;
+    world_pos(fx, fy, p);
+    p[1] = ground + h;
+    const float *e = g_scene.cam_eye, *a = g_scene.cam_at;
+    float f[3] = {a[0] - e[0], a[1] - e[1], a[2] - e[2]};
+    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl < 1e-6f || ((p[0] - e[0]) * f[0] + (p[1] - e[1]) * f[1] + (p[2] - e[2]) * f[2]) / fl < 2.0f)
+        return false;
+    if (!project(p, &sx, &sy))
+        return false;
+    *nx = sx / 240.0f - 1.0f;
+    *ny = 1.0f - sy / 136.0f;
+    return true;
+}
+
+static void draw_lock_on(const Oke *me)
+{
+    if (me->hp <= 0 || !me->locked || me->target < 0 || me->target >= g_b.count)
+        return;
+    const Oke *t = &g_b.oke[me->target];
+    if (t->hp <= 0)
+        return;
+    /* the marker's point (its +1.5 under) must be on screen */
+    float anchor[3], sx, sy;
+    world_pos(t->x, t->y, anchor);
+    float ground = anchor[1];
+    anchor[1] += t->motion.h + g_scene.top[t->index];
+    if (!project(anchor, &sx, &sy) || fabsf(sx / 240.0f - 1.0f) > 1.5f || fabsf(1.0f - sy / 136.0f) > 1.5f)
+        return;
+    float fly = 0.0f;
+    if (g_lock.on && g_lock.t < g_lock.dur)
+        fly = ((expf(-4.0f) + 1.0f) - expf(-4.0f * g_lock.t / g_lock.dur)) * (0.0f - LOCK_FLY) + LOCK_FLY;
+
+    /* the screen box round the 3D box's eight corners */
+    float lo[3], hi[3];
+    oke_bounds(t, lo, hi);
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (int k = 0; k < 8; k++) {
+        float nx, ny;
+        if (!lock_ndc((k & 1) ? hi[0] : lo[0], (k & 2) ? hi[1] : lo[1], (k & 4) ? hi[2] : lo[2], ground, &nx, &ny))
+            return; /* the game projects them regardless; behind the eye the box means nothing */
+        if (k == 0 || nx < x0) x0 = nx;
+        if (k == 0 || nx > x1) x1 = nx;
+        if (k == 0 || ny < y0) y0 = ny;
+        if (k == 0 || ny > y1) y1 = ny;
+    }
+    const float corner[4][2] = {{x0, y1}, {x1, y1}, {x0, y0}, {x1, y0}}; /* TL, TR, BL, BR */
+    ColorVertex *bars = sceGuGetMemory(16 * (int)sizeof *bars);
+    FColorVertex *lines = sceGuGetMemory(16 * (int)sizeof *lines);
+    if (!bars || !lines)
+        return;
+    int nb = 0, nl = 0;
+    float lx = (x1 + 1.0f) * 0.5f * 480.0f, ly = (1.0f - y0) * 0.5f * 272.0f;
+    for (int c = 0; c < 4; c++) {
+        if (fabsf(corner[c][0]) > 1.5f || fabsf(corner[c][1]) > 1.5f)
+            continue;
+        float px = (corner[c][0] + 1.0f) * 0.5f * 480.0f, py = (1.0f - corner[c][1]) * 0.5f * 272.0f;
+        int ix = (int)(px + fly * (float)(int16_t)ed_short(LOCK_DX + 2u * (uint32_t)c, (c & 1) ? 1 : -1));
+        int iy = (int)(py + fly * (float)(int16_t)ed_short(LOCK_DY + 2u * (uint32_t)c, (c & 2) ? 1 : -1));
+        for (int k = 0; k < 2; k++) {
+            uint32_t b = LOCK_BARS + 16u * (uint32_t)c + 8u * (uint32_t)k;
+            uint32_t l = LOCK_LINES + 16u * (uint32_t)c + 8u * (uint32_t)k;
+            int bx = (int16_t)ed_short(b, 0), by = (int16_t)ed_short(b + 2, 0);
+            int bw = (int16_t)ed_short(b + 4, 0), bh = (int16_t)ed_short(b + 6, 0);
+            bars[nb++] = (ColorVertex){0x40E4A2FFu, (int16_t)(ix + bx), (int16_t)(iy + by), 0, 0};
+            bars[nb++] = (ColorVertex){0x40E4A2FFu, (int16_t)(ix + bx + bw), (int16_t)(iy + by + bh), 0, 0};
+            int ax = (int16_t)ed_short(l, 0), ay = (int16_t)ed_short(l + 2, 0);
+            int dx = (int16_t)ed_short(l + 4, 0), dy = (int16_t)ed_short(l + 6, 0);
+            lines[nl++] = (FColorVertex){0xFF514EE9u, (float)(ix + ax), (float)(iy + ay), 0.0f};
+            lines[nl++] = (FColorVertex){0xFF514EE9u, (float)(ix + ax + dx), (float)(iy + ay + dy), 0.0f};
+        }
+        if (c == 3) { /* the leader line starts at the bottom-right corner */
+            lx = px;
+            ly = py;
+        }
+    }
+    if (nb) {
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuEnable(GU_BLEND);
+        sceGuBlendFunc(0, 2, 10, 0, 0xFFFFFFFF); /* add: src x alpha + dst */
+        sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, nb, NULL, bars);
+        picture_set_blend(BLEND_ALPHA);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, nl, NULL, lines);
+    }
+    if (fly > 0.0f)
+        return;
+
+    /* FUN_08904f90: the distance and the part, and their leader line */
+    char text[16];
+    int dist = (int)(hypotf(me->x - t->x, me->y - t->y) + 0.5f);
+    snprintf(text, sizeof text, "%dM", dist);
+    int tx = (int)(lx + 8.0f + 2.0f), ty = (int)(ly - 1.0f);
+    hud_text_queue(text, tx, ty, 1, 0, 5);
+    if (me->sight_part < 0)
+        snprintf(text, sizeof text, "BODY");
+    else
+        snprintf(text, sizeof text, "W%d", me->sight_part + 1);
+    hud_text_queue(text, tx, ty + 11, 2, 0, 5);
+    uint32_t col = hud_color((t->side & 1) == 0 ? 0x12 : 0x11);
+    FColorVertex *v = sceGuGetMemory(3 * (int)sizeof *v);
+    if (v) {
+        float ey = ly - 1.0f + 8.0f + 2.0f;
+        v[0] = (FColorVertex){col, lx, ly, 0.0f};
+        v[1] = (FColorVertex){col, lx + 8.0f, ey, 0.0f};
+        v[2] = (FColorVertex){col, lx + 8.0f + 34.0f, ey, 0.0f};
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_LINE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 3, NULL, v);
+    }
+}
+
 /* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
  * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
  * then each indicator whose window shows, the time last. */
@@ -2518,6 +2936,7 @@ static void draw_hud(void)
     int radar_mode;
     hud_windows(me, shown, &radar_mode);
     draw_markers(me);
+    draw_lock_on(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims; the gunsite mark while locked on, else the dot. The
      * height is a stand-in (the sight's pitch isn't simulated). */
@@ -2525,9 +2944,19 @@ static void draw_hud(void)
     world_pos(me->mark_x, me->mark_y, p);
     p[1] += 4.0f;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
-    if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
+    if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
+        /* FUN_089053e4: by the sight, the shots the firing weapon still has to send
+         * (FUN_0883fe6c: the first slot with shots queued, +0x48 + +0x4c), font style
+         * 1 in indicator colour 0x13, at x + 12. */
+        if (me->firing >= 0 && me->burst_left > 0 && me->ammo[me->firing] > 0) {
+            char n[12];
+            snprintf(n, sizeof n, "%d", me->burst_left);
+            hud_text_queue(n, (int)sx + 12, (int)sy, 1, 0, 0x13);
+        }
+    }
+    hud_text_flush(); /* the marker's own CIndicatorFont (FUN_08903708 at its draw's end) */
     bool console = shown[WND_CONSOLE] && !console_hidden(me);
     for (int w = 0; w < WND_COUNT; w++)
         if (shown[w] && w != WND_COUNTER && (w != WND_CONSOLE || console))
@@ -2707,6 +3136,8 @@ static void replay_play(float dt)
         g_weapon_clock += dt;
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
+        lock_update(dt);
+        smoke_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
         uint32_t h = replay_hash(&g_b);
@@ -2952,6 +3383,8 @@ int battle_mode_update(float dt)
                 g_weapon_clock += dt;
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
+                lock_update(dt);
+                smoke_update(dt);
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};

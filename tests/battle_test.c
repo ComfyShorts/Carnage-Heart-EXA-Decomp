@@ -40,6 +40,10 @@
 #include "battle.h"
 #include "battle_sim.h"
 #include "gamedata.h"
+#include "fileio.h"
+#include "gmo.h"
+#include "heap.h"
+#include "missile_smoke.h"
 #include "packfile.h"
 #include "psp_shim.h"
 #include "replay.h"
@@ -519,6 +523,138 @@ static int muzzle_test(int verbose)
         return -1;
     }
     printf("muzzle: %d shots checked, %d bad\n", checked, bad);
+    return bad ? -1 : 1;
+}
+
+
+
+/* --bullet-models: every bullet row (0x08bca59c, 0x28 a row) names models from the
+ * bullet model list (0x08c7a498, 61 names) that load from the disc, as battle.c's
+ * draw_bullet3d needs; the missile smoke's model 0x3c too. */
+static int bullet_models_test(int verbose)
+{
+    enum { MODELS = 0x3d, ROWS = 72 };
+    static int loaded[MODELS]; /* 0 untried, 1 loaded, -1 failed */
+    int bad = 0, used = 0;
+    static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL bullet-models: can't read the pack index\n");
+        return -1;
+    }
+    for (int r = 0; r <= ROWS; r++) {
+        for (int k = 0; k < 2; k++) {
+            int m = r == ROWS ? (k ? -1 : 0x3c) /* the smoke model */
+                              : (int)gamedata_word(0x003C659Cu + (uint32_t)r * 0x28u + 4u * (uint32_t)k, 0xFFFFFFFFu);
+            if (m == MODELS || m < 0)
+                continue; /* none */
+            if (m > MODELS) {
+                printf("FAIL bullet row %d model %d out of range\n", r, m);
+                bad++;
+                continue;
+            }
+            if (!loaded[m]) {
+                uint32_t p = gamedata_word(0x00476498u + 4u * (uint32_t)m, 0);
+                if (p >= 0x08804000u)
+                    p -= 0x08804000u;
+                const char *name = p ? gamedata_string(p) : NULL;
+                Gmo *g = name ? gmo_load(name) : NULL;
+                loaded[m] = g && gmo_part_count(g) > 0 ? 1 : -1;
+                if (verbose || loaded[m] < 0)
+                    printf("%s model %2d %s\n", loaded[m] > 0 ? "  " : "FAIL", m, name ? name : "(no name)");
+                gmo_free(g);
+                used++;
+                bad += loaded[m] < 0;
+            }
+        }
+    }
+    printf("bullet-models: %d models used, %d bad\n", used, bad);
+    return bad || used < 5 ? -1 : 1;
+}
+
+/* --smoke: the missile smoke ring (missile_smoke.c, CMissileSmokeMgr) without game
+ * files: a smoke starts with one point, keeps a point every third update and at most
+ * 10, its points age out after 0.5 s (0.2 s when thinner than 0.6), and it ends once
+ * its bullet is gone and the tail has caught up. */
+static int smoke_test(int verbose)
+{
+    MissileSmoke m;
+    float p[3] = {0, 10, 0}, v[3] = {0, 0, -50};
+    int bad = 0;
+#define SMOKE_CHECK(cond, what)                                                                                        \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            printf("FAIL smoke: %s\n", what);                                                                         \
+            bad++;                                                                                                     \
+        } else if (verbose)                                                                                            \
+            printf("   smoke: %s\n", what);                                                                           \
+    } while (0)
+    missile_smoke_start(&m, 3, 1.0f, p, v);
+    SMOKE_CHECK(m.live && m.count == 1 && m.life == 0.5f && m.shot == 3, "starts with one point, life 0.5 s");
+    missile_smoke_add(&m, p, v);
+    SMOKE_CHECK(m.count == 2, "the first update keeps a point");
+    missile_smoke_add(&m, p, v);
+    missile_smoke_add(&m, p, v);
+    SMOKE_CHECK(m.count == 2, "two more updates only move the newest point");
+    missile_smoke_add(&m, p, v);
+    SMOKE_CHECK(m.count == 3, "the third keeps another");
+    for (int k = 0; k < 60; k++) {
+        p[2] -= 1.0f;
+        missile_smoke_add(&m, p, v);
+    }
+    SMOKE_CHECK(m.count == SMOKE_POINTS, "never more than 10 points");
+    int newest = (m.start + m.count - 1) % SMOKE_POINTS;
+    SMOKE_CHECK(m.pos[newest][2] == p[2], "the newest point is at the bullet");
+    missile_smoke_age(&m, 0.1f);
+    float v0 = m.vel[m.start][2];
+    SMOKE_CHECK(fabsf(v0 - -50.0f * 0.9f) < 1e-3f && m.vel[newest][2] == -50.0f, "old points slow to 0.9, the newest does not");
+    m.attached = false; /* the bullet hit */
+    for (int k = 0; k < 6 && m.live; k++)
+        missile_smoke_age(&m, 0.1f);
+    SMOKE_CHECK(!m.live, "ends after the life once the bullet is gone");
+    missile_smoke_start(&m, 0, 0.5f, p, v);
+    SMOKE_CHECK(m.life == 0.2f, "a thin smoke lives 0.2 s");
+#undef SMOKE_CHECK
+    printf("smoke: %d bad\n", bad);
+    return bad ? 1 : 0;
+}
+
+/* --lock-box: the box the lock-on reticle frames (CBattleOke +0xb164, FUN_0883f7e0:
+ * the box round all hit boxes on their bones). For the arena presets after a second
+ * of battle, each OKE's box must hold its own position, stand on the ground and be a
+ * sensible size. Flying bodies (33 on) stand partly under the ground in the port (a
+ * known flyer height gap, not checked here), so only 2 units of height are asked. */
+static int lock_box_test(int verbose)
+{
+    static Battle b;
+    int checked = 0, bad = 0;
+    for (int i = 1; i <= 50; i++) {
+        char a[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(a, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        for (int steps = 0; steps < 60; steps++)
+            battle_sim_step(&b, DT);
+        const Oke *o = &b.oke[0];
+        float lo[3], hi[3];
+        oke_bounds(o, lo, hi);
+        bool ok = o->motion.skel_ok && lo[0] <= o->x && o->x <= hi[0] && lo[2] <= o->y && o->y <= hi[2] &&
+                  lo[1] > -5.0f && lo[1] < 10.0f && hi[1] - lo[1] > 2.0f && hi[1] - lo[1] < 80.0f &&
+                  hi[0] - lo[0] < 100.0f && hi[2] - lo[2] < 100.0f;
+        if (verbose || !ok)
+            printf("%s %-28s box x %6.1f..%6.1f  h %5.1f..%5.1f  y %6.1f..%6.1f (at %.1f, %.1f)\n", ok ? "  " : "FAIL",
+                   a, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->x, o->y);
+        bad += !ok;
+        checked++;
+    }
+    if (checked < 5) {
+        printf("FAIL lock-box: only %d presets loaded\n", checked);
+        return -1;
+    }
+    printf("lock-box: %d bodies checked, %d bad\n", checked, bad);
     return bad ? -1 : 1;
 }
 
@@ -1108,6 +1244,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--lunge")) all = 12;
         else if (!strcmp(argv[i], "--replay")) all = 13;
         else if (!strcmp(argv[i], "--muzzle")) all = 14;
+        else if (!strcmp(argv[i], "--lock-box")) all = 15;
+        else if (!strcmp(argv[i], "--smoke")) return smoke_test(1);
+        else if (!strcmp(argv[i], "--bullet-models")) all = 16;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1145,7 +1284,7 @@ int main(int argc, char **argv)
         return 0;
     }
     int fought = 0, failures = 0, decided = 0;
-    if ((all >= 4 && all <= 12) || all == 14) {
+    if ((all >= 4 && all <= 12) || all >= 14) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
@@ -1155,7 +1294,9 @@ int main(int argc, char **argv)
                 : all == 10 ? move_turn_test(verbose)
                 : all == 11 ? chip_attacks_test(verbose)
                 : all == 12 ? lunge_test(verbose)
-                           : muzzle_test(verbose);
+                : all == 14 ? muzzle_test(verbose)
+                : all == 15 ? lock_box_test(verbose)
+                            : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 13) {

@@ -2399,6 +2399,37 @@ static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES])
     return n;
 }
 
+void oke_bounds(const Oke *o, float lo[3], float hi[3])
+{
+    OkeObb box[OKE_BOXES];
+    int n = field_boxes(o, box);
+    bool any = false;
+    for (int i = 0; i < n; i++)
+        for (int k = 0; k < 8; k++) {
+            float p[3];
+            for (int r = 0; r < 3; r++)
+                p[r] = box[i].c[r] + ((k & 1) ? 1.0f : -1.0f) * box[i].h[0] * box[i].ax[0][r] +
+                       ((k & 2) ? 1.0f : -1.0f) * box[i].h[1] * box[i].ax[1][r] +
+                       ((k & 4) ? 1.0f : -1.0f) * box[i].h[2] * box[i].ax[2][r];
+            for (int r = 0; r < 3; r++) {
+                if (!any || p[r] < lo[r])
+                    lo[r] = p[r];
+                if (!any || p[r] > hi[r])
+                    hi[r] = p[r];
+            }
+            any = true;
+        }
+    if (any)
+        return;
+    float top = o->motion.s ? oke_body_height(o->motion.s) : 0.0f;
+    lo[0] = o->x - OKE_RADIUS;
+    hi[0] = o->x + OKE_RADIUS;
+    lo[2] = o->y - OKE_RADIUS;
+    hi[2] = o->y + OKE_RADIUS;
+    lo[1] = o->motion.h;
+    hi[1] = o->motion.h + (top > 0.0f ? top : 2.0f * OKE_RADIUS);
+}
+
 /* FUN_0883a5ac: the segment's ends now, the last frame's kept; armed while its 0x20a
  * time runs (+0x44 counted down a frame, +0x40 set while it was non-zero). */
 static void track_segments(Oke *o)
