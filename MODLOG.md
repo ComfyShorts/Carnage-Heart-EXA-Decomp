@@ -2,6 +2,28 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the bodies' camera pitch (Cam. Height High Altitude, RC view tilt)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-o7b044` (commit pending, not merged)
+- **What changed:** the camera pitch of each body (table `0x08c79118` +4) is now read the
+  way the game fills it: by running the game's own start-up stores from the EBOOT
+  (`battle_body_cam_pitch` in `src/game/battle.c`). The EBOOT's data has zeros there.
+  Circle Pair "High Altitude" now films from above; the RC view's 10° stand-in tilt is
+  gone (it uses the body's pitch); every camera that uses the body pitch (Active camera
+  shots, Circle OKE, rear views) now tilts down by it.
+- **Why:** the owner's PPSSPP shots show High Altitude looking down; the port's was level.
+- **Real or guess or not tested:**
+  - Real: the stores at `0x088744b4` (lui / ori / mtc1 / swc1 to `0x08c7911c + 16 x body`),
+    -7 to -12 degrees; High Altitude = pitch x 2 (`FUN_08a4f830`, `0x08c2527c`).
+  - Checked in the cloud: Ground vs High Altitude preview shots; new check in ctest
+    `battle_replay` (body pitches -6.5 to -12.5, body 0 = -9).
+  - Not tested: Windows; the Active / RC cameras in a real battle against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Replay Camera,
+  a Circle Pair frame, switch Cam. Height: High Altitude looks down from above.
+- **Docs updated:** `docs/battle.md` (camera editor, RC view).
+- **Known gaps:** none new.
+
 ## 2026-12-06: replays film with their camera frames; preview flag colours
 
 - **Date:** 2026-12-06

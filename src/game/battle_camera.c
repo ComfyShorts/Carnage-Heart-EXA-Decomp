@@ -901,12 +901,9 @@ static void active_update(BattleCamera *c, const BattleCamWorld *w, float dt)
 
 /* ---- RC: the view while the player drives an OKE ---- */
 
-/* A tilt the game's code doesn't show: InitViewRC sets the pitch from the body's row
- * (+4, 0 for every body) and FUN_0886ffe8 adds only the turn to the target, so by the
- * code the view is level, but PPSSPP shows the RC view about 9 degrees down. Until
- * that's found, the port keeps the 10 degrees its old chase view used. A stand-in,
- * not the game's. */
-#define RC_TILT_STANDIN (-10.0f * DEG)
+/* The tilt: the body row's pitch (+4, -7 to -12 degrees), which the game's start-up
+ * code stores (see battle_body_cam_pitch); PPSSPP shows the RC view about 9 degrees
+ * down. */
 
 /* InitViewRC (FUN_0886fbf4): behind the driven OKE at its body's height, pitch and
  * distance (0x08c79118 +0, +4, +8), snapped there. */
@@ -923,7 +920,7 @@ static void rc_start(BattleCamera *c, const BattleCamWorld *w)
     if (!o)
         return;
     c->height = o->look;
-    c->base[0] = o->pitch + RC_TILT_STANDIN;
+    c->base[0] = o->pitch;
     c->goal_dist = o->dist;
     c->goal_rot[0] = wrap(c->base[0]);
     c->goal_rot[1] = wrap(yaw_behind(o) + c->base[1]);
