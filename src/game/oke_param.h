@@ -32,6 +32,9 @@ bool param_full_screen(void);
 bool param_reference_shown(void);
 int param_reference_x(void);
 int param_reference_y(void);
+/* CNumListWnd's number box inside its 0x8C wide window (FUN_089e2b14): its left and
+ * width for a number from min to max with a unit unit_w wide (0 for none). */
+void param_num_box_layout(int32_t min, int32_t max, int unit_w, int *box_x, int *box_w);
 /* The help line, or NULL for the chip's own sentence; `error` when it is one of the
  * game's red warnings. */
 const char *param_help(bool *error);

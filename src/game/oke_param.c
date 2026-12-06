@@ -148,7 +148,7 @@ typedef enum {
 } Window;
 
 #define LIST_MAX 48
-#define LIST_SHOWN 10
+#define LIST_SHOWN 8 /* the lists' rows (LIST_ROWS) */
 
 static struct {
     PgChipCommand chip;
@@ -685,13 +685,6 @@ ParamResult param_update(float dt)
 
 #define MENU_Y (0x18 + 4) /* the sub-menu (p.menu) */
 #define MENU_PITCH (24 - 5)
-#define WIN_X 164
-#define ROW 14
-
-static void draw_cursor_box(int x, int y, int w, int h)
-{
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(p.t));
-}
 
 static void draw_unit(int unit, int x, int y)
 {
@@ -1190,54 +1183,157 @@ static void draw_info(void)
         draw_angle_info(ix, iy, rh, rh * 2 + (ih - 4 * rh) / 3, angle_hl);
 }
 
+/* ---- the value windows (SetupSubMenu FUN_08a8ddbc) ----
+ * FUN_08a9578c puts a value window beside the menu item it is for: its left at the
+ * selected item's right edge - 1, its top 2 above the item, pushed up so its bottom stays
+ * within CPgChipInfoWnd's top + 1, and never above the title band + 4. Each one
+ * then slides in from half its width to the right over 1/12 s while fading in
+ * (FUN_08ae2e30, FUN_0893c5d0, FUN_0893c70c with DAT_08bfe660 / 664): not ported. */
+#define VALUE_FRAME 0x99 /* bf_swnd2: borders 12, 4, 6, 6 (FUN_08ae2b28) */
+
+static void value_window_place(int h, int *x, int *y)
+{
+    /* FUN_08896950: the item's selected picture (bf_menl2) as wide as it grows */
+    Picture *b = ui_part(PART_BF_MENL2);
+    int bw = b ? picture_width(b) : 127;
+    *x = bw + (int)((float)bw / 20.0f * 2.0f) - 1;
+    *y = MENU_Y + p.cursor * MENU_PITCH - 2;
+    int bottom = param_reference_y() + 1;
+    if (*y + h > bottom)
+        *y = bottom - h;
+    if (*y < 0x18 + 4)
+        *y = 0x18 + 4;
+}
+
+/* The lists. A value list is a CListWnd (FUN_08a8b290: Create FUN_0893e3b4) and
+ * Assign Button's a CPopupMenu (FUN_08a8c4bc: Create FUN_08a6fce8): both 0x8C wide
+ * or as wide as their widest entry (style (0, 6, 12, 12, spacing 3): the text's
+ * width + 0x17, + 0xC for the popup), showing as many rows as stay under 0x83 high
+ * (8), in part 0x99. Both are drawn as UiPopup's rows (CSelectListWnd's look,
+ * measured in PPSSPP: the cursor a dark bar with white text); a CListWnd's text
+ * sits 2 nearer the left. Assign Button's checked buttons are its marked rows, in
+ * the popup's colour 0xFFC79F83. The list scrolls with its bar (part 0x42). */
+#define LIST_ROWS LIST_SHOWN
+
 static void draw_list(void)
 {
-    int shown = p.n < LIST_SHOWN ? p.n : LIST_SHOWN;
-    const int y = MENU_Y + p.cursor * MENU_PITCH;
-    int w = 130;
+    UiPopup pop;
+    bool check = p.win == W_CHECK;
+    int w = 0x8C;
     for (int i = 0; i < p.n; i++) {
         char e[64];
         entry_text(p.sub, i, e, sizeof e);
-        int tw = ui_text_width(e, style(12, 0)) + (p.win == W_CHECK ? 10 : 0) + 36;
+        int tw = ui_text_width(e, style(12, 0)) + (check ? 0xC : 0x17);
         if (tw > w)
             w = tw;
     }
-    int yy = y + shown * ROW + 30 > 222 ? 222 - shown * ROW - 30 : y;
-    ui_frame(ui_part(PART_BF_SWND2), WIN_X, yy, w, shown * ROW + 30, 8, 1.0f);
-    ui_text(sstr(label(p.sub)), style(10, 0xFF606060), WIN_X + 10, yy + 5, 1.0f);
-    for (int k = 0; k < shown; k++) {
-        int i = p.top + k;
-        char e[64];
-        entry_text(p.sub, i, e, sizeof e);
-        uint32_t c = p.usable[i] ? 0xFF303030 : 0xFFA0A0A0;
-        int tx = WIN_X + 14;
-        if (p.win == W_CHECK) {
-            ui_text(p.mask >> i & 1 ? "*" : "-", style(12, c), tx, yy + 19 + k * ROW, 1.0f);
-            tx += 10;
-        }
-        ui_text(e, style(12, c), tx, yy + 19 + k * ROW, 1.0f);
+    int shown = p.n < LIST_ROWS ? p.n : LIST_ROWS;
+    int x, y;
+    value_window_place(15 * shown + 4, &x, &y);
+    ui_popup_init(&pop, x, y, w);
+    pop.frame_part = VALUE_FRAME;
+    pop.max_h = 15 * LIST_ROWS + 7; /* FUN_08a6e478 / FUN_0893ca64 under 0x83 */
+    if (check)
+        pop.mark_color = 0xFFC79F83;
+    else
+        pop.text_dx = 5;
+    static char text[LIST_MAX][64];
+    for (int i = 0; i < p.n; i++) {
+        entry_text(p.sub, i, text[i], sizeof text[i]);
+        ui_popup_add(&pop, text[i], -1);
+        pop.mark[i] = check && (p.mask >> i & 1);
     }
-    if (p.top > 0)
-        ui_text("^", style(10, 0xFF606060), WIN_X + w - 16, yy + 18, 1.0f);
-    if (p.top + shown < p.n)
-        ui_text("v", style(10, 0xFF606060), WIN_X + w - 16, yy + 16 + shown * ROW, 1.0f);
-    draw_cursor_box(WIN_X + 8, yy + 18 + (p.sel - p.top) * ROW, w - 16, ROW);
+    pop.cursor = p.sel;
+    pop.top = p.top;
+    ui_popup_draw(&pop);
+}
+
+/* CNumListWnd (FUN_08a8c32c: Create FUN_089e10e0, draw FUN_089e1c20, layout
+ * FUN_089e2b14): part 0x99, 0x8C wide, the number box's height + 0x1B high. The box
+ * (FUN_089e2228 at (0x1C, 0xD), draw FUN_089e2724) is sd_wind4 (CSoftPicture 0x23):
+ * 4 pixels of left edge, the middle (u 4, up to 0x23 wide, stretched past that) and
+ * 4 of right edge (u 0x27), 0x12 high; it is (the maximum's digits) x 10 + 0xC wide,
+ * + 10 when the minimum is negative. Its unit (sd_tani0) follows 1 pixel short of
+ * the box's right edge, centred on it, and the box and unit are pushed right until
+ * the unit ends 0x10 inside the window. The digits (FUN_089e2dac) are sd_num1
+ * (CSoftPicture 0x11), 10 x 0xB, 10 apart from the box's left + 6 (+ 0x10 with a
+ * minus), centred down it, without leading zeros, a minus before the first. Part
+ * 0xA3 (up) sits 8 above the box while the number can go up, 0xA4 (down) under it
+ * while it can go down, both at the box's middle less 0xB / 2 (FUN_089e1fac). */
+#define NUM_BOX_H 0x12
+
+static int digits_of(int32_t v)
+{
+    int n = 1;
+    for (v = v < 0 ? -v : v; v >= 10; v /= 10)
+        n++;
+    return n;
+}
+
+static void num_box_piece(Picture *pic, int u, int uw, int x, int y, int w)
+{
+    picture_draw_ex(pic, x, y, 0, w, NUM_BOX_H, u, 0, uw, NUM_BOX_H, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+void param_num_box_layout(int32_t min, int32_t max, int unit_w, int *box_x, int *box_w)
+{
+    int ndig = digits_of(max) > digits_of(min) ? digits_of(max) : digits_of(min);
+    int bw = ndig * 10 + 0xC + (min < 0 ? 10 : 0);
+    int shift = 0x8C - (0x1C + bw - 1 + unit_w) - 0x10;
+    *box_w = bw;
+    *box_x = 0x1C + (shift > 0 ? shift : 0);
 }
 
 static void draw_dial(void)
 {
-    const int y = MENU_Y + p.cursor * MENU_PITCH, w = 130;
-    ui_frame(ui_part(PART_BF_SWND2), WIN_X, y, w, 46, 8, 1.0f);
-    ui_text(sstr(label(p.then_sub >= 0 ? p.then_sub : p.dial->sub)), style(10, 0xFF606060), WIN_X + 10, y + 5, 1.0f);
-    char s[24];
-    snprintf(s, sizeof s, "%d", (int)p.value);
-    const TextStyle *st = style(14, 0xFF303030);
-    int tw = ui_text_width(s, st), right = WIN_X + w - 30;
-    ui_text(s, st, right - tw, y + 21, 1.0f);
-    draw_unit(p.dial->unit, right + 3, y + 23);
-    /* the digit up / down moves (stand-in) */
-    int cw = ui_text_width("0", st);
-    ui_fill(right - (p.digit + 1) * cw, y + 37, cw, 2, 0xFF3060C0);
+    const Dial *d = p.dial;
+    const int w = 0x8C, h = NUM_BOX_H + 0x1B;
+    int x, y;
+    value_window_place(h, &x, &y);
+    ui_popup_frame_part(VALUE_FRAME, x, y, w, h);
+    int ndig = digits_of(d->max) > digits_of(d->min) ? digits_of(d->max) : digits_of(d->min);
+    int uw = 0, uh = 0;
+    if (d->unit >= 0 && d->unit < 0x17) {
+        uint32_t r = gamedata_word(T_UNIT + 4u * (uint32_t)d->unit, 0);
+        uw = r >> 16 & 0xFF;
+        uh = r >> 24 & 0xFF;
+    }
+    int bx, bw, by = y + 0xD;
+    param_num_box_layout(d->min, d->max, uw, &bx, &bw);
+    bx += x;
+    Picture *box = soft_picture(0x23);
+    if (box) {
+        num_box_piece(box, 0, 4, bx, by, 4);
+        if (bw > 8)
+            picture_draw_ex(box, bx + 4, by, 0, bw - 8, NUM_BOX_H, 4, 0, bw - 8 < 0x23 ? bw - 8 : 0x23, NUM_BOX_H,
+                            BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        num_box_piece(box, 0x27, 4, bx + bw - 4, by, 4);
+    }
+    if (uw)
+        draw_unit(d->unit, bx + bw - 1, by + (NUM_BOX_H - uh) / 2);
+    /* the digits, right-aligned in the maximum's width */
+    Picture *num = soft_picture(0x11);
+    int32_t v = p.value;
+    int dx = bx + (d->min < 0 ? 0x10 : 6), dy = by + (NUM_BOX_H - 0xB) / 2;
+    int vd = digits_of(v);
+    int first = dx + (ndig - vd) * 10;
+    if (num) {
+        if (v < 0)
+            picture_draw_ex(num, first - 10, dy, 0, 10, 0xB, 120, 0, 10, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        int32_t a = v < 0 ? -v : v;
+        for (int k = vd - 1; k >= 0; k--, a /= 10)
+            picture_draw_ex(num, first + k * 10, dy, 0, 10, 0xB, (int)(a % 10) * 10, 0, 10, 0xB, BLEND_ALPHA,
+                            0xFFFFFFFF, 0, 0, 0, 0);
+    }
+    int ax = bx + (bw - 0xB) / 2;
+    if (p.value < d->max)
+        ui_pic(ui_part(0xA3), ax, by - 8, 1.0f, false);
+    if (p.value > d->min)
+        ui_pic(ui_part(0xA4), ax, by + NUM_BOX_H, 1.0f, false);
+    /* The port's stand-in for the number pad: left / right pick the digit that up /
+     * down move, underlined when the number has more than one */
+    if (ndig > 1)
+        ui_fill(dx + (ndig - 1 - p.digit) * 10, by + NUM_BOX_H - 3, 10, 1, 0xFFFFFFFF);
 }
 
 /* CSoftRangeWnd's value window (CInfoWnd: create FUN_08a9e18c / FUN_08a9e2d4, draw
