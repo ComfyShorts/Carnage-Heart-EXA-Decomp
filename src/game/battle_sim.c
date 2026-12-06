@@ -633,7 +633,7 @@ static int impact_se(int bullet)
     return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65B0u + (uint32_t)bullet * 0x28, -1) : -1;
 }
 
-static void fire_child(Battle *b, int from, float x, float y, float tx, float ty, int bullet)
+static void fire_child(Battle *b, int from, float x, float y, float z, float tx, float ty, float tz, int bullet)
 {
     if (bullet < 0 || bullet >= NO_BULLET)
         return;
@@ -646,7 +646,7 @@ static void fire_child(Battle *b, int from, float x, float y, float tx, float ty
             b->shots[i] = (Shot){true, b->oke[from].side, x, y, (tx - x) / d * speed, (ty - y) / d * speed,
                                  0.0f, 0.0f, 0.0f, float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f),
                                  bullet_stat(bullet, 0), bullet_stat(bullet, 1), bullet_stat(bullet, 2),
-                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false};
+                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false, z, (tz - z) / (d / speed)};
             return;
         }
 }
@@ -684,7 +684,8 @@ static void mine_tick(Battle *b, Shot *s)
         if (found && s->cool == 0.0f) {
             int n = word_at(row + 0x10, 1);
             for (int k = 0; k < n && k < 8; k++)
-                fire_child(b, s->from, s->x, s->y, e->x, e->y, word_at(row + 0x0c, NO_BULLET));
+                fire_child(b, s->from, s->x, s->y, s->z, e->x, e->y, root_height(e) + e->motion.h,
+                           word_at(row + 0x0c, NO_BULLET));
             s->cool = 0.5f;
             if (--s->rounds == 0)
                 s->live = false;
@@ -694,16 +695,50 @@ static void mine_tick(Battle *b, Shot *s)
     s->vy *= 0.95f;
 }
 
-static void fire_at(Oke *o, float tx, float ty, float speed, int weapon, float spread_max, bool report)
+static void to_field(const Oke *o, const float p[3], float out[3]);
+
+/* Weapon mount `slot`'s muzzle in the field (x, height, y), as CBattleOke::
+ * UpdateGameAfter (FUN_08851d30) places it each frame: the mount bone's matrix
+ * (FUN_08b7a464 on model node +0x9790) moved by the WEAPON2 offset (+0x97a0,
+ * FUN_08b7a17c). When the body's row of 0x08bd5290 (5 words a body) is 0 for the
+ * slot, a multi-barrel mount steps through four barrels by the slot's rounds left
+ * (+0xa304): odd counts -x, even +x by half the width (+0x97b0), 0-1 +y, 2-3 -y by
+ * half the height (+0x97b4). Without a skeleton or mount: the body's centre at
+ * bone 0's height. */
+static void muzzle_point(const Oke *o, int slot, float out[3])
+{
+    const OkeScripts *sc = o->motion.s;
+    if (sc && o->motion.skel_ok && slot >= 0 && slot < OKE_MOUNTS && sc->mount_bone[slot] >= 0) {
+        float p[3] = {sc->mount_ofs[slot][0], sc->mount_ofs[slot][1], sc->mount_ofs[slot][2]}, q[3];
+        if (word_at(0x003D1290u + (uint32_t)body_of(o) * 0x14 + (uint32_t)slot * 4, 1) == 0) {
+            int n = slot < 5 ? o->ammo[slot] % 4 : 0;
+            p[0] += (n & 1) ? -sc->mount_spread[slot][0] * 0.5f : sc->mount_spread[slot][0] * 0.5f;
+            p[1] += n < 2 ? sc->mount_spread[slot][1] * 0.5f : -sc->mount_spread[slot][1] * 0.5f;
+        }
+        if (oke_skel_point(sc, &o->motion.cur, sc->mount_bone[slot], p, q)) {
+            to_field(o, q, out);
+            return;
+        }
+    }
+    out[0] = o->x;
+    out[1] = root_height(o) + o->motion.h;
+    out[2] = o->y;
+}
+
+/* `tz`: the aim point's height over the ground, or a negative value to fly level. */
+static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed, int weapon, float spread_max,
+                    bool report)
 {
     Battle *b = o->battle;
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!b->shots[i].live) {
-            float d = hypotf(tx - o->x, ty - o->y);
+            float mz[3];
+            muzzle_point(o, slot, mz);
+            float d = hypotf(tx - mz[0], ty - mz[2]);
             if (d < 1.0f)
                 d = 1.0f;
             float spread = ((float)(rnd(b) % 100) - 50.0f) / 50.0f * spread_max;
-            float ux = (tx - o->x) / d, uy = (ty - o->y) / d;
+            float ux = (tx - mz[0]) / d, uy = (ty - mz[2]) / d;
             float c = cosf(spread), s = sinf(spread);
             int bullet = word_at(0x003D157Cu + (uint32_t)weapon * 20, NO_BULLET);
             /* FUN_08811940: speed + rand x the bullet's +0x10 (-20 to -40 for some). */
@@ -727,11 +762,13 @@ static void fire_at(Oke *o, float tx, float ty, float speed, int weapon, float s
                 if (!(drag > 0.0f && drag < 1000.0f))
                     drag = 0.0f;
             }
-            b->shots[i] = (Shot){true, o->side, o->x, o->y, (ux * c - uy * s) * speed,
+            b->shots[i] = (Shot){true, o->side, mz[0], mz[2], (ux * c - uy * s) * speed,
                                  (ux * s + uy * c) * speed, drag, min_speed, 0.0f, falloff,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
-                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false};
+                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f};
+            if (tz >= 0.0f && speed > 0.0f)
+                b->shots[i].vz = (tz - mz[1]) / (d / speed);
             int disp = word_at(0x003D1580u + (uint32_t)weapon * 20, NO_DISPENSER);
             if (disp != NO_DISPENSER && disp >= 0 && disp < 32) {
                 /* CBattleDispenser's launch (FUN_08815948): a velocity of +0x2c x
@@ -746,6 +783,8 @@ static void fire_at(Oke *o, float tx, float ty, float speed, int weapon, float s
                 m->mine = disp;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
+                /* Stand-in: a ground mine drops from the muzzle to the ground. */
+                m->vz = m->hover ? 0.0f : -30.0f;
             }
             if (report) {
                 emit(b, shot_se(weapon), o->x, o->y);
@@ -1016,13 +1055,14 @@ static void fire_step(Oke *o, float dt)
         int pellets = word_at(0x003D1A24u + (uint32_t)id * 20, 1);
         if (pellets < 1 || pellets > 16)
             pellets = 1;
-        float tx, ty;
+        float tx, ty, tz = -1.0f;
         /* FUN_0883c298 picks the point the shot flies at (+0x40): Select and
          * Fire aims at the target itself, leading it once the gun is fully raised;
          * Shoot Reticle at the sight's mark (+0x70); Firing Direction along its
          * angle. */
         if (o->aim_mode == 2) {
             aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, &tx, &ty);
+            tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
         } else if (o->aim_mode == 1) {
             tx = o->mark_x;
             ty = o->mark_y;
@@ -1032,7 +1072,7 @@ static void fire_step(Oke *o, float dt)
             ty = o->y - cosf(h) * 100.0f;
         }
         for (int p = 0; p < pellets; p++)
-            fire_at(o, tx, ty, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
+            fire_at(o, w, tx, ty, tz, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
         /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960). */
         add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
         o->ammo[w]--;
@@ -2605,6 +2645,7 @@ void battle_sim_step(Battle *b, float dt)
         }
         s->x += s->vx * dt;
         s->y += s->vy * dt;
+        s->z = fmaxf(0.0f, s->z + s->vz * dt);
         s->age += dt;
         if (s->drag > 0.0f) {
             float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);

@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: battle shots start at the weapon's muzzle
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-dyo8vo` (commit pending, not merged)
+- **What changed:** a gun's shot now starts at the end of the weapon on the OKE model
+  and flies from there towards the aim point's height, instead of starting at the body's
+  centre 4 units over the ground. The shot's trail no longer reaches back behind the
+  muzzle on its first frames. `muzzle_point` in `src/game/battle_sim.c`; the whole
+  `WEAPON2` line is read now (`mount_ofs`, `mount_spread` in `src/game/oke_script.h`);
+  `oke_skel_point` in `src/game/oke_script.c`; `Shot.z` / `Shot.vz` (drawn by
+  `draw_shots3d` in `src/game/battle.c`).
+- **Why:** the owner saw the beam come out of the middle of the model, not the gun.
+- **Real or guess or not tested:**
+  - Real: the muzzle is the mount bone's matrix moved by the `WEAPON2` offset
+    (`CBattleOke::UpdateGameAfter`, `FUN_08851d30`: `FUN_08b7a464` on model node
+    `+0x9790`, `FUN_08b7a17c` with `+0x97a0`); the line's format
+    `"%d %d %f %f %f %f %f %f"` (`0x08bd70a0`) and where `CBattleOkeSetupBody` keeps it
+    (`+0x7f0`, copied by `FUN_08849608`).
+  - Real: the four-barrel step for mounts with a width / height (`+0x97b0` / `+0x97b4`),
+    by the slot's rounds left, when the body's word at `0x08bd5290` is 0.
+  - Guess: which rounds count is used for the barrel step (the port uses the count
+    before the shot is taken off); the aim height (the target's bone 0); a ground
+    mine dropping from the muzzle at 30 a second.
+  - Shown only: hits are still found in the field plane, so the shot's height doesn't
+    change what it hits.
+  - Checked in the cloud: new ctest `battle_muzzle`; a Test Program battle (Agrios vs
+    Simulation 1) with a temporary forced-fire hack: on main the shot comes out of the
+    top of the body, on this branch out of the right hand.
+  - Not tested: Windows; PPSSPP side by side.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_muzzle` (needs the disc):
+  "muzzle: 20 shots checked, 0 bad". In the game: any battle where an OKE shoots; the
+  beam starts at the gun.
+- **Docs updated:** `docs/battle.md` (weapons row, hits row).
+- **Known gaps:** the shot still flies in the field plane towards the aim point, not
+  along the barrel's direction; the effect library's muzzle flash isn't ported.
+
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 
 - **Date:** 2026-11-29
