@@ -30,7 +30,8 @@ to quit). The full reference is `docs/controls.md`; this page is the short versi
   the game runs.
 - **Escape quits at once, without saving or asking.** This is the port's, not the
   game's. While the F1 settings menu is open, Escape only closes the menu
-  ([settings-overlay.md](settings-overlay.md)).
+  ([settings-overlay.md](settings-overlay.md)); while the text keyboard is open, Escape
+  cancels it and the letter keys type ([keyboard-typing.md](keyboard-typing.md)).
 - **F1**, or **START + SELECT** pressed together on the gamepad, opens the port's
   settings menu (a lone START or SELECT on the gamepad reaches the game 0.1 s late
   because of that), and

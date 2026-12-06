@@ -17,6 +17,7 @@ use yours.
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
 | The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
+| Typing names on the PC keyboard (in that text keyboard) | Just type; **Backspace** delete, **Enter** OK, **Escape** cancel, **Ctrl+V** paste | [keyboard-typing.md](keyboard-typing.md) |
 | GPU renderer (the default: the graphics card draws the game, with internal resolution, anti-aliasing and anisotropic filtering) | Settings menu (**F1**) > Graphics > Drawing; `settings.ini` `backend = gpu`; `--software` for one CPU run | [gpu-renderer.md](gpu-renderer.md) |
 | Internal resolution (2x-8x; Software 2x-4x) and anti-aliasing (supersampling 2x-4x), off by default | Settings menu (**F1**) > Graphics > Resolution; `settings.ini` `resolution`, `antialiasing` | [internal-resolution.md](internal-resolution.md) |
 | Colour adjustments: brightness, contrast, gamma, saturation (GPU), off by default | Settings menu (**F1**) > Picture effects > Colour; `settings.ini` `brightness`, `contrast`, `gamma`, `saturation` | [colour-adjustments.md](colour-adjustments.md) |

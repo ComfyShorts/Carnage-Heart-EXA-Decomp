@@ -1216,6 +1216,53 @@ Steps:
    and the menu list again when it closes.
 4. A test (`bgm_custom` logic without the disc), docs/screens.md, MODLOG, README.
 
+## Plan: full keyboard and mouse (branch `claude/project-thread-jblqoc`, 2026-12-06)
+
+The owner asked for typing on the PC keyboard wherever the game asks for text, and the
+mouse for menu navigation, emblem making and above all the chip grid. All of it is the
+port's own (the PSP has neither), so each part gets a page in `docs/mod-features/`, and
+the pad and keyboard keep working exactly as before. One PR per step:
+
+1. **Typing on the keyboard (done in this branch).** Every text entry goes through one
+   place, the port's stand-in keyboard `src/game/osk.c`, so one change covers them all.
+   While it is open the event pump turns SDL's text input on and sends typed text, and
+   Backspace / Enter / Escape, to a queue (`input.c`) that `osk_update` empties each
+   frame; the keys bound to PSP buttons don't press them then (the arrows still do).
+   The F1 menu takes the keyboard while it is open (Dear ImGui runs its own text input),
+   and the pump turns text input back on when it closes. Test: `keyboard_typing`.
+2. **The mouse in menus.**
+   - Platform: the pointer in PSP pixels (480 x 272; `SDL_RenderCoordinatesFromWindow`
+     gives the logical screen, which the aspect setting may stretch, so x is scaled back),
+     left / right clicks and the wheel, passed to the game thread like the keys. Nothing
+     while the F1 menu is open (Dear ImGui already gets the mouse then). The system
+     pointer shows when the mouse moves and hides after a few seconds still, or when a
+     key or the pad is used, so pad play looks as before.
+   - Game: `src/game/mouse.c` with the pointer, "moved this frame", clicks and wheel.
+     The shared widgets hit-test their own rectangles: hovering an item moves the cursor
+     to it (with the cursor sound), a left click on it does what circle does. A click is
+     turned into a one-frame circle press (`pad.c`), so the screens' own code confirms it
+     and none of their logic changes. **Right click = cross (back)** everywhere; the
+     **wheel = up / down** (one step a notch).
+   - Widgets first: CTopMenuWnd (`UiMenu`, the root menus too), `UiPopup`, the Yes/No
+     question, the title menu. Then the screens' own lists and grids (card grids, parts
+     lists, Select Team / Opponent / Map, save and replay lists, the Shop, Matchmaking,
+     the battle menu), in a second PR if it grows large.
+3. **The chip grid (Software Setup) with the mouse.** Click a cell to move the cursor
+   there, click the cursor's cell to do what circle does (the chip picker / settings);
+   drag a chip to move it (the game's Move); the wheel scrolls the grid (Shift: sideways)
+   and Ctrl + wheel steps the port's zoom; the chip picker, parameter popups, number
+   lists, Move Reticle and the direction / elevation dials clickable or draggable; the
+   mini-map clickable. Needs a careful read of `oke_soft.c` / `oke_param.c` first.
+4. **The emblem editor with the mouse.** Point to draw: the pointer is the editor's
+   cursor on the 32 x 32 picture, left button held draws with the current tool (Pencil,
+   Line, Rectangle, Oval, Paint), right button held erases (square's job); click the tool
+   column and the palette; the wheel steps the palette entry (L / R).
+
+Order proposed to the owner: 1, 2 (shared widgets), 3, 4, then the rest of 2.
+Open questions: none yet. Things to watch: a click must never land on the screen that
+opens after it (the circle press lasts one frame), and clicks outside every item do
+nothing.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

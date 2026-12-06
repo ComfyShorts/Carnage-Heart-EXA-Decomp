@@ -392,3 +392,79 @@ int32_t sceCtrlPeekBufferPositive(SceCtrlData *data, int count)
     PSP_TRACE(count, "%p, %d", (void *)data, count);
     return count;
 }
+
+/* ---- typing (the text keyboard, osk.c) ---- */
+
+static SDL_AtomicInt g_typing;
+static SDL_Mutex *g_text_lock;
+static char g_text[256];
+static int g_text_len;
+
+void psp_text_input(bool on)
+{
+    if (SDL_SetAtomicInt(&g_typing, on) != (int)on)
+        SDL_Log("[input] typing on the keyboard %s", on ? "on (the text keyboard is open)" : "off");
+}
+
+bool psp_text_input_on(void) { return SDL_GetAtomicInt(&g_typing) != 0; }
+
+/* Main thread (and --type): bytes for the game thread; dropped past the queue's end. */
+void psp_text_push(const char *utf8)
+{
+    if (!utf8)
+        return;
+    if (!g_text_lock)
+        g_text_lock = SDL_CreateMutex();
+    SDL_LockMutex(g_text_lock);
+    for (; *utf8 && g_text_len < (int)sizeof g_text; utf8++)
+        g_text[g_text_len++] = *utf8;
+    SDL_UnlockMutex(g_text_lock);
+}
+
+int psp_text_take(char *buf, int size)
+{
+    if (!g_text_lock || size <= 0)
+        return 0;
+    SDL_LockMutex(g_text_lock);
+    int n = g_text_len < size ? g_text_len : size;
+    memcpy(buf, g_text, (size_t)n);
+    memmove(g_text, g_text + n, (size_t)(g_text_len - n));
+    g_text_len -= n;
+    SDL_UnlockMutex(g_text_lock);
+    return n;
+}
+
+/* --type N TEXT: TEXT typed on displayed frame N (for unattended tests). "\b", "\r" and
+ * "\e" in TEXT stand for Backspace, Enter and Escape. */
+#define MAX_TYPED 16
+static struct { uint32_t frame; char text[128]; bool done; } g_typed[MAX_TYPED];
+static int g_typed_count;
+
+void psp_ctrl_script_type(uint32_t frame, const char *text)
+{
+    if (g_typed_count >= MAX_TYPED)
+        return;
+    char *o = g_typed[g_typed_count].text;
+    size_t n = 0, cap = sizeof g_typed[0].text - 1;
+    for (const char *s = text; *s && n < cap; s++) {
+        if (s[0] == '\\' && (s[1] == 'b' || s[1] == 'r' || s[1] == 'e')) {
+            o[n++] = s[1] == 'b' ? '\b' : s[1] == 'r' ? '\r' : 0x1B;
+            s++;
+        } else {
+            o[n++] = *s;
+        }
+    }
+    o[n] = 0;
+    g_typed[g_typed_count++].frame = frame;
+}
+
+/* Once per pump: the --type entries that are due. */
+void psp_ctrl_script_type_poll(void)
+{
+    uint32_t now = psp_display_frame_count();
+    for (int i = 0; i < g_typed_count; i++)
+        if (!g_typed[i].done && now >= g_typed[i].frame) {
+            g_typed[i].done = true;
+            psp_text_push(g_typed[i].text);
+        }
+}

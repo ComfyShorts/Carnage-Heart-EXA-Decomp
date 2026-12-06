@@ -344,6 +344,8 @@ from and a length (`CUtility` `FUN_08b2552c`) and takes the text back on OK
 characters, the d-pad moves, circle types, square deletes the last character (both
 bytes of a Shift-JIS one), triangle a space, Start accepts, cross cancels. The game's
 own keyboard for the Notes' button tags (`CKeyOskWnd`) is ported as the game draws it.
+The port also takes text typed on the PC keyboard there (Backspace deletes, Enter is OK,
+Escape cancels): see `docs/mod-features/keyboard-typing.md`.
 
 #### Two-byte text
 
