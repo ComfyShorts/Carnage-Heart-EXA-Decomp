@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "controls.h"
+#include "gpu.h"
 #include "portable.h"
 #include "settings.h"
 const struct Controls *psp_controls(void);
@@ -47,7 +48,7 @@ unsigned g_fps_f0;
 float g_fps;
 
 const char *const k_tabs[] = {"Settings", "Port features"};
-const char *const k_pages0[] = {"General", "Graphics", "Audio", "Controls", "Folders"};
+const char *const k_pages0[] = {"General", "Graphics", "Picture effects", "Audio", "Controls", "Folders"};
 const char *const k_pages1[] = {"Features"};
 
 /* Blue on near-black, like the reference ports' menus. */
@@ -265,7 +266,15 @@ void page_graphics(void)
                 "always the PSP's 60 frames a second either way.");
     if (ImGui::Checkbox("Show the frame rate", &g_settings.show_fps))
         changed();
-    help_marker("A small counter in the top-left corner: the frames a second the game shows.");
+    help_marker("A small counter in a corner of the window: the frames a second the game shows (the PSP's is "
+                "60).");
+    if (g_settings.show_fps) {
+        static const char *const corners[CORNER_COUNT] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+        ImGui::Indent();
+        if (combo("Frame rate corner", &g_settings.fps_corner, corners, CORNER_COUNT))
+            changed();
+        ImGui::Unindent();
+    }
 
     static const char *const aspects[ASPECT_COUNT] = {"The PSP's (480 x 272, about 16:9)", "16:9", "16:10",
                                                       "4:3 (squeezed)"};
@@ -308,32 +317,63 @@ void page_graphics(void)
     ImGui::TableNextColumn();
     ImGui::SeparatorText("Resolution");
     {
-        static const char *const res[] = {"1x (480 x 272, the PSP's)", "2x (960 x 544)", "3x (1440 x 816)",
-                                          "4x (1920 x 1088)"};
+        /* The GPU renderer goes to 8x (16x with anti-aliasing); software to 4x (8x). */
+        bool gpu = psp_gpu_active();
+        static const char *const res_gpu[] = {"1x (480 x 272, the PSP's)", "2x (960 x 544)", "3x (1440 x 816)",
+                                              "4x (1920 x 1088)", "5x (2400 x 1360)", "6x (2880 x 1632)",
+                                              "7x (3360 x 1904)", "8x (3840 x 2176)"};
+        static const char *const res_sw[] = {"1x (480 x 272, the PSP's)", "2x (960 x 544)", "3x (1440 x 816)",
+                                             "4x (1920 x 1088)", "5x (GPU only: 4x here)", "6x (GPU only: 4x here)",
+                                             "7x (GPU only: 4x here)", "8x (GPU only: 4x here)"};
         int r = g_settings.resolution - 1;
-        if (combo("Internal resolution", &r, res, 4)) {
+        if (combo("Internal resolution", &r, gpu ? res_gpu : res_sw, SETTINGS_RES_MAX)) {
             g_settings.resolution = r + 1;
             apply_display();
         }
         help_marker("Draws the game's 3D and menus at a larger size, so edges and textures are sharper in a big "
-                    "window. With the GPU renderer the graphics card does it. With Software the CPU draws every "
-                    "pixel, so 2x is about 4 times the drawing work and 3x 9 times: watch the frame rate (Show "
-                    "the frame rate) in big battles. The game's own picture is still kept at 480 x 272, as "
-                    "before.");
-        static const char *const ss[] = {"Off", "2x (supersampling)", "3x (supersampling)"};
+                    "window. With the GPU renderer the graphics card does it, up to 8x (3840 x 2176, a 4K "
+                    "screen). With Software the CPU draws every pixel, up to 4x: 2x is about 4 times the drawing "
+                    "work and 3x 9 times, so watch the frame rate (Show the frame rate) in big battles. More "
+                    "than your window shows is wasted: use Anti-aliasing for smoother edges instead. The game's "
+                    "own picture is still kept at 480 x 272, as before.");
+        static const char *const ss[] = {"Off", "2x (supersampling)", "3x (supersampling)", "4x (supersampling)"};
         int a = g_settings.antialiasing - 1;
-        if (combo("Anti-aliasing", &a, ss, 3)) {
+        if (combo("Anti-aliasing", &a, ss, SETTINGS_AA_MAX)) {
             g_settings.antialiasing = a + 1;
             apply_display();
         }
-        help_marker("Smooths jagged edges by drawing the picture 2 or 3 times larger still and averaging it "
-                    "down (supersampling). Costs the same as that much more internal resolution: 2x is 4 "
-                    "times the drawing work (cheap on the GPU, heavy on the CPU). Internal resolution x "
-                    "anti-aliasing is at most 8.");
-        int scale = settings_draw_scale(&g_settings);
+        help_marker("Smooths jagged edges by drawing the picture 2, 3 or 4 times larger still and averaging it "
+                    "down (supersampling). Costs the same as that much more internal resolution: 2x is 4 times "
+                    "the drawing work. GPU: internal resolution x anti-aliasing is at most 16 (8x with 2x). "
+                    "Software: at most 8, and 3x anti-aliasing at most. Anti-aliasing is lowered to fit.");
+        int ur, ua;
+        settings_scale(&g_settings, gpu, &ur, &ua);
+        int scale = ur * ua;
+        if (ur != g_settings.resolution || ua != g_settings.antialiasing)
+            ImGui::TextDisabled("In use: %dx with %s anti-aliasing (the most %s can do)", ur,
+                                ua > 1 ? (ua == 2 ? "2x" : ua == 3 ? "3x" : "4x") : "no", gpu ? "the GPU" : "Software");
         if (scale > 1)
-            ImGui::TextDisabled("Drawn at %d x %d, shown at %d x %d", 480 * scale, 272 * scale,
-                                480 * g_settings.resolution, 272 * g_settings.resolution);
+            ImGui::TextDisabled("Drawn at %d x %d, shown at %d x %d", 480 * scale, 272 * scale, 480 * ur, 272 * ur);
+        if (gpu && scale > 1) {
+            /* The game shows two buffers in turn: each has a colour and a depth picture
+             * at the drawing size (4 + 4 bytes a pixel), the averaged one at the shown
+             * size with anti-aliasing, and the picture effects' copy. A guess at the
+             * total, not a measurement. */
+            double px_draw = 480.0 * scale * 272.0 * scale, px_shown = 480.0 * ur * 272.0 * ur;
+            double mb = (2 * (px_draw * 8 + (ua > 1 ? px_shown * 4 : 0)) + px_shown * 4) / (1024.0 * 1024.0);
+            if (mb >= 1024)
+                ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f),
+                                   "About %.1f GB of graphics memory. Heavy: fine on an 8 GB card or more; lower it "
+                                   "if the game stutters or the picture drops to 1x.", mb / 1024.0);
+            else
+                ImGui::TextDisabled("About %.0f MB of graphics memory", mb);
+        }
+        int failed = psp_gpu_failed_scale();
+        if (gpu && failed > 1)
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f),
+                               "The graphics card couldn't make a %d x %d picture (out of memory?): the game is "
+                               "shown at 1x. Lower the internal resolution or anti-aliasing.",
+                               480 * failed, 272 * failed);
     }
 
     ImGui::SeparatorText("Renderer");
@@ -395,6 +435,95 @@ void page_graphics(void)
     snprintf(fmt, sizeof fmt, "%%dx (%d x %d)", 480 * g_settings.window_scale, 272 * g_settings.window_scale);
     if (stepper_int("scale", &g_settings.window_scale, 1, 8, fmt))
         changed();
+
+    ImGui::SeparatorText("Defaults");
+    if (ImGui::Button("Reset all graphics settings", ImVec2(-1, 0)))
+        ImGui::OpenPopup("Reset graphics?");
+    help_marker("Every setting on this page back to the port's default (the PSP's look, GPU drawing, 2x "
+                "window). Fullscreen stays as it is. Drawing, Present with, Drawing threads and Window size "
+                "take effect at the next start.");
+    if (ImGui::BeginPopupModal("Reset graphics?", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Put every graphics setting back to its default?");
+        if (ImGui::Button("Reset", ImVec2(120, 0))) {
+            settings_reset_graphics(&g_settings);
+            apply_display();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0)))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::EndTable();
+}
+
+void page_effects(void)
+{
+    if (!begin_columns())
+        return;
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("Colour");
+    {
+        bool gpu = psp_gpu_active();
+        if (!gpu)
+            ImGui::TextDisabled("GPU renderer only (Graphics > Drawing), except Scanlines.");
+        ImGui::BeginDisabled(!gpu);
+        ImGui::TextUnformatted("Brightness");
+        help_marker("Adds to (or takes from) every colour. 0 = as the game draws it.");
+        if (stepper_int("bright", &g_settings.brightness, -50, 50, "%d"))
+            apply_display();
+        ImGui::TextUnformatted("Contrast");
+        help_marker("Spreads the colours away from (or towards) mid grey. 100% = as the game draws it.");
+        if (stepper_int("contrast", &g_settings.contrast, 50, 150, "%d%%"))
+            apply_display();
+        ImGui::TextUnformatted("Gamma");
+        help_marker("Brightens (above 100%) or darkens (below) the mid tones while black and white stay as they "
+                    "are: useful when dark maps look too dark on your screen. 100% = as the game draws it.");
+        if (stepper_int("gamma", &g_settings.gamma, 50, 200, "%d%%"))
+            apply_display();
+        ImGui::TextUnformatted("Colour saturation");
+        help_marker("How strong the colours are: 0% is black and white, 200% twice as vivid. 100% = as the game "
+                    "draws it.");
+        if (stepper_int("sat", &g_settings.saturation, 0, 200, "%d%%"))
+            apply_display();
+        ImGui::EndDisabled();
+        ImGui::TableNextColumn();
+        ImGui::SeparatorText("Sharpness and edges");
+        ImGui::BeginDisabled(!gpu);
+        ImGui::TextUnformatted("Sharpening");
+        help_marker("Makes edges and texture detail crisper, more where the picture is soft and less where it "
+                    "already has strong contrast, so edges don't get bright halos. Good with Smooth textures or "
+                    "an internal resolution below your window's. 0% = off.");
+        if (stepper_int("sharp", &g_settings.sharpen, 0, 100, "%d%%"))
+            apply_display();
+        if (ImGui::Checkbox("FXAA (smooth jagged edges, cheap)", &g_settings.fxaa))
+            apply_display();
+        help_marker("A filter that finds stair-stepped edges in the finished picture and blends along them. Much "
+                    "cheaper than Anti-aliasing (supersampling) but softer: it can blur small text and the "
+                    "game's pixel art a little. Works best with a high internal resolution.");
+        ImGui::EndDisabled();
+        ImGui::SeparatorText("Retro");
+        ImGui::TextUnformatted("Scanlines");
+        help_marker("Darkens a thin line between each of the PSP's 272 rows, like an old TV or a CRT monitor. "
+                    "They follow the window's size, so they look most even with Fit to window: Whole-number "
+                    "scale only, and need a window at least 2x (960 x 544). 0% = off. Works with both "
+                    "renderers.");
+        if (stepper_int("scan", &g_settings.scanlines, 0, 100, "%d%%"))
+            apply_display();
+        ImGui::SeparatorText("Defaults");
+        ImGui::BeginDisabled(!settings_post_active(&g_settings) && !g_settings.scanlines);
+        {
+            if (ImGui::Button("Reset the picture effects", ImVec2(-1, 0))) {
+                g_settings.brightness = g_settings.sharpen = g_settings.scanlines = 0;
+                g_settings.contrast = g_settings.gamma = g_settings.saturation = 100;
+                g_settings.fxaa = false;
+                apply_display();
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("These are the port's own, not the PSP's. All are off by default, so the game looks "
+                           "as on the PSP. They change the finished picture only.");
+    }
     ImGui::EndTable();
 }
 
@@ -782,7 +911,13 @@ void page_features(void)
 
 void draw_fps(void)
 {
-    ImGui::SetNextWindowPos(ImVec2(8, 8));
+    ImGuiViewport *vp = ImGui::GetMainViewport();
+    int c = g_settings.fps_corner;
+    bool right = c == CORNER_TOP_RIGHT || c == CORNER_BOTTOM_RIGHT;
+    bool bottom = c == CORNER_BOTTOM_LEFT || c == CORNER_BOTTOM_RIGHT;
+    ImGui::SetNextWindowPos(ImVec2(right ? vp->Pos.x + vp->Size.x - 8 : vp->Pos.x + 8,
+                                   bottom ? vp->Pos.y + vp->Size.y - 8 : vp->Pos.y + 8),
+                            ImGuiCond_Always, ImVec2(right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f));
     ImGui::SetNextWindowBgAlpha(0.6f);
     ImGui::Begin("##fps", NULL,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
@@ -881,9 +1016,10 @@ void draw_menu(void)
         switch (page) {
         case 0: page_general(); break;
         case 1: page_graphics(); break;
-        case 2: page_audio(); break;
-        case 3: page_controls(); break;
-        case 4: page_folders(); break;
+        case 2: page_effects(); break;
+        case 3: page_audio(); break;
+        case 4: page_controls(); break;
+        case 5: page_folders(); break;
         }
     } else {
         page_features();
@@ -951,7 +1087,8 @@ void overlay_begin_rebind(int id, int slot, bool pad)
 bool overlay_open_page(const char *name)
 {
     static const struct { const char *name; int tab, page; } k[] = {
-        {"general", 0, 0}, {"graphics", 0, 1}, {"audio", 0, 2}, {"controls", 0, 3}, {"folders", 0, 4},
+        {"general", 0, 0}, {"graphics", 0, 1}, {"effects", 0, 2}, {"audio", 0, 3}, {"controls", 0, 4},
+        {"folders", 0, 5},
         {"features", 1, 0},
     };
     for (const auto &e : k)

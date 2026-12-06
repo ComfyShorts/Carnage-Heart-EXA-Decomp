@@ -571,7 +571,7 @@ int main(int argc, char **argv)
     psp_ge_set_raster_threads(raster_threads);
     psp_platform_overlay_start(disc, psp_savedata_root(), g_game_elf_path, psp_ge_raster_threads());
     if (settings_page && !overlay_open_page(settings_page))
-        SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, controls, folders, features), "
+        SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, effects, audio, controls, folders, features), "
                 "or the port was built without the overlay", settings_page);
     if (tone)
         return play_tone();

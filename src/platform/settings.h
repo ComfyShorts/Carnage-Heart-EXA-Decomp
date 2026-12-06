@@ -19,9 +19,17 @@
  *   texture_filter = game     # game, nearest or linear
  *   trilinear = no
  *   anisotropy = 1            # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples
- *   resolution = 1            # internal resolution: 1 (the PSP's 480 x 272) to 4
- *   antialiasing = 1          # supersampling: 1 (off), 2 or 3 (drawn that much larger, averaged)
+ *   resolution = 1            # internal resolution: 1 (the PSP's 480 x 272) to 8 (GPU; software 4)
+ *   antialiasing = 1          # supersampling: 1 (off) to 4 (drawn that much larger, averaged)
  *   dither = yes              # the PSP's dithering of 16-bit colour, when the game asks
+ *   fps_corner = top_left     # where Show the frame rate puts its counter
+ *   brightness = 0            # picture effects (GPU renderer only; all off by default):
+ *   contrast = 100            #   brightness -50..50, contrast 50..150 %, gamma 50..200 %
+ *   gamma = 100               #   (100 = none), saturation 0..200 % (100 = as drawn)
+ *   saturation = 100
+ *   sharpen = 0               #   sharpening 0..100 %
+ *   fxaa = no                 #   FXAA, an edge-smoothing filter
+ *   scanlines = 0             # dark lines between the PSP's 272 rows, 0..100 % (both renderers)
  *   [audio]
  *   volume = 100              # master, percent
  *   music = 100
@@ -57,6 +65,15 @@ enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_PIXELART, FILTER_COUNT };
 enum { FIT_KEEP_SHAPE, FIT_INTEGER, FIT_STRETCH, FIT_COUNT };
 enum { ASPECT_PSP, ASPECT_16_9, ASPECT_16_10, ASPECT_4_3, ASPECT_COUNT };
 enum { TEXFILTER_GAME, TEXFILTER_NEAREST, TEXFILTER_LINEAR, TEXFILTER_COUNT };
+enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT, CORNER_COUNT };
+
+/* Internal resolution's limits. The GPU renderer draws up to 8x (3840 x 2176) and, with
+ * anti-aliasing, up to 16x (7680 x 4352); the software renderer up to 4x and 8x. */
+#define SETTINGS_RES_MAX 8
+#define SETTINGS_AA_MAX 4
+#define SETTINGS_GPU_SCALE_MAX 16
+#define SETTINGS_SW_RES_MAX 4
+#define SETTINGS_SW_SCALE_MAX 8
 
 typedef struct Settings {
     /* [graphics] */
@@ -73,9 +90,18 @@ typedef struct Settings {
     int texture_filter; /* TEXFILTER_*: the GE's texture filter, or the game's choice */
     bool trilinear;     /* blend between mipmap levels wherever a texture has them */
     int anisotropy;     /* anisotropic filtering's samples: 1 (off), 2, 4, 8, 16 */
-    int resolution;     /* internal resolution, 1 (the PSP's) to 4 */
-    int antialiasing;   /* supersampling factor, 1 (off) to 3; resolution x this is at most 8 */
+    int resolution;     /* internal resolution, 1 (the PSP's) to SETTINGS_RES_MAX */
+    int antialiasing;   /* supersampling factor, 1 (off) to SETTINGS_AA_MAX (settings_scale) */
     bool dither;        /* the PSP's dithering, where the game turns it on */
+    int fps_corner;     /* CORNER_*: where the frame rate counter goes */
+    /* Picture effects on the finished picture (GPU renderer); the defaults change nothing. */
+    int brightness;     /* -50..50: added, in percent of full white */
+    int contrast;       /* 50..150 percent */
+    int gamma;          /* 50..200: the picture's gamma x 100 (above 100 = brighter mid-tones) */
+    int saturation;     /* 0..200 percent (0 = grey) */
+    int sharpen;        /* 0..100 percent */
+    bool fxaa;          /* FXAA edge smoothing */
+    int scanlines;      /* 0..100 percent darkness of the lines between the PSP's rows */
     /* [audio] (percent); live, except the driver */
     int volume, music, effects;
     bool mute, mute_in_background;
@@ -107,8 +133,17 @@ const char *settings_filter_name(int filter); /* "sharp", ... */
 const char *settings_fit_name(int fit);       /* "keep_shape", ... */
 const char *settings_aspect_name(int aspect); /* "psp", "16:9", ... */
 const char *settings_texfilter_name(int f);   /* "game", "nearest", "linear" */
-/* The GE's drawing scale: resolution x antialiasing, at most 8 (antialiasing lowered to fit). */
+const char *settings_corner_name(int c);      /* "top_left", ... */
+/* The internal resolution and anti-aliasing really used, for the GPU renderer (gpu =
+ * true: resolution up to 8, resolution x aa up to 16) or the software one (resolution up
+ * to 4, resolution x aa up to 8). Anti-aliasing is lowered first to fit. */
+void settings_scale(const Settings *s, bool gpu, int *res, int *aa);
+/* The software GE's drawing scale: settings_scale's res x aa for software. */
 int settings_draw_scale(const Settings *s);
+/* True when a picture effect (brightness ... fxaa) changes the picture. */
+bool settings_post_active(const Settings *s);
+/* Every [graphics] setting back to its default (the window's fullscreen state kept). */
+void settings_reset_graphics(Settings *s);
 
 /* CHEXA_SETTINGS, else settings.ini in the port's data folder beside the executable
  * (portable.h: data/settings.ini), next to controls.ini and the saves. */

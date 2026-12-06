@@ -69,9 +69,9 @@ typedef struct GpuState {
                                       * the buffer's alpha) */
 } GpuState;
 
-/* The GPU scale: the internal resolution (1 = 480 x 272) and the anti-aliasing factor
- * (drawn that many times larger again, averaged down when shown; resolution x aa is at
- * most 8, aa lowered to fit). From the next list on. */
+/* The GPU scale: the internal resolution (1 = 480 x 272, at most 8) and the
+ * anti-aliasing factor (drawn that many times larger again, averaged down when shown;
+ * resolution x aa is at most 16, aa lowered to fit). From the next list on. */
 void psp_gpu_set_scale(int resolution, int aa);
 /* Selects the GPU copy of the displayed buffer at VRAM offset fbp (made at the first
  * draw; `vram` is that buffer in VRAM, read when the game wrote it itself). False if
@@ -113,6 +113,15 @@ void psp_gpu_ge_frame_end(uint32_t fbp, int psm, int fbw);
 void psp_gpu_set_keep_software(bool on);
 /* Frames shown GPU-only and with both renderers, and copy-backs so far. */
 void psp_gpu_ge_stats(uint32_t *frames_only, uint32_t *frames_both, uint32_t *copybacks);
+
+/* The picture effects (settings.h: brightness -50..50, contrast, gamma and saturation in
+ * percent, sharpen 0..100, FXAA), applied to the finished picture on the GPU before it
+ * is scaled to the window. The defaults (0, 100, 100, 100, 0, off) turn them off. */
+void psp_gpu_set_post(int brightness, int contrast, int gamma, int saturation, int sharpen, bool fxaa);
+/* The internal resolution x anti-aliasing the GPU last couldn't make its pictures at
+ * (out of graphics memory, or too large for the card), or 0. The CPU's 1x picture is
+ * shown meanwhile. */
+int psp_gpu_failed_scale(void);
 
 /* Main thread: the GPU picture of the displayed buffer, if it is complete and VRAM
  * holds nothing the game wrote itself since; else NULL (show the software picture). */

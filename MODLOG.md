@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: internal resolution up to 8x, picture effects, more graphics options
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-pg9mzx` (commit pending, not merged)
+- **What changed:**
+  - Internal resolution up to **8x** with the GPU renderer (5x-8x added; 6x = 2880 x 1632,
+    8x = 3840 x 2176) and anti-aliasing up to **4x**; GPU resolution x anti-aliasing at
+    most 16 (7680 x 4352). Software keeps 4x / 8x. One function for both limits
+    (`settings_scale`). The menu shows what is really used, the drawing size, a graphics
+    memory estimate (orange above 1 GB) and a red note if the card couldn't make the picture.
+  - New page **Settings > Picture effects** (GPU): brightness, contrast, gamma, saturation,
+    sharpening (contrast-adaptive), FXAA, in one shader pass (`post.frag`) that is skipped
+    when all are at their defaults. **Scanlines** (both renderers).
+  - Graphics page: **Frame rate corner** for the FPS counter, **Reset all graphics settings**
+    (asks first). New `settings.ini` keys: `fps_corner`, `brightness`, `contrast`, `gamma`,
+    `saturation`, `sharpen`, `fxaa`, `scanlines`.
+- **Why:** the owner asked for at least 6x internal resolution and more graphics settings.
+- **Real or guess or not tested:**
+  - Real (cloud, lavapipe = Vulkan on the CPU): ctest `gpu_ge_draw_6x` and `_8x` match the
+    software GE at that size; `gpu_ge_draw_16x` (8x + 2x AA) matches VRAM inside shapes and
+    the averaging; `gpu_present` checks every effect against its formula; `settings_file`
+    checks limits, keys and the reset. Game run at 6x + 2x AA in the cloud: title and story
+    drawn by the GPU (676 GPU frames, 1 software).
+  - Guess: the graphics memory estimate (two shown buffers, not measured); 16x fitting every
+    desktop GPU (Vulkan only promises 4096 x 4096; a failure is caught and shown).
+  - Not tested: Windows / the RTX 3060 (speed at 6x-8x, the effects' look, scanlines);
+    gamepad use of the new sliders.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the game, F1 >
+  Graphics > Internal resolution 6x (then 8x), Show the frame rate on, play a battle; F1 >
+  Picture effects, move each slider and see the picture change; Reset buttons.
+- **Docs updated:** `docs/DESIGN.md` ("Plan: higher internal resolution and more graphics
+  options"), `docs/mod-features/` (internal-resolution, settings-overlay, README, new
+  colour-adjustments, sharpening, fxaa, scanlines), `README.md`.
+- **Known gaps:** effects don't apply with Software (except scanlines); MSAA, bloom,
+  texture upscaling, CRT curvature left out (see DESIGN.md).
+
 ## 2026-12-06: Move chip's side arrows, Start Test Program and Example Solution
 
 - **Date:** 2026-12-06

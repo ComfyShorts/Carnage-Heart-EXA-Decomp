@@ -51,7 +51,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 | Sound and music | Works | Music needs libavcodec, see Requirements |
 | Matchmaking | Menus only | Its matches don't run yet. [docs/matchmaking.md](docs/matchmaking.md) |
 | Story Mode | In progress | 85 steps; the first lessons are the most tested. [docs/story.md](docs/story.md) |
-| GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution, anti-aliasing and anisotropic filtering; the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
+| GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution (up to 8x; 6x and 8x not tested on Windows yet), anti-aliasing, anisotropic filtering and the optional picture effects (not tested on Windows yet); the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
 | Network play | Not supported | The port is offline and single-player for now |
 
 Flying and hovering robot bodies, the option parts, fuel and engine output don't have their
@@ -62,7 +62,8 @@ only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
 ## Features the port adds
 
 Things the PSP game doesn't have, each with its own how-to page: a settings menu (F1),
-keyboard and gamepad rebinding, internal resolution up to 4x, a resizable window, a portable
+keyboard and gamepad rebinding, internal resolution up to 8x (GPU), picture effects
+(colour, sharpening, FXAA, scanlines; all off by default), a resizable window, a portable
 install, `--unlock-all` for testing, and more. All of them are listed in
 [docs/mod-features/README.md](docs/mod-features/README.md).
 

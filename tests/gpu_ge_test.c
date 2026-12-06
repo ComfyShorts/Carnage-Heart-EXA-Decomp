@@ -39,6 +39,20 @@ typedef struct { uint32_t color; float x, y, z; } Col3D;
 
 static uint32_t *vram32(void) { return (uint32_t *)psp_ge_vram(); }
 
+/* Pictures read back, up to the GPU's largest scale (16x: 7680 x 4352). */
+#define MAX_PIC ((size_t)480 * 16 * 272 * 16)
+static uint32_t *pic_buf(int i)
+{
+    static uint32_t *b[4];
+    if (!b[i])
+        b[i] = malloc(MAX_PIC * sizeof *b[i]);
+    if (!b[i]) {
+        printf("FAIL  out of memory for a picture\n");
+        exit(1);
+    }
+    return b[i];
+}
+
 static void begin(void)
 {
     sceGuStart(GU_DIRECT, g_list, sizeof g_list);
@@ -450,7 +464,7 @@ static const int k_pts1[][2] = {{5, 5},     {15, 15},  {40, 25},  {30, 60},  {30
  * that the software GE's own internal-resolution copy (drawn alongside in this test). */
 static void compare(int n, const char *png, const int (*pts)[2], size_t npts, const char *what, int permille)
 {
-    static uint32_t gpu[480 * 4 * 272 * 4], ref[480 * 4 * 272 * 4];
+    uint32_t *gpu = pic_buf(0), *ref = pic_buf(1);
     int w = 0, h = 0;
     bool got = psp_gpu_ge_download(0, gpu, &w, &h);
     CHECK(got && w == 480 * n && h == 272 * n, "%dx %s: GPU picture read back (%d x %d)", n, what, w, h);
@@ -459,6 +473,16 @@ static void compare(int n, const char *png, const int (*pts)[2], size_t npts, co
     if (n == 1) {
         for (int y = 0; y < 272; y++)
             memcpy(ref + y * 480, vram32() + y * 512, 480 * 4);
+    } else if (n > 8) {
+        /* Larger than the software GE draws (8x): inside shapes the GPU's pixels must
+         * match VRAM's 1x ones. */
+        for (size_t i = 0; i < npts; i++) {
+            uint32_t g = gpu[(size_t)(pts[i][1] * n + n / 2) * w + pts[i][0] * n + n / 2];
+            uint32_t v = vram32()[pts[i][1] * 512 + pts[i][0]];
+            CHECK(diff(g, v) <= 2, "%dx %s: pixel %d,%d GPU %06X VRAM %06X", n, what, pts[i][0], pts[i][1],
+                  (unsigned)(g & 0xFFFFFF), (unsigned)(v & 0xFFFFFF));
+        }
+        return;
     } else {
         PspGeShadow sh;
         bool have = psp_ge_shadow_lock(0, 512, GU_PSM_8888, &sh);
@@ -510,7 +534,7 @@ static void compare(int n, const char *png, const int (*pts)[2], size_t npts, co
 /* Anti-aliasing: the shown picture is the drawn one with each aa x aa block averaged. */
 static void check_aa(int res, int aa)
 {
-    static uint32_t big[480 * 8 * 272 * 8], small[480 * 4 * 272 * 4];
+    uint32_t *big = pic_buf(2), *small = pic_buf(3);
     int bw = 0, bh = 0, sw = 0, sh = 0;
     bool got = psp_gpu_ge_download(0, big, &bw, &bh) && psp_gpu_ge_download_shown(0, small, &sw, &sh);
     CHECK(got && sw == 480 * res && sh == 272 * res && bw == sw * aa,
@@ -582,6 +606,32 @@ int main(int argc, char **argv)
     SDL_WaitThread(th, NULL);
     compare(scale, png, k_pts1, SDL_arraysize(k_pts1), "scene", 5);
     CHECK(psp_gpu_ge_shown(0, GU_PSM_8888, 512) != NULL, "the GPU picture is shown (everything was on the GPU)");
+    {
+        /* The picture effects on the GPU's picture (saturation 0: grey), as the window shows it. */
+        psp_gpu_set_post(0, 100, 100, 0, 0, false);
+        SDL_Texture *t = psp_gpu_ge_shown(0, GU_PSM_8888, 512);
+        int coloured = 0, n = 0;
+        if (t) {
+            SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+            SDL_RenderClear(r);
+            SDL_RenderTexture(r, t, NULL, NULL);
+            SDL_Surface *sf = SDL_RenderReadPixels(r, NULL);
+            SDL_Surface *c = sf ? SDL_ConvertSurface(sf, SDL_PIXELFORMAT_ABGR8888) : NULL;
+            for (int y = 0; c && y < c->h; y += 3)
+                for (int x = 0; x < c->w; x += 3) {
+                    uint32_t p = ((const uint32_t *)((const uint8_t *)c->pixels + y * c->pitch))[x];
+                    int r8 = p & 255, g8 = (p >> 8) & 255, b8 = (p >> 16) & 255;
+                    coloured += abs(r8 - g8) > 2 || abs(g8 - b8) > 2;
+                    n++;
+                }
+            SDL_DestroySurface(c);
+            SDL_DestroySurface(sf);
+            SDL_RenderPresent(r);
+        }
+        CHECK(t && n > 1000 && coloured == 0, "picture effects on the GPU picture: saturation 0%% is grey "
+              "(%d of %d pixels coloured)", coloured, n);
+        psp_gpu_set_post(0, 100, 100, 100, 0, false);
+    }
     if (aa > 1)
         check_aa(res, aa);
 
@@ -618,7 +668,7 @@ int main(int argc, char **argv)
     begin();
     sprite(0xFF0000FF, 10, 10, 20, 20, 0);
     end();
-    static uint32_t gpu[480 * 4 * 272 * 4];
+    uint32_t *gpu = pic_buf(0);
     int w = 0, h = 0;
     psp_gpu_ge_download(0, gpu, &w, &h);
     uint32_t got = w ? gpu[(size_t)(100 * scale + scale / 2) * w + 100 * scale + scale / 2] : 0;

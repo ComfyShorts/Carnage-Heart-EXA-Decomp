@@ -531,6 +531,57 @@ As built:
 3. PR 46 (the CPU internal resolution) stays: it is the exact option, and the GPU
    renderer uses the same Internal resolution / Anti-aliasing settings.
 
+## Plan: higher internal resolution and more graphics options (branch `claude/project-thread-pg9mzx`, 2026-12-06)
+
+The owner asked for at least 6x internal resolution and more graphics settings. Ground
+rule as before: every new option is off by default, so the default picture stays the
+PSP's.
+
+**What was picked, and why:**
+
+1. **Internal resolution up to 8x on the GPU** (6x = 2880 x 1632, 8x = 3840 x 2176), and
+   **anti-aliasing up to 4x**, with internal resolution x anti-aliasing at most 16
+   (7680 x 4352, under the 16384 x 16384 that desktop GPUs allow; Vulkan only promises
+   4096, so a card that can't make the picture is caught: `psp_gpu_failed_scale`, a red
+   note in the menu, the CPU's 1x picture meanwhile). Software keeps its old limits
+   (4x, and 8x with anti-aliasing) because each step is CPU work. `settings_scale`
+   gives both limits in one place. The menu estimates the graphics memory (two shown
+   buffers, colour + depth at the drawing size, the averaged copy, the effects' copy)
+   and warns above 1 GB. The estimate is a guess, not a measurement.
+2. **Picture effects** on their own page (Settings > Picture effects), GPU only: one
+   fragment shader (`post.frag`) on the finished picture at the internal resolution,
+   before it is scaled to the window: FXAA, sharpening (contrast-adaptive, the idea of
+   AMD's CAS), then brightness, contrast, saturation and gamma. The pass is skipped
+   entirely when every effect is at its default. For the GPU's own picture it is an
+   extra pass into a texture of the shown size (`post_pass`); for the CPU's picture on
+   the GPU it replaces the present shader in the same pass.
+3. **Scanlines** (both renderers): 272 half-row dark bars drawn by SDL's renderer in the
+   480 x 272 logical screen, so they follow the window's scale.
+4. **Frame rate counter corner**, and **Reset all graphics settings** (with a Yes/No).
+
+**Left out, and why:**
+
+- **FPS cap / game speed:** the game's clock is PSP frames (battles step once a frame),
+  so showing fewer frames changes the game, as noted before.
+- **HUD scaling, widescreen:** the game draws its HUD into the same picture, and the
+  PSP screen is already 16:9; a wider view would mean changing the game's camera.
+- **MSAA:** supersampling already covers it and works with every PSP blend and stencil
+  case; MSAA would need multisampled targets plus resolves in the copy-back path.
+- **Bloom, texture upscaling (xBRZ and the like), CRT curvature:** larger work that
+  changes the game's look a lot; later if the owner wants them.
+- **Fog off / draw distance:** fog is how the maps hide their far edge; turning it off
+  would show the edge of the world. **Shadow/lighting quality:** the game's lighting is
+  the GE's per-vertex lighting; there is nothing higher to raise it to.
+- **Adaptive vsync:** SDL 3.4's GPU renderer only offers on and off.
+
+**Tests:** `gpu_present` checks each effect against its formula (grey at saturation 0,
++51 at brightness 20, contrast 150 %, gamma 200 %), FXAA and sharpening leave a flat
+picture alone, FXAA blends a stepped edge, sharpening steepens a soft one.
+`gpu_ge_draw_6x` and `_8x` compare the GPU with the software GE at that scale;
+`gpu_ge_draw_16x` (8x + 2x anti-aliasing) checks the drawn points against VRAM and the
+averaging. `settings_file` checks the limits, the new keys and the reset. All in the
+cloud on lavapipe (Vulkan on the CPU): **not tested on a real GPU**.
+
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 
 What the game does (from the Ghidra export; details in `docs/screens.md`, "Software Setup"):
