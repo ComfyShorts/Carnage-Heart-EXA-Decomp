@@ -24,11 +24,13 @@
 #include "ge.h"
 #include "gu.h"
 #include "heap.h"
+#include "lesson.h"
 #include "oke_soft.h"
 #include "soft_angle.h"
 #include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
+#include "soft_example.h"
 
 static int failures, verbose;
 static _Alignas(64) uint32_t g_list[0x10000];
@@ -265,6 +267,53 @@ int main(int argc, char **argv)
         render(&mv, true, b_px);
         sheet_add(b_px);
         CHECK(differ(a_px, b_px) > 0, "Move 120: the number replaces the infinity mark");
+        {
+            /* Move's direction byte picks a table word whose byte 3 turns the arrow a
+             * quarter (sceGuSprite's corner 1: one axis swapped, the GE rotates the
+             * texture; PPSSPP RotateUV). Directions 0 / 1 are Left / Right (the owner's
+             * shots: the info panel says Left / Right), 2 / 3 Forward / Backward. Each
+             * arrow's face pixels (where it differs from the bare tile): the bounding box
+             * and the centroid, which leans toward the tail (sd_cicn0's
+             * arrow has a long, wide shaft and a short head). */
+            static uint32_t face[4][CELL * CELL], tile[CELL * CELL];
+            PgChipCommand m = chip(0x1E);
+            m.b[4] = 0;
+            m.b[5] = 0;
+            render(&m, false, tile);
+            for (int d = 0; d < 4; d++) {
+                m.b[2] = (uint8_t)d;
+                render(&m, true, face[d]);
+                sheet_add(face[d]);
+            }
+            /* the arrow's pixels: off the bare tile, where the four faces don't all agree
+             * (the infinity mark is the same in each) */
+            float cx[4], cy[4];
+            int bw[4], bh[4];
+            for (int d = 0; d < 4; d++) {
+                long sx = 0, sy = 0, n = 0;
+                int x0 = CELL, y0 = CELL, x1 = -1, y1 = -1;
+                for (int i = 0; i < CELL * CELL; i++) {
+                    int same = 0;
+                    for (int e = 0; e < 4; e++)
+                        same += face[e][i] == face[d][i];
+                    if (same == 4 || face[d][i] == tile[i])
+                        continue;
+                    int x = i % CELL, y = i / CELL;
+                    sx += x, sy += y, n++;
+                    x0 = SDL_min(x0, x), x1 = SDL_max(x1, x), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y);
+                }
+                cx[d] = n ? (float)sx / n : 0;
+                cy[d] = n ? (float)sy / n : 0;
+                bw[d] = x1 - x0 + 1;
+                bh[d] = y1 - y0 + 1;
+            }
+            CHECK(cy[2] > cy[3], "Move Forward's arrow points up, Backward's down (centroid y %.1f / %.1f)", cy[2],
+                  cy[3]);
+            CHECK(cx[0] > cx[1], "Move Left's arrow points left, Right's right (centroid x %.1f / %.1f)", cx[0], cx[1]);
+            CHECK((bw[0] - bh[0]) * (bw[2] - bh[2]) <= 0 && (bw[1] - bh[1]) * (bw[3] - bh[3]) <= 0,
+                  "Move Left / Right: the up arrow turned a quarter (%dx%d, %dx%d; up %dx%d)", bw[0], bh[0], bw[1],
+                  bh[1], bw[2], bh[2]);
+        }
         PgChipCommand w0 = chip(0x03), w1 = chip(0x03);
         w0.b[2] = 0;
         w1.b[2] = 1;
@@ -401,6 +450,37 @@ int main(int argc, char **argv)
     CHECK(soft_scroll_box(0x100, 0x120, 0x40, 0x50, 0x100) == 0xD0, "scroll: 0x30 left of the box scrolls back 0x30");
     CHECK(soft_scroll_box(0, 0x2D, 0x40, 0x50, 0x100) == -0x23,
           "scroll: no clamp at the areas' edge (the first cell, 0x2D, scrolls to -0x23)");
+
+    /* Example Solution (CLectureSampleAnswers): the pack's answers.conf, its lesson
+     * numbers named as the owner's PPSSPP list shows them, and a sample card read. */
+    {
+        int n = soft_example_count();
+        CHECK(n == 36, "answers.conf: %d answers", n);
+        const SoftExample *first = soft_example_get(0);
+        CHECK(first && first->lecture == 5 && first->copy_type == EXAMPLE_PROGRAM &&
+                  !strcmp(first->file, "oke_l05_a.bin") && strchr(first->comment, '\n'),
+              "the first answer: lecture 5, copy type 0, oke_l05_a.bin, a two-line comment");
+        static const struct { int lecture; const char *title; } k_names[] = {
+            {5, "Manual OKE Setup"}, {13, "8-Directional Movement"}, {16, "Camera Control"}, {20, "Reticle Overview"},
+        };
+        for (size_t i = 0; i < sizeof k_names / sizeof k_names[0]; i++) {
+            const char *t = lesson_title(lesson_card_numbered(k_names[i].lecture));
+            CHECK(!strcmp(t, k_names[i].title), "lecture %d is \"%s\" (got \"%s\")", k_names[i].lecture,
+                  k_names[i].title, t);
+        }
+        static OkeDataBase card;
+        CHECK(first && soft_example_card(first, &card) && card.software.width[0] > 0,
+              "oke_l05_a.bin reads as a card (main program %d wide)", card.software.width[0]);
+        /* the value copy: "\n" breaks a line, a Shift-JIS pair whose second byte is a
+         * backslash (0x81 0x5C) stays whole */
+        static const char conf[] = "[COMMON]\r\npath\t= dir/\r\n[ANSWER]\r\nlecture = 7\r\n"
+                                   "copy_type = 2\r\nfile = a.bin\r\ncomment = x\x81\\n\\ny\r\n";
+        CHECK(soft_example_parse(conf, (long)sizeof conf - 1) == 1, "parse: one answer");
+        const SoftExample *e = soft_example_get(0);
+        CHECK(e && e->lecture == 7 && e->copy_type == 2 && !strcmp(e->file, "a.bin") &&
+                  !strcmp(e->comment, "x\x81\\n\ny"),
+              "parse: lecture, copy type, file and the comment's escapes");
+    }
 
     if (png) {
         SDL_Surface *s = SDL_CreateSurfaceFrom(7 * CELL, 14 * CELL, SDL_PIXELFORMAT_ABGR8888, g_sheet, 7 * CELL * 4);

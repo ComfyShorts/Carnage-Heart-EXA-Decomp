@@ -860,6 +860,12 @@ static void update_parts(void)
     }
 }
 
+void oke_menu_resume(void)
+{
+    if (g.mode == MODE_SOFTWARE)
+        soft_resume();
+}
+
 int oke_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
@@ -887,13 +893,17 @@ int oke_menu_update(float dt)
             part_view_update(dt);
         }
         break;
-    case MODE_SOFTWARE:
-        if (!soft_update(dt)) {
+    case MODE_SOFTWARE: {
+        int r = soft_update(dt);
+        if (r == SOFT_TEST)
+            return 2; /* Start Test Program: battle_menu runs the test, then oke_menu_resume */
+        if (!r) {
             g.mode = MODE_TOP;
             build_top_menu();
             music_menu(); /* the flow behind it starts again with FUN_0888d2ac (FUN_088377e8) */
         }
         break;
+    }
     case MODE_SLIDER: update_slider(); break;
     case MODE_NAME: update_name(); break;
     case MODE_PRIVACY: update_privacy(); break;

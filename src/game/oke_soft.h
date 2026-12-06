@@ -9,8 +9,13 @@
 #include "menu_title.h"
 
 void soft_open(int card);
-/* 1 while open, 0 once it has written the program back into the card and closed. */
+/* 1 while open, 0 once it has written the program back into the card and closed,
+ * SOFT_TEST once after Start Test Program's Yes (the program written back; the editor
+ * stays open: the caller runs the test battle, then calls soft_resume). */
+#define SOFT_TEST 2
 int soft_update(float dt);
+/* Back from the test battle (CSoftDesignFlow FUN_08a78e54): the editor's music again. */
+void soft_resume(void);
 void soft_draw(void);
 /* What is drawn after the title band (the chip list). */
 void soft_draw_over(void);

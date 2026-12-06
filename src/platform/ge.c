@@ -1207,12 +1207,41 @@ static void texcoords(const Target *t, const Vtx *v, float *u, float *vv)
     }
 }
 
+/* draw_sprite's quarter-turned case: u = ua..ub from ya to yb, v = va..vb from xa to xb
+ * (the corners as the first vertex gives them, before sorting). */
+static void draw_sprite_turned(const Target *t, const Vtx *a, const Vtx *b, float xa, float ya, float xb, float yb,
+                               float ua, float va, float ub, float vb)
+{
+    (void)a;
+    float du = yb != ya ? (ub - ua) / (yb - ya) : 0, dv = xb != xa ? (vb - va) / (xb - xa) : 0;
+    float lx = xa < xb ? xa : xb, hx = xa < xb ? xb : xa, ly = ya < yb ? ya : yb, hy = ya < yb ? yb : ya;
+    int x0 = (int)ceilf(lx - 0.5f), x1 = (int)ceilf(hx - 0.5f);
+    int y0 = (int)ceilf(ly - 0.5f), y1 = (int)ceilf(hy - 0.5f);
+    uint32_t color = pack(b->c);
+    float lod = fabsf(du) < 1.0f && fabsf(dv) < 1.0f ? -1.0f : lod_of(&t->tx, fmaxf(fabsf(du), fabsf(dv)));
+    int ys = y0 < t->by0 ? t->by0 : y0, ye = y1 - 1 < t->by1 ? y1 - 1 : t->by1;
+    int xs = x0 < t->bx0 ? t->bx0 : x0, xe = x1 - 1 < t->bx1 ? x1 - 1 : t->bx1;
+    for (int y = ys; y <= ye; y++) {
+        float u = ua + (y + 0.5f - ya) * du;
+        for (int x = xs; x <= xe; x++)
+            plot(t, x, y, b->z, color, u, va + (x + 0.5f - xa) * dv, lod, b->fog, 0);
+    }
+}
+
 static void draw_sprite(const Target *t, const Vtx *a, const Vtx *b)
 {
     float xa = a->x, xb = b->x, ya = a->y, yb = b->y;
     float ua, va, ub, vb;
     texcoords(t, a, &ua, &va);
     texcoords(t, b, &ub, &vb);
+    /* A sprite whose vertices are swapped on one axis only (sceGuSprite's corner 1 or
+     * 3) is turned a quarter, not mirrored: the hardware takes u down the sprite and v
+     * across it (PPSSPP: RotateUV, SoftwareTransformCommon.cpp). From the first
+     * vertex: v runs with x, u with y. */
+    if ((xa < xb && ya > yb) || (xa > xb && ya < yb)) {
+        draw_sprite_turned(t, a, b, xa, ya, xb, yb, ua, va, ub, vb);
+        return;
+    }
     if (xa > xb) { float s = xa; xa = xb; xb = s; s = ua; ua = ub; ub = s; }
     if (ya > yb) { float s = ya; ya = yb; yb = s; s = va; va = vb; vb = s; }
     int x0 = (int)ceilf(xa - 0.5f), x1 = (int)ceilf(xb - 0.5f);
@@ -2551,6 +2580,11 @@ static void gpu_emit(const Target *t, int kind, const Vtx *a, const Vtx *b, cons
         GpuVtx p1 = pa, p3 = pa;
         p1.x = pb.x, p1.u = pb.u;
         p3.y = pb.y, p3.v = pb.v;
+        if ((a->x < b->x && a->y > b->y) || (a->x > b->x && a->y < b->y)) {
+            /* draw_sprite's quarter turn: v runs with x, u with y */
+            p1.u = pa.u, p1.v = pb.v;
+            p3.u = pb.u, p3.v = pa.v;
+        }
         gpu_quad(v, pa, p1, pb, p3);
         if (t->tex && !st.mip) {
             /* draw_sprite: the minifying or the magnifying filter for the whole sprite,

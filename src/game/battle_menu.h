@@ -91,6 +91,10 @@ int battle_menu_stage_part(int stage);
 const char *battle_menu_stage_name(int stage);
 int battle_menu_stage_place(int stage);
 const char *battle_menu_test_string(int id);
+/* Software Setup's Start Test Program: the card is in a test team (FUN_08a80fd0), and
+ * the Test Program screen's message when a team is empty (NULL: both have members). */
+bool battle_menu_test_has_card(int card);
+const char *battle_menu_test_missing(void);
 
 
 /* The System Menu's Load Game read a file: its kind (SAVE_STORY / SAVE_BATTLE), once,

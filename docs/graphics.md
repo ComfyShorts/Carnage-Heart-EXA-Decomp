@@ -236,6 +236,13 @@ Almost all the time was the rasterizer. What changed:
   Sprites stop at the scissor; clear-mode sprites fill rows directly. Lines step only
   where they are on screen (found by binary search on the same expression), which
   removed 30-70 ms frames in battles where a line ended far off screen.
+- **Turned sprites.** A sprite whose two corners are swapped on exactly one axis
+  (x1 < x2 with y1 > y2, or the other way) draws its texture turned a quarter, not
+  mirrored, as the PSP's GE does (PPSSPP's RotateUV): read from the first vertex, v
+  runs along x and u along y. The game's chip faces use it for Move's left and right
+  arrows (corner byte of the face word). Both the software rasterizer
+  (`draw_sprite_turned` in `src/platform/ge.c`) and the GPU path's sprite quad do it;
+  the GPU path is not tested.
 - **Presenting.** The screen texture is copied without blending (the PSP's display
   ignores the frame buffer's alpha, which holds the stencil).
 

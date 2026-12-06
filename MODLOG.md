@@ -2,6 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Move chip's side arrows, Start Test Program and Example Solution
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-caluim` (commit pending, not merged)
+- **What changed:**
+  - Sprites whose corners are swapped on one axis now draw their picture turned a quarter
+    (as the PSP does), not mirrored (`src/platform/ge.c`, software and GPU paths). The Move
+    chip's Left / Right arrows now point left / right (they showed down / up).
+  - Software Setup's Start Test Program: the game's Yes/No (0x187 / 0x188), then the test
+    battle with the Test Program settings, then back to Software Setup.
+  - Software Setup's Example Solution: the list from the disc's `answers.conf`
+    (`src/game/soft_example.c`), the three paste kinds (program; program + hardware;
+    program + hardware + notes) with the game's questions.
+- **Why:** the owner's screenshots showed wrong arrows and both menu items unported.
+- **Real or guess or not tested:**
+  - Real: the face word's corner byte and the GE's quarter turn; modes 0x2D / 0x27-0x2A,
+    the questions, the listed test (`FUN_08934164`), the copied hardware fields.
+  - Checked in the cloud: the chip face sheet; the Start Test Program dialog and battle
+    and the return; the Example list against the owner's PPSSPP shot; pastes of type 0 and 2.
+    New checks in ctest `chip_faces` (Move arrow direction, answers.conf parse and titles).
+  - Guess: the music on return from the test battle; the message when a test team is empty
+    (port's); the list's bottom bound 223 is measured from PPSSPP.
+  - Not tested: Windows; the GPU renderer's turned sprite; the lesson script after a paste
+    (not ported).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; place a Move chip
+  and set Movement Direction Left / Right; with test teams set, Software Setup > Start Test
+  Program > Yes; in Story Mode after some lessons, Software Setup > Example Solution.
+- **Docs updated:** `docs/screens.md`, `docs/graphics.md`, `README.md`.
+- **Known gaps:** the list's slide-in; the lesson script mode 0x35.
+
 ## 2026-12-06: the bodies' camera pitch (Cam. Height High Altitude, RC view tilt)
 
 - **Date:** 2026-12-06
