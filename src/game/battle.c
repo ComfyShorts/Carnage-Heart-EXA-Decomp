@@ -1,6 +1,7 @@
 /* See battle.h and docs/battle.md. */
 #include "battle.h"
 #include "battle_sim.h"
+#include "missile_smoke.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
 #include "battle_result.h"
@@ -278,6 +279,7 @@ static void battle_sound(void *user, int se, float x, float y);
 
 static void build_hints(const Oke *o);
 static void radar_reset(void);
+static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
@@ -361,6 +363,7 @@ static bool start_battle(void)
     g_weapon_clock = 0.0f;
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
+    smoke_reset();
     battle_pause_reset(set->kind);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
@@ -638,14 +641,254 @@ typedef struct ShotVertex {
     float x, y, z;
 } ShotVertex;
 
+/* CBulletModelManager (Setup FUN_0889a1f4): the 61 bullet models, effect/ef_*.gmo
+ * named by the pointer table at 0x08c7a498, loaded once. Each bullet row (0x28 bytes
+ * at 0x08bca59c, the bullet's +0x184 row) names its head model (+0) and a second
+ * model (+4, the rocket flame ef_rf_s, or ef_pl01 / ef_mfire), 0x3d none, and the
+ * second model's scale (+8, float). +0x24 is a roll speed (radians a second, 12.6 for
+ * the hand grenades and napalm). The models point down -z: the nose at z = 0. */
+#define BULLET_MODELS 0x3d
+#define BULLET_MODEL_NAMES 0x00476498u /* 0x08c7a498 */
+#define BULLET_MODEL_ROWS 0x003C659Cu  /* 0x08bca59c */
+#define BULLET_ROWS 72
+
+static Gmo *g_bullet_gmo[BULLET_MODELS];
+static bool g_bullet_tried[BULLET_MODELS];
+
+static Gmo *bullet_model(int m)
+{
+    if (m < 0 || m >= BULLET_MODELS)
+        return NULL;
+    if (!g_bullet_tried[m]) {
+        g_bullet_tried[m] = true;
+        uint32_t p = gamedata_word(BULLET_MODEL_NAMES + 4u * (uint32_t)m, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u; /* relocated pointers are offsets from the load address */
+        const char *name = p ? gamedata_string(p) : NULL;
+        if (name && name[0])
+            g_bullet_gmo[m] = gmo_load(name);
+        if (!g_bullet_gmo[m])
+            SDL_Log("[battle] bullet model %d (%s) not loaded", m, name ? name : "?");
+    }
+    return g_bullet_gmo[m];
+}
+
+/* FUN_0881026c, CBattleBulletManager's draw: each bullet's two models with lighting
+ * off, at the bullet's place, turned to its flight (the bullet's matrix +0x70) and
+ * scaled (head 1, the second model by its row's +8). Returns false for a shot with
+ * no model, which draw_shots3d then shows as a line. */
+static bool draw_bullet3d(const Shot *s)
+{
+    if (s->bullet < 0 || s->bullet >= BULLET_ROWS)
+        return false;
+    uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+    int head = (int)gamedata_word(row, BULLET_MODELS), tail = (int)gamedata_word(row + 4, BULLET_MODELS);
+    Gmo *mh = bullet_model(head), *mt = bullet_model(tail);
+    if (!mh && !mt)
+        return false;
+    float p[3];
+    world_pos(s->x, s->y, p);
+    p[1] += s->z;
+    /* the flight direction (field x, height, y = world x, y, z) */
+    float z[3] = {s->vx, s->vz, s->vy};
+    float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+    if (zl < 1e-4f)
+        return true;
+    for (int i = 0; i < 3; i++)
+        z[i] /= zl;
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(z[1]) > 0.99f) {
+        up[1] = 0.0f;
+        up[2] = 1.0f;
+    }
+    float x[3] = {up[1] * z[2] - up[2] * z[1], up[2] * z[0] - up[0] * z[2], up[0] * z[1] - up[1] * z[0]};
+    float xl = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    for (int i = 0; i < 3; i++)
+        x[i] /= xl;
+    float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+    float roll = ed_float(row + 0x24, 0.0f) * s->age;
+    if (roll != 0.0f) { /* turn x and y about the flight */
+        float c = cosf(roll), sn = sinf(roll), nx[3], ny[3];
+        for (int i = 0; i < 3; i++) {
+            nx[i] = x[i] * c + y[i] * sn;
+            ny[i] = y[i] * c - x[i] * sn;
+        }
+        memcpy(x, nx, sizeof x);
+        memcpy(y, ny, sizeof y);
+    }
+    for (int k = 0; k < 2; k++) {
+        Gmo *g = k ? mt : mh;
+        if (!g)
+            continue;
+        float sc = k ? ed_float(row + 8, 1.0f) : 1.0f;
+        ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
+                             z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&m);
+        gmo_draw(g);
+    }
+    return true;
+}
+
+/* CMissileSmokeMgr (0x100 smokes; update FUN_08961e9c / FUN_08961954, draw
+ * FUN_08961f18 / FUN_08961ac4). A bullet whose row has a smoke width (+0x1c > 0, the
+ * missiles and rockets) starts one at launch (FUN_08811940 -> FUN_08962040): width
+ * W = +0x1c, life 0.5 s (0.2 s when W < 0.6). Each bullet update (FUN_08810024 ->
+ * FUN_08961860) puts the newest point at the bullet's place moved by +0x20 along its
+ * flight (behind it), with half the bullet's velocity, and every third update keeps
+ * it and starts a new one (10 points at most, a ring). Each update every point but
+ * the newest ages, slows to 0.9 of its speed and drifts; points past the life drop
+ * off the tail, and the smoke ends when one point is left. Drawn lit by ambient only:
+ * between each two points the model 0x3c (ef_msm00, 5 long down -z) placed at the
+ * newer point, its z along the gap times 0.22 x the gap (x a fade over the last 0.1
+ * s), x and y times (1 + age / life) x W; ambient white with alpha 1 - age / life, skipped
+ * under 24 (0x08c82628). The game's smoke model is set in the constructor
+ * (LAB_08961740: +0x168 = 0x3c, a point every +0x17c = 3 updates). */
+#define SMOKE_MAX 64
+#define SMOKE_MODEL 0x3c
+#define SMOKE_ALPHA_MIN 0x0047E628u /* 0x08c82628 */
+
+typedef MissileSmoke Smoke;
+
+static Smoke g_smoke[SMOKE_MAX];
+static float g_smoke_shot_age[MAX_SHOTS]; /* each shot slot's age last update: a new shot restarts */
+static bool g_smoke_shot_has[MAX_SHOTS];
+
+static void smoke_reset(void)
+{
+    memset(g_smoke, 0, sizeof g_smoke);
+    memset(g_smoke_shot_has, 0, sizeof g_smoke_shot_has);
+}
+
+/* The bullet's smoke point (world) and half its velocity (world units a second). */
+static bool smoke_point(const Shot *s, float ofs, float p[3], float v[3])
+{
+    float d[3] = {s->vx, s->vz, s->vy};
+    float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (l < 1e-4f)
+        return false;
+    world_pos(s->x, s->y, p);
+    p[1] += s->z;
+    for (int i = 0; i < 3; i++) {
+        p[i] += d[i] / l * ofs;
+        v[i] = d[i] * 0.5f;
+    }
+    return true;
+}
+
+static void smoke_update(float dt)
+{
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const Shot *s = &g_b.shots[i];
+        bool fresh = s->live && (!g_smoke_shot_has[i] || s->age < g_smoke_shot_age[i]);
+        if (!s->live || fresh)
+            for (int k = 0; k < SMOKE_MAX; k++) /* the old bullet ended: its smoke goes on alone */
+                if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
+                    g_smoke[k].attached = false;
+        g_smoke_shot_has[i] = s->live;
+        g_smoke_shot_age[i] = s->age;
+        if (!s->live || s->mine >= 0 || s->melee || s->bullet < 0 || s->bullet >= BULLET_ROWS)
+            continue;
+        uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+        float width = ed_float(row + 0x1c, 0.0f), ofs = ed_float(row + 0x20, 0.0f), p[3], v[3];
+        if (!(width > 0.0f) || !smoke_point(s, ofs, p, v))
+            continue;
+        Smoke *m = NULL;
+        if (!fresh)
+            for (int k = 0; k < SMOKE_MAX && !m; k++)
+                if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
+                    m = &g_smoke[k];
+        if (!m) {
+            if (!fresh)
+                continue; /* no room when it started */
+            for (int k = 0; k < SMOKE_MAX && !m; k++)
+                if (!g_smoke[k].live)
+                    m = &g_smoke[k];
+            if (!m)
+                continue;
+            missile_smoke_start(m, i, width, p, v); /* FUN_08961768 */
+            continue;
+        }
+        missile_smoke_add(m, p, v);
+    }
+    for (int k = 0; k < SMOKE_MAX; k++) /* FUN_08961954 for each smoke */
+        missile_smoke_age(&g_smoke[k], dt);
+}
+
+static void draw_smoke3d(void)
+{
+    Gmo *g = bullet_model(SMOKE_MODEL);
+    if (!g)
+        return;
+    int min_alpha = (int)gamedata_word(SMOKE_ALPHA_MIN, 24);
+    /* FUN_08961f18: lighting on with the four lights off, so the colour is the global
+     * ambient (white, the smoke's alpha) times the material's ambient; the material's
+     * diffuse is black, so unlit it would add nothing. */
+    sceGuEnable(GU_LIGHTING);
+    for (int l = 0; l < 4; l++)
+        sceGuDisable(GU_LIGHT0 + l);
+    for (int k = 0; k < SMOKE_MAX; k++) {
+        const Smoke *m = &g_smoke[k];
+        if (!m->live)
+            continue;
+        int j = m->start;
+        for (int n = 0; n < m->count - 1; n++, j = (j + 1) % SMOKE_POINTS) {
+            int nx = (j + 1) % SMOKE_POINTS;
+            float t = m->age[j] / m->life, left = m->life - m->age[j];
+            float fade = left < 0.1f ? left / 0.1f : 1.0f;
+            float a = SDL_clamp(1.0f - t, 0.0f, 1.0f);
+            if ((int)(a * 255.0f) < min_alpha)
+                continue;
+            /* FUN_08961528: z along the gap, x = up x z, y = z x x */
+            float z[3] = {m->pos[nx][0] - m->pos[j][0], m->pos[nx][1] - m->pos[j][1], m->pos[nx][2] - m->pos[j][2]};
+            float l = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
+            if (l <= 0.01f)
+                continue;
+            for (int r = 0; r < 3; r++)
+                z[r] /= l;
+            float x[3] = {z[2], 0.0f, -z[0]}; /* (0,1,0) x z */
+            float xl = sqrtf(x[0] * x[0] + x[2] * x[2]);
+            if (xl < 0.0001f) { /* straight up or down: -((1,0,0) x z) */
+                x[0] = 0.0f;
+                x[1] = z[2];
+                x[2] = -z[1];
+                xl = sqrtf(x[1] * x[1] + x[2] * x[2]);
+            }
+            for (int r = 0; r < 3; r++)
+                x[r] /= xl;
+            float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+            float w = (t + 1.0f) * m->width, zl = fade * l * 0.22f;
+            ScePspFMatrix4 mm = {{x[0] * w, x[1] * w, x[2] * w, 0, y[0] * w, y[1] * w, y[2] * w, 0, z[0] * zl,
+                                  z[1] * zl, z[2] * zl, 0, m->pos[nx][0], m->pos[nx][1], m->pos[nx][2], 1}};
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadMatrix(&mm);
+            sceGuAmbient((uint32_t)(a * 255.0f) << 24 | 0xFFFFFFu);
+            gmo_draw(g);
+        }
+    }
+    sceGuAmbient(0xFFFFFFFFu);
+    sceGuDisable(GU_LIGHTING);
+}
+
 static void draw_shots3d(void)
 {
+    sceGuDisable(GU_LIGHTING);
+    for (int i = 0; i < MAX_SHOTS; i++)
+        if (g_b.shots[i].live && g_b.shots[i].mine < 0 && !g_b.shots[i].melee)
+            draw_bullet3d(&g_b.shots[i]);
+    picture_set_blend(BLEND_ALPHA);
     ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * MAX_SHOTS * 2);
     int n = 0;
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot *s = &g_b.shots[i];
         if (!s->live)
             continue;
+        if (s->mine < 0 && !s->melee && s->bullet >= 0 && s->bullet < BULLET_ROWS) {
+            uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
+            if (bullet_model((int)gamedata_word(row, BULLET_MODELS)) ||
+                bullet_model((int)gamedata_word(row + 4, BULLET_MODELS)))
+                continue; /* drawn as its model above */
+        }
         float a[3], b[3];
         world_pos(s->x, s->y, a);
         /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
@@ -829,6 +1072,8 @@ static void draw_scene3d(void)
         draw_oke3d(i);
     oke_lights_off();
     draw_shots3d();
+    draw_smoke3d();
+    picture_set_blend(BLEND_ALPHA);
     draw_fx3d();
     sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_MODEL);
@@ -2892,6 +3137,7 @@ static void replay_play(float dt)
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
         lock_update(dt);
+        smoke_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
         uint32_t h = replay_hash(&g_b);
@@ -3138,6 +3384,7 @@ int battle_mode_update(float dt)
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
                 lock_update(dt);
+                smoke_update(dt);
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};
