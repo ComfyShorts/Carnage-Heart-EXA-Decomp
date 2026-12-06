@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: replays film with their camera frames; preview flag colours
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-o7b044` (commit pending, not merged)
+- **Branch and commit:** `claude/project-thread-o7b044`, `cbf504a` (not merged)
 - **What changed:** a replay of a battle where the player drove an OKE now uses the
   replay's camera frames (the camera modes run in every replay; `cam_modes_on` in
   `src/game/battle.c`). The Edit Replay Camera preview's flags now have the right team
