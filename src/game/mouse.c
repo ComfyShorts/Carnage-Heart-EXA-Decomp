@@ -8,7 +8,7 @@
 #include "psp_imports.h"
 #include "psp_shim.h"
 
-#define MAX_TARGETS 512
+#define MAX_TARGETS 1024
 
 typedef struct Target {
     const void *owner; /* NULL: a blocker */
@@ -27,6 +27,17 @@ static const Target *g_hit;          /* under the pointer (last frame's list), o
 static const Target *g_click;        /* where this frame's left click landed */
 static bool g_confirm_next;          /* a click was taken: circle on the next frame */
 static int g_wheel_pending;          /* notches not yet pressed */
+/* Drags: the item the left button went down on, and the item it came up over */
+static struct {
+    const void *owner;
+    int index;
+    bool down;
+} g_press;
+static struct {
+    const void *owner;
+    int from, to;
+    bool valid;
+} g_drop;
 
 void mouse_target(const void *owner, int index, int x, int y, int w, int h)
 {
@@ -75,6 +86,23 @@ uint32_t mouse_frame(void)
      * confirmed whatever the cursor was on: the owner's test, 2026-12-06.) */
     if (m.left != g_prev.left && m.inside && g_hit && g_hit->owner)
         g_click = g_hit;
+    /* drags: the press's item, then the item under the pointer when it comes up */
+    g_drop.valid = false;
+    if (m.left != g_prev.left && m.inside) {
+        g_press.down = true;
+        g_press.owner = g_hit ? g_hit->owner : NULL;
+        g_press.index = g_hit ? g_hit->index : 0;
+    }
+    /* (a click quicker than a frame goes down and comes up between two frames) */
+    if (g_press.down && !m.left_held && (g_prev.left_held || m.left != g_prev.left)) {
+        g_press.down = false;
+        if (g_press.owner && g_hit && g_hit->owner == g_press.owner) {
+            g_drop.owner = g_press.owner;
+            g_drop.from = g_press.index;
+            g_drop.to = g_hit->index;
+            g_drop.valid = true;
+        }
+    }
     if (m.right != g_prev.right)
         press |= PSP_CTRL_CROSS;
     g_wheel_pending += m.wheel - g_prev.wheel;
@@ -105,6 +133,38 @@ bool mouse_click(const void *owner, int *index)
     *index = g_click->index;
     g_click = NULL;
     g_confirm_next = true;
+    return true;
+}
+
+bool mouse_take(const void *owner, int *index)
+{
+    if (!g_click || g_click->owner != owner || !owner)
+        return false;
+    *index = g_click->index;
+    g_click = NULL;
+    return true;
+}
+
+void mouse_confirm(void)
+{
+    g_confirm_next = true;
+}
+
+bool mouse_dragging(const void *owner, int *from)
+{
+    if (!g_press.down || g_press.owner != owner || !owner)
+        return false;
+    *from = g_press.index;
+    return true;
+}
+
+bool mouse_release(const void *owner, int *from, int *to)
+{
+    if (!g_drop.valid || g_drop.owner != owner || !owner)
+        return false;
+    *from = g_drop.from;
+    *to = g_drop.to;
+    g_drop.valid = false;
     return true;
 }
 

@@ -4,6 +4,9 @@
  *   - hovering a registered item reports it; a left click on it reports it and becomes
  *     a circle press on the next frame (not the same one);
  *   - a click outside every item does nothing, also on a screen with no items;
+ *   - a click taken without its circle (mouse_take) presses nothing, a quick click
+ *     is also a release in place, and a drag from one item to another is reported
+ *     (the chip grid's moves);
  *   - a right click is cross; each wheel notch is one up or down press;
  *   - with the settings menu open the game sees no mouse.
  *
@@ -169,6 +172,38 @@ int main(void)
     CHECK(!pad_held(PSP_CTRL_CIRCLE), "not on the next frame either");
     frame();
     g_draw_items = true;
+
+    /* mouse_take: the click without its circle; a quick click is a release in place */
+    frame();
+    button(300.0f, 130.0f, SDL_BUTTON_LEFT, true); /* PSP (150, 65): item 1 */
+    button(300.0f, 130.0f, SDL_BUTTON_LEFT, false);
+    psp_platform_pump();
+    pad_update(1);
+    int from = -1, to = -1;
+    idx = -1;
+    CHECK(mouse_take(&g_owner, &idx) && idx == 1, "mouse_take reports item 1 (%d)", idx);
+    CHECK(mouse_release(&g_owner, &from, &to) && from == 1 && to == 1,
+          "a click within a frame is a release in place (%d -> %d)", from, to);
+    for (int i = 0; i < 3; i++)
+        mouse_target(&g_owner, i, 100, 40 + 20 * i, 80, 18);
+    frame();
+    CHECK(!pad_held(PSP_CTRL_CIRCLE), "a taken click presses no circle");
+
+    /* A drag from item 0 to item 2 */
+    button(300.0f, 90.0f, SDL_BUTTON_LEFT, true); /* PSP (150, 45) */
+    frame();
+    CHECK(mouse_take(&g_owner, &idx) && idx == 0, "the drag's press is on item 0 (%d)", idx);
+    motion(300.0f, 170.0f);
+    frame();
+    CHECK(mouse_dragging(&g_owner, &from) && from == 0, "dragging from item 0 (%d)", from);
+    CHECK(!mouse_release(&g_owner, &from, &to), "no release while the button is held");
+    button(300.0f, 170.0f, SDL_BUTTON_LEFT, false);
+    frame();
+    from = to = -1;
+    CHECK(mouse_release(&g_owner, &from, &to) && from == 0 && to == 2, "let go over item 2: dropped 0 -> 2 (%d -> %d)",
+          from, to);
+    frame();
+    CHECK(!pad_held(PSP_CTRL_CIRCLE), "a drag presses nothing");
 
     /* Right click = cross */
     button(20.0f, 20.0f, SDL_BUTTON_RIGHT, true);

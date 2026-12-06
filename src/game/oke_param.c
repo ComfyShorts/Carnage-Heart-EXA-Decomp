@@ -23,6 +23,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "oke_parts.h"
+#include "mouse.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "pgchip_edit.h"
@@ -177,6 +178,10 @@ static struct {
     Tween hl[PGCHIP_SUB_ITEMS];       /* CPgChipInfoWnd's row highlights, per menu item */
     int hl_on;                        /* the item whose highlight is fading in, -1 none */
 } p;
+
+/* Value lists' popup (draw_list): static so the port's mouse finds its rows by its
+ * address. */
+static UiPopup g_list_pop;
 
 /* ---- the chip's parameters ---- */
 
@@ -417,8 +422,10 @@ static int wrap_index(int i, int n)
 
 static void update_menu(void)
 {
-    int old = p.cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = p.cursor, hit;
+    if ((mouse_click(&p.menu, &hit) || mouse_hover(&p.menu, &hit)) && hit < p.count)
+        p.cursor = hit; /* the port's mouse */
+    else if (pad_repeat(PSP_CTRL_UP))
         p.cursor = wrap_index(p.cursor - 1, p.count);
     else if (pad_repeat(PSP_CTRL_DOWN))
         p.cursor = wrap_index(p.cursor + 1, p.count);
@@ -485,8 +492,18 @@ static void update_list(void)
         SDL_Log("[soft] alert sound %d (not played: the battle's alert sounds aren't ported)", p.sel + 1);
         return;
     }
-    int old = p.sel;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = p.sel, hit;
+    /* the port's mouse: point at a row; a click picks it (circle), or in Assign
+     * Button's checklist ticks it (triangle) */
+    if (p.win == W_CHECK && mouse_take(&g_list_pop, &hit) && hit < p.n) {
+        p.sel = hit;
+        p.mask ^= (uint16_t)(1u << p.sel);
+        sound_se(p.mask >> p.sel & 1 ? SE_DECIDE : 0xE, 1.0f);
+        return;
+    }
+    if ((mouse_click(&g_list_pop, &hit) || mouse_hover(&g_list_pop, &hit)) && hit < p.n)
+        p.sel = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         p.sel = wrap_index(p.sel - 1, p.n);
     else if (pad_repeat(PSP_CTRL_DOWN))
         p.sel = wrap_index(p.sel + 1, p.n);
@@ -1217,7 +1234,7 @@ static void value_window_place(int h, int *x, int *y)
 
 static void draw_list(void)
 {
-    UiPopup pop;
+    UiPopup *pop = &g_list_pop;
     bool check = p.win == W_CHECK;
     int w = 0x8C;
     for (int i = 0; i < p.n; i++) {
@@ -1230,22 +1247,22 @@ static void draw_list(void)
     int shown = p.n < LIST_ROWS ? p.n : LIST_ROWS;
     int x, y;
     value_window_place(15 * shown + 4, &x, &y);
-    ui_popup_init(&pop, x, y, w);
-    pop.frame_part = VALUE_FRAME;
-    pop.max_h = 15 * LIST_ROWS + 7; /* FUN_08a6e478 / FUN_0893ca64 under 0x83 */
+    ui_popup_init(pop, x, y, w);
+    pop->frame_part = VALUE_FRAME;
+    pop->max_h = 15 * LIST_ROWS + 7; /* FUN_08a6e478 / FUN_0893ca64 under 0x83 */
     if (check)
-        pop.mark_color = 0xFFC79F83;
+        pop->mark_color = 0xFFC79F83;
     else
-        pop.text_dx = 5;
+        pop->text_dx = 5;
     static char text[LIST_MAX][64];
     for (int i = 0; i < p.n; i++) {
         entry_text(p.sub, i, text[i], sizeof text[i]);
-        ui_popup_add(&pop, text[i], -1);
-        pop.mark[i] = check && (p.mask >> i & 1);
+        ui_popup_add(pop, text[i], -1);
+        pop->mark[i] = check && (p.mask >> i & 1);
     }
-    pop.cursor = p.sel;
-    pop.top = p.top;
-    ui_popup_draw(&pop);
+    pop->cursor = p.sel;
+    pop->top = p.top;
+    ui_popup_draw(pop);
 }
 
 /* CNumListWnd (FUN_08a8c32c: Create FUN_089e10e0, draw FUN_089e1c20, layout

@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in the chip grid (Software Setup)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 3 of the keyboard-and-mouse plan, not merged)
+- **What changed:**
+  - Grid cells take clicks: click to move the cursor, click the cursor's cell for circle
+    (picker / settings / exits), drag a chip to move it (refused onto a chip). The exit
+    step, Select Individually / Area, paste and Move Start Location take clicks too.
+  - The chip picker (chips and tabs), the chip settings menu, value lists (Assign
+    Button's checklist: click ticks), Copy from Card's list, counters and macro lists
+    take point and click. The title band, key guide / help and mini-map block clicks.
+  - `mouse.c`: `mouse_take`, `mouse_confirm`, `mouse_dragging`, `mouse_release` (a
+    click quicker than a frame is a release in place); up to 1024 targets.
+  - `chexa-pc --drag N X Y M X2 Y2` for scripted drags.
+- **Why:** the owner asked for the mouse "especially" in chip grid software configuration.
+- **Real or guess or not tested:**
+  - Real (cloud runs, test save, Edit Chips): click moved the cursor; dragging the
+    second chip one cell right moved it (log "chip dragged from 0 (1, 0) to 0 (2, 0)");
+    a click on the cursor's chip opened Start Reticle's menu; clicking Weapon Number
+    opened its list, clicking Weapon 1 closed it, clicking Confirm went to the exits,
+    clicking the cell to the right pointed the arrow there, clicking the chip finished.
+    Two clicks on a blank cell opened the picker; a tab click changed the page; pointing
+    moved the picker's cursor. ctest `mouse_input` covers take / release / drag.
+  - Not tested: Windows; the card / counter / macro lists, Move Start Location,
+    paste and Select Area by mouse (same code path as the tested ones); zoom levels.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the PR.
+- **Docs updated:** `docs/mod-features/mouse-chip-grid.md` (new), mod-features README,
+  `mouse-menus.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** number dial arrows, Specify Range / direction / elevation dragging,
+  Ctrl + wheel zoom, mini-map clicks.
+
 ## 2026-12-06: the mouse in Register Member (Select OKE to Test, Team Formation)
 
 - **Date:** 2026-12-06

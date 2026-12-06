@@ -3,7 +3,8 @@
 **Not in the original game.** The PSP has no mouse. The port lets you use one alongside
 the keyboard and gamepad, which keep working exactly as before. This page covers the
 mouse in menus (PR 2 of the keyboard-and-mouse plan in `docs/DESIGN.md`). The chip grid
-and the emblem editor get their own pages when their mouse support is added.
+has its own page, [mouse-chip-grid.md](mouse-chip-grid.md); the emblem editor gets one
+when its mouse support is added.
 
 ## What it does
 
@@ -11,7 +12,7 @@ and the emblem editor get their own pages when their mouse support is added.
 |---|---|
 | **Point** at a menu item | Moves the menu's cursor to it (with the cursor sound), as up / down would |
 | **Left click** on a menu item | Picks it: moves the cursor there, then presses circle on the next frame, so the screen does exactly what circle does |
-| **Left click** anywhere else | Nothing (also on screens that don't take the mouse yet, such as the chip grid) |
+| **Left click** anywhere else | Nothing (also on screens that don't take the mouse yet, such as the emblem editor) |
 | **Right click** | Cross (back / cancel), on any screen |
 | **Wheel** | Up / down, one press per notch, on any screen (moves through lists and menus) |
 
@@ -41,7 +42,7 @@ and the emblem editor get their own pages when their mouse support is added.
 **Not yet:** the parts lists, Select Map / Team / Opponent, replay lists, the team card
 lists and other screen-specific lists only take the wheel (up / down) and right click;
 pointing and clicking on their entries comes later. The chip grid (Software Setup) and
-its menus, and the emblem editor, come in their own PRs.
+its menus: [mouse-chip-grid.md](mouse-chip-grid.md). The emblem editor comes in its own PR.
 
 ## The pointer
 

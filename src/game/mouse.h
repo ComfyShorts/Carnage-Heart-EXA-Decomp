@@ -28,6 +28,18 @@ void mouse_block(int x, int y, int w, int h);
 bool mouse_hover(const void *owner, int *index);
 bool mouse_click(const void *owner, int *index);
 
+/* A left click on one of the owner's items, taken without the circle press (for
+ * screens where a click only moves the cursor); mouse_confirm() then asks for the
+ * circle on the next frame after all. */
+bool mouse_take(const void *owner, int *index);
+void mouse_confirm(void);
+
+/* Drags: the left button is down after going down on the owner's item `from`
+ * (mouse_dragging), or it came up this frame over one of the owner's items `to`
+ * after going down on `from` (mouse_release; from == to for a click in place). */
+bool mouse_dragging(const void *owner, int *from);
+bool mouse_release(const void *owner, int *from, int *to);
+
 /* The pointer in PSP pixels; false before the mouse was first used. */
 bool mouse_pos(int *x, int *y);
 

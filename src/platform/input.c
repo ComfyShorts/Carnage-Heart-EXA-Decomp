@@ -549,7 +549,9 @@ void psp_mouse_script_poll(void)
             continue;
         }
         psp_mouse_move(g_mscript[i].x, g_mscript[i].y, true);
-        if (g_mscript[i].kind == MOUSE_SCRIPT_CLICK && !release) {
+        if (g_mscript[i].kind == MOUSE_SCRIPT_DOWN || g_mscript[i].kind == MOUSE_SCRIPT_UP) /* --drag */
+            psp_mouse_button(1, g_mscript[i].kind == MOUSE_SCRIPT_DOWN);
+        else if (g_mscript[i].kind == MOUSE_SCRIPT_CLICK && !release) {
             psp_mouse_button(g_mscript[i].value, true);
             release = g_mscript[i].value;
         }

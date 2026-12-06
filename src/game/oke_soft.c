@@ -31,6 +31,7 @@
 #include "gu.h"
 #include "key_guide.h"
 #include "lesson.h"
+#include "mouse.h"
 #include "music.h"
 #include "oke_card.h"
 #include "oke_param.h"
@@ -548,6 +549,51 @@ static bool zoom_mode(void)
     }
 }
 
+/* ---- the PC port's mouse on the grid (docs/mod-features/mouse-chip-grid.md) ----
+ * Each cell is a target (owner &g.cx, index gy * 256 + gx in the combined grid). A
+ * press on another cell moves the cursor there; a click in place on the cursor's own
+ * cell is circle (sent when the button comes up, so a press can start a drag); a
+ * press on one cell let go over another is a drop. */
+
+#define CELL_ID(gx, gy) ((gy) * 256 + (gx))
+enum { GM_NONE, GM_CELL, GM_DROP };
+static bool g_press_on_cursor;
+static int g_drop_x, g_drop_y; /* GM_DROP: where the drag began */
+
+static bool grid_mouse_mode(void);
+
+static int grid_mouse(int *gx, int *gy)
+{
+    int id, from, to;
+    if (mouse_take(&g.cx, &id)) {
+        *gx = id % 256;
+        *gy = id / 256;
+        g_press_on_cursor = *gx == g.cx && *gy == g.cy;
+        if (!g_press_on_cursor)
+            return GM_CELL; /* (a quick click's release is in place: nothing more) */
+    }
+    if (mouse_release(&g.cx, &from, &to)) {
+        bool confirm = from == to && g_press_on_cursor;
+        g_press_on_cursor = false;
+        if (confirm) {
+            mouse_confirm();
+        } else if (from != to) {
+            g_drop_x = from % 256;
+            g_drop_y = from / 256;
+            *gx = to % 256;
+            *gy = to / 256;
+            return GM_DROP;
+        }
+    }
+    return GM_NONE;
+}
+
+/* The modes whose grid cells take the port's mouse. */
+static bool grid_mouse_mode(void)
+{
+    return zoom_mode() || g.mode == M_CONNECT;
+}
+
 /* ---- edits ---- */
 
 static void backup(void)
@@ -571,6 +617,36 @@ enum {
 #define LIMIT_SOFTWARE 0x22 /* CMenuLimitDataBase word 0x22 + item (FUN_0895e554 at +0x88) */
 
 /* FUN_08a83778's filter (FUN_08933538): the answers whose lesson card is open. */
+/* The port's mouse: a chip dragged from (g_drop_x, g_drop_y) to the cell (gx, gy)
+ * moves there, as Select Area + Move would move it (the exits are kept: they are
+ * directions). Onto a cell holding a chip it gives the error sound instead. */
+static void drop_chip(int gx, int gy)
+{
+    int fx, fy, tx, ty;
+    int fp = area_at(g_drop_x, g_drop_y, &fx, &fy), tp = area_at(gx, gy, &tx, &ty);
+    if (fp < 0 || tp < 0)
+        return;
+    PgChipArea fa = pgchip_area(&g.sw, fp), ta = pgchip_area(&g.sw, tp);
+    const PgChipCommand *c = pgchip_at(&fa, fx, fy), *d = pgchip_at(&ta, tx, ty);
+    if (!c || !pgchip_is_chip(c)) { /* nothing to drag: the cursor goes where it ended */
+        g.cx = gx;
+        g.cy = gy;
+        return;
+    }
+    if (!d || pgchip_valid_type(pgchip_type(d))) {
+        error_se();
+        return;
+    }
+    backup();
+    pgchip_clip_take(&g.clip, &fa, fx, fy, fx, fy);
+    pgchip_erase_rect(&g.sw, fp, fx, fy, fx, fy);
+    pgchip_clip_paste(&g.sw, tp, &g.clip, tx, ty);
+    g.cx = gx;
+    g.cy = gy;
+    sound_se(SE_DECIDE, 1.0f);
+    SDL_Log("[soft] mouse: chip dragged from %d (%d, %d) to %d (%d, %d)", fp, fx, fy, tp, tx, ty);
+}
+
 static int examples_listed(void)
 {
     int n = 0;
@@ -815,8 +891,10 @@ static void open_list(void)
 
 static void update_list(void)
 {
-    int old_page = g.page, old = g.list_cursor;
-    if (pad_pressed(PSP_CTRL_RTRIGGER))
+    int old_page = g.page, old = g.list_cursor, hit;
+    if (mouse_take(&g.page, &hit)) /* the port's mouse: a tab */
+        g.page = hit;
+    else if (pad_pressed(PSP_CTRL_RTRIGGER))
         g.page = (g.page + 1) % CHIP_PAGES;
     else if (pad_pressed(PSP_CTRL_LTRIGGER))
         g.page = (g.page + CHIP_PAGES - 1) % CHIP_PAGES;
@@ -826,6 +904,8 @@ static void update_list(void)
         sound_se(SE_CURSOR, 1.0f);
         return;
     }
+    if ((mouse_click(&g.list, &hit) || mouse_hover(&g.list, &hit)) && hit < g.list_count)
+        g.list_cursor = hit; /* the port's mouse: a chip */
     int x = g.list_cursor % LIST_COLS, y = g.list_cursor / LIST_COLS;
     if (pad_repeat(PSP_CTRL_LEFT) && x > 0)
         x--;
@@ -917,6 +997,17 @@ static void update_connect(void)
         g.mode = M_EDIT;
         return;
     }
+    int mx, my; /* the port's mouse: the exit toward the cell clicked */
+    if (grid_mouse(&mx, &my) == GM_CELL) {
+        int dx = SDL_clamp(mx - g.cx, -1, 1), dy = SDL_clamp(my - g.cy, -1, 1);
+        for (int d = 0; d < PGCHIP_DIRS; d++)
+            if (pgchip_dir_step[d][0] == dx && pgchip_dir_step[d][1] == dy) {
+                if (pgchip_set_exit(&g.sw, p, x, y, g.branch_step, d))
+                    sound_se(0x10, 1.0f);
+                break;
+            }
+        return;
+    }
     bool judge = pgchip_kind(pgchip_type(c)) == 1;
     if (!g.branch_step) {
         if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -968,6 +1059,19 @@ static void update_edit(void)
         sound_se(SE_CANCEL, 1.0f);
         g.mode = M_MENU;
         return;
+    }
+    int mx, my; /* the port's mouse: a cell clicked, a chip dragged */
+    switch (grid_mouse(&mx, &my)) {
+    case GM_CELL:
+        g.cx = mx;
+        g.cy = my;
+        sound_se(SE_CURSOR, 1.0f);
+        return;
+    case GM_DROP:
+        drop_chip(mx, my);
+        return;
+    default:
+        break;
     }
     int x, y, p = cursor_area(&x, &y);
     PgChipCommand *c = cursor_chip();
@@ -1087,6 +1191,13 @@ static void update_pick(void)
         sound_se(SE_DECIDE, 1.0f);
         return;
     }
+    int mx, my; /* the port's mouse: the cursor to the cell clicked */
+    if (grid_mouse(&mx, &my) != GM_NONE) {
+        g.cx = mx;
+        g.cy = my;
+        sound_se(SE_CURSOR, 1.0f);
+        return;
+    }
     int x, y, p = cursor_area(&x, &y);
     if (pad_pressed(PSP_CTRL_TRIANGLE)) {
         PgChipCommand *c = cursor_chip();
@@ -1126,6 +1237,17 @@ static void update_range(void)
     }
     /* The rectangle stays in the anchor's area. */
     int ox = g.cx, oy = g.cy, x, y;
+    int mx, my, ax0, ay0; /* the port's mouse: the corner to the cell clicked */
+    if (grid_mouse(&mx, &my) != GM_NONE) {
+        if (area_at(mx, my, &x, &y) == area_at(g.ax, g.ay, &ax0, &ay0)) {
+            g.cx = mx;
+            g.cy = my;
+            sound_se(SE_CURSOR, 1.0f);
+        } else {
+            error_se();
+        }
+        return;
+    }
     cursor_moves();
     int ax, ay;
     if (area_at(g.cx, g.cy, &x, &y) != area_at(g.ax, g.ay, &ax, &ay)) {
@@ -1191,8 +1313,10 @@ static void open_macros(Mode mode)
 
 static bool macro_move(void)
 {
-    int old = g.macro_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.macro_cursor, hit;
+    if (mouse_click(&g.macro_cursor, &hit) || mouse_hover(&g.macro_cursor, &hit)) /* the port's mouse */
+        g.macro_cursor = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.macro_cursor = g.macro_cursor > 0 ? g.macro_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? MACROS - 1 : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.macro_cursor = g.macro_cursor < MACROS - 1 ? g.macro_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.macro_cursor;
@@ -1365,6 +1489,13 @@ static void update_paste(void)
         g.mode = g.macro_paste ? M_MACROS : M_EDIT; /* mode 0xE begun with 0x1F */
         return;
     }
+    int mx, my; /* the port's mouse: the block's corner to the cell clicked */
+    if (grid_mouse(&mx, &my) != GM_NONE) {
+        g.cx = mx;
+        g.cy = my;
+        sound_se(SE_CURSOR, 1.0f);
+        return;
+    }
     int x, y, p = cursor_area(&x, &y);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         backup();
@@ -1401,6 +1532,26 @@ static void update_start(void)
     int x, y, p = cursor_area(&x, &y);
     if (p < 0)
         p = 0;
+    int mx, my; /* the port's mouse: START to the column clicked, step by step */
+    if (grid_mouse(&mx, &my) == GM_CELL) {
+        int n = area_at(mx, my, &x, &y);
+        if (n < 0)
+            return;
+        SoftwareDataBase keep = g.sw;
+        bool moved = false;
+        for (int i = 0; i < 64 && g.sw.start[n] != x; i++) {
+            if (!pgchip_move_start(&g.sw, n, x > g.sw.start[n] ? 1 : -1))
+                break;
+            moved = true;
+        }
+        if (moved) {
+            g.undo = keep;
+            g.has_undo = true;
+        }
+        place_cursor(n, g.sw.start[n], 0);
+        sound_se(SE_CURSOR, 1.0f);
+        return;
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(pad_pressed(PSP_CTRL_CIRCLE) ? SE_DECIDE : SE_CANCEL, 1.0f);
         g.mode = M_MENU;
@@ -1440,8 +1591,10 @@ static bool card_private(int card)
 
 static void update_cards(void)
 {
-    int old = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.card_cursor, hit;
+    if (mouse_click(&g.card_cursor, &hit) || mouse_hover(&g.card_cursor, &hit)) /* the port's mouse */
+        g.card_cursor = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.card_cursor = (g.card_cursor + SAVE_CARDS - 1) % SAVE_CARDS;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.card_cursor = (g.card_cursor + 1) % SAVE_CARDS;
@@ -1493,8 +1646,10 @@ static void counter_name(int i, char *out, size_t n)
 
 static void update_counters(void)
 {
-    int old = g.counter_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.counter_cursor, hit;
+    if (mouse_click(&g.counter_cursor, &hit) || mouse_hover(&g.counter_cursor, &hit)) /* the port's mouse */
+        g.counter_cursor = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.counter_cursor = (g.counter_cursor + 7) % 8;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.counter_cursor = (g.counter_cursor + 1) % 8;
@@ -2970,6 +3125,11 @@ static void draw_area(int program)
             int px, py;
             cell_px(program, x, y, &px, &py);
             const PgChipCommand *c = pgchip_at(&a, x, y);
+            if (grid_mouse_mode()) { /* the port's mouse: the cell and half the gaps round it */
+                int gx, gy;
+                area_cell_origin(program, &gx, &gy);
+                mouse_target(&g.cx, CELL_ID(gx + x, gy + y), sx(px - GAP / 2), sy(py - GAP / 2), sl(PITCH), sl(PITCH));
+            }
             if (pgchip_valid_type(pgchip_type(c))) {
                 g_tile_pale = cell_selected(program, x, y);
                 draw_tile(c, px, py);
@@ -3142,6 +3302,13 @@ static void draw_areas(void)
     }
     sceGuDisable(GU_SCISSOR_TEST);
     draw_minimap(p >= 0 && g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_OSK);
+    /* the port's mouse: the windows over the grid keep their clicks (the title band,
+     * the key guide and help line, the mini-map) */
+    int base, mx, my, mw, mh;
+    mouse_block(0, 0, 480, FIT_TOP);
+    mouse_block(0, 0xCE, 480, 272 - 0xCE);
+    if (minimap(&base, &mx, &my, &mw, &mh))
+        mouse_block(mx, my, mw, mh);
 }
 
 /* ---- the windows over the areas ---- */
@@ -3174,6 +3341,15 @@ static void draw_list(void)
             picture_draw(tab, x + 4 + 0x48 * p, y - picture_height(tab), 0, BLEND_ALPHA,
                          p == g.page ? 0xFFFFFFFF : 0xFF808080, 0, 0);
     }
+    /* the port's mouse: the window and its name line keep their clicks, the tabs and
+     * the chips in full view take them */
+    mouse_block(x, y, w, h + 0x14);
+    for (int k = 0; k < CHIP_PAGES; k++) {
+        Picture *tab = soft_pic(SD(k_tab_pic[k]));
+        if (tab)
+            mouse_target(&g.page, k, x + 4 + 0x48 * k, y - picture_height(tab), picture_width(tab),
+                         picture_height(tab));
+    }
     /* the chips at full size, as the editor's own tiles (FUN_08a0c008), clipped */
     const int vx = x + 9, vy = y + 7;
     sceGuScissor(x + 8, y + 6, w - 0x11, h - 0xD);
@@ -3190,6 +3366,8 @@ static void draw_list(void)
         draw_tile(&c, (float)cx, (float)cy);
         if (i == g.list_cursor)
             cur_x = cx, cur_y = cy;
+        if (row < LIST_SHOWN)
+            mouse_target(&g.list, i, cx, cy, LIST_CELL, LIST_CELL);
     }
     g_px = false;
     if (cur_x >= 0)
@@ -3224,6 +3402,8 @@ static void draw_cards(void)
         savedata_card_name(c, name, sizeof name);
         snprintf(line, sizeof line, "%02d %s", c + 1, savedata_card_used(c) ? name : "----");
         ui_text(line, style(10, 0xFF303030), x + 12, y + 8 + i * 14, 1.0f);
+        if (g.mode == M_CARDS)
+            mouse_target(&g.card_cursor, c, x + 6, y + 6 + i * 14, 178, 14);
         if (c == g.card_cursor)
             draw_cursor_box(x + 6, y + 6 + i * 14, 178, 14);
     }
@@ -3239,6 +3419,8 @@ static void draw_counters(void)
         counter_name(i, name, sizeof name);
         ui_text(sstr(0x12A + i), style(10, 0xFF606060), x + 12, y + 7 + i * 14, 1.0f);
         ui_text(name, style(12, 0xFF303030), x + 90, y + 6 + i * 14, 1.0f);
+        if (g.mode == M_COUNTERS)
+            mouse_target(&g.counter_cursor, i, x + 6, y + 5 + i * 14, 138, 14);
     }
     draw_cursor_box(x + 6, y + 5 + g.counter_cursor * 14, 138, 14);
 }
@@ -3253,6 +3435,8 @@ static void draw_macros(void)
         char name[MACRO_NAME_MAX + 1];
         macro_name(i, name, sizeof name);
         ui_text(name, style(12, macro_used(i) ? 0xFF303030 : 0xFF909090), x + 12, y + 6 + i * 14, 1.0f);
+        if (g.mode == M_MACROS || g.mode == M_MACRO_SAVE)
+            mouse_target(&g.macro_cursor, i, x + 6, y + 5 + i * 14, 158, 14);
     }
     draw_cursor_box(x + 6, y + 5 + g.macro_cursor * 14, 158, 14);
 }
