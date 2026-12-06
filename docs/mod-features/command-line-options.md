@@ -65,6 +65,7 @@ Type an unknown option and the game prints the full list and exits.
 | Option | What it does |
 |---|---|
 | `--perf` | Logs the frame rate and where each frame's time goes, every 120 frames (see `docs/graphics.md`, "Performance") |
+| `--gpu-both` | With the GPU renderer: the CPU keeps drawing every frame as well (as before step 5), to compare. See [gpu-renderer.md](gpu-renderer.md) |
 | `--raster-threads N` | How many CPU threads draw the picture (default: all, at most 8; `1` is the old one-thread drawing). See [raster-threads.md](raster-threads.md) |
 | `--debug-actions` | In battle, logs each frame: which chip ran, the action it started, the motion script, position (see `docs/battle.md`) |
 | `--trace` | Logs every PSP system call the game makes (very long) |

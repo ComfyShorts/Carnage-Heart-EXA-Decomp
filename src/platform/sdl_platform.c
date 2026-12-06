@@ -332,6 +332,10 @@ void psp_platform_shutdown(void)
     if (psp_gpu_active()) {
         SDL_Log("[gpu] frames shown: %u drawn by the GPU, %u from the software GE (what the GPU can't draw yet)",
                 (unsigned)g_frames_gpu, (unsigned)g_frames_soft);
+        uint32_t only, both, cb;
+        psp_gpu_ge_stats(&only, &both, &cb);
+        SDL_Log("[gpu] frames the CPU didn't draw (GPU only): %u, drawn by both: %u; pictures copied back to VRAM: %u",
+                (unsigned)only, (unsigned)both, (unsigned)cb);
         psp_gpu_shutdown(); /* its renderer, then its device */
     }
     else

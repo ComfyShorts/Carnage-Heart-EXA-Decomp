@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: GPU renderer step 5 (the CPU stops drawing what the GPU draws)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c`: a displayed buffer becomes GPU-only after 30 whole frames on the GPU; the
+    GPU picture is copied back into VRAM (scaled to 1x on the GPU, converted to the
+    buffer's format) when something reads it; back to both renderers after a frame
+    with something the GPU can't draw. Exit log: GPU-only frames, both, copy-backs.
+  - `ge.c`: skips the software raster for GPU-only buffers; copies back before texture
+    and CLUT reads, block transfers out of the buffer, and software drawing into it.
+  - `display.c`: display snapshots (replay movie) and `--shot` screenshots copy back first.
+  - `--gpu-both` keeps the CPU drawing every frame (step 4 behaviour).
+  - `gpu_ge_draw` tests: skipping, copy-back on a block transfer and a snapshot, and the
+    switch back after a logic op.
+- **Why:** step 5 of the GPU renderer plan: until now the GPU picture cost extra CPU
+  time instead of saving it.
+- **Real or guess or not tested:**
+  - test drawings, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): battle, menus, OKE card picture retake match
+    Software; game-thread time in battle 35-48 ms (Software) -> 17-20 ms (GPU-only)
+  - replay movie conversion and opening movie with GPU-only: covered by the snapshot
+    test and the reload path, not run in the game
+  - on Windows: **not tested**; the real speed-up needs the owner's PC
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then from a Command
+  Prompt in the game folder `run.bat --perf > log.txt 2>&1`, Drawing: GPU, Internal
+  resolution 2x; play a battle, quit, and check the `[perf] game:` fps lines and the
+  `[gpu]` lines at the end of `log.txt`.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/mod-features/command-line-options.md`,
+  `docs/DESIGN.md`, `README.md`.
+
 ## 2026-12-06: GPU renderer step 4 (fog, stencil, mipmaps: battles on the GPU)
 
 - **Date:** 2026-12-06

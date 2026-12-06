@@ -51,7 +51,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 | Sound and music | Works | Music needs libavcodec, see Requirements |
 | Matchmaking | Menus only | Its matches don't run yet. [docs/matchmaking.md](docs/matchmaking.md) |
 | Story Mode | In progress | 85 steps; the first lessons are the most tested. [docs/story.md](docs/story.md) |
-| GPU renderer (Vulkan) | In development | Off by default. Draws menus, story and battles alongside the CPU (not faster yet; not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
+| GPU renderer (Vulkan) | In development | Off by default. Draws menus, story and battles; the CPU skips drawing what the GPU draws (faster in the cloud; not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
 | Network play | Not supported | The port is offline and single-player for now |
 
 Flying and hovering robot bodies, the option parts, fuel and engine output don't have their

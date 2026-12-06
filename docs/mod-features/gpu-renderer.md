@@ -5,16 +5,19 @@ software copy of the PSP's graphics chip. The GPU renderer moves that drawing on
 graphics card, so the internal resolution and anti-aliasing can run at full speed. It
 is being built in steps (the plan: `docs/DESIGN.md`, "Plan: a GPU renderer").
 
-**What it does today (step 4):** the port starts the graphics card (Vulkan) and makes the
+**What it does today (step 5):** the port starts the graphics card (Vulkan) and makes the
 window's renderer on it. The graphics card draws the game's primitives (shapes, sprites,
 textures in every PSP format, the texture functions, the alpha test, blending, the
 depth test, fog, the separate specular colour, the stencil, pixel masks and mipmaps) at
-the internal resolution, into its own copy of the screen. **The CPU still draws
-everything as well**, and the window shows the graphics card's picture whenever a whole
-frame was something it can draw. In practice **menus, story scenes and battles now come
-from the graphics card** (sharp at 2x and above). The CPU still does all the work it did
-before, so the GPU doesn't make the game faster yet: that comes once the CPU can stop
-drawing (step 5).
+the internal resolution, into its own copy of the screen. **Menus, story scenes and
+battles come from the graphics card** (sharp at 2x and above).
+
+**The CPU stops drawing what the graphics card draws:** once a screen has drawn 30
+frames in a row that the graphics card could draw whole (half a second), the CPU skips
+drawing that screen. When something needs the picture in the PSP's memory (the OKE
+card picture, a replay movie, a screenshot), the graphics card's picture is copied back
+there first. A frame with something the graphics card can't draw puts the CPU back to
+work from the next frame (that one frame shows without the missing piece).
 
 Software is the default for now. Once the GPU renderer draws the game and matches the
 software picture on your tests, GPU becomes the default and Software stays as an
@@ -32,7 +35,9 @@ option.
      shown (a menu, for example).
    - `[gpu] not on the GPU yet: ...` (a logic op, for example): such a frame is shown
      from the CPU's picture. A few in a battle are expected.
-   - When you quit: `[gpu] frames shown: N drawn by the GPU, M from the software GE`.
+   - When you quit: `[gpu] frames shown: N drawn by the GPU, M from the software GE`,
+     then `[gpu] frames the CPU didn't draw (GPU only): A, drawn by both: B; pictures
+     copied back to VRAM: C`. A much bigger than B means the CPU was saved the work.
    - `[platform] the GPU renderer can't start: drawing as before (software)`, with a
      `[gpu]` line saying why above it: it didn't, and the game carries on in software.
 
@@ -55,15 +60,20 @@ To go back: Drawing > Software, or `backend = software`, and restart.
 
 ## Limits
 
-- Step 4: logic ops, the colour test, two blend modes (doubled alpha, absolute
-  difference), DXT textures and pictures the game draws into a texture and reads back
-  (step 5: drawn by the CPU at 1x, so they stay 1x) aren't on the GPU yet. A frame with
-  one of the first group is shown from the CPU's picture, at 1x.
+- Not on the GPU yet: logic ops, the colour test, two blend modes (doubled alpha,
+  absolute difference), DXT textures. A frame with one of them is shown from the
+  CPU's picture, at 1x; while the CPU was skipping that screen, that one frame shows
+  without the missing piece, and the CPU draws again from the next frame.
+- Pictures the game draws off screen and then uses as a texture (emblems, card
+  pictures) are still drawn by the CPU at 1x, so they stay 1x (a later step).
 - **With GPU on, the internal resolution applies only to the GPU's picture.** The
-  CPU's picture is drawn at 1x (drawing it large as well would cost the CPU time the
-  GPU renderer is meant to save), so a frame shown from the CPU looks like 1x.
-- **The CPU still draws every frame too**, so the frame rate is the same as Software at
-  1x for now; the speed-up comes in step 5.
+  CPU's picture is drawn at 1x, so a frame shown from the CPU looks like 1x.
+- A picture copied back to the PSP's memory is scaled to 1x on the graphics card
+  (an average of each 2 x 2 pixels at 2x); its alpha is the GPU's alpha, standing in for
+  the PSP's stencil bits. The game reads the screen this way only for the OKE card
+  picture and the replay movie (as far as the code shows).
+- To compare with how step 4 worked (the CPU drawing every frame as well), start the
+  port with `--gpu-both`.
 - Anti-aliasing isn't on the GPU yet (step 6).
 - The GPU's picture keeps 8 bits a channel where the game draws into a 16-bit buffer,
   and doesn't dither it: smooth gradients can look a touch smoother than the PSP's.
@@ -72,8 +82,9 @@ To go back: Drawing > Software, or `backend = software`, and restart.
   stencil and copies the alpha into it as the game draws. That covers what the game
   does (battle shadows), but it is an approximation.
 - Tested in the cloud with Mesa's lavapipe (Vulkan on the CPU), on test drawings and on
-  the game's menus, story and a battle. Step 1 was checked on Windows with an RTX 3060;
-  **step 4 on Windows: not tested yet.**
+  the game's menus, story, a battle and the OKE card picture. Step 1 was checked on
+  Windows with an RTX 3060; **step 5 on Windows: not tested yet**, and the speed-up
+  can't be measured in the cloud (there the "graphics card" runs on the CPU too).
 
 ## Where it lives
 

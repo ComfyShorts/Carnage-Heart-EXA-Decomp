@@ -252,7 +252,7 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
-## Plan: a GPU renderer (approved 2026-12-05; steps 1-4 done)
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-5 done)
 
 **Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
 `ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
@@ -446,6 +446,62 @@ before that the game can't run on the GPU.
   sprite, and mipmapped floors (nearest and linear level). The black-corner case did
   not reproduce in a test scene; it was checked on the game's battle (8 frames dumped
   after their display list: all drawn after the fix, 5 of 8 had the black corner before).
+
+### How step 5 works: the CPU stops drawing what the GPU draws (2026-12-06)
+
+Until step 4 the CPU drew every primitive as well, so the GPU picture cost extra and
+saved nothing. Step 5 lets the software GE **skip** primitives aimed at a displayed
+buffer that the GPU draws, and keeps VRAM right only where something reads it.
+
+What reads a displayed buffer's VRAM (from the code, `src/game` and `src/platform`):
+
+1. The GE itself: a texture or CLUT read from it, or a block transfer out of it (the
+   OKE Snapshot copies a square out of the draw buffer with `sceGuCopyImage`).
+2. `psp_display_snapshot` (the replay movie conversion) and the window's software
+   picture.
+3. The software GE drawing into it (a primitive the GPU can't draw), which also needs
+   the depth buffer.
+
+The plan:
+
+- A displayed GPU target becomes **GPU-only** at a full colour clear when its last frame
+  had nothing the GPU couldn't draw. While GPU-only, `ge.c` sends its primitives to the
+  GPU and skips the software raster; the target notes that VRAM is **stale**.
+- **Copy-back on demand:** before 1 or 2 touches a stale target's bytes, its picture is
+  scaled to 1x on the GPU, downloaded, converted to the buffer's format (alpha as the
+  stencil bits) and written into VRAM; the mirror takes the same rows. A `--perf`
+  counter and the exit log count copy-backs, so a screen that copies every frame shows.
+- **A primitive the GPU can't draw** in a GPU-only frame (rare: about 1 in 150 battle
+  frames in step 4's run): it is left out of that frame (logged), and the target goes
+  back to both renderers until a frame passes with nothing the GPU can't draw. The
+  depth buffer isn't copied back (SDL_GPU can't download depth), so software can't
+  carry on in the middle of a GPU-only frame. A one-frame gap is the cost.
+- Movies (rows the game writes itself) keep working as now: the mirror check finds them
+  and uploads them.
+- Not in step 5: buffers drawn off screen and used as textures (emblems, card pictures)
+  stay software-drawn at 1x; making those GPU targets is a later step.
+- Expected gain: the software raster was nearly all of a battle frame (11-15 ms on 4
+  cloud threads at 1x); it drops to the vertex work (under 1 ms) plus any copy-backs.
+
+As built:
+
+- "Enough frames" is 30 in a row (`CLEAN_FRAMES`, gpu.c). A frame ends when the game
+  displays the buffer (`sceDisplaySetFrameBuf` -> `psp_gpu_ge_frame_end`); the next draw
+  into it decides GPU-only or both (`psp_gpu_ge_target`).
+- The checks before reading: `do_prim` (the texture's levels, and the buffer the
+  software GE is about to draw into), CLOAD (the CLUT), `do_transfer` (the source),
+  `psp_display_snapshot` and the `--shot` screenshots (`psp_ge_sync_vram`, which takes the
+  GE lock). A block transfer or a movie frame into a GPU-only buffer copies back first
+  and then uploads, so the rows the game wrote and the GPU's picture both survive.
+- `--gpu-both` keeps the step 4 behaviour (the CPU draws every frame as well).
+- Cloud, lavapipe, 2x, the test battle: game-thread time per frame 35-48 ms in
+  Software, 22-32 ms with both renderers, 17-20 ms GPU-only (software raster 0 ms; the
+  rest is mostly lavapipe drawing on the same CPU, so a real graphics card should do
+  far better: **not measured yet**). 1238 of 1298 battle-run frames were GPU-only; the
+  OKE card picture retake copied back once and matched Software.
+- Test: `gpu_ge_draw` (all scales) draws 32 frames, then checks the CPU skipped the next,
+  a block transfer out of the buffer and a display snapshot get the GPU's picture, and a
+  logic op in a GPU-only frame puts the CPU back to work from the next frame.
 
 ### The owner's answers (2026-12-05)
 

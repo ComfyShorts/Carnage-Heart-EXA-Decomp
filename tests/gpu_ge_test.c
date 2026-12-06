@@ -1,11 +1,12 @@
-/* The GPU renderer, steps 2-3 (gpu.c + ge.c): primitives drawn into a displayed buffer
+/* The GPU renderer, steps 2-5 (gpu.c + ge.c): primitives drawn into a displayed buffer
  * are drawn on the GPU too. Draws a scene of what they cover (clears, flat and Gouraud
  * triangles, sprites, blending, the depth test, culling, lines, points; textures in
  * every format, the texture functions, filtering, wrap and clamp, the alpha test, a
  * perspective-correct textured quad) through libgu and compares the GPU's picture with
  * VRAM's (the software GE's, unchanged), at 1x and at 2x. Then: fog (not on the GPU
  * yet) must hide the GPU picture until the next full clear, and a pixel the game writes itself must hide it too until the
- * next list copies VRAM up again.
+ * next list copies VRAM up again. Step 5: after 30 whole frames the CPU stops drawing the
+ * buffer, and a block transfer or a display snapshot gets the GPU's picture copied back.
  *   chexa-gpu-ge-test [--scale N] [--png FILE]
  * Skips (77) where there is no Vulkan device. In the cloud: Mesa's lavapipe. */
 #include <stdio.h>
@@ -581,6 +582,59 @@ int main(int argc, char **argv)
     uint32_t got = w ? gpu[(size_t)(100 * scale + scale / 2) * w + 100 * scale + scale / 2] : 0;
     CHECK(psp_gpu_ge_shown(0, GU_PSM_8888, 512) != NULL && (got & 0xFFFFFF) == 0x123456,
           "the next list copies it up: GPU picture shown, with that pixel (%06X)", (unsigned)(got & 0xFFFFFF));
+
+    /* Step 5: after enough whole frames the CPU stops drawing the buffer (GPU-only), and
+     * the GPU's picture is copied back into VRAM when something reads it. */
+    for (int f = 0; f < 32; f++) {
+        begin();
+        clear(0xFF101010);
+        sprite(0xFF808080, 300, 10, 320, 30, 0);
+        end();
+        sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0); /* the frame ends */
+    }
+    begin();
+    clear(0xFF202080);
+    sprite(0xFF00FF00, 50, 50, 150, 150, 0);
+    end();
+    CHECK((vram32()[100 * 512 + 100] & 0xFFFFFF) != 0x00FF00,
+          "GPU-only: the CPU didn't draw the frame (VRAM %06X)", (unsigned)(vram32()[100 * 512 + 100] & 0xFFFFFF));
+    uint32_t only0, both0, cb0;
+    psp_gpu_ge_stats(&only0, &both0, &cb0);
+    /* The game copies a square out of the buffer (as the OKE Snapshot does). */
+    begin();
+    sceGuCopyImage(GU_PSM_8888, 90, 90, 20, 20, 512, psp_ge_vram(), 0, 0, 512, (uint8_t *)psp_ge_vram() + 0x154000);
+    end();
+    uint32_t copied = ((uint32_t *)((uint8_t *)psp_ge_vram() + 0x154000))[5 * 512 + 5];
+    uint32_t only1, both1, cb1;
+    psp_gpu_ge_stats(&only1, &both1, &cb1);
+    CHECK((copied & 0xFFFFFF) == 0x00FF00 && cb1 == cb0 + 1,
+          "a block transfer out of it: the GPU picture was copied back first (%06X, %u copy-back)",
+          (unsigned)(copied & 0xFFFFFF), (unsigned)(cb1 - cb0));
+    CHECK((vram32()[60 * 512 + 200] & 0xFFFFFF) == 0x202080, "copied back: the clear colour too (%06X)",
+          (unsigned)(vram32()[60 * 512 + 200] & 0xFFFFFF));
+    /* A snapshot of the display (the replay movie) after more GPU-only drawing. */
+    begin();
+    sprite(0xFF0000FF, 200, 200, 240, 240, 0);
+    end();
+    static uint32_t snap[480 * 272];
+    CHECK(psp_display_snapshot(snap, NULL) && (snap[220 * 480 + 220] & 0xFFFFFF) == 0x0000FF,
+          "a display snapshot gets the GPU's picture (%06X)", (unsigned)(snap[220 * 480 + 220] & 0xFFFFFF));
+    /* A primitive the GPU can't draw in a GPU-only frame: left out, the GPU picture still
+     * shown, and the next frame is drawn by both again. */
+    begin();
+    sceGuEnable(GU_COLOR_LOGIC_OP);
+    sceGuLogicalOp(6);
+    sprite(0xFFFFFFFF, 100, 100, 140, 140, 0);
+    sceGuDisable(GU_COLOR_LOGIC_OP);
+    end();
+    CHECK(psp_gpu_ge_shown(0, GU_PSM_8888, 512) != NULL, "GPU-only, a logic op left out: the GPU picture is still shown");
+    sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0);
+    begin();
+    clear(0xFF303030);
+    sprite(0xFFFF0000, 10, 200, 40, 230, 0);
+    end();
+    CHECK((vram32()[210 * 512 + 20] & 0xFFFFFF) == 0xFF0000 && (vram32()[100 * 512 + 100] & 0xFFFFFF) == 0x303030,
+          "the next frame: the CPU draws again (%06X)", (unsigned)(vram32()[210 * 512 + 20] & 0xFFFFFF));
 
     psp_gpu_shutdown();
     SDL_DestroyWindow(win);

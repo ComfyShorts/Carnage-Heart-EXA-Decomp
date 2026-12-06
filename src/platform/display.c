@@ -98,6 +98,9 @@ bool psp_display_snapshot(uint32_t *rgba, uint32_t *frame_number)
         *frame_number = n;
     if (!top || bufw < PSP_SCREEN_W)
         return false;
+    uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
+    if (off < PSP_EDRAM_SIZE)
+        psp_ge_sync_vram((uint32_t)off, (uint32_t)(bufw * (psm == 3 ? 4 : 2) * PSP_SCREEN_H));
     convert(rgba, top, bufw, psm);
     return true;
 }
@@ -256,6 +259,12 @@ int32_t sceDisplaySetFrameBuf(void *top, int bufw, int psm, int sync)
         uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
         if (off < PSP_EDRAM_SIZE)
             psp_ge_note_display((uint32_t)off, bufw, psm & 3);
+    }
+    /* Screenshots read VRAM: the GPU renderer's picture goes there first (step 5). */
+    if (top && (g_shot_path[0] || g_shot_count)) {
+        uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
+        if (off < PSP_EDRAM_SIZE)
+            psp_ge_sync_vram((uint32_t)off, (uint32_t)(bufw * ((psm & 3) == 3 ? 4 : 2) * PSP_SCREEN_H));
     }
     /* The first frame shown that the GE has drawn into. */
     if (top && g_shot_path[0] && !g_shot_done) {
