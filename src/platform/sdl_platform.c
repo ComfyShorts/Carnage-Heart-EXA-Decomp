@@ -292,14 +292,25 @@ static void mouse_event(SDL_Event *ev)
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-        /* whole notches; a touchpad's small steps add up */
-        static float rest;
-        float dy = ev->wheel.y * (ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f);
+        /* whole notches; a touchpad's small steps add up. A sideways wheel (or a
+         * touchpad's sideways swipe) and Shift + wheel are left / right: Shift with
+         * the wheel turned down goes right, as in most programs. */
+        static float rest, rest_x;
+        float flip = ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+        float dy = ev->wheel.y * flip, dx = ev->wheel.x * flip;
+        if (SDL_GetModState() & SDL_KMOD_SHIFT) {
+            dx += -dy;
+            dy = 0.0f;
+        }
         rest += dy;
-        int n = (int)rest;
+        rest_x += dx;
+        int n = (int)rest, nx = (int)rest_x;
         rest -= (float)n;
+        rest_x -= (float)nx;
         if (n)
             psp_mouse_wheel(n);
+        if (nx)
+            psp_mouse_wheel_x(nx);
         g_mouse_moved_at = SDL_GetTicks();
         pointer_show(true);
         break;

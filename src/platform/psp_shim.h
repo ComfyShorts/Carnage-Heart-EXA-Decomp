@@ -127,10 +127,12 @@ typedef struct PspMouse {
     uint32_t left, right, middle; /* button presses so far */
     bool left_held, right_held;
     int wheel;         /* notches so far, up positive */
+    int wheel_x;       /* sideways notches so far (a tilting wheel, Shift + wheel), right positive */
 } PspMouse;
 void psp_mouse_move(int x, int y, bool inside);  /* main thread */
 void psp_mouse_button(int button, bool down);    /* 1 left, 2 middle, 3 right */
 void psp_mouse_wheel(int notches);
+void psp_mouse_wheel_x(int notches);
 void psp_mouse_read(PspMouse *out);              /* game thread */
 /* --mouse N X Y, --click N X Y BUTTON, --wheel N D: scripted, on displayed frames */
 void psp_mouse_script(uint32_t frame, int kind, int x, int y, int value);

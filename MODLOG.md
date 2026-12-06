@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: chip grid mouse fixes from the owner's Windows test
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 77, not merged)
+- **What changed:**
+  - Change Counter Name: the keyboard opened on "CNT-A" (5 of 5 characters, with a
+    '-' that the A-Z / 0-9 check refuses), so every OK failed. It now opens empty when
+    the name can't pass the check, and typed lower-case letters count as capitals.
+  - Select Area: press on a cell, drag out the area, let go for the menu.
+  - Shift + wheel and a sideways wheel / touchpad swipe press left / right.
+  - A dragged chip follows the pointer (its cell pale, the target framed). The grid
+    holds still while the left button is down on it, and a press that doesn't move
+    the pointer more than 3 pixels is a click: a click near the edge used to scroll the
+    grid under the pointer and drop the chip on another cell.
+- **Why:** the owner's Windows test of PR 77.
+- **Real or guess or not tested:**
+  - Real (cloud runs): counter A renamed by typing "ab" + Enter ("AB" shown); Select
+    Area dragged from (0, 0) to (1, 1) opened the menu with the 2 x 2 area framed; a chip
+    dragged right showed under the pointer and moved. ctest `mouse_input`: sideways and
+    Shift + wheel.
+  - Guess: where the game's own counter name keyboard starts (not traced).
+  - Not tested: Windows; a real tilting wheel / touchpad.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the thread.
+- **Docs updated:** `docs/mod-features/mouse-chip-grid.md`, `mouse-menus.md`.
+- **Known gaps:** as before (dials, Ctrl + wheel, mini-map); the grid can't be dragged to scroll.
+
 ## 2026-12-06: the mouse in the chip grid (Software Setup)
 
 - **Date:** 2026-12-06

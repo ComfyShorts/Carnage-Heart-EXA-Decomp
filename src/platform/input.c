@@ -507,6 +507,13 @@ void psp_mouse_button(int button, bool down)
     SDL_UnlockMutex(g_mouse_lock);
 }
 
+void psp_mouse_wheel_x(int notches)
+{
+    mouse_lock();
+    g_mouse.wheel_x += notches;
+    SDL_UnlockMutex(g_mouse_lock);
+}
+
 void psp_mouse_wheel(int notches)
 {
     mouse_lock();

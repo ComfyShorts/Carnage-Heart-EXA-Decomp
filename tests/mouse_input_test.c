@@ -7,7 +7,8 @@
  *   - a click taken without its circle (mouse_take) presses nothing, a quick click
  *     is also a release in place, and a drag from one item to another is reported
  *     (the chip grid's moves);
- *   - a right click is cross; each wheel notch is one up or down press;
+ *   - a right click is cross; each wheel notch is one up or down press, a sideways
+ *     notch or Shift + wheel one left or right press;
  *   - with the settings menu open the game sees no mouse.
  *
  *   chexa-mouse-input-test
@@ -67,15 +68,21 @@ static void button(float x, float y, int b, bool down)
     SDL_PushEvent(&ev);
 }
 
-static void wheel(float dy)
+static void wheel_xy(float dx, float dy)
 {
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = SDL_EVENT_MOUSE_WHEEL;
     ev.wheel.windowID = g_win;
+    ev.wheel.x = dx;
     ev.wheel.y = dy;
     ev.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
     SDL_PushEvent(&ev);
+}
+
+static void wheel(float dy)
+{
+    wheel_xy(0.0f, dy);
 }
 
 /* One game frame: the pump, then the pad (which runs mouse_frame), then a "draw" that
@@ -225,6 +232,22 @@ int main(void)
     wheel(1.0f);
     frame();
     CHECK(pad_repeat(PSP_CTRL_UP), "a notch up: up");
+    frame();
+    wheel_xy(1.0f, 0.0f);
+    frame();
+    CHECK(pad_repeat(PSP_CTRL_RIGHT) && !pad_repeat(PSP_CTRL_UP | PSP_CTRL_DOWN), "a sideways notch right: right");
+    frame();
+    SDL_SetModState(SDL_KMOD_LSHIFT);
+    wheel(-1.0f);
+    frame();
+    SDL_SetModState(SDL_KMOD_NONE);
+    CHECK(pad_repeat(PSP_CTRL_RIGHT) && !pad_repeat(PSP_CTRL_DOWN), "Shift + a notch down: right");
+    frame();
+    SDL_SetModState(SDL_KMOD_LSHIFT);
+    wheel(1.0f);
+    frame();
+    SDL_SetModState(SDL_KMOD_NONE);
+    CHECK(pad_repeat(PSP_CTRL_LEFT) && !pad_repeat(PSP_CTRL_UP), "Shift + a notch up: left");
     frame();
 
     /* The settings menu open: no mouse for the game */

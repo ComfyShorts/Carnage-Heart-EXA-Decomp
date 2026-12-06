@@ -15,6 +15,7 @@ when its mouse support is added.
 | **Left click** anywhere else | Nothing (also on screens that don't take the mouse yet, such as the emblem editor) |
 | **Right click** | Cross (back / cancel), on any screen |
 | **Wheel** | Up / down, one press per notch, on any screen (moves through lists and menus) |
+| **Shift + wheel**, a tilting wheel, a sideways touchpad swipe | Left / right, one press per notch, on any screen |
 
 ## Where you can point and click
 

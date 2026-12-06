@@ -424,8 +424,13 @@ static void fit_box(int *x, int *y, int *w, int *h);
 
 static void follow_cursor(float dt)
 {
-    int x, y, p = cursor_area(&x, &y);
+    int x, y, p = cursor_area(&x, &y), from;
     if (p < 0)
+        return;
+    /* the port's mouse: the view holds still while the left button is down on a cell,
+     * so the cells don't slide under the pointer (except while an area is dragged out,
+     * where the view still follows its corner) */
+    if (mouse_dragging(&g.cx, &from) && g.mode != M_RANGE)
         return;
     int px, py, bx, bw, by, bh;
     cell_px(p, x, y, &px, &py);
@@ -1237,17 +1242,33 @@ static void update_range(void)
     }
     /* The rectangle stays in the anchor's area. */
     int ox = g.cx, oy = g.cy, x, y;
-    int mx, my, ax0, ay0; /* the port's mouse: the corner to the cell clicked */
-    if (grid_mouse(&mx, &my) != GM_NONE) {
-        if (area_at(mx, my, &x, &y) == area_at(g.ax, g.ay, &ax0, &ay0)) {
-            g.cx = mx;
-            g.cy = my;
-            sound_se(SE_CURSOR, 1.0f);
-        } else {
-            error_se();
+    /* The port's mouse: press on a cell to start the area there, drag to its other
+     * corner (it keeps to the area it began in), let go for the Move / Copy / Delete /
+     * Save Macro menu, as circle. A click without dragging takes that one cell. */
+    int id, from, to, ax0, ay0;
+    bool pressed = mouse_take(&g.cx, &id);
+    if (pressed && area_at(id % 256, id / 256, &x, &y) >= 0) {
+        g.ax = g.cx = id % 256;
+        g.ay = g.cy = id / 256;
+        sound_se(SE_CURSOR, 1.0f);
+    }
+    if (mouse_dragging(&g.cx, &from) && mouse_hover(&g.cx, &id) &&
+        area_at(id % 256, id / 256, &x, &y) == area_at(g.ax, g.ay, &ax0, &ay0) && (g.cx != id % 256 || g.cy != id / 256)) {
+        g.cx = id % 256;
+        g.cy = id / 256;
+        sound_se(SE_CURSOR, 1.0f);
+    }
+    if (mouse_release(&g.cx, &from, &to)) {
+        if (area_at(to % 256, to / 256, &x, &y) == area_at(g.ax, g.ay, &ax0, &ay0)) {
+            g.cx = to % 256;
+            g.cy = to / 256;
         }
+        open_range_menu(false);
+        sound_se(SE_DECIDE, 1.0f);
         return;
     }
+    if (pressed)
+        return;
     cursor_moves();
     int ax, ay;
     if (area_at(g.cx, g.cy, &x, &y) != area_at(g.ax, g.ay, &ax, &ay)) {
@@ -1644,6 +1665,15 @@ static void counter_name(int i, char *out, size_t n)
     snprintf(out, n, "%s", name);
 }
 
+/* Counter names take A-Z and 0-9 (CSoftString 0x189 otherwise). */
+static bool counter_name_ok(const char *s)
+{
+    for (const char *q = s; *q; q++)
+        if (!((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9')))
+            return false;
+    return true;
+}
+
 static void update_counters(void)
 {
     int old = g.counter_cursor, hit;
@@ -1662,8 +1692,15 @@ static void update_counters(void)
         return;
     }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        /* The keyboard starts on the counter's name, or empty when the name couldn't be
+         * OK'd: the default names (CNT-A.., also stored in cards) hold a '-', which the
+         * check in update_osk refuses, so starting on one left five full characters
+         * that could never be OK'd (the owner's test, 2026-12-06). Where the game's
+         * keyboard starts isn't traced: a guess. */
         char name[16];
         counter_name(g.counter_cursor, name, sizeof name);
+        if (!counter_name_ok(name))
+            name[0] = '\0';
         osk_open(sstr(0x17D), name, 5);
         g.mode = M_OSK;
         sound_se(SE_DECIDE, 1.0f);
@@ -1679,16 +1716,20 @@ static void update_osk(void)
     g.mode = M_COUNTERS;
     if (r != OSK_OK)
         return;
-    const char *s = osk_text();
-    for (const char *q = s; *q; q++)
-        if (!((*q >= 'A' && *q <= 'Z') || (*q >= '0' && *q <= '9'))) {
-            g.message = sstr(0x189);
-            error_se();
-            return;
-        }
+    /* The port's: lower-case letters (the PC keyboard types them) count as capitals */
+    char s[8];
+    snprintf(s, sizeof s, "%s", osk_text());
+    for (char *q = s; *q; q++)
+        if (*q >= 'a' && *q <= 'z')
+            *q = (char)(*q - 'a' + 'A');
+    if (!counter_name_ok(s)) {
+        g.message = sstr(0x189);
+        error_se();
+        return;
+    }
     backup();
     memset(g.sw.counter_name[g.counter_cursor], 0, 6);
-    strncpy(g.sw.counter_name[g.counter_cursor], s, 5);
+    memcpy(g.sw.counter_name[g.counter_cursor], s, SDL_min(strlen(s), (size_t)5));
     g.message = NULL;
     SDL_Log("[soft] counter %d named \"%s\"", g.counter_cursor + 1, s);
 }
@@ -3131,7 +3172,11 @@ static void draw_area(int program)
                 mouse_target(&g.cx, CELL_ID(gx + x, gy + y), sx(px - GAP / 2), sy(py - GAP / 2), sl(PITCH), sl(PITCH));
             }
             if (pgchip_valid_type(pgchip_type(c))) {
-                g_tile_pale = cell_selected(program, x, y);
+                int gx, gy, from;
+                area_cell_origin(program, &gx, &gy);
+                g_tile_pale = cell_selected(program, x, y) ||
+                              (g.mode == M_EDIT && mouse_drag_moved() && mouse_dragging(&g.cx, &from) &&
+                               from == CELL_ID(gx + x, gy + y)); /* the port's: a chip being dragged */
                 draw_tile(c, px, py);
                 g_tile_pale = false;
             }
@@ -3286,6 +3331,31 @@ static void draw_minimap(bool cursor)
                    (ih * vh + gh / 2) / gh - ay0 - ay1, 4, 0xFFFFFFFF, BLEND_ADD);
 }
 
+/* The port's mouse: a chip being dragged in Edit Chips follows the pointer (its own
+ * cell drawn pale), with the cursor's frame on the cell it would go to. */
+static void draw_dragged_chip(void)
+{
+    int from, mx, my, fx, fy;
+    if (g.mode != M_EDIT || !mouse_drag_moved() || !mouse_dragging(&g.cx, &from) || !mouse_pos(&mx, &my))
+        return;
+    int fp = area_at(from % 256, from / 256, &fx, &fy);
+    if (fp < 0)
+        return;
+    PgChipArea a = pgchip_area(&g.sw, fp);
+    const PgChipCommand *c = pgchip_at(&a, fx, fy);
+    if (!c || !pgchip_is_chip(c))
+        return;
+    int id, tx, ty, tp;
+    if (mouse_under(&g.cx, &id) && (tp = area_at(id % 256, id / 256, &tx, &ty)) >= 0) {
+        int px, py;
+        cell_px(tp, tx, ty, &px, &py);
+        draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
+    }
+    float ax = g.view_x + (float)(mx - VIEW_X) / g_scale - CELL / 2.0f;
+    float ay = g.view_y + (float)(my - VIEW_Y) / g_scale - CELL / 2.0f;
+    draw_tile(c, ax, ay);
+}
+
 static void draw_areas(void)
 {
     sceGuScissor(0, 0, 480, 272);
@@ -3300,6 +3370,7 @@ static void draw_areas(void)
         cell_px(p, x, y, &px, &py);
         draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
     }
+    draw_dragged_chip();
     sceGuDisable(GU_SCISSOR_TEST);
     draw_minimap(p >= 0 && g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_OSK);
     /* the port's mouse: the windows over the grid keep their clicks (the title band,

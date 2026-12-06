@@ -27,10 +27,13 @@ static const Target *g_hit;          /* under the pointer (last frame's list), o
 static const Target *g_click;        /* where this frame's left click landed */
 static bool g_confirm_next;          /* a click was taken: circle on the next frame */
 static int g_wheel_pending;          /* notches not yet pressed */
+static int g_wheel_x_pending;        /* sideways notches not yet pressed */
 /* Drags: the item the left button went down on, and the item it came up over */
 static struct {
     const void *owner;
     int index;
+    int x, y;   /* where it went down */
+    bool moved; /* the pointer has moved a few pixels since */
     bool down;
 } g_press;
 static struct {
@@ -92,14 +95,21 @@ uint32_t mouse_frame(void)
         g_press.down = true;
         g_press.owner = g_hit ? g_hit->owner : NULL;
         g_press.index = g_hit ? g_hit->index : 0;
+        g_press.x = m.x;
+        g_press.y = m.y;
+        g_press.moved = false;
     }
+    if (g_press.down && (SDL_abs(m.x - g_press.x) > 3 || SDL_abs(m.y - g_press.y) > 3))
+        g_press.moved = true;
     /* (a click quicker than a frame goes down and comes up between two frames) */
     if (g_press.down && !m.left_held && (g_prev.left_held || m.left != g_prev.left)) {
         g_press.down = false;
         if (g_press.owner && g_hit && g_hit->owner == g_press.owner) {
             g_drop.owner = g_press.owner;
             g_drop.from = g_press.index;
-            g_drop.to = g_hit->index;
+            /* a pointer that didn't move lets go where it went down, even when what's
+             * under it scrolled away meanwhile (the chip grid follows its cursor) */
+            g_drop.to = g_press.moved ? g_hit->index : g_press.index;
             g_drop.valid = true;
         }
     }
@@ -113,6 +123,15 @@ uint32_t mouse_frame(void)
     } else if (g_wheel_pending < 0) {
         press |= PSP_CTRL_DOWN;
         g_wheel_pending++;
+    }
+    g_wheel_x_pending += m.wheel_x - g_prev.wheel_x;
+    g_wheel_x_pending = SDL_clamp(g_wheel_x_pending, -8, 8);
+    if (g_wheel_x_pending > 0) {
+        press |= PSP_CTRL_RIGHT;
+        g_wheel_x_pending--;
+    } else if (g_wheel_x_pending < 0) {
+        press |= PSP_CTRL_LEFT;
+        g_wheel_x_pending++;
     }
     g_prev = m;
     return press;
@@ -166,6 +185,19 @@ bool mouse_release(const void *owner, int *from, int *to)
     *to = g_drop.to;
     g_drop.valid = false;
     return true;
+}
+
+bool mouse_under(const void *owner, int *index)
+{
+    if (!g_hit || g_hit->owner != owner || !owner)
+        return false;
+    *index = g_hit->index;
+    return true;
+}
+
+bool mouse_drag_moved(void)
+{
+    return g_press.down && g_press.moved;
 }
 
 bool mouse_pos(int *x, int *y)
