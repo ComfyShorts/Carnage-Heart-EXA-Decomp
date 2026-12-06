@@ -18,6 +18,18 @@
  * FUN_088a7470, pasted by FUN_088a7314); circle drops them, cross puts them back
  * where they started. Move clears the originals first (FUN_088a6e3c).
  *
+ * Square's menu (+0x4A0, FUN_088ac188): Paste Template File opens the template list
+ * (CCommentSelectWnd +0x5F0 at (0x8C, 0x1B)); a saved template is laid over the notes
+ * from the cursor's row and follows the cursor (FUN_088a8f80 / FUN_088ac360) until
+ * circle keeps it or cross takes it back to the list. Copy from Card opens +0x830 at
+ * (0x8C, 0x2D): From other OKE Card shows the card grid (+0xCD0, FUN_088ac96c), From
+ * Save Data loads another save's cards in place of this one's for the grid
+ * (CCarryInSaveData, FUN_088ab508 / FUN_088acc1c); a card's notes then replace these
+ * after "Copy notes?" (FUN_088a9154 / FUN_088a93a8). Save Template File (the marking
+ * menu's fourth item, FUN_088abe74) opens the template list at (0x8C, 0x54) and the
+ * keyboard for the template's name (FUN_088a8b5c / FUN_088a8cdc). The templates are
+ * in the shared block (savedata_note_template).
+ *
  * Every change goes into the card in the save data at once. */
 #include "oke_notes.h"
 
@@ -30,10 +42,12 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "oke_card.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
+#include "save_files.h"
 #include "savedata.h"
 #include "sound.h"
 #include "ui.h"
@@ -61,6 +75,9 @@
 #define T_KEY_LOOK 0x0047B5F8u  /* per key type, 6 words: picture, picture selected, label u, v, w, h */
 #define T_ICON 0x003F2698u      /* CKeyPicture's symbols, 4 bytes: u, v, w, h (0x08bf6698) */
 #define S_ENTER_COMMENTS 0x003DCBD8u /* "Enter Comments" (0x08be0bd8) */
+#define S_TEMPLATE_NAME 0x003DC7ECu  /* "Input Template File Name" (0x08be07ec) */
+#define S_STORY_DATA 0x00437D58u     /* "Story Data" */
+#define S_BATTLE_DATA 0x00437D64u    /* "Battle Data" */
 #define KEY_COUNT 30
 #define KEY_START 0xC /* FUN_0891bca4 */
 
@@ -73,7 +90,31 @@ typedef enum {
     ST_MOVING,   /* state 3, +0x9C 1 / 2 */
     ST_MENU_ALL, /* state 4: Paste Template File / Copy from Card / Delete All */
     ST_ASK,      /* Delete all notes? */
+    ST_TEMPLATE, /* state 4, +0xA0 0: the template list to paste from */
+    ST_PLACING,  /* state 4, +0xA0 1: the template follows the cursor */
+    ST_COPY_MENU,/* state 4, +0xA0 2, +0xA4 -1: From other OKE Card / From Save Data */
+    ST_PICK,     /* +0xA4 0 (another card) or 4 (a save's card): the card grid */
+    ST_PICK_ASK, /* +0xA4 1 / 5 "Copy notes?", 2 / 6 a notice */
+    ST_LOAD_KIND,/* +0xA4 3, the port's stand-in for the system's load list: Story or Battle */
+    ST_LOAD_LIST,/* ... its files */
+    ST_LOAD_READ,/* ... the file read */
+    ST_SAVE_PICK,/* state 3, +0x9C 4: the template to save to */
+    ST_SAVE_NAME,/* +0x9C 5: the template's name */
 } State;
+
+/* CCommentSelectWnd (Create FUN_088a5770, input FUN_088a5b60, draw FUN_088a5d60): a
+ * list window 0x8A wide and rows of 0xE + 0xF high on parts/bf/ce_wnd0 (corners 0xC);
+ * the rows' text (0, 6, 12 x 12, spacing 0, 4) at (+0xB, +7 + 0xE row), each in its
+ * own colour (the game's colour 8, or 9 for an empty template, FUN_088a6edc); the
+ * cursor a 0x7F x 0xE bar at (+8, +6 + 0xE row) with its row's text in colour 0. */
+#define SEL_W 0x8A
+#define SEL_ROW 0xE
+#define SEL_MAX NOTE_TEMPLATES
+typedef struct {
+    int x, y, count, cursor;
+    const char *text[SEL_MAX];
+    int color[SEL_MAX];
+} SelWnd;
 
 typedef struct {
     uint8_t tag[NOTES][TAG_SIZE];
@@ -90,6 +131,14 @@ static struct {
     int scroll;              /* how far the rows are pushed up */
     UiMenu menu;
     UiAsk ask;
+    SelWnd sel;              /* +0x5F0 the templates, +0x830 Copy from Card's two rows */
+    UiPopup load_popup;      /* the port's Story / Battle Data choice */
+    SaveFiles files;
+    bool from_save;          /* the grid holds a save's cards (+0xA4 4..6) */
+    bool pick_copy;          /* ST_PICK_ASK: "Copy notes?" (else a notice) */
+    OkeCardGrid grid;        /* +0xCD0 */
+    OkeDataBase *own_cards;  /* +0x3DA0: this save's cards while a save's are shown */
+    int save_slot;           /* the template being saved to */
     const char *message;
     /* Move / Copy */
     bool moving_is_move;
@@ -315,21 +364,178 @@ static void paste(int row) /* FUN_088a7314 */
     }
 }
 
+/* ---- the templates (CCommentSceneDataBase) ---- */
+
+/* FUN_088a4f7c's layout: a notes block, then "taken" words for the tags and texts. */
+static void template_to_clip(int i)
+{
+    const uint8_t *t = savedata_note_template(i);
+    memset(&g.clip, 0, sizeof g.clip);
+    for (int k = 0; k < NOTES; k++) {
+        uint32_t tag, text;
+        memcpy(&tag, t + 0x460 + 4 * k, 4);
+        memcpy(&text, t + 0x488 + 4 * k, 4);
+        memcpy(g.clip.tag[k], t + TAG_SIZE * k, TAG_SIZE);
+        memcpy(g.clip.text[k], t + TEXT_OFF + TEXT_SIZE * k, TEXT_SIZE);
+        g.clip.tag[k][TAG_SIZE - 1] = 0;
+        g.clip.text[k][TEXT_SIZE - 1] = 0;
+        g.clip.has_tag[k] = tag != 0;
+        g.clip.has_text[k] = text != 0;
+    }
+}
+
+static void clip_to_template(int i)
+{
+    uint8_t *t = savedata_note_template(i);
+    memset(t, 0, NOTE_TEMPLATE_SIZE);
+    for (int k = 0; k < NOTES; k++) {
+        uint32_t tag = g.clip.has_tag[k], text = g.clip.has_text[k];
+        if (tag)
+            memcpy(t + TAG_SIZE * k, g.clip.tag[k], TAG_SIZE);
+        if (text)
+            memcpy(t + TEXT_OFF + TEXT_SIZE * k, g.clip.text[k], TEXT_SIZE);
+        memcpy(t + 0x460 + 4 * k, &tag, 4);
+        memcpy(t + 0x488 + 4 * k, &text, 4);
+    }
+}
+
+/* FUN_088a70fc: the first saved template, else the first; FUN_088a708c: the first
+ * empty one, else the first. */
+static int first_template(bool saved)
+{
+    for (int i = 0; i < NOTE_TEMPLATES; i++)
+        if (savedata_note_template_saved(i) == saved)
+            return i;
+    return 0;
+}
+
 /* ---- the menus ---- */
 
+static void sel_open(int x, int y, int cursor)
+{
+    g.sel.x = x;
+    g.sel.y = y;
+    g.sel.cursor = cursor;
+}
+
+/* FUN_088a6edc: the templates' names, in colour 8 when saved and 9 when not. */
+static void sel_templates(int x, int y, int cursor)
+{
+    g.sel.count = NOTE_TEMPLATES;
+    for (int i = 0; i < NOTE_TEMPLATES; i++) {
+        g.sel.text[i] = savedata_note_template_name(i);
+        g.sel.color[i] = savedata_note_template_saved(i) ? 8 : 9;
+    }
+    sel_open(x, y, cursor);
+}
+
+/* FUN_088a5b60: up / down, a held key stops at the ends and a fresh press wraps;
+ * sound 9 when the cursor moves. */
+static void sel_input(void)
+{
+    int old = g.sel.cursor;
+    if (pad_repeat(PSP_CTRL_UP)) {
+        if (g.sel.cursor > 0)
+            g.sel.cursor--;
+        else if (pad_trigger(PSP_CTRL_UP))
+            g.sel.cursor = g.sel.count - 1;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        if (g.sel.cursor < g.sel.count - 1)
+            g.sel.cursor++;
+        else if (pad_trigger(PSP_CTRL_DOWN))
+            g.sel.cursor = 0;
+    }
+    if (g.sel.cursor != old)
+        sound_se(SE_CURSOR, 1.0f);
+}
+
+static void sel_draw(void)
+{
+    static Picture *bg;
+    if (!bg)
+        bg = picture_load("parts/bf/ce_wnd0.gim");
+    int h = g.sel.count * SEL_ROW + 0xF;
+    if (bg)
+        ui_frame(bg, g.sel.x, g.sel.y, SEL_W, h, 0xC, 1.0f);
+    else
+        ui_fill(g.sel.x, g.sel.y, SEL_W, h, 0xFFF0F0F0);
+    ui_fill(g.sel.x + 8, g.sel.y + 6 + g.sel.cursor * SEL_ROW, 0x7F, SEL_ROW, 0xFF3F3F3F);
+    for (int i = 0; i < g.sel.count; i++) {
+        int c = i == g.sel.cursor ? 0 : g.sel.color[i];
+        TextStyle st = text_style(0, 6, 12, 12, 0, 4, ui_game_color(c, 0xFF), 0);
+        ui_text(nz(g.sel.text[i]), &st, g.sel.x + 0xB, g.sel.y + 7 + i * SEL_ROW, 1.0f);
+    }
+}
+
+/* Both menus are CTopMenuWnds made at (0, 0) in the window (FUN_088ab054: parts 8 / 9,
+ * items 0x1D high overlapping 5), so under the title band down the screen's left as
+ * PPSSPP shows them; placed as Software Setup's range menu is (oke_soft.c). */
 static void open_menu(State st)
 {
     TextStyle s = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
-    ui_menu_init(&g.menu, 0x130, 0x40, 0x1D, 12, s);
+    ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 8, s);
     if (st == ST_MENU_SEL) /* the menu at +0x548: CDesignString 0x71 .. 0x74, help 0x12B .. */
         for (int i = 0; i < 4; i++)
             ui_menu_add(&g.menu, dstr(0x71 + i), i, 0x12B + i, PART_BF_MENB2, PART_BF_MENL2);
-    else /* +0x4A0: 0x75 .. 0x77 with help 0x130, 0x133, 0x132 */
+    else /* +0x4A0: 0x75 .. 0x77 with help 0x130 .. 0x132 (FUN_088a7f18) */
         for (int i = 0; i < 3; i++)
-            ui_menu_add(&g.menu, dstr(0x75 + i), i, i == 0 ? 0x130 : i == 1 ? 0x133 : 0x132, PART_BF_MENB2,
-                        PART_BF_MENL2);
+            ui_menu_add(&g.menu, dstr(0x75 + i), i, 0x130 + i, PART_BF_MENB2, PART_BF_MENL2);
     ui_menu_open(&g.menu);
     g.state = st;
+}
+
+/* ---- Copy from Card ---- */
+
+/* FUN_088a74b4 / FUN_088a7658: this save's cards kept aside, the other save's put in
+ * their place for the grid; FUN_088a75b0 puts them back. */
+static void cards_swap_in(const GameDataBase *other)
+{
+    if (!g.own_cards)
+        g.own_cards = SDL_malloc(sizeof g_save.db.card);
+    if (!g.own_cards)
+        return;
+    memcpy(g.own_cards, g_save.db.card, sizeof g_save.db.card);
+    memcpy(g_save.db.card, other->card, sizeof g_save.db.card);
+}
+
+static void cards_restore(void)
+{
+    if (!g.own_cards)
+        return;
+    memcpy(g_save.db.card, g.own_cards, sizeof g_save.db.card);
+    SDL_free(g.own_cards);
+    g.own_cards = NULL;
+}
+
+/* The grid (FUN_089ecc90(0)): from the first card; every saved card is in it (the
+ * game counts a Story Mode's cards, FUN_089e7020: not ported). */
+static void open_pick(bool from_save)
+{
+    g.from_save = from_save;
+    g.grid.count = SAVE_CARDS;
+    oke_card_grid_set(&g.grid, 0);
+    g.state = ST_PICK;
+}
+
+static void pick_notice(int id) /* CDialogWnd with one button (+0x84 1), sound 0xF */
+{
+    ui_ask_open(&g.ask, dstr(id), yes_no(0x1F), NULL, 0);
+    sound_se(SE_ERROR, 1.0f);
+    g.pick_copy = false;
+    g.state = ST_PICK_ASK;
+}
+
+static void back_to_copy_menu(void)
+{
+    g.state = ST_COPY_MENU;
+}
+
+/* Done copying or placing: everything closed, back to the list (+0x88 0). */
+static void back_to_list(void)
+{
+    follow_cursor();
+    unmark_all();
+    g.state = ST_LIST;
 }
 
 /* ---- input ---- */
@@ -536,13 +742,6 @@ static void update_select(void)
     }
 }
 
-static void not_ported(int id)
-{
-    SDL_Log("[notes] \"%s\" isn't ported", nz(dstr(id)));
-    g.message = dstr(id);
-    sound_se(SE_ERROR, 1.0f);
-}
-
 static void update_menu_sel(float dt)
 {
     ui_menu_update(&g.menu, dt);
@@ -580,8 +779,10 @@ static void update_menu_sel(float dt)
         sound_se(SE_DECIDE, 1.0f);
         g.state = ST_LIST;
         return;
-    default: /* Save Template File: the templates live in the shared block's CCommentSceneDataBase */
-        not_ported(0x74);
+    default: /* Save Template File: the list at (0x8C, 0x54) on the first empty one */
+        sound_se(SE_DECIDE, 1.0f);
+        sel_templates(0x8C, 0x54, first_template(false));
+        g.state = ST_SAVE_PICK;
         return;
     }
     sound_se(SE_DECIDE, 1.0f);
@@ -624,16 +825,219 @@ static void update_menu_all(float dt)
     }
     if (!pad_pressed(PSP_CTRL_CIRCLE))
         return;
+    sound_se(SE_DECIDE, 1.0f);
     switch (ui_menu_id(&g.menu)) {
-    case 2: /* Delete All: CDesignString 0x123 */
-        sound_se(SE_DECIDE, 1.0f);
+    case 0: /* Paste Template File: the list at (0x8C, 0x1B) on the first saved one */
+        sel_templates(0x8C, 0x1B, first_template(true));
+        g.state = ST_TEMPLATE;
+        break;
+    case 1: /* Copy from Card: +0x830 at (0x8C, 0x2D), strings 0x121 / 0x122 */
+        g.sel.count = 2;
+        g.sel.text[0] = dstr(0x121), g.sel.color[0] = 8;
+        g.sel.text[1] = dstr(0x122), g.sel.color[1] = 8;
+        sel_open(0x8C, 0x2D, 0);
+        g.state = ST_COPY_MENU;
+        break;
+    default: /* Delete All: CDesignString 0x123, on No */
         ui_ask_open(&g.ask, dstr(0x123), yes_no(0x1F), yes_no(0x20), 1);
         g.state = ST_ASK;
         break;
-    default: /* Paste Template File, Copy from Card */
-        not_ported(0x75 + ui_menu_id(&g.menu));
-        break;
     }
+}
+
+/* +0xA0 0 (FUN_088a8f80): an empty template plays the error sound; a saved one is laid
+ * over the notes from the cursor's row (kept in the backup) and follows the cursor. */
+static void update_template(void)
+{
+    sel_input();
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.state = ST_MENU_ALL;
+    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        if (!savedata_note_template_saved(g.sel.cursor)) {
+            sound_se(SE_ERROR, 1.0f);
+            return;
+        }
+        backup();
+        template_to_clip(g.sel.cursor);
+        restore();
+        paste(g.row);
+        follow_cursor();
+        sound_se(SE_DECIDE, 1.0f);
+        g.state = ST_PLACING;
+    }
+}
+
+/* +0xA0 1 (FUN_088ac360): circle keeps the template where it is; cross takes it away
+ * and goes back to the list. */
+static void update_placing(void)
+{
+    if (move_cursor()) {
+        restore();
+        paste(g.row);
+    }
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        restore();
+        paste(g.row);
+        SDL_Log("[notes] card %d: pasted \"%s\" at note %d", g.card + 1, savedata_note_template_name(g.sel.cursor),
+                g.row + 1);
+        sound_se(SE_DECIDE, 1.0f);
+        back_to_list();
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        restore();
+        follow_cursor();
+        sound_se(SE_CANCEL, 1.0f);
+        g.state = ST_TEMPLATE;
+    }
+}
+
+/* +0xA4 -1 (FUN_088ac564's default): From other OKE Card pushes its title and shows
+ * the grid; From Save Data starts the load. */
+static void update_copy_menu(void)
+{
+    sel_input();
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.state = ST_MENU_ALL;
+    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        if (g.sel.cursor == 0) {
+            open_pick(false);
+        } else {
+            /* CCarryInSaveData is the system's load list; the port asks for the kind,
+             * then lists that kind's files (as Load Game does) */
+            ui_popup_init(&g.load_popup, 0x8C + SEL_W, 0x2D + SEL_ROW, 0x6E);
+            ui_popup_add(&g.load_popup, gamedata_string(S_STORY_DATA), 0x134);
+            ui_popup_add(&g.load_popup, gamedata_string(S_BATTLE_DATA), 0x134);
+            g.load_popup.cursor = 1;
+            g.state = ST_LOAD_KIND;
+        }
+    }
+}
+
+static void update_load(float dt)
+{
+    if (g.state == ST_LOAD_KIND) {
+        int r = ui_popup_update(&g.load_popup);
+        if (r >= 0) {
+            sound_se(SE_DECIDE, 1.0f);
+            save_files_open(&g.files, r == 0 ? SAVE_STORY : SAVE_BATTLE, false);
+            g.state = ST_LOAD_LIST;
+        } else if (r == -2) {
+            sound_se(SE_CANCEL, 1.0f);
+            back_to_copy_menu();
+        }
+        return;
+    }
+    if (g.state == ST_LOAD_LIST) {
+        int r = save_files_update(&g.files, dt);
+        if (r == SAVE_FILES_CANCEL) {
+            g.state = ST_LOAD_KIND;
+        } else if (r == SAVE_FILES_CHOSEN) {
+            savedata_peek_start(g.files.kind, g.files.chosen);
+            g.state = ST_LOAD_READ;
+        }
+        return;
+    }
+    /* FUN_088ab508: read (1) shows the save's cards with title 0x122; failed (2) goes
+     * back to the two choices */
+    if (savedata_io_update())
+        return;
+    if (savedata_result() != 0 || !savedata_peeked()) {
+        SDL_Log("[notes] couldn't read %s", g.files.chosen);
+        sound_se(SE_ERROR, 1.0f);
+        back_to_copy_menu();
+        return;
+    }
+    cards_swap_in(savedata_peeked());
+    SDL_Log("[notes] the cards of %s", g.files.chosen);
+    open_pick(true);
+}
+
+/* +0xA4 0 (FUN_088ac96c) / 4 (FUN_088acc1c): this card ("Currently editing", 0x124:
+ * only from this save) or a blank one (0x125) gets a notice; another asks "Copy
+ * notes?" (0x127) on No. Cross goes back to the two choices. */
+static void update_pick(void)
+{
+    oke_card_grid_move(&g.grid);
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        cards_restore();
+        back_to_copy_menu();
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE))
+        return;
+    int c = g.grid.cursor;
+    if (!g.from_save && c == g.card) {
+        pick_notice(0x124);
+    } else if (!savedata_card_used(c)) {
+        pick_notice(0x125);
+    } else {
+        ui_ask_open(&g.ask, dstr(0x127), yes_no(0x1F), yes_no(0x20), 1);
+        sound_se(SE_START, 1.0f); /* FUN_08ae329c(10) */
+        g.pick_copy = true;
+        g.state = ST_PICK_ASK;
+    }
+}
+
+/* +0xA4 1 / 5 (FUN_088a9154 / FUN_088a93a8): yes copies the card's notes (0x460
+ * bytes) over this card's, puts this save's cards back and closes everything; no and
+ * the notices go back to the grid. */
+static void update_pick_ask(float dt)
+{
+    int r = ui_ask_update(&g.ask, dt);
+    if (r < 0)
+        return;
+    if (r == 1 && g.pick_copy) {
+        uint8_t notes[sizeof g.backup];
+        memcpy(notes, savedata_card(g.grid.cursor)->comments, sizeof notes);
+        cards_restore();
+        memcpy(notes_rw(), notes, sizeof notes);
+        SDL_Log("[notes] card %d: notes copied from %scard %d", g.card + 1, g.from_save ? "the save's " : "",
+                g.grid.cursor + 1);
+        back_to_list();
+        return;
+    }
+    g.state = ST_PICK;
+}
+
+/* +0x9C 4 (FUN_088a8b5c): circle opens the keyboard on the template's name (0x14
+ * characters); cross goes back to the marking menu. */
+static void update_save_pick(void)
+{
+    sel_input();
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.state = ST_MENU_SEL;
+    } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        g.save_slot = g.sel.cursor;
+        osk_open(gamedata_string(S_TEMPLATE_NAME), savedata_note_template_name(g.save_slot), NOTE_TEMPLATE_NAME - 1);
+        g.state = ST_SAVE_NAME;
+    }
+}
+
+/* +0x9C 5 (FUN_088a8cdc): OK names the template, marks it saved and stores the marked
+ * cells (packed from the first marked row, FUN_088a7178), then back to the list with
+ * nothing marked; cancel goes back to the template list. */
+static void update_save_name(void)
+{
+    int r = osk_update();
+    if (r == OSK_RUNNING)
+        return;
+    if (r != OSK_OK) {
+        g.state = ST_SAVE_PICK;
+        return;
+    }
+    char name[NOTE_TEMPLATE_NAME];
+    snprintf(name, sizeof name, "%s", osk_text());
+    savedata_set_note_template_name(g.save_slot, name);
+    savedata_set_note_template_saved(g.save_slot, true);
+    gather();
+    clip_to_template(g.save_slot);
+    SDL_Log("[notes] card %d: saved the selected notes as template %d \"%s\"", g.card + 1, g.save_slot + 1, name);
+    back_to_list();
 }
 
 int notes_update(float dt)
@@ -645,6 +1049,16 @@ int notes_update(float dt)
     case ST_MENU_SEL: update_menu_sel(dt); break;
     case ST_MOVING: update_moving(); break;
     case ST_MENU_ALL: update_menu_all(dt); break;
+    case ST_TEMPLATE: update_template(); break;
+    case ST_PLACING: update_placing(); break;
+    case ST_COPY_MENU: update_copy_menu(); break;
+    case ST_PICK: update_pick(); break;
+    case ST_PICK_ASK: update_pick_ask(dt); break;
+    case ST_LOAD_KIND:
+    case ST_LOAD_LIST:
+    case ST_LOAD_READ: update_load(dt); break;
+    case ST_SAVE_PICK: update_save_pick(); break;
+    case ST_SAVE_NAME: update_save_name(); break;
     case ST_ASK: {
         int r = ui_ask_update(&g.ask, dt);
         if (r == 1) {
@@ -822,18 +1236,18 @@ static void draw_keyboard(void)
 }
 
 /* The key guide (+0x420, FUN_08919ec8 at (1, 0xCE) on parts/bf/cm_btn_p): CDesignString
- * 0x136 on the list (FUN_088a7900), 0x138 / 0x137 while marking on an unmarked /
- * marked cell (FUN_088a7bac), 0x139 moving or 0x13A copying (FUN_088a7d44 /
- * FUN_088a7dac). The menus keep the last one. */
+ * 0x136 on the list (FUN_088a7900, kept under the button keyboard), 0x138 / 0x137
+ * while marking on an unmarked / marked cell (FUN_088a7bac), 0x139 moving or placing
+ * a template, 0x13A copying (FUN_088a7d44 / FUN_088a7dac / FUN_088a8014). The menus
+ * hide it (FUN_0891a324 in FUN_088a7c60 / FUN_088a7f18), as PPSSPP shows. */
 static int guide_id(void)
 {
     switch (g.state) {
     case ST_LIST:
-    case ST_MENU_ALL:
-    case ST_ASK: return 0x136;
-    case ST_SELECT:
-    case ST_MENU_SEL: return g.mark[g.col][g.row] ? 0x137 : 0x138;
+    case ST_TAG: return 0x136;
+    case ST_SELECT: return g.mark[g.col][g.row] ? 0x137 : 0x138;
     case ST_MOVING: return g.moving_is_move ? 0x139 : 0x13A;
+    case ST_PLACING: return 0x139;
     default: return -1;
     }
 }
@@ -855,7 +1269,21 @@ static void draw_guide(void)
     key_guide_draw(s, g.list_icons, &st, 1, 0xCE, 1.0f);
 }
 
-void notes_draw(void)
+/* The menus' states, and the windows each shows (FUN_088a9e94 and the draws it picks). */
+static bool menu_all_shown(void)
+{
+    return g.state == ST_MENU_ALL || g.state == ST_ASK || g.state == ST_TEMPLATE || g.state == ST_COPY_MENU ||
+           g.state == ST_LOAD_KIND;
+}
+
+static bool picking(void)
+{
+    return g.state == ST_PICK || g.state == ST_PICK_ASK;
+}
+
+/* CCommentWnd's own drawing (FUN_088a9aac): the rows, the cursor, the scroll bar and
+ * the key guide. The help window is drawn by oke_menu.c after this. */
+static void draw_list(void)
 {
     /* the window moves up as it scrolls; what's above its top is under the title band */
     sceGuScissor(0, WIN_Y, 480, 272 - WIN_Y);
@@ -867,16 +1295,15 @@ void notes_draw(void)
         draw_row(k, y);
     }
     /* the cursor (+0x2B4, FUN_088ab724) on the cell: the tag (3, row - 2) tw - 6 wide,
-     * the text (tw, row - 2) to 5 short of the window's right; rows + 4 high */
+     * the text (tw, row - 2) to 5 short of the window's right; rows + 4 high. It stays
+     * under the menus and the keyboard (still, FUN_088b4284(0): drawn steady). */
     int y = row_top(g.row) - g.scroll, tw = tag_width(g.row);
-    if (g.state != ST_TAG && g.state != ST_TEXT) {
-        if (g.col == 0)
-            ui_frame(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6, row_height(g.row) + 4, 6,
-                     ui_pulse(SDL_GetTicks() / 1000.0f));
-        else
-            ui_frame(ui_part(PART_BF_CUR0), tw, y - 2, WIN_W - tw - 5, row_height(g.row) + 4, 6,
-                     ui_pulse(SDL_GetTicks() / 1000.0f));
-    }
+    bool live = g.state == ST_LIST || g.state == ST_SELECT || g.state == ST_MOVING || g.state == ST_PLACING;
+    float a = live ? ui_pulse(SDL_GetTicks() / 1000.0f) : 1.0f;
+    if (g.col == 0)
+        ui_frame(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6, row_height(g.row) + 4, 6, a);
+    else
+        ui_frame(ui_part(PART_BF_CUR0), tw, y - 2, WIN_W - tw - 5, row_height(g.row) + 4, 6, a);
     sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
     /* the scroll bar (+0x32D0, FUN_088b28d0 at the window's right, 0xCA high), in pixels:
@@ -884,29 +1311,87 @@ void notes_draw(void)
     int total = row_top(NOTES - 1) + row_height(NOTES - 1) + ROW_LAST - WIN_Y;
     ui_scroll_bar(WIN_W, WIN_Y, 0xCA, total, WIN_BOTTOM - WIN_Y, g.scroll);
     draw_guide();
-    if (g.state == ST_MENU_SEL || g.state == ST_MENU_ALL)
-        ui_menu_draw(&g.menu);
-    if (g.state == ST_ASK)
-        ui_ask_draw(&g.ask);
-    if (g.state == ST_TAG)
-        draw_keyboard();
 }
 
+void notes_draw(void)
+{
+    /* the card grid (FUN_088aa07c / FUN_088aa178) takes the window's place; the save
+     * list (the system's, FUN_088aa140) is drawn over everything by notes_draw_over */
+    if (picking()) {
+        oke_card_grid_draw(&g.grid, NULL);
+        return;
+    }
+    if (g.state == ST_LOAD_LIST || g.state == ST_LOAD_READ)
+        return;
+    draw_list();
+    if (g.state == ST_MENU_SEL || g.state == ST_SAVE_PICK || menu_all_shown())
+        ui_menu_draw(&g.menu);
+    if (g.state == ST_TEMPLATE || g.state == ST_COPY_MENU || g.state == ST_SAVE_PICK || g.state == ST_LOAD_KIND)
+        sel_draw();
+    if (g.state == ST_LOAD_KIND)
+        ui_popup_draw(&g.load_popup);
+    if (g.state == ST_ASK)
+        ui_ask_draw(&g.ask);
+}
+
+/* Over the help window: the button keyboard (FUN_088a9cc8: the list, its help and
+ * guide, then the dim +0x178 and CKeyOskWnd over them), the dialogs over the grid
+ * (FUN_088aa0c0..), the save list. */
+void notes_draw_over(void)
+{
+    if (g.state == ST_TAG)
+        draw_keyboard();
+    if (g.state == ST_PICK_ASK)
+        ui_ask_draw(&g.ask);
+    if (g.state == ST_LOAD_LIST)
+        save_files_draw(&g.files);
+}
+
+/* The title band of the card grid (FUN_0895ef54 with 0x121 / 0x122, FUN_088ac564 /
+ * FUN_088ab508), else none of Notes' own. */
+const char *notes_title(void)
+{
+    return picking() ? dstr(g.from_save ? 0x122 : 0x121) : NULL;
+}
+
+/* Opening a keyboard hides CDesignMngr's window, the title bands (FUN_088abb58 /
+ * FUN_088a8b5c); closing shows it again (FUN_088a7968). */
+bool notes_title_hidden(void)
+{
+    return g.state == ST_TAG || g.state == ST_TEXT || g.state == ST_SAVE_NAME;
+}
+
+/* The help window (+0x41C, set by the state's update): 0x128 / 0x12A on the list,
+ * kept under the button keyboard; the menus' items (FUN_088a7c60 / FUN_088a7f18);
+ * 0x130 on the template list, 0x12F saving to it; 0x129 moving or placing; 0x133 /
+ * 0x134 on Copy from Card's rows (FUN_088a807c); 0x135 "Select an OKE Card." in the
+ * grid's own help window (+0xBCC). PPSSPP shows 0x128 under "Delete all notes?". */
 const char *notes_help(void)
 {
     if (g.message)
         return g.message;
     switch (g.state) {
     case ST_LIST:
-    case ST_SELECT: return g.mark[g.col][g.row] ? dstr(0x12A) : dstr(0x128);
-    case ST_MOVING: return dstr(0x129);
+    case ST_SELECT:
+    case ST_TAG: return g.mark[g.col][g.row] ? dstr(0x12A) : dstr(0x128);
+    case ST_ASK: return dstr(0x128);
+    case ST_MOVING:
+    case ST_PLACING: return dstr(0x129);
     case ST_MENU_SEL:
     case ST_MENU_ALL: return dstr(g.menu.item[g.menu.cursor].help);
+    case ST_TEMPLATE: return dstr(0x130);
+    case ST_SAVE_PICK: return dstr(0x12F);
+    case ST_COPY_MENU:
+    case ST_LOAD_KIND: return dstr(g.sel.cursor == 0 ? 0x133 : 0x134);
+    case ST_PICK:
+    case ST_PICK_ASK: return dstr(0x135);
     default: return NULL;
     }
 }
 
+/* The system keyboards and the save list cover the screen; the help window isn't
+ * drawn under them. */
 bool notes_help_hidden(void)
 {
-    return g.state == ST_TAG || g.state == ST_TEXT;
+    return g.state == ST_TEXT || g.state == ST_SAVE_NAME || g.state == ST_LOAD_LIST || g.state == ST_LOAD_READ;
 }

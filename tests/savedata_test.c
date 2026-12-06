@@ -142,6 +142,19 @@ int main(int argc, char **argv)
         CHECK(!strcmp(got, "ABCDEFGHIJKL"), "names are cut to 12 characters (\"%s\")", got);
         memcpy(g_save.battle, "PLAYER\0", 7);
     }
+    /* Notes' template files (CCommentSceneDataBase +0x45348): a new game names them
+     * "Template File 1".. with none saved; one saved here must come back with the file. */
+    CHECK(!strcmp(savedata_note_template_name(0), "Template File 1") &&
+              !strcmp(savedata_note_template_name(7), "Template File 8"),
+          "new game: templates named \"%s\" .. \"%s\"", savedata_note_template_name(0), savedata_note_template_name(7));
+    CHECK(!savedata_note_template_saved(0) && !savedata_note_template_saved(7), "new game: no template saved");
+    CHECK((uint8_t *)savedata_note_template(1) - (uint8_t *)&g_save.db == 0x45348 + NOTE_TEMPLATE_SIZE,
+          "template 2 at +0x45348 + 0x4B4");
+    savedata_set_note_template_name(2, "MY TACTICS");
+    savedata_set_note_template_saved(2, true);
+    savedata_note_template(2)[0] = 3; /* note 1's tag: a square */
+    savedata_set_note_template_name(3, "123456789012345678901"); /* 21 characters: refused */
+    CHECK(!strcmp(savedata_note_template_name(3), "Template File 4"), "a name over 0x14 characters is refused");
     savedata_save_start(SAVE_BATTLE, "UNIT.CHE");
     CHECK(savedata_run(savedata_io_update) == 0, "save UNIT.CHE (new: MAKEDATA)");
     snprintf(path, sizeof path, "%s/ULJM05698B/UNIT.CHE", root);
@@ -218,6 +231,9 @@ int main(int argc, char **argv)
     CHECK(!strcmp(name, "Unit 1"), "card 6 is named \"%s\"", name);
     CHECK(savedata_card(5)->software.width[0] == 8, "card 6's program came back");
     CHECK(!strcmp(g_save.battle_file, "UNIT.CHE"), "the loaded file is remembered");
+    CHECK(savedata_note_template_saved(2) && !strcmp(savedata_note_template_name(2), "MY TACTICS") &&
+              savedata_note_template(2)[0] == 3,
+          "template 3 came back (\"%s\")", savedata_note_template_name(2));
     char team[TEAM_NAME_MAX + 1];
     savedata_team_name(2, team, sizeof team);
     CHECK(!strcmp(team, "Squad") && savedata_team_member(2, 0) == 5 && savedata_team_spot(2, 0) == 4 &&

@@ -1606,7 +1606,12 @@ static void draw_title(void)
     case MODE_CUSTOM: sub[0] = dstr(0x18 + ITEM_CUSTOMIZE); break;
     case MODE_EMBLEM: sub[0] = dstr(0x18 + ITEM_EMBLEMS); break;
     case MODE_SNAPSHOT: sub[0] = dstr(0x18 + ITEM_SNAPSHOT); break; /* FUN_0895ef54(.., 2, 1) */
-    case MODE_NOTES: sub[0] = dstr(0x18 + ITEM_NOTES); break;
+    case MODE_NOTES:
+        if (notes_title_hidden()) /* a keyboard hides CDesignMngr's window */
+            return;
+        sub[0] = dstr(0x18 + ITEM_NOTES);
+        sub[1] = notes_title();
+        break;
     case MODE_HARDWARE: sub[0] = hard_title(); break;
     case MODE_PARTS:
         sub[0] = hard_title();
@@ -1730,6 +1735,8 @@ void oke_menu_draw(void)
     }
     if (!(g.mode == MODE_NOTES && notes_help_hidden()))
         ui_help_draw_kind(help_text(), g.mode == MODE_SOFTWARE && soft_help_error() ? UI_HELP_ERROR : UI_HELP_NORMAL);
+    if (g.mode == MODE_NOTES)
+        notes_draw_over();
     osk_draw(); /* over everything, as the system keyboard is; nothing when it's closed */
     sceGuEnable(GU_TEXTURE_2D);
 }
