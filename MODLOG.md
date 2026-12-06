@@ -2,6 +2,31 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: replays film with their camera frames; preview flag colours
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-o7b044` (commit pending, not merged)
+- **What changed:** a replay of a battle where the player drove an OKE now uses the
+  replay's camera frames (the camera modes run in every replay; `cam_modes_on` in
+  `src/game/battle.c`). The Edit Replay Camera preview's flags now have the right team
+  colours (`draw_field_view`, `src/game/replay_camera_edit.c`).
+- **Why:** the owner's replays kept the chase view instead of the frames they edited;
+  the preview showed red flags over blue boxes.
+- **Real or guess or not tested:**
+  - Real: the RC view is turned on only outside a replay (`FUN_0885f7a0`, `FUN_0887e454`);
+    the field view's flag palette is the team slot (`FUN_08a562c4`), with blue rows =
+    slot 1 (table `0x08c857d8` = {1, 0}).
+  - Real: Cam. Height only changes the distance and ground hug in the game's code (the
+    pitch column is 0 for every body); not compared with PPSSPP.
+  - Checked in the cloud: preview flags match their boxes; ctest battle and story tests pass.
+  - Not tested: a replay of a driven battle (the cloud route has no driven OKE); Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; fight a battle
+  driving an OKE, edit frames in Replay Camera, then Start Replay with the battle camera
+  on Active: the camera follows your frames.
+- **Docs updated:** `docs/battle.md` (replay camera, camera editor).
+- **Known gaps:** frames play only with the Active camera, as in the game; the preview
+  camera can pass through rocks and trees (only the ground is avoided, as in the code).
+
 ## 2026-12-06: Edit Replay Camera preview matches PPSSPP
 
 - **Date:** 2026-12-06

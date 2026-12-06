@@ -465,7 +465,10 @@ static float cam_ground(void *user, float x, float z)
 
 static bool cam_modes_on(void)
 {
-    return g_b.manual_count == 0;
+    /* FUN_0885f7a0 turns the RC view on only outside a replay (FUN_0887e454): a
+     * replay of a battle with a driven OKE runs the camera modes, so the replay's
+     * own camera frames film it */
+    return g_b.manual_count == 0 || g.play != NULL;
 }
 
 static int cam_mode(void)
