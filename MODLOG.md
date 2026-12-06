@@ -2,6 +2,63 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: chip grid mouse fixes from the owner's Windows test
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 77, not merged)
+- **What changed:**
+  - Change Counter Name: the keyboard opened on "CNT-A" (5 of 5 characters, with a
+    '-' that the A-Z / 0-9 check refuses), so every OK failed. It now opens empty when
+    the name can't pass the check, and typed lower-case letters count as capitals.
+  - Select Area: press on a cell, drag out the area, let go for the menu.
+  - Shift + wheel and a sideways wheel / touchpad swipe press left / right.
+  - A dragged chip follows the pointer (its cell pale, the target framed). The grid
+    holds still while the left button is down on it, and a press that doesn't move
+    the pointer more than 3 pixels is a click: a click near the edge used to scroll the
+    grid under the pointer and drop the chip on another cell.
+- **Why:** the owner's Windows test of PR 77.
+- **Real or guess or not tested:**
+  - Real (cloud runs): counter A renamed by typing "ab" + Enter ("AB" shown); Select
+    Area dragged from (0, 0) to (1, 1) opened the menu with the 2 x 2 area framed; a chip
+    dragged right showed under the pointer and moved. ctest `mouse_input`: sideways and
+    Shift + wheel.
+  - Guess: where the game's own counter name keyboard starts (not traced).
+  - Not tested: Windows; a real tilting wheel / touchpad.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the thread.
+- **Docs updated:** `docs/mod-features/mouse-chip-grid.md`, `mouse-menus.md`.
+- **Known gaps:** as before (dials, Ctrl + wheel, mini-map); the grid can't be dragged to scroll.
+
+## 2026-12-06: the mouse in the chip grid (Software Setup)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 3 of the keyboard-and-mouse plan, not merged)
+- **What changed:**
+  - Grid cells take clicks: click to move the cursor, click the cursor's cell for circle
+    (picker / settings / exits), drag a chip to move it (refused onto a chip). The exit
+    step, Select Individually / Area, paste and Move Start Location take clicks too.
+  - The chip picker (chips and tabs), the chip settings menu, value lists (Assign
+    Button's checklist: click ticks), Copy from Card's list, counters and macro lists
+    take point and click. The title band, key guide / help and mini-map block clicks.
+  - `mouse.c`: `mouse_take`, `mouse_confirm`, `mouse_dragging`, `mouse_release` (a
+    click quicker than a frame is a release in place); up to 1024 targets.
+  - `chexa-pc --drag N X Y M X2 Y2` for scripted drags.
+- **Why:** the owner asked for the mouse "especially" in chip grid software configuration.
+- **Real or guess or not tested:**
+  - Real (cloud runs, test save, Edit Chips): click moved the cursor; dragging the
+    second chip one cell right moved it (log "chip dragged from 0 (1, 0) to 0 (2, 0)");
+    a click on the cursor's chip opened Start Reticle's menu; clicking Weapon Number
+    opened its list, clicking Weapon 1 closed it, clicking Confirm went to the exits,
+    clicking the cell to the right pointed the arrow there, clicking the chip finished.
+    Two clicks on a blank cell opened the picker; a tab click changed the page; pointing
+    moved the picker's cursor. ctest `mouse_input` covers take / release / drag.
+  - Not tested: Windows; the card / counter / macro lists, Move Start Location,
+    paste and Select Area by mouse (same code path as the tested ones); zoom levels.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the PR.
+- **Docs updated:** `docs/mod-features/mouse-chip-grid.md` (new), mod-features README,
+  `mouse-menus.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** number dial arrows, Specify Range / direction / elevation dragging,
+  Ctrl + wheel zoom, mini-map clicks.
+
 ## 2026-12-06: the mouse in Register Member (Select OKE to Test, Team Formation)
 
 - **Date:** 2026-12-06

@@ -1253,6 +1253,7 @@ the pad and keyboard keep working exactly as before. One PR per step:
    and Ctrl + wheel steps the port's zoom; the chip picker, parameter popups, number
    lists, Move Reticle and the direction / elevation dials clickable or draggable; the
    mini-map clickable. Needs a careful read of `oke_soft.c` / `oke_param.c` first.
+   (Built: see "Step 3" below; the dials, Ctrl + wheel and the mini-map left for later.)
 4. **The emblem editor with the mouse.** Point to draw: the pointer is the editor's
    cursor on the 32 x 32 picture, left button held draws with the current tool (Pencil,
    Line, Rectangle, Oval, Paint), right button held erases (square's job); click the tool
@@ -1276,6 +1277,24 @@ and choices.
 Open questions: none yet. Things to watch: a click must never land on the screen that
 opens after it (the circle press lasts one frame), and clicks outside every item do
 nothing.
+
+**Step 2 merged (PR 76). Step 3, how it was built (2026-12-06):** every grid cell is a
+target (owner the cursor, index gy * 256 + gx in the combined grid, the cell and half
+the gaps round it, at the zoom's scale). A click there must not always confirm, so
+`mouse.c` gained `mouse_take` (the click without the circle) and `mouse_confirm`, and
+drags: the item the left button went down on and the item it came up over
+(`mouse_release`; a click quicker than a frame counts as a release in place). The grid
+(`grid_mouse` in `oke_soft.c`): a press on another cell moves the cursor; a press and
+release in place on the cursor's cell is circle, sent on the release so a press can
+start a drag; a release over another cell is a drop, which in Edit Chips moves the
+chip (Select Area + Move's clip, one cell; refused onto a chip). The exit step turns
+the arrow toward the clicked cell, Move Start Location steps START to the clicked
+column. The windows over the grid (title band, key guide and help line, mini-map)
+block their rectangles. The chip picker's chips and tabs, the parameter menu
+(`p.menu`, drawn as a UiMenu but driven by `oke_param.c`'s own input) and value lists
+(their popup made static so its address is stable), and Software Setup's own lists
+take point and click. Left for later: the number dials' arrows, dragging Specify Range
+and the direction / elevation dials, Ctrl + wheel zoom, the mini-map.
 
 ## Tests
 

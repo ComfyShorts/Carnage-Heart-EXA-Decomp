@@ -9,7 +9,8 @@
  *   - mouse_click(): a left click landed on one of its items (move the cursor there;
  *     the click then becomes a circle press on the next frame, so the screen confirms
  *     the item through its own code).
- * Everywhere, a right click is a cross press and the wheel presses up / down. A left
+ * Everywhere, a right click is a cross press and the wheel presses up / down (a
+ * sideways wheel, or Shift + wheel, left / right). A left
  * click anywhere but on a registered item does nothing. */
 #ifndef GAME_MOUSE_H
 #define GAME_MOUSE_H
@@ -26,7 +27,24 @@ void mouse_target(const void *owner, int index, int x, int y, int w, int h);
 void mouse_block(int x, int y, int w, int h);
 
 bool mouse_hover(const void *owner, int *index);
+/* The owner's item under the pointer now, moved or not. */
+bool mouse_under(const void *owner, int *index);
 bool mouse_click(const void *owner, int *index);
+
+/* A left click on one of the owner's items, taken without the circle press (for
+ * screens where a click only moves the cursor); mouse_confirm() then asks for the
+ * circle on the next frame after all. */
+bool mouse_take(const void *owner, int *index);
+void mouse_confirm(void);
+
+/* Drags: the left button is down after going down on the owner's item `from`
+ * (mouse_dragging), or it came up this frame over one of the owner's items `to`
+ * after going down on `from` (mouse_release; from == to for a click in place). */
+bool mouse_dragging(const void *owner, int *from);
+bool mouse_release(const void *owner, int *from, int *to);
+/* The left button is down and the pointer has moved a few pixels since it went down
+ * (a press that doesn't move is a click, released where it went down). */
+bool mouse_drag_moved(void);
 
 /* The pointer in PSP pixels; false before the mouse was first used. */
 bool mouse_pos(int *x, int *y);

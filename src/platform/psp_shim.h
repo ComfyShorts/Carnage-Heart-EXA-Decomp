@@ -127,15 +127,17 @@ typedef struct PspMouse {
     uint32_t left, right, middle; /* button presses so far */
     bool left_held, right_held;
     int wheel;         /* notches so far, up positive */
+    int wheel_x;       /* sideways notches so far (a tilting wheel, Shift + wheel), right positive */
 } PspMouse;
 void psp_mouse_move(int x, int y, bool inside);  /* main thread */
 void psp_mouse_button(int button, bool down);    /* 1 left, 2 middle, 3 right */
 void psp_mouse_wheel(int notches);
+void psp_mouse_wheel_x(int notches);
 void psp_mouse_read(PspMouse *out);              /* game thread */
 /* --mouse N X Y, --click N X Y BUTTON, --wheel N D: scripted, on displayed frames */
 void psp_mouse_script(uint32_t frame, int kind, int x, int y, int value);
 void psp_mouse_script_poll(void);
-enum { MOUSE_SCRIPT_MOVE, MOUSE_SCRIPT_CLICK, MOUSE_SCRIPT_WHEEL };
+enum { MOUSE_SCRIPT_MOVE, MOUSE_SCRIPT_CLICK, MOUSE_SCRIPT_WHEEL, MOUSE_SCRIPT_DOWN, MOUSE_SCRIPT_UP };
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */

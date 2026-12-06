@@ -33,7 +33,9 @@ The port's additions (features the PSP game doesn't have) each have a how-to pag
 
 **Mouse (the port's):** point at a menu item to move the cursor, left click to pick it,
 right click for cross (back), the wheel for up / down. See
-[mod-features/mouse-menus.md](mod-features/mouse-menus.md).
+[mod-features/mouse-menus.md](mod-features/mouse-menus.md). In the chip grid, click a
+cell to move there, click it again to place or edit a chip, drag a chip to move it:
+[mod-features/mouse-chip-grid.md](mod-features/mouse-chip-grid.md).
 
 While the text keyboard (names, notes) is open, the PC keyboard types instead: letters
 type, Backspace deletes, Enter is OK, Escape cancels (it doesn't quit then), Ctrl+V
