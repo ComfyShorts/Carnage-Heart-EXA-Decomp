@@ -58,6 +58,7 @@ typedef struct GpuState {
     uint8_t mip;                     /* mipmaps: 0 none, 1 nearest level, 2 between two */
     bool lod_const;                  /* TLEVEL constant: the level is lod_bias */
     float lod_bias;
+    uint8_t aniso;                   /* anisotropic filtering's most samples (1 = off) */
     bool fog;                        /* fog towards fog_color */
     uint32_t fog_color;
     bool spec;                       /* add the separate specular colour */
@@ -68,8 +69,10 @@ typedef struct GpuState {
                                       * the buffer's alpha) */
 } GpuState;
 
-/* The GPU scale (the internal resolution; 1 = 480 x 272). From the next list on. */
-void psp_gpu_set_scale(int n);
+/* The GPU scale: the internal resolution (1 = 480 x 272) and the anti-aliasing factor
+ * (drawn that many times larger again, averaged down when shown; resolution x aa is at
+ * most 8, aa lowered to fit). From the next list on. */
+void psp_gpu_set_scale(int resolution, int aa);
 /* Selects the GPU copy of the displayed buffer at VRAM offset fbp (made at the first
  * draw; `vram` is that buffer in VRAM, read when the game wrote it itself). False if
  * there is none (the GPU renderer isn't running, or it couldn't be made). */
@@ -116,5 +119,7 @@ void psp_gpu_ge_stats(uint32_t *frames_only, uint32_t *frames_both, uint32_t *co
 SDL_Texture *psp_gpu_ge_shown(uint32_t fbp, int psm, int fbw);
 /* Tests: the GPU copy's pixels (RGBA, scale x 480 by scale x 272). */
 bool psp_gpu_ge_download(uint32_t fbp, uint32_t *rgba, int *w, int *h);
+/* Tests: with anti-aliasing, the averaged picture psp_gpu_ge_shown last made. */
+bool psp_gpu_ge_download_shown(uint32_t fbp, uint32_t *rgba, int *w, int *h);
 
 #endif

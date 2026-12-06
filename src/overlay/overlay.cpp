@@ -296,8 +296,8 @@ void page_graphics(void)
             apply_display();
         }
         help_marker("Keeps textures sharp on surfaces seen at a low angle, like the battle ground stretching "
-                    "into the distance, by taking several samples along the slant. Costs drawing time on the "
-                    "ground: try 4x first and watch the frame rate in big battles.");
+                    "into the distance, by taking several samples along the slant. With Software it costs CPU "
+                    "time on the ground: try 4x first and watch the frame rate in big battles.");
     }
     if (ImGui::Checkbox("PSP dithering", &g_settings.dither))
         apply_display();
@@ -316,9 +316,10 @@ void page_graphics(void)
             apply_display();
         }
         help_marker("Draws the game's 3D and menus at a larger size, so edges and textures are sharper in a big "
-                    "window. The CPU draws every pixel, so 2x is about 4 times the drawing work and 3x 9 times: "
-                    "watch the frame rate (Show the frame rate) in big battles. The game's own picture is still "
-                    "drawn at 480 x 272 alongside, exactly as before.");
+                    "window. With the GPU renderer the graphics card does it. With Software the CPU draws every "
+                    "pixel, so 2x is about 4 times the drawing work and 3x 9 times: watch the frame rate (Show "
+                    "the frame rate) in big battles. The game's own picture is still kept at 480 x 272, as "
+                    "before.");
         static const char *const ss[] = {"Off", "2x (supersampling)", "3x (supersampling)"};
         int a = g_settings.antialiasing - 1;
         if (combo("Anti-aliasing", &a, ss, 3)) {
@@ -327,7 +328,8 @@ void page_graphics(void)
         }
         help_marker("Smooths jagged edges by drawing the picture 2 or 3 times larger still and averaging it "
                     "down (supersampling). Costs the same as that much more internal resolution: 2x is 4 "
-                    "times the drawing work. Internal resolution x anti-aliasing is at most 8.");
+                    "times the drawing work (cheap on the GPU, heavy on the CPU). Internal resolution x "
+                    "anti-aliasing is at most 8.");
         int scale = settings_draw_scale(&g_settings);
         if (scale > 1)
             ImGui::TextDisabled("Drawn at %d x %d, shown at %d x %d", 480 * scale, 272 * scale,
@@ -342,14 +344,16 @@ void page_graphics(void)
                 g_host.raster_threads == 1 ? "" : "s");
 
     {
-        static const char *const be[] = {"Software (the CPU, as before)", "GPU (in development)"};
+        static const char *const be[] = {"Software (the CPU, exact)", "GPU (the graphics card, default)"};
         int v = g_settings.gpu ? 1 : 0;
         ImGui::TextUnformatted("Drawing");
         next_start_note();
-        help_marker("GPU: the graphics card (Vulkan). Being built in steps: it draws menus, story scenes and "
-                    "battles, and the CPU skips drawing what it draws. A frame it can't draw is shown from the "
-                    "CPU's picture at 1x. No PSP dithering on the GPU. If the GPU can't start, the port uses "
-                    "software and the log says why. Present with doesn't apply to GPU.");
+        help_marker("GPU (the default): the graphics card (Vulkan) draws the game, with Internal resolution, "
+                    "Anti-aliasing and Anisotropic filtering, and the CPU skips drawing what it draws. A frame "
+                    "it can't draw is shown from the CPU's picture at 1x. No PSP dithering on the GPU. If the "
+                    "GPU can't start, the port uses software and the log says why. Present with doesn't apply "
+                    "to GPU. Software: the CPU draws everything, the exact picture, but large resolutions are "
+                    "slow.");
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##backend", &v, be, 2)) {
             g_settings.gpu = v == 1;

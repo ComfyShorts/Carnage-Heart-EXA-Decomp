@@ -7,7 +7,8 @@
  * yet) must hide the GPU picture until the next full clear, and a pixel the game writes itself must hide it too until the
  * next list copies VRAM up again. Step 5: after 30 whole frames the CPU stops drawing the
  * buffer, and a block transfer or a display snapshot gets the GPU's picture copied back.
- *   chexa-gpu-ge-test [--scale N] [--png FILE]
+ *   chexa-gpu-ge-test [--scale N] [--aa A] [--aniso S] [--png FILE]
+ * With --aa the GPU draws N x A times larger and averages A x A pixels when shown.
  * Skips (77) where there is no Vulkan device. In the cloud: Mesa's lavapipe. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -506,13 +507,50 @@ static void compare(int n, const char *png, const int (*pts)[2], size_t npts, co
     }
 }
 
+/* Anti-aliasing: the shown picture is the drawn one with each aa x aa block averaged. */
+static void check_aa(int res, int aa)
+{
+    static uint32_t big[480 * 8 * 272 * 8], small[480 * 4 * 272 * 4];
+    int bw = 0, bh = 0, sw = 0, sh = 0;
+    bool got = psp_gpu_ge_download(0, big, &bw, &bh) && psp_gpu_ge_download_shown(0, small, &sw, &sh);
+    CHECK(got && sw == 480 * res && sh == 272 * res && bw == sw * aa,
+          "aa %d: the averaged picture is %d x %d (%d x %d drawn)", aa, sw, sh, bw, bh);
+    if (!got || bw != sw * aa)
+        return;
+    int bad = 0, fx = -1, fy = -1, colours = 0;
+    uint32_t first = small[0];
+    for (int y = 0; y < sh; y++)
+        for (int x = 0; x < sw; x++) {
+            int acc[4] = {0, 0, 0, 0};
+            for (int j = 0; j < aa; j++)
+                for (int i = 0; i < aa; i++) {
+                    uint32_t c = big[(size_t)(y * aa + j) * bw + x * aa + i];
+                    for (int ch = 0; ch < 4; ch++)
+                        acc[ch] += (int)((c >> (8 * ch)) & 255);
+                }
+            uint32_t want = 0;
+            for (int ch = 0; ch < 4; ch++)
+                want |= (uint32_t)((acc[ch] + aa * aa / 2) / (aa * aa)) << (8 * ch);
+            if (diff(small[(size_t)y * sw + x], want) > 1 && !bad++)
+                fx = x, fy = y;
+            if (small[(size_t)y * sw + x] != first)
+                colours = 1;
+        }
+    CHECK(bad == 0 && colours, "aa %d: each shown pixel is the average of the %d x %d drawn (%d differ, first "
+          "at %d,%d)", aa, aa, aa, bad, fx, fy);
+}
+
 int main(int argc, char **argv)
 {
-    int scale = 1;
+    int scale = 1, aa = 1;
     const char *png = NULL, *png4 = NULL, *png5 = NULL;
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--scale"))
             scale = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--aa"))
+            aa = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--aniso"))
+            psp_ge_set_anisotropy(atoi(argv[++i])); /* both renderers */
         else if (!strcmp(argv[i], "--png"))
             png = argv[++i];
         else if (!strcmp(argv[i], "--png4"))
@@ -531,7 +569,9 @@ int main(int argc, char **argv)
         return 77;
     }
     psp_ge_set_gpu(true);
-    psp_gpu_set_scale(scale);
+    psp_gpu_set_scale(scale, aa);
+    int res = scale;
+    scale *= aa; /* the GPU's drawing scale; the comparisons below are at that size */
     if (scale > 1)
         psp_ge_set_render_scale(scale); /* the software GE's copy at that size, to compare with */
     CHECK(sceGuInit() == 0, "sceGuInit");
@@ -542,6 +582,8 @@ int main(int argc, char **argv)
     SDL_WaitThread(th, NULL);
     compare(scale, png, k_pts1, SDL_arraysize(k_pts1), "scene", 5);
     CHECK(psp_gpu_ge_shown(0, GU_PSM_8888, 512) != NULL, "the GPU picture is shown (everything was on the GPU)");
+    if (aa > 1)
+        check_aa(res, aa);
 
     scene4();
     static const int k_pts4[][2] = {{20, 20},  {40, 25},  {80, 22},   {150, 22}, {170, 40}, {250, 20},

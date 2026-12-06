@@ -1,11 +1,13 @@
-# The GPU renderer (in development)
+# The GPU renderer (the default)
 
 **Not in the original game.** The port normally draws the game on the CPU: its own
 software copy of the PSP's graphics chip. The GPU renderer moves that drawing onto the
-graphics card, so the internal resolution and anti-aliasing can run at full speed. It
-is being built in steps (the plan: `docs/DESIGN.md`, "Plan: a GPU renderer").
+graphics card, so the internal resolution, anti-aliasing and anisotropic filtering can
+run at full speed. It was built in six steps (the plan: `docs/DESIGN.md`, "Plan: a GPU
+renderer"). **It is the default renderer** (step 6); Software stays as an option and is
+used by itself if the graphics card can't start.
 
-**What it does today (step 5):** the port starts the graphics card (Vulkan) and makes the
+**What it does:** the port starts the graphics card (Vulkan) and makes the
 window's renderer on it. The graphics card draws the game's primitives (shapes, sprites,
 textures in every PSP format, the texture functions, the alpha test, blending, the
 depth test, fog, the separate specular colour, the stencil, pixel masks and mipmaps) at
@@ -19,16 +21,30 @@ card picture, a replay movie, a screenshot), the graphics card's picture is copi
 there first. A frame with something the graphics card can't draw puts the CPU back to
 work from the next frame (that one frame shows without the missing piece).
 
-Software is the default for now. Once the GPU renderer draws the game and matches the
-software picture on your tests, GPU becomes the default and Software stays as an
-option.
+**The picture settings on the graphics card** (Settings > Graphics):
+
+- **Internal resolution** 1x-4x: the graphics card draws that many times larger.
+- **Anti-aliasing** 2x / 3x (supersampling): drawn that many times larger again, then
+  each 2 x 2 (or 3 x 3) block averaged into one pixel before it is shown, the same
+  averaging the software renderer does.
+- **Anisotropic filtering** 2x-16x: the same method as the software renderer (up to that
+  many samples along the slant of the ground), worked out from the same exact texel
+  steps, so the two pictures match.
 
 ## How to use it
 
+It is on by default. To check or change it:
+
 1. Open the settings menu: **F1**, or **START + SELECT** together on the gamepad.
 2. **Settings > Graphics**, the **Renderer** section on the right: **Drawing** >
-   **GPU (in development)**.
+   **GPU (the graphics card, default)** or **Software (the CPU, exact)**.
 3. Close the menu and **restart the game** (it takes effect at the next start).
+
+A `settings.ini` written by an older version says `backend = software` (that was the
+default then) and keeps it: pick GPU once in the menu to switch.
+
+For one run with the CPU, without changing the setting: start the port with
+`--software` (for example `run.bat --software`).
 4. In the log (the `run.bat` window), look for:
    - `[gpu] GPU device: vulkan ...` and `renderer gpu`: it works.
    - `[gpu] a frame drawn by the GPU is on screen`: the graphics card's own picture was
@@ -38,14 +54,16 @@ option.
    - When you quit: `[gpu] frames shown: N drawn by the GPU, M from the software GE`,
      then `[gpu] frames the CPU didn't draw (GPU only): A, drawn by both: B; pictures
      copied back to VRAM: C`. A much bigger than B means the CPU was saved the work.
-   - `[platform] the GPU renderer can't start: drawing as before (software)`, with a
+   - `[gpu] drawing at 1920 x 1088, averaged down to 960 x 544 (anti-aliasing 2x)`:
+     the size the graphics card draws at (here 2x with anti-aliasing 2x).
+   - `[platform] the GPU renderer can't start: drawing with the CPU (software)`, with a
      `[gpu]` line saying why above it: it didn't, and the game carries on in software.
 
 Or in `settings.ini`:
 
 ```ini
 [graphics]
-backend = gpu # software, or gpu: the GPU renderer, in development (next start)
+backend = gpu # gpu (the graphics card, the default) or software (the CPU, exact) (next start)
 ```
 
 To go back: Drawing > Software, or `backend = software`, and restart.
@@ -69,12 +87,11 @@ To go back: Drawing > Software, or `backend = software`, and restart.
 - **With GPU on, the internal resolution applies only to the GPU's picture.** The
   CPU's picture is drawn at 1x, so a frame shown from the CPU looks like 1x.
 - A picture copied back to the PSP's memory is scaled to 1x on the graphics card
-  (an average of each 2 x 2 pixels at 2x); its alpha is the GPU's alpha, standing in for
+  (an average of each 2 x 2 pixels at 2x, 4 x 4 at 4x); its alpha is the GPU's alpha, standing in for
   the PSP's stencil bits. The game reads the screen this way only for the OKE card
   picture and the replay movie (as far as the code shows).
 - To compare with how step 4 worked (the CPU drawing every frame as well), start the
   port with `--gpu-both`.
-- Anti-aliasing isn't on the GPU yet (step 6).
 - The GPU's picture keeps 8 bits a channel where the game draws into a 16-bit buffer,
   and doesn't dither it: smooth gradients can look a touch smoother than the PSP's.
   "PSP dithering" in the settings menu applies to Software only.
@@ -82,9 +99,10 @@ To go back: Drawing > Software, or `backend = software`, and restart.
   stencil and copies the alpha into it as the game draws. That covers what the game
   does (battle shadows), but it is an approximation.
 - Tested in the cloud with Mesa's lavapipe (Vulkan on the CPU), on test drawings and on
-  the game's menus, story, a battle and the OKE card picture. Step 1 was checked on
-  Windows with an RTX 3060; **step 5 on Windows: not tested yet**, and the speed-up
-  can't be measured in the cloud (there the "graphics card" runs on the CPU too).
+  the game's menus, story, a battle and the OKE card picture, also at 2x with
+  anti-aliasing 2x and anisotropic 8x. Step 1 was checked on Windows with an RTX 3060;
+  **steps 5 and 6 on Windows: not tested yet**, and the speed-up can't be measured in
+  the cloud (there the "graphics card" runs on the CPU too).
 
 ## Where it lives
 
@@ -96,8 +114,10 @@ To go back: Drawing > Software, or `backend = software`, and restart.
   compiles them to SPIR-V into `src/platform/shaders/gen/` (kept in the repository, so
   building the port doesn't need the shader tools).
 - `src/platform/sdl_platform.c`: the window made on the GPU, or the usual renderer when
-  the GPU can't start.
+  the GPU can't start (or with `--software`).
+- `src/platform/shaders/box.frag`: the anti-aliasing average (also used for the 1x
+  picture copied back to the PSP's memory).
 - Tests: `ctest --test-dir build/pc-m32 -R gpu` (`gpu_present`, `gpu_ge_draw`,
-  `gpu_ge_draw_2x` .. `_4x`; skip without Vulkan; in the
+  `gpu_ge_draw_2x` .. `_4x`, `gpu_ge_draw_aa`, `gpu_ge_draw_aniso`; skip without Vulkan; in the
   cloud: `apt-get install libvulkan1:i386 mesa-vulkan-drivers:i386`, and the Linux SDL
   built with Vulkan by `tools/setup_pc_deps.sh`).

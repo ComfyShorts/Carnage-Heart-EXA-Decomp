@@ -26,6 +26,8 @@
  *                     threads, at most 8). The picture is the same either way (docs/graphics.md)
  *   --gpu-both        with the GPU renderer: the CPU keeps drawing every frame too (as
  *                     before step 5), for comparing (docs/mod-features/gpu-renderer.md)
+ *   --software        draw with the CPU this run, even if settings.ini picks the GPU
+ *                     renderer (the default); the setting itself isn't changed
  *   --battle-hints    in battle, show the port's line of what each button does for a
  *                     manual OKE (the game has none)
  *   --debug-actions   log each battle frame's action chips, the actions they start and
@@ -471,6 +473,8 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--gpu-both"))
             psp_gpu_set_keep_software(true);
+        else if (!strcmp(argv[i], "--software"))
+            psp_platform_force_software(true);
         else if (!strcmp(argv[i], "--raster-threads") && i + 1 < argc)
             raster_threads = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc)
@@ -496,7 +500,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

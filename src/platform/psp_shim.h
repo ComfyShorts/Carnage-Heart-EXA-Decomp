@@ -128,6 +128,9 @@ bool psp_platform_pump(void);   /* handle window events; false once the user qui
 void psp_platform_present(void);
 void psp_platform_shutdown(void);
 void psp_platform_apply_display(void);
+/* --software: this run draws with the CPU (the software GE) even if settings.ini picks
+ * the GPU renderer; the setting itself is left as it is. Before psp_platform_init. */
+void psp_platform_force_software(bool on);
 void psp_platform_window_shot_at(uint32_t frame, const char *path); /* --window-shot */ /* g_settings' fullscreen, filter, fit, vsync */
 /* Starts the F1 settings overlay, with what this run uses (shown on its pages). */
 void psp_platform_overlay_start(const char *disc, const char *saves, const char *elf, int raster_threads);

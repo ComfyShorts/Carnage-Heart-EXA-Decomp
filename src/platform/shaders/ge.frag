@@ -16,7 +16,8 @@ layout(set = 2, binding = 0) uniform sampler2D u_tex;
 // mode.y: alpha test function 0-7, or 8 = off; mode.z: alpha test reference; mode.w:
 // its mask; bit 8: mipmapped, the level worked out here as the software GE does it.
 // env: the texture environment colour. fogc: the fog colour. lod.x: TLEVEL's bias,
-// lod.y: non-zero for TLEVEL constant (the level is the bias).
+// lod.y: non-zero for TLEVEL constant (the level is the bias), lod.z: anisotropic
+// filtering's most samples (1 = off).
 layout(set = 3, binding = 0) uniform Frag { ivec4 u_mode; vec4 u_env; vec4 u_fogc; vec4 u_lod; };
 
 bool compare(int f, int a, int b)
@@ -42,7 +43,33 @@ vec4 sample_tex()
     if ((u_mode.x & 256) == 0)
         return texture(u_tex, v_uv);
     vec2 ts = vec2(textureSize(u_tex, 0));
-    vec2 dx = dFdx(v_uv * ts), dy = dFdy(v_uv * ts);
+    // The texel step across and down the pixel, worked out from u/w, v/w and 1/w (flat
+    // over the triangle, so their screen steps are exact) as ge.c does: the exact rate at
+    // this pixel, not the difference to the next one.
+    vec3 qx = dFdx(v_uvq), qy = dFdy(v_uvq);
+    vec2 dx = (qx.xy - v_uv * qx.z) / v_uvq.z * ts, dy = (qy.xy - v_uv * qy.z) / v_uvq.z * ts;
+    if (u_lod.y == 0.0 && u_lod.z > 1.0) {
+        // Anisotropic filtering (the settings menu), as ge.c draw_triangle: up to lod.z
+        // samples spread along the footprint's long axis, each from the level of the
+        // long axis divided by the sample count, so slanted ground stays sharp.
+        float lx = length(dx), ly = length(dy);
+        float major = max(lx, ly), minor = min(lx, ly);
+        vec2 axis = (lx >= ly ? dx : dy) / ts;
+        float n = minor > 0.0 ? ceil(major / minor) : u_lod.z;
+        n = clamp(n, 1.0, u_lod.z);
+        float s = major / n;
+        float lod = (s > 0.0 ? log2(s) : -16.0) + u_lod.x;
+        if (n <= 1.0)
+            return textureLod(u_tex, v_uv, lod);
+        vec4 acc = vec4(0.0);
+        for (int i = 0; i < 16; i++) {
+            if (float(i) >= n)
+                break;
+            float o = (float(i) + 0.5) / n - 0.5;
+            acc += textureLod(u_tex, v_uv + axis * o, lod);
+        }
+        return acc / n;
+    }
     float step = max(max(abs(dx.x), abs(dx.y)), max(abs(dy.x), abs(dy.y)));
     float lod = u_lod.y != 0.0 ? u_lod.x : (step > 0.0 ? log2(step) : -16.0) + u_lod.x;
     return textureLod(u_tex, v_uv, lod);

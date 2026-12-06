@@ -252,7 +252,7 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
-## Plan: a GPU renderer (approved 2026-12-05; steps 1-5 done)
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-6 done, GPU is the default)
 
 **Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
 `ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
@@ -502,6 +502,27 @@ As built:
 - Test: `gpu_ge_draw` (all scales) draws 32 frames, then checks the CPU skipped the next,
   a block transfer out of the buffer and a display snapshot get the GPU's picture, and a
   logic op in a GPU-only frame puts the CPU back to work from the next frame.
+
+### How step 6 works: the picture settings on the GPU, GPU the default (2026-12-06)
+
+- **Anti-aliasing:** the GPU draws at internal resolution x anti-aliasing (as the
+  software GE's draw scale, `settings_draw_scale`), and the target is averaged down by
+  `box.frag` (each n x n block, a plain mean) into a second texture at the internal
+  resolution each time the display shows it (`psp_gpu_ge_shown`). The copy-back to VRAM
+  uses the same shader with n = the whole scale, instead of step 5's bilinear blit
+  (which was only an exact average at 2x).
+- **Anisotropic filtering:** `ge.frag` runs ge.c's method (up to N samples along the
+  long axis of the pixel's footprint, each at the level of the long axis / N). The
+  texel steps are now worked out from u/w, v/w and 1/w as ge.c does (their screen steps
+  are exact because they are flat over the triangle) instead of `dFdx` of the divided
+  u, v (the difference to the next pixel). That made the mipmap test match the software
+  picture exactly, with and without anisotropic filtering.
+- **The default:** `settings_defaults` sets `gpu = true`. If the GPU can't start, the
+  window is made again as without it ("Present with" applies) and the CPU draws.
+  `--software` draws with the CPU for one run without touching the setting. A
+  settings.ini written before keeps its `backend = software`.
+- The owner's screen-by-screen comparison (menus, story, battles) is the PR's Windows
+  test, before merging.
 
 ### The owner's answers (2026-12-05)
 
