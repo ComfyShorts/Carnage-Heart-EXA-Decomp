@@ -349,8 +349,6 @@ void page_graphics(void)
         help_marker("GPU: the graphics card (Vulkan). Being built in steps: it draws menus, story scenes and "
                     "battles, and the CPU skips drawing what it draws. A frame it can't draw is shown from the "
                     "CPU's picture at 1x. No PSP dithering on the GPU. If the GPU can't start, the port uses "
-                    "software and the log says why. Present with doesn't apply to GPU."); a frame it can't draw is shown from "
-                    "the CPU's picture at 1x. No PSP dithering on the GPU. If the GPU can't start, the port uses "
                     "software and the log says why. Present with doesn't apply to GPU.");
         ImGui::SetNextItemWidth(-1);
         if (ImGui::Combo("##backend", &v, be, 2)) {
