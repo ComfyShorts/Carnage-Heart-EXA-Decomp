@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: typing names on the PC keyboard
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc`, `ca5816d` (not merged)
+- **What changed:** wherever the game asks for text (player name, Name OKE, notes and
+  template names, macro and counter names, save names, team names, Matchmaking card
+  names), the port's text keyboard now also takes text typed on the PC keyboard:
+  letters, digits, space and punctuation type; Backspace deletes; Enter is OK; Escape
+  cancels (it no longer quits while the keyboard is open); Ctrl+V pastes one line. The
+  arrow keys still move the letter grid's cursor and the gamepad works as before. The
+  keyboard window shows a second hint line with these keys, and triangle is written out
+  (the font drew the old `/\` as `/¥`). New `--type N TEXT` for scripted runs.
+- **Why:** the owner asked for full keyboard typing in every text input (first of the
+  keyboard-and-mouse PRs, plan in `docs/DESIGN.md`).
+- **Real or guess or not tested:**
+  - Real (cloud run, owner's disc, test save): Name OKE, `--type` cleared "Simulation 1",
+    typed "My Tank #1 zz" (stopped at 12 characters), two Backspaces, Enter: the card is
+    named "My Tank #1". Escape cancelled without quitting.
+  - Real: ctest `keyboard_typing` drives the real event pump with pushed SDL events
+    (text, Z, Down, Backspace, Enter, keypad Enter, Escape, F1 menu open and closed).
+  - Not tested: real key presses on Windows (the cloud can only push events), Ctrl+V,
+    an IME, the other text entries in a game run (they all call the same `osk.c`).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the game,
+  OKE Configuration → Name OKE, and type; see `docs/mod-features/keyboard-typing.md`.
+- **Docs updated:** `docs/mod-features/keyboard-typing.md` (new),
+  `docs/mod-features/README.md`, `docs/mod-features/on-screen-keyboard.md`,
+  `docs/mod-features/controls-and-rebinding.md`, `docs/controls.md`, `docs/screens.md`,
+  `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** ASCII only; no text cursor inside the name; counter names aren't
+  limited to A-Z / 0-9 (as before).
+
 ## 2026-12-06: Start Test Program uses the OKE in progress (port option)
 
 - **Date:** 2026-12-06

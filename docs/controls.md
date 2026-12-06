@@ -31,6 +31,11 @@ The port's additions (features the PSP game doesn't have) each have a how-to pag
 | Analog stick up / down / left / right | I / K / J / L | left stick (`lefty-` / `lefty+` / `leftx-` / `leftx+`) |
 | (quit) | Escape | |
 
+While the text keyboard (names, notes) is open, the PC keyboard types instead: letters
+type, Backspace deletes, Enter is OK, Escape cancels (it doesn't quit then), Ctrl+V
+pastes; the arrow keys still move its cursor. See
+[mod-features/keyboard-typing.md](mod-features/keyboard-typing.md).
+
 - **Keys** are bound by position (SDL scancodes), named for a US layout. On an AZERTY
   keyboard, Circle is still the key left of X, wherever its label says.
 - **Gamepad buttons** are bound by position, as on a PlayStation pad: east is Circle and

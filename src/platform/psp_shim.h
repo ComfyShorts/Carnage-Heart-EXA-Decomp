@@ -107,6 +107,16 @@ int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */
 /* hold the analog stick at (lx, ly) for `frames` displayed frames from `frame` */
 void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t ly);
+/* Typing on the PC keyboard into the text keyboard (osk.c). psp_text_input (game
+ * thread) turns it on while the keyboard is open; the event pump then sends typed text
+ * and Backspace / Enter / Escape (as '\b', '\r', 0x1B) to a queue instead of the PSP
+ * buttons, and psp_text_take (game thread) empties it: the bytes, returns the count. */
+void psp_text_input(bool on);
+bool psp_text_input_on(void);
+void psp_text_push(const char *utf8);
+int psp_text_take(char *buf, int size);
+void psp_ctrl_script_type(uint32_t frame, const char *text); /* --type: queue text on a displayed frame */
+void psp_ctrl_script_type_poll(void);                         /* once per pump */
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */

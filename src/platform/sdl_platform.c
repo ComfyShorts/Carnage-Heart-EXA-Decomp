@@ -8,6 +8,7 @@
 #include "settings.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include <SDL3/SDL.h>
 
@@ -189,12 +190,72 @@ bool psp_platform_init(const char *title, int scale)
     return true;
 }
 
+/* ---- typing into the text keyboard (osk.c; docs/mod-features/keyboard-typing.md) ----
+ * While the game's text keyboard is open (psp_text_input) and the settings menu is
+ * closed, SDL's text input is on: typed characters go to the text queue (input.c), and
+ * so do Backspace, Enter and Escape, as '\b', '\r' and 0x1B. Ctrl+V pastes. The arrow
+ * keys still move the keyboard's cursor; other keys press no PSP button. */
+static bool g_typing; /* text input is on (as last set here) */
+
+static bool typing_update(void)
+{
+    bool want = psp_text_input_on() && !overlay_is_open() && g_window;
+    if (want != g_typing) {
+        g_typing = want;
+        psp_ctrl_release_all(); /* no button stays held across the switch */
+        SDL_Log("[platform] text input %s", want ? "on" : "off");
+    }
+    /* Started again each pump while wanted: the settings menu (Dear ImGui) stops SDL's
+     * text input when it no longer needs it. */
+    if (g_window && want != SDL_TextInputActive(g_window)) {
+        if (want)
+            SDL_StartTextInput(g_window);
+        else
+            SDL_StopTextInput(g_window);
+    }
+    return want;
+}
+
+/* One event while typing; true when it was used here. */
+static bool typing_key(const SDL_Event *ev)
+{
+    if (ev->type == SDL_EVENT_TEXT_INPUT) {
+        psp_text_push(ev->text.text);
+        return true;
+    }
+    if (ev->type == SDL_EVENT_KEY_UP)
+        return false; /* releases still reach the buttons */
+    if (ev->type != SDL_EVENT_KEY_DOWN)
+        return false;
+    SDL_Keycode k = ev->key.key;
+    if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT)
+        return false; /* move the keyboard's cursor as before */
+    if (k == SDLK_BACKSPACE)
+        psp_text_push("\b"); /* held: repeats */
+    else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !ev->key.repeat)
+        psp_text_push("\r");
+    else if (k == SDLK_ESCAPE && !ev->key.repeat)
+        psp_text_push("\x1b");
+    else if (k == SDLK_V && (ev->key.mod & SDL_KMOD_CTRL) && !ev->key.repeat) {
+        char *clip = SDL_GetClipboardText();
+        if (clip) {
+            /* one line: stop at the first line break */
+            clip[strcspn(clip, "\r\n")] = 0;
+            psp_text_push(clip);
+        }
+        SDL_free(clip);
+    }
+    return true;
+}
+
 bool psp_platform_pump(void)
 {
     SDL_Event ev;
     if (g_quit_requested)
         return false;
     bool was_open = overlay_is_open();
+    bool typing = typing_update();
+    psp_ctrl_script_type_poll();
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST || ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
             g_focused = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
@@ -205,6 +266,9 @@ bool psp_platform_pump(void)
             continue;
         if (ev.type == SDL_EVENT_QUIT)
             return false;
+        /* The text keyboard is open: keys type (see typing_key). */
+        if (typing && typing_key(&ev))
+            continue;
         if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.key == SDLK_ESCAPE)
             return false;
         if ((ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) && !ev.key.repeat)
