@@ -21,6 +21,12 @@ int lesson_card_of(int number);
 const char *lesson_title(int card);
 bool lesson_done(int card); /* (state & required) == required */
 bool lesson_listed(int card);
+/* The card whose record carries this lesson number (+0; card + 2 throughout the
+ * table), -1 none. Not the same as lesson_card_of's slot table. */
+int lesson_card_numbered(int number);
+/* FUN_08934164 as CLectureSampleAnswers uses it: the card's example solution can be
+ * listed (the card is done, or its lesson is the one being taken). */
+bool lesson_answer_open(int card);
 
 /* FUN_088e435c: op 0x10 with flag 0x10000000 (op 5 sets, 6 ors; the value's high
  * nibble goes to the offered word, the low one to the state). */

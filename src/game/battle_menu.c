@@ -465,6 +465,25 @@ static int test_member(int side, int m)
     return m < TEAM_MEMBERS ? savedata_team_member(BATTLE_TEAM(side), m) : -1;
 }
 
+bool battle_menu_test_has_card(int card)
+{
+    /* FUN_08a80fd0: the card is one of the two test teams' members */
+    for (int side = 0; side < 2; side++)
+        for (int m = 0; m < TEAM_MEMBERS; m++)
+            if (card >= 0 && test_member(side ? TEAM_FRIEND : TEAM_ENEMY, m) == card)
+                return true;
+    return false;
+}
+
+const char *battle_menu_test_missing(void)
+{
+    if (test_member(TEAM_ENEMY, 0) < 0)
+        return s_test(84);
+    if (test_member(TEAM_FRIEND, 0) < 0)
+        return s_test(85);
+    return NULL;
+}
+
 /* Map Size's index for the field menu's strings 14-16: 180 / 360 / 540 m. */
 static int map_size_index(void)
 {
@@ -647,6 +666,8 @@ void battle_menu_resume(void)
         build_select_menu();
         g.select.cursor = cursor;
     }
+    if (top() == SCR_OKECONFIG) /* back from Software Setup's test battle */
+        oke_menu_resume();
     UiMenu *m = menu_of(top());
     if (m)
         ui_menu_open(m);
@@ -1789,12 +1810,19 @@ int battle_menu_update(float dt)
             ui_menu_open(&g.mode);
         }
         break;
-    case SCR_OKECONFIG:
-        if (!oke_menu_update(dt)) {
+    case SCR_OKECONFIG: {
+        int k = oke_menu_update(dt);
+        if (k == 2) { /* Software Setup's Start Test Program: CSoftDesignFlow's own test */
+            normalize_test();
+            build_test_battle();
+            return 2;
+        }
+        if (!k) {
             pop();
             ui_menu_open(&g.mode);
         }
         break;
+    }
     case SCR_SHOP:
         if (!shop_menu_update(dt)) {
             pop();

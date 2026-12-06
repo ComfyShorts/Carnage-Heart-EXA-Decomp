@@ -11,8 +11,11 @@
 /* CDesignMngr's constructor (FUN_088bd918) and its top menu (FUN_088b9c28). */
 void oke_menu_open(void);
 
-/* One step: 1 while the screen runs, 0 once the player backs out. */
+/* One step: 1 while the screen runs, 0 once the player backs out, 2 for Software
+ * Setup's Start Test Program (the caller runs the test battle). */
 int oke_menu_update(float dt);
+/* Back from a test battle started in Software Setup (oke_menu_update returned 2). */
+void oke_menu_resume(void);
 
 /* The whole screen, background and help window included. */
 void oke_menu_draw(void);

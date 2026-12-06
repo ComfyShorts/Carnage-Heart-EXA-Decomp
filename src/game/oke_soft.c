@@ -30,14 +30,18 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "lesson.h"
+#include "music.h"
 #include "oke_card.h"
 #include "oke_param.h"
+#include "oke_snapshot.h"
 #include "osk.h"
 #include "pad.h"
 #include "pgchip_edit.h"
 #include "picture.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "soft_example.h"
 #include "sound.h"
 #include "ui.h"
 
@@ -163,9 +167,10 @@ typedef enum {
     M_MACRO_SAVE, /* modes 0x1D / 0x1E: the macro to save to */
     M_MACRO_NAME, /* ... and its name on the keyboard */
     M_MACROS,     /* mode 0x1F: Paste Macro's list */
+    M_EXAMPLES,   /* mode 0x27: Example Solution's list */
 } Mode;
 
-enum { ASK_DELETE_ALL, ASK_COPY };
+enum { ASK_DELETE_ALL, ASK_COPY, ASK_TEST, ASK_EXAMPLE };
 
 static struct {
     int card;
@@ -208,6 +213,11 @@ static struct {
     Mode title_mode;
     int title_param; /* param_title() when the titles were last set */
     bool title_set;
+    bool test_request; /* Start Test Program's Yes: soft_update returns SOFT_TEST once */
+    /* Example Solution (mode 0x27): the list's rows (answers listed), the chosen one */
+    UiPopup examples;
+    int example_of[EXAMPLE_MAX];
+    int example; /* the answer being asked about (modes 0x28-0x2A) */
 } g;
 
 /* ---- the areas' layout (CPgChipWnd::Create) ---- */
@@ -560,6 +570,18 @@ enum {
 
 #define LIMIT_SOFTWARE 0x22 /* CMenuLimitDataBase word 0x22 + item (FUN_0895e554 at +0x88) */
 
+/* FUN_08a83778's filter (FUN_08933538): the answers whose lesson card is open. */
+static int examples_listed(void)
+{
+    int n = 0;
+    for (int i = 0; i < soft_example_count(); i++) {
+        const SoftExample *e = soft_example_get(i);
+        if (e->copy_type >= 0 && e->copy_type <= 2 && lesson_answer_open(lesson_card_numbered(e->lecture)))
+            n++;
+    }
+    return n;
+}
+
 static void build_menu(void)
 {
     int keep = g.menu.cursor;
@@ -568,6 +590,10 @@ static void build_menu(void)
         if (!savedata_menu_limit(LIMIT_SOFTWARE + id))
             continue;
         ui_menu_add(&g.menu, sstr(0x12 + id), id, 0x231 + id, PART_BF_MENB2, PART_BF_MENL2);
+        if (id == ITEM_EXAMPLE && !examples_listed()) { /* FUN_08a83778: none to list */
+            g.menu.item[g.menu.count - 1].disabled = true;
+            g.menu.item[g.menu.count - 1].help = 0x2A2;
+        }
     }
     if (keep < g.menu.count)
         g.menu.cursor = keep;
@@ -682,6 +708,13 @@ void soft_open(int card)
         g_zoom = SOFT_ZOOM_FIT;
     SDL_Log("[soft] Software Setup (CSoftDesignMngr), card %d: main %d x %d, subs %d / %d", card + 1, area_w(0),
             area_w(0), area_w(1), area_w(2));
+}
+
+void soft_resume(void)
+{
+    music_design();
+    g.message = NULL;
+    ui_menu_open(&g.menu);
 }
 
 static void close_editor(void)
@@ -1505,6 +1538,142 @@ static void update_osk(void)
     SDL_Log("[soft] counter %d named \"%s\"", g.counter_cursor + 1, s);
 }
 
+/* ---- Example Solution (modes 0x27-0x2A) ----
+ * An answer's "lecture" is taken as a lesson number: the card whose record holds that
+ * number (card + 2). That names them as PPSSPP lists them (lecture 5 "Manual OKE
+ * Setup", 13 "8-Directional Movement", 20 "Reticle Overview"); the slot table at
+ * 0x08c7d190 would not (13 -> Dodge Maneuvers). The part of the .conf reader that
+ * stores it (FUN_08933064's end) is cut off in the Ghidra export, so how the game
+ * turns it into a card isn't seen. */
+
+/* FUN_08a83778 / FUN_08a7c6f4: a CListWnd of the open answers by their lesson card's
+ * title, 0x8C wide or as wide as the widest title (style 0, 6, 12, 12, spacing 3:
+ * + 0x17), as many rows as stay under 0xCB high, part 0x99; placed beside the menu
+ * item like a value window (FUN_08a9578c: its left at the item's right edge - 1, top 2
+ * above the item, kept above the help window's top + 1). The slide-in isn't ported. */
+#define EXAMPLE_FRAME 0x99
+#define EXAMPLE_BOTTOM 223 /* measured (see open_examples) */
+
+static bool open_examples(void)
+{
+    UiPopup *p = &g.examples;
+    int n = 0, w = 0x8C;
+    static char names[EXAMPLE_MAX][64];
+    for (int i = 0; i < soft_example_count() && n < EXAMPLE_MAX; i++) {
+        const SoftExample *e = soft_example_get(i);
+        if (e->copy_type < 0 || e->copy_type > 2 || !lesson_answer_open(lesson_card_numbered(e->lecture)))
+            continue;
+        snprintf(names[n], sizeof names[n], "%s", lesson_title(lesson_card_numbered(e->lecture)));
+        TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
+        int tw = ui_text_width(names[n], &st) + 0x17;
+        if (tw > w)
+            w = tw;
+        g.example_of[n++] = i;
+    }
+    if (!n)
+        return false;
+    int rows = n;
+    while (rows > 1 && 15 * rows + 7 >= 0xCB) /* FUN_08a6e478(rows) < 0xCB */
+        rows--;
+    int h = 15 * rows + 4;
+    Picture *b = ui_part(PART_BF_MENL2);
+    int bw = b ? picture_width(b) : 127;
+    int x = bw + (int)((float)bw / 20.0f * 2.0f) - 1;
+    int y = g.menu.y + g.menu.cursor * g.menu.pitch - 2;
+    /* the bound: the help window's top + 1. The port draws that panel at UI_HELP_Y;
+     * the owner's PPSSPP shot puts the list's bottom at 223 (a window top of 222). */
+    if (y + h > EXAMPLE_BOTTOM)
+        y = EXAMPLE_BOTTOM - h;
+    if (y < 0x18 + 4)
+        y = 0x18 + 4;
+    ui_popup_init(p, x, y, w);
+    p->frame_part = EXAMPLE_FRAME;
+    p->text_dx = 5;
+    if (rows < n)
+        p->max_h = 15 * rows + 7;
+    for (int r = 0; r < n; r++)
+        ui_popup_add(p, names[r], -1);
+    p->cursor = 0;
+    g.mode = M_EXAMPLES;
+    return true;
+}
+
+static const SoftExample *example_row(int row)
+{
+    return row >= 0 && row < g.examples.count ? soft_example_get(g.example_of[row]) : NULL;
+}
+
+/* FUN_08a7f4ec: circle asks by the answer's copy type (modes 0x28 / 0x29 / 0x2A). */
+static void update_examples(void)
+{
+    int r = ui_popup_update(&g.examples);
+    if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = M_MENU;
+        return;
+    }
+    if (r < 0)
+        return;
+    const SoftExample *e = example_row(r);
+    static OkeDataBase card;
+    if (!e || !soft_example_card(e, &card)) { /* FUN_08a81338 failed: back to the menu */
+        g.mode = M_MENU;
+        return;
+    }
+    g.example = g.example_of[r];
+    int q = 0x18C + (e->copy_type - EXAMPLE_HARDWARE);
+    if (e->copy_type == EXAMPLE_PROGRAM) { /* FUN_08a84e78: 0x18B when chips would be cut */
+        SoftwareDataBase tmp = g.sw;
+        q = pgchip_copy_software(&tmp, &card.software) ? 0x18B : 0x18A;
+    }
+    g.ask_kind = ASK_EXAMPLE;
+    ui_ask_open(&g.ask, sstr(q), sstr(0x17F), sstr(0x180), 1);
+    g.mode = M_ASK;
+    sound_se(SE_DECIDE, 1.0f);
+}
+
+/* Yes: FUN_08a81360 (the program, cut to the areas being edited, as Copy from Card),
+ * FUN_08a86870 (the whole program and the hardware: body, weapons and their ammo, the
+ * words at +0x280-0x288 (the CPU's at +0x288), options, +0x29C / +0x2A0, the 0xD00 from
+ * +0x2B0 (the card picture among them); the colour block reset to colour 1), or
+ * FUN_08a86dfc (that and the notes, +0x1A40). The card's name and the hardware before
+ * +0x240 stay. The lesson script the game can play after it (mode 0x35) isn't
+ * ported. */
+static void paste_example(void)
+{
+    const SoftExample *e = soft_example_get(g.example);
+    static OkeDataBase ex;
+    if (!e || !soft_example_card(e, &ex))
+        return;
+    if (e->copy_type == EXAMPLE_PROGRAM) {
+        backup();
+        pgchip_copy_software(&g.sw, &ex.software);
+        SDL_Log("[soft] example solution \"%s\" pasted (program)", lesson_title(lesson_card_numbered(e->lecture)));
+        return;
+    }
+    OkeDataBase *card = savedata_card_edit(g.card);
+    if (!card)
+        return;
+    card->software = ex.software;
+    static const struct { uint32_t off, len; } k_hw[] = {
+        {0x240, 4}, {0x258, 5 * 4}, {0x26C, 5 * 4}, {0x280, 4}, {0x284, 4}, {0x288, 4}, {0x28C, 4 * 4},
+        {0x29C, 4}, {0x2A0, 4}, {0x2B0, 0xD00},
+    };
+    for (size_t i = 0; i < sizeof k_hw / sizeof k_hw[0]; i++)
+        memcpy(card->hardware + k_hw[i].off, ex.hardware + k_hw[i].off, k_hw[i].len);
+    memset(card->color_block, 0, sizeof card->color_block); /* FUN_08a77378 */
+    card->color_block[6] = 1;
+    if (e->copy_type == EXAMPLE_NOTES)
+        memcpy(card->comments, ex.comments, sizeof card->comments);
+    /* the editor starts again on the card (CPgChipWnd made anew); undo is gone */
+    g.sw = card->software;
+    pgchip_normalize(&g.sw);
+    g.has_undo = false;
+    place_cursor(0, g.sw.start[0] >= 0 && g.sw.start[0] < area_w(0) ? g.sw.start[0] : 0, 0);
+    oke_snapshot_queue(g.card); /* readySnapShot (FUN_08a8164c): the card's picture */
+    SDL_Log("[soft] example solution \"%s\" pasted (copy type %d)", lesson_title(lesson_card_numbered(e->lecture)), e->copy_type);
+}
+
 /* ---- the menu ---- */
 
 static void update_menu(void)
@@ -1557,15 +1726,29 @@ static void update_menu(void)
         ui_ask_open(&g.ask, sstr(0x181), sstr(0x17F), sstr(0x180), 1);
         g.mode = M_ASK;
         break;
-    case ITEM_EXAMPLE: /* Battle Mode has none (the item's limit word is off there) */
-        g.message = sstr(0x2A2);
-        error_se();
-        return;
+    case ITEM_EXAMPLE: /* mode 0x27; a disabled item only sounds (FUN_08ad7b4c) */
+        if (g.menu.item[g.menu.cursor].disabled || !open_examples()) {
+            error_se();
+            return;
+        }
+        break;
     case ITEM_MACRO: /* -> mode 0x1F */
         g.macro_help = g.menu.item[g.menu.cursor].help;
         open_macros(M_MACROS);
         break;
-    default: /* Start Test Program */
+    case ITEM_TEST: { /* mode 0x2D (FUN_08a7cbe8): 0x187 when the card is in a test team */
+        const char *why = battle_menu_test_missing();
+        if (why) { /* the port's: the game builds the battle anyway (not traced further) */
+            g.message = why;
+            error_se();
+            return;
+        }
+        g.ask_kind = ASK_TEST;
+        ui_ask_open(&g.ask, sstr(battle_menu_test_has_card(g.card) ? 0x187 : 0x188), sstr(0x17F), sstr(0x180), 1);
+        g.mode = M_ASK;
+        break;
+    }
+    default:
         SDL_Log("[soft] \"%s\" isn't ported", sstr(0x12 + ui_menu_id(&g.menu)));
         error_se();
         return;
@@ -1578,6 +1761,26 @@ static void update_ask(float dt)
     int r = ui_ask_update(&g.ask, dt);
     if (r < 0)
         return;
+    if (g.ask_kind == ASK_EXAMPLE) { /* FUN_08a7f660 / 7b0 / 91c: back to the menu */
+        if (r == 1) {
+            paste_example();
+            sound_se(SE_DECIDE, 1.0f);
+        } else {
+            sound_se(SE_CANCEL, 1.0f);
+        }
+        g.mode = M_MENU;
+        return;
+    }
+    if (r == 1 && g.ask_kind == ASK_TEST) {
+        /* FUN_08a7fb44: the start locations into the card (FUN_08a7a170), state 3: the
+         * flow (CSoftDesignFlow FUN_08a78cb4) runs the test battle, then comes back */
+        close_editor();
+        g.test_request = true;
+        g.mode = M_MENU;
+        sound_se(SE_DECIDE, 1.0f);
+        SDL_Log("[soft] Start Test Program");
+        return;
+    }
     if (r == 1) {
         backup();
         if (g.ask_kind == ASK_DELETE_ALL) {
@@ -1594,12 +1797,21 @@ static void update_ask(float dt)
     g.mode = g.ask_kind == ASK_COPY && r != 1 ? M_CARDS : M_MENU;
 }
 
+/* The questions opened from the menu (modes 0x2C Delete All, 0x2D Start Test Program,
+ * FUN_08a7cae4 / FUN_08a7cbe8) only open the dialog (CDialogWnd at +0x7F8): the menu
+ * stays on screen with its cursor and its help line, as PPSSPP shows them. Copy from
+ * Card's is over its card list. */
+static bool ask_over_menu(void)
+{
+    return (g.mode == M_ASK && g.ask_kind != ASK_COPY) || g.mode == M_EXAMPLES;
+}
+
 int soft_update(float dt)
 {
     g.t += dt;
     ui_menu_update(&g.menu, dt);
     ui_menu_update(&g.range_menu, dt);
-    g.menu.active = g.mode == M_MENU;
+    g.menu.active = g.mode == M_MENU || ask_over_menu();
     switch (g.mode) {
     case M_MENU: update_menu(); break;
     case M_EDIT: update_edit(); break;
@@ -1618,10 +1830,15 @@ int soft_update(float dt)
     case M_MACRO_SAVE: update_macro_save(); break;
     case M_MACRO_NAME: update_macro_name(); break;
     case M_MACROS: update_macros(); break;
+    case M_EXAMPLES: update_examples(); break;
     default: return 0;
     }
     if ((int)g.mode < 0)
         return 0;
+    if (g.test_request) {
+        g.test_request = false;
+        return SOFT_TEST;
+    }
     if (zoom_mode() && pad_pressed(PSP_CTRL_SELECT)) { /* the port's zoom levels */
         g_zoom = soft_zoom_next(g_zoom, zoom_fit());
         g_zoom_home = g_zoom == 0;
@@ -3177,7 +3394,13 @@ void soft_draw(void)
     case M_ASK:
         if (g.ask_kind == ASK_COPY)
             draw_cards();
+        else
+            ui_menu_draw(&g.menu);
         ui_ask_draw(&g.ask);
+        break;
+    case M_EXAMPLES:
+        ui_menu_draw(&g.menu);
+        ui_popup_draw(&g.examples);
         break;
     case M_CARDS:
         draw_cards();
@@ -3247,6 +3470,11 @@ const char *soft_help(void)
     bool error;
     switch (g.mode) {
     case M_MENU: return g.menu.count ? sstr(g.menu.item[g.menu.cursor].help) : NULL;
+    case M_ASK: return ask_over_menu() && g.menu.count ? sstr(g.menu.item[g.menu.cursor].help) : NULL;
+    case M_EXAMPLES: { /* the answer's comment (FUN_08a83778 keeps it with the row) */
+        const SoftExample *e = example_row(g.examples.cursor);
+        return e ? e->comment : NULL;
+    }
     case M_EDIT: return edit_help(&error);
     case M_SELECT: return g.list_count ? chip_help(g.list[g.list_cursor]) : sstr(0x24E);
     case M_CONNECT: return sstr(g.branch_step ? 0x252 : 0x251);

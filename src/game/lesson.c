@@ -90,6 +90,25 @@ bool lesson_done(int card)
 
 bool lesson_listed(int card) { return savedata_lesson_offered(card) != 0; }
 
+int lesson_card_numbered(int number)
+{
+    for (int c = 0; c < LESSON_CARDS; c++)
+        if ((int)credit_word(c, C_NUMBER) == number)
+            return c;
+    return -1;
+}
+
+bool lesson_answer_open(int card)
+{
+    /* FUN_08934164: a card offered whose state is exactly its required bits, or the
+     * card of the lesson being taken */
+    if (card < 0 || card > 0x30)
+        return false;
+    if (savedata_lesson_offered(card) != 0 && (uint32_t)savedata_lesson_state(card) == credit_word(card, C_REQUIRED))
+        return true;
+    return savedata_lesson_current() == (int)credit_word(card, C_NUMBER);
+}
+
 /* FUN_08934254 / FUN_08934094: the listed cards in table order. */
 static int listed_count(void)
 {
