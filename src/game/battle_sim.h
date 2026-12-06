@@ -157,14 +157,21 @@ typedef struct Shot {
     float z, vz;
 } Shot;
 
-/* What the renderer shows for the game's effect calls (FUN_08b0fe5c with these
- * effect numbers). The effect library in "battlescene" isn't ported, so battle.c
- * draws stand-ins. */
-typedef enum { FX_NONE, FX_MELEE_HIT, FX_PART_BURST = 0x12, FX_BLAST = 0x2d } FxKind;
-#define MAX_FX 32
+/* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
+ * effects (the list at 0x08c7b204, effect/ef_*.gmo) plays where, and for the ones
+ * placed by a matrix the direction its +z points (a muzzle's or a bullet's flight).
+ * battle.c draws them. */
+enum {
+    FX_MELEE_HIT = 0x07,  /* ef_dm00, an attack segment's hit (Collision, FUN_08865a2c) */
+    FX_PART_BURST = 0x12, /* ef_exp00 (FUN_08842fa4) */
+    FX_BLAST = 0x2d,      /* ef_exp03, the final blast (FUN_0884c24c) */
+};
+#define MAX_FX 64
 typedef struct BattleFx {
-    FxKind kind;
+    bool live;
+    int effect;    /* the game's effect number */
     float x, h, y; /* field point and height */
+    float dir[3];  /* field x, height, y; all 0 when it has none */
     float age;
 } BattleFx;
 

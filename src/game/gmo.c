@@ -4,9 +4,19 @@
  * (2 file, 3 model, 4 bone, 5 part, 6 mesh, 7 arrays, 8 material, 9 texture,
  * 0x0A image file, 0x0B motion) u32 child offset, u32 data offset and a name.
  * Data chunks (types 0x8000 and up) hold their values after the 8-byte header.
- * References are (type << 16) | flags | index. */
+ * References are (type << 16) | flags | index.
+ *
+ * Motions (0x0B, the effects' animations): 0x80B1 the frame range (start, end),
+ * 0x80B2 the frame rate, 0x80B4 the repeat mode (0 plays once; without it the
+ * motion loops, as the thrusters do), and one 0x80B3 per animated value: the target
+ * (a bone 0x41000 | n or a material 0x81000 | n), the channel (a bone's translate
+ * 0x48, rotate 0x49 in x y z angles or 0x4B as a quaternion, scale 0x4C; a
+ * material's diffuse 0x82 or ambient 0x85), and its curve (0xC0000 | n, the n-th
+ * 0x0C of the motion). A curve (0x0C) holds its format (1 linear), the number of
+ * values, the number of keys, a word that is 0, then each key's frame and values. */
 #include "gmo.h"
 
+#include <math.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -47,7 +57,24 @@ typedef struct Bone {
     int part[BONE_PARTS];
     bool has_matrix;
     float m[16];
+    /* The bone's own translate (0x8048), rotate (0x8049 angles or 0x804B a
+     * quaternion) and scale (0x804C), used when it has no 0x8047 matrix. The effects'
+     * motions change them. */
+    bool has_trs;
+    int rot_kind; /* 0 none, 1 angles x y z (radians), 2 quaternion x y z w */
+    float t[3], r[4], s[3];
 } Bone;
+
+typedef struct Fcurve {
+    int fmt, dims, keys;
+    const uint8_t *data; /* keys x (frame, dims values), floats */
+} Fcurve;
+
+typedef struct Anim {
+    int target_type, target; /* 4 bone or 8 material, and its index */
+    int channel;             /* 0x48 0x49 0x4B 0x4C 0x82 0x85 */
+    int curve;               /* global index into fcurves */
+} Anim;
 
 typedef struct Material {
     uint32_t diffuse; /* ABGR */
@@ -77,6 +104,12 @@ struct Gmo {
     const char **file_names; int n_file_names; /* each image's 0x8012 name, in data */
     const Gmo *tex_src;
     uint32_t tint; /* the model's colour, ABGR (CGmo +0x40); 0 = white */
+    /* The first motion (the effects have one). */
+    bool has_motion, motion_loops;
+    float motion_start, motion_end, motion_rate;
+    int motion_curve_base;
+    Fcurve *fcurves; int n_fcurves;
+    Anim *anims; int n_anims;
 };
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
@@ -140,7 +173,7 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
     const char *name = (const char *)(p + 16);
     switch (type) {
     case 4: { /* bone */
-        Bone b = {.parent = -1};
+        Bone b = {.parent = -1, .s = {1.0f, 1.0f, 1.0f}, .r = {0.0f, 0.0f, 0.0f, 1.0f}};
         PUSH(g->bones, g->n_bones, b);
         c->cur_bone = g->n_bones - 1;
         break;
@@ -197,8 +230,29 @@ static void structural(Ctx *c, int type, const uint8_t *p, uint32_t size)
         PUSH(g->file_names, g->n_file_names, name);
         return;
     }
-    case 0x0B: /* motion: not used yet */
+    case 0x0B: /* motion: only the first */
+        if (g->has_motion)
+            return;
+        g->has_motion = true;
+        g->motion_loops = true; /* no 0x80B4: repeat */
+        g->motion_rate = 30.0f;
+        g->motion_curve_base = g->n_fcurves;
+        break;
+    case 0x0C: { /* curve: after the header, format, values, keys, a 0, then the keys */
+        uint32_t data = rd16(p + 2);
+        Fcurve f = {0, 0, 0, NULL};
+        if (data + 16 <= size) {
+            f.fmt = (int)rd32(p + data);
+            f.dims = (int)rd32(p + data + 4);
+            f.keys = (int)rd32(p + data + 8);
+            f.data = p + data + 16; /* after a fourth word, 0 in every file */
+            if (f.dims < 1 || f.dims > 4 || f.keys < 0 ||
+                (uint64_t)f.keys * (uint64_t)(f.dims + 1) * 4u > size - data - 16)
+                f.keys = 0;
+        }
+        PUSH(g->fcurves, g->n_fcurves, f);
         return;
+    }
     default:
         break;
     }
@@ -233,6 +287,48 @@ static void value(Ctx *c, int type, const uint8_t *v, uint32_t len, int parent_t
             for (int i = 0; i < 16; i++)
                 b->m[i] = rdf(v + 4 * i);
             b->has_matrix = true;
+        }
+        break;
+    case 0x8048: /* bone: translate */
+    case 0x804C: /* bone: scale */
+        if (parent_type == 4 && len >= 12) {
+            Bone *b = &g->bones[c->cur_bone];
+            float *dst = type == 0x8048 ? b->t : b->s;
+            for (int i = 0; i < 3; i++)
+                dst[i] = rdf(v + 4 * i);
+            b->has_trs = true;
+        }
+        break;
+    case 0x8049: /* bone: rotate, x y z angles */
+    case 0x804B: /* bone: rotate, a quaternion */
+        if (parent_type == 4 && len >= (type == 0x804B ? 16u : 12u)) {
+            Bone *b = &g->bones[c->cur_bone];
+            b->rot_kind = type == 0x804B ? 2 : 1;
+            for (int i = 0; i < (type == 0x804B ? 4 : 3); i++)
+                b->r[i] = rdf(v + 4 * i);
+            b->has_trs = true;
+        }
+        break;
+    case 0x80B1: /* motion: frame range */
+        if (parent_type == 0x0B && len >= 8 && g->motion_curve_base == g->n_fcurves) {
+            g->motion_start = rdf(v);
+            g->motion_end = rdf(v + 4);
+        }
+        break;
+    case 0x80B2: /* motion: frame rate */
+        if (parent_type == 0x0B && len >= 4 && rdf(v) > 0.0f && g->motion_curve_base == g->n_fcurves)
+            g->motion_rate = rdf(v);
+        break;
+    case 0x80B4: /* motion: repeat mode (0 once) */
+        if (parent_type == 0x0B && len >= 4 && g->motion_curve_base == g->n_fcurves)
+            g->motion_loops = rd32(v) != 0;
+        break;
+    case 0x80B3: /* motion: animate (target, channel, 0, curve) */
+        if (parent_type == 0x0B && len >= 16 && g->motion_curve_base == g->n_fcurves) {
+            uint32_t tgt = rd32(v), crv = rd32(v + 12);
+            Anim a = {(int)(tgt >> 16) & 0xFF, (int)(tgt & 0xFFF), (int)rd32(v + 4),
+                      g->motion_curve_base + (int)(crv & 0xFFF)};
+            PUSH(g->anims, g->n_anims, a);
         }
         break;
     case 0x804E: /* bone: draws a part */
@@ -312,7 +408,7 @@ static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type)
             return;
         if (type & 0x8000)
             value(c, type, p + 8, size - 8, parent_type);
-        else if (type >= 2 && type <= 0x0B)
+        else if (type >= 2 && type <= 0x0C)
             structural(c, type, p, size);
         p += size;
     }
@@ -356,6 +452,8 @@ void gmo_free(Gmo *g)
     SDL_free(g->materials);
     SDL_free(g->files);
     SDL_free(g->file_names);
+    SDL_free(g->fcurves);
+    SDL_free(g->anims);
     if (g->data)
         heap_free(&g_default_heap, g->data);
     SDL_free(g);
@@ -627,12 +725,50 @@ void gmo_draw_part(const Gmo *g, int part)
     sceGumPopMatrix();
 }
 
+/* translate x rotate x scale, column-major. Angles: z, then y, then x, as libgum's
+ * RotateZYX multiplies them in (M = Rz Ry Rx). */
+static void bone_trs_matrix(const Bone *b, float m[16])
+{
+    float r[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; /* columns */
+    if (b->rot_kind == 1) {
+        float cx = cosf(b->r[0]), sx = sinf(b->r[0]), cy = cosf(b->r[1]), sy = sinf(b->r[1]);
+        float cz = cosf(b->r[2]), sz = sinf(b->r[2]);
+        /* Rz Ry Rx, by columns */
+        r[0] = cz * cy;  r[1] = sz * cy;  r[2] = -sy;
+        r[3] = cz * sy * sx - sz * cx;  r[4] = sz * sy * sx + cz * cx;  r[5] = cy * sx;
+        r[6] = cz * sy * cx + sz * sx;  r[7] = sz * sy * cx - cz * sx;  r[8] = cy * cx;
+    } else if (b->rot_kind == 2) {
+        float x = b->r[0], y = b->r[1], z = b->r[2], w = b->r[3];
+        float n = x * x + y * y + z * z + w * w;
+        if (n > 1e-8f) {
+            float k = 2.0f / n;
+            r[0] = 1 - k * (y * y + z * z);  r[1] = k * (x * y + z * w);  r[2] = k * (x * z - y * w);
+            r[3] = k * (x * y - z * w);  r[4] = 1 - k * (x * x + z * z);  r[5] = k * (y * z + x * w);
+            r[6] = k * (x * z + y * w);  r[7] = k * (y * z - x * w);  r[8] = 1 - k * (x * x + y * y);
+        }
+    }
+    for (int c = 0; c < 3; c++) {
+        for (int i = 0; i < 3; i++)
+            m[c * 4 + i] = r[c * 3 + i] * b->s[c];
+        m[c * 4 + 3] = 0.0f;
+    }
+    m[12] = b->t[0];
+    m[13] = b->t[1];
+    m[14] = b->t[2];
+    m[15] = 1.0f;
+}
+
 static void draw_bone(const Gmo *g, int bone, int depth)
 {
     const Bone *b = &g->bones[bone];
     sceGumPushMatrix();
-    if (b->has_matrix)
+    if (b->has_matrix) {
         sceGumMultMatrix((const ScePspFMatrix4 *)b->m);
+    } else if (b->has_trs) {
+        ScePspFMatrix4 m;
+        bone_trs_matrix(b, m.m);
+        sceGumMultMatrix(&m);
+    }
     for (int i = 0; i < b->n_draw; i++)
         if (b->part[i] >= 0 && b->part[i] < g->n_parts)
             gmo_draw_part(g, b->part[i]);
@@ -659,4 +795,102 @@ void gmo_draw(const Gmo *g)
     for (int i = 0; i < g->n_bones; i++)
         if (g->bones[i].parent < 0)
             draw_bone(g, i, 0);
+}
+
+bool gmo_has_motion(const Gmo *g)
+{
+    return g && g->has_motion;
+}
+
+float gmo_motion_length(const Gmo *g)
+{
+    return g && g->has_motion ? (g->motion_end - g->motion_start) / g->motion_rate : 0.0f;
+}
+
+bool gmo_motion_loops(const Gmo *g)
+{
+    return g && g->has_motion && g->motion_loops;
+}
+
+/* A curve's values at `frame`: linear between keys, held before the first and
+ * after the last. Formats other than linear are taken as linear (none of the
+ * battle effects use another). */
+static void curve_at(const Fcurve *f, float frame, float out[4])
+{
+    int stride = f->dims + 1;
+    for (int d = 0; d < f->dims; d++)
+        out[d] = 0.0f;
+    if (f->keys <= 0)
+        return;
+    const uint8_t *k0 = f->data, *k1 = f->data;
+    for (int k = 0; k < f->keys; k++) {
+        const uint8_t *kk = f->data + (size_t)k * (size_t)stride * 4;
+        if (rdf(kk) <= frame)
+            k0 = k1 = kk;
+        if (rdf(kk) > frame) {
+            k1 = kk;
+            if (k == 0)
+                k0 = kk;
+            break;
+        }
+    }
+    float f0 = rdf(k0), f1 = rdf(k1), t = f1 > f0 ? (frame - f0) / (f1 - f0) : 0.0f;
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    for (int d = 0; d < f->dims; d++) {
+        float a = rdf(k0 + 4 + 4 * d), b = rdf(k1 + 4 + 4 * d);
+        out[d] = a + (b - a) * t;
+    }
+}
+
+static uint32_t abgr_of(const float c[4])
+{
+    return (uint32_t)to8(c[3]) << 24 | (uint32_t)to8(c[2]) << 16 | (uint32_t)to8(c[1]) << 8 | to8(c[0]);
+}
+
+void gmo_set_motion_time(Gmo *g, float seconds)
+{
+    if (!g || !g->has_motion)
+        return;
+    float len = g->motion_end - g->motion_start, frame = seconds * g->motion_rate;
+    if (g->motion_loops && len > 0.0f)
+        frame = fmodf(frame, len);
+    else if (frame > len)
+        frame = len;
+    frame += g->motion_start;
+    for (int i = 0; i < g->n_anims; i++) {
+        const Anim *a = &g->anims[i];
+        if (a->curve < 0 || a->curve >= g->n_fcurves)
+            continue;
+        float v[4];
+        const Fcurve *f = &g->fcurves[a->curve];
+        curve_at(f, frame, v);
+        if (a->target_type == 4 && a->target < g->n_bones) {
+            Bone *b = &g->bones[a->target];
+            if (a->channel == 0x48 && f->dims >= 3)
+                memcpy(b->t, v, sizeof b->t);
+            else if (a->channel == 0x4C && f->dims >= 3)
+                memcpy(b->s, v, sizeof b->s);
+            else if ((a->channel == 0x49 && f->dims >= 3) || (a->channel == 0x4B && f->dims >= 4)) {
+                b->rot_kind = a->channel == 0x4B ? 2 : 1;
+                memcpy(b->r, v, sizeof b->r);
+            }
+        } else if (a->target_type == 8 && a->target < g->n_materials && f->dims >= 4) {
+            Material *m = &g->materials[a->target];
+            if (a->channel == 0x82)
+                m->diffuse = abgr_of(v);
+            else if (a->channel == 0x85)
+                m->ambient = abgr_of(v);
+        }
+    }
+}
+
+bool gmo_bone_trs(const Gmo *g, int bone, float t[3], float r[4], float s[3])
+{
+    if (!g || bone < 0 || bone >= g->n_bones)
+        return false;
+    const Bone *b = &g->bones[bone];
+    memcpy(t, b->t, sizeof b->t);
+    memcpy(r, b->r, sizeof b->r);
+    memcpy(s, b->s, sizeof b->s);
+    return true;
 }

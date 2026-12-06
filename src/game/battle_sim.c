@@ -602,6 +602,44 @@ static void emit(Battle *b, int se, float x, float y)
         b->sound(b->sound_user, se, x, y);
 }
 
+/* An effect (CEffectMgr::Play) for the renderer; `dir` (field x, height, y), or
+ * NULL, is where the effect's +z points. */
+static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const float dir[3])
+{
+    if (effect < 0)
+        return;
+    BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f};
+    if (dir)
+        memcpy(f->dir, dir, sizeof f->dir);
+}
+
+/* FUN_0884cc40's muzzle flash by weapon id: weapons 1-3 effect 0 (ef_mzl00), 4-6
+ * 3-5 (ef_bmr00-02), 17-18 2 (ef_mzl02), 19-20 6 (ef_snc00), the rest of 1-20 1
+ * (ef_mzl01); 21 and up none. */
+static int muzzle_fx(int weapon)
+{
+    int n = weapon - 1;
+    if (n < 0 || n >= 20)
+        return -1;
+    return n <= 2 ? 0 : n <= 5 ? n : n == 16 || n == 17 ? 2 : n >= 18 ? 6 : 1;
+}
+
+/* FUN_08811580's launch effect for a guided shot: word 0 of its row of 0x08c69408
+ * (0x1c each; ef_smk00 for the missile launchers), 0x32 none. */
+static int launch_fx(int bullet)
+{
+    int e = bullet >= 0 && bullet < NO_BULLET ? word_at(0x00465408u + (uint32_t)bullet * 0x1c, 0x32) : 0x32;
+    return e == 0x32 ? -1 : e;
+}
+
+/* FUN_0881062c: a bullet that hits an OKE plays its row of 0x08bca59c's +0x0c
+ * (0x28 each), with the bullet's matrix. */
+static int impact_fx(int bullet)
+{
+    return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65A8u + (uint32_t)bullet * 0x28, -1) : -1;
+}
+
 /* FUN_0884cc40 (from the trigger, FUN_08851d30, with the weapon id): a gun's report
  * by weapon - 1, in groups; it also starts the muzzle flash. 20-25 have none. */
 static int shot_se(int weapon)
@@ -789,6 +827,11 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             if (report) {
                 emit(b, shot_se(weapon), o->x, o->y);
                 emit(b, launch_se(bullet), o->x, o->y);
+                /* the flash along the muzzle's aim (FUN_0884cc40), the launch smoke
+                 * (FUN_08811580) */
+                float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
+                add_fx_dir(b, muzzle_fx(weapon), mz[0], mz[1], mz[2], dir);
+                add_fx_dir(b, launch_fx(bullet), mz[0], mz[1], mz[2], dir);
             }
             o->shots_fired++;
             return;
@@ -2355,14 +2398,9 @@ static int hit_box(const Oke *e, float x, float y, int *cls)
 
 /* ---- CBattleScene::Collision (FUN_08865a2c), once a 30 Hz frame ---- */
 
-static void add_fx(Battle *b, FxKind kind, float x, float h, float y)
+static void add_fx(Battle *b, int effect, float x, float h, float y)
 {
-    BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    f->kind = kind;
-    f->x = x;
-    f->h = h;
-    f->y = y;
-    f->age = 0.0f;
+    add_fx_dir(b, effect, x, h, y, NULL);
 }
 
 /* A body-frame point (x left, y up, z forward) in the field: x, height, y. */
@@ -2672,8 +2710,8 @@ void battle_sim_step(Battle *b, float dt)
     for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
         collision_frame(b);
     for (int i = 0; i < MAX_FX; i++)
-        if (b->fx[i].kind != FX_NONE && (b->fx[i].age += dt) > 1.5f)
-            b->fx[i].kind = FX_NONE;
+        if (b->fx[i].live && (b->fx[i].age += dt) > 4.0f) /* the longest effect is 2 s */
+            b->fx[i].live = false;
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live)
@@ -2711,6 +2749,8 @@ void battle_sim_step(Battle *b, float dt)
         if (bone >= 0) {
             receive_hit(e, s, bone < OKE_BONES ? bone : -1, cls, hx, hy);
             emit(b, impact_se(s->bullet), hx, hy);
+            float dir[3] = {s->vx, s->vz, s->vy};
+            add_fx_dir(b, impact_fx(s->bullet), hx, s->z, hy, dir);
             if (s->from >= 0 && s->from < b->count)
                 b->oke[s->from].hits++;
             s->live = false;
