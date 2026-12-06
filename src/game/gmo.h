@@ -53,6 +53,9 @@ int gmo_find_part(const Gmo *g, const char *name);
 
 /* Bounding box of the whole model, model units: min xyz then max xyz. */
 void gmo_bounds(const Gmo *g, float out[6]);
+/* The UV scale a material's picture is drawn with (FUN_08b58d64): width and height
+ * over the power-of-two size the GE binds it as; 1 for power-of-two pictures. */
+void gmo_texture_scale(const Picture *pic, float *su, float *sv);
 /* For tests: how many parts bone `bone` draws (its 0x804E records). */
 int gmo_bone_draws(const Gmo *g, int bone);
 

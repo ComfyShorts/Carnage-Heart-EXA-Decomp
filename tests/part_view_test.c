@@ -128,6 +128,38 @@ int main(int argc, char **argv)
     CHECK(short_drawn == 0 && two > 0, "every part is drawn by a bone (%d models short; %d with 2+ on bone 0)",
           short_drawn, two);
 
+    /* Hades' paint (battle/hds/paint0.gmo): pictures that aren't a power of two wide
+     * or high (bo_00 192 x 80, bo_01 144 x 48) are drawn with their UVs scaled to the
+     * picture inside the power-of-two size the GE binds (FUN_08b58d64); without it the
+     * faces sampled past the picture (the owner's scrambled legs and body panels). */
+    Gmo *hp = gmo_load("battle/hds/paint0.gmo");
+    int odd = 0, odd_ok = 0, even_ok = 0, even = 0;
+    for (int i = 0; hp && i < gmo_picture_count(hp); i++) {
+        Picture *pic = gmo_picture(hp, i);
+        int w = picture_width(pic), h = picture_height(pic);
+        if (w <= 0 || h <= 0)
+            continue;
+        float su, sv;
+        gmo_texture_scale(pic, &su, &sv);
+        int pw = 1, ph = 1;
+        while (pw < w)
+            pw <<= 1;
+        while (ph < h)
+            ph <<= 1;
+        bool ok = fabsf(su * (float)pw - (float)w) < 1e-3f && fabsf(sv * (float)ph - (float)h) < 1e-3f;
+        if (pw == w && ph == h) {
+            even++;
+            even_ok += ok && su == 1.0f && sv == 1.0f;
+        } else {
+            odd++;
+            odd_ok += ok;
+        }
+    }
+    CHECK(hp && odd > 0 && odd_ok == odd, "Hades' %d non-power-of-two pictures get their UV scale (%d right)", odd,
+          odd_ok);
+    CHECK(even > 0 && even_ok == even, "its %d power-of-two pictures keep scale 1 (%d right)", even, even_ok);
+    gmo_free(hp);
+
     /* the spin (FUN_088fa634): one CPU, 30 frames of 1/30 s */
     part_view_set(HWI_CPU, 4, NULL);
     CHECK(part_view_loaded_parts() > 0, "the MP-100H's model is loaded (%d parts)", part_view_loaded_parts());
