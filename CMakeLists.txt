@@ -389,6 +389,14 @@ add_test(NAME built_pieces COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup 
 set_tests_properties(built_pieces PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 05 pieces: 25 \\(step 1 5 of 5, step 2 20 of 20\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# Map 12 (the training area of most story missions, the arena and Test Program) has
+# no land/map12 folder: the game takes map 02's floor pictures and models
+# (FUN_08aab128). Without the swap the floor drew black (owner report, 2026-12-06).
+add_test(NAME shared_map_files COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 12 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(shared_map_files PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 12: 33x33 grid .*texture land/map02/map02_a00.gim.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # Frozen Planet (map 03): its fog starts behind the camera (near -1000, far 2500), so
 # everything, the OKEs too, is part fogged, as on the PSP.
 add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 3 --frames 20
