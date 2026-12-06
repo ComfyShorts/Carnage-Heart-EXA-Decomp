@@ -897,6 +897,15 @@ Maps whose block 0 byte 0x1F is 1 (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste
 Disposal Site, the Special Research Area and others) are painted by `FUN_08aa6ee0`
 after the clusters (`FUN_08aa5240`):
 
+**Shared folders.** Maps 12 and 13 (and the byte-0 maps 17 and 23) have their own
+`land/param/mapNN_a.mpp` but no `land/mapNN` folder. The game swaps the number before
+it builds a model or floor picture name (`FUN_08aab128` nature, `FUN_08aab1fc` build,
+`FUN_08aab330` pieces: 12 -> 02, 13 -> 09, 17 and 23 -> 16), and the floor pictures'
+pointer table (`0x08c7fc10`, 0xC0 bytes a map) points at the same folders. The port
+does the same (`terrain_files_map`). Map 12 is the training area that most story
+missions, the arena's default stage and many Test Program stages use; before the swap
+its floor had no pictures and drew black.
+
 - **Clusters** (`FUN_08921cd0`, or `FUN_08921f8c` when block 0 byte 0x1E keeps an
   edge map: edge cells lose their label). `FUN_0892422c` labels the n x n height grid:
   seeds on rings out from the middle ((cx + i qx, cy + (r - i) qy), the quadrant signs

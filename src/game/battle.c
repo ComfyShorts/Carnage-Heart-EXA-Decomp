@@ -158,6 +158,7 @@ static void scene_load(void)
         }
         /* CStageModel (FUN_08aaa3ac, FUN_08aab128 / FUN_08aab1fc): the scenery models
          * and their boxes; a missing build model is skipped, as the game's list does. */
+        int fm = terrain_files_map(map); /* 12 -> 02 and so on (FUN_08aab128) */
         for (int k = 0; k < TERRAIN_MODELS; k++) {
             gmo_free(g_scene.nature[k]);
             g_scene.nature[k] = NULL;
@@ -165,10 +166,10 @@ static void scene_load(void)
             char path[64];
             const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
             int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
-            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", map, map, kind, m);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", fm, fm, kind, m);
             if (fileio_file_size(path) > 0)
                 g_scene.nature[k] = gmo_load(path);
-            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", map, map, kind, m);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", fm, fm, kind, m);
             int32_t size = fileio_file_size(path);
             uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
             if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
