@@ -237,4 +237,10 @@ bool oke_weapon_lost(const Oke *o, int slot);
 int oke_weapon_ammo_max(const Oke *o, int slot);
 int oke_option_uses_max(int part);
 
+/* The box round all of the OKE's hit boxes this frame (CBattleOke +0xb164,
+ * FUN_0883f7e0: each BBOX2 box on its bone, the box round them all), in the field
+ * frame: x, height over the ground, y. Without a skeleton: a 12-unit column as tall
+ * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
+void oke_bounds(const Oke *o, float lo[3], float hi[3]);
+
 #endif

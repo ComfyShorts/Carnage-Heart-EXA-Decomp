@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: lock-on reticle, distance and part text match PPSSPP
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb` (commit pending, not merged)
+- **What changed:** when the watched OKE has locked on, the target now gets the game's
+  lock-on reticle: four red corner brackets round the target (flying in for 0.2 s on a
+  new lock), a leader line from the bottom-right corner in the team colour, the
+  distance (`260M`) over it and the aimed part (`BODY`, or `W1`-`W5` after Change Sight
+  Location) under it. The gun sight shows the shots the firing weapon still has to send
+  (the yellow `3` in the PPSSPP shots). Code: `draw_lock_on` / `lock_update` in
+  `src/game/battle.c`, `oke_bounds` in `src/game/battle_sim.c`. New ctest
+  `battle_lock_box`.
+- **Why:** the owner's PPSSPP comparison: the port showed only the badge over a locked
+  OKE.
+- **Real or guess or not tested:**
+  - Real (read from `CIndicatorMarker`'s draw `FUN_089056a0`, `FUN_089063f0`,
+    `FUN_08904f90`, `FUN_08904b20`): the bracket tables `0x08bf2d3e` / `0x08bf2d7e`,
+    colours, the 136 pixel fly-in over 0.2 s, the text strings and places, the 2D
+    distance, the 1.5 NDC limit. Tables, strings and colours are read from the EBOOT.
+  - Real: the target box is the box round all the body's hit boxes (`FUN_0883f7e0`).
+  - Guess: the number by the sight is the port's burst counter (the game adds two
+    counts of the weapon slot, `+0x48 + +0x4c`, read as the shots left).
+  - Checked in the cloud (CPU renderer, desert Test Program route, chase camera):
+    brackets, line, `262M` / `BODY` drawn like the PPSSPP shots.
+  - Not tested: Windows, the GPU renderer.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a Test
+  Program battle with a program that locks on (TG-LOCK). Red corner brackets should
+  close in round the enemy, then a red line with the distance in metres over it and
+  `BODY` under it; while a burst fires, a number by the yellow sight.
+  `ctest --test-dir build/pc-m32 -R battle_lock_box` (needs the disc).
+- **Docs updated:** `docs/battle.md` (HUD table: "Lock-on reticle").
+- **Known gaps:** the `bs_mark3` team-mate mark, the sight's second mark (`gundot` with
+  the sight), and every flying body stands partly under the ground in the port (an
+  older gap) so its box is low too.
+
 ## 2026-12-06: replays film with their camera frames; preview flag colours
 
 - **Date:** 2026-12-06

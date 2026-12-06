@@ -280,6 +280,13 @@ static void build_hints(const Oke *o);
 static void radar_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
+/* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
+static struct {
+    int watched, target; /* marker +0x18 and +0x28: what Update saw last */
+    float t, dur;        /* the fly-in's clock (+0x3c) and length (+0x38) */
+    bool on;             /* +0x40 */
+} g_lock = {-1, -1, 0, 0, false};
+
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 
@@ -352,6 +359,8 @@ static bool start_battle(void)
     chip_trail_attach();
     console_reset();
     g_weapon_clock = 0.0f;
+    g_lock.watched = g_lock.target = -1;
+    g_lock.on = false;
     battle_pause_reset(set->kind);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
@@ -2506,6 +2515,170 @@ static void draw_chip_area(const Oke *me, int window)
         fill_rect(sq[i].x, sq[i].y, size, size, sq[i].flag ? 0xFF8080FFu : 0xFFFFFFFFu);
 }
 
+/* ---- The lock-on reticle (CIndicatorMarker, FUN_089056a0 -> FUN_089063f0 and
+ * FUN_08904f90) ----
+ * For the watched OKE's lock target (+0x9f74), when its marker point and the point
+ * 1.5 under it are both on screen: four corner brackets round the screen box of the
+ * target's 3D box (CBattleOke +0xb164, eight corners projected, the 2D box round
+ * them). Each corner is two bars (sprites, colour 0x40e4a2ff, added to the screen:
+ * src alpha + dst) and two red lines (0xff514ee9) from the tables at 0x08bf2d3e
+ * (bars: x, y, w, h) and 0x08bf2d7e (lines: x, y, dx, dy), moved out by the fly-in
+ * value times the corner's sign (0x08bf2dbe / 0x08bf2dc6). A corner shows only while
+ * its point is within 1.5 of the screen in NDC.
+ * When the lock target changes (the same OKE watched), the fly-in runs from 136 to 0
+ * over 0.2 s (0x08bf2ab0), easing (FUN_08904b20 / the CTimeValue in the marker:
+ * (e^-4 + 1 - e^(-4 t / 0.2)) x (0 - 136) + 136). While it runs no text shows.
+ * After it: from the bottom-right corner a line strip in the team colour (indicator
+ * colour 0x12 for an even team, 0x11 for an odd one) goes 8 right and 9 down, then
+ * 34 right; over it "%dM", the 2D distance rounded (FUN_0881ee54), in font style 1,
+ * and under it style 2 "BODY", or "W%d" for the sight's part +0x9f80 (Change Sight
+ * Location), both white (colour 5), at x + 10. */
+#define LOCK_BARS 0x003EED3Eu  /* 0x08bf2d3e */
+#define LOCK_LINES 0x003EED7Eu /* 0x08bf2d7e */
+#define LOCK_DX 0x003EEDBEu    /* 0x08bf2dbe */
+#define LOCK_DY 0x003EEDC6u    /* 0x08bf2dc6 */
+#define LOCK_TIME 0x003EEAB0u  /* 0x08bf2ab0 */
+#define LOCK_FLY 136.0f
+
+/* CIndicatorMarker::Update (FUN_08904b20), each battle update. */
+static void lock_update(float dt)
+{
+    if (g_lock.on && g_lock.t < g_lock.dur)
+        g_lock.t += dt;
+    const Oke *me = &g_b.oke[g.watch];
+    if (me->hp <= 0) {
+        g_lock.target = -1;
+        g_lock.watched = -1;
+        return;
+    }
+    int target = me->locked ? me->target : -1;
+    if (g_lock.watched == g.watch && target != g_lock.target) {
+        float dur = ed_float(LOCK_TIME, 0.2f);
+        if (dur > 0.0f) {
+            g_lock.t = 0.0f;
+            g_lock.dur = dur;
+            g_lock.on = true;
+        }
+    }
+    g_lock.target = target;
+    g_lock.watched = g.watch;
+}
+
+/* Field point (x, height over the OKE's ground, y) -> NDC; false when it's not
+ * 2 in front of the eye (FUN_08905550). */
+static bool lock_ndc(float fx, float h, float fy, float ground, float *nx, float *ny)
+{
+    float p[3], sx, sy;
+    world_pos(fx, fy, p);
+    p[1] = ground + h;
+    const float *e = g_scene.cam_eye, *a = g_scene.cam_at;
+    float f[3] = {a[0] - e[0], a[1] - e[1], a[2] - e[2]};
+    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl < 1e-6f || ((p[0] - e[0]) * f[0] + (p[1] - e[1]) * f[1] + (p[2] - e[2]) * f[2]) / fl < 2.0f)
+        return false;
+    if (!project(p, &sx, &sy))
+        return false;
+    *nx = sx / 240.0f - 1.0f;
+    *ny = 1.0f - sy / 136.0f;
+    return true;
+}
+
+static void draw_lock_on(const Oke *me)
+{
+    if (me->hp <= 0 || !me->locked || me->target < 0 || me->target >= g_b.count)
+        return;
+    const Oke *t = &g_b.oke[me->target];
+    if (t->hp <= 0)
+        return;
+    /* the marker's point (its +1.5 under) must be on screen */
+    float anchor[3], sx, sy;
+    world_pos(t->x, t->y, anchor);
+    float ground = anchor[1];
+    anchor[1] += t->motion.h + g_scene.top[t->index];
+    if (!project(anchor, &sx, &sy) || fabsf(sx / 240.0f - 1.0f) > 1.5f || fabsf(1.0f - sy / 136.0f) > 1.5f)
+        return;
+    float fly = 0.0f;
+    if (g_lock.on && g_lock.t < g_lock.dur)
+        fly = ((expf(-4.0f) + 1.0f) - expf(-4.0f * g_lock.t / g_lock.dur)) * (0.0f - LOCK_FLY) + LOCK_FLY;
+
+    /* the screen box round the 3D box's eight corners */
+    float lo[3], hi[3];
+    oke_bounds(t, lo, hi);
+    float x0 = 0, x1 = 0, y0 = 0, y1 = 0;
+    for (int k = 0; k < 8; k++) {
+        float nx, ny;
+        if (!lock_ndc((k & 1) ? hi[0] : lo[0], (k & 2) ? hi[1] : lo[1], (k & 4) ? hi[2] : lo[2], ground, &nx, &ny))
+            return; /* the game projects them regardless; behind the eye the box means nothing */
+        if (k == 0 || nx < x0) x0 = nx;
+        if (k == 0 || nx > x1) x1 = nx;
+        if (k == 0 || ny < y0) y0 = ny;
+        if (k == 0 || ny > y1) y1 = ny;
+    }
+    const float corner[4][2] = {{x0, y1}, {x1, y1}, {x0, y0}, {x1, y0}}; /* TL, TR, BL, BR */
+    ColorVertex *bars = sceGuGetMemory(16 * (int)sizeof *bars);
+    FColorVertex *lines = sceGuGetMemory(16 * (int)sizeof *lines);
+    if (!bars || !lines)
+        return;
+    int nb = 0, nl = 0;
+    float lx = (x1 + 1.0f) * 0.5f * 480.0f, ly = (1.0f - y0) * 0.5f * 272.0f;
+    for (int c = 0; c < 4; c++) {
+        if (fabsf(corner[c][0]) > 1.5f || fabsf(corner[c][1]) > 1.5f)
+            continue;
+        float px = (corner[c][0] + 1.0f) * 0.5f * 480.0f, py = (1.0f - corner[c][1]) * 0.5f * 272.0f;
+        int ix = (int)(px + fly * (float)(int16_t)ed_short(LOCK_DX + 2u * (uint32_t)c, (c & 1) ? 1 : -1));
+        int iy = (int)(py + fly * (float)(int16_t)ed_short(LOCK_DY + 2u * (uint32_t)c, (c & 2) ? 1 : -1));
+        for (int k = 0; k < 2; k++) {
+            uint32_t b = LOCK_BARS + 16u * (uint32_t)c + 8u * (uint32_t)k;
+            uint32_t l = LOCK_LINES + 16u * (uint32_t)c + 8u * (uint32_t)k;
+            int bx = (int16_t)ed_short(b, 0), by = (int16_t)ed_short(b + 2, 0);
+            int bw = (int16_t)ed_short(b + 4, 0), bh = (int16_t)ed_short(b + 6, 0);
+            bars[nb++] = (ColorVertex){0x40E4A2FFu, (int16_t)(ix + bx), (int16_t)(iy + by), 0, 0};
+            bars[nb++] = (ColorVertex){0x40E4A2FFu, (int16_t)(ix + bx + bw), (int16_t)(iy + by + bh), 0, 0};
+            int ax = (int16_t)ed_short(l, 0), ay = (int16_t)ed_short(l + 2, 0);
+            int dx = (int16_t)ed_short(l + 4, 0), dy = (int16_t)ed_short(l + 6, 0);
+            lines[nl++] = (FColorVertex){0xFF514EE9u, (float)(ix + ax), (float)(iy + ay), 0.0f};
+            lines[nl++] = (FColorVertex){0xFF514EE9u, (float)(ix + ax + dx), (float)(iy + ay + dy), 0.0f};
+        }
+        if (c == 3) { /* the leader line starts at the bottom-right corner */
+            lx = px;
+            ly = py;
+        }
+    }
+    if (nb) {
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuEnable(GU_BLEND);
+        sceGuBlendFunc(0, 2, 10, 0, 0xFFFFFFFF); /* add: src x alpha + dst */
+        sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, nb, NULL, bars);
+        picture_set_blend(BLEND_ALPHA);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, nl, NULL, lines);
+    }
+    if (fly > 0.0f)
+        return;
+
+    /* FUN_08904f90: the distance and the part, and their leader line */
+    char text[16];
+    int dist = (int)(hypotf(me->x - t->x, me->y - t->y) + 0.5f);
+    snprintf(text, sizeof text, "%dM", dist);
+    int tx = (int)(lx + 8.0f + 2.0f), ty = (int)(ly - 1.0f);
+    hud_text_queue(text, tx, ty, 1, 0, 5);
+    if (me->sight_part < 0)
+        snprintf(text, sizeof text, "BODY");
+    else
+        snprintf(text, sizeof text, "W%d", me->sight_part + 1);
+    hud_text_queue(text, tx, ty + 11, 2, 0, 5);
+    uint32_t col = hud_color((t->side & 1) == 0 ? 0x12 : 0x11);
+    FColorVertex *v = sceGuGetMemory(3 * (int)sizeof *v);
+    if (v) {
+        float ey = ly - 1.0f + 8.0f + 2.0f;
+        v[0] = (FColorVertex){col, lx, ly, 0.0f};
+        v[1] = (FColorVertex){col, lx + 8.0f, ey, 0.0f};
+        v[2] = (FColorVertex){col, lx + 8.0f + 34.0f, ey, 0.0f};
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuDrawArray(GU_LINE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 3, NULL, v);
+    }
+}
+
 /* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
  * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
  * then each indicator whose window shows, the time last. */
@@ -2518,6 +2691,7 @@ static void draw_hud(void)
     int radar_mode;
     hud_windows(me, shown, &radar_mode);
     draw_markers(me);
+    draw_lock_on(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims; the gunsite mark while locked on, else the dot. The
      * height is a stand-in (the sight's pitch isn't simulated). */
@@ -2525,9 +2699,19 @@ static void draw_hud(void)
     world_pos(me->mark_x, me->mark_y, p);
     p[1] += 4.0f;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
-    if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
+    if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
+        /* FUN_089053e4: by the sight, the shots the firing weapon still has to send
+         * (FUN_0883fe6c: the first slot with shots queued, +0x48 + +0x4c), font style
+         * 1 in indicator colour 0x13, at x + 12. */
+        if (me->firing >= 0 && me->burst_left > 0 && me->ammo[me->firing] > 0) {
+            char n[12];
+            snprintf(n, sizeof n, "%d", me->burst_left);
+            hud_text_queue(n, (int)sx + 12, (int)sy, 1, 0, 0x13);
+        }
+    }
+    hud_text_flush(); /* the marker's own CIndicatorFont (FUN_08903708 at its draw's end) */
     bool console = shown[WND_CONSOLE] && !console_hidden(me);
     for (int w = 0; w < WND_COUNT; w++)
         if (shown[w] && w != WND_COUNTER && (w != WND_CONSOLE || console))
@@ -2707,6 +2891,7 @@ static void replay_play(float dt)
         g_weapon_clock += dt;
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
+        lock_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
         uint32_t h = replay_hash(&g_b);
@@ -2952,6 +3137,7 @@ int battle_mode_update(float dt)
                 g_weapon_clock += dt;
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
+                lock_update(dt);
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};

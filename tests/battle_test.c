@@ -522,6 +522,46 @@ static int muzzle_test(int verbose)
     return bad ? -1 : 1;
 }
 
+
+
+/* --lock-box: the box the lock-on reticle frames (CBattleOke +0xb164, FUN_0883f7e0:
+ * the box round all hit boxes on their bones). For the arena presets after a second
+ * of battle, each OKE's box must hold its own position, stand on the ground and be a
+ * sensible size. Flying bodies (33 on) stand partly under the ground in the port (a
+ * known flyer height gap, not checked here), so only 2 units of height are asked. */
+static int lock_box_test(int verbose)
+{
+    static Battle b;
+    int checked = 0, bad = 0;
+    for (int i = 1; i <= 50; i++) {
+        char a[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(a, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        for (int steps = 0; steps < 60; steps++)
+            battle_sim_step(&b, DT);
+        const Oke *o = &b.oke[0];
+        float lo[3], hi[3];
+        oke_bounds(o, lo, hi);
+        bool ok = o->motion.skel_ok && lo[0] <= o->x && o->x <= hi[0] && lo[2] <= o->y && o->y <= hi[2] &&
+                  lo[1] > -5.0f && lo[1] < 10.0f && hi[1] - lo[1] > 2.0f && hi[1] - lo[1] < 80.0f &&
+                  hi[0] - lo[0] < 100.0f && hi[2] - lo[2] < 100.0f;
+        if (verbose || !ok)
+            printf("%s %-28s box x %6.1f..%6.1f  h %5.1f..%5.1f  y %6.1f..%6.1f (at %.1f, %.1f)\n", ok ? "  " : "FAIL",
+                   a, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], o->x, o->y);
+        bad += !ok;
+        checked++;
+    }
+    if (checked < 5) {
+        printf("FAIL lock-box: only %d presets loaded\n", checked);
+        return -1;
+    }
+    printf("lock-box: %d bodies checked, %d bad\n", checked, bad);
+    return bad ? -1 : 1;
+}
+
 static int lunge_test(int verbose)
 {
     const OkeScripts *s = oke_scripts_get(31);
@@ -1108,6 +1148,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--lunge")) all = 12;
         else if (!strcmp(argv[i], "--replay")) all = 13;
         else if (!strcmp(argv[i], "--muzzle")) all = 14;
+        else if (!strcmp(argv[i], "--lock-box")) all = 15;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1145,7 +1186,7 @@ int main(int argc, char **argv)
         return 0;
     }
     int fought = 0, failures = 0, decided = 0;
-    if ((all >= 4 && all <= 12) || all == 14) {
+    if ((all >= 4 && all <= 12) || all == 14 || all == 15) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
@@ -1155,7 +1196,8 @@ int main(int argc, char **argv)
                 : all == 10 ? move_turn_test(verbose)
                 : all == 11 ? chip_attacks_test(verbose)
                 : all == 12 ? lunge_test(verbose)
-                           : muzzle_test(verbose);
+                : all == 14 ? muzzle_test(verbose)
+                           : lock_box_test(verbose);
         fought += r > 0;
         failures += r < 0;
     } else if (all == 13) {
