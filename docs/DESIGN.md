@@ -1296,6 +1296,18 @@ block their rectangles. The chip picker's chips and tabs, the parameter menu
 take point and click. Left for later: the number dials' arrows, dragging Specify Range
 and the direction / elevation dials, Ctrl + wheel zoom, the mini-map.
 
+**Step 3 merged (PR 77, with the owner's fixes: drag-out Select Area, Shift + wheel
+left / right, the dragged chip shown, the grid held still while pressed). Step 4, how
+it was built (2026-12-06):** the canvas is one target (1024 pixel targets would crowd
+the list) and the pixel comes from the pointer's place. `mouse_target_ex` marks a
+target that takes the right button, so a right press there erases instead of being
+cross; `mouse_held` says a button is still down after going down on the owner's item.
+Pencil strokes are drawn as lines from the last pixel, so fast moves leave no gaps. The
+shape tools take press-drag-release or two clicks; Select Area (still begun with
+triangle) is dragged out, and the lifted range dragged by any pixel, a click on it
+putting it down. The colour window (shared with Customization) takes pointing at rows
+and clicking / holding on its bars. Left: starting Select Area, flip / turn by mouse.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

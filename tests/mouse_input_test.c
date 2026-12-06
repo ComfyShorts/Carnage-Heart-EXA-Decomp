@@ -7,6 +7,8 @@
  *   - a click taken without its circle (mouse_take) presses nothing, a quick click
  *     is also a release in place, and a drag from one item to another is reported
  *     (the chip grid's moves);
+ *   - a right press on an item that takes the right button isn't cross, and
+ *     mouse_held reports the held button;
  *   - a right click is cross; each wheel notch is one up or down press, a sideways
  *     notch or Shift + wheel one left or right press;
  *   - with the settings menu open the game sees no mouse.
@@ -211,6 +213,26 @@ int main(void)
           from, to);
     frame();
     CHECK(!pad_held(PSP_CTRL_CIRCLE), "a drag presses nothing");
+
+    /* An item that takes the right button: a right press there isn't cross, and
+     * mouse_held follows the pointer while the button is down */
+    static int canvas;
+    frame();
+    mouse_target_ex(&canvas, 0, 200, 100, 50, 50, true);
+    frame();
+    mouse_target_ex(&canvas, 0, 200, 100, 50, 50, true);
+    button(440.0f, 240.0f, SDL_BUTTON_RIGHT, true); /* PSP (220, 120) */
+    psp_platform_pump();
+    pad_update(1);
+    mouse_target_ex(&canvas, 0, 200, 100, 50, 50, true);
+    CHECK(!pad_pressed(PSP_CTRL_CROSS), "a right press on an item that takes it is not cross");
+    CHECK(mouse_held(&canvas, true, &idx), "and the right button is held on it");
+    CHECK(!mouse_held(&canvas, false, &idx), "(the left one isn't)");
+    button(440.0f, 240.0f, SDL_BUTTON_RIGHT, false);
+    psp_platform_pump();
+    pad_update(1);
+    CHECK(!mouse_held(&canvas, true, &idx), "let go: not held");
+    frame();
 
     /* Right click = cross */
     button(20.0f, 20.0f, SDL_BUTTON_RIGHT, true);

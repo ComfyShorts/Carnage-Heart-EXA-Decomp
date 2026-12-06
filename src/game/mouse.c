@@ -13,6 +13,7 @@
 typedef struct Target {
     const void *owner; /* NULL: a blocker */
     int index, x, y, w, h;
+    bool takes_right;  /* a right press here is the item's, not cross */
 } Target;
 
 /* Drawn this frame (cur) and last frame (last): the input of a frame sees what the
@@ -41,11 +42,20 @@ static struct {
     int from, to;
     bool valid;
 } g_drop;
+static struct {
+    const void *owner; /* the item a right press landed on, when it takes the right button */
+    bool down;
+} g_rpress;
+
+void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, bool takes_right)
+{
+    if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, takes_right};
+}
 
 void mouse_target(const void *owner, int index, int x, int y, int w, int h)
 {
-    if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
-        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h};
+    mouse_target_ex(owner, index, x, y, w, h, false);
 }
 
 void mouse_block(int x, int y, int w, int h)
@@ -113,8 +123,15 @@ uint32_t mouse_frame(void)
             g_drop.valid = true;
         }
     }
-    if (m.right != g_prev.right)
-        press |= PSP_CTRL_CROSS;
+    if (m.right != g_prev.right) {
+        /* a right press on an item that takes it (the emblem's canvas) isn't cross */
+        g_rpress.down = true;
+        g_rpress.owner = m.inside && g_hit && g_hit->takes_right ? g_hit->owner : NULL;
+        if (!g_rpress.owner)
+            press |= PSP_CTRL_CROSS;
+    }
+    if (!m.right_held && m.right == g_prev.right)
+        g_rpress.down = false;
     g_wheel_pending += m.wheel - g_prev.wheel;
     g_wheel_pending = SDL_clamp(g_wheel_pending, -8, 8);
     if (g_wheel_pending > 0) {
@@ -190,6 +207,18 @@ bool mouse_release(const void *owner, int *from, int *to)
 bool mouse_under(const void *owner, int *index)
 {
     if (!g_hit || g_hit->owner != owner || !owner)
+        return false;
+    *index = g_hit->index;
+    return true;
+}
+
+bool mouse_held(const void *owner, bool right, int *index)
+{
+    if (!owner || !g_hit || g_hit->owner != owner)
+        return false;
+    const PspMouse *m = &g_prev; /* this frame's */
+    if (right ? !(g_rpress.down && g_rpress.owner == owner && m->right_held)
+              : !(g_press.down && g_press.owner == owner && m->left_held))
         return false;
     *index = g_hit->index;
     return true;

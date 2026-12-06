@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in the emblem editor
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 4 of the keyboard-and-mouse plan, not merged)
+- **What changed:** in the emblem editor the pointer over the canvas is the cursor;
+  the left button held draws (Pencil), the right held erases; Line / Rectangle / Oval
+  by drag or two clicks, Paint by click; the tool column (also switching tools while
+  drawing), palette swatches, Select Area dragged out, the lifted range dragged and
+  clicked down, the Move / Copy / Delete column, the samples strip and its arrows,
+  placement buttons; the colour window (emblem palette and Customization) takes
+  pointing at rows and click / hold on its bars. `mouse.c`: `mouse_target_ex`,
+  `mouse_held`. `chexa-pc --rdrag`.
+- **Why:** the owner asked for the mouse in emblem making (plan step 4).
+- **Real or guess or not tested:**
+  - Real (cloud runs, test save, card 1): a pencil stroke and a right-button erase
+    stroke drawn; a rectangle dragged out (preview while dragging) and drawn; Paint
+    clicked; a sample picked by pointing and clicking; Select Area dragged, Copy
+    clicked, the copy dragged and clicked down; R set to 50 by a click and G to 89 by a
+    drag in the palette window; placement 1 switched on by a click.
+  - Not tested: Windows; the user's own pictures strip; Customization's colour window
+    by mouse (same code); Undo after mouse strokes (uses the game's snapshot).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the PR.
+- **Docs updated:** `docs/mod-features/mouse-emblem-editor.md` (new), mod-features
+  README, `mouse-menus.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** Select Area still starts with triangle; flip / turn not on the mouse.
+
 ## 2026-12-06: chip grid mouse fixes from the owner's Windows test
 
 - **Date:** 2026-12-06
