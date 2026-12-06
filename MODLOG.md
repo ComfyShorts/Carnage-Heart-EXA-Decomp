@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: typing names on the PC keyboard
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-jblqoc` (not committed yet)
+- **Branch and commit:** `claude/project-thread-jblqoc`, `ca5816d` (not merged)
 - **What changed:** wherever the game asks for text (player name, Name OKE, notes and
   template names, macro and counter names, save names, team names, Matchmaking card
   names), the port's text keyboard now also takes text typed on the PC keyboard:
