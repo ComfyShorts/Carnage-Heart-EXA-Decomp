@@ -4,11 +4,22 @@
 #ifndef GAME_OKE_SOFT_H
 #define GAME_OKE_SOFT_H
 
+#include <stdbool.h>
+
+#include "menu_title.h"
+
 void soft_open(int card);
 /* 1 while open, 0 once it has written the program back into the card and closed. */
 int soft_update(float dt);
 void soft_draw(void);
+/* What is drawn after the title band (the chip list). */
+void soft_draw_over(void);
 const char *soft_help(void);
+/* The help line is an error (the game's red, FUN_088ffe94 colour 1). */
+bool soft_help_error(void);
+/* The titles Software Setup has pushed for where it is now (menu_title.h), oldest
+ * first; they go on top of OKE Configuration's. */
+int soft_titles(MenuTitle *out, int max);
 
 #include <stdbool.h>
 

@@ -41,6 +41,8 @@ void psp_import_report(void);
 /* File system (files.c): serve PSP device `device` (without the colon, e.g. "disc0")
  * from a host directory. disc0: is the disc root, the folder that holds PSP_GAME/. */
 bool psp_io_mount(const char *device, const char *host_dir, bool writable);
+/* The host path of "dev:/a/b" (false when the device isn't mounted). */
+bool psp_io_host_path(const char *psp, char *out, size_t cap);
 /* Mount disc0: from either the disc root or its PSP_GAME/USRDIR folder. */
 bool psp_io_mount_disc(const char *dir);
 
@@ -48,11 +50,18 @@ bool psp_io_mount_disc(const char *dir);
  * PSP/SAVEDATA, one directory per save. Default "saves". */
 void psp_savedata_set_root(const char *dir);
 const char *psp_savedata_root(void);
+/* The PC port's own: stop at once every sceSas voice that plays from [data, data +
+ * size), before that memory is freed (a key-off voice still reads its data while it
+ * fades, which on the PC runs on another thread). */
+void psp_sas_release_data(const void *data, size_t size);
 
 /* Audio (audio.c): --mute keeps the sound code running without a device. */
 void psp_audio_set_mute(bool mute);
 bool psp_audio_muted(void);
-void psp_audio_shutdown(void); /* psp_platform_shutdown: before SDL goes */
+void psp_audio_shutdown(void);
+/* The settings menu: volumes in percent (master, music, effects) and mute, live. */
+void psp_audio_set_levels(int master, int music, int effects, bool mute);
+void psp_audio_set_paused(bool paused); /* the menu's pause: the device stops */ /* psp_platform_shutdown: before SDL goes */
 /* --audio-driver: SDL's driver to use ("pulseaudio", "pipewire", "alsa", "dummy"...),
  * set before the device opens; NULL or "" lets SDL choose. */
 void psp_audio_set_driver(const char *name);
@@ -60,6 +69,11 @@ const char *psp_audio_driver(void); /* the driver in use, NULL before the device
 void psp_audio_open(void);          /* open (and log) the device now rather than on first use */
 /* Underruns since the last call (a playing channel's queue ran dry), for --perf. */
 int psp_audio_take_underruns(void);
+/* The replay movie's sound: while a capture runs, every channel's output (at its menu
+ * level) is kept; read takes `frames` stereo samples of the mix (silence where none). */
+bool psp_audio_capture_start(void);
+void psp_audio_capture_stop(void);
+void psp_audio_capture_read(int16_t *out, int frames);
 
 /* Kernel (kernel.c). */
 int psp_kernel_threads_alive(void);  /* PSP threads currently running */
@@ -86,6 +100,8 @@ void psp_ctrl_release_all(void);                          /* the window lost foc
 void psp_ctrl_pad_added(uint32_t id);                     /* SDL_EVENT_GAMEPAD_ADDED */
 void psp_ctrl_pad_removed(uint32_t id);                   /* SDL_EVENT_GAMEPAD_REMOVED */
 void psp_ctrl_pads_poll(void);                            /* once per pump */
+void psp_ctrl_set_blocked(bool blocked);                  /* the settings overlay is open */
+bool psp_ctrl_take_menu_combo(void);                      /* gamepad START + SELECT pressed */
 void psp_ctrl_pads_close(void);
 int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */
@@ -94,6 +110,8 @@ void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t 
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */
+void psp_controls_replace(const struct Controls *c); /* the settings menu: new bindings, live */
+bool psp_controls_save(void);              /* the bindings in use to controls.ini */
 void psp_controls_log(void);               /* the short list, logged at start-up */
 /* The game's help window text (ui_help_draw, game thread), and on the main thread the
  * keys for the buttons it names; true when that changed. */
@@ -109,6 +127,13 @@ bool psp_platform_init(const char *title, int scale);
 bool psp_platform_pump(void);   /* handle window events; false once the user quits */
 void psp_platform_present(void);
 void psp_platform_shutdown(void);
+void psp_platform_apply_display(void);
+/* --software: this run draws with the CPU (the software GE) even if settings.ini picks
+ * the GPU renderer; the setting itself is left as it is. Before psp_platform_init. */
+void psp_platform_force_software(bool on);
+void psp_platform_window_shot_at(uint32_t frame, const char *path); /* --window-shot */ /* g_settings' fullscreen, filter, fit, vsync */
+/* Starts the F1 settings overlay, with what this run uses (shown on its pages). */
+void psp_platform_overlay_start(const char *disc, const char *saves, const char *elf, int raster_threads);
 
 /* --perf (perf.c): per-frame timings, logged every 120 frames. PERF_BEGIN returns 0
  * when it is off, and psp_perf_end ignores a 0 start. */

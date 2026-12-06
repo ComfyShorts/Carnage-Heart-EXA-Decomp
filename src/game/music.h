@@ -30,6 +30,16 @@ void music_lists_build(void);
 void music_title(void);  /* FUN_0888c718: row 0x24, "THE DAWN" */
 void music_menu(void);   /* FUN_0888d2ac: the next track of the menu list */
 void music_battle(void); /* FUN_0888dfb0: the next track of the battle list */
+void music_design(void); /* FUN_0888d9d4: the next track of the OKE Configuration list */
+
+/* For Customize Music (CBgmCustomWnd). The lists: 0 Battle Mode's screens, 1 OKE
+ * Configuration (Software Setup), 2 battles. */
+void music_list_rebuild(int list);  /* FUN_0888cbd4 / FUN_0888cd8c / FUN_0888cf44 */
+int music_list_count(int list);     /* the tracks in it */
+int music_list_row(int list, int i); /* the BGM row of its i-th track */
+void music_change_play_mode(int list); /* Repeat -> Shuffle -> Random (FUN_0888c88c..) */
+int music_track_count(void);        /* the tracks the player can pick (FUN_08b351c0) */
+int music_track_row(int i);         /* the BGM row of the i-th (FUN_08b35234) */
 
 /* For tests: the title of row `row`, its file number (-1 none) and volume (0-100). */
 bool music_row(int row, const char **title, int *file, int *volume);

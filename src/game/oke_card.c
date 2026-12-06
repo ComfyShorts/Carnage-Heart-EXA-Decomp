@@ -22,8 +22,14 @@
 
 #include <stdio.h>
 
+#include <SDL3/SDL.h>
+
 #include "font.h"
 #include "gamedata.h"
+#include "numeric.h"
+#include "pad.h"
+#include "psp_shim.h"
+#include "sound.h"
 #include "oke_parts.h"
 #include "pgchip.h"
 #include "pgchip_edit.h"
@@ -43,7 +49,15 @@ static const char *const k_names[P_COUNT] = {
     "parts/bf/oc_hdbg1.gim", "parts/bf/oc_bso_0.gim", "parts/bf/bf_icon0.gim",
 };
 static Picture *g_parts[P_COUNT];
-static Picture *g_picture, *g_emblem; /* refilled from the card on every draw */
+/* A picture and an emblem per card, refilled from the card on every draw: the draws
+ * of one frame read the pixels when the list runs, so cards can't share one. */
+#define REC_SLOTS 6 /* oke_card_draw_record's slots, after the cards' */
+static Picture *g_picture[ALL_CARDS + 1 + REC_SLOTS], *g_emblem[ALL_CARDS + 1 + REC_SLOTS];
+
+static int pic_slot(int number)
+{
+    return number >= 0 && number < ALL_CARDS ? number : ALL_CARDS;
+}
 
 static Picture *part(int i)
 {
@@ -132,9 +146,22 @@ int oke_card_program_mark(int number)
     return card && card->header[0] ? program_mark(card) : 0;
 }
 
-int oke_card_draw(int number, int x, int y, bool selected)
+void oke_card_label(int number, char *out, size_t n)
 {
     const OkeDataBase *card = savedata_card(number);
+    if (n)
+        out[0] = 0;
+    if (!card || !card->header[0])
+        return;
+    savedata_card_name(number, out, n);
+    if (!out[0]) {
+        const char *body = oke_body_name(hw_get(card, HW_BODY));
+        snprintf(out, n, "%s", body ? body : "");
+    }
+}
+
+static int draw_card(const OkeDataBase *card, int slot, const char *label, int x, int y, bool selected)
+{
     int state = card ? (int)card->header[0] : 0, top = y;
     /* the weight band */
     Picture *wbg = part(!state ? P_WBG1 : selected ? P_WBG4 : P_WBG0 + oke_weight_state(card));
@@ -144,12 +171,7 @@ int oke_card_draw(int number, int x, int y, bool selected)
     /* the name band */
     Picture *st = part(state >= 2 && state <= 3 ? P_STBG1 : P_STBG0);
     blit(st, x, y);
-    char name[32] = "";
-    if (state) { /* FUN_089eebc0: the card's name, or its body's when it has none */
-        savedata_card_name(number, name, sizeof name);
-        if (!name[0])
-            snprintf(name, sizeof name, "%s", oke_body_name(hw_get(card, HW_BODY)) ? oke_body_name(hw_get(card, HW_BODY)) : "");
-    }
+    const char *name = state && label ? label : "";
     /* the text at +0x3C (FUN_089e5dcc: font 0, 6, 12 x 12, spacing 4) */
     TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0); /* colour 0 */
     ui_text(name, &ts, x + 7, y + (height(st) - 12) / 2, 1.0f);
@@ -171,9 +193,9 @@ int oke_card_draw(int number, int x, int y, bool selected)
     if (state) {
         ui_fill(x + 4, y + 2, 0x30, 0x30, 0x7F000000);
         ui_fill(x + 0x7A, y + 0x13, 0x20, 0x20, 0x7F000000);
-        blit(card_picture(&g_picture, "card picture", 5, 48, card->hardware + HW_PICTURE,
+        blit(card_picture(&g_picture[slot], "card picture", 5, 48, card->hardware + HW_PICTURE,
                           card->hardware + HW_PICTURE_PALETTE), x + 4, y + 2);
-        blit(card_picture(&g_emblem, "card emblem", 4, 32, card->hardware + HW_EMBLEM,
+        blit(card_picture(&g_emblem[slot], "card emblem", 4, 32, card->hardware + HW_EMBLEM,
                           card->hardware + HW_EMBLEM_PALETTE), x + 0x7A, y + 0x13);
         blit(part(P_BSO), x + 0x35, y + 5);
         int body = hw_get(card, HW_BODY), ix = 0x3F;
@@ -197,4 +219,129 @@ int oke_card_draw(int number, int x, int y, bool selected)
     }
     y += height(hd);
     return y - top;
+}
+
+int oke_card_draw(int number, int x, int y, bool selected)
+{
+    char name[32] = "";
+    oke_card_label(number, name, sizeof name);
+    return draw_card(savedata_card(number), pic_slot(number), name, x, y, selected);
+}
+
+int oke_card_draw_record(const OkeDataBase *rec, int slot, const char *label, int x, int y, bool selected)
+{
+    if (slot < 0 || slot >= REC_SLOTS)
+        slot = REC_SLOTS - 1;
+    return draw_card(rec, ALL_CARDS + 1 + slot, label, x, y, selected);
+}
+
+void oke_card_draw_picture(int number, int x, int y, int w, int h, uint32_t color)
+{
+    const OkeDataBase *card = savedata_card(number);
+    if (!card || !card->header[0])
+        return;
+    Picture *p = card_picture(&g_picture[pic_slot(number)], "card picture", 5, 48, card->hardware + HW_PICTURE,
+                              card->hardware + HW_PICTURE_PALETTE);
+    if (p)
+        picture_draw_ex(p, x, y, 0, w, h, 0, 0, 0x30, 0x30, BLEND_ALPHA, color, 0, 0, 0, 0);
+}
+
+int oke_card_draw_numbered(int number, int x, int y, bool selected)
+{
+    int h = oke_card_draw(number, x, y, selected);
+    NumericStyle ns = numeric_style(2, 0); /* FUN_089e67a4: 2 digits, leading zeros */
+    ns.zeros = true;
+    ns.selected = true; /* drawn with the white pictures (FUN_088c4814 with 1) */
+    /* the simulation OKEs follow the 32 cards in the Test Program's list: 33, 34 (the
+     * owner's PPSSPP shot of Select OKE to Test shows Target Drone as 33) */
+    int shown = number >= SIM_CARD_FIRST ? SAVE_CARDS + number - SIM_CARD_FIRST + 1 : number + 1;
+    numeric_draw(&ns, (float)shown, 0, 0, x + 3, y + 3, 1.0f);
+    return h;
+}
+
+/* ---- COkeCardSelectMngr's grid ---- */
+
+#define GRID_X 0x91
+#define GRID_Y 0x30
+#define GRID_DX 0xA0
+#define GRID_DY 0x58
+#define GRID_ROWS 2
+#define PART_LC_CUR 0xB6
+#define PART_SCROLL 0x42
+
+static int grid_rows(const OkeCardGrid *g)
+{
+    return (g->count + 1) / 2;
+}
+
+static void grid_show(OkeCardGrid *g)
+{
+    int row = g->cursor / 2, last = grid_rows(g) - GRID_ROWS;
+    if (row < g->top)
+        g->top = row;
+    if (row >= g->top + GRID_ROWS)
+        g->top = row - GRID_ROWS + 1;
+    if (g->top > last)
+        g->top = last;
+    if (g->top < 0)
+        g->top = 0;
+}
+
+void oke_card_grid_set(OkeCardGrid *g, int card)
+{
+    g->cursor = card < 0 ? 0 : card >= g->count ? g->count - 1 : card;
+    grid_show(g);
+}
+
+bool oke_card_grid_move(OkeCardGrid *g)
+{
+    int old = g->cursor, col = g->cursor % 2, row = g->cursor / 2, rows = grid_rows(g);
+    if (pad_repeat(PSP_CTRL_UP)) {
+        if (row > 0)
+            row--;
+        else if (pad_trigger(PSP_CTRL_UP))
+            row = rows - 1;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        if (row < rows - 1)
+            row++;
+        else if (pad_trigger(PSP_CTRL_DOWN))
+            row = 0;
+    } else if (pad_repeat(PSP_CTRL_LEFT)) {
+        if (col > 0)
+            col--;
+        else if (pad_trigger(PSP_CTRL_LEFT))
+            col = 1;
+    } else if (pad_repeat(PSP_CTRL_RIGHT)) {
+        if (col < 1)
+            col++;
+        else if (pad_trigger(PSP_CTRL_RIGHT))
+            col = 0;
+    }
+    int c = row * 2 + col;
+    if (c >= g->count)
+        c = g->count - 1;
+    g->cursor = c;
+    grid_show(g);
+    if (c != old)
+        sound_se(SE_CURSOR, 1.0f);
+    return c != old;
+}
+
+void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell))
+{
+    /* the rows in view and the one below them (the game's carousel bends the others
+     * away; see docs/screens.md) */
+    for (int r = 0; r <= GRID_ROWS; r++)
+        for (int col = 0; col < 2; col++) {
+            int i = (g->top + r) * 2 + col;
+            if (i >= g->count)
+                continue;
+            oke_card_draw_numbered(number_of ? number_of(i) : i, GRID_X + col * GRID_DX, GRID_Y + r * GRID_DY, false);
+        }
+    int row = g->cursor / 2 - g->top, col = g->cursor % 2;
+    ui_frame(ui_part(PART_LC_CUR), GRID_X + col * GRID_DX, GRID_Y + row * GRID_DY, 0x9E, 0x57, 6,
+             ui_pulse(SDL_GetTicks() / 1000.0f));
+    Picture *bar = ui_part(PART_SCROLL);
+    int bw = bar ? picture_width(bar) : 0x10;
+    ui_scroll_bar(0x1E0 - bw, 2, 0xE0, grid_rows(g), GRID_ROWS, g->top);
 }

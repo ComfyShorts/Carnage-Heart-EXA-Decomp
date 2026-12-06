@@ -91,13 +91,84 @@ near-plane clipping), points, lines, triangles, strips, fans, sprites, flat and
 Gouraud shading, perspective-correct texturing, 565/5551/4444/8888 and CLUT4/8/16/32
 textures, swizzling, nearest/bilinear filtering, repeat/clamp, texture functions,
 alpha/stencil/depth tests, stencil ops, blending, pixel masks, clear mode, block
-transfers, signal/finish callbacks.
+transfers, signal/finish callbacks, and fog: per transformed vertex,
+(view z + FOG1) x FOG2 clamped to 0..1 (1 is clear, as `sceGuFog` writes FOG1 = far
+and FOG2 = 1 / (far - near)), interpolated across the primitive and mixed with the fog
+colour after texturing (the battle's stage fog uses it).
 
-Not yet (each logs once when met): lighting, fog, skinning and morphing, Bezier and
-spline patches, DXT textures, mipmaps beyond level 0, color test, logic ops,
+Mipmaps: TMODE's level count and each level's TBP / TBW / TSIZE are read; the
+minifying filter's mipmap modes (4-7: nearest or linear within a level, nearest level
+or linear between two) and TLEVEL's mode and bias are applied. The level of detail is
+log2 of the largest texel step per pixel plus the bias, worked out per pixel of a
+triangle (the quotient rule on the perspective-correct u and v) and per sprite. The
+hardware's exact rounding isn't known. `picture_bind` binds every level a GIM file has,
+as the game's texture set-up does (`FUN_08b581c4`). Before 2026-12-05 only level 0 was
+used, which made shrunken textures (Mass Driver's walls and floor) speckled. A picture
+made from pixels at run time (`picture_from_pixels`: the OKE card pictures and emblems)
+has one level, its own data; until the fix below it had no level list, so the bind gave
+the GE no level 0 and the cards showed noise (test in `chexa-gu-test`).
+
+Lighting (2026-12-05, for the OKE viewer's polish): per vertex, as the PSP does it. The
+colour is the emissive (0x54) plus the global ambient (0x5C/0x5D) times the material
+ambient, plus for each enabled light (0x18-0x1B; type and kind 0x5F + n, position
+0x63 + 3n, colours 0x8F + 3n, attenuation 0x7B + 3n, spot 0x87 / 0x8B + n) its
+ambient, its diffuse (N.L, or (N.L)^power for the powered kind) and, for the
+diffuse-and-specular kind, its specular ((N.H)^power, H = L + (0, 0, 1), only where
+N.L >= 0). It works in world space with the world-transformed normal, as PPSSPP does.
+The colour material bits (0x53) take the vertex colour (or the material ambient when
+the vertex has none). With LMODE 1 the specular is a second colour, interpolated and
+added after texturing, before fog; with 0 it joins the primary colour. The design
+viewer turns lighting on (`oke_view.c`) with the game's white ambient and one light
+from the camera. Battle turns it on for the OKEs (`battle.c`, `oke_lights_on`) with the
+stage's own ambient and lights from the map's parameter file (see `docs/battle.md`,
+"Lights"). The rest (sky, distant models, scenery, shots, effects) is still drawn
+unlit: not traced whether the game lights them. Check: `chexa-gu-test` (lit squares
+facing and facing away from a light).
+
+Not yet (each logs once when met): skinning and morphing, Bezier and
+spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
 dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.
+
+### libgum's matrix stack and OKE models
+
+`CRender` gives libgum 4 projection, 4 view and 8 model matrices (`render.c`, as the
+game's object holds them). libgum does nothing when a push finds its stack full, and the
+pop after it then drops a matrix that was still needed. The game draws OKE models with
+its own node tree, but the port's `okemodel.c` draws them with libgum, and it used to
+push once per bone level: a deep chain (Moonlight: body > turret > arm > forearm > hand
+> gun) ran past the 8 matrices, so every bone drawn after it lost its parent's place.
+Moonlight's right arm, its Weapon 1 gun and its Weapon 3 launcher sat 0.64 too low
+(the launcher inside the dome); Norlander, Blockhead and Nidhogg's tail were broken the
+same way. Since 2026-12-05 each part is drawn under one push that walks its whole chain
+from the root (`draw_bone`), so a model never needs more than two model matrices of its
+own. `gum_push_misses()` (port-only) counts pushes that found the stack full;
+`chexa-oke-view-test` draws every body with two outer pushes and expects none.
+`gmo.c`'s own bone drawing (GMO files with bones) still pushes per level (not checked
+for depth).
+
+## Pictures (`picture.c`)
+
+`picture_load` keeps every picture for the rest of the session: the screens keep their
+own pointers (static caches), so nothing is evicted. The cache has 2304 slots (the disc
+has 2177 `.gim` files). It used to have 256, and a long session (menus, then a battle)
+filled them: the battle clock's digits, the radar numbers and the battle menu's bars
+then failed to load every frame (`[picture] can't load ... (cache full)`). A failure
+is now logged once per name. Every picture held costs heap; the game itself frees a
+screen's pictures when it leaves (not ported), so a very long session could still run
+the 18 MiB default heap low (**not seen yet**). Test: `scene_files` loads all 275
+ground tiles at once.
+
+## Internal resolution (port option, off by default)
+
+With the settings menu's internal resolution above 1x, `ge.c` draws every primitive
+aimed at a displayed buffer twice: into VRAM exactly as the PSP would, and into a
+"shadow" N times larger with its own depth buffer. The window shows the shadow
+(`psp_display_snapshot_hi`, averaged down for supersampling). VRAM, and so everything
+the game reads back, is byte-identical to 1x (test `gu_render_scaled`). Rows the game
+writes itself (movies) show VRAM's pixels. Render-to-texture buffers stay 1x. See
+`docs/mod-features/internal-resolution.md` and DESIGN.md.
 
 ## Performance
 
@@ -160,3 +231,55 @@ identical: screenshots of ten scenes (title, Battle Mode menu, team screen, four
 frames, OKE Configuration, map, sky) match the unchanged rasterizer's pixel for pixel
 (`tools/png_diff.py A.png B.png`). The software renderer now has about 6 ms of headroom
 in a battle, so the GPU path through SDL3 wasn't needed.
+
+### Multi-OKE battles and the raster threads (2026-12-05)
+
+The headroom above didn't last: the owner saw heavy slowdown in battles with more than
+one OKE a side. Measured in the cloud (4-thread container, slower than the owner's PC;
+`--perf`, a 3-on-3 Test Program battle on the Desert, the test save's Simulation 1, 2
+and Drone against Blockhead, Simulation 1 and 2), the GE's rasterizer took nearly all
+of each frame, and it had grown with later features:
+
+| Build (cloud, same 3-OKE battle, mission 41) | Raster per frame |
+|---|---|
+| Before the fog and rocks (PR 25) | 23-25 ms |
+| After fog and rocks | 40-41 ms (more pixels: rocks) |
+| After mipmaps and the built-map floor (PR 27) | 51-58 ms (per-pixel mipmap level) |
+
+Logic, chips and building the list stayed under 1 ms. What changed (`src/platform/ge.c`):
+
+- **Hidden pixels skip the texture.** Without stencil operations, a pixel that fails
+  the depth test changes nothing whichever test drops it first, so triangles now test
+  depth before working out texture coordinates, the mipmap level and the texel.
+- **No `log2f` when magnifying.** Under one texel per pixel with no positive bias the
+  level is negative, and `sample()` only asks whether it is <= 0.
+- **Per-pixel helpers forced inline** (texel fetch, bilinear sample, 16-bit colour
+  codecs, the compare and blend factors), which GCC had kept as calls.
+- **Raster threads** (`--raster-threads N`, default the CPU's threads, at most 8;
+  `docs/mod-features/raster-threads.md`). `do_prim` no longer draws: it queues each
+  primitive (its decoded `Target`, once per PRIM command, and its screen-space
+  vertices). When the list stops (`run_list` returns), the queue is drawn in bands of
+  8 rows that the threads take in turn; each band draws every queued primitive in order
+  with its `Target`'s rows clipped to the band. Every pixel is drawn by one band, in
+  list order, with the same code, so the picture is identical to one thread. The queue
+  is drawn first before a block transfer, a SIGNAL or FINISH callback, a primitive whose
+  texture lies in VRAM a queued primitive draws into, or one that draws into VRAM a
+  queued one reads. A primitive that reads the buffer it draws into is drawn at once on
+  the game thread. Decoded CLUTs go into a pool so each queued primitive keeps its own.
+  The pixel count for `--perf` is summed per thread.
+
+| 3-on-3 Desert battle, cloud | Busy per frame | Frame rate |
+|---|---|---|
+| Before | 41-45 ms | 18-19 fps |
+| One thread, the first three changes | 33-41 ms | |
+| 2 threads | 19-26 ms | |
+| 4 threads | 11-15 ms | 59-60 fps |
+
+Checked: screenshots of the 3-on-3 battle (5 frames), missions 21 and 41 (6 frames
+each), the Battle Mode menus, team and map screens (16 frames) and a Story Mode battle
+(7 frames) are byte-identical to the unchanged renderer with 1, 2 and 4 threads (some
+menu frames differ between two runs of the *same* build because of their animation
+timing; those were left out). `chexa-gu-test --threads 4` (CTest `gu_render_threads`)
+runs the renderer checks on the queued path, including a buffer drawn into, read as a
+texture and drawn over in one list, which fails if the hazard check is removed.
+On Windows: compiles with MinGW, not run.

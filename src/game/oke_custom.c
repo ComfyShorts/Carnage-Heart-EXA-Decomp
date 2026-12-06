@@ -13,8 +13,11 @@
  * In every window circle keeps the value (sound 0xC) and cross puts back the one it
  * opened with (sound 0xB); then the sub-menu again (FUN_088ba1f4(.., 2, 1)).
  *
- * The game shows the OKE's model turning beside these windows, painted as edited;
- * the port shows the card window instead (docs/screens.md). */
+ * Beside them (mode 2's setup FUN_088ba534): the colour info window (+0x43B8, draw
+ * FUN_088a3310) at the right, the OKE's model turning, and CDesignMngr's key guide
+ * "#aRotate Camera" (+0x58, design string 0x88, at (1, 0xCE) on part 0xE0). The help
+ * line is the top menu item's (0x23 + 3) in every one of these modes: CDesignMngr's
+ * update (FUN_088bc9fc) sets 0x23 + the top menu's id each frame. */
 #include "oke_custom.h"
 
 #include <stdio.h>
@@ -23,9 +26,12 @@
 
 #include <SDL3/SDL.h>
 
+#include "fileio.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
+#include "numeric.h"
 #include "oke_parts.h"
 #include "pad.h"
 #include "picture.h"
@@ -57,7 +63,13 @@ static struct {
     int value, keep;          /* Design / Polish */
     ColorEdit color;
     bool closed;
+    Tween cursor_x; /* CColorDesignWnd's cursor (+0xFC) sliding to its digit, 1/12 s;
+                     * CColorLusterWnd's marker (+0xB8 .. +0xC8) to its level, 0.2 s */
+    float t;
 } g;
+
+#define PART_BF_CS_FRAME 0xAE /* CColorSampleCell's frame */
+#define PART_CM_BTN 0xE0      /* the key guide's buttons */
 
 static const char *dstr(int id)
 {
@@ -83,7 +95,7 @@ static const TextStyle *dark(void)
 static void build_menu(void)
 {
     int keep = g.menu.cursor;
-    ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 12, *dark());
+    ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 8, *dark());
     for (int i = 0; i < SUB_COUNT; i++)
         if (savedata_menu_limit(LIMIT_DESIGN + 9 + i))
             ui_menu_add(&g.menu, dstr(0x106 + i), i, 0x10A + i, PART_BF_MENB2, PART_BF_MENL2);
@@ -113,6 +125,8 @@ static void open_window(int item)
     case SUB_DESIGN: /* FUN_088ba754 */
         g.value = g.keep = hw_get(card, HW_PAINT);
         g.state = C_DESIGN;
+        g.cursor_x = (Tween){0};
+        tween_start(&g.cursor_x, (float)(0x24 + g.value * 0xE), (float)(0x24 + g.value * 0xE), 0.0f);
         break;
     case SUB_MAIN: /* FUN_088ba8b0 / FUN_088baa5c */
     case SUB_ACCENT:
@@ -122,6 +136,8 @@ static void open_window(int item)
     default: /* FUN_088bac08 */
         g.value = g.keep = hw_get(card, HW_POLISH);
         g.state = C_POLISH;
+        g.cursor_x = (Tween){0};
+        tween_start(&g.cursor_x, (float)(g.value * 16), (float)(g.value * 16), 0.0f);
         break;
     }
 }
@@ -172,11 +188,19 @@ static void back_to_menu(const char *what, int32_t v)
 
 static void update_value(int field, int max, int sound)
 {
-    if (step(&g.value, max))
+    if (step(&g.value, max)) {
         sound_se(sound, 1.0f);
+        if (g.state == C_DESIGN) /* FUN_088b3f40: the cursor slides over 1/12 s */
+            tween_start(&g.cursor_x, tween_value(&g.cursor_x), (float)(0x24 + g.value * 0xE), 1.0f / 12.0f);
+        else /* FUN_088a3a30: the marker slides from where it is to value x 16 over 0.2 s */
+            tween_start(&g.cursor_x, tween_value(&g.cursor_x), (float)(g.value * 16), 0.2f);
+    }
     int d = decide();
-    if (d == 0)
+    if (d == 0) {
         g.value = g.keep;
+        if (g.state == C_POLISH) /* cross: the kept level at once */
+            tween_start(&g.cursor_x, (float)(g.keep * 16), (float)(g.keep * 16), 0.0f);
+    }
     write_field(field, g.value);
     if (d >= 0)
         back_to_menu(dstr(0x106 + g.item), g.value);
@@ -200,7 +224,11 @@ static void update_color(void)
 int custom_update(float dt)
 {
     ui_menu_update(&g.menu, dt);
-    g.menu.active = g.state == C_MENU;
+    g.t += dt;
+    tween_step(&g.cursor_x, dt);
+    /* the menu keeps its selected button while a window is open (PPSSPP shot); only
+     * C_MENU reads its input */
+    g.menu.active = true;
     switch (g.state) {
     case C_MENU:
         ui_menu_input(&g.menu);
@@ -232,24 +260,152 @@ static void cursor_box(int x, int y, int w, int h)
     ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
 }
 
-/* CColorDesignWnd: "Paint Pattern" and the four numbered boxes 0xE apart from 0x24. */
+/* CColorDesignWnd and CColorLusterWnd's frame: bf_twnd2 with borders 0x12, 0x12, 8, 8
+ * (FUN_088a06dc / FUN_088a3730). */
+static void value_window(int x, int y, int w, int h)
+{
+    ui_frame4(ui_part(PART_BF_TWND2), x, y, w, h, 0x12, 0x12, 8, 8);
+}
+
+/* CColorDesignWnd (Create FUN_088a07a8: 0x78 x 0x2C; draw FUN_088a0b80): the opening
+ * value marked by a box in colour 10; "Paint Pattern" at (0xC, 4) in (0, 6, 12, 12)
+ * 0xFF3F3F3F; the cursor (+0xFC, a box in colour 8 breathing, FUN_088b4e84) at the
+ * value's digit, written into the stencil; the digits 1-4 (CDrawNumeric, one place,
+ * the dark pictures) 0xE apart from (0x24, 0x17); then the white digits wherever the
+ * cursor is, so the digit under it shows white. The stencil is a scissor here. */
 static void draw_design(int x, int y)
 {
-    ui_frame(ui_part(PART_BF_TWND2), x, y, 0x24 + 4 * 0xE + 0x10, 0x2C, 8, 1.0f);
-    ui_text(nz(gamedata_string(S_PAINT_PATTERN)), dark(), x + 0xC, y + 4, 1.0f);
-    for (int i = 0; i < 4; i++) {
-        char n[4];
-        snprintf(n, sizeof n, "%d", i + 1);
-        ui_text(n, dark(), x + 0x24 + i * 0xE + 2, y + 0x17, 1.0f);
+    value_window(x, y, 0x78, 0x2C);
+    ui_fill(x + 0x24 + g.keep * 0xE, y + 0x17, 10, 12, ui_game_color(10, 0xFF));
+    TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
+    ui_text(nz(gamedata_string(S_PAINT_PATTERN)), &ts, x + 0xC, y + 4, 1.0f);
+    int cx = x + (int)(tween_value(&g.cursor_x) + 0.5f), cy = y + 0x17;
+    uint32_t c8 = ui_game_color(8, 0xFF);
+    ui_fill(cx, cy, 10, 12, (uint32_t)(ui_pulse(g.t) * (float)(c8 >> 24)) << 24 | (c8 & 0xFFFFFF));
+    NumericStyle dark = numeric_style(1, 0), white = numeric_style(1, 0);
+    white.selected = true;
+    for (int i = 0; i < 4; i++)
+        numeric_draw(&dark, (float)(i + 1), 0, NUM_UNIT_NONE, x + 0x24 + i * 0xE, cy, 1.0f);
+    sceGuScissor(cx, cy, 10, 12);
+    sceGuEnable(GU_SCISSOR_TEST);
+    for (int i = g.value - 1; i <= g.value + 1; i++)
+        if (i >= 0 && i < 4)
+            numeric_draw(&white, (float)(i + 1), 0, NUM_UNIT_NONE, x + 0x24 + i * 0xE, cy, 1.0f);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+}
+
+/* ---- the colour info window (vtable 0x08c90360: Initialize FUN_088a2ff8, Create
+ * FUN_088a30dc, update FUN_088a31f8, draw FUN_088a3310) ----
+ * A CStripeWnd (parts 0xCF-0xD3) 0x7C x 0x78 at (0x1E0 - 0x7C, the title band + 0x39).
+ * In (0, 6, 12, 12) colour 8: "Paint Pattern n" (design string 0x110 + pattern) at
+ * (8, 8), "Polish Level n" (0x114 + polish) at (8, 0x16), "Main" (0x10E) at (8, 0x24),
+ * "Accent" (0x10F) at (8, 0x4B); a CColorSampleCell for each colour at (0x4C, 0x24)
+ * and (0x4C, 0x4B). */
+
+#define INFO_W 0x7C
+#define INFO_H 0x78
+
+/* CColorSampleCell (FUN_088a4784 .. FUN_088a4bf0): part 0xAE, then a 32 x 32 cell of
+ * its own copy of parts/bf/cs_cell.gim (rectangle by polish, 0x08c7a660) centred on
+ * it, the copy's palette rebuilt from the colour (TunePalette FUN_088a4528). */
+typedef struct Sample {
+    Picture *cell;
+    bool tried;
+} Sample;
+
+static Sample g_sample[2];
+
+#define T_SAMPLE_RECT 0x00476660u /* 0x08c7a660: {u, v, w, h} s32 per polish level */
+#define S_SAMPLE_FILE 0x003DBEC4u /* 0x08bdfec4, CColorSampleCell's picture's name */
+
+static void tune_palette(Picture *p, uint32_t color, int polish)
+{
+    int n = 0;
+    uint32_t *pal = picture_palette_entries(p, 0, &n);
+    if (!pal || n < 256)
+        return;
+    int c[3] = {(int)(color & 0xFF), (int)(color >> 8 & 0xFF), (int)(color >> 16 & 0xFF)};
+    int shine = polish * 0x1B / 4;
+    for (int i = 0; i < 256; i++) {
+        uint8_t b[3];
+        for (int k = 0; k < 3; k++) {
+            int v;
+            if (i < 0xBC) /* shade up to the colour */
+                v = c[k] * i * 2 / 0xBC + 0x1B;
+            else if (i < 0xE0) /* the colour */
+                v = c[k] * 2 + 0x1B;
+            else /* on towards the shine, more with more polish */
+                v = c[k] * 2 + (shine - c[k] * 2 + 200) * (i - 0xDF) / 32 + 0x1B;
+            b[k] = (uint8_t)v;
+        }
+        pal[i] = (pal[i] & 0xFF000000u) | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
     }
-    cursor_box(x + 0x24 + g.value * 0xE - 1, y + 0x17 - 1, 10 + 2, 12 + 2);
+}
+
+static void draw_sample(int which, uint32_t color, int polish, int x, int y)
+{
+    Sample *s = &g_sample[which];
+    if (!s->tried) {
+        s->tried = true;
+        const char *name = gamedata_string(S_SAMPLE_FILE);
+        int32_t size = name ? fileio_file_size(name) : -1;
+        uint8_t *bytes = size > 0 ? SDL_malloc((size_t)size) : NULL;
+        if (bytes && fileio_read_file(name, bytes, (uint32_t)size) == size)
+            s->cell = picture_from_memory(which ? "cs_cell (accent)" : "cs_cell (main)", bytes, size);
+        if (!s->cell)
+            SDL_Log("[oke] can't load the colour sample %s", name ? name : "?");
+        SDL_free(bytes);
+    }
+    Picture *frame = ui_part(PART_BF_CS_FRAME);
+    int fw = frame ? picture_width(frame) : 0x20, fh = frame ? picture_height(frame) : 0x20;
+    if (frame)
+        picture_draw(frame, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    if (!s->cell || polish < 0 || polish > 4)
+        return;
+    tune_palette(s->cell, color, polish);
+    uint32_t r = T_SAMPLE_RECT + 16u * (uint32_t)polish;
+    int u = (int)gamedata_word(r, 0), v = (int)gamedata_word(r + 4, 0);
+    int w = (int)gamedata_word(r + 8, 0), h = (int)gamedata_word(r + 12, 0);
+    picture_draw_rect(s->cell, x + (fw - 0x20) / 2, y + (fh - 0x20) / 2, 0, u, v, w, h, BLEND_ALPHA, 0xFFFFFFFF, 0,
+                      0);
+}
+
+static void draw_info(void)
+{
+    const OkeDataBase *card = savedata_card(g.card);
+    if (!card)
+        return;
+    Picture *band = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
+    const int x = 0x1E0 - INFO_W, y = (band ? picture_height(band) : 0x18) + 0x39;
+    ui_five_piece(0xCF, x, y, INFO_W, INFO_H);
+    int paint = hw_get(card, HW_PAINT), polish = hw_get(card, HW_POLISH);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
+    ui_text(nz(dstr(0x110 + paint)), &st, x + 8, y + 8, 1.0f);
+    ui_text(nz(dstr(0x114 + polish)), &st, x + 8, y + 0x16, 1.0f);
+    ui_text(nz(dstr(0x10E)), &st, x + 8, y + 0x24, 1.0f);
+    ui_text(nz(dstr(0x10F)), &st, x + 8, y + 0x4B, 1.0f);
+    draw_sample(0, (uint32_t)hw_get(card, HW_MAIN_COLOR), polish, x + 0x4C, y + 0x24);
+    draw_sample(1, (uint32_t)hw_get(card, HW_ACCENT_COLOR), polish, x + 0x4C, y + 0x4B);
+}
+
+/* CDesignMngr's key guide (+0x58, FUN_08919ec8 at (1, 0xCE) on part 0xE0, style
+ * (0, 6, 12, 12) white): design string 0x88 "#aRotate Camera". Mode 2 hides it while
+ * a lesson script runs there (FUN_088df690 menu 2, event 4); the port has none. */
+static void draw_guide(void)
+{
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(nz(dstr(0x88)), ui_part(PART_CM_BTN), &st, 1, 0xCE, 1.0f);
 }
 
 /* CColorLusterWnd (FUN_088a3d40): "Polish", the scale 0xA1 at (0x23, 0x19) between
- * two caps of 0x43, a marker 0xF x 9 at value * 16, the value + 1 at 0x91. */
+ * two caps of 0x43, the marker: a 0xF x 9 outline in the game's colour 2 (red) at the
+ * sliding x (FUN_08ae3fbc, eight line ends), then the unit 5 ("Lv", DrawUnit
+ * FUN_088c4610) at (0x82, 0x19) and the level + 1 in the number pictures (one digit,
+ * FUN_088c3e6c, the dark 0xDE ones, FUN_088c4814) at (0x91, 0x18). */
 static void draw_polish(int x, int y)
 {
-    ui_frame(ui_part(PART_BF_TWND2), x, y, 0xA8, 0x2C, 8, 1.0f);
+    value_window(x, y, 0xAA, 0x2C); /* Create FUN_088a3918: 0xAA x 0x2C */
     ui_text(nz(gamedata_string(S_POLISH)), dark(), x + 0xC, y + 4, 1.0f);
     Picture *scale = ui_part(PART_BF_LUSTER), *cap = ui_part(PART_OP_SVF_L);
     if (scale)
@@ -258,15 +414,17 @@ static void draw_polish(int x, int y)
         picture_draw_rect(cap, x + 0x18, y + 0x18, 0, 0x12, 0, 10, 0xD, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         picture_draw_rect(cap, x + 0x73, y + 0x18, 0, 0x9E, 0, 10, 0xD, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     }
-    ui_fill(x + 0x23 + g.value * 16, y + 0x19, 0xF, 9, 0xA0FFFFFF); /* the game adds it (FUN_08ae3fbc mode 2) */
-    char n[16];
-    snprintf(n, sizeof n, "%d", g.value + 1);
-    ui_text(n, dark(), x + 0x91, y + 0x18, 1.0f);
+    ui_line_box(x + 0x23 + (int)tween_value(&g.cursor_x), y + 0x19, 0xF, 9, ui_game_color(2, 0xFF));
+    numeric_draw_unit(5, false, x + 0x82, y + 0x19, 1.0f);
+    NumericStyle num = numeric_style(1, 0);
+    numeric_draw(&num, (float)(g.value + 1), 0, NUM_UNIT_NONE, x + 0x91, y + 0x18, 1.0f);
 }
 
 void custom_draw(void)
 {
+    draw_guide();
     ui_menu_draw(&g.menu);
+    draw_info();
     switch (g.state) {
     case C_DESIGN: draw_design(2, window_y(0x2A)); break;
     case C_COLOR: color_edit_draw(&g.color, 2, window_y(0x16)); break;
@@ -277,9 +435,7 @@ void custom_draw(void)
 
 const char *custom_help(void)
 {
-    if (g.state == C_MENU)
-        return g.menu.count ? dstr(g.menu.item[g.menu.cursor].help) : NULL;
-    return dstr(0x10A + g.item);
+    return dstr(0x23 + 3); /* the top menu's OKE Customization item (FUN_088bc9fc) */
 }
 
 /* ---- CColorEditWnd (FUN_088a1128 .. FUN_088a2aa8) ---- */

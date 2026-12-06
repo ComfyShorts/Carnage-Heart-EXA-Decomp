@@ -128,6 +128,14 @@ static int default_ammo(const OkeDataBase *card, int slot, int type)
     return cap;
 }
 
+int weapon_prompt_ammo(const OkeDataBase *card, int slot, int weapon)
+{
+    int type = weapon_type(weapon);
+    if (weapon_type(hw_get(card, HW_WEAPON + 4 * slot)) == type)
+        return hw_get(card, HW_AMMO + 4 * slot);
+    return default_ammo(card, slot, type);
+}
+
 /* ---- weights ---- */
 
 /* FUN_089ed6b0: the energy carried, the body's capacity (+0xC) x on-board %. */
@@ -237,6 +245,7 @@ int oke_weight_state(const OkeDataBase *card)
 #define T_MISSILE 0x003C78E8u        /* 0x34 bytes: +0 bullet, +4 * +8 non-zero fires it, +0x18 power, +0x1C impact heat */
 #define NO_BULLET 0x4D
 #define NO_MISSILE 10
+#define T_WEAPON_SHOTS 0x003D1A24u   /* 0x14 bytes a weapon (0x08bd5a24, FUN_08856148): +0 shots, +0xC launch heat */
 
 int body_type(int body) { return body_word(body, -4); }
 
@@ -300,6 +309,26 @@ static int weapon_hit(int w, int off, int none)
 }
 
 int weapon_power(int w) { return weapon_hit(w, 0, 7); }
+
+/* FUN_088561ac, read from the machine code: the weapon's own count (FUN_08856148); when
+ * that is 1, the count of the bullet's pieces (FUN_088104e0: the bullet's +4 at
+ * 0x08c69414, 0 for a plain bullet) and then, for a missile, its +4 x +8 (FUN_08815efc). */
+int weapon_shots(int w)
+{
+    if (w < 0 || w >= OKE_WEAPONS)
+        return 0;
+    int n = word(T_WEAPON_SHOTS + 0x14u * (uint32_t)w);
+    if (n != 1)
+        return n;
+    int b = weapon_word(w, 8), m = weapon_word(w, 0xC);
+    if (b != NO_BULLET)
+        n = word(T_BULLET_ALIAS + 0x1Cu * (uint32_t)b + 4);
+    if (m != NO_MISSILE) {
+        uint32_t r = T_MISSILE + 0x34u * (uint32_t)m;
+        n = word(r + 4) * word(r + 8);
+    }
+    return n;
+}
 int weapon_impact_heat(int w) { return weapon_hit(w, 4, 0xD); }
 int weapon_launch_heat(int w) { return weapon_word(w, 0x4BC); } /* 0x08bd5a30 + 0x14 w */
 
@@ -432,6 +461,68 @@ const char *part_help(int item, int id)
             return hard_string(0x8A + id);
         return NULL;
     }
+}
+
+/* ---- the list's colours and icons ---- */
+
+int part_weight_state(const OkeDataBase *card, bool used, int item, int id)
+{
+    if (!used && item == HWI_BODY) /* FUN_089eea18 false: no weighing */
+        return id == 0x19 || id == 0x1A || id == 0x1C || id == 0x1D || id == 0x23;
+    OkeDataBase preview = *card;
+    hw_equip(&preview, item, id);
+    return oke_weight_state(&preview);
+}
+
+uint32_t part_state_color(int state)
+{
+    switch (state) {
+    case 0: return 0xFF539C56;
+    case 1: return 0xFF3F3F3F; /* FUN_08b168e0(8): 3F 3F 3F */
+    case 2: return 0xFF0F84DF;
+    case 3: return 0xFF1717D4;
+    default: return 0;
+    }
+}
+
+/* FUN_088d8770: the weapon's icon number from its ability; the missiles (ability
+ * 0xB) and rockets (0xC) by category. 0 means none. */
+static int weapon_icon(int w)
+{
+    int ability = weapon_ability(w), cat = weapon_category(w);
+    if (ability == 0xB)
+        return cat == 11 ? 0x15 : cat == 12 ? 0x14 : cat == 13 ? 0x13 : 0;
+    if (ability == 0xC)
+        return cat == 14 ? 0x18 : cat == 15 ? 0x17 : cat == 16 ? 0x16 : 0;
+    return ability >= 1 && ability <= 0x12 ? ability : 0;
+}
+
+bool part_icon(int item, int id, int *u, int *v)
+{
+    int cell, row0;
+    if (item == HWI_ARMOR) {
+        if (id < 0 || id >= OKE_ARMORS)
+            return false;
+        cell = id, row0 = 0x30;
+    } else if (item == HWI_ADD_ARMOR) {
+        if (id <= 0 || id >= OKE_ADD_ARMORS)
+            return false;
+        cell = id - 1, row0 = 0x50;
+    } else if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) {
+        int n = id > 0 && id < OKE_WEAPONS ? weapon_icon(id) : 0;
+        if (n <= 0)
+            return false;
+        cell = n - 1, row0 = 0;
+    } else if (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS) {
+        if (id <= 0 || id >= OKE_OPTIONS)
+            return false;
+        cell = id - 1, row0 = 0x60;
+    } else {
+        return false;
+    }
+    *u = (cell & 7) * 16;
+    *v = (cell >> 3) * 16 + row0;
+    return true;
 }
 
 /* ---- changing parts ---- */

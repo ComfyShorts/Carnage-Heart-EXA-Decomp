@@ -17,6 +17,7 @@
 #include "psp_imports.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "sound.h"
 #include "save_files.h"
 #include "team_trade.h"
 
@@ -89,6 +90,23 @@ int main(int argc, char **argv)
     CHECK(!savedata_story_completed(), "defaults before the check");
     CHECK(savedata_run(savedata_check_update) == 0, "start-up check with data");
     CHECK(savedata_story_completed(), "the saved block came back (Story Mode flag set)");
+
+    /* Sound Levels' volumes: a new system block has music 1, effects 1, voice 0
+     * (FUN_0889c0c0); a set value reads back and goes into the categories. */
+    savedata_new_system();
+    CHECK(savedata_volume(0) == 1.0f && savedata_volume(1) == 1.0f && savedata_volume(2) == 0.0f,
+          "new system volumes 1 / 1 / 0");
+    savedata_apply_volumes();
+    CHECK(savedata_volume(2) == 1.0f && sound_category_volume(SOUND_CAT_VOICE) == 1.0f,
+          "untouched defaults: the voice starts at full (port)");
+    savedata_set_volume(0, 64.0f / 128.0f);
+    savedata_set_volume(1, 32.0f / 128.0f);
+    savedata_set_volume(2, 16.0f / 128.0f);
+    savedata_apply_volumes();
+    CHECK(savedata_volume(0) == 0.5f && sound_category_volume(SOUND_CAT_MUSIC) == 0.5f, "music volume 0.5 applied");
+    CHECK(sound_category_volume(SOUND_CAT_SE) == 0.25f && sound_category_volume(SOUND_CATS - 1) == 0.25f,
+          "effect volume 0.25 in every effect category");
+    CHECK(sound_category_volume(SOUND_CAT_VOICE) == 0.125f, "voice volume 0.125 applied");
 
     /* Battle Data: two cards, saved, cleared, listed, loaded. */
     savedata_new_game();
@@ -212,6 +230,16 @@ int main(int argc, char **argv)
     savedata_team_delete(2);
     CHECK(savedata_team_status(2) == 0, "a deleted team is unused");
 
+    /* Battle Arena medals: opponent n's result is the record word at REC_ARENA + 4 + 4n
+     * (FUN_088214a8), read by the opponent list and the info window. */
+    for (int i = 0; i < 3; i++)
+        savedata_record_add(REC_ARENA + 4 + 4 * 57);
+    savedata_record_add(REC_ARENA + 4 + 4 * 99);
+    CHECK(savedata_arena_result(57) == 3 && savedata_arena_result(99) == 1 && savedata_arena_result(0) == 0,
+          "arena medals read back (gold %d, bronze %d)", savedata_arena_result(57), savedata_arena_result(99));
+    CHECK(savedata_arena_result(-1) == 0 && savedata_arena_result(100) == 0, "out-of-range opponents read 0");
+    CHECK(savedata_arena_result_count(3) >= 1, "the gold count includes opponent 57");
+
     savedata_load_start(SAVE_BATTLE, "SHORT.CHE");
     CHECK(savedata_run(savedata_io_update) != 0, "loading SHORT.CHE fails");
     savedata_load_start(SAVE_BATTLE, "NONE.CHE");
@@ -303,6 +331,104 @@ int main(int argc, char **argv)
     CHECK(installed && savedata_team_status(2) == 2 &&
               savedata_team_member(2, 0) == 4 && savedata_team_member(2, 1) == 5 && team_trade_cards_used() == 6,
           "UNIT.CHE's team 3 installed as team 3 on cards 5 and 6");
+
+    /* The battle records (+0x481F0): AddBattle adds one, at most 99999; the Victory
+     * Points word follows them at +0x48394 (0x481F0 + 0x1A4). */
+    int runs = savedata_record_word(REC_TEST_RUNS);
+    savedata_record_add(REC_TEST_RUNS);
+    int money = savedata_money();
+    CHECK(savedata_record_word(REC_TEST_RUNS) == runs + 1 && savedata_money() == money,
+          "Test Programs Run %d -> %d, Victory Points untouched (%d)", runs, savedata_record_word(REC_TEST_RUNS), money);
+    savedata_record_add(REC_MISSIONS_DONE);
+    CHECK(savedata_money() == money, "the last record word (+0x1A0) is below the Victory Points");
+    CHECK(savedata_record_word(0x1A4) == 0 && savedata_record_word(2) == 0, "offsets outside the records read 0");
+
+    /* The Test Program's settings (CBattleParam +0x40C40, stage +0x41300) and the
+     * battle teams: a new game's, the setters' ranges, the repair of zeroed blocks. */
+    savedata_new_game();
+    CHECK(savedata_test_map_size() == 540 && savedata_test_time() == 120 && savedata_test_barricade() == 1 &&
+              savedata_test_stage() == 0x19,
+          "new game: 540 m, 120 s, barricade 1, stage 25 (%d, %d, %d, %d)", savedata_test_map_size(),
+          savedata_test_time(), savedata_test_barricade(), savedata_test_stage());
+    CHECK(savedata_team_member(BATTLE_TEAM(0), 0) == -1 && savedata_team_spot(BATTLE_TEAM(1), 2) == -1,
+          "new game: the battle teams have no members");
+    savedata_set_test_time(20);
+    savedata_set_test_time(310);
+    savedata_set_test_map_size(100);
+    savedata_set_test_barricade(3);
+    CHECK(savedata_test_time() == 120 && savedata_test_map_size() == 540 && savedata_test_barricade() == 1,
+          "out-of-range settings are refused");
+    savedata_set_test_time(90);
+    savedata_set_test_map_size(360);
+    savedata_set_test_barricade(0);
+    savedata_set_test_stage(4);
+    {
+        float f;
+        memcpy(&f, (uint8_t *)&g_save.db + 0x40C40 + 8, 4);
+        CHECK(savedata_test_time() == 90 && f == 90.0f && savedata_test_map_size() == 360 &&
+                  savedata_test_barricade() == 0 && savedata_test_stage() == 4,
+              "settings kept as the game keeps them (time %g at +8)", f);
+    }
+    savedata_team_set_member(BATTLE_TEAM(0), 0, SIM_CARD_FIRST, 4);
+    savedata_team_set_member(SAVE_TEAMS - 1, 0, SIM_CARD_FIRST, 4);
+    CHECK(savedata_team_member(BATTLE_TEAM(0), 0) == SIM_CARD_FIRST && savedata_team_spot(BATTLE_TEAM(0), 0) == 4,
+          "a battle team takes a simulation OKE");
+    CHECK(savedata_team_member(SAVE_TEAMS - 1, 0) == -1, "a team card doesn't");
+    memset((uint8_t *)&g_save.db + 0x40C40, 0, 0x34);
+    memset((uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE + 0x290, 0, 0x90);
+    CHECK(savedata_team_member(BATTLE_TEAM(1), 0) == 0, "zeroed entries read as card 1 before the repair");
+    savedata_test_repair();
+    CHECK(savedata_test_time() == 120 && savedata_test_map_size() == 540 &&
+              savedata_team_member(BATTLE_TEAM(1), 0) == -1 && savedata_team_member(BATTLE_TEAM(0), 0) == SIM_CARD_FIRST,
+          "the repair restores the new game's settings and empties zeroed members only");
+
+    /* Replay Data: the folder REPLAY<n> made empty, a file of any size saved, listed,
+     * read back and deleted (replay_files.c's sequences). */
+    savedata_set_replay_folder(3);
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(!savedata_list_found(), "no REPLAY3 folder yet");
+    savedata_replay_folder_start();
+    int32_t made = savedata_run(savedata_io_update);
+    snprintf(path, sizeof path, "%s/%sREPLAY3/PARAM.SFO", root, SAVE_GAME_NAME);
+    CHECK(made == 0 && size_of(path) > 0, "REPLAY3 made with its PARAM.SFO");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    const SaveListEntry *rl;
+    CHECK(savedata_list_found() && savedata_list(&rl) == 0, "REPLAY3 found, empty");
+    static uint8_t rbytes[5000];
+    for (size_t i = 0; i < sizeof rbytes; i++)
+        rbytes[i] = (uint8_t)(i * 7);
+    savedata_replay_file_set(rbytes, sizeof rbytes);
+    savedata_save_start(SAVE_REPLAY, "REPL1.CHE");
+    CHECK(savedata_run(savedata_io_update) == 0, "REPL1.CHE saved");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(savedata_list(&rl) == 1 && !strcmp(rl[0].file, "REPL1.CHE") && !rl[0].broken, "REPL1.CHE listed");
+    savedata_replay_file_set(rbytes, 10); /* to see the load replace it */
+    savedata_load_start(SAVE_REPLAY, "REPL1.CHE");
+    size_t rsize = 0;
+    int32_t rread = savedata_run(savedata_io_update);
+    const uint8_t *rdata = savedata_replay_file(&rsize);
+    CHECK(rread == 0 && rsize == sizeof rbytes && !memcmp(rdata, rbytes, sizeof rbytes), "REPL1.CHE read back (%zu)",
+          rsize);
+    savedata_erase_start(SAVE_REPLAY, "REPL1.CHE");
+    CHECK(savedata_run(savedata_io_update) == 0, "REPL1.CHE deleted");
+    savedata_list_start(SAVE_REPLAY);
+    savedata_run(savedata_list_update);
+    CHECK(savedata_list_found() && savedata_list(&rl) == 0, "the folder stays, empty");
+    /* Select Replay Folder: REPLAY7 made without changing the folder number, then both
+     * folders listed (replay_folders.c). */
+    savedata_replay_folder_make_start(7);
+    CHECK(savedata_run(savedata_io_update) == 0 && savedata_replay_folder() == 3, "REPLAY7 made, folder still 3");
+    savedata_replay_folders_start();
+    CHECK(savedata_run(savedata_list_update) == 0, "folders listed");
+    const ReplayFolder *rf;
+    int nf = savedata_replay_folders(&rf), seen = 0;
+    for (int i = 0; i < nf; i++)
+        seen |= 1 << rf[i].number;
+    CHECK(nf == 2 && seen == (1 << 3 | 1 << 7), "REPLAY3 and REPLAY7 listed");
+    savedata_set_replay_folder(0);
 
     printf(failures ? "%d failure(s)\n" : "all passed\n", failures);
     return failures ? 1 : 0;

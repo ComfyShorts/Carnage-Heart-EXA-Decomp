@@ -60,7 +60,9 @@ arguments, in `src/platform/`, built on SDL3 and the host OS:
   library and the GE graphics chip. The port has its own `libgu` (`gu.c`) that builds
   the same display lists, a software renderer that executes them (`ge.c`), and a
   display that hands the finished 480x272 frame to SDL (`display.c`,
-  `sdl_platform.c`). See [graphics.md](graphics.md).
+  `sdl_platform.c`). The renderer queues a list's shapes and draws them when the list
+  stops, split into bands of rows over several CPU threads (same picture as one
+  thread; `--raster-threads`). See [graphics.md](graphics.md), "Performance".
 - **Input** (`input.c`, `controls.c`): keyboard and gamepads stand in for the PSP's
   buttons. See [controls.md](controls.md).
 - **Sound and video** (`audio.c`, `sas.c`, `atrac.c`, `video.c`): the PSP's audio
@@ -119,6 +121,12 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
   the HUD and the camera.
 - Manual control: the lesson OKE reads the pad through its Button Input chips; see
   "Manual" in [battle.md](battle.md).
+- Replays (`replay.c`): every battle is recorded as its setup, the seed and each
+  step's length and pad; Start Replay runs `battle_sim.c` again from that record (the
+  game also re-runs the battle instead of storing pictures). `replay_files.c` saves
+  and loads records as `REPL<n>.CHE` in the Replay Data folders (the port's own file
+  contents in the game's folders). See "Replays" in
+  [battle.md](battle.md).
 
 **(not verified)** The header comment of `battle_sim.h` still describes firing and
 damage as stand-ins; later commits ported them, so that comment may be out of date.
@@ -144,6 +152,384 @@ the C runtime start-up, `main`, `CApplication::Init`, then a frame loop drawing 
 current screen through CRender (`render.c`). The first screen is the entrance
 (`entrance.c`: logo, opening movie, title, menus). See [startup.md](startup.md) and
 [screens.md](screens.md).
+
+## The portable install (data folder)
+
+Everything the port writes lives in `data/` next to the executable
+(`src/platform/portable.c`, `docs/mod-features/portable-install.md`): `settings.ini`,
+`controls.ini` and the saves. Paths in `settings.ini` are read relative to the
+executable's folder (on Windows `\x` means the executable's drive), and the folder
+picker stores them that way, so the folder still works from a USB drive with another
+letter. Game files are looked for in `disc/` next to the executable before run.bat's
+`C:\psp\chexa`. On Windows, the first start that makes `data\` copies the old
+`%APPDATA%\chexa-pc` files into it (never over a file, the old folder left alone).
+If `data/` can't be made, that run falls back to the old per-user folder.
+
+## The port's settings menu (F1 overlay)
+
+The port has its own PC settings menu, separate from the game's screens
+(`docs/mod-features/settings-overlay.md`). How it fits in:
+
+- **Settings** live in one C struct, `g_settings` (`src/platform/settings.c`), loaded
+  from `settings.ini` before the command line is read. The command line wins for that
+  run and is never written back. Defaults keep the game as on the PSP.
+- **The menu** is `src/overlay/overlay.cpp`, the only C++ in the project, drawn with
+  Dear ImGui's SDL3 and SDL_Renderer backends. The rest of the port calls it through a
+  small C interface (`overlay.h`). Without Dear ImGui, `overlay_none.c` stands in.
+- **Events** go to the menu first (`psp_platform_pump`). F1 toggles it, F11 is
+  fullscreen. On a gamepad START + SELECT toggles it: `psp_ctrl_pads_poll` runs the
+  merged pad buttons through `controls_menu_combo` (`controls.c`), which holds a lone
+  START or SELECT back for 100 ms so the game never sees the combo's press. While it is open it takes every input event and the pads read as
+  untouched (`psp_ctrl_set_blocked`), so the game sees no buttons.
+- **Pause** (on by default, `[menu] pause`): `psp_display_set_paused` stops the game
+  thread at its next `sceDisplayWaitVblankStartCB` and leaves the paused time out of
+  the display clock (so the game's frame count doesn't jump), and `psp_audio_set_paused`
+  pauses the audio device. The game is never stopped in the middle of a frame.
+- **Rebinding** edits a copy of the controls (`Controls`), which `psp_controls_replace`
+  makes live at once; `psp_controls_save` writes `controls.ini` when the menu closes.
+  While a "press a key" window is open, the next key, pad button or stick push is the
+  new binding, and nothing else sees it.
+- **Audio levels:** master and mute are the SDL device gain; music (PSP audio channels
+  0-7) and effects (the sound mixer's source) are scaled in `channel_output`.
+- **Picture options in the renderer:** `psp_ge_set_enhancements` sets atomics the
+  rasterizer reads as each primitive starts: a forced texture filter, trilinear (mip
+  mode 2 and bilinear wherever a texture has levels) and the PSP's dither (the DTE
+  4 x 4 matrix from DITH1-4 added to the colour before a 16-bit write).
+- **Drawing:** the menu is drawn last, on the main thread, over the scaled game picture,
+  just before `SDL_RenderPresent`. The PSP-sized logical presentation is lifted while it
+  draws, so it uses the window's own pixels.
+- **What is live and what waits:** fullscreen, filter, fit, vsync, the FPS counter,
+  aspect, the texture options, audio levels, pause and the menu's own look apply at once (`psp_platform_apply_display`). The renderer,
+  raster threads, window size, folders and the port's features are read at start-up,
+  so they apply at the next start.
+- **Not offered:** an FPS cap below 60. The game's clock is the PSP frame: the
+  display's frame interval sets the game's `dt`, and battles step once a frame with that
+  `dt`, so fewer frames would change how a battle plays out. HUD scaling: the HUD is
+  drawn into the same 480 x 272 picture as everything else.
+
+## The high-resolution renderer (branch `claude/project-thread-7ouiyv`, steps 1, 2 and 4 done)
+
+The owner asked for internal resolution, anti-aliasing and anisotropic filtering, and
+said go on 2026-12-05. All need the software GE (`ge.c`) to sample or draw more than
+the PSP does. Everything is off by default.
+
+**Step 1, anisotropic filtering (done):** in `draw_triangle`, when a mipmapped
+texture's footprint on a pixel is long one way and short the other (ground seen at a
+low angle), up to 16 samples are taken along the long axis, each at the level the
+short axis asks for, and averaged (`psp_ge_set_anisotropy`). Sprites are not affected.
+
+**Step 2, internal resolution (done, by drawing twice):** the plan said "draw only into
+the shadow and average it down into VRAM when the game reads it". What was built is
+simpler and safer: every primitive drawn into a buffer the game *displays* is drawn
+twice, once into VRAM exactly as before and once into that buffer's shadow, N times
+wider and taller, with its own depth buffer (`shadow_target`, `emit`). So VRAM, which
+the game reads back, copies and uses as textures, never changes (a test checks it is
+byte-identical at 1x, 2x, 3x, 4x). The cost is 1 + N x N times the drawing, about 25 %
+more than drawing the shadow alone at 2x. Details in `ge.c` ("internal resolution"):
+
+- A shadow is made at the first draw into a buffer `sceDisplaySetFrameBuf` showed
+  (the two most recent), at most 4, rows 0..271 only.
+- **Staying true to VRAM:** each shadow keeps a "mirror" of the 1x rows as the GE left
+  them. Before a list draws into it, VRAM rows that differ (the game wrote them: a
+  movie frame) are copied up; after the list the mirror takes VRAM's rows. A block
+  transfer into it is copied up at once. The display does the same row check.
+- Points become N x N squares and lines N lines side by side, to keep their size.
+- Raster threads: the shadow is a second queued target (`qslot` 1); its jobs go before
+  the 1x ones, so a primitive reading the buffer it draws into reads it first.
+- Changing the scale frees every shadow between two lists.
+
+**Step 4, supersampling (done):** the shadow is drawn at resolution x anti-aliasing
+(at most 8) and `psp_display_snapshot_hi` averages each aa x aa block for the window.
+
+**Step 3, not done:** render-to-texture buffers (emblems, card pictures, any picture
+the game draws and then uses as a texture) are still drawn at 1x only, so they look as
+on the PSP inside the sharper picture. Doing them needs the shadow to be sampled as a
+texture: a later step if the owner wants it.
+
+**Measured cost** (cloud, 4 threads, a synthetic 3-layer textured full screen, 5551):
+1x 4.3 ms, 2x 17 ms, 3x 33 ms. A busy 3v3 battle is 11-15 ms at 1x there, so 2x is
+likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no disc
+in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
+free but is a rewrite of the whole GE back end: not planned unless the owner asks.
+
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-6 done, GPU is the default)
+
+**Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
+`ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
+owner's Ryzen 7 7800X3D a big battle ran at about 20 fps at 2x and 8 fps at 2x with 2x
+anti-aliasing (2026-12-05). A graphics card draws pixels thousands at a time, so 4x
+with anti-aliasing at 60 fps becomes easy. This is how PPSSPP does it.
+
+**Ground rules:**
+
+- **The GPU renderer becomes the default** (owner's decision, 2026-12-05), once step 6
+  passes the owner's screen-by-screen comparison. Until then each GPU step is an
+  option and software stays the default, so the game never breaks mid-way.
+- The software renderer stays, unchanged, as an option: the exact reference the GPU
+  renderer is checked against, and the automatic fallback when the GPU can't start (a
+  log line says so). The settings menu gets **Renderer: GPU / Software** (next start).
+- The game code (`src/game`) doesn't change: both renderers take the same GE display
+  lists.
+- Each step is its own PR with tests, docs and a MODLOG entry, as usual.
+
+### How it would work
+
+1. **SDL 3.4's GPU API (SDL_GPU)** on the graphics card: Direct3D 12 on Windows (the
+   32-bit `d3d12.dll` ships with Windows 10), Vulkan as the fallback. The window's
+   SDL_Renderer is created on the same GPU device (`SDL_CreateGPURenderer`), so the F1
+   menu, the FPS counter and the picture filters keep working, and the GE's finished
+   picture is handed to it without a copy (`SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER`).
+   Both are in the SDL the port already builds (checked in its headers).
+2. **Vertices stay on the CPU.** `ge.c` already decodes, transforms, lights and clips
+   every vertex (about 0.65 ms a battle frame); that code is shared. The GPU gets the
+   finished screen-space vertices in batches and only draws the pixels.
+3. **One shader for the PSP's pixel stage:** the five texture functions, alpha test,
+   fog, the separate specular colour, clear mode, and (an option) the PSP's 16-bit
+   colour and dithering. Blending, depth, stencil, culling and colour masks map to GPU
+   pipeline state, cached by state. The PSP modes a GPU can't blend directly (rare: two
+   different fixed colours) fall back to blending in the shader.
+4. **Textures** are decoded on the CPU into RGBA (the PSP formats, CLUTs, swizzling:
+   `ge.c`'s decoder, shared) and uploaded once, kept in a cache by address, format and
+   a hash of the data and CLUT. Mipmaps, trilinear and anisotropic filtering become the
+   GPU's own samplers (free).
+5. **Frame buffers:** each VRAM buffer the game draws into gets a GPU render target at
+   the internal resolution, with depth and stencil. When the game uses a buffer as a
+   texture (emblems, card pictures), the GPU target is used directly, so those are
+   sharp too (the step the software renderer couldn't do).
+6. **Keeping VRAM right** (the hard part): the game can read VRAM back and write it
+   itself. After each list, the buffers it drew are averaged down to 1x on the GPU and
+   copied back into VRAM, so the game reads what it expects. Rows the game wrote itself
+   (movies) are found with the same "mirror" check as now and uploaded. Block
+   transfers and `sceGuCopyImage` go through the same path. A `--perf` counter shows
+   how much is copied back each frame, so it can be trimmed to what the game really
+   reads once that is known.
+7. **Anti-aliasing:** real MSAA (2x/4x/8x) becomes possible, much cheaper than
+   supersampling; supersampling stays as an option.
+
+### Change after step 1: Vulkan first
+
+Step 1 uses **Vulkan only** (SPIR-V shaders), on Windows too, instead of Direct3D 12
+first: one shader format, no runtime shader compiler, and the same path runs in the
+cloud tests (Mesa's lavapipe). NVIDIA (the owner's RTX 3060), AMD and Intel ship 32-bit
+Vulkan drivers. Direct3D 12 is added only if Vulkan causes trouble.
+
+### Shaders and the build
+
+Shaders are written once in GLSL. At build time `glslang` makes SPIR-V (Vulkan) and
+`spirv-cross` makes HLSL (Direct3D 12), compiled when the game starts with Windows' own
+`d3dcompiler_47.dll`. Only those generated files and the GLSL are kept in the repo (no
+game data). No new DLL ships with the game.
+
+### Testing
+
+- The cloud has no graphics card, but Mesa's `lavapipe` runs Vulkan on the CPU, so the
+  GPU renderer can run in the tests there (slowly).
+- `chexa-gu-test` draws every renderer check through both renderers and compares the
+  pictures (with a small tolerance: GPUs round differently from the PSP).
+- Game screens still need the owner's Windows tests (no disc in the cloud), with
+  `--window-shot` pairs: software vs GPU.
+
+### Steps (each its own PR)
+
+1. **Device and window:** the GPU device, the shared SDL_Renderer, the shader build,
+   and the menu's Renderer choice. The game still draws in software; this proves the
+   GPU path works on the owner's PC (Direct3D 12 and Vulkan).
+2. **Untextured drawing:** clears, flat and Gouraud triangles and sprites, depth, into
+   GPU render targets, shown in the window. Test scenes compared with software.
+3. **Textures:** decoding, the cache, texture functions, alpha test, blending.
+4. **The rest of the pixel stage:** fog, specular, stencil, masks, dithering, mipmaps,
+   lines and points.
+5. **VRAM in step:** buffers as textures, copy-back after each list, movies, block
+   transfers. First full game screens on the GPU.
+6. **Internal resolution, MSAA, anisotropic on the GPU,** the docs page, and the owner's
+   comparison of every screen type: menus, story, battles.
+
+**Size, honestly:** this is the biggest job in the port so far, roughly as big as the
+software GE itself. Expect the six PRs to take several working sessions, with the
+owner's Windows test after each. Each step only matters once step 5 is in, because
+before that the game can't run on the GPU.
+
+**Risks:**
+
+- How often the game reads VRAM back isn't known. If it reads every frame (some games
+  read the screen for a blur or a menu background), the copy-back costs time. The step 5
+  counter will tell.
+- 32-bit: SDL_GPU on 32-bit Windows needs a 32-bit Direct3D 12 or Vulkan driver.
+  Windows 10 ships 32-bit Direct3D 12; NVIDIA and AMD ship 32-bit Vulkan. **Not tested
+  yet:** step 1 checks it on the owner's PC before anything else is built.
+- The picture won't be pixel-identical to the PSP's (GPUs round differently). That's
+  why software stays the default.
+
+### How step 2 works (2026-12-05)
+
+- The software GE keeps drawing VRAM at 1x, exactly as before. With the GPU renderer on,
+  `ge.c` also sends each primitive aimed at a **displayed** buffer to `gpu.c` as
+  screen-space triangles (culling done on the CPU as `draw_triangle` does it; sprites,
+  lines and points become quads). The GPU draws them into its own copy of that buffer
+  (a colour and a depth texture) at the internal resolution.
+- A primitive the GPU can't draw yet (textures, alpha test, fog, separate specular,
+  stencil, pixel masks, logic ops, colour test, doubled-alpha or ABS blends) marks the
+  copy **incomplete** until the next full-screen clear (libgu clears in strips: the
+  strips in a row are added up). The window shows the GPU copy only when it is complete
+  and VRAM holds nothing the game wrote itself; otherwise the software picture, at 1x.
+- At the end of each list the copy notes VRAM as the GE left it (a "mirror"). A row
+  that differs later was written by the game (a movie): the next list copies VRAM up
+  again, and so does a block transfer into the buffer.
+- In GPU mode the software GE's own internal-resolution copy is off (it would draw the
+  same pixels twice on the CPU). Until step 3, game screens nearly all use textures, so
+  the window mostly shows the 1x software picture, enlarged.
+- Test: `gpu_ge_draw` / `gpu_ge_draw_2x` (tests/gpu_ge_test.c) draw clears, flat and
+  Gouraud triangles, sprites, four blends, the depth test, culling, lines and points on
+  a game-like thread and compare the GPU copy with VRAM.
+
+### How step 3 works (2026-12-05)
+
+- Textures: `ge.c` decodes level 0 to RGBA with the software GE's own `texel()` (every
+  format, swizzling, CLUTs), so the GPU sees exactly the software's texels. They are
+  kept on the GPU by a 64-bit key: a hash of the texture's address, format, size, CLUT
+  mode, the CLUT's entries and the texture's bytes. The bytes are hashed again only when
+  the texture state, the CLUT or the display list changes, or when a primitive or block
+  transfer writes over them. Textures that queued software primitives still draw into
+  are drawn first. Up to 1024 textures / 256 MB, least recently used out first.
+- `ge.frag` does the texture function (modulate, decal, blend, replace, add, alpha from
+  the texture, doubling) and the alpha test in the same integer arithmetic as
+  `tex_function` / `plot_tx`. Colours are interpolated without perspective (as the
+  software GE does), texture coordinates with it (the vertex carries clip w).
+- Filtering as the software GE picks it: triangles without mipmaps take the magnifying
+  filter; a sprite takes the minifying or magnifying one from its texel step, measured
+  at the size the GPU draws it (so it matches the software internal resolution).
+- Still incomplete frames: fog, separate specular, stencil, mipmaps, pixel masks, logic
+  ops, colour test, textured lines/points, doubled-alpha and ABS blends.
+- Test: `gpu_ge_draw`, `_2x`, `_3x`, `_4x` compare with VRAM at 1x and with the software
+  GE's own internal-resolution copy above that. With the disc (cloud, lavapipe): menus
+  and story scenes are drawn by the GPU and look the same as Software at 2x; battles are
+  shown from the software picture (fog).
+
+### How step 4 works (2026-12-06)
+
+- **Fog and the separate specular colour:** each vertex carries its fog value and
+  specular colour (both interpolated without perspective, as the software GE does);
+  `ge.frag` adds the specular colour and mixes in the fog colour in the same integer
+  arithmetic as `add_spec` / `fog_mix`.
+- **Stencil:** the GPU copy's depth texture has a real 8-bit stencil (D24S8, or D32S8
+  where the driver lacks it). The PSP's stencil test and its six operations map to the
+  GPU's (INCR/DECR clamp; the reference set per batch; REPLACE values rounded as a
+  5551/4444 buffer keeps them). On the PSP the stencil *is* the colour buffer's alpha,
+  so with the test off the GPU keeps the two in step by approximation: a primitive that
+  writes alpha REPLACEs the stencil with that alpha (a clear's alpha, the primitive's
+  colour alpha, or opaque when the texture gives the alpha). Good enough for what the
+  game does (battle shadows: clear to 0, REPLACE 255, then test LESS).
+- **Pixel masks:** whole-byte channels become the GPU's colour write mask; a channel
+  only partly masked is still "can't draw".
+- **Mipmaps:** every level is uploaded (levels must halve, as the game's do). The level
+  is worked out in `ge.frag` as `lod_of` does it: the largest texel step across and
+  down the pixel, `log2` plus TLEVEL's bias (or the bias alone in constant mode), then
+  `textureLod` with the game's nearest/linear level filter. Using the GPU's own level
+  choice (a Euclidean length) differed on about 5% of a test floor's pixels.
+- **Textured lines and points:** points sample with the minifying filter, lines with the
+  magnifying one, as `plot` / `draw_line`.
+- **Dithering: left out.** The GPU copy is 8 bits a channel; where the game draws into
+  a 16-bit buffer it isn't rounded or dithered, so gradients look a touch smoother than
+  on the PSP. The settings menu's "PSP dithering" applies to Software only.
+- **Screen-space interpolation (a fix found in the battle test):** the vertex shader
+  gives the GPU the position with w = 1 and the texture coordinates as u/w, v/w and 1/w,
+  divided per pixel in `ge.frag`. Giving the GPU the clip w (step 3) made it lose whole
+  floor triangles that reach far off the screen near the camera: black corners in
+  about half the battle frames (seen with Mesa's lavapipe; whether other drivers do it
+  is not known). The software GE interpolates in screen space too, so this matches it
+  more closely as well.
+- Still "can't draw": logic ops, the colour test, doubled-alpha and ABS blends, DXT
+  textures, mipmap levels of unusual sizes. In a battle (cloud, lavapipe, 2x) about 1 in
+  150 frames came from software; the rest from the GPU.
+- Test: `gpu_ge_draw` .. `_4x` add a fog triangle, a lit textured quad with the separate
+  specular colour, a textured line, a stencil ZERO/REPLACE/test sequence, a pixel-mask
+  sprite, and mipmapped floors (nearest and linear level). The black-corner case did
+  not reproduce in a test scene; it was checked on the game's battle (8 frames dumped
+  after their display list: all drawn after the fix, 5 of 8 had the black corner before).
+
+### How step 5 works: the CPU stops drawing what the GPU draws (2026-12-06)
+
+Until step 4 the CPU drew every primitive as well, so the GPU picture cost extra and
+saved nothing. Step 5 lets the software GE **skip** primitives aimed at a displayed
+buffer that the GPU draws, and keeps VRAM right only where something reads it.
+
+What reads a displayed buffer's VRAM (from the code, `src/game` and `src/platform`):
+
+1. The GE itself: a texture or CLUT read from it, or a block transfer out of it (the
+   OKE Snapshot copies a square out of the draw buffer with `sceGuCopyImage`).
+2. `psp_display_snapshot` (the replay movie conversion) and the window's software
+   picture.
+3. The software GE drawing into it (a primitive the GPU can't draw), which also needs
+   the depth buffer.
+
+The plan:
+
+- A displayed GPU target becomes **GPU-only** at a full colour clear when its last frame
+  had nothing the GPU couldn't draw. While GPU-only, `ge.c` sends its primitives to the
+  GPU and skips the software raster; the target notes that VRAM is **stale**.
+- **Copy-back on demand:** before 1 or 2 touches a stale target's bytes, its picture is
+  scaled to 1x on the GPU, downloaded, converted to the buffer's format (alpha as the
+  stencil bits) and written into VRAM; the mirror takes the same rows. A `--perf`
+  counter and the exit log count copy-backs, so a screen that copies every frame shows.
+- **A primitive the GPU can't draw** in a GPU-only frame (rare: about 1 in 150 battle
+  frames in step 4's run): it is left out of that frame (logged), and the target goes
+  back to both renderers until a frame passes with nothing the GPU can't draw. The
+  depth buffer isn't copied back (SDL_GPU can't download depth), so software can't
+  carry on in the middle of a GPU-only frame. A one-frame gap is the cost.
+- Movies (rows the game writes itself) keep working as now: the mirror check finds them
+  and uploads them.
+- Not in step 5: buffers drawn off screen and used as textures (emblems, card pictures)
+  stay software-drawn at 1x; making those GPU targets is a later step.
+- Expected gain: the software raster was nearly all of a battle frame (11-15 ms on 4
+  cloud threads at 1x); it drops to the vertex work (under 1 ms) plus any copy-backs.
+
+As built:
+
+- "Enough frames" is 30 in a row (`CLEAN_FRAMES`, gpu.c). A frame ends when the game
+  displays the buffer (`sceDisplaySetFrameBuf` -> `psp_gpu_ge_frame_end`); the next draw
+  into it decides GPU-only or both (`psp_gpu_ge_target`).
+- The checks before reading: `do_prim` (the texture's levels, and the buffer the
+  software GE is about to draw into), CLOAD (the CLUT), `do_transfer` (the source),
+  `psp_display_snapshot` and the `--shot` screenshots (`psp_ge_sync_vram`, which takes the
+  GE lock). A block transfer or a movie frame into a GPU-only buffer copies back first
+  and then uploads, so the rows the game wrote and the GPU's picture both survive.
+- `--gpu-both` keeps the step 4 behaviour (the CPU draws every frame as well).
+- Cloud, lavapipe, 2x, the test battle: game-thread time per frame 35-48 ms in
+  Software, 22-32 ms with both renderers, 17-20 ms GPU-only (software raster 0 ms; the
+  rest is mostly lavapipe drawing on the same CPU, so a real graphics card should do
+  far better: **not measured yet**). 1238 of 1298 battle-run frames were GPU-only; the
+  OKE card picture retake copied back once and matched Software.
+- Test: `gpu_ge_draw` (all scales) draws 32 frames, then checks the CPU skipped the next,
+  a block transfer out of the buffer and a display snapshot get the GPU's picture, and a
+  logic op in a GPU-only frame puts the CPU back to work from the next frame.
+
+### How step 6 works: the picture settings on the GPU, GPU the default (2026-12-06)
+
+- **Anti-aliasing:** the GPU draws at internal resolution x anti-aliasing (as the
+  software GE's draw scale, `settings_draw_scale`), and the target is averaged down by
+  `box.frag` (each n x n block, a plain mean) into a second texture at the internal
+  resolution each time the display shows it (`psp_gpu_ge_shown`). The copy-back to VRAM
+  uses the same shader with n = the whole scale, instead of step 5's bilinear blit
+  (which was only an exact average at 2x).
+- **Anisotropic filtering:** `ge.frag` runs ge.c's method (up to N samples along the
+  long axis of the pixel's footprint, each at the level of the long axis / N). The
+  texel steps are now worked out from u/w, v/w and 1/w as ge.c does (their screen steps
+  are exact because they are flat over the triangle) instead of `dFdx` of the divided
+  u, v (the difference to the next pixel). That made the mipmap test match the software
+  picture exactly, with and without anisotropic filtering.
+- **The default:** `settings_defaults` sets `gpu = true`. If the GPU can't start, the
+  window is made again as without it ("Present with" applies) and the CPU draws.
+  `--software` draws with the CPU for one run without touching the setting. A
+  settings.ini written before keeps its `backend = software`.
+- The owner's screen-by-screen comparison (menus, story, battles) is the PR's Windows
+  test, before merging.
+
+### The owner's answers (2026-12-05)
+
+1. Graphics card: GeForce RTX 3060 (NVIDIA ships 32-bit Direct3D 12 and Vulkan drivers).
+2. GPU the default, software kept as an option (see the ground rules above).
+3. PR 46 (the CPU internal resolution) stays: it is the exact option, and the GPU
+   renderer uses the same Internal resolution / Anti-aliasing settings.
 
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 
@@ -381,7 +767,7 @@ The port left it out (see "Left out" above).
 | Which model | SetMode `FUN_088de8e0(kind, id, kind2, id2)`, index `FUN_088dea48` | kind 1 body, 2 CPU, 3 armour, 4 additional armour, 5 weapon, 6 option (callers `FUN_088f3af4`, `FUN_088f3c48`, `FUN_088f3de0`, `FUN_088f45c4`, `FUN_088f4a28`). Index into the 0x60 model names at `0x08c7d3c0` (`parts/hard/gmo/...`): armour id, CPU id + 0xC, additional armour id + 0x13, option id + 0x1A, weapon id + 0x24; id 0 of the last three shows nothing |
 | Second model | the same | additional armour (kind 4) also draws the card's armour thickness model (hardware `+0x280`, `FUN_089ed414`) |
 | The 3D view | `FUN_088fa2c4` / `FUN_088fa634` (the viewer at `+0xD0`) | viewport at the window + 4, 0x78 x 0x78; CCamera's default 30-degree field; camera 24 back (`-0x3e400000` = -24.0 in the camera matrix) |
-| The spin | `FUN_088fa634` | the model matrix: turned 0.47 rad round x (`0x3ef0a3d7`), then by the angle round y; each draw the angle loses the frame's time (`FUN_088deac8` passes it on), wrapping at +-pi. So about 1 rad a second, one turn in 6.3 s |
+| The spin | `FUN_088fa634` | the model matrix: turned 0.47 rad round x (`0x3ef0a3d7`), then that matrix turned by the angle round y (`FUN_08b532dc`, then `FUN_08b53338` on its result), so the part leans and the lean swings round as it spins (in gum calls: rotate y, then rotate x; the port had them the other way until 2026-12-04, which kept the part upright on screen); each draw the angle loses the frame's time (`FUN_088deac8` passes it on), wrapping at +-pi. So about 1 rad a second, one turn in 6.3 s |
 | Bodies | `FUN_088de5fc`: a design viewer (as `DAT_08c7a860`) in mode 4 | the body under the cursor; pitch -0.4 (`0xbecccccd`), yaw +0.018 each update (`FUN_088fd20c` mode 4), starting from the default framing's (`FUN_088fde78` mode 2); distance = the body's 0x08c7ebb0 word / the third float of `0x08c7e9f0` (3 a body), the look-at height + its second float (`FUN_088fd7f0`); the view at (0x165, 0x28) 0x73 x 0x76 (`FUN_088fb530` modes 4 / 5, x plus the window's slide `+0x1ab64`) |
 
 **Found on the way.** A GMO bone can draw several parts (one 0x804E record each).
@@ -465,8 +851,8 @@ further away for Moonlight (11.7 instead of 10.4 in front of the origin).
 matches within about 2 px (the port's had the body smaller). **Not tested** on
 Windows.
 
-**Guesses / left out.** The weapon's shot count after its power (`FUN_088561ac`) isn't
-read, so it isn't drawn. The main OKE view (`oke_view.c`, mode 1) uses the same
+**Guesses / left out.** The weapon's shot count after its power (`FUN_088561ac`): done
+later (`weapon_shots`, read from the machine code; the export drops the calls' tables). The main OKE view (`oke_view.c`, mode 1) uses the same
 function and so should also turn its eye round the origin; it isn't changed here (with
 pitch -0.25 the difference is small: about 4 % closer). The other screens that draw
 numbers as text (Shop prices, the card number) aren't changed.
@@ -499,10 +885,11 @@ addition. It stays off by default: the grid opens at the game's 100 %.
 3. Drawing already goes through `sx` / `sy` / `sl` (area pixels to screen); the fixed
    `SCALE 1.0f` becomes the current zoom. The cursor-follow scroll works in screen
    pixels (`soft_scroll_box` on the scaled positions). Under Fit the view is fixed:
-   the grid is centred in the space left of the status box, between the title band
-   and the help line.
+   the grid is centred in the space left of x 304 and the mini-map (where the port's
+   old status box began), between the title band and the help line.
 4. The mini-map's "visible part" frame is scaled by the zoom too.
-5. The current level is shown in the status box: "Zoom 50 %  (SELECT)".
+5. The current level is shown at the right end of the button-guide strip
+   ("SELECT Zoom 50%"; it was in the port's status box, now removed).
 6. The scale and the Fit rectangle are pure functions (`soft_zoom_scale`,
    `soft_zoom_fit`) so a test can check them without the disc.
 
@@ -630,7 +1017,7 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 **Left out / guesses:**
 - The RC view (`FUN_0886fbf4` / `FUN_0886ffe8`, used when you drive an OKE) and the
   Change Camera View chip's views stay as the old chase view.
-- The replay camera: the port has no replays.
+- The replay camera (the Replay Camera editor isn't ported).
 - "In action" (`FUN_0883ef60` / `FUN_0883efac`: motion scripts 0x22-0x24, upper body
   0x2a-0x2e, reactions 0x57-0x60) is read from the port's state: firing, attacking or
   flinching.
@@ -639,6 +1026,144 @@ update (`FUN_0886d5f4`) reads display word 0 each update and runs one of three v
 - The field of view and near plane are the port's (55 degrees, 1).
 - The game scales its button steps by dt x 30 in place every update, which only works at
   its fixed 30 updates a second. The port keeps the unscaled step and scales a copy.
+
+## Plan: the built maps' floor and pieces (branch `claude/project-thread-ny9ctp`)
+
+Thirteen maps (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste Disposal Site, the Special
+Research Area and others) have mpp block 0 byte 0x1F set to 1. `CStageGenerator`
+(`FUN_08aa49b4`) takes another road for them after the height map (`FUN_08aa610c`,
+already ported):
+
+1. **Clusters** (`FUN_08aa5240` -> `FUN_08921cd0` / `FUN_08921f8c`): label the
+   height map's flat areas (cells of one height joined across their four sides,
+   `FUN_0892422c` spiralling out from the middle, `FUN_0892189c` merging touching
+   labels and dropping cells whose 2 x 2 block isn't one label), sort the labels by
+   size with the game's qsort (`FUN_08b41288`, comparator `0x08921a80`), and keep up to
+   256: each gets its centre cell (`FUN_08921ab4`), its size and its height, and the
+   cluster map (+0x54) gets the label per cell. No random numbers.
+2. **Floor painter** (`FUN_08aa6ee0`): each cell's corner code from its four corner
+   heights (`FUN_08922284`, 55 codes), roads from the centres of the three biggest
+   clusters out in four directions while the ground is flat (`FUN_0891f8e0`,
+   `FUN_089226fc`, a 4-bit mask per cell), the field's edge rows and columns fixed
+   up, then the tile per cell: a road's tile from the table at `0x08ca4b9f` (16), a
+   slope's from `0x08ca4b68` (55), a flat cell `b` (cluster label odd) or `c`, variant
+   `rnd() % 3`. A tile byte is set << 4 | variant over the files `mapNN_{a,b,c,d}NN.gim`
+   (a and d 12 each, b and c 5). The game fills both tables once with calls that take
+   immediate values (`FUN_08925538(set, variant)`); the port reads the tables from the
+   EBOOT's code at run time rather than copying them (done: the `jal` / `ori` immediates).
+3. **The land mesh** for these maps: the non-blended build (`FUN_08926f54`), one tile
+   per cell.
+4. **Pieces** (`FUN_08aa77f8` and its helpers `FUN_08aa7d00`, `5ea4`, `8304`, `5b88`,
+   `5a78`, `5974`, `5858`, `FUN_0891f9b8`): buildings, towers, tanks and crates on the
+   clusters, with random numbers; then their placement (`FUN_08aadaec`): the map's
+   `buildNN.gmo` models, turned, with radar boxes from `buildNN_n.bbx`.
+5. **Check** in the cloud on Mass Driver (05), Waste Disposal (04) and Beginning
+   Training (02) against the owner's PPSSPP shots, and add a test per step
+   (`chexa-scene-files-test` style: cluster counts, tile histogram, piece count).
+
+Steps 1-3 give the painted floor (**done**, see docs/battle.md "Built maps' floor";
+test `built_tiles`); step 4 the pillars, tanks and crates (**done**, "Built maps'
+pieces", test `built_pieces`). Each step is
+committed on its own once the owner says so.
+
+## Plan: OKE Configuration's Snapshot (branch `claude/project-thread-chftjz`)
+
+**What the game's Snapshot is** (read from the export, not yet compared with PPSSPP):
+it is not a photo saved to a file. It is how the player frames the OKE card's own
+picture, the 48 x 48 icon its card window shows (help string 0x28: "Create an icon of
+your OKE. Select how you want your OKE to appear in the icon."). It is CDesignMngr
+mode 8: enter `FUN_088be640`, each frame `FUN_088bf2f8`, draw `FUN_088bcdac`.
+
+- On entry the top menu and the card window are hidden, the title band gets
+  "Snapshot", the key guide (1, 0xCE) shows CDesignString 0x8A ("Rotate / Move / Zoom
+  In / Zoom Out / Change Background / Reset") and the viewer switches to the snapshot
+  camera (`FUN_088fde78` mode 3: a body bone plus an offset, half the table's distance).
+  The camera starts from the card's own settings, COkeDataBase +0x1EA0: turn up/down,
+  turn round, zoom, move x, y, z (floats) and the background grey (0-7, default 1).
+- Each frame: the stick turns the view at half the menu's speed (0.0003 rad a frame);
+  the d-pad (held) moves the camera 0.1 a frame along the view's right / up axes
+  (`FUN_088bd2a4`); L / R (held) zoom 0.2 a frame in / out; zoom stays in -5 .. 50 and
+  each move axis in -5 .. 5. Triangle steps the background grey (0-7, wraps); Square
+  resets everything (background back to 1). Both play sound 0x11.
+- The screen draws the background grey as a 0x60 square at (0xC0, 0x58), the part of
+  the screen that becomes the icon, and the OKE over the whole screen.
+- Circle (sound 8) writes the settings into the card and goes to mode 0xC, which takes
+  the card picture again (the port's `oke_snapshot_queue`). Cross (sound 0xB) leaves
+  without saving. Either way the menu's own view comes back as it was.
+- Battle Mode only shows the item once the Shop's "Snapshot" (menu limit 0x10005) is
+  bought; that part is already ported.
+
+**Steps**
+1. `oke_view`: the snapshot camera with the card's zoom and move applied, used both for
+   the picture (fixes cards whose zoom / move aren't 0) and for a live full-screen view.
+2. `oke_menu`: mode `MODE_SNAPSHOT` with the controls above, the grey square, the key
+   guide and the title band; save on Circle and retake the picture.
+3. A test for the camera maths (move along the view's axes, clamps, reset), docs
+   (`docs/screens.md`), MODLOG, README.
+
+**Checked against PPSSPP (2026-12-05):** d-pad right moves the OKE left, the help line
+keeps the item's help, and the screen has the Snapshot window (`FUN_08a77008`: the rest
+of the screen darkened, an outline and a cross on the square). Still open: the top
+menu's own "Rotate Camera" key guide (+0x58 is shown there by the code, the port draws none).
+
+## Plan: saved replays (branch `claude/project-thread-bmklc9`, Replay step 2)
+
+Status: steps 1-5 done in the cloud (not tested on Windows); see "Saved replays" in
+battle.md. Left for later: the folder window (Select Folder), the Replay Camera editor
+(step 3 of the Replay work), the movie conversion (step 4).
+
+Step 1 (PR 45) records every battle and replays the last one. Step 2 saves replays and
+plays them from the System Menu, as the game does (see "Replays" in battle.md):
+
+1. The Replay Menu at the top left under its title (owner's PPSSPP shot), not centred.
+2. A replay file: the game keeps replays as `REPL<n>.CHE` in save folders
+   `ULJM05698REPLAY<n>` (kind 3, 0x46690 bytes; folder name `REPLAY%d`, file `REPL%d`).
+   The port uses the same folders and names, but its own contents (the step-1 record:
+   setup, OKE records, seed, steps), because its battle isn't the game's. `savedata.c`
+   gets the replay kind with a variable size.
+3. `replay_files.c`: `CReplayFileWnd`'s screen for Save Replay Data and Load Replay
+   Data: the list (rows 0x33 apart, `[REPL1.CHE]` and the date, New Data), both teams
+   on the right (formation grid and names), the key guide (square Delete, triangle
+   Select Folder), and the messages (create the folder?, overwrite?, saved).
+4. The Replay Menu's Save Replay Data opens it; the System Menu's Replay item opens the
+   popup Play Replay / Convert to Low / S. / H. Res. (the converts log "isn't ported"),
+   and Play Replay loads a file and plays it, then returns to the System Menu.
+5. Tests (a file written and read back plays the same), cloud screenshots, docs.
+
+## Plan: Customize Music (done on `claude/project-thread-u8n47s`, steps 1-4)
+
+The System Menu's Customize Music (item 3, mode 6, `CBgmCustomWnd`, ctor `FUN_08887bf4`,
+Create `FUN_08887e2c`, input `FUN_08888af8`, draws `FUN_0888a328` / `FUN_0888ad48` /
+`FUN_0888b6f8`, key guide `FUN_0888c358`). Battle Mode only (help string 0xCA); the Shop
+sells it (menu limit 0x6A).
+
+What the game does:
+- Two panes. The left (a copy of Sound Levels' frame, part 0x9D, 0x109 x 0x3D at
+  (0x90, 0x53)) lists the three play lists: Battle Mode (the menus), OKE Configuration
+  (the software designer) and battles (labels parts 0x4B-0x50), each with "No Music",
+  the one track's title, or "Repeat / Shuffle / Random Play (%d Songs)" (design strings
+  0x101-0x104). The right (part 0x9D, 0xBB x 0xCC at (0x10D, 0x18)) lists the BGM
+  table's tracks (rows 1-0x36 that have a file), 12 at a time, with the ticked ones
+  marked and a scroll bar.
+- Left pane: up / down, circle opens the list's tracks (a working copy of its ticks),
+  triangle changes the play format (only with 2 or more tracks: Repeat -> Shuffle ->
+  Random), cross closes.
+- Right pane: up / down (scrolling), triangle ticks / unticks, square plays the track,
+  circle keeps the ticks (with 0 or 1 ticked, only the cursor's track is kept and the
+  format goes back to Repeat), cross throws the changes away. Leaving the pane plays the
+  menu list again.
+- The ticks are the save's BGM Player settings, already read by `music.c`; the lists are
+  rebuilt at once, and changing the menu list fades the music out over 0.2 s and starts it.
+
+Steps:
+1. `savedata`: setters for the ticks and the play format. `music.c`: the track list
+   (`FUN_08b351c0` / `FUN_08b35234`), rebuilding one list, its count and rows, the play
+   format change, and the OKE Configuration list (`FUN_0888d9d4`).
+2. `bgm_custom.c`: the window (input, both panes, key guide, help line), opened from
+   the System Menu.
+3. Software Setup plays the OKE Configuration list (CSoftDesignFlow `FUN_08a789fc`),
+   and the menu list again when it closes.
+4. A test (`bgm_custom` logic without the disc), docs/screens.md, MODLOG, README.
 
 ## Tests
 

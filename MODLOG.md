@@ -29,7 +29,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     change what it hits.
   - Checked in the cloud: new ctest `battle_muzzle`; a Test Program battle (Agrios vs
     Simulation 1) with a temporary forced-fire hack: on main the shot comes out of the
-    top of the body, on this branch out of the right hand.
+    top of the body, on this branch out of the right hand. That picture was taken on an
+    older main by mistake; on current main only the ctest was re-run (the menus moved,
+    the screen check wasn't repeated).
   - Not tested: Windows; PPSSPP side by side.
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_muzzle` (needs the disc):
   "muzzle: 20 shots checked, 0 bad". In the game: any battle where an OKE shoots; the
@@ -37,6 +39,2139 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** `docs/battle.md` (weapons row, hits row).
 - **Known gaps:** the shot still flies in the field plane towards the aim point, not
   along the barrel's direction; the effect library's muzzle flash isn't ported.
+
+## 2026-12-06: GPU renderer step 6 (anti-aliasing and anisotropic on the GPU; GPU the default)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c` + new `shaders/box.frag`: anti-aliasing on the GPU. It draws at resolution x
+    anti-aliasing and averages each n x n block when the picture is shown; the
+    copy-back to VRAM uses the same average (was a bilinear blit).
+  - `ge.frag`: anisotropic filtering (ge.c's method), and the texel steps for the
+    mipmap level worked out exactly as ge.c does (from u/w, v/w, 1/w).
+  - `settings.c`: `backend = gpu` is the default. `sdl_platform.c`: if the GPU can't
+    start, the window is made again the usual way ("Present with" applies).
+    `--software` draws with the CPU for one run.
+  - `display.c`: `--shot` screenshots copy the GPU picture back only on the frames they
+    take (it was every frame while a shot was pending).
+  - Settings menu texts; tests `gpu_ge_draw_aa`, `gpu_ge_draw_aniso`; `settings_test`.
+- **Why:** step 6 of the GPU renderer plan; the owner chose GPU as the default.
+- **Real or guess or not tested:**
+  - test drawings: anti-aliased picture = exact block average; mipmaps match Software
+    with 0 pixels off, with and without anisotropic 8x (lavapipe)
+  - the game (cloud, lavapipe): a battle at 2x + anti-aliasing 2x + anisotropic 8x
+    looks like Software in window shots; the speed can't be judged there
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then compare
+  menus, story and battles between Drawing: GPU and Software (or `run.bat --software`).
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `settings-overlay.md`,
+  `command-line-options.md`, `docs/mod-features/README.md`, `docs/DESIGN.md`, `README.md`.
+
+## 2026-12-06: GPU renderer step 5 (the CPU stops drawing what the GPU draws)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c`: a displayed buffer becomes GPU-only after 30 whole frames on the GPU; the
+    GPU picture is copied back into VRAM (scaled to 1x on the GPU, converted to the
+    buffer's format) when something reads it; back to both renderers after a frame
+    with something the GPU can't draw. Exit log: GPU-only frames, both, copy-backs.
+  - `ge.c`: skips the software raster for GPU-only buffers; copies back before texture
+    and CLUT reads, block transfers out of the buffer, and software drawing into it.
+  - `display.c`: display snapshots (replay movie) and `--shot` screenshots copy back first.
+  - `--gpu-both` keeps the CPU drawing every frame (step 4 behaviour).
+  - `gpu_ge_draw` tests: skipping, copy-back on a block transfer and a snapshot, and the
+    switch back after a logic op.
+- **Why:** step 5 of the GPU renderer plan: until now the GPU picture cost extra CPU
+  time instead of saving it.
+- **Real or guess or not tested:**
+  - test drawings, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): battle, menus, OKE card picture retake match
+    Software; game-thread time in battle 35-48 ms (Software) -> 17-20 ms (GPU-only)
+  - replay movie conversion and opening movie with GPU-only: covered by the snapshot
+    test and the reload path, not run in the game
+  - on Windows: **not tested**; the real speed-up needs the owner's PC
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then from a Command
+  Prompt in the game folder `run.bat --perf > log.txt 2>&1`, Drawing: GPU, Internal
+  resolution 2x; play a battle, quit, and check the `[perf] game:` fps lines and the
+  `[gpu]` lines at the end of `log.txt`.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/mod-features/command-line-options.md`,
+  `docs/DESIGN.md`, `README.md`.
+
+## 2026-12-06: GPU renderer step 4 (fog, stencil, mipmaps: battles on the GPU)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `ge.c` / `gpu.c` / shaders: fog and the separate specular colour; the stencil test
+    and operations on a real depth-stencil buffer (alpha copied into the stencil when
+    the test is off); pixel masks as colour write masks; mipmaps (all levels uploaded,
+    the level worked out as the software GE does it); textured lines and points.
+  - Texture coordinates interpolated in screen space (u/w, v/w, 1/w, w = 1 for the GPU):
+    fixes black corners in battle where the GPU's own clipping lost big floor triangles
+    near the camera.
+  - Dithering is left out on the GPU (8 bits a channel instead), documented.
+  - `gpu_ge_draw` tests: a fog triangle, specular, a textured line, a stencil sequence,
+    a pixel mask, mipmapped floors, at 1x-4x.
+- **Why:** step 4 of the GPU renderer plan: battles were all shown from the CPU's
+  picture (fog, stencil, mipmaps).
+- **Real or guess or not tested:**
+  - test drawings vs the software picture, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): a battle drawn by the GPU (2725 frames GPU, 18
+    software in the run) and matching the software picture at 2x; the black-corner fix
+    checked on 8 battle frames
+  - the stencil-from-alpha copy is an approximation (fine for the battle shadows seen)
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, Drawing:
+  GPU, Internal resolution 2x. Battles sharp now; on quit the log says
+  `[gpu] frames shown: ...` with most frames drawn by the GPU.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
+## 2026-12-05: GPU renderer step 3 (textures on the GPU)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `ge.c`: textures decoded to RGBA with the software GE's `texel()` and kept on the
+    GPU by a hash of place, format, CLUT and bytes (hashed again only when they may have
+    changed); texture coordinates and clip w per vertex; the sprite filter chosen at
+    the GPU's size; alpha test on the GPU.
+  - `gpu.c`: texture cache (1024 / 256 MB, least recently used out), samplers, the
+    fragment uniforms; `ge.frag` does the texture functions and the alpha test.
+  - The log says at exit how many frames the GPU drew and how many came from software.
+  - `gpu_ge_draw` tests now cover textures (8888, 4444, 5551, CLUT4, CLUT8, swizzled,
+    wrap/clamp, nearest/bilinear, minified, every texture function, the alpha test, a
+    perspective quad) at 1x to 4x.
+- **Why:** step 3 of the GPU renderer plan.
+- **Real or guess or not tested:**
+  - test drawings vs the software picture, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): menus and story scenes drawn by the GPU, same as
+    Software at 2x apart from 16-bit rounding/dither; a battle shown from software (fog)
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, Drawing:
+  GPU, Internal resolution 2x. Menus and story scenes sharp; battles 1x for now. On
+  quit the log says `[gpu] frames shown: ...`.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
+## 2026-12-05: GPU renderer step 2 (untextured drawing on the GPU)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c`: GPU copies of the displayed buffers (colour + depth, at the internal
+    resolution), a pipeline per state (colour/alpha/depth writes, depth test, blend
+    factors and ops), batches submitted at the end of each display list, VRAM copied up
+    when the game writes the buffer itself or by a block transfer.
+  - `ge.c`: primitives aimed at a displayed buffer also go to the GPU (clears, flat and
+    Gouraud triangles, sprites, lines, points; culling on the CPU). What the GPU can't
+    draw yet marks the copy incomplete until the next full clear.
+  - Display: shows the GPU copy when it is complete, else the software picture. In GPU
+    mode the software GE draws only 1x.
+  - New shaders `ge.vert` / `ge.frag`; new test `tests/gpu_ge_test.c`.
+- **Why:** step 2 of the GPU renderer plan.
+- **Real or guess or not tested:**
+  - GPU vs software on a test scene at 1x and 2x, drawn on a separate thread: tested
+    (`gpu_ge_draw`, `gpu_ge_draw_2x`, lavapipe); 26 edge pixels of 130560 differ at 1x
+  - the incomplete/complete switch and the game-written pixel: tested (same test)
+  - with the game: **not tested** (no disc in the cloud this session); on Windows:
+    **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat` with
+  Drawing: GPU. The game should look as before (1x even with Internal resolution 2x),
+  with `[gpu] not on the GPU yet: textures` in the log and no crash.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
+## 2026-12-05: GPU renderer step 1 (device, shared renderer, present shader)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - New `src/platform/gpu.c`: an SDL_GPU device (Vulkan), the window's SDL_Renderer
+    made on it (`SDL_CreateGPURenderer`), and the finished picture uploaded and drawn
+    through the port's own shader into a GPU texture the renderer shows.
+  - Settings > Graphics > Drawing: Software (default) / GPU (in development), next
+    start; `settings.ini` `backend`. If the GPU can't start, the usual renderer.
+  - Shaders: GLSL in `src/platform/shaders/`, `tools/build_shaders.sh` makes the
+    SPIR-V headers in `gen/` (committed: the build needs no shader tools).
+  - `tools/setup_pc_deps.sh`: the Linux SDL is built with Vulkan and SDL_GPU (for the
+    tests; it loads Vulkan only when asked).
+  - Plan change: Vulkan first on Windows too (DESIGN.md).
+- **Why:** step 1 of the GPU renderer plan the owner approved.
+- **Real or guess or not tested:**
+  - device, shared renderer, present shader, picture unchanged at 480 x 272 and
+    960 x 544: tested (`gpu_present`, Mesa lavapipe in the cloud)
+  - the F1 menu drawn on the GPU renderer: checked with a window shot in the cloud
+  - on Windows with the RTX 3060: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, F1 >
+  Graphics > Drawing: GPU, close, restart. The log shows `[gpu] GPU device: vulkan` and
+  `renderer gpu`; the game looks and runs as before; F1 still works.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md` (new), `settings-overlay.md`,
+  `docs/mod-features/README.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** the game is still drawn by the CPU (steps 2-6).
+
+## 2026-12-05: Internal resolution, supersampling and anisotropic filtering
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - Settings > Graphics > Resolution: **Internal resolution** 1x-4x and
+    **Anti-aliasing** off / 2x / 3x (supersampling). Off by default. The GE draws every
+    primitive aimed at a displayed buffer twice: into VRAM as before, and into a
+    "shadow" N times larger with its own depth buffer, which the window shows.
+  - Settings > Graphics > Textures: **Anisotropic filtering** off / 2x-16x (samples
+    along the slant of mipmapped 3D textures). Off by default.
+  - `settings.ini`: `resolution`, `antialiasing`, `anisotropy` in `[graphics]`.
+- **Why:** the owner asked to start the high-resolution renderer plan (DESIGN.md).
+- **Real or guess or not tested:**
+  - VRAM byte-identical at 1x, 2x, 3x, 4x: tested (`gu_render`, and `gu_render_scaled`
+    runs every renderer check with the 2x copy on, 1 and 4 threads)
+  - sharper edges in the large picture, a row the game wrote shown from VRAM,
+    supersampling's in-between colours, anisotropic keeps level 0 on a slant: tested
+    on test drawings
+  - SDL3 shows the larger texture at full window resolution under the 480 x 272
+    logical presentation: checked with SDL's software renderer in the cloud
+  - speed: test drawing on 4 cloud threads 1x 4.3 ms, 2x 17 ms, 3x 33 ms; in a real
+    battle: **not tested** (no disc in the cloud)
+  - with the game, and on Windows: **not tested**
+  - render-to-texture pictures (emblems, card pictures) stay 1x: known, by design for
+    now
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, F1 >
+  Graphics: Internal resolution 2x, turn on Show the frame rate, enter a battle. Edges
+  and textures are sharper; note the frame rate. Then Anti-aliasing 2x: smooth edges.
+  Anisotropic 4x: the distant battle ground is sharper.
+- **Docs updated:** `docs/mod-features/internal-resolution.md` (new),
+  `docs/mod-features/settings-overlay.md`, `docs/mod-features/README.md`,
+  `docs/graphics.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** sharp render-to-texture (step 3); lines and points are drawn as
+  thicker copies, not checked against how they should look.
+
+## 2026-12-05: Replay movie conversion (.avi)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - System Menu > Replay > Convert to Low / S. / H. Res. open Load Replay Data; the
+    replay read asks Display Mode (0x7E), shows the notice (0x7F), then plays into a
+    `.avi` movie; SELECT stops; the closing message (0x80 + status) shows after.
+  - `movie_avi.c`: the port's own JPEG encoder and Motion JPEG AVI writer (480 x 272,
+    29.97 frames a second, 44100 Hz stereo PCM). `replay_movie.c`: the file, the movie
+    clock, the statuses.
+  - `audio.c`: a capture of every channel's output (`psp_audio_capture_*`);
+    `files.c`: `psp_io_host_path`.
+  - Files go to `ms0:/VIDEO` with `--ms`, else `data/VIDEO` (non-native, documented in
+    `docs/mod-features/movie-folder.md`).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - the format, frame rate, sound rate, 330 s, 999 files, messages and statuses: real
+    (export, see battle.md "Movie conversion")
+  - the JPEG qualities 60 / 88 / 100, the file name `CHEXA%03d.avi`, the order of the
+    two messages and where the closing one shows: guesses
+  - `ctest -R movie_avi`; cloud: converted a saved replay (Display Mode Yes and No,
+    SELECT stop), ffmpeg decodes it with sound; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, save a
+  replay, System Menu > Replay > Convert to S. Res., pick it, No, Close: the replay
+  plays, then "Movie file conversion successfully completed."; open
+  `data\VIDEO\CHEXA001.avi` in a video player.
+
+## 2026-12-05: Replay camera (automatic frames, playback, camera editor)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, the first commit after PR 52
+- **What changed:**
+  - Battles keep each OKE's per-second data (HP, shot / hit / melee, lock, place,
+    facing) and, at the end, the game's automatic camera frames (`replay_camera.c`).
+    Replay files are version 2 (old files still load).
+  - Replays film themselves with those frames: the five camera types of
+    `CReplayCamera` in `battle_camera.c` (Circle OKE, Fixed Rear, Track, Circle Pair,
+    Circle All); circle or a gap plays an Active cut.
+  - The Replay Menu's Replay Camera opens the camera editor (`replay_camera_edit.c`):
+    timeline, name panel, settings, keys, and the preview (the stage through the
+    frame's camera, OKE boxes with team flags); leaving the result screen with unsaved
+    frames asks first.
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - frames, director, camera types, editor layout, keys and strings: real (export, see
+    battle.md "The replay camera" and "The camera editor")
+  - the border test, the port's heading as the facing: stand-ins
+  - slide animations, the boxes' lighting, a dead OKE's fade: not ported
+  - `ctest -R "battle_camera|battle_replay"`, cloud screenshots against the owner's
+    PPSSPP editor shots; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, play a battle
+  to its end, triangle, Start Replay: the camera cuts between the frames (the log
+  names each). Triangle again, Replay Camera: the editor; move, lengthen and change a
+  frame, cross, then circle on the result screen asks about unsaved changes.
+
+## 2026-12-05: Replay folder window and the battle result panels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9`, d8fbc03 (PR 52)
+- **What changed:**
+  - Save / Load Replay Data: triangle (Select Folder) opens the game's folder wheel
+    (`replay_folders.c`): the Replay Data folders on a turning wheel, New Folder, the
+    picked folder becomes the save's folder number.
+  - `savedata.c`: lists the `REPLAY<>` folders and makes a folder by number.
+  - After a battle the port draws the game's result panels (`battle_result.c`): both
+    teams' cards with HP bars and broken marks, names, emblem, average durability,
+    WINNER / LOSER / DRAW; the Replay Menu dims them as the game does.
+  - `oke_card_draw_record` draws a card from a battle record (not a saved card).
+- **Why:** owner asked for every remaining Replay step ("do them all").
+- **Real or guess or not tested:**
+  - wheel places, ease, timings, parts, keys, panels, places, strings: real (export,
+    see battle.md "The folder window" and "The result screen")
+  - the 1 s port banner before the panels, when the folder window opens by itself:
+    guesses / stand-ins
+  - enemy emblem, Rating / Time lines: not ported
+  - `ctest -R savedata_roundtrip` covers folder make and list; cloud screenshots
+    checked against the owner's PPSSPP Replay Menu shot; Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, win or lose a
+  battle: the result panels show; triangle dims them under the Replay Menu. Save Replay
+  Data > triangle: the folder wheel; left / right turn it, circle picks, New Folder
+  makes one.
+
+## 2026-12-05: OKE Configuration's Snapshot
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-chftjz` (not merged)
+- **What changed:**
+  - The top menu's Snapshot works (was "isn't ported"). It is the game's way to frame
+    the OKE card's own icon picture, not a photo saved to a file. The menu and the card
+    window hide, the title band says "Snapshot", the key guide shows "Rotate / Move /
+    Zoom In / Zoom Out / Change Background / Reset", a grey square marks the part that
+    becomes the icon and the OKE is drawn from the icon's camera.
+  - Controls: stick turns, d-pad moves, L zooms in, R zooms out, triangle changes the
+    grey, square resets, circle keeps it (the card picture is taken again), cross leaves
+    without saving.
+  - The card picture now uses the card's zoom and move words too (they were ignored).
+  - After the owner's PPSSPP shots: the Snapshot window (`FUN_08a77008`): everything round
+    the icon square darkened (black at half alpha), a white outline round the square
+    and a white cross at its middle.
+- **Why:** the owner found Snapshot logging "isn't ported".
+- **Real or guess or not tested:**
+  - what the mode does, the buttons, steps, limits, sounds, the square, the strings and
+    the card fields: real (export: `FUN_088be640`, `FUN_088bf2f8`, `FUN_088bcdac`,
+    `FUN_088bd2a4`, `FUN_088fde78` mode 3, `FUN_088fd7f0`, `FUN_08a772b4`..`FUN_08a773f4`)
+  - which way the d-pad moves the picture on screen: checked against the owner's PPSSPP
+    shot (right moves the OKE left)
+  - the help line keeping the item's help text during Snapshot: checked against PPSSPP
+  - the window's fade-in: not ported (drawn at full alpha)
+  - `chexa-snapshot-cam-test` passes; cloud screenshots of the screen, zoom, turn and the
+    new card picture look right; full ctest passes except the known partial-disc fails
+  - compared with PPSSPP: layout, darkening, outline, cross, help line and d-pad
+    direction match the owner's 3 shots (different OKE, so the exact framing isn't
+    compared); on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode
+  (with Snapshot bought in the Shop, or the F1 menu's "Unlock all Shop items" and buy it)
+  > OKE Configuration > Snapshot. Turn with the stick, move with the d-pad, zoom with
+  L / R, triangle for the grey, circle: the card window's picture shows the new framing.
+  Cross instead: the picture stays as it was.
+- **Docs updated:** `docs/screens.md` ("Snapshot", card picture), `docs/DESIGN.md` (plan),
+  `README.md`.
+- **Known gaps:** the top menu's own "Rotate Camera" key guide (the code shows one; the
+  port draws none, not checked against PPSSPP).
+
+## 2026-12-05: Battle replays, step 2 (Save / Load Replay Data, System Menu Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay_files.c` / `.h`: the game's `CReplayFileWnd` screen for Save
+    Replay Data and Load Replay Data (file rows, New Data, the cursor, both teams of the
+    row under the cursor, scroll bar, key guide, help lines, and the messages: create
+    the folder?, created, saved, overwrite?, delete?, no folder / no data).
+  - `savedata.c`: the replay kind (`SAVE_REPLAY`, folders `ULJM05698REPLAY<n>`, the
+    folder number at the shared block's +0x481EC, files of any size), making an empty
+    folder, deleting a file. `src/platform/savedata.c`: MAKEDATA with no file name
+    makes the folder alone.
+  - `replay.c`: the replay file format (the port's own record behind the game's names).
+  - `battle.c`: the Replay Menu at the top left (owner's PPSSPP shot); Save Replay Data
+    works; a replay from the System Menu returns to it.
+  - `battle_menu.c`: System Menu > Replay opens the game's popup (Play Replay, Convert
+    to Low / S. / H. Res.); Play Replay opens Load Replay Data and plays the file.
+  - `team_card.c`: the replay screen's team panel.
+  - Sound fix: closing a sound bank now stops every voice still reading it
+    (`psp_sas_release_data`); a replay that ended one second in crashed the sound
+    thread.
+  - Tests: `battle_replay` sends each record through a file's bytes; `savedata_roundtrip`
+    makes a Replay Data folder, saves, lists, reads back and deletes a file.
+- **Why:** the owner's report that Replay isn't ported (step 2 of 4), with the owner's
+  11 PPSSPP shots as the reference.
+- **Real or guess or not tested:**
+  - folder and file names, folder number, strings, help lines, title colours, row /
+    cursor / text / date / panel / scroll bar / key guide places: real (export)
+  - the message box size and button places, the panel width (0xCC), the popup width
+    (0x80): measured on the owner's PPSSPP shots
+  - "Close" drawn as text on a dark button (no picture found): port's stand-in
+  - the file contents: port's own (a PSP replay can't be played, nor the other way)
+  - the folder window (Select Folder) and the movie conversions: not ported
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Fight any
+  battle to the end, press triangle on the result screen, pick Save Replay Data: with
+  no folder yet it asks to create one (Yes), then circle on New Data saves
+  `REPL1.CHE` ("Replay Data saved."). Then System Menu > Replay > Play Replay: the
+  file is listed with its date and both teams on the right; circle plays it, and the
+  System Menu comes back at its end. Square on a file asks to delete it.
+- **Docs updated:** `docs/battle.md` ("Saved replays"), `docs/screens.md` (System Menu
+  Replay row, Replay Data save kind), `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** the folder window (triangle), the Replay Camera editor, the movie
+  conversion, the per-second OKE data; the Total Play Time window on the System Menu.
+
+## 2026-12-05: Customize Music (System Menu)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-u8n47s` (not merged)
+- **What changed:**
+  - The System Menu's Customize Music opens the game's window (`src/game/bgm_custom.c`,
+    CBgmCustomWnd): the three play lists (Battle Mode, OKE Configuration, battles) with
+    what each plays, and a track list to tick tracks (triangle), listen (square), keep
+    (circle) or cancel (cross). Triangle on a list with 2+ tracks changes Repeat /
+    Shuffle / Random.
+  - The choices go into the save's BGM Player settings (new setters in `savedata.c`)
+    and the lists are rebuilt at once (`music.c`); keeping the Battle Mode list fades
+    the music out over 0.2 s and starts the new list.
+  - Software Setup now plays the OKE Configuration list (`music_design`, FUN_0888d9d4;
+    Story Mode plays row 0x11) and Battle Mode's list again when it closes. Before,
+    the port never played that list.
+  - New test `chexa-bgm-custom-test` (CTest `bgm_custom`).
+- **Why:** the owner's log showed `"Customize Music" isn't ported` (Shop item 0x1D
+  unlocks the menu item).
+- **Real or guess or not tested:**
+  - window layout, input, strings, sounds, save words, list rebuild, format cycle, the
+    0-or-1-ticked rule: real (export of FUN_08887bf4..FUN_0888c358, machine code at
+    0x088891cc for the 0-or-1 branch)
+  - Software Setup playing list 1: real (CSoftDesignFlow FUN_08a789fc calls FUN_0888d9d4);
+    the menu music starting again when Software Setup closes: guess (the Battle Mode
+    flow re-initialising, FUN_088377e8, calls FUN_0888d2ac)
+  - stencil text inside the cursor bar, the cursor's breathing and the list's slide
+    while scrolling: not ported (the port draws the cursor's row white and jumps)
+  - compared with PPSSPP: **not tested** (no PPSSPP shot of this screen yet); on real
+    Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the port,
+  Continue a Battle Data file that has Customize Music (buy it in the Shop, or tick
+  "Unlock all Shop items" in F1 > Port features), System Menu > Customize Music.
+  Circle on "Battle Mode", tick two tracks with triangle, circle: the left shows
+  "Repeat Play (3 Songs)" and the menu music changes. Square on a track plays it.
+  In the cloud: `ctest -R bgm_custom` (needs the disc).
+- **Docs updated:** `docs/screens.md` ("System Menu", new "Customize Music", "Music",
+  "Next"), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** no PPSSPP comparison yet; the Total Play Time window and the two
+  windows the game hides during this screen aren't ported anyway.
+## 2026-12-05: Deep bone chains on OKE models (Moonlight's launcher, arm and gun)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - OKE models draw each part under one matrix push that walks its bone chain from the
+    root, instead of one push per bone level (`src/game/okemodel.c`, `draw_bone`; the
+    battle's motion skeleton uses the same code).
+  - libgum counts pushes that found the stack full (`gum_push_misses`, port-only,
+    `src/platform/gu.c`).
+- **Why:** the owner's PPSSPP shots of Moonlight with Weapon 3 = Flying Decoy: the
+  launcher box stands on top of the dome; in the port only its top showed through. The
+  model matrix stack holds 8 matrices (`render.c`); Moonlight's chain body > turret >
+  arm > forearm > hand > gun ran past it, the push did nothing, and the pop after it
+  dropped the turret's place, so every bone drawn after (right arm, Weapon 1 gun,
+  Weapon 3 launcher) sat 0.64 too low.
+- **Real or guess or not tested:**
+  - the cause: real (printed the matrix each bone was drawn with: bone 17 at y 5.66
+    instead of 6.30; the data puts the launcher's foot on the dome's surface)
+  - Moonlight's launcher now stands on the dome in cloud screenshots, as in PPSSPP: real
+  - Norlander, Blockhead and Nidhogg (deep chains too) also change; Nidhogg's tail is
+    now one chain instead of pieces stacked under the body. Not compared with PPSSPP
+  - Sem (shallow chains) draws pixel for pixel the same as before: real
+  - the weight: the owner's same build shows 9194 kg in the port and in PPSSPP, so the
+    earlier gaps came from different builds in the two saves (real)
+  - on Windows: not tested
+  - `chexa-oke-view-test`: draws all 37 bodies (pose and motion skeleton) with two outer
+    pushes; no push finds the stack full (it found 32 before the fix)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware on Moonlight with Weapon 3 = Flying Decoy: the olive launcher
+  box stands on top of the dome, in front of the antenna. Rotate the camera: the right
+  arm and the Weapon 1 gun hang at the same height as the left side.
+- **Docs updated:** `docs/graphics.md` (libgum's matrix stack and OKE models), STATUS.md.
+- **Known gaps:** `gmo.c`'s own bone drawing still pushes per level (not checked);
+  Norlander, Blockhead and Nidhogg not compared with PPSSPP.
+
+## 2026-12-05: Battle lights (OKEs and ground lit, polish shines in battle)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - `terrain.c` reads each stage's lights from its parameter file (ambient at 0xF0, two
+    directional lights at 0x100), `terrain_lights()`.
+  - `battle.c` applies each OKE's polish level to its model and draws the OKEs with GE
+    lighting on: the stage's ambient and lights (`oke_lights_on` / `oke_lights_off`).
+  - The ground's vertex shading now uses the stage's ambient and lights (ambient +
+    diffuse x max(N.L, 0)) instead of the old 0.45 + 0.55 x N.L stand-in.
+  - Logs: `[battle] OKE n: polish level m`, `[terrain] map nn lights: ...`.
+  - New test `stage_lights` (map 01's light values).
+- **Why:** the owner asked for the polish shine and the game's shading in battle after
+  PR 43 (the battle drew its models unlit).
+- **Real or guess or not tested:**
+  - the file layout, the lights' type and colours, the global ambient, the OKE draw
+    pushing the lights: real (export: `FUN_0886936c`, `FUN_08924f50/60`,
+    `FUN_08b17cf4`, `FUN_08b17ccc`, `FUN_08b214d4`, `FUN_08a6a074`, `FUN_08b180c0`)
+  - ground: the game lights the land with the GE (`FUN_08927090`), but its vertex
+    colours and the material state there aren't read: white is assumed (guess). The
+    desert ground is still darker than in PPSSPP (about 100 vs 140 in the red channel),
+    as before this change: the cause is not found (not the lighting)
+  - scenery, sky, distant models: drawn unlit as before; not traced
+  - not ported: battle-end dimming, the OKE fade's ambient alpha
+  - 3v3 desert battle in the cloud: GE command time up about 0.3-0.5 ms a frame, raster
+    the same (cloud timings are noisy)
+  - full ctest passes except the four known partial-disc fails
+  - on Windows: not tested
+- **How to test:** start any battle with an OKE whose polish is level 5 (OKE
+  Customization > Polish): its painted parts show a white shine on faces turned up
+  towards the sun; at level 1 none. Every OKE is shaded (darker on faces away from the
+  light) on every map.
+
+## 2026-12-05: Battle replays, step 1 (record every battle, Start Replay)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-bmklc9` (not merged)
+- **What changed:**
+  - New `src/game/replay.c` / `replay.h`: every battle is recorded (its setup, each
+    OKE's record, the seed, and every battle step's length and pad).
+  - `battle.c`: on the result screen, triangle opens the game's Replay Menu (title
+    0xDD, Start Replay / Save Replay Data / Replay Camera, help 0xE1-0xE3, key guide
+    0xD3). Start Replay runs the battle again from the record; End Battle in the battle
+    menu stops it; at its end the result screen comes back. Save Replay Data and Replay
+    Camera are greyed (later PRs).
+  - `chexa-battle-test --replay` and the ctest `battle_replay`.
+- **Why:** the owner's report that Replay isn't ported (System Menu > Replay, step 1 of 4).
+- **Real or guess or not tested:**
+  - the game re-runs the battle from recorded pad input and the seed (CReplayCenter,
+    CReplayController, ControllerSet): real (export)
+  - the menu's strings, parts 0xC / 0xD / 0x85, title colour 4, triangle on state 2,
+    cross / circle handling: real (export)
+  - the key guide's and the menu's places on the screen: guess (no PPSSPP shot yet)
+  - recording step lengths instead of fixed 1/30 s updates: port's own (its battle runs
+    one step per drawn frame)
+  - replays stay in step: real for the port's battle (ctest `battle_replay`, six team
+    battles step by step; cloud Story mission 39: 628 of 628 steps, "the same as the
+    battle"); a record from another port build may play out differently
+  - on Windows: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then in Battle
+  Mode or Story Mode fight any battle to the end. On the WINNER / LOSER screen press
+  triangle: "Replay" title and three buttons; circle on Start Replay plays the same
+  battle again (the OKEs move exactly as before); at its end the result screen comes
+  back. Cross closes the menu; circle on the result screen goes on as before.
+- **Docs updated:** `docs/battle.md` (new "Replays" section, not-ported lists),
+  `docs/DESIGN.md`, `docs/screens.md` (System Menu Replay row), `README.md`.
+- **Known gaps:** Save Replay Data, System Menu > Replay (Play Replay list), the Replay
+  Camera editor and the movie conversion aren't ported; the `+0x288` rule that hides
+  the menu isn't followed; the per-second OKE data isn't kept yet.
+
+## 2026-12-05: Settings menu round 2: rebinding, audio, pause, texture options
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - The F1 / START + SELECT menu **pauses the game** while open (on by default;
+    General > "Pause the game while this menu is open"). The display clock leaves the
+    paused time out and the audio device pauses.
+  - **Controls page rebinds** keys and gamepad inputs (click a binding or +, press the
+    new one; Remove; Escape cancels), plus stick-moves-D-pad, deadzone and "Restore the
+    default controls". Live at once, saved to `controls.ini` when the menu closes.
+  - New **Audio** page: master, music, effects, mute, mute in the background, audio
+    driver (next start). New `[audio]` section in `settings.ini`.
+  - **Graphics:** aspect ratio (PSP's / 16:9 / 16:10 / 4:3, stretches the same
+    picture), and a Textures section: texture filtering (game's / always nearest /
+    always bilinear), trilinear filtering, PSP dithering (on = as the PSP).
+  - The GE now does the PSP's **dithering** (DTE, the DITH1-4 matrix) when the game
+    turns it on and draws into a 16-bit buffer. Before, it was ignored.
+  - Not added, on purpose: an FPS cap of 30 (the game's `dt` comes from the display's
+    frame interval and battles step once a frame, so it would change battles) and HUD
+    scaling (the HUD is part of the one 480 x 272 picture).
+  - Plan for internal resolution / supersampling AA / anisotropic filtering written in
+    `docs/DESIGN.md` ("Planned: a high-resolution renderer"); nothing built yet.
+- **Why:** the owner asked for all three follow-ups (rebinding, audio, pause) and more
+  graphics options from their list.
+- **Real or guess or not tested:**
+  - the dither matrix registers (0xE2-0xE5, signed 4-bit, added before the 16-bit
+    write) and DTE: real for the PSP's GE (as PPSSPP documents and does); whether this
+    game turns DTE on at all: **not tested** (no disc in the cloud; the log line
+    `[ge] the game draws with dithering on` will say)
+  - texture filter override, trilinear, dithering: tested on test drawings
+    (`chexa-gu-test`, 1 and 4 threads)
+  - pause, rebinding (keyboard and virtual gamepad), controls.ini written on close,
+    pause off lets the game run: tested (`chexa-overlay-input-test`)
+  - settings.ini new keys: tested (`chexa-settings-test`)
+  - audio levels and pause with real sound, the look of the texture options in the
+    game, aspect ratio in a real window: **not tested** (cloud has no disc or sound)
+  - full ctest: 51/51 pass (disc tests skipped). The Windows exe compiles (MinGW) and
+    imports only SDL3 and system DLLs. On Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start with
+  `run.bat`, press F1. General: the game stops behind the menu (music too) and resumes
+  on close. Audio: lower Music, hear the music drop. Controls: click Z next to
+  circle, press M, close the menu: M confirms. Graphics > Textures: Always smooth blurs
+  textures; Trilinear smooths the battle ground in the distance.
+- **Docs updated:** `docs/mod-features/settings-overlay.md`,
+  `docs/mod-features/controls-and-rebinding.md`, `docs/mod-features/README.md`,
+  `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** high-res renderer (internal resolution, AA, anisotropic) is only a
+  plan; "level of depth" from the owner's list is waiting for the owner to say what
+  they mean.
+
+## 2026-12-05: OKE Customization polish shine and Polish window
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-w9edl7` (not merged)
+- **What changed:**
+  - The GE now does lighting (`src/platform/ge.c`): ambient, diffuse and specular per
+    vertex, the four lights, colour material, and the separate specular colour added
+    after the texture. New libgu calls: `sceGuLight`, `sceGuLightColor`,
+    `sceGuLightAtt`, `sceGuModelColor`.
+  - `gmo.c` reads the materials' ambient, specular (with power) and emission records
+    and sends them while lighting is on.
+  - `okemodel_set_polish`: the card's polish level gives every painted material the
+    game's specular colour and power. The design viewer (`oke_view.c`) draws the model
+    with the game's light from the camera, so level 5 shines and level 1 doesn't.
+  - The Polish window: the red outline marker (was a white fill) sliding over 0.2 s,
+    "Lv" and the level in the game's number pictures (was plain text).
+- **Why:** the owner's PPSSPP comparison of OKE Customization at polish 1 and 5: the
+  port's model looked the same at every level.
+- **Real or guess or not tested:**
+  - polish tables, which materials take them, the light (type, colours, place at eye -
+    look-at), the separate specular mode: real (export + machine code of
+    `FUN_088fd7f0`, `FUN_08859da8`, `FUN_08a6c3f0`, `FUN_08b64170`)
+  - the global ambient being white in the viewer: real-ish (the light user's default
+    and the GE init set 0xFFFFFFFF; no other write found), and the unlit look at level 1
+    matching PPSSPP supports it
+  - lighting in world space with H = L + (0, 0, 1): as PPSSPP does; real hardware not
+    checked
+  - lit alpha: the port keeps the diffuse alpha (its emblem and fade changes use it);
+    the game uses the ambient alpha (guess that it never differs here)
+  - the marker box: real (`FUN_08ae3fbc`); its line ends leave a 1-pixel tail at the
+    bottom right in the port, PPSSPP (upscaled) shows none: not sure which is right
+  - `chexa-gu-test` (lighting case) and `chexa-oke-view-test` (polish case) pass; full
+    ctest passes except the known partial-disc fails
+  - on Windows: not tested
+- **How to test:** OKE Configuration > OKE Customization > Polish, press right to
+  level 5: the model gets a white shine on the faces turned to the camera, which moves
+  as you rotate with the stick; at level 1 there is none. The marker is a red box.
+- **Docs updated:** `docs/graphics.md` (lighting), `docs/screens.md` (OKE
+  Customization, the polish on the model), `docs/battle.md`, `docs/coverage.md`, README.
+- **Known gaps:** battle models are still unlit, so no polish in battle; the Snapshot
+  screen isn't ported.
+
+## 2026-12-05: The equipped weapons show on the OKE model
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-2866bu` (not merged)
+- **What changed:**
+  - The OKE model now shows the weapon that is fitted: each body has a bone per weapon
+    slot (the `WEAPON2` lines of `okeedit/<body>.txt`) and up to 50 weapon shapes in its
+    model (`part-WA01` .. `part-WE10`). A table in the EBOOT (`0x08bd2fe0`) picks the
+    shape for the weapon's type, body and slot (`FUN_0885a8bc`, `src/game/okemodel.c`,
+    `okemodel_set_weapons`).
+  - A model starts with its body file's `!EQUIPMENT` default weapons; OKE Configuration
+    (and the OKE card's picture) then puts the card's weapons on (`oke_view.c`).
+  - `tools/chexa_pack.py` takes the game folder from `CHEXA_USRDIR` (for the cloud).
+- **Why:** the owner's PPSSPP shots: swapping Weapon 1 between Nobelium Shell, Gallium
+  Beam Gun and 215 mm Shell changes the gun on the model; the port always drew the same one.
+- **Real or guess or not tested:**
+  - the shapes, the table and the bones: real (read from the code and the machine code of
+    `FUN_08a6af0c` / `FUN_08a6ac8c`); Sem with those three weapons matches the owner's
+    PPSSPP shots in cloud screenshots
+  - an empty slot keeps the last shape: real (the code skips it)
+  - battle shows the body's default weapons, not the card's: what the code says, not
+    checked against PPSSPP
+  - the weight total: the port's sum is the game's function for function
+    (`FUN_089edebc`); the 100 kg difference in the owner's shots is not explained yet
+  - on Windows: not tested
+  - `chexa-oke-view-test`: every body, slot and weapon (2034 shapes, 16 the model lacks
+    on the nh body, kept as the game does) passes
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Hardware > Weapon 1 on a Sem: fit Nobelium Shell (short assault gun),
+  Gallium Beam Gun (long thin gun) and 215 mm Shell (thick cannon); the gun on the model
+  changes each time.
+- **Docs updated:** `docs/screens.md` (The OKE beside the menus), README.
+- **Known gaps:** battle not compared with PPSSPP; weight difference not found.
+
+## 2026-12-05: Specify Range 3D views and the info panel's range picture
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-53mcmk` (not merged)
+- **What changed:**
+  - Specify Range (Polar / Cartesian) is now the game's full-screen 3D view
+    (`soft_range_draw` in `src/game/soft_angle.c`): the compass or square floor, the
+    distance labels for the range's zoom level (50m / 100m ... 400m / 800m), the range as
+    a yellow-to-red sector or box, the card's OKE, the game's camera that backs off as
+    the range grows (eased over 1/3 s), and the Long / Short / Direct. / Width or
+    Breadth / Height / X Loc. / Y Loc. window at the top right.
+  - The parameter screen's info panel draws the range picture (fan or box on
+    `sd_csys0`), the orange frame while the cursor is on Specify Range, and the four
+    values, in place of the "Specify Range / Polar Coordinate System" text.
+  - `gmo.c`: a whole-model colour (`gmo_set_tint`) for the floor's grey and fades.
+  - The old flat stand-in range window is gone.
+- **Why:** the owner's PPSSPP comparison shots of Assess Battle Area's Specify Range.
+- **Real or guess or not tested:**
+  - models, levels, camera, colours, value window, info panel: real (read from the
+    code; compared with the owner's PPSSPP shots in cloud screenshots)
+  - the floor's shade at higher levels is a little lighter than PPSSPP (the model colour
+    applied as a multiply: a guess); the cross-fade's per-frame alpha: the port's
+  - on Windows: not tested
+  - `chexa-chip-face-test` adds the range levels against the shots (98 m, 115 m, a 200 m
+    box at 185 m) and three Assess Battle Area face checks; full ctest passes except the
+    known partial-disc fails (io_disc, story_steps, music_decode)
+- **How to test:** Edit Chips, place Assess Battle Area (Conditional Branch page), choose
+  Specify Range > Polar Coordinate System: a 3D compass with a yellow-red sector and the
+  value window top right; up / down change Long and the rings relabel (50m/100m to
+  100m/200m) as the camera backs off. Cartesian shows the square grid and a box.
+- **Docs updated:** `docs/screens.md` (Range editor, Software), README.
+- **Known gaps:** the Specify Range popup's place and look (PR 3, with the other popups);
+  the stick's ease.
+
+## 2026-12-05: Move Reticle screens and chip-face pictures
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-53mcmk` (not merged)
+- **What changed:**
+  - Chip faces: the scan range pictures (a white fan or box over glyph 0x6F / 0x70 with
+    the far and near distances, "100M 0M") on the scan, judge and fire chips, and the
+    direction / elevation dials on Select and Fire and Move Reticle (`oke_soft.c`).
+  - Specify Direction / Specify Elevation are now the game's full-screen 3D views
+    (new `src/game/soft_angle.c`): the compass models from `parts/soft/gmo/`, the
+    arrow, the card's OKE, the game's camera, and the value box ("Direct. 10°").
+  - `gmo.c` decodes TIM2 pictures inside GMO files (the compass labels).
+  - The parameter screen's info panel draws the game's angle pictures and labels,
+    and sits at x -4 as the game's (`oke_param.c`).
+  - Titles (CSoftString 0x25-0x27) and key guides (0x1A3-0x1AD) of the value,
+    direction and elevation windows, placed as `UpdateKeyGuide` does.
+- **Why:** the owner's PPSSPP comparison shots of the Move Reticle editor and the
+  chip picker.
+- **Real or guess or not tested:**
+  - range pictures, dials, 3D views, value box, titles, guides: real (read from the
+    code; compared with the owner's PPSSPP shots in cloud screenshots)
+  - on Windows: not tested
+  - `chexa-chip-face-test` (3 new dial cases) passes; the full ctest passes except the
+    known partial-disc fails (io_disc, story_steps, music_decode)
+- **How to test:** Software > Edit Chips, place a Move Reticle chip, open
+  Specify Direction: a 3D compass with FRONT / RIGHT / LEFT / BACK, 25m / 50m, a yellow
+  arrow and the OKE; left / right turn the arrow. The Conditional Branch picker's scan
+  chips show a small fan with "100M 0M".
+- **Docs updated:** `docs/screens.md` (The chip areas, Direction / elevation), README.
+- **Known gaps:** the stick's camera rotation isn't ported; the info panel's range
+  pictures (`FUN_08a044d0`) are still text; the value box is about 1 px taller than
+  PPSSPP's.
+
+## 2026-12-05: START + SELECT opens the settings menu, portable install, Shop locked by default
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-wpf71j` (not merged)
+- **What changed:**
+  - **START + SELECT** pressed together on a gamepad opens and closes the F1 settings
+    menu; the Guide / Home button no longer does. F1 stays on the keyboard. So the game
+    never acts on that press, a lone gamepad START or SELECT is held back up to 100 ms
+    for the other one (`controls_menu_combo` in `controls.c`); held alone longer it is
+    the game's, a quick tap still reaches the game. The menu's Close button now reads
+    "Close (F1 / START+SELECT)".
+  - **Portable install:** `settings.ini`, `controls.ini` and the saves now live in
+    `data\` next to `chexa-pc.exe` instead of `%APPDATA%\chexa-pc` (new
+    `src/platform/portable.c`). Paths in `settings.ini` are read from the exe's folder;
+    the folder picker stores a folder inside the port's folder as relative (`disc`) and
+    one elsewhere on the same drive without its letter (`\psp\chexa`). Game files are
+    also looked for in a `disc\` folder next to the exe before run.bat's
+    `C:\psp\chexa`. **Old data:** on Windows, the first start that makes `data\`
+    copies the old `%APPDATA%\chexa-pc` settings.ini, controls.ini and saves into it,
+    never over a file, and leaves the old folder untouched (the owner can delete it
+    after checking). If `data\` can't be made, that run falls back to `%APPDATA%`.
+    `CHEXA_DATA` names another data folder; `CHEXA_SETTINGS` / `CHEXA_CONTROLS` still work.
+  - **Shop:** the owner reversed the earlier decision. The Shop is now the game's by
+    default; the "Keep the Shop locked" option is gone and a new **Unlock all Shop
+    items** checkbox (Port features, off by default; `unlock_shop` in settings.ini;
+    `--unlock-shop`) unlocks everything when on. `--shop-locked` and an old
+    `shop_locked` line are accepted and ignored. "Unlock every chip and part" is unchanged.
+  - run.bat comment, the package README.txt and deploy_windows.sh's messages updated.
+- **Why:** the owner asked for START + SELECT on the controller, a self-contained port
+  that can live on a USB drive, and an opt-in Shop unlock.
+- **Real or guess or not tested:**
+  - the START + SELECT timing rules (combo fires once, game sees neither button, lone
+    START after 100 ms, tap delivered, other buttons untouched): real (CTest
+    `controls_mapping`)
+  - START + SELECT through the real event pump with SDL's virtual gamepad opens and
+    closes the menu, the game never sees the combo's START / SELECT, Guide no longer
+    toggles: real (CTest `settings_overlay_input`)
+  - relative / drive-less paths, Windows and Linux rules, the drive letter changing,
+    the copy never overwriting and leaving the old folder alone: real (CTest
+    `portable_install`, run on Linux with Windows-style paths)
+  - `unlock_shop` off by default, read / written, old `shop_locked` ignored: real
+    (CTest `settings_file`); the unlock itself unchanged (`oke_parts`, needs the disc,
+    not run in the cloud this time)
+  - all 51 Linux tests pass (the disc tests skip, no game files in the cloud): real
+  - the Windows exe compiles and imports only SDL3.dll and system DLLs (no libstdc++ /
+    libgcc): real (cloud MinGW build; FFmpeg's download is blocked in the cloud, so
+    built without it)
+  - the 8BitDo Pro 3's Start + Select on Windows, the 0.1 s delay feeling fine in
+    battle (START pauses there), the migration from `%APPDATA%` on the owner's PC,
+    running from a USB drive with another letter, the folder picker's short paths on
+    Windows: **not tested**
+  - the Shop locked by default in a running game: **not tested** (one-line change in
+    `start_mode`; no disc staged)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then on Windows
+  double-click `run.bat` in `C:\chexa-pc-windows`. A `data` folder appears there with
+  your old settings.ini and saves copied in (log: `[data] first start of this install:
+  copied N file(s)`). Press Start + Select on the 8BitDo: the menu opens, the game
+  doesn't pause or open its menu. Port features shows "Unlock all Shop items",
+  unticked. Linux: `ctest --test-dir build/pc-m32 -R "controls|settings|portable"`.
+- **Docs updated:** `docs/mod-features/portable-install.md` (new),
+  `docs/mod-features/settings-overlay.md`, `shop-unlocked.md`,
+  `controls-and-rebinding.md`, `command-line-options.md`, the mod-features README,
+  `docs/controls.md`, `docs/windows.md`, `docs/DESIGN.md` ("The portable install"),
+  `README.md`.
+- **Known gaps:** the combo isn't rebindable (it follows whatever pad buttons are bound
+  to START and SELECT); no combo on the keyboard (F1 there).
+
+## 2026-12-05: The F1 settings menu (PC overlay) and settings.ini
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:** a PC settings menu over the game, opened with **F1** or the
+  gamepad's **Guide / Home** button, drawn with Dear ImGui (downloaded at configure
+  time by `cmake/imgui.cmake`, not kept in the repo). Laid out like the owner's
+  reference (Ship of Harkinian): tabs along the top (Settings, Port features), pages
+  down the left (General, Graphics, Controls, Folders; Features), blue widgets, titled
+  sections, Close and Quit on the right. Settings: fullscreen (also **F11**), picture
+  filter (sharp / smooth / pixel art), fit (keep shape / whole-number / stretch),
+  vsync, FPS counter, SDL renderer, raster threads, window size, the disc / saves /
+  EBOOT folders (with Browse), unlock-all, shop-locked, battle hints, and the menu's
+  opacity and size. They are saved in `settings.ini` next to `controls.ini`. New options
+  `--default-disc` (run.bat now uses it, so the menu's disc folder can win),
+  `--settings-menu PAGE` and `--window-shot N FILE`. While the menu is open the game
+  sees no buttons; Escape closes the menu instead of quitting.
+- **Why:** the owner asked for a PC-native overlay settings menu (their PDF and
+  screenshots).
+- **Real or guess or not tested:**
+  - settings.ini read / write / bad lines: real (CTest `settings_file`)
+  - the menu draws, every page: real (cloud screenshots, offscreen SDL, software
+    renderer; CTest `settings_overlay`)
+  - F1, Guide, Escape, F11 and no keyboard or gamepad input reaching the game while
+    the menu is open: real (CTest `settings_overlay_input`, SDL's virtual gamepad)
+  - all 50 Linux tests pass: real (cloud, no game files, so the disc tests skip)
+  - the Windows exe compiles and links with no new DLL (libstdc++ static): real (cloud
+    MinGW build without FFmpeg). Running it on Windows: **not tested**
+  - first Windows run failed: "libstdc++-6.dll was not found". Cause: the owner's
+    `build/win32` was configured before this branch, and the toolchain file's
+    `-static-libstdc++` only reaches a build folder on its first configure. Fixed by
+    setting the static runtimes in `CMakeLists.txt` (reproduced in the cloud with an
+    old build folder: the exe imported libstdc++-6.dll before, not after), and
+    `build_windows.sh` now stops if the exe needs a MinGW runtime DLL: real
+  - filter, fit, vsync, fullscreen on a real monitor; the folder pickers; the renderer
+    choice; the 8BitDo's Home button reaching SDL as Guide: **not tested**
+  - the menu over a running game (title or battle): **not tested** in the cloud (no
+    disc staged); only over the empty window
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start the game
+  with `run.bat`, press F1: the menu opens over the game. Try each page; close it (F1,
+  Escape or Close) and check `%APPDATA%\chexa-pc\settings.ini`. Linux:
+  `ctest --test-dir build/pc-m32 -R settings`.
+- **Docs updated:** `docs/mod-features/settings-overlay.md` (new), the mod-features
+  README, `command-line-options.md`, `window-and-scaling.md`,
+  `controls-and-rebinding.md`, `docs/windows.md`, `docs/DESIGN.md` ("The port's
+  settings menu"), `README.md`.
+- **Known gaps:** rebinding inside the menu, audio settings, pausing while open; no
+  internal resolution, widescreen, MSAA or frame interpolation (the software GE draws
+  at 480 x 272; see DESIGN.md). The WSL 32-bit Linux build needs
+  `tools/setup_pc_deps.sh` run again for the 32-bit libstdc++, or it builds without the
+  menu.
+
+## 2026-12-05: Emblems on the OKE model (clear emblem colour, table address)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-apvb4x` (PR 37, not merged)
+- **What changed:**
+  1. A shown emblem place now sets its materials' colour to 0xFFFFFFFF, as the game
+     does (FUN_08a6b464 -> FUN_08b091e8; a hidden place gets colour 0). On bodies 5,
+     23 and 24 the model files give the emblem materials colour 0x00FFFFFF (alpha 0),
+     so the port drew them fully clear: no emblem on those bodies at all, in OKE
+     Configuration, the Emblems close-ups, the snapshot and battle. New
+     `gmo_set_material_color` / `gmo_material_color`.
+  2. The emblem-place table (0x08c2b65e, bodies 31, 34, 35, 36) was read from a wrong
+     address (0x0042F79E, right is 0x0042765E), so it matched no body. Only bodies 35
+     (gs) and 36 (gaz) change: their eight emblem materials now all show (before,
+     five never did).
+- **Why:** the owner saw no emblem on several bodies (the biped, the hover and the
+  four-legged crab shapes: bodies 5, 23, 24). Card 01's first body (8) had its emblem
+  on places 2 (top) and 3 (back) only, which the front view doesn't show; that one was
+  drawing correctly.
+- **Real or guess or not tested:**
+  - alpha-0 emblem colours on bodies 5, 23, 24 (all four paints), and none elsewhere:
+    real (read from every body's model files in the cloud)
+  - the game's show/hide colours: real (FUN_08a6b33c / FUN_08a6b464)
+  - emblem now drawn on bodies 5, 23, 24: real (cloud screenshots, OKE Configuration)
+  - table address and contents: real (read from the EBOOT)
+  - the layer flags the game also sets on a shown place (0xC000, FUN_08b63024 /
+    FUN_08b63064) are not ported; their meaning is unknown (guess: no visible effect)
+  - Placement toggles with Circle and Cross leaves (FUN_088cdbec masks 0x2000 /
+    0x4000); the game's own key guide (CHardString 0xC1) says "x On / Off". PPSSPP's
+    behaviour: not tested
+  - battle (same okemodel_set_emblem call): not tested in a battle
+  - Windows build: not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then pick a card
+  with the biped, hover or crab body, OKE Configuration > Emblems > Placement, turn a
+  place on with Circle: the emblem shows in the close-up and on the model. CTest
+  `oke_view` checks bodies 5, 23, 24 and body 35's eight materials.
+- **Docs updated:** none.
+- **Known gaps:** the 0xC000 layer flags above.
+
+## 2026-12-05: Faster drawing for battles with several OKEs (raster threads)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-h01js8` (not merged)
+- **What changed:** the software renderer (`src/platform/ge.c`) is faster and now
+  draws on several CPU threads. Hidden pixels no longer sample their texture, the
+  mipmap level skips `log2f` when the texture is magnified, the per-pixel helpers are
+  inlined, and each frame's shapes are queued and drawn in bands of 8 rows by up to 8
+  threads. New option `--raster-threads N` (default: the CPU's threads, at most 8;
+  `1` = the old one-thread drawing). `chexa-gu-test` takes `--threads N` and checks a
+  buffer drawn into, read as a texture and drawn over in one list.
+- **Why:** the owner saw heavy slowdown in battles with more than one OKE a side. In
+  the cloud a 3-on-3 Desert battle ran at 18-19 fps with 41-45 ms of work a frame,
+  nearly all of it the rasterizer, which had grown with the fog/rocks (PR 25) and
+  mipmap (PR 27) changes.
+- **Real or guess or not tested:**
+  - cause (rasterizer time, not logic or chips): real, measured with `--perf` and
+    `perf` in the cloud, and by building the commits before PR 25 and PR 27.
+  - 3-on-3 Desert battle 18-19 fps -> 59-60 fps on 4 cloud threads: real (cloud).
+  - same picture: real for every frame checked (3-on-3 battle, missions 21 and 41,
+    Battle Mode menus, a Story Mode battle) with 1, 2 and 4 threads, byte for byte.
+  - the speed on the owner's Windows PC: **not tested** (expected faster still: more
+    and quicker cores). The Windows code compiles with MinGW in the cloud; the full
+    Windows package couldn't be built there (FFmpeg download blocked).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then from
+  `C:\chexa-pc-windows` run `run.bat --perf`, start a 3-on-3 battle (Battle > Test
+  Program, three OKEs on each side). The log's first lines say
+  `[ge] rasterizing on N threads`; every 2 s `[perf] game:` should show about 60 fps
+  and `0 late` or close. Run once more with `run.bat --perf --raster-threads 1` to
+  compare (that is the old speed). `ctest -R gu_render` runs both renderer tests.
+- **Docs updated:** `docs/graphics.md` ("Multi-OKE battles and the raster threads"),
+  `docs/DESIGN.md` (Graphics), `docs/mod-features/raster-threads.md` (new),
+  `docs/mod-features/README.md`, `docs/mod-features/command-line-options.md`.
+- **Known gaps:** a primitive that textures from the buffer it draws into is drawn on
+  one thread (rare). The window's own scaling (`SDL_Blit...Scale`, ~5% of a core on the
+  main thread) is unchanged.
+
+## 2026-12-05: Matchmaking card stacks (3D carousel)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-xkzexv` (not merged)
+- **What changed:** the cards scrolled out of view in Select Match Card and Select Team
+  now show as the game's stack of tilted cards below (and above) the list
+  (`ui_card_stack_draw` in ui.c). Team Formation's and the Battle Arena's Select Team
+  get it too (same list code). Matchmaking's Select Team got its scroll bar; Select
+  Match Card draws its third row under the key guide as the game does.
+  The green cursor frame on Select Team (Team Formation, Battle Arena, Matchmaking)
+  no longer runs into the next card: it is as wide as the row - 1 and as high as the
+  row pitch, 2 px above the card (it used the 0x70-high card picture).
+- **Why:** the owner's PPSSPP shots show the stacks; the port had none. The owner saw
+  the cursor frame overlap the 2nd card on Windows.
+- **Real or guess or not tested:**
+  - geometry (cylinder, 3 degree step, camera places, viewport, card pictures 0x2F1 /
+    0x34 / 0x33, which cards are drawn and in what order): real, read from
+    FUN_08aceeb4 / FUN_08acf2dc / FUN_08acf72c / FUN_08ad1948 and the Match Card copy
+    FUN_08940eb4 / FUN_08943358; checked against the owner's shots (within 3 px).
+  - which of the two maths routines is sine and which is cosine: worked out from the
+    shots (the other way round puts the stack in the wrong place).
+  - Team Formation / Battle Arena stacks: not compared with PPSSPP.
+  - cursor frame: measured from the owner's PPSSPP shot (lines at y 14-15 and 116-117,
+    x 189-190 and 463-464 for the first card); the port's now lands on the same pixels.
+    The entered-team frame is 1 px off on the 2nd card (rows 0x68 apart in the port,
+    0x69 in the shot).
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Battle > Matchmaking > Select Match Card: a fan of card tops under the two cards, to
+  their left. `chexa-card-stack-test -v` checks the places.
+- **Docs updated:** `docs/matchmaking.md`.
+- **Known gaps:** the stack's scroll ease and slide-in animations.
+
+## 2026-12-05: Matchmaking screens
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-xkzexv` (not merged)
+- **What changed:** Battle > Matchmaking now opens the game's Matchmaking screens
+  (new `src/game/matchmake.c`): the top menu, Select Match Card (new / delete cards),
+  Rules, Limited and its five limit lists, Match, Match Time, Map (Select Map with
+  several maps, Map Size, Barricade and the off-map time), Damage Settings, Conditions,
+  Select Team, View Match Chart (shuffle, Fixed Random Number Mode), Change Match Name,
+  Transfer Match Data's menu and "Start battle?". The cards are kept in the Battle Mode
+  save block, as the game keeps them. The popup list (`UiPopup`) can now scroll and mark
+  rows, and its window can be drawn on its own (`ui_popup_frame`).
+  After the owner's 16 PPSSPP shots: Rules' map window without its top, the game's
+  number boxes (digits, arrows, "s"), popup row colours / heights / outside scroll bar
+  (shared with the Test Program popups, which now mark their current value), Select
+  Team's ENTRY stamp, the Transfer count window, Select Map's cursor and arrows
+  (`battle_menu_draw_stage_arrows`), and the tournament tree with VICTORY.
+  Second pass ("still different"): menu button text at x + 8 as the game's
+  CTopMenuWnd (was 12, every sub menu), the league table (CLeagueWnd) with its cursor,
+  the tree's lines with the game's shadow and colour, team boxes at x 2, the tree
+  builder traced (same split as the port's).
+- **Why:** the owner asked for all the Matchmaking screens. Matchmaking is an offline
+  tournament / league between team cards, not network play (only string 0xC2 mentions
+  wireless play).
+- **Real or guess or not tested:**
+  - menus, items, help strings, greying, popup lists and widths, card data and
+    defaults, messages: real (read from `CMatchMakeMngr` and its windows).
+  - places checked against the owner's PPSSPP shots; the measured-only parts (popup
+    heights and colours, number box layout, tree boxes, byes) are listed as guesses
+    in `docs/matchmaking.md`.
+  - checked in cloud screenshots; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Battle > Matchmaking. Make a card in Select Match Card, change its rules, enter two
+  teams in Select Team (triangle, then circle), look at View Match Chart.
+- **Docs updated:** `docs/matchmaking.md` (new), `docs/screens.md`, `README.md`.
+- **Known gaps:** Start Match's matches (CMatchMakeProgressMngr) don't run: "Yes" shows
+  "Battle stopped..." (0x61). Transfer Match Data's file lists, the team rule check,
+  installed cards, the card stacks, the PSP system keyboard look.
+
+## 2026-12-05: Battle Arena screens match the game
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-r9ytdj` (not merged)
+- **What changed:**
+  - Battle Arena top menu: the chosen team's card at the top right and the
+    opponent's info window (title BATTLE ARENA Bnn, name, Conditions, Enemy Info,
+    Map, Victory Points, medal) at the bottom right, over a slideshow of the
+    opponent's three pictures. The port's own panels are gone.
+  - Select Opponent: the game's list window (12 rows, medals, scroll bar), the
+    opponent's own help text, and the tall info window with Match Time and the map
+    picture. Battle Mode lists B01..B50 (ids 50..99), Story Mode S01..S50.
+  - Select Team: Team Formation's card list (shared through `team_card_list_draw`).
+  - The arena battle now uses the opponent's barricade setting instead of always 1.
+- **Why:** the owner's PPSSPP shots of the three screens differed from the port.
+- **Real or guess or not tested:**
+  - layout, strings, values, slideshow timing, list behaviour: real (read from
+    `CBattleArenaMngr` and its windows in the export and machine code; strings and
+    tables are read from the EBOOT). Checked in the cloud against the owner's shots.
+  - cursor bar grey 0x6D6D6D: measured from the shot (guess at the source).
+  - the info frame's middle piece tiling (top 4 rows of the texture): guess that
+    matches the shot.
+  - the empty team card having no number: guess.
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle
+  Mode > Battle > Battle Arena; open Select Opponent, move through the list, pick
+  one, then Select Team; the member pictures on the team cards show the OKEs.
+  `chexa-savedata-test` checks the medal reader.
+- **Docs updated:** `docs/screens.md` (Battle Arena row).
+- **Known gaps:** Story Mode unlock filter, the rules window (square), list
+  slide animations, the 3D background, the VP and medal award after a win.
+
+## 2026-12-05: Everything in the Shop unlocked by default (Battle Mode)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-j8vwgq` (not merged)
+- **What changed:** when Battle Mode starts (new game, save loaded at the title, or the
+  System Menu's Load Game), everything the Shop has for sale is bought for free: bodies
+  14 and 33 (Hades, Nidhogg), the nine extra Battle Field maps, Customize Music and
+  Snapshot. No Victory Points are spent. The Shop's code is unchanged and stays in the
+  menu; anything put on sale later still sells there. New option `--shop-locked` turns
+  the unlock off. Story Mode is not touched. New file `src/game/shop_unlock.c`; the
+  Shop's Other-item effect is now `shop_apply_other` so the unlock reuses it.
+- **Why:** the owner wants all Shop items available from the start, and the Shop kept
+  for modding later.
+- **Real or guess or not tested:**
+  - what the Shop sells in a new Battle Mode game and what each Other item does: real
+    (the game's new-game stock `FUN_08918d5c`, the Other table read from the EBOOT).
+  - the unlock: tested in the cloud (`oke_parts` test, and a `--startup` run on a test
+    save: the log shows 19 items unlocked, Shop opens and closes at once with nothing
+    for sale; with `--shop-locked` the Shop shows 7 categories). Not tested on Windows.
+  - Select Map showing the nine maps and Customize Music / Snapshot showing in their
+    menus: follows from the code (same effect as buying them), not looked at in a shot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start Battle
+  Mode, then Battle > Map > Select Map (the extra maps), OKE Configuration > Body list
+  (Hades, Nidhogg), the System Menu (Customize Music), and the Shop (closes at once).
+  `ctest -R oke_parts` checks it.
+- **Docs updated:** `docs/mod-features/shop-unlocked.md` (new), its index
+  `docs/mod-features/README.md`, `command-line-options.md`, `unlock-all.md`.
+- **Known gaps:** a save made with the unlock keeps the items even with
+  `--shop-locked`. The how-to for adding modded items to the Shop is not started.
+
+## 2026-12-05: Shop screens matched to PPSSPP
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-66qhjt` (not merged)
+- **What changed:**
+  - Shop top menu and lists: the top-right window is now the game's Victory Points
+    window ("Victory Points" and the points with a P), the same one as the Battle
+    screen's.
+  - Item lists: the game's window size (0xE0 x 0x8D) and frame borders, a dark cursor
+    bar with white text, prices as the game's number pictures with the P unit (blue,
+    white under the cursor), the game's scroll bar beside the list. Items the player
+    can't afford are no longer greyed (the game doesn't).
+  - Parts (Body .. Option): the spinning part window at the top right (a body as a
+    close-up in its default greys) and the full-width specs strip along the bottom
+    (OKE Type, Durability, OKE Weight, Payload, ... with units), the same windows as
+    OKE Configuration's parts lists. The port's own text panel is gone.
+  - Body weight: the specs strip shows the body plus its full energy (Hades 11960 kg),
+    as the game; the port showed the body alone (11400).
+  - Other (maps): the map's picture in its own framed window, without the name.
+- **Why:** the owner's port/PPSSPP screenshot pairs of the Shop, Body and Other screens.
+- **Real or guess or not tested:**
+  - window places, sizes, parts, text colours, number pictures, viewer mode 5, specs
+    modes, map window and picture table: real (CShopMngr's Initialize `FUN_08a73798`,
+    `FUN_08a74510`, `FUN_08a7604c`, `FUN_0882f79c` / `FUN_0882fa04`, arguments read in the
+    machine code where the export dropped them).
+  - the list names at +0xB: guess from PPSSPP (the code reads +0x1E from a getter not
+    pinned down).
+  - Hades 11960 kg: real (matches PPSSPP; `oke_parts` test).
+  - cloud screenshots of the top menu, Body, Other and Weapon lists compared by eye
+    with the owner's PPSSPP shots. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Shop: the Victory Points window at the top right; Body shows Hades / Nidhogg with
+  4000P / 3000P, the turning body at the right and the stats strip (OKE Weight 11960kg);
+  Other shows the map list with 200P prices and the map picture in a frame.
+  `ctest -R oke_parts` (needs the disc).
+- **Docs updated:** `docs/screens.md` (Shop: Categories, Item list, Item info).
+- **Known gaps:** the list's and cursor's slides, the windows' slide in, the body view
+  hiding while scrolling; the top menu's selected button looks ~5 px shorter than
+  PPSSPP's (shared menu code, not changed).
+
+## 2026-12-05: Fix garbled OKE card pictures (regression from the mipmap change)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/fix-card-pictures` (not merged)
+- **What changed:** pictures made from pixels at run time (`picture_from_pixels`: the
+  48 x 48 OKE card pictures and the card emblems) now carry their one mipmap level,
+  and `picture_bind` always binds the frame's own data as level 0.
+- **Why:** after PR 27 the cards in Select OKE to Test, Register Member and the Test
+  Program ENEMY / FRIEND boxes showed noise. PR 27's `picture_bind` binds the levels
+  from a list only GIM files filled in; these pictures had none, so the GE got a level
+  count of -1 and no texture address.
+- **Real or guess or not tested:** reproduced in the cloud on main (Select OKE to Test
+  noise) and fixed (the cards show their OKEs again). Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Test Program
+  > Select OKE to Test, and Register Member. `ctest -R gu` (the new check: "a picture
+  made from pixels draws its own texels").
+- **Docs updated:** `docs/graphics.md` (mipmaps).
+- **Known gaps:** none known.
+
+## 2026-12-05: Built maps' pieces: buildings, tanks and crates
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Built maps (Mass Driver, Waste Disposal Site and the others painted by the
+    built-map painter) now get the game's pieces: the generator's step 1 (edges,
+    roadsides and diagonal lines of each flat area) and step 2 (8 x 8 patterns), on a
+    grid of half-cell squares, drawn with the map's `buildNN.gmo` models and shown as
+    yellow boxes on the radar like the desert's rocks.
+  - The shadow map's random numbers are now drawn on built maps too, before the
+    pieces, as the game's generator does.
+- **Why:** the owner's Mass Driver and Waste Disposal shots have towers, tanks and
+  crates that the port didn't show.
+- **Real or guess or not tested:**
+  - the generator: real (`FUN_08aa77f8` and its placers, read in the export, the
+    sort comparators in the machine code; all tables read from the EBOOT).
+  - where the pieces land: not checked against PPSSPP (needs the heights and the
+    whole random sequence to match). Checked in the cloud: towers on Mass Driver,
+    crates on Waste Disposal. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R "built_"` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' pieces"), `docs/DESIGN.md`.
+- **Known gaps:** the pieces don't block movement or shots; map number aliases
+  (12, 13, 17, 23) for the build models aren't applied.
+
+## 2026-12-05: Built maps' floor: clusters, roads and slope tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Maps whose parameter file marks them as built (block 0 byte 0x1F = 1: Mass
+    Driver, Waste Disposal Site, the Special Research Area, Beginning Training and
+    others) get the game's floor painter instead of one tile everywhere: flat areas
+    found as clusters, roads out from the three biggest, slope and ramp tiles from
+    each cell's corner heights, plain floor tiles from the `b` and `c` sets.
+  - Their land draws one whole tile per cell from sets a-d (up to 12 variants).
+  - The port's copy of the game's qsort now sorts multi-int elements too (the
+    cluster list sorts (label, count) pairs); plain int sorts are unchanged (the
+    desert tests still give the same numbers).
+- **Why:** the owner's Mass Driver and Waste Disposal shots showed the port's floor as
+  one repeated tile, where PPSSPP has roads, panels and slope edges.
+- **Real or guess or not tested:**
+  - the clustering, corner codes, roads and tile choice: real (`FUN_08aa5240`,
+    `FUN_08aa6ee0` and helpers, read in the export, the unclear parts checked in the
+    machine code). The tile tables are read from the painter's code at run time.
+  - where the roads fall: depends on the heights, which aren't checked against the
+    game yet. Checked in the cloud: Mass Driver and Waste Disposal show road and
+    panel tiles like PPSSPP's. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle on
+  Mass Driver and on Waste Disposal Site. `ctest -R built_tiles` (needs the disc).
+- **Docs updated:** `docs/battle.md` ("Built maps' floor"), `docs/DESIGN.md` (plan
+  steps 1-3 done).
+- **Known gaps:** the built maps' pieces (buildings, tanks, crates) aren't ported yet.
+
+## 2026-12-05: Battle camera pulled back 5 units, the game's RC view, texture mipmaps
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - Every battle view is pulled back 5 units along its line of sight, as the game's
+    camera update does (the near distance taken off the view matrix). Your OKE is
+    about a quarter smaller on screen.
+  - A battle where you drive an OKE (button chips) uses the game's RC view instead
+    of the port's old chase view: behind the OKE at its body's distance, easing at
+    12 a second, turning to pitch at a target in front. The Change Camera View chip
+    now turns and zooms it (views 0-4).
+  - Textures use their mipmap levels: the GE reads every level and picks one per
+    pixel by the texel step; `picture_bind` binds all of a GIM file's levels. The
+    battle's 3D draws use the frame's filter (7, 1) instead of the port's (1, 1).
+- **Why:** the owner's Plains, Wasteland and Mass Driver shots (same body, Moonlight)
+  showed the port's OKE too big next to PPSSPP, and Mass Driver's walls and floor
+  speckled.
+- **Real or guess or not tested:**
+  - the 5-unit pull-back: real (`FUN_0886d5f4`'s tail, `FUN_08b086e4` = near).
+  - RC view: real (`FUN_0886fbf4`, `FUN_0886ffe8`, `FUN_0886a4b8`, read in the export
+    and the machine code), except a 10° tilt kept as a stand-in: by the code the view
+    is level, PPSSPP shows it about 9° down. Views 5 and 6 aren't ported.
+  - mipmaps: the game binds every level (`FUN_08b581c4`) and its frame state is
+    filter 7 / 1 (real); the GE's level of detail rounding is a guess.
+  - checked in the cloud with a forced driven OKE: Plains and Mass Driver, smoother
+    walls and floor far away. Not tested on Windows; Moonlight itself not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then the same
+  Plains / Mass Driver battles with Moonlight. `ctest -R "battle_camera|gu"`.
+- **Docs updated:** `docs/battle.md` ("Battle camera modes", Change Camera View),
+  `docs/graphics.md` (mipmaps).
+- **Known gaps:** the RC view's tilt (above); the battle runs about 5 % slower in the
+  cloud with per-pixel mipmap levels.
+
+## 2026-12-05: Battle maps: the game's 30° camera, sky and distant hills at 3/4 size, planet glow
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-ny9ctp` (not merged)
+- **What changed:**
+  - The battle camera's field of view is 30° (was 55°), with near 5 and far 10000
+    (was 1 and 4000). Everything past the player's OKE is about twice as big on
+    screen: trees, rocks, pillars, the enemy, the distant hills.
+  - The sky and the distant landscape are drawn at 0.75 scale at the world's origin,
+    as the game sets them up; the sky used to follow the camera at full size.
+  - GMO materials with a blend function (chunk 0x8094) are drawn with it, so the
+    Frozen Planet's planet is an additive glow instead of a picture in a black box.
+- **Why:** the owner's Plains, Wasteland, Special Research Area and Frozen Planet
+  shots (port next to PPSSPP) all showed the port zoomed out: small scenery, low
+  hills, small enemy, sky where PPSSPP shows hillside.
+- **Real or guess or not tested:**
+  - 30°, 5, 10000: real (CCameraPerspective's constructor `FUN_08b08708` and the
+    battle set-up's calls; nothing in the battle changes the field of view).
+  - sky and distant at 0.75 scale, fixed at the origin: real (constructors
+    `FUN_088a009c`, `FUN_088c35b8`; their updates read in the machine code).
+  - the blend factor numbering and the depth-write state: guess (only one value, 0 /
+    6 / 1, is on the disc, and additive fits a glow). The planet was not seen in a
+    cloud shot (the 30° camera rarely looks that high): not tested.
+  - checked in the cloud: Plains (map 00) now shows the green hillside behind the
+    field, Wasteland (map 01) the orange haze with large pillars, Frozen Planet (map
+    03) white and hazed, Desert (map 06) higher hills. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Free
+  Battle on Plains, Wasteland, Frozen Planet and Special Research Area. `ctest -R
+  "battle_camera|frozen_fog"`.
+- **Docs updated:** `docs/battle.md` (camera notes, "Stadium and distant scenery",
+  "Fog", "GMO notes").
+- **Known gaps:** the Special Research Area and the other maps whose parameter byte
+  0x1F is 1 (02, 04, 05, 08-15, 21, 24) still lack the game's pieces (containers,
+  buildings, towers: `FUN_08aa77f8`) and floor painter (`FUN_08aa6ee0`). Scenery
+  positions on Plains differ from PPSSPP (random number drift, as on the desert).
+  Fog on Frozen Planet looks lighter than PPSSPP's (not chased).
+
+## 2026-12-05: Title menu labels 2 px lower (measured)
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the title menu's button labels (Start Game, Continue, Network
+  Play, and the Story / Battle menu after it) are drawn 2 px lower.
+- **Why:** the owner's PPSSPP shot has them 2 px lower than the port. The port's
+  placement follows `FUN_088d7efc` (y + dy -4 + (button 24 - text 18) / 2) and the
+  font code down to the sprite; no reason for the 2 px was found, so the owner chose a
+  measured correction (`MENU_TEXT_NUDGE` in `entrance.c`). The copyright line already
+  matched.
+- **Real or guess or not tested:** measured, not from the code. A cloud screenshot
+  now matches the PPSSPP shot row for row. Not tested on Windows.
+- **How to test:** start the port: the labels sit centred on the buttons as in PPSSPP.
+- **Docs updated:** `docs/screens.md` (CEntranceWnd row).
+- **Known gaps:** the cause of the 2 px is unknown. The help line text looked about
+  1 px lower in PPSSPP too (not changed).
+
+## 2026-12-05: Select Map lists only the maps the save has
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** Battle Mode's Select Map row now holds only the maps the save has
+  (plus "RANDOM"); maps not bought from the Shop are left out instead of showing as
+  olive boxes. The row also shows the cut-off picture at the left edge, the arrows
+  show only when there is a map that way, and choosing a locked map is gone.
+- **Why:** the owner's port shot showed the Shop maps as empty olive boxes after
+  Docking Bay; PPSSPP stops at Docking Bay. The game's list relayout (`FUN_08aaf7a4`)
+  places only the switched-on entries, and the cursor's arrows follow whether an entry
+  exists before / after it (`FUN_08aafae4`, `FUN_08ab0be0`).
+- **Real or guess or not tested:** from the game code and compared with the owner's
+  PPSSPP shot in the cloud (a save with three maps gives the same row and arrow as the
+  shot). With every map switched on (a temporary test change, not committed) all 25
+  pictures load, the Shop maps included. Not tested on Windows. No automatic test
+  (the row needs the disc's order table).
+- **How to test:** Battle Mode > Test Program > Map > Select Map: the row ends at
+  the last map you own; buy a map in the Shop and it appears with its picture.
+- **Docs updated:** `docs/screens.md` (Map row).
+- **Known gaps:** the cursor jumps instead of easing, and the fading cursor frame
+  (part 0x5A) isn't drawn.
+
+## 2026-12-05: Picture cache full: battle clock, radar numbers and battle menu bars missing
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged; PR 25)
+- **What changed:** the picture cache grows from 256 to 2304 slots, and a picture that
+  can't load is logged once instead of every frame.
+- **Why:** the owner's console filled with `[picture] can't load parts/bs/bs_tnum0.gim
+  ... (cache full)` in a desert battle. Pictures are never freed in the port, so after
+  enough menus the 256 slots were used up: the battle clock (`bs_tnum0`, `bs_sec0`),
+  the radar's numbers (`bs_ranum`) and the battle menu's bars (`bs_menb*`, `bs_menl*`)
+  couldn't load, which is why the clock was missing and the battle menu showed plain
+  text with a thin help line.
+- **Real or guess or not tested:** checked in the cloud: with the cache cut to 100
+  slots the clock disappears, with the fix it shows; the battle menu with its pictures
+  loaded matches the PPSSPP shot (grey bars, green selection, two-line help). Not
+  tested on Windows. The cache still never frees anything, so memory use grows over a
+  session (see `docs/graphics.md` "Pictures").
+- **How to test:** play through several menus, then a battle: the clock shows at the
+  top right, and the battle menu (SELECT) has its bars. `ctest -R scene_files` loads
+  275 pictures at once.
+- **Docs updated:** `docs/graphics.md` ("Pictures").
+- **Known gaps:** pictures aren't released when a screen closes (the game does).
+
+## 2026-12-05: Desert fog, rock pillars and boulders, radar rock dots
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged; same PR as the
+  battle HUD entry below)
+- **What changed:**
+  - The GE renderer now does fog (it was ignored before), and battles turn on the
+    stage's own fog from its parameter file. On the desert that is a pink haze from 100
+    to 2500 units, so the far hills fade as in PPSSPP.
+  - The desert's rock pillars and boulders are drawn: the game's generator scatters 20
+    of them with a random walk on a 48 x 48 grid, each one of three rock models with
+    one of 16 turns, standing on the ground.
+  - The radar shows each rock's collision boxes as small yellow squares, as the game
+    does (these were the yellow dots in the PPSSPP shots).
+- **Why:** the owner's side-by-side shots (port vs PPSSPP, same direction) showed no
+  rocks, no yellow radar dots and a harsher sky and hills.
+- **Real or guess or not tested:**
+  - Real (from the game's code): the fog values and when fog is on (`FUN_0886936c`,
+    `FUN_08b214d4`, `FUN_08927090`); the scatter (`FUN_08aa53cc`, `FUN_0892137c`,
+    `FUN_08aacebc`); the placement (`FUN_08aad64c`); the radar boxes (`FUN_088630a8`,
+    `FUN_0890ce64`, `FUN_0890ea88`) and their colour (texel 0 of `bs_radm2`).
+  - Not checked: that the 20 rocks stand where the game puts them (it needs the whole
+    terrain generator's random sequence to match the game's); whether the game fogs
+    the sky (the port doesn't).
+  - Checked: cloud screenshots of a Test Program battle on the desert (rocks, dots,
+    hazy hills). New unit check in `gu_render` (fog), new test `desert_scenery`; ctest
+    in the cloud: only the usual disc-file failures (io_disc, story_steps,
+    music_decode, movie_skip). Not tested on Windows.
+- **Not bugs (checked):** in the owner's shots Ferdiad is a different OKE in each
+  game (other body model, a 10 x 10 program full of chips vs a small one, no second
+  team member, radar LV04 vs LV03), so the weapon window (110 / 30 vs 220 / 3), the
+  chip grid, the program log's CANCEL lines and the camera distance follow from that.
+  The radar's disc, rings and turning arena square already matched.
+- **How to test:** Battle Mode > Test Program, Map > Select Map > Desert, Start Test.
+  You should see rock pillars and boulders on the sand, small yellow squares on the
+  radar, and the far hills fading pink. `ctest -R "desert|gu_render"`.
+- **Docs updated:** `docs/battle.md` ("Scenery (rocks)", "Fog", "Missing", status
+  table), `docs/graphics.md` (fog), `README.md`.
+- **Known gaps:** the rocks aren't obstacles yet (OKEs and shots pass through, and
+  the Scan for Obstacles chip doesn't see them); the desert's distant mountains are
+  lower and further than in PPSSPP (where the game places them isn't read yet); GE
+  lighting is still missing, so models are a little brighter than in PPSSPP.
+
+## 2026-12-05: Battle HUD text, weapons and program log; desert ground tiles
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-v72775` (not merged)
+- **What changed:**
+  - The battle HUD now draws the game's program log (the left panel listing the last
+    9 chips the watched OKE ran, like `IF-BTN:BLUE`), the weapon window (weapon icons,
+    ammunition counts and bars, option uses), the status window's "HP / HEAT / ENER"
+    labels, the OKE's name in the HP bar, its member tab ("1"), the orange team marks
+    beside the bottom bar (one per live team member), the action text above the bar
+    ("Still", "Shoot 1", ...) and the speed ("0KM").
+  - The friend strip's member marks use the game's palette rule.
+  - The desert (and other maps whose terrain file says so) now paints its ground with
+    the game's three tile layers (rock, gravel, rippled sand by height, five variants
+    each) blended at their edges, instead of one rock tile everywhere.
+- **Why:** the owner's battle screenshots (port vs PPSSPP) showed these HUD parts
+  missing and the desert's ground looking wrong.
+- **Real or guess or not tested:**
+  - Real (from the game's code): every HUD position, table and string listed in
+    `docs/battle.md` "Battle HUD"; the tile painter `FUN_08aa69d0` and the blended
+    tile passes `FUN_0892783c`.
+  - Guess: which action name shows (the port's motion script number stands in for the
+    game's motion state; Shoot 1-5 while firing).
+  - Checked: cloud screenshots of a Test Program battle on the desert; the HUD parts
+    sit where they do in the owner's PPSSPP shot. ctest: only the usual disc-file
+    failures in the cloud (io_disc, story_steps, music_decode, movie_skip); new test
+    `desert_tiles` passes.
+  - Not checked: whether the ground layers fall where PPSSPP shows them (the heights
+    themselves aren't verified). Not tested on Windows.
+- **How to test:** Battle Mode > Test Program: pick an Enemy and a Friend, Map >
+  Select Map > Desert, Start Test. You should see the program log under the chip
+  window, the weapon window at the bottom right, "HP / HEAT / ENER", the name and tab
+  in the status window, the action text and the speed, and sand / gravel / rock
+  patches on the ground. `ctest -R desert_tiles` checks the painter's numbers.
+- **Docs updated:** `docs/battle.md` ("Battle HUD", "Ground tiles", "Missing", the
+  status table), `README.md`.
+- **Known gaps:** the desert's rock pillars and other scenery aren't drawn (and so
+  aren't on the radar); the `bs_trnbrk` marks, the flying height, the weapon name
+  pop-up, the damage console and counter window; maps with the other painter
+  (`FUN_08aa6ee0`) keep one tile.
+
+## 2026-12-05: Chip labels and the chip help line in Edit Chips
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Every chip face now has the game's small labels under or beside the main
+    picture: Shoot Reticle "W1 10", Start Reticle "ON" over "W1", Special Move's
+    number, counter names, distances, times, percentages and their units, Counter
+    Input's source pictures, and so on (`face_extra` in `src/game/oke_soft.c`).
+  - The help line describes the chip under the cursor from its settings, as the game
+    does: "Fire 10 shot(s) of Weapon 1 in Normal Mode." (new `src/game/chip_help.c`).
+    A chip with an error shows the error in red on the help line. The parameter menu
+    shows the edited chip's sentence, and the red warning on Processing Mode for an
+    endless Move / Rotate.
+  - The port's stand-in status box under the mini-map ("(5, 7) Shoot Reticle") is
+    removed: the game shows the chip and its error on the help line instead. Its
+    mod-features page is deleted. The zoom's Fit area keeps the same size.
+- **Why:** the owner's Edit Chips shots against PPSSPP (chip grid, and a chip clicked).
+- **Real or guess or not tested:**
+  - Real: the face routines (table `0x08C1F150`, `FUN_08a10730`..`FUN_08a1328c`) and
+    their helpers (`FUN_08a0d2d8`..`FUN_08a10254`); `MakePgChipHelp` `FUN_08a96f9c` and
+    its caller `FUN_08a95424`; three arguments the export dropped were read from the
+    machine code (the comparison byte for types 0x1A, 0x1C, 0x2E).
+  - Checked: Shoot Reticle's sentence equals the PPSSPP shot word for word (test);
+    cloud screenshots of Edit Chips and the parameter menu; a sheet of all chip faces;
+    `chexa-chip-face-test` (ten new face checks, help sentences for every type); ctest.
+  - Not checked on screen: a counter operation's sentence with its arrow (Shift-JIS)
+    character; the faces of chips not in the test save against PPSSPP.
+  - Not tested: real Windows.
+- **How to test:** OKE Configuration > a card > Software > Edit Chips; move the cursor
+  over chips and read the help line; circle on a chip and read it again.
+- **Docs updated:** `docs/screens.md` (The chip areas, Edit Chips), `docs/DESIGN.md`
+  (zoom), `docs/mod-features/` (status box page removed), `README.md`.
+- **Known gaps:** the scan range and angle pictures (sector / rectangle fans and the
+  direction / elevation dials) aren't drawn; the parameter windows' button guides
+  stay where the port had them.
+
+## 2026-12-05: System Menu: Sound Levels, Load Game, Backlight removed
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - **Sound Levels** opens the game's volume window (BGM, SE, VOICE bars). Left /
+    right change a volume, up / down move, triangle on VOICE plays the sample voice,
+    cross closes. Music, sound-effect and voice volumes now really change the sound,
+    and the saved volumes are applied when the game starts.
+  - **Load Game** asks Story Data or Battle Data, lists that kind's saves, loads the
+    one chosen and restarts Battle Mode or Story Mode with it (from either mode).
+  - **Backlight** is left out of the System Menu (a PC has no PSP backlight). This is
+    not native: `docs/mod-features/no-backlight-item.md`.
+- **Why:** the owner's System Menu screenshot ("Load Game, Sound Levels and Replay
+  aren't ported", remove Backlight).
+- **Real or guess or not tested:**
+  - Real: `CSoundVolumeWnd` (Create `FUN_08aa3004`, input `FUN_08aa3bf8`, draw
+    `FUN_08aa4270`), the system data volumes (+0 / +4 / +8, `FUN_0889c130`..), the
+    sound categories (`FUN_08b2c2e8`, `FUN_08b35770`, `FUN_08b3551c`), Load Game's
+    kinds (`FUN_08a61820`) and its end (`FUN_08abb0b8` case 6).
+  - Guess: the cursor bar colour in Sound Levels; the Story / Battle popup and file
+    list stand in for the PSP's own load list.
+  - Uncertain: a new system block has the voice volume at 0, yet voices are heard on
+    the PSP. The port starts a block still at the untouched defaults (1, 1, 0) with
+    voice 1 (port's choice; the owner reported the VOICE bar did nothing before).
+  - Checked: cloud screenshots of Sound Levels and the Load Game popup and list;
+    Load Game from Battle Mode into Battle Mode and into Story Mode (logs); ctest.
+  - Not tested: real Windows; hearing the volume change (the cloud has no audio).
+- **How to test:** Battle Mode > System Menu > Sound Levels / Load Game.
+- **Docs updated:** `docs/screens.md` (System Menu), `docs/mod-features/`.
+- **Known gaps:** Replay (owner chose a later PR), Customize Music, Installed Data;
+  the system data isn't written when Sound Levels closes.
+
+## 2026-12-05: Map menu, Select Map picture row, Map Size and Barricade popups
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Map Size and Barricade now open the game's small popups (180 / 360 / 540 m;
+    No / Normal / Damaging Barricade) with the cursor on the current value. Before,
+    pressing circle on them did nothing (the port used left / right instead).
+  - The Map menu shows the stage window on the right as the game does (mode 1):
+    "FIELDnn" and the stage name on a top band, then the picture, Map, Air Temp. and
+    Barricade. A random stage shows "RANDOM" and "Select Randomly".
+  - Select Map is now the game's picture row: three pictures and part of a fourth,
+    yellow arrows beside the cursor's picture, the name bar under them and the
+    "Select Randomly" key guide. Left / right move (wrapping), circle picks,
+    triangle picks randomly, cross goes back. Place 0 of the row is the "RANDOM"
+    picture, as in the game's order table.
+  - Locked stages show the `bf_mpil` picture and can't be chosen.
+- **Why:** the owner's Map menu, Select Map and Map Size screenshots (port vs PPSSPP),
+  and "clicking on Map Size does nothing".
+- **Real or guess or not tested:**
+  - Real: the popups (`CPopupMenu` places and strings 14-19, help 0x45 / 0x46),
+    `CStageInfoWnd` mode 1 (`FUN_08aa8f2c`: "FIELD%02d" from the order table,
+    `FUN_08aae854`, "RANDOM" and stage 0x19's name), the order table with "RANDOM"
+    at place 0, `CStageSelectWnd` at (0, 0x50), pictures 136 apart, name window at
+    y 164, key guide string 54.
+  - Guess (matched to PPSSPP, not found in the code): the pictures' shadow, the
+    arrows (`sd_arro1` turned a quarter, drawn as a strip because the port's sprites
+    can't turn), the name bar's 8 x 16 text, and `bf_mpil` as the locked picture.
+  - Checked: cloud screenshots of the Map menu, both popups, Select Map, a random
+    stage, and ctest (only the expected disc-file failures).
+  - Not tested: real Windows.
+- **How to test:** Battle > Test Program > Map.
+- **Docs updated:** `docs/screens.md` (Map).
+- **Known gaps:** the game's random choice marks several stages (`+0x6c4`); the port
+  keeps one (stage 25).
+
+## 2026-12-05: Select OKE to Test: the Enemy / Friend popup and Register Member
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Select OKE to Test now opens the game's small Enemy / Friend popup.
+  - Choosing a side opens the same Register Member screen as Team Formation (three
+    slots, team card, formation, key guide), on that test team; up / down change team.
+  - The card grid lists the 32 cards, then Target Drone and the other simulation OKE
+    as 33 and 34.
+  - Register Member's code moved from `team_menu.c` to `team_members.c` so both
+    screens share it. Team Formation is unchanged on screen.
+  - New `UiPopup` (CPopupMenu) in `ui.c`, for the Map Size and Barricade popups next.
+- **Why:** the owner's Select OKE to Test screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_08827c98` (popup and card), `FUN_08a6fce8`, `FUN_08a700c0`,
+    `FUN_08829970`, CBattleTestString 0x25, 0x2C, 0x2F, 0x30, 0x3F-0x43.
+  - Guess: the popup's cursor bar look and its y, matched to the PPSSPP shot.
+  - Checked: cloud screenshots of the popup, slots, card grid, a registered Target
+    Drone, and Team Formation's Register Member and card grid.
+  - Not tested: real Windows.
+- **How to test:** Battle > Test Program > Select OKE to Test.
+- **Docs updated:** `docs/screens.md` (Select OKE to Test).
+- **Known gaps:** the weight / manual-OKE / team-count checks aren't ported.
+
+## 2026-12-05: Test Program screen as the game draws it
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The Test Program screen now shows the game's ENEMY and FRIEND team cards (pictures,
+    names, formation grid), "VS", "Test time" with the time, and the map panel (stage
+    picture, Map size, Air Temp., Barricade) instead of the port's own boxes.
+  - The test teams and settings (stage, map size, test time, barricade) are now kept in
+    the save where the game keeps them, so they survive a save and load. A new game
+    starts at 120 s, 540 m, Normal, as in the game (the port used 30 s).
+  - The Test Time button no longer shows the value (the game's doesn't).
+  - The simulation OKEs (Target Drone) are game cards 32 + 6 and 32 + 7 with their own
+    names and pictures; they were "Simulation OKE 1 / 2" before.
+  - New team cards get "no card" members as the game's constructor sets them (before,
+    the port left card 0 there). Older port saves are repaired on entering the Test
+    Program.
+- **Why:** the owner's Test Program screenshot (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_08830e0c`, `FUN_08831168`, `FUN_08831424`, `FUN_08acacb8`, `FUN_08aa8d00`,
+    `FUN_08aa97d4`, `FUN_08aa8f2c`, `FUN_08aa887c`, `FUN_0887e190`, `FUN_0889c51c`,
+    `FUN_08824084`, `FUN_08ad321c`, `FUN_0889f260`.
+  - Checked: cloud screenshots against the owner's PPSSPP shot; savedata test cases.
+  - Not tested: real Windows; Story Mode's Test Program (type 9 cards drawn as type 8).
+- **How to test:** Battle Mode > Battle > Test Program; register an Enemy and a Friend.
+- **Docs updated:** `docs/screens.md` (Test Program, Select OKE to Test).
+- **Known gaps:** Select OKE to Test's own screen, the Map menu and its popups come in
+  the next PRs; the cursor on the member being chosen is the port's until then.
+
+## 2026-12-05: Battle screen's Victory Points and record windows
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The Battle screen (Test Program / Battle Arena / Matchmaking) now shows the game's
+    "Victory Points" window at the top right and the record window under it: "Test
+    Programs Run", "Battle Arena Record" with medals, "Number of Battles" (Story Mode:
+    the rows of its menu items, with "Completed Missions").
+  - The picture of two OKEs the port drew there was the port's own; removed.
+  - After a test, arena or mission battle, its record goes up by one, as in the game.
+- **Why:** the owner's Battle menu screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `FUN_0888206c`, `FUN_08821a50` and its rows, `FUN_0885e0c4` / `FUN_0885e358`,
+    the records at `+0x481F0`.
+  - Checked: a cloud screenshot against the owner's PPSSPP shot.
+  - Not tested: real Windows; Story Mode's rows; medals (the test save has none).
+- **How to test:** Battle Mode > Battle.
+- **Docs updated:** `docs/screens.md` (Battle (select)).
+- **Known gaps:** the arena's medal and Victory Points award after a win aren't ported.
+
+## 2026-12-05: OKE card pictures taken as the game takes them
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The port now takes each OKE card's picture (the 48 x 48 close-up on the card) when
+    you leave Hardware Setup, OKE Customization or Emblems on a card in use, as the
+    game does. Before, it never took one, so cards designed in the port showed an
+    empty dark grey box.
+  - Port-only repair: cards in use whose picture is blank get it when OKE
+    Configuration or Team Formation opens
+    (`docs/mod-features/card-picture-repair.md`).
+  - Platform: `sceGuCopyImage` (a GE block transfer) and `psp_gu_frame_buffer`.
+  - `okemodel_bone_position`: where a bone sits in a pose.
+- **Why:** the owner's report "there were no icons in the select OKE card menu".
+- **Real or guess or not tested:**
+  - Real: `FUN_08a77758` (background, snapshot camera, copy of the 0x60 square halved
+    to 0x30), `FUN_088fde78` mode 3 (table `0x08c7e300`), the close-up viewport in
+    `FUN_088fb530`.
+  - Checked: all 12 test-save cards retaken in the cloud and compared with the
+    pictures the game stored in them: same framing and size.
+  - Guess: the colour reduction (median cut, not the game's `FUN_08a37184`).
+  - Failures on the way: the first try read the frame buffer while the frame was
+    still being built (every card got the same stale picture); the second copied from
+    the draw buffer, but `render.c` swaps buffers before the packet runs; the third
+    drew the shared viewer model, which the screen recoloured later in the same
+    packet. The fix uses the displayed buffer at build time and a model of its own.
+  - Not tested: real Windows; a card made from scratch in the port (tested by
+    retaking the test save's cards).
+- **How to test:** see the PR.
+- **Docs updated:** `docs/screens.md` ("The OKE card's picture"),
+  `docs/mod-features/card-picture-repair.md`.
+- **Known gaps:** the card's picture zoom and pan words aren't applied.
+
+## 2026-12-05: Team Formation as the game draws it
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - The game's team card: number, name, owner, the members' names and pictures,
+    the emblem, the formation grid, and "Battles No." and "Rating" in Battle Mode.
+  - Top menu: the card shows the selected team, and nothing shows when no team is
+    selected (it used to show an empty window).
+  - Select Team: a column of team cards with the cursor and a scroll bar, under the
+    "Select Team" title, instead of a text list.
+  - Register Member: the team card at the top right, the formation grid beside it,
+    and three panels (First / Second / Third OKE) with the member's card or the
+    "ENTRY" picture; left / right move between them, as in the game (it was up /
+    down). The button guide "Select OKE / Unregister / Formation".
+  - Picking an OKE for a team uses the Select OKE Card grid.
+  - "No team is selected" and the other Team Formation warnings are red.
+  - Each OKE card keeps its own picture, so a screen with several cards can't show
+    one card's picture on another.
+- **Why:** the owner's Team Formation screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `CTeamCardDrawer` (`FUN_08acd908` and its parts), layout `FUN_08ad2c84`,
+    `CTeamMemberCardListWnd` (`FUN_08ac86f0`, `FUN_08ac9cf0`), `CTeamFormationWnd`
+    (`FUN_08abe480`, `FUN_08abe5c8`), help colours `FUN_08ac77d4`.
+  - Checked: cloud shots of every screen, compared with the owner's shots.
+  - Guess: the spacing of Select Team's cards (0x68, measured; the game bends them
+    on a carousel); the key guide's part and place.
+  - Not tested: real Windows; Story Mode's team card; installed teams.
+- **How to test:** Battle Mode > Team Formation: Select Team, Register Member,
+  then circle on a slot.
+- **Docs updated:** `docs/screens.md` (Team Formation).
+- **Known gaps:** an OKE that takes more than one spot isn't shown across slots;
+  the grid marks don't slide; the "new" mark and the card shine aren't drawn.
+
+## 2026-12-05: Select OKE Card as the game's card grid; help text wraps
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:**
+  - Select OKE Card (and choosing where to copy) shows the cards as the game does:
+    two columns of full card windows, two rows at a time, with the game's number
+    pictures, the green cursor frame and a scroll bar on the right. Up, down, left
+    and right move between cards.
+  - The button guide "Delete / Copy" at the bottom left ("Paste" while copying), and
+    the game's help lines for these screens.
+  - On every screen, a help line too long for one row now wraps onto a second row
+    as in the game, instead of running off the right edge.
+  - The card grid is shared code, ready for Team Formation's Register Member.
+- **Why:** the owner's Select OKE Card screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: `COkeCardSelectMngr` (`FUN_089e9618`, `FUN_089eaa08`, `FUN_089ebc94`),
+    help box `FUN_088ffcac` / `FUN_088ffec0`, FSTRING::ClipDraw `FUN_08b164c4`.
+  - Checked: cloud shots of the grid, scrolling, copy mode, the wrapped help line;
+    ctest (only the four partial-disc tests fail, as before).
+  - Guess: the exact wrap test (a character starts a new line when it would pass
+    464 px).
+  - Not tested: real Windows; the delete question against PPSSPP.
+- **How to test:** OKE Configuration > Select OKE Card.
+- **Docs updated:** `docs/screens.md` (Select OKE Card row).
+- **Known gaps:** the game's 3D carousel is drawn flat; the stacked card edges and
+  the "new" / key marks aren't drawn.
+
+## 2026-12-05: Notes laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 18, merged)
+- **What changed:**
+  - The ten notes now sit in one white panel, as in the game, instead of seven
+    separate boxes. Your OKE shows faintly through it.
+  - A scroll bar on the right.
+  - The button guide at the bottom left ("Select Individually", "Edit All", and the
+    guides for marking, moving and copying), on the game's dark band.
+  - The cursor box is the game's size.
+- **Why:** the owner's Notes screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: panel `FUN_088ace40`, cursor `FUN_088ab724`, window and scroll bar
+    `FUN_088a6a10` / `FUN_088b28d0`, guide strings `FUN_088a7900` / `FUN_088a7bac` /
+    `FUN_088a7d44` / `FUN_088a7dac`, band `FUN_088aa55c`.
+  - Checked: cloud shot of the screen.
+  - Guess: which guide shows while a menu is open (the last one, as the game doesn't
+    change it there).
+  - Not tested: real Windows; marking, moving and copying against PPSSPP.
+- **How to test:** OKE Configuration > Notes.
+- **Docs updated:** `docs/screens.md` (Notes and OKE viewer rows).
+- **Known gaps:** the scroll bar's thumb jumps instead of sliding.
+
+## 2026-12-05: Emblems: the OKE close-up, the button guide and the game's grid
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 17, merged)
+- **What changed:**
+  - A close-up of your OKE on the right of the Emblems screen, in its own framed
+    window, looking at the emblem place the editor is on. In Placement, moving
+    between places 1-3 swings the camera to each place. The analog stick turns it.
+  - The button guide under the canvas ("Rotate Camera", "L R Select Color", and the
+    other modes' guides), from the game's own strings.
+  - The grid lines are faint, as in the game, with the middle two lines brighter.
+- **Why:** the owner's Emblems screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: window and view `FUN_088ccb10` / `FUN_088d2814`, camera presets
+    `FUN_088fde78` (table `0x08c7d770`), place change `FUN_088cbba0`, guide strings
+    `FUN_088d2554`, grid `FUN_088c8380`.
+  - Checked: cloud shots of the screen and of Placement moving through the places.
+  - Guess: the easing between places is linear over 1/6 s; the close-up shows the
+    card's saved emblem, not your edits before you leave.
+  - Not tested: real Windows; a side-by-side with PPSSPP on the same card.
+- **How to test:** OKE Configuration > Emblems. Move the analog stick, then pick
+  Placement and press left / right.
+- **Docs updated:** `docs/screens.md` (Emblems and OKE viewer rows).
+- **Known gaps:** the team emblem editor has no close-up (the game has none there
+  either).
+
+## 2026-12-05: OKE Customization laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, merged)
+- **What changed:**
+  - The colour info window on the right: "Paint Pattern n", "Polish Level n", and
+    Main and Accent colour swatches that show the colour and the polish, as in the
+    game. It replaces the card window, which the game doesn't show here.
+  - The Paint Pattern window: the game's size and frame, the big number pictures, a
+    dark box under the current number with the number in white, sliding as you move,
+    and the saved pattern marked. Polish uses the same frame and the game's width.
+  - "Rotate Camera" in the button strip at the bottom left.
+  - The menu keeps its selected button while a window is open.
+  - The help line now stays "Change the color of your OKE..." in every part of this
+    screen, as the game does (the port used to show each item's own line, which the
+    game never shows).
+- **Why:** the owner's OKE Customization screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Real: setup `FUN_088ba534`, info window `FUN_088a30dc` / `FUN_088a31f8` /
+    `FUN_088a3310`, swatch `FUN_088a4528` / `FUN_088a4bf0`, design window
+    `FUN_088a07a8` / `FUN_088a0b80`, frame `FUN_08ae2b28` / `FUN_08ae4e78`, help
+    `FUN_088bc9fc`; sizes read from the machine code where the export lost them.
+  - Checked: cloud shots against the owner's PPSSPP shot.
+  - Guess: the white digit under the cursor is clipped with a scissor (the game uses
+    the stencil); same look.
+  - Not tested: real Windows; Main / Accent Color and Polish against PPSSPP.
+- **How to test:** OKE Configuration > OKE Customization, then Design, Main Color,
+  Polish.
+- **Docs updated:** `docs/screens.md` (OKE Customization row).
+- **Known gaps:** the windows' slide-in animations are the port's.
+
+## 2026-12-05: Chip grid: no more light lines; the zoom hint moves to the button strip
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 16, merged)
+- **What changed:**
+  - The thin light lines across the chip grid (one down, one across, near the
+    cursor) are gone. They were a port bug: the floor tiles' screen places were
+    worked out in single precision, and for one column and one row the rounding came
+    out a pixel different from the tile beside it, leaving a 1-pixel gap where the
+    background showed through. The places are now worked out in double precision and
+    each tile runs to where the next one starts.
+  - The port's zoom hint (`SELECT Zoom 100%`) is now in the button-hint strip above
+    the help line, at its right end (a line higher when the game's hints fill the
+    strip), instead of in the dark info box.
+- **Why:** the owner's chip grid screenshots (port vs PPSSPP).
+- **Real or guess or not tested:**
+  - Checked: cloud shots with the background replaced by magenta show no gaps at
+    100% and 75%, before (gap at x 143 and y 143) and after.
+  - Not tested: real Windows.
+- **How to test:** Edit Chips: no light lines on the grid; press SELECT and watch the
+  hint at the bottom right change (100%, 75%, 50%, 33%, Fit).
+- **Docs updated:** `docs/mod-features/chip-grid-zoom.md`,
+  `docs/mod-features/chip-grid-status-box.md`, `docs/screens.md`.
+- **Known gaps:** the game's button sheet has no SELECT picture, so SELECT is text.
+
+## 2026-12-05: Placed-chip menu (parameter sub-menu) laid out as the game's
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** circle on a placed chip now shows the game's layout: the
+  sub-menus as the game's button column under the title band; the chip itself in a
+  small striped window at the bottom left, on top of the help line; and a wide striped
+  panel to its right listing the chip's settings ("Assign Button 4", "Button Status
+  Press Any Once"), numbers in the game's digit pictures with their unit, text in the
+  game's blue, and a faint white bar under the row the cursor is on. The status box
+  (cell and chip name) is hidden here, as in PPSSPP. The help window's top is now
+  `UI_HELP_Y` in `ui.h`.
+- **Why:** the owner's PPSSPP "Button Assignment" screenshot.
+- **Real or guess or not tested:**
+  - Real: `SetupSubMenu` `FUN_08a8ddbc`, `CPgChipRefWnd` `FUN_08a13b08` /
+    `FUN_08a13dc4`, `CPgChipInfoWnd` `FUN_08a06084`, its rows `FUN_08a063f0` /
+    `FUN_08a03c24` / `FUN_08a04828` / `FUN_08a041d8`, values `FUN_08a09a30`,
+    numbers `FUN_08a05150` / `FUN_08a052ac` / `FUN_08a0521c`, highlight `FUN_08a05a4c`.
+  - Checked: cloud shots of Action Assessment, Lock-On (two columns) and Halt (digits
+    with the "/30s" unit) against the PPSSPP shot's layout.
+  - Guess: the help window's top (226) is still the port's, and the windows sit on it.
+  - Not tested: real Windows; the Button Input chip itself (the test save has none).
+- **How to test:** OKE Configuration > Software > Edit Chips, Circle on a placed chip.
+- **Docs updated:** `docs/screens.md` (Parameter sub-menu row).
+- **Known gaps:** the range / direction pictures in the panel's left column are text;
+  the list and dial windows that open from the menu keep the port's places.
+
+## 2026-12-05: Chip list (picker) laid out as the game's; striped windows' exact layout
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip list that opens from Edit Chips now has the game's striped
+  window at the game's place, the five page tabs above it in the game's order and look
+  (Process, Conditional Branch, Action Order, Direction Order, All Sorts; the current
+  one bright, drawn over the title band), the chip name in its own small window under
+  the list, and the game's scroll bar. The port used to label the pages with the wrong
+  tab pictures (page 0 showed "Action Order"). The striped windows everywhere
+  (`CStripeWnd`) are now drawn exactly as the game does (edges kept at 16 px, the
+  light stripe before the bottom edge); the shared drawing moved to `ui.c`.
+- **Why:** the owner's PPSSPP chip list screenshot.
+- **Real or guess or not tested:**
+  - Real: `FUN_08a16bc8` (sizes and place), `FUN_08a1736c` (draw and clip),
+    `FUN_08a14e28` (tabs), `FUN_08a16870` / `FUN_08a16a74` (name window),
+    `FUN_08ab2d60` / `FUN_08ab317c` / `FUN_08ab31cc` (striped window).
+  - Checked: cloud shots against the owner's PPSSPP shot (place, tabs, name bar, scroll
+    bar), and the Hardware screen's windows still match.
+  - Guess: the scroll bar's thumb counts rows (the game counts pixels).
+  - Not tested: real Windows.
+- **How to test:** Edit Chips, Circle on an empty cell: the list opens with the tabs
+  on top; L / R move the bright tab; the chip's name shows in the small bar below.
+- **Docs updated:** `docs/screens.md` (the chip list row).
+- **Known gaps:** the cursor is still the port's; the window looks a little see-through
+  over the grid (not compared, PPSSPP's list was full there).
+
+## 2026-12-05: Chip faces: numbers, mirrored arrows, Halt and Wait labels
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Rotate and Move chips show their amount ("30°", "120m") instead of
+  nothing; Rotate left's arrow is mirrored as in the game; Halt shows its time
+  ("STOP 14/30s"); Wait shows its condition (ALL, MOVE, ...). Every face glyph now uses
+  its table's flip and turn bytes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot ("30°", "STOP 14/30s", a
+  left-turning Rotate arrow).
+- **Real or guess or not tested:**
+  - Real: `FUN_08a0d2b0` (glyph word split), `FUN_08a10a4c` / `FUN_08a10938` (numbers),
+    `FUN_08a0d43c` / `FUN_08a0d2d8` / `FUN_08a0d524` (number drawing), `FUN_08a10760`
+    (Halt), `FUN_08a10820` (Wait).
+  - Guess: byte 3 is the sprite's corner (quarter turn) as `picture_draw_ex` takes it;
+    read from the call chain, not checked on a sideways Move in PPSSPP.
+  - Checked: `chexa-chip-face-test` renders them (new checks for each); the sheet
+    matches the owner's PPSSPP shot for Rotate left 30° and STOP 14/30s.
+  - Not tested: real Windows.
+- **How to test:** Edit Chips on a program with Rotate, Move and Halt chips: the
+  numbers show under the arrows and under STOP.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the other types' small numbers and marks (Assess Analog's stick and
+  others) still aren't drawn. Your port shot showed "ANY" where PPSSPP shows "ANY F":
+  the port draws the label the chip holds, and the two programs differ elsewhere
+  too (a Return where PPSSPP has a chip), so the saves likely differ; not a code bug
+  as far as I can tell.
+
+## 2026-12-05: Edit Chips grid frame and floor
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the chip grid now has the game's rounded metal frame (with the notches
+  along the top) and its patterned floor. Empty cells show the floor instead of grey boxes.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: `CAreaWnd`'s floor (`FUN_08a2c7d4`, pictures `sd_soct0`-`3`, sizes 0x40 / 0x10
+    from `FUN_08a0bd64`..`7c`) and frame (`FUN_08a2cddc`, `sd_wind1`), and that empty
+    cells draw no tile (`FUN_08a2b3d8`).
+  - Guess: the floor is clipped to the area's window (PPSSPP shows no floor outside it).
+  - Checked: cloud shot against the owner's PPSSPP shot (frame place and look match).
+  - Not tested: real Windows; the zoomed-out levels (the port's zoom) were not looked at
+    closely.
+- **How to test:** Software Setup > Edit Chips: a rounded frame round the grid, START in
+  a notch at the top, empty cells patterned rather than grey.
+- **Docs updated:** `docs/screens.md` (the chip areas row).
+- **Known gaps:** the floor pictures are partly see-through, so the menu background's
+  thin light lines show through in places; whether PPSSPP shows the same isn't checked.
+
+## 2026-12-05: Edit Chips button guide
+
+- **Date:** 2026-12-05
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** Edit Chips now shows the game's button guide above the help line
+  ("Select Individually / Drag / Rotate Destination", with "Rotate Branch" on judge
+  chips and "Pull" on empty cells). The chip list, chip picking, Move Start Location and
+  the exit step show theirs too.
+- **Why:** the owner's PPSSPP Edit Chips screenshot.
+- **Real or guess or not tested:**
+  - Real: which text per mode and per cell (`FUN_08a94ae4`), the picture
+    (`parts/soft/cm_btn_p.gim`, `FUN_08a9d03c` type 0), place (x 2, or 0x1DE - width in
+    the chip list; on top of the help window).
+  - Checked: cloud shot of Edit Chips against the owner's PPSSPP shot: same place, same
+    text for a chip; judge chip shows L Rotate Branch as the code says.
+  - Not tested: real Windows. Square (Drag / Pull) itself still isn't ported.
+- **How to test:** Software Setup > Edit Chips: the guide sits just above the help text
+  and changes between empty cells, chips and judge chips.
+- **Docs updated:** `docs/screens.md` (Edit Chips row).
+- **Known gaps:** the paste modes' flip / turn guides are left out (the port can't flip
+  or turn a pasted block yet).
+
+## 2026-12-04: Part window: the part leans as it spins
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the spinning part in the parts screen's preview window now leans
+  sideways as it turns, as in PPSSPP. Before, the port did the game's two turns in the
+  other order, so the part always stood upright on screen.
+- **Why:** the owner's PPSSPP Weapon 1 shot shows Tungsten Shell tilted diagonally.
+- **Real or guess or not tested:**
+  - Real: the order of the turns (`FUN_088fa634`: x turn built first, y turn applied to
+    it). The order alone explains the shot: with the old order the part's axis can only
+    lean toward or away from the camera, never sideways.
+  - Checked: cloud shots of Tungsten Shell at four moments: it leans and the lean swings.
+  - Not tested: real Windows; the game's light (still not ported).
+- **How to test:** OKE Configuration > Hardware > Weapon 1: the shell in the right-hand
+  window leans and sways as it spins.
+- **Docs updated:** `docs/DESIGN.md` (the spinning part window).
+- **Known gaps:** none known.
+
+## 2026-12-04: Parts list scroll bar as the game draws it
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** the parts lists' scroll bar is now the game's: a separate box right
+  of the list (picture part 0x42), a dark well and a white thumb. Before, the port drew a
+  thin bar of its own.
+- **Why:** the owner's PPSSPP Weapon 1 screenshot shows the bar as its own dark box.
+- **Real or guess or not tested:**
+  - Real: `CCtrlScrollBarListAnim` (`FUN_088b2f00`, `FUN_088b2b7c`): place, size, well
+    inset, thumb size and position.
+  - Checked: cloud run on the Body list (thumb moves as the list scrolls).
+  - Not tested: real Windows; not compared pixel by pixel with PPSSPP.
+- **How to test:** OKE Configuration > Hardware > Body, scroll down: the box right of the
+  list has a white thumb that moves down.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known.
+
+## 2026-12-04: Ammo Amount prompt when choosing a weapon
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (PR 14, not merged)
+- **What changed:** choosing a weapon (not "None") in a Weapon list now opens the game's
+  "Ammo Amount" prompt beside the list. Up / Down change the amount, Circle fits the
+  weapon with it, Cross goes back to the list. While it is open the weight and the
+  bottom strip ("Ammo Amount", "Weight") follow the amount. Before, the port fitted the
+  weapon at once with 100 rounds or the old amount.
+- **Why:** the owner's PPSSPP screenshot (Tungsten Shell, 110 rounds, weight 8160 where
+  the port showed 8100: 10 rounds x 6 kg).
+- **Real or guess or not tested:**
+  - Real: when it opens, start value, range and step (`FUN_088db208`, `FUN_089e306c`),
+    input (`FUN_089e2590`, `FUN_089e33dc`, `FUN_089e34b0`), layout and pictures
+    (`FUN_089e10e0`, `FUN_089e2b14`, `FUN_089e283c`, `FUN_089e2dac`, `FUN_089e1fac`), the
+    specs window's mode 1 (`FUN_088dd7fc`), fitting (`FUN_088f45c4`).
+  - Checked: cloud run: Tungsten Shell on Target Drone, two ups from 0 gave 10 (step 5,
+    capacity 990), weight and strip followed, circle fitted it with 10 rounds.
+  - Guess: the frame's border width; when the game's range is invalid (it keeps the last
+    one) the port clamps instead.
+  - Not tested: real Windows; the window's slide-in.
+- **How to test:** OKE Configuration > Hardware > Weapon 1, Circle on a weapon: the
+  prompt opens; Up / Down change it in steps of 5 (most guns) or 1; Circle fits it, and
+  the Hardware info window shows the new Ammo Amount and Weight.
+- **Docs updated:** `docs/screens.md` (parts lists row).
+- **Known gaps:** none known beyond the above.
+
+## 2026-12-04: Hardware screen rebuilt from the game's code
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** OKE Configuration > Hardware no longer shows the port's made-up
+  white table and the card window. It now has the game's layout: the category buttons
+  on two pages (Body .. Weapons, then Energy, Output and Options) with an arrow, turned
+  with Left / Right; the weight window at the top right; an info window under it with
+  the part the card holds in the selected category (labels, numbers and units); and the
+  button guide strip "Rotate Camera / Change Menu" at the bottom left, with the game's
+  button pictures. Menu buttons everywhere now draw unselected text in the game's grey
+  (7F7F7F) instead of dark grey.
+- **Why:** the owner's PPSSPP screenshot of the Hardware screen.
+- **Real or guess or not tested:**
+  - Real: page split and arrow (`FUN_088f9694`, `FUN_08ad7cd4`, `FUN_08ad8ad4`,
+    `FUN_08ad8cd4`); info window place, size, heights, rows and units (`FUN_089f42f8`,
+    `FUN_089f4474` read from the machine code for 0xB4 x 0x8C, `FUN_089f5ab0`,
+    `FUN_089f4850` .. `FUN_089f6050`); guide strings and switching (`FUN_088f9010`, the
+    screen's draw); guide layout and colours (`FUN_0891b438`, `FUN_0891b26c`, `FUN_08919c04`);
+    button text colour (`FUN_08897248`).
+  - Checked: cloud screenshots of Weapon 1 and Engine Output on page 2 against the
+    owner's PPSSPP shot: buttons on the same rows (28, 47, 66 ..), arrow, windows and
+    guide in place, values match (Tungsten Shell 76 P / 44 P / 40 P).
+  - Guess: when "Rotate Camera" is left out (the port shows it whenever the card is in
+    use); the page change animation is the menu's open slide.
+  - Not tested: real Windows; Body, CPU, armour and option info windows were not
+    screenshotted (same code path as the weapon one).
+- **How to test:** Battle Mode > OKE Configuration > Hardware. Up / down moves through
+  the categories; the window on the right shows the fitted part; Left or Right shows
+  Energy, Engine Output and the options and back.
+- **Docs updated:** `docs/screens.md` (Hardware row, "Button guides").
+- **Known gaps:** the info window's fade; the stripe window is still the port's
+  five-piece approximation.
+
+## 2026-12-04: Battle Mode menu layout and help text size
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the Battle Mode and Story Mode top menus use the game's
+  `CTopMenuWndRoot` layout: buttons 27 px apart (were 32), text 32 px from the button's
+  left (was 40), and the selected button grows and pulses as in the game. The picture on
+  the right (chip panel, robot, weapon) is at (182, 10) (was (192, 32)). The help text at
+  the bottom uses the font's own size, 8 x 16 (was 6 x 12), on every screen.
+- **Why:** the owner's PPSSPP screenshot of Battle Mode showed tighter buttons, the
+  picture higher and larger help text.
+- **Real or guess or not tested:**
+  - Real: pitch 0x1B, places and the selected button's growth (`FUN_08ad9150`,
+    `FUN_08899078`, `FUN_088999e4`, `FUN_08899e0c`); picture place (`FUN_08a604e8` with
+    0x1D6 - 0x120, 10); help style from the font's cell sizes (`FUN_08b15d98` ->
+    `FUN_08b15df0`).
+  - Checked: a cloud screenshot of Battle Mode lies on the PPSSPP one (scaled) to within
+    a pixel or two; the help text's width now matches on Battle Mode and Weapon 1.
+  - Guess: the pulse curve is the port's old approximation of `FUN_0888f870`; the
+    selected text takes the pulse as alpha, as the code reads.
+  - Not tested: real Windows; the Story Mode hub was not screenshotted.
+- **How to test:** start the game, load a save, open Battle Mode: the five buttons sit
+  closer together, the picture on the right is higher, and the help text is larger.
+- **Docs updated:** `docs/screens.md` (Battle Mode top menu row).
+- **Known gaps:** the picture's rise-in animation.
+
+## 2026-12-04: title bands stacked as the game does
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-p7piz7` (not merged)
+- **What changed:** the title bar at the top left of the menu screens is now the game's
+  stack of bands (`src/game/menu_title.c`, CMenuTitleWnd). Each screen shows its own
+  name ("Hardware", "Weapon 1", "Edit Chips", "Software Setup", a chip's settings such as
+  "Button Assignment") with the earlier screens' bands peeking out behind it, instead of
+  "OKE Configuration" everywhere. Battle Mode has the trophy band (`bf_ttl7`), Team
+  Formation the team colour (3), the System Menu "System" on colour 6. Bands slide in and
+  out as in the game. The band sits 30 px further left and the text is 16 px (it was 14).
+- **Why:** the owner's PPSSPP screenshots (Battle Mode, Hardware, Weapon 1, Edit Chips,
+  Button Assignment) showed other titles, a trophy icon and stacked bands.
+- **Real or guess or not tested:**
+  - Real: the band places, text place and size, animations and push / pop rules
+    (`FUN_0895f74c`, `FUN_089610ac`, `FUN_0895ef54`); the titles and colours each screen
+    pushes (see docs/screens.md, "Title bands").
+  - Real: band counts match the PPSSPP shots (3 on Hardware, 4 on Weapon 1 and Edit Chips).
+  - Checked in the cloud: screenshots of Battle Mode, Select OKE Card, OKE Configuration,
+    Hardware, Weapon 1, Software Setup, Edit Chips and Start Reticle's settings.
+  - Guess: Team Formation's From Save Data sits on Transfer Team Data; Team
+    Formation's other titles aren't matched to its modes.
+  - Not tested: on real Windows; the Lesson screen (no band yet), Shop categories, Team
+    Formation and the System Menu were not screenshotted.
+- **How to test:** `cmake --build --preset m32 && ./build/pc-m32/chexa-menu-title-test -v`
+  (all "ok"). In the game: Battle Mode shows a trophy band; OKE Configuration >
+  Hardware > Weapon 1 shows "Weapon 1" with three bands behind it.
+- **Docs updated:** `docs/screens.md` ("Title bands", and the OKE Configuration, Software
+  Setup, System Menu, Team Formation rows).
+- **Known gaps:** the guide arrow beside the band; the Lesson screen's "Lesson" band.
+
+## 2026-12-04: parts list icons, name colours and cursor bar
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-k53gga` (not merged)
+- **What changed:** on OKE Configuration's parts lists every armour, additional armour,
+  weapon and option name has its icon before it, as does the name in the specs strip
+  below. Names are coloured by the weight the OKE would have with that part on: green
+  under 70 % of the payload, dark grey up to 100 %, orange up to 130 %, red over. The
+  cursor is now the game's solid dark-grey bar with the name in white (it was the yellow
+  pulsing frame). Bodies and CPUs have no icon, as in the game; "No Weapon" / "none"
+  rows have no icon and the specs strip shows nothing for them. New `part_weight_state`,
+  `part_state_color` and `part_icon` in `src/game/oke_parts.c`.
+- **Why:** the owner's PPSSPP screenshot (Weapon 1, Gravestone, Cluster Hammer) showed
+  icons and green names the port didn't draw.
+- **Real or guess or not tested:**
+  - Real: the colours and what they mean (`FUN_088dad64` puts the part on a copy of the
+    card and takes `FUN_089edf40`'s weight state; `FUN_088da22c` maps it to
+    0xFF539C56 / colour 8 / 0xFF0F84DF / 0xFF1717D4), the cursor's colour 8 bar
+    (`FUN_088b3b8c`, no picture) and the white name inside it (stencil passes in
+    `FUN_088db7a4` / `FUN_088dc490`), the icon pictures (parts 7 `bf_icon1` and 0x9F
+    `bf_icon2`) and cells (`FUN_088d88a4`, `FUN_088d8770`), the places (+0xB / +0x1E,
+    specs +0x12 / +0x24). So green means "fitting this part keeps the OKE light (under
+    70 % of its payload)", not owned or unlocked.
+  - Real: in PPSSPP Napalm Rain sits on the light bar (fitted) and Cluster Hammer under
+    the dark cursor; 6760 / 10200 is 66 %, so the other two names are green.
+  - Checked in the cloud: screenshots of the Body list and a weapon list (Target Drone,
+    test save): colours, icons and bars as described. The Cluster Hammer list itself was
+    not reproduced.
+  - Guess: none in the rules. The cursor doesn't slide between rows as the game's does.
+  - Not tested: Windows.
+  - The body texture in the PPSSPP shot is the owner's own paint (Gravestone, paint
+    pattern 1 with brown / red colours; the port draws pattern 1 the same way). No change.
+- **How to test:** `ctest --test-dir build/pc-m32 -R oke_parts` (needs the disc): passes,
+  with the new icon and colour checks. In the game: Battle Mode → OKE Configuration →
+  Hardware → Weapon 1: icons before the names, the cursor row dark with a white name,
+  other names green / dark grey / orange / red by the weight shown top right when you
+  move onto them.
+- **Docs updated:** `docs/screens.md` (the parts lists), `README.md`.
+- **Known gaps:** the cursor's slide animation; the scroll bar is still the port's.
+## 2026-12-04: the weapon's shot count on the parts screen
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/weapon-shot-count` `fdab53d` (PR #10, Windows checked by the owner: matches PPSSPP)
+- **What changed:** on the weapon lists, Destruct. P. now shows the power, a mark and the
+  number of pieces a shot fires when there is more than one, as the game draws it (for
+  example Cluster Hammer "70x4P", Particle Explosive "32x8P"). Plain shells and beams
+  show the power alone. New `weapon_shots` in `src/game/oke_parts.c`.
+- **Why:** the last gap left on the parts screens after PR #9.
+- **Real or guess or not tested:**
+  - Real: the count is `FUN_088561ac`, read from the EBOOT's machine code: the weapon's
+    own count (table at `0x08bd5a24`); when that is 1, the bullet's piece count
+    (`0x08c69414` + 0x1C a bullet, 0 for a single bullet) or the missile's +4 x +8.
+    The drawing (`CDrawNumeric`'s second number after the mark) was already ported.
+  - Checked in the cloud: screenshots of the Cluster Hammer and Particle Explosive lists.
+  - Checked by the owner on Windows: matches PPSSPP.
+- **How to test:** `ctest --test-dir build/pc-m32 -R part_view` (needs the disc): passes,
+  with a new shot count check. In the game: a weapon list with a grenade, a missile or
+  a cluster weapon shows "power x count" under Destruct. P.
+- **Docs updated:** `docs/screens.md` (the parts lists), `docs/DESIGN.md`.
+- **Known gaps:** the main OKE view's eye (same camera function as the close-up).
+
+## 2026-12-04: docs/mod-features, one page per non-native feature (docs only)
+
+- **Date:** 2026-12-04
+- **Branch and commit:** `claude/project-thread-1e1hbc` (commit pending, not merged)
+- **What changed:** new folder `docs/mod-features/` with a page for each thing the
+  port adds that the PSP game lacks: chip grid zoom, the chip grid status box,
+  `--battle-hints`, keyboard / gamepad / `controls.ini`, the key names in the title
+  bar, the text keyboard stand-in, the window and `--scale`, `--unlock-all`, and the
+  other command-line options. Each says what it does, the buttons or keys, and its
+  limits. `README.md` there indexes them and lists what was checked and found to be the
+  game's own (camera modes, battle menu, System Menu, part window and others).
+  `docs/controls.md` points to the folder. No code changed.
+- **Why:** the owner's standing rule: every non-native feature gets its own document.
+- **Real or guess or not tested:**
+  - Real: every button, key and option on the pages was read from the code on `main`
+    (`a98671c`): `controls.c` defaults, `oke_soft.c` (SELECT in five grid modes),
+    `osk.c` (the keyboard's buttons), `battle.c` (`build_hints`), `main.c` (options),
+    `sdl_platform.c` (Escape, resizable letterbox window).
+  - Real: "native" for the camera modes, battle menu, System Menu and part window
+    comes from their MODLOG entries and docs, which trace them to the game's code.
+  - Not tested: nothing was run; docs only. "A part fitted under `--unlock-all` stays
+    on the saved card" and "counter names with small letters" are marked not tested on
+    their pages.
+  - Not found: an OKE Configuration view zoom added by the port. The game has its own
+    (L / R in a separate view mode, probably Snapshot), not ported.
+- **How to test:** nothing to build. Read `docs/mod-features/README.md` on GitHub and
+  try the buttons it lists in the game.
+- **Docs updated:** `docs/mod-features/` (new), `docs/controls.md`.
+- **Known gaps:** none known. New features must add their page in the same PR.
+
 
 ## 2026-11-29: parts screen numbers, units and the body close-up camera
 

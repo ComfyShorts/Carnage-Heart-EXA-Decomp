@@ -20,6 +20,7 @@
  * are the port's: what plays fades out over half a second, the next starts at its
  * row's volume. Story Mode's choices (by story progress) aren't ported. */
 #include "music.h"
+#include "sound.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -224,7 +225,8 @@ static int SDLCALL str_thread(void *arg)
             player_take(p, grain);
             if (p->vol > p->target)
                 p->vol = SDL_max(p->vol - p->step, p->target);
-            sceAudioOutputPannedBlocking(g.channel, (int)(p->vol * 0x8000), (int)(p->vol * 0x8000), grain);
+            int out = (int)(p->vol * sound_category_volume(SOUND_CAT_MUSIC) * 0x8000);
+            sceAudioOutputPannedBlocking(g.channel, out, out, grain);
             if ((p->finished && p->avail == 0) || (p->target <= 0.0f && p->vol <= 0.0f)) {
                 player_release(p);
                 SDL_LockMutex(g.lock);
@@ -382,6 +384,59 @@ static void next_from_list(int l, int kind)
         build_list(l);
 }
 
+void music_list_rebuild(int list)
+{
+    if (list < 0 || list > 2)
+        return;
+    if (!g.lists_built)
+        music_lists_build();
+    else
+        build_list(list);
+}
+
+/* FUN_0888d0fc / FUN_0888d18c / FUN_0888d21c: the rows in the list built from the
+ * ticks (all below 0x37). */
+int music_list_count(int list)
+{
+    if (list < 0 || list > 2)
+        return 0;
+    if (!g.lists_built)
+        music_lists_build();
+    return g.count[list];
+}
+
+int music_list_row(int list, int i)
+{
+    if (list < 0 || list > 2 || i < 0 || i >= music_list_count(list))
+        return -1;
+    return g.list[list][i];
+}
+
+/* FUN_0888c88c / FUN_0888c970 / FUN_0888ca54: Repeat -> Shuffle -> Random -> Repeat. */
+void music_change_play_mode(int list)
+{
+    int mode = savedata_bgm_mode(list);
+    savedata_set_bgm_mode(list, mode == 0 ? 1 : mode == 1 ? 2 : 0);
+}
+
+/* FUN_08b351c0(1): the BGM table's rows 1..0x36 that have a file. */
+int music_track_count(void)
+{
+    int n = 0;
+    for (int row = 1; row < BGM_ROWS; row++)
+        n += playable(row);
+    return n;
+}
+
+/* FUN_08b35234: the row of the i-th of them (FUN_08b35320(i, 1) is its record). */
+int music_track_row(int i)
+{
+    for (int row = 1, k = 0; row < BGM_ROWS; row++)
+        if (playable(row) && k++ == i)
+            return row;
+    return -1;
+}
+
 void music_title(void)
 {
     if (g.kind != MUSIC_TITLE)
@@ -392,6 +447,19 @@ void music_menu(void)
 {
     if (g.kind != MUSIC_MENU)
         next_from_list(0, MUSIC_MENU);
+}
+
+/* FUN_0888d9d4, when Software Setup opens (CSoftDesignFlow FUN_08a789fc): Story Mode
+ * plays row 0x11, Battle Mode the next track of the OKE Configuration list. */
+void music_design(void)
+{
+    if (g.kind == MUSIC_DESIGN)
+        return;
+    int mode = savedata_play_mode();
+    if (mode == PLAY_STORY)
+        music_play(0x11, MUSIC_DESIGN, true);
+    else if (mode == PLAY_BATTLE)
+        next_from_list(1, MUSIC_DESIGN);
 }
 
 void music_battle(void)

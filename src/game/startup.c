@@ -22,9 +22,11 @@
 #include "sound.h"
 #include "gamedata.h"
 #include "battle.h"
+#include "battle_menu.h"
 #include "entrance.h"
 #include "modelview.h"
 #include "pad.h"
+#include "shop_menu.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -373,6 +375,29 @@ static int application_init(void)
 
 /* ---- main loop ---- */
 
+/* Battle Mode (2) or Story Mode (4) after the entrance or the System Menu's Load
+ * Game; `loaded`: the save's data is already in. */
+static int start_mode(SaveKind kind, bool loaded)
+{
+    if (kind == SAVE_BATTLE) {
+        if (loaded && savedata_stock(STOCK_WEAPON, 0) == 0) {
+            /* A Battle Data file written before the port kept the stock (the game
+             * keeps "No Weapon" owned): give it a new game's. */
+            SDL_Log("[startup] the save has no parts stock: a new Battle Mode game's");
+            savedata_battle_mode_new();
+        }
+        /* The port's Shop unlock (not in the game, off by default): a new game and
+         * every loaded save get what the Shop sells, bought for free. */
+        if (shop_unlock_enabled)
+            shop_unlock_all();
+        battle_mode_start();
+        return 2;
+    }
+    /* Story Mode: FUN_088d3d80 mode 0 (new) or 3 (Story Data loaded). */
+    story_start(loaded);
+    return 4;
+}
+
 /* The graphics part of CApplication::Start (FUN_08806960) and of the main loop
  * (FUN_088064b0). Runs until the exit callback ends the thread in sceKernelExitGame. */
 static void main_loop(void)
@@ -419,27 +444,22 @@ static void main_loop(void)
                     savedata_battle_mode_new(); /* FUN_088d3d80 mode 1 */
                     if (entrance_player_name()) /* phase 7's keyboard */
                         savedata_set_player_name(entrance_player_name(), false);
-                } else if (savedata_stock(STOCK_WEAPON, 0) == 0) {
-                    /* A Battle Data file written before the port kept the stock (the
-                     * game keeps "No Weapon" owned): give it a new game's. */
-                    SDL_Log("[startup] the save has no parts stock: a new Battle Mode game's");
-                    savedata_battle_mode_new();
                 }
-                battle_mode_start();
-                entrance_running = 2;
+                entrance_running = start_mode(SAVE_BATTLE, entrance_loaded());
             } else {
-                /* Story Mode: FUN_088d3d80 mode 0 (new) or 3 (Story Data loaded). */
-                story_start(entrance_loaded());
-                entrance_running = 4;
+                entrance_running = start_mode(SAVE_STORY, entrance_loaded());
             }
-        } else if (entrance_running == 4 && !story_update(dt)) {
-            SDL_Log("[startup] back to the title");
-            entrance_start();
-            entrance_running = 1;
-        } else if (entrance_running == 2 && !battle_mode_update(dt)) {
-            SDL_Log("[startup] back to the title");
-            entrance_start();
-            entrance_running = 1;
+        } else if ((entrance_running == 4 && !story_update(dt)) ||
+                   (entrance_running == 2 && !battle_mode_update(dt))) {
+            int loaded = battle_menu_take_loaded();
+            if (loaded >= 0) { /* the System Menu's Load Game: CSystemMngr result 1 */
+                SDL_Log("[startup] Load Game: into %s", loaded == SAVE_STORY ? "Story Mode" : "Battle Mode");
+                entrance_running = start_mode((SaveKind)loaded, true);
+            } else {
+                SDL_Log("[startup] back to the title");
+                entrance_start();
+                entrance_running = 1;
+            }
         }
         psp_perf_end(PERF_LOGIC, perf_t0);
         render_end_frame(gfx);

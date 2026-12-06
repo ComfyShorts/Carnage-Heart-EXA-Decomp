@@ -15,8 +15,9 @@
  *     0x08c85100).
  * OKE Customization (oke_custom.c), Emblems (oke_emblem.c), Name OKE (the stand-in
  * keyboard osk.c), Notes (oke_notes.c) and Privacy Level (CSecretLevelWnd, here);
- * the card itself is COkeCard (oke_card.c). Snapshot and chip editing aren't ported. */
+ * the card itself is COkeCard (oke_card.c); Snapshot (CDesignMngr mode 8, here). */
 #include "oke_menu.h"
+#include "music.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +28,8 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
+#include "oke_snapshot.h"
 #include "numeric.h"
 #include "oke_card.h"
 #include "oke_custom.h"
@@ -86,6 +89,7 @@ typedef enum {
     MODE_NOTES,      /* mode 10: CCommentWnd (oke_notes.c) */
     MODE_CUSTOM,     /* modes 2-6: OKE Customization (oke_custom.c) */
     MODE_EMBLEM,     /* mode 7: CEmblemEditor (oke_emblem.c) */
+    MODE_SNAPSHOT,   /* mode 8: the card picture's framing (FUN_088be640 / FUN_088bf2f8) */
 } Mode;
 
 typedef enum { ASK_DELETE, ASK_COPY } AskKind;
@@ -93,14 +97,22 @@ typedef enum { ASK_DELETE, ASK_COPY } AskKind;
 static struct {
     Mode mode;
     UiMenu top;
-    int card_cursor, card_scroll;
+    int card_cursor;
     int copy_from;
     AskKind ask_kind;
     UiAsk ask;
-    int hw_items[HWI_COUNT], hw_count, hw_cursor;
+    int hw_items[HWI_COUNT], hw_count, hw_cursor; /* the shown page's items */
+    UiMenu hw_menu;  /* CTopMenuWndEx's page (FUN_08ad7cd4) */
+    int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
+    int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
+    /* The Ammo Amount prompt (CEquipmentSelectWnd +0x294 = 1, its CNumListWnd at
+     * +0x2A8 holding a CNumSupport): value, the range and the step */
+    bool ammo_open;
+    int ammo_value, ammo_min, ammo_max, ammo_step;
     int slider_item, slider_value, slider_keep; /* the tuning slider (CTuneWnd's +0xB4 / +0xB8) */
     int privacy;     /* CSecretLevelWnd +0xB0: 0 Public, 1 Private */
+    OkeSnapCam snap; /* Snapshot's settings while it is open (+0x6ff4 / +0x7010 hold the menu's) */
     const char *message;
     bool closing;
 } g;
@@ -161,13 +173,6 @@ static const TextStyle *small(void)
     return &st;
 }
 
-static const TextStyle *small_color(uint32_t c)
-{
-    static TextStyle st;
-    st = text_style(0, 5, 10, 10, 0, 4, c, 0);
-    return &st;
-}
-
 /* ---- the top menu ---- */
 
 /* setupTopMenu (FUN_088b9c28): the CTopMenuWnd on parts 8 / 9 / 0x85 (bf_menb2,
@@ -177,7 +182,7 @@ static const TextStyle *small_color(uint32_t c)
 static void build_top_menu(void)
 {
     int keep = g.top.cursor;
-    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 12, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     int card = current();
     for (int id = 0; id < ITEM_COUNT; id++) {
         if (!savedata_menu_limit(LIMIT_DESIGN + id)) /* FUN_0895e3c4 */
@@ -194,6 +199,7 @@ void oke_menu_open(void)
 {
     memset(&g, 0, sizeof g);
     oke_view_reset_turn(); /* not checked: when the game clears +0x18bf4 / +0x18bf8 */
+    oke_snapshot_queue_blank(); /* port-only: pictures of cards made before the port took them */
     build_top_menu();
     g.mode = MODE_TOP;
     ui_menu_open(&g.top);
@@ -204,22 +210,57 @@ void oke_menu_open(void)
 
 /* ---- the hardware menu ---- */
 
-static void build_hw_items(void)
-{
-    const OkeDataBase *card = savedata_card(current());
-    g.hw_count = 0;
-    for (int i = 0; i < HWI_COUNT; i++)
-        if (hw_item_shown(card, i))
-            g.hw_items[g.hw_count++] = i;
-    if (g.hw_cursor >= g.hw_count)
-        g.hw_cursor = 0;
-}
-
 static bool hw_item_enabled(int item)
 {
     if (!savedata_card_used(current()))
         return item == HWI_BODY; /* FUN_088f9694: FUN_08ad8944 on the rest */
     return true;
+}
+
+/* Whether a category goes on the second page (FUN_088f9694 fills page 1 with Body, CPU,
+ * Armor, Add. Armor and the body's weapons, page 2 with Energy, Output and options). */
+static bool hw_on_page(int item, int page)
+{
+    return (item >= HWI_ENERGY) == (page == 1);
+}
+
+static int hw_page_count(int page)
+{
+    const OkeDataBase *card = savedata_card(current());
+    int n = 0;
+    for (int i = 0; i < HWI_COUNT; i++)
+        n += hw_item_shown(card, i) && hw_on_page(i, page);
+    return n;
+}
+
+/* The shown page's CTopMenuWnd, at (0, 0x18 + 4) as the top menu, on bf_menb2 /
+ * bf_menl2, buttons the picture's height - 5 apart (FUN_08ad7cd4). */
+static void build_hw_items(void)
+{
+    const OkeDataBase *card = savedata_card(current());
+    if (g.hw_page == 1 && hw_page_count(1) == 0)
+        g.hw_page = 0;
+    g.hw_count = 0;
+    for (int i = 0; i < HWI_COUNT; i++)
+        if (hw_item_shown(card, i) && hw_on_page(i, g.hw_page))
+            g.hw_items[g.hw_count++] = i;
+    if (g.hw_cursor >= g.hw_count)
+        g.hw_cursor = g.hw_count > 0 ? g.hw_count - 1 : 0;
+    Tween fade = g.hw_menu.fade, slide = g.hw_menu.slide;
+    bool active = g.hw_menu.active;
+    float pulse = g.hw_menu.pulse_t;
+    ui_menu_init(&g.hw_menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+    for (int r = 0; r < g.hw_count; r++) {
+        int item = g.hw_items[r];
+        UiMenuItem *it = ui_menu_add(&g.hw_menu, hard_string(0xCF + item), item, 0, PART_BF_MENB2, PART_BF_MENL2);
+        if (it && !hw_item_enabled(item))
+            it->disabled = true;
+    }
+    g.hw_menu.cursor = g.hw_cursor;
+    g.hw_menu.fade = fade;
+    g.hw_menu.slide = slide;
+    g.hw_menu.active = active;
+    g.hw_menu.pulse_t = pulse;
 }
 
 /* The help line of each category: CHardString 2 Body, 3 CPU, 0xF3 / 0xF4 armour,
@@ -241,14 +282,21 @@ static void open_parts(int item)
 {
     const OkeDataBase *card = savedata_card(current());
     g.part_count = part_list(card, item, g.parts);
+    bool used = savedata_card_used(current());
+    for (int i = 0; i < g.part_count; i++) /* FUN_088dad64, once as the list is built */
+        g.part_state[i] = part_weight_state(card, used, item, g.parts[i]);
     g.part_cursor = 0;
     int now = hw_item_part(card, item);
     for (int i = 0; i < g.part_count; i++)
         if (g.parts[i] == now)
             g.part_cursor = i;
     g.part_scroll = 0;
+    g.ammo_open = false;
     g.mode = MODE_PARTS;
 }
+
+/* COkeCardSelectMngr's grid (oke_card.c, FUN_089eaa08). */
+static OkeCardGrid g_grid;
 
 /* ---- per-mode input ---- */
 
@@ -259,12 +307,16 @@ static void enter_item(int id)
     case ITEM_SELECT_CARD: /* FUN_089e6ba8 */
         g.mode = MODE_CARDS;
         g.card_cursor = card;
+        g_grid.count = SAVE_CARDS;
+        oke_card_grid_set(&g_grid, card);
         battle_menu_field(0x1F, 0); /* Story Mode: a lesson's script (FUN_089e76a8) */
         break;
     case ITEM_HARDWARE: /* CHardDesignFlow */
         g.mode = MODE_HARDWARE;
         g.hw_cursor = 0;
+        g.hw_page = 0;
         build_hw_items();
+        ui_menu_open(&g.hw_menu);
         battle_menu_field(0x20, 0); /* FUN_088f6748 */
         break;
     case ITEM_SOFTWARE: /* CSoftDesignFlow; string 0x2E until the hardware is set */
@@ -274,6 +326,7 @@ static void enter_item(int id)
         }
         soft_open(card);
         g.mode = MODE_SOFTWARE;
+        music_design(); /* CSoftDesignFlow FUN_08a789fc: FUN_0888d9d4 */
         battle_menu_field(0x21, 0); /* FUN_08a7d210 */
         break;
     case ITEM_NAME: { /* mode 9, FUN_088bafa8 */
@@ -316,6 +369,17 @@ static void enter_item(int id)
         battle_menu_field(0x23, 0); /* FUN_088bb110 */
         g.mode = MODE_NOTES;
         break;
+    case ITEM_SNAPSHOT: /* mode 8, FUN_088be640 (from FUN_088be9f0: only on a card in use) */
+        if (!savedata_card_used(card)) {
+            g.message = dstr(0x2E);
+            return;
+        }
+        /* the viewer takes the card's own framing (+0x1EA0); the menu's turn is kept
+         * apart and comes back on leaving, as +0x6ff4 holds it in the game */
+        oke_snapcam_from_card(savedata_card(card), &g.snap);
+        g.mode = MODE_SNAPSHOT;
+        SDL_Log("[oke] card %d: Snapshot", card + 1);
+        break;
     case ITEM_PRIVACY: /* mode 0xB, FUN_088bb318: starts on Private when card+0x20 is 1 */
         if (!savedata_card_used(card)) {
             g.message = dstr(0x2E);
@@ -336,6 +400,62 @@ static void enter_item(int id)
     g.message = NULL;
 }
 
+/* Snapshot (FUN_088bf2f8): circle keeps the framing in the card and takes its picture
+ * again (mode 0xC), cross leaves it as it was; square resets, triangle changes the
+ * background grey; the stick turns, the d-pad moves, L / R zoom
+ * (oke_snapcam_input). */
+static void update_snapshot(void)
+{
+    int card = current();
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        OkeDataBase *rec = savedata_card_edit(card);
+        if (rec)
+            oke_snapcam_to_card(&g.snap, rec);
+        sound_se(8, 1.0f);
+        oke_snapshot_queue(card); /* mode 0xC, FUN_088bc698 -> FUN_08a775a0 */
+        SDL_Log("[oke] card %d: Snapshot kept (turn %.3f %.3f, zoom %.1f, move %.1f %.1f %.1f, background %d)",
+                card + 1, (double)g.snap.pitch, (double)g.snap.yaw, (double)g.snap.zoom, (double)g.snap.move[0],
+                (double)g.snap.move[1], (double)g.snap.move[2], g.snap.back);
+        g.mode = MODE_TOP;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MODE_TOP;
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_SQUARE)) { /* FUN_088fb0dc, background 1 */
+        oke_snapcam_reset(&g.snap);
+        sound_se(0x11, 1.0f);
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_TRIANGLE)) { /* FUN_08a773f4 */
+        oke_snapcam_next_back(&g.snap);
+        sound_se(0x11, 1.0f);
+        return;
+    }
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    uint32_t held = 0;
+    static const uint32_t keys[] = {PSP_CTRL_UP, PSP_CTRL_DOWN, PSP_CTRL_LEFT, PSP_CTRL_RIGHT, PSP_CTRL_LTRIGGER,
+                                    PSP_CTRL_RTRIGGER};
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (pad_held(keys[i]))
+            held |= keys[i];
+    oke_snapcam_input(&g.snap, lx, ly, held);
+}
+
+/* Snapshot's key guide: the CKeyGuideWnd at +0x58 ((1, 0xCE) on part 0xE0, style (0, 6,
+ * 12, 12) white) with CDesignString 0x8A. */
+static void draw_snapshot_guide(void)
+{
+    const char *s = dstr(0x8A);
+    if (!s || !*s)
+        return;
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
+}
+
 static void update_top(void)
 {
     if (ui_menu_input(&g.top))
@@ -354,35 +474,39 @@ static void update_top(void)
     }
 }
 
-#define CARD_ROWS 9
-
-static void card_line(int card, char *out, size_t n)
-{
-    if (!savedata_card_used(card)) {
-        snprintf(out, n, "%02d  -", card + 1);
-        return;
-    }
-    char name[32];
-    savedata_card_name(card, name, sizeof name);
-    snprintf(out, n, "%02d  %s", card + 1, name[0] ? name : nz(oke_body_name(hw_get(savedata_card(card), HW_BODY))));
-}
-
 static void move_card_cursor(void)
 {
-    int old_cursor = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.card_cursor = g.card_cursor > 0 ? g.card_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_CARDS - 1 : 0;
+    g_grid.count = SAVE_CARDS;
+    if (oke_card_grid_move(&g_grid))
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.card_cursor = g.card_cursor < SAVE_CARDS - 1 ? g.card_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.card_cursor;
-        g.message = NULL;
-    }
-    if (g.card_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
-    if (g.card_cursor < g.card_scroll)
-        g.card_scroll = g.card_cursor;
-    if (g.card_cursor >= g.card_scroll + CARD_ROWS)
-        g.card_scroll = g.card_cursor - CARD_ROWS + 1;
+    g.card_cursor = g_grid.cursor;
+}
+
+/* COkeCardSelectMngr's messages (FUN_088af824, the table at 0x08c7a6b0). */
+static const char *card_msg(int id)
+{
+    uint32_t p = gamedata_word(0x004766B0u + 4u * (uint32_t)id, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : NULL;
+}
+
+/* The key guide (+0x308 at (1, 0xCE) on part 0xE0): in the grid (FUN_089ea1e4) 0x23
+ * "Delete / Copy" on a used card, nothing (0x22) on an empty one; copying
+ * (FUN_089e7fc8) 0x26 "Paste", nothing on an installed card. */
+static void draw_card_guide(void)
+{
+    const OkeDataBase *card = savedata_card(g.card_cursor);
+    int state = card ? (int)card->header[0] : 0, id;
+    if (g.mode == MODE_COPY)
+        id = state == 2 || state == 3 ? 0x22 : 0x26;
+    else
+        id = state ? 0x23 : 0x22;
+    const char *s = card_msg(id);
+    if (!s || !*s)
+        return;
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, ui_part(0xE0), &st, 1, 0xCE, 1.0f);
 }
 
 /* Select OKE Card: circle makes the card current (an installed one can't be,
@@ -409,7 +533,7 @@ static void update_cards(void)
     } else if (pad_pressed(PSP_CTRL_TRIANGLE) && savedata_card_used(c)) {
         g.copy_from = c;
         g.mode = MODE_COPY;
-        g.message = dstr(0x65);
+        g.message = NULL;
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MODE_TOP;
@@ -420,8 +544,6 @@ static void update_cards(void)
 static void update_copy(void)
 {
     move_card_cursor();
-    if (g.message == NULL)
-        g.message = dstr(0x65);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         if (g.card_cursor == g.copy_from || installed(g.card_cursor)) {
@@ -569,18 +691,27 @@ static void update_privacy(void)
     }
 }
 
+/* CTopMenuWndEx's input: the page's up / down (FUN_08ad75ec), and right or left
+ * (FUN_08ad8ad4) turning to the other page when both have buttons, the cursor kept
+ * on its row or the new page's last. */
 static void update_hardware(void)
 {
-    int old_cursor = g.hw_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
-        g.hw_cursor = (g.hw_cursor + g.hw_count - 1) % g.hw_count;
+    if (g.hw_count <= 0)
+        build_hw_items();
+    if (g.hw_count <= 0)
+        return;
+    g.hw_menu.cursor = g.hw_cursor;
+    if (ui_menu_input(&g.hw_menu)) /* plays sound 9 */
         g.message = NULL;
-    } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.hw_cursor = (g.hw_cursor + 1) % g.hw_count;
+    g.hw_cursor = g.hw_menu.cursor;
+    if ((pad_pressed(PSP_CTRL_RIGHT) || pad_pressed(PSP_CTRL_LEFT)) && hw_page_count(0) > 0 &&
+        hw_page_count(1) > 0) {
+        g.hw_page ^= 1;
+        build_hw_items();
+        ui_menu_open(&g.hw_menu);
+        sound_se(SE_CURSOR, 1.0f);
         g.message = NULL;
     }
-    if (g.hw_cursor != old_cursor)
-        sound_se(SE_CURSOR, 1.0f);
     int item = g.hw_items[g.hw_cursor];
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
@@ -606,6 +737,9 @@ static void update_hardware(void)
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MODE_TOP;
         g.message = NULL;
+        /* FUN_088bb668: leaving Hardware on a card in use takes its picture (mode 0xC) */
+        if (savedata_card_used(current()))
+            oke_snapshot_queue(current());
     }
 }
 
@@ -614,10 +748,78 @@ static void update_hardware(void)
  * a 9th over the specs window. */
 #define PART_ROWS 8
 
+/* The weapon lists' circle (FUN_088db208): a weapon other than "None" opens the Ammo
+ * Amount prompt instead of fitting it. Its CNumSupport (FUN_089e306c) runs from 0 to
+ * the slot's capacity for the weapon's type (FUN_089eda88) in steps of 5 when the
+ * capacity is 100 or more and a multiple of 10, else 1; the ends are moved onto the
+ * step's grid from the starting value. */
+static void open_ammo(int item, int id)
+{
+    const OkeDataBase *card = savedata_card(current());
+    int slot = item - HWI_WEAPON1, cap = slot_capacity(card, slot, weapon_type(id));
+    int v = weapon_prompt_ammo(card, slot, id);
+    int step = cap > 99 && cap % 10 == 0 ? 5 : 1;
+    if (cap > 0 && v >= 0 && v <= cap && step <= cap) {
+        g.ammo_max = v + step * ((cap - v) / step);
+        g.ammo_min = v + step * ((0 - v) / step); /* C division truncates, as the game's */
+    } else { /* the game keeps its last CNumSupport then; the port clamps */
+        step = 1;
+        g.ammo_min = 0;
+        g.ammo_max = cap > 0 ? cap : 0;
+        v = SDL_clamp(v, g.ammo_min, g.ammo_max);
+    }
+    g.ammo_value = v;
+    g.ammo_step = step;
+    g.ammo_open = true;
+}
+
+/* CNumListWnd's number (CNumWnd input FUN_089e2590): up adds the step, down takes it
+ * away (held keys repeat); past an end a held key stops and a fresh press wraps to the
+ * other end (AddVal / SubVal FUN_089e33dc / FUN_089e34b0); sound 0x10 on a change.
+ * Circle fits the weapon with that ammo (FUN_088f45c4), cross closes the prompt
+ * (FUN_088da3c4). */
+static void update_ammo(void)
+{
+    int old = g.ammo_value;
+    bool up = pad_repeat(PSP_CTRL_UP), down = pad_repeat(PSP_CTRL_DOWN);
+    if (up && !down) {
+        g.ammo_value += g.ammo_step;
+        if (g.ammo_value > g.ammo_max)
+            g.ammo_value = pad_trigger(PSP_CTRL_UP) ? g.ammo_min : g.ammo_max;
+    } else if (down && !up) {
+        g.ammo_value -= g.ammo_step;
+        if (g.ammo_value < g.ammo_min)
+            g.ammo_value = pad_trigger(PSP_CTRL_DOWN) ? g.ammo_max : g.ammo_min;
+    }
+    if (g.ammo_value != old)
+        sound_se(0x10, 1.0f);
+    int item = g.hw_items[g.hw_cursor], id = g.parts[g.part_cursor];
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        int c = current(), slot = item - HWI_WEAPON1;
+        OkeDataBase *card = savedata_card_edit(c);
+        hw_equip(card, item, id);
+        hw_set(card, HW_AMMO + 4 * slot, g.ammo_value);
+        SDL_Log("[oke] card %d: %s = %s, %d rounds (weight %d / %d)", c + 1, nz(hard_string(0xCF + item)),
+                nz(part_name(item, id)), g.ammo_value, oke_weight(card), oke_payload(card));
+        g.ammo_open = false;
+        build_hw_items();
+        build_top_menu();
+        g.mode = MODE_HARDWARE;
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.ammo_open = false;
+    }
+}
+
 static void update_parts(void)
 {
     if (g.part_count <= 0) {
         g.mode = MODE_HARDWARE;
+        return;
+    }
+    if (g.ammo_open) {
+        update_ammo();
         return;
     }
     int old_cursor = g.part_cursor;
@@ -635,6 +837,10 @@ static void update_parts(void)
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         int c = current();
+        if (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS && id > 0 && savedata_card_used(c)) {
+            open_ammo(item, id);
+            return;
+        }
         OkeDataBase *card = savedata_card_edit(c);
         if (!savedata_card_used(c)) { /* a new design: the card becomes the player's */
             hw_new_design(card, id);
@@ -658,10 +864,12 @@ int oke_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
     g.top.active = g.mode == MODE_TOP;
+    ui_menu_update(&g.hw_menu, dt);
+    g.hw_menu.active = g.mode == MODE_HARDWARE;
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM)
+    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM && g.mode != MODE_SNAPSHOT)
         oke_view_input();
     switch (g.mode) {
     case MODE_TOP: update_top(); break;
@@ -683,18 +891,26 @@ int oke_menu_update(float dt)
         if (!soft_update(dt)) {
             g.mode = MODE_TOP;
             build_top_menu();
+            music_menu(); /* the flow behind it starts again with FUN_0888d2ac (FUN_088377e8) */
         }
         break;
     case MODE_SLIDER: update_slider(); break;
     case MODE_NAME: update_name(); break;
     case MODE_PRIVACY: update_privacy(); break;
+    case MODE_SNAPSHOT: update_snapshot(); break;
     case MODE_EMBLEM:
-        if (!emblem_update(dt))
+        if (!emblem_update(dt)) {
             g.mode = MODE_TOP;
+            if (savedata_card_used(current())) /* FUN_088bc260: the picture (mode 0xC) */
+                oke_snapshot_queue(current());
+        }
         break;
     case MODE_CUSTOM:
-        if (!custom_update(dt))
+        if (!custom_update(dt)) {
             g.mode = MODE_TOP;
+            if (savedata_card_used(current())) /* FUN_088bf2f8: the picture (mode 0xC) */
+                oke_snapshot_queue(current());
+        }
         break;
     case MODE_NOTES:
         if (!notes_update(dt))
@@ -725,11 +941,7 @@ static void label_value(const char *label, const char *value, int x, int y, int 
 #define CARD_Y 0x6C
 static void draw_card(int number)
 {
-    oke_card_draw(number, CARD_X, CARD_Y, false);
-    char n[16];
-    snprintf(n, sizeof n, "%02d", (number + 1) % 100);
-    TextStyle ts = text_style(0, 5, 10, 10, 0, 2, 0xFFFFFFFF, 0);
-    ui_text(n, &ts, CARD_X + 3, CARD_Y + 3, 1.0f);
+    oke_card_draw_numbered(number, CARD_X, CARD_Y, false);
 }
 
 static void draw_cursor(int x, int y, int w, int h)
@@ -749,57 +961,15 @@ static void draw_privacy(void)
     draw_cursor(x + 8, y + 6 + g.privacy * 0xC, 0x58, 0xC);
 }
 
-static void draw_card_list(int x, int y, int w)
-{
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, CARD_ROWS * 18 + 30, 8, 1.0f);
-    ui_text(nz(dstr(0x18)), dark(), x + 10, y + 6, 1.0f);
-    for (int r = 0; r < CARD_ROWS && g.card_scroll + r < SAVE_CARDS; r++) {
-        int i = g.card_scroll + r, ry = y + 24 + r * 18;
-        if (i == g.card_cursor)
-            draw_cursor(x + 4, ry - 3, w - 8, 18);
-        char text[64];
-        card_line(i, text, sizeof text);
-        const TextStyle *st = dark();
-        if (g.mode == MODE_COPY && i == g.copy_from)
-            st = small_color(0xFF0070C0);
-        else if (i == current())
-            st = small_color(0xFF206020);
-        ui_text(text, st, x + 12, ry, 1.0f);
-    }
-}
-
-static void draw_hardware(int x, int y)
-{
-    const OkeDataBase *card = savedata_card(current());
-    const int w = 196, pitch = 13;
-    ui_frame(ui_part(PART_BF_SWND4), x, y, w, g.hw_count * pitch + 30, 8, 1.0f);
-    ui_text(nz(dstr(0x19)), dark(), x + 10, y + 6, 1.0f);
-    for (int r = 0; r < g.hw_count; r++) {
-        int item = g.hw_items[r], ry = y + 24 + r * pitch;
-        if (r == g.hw_cursor)
-            draw_cursor(x + 4, ry - 2, w - 8, pitch + 1);
-        const TextStyle *st = hw_item_enabled(item) ? small() : small_color(0xFF808080);
-        ui_text(nz(hard_string(0xCF + item)), st, x + 10, ry, 1.0f);
-        char v[48] = "";
-        if (savedata_card_used(current())) {
-            int part = hw_item_part(card, item);
-            if (item == HWI_ENERGY || item == HWI_OUTPUT)
-                snprintf(v, sizeof v, "%d%%", part);
-            else
-                snprintf(v, sizeof v, "%s", nz(part_name(item, part)));
-        }
-        ui_text(v, st, x + 92, ry, 1.0f);
-    }
-}
-
 /* The slider (FUN_08adf624): its title, the gauge (op_svf_l's left end and body,
  * bf_cur7 filled to value / 150 of its width) and the value; beside it the numbers
  * the setting changes (FUN_08adff5c for the energy, FUN_08ae07a0 for the output). */
 static void draw_slider(int x, int y)
 {
     const OkeDataBase *card = savedata_card(current());
-    const int w = 214, h = 44;
-    ui_frame(ui_part(PART_BF_TWND2), x, y, w, h, 8, 1.0f);
+    Picture *frame = ui_part(PART_BF_TWND2);
+    const int w = 214, h = frame ? picture_height(frame) : 44;
+    ui_frame(frame, x, y, w, h, 8, 1.0f);
     /* the window's title is a literal of the class (0x08c40a18 / 0x08c40a24) */
     const char *title = gamedata_string(g.slider_item == HWI_ENERGY ? 0x0043CA18u : 0x0043CA24u);
     ui_text(nz(title), dark(), x + 0xC, y + 4, 1.0f);
@@ -823,7 +993,8 @@ static void draw_slider(int x, int y)
     snprintf(v, sizeof v, "%d%%", g.slider_value);
     ui_text(v, dark(), x + w - 44, y + 4, 1.0f);
     /* the numbers it changes */
-    int ix = x, iy = y + h + 4, lx = ix + 10, vx = ix + 0x46 + 40;
+    /* the numbers window right under it (FUN_08adfd8c at y + bf_twnd2's height) */
+    int ix = x, iy = y + h, lx = ix + 10, vx = ix + 0x46 + 40;
     ui_frame(ui_part(PART_BF_SWND4), ix, iy, w, 0x52, 8, 1.0f);
     int body = hw_get(card, HW_BODY);
     if (g.slider_item == HWI_ENERGY) {
@@ -873,36 +1044,6 @@ void oke_parts_cell(int row, int col, int *lx, int *ly, int *vx, int *vy)
     *vy = l.specs[1] + 0x12 + 0x1A * row;
 }
 
-/* The windows made of parts 0xCA-0xCE / 0xCF-0xD3 / 0xD4-0xD8 (FUN_08ab2d60's five
- * pictures). How the game lays the five out isn't in the export. What the pictures hold
- * (all three sets alike): the first is the top edge in its first 9 rows, the second and
- * third a light and a dark 2-row stripe, the fourth the two together (4 rows), the
- * fifth the bottom edge in 11 rows (stripes, the border, a shadow); the rest of each
- * picture is see-through. The port draws the top, fills the middle with the fourth
- * picture's light-dark pair over and over, and the bottom; this gives PPSSPP's striped
- * windows (the owner's screenshots), but which picture the game repeats is a guess. */
-#define FIVE_TOP_ROWS 9
-#define FIVE_STRIPE_ROWS 4
-#define FIVE_BOTTOM_ROWS 11
-static void five_piece(int first, int x, int y, int w, int h)
-{
-    Picture *top = ui_part(first), *stripe = ui_part(first + 3), *bot = ui_part(first + 4);
-    if (!top || !stripe || !bot) {
-        ui_fill(x, y, w, h, 0xC0F0F0F0);
-        return;
-    }
-    int th = SDL_min(FIVE_TOP_ROWS, picture_height(top)), bh = SDL_min(FIVE_BOTTOM_ROWS, picture_height(bot));
-    if (th + bh > h)
-        th = bh = h / 2;
-    picture_draw_ex(top, x, y, 0, w, th, 0, 0, picture_width(top), th, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    for (int sy = y + th; sy < y + h - bh; sy += FIVE_STRIPE_ROWS) {
-        int rows = SDL_min(FIVE_STRIPE_ROWS, y + h - bh - sy);
-        picture_draw_ex(stripe, x, sy, 0, w, rows, 0, 0, picture_width(stripe), rows, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0,
-                        0);
-    }
-    picture_draw_ex(bot, x, y + h - bh, 0, w, bh, 0, 0, picture_width(bot), bh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-}
-
 /* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0) with `alpha`. */
 static uint32_t game_color(int index, int alpha)
 {
@@ -923,13 +1064,18 @@ static const TextStyle *spec_label(void) /* +0x1CC: font 6, 12 x 12, 0xFF3F3F3F 
 /* FUN_088ddd18: the label, and 14 px below it the number with its unit in the game's
  * number pictures (CDrawNumeric +0xBC: 5 digits; unit 0xC uses +0x12C: 3 digits and
  * 1 decimal). */
-static void spec_number(int row, int col, int label, int value, int unit)
+static void spec_number2(int row, int col, int label, int value, int second, int unit)
 {
     int lx, ly, vx, vy;
     oke_parts_cell(row, col, &lx, &ly, &vx, &vy);
     ui_text(nz(dstr(label)), spec_label(), lx, ly, 1.0f);
     NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
-    numeric_draw(&st, (float)value, 0, unit, vx, vy, 1.0f);
+    numeric_draw(&st, (float)value, second, unit, vx, vy, 1.0f);
+}
+
+static void spec_number(int row, int col, int label, int value, int unit)
+{
+    spec_number2(row, col, label, value, 0, unit);
 }
 
 /* FUN_088de028: a text value, 0xC further right, in 0xA08160. */
@@ -942,15 +1088,37 @@ static void spec_text(int row, int col, int label, const char *value)
     ui_text(nz(value), &st, vx + 0xC, vy, 1.0f);
 }
 
-/* The specs window's cells by kind. `preview` is the card with the part on. */
-static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
+/* CEquipmentIcon's draw (FUN_088d88a4): the plate (bf part 0x9F), then the part's
+ * 16 x 16 cell of the icon sheet (bf part 7) at the same corner, in white. */
+static void draw_part_icon(int item, int id, int x, int y)
+{
+    int u, v;
+    Picture *plate = ui_part(PART_ICON_PLATE), *sheet = ui_part(PART_ICON_SHEET);
+    if (!part_icon(item, id, &u, &v) || !sheet)
+        return;
+    if (plate)
+        picture_draw(plate, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    picture_draw_rect(sheet, x, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+}
+
+/* The specs window's cells by kind. `preview` is the card with the part on. `ammo` is
+ * the Ammo Amount prompt's value while it is open (the window's mode 1, FUN_088dca38),
+ * else -1. */
+void oke_parts_draw_specs(int item, int id, const OkeDataBase *preview, bool used, int ammo)
 {
     OkePartsLayout l;
     oke_parts_layout(&l);
-    five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
-    /* the name (+0x1AC: font 7, 14 x 14) after the equipment icon (not drawn) */
+    ui_five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
+    /* the name (+0x1AC: font 7, 14 x 14): bodies and CPUs at +0x12 (FUN_088dd658),
+     * the rest after their icon at (+0x12, +4), at +0x24 (FUN_088ddaac). "None"
+     * (id 0) of the additional armour, weapons and options shows nothing. */
+    if (id <= 0 && item != HWI_BODY && item != HWI_CPU && item != HWI_ARMOR)
+        return;
     TextStyle name = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
-    ui_text(nz(part_name(item, id)), &name, l.specs[0] + 0x24, l.specs[1] + 5, 1.0f);
+    bool icon = item != HWI_BODY && item != HWI_CPU;
+    if (icon)
+        draw_part_icon(item, id, l.specs[0] + 0x12, l.specs[1] + 4);
+    ui_text(nz(part_name(item, id)), &name, l.specs[0] + (icon ? 0x24 : 0x12), l.specs[1] + 5, 1.0f);
     if (item == HWI_BODY) { /* FUN_088dceec, on a copy with the body on */
         spec_text(0, 2, 0x30, oke_body_type_name(body_type(id)));
         spec_number(0, 3, 0x31, body_durability(id), NUM_UNIT_P);
@@ -983,10 +1151,15 @@ static void draw_specs(int item, int id, const OkeDataBase *preview, bool used)
             return;
         int slot = item - HWI_WEAPON1, cap = slot_capacity(preview, slot, weapon_type(id));
         spec_text(0, 2, 0x3A, oke_category_name(weapon_category(id)));
-        spec_number(1, 0, 0x3B, weapon_power(id), NUM_UNIT_P);
+        /* the power, then a mark and the shot count when it isn't 0 (FUN_088dd7fc passes
+         * FUN_088561ac's count to FUN_088ddd18) */
+        spec_number2(1, 0, 0x3B, weapon_power(id), weapon_shots(id), NUM_UNIT_P);
         spec_number(1, 1, 0x3C, weapon_launch_heat(id), NUM_UNIT_P);
         spec_number(1, 2, 0x3D, weapon_impact_heat(id), NUM_UNIT_P);
-        if (used) {
+        if (used && ammo >= 0) { /* mode 1: Ammo Amount and its Weight */
+            spec_number(1, 3, 0x3E, ammo, 10);
+            spec_number(1, 4, 0x3F, weapon_weight(id, ammo), NUM_UNIT_KG);
+        } else if (used) {
             spec_number(1, 3, 0x40, cap, 10);
             spec_number(1, 4, 0x41, weapon_weight(id, cap), NUM_UNIT_KG);
         }
@@ -1006,7 +1179,7 @@ static void draw_weight(const OkeDataBase *preview)
     OkePartsLayout l;
     oke_parts_layout(&l);
     int x = l.weight[0], y = l.weight[1];
-    five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
+    ui_five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
     uint32_t p = gamedata_word(0x004766B0u + 4u * 0x27u, 0); /* 0x08c7a6b0 (FUN_088af824) */
     if (p >= 0x08804000u)
         p -= 0x08804000u;
@@ -1028,9 +1201,308 @@ static void draw_weight(const OkeDataBase *preview)
     numeric_draw_unit(NUM_UNIT_KG, false, x + 0xA0, y + 9, 1.0f);
 }
 
-/* CEquipmentSelectWnd's list (draw FUN_088dc490): the frame bf_swnd2, rows 16 px, the
- * name at (+0xB, +8 + 16 r), the part on the card marked by a 0x98 x 0xC bar in colour 10
- * and the cursor over the row. */
+/* ---- the hardware menu's windows (CHardDesignMngr mode 1, FUN_088f6748) ---- */
+
+/* CTopMenuWndEx's arrow (draw FUN_08ad8cd4, part 0x86): while the menu takes input,
+ * pointing right on page 1 (source (16, 0, 16, 19) at (+0x88, +9)) and left on page 2
+ * ((0, 0, 16, 19) at (+0x8C, +9)), at the menu's alpha. */
+#define PART_HW_ARROW 0x86
+static void draw_hw_arrow(void)
+{
+    Picture *p = ui_part(PART_HW_ARROW);
+    if (!p || g.mode != MODE_HARDWARE || hw_page_count(0) <= 0 || hw_page_count(1) <= 0)
+        return;
+    uint32_t a = (uint32_t)(tween_value(&g.hw_menu.fade) * 255.0f) & 0xFF;
+    int x = g.hw_menu.x, y = g.hw_menu.y;
+    if (g.hw_page == 0)
+        picture_draw_rect(p, x + 0x88, y + 9, 0, 0x10, 0, 0x10, 0x13, BLEND_ALPHA, a << 24 | 0xFFFFFF, 0, 0);
+    else
+        picture_draw_rect(p, x + 0x8C, y + 9, 0, 0, 0, 0x10, 0x13, BLEND_ALPHA, a << 24 | 0xFFFFFF, 0, 0);
+}
+
+/* The info window (class at 0x08c99fa8: Initialize FUN_089f42f8, Create FUN_089f4474,
+ * draw FUN_089f46b4): a CStripeWnd of parts 0xCF-0xD3, 0xB4 wide, at x 300 and 3 px
+ * below the weight window; its height by category (FUN_089f5ab0). It shows the part
+ * the card has in the menu's category (FUN_089f41a8, only for a card in use) and is
+ * hidden for an empty additional armour, weapon or option slot (FUN_089f45c4). */
+#define HW_INFO_X 300
+#define HW_INFO_W 0xB4
+static int hw_info_height(int item)
+{
+    switch (item) {
+    case HWI_BODY: return 0x9A;
+    case HWI_CPU: return 0x5A;
+    case HWI_ARMOR: return 0x6A;
+    case HWI_ADD_ARMOR: return 0x4A;
+    case HWI_ENERGY: return 0x6A;
+    case HWI_OUTPUT: return 0x5A;
+    default: return item >= HWI_OPTION1 ? 0x5A : 0x8A;
+    }
+}
+
+static const TextStyle *hw_info_label(void) /* +0x1CC */
+{
+    static TextStyle st;
+    st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
+    return &st;
+}
+
+/* FUN_089f5758 (the title without an icon, at (+6, +10)) and FUN_089f5be8 (the part's
+ * icon (FUN_088d88a4) at (+6, +10), the name at (+0x18, +10)); style +0x1AC. */
+static void hw_info_title(const char *name, int icon_item, int id, int x, int y)
+{
+    TextStyle st = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
+    if (icon_item >= 0) {
+        draw_part_icon(icon_item, id, x + 6, y + 10);
+        ui_text(nz(name), &st, x + 0x18, y + 10, 1.0f);
+    } else {
+        ui_text(nz(name), &st, x + 6, y + 10, 1.0f);
+    }
+}
+
+/* FUN_089f58fc: row r's label at (+6, +0x22 + 16 r). */
+static void hw_info_row_label(int row, int label, int x, int y)
+{
+    ui_text(nz(dstr(label)), hw_info_label(), x + 6, y + 0x22 + 0x10 * row, 1.0f);
+}
+
+/* FUN_089f5e54: the label, and the number (FUN_088c4814: +0xBC, or +0x12C with 3
+ * digits and a decimal for unit 0xC) at (+w * 11 / 20, +0x22 + 16 r). */
+static void hw_info_number2(int row, int label, int value, int second, int unit, int x, int y)
+{
+    hw_info_row_label(row, label, x, y);
+    NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
+    numeric_draw(&st, (float)value, second, unit, x + HW_INFO_W * 11 / 20, y + 0x22 + 0x10 * row, 1.0f);
+}
+
+static void hw_info_number(int row, int label, int value, int unit, int x, int y)
+{
+    hw_info_number2(row, label, value, 0, unit, x, y);
+}
+
+/* FUN_089f6050: a text value. With a label, the label and then the text in 0xA08160 at
+ * (+w * 11 / 20 + offset); without, the text in the label's style at (+6). The callers
+ * pass 0x32 - 6 x the text's length as the offset. */
+static void hw_info_text(int row, int label, const char *text, int x, int y)
+{
+    int ry = y + 0x22 + 0x10 * row;
+    if (label < 0) {
+        ui_text(nz(text), hw_info_label(), x + 6, ry, 1.0f);
+        return;
+    }
+    hw_info_row_label(row, label, x, y);
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFA08160, 0);
+    int off = 0x32 - 6 * (int)strlen(nz(text));
+    ui_text(nz(text), &st, x + HW_INFO_W * 11 / 20 + off, ry, 1.0f);
+}
+
+static void draw_hw_info(int item)
+{
+    const OkeDataBase *card = savedata_card(current());
+    if (!savedata_card_used(current()))
+        return;
+    int id = hw_item_part(card, item);
+    bool slot = item == HWI_ADD_ARMOR || (item >= HWI_WEAPON1 && item < HWI_WEAPON1 + OKE_WEAPON_SLOTS) ||
+                (item >= HWI_OPTION1 && item < HWI_OPTION1 + OKE_OPTION_SLOTS);
+    if (slot && id <= 0)
+        return;
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    int x = HW_INFO_X, y = l.weight[1] + l.weight[3] + 3;
+    ui_five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
+    switch (item) {
+    case HWI_BODY: /* FUN_089f4850 */
+        hw_info_title(oke_body_name(id), -1, id, x, y);
+        hw_info_text(0, 0x30, oke_body_type_name(body_type(id)), x, y);
+        hw_info_number(1, 0x31, body_durability(id), NUM_UNIT_P, x, y);
+        hw_info_number(2, 0x32, body_weight(id) + oke_energy_weight(card), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x33, oke_payload(card), NUM_UNIT_KG, x, y);
+        hw_info_number(4, 0x34, body_weapons(id), NUM_UNIT_NONE, x, y);
+        hw_info_number(5, 0x35, body_energy(id), NUM_UNIT_GJ, x, y);
+        /* FUN_089ed718; the port's value as the parts list's (draw_specs) */
+        hw_info_number(6, 0x36, body_heat(id) * oke_heat_resist(card) / 100, NUM_UNIT_P, x, y);
+        break;
+    case HWI_CPU: /* FUN_089f4b64 */
+        hw_info_title(oke_cpu_name(id), -1, id, x, y);
+        hw_info_number(0, 0x37, cpu_memory(id), 6, x, y);
+        hw_info_number(1, 0x38, cpu_speed(id), 8, x, y);
+        hw_info_number(2, 0x39, cpu_weight(id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ARMOR: /* FUN_089f4ce0 */
+        hw_info_title(oke_armor_name(id), HWI_ARMOR, id, x, y);
+        hw_info_number(0, 0x42, armor_stat(id, 1), NUM_UNIT_P, x, y);
+        hw_info_number(1, 0x43, armor_stat(id, 2), NUM_UNIT_P, x, y);
+        hw_info_number(2, 0x44, armor_stat(id, 0), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x45, armor_weight(card, id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ADD_ARMOR: /* FUN_089f4e60 */
+        hw_info_title(oke_add_armor_name(id), HWI_ADD_ARMOR, id, x, y);
+        hw_info_number(0, 0x46, add_armor_rate(id), NUM_UNIT_KG, x, y);
+        hw_info_number(1, 0x47, add_armor_weight(card, id), NUM_UNIT_KG, x, y);
+        break;
+    case HWI_ENERGY: /* FUN_089f52d4: the title is a literal of the class, "Energy" */
+        hw_info_title(gamedata_string(0x004181FCu), -1, 0, x, y);
+        hw_info_number(0, 0x48, hw_get(card, HW_ENERGY), 7, x, y);
+        hw_info_number(1, 0x49, oke_energy_amount(card), NUM_UNIT_GJ, x, y);
+        hw_info_number(2, 0x4A, oke_energy_weight(card), NUM_UNIT_KG, x, y);
+        hw_info_number(3, 0x4B, oke_heat_resist(card), 7, x, y);
+        break;
+    case HWI_OUTPUT: /* FUN_089f5460: "Engine" */
+        hw_info_title(gamedata_string(0x00418204u), -1, 0, x, y);
+        hw_info_number(0, 0x4C, hw_get(card, HW_OUTPUT), 7, x, y);
+        hw_info_number(1, 0x4D, oke_payload(card), NUM_UNIT_KG, x, y);
+        hw_info_number(2, 0x4E, oke_consumption(card), 7, x, y);
+        break;
+    default:
+        if (item >= HWI_OPTION1) { /* FUN_089f5598 */
+            hw_info_title(oke_option_name(id), HWI_OPTION1, id, x, y);
+            hw_info_number(0, 0x4F, option_stat(id), 0xB, x, y);
+            hw_info_number(1, 0x50, option_time(id) / 30, 0xC, x, y);
+            hw_info_number(2, 0x51, option_weight(id), NUM_UNIT_KG, x, y);
+        } else { /* FUN_089f4fc8: a weapon slot */
+            int slot_no = item - HWI_WEAPON1, ammo = hw_get(card, HW_AMMO + 4 * slot_no);
+            hw_info_title(oke_weapon_name(id), HWI_WEAPON1, id, x, y);
+            hw_info_text(0, -1, oke_category_name(weapon_category(id)), x, y);
+            hw_info_number2(1, 0x3B, weapon_power(id), weapon_shots(id), NUM_UNIT_P, x, y);
+            hw_info_number(2, 0x3C, weapon_launch_heat(id), NUM_UNIT_P, x, y);
+            hw_info_number(3, 0x3D, weapon_impact_heat(id), NUM_UNIT_P, x, y);
+            hw_info_number(4, 0x3E, ammo, 10, x, y);
+            hw_info_number(5, 0x3F, weapon_weight(id, ammo), NUM_UNIT_KG, x, y);
+        }
+        break;
+    }
+}
+
+/* CHardDesignMngr's key guide (+0x64, a CKeyGuideWnd at (1, 0xCE) on cm_btn_p of the
+ * hard pictures, style (0, 6, 12, 12) white): the draw (FUN_088f9010) sets
+ * CHardString 0xC2 "#aRotate Camera  #h#jChange Menu" while the menu takes input
+ * and the OKE can be turned, 0xBF "#h#jChange Menu" when it can't (a new card),
+ * and 0xC3 "#aRotate Camera" in the sliders and lists. Which test FUN_088fd15c makes
+ * isn't checked: the port turns the OKE whenever the card is in use. */
+static void draw_hw_guide(void)
+{
+    static Picture *sheet;
+    if (!sheet)
+        sheet = picture_load("parts/hard/cm_btn_p.gim");
+    bool turn = savedata_card_used(current());
+    const char *text;
+    if (g.mode == MODE_HARDWARE)
+        text = hard_string(turn ? 0xC2 : 0xBF);
+    else
+        text = turn ? hard_string(0xC3) : "";
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(text, sheet, &st, 1, 0xCE, 1.0f);
+}
+
+/* The list's scroll bar picture (CCtrlScrollBarListAni, part 0x42); its width is how
+ * far right of the list the prompt opens when the bar is shown (FUN_088b29cc). */
+#define PART_SCROLL_BAR 0x42
+static int scroll_width(void)
+{
+    Picture *p = ui_part(PART_SCROLL_BAR);
+    return p ? picture_width(p) : 0x10;
+}
+
+/* CCtrlScrollBarListAnim (Create FUN_088b28d0 at the list's +0xA4, as tall as the list;
+ * shown from 9 parts; draw FUN_088b2f00): part 0x42's top half and bottom half make
+ * the frame (as wide as the picture), a well in colour 8 at (+4, +4) (w - 0xB) x
+ * (h - 0xB), and the thumb, a white bar (w - 0xD) wide at x + 5: (h - 0xD) x rows /
+ * count high (at least 1), at y + 5 + (h - 0xD) x top / count, or at the bottom
+ * (h - its height - 8) once the last row shows (FUN_088b2b7c). The game slides the
+ * thumb (FUN_088b3f40); the port's jumps. */
+static void draw_scroll_bar(int x, int y, int h)
+{
+    ui_scroll_bar(x, y, h, g.part_count, PART_ROWS, g.part_scroll);
+}
+
+/* The Ammo Amount prompt, CNumListWnd (Create FUN_089e10e0 from FUN_088d91a0, layout
+ * FUN_089e2b14, draw FUN_089e1c20) on bf_swnd2, at the list's right and the cursor's
+ * row + 8 (FUN_088db208):
+ *   - CDesignString 0x3E "Ammo Amount" in the list's style (0, 6, 12, 12, colour 8)
+ *     at (+0x1C, number's y + (0x12 - 12) / 2);
+ *   - the number (CNumWnd, FUN_089e2724) at (label width + 0x20, 0xD): sd_wind4 as a
+ *     4 | stretched | 4 strip 0x12 high and digits x 10 + 0xC wide (FUN_089e283c),
+ *     the digits from sd_num1's 10 x 11 cells from +6, leading zeros left out
+ *     (FUN_089e2dac);
+ *   - bf_cnt_u above it (y - 8) while the value can go up, bf_cnt_d below while it
+ *     can go down, centred (FUN_089e1fac);
+ *   - the unit, CUnitPicture 9 of sd_tani0 (0x08c40c60: Shl), at the number's right
+ *     edge - 1 (FUN_089e1ea4);
+ *   - the window 0x10 wider than that, 0x12 + 0x1B high. */
+#define PART_SD_WIND4 0x53
+#define PART_SD_TANI0 0x55
+#define PART_SD_NUM1 0x5C
+#define PART_CNT_UP 0xA3
+#define PART_CNT_DOWN 0xA4
+static int digit_count(int v)
+{
+    int n = 1;
+    while ((v /= 10) != 0)
+        n++;
+    return n;
+}
+
+static void draw_ammo(int x, int y)
+{
+    TextStyle st = text_style(0, 6, 12, 12, 0, 4, game_color(8, 0xFF), 0);
+    const char *label = nz(dstr(0x3E));
+    int lw = ui_text_width(label, &st);
+    int digits = digit_count(g.ammo_max), nw = digits * 10 + 0xC, nh = 0x12;
+    int nx = lw + 0x20, ny = 0xD;
+    uint32_t r = gamedata_available() ? gamedata_word(0x0043CC60u + 4u * 9u, 0) : 0x0B0C0C00u; /* 0x08c40c60 */
+    int uu = (int)(r & 0xFF), uv = (int)(r >> 8 & 0xFF), uw = (int)(r >> 16 & 0xFF), uh = (int)(r >> 24);
+    int w = nx + nw - 1 + uw + 0x10, h = nh + 0x1B;
+    ui_frame(ui_part(PART_BF_SWND2), x, y, w, h, 8, 1.0f);
+    ui_text(label, &st, x + 0x1C, y + ny + (nh - st.height) / 2, 1.0f);
+    int bx = x + nx, by = y + ny;
+    Picture *bg = ui_part(PART_SD_WIND4);
+    if (bg) {
+        picture_draw_ex(bg, bx, by, 0, 4, nh, 0, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        if (nw > 8)
+            picture_draw_ex(bg, bx + 4, by, 0, nw - 8, nh, 4, 0, nw - 8 < 0x2B ? nw - 8 : 0x23, nh, BLEND_ALPHA,
+                            0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(bg, bx + nw - 4, by, 0, 4, nh, 0x27, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    } else {
+        ui_fill(bx, by, nw, nh, 0xFF606060);
+    }
+    Picture *num = ui_part(PART_SD_NUM1);
+    int dx = bx + 6, dy = by + (nh - 0xB) / 2;
+    bool started = false;
+    for (int i = digits - 1; i >= 0; i--) {
+        int p = 1;
+        for (int k = 0; k < i; k++)
+            p *= 10;
+        int dgt = g.ammo_value / p % 10;
+        if (started || dgt > 0 || i == 0) {
+            if (num)
+                picture_draw_rect(num, dx, dy, 0, dgt * 10, 0, 10, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            started = true;
+        }
+        dx += 10;
+    }
+    Picture *unit = ui_part(PART_SD_TANI0);
+    if (unit && uw > 0)
+        picture_draw_rect(unit, bx + nw - 1, by + (nh - uh) / 2, 0, uu, uv, uw, uh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    int ax = bx + (nw - 0xB) / 2;
+    if (g.ammo_value < g.ammo_max)
+        ui_pic(ui_part(PART_CNT_UP), ax, by - 8, 1.0f, false);
+    if (g.ammo_value > g.ammo_min)
+        ui_pic(ui_part(PART_CNT_DOWN), ax, by + nh, 1.0f, false);
+}
+
+/* CEquipmentSelectWnd's list (draw FUN_088da750: FUN_088dc490 for bodies and CPUs,
+ * FUN_088db7a4 with icons for the rest): the frame bf_swnd2, rows 16 px.
+ *  - The cursor (+0x374, FUN_088b3b8c with no picture) is a 0x98 x 0xC bar in the
+ *    game's colour 8 (3F3F3F) at (+8, +8 + 16 r), drawn first into the stencil.
+ *  - Outside it (stencil GEQUAL 0): the part on the card marked by a 0x98 x 0xC bar
+ *    in colour 10 (BFBFBF), and each name in its weight-state colour (+0x6CC,
+ *    FUN_088da22c: green when the OKE would stay under 70% of its payload, dark grey
+ *    to 100%, orange to 130%, red over).
+ *  - Inside it (stencil LESS 0): the name in colour 0, white (+0x7C0, FUN_088da2c0).
+ *  - Names at +0xB, or at +0x1E after the part's icon at (+0xB, +6 + 16 r) (none for
+ *    id 0 of the additional armour, weapons and options).
+ * The game slides its cursor from row to row in 1/12 s (+0x158); the port's jumps,
+ * so the text is either all white or all coloured. */
 static void draw_parts(void)
 {
     OkePartsLayout l;
@@ -1041,21 +1513,24 @@ static void draw_parts(void)
     bool used = savedata_card_used(current());
     ui_frame(ui_part(PART_BF_SWND2), x, y, l.list[2], l.list[3], 8, 1.0f);
     int now = used ? hw_item_part(card, item) : -1;
+    bool icons = item != HWI_BODY && item != HWI_CPU;
     for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count; r++) {
         int i = g.part_scroll + r, ry = y + 8 + r * 16, id = g.parts[i];
-        if (id == now)
+        bool cur = i == g.part_cursor;
+        if (cur)
+            ui_fill(x + 8, ry, 0x98, 0xC, game_color(8, 0xFF));
+        else if (id == now)
             ui_fill(x + 8, ry, 0x98, 0xC, game_color(10, 0xFF));
-        if (i == g.part_cursor)
-            draw_cursor(x + 8, ry, 0x98, 0xC);
-        ui_text(nz(part_name(item, id)), dark(), x + 0xB, ry, 1.0f);
+        TextStyle st = *dark();
+        st.color = cur ? game_color(0, 0xFF) : part_state_color(g.part_state[i]);
+        int u, v;
+        bool icon = icons && part_icon(item, id, &u, &v);
+        ui_text(nz(part_name(item, id)), &st, x + (icon ? 0x1E : 0xB), ry, 1.0f);
+        if (icon)
+            draw_part_icon(item, id, x + 0xB, ry - 2);
     }
-    /* the scroll bar (FUN_088b28d0 at +0xA4, shown from 9 parts): the port's look */
-    if (g.part_count > PART_ROWS) {
-        int bh = l.list[3] - 16, th = bh * PART_ROWS / g.part_count;
-        int ty = y + 8 + (bh - th) * g.part_scroll / SDL_max(1, g.part_count - PART_ROWS);
-        ui_fill(x + l.list[2] - 6, y + 8, 3, bh, 0x40000000);
-        ui_fill(x + l.list[2] - 6, ty, 3, th, 0xC0606060);
-    }
+    if (g.part_count > PART_ROWS)
+        draw_scroll_bar(x + l.list[2], y, l.list[3]);
     if (g.part_count <= 0)
         return;
     int id = g.parts[g.part_cursor];
@@ -1064,13 +1539,18 @@ static void draw_parts(void)
         hw_new_design(&preview, id);
     else
         hw_equip(&preview, item, id);
+    if (g.ammo_open) /* GetTemporary's mode 1 (FUN_088dad64): the prompt's ammo */
+        hw_set(&preview, HW_AMMO + 4 * (item - HWI_WEAPON1), g.ammo_value);
     draw_weight(&preview);
-    draw_specs(item, id, &preview, used);
+    oke_parts_draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
-    five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    ui_five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
     part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
     sceGuEnable(GU_BLEND);
+    if (g.ammo_open)
+        draw_ammo(x + l.list[2] + (g.part_count > PART_ROWS ? scroll_width() : 0),
+                  y + 8 + (g.part_cursor - g.part_scroll) * 16);
 }
 
 static const char *help_text(void)
@@ -1079,8 +1559,9 @@ static const char *help_text(void)
         return g.message;
     switch (g.mode) {
     case MODE_TOP: return dstr(g.top.item[g.top.cursor].help);
-    case MODE_CARDS: return dstr(0x23);
-    case MODE_COPY: return dstr(0x65);
+    case MODE_CARDS:
+    case MODE_ASK: return card_msg(0x1D);  /* FUN_089ea1e4 */
+    case MODE_COPY: return card_msg(0x1E); /* FUN_089e7fc8 */
     case MODE_HARDWARE: return g.hw_count ? hw_item_help(g.hw_items[g.hw_cursor]) : NULL;
     case MODE_PARTS:
         return g.part_count ? part_help(g.hw_items[g.hw_cursor], g.parts[g.part_cursor]) : NULL;
@@ -1090,39 +1571,99 @@ static const char *help_text(void)
     case MODE_NOTES: return notes_help();
     case MODE_CUSTOM: return custom_help();
     case MODE_EMBLEM: return emblem_help();
+    case MODE_SNAPSHOT: return dstr(0x23 + ITEM_SNAPSHOT); /* the item's help stays (not checked) */
     default: return NULL;
     }
 }
 
-/* CMenuTitleWnd's band and "OKE Configuration". */
+/* CHardDesignMngr's title, a literal of the class (s_Hardware_08beb94c). */
+static const char *hard_title(void)
+{
+    return gamedata_string(0x003E794Cu);
+}
+
+/* The title bands (menu_title.c): Battle Mode's (battle_menu_titles), then what
+ * OKE Configuration pushes, all with colour 2 (MTW_BG_COLOR_OKE_D, bf_ttl2, the blue
+ * band with the gear):
+ *   CDesignMngr's top menu (mode 1, FUN_088be348): "OKE Configuration" (0xC6);
+ *   Select OKE Card (COkeCard FUN_089e76a8): CDesignString 0x18;
+ *   OKE Customization (mode 2, FUN_088ba534), Emblems (mode 7, FUN_088bad64) and
+ *     Notes (mode 10, FUN_088bb110): the top menu item's text; Name OKE (9) and
+ *     Privacy Level (0xB) push nothing;
+ *   CHardDesignMngr: "Hardware" (FUN_088f6748), then a category's list or slider the
+ *     category's text (FUN_088f6ac0 and the others: FUN_08ad8358 of the menu);
+ *   Software Setup: oke_soft.c's own (soft_titles). */
 static void draw_title(void)
 {
-    Picture *banner = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
-    ui_pic(banner, 0, 0, 1.0f, false);
-    TextStyle tst = text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0);
-    ui_text(nz(dstr(0xC6)), &tst, 64, (banner ? picture_height(banner) : 24) / 2 - 8, 1.0f);
+    MenuTitle t[MENU_TITLE_MAX];
+    int n = battle_menu_titles(t, MENU_TITLE_MAX);
+    if (n < MENU_TITLE_MAX)
+        t[n++] = (MenuTitle){nz(dstr(0xC6)), MTW_COLOR_OKE_DESIGN};
+    const char *sub[2] = {NULL, NULL};
+    switch (g.mode) {
+    case MODE_CARDS: case MODE_COPY: case MODE_ASK: sub[0] = dstr(0x18); break;
+    case MODE_CUSTOM: sub[0] = dstr(0x18 + ITEM_CUSTOMIZE); break;
+    case MODE_EMBLEM: sub[0] = dstr(0x18 + ITEM_EMBLEMS); break;
+    case MODE_SNAPSHOT: sub[0] = dstr(0x18 + ITEM_SNAPSHOT); break; /* FUN_0895ef54(.., 2, 1) */
+    case MODE_NOTES: sub[0] = dstr(0x18 + ITEM_NOTES); break;
+    case MODE_HARDWARE: sub[0] = hard_title(); break;
+    case MODE_PARTS:
+        sub[0] = hard_title();
+        sub[1] = g.hw_count ? hard_string(0xCF + g.hw_items[g.hw_cursor]) : NULL;
+        break;
+    case MODE_SLIDER:
+        sub[0] = hard_title();
+        sub[1] = hard_string(0xCF + g.slider_item);
+        break;
+    case MODE_SOFTWARE: n += soft_titles(t + n, MENU_TITLE_MAX - n); break;
+    default: break;
+    }
+    for (int i = 0; i < 2 && sub[i] && n < MENU_TITLE_MAX; i++)
+        t[n++] = (MenuTitle){sub[i], MTW_COLOR_OKE_DESIGN};
+    menu_title_draw(t, n);
+}
+
+/* Snapshot's window (+0x6ee0, draw FUN_08a77008, made 0x1E0 x 0x110 by FUN_08a76f08):
+ * colour 1 at alpha 0x80 over everything round the picture's 0x60 square, then in
+ * colour 0 an outline round it (0xBF, 0x57, 0x61 x 0x61) and a cross at its middle.
+ * The outline and cross take the window's fade alpha; the port draws them at full
+ * (the fade's timing isn't ported). */
+static void draw_snapshot_window(void)
+{
+    uint32_t dim = game_color(1, 0x80), line = game_color(0, 0xFF);
+    ui_fill(0, 0, 0x1E0, 0x58, dim);
+    ui_fill(0, 0xB8, 0x1E0, 0x58, dim);
+    ui_fill(0, 0x58, 0xC0, 0x60, dim);
+    ui_fill(0x120, 0x58, 0xC0, 0x60, dim);
+    ui_line_box(0xBF, 0x57, 0x61, 0x61, line);
+    ui_fill(0xEF, 0x84, 2, 8, line);
+    ui_fill(0xEC, 0x87, 8, 2, line);
 }
 
 void oke_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
+    oke_snapshot_run(); /* FUN_088bce14: under the screen, which covers it */
     Picture *back = ui_part(PART_BF_BACK);
     if (back)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    /* The design viewer's OKE beside the menus (oke_view.c); the full-screen editors
-     * (Software Setup, Notes, Emblems) cover it. */
-    if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM) {
-        oke_view_draw(savedata_card(g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK ? g.card_cursor
-                                                                                                    : current()));
+    /* The design viewer's OKE beside the menus (oke_view.c); Software Setup and Emblems
+     * cover it, Notes' panel lets it show through. */
+    bool cards = g.mode == MODE_CARDS || g.mode == MODE_COPY || g.mode == MODE_ASK;
+    if (g.mode == MODE_SNAPSHOT) {
+        /* FUN_088bcdac: the background grey under the 0x60 square that becomes the
+         * picture, then the OKE from the snapshot camera over the whole screen */
+        ui_fill(0xC0, 0x58, 0x60, 0x60, oke_snapcam_back_color(g.snap.back));
+        oke_view_draw_snapshot_live(savedata_card(current()), &g.snap);
+        sceGuEnable(GU_BLEND);
+        draw_snapshot_window();
+    } else if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
+        oke_view_draw(savedata_card(current()));
         sceGuEnable(GU_BLEND);
     }
-    /* The title: COkeConfigMngr pushes "OKE Configuration" on CMenuTitleWnd with colour
-     * 2 (FUN_0895ef54(.., 2, 1)), MTW_BG_COLOR_OKE_D, whose band is bf_ttl2 (the blue
-     * one with the gear; CMenuTitleWnd::Initialize loads bf_ttl0-7 for colours 0-7).
-     * Colour 1 (bf_ttl1, the lecture band with the cap) is only the Lesson screen's
-     * (FUN_08936d50); OKE Configuration uses 2 in lessons too. */
+    /* the title bands (draw_title); OKE Configuration uses colour 2 in lessons too */
     draw_title();
     int c = current();
     switch (g.mode) {
@@ -1133,14 +1674,18 @@ void oke_menu_draw(void)
     case MODE_CARDS:
     case MODE_COPY:
     case MODE_ASK:
-        draw_card_list(4, 22, 196);
-        draw_card(g.card_cursor);
+        oke_card_grid_draw(&g_grid, NULL);
+        draw_card_guide();
         if (g.mode == MODE_ASK)
             ui_ask_draw(&g.ask);
         break;
     case MODE_HARDWARE:
-        draw_hardware(4, 22);
-        draw_card(c);
+        draw_hw_guide();
+        ui_menu_draw(&g.hw_menu);
+        draw_hw_arrow();
+        draw_weight(savedata_card(c));
+        if (g.hw_count > 0)
+            draw_hw_info(g.hw_items[g.hw_cursor]);
         break;
     case MODE_PARTS:
         draw_parts();
@@ -1150,6 +1695,7 @@ void oke_menu_draw(void)
         /* the full-size grid scrolls under the title band (the band is a window
          * over CPgChipWnd: not checked, the port's choice) */
         draw_title();
+        soft_draw_over();
         break;
     case MODE_NAME:
     case MODE_PRIVACY:
@@ -1164,18 +1710,25 @@ void oke_menu_draw(void)
     case MODE_EMBLEM:
         emblem_draw();
         break;
-    case MODE_CUSTOM:
+    case MODE_SNAPSHOT: /* the top menu and the card window are hidden (FUN_088be640) */
+        draw_snapshot_guide();
+        break;
+    case MODE_CUSTOM: /* the colour info window takes the card window's place (mode 2) */
         custom_draw();
-        draw_card(c);
         break;
     case MODE_SLIDER:
-        draw_hardware(4, 22);
-        draw_card(c);
-        draw_slider(130, 90);
+        draw_hw_guide();
+        ui_menu_draw(&g.hw_menu);
+        draw_weight(savedata_card(c));
+        draw_hw_info(g.slider_item);
+        { /* CHardDesignMngr's Initialize: the slider at (2, bf_ttl2's height) (FUN_08adf2f4) */
+            Picture *band = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
+            draw_slider(2, band ? picture_height(band) : 0x18);
+        }
         break;
     }
     if (!(g.mode == MODE_NOTES && notes_help_hidden()))
-        ui_help_draw(help_text());
+        ui_help_draw_kind(help_text(), g.mode == MODE_SOFTWARE && soft_help_error() ? UI_HELP_ERROR : UI_HELP_NORMAL);
     osk_draw(); /* over everything, as the system keyboard is; nothing when it's closed */
     sceGuEnable(GU_TEXTURE_2D);
 }

@@ -1,138 +1,166 @@
-# <p align="center">Carnage Heart EXA Decomp</p>
+# <p align="center">Carnage Heart EXA: Decompilation and Native PC Port</p>
 
-<p align="center"><img width="700" height="333" alt="carnage_heart_exa" src="https://github.com/user-attachments/assets/b6ef8052-17fa-4567-b026-a6b97a09c1db" /></p>
+# <p align="center"><img width="1529" height="726" alt="ch exa 2" src="https://github.com/user-attachments/assets/b9eced16-cdf9-4985-ae99-42e6ce8f138d" /></p>
 
-This is a work-in-progress non-matching decompilation of Carnage Heart EXA (Sony PSP [NPUH10188]) into a native application for Windows, built from your own copy of the game. You need your own dump; nothing from
-`iso/` or `orig/` is committed.
+A work-in-progress, non-matching decompilation of **Carnage Heart EXA** (Sony PSP, `NPUH10188`)
+and a native Windows/Linux port built from it. The repository has two parts:
 
-## Setup
+- **The port** (`src/`, `tests/`): hand-written C that runs the game's logic on top of a PSP
+  shim built on SDL3. This is where most of the work happens.
+- **The decompilation setup** (`config/`, `tools/`, `Makefile`): splits the game's `EBOOT.elf`
+  into assembly with [splat](https://github.com/ethteck/splat) and checks that it rebuilds
+  byte for byte.
 
-Requirements: Python 3 with venv, GNU binutils for `mipsel-linux-gnu` (Debian/Ubuntu:
-`python3-venv binutils-mipsel-linux-gnu`).
+> **No game files are included.** You need your own legal copy of the game. Nothing from
+> `iso/`, `orig/`, `asm/` or `assets/` is ever committed, and the game's text is read from your
+> EBOOT at run time. This project is not affiliated with or endorsed by the game's developer,
+> its publisher or Sony. All trademarks belong to their owners.
 
-1. Put the decrypted EBOOT at `orig/EBOOT.elf` (SHA1 `8c0eeaf5ce4fe43bbfd8ee7ef1a6bf47ac5fda38`).
-2. Run:
+## Quick start
+
+You need your extracted disc folder (the one that contains `PSP_GAME/`) and the decrypted
+`EBOOT.elf`. Put the EBOOT at `orig/EBOOT.elf`, or pass `--elf FILE`.
+
+**Linux or WSL2 (Ubuntu):**
+
+```sh
+tools/setup_pc_deps.sh                              # 32-bit SDL3 and libraries into .deps/, no root
+cmake --preset m32 && cmake --build --preset m32    # optimized build
+build/pc-m32/chexa-pc --disc /path/to/disc --startup
+```
+
+**Windows:** build the package from WSL with `tools/build_windows.sh`, copy it with
+`tools/deploy_windows.sh`, then double-click `run.bat`. See [docs/windows.md](docs/windows.md).
+
+Controls are on the keyboard and any gamepad; **F1** opens the port's settings menu. See
+[docs/controls.md](docs/controls.md).
+
+## Current state
+
+The port runs the game from the start-up code to Battle Mode. **How to read the table:**
+most items were checked in cloud (Linux) builds and against PPSSPP screenshots. Windows
+testing is still limited, so treat "Works" as "works in those checks".
+
+| Area | State | Details |
+|---|---|---|
+| Start-up, opening movie, title screen and menus | Works | [docs/startup.md](docs/startup.md), [docs/screens.md](docs/screens.md) |
+| OKE Configuration, Team Formation, Shop, Test Program, Battle Arena | Works | [docs/screens.md](docs/screens.md) |
+| Software Setup (the chip grid editor) | Works | Adds zoom levels the game doesn't have |
+| Battles (up to three robots a side running chip programs) | Partial | The interpreter runs all 53 chip types; what some chips make the robot do is still a stand-in. See [docs/coverage.md](docs/coverage.md) |
+| Replays (play, save, camera editor, convert to .avi) | Works | [docs/battle.md](docs/battle.md) |
+| Sound and music | Works | Music needs libavcodec, see Requirements |
+| Matchmaking | Menus only | Its matches don't run yet. [docs/matchmaking.md](docs/matchmaking.md) |
+| Story Mode | In progress | 85 steps; the first lessons are the most tested. [docs/story.md](docs/story.md) |
+| GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution, anti-aliasing and anisotropic filtering; the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
+| Network play | Not supported | The port is offline and single-player for now |
+
+Flying and hovering robot bodies, the option parts, fuel and engine output don't have their
+battle effect yet. The decompilation is non-matching, and most of the game's code is still
+only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
+[MODLOG.md](MODLOG.md).
+
+## Features the port adds
+
+Things the PSP game doesn't have, each with its own how-to page: a settings menu (F1),
+keyboard and gamepad rebinding, internal resolution up to 4x, a resizable window, a portable
+install, `--unlock-all` for testing, and more. All of them are listed in
+[docs/mod-features/README.md](docs/mod-features/README.md).
+
+## Requirements
+
+| For | You need |
+|---|---|
+| The port on Linux or WSL2 | `cmake`, `ninja-build`, `build-essential`. `tools/setup_pc_deps.sh` fetches the 32-bit libraries into `.deps/`, so `gcc-multilib` isn't required |
+| The settings menu (F1) | `g++` and a network connection on the first configure (Dear ImGui is downloaded). Without them the port builds without the menu |
+| Music and the opening movie | `tools/setup_pc_deps.sh --libavcodec`. Without it the port builds with sound effects only and skips the movie |
+| Sound on WSL2 | PulseAudio, which WSLg provides |
+| The Windows build | `mingw-w64` (and optionally `nasm`), installed in WSL. See [docs/windows.md](docs/windows.md) |
+| The decompilation split | Python 3 with `venv` and `binutils-mipsel-linux-gnu` (Debian/Ubuntu: `python3-venv binutils-mipsel-linux-gnu`) |
+| Your game | The extracted disc folder, and the decrypted `EBOOT.elf` with SHA1 `8c0eeaf5ce4fe43bbfd8ee7ef1a6bf47ac5fda38` |
+
+The port is built 32-bit (`-m32`) so pointers and `long` are 4 bytes, as on the PSP.
+
+## Building and running
+
+```sh
+tools/setup_pc_deps.sh                              # once
+cmake --preset m32 && cmake --build --preset m32    # m32-debug for an -O0 build
+build/pc-m32/chexa-pc --disc /path/to/disc --startup
+build/pc-m32/chexa-pc --controls                    # print the keyboard and gamepad controls
+build/pc-m32/chexa-pc --disc /path/to/disc --startup --perf   # log where frame time goes
+```
+
+`--disc` takes the disc root or its `PSP_GAME/USRDIR` folder. `--ms DIR` mounts a writable
+folder as the memory stick, and `--saves DIR` sets where saves go (default `data/saves` next
+to the executable). The full list of options, including the testing and screenshot flags,
+is in [docs/mod-features/command-line-options.md](docs/mod-features/command-line-options.md).
+
+### The decompilation split
 
 ```sh
 make setup   # .venv + splat64
-make split   # splat -> asm/, assets/, eboot.ld (multiple passes, see below)
-make check   # assemble + link + objcopy, compare SHA1 against orig/EBOOT.elf
+make split   # splat -> asm/, assets/, eboot.ld (repeats until no new relocation overrides appear)
+make check   # assemble, link, objcopy, then compare the SHA1 with orig/EBOOT.elf
 ```
 
-## How the split works
+How the split works (the relocation overrides, `tools/asm_fixups.py`, the import stubs) is
+in [docs/DESIGN.md](docs/DESIGN.md) and [docs/imports.md](docs/imports.md).
 
-- `config/eboot.yaml` covers the whole ELF file (header, both LOAD segments, padding,
-  relocation tables and section headers), so `make check` is a byte-for-byte comparison
-  of the full file.
-- The EBOOT is a relocatable PRX linked at base 0, so spimdisasm reads lots of small
-  integers as pointers. `tools/gen_reloc_overrides.py` checks every symbol reference
-  against the PRX relocation table. Unrelocated references are written as constants
-  (`config/reloc_addrs_auto.txt`) and their addresses are banned as symbols
-  (`config/reloc_addrs_auto_ignore.txt`). `make split` repeats this until no new
-  overrides appear. These two files contain values taken from the game, so they are
-  generated locally and never committed. Put hand-written overrides in `config/reloc_addrs.txt`.
-- `tools/asm_fixups.py` runs on each `.s` before `as`. It handles what GNU as can't take
-  as-is: VFPU instructions (emitted as `.word`), little-endian NaN doubles, and
-  Shift-JIS strings (emitted as raw bytes).
-- `config/symbol_addrs.txt` names the 299 import stubs. See `docs/imports.md`.
+### If something doesn't work
 
-## PC port (work in progress)
+| What you see | Likely cause and fix |
+|---|---|
+| No opening movie and no music | libavcodec isn't installed. Run `tools/setup_pc_deps.sh --libavcodec` and rebuild |
+| The F1 menu is missing | The build had no `g++` or no network for Dear ImGui. Install `g++` and reconfigure |
+| A gamepad does nothing | SDL has no mapping for it, and the port ignores it. Run `chexa-pc --list-gamepads` |
+| Tests print "skipped" (exit 77) | The tests can't find your game files. Set `CHEXA_DISC` to the disc folder |
+| `make split` says the reloc overrides did not converge | Three split passes weren't enough to settle them. Open an issue with the output |
 
-A native build that runs decompiled game code against a PSP shim on SDL3. Nothing from the
-game is included. It reads the game's files from your own dump at runtime. With
-`--startup` it runs the game's own start-up code (entry point, C runtime start-up, `main`,
-`CApplication::Init`) and the graphics side of its main loop, drawing through a
-software GE renderer, up to the title screen and its Story Mode / Battle Mode menu.
-Battle Mode leads to the game's Battle Mode screens (OKE Configuration, Team
-Formation, the Shop, the Test Program, the Battle Arena) and a battle between teams of up to three robots running
-their chip programs. In a battle, START pauses and SELECT opens the battle menu (display
-options and Battle Speed: Fast / Normal / Slow / Frame; checked in the cloud, not
-tested on Windows; the replay camera isn't ported). The menu's Camera Mode works:
-Active (TV-style cuts), Tracking (behind the watched OKE, the pad orbits and zooms) and
-Manual (a free camera); checked in the cloud, not tested on Windows. A battle where you
-drive an OKE keeps the older chase view. See `docs/startup.md`, `docs/graphics.md`,
-`docs/screens.md` and `docs/battle.md`. Software Setup's chip grid has zoom levels the
-game doesn't (SELECT: 100 %, 75 %, 50 %, 33 %, Fit), to see a whole program at once
-(tested in the cloud build only; not tested on Windows yet). OKE Configuration's
-parts lists show the numbers with the game's digit pictures and units (kg, P, GJ), and
-the Body list's close-up uses the game's camera (both checked against a PPSSPP
-screenshot in the cloud; not tested on Windows). Without
-it, it opens a window and runs an empty frame loop. The chip interpreter and pack reader
-in `src/game/` are exercised by the tests.
+## Repository layout
 
 | Path | Contents |
 |---|---|
-| `src/game/` | hand-written game C: start-up path (`startup.c`), CRender frame loop (`render.c`), the title screens (`entrance.c`), Battle Mode (`battle.c`, `battle_menu.c`, `battle_pause.c` (the battle menu, pause and speed), `oke_menu.c` with `oke_parts.c`, `team_menu.c`, `battle_sim.c`), GIM textures and sprites (`picture.c`), bitmap text (`font.c`), pad (`pad.c`), strings read from your EBOOT (`gamedata.c`), the game's file layer and file sets (`fileio.c`), heap allocator stand-in (`heap.c`), chip program interpreter (`pgchip.c`), the counter chips' arithmetic (`pgcounter.c`), robot record layout (`okedb.h`), pack index and ARZ reader (`packfile.c`, `lz.c`) |
-| `src/platform/` | PSP shim: one file per subsystem (`files`, `input`, `threads`, `graphics`, `audio`, `video`, `net`, `system`) with a stub for each of the 299 imports in `docs/imports.md`, the implemented kernel imports (`kernel.c`), libgu (`gu.c`), the GE interpreter and software renderer (`ge.c`), the display (`display.c`), plus the SDL3 window layer |
-| `src/pc/` | entry point |
-| `tests/` | `chexa-io-test` (file shim), `chexa-gu-test` (renderer pixels), `chexa-pgchip-test` (loads robot records from the pack and steps them) and `chexa-battle-test` (headless battles between preset designs) and `chexa-oke-parts-test` (OKE Configuration's hardware rules against the preset designs) and `chexa-counter-test` (the counter chips; needs no game files) and `chexa-chip-judge-test` (the target judges and the other late chips; needs no game files) and `chexa-hud-test` (the battle radar's zoom rules; needs no game files) and `chexa-battle-speed-test` (battle speed steps and the battle menu's rows) |
+| `src/game/` | Hand-written game C: start-up, the render loop, the title screens, Battle Mode, the chip interpreter and editor, file and pack reading |
+| `src/platform/` | The PSP shim: one file per subsystem, a stub for each of the 299 imports, libgu, and the software GE renderer |
+| `src/overlay/` | The F1 settings menu (C++ with Dear ImGui; not game code) |
+| `src/pc/` | The program's entry point |
+| `tests/` | Test programs, run with `ctest` |
+| `tools/` | Python and shell scripts: the split fix-ups, dependency setup, the Windows build |
+| `config/` | The splat configuration and symbol lists |
+| `cmake/`, `include/` | Toolchain files and assembler macros |
+| `docs/` | How it works, per-screen notes and feature pages. Start at [docs/README.md](docs/README.md) |
 
-The default build is 32-bit (`-m32`) so pointers and `long` are 4 bytes and decompiled
-structs keep their PSP layout. It is optimized (`-O2 -g`, SSE2 floating point) and runs at the
-PSP's 60 frames a second; see "Performance" in `docs/graphics.md`.
+`orig/`, `iso/`, `asm/`, `assets/`, `build/`, `dist/`, `saves/`, `.venv/` and `.deps/` are
+created locally and ignored by git.
 
-```sh
-tools/setup_pc_deps.sh                         # no root: multilib sysroot + 32-bit SDL3 in .deps/
-cmake --preset m32 && cmake --build --preset m32   # optimized (RelWithDebInfo); m32-debug for -O0
-build/pc-m32/chexa-pc --disc /path/to/disc     # also --ms DIR, --saves DIR, --frames N, --scale N
-build/pc-m32/chexa-pc --controls               # keyboard and gamepad controls (docs/controls.md)
-build/pc-m32/chexa-pc --disc /path/to/disc --startup --perf   # log frame time and where it goes
-build/pc-m32/chexa-pc --disc /path/to/disc --startup --debug-actions   # per battle frame: chip -> action -> motion script; per attack frame: distance, height (docs/battle.md)
-build/pc-m32/chexa-pc --disc /path/to/disc --startup   # run the game's start-up path (--trace: log every import call)
-build/pc-m32/chexa-pc --disc /path/to/disc --startup --gu-trace 3 --screenshot   # sceGu calls of 3 frames, first frame to orig/
-build/pc-m32/chexa-pc --disc /path/to/disc --startup --shot 60 orig/title.png --press 70 circle --shot 100 orig/menu.png
-build/pc-m32/chexa-pc --disc /path/to/disc --startup --stick 200 40 255 128   # hold the analog stick right for 40 frames from frame 200
-CHEXA_DISC=/path/to/disc ctest --test-dir build/pc-m32
-```
+## Tests
 
-A native Windows build (`chexa-pc.exe` with its SDL3 and FFmpeg DLLs, run by double-click
-or from PowerShell) is cross-compiled with MinGW-w64 by `tools/build_windows.sh` into
-`dist/`; see `docs/windows.md`. `tools/deploy_windows.sh [DEST]` builds it and copies it to
-`C:\chexa-pc-windows` (default `/mnt/c/chexa-pc-windows`), keeping what's already there.
+| Command | Needs your game files |
+|---|---|
+| `ctest --test-dir build/pc-m32` | Most tests do. They skip themselves (exit 77) when the files aren't found |
+| `CHEXA_DISC=/path/to/disc ctest --test-dir build/pc-m32` | Same, with the disc folder given explicitly |
 
-`--disc` takes the extracted disc root (the folder holding `PSP_GAME/`) or its
-`PSP_GAME/USRDIR` folder, and serves it read-only as `disc0:`, where the game looks for
-`disc0:/PSP_GAME/USRDIR/...`. Lookups are case-insensitive like the UMD. `--ms` serves a
-writable folder as the memory stick (`ms0:`). Without it the game is told no memory
-stick is inserted. Save data (`sceUtilitySavedata*`) goes in the folder given with
-`--saves DIR`, default `saves/` (gitignored; on Windows `%APPDATA%\chexa-pc\saves`), one directory per save as on a memory
-stick; `--make-test-save` writes a Battle Data save holding twelve of the shipped preset
-OKEs, two teams of them and 5000 Victory Points for the Shop (see "Save data" and
-"Shop" in `docs/screens.md`). The file and UMD imports are implemented (sync and async open, read,
-write, seek, close, directory listing, stat, mkdir, rename). The tests skip themselves
-(exit 77) when the game files aren't found; they default to `$CHEXA_DISC`, then
-`/mnt/c/psp/chexa`.
+A few tests, such as the counter chips, need no game files.
 
-Needs `cmake`, `ninja-build` and `build-essential`. `setup_pc_deps.sh` fetches Ubuntu's
-multilib and 32-bit X11 packages with `apt-get download` and unpacks them into `.deps/`, so
-`gcc-multilib` isn't required. Installing these system-wide works too:
-`gcc-multilib libx11-6:i386 libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386`
-(after `dpkg --add-architecture i386`). For OpenGL rendering, add `libgl1:i386`;
-without it SDL uses its software renderer.
+## Contributing
 
-Sound goes through PulseAudio, which WSLg provides (`/mnt/wslg/PulseServer`). The setup
-script builds SDL3 with its PulseAudio driver and fetches the 32-bit `libpulse0`, its
-libraries and `pkgconf` into `.deps`, without root; on an existing `.deps`, run
-`tools/setup_pc_deps.sh --pulseaudio-only` and rebuild. At start-up the port logs the
-SDL audio driver and device it opened (`[audio] driver "pulseaudio"`, `playback on "RDP
-Sink"`). `--audio-driver NAME` picks one (`pulseaudio`, `dummy`...), and `--tone` plays
-a one-second 440 Hz tone and exits, as a check.
+Read [docs/DESIGN.md](docs/DESIGN.md) first. The rules that matter most:
 
-Sound plays through SDL3 audio (see above): the menus' cursor, decide, cancel, OK and error sounds,
-the battle's gun reports, launches and hits, and the music (the title's, Battle Mode's
-menu and battle play lists from the save); `--mute` turns the output off. The music is
-ATRAC3plus, decoded by the system libavcodec (FFmpeg, LGPL-2.1-or-later), linked
-dynamically: `tools/setup_pc_deps.sh --libavcodec` fetches the 32-bit one into `.deps`
-(`--libavcodec-only` for just that step). Without it the port builds with effects only.
-See "Sound" and "Music" in `docs/screens.md` and "Battle sounds" in `docs/battle.md`.
+- Never commit game data: the ISO, the EBOOT, extracted assets, saves, or screenshots with game art.
+- Write game code by hand in `src/game/`. Don't paste decompiler output or copy the game's tables and strings.
+- Add a `MODLOG.md` entry for each change, and say what was tested and what wasn't.
+- A new non-native feature gets its own page in `docs/mod-features/` in the same pull request.
 
-Before the title the opening movie (`movie/che_op.pmf`, H.264 video and ATRAC3plus
-sound) plays through the `sceMpeg` imports on the same libavcodec; any button stops it,
-as on the PSP, and `--skip-movie` leaves it out. Without libavcodec it is skipped. See
-"Opening movie" in `docs/screens.md`.
+## Credits
 
-Every import logs its first call, implemented or not, with arguments and result for the
-implemented ones (`--trace` or `PSP_SHIM_LOG=all` logs every call). At exit a summary
-lists every import called, in first-call order, marking the ones that are still stubs.
-Stubs are declared `int32_t name(void)` until each import gets its real signature.
-`tools/gen_shim_stubs.py` generated them once; edit the files directly from now on.
+- [SDL3](https://libsdl.org) (zlib license): window, input, audio.
+- [FFmpeg](https://ffmpeg.org) libavcodec (LGPL-2.1-or-later, linked dynamically): the music and the opening movie.
+- [Dear ImGui](https://github.com/ocornut/imgui) (MIT): the F1 settings menu.
+- [splat](https://github.com/ethteck/splat) and spimdisasm: splitting the EBOOT into assembly.
+- [PPSSPP](https://www.ppsspp.org): used only as a reference for how the game should behave.
+
+## License and disclaimer
+
+A license has not been chosen yet, so for now all rights to the original code are reserved.
+The game itself, its art, its music and its name belong to their owners and are not part of
+this repository.

@@ -71,8 +71,12 @@ A 64-bit build compiles, but its exe and heap sit above 4 GB, so the renderer wo
 follow truncated pointers. The exe is linked large-address-aware, so it can use up to
 4 GB.
 
-Only Windows' own DLLs are needed besides the three that ship. libgcc is linked
-statically, and MinGW's win32 thread model needs no `libwinpthread`. The packaging step
+Only Windows' own DLLs are needed besides the three that ship. libgcc and libstdc++
+(for the F1 settings menu, which is C++ with Dear ImGui) are linked statically, and
+MinGW's win32 thread model needs no `libwinpthread`. The first configure downloads Dear
+ImGui's source files (pinned, SHA-256 checked) into `.deps/imgui-*` (`cmake/imgui.cmake`);
+its licence goes to `licenses/DearImGui-LICENSE.txt`. Without `i686-w64-mingw32-g++`
+the exe is built without the settings menu. The packaging step
 checks the exe's and DLLs' imports and warns if anything else turns up.
 
 ## Running
@@ -81,9 +85,17 @@ Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
 `C:\Games\chexa-pc`. Put the game's files in `C:\psp\chexa`: the folder holding
 `PSP_GAME`, as for the Linux build.
 
-- **Double-click `run.bat`.** It runs `chexa-pc.exe --disc C:\psp\chexa --startup` and
-  passes on any extra arguments. If the program exits with an error, the window stays
-  open so you can read it. Edit the path in `run.bat` if your files are elsewhere.
+- **Double-click `run.bat`.** It runs `chexa-pc.exe --default-disc C:\psp\chexa --startup`
+  and passes on any extra arguments. If the program exits with an error, the window
+  stays open so you can read it. If your files are elsewhere, set the folder in the F1
+  settings menu (Settings > Folders > Game files; used from the next start) or edit the
+  path in `run.bat`.
+- **F1**, or **START + SELECT** together on a gamepad, opens the port's settings menu
+  (see `docs/mod-features/settings-overlay.md`). Its settings go to
+  `data\settings.ini` next to `chexa-pc.exe`.
+- **The port is portable** (`docs/mod-features/portable-install.md`): everything it
+  writes is in `data\` next to `chexa-pc.exe`, so the whole folder can be copied to a USB
+  drive. The game files can travel with it in a folder named `disc` next to the exe.
 - **From PowerShell:**
 
   ```powershell
@@ -100,12 +112,13 @@ PowerShell.
 
 - **`--disc`** takes Windows paths: `C:\psp\chexa`, `C:\psp\chexa\`, `C:/psp/chexa`, a
   relative path, or the `PSP_GAME\USRDIR` folder itself. Lookups are case-insensitive.
-- **Saves** go to `%APPDATA%\chexa-pc\saves` (for example
-  `C:\Users\you\AppData\Roaming\chexa-pc\saves`), one folder per save, unless you pass
-  `--saves DIR`. The folder is created on the first run. On Linux the default is still
-  `saves/` in the current folder.
-- **`controls.ini`** is `%APPDATA%\chexa-pc\controls.ini` (`chexa-pc --write-controls`
-  writes one to edit; see `docs/controls.md`). `CHEXA_CONTROLS` can name another file.
+- **Saves** go to `data\saves` next to `chexa-pc.exe`, one folder per save, unless you
+  pass `--saves DIR` or set a folder in the settings menu. The folder is created on the
+  first run. (Before 2026-12-05 they were in `%APPDATA%\chexa-pc\saves`; the first start
+  of the new port copies them into `data\saves` and leaves the old folder alone.)
+- **`controls.ini`** is `data\controls.ini` next to `chexa-pc.exe` (`chexa-pc
+  --write-controls` writes one to edit; see `docs/controls.md`). `CHEXA_CONTROLS` can
+  name another file.
 - **The decrypted EBOOT** gives the menus their text (see `docs/screens.md`). Without
   `--elf FILE`, the port looks in three places, in order:
   1. `orig\EBOOT.elf` under the current folder;

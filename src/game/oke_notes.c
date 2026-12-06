@@ -29,6 +29,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
@@ -711,18 +712,51 @@ static void draw_icon(Picture *sheet, int icon, int x, int y, float alpha)
         picture_draw_rect(sheet, x, y, 0, u, v, w, h, BLEND_ALPHA, (uint32_t)(alpha * 255) << 24 | 0xFFFFFF, 0, 0);
 }
 
+/* One slice of a row picture: (x, y) w x h on screen from (u, v) uw x vh. */
+static void slice(Picture *p, int x, int y, int w, int h, int u, int v, int uw, int vh)
+{
+    if (p && w > 0 && h > 0)
+        picture_draw_ex(p, x, y, 0, w, h, u, v, uw, vh, BLEND_ALPHA, ui_game_color(0, 0xFF), 0, 0, 0, 0);
+}
+
+/* FUN_088ace40: row k's part of the window's one panel. The tag column is cm_wln0, the
+ * text column cm_wrn0, each cut into a 10-pixel left edge, a stretched middle and a
+ * 10-pixel right edge. Row 0 adds the pictures' top ROW_TOP rows above it, the last
+ * row their bottom ROW_LAST rows below it; every row stretches the 0xC rows from
+ * ROW_TOP down to its height, so the rows join with no line between them. */
+static void draw_row_panel(int k, int y)
+{
+    Picture *l = g.row_left, *r = g.row_right;
+    if (!l || !r) {
+        ui_fill(0, y, WIN_W, row_height(k), 0xFFF0F0F0);
+        return;
+    }
+    int tw = tag_width(k), h = row_height(k);
+    int lw = picture_width(l), rw = picture_width(r), lh = picture_height(l);
+    if (k == 0) {
+        int ty = y - ROW_TOP;
+        slice(l, 0, ty, 10, ROW_TOP, 0, 0, 10, ROW_TOP);
+        slice(l, 10, ty, tw - 10, ROW_TOP, 10, 0, lw - 10, ROW_TOP);
+        slice(r, tw, ty, WIN_W - tw - 10, ROW_TOP, 1, 0, rw - 10, ROW_TOP);
+        slice(r, WIN_W - 10, ty, 10, ROW_TOP, rw - 10, 0, 10, ROW_TOP);
+    }
+    slice(l, 0, y, 10, h, 0, ROW_TOP, 10, 0xC);
+    slice(l, 10, y, tw - 10, h, 10, ROW_TOP, lw - 10, 0xC);
+    slice(r, tw, y, WIN_W - tw - 10, h, 1, ROW_TOP, rw - 10, 0xC);
+    slice(r, WIN_W - 10, y, 10, h, rw - 10, ROW_TOP, 10, 0xC);
+    if (k == NOTES - 1) {
+        int by = y + h, v = lh - ROW_LAST;
+        slice(l, 0, by, 10, ROW_LAST, 0, v, 10, ROW_LAST);
+        slice(l, 10, by, tw - 10, ROW_LAST, 10, v, lw - 10, ROW_LAST);
+        slice(r, tw, by, WIN_W - tw - 10, ROW_LAST, 1, v, rw - 10, ROW_LAST);
+        slice(r, WIN_W - 10, by, 10, ROW_LAST, rw - 10, v, 10, ROW_LAST);
+    }
+}
+
 static void draw_row(int k, int y)
 {
     int tw = tag_width(k), h = row_height(k);
-    /* the two cells on cm_wln0 / cm_wrn0 */
-    if (g.row_left)
-        ui_frame(g.row_left, 0, y, tw, h, 10, 1.0f);
-    else
-        ui_fill(0, y, tw - 1, h - 1, 0xFFD8D8D8);
-    if (g.row_right)
-        ui_frame(g.row_right, tw, y, WIN_W - tw, h, 10, 1.0f);
-    else
-        ui_fill(tw, y, WIN_W - tw, h - 1, 0xFFF0F0F0);
+    draw_row_panel(k, y);
     /* FUN_088aef1c: a marked cell is tinted, the cells waiting to be dropped too */
     float p = ui_pulse(SDL_GetTicks() / 1000.0f);
     if (g.mark[0][k] && g.state != ST_MOVING)
@@ -787,28 +821,69 @@ static void draw_keyboard(void)
     ui_fill(0xFB + g.key_pos * 0x15, 0x2D, 2, 0x15, 0xFF00007F);
 }
 
+/* The key guide (+0x420, FUN_08919ec8 at (1, 0xCE) on parts/bf/cm_btn_p): CDesignString
+ * 0x136 on the list (FUN_088a7900), 0x138 / 0x137 while marking on an unmarked /
+ * marked cell (FUN_088a7bac), 0x139 moving or 0x13A copying (FUN_088a7d44 /
+ * FUN_088a7dac). The menus keep the last one. */
+static int guide_id(void)
+{
+    switch (g.state) {
+    case ST_LIST:
+    case ST_MENU_ALL:
+    case ST_ASK: return 0x136;
+    case ST_SELECT:
+    case ST_MENU_SEL: return g.mark[g.col][g.row] ? 0x137 : 0x138;
+    case ST_MOVING: return g.moving_is_move ? 0x139 : 0x13A;
+    default: return -1;
+    }
+}
+
+/* FUN_088aa55c: the band under the guide, the game's colour 1 at 55% of its alpha from
+ * x 0 to 190, fading out by 235, 21 high. */
+static void draw_guide(void)
+{
+    int id = guide_id();
+    const char *s = id >= 0 ? dstr(id) : NULL;
+    if (!s || !*s)
+        return;
+    uint32_t c = ui_game_color(1, 0xFF), rgb = c & 0xFFFFFF;
+    uint32_t a = (uint32_t)((float)(c >> 24) * 0.55f);
+    ui_fill(0, 0xCE, 190, 21, a << 24 | rgb);
+    for (int x = 190; x < 235; x++) /* the fade, a column at a time */
+        ui_fill(x, 0xCE, 1, 21, (uint32_t)(a * (uint32_t)(235 - x) / 45u) << 24 | rgb);
+    TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+    key_guide_draw(s, g.list_icons, &st, 1, 0xCE, 1.0f);
+}
+
 void notes_draw(void)
 {
-    sceGuScissor(0, WIN_Y, 480, WIN_BOTTOM - WIN_Y);
+    /* the window moves up as it scrolls; what's above its top is under the title band */
+    sceGuScissor(0, WIN_Y, 480, 272 - WIN_Y);
     sceGuEnable(GU_SCISSOR_TEST);
     for (int k = 0; k < NOTES; k++) {
         int y = row_top(k) - g.scroll;
-        if (y > WIN_BOTTOM || y + row_height(k) < WIN_Y)
+        if (y > 272 || y + row_height(k) + ROW_LAST < WIN_Y)
             continue;
         draw_row(k, y);
     }
-    /* the cursor (+0x2B4) on the cell */
+    /* the cursor (+0x2B4, FUN_088ab724) on the cell: the tag (3, row - 2) tw - 6 wide,
+     * the text (tw, row - 2) to 5 short of the window's right; rows + 4 high */
     int y = row_top(g.row) - g.scroll, tw = tag_width(g.row);
     if (g.state != ST_TAG && g.state != ST_TEXT) {
         if (g.col == 0)
-            ui_frame(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6 + 4, row_height(g.row) + 4, 6,
+            ui_frame(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6, row_height(g.row) + 4, 6,
                      ui_pulse(SDL_GetTicks() / 1000.0f));
         else
-            ui_frame(ui_part(PART_BF_CUR0), tw - 2, y - 2, WIN_W - tw - 5 + 4, row_height(g.row) + 4, 6,
+            ui_frame(ui_part(PART_BF_CUR0), tw, y - 2, WIN_W - tw - 5, row_height(g.row) + 4, 6,
                      ui_pulse(SDL_GetTicks() / 1000.0f));
     }
     sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
+    /* the scroll bar (+0x32D0, FUN_088b28d0 at the window's right, 0xCA high), in pixels:
+     * the rows' height against the window's 0xB0 */
+    int total = row_top(NOTES - 1) + row_height(NOTES - 1) + ROW_LAST - WIN_Y;
+    ui_scroll_bar(WIN_W, WIN_Y, 0xCA, total, WIN_BOTTOM - WIN_Y, g.scroll);
+    draw_guide();
     if (g.state == ST_MENU_SEL || g.state == ST_MENU_ALL)
         ui_menu_draw(&g.menu);
     if (g.state == ST_ASK)

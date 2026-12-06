@@ -18,6 +18,8 @@
 
 #include <stdbool.h>
 
+#include "menu_title.h"
+
 /* What the screens hand to the battle. */
 #define SETUP_TEAM_MAX 3 /* CTeamDataBase's three members */
 
@@ -43,6 +45,16 @@ typedef struct BattleSetup {
 
 void battle_menu_start(void);
 
+/* The title bands the Battle Mode screens stand under, root first (menu_title.h);
+ * OKE Configuration, Team Formation and the Shop push theirs on these. */
+int battle_menu_titles(MenuTitle *out, int max);
+
+/* CVictoryPointWnd at the top right: "Victory Points" and the save's points (the
+ * Battle screen's and the Shop's, FUN_0885e0c4). */
+void battle_menu_draw_vp(void);
+/* Your team in a Battle Arena or mission battle (a team card 0-15), -1 none. */
+int battle_menu_player_team(void);
+
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */
 void battle_menu_start_story(void);
@@ -50,13 +62,16 @@ void battle_menu_start_story(void);
 void battle_menu_battle_over(int result);
 /* The hub has ended because the step is done (battle_menu_update returned 0). */
 bool battle_menu_story_advanced(void);
+/* The screens are Story Mode's briefing hub (not Battle Mode's menu). */
+bool battle_menu_is_story(void);
 /* Story Mode: the script hidden on a screen (CEventScriptField menu `menu`, as ops
  * 0x1F / 0x20 number them, and key) plays over it once, as the screen opens. False
  * when there's none. */
 bool battle_menu_field(int menu, int key);
 
 /* One step. Returns 1 while the menus run, 2 when a battle should start
- * (battle_menu_setup() has it), 0 when the player backs out to the title (Story
+ * (battle_menu_setup() has it), 3 when the System Menu's Play Replay read a replay to
+ * play (replay_files_loaded()), 0 when the player backs out to the title (Story
  * Mode: when the step is done). */
 int battle_menu_update(float dt);
 /* Opens the Battle screen (CBattleSelectFlow) as the hub's Battle item does: its menu is
@@ -67,6 +82,23 @@ void battle_menu_open_select(void);
 int battle_menu_select_state(int id);
 
 void battle_menu_draw(void);
+
+/* Shared with Matchmaking (matchmake.c): CStageInfoWnd (mode 1 adds the "FIELD" top)
+ * for `stage` with the given map size and barricade (0-2); a stage's preview part, its
+ * name, its place in CStageSelectWnd's order (FUN_08aaf678); CBattleTestString `id`. */
+void battle_menu_draw_stage_info(int x, int y, int stage, bool mode1, int metres, int barricade);
+int battle_menu_stage_part(int stage);
+const char *battle_menu_stage_name(int stage);
+int battle_menu_stage_place(int stage);
+const char *battle_menu_test_string(int id);
+
+
+/* The System Menu's Load Game read a file: its kind (SAVE_STORY / SAVE_BATTLE), once,
+ * after battle_menu_update returned 0 for it; else -1. The caller starts that mode
+ * with the loaded data, as the game's CSystemMngr result 1 does. */
+int battle_menu_take_loaded(void);
+/* After a movie conversion (replay_movie.h): its closing message for `status`. */
+void battle_menu_movie_message(int status);
 
 const BattleSetup *battle_menu_setup(void);
 
@@ -79,5 +111,9 @@ void battle_menu_resume(void);
 /* For --mission N: the screens' state as Story Mode's, and the battle of mission
  * record N (0 to MISSION_COUNT - 1; 0-37 are the lessons') with team 0. */
 void battle_menu_direct_mission(int rec);
+
+/* Select Map's cursor arrows (sd_arro1 turned, FUN_08ab0be0) beside the picture at
+ * (cx, y), pw x ph: left when there is a stage before it, right when one after. */
+void battle_menu_draw_stage_arrows(int cx, int y, int pw, int ph, bool before, bool after);
 
 #endif

@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "portable.h"
 #include "psp_shim.h"
 
 static const struct {
@@ -573,28 +574,59 @@ size_t controls_help_hint(const Controls *c, uint32_t mask, bool pad, char *buf,
 
 const char *controls_config_path(void)
 {
-    static char path[1024];
+    static char path[1100];
     const char *env = SDL_getenv("CHEXA_CONTROLS");
     if (env && *env)
         return env;
-#if defined(_WIN32)
-    const char *base = SDL_getenv("APPDATA");
-    if (!base || !*base)
-        return NULL;
-    snprintf(path, sizeof path, "%s\\chexa-pc\\controls.ini", base);
-#elif defined(__APPLE__)
-    const char *home = SDL_getenv("HOME");
-    if (!home || !*home)
-        return NULL;
-    snprintf(path, sizeof path, "%s/Library/Application Support/chexa-pc/controls.ini", home);
-#else
-    const char *xdg = SDL_getenv("XDG_CONFIG_HOME"), *home = SDL_getenv("HOME");
-    if (xdg && *xdg)
-        snprintf(path, sizeof path, "%s/chexa-pc/controls.ini", xdg);
-    else if (home && *home)
-        snprintf(path, sizeof path, "%s/.config/chexa-pc/controls.ini", home);
-    else
-        return NULL;
-#endif
-    return path;
+    return portable_data_path("controls.ini", path, sizeof path);
+}
+
+/* ---- START + SELECT: the port's settings menu (controls.h) ---- */
+
+enum { COMBO_IDLE, COMBO_WAIT, COMBO_PASS, COMBO_TAP, COMBO_HELD };
+
+uint32_t controls_menu_combo(MenuCombo *m, uint32_t buttons, uint64_t now_ms, bool *fired)
+{
+    const uint32_t both = PSP_CTRL_START | PSP_CTRL_SELECT;
+    uint32_t ss = buttons & both, rest = buttons & ~both;
+    *fired = false;
+    if (ss == both && m->state != COMBO_HELD) {
+        *fired = true;
+        m->state = COMBO_HELD;
+        return rest;
+    }
+    for (;;) {
+        switch (m->state) {
+        case COMBO_IDLE:
+            if (!ss)
+                return buttons;
+            m->state = COMBO_WAIT;
+            m->held = ss;
+            m->since = now_ms;
+            return rest;
+        case COMBO_WAIT:
+            if (!ss) { /* a tap: the game still gets it */
+                m->state = COMBO_TAP;
+                m->since = now_ms;
+                return rest | m->held;
+            }
+            if (now_ms - m->since < MENU_COMBO_WAIT_MS)
+                return rest;
+            m->state = COMBO_PASS; /* held alone long enough: it's the game's */
+            return buttons;
+        case COMBO_PASS:
+            if (!ss)
+                m->state = COMBO_IDLE;
+            return buttons;
+        case COMBO_TAP:
+            if (now_ms - m->since < MENU_COMBO_TAP_MS)
+                return rest | m->held;
+            m->state = COMBO_IDLE;
+            continue;
+        default: /* COMBO_HELD: nothing of START / SELECT until both are let go */
+            if (!ss)
+                m->state = COMBO_IDLE;
+            return rest;
+        }
+    }
 }

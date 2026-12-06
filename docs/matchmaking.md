@@ -1,0 +1,176 @@
+# Matchmaking
+
+Battle Mode > Battle > **Matchmaking** (the fourth item of CBattleSelectMngr's menu; Story
+Mode leaves it out). This file lists every screen the game's Matchmaking has, what the port
+shows for each, and where in the EBOOT each piece comes from. Addresses are the Ghidra
+export's (`FUN_...`); the port reads all text from the EBOOT at run time.
+
+## What Matchmaking is (verified)
+
+It is **not network play**. It is an offline organiser for tournaments and leagues between
+the player's teams:
+
+1. make a **Match Card** (up to 16, stored in the Battle Mode save block),
+2. set its **Rules** (match type, time, map, damage, win condition, and limits on OKEs,
+   weapons, CPUs, chips and team size),
+3. **Select Team**: enter up to 16 teams,
+4. **View Match Chart**: the tournament tree or league table, which can be shuffled,
+5. **Change Match Name**,
+6. **Transfer Match Data**: save a card to / load one from the memory stick,
+7. **Start Match**: the battles run one after another between the entered teams
+   (computer against computer), with a ranking at the end.
+
+Checked from the game's strings (CMatchMakeString, table `0x08c81d10`, 0xCA entries: for
+example help 0x89 "Select the type of match. You can select a tournament match or league
+match.") and from the code below. The only link to wireless play is string 0xC2 "Can't use
+during wireless play.", which greys out Change Match Name and Transfer while the PSP is in
+an ad hoc session (`FUN_089d297c`). The port has no wireless play, so those items are
+never greyed for that reason.
+
+## The classes
+
+| Class | Address | Job |
+| --- | --- | --- |
+| CMatchMakeFlow | ctor `FUN_08947690`, impl `FUN_08947a4c` | runs CMatchMakeMngr, then CMatchMakeProgressMngr, then the battles |
+| CMatchMakeMngr | ctor `FUN_089510a0`, Initialize `FUN_089516cc`, mode switch `FUN_0894bdec` | every menu screen below |
+| CMatchMakeProgressMngr | `FUN_089597cc` | Start Match: league / tournament windows, ranking, the battle loop |
+| CMatchMakeString | GetString `FUN_0895af20` | the 0xCA strings |
+| CMatchMakeDataBase | ctor `FUN_08945aac`, new card `FUN_089467cc` | one Match Card |
+| CMatchCardWnd | draw `FUN_0894412c` | the card picture with its rules |
+| CMatchFileWnd | ctor `FUN_0895afd0`, Create `FUN_0895bfc0` | Import / Export / Export Results |
+
+## Save data (verified)
+
+The Battle Mode block (CCarnageHeart + 0x860F0) holds 16 Match Cards of 0x394 bytes at
++0x8F0 (`FUN_0889d7ec`) and the selected card's index at +0x4230 (-1 none, `FUN_0889d8ec`).
+A card:
+
+| Offset | What |
+| --- | --- |
+| +0x000 | status: 0 unused, 1 the player's, 3 installed from another player (`FUN_089eea18`) |
+| +0x004 | name, "Match 01".. for a new card (`FUN_08950890`, table `0x08c81cc0`), up to 12 characters |
+| +0x020 | number of entered teams |
+| +0x024 | 16 entries of 0x1C: +0 the team's index, ... (CMatchMakeTeamDataBase) |
+| +0x1E4 | 16 words: the battle order (shuffled by View Match Chart) |
+| +0x224 | match type: 0 Tournament, 1 Half-League, 2 Full-League |
+| +0x228 | the rules (CRegulationDataBase, `FUN_08a40d10`): a CBattleParam (0x34 bytes: +0 win condition 0-3, +4 map size 180/360/540 m, +8 time 30-300 s (new card 30), +0xC off-map time limit 1-10 s, +0x10 barricade 0-2, +0x18 four damage switches), then allowed flags: 0x25 OKE types at +0x34, 0x3C weapons at +0x59, 0xB options at +0x95, 8 CPUs at +0xA0, 0x36 chips at +0xA8; +0xE0 OKEs per team (3) |
+| +0x310 | 25 words: the maps allowed (random choice among them) |
+| +0x374 | Fixed Random Number Mode; +0x378 its seed |
+| +0x38C, +0x390 | progress words (used by Start Match) |
+
+The port's save layer already keeps this block byte for byte, so cards made in the port
+are in the Battle Data save.
+
+## The screens (CMatchMakeMngr modes)
+
+Mode numbers are the game's (`FUN_0894bdec` update, the begin functions `FUN_0894c10c`..
+`FUN_0894d738`). Every menu item is shown only while its menu-limit word is on
+(CMenuLimitDataBase word 0x35 + id, `FUN_0895e6e4`; a new Battle Mode game turns them all on).
+
+| Mode | Screen | Game | Port |
+| --- | --- | --- | --- |
+| 2 | **Top menu** (title "Matchmaking"): Select Match Card, Rules, Select Team, View Match Chart, Change Match Name, Transfer Match Data, Start Match; help 0x81 + item | `FUN_08951b5c`, input `FUN_08955aac`, greying `FUN_08955d78` | ported |
+| 3 | **Select Match Card**: the 16 cards; circle picks (an unused slot makes a new card), square deletes | window +0x64, input `FUN_0894d88c` | ported |
+| 4 / 5 | "Delete the Match Card?" (0x5C), or 0x5D for an installed card | Yes/No +0xA0 | ported |
+| 6 | **Rules** menu: Limited, Match, Match Time, Map, Damage Settings, Conditions; help 0x88 + item | `FUN_08951f70`, input `FUN_0894dd3c` | ported |
+| 7 | **Limited** menu: OKE Limit, Weapon Limit, Team Limit, CPU Limit, Chip Limit; help 0x8E + item | `FUN_08952384`, input `FUN_0894df5c` | ported |
+| 8 | OKE Limit: a list of the 37 OKE types, each allowed or banned | popup +0x6C[0] | ported |
+| 9 | Weapon Limit: weapons 1-0x3B then options 1-10 | popup +0x6C[1] | ported |
+| 0xA | Team Limit: Up to 3 OKEs / Up to 2 OKEs / 1 OKE | popup +0x6C[2] | ported |
+| 0xB | CPU Limit: the 8 CPUs | popup +0x6C[3] | ported |
+| 0xC | Chip Limit: chips 1-0x35 | popup +0x6C[4] | ported |
+| 0xD | Match: Tournament / Half-League / Full-League | popup +0x6C[5] | ported |
+| 0xE | Match Time: a number box (30-300 s) | +0x70 | ported |
+| 0xF | **Map** menu: Select Map, Map Size, Barricade; help 0x96 + item | `FUN_08952798` | ported |
+| 0x10 | Select Map: the map pictures, several can be picked (a random one is used per battle) | CStageSelectWnd +0x7C | ported (see gaps) |
+| 0x11 | Map Size: 180 / 360 / 540 m | popup +0x6C[6] | ported |
+| 0x12 / 0x13 | Barricade: No / Normal / Damaging, then the off-map time limit (1-10 s) | popup +0x6C[7], number box +0x74 | ported |
+| 0x14 | Damage Settings: Knock Down, Weapon Dam., Armor Dam., Obst. Dam. on / off | window +0x78 | ported |
+| 0x15 | Conditions: Durability Left %, Remaining OKEs, OKEs & Durability, Defeat Leader | popup +0x6C[8] | ported |
+| 0x16 | **Select Team**: the team cards; circle enters / unregisters a team (up to 16) | +0x68, `FUN_0894b92c` | ported |
+| 0x17 | **View Match Chart**: the tournament tree (+0x84) or league table (+0x80); square shuffles, triangle switches Fixed Random Number Mode | `FUN_0894cebc`, input `FUN_0894f618` | ported (simplified drawing) |
+| 0x18 | "Fix the random number each match?" (0x5F) / "Cancel fixing the random number?" (0x60) | Yes/No +0xA0 | ported |
+| 0x19 | **Change Match Name**: the keyboard, up to 12 characters (help 0x85) | +0x98 / +0x9C | ported (the port's keyboard) |
+| 0x1A | **Transfer Match Data** menu: Import, Export, Export Results | `FUN_08953bb0`, input `FUN_0894fe6c` | menu ported |
+| 0x1B-0x1D | the memory stick file lists for Import / Export / Export Results | CMatchFileWnd +0x88/+0x8C/+0x90 | **not ported**: the port shows the item's name in the help line and logs it |
+| 0x1E | "Start battle?" (0x59) | Yes/No +0xA0 | ported |
+| 0x20 | a message (0x62, 0xC3, 0x5E, ...) | +0xA4 | ported |
+
+### Start Match (CMatchMakeProgressMngr)
+
+After "Start battle?" the flow hands over to CMatchMakeProgressMngr: a league window or
+tournament window, "%s vs. %s Starting the match..." (0xA6..), the battle itself, the
+results, "Completed Tournament Match." (0xAA..) and the Ranking window (0x6). **Not ported
+yet**: the port shows the game's message 0x61 "Battle stopped. Stop processing the match."
+in its place and returns to the top menu. This is the next step (it needs the battle
+loop of the arena and test battles, run for computer teams).
+
+### The windows beside the menus
+
+The info window (+0x60, `FUN_0894a310`, kinds set by `FUN_0894ac70`) shows the selected
+card (CMatchCardWnd), the map (CStageInfoWnd) and the entered teams' emblems:
+
+| Kind | Screens | What shows (y slides to) |
+| --- | --- | --- |
+| 0 | top menu | card, small (0xD2 x 0x53), y 0x22; emblems 8 a row (0x114 x 0x4F), y 0x78 |
+| 1 | Select Match Card | emblems 4 a row (0x90 x 0x8F), y 0x32 |
+| 2 | Rules | card, large (0xFD x 0xE0), y 5; map, y 0x92 |
+| 3 | Limited | card, large, y 5 |
+| 4 | Map | map, y 0x50 |
+| 5 | View Match Chart | "Fixed Random Number Mode" (0x4F) at (0x16E, 7) when on |
+
+The small card shows "MATCH%02d", the name, Limited (Yes/No), Match and Conditions; the
+large one adds the five limits, Entered Team, Match Time, Damage Settings and the barricade.
+
+## Verified vs guessed in the port
+
+- **Verified** (read from the code above): the menus, their items, order, help strings and
+  greying rules; the popup lists, their rows and widths (`0x08c00410`), x 0x8C and y offsets
+  under the title; the card data layout and the new-card defaults; the messages and
+  questions.
+- **Checked against the owner's PPSSPP shots (2026-12-05, all 16 screens)**: the
+  info window places (card, emblems, map), the Rules map window without its top
+  (mode 0), the popups (x 0x8C, Barricade at title + 0x28, 13 rows in 0xC6, the scroll
+  bar outside the window), the Damage Settings window, Select Map's row, scroll and
+  arrows, Select Team's entered card (FUN_08acd6a4: darkened, lc_cur frame, bm_entry at
+  (+0x55, +0x29)), the tournament tree's places (FUN_08adc718) and the Transfer Match
+  Data count window (FUN_089456d0).
+- **Measured, not found in the code** (guess): popup heights (15 a row + 4) and row
+  colours (current value 0x98A88A, cursor 0x3F3F3F, both (111, 130, 120)); the number
+  boxes' label / strip places and height (0x28); the count window's place and size; the
+  tree's team boxes (ts_hyo_fr_l with ts_hyo_kakoi round it) and VICTORY's place;
+  Select Map's cursor (bm_selec, added); every animation.
+- **Read from the code in the second pass** (owner: "fix the stuff that's still different"):
+  - menu button text sits at x + 8 (CTopMenuWnd, FUN_08ad6634); the port used 12 on
+    every sub menu, which was the 3 px PPSSPP showed. Changed in every sub menu that uses
+    the shared menu (Battle, OKE Config, Shop, Team, Matchmaking).
+  - the tournament tree (TOURNAMENT::CTree FUN_08ada35c): n - 1 match nodes; each node
+    takes the next two nodes as its children and the rest split, the first half (rounded
+    up) to the left child (FUN_08ada6fc); a side without a child node holds a team, teams
+    numbered left to right (FUN_08ada9b0); a node's place is its depth and its slot as if
+    the tree were full (FUN_08ada820). This is the same split as the port's (n + 1) / 2,
+    checked in cloud shots with 3, 5, 8, 11 and 16 teams.
+  - the tree lines (FUN_08adc888) are drawn twice: a 0x23000000 shadow 2 px right and down,
+    then the line 0xFF606060. Team boxes at x 2 (left) and 0x13A (right), 9 above the line
+    (FUN_08adc21c). The winners' red (0xFF4040FF) and pulsing lines need played matches.
+  - the league table (CLeagueWnd, Create FUN_0892fa48): 0x17 + 0xA6 row headers 0x13 high
+    (number, 16 x 16 emblem, name), 0x35 column headers (number, emblem), fr_m cells, a dash
+    in a team's own cell, the d-pad moves a lit cell (bf_mpil). Checked in a cloud shot with
+    two teams; not compared with PPSSPP.
+- **Card stacks** (second follow-up): the cards scrolled out of Select Match Card and
+  Select Team are drawn as the game does, on a 3D cylinder round the x axis, 3 degrees a
+  card, through a 45 degree perspective camera (CTeamCardList FUN_08aceeb4 with sizes from
+  FUN_08ad1948; the Match Card list's copy FUN_08940eb4 / FUN_08943358). Pictures: 0x2F1
+  (match cards), 0x34 (Matchmaking's Select Team, list mode 0xB), 0x33 (list modes 2 / 3:
+  Team Formation and the Battle Arena, which share team_card_list_draw). The maths is in
+  `ui_card_stack_draw` (ui.c); `chexa-card-stack-test` checks it against the owner's
+  PPSSPP shots (first card (205, 186) vs (205, 185) and (146, 193) vs (146, 196)). Not
+  ported: the scroll ease of the stack (+0x114 / +0x12C) and its slide-in (+0x174).
+  Team Formation's and the Battle Arena's stacks are not compared with PPSSPP. Select
+  Team also got its scroll bar, and Select Match Card its third, half-hidden row.
+- **Known differences left**: Change Match Name uses the port's keyboard (the game opens
+  the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with its own look; there is
+  no game art to copy).
+- **Not ported**: the file windows of Transfer Match Data, Start Match's progress screens
+  and battles, the rule check that stops a team breaking the limits (string 0x63-0x6E;
+  the port lets every team in), team cards installed with a Match Card (status 2 / 3).

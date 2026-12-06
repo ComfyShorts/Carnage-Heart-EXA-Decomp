@@ -27,8 +27,11 @@
 
 typedef struct GimImage {
     int format, swizzled, width, height, bpp, pitch_px;
+    int pitch_align; /* bytes */
     int frames;
+    int levels; /* mipmap levels, 1-8: level l is (width >> l) x (height >> l) */
     const uint8_t *frame_data[16];
+    const uint8_t *level_data[16][8]; /* [frame][level]; [f][0] is frame_data[f] */
 } GimImage;
 
 struct Picture {
@@ -41,7 +44,11 @@ struct Picture {
     int palette_frame; /* -1: the image frame's */
 };
 
-#define MAX_PICTURES 256
+/* Pictures stay loaded for the whole session: the screens keep their own pointers to
+ * them (static caches), so none is evicted. 256 slots were too few for a long session
+ * (menus, then a battle: the battle clock's digits and the radar numbers then failed to
+ * load every frame); the disc has 2177 .gim files, so this many never runs out. */
+#define MAX_PICTURES 2304
 static Picture *g_pictures[MAX_PICTURES];
 
 static uint16_t rd16(const uint8_t *p)
@@ -66,6 +73,7 @@ static int parse_image(const uint8_t *hdr, const uint8_t *end, GimImage *out)
     int pitch_align = rd16(hdr + 0x0E);
     if (out->bpp <= 0 || out->width <= 0 || pitch_align <= 0)
         return 0;
+    out->pitch_align = pitch_align;
     int row_bytes = (out->width * out->bpp / 8 + pitch_align - 1) / pitch_align * pitch_align;
     out->pitch_px = row_bytes * 8 / out->bpp;
     uint32_t table = rd32(hdr + 0x18);
@@ -77,14 +85,22 @@ static int parse_image(const uint8_t *hdr, const uint8_t *end, GimImage *out)
         out->frames = 16;
     if (levels < 1)
         levels = 1;
+    int stored = levels;
+    out->levels = levels > 8 ? 8 : levels;
     for (int f = 0; f < out->frames; f++) {
         /* The offset table lists level 0..n-1 of frame 0, then of frame 1, ... */
-        const uint8_t *e = hdr + table + 4u * (uint32_t)(f * levels);
-        if (e + 4 > end)
-            return 0;
-        out->frame_data[f] = hdr + rd32(e);
-        if (out->frame_data[f] >= end)
-            return 0;
+        for (int l = 0; l < out->levels; l++) {
+            const uint8_t *e = hdr + table + 4u * (uint32_t)(f * stored + l);
+            const uint8_t *d = e + 4 <= end ? hdr + rd32(e) : end;
+            if (d >= end) {
+                if (l == 0)
+                    return 0;
+                out->levels = l; /* keep the levels every frame has */
+                break;
+            }
+            out->level_data[f][l] = d;
+        }
+        out->frame_data[f] = out->level_data[f][0];
     }
     return 1;
 }
@@ -179,8 +195,9 @@ Picture *picture_from_pixels(const char *name, int format, int w, int h, const v
     p->file = buf;
     p->refs = 1;
     p->palette_frame = -1;
+    /* One level (picture_bind binds level_data, so it must be set as parse_image does). */
     p->image = (GimImage){.format = format, .width = w, .height = h, .bpp = format == 4 ? 4 : 8, .pitch_px = w,
-                          .frames = 1, .frame_data = {buf}};
+                          .pitch_align = 1, .frames = 1, .levels = 1, .frame_data = {buf}, .level_data = {{buf}}};
     p->palette = (GimImage){.format = 3, .width = format == 4 ? 16 : 256, .height = 1, .bpp = 32,
                             .pitch_px = format == 4 ? 16 : 256, .frames = 1, .frame_data = {buf + ib}};
     p->has_palette = 1;
@@ -210,7 +227,17 @@ Picture *picture_load(const char *name)
             slot = i;
     int32_t size = fileio_file_size(name);
     if (size <= 0 || slot < 0) {
-        SDL_Log("[picture] can't load %s%s", name, slot < 0 ? " (cache full)" : " (not in an open file set)");
+        /* once per name: callers that look a picture up every frame would flood the log */
+        static char failed[32][64];
+        static int n_failed;
+        bool seen = false;
+        for (int i = 0; i < n_failed && !seen; i++)
+            seen = !SDL_strcasecmp(failed[i], name);
+        if (!seen) {
+            SDL_Log("[picture] can't load %s%s", name, slot < 0 ? " (cache full)" : " (not in an open file set)");
+            if (n_failed < 32)
+                SDL_strlcpy(failed[n_failed++], name, sizeof failed[0]);
+        }
         return NULL;
     }
     uint8_t *file = heap_alloc(&g_default_heap, (uint32_t)size, 16, "texture", 0);
@@ -309,14 +336,35 @@ static int pow2_at_least(int v)
     return r;
 }
 
+/* A level's row length in texels: its row, rounded up as level 0's is (to a multiple of
+ * the header's alignment in bytes). */
+static int level_pitch(const GimImage *im, int w)
+{
+    int row = (w * im->bpp / 8 + im->pitch_align - 1) / im->pitch_align * im->pitch_align;
+    return row * 8 / im->bpp;
+}
+
 void picture_bind(const Picture *p)
 {
     if (!p || !p->image.width)
         return; /* nothing to bind for a palette alone */
     const GimImage *im = &p->image;
     int f = p->frame < 0 ? 0 : p->frame >= im->frames ? im->frames - 1 : p->frame;
-    sceGuTexMode(im->format, 0, 0, im->swizzled);
-    sceGuTexImage(0, pow2_at_least(im->width), pow2_at_least(im->height), im->pitch_px, im->frame_data[f]);
+    /* Every mipmap level, as the game's texture set-up does (FUN_08b581c4: TMODE's
+     * level count, then TBP/TBW/TSIZE for each level, each half the size of the one
+     * before). The GE picks a level by how far apart the texels land on screen. */
+    int levels = im->levels < 1 ? 1 : im->levels;
+    sceGuTexMode(im->format, levels - 1, 0, im->swizzled);
+    for (int l = 0; l < levels; l++) {
+        int w = im->width >> l, h = im->height >> l;
+        w = w < 1 ? 1 : w;
+        h = h < 1 ? 1 : h;
+        int pitch = l == 0 ? im->pitch_px : level_pitch(im, w);
+        /* Level 0 is always the frame's own data (a picture made from pixels has no
+         * level list of its own). */
+        const uint8_t *data = l == 0 ? im->frame_data[f] : im->level_data[f][l];
+        sceGuTexImage(l, pow2_at_least(w), pow2_at_least(h), pitch, data);
+    }
     if (im->format >= 4) {
         const GimImage *pal = &p->palette;
         int pf = p->palette_frame >= 0 ? p->palette_frame : f;

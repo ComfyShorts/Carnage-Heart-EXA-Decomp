@@ -5,8 +5,8 @@
  *
  * Read from okeedit/TYPE.txt: the !BODY section's PARTS2 lines (parent bone, part,
  * pivot, rotation limits) and the !POSE sections (root translation plus one
- * rotation per bone). Weapons use the parts PARTS2 names; the equipment-dependent
- * choice isn't read yet. */
+ * rotation per bone), the !EQUIPMENT default weapons and the WEAPON2 mount bones.
+ * Which part a weapon mount draws follows the weapons: okemodel_set_weapons. */
 #ifndef GAME_OKEMODEL_H
 #define GAME_OKEMODEL_H
 
@@ -15,6 +15,8 @@
 
 #define OKE_ID_MAX 0x24
 #define OKE_MAX_BONES 24
+#define OKEMODEL_WEAPON_SLOTS 5
+#define OKE_WEAPON_MOUNTS 6 /* WEAPON2 lines read (FUN_0885a470) */
 
 typedef struct OkeModel OkeModel;
 
@@ -42,11 +44,22 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden);
  * quaternion (x, y, z, w) in PARTS2 order, as oke_script.c's OkeSkel holds them. */
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden);
 
+/* Where bone `bone` (PARTS2 order) sits in a pose, relative to the ground point
+ * okemodel_draw draws from: the translation of its node's matrix. */
+bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3]);
+
 /* COkeObject::UpdatePaintColor (FUN_08a6c3f0) with a card's main and accent colours
  * (hardware +0x248 / +0x24C, CBattleOkeSetupBody FUN_08859da8): every paint palette
  * entry its mask frame marks is rebuilt from the loaded colour's brightness and the
  * colour. Does nothing when the colours are the ones already applied. */
 void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_card);
+/* The card's polish 0-4 (hardware +0x250, CBattleOkeSetupBody FUN_08859da8): the
+ * specular colour (black, then greys up to white) and power of every material drawn
+ * with a painted texture, as UpdatePaintColor's end gives them. Seen only when the
+ * model is drawn lit (oke_view.c). Does nothing when that polish is applied already. */
+void okemodel_set_polish(OkeModel *m, int polish);
+/* For tests: how many materials take the polish, and the first one's specular. */
+int okemodel_polish_materials(const OkeModel *m, uint32_t *specular);
 /* FUN_08859da8's per-channel c x 2 + 0x1B. */
 uint32_t okemodel_paint_color(uint32_t card_color);
 /* For tests: the paint textures (returned), the main and accent entries,
@@ -64,5 +77,22 @@ const char *okemodel_type_name(int oke_id);
 void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots);
 /* For tests: the materials drawn with the emblem image, and how many are hidden. */
 int okemodel_emblem_materials(const OkeModel *m, int *hidden);
+/* For tests: how many shown emblem materials have a colour alpha of 0 (drawn clear). */
+int okemodel_emblem_clear(const OkeModel *m);
+
+/* FUN_0885a8bc: puts each slot's weapon (hardware +0x258.., 0x3C = none) on its
+ * mount: the body's table (0x08bd2fe0) picks a shape for the weapon's type and slot,
+ * and the slot's WEAPON2 bone draws that part ("part-WA01".."part-WE10"). Empty slots
+ * leave the mount as it was. okemodel_load puts the file's default weapons on. */
+void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS]);
+/* The table's mount row and shape column for a weapon in a slot of a body; false
+ * when it has none. */
+bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col);
+/* For tests: the intact part named by the table at 0x08c8a038 for (row, col), -1
+ * when the model has none; a bone's part; a slot's mount bone; a part's name. */
+int okemodel_weapon_part(const OkeModel *m, int row, int col);
+int okemodel_bone_part(const OkeModel *m, int bone);
+int okemodel_weapon_bone(const OkeModel *m, int slot);
+const char *okemodel_part_name(const OkeModel *m, int part);
 
 #endif

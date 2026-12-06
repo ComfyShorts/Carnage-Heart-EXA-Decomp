@@ -27,8 +27,9 @@
  *     +0x28 / +0x2C the effect send, +0x30 root key, +0x50 / +0x54 the ADSR registers;
  *   "PPVA": samples of 16 bytes from +0x20: offset in the .pbd, sample rate, size.
  * Which numbers the library takes the pitch from (the sample's rate against 44100
- * Hz) is the port's reading; reverb, the category volumes and the system data's SE
- * volume aren't applied. */
+ * Hz) is the port's reading; reverb isn't applied. The category volumes (the system
+ * data's music and SE volumes, set by Sound Levels) scale the effects by their row's
+ * category, and the music by category 0. */
 #include "sound.h"
 
 #include <stdio.h>
@@ -203,6 +204,8 @@ void sound_bank_close(int bank)
                 __sceSasSetVolume(g.core, v, 0, 0, 0, 0);
                 g.last[v].id = g.last[v].bank = -1;
             }
+    if (b->pbd) /* the fading ones too (a replay or End battle can close it at once) */
+        psp_sas_release_data(b->pbd, (size_t)b->pbd_size);
     free(b->phd);
     free(b->pbd);
     memset(b, 0, sizeof *b);
@@ -325,12 +328,39 @@ static int start(int id, float volume, float pan)
     return played >= 0 ? played + 1 : 0;
 }
 
+/* The category volumes, read by the music, voice and mixing threads: float bits in
+ * atomics, 1.0 until the system data sets them. */
+static SDL_AtomicInt s_cat_volume[SOUND_CATS] = {{0x3F800000}, {0x3F800000}, {0x3F800000}, {0x3F800000},
+                                                 {0x3F800000}};
+
+void sound_set_category_volume(int cat, float volume)
+{
+    if (cat < 0 || cat >= SOUND_CATS)
+        return;
+    volume = SDL_clamp(volume, 0.0f, 1.0f);
+    int bits;
+    memcpy(&bits, &volume, sizeof bits);
+    SDL_SetAtomicInt(&s_cat_volume[cat], bits);
+}
+
+float sound_category_volume(int cat)
+{
+    if (cat < 0 || cat >= SOUND_CATS)
+        return 1.0f;
+    int bits = SDL_GetAtomicInt(&s_cat_volume[cat]);
+    float f;
+    memcpy(&f, &bits, sizeof f);
+    return f;
+}
+
 int sound_se_pan(int id, float volume, float pan)
 {
     if (!g.init || !g.table || id < 0 || id >= g.rows)
         return 0;
     const uint8_t *row = g.table + SE_ROW * id;
     volume *= rdf(row + 0x18);
+    int cat = rd16(row + 0x16);
+    volume *= sound_category_volume(cat >= SOUND_CAT_SE && cat < SOUND_CATS ? cat : SOUND_CAT_SE);
     /* the pan spread (FUN_08b37074): up to +-spread in sixteenths */
     float spread = rdf(row + 0x24);
     pan += rdf(row + 0x20);

@@ -260,7 +260,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 | Choosing every part, the game's lists and order, owned parts only | **Handled** | `oke_parts.c`; `oke_parts` test against the presets |
 | Weight, payload, slot capacity, the tuning sliders | **Handled** | `oke_parts.c` (`FUN_089ed624`, `FUN_089edebc`, `FUN_089eda88`) |
 | CPU change resizes the program | **Handled** | `sw_resize`, `FUN_08a831a8` |
-| Colours, polish, emblem | **Handled** on the menus, **not drawn** on the battle model | `docs/battle.md` |
+| Colours, polish, emblem | **Handled** on the menus and in battle (the polish shine on the design viewer's model and, with the stage's lights, on the battle models since 2026-12-05) | `docs/battle.md`, `docs/graphics.md` |
 | Shop | **Partial** | buy only; Victory Points are not won from battles yet |
 
 ### In battle

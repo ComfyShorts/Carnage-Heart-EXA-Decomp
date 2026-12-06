@@ -239,8 +239,53 @@ int main(int argc, char **argv)
     CHECK(!strcmp(controls_config_path(), "/tmp/x/controls.ini"), "CHEXA_CONTROLS names the file");
     SDL_unsetenv_unsafe("CHEXA_CONTROLS");
     const char *path = controls_config_path();
-    CHECK(path && strstr(path, "chexa-pc") && strstr(path, "controls.ini"), "otherwise the user's config folder: %s",
-          path ? path : "none");
+    CHECK(path && strstr(path, "data") && strstr(path, "controls.ini"),
+          "otherwise data/controls.ini beside the executable (portable): %s", path ? path : "none");
+
+    /* START + SELECT: the settings menu, and the game never sees that press. */
+    {
+        const uint32_t ST = PSP_CTRL_START, SE = PSP_CTRL_SELECT, O = PSP_CTRL_CIRCLE;
+        MenuCombo m = {0};
+        bool fired;
+        uint32_t out;
+        /* START, then SELECT 40 ms later: neither reaches the game, the combo fires once. */
+        out = controls_menu_combo(&m, ST | O, 1000, &fired);
+        CHECK(out == O && !fired, "START alone is held back at first (0x%X)", out);
+        out = controls_menu_combo(&m, ST | SE | O, 1040, &fired);
+        CHECK(out == O && fired, "START + SELECT fires, game sees neither (0x%X)", out);
+        out = controls_menu_combo(&m, ST | SE, 1060, &fired);
+        CHECK(out == 0 && !fired, "still held: fires only once (0x%X)", out);
+        out = controls_menu_combo(&m, SE, 1500, &fired);
+        CHECK(out == 0 && !fired, "one let go, the other still held: still hidden (0x%X)", out);
+        out = controls_menu_combo(&m, 0, 1520, &fired);
+        CHECK(out == 0 && !fired, "both let go");
+        /* START held alone: reaches the game after the wait, and stays until let go. */
+        out = controls_menu_combo(&m, ST, 2000, &fired);
+        CHECK(out == 0, "START alone: waits");
+        out = controls_menu_combo(&m, ST, 2000 + MENU_COMBO_WAIT_MS - 1, &fired);
+        CHECK(out == 0, "START alone: still waiting just before %d ms", MENU_COMBO_WAIT_MS);
+        out = controls_menu_combo(&m, ST, 2000 + MENU_COMBO_WAIT_MS, &fired);
+        CHECK(out == ST && !fired, "START alone: the game gets it after %d ms (0x%X)", MENU_COMBO_WAIT_MS, out);
+        out = controls_menu_combo(&m, ST, 2500, &fired);
+        CHECK(out == ST, "and keeps it while held");
+        out = controls_menu_combo(&m, 0, 2600, &fired);
+        CHECK(out == 0, "START let go");
+        /* A quick tap of SELECT still reaches the game, as a short press. */
+        out = controls_menu_combo(&m, SE, 3000, &fired);
+        CHECK(out == 0, "SELECT tap: held back");
+        out = controls_menu_combo(&m, 0, 3030, &fired);
+        CHECK(out == SE && !fired, "SELECT tap let go: the game gets it now (0x%X)", out);
+        out = controls_menu_combo(&m, 0, 3030 + MENU_COMBO_TAP_MS - 1, &fired);
+        CHECK(out == SE, "for %d ms", MENU_COMBO_TAP_MS);
+        out = controls_menu_combo(&m, 0, 3030 + MENU_COMBO_TAP_MS, &fired);
+        CHECK(out == 0, "then it's let go");
+        /* Other buttons are never held back. */
+        out = controls_menu_combo(&m, O | PSP_CTRL_UP, 4000, &fired);
+        CHECK(out == (O | PSP_CTRL_UP) && !fired, "other buttons pass straight through (0x%X)", out);
+        /* Both on the same poll fire at once. */
+        out = controls_menu_combo(&m, ST | SE, 5000, &fired);
+        CHECK(out == 0 && fired, "START + SELECT on the same poll fires");
+    }
 
     /* Hotplug, end to end: SDL's virtual gamepad through the platform's event pump. */
     SDL_setenv_unsafe("CHEXA_CONTROLS", "/nonexistent/controls.ini", 1); /* the defaults */

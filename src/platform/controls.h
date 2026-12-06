@@ -91,9 +91,27 @@ uint32_t controls_help_buttons(const char *help);
  * arrows". Empty when the text names none. */
 size_t controls_help_hint(const Controls *c, uint32_t mask, bool pad, char *buf, size_t size);
 
-/* CHEXA_CONTROLS, else the user's config folder: %APPDATA%\chexa-pc\controls.ini,
- * $XDG_CONFIG_HOME/chexa-pc/controls.ini or ~/.config/chexa-pc/controls.ini (macOS:
- * ~/Library/Application Support/chexa-pc/controls.ini). NULL if none can be found. */
+/* START + SELECT pressed together on a gamepad opens and closes the port's settings
+ * menu (docs/mod-features/settings-overlay.md). So the game never acts on that press,
+ * a lone START or SELECT from a gamepad is held back up to MENU_COMBO_WAIT_MS for the
+ * other one: if it comes, the combo fires and neither reaches the game until both are
+ * let go; if not, the button reaches the game (late by that much), and a tap shorter
+ * than the wait still reaches it, for MENU_COMBO_TAP_MS. */
+#define MENU_COMBO_WAIT_MS 100
+#define MENU_COMBO_TAP_MS 100
+
+typedef struct MenuCombo {
+    int state;     /* internal, 0 = nothing held */
+    uint32_t held; /* the START / SELECT bit being held back */
+    uint64_t since;
+} MenuCombo;
+
+/* One poll of the gamepads' merged PSP buttons at time `now_ms`: returns the buttons
+ * the game should see, and sets *fired on the poll the combo is pressed. */
+uint32_t controls_menu_combo(MenuCombo *m, uint32_t buttons, uint64_t now_ms, bool *fired);
+
+/* CHEXA_CONTROLS, else controls.ini in the port's data folder beside the executable
+ * (portable.h: data/controls.ini). */
 const char *controls_config_path(void);
 
 #endif

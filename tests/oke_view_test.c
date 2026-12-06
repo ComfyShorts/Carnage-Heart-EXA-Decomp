@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "fileio.h"
+#include "gu.h"
 #include "gamedata.h"
 #include "heap.h"
 #include "oke_view.h"
@@ -137,6 +138,20 @@ int main(int argc, char **argv)
               "card 2's colours: %d marked entries rebuilt (%d off the formula), %d of them grey", marked, bad, grey);
         CHECK(kept == unmarked, "%d of %d unmarked entries untouched", kept, unmarked);
 
+        /* The polish (hardware +0x250, FUN_08859da8): the tables at 0x08bd6d10 /
+         * 0x08bd6d24 give every painted material power 50 and a specular of black,
+         * 0x40, 0x80, 0xC0 grey or white. */
+        static const uint32_t k_polish[5] = {0xFF000000u, 0xFF404040u, 0xFF808080u, 0xFFC0C0C0u, 0xFFFFFFFFu};
+        int polish_bad = 0, n_polish = 0;
+        for (int p = 4; p >= 0; p--) {
+            uint32_t spec = 0;
+            okemodel_set_polish(m, p);
+            n_polish = okemodel_polish_materials(m, &spec);
+            polish_bad += spec != k_polish[p];
+        }
+        CHECK(n_polish > 0 && polish_bad == 0, "polish 0-4: %d painted materials take the table's specular (%d wrong)",
+              n_polish, polish_bad);
+
         /* The emblem slots: the table at 0x08c2b65e gives the Agrios materials 0, 1
          * and 2, which must be the ones drawn with EMBLEM01. Card 2 (+0x254 = 1)
          * shows slot 0 only; its emblem is all index 0, palette entry 0 alpha 0, so
@@ -152,6 +167,55 @@ int main(int argc, char **argv)
         okemodel_set_emblem(m, blank, pal2, 7);
         okemodel_emblem_materials(m, &hidden);
         CHECK(hidden == 0, "slots 7: %d hidden", hidden);
+        /* The snapshot camera's look-at (FUN_088fde78 mode 3): a bone's place in pose 0.
+         * A bone with no parent sits at the pose's root plus its pivot. */
+        float at[3];
+        CHECK(okemodel_bone_position(m, 0, 0, at) && isfinite(at[1]) && at[1] > 0.0f && at[1] < 20.0f,
+              "the Agrios' bone 0 in pose 0 at (%.2f, %.2f, %.2f)", at[0], at[1], at[2]);
+        CHECK(!okemodel_bone_position(m, 0, 99, at), "no bone 99");
+        okemodel_free(m);
+    }
+
+    /* Body 35 (gs) is in the same table with eight emblem materials: slot 0 is
+     * material 0, slot 1 materials 1-3, slot 2 materials 4-7. Read from the wrong
+     * address the table matched no body, so slot i was only the i-th material and
+     * materials 3-7 never showed. */
+    m = okemodel_load(35, 0);
+    CHECK(m != NULL, "body 35 (gs) loads with paint 0");
+    if (m) {
+        static const uint8_t blank[512];
+        static const uint32_t pal[16] = {0};
+        int hidden = 0, n_emblem = okemodel_emblem_materials(m, &hidden);
+        CHECK(n_emblem == 8, "body 35: %d materials drawn with EMBLEM01 (8)", n_emblem);
+        okemodel_set_emblem(m, blank, pal, 7);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 0, "body 35 slots 7: %d of 8 hidden (0)", hidden);
+        okemodel_set_emblem(m, blank, pal, 2);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 5, "body 35 slot 1 only: %d of 8 hidden (5: materials 1-3 show)", hidden);
+        okemodel_set_emblem(m, blank, pal, 4);
+        okemodel_emblem_materials(m, &hidden);
+        CHECK(hidden == 4, "body 35 slot 2 only: %d of 8 hidden (4: materials 4-7 show)", hidden);
+        okemodel_free(m);
+    }
+
+    /* Bodies 5, 23 and 24: their files give the emblem materials colour 0x00FFFFFF,
+     * alpha 0. The game sets a shown slot's colour to 0xFFFFFFFF (FUN_08a6b464 ->
+     * FUN_08b091e8), or the emblem never shows. */
+    static const int clear_bodies[3] = {5, 23, 24};
+    for (int k = 0; k < 3; k++) {
+        m = okemodel_load(clear_bodies[k], 0);
+        CHECK(m != NULL, "body %d loads with paint 0", clear_bodies[k]);
+        if (!m)
+            continue;
+        static const uint8_t blank[512];
+        static const uint32_t pal[16] = {0};
+        int clear_before = okemodel_emblem_clear(m), hidden = 0;
+        okemodel_set_emblem(m, blank, pal, 7);
+        int n = okemodel_emblem_materials(m, &hidden), clear_after = okemodel_emblem_clear(m);
+        CHECK(n == 3 && clear_before == 3 && clear_after == 0 && hidden == 0,
+              "body %d: %d emblem materials, %d clear (alpha 0) as loaded, %d clear with slots 7 (0)",
+              clear_bodies[k], n, clear_before, clear_after);
         okemodel_free(m);
     }
 
@@ -185,5 +249,102 @@ int main(int argc, char **argv)
           "OKE Configuration's title colour is 2 (bf_ttl2), the lessons' 1 (bf_ttl1)");
 
     printf("%s\n", failures ? "FAILED" : "OK");
+    /* Weapons on the mounts (FUN_0885a8bc): every body, every slot with a WEAPON2
+     * bone, every weapon type the body's table (0x08bd2fe0) gives a shape for: the
+     * shape's part ("part-WA01".."part-WE10", table 0x08c8a038) is in the model and,
+     * once the weapon is put on, the mount bone draws it. An empty slot (0x3C) leaves
+     * the mount alone. */
+    {
+        int shapes = 0, missing = 0, wrong = 0, kept_bad = 0, bodies = 0;
+        for (int body = 0; body <= OKE_ID_MAX; body++) {
+            OkeModel *o = okemodel_load(body, 0);
+            if (!o)
+                continue;
+            bodies++;
+            for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+                int bone = okemodel_weapon_bone(o, slot);
+                if (bone < 0)
+                    continue;
+                for (int w = 0; w < 0x3C; w++) {
+                    int row, col;
+                    if (!okemodel_weapon_shape(body, slot, w, &row, &col))
+                        continue;
+                    shapes++;
+                    int part = okemodel_weapon_part(o, row, col);
+                    int ws[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+                    ws[slot] = w;
+                    int had = okemodel_bone_part(o, bone);
+                    okemodel_set_weapons(o, ws);
+                    if (part < 0) {
+                        /* the model has no such part: FUN_08a6af0c does nothing */
+                        missing++;
+                        wrong += okemodel_bone_part(o, bone) != had;
+                        continue;
+                    }
+                    wrong += okemodel_bone_part(o, bone) != part;
+                    int before = okemodel_bone_part(o, bone);
+                    int none[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+                    okemodel_set_weapons(o, none);
+                    kept_bad += okemodel_bone_part(o, bone) != before;
+                }
+            }
+            if (verbose) {
+                printf("      body %2d %-4s mounts", body, okemodel_type_name(body));
+                for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++)
+                    printf(" %d", okemodel_weapon_bone(o, slot));
+                printf("\n");
+            }
+            okemodel_free(o);
+        }
+        /* Only the type-33 body (nh) is given shapes its model lacks (WC/WD/WE on
+         * slots 2-4): 16 of them, left as they are. */
+        CHECK(bodies == OKE_ID_MAX + 1 && shapes > 2000 && missing == 16 && wrong == 0 && kept_bad == 0,
+              "weapon mounts: %d bodies, %d weapon shapes (%d the model lacks, kept), %d not drawn, %d changed by "
+              "an empty slot",
+              bodies, shapes, missing, wrong, kept_bad);
+    }
+
+    /* Drawing every body (pose 0, and a motion's skeleton) never runs past the model
+     * matrix stack. CRender gives libgum 8 model matrices (render.c); drawing a bone
+     * chain one push per level ran out on deep chains (Moonlight's turret > arm >
+     * hand > gun, Norlander, Blockhead, Nidhogg's tail): the push did nothing and the
+     * pop after it dropped a parent's place, so Moonlight's right arm, gun and Weapon 3
+     * launcher sat 0.64 low, inside the dome. */
+    {
+        static _Alignas(64) uint32_t list[0x40000];
+        static ScePspFMatrix4 stack[16];
+        static float q[OKE_MAX_BONES][4];
+        for (int i = 0; i < OKE_MAX_BONES; i++)
+            q[i][3] = 1.0f;
+        float root[3] = {0, 0, 0};
+        sceGuInit();
+        sceGumSetMatrixStack(stack, 4, 4, 8, 0);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumPushMatrix(); /* the screen's own push and the viewer's */
+        sceGumPushMatrix();
+        int misses = gum_push_misses(), drawn = 0;
+        for (int body = 0; body <= OKE_ID_MAX; body++) {
+            OkeModel *o = okemodel_load(body, 0);
+            if (!o)
+                continue;
+            sceGuStart(GU_DIRECT, list, sizeof list);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuOffset(2048 - 240, 2048 - 136);
+            sceGuViewport(2048, 2048, 480, 272);
+            okemodel_draw(o, 0);
+            okemodel_draw_skel(o, root, (const float (*)[4])q, OKE_MAX_BONES, 0);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            drawn++;
+            okemodel_free(o);
+        }
+        sceGumPopMatrix();
+        sceGumPopMatrix();
+        CHECK(drawn == OKE_ID_MAX + 1 && gum_push_misses() == misses,
+              "model drawing keeps to the 8-matrix stack: %d bodies, %d pushes with the stack full", drawn,
+              gum_push_misses() - misses);
+    }
+
     return failures ? 1 : 0;
 }

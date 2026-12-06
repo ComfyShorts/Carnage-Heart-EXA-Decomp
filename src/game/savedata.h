@@ -32,6 +32,16 @@
 #define STORY_SAVE_SIZE (6 + GAME_DB_SIZE + STORY_DATA_SIZE)   /* strlen(version) + 0x4AF20 */
 #define SAVE_CARDS 32                   /* FUN_0889ec18 */
 #define SAVE_TEAMS 16
+/* The game-common block's cards follow the saved ones (FUN_0889eaf8: card - 32 at
+ * CCarnageHeart + 0x8A410, 0x42 in all, FUN_0889ec10). CCarnageHeart::Reinitialize
+ * (FUN_0889f260) loads the two simulation OKEs, preset/oke_t01_1.bin and _2.bin,
+ * into 32 + 6 and 32 + 7 on every start; they aren't saved. */
+#define ALL_CARDS 0x42
+#define SIM_CARD_FIRST (SAVE_CARDS + 6)
+#define SIM_CARDS 2
+/* The two battle teams (CGameCommonDataBase + 0x40, FUN_08ad34cc): team 0 the Test
+ * Program's Enemy, team 1 its Friend. The team functions take them as these numbers. */
+#define BATTLE_TEAM(side) (SAVE_TEAMS + (side))
 #define TEAM_CARD_SIZE 0x340
 #define SAVE_FILE_MAX 13                /* "NAMENAME.CHE" + NUL */
 #define SAVE_LIST_MAX 0x400 /* the FILES buffer FUN_08a672f8 lists (0x14000 bytes of 0x50) */
@@ -57,8 +67,11 @@ typedef struct SaveState {
 
 /* The game-save kinds (CSystemMngr save types; save names "S" / "B" / "TEAM" from
  * 0x08c858f8). SAVE_TEAM is the Team Data folder of Team Formation's Team Trade Folder:
- * ULJM05698TEAM/TEAM<n>.CHE, one CExportTeamData each (TEAM_FILE_SIZE bytes). */
-typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_TEAM = 5 } SaveKind;
+ * ULJM05698TEAM/TEAM<n>.CHE, one CExportTeamData each (TEAM_FILE_SIZE bytes).
+ * SAVE_REPLAY is a Replay Data folder, ULJM05698REPLAY<n> ("REPLAY%d", the folder
+ * number savedata_replay_folder()), with REPL<n>.CHE files: the port's own replays
+ * (replay.h), of any size. */
+typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_REPLAY = 3, SAVE_TEAM = 5 } SaveKind;
 #define TEAM_FILE_SIZE 0x5FC0           /* FUN_08ab8114 type 5 */
 
 extern SaveState g_save;
@@ -70,6 +83,8 @@ void savedata_new_system(void); /* FUN_0889c0c0 */
 
 /* A card is in use when its first word is set (FUN_089eea0c clears it). */
 bool savedata_card_used(int card);
+/* A saved card, or a simulation OKE (SIM_CARD_FIRST.., read from the pack the first
+ * time it's asked for); NULL for anything else. */
 const OkeDataBase *savedata_card(int card);
 /* The card's name (COkeDataBase + 4), "" when it has none. */
 void savedata_card_name(int card, char *out, size_t n);
@@ -85,6 +100,16 @@ void savedata_set_current_card(int card);
 /* FUN_089eea80 (a blank card) and a whole-card copy, as Select OKE Card does. */
 void savedata_card_clear(int card);
 void savedata_card_copy(int from, int to);
+/* System data +0x0 / +0x4 / +0x8 (FUN_0889c130 .. FUN_0889c158): the music, sound
+ * effect and voice volumes, 0..1 (a new system block: 1, 1, 0; savedata_apply_volumes
+ * makes that voice 0 a 1, the port's choice). `which` 0-2. */
+#define SAVE_VOLUMES 3
+float savedata_volume(int which);
+void savedata_set_volume(int which, float volume);
+/* The volumes into the sound categories, as the entrance does once the system data is
+ * in (FUN_088d3a1c..) and Sound Levels does on each change (FUN_08aa38a0 ..). */
+void savedata_apply_volume(int which);
+void savedata_apply_volumes(void);
 /* System data +0x74 (FUN_0889c400 / FUN_0889c408): Story Mode was completed. */
 bool savedata_story_completed(void);
 void savedata_set_story_completed(bool done);
@@ -161,6 +186,11 @@ int savedata_team_spot(int team, int m);
 int savedata_team_count(int team); /* registered members */
 void savedata_team_name(int team, char *out, size_t n);
 const uint8_t *savedata_team_emblem(int team);
+/* The owner's name (+0x269). */
+void savedata_team_owner(int team, char *out, size_t n);
+/* A word of the card: +0x330 the battles (FUN_08ad3494, "Battles No."), +0x334
+ * (FUN_08ad34a4), +0x338 the rating (FUN_08ad34b4). */
+int savedata_team_word(int team, int offset);
 uint8_t *savedata_team_emblem_edit(int team);
 /* The player's name: the Battle Mode block's first bytes (CCarnageHeart + 0x860F0,
  * FUN_0889ead8), set with a strcpy (FUN_089ee9f0). Typed on the keyboard, up to 12
@@ -224,6 +254,44 @@ int savedata_money(void);
 void savedata_add_money(int amount);
 void savedata_spend_money(int amount);
 
+/* The battle records (+0x481F0, FUN_0889d2e8 through FUN_08885f58): words read by
+ * the Battle screen's record window (CBattleSelectMngr, FUN_08821c18). */
+enum {
+    REC_TEST_RUNS = 0x000,     /* Test Programs Run (FUN_088234f8 adds one a test battle) */
+    REC_BATTLES = 0x004,       /* Number of Battles (FUN_08947f38) */
+    REC_ARENA = 0x008,         /* Battle Arena battles (FUN_08808f98), then 100 results */
+    REC_MISSIONS = 0x19C,      /* Story Mode's mission battles (FUN_08818ff0) */
+    REC_MISSIONS_DONE = 0x1A0, /* Completed Missions */
+};
+int savedata_record_word(int offset);
+/* CBaseRecordDataBase::AddBattle (FUN_08821268 / FUN_08821238): one more, at most 99999. */
+void savedata_record_add(int offset);
+/* CBattleArenaRecordDataBase (FUN_08821540): how many of the 100 arena opponents
+ * have result `result` (0 none, 1 bronze, 2 silver, 3 gold). */
+int savedata_arena_result_count(int result);
+/* FUN_088214a8: the medal won against arena opponent 0-99 (0 none, 1 bronze, 2 silver,
+ * 3 gold). */
+int savedata_arena_result(int opponent);
+
+/* The Test Program's settings, CBattleParam at +0x40C40 (reset FUN_0887e190, a new
+ * game then sets the time to 120, FUN_0889c51c) and the stage at +0x41300
+ * (FUN_0889c5c0 / FUN_0889c5c8, 25 "Select Randomly" for a new game). The setters
+ * refuse what the game's do: map size 180-540 m (FUN_0887e2b8), test time 30-300 s
+ * (FUN_0887e2f8), barricade 0-2 (FUN_0887e378). A value out of range (a save the
+ * port wrote before it kept these) reads as the new game's. */
+/* Saves the port wrote before it kept these have zeros there, which the game never
+ * writes: an all-zero CBattleParam gets the new game's, and an all-zero member entry
+ * of a battle team the constructor's (no card), not card 0. */
+void savedata_test_repair(void);
+int savedata_test_stage(void);
+void savedata_set_test_stage(int stage);
+int savedata_test_map_size(void); /* metres */
+void savedata_set_test_map_size(int metres);
+int savedata_test_time(void);     /* seconds */
+void savedata_set_test_time(int seconds);
+int savedata_test_barricade(void); /* 0 Off, 1 Normal, 2 Damage */
+void savedata_set_test_barricade(int b);
+
 /* CMenuLimitDataBase (+0x479B0, FUN_0889d278): words of 0 / 1 that switch menu items
  * off and on. Word 6 + n is OKE Configuration's item n (FUN_0895e3c4), word 0x67 + n
  * the System Menu's (FUN_0895e8d4). */
@@ -265,6 +333,8 @@ void savedata_set_chip_page_cursor(int page, int index);
  * 1 shuffled, 2 at random). FUN_0889cf68 / FUN_0889d048 / FUN_0889d128, FUN_0889d208.. */
 bool savedata_bgm_enabled(int list, int row);
 int savedata_bgm_mode(int list);
+void savedata_set_bgm_enabled(int list, int row, bool on);
+void savedata_set_bgm_mode(int list, int mode);
 
 int savedata_map_state(int stage);
 void savedata_set_map_state(int stage, int value);
@@ -304,6 +374,34 @@ const GameDataBase *savedata_peeked(void);
 const uint8_t *savedata_team_file(void);
 void savedata_team_file_set(const uint8_t *data);
 int savedata_io_update(void);
+
+/* Replay Data (CReplayFileWnd, CSaveMngr type 6). The folder number is the shared
+ * block's +0x481EC (FUN_0889d2c8 / FUN_0889d2d8, 0 in a new game). A save writes the
+ * bytes given to savedata_replay_file_set; a load keeps the file's bytes
+ * (savedata_replay_file). savedata_list_found() says whether the last list found the
+ * folder at all. The folder is made empty (its PARAM.SFO and icon only) by
+ * savedata_replay_folder_start; savedata_erase_start deletes one file of a kind. */
+#define REPLAY_FILE_MAX 0x200000
+int savedata_replay_folder(void);
+void savedata_set_replay_folder(int folder);
+void savedata_replay_file_set(const uint8_t *data, size_t size);
+const uint8_t *savedata_replay_file(size_t *size);
+bool savedata_list_found(void);
+void savedata_replay_folder_start(void);
+/* CReplayFolderWnd's list: the folders REPLAY0..REPLAY9 there are, with their times
+ * (savedata_replay_folders_start, run by savedata_list_update), and making folder n
+ * without changing the folder number (CSaveMngr type 6, exec 9; run by
+ * savedata_io_update). */
+#define REPLAY_FOLDERS 10
+typedef struct ReplayFolder {
+    int number;
+    ScePspDateTime mtime;
+} ReplayFolder;
+void savedata_replay_folders_start(void);
+int savedata_replay_folders(const ReplayFolder **out);
+void savedata_replay_folder_make_start(int folder);
+void savedata_erase_start(SaveKind kind, const char *file);
+
 /* The last sequence's outcome: 0 fine, else the sceUtility result (or -1). */
 int32_t savedata_result(void);
 

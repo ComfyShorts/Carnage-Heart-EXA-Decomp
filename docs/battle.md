@@ -199,7 +199,7 @@ without hit boxes keep the old circles.
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
 | Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
 | Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights), and the knock-down ragdoll's contact branch (state 2) isn't ported |
-| Camera fields, 12/s easing | **Real**. The menu's camera modes are ported now (see "Battle camera modes"); the 10° elevation is left only in the chase view for a battle with a manual OKE |
+| Camera fields, 12/s easing | **Real**. The menu's camera modes and the RC view are ported (see "Battle camera modes"); a 10° tilt is left in the RC view as a stand-in |
 
 `chexa-battle-test --melee`, `--turn` and `--contact` test the three (CTest
 `battle_melee`, `battle_turn`, `battle_contact`):
@@ -637,8 +637,11 @@ one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out
 (`scene + 0xd4800`) gets mode b2 (0-6) with b3 (0-2; 2 takes a distance by the body,
 table `0x08c79120`), or for b2 7 the next mode ((current + 1) mod 7, `FUN_0886a42c`).
 The game ignores it unless the camera follows this OKE. The port keeps the last request
-in `Battle.camera_*`. These are the RC view's modes (used when you drive an OKE), which
-aren't ported, so nothing changes on screen.
+in `Battle.camera_*`, and battle.c hands it to the RC view (used when you drive an OKE)
+when the driven OKE made it: views 0-4 turn the orbit (0x08c7937c: 180, 0, 90, 270
+degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or the
+body's). View 1 with zoom 2 is the plain chase again. Views 5 and 6 (`FUN_0883fb3c`,
+`FUN_0886c178`) aren't ported and keep the chase.
 
 **Set Flying Altitude (0x2C), not done.** Its slot (+0x98) points at a function Ghidra
 didn't define, so its code isn't in the export. Flying bodies aren't simulated either.
@@ -662,18 +665,19 @@ low camera behind Agrios in a stadium.
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
-| Change Camera View | State only | `FUN_08847dbc`: the request is kept in `Battle.camera_*`; the camera's other modes aren't ported (see "The target judges and the other late chips") |
+| Change Camera View | **Real** (views 0-4) | `FUN_08847dbc` / `FUN_0886a4b8`: turns and zooms the RC view; views 5 and 6 aren't ported (see "The target judges and the other late chips") |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
-| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. Drawn at the field's centre (the draw call isn't read). Props (`build*`, `piece_*`, `nature*`, placed by the `.mpp`), the `.dlg` file and the lights aren't drawn |
-| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu (see "Battle camera modes"). A battle where you drive an OKE keeps the old chase view (the RC view isn't ported) |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
+| Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu, and the RC view when you drive an OKE (see "Battle camera modes") |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
 | Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
 | CPU / chip window | **Real** (mostly) | See "Battle HUD" below |
-| Weapon gauge, damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x84` .. `+0x90`, `+0x9c`) |
+| Weapon window, program log, status text, action text | **Real** (mostly) | See "Battle HUD" at the end (`+0x84`, `+0x90`, `+0x98`, `+0x9c`) |
+| Damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x88`, `+0x8c`, `+0xb4`, `+0xb8`) |
 | Shots, hits, damage, heat | As before | See the table below |
 | Effects, explosions | Stand-in | Shots are dots. The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library isn't ported |
 | Fuel / energy | Missing | Shows full |
@@ -700,7 +704,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain | **Real** (mostly) | `terrain.c`: `CStageGenerator` (`FUN_08aa610c`) and its LANDGEN passes from `land/param/mapNN_a.mpp`, see "Terrain" below |
 | Sky | **Real** | from the game's table of 25 (`FUN_088a0438`, `0x08c7a598`): maps 02, 04, 05, 08-14 and 24 have none (no such file on the disc either, loose or in the map's set), 17 and 23 use `land/map16/map16_sky.gmo`, the others `land/mapNN/mapNN_sky.gmo`; drawn around the camera. The port used to build `mapNN_sky.gmo` for every map, so map 14 logged it as missing and maps 17 and 23 had no sky. `chexa-scene-files-test` checks the table and every body |
 | Paint scheme | Assumed | hardware `+0x244` (0-3 in all presets), set by OKE Customization's Design (`CPaintWnd`); its reader in battle isn't traced yet |
-| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) isn't ported |
+| Colours, polish and emblem | **Real** (mostly) | `CBattleOkeSetupBody::SetupPaint` (`FUN_0885a678` → `FUN_08a6a378`, `FUN_08859da8` → `COkeObject::UpdatePaintColor` `FUN_08a6c3f0`): each OKE's own hardware `+0x248` / `+0x24C` main and accent colours (R \| G<<8 \| B<<16, 0-100, shown as c × 2 + 0x1B) recolour the paint's marked palette entries, and its emblem (`+0` pixels, `+0x200` palette, places `+0x254`) goes on the body, through the same `okemodel.c` code as the design viewer. Before, every OKE showed the paint files' placeholder red. The polish / specular colour (`+0x250`, tables `0x08bd6d10` / `0x08bd6d24`) is set on the model (`okemodel_set_polish`) and, since the battle lights the OKEs with the stage's lights (see "Lights" below), shines in battle too |
 | Walking and turning | **Real** (mostly) | `oke_script.c`. Move, Rotate, Quick Movement and Quick Rotate start the body's `!SCRIPT` motions as `CBattleOke` does (`FUN_08844450` / `FUN_088445b0` / `FUN_08844940` / `FUN_08844a00`, script tables at `0x08bd2414` and `0x08bd2568`). `CBattleOkeScript::Update` (`FUN_088597e8`) runs the commands: 0x200-0x203 pushes of value × 67.5 (`0x08bd6930`) for frames / 30 s, 0x200 / 0x201 along the body's forward axis and against it, 0x202 / 0x203 along its left axis and against it (`FUN_08848d8c` .. `FUN_08848fc4`: the matrix rows `+0x50` and `+0x30`; the lesson OKE's Up is Move 2 = script 1 = 0x200, Slide Left Move 0 = script 4 = 0x202; the port had them as right / forward, so bodies that move by pushes went sideways), 0x204/0x205 turns of value × 2.618 rad/s² (`0x08cce2d0`, set to `0x40278d36` by a static initializer; 0x204 left, 0x205 right), 0x209 loops (`FUN_08858fd8`), 0x20F planted feet (see "Manual control"), poses. The physics step follows `FUN_0884df08`: the pushes add up into an acceleration, a 12/s brake works while no push is active, velocity is damped by exp(-0.3 t) (`+0xb6f4`) and turning by exp(-1.0 t) (`+0xb714`). Move and Rotate end when the observer's distance or angle is covered (amount - 0.5, `FUN_0883aaec`). A Rotate during a walk is queued at `+0xb59c` and turns the body at each walk pose (see "The Software Setup card") |
 | Weapons: loadout, firing, bullet speed | **Real** (partly) | each OKE carries the five weapon slots of its hardware block (ids at `+0x258`, ammo at `+0x26c`, `CHardwareDataBase` `FUN_089ed2dc` / `FUN_089ed3a8`, copied as in `FUN_0883d4bc`'s caller). Select and Fire / Firing Direction (`FUN_08845038` / `FUN_088452c8`) pick slot 1-5 (or 0, the current weapon) and start its weapon script `0x2a + slot`; the script's 0x20b command pulls the trigger (`FUN_0885910c` → `FUN_08848a68`) and the chip's count of shots goes out, each spending one round. Each shot starts at its mount's muzzle: the `WEAPON2` bone of `okeedit/TYPE.txt` on the posed skeleton, moved by the line's offset (`CBattleOke::UpdateGameAfter`, `FUN_08851d30`; a multi-barrel mount steps through four barrels by its width and height), and heads for the aim point's height (the target's bone 0, a guess). Shot speed is `CBattleOkeEquipment`'s (`FUN_08856528`): weapon table at `0x08bd5574` → bullet table `0x08c69c74` or dispenser table `0x08bcb8fc`, `+0x0c` |
 | Damage and heat from hits | **Real** (mostly) | each shot carries the hit record `CBattleBulletManager::ResolveCollisionRecords` (`FUN_08813fa4`) builds: attack, hit heat and flags from the bullet table at `0x08bcb1a4` (clusters and missile dispensers report their child bullet's numbers, as `GetWeaponAttack` `FUN_08856480` does), weakened by 60 attack / 120 heat per second once the shot is older than the bullet's `+0x2c` (floor 20%). Bullets fly until they hit or get 500 units from the centre on any axis (the bullet update around `0x08812c00`); there's no time limit, and the fuse (`+0x1c` time, on when `+0x20` > 0) is off for every bullet. A finite `+0x28` makes a bullet ballistic from its first frame (the value itself isn't a lifetime): it slows by `+0x18` a second down to half its base speed `+0x0c` (shotguns, napalm and other guns: 220 → 110 at 20/s), falls by `+0x30` × gravity and homes by `+0x24` (0 for every bullet). Shotguns fire `GetWeaponNum` pellets (`0x08bd5a24`). Mine dispensers (`CBattleDispenser`, launch `FUN_08815948`, update `FUN_088167a8`) throw a mine at the dispenser row's `+0x2c` units per frame (velocities are per frame, damped ×0.95 a frame, so about 50 units out). Each 30 Hz frame it looks for the nearest enemy within `+0x30` across the ground (`FUN_088151f8`). With `+0x20` = 0 (land mines) it rolls at the target, 1.5 a step, and hits on contact with the row's attack and heat (`+0x24` / `+0x28`). Otherwise it fires `+0x10` of its child bullet `+0x0c` at the target every 0.5 s, `+0x14` times, then is spent. Aerial mines (`+0x18` = 14) hover out of reach and don't hit by contact. The receiver follows `CBattleOke`'s hit handler (`FUN_0884d284`): heat × 0.7 for armour type 4; damage × 0.7 when the armour type matches the flag (1/bit 0, 3/bit 1, 2/bit 4) and when defending, then `d - d × armour/100 - armour × 0.5` (armour value from the table at `0x08bd5ed8` for the part at hardware `+0x280`), at least 1, off HP (`FUN_0883d7f4`). Max HP and heat limit come from the body table at `0x08c14d84` (`+0`, `+0x10` × (200 - hardware `+0x29c`) / 100). Firing heats the shooter by `GetWeaponShotCalorie` (`0x08bd5a30`); heat is capped at 120% (`FUN_0883d960`). Status Assessment reads HP / heat as the game's rounded percentages (`FUN_088462a4`, `FUN_0883fc04`, `FUN_08a184f0`) |
@@ -717,7 +721,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
-| Terrain height scale and tiles | Stand-in | height = byte × block-0 height / 255 over the used cells; one tile texture (`mapNN_a00.gim`); vertex shading from the map's light direction instead of GE lighting |
+| Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
 | What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
@@ -810,6 +814,14 @@ offset, a data offset and a name; data chunks (0x8000 and up) hold values after 
 - `0x8061` mesh material, `0x8066` draw: arrays index (local to the part), primitive,
   vertices per strip, strip count, u16 indices.
 - `0x8082` diffuse colour, `0x8091` texture → image file, `0x8013` GIM bytes.
+- `0x8094` (in a texture layer) blend function: op, source, destination. The only one
+  on the disc is 0 / 6 / 1, read as add, source alpha, one (an additive glow: the
+  Frozen Planet sky's planet, OKE glow parts). The factor numbering is a **guess**
+  (OpenGL's order); before it was read the planet showed in a black box.
+- `0x8081` (in a material) render state: state, value. Seen: 3 / 0 (most OKE parts;
+  **guess** culling off, not acted on), 0 / 0 (**guess** lighting off, not acted on) and
+  5 / 0, which comes only with the blends above and is read as depth writes off
+  (**guess**).
 
 OKE bodies (`battle/TYPE/part.gmo`) have no bones: each part is centred on its own
 pivot, and there are two of each (`part-X` and the wrecked `part-X_b`). `PARTS2` in
@@ -848,6 +860,198 @@ pits and gullies fill; map 14's lowest point goes from 0 to 35), terracing (`FUN
 Nothing is checked against the game's output yet: the next step is comparing a
 height map dumped from a running game or emulator.
 
+### Ground tiles
+
+Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
+`+0x34`). For maps whose block 0 byte 0x1F is 0 the painter is `FUN_08aa69d0`
+(maps with 1 use `FUN_08aa6ee0`, see "Built maps' floor" below):
+
+- Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
+  `FUN_0891eb80` for other values is **not ported**; no map checked uses it).
+- Over the used grid points the mean (rounded), low and high (`FUN_0891ed68`). The
+  middle moves from the mean towards the low when byte 2 is under 0x80 (by
+  (0x80 - byte 2) / 0x7F of the way), else towards the high.
+- Layer 0 (`a` tiles) up to middle - (middle - low) x (255 - byte 1) / 255, layer 1
+  (`b`) up to middle + (high - middle) x (255 - byte 3) / 255, layer 2 (`c`) above
+  (`FUN_08921204`).
+- Each point then gets the variant random % 5 (`FUN_08924fec`, the same MT19937,
+  after the generator's other numbers).
+
+The land (`FUN_0892783c`, the blended build used for byte 0x1F = 0) gives each cell a
+tile for up to three passes from its corners: layer 0's tile when a corner has it;
+then layers 1 and 2 while fewer than four corners are counted: on all four corners the
+layer replaces pass 0, otherwise it goes on its own pass, drawn over pass 0 with
+alpha 255 on that layer's corners and 0 elsewhere (and 0 along the field's edge).
+Each cell shows one whole 64 x 64 tile. The draw (`FUN_08927090`) groups cells by
+tile; the port draws them cell by cell.
+
+Desert (map 06): mean 74, low 30, high 155, bands 52 / 83 (test `desert_tiles`).
+**Not checked** against the game: the heights themselves aren't verified, so where
+the sand, gravel and rock fall may differ from PPSSPP.
+
+### Built maps' floor
+
+Maps whose block 0 byte 0x1F is 1 (02, 04, 05, 08-15, 21, 24: Mass Driver, Waste
+Disposal Site, the Special Research Area and others) are painted by `FUN_08aa6ee0`
+after the clusters (`FUN_08aa5240`):
+
+- **Clusters** (`FUN_08921cd0`, or `FUN_08921f8c` when block 0 byte 0x1E keeps an
+  edge map: edge cells lose their label). `FUN_0892422c` labels the n x n height grid:
+  seeds on rings out from the middle ((cx + i qx, cy + (r - i) qy), the quadrant signs
+  at `0x08bf7540`); an unlabelled seed takes the label of its one neighbour in the
+  matching direction (`0x08bf7520`) when the heights are equal, else a new one; each
+  seed floods ring by ring to unlabelled cells of its height touching its label.
+  `FUN_0892189c` joins touching labels of equal height, then keeps a label only on
+  cells whose right, lower and lower-right neighbours share it. The labels are sorted
+  by cell count, largest first, with the game's qsort (comparator `0x08921a80`), and
+  up to 256 kept: centre (`FUN_08921ab4`: the mean cell, or the first of the cluster
+  on rings around it), count, height, and the cluster map gets the index (0xFF
+  elsewhere).
+- **Corner codes** (`FUN_0891f7c8` -> `FUN_08922284`): every cell's shape from its
+  four corner heights, 0 (flat) to 54.
+- **Roads** (`FUN_0891f8e0` -> `FUN_089226fc`): from the centres of the three biggest
+  clusters, straight out in the four directions of `0x08bf7480` while the next cell
+  stays inside the grid's outer ring and both cells either have a road already or let
+  one pass (`FUN_08922678`: flat, or a ramp along that direction, codes 9-12). Each
+  cell gets a bit per direction. A vertical road ends on the field's top and bottom
+  rows, a horizontal one on its left and right columns.
+- **Tiles**, every grid cell in order: a road's tile (by its 4 bits), else a slope's
+  (by corner code), else `b` on odd clusters (and outside any) or `c` on even ones,
+  variant random % 3. The two tables are filled by `FUN_08925538(set, variant)` calls
+  with immediate values; the port reads those from the painter's machine code in the
+  EBOOT at run time (each `jal` with the last `ori $a0` before it and the `ori $a1` in
+  its delay slot) instead of copying them. Files `mapNN_{a,b,c,d}NN.gim`, a and d with
+  12 variants, b and c with 5.
+- **Land** (`FUN_08926f54`): field cell (x, z) shows the tile of grid cell (off_x + x,
+  off_z + z), whole, not turned, no blending.
+
+Real: all of the above, read in the export and checked in the machine code where the
+export was unclear (the labelling's single-neighbour test, the comparator, byte loads).
+Mass Driver: 4 clusters (biggest 192 cells), 149 road cells (test `built_tiles`).
+**Not checked** against the game: the heights themselves (see above), so the roads
+may fall elsewhere than on PPSSPP. The pieces are under "Built maps' pieces".
+
+### Built maps' pieces
+
+After the painter and the shadow map's random numbers (`FUN_08aa5014`, as for the
+rocks), `FUN_08aa77f8` fills a grid of (cells x 2) squares (2 per cell a side) with
+piece bytes ((model % 7) + 1) << 4 | turn (`FUN_08aacf40`). Block 9 (file 0xE0)
+bytes 2 and 3 are how many squares step 1 and step 2 place (Mass Driver 5 and 20).
+
+- The cluster list is sorted three times with the game's qsort: by size, by height
+  (largest first), then by distance from grid cell (16, 16) (nearest first);
+  clusters with no cells go last (`LAB_08aa5670`, `560c`, `56c8`).
+- **Step 1**, once (`0x08c8b6b0` = 1): each cluster in that order gets up to
+  round(log2(size)) squares from one placer picked by random % 5, with model random
+  & 1 == 0 (build00 or build01):
+  - 0-1 `FUN_08aa8304`, 2-3 `FUN_08aa5b88`: rings growing round the cluster's
+    centre (quadrants `0x08c386ac` / `0x08c384fc`); a road-free cell of the cluster
+    takes a bit per neighbour (`FUN_0891f9b8`, directions `0x08bf714c`) in another
+    cluster (8304) or on a road (5b88); the bit mask picks the cell's four squares
+    (`0x08c38294`, turn bytes `0x08c3828c`), each with the mask's chance in percent
+    (`0x08c38394`, `FUN_08aa5974`).
+  - 4 `FUN_08aa5ea4`: two lines from the centre along two of the diagonals 1, 3, 5,
+    7 (shuffled with the random comparator; directions `0x08c3851c`), squares from
+    `0x08c383dc` by direction and whether it is the line's first cell, chance
+    `0x08c384dc` (`FUN_08aa5a78`).
+  - `FUN_08aa5858` puts a cell's squares (offsets `0x08c3826c`) where the grid is free.
+- **Step 2**, clusters re-sorted by height, rounds 1..8 (`0x08c8b6b4`): each cluster
+  gets one of the 21 8 x 8 patterns at `0x08c37d2c` (random % 21, a turn (random & 7)
+  x 2), `FUN_08aa7d00`: mirrored by a random quarter, maybe transposed, shifted by
+  ((random & 7) + 8 x spread - 8) / 2 squares each way (spread = round(log2(round))
+  + 1, random signs); a square of the cluster off the roads and free takes the
+  pattern's model when it is 0 or more.
+- **Placement** (`FUN_08aadaec`): each square's piece at its middle on the ground,
+  model `mapNN_build0M.gmo` ((byte >> 4) - 1) % 7, turned like the rocks; its
+  `_n.bbx` boxes show on the radar the same way. A build model the map lacks is
+  skipped (`FUN_08aab1fc` refuses 6 on maps 9, 14 and 24, 5 and 6 on map 21).
+
+Real: all of the above (export, machine code for the comparators, tables read from
+the EBOOT). Mass Driver: 25 pieces (test `built_pieces`), Waste Disposal 30.
+**Not checked** against the game: where they land, which needs the heights and the
+whole random sequence to match PPSSPP. **Not ported**: the pieces as obstacles,
+their `_d.bbx` boxes, the map number aliases of `FUN_08aab1fc` (12 -> 2, 13 -> 9,
+17 and 23 -> 16), and `piece_s/m/l.gmo`, which the generator doesn't place.
+
+### Scenery (rocks)
+
+For maps whose block 0 byte 0x1F is 0, the generator's last step (`FUN_08aa53cc`)
+scatters the scenery:
+
+- First `FUN_08aa5014` builds a shadow map nothing in the port uses (CastShadow, then
+  GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion), but the smoothing
+  draws random numbers, so the port runs the same passes on a blank map to keep the
+  MT19937 sequence in step.
+- `LANDGEN::RandomWalk` (`FUN_0892137c`) on a (cells x 2) square grid (48 x 48 on the
+  desert), from its middle, wrapping at the edges: block 9 (file 0xE0) byte 0 is the
+  distance (10), byte 1 the count (20). At most count x (int)(log10(count) + 1.5)
+  walks, each of 1..distance steps in one of the eight directions at `0x08bf7320`; a
+  step straight back becomes a jump of `distance` cells onward. The cell a walk ends
+  on is marked.
+- Every marked cell, row by row, gets ((random % 3) + 1) << 4 | (random & 15)
+  (`FUN_08aacebc`): the model (`mapNN_nature00`..`02`) and a turn.
+- The stage model (`FUN_08aad64c`) stands each piece at its cell's middle, on the
+  ground (`FUN_08926d04`), turned 2 pi - turn x pi / 8 about the vertical.
+
+On the radar (list 0, filled from the stage model by `FUN_088630a8`, drawn by
+`FUN_0890ce64` / `FUN_0890ea88` inside the disc's stencil) each piece's boxes
+(`mapNN_nature0M_n.bbx`: "BBOX", the count at 0x10, 0x30 bytes a box from 0x40,
+centre at +0 and size at +0x10) show as their footprint turned with the piece, 0.7071
+pixels wider a side, filled with texel (0, 0) of `bs_radm2` (yellow, 0xE4E179). These
+are the yellow dots on PPSSPP's radar.
+
+Real: all of the above. **Not checked**: that the port's 20 desert pieces land where
+the game's do (it depends on the random sequence matching through the whole
+generator, which no test compares with the game yet; test `desert_scenery` pins the
+count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
+Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20. Built maps (byte 0x1F = 1) place their own
+pieces instead (see "Built maps' pieces").
+
+### Fog
+
+The stage's parameter file has the fog at 0x130: on (u32), colour (ABGR), near and
+far (the desert: on, 0xFF9A5AB4 pink, 100 to 2500). CBattleScene's set-up
+(`FUN_0886936c`) copies it into the scene, the scene's draw (`FUN_08b214d4`) sets it
+each frame and the land's draw (`FUN_08927090`) turns GU_FOG on when the stage has
+it; effects that turn fog off put it back on after (`FUN_08a9d854`), so it stays on
+for the rest of the 3D scene. The port turns it on for the distant models, the land,
+the scenery, the OKEs, shots and effects, and off for the sky and the HUD. The sky's fog is
+off in the game too: its loader `FUN_088a0490` sets the model's property 2 (fog) to 0,
+while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below 0
+(Frozen Planet, map 03: -1000 to 2500, colour 0xDCDCD2; Wasteland, map 01: -800 to
+2500) means part fog even next to the camera, so the OKEs are hazed there too. The overhead camera's fog
+(`FUN_08864650`, the colour easing towards blue with the camera's height) isn't
+ported.
+
+### Lights
+
+The stage's parameter file also holds its lights: the global ambient colour at 0xF0
+(ABGR, `FUN_08924f50`) and two directional lights at 0x100 (`FUN_08924f60`): u32 on
+flags at 0x100 / 0x104, diffuse colours (ABGR) at 0x108 / 0x10C and directions (three
+floats each) at 0x110 / 0x120. CBattleScene's set-up (`FUN_0886936c`) makes a CLight
+for each light that is on (directional, diffuse and specular: `FUN_08b17cf4`; diffuse
+from the file `FUN_08b17ccc`; ambient black and specular white by default; the
+direction copied as the light's position) and adds it to the scene. The scene's draw
+(`FUN_08b214d4`) sets the stage's ambient as the GE's global ambient
+(`FUN_08b17bb8`). Each OKE's draw (`COkeObject` `FUN_08a6a074`) turns its lights on
+around the model (`CEntryLightUser::PushLight` `FUN_08b180c0` / `PopLight`
+`FUN_08b181b0`). The OKE materials are white in ambient and diffuse, so the OKE's
+paint is the texture times (stage ambient + light diffuse × N.L), and the polish adds
+its specular on top. Examples: map 00 ambient 0x787878, light 0 0xFFE6EB from
+(-0.24, 0.94, 0.24); maps 16-19 and 23 ambient 0x404040; maps 01, 14 and 20 have
+light 1 on too.
+
+The port (`terrain_lights`, `oke_lights_on` in `battle.c`) does the same for the OKEs.
+The land's draw (`FUN_08927090`) also turns GE lighting on, with vertices that carry
+normals and colours; the port lights its ground once per vertex with the same formula,
+assuming white vertex colours and materials (not read). Not ported: the OKE fade's
+ambient alpha (`+0x5c8`, `FUN_08a6a074`), the battle-end dimming (`FUN_088632cc` /
+`FUN_0886356c`, light and ambient scaled by fade × 0.8 + 0.2), and whether the scenery,
+sky and distant models are lit (drawn unlit). Battle logs each OKE's polish level
+(`[battle] OKE n: polish level m`) and the stage's lights (`[terrain] map nn lights`).
+Test: `stage_lights` (map 01's values).
+
+
 ## Battle sounds
 
 The battle bank (`sound/se/seset_01bat`, effects `SE_BTL_020`..`099`) is loaded when a
@@ -884,18 +1088,21 @@ screen. See "Music" in `docs/screens.md`.
 
 ## Missing
 
-- **The battle field**: scenery props (`mapNN_nature*.gmo`, `build*`, `piece_*`; the
-  distant models are drawn), obstacles, the `.bbx` collision boxes, the map size's field and barricades, and CLandTexture's
-  tiles.
+- **The battle field**: scenery for the other painter's maps (`build*`, `piece_*`; the
+  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), obstacles (the
+  `.bbx` boxes as collision), the map size's field and barricades, the other maps'
+  tiles, and where the game puts the distant models (the desert's PPSSPP shots show
+  its mountains much taller and nearer than the port's, which stand at the field's
+  centre unscaled: **not read yet**).
 - **The robots**: the movement modifiers from the hardware stats,
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
-  equipment, wreck parts, flying types. The renderer still lacks GE lighting and
-  skinning.
+  equipment, wreck parts, flying types. The renderer lights the OKEs and the ground
+  (see "Lights") but not the scenery, sky or distant models, and lacks skinning.
 - **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
   discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
   smoke) isn't ported.
-- **HUD**: the other indicator windows (weapon gauge `bs_wepguage`, damage console,
-  counter channel, alerts), the target ring, the radar's shots / beams / mines and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **HUD**: the other indicator windows (damage console, counter channel, alerts,
+  the weapon name pop-up `FUN_0891464c`), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts and the music play ("Battle sounds"); the movement, ground-hit and HUD
@@ -904,7 +1111,8 @@ screen. See "Music" in `docs/screens.md`.
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.
 - **Flow**: name entry, the parts of OKE Configuration listed as stand-ins in
-  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the polish (specular colour) on the battle models,
+  `docs/screens.md` (in Software Setup: the range editor's 3D view and number pad, drag / pull, macros, the test program; note templates, Snapshot), the battle-end dimming of the stage's lights (`FUN_088632cc` / `FUN_0886356c`), the
+  OKE fade's ambient alpha (`COkeObject` `+0x5c8`),
   the Shop's stand-ins (`docs/screens.md`), Victory Points won in battles, missions and
   matchmaking.
 
@@ -945,6 +1153,33 @@ screen. See "Music" in `docs/screens.md`.
   that chip's result was not 0. **Real**; the port attaches its own history to OKEs
   that have none. Whether the pink squares match the game's results is **not checked**
   (PPSSPP's screenshots only show white ones).
+- **Status** (`CIndicatorStatus`, draw `FUN_08910468`), in window 2: the
+  `bs_warning` marks, one row per live OKE of the watched OKE's team (at most 3,
+  `FUN_08915790`), two pieces each from the table at `0x08bf4520`; "HP" / "HEAT" /
+  "ENER" (strings `0x08c7f5d0`) at `0x08c7f5dc` in font style 0; the gauges; the
+  OKE's name at (+0x6C, +0x15); its member tab (`bs_memark0` 23 x 25 at (+0x3F, +1),
+  palette 1 for team 0). **Real.** The friend strip's marks now use the same palette
+  rule (`FUN_08904520`).
+- **Action** (`CIndicatorAction`, `FUN_08900240`): the action names (table
+  `0x08c7f248`, "Defeated" once down) centred on x 0xF3 just above window 2, and the
+  speed "%dKM" right-aligned at (+0x125, +0x14). **Real**, except which action is
+  shown: the port uses the body's motion script number (the game's index into the same
+  table) and Shoot 1-5 while a weapon fires (**guess** for the second action
+  `+0xb59c`, not shown). Not ported: the two `bs_trnbrk` marks and the flying height.
+- **Weapons** (`CIndicatorWeapon`, `FUN_0891315c`), in window 3: per weapon slot a
+  row 14 high: the ammunition bar (alpha 0x4D, `bs_wepguage`), the `bs_icon0` icon
+  (`FUN_08914174`; the readied weapon blinks on a 0.5 s clock) and the count in
+  style 0; options in the right column. **Real.**
+- **Program log** (`CIndicatorPgChipConsole`, `FUN_08908244`), in window 7: the last
+  9 chips each OKE ran, from the chip history at each battle update, command
+  (`0x08c7f488`) right-aligned at +0x42 and result (`0x08c7f560`) at +0x43 in font
+  style 2, colours `0x08bf3544`. Hidden for a card of state 2 / 3 with word +0x20 = 1.
+  **Real.**
+- **Font styles 1 and 2** (`CIndicatorFont`): cells of their own width
+  (`0x08bf2460`, `0x08bf2560`), queued and drawn after the windows (`FUN_08903708`).
+- Checked: cloud screenshots of a Test Program battle on the desert against the
+  owner's PPSSPP shot (positions of every part above match within a pixel or two).
+  Not tested on Windows.
 - `chexa-hud-test` checks the radar level rules (no game files needed).
 - `chexa-battle-speed-test` (test `battle_speed`) checks the battle speed step counts
   (no game files needed) and, with the EBOOT, the battle menu's rows for each battle
@@ -986,11 +1221,11 @@ In short:
   each battle update. In Slow and Frame, the white squares stay on the chips that ran.
 
 **Not ported:**
-- The replay camera: the port has no replays. (The camera modes are ported now, see
-  "Battle camera modes".)
+- The battle menu's Replay Camera command (type 13, "only available when viewing a
+  replay"): what it does in a replay isn't traced, so the row stays greyed. The replay
+  camera itself is ported (see "The replay camera").
 - The OKE notes window: the row is shown greyed.
-- Lock-on warning sound, abnormal status warning, program log, damage log and the
-  counter window: the choices are saved, but those HUD parts aren't drawn (see the
+- Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
   table above).
 - After End Battle / Quit, the port goes back to the menus without a result. What the
   game records then isn't traced.
@@ -999,6 +1234,313 @@ In short:
 **Checked:** cloud screenshots of the menu (15 rows on the test save), PAUSE, and a
 Slow and a Fast run (the timer at 296.4 s after Slow, against the battle over in Fast).
 **Windows:** the owner confirmed the pause, the menu, the speeds and End Battle (2026-11-29).
+
+## Replays
+
+How the game does it (`CReplayCenter`, the battle scene's `+0xd4c80`):
+
+- **It records inputs, not pictures.** Each of the six OKEs has a `CReplayController`
+  (constructor `FUN_08b0e48c`), a pad controller over a 36000-byte buffer: 9000
+  run-length entries of 4 bytes (the buttons packed in 12 bits, stick x, stick y and a
+  6-bit repeat count; record `FUN_08b0e5ac`, play `FUN_08b0e538` / `FUN_08b0e69c`, seek
+  `FUN_08b0e50c`). 9000 is 300 s at 30 updates a second.
+- `CBattleScene::ControllerSet` gives a manual OKE the real pad wrapped in the recorder
+  (`FUN_08b0ecfc` records every update), or in a replay (`CBattleParam +0x6c8`,
+  `FUN_0887e454`) a controller fed from the record. Program-driven OKEs run their chips
+  again from the same seed (`CBattleParam`, a new one before each battle, `FUN_0887e46c`).
+- Once a second it also keeps each OKE's HP x 10, lock-on target, position x 32 and
+  facing x 1024 (`SOkeSecondData`, 12 bytes, 300 of them: `FUN_08a5753c`,
+  `FUN_08a5780c`, `FUN_08a5799c`, kept each second by `FUN_08a57b04`). The Replay
+  Camera editor's timeline and field view use them. `+0x3a0e0` holds the replay
+  camera's keys (`SReplayCameraData`).
+- **The Replay Menu** (`CBattleSceneMngr +0x70`, a `CTopMenuWnd` made in the scene
+  manager's set-up on parts 0xC / 0xD / 0x85): state 2 (the screen after the battle)
+  shows the key guide 0xD3 ("Triangle Replay Menu"); triangle opens state 3
+  (`FUN_0887d318`): the title 0xDD in colour 4, the menu under it, help 0xE1 + item.
+  Its update (`FUN_0887dd8c`): cross closes it (back to state 2), circle on Start
+  Replay goes to state 0xB (the replay, with a fade), Save Replay Data to state 4 (the
+  file window `CReplayFileWnd`, `+0x270`), Replay Camera to state 5 (the editor
+  `CReplayCameraEditWnd`, `+0x268`). Leaving the result screen with unsaved camera
+  changes asks first (state 8, see "The camera editor").
+- The menu is left out (`+0x288` = 1) when the scene's menu limit word 0 is 0 or a
+  Battle Mode block word (`+0x8a410 + 0x45d74`) is 1; what those two are isn't traced.
+
+The port (`src/game/replay.c`, `battle.c`):
+
+- Every battle is recorded: a copy of the setup (`battle_menu_setup()`), each OKE's
+  record as the battle loaded it, the seed, and for **every battle step** its length
+  and the pad as the manual chips read it (12 bytes a step). The port keeps the step
+  length because its battle runs one step per drawn frame at Normal speed (the game's
+  updates are a fixed 1/30 s). Only battles that reach the result screen are kept.
+- After the battle, on the result screen, triangle opens the Replay Menu. Start
+  Replay runs the battle again from the record, at the Battle Speed setting; START,
+  SELECT, the camera modes and the OKE switch work as in a battle, and the battle
+  menu's End Battle stops the replay. At its end (or when stopped) the result screen
+  comes back with the Replay Menu.
+- Save Replay Data opens the Save Replay Data screen (`replay_files.c`, below); Replay
+  Camera opens the camera editor (below).
+- **Port-only limits:** the port's battle isn't the game's yet (see "The audit"), so a
+  record only gives the same battle on the same port build. Each record keeps the
+  build's name and the log warns when they differ. The log's last replay line says
+  whether the replay ended exactly as the battle did (`[replay] ended after N of N
+  steps ...: the same as the battle`).
+- The `+0x288` rule isn't followed: the menu is always there after a recorded battle
+  (Battle Mode and Story Mode).
+- The menu sits at the top left under its title band, as the owner's PPSSPP shot
+  shows it (`FUN_0887d318`: y = the band's height + 2). Still a guess: the key guide's
+  place (bottom left, at (4, 0xFD - 21)).
+
+### The replay camera
+
+How the game does it:
+
+- **The frames.** `SReplayCameraData` (`CReplayCenter +0x3a0e0`) holds 301 words, one
+  per battle second. A used word (bit 31) is a camera frame: bits 0-3 the type, 4-15
+  three more settings, 16-24 the length in seconds (1-30, `0x08c248c0`), 25-27 the
+  filmed OKE. A frame sits in the slot of its first second.
+- **The automatic camera.** When a battle ends (`FUN_08a44a18`) a director
+  (`FUN_08a51010`) fills the frames from the per-second data: each second scores 15 for
+  a hit, 10 for a shot, 20 for melee, +2 with a lock; it starts with a random
+  camera, films each OKE's death, fills the rest with 3-5 s frames and random settings.
+- **Playback** (`FUN_0886aefc`, the battle camera's Active mode in a replay,
+  `CBattleSceneCamera +0x60` set by `FUN_0886a348(1)` when a replay starts): the second
+  is `int(battle time) + 1` (0 in the countdown); the frame covering it plays through
+  `CReplayCamera` (`+0x1c0`): `FUN_08a4d2c0` takes a new frame, `FUN_08a4d368` starts
+  it on the next update, then runs it. Circle, or a second with no frame, plays one of
+  Active's 3 s cuts first (`FUN_0886c704` / `FUN_0886c838`). START's pause holds the
+  view, and past the record's end the last view stays. Tracking and Manual work as in
+  a battle.
+- **The five types** (init / update; the numbers are the game's):
+  - 0 Circle OKE (`FUN_08a4e8cc` / `FUN_08a4d9c0`): orbits the OKE at 25 degrees a
+    second from a start side (`0x08c857f8`: behind-left, right, front, back by the
+    OKE's facing); distance closes from 100, backs off from the body's own (20 a
+    second) or holds 60, never under the body's distance nor past 150.
+  - 1 Fixed Rear (`FUN_08a4eac8` / `FUN_08a4fde0`): behind the OKE (or its turret) at
+    the body's distance, moved 6 to the right or left (`0x08c25128`), raised like
+    Tracking when the near plane would sink into the ground.
+  - 2 Track (`FUN_08a4f404` / `FUN_08a4dcb4`): a fixed point 50 (ground) or 80 (high,
+    30 up) from the OKE, lifted clear of the ground (`FUN_08a4d768`), still or moving
+    10 a second towards, away or to either side, looking at the OKE.
+  - 3 Circle Pair (`FUN_08a4f830` / `FUN_08a50b00`): round the OKE and its nearest
+    enemy (`FUN_0886ab0c`, within 1024) at 15 degrees a second, far enough to keep both
+    in the picture (`FUN_08a4d5e8`, at least 40 / 60); on the ground the eye stays 2
+    over it. With no enemy it becomes a Circle OKE.
+  - 4 Circle All (`FUN_08a4fb50` / `FUN_08a4de38`): round the box of a team's (or
+    everyone's) standing OKEs, 25 degrees down, at 15 degrees a second.
+
+The port (`replay_camera.c`, `battle_camera.c` "the replay camera"): the frames and
+the director as above; each replay file keeps the per-second data and the frames
+(file version 2; version 1 files still load, with no frames). Playback follows the code
+above. **Guesses / stand-ins:** the border test (`FUN_08ae6e80`, "outside the play
+field") always says no; the per-second facing is the port's heading; the field's
+`FUN_0887e560` tilt for the ground lift is taken as written (`-atan2(y, z)`).
+**Checked:** `ctest -R battle_camera` (each type films its OKE, the Circle OKE
+distance, the cut without a frame, the hold at the end) and a cloud replay of the
+Story Mode battle (the log names each frame as it starts). Not compared with PPSSPP;
+Windows: not tested.
+
+### The camera editor (Edit Replay Camera)
+
+How the game does it (`CReplayCameraEditWnd`, ctor `FUN_08a4b378`, Create
+`FUN_08a4c244`, update `FUN_08a4c59c`, draw `FUN_08a4cdfc`; the Replay Menu's third
+item, scene manager state 5):
+
+- The window covers the screen at (0, 0): the title (CReplayCameraEditString 0x5B,
+  colour 4), the **timeline** at (2, 0x14) (`FUN_08a456d4`: six OKE rows of 11 x 13
+  cells, 42 seconds in view, the HP of each second, shot / hit / melee marks, the
+  frames as boxes, the cursor and the preview time), the filmed OKE's **name panel**
+  at (2, 0x76), the frame's **settings list** at (4, 0x8E) and the **preview** at
+  (0xC4, 0x76) (`CReplayCameraFieldView`), the key guide (part 0xE0) and help.
+- Timeline keys (`FUN_08a452c4`): left / right / up / down move the cursor; triangle
+  held with the d-pad moves the frame (left / right) or changes its OKE (up / down); L
+  shrinks it, R lengthens it (to 30); circle on an empty second adds a frame, on a
+  frame opens its settings; square deletes it; cross leaves.
+- Settings keys (`FUN_08a43474`): up / down pick a row, left / right change it (the
+  type resets the others), triangle picks random settings, L / R change the length,
+  circle goes back, cross restores the settings it opened with.
+- Changing frames marks the replay unsaved (`DAT_08cd1c58`); saving it clears that.
+  Leaving the result screen with unsaved frames asks first (scene state 8,
+  CReplayCameraEditString 0x5F "The changes to the Replay Data are not saved. Is this
+  OK?", the cursor on No).
+
+- **The preview** (`CReplayCameraFieldView`, draw `FUN_08a555fc`): the battle's stage
+  (sky, surroundings, ground) through its own camera in (0xC6, 0x78, 0x116, 0x54),
+  played by a `CReplayCamera` over the frame under the cursor from its first second,
+  again and again (`FUN_08a55ef8` / `FUN_08a55178`). Its worker (`FUN_08a539f4`) reads
+  the OKEs from the per-second data, not the battle. Each standing OKE is a box
+  (`rp_oke_friend.gmo` / `rp_oke_enemy.gmo`, sized by body from `0x08c25630`, lowered by
+  `0x08c25880`), with its team flag (bs part 9 `bs_mark1`, the team's palette, a black
+  shadow 1 down-right) and member number (part 7 `bs_font0`, u from `0x08c25cdc`) 2.5
+  over it (`FUN_08a562c4`).
+
+The port (`replay_camera_edit.c`, the stage through `battle_preview_draw` in
+`battle.c`) draws and runs all of the above. **Not ported:** the frames' slide
+animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
+unlit). The places between seconds are eased straight (the worker's easing isn't
+read). Checked in cloud screenshots against the
+owner's PPSSPP shots 07-09; Windows: not tested.
+
+### Saved replays (Save / Load Replay Data)
+
+How the game does it (`CReplayFileWnd`: ctor `FUN_08a5a660`, Create `FUN_08a5a988`,
+open `FUN_08a58dbc`, update `FUN_08a5ad2c`, draw `FUN_08a5b7e0`):
+
+- Replays are files `REPL<n>.CHE` in a **Replay Data folder**, the save folder
+  `ULJM05698REPLAY<n>` (`"REPLAY%d"` at `0x08c26758`). The folder number is kept in
+  the shared block at `+0x481EC` (`FUN_0889d2c8` / `FUN_0889d2d8`, 0 in a new game).
+  The game's file is its `CReplayCenter`, 0x46690 bytes (`FUN_08ab8114` kind 3).
+- The window runs the files through `CSaveMngr` type 6 (exec 7 / 8 list, 10 / 11
+  load / save). With no folder it opens the **folder window** (`+0xB8`,
+  `FUN_08a5c154`, a wheel of up to 10 folders, parts `rp_folder*`), which asks to
+  create one; triangle ("Select Folder", string 0x5E) opens the same window.
+- Title `CReplayCameraEditString` 0x5C "Save Replay Data" (colour 4) or 0x5D "Load
+  Replay Data" (colour 6), pushed on a cleared stack. Help lines are `CSaveMngr`'s
+  (table `0x08c88c18`: 0x17 save, 0x18 load, 0x19-0x1C saving / loading / creating /
+  deleting, 1 checking).
+- Rows (`FUN_08a5b48c`): part 0x82 `rp_dat_win0` at (0, 0x18 + 0x33 x row), 0xCC of
+  them in view (four); the text `[%s]` (0x61, the file name) at (+6, +7) in white
+  and the date (0x62, `"     %02d:%02d %02d/%02d/%04d"`: hour, minute, day, month,
+  year) at (+6, +0x1C) in black (styles `+0xDC` / `+0xFC`: font 0, 8 / 12 / 12, line
+  space 4). When saving, "New Data" (0x60) comes after the files. The cursor
+  (`FUN_08a5996c`) is part 0x81's corners and edges, 0xFA x 0x2F, its alpha pulsing.
+  The scroll bar (part 0x42) at x 0xFC, 0xE4 high (`FUN_08a59464`).
+- The row under the cursor shows its two teams at (0x10E, 0xE) and (0x10E, 0x76)
+  (`FUN_08a59bc4`: `CTeamCardDrawer` with the layout at `0x08c26690`: name (0x2C,
+  0x11), members (0x38, 0x2D), grid (8, 0x2F)), the player's team first in green.
+- Key guide (part 0xE0, string 0x59 "Square Delete, Triangle Select Folder") at
+  (0x138, 0xCE).
+
+The port (`src/game/replay_files.c`, the replay kind in `savedata.c`):
+
+- The same folders and names; the file holds **the port's own record** (`replay.h`:
+  magic `CHEXA-PC REPLAY`, version 1, the build, the setup, the OKE records, the seed
+  and the steps), not the game's `CReplayCenter`: a PSP replay file can't be played
+  and the port's can't be played on a PSP.
+- Save Replay Data (Replay Menu) and Load Replay Data (System Menu > Replay > Play
+  Replay) list the folder; New Data saves as the first free `REPL<n>.CHE` (from 1),
+  a file asks "Overwrite Replay Data?", square asks "Delete Replay Data?" (cursor on
+  No). "Replay Data saved." closes the screen; Load plays the replay at once and the
+  System Menu comes back after it.
+- With no folder: Save asks the game's "There's no Reply Data folder ... Create
+  Replay Data folder?" and makes an empty folder (PARAM.SFO "Replay Data folder" /
+  "Replay Data is stored here.", icon `icon0_replay.png`); Load shows "... Cancel
+  loading Replay Data." with Close. An empty folder on Load: "There's no Replay Data
+  in the Replay Data folder."
+- The messages are drawn as the owner's PPSSPP shots show them: `bf_dlg_w` (part
+  0xB0) round the text, Yes / No the pictures `bf_dlgb0` / `bf_dlgl0` /
+  `bf_dlgb1` / `bf_dlgl1`. **Guesses / stand-ins:** the game's message class isn't
+  traced (sizes and button places are measured on the shots); "Close" has no picture
+  in the parts, so the port draws a dark button with text; the panels' 0xCC width is
+  measured; the Test Program's teams show no name (as PPSSPP), other battles show the
+  setup's team label.
+- **Not ported:** the PSP-side checks (no memory stick, corrupt folder). The folder
+  window and the movie conversions are ported (below).
+- The port's sound shim frees a sound bank only after stopping every voice that
+  plays from it (`psp_sas_release_data`): a replay that ends a second after "Battle
+  Start" crashed the sound thread before.
+
+**Checked:** `ctest -R battle_replay` now sends each record through a file's bytes
+(and refuses a cut file and a wrong magic); `ctest -R savedata_roundtrip` makes
+`REPLAY3`, saves, lists, reads back and deletes a file. Cloud runs: Story mission 39
+with `--battle-result win`, Save Replay Data (create folder, New Data, saved,
+overwrite, delete) compared with the owner's PPSSPP shots; Battle Mode System Menu >
+Replay > Play Replay played the saved file (`[replay] ended after 60 of 60 steps ...
+the same as the battle`) and came back to the System Menu. **Windows:** not tested.
+
+### The folder window (Select Folder)
+
+How the game does it (`CReplayFolderWnd`: Create `FUN_08a5beac`, open `FUN_08a5c154`,
+list `FUN_08a5c2e0`, update `FUN_08a5db60`, input `FUN_08a5e2c4`, draw `FUN_08a5edf0`):
+
+- The Replay Data folders (`REPLAY0`..`REPLAY9`, a PSP LIST of `REPLAY<>`) stand on a
+  **wheel**: folder i at the angle the table at `0x08c85830` (30 angles, filled by code at
+  `0x08a5f3a8`) gives, placed by `FUN_08a5c8d4`: x = 240 + cos x 175, y = 136 + sin x
+  54 - 24, scale (sin + 1) x 0.2 + 0.6, drawn back to front. Each is part 0x83
+  `rp_folder` (122 x 59) with a shadow strip, its number in part 0x84
+  `rp_folder_font`, and its date. The front folder has the cursor: palette 1 (yellow
+  outline) pulsing, the others palette 2 at a quarter alpha.
+- Left / right turn the wheel (0.1 s, the game's ease `from + (to - from) x (1 + e^-4
+  - e^(-4t/T))`); held, it stops at the ends, a fresh press wraps. Circle picks the
+  front folder (or "New Folder", which asks "Create a new Replay Data folder?" and
+  makes the first free number), cross goes back. The window fades in over 0.2 s; key
+  guide at (0x1A0, 0xCE).
+
+The port (`src/game/replay_folders.c`, `savedata_replay_folders_start` /
+`savedata_replay_folder_make_start` in `savedata.c`): the same wheel, ease, parts and
+keys. Triangle in Save / Load Replay Data opens it; the picked folder becomes the
+save's folder number and the file list is read again. When the save's folder is gone
+but others exist, the window opens by itself and cross asks "Cancel saving / loading
+Replay Data?" (**guess**: when the game does this, `FUN_08a59098`, isn't traced).
+
+### The result screen (after a battle)
+
+How the game does it (`CBattleSceneMngr` mode 2, draw `FUN_08878160`, data
+`FUN_0887b06c`): the battle ends in mode 10 (`FUN_0887a9c0`), then mode 2 draws the
+result over the background part 0 `bf_back`: three bands (parts 0x77 / 0x78 / 0x79 at
+y 0, 0x7E, 0xFC, 31 x 31 stretched to 480), the enemy row (part 0x76 `rs_enemy`) and
+your row (0x75 `rs_friend`) with each OKE's card (`FUN_0887cb4c` -> `FUN_088c04f4`), its
+HP bar (part 0xC9) and `rs_broken` (0x74) on a destroyed one, the team names and
+emblem, "Average durability" (design string 0xEC, grey) and WINNER / LOSER / DRAW
+(battle parts 0x17 / 0x16 / 0x15) sliding in. The key guide (0xD3) says triangle =
+Replay Menu, circle = go on. With the Replay Menu open (mode 3) the result is dimmed
+with black at alpha 0x80 (`FUN_0888ec28`).
+
+The port (`src/game/battle_result.c`, `oke_card_draw_record` in `oke_card.c`): the same
+panels from the battle's records. **Stand-ins / not ported:** the port shows its
+"WIN / LOSE" banner over the battle for 1 s before the panels (the game's battle-end
+pictures in mode 10 aren't traced); the enemy team's emblem isn't drawn; the other
+battle kinds' stat lines (Rating, Time) and the escape flag aren't ported.
+
+**Checked:** `ctest -R battle_replay` (`chexa-battle-test --replay`): six arena team
+battles recorded with uneven step lengths and a changing pad, then run again from the
+record: every step's digest and the results are the same. Cloud run of Story mission
+39 (a real 10.5 s battle, then Start Replay): `[replay] ended after 628 of 628 steps,
+10.5 s, result 1: the same as the battle`. **Windows:** not tested.
+
+### Movie conversion (Convert to Low / S. / H. Res.)
+
+How the game does it (System Menu > Replay, rows 1-3 of the popup; the battle scene's
+`+0x34` holds 2 / 3 / 4 for them):
+
+- A movie library inside the EBOOT writes an **AVI** (`FUN_08b39e5c`: "00dc" video,
+  "01wb" sound): 480 x 272 at 29.97 frames a second (30 x 99900 / 100000), the
+  pictures JPEG from the PSP's encoder (`FUN_08b744a8`, `FUN_08b74424` with the level
+  from `0x08c4db98` = 100 / 20 / 0 for Low / S. / H. Res.), sound 16-bit stereo at
+  44100 Hz (`0x08c4dba4` row 2), at most 330 s (`0x14a`), in `ms0:/VIDEO`, up to 999
+  files. The name looks like `CHEXA001` .. (`"%s%03d"` beside `"CHEXA"`), not traced
+  through.
+- Start `FUN_08b37a34` when the replay starts (scene state 5); each frame of the main
+  loop `FUN_08b37bcc` -> `FUN_08b3841c` adds the shown frame and 1471 or 1472 sound
+  samples (`0x5bf` / `0x5c0` by an accumulator); `FUN_08b37bb8` stops (the battle's
+  end, SELECT). The CPU clock goes up while it runs (`FUN_08805d3c(.., 1)`).
+- A status picks the closing message: replay message `0x80 + status` (table
+  `0x08c8b77c`): 0 done, 1 stopped with SELECT, 2 the media filled, 3-8 couldn't
+  start (no space, 999 files, sound, no media, write-protected, other), 9-10 a
+  corrupt file. 0x7E asks "Use Display Mode ...?" (Yes hides the HUD in the movie,
+  No keeps the battle's own display settings) and 0x7F is the notice ("Press the
+  SELECT button to stop ...").
+
+The port (`src/game/replay_movie.c`, `movie_avi.c`, the capture in
+`src/platform/audio.c`):
+
+- The rows open Load Replay Data; the replay read asks 0x7E (Yes / No), shows 0x7F
+  (Close), then plays at Normal speed into the file. SELECT stops it; the closing
+  message shows over the System Menu. **Guess:** the order of the two messages (after
+  the file, not before the list) and where the closing message shows: the game's
+  flow between the popup and the scene isn't traced.
+- Its own baseline JPEG encoder (4:2:0) and AVI writer (an `idx1` index, MJPG video,
+  PCM sound). JPEG qualities 60 / 88 / 100 for Low / S. / H. Res.: the PSP encoder's
+  levels aren't JPEG qualities, so these are picked to come near the help text's 45
+  / 94 / 228 MB a minute on battle pictures (**a guess**).
+- The port's loop isn't 30 Hz, so a movie clock adds each update's time and writes a
+  frame (the last shown picture) for every 1/29.97 s passed, each with its share of
+  the sound. The sound is every channel's output at its menu level, mixed (not the
+  master volume or mute), so the file has sound with `--mute` too.
+- Files: `CHEXA001.avi` .. in `ms0:/VIDEO` when `--ms` mounts a memory stick folder,
+  else in the `VIDEO` folder of the port's data folder (see
+  `docs/mod-features/movie-folder.md`). With 999 files: message 0x84.
+- Test: `ctest -R movie_avi` (a JPEG and an AVI written and walked);
+  cloud: a conversion of a saved replay decodes in ffmpeg with sound.
 
 ## Battle camera modes
 
@@ -1034,20 +1576,44 @@ can still be moved. Tracking's zoom, height and angles and Manual's position car
 to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
 `DAT_08c7936c`).
 
+**The RC view (an OKE you drive).** While an OKE has the pad (the battle set-up
+`FUN_0885f7a0` sets the camera's flag +0x68), `FUN_0886d5f4` runs the RC view instead of
+the menu's mode: InitViewRC (`FUN_0886fbf4`) once, then `FUN_0886ffe8` each update. It
+looks at bone 0 plus the body's look height (0x08c79118 +0), from the body's distance
+(+8), behind the OKE (its negated facing). The look-at point, the orbit angles and the
+distance ease at 12 a second. When the OKE's target is in front of it (`FUN_0887e610`,
+within ±90°), the view also turns, at 3.6 a second, to pitch at the target's body
+(held to ±60°); the eye stays on the orbit. The near-plane ground test lifts the eye.
+Port: `battle_camera_rc_update`.
+
+**Every view is pulled back by the near distance.** The tail of `FUN_0886d5f4` takes
+the camera's near distance (5, `FUN_08b086e4`) off the view matrix's z translation for
+every mode, which moves the eye 5 units back along its line of sight. The port skipped
+this until 2026-12-05, so your OKE looked about a third bigger than in PPSSPP (Moonlight
+filled 54 % of the width in the port, 41 % in PPSSPP). Port:
+`battle_camera_pull_back`.
+
 **Guesses and left out:**
-- A battle where you drive an OKE uses the game's RC view (`FUN_0886fbf4` /
-  `FUN_0886ffe8`) and the Change Camera View chip's modes. Neither is ported; the port
-  keeps its old chase view there.
+- The RC view's tilt: by the code it is level (the body table's pitch, +4, is 0 for
+  every body, and only the turn to the target is added), but PPSSPP shows it about 9°
+  down. The port keeps a 10° tilt (`RC_TILT_STANDIN`) until the reason is found. A
+  **stand-in**.
+- The RC view's views 5 and 6 (`FUN_0883fb3c`, `FUN_0886c178`) and the RC view's
+  3-second switch-off when no OKE is driven any more aren't ported.
 - "In action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions 0x57-0x60) is
   taken from the port's state: firing, attacking or flinching.
 - The fly-by's lift over a hill between the eye and the OKE (`FUN_08860f50`,
   `FUN_0886d118`) samples the ground along the line instead.
-- The field of view and near plane are the port's (55°, 1).
+- The field of view, near and far planes are the game's: CBattleScene's two
+  CCameraPerspective cameras (`+0x6260`, `+0x63b0`) keep the class's own 30° field of
+  view (`0x3f05f92d` radians, `FUN_08b08708`; nothing in the battle sets another) and
+  get near 5, far 10000 (`FUN_08b086dc` / `FUN_08b086ec`). The port used 55° and 1 / 4000
+  until 2026-12-05, which made every map look zoomed out next to PPSSPP.
 - The game scales its button steps by dt × 30 in place each update, which only holds at
   its 30 updates a second; the port scales a copy, the same at 30 a second.
-- The replay camera isn't ported (no replays).
+- The replay camera isn't ported (replays play with the ordinary camera modes; see "Replays").
 
-**Checked:** `chexa-battle-camera-test` (31 checks, no disc). Cloud screenshots of Story
+**Checked:** `chexa-battle-camera-test` (36 checks, no disc). Cloud screenshots of Story
 mission 39: the countdown overview, Active cuts (overview, behind, fly-by, orbit),
 Tracking zoomed out and orbited, Manual flown forward and turned. In that mission the
 player's OKE (body 31, a low wide body) sits low in the Tracking view: its look point

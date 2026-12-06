@@ -26,6 +26,7 @@
 #include "pgchip_edit.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
+#include "sound.h"
 #include "storydb.h"
 
 SaveState g_save;
@@ -47,6 +48,8 @@ SaveState g_save;
 #define ARENA_NAMES 0x0044D8F0u         /* as battle_menu.c */
 #define ARENA_RECORDS 0x0044DC10u
 #define ARENA_STRIDE 0x3C0u
+#define STR_REPLAY_FOLDER 0x00437DE4u        /* "Replay Data folder" */
+#define STR_REPLAY_FOLDER_DETAIL 0x004379ACu /* "Replay Data is stored here." */
 #define TEAM_NAMES 0x00487A08u          /* "Team 01".. (PTR_s_Team_01_08c8ba08), 16 */
 #define TEAM_STRINGS 0x00487A60u        /* CTeamFormationString (FUN_08ac7d54), 0x4B */
 
@@ -79,12 +82,58 @@ void savedata_new_system(void)
 }
 
 /* FUN_08ad321c */
+static void put_float(uint8_t *p, float f)
+{
+    uint32_t w;
+    memcpy(&w, &f, 4);
+    put_word(p, w);
+}
+
+static float get_float(const uint8_t *p)
+{
+    uint32_t w = get_word(p);
+    float f;
+    memcpy(&f, &w, 4);
+    return f;
+}
+
+/* CTeamDataBase's constructor (FUN_08ad321c): the three formation entries
+ * (LAB_08ad3148) have +0xC and +0x1C 1.0 and no card or spot (-1). */
 static void new_team_card(uint8_t *t)
 {
     memset(t, 0, TEAM_CARD_SIZE);
     put_half(t + 0x320, 1);
     put_half(t + 0x322, 1);
     put_half(t + 0x324, 1);
+    for (int m = 0; m < 3; m++) {
+        uint8_t *f = t + 0x290 + 0x30 * m;
+        put_float(f + 0xC, 1.0f);
+        put_float(f + 0x1C, 1.0f);
+        put_word(f + 0x20, 0xFFFFFFFFu);
+        put_word(f + 0x24, 0xFFFFFFFFu);
+    }
+}
+
+/* CBattleParam (+0x40C40) and the test stage (+0x41300). */
+#define BATTLE_PARAM 0x40C40
+#define TEST_STAGE (BATTLE_PARAM + 0x6C0)
+
+static uint8_t *battle_param(void)
+{
+    return (uint8_t *)&g_save.db + BATTLE_PARAM;
+}
+
+/* FUN_0887e190, then the new game's 120 s (FUN_0889c51c: FUN_0887e2f8(120)). */
+static void new_battle_param(void)
+{
+    uint8_t *p = battle_param();
+    memset(p, 0, 0x34);
+    put_float(p + 4, 540.0f);
+    put_float(p + 8, 120.0f);
+    put_float(p + 0xC, 1.0f);
+    put_word(p + 0x10, 1);
+    for (int i = 0; i < 4; i++)
+        put_word(p + 0x18 + 4 * i, 1);
 }
 
 /* ---- the chip editor's block ---- */
@@ -274,11 +323,12 @@ void savedata_new_game(void)
         new_team_card(db->team[i]);
     uint8_t *b = (uint8_t *)db;
     put_word(b + 0x40C08 + 0x2C, 1);          /* FUN_0889c420 [0xB] */
-    for (int i = 0; i < 2; i++) {             /* FUN_0889c51c: two team cards, word 0 = 1 */
+    new_battle_param();                       /* FUN_0889c51c */
+    for (int i = 0; i < 2; i++) {             /* two team cards, word 0 = 1 */
         new_team_card(b + 0x40C80 + TEAM_CARD_SIZE * i);
         put_word(b + 0x40C80 + TEAM_CARD_SIZE * i, 1);
     }
-    put_word(b + 0x40C40 + 0x6C0, 0x19);
+    put_word(b + TEST_STAGE, 0x19);
     new_software_scene(b + SOFT_SCENE);
     put_word(b + 0x44EE8, 1);
     put_word(b + 0x45068, 1);
@@ -294,9 +344,37 @@ bool savedata_card_used(int card)
     return card >= 0 && card < SAVE_CARDS && get_word(g_save.db.card[card].header) != 0;
 }
 
+static OkeDataBase g_sim[SIM_CARDS];
+static bool g_sim_tried;
+
+/* CCarnageHeart::Reinitialize (FUN_0889f260): the simulation OKEs' records. */
+static void load_sim_cards(void)
+{
+    static const char *const k_path[SIM_CARDS] = {"preset/oke_t01_1.bin", "preset/oke_t01_2.bin"};
+    g_sim_tried = true;
+    Pack pack;
+    if (pack_open(&pack, "disc0:/PSP_GAME/USRDIR") < 0)
+        return;
+    for (int i = 0; i < SIM_CARDS; i++) {
+        const PackEntry *e = pack_find(&pack, k_path[i]);
+        if (!e || pack_read(&pack, e, &g_sim[i], sizeof g_sim[i]) != (long)sizeof g_sim[i]) {
+            memset(&g_sim[i], 0, sizeof g_sim[i]);
+            SDL_Log("[save] %s missing", k_path[i]);
+        }
+    }
+    pack_close(&pack);
+}
+
 const OkeDataBase *savedata_card(int card)
 {
-    return card >= 0 && card < SAVE_CARDS ? &g_save.db.card[card] : NULL;
+    if (card >= 0 && card < SAVE_CARDS)
+        return &g_save.db.card[card];
+    if (card >= SIM_CARD_FIRST && card < SIM_CARD_FIRST + SIM_CARDS) {
+        if (!g_sim_tried)
+            load_sim_cards();
+        return &g_sim[card - SIM_CARD_FIRST];
+    }
+    return NULL;
 }
 
 int savedata_card_status(int card)
@@ -337,10 +415,13 @@ void savedata_card_copy(int from, int to)
 
 void savedata_card_name(int card, char *out, size_t n)
 {
-    out[0] = 0;
-    if (card < 0 || card >= SAVE_CARDS || !n)
+    if (!n)
         return;
-    const char *name = (const char *)g_save.db.card[card].header + 4;
+    out[0] = 0;
+    const OkeDataBase *c = savedata_card(card);
+    if (!c)
+        return;
+    const char *name = (const char *)c->header + 4;
     size_t len = strnlen(name, 0x1C);
     if (len >= n)
         len = n - 1;
@@ -378,6 +459,21 @@ bool savedata_bgm_enabled(int list, int row)
 int savedata_bgm_mode(int list)
 {
     return list >= 0 && list <= 2 ? (int)get_word(db_bytes() + BGM_MODE + 4 * list) : 0;
+}
+
+/* FUN_0889cfe0 / FUN_0889d0c0 / FUN_0889d1a0 (rows 0..0x62) */
+void savedata_set_bgm_enabled(int list, int row, bool on)
+{
+    if (list < 0 || list > 2 || row < 0 || row > 0x62)
+        return;
+    put_word(db_bytes() + BGM_FLAGS + 0x18C * list + 4 * row, on ? 1u : 0u);
+}
+
+/* FUN_0889d218 / FUN_0889d238 / FUN_0889d258 */
+void savedata_set_bgm_mode(int list, int mode)
+{
+    if (list >= 0 && list <= 2)
+        put_word(db_bytes() + BGM_MODE + 4 * list, (uint32_t)mode);
 }
 
 static uint8_t *stock_word(int group, int id)
@@ -525,6 +621,107 @@ void savedata_add_money(int amount)
     put_word(db_bytes() + MONEY, (uint32_t)(v < 100000 ? v : 99999));
 }
 
+#define RECORD_BASE 0x481F0
+
+static uint8_t *team_card(int team);
+
+void savedata_test_repair(void)
+{
+    static const uint8_t zero[0x34];
+    if (!memcmp(battle_param(), zero, 0x34))
+        new_battle_param();
+    for (int side = 0; side < 2; side++) {
+        uint8_t *t = team_card(BATTLE_TEAM(side));
+        for (int m = 0; m < 3; m++) {
+            uint8_t *f = t + 0x290 + 0x30 * m;
+            if (!memcmp(f, zero, 0x30)) {
+                put_float(f + 0xC, 1.0f);
+                put_float(f + 0x1C, 1.0f);
+                put_word(f + 0x20, 0xFFFFFFFFu);
+                put_word(f + 0x24, 0xFFFFFFFFu);
+            }
+        }
+    }
+}
+
+int savedata_test_stage(void)
+{
+    int st = (int)get_word((uint8_t *)&g_save.db + TEST_STAGE);
+    return st >= 0 && st <= 0x19 ? st : 0x19;
+}
+
+void savedata_set_test_stage(int stage)
+{
+    if (stage >= 0 && stage <= 0x19)
+        put_word((uint8_t *)&g_save.db + TEST_STAGE, (uint32_t)stage);
+}
+
+int savedata_test_map_size(void)
+{
+    float f = get_float(battle_param() + 4);
+    return f >= 180.0f && f <= 540.0f ? (int)f : 540;
+}
+
+void savedata_set_test_map_size(int metres)
+{
+    if (metres >= 180 && metres <= 540)
+        put_float(battle_param() + 4, (float)metres);
+}
+
+int savedata_test_time(void)
+{
+    float f = get_float(battle_param() + 8);
+    return f >= 30.0f && f <= 300.0f ? (int)f : 120;
+}
+
+void savedata_set_test_time(int seconds)
+{
+    if (seconds >= 30 && seconds <= 300)
+        put_float(battle_param() + 8, (float)seconds);
+}
+
+int savedata_test_barricade(void)
+{
+    int b = (int)get_word(battle_param() + 0x10);
+    return b >= 0 && b <= 2 ? b : 1;
+}
+
+void savedata_set_test_barricade(int b)
+{
+    if (b >= 0 && b <= 2)
+        put_word(battle_param() + 0x10, (uint32_t)b);
+}
+
+int savedata_record_word(int offset)
+{
+    if (offset < 0 || offset > 0x1A0 || (offset & 3))
+        return 0;
+    return (int)get_word(db_bytes() + RECORD_BASE + offset);
+}
+
+void savedata_record_add(int offset)
+{
+    if (offset < 0 || offset > 0x1A0 || (offset & 3))
+        return;
+    int v = savedata_record_word(offset) + 1;
+    put_word(db_bytes() + RECORD_BASE + offset, (uint32_t)(v < 0 ? 0 : v < 100000 ? v : 99999));
+}
+
+int savedata_arena_result_count(int result)
+{
+    int n = 0;
+    for (int i = 0; i < 100; i++)
+        n += (int)get_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * i) == result;
+    return n;
+}
+
+int savedata_arena_result(int opponent)
+{
+    if (opponent < 0 || opponent >= 100)
+        return 0;
+    return (int)get_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * opponent);
+}
+
 void savedata_spend_money(int amount)
 {
     int v = savedata_money() - amount;
@@ -625,7 +822,11 @@ void savedata_battle_mode_new(void)
 
 static uint8_t *team_card(int team)
 {
-    return team >= 0 && team < SAVE_TEAMS ? g_save.db.team[team] : NULL;
+    if (team >= 0 && team < SAVE_TEAMS)
+        return g_save.db.team[team];
+    if (team >= BATTLE_TEAM(0) && team <= BATTLE_TEAM(1))
+        return (uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE * (team - BATTLE_TEAM(0));
+    return NULL;
 }
 
 int savedata_team_status(int team)
@@ -640,6 +841,8 @@ int savedata_team_member(int team, int m)
     if (!t || m < 0 || m >= TEAM_MEMBERS || get_word(t) == 0)
         return -1;
     int card = (int)get_word(t + 0x290 + 0x30 * m + 0x20);
+    if (team >= BATTLE_TEAM(0)) /* the battle teams also take the simulation OKEs */
+        return savedata_card(card) ? card : -1;
     return card >= 0 && card < SAVE_CARDS ? card : -1;
 }
 
@@ -681,6 +884,23 @@ void savedata_team_name(int team, char *out, size_t n)
         return;
     }
     copy_text(out, n, t + 0x250, TEAM_NAME_MAX);
+}
+
+void savedata_team_owner(int team, char *out, size_t n)
+{
+    uint8_t *t = team_card(team);
+    if (!t) {
+        if (n)
+            out[0] = 0;
+        return;
+    }
+    copy_text(out, n, t + 0x269, 0x290 - 0x269);
+}
+
+int savedata_team_word(int team, int offset)
+{
+    uint8_t *t = team_card(team);
+    return t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE ? (int)get_word(t + offset) : 0;
 }
 
 const uint8_t *savedata_team_emblem(int team)
@@ -770,6 +990,52 @@ void savedata_team_set_card(int team, int m, int card)
     put_word(t + 0x290 + 0x30 * m + 0x20, card >= 0 ? (uint32_t)card : 0xFFFFFFFFu);
 }
 
+float savedata_volume(int which)
+{
+    if (which < 0 || which >= SAVE_VOLUMES)
+        return 1.0f;
+    return get_float(g_save.system + 4 * which);
+}
+
+void savedata_set_volume(int which, float volume)
+{
+    if (which >= 0 && which < SAVE_VOLUMES)
+        put_float(g_save.system + 4 * which, volume);
+}
+
+void savedata_apply_volume(int which)
+{
+    float v = savedata_volume(which);
+    switch (which) {
+    case 0: /* FUN_08b35770: category 0 */
+        sound_set_category_volume(SOUND_CAT_MUSIC, v);
+        break;
+    case 1: /* FUN_08b3551c: the effect categories */
+        for (int c = SOUND_CAT_SE; c < SOUND_CATS; c++)
+            sound_set_category_volume(c, v);
+        break;
+    case 2: /* FUN_08b359e4: category 1 */
+        sound_set_category_volume(SOUND_CAT_VOICE, v);
+        break;
+    }
+}
+
+void savedata_apply_volumes(void)
+{
+    /* A new system block (FUN_0889c0c0) has the voice volume at 0, yet the voices are
+     * heard on the PSP / PPSSPP, so how the game gets them heard with it isn't
+     * understood. The port starts the voice at full instead: a block still at the
+     * untouched defaults (music 1, effects 1, voice 0) gets voice 1. A player who
+     * really set the voice to 0 with music and effects at full gets it back at full
+     * once (the port's choice, see docs/screens.md "System Menu"). */
+    if (savedata_volume(0) == 1.0f && savedata_volume(1) == 1.0f && savedata_volume(2) == 0.0f) {
+        SDL_Log("[save] system data voice volume 0 with the other defaults: the port starts it at full");
+        savedata_set_volume(2, 1.0f);
+    }
+    for (int i = 0; i < SAVE_VOLUMES; i++)
+        savedata_apply_volume(i);
+}
+
 bool savedata_story_completed(void)
 {
     return get_word(g_save.system + 0x74) != 0;
@@ -798,17 +1064,65 @@ _Static_assert(STORY_SAVE_SIZE <= BATTLE_SAVE_SIZE, "one buffer for both game sa
 _Static_assert(TEAM_FILE_SIZE <= BATTLE_SAVE_SIZE, "and the team files");
 static GameDataBase g_peek;              /* From Save Data's other save */
 static uint8_t g_team_file[TEAM_FILE_SIZE];
+static uint8_t *g_replay_buf;            /* REPLAY_FILE_MAX bytes, made on first use */
+static size_t g_replay_size;
+
+static bool replay_buf(void)
+{
+    if (!g_replay_buf)
+        g_replay_buf = malloc(REPLAY_FILE_MAX);
+    return g_replay_buf != NULL;
+}
+
+/* +0x481EC of the shared block (FUN_0889d2c8): the Replay Data folder's number. */
+#define REPLAY_FOLDER 0x481EC
+
+int savedata_replay_folder(void)
+{
+    int n = (int)get_word((const uint8_t *)&g_save.db + REPLAY_FOLDER);
+    return n < 0 || n > 999 ? 0 : n;
+}
+
+void savedata_set_replay_folder(int folder)
+{
+    put_word((uint8_t *)&g_save.db + REPLAY_FOLDER, (uint32_t)folder);
+}
+
+void savedata_replay_file_set(const uint8_t *data, size_t size)
+{
+    if (!replay_buf() || size > REPLAY_FILE_MAX) {
+        g_replay_size = 0;
+        return;
+    }
+    memcpy(g_replay_buf, data, size);
+    g_replay_size = size;
+}
+
+const uint8_t *savedata_replay_file(size_t *size)
+{
+    *size = g_replay_size;
+    return g_replay_buf;
+}
 
 /* FUN_08a617f8: the save names at 0x08c858f8 ("T", "S", "B", ...); the system data's
  * is empty. */
+static int g_replay_folder_make = -1; /* the folder a make (CSaveMngr type 6, exec 9) is for */
 static const char *save_name(int type)
 {
+    if (type == SAVE_REPLAY) { /* "REPLAY%d" (0x08c26758) with the folder number */
+        static char name[20];
+        int n = g_replay_folder_make >= 0 ? g_replay_folder_make : savedata_replay_folder();
+        snprintf(name, sizeof name, "REPLAY%d", n >= 0 && n < 10000 ? n : 0);
+        return name;
+    }
     return type == SAVE_TYPE_BATTLE ? "B" : type == SAVE_TYPE_STORY ? "S" : type == SAVE_TEAM ? "TEAM" : "";
 }
 
 /* A game save's size (FUN_08ab8114 type 3, by kind) and its mode block. */
 static SceSize game_save_size(SaveKind kind)
 {
+    if (kind == SAVE_REPLAY)
+        return (SceSize)g_replay_size;
     return kind == SAVE_STORY ? STORY_SAVE_SIZE : kind == SAVE_TEAM ? TEAM_FILE_SIZE : BATTLE_SAVE_SIZE;
 }
 static uint8_t *mode_block(SaveKind kind) { return kind == SAVE_STORY ? g_save.story : g_save.battle; }
@@ -816,7 +1130,10 @@ static size_t mode_block_size(SaveKind kind) { return kind == SAVE_STORY ? STORY
 static char *kind_file(SaveKind kind) { return kind == SAVE_STORY ? g_save.story_file : g_save.battle_file; }
 static const char *kind_label(SaveKind kind)
 {
-    return kind == SAVE_STORY ? "Story Data" : kind == SAVE_TEAM ? "Team Data" : "Battle Data";
+    return kind == SAVE_STORY    ? "Story Data"
+           : kind == SAVE_TEAM   ? "Team Data"
+           : kind == SAVE_REPLAY ? "Replay Data"
+                                 : "Battle Data";
 }
 
 /* FUN_08b25354 + FUN_08b24da4: the common header and the default file. */
@@ -940,6 +1257,9 @@ static void sfo_strings(int type, char *title, size_t tn, char *detail, size_t d
         /* The step's full progress title (FUN_08a69b74 with 1): "Progress :Chapter 1". */
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_STORY_DATA)));
         snprintf(detail, dn, "%s", or_empty(storydb_progress(savedata_story_step(), true)));
+    } else if (type == SAVE_REPLAY) {
+        snprintf(title, tn, "%s", or_empty(gamedata_string(STR_REPLAY_FOLDER)));
+        snprintf(detail, dn, "%s", or_empty(gamedata_string(STR_REPLAY_FOLDER_DETAIL)));
     } else if (type == SAVE_TEAM) {
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_TEAM_FOLDER)));
         snprintf(detail, dn, "%s", or_empty(ptr_string(STR_TEAM_FOLDER_DETAIL_PTR)));
@@ -1007,6 +1327,7 @@ typedef enum {
     SEQ_LIST,   /* type 1 / 2, the list of an exec 1 */
     SEQ_LOAD,   /* type 1 / 2, state 0x2B */
     SEQ_SAVE,   /* type 1 / 2, BeginDataSave */
+    SEQ_ERASE,  /* one file of a kind's folder */
 } SeqKind;
 
 /* The UpdateUT states used here, numbered as in the game. */
@@ -1021,6 +1342,8 @@ enum {
     ST_GAME_READ = 0x2B,
     ST_GAME_SIZE = 0x0E,
     ST_GAME_WRITE = 0x10,
+    ST_GAME_ERASE = 0x40, /* the port's: the game's delete states aren't traced */
+    ST_FOLDERS = 0x41,    /* the port's: the folder list (FUN_08b24768) */
     ST_DONE = -1,
 };
 
@@ -1036,6 +1359,8 @@ static struct {
     SaveListEntry list[SAVE_LIST_MAX];
     int list_count;
     bool peek;      /* the load goes to g_peek, not the game */
+    ReplayFolder folders[REPLAY_FOLDERS];
+    int folder_count;
 } g_seq;
 
 static void seq_begin(SeqKind kind, int state)
@@ -1170,6 +1495,11 @@ int savedata_check_update(void)
 static void call_game_files(void) { util_files((int)g_seq.save_kind, true); }
 static void call_game_read(void)
 {
+    if (g_seq.save_kind == SAVE_REPLAY) {
+        if (replay_buf())
+            util_read(SAVE_REPLAY, g_seq.file, g_replay_buf, REPLAY_FILE_MAX, false);
+        return;
+    }
     util_read((int)g_seq.save_kind, g_seq.file, g_buf, game_save_size(g_seq.save_kind), true);
 }
 static void call_game_size(void)
@@ -1181,6 +1511,11 @@ static void call_game_write(void)
     /* FUN_08abb680, types 0-2: the version string without its NUL, the shared block,
      * then the mode's block. */
     SaveKind k = g_seq.save_kind;
+    if (k == SAVE_REPLAY) { /* the caller's bytes; no file name makes the folder alone */
+        util_write(SAVE_REPLAY, g_seq.file, g_seq.file[0] ? g_replay_buf : NULL,
+                   g_seq.file[0] ? (SceSize)g_replay_size : 0, !g_seq.exists, false);
+        return;
+    }
     if (k == SAVE_TEAM) { /* FUN_08abb680 type 5: built by the caller */
         memcpy(g_buf, g_team_file, TEAM_FILE_SIZE);
         util_write((int)k, g_seq.file, g_buf, TEAM_FILE_SIZE, !g_seq.exists, false);
@@ -1212,7 +1547,8 @@ static void collect_list(void)
             continue;
         SaveListEntry *l = &g_seq.list[g_seq.list_count++];
         snprintf(l->file, sizeof l->file, "%.12s", name);
-        l->broken = e->stat.st_size != game_save_size(g_seq.save_kind);
+        l->broken = g_seq.save_kind == SAVE_REPLAY ? e->stat.st_size <= 0 || e->stat.st_size >= REPLAY_FILE_MAX
+                                                   : e->stat.st_size != game_save_size(g_seq.save_kind);
         l->mtime = e->stat.sce_mtime;
     }
 }
@@ -1224,14 +1560,75 @@ void savedata_list_start(SaveKind kind)
     g_seq.save_kind = kind;
 }
 
+static SceUtilitySavedataIdListEntry g_id_entries[32];
+static SceUtilitySavedataIdListInfo g_id_list;
+
+/* FUN_08b24768: the save folders whose name starts with REPLAY (LIST, "REPLAY<>"). */
+static void call_folders(void)
+{
+    param_begin(SAVE_REPLAY, PSP_UTILITY_SAVEDATA_LIST);
+    snprintf(g_param.saveName, sizeof g_param.saveName, "REPLAY<>");
+    memset(&g_id_list, 0, sizeof g_id_list);
+    g_id_list.maxCount = (int32_t)(sizeof g_id_entries / sizeof g_id_entries[0]);
+    g_id_list.entries = g_id_entries;
+    g_param.idList = &g_id_list;
+    util_start();
+}
+
+/* CReplayFolderWnd FUN_08a5c2e0 reads the folder number from the name's 7th character
+ * ("REPLAY0".."REPLAY9"). */
+static void collect_folders(void)
+{
+    g_seq.folder_count = 0;
+    for (int32_t i = 0; i < g_id_list.resultCount && g_seq.folder_count < REPLAY_FOLDERS; i++) {
+        const SceUtilitySavedataIdListEntry *e = &g_id_entries[i];
+        if (strncmp(e->name, "REPLAY", 6) || e->name[6] < '0' || e->name[6] > '9' || e->name[7])
+            continue;
+        ReplayFolder *f = &g_seq.folders[g_seq.folder_count++];
+        f->number = e->name[6] - '0';
+        f->mtime = e->sce_mtime;
+    }
+}
+
+void savedata_replay_folders_start(void)
+{
+    g_seq.folder_count = 0;
+    seq_begin(SEQ_LIST, ST_FOLDERS);
+    g_seq.save_kind = SAVE_REPLAY;
+}
+
+int savedata_replay_folders(const ReplayFolder **out)
+{
+    *out = g_seq.folders;
+    return g_seq.folder_count;
+}
+
+void savedata_replay_folder_make_start(int folder)
+{
+    g_replay_folder_make = folder;
+    savedata_save_start(SAVE_REPLAY, "");
+}
+
 int savedata_list_update(void)
 {
     if (g_seq.kind != SEQ_LIST)
         return 0;
     int32_t r;
+    if (g_seq.state == ST_FOLDERS) {
+        if (!seq_call(call_folders, &r))
+            return 1;
+        if (r == 0)
+            collect_folders();
+        else
+            g_seq.result = r;
+        SDL_Log("[save] Replay Data: %d folder(s)", g_seq.folder_count);
+        seq_goto(ST_DONE);
+        return 1;
+    }
     if (g_seq.state == ST_GAME_FILES) {
         if (!seq_call(call_game_files, &r))
             return 1;
+        g_seq.exists = r == 0;
         if (r == 0)
             collect_list();
         else if (r != SCE_UTILITY_SAVEDATA_ERROR_RW_NO_DATA)
@@ -1243,6 +1640,11 @@ int savedata_list_update(void)
     }
     g_seq.kind = SEQ_IDLE;
     return 0;
+}
+
+bool savedata_list_found(void)
+{
+    return g_seq.exists;
 }
 
 int savedata_list(const SaveListEntry **out)
@@ -1287,12 +1689,39 @@ void savedata_save_start(SaveKind kind, const char *file)
     snprintf(g_seq.file, sizeof g_seq.file, "%s", file);
 }
 
+void savedata_replay_folder_start(void)
+{
+    savedata_save_start(SAVE_REPLAY, "");
+}
+
+void savedata_erase_start(SaveKind kind, const char *file)
+{
+    seq_begin(SEQ_ERASE, ST_GAME_ERASE);
+    g_seq.save_kind = kind;
+    snprintf(g_seq.file, sizeof g_seq.file, "%s", file);
+}
+
+static void call_game_erase(void)
+{
+    param_begin((int)g_seq.save_kind, PSP_UTILITY_SAVEDATA_ERASE);
+    snprintf(g_param.fileName, sizeof g_param.fileName, "%s", g_seq.file);
+    util_start();
+}
+
 /* The load's unpacking (0x088b7590..): skip the version, copy the shared block and the
  * mode's block. */
 static bool unpack_game(void)
 {
     SaveKind k = g_seq.save_kind;
     size_t v = strlen(SAVE_VERSION);
+    if (k == SAVE_REPLAY) { /* checked by the caller (replay_from_file) */
+        if (g_param.dataSize == 0 || g_param.dataSize >= REPLAY_FILE_MAX) {
+            SDL_Log("[save] %s: %u bytes, not a replay", g_seq.file, (unsigned)g_param.dataSize);
+            return false;
+        }
+        g_replay_size = g_param.dataSize;
+        return true;
+    }
     if (g_param.dataSize != game_save_size(k)) {
         SDL_Log("[save] %s: %u bytes, expected %u", g_seq.file, (unsigned)g_param.dataSize,
                 (unsigned)game_save_size(k));
@@ -1324,7 +1753,7 @@ static int io_update(void)
         if (r != 0 || !unpack_game()) {
             g_seq.result = r ? r : -1;
             SDL_Log("[save] loading %s failed (0x%08X)", g_seq.file, (unsigned)r);
-        } else if (g_seq.peek || g_seq.save_kind == SAVE_TEAM) {
+        } else if (g_seq.peek || g_seq.save_kind == SAVE_TEAM || g_seq.save_kind == SAVE_REPLAY) {
             SDL_Log("[save] %s %s read", kind_label(g_seq.save_kind), g_seq.file);
         } else {
             int used = 0;
@@ -1350,12 +1779,20 @@ static int io_update(void)
             return 1;
         seq_goto(ST_GAME_WRITE);
         return 1;
+    case ST_GAME_ERASE:
+        if (!seq_call(call_game_erase, &r))
+            return 1;
+        g_seq.result = r;
+        SDL_Log("[save] deleting %s/%s%s/%s: %s", psp_savedata_root(), SAVE_GAME_NAME,
+                save_name((int)g_seq.save_kind), g_seq.file, r == 0 ? "done" : "failed");
+        seq_goto(ST_DONE);
+        return 1;
     case ST_GAME_WRITE: /* BeginDataSave: McCreate when the save is new, else McSave */
         if (!seq_call(call_game_write, &r))
             return 1;
         g_seq.result = r;
         if (r == 0) {
-            if (g_seq.save_kind != SAVE_TEAM)
+            if (g_seq.save_kind == SAVE_STORY || g_seq.save_kind == SAVE_BATTLE)
                 snprintf(kind_file(g_seq.save_kind), SAVE_FILE_MAX, "%s", g_seq.file);
             SDL_Log("[save] %s saved as %s/%s%s/%s", kind_label(g_seq.save_kind), psp_savedata_root(),
                     SAVE_GAME_NAME, save_name((int)g_seq.save_kind), g_seq.file);
@@ -1365,6 +1802,7 @@ static int io_update(void)
         seq_goto(ST_DONE);
         return 1;
     default:
+        g_replay_folder_make = -1;
         g_seq.kind = SEQ_IDLE;
         return 0;
     }
@@ -1372,7 +1810,7 @@ static int io_update(void)
 
 int savedata_io_update(void)
 {
-    return g_seq.kind == SEQ_LOAD || g_seq.kind == SEQ_SAVE ? io_update() : 0;
+    return g_seq.kind == SEQ_LOAD || g_seq.kind == SEQ_SAVE || g_seq.kind == SEQ_ERASE ? io_update() : 0;
 }
 
 int32_t savedata_result(void)

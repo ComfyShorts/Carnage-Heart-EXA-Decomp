@@ -1,5 +1,15 @@
 # Status
 
+## Moonlight's Weapon 3 launcher sat inside the dome (solved, 2026-12-05)
+
+Kept as a record of the dead end. The launcher box (`part-wb05` on bone 17) was drawn
+0.64 too low. First pass (wrong lead): read the game's bone tree and pose code, found
+nothing that lifts a weapon bone, and guessed a render state. The real cause was in the
+port: `okemodel.c` pushed one libgum matrix per bone level and Moonlight's deepest chain
+ran past the 8-matrix model stack, so the pop after the failed push dropped the turret's
+place for every bone drawn after it. Found by printing the matrix each bone was drawn
+with. Fix and test: MODLOG 2026-12-05 "Deep bone chains on OKE models".
+
 ## Parts screen numbers, units and body close-up: on a branch, not merged
 
 Branch `claude/project-thread-c2m92k` (from main after PR #8). The parts lists draw
@@ -13,8 +23,8 @@ pictures and the body close-up".
   the cloud copy doesn't have (same as before). Screenshots next to the owner's PPSSPP
   shot of the Body list.
 - **Not tested**: Windows.
-- Left: the weapon's shot count after its power; the main OKE view's eye (same camera
-  function, small difference).
+- Merged as PR #9. The weapon's shot count followed on `claude/weapon-shot-count`.
+- Left: the main OKE view's eye (same camera function, small difference).
 
 ## Parts screen fixes from the owner's PPSSPP screenshots: on a branch, not merged
 

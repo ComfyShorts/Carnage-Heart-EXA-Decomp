@@ -5,9 +5,10 @@
  * Real: the parameter blocks, the random source (MT19937 seeded from the file, as
  * FUN_08b52254 / FUN_08b469c0), the BSD qsort the game shuffles with, and the passes
  * midpoint displacement, Voronoi + merge, global smoothing, hydraulic erosion and
- * aliasing (terracing) and the stretch copy. Not yet: thermal erosion (logged and
- * skipped when a map asks for it), CLandGridMngr's exact height scale and
- * CLandTexture's tile choice (see docs/battle.md). */
+ * aliasing (terracing) and the stretch copy, and for maps whose block 0 byte 0x1F
+ * is 0 the tile painter (FUN_08aa69d0) with the blended tile passes. Not yet:
+ * CLandGridMngr's exact height scale and the other maps' painter (see
+ * docs/battle.md, "Ground tiles"). */
 #ifndef GAME_TERRAIN_H
 #define GAME_TERRAIN_H
 
@@ -29,6 +30,37 @@ float terrain_height(const Terrain *t, float x, float z);
 
 /* Draws the ground with the current view and projection. */
 void terrain_draw(const Terrain *t);
+
+/* The stage's fog (parameter file 0x130), or NULL when the stage has none. */
+typedef struct TerrainFog {
+    bool on;
+    uint32_t color;
+    float near, far;
+} TerrainFog;
+const TerrainFog *terrain_fog(const Terrain *t);
+
+/* The stage's lights (CBattleScene's set-up FUN_0886936c): the global ambient
+ * (FUN_08924f50, file 0xF0) and two directional lights (FUN_08924f60, 0x100: on
+ * flags, diffuse colours at 0x108, directions at 0x110 / 0x120). Ambient and
+ * diffuse are ABGR. */
+typedef struct TerrainLights {
+    uint32_t ambient;
+    bool on[2];
+    uint32_t diffuse[2];
+    float dir[2][3];
+} TerrainLights;
+const TerrainLights *terrain_lights(const Terrain *t);
+
+/* The generator's scenery: model 0..2 (land/mapNN/mapNN_nature0M.gmo) or, on built
+ * maps, TERRAIN_BUILD_MODEL + 0..6 (mapNN_build0M.gmo), at (x, z) on the ground,
+ * turned 2 pi - turn x pi / 8 about the vertical. */
+#define TERRAIN_BUILD_MODEL 3
+#define TERRAIN_MODELS 10
+typedef struct TerrainProp {
+    float x, z;
+    uint8_t model, turn;
+} TerrainProp;
+const TerrainProp *terrain_props(const Terrain *t, int *count);
 
 /* For tests: the generated height map (size x size bytes). */
 const uint8_t *terrain_heights(const Terrain *t, int *size);

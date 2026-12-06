@@ -86,12 +86,43 @@ void ui_pic(Picture *p, int x, int y, float alpha, bool additive);
 
 /* A picture stretched to w x h as a nine-slice with `border` pixels kept. */
 void ui_frame(Picture *p, int x, int y, int w, int h, int border, float alpha);
+/* CWnd's frame with its own borders (FUN_08ae2b28): left, top, right and bottom kept
+ * from the picture's edges, the middle stretched. */
+void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b);
 
 void ui_fill(int x, int y, int w, int h, uint32_t abgr);
+/* FUN_08ae3fbc: the outline of a w x h box at (x, y) as four lines (eight ends: down
+ * the left, along the bottom to w + 1, up the right, back along the top). */
+void ui_line_box(int x, int y, int w, int h, uint32_t abgr);
 
 /* Text in the given style with its colour's alpha scaled; returns the width. */
 int ui_text(const char *s, const TextStyle *st, int x, int y, float alpha);
 int ui_text_width(const char *s, const TextStyle *st);
+
+/* FUN_08b168e0: the game's colour `index` (three bytes at 0x08c480d0, read from the
+ * EBOOT) with `alpha`, as ABGR. */
+uint32_t ui_game_color(int index, int alpha);
+/* A window of five CDesignPicture parts from `first` (0xCA, 0xCF or 0xD4): top edge,
+ * stripes, bottom edge (FUN_08ab2d60's pictures). */
+void ui_five_piece(int first, int x, int y, int w, int h);
+/* The game's list scroll bar (part 0x42) at (x, y), h tall; count / shown / top in
+ * rows or pixels. */
+int ui_scroll_bar_width(void);
+void ui_scroll_bar(int x, int y, int h, int count, int shown, int top);
+
+/* The stacks of the cards a carousel list doesn't show (FUN_08aceeb4 for the team
+ * lists, FUN_08940eb4 for Select Match Card): see ui_card_stack_draw in ui.c. */
+typedef struct UiCardStack {
+    int part;              /* the card picture drawn for each hidden card */
+    int x, bottom;         /* the list window: its x and where its rows end */
+    int item_h, rows;      /* one row's height and the rows shown */
+    float eye_x, eye_y, eye_z; /* the camera fields, before the game's + 0.5 on y and z */
+    int view_x;            /* added to x for the viewport's centre (0x624 / 0x61E) */
+} UiCardStack;
+void ui_card_stack_draw(const UiCardStack *s, int count, int top);
+/* The rectangles (x, y, w, h) it draws, in drawing order, for a card picture
+ * pic_w x pic_h; returns how many (at most max). */
+int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, int top, int rects[][4], int max);
 
 /* The cursor's breathing highlight (FUN_0888f870, simplified): 0.3 .. 1. */
 float ui_pulse(float t);
@@ -120,9 +151,14 @@ typedef struct UiMenu {
     bool active;     /* takes input (top of the window stack) */
     Tween fade, slide;
     float pulse_t;   /* seconds since the cursor moved */
+    bool root;       /* CTopMenuWndRoot's buttons (ui_menu_init_root) */
 } UiMenu;
 
 void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle style);
+/* CTopMenuWndRoot (Create FUN_08ad9150, draw FUN_08ad99b8), the Battle Mode and Story
+ * Mode top menus: buttons 0x1B apart, text (0, 7, 14, 14) at (+0x20, +4); the selected
+ * button grows (see ui_menu_draw). */
+void ui_menu_init_root(UiMenu *m, int x, int y);
 UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int button, int cursor);
 void ui_menu_open(UiMenu *m);
 void ui_menu_close(UiMenu *m);
@@ -135,7 +171,45 @@ int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */
 
+#define UI_HELP_Y 226 /* the panel's top: the port's place (see ui.c) */
+
 void ui_help_draw(const char *text);
+/* The same in the help window's other colour: CHelpWnd's SetColor (FUN_088ffe94) 1,
+ * red, which Team Formation uses for its strings 0x44-0x49. */
+enum { UI_HELP_NORMAL, UI_HELP_ERROR };
+void ui_help_draw_kind(const char *text, int kind);
+
+/* ---- CPopupMenu ---- */
+
+/* CPopupMenu (Create FUN_08a6fce8, input FUN_08a700c0): a small list window opened
+ * beside a menu, as the Test Program's Enemy / Friend. The window is part 0x9B with
+ * borders 12, 4, 6, 6 (FUN_08ae2b28), w wide and (rows of 14 + 1 apart) + 10 high;
+ * the list (CSelectListWnd FUN_08a6f1b0) at (8, 4), w - 12 wide. */
+#define UI_POPUP_MAX 0x48 /* Matchmaking's Weapon Limit has 0x45 rows */
+
+typedef struct UiPopup {
+    int x, y, w;
+    const char *item[UI_POPUP_MAX];
+    int help[UI_POPUP_MAX];
+    int count, cursor;
+    /* A long list (FUN_08a6fce8's height limit, e.g. 0xC6): 0 for none. Only the rows
+     * that fit are drawn, scrolled with the cursor, with the scroll bar (part 0x42). */
+    int max_h, top;
+    /* CSelectListWnd's per-row state (FUN_08a6ede4 / FUN_08a6e3a0): the marked rows of
+     * a multi-choice list are drawn with the popup's colour behind them. */
+    bool mark[UI_POPUP_MAX];
+} UiPopup;
+
+void ui_popup_init(UiPopup *p, int x, int y, int w);
+void ui_popup_add(UiPopup *p, const char *text, int help);
+/* Up / down (hold repeats, a fresh press past either end wraps); returns the row
+ * chosen with circle, -2 for cross, else -1. */
+int ui_popup_update(UiPopup *p);
+void ui_popup_draw(const UiPopup *p);
+/* The popup window (part 0x9B, nine pieces) at any size, for other small windows. */
+void ui_popup_frame(int x, int y, int w, int h);
+/* The rows drawn at once (all of them without max_h). */
+int ui_popup_rows(const UiPopup *p);
 
 /* ---- Yes/No question ---- */
 
@@ -147,6 +221,7 @@ typedef struct UiAsk {
     float pulse_t;
 } UiAsk;
 
+/* `no` NULL: one button (a notice). A question of several lines grows the box. */
 void ui_ask_open(UiAsk *a, const char *question, const char *yes, const char *no, int cursor);
 /* Returns 1 for yes, 0 for no (circle on No or cross), -1 while undecided. */
 int ui_ask_update(UiAsk *a, float dt);

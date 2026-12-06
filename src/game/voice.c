@@ -1,6 +1,7 @@
 /* See voice.h. The game plays voices through CSoundPlayerAT3 like the music; this is
  * the port's small player for them, on the shim's sceAtrac and sceAudio. */
 #include "voice.h"
+#include "sound.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -123,7 +124,7 @@ static int SDLCALL voice_thread(void *arg)
             }
             g.avail -= n;
             memset(grain + 2 * n, 0, (size_t)(GRAIN - n) * 4);
-            int v = (int)(g.volume * 0x8000);
+            int v = (int)(g.volume * sound_category_volume(SOUND_CAT_VOICE) * 0x8000);
             sceAudioOutputPannedBlocking(g.channel, v, v, grain);
             if (g.finished && g.avail == 0)
                 release();

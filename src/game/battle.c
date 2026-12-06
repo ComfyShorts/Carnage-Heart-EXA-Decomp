@@ -3,7 +3,16 @@
 #include "battle_sim.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_result.h"
 #include "battle_camera.h"
+#include "replay.h"
+#include "replay_camera.h"
+#include "replay_camera_edit.h"
+#include "replay_movie.h"
+#include "replay_files.h"
+#include "key_guide.h"
+#include "menu_title.h"
+#include "ui.h"
 #include "savedata.h"
 
 #include <math.h>
@@ -62,6 +71,8 @@ static bool load_record(const char *path, OkeDataBase *out)
 }
 
 static Battle g_b;
+static const BattleSetup *battle_setup(void);
+static void replay_menu_draw(void);
 
 /* The 3D scene: the field and a body per OKE (see docs/battle.md). */
 #define OKE_HW_BODY 0x240   /* s32 in the hardware block: body type (COkeFile id) */
@@ -70,14 +81,27 @@ static Battle g_b;
 #define OKE_HW_ACCENT_COLOR 0x24C /* its accent colour (FUN_089ed25c) */
 #define OKE_HW_EMBLEM_PAL 0x200   /* the emblem's 16-colour palette; pixels at +0 */
 #define OKE_HW_EMBLEM_SLOTS 0x254 /* which emblem slots show (FUN_08a6b288) */
+/* A scenery model's box (land/mapNN/mapNN_nature0M_n.bbx, "BBOX": the count at 0x10,
+ * then 0x30 bytes a box from 0x40: centre f32 x 3 at +0, size f32 x 3 at +0x10, an int
+ * at +0x20, 0 in the desert's, not read). The radar shows each one (FUN_088630a8). */
+#define SCENERY_BOXES 8
+typedef struct SceneryBox {
+    float c[3], size[3];
+} SceneryBox;
+
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
+    /* the generator's scenery models (CStageModel, FUN_08aaa3ac): nature00-02, then
+     * a built map's build00-06 (TERRAIN_BUILD_MODEL on) */
+    Gmo *nature[TERRAIN_MODELS];
+    SceneryBox nature_box[TERRAIN_MODELS][SCENERY_BOXES]; /* each model's _n.bbx boxes */
+    int nature_boxes[TERRAIN_MODELS];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
-    float cam_eye[3], cam_at[3], cam_up[3], cam_target[3], cam_yaw;
+    float cam_eye[3], cam_at[3], cam_up[3];
     bool cam_valid;
 } g_scene;
 
@@ -114,7 +138,7 @@ const char *battle_sky_path(int map)
 
 static void scene_load(void)
 {
-    int map = battle_menu_setup()->map;
+    int map = battle_setup()->map;
     if (!g_scene.land || g_scene.map != map) {
         terrain_free(g_scene.land);
         gmo_free(g_scene.sky);
@@ -131,6 +155,32 @@ static void scene_load(void)
             if (path)
                 g_scene.distant[k] = gmo_load(path);
         }
+        /* CStageModel (FUN_08aaa3ac, FUN_08aab128 / FUN_08aab1fc): the scenery models
+         * and their boxes; a missing build model is skipped, as the game's list does. */
+        for (int k = 0; k < TERRAIN_MODELS; k++) {
+            gmo_free(g_scene.nature[k]);
+            g_scene.nature[k] = NULL;
+            g_scene.nature_boxes[k] = 0;
+            char path[64];
+            const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
+            int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", map, map, kind, m);
+            if (fileio_file_size(path) > 0)
+                g_scene.nature[k] = gmo_load(path);
+            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", map, map, kind, m);
+            int32_t size = fileio_file_size(path);
+            uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
+            if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
+                int32_t n;
+                memcpy(&n, b + 0x10, 4);
+                for (int i = 0; i < n && i < SCENERY_BOXES && 0x40 + 0x30 * (i + 1) <= size; i++) {
+                    SceneryBox *x = &g_scene.nature_box[k][g_scene.nature_boxes[k]++];
+                    memcpy(x->c, b + 0x40 + 0x30 * i, sizeof x->c);
+                    memcpy(x->size, b + 0x50 + 0x30 * i, sizeof x->size);
+                }
+            }
+            SDL_free(b);
+        }
         g_scene.map = map;
     }
     for (int i = 0; i < MAX_OKES; i++) {
@@ -144,7 +194,8 @@ static void scene_load(void)
              * the paint's marked palette entries, and its emblem (hardware +0, palette
              * +0x200, slots +0x254) goes on the body, as the design viewer does
              * (oke_view.c). Without this every OKE showed the paint files' placeholder
-             * red. The specular colour (+0x250) isn't ported. */
+             * red. The polish level (+0x250) sets the painted materials' specular, as
+             * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
                 okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
                                           (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
@@ -152,6 +203,8 @@ static void scene_load(void)
                 memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
                 okemodel_set_emblem(g_scene.body[i], rec->hardware, emblem_pal,
                                     (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
+                okemodel_set_polish(g_scene.body[i], hw_word(rec, 0x250));
+                SDL_Log("[battle] OKE %d: polish level %d", i, hw_word(rec, 0x250) + 1);
             }
         }
     }
@@ -175,7 +228,26 @@ static struct {
     bool direct;      /* --mission: straight into one battle */
     BattleSpeedClock speed_clock;
     int stick_latch;  /* Manual camera's OKE switch by the stick (+0xd4ba8) */
+    /* Replays (replay.h): the record being played (NULL: a real battle, which is
+     * recorded), the next step to run, and the playback clock's time not yet used. */
+    const Replay *play;
+    int play_at;
+    float play_acc;
+    /* The Replay Menu on the result screen (CBattleSceneMngr state 3, FUN_0887d318). */
+    bool replay_menu;
+    bool play_from_menu; /* the replay came from the System Menu's Play Replay */
+    bool saving_replay;  /* Save Replay Data is open over the result */
+    bool editing_camera; /* Edit Replay Camera (mode 5, +0x268) is open over the result */
+    bool asking_leave;
+    bool movie_stopped; /* the conversion was stopped with SELECT */   /* mode 8: leave with the camera frames unsaved? */
+    UiAsk ask;
+    bool result_panels;  /* the result screen (mode 2) has come up over the battle */
+    bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
+    UiMenu rmenu;
 } g;
+
+/* The battle's setup: the replay's while one plays. */
+static const BattleSetup *battle_setup(void) { return g.play ? &g.play->setup : battle_menu_setup(); }
 
 /* CBattleScene +0xd4b70 (set in FUN_08868e24, run down in FUN_08864c64): the fight
  * starts 1.2 s after the battle screen opens (FUN_0885fc94). */
@@ -185,6 +257,12 @@ static void enter(Screen s)
 {
     g.screen = s;
     g.t = 0.0f;
+    if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
+        battle_result_capture(&g_b, battle_setup());
+        g.result_panels = false;
+        if (!g.play) /* a new record: its frames are the director's (FUN_08a4c238) */
+            replay_camera_edit_set_dirty(false);
+    }
 }
 
 static int battle_team_count(int side)
@@ -200,28 +278,44 @@ static void battle_sound(void *user, int se, float x, float y);
 
 static void build_hints(const Oke *o);
 static void radar_reset(void);
+static void console_reset(void);
+static float g_weapon_clock;
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 
 static bool start_battle(void)
 {
     uint64_t perf_t0 = PERF_BEGIN();
-    const BattleSetup *set = battle_menu_setup();
+    const BattleSetup *set = battle_setup();
     memset(&g_b, 0, sizeof g_b);
-    for (int side = 0; side < 2; side++)
-        for (int m = 0; m < set->count[side] && m < SETUP_TEAM_MAX; m++) {
-            const BattleOke *bo = &set->oke[side][m];
-            Oke *o = &g_b.oke[g_b.count];
-            const OkeDataBase *card = savedata_card(bo->card);
-            if (card) /* a saved OKE card */
-                o->rec = *card;
-            else if (!open_pack() || !load_record(bo->path, &o->rec))
-                return false;
-            o->side = side;
-            o->member = m;
-            o->spot = bo->spot;
-            g.label[g_b.count++] = bo->label;
+    g.play_at = 0;
+    g.play_acc = 0.0f;
+    if (g.play) { /* the records as the recorded battle loaded them */
+        for (int i = 0; i < g.play->count && i < MAX_OKES; i++) {
+            Oke *o = &g_b.oke[i];
+            o->rec = g.play->rec[i];
+            o->side = g.play->side[i];
+            o->member = g.play->member[i];
+            o->spot = g.play->spot[i];
+            g.label[i] = set->oke[o->side][o->member].label;
         }
+        g_b.count = g.play->count;
+    } else {
+        for (int side = 0; side < 2; side++)
+            for (int m = 0; m < set->count[side] && m < SETUP_TEAM_MAX; m++) {
+                const BattleOke *bo = &set->oke[side][m];
+                Oke *o = &g_b.oke[g_b.count];
+                const OkeDataBase *card = savedata_card(bo->card);
+                if (card) /* a saved OKE card */
+                    o->rec = *card;
+                else if (!open_pack() || !load_record(bo->path, &o->rec))
+                    return false;
+                o->side = side;
+                o->member = m;
+                o->spot = bo->spot;
+                g.label[g_b.count++] = bo->label;
+            }
+    }
     if (battle_team_count(0) == 0 || battle_team_count(1) == 0)
         return false;
     g_b.time_limit = set->time_limit;
@@ -232,8 +326,16 @@ static bool start_battle(void)
     uint32_t seed = 0x12345678u;
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
         seed = seed * 31u + (uint8_t)*c;
+    seed ^= (uint32_t)set->map;
+    if (g.play)
+        seed = g.play->seed;
     g_b.sound = battle_sound;
-    battle_sim_start(&g_b, seed ^ (uint32_t)set->map);
+    battle_sim_start(&g_b, seed);
+    if (g.play)
+        SDL_Log("[replay] playing %d steps (%.1f s)%s", g.play->steps, g.play->end_time,
+                replay_build_matches(g.play) ? "" : "; made by another port build, it may play out differently");
+    else
+        replay_record_begin(set, &g_b, seed);
     /* the battle bank (FUN_08b26998(.., 1, "sound/se/seset_01bat.phd", ".pbd")) */
     sound_bank_open(SE_BANK_BATTLE);
     /* FUN_088754d8: a battle that names its own track plays it (FUN_08b34e88);
@@ -248,6 +350,8 @@ static bool start_battle(void)
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
     chip_trail_attach();
+    console_reset();
+    g_weapon_clock = 0.0f;
     battle_pause_reset(set->kind);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
@@ -280,13 +384,6 @@ static void fill_rect(int x, int y, int w, int h, uint32_t abgr)
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, v);
 }
 
-static void text_centered(const char *s, int cx, int y, uint32_t color)
-{
-    TextStyle st = text_style(0, 6, 14, 14, 0, 4, color, 0);
-    int w, h;
-    text_measure(s, &st, &w, &h);
-    text_draw(s, &st, cx - w / 2, y, 0, NULL, NULL);
-}
 
 static Picture *pic(const char *name)
 {
@@ -346,62 +443,15 @@ static void draw_oke3d(int i)
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
-/* The chase view for a battle where the player drives an OKE. The game runs its RC
- * view then (InitViewRC FUN_0886fbf4, update FUN_0886ffe8), which isn't ported; this
- * stands in for it. It reads the body's row of 0x08c79118 (16 bytes by body id): +0
- * the look-at height over bone 0, +8 the distance; +0xc is where the body starts
- * fading as the camera comes near (FUN_08863888), not a height. It eases the look-at
- * point and the yaw towards the body at 12 per second and orbits at the distance, 10
- * degrees down (a stand-in). Every other battle uses the menu's camera modes
- * (battle_camera.c). */
+/* The body's camera row (16 bytes by body id at 0x08c79118): +0 the look-at height
+ * over bone 0, +4 the pitch, +8 the distance; +0xc is where the body starts fading as
+ * the camera comes near (FUN_08863888). The RC view's zoom distances (0x08c79370) and
+ * view turns (0x08c7937c) follow. */
 #define CAMERA_TABLE 0x00475118u
-#define CAMERA_PITCH (10.0f * DEG)
+#define CAMERA_RC_DIST 0x00475370u
+#define CAMERA_RC_TURN 0x0047537Cu
 
 static float ed_float(uint32_t addr, float fallback);
-
-static void update_camera(float dt)
-{
-    const Oke *o = &g_b.oke[g.watch];
-    float p[3];
-    world_pos(o->x, o->y, p);
-    int body = hw_word(&o->rec, OKE_HW_BODY);
-    uint32_t e = CAMERA_TABLE + 16u * (uint32_t)(body >= 0 && body <= 0x24 ? body : 0);
-    float look = ed_float(e, 2.0f), dist = ed_float(e + 8, 12.0f);
-    if (dist <= 0.0f)
-        dist = 12.0f;
-    float root = 0.0f, b0[3];
-    if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
-        root = b0[1];
-    float at[3] = {p[0], p[1] + root + look, p[2]};
-    float yaw = o->heading * DEG;
-    float k = g_scene.cam_valid ? fminf(1.0f, dt * 12.0f) : 1.0f;
-    if (!g_scene.cam_valid) {
-        g_scene.cam_yaw = yaw;
-        memcpy(g_scene.cam_target, at, sizeof at);
-    }
-    float dy = yaw - g_scene.cam_yaw;
-    while (dy > 3.14159265f)
-        dy -= 6.2831853f;
-    while (dy < -3.14159265f)
-        dy += 6.2831853f;
-    g_scene.cam_yaw += dy * k;
-    for (int i = 0; i < 3; i++)
-        g_scene.cam_target[i] += (at[i] - g_scene.cam_target[i]) * k;
-    float fx = sinf(g_scene.cam_yaw), fz = -cosf(g_scene.cam_yaw);
-    float back = dist * cosf(CAMERA_PITCH), up = dist * sinf(CAMERA_PITCH);
-    float eye[3] = {g_scene.cam_target[0] - fx * back, g_scene.cam_target[1] + up, g_scene.cam_target[2] - fz * back};
-    if (g_scene.land) {
-        float ground = terrain_height(g_scene.land, eye[0], eye[2]) + 1.0f;
-        if (eye[1] < ground)
-            eye[1] = ground;
-    }
-    memcpy(g_scene.cam_eye, eye, sizeof eye);
-    memcpy(g_scene.cam_at, g_scene.cam_target, sizeof eye);
-    g_scene.cam_up[0] = g_scene.cam_up[2] = 0.0f;
-    g_scene.cam_up[1] = 1.0f;
-    g_scene.cam_valid = true;
-    sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
-}
 
 /* The camera modes of the battle menu (battle_camera.c): Active, Tracking and Manual.
  * They run while no OKE is driven by the player; a battle with a manual OKE keeps the
@@ -449,6 +499,9 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->look = ed_float(e, 2.0f);
         c->pitch = ed_float(e + 4, 0.0f);
         c->dist = ed_float(e + 8, 12.0f);
+        float a = (o->heading + o->sight_yaw) * DEG;
+        c->aim[0] = sinf(a);
+        c->aim[2] = -cosf(a);
     }
     w->watch = g.watch < BCAM_OKES ? g.watch : 0;
     w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;
@@ -461,6 +514,19 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
                 w->pressed |= bit;
     }
     w->ground = cam_ground;
+    if (g.play && g.screen == SCR_BATTLE) { /* FUN_0886a348(1): the replay's frames */
+        Replay *r = (Replay *)g.play;
+        w->replay = true;
+        w->second = w->countdown ? 0 : (int)g_b.time + 1;
+        w->past_end = w->second >= r->seconds + 1;
+        uint32_t *f = replay_cam_at(r, w->second);
+        w->frame = f ? *f : 0;
+        w->frame_start = f ? replay_cam_start(r, f) : 0;
+    }
+    for (int i = 0; i < 3; i++)
+        w->rc_dist[i] = ed_float(CAMERA_RC_DIST + 4u * (uint32_t)i, 0.0f);
+    for (int i = 0; i < 7; i++)
+        w->rc_turn[i] = ed_float(CAMERA_RC_TURN + 4u * (uint32_t)i, 0.0f);
 }
 
 /* One camera update; the view goes to the 3D scene and the sound listener. */
@@ -471,11 +537,34 @@ static void camera_tick(float dt, bool pad_on, bool paused)
     BattleCamWorld w;
     cam_world(&w, pad_on, paused);
     int mode0 = g_cam.mode;
+    uint32_t frame0 = g_cam.rp.word;
     battle_camera_update(&g_cam, &w, cam_mode(), dt);
+    if (w.replay && g_cam.rp.word != frame0 && g_cam.rp.word)
+        SDL_Log("[replay] camera frame at %d s: type %u, OKE %u, %u s", g_cam.rp.start, g_cam.rp.word & 0xFu,
+                (g_cam.rp.word >> 25) & 7u, (g_cam.rp.word >> 16) & 0x1FFu);
     if (g_cam.mode != mode0)
         SDL_Log("[camera] mode %d (%s)", g_cam.mode,
                 g_cam.mode == BCAM_ACTIVE ? "Active" : g_cam.mode == BCAM_TRACKING ? "Tracking" : "Manual");
     battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
+    battle_camera_pull_back(g_scene.cam_eye, g_scene.cam_at, BCAM_NEAR);
+    g_scene.cam_valid = true;
+    sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
+}
+
+/* A battle where the player drives an OKE: the game's RC view (battle_camera.c), with
+ * the Change Camera View chip's last request when the driven OKE made it. */
+static void update_camera(float dt)
+{
+    BattleCamWorld w;
+    cam_world(&w, false, false);
+    if (g_b.camera_from >= 0) {
+        if (g_b.camera_from == w.watch)
+            battle_camera_rc_chip(&g_cam, &w, g_b.camera_mode, g_b.camera_b3);
+        g_b.camera_from = -1;
+    }
+    battle_camera_rc_update(&g_cam, &w, dt);
+    battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
+    battle_camera_pull_back(g_scene.cam_eye, g_scene.cam_at, BCAM_NEAR);
     g_scene.cam_valid = true;
     sound_set_listener(g_scene.cam_eye, g_scene.cam_at);
 }
@@ -609,12 +698,70 @@ static void draw_fx3d(void)
     picture_set_blend(BLEND_ALPHA);
 }
 
+/* The stage model's scenery (FUN_08aad64c places them): each piece at its cell's
+ * middle on the ground, turned 2 pi - turn x pi / 8 about the vertical. */
+static void draw_scenery(void)
+{
+    int n;
+    const TerrainProp *props = terrain_props(g_scene.land, &n);
+    for (int i = 0; i < n; i++) {
+        const Gmo *g = g_scene.nature[props[i].model];
+        if (!g)
+            continue;
+        ScePspFVector3 at = {props[i].x, terrain_height(g_scene.land, props[i].x, props[i].z), props[i].z};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumTranslate(&at);
+        sceGumRotateY(6.2831855f - (float)props[i].turn * 3.1415927f * 0.125f);
+        gmo_draw(g);
+    }
+}
+
+/* The stage's lights on the OKEs. CBattleScene's set-up (FUN_0886936c) makes the
+ * parameter file's lights (directional, diffuse and specular: CLight FUN_08b17cf4,
+ * diffuse from the file by FUN_08b17ccc, ambient left black and specular white, the
+ * direction copied as the position) and the scene's draw (FUN_08b214d4) sets the
+ * stage's ambient as the GE's global ambient (FUN_08b17bb8). Each OKE's draw
+ * (FUN_08a6a074) turns its lights on around the model (CEntryLightUser::PushLight
+ * FUN_08b180c0 / PopLight FUN_08b181b0). The OKE materials are white in ambient and
+ * diffuse, so the stage's light shades the paint; the polish (specular) adds the
+ * shine. */
+static void oke_lights_on(void)
+{
+    const TerrainLights *lt = terrain_lights(g_scene.land);
+    if (!lt)
+        return;
+    sceGuEnable(GU_LIGHTING);
+    sceGuAmbient(lt->ambient);
+    sceGuColorMaterial(0);
+    for (int l = 0; l < 2; l++) {
+        if (!lt->on[l]) {
+            sceGuDisable(GU_LIGHT0 + l);
+            continue;
+        }
+        ScePspFVector3 dir = {lt->dir[l][0], lt->dir[l][1], lt->dir[l][2]};
+        sceGuEnable(GU_LIGHT0 + l);
+        sceGuLight(l, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &dir);
+        sceGuLightColor(l, GU_AMBIENT, 0xFF000000u);
+        sceGuLightColor(l, GU_DIFFUSE, lt->diffuse[l]);
+        sceGuLightColor(l, GU_SPECULAR, 0xFFFFFFFFu);
+    }
+}
+
+static void oke_lights_off(void)
+{
+    sceGuDisable(GU_LIGHT0);
+    sceGuDisable(GU_LIGHT1);
+    sceGuDisable(GU_LIGHTING);
+    sceGuLightMode(0);
+}
+
 static void draw_scene3d(void)
 {
     sceGuViewport(2048, 2048, 480, 272);
     sceGumMatrixMode(GU_PROJECTION);
     sceGumLoadIdentity();
-    sceGumPerspective(55.0f, 480.0f / 272.0f, 1.0f, 4000.0f);
+    sceGumPerspective(BCAM_FOV_DEG, BCAM_ASPECT, BCAM_NEAR, BCAM_FAR);
     sceGumMatrixMode(GU_VIEW);
     sceGumLoadIdentity();
     ScePspFVector3 eye = {g_scene.cam_eye[0], g_scene.cam_eye[1], g_scene.cam_eye[2]};
@@ -623,32 +770,55 @@ static void draw_scene3d(void)
     sceGumLookAt(&eye, &at, &up);
     sceGuDisable(GU_CULL_FACE);
     sceGuShadeModel(1);
-    sceGuTexFilter(1, 1);
+    /* The frame's reset state (render.c), which the game's 2D windows also go back to
+     * (FUN_088c8784 and others): linear between mipmap levels when shrinking, linear
+     * when growing. The game's GMO texture set-up (FUN_08b581c4) changes it only for
+     * a material with its own filter flag (0x400); the port doesn't read that flag. */
+    sceGuTexFilter(7, 1);
     sceGuTexFunc(0, 1);
     /* The sky model around the camera, behind everything. */
     sceGuDisable(GU_DEPTH_TEST);
     sceGuDepthMask(1);
     fill_rect(0, 0, 480, 272, 0xFF000000);
+    /* CCelestialSphere (FUN_088a009c) and CDistantLandscape (FUN_088c35b8) set their
+     * matrix once, a scale of 0.75 at the world's origin, and their updates
+     * (FUN_088a0334, FUN_088c3a58) only copy it to the models: neither follows the
+     * camera. */
+    static const ScePspFVector3 k_backdrop_scale = {0.75f, 0.75f, 0.75f};
     if (g_scene.sky) {
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
-        sceGumTranslate(&eye);
+        sceGumScale(&k_backdrop_scale);
         gmo_draw(g_scene.sky);
     }
     sceGuEnable(GU_DEPTH_TEST);
     sceGuDepthMask(0);
     sceGuDepthFunc(7);
-    for (int k = 0; k < 3; k++)
-        if (g_scene.distant[k]) { /* placed at the field's centre (assumed; the draw isn't read) */
+    /* The stage's fog (CBattleScene FUN_0886936c copies the parameter file's fog into
+     * the scene, FUN_08b214d4 sets it each frame, and the land's draw FUN_08927090
+     * turns GU_FOG on when the stage has it; the effects that turn it off put it back
+     * on after, FUN_08a9d854, so it stays on for the rest of the 3D scene). */
+    const TerrainFog *fog = terrain_fog(g_scene.land);
+    if (fog) {
+        sceGuFog(fog->near, fog->far, fog->color);
+        sceGuEnable(GU_FOG);
+    }
+    for (int k = 0; k < 3; k++) /* with the stage's fog (FUN_088c3bb8 turns it on for them) */
+        if (g_scene.distant[k]) {
             sceGumMatrixMode(GU_MODEL);
             sceGumLoadIdentity();
+            sceGumScale(&k_backdrop_scale);
             gmo_draw(g_scene.distant[k]);
         }
     terrain_draw(g_scene.land);
+    draw_scenery();
+    oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
+    oke_lights_off();
     draw_shots3d();
     draw_fx3d();
+    sceGuDisable(GU_FOG);
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
@@ -657,6 +827,78 @@ static void draw_scene3d(void)
     sceGuEnable(GU_TEXTURE_2D);
     sceGuTexFilter(7, 1); /* back to the frame's reset state (render.c) */
 }
+
+void battle_preview_draw(const float eye[3], const float at[3], const float up[3], int x, int y, int w, int h,
+                         void (*models)(void *user), void *user)
+{
+    sceGuViewport(2048 - 240 + x + w / 2, 2048 - 136 + y + h / 2, w, h);
+    sceGuScissor(x, y, w, h);
+    sceGuEnable(GU_SCISSOR_TEST);
+    sceGuClear(GU_DEPTH_BUFFER_BIT);
+    sceGumMatrixMode(GU_PROJECTION);
+    sceGumLoadIdentity();
+    sceGumPerspective(BCAM_FOV_DEG, (float)w / (float)h, BCAM_NEAR, BCAM_FAR);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    ScePspFVector3 e = {eye[0], eye[1], eye[2]}, a = {at[0], at[1], at[2]}, u = {up[0], up[1], up[2]};
+    sceGumLookAt(&e, &a, &u);
+    sceGuDisable(GU_CULL_FACE);
+    sceGuShadeModel(1);
+    sceGuTexFilter(7, 1);
+    sceGuTexFunc(0, 1);
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuDepthMask(1);
+    fill_rect(x, y, w, h, 0xFF000000);
+    static const ScePspFVector3 k_backdrop_scale = {0.75f, 0.75f, 0.75f};
+    if (g_scene.sky) {
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumScale(&k_backdrop_scale);
+        gmo_draw(g_scene.sky);
+    }
+    sceGuEnable(GU_DEPTH_TEST);
+    sceGuDepthMask(0);
+    sceGuDepthFunc(7);
+    const TerrainFog *fog = terrain_fog(g_scene.land);
+    if (fog) {
+        sceGuFog(fog->near, fog->far, fog->color);
+        sceGuEnable(GU_FOG);
+    }
+    for (int k = 0; k < 3; k++)
+        if (g_scene.distant[k]) {
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumScale(&k_backdrop_scale);
+            gmo_draw(g_scene.distant[k]);
+        }
+    if (g_scene.land)
+        terrain_draw(g_scene.land);
+    draw_scenery();
+    sceGuDisable(GU_FOG);
+    if (models) {
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        models(user);
+    }
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuEnable(GU_CULL_FACE);
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexFilter(7, 1);
+    sceGuViewport(2048, 2048, 480, 272);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+}
+
+float battle_ground_height(float x, float z) { return cam_ground(NULL, x, z); }
+
+int battle_record_body(const OkeDataBase *rec) { return hw_word(rec, OKE_HW_BODY); }
 
 /* ---- HUD ----
  * CIndicatorBase windows: a table of 12-byte entries {u, v, x, y, w, h} at
@@ -867,9 +1109,12 @@ static void draw_friends(const Oke *me)
         int oy = ed_short(FRIEND_OFFS + (uint32_t)row * 4 + 2, k_offs[row][1]);
         int mu = ed_short(FRIEND_MARKS + (uint32_t)m * 4, k_marks[m][0]);
         int mv = ed_short(FRIEND_MARKS + (uint32_t)m * 4 + 2, k_marks[m][1]);
-        if (marks)
+        if (marks) { /* palette 1 for team 0, as the status mark (FUN_08904520) */
+            picture_set_palette(marks, (me->side & 1) == 0);
             picture_draw_ex(marks, rx, ry + 1, 0, 16, 18, mu, mv, 16, 18, BLEND_ALPHA,
                             o->hp > 0 ? 0xFFFFFFFF : 0xFF808080, 0, 0, 0, 0);
+            picture_set_palette(marks, -1);
+        }
         int len = o->hp > 0 ? oke_hp_percent(o) * 0x82 / 100 : 0;
         if (bar && len > 0)
             picture_draw_ex(bar, rx + ox, ry + oy, 0, len, 12, 0, 0, 12, 12, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
@@ -1148,6 +1393,452 @@ static void hud_text(const char *s, int x, int y, bool right, int color)
     }
 }
 
+/* ---- CIndicatorFont styles 1 and 2, and the status, action, weapon and console
+ * indicators ----
+ * CIndicatorFont queues each string and draws the queue last (FUN_08903708 ->
+ * FUN_08903890): style 0 in 8 x 8 cells (0x08bf2360, u v), styles 1 and 2 in cells
+ * of their own width (0x08bf2460 / 0x08bf2560: u, v, w, h), standing on y + 8.
+ * Align 1 ends the text at x. The characters are ASCII 0x20-0x5F; anything else is a
+ * blank cell (FUN_08903eb8). Text is read from the EBOOT at run time. */
+#define FONT_CELLS1 0x003EE460u /* 0x08bf2460 */
+#define FONT_CELLS2 0x003EE560u /* 0x08bf2560 */
+
+typedef struct HudText {
+    char s[40];
+    int16_t x, y;
+    uint8_t style, align, color;
+} HudText;
+
+static HudText g_hud_text[48];
+static int g_hud_texts;
+
+/* FUN_08903234: queue a string. */
+static void hud_text_queue(const char *s, int x, int y, int style, int align, int color)
+{
+    if (g_hud_texts >= (int)SDL_arraysize(g_hud_text) || !s || !s[0])
+        return;
+    HudText *t = &g_hud_text[g_hud_texts++];
+    snprintf(t->s, sizeof t->s, "%s", s);
+    t->x = (int16_t)x;
+    t->y = (int16_t)y;
+    t->style = (uint8_t)style;
+    t->align = (uint8_t)align;
+    t->color = (uint8_t)color;
+}
+
+static int hud_glyph(unsigned char c)
+{
+    return c >= 0x20 && c < 0x60 ? c - 0x20 : 0;
+}
+
+/* FUN_08903984 / FUN_08903a40 (style 0), FUN_08903b08 / FUN_08903bf0 (1),
+ * FUN_08903ce0 / FUN_08903dc8 (2). */
+static void hud_text_draw(const HudText *t)
+{
+    Picture *font = pic("parts/bs/bs_font0.gim");
+    if (!font)
+        return;
+    int n = (int)strlen(t->s);
+    uint32_t col = hud_color(t->color);
+    if (t->style == 0) {
+        int x = t->align ? t->x - 8 * n : t->x;
+        for (int i = 0; i < n; i++, x += 8) {
+            int c = hud_glyph((unsigned char)t->s[i]);
+            int u = ed_byte(FONT_CELLS + 4u * (uint32_t)c, (uint8_t)(c % 16 * 8));
+            int v = ed_byte(FONT_CELLS + 4u * (uint32_t)c + 1, (uint8_t)(c / 16 * 8));
+            picture_draw_rect(font, x, t->y, 0, u, v, 8, 8, BLEND_ALPHA, col, 0, 0);
+        }
+        return;
+    }
+    uint32_t table = t->style == 1 ? FONT_CELLS1 : FONT_CELLS2;
+    int x = t->x;
+    for (int k = 0; k < n; k++) {
+        int i = t->align ? n - 1 - k : k;
+        int c = hud_glyph((unsigned char)t->s[i]);
+        uint32_t a = table + 4u * (uint32_t)c;
+        int u = ed_byte(a, (uint8_t)(c % 16 * 8)), v = ed_byte(a + 1, (uint8_t)(c / 16 * 8));
+        int w = ed_byte(a + 2, 8), h = ed_byte(a + 3, 8);
+        if (t->align)
+            x -= w;
+        picture_draw_rect(font, x, t->y - h + 8, 0, u, v, w, h, BLEND_ALPHA, col, 0, 0);
+        if (!t->align)
+            x += w;
+    }
+}
+
+static void hud_text_flush(void)
+{
+    for (int i = 0; i < g_hud_texts; i++)
+        hud_text_draw(&g_hud_text[i]);
+    g_hud_texts = 0;
+}
+
+/* A string the EBOOT points to from a table of pointers (relocated as offsets from
+ * the load address); "" when the game files aren't there. */
+static const char *ed_string_at(uint32_t ptr_table, int index, char *out, size_t n)
+{
+    out[0] = 0;
+    uint32_t p = gamedata_word(ptr_table + 4u * (uint32_t)index, 0);
+    if (!p)
+        return out;
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        uint8_t c = ed_byte(p + (uint32_t)i, 0);
+        if (!c)
+            break;
+        out[i] = (char)c;
+    }
+    out[i] = 0;
+    return out;
+}
+
+/* A string stored in the EBOOT itself (a printf format, for one). */
+static const char *ed_string(uint32_t addr, char *out, size_t n)
+{
+    size_t i = 0;
+    for (; i + 1 < n; i++) {
+        uint8_t c = ed_byte(addr + (uint32_t)i, 0);
+        if (!c)
+            break;
+        out[i] = (char)c;
+    }
+    out[i] = 0;
+    return out;
+}
+
+static int team_alive_count(int side)
+{
+    int n = 0;
+    for (int i = 0; i < g_b.count; i++)
+        n += g_b.oke[i].side == side && g_b.oke[i].hp > 0;
+    return n;
+}
+
+/* CIndicatorStatus (create FUN_089101bc, update FUN_089103c0, draw FUN_08910468), in
+ * window 2, in this order:
+ *   - the bs_warning marks (FUN_08910ac8), one row per live OKE of the watched OKE's
+ *     team, at most 3 (CIndicatorWnd FUN_08915790 with FUN_0881f400); each row is two
+ *     pieces of the table at 0x08bf4520 (u, v, x, y, w, h: six words), only while the
+ *     OKE is alive (+0xb6a8);
+ *   - "HP", "HEAT", "ENER" (strings at 0x08c7f5d0) in font style 0, colour 5, at
+ *     0x08c7f5dc (FUN_089109dc);
+ *   - the HP, heat and energy gauges (draw_gauge);
+ *   - the OKE's name (FUN_089eebc0) at (+0x6C, +0x15), font 0, 5 / 10 x 12, white
+ *     (FUN_08910d5c);
+ *   - its member mark from bs_memark0, 23 x 25 at (+0x3F, +1), cut at 0x08bf44fa by
+ *     member, in palette 1 for team 0 (FUN_08910bec). */
+#define STATUS_WARN 0x003F0520u    /* 0x08bf4520 */
+#define STATUS_LABELS 0x0047B5D0u  /* 0x08c7f5d0 */
+#define STATUS_LABEL_POS 0x0047B5DCu /* 0x08c7f5dc */
+#define STATUS_MARKS 0x003F04FAu   /* 0x08bf44fa */
+
+/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
+const char *oke_body_name(int body);
+
+static void card_name(const OkeDataBase *rec, char *out, size_t n)
+{
+    size_t len = strnlen((const char *)rec->header + 4, 0x1C), k = 0;
+    for (size_t i = 0; i < len && k + 1 < n; i++) {
+        unsigned char c = rec->header[4 + i];
+        out[k++] = c < 0x20 || c >= 0x7F ? '?' : (char)c;
+    }
+    out[k] = 0;
+    if (!out[0]) {
+        int32_t body;
+        memcpy(&body, rec->hardware + 0x240, sizeof body);
+        const char *b = oke_body_name(body);
+        snprintf(out, n, "%s", b ? b : "");
+    }
+}
+
+static void draw_status(const Oke *me)
+{
+    HudRect w = hud_window(WND_STATUS);
+    bool alive = me->hp > 0;
+    Picture *warn = pic("parts/bs/bs_warning.gim");
+    int rows = SDL_min(team_alive_count(me->side), 3);
+    static const int k_warn[3][2][6] = {{{0, 0, 8, 11, 22, 5}, {44, 6, 272, 11, 22, 5}},
+                                        {{22, 0, 28, 11, 22, 5}, {22, 6, 253, 11, 22, 5}},
+                                        {{44, 0, 48, 11, 22, 5}, {0, 6, 233, 11, 22, 5}}};
+    for (int r = 0; alive && warn && r < rows; r++)
+        for (int k = 0; k < 2; k++) {
+            int e[6];
+            for (int j = 0; j < 6; j++)
+                e[j] = (int)gamedata_word(STATUS_WARN + 4u * (uint32_t)((r * 2 + k) * 6 + j),
+                                          (uint32_t)k_warn[r][k][j]);
+            picture_draw_rect(warn, w.x + e[2], w.y + e[3], 0, e[0], e[1], e[4], e[5], BLEND_ALPHA, 0xFFFFFFFF, 0,
+                              0);
+        }
+    static const char *k_label[3] = {"HP", "HEAT", "ENER"};
+    static const int16_t k_pos[3][2] = {{86, 24}, {70, 33}, {70, 41}};
+    for (int i = 0; i < 3; i++) {
+        char s[16];
+        ed_string_at(STATUS_LABELS, i, s, sizeof s);
+        if (!s[0] && !gamedata_available())
+            snprintf(s, sizeof s, "%s", k_label[i]);
+        hud_text_queue(s, w.x + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i, k_pos[i][0]),
+                       w.y + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i + 2, k_pos[i][1]), 0, 0, 5);
+    }
+    /* HP and heat; energy isn't simulated, so it shows full. */
+    draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
+    draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
+    draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+    char name[32];
+    card_name(&me->rec, name, sizeof name);
+    TextStyle st = text_style(0, 5, 10, 12, 0, 0, hud_color(5), 0);
+    text_draw(name, &st, w.x + 0x6C, w.y + 0x15, 0, NULL, NULL);
+    Picture *marks = pic("parts/bs/bs_memark0.gim");
+    if (marks) {
+        int m = SDL_clamp(me->member, 0, 2);
+        static const int16_t k_mark[3][2] = {{0, 20}, {25, 20}, {50, 20}};
+        int mu = ed_short(STATUS_MARKS + 4u * (uint32_t)m, k_mark[m][0]);
+        int mv = ed_short(STATUS_MARKS + 4u * (uint32_t)m + 2, k_mark[m][1]);
+        picture_set_palette(marks, (me->side & 1) == 0);
+        picture_draw_rect(marks, w.x + 0x3F, w.y + 1, 0, mu, mv, 0x17, 0x19, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        picture_set_palette(marks, -1);
+    }
+}
+
+/* CIndicatorAction (create FUN_089000d8, draw FUN_08900240), in window 2's frame:
+ *   - the OKE's actions (FUN_089005f8): "Defeated" (0x08c7f3cc) once it's down,
+ *     otherwise the names (table 0x08c7f248, 97 entries) of its body motion
+ *     (FUN_0883eff4 channel 0; 0x5B while knocked down), its second action (+0xb59c)
+ *     and its weapon motion when that is Shoot 1-5 (0x2A-0x2E), joined by the
+ *     separator at 0x08bf1508 (FUN_0883f0b4); centred on x 0xF3 at y - 3, in font 0
+ *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
+ *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
+ *     style 1, right-aligned at (+0x125, +0x14), colour 5.
+ * Not ported: the two bs_trnbrk marks (state +0xb6a0 at (+0xED, +0x10), +0xb118 at
+ * (+0x11A, +1)) and the "H:%dM" height of flying OKEs (state 4), which the port's
+ * simulation doesn't have. */
+#define ACTION_NAMES 0x0047B248u   /* 0x08c7f248 */
+#define ACTION_DEFEATED 0x0047B3CCu /* 0x08c7f3cc */
+#define ACTION_JOIN 0x003ED508u    /* 0x08bf1508 */
+#define ACTION_KMH 0x003ED514u     /* 0x08bf1514 */
+
+static void draw_action(const Oke *me)
+{
+    HudRect w = hud_window(WND_STATUS);
+    char text[128] = "", part[40];
+    if (me->hp <= 0) {
+        ed_string_at(ACTION_DEFEATED, 0, text, sizeof text);
+    } else {
+        int act[2], n = 0;
+        int body = me->down_left > 0.0f ? 0x5B : me->motion.script >= 0 ? me->motion.script : 0;
+        act[n++] = body;
+        if (me->firing >= 0 && me->firing < 5 && body != 0x2A + me->firing)
+            act[n++] = 0x2A + me->firing;
+        char join[8];
+        ed_string(ACTION_JOIN, join, sizeof join);
+        for (int i = 0; i < n; i++) {
+            if (act[i] < 0 || act[i] >= 0x61)
+                continue;
+            if (i)
+                SDL_strlcat(text, join, sizeof text);
+            SDL_strlcat(text, ed_string_at(ACTION_NAMES, act[i], part, sizeof part), sizeof text);
+        }
+    }
+    if (text[0]) {
+        TextStyle st = strlen(text) < 0x17 ? text_style(0, 6, 12, 12, 0, 0, hud_color(5), 0)
+                                           : text_style(0, 6, 9, 12, 0, 0, hud_color(5), 0);
+        int tw = 0, th = 0;
+        text_measure(text, &st, &tw, &th);
+        text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
+    }
+    if (me->hp > 0) {
+        char fmt[16], s[16];
+        ed_string(ACTION_KMH, fmt, sizeof fmt);
+        if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
+            snprintf(fmt, sizeof fmt, "%%dKM");
+        snprintf(s, sizeof s, fmt, oke_speed_kmh(me) % 10000);
+        hud_text_queue(s, w.x + 0x125, w.y + 0x14, 1, 1, 5);
+    }
+}
+
+/* CIndicatorWeapon (create FUN_08912fc4, update FUN_0891312c, draw FUN_0891315c), in
+ * window 3: a row 14 pixels high for each of the body's weapon slots (FUN_089ed784),
+ * and to their right one for each option slot (FUN_089ed7ac):
+ *   - behind, at alpha 0x4D, a bs_wepguage bar 13 high for the ammunition left over the
+ *     card's (43 pixels for full; the first row is cut from (0, 0), the others stretch
+ *     its 8-pixel piece at (4, 0)), from (+1, +1); an option's uses left over its
+ *     part's, 31 pixels from (+47, +1) (FUN_0891361c / FUN_08913888);
+ *   - the bs_icon0 icon, 16 x 16 at (+2, row): the weapon's (FUN_08914174 of its
+ *     ability and category, 0x08bd5578 +0 / +0xc), cell (n - 1) % 8, (n - 1) / 8; the
+ *     readied weapon's from 0x80 lower while the 0.5 s clock is past 0.25; an empty
+ *     slot's (0x20, 0x10); nothing for a weapon whose mount broke off. Options at
+ *     (+0x30, row), 0x60 lower, an empty slot (0x30, 0x70) (FUN_08913204 / FUN_08913404);
+ *   - the ammunition (at most 999) in font style 0, right-aligned at (+0x29, row + 5),
+ *     colour 5, or 1 when it's out; an option's uses (at most 9) at +0x49, or, while
+ *     it runs, its seconds left "%d.%d" in style 1, colour 2, without the icon. */
+#define WEAPON_ABILITY_TABLE 0x003D1578u /* 0x08bd5578, 20 bytes a weapon */
+#define WEAPON_FMT_COUNT 0x003F1064u     /* 0x08bf5064 */
+#define WEAPON_FMT_TIME 0x003F1068u      /* 0x08bf5068 */
+
+static float g_weapon_clock; /* CIndicatorWeapon +0x14, 0..0.5 s */
+
+static int weapon_icon(int part)
+{
+    if (part <= 0 || part >= 60)
+        return -1;
+    int type = (int)gamedata_word(WEAPON_ABILITY_TABLE + (uint32_t)part * 20, 0);
+    int cat = (int)gamedata_word(WEAPON_ABILITY_TABLE + (uint32_t)part * 20 + 0xC, 0);
+    if ((type >= 1 && type <= 10) || (type >= 0xD && type <= 0x12))
+        return type;
+    if (type == 0xB)
+        return cat == 11 ? 0x15 : cat == 12 ? 0x14 : cat == 13 ? 0x13 : -1;
+    if (type == 0xC)
+        return cat == 14 ? 0x18 : cat == 15 ? 0x17 : cat == 16 ? 0x16 : -1;
+    return -1;
+}
+
+static void draw_weapons(const Oke *me)
+{
+    HudRect w = hud_window(WND_WEAPON);
+    Picture *bar = pic("parts/bs/bs_wepguage.gim"), *icons = pic("parts/bs/bs_icon0.gim");
+    int slots = oke_weapon_slots(me), opts = SDL_clamp(me->option_slots, 0, OKE_OPTIONS);
+    char fmt[16], s[16];
+    ed_string(WEAPON_FMT_COUNT, fmt, sizeof fmt);
+    if (strcmp(fmt, "%d"))
+        snprintf(fmt, sizeof fmt, "%%d");
+    if (bar) {
+        for (int i = 0; i < slots; i++) {
+            int max = oke_weapon_ammo_max(me, i);
+            float f = max > 0 ? (float)me->ammo[i] / (float)max : 0.0f;
+            if (f <= 0.0f || oke_weapon_lost(me, i))
+                continue;
+            int len = (int)(f * 43.0f);
+            if (i == 0)
+                picture_draw_ex(bar, w.x + 1, w.y + 1, 0, len, 13, 0, 0, len, 13, BLEND_ALPHA, 0x4DFFFFFF, 0, 0, 0, 0);
+            else
+                picture_draw_ex(bar, w.x + 1, w.y + 1 + 14 * i, 0, len, 13, 4, 0, 8, 13, BLEND_ALPHA, 0x4DFFFFFF, 0, 0,
+                                0, 0);
+        }
+        for (int i = 0; i < opts; i++) {
+            int max = oke_option_uses_max(me->option_id[i]);
+            float f = max > 0 ? (float)me->option_uses[i] / (float)max : 0.0f;
+            if (f > 0.0f)
+                picture_draw_ex(bar, w.x + 47, w.y + 1 + 14 * i, 0, (int)(f * 31.0f), 13, 4, 0, 8, 13, BLEND_ALPHA,
+                                0x4DFFFFFF, 0, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i < slots; i++) {
+        int y = w.y + 14 * i, part = me->weapon[i], icon = weapon_icon(part);
+        int u = 0x20, v = 0x10;
+        if (part > 0 && icon < 0)
+            continue; /* the game's icon lookup gives -1: nothing drawn either */
+        if (part > 0) {
+            if (oke_weapon_lost(me, i))
+                continue;
+            int ammo = SDL_min(me->ammo[i], 999);
+            snprintf(s, sizeof s, fmt, ammo);
+            hud_text_queue(s, w.x + 0x29, y + 5, 0, 1, me->ammo[i] > 0 ? 5 : 1);
+            u = (icon - 1) % 8 * 16;
+            v = (icon - 1) / 8 * 16;
+            if (i == me->readied && g_weapon_clock >= 0.25f)
+                v += 0x80;
+        }
+        if (icons)
+            picture_draw_rect(icons, w.x + 2, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+    for (int i = 0; i < opts; i++) {
+        int y = w.y + 14 * i, part = me->option_id[i];
+        int u = 0x30, v = 0x70;
+        if (part > 0) {
+            if (me->option_left[i] > 0.0f) {
+                int t = SDL_min((int)(me->option_left[i] * 10.0f), 999);
+                char tf[16];
+                ed_string(WEAPON_FMT_TIME, tf, sizeof tf);
+                if (strcmp(tf, "%d.%d"))
+                    snprintf(tf, sizeof tf, "%%d.%%d");
+                snprintf(s, sizeof s, tf, t / 10, t % 10);
+                hud_text_queue(s, w.x + 0x49, y + 5, 1, 1, 2);
+                continue;
+            }
+            snprintf(s, sizeof s, fmt, SDL_min(me->option_uses[i], 9));
+            hud_text_queue(s, w.x + 0x49, y + 5, 0, 1, me->option_uses[i] > 0 ? 5 : 1);
+            u = (part - 1) % 8 * 16;
+            v = (part - 1) / 8 * 16 + 0x60;
+        }
+        if (icons)
+            picture_draw_rect(icons, w.x + 0x30, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+}
+
+/* CIndicatorPgChipConsole (create FUN_08907d08, update FUN_08908070, draw
+ * FUN_08908244), in window 7: the last 9 chips each OKE ran (a ring per OKE,
+ * FUN_08b7f100), oldest at the top, the watched OKE's shown. At each battle update
+ * every entry of the chip history goes in (FUN_0890851c: the chip's command, its
+ * byte 0 & 0x3F, and its result). A line is 7 pixels below the last, from y + 3: the
+ * command (table 0x08c7f488) in font style 2 right-aligned at +0x42, then the result
+ * (0x08c7f560) at +0x43, except after Return (0x35); colour 0x08bf3544[result]. The
+ * window and the lines don't show for a card of state 2 or 3 whose word +0x20 is 1
+ * (FUN_08908474). */
+#define CONSOLE_COMMANDS 0x0047B488u /* 0x08c7f488 */
+#define CONSOLE_RESULTS 0x0047B560u  /* 0x08c7f560 */
+#define CONSOLE_COLORS 0x003EF544u   /* 0x08bf3544 */
+#define CONSOLE_LINES 9
+
+typedef struct ConsoleLine {
+    uint8_t command, result;
+} ConsoleLine;
+
+static struct {
+    ConsoleLine line[CONSOLE_LINES];
+    int begin, end; /* FUN_08b7f2ec / FUN_08b7f328: positions, end - begin <= 9 */
+} g_console[MAX_OKES];
+
+static void console_reset(void) { memset(g_console, 0, sizeof g_console); }
+
+static void console_update(void)
+{
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++) {
+        const PgChipHistory *h = g_b.history[i];
+        const Oke *o = &g_b.oke[i];
+        if (!h)
+            continue;
+        for (int k = 0; k < h->count; k++) {
+            const PgChipHistoryEntry *e = &h->entries[k];
+            if (e->program < 0 || e->program > 2 || e->position < 0 || e->result < 0 || e->result >= 0x14)
+                continue;
+            const PgChipProgram *p = &o->vm.prog[e->program];
+            if (!p->chips || p->width <= 0 || e->position >= p->width * p->width)
+                continue;
+            int at = g_console[i].end++ % CONSOLE_LINES;
+            if (g_console[i].end - g_console[i].begin > CONSOLE_LINES)
+                g_console[i].begin = g_console[i].end - CONSOLE_LINES;
+            g_console[i].line[at].command = (uint8_t)pgchip_type(&p->chips[e->position]);
+            g_console[i].line[at].result = (uint8_t)e->result;
+        }
+    }
+}
+
+static bool console_hidden(const Oke *me)
+{
+    int32_t flag;
+    memcpy(&flag, me->rec.header + 0x20, sizeof flag);
+    return (me->rec.header[0] == 2 || me->rec.header[0] == 3) && flag == 1;
+}
+
+static void draw_console(const Oke *me)
+{
+    if (me->index < 0 || me->index >= MAX_OKES)
+        return;
+    HudRect w = hud_window(WND_CONSOLE);
+    int y = w.y + 3;
+    for (int pos = g_console[me->index].begin; pos < g_console[me->index].end; pos++, y += 7) {
+        const ConsoleLine *l = &g_console[me->index].line[pos % CONSOLE_LINES];
+        if (l->command < 1 || l->command > 0x35)
+            continue;
+        int color = (int)gamedata_word(CONSOLE_COLORS + 4u * l->result, l->result < 2 ? 0 : 1);
+        char s[24];
+        if (l->command != PGCHIP_RETURN)
+            hud_text_queue(ed_string_at(CONSOLE_RESULTS, l->result, s, sizeof s), w.x + 0x43, y, 2, 0, color);
+        hud_text_queue(ed_string_at(CONSOLE_COMMANDS, l->command, s, sizeof s), w.x + 0x42, y, 2, 1, color);
+    }
+}
+
 /* CIndicatorRadarMap, the map radar (display setting 1; draw FUN_08909504, update
  * FUN_0890b538), in window 1. A north-up view of a square `range` units wide around the middle of the
  * OKEs' bounding box, scaled into 79 pixels from (x + 4, y + 6) (FUN_0890b368):
@@ -1169,7 +1860,7 @@ static void hud_text(const char *s, int x, int y, bool right, int color)
  *     "%dM" ending at (x + 0x54, y + 0x56), both white (FUN_08908d00, FUN_08909288).
  *     The range is 500 (CBattleOke +0x9f8c, 0x43fa0000), doubled while an option of
  *     type 7 runs.
- * Not ported: shots (list 0, bs_radm2), beams (list 2), mines (list 3), the cross
+ * Not ported: the scenery's boxes (list 0, bs_radm2), beams (list 2), dispenser items (list 3), the cross
  * through the watched OKE (FUN_0890a97c). */
 #define RADAR_LEVELS 0x003EFF54u /* 0x08bf3f54 */
 #define RADAR_EASE 0x003EFF48u   /* 0x08bf3f48 */
@@ -1401,7 +2092,7 @@ static void draw_radar_map(const Oke *me)
  *     FUN_0890cacc, number FUN_0890cce0).
  * A mark further than a set radius from the centre is skipped (DAT_08c7f5c8); that
  * value is set at start-up and isn't in the export, so 36 pixels (the ring limit) is
- * a guess. Not ported: shots (list 0, bs_radm2), beams (2), mines (3). */
+ * a guess. List 0 is the scenery's boxes (drawn below); not ported: beams (2) and dispenser items (3). */
 #define OKE_RADAR_LEVELS 0x003F0100u /* 0x08bf4100 */
 #define OKE_RADAR_EASE 0x003F00F8u   /* 0x08bf40f8 */
 #define OKE_RADAR_EDGE 0x003F0178u   /* 0x08bf4178 */
@@ -1561,6 +2252,46 @@ static void draw_radar_oke(const Oke *me)
         v[3] = (FColorVertex){edge, x1 + ux + uy, y1 + uy - ux, 0.0f};
         sceGuDisable(GU_TEXTURE_2D);
         sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+    }
+
+    /* the scenery's boxes, still through the disc (list 0, filled by FUN_088630a8 from
+     * the stage model's pieces, drawn by FUN_0890ce64 / FUN_0890ea88): each box's
+     * footprint, turned with its piece, widened by 0.7071 pixels a side, textured
+     * with texel (0, 0) of bs_radm2 (yellow). Only the outline of a box that is all
+     * outside the disc is cut by the stencil; FUN_0890dec8's own test isn't read. */
+    int n_props;
+    const TerrainProp *props = terrain_props(g_scene.land, &n_props);
+    Picture *dot = pic("parts/bs/bs_radm2.gim");
+    float ext[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, ext);
+    for (int i = 0; dot && i < n_props; i++) {
+        const TerrainProp *pr = &props[i];
+        float a = 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, c = cosf(a), sn = sinf(a);
+        for (int b = 0; b < g_scene.nature_boxes[pr->model]; b++) {
+            const SceneryBox *box = &g_scene.nature_box[pr->model][b];
+            float hx = box->size[0] * 0.5f + 0.70710677f / scale, hz = box->size[2] * 0.5f + 0.70710677f / scale;
+            static const float k_corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+            HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+            if (!v)
+                break;
+            bool near = false;
+            for (int k = 0; k < 4; k++) {
+                float lx = box->c[0] + k_corner[k][0] * hx, lz = box->c[2] + k_corner[k][1] * hz;
+                /* sceGumRotateY's turn: x' = c x + s z, z' = -s x + c z */
+                float wx = pr->x + c * lx + sn * lz, wz = pr->z - sn * lx + c * lz;
+                float sx = (wx - ext[0]) / ext[2] * FIELD, sy = (wz - ext[1]) / ext[3] * FIELD;
+                float mx = OX(sx, sy), my = OY(sx, sy);
+                near = near || mx * mx + my * my < 40.0f * 40.0f;
+                v[k] = (HudTexVertex){(uint16_t)(k & 1), (uint16_t)(k >> 1), mx + ccx, my + ccy, 0};
+            }
+            if (!near)
+                continue;
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuColor(0xFFFFFFFF);
+            picture_bind(dot);
+            sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
+        }
     }
     sceGuDisable(GU_STENCIL_TEST);
 
@@ -1787,34 +2518,55 @@ static void draw_hud(void)
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
+    bool console = shown[WND_CONSOLE] && !console_hidden(me);
     for (int w = 0; w < WND_COUNT; w++)
-        if (shown[w] && w != WND_COUNTER && w != WND_CONSOLE) /* the console's lines aren't ported */
+        if (shown[w] && w != WND_COUNTER && (w != WND_CONSOLE || console))
             draw_hud_window(w);
+    g_hud_texts = 0;
     if (shown[WND_CHIPS_C3] || shown[WND_CHIPS])
         draw_chip_area(me, shown[WND_CHIPS_C3] ? WND_CHIPS_C3 : WND_CHIPS);
+    if (console)
+        draw_console(me);
+    if (shown[WND_WEAPON])
+        draw_weapons(me);
     if (shown[WND_STATUS]) {
-        /* HP and heat; energy isn't simulated, so it shows full. */
-        draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
-        draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
-        draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+        draw_status(me);
+        draw_action(me);
         draw_friends(me);
     }
     if (shown[WND_RADAR])
         draw_radar(me, radar_mode);
+    hud_text_flush(); /* FUN_08903708: the CIndicatorFont queue, after the windows */
     if (shown[WND_TIME])
         draw_time();
     if (g_battle_hints)
         draw_hints();
 }
 
+/* The battle's end: the port's banner over the battle for RESULT_BANNER s, then the
+ * game's result screen (CBattleSceneMngr mode 2, battle_result.c). What the game shows
+ * between the battle's end and mode 2 (CBattleScene's end) isn't traced. */
+#define RESULT_BANNER 1.0f
+
 static void draw_battle(void)
 {
+    if (g.screen == SCR_RESULT && g.result_panels) {
+        battle_result_draw();
+        if (g.replay_menu) /* FUN_0887d318: the result window dims (black, alpha 0x80) */
+            ui_fill(0, 0, 480, 272, 0x80000000u);
+        if (!g.direct)
+            replay_menu_draw();
+        if (g.asking_leave)
+            ui_ask_draw(&g.ask);
+        return;
+    }
     if (!cam_modes_on())
-        update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 1.0f);
+        update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 0.0f);
     else if (!g_scene.cam_valid)
         camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
-    draw_hud();
+    if (!replay_movie_hide_hud()) /* a movie conversion in Display Mode (0x7E Yes) */
+        draw_hud();
     if (g.screen == SCR_BATTLE) {
         draw_start_signal();
         battle_pause_draw();
@@ -1824,8 +2576,6 @@ static void draw_battle(void)
                                          "parts/bs/rs_drow0.gim"};
         Picture *p = pic(k_names[g_b.result]);
         picture_draw(p, 240 - picture_width(p) / 2, 112, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-        if (g.t > 1.0f)
-            text_centered("O continue", 240, 236, 0xFFFFFFFF);
     }
 }
 
@@ -1884,6 +2634,183 @@ void battle_mode_start_mission(int rec)
 }
 void battle_mode_start_story(void) { mode_start(true, true); }
 
+/* ---- replays ---- */
+
+/* The replay has ended or was stopped: back to the result screen of the battle it
+ * replayed, where the Replay Menu is again. */
+static void replay_finish(void)
+{
+    g_b.result = g.play->result;
+    g.play = NULL;
+    int movie = replay_movie_active() ? replay_movie_finish(g.movie_stopped) : -1;
+    g.movie_stopped = false;
+    if (g.play_from_menu) { /* back to the System Menu's Replay */
+        g.play_from_menu = false;
+        sound_bank_close(SE_BANK_BATTLE);
+        battle_menu_resume();
+        if (movie >= 0) /* the conversion's message (0x80 + status) */
+            battle_menu_movie_message(movie);
+        enter(SCR_MENU);
+        return;
+    }
+    enter(SCR_RESULT);
+}
+
+/* One update of a replay (Start Replay, FUN_0887dd8c item 0 -> state 0xB): the
+ * recorded steps the clock has reached, each with its own length and the pad it was
+ * recorded with (CReplayController), at the Battle Speed setting as in a battle. */
+static void replay_play(float dt)
+{
+    const Replay *r = g.play;
+    int speed = savedata_display_setting(BMENU_SPEED);
+    if (replay_movie_active()) /* the movie keeps the battle's own time (port's choice) */
+        speed = BSPEED_NORMAL;
+    float unused;
+    int budget = 1 << 30;
+    if (speed == BSPEED_FAST)
+        budget = 30;
+    else if (speed == BSPEED_SLOW || speed == BSPEED_FRAME)
+        budget = battle_speed_steps(speed, dt, &g.speed_clock, &unused);
+    else
+        g.play_acc += dt;
+    uint64_t t0 = SDL_GetTicksNS();
+    int ran = 0;
+    while (g.play_at < r->steps && g_b.result < 0 && ran < budget) {
+        const ReplayStep *st = &r->step[g.play_at];
+        if (speed != BSPEED_FAST && speed != BSPEED_SLOW && speed != BSPEED_FRAME) {
+            if (g.play_acc + 1e-6f < st->dt)
+                break;
+            g.play_acc -= st->dt;
+        } else if (ran > 0 && SDL_GetTicksNS() - t0 > 12000000u) {
+            break;
+        }
+        g_b.pad_buttons = st->buttons;
+        g_b.pad_lx = st->lx;
+        g_b.pad_ly = st->ly;
+        chip_trail_clear();
+        battle_sim_step(&g_b, st->dt);
+        console_update();
+        g.play_at++;
+        ran++;
+    }
+    if (ran > 0) {
+        g_weapon_clock += dt;
+        if (g_weapon_clock >= 0.5f)
+            g_weapon_clock -= 0.5f;
+    }
+    if (g_b.result >= 0 || g.play_at >= r->steps) {
+        uint32_t h = replay_hash(&g_b);
+        /* (a --battle-result battle ends by fiat, so only the steps and the digest count) */
+        bool same = g.play_at == r->steps && h == r->end_hash;
+        SDL_Log("[replay] ended after %d of %d steps, %.1f s, result %d: %s", g.play_at, r->steps, g_b.time,
+                g_b.result, same ? "the same as the battle" : "NOT the same as the battle (out of step)");
+        replay_finish();
+    }
+}
+
+/* The Replay Menu (CBattleSceneMngr +0x70, a CTopMenuWnd made in FUN_0887be60 on
+ * parts 0xC / 0xD / 0x85 with the design strings 0xDE-0xE0, opened by state 3
+ * FUN_0887d318 under the title 0xDD in colour 4, help 0xE1 + item). Triangle on the
+ * result screen opens it (state 2's update) when the battle was recorded. */
+enum { RITEM_START, RITEM_SAVE, RITEM_CAMERA };
+
+static void replay_menu_open(void)
+{
+    /* At the left under the title band, as the owner's PPSSPP shot shows it
+     * (FUN_0887d318: y = the title's height + 2). */
+    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
+    Picture *btn = ui_part(0xC);
+    ui_menu_init(&g.rmenu, 0, 0x18 + 2, btn ? picture_height(btn) - 5 : 19, 8, st);
+    for (int i = 0; i < 3; i++) {
+        ui_menu_add(&g.rmenu, design_string(0xDE + i, 1), i, 0xE1 + i, 0xC, 0xD);
+    }
+    ui_menu_open(&g.rmenu);
+    g.replay_menu = true;
+    g.titles_used = true;
+}
+
+/* FUN_0887dd8c: cross closes (state 2), circle runs the item. */
+static void replay_menu_update(float dt)
+{
+    ui_menu_update(&g.rmenu, dt);
+    ui_menu_input(&g.rmenu);
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        ui_menu_close(&g.rmenu);
+        g.replay_menu = false;
+        return;
+    }
+    if (!pad_pressed(PSP_CTRL_CIRCLE))
+        return;
+    int id = ui_menu_id(&g.rmenu);
+    if (id == RITEM_SAVE) { /* state 4: CReplayFileWnd (+0x270) to save */
+        sound_se(SE_DECIDE, 1.0f);
+        replay_files_open(true);
+        g.saving_replay = true;
+        return;
+    }
+    if (id == RITEM_CAMERA) { /* mode 5 (FUN_08879ce8): the editor on the record */
+        Replay *r = replay_last_edit();
+        if (!r)
+            return;
+        sound_se(SE_DECIDE, 1.0f);
+        replay_camera_edit_open(r, (int)g_b.time);
+        g.editing_camera = true;
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    g.replay_menu = false;
+    menu_title_reset();
+    g.titles_used = false;
+    g.play = replay_last();
+    if (g.play && start_battle()) {
+        enter(SCR_BATTLE);
+    } else {
+        g.play = NULL;
+        SDL_Log("[replay] couldn't start the replay");
+    }
+}
+
+static void replay_menu_draw(void)
+{
+    if (g.saving_replay) { /* the screen over the result, its own band */
+        replay_files_draw();
+        return;
+    }
+    if (g.editing_camera) { /* the editor covers the screen (window at 0,0) */
+        replay_camera_edit_draw();
+        return;
+    }
+    MenuTitle t = {design_string(0xDD, 1), 4};
+    if (g.titles_used) /* the band slides in and out with the menu */
+        menu_title_draw(&t, g.replay_menu ? 1 : 0);
+    if (g.replay_menu) {
+        ui_menu_draw(&g.rmenu);
+        const UiMenuItem *it = &g.rmenu.item[g.rmenu.cursor];
+        ui_help_draw(design_string(it->help, 1));
+    } else if (replay_last()) { /* state 2's key guide, 0xD3 */
+        TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+        key_guide_draw(design_string(0xD3, 1), ui_part(0xE0), &st, 4, 0xFD - 21, 1.0f);
+    }
+}
+
+/* FUN_0887b42c: the result screen closes, back to the menus. */
+static void leave_result(void)
+{
+    if (g.titles_used) /* the menus draw their own bands again */
+        menu_title_reset();
+    g.titles_used = false;
+    sound_se(SE_DECIDE, 1.0f);
+    sound_bank_close(SE_BANK_BATTLE);
+    if (g.direct) { /* --mission: back to the title */
+        g.exit_request = true;
+        return;
+    }
+    battle_menu_battle_over(g_b.result);
+    battle_menu_resume();
+    enter(SCR_MENU);
+}
+
 int battle_mode_update(float dt)
 {
     if (g.exit_request) {
@@ -1907,9 +2834,38 @@ int battle_mode_update(float dt)
             g.exit_request = true;
         else if (r == 2 && start_battle())
             enter(SCR_BATTLE);
+        else if (r == 3) { /* System Menu, Replay, Play Replay */
+            g.play = replay_files_loaded();
+            g.play_from_menu = true;
+            int movie = replay_movie_chosen() >= 0 && g.play ? replay_movie_start() : -1;
+            if (movie > 0) { /* couldn't start converting: 0x80 + status */
+                g.play = NULL;
+                g.play_from_menu = false;
+                battle_menu_resume();
+                battle_menu_movie_message(movie);
+            } else if (g.play && start_battle()) {
+                enter(SCR_BATTLE);
+            } else {
+                if (replay_movie_active())
+                    replay_movie_finish(true);
+                SDL_Log("[replay] couldn't start the replay");
+                g.play = NULL;
+                g.play_from_menu = false;
+                battle_menu_resume();
+            }
+        }
         break;
     }
     case SCR_BATTLE: {
+        if (replay_movie_active()) { /* converting: SELECT stops (0x7F), the frame goes in */
+            if (pad_pressed(PSP_CTRL_SELECT) && g.play) {
+                SDL_Log("[movie] stopped with SELECT");
+                g.movie_stopped = true;
+                replay_finish();
+                break;
+            }
+            replay_movie_tick(dt);
+        }
         /* START pauses, SELECT opens the battle menu (battle_pause.c). */
         int action = battle_pause_update(dt, g_b.oke[g.watch].manual);
         if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
@@ -1918,6 +2874,11 @@ int battle_mode_update(float dt)
                 enter(SCR_BATTLE);
             else
                 g.exit_request = true;
+            break;
+        }
+        if (action == BPAUSE_END && g.play) { /* a replay stops: back to the result */
+            SDL_Log("[replay] stopped from the battle menu");
+            replay_finish();
             break;
         }
         if (action == BPAUSE_END) { /* "End battle?" / "Quit battle?" yes (FUN_0885f96c) */
@@ -1943,15 +2904,20 @@ int battle_mode_update(float dt)
             break;
         }
         if (g_battle_forced_result >= 0 && g_battle_forced_result <= 2 && g.t >= START_BANNER + 1.0f &&
-            g_b.result < 0) {
+            g_b.result < 0 && !g.play) {
             g_b.result = g_battle_forced_result;
             SDL_Log("[battle] ended as result %d (--battle-result)", g_b.result);
+            replay_record_end(&g_b);
             enter(SCR_RESULT);
             break;
         }
         if (g.t >= START_BANNER && g.t - dt < START_BANNER)
             sound_se(SE_START, 1.0f); /* FUN_0890ffd4(10) as the signal goes */
         if (g.t >= START_BANNER) {
+            if (g.play) {
+                replay_play(dt);
+                break;
+            }
             g_b.pad_buttons = pad_buttons();
             pad_stick(&g_b.pad_lx, &g_b.pad_ly);
             /* Battle Speed (display word 11): CBattleScene's update steps the battle
@@ -1967,13 +2933,22 @@ int battle_mode_update(float dt)
                  * so the chip window shows the last step's chips, also while Slow or
                  * Frame waits. */
                 chip_trail_clear();
+                replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                replay_record_second(&g_b);
+                console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
+            }
+            if (steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
+                g_weapon_clock += dt;
+                if (g_weapon_clock >= 0.5f)
+                    g_weapon_clock -= 0.5f;
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};
                 SDL_Log("[battle] over after %.1f s: %s (OKEs left %d vs %d, durability %d%% vs %d%%)", g_b.time,
                         k_res[g_b.result], battle_team_alive(&g_b, 0), battle_team_alive(&g_b, 1),
                         battle_team_percent(&g_b, 0), battle_team_percent(&g_b, 1));
+                replay_record_end(&g_b);
                 enter(SCR_RESULT);
             }
         }
@@ -1981,16 +2956,58 @@ int battle_mode_update(float dt)
     }
     case SCR_RESULT:
         camera_tick(dt, false, false);
-        if (g.t > 1.0f && pad_pressed(PSP_CTRL_CIRCLE)) {
+        if (!g.result_panels) {
+            if (g.t < RESULT_BANNER)
+                break;
+            g.result_panels = true; /* mode 10 -> 2 (FUN_0887a9c0) */
+            battle_result_open();
+        }
+        battle_result_update(dt);
+        if (g.saving_replay) {
+            if (replay_files_update(dt) == REPLAY_FILES_RUNNING)
+                break;
+            g.saving_replay = false; /* back to the Replay Menu */
+            menu_title_reset();
+            ui_menu_open(&g.rmenu);
+            break;
+        }
+        if (g.editing_camera) { /* FUN_0887abcc: back to the Replay Menu */
+            if (replay_camera_edit_update(dt))
+                break;
+            g.editing_camera = false;
+            menu_title_reset();
+            ui_menu_open(&g.rmenu);
+            break;
+        }
+        if (g.replay_menu) {
+            replay_menu_update(dt);
+            break;
+        }
+        if (g.asking_leave) { /* FUN_0887a6a4: circle on Yes leaves, else back */
+            int a = ui_ask_update(&g.ask, dt);
+            if (a < 0)
+                break;
+            g.asking_leave = false;
+            if (a == 0)
+                break;
+            leave_result();
+            break;
+        }
+        if (!g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
             sound_se(SE_DECIDE, 1.0f);
-            sound_bank_close(SE_BANK_BATTLE);
-            if (g.direct) { /* --mission: back to the title */
-                g.exit_request = true;
+            replay_menu_open();
+            break;
+        }
+        if (pad_pressed(PSP_CTRL_CIRCLE)) {
+            /* FUN_0887d654: frames edited and not saved ask first (mode 8, the
+             * editor's string 0x5F, the cursor on No) */
+            if (!g.direct && replay_last() && replay_camera_edit_dirty()) {
+                sound_se(SE_DECIDE, 1.0f);
+                ui_ask_open(&g.ask, replay_camera_edit_string(0x5F), battle_yes_no(true), battle_yes_no(false), 1);
+                g.asking_leave = true;
                 break;
             }
-            battle_menu_battle_over(g_b.result);
-            battle_menu_resume();
-            enter(SCR_MENU);
+            leave_result();
         }
         break;
     }

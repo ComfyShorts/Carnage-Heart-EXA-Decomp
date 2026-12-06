@@ -9,17 +9,25 @@
  *   --trace           log every call of an implemented import, not just the first
  *   --ms DIR          folder to serve as the memory stick (ms0:), writable. Optional
  *   --saves DIR       folder for save data, laid out as the memory stick's PSP/SAVEDATA
- *                     (one directory per save). Default saves/, on Windows
- *                     %APPDATA%\chexa-pc\saves
+ *                     (one directory per save). Default data/saves beside the
+ *                     executable (the port is portable: src/platform/portable.h)
  *   --make-test-save [NAME]  write a Battle Data save NAME.CHE (default TESTDATA) holding
  *                     a few of the shipped preset OKEs, then go on (needs --disc)
  *   --mute            no sound output (the sound code still runs, timed by the clock)
  *   --unlock-all      every chip in the chip editor and every part in OKE Configuration,
  *                     in Story Mode too (the save isn't changed)
+ *   --unlock-shop     Battle Mode owns everything the Shop sells, for free (off by
+ *                     default: the Shop sells it as in the game)
  *   --tone            play a 1 s 440 Hz tone through sceAudio and exit (an audio check)
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
  *                     loading times (see docs/graphics.md, "Performance")
+ *   --raster-threads N  draw on N threads (1: the game thread only; default: the CPU's
+ *                     threads, at most 8). The picture is the same either way (docs/graphics.md)
+ *   --gpu-both        with the GPU renderer: the CPU keeps drawing every frame too (as
+ *                     before step 5), for comparing (docs/mod-features/gpu-renderer.md)
+ *   --software        draw with the CPU this run, even if settings.ini picks the GPU
+ *                     renderer (the default); the setting itself isn't changed
  *   --battle-hints    in battle, show the port's line of what each button does for a
  *                     manual OKE (the game has none)
  *   --debug-actions   log each battle frame's action chips, the actions they start and
@@ -69,9 +77,13 @@
 #include <SDL3/SDL_main.h>
 
 #include "controls.h"
+#include "settings.h"
+#include "portable.h"
+#include "overlay.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
 #include "ge.h"
+#include "gpu.h"
 #include "startup.h"
 #include "modelview.h"
 #include "story.h"
@@ -82,6 +94,7 @@
 #include "gamedata.h"
 #include "savedata.h"
 #include "movie.h"
+#include "shop_menu.h"
 
 #ifdef PCPORT_M32
 /* The decompiled structs assume the PSP's ILP32 layout. */
@@ -127,18 +140,12 @@ static int is_implemented(const PspImport *imp)
     return 0;
 }
 
-/* Without --saves: saves/ in the current folder, or on Windows %APPDATA%\chexa-pc\saves
- * (beside controls.ini), since a double-clicked exe's folder may not be writable. */
+/* Without --saves: data/saves beside the executable (the portable install), next to
+ * settings.ini and controls.ini. */
 static void default_saves_dir(void)
 {
-#ifdef _WIN32
-    static char dir[1024];
-    const char *appdata = SDL_getenv("APPDATA");
-    if (appdata && *appdata) {
-        snprintf(dir, sizeof dir, "%s\\chexa-pc\\saves", appdata);
-        psp_savedata_set_root(dir);
-    }
-#endif
+    char dir[1100];
+    psp_savedata_set_root(portable_data_path("saves", dir, sizeof dir));
     SDL_Log("[pc] saves: %s", psp_savedata_root());
 }
 
@@ -348,16 +355,39 @@ int main(int argc, char **argv)
     psp_ge_reserve_vram_window();
     long frames = -1;
     int scale = 2;
+    int raster_threads = 0;
     int call_all = 0;
     int startup = 0;
     int tone = 0;
     const char *disc = getenv("CHEXA_DISC");
+    const char *default_disc = NULL;
+    const char *settings_page = NULL;
     const char *ms = NULL;
     const char *test_save = NULL;
     int saves_given = 0, elf_given = 0;
+    /* The portable install: data/ beside the exe. On its first start, a copy of the
+     * old %APPDATA%\chexa-pc (Windows). Then the port's settings.ini (the F1 menu's):
+     * the command line below wins over it. */
+    portable_migrate_old_data();
+    settings_load();
+    scale = g_settings.window_scale;
+    raster_threads = g_settings.raster_threads;
+    savedata_unlock_all = g_settings.unlock_all;
+    shop_unlock_enabled = g_settings.unlock_shop;
+    g_battle_hints = g_settings.battle_hints;
+    if (g_settings.audio_driver[0])
+        psp_audio_set_driver(g_settings.audio_driver); /* --audio-driver below wins */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--disc") && i + 1 < argc)
             disc = argv[++i];
+        else if (!strcmp(argv[i], "--default-disc") && i + 1 < argc)
+            default_disc = argv[++i];
+        else if (!strcmp(argv[i], "--settings-menu") && i + 1 < argc)
+            settings_page = argv[++i];
+        else if (!strcmp(argv[i], "--window-shot") && i + 2 < argc) {
+            psp_platform_window_shot_at((uint32_t)strtoul(argv[i + 1], NULL, 0), argv[i + 2]);
+            i += 2;
+        }
         else if (!strcmp(argv[i], "--ms") && i + 1 < argc)
             ms = argv[++i];
         else if (!strcmp(argv[i], "--saves") && i + 1 < argc) {
@@ -370,6 +400,10 @@ int main(int argc, char **argv)
             psp_audio_set_mute(true);
         else if (!strcmp(argv[i], "--unlock-all"))
             savedata_unlock_all = true;
+        else if (!strcmp(argv[i], "--unlock-shop"))
+            shop_unlock_enabled = true;
+        else if (!strcmp(argv[i], "--shop-locked"))
+            SDL_Log("[pc] --shop-locked: the Shop is locked by default now (--unlock-shop unlocks it)");
         else if (!strcmp(argv[i], "--perf"))
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--battle-hints"))
@@ -437,6 +471,12 @@ int main(int argc, char **argv)
             g_game_elf_path = argv[++i];
             elf_given = 1;
         }
+        else if (!strcmp(argv[i], "--gpu-both"))
+            psp_gpu_set_keep_software(true);
+        else if (!strcmp(argv[i], "--software"))
+            psp_platform_force_software(true);
+        else if (!strcmp(argv[i], "--raster-threads") && i + 1 < argc)
+            raster_threads = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--scale") && i + 1 < argc)
             scale = (int)strtol(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "--controls"))
@@ -460,9 +500,9 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--stick N F X Y] "
-                    "[--elf FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
+                    "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
             return 2;
         }
@@ -470,6 +510,25 @@ int main(int argc, char **argv)
 
     SDL_Log("[pc] chexa-pc, %d-bit build, %d PSP imports stubbed", (int)(sizeof(void *) * 8),
             psp_import_count);
+    /* Folders: the command line (or CHEXA_DISC), else settings.ini (its paths are from
+     * the exe's folder, portable.h), else disc/ beside the exe, else run.bat's
+     * --default-disc and the port's defaults. */
+    static char disc_path[1100], saves_path[1100], elf_path[1100];
+    if (!disc && g_settings.disc[0])
+        disc = portable_resolve(g_settings.disc, disc_path, sizeof disc_path);
+    if (!disc)
+        disc = portable_disc_dir(); /* disc/ beside the exe, if it holds PSP_GAME */
+    if (!disc)
+        disc = default_disc;
+    if (!saves_given && g_settings.saves[0]) {
+        psp_savedata_set_root(portable_resolve(g_settings.saves, saves_path, sizeof saves_path));
+        saves_given = 1;
+        SDL_Log("[pc] saves: %s (settings.ini)", psp_savedata_root());
+    }
+    if (!elf_given && g_settings.elf[0]) {
+        g_game_elf_path = portable_resolve(g_settings.elf, elf_path, sizeof elf_path);
+        elf_given = 1;
+    }
     if (!saves_given)
         default_saves_dir();
     if (!elf_given)
@@ -509,6 +568,11 @@ int main(int argc, char **argv)
     if (!psp_platform_init("Carnage Heart EXA (PC port)", scale))
         return 1;
     psp_audio_open(); /* logs the audio driver and device */
+    psp_ge_set_raster_threads(raster_threads);
+    psp_platform_overlay_start(disc, psp_savedata_root(), g_game_elf_path, psp_ge_raster_threads());
+    if (settings_page && !overlay_open_page(settings_page))
+        SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, controls, folders, features), "
+                "or the port was built without the overlay", settings_page);
     if (tone)
         return play_tone();
 

@@ -1,0 +1,84 @@
+# Non-native features (the port's additions)
+
+This folder has one page for each thing the PC port adds that the PSP game doesn't
+have. Each page says what the feature does, which buttons or keys use it, and its
+limits. **Project rule:** a new non-native feature gets its page here in the same pull
+request that adds it, and the page is updated whenever the feature changes.
+
+The default keys below are the port's defaults; if you changed them in `controls.ini`,
+use yours.
+
+## The features
+
+| Feature | How to use it | Page |
+|---|---|---|
+| Chip grid zoom (100 / 75 / 50 / 33 % / Fit) | **SELECT** in Software Setup's grid: Right Shift, or the pad's Back / View (8BitDo: Select) | [chip-grid-zoom.md](chip-grid-zoom.md) |
+| Button hints for a manual OKE in battle | Start the game with `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
+| Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
+| PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
+| The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
+| GPU renderer (the default: the graphics card draws the game, with internal resolution, anti-aliasing and anisotropic filtering) | Settings menu (**F1**) > Graphics > Drawing; `settings.ini` `backend = gpu`; `--software` for one CPU run | [gpu-renderer.md](gpu-renderer.md) |
+| Internal resolution (2x-4x) and anti-aliasing (supersampling), off by default | Settings menu (**F1**) > Graphics > Resolution; `settings.ini` `resolution`, `antialiasing` | [internal-resolution.md](internal-resolution.md) |
+| Settings menu over the game (graphics and textures, audio, rebinding the controls, folders, the port's features; pauses the game), `settings.ini` | **F1**, or **START + SELECT** together on the gamepad; **F11** fullscreen | [settings-overlay.md](settings-overlay.md) |
+| Portable install: settings, controls and saves in `data\` next to `chexa-pc.exe` (USB drive), optional `disc\` folder | Nothing to press; copy the whole folder | [portable-install.md](portable-install.md) |
+| Resizable window, `--scale` | Drag the window's edges; `--scale N` | [window-and-scaling.md](window-and-scaling.md) |
+| Unlock every chip and part | Start the game with `--unlock-all` | [unlock-all.md](unlock-all.md) |
+| Unlock all Shop items in Battle Mode (bodies 14 and 33, nine maps, Customize Music, Snapshot) | **Off by default.** F1 > Port features > **Unlock all Shop items**, or `--unlock-shop` | [shop-unlocked.md](shop-unlocked.md) |
+| Blank OKE card pictures filled in (cards made before the port took pictures) | Shows by itself when OKE Configuration or Team Formation opens | [card-picture-repair.md](card-picture-repair.md) |
+| Backlight left out of the System Menu (a PC has no PSP backlight) | Nothing to press: the item doesn't show | [no-backlight-item.md](no-backlight-item.md) |
+| Replay movies (.avi) go to a `VIDEO` folder in the data folder when no memory stick folder is mounted | Nothing to press; `--ms DIR` uses `DIR\VIDEO` as the PSP does | [movie-folder.md](movie-folder.md) |
+| Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
+| Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
+
+## Checked and found to be the game's own (no page here)
+
+These were checked while writing this folder. They are **native**: the port copies
+them from the game's code, so they don't count as additions. Where they are documented
+is in brackets.
+
+- **Battle camera modes** (Active, Tracking, Manual) from the battle menu's Camera
+  Mode, and their buttons (`docs/battle.md`, "Battle camera modes").
+- **The battle menu on SELECT, pause on START and Battle Speed** (`docs/battle.md`,
+  "Battle menu, pause and speed").
+- **L / R to change the watched OKE in battle**, and the left stick doing it in the
+  Manual camera (`docs/controls.md`).
+- **The System Menu, Change Player Name and the name asked for on a new Battle Mode
+  game** (`docs/screens.md`, "System Menu"). Only the keyboard they open is the port's:
+  see [on-screen-keyboard.md](on-screen-keyboard.md).
+- **The spinning part window** on OKE Configuration's parts lists (`docs/screens.md`).
+- **Turning the OKE on OKE Configuration with the analog stick** (I / J / K / L on the
+  keyboard) (`docs/screens.md`).
+- **The chip grid's mini-map** and full-size grid (`docs/screens.md`).
+- **The battle HUD**: radar, chip window and so on (`docs/battle.md`, "Battle HUD").
+
+## Asked about but not found
+
+- **Zooming out the OKE Configuration view** (the 3D OKE beside the menus): the port
+  adds no such zoom; nothing in the code on `main` (2026-12-04) does it. The only zoom
+  the port adds is the chip grid zoom in Software Setup (OKE Configuration → Software),
+  which may be the one meant.
+- The **game itself** does have a zoom for the OKE: a separate full-screen view mode of
+  OKE Configuration (CDesignMngr mode 8) where L / R zoom in and out, the stick turns
+  the OKE and the d-pad moves it. It is most likely the top menu's **Snapshot**. That
+  is **not ported yet**, and when it is, it will be the game's feature, not a mod
+  (`docs/screens.md`, "The OKE beside the menus"; that it is Snapshot is a guess).
+
+## Small differences from the game (not features)
+
+These are places where the port behaves a little differently from the game, by
+choice or because something isn't copied yet. They have no button and no page, but
+are listed so they aren't mistaken for the game's behaviour:
+
+- In a local battle the game lets only one OKE be driven by the pad. If more than one
+  OKE's program has pad chips, the port gives the pad to all of them and logs it
+  (`docs/controls.md`).
+- Deleting an OKE card in Select OKE Card also takes it off the teams it was on
+  (`docs/screens.md`).
+- Battle Speed **Fast** runs 30 battle steps per drawn frame. On the PSP its speed
+  depended on the PSP's processor (`docs/battle.md`).
+- In the chip grid the game glides the cursor while the grid jumps; the port moves the
+  cursor at once and eases the grid (`docs/screens.md`).
+
+Stand-ins for things not yet copied from the game (screens drawn in the port's own
+layout, chips that do nothing yet) are tracked in `docs/coverage.md`, `STATUS.md` and
+`README.md`, not here.

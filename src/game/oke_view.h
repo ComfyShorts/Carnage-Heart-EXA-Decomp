@@ -15,9 +15,11 @@
  *
  * The game also has close-up presets per body (0x08c7d770, 4 x 5 floats a body:
  * look-at x, y, distance, two angles; the fourth is the whole body at 23.6) that its
- * part screens ease to; those aren't used here. */
+ * part screens ease to; the emblem editor uses the first three (oke_view_close_up). */
 #ifndef GAME_OKE_VIEW_H
 #define GAME_OKE_VIEW_H
+
+#include <stdbool.h>
 
 #include "okedb.h"
 
@@ -48,5 +50,54 @@ void oke_view_reset_turn(void);
  * body and paint stay the same). */
 void oke_view_draw(const OkeDataBase *card);
 void oke_view_release(void);
+/* The viewer's model of card's OKE (DAT_08c7a860's), loaded as oke_view_draw does; NULL
+ * when there is none. Software Setup's direction view draws it (soft_angle.c). */
+struct OkeModel *oke_view_model(const OkeDataBase *card);
+
+/* The close-up presets (0x08c7d770, FUN_088fde78 with +0x18ac8 set): preset 0-3 of the
+ * card's body; the emblem editor uses 0-2 for its three places (+0x88). `snap` jumps
+ * there (mode 0), otherwise the view eases there over 1/6 s (mode 1). */
+void oke_view_close_up(const OkeDataBase *card, int preset, bool snap);
+/* Draws the card's OKE from the close-up in the view (x, y, w, h), clipped to it. */
+void oke_view_draw_close_up(const OkeDataBase *card, int x, int y, int w, int h);
+/* The card snapshot's view (FUN_08a77758): close-up preset 3 with the card's own turn,
+ * drawn into the box only. False when the card has nothing to draw. */
+bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h);
+/* Frees the snapshot's model, once the frame that drew it has run. */
+void oke_view_snapshot_release(void);
+
+/* ---- Snapshot (CDesignMngr mode 8, FUN_088be640 / FUN_088bf2f8) ----
+ *
+ * The card's own framing of its picture, COkeDataBase +0x1EA0 (getters FUN_08a772b4 ..
+ * FUN_08a77314): the turn added to the snapshot camera's angles (+0x18bf4 up and down,
+ * +0x18bf8 round), the zoom added to its distance (+0x18c08), the camera's move
+ * (+0x18bfc / +0x18c00 / +0x18c04, added to the eye and the look-at) and the
+ * background grey (0-7, FUN_08a7740c; 1 on a new card, FUN_08a77378). */
+typedef struct OkeSnapCam {
+    float pitch, yaw, zoom;
+    float move[3];
+    int back;
+} OkeSnapCam;
+
+void oke_snapcam_from_card(const OkeDataBase *card, OkeSnapCam *c);
+void oke_snapcam_to_card(const OkeSnapCam *c, OkeDataBase *card);
+/* Square (FUN_088fb0dc and +0x7010 = 1): everything 0, the background 1. */
+void oke_snapcam_reset(OkeSnapCam *c);
+/* Triangle (FUN_08a773f4): the next grey, 7 wraps to 0. */
+void oke_snapcam_next_back(OkeSnapCam *c);
+/* The background grey's colour (0x08c8aa00, FUN_08a7740c; 0xFF3F3F3F out of range). */
+uint32_t oke_snapcam_back_color(int back);
+/* One frame of Snapshot's controls: the stick (0x80 centred) turns at the snapshot
+ * camera's speed, 0.0003 rad a frame (FUN_088fde78 mode 3 sets +0x1ab60); `held` is
+ * the held buttons: the d-pad moves 0.1 along the view's right / up (FUN_088bd2a4),
+ * L / R zoom 0.2 in / out; zoom kept in -5 .. 50, each move axis in -5 .. 5. */
+void oke_snapcam_input(OkeSnapCam *c, int lx, int ly, uint32_t held);
+/* The world-space step of a camera-space (dx, dy) move for the given turn. */
+void oke_snapcam_move_axes(const OkeSnapCam *c, float dx, float dy, float out[3]);
+/* The snapshot camera for body type `body` whose bone (SNAP_TABLE's) stands at
+ * `bone_at`, framed by `c`. */
+void oke_snapcam_frame(int body, const float bone_at[3], const OkeSnapCam *c, OkeViewFrame *out);
+/* Snapshot's screen: the card's OKE from the snapshot camera, over the whole view. */
+void oke_view_draw_snapshot_live(const OkeDataBase *card, const OkeSnapCam *c);
 
 #endif

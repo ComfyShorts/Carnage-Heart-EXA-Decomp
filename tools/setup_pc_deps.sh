@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fetch and build what the 32-bit PC port needs, without root, into .deps/ (git-ignored).
 #
-#  1. Ubuntu's multilib dev packages (32-bit crt files, libgcc, stubs-32.h) and X11
+#  1. Ubuntu's multilib dev packages (32-bit crt files, libgcc, libstdc++ for the
+#     settings overlay, stubs-32.h) and X11
 #     headers, fetched with `apt-get download` and unpacked into .deps/sysroot.
 #  2. 32-bit X11 runtime libraries from Ubuntu's i386 archive. apt uses a private
 #     package list under .deps/apt-i386, so i386 doesn't need to be enabled system-wide.
@@ -44,7 +45,7 @@ SDL_VER=3.4.2
 SDL_SHA256=ef39a2e3f9a8a78296c40da701967dd1b0d0d6e267e483863ce70f8a03b4050c
 
 GCC_MAJOR=$(gcc -dumpversion | cut -d. -f1)
-DEV_PKGS=(libc6-dev-i386 "lib32gcc-${GCC_MAJOR}-dev" libx11-dev x11proto-dev libxext-dev
+DEV_PKGS=(libc6-dev-i386 "lib32gcc-${GCC_MAJOR}-dev" "lib32stdc++-${GCC_MAJOR}-dev" libx11-dev x11proto-dev libxext-dev
           libxrandr-dev libxrender-dev libxi-dev libxfixes-dev libxcursor-dev)
 I386_PKGS=(libx11-6 libxcb1 libxau6 libxdmcp6 libbsd0 libmd0 libxext6 libxrandr2
            libxrender1 libxi6 libxfixes3 libxcursor1)
@@ -126,7 +127,7 @@ build_sdl() {
     -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
     -DSDL_X11=ON -DSDL_X11_SHARED=ON -DX11_INCLUDEDIR="$SYSROOT/usr/include" \
     -DSDL_X11_XSCRNSAVER=OFF -DSDL_X11_XTEST=OFF -DSDL_X11_XSHAPE=OFF -DSDL_X11_XSYNC=OFF -DSDL_X11_XDBE=OFF \
-    -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_VULKAN=OFF -DSDL_RENDER_VULKAN=OFF \
+    -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_VULKAN=ON -DSDL_RENDER_VULKAN=ON -DSDL_GPU=ON \
     "${SDL_AUDIO_OPTS[@]}" -DSDL_PIPEWIRE=OFF -DSDL_ALSA=OFF -DSDL_JACK=OFF -DSDL_SNDIO=OFF \
     -DSDL_LIBURING=OFF -DSDL_DBUS=OFF -DSDL_IBUS=OFF -DSDL_HIDAPI_LIBUSB=OFF >/dev/null
   ninja -C "$DEPS/build/sdl3-m32" install >/dev/null

@@ -145,6 +145,24 @@ void ui_frame(Picture *p, int x, int y, int w, int h, int b, float alpha)
                                 c, 0, 0, 0, 0);
 }
 
+/* CWnd's frame with its own borders (FUN_08ae2b28 / FUN_08ae4e78): left, top,
+ * right and bottom kept from the picture's edges, the middle stretched. */
+void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b)
+{
+    if (!p)
+        return;
+    int pw = picture_width(p), ph = picture_height(p);
+    int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
+    int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
+    int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
+    int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (ws[i] > 0 && hs[j] > 0)
+                picture_draw_ex(p, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
+                                0xFFFFFFFF, 0, 0, 0, 0);
+}
+
 typedef struct ColorVertex {
     uint32_t color;
     int16_t x, y, z, pad;
@@ -159,6 +177,22 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr)
     v[1] = (ColorVertex){abgr, (int16_t)(x + w), (int16_t)(y + h), 0, 0};
     sceGuDisable(GU_TEXTURE_2D);
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, v);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
+void ui_line_box(int x, int y, int w, int h, uint32_t abgr)
+{
+    ColorVertex *v = sceGuGetMemory(8 * (int)sizeof *v);
+    if (!v)
+        return;
+    const int16_t px[8] = {(int16_t)x, (int16_t)x, (int16_t)x, (int16_t)(x + w + 1),
+                           (int16_t)(x + w), (int16_t)(x + w), (int16_t)(x + w), (int16_t)x};
+    const int16_t py[8] = {(int16_t)y, (int16_t)(y + h), (int16_t)(y + h), (int16_t)(y + h),
+                           (int16_t)(y + h + 1), (int16_t)y, (int16_t)y, (int16_t)y};
+    for (int i = 0; i < 8; i++)
+        v[i] = (ColorVertex){abgr, px[i], py[i], 0, 0};
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 8, NULL, v);
     sceGuEnable(GU_TEXTURE_2D);
 }
 
@@ -182,6 +216,15 @@ int ui_text_width(const char *s, const TextStyle *st)
     return w;
 }
 
+uint32_t ui_game_color(int index, int alpha)
+{
+    uint32_t a = 0x004440D0u + 3u * (uint32_t)index;
+    uint8_t b[3];
+    for (int i = 0; i < 3; i++)
+        b[i] = (uint8_t)(gamedata_word((a + (uint32_t)i) & ~3u, 0) >> (8 * ((a + (uint32_t)i) & 3)));
+    return (uint32_t)(alpha & 0xFF) << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
+}
+
 float ui_pulse(float t)
 {
     float s = sinf(t * 2.0f * (float)M_PI / 1.2f - (float)M_PI / 2.0f);
@@ -200,6 +243,12 @@ void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle styl
     m->style = style;
     m->selected_color = 0xFFFFFFFF;
     m->fade.from = 1.0f; /* drawn fully until opened */
+}
+
+void ui_menu_init_root(UiMenu *m, int x, int y)
+{
+    ui_menu_init(m, x, y, 0x1B, 0x20, text_style(0, 7, 14, 14, 0, 0, 0xFFFFFFFF, 0));
+    m->root = true;
 }
 
 UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int button, int cursor)
@@ -270,11 +319,60 @@ int ui_menu_id(const UiMenu *m)
  * instead, growing over 0.1 s to 1/10 wider and 2 pixels taller about its centre. */
 #define UI_SELECT_TIME 0.1f
 
+/* A CTopMenuWndRoot button (FUN_08898b84; draw FUN_08899078 with FUN_088999e4 and
+ * FUN_08899e0c), drawn in list order (FUN_08ad99b8):
+ *   unselected: the button picture at (x, y), tinted 0xAFAFAF when disabled, the text
+ *     at (+0x20, +4);
+ *   selected: g eases 0 -> 2 over 0.1 s; the button's top-left 0x9C x 0x19 is drawn
+ *     stretched to (0x9C + g * 156 / 25 * 2) x (0x19 + 2 g) at (x - 2, y - g), the cursor
+ *     picture the same way with the cursor's pulse as alpha, then the text 2 px larger
+ *     at (+0x22, +3) with that alpha. */
+static void root_button(const UiMenu *m, const UiMenuItem *it, int x, int y, bool selected, float alpha)
+{
+    Picture *button = ui_part(it->button), *sel = ui_part(it->cursor);
+    TextStyle st = m->style;
+    if (!selected) {
+        if (button)
+            picture_draw(button, x, y, 0, BLEND_ALPHA,
+                         it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xAFAFAF : alpha_white(alpha), 0, 0);
+        if (it->disabled)
+            st.color = 0xFF808080;
+        ui_text(it->text, &st, x + 0x20, y + 4, alpha);
+        return;
+    }
+    float t = m->pulse_t, g = 2.0f;
+    if (t < UI_SELECT_TIME)
+        g = 2.0f * (1.0f + expf(-4.0f) - expf(-4.0f * t / UI_SELECT_TIME));
+    int w = (int)(g * 156.0f / 25.0f * 2.0f) + 0x9C, h = (int)(g * 2.0f) + 0x19;
+    float pulse = ui_pulse(t);
+    if (button)
+        picture_draw_ex(button, x - 2, y - (int)g, 0, w, h, 0, 0, 0x9C, 0x19, BLEND_ALPHA, alpha_white(alpha), 0, 0, 0,
+                        0);
+    if (sel)
+        picture_draw_ex(sel, x - 2, y - (int)g, 0, w, h, 0, 0, 0x9C, 0x19, BLEND_ALPHA, alpha_white(alpha * pulse), 0,
+                        0, 0, 0);
+    st.full_adv += 2;
+    st.height += 2;
+    st.color = m->selected_color;
+    ui_text(it->text, &st, x + 0x22, y + 3, alpha * pulse);
+}
+
 void ui_menu_draw(const UiMenu *m)
 {
     float alpha = tween_value(&m->fade);
     if (alpha <= 0.0f)
         return;
+    if (m->root) {
+        int x0 = m->x + (int)tween_value(&m->slide);
+        sceGuDisable(GU_DITHER);
+        for (int i = 0; i < m->count; i++) {
+            root_button(m, &m->item[i], x0, m->y + i * m->pitch, i == m->cursor && m->active, alpha);
+            if (m->item[i].is_new)
+                ui_pic(ui_part(PART_BF_NEW00), x0 + 160 - 28, m->y + i * m->pitch - 4, alpha, false);
+        }
+        sceGuEnable(GU_DITHER);
+        return;
+    }
     int x0 = m->x + (int)tween_value(&m->slide);
     float grow = SDL_min(m->pulse_t / UI_SELECT_TIME, 1.0f);
     sceGuDisable(GU_DITHER);
@@ -297,11 +395,11 @@ void ui_menu_draw(const UiMenu *m)
                 picture_draw(button, x0, y, 0, BLEND_ALPHA,
                              it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xCFCFCF : alpha_white(alpha), 0, 0);
             }
+            /* FUN_08897248: a button that isn't selected (+0x3C clear) draws its text
+             * in the game's colour 9 (7F7F7F), disabled or not; the selected one in
+             * the style's colour */
             TextStyle st = m->style;
-            if (selected)
-                st.color = m->selected_color;
-            if (it->disabled)
-                st.color = 0xFF808080;
+            st.color = selected ? m->selected_color : ui_game_color(9, 0xFF);
             int th = st.height;
             ui_text(it->text, &st, x0 + m->text_x, y + (bh - th) / 2, alpha);
             if (it->value && m->value_x) {
@@ -322,16 +420,29 @@ void ui_menu_draw(const UiMenu *m)
  * (FUN_088ffec0) puts the text at the window's offset (8, 5) less 2. The panel's
  * place at the bottom of the screen is the port's. */
 
-#define HELP_Y 226
-
 void ui_help_draw(const char *text)
 {
+    ui_help_draw_kind(text, UI_HELP_NORMAL);
+}
+
+/* FUN_088ffe94: the help text's colour from the two words at 0x08bf1028 (0xff3f3f3f
+ * grey, 0xff5f5fff red). */
+#define HELP_COLORS 0x003ED028u
+
+void ui_help_draw_kind(const char *text, int kind)
+{
     psp_help_text(text); /* the PC port lists the keys for the buttons it names */
-    ui_frame(ui_part(PART_SD_WIND0), 0, HELP_Y, 480, 272 - HELP_Y, 8, 0.9f);
+    ui_frame(ui_part(PART_SD_WIND0), 0, UI_HELP_Y, 480, 272 - UI_HELP_Y, 8, 0.9f);
     if (!text)
         return;
-    TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0); /* FUN_08b15d98(.., 4, 0xff3f3f3f) */
-    ui_text(text, &st, 8 - 2, HELP_Y + 5, 1.0f);
+    uint32_t color = gamedata_word(HELP_COLORS + 4u * (uint32_t)(kind == UI_HELP_ERROR), 0);
+    if (!color)
+        color = kind == UI_HELP_ERROR ? 0xFF5F5FFFu : 0xFF3F3F3Fu;
+    TextStyle st = text_style_native(0, 0, 4, color, 0); /* FUN_08b15d98(.., 0, 0, 4, 0xff3f3f3f, 0) */
+    /* FUN_088ffcac sets the text box: x 8, y 5, 0x1E0 - 2*8 wide, two lines; the draw
+     * (FUN_088ffec0) clips the text into it, so a long help wraps onto the second line. */
+    int lines_h = 2 * (st.height + st.space_y);
+    text_draw_clip(text, &st, 8 - 2, UI_HELP_Y + 5, 0, 0x1E0 - 2 * 8, lines_h);
 }
 
 /* ---- Yes/No question ---- */
@@ -353,7 +464,7 @@ int ui_ask_update(UiAsk *a, float dt)
         return -1;
     tween_step(&a->fade, dt);
     a->pulse_t += dt;
-    if (pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+    if (a->no && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
         a->cursor ^= 1;
         a->pulse_t = 0.0f;
         sound_se(SE_CURSOR, 1.0f);
@@ -378,16 +489,25 @@ void ui_ask_draw(const UiAsk *a)
         return;
     float alpha = tween_value(&a->fade);
     TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFFFFFFF, 0);
-    int w = 240, h = 84, x = (480 - w) / 2, y = 80;
+    /* a longer question (several lines) grows the box; one line keeps 240 x 84 */
+    int lines = 1;
+    for (const char *q = a->question; q && *q; q++)
+        lines += *q == '\n';
+    int tw = ui_text_width(a->question, &st);
+    int w = tw + 32 > 240 ? tw + 32 : 240, h = 84 + (lines - 1) * 14;
+    if (w > 470)
+        w = 470;
+    int x = (480 - w) / 2, y = (272 - h) / 2 - 14 < 80 ? (272 - h) / 2 - 14 : 80;
+    if (y < 4)
+        y = 4;
     ui_fill(0, 0, 480, 272, (uint32_t)(alpha * 0x60) << 24);
     ui_frame(ui_part(PART_SD_WIND0), x, y, w, h, 8, alpha);
-    int tw = ui_text_width(a->question, &st);
     ui_text(a->question, &st, x + (w - tw) / 2, y + 14, alpha);
     Picture *button = ui_part(PART_BF_MENB4), *cursor = ui_part(PART_BF_MENL4);
     int bw = button ? picture_width(button) : 96;
     const char *label[2] = {a->yes, a->no};
-    for (int i = 0; i < 2; i++) {
-        int bx = x + w / 2 - bw / 2 - 52 + i * 104, by = y + 46;
+    for (int i = 0; i < (a->no ? 2 : 1); i++) {
+        int bx = a->no ? x + w / 2 - bw / 2 - 52 + i * 104 : x + w / 2 - bw / 2, by = y + h - 38;
         bool sel = i == a->cursor;
         Picture *p = sel && cursor ? cursor : button;
         if (p)
@@ -398,4 +518,227 @@ void ui_ask_draw(const UiAsk *a)
         int lw = ui_text_width(label[i], &bs);
         ui_text(label[i], &bs, bx + bw / 2 - lw / 2, by + 5, alpha);
     }
+}
+
+/* CStripeWnd (Initialize FUN_08ab2d60, rows FUN_08ab317c, draw FUN_08ab31cc): five
+ * pictures top, center 1, center 2, center, bottom (parts 0xCA-0xCE, 0xCF-0xD3 or
+ * 0xD4-0xD8). Rows: top 9, stripe 2 + 2, bottom margin 0xC; the stripe count is
+ * ceil((h - 9 - 0xC - 2) / 4). Drawn: the top picture at y, the center picture at
+ * y + 9 + 4 i for each stripe, center 1 at y + 9 + 4 n, the bottom picture 2 below that;
+ * every picture at its own full height, cut in three across (16 px, the middle
+ * stretched to w - 32, 16 px). Center 2 isn't drawn. */
+static void stripe_row(Picture *p, int x, int y, int w)
+{
+    int pw = picture_width(p), ph = picture_height(p);
+    picture_draw_ex(p, x, y, 0, 0x10, ph, 0, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + 0x10, y, 0, w - 0x20, ph, 0x10, 0, pw - 0x20, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x + w - 0x10, y, 0, 0x10, ph, pw - 0x10, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+}
+
+void ui_five_piece(int first, int x, int y, int w, int h)
+{
+    Picture *top = ui_part(first), *c1 = ui_part(first + 1), *center = ui_part(first + 3), *bot = ui_part(first + 4);
+    if (!top || !c1 || !center || !bot) {
+        ui_fill(x, y, w, h, 0xC0F0F0F0);
+        return;
+    }
+    int rest = h - 9 - 0xC - 2, n = rest / 4 + (rest % 4 > 0);
+    stripe_row(top, x, y, w);
+    for (int i = 0; i < n; i++)
+        stripe_row(center, x, y + 9 + 4 * i, w);
+    stripe_row(c1, x, y + 9 + 4 * n, w);
+    stripe_row(bot, x, y + 9 + 4 * n + 2, w);
+}
+
+/* CCtrlScrollBarList / ...Anim (FUN_088b2f00, the thumb FUN_088b2b7c): part 0x42's
+ * top half and bottom half make the frame (as wide as the picture), a well in colour 8
+ * at (+4, +4) (w - 0xB) x (h - 0xB), and a white thumb (w - 0xD) wide at x + 5:
+ * (h - 0xD) x shown / count high (at least 1), at y + 5 + (h - 0xD) x top / count, or
+ * at the bottom (h - its height - 8) once the end shows. Counts in rows or pixels. */
+int ui_scroll_bar_width(void)
+{
+    Picture *p = ui_part(0x42);
+    return p ? picture_width(p) : 0x10;
+}
+
+void ui_scroll_bar(int x, int y, int h, int count, int shown, int top)
+{
+    Picture *p = ui_part(0x42);
+    int w = ui_scroll_bar_width();
+    if (p) {
+        int ph = picture_height(p), t = h / 2, b = h / 2 + (h & 1);
+        picture_draw_ex(p, x, y, 0, w, t, 0, 0, picture_width(p), t, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+        picture_draw_ex(p, x, y + t, 0, w, b, 0, ph - b, picture_width(p), b, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    }
+    ui_fill(x + 4, y + 4, w - 0xB, h - 0xB, ui_game_color(8, 0xFF));
+    int th = count > shown && count > 0 ? SDL_max(1, (h - 0xD) * shown / count) : h - 0xD;
+    int ty = count > 0 && top + shown < count ? y + 5 + (h - 0xD) * top / count : y + h - th - 8;
+    ui_fill(x + 5, ty, w - 0xD, th, ui_game_color(0, 0xFF));
+}
+
+
+/* ---- CPopupMenu ---- */
+
+#define POPUP_ROW 14 /* the style's 12 + (spacing 3 / 2) x 2 */
+#define POPUP_GAP 1  /* spacing 3 & 1 */
+
+int ui_popup_rows(const UiPopup *p)
+{
+    int n = p->count;
+    if (p->max_h > 0)
+        n = SDL_min(n, SDL_max(1, (p->max_h - 3) / (POPUP_ROW + POPUP_GAP))); /* 0xC6 holds 13, as PPSSPP shows */
+    return n;
+}
+
+void ui_popup_init(UiPopup *p, int x, int y, int w)
+{
+    memset(p, 0, sizeof *p);
+    p->x = x;
+    p->y = y;
+    p->w = w;
+}
+
+void ui_popup_add(UiPopup *p, const char *text, int help)
+{
+    if (p->count < UI_POPUP_MAX) {
+        p->item[p->count] = text;
+        p->help[p->count++] = help;
+    }
+}
+
+int ui_popup_update(UiPopup *p)
+{
+    int old = p->cursor;
+    if (pad_repeat(PSP_CTRL_UP)) {
+        if (p->cursor > 0)
+            p->cursor--;
+        else if (pad_trigger(PSP_CTRL_UP))
+            p->cursor = p->count - 1;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        if (p->cursor < p->count - 1)
+            p->cursor++;
+        else if (pad_trigger(PSP_CTRL_DOWN))
+            p->cursor = 0;
+    }
+    if (p->cursor != old)
+        sound_se(SE_CURSOR, 1.0f); /* FUN_08ae329c(9) */
+    int shown = ui_popup_rows(p);
+    if (p->cursor < p->top)
+        p->top = p->cursor;
+    if (p->cursor >= p->top + shown)
+        p->top = p->cursor - shown + 1;
+    if (pad_pressed(PSP_CTRL_CIRCLE))
+        return p->cursor;
+    if (pad_pressed(PSP_CTRL_CROSS))
+        return -2;
+    return -1;
+}
+
+void ui_popup_frame(int x, int y, int w, int h)
+{
+    Picture *frame = ui_part(0x9B);
+    if (frame) { /* left 12, top 4, right 6, bottom 6 kept, the middle stretched */
+        int pw = picture_width(frame), ph = picture_height(frame);
+        int l = 12, t = 4, r = 6, b = 6;
+        int xs[3] = {x, x + l, x + w - r}, ws[3] = {l, w - l - r, r};
+        int ys[3] = {y, y + t, y + h - b}, hs[3] = {t, h - t - b, b};
+        int us[3] = {0, l, pw - r}, uw[3] = {l, pw - l - r, r};
+        int vs[3] = {0, t, ph - b}, vh[3] = {t, ph - t - b, b};
+        for (int j = 0; j < 3; j++)
+            for (int i = 0; i < 3; i++)
+                if (ws[i] > 0 && hs[j] > 0)
+                    picture_draw_ex(frame, xs[i], ys[j], 0, ws[i], hs[j], us[i], vs[j], uw[i], vh[j], BLEND_ALPHA,
+                                    0xFFFFFFFF, 0, 0, 0, 0);
+    }
+}
+
+void ui_popup_draw(const UiPopup *p)
+{
+    int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
+    int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
+    ui_popup_frame(p->x, p->y, p->w, h);
+    /* The row under the cursor: the text white (see below), as the owner's PPSSPP
+     * shot shows it (the list cursor's own drawing isn't traced yet); the others in
+     * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
+    bool scrolls = shown < p->count;
+    for (int r = 0; r < shown; r++) {
+        int i = top + r, rx = p->x + 8, ry = p->y + 2 + r * (POPUP_ROW + POPUP_GAP);
+        bool on = i == p->cursor;
+        /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
+         * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
+         * PPSSPP shots (the list's own drawing isn't traced). */
+        if (p->mark[i] || on)
+            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? 0xFF78826F : 0xFF3F3F3F) : 0xFF98A88A);
+        TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
+        ui_text(p->item[i], &st, rx + 7, ry + 1, 1.0f);
+    }
+    if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
+        ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);
+}
+
+/* The carousel lists' 3D card stacks (CTeamCardList FUN_08aceeb4: camera FUN_08acef9c,
+ * strips FUN_08acf2dc / FUN_08acf72c, sizes FUN_08ad1948; the Match Card list's copy
+ * FUN_08940eb4 / FUN_08943358). The list's rows are flat 2D; the cards scrolled out
+ * of it are sprites on a cylinder round the x axis, 3 degrees apart, seen through a
+ * 45 degree perspective (aspect 480 / 272, near 1, far 1000) from (ex, ey + 0.5,
+ * ez + 0.5) looking down -z, the viewport centred at (x + view_x - 0x710, 136).
+ * World units are the card picture's width: a card spans x 0..1 and the picture's
+ * height / width in y. With h the row height and y the window's top (bottom - rows h):
+ *   above = ceil(y / h), below = (h - y - rows h + 0x10F) / h,
+ *   r = (rows + above + below - 1) / 2 * h / W, y0 = (y / h - above) * h / W;
+ * card k after the shown rows (k >= top + rows + below), angle a = 3 (k - top - rows
+ * - below + 1): top edge y0 - r cos a, depth -r sin a, drawn from the last card on;
+ * card k before them (k < top - above), a = 3 (top - above - k): top y0 + r cos a.
+ * Both sprites are parallel to the screen, so each lands as a plain rectangle. The
+ * scroll eases (+0x114 / +0x12C) and the slide-in (+0x174) are not ported. */
+/* One hidden card's rectangle at angle a_deg; false when it lands off screen. */
+static bool card_stack_one(const UiCardStack *s, float a_deg, bool after, float r, float y0, float d4, int cx,
+                           int rect[4])
+{
+    float a = a_deg * 3.1415927f / 180.0f;
+    float top = after ? y0 - r * SDL_cosf(a) : y0 + r * SDL_cosf(a);
+    float z = -r * SDL_sinf(a);
+    float d = s->eye_z + 0.5f - z;
+    if (d <= 0.01f)
+        return false;
+    float k = (1.0f / SDL_tanf(3.1415927f / 8.0f)) * 136.0f / d; /* 240 / aspect = 136 */
+    float ey = s->eye_y + 0.5f;
+    int l = (int)SDL_floorf(cx + k * (0.0f - s->eye_x) + 0.5f), rr = (int)SDL_floorf(cx + k * (1.0f - s->eye_x) + 0.5f);
+    int t = (int)SDL_floorf(136.0f - k * (top - ey) + 0.5f), b = (int)SDL_floorf(136.0f - k * (top - d4 - ey) + 0.5f);
+    if (rr <= l || b <= t || t >= 272 || b <= 0)
+        return false;
+    rect[0] = l, rect[1] = t, rect[2] = rr - l, rect[3] = b - t;
+    return true;
+}
+
+int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, int top, int rects[][4], int max)
+{
+    if (s->item_h <= 0 || pic_w <= 0)
+        return 0;
+    float w = (float)pic_w;
+    int h = s->item_h, y = s->bottom - s->rows * h, n = 0;
+    int above = (y + h - 1) / h, below = (h - y - s->rows * h + 0x10F) / h;
+    float d0 = (float)h / w, d4 = (float)pic_h / w;
+    float r = (float)(s->rows + above + below - 1) * 0.5f * d0;
+    float y0 = ((float)(y - above * h) / (float)h) * d0;
+    int cx = s->x + s->view_x - 0x710;
+    for (int k = 0; k < top - above && n < max; k++) /* FUN_08acf2dc */
+        if (card_stack_one(s, 3.0f * (float)(top - above - k), false, r, y0, d4, cx, rects[n]))
+            n++;
+    for (int k = count - 1; k >= top + s->rows + below && n < max; k--) /* FUN_08acf72c */
+        if (card_stack_one(s, 3.0f * (float)(k - top - s->rows - below + 1), true, r, y0, d4, cx, rects[n]))
+            n++;
+    return n;
+}
+
+void ui_card_stack_draw(const UiCardStack *s, int count, int top)
+{
+    Picture *pic = ui_part(s->part);
+    if (!pic)
+        return;
+    int rects[64][4];
+    int n = ui_card_stack_rects(s, picture_width(pic), picture_height(pic), count, top, rects, 64);
+    for (int i = 0; i < n; i++)
+        picture_draw_ex(pic, rects[i][0], rects[i][1], 0, rects[i][2], rects[i][3], 0, 0, picture_width(pic),
+                        picture_height(pic), BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
 }

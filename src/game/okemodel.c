@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -12,6 +13,7 @@
 #include "gmo.h"
 #include "gu.h"
 #include "heap.h"
+#include "oke_parts.h"
 
 #define MAX_POSES 512
 
@@ -42,7 +44,14 @@ struct OkeModel {
     /* COkeObject's paint colours: the colours last applied. */
     uint32_t paint_main, paint_accent;
     bool painted;
+    int polish; /* the polish last applied, or -1 */
     int oke_id;
+    /* COkeFile's weapon mounts: the WEAPON2 lines' bone per weapon slot (-1 none,
+     * file +0x7F0, FUN_0885a470 -> COkeObject +0x5A4), and the !EQUIPMENT WEAPON
+     * defaults (file +0x2C, FUN_0885aa80; 0x3C = none). */
+    int weapon_bone[OKE_WEAPON_MOUNTS];
+    int equipment[OKEMODEL_WEAPON_SLOTS];
+    int n_weapon2;
 };
 
 static const char *table_string(int oke_id, int field)
@@ -94,13 +103,14 @@ static void parse_description(OkeModel *m, char *text, int32_t size)
 {
     Lines l = {text, text + size};
     char *s;
-    int section = 0; /* 1 body, 2 pose */
+    int section = 0; /* 1 body, 2 pose, 3 equipment */
+    int n_equip = 0;
     OkePose *pose = NULL;
     int rot = 0;
     m->ground = 0.0f;
     while ((s = next_line(&l))) {
         if (s[0] == '!') {
-            section = !strcmp(s, "!BODY") ? 1 : !strcmp(s, "!POSE") ? 2 : 0;
+            section = !strcmp(s, "!BODY") ? 1 : !strcmp(s, "!POSE") ? 2 : !strcmp(s, "!EQUIPMENT") ? 3 : 0;
             pose = NULL;
             if (section == 2 && m->n_poses < MAX_POSES) {
                 pose = &m->poses[m->n_poses++];
@@ -115,6 +125,20 @@ static void parse_description(OkeModel *m, char *text, int32_t size)
             if (v && sscanf(v, "%d %d %f %f %f", &b->parent, &b->part, &b->pivot[0], &b->pivot[1],
                             &b->pivot[2]) == 5)
                 m->n_bones++;
+        } else if (section == 3 && !strcmp(s, "WEAPON")) {
+            /* FUN_0885aa80: up to five "WEAPON" / number pairs */
+            char *v = next_line(&l);
+            int w;
+            if (v && sscanf(v, "%d", &w) == 1 && n_equip < OKEMODEL_WEAPON_SLOTS)
+                m->equipment[n_equip] = w;
+            n_equip++;
+        } else if (section == 1 && !strcmp(s, "WEAPON2")) {
+            /* FUN_0885cea0: "%d %d %f %f %f %f %f %f", the first number the slot's bone */
+            char *v = next_line(&l);
+            int bone, part;
+            if (v && sscanf(v, "%d %d", &bone, &part) == 2 && m->n_weapon2 < OKE_WEAPON_MOUNTS)
+                m->weapon_bone[m->n_weapon2] = bone;
+            m->n_weapon2++;
         } else if (section == 1 && !strcmp(s, "EARTH")) {
             char *v = next_line(&l);
             int bone;
@@ -181,7 +205,12 @@ OkeModel *okemodel_load(int oke_id, int paint)
     int set = set_name ? fileset_open(set_name, &g_default_heap, 1, 0) : -1;
     OkeModel *m = SDL_calloc(1, sizeof *m);
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
+    m->polish = -1;
     m->oke_id = oke_id;
+    for (int i = 0; i < OKE_WEAPON_MOUNTS; i++)
+        m->weapon_bone[i] = -1;
+    for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
+        m->equipment[i] = OKE_WEAPONS; /* FUN_0885a858 */
     m->parts = gmo_load(gmo);
     if (paint_path)
         m->paint = gmo_load(paint_path);
@@ -205,9 +234,88 @@ OkeModel *okemodel_load(int oke_id, int paint)
         parse_description(m, text, size);
         heap_free(&g_default_heap, text);
     }
+    /* CBattleOkeSetupBody (FUN_0885b794): the file's default weapons go on the mounts
+     * whenever the body is set up; the design viewer then puts the card's on. */
+    okemodel_set_weapons(m, m->equipment);
     SDL_Log("[okemodel] id %d (%s): %d parts, %d bones, %d poses, paint %s", oke_id, okemodel_type_name(oke_id),
             m->n_intact, m->n_bones, m->n_poses, paint_path ? paint_path : "-");
     return m;
+}
+
+/* ---- weapons on the mounts (FUN_0885a8bc, COkeObject FUN_08a6af0c) ---- */
+
+/* COkeObject's weapon parts (FUN_08a6a1f4): the model's parts named in the table at
+ * 0x08c8a038, 5 mounts x 10 shapes ("part-WA01" .. "part-WE10"), each as its part
+ * number / 2, i.e. the intact part (parts come in intact / broken pairs). */
+#define WEAPON_PART_NAMES 0x00486038u /* 0x08c8a038 */
+/* FUN_088565f4 / FUN_08856634: per body (0xDC), weapon type (10) and slot (2) the
+ * mount row and shape column, signed bytes, -1 for none. */
+#define WEAPON_SHAPES 0x003CEFE0u /* 0x08bd2fe0 */
+
+static int8_t eboot_s8(uint32_t addr)
+{
+    uint32_t w = gamedata_word(addr & ~3u, 0);
+    return (int8_t)(w >> (8 * (addr & 3)));
+}
+
+int okemodel_weapon_part(const OkeModel *m, int row, int col)
+{
+    if (!m || row < 0 || row >= 5 || col < 0 || col >= 10)
+        return -1;
+    uint32_t p = gamedata_word(WEAPON_PART_NAMES + (uint32_t)(row * 10 + col) * 4, 0);
+    const char *name = p ? gamedata_string(p) : NULL;
+    if (!name)
+        return -1;
+    for (int k = 0; k < m->n_intact; k++)
+        if (!SDL_strcasecmp(gmo_part_name(m->parts, m->part_of[k]), name)) /* FUN_08b0993c ignores case */
+            return k;
+    return -1;
+}
+
+bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col)
+{
+    *row = *col = -1;
+    if (body < 0 || body > OKE_ID_MAX || slot < 0 || slot >= OKEMODEL_WEAPON_SLOTS || weapon < 0 ||
+        weapon >= OKE_WEAPONS)
+        return false;
+    int type = weapon_type(weapon); /* FUN_08855f54 */
+    if (type < 0 || type >= OKE_WEAPON_TYPES)
+        return false;
+    uint32_t a = WEAPON_SHAPES + (uint32_t)(body * 0xDC + type * 10 + slot * 2);
+    *row = eboot_s8(a);
+    *col = eboot_s8(a + 1);
+    return *col >= 0;
+}
+
+void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS])
+{
+    if (!m || !weapons)
+        return;
+    for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+        int row, col;
+        /* an empty slot (0x3C) changes nothing: the mount keeps the shape it had */
+        if (weapons[slot] == OKE_WEAPONS || !okemodel_weapon_shape(m->oke_id, slot, weapons[slot], &row, &col))
+            continue;
+        int bone = m->weapon_bone[slot], part = okemodel_weapon_part(m, row, col);
+        /* FUN_08a6af0c -> FUN_08a6ac8c: the mount bone now draws that part */
+        if (bone >= 0 && bone < m->n_bones && part >= 0)
+            m->bones[bone].part = part;
+    }
+}
+
+int okemodel_bone_part(const OkeModel *m, int bone)
+{
+    return m && bone >= 0 && bone < m->n_bones ? m->bones[bone].part : -1;
+}
+
+int okemodel_weapon_bone(const OkeModel *m, int slot)
+{
+    return m && slot >= 0 && slot < OKEMODEL_WEAPON_SLOTS ? m->weapon_bone[slot] : -1;
+}
+
+const char *okemodel_part_name(const OkeModel *m, int part)
+{
+    return m && part >= 0 && part < m->n_intact ? gmo_part_name(m->parts, m->part_of[part]) : "";
 }
 
 /* ---- paint colours (COkeObject::UpdatePaintColor, FUN_08a6c3f0) ---- */
@@ -291,6 +399,57 @@ void okemodel_set_paint_colors(OkeModel *m, uint32_t main_card, uint32_t accent_
     m->painted = true;
 }
 
+/* CBattleOkeSetupBody's polish tables (FUN_08859da8): the specular power (0x08bd6d10,
+ * 50 at every level) and colour (0x08bd6d24, black, 0x40, 0x80, 0xC0 grey and white)
+ * per level 0-4. */
+#define POLISH_POWER_TABLE 0x003D2D10u
+#define POLISH_COLOR_TABLE 0x003D2D24u
+
+/* Texture i has entries the mask marks (UpdatePaintColor's bit for it). */
+static bool texture_painted(const OkeModel *m, int i)
+{
+    uint32_t *d, *s, *k;
+    int n = paint_palette(m, i, &d, &s, &k);
+    for (int e = 0; e < n; e++)
+        if ((k[e] & 0xFFFFFF) == 0xFF || (k[e] & 0xFFFFFF) == 0xFF0000)
+            return true;
+    return false;
+}
+
+void okemodel_set_polish(OkeModel *m, int polish)
+{
+    if (!m || !m->parts || polish < 0 || polish > 4 || m->polish == polish)
+        return;
+    uint32_t color = gamedata_word(POLISH_COLOR_TABLE + 4u * (uint32_t)polish, 0xFF000000u);
+    uint32_t pw = gamedata_word(POLISH_POWER_TABLE + 4u * (uint32_t)polish, 0x42480000u);
+    float power;
+    memcpy(&power, &pw, sizeof power);
+    /* The end of UpdatePaintColor (FUN_08a6c3f0): every material drawn with a painted
+     * texture gets COkeObject's specular colour and power (+0x5c0 / +0x5c4,
+     * FUN_08b09204); the others keep the file's. */
+    int n = gmo_material_count(m->parts);
+    for (int i = 0; i < n; i++) {
+        int f = gmo_material_file(m->parts, i);
+        if (f >= 0 && f < paint_textures(m) && texture_painted(m, f))
+            gmo_set_material_specular(m->parts, i, color, power);
+    }
+    m->polish = polish;
+}
+
+int okemodel_polish_materials(const OkeModel *m, uint32_t *specular)
+{
+    int count = 0;
+    for (int i = 0; m && m->parts && i < gmo_material_count(m->parts); i++) {
+        int f = gmo_material_file(m->parts, i);
+        if (f >= 0 && f < paint_textures(m) && texture_painted(m, f)) {
+            if (specular && !count)
+                *specular = gmo_material_specular(m->parts, i);
+            count++;
+        }
+    }
+    return count;
+}
+
 int okemodel_paint_entries(const OkeModel *m, uint32_t *main_n, uint32_t *accent_n)
 {
     int n_main = 0, n_accent = 0, tex = 0;
@@ -330,8 +489,11 @@ uint32_t okemodel_paint_mask(const OkeModel *m, int texture, int entry)
  * bit i of hardware +0x254 is set. For the bodies in the table at 0x08c2b65e (key =
  * body id, then three lists of up to 14 material numbers ending at -1, FUN_08a6b33c
  * / FUN_08a6b464), slot i is list i; for any other body, slot i is the i-th material
- * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing. */
-#define EMBLEM_BODIES 0x0042F79Eu /* 0x08c2b65e */
+ * using the image. A hidden slot's colour is set to 0 (FUN_08b091e8), drawing nothing;
+ * a shown slot's to 0xFFFFFFFF. That matters: on some bodies (the type-5 biped's
+ * part-dh / part-master, for one) the file gives the emblem materials colour
+ * 0x00FFFFFF, alpha 0, so without it they never show. */
+#define EMBLEM_BODIES 0x0042765Eu /* 0x08c2b65e */
 #define EMBLEM_BODY_SIZE 0x56
 #define EMBLEM_BODY_COUNT 4
 
@@ -344,6 +506,14 @@ static int16_t eboot_s16(uint32_t addr)
 static bool uses_emblem(const OkeModel *m, int material, int image)
 {
     return image >= 0 && gmo_material_file(m->parts, material) == image;
+}
+
+/* FUN_08a6b33c hides (colour 0) and FUN_08a6b464 shows (colour 0xFFFFFFFF) a slot. */
+static void show_emblem(OkeModel *m, int material, bool shown)
+{
+    gmo_set_material_hidden(m->parts, material, !shown);
+    if (shown)
+        gmo_set_material_color(m->parts, material, 0xFFFFFFFFu);
 }
 
 void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *palette, uint32_t slots)
@@ -371,14 +541,14 @@ void okemodel_set_emblem(OkeModel *m, const uint8_t *pixels, const uint32_t *pal
                 int mat = eboot_s16(rec + 2 + (uint32_t)s * 0x1C + (uint32_t)j * 2);
                 if (mat == -1)
                     break;
-                gmo_set_material_hidden(m->parts, mat, !(slots >> s & 1));
+                show_emblem(m, mat, slots >> s & 1);
             }
         return;
     }
     int slot = 0;
     for (int mi = 0; mi < n; mi++)
         if (uses_emblem(m, mi, image)) {
-            gmo_set_material_hidden(m->parts, mi, !(slot < 3 && (slots >> slot & 1)));
+            show_emblem(m, mi, slot < 3 && (slots >> slot & 1));
             slot++;
         }
 }
@@ -397,6 +567,15 @@ int okemodel_emblem_materials(const OkeModel *m, int *hidden)
     return n;
 }
 
+int okemodel_emblem_clear(const OkeModel *m)
+{
+    int image = m && m->paint ? gmo_find_picture(m->paint, "EMBLEM01") : -1, n = 0;
+    for (int mi = 0; m && mi < gmo_material_count(m->parts); mi++)
+        if (uses_emblem(m, mi, image) && !gmo_material_hidden(m->parts, mi) && !(gmo_material_color(m->parts, mi) >> 24))
+            n++;
+    return n;
+}
+
 void okemodel_free(OkeModel *m)
 {
     if (!m)
@@ -412,25 +591,62 @@ int okemodel_pose_count(const OkeModel *m)
     return m ? m->n_poses : 0;
 }
 
-static void draw_bone(const OkeModel *m, const OkePose *p, int bone, int depth, uint32_t hidden)
+/* A bone's own turn: the pose's angles, or a motion's quaternion. */
+typedef struct BoneTurns {
+    const OkePose *pose;
+    const float (*q)[4];
+    int n;
+} BoneTurns;
+
+static void bone_local(const OkeModel *m, const BoneTurns *t, int bone)
+{
+    const OkeBone *b = &m->bones[bone];
+    ScePspFVector3 v = {b->pivot[0], b->pivot[1], b->pivot[2]};
+    sceGumTranslate(&v);
+    if (t->pose) {
+        sceGumRotateY(t->pose->rot[bone][1]);
+        sceGumRotateX(t->pose->rot[bone][0]);
+        sceGumRotateZ(t->pose->rot[bone][2]);
+    } else if (t->q && bone < t->n) {
+        float x = t->q[bone][0], y = t->q[bone][1], z = t->q[bone][2], w = t->q[bone][3];
+        ScePspFMatrix4 r = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+                             2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+                             2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+                             0, 0, 0, 1}};
+        sceGumMultMatrix(&r);
+    }
+}
+
+/* Draws a bone and its children. Each part is drawn under one pushed matrix that
+ * walks the whole chain from the root (chain[0..depth]), not one push per level:
+ * the model stack holds 8 matrices (CRender, render.c), and a deep chain such as
+ * body > turret > arm > forearm > hand > gun used to run past it, so the push did
+ * nothing and the later pop dropped the turret's place: Moonlight's right arm, its
+ * Weapon 1 gun and its Weapon 3 launcher sat 0.64 too low (inside the dome). */
+static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chain, int depth, uint32_t hidden)
 {
     if (bone < 32 && (hidden >> bone) & 1)
         return;
+    chain[depth] = bone;
     const OkeBone *b = &m->bones[bone];
-    sceGumPushMatrix();
-    ScePspFVector3 t = {b->pivot[0], b->pivot[1], b->pivot[2]};
-    sceGumTranslate(&t);
-    if (p) {
-        sceGumRotateY(p->rot[bone][1]);
-        sceGumRotateX(p->rot[bone][0]);
-        sceGumRotateZ(p->rot[bone][2]);
-    }
-    if (b->part >= 0 && b->part < m->n_intact)
+    if (b->part >= 0 && b->part < m->n_intact) {
+        sceGumPushMatrix();
+        for (int i = 0; i <= depth; i++)
+            bone_local(m, t, chain[i]);
         gmo_draw_part(m->parts, m->part_of[b->part]);
-    for (int i = 0; i < m->n_bones && depth < OKE_MAX_BONES; i++)
+        sceGumPopMatrix();
+    }
+    for (int i = 0; i < m->n_bones && depth + 1 < OKE_MAX_BONES; i++)
         if (m->bones[i].parent == bone && i != bone)
-            draw_bone(m, p, i, depth + 1, hidden);
-    sceGumPopMatrix();
+            draw_bone(m, t, i, chain, depth + 1, hidden);
+}
+
+static void draw_bones(const OkeModel *m, const BoneTurns *t, uint32_t hidden)
+{
+    int chain[OKE_MAX_BONES];
+    for (int i = 0; i < m->n_bones; i++)
+        if (m->bones[i].parent < 0)
+            draw_bone(m, t, i, chain, 0, hidden);
 }
 
 void okemodel_draw(const OkeModel *m, int pose)
@@ -446,34 +662,69 @@ void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden)
     sceGumPushMatrix();
     ScePspFVector3 root = {p ? p->root[0] : 0, p ? p->root[1] : -m->ground, p ? p->root[2] : 0};
     sceGumTranslate(&root);
-    for (int i = 0; i < m->n_bones; i++)
-        if (m->bones[i].parent < 0)
-            draw_bone(m, p, i, 0, hidden);
+    BoneTurns t = {p, NULL, 0};
+    draw_bones(m, &t, hidden);
     sceGumPopMatrix();
 }
 
-static void draw_bone_q(const OkeModel *m, const float (*q)[4], int n, int bone, int depth, uint32_t hidden)
+/* ---- a bone's place (as draw_bone builds it) ---- */
+
+typedef float Mat3x4[3][4]; /* rows; column 3 the translation */
+
+static void mat_mul(Mat3x4 a, const Mat3x4 b)
 {
-    if (bone < 32 && (hidden >> bone) & 1)
-        return;
-    const OkeBone *b = &m->bones[bone];
-    sceGumPushMatrix();
-    ScePspFVector3 t = {b->pivot[0], b->pivot[1], b->pivot[2]};
-    sceGumTranslate(&t);
-    if (bone < n) {
-        float x = q[bone][0], y = q[bone][1], z = q[bone][2], w = q[bone][3];
-        ScePspFMatrix4 r = {{1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
-                             2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
-                             2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
-                             0, 0, 0, 1}};
-        sceGumMultMatrix(&r);
+    Mat3x4 r;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 4; j++) {
+            r[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j] + (j == 3 ? a[i][3] : 0.0f);
+        }
+    memcpy(a, r, sizeof r);
+}
+
+static void mat_translate(Mat3x4 a, const float t[3])
+{
+    Mat3x4 b = {{1, 0, 0, t[0]}, {0, 1, 0, t[1]}, {0, 0, 1, t[2]}};
+    mat_mul(a, b);
+}
+
+static void mat_rotate(Mat3x4 a, int axis, float r)
+{
+    float c = cosf(r), s = sinf(r);
+    Mat3x4 b = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    int i = (axis + 1) % 3, j = (axis + 2) % 3;
+    b[i][i] = c;
+    b[i][j] = -s;
+    b[j][i] = s;
+    b[j][j] = c;
+    mat_mul(a, b);
+}
+
+bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3])
+{
+    if (!m || bone < 0 || bone >= m->n_bones)
+        return false;
+    const OkePose *p = pose >= 0 && pose < m->n_poses ? &m->poses[pose] : NULL;
+    int chain[OKE_MAX_BONES], n = 0;
+    for (int b = bone; b >= 0 && n < OKE_MAX_BONES; b = m->bones[b].parent) {
+        chain[n++] = b;
+        if (m->bones[b].parent == b)
+            break;
     }
-    if (b->part >= 0 && b->part < m->n_intact)
-        gmo_draw_part(m->parts, m->part_of[b->part]);
-    for (int i = 0; i < m->n_bones && depth < OKE_MAX_BONES; i++)
-        if (m->bones[i].parent == bone && i != bone)
-            draw_bone_q(m, q, n, i, depth + 1, hidden);
-    sceGumPopMatrix();
+    Mat3x4 a = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
+    float root[3] = {p ? p->root[0] : 0, p ? p->root[1] : -m->ground, p ? p->root[2] : 0};
+    mat_translate(a, root);
+    while (n-- > 0) {
+        const OkeBone *b = &m->bones[chain[n]];
+        mat_translate(a, b->pivot);
+        if (n > 0 && p) {
+            mat_rotate(a, 1, p->rot[chain[n]][1]);
+            mat_rotate(a, 0, p->rot[chain[n]][0]);
+            mat_rotate(a, 2, p->rot[chain[n]][2]);
+        }
+    }
+    for (int i = 0; i < 3; i++)
+        out[i] = a[i][3];
+    return true;
 }
 
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden)
@@ -483,8 +734,7 @@ void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)
     sceGumPushMatrix();
     ScePspFVector3 r = {root[0], root[1], root[2]};
     sceGumTranslate(&r);
-    for (int i = 0; i < m->n_bones; i++)
-        if (m->bones[i].parent < 0)
-            draw_bone_q(m, q, n, i, 0, hidden);
+    BoneTurns t = {NULL, q, n};
+    draw_bones(m, &t, hidden);
     sceGumPopMatrix();
 }

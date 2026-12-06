@@ -45,6 +45,9 @@ enum { GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_T
 #define GU_COLOR_8888 (7 << 2)
 #define GU_VERTEX_8BIT (1 << 7)
 #define GU_VERTEX_16BIT (2 << 7)
+#define GU_NORMAL_8BIT (1 << 5)
+#define GU_NORMAL_16BIT (2 << 5)
+#define GU_NORMAL_32BITF (3 << 5)
 #define GU_VERTEX_32BITF (3 << 7)
 #define GU_INDEX_8BIT (1 << 11)
 #define GU_INDEX_16BIT (2 << 11)
@@ -95,6 +98,9 @@ void sceGuDepthOffset(int offset);
 void sceGuDepthRange(int near, int far);
 void sceGuDepthFunc(int func);
 void sceGuDepthMask(int mask);
+/* The port's own: the depth mask as last set (the PSP library keeps no getter). */
+int gu_depth_mask(void);
+int sceGuGetStatus(int state);
 void sceGuAlphaFunc(int func, int ref, int mask);
 void sceGuStencilFunc(int func, int ref, int mask);
 void sceGuStencilOp(int fail, int zfail, int zpass);
@@ -108,6 +114,17 @@ void sceGuAmbient(uint32_t color);
 void sceGuAmbientColor(uint32_t color);
 void sceGuMaterial(int mode, uint32_t color);
 void sceGuColor(uint32_t color);
+
+/* Lights. Types for sceGuLight, and the components (also sceGuLightColor's and
+ * sceGuMaterial's bits). */
+enum { GU_DIRECTIONAL, GU_POINTLIGHT, GU_SPOTLIGHT };
+enum { GU_AMBIENT = 1, GU_DIFFUSE = 2, GU_SPECULAR = 4, GU_AMBIENT_AND_DIFFUSE = 3,
+       GU_DIFFUSE_AND_SPECULAR = 6, GU_UNKNOWN_LIGHT_COMPONENT = 8 };
+void sceGuLight(int light, int type, int components, const ScePspFVector3 *position);
+void sceGuLightColor(int light, int component, uint32_t color);
+void sceGuLightAtt(int light, float atten0, float atten1, float atten2);
+/* The emissive colour (EMC): the PSP library sets it through sceGuModelColor. */
+void sceGuModelColor(uint32_t emissive, uint32_t ambient, uint32_t diffuse, uint32_t specular);
 
 void sceGuTexMode(int psm, int maxmips, int a2, int swizzle);
 void sceGuTexImage(int mipmap, int width, int height, int tbw, const void *tbp);
@@ -146,6 +163,9 @@ void sceGumLoadIdentity(void);
 void sceGumLoadMatrix(const ScePspFMatrix4 *m);
 void sceGumMultMatrix(const ScePspFMatrix4 *m);
 void sceGumPushMatrix(void);
+/* The port's own: how many sceGumPushMatrix calls found their stack full and did
+ * nothing (libgum gives no sign; the pop that follows then drops a matrix). */
+int gum_push_misses(void);
 void sceGumPopMatrix(void);
 void sceGumOrtho(float left, float right, float bottom, float top, float near, float far);
 void sceGumPerspective(float fovy, float aspect, float near, float far);
@@ -156,5 +176,11 @@ void sceGumRotateX(float angle);
 void sceGumRotateY(float angle);
 void sceGumRotateZ(float angle);
 void sceGumUpdateMatrix(void);
+
+/* Port: a frame buffer as a host pointer into VRAM, with the draw pixel format (GU_PSM_*)
+ * and its width in pixels: the draw buffer, or (display) the one on screen. */
+void *psp_gu_frame_buffer(bool display, int *psm, int *fbw);
+void sceGuCopyImage(int psm, int sx, int sy, int width, int height, int srcw, void *src, int dx, int dy,
+                    int destw, void *dest);
 
 #endif

@@ -123,6 +123,24 @@ static void update_stall(void)
         sceGeListUpdateStallAddr(g.qid, g.ctx[GU_DIRECT].cur);
 }
 
+/* A host pointer as a GE address: inside the VRAM buffer it is 0x04000000 + offset. */
+static uint32_t ge_addr(const void *p)
+{
+    const uint8_t *v = psp_ge_vram();
+    if ((const uint8_t *)p >= v && (const uint8_t *)p < v + PSP_EDRAM_SIZE)
+        return 0x04000000u + (uint32_t)((const uint8_t *)p - v);
+    return addr_of(p);
+}
+
+void *psp_gu_frame_buffer(bool display, int *psm, int *fbw)
+{
+    if (psm)
+        *psm = g.draw_psm;
+    if (fbw)
+        *fbw = display ? g.disp_fbw : g.draw_fbw;
+    return psp_ge_vram() + (display ? g.disp_fbp : g.draw_fbp);
+}
+
 /* ---- GE callbacks ---- */
 
 static void on_signal(int id, void *arg)
@@ -418,8 +436,24 @@ static void texfunc_cmd(void)
     emit(0xC9, (uint32_t)(g.tfx | g.tcc << 8 | g.frag2x << 16));
 }
 
+/* What sceGuGetStatus reports, and the depth mask, as last set. */
+static bool g_state_on[GU_STATE_COUNT];
+static int g_depth_mask;
+
+int sceGuGetStatus(int state)
+{
+    return state >= 0 && state < GU_STATE_COUNT && g_state_on[state];
+}
+
+int gu_depth_mask(void)
+{
+    return g_depth_mask;
+}
+
 static void set_state(int state, bool on)
 {
+    if (state >= 0 && state < GU_STATE_COUNT)
+        g_state_on[state] = on;
     static const uint8_t cmds[GU_STATE_COUNT] = {
         0x22, 0x23, 0, 0x24, 0x21, 0x1D, 0x20, 0x1F, 0x1C, 0x1E, 0x17, 0x18, 0x19,
         0x1A, 0x1B, 0x25, 0x26, 0x27, 0x28, 0x51, 0x38, 0,
@@ -522,6 +556,7 @@ void sceGuDepthFunc(int func)
 void sceGuDepthMask(int mask)
 {
     trace("sceGuDepthMask(%d)", mask);
+    g_depth_mask = mask;
     emit(0xE7, (uint32_t)mask);
 }
 
@@ -624,6 +659,56 @@ void sceGuColor(uint32_t color)
 {
     trace("sceGuColor(0x%08X)", (unsigned)color);
     material(7, color);
+}
+
+void sceGuModelColor(uint32_t emissive, uint32_t ambient, uint32_t diffuse, uint32_t specular)
+{
+    trace("sceGuModelColor(0x%06X, 0x%06X, 0x%06X, 0x%06X)", (unsigned)(emissive & 0xFFFFFF),
+          (unsigned)(ambient & 0xFFFFFF), (unsigned)(diffuse & 0xFFFFFF), (unsigned)(specular & 0xFFFFFF));
+    emit(0x54, emissive);
+    emit(0x55, ambient);
+    emit(0x56, diffuse);
+    emit(0x57, specular);
+}
+
+/* ---- lights (LTn 0x5F + n, position 0x63 + 3n, colours 0x8F + 3n, attenuation
+ * 0x7B + 3n) ---- */
+
+void sceGuLight(int light, int type, int components, const ScePspFVector3 *position)
+{
+    trace("sceGuLight(%d, %d, %d, ...)", light, type, components);
+    if (light < 0 || light > 3)
+        return;
+    /* The library's kind: 1 with specular (diffuse and specular), 2 the powered
+     * diffuse (GU_UNKNOWN_LIGHT_COMPONENT), else 0. */
+    int kind = components == GU_UNKNOWN_LIGHT_COMPONENT ? 2 : components == GU_DIFFUSE_AND_SPECULAR ? 1 : 0;
+    emit(0x5F + light, (uint32_t)((type & 3) << 8 | kind));
+    emit(0x63 + light * 3, f24(position->x));
+    emit(0x64 + light * 3, f24(position->y));
+    emit(0x65 + light * 3, f24(position->z));
+}
+
+void sceGuLightColor(int light, int component, uint32_t color)
+{
+    trace("sceGuLightColor(%d, %d, 0x%06X)", light, component, (unsigned)(color & 0xFFFFFF));
+    if (light < 0 || light > 3)
+        return;
+    if (component & GU_AMBIENT)
+        emit(0x8F + light * 3, color);
+    if (component & GU_DIFFUSE)
+        emit(0x90 + light * 3, color);
+    if (component & GU_SPECULAR)
+        emit(0x91 + light * 3, color);
+}
+
+void sceGuLightAtt(int light, float atten0, float atten1, float atten2)
+{
+    trace("sceGuLightAtt(%d, %g, %g, %g)", light, atten0, atten1, atten2);
+    if (light < 0 || light > 3)
+        return;
+    emit(0x7B + light * 3, f24(atten0));
+    emit(0x7C + light * 3, f24(atten1));
+    emit(0x7D + light * 3, f24(atten2));
 }
 
 /* ---- textures ---- */
@@ -866,6 +951,22 @@ void sceGuSprite(int x, int y, int z, int u, int v, int flip, int corner)
     update_stall();
 }
 
+/* sceGuCopyImage: a block transfer (TRXSBP .. TRXKICK); 8 high address bits in the
+ * buffer-width words, as the other addresses here (ge.h). */
+void sceGuCopyImage(int psm, int sx, int sy, int width, int height, int srcw, void *src, int dx, int dy,
+                    int destw, void *dest)
+{
+    uint32_t s = ge_addr(src), d = ge_addr(dest);
+    emit(0xB2, s & 0xFFFFFF);
+    emit(0xB3, (s >> 8 & 0xFF0000) | (uint32_t)(srcw & 0x7FF));
+    emit(0xEB, (uint32_t)(sy << 10 | sx));
+    emit(0xB4, d & 0xFFFFFF);
+    emit(0xB5, (d >> 8 & 0xFF0000) | (uint32_t)(destw & 0x7FF));
+    emit(0xEC, (uint32_t)(dy << 10 | dx));
+    emit(0xEE, (uint32_t)((height - 1) << 10 | (width - 1)));
+    emit(0xEA, psm == GU_PSM_8888 ? 1 : 0);
+}
+
 /* ---- libgum ---- */
 
 static struct {
@@ -955,6 +1056,8 @@ void sceGumMultMatrix(const ScePspFMatrix4 *m)
     post_multiply(m);
 }
 
+static int g_push_misses;
+
 void sceGumPushMatrix(void)
 {
     trace("sceGumPushMatrix()");
@@ -962,7 +1065,14 @@ void sceGumPushMatrix(void)
     if (gm.cur[i] && gm.cur[i] + 1 < gm.base[i] + gm.depth[i]) {
         gm.cur[i][1] = gm.cur[i][0];
         gm.cur[i]++;
+    } else {
+        g_push_misses++;
     }
+}
+
+int gum_push_misses(void)
+{
+    return g_push_misses;
 }
 
 void sceGumPopMatrix(void)

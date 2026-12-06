@@ -225,4 +225,16 @@ void battle_sim_step(Battle *b, float dt);
 int battle_chip_speed(int cpu_part);
 int battle_range_distance(int step);
 
+/* For the HUD (CIndicatorAction, CIndicatorWeapon):
+ * - oke_speed_kmh: the speed in km/h, rounded (FUN_0883e244 x 3.6);
+ * - oke_weapon_slots: the body's weapon slots (body table +0x18, FUN_089ed784);
+ * - oke_weapon_lost: the slot's mount bone has broken off (FUN_0883dd78);
+ * - oke_weapon_ammo_max: the card's ammunition for the slot (hardware +0x26c, FUN_089ed3a8);
+ * - oke_option_uses_max: an option part's uses (0x08bd5fe0, FUN_0885685c). */
+int oke_speed_kmh(const Oke *o);
+int oke_weapon_slots(const Oke *o);
+bool oke_weapon_lost(const Oke *o, int slot);
+int oke_weapon_ammo_max(const Oke *o, int slot);
+int oke_option_uses_max(int part);
+
 #endif

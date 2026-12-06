@@ -24,6 +24,11 @@
  * --attacks the lesson program's Attack chip set to Attack Low, High and Far in turn:
  *          each plays its own swing (0x24, 0x23, 0x22), Far lunges forward, not
  *          sideways, and the swings that reach the drone hit it
+ * --replay three-OKE teams fought with uneven step lengths and a changing pad are
+ *          recorded (replay.c) and fought again from the record: every step's
+ *          replay_hash and the result must be the same (what Start Replay relies on);
+ *          the record goes through a replay file's bytes first (replay_to_file /
+ *          replay_from_file, as Save / Load Replay Data do)
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
@@ -36,6 +41,8 @@
 #include "gamedata.h"
 #include "packfile.h"
 #include "psp_shim.h"
+#include "replay.h"
+#include "replay_camera.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -947,6 +954,120 @@ static int fight_teams(int mine, int theirs, int verbose, int *decided)
     return 1;
 }
 
+/* --replay: one team battle recorded, then played back from the record. */
+static int replay_teams(int mine, int theirs, int verbose)
+{
+    static Battle b;
+    static uint32_t hashes[60 * 400];
+    memset(&b, 0, sizeof b);
+    if (!gamedata_available() || !load_team(&b, 0, mine) || !load_team(&b, 1, theirs))
+        return 0;
+    BattleSetup set;
+    memset(&set, 0, sizeof set);
+    uint32_t seed = 0x1234u + (uint32_t)mine;
+    battle_sim_start(&b, seed);
+    replay_record_begin(&set, &b, seed);
+    uint32_t r = 99;
+    int n = 0;
+    while (b.result < 0 && n < (int)(sizeof hashes / sizeof hashes[0])) {
+        r = r * 1103515245u + 12345u;
+        float dt = (1.0f / 120.0f) + (float)(r >> 16 & 0xFF) / 255.0f * (1.0f / 30.0f - 1.0f / 120.0f);
+        b.pad_buttons = r >> 8 & 0xF3F9; /* buttons and directions */
+        b.pad_lx = (uint8_t)(r >> 3);
+        b.pad_ly = (uint8_t)(r >> 11);
+        replay_record_step(dt, b.pad_buttons, b.pad_lx, b.pad_ly);
+        battle_sim_step(&b, dt);
+        replay_record_second(&b);
+        hashes[n++] = replay_hash(&b);
+    }
+    replay_record_end(&b);
+    const Replay *last = replay_last();
+    if (!last || last->steps != n) {
+        printf("FAIL replay %d vs %d: %d steps recorded of %d\n", mine + 1, theirs + 1, last ? last->steps : -1, n);
+        return -1;
+    }
+    /* through a replay file's bytes (Save Replay Data, then Load Replay Data) */
+    static Replay loaded;
+    size_t size = replay_file_size(last);
+    uint8_t *file = malloc(size);
+    bool read_back = file != NULL;
+    if (file) {
+        replay_to_file(last, file);
+        replay_free(&loaded);
+        read_back = replay_from_file(&loaded, file, size);
+        /* a cut file and a wrong magic must be refused */
+        static Replay bad;
+        if (read_back && (replay_from_file(&bad, file, size - 1) || (file[0] ^= 1, replay_from_file(&bad, file, size))))
+            read_back = false;
+        free(file);
+    }
+    if (read_back && (last->seconds < 1 || loaded.seconds != last->seconds ||
+                      memcmp(loaded.sec, last->sec, sizeof loaded.sec) || (last->sec[0][0].flags & 0x3FFu) == 0)) {
+        printf("FAIL replay %d vs %d: the per-second data didn't record or read back (%d s)\n", mine + 1, theirs + 1,
+               last->seconds);
+        return -1;
+    }
+    {   /* the battle's own camera (replay_camera_auto): frames that don't overlap, on
+         * OKEs of the battle, 1-30 s long, and every second of the battle filmed */
+        int covered = 0, frames = 0;
+        bool bad_frame = false;
+        for (int t = 0; t < REPLAY_CAMERA_SLOTS; t++) {
+            uint32_t w = last->camera[t];
+            if (!(w & CAM_USED))
+                continue;
+            frames++;
+            int len = (int)CAM_LEN(w);
+            if (len < 1 || len > 30 || (int)CAM_ROW(w) >= last->count || (w & 0xF) >= 5)
+                bad_frame = true;
+            for (int k = t + 1; k < t + len && k < REPLAY_CAMERA_SLOTS; k++)
+                if (last->camera[k] & CAM_USED)
+                    bad_frame = true;
+            covered += len;
+        }
+        if (!frames || bad_frame || memcmp(loaded.camera, last->camera, sizeof loaded.camera)) {
+            printf("FAIL replay %d vs %d: the battle's camera frames are wrong (%d frames, %d s of %d)\n", mine + 1,
+                   theirs + 1, frames, covered, last->seconds);
+            return -1;
+        }
+        printf("  camera: %d frames over %d s (battle %d s)\n", frames, covered, last->seconds);
+    }
+    if (!read_back || loaded.steps != n || loaded.seed != last->seed || loaded.count != last->count) {
+        printf("FAIL replay %d vs %d: the replay file didn't read back (%zu bytes)\n", mine + 1, theirs + 1, size);
+        return -1;
+    }
+    const Replay *rp = &loaded;
+    /* again, from the file's record alone */
+    memset(&b, 0, sizeof b);
+    b.count = rp->count;
+    for (int i = 0; i < rp->count; i++) {
+        b.oke[i].rec = rp->rec[i];
+        b.oke[i].side = rp->side[i];
+        b.oke[i].member = rp->member[i];
+        b.oke[i].spot = rp->spot[i];
+    }
+    battle_sim_start(&b, rp->seed);
+    for (int i = 0; i < rp->steps; i++) {
+        const ReplayStep *st = &rp->step[i];
+        b.pad_buttons = st->buttons;
+        b.pad_lx = st->lx;
+        b.pad_ly = st->ly;
+        battle_sim_step(&b, st->dt);
+        if (replay_hash(&b) != hashes[i]) {
+            printf("FAIL replay %d vs %d: out of step at step %d of %d (%.2f s)\n", mine + 1, theirs + 1, i, n,
+                   b.time);
+            return -1;
+        }
+    }
+    if (b.result != rp->result || replay_hash(&b) != rp->end_hash) {
+        printf("FAIL replay %d vs %d: ended %d, recorded %d\n", mine + 1, theirs + 1, b.result, rp->result);
+        return -1;
+    }
+    if (verbose)
+        printf("replay team %3d vs team %3d  %5d steps  %5.1f s  result %d  same (file %zu bytes)\n", mine + 1,
+               theirs + 1, n, b.time, b.result, size);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -972,7 +1093,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--move-turn")) all = 10;
         else if (!strcmp(argv[i], "--chip-attacks")) all = 11;
         else if (!strcmp(argv[i], "--lunge")) all = 12;
-        else if (!strcmp(argv[i], "--muzzle")) all = 13;
+        else if (!strcmp(argv[i], "--replay")) all = 13;
+        else if (!strcmp(argv[i], "--muzzle")) all = 14;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1010,7 +1132,7 @@ int main(int argc, char **argv)
         return 0;
     }
     int fought = 0, failures = 0, decided = 0;
-    if (all >= 4 && all <= 13) {
+    if ((all >= 4 && all <= 12) || all == 14) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)
@@ -1023,6 +1145,12 @@ int main(int argc, char **argv)
                            : muzzle_test(verbose);
         fought += r > 0;
         failures += r < 0;
+    } else if (all == 13) {
+        for (int i = 50; i < 56; i++) {
+            int r = replay_teams(i, i + 25, verbose);
+            fought += r > 0;
+            failures += r < 0;
+        }
     } else if (all == 3) {
         for (int i = 50; i < 75; i++) {
             int r = fight_teams(i, i + 25, verbose, &decided);

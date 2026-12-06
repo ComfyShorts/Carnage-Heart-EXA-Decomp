@@ -33,6 +33,7 @@
 #include "packfile.h"
 #include "psp_shim.h"
 #include "savedata.h"
+#include "shop_menu.h"
 
 static Pack g_pack;
 static int g_verbose;
@@ -231,6 +232,100 @@ static int check_lesson_boxes(void)
     return failures;
 }
 
+/* The parts list's icons and colours (CEquipmentIcon FUN_088d88a4, FUN_088da22c,
+ * FUN_088dad64): every weapon but "No Weapon" has a cell inside the sheet's 8 x 3
+ * weapon rows, armour rows 3-4, additional armour row 5, options row 6; bodies, CPUs
+ * and "none" have none. Cluster Hammer (ability 9) is cell 8, Hornet (rocket,
+ * category 14) cell 0x17 (0x70, 0x20). A new design's body list: bodies 0x19, 0x1A, 0x1C, 0x1D,
+ * 0x23 dark grey, the rest green; with a card, the state is the weight state with the
+ * part on. */
+static int check_icons_colors(const OkeDataBase *card)
+{
+    int bad = 0, u, v;
+    for (int w = 0; w < OKE_WEAPONS; w++) {
+        bool has = part_icon(HWI_WEAPON1, w, &u, &v);
+        if (has != (w != 0) || (has && (u < 0 || u > 0x70 || v < 0 || v > 0x20))) {
+            printf("FAIL: weapon %d (%s) icon %d at %d,%d\n", w, oke_weapon_name(w), has, u, v);
+            bad++;
+        }
+    }
+    if (!part_icon(HWI_WEAPON1 + 2, 22, &u, &v) || u != 0 || v != 16) {
+        printf("FAIL: Cluster Hammer's icon cell %d,%d (expected 0,16)\n", u, v);
+        bad++;
+    }
+    if (!part_icon(HWI_WEAPON1, 36, &u, &v) || u != 0x70 || v != 32) {
+        printf("FAIL: Hornet's icon cell %d,%d (expected 0x70,32)\n", u, v);
+        bad++;
+    }
+    if (!part_icon(HWI_ARMOR, 11, &u, &v) || u != 0x30 || v != 0x40 || !part_icon(HWI_ADD_ARMOR, 1, &u, &v) ||
+        u != 0 || v != 0x50 || part_icon(HWI_ADD_ARMOR, 0, &u, &v) || !part_icon(HWI_OPTION1, 10, &u, &v) ||
+        u != 0x10 || v != 0x70 || part_icon(HWI_OPTION1 + 1, 0, &u, &v) || part_icon(HWI_BODY, 3, &u, &v) ||
+        part_icon(HWI_CPU, 3, &u, &v)) {
+        printf("FAIL: armour / additional armour / option / body / CPU icon cells\n");
+        bad++;
+    }
+    for (int b = 0; b < OKE_BODIES; b++) {
+        int want = b == 0x19 || b == 0x1A || b == 0x1C || b == 0x1D || b == 0x23;
+        if (part_weight_state(card, false, HWI_BODY, b) != want) {
+            printf("FAIL: new design body %d state not %d\n", b, want);
+            bad++;
+        }
+    }
+    for (int w = 0; w < OKE_WEAPONS; w++) {
+        OkeDataBase copy = *card;
+        hw_equip(&copy, HWI_WEAPON1, w);
+        if (part_weight_state(card, true, HWI_WEAPON1, w) != oke_weight_state(&copy)) {
+            printf("FAIL: weapon %d state differs from the weight state with it on\n", w);
+            bad++;
+        }
+    }
+    if (part_state_color(0) != 0xFF539C56u || part_state_color(1) != 0xFF3F3F3Fu || part_state_color(2) != 0xFF0F84DFu ||
+        part_state_color(3) != 0xFF1717D4u) {
+        printf("FAIL: list name colours\n");
+        bad++;
+    }
+    if (g_verbose)
+        printf("parts list icons and colours: %d failure(s)\n", bad);
+    return bad;
+}
+
+/* The port's Shop unlock (shop_unlock.c, docs/mod-features/shop-unlocked.md): a new
+ * Battle Mode game sells bodies 14 and 33 and the Other items 0x14-0x1E (nine maps,
+ * Customize Music, Snapshot); after shop_unlock_all they are all owned, with the
+ * maps available and the two menu items on, nothing is for sale and no Victory
+ * Points are spent. An item put on sale afterwards (a mod) is unlocked the same way. */
+static int check_shop_unlock(void)
+{
+    int bad = 0;
+    savedata_battle_mode_new();
+    int money = savedata_money();
+    int n = shop_unlock_all();
+    if (n != 13)
+        printf("FAIL: shop unlock: %d items unlocked, 13 expected\n", n), bad++;
+    if (savedata_stock(STOCK_BODY, 14) != 2 || savedata_stock(STOCK_BODY, 33) != 2)
+        printf("FAIL: shop unlock: bodies 14 / 33 at %d / %d, not owned\n", savedata_stock(STOCK_BODY, 14),
+               savedata_stock(STOCK_BODY, 33)), bad++;
+    static const int k_maps[] = {0xE, 0xF, 0x10, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18};
+    for (unsigned i = 0; i < sizeof k_maps / sizeof k_maps[0]; i++)
+        if (!savedata_stage_available(k_maps[i]))
+            printf("FAIL: shop unlock: map %d not available\n", k_maps[i]), bad++;
+    if (savedata_menu_limit(LIMIT_SYSTEM + 3) != 1 || savedata_menu_limit(LIMIT_DESIGN + 5) != 1)
+        printf("FAIL: shop unlock: Customize Music / Snapshot not switched on\n"), bad++;
+    for (int g = 0; g < STOCK_GROUPS; g++)
+        for (int id = 0; id < 0x40; id++)
+            if (savedata_stock(g, id) == 1)
+                printf("FAIL: shop unlock: group %d item %d still for sale\n", g, id), bad++;
+    if (savedata_money() != money)
+        printf("FAIL: shop unlock spent Victory Points (%d -> %d)\n", money, savedata_money()), bad++;
+    savedata_set_stock(STOCK_WEAPON, 5, 1); /* a "modded" item put on sale */
+    if (shop_unlock_all() != 1 || savedata_stock(STOCK_WEAPON, 5) != 2 || shop_unlock_all() != 0)
+        printf("FAIL: shop unlock: an item put on sale later isn't unlocked once\n"), bad++;
+    if (g_verbose || bad)
+        printf("shop unlock: %d failure(s)\n", bad);
+    savedata_battle_mode_new();
+    return bad;
+}
+
 int main(int argc, char **argv)
 {
     const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
@@ -299,6 +394,31 @@ int main(int argc, char **argv)
         }
     }
     failures += check_unlock_all();
+    checked++;
+    failures += check_shop_unlock();
+    checked++;
+    {
+        /* The Shop's Body list shows Hades at 11960 kg in PPSSPP (the owner's shot,
+         * 2026-12-05): the body's 11400 plus its full energy's 2800 x 0.2. */
+        int hades = -1;
+        for (int b = 0; b < OKE_BODIES; b++)
+            if (oke_body_name(b) && !strcmp(oke_body_name(b), "Hades"))
+                hades = b;
+        int w = hades >= 0 ? shop_menu_body_weight(hades) : -1;
+        if (g_verbose)
+            printf("shop: Hades (body %d) weighs %d in the specs window\n", hades, w);
+        if (w != 11960) {
+            printf("FAIL: the Shop's specs window gives Hades %d kg, PPSSPP shows 11960\n", w);
+            failures++;
+        }
+    }
+    {
+        static OkeDataBase preset;
+        if (load("preset/arena/oke_b01_1.bin", &preset))
+            failures += check_icons_colors(&preset);
+        else
+            failures++, printf("FAIL: no preset/arena/oke_b01_1.bin\n");
+    }
     checked++;
     static uint8_t heap_mem[8 << 20];
     heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");

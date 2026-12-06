@@ -25,11 +25,25 @@ endif()
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/.deps/sdl3-m32")
 find_package(SDL3 3.2 REQUIRED CONFIG)
 
+# Dear ImGui for the F1 settings overlay (downloaded into .deps/ on first configure).
+include(cmake/imgui.cmake)
+# MinGW: the C and C++ runtimes go inside the exe, so Windows needs no libgcc or
+# libstdc++ DLL. Set here, not only in the toolchain file, because the toolchain's
+# linker flags reach a build folder only when it is configured for the first time.
+if(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+  add_link_options(-static-libgcc $<$<LINK_LANGUAGE:CXX>:-static-libstdc++>)
+endif()
+if(CHEXA_HAVE_OVERLAY)
+  set(OVERLAY_SOURCES "${CMAKE_SOURCE_DIR}/src/overlay/overlay.cpp")
+else()
+  set(OVERLAY_SOURCES "${CMAKE_SOURCE_DIR}/src/overlay/overlay_none.c")
+endif()
+
 file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c")
 file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/platform/*.c")
 
 function(chexa_target_setup target)
-  target_include_directories(${target} PRIVATE src/platform src/game)
+  target_include_directories(${target} PRIVATE src/platform src/game src/overlay)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_compile_definitions(${target} PRIVATE PCPORT_M32=1)
@@ -44,8 +58,12 @@ function(chexa_target_setup target)
 endfunction()
 
 # PSP shim + decompiled game code, shared by the game and the tests.
-add_library(chexa_core STATIC ${PLATFORM_SOURCES} ${GAME_SOURCES})
+add_library(chexa_core STATIC ${PLATFORM_SOURCES} ${GAME_SOURCES} ${OVERLAY_SOURCES})
 chexa_target_setup(chexa_core)
+if(CHEXA_HAVE_OVERLAY)
+  target_link_libraries(chexa_core PUBLIC chexa_imgui)
+  target_compile_definitions(chexa_core PRIVATE CHEXA_HAVE_OVERLAY=1)
+endif()
 if(TARGET SDL3::SDL3-static)
   target_link_libraries(chexa_core PUBLIC SDL3::SDL3-static)
 else()
@@ -73,6 +91,25 @@ endif()
 add_executable(chexa-pc src/pc/main.c)
 chexa_target_setup(chexa-pc)
 target_link_libraries(chexa-pc PRIVATE chexa_core)
+
+add_executable(chexa-settings-test tests/settings_test.c)
+chexa_target_setup(chexa-settings-test)
+target_link_libraries(chexa-settings-test PRIVATE chexa_core)
+
+add_executable(chexa-portable-test tests/portable_test.c)
+chexa_target_setup(chexa-portable-test)
+target_link_libraries(chexa-portable-test PRIVATE chexa_core)
+
+add_executable(chexa-gpu-test tests/gpu_test.c)
+chexa_target_setup(chexa-gpu-test)
+target_link_libraries(chexa-gpu-test PRIVATE chexa_core)
+add_executable(chexa-gpu-ge-test tests/gpu_ge_test.c)
+chexa_target_setup(chexa-gpu-ge-test)
+target_link_libraries(chexa-gpu-ge-test PRIVATE chexa_core)
+
+add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
+chexa_target_setup(chexa-overlay-input-test)
+target_link_libraries(chexa-overlay-input-test PRIVATE chexa_core)
 
 add_executable(chexa-pgchip-test tests/pgchip_test.c)
 chexa_target_setup(chexa-pgchip-test)
@@ -126,9 +163,29 @@ add_executable(chexa-chip-face-test tests/chip_face_test.c)
 chexa_target_setup(chexa-chip-face-test)
 target_link_libraries(chexa-chip-face-test PRIVATE chexa_core)
 
+add_executable(chexa-snapshot-cam-test tests/snapshot_cam_test.c)
+chexa_target_setup(chexa-snapshot-cam-test)
+target_link_libraries(chexa-snapshot-cam-test PRIVATE chexa_core)
+
 add_executable(chexa-soft-zoom-test tests/soft_zoom_test.c)
 chexa_target_setup(chexa-soft-zoom-test)
 target_link_libraries(chexa-soft-zoom-test PRIVATE chexa_core)
+
+add_executable(chexa-menu-title-test tests/menu_title_test.c)
+chexa_target_setup(chexa-menu-title-test)
+target_link_libraries(chexa-menu-title-test PRIVATE chexa_core)
+
+add_executable(chexa-key-guide-test tests/key_guide_test.c)
+chexa_target_setup(chexa-key-guide-test)
+target_link_libraries(chexa-key-guide-test PRIVATE chexa_core)
+
+add_executable(chexa-card-stack-test tests/card_stack_test.c)
+chexa_target_setup(chexa-card-stack-test)
+target_link_libraries(chexa-card-stack-test PRIVATE chexa_core)
+
+add_executable(chexa-bgm-custom-test tests/bgm_custom_test.c)
+chexa_target_setup(chexa-bgm-custom-test)
+target_link_libraries(chexa-bgm-custom-test PRIVATE chexa_core)
 
 add_executable(chexa-sound-test tests/sound_test.c)
 chexa_target_setup(chexa-sound-test)
@@ -137,6 +194,10 @@ target_link_libraries(chexa-sound-test PRIVATE chexa_core)
 add_executable(chexa-movie-test tests/movie_test.c)
 chexa_target_setup(chexa-movie-test)
 target_link_libraries(chexa-movie-test PRIVATE chexa_core)
+
+add_executable(chexa-movie-avi-test tests/movie_avi_test.c)
+chexa_target_setup(chexa-movie-avi-test)
+target_link_libraries(chexa-movie-avi-test PRIVATE chexa_core)
 
 add_executable(chexa-controls-test tests/controls_test.c)
 chexa_target_setup(chexa-controls-test)
@@ -159,6 +220,9 @@ target_link_libraries(chexa-gu-test PRIVATE chexa_core)
 enable_testing()
 add_test(NAME io_disc COMMAND chexa-io-test)
 add_test(NAME gu_render COMMAND chexa-gu-test)
+add_test(NAME gu_render_threads COMMAND chexa-gu-test --threads 4)
+# Every check again with the internal resolution's 2x copy drawn alongside: VRAM must not change.
+add_test(NAME gu_render_scaled COMMAND chexa-gu-test --threads 4 --scale 2)
 add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/unit)
 add_test(NAME pgchip_one_record COMMAND chexa-pgchip-test --ticks 20 -q)
 add_test(NAME pgchip_all_records COMMAND chexa-pgchip-test --all --ticks 600)
@@ -171,6 +235,8 @@ add_test(NAME battle_camera COMMAND chexa-battle-camera-test -v)
 add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_replay COMMAND chexa-battle-test --replay -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_manual COMMAND chexa-battle-test --manual -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -201,11 +267,38 @@ add_test(NAME part_view COMMAND chexa-part-view-test -v
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
+add_test(NAME snapshot_camera COMMAND chexa-snapshot-cam-test -v)
+add_test(NAME menu_title COMMAND chexa-menu-title-test -v)
+add_test(NAME key_guide COMMAND chexa-key-guide-test -v)
+add_test(NAME card_stack COMMAND chexa-card-stack-test -v)
 add_test(NAME controls_mapping COMMAND chexa-controls-test)
+add_test(NAME settings_file COMMAND chexa-settings-test)
+add_test(NAME portable_install COMMAND chexa-portable-test)
 # --list-gamepads with one virtual pad: listed as a gamepad, east bound to circle.
 add_test(NAME list_gamepads COMMAND chexa-pc --list-gamepads)
 set_tests_properties(list_gamepads PROPERTIES ENVIRONMENT "CHEXA_TEST_VIRTUAL_PAD=1;CHEXA_CONTROLS=${CMAKE_CURRENT_BINARY_DIR}/no-controls.ini"
                      PASS_REGULAR_EXPRESSION "chexa test pad.*east[^\n]*= circle")
+# The F1 settings overlay opens on a page and is drawn into the window (no game files).
+if(CHEXA_HAVE_OVERLAY)
+  add_test(NAME settings_overlay COMMAND chexa-pc --settings-menu graphics --frames 3
+           --window-shot 0 ${CMAKE_CURRENT_BINARY_DIR}/settings-overlay.png)
+  set_tests_properties(settings_overlay PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                       PASS_REGULAR_EXPRESSION "settings menu opened.*window \\(frame 0\\) saved")
+endif()
+# The GPU renderer's device, shared renderer and present shader (skips without Vulkan).
+add_test(NAME gpu_present COMMAND chexa-gpu-test)
+set_tests_properties(gpu_present PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+# GPU steps 2-3: the GE's primitives and textures on the GPU, against the software picture.
+add_test(NAME gpu_ge_draw COMMAND chexa-gpu-ge-test)
+add_test(NAME gpu_ge_draw_2x COMMAND chexa-gpu-ge-test --scale 2)
+add_test(NAME gpu_ge_draw_3x COMMAND chexa-gpu-ge-test --scale 3)
+add_test(NAME gpu_ge_draw_4x COMMAND chexa-gpu-ge-test --scale 4)
+add_test(NAME gpu_ge_draw_aa COMMAND chexa-gpu-ge-test --scale 2 --aa 2)
+add_test(NAME gpu_ge_draw_aniso COMMAND chexa-gpu-ge-test --aniso 8)
+set_tests_properties(gpu_ge_draw gpu_ge_draw_2x gpu_ge_draw_3x gpu_ge_draw_4x gpu_ge_draw_aa gpu_ge_draw_aniso PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
+set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
+                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
 # --mission past the 49 mission records is refused before anything is loaded.
 add_test(NAME mission_range COMMAND chexa-pc --mission 49)
 set_tests_properties(mission_range PROPERTIES PASS_REGULAR_EXPRESSION "--mission: .49. is not a mission number \\(0 to 48\\)")
@@ -222,8 +315,11 @@ endif()
 add_test(NAME sound_effects COMMAND chexa-sound-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME movie_decode COMMAND chexa-movie-test)
+add_test(NAME movie_avi COMMAND chexa-movie-avi-test)
 add_test(NAME music_decode COMMAND chexa-sound-test --music
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# Customize Music against the disc's BGM table (skipped without the game files).
+add_test(NAME bgm_custom COMMAND chexa-bgm-custom-test -v)
 # The game's start-up path into the main loop: 30 frames drawn, then the HOME-menu exit.
 set(CHEXA_TEST_DISC "$ENV{CHEXA_DISC}")
 if(NOT CHEXA_TEST_DISC)
@@ -244,7 +340,50 @@ add_test(NAME map_view COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --sk
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
 set_tests_properties(map_view PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 14: 33x33 grid.*the game called sceKernelExitGame")
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+# The desert (map 06): the ground tile painter's bands (FUN_08aa69d0), pinned to the
+# numbers the port gives now (not checked against the game).
+add_test(NAME desert_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(desert_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 06 tiles: mean 74, low 30, high 155, bands 52 / 83.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# The desert's scenery (FUN_08aa53cc's random walk): 20 pieces, as the parameter
+# file asks; where they land is the port's, not checked against the game.
+add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(desert_scenery PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 06 scenery: 20 pieces \\(walk 48 x 48, distance 10, count 20\\).*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# The stage's lights (parameter file 0xF0 / 0x100, read by CBattleScene's set-up
+# FUN_0886936c): map 01 is one of the three maps with both lights on.
+add_test(NAME stage_lights COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 1 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(stage_lights PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 01 lights: ambient 0xFF646E78, light 0 on 0xFFB4BEC8, light 1 on 0xFF040EC8.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# Mass Driver (map 05), a built map (block 0 byte 0x1F = 1): the clusters, roads and
+# floor painter (FUN_08aa6ee0), pinned to the numbers the port gives now (the tile
+# layout itself is not checked against the game).
+add_test(NAME built_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(built_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 05 built tiles: 4 clusters \\(biggest 192 cells\\), 149 road cells.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# Mass Driver's pieces (FUN_08aa77f8): both steps place what block 9 asks (5 and 20
+# squares); where they land is the port's, not checked against the game.
+add_test(NAME built_pieces COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(built_pieces PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 05 pieces: 25 \\(step 1 5 of 5, step 2 20 of 20\\).*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# Frozen Planet (map 03): its fog starts behind the camera (near -1000, far 2500), so
+# everything, the OKEs too, is part fogged, as on the PSP.
+add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 3 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(frozen_fog PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 03 fog: on, colour 0xFFDCDCD2, -1000\\.\\.2500.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode bgm_custom movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not
@@ -253,9 +392,18 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test
-          chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test)
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-settings-test chexa-portable-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test
+          chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test
+          chexa-bgm-custom-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")
   endforeach()
+endif()
+
+# No test reads the developer's own settings.ini (it could turn on --unlock-all and the
+# like): point every test at a file that doesn't exist.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+if(_all_tests)
+  set_property(TEST ${_all_tests} APPEND PROPERTY ENVIRONMENT
+               "CHEXA_SETTINGS=${CMAKE_CURRENT_BINARY_DIR}/no-such-settings.ini")
 endif()
