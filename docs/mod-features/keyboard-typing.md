@@ -14,6 +14,8 @@ Everywhere the game asks for text, because they all open the same keyboard:
 - OKE Configuration → Name OKE;
 - OKE Configuration → Notes: the comment texts and the template file names;
 - Software Setup: macro names and counter names;
+- Software Setup > Chip Grid Library: the grid's name (its **note** is a bigger, multi-line
+  box with keys of its own: see [chip-grid-library.md](chip-grid-library.md));
 - a new save's name;
 - Team Formation: team names;
 - Matchmaking: the match card's name.

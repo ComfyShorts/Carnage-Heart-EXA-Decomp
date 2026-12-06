@@ -1320,6 +1320,35 @@ made with `mouse_target_all`, which takes the right button and the wheel too:
 `oke_snapcam_mouse` turns (left drag), moves (right drag) and zooms (wheel) within the
 keys' limits. Left: the replay folders' turning row, Matchmaking's own lists.
 
+## The Chip Grid Library (a port feature, branch `claude/project-thread-ose29e`, 2026-12-06)
+
+Not in the game. The owner asked for a library of whole chip programs that can be
+loaded into any OKE; the plan (layout #2 with size tabs) was agreed in the project
+thread before building. Player's guide: `docs/mod-features/chip-grid-library.md`.
+
+- **Storage** (`src/game/chiplib.c`): one text file per grid,
+  `<data>/chip-library/grid-NNNN.txt` (`portable_data_dir`), holding the name, date,
+  source OKE, capacity, the card's whole `SoftwareDataBase` (0xA60 bytes) in hex and the
+  note to the end of the file. Plain text so a note of any length fits and the files
+  can be read, copied and shared; nothing goes into the save. Numbers go up from the
+  highest in the folder. Unknown keys are skipped so the format can grow.
+- **Capacity** is the main program's width (4 / 6 / 10 / 15, from the CPU class:
+  `FUN_089eeb44`), 323 = 15 x 15 + two 7 x 7 sub-programs. Chip counts use the game's
+  kind table (`pgchip_kind`, `0x08C1CBE4`).
+- **Screen** (`src/game/chiplib_screen.c`): its own mode in Software Setup
+  (`M_LIBRARY` in `oke_soft.c`, the menu's last item, id 100 so it never reads the
+  game's menu tables). It draws over the background instead of the grid; the details
+  go into the help window after it is drawn (`soft_draw_over_help`, called by
+  `oke_menu.c`). Pieces reused from the game: part 0x32 (the Match Card header) for the
+  boxes, the list scroll bar, `UiAsk`, `UiPopup`, the key guide, the text keyboard for
+  names.
+- **Loading** goes through `pgchip_copy_software`, the game's Copy from Card rule (cut
+  to the CPU, a warning when chips are lost), after `backup()` so Undo works.
+- **The note** is a multi-line editor of the port's: the platform's typing queue got a
+  multi-line mode (`psp_text_multiline`: Ctrl+Enter 0x04, Delete 0x7F, Home 0x01,
+  End 0x05, Page Up / Down 0x0B / 0x0C, paste keeps line breaks; queue 8 KB). The
+  pad adds text through the text keyboard (CIRCLE), so the one-line keyboard is reused.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

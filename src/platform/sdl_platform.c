@@ -230,8 +230,17 @@ static bool typing_key(const SDL_Event *ev)
     SDL_Keycode k = ev->key.key;
     if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT)
         return false; /* move the keyboard's cursor as before */
+    bool multi = psp_text_multiline_on();
     if (k == SDLK_BACKSPACE)
         psp_text_push("\b"); /* held: repeats */
+    else if (multi && (k == SDLK_RETURN || k == SDLK_KP_ENTER) && (ev->key.mod & SDL_KMOD_CTRL))
+        psp_text_push(ev->key.repeat ? "" : "\x04"); /* Ctrl+Enter: the note is done */
+    else if (multi && (k == SDLK_RETURN || k == SDLK_KP_ENTER))
+        psp_text_push("\r"); /* a new line: held, repeats */
+    else if (multi && k == SDLK_DELETE)
+        psp_text_push("\x7f");
+    else if (multi && (k == SDLK_HOME || k == SDLK_END || k == SDLK_PAGEUP || k == SDLK_PAGEDOWN))
+        psp_text_push(k == SDLK_HOME ? "\x01" : k == SDLK_END ? "\x05" : k == SDLK_PAGEUP ? "\x0b" : "\x0c");
     else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !ev->key.repeat)
         psp_text_push("\r");
     else if (k == SDLK_ESCAPE && !ev->key.repeat)
@@ -239,8 +248,17 @@ static bool typing_key(const SDL_Event *ev)
     else if (k == SDLK_V && (ev->key.mod & SDL_KMOD_CTRL) && !ev->key.repeat) {
         char *clip = SDL_GetClipboardText();
         if (clip) {
-            /* one line: stop at the first line break */
-            clip[strcspn(clip, "\r\n")] = 0;
+            if (multi) { /* every line, breaks as '\n' ("\r\n" and "\r" too) */
+                char *o = clip;
+                for (const char *c = clip; *c; c++)
+                    if (*c == '\r')
+                        *o++ = '\n', c += c[1] == '\n';
+                    else
+                        *o++ = *c;
+                *o = 0;
+            } else { /* one line: stop at the first line break */
+                clip[strcspn(clip, "\r\n")] = 0;
+            }
             psp_text_push(clip);
         }
         SDL_free(clip);

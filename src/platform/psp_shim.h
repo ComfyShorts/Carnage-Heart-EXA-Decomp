@@ -113,6 +113,11 @@ void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t 
  * buttons, and psp_text_take (game thread) empties it: the bytes, returns the count. */
 void psp_text_input(bool on);
 bool psp_text_input_on(void);
+/* A multi-line text box is open (the Chip Grid Library's note, chiplib_screen.c): the
+ * keyboard also sends Ctrl+Enter as 0x04, Delete as 0x7F, Home 0x01, End 0x05, Page
+ * Up 0x0B, Page Down 0x0C, and Ctrl+V keeps the clipboard's line breaks (as '\n'). */
+void psp_text_multiline(bool on);
+bool psp_text_multiline_on(void);
 void psp_text_push(const char *utf8);
 int psp_text_take(char *buf, int size);
 void psp_ctrl_script_type(uint32_t frame, const char *text); /* --type: queue text on a displayed frame */

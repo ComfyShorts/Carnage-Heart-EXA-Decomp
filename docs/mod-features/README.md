@@ -13,6 +13,7 @@ use yours.
 | Feature | How to use it | Page |
 |---|---|---|
 | Chip grid zoom (100 / 75 / 50 / 33 % / Fit) | **SELECT** in Software Setup's grid: Right Shift, or the pad's Back / View (8BitDo: Select) | [chip-grid-zoom.md](chip-grid-zoom.md) |
+| Chip Grid Library: save whole chip programs with a name and a note, sorted by size (16c / 36c / 100c / 323c), and load them into any OKE | Software Setup > **Chip Grid Library**: SQUARE save, CIRCLE load, TRIANGLE rename / note / overwrite / delete, L / R size tabs; mouse and PC keyboard too | [chip-grid-library.md](chip-grid-library.md) |
 | Button hints for a manual OKE in battle | Start the game with `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |

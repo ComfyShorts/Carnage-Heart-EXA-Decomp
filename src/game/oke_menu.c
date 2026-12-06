@@ -1789,6 +1789,8 @@ void oke_menu_draw(void)
         ui_help_draw_kind(help_text(), g.mode == MODE_SOFTWARE && soft_help_error() ? UI_HELP_ERROR : UI_HELP_NORMAL);
     if (g.mode == MODE_NOTES)
         notes_draw_over();
+    if (g.mode == MODE_SOFTWARE)
+        soft_draw_over_help();
     osk_draw(); /* over everything, as the system keyboard is; nothing when it's closed */
     sceGuEnable(GU_TEXTURE_2D);
 }

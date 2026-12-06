@@ -19,6 +19,8 @@ void soft_resume(void);
 void soft_draw(void);
 /* What is drawn after the title band (the chip list). */
 void soft_draw_over(void);
+/* What is drawn over the help window (the port's Chip Grid Library's details). */
+void soft_draw_over_help(void);
 const char *soft_help(void);
 /* The help line is an error (the game's red, FUN_088ffe94 colour 1). */
 bool soft_help_error(void);
