@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Hades textures no longer scrambled (GMO texture scale)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-9g9tew`, `debaf58` (not merged)
+- **What changed:** model textures whose width or height isn't a power of two are now
+  drawn with the texture scale the game's GMO runtime uses, so they stay on the picture.
+  `gmo_texture_scale` in `src/game/gmo.c`, used by `draw_part_now`.
+- **Why:** the owner saw Hades' legs, feet and body panels covered in noisy black/gold/red
+  blocks in OKE Configuration.
+- **Real or guess or not tested:**
+  - Real: the GMO runtime sets UV scale = width / next power of two, height / next power
+    of two for such pictures (`FUN_08b58d64`, sent as GE commands 0x48/0x49 in
+    `FUN_08b581c4`).
+  - Real: every textured GMO on the disc with such a picture has UVs running 0 to 1
+    across the picture (checked with a script over all 629 GMO files), so the scale fits
+    them all.
+  - Checked in the cloud: `--startup --oke 14` (Hades) and `--oke 7`, GPU and
+    `--software`: the scrambled blocks are gone. New check in `chexa-part-view-test`.
+    Full ctest: only the usual cloud failures (io_disc, music_decode, movie_skip).
+  - Checked on Windows by the owner (2026-12-06): OKE Configuration > Hardware with
+    their red/gold Hades card looks right.
+  - Not tested: PPSSPP side by side.
+- **How to test:** OKE Configuration > Hardware with a Hades card: legs, feet and body
+  panels show clean panel art. `ctest --test-dir build/pc-m32 -R part_view` (needs the
+  disc): "Hades' 21 non-power-of-two pictures get their UV scale (21 right)".
+- **Docs updated:** `docs/graphics.md` (new section on GMO textures that aren't a power of two).
+- **Known gaps:** none known for this fix.
+
 ## 2026-12-06: battle shots start at the weapon's muzzle
 
 - **Date:** 2026-12-06
