@@ -2,7 +2,7 @@
 
 **Not in the original game.** The PSP has no mouse. The port lets you use one alongside
 the keyboard and gamepad, which keep working exactly as before. This page covers the
-mouse in menus (PR 2 of the keyboard-and-mouse plan in `docs/DESIGN.md`). The chip grid
+mouse in menus and screens (PRs 2 and 5 of the keyboard-and-mouse plan in `docs/DESIGN.md`). The chip grid
 has its own page, [mouse-chip-grid.md](mouse-chip-grid.md), and so does the emblem
 editor, [mouse-emblem-editor.md](mouse-emblem-editor.md).
 
@@ -40,12 +40,38 @@ editor, [mouse-emblem-editor.md](mouse-emblem-editor.md).
   you change the formation (triangle), click a square of the small 3 x 3 grid at the
   top right to move the OKE there. The wheel changes the team (up / down) as the pad does.
 
-**Not yet:** the parts lists, Select Map / Team / Opponent, replay lists, the team card
-lists and other screen-specific lists only take the wheel (up / down) and right click;
-pointing and clicking on their entries comes later. The chip grid (Software Setup) and
-its menus: [mouse-chip-grid.md](mouse-chip-grid.md). The emblem editor:
-[mouse-emblem-editor.md](mouse-emblem-editor.md) (also the colour window of
-Customization).
+- Select Map: click a picture to move the cursor to it, click the cursor's own picture
+  to choose that map. Shift + wheel (or a tilting wheel) moves left / right.
+- Select Opponent (Battle Arena) and Select Team (Battle Arena, Team Formation, Test
+  Program): point at an entry to move to it, click it to pick it.
+- OKE Configuration → Hardware: point at a part in a parts list (Body, CPU, Weapon 1...)
+  to see it, click it to fit it (a weapon then opens Ammo Amount: wheel up / down, then
+  click or Enter). Energy / Output: click or hold the left button on the gauge to set
+  the value there. Privacy Level: point at Public / Private, click to choose.
+- OKE Configuration → Notes: click a cell (a note's symbols or its text) to move there,
+  click the cursor's cell again to edit it (circle). The Notes menus and the template
+  file list take point and click; so does the symbol keyboard (click a key to press it).
+  Marking notes for Move / Copy / Delete is still the triangle key.
+- OKE Configuration → OKE Customization: in Paint Pattern point at 1-4 to try it, click
+  to choose; in Polish point at a level, click to choose. Main / Accent Color: see
+  [mouse-emblem-editor.md](mouse-emblem-editor.md) (the same colour window).
+- OKE Configuration → Snapshot: **left drag** turns the OKE, **right drag** moves it,
+  the **wheel** zooms (up in, down out). Here the right button and the wheel belong to
+  the picture, so leave with Esc / cross on the keyboard or pad, and keep it with
+  Enter / circle.
+- System → Sound Levels: point at BGM / SE / VOICE to move there; click or hold the left
+  button on a bar to set the level there.
+- System → Customize Music: point at a list (Battle Mode, OKE Setup, Battles), click to
+  open it. In the track list point at a track to move to it, click it to tick or untick
+  it (triangle). Keep the ticks with Enter / circle, play a track with square.
+- System → Replay → Play Replay (and saving a replay): point at a file, click to load
+  it (or save over it); click Yes / No / Close in its questions. **Not tested:** the
+  cloud test save has no replays.
+
+**Not yet:** the replay folders' turning row of folders (use the wheel: Shift + wheel
+for left / right), and Matchmaking's own lists. The chip grid (Software Setup) and its
+menus: [mouse-chip-grid.md](mouse-chip-grid.md). The emblem editor:
+[mouse-emblem-editor.md](mouse-emblem-editor.md).
 
 ## The pointer
 
@@ -64,8 +90,8 @@ clicks there never reach the game.
 - Only the left and right buttons and the wheel do anything; the middle button does
   nothing yet.
 - A click picks the item on the next frame (1/60 s later), which you won't notice.
-- The wheel always means up / down, even on screens where left / right would be more
-  natural (Select Map's row of pictures).
+- The wheel means up / down everywhere except Snapshot (zoom); Shift + wheel gives
+  left / right (Select Map's row of pictures).
 - Clicking on a window that isn't active (a menu behind an open popup) does nothing.
 
 ## Where it lives
@@ -78,7 +104,11 @@ clicks there never reach the game.
 - The widgets: `src/game/ui.c` (menus, popups, questions), `src/game/entrance.c` (title
   menus), `src/game/osk.c` (keyboard), `src/game/battle_pause.c` (battle menu),
   `src/game/save_files.c` (save lists), `src/game/oke_card.c` (card grid),
-  `src/game/team_members.c` (Register Member slots and formation).
+  `src/game/team_members.c` (Register Member slots and formation), `src/game/team_card.c`
+  (Select Team), `src/game/battle_menu.c` (Select Map, Select Opponent, Sound Levels),
+  `src/game/oke_menu.c` (parts lists, gauge, Privacy Level, Snapshot), `src/game/oke_view.c`
+  (`oke_snapcam_mouse`), `src/game/oke_notes.c`, `src/game/oke_custom.c` (Paint Pattern,
+  Polish), `src/game/bgm_custom.c` (Customize Music), `src/game/replay_files.c`.
 - Test: `ctest -R mouse_input` (`tests/mouse_input_test.c`). For scripted runs:
   `chexa-pc --mouse N X Y`, `--click N X Y left|right|middle`, `--wheel N D` (X, Y in
   PSP pixels, N a displayed frame, D notches, up positive).

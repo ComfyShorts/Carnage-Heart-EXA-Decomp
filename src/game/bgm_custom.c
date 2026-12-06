@@ -37,6 +37,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "key_guide.h"
+#include "mouse.h"
 #include "music.h"
 #include "pad.h"
 #include "psp_shim.h"
@@ -227,6 +228,20 @@ bool bgm_custom_update(float dt)
         if (pad_repeat(k_buttons[i]))
             rep |= k_buttons[i];
     }
+    /* port: the mouse (docs/mod-features/mouse-menus.md). Lists: point to move, click
+     * to open. Tracks: point to move, click to tick or untick (triangle). */
+    int hit, old_list = g.list, old_track = g.track;
+    if (g.pane == 0) {
+        if ((mouse_click(&g.list, &hit) || mouse_hover(&g.list, &hit)) && hit < 3)
+            g.list = hit;
+    } else if (mouse_take(&g.track, &hit) && hit < music_track_count()) {
+        g.track = hit;
+        press |= PSP_CTRL_TRIANGLE;
+    } else if (mouse_hover(&g.track, &hit) && hit < music_track_count()) {
+        g.track = hit;
+    }
+    if ((g.list != old_list || g.track != old_track) && !(press & PSP_CTRL_TRIANGLE))
+        sound_se(SE_CURSOR, 1.0f);
     return bgm_custom_step(dt, press, rep);
 }
 
@@ -289,6 +304,8 @@ static void draw_lists(void)
         char buf[256];
         ui_pic(ui_part(0x4B + 2 * l + (on ? 1 : 0)), x + 0xE, ry, 1.0f, false);
         ui_text(list_text(l, buf, sizeof buf), on ? &white : &dark, x + 0x5A, ry, 1.0f);
+        if (g.pane == 0)
+            mouse_target(&g.list, l, x + 8, y + 6 + l * 0x11, 0xFD, 0x11); /* port: mouse */
     }
 }
 
@@ -307,6 +324,7 @@ static void draw_tracks(void)
             ui_fill(x + 8, ry, 0xAF, 0xD, ui_game_color(10, 0xFF));
         char buf[40];
         ui_text(track_title(row, buf, sizeof buf), cur ? &white : &dark, x + 0x11, ry + 1, 1.0f);
+        mouse_target(&g.track, idx, x + 8, ry - 1, 0xAF, 0x10); /* port: mouse */
     }
     ui_scroll_bar(x + RIGHT_W, y, RIGHT_H, n, ROWS, g.top);
 }

@@ -2,10 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in the remaining screens
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (step 5 of the keyboard-and-mouse plan, not merged)
+- **What changed:** point and click in the screens the owner listed: Select Map
+  (click a picture, click again to choose), Select Opponent, Select Team (Battle Arena,
+  Team Formation, Test Program), Hardware parts lists, the Energy / Output gauge,
+  Privacy Level, Notes (cells, template list, symbol keyboard), Paint Pattern and
+  Polish, Snapshot (left drag turns, right drag moves, wheel zooms), Sound Levels (rows
+  and bars), Customize Music (lists; tracks tick on click), Replay Data files and their
+  questions. `mouse.c`: `mouse_target_all`, `mouse_wheel`.
+- **Why:** the owner's screenshots of every screen where the mouse did nothing.
+- **Real or guess or not tested:**
+  - Real (cloud runs, test save): Select Map picked Wasteland by two clicks; Select
+    Opponent hover + click; Select Team (Battle Arena, Team Formation) hover + click;
+    Weapon 1 list hover, click opened Ammo Amount; Notes cell click then edit, symbol
+    keyboard key typed; Paint Pattern 3 and Polish 4 set by click; Snapshot turned,
+    moved and zoomed; SE level set by a drag on its bar; Customize Music list opened and
+    a track ticked by click.
+  - Not tested: Windows; the Replay Data list (the test save has no replays); the
+    Energy / Output gauge and Privacy Level by mouse; Notes' template list by mouse.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the PR.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`, `docs/DESIGN.md`, `docs/controls.md`.
+- **Known gaps:** replay folders' turning row; Matchmaking's own lists; marking notes
+  still needs triangle.
+
 ## 2026-12-06: the mouse in the emblem editor
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-jblqoc` (PR 4 of the keyboard-and-mouse plan, not merged)
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 78, merged 2026-12-06)
 - **What changed:** in the emblem editor the pointer over the canvas is the cursor;
   the left button held draws (Pencil), the right held erases; Line / Rectangle / Oval
   by drag or two clicks, Paint by click; the tool column (also switching tools while

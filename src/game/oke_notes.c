@@ -43,6 +43,7 @@
 #include "gu.h"
 #include "key_guide.h"
 #include "oke_card.h"
+#include "mouse.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
@@ -433,8 +434,10 @@ static void sel_templates(int x, int y, int cursor)
  * sound 9 when the cursor moves. */
 static void sel_input(void)
 {
-    int old = g.sel.cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old = g.sel.cursor, hit;
+    if ((mouse_click(&g.sel, &hit) || mouse_hover(&g.sel, &hit)) && hit < g.sel.count) {
+        g.sel.cursor = hit; /* port: mouse */
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         if (g.sel.cursor > 0)
             g.sel.cursor--;
         else if (pad_trigger(PSP_CTRL_UP))
@@ -464,6 +467,7 @@ static void sel_draw(void)
         int c = i == g.sel.cursor ? 0 : g.sel.color[i];
         TextStyle st = text_style(0, 6, 12, 12, 0, 4, ui_game_color(c, 0xFF), 0);
         ui_text(nz(g.sel.text[i]), &st, g.sel.x + 0xB, g.sel.y + 7 + i * SEL_ROW, 1.0f);
+        mouse_target(&g.sel, i, g.sel.x + 8, g.sel.y + 6 + i * SEL_ROW, 0x7F, SEL_ROW); /* port: mouse */
     }
 }
 
@@ -544,8 +548,15 @@ static void back_to_list(void)
  * key stops at the ends, a fresh press wraps. */
 static bool move_cursor(void)
 {
-    int row = g.row, col = g.col;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int row = g.row, col = g.col, hit;
+    /* port: a click on a cell moves the cursor there; on the cursor's own cell it is
+     * circle (docs/mod-features/mouse-menus.md) */
+    if (mouse_take(&g.row, &hit)) {
+        if (hit / 2 == g.row && hit % 2 == g.col)
+            mouse_confirm();
+        g.row = hit / 2;
+        g.col = hit % 2;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         if (g.row > 0)
             g.row--;
         else if (pad_trigger(PSP_CTRL_UP))
@@ -644,7 +655,9 @@ static int char_icon(int c)
 /* 1 OK, 0 cancel, -1 still open. */
 static int key_update(void)
 {
-    int cur = g.key_cursor;
+    int cur = g.key_cursor, hit;
+    if ((mouse_click(&g.key_cursor, &hit) || mouse_hover(&g.key_cursor, &hit)) && hit < KEY_COUNT)
+        g.key_cursor = hit; /* port: mouse */
     static const struct { uint32_t pad; int field, flag; } dirs[4] = {
         {PSP_CTRL_UP, 4, 1}, {PSP_CTRL_DOWN, 5, 2}, {PSP_CTRL_LEFT, 6, 0x10}, {PSP_CTRL_RIGHT, 7, 0x20}};
     for (int d = 0; d < 4; d++)
@@ -1219,8 +1232,11 @@ static void draw_keyboard(void)
         int pic = (int)gamedata_word(look, 0), pic_sel = (int)gamedata_word(look + 4, 0);
         int u = (int)gamedata_word(look + 8, 0), v = (int)gamedata_word(look + 12, 0);
         int w = (int)gamedata_word(look + 16, 0), h = (int)gamedata_word(look + 20, 0);
-        if (pic >= 0 && pic < 6 && g.key_pic[pic])
+        if (pic >= 0 && pic < 6 && g.key_pic[pic]) {
             picture_draw(g.key_pic[pic], x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            mouse_target(&g.key_cursor, i, x, y, picture_width(g.key_pic[pic]), /* port: mouse */
+                         picture_height(g.key_pic[pic]));
+        }
         if (sel && pic_sel >= 0 && pic_sel < 6 && g.key_pic[pic_sel])
             picture_draw(g.key_pic[pic_sel], x, y, 0, BLEND_ALPHA, (uint32_t)(p * 255) << 24 | 0xFFFFFF, 0, 0);
         Picture *label = g.key_pic[sel ? 7 : 6];
@@ -1293,6 +1309,12 @@ static void draw_list(void)
         if (y > 272 || y + row_height(k) + ROW_LAST < WIN_Y)
             continue;
         draw_row(k, y);
+        /* port: the mouse's cells, cut to the window */
+        int tw = tag_width(k), top = SDL_max(y - 2, WIN_Y), bottom = SDL_min(y + row_height(k) + 2, WIN_BOTTOM);
+        if (bottom > top) {
+            mouse_target(&g.row, k * 2, 3, top, tw - 6, bottom - top);
+            mouse_target(&g.row, k * 2 + 1, tw, top, WIN_W - tw - 5, bottom - top);
+        }
     }
     /* the cursor (+0x2B4, FUN_088ab724) on the cell: the tag (3, row - 2) tw - 6 wide,
      * the text (tw, row - 2) to 5 short of the window's right; rows + 4 high. It stays

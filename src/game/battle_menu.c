@@ -16,6 +16,7 @@
 #include "gu.h"
 #include "key_guide.h"
 #include "lesson.h"
+#include "mouse.h"
 #include "pad.h"
 #include "sound.h"
 #include "music.h"
@@ -1142,10 +1143,19 @@ static void vol_set(int row, int v)
     savedata_apply_volume(row);
 }
 
+/* The port's mouse on the bars (docs/mod-features/mouse-menus.md). */
+static int g_vol_bar;
+
 static int update_sound(void)
 {
-    int row = g.vol_cursor, before = vol_value(row);
-    if (pad_pressed(PSP_CTRL_TRIANGLE) && row == 2) {
+    int row = g.vol_cursor, before = vol_value(row), hit, mx, my;
+    if ((mouse_take(&g_vol_bar, &hit) || mouse_held(&g_vol_bar, false, &hit)) && hit < 3 && mouse_pos(&mx, &my)) {
+        g.vol_cursor = hit; /* port: click or hold on a bar sets the value there */
+        if (hit == row)
+            vol_set(row, SDL_clamp(mx - (VOL_X + 0x60), 0, 0x80));
+    } else if ((mouse_click(&g.vol_cursor, &hit) || mouse_hover(&g.vol_cursor, &hit)) && hit < 3) {
+        g.vol_cursor = hit; /* port: point at a row */
+    } else if (pad_pressed(PSP_CTRL_TRIANGLE) && row == 2) {
         voice_play(gamedata_string(SAMPLE_VOICE));
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         voice_stop();
@@ -1210,6 +1220,8 @@ static void draw_sound(void)
                 picture_draw_ex(bar, x + 0x60, ry + (0xD - bh) / 2 + 6, 0, v, bh, 0, 0, bw, bh, BLEND_ALPHA,
                                 0xFFFFFFFF, 0, 0, 0, 0);
         }
+        mouse_target(&g.vol_cursor, row, x + 8, ry + 6, 0xFD, 0x11); /* port: mouse */
+        mouse_target(&g_vol_bar, row, x + 0x5C, ry + 5, 0x88, 0xF);
     }
     if (g.vol_cursor == 2) {
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
@@ -1490,6 +1502,15 @@ static int update_stages(void)
     int old_cursor = g.stage_cursor;
     if (g.stage_cursor >= n)
         g.stage_cursor = 0;
+    /* port: a click on a picture moves the cursor to it; on the cursor's own picture
+     * it chooses it (docs/mod-features/mouse-menus.md) */
+    int hit;
+    if (mouse_take(&g.stage_cursor, &hit) && hit < n) {
+        if (hit == g.stage_cursor)
+            mouse_confirm();
+        else
+            g.stage_cursor = hit;
+    }
     /* FUN_08ab00d0: a held key stops at either end; a fresh press there goes round to
      * the other end. */
     if (pad_repeat(PSP_CTRL_LEFT)) {
@@ -1637,7 +1658,9 @@ static int update_arena(void)
 static int update_teams(void)
 {
     int old_cursor = g.team_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    if (team_card_list_mouse(&g.team_cursor)) { /* the port's mouse */
+        g.message = NULL;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_TEAMS - 1 : 0;
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {
@@ -1688,8 +1711,10 @@ static int opp_under_cursor(void)
 
 static int update_opponents(void)
 {
-    int old = g.opp_top + g.opp_row, n = g.opp_count;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old = g.opp_top + g.opp_row, n = g.opp_count, hit;
+    if ((mouse_click(&g.opp_row, &hit) || mouse_hover(&g.opp_row, &hit)) && g.opp_top + hit < n) {
+        g.opp_row = hit; /* the port's mouse: a row in view */
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         if (g.opp_top + g.opp_row < 1) {
             if (pad_trigger(PSP_CTRL_UP)) {
                 int shown = SDL_min(OPP_ROWS, n);
@@ -2213,6 +2238,7 @@ static void draw_stage_row(void)
             continue;
         ui_fill(x + 4, y + 4, pw, ph, 0x5A000000);
         ui_pic(ui_part(stage_part(list[idx])), x, y, 1.0f, false);
+        mouse_target(&g.stage_cursor, idx, x, y, pw, ph); /* port: mouse */
     }
     int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
     battle_menu_draw_stage_arrows(cx, y, pw, ph, g.stage_cursor > 0, g.stage_cursor < n - 1);
@@ -2425,6 +2451,7 @@ static void draw_opponent_list(void)
     for (int r = 0; r < OPP_ROWS && g.opp_top + r < g.opp_count; r++) {
         int id = g.opp_ids[g.opp_top + r], ry = y + 8 + r * 16;
         bool cur = r == g.opp_row;
+        mouse_target(&g.opp_row, r, x + 8, ry - 2, 0xA8, 16); /* the port's mouse */
         if (cur)
             ui_fill(x + 8, ry, 0xA8, 0xC, 0xFF6D6D6D);
         else if (id == g.opponent)

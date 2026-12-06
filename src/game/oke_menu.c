@@ -40,6 +40,7 @@
 #include "oke_view.h"
 #include "part_view.h"
 #include "osk.h"
+#include "mouse.h"
 #include "pad.h"
 #include "sound.h"
 #include "psp_shim.h"
@@ -443,6 +444,27 @@ static void update_snapshot(void)
         if (pad_held(keys[i]))
             held |= keys[i];
     oke_snapcam_input(&g.snap, lx, ly, held);
+    /* port: the mouse (docs/mod-features/mouse-menus.md): left drag turns, right drag
+     * moves, the wheel zooms */
+    static int last_x, last_y;
+    static bool was_held;
+    int mx = 0, my = 0, hit;
+    bool left = mouse_held(&g.snap, false, &hit), right = !left && mouse_held(&g.snap, true, &hit);
+    if ((left || right) && mouse_pos(&mx, &my)) {
+        if (was_held) {
+            int dx = mx - last_x, dy = my - last_y;
+            if (left)
+                oke_snapcam_mouse(&g.snap, dx, dy, 0, 0, 0);
+            else
+                oke_snapcam_mouse(&g.snap, 0, 0, dx, dy, 0);
+        }
+        last_x = mx;
+        last_y = my;
+    }
+    was_held = left || right;
+    int notches = mouse_wheel(&g.snap);
+    if (notches)
+        oke_snapcam_mouse(&g.snap, 0, 0, 0, 0, notches);
 }
 
 /* Snapshot's key guide: the CKeyGuideWnd at +0x58 ((1, 0xCE) on part 0xE0, style (0, 6,
@@ -596,6 +618,9 @@ static int slider_field(int item)
     return item == HWI_ENERGY ? HW_ENERGY : HW_OUTPUT;
 }
 
+/* The port's mouse: where the slider's gauge was drawn (0 to SLIDER_MAX across). */
+static int g_gauge_x, g_gauge_w;
+
 static void open_slider(int item)
 {
     const OkeDataBase *card = savedata_card(current());
@@ -610,8 +635,13 @@ static void open_slider(int item)
 
 static void update_slider(void)
 {
-    int old = g.slider_value;
-    if (pad_repeat(PSP_CTRL_LEFT)) {
+    int old = g.slider_value, hit, mx, my;
+    /* port: click or hold the left button on the gauge to set the value there
+     * (docs/mod-features/mouse-menus.md) */
+    if ((mouse_take(&g.slider_value, &hit) || mouse_held(&g.slider_value, false, &hit)) && mouse_pos(&mx, &my) &&
+        g_gauge_w > 0) {
+        g.slider_value = SDL_clamp((mx - g_gauge_x) * SLIDER_MAX / g_gauge_w, SLIDER_MIN, SLIDER_MAX);
+    } else if (pad_repeat(PSP_CTRL_LEFT)) {
         if (g.slider_value > SLIDER_MIN)
             g.slider_value--;
         else if (pad_trigger(PSP_CTRL_LEFT))
@@ -667,8 +697,10 @@ static void update_name(void)
  * FUN_089eeaf0): 1 for Private, 0 for Public. */
 static void update_privacy(void)
 {
-    int old = g.privacy;
-    if (pad_repeat(PSP_CTRL_UP) || pad_repeat(PSP_CTRL_DOWN)) {
+    int old = g.privacy, hit;
+    if (mouse_click(&g.privacy, &hit) || mouse_hover(&g.privacy, &hit)) { /* port: mouse */
+        g.privacy = hit;
+    } else if (pad_repeat(PSP_CTRL_UP) || pad_repeat(PSP_CTRL_DOWN)) {
         bool up = pad_repeat(PSP_CTRL_UP);
         int to = g.privacy + (up ? -1 : 1);
         if (to >= 0 && to <= 1)
@@ -822,8 +854,10 @@ static void update_parts(void)
         update_ammo();
         return;
     }
-    int old_cursor = g.part_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old_cursor = g.part_cursor, hit;
+    if ((mouse_click(&g.part_cursor, &hit) || mouse_hover(&g.part_cursor, &hit)) && hit < g.part_count)
+        g.part_cursor = hit; /* port: mouse */
+    else if (pad_repeat(PSP_CTRL_UP))
         g.part_cursor = g.part_cursor > 0 ? g.part_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? g.part_count - 1 : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.part_cursor = g.part_cursor < g.part_count - 1 ? g.part_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.part_cursor;
@@ -966,8 +1000,10 @@ static void draw_privacy(void)
 {
     int x = 0x8C, y = g.top.y + g.top.cursor * g.top.pitch;
     ui_frame(ui_part(PART_BF_SWND2), x, y, 0x68, 0x24, 8, 1.0f);
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 2; i++) {
         ui_text(nz(dstr(0x61 + i)), dark(), x + 0xC, y + 6 + i * 0xC, 1.0f);
+        mouse_target(&g.privacy, i, x + 8, y + 6 + i * 0xC, 0x58, 0xC); /* port: mouse */
+    }
     draw_cursor(x + 8, y + 6 + g.privacy * 0xC, 0x58, 0xC);
 }
 
@@ -994,6 +1030,9 @@ static void draw_slider(int x, int y)
         ui_fill(x + 0x12, y + 0x17, 0xB6, 12, 0xFF404040);
     }
     int fw = (fill ? picture_width(fill) : 0xA0) * g.slider_value / SLIDER_MAX;
+    g_gauge_x = x + 0x1F; /* port: mouse */
+    g_gauge_w = fill ? picture_width(fill) : 0xA0;
+    mouse_target(&g.slider_value, 0, x + 0x12, y + 0x15, 0xB6, 16);
     if (fill)
         picture_draw_ex(fill, x + 0x1F, y + 0x19, 0, fw, picture_height(fill), 0, 0, fw, picture_height(fill),
                         BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
@@ -1538,6 +1577,8 @@ static void draw_parts(void)
         ui_text(nz(part_name(item, id)), &st, x + (icon ? 0x1E : 0xB), ry, 1.0f);
         if (icon)
             draw_part_icon(item, id, x + 0xB, ry - 2);
+        if (!g.ammo_open)
+            mouse_target(&g.part_cursor, i, x + 8, ry - 2, 0x98, 16); /* port: mouse */
     }
     if (g.part_count > PART_ROWS)
         draw_scroll_bar(x + l.list[2], y, l.list[3]);
@@ -1675,6 +1716,7 @@ void oke_menu_draw(void)
         oke_view_draw_snapshot_live(savedata_card(current()), &g.snap);
         sceGuEnable(GU_BLEND);
         draw_snapshot_window();
+        mouse_target_all(&g.snap, 0, 0, 0, 0x1E0, 0xCE); /* port: mouse (above the key guide) */
     } else if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
         oke_view_draw(savedata_card(current()));
         sceGuEnable(GU_BLEND);

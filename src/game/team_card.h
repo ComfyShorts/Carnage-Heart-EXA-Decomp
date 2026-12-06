@@ -49,5 +49,8 @@ void team_card_draw_emblem_size(int team, int x, int y, int size);
 #define TEAM_LIST_PITCH 0x68 /* measured on the owner's PPSSPP shot; the game bends its cards on a carousel */
 #define TEAM_LIST_ROWS 2
 void team_card_list_draw(int cursor, int scroll);
+/* The port's mouse on that list: pointing at a team card in view moves the cursor to
+ * it, a click picks it (circle on the next frame). True when the cursor moved. */
+bool team_card_list_mouse(int *cursor);
 
 #endif

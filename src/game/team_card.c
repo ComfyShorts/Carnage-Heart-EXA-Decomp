@@ -11,6 +11,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "oke_card.h"
+#include "mouse.h"
 #include "picture.h"
 #include "psp_shim.h"
 #include "savedata.h"
@@ -280,6 +281,19 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y)
  * Formation and the Battle Arena (CBattleArenaMngr builds it with the same call):
  * one column of team cards (type 2), the cursor (lc_cur, part 0xB6) on the one under
  * it, the scroll bar at the screen's right. */
+static int g_list_owner; /* the port's mouse: the list's targets */
+
+bool team_card_list_mouse(int *cursor)
+{
+    int hit;
+    if ((mouse_click(&g_list_owner, &hit) || mouse_hover(&g_list_owner, &hit)) && hit >= 0 && hit < SAVE_TEAMS &&
+        hit != *cursor) {
+        *cursor = hit;
+        return true;
+    }
+    return false;
+}
+
 void team_card_list_draw(int cursor, int scroll)
 {
     /* the teams out of view (FUN_08aceeb4, list mode 2: picture 0x33, camera
@@ -292,6 +306,9 @@ void team_card_list_draw(int cursor, int scroll)
         if (t >= SAVE_TEAMS)
             break;
         team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_LIST_PITCH, true);
+        if (r < TEAM_LIST_ROWS) /* the port's mouse: the cards in view */
+            mouse_target(&g_list_owner, t, TEAM_LIST_X - 1, TEAM_LIST_Y + r * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1,
+                         TEAM_LIST_PITCH);
     }
     /* the cursor (FUN_088b3d78: the row's width - 1 at x - 1); its height is the row
      * pitch, 2 px above the card, as the owner's PPSSPP shot measures it (the card

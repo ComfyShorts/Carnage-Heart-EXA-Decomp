@@ -496,6 +496,29 @@ void oke_snapcam_input(OkeSnapCam *c, int lx, int ly, uint32_t held)
         c->move[i] = clampf(c->move[i], -SNAP_MOVE_MAX, SNAP_MOVE_MAX);
 }
 
+/* The port's mouse (not in the game; docs/mod-features/mouse-menus.md): a left drag
+ * turns, a right drag moves, the wheel zooms, kept in the same limits as the keys. */
+#define SNAP_MOUSE_TURN 0.01f  /* radians a pixel */
+#define SNAP_MOUSE_MOVE 0.05f  /* a pixel */
+#define SNAP_MOUSE_ZOOM 1.0f   /* a notch: five frames of L / R */
+void oke_snapcam_mouse(OkeSnapCam *c, int turn_dx, int turn_dy, int move_dx, int move_dy, int wheel)
+{
+    c->yaw += (float)turn_dx * SNAP_MOUSE_TURN;
+    c->pitch = clampf(c->pitch + (float)turn_dy * SNAP_MOUSE_TURN, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    if (c->yaw < -VIEW_PI)
+        c->yaw += 2.0f * VIEW_PI;
+    else if (c->yaw > VIEW_PI)
+        c->yaw -= 2.0f * VIEW_PI;
+    if (move_dx || move_dy) {
+        float step[3];
+        /* the picture follows the pointer: dragging right moves the view left */
+        oke_snapcam_move_axes(c, -(float)move_dx * SNAP_MOUSE_MOVE, (float)move_dy * SNAP_MOUSE_MOVE, step);
+        for (int i = 0; i < 3; i++)
+            c->move[i] = clampf(c->move[i] + step[i], -SNAP_MOVE_MAX, SNAP_MOVE_MAX);
+    }
+    c->zoom = clampf(c->zoom - (float)wheel * SNAP_MOUSE_ZOOM, SNAP_ZOOM_MIN, SNAP_ZOOM_MAX); /* up: in */
+}
+
 void oke_snapcam_frame(int body, const float bone_at[3], const OkeSnapCam *c, OkeViewFrame *v)
 {
     memset(v, 0, sizeof *v);

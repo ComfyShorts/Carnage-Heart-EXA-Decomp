@@ -14,6 +14,7 @@ typedef struct Target {
     const void *owner; /* NULL: a blocker */
     int index, x, y, w, h;
     bool takes_right;  /* a right press here is the item's, not cross */
+    bool takes_wheel;  /* the wheel here is the item's, not up / down */
 } Target;
 
 /* Drawn this frame (cur) and last frame (last): the input of a frame sees what the
@@ -29,6 +30,8 @@ static const Target *g_click;        /* where this frame's left click landed */
 static bool g_confirm_next;          /* a click was taken: circle on the next frame */
 static int g_wheel_pending;          /* notches not yet pressed */
 static int g_wheel_x_pending;        /* sideways notches not yet pressed */
+static const void *g_wheel_owner;    /* the item that took this frame's notches */
+static int g_wheel_taken;
 /* Drags: the item the left button went down on, and the item it came up over */
 static struct {
     const void *owner;
@@ -50,7 +53,18 @@ static struct {
 void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, bool takes_right)
 {
     if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
-        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, takes_right};
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, takes_right, false};
+}
+
+void mouse_target_all(const void *owner, int index, int x, int y, int w, int h)
+{
+    if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, true, true};
+}
+
+int mouse_wheel(const void *owner)
+{
+    return owner && g_wheel_owner == owner ? g_wheel_taken : 0;
 }
 
 void mouse_target(const void *owner, int index, int x, int y, int w, int h)
@@ -132,6 +146,14 @@ uint32_t mouse_frame(void)
     }
     if (!m.right_held && m.right == g_prev.right)
         g_rpress.down = false;
+    /* the wheel over an item that takes it is the item's, all the notches at once */
+    g_wheel_owner = NULL;
+    g_wheel_taken = 0;
+    if (m.inside && g_hit && g_hit->takes_wheel && m.wheel != g_prev.wheel) {
+        g_wheel_owner = g_hit->owner;
+        g_wheel_taken = m.wheel - g_prev.wheel;
+        g_prev.wheel = m.wheel;
+    }
     g_wheel_pending += m.wheel - g_prev.wheel;
     g_wheel_pending = SDL_clamp(g_wheel_pending, -8, 8);
     if (g_wheel_pending > 0) {

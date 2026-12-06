@@ -92,6 +92,9 @@ uint32_t oke_snapcam_back_color(int back);
  * the held buttons: the d-pad moves 0.1 along the view's right / up (FUN_088bd2a4),
  * L / R zoom 0.2 in / out; zoom kept in -5 .. 50, each move axis in -5 .. 5. */
 void oke_snapcam_input(OkeSnapCam *c, int lx, int ly, uint32_t held);
+/* The port's mouse in Snapshot: pixels dragged with the left button (turn) and the
+ * right (move), and wheel notches (up zooms in). */
+void oke_snapcam_mouse(OkeSnapCam *c, int turn_dx, int turn_dy, int move_dx, int move_dy, int wheel);
 /* The world-space step of a camera-space (dx, dy) move for the given turn. */
 void oke_snapcam_move_axes(const OkeSnapCam *c, float dx, float dy, float out[3]);
 /* The snapshot camera for body type `body` whose bone (SNAP_TABLE's) stands at
