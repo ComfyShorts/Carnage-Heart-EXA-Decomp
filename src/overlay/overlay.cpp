@@ -346,8 +346,10 @@ void page_graphics(void)
         int v = g_settings.gpu ? 1 : 0;
         ImGui::TextUnformatted("Drawing");
         next_start_note();
-        help_marker("GPU: the graphics card (Vulkan). Being built in steps: for now it draws menus, story "
-                    "scenes and battles alongside the CPU (not faster yet); a frame it can't draw is shown from "
+        help_marker("GPU: the graphics card (Vulkan). Being built in steps: it draws menus, story scenes and "
+                    "battles, and the CPU skips drawing what it draws. A frame it can't draw is shown from the "
+                    "CPU's picture at 1x. No PSP dithering on the GPU. If the GPU can't start, the port uses "
+                    "software and the log says why. Present with doesn't apply to GPU."); a frame it can't draw is shown from "
                     "the CPU's picture at 1x. No PSP dithering on the GPU. If the GPU can't start, the port uses "
                     "software and the log says why. Present with doesn't apply to GPU.");
         ImGui::SetNextItemWidth(-1);

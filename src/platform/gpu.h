@@ -98,6 +98,19 @@ int psp_gpu_tex_find(uint64_t key);
  * number, or -1. */
 int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h, int levels);
 
+/* Step 5: true while the selected target is GPU-only: the software GE skips its
+ * primitives (VRAM goes stale until copied back). */
+bool psp_gpu_ge_owned(void);
+/* VRAM offsets off..off+len-1 are about to be read (a texture, a CLUT, a block transfer,
+ * a snapshot) or drawn by the software GE: GPU-only targets there are copied back. */
+void psp_gpu_ge_sync_vram(uint32_t off, uint32_t len);
+/* The game displayed this buffer: its next draw starts a new frame. */
+void psp_gpu_ge_frame_end(uint32_t fbp, int psm, int fbw);
+/* --gpu-both: the software GE draws every frame as well (never GPU-only). */
+void psp_gpu_set_keep_software(bool on);
+/* Frames shown GPU-only and with both renderers, and copy-backs so far. */
+void psp_gpu_ge_stats(uint32_t *frames_only, uint32_t *frames_both, uint32_t *copybacks);
+
 /* Main thread: the GPU picture of the displayed buffer, if it is complete and VRAM
  * holds nothing the game wrote itself since; else NULL (show the software picture). */
 SDL_Texture *psp_gpu_ge_shown(uint32_t fbp, int psm, int fbw);

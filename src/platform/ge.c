@@ -821,6 +821,7 @@ typedef struct Target {
     int qslot;              /* 0 the VRAM buffer, 1 its high-resolution shadow (queue_target) */
     const struct Target *hi; /* do_prim's: the shadow drawn alongside, or NULL */
     const GpuState *gpu;    /* do_prim's: the GPU renderer draws it too (gpu.c), or NULL */
+    bool gpu_only;          /* do_prim's: GPU-only buffer, the software raster skips it */
     bool fog;               /* fog on a transformed primitive */
     bool spec;              /* lit with the separate specular colour (LMODE 1) */
     uint32_t fog_color;
@@ -1613,6 +1614,7 @@ void psp_ge_decode_rows(const uint8_t *src, int psm, int fbw, int w, int h, uint
     }
 }
 
+static bool g_gpu_on;             /* the GPU renderer draws too (psp_ge_set_gpu) */
 static SDL_AtomicInt g_scale_req; /* the settings' scale (0/1 = off) */
 static int g_scale = 1;           /* the scale the shadows use, changed between lists */
 static uint32_t g_list_gen = 1;
@@ -1625,6 +1627,8 @@ void psp_ge_set_render_scale(int n)
 
 void psp_ge_note_display(uint32_t off, int bufw, int psm)
 {
+    if (g_gpu_on)
+        psp_gpu_ge_frame_end(off, psm, bufw);
     if (g_disp_fb[0].fbp == off && g_disp_fb[0].psm == psm && g_disp_fb[0].fbw == bufw)
         return;
     g_disp_fb[1] = g_disp_fb[0]; /* the two most recent, newest first */
@@ -2197,9 +2201,16 @@ direct: {
  * the plan (docs/DESIGN.md): what the GPU can't draw yet marks the copy incomplete, and
  * the display shows the software picture for it. */
 
-static bool g_gpu_on;
-
 void psp_ge_set_gpu(bool on) { g_gpu_on = on; }
+
+void psp_ge_sync_vram(uint32_t off, uint32_t len)
+{
+    if (!g_gpu_on || !g_ge_lock)
+        return;
+    SDL_LockMutex(g_ge_lock);
+    psp_gpu_ge_sync_vram(off, len);
+    SDL_UnlockMutex(g_ge_lock);
+}
 
 /* Textures for the GPU (step 3): decoded to RGBA once and kept there by a key, the hash
  * of their place, format, CLUT and bytes. The bytes are hashed again only when they may
@@ -2243,6 +2254,26 @@ static void gpu_tex_written(uintptr_t lo, uintptr_t hi)
 
 /* The primitive's texture on the GPU: its number, or -1 (and why in *no). With
  * mipmaps every level goes up; each must be half the one before, as the GPU wants. */
+/* The bytes a texture's levels span (the software GE's view of it). */
+static bool tex_range(const Tex *x, uintptr_t *lo_out, uintptr_t *hi_out)
+{
+    uintptr_t lo = UINTPTR_MAX, hi = 0;
+    int levels = x->mip ? x->levels : 1;
+    for (int l = 0; l < levels && l < 8; l++) {
+        const TexLevel *L = &x->lv[l];
+        if (!L->base)
+            continue;
+        size_t rows = x->swizzle ? (size_t)((L->h + 7) & ~7) : (size_t)L->h;
+        size_t bytes = rows * (size_t)L->stride * (size_t)x->bpp / 8;
+        uintptr_t a = (uintptr_t)L->base;
+        lo = a < lo ? a : lo;
+        hi = a + bytes > hi ? a + bytes : hi;
+    }
+    *lo_out = lo;
+    *hi_out = hi;
+    return hi > lo;
+}
+
 static int gpu_texture(const Target *t, const char **no)
 {
     const Tex *x = &t->tx;
@@ -2351,11 +2382,15 @@ static uint8_t gpu_stencil_value(int psm, uint32_t v)
 }
 
 /* The GPU's state for a primitive; false if it can't draw it yet. */
-static bool gpu_begin(const Target *t, GpuState *s)
+static bool gpu_begin(const Target *t, GpuState *s, bool *only)
 {
     uint32_t fbp = (uint32_t)(t->fb - g_vram);
+    *only = false;
     if (!is_displayed(fbp, t->psm, t->fbw) || !psp_gpu_ge_target(fbp, t->psm, t->fbw, t->fb))
         return false;
+    /* GPU-only: a primitive the GPU can't draw is left out of this frame (gpu.c goes back
+     * to both renderers from the next frame). */
+    *only = psp_gpu_ge_owned();
     memset(s, 0, sizeof *s);
     const char *no = (g_ge.reg[CMD_LOE] & 1) ? "logic ops" : (g_ge.reg[CMD_CTE] & 1) ? "color test" : NULL;
     if (!no && t->clear) {
@@ -2569,6 +2604,8 @@ static void emit(const Target *t, int kind, const Vtx *a, const Vtx *b, const Vt
 {
     if (t->gpu)
         gpu_emit(t, kind, a, b, c);
+    if (t->gpu_only)
+        return; /* step 5: only the GPU draws this buffer (gpu.c copies it back when read) */
     const Target *h = t->hi;
     if (h) {
         if (g_rq.threads > 1 && !g_rq.direct)
@@ -2689,8 +2726,17 @@ static void do_prim(uint32_t data)
     if (g_gpu_on) {
         /* A draw into a texture the GPU keeps: hashed again at its next use. */
         gpu_tex_written((uintptr_t)t.fb, (uintptr_t)t.fb + (size_t)t.fbw * (size_t)(t.by1 + 1) * (t.psm == 3 ? 4 : 2));
-        if (gpu_begin(&t, &gs))
+        /* Step 5: what this primitive reads, and where the software GE draws, must
+         * hold the GPU's picture when the buffer was GPU-only. */
+        uintptr_t tlo, thi;
+        if (t.tex && tex_range(&t.tx, &tlo, &thi) && tlo >= (uintptr_t)g_vram && tlo < (uintptr_t)g_vram + PSP_EDRAM_SIZE)
+            psp_gpu_ge_sync_vram((uint32_t)(tlo - (uintptr_t)g_vram), (uint32_t)(thi - tlo));
+        if (gpu_begin(&t, &gs, &t.gpu_only))
             t.gpu = &gs;
+        if (!t.gpu_only && t.fb >= g_vram && t.fb < g_vram + PSP_EDRAM_SIZE)
+            psp_gpu_ge_sync_vram((uint32_t)(t.fb - g_vram), (uint32_t)((size_t)t.fbw * (size_t)(t.by1 + 1) * (t.psm == 3 ? 4 : 2)));
+        if (t.gpu_only)
+            t.hi = NULL;
     }
 
     Vtx win[3];
@@ -2793,6 +2839,9 @@ static void do_transfer(void)
     int w = (arg(CMD_TRXSIZE) & 0x3FF) + 1, h = ((arg(CMD_TRXSIZE) >> 10) & 0x3FF) + 1;
     const uint8_t *s = psp_ge_ptr(src);
     uint8_t *d = psp_ge_ptr(dst);
+    if (g_gpu_on && s >= g_vram && s < g_vram + PSP_EDRAM_SIZE)
+        psp_gpu_ge_sync_vram((uint32_t)(s - g_vram) + (uint32_t)((sy * sw + sx) * bpp),
+                             (uint32_t)(((h - 1) * sw + w) * bpp));
     for (int y = 0; y < h; y++)
         memmove(d + ((size_t)(dy + y) * dw + dx) * bpp, s + ((size_t)(sy + y) * sw + sx) * bpp, (size_t)w * bpp);
     shadow_transfer(d, dw, bpp, dx, dy, w, h);
@@ -2923,6 +2972,9 @@ static void run_list_queued(GeList *l)
         case CMD_CLOAD: {
             uint32_t addr = arg(CMD_CBP) | (g_ge.reg[CMD_CBPH] & 0xFF0000) << 8;
             uint32_t bytes = (a & 0x3F) * 32;
+            const uint8_t *cp = psp_ge_ptr(addr);
+            if (g_gpu_on && cp >= g_vram && cp < g_vram + PSP_EDRAM_SIZE)
+                psp_gpu_ge_sync_vram((uint32_t)(cp - g_vram), bytes);
             memcpy(g_ge.clut, psp_ge_ptr(addr), bytes > sizeof g_ge.clut ? sizeof g_ge.clut : bytes);
             g_clut_gen++; /* the decoded table is stale */
             break;

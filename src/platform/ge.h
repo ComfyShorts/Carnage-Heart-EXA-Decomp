@@ -73,6 +73,10 @@ void psp_ge_shadow_unlock(void);
 
 /* The GPU renderer (gpu.c) draws a copy of the displayed buffers. Call at start-up. */
 void psp_ge_set_gpu(bool on);
+/* Before reading VRAM offsets off..off+len-1 outside the GE (a snapshot, a screenshot):
+ * the GPU renderer's picture of a buffer the CPU didn't draw is copied there first.
+ * The game thread only. */
+void psp_ge_sync_vram(uint32_t off, uint32_t len);
 /* Rows 0..h-1, columns 0..w-1 of a buffer in a frame-buffer format (psm 0-3), as
  * RGBA8888 (R in the low byte; 565's alpha is 255). */
 void psp_ge_decode_rows(const uint8_t *src, int psm, int fbw, int w, int h, uint32_t *rgba);
