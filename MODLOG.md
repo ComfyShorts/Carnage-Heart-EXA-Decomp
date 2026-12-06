@@ -26,7 +26,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** `docs/battle.md` (replay camera, camera editor).
 - **Known gaps:** frames play only with the Active camera, as in the game; the preview
   camera can pass through rocks and trees (only the ground is avoided, as in the code).
-=======
+
 ## 2026-12-06: Notes menu matches PPSSPP; template files and Copy from Card ported
 
 - **Date:** 2026-12-06
