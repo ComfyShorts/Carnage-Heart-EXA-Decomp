@@ -324,6 +324,19 @@ void savedata_set_chip_page(int page);
 int savedata_chip_page_cursor(int page);
 void savedata_set_chip_page_cursor(int page, int index);
 
+/* CCommentSceneDataBase (+0x45348): Notes' 8 template files (see savedata.c). A
+ * template is NOTE_TEMPLATE_SIZE bytes: a card's notes block (OkeDataBase.comments,
+ * 0x460 bytes), then 10 words "tag taken" at +0x460 and 10 words "text taken" at
+ * +0x488. Names are up to 0x14 characters. */
+#define NOTE_TEMPLATES 8
+#define NOTE_TEMPLATE_SIZE 0x4B4
+#define NOTE_TEMPLATE_NAME 0x15
+uint8_t *savedata_note_template(int i);
+const char *savedata_note_template_name(int i);
+void savedata_set_note_template_name(int i, const char *name);
+bool savedata_note_template_saved(int i);
+void savedata_set_note_template_saved(int i, bool saved);
+
 /* CBattleFieldStateDataBase (+0x47F30, FUN_0889d2b8): a word per stage, 1 when its map
  * can be chosen. FUN_0889ed84: available when 1, never stage 13. */
 #define SAVE_STAGES 0xAF

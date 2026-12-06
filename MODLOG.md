@@ -2,6 +2,50 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Notes menu matches PPSSPP; template files and Copy from Card ported
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-6a6eox`, `3dd0144` (PR 65, not merged)
+- **What changed:**
+  - Notes' square menu (Paste Template File / Copy from Card / Delete All) and the
+    marking menu (Move / Copy / Delete / Save Template File) sit down the screen's left
+    under the title band, as PPSSPP shows, instead of at the right. The key guide hides
+    while a menu is open; Copy from Card's help line is the game's 0x131.
+  - The button keyboard (tags): the title bands hide while it's open, and the list, its
+    help line, key guide and cursor stay visible under the dim, as PPSSPP shows. The
+    keys themselves were already in the game's places (the owner's port window was just
+    smaller than the PPSSPP one).
+  - New: Paste Template File (list of 8 templates, the template follows the cursor
+    until circle), Save Template File (pick a template, name it on the keyboard), Copy
+    from Card > From other OKE Card (card grid, "Currently editing OKE Card." / "This
+    OKE Card is blank." notices, "Copy notes?") and > From Save Data (Story / Battle
+    Data, then a save file, then that save's card grid).
+  - The 8 templates are saved in the shared block (`savedata_note_template*`); new
+    games name them "Template File 1".."8"; older port saves get those names back.
+  - New checks in `tests/savedata_test.c` (template names, place, save and load).
+- **Why:** the owner's PPSSPP comparison of the Notes screens; two menu items said
+  "isn't ported".
+- **Real or guess or not tested:**
+  - Real (from the code): `CCommentWnd` `FUN_088ab054` (menus), `FUN_088ac188`,
+    `FUN_088a8f80`, `FUN_088ac360`, `FUN_088ac564`, `FUN_088ac96c`, `FUN_088acc1c`,
+    `FUN_088a9154`, `FUN_088a93a8`, `FUN_088abe74`, `FUN_088a8b5c`, `FUN_088a8cdc`;
+    `CCommentSelectWnd` `FUN_088a5770` / `FUN_088a5d60`; `CCommentSceneDataBase`
+    `FUN_088a50dc` .. `FUN_088a5400`; draws `FUN_088a9cc8`, `FUN_088aa07c`.
+  - Checked in the cloud against the owner's 5 PPSSPP shots (keyboard, menu, template
+    list, Copy from Card popup, Delete All): places and sizes match.
+  - Guess: the OKE viewer keeps drawing behind the card grid; the help under "Delete
+    all notes?" follows PPSSPP (0x128), not the code (0x132).
+  - Stand-in: From Save Data's Story / Battle popup and file list (the game uses the
+    PSP's own load list).
+  - Not tested on Windows. The card grid and From Save Data have no PPSSPP shot yet.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Notes. Square: the menu is at the top left. Triangle two notes,
+  circle, Save Template File, circle, OK the name; then square > Paste Template File
+  pastes them where the cursor is (move with the d-pad, circle to keep). Square > Copy
+  from Card > From other OKE Card: pick another card, Yes copies its notes.
+- **Docs updated:** `docs/screens.md` (Notes row).
+- **Known gaps:** windows' slide-in animations; Story Mode's card count in the grid.
+
 ## 2026-12-06: Edit Replay Camera preview matches PPSSPP
 
 - **Date:** 2026-12-06
