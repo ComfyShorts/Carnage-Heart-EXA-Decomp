@@ -32,11 +32,14 @@ typedef struct GpuVtx {
     float w;        /* clip w, for perspective-correct texture coordinates (1: none) */
     float u, v;     /* texture coordinates, 0..1 across level 0 */
     uint32_t color; /* R in the low byte, A (the PSP's stencil) in the high byte */
+    float fog;      /* 1 = no fog, 0 = all fog colour */
+    uint32_t spec;  /* the separate specular colour (LMODE 1), RGB */
 } GpuVtx;
 
 typedef struct GpuState {
     bool clear;                      /* clear mode */
-    bool write_rgb, write_a, write_z; /* what it writes */
+    uint8_t wmask;                   /* channels written: bit 0 R, 1 G, 2 B, 3 A */
+    bool write_z;
     bool ztest;
     uint8_t zfunc;                   /* the PSP's 0..7 */
     bool blend;
@@ -51,6 +54,18 @@ typedef struct GpuState {
     uint32_t tenv;                   /* TEC: the environment colour */
     bool atest;                      /* the alpha test */
     uint8_t at_func, at_ref, at_mask;
+    /* Step 4 */
+    uint8_t mip;                     /* mipmaps: 0 none, 1 nearest level, 2 between two */
+    bool lod_const;                  /* TLEVEL constant: the level is lod_bias */
+    float lod_bias;
+    bool fog;                        /* fog towards fog_color */
+    uint32_t fog_color;
+    bool spec;                       /* add the separate specular colour */
+    bool stencil;                    /* the stencil test and its operations (STE) */
+    uint8_t st_func, st_ref, st_mask, sop_fail, sop_zfail, sop_zpass;
+    bool st_write;                   /* without STE: the stencil takes st_ref where drawn
+                                      * (clear mode, or alpha written: the PSP's stencil is
+                                      * the buffer's alpha) */
 } GpuState;
 
 /* The GPU scale (the internal resolution; 1 = 480 x 272). From the next list on. */
@@ -78,8 +93,10 @@ void psp_gpu_ge_end_list(void);
  * hash of the texture's place, format, CLUT and bytes). -1 if there is none. Valid
  * until the end of the display list it was found in. */
 int psp_gpu_tex_find(uint64_t key);
-/* The texture is w x h RGBA (R in the low byte); returns its number, or -1. */
-int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h);
+/* The texture is w x h RGBA (R in the low byte), with `levels` mipmap levels (each half
+ * the size of the one before, at least 1 x 1), one after another in rgba; returns its
+ * number, or -1. */
+int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h, int levels);
 
 /* Main thread: the GPU picture of the displayed buffer, if it is complete and VRAM
  * holds nothing the game wrote itself since; else NULL (show the software picture). */
