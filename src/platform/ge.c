@@ -2460,6 +2460,7 @@ static bool gpu_begin(const Target *t, GpuState *s, bool *only)
             s->mip = (uint8_t)t->tx.mip;
             s->lod_const = t->tx.lod_mode == 1;
             s->lod_bias = t->tx.lod_bias;
+            s->aniso = (uint8_t)t->aniso;
             s->min_linear = t->tx.filter_min;
             s->mag_linear = t->tx.filter_mag;
         } else {

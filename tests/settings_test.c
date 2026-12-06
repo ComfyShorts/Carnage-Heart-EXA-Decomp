@@ -29,7 +29,7 @@ int main(void)
     CHECK(!s.unlock_all && !s.unlock_shop && !s.battle_hints); /* the Shop is the game's */
 
     CHECK(s.aspect == ASPECT_PSP && s.texture_filter == TEXFILTER_GAME && !s.trilinear && s.dither);
-    CHECK(s.anisotropy == 1 && !s.gpu);
+    CHECK(s.anisotropy == 1 && s.gpu);
     CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
     CHECK(s.menu_pause && !s.audio_driver[0]);
 
@@ -41,7 +41,7 @@ int main(void)
                        "fit = integer\n"
                        "vsync = off\n"
                        "renderer = opengl\n"
-                       "backend = gpu\n"
+                       "backend = software\n"
                        "raster_threads = 4\n"
                        "window_scale = 3\n"
                        "show_fps = 1\n"
@@ -74,7 +74,7 @@ int main(void)
     if (bad)
         fprintf(stderr, "  %s\n", err);
     CHECK(s.fullscreen && s.filter == FILTER_SMOOTH && s.fit == FIT_INTEGER && !s.vsync);
-    CHECK(s.gpu);
+    CHECK(!s.gpu);
     CHECK(!strcmp(s.renderer, "opengl") && s.raster_threads == 4 && s.window_scale == 3 && s.show_fps);
     CHECK(!strcmp(s.disc, "C:\\psp\\chexa"));
     CHECK(!strcmp(s.saves, "D:\\my #1 saves")); /* " #" is kept in a path */

@@ -11,7 +11,7 @@
  *   fit = keep_shape          # keep_shape, integer or stretch
  *   vsync = yes
  *   renderer = auto           # SDL's render driver: auto, direct3d11, opengl, ...
- *   backend = software        # software, or gpu (the GPU renderer, in development; next start)
+ *   backend = gpu             # gpu (the GPU renderer, the default) or software (the CPU; next start)
  *   raster_threads = 0        # 0 = all CPU threads (at most 8)
  *   window_scale = 2
  *   show_fps = no

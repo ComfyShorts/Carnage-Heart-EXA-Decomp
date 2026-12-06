@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: GPU renderer step 6 (anti-aliasing and anisotropic on the GPU; GPU the default)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `gpu.c` + new `shaders/box.frag`: anti-aliasing on the GPU. It draws at resolution x
+    anti-aliasing and averages each n x n block when the picture is shown; the
+    copy-back to VRAM uses the same average (was a bilinear blit).
+  - `ge.frag`: anisotropic filtering (ge.c's method), and the texel steps for the
+    mipmap level worked out exactly as ge.c does (from u/w, v/w, 1/w).
+  - `settings.c`: `backend = gpu` is the default. `sdl_platform.c`: if the GPU can't
+    start, the window is made again the usual way ("Present with" applies).
+    `--software` draws with the CPU for one run.
+  - `display.c`: `--shot` screenshots copy the GPU picture back only on the frames they
+    take (it was every frame while a shot was pending).
+  - Settings menu texts; tests `gpu_ge_draw_aa`, `gpu_ge_draw_aniso`; `settings_test`.
+- **Why:** step 6 of the GPU renderer plan; the owner chose GPU as the default.
+- **Real or guess or not tested:**
+  - test drawings: anti-aliased picture = exact block average; mipmaps match Software
+    with 0 pixels off, with and without anisotropic 8x (lavapipe)
+  - the game (cloud, lavapipe): a battle at 2x + anti-aliasing 2x + anisotropic 8x
+    looks like Software in window shots; the speed can't be judged there
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then compare
+  menus, story and battles between Drawing: GPU and Software (or `run.bat --software`).
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `settings-overlay.md`,
+  `command-line-options.md`, `docs/mod-features/README.md`, `docs/DESIGN.md`, `README.md`.
+
 ## 2026-12-06: GPU renderer step 5 (the CPU stops drawing what the GPU draws)
 
 - **Date:** 2026-12-06

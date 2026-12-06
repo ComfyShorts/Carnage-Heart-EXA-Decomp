@@ -17,7 +17,7 @@ use yours.
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
 | The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
-| GPU renderer (in development; step 5: the graphics card draws the game, the CPU skips what it draws) | Settings menu (**F1**) > Graphics > Drawing; `settings.ini` `backend = gpu` | [gpu-renderer.md](gpu-renderer.md) |
+| GPU renderer (the default: the graphics card draws the game, with internal resolution, anti-aliasing and anisotropic filtering) | Settings menu (**F1**) > Graphics > Drawing; `settings.ini` `backend = gpu`; `--software` for one CPU run | [gpu-renderer.md](gpu-renderer.md) |
 | Internal resolution (2x-4x) and anti-aliasing (supersampling), off by default | Settings menu (**F1**) > Graphics > Resolution; `settings.ini` `resolution`, `antialiasing` | [internal-resolution.md](internal-resolution.md) |
 | Settings menu over the game (graphics and textures, audio, rebinding the controls, folders, the port's features; pauses the game), `settings.ini` | **F1**, or **START + SELECT** together on the gamepad; **F11** fullscreen | [settings-overlay.md](settings-overlay.md) |
 | Portable install: settings, controls and saves in `data\` next to `chexa-pc.exe` (USB drive), optional `disc\` folder | Nothing to press; copy the whole folder | [portable-install.md](portable-install.md) |

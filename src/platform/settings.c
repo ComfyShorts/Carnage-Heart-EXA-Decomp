@@ -48,6 +48,7 @@ void settings_defaults(Settings *s)
     s->anisotropy = 1;
     s->resolution = 1;
     s->antialiasing = 1;
+    s->gpu = true; /* the GPU renderer; software if the GPU can't start (sdl_platform.c) */
     s->volume = s->music = s->effects = 100;
 }
 
@@ -283,7 +284,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "fit = %s # keep_shape, integer or stretch\n"
         "vsync = %s\n"
         "renderer = %s # auto, or an SDL render driver (next start)\n"
-        "backend = %s # software, or gpu: the GPU renderer, in development (next start)\n"
+        "backend = %s # gpu (the graphics card, the default) or software (the CPU, exact) (next start)\n"
         "raster_threads = %d # 0 = all CPU threads, at most 8 (next start)\n"
         "window_scale = %d # window size at start: 1 = 480 x 272\n"
         "show_fps = %s\n"

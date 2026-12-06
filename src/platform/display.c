@@ -260,8 +260,12 @@ int32_t sceDisplaySetFrameBuf(void *top, int bufw, int psm, int sync)
         if (off < PSP_EDRAM_SIZE)
             psp_ge_note_display((uint32_t)off, bufw, psm & 3);
     }
-    /* Screenshots read VRAM: the GPU renderer's picture goes there first (step 5). */
-    if (top && (g_shot_path[0] || g_shot_count)) {
+    /* Screenshots read VRAM: the GPU renderer's picture goes there first (step 5), only
+     * on a frame that takes one (a copy-back every frame would change the timing). */
+    bool shot_due = g_shot_path[0] && !g_shot_done;
+    for (int i = 0; i < g_shot_count; i++)
+        shot_due |= g_shots[i].frame == g_frames;
+    if (top && shot_due) {
         uintptr_t off = (uintptr_t)((uint8_t *)top - psp_ge_vram());
         if (off < PSP_EDRAM_SIZE)
             psp_ge_sync_vram((uint32_t)off, (uint32_t)(bufw * ((psm & 3) == 3 ? 4 : 2) * PSP_SCREEN_H));

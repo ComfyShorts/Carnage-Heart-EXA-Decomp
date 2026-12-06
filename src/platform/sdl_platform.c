@@ -39,6 +39,10 @@ static SDL_ScaleMode filter_mode(void)
     }
 }
 
+static bool g_force_software;
+
+void psp_platform_force_software(bool on) { g_force_software = on; }
+
 /* The live settings: fullscreen, filter, fit, aspect, vsync, the GE's picture options
  * and the audio levels. Called at start and whenever the overlay changes one. The
  * defaults are what the port always did. */
@@ -46,10 +50,10 @@ void psp_platform_apply_display(void)
 {
     psp_ge_set_enhancements(g_settings.texture_filter, g_settings.trilinear, g_settings.dither);
     psp_ge_set_anisotropy(g_settings.anisotropy);
-    /* With the GPU renderer the GPU draws the large picture (gpu.c); the software GE
-     * draws VRAM's at 1x only. Antialiasing isn't on the GPU yet (step 6). */
+    /* With the GPU renderer the GPU draws the large picture (gpu.c), anti-aliasing
+     * included; the software GE draws VRAM's at 1x only. */
     psp_ge_set_render_scale(psp_gpu_active() ? 1 : settings_draw_scale(&g_settings));
-    psp_gpu_set_scale(g_settings.resolution);
+    psp_gpu_set_scale(g_settings.resolution, settings_draw_scale(&g_settings) / g_settings.resolution);
     apply_audio();
     if (!g_window || !g_renderer)
         return;
@@ -140,17 +144,17 @@ bool psp_platform_init(const char *title, int scale)
         scale = 1;
     /* The GPU renderer (settings.ini backend = gpu): the window's renderer is made on
      * its GPU device. If the GPU can't start, the usual renderer below. */
-    if (g_settings.gpu) {
+    if (g_settings.gpu && !g_force_software) {
         g_window = SDL_CreateWindow(title, PSP_SCREEN_W * scale, PSP_SCREEN_H * scale, SDL_WINDOW_RESIZABLE);
         if (g_window && !psp_gpu_init(g_window, &g_renderer)) {
-            SDL_Log("[platform] the GPU renderer can't start: drawing as before (software)");
-            g_renderer = SDL_CreateRenderer(g_window, NULL);
+            /* A new window, made as without the GPU renderer ("Present with" applies). */
+            SDL_Log("[platform] the GPU renderer can't start: drawing with the CPU (software)");
+            SDL_DestroyWindow(g_window);
+            g_window = NULL;
+            g_renderer = NULL;
         }
-        if (!g_window || !g_renderer) {
-            SDL_Log("[platform] window creation failed: %s", SDL_GetError());
-            SDL_Quit();
-            return false;
-        }
+    } else if (g_settings.gpu) {
+        SDL_Log("[platform] --software: drawing with the CPU this run (settings.ini picks the GPU)");
     }
     /* The settings' renderer (settings.ini, "Present with"); "" = SDL's choice. */
     if (!g_window && g_settings.renderer[0])
