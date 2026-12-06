@@ -1647,3 +1647,28 @@ void battle_camera_view(const BattleCamera *c, float eye[3], float at[3], float 
         at[i] = c->eye[i] - b[i] * 10.0f;
     }
 }
+
+bool bcam_project(const float eye[3], const float at[3], const float up[3], const float p[3], float *sx, float *sy)
+{
+    float f[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]};
+    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl < 1e-6f)
+        return false;
+    for (int i = 0; i < 3; i++)
+        f[i] /= fl;
+    float r[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]}; /* f x up */
+    float rl = sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    if (rl < 1e-6f)
+        return false;
+    for (int i = 0; i < 3; i++)
+        r[i] /= rl;
+    float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]}; /* r x f */
+    float d[3] = {p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]};
+    float z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    if (z < 1.0f)
+        return false;
+    float t = 1.0f / tanf(BCAM_FOV_DEG * DEG * 0.5f);
+    *sx = 240.0f + (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / z * t * (240.0f / BCAM_ASPECT);
+    *sy = 136.0f - (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / z * t * 136.0f;
+    return true;
+}
