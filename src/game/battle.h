@@ -57,6 +57,9 @@ void battle_preview_draw(const float eye[3], const float at[3], const float up[3
                          void (*models)(void *user), void *user);
 /* The stage's ground height at (x, z), 0 without a stage. */
 float battle_ground_height(float x, float z);
+/* The OKE's place in the world (x, ground height + its leap, z), as the game's
+ * per-second replay data keeps it (FUN_08861a30). */
+void battle_oke_world_pos(int index, float out[3]);
 /* The body id (COkeFile id) of an OKE record. */
 struct OkeDataBase;
 int battle_record_body(const struct OkeDataBase *rec);

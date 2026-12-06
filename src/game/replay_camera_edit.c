@@ -967,7 +967,7 @@ static void draw_timeline(int a)
     float rel = ease_value(&g.cur_x) - g.view;
     int bx = TL_X + (int)(rel * 11.0f) + 0x10;
     draw_line(bx, (uint32_t)a << 24 | 0xD68069u);
-    sprite(picture_load(BS_PARTS), bx + 0xB - 0xB, TL_Y + 0x54, 12, 8, 0x74, 0x4F, 12, 8, a);
+    sprite(picture_load(BS_PARTS), bx - 0x10 + 0xB, TL_Y + 0x54, 12, 8, 0x74, 0x4F, 12, 8, a);
     uint32_t *c = current();
     if (c)
         draw_line(TL_X + (int)(((float)replay_cam_start(g.r, c) + g.play - g.view) * 11.0f) + 0x10,
@@ -1011,7 +1011,9 @@ static void draw_settings(int a)
         int y = LIST_Y + 4 + i * 13;
         bool sel = g.settings && i == g.list_row;
         if (sel)
-            ui_fill(LIST_X + 8, y - 1, LIST_W - 12, 14, ui_game_color(8, a));
+            /* CWndList's cursor bar (FUN_0893ed2c): 0x3f3f3f, breathing while it has
+             * the keys (FUN_0888f870) */
+            ui_fill(LIST_X + 8, y - 1, LIST_W - 12, 14, ui_game_color(8, (int)(a * ui_pulse(g.pulse))));
         ui_text(replay_camera_setting_label(*c, i), sel ? &white : &dark, LIST_X + 14, y, (float)a / 255.0f);
         ui_text(replay_camera_setting_value(*c, i), sel ? &white : &dark, LIST_X + 94, y, (float)a / 255.0f);
     }
@@ -1133,11 +1135,15 @@ static void draw_field_view(int a)
 /* FUN_08a56130 / FUN_08a56228: the preview's frame and the glass over it. */
 static void draw_preview(int a)
 {
-    draw_field_view(a);
+    /* FUN_08a555fc draws the frame first (FUN_08a56130), then the stage over its
+     * inside, then the glass (FUN_08a56228) last. */
     Picture *frm = picture_load(BS_FRM3);
     sprite(frm, PREVIEW_X, PREVIEW_Y, 8, 0x5B, 0, 0, 8, 0x5B, a);
     sprite(frm, PREVIEW_X + 0x114, PREVIEW_Y, 8, 0x5B, 0x54, 0, 8, 0x5B, a);
     sprite(frm, PREVIEW_X + 8, PREVIEW_Y, 0x10C, 0x5B, 8, 0, 8, 0x5B, a);
+    if (!current() || g.state == ST_CLOSING)
+        return; /* the game skips the stage and the glass with no frame under the cursor */
+    draw_field_view(a);
     Picture *glass = picture_load(BS_3DVW);
     if (glass)
         picture_draw(glass, PREVIEW_X, PREVIEW_Y, 0, BLEND_ALPHA, (uint32_t)a << 24 | 0xFFFFFFu, 0, 0);
