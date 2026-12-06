@@ -31,6 +31,58 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   Program > Yes; in Story Mode after some lessons, Software Setup > Example Solution.
 - **Docs updated:** `docs/screens.md`, `docs/graphics.md`, `README.md`.
 - **Known gaps:** the list's slide-in; the lesson script mode 0x35.
+## 2026-12-06: muzzle flashes, hit sparks and explosions use the game's effects
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb-effects` (stacked on the lock-on fix, not merged)
+- **What changed:** the battle now plays the game's own effect models
+  (`effect/ef_*.gmo`, read from the disc) instead of the growing discs: a muzzle flash
+  when a gun fires (beam rings for the beam guns), the launch smoke for launchers, a
+  spark where a bullet hits an OKE, and the part bursts, melee hits and final blast.
+  `gmo.c` now plays a GMO's motion (bone translate/rotate/scale and material colours
+  over time); `battle_sim.c` records which effect plays where; `battle.c`
+  `draw_fx3d` draws them. New ctest `battle_effects` (needs the disc).
+- **Why:** the owner asked for the follow-up to the bullet models: muzzle flashes,
+  sparks and explosions like PPSSPP.
+- **Real or guess or not tested:**
+  - Real: the effect list `0x08c7b204` (49 names, type), who plays which effect
+    (`FUN_0884cc40` muzzle by weapon, `FUN_08811580` launch, `FUN_0881062c` hit),
+    placement by type (`FUN_08b11198`), ends with its motion (`FUN_08b11050`), the
+    motion format (checked on all 49 effect files; `ef_dm03`'s scale curve 0, 6, 0
+    checked by the test).
+  - Guess: lit with the lights off and white ambient (as the missile smoke), cull off,
+    linear curves held before the first and after the last key.
+  - Checked in cloud close-ups (beam ring, hit sparks, explosions show and end). Not
+    compared with PPSSPP frame by frame. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle:
+  guns flash at the muzzle when they fire, hits on an OKE spark, a wreck bursts and
+  blows up with the game's explosion.
+- **Docs updated:** `docs/battle.md` (Effects, explosions rows), `docs/graphics.md`
+  (GMO motion).
+- **Known gaps:** ground hits (shots hitting the ground aren't simulated), dust, the
+  thrusters, the flamethrower billboards (0x31 and up) and the bullet flag 0x20's extra
+  effect aren't played; the effects' velocity and acceleration aren't used.
+
+## 2026-12-06: badges and lock-on brackets sit on the OKE again
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb` `98ce0a7` (not merged)
+- **What changed:** the HUD's screen position of a 3D point (`bcam_project`, new in
+  `src/game/battle_camera.c`, used by `project` in `battle.c`) now uses the same view
+  as the 3D scene: the battle camera's 30 degree lens and its own up direction. It
+  still used a 55 degree lens and a level camera from before the camera fix (PR 27),
+  so the badges, the lock-on brackets and the gun sight sat between the OKE and the
+  middle of the screen, and the brackets were too small.
+- **Why:** the owner's lock-on comparison with PPSSPP: the brackets didn't go round
+  the OKE.
+- **Real or guess or not tested:** real (the scene's own sceGumLookAt /
+  sceGumPerspective). New check in `battle_camera` ctest: 12 points match the 3D view
+  within 0.001 pixel. Checked in a cloud battle (chase view). Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle
+  with a lock-on: the brackets go round the enemy and the badge sits over it, also
+  when the enemy is far from the middle of the screen.
+- **Docs updated:** `docs/battle.md` (Lock-on reticle row).
+- **Known gaps:** none known for the placement.
 
 ## 2026-12-06: the bodies' camera pitch (Cam. Height High Altitude, RC view tilt)
 

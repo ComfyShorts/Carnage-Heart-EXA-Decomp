@@ -948,44 +948,109 @@ static void draw_shots3d(void)
     sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF, n, NULL, v);
 }
 
-/* Stand-ins for the effect library's sparks and explosions (FUN_08b0fe5c effects
- * 0x12 part burst and 0x2d blast; the melee hit's spark): a camera-facing disc that
- * grows and fades, drawn additively. */
+/* CEffectMgr (Setup FUN_08b0f91c from FUN_0885f580, Play FUN_08b0fe5c, draw
+ * FUN_08b0fd5c / FUN_08b11198): the battle's 49 model effects, a pair (name, type)
+ * each at 0x08c7b204 (effect/ef_mzl00.gmo ...). Each is a GMO whose motion (gmo.c)
+ * animates its bones and colours; it plays once and ends with its motion
+ * (FUN_08b11050). The type places it: 0 by the matrix it was played with (+z along
+ * the muzzle or the bullet's flight), 1 upright at the point, 2 facing the camera
+ * (the view's rotation, FUN_08b11198). Number 0x31 and up are the "fast billboard"
+ * sprites (ef_fire5.gim, the flamethrowers): not drawn. Drawn lit with the lights
+ * off, so a material's colour is its ambient one (white global ambient), as the
+ * missile smoke (FUN_08961f18): the effects animate that colour (0x85); assumed for
+ * this manager, whose draw sets no lighting itself. */
+#define FX_MODELS 0x31
+#define FX_TABLE 0x00477204u /* 0x08c7b204 */
+
+static Gmo *g_fx_gmo[FX_MODELS];
+static bool g_fx_tried[FX_MODELS];
+
+static Gmo *fx_model(int id)
+{
+    if (id < 0 || id >= FX_MODELS)
+        return NULL;
+    if (!g_fx_tried[id]) {
+        g_fx_tried[id] = true;
+        uint32_t p = gamedata_word(FX_TABLE + 8u * (uint32_t)id, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *name = p ? gamedata_string(p) : NULL;
+        if (name && name[0])
+            g_fx_gmo[id] = gmo_load(name);
+        if (!g_fx_gmo[id])
+            SDL_Log("[battle] effect %d (%s) not loaded", id, name ? name : "?");
+    }
+    return g_fx_gmo[id];
+}
+
 static void draw_fx3d(void)
 {
-    float right[3] = {g_scene.cam_at[2] - g_scene.cam_eye[2], 0.0f, -(g_scene.cam_at[0] - g_scene.cam_eye[0])};
-    float rl = hypotf(right[0], right[2]);
-    if (rl < 1e-4f)
+    const float *e = g_scene.cam_eye, *at = g_scene.cam_at, *up = g_scene.cam_up;
+    float f[3] = {at[0] - e[0], at[1] - e[1], at[2] - e[2]};
+    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl < 1e-4f)
         return;
-    right[0] /= rl;
-    right[2] /= rl;
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
-    sceGumUpdateMatrix();
-    sceGuDisable(GU_TEXTURE_2D);
-    sceGuEnable(GU_BLEND);
-    sceGuBlendFunc(0, 2, 10, 0xFFFFFFFF, 0xFFFFFFFF); /* additive */
-    sceGuDepthMask(1);
+    for (int i = 0; i < 3; i++)
+        f[i] /= fl;
+    float cr[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
+    float cl = sqrtf(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+    if (cl < 1e-4f)
+        return;
+    for (int i = 0; i < 3; i++)
+        cr[i] /= cl;
+    float cu[3] = {cr[1] * f[2] - cr[2] * f[1], cr[2] * f[0] - cr[0] * f[2], cr[0] * f[1] - cr[1] * f[0]};
+    sceGuEnable(GU_LIGHTING);
+    for (int l = 0; l < 4; l++)
+        sceGuDisable(GU_LIGHT0 + l);
+    sceGuAmbient(0xFFFFFFFFu);
+    sceGuDisable(GU_CULL_FACE);
     for (int i = 0; i < MAX_FX; i++) {
-        const BattleFx *f = &g_b.fx[i];
-        if (f->kind == FX_NONE)
+        const BattleFx *fx = &g_b.fx[i];
+        if (!fx->live)
             continue;
-        float life = f->kind == FX_BLAST ? 1.2f : f->kind == FX_PART_BURST ? 0.6f : 0.25f;
-        if (f->age >= life)
+        Gmo *g = fx_model(fx->effect);
+        float age = fx->age;
+        if (!g || (!gmo_motion_loops(g) && age >= gmo_motion_length(g)))
             continue;
-        float t = f->age / life, size = f->kind == FX_BLAST ? 4.0f + 14.0f * t : f->kind == FX_PART_BURST ? 2.0f + 6.0f * t : 1.0f + 2.5f * t;
-        uint32_t a = (uint32_t)(255.0f * (1.0f - t)), rgb = f->kind == FX_MELEE_HIT ? 0xFFFFE0u : t < 0.3f ? 0xA0E0FFu : 0x2060FFu;
-        float c[3];
-        world_pos(f->x, f->y, c);
-        c[1] += f->h;
-        ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * 18);
-        v[0] = (ShotVertex){a << 24 | rgb, c[0], c[1], c[2]};
-        for (int k = 0; k <= 16; k++) {
-            float ang = (float)k / 16.0f * 6.2831853f, x = cosf(ang) * size, y = sinf(ang) * size;
-            v[k + 1] = (ShotVertex){0x00000000u | (rgb & 0x0000FFu), c[0] + right[0] * x, c[1] + y, c[2] + right[2] * x};
+        int type = (int)gamedata_word(FX_TABLE + 8u * (uint32_t)fx->effect + 4u, 0);
+        float p[3];
+        world_pos(fx->x, fx->y, p);
+        p[1] += fx->h;
+        float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, 1};
+        if (type == 2) { /* the camera's right, up and back */
+            memcpy(x, cr, sizeof x);
+            memcpy(y, cu, sizeof y);
+            for (int k = 0; k < 3; k++)
+                z[k] = -f[k];
+        } else if (type == 0) {
+            float d[3] = {fx->dir[0], fx->dir[1], fx->dir[2]};
+            float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (dl > 1e-4f) {
+                for (int k = 0; k < 3; k++)
+                    z[k] = d[k] / dl;
+                float wu[3] = {0.0f, 1.0f, 0.0f};
+                if (fabsf(z[1]) > 0.99f) {
+                    wu[1] = 0.0f;
+                    wu[2] = 1.0f;
+                }
+                x[0] = wu[1] * z[2] - wu[2] * z[1];
+                x[1] = wu[2] * z[0] - wu[0] * z[2];
+                x[2] = wu[0] * z[1] - wu[1] * z[0];
+                float xl = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+                for (int k = 0; k < 3; k++)
+                    x[k] /= xl;
+                y[0] = z[1] * x[2] - z[2] * x[1];
+                y[1] = z[2] * x[0] - z[0] * x[2];
+                y[2] = z[0] * x[1] - z[1] * x[0];
+            }
         }
-        sceGuDrawArray(GU_TRIANGLE_FAN, GU_COLOR_8888 | GU_VERTEX_32BITF, 18, NULL, v);
+        ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+        gmo_set_motion_time(g, age);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&m);
+        gmo_draw(g);
     }
+    sceGuDisable(GU_LIGHTING);
     sceGuDepthMask(0);
     /* Back to the frame's state (render.c): blending on, with the alpha function.
      * Leaving it off drew every HUD picture after this without its alpha, so the
@@ -1356,24 +1421,7 @@ static void draw_gauge(const char *name, int n, int permille, bool stretch)
 /* Screen position of a world point with the battle camera, for the gun sight. */
 static bool project(const float p[3], float *sx, float *sy)
 {
-    const float *e = g_scene.cam_eye, *a = g_scene.cam_at;
-    float f[3] = {a[0] - e[0], a[1] - e[1], a[2] - e[2]};
-    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-    for (int i = 0; i < 3; i++)
-        f[i] /= fl;
-    float r[3] = {-f[2], 0, f[0]}; /* f x up */
-    float rl = sqrtf(r[0] * r[0] + r[2] * r[2]);
-    r[0] /= rl;
-    r[2] /= rl;
-    float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
-    float d[3] = {p[0] - e[0], p[1] - e[1], p[2] - e[2]};
-    float z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-    if (z < 1.0f)
-        return false;
-    float t = 1.0f / tanf(55.0f * DEG / 2);
-    *sx = 240.0f + (d[0] * r[0] + d[2] * r[2]) / z * t * 136.0f;
-    *sy = 136.0f - (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / z * t * 136.0f;
-    return true;
+    return bcam_project(g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up, p, sx, sy);
 }
 
 /* CIndicatorFriend (FUN_08904200): in window 4, the watched OKE's two team-mates,

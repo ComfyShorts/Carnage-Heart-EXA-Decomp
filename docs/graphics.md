@@ -148,6 +148,21 @@ own. `gum_push_misses()` (port-only) counts pushes that found the stack full;
 `gmo.c`'s own bone drawing (GMO files with bones) still pushes per level (not checked
 for depth).
 
+### GMO motion: the battle effects (2026-12-06)
+
+The effect models (`effect/ef_*.gmo`) animate with the GMO's own motion. `gmo.c` reads
+the first motion block (0x0B): 0x80B1 the start and end frames, 0x80B2 the frame
+rate (30), 0x80B4 the repeat mode (0 = play once; with none it repeats, as the
+thrusters do), and one 0x80B3 per animated value: the target (0x41000 + bone or
+0x81000 + material), the channel (0x48 translate, 0x49 rotate as x y z angles, 0x4B
+rotate as a quaternion, 0x4C scale, 0x82 diffuse, 0x85 ambient) and its curve. A curve
+block (0x0C) holds, after its header, the format (1 = linear, the only one the effects
+use), the values per key, the key count, a 0, then each key's frame and values. A
+bone of these files has no 0x8047 matrix but its own translate/rotate/scale (0x8048,
+0x8049 or 0x804B, 0x804C), which the motion overwrites. `gmo_set_motion_time` sets a
+time; `gmo_bone_trs` reads a bone back (`chexa-battle-test --effects`). Not read: the
+texture channel 0x98 (thrusters), later motions in a file, other curve formats.
+
 ### GMO textures that aren't a power of two (2026-12-06)
 
 The GE only takes power-of-two texture sizes, so `picture_bind` binds a 144 x 48
