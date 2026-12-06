@@ -62,7 +62,7 @@ only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
 ## Features the port adds
 
 Things the PSP game doesn't have, each with its own how-to page: a settings menu (F1),
-keyboard and gamepad rebinding, typing names on the PC keyboard, the mouse in menus and the chip grid, internal resolution up to 8x (GPU), picture effects
+keyboard and gamepad rebinding, typing names on the PC keyboard, the mouse in menus, the chip grid and the emblem editor, internal resolution up to 8x (GPU), picture effects
 (colour, sharpening, FXAA, scanlines; all off by default), a resizable window, a portable
 install, `--unlock-all` for testing, and more. All of them are listed in
 [docs/mod-features/README.md](docs/mod-features/README.md).

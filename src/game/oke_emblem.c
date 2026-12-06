@@ -50,6 +50,7 @@
 #include "oke_parts.h"
 #include "oke_view.h"
 #include "key_guide.h"
+#include "mouse.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_imports.h"
@@ -137,6 +138,12 @@ static struct {
     UiAsk ask;
     const char *message;
     Picture *hp[HP_COUNT];
+    /* the port's mouse */
+    int mx, my;               /* the last pixel a held button drew on */
+    bool merase;              /* the right button's next pixel starts a new change */
+    bool mshape_second;       /* the press that will end the shape was its second */
+    bool mgrab, mmoved;       /* a lifted range being dragged, and whether it moved */
+    int mgx, mgy;             /* where in the range it was taken */
 } g;
 
 static const char *nz(const char *s)
@@ -417,8 +424,10 @@ static void move_cursor(void)
 /* FUN_088ca2f8: L / R step through the palette, wrapping on a fresh press. */
 static void pick_color(void)
 {
-    int old = g.color;
-    if (pad_repeat(PSP_CTRL_RTRIGGER)) {
+    int old = g.color, hit;
+    if (mouse_take(&g.color, &hit)) /* the port's mouse: a palette swatch */
+        g.color = hit;
+    else if (pad_repeat(PSP_CTRL_RTRIGGER)) {
         if (g.color < PALETTE - 1)
             g.color++;
         else if (pad_trigger(PSP_CTRL_RTRIGGER))
@@ -434,8 +443,11 @@ static void pick_color(void)
 }
 
 /* FUN_088cb3bc: square held erases under the cursor (colour 0), one change a press. */
+static bool mouse_erase(void);
 static void erase(void)
 {
+    if (mouse_erase()) /* the port's mouse: the right button held on the canvas */
+        return;
     if (pad_held(PSP_CTRL_SQUARE)) {
         if (g.erase_stroke)
             sound_se(0xE, 1.0f);
@@ -444,6 +456,87 @@ static void erase(void)
     } else {
         g.erase_stroke = true;
     }
+}
+
+/* ---- the port's mouse (docs/mod-features/mouse-emblem-editor.md) ----
+ * The canvas is one target (owner g.pix) that also takes the right button; the
+ * pointer's pixel comes from its place. The pointer over the canvas is the cursor. */
+
+static void open_tool(int tool);
+
+static bool canvas_mode(void)
+{
+    return (g.mode >= E_PENCIL && g.mode <= E_PAINT) || g.mode == E_RANGE || g.mode == E_RANGE_MOVE;
+}
+
+static bool pointer_pixel(int *x, int *y)
+{
+    int px, py;
+    if (!mouse_pos(&px, &py))
+        return false;
+    *x = SDL_clamp((px - CANVAS_X + CELL * EMBLEM_W) / CELL - EMBLEM_W, 0, EMBLEM_W - 1);
+    *y = SDL_clamp((py - CANVAS_Y + CELL * EMBLEM_W) / CELL - EMBLEM_W, 0, EMBLEM_W - 1);
+    return true;
+}
+
+/* Pointing at the canvas moves the cursor there (not while a lifted range is out). */
+static void mouse_cursor(void)
+{
+    int i, x, y;
+    if (g.mode != E_RANGE_MOVE && mouse_hover(g.pix, &i) && pointer_pixel(&x, &y))
+        g.cx = x, g.cy = y;
+}
+
+static void plot_line_cb(int x, int y, void *ctx)
+{
+    plot(*(int *)ctx, x, y, false);
+}
+
+/* A held button draws (colour c) from the last pixel to the pointer's, so a quick
+ * stroke leaves no gaps; `first` starts a new change (one Undo step a stroke). */
+static void mouse_stroke(int c, bool first)
+{
+    int x, y;
+    if (!pointer_pixel(&x, &y))
+        return;
+    if (first) {
+        plot(c, x, y, true);
+    } else {
+        int cc = c;
+        shape_line(g.mx, g.my, x, y, plot_line_cb, &cc);
+    }
+    g.mx = x, g.my = y;
+    g.cx = x, g.cy = y;
+}
+
+/* The right button held on the canvas erases, as square held (FUN_088cb3bc). */
+static bool mouse_erase(void)
+{
+    int i;
+    if (!mouse_held(g.pix, true, &i)) {
+        g.merase = true;
+        return false;
+    }
+    if (g.merase)
+        sound_se(0xE, 1.0f);
+    mouse_stroke(0, g.merase);
+    g.merase = false;
+    return true;
+}
+
+/* A tool column button clicked while drawing: back to the column and that tool. */
+static bool mouse_tool(void)
+{
+    int hit;
+    if (!mouse_take(&g.tool, &hit) || hit >= tool_count())
+        return false;
+    g.stage = 0;
+    g.mode = E_MENU;
+    g.tool = hit;
+    g.message = NULL;
+    sound_se(SE_DECIDE, 1.0f);
+    open_tool(tool_at(hit));
+    return true;
 }
 
 /* Mode 0xD's entry (FUN_088c62a4): the range starts as the cursor's pixel, the
@@ -687,8 +780,36 @@ static void use_sample(const Sample *e) /* FUN_088c9304 */
     clamp_palette(g.pal);
 }
 
+/* The port's mouse on a strip: point at a picture to move the cursor to it, click it
+ * to take it (circle); the arrows scroll it. */
+#define STRIP_LEFT 1000
+#define STRIP_RIGHT 1001
+static void mouse_strip(Strip *st, int n)
+{
+    int hit;
+    if (mouse_take(st, &hit)) {
+        Strip old = *st;
+        if (hit == STRIP_LEFT && st->scroll < 0)
+            st->scroll++;
+        else if (hit == STRIP_RIGHT && st->scroll > STRIP_ROWS - n)
+            st->scroll--;
+        else if (hit < n) {
+            st->row = hit + st->scroll;
+            mouse_confirm();
+        }
+        if (st->row != old.row || st->scroll != old.scroll)
+            sound_se(SE_CURSOR, 1.0f);
+        return;
+    }
+    if (mouse_hover(st, &hit) && hit < n && hit + st->scroll != st->row) {
+        st->row = hit + st->scroll;
+        sound_se(SE_CURSOR, 1.0f);
+    }
+}
+
 static void update_samples(void)
 {
+    mouse_strip(&g.strip, g.nsamples);
     move_strip(&g.strip, g.nsamples, false);
     int i = g.strip.row - g.strip.scroll;
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
@@ -709,6 +830,7 @@ static void update_samples(void)
 
 static void update_user(void)
 {
+    mouse_strip(&g.ustrip, g.nuser);
     move_strip(&g.ustrip, g.nuser, true);
     int i = g.ustrip.row - g.ustrip.scroll;
     if (pad_pressed(PSP_CTRL_CIRCLE) && g.nuser > 0) {
@@ -744,6 +866,22 @@ static void range_done(void) /* back to the drawing mode the range came from */
 /* Mode 0xD: the cursor sizes the range; circle opens the menu, cross drops it. */
 static void update_range(void)
 {
+    /* the port's mouse: press where the range starts, drag to its other corner, let
+     * go for the menu */
+    int i, x, y, from, to;
+    if (mouse_take(g.pix, &i) && pointer_pixel(&x, &y)) {
+        g.sx = g.cx = x;
+        g.sy = g.cy = y;
+    } else if (mouse_held(g.pix, false, &i) && pointer_pixel(&x, &y)) {
+        g.cx = x, g.cy = y;
+    } else {
+        mouse_cursor();
+    }
+    if (mouse_release(g.pix, &from, &to)) {
+        sound_se(SE_DECIDE, 1.0f);
+        push(E_RANGE_MENU);
+        return;
+    }
     move_cursor();
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
@@ -775,8 +913,10 @@ static void transform_clip(int w, int h, bool flip, int turn)
 /* Mode 0xE: Move / Copy / Delete, up / down wrapping on a fresh press. */
 static void update_range_menu(void)
 {
-    int old = g.range_item;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old = g.range_item, hit;
+    if ((mouse_click(&g.range_item, &hit) || mouse_hover(&g.range_item, &hit)) && hit < RANGE_ITEMS)
+        g.range_item = hit; /* the port's mouse */
+    else if (pad_repeat(PSP_CTRL_UP)) {
         if (g.range_item > 0)
             g.range_item--;
         else if (pad_trigger(PSP_CTRL_UP))
@@ -839,6 +979,29 @@ static void place_turned(void)
 /* Mode 0xF. */
 static void update_range_move(void)
 {
+    /* the port's mouse: drag the lifted range by any of its pixels; a click on it
+     * without moving it puts it down (circle) */
+    int i, x, y, from, to;
+    if (mouse_take(g.pix, &i) && pointer_pixel(&x, &y)) {
+        g.mgrab = x >= g.sx && x <= g.cx && y >= g.sy && y <= g.cy;
+        g.mgx = x - g.sx, g.mgy = y - g.sy;
+        g.mmoved = false;
+    }
+    if (g.mgrab && mouse_held(g.pix, false, &i) && pointer_pixel(&x, &y)) {
+        int w = rw(), h = rh();
+        int nx = SDL_clamp(x - g.mgx, 0, EMBLEM_W - w), ny = SDL_clamp(y - g.mgy, 0, EMBLEM_W - h);
+        if (nx != g.sx || ny != g.sy) {
+            g.sx = nx, g.sy = ny, g.cx = nx + w - 1, g.cy = ny + h - 1;
+            g.bx = g.sx, g.by = g.sy, g.bw = w, g.bh = h, g.rot0 = g.rot;
+            g.mmoved = true;
+            sound_se(SE_CURSOR, 1.0f);
+        }
+    }
+    if (mouse_release(g.pix, &from, &to)) {
+        if (g.mgrab && !g.mmoved)
+            mouse_confirm();
+        g.mgrab = false;
+    }
     /* FUN_088ca08c: the whole range a pixel at a time while it stays inside */
     int dx = 0, dy = 0;
     if (pad_repeat(PSP_CTRL_UP))
@@ -935,8 +1098,10 @@ static void write_back(void) /* FUN_088cb970 */
 
 static void update_menu(void)
 {
-    int old = g.tool;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old = g.tool, hit;
+    if ((mouse_click(&g.tool, &hit) || mouse_hover(&g.tool, &hit)) && hit < tool_count())
+        g.tool = hit; /* the port's mouse */
+    else if (pad_repeat(PSP_CTRL_UP)) {
         if (g.tool > 0)
             g.tool--;
         else if (pad_trigger(PSP_CTRL_UP))
@@ -966,6 +1131,16 @@ static void update_menu(void)
 static void update_pencil(void)
 {
     move_cursor();
+    int i; /* the port's mouse: the left button held on the canvas draws */
+    mouse_cursor();
+    if (mouse_take(g.pix, &i)) {
+        mouse_stroke(g.color, true);
+        return;
+    }
+    if (mouse_held(g.pix, false, &i)) {
+        mouse_stroke(g.color, false);
+        return;
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         g.armed = true;
         sound_se(SE_DECIDE, 1.0f);
@@ -989,6 +1164,28 @@ static void update_pencil(void)
 static void update_shape(void)
 {
     move_cursor();
+    /* the port's mouse: press at the first point and drag to the second, or click
+     * the two points */
+    int i, x, y, from, to;
+    mouse_cursor();
+    if (mouse_take(g.pix, &i) && pointer_pixel(&x, &y)) {
+        g.mshape_second = g.stage == 1;
+        if (g.stage == 0) {
+            g.sx = x, g.sy = y;
+            g.stage = 1;
+            sound_se(SE_DECIDE, 1.0f);
+        }
+        g.cx = x, g.cy = y;
+    } else if (g.stage == 1 && mouse_held(g.pix, false, &i) && pointer_pixel(&x, &y)) {
+        g.cx = x, g.cy = y;
+    }
+    if (g.stage == 1 && mouse_release(g.pix, &from, &to) && (g.mshape_second || g.cx != g.sx || g.cy != g.sy)) {
+        sound_se(SE_DECIDE, 1.0f);
+        snapshot();
+        shape(g.mode, plot_cb, NULL);
+        g.stage = 0;
+        return;
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         if (g.stage == 0) {
@@ -1014,6 +1211,14 @@ static void update_shape(void)
 static void update_paint(void) /* mode 6, FUN_088c6fec */
 {
     move_cursor();
+    int i, x, y; /* the port's mouse: a click fills */
+    mouse_cursor();
+    if (mouse_take(g.pix, &i) && pointer_pixel(&x, &y)) {
+        g.cx = x, g.cy = y;
+        sound_se(SE_DECIDE, 1.0f);
+        paint(x, y, g.color);
+        return;
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         paint(g.cx, g.cy, g.color);
@@ -1052,8 +1257,10 @@ static void update_palette(void)
 
 static void update_place(void) /* mode 10, FUN_088cdbec */
 {
-    int old = g.place;
-    if (pad_repeat(PSP_CTRL_LEFT)) {
+    int old = g.place, hit;
+    if ((mouse_click(&g.place, &hit) || mouse_hover(&g.place, &hit)) && hit < PLACES)
+        g.place = hit; /* the port's mouse */
+    else if (pad_repeat(PSP_CTRL_LEFT)) {
         if (g.place > 0)
             g.place--;
         else if (pad_trigger(PSP_CTRL_LEFT))
@@ -1111,6 +1318,8 @@ int emblem_update(float dt)
         else
             oke_view_input();
     }
+    if (g.mode >= E_PENCIL && g.mode <= E_PAINT && mouse_tool()) /* the port's mouse */
+        return 1;
     switch (g.mode) {
     case E_MENU: pick_color(); update_menu(); break; /* FUN_088c82d8 case 1 */
     case E_PENCIL: pick_color(); erase(); update_pencil(); break;
@@ -1182,6 +1391,9 @@ static void draw_tools(void)
             picture_draw_rect(ic, 8, y, 0, (icon & 3) * 32, (icon >> 2) * 16, 32, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         if (i == cur)
             ui_frame(ui_part(PART_BF_CUR0), 6, y - 2, 36, 20, 6, sel ? p : 0.5f);
+        /* the port's mouse */
+        if (range ? g.mode == E_RANGE_MENU : g.mode == E_MENU || (g.mode >= E_PENCIL && g.mode <= E_PAINT))
+            mouse_target(range ? (const void *)&g.range_item : (const void *)&g.tool, i, 8, y, 32, 16);
     }
 }
 
@@ -1199,6 +1411,7 @@ static void draw_places(void) /* FUN_088cbc54 */
         int icon = 0x10 + i;
         if (ic)
             picture_draw_rect(ic, x, 0xA1, 0, (icon & 3) * 32, (icon >> 2) * 16, 32, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        mouse_target(&g.place, i, x, 0xA1, 32, 16); /* the port's mouse */
     }
     ui_frame(ui_part(PART_BF_CUR0), 0x12E + g.place * 0x30, 0x9F, 0x24, 0x13, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
 }
@@ -1234,15 +1447,21 @@ static void draw_strip(const Sample *list, int n, const Strip *st)
         int x = 0x10E + (i + st->scroll) * 0x26;
         if (x + 0x20 <= 0x10B || x >= 0x1C9)
             continue;
+        if (x >= 0x10B && x + 0x20 <= 0x1C9) /* the port's mouse: the pictures wholly in view */
+            mouse_target(st, i, x, 0xA7, 0x20, 0x20);
         uint32_t v = i == st->row - st->scroll ? 0xFF : 0x60;
         picture_draw(list[i].pic, x, 0xA7, 0, BLEND_ALPHA, 0xFF000000u | v << 16 | v << 8 | v, 0, 0);
     }
     sceGuScissor(0, 0, 480, 272);
     Picture *l = hard_part(HP_SD_SARO0), *r = hard_part(HP_SD_SARO1);
-    if (st->scroll != 0 && l)
+    if (st->scroll != 0 && l) {
         picture_draw(l, 0xFD, 0xB0, 0, BLEND_ALPHA, 0xFF909090u, 0, 0);
-    if (st->scroll != STRIP_ROWS - n && r)
+        mouse_target(st, STRIP_LEFT, 0xFD, 0xB0, picture_width(l), picture_height(l));
+    }
+    if (st->scroll != STRIP_ROWS - n && r) {
         picture_draw(r, 0x1C8, 0xB0, 0, BLEND_ALPHA, 0xFF909090u, 0, 0);
+        mouse_target(st, STRIP_RIGHT, 0x1C8, 0xB0, picture_width(r), picture_height(r));
+    }
     ui_frame(ui_part(PART_LC_CUR), 0x10B + st->row * 0x26, 0xA4, 0x26, 0x26, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
 }
 
@@ -1292,6 +1511,15 @@ void emblem_draw(void)
     ui_fill(0x3B + g.color * 9, 0xC7, 9, 1, 0xFFFFFFFF);
     ui_fill(0x3B + g.color * 9, 0xC0, 1, 8, 0xFFFFFFFF);
     ui_fill(0x3B + g.color * 9 + 8, 0xC0, 1, 8, 0xFFFFFFFF);
+    /* the port's mouse: the swatches, the canvas (the right button erases where square
+     * would) */
+    if (g.mode == E_MENU || g.mode == E_PALETTE || (g.mode >= E_PENCIL && g.mode <= E_PAINT))
+        for (int i = 0; i < PALETTE; i++)
+            mouse_target(&g.color, i, 0x3B + i * 9, 0xC0, 9, 8);
+    if (canvas_mode()) {
+        bool erases = g.mode == E_PENCIL || g.mode == E_PAINT || (g.mode >= E_LINE && g.mode <= E_OVAL && g.stage == 0);
+        mouse_target_ex(g.pix, 0, CANVAS_X, CANVAS_Y, EMBLEM_W * CELL, EMBLEM_W * CELL, erases);
+    }
     draw_tools();
     float p = ui_pulse(SDL_GetTicks() / 1000.0f);
     if (g.mode >= E_PENCIL && g.mode <= E_PAINT) { /* FUN_088c8b24: the colour under a pulsing box */

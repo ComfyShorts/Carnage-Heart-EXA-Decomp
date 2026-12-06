@@ -47,7 +47,7 @@
  *   --mouse N X Y     move the mouse pointer to PSP pixel X, Y on displayed frame N
  *   --click N X Y B   click mouse button B (left, middle, right) at X, Y on frame N
  *   --drag N X Y M X2 Y2  press the left mouse button at X, Y on frame N, let it go
- *                     at X2, Y2 on frame M
+ *                     at X2, Y2 on frame M (--rdrag: the right button)
  *   --wheel N D       turn the mouse wheel D notches (up positive) on frame N
  *   --stick N F X Y   hold the analog stick at X, Y (0-255, 128 centred) for F frames
  *                     from displayed frame N
@@ -452,11 +452,12 @@ int main(int argc, char **argv)
             psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_CLICK, atoi(argv[i + 2]),
                              atoi(argv[i + 3]), button);
             i += 4;
-        } else if (!strcmp(argv[i], "--drag") && i + 6 < argc) {
+        } else if ((!strcmp(argv[i], "--drag") || !strcmp(argv[i], "--rdrag")) && i + 6 < argc) {
+            int b = !strcmp(argv[i], "--rdrag") ? 3 : 1;
             psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_DOWN, atoi(argv[i + 2]),
-                             atoi(argv[i + 3]), 1);
+                             atoi(argv[i + 3]), b);
             psp_mouse_script((uint32_t)strtoul(argv[i + 4], NULL, 0), MOUSE_SCRIPT_UP, atoi(argv[i + 5]),
-                             atoi(argv[i + 6]), 1);
+                             atoi(argv[i + 6]), b);
             i += 6;
         } else if (!strcmp(argv[i], "--wheel") && i + 2 < argc) {
             psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_WHEEL, 0, 0, atoi(argv[i + 2]));
@@ -535,7 +536,7 @@ int main(int argc, char **argv)
         else {
             fprintf(stderr,
                     "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
-                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--drag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
+                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--drag|--rdrag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
             return 2;

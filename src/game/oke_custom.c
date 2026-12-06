@@ -33,6 +33,7 @@
 #include "key_guide.h"
 #include "numeric.h"
 #include "oke_parts.h"
+#include "mouse.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -457,10 +458,27 @@ uint32_t color_edit_value(const ColorEdit *c) /* FUN_088a0fe8 */
 /* FUN_088a1c10: the row (FUN_088a1640 / FUN_088a1740 for three or four rows), the
  * value 0-100 (FUN_088a1840, sound 0x10), the end (FUN_088a1a2c: circle keeps, cross
  * puts +0xA8.. back when the window was made to). */
+/* The port's mouse: where the last drawn colour window's bars start (x), and which
+ * window that was. A bar is 128 pixels for 0-100. */
+static const ColorEdit *g_bar_for;
+static int g_bar_x;
+
 int color_edit_update(ColorEdit *c)
 {
-    int old = c->row, last = c->rows - 1;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    int old = c->row, last = c->rows - 1, hit, mx, my;
+    /* the port's mouse: point at a row to move to it; click or hold the left button
+     * on a bar to set the value there */
+    bool bar = (mouse_take(c->v, &hit) || mouse_held(c->v, false, &hit)) && hit < c->rows && g_bar_for == c &&
+               mouse_pos(&mx, &my);
+    if (bar) {
+        c->row = hit;
+        int v = SDL_clamp(((mx - g_bar_x) * 100 + 64) / 128, 0, 100);
+        if (v != c->v[hit])
+            sound_se(0x10, 1.0f);
+        c->v[hit] = v;
+    } else if (mouse_hover(c, &hit) && hit < c->rows) {
+        c->row = hit;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         if (c->row > 0)
             c->row--;
         else if (pad_trigger(PSP_CTRL_UP))
@@ -533,4 +551,12 @@ void color_edit_draw(const ColorEdit *c, int x, int y)
         color_row(c, x, y + 6 + r * 0x10, r, false);
     color_row(c, x, y + 6 + c->row * 0x10, c->row, true);
     cursor_box(x + 8, y + c->row * 0x10 + 6, 0xD3, 0x10);
+    /* the port's mouse: the window, its rows, and over them the bars */
+    mouse_block(x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E);
+    for (int r = 0; r < c->rows; r++) {
+        mouse_target(c, r, x + 8, y + 6 + r * 0x10, 0xD3, 0x10);
+        mouse_target(c->v, r, x + 0x28 - 4, y + 6 + r * 0x10, 128 + 8, 0x10);
+    }
+    g_bar_for = c;
+    g_bar_x = x + 0x28;
 }

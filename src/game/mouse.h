@@ -25,6 +25,8 @@ uint32_t mouse_frame(void);
 /* From draw code. Later calls are on top of earlier ones. */
 void mouse_target(const void *owner, int index, int x, int y, int w, int h);
 void mouse_block(int x, int y, int w, int h);
+/* An item that also takes the right button: a right press on it isn't cross. */
+void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, bool takes_right);
 
 bool mouse_hover(const void *owner, int *index);
 /* The owner's item under the pointer now, moved or not. */
@@ -45,6 +47,9 @@ bool mouse_release(const void *owner, int *from, int *to);
 /* The left button is down and the pointer has moved a few pixels since it went down
  * (a press that doesn't move is a click, released where it went down). */
 bool mouse_drag_moved(void);
+/* The left (or right) button is held after going down on one of the owner's items,
+ * and the pointer is over one of them now: which (painting with the button held). */
+bool mouse_held(const void *owner, bool right, int *index);
 
 /* The pointer in PSP pixels; false before the mouse was first used. */
 bool mouse_pos(int *x, int *y);
