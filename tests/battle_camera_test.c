@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "battle_camera.h"
+#include "gu.h"
 
 static int failures, verbose;
 
@@ -387,6 +388,54 @@ static void test_replay(void)
     CHECK(dist3(e0, c.eye) < 1e-6f, "replay: past the end the view holds");
 }
 
+/* bcam_project (the HUD marks: badges, lock-on, gun sight) lands where the 3D view
+ * draw_scene3d sets up (sceGumLookAt + sceGumPerspective) puts the same point, for a
+ * tilted camera too. It used a 55 degree lens and a world-up camera before, so the
+ * marks sat between the OKE and the screen's centre. */
+static void apply(const ScePspFMatrix4 *m, const float in[4], float out[4])
+{
+    for (int r = 0; r < 4; r++)
+        out[r] = m->m[r] * in[0] + m->m[4 + r] * in[1] + m->m[8 + r] * in[2] + m->m[12 + r] * in[3];
+}
+
+static void test_project(void)
+{
+    static ScePspFMatrix4 stack[4];
+    sceGumSetMatrixStack(stack, 1, 1, 1, 1);
+    const float eyes[3][3] = {{0, 20, 50}, {30, 12, -40}, {-15, 40, 10}};
+    const float ats[3][3] = {{0, 5, 0}, {0, 8, 0}, {5, 0, -30}};
+    const float ups[3][3] = {{0, 1, 0}, {0.17f, 0.98f, 0}, {0, 0.94f, 0.34f}};
+    const float pts[4][3] = {{0, 5, 0}, {12, 9, -6}, {-20, 0, 8}, {6, 15, 20}};
+    float worst = 0.0f;
+    int n = 0;
+    for (int c = 0; c < 3; c++) {
+        sceGumMatrixMode(GU_PROJECTION);
+        sceGumLoadIdentity();
+        sceGumPerspective(BCAM_FOV_DEG, BCAM_ASPECT, BCAM_NEAR, BCAM_FAR);
+        sceGumMatrixMode(GU_VIEW);
+        sceGumLoadIdentity();
+        ScePspFVector3 e = {eyes[c][0], eyes[c][1], eyes[c][2]}, a = {ats[c][0], ats[c][1], ats[c][2]},
+                       u = {ups[c][0], ups[c][1], ups[c][2]};
+        sceGumLookAt(&e, &a, &u);
+        for (int k = 0; k < 4; k++) {
+            float w[4] = {pts[k][0], pts[k][1], pts[k][2], 1.0f}, v[4], clip[4];
+            apply(&stack[1], w, v);
+            apply(&stack[0], v, clip);
+            float sx, sy;
+            bool ok = bcam_project(eyes[c], ats[c], ups[c], pts[k], &sx, &sy);
+            if (!ok || clip[3] <= 0.0f) {
+                CHECK(!ok && clip[3] <= 1.0f, "project: camera %d point %d is behind in both", c, k);
+                continue;
+            }
+            float gx = 240.0f + clip[0] / clip[3] * 240.0f, gy = 136.0f - clip[1] / clip[3] * 136.0f;
+            float d = fmaxf(fabsf(gx - sx), fabsf(gy - sy));
+            worst = fmaxf(worst, d);
+            n++;
+        }
+    }
+    CHECK(n >= 8 && worst < 0.05f, "project: %d points match the 3D view within %.4f pixels", n, worst);
+}
+
 int main(int argc, char **argv)
 {
     for (int i = 1; i < argc; i++)
@@ -398,6 +447,7 @@ int main(int argc, char **argv)
     test_active();
     test_rc();
     test_replay();
+    test_project();
     printf(failures ? "FAILED\n" : "OK\n");
     return failures ? 1 : 0;
 }

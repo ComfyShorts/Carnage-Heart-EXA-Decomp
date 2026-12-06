@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: badges and lock-on brackets sit on the OKE again
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb` (commit pending, not merged)
+- **What changed:** the HUD's screen position of a 3D point (`bcam_project`, new in
+  `src/game/battle_camera.c`, used by `project` in `battle.c`) now uses the same view
+  as the 3D scene: the battle camera's 30 degree lens and its own up direction. It
+  still used a 55 degree lens and a level camera from before the camera fix (PR 27),
+  so the badges, the lock-on brackets and the gun sight sat between the OKE and the
+  middle of the screen, and the brackets were too small.
+- **Why:** the owner's lock-on comparison with PPSSPP: the brackets didn't go round
+  the OKE.
+- **Real or guess or not tested:** real (the scene's own sceGumLookAt /
+  sceGumPerspective). New check in `battle_camera` ctest: 12 points match the 3D view
+  within 0.001 pixel. Checked in a cloud battle (chase view). Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle
+  with a lock-on: the brackets go round the enemy and the badge sits over it, also
+  when the enemy is far from the middle of the screen.
+- **Docs updated:** `docs/battle.md` (Lock-on reticle row).
+- **Known gaps:** none known for the placement.
+
 ## 2026-12-06: the bodies' camera pitch (Cam. Height High Altitude, RC view tilt)
 
 - **Date:** 2026-12-06

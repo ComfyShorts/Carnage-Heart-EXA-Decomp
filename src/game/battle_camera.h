@@ -153,4 +153,10 @@ void battle_camera_replay_frame(BattleCamera *c, const BattleCamWorld *w, uint32
 /* What Tracking and Manual remember across battles (DAT_08c79368 / DAT_08c7936c). */
 void battle_camera_forget(void);
 
+/* Where a world point lands on the 480 x 272 screen with the battle camera at `eye`
+ * looking at `at` with `up` (the view draw_scene3d sets: sceGumLookAt, then
+ * sceGumPerspective with BCAM_FOV_DEG and BCAM_ASPECT). False behind the camera (less
+ * than 1 unit ahead). The HUD marks (badges, lock-on, gun sight) use it. */
+bool bcam_project(const float eye[3], const float at[3], const float up[3], const float p[3], float *sx, float *sy);
+
 #endif

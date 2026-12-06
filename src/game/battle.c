@@ -1356,24 +1356,7 @@ static void draw_gauge(const char *name, int n, int permille, bool stretch)
 /* Screen position of a world point with the battle camera, for the gun sight. */
 static bool project(const float p[3], float *sx, float *sy)
 {
-    const float *e = g_scene.cam_eye, *a = g_scene.cam_at;
-    float f[3] = {a[0] - e[0], a[1] - e[1], a[2] - e[2]};
-    float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
-    for (int i = 0; i < 3; i++)
-        f[i] /= fl;
-    float r[3] = {-f[2], 0, f[0]}; /* f x up */
-    float rl = sqrtf(r[0] * r[0] + r[2] * r[2]);
-    r[0] /= rl;
-    r[2] /= rl;
-    float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
-    float d[3] = {p[0] - e[0], p[1] - e[1], p[2] - e[2]};
-    float z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-    if (z < 1.0f)
-        return false;
-    float t = 1.0f / tanf(55.0f * DEG / 2);
-    *sx = 240.0f + (d[0] * r[0] + d[2] * r[2]) / z * t * 136.0f;
-    *sy = 136.0f - (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / z * t * 136.0f;
-    return true;
+    return bcam_project(g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up, p, sx, sy);
 }
 
 /* CIndicatorFriend (FUN_08904200): in window 4, the watched OKE's two team-mates,
