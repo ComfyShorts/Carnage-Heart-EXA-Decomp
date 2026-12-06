@@ -21,13 +21,61 @@ static const char *const k_texfilters[TEXFILTER_COUNT] = {"game", "nearest", "li
 const char *settings_filter_name(int f) { return f >= 0 && f < FILTER_COUNT ? k_filters[f] : "?"; }
 const char *settings_fit_name(int f) { return f >= 0 && f < FIT_COUNT ? k_fits[f] : "?"; }
 const char *settings_aspect_name(int a) { return a >= 0 && a < ASPECT_COUNT ? k_aspects[a] : "?"; }
+static const char *const k_corners[CORNER_COUNT] = {"top_left", "top_right", "bottom_left", "bottom_right"};
+const char *settings_corner_name(int c) { return c >= 0 && c < CORNER_COUNT ? k_corners[c] : "?"; }
+
+void settings_scale(const Settings *s, bool gpu, int *res, int *aa)
+{
+    int rmax = gpu ? SETTINGS_RES_MAX : SETTINGS_SW_RES_MAX;
+    int amax = gpu ? SETTINGS_AA_MAX : 3;
+    int smax = gpu ? SETTINGS_GPU_SCALE_MAX : SETTINGS_SW_SCALE_MAX;
+    int r = s->resolution < 1 ? 1 : s->resolution > rmax ? rmax : s->resolution;
+    int a = s->antialiasing < 1 ? 1 : s->antialiasing > amax ? amax : s->antialiasing;
+    while (a > 1 && r * a > smax)
+        a--;
+    *res = r;
+    *aa = a;
+}
+
 int settings_draw_scale(const Settings *s)
 {
-    int r = s->resolution < 1 ? 1 : s->resolution > 4 ? 4 : s->resolution;
-    int a = s->antialiasing < 1 ? 1 : s->antialiasing > 3 ? 3 : s->antialiasing;
-    while (a > 1 && r * a > 8)
-        a--;
+    int r, a;
+    settings_scale(s, false, &r, &a);
     return r * a;
+}
+
+bool settings_post_active(const Settings *s)
+{
+    return s->brightness || s->contrast != 100 || s->gamma != 100 || s->saturation != 100 || s->sharpen || s->fxaa;
+}
+
+void settings_reset_graphics(Settings *s)
+{
+    Settings d;
+    settings_defaults(&d);
+    s->filter = d.filter;
+    s->fit = d.fit;
+    s->vsync = d.vsync;
+    memcpy(s->renderer, d.renderer, sizeof s->renderer);
+    s->gpu = d.gpu;
+    s->raster_threads = d.raster_threads;
+    s->window_scale = d.window_scale;
+    s->show_fps = d.show_fps;
+    s->aspect = d.aspect;
+    s->texture_filter = d.texture_filter;
+    s->trilinear = d.trilinear;
+    s->anisotropy = d.anisotropy;
+    s->resolution = d.resolution;
+    s->antialiasing = d.antialiasing;
+    s->dither = d.dither;
+    s->fps_corner = d.fps_corner;
+    s->brightness = d.brightness;
+    s->contrast = d.contrast;
+    s->gamma = d.gamma;
+    s->saturation = d.saturation;
+    s->sharpen = d.sharpen;
+    s->fxaa = d.fxaa;
+    s->scanlines = d.scanlines;
 }
 
 const char *settings_texfilter_name(int f) { return f >= 0 && f < TEXFILTER_COUNT ? k_texfilters[f] : "?"; }
@@ -48,6 +96,8 @@ void settings_defaults(Settings *s)
     s->anisotropy = 1;
     s->resolution = 1;
     s->antialiasing = 1;
+    s->fps_corner = CORNER_TOP_LEFT;
+    s->contrast = s->gamma = s->saturation = 100;
     s->gpu = true; /* the GPU renderer; software if the GPU can't start (sdl_platform.c) */
     s->volume = s->music = s->effects = 100;
 }
@@ -174,9 +224,25 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
             else if (!SDL_strcasecmp(key, "trilinear"))
                 ok = parse_bool(v, &b) && (s->trilinear = b, true);
             else if (!SDL_strcasecmp(key, "resolution"))
-                ok = parse_int(v, 1, 4, &s->resolution);
+                ok = parse_int(v, 1, SETTINGS_RES_MAX, &s->resolution);
             else if (!SDL_strcasecmp(key, "antialiasing"))
-                ok = parse_int(v, 1, 3, &s->antialiasing);
+                ok = parse_int(v, 1, SETTINGS_AA_MAX, &s->antialiasing);
+            else if (!SDL_strcasecmp(key, "fps_corner"))
+                ok = (n = find_name(v, k_corners, CORNER_COUNT)) >= 0 && (s->fps_corner = n, true);
+            else if (!SDL_strcasecmp(key, "brightness"))
+                ok = parse_int(v, -50, 50, &s->brightness);
+            else if (!SDL_strcasecmp(key, "contrast"))
+                ok = parse_int(v, 50, 150, &s->contrast);
+            else if (!SDL_strcasecmp(key, "gamma"))
+                ok = parse_int(v, 50, 200, &s->gamma);
+            else if (!SDL_strcasecmp(key, "saturation"))
+                ok = parse_int(v, 0, 200, &s->saturation);
+            else if (!SDL_strcasecmp(key, "sharpen"))
+                ok = parse_int(v, 0, 100, &s->sharpen);
+            else if (!SDL_strcasecmp(key, "fxaa"))
+                ok = parse_bool(v, &b) && (s->fxaa = b, true);
+            else if (!SDL_strcasecmp(key, "scanlines"))
+                ok = parse_int(v, 0, 100, &s->scanlines);
             else if (!SDL_strcasecmp(key, "anisotropy")) {
                 ok = parse_int(v, 1, 16, &n);
                 if (ok) { /* to the power of two at or below */
@@ -292,9 +358,18 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "texture_filter = %s # game, nearest or linear\n"
         "trilinear = %s\n"
         "anisotropy = %d # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples\n"
-        "resolution = %d # internal resolution: 1 = the PSP's 480 x 272, up to 4\n"
-        "antialiasing = %d # supersampling: 1 = off, 2 or 3\n"
+        "resolution = %d # internal resolution: 1 = the PSP's 480 x 272, up to 8 (software: 4)\n"
+        "antialiasing = %d # supersampling: 1 = off, 2, 3 or 4 (lowered to fit the limits)\n"
         "dither = %s # the PSP's dithering, where the game turns it on\n"
+        "fps_corner = %s # top_left, top_right, bottom_left or bottom_right\n"
+        "# Picture effects (GPU renderer only; these defaults leave the picture as drawn):\n"
+        "brightness = %d # -50 to 50\n"
+        "contrast = %d # percent, 50 to 150\n"
+        "gamma = %d # percent, 50 to 200\n"
+        "saturation = %d # percent, 0 (grey) to 200\n"
+        "sharpen = %d # percent, 0 to 100\n"
+        "fxaa = %s # edge smoothing filter\n"
+        "scanlines = %d # percent, 0 to 100 (dark lines between the PSP's rows)\n"
         "\n"
         "[audio]\n"
         "volume = %d # percent, 0 to 100\n"
@@ -324,6 +399,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->gpu ? "gpu" : "software", s->raster_threads, s->window_scale, YN(s->show_fps),
         settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
+        settings_corner_name(s->fps_corner), s->brightness, s->contrast, s->gamma, s->saturation, s->sharpen,
+        YN(s->fxaa), s->scanlines,
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
         YN(s->unlock_shop), YN(s->battle_hints), s->menu_opacity, s->menu_size, YN(s->menu_pause));

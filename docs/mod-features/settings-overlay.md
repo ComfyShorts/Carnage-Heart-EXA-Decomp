@@ -71,7 +71,8 @@ were loaded from.
 | Picture filter | **Sharp pixels** (as on the PSP), **Smooth** (blurred), **Pixel art** (sharp but with soft edges between pixels, so uneven scaling looks even) | Sharp | at once |
 | Fit to window | **Keep the PSP's shape** (black bars), **Whole-number scale only** (2x, 3x... the sharpest; bigger black bars), **Stretch to fill** (changes the picture's shape) | Keep shape | at once |
 | Vsync | Wait for the monitor before showing a frame (no tearing) | on | at once |
-| Show the frame rate | A small FPS counter in the top-left corner: how many frames a second the game shows (the PSP's is 60) | off | at once |
+| Show the frame rate | A small FPS counter in a corner of the window: how many frames a second the game shows (the PSP's is 60) | off | at once |
+| Frame rate corner | Shown under Show the frame rate when it is on: **Top left**, **Top right**, **Bottom left**, **Bottom right** (`fps_corner` in `settings.ini`) | Top left | at once |
 | Drawing | **GPU (the graphics card, default)** or **Software (the CPU, exact)**. The GPU renderer draws the game with the resolution, anti-aliasing and anisotropic settings, and the CPU skips what it draws; see [gpu-renderer.md](gpu-renderer.md) | GPU | next start |
 | Present with | The SDL renderer that puts the picture on screen: Automatic, `direct3d11`, `direct3d12`, `direct3d`, `opengl`, `vulkan`, `gpu`, `software` (the list shows what your SDL has). If the one you pick fails, the port falls back to Automatic | Automatic | next start |
 | Drawing threads | CPU threads that draw the game's picture (0 = Automatic, all cores up to 8; 1 = the old one-thread drawing). See [raster-threads.md](raster-threads.md) | Automatic | next start |
@@ -87,9 +88,33 @@ were loaded from.
 | Anisotropic filtering | **Off** (as on the PSP), **2x**, **4x**, **8x**, **16x**: keeps textures sharp on surfaces seen at a low angle (the battle ground stretching away) by taking several samples along the slant. Costs drawing time on that ground: try 4x and watch the frame rate | Off | at once |
 | PSP dithering | The game draws into a 16-bit picture. Where it turns dithering on, the PSP adds a fine 4 x 4 pattern that hides colour banding; the port now does the same. Off = flat bands of colour | on (as the PSP) | at once |
 
-**Resolution** (right-hand column): **Internal resolution** (1x the PSP's, 2x, 3x, 4x)
-and **Anti-aliasing** (Off, 2x, 3x supersampling). Both off by default, both at once.
-They cost a lot of CPU: see [internal-resolution.md](internal-resolution.md).
+**Resolution** (right-hand column): **Internal resolution** (1x the PSP's up to 8x =
+3840 x 2176 with the GPU renderer; 4x at most with Software) and **Anti-aliasing**
+(Off, 2x, 3x, 4x supersampling; lowered to fit: GPU resolution x anti-aliasing at most
+16, Software at most 8). Under them: the size it is drawn at, and with the GPU about
+how much graphics memory that takes (orange above 1 GB; red if the card couldn't make
+it). Both off by default, both at once. See
+[internal-resolution.md](internal-resolution.md).
+
+**Defaults** (bottom of the right-hand column): **Reset all graphics settings** puts
+every setting on this page (and the Picture effects page) back to the port's default:
+the PSP's look, GPU drawing, a 2x window. It asks first. Fullscreen stays as it is.
+Drawing, Present with, Drawing threads and Window size at start take effect at the
+next start.
+
+### Settings > Picture effects
+
+The port's own effects on the finished picture, all **off by default** (the picture is
+then exactly as the game draws it), all at once. All but Scanlines need the GPU
+renderer (greyed out with Software).
+
+| Setting | What it does | Default | Page |
+|---|---|---|---|
+| Brightness, Contrast, Gamma, Colour saturation | Colour sliders: -50..50, 50-150 %, 50-200 %, 0-200 % | 0, 100 %, 100 %, 100 % | [colour-adjustments.md](colour-adjustments.md) |
+| Sharpening | Contrast-adaptive sharpening, 0-100 % | 0 % | [sharpening.md](sharpening.md) |
+| FXAA | Cheap edge smoothing on the finished picture | off | [fxaa.md](fxaa.md) |
+| Scanlines | Dark lines between the PSP's rows, 0-100 % (both renderers) | 0 % | [scanlines.md](scanlines.md) |
+| Reset the picture effects | Everything on this page back to its default | - | - |
 
 **Not offered, on purpose:**
 
@@ -98,6 +123,12 @@ They cost a lot of CPU: see [internal-resolution.md](internal-resolution.md).
   not only how smooth they look. The game already runs at the PSP's 60.
 - **HUD scaling.** The game draws its own HUD into the same 480 x 272 picture as
   everything else, so it can't be made bigger on its own.
+- **A wider view (widescreen hack).** The PSP's screen is already 16:9; a wider view
+  would mean changing the game's camera.
+- **Turning fog off.** The maps use fog to hide where the world ends.
+- **Adaptive vsync.** SDL's GPU renderer only offers vsync on or off.
+- Not yet (maybe later): MSAA (supersampling covers it), bloom, texture upscaling
+  filters, CRT screen curvature.
 
 ### Settings > Audio
 

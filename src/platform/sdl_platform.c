@@ -52,8 +52,12 @@ void psp_platform_apply_display(void)
     psp_ge_set_anisotropy(g_settings.anisotropy);
     /* With the GPU renderer the GPU draws the large picture (gpu.c), anti-aliasing
      * included; the software GE draws VRAM's at 1x only. */
-    psp_ge_set_render_scale(psp_gpu_active() ? 1 : settings_draw_scale(&g_settings));
-    psp_gpu_set_scale(g_settings.resolution, settings_draw_scale(&g_settings) / g_settings.resolution);
+    int res, aa;
+    settings_scale(&g_settings, psp_gpu_active(), &res, &aa);
+    psp_ge_set_render_scale(psp_gpu_active() ? 1 : res * aa);
+    psp_gpu_set_scale(res, aa);
+    psp_gpu_set_post(g_settings.brightness, g_settings.contrast, g_settings.gamma, g_settings.saturation,
+                     g_settings.sharpen, g_settings.fxaa);
     apply_audio();
     if (!g_window || !g_renderer)
         return;
@@ -73,12 +77,14 @@ void psp_platform_apply_display(void)
     if (g_screen)
         SDL_SetTextureScaleMode(g_screen, filter_mode());
     SDL_Log("[platform] display: %s, filter %s, fit %s, aspect %s, vsync %s; internal resolution %dx, "
-            "anti-aliasing %dx; textures %s%s, anisotropic %dx, dithering %s",
+            "anti-aliasing %dx; textures %s%s, anisotropic %dx, dithering %s; effects %s, scanlines %d%%",
             g_settings.fullscreen ? "fullscreen" : "window", settings_filter_name(g_settings.filter),
             settings_fit_name(g_settings.fit), settings_aspect_name(g_settings.aspect), g_settings.vsync ? "on" : "off",
-            g_settings.resolution, settings_draw_scale(&g_settings) / g_settings.resolution,
+            res, aa,
             settings_texfilter_name(g_settings.texture_filter), g_settings.trilinear ? " + trilinear" : "",
-            g_settings.anisotropy, g_settings.dither ? "as the PSP" : "off");
+            g_settings.anisotropy, g_settings.dither ? "as the PSP" : "off",
+            !settings_post_active(&g_settings) ? "off" : psp_gpu_active() ? "on" : "on (GPU only: not shown)",
+            g_settings.scanlines);
 }
 
 static void overlay_quit(void) { g_quit_requested = true; }
@@ -241,6 +247,20 @@ bool psp_platform_pump(void)
     return true;
 }
 
+/* Scanlines (settings menu, off by default): the lower half of each of the PSP's 272
+ * rows darkened, drawn over the picture in the 480 x 272 logical screen, so they follow
+ * the window's scale (one dark line per PSP row, whatever the internal resolution). */
+static void draw_scanlines(void)
+{
+    static SDL_FRect rows[PSP_SCREEN_H];
+    for (int y = 0; y < PSP_SCREEN_H; y++)
+        rows[y] = (SDL_FRect){0, (float)y + 0.5f, (float)g_logical_w, 0.5f};
+    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(g_renderer, 0, 0, 0, (Uint8)(g_settings.scanlines * 255 / 100));
+    SDL_RenderFillRects(g_renderer, rows, PSP_SCREEN_H);
+    SDL_SetRenderDrawBlendMode(g_renderer, SDL_BLENDMODE_NONE);
+}
+
 static bool g_gpu_logged;
 static uint32_t g_frames_gpu, g_frames_soft; /* GPU renderer: frames shown from each */
 
@@ -250,8 +270,8 @@ void psp_platform_present(void)
      * outline while the display is off. */
     static uint32_t *pixels;
     static int cap, tex_w, tex_h;
-    int res = g_settings.resolution < 1 ? 1 : g_settings.resolution;
-    int aa = settings_draw_scale(&g_settings) / res;
+    int res, aa;
+    settings_scale(&g_settings, false, &res, &aa);
     if (psp_gpu_active())
         res = aa = 1; /* the GPU draws the large picture; the software one is 1x */
     if (cap < PSP_SCREEN_W * PSP_SCREEN_H * res * res) {
@@ -316,6 +336,8 @@ void psp_platform_present(void)
         SDL_SetRenderDrawColor(g_renderer, 90, 120, 170, 255);
         SDL_RenderRect(g_renderer, &screen);
     }
+    if (g_settings.scanlines > 0)
+        draw_scanlines();
     overlay_render(psp_display_frame_count());
     if (g_wshot_count)
         window_shots();

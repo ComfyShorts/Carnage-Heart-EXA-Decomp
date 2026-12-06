@@ -32,6 +32,9 @@ int main(void)
     CHECK(s.anisotropy == 1 && s.gpu);
     CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
     CHECK(s.menu_pause && !s.audio_driver[0]);
+    /* The picture effects and the new options: off, the picture as drawn. */
+    CHECK(s.fps_corner == CORNER_TOP_LEFT && !s.brightness && s.contrast == 100 && s.gamma == 100);
+    CHECK(s.saturation == 100 && !s.sharpen && !s.fxaa && !s.scanlines && !settings_post_active(&s));
 
     /* A file as a person might write it. */
     const char *text = "# comment\n"
@@ -50,6 +53,16 @@ int main(void)
                        "trilinear = yes\n"
                        "anisotropy = 12\n"
                        "dither = no\n"
+                       "resolution = 6\n"
+                       "antialiasing = 4\n"
+                       "fps_corner = bottom_right\n"
+                       "brightness = -10\n"
+                       "contrast = 120\n"
+                       "gamma = 150\n"
+                       "saturation = 0\n"
+                       "sharpen = 40\n"
+                       "fxaa = yes\n"
+                       "scanlines = 30\n"
                        "[audio]\n"
                        "volume = 70\n"
                        "music = 40\n"
@@ -84,6 +97,64 @@ int main(void)
     CHECK(s.anisotropy == 8); /* 12 rounds down to a power of two */
     CHECK(s.volume == 70 && s.music == 40 && s.effects == 0 && s.mute && s.mute_in_background);
     CHECK(!strcmp(s.audio_driver, "wasapi"));
+    CHECK(s.resolution == 6 && s.antialiasing == 4 && s.fps_corner == CORNER_BOTTOM_RIGHT);
+    CHECK(s.brightness == -10 && s.contrast == 120 && s.gamma == 150 && s.saturation == 0);
+    CHECK(s.sharpen == 40 && s.fxaa && s.scanlines == 30 && settings_post_active(&s));
+
+    /* Internal resolution's limits: the GPU draws up to 8x, and 16x with anti-aliasing;
+     * software up to 4x, and 8x. Anti-aliasing is lowered first. */
+    {
+        int r, a;
+        settings_scale(&s, true, &r, &a); /* 6x, 4x aa asked */
+        CHECK(r == 6 && a == 2);
+        settings_scale(&s, false, &r, &a);
+        CHECK(r == 4 && a == 2 && settings_draw_scale(&s) == 8);
+        Settings t;
+        settings_defaults(&t);
+        t.resolution = 8;
+        t.antialiasing = 3;
+        settings_scale(&t, true, &r, &a);
+        CHECK(r == 8 && a == 2);
+        t.resolution = 4;
+        t.antialiasing = 4;
+        settings_scale(&t, true, &r, &a);
+        CHECK(r == 4 && a == 4);
+        settings_scale(&t, false, &r, &a);
+        CHECK(r == 4 && a == 2);
+        t.resolution = 3;
+        t.antialiasing = 3;
+        settings_scale(&t, false, &r, &a);
+        CHECK(r == 3 && a == 2); /* 9 is over 8 */
+        settings_defaults(&t);
+        settings_scale(&t, true, &r, &a);
+        CHECK(r == 1 && a == 1 && settings_draw_scale(&t) == 1);
+    }
+    /* Out of range values are refused. */
+    {
+        Settings t;
+        settings_defaults(&t);
+        CHECK(settings_parse(&t, "[graphics]\nresolution = 9\nantialiasing = 5\nbrightness = 51\n"
+                                 "gamma = 40\nfps_corner = middle\n", err, sizeof err) == 5);
+        CHECK(t.resolution == 1 && t.antialiasing == 1 && !t.brightness && t.gamma == 100);
+    }
+    /* Reset graphics: every [graphics] setting back to its default, fullscreen kept,
+     * the other sections untouched. */
+    {
+        Settings t = s, d;
+        settings_reset_graphics(&t);
+        settings_defaults(&d);
+        CHECK(t.fullscreen && t.volume == 70 && !strcmp(t.disc, "C:\\psp\\chexa") && t.menu_opacity == 60);
+        d.fullscreen = true;
+        d.volume = t.volume, d.music = t.music, d.effects = t.effects, d.mute = t.mute;
+        d.mute_in_background = t.mute_in_background;
+        memcpy(d.audio_driver, t.audio_driver, sizeof d.audio_driver);
+        memcpy(d.disc, t.disc, sizeof d.disc);
+        memcpy(d.saves, t.saves, sizeof d.saves);
+        memcpy(d.elf, t.elf, sizeof d.elf);
+        d.unlock_all = t.unlock_all, d.unlock_shop = t.unlock_shop, d.battle_hints = t.battle_hints;
+        d.menu_opacity = t.menu_opacity, d.menu_size = t.menu_size, d.menu_pause = t.menu_pause;
+        CHECK(!memcmp(&t, &d, sizeof t));
+    }
 
     /* Bad lines are counted, the first is described, the rest of the file still works. */
     settings_defaults(&s);

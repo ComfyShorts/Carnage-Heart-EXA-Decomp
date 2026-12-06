@@ -8,6 +8,7 @@
 #include "shaders/gen/box_frag.h"
 #include "shaders/gen/ge_frag.h"
 #include "shaders/gen/ge_vert.h"
+#include "shaders/gen/post_frag.h"
 #include "shaders/gen/present_frag.h"
 #include "shaders/gen/present_vert.h"
 
@@ -16,11 +17,19 @@ static struct {
     SDL_Renderer *renderer;
     SDL_GPUGraphicsPipeline *present;
     SDL_GPUGraphicsPipeline *box;    /* box.frag: a picture n times smaller, averaged */
-    SDL_GPUSampler *nearest;
+    SDL_GPUGraphicsPipeline *post;   /* post.frag: the picture effects */
+    SDL_GPUSampler *nearest, *linear;
     SDL_GPUTexture *src, *dst;       /* the uploaded picture, and the shader's output */
     SDL_GPUTransferBuffer *upload;
     SDL_Texture *shown;              /* dst, as the renderer's texture */
     int w, h;
+    /* The picture effects (psp_gpu_set_post): post.frag's uniforms, and the GPU
+     * picture with them applied, at the size of the picture shown. */
+    SDL_AtomicInt post_on;
+    float post_u[12];
+    SDL_GPUTexture *post_tex;
+    SDL_Texture *post_shown;
+    int post_w, post_h;
 } g;
 
 static SDL_GPUShader *shader(const unsigned char *code, size_t size, SDL_GPUShaderStage stage, int samplers,
@@ -63,8 +72,14 @@ static bool make_pipeline(void)
         g.box = SDL_CreateGPUGraphicsPipeline(g.dev, &pi);
         SDL_ReleaseGPUShader(g.dev, fs);
     }
+    fs = shader(k_post_frag_spv, sizeof k_post_frag_spv, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    if (fs) {
+        pi.fragment_shader = fs;
+        g.post = SDL_CreateGPUGraphicsPipeline(g.dev, &pi);
+        SDL_ReleaseGPUShader(g.dev, fs);
+    }
     SDL_ReleaseGPUShader(g.dev, vs);
-    if (!g.present || !g.box) {
+    if (!g.present || !g.box || !g.post) {
         SDL_Log("[gpu] pipeline failed: %s", SDL_GetError());
         return false;
     }
@@ -77,7 +92,9 @@ static bool make_pipeline(void)
         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
     };
     g.nearest = SDL_CreateGPUSampler(g.dev, &si);
-    return g.nearest != NULL;
+    si.min_filter = si.mag_filter = SDL_GPU_FILTER_LINEAR;
+    g.linear = SDL_CreateGPUSampler(g.dev, &si);
+    return g.nearest && g.linear;
 }
 
 bool psp_gpu_init(SDL_Window *window, SDL_Renderer **renderer)
@@ -98,6 +115,15 @@ bool psp_gpu_init(SDL_Window *window, SDL_Renderer **renderer)
     SDL_Log("[gpu] GPU device: %s (it draws what it can of the game; the CPU draws the rest)",
             SDL_GetGPUDeviceDriver(g.dev));
     return true;
+}
+
+static void free_post(void)
+{
+    if (g.post_shown) SDL_DestroyTexture(g.post_shown);
+    if (g.post_tex) SDL_ReleaseGPUTexture(g.dev, g.post_tex);
+    g.post_shown = NULL;
+    g.post_tex = NULL;
+    g.post_w = g.post_h = 0;
 }
 
 static void free_textures(void)
@@ -121,9 +147,12 @@ void psp_gpu_shutdown(void)
     SDL_WaitForGPUIdle(g.dev);
     ge_shutdown();
     free_textures();
+    free_post();
     if (g.present) SDL_ReleaseGPUGraphicsPipeline(g.dev, g.present);
     if (g.box) SDL_ReleaseGPUGraphicsPipeline(g.dev, g.box);
+    if (g.post) SDL_ReleaseGPUGraphicsPipeline(g.dev, g.post);
     if (g.nearest) SDL_ReleaseGPUSampler(g.dev, g.nearest);
+    if (g.linear) SDL_ReleaseGPUSampler(g.dev, g.linear);
     /* The renderer goes first (the platform destroys it), then the device. */
     if (g.renderer) SDL_DestroyRenderer(g.renderer);
     SDL_DestroyGPUDevice(g.dev);
@@ -167,6 +196,80 @@ static bool make_textures(int w, int h)
     return true;
 }
 
+/* post.frag's uniforms for a w x h picture. */
+static void push_post(SDL_GPUCommandBuffer *cb, int w, int h)
+{
+    float u[12];
+    memcpy(u, g.post_u, sizeof u);
+    u[0] = (float)w;
+    u[1] = (float)h;
+    u[2] = 1.0f / (float)w;
+    u[3] = 1.0f / (float)h;
+    SDL_PushGPUFragmentUniformData(cb, 0, u, sizeof u);
+}
+
+void psp_gpu_set_post(int brightness, int contrast, int gamma, int saturation, int sharpen, bool fxaa)
+{
+    bool on = brightness || contrast != 100 || gamma != 100 || saturation != 100 || sharpen || fxaa;
+    /* Set on the main thread, read there too (psp_gpu_picture, psp_gpu_ge_shown). */
+    g.post_u[4] = (float)brightness / 100.0f;
+    g.post_u[5] = (float)contrast / 100.0f;
+    g.post_u[6] = (float)saturation / 100.0f;
+    g.post_u[7] = gamma > 0 ? 100.0f / (float)gamma : 1.0f;
+    g.post_u[8] = (float)sharpen / 100.0f;
+    g.post_u[9] = fxaa ? 1.0f : 0.0f;
+    g.post_u[10] = g.post_u[11] = 0;
+    SDL_SetAtomicInt(&g.post_on, on);
+}
+
+/* The picture effects applied to `src` (w x h) into the post texture, which is
+ * returned as the renderer's texture; NULL on failure (show `src` as it is). */
+static SDL_Texture *post_pass(SDL_GPUTexture *src, int w, int h)
+{
+    if ((w != g.post_w || h != g.post_h) || !g.post_shown) {
+        free_post();
+        SDL_GPUTextureCreateInfo ti = {.type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                       .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+                                       .width = (Uint32)w, .height = (Uint32)h, .layer_count_or_depth = 1,
+                                       .num_levels = 1};
+        g.post_tex = SDL_CreateGPUTexture(g.dev, &ti);
+        if (!g.post_tex)
+            return NULL;
+        SDL_PropertiesID p = SDL_CreateProperties();
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ABGR8888);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, w);
+        SDL_SetNumberProperty(p, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, h);
+        SDL_SetPointerProperty(p, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, g.post_tex);
+        g.post_shown = SDL_CreateTextureWithProperties(g.renderer, p);
+        SDL_DestroyProperties(p);
+        if (!g.post_shown) {
+            free_post();
+            return NULL;
+        }
+        SDL_SetTextureBlendMode(g.post_shown, SDL_BLENDMODE_NONE);
+        g.post_w = w;
+        g.post_h = h;
+    }
+    SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(g.dev);
+    if (!cb)
+        return NULL;
+    SDL_GPUColorTargetInfo ct = {.texture = g.post_tex, .load_op = SDL_GPU_LOADOP_DONT_CARE,
+                                 .store_op = SDL_GPU_STOREOP_STORE};
+    SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, NULL);
+    if (!rp) {
+        SDL_CancelGPUCommandBuffer(cb);
+        return NULL;
+    }
+    SDL_BindGPUGraphicsPipeline(rp, g.post);
+    SDL_GPUTextureSamplerBinding sb = {.texture = src, .sampler = g.linear};
+    SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+    push_post(cb, w, h);
+    SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(rp);
+    SDL_SubmitGPUCommandBuffer(cb);
+    return g.post_shown;
+}
+
 SDL_Texture *psp_gpu_picture(const uint32_t *rgba, int w, int h)
 {
     if (!g.dev)
@@ -192,9 +295,13 @@ SDL_Texture *psp_gpu_picture(const uint32_t *rgba, int w, int h)
     SDL_GPUColorTargetInfo ct = {.texture = g.dst, .load_op = SDL_GPU_LOADOP_DONT_CARE,
                                  .store_op = SDL_GPU_STOREOP_STORE};
     SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, NULL);
-    SDL_BindGPUGraphicsPipeline(rp, g.present);
-    SDL_GPUTextureSamplerBinding sb = {.texture = g.src, .sampler = g.nearest};
+    /* The picture effects, when on, in the same pass (else a plain copy). */
+    bool post = SDL_GetAtomicInt(&g.post_on) != 0;
+    SDL_BindGPUGraphicsPipeline(rp, post ? g.post : g.present);
+    SDL_GPUTextureSamplerBinding sb = {.texture = g.src, .sampler = post ? g.linear : g.nearest};
     SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+    if (post)
+        push_post(cb, w, h);
     SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
     SDL_EndGPURenderPass(rp);
     SDL_SubmitGPUCommandBuffer(cb);
@@ -286,10 +393,15 @@ static struct {
     SDL_GPUTexture *down;    /* 480 x 272: a target scaled to 1x for copying back */
     SDL_GPUTransferBuffer *down_tb;
     uint32_t copybacks, frames_only, frames_both;
+    SDL_AtomicInt failed_scale; /* the last scale a target couldn't be made at (0: none) */
 } ge = {.scale = 1, .aa = 1};
 
 /* Frames in a row the GPU must draw whole before the CPU stops drawing that buffer. */
 #define CLEAN_FRAMES 30
+/* Internal resolution's limits on the GPU (settings.h has the same): 8x, and 16x with
+ * anti-aliasing (7680 x 4352, inside every desktop GPU's 16384 x 16384). */
+#define GPU_RES_MAX 8
+#define GPU_SCALE_MAX 16
 
 void psp_gpu_set_scale(int resolution, int aa)
 {
@@ -297,10 +409,10 @@ void psp_gpu_set_scale(int resolution, int aa)
         resolution = 1;
     if (aa < 1)
         aa = 1;
-    while (aa > 1 && resolution * aa > 8)
+    if (resolution > GPU_RES_MAX)
+        resolution = GPU_RES_MAX;
+    while (aa > 1 && resolution * aa > GPU_SCALE_MAX)
         aa--;
-    if (resolution > 8)
-        resolution = 8;
     SDL_SetAtomicInt(&ge.aa_req, aa);
     SDL_SetAtomicInt(&ge.scale_req, resolution * aa);
 }
@@ -572,9 +684,12 @@ static GTarget *target_make(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
     t->mirror = SDL_malloc((size_t)fbw * px_size(psm) * GT_H);
     if (!t->color || !t->depth || !t->mirror) {
         SDL_Log("[gpu] can't make a %d x %d target: %s", GT_W * n, GT_H * n, SDL_GetError());
+        SDL_SetAtomicInt(&ge.failed_scale, n);
         target_free(t);
         return NULL;
     }
+    if (SDL_GetAtomicInt(&ge.failed_scale) == n)
+        SDL_SetAtomicInt(&ge.failed_scale, 0);
     t->fbp = fbp;
     t->psm = psm;
     t->fbw = fbw;
@@ -659,6 +774,8 @@ bool psp_gpu_ge_target(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
 }
 
 int psp_gpu_ge_scale(void) { return ge.scale; }
+
+int psp_gpu_failed_scale(void) { return SDL_GetAtomicInt(&ge.failed_scale); }
 
 void psp_gpu_ge_reload(uint32_t off, uint32_t len)
 {
@@ -1247,6 +1364,11 @@ SDL_Texture *psp_gpu_ge_shown(uint32_t fbp, int psm, int fbw)
                 SDL_SetTextureBlendMode(t->shown, SDL_BLENDMODE_NONE);
         }
         out = t->shown;
+        if (out && SDL_GetAtomicInt(&g.post_on)) {
+            SDL_Texture *p = post_pass(t->aa > 1 ? t->resolved : t->color, GT_W * res, GT_H * res);
+            if (p)
+                out = p;
+        }
     }
     SDL_UnlockMutex(ge.lock);
     return out;
