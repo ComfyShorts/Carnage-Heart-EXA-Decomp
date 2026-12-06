@@ -6,6 +6,7 @@
 
 #include "gamedata.h"
 #include "key_guide.h"
+#include "mouse.h"
 #include "oke_card.h"
 #include "pad.h"
 #include "psp_shim.h"
@@ -113,7 +114,12 @@ static int update_members(void)
     /* CTeamMemberCardListWnd (FUN_08ac9828): left and right move between the three
      * slots, a fresh press past either end wraps */
     int old_cursor = g.slot;
-    if (pad_repeat(PSP_CTRL_LEFT)) {
+    int hit;
+    if (mouse_click(&g.slot, &hit) || mouse_hover(&g.slot, &hit)) { /* port: the mouse */
+        if (hit != g.slot)
+            g.message = NULL;
+        g.slot = hit;
+    } else if (pad_repeat(PSP_CTRL_LEFT)) {
         if (g.slot > 0)
             g.slot--;
         else if (pad_trigger(PSP_CTRL_LEFT))
@@ -200,7 +206,11 @@ static void update_cards(void)
 static void update_formation(void)
 {
     int row = g.spot / 3, col = g.spot % 3;
-    if (pad_repeat(PSP_CTRL_UP) && row > 0)
+    int hit;
+    if (mouse_click(&g.spot, &hit) || mouse_hover(&g.spot, &hit)) { /* port: the mouse */
+        row = hit / 3;
+        col = hit % 3;
+    } else if (pad_repeat(PSP_CTRL_UP) && row > 0)
         row--;
     else if (pad_repeat(PSP_CTRL_DOWN) && row < 2)
         row++;
@@ -291,6 +301,10 @@ static void draw_slots(void)
                 picture_draw(entry, x, y + 0x11, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         }
     }
+    /* port: the mouse picks a slot (its card or ENTRY picture) */
+    if (g.mode == TM_MEMBERS)
+        for (int m = 0; m < TEAM_MEMBERS; m++)
+            mouse_target(&g.slot, m, SLOTS_X + m * SLOT_DX - 1, SLOTS_Y, 0xA0, 0x69);
     if (g.mode == TM_MEMBERS)
         ui_frame(ui_part(0xB6), SLOTS_X + g.slot * SLOT_DX - 1, SLOTS_Y + 0x10, 0xA0, 0x59, 6,
                  ui_pulse(SDL_GetTicks() / 1000.0f));
@@ -320,6 +334,10 @@ void team_members_draw(void (*card)(int team))
         card(g.team);
     team_formation_draw(g.team, g.slot, g.mode == TM_FORMATION ? g.spot : -1, 0x1B6, 0x12);
     draw_slots();
+    /* port: in formation the mouse picks a spot of the 3 x 3 grid (0xB apart) */
+    if (g.mode == TM_FORMATION)
+        for (int spot = 0; spot < 9; spot++)
+            mouse_target(&g.spot, spot, 0x1B6 + (spot % 3) * 0xB, 0x12 + (spot / 3) * 0xB, 0xB, 0xB);
     draw_guide();
     if (g.mode == TM_UNREGISTER)
         ui_ask_draw(&g.ask);

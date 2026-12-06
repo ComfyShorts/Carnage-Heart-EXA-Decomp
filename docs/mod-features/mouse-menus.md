@@ -33,6 +33,10 @@ and the emblem editor get their own pages when their mouse support is added.
 - The save lists (Continue's Story Data / Battle Data, Save, Load Game): click a save.
 - The OKE card grid (Select OKE Card, the card grid of Register Member and of the Notes'
   Copy from Card): click a card. Only the two rows in full view; use the wheel to scroll.
+- Register Member (Test Program → Select OKE to Test, Team Formation): point at the
+  First / Second / Third OKE slot to move to it, click it to pick a card for it. While
+  you change the formation (triangle), click a square of the small 3 x 3 grid at the
+  top right to move the OKE there. The wheel changes the team (up / down) as the pad does.
 
 **Not yet:** the parts lists, Select Map / Team / Opponent, replay lists, the team card
 lists and other screen-specific lists only take the wheel (up / down) and right click;
@@ -69,7 +73,8 @@ clicks there never reach the game.
   presses (right click, wheel, the click's circle) added in `src/game/pad.c`.
 - The widgets: `src/game/ui.c` (menus, popups, questions), `src/game/entrance.c` (title
   menus), `src/game/osk.c` (keyboard), `src/game/battle_pause.c` (battle menu),
-  `src/game/save_files.c` (save lists), `src/game/oke_card.c` (card grid).
+  `src/game/save_files.c` (save lists), `src/game/oke_card.c` (card grid),
+  `src/game/team_members.c` (Register Member slots and formation).
 - Test: `ctest -R mouse_input` (`tests/mouse_input_test.c`). For scripted runs:
   `chexa-pc --mouse N X Y`, `--click N X Y left|right|middle`, `--wheel N D` (X, Y in
   PSP pixels, N a displayed frame, D notches, up positive).

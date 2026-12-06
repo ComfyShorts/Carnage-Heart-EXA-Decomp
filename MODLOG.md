@@ -2,6 +2,23 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in Register Member (Select OKE to Test, Team Formation)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 76, not merged)
+- **What changed:** `src/game/team_members.c` registers the three OKE slots (point moves
+  the cursor, click picks a card for the slot) and, while changing the formation, the
+  nine squares of the 3 x 3 grid (point moves the OKE, click places it).
+- **Why:** the owner's second Windows test: nothing on Select OKE to Test could be clicked.
+- **Real or guess or not tested:**
+  - Real (cloud run, Test Program route): pointing at Second OKE moved the cursor; a
+    click on Third OKE opened the card grid; a click on card 4 registered it in slot 3;
+    triangle then a click on the bottom right square moved it from spot 4 to spot 8.
+  - Not tested: Windows; Team Formation's copy of the screen (same code).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in PR 76.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`.
+- **Known gaps:** the chip grid (PR 3); Select Team and other lists still wheel only.
+
 ## 2026-12-06: mouse fixes from the owner's Windows test, and the battle's Time Display
 
 - **Date:** 2026-12-06
