@@ -2,6 +2,35 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: GPU renderer step 4 (fog, stencil, mipmaps: battles on the GPU)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-7ouiyv` (not merged)
+- **What changed:**
+  - `ge.c` / `gpu.c` / shaders: fog and the separate specular colour; the stencil test
+    and operations on a real depth-stencil buffer (alpha copied into the stencil when
+    the test is off); pixel masks as colour write masks; mipmaps (all levels uploaded,
+    the level worked out as the software GE does it); textured lines and points.
+  - Texture coordinates interpolated in screen space (u/w, v/w, 1/w, w = 1 for the GPU):
+    fixes black corners in battle where the GPU's own clipping lost big floor triangles
+    near the camera.
+  - Dithering is left out on the GPU (8 bits a channel instead), documented.
+  - `gpu_ge_draw` tests: a fog triangle, specular, a textured line, a stencil sequence,
+    a pixel mask, mipmapped floors, at 1x-4x.
+- **Why:** step 4 of the GPU renderer plan: battles were all shown from the CPU's
+  picture (fog, stencil, mipmaps).
+- **Real or guess or not tested:**
+  - test drawings vs the software picture, 1x-4x: tested (lavapipe)
+  - the game (cloud, lavapipe, 2x): a battle drawn by the GPU (2725 frames GPU, 18
+    software in the run) and matching the software picture at 2x; the black-corner fix
+    checked on 8 battle frames
+  - the stencil-from-alpha copy is an approximation (fine for the battle shadows seen)
+  - on Windows: **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, `run.bat`, Drawing:
+  GPU, Internal resolution 2x. Battles sharp now; on quit the log says
+  `[gpu] frames shown: ...` with most frames drawn by the GPU.
+- **Docs updated:** `docs/mod-features/gpu-renderer.md`, `docs/DESIGN.md`, `README.md`.
+
 ## 2026-12-05: GPU renderer step 3 (textures on the GPU)
 
 - **Date:** 2026-12-05

@@ -5,14 +5,16 @@ software copy of the PSP's graphics chip. The GPU renderer moves that drawing on
 graphics card, so the internal resolution and anti-aliasing can run at full speed. It
 is being built in steps (the plan: `docs/DESIGN.md`, "Plan: a GPU renderer").
 
-**What it does today (step 3):** the port starts the graphics card (Vulkan) and makes the
+**What it does today (step 4):** the port starts the graphics card (Vulkan) and makes the
 window's renderer on it. The graphics card draws the game's primitives (shapes, sprites,
 textures in every PSP format, the texture functions, the alpha test, blending, the
-depth test) at the internal resolution, into its own copy of the screen. **The CPU still
-draws everything as well**, and the window shows the graphics card's picture only when a
-whole frame was something it can draw. In practice that means **menus and story scenes
-come from the graphics card** (sharp at 2x and above), while **battles are still the
-CPU's picture** until fog and stencil arrive in step 4.
+depth test, fog, the separate specular colour, the stencil, pixel masks and mipmaps) at
+the internal resolution, into its own copy of the screen. **The CPU still draws
+everything as well**, and the window shows the graphics card's picture whenever a whole
+frame was something it can draw. In practice **menus, story scenes and battles now come
+from the graphics card** (sharp at 2x and above). The CPU still does all the work it did
+before, so the GPU doesn't make the game faster yet: that comes once the CPU can stop
+drawing (step 5).
 
 Software is the default for now. Once the GPU renderer draws the game and matches the
 software picture on your tests, GPU becomes the default and Software stays as an
@@ -28,8 +30,8 @@ option.
    - `[gpu] GPU device: vulkan ...` and `renderer gpu`: it works.
    - `[gpu] a frame drawn by the GPU is on screen`: the graphics card's own picture was
      shown (a menu, for example).
-   - `[gpu] not on the GPU yet: fog (...)` (or stencil, mipmaps): expected; such frames
-     (battles) are shown from the CPU's picture.
+   - `[gpu] not on the GPU yet: ...` (a logic op, for example): such a frame is shown
+     from the CPU's picture. A few in a battle are expected.
    - When you quit: `[gpu] frames shown: N drawn by the GPU, M from the software GE`.
    - `[platform] the GPU renderer can't start: drawing as before (software)`, with a
      `[gpu]` line saying why above it: it didn't, and the game carries on in software.
@@ -53,20 +55,25 @@ To go back: Drawing > Software, or `backend = software`, and restart.
 
 ## Limits
 
-- Step 3: fog, the separate specular colour, stencil, mipmaps, pixel masks, textured
-  lines and points aren't on the GPU yet (step 4), nor pictures the game draws into a
-  texture and reads back (step 5). A frame with any of them is shown from the CPU's
-  picture. That covers battles.
+- Step 4: logic ops, the colour test, two blend modes (doubled alpha, absolute
+  difference), DXT textures and pictures the game draws into a texture and reads back
+  (step 5: drawn by the CPU at 1x, so they stay 1x) aren't on the GPU yet. A frame with
+  one of the first group is shown from the CPU's picture, at 1x.
 - **With GPU on, the internal resolution applies only to the GPU's picture.** The
-  CPU's picture is drawn at 1x then (drawing it large as well would cost the CPU time
-  the GPU renderer is meant to save), so **battles look like 1x with GPU on** until
-  step 4. Use Software for sharp battles in the meantime.
+  CPU's picture is drawn at 1x (drawing it large as well would cost the CPU time the
+  GPU renderer is meant to save), so a frame shown from the CPU looks like 1x.
+- **The CPU still draws every frame too**, so the frame rate is the same as Software at
+  1x for now; the speed-up comes in step 5.
 - Anti-aliasing isn't on the GPU yet (step 6).
 - The GPU's picture keeps 8 bits a channel where the game draws into a 16-bit buffer,
-  and doesn't dither it yet: smooth gradients can look a touch smoother than the PSP's.
+  and doesn't dither it: smooth gradients can look a touch smoother than the PSP's.
+  "PSP dithering" in the settings menu applies to Software only.
+- The PSP keeps the stencil in the colour buffer's alpha; the GPU keeps a separate
+  stencil and copies the alpha into it as the game draws. That covers what the game
+  does (battle shadows), but it is an approximation.
 - Tested in the cloud with Mesa's lavapipe (Vulkan on the CPU), on test drawings and on
   the game's menus, story and a battle. Step 1 was checked on Windows with an RTX 3060;
-  **step 3 on Windows: not tested yet.**
+  **step 4 on Windows: not tested yet.**
 
 ## Where it lives
 
@@ -80,6 +87,6 @@ To go back: Drawing > Software, or `backend = software`, and restart.
 - `src/platform/sdl_platform.c`: the window made on the GPU, or the usual renderer when
   the GPU can't start.
 - Tests: `ctest --test-dir build/pc-m32 -R gpu` (`gpu_present`, `gpu_ge_draw`,
-  `gpu_ge_draw_2x`; skip without Vulkan; in the
+  `gpu_ge_draw_2x` .. `_4x`; skip without Vulkan; in the
   cloud: `apt-get install libvulkan1:i386 mesa-vulkan-drivers:i386`, and the Linux SDL
   built with Vulkan by `tools/setup_pc_deps.sh`).

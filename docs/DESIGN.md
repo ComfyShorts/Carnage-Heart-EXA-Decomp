@@ -252,7 +252,7 @@ likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
 
-## Plan: a GPU renderer (approved 2026-12-05; steps 1-3 done)
+## Plan: a GPU renderer (approved 2026-12-05; steps 1-4 done)
 
 **Why:** the port draws the game on the CPU (a software copy of the PSP's graphics chip,
 `ge.c`). Every pixel is CPU work, so the internal resolution can't keep up: on the
@@ -404,6 +404,48 @@ before that the game can't run on the GPU.
   GE's own internal-resolution copy above that. With the disc (cloud, lavapipe): menus
   and story scenes are drawn by the GPU and look the same as Software at 2x; battles are
   shown from the software picture (fog).
+
+### How step 4 works (2026-12-06)
+
+- **Fog and the separate specular colour:** each vertex carries its fog value and
+  specular colour (both interpolated without perspective, as the software GE does);
+  `ge.frag` adds the specular colour and mixes in the fog colour in the same integer
+  arithmetic as `add_spec` / `fog_mix`.
+- **Stencil:** the GPU copy's depth texture has a real 8-bit stencil (D24S8, or D32S8
+  where the driver lacks it). The PSP's stencil test and its six operations map to the
+  GPU's (INCR/DECR clamp; the reference set per batch; REPLACE values rounded as a
+  5551/4444 buffer keeps them). On the PSP the stencil *is* the colour buffer's alpha,
+  so with the test off the GPU keeps the two in step by approximation: a primitive that
+  writes alpha REPLACEs the stencil with that alpha (a clear's alpha, the primitive's
+  colour alpha, or opaque when the texture gives the alpha). Good enough for what the
+  game does (battle shadows: clear to 0, REPLACE 255, then test LESS).
+- **Pixel masks:** whole-byte channels become the GPU's colour write mask; a channel
+  only partly masked is still "can't draw".
+- **Mipmaps:** every level is uploaded (levels must halve, as the game's do). The level
+  is worked out in `ge.frag` as `lod_of` does it: the largest texel step across and
+  down the pixel, `log2` plus TLEVEL's bias (or the bias alone in constant mode), then
+  `textureLod` with the game's nearest/linear level filter. Using the GPU's own level
+  choice (a Euclidean length) differed on about 5% of a test floor's pixels.
+- **Textured lines and points:** points sample with the minifying filter, lines with the
+  magnifying one, as `plot` / `draw_line`.
+- **Dithering: left out.** The GPU copy is 8 bits a channel; where the game draws into
+  a 16-bit buffer it isn't rounded or dithered, so gradients look a touch smoother than
+  on the PSP. The settings menu's "PSP dithering" applies to Software only.
+- **Screen-space interpolation (a fix found in the battle test):** the vertex shader
+  gives the GPU the position with w = 1 and the texture coordinates as u/w, v/w and 1/w,
+  divided per pixel in `ge.frag`. Giving the GPU the clip w (step 3) made it lose whole
+  floor triangles that reach far off the screen near the camera: black corners in
+  about half the battle frames (seen with Mesa's lavapipe; whether other drivers do it
+  is not known). The software GE interpolates in screen space too, so this matches it
+  more closely as well.
+- Still "can't draw": logic ops, the colour test, doubled-alpha and ABS blends, DXT
+  textures, mipmap levels of unusual sizes. In a battle (cloud, lavapipe, 2x) about 1 in
+  150 frames came from software; the rest from the GPU.
+- Test: `gpu_ge_draw` .. `_4x` add a fog triangle, a lit textured quad with the separate
+  specular colour, a textured line, a stencil ZERO/REPLACE/test sequence, a pixel-mask
+  sprite, and mipmapped floors (nearest and linear level). The black-corner case did
+  not reproduce in a test scene; it was checked on the game's battle (8 frames dumped
+  after their display list: all drawn after the fix, 5 of 8 had the black corner before).
 
 ### The owner's answers (2026-12-05)
 

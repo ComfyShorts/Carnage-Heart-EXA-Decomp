@@ -218,8 +218,9 @@ typedef struct Batch {
     int pipe, first, count;
     int sx, sy, sw, sh;      /* scissor in target pixels */
     float bc[4];             /* blend constant */
-    int tex, sampler;        /* texture number (-1: the white one), sampler 0-15 */
-    struct { int32_t mode[4]; float env[4]; } frag; /* ge.frag's uniforms */
+    int tex, sampler;        /* texture number (-1: the white one), sampler key (sampler()) */
+    uint8_t st_ref;          /* stencil reference */
+    struct { int32_t mode[4]; float env[4]; float fogc[4]; float lod[4]; } frag; /* ge.frag's uniforms */
 } Batch;
 
 #define MAX_TEX 1024
@@ -229,6 +230,7 @@ typedef struct GTex {
     uint64_t key;
     SDL_GPUTexture *tex;
     uint32_t bytes, used;   /* used: list generation */
+    int levels;
 } GTex;
 
 static struct {
@@ -242,7 +244,8 @@ static struct {
     int nv, capv;
     Batch *b;
     int nb, capb;
-    struct { uint32_t key; SDL_GPUGraphicsPipeline *p; } pipes[MAX_PIPES];
+    struct { uint64_t key; SDL_GPUGraphicsPipeline *p; } pipes[MAX_PIPES];
+    SDL_GPUTextureFormat ds_format; /* depth + stencil */
     int npipes;
     SDL_GPUBuffer *vbuf;
     SDL_GPUTransferBuffer *vtb;
@@ -251,7 +254,8 @@ static struct {
     int ntex;
     uint32_t tex_bytes;
     SDL_GPUTexture *white;   /* 1 x 1, for untextured primitives */
-    SDL_GPUSampler *samplers[16]; /* bit 0 bilinear minifying, 1 magnifying, 2 clamp u, 3 clamp v */
+    struct { uint32_t key; SDL_GPUSampler *s; } samplers[64]; /* see sampler() */
+    int nsamplers;
     SDL_GPUTransferBuffer *tex_tb;
     uint32_t tex_tb_size;
     SDL_GPUTexture *stage;   /* 480 x 272, for copying VRAM up */
@@ -306,8 +310,8 @@ static void ge_shutdown(void)
     for (int i = 0; i < ge.ntex; i++)
         if (ge.tex[i].tex) SDL_ReleaseGPUTexture(g.dev, ge.tex[i].tex);
     if (ge.white) SDL_ReleaseGPUTexture(g.dev, ge.white);
-    for (int i = 0; i < 16; i++)
-        if (ge.samplers[i]) SDL_ReleaseGPUSampler(g.dev, ge.samplers[i]);
+    for (int i = 0; i < ge.nsamplers; i++)
+        SDL_ReleaseGPUSampler(g.dev, ge.samplers[i].s);
     if (ge.tex_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.tex_tb);
     if (ge.stage) SDL_ReleaseGPUTexture(g.dev, ge.stage);
     if (ge.stage_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.stage_tb);
@@ -365,6 +369,19 @@ static bool vram_changed(const GTarget *t)
     return memcmp(t->vram, t->mirror, rb * GT_H) != 0;
 }
 
+/* Depth with a stencil (the PSP's stencil is the colour buffer's alpha; the GPU keeps
+ * it in a stencil buffer beside the depth). */
+static SDL_GPUTextureFormat ds_format(void)
+{
+    if (!ge.ds_format) {
+        ge.ds_format = SDL_GPUTextureSupportsFormat(g.dev, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT,
+                                                    SDL_GPU_TEXTURETYPE_2D, SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
+                           ? SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT
+                           : SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+    }
+    return ge.ds_format;
+}
+
 static GTarget *target_make(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
 {
     GTarget *t = &ge.t[0];
@@ -386,7 +403,7 @@ static GTarget *target_make(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
                                    .width = (Uint32)(GT_W * n), .height = (Uint32)(GT_H * n),
                                    .layer_count_or_depth = 1, .num_levels = 1};
     t->color = SDL_CreateGPUTexture(g.dev, &ti);
-    ti.format = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+    ti.format = ds_format();
     ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     t->depth = SDL_CreateGPUTexture(g.dev, &ti);
     t->mirror = SDL_malloc((size_t)fbw * px_size(psm) * GT_H);
@@ -514,19 +531,23 @@ static int blend_factor(int sel, bool is_src, uint32_t fix, bool *uses_const)
 
 /* ---- Step 3: textures ---- */
 
-static SDL_GPUTexture *make_texture(int w, int h)
+static SDL_GPUTexture *make_texture(int w, int h, int levels)
 {
     SDL_GPUTextureCreateInfo ti = {.type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
                                    .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)w, .height = (Uint32)h,
-                                   .layer_count_or_depth = 1, .num_levels = 1};
+                                   .layer_count_or_depth = 1, .num_levels = (Uint32)levels};
     return SDL_CreateGPUTexture(g.dev, &ti);
 }
 
-/* RGBA pixels into a texture, in a command buffer of its own (submitted before the
- * draws that use it). */
-static bool upload_texture(SDL_GPUTexture *tex, const uint32_t *rgba, int w, int h)
+static int level_size(int s, int l) { return SDL_max(s >> l, 1); }
+
+/* RGBA pixels (all levels, one after another) into a texture, in a command buffer of
+ * its own (submitted before the draws that use it). */
+static bool upload_texture(SDL_GPUTexture *tex, const uint32_t *rgba, int w, int h, int levels)
 {
-    uint32_t bytes = (uint32_t)w * (uint32_t)h * 4;
+    uint32_t bytes = 0;
+    for (int l = 0; l < levels; l++)
+        bytes += (uint32_t)level_size(w, l) * (uint32_t)level_size(h, l) * 4;
     if (bytes > ge.tex_tb_size) {
         if (ge.tex_tb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.tex_tb);
         SDL_GPUTransferBufferCreateInfo bi = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD,
@@ -545,27 +566,43 @@ static bool upload_texture(SDL_GPUTexture *tex, const uint32_t *rgba, int w, int
     if (!cb)
         return false;
     SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cb);
-    SDL_GPUTextureTransferInfo from = {.transfer_buffer = ge.tex_tb, .pixels_per_row = (Uint32)w};
-    SDL_GPUTextureRegion to = {.texture = tex, .w = (Uint32)w, .h = (Uint32)h, .d = 1};
-    SDL_UploadToGPUTexture(cp, &from, &to, false);
+    uint32_t off = 0;
+    for (int l = 0; l < levels; l++) {
+        int lw = level_size(w, l), lh = level_size(h, l);
+        SDL_GPUTextureTransferInfo from = {.transfer_buffer = ge.tex_tb, .offset = off, .pixels_per_row = (Uint32)lw};
+        SDL_GPUTextureRegion to = {.texture = tex, .mip_level = (Uint32)l, .w = (Uint32)lw, .h = (Uint32)lh, .d = 1};
+        SDL_UploadToGPUTexture(cp, &from, &to, false);
+        off += (uint32_t)lw * (uint32_t)lh * 4;
+    }
     SDL_EndGPUCopyPass(cp);
     return SDL_SubmitGPUCommandBuffer(cb);
 }
 
-static SDL_GPUSampler *sampler(int i)
+/* A sampler by key: bit 0 bilinear minifying, 1 magnifying, 2 clamp u, 3 clamp v,
+ * 4-5 mipmaps (0 none, 1 nearest level, 2 between two), 16-19 the last level. With
+ * mipmaps ge.frag gives the level (textureLod). */
+static SDL_GPUSampler *sampler(uint32_t key)
 {
-    if (!ge.samplers[i]) {
-        SDL_GPUSamplerCreateInfo si = {
-            .min_filter = (i & 1) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
-            .mag_filter = (i & 2) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
-            .mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
-            .address_mode_u = (i & 4) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
-            .address_mode_v = (i & 8) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
-            .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
-        };
-        ge.samplers[i] = SDL_CreateGPUSampler(g.dev, &si);
+    for (int i = 0; i < ge.nsamplers; i++)
+        if (ge.samplers[i].key == key)
+            return ge.samplers[i].s;
+    int mip = (key >> 4) & 3, top = (key >> 16) & 15;
+    SDL_GPUSamplerCreateInfo si = {
+        .min_filter = (key & 1) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
+        .mag_filter = (key & 2) ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST,
+        .mipmap_mode = mip == 2 ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST,
+        .address_mode_u = (key & 4) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+        .address_mode_v = (key & 8) ? SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE : SDL_GPU_SAMPLERADDRESSMODE_REPEAT,
+        .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .min_lod = 0,
+        .max_lod = mip ? (float)top : 0.0f,
+    };
+    SDL_GPUSampler *smp = SDL_CreateGPUSampler(g.dev, &si);
+    if (smp && ge.nsamplers < (int)SDL_arraysize(ge.samplers)) {
+        ge.samplers[ge.nsamplers].key = key;
+        ge.samplers[ge.nsamplers++].s = smp;
     }
-    return ge.samplers[i];
+    return smp;
 }
 
 int psp_gpu_tex_find(uint64_t key)
@@ -601,11 +638,13 @@ static int tex_evict(void)
     return pick;
 }
 
-int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h)
+int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h, int levels)
 {
-    if (!g.dev || w < 1 || h < 1 || w > 1024 || h > 1024)
+    if (!g.dev || w < 1 || h < 1 || w > 1024 || h > 1024 || levels < 1 || levels > 8)
         return -1;
-    uint32_t bytes = (uint32_t)w * (uint32_t)h * 4;
+    uint32_t bytes = 0;
+    for (int l = 0; l < levels; l++)
+        bytes += (uint32_t)level_size(w, l) * (uint32_t)level_size(h, l) * 4;
     int slot = -1;
     while (ge.tex_bytes + bytes > TEX_BUDGET && (slot = tex_evict()) >= 0) {
     }
@@ -617,8 +656,8 @@ int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h)
         slot = ge.ntex < MAX_TEX ? ge.ntex++ : tex_evict();
     if (slot < 0)
         return -1;
-    SDL_GPUTexture *t = make_texture(w, h);
-    if (!t || !upload_texture(t, rgba, w, h)) {
+    SDL_GPUTexture *t = make_texture(w, h, levels);
+    if (!t || !upload_texture(t, rgba, w, h, levels)) {
         SDL_Log("[gpu] texture %d x %d failed: %s", w, h, SDL_GetError());
         if (t) SDL_ReleaseGPUTexture(g.dev, t);
         return -1;
@@ -627,6 +666,7 @@ int psp_gpu_tex_add(uint64_t key, const uint32_t *rgba, int w, int h)
     e->key = key;
     e->tex = t;
     e->bytes = bytes;
+    e->levels = levels;
     e->used = ge.gen;
     ge.tex_bytes += bytes;
     return slot;
@@ -636,14 +676,14 @@ static SDL_GPUTexture *white(void)
 {
     if (!ge.white) {
         uint32_t px = 0xFFFFFFFFu;
-        ge.white = make_texture(1, 1);
+        ge.white = make_texture(1, 1, 1);
         if (ge.white)
-            upload_texture(ge.white, &px, 1, 1);
+            upload_texture(ge.white, &px, 1, 1, 1);
     }
     return ge.white;
 }
 
-static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
+static SDL_GPUGraphicsPipeline *pipeline(uint64_t key)
 {
     for (int i = 0; i < ge.npipes; i++)
         if (ge.pipes[i].key == key)
@@ -658,7 +698,9 @@ static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
         return NULL;
     }
     /* key: bits 0-3 colour write mask, 4 depth write, 5 depth test, 6-8 depth func,
-     * 9 blend, 10-13 src factor, 14-17 dst factor, 18-20 op */
+     * 9 blend, 10-13 src factor, 14-17 dst factor, 18-20 op; 21 stencil, 22-24 its
+     * func, 25-27 / 28-30 / 31-33 the fail / depth fail / pass operations, 34-41 the
+     * compare mask */
     SDL_GPUColorTargetDescription ct = {
         .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         .blend_state = {
@@ -673,36 +715,50 @@ static SDL_GPUGraphicsPipeline *pipeline(uint32_t key)
             .enable_color_write_mask = true,
         },
     };
+    SDL_GPUStencilOpState st = {
+        .fail_op = (SDL_GPUStencilOp)((key >> 25) & 7),
+        .depth_fail_op = (SDL_GPUStencilOp)((key >> 28) & 7),
+        .pass_op = (SDL_GPUStencilOp)((key >> 31) & 7),
+        .compare_op = (SDL_GPUCompareOp)(((key >> 22) & 7) + 1),
+    };
     SDL_GPUVertexBufferDescription vb = {.slot = 0, .pitch = sizeof(GpuVtx), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX};
-    SDL_GPUVertexAttribute va[3] = {
+    SDL_GPUVertexAttribute va[5] = {
         {.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
          .offset = offsetof(GpuVtx, x)},
         {.location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
          .offset = offsetof(GpuVtx, u)},
         {.location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
          .offset = offsetof(GpuVtx, color)},
+        {.location = 3, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT, .offset = offsetof(GpuVtx, fog)},
+        {.location = 4, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM,
+         .offset = offsetof(GpuVtx, spec)},
     };
     SDL_GPUGraphicsPipelineCreateInfo pi = {
         .vertex_shader = vs,
         .fragment_shader = fs,
         .vertex_input_state = {.vertex_buffer_descriptions = &vb, .num_vertex_buffers = 1,
-                               .vertex_attributes = va, .num_vertex_attributes = 3},
+                               .vertex_attributes = va, .num_vertex_attributes = 5},
         .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .rasterizer_state = {.fill_mode = SDL_GPU_FILLMODE_FILL, .cull_mode = SDL_GPU_CULLMODE_NONE},
         .depth_stencil_state = {
             .compare_op = (SDL_GPUCompareOp)(((key >> 6) & 7) + 1),
+            .back_stencil_state = st,
+            .front_stencil_state = st,
+            .compare_mask = (Uint8)(key >> 34),
+            .write_mask = 0xFF,
             .enable_depth_test = (key >> 5) & 1,
             .enable_depth_write = (key >> 4) & 1,
+            .enable_stencil_test = (key >> 21) & 1,
         },
         .target_info = {.color_target_descriptions = &ct, .num_color_targets = 1,
-                        .depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D16_UNORM,
+                        .depth_stencil_format = ds_format(),
                         .has_depth_stencil_target = true},
     };
     SDL_GPUGraphicsPipeline *p = SDL_CreateGPUGraphicsPipeline(g.dev, &pi);
     SDL_ReleaseGPUShader(g.dev, vs);
     SDL_ReleaseGPUShader(g.dev, fs);
     if (!p) {
-        SDL_Log("[gpu] GE pipeline %08X failed: %s", (unsigned)key, SDL_GetError());
+        SDL_Log("[gpu] GE pipeline %016llX failed: %s", (unsigned long long)key, SDL_GetError());
         return NULL;
     }
     ge.pipes[ge.npipes].key = key;
@@ -717,14 +773,25 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     if (!t || n <= 0)
         return;
     /* The state as a pipeline key. */
-    uint32_t mask = 0;
-    if (s->write_rgb) mask |= SDL_GPU_COLORCOMPONENT_R | SDL_GPU_COLORCOMPONENT_G | SDL_GPU_COLORCOMPONENT_B;
-    if (s->write_a) mask |= SDL_GPU_COLORCOMPONENT_A;
+    uint32_t mask = s->wmask & 15; /* R G B A, as SDL's colour component bits */
     bool zt = s->ztest || s->write_z;
     /* SDL_GPU compare ops are the PSP's order plus one (NEVER is 1, ALWAYS 8). */
     static const uint8_t k_cmp[8] = {0, 7, 2, 5, 1, 3, 4, 6}; /* PSP func -> SDL op - 1 */
     int func = s->ztest ? k_cmp[s->zfunc & 7] : 7;
-    uint32_t key = mask | (uint32_t)s->write_z << 4 | (uint32_t)zt << 5 | (uint32_t)func << 6;
+    uint64_t key = mask | (uint32_t)s->write_z << 4 | (uint32_t)zt << 5 | (uint32_t)func << 6;
+    uint8_t st_ref = 0;
+    if (s->stencil || s->st_write) {
+        /* SDL's stencil ops are the PSP's order plus one (KEEP 1 ... DECREMENT_AND_CLAMP 6). */
+        static const uint8_t k_sop[6] = {1, 2, 3, 6, 4, 5};
+        int sf = s->stencil ? k_cmp[s->st_func & 7] : 7;
+        int fail = s->stencil ? k_sop[SDL_min(s->sop_fail, 5)] : 1;
+        int zfail = s->stencil ? k_sop[SDL_min(s->sop_zfail, 5)] : 1;
+        int zpass = s->stencil ? k_sop[SDL_min(s->sop_zpass, 5)] : 3;
+        uint64_t cmpmask = s->stencil ? s->st_mask : 0xFF;
+        key |= 1ull << 21 | (uint64_t)sf << 22 | (uint64_t)fail << 25 | (uint64_t)zfail << 28 |
+               (uint64_t)zpass << 31 | cmpmask << 34;
+        st_ref = s->st_ref;
+    }
     float bc[4] = {0, 0, 0, 0};
     if (s->blend && !s->clear) {
         bool cs = false, cd = false;
@@ -757,7 +824,7 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     /* A full-screen colour clear starts a new picture: from here it can be complete.
      * libgu clears in strips, so the clear primitives in a row are added up (taken as
      * touching each other). */
-    if (s->clear && s->write_rgb) {
+    if (s->clear && (s->wmask & 7) == 7) {
         float x0 = v[0].x, x1 = v[0].x, y0 = v[0].y, y1 = v[0].y;
         for (int i = 1; i < n; i++) {
             x0 = SDL_min(x0, v[i].x), x1 = SDL_max(x1, v[i].x);
@@ -777,9 +844,18 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
         t->clr_x0 = t->clr_x1 = 0;
     }
     int tex = s->tex >= 0 && s->tex < ge.ntex && ge.tex[s->tex].tex ? s->tex : -1;
-    int smp = s->min_linear | s->mag_linear << 1 | s->clamp_u << 2 | s->clamp_v << 3;
+    uint32_t smp = s->min_linear | s->mag_linear << 1 | s->clamp_u << 2 | s->clamp_v << 3;
+    if (tex >= 0 && s->mip)
+        smp |= (uint32_t)s->mip << 4 | (uint32_t)(ge.tex[tex].levels - 1) << 16;
     Batch fb = {0};
-    fb.frag.mode[0] = (tex >= 0) | (s->tfunc & 7) << 1 | s->trgba << 4 | s->tdbl << 5;
+    fb.frag.mode[0] = (tex >= 0) | (s->tfunc & 7) << 1 | s->trgba << 4 | s->tdbl << 5 | s->fog << 6 | s->spec << 7;
+    if (tex >= 0 && s->mip) {
+        fb.frag.mode[0] |= 256; /* ge.frag works the level out */
+        fb.frag.lod[0] = s->lod_bias;
+        fb.frag.lod[1] = s->lod_const ? 1.0f : 0.0f;
+    }
+    for (int i = 0; i < 3; i++)
+        fb.frag.fogc[i] = s->fog ? (float)((s->fog_color >> (8 * i)) & 255) / 255.0f : 0.0f;
     fb.frag.mode[1] = s->atest && !s->clear ? s->at_func & 7 : 8;
     fb.frag.mode[2] = s->at_ref;
     fb.frag.mode[3] = s->at_mask;
@@ -804,7 +880,8 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     Batch *last = ge.nb ? &ge.b[ge.nb - 1] : NULL;
     if (last && last->t == t && last->pipe == pi && last->first + last->count == ge.nv && last->sx == sx &&
         last->sy == sy && last->sw == ex - sx && last->sh == ey - sy && !memcmp(last->bc, bc, sizeof bc) &&
-        last->tex == tex && last->sampler == smp && !memcmp(&last->frag, &fb.frag, sizeof fb.frag)) {
+        last->tex == tex && last->sampler == (int)smp && last->st_ref == st_ref &&
+        !memcmp(&last->frag, &fb.frag, sizeof fb.frag)) {
         last->count += n;
     } else {
         if (ge.nb == ge.capb) {
@@ -826,7 +903,8 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
         b->sh = ey - sy;
         memcpy(b->bc, bc, sizeof bc);
         b->tex = tex;
-        b->sampler = smp;
+        b->sampler = (int)smp;
+        b->st_ref = st_ref;
         b->frag = fb.frag;
     }
     ge.nv += n;
@@ -877,8 +955,9 @@ void psp_gpu_ge_flush(void)
             .load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
             .store_op = SDL_GPU_STOREOP_STORE,
             .clear_depth = 0.0f,
-            .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
-            .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE,
+            .stencil_load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+            .stencil_store_op = SDL_GPU_STOREOP_STORE,
+            .clear_stencil = 0,
         };
         t->fresh_depth = false;
         SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
@@ -897,6 +976,8 @@ void psp_gpu_ge_flush(void)
                                                     .sampler = sampler(b->sampler)};
                 SDL_BindGPUFragmentSamplers(rp, 0, &tsb, 1);
             }
+            if (!prev || prev->st_ref != b->st_ref)
+                SDL_SetGPUStencilReference(rp, b->st_ref);
             if (!prev || memcmp(&prev->frag, &b->frag, sizeof b->frag))
                 SDL_PushGPUFragmentUniformData(cb, 0, &b->frag, sizeof b->frag);
             prev = b;
