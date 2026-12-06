@@ -1,6 +1,6 @@
-# Carnage Heart EXA: decompilation and native PC port
+# <p align="center">Carnage Heart EXA: Decompilation and Native PC Port</p>
 
-<p align="center"><img width="760" alt="Carnage Heart EXA running in the PC port" src="https://github.com/user-attachments/assets/b9eced16-cdf9-4985-ae99-42e6ce8f138d" /></p>
+<p align="center"><img width="1529" height="726" alt="ch exa 2" src="https://github.com/user-attachments/assets/b9eced16-cdf9-4985-ae99-42e6ce8f138d" /></p>
 
 A work-in-progress, non-matching decompilation of **Carnage Heart EXA** (Sony PSP, `NPUH10188`)
 and a native Windows/Linux port built from it. The repository has two parts:
