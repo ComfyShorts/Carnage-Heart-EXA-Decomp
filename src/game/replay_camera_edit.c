@@ -1121,7 +1121,7 @@ static void draw_field_view(int a)
         sceGuScissor(VIEW_X, VIEW_Y, VIEW_W, VIEW_H);
         sceGuEnable(GU_SCISSOR_TEST);
         if (flag) {
-            picture_set_palette(flag, team != 0);
+            picture_set_palette(flag, team == 0); /* palette 1 (blue) for an even team, as in battle (FUN_0890552c) */
             sprite_tint(flag, x - 7 + 1, y - 23 + 1, 13, 15, 0, 0, 13, 15, (uint32_t)a << 24);
             sprite(flag, x - 7, y - 23, 13, 15, 0, 0, 13, 15, a);
         }

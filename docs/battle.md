@@ -1329,7 +1329,12 @@ How the game does it:
     everyone's) standing OKEs, 25 degrees down, at 15 degrees a second.
 
 The port (`replay_camera.c`, `battle_camera.c` "the replay camera"): the frames and
-the director as above; each replay file keeps the per-second data and the frames
+the director as above. A replay always runs the camera modes, also when an OKE was
+driven by the player: the game turns the RC view on only outside a replay
+(`FUN_0885f7a0` checks `FUN_0887e454`), so the frames film it (fixed 2026-12-06; before,
+a replay of a driven battle kept the chase view). The frames play in the Active camera
+mode only, as in the game (the camera update checks the replay flag `+0x60` in mode 0
+only). Each replay file keeps the per-second data and the frames
 (file version 3; version 1 files still load, with no frames). Playback follows the code
 above. **Guesses / stand-ins:** the border test (`FUN_08ae6e80`, "outside the play
 field") always says no; the per-second facing is the port's heading; the field's
@@ -1388,7 +1393,12 @@ PPSSPP shots: the frame used to be drawn over the stage (the washed-out, striped
 preview), the places were recorded in the port's field units with only the leap as
 the height (the preview filmed from outside the map, under the ground; replay file
 version 3 has world places, version 2 files still load with the old places), the
-marker sat 5 right of the line and the cursor bar didn't breathe. **Not ported:** the frames' slide
+marker sat 5 right of the line and the cursor bar didn't breathe. Also fixed: the preview's flags had the teams' colours swapped (the game's field
+view gives palette 1, blue, to team slot 1, which is the port's side 0).
+**Cam. Height (Circle Pair):** the body table's pitch column (`0x08c7911c`, read by
+`FUN_0886a798`) is 0 for every body, so High Altitude (`0x08c2527c`: pitch x 2) films
+level at the pair's middle from 60 away, and Ground films from 2 over the ground from
+40 away: the two can look alike. This follows the code; not compared with PPSSPP. **Not ported:** the frames' slide
 animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
 unlit). The places between seconds are eased straight (the worker's easing isn't
 read). Checked in cloud screenshots against the
