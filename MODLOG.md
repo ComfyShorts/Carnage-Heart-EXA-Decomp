@@ -31,6 +31,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   Program > Yes; in Story Mode after some lessons, Software Setup > Example Solution.
 - **Docs updated:** `docs/screens.md`, `docs/graphics.md`, `README.md`.
 - **Known gaps:** the list's slide-in; the lesson script mode 0x35.
+
 ## 2026-12-06: muzzle flashes, hit sparks and explosions use the game's effects
 
 - **Date:** 2026-12-06
