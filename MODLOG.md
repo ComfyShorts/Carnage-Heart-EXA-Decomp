@@ -24,6 +24,77 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** `docs/battle.md` (camera editor, RC view).
 - **Known gaps:** none new.
 
+## 2026-12-06: bullets and missiles drawn as the game's models, with smoke trails
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb` (commit pending, not merged)
+- **What changed:** shots are no longer only blue lines. Each bullet draws the game's
+  own bullet models (`effect/ef_*.gmo`, read from the disc): rockets and missiles show
+  their body and flame, turned along their flight. Missiles and rockets leave a white
+  smoke trail that thins and fades over half a second. Bullets with no model in the
+  game's table still show the old line. Code: `bullet_model`, `draw_bullet3d`,
+  `smoke_update`, `draw_smoke3d` in `src/game/battle.c`, the smoke ring in the new
+  `src/game/missile_smoke.c`. New ctests `battle_bullet_models` (every bullet row's
+  models load, needs the disc) and `battle_missile_smoke` (the ring, no disc).
+- **Why:** the owner's PPSSPP comparison: missiles in the port were blue lines.
+- **Real or guess or not tested:**
+  - Real: model list `0x08c7a498` (`FUN_0889a1f4`), bullet rows `0x08bca59c`
+    (models, second model scale, smoke width and offset, roll), the draw with lighting
+    off (`FUN_0881026c`); the smoke manager's ring, timing and shape (`LAB_08961740`,
+    `FUN_08961768`, `FUN_08961860`, `FUN_08961954`, `FUN_08961528`), its alpha floor
+    `0x08c82628` and its lighting (`FUN_08961f18`). The smoke was invisible at first:
+    its material's diffuse colour is black, and the game draws it lit by ambient
+    light only, which the port now does.
+  - Guess: the smoke points' drift is only their own slowing speed (the game's
+    random drift isn't read).
+  - Checked in the cloud (CPU renderer, desert Test Program route, a temporary
+    camera that follows a shot): rocket body, flame and a white trail behind it.
+  - Not tested: Windows, the GPU renderer; not compared with PPSSPP frame by frame.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a
+  battle where an OKE fires missiles or rockets. They should look like small
+  rockets with a flame and a white smoke trail, not blue lines.
+  `ctest --test-dir build/pc-m32 -R "battle_bullet_models|battle_missile_smoke"`.
+- **Docs updated:** `docs/battle.md` (HUD table: "Bullets and missiles", "Effects,
+  explosions").
+- **Known gaps:** muzzle flashes, hit sparks and explosions (the game's effect
+  library, `CEffectMgr`) are still the old stand-in discs; shot heights are only
+  drawn.
+
+## 2026-12-06: lock-on reticle, distance and part text match PPSSPP
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-w8o0mb` (commit pending, not merged)
+- **What changed:** when the watched OKE has locked on, the target now gets the game's
+  lock-on reticle: four red corner brackets round the target (flying in for 0.2 s on a
+  new lock), a leader line from the bottom-right corner in the team colour, the
+  distance (`260M`) over it and the aimed part (`BODY`, or `W1`-`W5` after Change Sight
+  Location) under it. The gun sight shows the shots the firing weapon still has to send
+  (the yellow `3` in the PPSSPP shots). Code: `draw_lock_on` / `lock_update` in
+  `src/game/battle.c`, `oke_bounds` in `src/game/battle_sim.c`. New ctest
+  `battle_lock_box`.
+- **Why:** the owner's PPSSPP comparison: the port showed only the badge over a locked
+  OKE.
+- **Real or guess or not tested:**
+  - Real (read from `CIndicatorMarker`'s draw `FUN_089056a0`, `FUN_089063f0`,
+    `FUN_08904f90`, `FUN_08904b20`): the bracket tables `0x08bf2d3e` / `0x08bf2d7e`,
+    colours, the 136 pixel fly-in over 0.2 s, the text strings and places, the 2D
+    distance, the 1.5 NDC limit. Tables, strings and colours are read from the EBOOT.
+  - Real: the target box is the box round all the body's hit boxes (`FUN_0883f7e0`).
+  - Guess: the number by the sight is the port's burst counter (the game adds two
+    counts of the weapon slot, `+0x48 + +0x4c`, read as the shots left).
+  - Checked in the cloud (CPU renderer, desert Test Program route, chase camera):
+    brackets, line, `262M` / `BODY` drawn like the PPSSPP shots.
+  - Not tested: Windows, the GPU renderer.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a Test
+  Program battle with a program that locks on (TG-LOCK). Red corner brackets should
+  close in round the enemy, then a red line with the distance in metres over it and
+  `BODY` under it; while a burst fires, a number by the yellow sight.
+  `ctest --test-dir build/pc-m32 -R battle_lock_box` (needs the disc).
+- **Docs updated:** `docs/battle.md` (HUD table: "Lock-on reticle").
+- **Known gaps:** the `bs_mark3` team-mate mark, the sight's second mark (`gundot` with
+  the sight), and every flying body stands partly under the ground in the port (an
+  older gap) so its box is low too.
+
 ## 2026-12-06: replays film with their camera frames; preview flag colours
 
 - **Date:** 2026-12-06
