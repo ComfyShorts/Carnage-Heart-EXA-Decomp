@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: the mouse in menus
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-jblqoc` (not committed yet)
+- **Branch and commit:** `claude/project-thread-jblqoc`, `cb8207a` (not merged)
 - **What changed:** the mouse works in menus. Pointing at an item moves the cursor
   there; a left click picks it (as circle); a right click is cross everywhere; the wheel
   presses up / down. Covered: every `UiMenu` column (the game's CTopMenuWnd, incl. the
