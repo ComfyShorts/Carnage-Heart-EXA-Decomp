@@ -9,6 +9,7 @@
  *     (the chip grid's moves);
  *   - a right press on an item that takes the right button isn't cross, and
  *     mouse_held reports the held button;
+ *   - an item made with mouse_target_all takes the wheel's notches (mouse_wheel);
  *   - a right click is cross; each wheel notch is one up or down press, a sideways
  *     notch or Shift + wheel one left or right press;
  *   - with the settings menu open the game sees no mouse.
@@ -270,6 +271,21 @@ int main(void)
     frame();
     SDL_SetModState(SDL_KMOD_NONE);
     CHECK(pad_repeat(PSP_CTRL_LEFT) && !pad_repeat(PSP_CTRL_UP), "Shift + a notch up: left");
+    frame();
+
+    /* An item that takes the wheel (Snapshot's picture): the notches are its own */
+    static int view;
+    motion(100.0f, 100.0f);
+    mouse_target_all(&view, 0, 0, 0, 480, 272);
+    frame();
+    mouse_target_all(&view, 0, 0, 0, 480, 272);
+    wheel(2.0f);
+    frame();
+    CHECK(mouse_wheel(&view) == 2 && !pad_repeat(PSP_CTRL_UP), "the wheel over a view that takes it: 2 notches, no up (%d)",
+          mouse_wheel(&view));
+    CHECK(mouse_wheel(&canvas) == 0, "(no other item gets them)");
+    frame();
+    CHECK(!pad_repeat(PSP_CTRL_UP) && mouse_wheel(&view) == 0, "and nothing left over on the next frame");
     frame();
 
     /* The settings menu open: no mouse for the game */

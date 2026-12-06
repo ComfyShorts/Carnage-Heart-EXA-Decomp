@@ -604,7 +604,9 @@ static void update_top(void)
 static void update_teams(void)
 {
     int old_cursor = g.team_cursor;
-    if (pad_repeat(PSP_CTRL_UP)) {
+    if (team_card_list_mouse(&g.team_cursor)) { /* the port's mouse */
+        g.message = NULL;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
         g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_TEAMS - 1 : 0;
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {

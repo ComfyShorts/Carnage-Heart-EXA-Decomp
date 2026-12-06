@@ -12,6 +12,7 @@
 #include "gamedata.h"
 #include "key_guide.h"
 #include "menu_title.h"
+#include "mouse.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -391,7 +392,12 @@ static void move(int d)
 
 static int update_choose(void)
 {
-    if (pad_repeat(PSP_CTRL_UP))
+    int hit;
+    /* port: point at a file to move to it, click to open it (mouse-menus.md) */
+    if ((mouse_click(&g.cursor, &hit) || mouse_hover(&g.cursor, &hit)) && hit < g.count) {
+        if (hit != g.cursor)
+            move(hit - g.cursor);
+    } else if (pad_repeat(PSP_CTRL_UP))
         move(-1);
     else if (pad_repeat(PSP_CTRL_DOWN))
         move(1);
@@ -444,7 +450,14 @@ static int update_choose(void)
 static int update_message(float dt)
 {
     g.msg_t += dt;
-    if (g.buttons == 2 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+    int hit;
+    if (g.buttons == 2 && (mouse_click(&g.button, &hit) || mouse_hover(&g.button, &hit))) {
+        if (hit != g.button) /* port: mouse */
+            sound_se(SE_CURSOR, 1.0f);
+        g.button = hit;
+    } else if (g.buttons == 1 && mouse_click(&g.button, &hit)) {
+        /* Close: the click's circle closes it */
+    } else if (g.buttons == 2 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
         g.button ^= 1;
         sound_se(SE_CURSOR, 1.0f);
     }
@@ -650,12 +663,16 @@ static void draw_message(void)
             ui_fill(x2 + 1, y2, 54, 18, 0xFF595959);
             ui_fill(x2, y2 + 1, 56, 16, 0xFF595959);
             ui_text(label, &bs, 240 - ui_text_width(label, &bs) / 2, y2 + 2, 1.0f);
+            mouse_target(&g.button, 0, x2, y2, 56, 18); /* port: mouse */
             break;
         }
         Picture *p = ui_part(i == 0 ? (sel ? 0xB2 : 0xB1) : (sel ? 0xB4 : 0xB3));
-        if (p) /* a third and two thirds across, as measured on two shots */
-            picture_draw(p, (i == 0 ? bx + bw / 3 - 4 : bx + 2 * bw / 3 - 2) - picture_width(p) / 2,
-                         band_y + (MSG_BAND - picture_height(p)) / 2, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        if (p) { /* a third and two thirds across, as measured on two shots */
+            int px = (i == 0 ? bx + bw / 3 - 4 : bx + 2 * bw / 3 - 2) - picture_width(p) / 2;
+            int py = band_y + (MSG_BAND - picture_height(p)) / 2;
+            picture_draw(p, px, py, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            mouse_target(&g.button, i, px, py, picture_width(p), picture_height(p)); /* port: mouse */
+        }
     }
 }
 
@@ -688,8 +705,11 @@ void replay_files_draw(void)
     }
     if (g.state != ST_LISTING && savedata_list_found()) {
         int shown = g.count < ROWS_SHOWN ? g.count : ROWS_SHOWN;
-        for (int r = 0; r < shown && g.top + r < g.count; r++)
+        for (int r = 0; r < shown && g.top + r < g.count; r++) {
             draw_row(g.top + r, ROW_Y + r * ROW_PITCH);
+            if (g.state == ST_CHOOSE) /* port: mouse */
+                mouse_target(&g.cursor, g.top + r, ROW_X, ROW_Y + r * ROW_PITCH, CURSOR_W, CURSOR_H);
+        }
         if (g.count > 0) { /* FUN_08a5996c: the cursor's corners, edges and sides */
             Picture *c = ui_part(0x81);
             float a = g.state == ST_CHOOSE ? ui_pulse(g.t) : 1.0f;

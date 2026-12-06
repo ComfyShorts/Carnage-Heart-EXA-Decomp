@@ -1308,6 +1308,18 @@ triangle) is dragged out, and the lifted range dragged by any pixel, a click on 
 putting it down. The colour window (shared with Customization) takes pointing at rows
 and clicking / holding on its bars. Left: starting Select Area, flip / turn by mouse.
 
+**Step 4 merged (PR 78). Step 5, the remaining screens (2026-12-06):** each screen
+registers its own rows (`mouse_target`) in its draw and reads them in its input, the
+same pattern as step 2: point = move the cursor, click = cursor + circle. Where moving
+the cursor would scroll the row under a still pointer (Select Map's pictures, the Notes
+cells) a click only moves, and a click on the cursor's own item is circle
+(`mouse_take` + `mouse_confirm`). Gauges (Hardware's Energy / Output, Sound Levels)
+take the pointer's x while the left button is held. Snapshot's picture is a target
+made with `mouse_target_all`, which takes the right button and the wheel too:
+`mouse_wheel(owner)` hands it the notches instead of up / down presses, and
+`oke_snapcam_mouse` turns (left drag), moves (right drag) and zooms (wheel) within the
+keys' limits. Left: the replay folders' turning row, Matchmaking's own lists.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

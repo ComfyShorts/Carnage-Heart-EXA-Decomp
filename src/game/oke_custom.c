@@ -189,7 +189,15 @@ static void back_to_menu(const char *what, int32_t v)
 
 static void update_value(int field, int max, int sound)
 {
-    if (step(&g.value, max)) {
+    int old = g.value, hit;
+    /* port: point at a digit / level to move there; a click also decides it
+     * (docs/mod-features/mouse-menus.md) */
+    bool moved = (mouse_click(&g.value, &hit) || mouse_hover(&g.value, &hit)) && hit <= max;
+    if (moved)
+        g.value = hit;
+    else
+        moved = step(&g.value, max);
+    if (moved && g.value != old) {
         sound_se(sound, 1.0f);
         if (g.state == C_DESIGN) /* FUN_088b3f40: the cursor slides over 1/12 s */
             tween_start(&g.cursor_x, tween_value(&g.cursor_x), (float)(0x24 + g.value * 0xE), 1.0f / 12.0f);
@@ -285,8 +293,10 @@ static void draw_design(int x, int y)
     ui_fill(cx, cy, 10, 12, (uint32_t)(ui_pulse(g.t) * (float)(c8 >> 24)) << 24 | (c8 & 0xFFFFFF));
     NumericStyle dark = numeric_style(1, 0), white = numeric_style(1, 0);
     white.selected = true;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
         numeric_draw(&dark, (float)(i + 1), 0, NUM_UNIT_NONE, x + 0x24 + i * 0xE, cy, 1.0f);
+        mouse_target(&g.value, i, x + 0x22 + i * 0xE, cy - 2, 0xE, 16); /* port: mouse */
+    }
     sceGuScissor(cx, cy, 10, 12);
     sceGuEnable(GU_SCISSOR_TEST);
     for (int i = g.value - 1; i <= g.value + 1; i++)
@@ -416,6 +426,8 @@ static void draw_polish(int x, int y)
         picture_draw_rect(cap, x + 0x73, y + 0x18, 0, 0x9E, 0, 10, 0xD, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     }
     ui_line_box(x + 0x23 + (int)tween_value(&g.cursor_x), y + 0x19, 0xF, 9, ui_game_color(2, 0xFF));
+    for (int i = 0; i < 5; i++) /* port: mouse, the five levels 16 apart */
+        mouse_target(&g.value, i, x + 0x23 + i * 16, y + 0x16, 16, 15);
     numeric_draw_unit(5, false, x + 0x82, y + 0x19, 1.0f);
     NumericStyle num = numeric_style(1, 0);
     numeric_draw(&num, (float)(g.value + 1), 0, NUM_UNIT_NONE, x + 0x91, y + 0x18, 1.0f);

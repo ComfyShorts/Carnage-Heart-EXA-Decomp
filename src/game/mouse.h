@@ -27,6 +27,10 @@ void mouse_target(const void *owner, int index, int x, int y, int w, int h);
 void mouse_block(int x, int y, int w, int h);
 /* An item that also takes the right button: a right press on it isn't cross. */
 void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, bool takes_right);
+/* An item that takes the right button and the wheel too (a view turned with the mouse):
+ * mouse_wheel() gives it the notches (up positive) instead of up / down presses. */
+void mouse_target_all(const void *owner, int index, int x, int y, int w, int h);
+int mouse_wheel(const void *owner);
 
 bool mouse_hover(const void *owner, int *index);
 /* The owner's item under the pointer now, moved or not. */
