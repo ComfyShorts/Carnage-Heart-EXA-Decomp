@@ -1,6 +1,7 @@
 #include "replay.h"
 
 #include "replay_camera.h"
+#include "battle.h"
 
 #include <string.h>
 
@@ -115,9 +116,13 @@ void replay_record_second(const Battle *b)
         int lock = o->locked && o->target >= 0 && o->target < MAX_OKES ? o->target : 7;
         c->flags = (uint16_t)((c->flags & 0x1C00u) | ((unsigned)(hp * 10.0f) & 0x3FFu) | (unsigned)lock << 13);
         if (c->pos[0] == 0 && c->pos[1] == 0 && c->pos[2] == 0) {
-            c->pos[0] = clamp16(o->x * 32.0f);
-            c->pos[1] = clamp16(o->motion.h * 32.0f);
-            c->pos[2] = clamp16(o->y * 32.0f);
+            /* world units, not the port's field units: the editor's preview and the
+             * auto director place the camera with them */
+            float w[3];
+            battle_oke_world_pos(i, w); /* b is the running battle */
+            c->pos[0] = clamp16(w[0] * 32.0f);
+            c->pos[1] = clamp16(w[1] * 32.0f);
+            c->pos[2] = clamp16(w[2] * 32.0f);
         }
         if (c->rot[0] == 0 && c->rot[1] == 0) {
             float face = wrap_pi(o->heading * 3.14159265f / 180.0f);
@@ -214,7 +219,7 @@ void replay_clear(void)
 /* ---- files ---- */
 
 #define FILE_MAGIC "CHEXA-PC REPLAY"   /* 16 bytes with its NUL */
-#define FILE_VERSION 2u  /* 1: no seconds / camera */
+#define FILE_VERSION 3u  /* 1: no seconds / camera; 2: places in field units */
 #define HEADER_SIZE (16u + 4u + 48u + 4u * 8u + (uint32_t)sizeof(BattleSetup))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
@@ -324,7 +329,7 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
         return false;
     const uint8_t *p = data + 16;
     uint32_t version = get32(&p);
-    if (version != 1u && version != FILE_VERSION)
+    if (version < 1u || version > FILE_VERSION)
         return false;
     memcpy(r->build, p, 48);
     r->build[47] = 0;

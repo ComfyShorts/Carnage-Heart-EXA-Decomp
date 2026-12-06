@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Edit Replay Camera preview matches PPSSPP
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-o7b044`, `621608b` (PR 64, not merged)
+- **What changed:** the Edit Replay Camera screen's live preview now shows the stage
+  clearly, filmed from the right place. Four fixes: the preview's frame is drawn under
+  the 3D view instead of over it (`draw_preview`, `src/game/replay_camera_edit.c`);
+  the replay's per-second OKE places are recorded in world units with the ground
+  height (`replay_record_second` in `src/game/replay.c`, new `battle_oke_world_pos` in
+  `src/game/battle.c`; replay file version 3); the blue cursor marker is centred on
+  its line; the settings cursor bar breathes like the game's list cursor.
+- **Why:** the owner's port shots showed a washed-out, striped, pink preview with the
+  camera at the map's edge, next to PPSSPP's clear view.
+- **Real or guess or not tested:**
+  - Real: draw order frame, stage, flags, glass (`FUN_08a555fc`, `FUN_08a56130`,
+    `FUN_08a56228`); marker at line - 5 (`FUN_08a47ce8`); cursor bar 0x3f3f3f with the
+    breathing alpha (`FUN_0893ed2c`).
+  - Real (from the camera code, not read in `FUN_08861a30` itself): the per-second
+    places are world positions, because the editor's camera and the director use
+    them as world points. The height is ground + leap (guess: the game may store the
+    model's own point).
+  - Checked in the cloud: the Story Mode battle route into the editor, before / after
+    shots; new check in ctest `battle_replay` (fails on main, passes here).
+  - Not tested: Windows, the GPU renderer (the cloud has only the CPU renderer). In
+    one cloud shot the bottom of the preview is black with the camera low; not sure
+    if that is the CPU renderer's clipping or a real gap.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fight any
+  battle, at the result press triangle, pick Replay Camera. The preview should show
+  the stage in full colour, with only faint stripes on its glass, and the OKE boxes
+  where the OKEs were. `ctest --test-dir build/pc-m32 -R battle_replay` (needs the disc).
+- **Docs updated:** `docs/battle.md` (camera editor: preview).
+- **Known gaps:** the boxes are unlit (the game lights them), a dead OKE's fade, the
+  frames' slide animations. Replays saved before this fix keep the old places.
+
 ## 2026-12-06: chip editor popups, Yes/No dialog and selection look match PPSSPP
 
 - **Date:** 2026-12-06

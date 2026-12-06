@@ -1330,7 +1330,7 @@ How the game does it:
 
 The port (`replay_camera.c`, `battle_camera.c` "the replay camera"): the frames and
 the director as above; each replay file keeps the per-second data and the frames
-(file version 2; version 1 files still load, with no frames). Playback follows the code
+(file version 3; version 1 files still load, with no frames). Playback follows the code
 above. **Guesses / stand-ins:** the border test (`FUN_08ae6e80`, "outside the play
 field") always says no; the per-second facing is the port's heading; the field's
 `FUN_0887e560` tilt for the ground lift is taken as written (`-atan2(y, z)`).
@@ -1371,10 +1371,24 @@ item, scene manager state 5):
   (`rp_oke_friend.gmo` / `rp_oke_enemy.gmo`, sized by body from `0x08c25630`, lowered by
   `0x08c25880`), with its team flag (bs part 9 `bs_mark1`, the team's palette, a black
   shadow 1 down-right) and member number (part 7 `bs_font0`, u from `0x08c25cdc`) 2.5
-  over it (`FUN_08a562c4`).
+  over it (`FUN_08a562c4`). Draw order: the preview's frame `rp_frm3` first
+  (`FUN_08a56130`), then the stage and the boxes over its inside, then the flags, then
+  the glass `rp_3dvw` last (`FUN_08a56228`); with no frame under the cursor only the
+  empty frame is drawn.
+- The per-second places (`FUN_08861a30`) are world positions (x, height, z) times 32,
+  so the preview stands each box where the OKE stood on the stage.
+- The settings list is a `CWndList` (`FUN_0893e3b4`): its cursor bar is colour
+  0x3f3f3f with the list's breathing alpha (`FUN_0893ed2c` / `FUN_0888f870`).
+- The cursor's marker (rp_parts 0x74, 0x4F, 12 x 8) sits 5 left of the blue line
+  (`FUN_08a47ce8`: line at +0x10, marker at +0xB), so it is centred on it.
 
 The port (`replay_camera_edit.c`, the stage through `battle_preview_draw` in
-`battle.c`) draws and runs all of the above. **Not ported:** the frames' slide
+`battle.c`) draws and runs all of the above. Fixed 2026-12-06 after the owner's
+PPSSPP shots: the frame used to be drawn over the stage (the washed-out, striped
+preview), the places were recorded in the port's field units with only the leap as
+the height (the preview filmed from outside the map, under the ground; replay file
+version 3 has world places, version 2 files still load with the old places), the
+marker sat 5 right of the line and the cursor bar didn't breathe. **Not ported:** the frames' slide
 animations, a dead OKE's 0.5 s fade (it just goes), the boxes' lighting (drawn
 unlit). The places between seconds are eased straight (the worker's easing isn't
 read). Checked in cloud screenshots against the
