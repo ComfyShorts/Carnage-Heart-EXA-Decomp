@@ -2,6 +2,8 @@
  * direction has been held (it speeds up); the port uses one fixed delay and rate. */
 #include "pad.h"
 
+#include "mouse.h"
+
 #include "psp_imports.h"
 #include "psp_shim.h"
 
@@ -18,12 +20,15 @@ void pad_update(int frames)
     if (sceCtrlPeekBufferPositive(&d, 1) < 0)
         return;
     g_prev = g_now;
-    g_now = d.buttons;
+    /* The port's mouse: its presses (right click = cross, wheel = up / down, a taken
+     * click = circle) last this one frame (mouse.c). */
+    uint32_t mouse = mouse_frame();
+    g_now = d.buttons | mouse;
     g_lx = d.lx;
     g_ly = d.ly;
     if (d.buttons & 0x20000) /* HOLD: the stick reads centred */
         g_lx = g_ly = 0x80;
-    g_repeat = g_now & ~g_prev;
+    g_repeat = (g_now & ~g_prev) | mouse;
     if (g_now && g_now == g_prev) {
         int before = g_held_frames;
         g_held_frames += frames;

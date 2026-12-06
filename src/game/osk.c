@@ -6,6 +6,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "mouse.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "sound.h"
@@ -97,7 +98,12 @@ int osk_update(void)
 {
     if (!g.active)
         return OSK_CANCEL;
-    int r = g.row, c = g.col;
+    int r = g.row, c = g.col, hit;
+    /* The port's mouse: point at a letter; a click types it (as circle) */
+    if (mouse_click(&g, &hit) || mouse_hover(&g, &hit)) {
+        g.row = hit / COLS;
+        g.col = hit % COLS;
+    }
     if (pad_repeat(PSP_CTRL_UP))
         g.row = (g.row + ROWS - 1) % ROWS;
     else if (pad_repeat(PSP_CTRL_DOWN))
@@ -148,6 +154,7 @@ void osk_draw(void)
     const int cell = 22, w = COLS * cell + 24, h = 60 + ROWS * cell + 34;
     int x = (480 - w) / 2, y = (272 - h) / 2;
     ui_fill(0, 0, 480, 272, 0x80000000);
+    mouse_block(0, 0, 480, 272);
     ui_frame(ui_part(PART_BF_SWND4), x, y, w, h, 8, 1.0f);
     TextStyle dark = text_style(0, 6, 12, 12, 0, 4, 0xFF303030, 0);
     TextStyle key = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
@@ -165,6 +172,7 @@ void osk_draw(void)
     for (int r = 0; r < ROWS; r++)
         for (int c = 0; c < COLS; c++) {
             int cx = gx + c * cell, cy = gy + r * cell;
+            mouse_target(&g, r * COLS + c, cx, cy, cell, cell);
             if (r == g.row && c == g.col)
                 ui_frame(ui_part(PART_BF_CUR0), cx - 1, cy - 1, cell + 1, cell + 1, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
             char s[2] = {k_rows[r][c], 0};

@@ -117,6 +117,25 @@ void psp_text_push(const char *utf8);
 int psp_text_take(char *buf, int size);
 void psp_ctrl_script_type(uint32_t frame, const char *text); /* --type: queue text on a displayed frame */
 void psp_ctrl_script_type_poll(void);                         /* once per pump */
+/* The mouse (docs/mod-features/mouse-menus.md). The event pump passes the pointer in
+ * PSP pixels (0-479, 0-271) and the buttons and wheel; the game thread reads them. The
+ * counters only grow: the game compares them with the last ones it saw. */
+typedef struct PspMouse {
+    int x, y;          /* PSP pixels; meaningful once `seen` */
+    bool seen, inside; /* moved over the window at least once; over the picture now */
+    uint32_t moves;    /* motion events so far */
+    uint32_t left, right, middle; /* button presses so far */
+    bool left_held, right_held;
+    int wheel;         /* notches so far, up positive */
+} PspMouse;
+void psp_mouse_move(int x, int y, bool inside);  /* main thread */
+void psp_mouse_button(int button, bool down);    /* 1 left, 2 middle, 3 right */
+void psp_mouse_wheel(int notches);
+void psp_mouse_read(PspMouse *out);              /* game thread */
+/* --mouse N X Y, --click N X Y BUTTON, --wheel N D: scripted, on displayed frames */
+void psp_mouse_script(uint32_t frame, int kind, int x, int y, int value);
+void psp_mouse_script_poll(void);
+enum { MOUSE_SCRIPT_MOVE, MOUSE_SCRIPT_CLICK, MOUSE_SCRIPT_WHEEL };
 struct Controls;
 const struct Controls *psp_controls(void); /* the bindings in use (defaults + controls.ini) */
 const char *psp_controls_status(void);     /* where they came from */

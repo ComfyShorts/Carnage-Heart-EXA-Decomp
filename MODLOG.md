@@ -2,6 +2,85 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in Register Member (Select OKE to Test, Team Formation)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 76, not merged)
+- **What changed:** `src/game/team_members.c` registers the three OKE slots (point moves
+  the cursor, click picks a card for the slot) and, while changing the formation, the
+  nine squares of the 3 x 3 grid (point moves the OKE, click places it).
+- **Why:** the owner's second Windows test: nothing on Select OKE to Test could be clicked.
+- **Real or guess or not tested:**
+  - Real (cloud run, Test Program route): pointing at Second OKE moved the cursor; a
+    click on Third OKE opened the card grid; a click on card 4 registered it in slot 3;
+    triangle then a click on the bottom right square moved it from spot 4 to spot 8.
+  - Not tested: Windows; Team Formation's copy of the screen (same code).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in PR 76.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`.
+- **Known gaps:** the chip grid (PR 3); Select Team and other lists still wheel only.
+
+## 2026-12-06: mouse fixes from the owner's Windows test, and the battle's Time Display
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 76, not merged)
+- **What changed:**
+  - The pointer now hides: Dear ImGui's backend showed the system pointer again every
+    frame while the F1 frame rate counter was on (`ImGui_ImplSDL3_UpdateMouseCursor`);
+    the overlay now sets `ImGuiConfigFlags_NoMouseCursorChange` while the menu is closed.
+  - A left click on a screen with no clickable items no longer presses circle (on the
+    chip grid it opened the menu of the chip under the cursor).
+  - The save lists and the OKE card grid take point and click.
+  - Battle menu → Time Display → Elapsed Time now shows the time gone. This was never
+    ported (the mouse did change the setting; the pad's change had no effect either):
+    the game's FUN_08915a50 picks FUN_0885fc00 (left) or FUN_0885fc20 (limit x 10 - left
+    x 10) by window 0's display setting (+0xD0, filled by FUN_08916cb8).
+- **Why:** the owner's Windows test of PR 76: saves and cards not clickable, Elapsed Time
+  did nothing, the pointer never hid, a click on the chip grid opened a chip's menu.
+- **Real or guess or not tested:**
+  - Real (cloud run): a click on TESTDATA in Continue's list loaded it; pointing at card 2
+    moved the cursor, a click on card 4 edited card 4; Elapsed Time showed 4.2 s counting
+    up after closing the menu. ctest `mouse_input` updated (no-target click does nothing).
+  - Real (read in imgui_impl_sdl3.cpp): the backend skips the cursor when that flag is set.
+  - Not tested: the pointer hiding on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in PR 76.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`.
+- **Known gaps:** chip grid and its menus (PR 3), parts lists and other lists.
+
+## 2026-12-06: the mouse in menus
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc`, `cb8207a` (not merged)
+- **What changed:** the mouse works in menus. Pointing at an item moves the cursor
+  there; a left click picks it (as circle); a right click is cross everywhere; the wheel
+  presses up / down. Covered: every `UiMenu` column (the game's CTopMenuWnd, incl. the
+  top menus), the title menus, popup lists, Yes / No / OK questions, the text keyboard's
+  letters, and the battle menu (rows and their choices). On a screen with nothing to
+  click, a left click is circle. The system pointer hides after 3 s still or when a key
+  or pad button is pressed. The F1 settings menu keeps the mouse to itself while open.
+  New `--mouse`, `--click`, `--wheel` options for scripted runs.
+- **Why:** the owner asked for the mouse in menu navigation (PR 2 of the plan in
+  `docs/DESIGN.md`).
+- **Real or guess or not tested:**
+  - Real (cloud runs, owner's disc, test save): OKE Configuration hover moved the cursor
+    to Name OKE, a click opened the keyboard, a click on "O" moved its cursor, right click
+    cancelled it, two wheel notches moved down two items; Test Program's Enemy / Friend
+    popup: hover and click opened Friend; Select OKE Card's "Delete this design?": hover
+    on Yes, click No kept the card; "Start battle?" Yes by click started the battle; the
+    battle menu: hover moved to Time Display, a click on Elapsed Time chose it, a click on
+    Restart asked, right click answered No. Shots:
+    `/mnt/project-files/keyboard-mouse/pr2-mouse-menus.png`.
+  - Real: ctest `mouse_input` (window to PSP pixels in a 2x window, hover, click then
+    circle on the next frame only, click outside, no-target click, right click, wheel,
+    settings menu open).
+  - Not tested: a real mouse on Windows, the pointer hiding, fullscreen / stretched
+    aspect mapping (the code scales by the aspect's width; untested), a touchpad.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; see
+  `docs/mod-features/mouse-menus.md`.
+- **Docs updated:** `docs/mod-features/mouse-menus.md` (new), the mod-features README,
+  `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** card grids, parts lists, Select Map / Team / Opponent, save and replay
+  lists, the chip grid and the emblem editor take only the wheel and right click so far.
+
 ## 2026-12-06: typing names on the PC keyboard
 
 - **Date:** 2026-12-06

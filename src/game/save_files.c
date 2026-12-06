@@ -10,6 +10,7 @@
 
 #include "font.h"
 #include "gamedata.h"
+#include "mouse.h"
 #include "osk.h"
 #include "pad.h"
 #include "psp_shim.h"
@@ -152,7 +153,10 @@ int save_files_update(SaveFiles *f, float dt)
         return SAVE_FILES_CHOSEN;
     }
     }
-    /* choosing */
+    /* choosing; the port's mouse first (mouse.h): the row under the pointer */
+    int hit;
+    if ((mouse_click(f, &hit) || mouse_hover(f, &hit)) && hit < f->count && hit != f->cursor)
+        move(f, hit - f->cursor);
     if (pad_repeat(PSP_CTRL_UP))
         move(f, -1);
     else if (pad_repeat(PSP_CTRL_DOWN))
@@ -201,6 +205,8 @@ void save_files_draw(const SaveFiles *f)
         int i = f->top + r, y = LIST_Y + 20 + r * SAVE_FILES_PITCH;
         if (i == f->cursor)
             ui_fill(LIST_X + 8, y, LIST_W - 16, SAVE_FILES_PITCH - 3, 0x60FFC080);
+        if (f->state == ST_CHOOSING)
+            mouse_target(f, i, LIST_X + 8, y, LIST_W - 16, SAVE_FILES_PITCH);
         if (i >= n) {
             ui_text(str_or(STR_NEW_DATA, "New Data"), &ts, LIST_X + 16, y + 6, 1.0f);
             continue;

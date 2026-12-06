@@ -1,5 +1,6 @@
 /* See ui.h. */
 #include "ui.h"
+#include "mouse.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -297,6 +298,10 @@ bool ui_menu_input(UiMenu *m)
     if (!m->active || m->count <= 0)
         return false;
     int old = m->cursor, n = m->count;
+    /* The port's mouse: the item under the pointer (mouse.h) */
+    int hit;
+    if ((mouse_click(m, &hit) || mouse_hover(m, &hit)) && hit < n)
+        m->cursor = hit;
     if (pad_repeat(PSP_CTRL_UP)) {
         if (m->cursor > 0)
             m->cursor--;
@@ -374,6 +379,8 @@ void ui_menu_draw(const UiMenu *m)
         sceGuDisable(GU_DITHER);
         for (int i = 0; i < m->count; i++) {
             root_button(m, &m->item[i], x0, m->y + i * m->pitch, i == m->cursor && m->active, alpha);
+            if (m->active)
+                mouse_target(m, i, x0, m->y + i * m->pitch, 0x9C, 0x19);
             if (m->item[i].is_new)
                 ui_pic(ui_part(PART_BF_NEW00), x0 + 160 - 28, m->y + i * m->pitch - 4, alpha, false);
         }
@@ -393,6 +400,8 @@ void ui_menu_draw(const UiMenu *m)
             int y = m->y + i * m->pitch;
             int bh = button ? picture_height(button) : m->pitch;
             int bw = button ? picture_width(button) : 128;
+            if (m->active) /* the port's mouse */
+                mouse_target(m, i, x0, y, bw, bh);
             if (selected && sel) {
                 int sw = picture_width(sel), sh = picture_height(sel);
                 int dx = (int)(grow * (float)sw / 20.0f), dy = (int)grow;
@@ -471,6 +480,14 @@ int ui_ask_update(UiAsk *a, float dt)
         return -1;
     tween_step(&a->fade, dt);
     a->pulse_t += dt;
+    int hit; /* the port's mouse: Yes / No (OK is index 0) */
+    if (mouse_click(a, &hit) || mouse_hover(a, &hit)) {
+        if (a->no && hit != a->cursor) {
+            a->cursor = hit;
+            a->pulse_t = 0.0f;
+            sound_se(SE_CURSOR, 1.0f);
+        }
+    }
     if (a->no && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
         a->cursor ^= 1;
         a->pulse_t = 0.0f;
@@ -540,15 +557,21 @@ void ui_ask_draw(const UiAsk *a)
         frame4_color(win, x, y, w, h, 0xF, 0x1C, 0xF, 0x1C, alpha_white(alpha));
     ui_text(a->question, &st, (0x1E0 - tw) / 2, y + (h - th - 0x1C) / 2, alpha);
     float pulse = ui_pulse(a->pulse_t);
+    mouse_block(0, 0, 480, 272); /* a question takes the whole screen */
     if (a->no) {
         Picture *yes = dialog_picture(a->cursor == 0 ? 2 : 1), *no = dialog_picture(a->cursor == 0 ? 3 : 4);
         if (yes && no) {
             int by = y + h + (0x20 - picture_height(yes)) / 2 - 0x1C;
+            mouse_target(a, 0, x + w / 3 - picture_width(yes) / 2 + 2, by, picture_width(yes), picture_height(yes));
+            mouse_target(a, 1, x + w / 3 * 2 - picture_width(no) / 2 + 2, by, picture_width(no), picture_height(no));
             ui_pic(yes, x + w / 3 - picture_width(yes) / 2 + 2, by, alpha * (a->cursor == 0 ? pulse : 1.0f), false);
             ui_pic(no, x + w / 3 * 2 - picture_width(no) / 2 + 2, by, alpha * (a->cursor == 0 ? 1.0f : pulse), false);
         }
     } else {
         Picture *ok = dialog_picture(6);
+        if (ok)
+            mouse_target(a, 0, (0x1E0 - picture_width(ok)) / 2 + 2, y + h + (0x20 - picture_height(ok)) / 2 - 0x1C,
+                         picture_width(ok), picture_height(ok));
         if (ok)
             ui_pic(ok, (0x1E0 - picture_width(ok)) / 2 + 2, y + h + (0x20 - picture_height(ok)) / 2 - 0x1C,
                    alpha * pulse, false);
@@ -643,7 +666,9 @@ void ui_popup_add(UiPopup *p, const char *text, int help)
 
 int ui_popup_update(UiPopup *p)
 {
-    int old = p->cursor;
+    int old = p->cursor, hit;
+    if ((mouse_click(p, &hit) || mouse_hover(p, &hit)) && hit < p->count) /* the port's mouse */
+        p->cursor = hit;
     if (pad_repeat(PSP_CTRL_UP)) {
         if (p->cursor > 0)
             p->cursor--;
@@ -697,6 +722,7 @@ void ui_popup_draw(const UiPopup *p)
     int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
     int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
     ui_popup_frame_part(p->frame_part ? p->frame_part : 0x9B, p->x, p->y, p->w, h);
+    mouse_block(p->x, p->y, p->w, h);
     uint32_t mark = p->mark_color ? p->mark_color : 0xFF98A88A;
     /* The cursor over a marked row: measured as 0x3F3F3F at 0.36 over 0xFF98A88A */
     uint32_t mark_on = 0xFF000000u;
@@ -714,6 +740,7 @@ void ui_popup_draw(const UiPopup *p)
         /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
          * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
          * PPSSPP shots (the list's own drawing isn't traced). */
+        mouse_target(p, i, rx, ry, p->w - 12, POPUP_ROW + POPUP_GAP);
         if (p->mark[i] || on)
             ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);

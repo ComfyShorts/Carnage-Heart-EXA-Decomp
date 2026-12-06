@@ -15,6 +15,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "heap.h"
+#include "mouse.h"
 #include "pad.h"
 #include "sound.h"
 #include "music.h"
@@ -134,7 +135,10 @@ static void menu_update(Wnd *w, float dt)
  * either end wraps round. */
 static void menu_input(Wnd *w)
 {
-    int old = w->cursor, n = menu_items(w);
+    int old = w->cursor, n = menu_items(w), hit;
+    /* The port's mouse: the item under the pointer (mouse.h) */
+    if ((mouse_click(w, &hit) || mouse_hover(w, &hit)) && hit < n)
+        w->cursor = hit;
     if (pad_repeat(PSP_CTRL_UP)) {
         if (w->cursor > 0)
             w->cursor--;
@@ -175,6 +179,7 @@ static void menu_draw(const Wnd *w)
         sceGuDisable(GU_CULL_FACE);
         picture_bind(button);
         ui_quad(w->x, y, bw, bh, color);
+        mouse_target(w, i, w->x, y, bw, bh);
         sceGuEnable(GU_CULL_FACE);
 
         const char *s = design_string(w->first + i, 1);

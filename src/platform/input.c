@@ -468,3 +468,90 @@ void psp_ctrl_script_type_poll(void)
             psp_text_push(g_typed[i].text);
         }
 }
+
+/* ---- the mouse ---- */
+
+static SDL_Mutex *g_mouse_lock;
+static PspMouse g_mouse;
+
+static void mouse_lock(void)
+{
+    if (!g_mouse_lock)
+        g_mouse_lock = SDL_CreateMutex();
+    SDL_LockMutex(g_mouse_lock);
+}
+
+void psp_mouse_move(int x, int y, bool inside)
+{
+    mouse_lock();
+    g_mouse.x = x;
+    g_mouse.y = y;
+    g_mouse.inside = inside;
+    g_mouse.seen = true;
+    g_mouse.moves++;
+    SDL_UnlockMutex(g_mouse_lock);
+}
+
+void psp_mouse_button(int button, bool down)
+{
+    mouse_lock();
+    if (button == 1) {
+        g_mouse.left += down && !g_mouse.left_held;
+        g_mouse.left_held = down;
+    } else if (button == 3) {
+        g_mouse.right += down && !g_mouse.right_held;
+        g_mouse.right_held = down;
+    } else if (button == 2 && down) {
+        g_mouse.middle++;
+    }
+    SDL_UnlockMutex(g_mouse_lock);
+}
+
+void psp_mouse_wheel(int notches)
+{
+    mouse_lock();
+    g_mouse.wheel += notches;
+    SDL_UnlockMutex(g_mouse_lock);
+}
+
+void psp_mouse_read(PspMouse *out)
+{
+    mouse_lock();
+    *out = g_mouse;
+    SDL_UnlockMutex(g_mouse_lock);
+}
+
+#define MAX_MOUSE_SCRIPT 64
+static struct { uint32_t frame; int kind, x, y, value; bool done; } g_mscript[MAX_MOUSE_SCRIPT];
+static int g_mscript_count;
+
+void psp_mouse_script(uint32_t frame, int kind, int x, int y, int value)
+{
+    if (g_mscript_count < MAX_MOUSE_SCRIPT)
+        g_mscript[g_mscript_count++] = (typeof(g_mscript[0])){frame, kind, x, y, value, false};
+}
+
+/* Once per pump: a click is a move there, then the button down and (next pump) up. */
+void psp_mouse_script_poll(void)
+{
+    static int release = 0; /* the button a scripted click left down */
+    if (release) {
+        psp_mouse_button(release, false);
+        release = 0;
+    }
+    uint32_t now = psp_display_frame_count();
+    for (int i = 0; i < g_mscript_count; i++) {
+        if (g_mscript[i].done || now < g_mscript[i].frame)
+            continue;
+        g_mscript[i].done = true;
+        if (g_mscript[i].kind == MOUSE_SCRIPT_WHEEL) {
+            psp_mouse_wheel(g_mscript[i].value);
+            continue;
+        }
+        psp_mouse_move(g_mscript[i].x, g_mscript[i].y, true);
+        if (g_mscript[i].kind == MOUSE_SCRIPT_CLICK && !release) {
+            psp_mouse_button(g_mscript[i].value, true);
+            release = g_mscript[i].value;
+        }
+    }
+}

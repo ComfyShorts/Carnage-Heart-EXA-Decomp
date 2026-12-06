@@ -1501,6 +1501,12 @@ static void draw_time(void)
     int tenths = limit - (int)(g_b.time * 10.0f);
     if (tenths < 0)
         tenths = 0;
+    /* The battle menu's Time Display (display setting 3, window 0's +0xD0): 0 shows the
+     * time left (FUN_0885fc00), anything else the time gone, (int)(limit x 10) -
+     * (int)(left x 10) (FUN_0885fc20, chosen in FUN_08915a50); the digit places stay
+     * the limit's (FUN_08911080). */
+    if (savedata_display_setting(3) != 0)
+        tenths = limit - tenths;
     int places = 0;
     for (int v = limit / 10; v > 0; v /= 10)
         places++;
