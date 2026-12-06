@@ -519,6 +519,27 @@ static uint32_t mul_abgr(uint32_t a, uint32_t b)
     return r;
 }
 
+/* The GMO runtime's texture set-up (FUN_08b58d64): the GE takes only power-of-two
+ * texture sizes, so a picture of another size (the Hades body's 144 x 48 and
+ * 192 x 80 panels, the 48-pixel-wide ones) is bound as the next power of two up, and
+ * the runtime scales the model's UVs (0 to 1 across the picture) by width / that
+ * power of two and height / its own, so they stay on the picture. Without it the far
+ * part of the face samples past the picture's right and bottom edges. */
+static int next_pow2(int v)
+{
+    int p = 1;
+    while (p < v)
+        p <<= 1;
+    return p;
+}
+
+void gmo_texture_scale(const Picture *pic, float *su, float *sv)
+{
+    int w = picture_width(pic), h = picture_height(pic);
+    *su = w > 0 ? (float)w / (float)next_pow2(w) : 1.0f;
+    *sv = h > 0 ? (float)h / (float)next_pow2(h) : 1.0f;
+}
+
 static void draw_part_now(const Gmo *g, int part)
 {
     const Part *pt = &g->parts[part];
@@ -540,7 +561,9 @@ static void draw_part_now(const Gmo *g, int part)
         if (pic) {
             sceGuEnable(GU_TEXTURE_2D);
             picture_bind(pic);
-            sceGuTexScale(1.0f, 1.0f);
+            float su, sv;
+            gmo_texture_scale(pic, &su, &sv);
+            sceGuTexScale(su, sv);
             sceGuTexOffset(0.0f, 0.0f);
             sceGuTexWrap(0, 0);
         } else {

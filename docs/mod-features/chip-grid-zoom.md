@@ -17,8 +17,10 @@ While the chip grid is on screen, each press of **SELECT** steps to the next zoo
 Then it goes back to 100 %. A small program skips the levels it doesn't need (a 6 x 6
 program goes 100 / 75 / 50 / Fit).
 
-- The current level shows in the button-hint strip above the help line, at its right
-  end, for example `SELECT Zoom 50%`. When the game's own hints for that cell are too
+- While zoomed out, the current level shows in the button-hint strip above the help
+  line, at its right end, for example `SELECT Zoom 50%`. At 100 % nothing is shown, so
+  the screen looks like the game's (changed in PR 3 of the chip editor screens; it used
+  to show `SELECT Zoom 100%` all the time). When the game's own hints for that cell are too
   long to leave room (a branch chip: Select Individually, Drag, Rotate Branch, Rotate
   Destination), it sits one line higher, still at the right. The game's button sheet
   has no SELECT button picture, so SELECT is written as text. (Before this change it

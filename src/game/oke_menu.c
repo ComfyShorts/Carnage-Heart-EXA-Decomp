@@ -498,7 +498,7 @@ static void draw_card_guide(void)
 {
     const OkeDataBase *card = savedata_card(g.card_cursor);
     int state = card ? (int)card->header[0] : 0, id;
-    if (g.mode == MODE_COPY)
+    if (g.mode == MODE_COPY || (g.mode == MODE_ASK && g.ask_kind == ASK_COPY)) /* the question keeps them */
         id = state == 2 || state == 3 ? 0x22 : 0x26;
     else
         id = state ? 0x23 : 0x22;
@@ -1559,8 +1559,9 @@ static const char *help_text(void)
         return g.message;
     switch (g.mode) {
     case MODE_TOP: return dstr(g.top.item[g.top.cursor].help);
-    case MODE_CARDS:
-    case MODE_ASK: return card_msg(0x1D);  /* FUN_089ea1e4 */
+    case MODE_ASK: /* the question leaves the mode's help (PPSSPP shows copying's) */
+        return card_msg(g.ask_kind == ASK_COPY ? 0x1E : 0x1D);
+    case MODE_CARDS: return card_msg(0x1D);  /* FUN_089ea1e4 */
     case MODE_COPY: return card_msg(0x1E); /* FUN_089e7fc8 */
     case MODE_HARDWARE: return g.hw_count ? hw_item_help(g.hw_items[g.hw_cursor]) : NULL;
     case MODE_PARTS:

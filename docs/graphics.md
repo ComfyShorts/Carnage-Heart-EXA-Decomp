@@ -148,6 +148,19 @@ own. `gum_push_misses()` (port-only) counts pushes that found the stack full;
 `gmo.c`'s own bone drawing (GMO files with bones) still pushes per level (not checked
 for depth).
 
+### GMO textures that aren't a power of two (2026-12-06)
+
+The GE only takes power-of-two texture sizes, so `picture_bind` binds a 144 x 48
+picture as 256 x 64. GMO models give their UVs as 0 to 1 across the picture itself,
+and the GMO runtime's texture set-up (`FUN_08b58d64`) sets the texture scale to
+width / power of two and height / power of two (and flag 0x60) for such pictures, so
+the UVs stay on the picture. The port drew every GMO with scale 1, so those faces
+sampled past the picture's right and bottom edges, into the next rows and other
+memory: scrambled black/colour blocks on Hades (body 14: 21 of its 54 textures,
+such as `bo_00` 192 x 80 and `bo_01` 144 x 48), and less visibly on bodies 0, 7, 9,
+23, some weapon part models and the OKE load model. `gmo.c` now sets the scale
+(`gmo_texture_scale`). Test: `chexa-part-view-test` checks Hades' pictures.
+
 ## Pictures (`picture.c`)
 
 `picture_load` keeps every picture for the rest of the session: the screens keep their
