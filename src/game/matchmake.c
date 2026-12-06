@@ -29,6 +29,7 @@
 #include "key_guide.h"
 #include "menu_title.h"
 #include "numeric.h"
+#include "mouse.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
@@ -675,8 +676,10 @@ static void update_top(void)
 
 static void update_cards(void)
 {
-    int old = g.card_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.card_cursor, hit;
+    if ((mouse_click(&g.card_cursor, &hit) || mouse_hover(&g.card_cursor, &hit)) && hit < CARDS)
+        g.card_cursor = hit; /* port: mouse */
+    else if (pad_repeat(PSP_CTRL_UP))
         g.card_cursor = g.card_cursor > 0 ? g.card_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? CARDS - 1 : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.card_cursor = g.card_cursor < CARDS - 1 ? g.card_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.card_cursor;
@@ -836,8 +839,10 @@ static void update_list(void)
  * traced: guess). */
 static void update_number(void)
 {
-    int old = g.number;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.number, hit;
+    if (mouse_take(&g.number, &hit)) /* port: the arrows (hit 0 up, 1 down) */
+        g.number += hit == 0 ? 1 : -1;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.number++;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.number--;
@@ -863,8 +868,14 @@ static void update_number(void)
  * circle keeps, cross drops. */
 static void update_damage(void)
 {
-    int old = g.damage_row, old_v = g.damage[g.damage_row];
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.damage_row, old_v = g.damage[g.damage_row], hit;
+    /* port: point at a row to move to it, click On / Off to set it */
+    if (mouse_take(&g.damage, &hit) && hit < 8) {
+        g.damage_row = hit / 2;
+        g.damage[g.damage_row] = hit % 2 == 0;
+    } else if ((mouse_click(&g.damage_row, &hit) || mouse_hover(&g.damage_row, &hit)) && hit < 4)
+        g.damage_row = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.damage_row = g.damage_row > 0 ? g.damage_row - 1 : pad_trigger(PSP_CTRL_UP) ? 3 : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.damage_row = g.damage_row < 3 ? g.damage_row + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : 3;
@@ -887,8 +898,15 @@ static void update_damage(void)
  * keeps the marked maps (or the cursor's alone when none is marked). */
 static void update_stages(void)
 {
-    int old = g.stage_cursor;
-    if (pad_repeat(PSP_CTRL_LEFT) && g.stage_cursor > 0)
+    int old = g.stage_cursor, hit;
+    bool mark_click = false;
+    /* port: click a picture to move to it; click the cursor's picture to mark it (triangle) */
+    if (mouse_take(&g.stage_cursor, &hit) && hit < g.stage_n) {
+        if (hit == g.stage_cursor)
+            mark_click = true;
+        else
+            g.stage_cursor = hit;
+    } else if (pad_repeat(PSP_CTRL_LEFT) && g.stage_cursor > 0)
         g.stage_cursor--;
     else if (pad_repeat(PSP_CTRL_RIGHT) && g.stage_cursor < g.stage_n - 1)
         g.stage_cursor++;
@@ -898,7 +916,7 @@ static void update_stages(void)
         g.stage_scroll = g.stage_cursor;
     if (g.stage_cursor > g.stage_scroll + 2)
         g.stage_scroll = g.stage_cursor - 2;
-    if (pad_pressed(PSP_CTRL_TRIANGLE) && g.stage_n > 0) {
+    if ((pad_pressed(PSP_CTRL_TRIANGLE) || mark_click) && g.stage_n > 0) {
         g.stage_mark[g.stage_cursor] = !g.stage_mark[g.stage_cursor];
         sound_se(SE_DECIDE, 1.0f);
     } else if (pad_pressed(PSP_CTRL_CIRCLE) && g.stage_n > 0) {
@@ -925,8 +943,15 @@ static void update_stages(void)
  * 0x5E), circle keeps the choice, cross drops it. */
 static void update_teams(void)
 {
-    int old = g.team_cursor;
-    if (pad_repeat(PSP_CTRL_UP))
+    int old = g.team_cursor, hit;
+    bool clicked = false;
+    /* port: point at a team to move to it, click it to enter / unregister it (triangle) */
+    if (mouse_take(&g.team_cursor, &hit) && hit < g.team_count) {
+        g.team_cursor = hit;
+        clicked = true;
+    } else if (mouse_hover(&g.team_cursor, &hit) && hit < g.team_count)
+        g.team_cursor = hit;
+    else if (pad_repeat(PSP_CTRL_UP))
         g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SDL_max(0, g.team_count - 1) : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
         g.team_cursor = g.team_cursor < g.team_count - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
@@ -950,7 +975,7 @@ static void update_teams(void)
             entry_set(i, g.pending[k], true);
         g.mode = MM_TOP;
         ui_menu_open(&g.top);
-    } else if (pad_pressed(PSP_CTRL_TRIANGLE) && g.team_count > 0) {
+    } else if ((pad_pressed(PSP_CTRL_TRIANGLE) || clicked) && g.team_count > 0) {
         int team = g.team_list[g.team_cursor], at = pending_index(team);
         if (at >= 0) {
             memmove(g.pending + at, g.pending + at + 1, sizeof g.pending[0] * (size_t)(g.pending_count - at - 1));
@@ -1283,6 +1308,8 @@ static void draw_card_list(void)
         int c = g.card_scroll + r;
         if (c < CARDS)
             draw_card(c, 0xFC, y0 + r * CARD_SMALL_H, false);
+        if (c < CARDS && r < 2) /* port: mouse */
+            mouse_target(&g.card_cursor, c, 0xFC, y0 + r * CARD_SMALL_H, CARD_SMALL_W, CARD_SMALL_H);
     }
     ui_frame(ui_part(0xB6), 0xFC - 1, y0 + (g.card_cursor - g.card_scroll) * CARD_SMALL_H - 1, CARD_SMALL_W + 2,
              CARD_SMALL_H + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
@@ -1316,6 +1343,8 @@ static void draw_teams(void)
             ui_frame(ui_part(0xB6), TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH - 1, 6, 1.0f);
             ui_pic(ui_part(0x6F), TEAM_X + 0x55, y + 0x29, 1.0f, false);
         }
+        if (r < 2) /* port: mouse */
+            mouse_target(&g.team_cursor, k, TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH);
     }
     if (g.team_count > 0)
         ui_frame(ui_part(0xB6), TEAM_X - 1, TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 2, TEAM_CARD_W - 1,
@@ -1529,6 +1558,9 @@ static void draw_damage(void)
         TextStyle off = text_style(0, 6, 12, 12, 0, 4, g.damage[d] ? 0xFF404040 : 0xFFFFFFFF, 0);
         ui_text(S(0x30), &on, x + 0x53, ry, 1.0f);
         ui_text(S(0x31), &off, x + 0x7E, ry, 1.0f);
+        mouse_target(&g.damage_row, d, x + 8, ry - 1, w - 16, 14); /* port: mouse */
+        mouse_target(&g.damage, d * 2, x + 0x4B, ry - 1, 0x28, 0xE);
+        mouse_target(&g.damage, d * 2 + 1, x + 0x76, ry - 1, 0x28, 0xE);
     }
 }
 
@@ -1641,10 +1673,14 @@ static void draw_number(void)
     if (unit && uw > 0)
         picture_draw_rect(unit, bx + nw - 1, by + (nh - uh) / 2, 0, uu, uv, uw, uh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     int ax = bx + (nw - 0xB) / 2;
-    if (g.number < g.number_max)
+    if (g.number < g.number_max) {
         ui_pic(ui_part(0xA3), ax, by - 8, 1.0f, false);
-    if (g.number > g.number_min)
+        mouse_target(&g.number, 0, ax - 4, by - 10, 0xB + 8, 10); /* port: mouse */
+    }
+    if (g.number > g.number_min) {
         ui_pic(ui_part(0xA4), ax, by + nh, 1.0f, false);
+        mouse_target(&g.number, 1, ax - 4, by + nh, 0xB + 8, 10);
+    }
 }
 
 /* Select Map (CStageSelectWnd at (0, 0x50)): the available maps' pictures in a row,
@@ -1664,6 +1700,7 @@ static void draw_stages(void)
         ui_pic(ui_part(battle_menu_stage_part(g.stage_list[idx])), x, y, 1.0f, false);
         if (g.stage_mark[idx]) /* the random choice's mark (guess: look) */
             ui_frame(ui_part(PART_BF_CUR0), x - 2, y - 2, pw + 4, ph + 4, 6, 1.0f);
+        mouse_target(&g.stage_cursor, idx, x, y, pw, ph); /* port: mouse */
     }
     int cx = x0 + (pw + 8) * (g.stage_cursor - g.stage_scroll);
     /* the cursor frame: bm_selec (0x5A), orange in PPSSPP (guess: drawn as a frame
