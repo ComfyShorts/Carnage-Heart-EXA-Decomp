@@ -194,7 +194,7 @@ without hit boxes keep the old circles.
 | Armour type 6 hurting the attacker's arm (`FUN_0883de48`), the swing's homing turn (`FUN_08840be4`), command 0x20E's dash | Not ported |
 | Wreck timing, bursts and blast; their sounds | **Real**. The 0.5 base is the value the decompiled code holds there; the crash option's blast damage isn't ported |
 | Swing, hit, burst and wreck sounds | **Real** numbers (0x44, 0x56, 0x2E, 0x49 for these bodies) |
-| The effects themselves | Stand-in: a growing, fading additive disc for the spark, the bursts and the blast. The effect library in the `battlescene` file set (`FUN_08b0fe5c`) isn't ported |
+| The effects themselves | **Real** models: the melee hit (0x07 `ef_dm00`), each burst (0x12 `ef_exp00`) and the blast (0x2d `ef_exp03`) play the game's own effect models (see "Effects, explosions") |
 | The wreck's look | Stand-in: knocked over, broken parts hidden (no `_b` debris) |
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
 | Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
@@ -681,7 +681,7 @@ low camera behind Agrios in a stadium.
 | Damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x88`, `+0x8c`, `+0xb4`, `+0xb8`) |
 | Shots, hits, damage, heat | As before | See the table below |
 | Bullets and missiles | **Real** (mostly) | `CBattleBulletManager`'s draw (`FUN_0881026c`): each bullet row (`0x08bca59c`, 0x28 a row) names a head model and a second model (`+0`, `+4`; 0x3d = none) from the 61 bullet models `CBulletModelManager` loads (`FUN_0889a1f4`, names at `0x08c7a498`: `effect/ef_*.gmo`, e.g. rockets `ef_wrs00`, the flame `ef_rf_s`). Both are drawn with lighting off at the bullet, turned to its flight (nose down -z), the second scaled by `+8`, rolling at `+0x24` radians a second. Bullets with no model still show as the old line. Missiles and rockets (row `+0x1c` > 0) leave a smoke trail (`CMissileSmokeMgr`, `src/game/missile_smoke.c`): a ring of 10 points, one kept every 3 updates at `+0x20` behind the bullet with half its speed; old points slow (×0.9), age out after 0.5 s (0.2 s below width 0.6) and fade; between each two points the model `0x3c` (`ef_msm00`) is stretched along the gap and widened by (1 + age / life) × width (`FUN_08961528`). The smoke is drawn lit by ambient only (`FUN_08961f18`: lighting on, lights 0-3 off, ambient white with the fade's alpha): its material's diffuse is black, so it showed nothing unlit. Not checked against PPSSPP frame by frame: the trail's length and the drift. Shot heights are still only drawn (see below) |
-| Effects, explosions | Stand-in | The game's effect calls for a melee hit, part bursts (0x12) and the final blast (0x2d) show as growing additive discs; the effect library (`CEffectMgr`, `FUN_08b0fe5c`: muzzle flashes, hit sparks, explosions, `ef_exp*` / `ef_smk*` / `ef_mzl*`) isn't ported |
+| Effects, explosions | **Real** (mostly) | `CEffectMgr` (Setup `FUN_08b0f91c`, Play `FUN_08b0fe5c`): the 49 model effects listed at `0x08c7b204` (name, type), `effect/ef_mzl00.gmo` .. `ef_snbwav.gmo`, read from the disc. Each is a GMO whose motion (`gmo.c`: block 0x0B, linear curves 0x0C) animates its bones' translate/rotate/scale and its materials' colours; it plays once and ends with its motion (`FUN_08b11050`). Type 0 is placed by the matrix it was played with (+z along the muzzle or the bullet's flight), 1 upright, 2 facing the camera (`FUN_08b11198`). Who plays what: the muzzle flash by weapon (`FUN_0884cc40`: weapons 1-3 `ef_mzl00`, 4-6 the beam rings `ef_bmr00`-`02`, 17-18 `ef_mzl02`, 19-20 `ef_snc00`, the other guns up to 20 `ef_mzl01`, 21 and up none) at the muzzle; the launch smoke (`FUN_08811580`, table `0x08c69408` word 0, e.g. 0x22 `ef_smk00`); a bullet hitting an OKE plays its row's `+0x0c` (`FUN_0881062c`); melee hit 0x07, part burst 0x12, final blast 0x2d. Drawn lit with the lights off and white ambient (a **guess** modelled on the missile smoke, `FUN_08961f18`: the manager's draw sets no lighting itself), cull off. Not ported: ground hits (`+0x10`, `FUN_0881086c`, the port doesn't simulate shots hitting the ground), the `0x20` flag's extra effect, dust (0x26-0x28), the thrusters, the fast billboards (0x31 and up, `ef_fire5.gim`, flamethrowers) and the effects' priority/velocity/acceleration arguments. Not compared frame by frame with PPSSPP |
 | Fuel / energy | Missing | Shows full |
 | Battle menu (SELECT) | **Real** (mostly) | `CBattleMenuWnd` (`FUN_08835708` rows, `FUN_08835b40` draw, `FUN_0882e6b8` input) in `battle_pause.c`, see "Battle menu, pause and speed" below |
 | Pause (START) | **Real** | `CBattlePauseWnd` (`FUN_0885d954` / `FUN_0885de20`): `bd_pause` at (0xA5, 0x54), fading in over 0.1 s while pause flag 0 is set (`FUN_08863fc4`) |
@@ -1100,9 +1100,9 @@ screen. See "Music" in `docs/screens.md`.
   jumps, flight and altitude, ground height and slopes in the physics, weapon parts by
   equipment, wreck parts, flying types. The renderer lights the OKEs and the ground
   (see "Lights") but not the scenery, sky or distant models, and lacks skinning.
-- **Effects**: shots are dots; melee sparks, part bursts and blasts are stand-in
-  discs. The effect library in "battlescene" (muzzle flashes, explosions, damage
-  smoke) isn't ported.
+- **Effects**: the effect library plays the muzzle flashes, hit sparks, part bursts
+  and blasts with the game's models (see "Effects, explosions"); ground hits, dust,
+  thrusters and the flamethrower billboards aren't ported.
 - **HUD**: the other indicator windows (damage console, counter channel, alerts,
   the weapon name pop-up `FUN_0891464c`), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).

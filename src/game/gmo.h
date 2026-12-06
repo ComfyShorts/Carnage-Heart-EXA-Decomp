@@ -5,8 +5,8 @@
  * The game draws them through Sony's GMO runtime, statically linked. This is a
  * hand-written reader for the parts the battle needs: bones with their matrices,
  * parts made of meshes, vertex arrays in raw GE vertex formats, materials and the
- * embedded GIM textures. Motions (animation curves) are skipped. Format notes are
- * in docs/battle.md. */
+ * embedded GIM textures, and the first motion's linear curves (the effects'
+ * animations). Format notes are in docs/battle.md. */
 #ifndef GAME_GMO_H
 #define GAME_GMO_H
 
@@ -65,5 +65,17 @@ void gmo_draw(const Gmo *g);
 
 /* Draws one part with the current model matrix. */
 void gmo_draw_part(const Gmo *g, int part);
+
+/* The model's first motion (the battle effects, effect/ef_*.gmo): whether it has one,
+ * its length in seconds and whether it repeats; gmo_set_motion_time poses the bones
+ * and sets the materials' colours for that time since the start (wrapped when it
+ * repeats, held at the end when not). */
+bool gmo_has_motion(const Gmo *g);
+float gmo_motion_length(const Gmo *g);
+bool gmo_motion_loops(const Gmo *g);
+void gmo_set_motion_time(Gmo *g, float seconds);
+/* A bone's translate, rotate (x y z angles, or a quaternion) and scale as the file or
+ * the last gmo_set_motion_time left them; false without such a bone. */
+bool gmo_bone_trs(const Gmo *g, int bone, float t[3], float r[4], float s[3]);
 
 #endif

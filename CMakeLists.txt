@@ -268,6 +268,8 @@ add_test(NAME battle_bullet_models COMMAND chexa-battle-test --bullet-models
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_missile_smoke COMMAND chexa-battle-test --smoke
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_effects COMMAND chexa-battle-test --effects
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v

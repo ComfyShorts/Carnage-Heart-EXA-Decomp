@@ -620,6 +620,83 @@ static int smoke_test(int verbose)
     return bad ? 1 : 0;
 }
 
+/* --effects: the effect library (battle.c draw_fx3d, battle_sim.c add_fx_dir).
+ * Every model effect named in the list at 0x08c7b204 loads and has a motion short
+ * enough for the 4 s an effect is kept; ef_dm03's scale curve gives its keys (0, 6,
+ * 0 at frames 0, 1, 2) and the halfway value; and the arena presets' fights play
+ * muzzle flashes (0-6) and hit effects. */
+static int effects_test(int verbose)
+{
+    static uint8_t heap_mem[8 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL effects: can't read the pack index\n");
+        return -1;
+    }
+    int bad = 0;
+    for (int id = 0; id < 0x31; id++) {
+        uint32_t p = gamedata_word(0x00477204u + 8u * (uint32_t)id, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *name = p ? gamedata_string(p) : NULL;
+        Gmo *g = name ? gmo_load(name) : NULL;
+        float len = gmo_motion_length(g);
+        bool loops = gmo_motion_loops(g);
+        bool ok = g && gmo_has_motion(g) && len > 0.0f && (loops || len <= 4.0f);
+        if (verbose || !ok)
+            printf("%s effect 0x%02X %-22s motion %.3f s%s\n", ok ? "  " : "FAIL", id, name ? name : "(no name)", len,
+                   loops ? " repeats" : "");
+        bad += !ok;
+        gmo_free(g);
+    }
+    Gmo *g = gmo_load("effect/ef_dm03.gmo");
+    static const float when[4][2] = {{0.0f, 0.0f}, {1.0f, 6.0f}, {1.5f, 3.0f}, {2.0f, 0.0f}}; /* frame, scale */
+    for (int k = 0; k < 4; k++) {
+        float t[3], r[4], sc[3];
+        gmo_set_motion_time(g, when[k][0] / 30.0f);
+        bool ok = gmo_bone_trs(g, 0, t, r, sc) && fabsf(sc[0] - when[k][1]) < 1e-3f && fabsf(sc[2] - when[k][1]) < 1e-3f;
+        if (verbose || !ok)
+            printf("%s ef_dm03 frame %.1f scale %.3f (want %.1f)\n", ok ? "  " : "FAIL", when[k][0], ok ? sc[0] : -1.0f,
+                   when[k][1]);
+        bad += !ok;
+    }
+    gmo_free(g);
+    static Battle b;
+    int muzzle = 0, hits = 0, odd = 0;
+    for (int i = 1; i <= 50 && (muzzle < 10 || hits < 10); i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        bool seen[MAX_FX] = {0};
+        for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < MAX_FX; k++) {
+                const BattleFx *f = &b.fx[k];
+                if (!f->live || f->age > DT * 1.5f) {
+                    seen[k] = f->live;
+                    continue;
+                }
+                if (seen[k])
+                    continue;
+                seen[k] = true;
+                if (f->effect < 0 || f->effect >= 0x31 + 8)
+                    odd++;
+                else if (f->effect <= 6)
+                    muzzle++;
+                else if (f->effect != FX_PART_BURST && f->effect != FX_BLAST && f->effect != 0x22)
+                    hits++;
+            }
+        }
+    }
+    printf("effects: %d models bad, %d muzzle flashes, %d hits, %d odd numbers\n", bad, muzzle, hits, odd);
+    return bad || odd || muzzle < 10 || hits < 10 ? -1 : 1;
+}
+
 /* --lock-box: the box the lock-on reticle frames (CBattleOke +0xb164, FUN_0883f7e0:
  * the box round all hit boxes on their bones). For the arena presets after a second
  * of battle, each OKE's box must hold its own position, stand on the ground and be a
@@ -1256,6 +1333,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--lock-box")) all = 15;
         else if (!strcmp(argv[i], "--smoke")) return smoke_test(1);
         else if (!strcmp(argv[i], "--bullet-models")) all = 16;
+        else if (!strcmp(argv[i], "--effects")) all = 17;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1305,6 +1383,7 @@ int main(int argc, char **argv)
                 : all == 12 ? lunge_test(verbose)
                 : all == 14 ? muzzle_test(verbose)
                 : all == 15 ? lock_box_test(verbose)
+                : all == 17 ? effects_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
