@@ -898,6 +898,13 @@ void battle_preview_draw(const float eye[3], const float at[3], const float up[3
 
 float battle_ground_height(float x, float z) { return cam_ground(NULL, x, z); }
 
+void battle_oke_world_pos(int index, float out[3])
+{
+    const Oke *o = &g_b.oke[index];
+    world_pos(o->x, o->y, out);
+    out[1] += o->motion.h; /* a leap: height over the ground */
+}
+
 int battle_record_body(const OkeDataBase *rec) { return hw_word(rec, OKE_HW_BODY); }
 
 /* ---- HUD ----

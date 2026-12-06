@@ -37,6 +37,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "battle.h"
 #include "battle_sim.h"
 #include "gamedata.h"
 #include "packfile.h"
@@ -1006,6 +1007,18 @@ static int replay_teams(int mine, int theirs, int verbose)
         printf("FAIL replay %d vs %d: the per-second data didn't record or read back (%d s)\n", mine + 1, theirs + 1,
                last->seconds);
         return -1;
+    }
+    for (int i = 0; i < last->count; i++) {
+        /* the per-second places are in world units (FUN_08861a30), standing on the
+         * ground at the start: the editor's preview films them there */
+        const ReplaySecond *c = &last->sec[i][0];
+        float x = (float)c->pos[0] / 32.0f, y = (float)c->pos[1] / 32.0f, z = (float)c->pos[2] / 32.0f;
+        float ground = battle_ground_height(x, z);
+        if (fabsf(x) > 361.0f || fabsf(z) > 361.0f || fabsf(y - ground) > 1.0f) {
+            printf("FAIL replay %d vs %d: OKE %d's first place (%.1f, %.1f, %.1f) isn't in world units (ground %.1f)\n",
+                   mine + 1, theirs + 1, i, x, y, z, ground);
+            return -1;
+        }
     }
     {   /* the battle's own camera (replay_camera_auto): frames that don't overlap, on
          * OKEs of the battle, 1-30 s long, and every second of the battle filmed */
