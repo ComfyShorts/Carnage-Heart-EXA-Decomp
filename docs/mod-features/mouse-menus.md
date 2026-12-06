@@ -65,11 +65,21 @@ editor, [mouse-emblem-editor.md](mouse-emblem-editor.md).
   open it. In the track list point at a track to move to it, click it to tick or untick
   it (triangle). Keep the ticks with Enter / circle, play a track with square.
 - System → Replay → Play Replay (and saving a replay): point at a file, click to load
-  it (or save over it); click Yes / No / Close in its questions. **Not tested:** the
-  cloud test save has no replays.
+  it (or save over it); click Yes / No / Close in its questions.
+- Select Replay Folder (the turning row of folders): click a folder to turn it to the
+  front (one step at a time), click the front folder to open it (or to make a new
+  folder, on New File).
+- Matchmaking:
+  - Select Match Card: point at a card to move to it, click it to pick it.
+  - Select Team: point at a team to move to it, click it to enter or unregister it
+    (triangle); keep the choice with Enter / circle.
+  - Rules → Match Time (and the off-map time): click the arrows above and below the
+    number (the wheel works too).
+  - Rules → Damage Settings: point at a row, click On or Off.
+  - Map → Select Map: click a picture to move to it, click the cursor's picture to mark
+    it for the random choice (triangle); keep with Enter / circle.
 
-**Not yet:** the replay folders' turning row of folders (use the wheel: Shift + wheel
-for left / right), and Matchmaking's own lists. The chip grid (Software Setup) and its
+**Not yet:** View Match Chart's league table cursor. The chip grid (Software Setup) and its
 menus: [mouse-chip-grid.md](mouse-chip-grid.md). The emblem editor:
 [mouse-emblem-editor.md](mouse-emblem-editor.md).
 
@@ -108,7 +118,8 @@ clicks there never reach the game.
   (Select Team), `src/game/battle_menu.c` (Select Map, Select Opponent, Sound Levels),
   `src/game/oke_menu.c` (parts lists, gauge, Privacy Level, Snapshot), `src/game/oke_view.c`
   (`oke_snapcam_mouse`), `src/game/oke_notes.c`, `src/game/oke_custom.c` (Paint Pattern,
-  Polish), `src/game/bgm_custom.c` (Customize Music), `src/game/replay_files.c`.
+  Polish), `src/game/bgm_custom.c` (Customize Music), `src/game/replay_files.c`,
+  `src/game/replay_folders.c`, `src/game/matchmake.c`.
 - Test: `ctest -R mouse_input` (`tests/mouse_input_test.c`). For scripted runs:
   `chexa-pc --mouse N X Y`, `--click N X Y left|right|middle`, `--wheel N D` (X, Y in
   PSP pixels, N a displayed frame, D notches, up positive).

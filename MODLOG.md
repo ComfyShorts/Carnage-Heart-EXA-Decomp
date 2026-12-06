@@ -2,10 +2,31 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in the replay folders and Matchmaking
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (after PR 79, not merged)
+- **What changed:** Select Replay Folder: a click on a folder turns the wheel one step
+  at a time until it is at the front, a click on the front folder opens it.
+  Matchmaking: Select Match Card (point / click), Select Team (point; click = enter /
+  unregister), Match Time arrows, Damage Settings rows and On / Off, Select Map
+  (click to move, click the cursor's picture to mark).
+- **Why:** the owner asked for the two gaps left after PR 79.
+- **Real or guess or not tested:**
+  - Real (cloud runs, test save with made-up replay folders and files): New File
+    turned to the front by a click, its Create question answered No by a click,
+    Folder 2 opened by a click, the file list's rows hovered; Match Card 2 picked, Team
+    01 entered by a click, Armor Dam. set Off, Match Time raised and lowered by its
+    arrows, a map moved to and marked.
+  - Not tested: Windows; the off-map time window by mouse (same code as Match Time).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; steps in the PR.
+- **Docs updated:** `docs/mod-features/mouse-menus.md`.
+- **Known gaps:** View Match Chart's league cursor (the league table isn't ported).
+
 ## 2026-12-06: the mouse in the remaining screens
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-jblqoc` (step 5 of the keyboard-and-mouse plan, not merged)
+- **Branch and commit:** `claude/project-thread-jblqoc` (PR 79, merged 2026-12-06)
 - **What changed:** point and click in the screens the owner listed: Select Map
   (click a picture, click again to choose), Select Opponent, Select Team (Battle Arena,
   Team Formation, Test Program), Hardware parts lists, the Energy / Output gauge,

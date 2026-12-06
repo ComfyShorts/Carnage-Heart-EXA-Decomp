@@ -11,6 +11,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "mouse.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -86,6 +87,7 @@ static struct {
     Ease shown;      /* +0xB4: the folders' fade in once listed */
     float t;         /* +0x70: the cursor's pulse */
     int chosen;
+    int mouse_goal;  /* the port's mouse: the folder clicked, turning to the front (-1 none) */
 } g;
 
 /* The wheel's places (filled at start-up from 0x08a5f3a8 into 0x08c85830): 30 angles,
@@ -130,6 +132,7 @@ void replay_folders_open(bool saving, bool cancel_asks)
     g.cancel_asks = cancel_asks;
     ease_start(&g.window, 0.0f, 1.0f, FADE_TIME);
     ease_start(&g.shown, 0.0f, 1.0f, FADE_TIME);
+    g.mouse_goal = -1;
     replay_folders_relist();
     SDL_Log("[replay] %s", edit_string(0x5E));
 }
@@ -208,6 +211,70 @@ static void turn_to(int first_place, int dir)
     g.turn = (g.turn + 10) % 10;
 }
 
+/* Left: the next folder comes to the front; held, it stops at the last one, a fresh
+ * press (`wrap`) goes round to the first. Right the other way. */
+static void step_left(bool wrap)
+{
+    if (g.count == 10 || (g.turn + g.count - 1) % 10 != 0) {
+        int from = g.turn;
+        g.turn--;
+        sound_se(SE_CURSOR, 1.0f);
+        turn_to(from + 9, 1);
+    } else if (wrap && g.count > 1) {
+        int from = g.turn;
+        g.turn = from + g.count - 11;
+        sound_se(SE_CURSOR, 1.0f);
+        turn_to(from + g.count - 1, 1);
+    }
+}
+
+static void step_right(bool wrap)
+{
+    if (g.count == 10 || g.turn != 0) {
+        int from = g.turn;
+        g.turn++;
+        sound_se(SE_CURSOR, 1.0f);
+        turn_to(from + 11, -1);
+    } else if (wrap && g.count > 1) {
+        int from = g.turn;
+        g.turn = from - g.count + 11;
+        sound_se(SE_CURSOR, 1.0f);
+        turn_to(from - g.count + 21, -1);
+    }
+}
+
+static int front_folder(void)
+{
+    return (10 - g.turn) % 10;
+}
+
+/* The port's mouse (docs/mod-features/mouse-menus.md): a click on the front folder is
+ * circle; a click on another turns the wheel a step at a time (each turn's 0.1 s)
+ * until it is at the front. Left brings the next folder (index + 1) forward. */
+static void mouse_input(void)
+{
+    int hit;
+    if (mouse_take(&g.list, &hit) && hit < g.count) {
+        if (hit == front_folder())
+            mouse_confirm();
+        else
+            g.mouse_goal = hit;
+    }
+    if (g.mouse_goal < 0)
+        return;
+    int front = front_folder();
+    if (g.mouse_goal == front || g.mouse_goal >= g.count) {
+        g.mouse_goal = -1;
+        return;
+    }
+    if (g.list[0].angle.t < g.list[0].angle.time) /* still turning */
+        return;
+    if (g.mouse_goal > front)
+        step_left(false);
+    else
+        step_right(false);
+}
+
 static int update_choose(void)
 {
     if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -216,36 +283,19 @@ static int update_choose(void)
     }
     if (pad_pressed(PSP_CTRL_CIRCLE) && g.count > 0) {
         sound_se(SE_DECIDE, 1.0f);
-        const Folder *f = &g.list[(10 - g.turn) % 10];
+        const Folder *f = &g.list[front_folder()];
         g.chosen = f->number; /* the wheel stays drawn under the messages */
+        g.mouse_goal = -1;
         return f->is_new ? REPLAY_FOLDERS_CREATE : REPLAY_FOLDERS_PICKED;
     }
-    /* left: the next folder comes to the front; held, it stops at the last one, a
-     * fresh press goes round to the first. Right the other way. */
     if (pad_repeat(PSP_CTRL_LEFT)) {
-        if (g.count == 10 || (g.turn + g.count - 1) % 10 != 0) {
-            int from = g.turn;
-            g.turn--;
-            sound_se(SE_CURSOR, 1.0f);
-            turn_to(from + 9, 1);
-        } else if (pad_pressed(PSP_CTRL_LEFT) && g.count > 1) {
-            int from = g.turn;
-            g.turn = from + g.count - 11;
-            sound_se(SE_CURSOR, 1.0f);
-            turn_to(from + g.count - 1, 1);
-        }
+        g.mouse_goal = -1;
+        step_left(pad_pressed(PSP_CTRL_LEFT));
     } else if (pad_repeat(PSP_CTRL_RIGHT)) {
-        if (g.count == 10 || g.turn != 0) {
-            int from = g.turn;
-            g.turn++;
-            sound_se(SE_CURSOR, 1.0f);
-            turn_to(from + 11, -1);
-        } else if (pad_pressed(PSP_CTRL_RIGHT) && g.count > 1) {
-            int from = g.turn;
-            g.turn = from - g.count + 11;
-            sound_se(SE_CURSOR, 1.0f);
-            turn_to(from - g.count + 21, -1);
-        }
+        g.mouse_goal = -1;
+        step_right(pad_pressed(PSP_CTRL_RIGHT));
+    } else {
+        mouse_input();
     }
     return REPLAY_FOLDERS_RUNNING;
 }
@@ -417,6 +467,9 @@ void replay_folders_draw(bool help)
             picture_bind(folder);
             sceGuColor(alpha << 24 | 0xFFFFFFu);
             draw_folder(&placed[i]);
+            float fw = placed[i].scale * 122.0f, fh = placed[i].scale * 59.0f; /* port: mouse */
+            mouse_target(&g.list, placed[i].index, (int)(placed[i].x - fw * 0.5f), (int)(placed[i].y - fh * 0.5f),
+                         (int)fw, (int)fh);
             picture_bind(font);
             draw_labels(&g.list[placed[i].index], &placed[i], alpha);
         }
