@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: the mouse in menus
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-jblqoc` (not committed yet)
+- **What changed:** the mouse works in menus. Pointing at an item moves the cursor
+  there; a left click picks it (as circle); a right click is cross everywhere; the wheel
+  presses up / down. Covered: every `UiMenu` column (the game's CTopMenuWnd, incl. the
+  top menus), the title menus, popup lists, Yes / No / OK questions, the text keyboard's
+  letters, and the battle menu (rows and their choices). On a screen with nothing to
+  click, a left click is circle. The system pointer hides after 3 s still or when a key
+  or pad button is pressed. The F1 settings menu keeps the mouse to itself while open.
+  New `--mouse`, `--click`, `--wheel` options for scripted runs.
+- **Why:** the owner asked for the mouse in menu navigation (PR 2 of the plan in
+  `docs/DESIGN.md`).
+- **Real or guess or not tested:**
+  - Real (cloud runs, owner's disc, test save): OKE Configuration hover moved the cursor
+    to Name OKE, a click opened the keyboard, a click on "O" moved its cursor, right click
+    cancelled it, two wheel notches moved down two items; Test Program's Enemy / Friend
+    popup: hover and click opened Friend; Select OKE Card's "Delete this design?": hover
+    on Yes, click No kept the card; "Start battle?" Yes by click started the battle; the
+    battle menu: hover moved to Time Display, a click on Elapsed Time chose it, a click on
+    Restart asked, right click answered No. Shots:
+    `/mnt/project-files/keyboard-mouse/pr2-mouse-menus.png`.
+  - Real: ctest `mouse_input` (window to PSP pixels in a 2x window, hover, click then
+    circle on the next frame only, click outside, no-target click, right click, wheel,
+    settings menu open).
+  - Not tested: a real mouse on Windows, the pointer hiding, fullscreen / stretched
+    aspect mapping (the code scales by the aspect's width; untested), a touchpad.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; see
+  `docs/mod-features/mouse-menus.md`.
+- **Docs updated:** `docs/mod-features/mouse-menus.md` (new), the mod-features README,
+  `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** card grids, parts lists, Select Map / Team / Opponent, save and replay
+  lists, the chip grid and the emblem editor take only the wheel and right click so far.
+
 ## 2026-12-06: typing names on the PC keyboard
 
 - **Date:** 2026-12-06

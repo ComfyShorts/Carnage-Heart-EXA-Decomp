@@ -248,6 +248,67 @@ static bool typing_key(const SDL_Event *ev)
     return true;
 }
 
+/* ---- the mouse (docs/mod-features/mouse-menus.md) ----
+ * The pointer goes to the game in PSP pixels: SDL turns the window's position into the
+ * renderer's logical screen (g_logical_w x 272, letterboxed, maybe stretched by the
+ * aspect setting), and x is scaled back to 480. The system pointer shows while the
+ * mouse is used and hides after MOUSE_HIDE_MS without moving, or at once when a key or
+ * the gamepad is pressed, so pad play looks as before. The settings menu gets the mouse
+ * (and the pointer) while it is open. */
+#define MOUSE_HIDE_MS 3000
+static uint64_t g_mouse_moved_at;
+static bool g_pointer_shown = true;
+
+static void pointer_show(bool show)
+{
+    if (show == g_pointer_shown)
+        return;
+    g_pointer_shown = show;
+    if (show)
+        SDL_ShowCursor();
+    else
+        SDL_HideCursor();
+}
+
+static void mouse_event(SDL_Event *ev)
+{
+    if (!g_renderer)
+        return;
+    switch (ev->type) {
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        SDL_ConvertEventToRenderCoordinates(g_renderer, ev);
+        float fx = ev->type == SDL_EVENT_MOUSE_MOTION ? ev->motion.x : ev->button.x;
+        float fy = ev->type == SDL_EVENT_MOUSE_MOTION ? ev->motion.y : ev->button.y;
+        float px = fx * (float)PSP_SCREEN_W / (float)g_logical_w;
+        int x = (int)SDL_floorf(px), y = (int)SDL_floorf(fy);
+        bool inside = x >= 0 && y >= 0 && x < PSP_SCREEN_W && y < PSP_SCREEN_H;
+        psp_mouse_move(SDL_clamp(x, 0, PSP_SCREEN_W - 1), SDL_clamp(y, 0, PSP_SCREEN_H - 1), inside);
+        if (ev->type != SDL_EVENT_MOUSE_MOTION)
+            psp_mouse_button(ev->button.button, ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+        g_mouse_moved_at = SDL_GetTicks();
+        pointer_show(true);
+        break;
+    }
+    case SDL_EVENT_MOUSE_WHEEL: {
+        /* whole notches; a touchpad's small steps add up */
+        static float rest;
+        float dy = ev->wheel.y * (ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f);
+        rest += dy;
+        int n = (int)rest;
+        rest -= (float)n;
+        if (n)
+            psp_mouse_wheel(n);
+        g_mouse_moved_at = SDL_GetTicks();
+        pointer_show(true);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
 bool psp_platform_pump(void)
 {
     SDL_Event ev;
@@ -256,6 +317,11 @@ bool psp_platform_pump(void)
     bool was_open = overlay_is_open();
     bool typing = typing_update();
     psp_ctrl_script_type_poll();
+    psp_mouse_script_poll();
+    if (overlay_is_open())
+        pointer_show(true); /* the settings menu uses the pointer */
+    else if (g_pointer_shown && SDL_GetTicks() - g_mouse_moved_at > MOUSE_HIDE_MS)
+        pointer_show(false);
     while (SDL_PollEvent(&ev)) {
         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST || ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED) {
             g_focused = ev.type == SDL_EVENT_WINDOW_FOCUS_GAINED;
@@ -273,6 +339,9 @@ bool psp_platform_pump(void)
             return false;
         if ((ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) && !ev.key.repeat)
             psp_ctrl_key_event((int)ev.key.scancode, ev.type == SDL_EVENT_KEY_DOWN);
+        if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
+            pointer_show(false);
+        mouse_event(&ev);
         if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST)
             psp_ctrl_release_all(); /* no key stays held while another window has them */
         if (ev.type == SDL_EVENT_GAMEPAD_ADDED)

@@ -111,6 +111,10 @@ add_executable(chexa-overlay-input-test tests/overlay_input_test.c)
 chexa_target_setup(chexa-overlay-input-test)
 target_link_libraries(chexa-overlay-input-test PRIVATE chexa_core)
 
+add_executable(chexa-mouse-input-test tests/mouse_input_test.c)
+chexa_target_setup(chexa-mouse-input-test)
+target_link_libraries(chexa-mouse-input-test PRIVATE chexa_core)
+
 add_executable(chexa-typing-input-test tests/typing_input_test.c)
 chexa_target_setup(chexa-typing-input-test)
 target_link_libraries(chexa-typing-input-test PRIVATE chexa_core)
@@ -319,6 +323,9 @@ set_tests_properties(gpu_ge_draw gpu_ge_draw_2x gpu_ge_draw_3x gpu_ge_draw_4x gp
                      gpu_ge_draw_aa gpu_ge_draw_16x gpu_ge_draw_aniso PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
 set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
+                     ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
+add_test(NAME mouse_input COMMAND chexa-mouse-input-test)
+set_tests_properties(mouse_input PROPERTIES SKIP_RETURN_CODE 77
                      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
 add_test(NAME keyboard_typing COMMAND chexa-typing-input-test)
 set_tests_properties(keyboard_typing PROPERTIES SKIP_RETURN_CODE 77

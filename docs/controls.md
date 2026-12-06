@@ -31,6 +31,10 @@ The port's additions (features the PSP game doesn't have) each have a how-to pag
 | Analog stick up / down / left / right | I / K / J / L | left stick (`lefty-` / `lefty+` / `leftx-` / `leftx+`) |
 | (quit) | Escape | |
 
+**Mouse (the port's):** point at a menu item to move the cursor, left click to pick it,
+right click for cross (back), the wheel for up / down. See
+[mod-features/mouse-menus.md](mod-features/mouse-menus.md).
+
 While the text keyboard (names, notes) is open, the PC keyboard types instead: letters
 type, Backspace deletes, Enter is OK, Escape cancels (it doesn't quit then), Ctrl+V
 pastes; the arrow keys still move its cursor. See

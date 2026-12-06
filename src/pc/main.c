@@ -44,6 +44,9 @@
  *   --press N BUTTON  press a PSP button for 4 frames from displayed frame N
  *   --type N TEXT     type TEXT on the PC keyboard on displayed frame N, for the text
  *                     keyboard (\b, \r, \e: Backspace, Enter, Escape; repeatable)
+ *   --mouse N X Y     move the mouse pointer to PSP pixel X, Y on displayed frame N
+ *   --click N X Y B   click mouse button B (left, middle, right) at X, Y on frame N
+ *   --wheel N D       turn the mouse wheel D notches (up positive) on frame N
  *   --stick N F X Y   hold the analog stick at X, Y (0-255, 128 centred) for F frames
  *                     from displayed frame N
  *                     (circle, cross, square, triangle, up, down, left, right,
@@ -433,6 +436,23 @@ int main(int argc, char **argv)
             }
             psp_ctrl_script_press((uint32_t)strtoul(argv[i + 1], NULL, 0), b);
             i += 2;
+        } else if (!strcmp(argv[i], "--mouse") && i + 3 < argc) {
+            psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_MOVE, atoi(argv[i + 2]),
+                             atoi(argv[i + 3]), 0);
+            i += 3;
+        } else if (!strcmp(argv[i], "--click") && i + 4 < argc) {
+            const char *b = argv[i + 4];
+            int button = !strcmp(b, "left") ? 1 : !strcmp(b, "middle") ? 2 : !strcmp(b, "right") ? 3 : 0;
+            if (!button) {
+                fprintf(stderr, "--click: unknown mouse button %s (left, middle, right)\n", b);
+                return 2;
+            }
+            psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_CLICK, atoi(argv[i + 2]),
+                             atoi(argv[i + 3]), button);
+            i += 4;
+        } else if (!strcmp(argv[i], "--wheel") && i + 2 < argc) {
+            psp_mouse_script((uint32_t)strtoul(argv[i + 1], NULL, 0), MOUSE_SCRIPT_WHEEL, 0, 0, atoi(argv[i + 2]));
+            i += 2;
         } else if (!strcmp(argv[i], "--type") && i + 2 < argc) {
             psp_ctrl_script_type((uint32_t)strtoul(argv[i + 1], NULL, 0), argv[i + 2]);
             i += 2;
@@ -507,7 +527,7 @@ int main(int argc, char **argv)
         else {
             fprintf(stderr,
                     "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
-                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--stick N F X Y] "
+                    "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
             return 2;

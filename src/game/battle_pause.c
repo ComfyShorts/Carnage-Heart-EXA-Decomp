@@ -9,6 +9,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "mouse.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -287,6 +288,23 @@ static int menu_update(void)
     }
     if (m.rows <= 0)
         return BPAUSE_NONE;
+    /* The port's mouse (mouse.h): a row's title moves the cursor (a click picks it, as
+     * circle); a click on one of a row's choices picks that choice. Targets are
+     * row * 16 + 0 for the title, + 1 + n for choice n. */
+    int hit;
+    bool clicked = mouse_click(&m, &hit);
+    if (clicked || mouse_hover(&m, &hit)) {
+        int row = hit / 16, opt = hit % 16 - 1;
+        if (row < m.rows && row != m.cursor) {
+            m.cursor = row;
+            m.cursor_t = 0.0f;
+            sound_se(SE_CURSOR, 1.0f);
+        }
+        Row *hr = row < m.rows ? &m.row[row] : NULL;
+        if (clicked && hr && opt >= 0 && opt < hr->options && opt < 5 && opt != hr->choice && !hr->disabled &&
+            !hr->option_disabled[opt])
+            change_option(hr, opt - hr->choice);
+    }
     int d = step_input(PSP_CTRL_UP, PSP_CTRL_DOWN, m.cursor, m.rows);
     if (d) { /* FUN_0883522c */
         m.cursor = (m.cursor + d + m.rows) % m.rows;
@@ -416,9 +434,11 @@ static void draw_menu(void)
         if (title)
             picture_draw_ex(title, MENU_X, y, 0, TITLE_W, ROW_H, 0, 0, TITLE_W, ROW_H, BLEND_ALPHA, white(a), 0, 0,
                             0, 0);
-        for (int o = 0; o < r->options; o++) {
+        mouse_target(&m, i * 16, MENU_X, y, TITLE_W, ROW_H);
+        for (int o = 0; o < r->options && o < 15; o++) {
             int x, w;
             option_rect(r, o, y, &x, &w);
+            mouse_target(&m, i * 16 + 1 + o, x, y, w, ROW_H);
             cell(option, x, y, w, r->option_disabled[o] ? 0xFF404040u : white(a));
         }
     }

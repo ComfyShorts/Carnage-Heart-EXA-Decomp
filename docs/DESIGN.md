@@ -1259,6 +1259,20 @@ the pad and keyboard keep working exactly as before. One PR per step:
    column and the palette; the wheel steps the palette entry (L / R).
 
 Order proposed to the owner: 1, 2 (shared widgets), 3, 4, then the rest of 2.
+
+**Step 1 merged (PR 75). Step 2, how it was built (2026-12-06):** the draw code
+registers what can be clicked each frame (`mouse_target(owner, index, rect)`, and
+`mouse_block(rect)` for windows that cover what is under them); the input code of the
+next frame asks `mouse_hover` / `mouse_click` with the same owner, so the hit areas are
+exactly what was on screen, slides and all. The topmost registered rectangle wins.
+`mouse_frame` runs inside `pad_update` and adds the mouse's presses to the pad's for one
+frame: cross for a right click, up / down for each wheel notch (one a frame), and circle
+on the frame *after* a widget took a click (by then the widget has moved its cursor, so
+whatever order the screen checks circle and moves the cursor in, circle confirms the
+clicked item). With nothing registered (a screen not yet mouse-aware with nothing to
+point at), a left click is circle at once. Done in this step: `UiMenu` (and the root
+menus), `UiPopup`, `UiAsk`, the title menus, the text keyboard, the battle menu's rows
+and choices.
 Open questions: none yet. Things to watch: a click must never land on the screen that
 opens after it (the circle press lasts one frame), and clicks outside every item do
 nothing.
