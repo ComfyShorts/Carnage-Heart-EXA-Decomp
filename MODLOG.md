@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-06: the bodies' camera pitch (Cam. Height High Altitude, RC view tilt)
 
 - **Date:** 2026-12-06
-- **Branch and commit:** `claude/project-thread-o7b044` (commit pending, not merged)
+- **Branch and commit:** `claude/project-thread-o7b044`, `0b94fe4` (not merged)
 - **What changed:** the camera pitch of each body (table `0x08c79118` +4) is now read the
   way the game fills it: by running the game's own start-up stores from the EBOOT
   (`battle_body_cam_pitch` in `src/game/battle.c`). The EBOOT's data has zeros there.
