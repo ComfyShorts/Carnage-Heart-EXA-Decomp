@@ -32,6 +32,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "key_prompt.h"
 #include "lesson.h"
 #include "mouse.h"
 #include "music.h"
@@ -3647,9 +3648,14 @@ static void draw_key_guide(void)
     /* The port's zoom (not in the game, docs/mod-features/chip-grid-zoom.md), drawn as
      * the guide's text: "SELECT Zoom 100%" at the right end of the strip, or a line
      * higher when the game's guide reaches it. cm_btn_p has no SELECT button picture,
-     * so SELECT is written out. */
+     * so SELECT is written out; with the port's keyboard prompts (key_prompt.h) it is
+     * SELECT's key cap. */
     char z[48];
-    snprintf(z, sizeof z, "SELECT Zoom %s", soft_zoom_label(g_zoom));
+    char sel[48];
+    if (key_prompt_pc() && key_prompt_label(KEY_SELECT2, sel, sizeof sel))
+        snprintf(z, sizeof z, "#mZoom %s", soft_zoom_label(g_zoom));
+    else
+        snprintf(z, sizeof z, "SELECT Zoom %s", soft_zoom_label(g_zoom));
     int zw = key_guide_width(z, &st), zx = 0x1DE - zw, zy = 0xCE;
     if (right + 8 > zx)
         zy -= 0x15; /* a key guide line is as tall as a button (21) */

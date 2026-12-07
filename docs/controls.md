@@ -108,7 +108,11 @@ buttons it wants in a fixed set of words:
 When the help shown names any of these, the window title lists their keys (and the
 gamepad's, if one is connected), for example `D-pad Up/Down/Left/Right | pad D-pad or
 stick` on Select Area. The log says the same (`[input] this screen's help names: ...`).
-The game's own screen is left as it is.
+
+By default the screen itself also shows the keys: the guide lines get key caps and the
+help text's button words become key names, from the same bindings (see
+[mod-features/keyboard-mouse-prompts.md](mod-features/keyboard-mouse-prompts.md); F1 >
+Port features > Button prompts > PSP buttons keeps the game's own look).
 
 ## Driving a manual OKE
 

@@ -42,6 +42,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "key_prompt.h"
 #include "oke_card.h"
 #include "mouse.h"
 #include "osk.h"
@@ -1135,6 +1136,9 @@ static void draw_icon(Picture *sheet, int icon, int x, int y, float alpha)
         return;
     uint32_t r = gamedata_word(T_ICON + 4u * (uint32_t)icon, 0);
     int u = r & 0xFF, v = r >> 8 & 0xFF, w = r >> 16 & 0xFF, h = r >> 24 & 0xFF;
+    /* the port's keyboard prompts (key_prompt.h): the button's key in its place */
+    if (icon < KEY_TYPES - 1 && key_prompt_pc() && key_prompt_draw_fit(icon, x, y, w ? w : 21, h ? h : 21, alpha))
+        return;
     if (w && h)
         picture_draw_rect(sheet, x, y, 0, u, v, w, h, BLEND_ALPHA, (uint32_t)(alpha * 255) << 24 | 0xFFFFFF, 0, 0);
 }
@@ -1240,6 +1244,18 @@ static void draw_keyboard(void)
         if (sel && pic_sel >= 0 && pic_sel < 6 && g.key_pic[pic_sel])
             picture_draw(g.key_pic[pic_sel], x, y, 0, BLEND_ALPHA, (uint32_t)(p * 255) << 24 | 0xFFFFFF, 0, 0);
         Picture *label = g.key_pic[sel ? 7 : 6];
+        /* the port's keyboard prompts (key_prompt.h): a button's key written on its key */
+        int icon = char_icon(key_char(type));
+        char name[48];
+        if (key_prompt_pc() && icon >= 0 && icon < KEY_TYPES - 1 && w > 0 && h > 0 &&
+            key_prompt_label(icon, name, sizeof name)) {
+            TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0);
+            int nw = ui_text_width(name, &st);
+            if (nw <= w - 2) { /* else the game's picture stays */
+                ui_text(name, &st, x + (w - nw) / 2, y + (h - 12) / 2, 1.0f);
+                continue;
+            }
+        }
         if (label && w > 0 && h > 0)
             picture_draw_rect(label, x, y, 0, u, v, w, h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     }

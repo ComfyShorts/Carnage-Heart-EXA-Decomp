@@ -468,6 +468,20 @@ void savedata_set_current_card(int card)
         put_word((uint8_t *)&g_save.db + CURRENT_CARD, (uint32_t)card);
 }
 
+#define MISSION_TEAM 0x40C04 /* the mission's team (FUN_0889ce20 / FUN_0889ce10) */
+
+int savedata_mission_team(void)
+{
+    int v = (int)get_word((const uint8_t *)&g_save.db + MISSION_TEAM);
+    return v >= 0 && v < SAVE_TEAMS ? v : -1;
+}
+
+void savedata_set_mission_team(int team)
+{
+    if (team >= 0 && team < SAVE_TEAMS)
+        put_word((uint8_t *)&g_save.db + MISSION_TEAM, (uint32_t)team);
+}
+
 void savedata_card_clear(int card)
 {
     if (card >= 0 && card < SAVE_CARDS)
