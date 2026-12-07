@@ -565,6 +565,7 @@ void oke_motion_start(OkeMotion *m, int script)
     m->wait = 0.0f;
     m->loop_count = -1; /* *(oke + 0x20) = -1 in the chip handlers */
     memset(m->trigger, 0, sizeof m->trigger);
+    m->trigger_pod = 0;
     m->loop_key = 0;
 }
 
@@ -589,11 +590,14 @@ bool oke_motion_busy(const OkeMotion *m)
  *   FUN_08858c8c: the frames x load / 100, rounded (1 frame stays 1).
  *   FUN_08858d44: a push or turn v + (v x 100 / load - v) x 0.4.
  *   FUN_08858ddc: the 0x206 brake, the same with x 0.1.
- * Modifiers 1-3 add the int at +0x10 + 4 x mod instead; no script seen uses them,
- * so they are left out. Modifier 4 and up: the number as it is. */
+ * Modifiers 1-3 add the int at +0x10 + 4 x mod instead (OkeMotion.mod_add): the
+ * weapon scripts' aiming poses have modifier 1, which the fire setting sets. Modifier
+ * 4 and up: the number as it is. */
 static float seconds(const OkeMotion *m, const OkeScriptCmd *c)
 {
     int f = c->frames;
+    if (c->mod >= 1 && c->mod <= 3)
+        f += m->mod_add[c->mod];
     if (c->mod == 0 && f != 1) {
         float v = (float)m->load * (float)f / 100.0f;
         f = (int)(v >= 0.0f ? v + 0.5f : v - 0.5f);
@@ -603,6 +607,8 @@ static float seconds(const OkeMotion *m, const OkeScriptCmd *c)
 
 static float by_load(const OkeMotion *m, float v, int mod, float k)
 {
+    if (mod >= 1 && mod <= 3)
+        return v + (float)m->mod_add[mod];
     if (mod != 0 || m->load == 0)
         return v;
     return v + (v * (100.0f / (float)m->load) - v) * k;
@@ -638,6 +644,7 @@ static bool queued_turn(OkeMotion *m, float t)
     if (t != 0.0f)
         m->spin[ch] = (ch ? 1.0f : -1.0f) * m->walk_turn[second] * SPIN_SCALE / DEG;
     m->spin_t[ch] = t;
+    m->energy_used += fabsf(m->walk_turn[second]) * 0.6f * t;
     return false;
 }
 
@@ -673,16 +680,19 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 m->push[ch][1] = axis[1] * a;
             }
             m->push_t[ch] = t;
+            m->energy_used += fabsf(a) / PUSH_SCALE * 0.6f * t;
             m->pc++;
             break;
         }
         case 0x204: case 0x205: {
             int ch = c->cmd - 0x204;
+            float v = by_load(m, c->value * SPIN_SCALE, c->mod, 0.4f);
             if (t != 0.0f)
                 /* FUN_088484f8 / FUN_088485cc: 0x204 spins about +y (counter-clockwise
                  * from above, a left turn), 0x205 about -y */
-                m->spin[ch] = (ch ? 1.0f : -1.0f) * by_load(m, c->value * SPIN_SCALE, c->mod, 0.4f) / DEG;
+                m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
             m->spin_t[ch] = t;
+            m->energy_used += fabsf(v) / SPIN_SCALE * 0.6f * t;
             m->pc++;
             break;
         }
@@ -690,6 +700,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
             if (t != 0.0f)
                 m->lift = by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f);
             m->push_t[4] = t;
+            m->energy_used += fabsf(by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f)) / PUSH_SCALE * 0.6f * t;
             m->pc++;
             break;
         case 0x206:
@@ -708,6 +719,12 @@ static void run_script(OkeMotion *m, float dt, float heading)
             m->pc++;
             break;
         case 0x209: /* FUN_08858fd8 */
+            if (c->mod != 4 && m->weapon_busy) {
+                m->pc -= c->value;
+                if (m->pc < 0)
+                    m->pc = 0;
+                break;
+            }
             if (c->mod == 4) {
                 if (m->loop_key != c->frames) {
                     m->loop_key = c->frames;
@@ -731,9 +748,13 @@ static void run_script(OkeMotion *m, float dt, float heading)
             }
             m->pc++;
             break;
-        case 0x20b:
-            if (c->value >= 1 && c->value <= 5)
+        case 0x20b: /* FUN_08848a68 for slot value - 1; frames > 0 set the rounds */
+            if (c->value >= 1 && c->value <= 5) {
                 m->trigger[c->value - 1]++;
+                m->trigger_rounds[c->value - 1] = c->frames;
+            } else if (c->value == 0) {
+                m->trigger_pod++;
+            }
             m->pc++;
             break;
         case 0x20f: /* plant foot value-1 for the frames (FUN_088591d0 -> +0xb5a8) */

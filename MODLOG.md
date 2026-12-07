@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Launcher volleys, the gun-raised check and battle energy
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-kemcsv` (not committed yet)
+- **What changed:**
+  - Launchers (Napalm Rain, Cluster Hammer, Lightning Stunner) fire volleys: each
+    trigger loads up to 4 rounds into the launcher slot and fires them in the same
+    frame; the launcher script loops until the rounds asked for are gone.
+  - Guns shoot only once the gun is fully raised (fire setting 1, launchers and the
+    burst scripts 0x27-0x29 are exempt); Firing Direction waits 0.2 s more.
+  - The fire setting's frames are added to the weapon scripts' modifier-1 poses
+    (+2 / 0 / +8 frames for settings 0 / 1 / 2).
+  - Energy is spent: by the scripts playing (per-script table), by every push and turn,
+    by railgun rounds and by running options; Extra Energy Tank and Regeneration Armor
+    give it back. At 0 an OKE drops to its idle script every frame and can't move or
+    shoot; when every OKE standing is at 0 the battle ends and is judged. The ENER bar,
+    Judge Status energy and counter 0x18 show the real value; the load weight uses the
+    energy left.
+  - New tests `battle_launcher`, `battle_energy`; `battle_teams` accepts the
+    out-of-energy end.
+- **Why:** the owner asked for the two gaps left after PR 84.
+- **Real or guess or not tested:**
+  - volley slot, `0x20b` count, `0x209` loop, fire check, energy costs, recharge, zero
+    energy and the battle end: real (export: `FUN_08848a68`, `FUN_0883a448`,
+    `FUN_0884114c`, `FUN_088414b8`, `FUN_088410ac`, `FUN_08851d30`, `FUN_0884fa9c`,
+    `FUN_0881ed9c`), numbers read from the EBOOT.
+  - Firing Direction's settle time is a stand-in (always 0.2 s: the port has no turret
+    angle). The chip program keeps running at 0 energy: not checked in the game.
+  - Launcher shells still fly flat (no gravity / lob).
+  - Cloud: in the team battles energy fell about 3-35 a second; one
+    (team 69 vs 94) now ends at 116 s with every OKE out of energy.
+  - Windows and PPSSPP side by side: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then any battle:
+  the ENER bar (under HEAT) should shrink while OKEs move and fire.
+  In WSL:
+  `ctest --test-dir build/pc-m32 -R "battle_launcher|battle_energy|battle_teams"`.
+- **Docs updated:** `docs/battle.md` (Launcher volleys and the fire check, Energy, the
+  counter and status rows), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** heat from running options, the end fade, the burst scripts
+  0x27-0x29, launcher shell gravity.
+
 ## 2026-12-07: Time between a weapon's shots
 
 - **Date:** 2026-12-07

@@ -1157,7 +1157,10 @@ static int fight_teams(int mine, int theirs, int verbose, int *decided)
         steps++;
     }
     int a0 = battle_team_alive(&b, 0), a1 = battle_team_alive(&b, 1);
-    if (b.result < 0 || (b.time < battle_time_limit(&b) - 0.5f && a0 > 0 && a1 > 0)) {
+    bool powered = false; /* every OKE standing out of energy also ends it (FUN_0881ed9c) */
+    for (int i = 0; i < b.count; i++)
+        powered |= b.oke[i].hp > 0 && b.oke[i].energy > 0.0f;
+    if (b.result < 0 || (b.time < battle_time_limit(&b) - 0.5f && a0 > 0 && a1 > 0 && powered)) {
         printf("FAIL team %d vs %d: no proper end (result %d after %.1f s, %d/%d left)\n", mine + 1, theirs + 1,
                b.result, b.time, a0, a1);
         return -1;
@@ -1498,6 +1501,191 @@ static int fire_rate_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* ---- Launcher volleys and the fire check (--launcher) ----
+ * A launcher (ability 9: weapons 21-23) on body 1, whose weapon script 0x2A loads the
+ * extra slot (0x20b 1), fires it (0x20b 0) and loops while rounds are asked for: 8
+ * rounds must leave as two volleys of 4 bullets, each volley in one frame
+ * (FUN_08848a68 / FUN_0883a448). A plain gun (weapon 1) with fire setting 0 must not
+ * shoot before the gun is fully raised (FUN_0884114c); with setting 1 it may. */
+static void fire_setup(Battle *b, int weapon, int ammo)
+{
+    memset(b, 0, sizeof *b);
+    load("preset/lecture/oke_l00_1.bin", &b->oke[0].rec);
+    load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec);
+    int32_t body = 1, w = weapon, a = ammo;
+    memcpy(b->oke[0].rec.hardware + 0x240, &body, sizeof body);
+    memcpy(b->oke[0].rec.hardware + 0x258, &w, sizeof w);
+    memcpy(b->oke[0].rec.hardware + 0x26c, &a, sizeof a);
+    b->oke[1].side = 1;
+    b->time_limit = 180.0f;
+    battle_sim_start(b, 1);
+    for (int i = 0; i < 2; i++)
+        b->oke[i].vm.speed = 0; /* no chips: the test drives the fire control */
+}
+
+static int live_shots(const Battle *b, int side)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        n += b->shots[i].live && b->shots[i].owner == side;
+    return n;
+}
+
+static int launcher_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 21, 8);
+    Oke *o = &b.oke[0];
+    if (!o->motion.s || o->motion.s->count[0x2a] == 0) {
+        printf("FAIL: body 1 has no weapon script 0x2A\n");
+        return -1;
+    }
+    o->firing = 0;
+    o->burst_left = 8;
+    o->armed = false;
+    o->aiming = true;
+    o->aim_mode = 2;
+    oke_motion_start(&o->motion, 0x2a);
+    int volleys[8] = {0}, nv = 0, last = 0;
+    for (int f = 0; f < 60 * 6 && nv < 8; f++) {
+        battle_sim_step(&b, DT);
+        int n = live_shots(&b, 0);
+        if (n > last)
+            volleys[nv++] = n - last;
+        last = n;
+    }
+    bool ok = nv == 2 && volleys[0] == 4 && volleys[1] == 4 && o->ammo[0] == 0 && o->firing < 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain x8 on body 1: %d volleys (%d, %d), ammo left %d\n", ok ? "  " : "FAIL", nv, volleys[0],
+               volleys[1], o->ammo[0]);
+
+    for (int setting = 0; setting < 2; setting++) {
+        fire_setup(&b, 1, 50);
+        o = &b.oke[0];
+        o->firing = 0;
+        o->burst_left = 3;
+        o->armed = true;
+        o->aiming = true;
+        o->aim_mode = 2;
+        o->fire_setting = setting;
+        float first = -1.0f, raise_at = -1.0f;
+        for (int f = 0; f < 60 * 4 && o->firing >= 0; f++) {
+            int before = o->ammo[0];
+            battle_sim_step(&b, DT);
+            if (raise_at < 0.0f && o->gun_raise >= 1.0f)
+                raise_at = b.time;
+            if (first < 0.0f && o->ammo[0] < before)
+                first = b.time;
+        }
+        bool early = first >= 0.0f && (raise_at < 0.0f || first < raise_at);
+        ok = first >= 0.0f && (setting == 1 ? early : !early);
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s Tungsten Shell, fire setting %d: first round at %.3f s, gun up at %.3f s\n", ok ? "  " : "FAIL",
+                   setting, first, raise_at);
+    }
+    return bad ? -1 : 1;
+}
+
+/* ---- Energy (--energy) ----
+ * CBattleOke +8: spent every 30 Hz frame by the scripts playing (0x08bd1870), by each
+ * push / turn command and by running options (FUN_088414b8); given back by Regeneration
+ * Armor (8 a second) and the Extra Energy Tank. At 0 the OKE drops to its idle script
+ * and stays put; when every OKE standing is at 0 the battle ends. */
+static int energy_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 0, 0);
+    Oke *o = &b.oke[0];
+    float e0 = o->energy;
+    for (int f = 0; f < 60 * 10; f++)
+        battle_sim_step(&b, DT);
+    float idle = (e0 - o->energy) / 10.0f; /* 0.01 a frame x 30 x the factors */
+    bool ok = e0 > 0.0f && e0 == o->energy_max && idle > 0.1f && idle < 1.5f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s idle: %.0f at the start, %.2f a second\n", ok ? "  " : "FAIL", e0, idle);
+
+    float e1 = o->energy;
+    oke_motion_start(&o->motion, 1); /* walk forward */
+    for (int f = 0; f < 60 * 3; f++) {
+        battle_sim_step(&b, DT);
+        if (o->motion.script != 1)
+            oke_motion_start(&o->motion, 1);
+    }
+    float walk = (e1 - o->energy) / 3.0f;
+    ok = walk > idle * 3.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s walking: %.2f a second (idle %.2f)\n", ok ? "  " : "FAIL", walk, idle);
+
+    o->energy = 0.5f;
+    for (int f = 0; f < 60; f++) {
+        if (o->motion.script != 1)
+            oke_motion_start(&o->motion, 1);
+        battle_sim_step(&b, DT);
+    }
+    float x = o->x, y = o->y;
+    for (int f = 0; f < 60 * 2; f++) {
+        oke_motion_start(&o->motion, 1);
+        battle_sim_step(&b, DT);
+    }
+    float moved = hypotf(o->x - x, o->y - y);
+    ok = o->energy == 0.0f && o->motion.script == 0 && moved < 1.0f && b.result < 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s out of energy: energy %.2f, script 0x%02x, moved %.2f in 2 s while asked to walk\n",
+               ok ? "  " : "FAIL", o->energy, o->motion.script, moved);
+
+    b.oke[1].energy = 0.0f;
+    battle_sim_step(&b, DT);
+    ok = b.result >= 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s both out of energy: result %d at %.1f s\n", ok ? "  " : "FAIL", b.result, b.time);
+
+    fire_setup(&b, 0, 0);
+    o = &b.oke[0];
+    o->armour_type = 7; /* Regeneration Armor */
+    o->energy = o->energy_max - 200.0f;
+    float r0 = o->energy;
+    for (int f = 0; f < 60 * 5; f++)
+        battle_sim_step(&b, DT);
+    float gain = o->energy - r0;
+    ok = gain > 8.0f * 4.0f - idle * 5.0f - 1.0f && gain < 8.0f * 5.0f + 1.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Regeneration Armor: %+.1f in 5 s\n", ok ? "  " : "FAIL", gain);
+
+    /* arena fights: never below 0 or above the start */
+    int odd = 0;
+    for (int i = 1; i <= 10; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i + 10);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        for (int f = 0; b.result < 0 && f < 60 * 120; f++) {
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < 2; k++)
+                odd += b.oke[k].energy < 0.0f || b.oke[k].energy > b.oke[k].energy_max + 0.01f;
+        }
+        if (verbose)
+            printf("   %s vs %s: %.0f s, energy left %.0f / %.0f and %.0f / %.0f\n", a, t, b.time, b.oke[0].energy,
+                   b.oke[0].energy_max, b.oke[1].energy, b.oke[1].energy_max);
+    }
+    ok = odd == 0;
+    bad += !ok;
+    if (!ok)
+        printf("FAIL energy out of range in %d frames\n", odd);
+    return bad ? -1 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1532,6 +1720,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--tank-speed")) all = 19;
         else if (!strcmp(argv[i], "--fire-rate")) all = 20;
+        else if (!strcmp(argv[i], "--launcher")) all = 21;
+        else if (!strcmp(argv[i], "--energy")) all = 22;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1586,6 +1776,8 @@ int main(int argc, char **argv)
                 : all == 17 ? effects_test(verbose)
                 : all == 19 ? tank_speed_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
+                : all == 21 ? launcher_test(verbose)
+                : all == 22 ? energy_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

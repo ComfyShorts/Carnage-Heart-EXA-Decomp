@@ -12,6 +12,18 @@
 #include "psp_shim.h"
 #include "team_trade.h"
 
+/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
+int body_weight(int body);
+int body_weapons(int body);
+int oke_payload(const OkeDataBase *card);
+int oke_energy_amount(const OkeDataBase *card);
+int armor_weight(const OkeDataBase *card, int armor);
+int add_armor_weight(const OkeDataBase *card, int add_armor);
+int weapon_weight(int weapon, int ammo);
+int option_weight(int option);
+int cpu_weight(int cpu);
+int32_t hw_get(const OkeDataBase *card, int off);
+
 #define DEG (3.14159265f / 180.0f)
 
 /* ---- numbers from the executable (read at run time, see gamedata.h) ---- */
@@ -749,7 +761,7 @@ static void muzzle_point(const Oke *o, int slot, float out[3])
     if (sc && o->motion.skel_ok && slot >= 0 && slot < OKE_MOUNTS && sc->mount_bone[slot] >= 0) {
         float p[3] = {sc->mount_ofs[slot][0], sc->mount_ofs[slot][1], sc->mount_ofs[slot][2]}, q[3];
         if (word_at(0x003D1290u + (uint32_t)body_of(o) * 0x14 + (uint32_t)slot * 4, 1) == 0) {
-            int n = slot < 5 ? o->ammo[slot] % 4 : 0;
+            int n = slot == o->pod_slot && o->pod_rounds > 0 ? o->pod_rounds % 4 : slot < 5 ? o->ammo[slot] % 4 : 0;
             p[0] += (n & 1) ? -sc->mount_spread[slot][0] * 0.5f : sc->mount_spread[slot][0] * 0.5f;
             p[1] += n < 2 ? sc->mount_spread[slot][1] * 0.5f : -sc->mount_spread[slot][1] * 0.5f;
         }
@@ -849,6 +861,18 @@ static int pick_weapon(const Oke *o, int slot)
     return o->readied; /* FUN_0883fbb0: the weapon Start Reticle readied */
 }
 
+#define FIRE_SETTING_ADD 0x003CDBC4u /* 0x08bd1bc4: +0x14 by fire setting (2, 0, 8) */
+
+/* FUN_0884299c: the fire chip's setting goes to the slot (+0xa32c, the wait's factor)
+ * and its 0x08bd1bc4 entry to the OKE's +0x14, which the weapon scripts' modifier-1
+ * commands add to their frames. Only settings 0-2 have an entry (3 reads past the
+ * table), so others add 0 here. */
+static void set_fire_setting(Oke *o, int k)
+{
+    o->fire_setting = k;
+    o->motion.mod_add[1] = k >= 0 && k < 3 ? word_at(FIRE_SETTING_ADD + 4u * (uint32_t)k, 0) : 0;
+}
+
 static int start_fire(Oke *o, int slot, int count)
 {
     int w = pick_weapon(o, slot);
@@ -865,6 +889,7 @@ static int start_fire(Oke *o, int slot, int count)
     o->firing = w;
     o->burst_left = count > 0 ? count : 1;
     o->armed = true;
+    o->pod_rounds = 0;
     if (o->motion.s && o->motion.s->count[0x2a + w] > 0) {
         oke_motion_start(&o->motion, 0x2a + w);
         o->armed = false;
@@ -956,7 +981,7 @@ static int t_shoot_reticle(PgChipTarget *t, int which, int spread, int count, in
     int res = start_fire(o, which, count);
     if (res == 0) {
         aim_as(o, 1, spread);
-        o->fire_setting = spread;
+        set_fire_setting(o, spread);
     }
     return res;
 }
@@ -970,7 +995,7 @@ static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, in
     int res = start_fire(o, a, b);
     if (res == 0) { /* FUN_0883bfd0 */
         aim_as(o, 2, c);
-        o->fire_setting = c;
+        set_fire_setting(o, c);
     }
     return res;
 }
@@ -982,7 +1007,7 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     int res = start_fire(o, b4, b5);
     if (res == 0) {
         aim_as(o, 3, 0);
-        o->fire_setting = 0;
+        set_fire_setting(o, 0);
     }
     o->aim_angle = (float)b3 * 2.0f; /* stand-in for FUN_089fc4d4 */
     return res;
@@ -1115,60 +1140,161 @@ static void weapon_cool_step(Oke *o, float dt, bool ready[5])
     }
 }
 
+/* Ability 9 (0x08bd5578, FUN_08842950): Napalm Rain, Cluster Hammer and Lightning
+ * Stunner, the launchers that shoot volleys from the extra slot. */
+#define WEAPON_ABILITY 0x003D1578u /* 0x08bd5578 */
+static int main_script(const Oke *o);
+#define WEAPON_TYPE 0x003D1574u    /* 0x08bd5574 (FUN_08855f54) */
+static bool is_launcher(int weapon)
+{
+    return weapon > 0 && weapon < 60 && word_at(WEAPON_ABILITY + (uint32_t)weapon * 20, 0) == 9;
+}
+
+/* FUN_0884114c, asked each frame a slot's wait is over: may it shoot? Always for a
+ * launcher, for fire setting 1 (the only one whose +0x14 value, 0x08bd1bc4, is 0)
+ * and while the body plays scripts 0x27-0x29 (FUN_0884cee8 category 7, the bodies'
+ * burst-fire actions). Otherwise the gun must be fully raised (+0xb10c) and, for
+ * Firing Direction (state 3, mode 3), it must have settled on the direction for 2
+ * frames (+0xaf78 / +0xaf74) or have been up for (8 - 2) / 30 s (+0xaf7c,
+ * 0x08bd1bcc - 0x08bd1bc4). The port has no separate turret angle, so Firing
+ * Direction always waits the 0.2 s (stand-in). */
+static bool may_fire(const Oke *o, int w)
+{
+    if (o->motion.mod_add[1] == word_at(FIRE_SETTING_ADD + 4u, 0) && o->fire_setting == 1)
+        return true;
+    int sc = main_script(o);
+    if (sc >= 0x27 && sc <= 0x29)
+        return true;
+    if (is_launcher(o->weapon[w]))
+        return true;
+    if (o->gun_raise < 1.0f)
+        return false;
+    if (o->aiming && o->aim_mode == 3 && o->raised_t < 6.0f / 30.0f)
+        return false;
+    return true;
+}
+
+static void spend_energy(Oke *o, float amount);
+
+/* FUN_0883c298 picks the point the shot flies at (+0x40): Select and Fire aims at
+ * the target itself, leading it once the gun is fully raised; Shoot Reticle at the
+ * sight's mark (+0x70); Firing Direction along its angle. */
+static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
+{
+    const Oke *e = ENEMY(o);
+    *tz = -1.0f;
+    if (o->aim_mode == 2) {
+        aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
+        *tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
+    } else if (o->aim_mode == 1) {
+        *tx = o->mark_x;
+        *ty = o->mark_y;
+    } else {
+        float h = (o->heading + o->aim_angle) * DEG;
+        *tx = o->x + sinf(h) * 100.0f;
+        *ty = o->y - cosf(h) * 100.0f;
+    }
+}
+
+/* One shot of slot `slot` (FUN_08851d30's weapon loop after FUN_0883a448): `rounds`
+ * rounds of `id`, each GetWeaponNum (0x08bd5a24) bullets, all this frame. */
+static void shoot(Oke *o, int slot, int id, int rounds)
+{
+    float speed = weapon_speed(id);
+    int pellets = word_at(0x003D1A24u + (uint32_t)id * 20, 1);
+    if (pellets < 1 || pellets > 16)
+        pellets = 1;
+    float tx, ty, tz;
+    shot_target(o, speed, &tx, &ty, &tz);
+    for (int p = 0; p < pellets * rounds; p++)
+        fire_at(o, slot, tx, ty, tz, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
+    /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960); a railgun
+     * (type 8) spends 10 energy a shot (FUN_08856410 -> FUN_088414b8). */
+    add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
+    if (word_at(WEAPON_TYPE + (uint32_t)id * 20, 0) == 8)
+        spend_energy(o, 10.0f);
+}
+
+/* A launcher's trigger (FUN_08848a68 for slot w < 4 with ability 9): up to 4 of the
+ * rounds still asked for move from the slot into the extra slot, which keeps the
+ * weapon's number and fire setting and shoots them together without a wait. */
+static void load_pod(Oke *o, int w)
+{
+    int n = o->ammo[w] < 4 ? o->ammo[w] : 4;
+    if (o->burst_left < n)
+        n = o->burst_left;
+    if (n <= 0)
+        return;
+    o->ammo[w] -= n;
+    o->burst_left -= n;
+    o->pod_slot = body_of(o) == 0x23 ? 5 : 4;
+    o->pod_rounds += n;
+    o->pod_weapon = o->weapon[w];
+}
+
+static void fire_pod(Oke *o, int w)
+{
+    if (o->pod_rounds <= 0)
+        return;
+    const OkeScripts *sc = o->motion.s;
+    int slot = sc && o->pod_slot < OKE_MOUNTS && sc->mount_bone[o->pod_slot] >= 0 ? o->pod_slot : w;
+    shoot(o, slot, o->pod_weapon, o->pod_rounds);
+    o->pod_rounds = 0;
+}
+
 static void fire_step(Oke *o, float dt)
 {
     bool ready[5];
     weapon_cool_step(o, dt, ready);
-    if (o->firing < 0)
+    if (o->firing < 0 || o->energy <= 0.0f)
         return;
     int w = o->firing;
+    bool scripted = o->motion.s && o->motion.s->count[0x2a + w] > 0;
+    if (is_launcher(o->weapon[w]) && w < 4) {
+        /* The launcher's script loads (0x20b w+1) and fires the volley (0x20b 0),
+         * then loops while rounds are asked for (0x209, FUN_088418f8). */
+        if (!scripted) {
+            load_pod(o, w);
+            fire_pod(o, w);
+        } else {
+            for (; o->motion.trigger[w] > 0; o->motion.trigger[w]--)
+                load_pod(o, w);
+            for (; o->motion.trigger_pod > 0; o->motion.trigger_pod--)
+                fire_pod(o, w);
+            if (!oke_motion_busy(&o->motion))
+                o->burst_left = 0; /* the script ended: what's left stays unfired */
+        }
+        if ((o->burst_left <= 0 || o->ammo[w] <= 0) && o->pod_rounds <= 0)
+            o->firing = -1;
+        o->motion.weapon_busy = o->firing >= 0 && o->burst_left > 0 && o->ammo[w] > 0;
+        return;
+    }
     if (!o->armed) {
         if (o->motion.trigger[w] > 0) {
             o->motion.trigger[w]--;
             o->armed = true;
+            /* a 0x20b with frames sets the rounds and fire setting 1 (FUN_08848a68) */
+            if (o->motion.trigger_rounds[w] > 0) {
+                o->burst_left = o->motion.trigger_rounds[w];
+                set_fire_setting(o, 1);
+            }
         } else if (!oke_motion_busy(&o->motion)) {
             o->armed = true; /* the script ended without a trigger command */
         } else {
             return;
         }
     }
-    /* FUN_0883a448: one round a frame at most, when the wait was 0; then the wait
-     * starts again. (A multi-pod launcher's several rounds a trigger, +0x50, go
-     * through FUN_08848a68's extra slot and aren't modelled.) */
-    if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0) {
-        Oke *e = ENEMY(o);
-        int id = o->weapon[w];
-        float speed = weapon_speed(id);
-        /* GetWeaponNum (0x08bd5a24): pellets per round, e.g. 8-12 for shotguns. */
-        int pellets = word_at(0x003D1A24u + (uint32_t)id * 20, 1);
-        if (pellets < 1 || pellets > 16)
-            pellets = 1;
-        float tx, ty, tz = -1.0f;
-        /* FUN_0883c298 picks the point the shot flies at (+0x40): Select and
-         * Fire aims at the target itself, leading it once the gun is fully raised;
-         * Shoot Reticle at the sight's mark (+0x70); Firing Direction along its
-         * angle. */
-        if (o->aim_mode == 2) {
-            aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, &tx, &ty);
-            tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
-        } else if (o->aim_mode == 1) {
-            tx = o->mark_x;
-            ty = o->mark_y;
-        } else {
-            float h = (o->heading + o->aim_angle) * DEG;
-            tx = o->x + sinf(h) * 100.0f;
-            ty = o->y - cosf(h) * 100.0f;
-        }
-        for (int p = 0; p < pellets; p++)
-            fire_at(o, w, tx, ty, tz, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
-        /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960). */
-        add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
+    /* FUN_0883a448: one round a shot (the slot's +0x50 is 1), when the wait was 0
+     * and FUN_0884114c allows it; then the wait starts again. */
+    if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0 && may_fire(o, w)) {
+        shoot(o, w, o->weapon[w], 1);
         o->ammo[w]--;
         o->burst_left--;
         o->weapon_cool[w] = shot_interval(o, w);
     }
     if (o->burst_left <= 0 || o->ammo[w] <= 0)
         o->firing = -1;
+    o->motion.weapon_busy = o->firing >= 0;
 }
 
 static int t_scan_oke(PgChipTarget *t, PgChipRange r, int a, int b, int c, int d)
@@ -1200,7 +1326,7 @@ static int t_scan_projectiles(PgChipTarget *t, PgChipRange r, int a, int b, int 
 /* FUN_088462a4: HP (0), fuel (1) or heat (2) as a percentage, then FUN_08a184f0. */
 static int t_judge_status(PgChipTarget *t, int b2, int b3, int b4)
 {
-    int v = b2 == 0 ? oke_hp_percent(O(t)) : b2 == 2 ? oke_heat_percent(O(t)) : 100;
+    int v = b2 == 1 ? oke_energy_percent(O(t)) : b2 == 2 ? oke_heat_percent(O(t)) : oke_hp_percent(O(t));
     if (b4 == 2)
         return v == b3;
     return b4 == 0 ? v >= b3 : v <= b3;
@@ -1454,7 +1580,7 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 0x14: v = (int64_t)o->index * 100 + 100; break;                          /* its own number */
     case 0x16: v = o->heat_max > 0 ? (int64_t)((float)o->heat / (float)o->heat_max * 10000.0f) : 0; break;
     case 0x17: v = o->hp_max > 0 ? (int64_t)((float)o->hp / (float)o->hp_max * 10000.0f) : 10000; break;
-    case 0x18: v = 10000; break; /* fuel isn't simulated: always full */
+    case 0x18: v = o->energy_max > 0.0f ? (int64_t)(o->energy / o->energy_max * 10000.0f) : 0; break;
     case 0x19: v = (int64_t)speed_kmh(o) * 100; break;
     case 0x1A: v = (int64_t)speed_kmh(e) * 100; break;
     case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: { /* ammo, 0 once broken off */
@@ -2108,6 +2234,14 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->lead_ok = false;
     o->gun_raise = o->sight_hold = 0.0f;
     o->raise_rate = 2.0f * (float)word_at(bt + 0x38, 160) / 100.0f; /* FUN_089ed880 */
+    o->raised_t = 0.0f;
+    o->pod_slot = 4;
+    o->pod_rounds = o->pod_weapon = 0;
+    /* FUN_089eec7c(FUN_089ed6b0): the body's energy x the card's Energy setting. */
+    o->energy = o->energy_max = (float)oke_energy_amount(&o->rec);
+    if (o->energy_max <= 0.0f) /* every body has some; 0 only without the EBOOT's tables */
+        o->energy = o->energy_max = 3000.0f;
+    o->energy_clock = o->regen_clock = 0.0f;
     o->last_x = x;
     o->last_y = y;
     o->vel_x = o->vel_y = 0.0f;
@@ -2151,17 +2285,6 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
             o->vm.prog[0].width, o->vm.prog[0].width);
 }
 
-/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
-int body_weight(int body);
-int body_weapons(int body);
-int oke_payload(const OkeDataBase *card);
-int oke_energy_amount(const OkeDataBase *card);
-int armor_weight(const OkeDataBase *card, int armor);
-int add_armor_weight(const OkeDataBase *card, int add_armor);
-int weapon_weight(int weapon, int ammo);
-int option_weight(int option);
-int cpu_weight(int cpu);
-int32_t hw_get(const OkeDataBase *card, int off);
 
 /* The load percent CBattleOke keeps at +0x10 (FUN_0884fa9c sets it every frame), which
  * scales the motion scripts (oke_script.c, OkeMotion.load).
@@ -2173,14 +2296,15 @@ int32_t hw_get(const OkeDataBase *card, int off);
  *   FUN_088416dc: from 100, +10 for each running option of part 2 or 3, -20 for one
  *   running part 6 (-40 for two or more), + (20 - HP%) under 20% HP; then
  *   x the weight percent / 100, held to 50-180.
- * The port doesn't use energy up in battle, so the energy is what the card carries. */
-static int load_percent(const Oke *o)
+ * The energy is what is left now (it used to be the card's before the port spent it). */
+static int weight_percent(const Oke *o)
 {
     const OkeDataBase *c = &o->rec;
     int body = body_of(o), payload = oke_payload(c);
     if (payload <= 0)
         return 100;
-    int w = body_weight(body) + oke_energy_amount(c) * 200 / 1000 + armor_weight(c, hw_get(c, 0x280)) +
+    /* FUN_089edbd4 with the energy left: 200 per 1000 */
+    int w = body_weight(body) + (int)o->energy * 200 / 1000 + armor_weight(c, hw_get(c, 0x280)) +
             add_armor_weight(c, hw_get(c, 0x284));
     for (int i = 0; i < body_weapons(body) && i < 5; i++)
         w += weapon_weight(o->weapon[i], o->ammo[i]);
@@ -2192,6 +2316,12 @@ static int load_percent(const Oke *o)
         pct = 100 - (100 - pct) / 2;
     else if (pct > 100)
         pct = (pct - 100) / 2 + 100;
+    return pct;
+}
+
+static int load_percent(const Oke *o)
+{
+    int pct = weight_percent(o);
     int base = 100, fast = 0;
     for (int i = 0; i < OKE_OPTIONS; i++) {
         if (o->option_left[i] <= 0.0f)
@@ -2210,6 +2340,102 @@ static int load_percent(const Oke *o)
     return v < 50 ? 50 : v < 180 ? v : 180;
 }
 
+/* ---- Energy (CBattleOke +8) ----
+ * FUN_088414b8 spends `amount` x the engine output (FUN_089ed528: the card's Output
+ * setting +0x2a0, plus (output - 100)^2 / 10 above 100) / 100 x (W + 2 (W - 100)^2
+ * above 100) / 100, where W is the weight percent (+0xb160, FUN_088415a0); it stops at
+ * 0. What spends it:
+ *   - every 30 Hz frame (FUN_08851d30, FUN_088410ac): the entry of 0x08bd1870 (one
+ *     float per script: 0.01 idle, 0.1 walks, 0.8 the 0xf-0x21 moves, 1.5 attacks...)
+ *     for the body's script, the queued turn (+0xb59c) and the weapon script;
+ *   - each push and turn command (oke_script.c, OkeMotion.energy_used);
+ *   - a railgun round, 10 (shoot);
+ *   - each running option of part 1 or 6-10, 0.5 a frame; at 0 it stops.
+ * What gives it back, up to the start value (FUN_089ed6b0): a running Extra Energy
+ * Tank (part 5), 2 a frame; Regeneration Armor (added armour 7), 8 each second
+ * (+0xb134). */
+#define ACTION_ENERGY 0x003CD870u /* 0x08bd1870 */
+#define ACTION_ENERGY_COUNT 97
+
+static void spend_energy(Oke *o, float amount)
+{
+    if (amount <= 0.0f)
+        return;
+    int out = hw_get(&o->rec, 0x2a0);
+    if (out > 100)
+        out += (out - 100) * (out - 100) / 10;
+    float w = (float)weight_percent(o);
+    float extra = w > 100.0f ? (w - 100.0f) * (w - 100.0f) * 2.0f : 0.0f;
+    o->energy -= amount * ((float)out / 100.0f) * ((w + extra) / 100.0f);
+    if (o->energy < 1e-5f)
+        o->energy = 0.0f;
+}
+
+static float action_energy(int script)
+{
+    if (script < 0 || script >= ACTION_ENERGY_COUNT)
+        return 0.0f;
+    float v = float_at(ACTION_ENERGY + 4u * (uint32_t)script, 0.0f);
+    return v >= 0.0f && v < 100.0f ? v : 0.0f;
+}
+
+static void energy_frame(Oke *o)
+{
+    if (o->hp <= 0)
+        return;
+    /* Regeneration Armor */
+    if (o->armour_type == 7) {
+        if (o->regen_clock >= 1.0f) {
+            o->energy = fminf(o->energy + 8.0f, o->energy_max);
+            o->regen_clock -= 1.0f;
+        }
+        o->regen_clock += 1.0f / 30.0f;
+    }
+    for (int i = 0; i < o->option_slots; i++)
+        if (o->option_id[i] == 5 && o->option_left[i] > 0.0f)
+            o->energy = fminf(o->energy + 2.0f, o->energy_max);
+    /* The scripts playing. The port plays a weapon script in the body's layer, so
+     * then the body counts as idle (script 0) and the weapon script on top. */
+    int sc = main_script(o), body = sc, weapon = 0;
+    if (sc >= 0x2a && sc <= 0x2e) {
+        body = 0;
+        weapon = sc;
+    } else if (!o->motion.s) {
+        body = o->act == ACT_MOVE ? 1 : o->act == ACT_TURN ? 5 : 0; /* stand-in kinematics */
+    }
+    float cost = action_energy(body);
+    if (o->motion.s && o->motion.turn_queue >= 0)
+        cost += action_energy(o->motion.turn_queue);
+    if (weapon > 0)
+        cost += action_energy(weapon);
+    cost += o->motion.energy_used;
+    o->motion.energy_used = 0.0f;
+    spend_energy(o, cost);
+    for (int i = 0; i < o->option_slots; i++) {
+        int id = o->option_id[i];
+        if (o->option_left[i] > 0.0f && (id == 1 || (id >= 6 && id <= 10))) {
+            spend_energy(o, 0.5f);
+            if (o->energy <= 0.0f)
+                o->option_left[i] = 0.0f;
+        }
+    }
+}
+
+/* Out of energy (FUN_0884fa9c): any script but the idle one is dropped every frame
+ * (SetScript 0 through the vtable +0x4c), so the OKE can't move, turn, attack or play a
+ * weapon script; the gun stops following (FUN_088503e4 / FUN_08840be4 skipped) and
+ * the engine sound stops. The chip program keeps running (not checked in the game). */
+static void out_of_energy(Oke *o)
+{
+    if (o->motion.s && o->motion.script > 0)
+        oke_motion_stop(&o->motion);
+    o->scripted = false;
+    o->act = ACT_NONE;
+    o->vx = o->vy = o->turn_rate = 0.0f;
+    o->firing = -1;
+    o->pod_rounds = 0;
+}
+
 static void oke_step(Oke *o, float dt)
 {
     if (o->halt_left > 0.0f)
@@ -2222,8 +2448,8 @@ static void oke_step(Oke *o, float dt)
         o->react_left -= dt;
     if (o->down_left > 0.0f)
         o->down_left -= dt;
-    /* Running options and alerts count down. Where the game does this isn't found in
-     * the export: counting down by the frame time is a guess. */
+    /* Running options count down by the frame time (FUN_08851d30, the option loop
+     * after the 30 Hz frames: +0xa2b0 - dt); alerts the same way (a guess). */
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (o->option_left[i] > 0.0f)
             o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
@@ -2240,10 +2466,16 @@ static void oke_step(Oke *o, float dt)
     /* FUN_088509bc: the gun rises while the fire control aims and drops at once
      * otherwise. */
     o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + dt * o->raise_rate) : 0.0f;
+    o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
         sight_tick(o);
-        home_tick(o);
+        if (o->energy > 0.0f) /* FUN_08840be4 only runs with energy */
+            home_tick(o);
     }
+    for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
+        energy_frame(o);
+    if (o->energy <= 0.0f && o->hp > 0)
+        out_of_energy(o);
     fire_step(o, dt);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
@@ -2289,6 +2521,17 @@ static int percent(int v, int max) /* FUN_0883fc04 */
 
 int oke_hp_percent(const Oke *o) { return percent(o->hp, o->hp_max); }
 int oke_heat_percent(const Oke *o) { return percent(o->heat, o->heat_max); }
+/* FUN_0883da1c: the energy left over the start value (FUN_089ed6b0), as a percentage. */
+int oke_energy_percent(const Oke *o)
+{
+    float p = o->energy_max > 0.0f ? o->energy / o->energy_max * 100.0f : 0.0f;
+    if (p <= 0.01f)
+        return 0;
+    if (p >= 99.99f)
+        return 100;
+    int i = (int)(p + 0.5f);
+    return i < 1 ? 1 : i > 99 ? 99 : i;
+}
 
 static const float k_class_factor[3] = {1.0f, 0.7f, 0.1f}; /* 0x08bd1814 */
 static const float k_class_weight[3] = {1.5f, 3.0f, 5.0f}; /* 0x08bd1820 */
@@ -2904,6 +3147,12 @@ void battle_sim_step(Battle *b, float dt)
                 if (b->leader_down[side] < 0.0f)
                     b->leader_down[side] = (float)(int)(b->time * 10.0f) / 10.0f;
             }
+    /* FUN_0881ed9c: every OKE still standing is out of energy. */
+    bool powered = false;
+    for (int i = 0; i < b->count; i++)
+        powered |= b->oke[i].hp > 0 && b->oke[i].energy > 0.0f;
+    if (!powered)
+        over = true;
     int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
     if (over || alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b))
         b->result = battle_decide(b);

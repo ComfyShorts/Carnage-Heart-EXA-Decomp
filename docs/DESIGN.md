@@ -1349,6 +1349,35 @@ thread before building. Player's guide: `docs/mod-features/chip-grid-library.md`
   End 0x05, Page Up / Down 0x0B / 0x0C, paste keeps line breaks; queue 8 KB). The
   pad adds text through the text keyboard (CIRCLE), so the one-line keyboard is reused.
 
+## Plan: launcher volleys, the gun-raised check and battle energy (branch `claude/project-thread-kemcsv`, 2026-12-07)
+
+Two gaps left after PR 84, both read from the export (`CBattleOke::UpdateGameAfter`,
+`FUN_08851d30`, and the functions it calls). Details and addresses: `docs/battle.md`,
+"Launcher volleys and the fire check" and "Energy".
+
+1. **Launcher volleys.** Weapons of ability 9 (Napalm Rain, Cluster Hammer, Lightning
+   Stunner: `0x08bd5578`) don't fire from their own slot. Each trigger (`0x20b`,
+   `FUN_08848a68`) moves up to 4 rounds into the extra slot (4, or 5 on body 35), which
+   shoots them all in one go (`FUN_0883a448` with `+0x50` = the count), one bullet
+   each, the same frame. Other weapons shoot one round a shot (`+0x50` = 1 from the
+   slot constructor at `0x0883a370`). A `0x20b` with frames > 0 sets the round count.
+2. **The fire check** (`FUN_0884114c`): a weapon only shoots once the gun is fully
+   raised (`+0xb10c` = 1), and in Firing Direction once the gun has settled (or 0.2 s
+   after it rose). Exempt: launchers, fire setting 1 (its `+0x14` value is 0), and
+   body scripts 0x27-0x29.
+3. **Energy** (`CBattleOke +8`): starts at the card's energy; every 30 Hz frame the
+   body script, a queued turn and the weapon script each cost their entry in
+   `0x08bd1870`; every push / turn command costs value x 0.6 x seconds; a railgun
+   round costs 10; running options 1 and 6-10 cost 0.5 a frame. All costs go through
+   `FUN_088414b8` (x engine output, x the weight percent). Extra Energy Tank gives 2 a
+   frame, Regeneration Armor 8 a second. At 0 the OKE drops back to its idle script
+   every frame and its draining options stop; when every OKE still standing has 0, the
+   battle ends and is judged. The ENER bar, Judge Status "fuel" and counter 0x18 read
+   the real value; the load weight uses the energy left.
+
+Steps: (a) this plan; (b) volleys + fire check + test `battle_launcher`; (c) energy +
+HUD + battle end + test `battle_energy`; (d) docs, MODLOG, README; (e) cloud screenshots.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

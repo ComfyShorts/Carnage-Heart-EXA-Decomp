@@ -52,6 +52,11 @@ typedef struct Oke {
     float x, y, heading; /* heading in degrees, 0 = up the screen, clockwise */
     int hp, hp_max;    /* CBattleOke +0; max from the body table (FUN_089ed5d4) */
     int heat, heat_max;/* +4; max FUN_089ed718 */
+    /* Energy (+8, FUN_089eec84): the card's at the start (FUN_089ed6b0), spent by
+     * FUN_088414b8 (see battle_sim.c, "Energy"). At 0 the OKE stands still. */
+    float energy, energy_max;
+    float energy_clock;  /* the 30 Hz energy frames */
+    float regen_clock;   /* +0xb134: Regeneration Armor's second */
     int armour_type;   /* hardware +0x284 (FUN_089ed424) */
     int armour;        /* armour value of the part at hardware +0x280 (FUN_088568c4) */
     int stagger;       /* body table +0x30 (FUN_089ed8a8): the hit size that staggers */
@@ -111,6 +116,11 @@ typedef struct Oke {
     bool lead_ok;      /* the fire chip's spread setting is 0 (+0xa318 == 0) */
     float aim_angle;   /* Firing Direction: degrees from the heading */
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
+    float raised_t;    /* +0xaf7c: seconds the gun has been fully raised */
+    /* A launcher's (ability 9) extra slot: each trigger moves up to 4 rounds into it
+     * (FUN_08848a68), and it shoots them all at once. Slot 4, or 5 on body 35 while
+     * slot 4 has nothing waiting. */
+    int pod_slot, pod_rounds, pod_weapon;
     float sight_hold;  /* +0x18: seconds Move Reticle holds off the tracker */
     float last_x, last_y, vel_x, vel_y; /* for the target's velocity (FUN_0883f648) */
     /* Manual control (CBattleScene::ControllerSet FUN_0885f244): an OKE whose program
@@ -222,6 +232,7 @@ typedef struct Battle {
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);
 int oke_heat_percent(const Oke *o);
+int oke_energy_percent(const Oke *o); /* FUN_0883da1c x 100, rounded as FUN_0883fc04 */
 
 /* Places the teams on their formation spots and sets up the interpreters. Before it,
  * fill b->oke[0..count-1] with .rec, .side, .member and .spot (or leave count 0 with

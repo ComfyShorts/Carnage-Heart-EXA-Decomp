@@ -1943,10 +1943,11 @@ static void draw_status(const Oke *me)
         hud_text_queue(s, w.x + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i, k_pos[i][0]),
                        w.y + ed_short(STATUS_LABEL_POS + 4u * (uint32_t)i + 2, k_pos[i][1]), 0, 0, 5);
     }
-    /* HP and heat; energy isn't simulated, so it shows full. */
+    /* HP, heat and the energy left (CIndicatorStatus +0x24, per mille of the start) */
     draw_gauge("parts/bs/bs_hpguage.gim", 0, me->hp_max ? me->hp * 1000 / me->hp_max : 0, true);
     draw_gauge("parts/bs/bs_htguage.gim", 1, me->heat_max ? me->heat * 1000 / me->heat_max : 0, false);
-    draw_gauge("parts/bs/bs_enguage.gim", 2, 1000, false);
+    draw_gauge("parts/bs/bs_enguage.gim", 2, me->energy_max > 0.0f ? (int)(me->energy * 1000.0f / me->energy_max) : 0,
+               false);
     char name[32];
     card_name(&me->rec, name, sizeof name);
     TextStyle st = text_style(0, 5, 10, 12, 0, 0, hud_color(5), 0);

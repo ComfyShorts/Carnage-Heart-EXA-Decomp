@@ -292,6 +292,10 @@ add_test(NAME battle_tank_speed COMMAND chexa-battle-test --tank-speed -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_fire_rate COMMAND chexa-battle-test --fire-rate -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_launcher COMMAND chexa-battle-test --launcher -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_energy COMMAND chexa-battle-test --energy -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v
