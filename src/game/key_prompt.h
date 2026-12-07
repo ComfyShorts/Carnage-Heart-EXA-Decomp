@@ -29,6 +29,14 @@ bool key_prompt_pc(void);
  * False (and "") when nothing is bound to it. */
 bool key_prompt_label(int key, char *buf, size_t size);
 
+/* The English game swaps circle and cross for its menu presses (FUN_08b0e160 turns a
+ * 0x2000 query into 0x4000 and back), so its text and guides call the confirm button
+ * × and the back button ○. The port's code (like the game's) checks circle to
+ * confirm, so a menu prompt's × is the key bound to circle and its ○ the key bound to
+ * cross: key_prompt_menu swaps KEY_CIRCLE and KEY_CROSS. Held buttons and the battle
+ * (the chips' buttons) are not swapped. */
+int key_prompt_menu(int key);
+
 /* What the mouse does for that key type (PROMPT_MOUSE_*). */
 int key_prompt_mouse(int key);
 
@@ -45,11 +53,15 @@ bool key_prompt_draw_fit(int key, int x, int y, int w, int h, float alpha);
 /* The width of the mouse picture alone, with its gap. */
 int key_prompt_mouse_width(void);
 
-/* `s` with the PSP button names in the game's English text replaced by the PC keys
- * ("the ○ button" -> "the Z key", "directional buttons" -> "arrow keys", "L and R
+/* `s` with the PSP button names (a ○ or × that is pressed in a menu goes through
+ * key_prompt_menu; one held down, or one that fires, attacks, jumps or makes the OKE
+ * execute something, is the battle's and isn't swapped) in the game's English text replaced by the PC keys
+ * ("the × button" -> "the Z key", "directional buttons" -> "arrow keys", "L and R
  * buttons" -> "Q and W keys"; line breaks between the words are kept). Returns `s`
  * itself when prompts are the PSP's or nothing matched, else a static buffer (valid
  * until the next call). A lone ×, which is also the multiply sign, is never changed. */
 const char *key_prompt_text(const char *s);
+/* The same for the chips' own button names (Assign Button): never swapped. */
+const char *key_prompt_text_raw(const char *s);
 
 #endif

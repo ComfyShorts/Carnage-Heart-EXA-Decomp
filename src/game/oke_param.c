@@ -258,7 +258,7 @@ static void entry_text(int sub, int i, char *out, size_t n)
     }
     }
     if (sub == 0x3F && s) /* the port's keyboard prompts: "○ button" -> "Z key" (key_prompt.h) */
-        s = key_prompt_text(s);
+        s = key_prompt_text_raw(s);
     snprintf(out, n, "%s", s ? s : "");
 }
 

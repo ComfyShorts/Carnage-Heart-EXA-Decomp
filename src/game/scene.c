@@ -14,6 +14,7 @@
 #include "key_guide.h"
 #include "key_prompt.h"
 #include "lesson.h"
+#include "mouse.h"
 #include "music.h"
 #include "pad.h"
 #include "picture.h"
@@ -958,6 +959,8 @@ int scene_update(float dt)
         return 0;
     w.t += dt;
     w.rect_t += dt;
+    int hit; /* the port's mouse: a left click anywhere is circle (next page, docs/mod-features/mouse-menus.md) */
+    mouse_click(&w, &hit);
     switch (w.state) {
     case ST_WAIT:
         if (w.wait > 0 && !skipping())
@@ -1096,7 +1099,7 @@ static const char *guide_as(const char *s, bool brief)
         default: b = ""; break;
         }
         char pc[56], label[48]; /* the port's keyboard prompts (key_prompt.h): "Z: " */
-        if (*b && key_prompt_pc() && key_prompt_label(key_guide_type(*s), label, sizeof label)) {
+        if (*b && key_prompt_pc() && key_prompt_label(key_prompt_menu(key_guide_type(*s)), label, sizeof label)) {
             snprintf(pc, sizeof pc, *s == 'l' ? "%s/" : "%s: ", label);
             b = pc;
         }
@@ -1154,6 +1157,9 @@ void scene_draw(void)
         int tw = ui_text_width(w.notice, &st);
         ui_text(w.notice, &st, 240 - tw / 2, 124, 1.0f);
     }
+    /* the port's mouse: the whole screen takes a click while a page waits */
+    if (w.state == ST_PAGE || w.state == ST_HIDDEN || w.state == ST_NOTICE)
+        mouse_target(&w, 0, 0, 0, 480, 272);
     /* The guide (FUN_0891a118 on the help line Start makes at (5, 0xF9), FUN_08919ec8):
      * on the window's last row; the port's help bar when there's no window. */
     if (w.state == ST_PAGE || w.state == ST_HIDDEN) {

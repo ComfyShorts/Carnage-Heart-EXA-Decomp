@@ -13,7 +13,10 @@
  *   - "#oOK#xBack": key caps side by side, a mouse picture after Z and X, the text
  *     3 px after its key; no mouse pictures with KEY_PROMPTS_KEYS, nor when the
  *     guide would run off the screen;
- *   - help text: "Press the ○ button to" -> "Press the Z key to", "directional\nbuttons"
+ *   - the English game's menus swap circle and cross: a guide's x and the text's
+ *     "press the × button" are Z (bound to circle), "the ○ button to cancel" is X; held
+ *     or battle buttons ("○ button to fire", Assign Button) aren't swapped;
+ *   - help text: "directional\nbuttons"
  *     -> "arrow\nkeys", "L and R buttons" -> "Q and W keys", a lone × kept.
  *
  *   chexa-key-guide-test [-v] */
@@ -111,8 +114,23 @@ int main(int argc, char **argv)
     n = key_guide_layout("#k#gChange Team", &st, 0, 0, it, 16);
     CHECK(n == 3 && !it[0].mouse && it[1].mouse, "#k#g: one wheel, after Down");
 
+    /* the English game's menus: x confirms (the key bound to circle), o goes back */
     const char *t = key_prompt_text("Press the \x81\x9b button to cancel.");
-    CHECK(!strcmp(t, "Press the Z key to cancel."), "help: %s", t);
+    CHECK(!strcmp(t, "Press the X key to cancel."), "help: %s", t);
+    t = key_prompt_text("Go ahead and press the \x81\x7e button.");
+    CHECK(!strcmp(t, "Go ahead and press the Z key."), "help: %s", t);
+    t = key_prompt_text("Press the \x81\x9b button to fire.");
+    CHECK(!strcmp(t, "Press the Z key to fire."), "battle: not swapped: %s", t);
+    t = key_prompt_text_raw("\x81\x9b button");
+    CHECK(!strcmp(t, "Z key"), "Assign Button: not swapped: %s", t);
+    n = key_guide_layout("#xPaste", &st, 1, 0xCE, it, 16);
+    CHECK(n == 2 && it[0].pc && it[0].mouse, "#xPaste: a key cap with a mouse picture");
+    {
+        char lab[48];
+        CHECK(key_prompt_label(key_prompt_menu(KEY_CROSS), lab, sizeof lab) && !strcmp(lab, "Z") &&
+                  key_prompt_mouse(key_prompt_menu(KEY_CROSS)) == PROMPT_MOUSE_LEFT,
+              "a guide's x is Z and a left click");
+    }
     t = key_prompt_text("Move the point using the\ndirectional buttons.");
     CHECK(!strcmp(t, "Move the point using the\narrow keys."), "help: %s", t);
     t = key_prompt_text("Use the directional\nbuttons.");

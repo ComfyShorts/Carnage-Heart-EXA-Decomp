@@ -1375,6 +1375,11 @@ Player's guide: `docs/mod-features/keyboard-mouse-prompts.md`.
 - **Pictures** with buttons drawn into them: of the disc's 2,165 GIM pictures only
   `cm_btn_*` hold button art and they are drawn by code, so they are swapped. The
   lesson pictures (`lc_*`) that show PSP screens stay as they are.
+- **○ / × swap**: the English game swaps circle and cross for menu presses
+  (`FUN_08b0e160`), so its text and guides say × for confirm. The port's code checks
+  circle to confirm, as the game's does, so menu prompts map × to the circle key and ○
+  to the cross key (`key_prompt_menu`); held buttons and the battle's (chips, Notes
+  tags) are not swapped, decided per sentence for text.
 - **Setting**: `g_key_prompts` (0 keys + mouse, 1 keys, 2 PSP), from `settings.ini`
   `[port] button_prompts`, F1 > Port features (live) or `--button-prompts`.
 

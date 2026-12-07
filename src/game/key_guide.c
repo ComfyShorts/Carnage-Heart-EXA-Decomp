@@ -106,14 +106,15 @@ static int text_width(const char *s, int len, const TextStyle *st)
 /* The port's keyboard and mouse prompts (key_prompt.h): a key cap in place of the
  * button picture, then a mouse picture where the mouse does the same. The buttons of a
  * group stand side by side, 1 px apart, and 3 px before their text. A key with
- * nothing bound to it keeps its PSP picture. */
+ * nothing bound to it keeps its PSP picture. The guides are menu prompts, so their
+ * o and x go through key_prompt_menu (the English game's confirm swap). */
 #define PC_GAP 1
 #define PC_TEXT_GAP 3
 
 static bool pc_key(int key)
 {
     char l[48];
-    return key_prompt_pc() && key_prompt_label(key, l, sizeof l);
+    return key_prompt_pc() && key_prompt_label(key_prompt_menu(key), l, sizeof l);
 }
 
 /* A key's height in the line: a key cap takes a circle button's slot. */
@@ -144,11 +145,11 @@ static int line_tokens(const char *s, const char *end, Token *out, int max)
         /* tokens run..i are one run of keys */
         for (int a = run; a <= i; a++)
             for (int k = 0; k < out[a].nkeys; k++) {
-                int kind = key_prompt_mouse(out[a].keys[k]);
+                int kind = key_prompt_mouse(key_prompt_menu(out[a].keys[k]));
                 bool later = false;
                 for (int b = a; b <= i && !later; b++)
                     for (int m = b == a ? k + 1 : 0; m < out[b].nkeys; m++)
-                        if (key_prompt_mouse(out[b].keys[m]) == kind)
+                        if (key_prompt_mouse(key_prompt_menu(out[b].keys[m])) == kind)
                             later = true;
                 out[a].mouse_at[k] = kind != PROMPT_MOUSE_NONE && !later && pc_key(out[a].keys[k]);
             }
@@ -170,7 +171,7 @@ static int group_width(const Token *t, bool mouse, int xs[8])
     for (int i = 0; i < t->nkeys; i++) {
         xs[i] = gw;
         int k = t->keys[i];
-        gw += pc_key(k) ? key_prompt_width(k, pc_mouse_at(t, i, mouse)) : key_w(k);
+        gw += pc_key(k) ? key_prompt_width(key_prompt_menu(k), pc_mouse_at(t, i, mouse)) : key_w(k);
         if (i < t->nkeys - 1)
             gw += PC_GAP;
     }
@@ -296,7 +297,7 @@ void key_guide_draw(const char *text, Picture *sheet, const TextStyle *st, int x
     int n = key_guide_layout(text, st, x, y, it, 32);
     for (int i = 0; i < n; i++) {
         if (it[i].pc) { /* the port's key cap (and mouse picture) */
-            key_prompt_draw(it[i].key, it[i].mouse, it[i].x, it[i].y, key_h(KEY_CIRCLE), alpha);
+            key_prompt_draw(key_prompt_menu(it[i].key), it[i].mouse, it[i].x, it[i].y, key_h(KEY_CIRCLE), alpha);
         } else if (it[i].key == KEY_SELECT2) { /* FUN_0891d2f4: two pieces */
             draw_key(sheet, rect_at(KEY_PAIR_A), it[i].x, it[i].y + 1, alpha);
             draw_key(sheet, rect_at(KEY_PAIR_B), it[i].x + 0x12, it[i].y + 4, alpha);

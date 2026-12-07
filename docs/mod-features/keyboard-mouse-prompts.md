@@ -13,10 +13,15 @@ The prompts always follow **your own bindings**: the first key listed for each P
 button in Settings (**F1**) > Controls or `controls.ini`. If you rebind a button, the
 prompts change on the next frame. With the default keys:
 
+The English game's menus treat ○ and × the other way round from its code: its text and
+guides call the confirm button **×** and the back button **○**. The port's confirm key is
+the one bound to *circle* (`Z`), so in menus the prompts show it that way round:
+
 | PSP button | Shown as | Mouse picture |
 |---|---|---|
-| ○ (circle) | `Z` | left button (a left click on an item picks it) |
-| × (cross) | `X` | right button (a right click is "back") |
+| × in a menu (confirm, "Paste", "press the × button") | `Z` (your circle key) | left button (a left click on an item picks it) |
+| ○ in a menu (back, "press the ○ button to cancel") | `X` (your cross key) | right button (a right click is "back") |
+| ○ / × in battle or held down ("press ○ to fire", "keep × held down to draw") | `Z` / `X` (not swapped) | none |
 | △ (triangle) | `S` | none |
 | □ (square) | `A` | none |
 | L / R | `Q` / `W` | none |
@@ -37,7 +42,7 @@ Where it applies:
   "Zoom 75%").
 - **The help text** in the grey box at the bottom of the screen, and the **lesson and
   story dialogue**. Whole phrases are changed:
-  - "the ○ button" becomes "the Z key"
+  - "press the × button" becomes "press the Z key" (a menu's confirm, see above)
   - "directional buttons" becomes "arrow keys"
   - "L and R buttons" becomes "Q and W keys"
   - "Press △ to switch" becomes "Press S to switch"
@@ -70,6 +75,13 @@ For one run only, start the game with `--button-prompts keyboard_mouse`,
 `settings.ini`.
 
 ## Limits
+
+- Whether a ○ or × in text is a menu press (swapped) or a battle or held button (not
+  swapped) is decided from the sentence: words such as "fire", "attack", "jump",
+  "execute", "hold", "held" or "keep" mean the battle's or a held button. The Assign
+  Button list, the Notes tags and the battle hints are always the battle's buttons.
+- The window title's button hint (title-bar-button-hints.md) still names ○ and × as
+  the code does, not swapped.
 
 - **Only the first key of each button is shown.** For example, ○ is bound to `Z` and
   `Enter` by default, and only `Z` is shown.

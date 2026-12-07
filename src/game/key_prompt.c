@@ -140,6 +140,36 @@ bool key_prompt_label(int key, char *buf, size_t size)
     return true;
 }
 
+int key_prompt_menu(int key)
+{
+    return key == KEY_CIRCLE ? KEY_CROSS : key == KEY_CROSS ? KEY_CIRCLE : key;
+}
+
+/* Whether the ○ / × at `at` in `s` is the battle's (not swapped): held down, or doing
+ * something an OKE does, in the same sentence. */
+static bool battle_context(const char *s, const char *at)
+{
+    static const char *const k_after[] = {"fire", "attack", "jump", "execute", "held", "hold"};
+    static const char *const k_before[] = {"hold", "Hold", "Keep", "keep", "holding"};
+    const char *end = at;
+    while (*end && *end != '.' && *end != '!' && end - at < 80)
+        end++;
+    for (size_t i = 0; i < sizeof k_after / sizeof k_after[0]; i++) {
+        const char *f = strstr(at, k_after[i]);
+        if (f && f < end)
+            return true;
+    }
+    const char *start = at;
+    while (start > s && start[-1] != '.' && start[-1] != '!' && at - start < 40)
+        start--;
+    for (size_t i = 0; i < sizeof k_before / sizeof k_before[0]; i++) {
+        const char *f = strstr(start, k_before[i]);
+        if (f && f < at)
+            return true;
+    }
+    return false;
+}
+
 int key_prompt_mouse(int key)
 {
     switch (key) {
@@ -334,7 +364,12 @@ static void put(char *out, size_t size, size_t *n, const char *rep, const bool g
     }
 }
 
-const char *key_prompt_text(const char *s)
+static const char *prompt_text(const char *s, bool raw);
+
+const char *key_prompt_text(const char *s) { return prompt_text(s, false); }
+const char *key_prompt_text_raw(const char *s) { return prompt_text(s, true); }
+
+static const char *prompt_text(const char *s, bool raw)
 {
     if (!s || !key_prompt_pc())
         return s;
@@ -403,7 +438,10 @@ const char *key_prompt_text(const char *s)
                 ok = key_prompt_label(k_pats[i].k1, a, sizeof a) && key_prompt_label(k_pats[i].k2, b, sizeof b);
                 snprintf(rep, sizeof rep, "%s %s %s %s", a, k_pats[i].conj, b, plural ? "keys" : "key");
             } else {
-                ok = key_prompt_label(k_pats[i].k1, a, sizeof a);
+                int k = k_pats[i].k1;
+                if (!raw && (k == KEY_CIRCLE || k == KEY_CROSS) && !battle_context(s, p))
+                    k = key_prompt_menu(k);
+                ok = key_prompt_label(k, a, sizeof a);
                 if (k_pats[i].noun)
                     snprintf(rep, sizeof rep, "%s %s", a, plural ? "keys" : "key");
                 else if (k_pats[i].k1 == KEY_ANALOG) /* "analog stick (IJKL)": the words stay as written */

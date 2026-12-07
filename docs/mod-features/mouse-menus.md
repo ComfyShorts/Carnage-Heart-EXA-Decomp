@@ -30,6 +30,11 @@ editor, [mouse-emblem-editor.md](mouse-emblem-editor.md).
 - The small popup lists (for example Test Program → Select OKE to Test → Enemy /
   Friend, Map Size, Barricade).
 - Every Yes / No question and OK notice: click **Yes**, **No** or **OK**.
+- The lesson and story dialogue: a left click anywhere goes to the next page (as
+  circle), also when the window is hidden.
+- The Lesson card screen: point at a card to move to it, click it to take that lesson;
+  click a row further up or down to scroll to it. Click **Stop Lesson** (top) to stop
+  the lesson you are taking (as square).
 - The text keyboard: click a letter to type it (see also
   [keyboard-typing.md](keyboard-typing.md)).
 - The save lists (Continue's Story Data / Battle Data, Save, Load Game): click a save.
