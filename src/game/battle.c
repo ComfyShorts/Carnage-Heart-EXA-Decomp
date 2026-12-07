@@ -330,6 +330,9 @@ static bool start_battle(void)
         return false;
     g_b.time_limit = set->time_limit;
     g_b.map_size = set->map_size;
+    g_b.condition = set->condition; /* CBattleParam +0 and +0x18 (Test Program) */
+    for (int d = 0; d < 4; d++)
+        g_b.damage_off[d] = set->damage_off[d];
     g_b.gravity = terrain_gravity(set->map, 0.0f);
     SDL_Log("[battle] map %02d gravity %.1f (CStageSetup)", set->map, g_b.gravity > 0.0f ? g_b.gravity : 117.6f);
     const BattleOke *lead = &set->oke[1][0];

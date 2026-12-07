@@ -205,6 +205,15 @@ typedef struct Battle {
      * FUN_0886a4b8): the mode (0-6, -1 none), its b3 and the OKE that asked. The
      * battle camera in battle.c has only its pursue view, so nothing reads it yet. */
     int camera_mode, camera_b3, camera_from;
+    /* CBattleParam's rules (0 = the game's defaults): the condition (+0, FUN_0887e210:
+     * 0 Durability Left %, 1 Remaining OKEs, 2 OKEs & Durability, 3 Defeat Leader)
+     * and the damage switches turned off (+0x18 + 4 i, FUN_0887e260: 0 Knock Down,
+     * 1 Weapon Dam., 2 Armor Dam., 3 Obst. Dam.). */
+    int condition;
+    bool damage_off[4];
+    /* Defeat Leader: when each side's leader (member 0) was destroyed, in battle
+     * seconds; -1 while it stands (CBattleScene +0xd4b94, FUN_0885fc20). */
+    float leader_down[2];
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
@@ -216,6 +225,10 @@ int oke_heat_percent(const Oke *o);
  * the two records in oke[0] (you) and oke[1]). */
 void battle_sim_start(Battle *b, uint32_t seed);
 
+/* Defeat Leader: the side's leader (member 0) stands. */
+bool battle_leader_alive(const Battle *b, int side);
+/* The winner by b->condition: 0 you, 1 the enemy, 2 a draw. */
+int battle_decide(const Battle *b);
 /* A team's live OKEs (CBattleOkeMngr FUN_0881f908) and its durability: the members'
  * HP percentages averaged, destroyed ones as 0. */
 int battle_team_alive(const Battle *b, int side);

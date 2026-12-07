@@ -24,6 +24,9 @@
  * --attacks the lesson program's Attack chip set to Attack Low, High and Far in turn:
  *          each plays its own swing (0x24, 0x23, 0x22), Far lunges forward, not
  *          sideways, and the swings that reach the drone hit it
+ * --rules  the Test Program's Damage Settings and Conditions in team battles: Knock
+ *          Down off never knocks down, Weapon / Armor Dam. off keep those parts' HP,
+ *          Defeat Leader stops the battle once a leader is destroyed
  * --replay three-OKE teams fought with uneven step lengths and a changing pad are
  *          recorded (replay.c) and fought again from the record: every step's
  *          replay_hash and the result must be the same (what Start Replay relies on);
@@ -1303,6 +1306,89 @@ static int replay_teams(int mine, int theirs, int verbose)
     return 1;
 }
 
+/* --rules: the Test Program's Damage Settings and Conditions (CBattleParam +0x18 /
+ * +0) in team battles. With Knock Down off no OKE ever falls; with Weapon Dam. off the
+ * parts on weapon mounts keep their HP, with Armor Dam. off every other part does;
+ * with Defeat Leader the battle stops the step a leader (member 0) is destroyed. */
+static bool mount_part(const Oke *o, int bone)
+{
+    if (!o->motion.s)
+        return false;
+    for (int m = 0; m < OKE_MOUNTS; m++)
+        if (o->motion.s->mount_bone[m] == bone)
+            return true;
+    return false;
+}
+
+static int rules_fight(int mine, int theirs, int condition, int off, int verbose)
+{
+    static Battle b;
+    static int start_hp[MAX_OKES][OKE_BONES];
+    memset(&b, 0, sizeof b);
+    if (!gamedata_available() || !load_team(&b, 0, mine) || !load_team(&b, 1, theirs))
+        return 0;
+    b.condition = condition;
+    b.damage_off[off] = off >= 0;
+    battle_sim_start(&b, 1);
+    for (int i = 0; i < b.count; i++)
+        memcpy(start_hp[i], b.oke[i].part_hp, sizeof start_hp[i]);
+    int steps = 0, falls = 0, lost[2] = {0, 0}, bad = 0;
+    bool leader_seen_down = false;
+    while (b.result < 0 && steps < 60 * 200) {
+        bool l0 = battle_leader_alive(&b, 0), l1 = battle_leader_alive(&b, 1);
+        if (condition == 3 && (!l0 || !l1))
+            leader_seen_down = true; /* a step ran after a leader fell */
+        battle_sim_step(&b, DT);
+        steps++;
+        for (int i = 0; i < b.count; i++) {
+            const Oke *o = &b.oke[i];
+            falls += o->down_left > 0.0f && o->hp > 0;
+            for (int k = 0; k < OKE_BONES; k++)
+                if (o->part_hp[k] < start_hp[i][k]) {
+                    lost[mount_part(o, k) ? 0 : 1]++;
+                    start_hp[i][k] = o->part_hp[k];
+                }
+        }
+    }
+    if (b.result < 0)
+        bad++;
+    if (off == 0 && falls)
+        bad++;
+    if (off == 1 && lost[0])
+        bad++;
+    if (off == 2 && lost[1])
+        bad++;
+    if (leader_seen_down)
+        bad++;
+    if (condition == 3 && b.result >= 0 && battle_leader_alive(&b, 0) && battle_leader_alive(&b, 1) &&
+        b.time < battle_time_limit(&b) - 0.5f && battle_team_alive(&b, 0) && battle_team_alive(&b, 1))
+        bad++; /* stopped early with both leaders standing */
+    static const char *k_res[3] = {"win", "lose", "draw"};
+    if (verbose || bad)
+        printf("%s team %3d vs %3d  cond %d  off %2d  %5.1f s  %-4s  fall-steps %5d  weapon-part hits %3d  other-part hits %3d"
+               "  leaders %d/%d\n",
+               bad ? "FAIL" : "ok  ", mine + 1, theirs + 1, condition, off, b.time, b.result >= 0 ? k_res[b.result] : "-",
+               falls, lost[0], lost[1], battle_leader_alive(&b, 0), battle_leader_alive(&b, 1));
+    return bad ? -1 : 1;
+}
+
+static int rules_test(int verbose, int *fought)
+{
+    int failures = 0;
+    for (int i = 50; i < 56; i++) {
+        static const int k_off[] = {-1, 0, 1, 2};
+        for (int k = 0; k < 4; k++) {
+            int r = rules_fight(i, i + 25, 0, k_off[k], verbose);
+            *fought += r > 0;
+            failures += r < 0;
+        }
+        int r = rules_fight(i, i + 25, 3, -1, verbose);
+        *fought += r > 0;
+        failures += r < 0;
+    }
+    return failures;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1334,6 +1420,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--smoke")) return smoke_test(1);
         else if (!strcmp(argv[i], "--bullet-models")) all = 16;
         else if (!strcmp(argv[i], "--effects")) all = 17;
+        else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1371,7 +1458,9 @@ int main(int argc, char **argv)
         return 0;
     }
     int fought = 0, failures = 0, decided = 0;
-    if ((all >= 4 && all <= 12) || all >= 14) {
+    if (all == 18) {
+        failures += rules_test(verbose, &fought);
+    } else if ((all >= 4 && all <= 12) || all >= 14) {
         int r = all == 4   ? manual_test(verbose)
                 : all == 5 ? melee_test(verbose)
                 : all == 6 ? turn_test(verbose)

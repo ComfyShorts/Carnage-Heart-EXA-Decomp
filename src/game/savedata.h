@@ -291,6 +291,14 @@ int savedata_test_time(void);     /* seconds */
 void savedata_set_test_time(int seconds);
 int savedata_test_barricade(void); /* 0 Off, 1 Normal, 2 Damage */
 void savedata_set_test_barricade(int b);
+/* The condition (CBattleParam +0): 0 Durability Left %, 1 Remaining OKEs, 2 OKEs &
+ * Durability, 3 Defeat Leader. */
+int savedata_test_condition(void);
+void savedata_set_test_condition(int c);
+/* The damage switches (CBattleParam +0x18): 0 Knock Down, 1 Weapon Dam., 2 Armor
+ * Dam., 3 Obst. Dam.; on in a new game. */
+bool savedata_test_damage(int i);
+void savedata_set_test_damage(int i, bool on);
 
 /* CMenuLimitDataBase (+0x479B0, FUN_0889d278): words of 0 / 1 that switch menu items
  * off and on. Word 6 + n is OKE Configuration's item n (FUN_0895e3c4), word 0x67 + n

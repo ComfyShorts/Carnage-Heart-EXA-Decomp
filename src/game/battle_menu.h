@@ -41,6 +41,9 @@ typedef struct BattleSetup {
     int barricade;        /* 0 none, 1 normal, 2 damaging */
     bool arena;           /* from the Battle Arena (else the Test Program) */
     int kind;             /* CBattleParam +0x6c4 (BKIND_* in battle_pause.h): the battle menu's rows */
+    /* Added after replay version 3 (replay.c reads setups without them as 0): */
+    int condition;        /* CBattleParam +0: 0-3, see savedata_test_condition */
+    bool damage_off[4];   /* CBattleParam +0x18's switches, off (0 Knock Down ... 3 Obst. Dam.) */
 } BattleSetup;
 
 void battle_menu_start(void);
