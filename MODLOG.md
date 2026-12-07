@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: bullets fly straight over hills and hit the ground (railgun shock wave)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-uhzdiu` (not merged)
+- **What changed:** a bullet's height is now its height in the world. Before, the port
+  kept "height over the ground under the bullet", so over hills every shot rose and
+  dipped with the ground on its way to the enemy. Now it flies in a straight line
+  (CBattleBulletManager FUN_088125e0), and a bullet that goes below the ground ends
+  there with its bullet row's ground effect and sound (FUN_0881086c). For the railgun
+  (60 / 80 mm Pellet, bullets 18-19) that is `ef_skw01`, a shock wave ring flat on the
+  ground, and sound 50. The sim gets the terrain's height through a new
+  `Battle.ground` callback (battle.c).
+- **Why:** the owner saw bullets follow the map's contours in the port but not in
+  PPSSPP, and saw railgun effects in PPSSPP that the port never showed.
+- **Real or guess or not tested:**
+  - straight 3D flight, the 500-unit limit on height too: real (FUN_088125e0).
+  - ground hit effect `+0x10` and sound `+0x18`: real (FUN_0881086c, table 0x08bca59c).
+  - ground test by the terrain's height at half-unit steps instead of the map's
+    triangles (FUN_08813fa4 kind 3): a close stand-in.
+  - the muzzle's world height uses the ground under the OKE's centre (where the model
+    stands): port choice.
+  - the railgun's muzzle ring (`ef_snc00`), hit effect (`ef_drg00`), firing sound 0x22
+    and hit sound 42 were already played since PR 70; checked again in a cloud battle
+    (sounds started, effects drawn). Not compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; ctest
+  `battle_ground_shots` (CHEXA_DISC set). In a battle on a hilly map (Battle Mission
+  39-49 in Story, or Battle Mode maps with hills), shots should cross hills in straight
+  lines, and misses that reach the ground should leave a hit effect there; a railgun
+  miss leaves a flat ring spreading on the ground.
+- **Docs updated:** `docs/battle.md` (Bullets and missiles, Effects, Hits, Battle
+  sounds, Missing).
+- **Known gaps:** which OKE a shot hits is still tested in the field plane (a shot can
+  still hit an OKE it would fly over); grenade gravity (`+0x30`) isn't simulated;
+  obstacle hits (FUN_0881074c) aren't; replays recorded before this change can play
+  out differently, since shots that hit the ground now end early.
 ## 2026-12-07: Time between a weapon's shots
 
 - **Date:** 2026-12-07

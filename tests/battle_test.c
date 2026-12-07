@@ -531,6 +531,82 @@ static int muzzle_test(int verbose)
 
 
 
+/* --ground-shots: bullets fly straight in the world, not along the ground
+ * (CBattleBulletManager FUN_088125e0 moves them in 3D), and one that meets the
+ * ground ends there with its bullet row's ground effect (+0x10) and sound (+0x18)
+ * (FUN_0881086c). The arena presets fight over rolling hills (up to 30 units); each
+ * shot's height must change only by its own speed while the ground under it rises
+ * and falls, no live bullet may be under the ground, and the railgun's ground hit
+ * (bullets 18-19: ef_skw01, sound 50) must be in the table. */
+static float hills(void *user, float x, float y)
+{
+    (void)user;
+    return 15.0f + 15.0f * sinf(x * 0.05f) * cosf(y * 0.04f);
+}
+
+static int g_ground_sounds;
+static void ground_sound(void *user, int se, float x, float y)
+{
+    (void)user, (void)x, (void)y;
+    g_ground_sounds += se == 50;
+}
+
+static int ground_shots_test(int verbose)
+{
+    static Battle b;
+    int straight = 0, bent = 0, buried = 0, ground_fx = 0, shots = 0;
+    for (int i = 1; i <= 50; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        b.ground = hills;
+        b.sound = ground_sound;
+        battle_sim_start(&b, 1);
+        static Shot last[MAX_SHOTS];
+        memset(last, 0, sizeof last);
+        bool seen_fx[MAX_FX] = {0};
+        for (int steps = 0; b.result < 0 && steps < 60 * 40; steps++) {
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < MAX_SHOTS; k++) {
+                const Shot *s = &b.shots[k], *l = &last[k];
+                if (s->live && l->live && s->mine < 0 && !s->melee && s->age > l->age) {
+                    float want = l->z + l->vz * DT, ground = hills(NULL, s->x, s->y);
+                    bool ok = fabsf(s->z - want) < 1e-3f;
+                    straight += ok;
+                    bent += !ok;
+                    if (s->z < ground - 1e-3f) {
+                        buried++;
+                        if (verbose)
+                            printf("FAIL bullet %d at %.1f under the ground at %.1f\n", s->bullet, s->z, ground);
+                    }
+                }
+                if (s->live && !l->live && s->mine < 0 && !s->melee)
+                    shots++;
+                last[k] = *s;
+            }
+            for (int k = 0; k < MAX_FX; k++) {
+                const BattleFx *f = &b.fx[k];
+                if (!f->live || f->age > DT * 1.5f) {
+                    seen_fx[k] = f->live;
+                    continue;
+                }
+                if (!seen_fx[k] && (f->effect == 0x10 || f->effect == 0x11 || (f->effect >= 0x26 && f->effect <= 0x28)))
+                    ground_fx++;
+                seen_fx[k] = true;
+            }
+        }
+    }
+    int rail_fx = (int)gamedata_word(0x003C659Cu + 18u * 0x28u + 0x10u, 0);
+    int rail_se = (int)gamedata_word(0x003C659Cu + 18u * 0x28u + 0x18u, 0);
+    printf("ground-shots: %d shots, %d steps straight, %d bent, %d under the ground, %d ground effects, "
+           "%d sound-50 plays; railgun ground effect 0x%X sound %d\n",
+           shots, straight, bent, buried, ground_fx, g_ground_sounds, rail_fx, rail_se);
+    return shots < 20 || bent || buried || ground_fx < 5 || rail_fx != 0x11 || rail_se != 50 ? -1 : 1;
+}
+
 /* --bullet-models: every bullet row (0x08bca59c, 0x28 a row) names models from the
  * bullet model list (0x08c7a498, 61 names) that load from the disc, as battle.c's
  * draw_bullet3d needs; the missile smoke's model 0x3c too. */
@@ -1532,6 +1608,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--tank-speed")) all = 19;
         else if (!strcmp(argv[i], "--fire-rate")) all = 20;
+        else if (!strcmp(argv[i], "--ground-shots")) all = 21;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1586,6 +1663,7 @@ int main(int argc, char **argv)
                 : all == 17 ? effects_test(verbose)
                 : all == 19 ? tank_speed_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
+                : all == 21 ? ground_shots_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
