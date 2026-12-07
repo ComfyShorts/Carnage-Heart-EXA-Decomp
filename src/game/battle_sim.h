@@ -22,7 +22,6 @@
 #define MOVE_SPEED 50.0f    /* units per second */
 #define QUICK_SPEED 160.0f
 #define TURN_SPEED 180.0f   /* degrees per second */
-#define BURST_GAP 0.1f      /* stand-in: seconds between the shots of a burst */
 #define MELEE_RANGE 36.0f   /* stand-in for bodies without motion scripts */
 #define MELEE_DAMAGE 10     /* stand-in: % of max HP, for the same */
 #define DOWN_TIME 2.5f      /* stand-in: seconds a knocked-down OKE stays down */
@@ -98,7 +97,11 @@ typedef struct Oke {
     int firing;        /* weapon slot being fired, -1 none */
     bool armed;        /* the weapon script pulled the trigger */
     int burst_left;
-    float burst_timer;
+    /* Each weapon slot's wait before it can shoot again (slot +0x54, FUN_0883a3e8 /
+     * FUN_0883a448), and the fire chip's setting that scales it (+0x6c, the table
+     * at 0x08bd1800). The wait runs down whether or not the slot is firing. */
+    float weapon_cool[5];
+    int fire_setting;
     /* The fire control's chip state (+0xb470): the readied weapon (+0x10, Start
      * Reticle), state 3 "aiming" (+0x0) and the mode of the last fire chip (+0xc:
      * 1 Shoot Reticle, 2 Select and Fire, 3 Firing Direction). */
@@ -205,6 +208,15 @@ typedef struct Battle {
      * FUN_0886a4b8): the mode (0-6, -1 none), its b3 and the OKE that asked. The
      * battle camera in battle.c has only its pursue view, so nothing reads it yet. */
     int camera_mode, camera_b3, camera_from;
+    /* CBattleParam's rules (0 = the game's defaults): the condition (+0, FUN_0887e210:
+     * 0 Durability Left %, 1 Remaining OKEs, 2 OKEs & Durability, 3 Defeat Leader)
+     * and the damage switches turned off (+0x18 + 4 i, FUN_0887e260: 0 Knock Down,
+     * 1 Weapon Dam., 2 Armor Dam., 3 Obst. Dam.). */
+    int condition;
+    bool damage_off[4];
+    /* Defeat Leader: when each side's leader (member 0) was destroyed, in battle
+     * seconds; -1 while it stands (CBattleScene +0xd4b94, FUN_0885fc20). */
+    float leader_down[2];
 } Battle;
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
@@ -216,6 +228,10 @@ int oke_heat_percent(const Oke *o);
  * the two records in oke[0] (you) and oke[1]). */
 void battle_sim_start(Battle *b, uint32_t seed);
 
+/* Defeat Leader: the side's leader (member 0) stands. */
+bool battle_leader_alive(const Battle *b, int side);
+/* The winner by b->condition: 0 you, 1 the enemy, 2 a draw. */
+int battle_decide(const Battle *b);
 /* A team's live OKEs (CBattleOkeMngr FUN_0881f908) and its durability: the members'
  * HP percentages averaged, destroyed ones as 0. */
 int battle_team_alive(const Battle *b, int side);

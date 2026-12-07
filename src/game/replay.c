@@ -3,6 +3,7 @@
 #include "replay_camera.h"
 #include "battle.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -220,7 +221,11 @@ void replay_clear(void)
 
 #define FILE_MAGIC "CHEXA-PC REPLAY"   /* 16 bytes with its NUL */
 #define FILE_VERSION 3u  /* 1: no seconds / camera; 2: places in field units */
-#define HEADER_SIZE (16u + 4u + 48u + 4u * 8u + (uint32_t)sizeof(BattleSetup))
+#define HEADER_BASE (16u + 4u + 48u + 4u * 8u)
+#define HEADER_SIZE (HEADER_BASE + (uint32_t)sizeof(BattleSetup))
+/* Replays saved before BattleSetup had the condition and damage switches: their
+ * setup ends at kind; the rest reads as 0 (the game's defaults). */
+#define OLD_SETUP_SIZE ((uint32_t)offsetof(BattleSetup, condition))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
 static void put32(uint8_t **p, uint32_t v)
@@ -325,7 +330,7 @@ static float bits_float(uint32_t u)
 bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
 {
     memset(r, 0, sizeof *r);
-    if (size < HEADER_SIZE || memcmp(data, FILE_MAGIC, 16))
+    if (size < HEADER_BASE || memcmp(data, FILE_MAGIC, 16))
         return false;
     const uint8_t *p = data + 16;
     uint32_t version = get32(&p);
@@ -334,8 +339,10 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     memcpy(r->build, p, 48);
     r->build[47] = 0;
     p += 48;
-    if (get32(&p) != sizeof(BattleSetup))
+    uint32_t setup_size = get32(&p);
+    if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE)
         return false;
+    size_t header = HEADER_BASE + setup_size;
     uint32_t count = get32(&p);
     r->seed = get32(&p);
     r->gravity = bits_float(get32(&p));
@@ -344,10 +351,10 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     r->end_hash = get32(&p);
     uint32_t steps = get32(&p);
     if (count < 2 || count > MAX_OKES || steps > (1u << 24) ||
-        size != HEADER_SIZE + OKE_SIZE * count + 12u * (size_t)steps + (version >= 2u ? extra_size((int)count) : 0u))
+        size != header + OKE_SIZE * count + 12u * (size_t)steps + (version >= 2u ? extra_size((int)count) : 0u))
         return false;
-    memcpy(&r->setup, p, sizeof r->setup);
-    p += sizeof r->setup;
+    memcpy(&r->setup, p, setup_size);
+    p += setup_size;
     r->count = (int)count;
     for (uint32_t i = 0; i < count; i++) {
         r->side[i] = (int)get32(&p);

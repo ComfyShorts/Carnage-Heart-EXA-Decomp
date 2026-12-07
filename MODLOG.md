@@ -37,6 +37,99 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** lesson pictures with buttons drawn in them stay PSP; only the first
   bound key is shown; the Notes keyboard's D-pad key keeps its picture.
 
+## 2026-12-07: Time between a weapon's shots
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-iwio22` `7d1a48a` (not merged)
+- **What changed:** each weapon slot waits its weapon's real time between shots, which
+  is the weapon's frames (4 for machine guns up to 19 for the biggest guns) × the
+  body's rate × option 8 × the fire chip's setting. The wait carries across fire
+  chips. Before, every weapon fired every 0.1 s, and each new fire chip reset the wait.
+  New test `battle_fire_rate`.
+- **Why:** the owner saw their OKE shoot much faster in the port than in PPSSPP.
+- **Real or guess or not tested:**
+  - the wait and its parts (`FUN_0883a3e8`, `FUN_0883a448`, `FUN_0884299c`,
+    `FUN_088426c0`, `FUN_08842760`, tables `0x08bd5a34`, `0x08bd1800`, body `+0x2c`):
+    real (export), the numbers are read from the EBOOT.
+  - in 30 arena fights no weapon fired faster than its wait (65 weapons): real, cloud
+    test; with the old 0.1 s the test fails.
+  - Windows / PPSSPP side by side: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle:
+  guns should fire at their own pace (a 12-frame gun about every 0.4 s), not all every
+  0.1 s. In WSL:
+  `ctest --test-dir build/pc-m32 -R battle_fire_rate`.
+- **Docs updated:** `docs/battle.md` (Time between shots; the old "a burst fires
+  every 0.1 s" removed).
+- **Known gaps:** launcher multi-round volleys, the 0x20b count, and the gun-raised
+  check (`FUN_0884114c`) aren't modelled.
+
+## 2026-12-07: OKE move speed (move brake and load percent)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-iwio22` `0298688` (not merged)
+- **What changed:** motion scripts now run the game's command 0x206, an extra brake
+  that every move script uses next to its pushes, and every command with modifier 0 is
+  scaled by the OKE's load percent (weight against payload, options, low HP), as
+  `CBattleOkeScript::Update` does. Bad Dream driven forward now tops out near 105 km/h
+  instead of 376-444 km/h. Heavier OKEs move, turn and play attack / weapon scripts
+  more slowly, lighter ones faster. New test `battle_tank_speed`.
+- **Why:** the owner's battle with Bad Dream (body 20, a tank): the RC camera looked far
+  too close going backward and too far going forward. The camera matched the game; the
+  tank ran at 376 km/h where PPSSPP showed 110-114, and the camera's look-at point lags
+  a fast OKE.
+- **Real or guess or not tested:**
+  - 0x206 brake (`FUN_088491fc`: `+0xb67c` / `+0xb680`, used in `FUN_0884df08`): real
+    (export and machine code).
+  - load percent (`FUN_0884fa9c`, `FUN_088415a0`, `FUN_088416dc`) and the scaling
+    (`FUN_08858c8c` / `d44` / `ddc`): real; energy weight uses the card's energy because
+    the port doesn't use energy up in battle (approximation).
+  - 105 km/h for the lesson Agrios card with Bad Dream's body (load 75%): real, cloud
+    test. The owner's own Bad Dream: not tested.
+  - RC camera code against `FUN_0886fbf4` / `FUN_0886ffe8`: checked, unchanged.
+  - Fire rate: only the script part changes (heavier = slower weapon scripts); the
+    gun's own shot spacing (`BURST_GAP`) is still a stand-in, not checked.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle
+  driving Bad Dream: forward should read about 100-120 KM on the speed readout, and
+  the camera should stay about as close as standing still. In WSL:
+  `ctest --preset m32 -R battle_tank_speed` (needs the disc at /mnt/c/psp/chexa).
+- **Docs updated:** `docs/battle.md` (Walking and turning, Movement modifiers, Move
+  brake).
+- **Known gaps:** energy isn't spent in battle; modifiers 1-3 left out; gun shot
+  spacing is a stand-in.
+## 2026-12-07: Test Program Damage Settings and Conditions
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-wi7r0o` (not merged)
+- **What changed:** Battle > Test Program's **Damage Settings** and **Conditions** items
+  open their screens instead of logging "isn't ported". Damage Settings is the game's
+  `CDamageSettingWnd` (Knock Down, Weapon Dam., Armor Dam., Obst. Dam., each On / Off;
+  up / down, left / right, circle keeps, cross drops; mouse clicks On / Off). Conditions
+  is a 4-row popup (Durability Left %, Remaining OKEs, OKEs & Durability, Defeat
+  Leader). Both are saved in the save's `CBattleParam` (+0x18 and +0). The test battle
+  uses them: Knock Down off = no knock-downs; Weapon / Armor Dam. off = those parts keep
+  their HP (weapons can't be lost / armour doesn't wear); the condition picks the winner
+  at time out, and Defeat Leader ends the battle when a leader falls. The window's code
+  moved out of `matchmake.c` into `src/game/damage_wnd.c`, shared by both screens.
+  `BattleSetup` gained `condition` and `damage_off[4]`; replays saved before this still
+  load (with the default rules).
+- **Why:** the owner's screenshot showed both items weren't ported.
+- **Real or guess or not tested:**
+  - screens, positions, strings, input: real (`FUN_08827c98`, `FUN_088b53d4` /
+    `FUN_088b56a4` / `FUN_088b59cc`, `FUN_08826468`, `FUN_08826554`); checked on cloud shots;
+    not yet compared with a PPSSPP shot of the Test Program's copy; not tested on Windows
+  - winner by condition, Defeat Leader end: real (`FUN_088689c8`, `FUN_08874ec0`)
+  - knock-down / part damage switches: real (`FUN_08851d30`, `FUN_088412b0`); guess: every
+    weapon mount counts as a weapon part (the game also checks the weapon is in use)
+  - Obst. Dam.: saved and shown, no effect (no breakable obstacles in the port)
+  - Arena / missions: still condition 0 and all damage on (their own rules not passed in)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle >
+  Test Program > Damage Settings (turn Knock Down off, circle) and Conditions (pick
+  Defeat Leader), Start Test. `ctest -R battle_rules` (no disc needed) and
+  `chexa-battle-test --rules -v` (with the disc) check the rules.
+- **Docs updated:** `docs/screens.md` (Damage Settings / Conditions row), `docs/battle.md`
+  (end of the battle, Damage Settings), README.
+- **Known gaps:** the cursor's slide animation; Obst. Dam.; arena / mission conditions.
+
 ## 2026-12-07: Chip Grid Library layout fixes
 
 - **Date:** 2026-12-07
