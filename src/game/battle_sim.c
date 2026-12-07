@@ -2106,6 +2106,65 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
             o->vm.prog[0].width, o->vm.prog[0].width);
 }
 
+/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
+int body_weight(int body);
+int body_weapons(int body);
+int oke_payload(const OkeDataBase *card);
+int oke_energy_amount(const OkeDataBase *card);
+int armor_weight(const OkeDataBase *card, int armor);
+int add_armor_weight(const OkeDataBase *card, int add_armor);
+int weapon_weight(int weapon, int ammo);
+int option_weight(int option);
+int cpu_weight(int cpu);
+int32_t hw_get(const OkeDataBase *card, int off);
+
+/* The load percent CBattleOke keeps at +0x10 (FUN_0884fa9c sets it every frame), which
+ * scales the motion scripts (oke_script.c, OkeMotion.load).
+ *   FUN_088415a0: the weight now x 100 / the payload (FUN_089ed624), with the part
+ *   over or under 100 halved. The weight now is the body (FUN_089ed5fc), the energy
+ *   (FUN_089edbd4: 200 per 1000), armour and added armour (FUN_089edcc0 with 0), each
+ *   weapon slot with the ammunition left (FUN_089edc3c) and the options and CPU
+ *   (FUN_089ede44).
+ *   FUN_088416dc: from 100, +10 for each running option of part 2 or 3, -20 for one
+ *   running part 6 (-40 for two or more), + (20 - HP%) under 20% HP; then
+ *   x the weight percent / 100, held to 50-180.
+ * The port doesn't use energy up in battle, so the energy is what the card carries. */
+static int load_percent(const Oke *o)
+{
+    const OkeDataBase *c = &o->rec;
+    int body = body_of(o), payload = oke_payload(c);
+    if (payload <= 0)
+        return 100;
+    int w = body_weight(body) + oke_energy_amount(c) * 200 / 1000 + armor_weight(c, hw_get(c, 0x280)) +
+            add_armor_weight(c, hw_get(c, 0x284));
+    for (int i = 0; i < body_weapons(body) && i < 5; i++)
+        w += weapon_weight(o->weapon[i], o->ammo[i]);
+    for (int i = 0; i < o->option_slots; i++)
+        w += option_weight(o->option_id[i]);
+    w += cpu_weight(hw_get(c, 0x288));
+    int pct = w * 100 / payload;
+    if (pct < 100)
+        pct = 100 - (100 - pct) / 2;
+    else if (pct > 100)
+        pct = (pct - 100) / 2 + 100;
+    int base = 100, fast = 0;
+    for (int i = 0; i < OKE_OPTIONS; i++) {
+        if (o->option_left[i] <= 0.0f)
+            continue;
+        if (o->option_id[i] == 6)
+            fast++;
+        else if (o->option_id[i] > 1 && o->option_id[i] < 4)
+            base += 10;
+    }
+    if (fast > 0)
+        base -= fast > 1 ? 40 : 20;
+    int hp = oke_hp_percent(o);
+    if (hp < 20)
+        base += 20 - hp;
+    int v = base * pct / 100;
+    return v < 50 ? 50 : v < 180 ? v : 180;
+}
+
 static void oke_step(Oke *o, float dt)
 {
     if (o->halt_left > 0.0f)
@@ -2144,6 +2203,7 @@ static void oke_step(Oke *o, float dt)
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
+        o->motion.load = load_percent(o);
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->scripted) {
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));

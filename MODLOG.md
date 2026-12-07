@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: OKE move speed (move brake and load percent)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-iwio22` (not committed yet)
+- **What changed:** motion scripts now run the game's command 0x206, an extra brake
+  that every move script uses next to its pushes, and every command with modifier 0 is
+  scaled by the OKE's load percent (weight against payload, options, low HP), as
+  `CBattleOkeScript::Update` does. Bad Dream driven forward now tops out near 105 km/h
+  instead of 376-444 km/h. Heavier OKEs move, turn and play attack / weapon scripts
+  more slowly, lighter ones faster. New test `battle_tank_speed`.
+- **Why:** the owner's battle with Bad Dream (body 20, a tank): the RC camera looked far
+  too close going backward and too far going forward. The camera matched the game; the
+  tank ran at 376 km/h where PPSSPP showed 110-114, and the camera's look-at point lags
+  a fast OKE.
+- **Real or guess or not tested:**
+  - 0x206 brake (`FUN_088491fc`: `+0xb67c` / `+0xb680`, used in `FUN_0884df08`): real
+    (export and machine code).
+  - load percent (`FUN_0884fa9c`, `FUN_088415a0`, `FUN_088416dc`) and the scaling
+    (`FUN_08858c8c` / `d44` / `ddc`): real; energy weight uses the card's energy because
+    the port doesn't use energy up in battle (approximation).
+  - 105 km/h for the lesson Agrios card with Bad Dream's body (load 75%): real, cloud
+    test. The owner's own Bad Dream: not tested.
+  - RC camera code against `FUN_0886fbf4` / `FUN_0886ffe8`: checked, unchanged.
+  - Fire rate: only the script part changes (heavier = slower weapon scripts); the
+    gun's own shot spacing (`BURST_GAP`) is still a stand-in, not checked.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle
+  driving Bad Dream: forward should read about 100-120 KM on the speed readout, and
+  the camera should stay about as close as standing still. In WSL:
+  `ctest --preset m32 -R battle_tank_speed` (needs the disc at /mnt/c/psp/chexa).
+- **Docs updated:** `docs/battle.md` (Walking and turning, Movement modifiers, Move
+  brake).
+- **Known gaps:** energy isn't spent in battle; modifiers 1-3 left out; gun shot
+  spacing is a stand-in.
+
 ## 2026-12-07: Chip Grid Library layout fixes
 
 - **Date:** 2026-12-07

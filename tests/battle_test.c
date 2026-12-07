@@ -1303,6 +1303,49 @@ static int replay_teams(int mine, int theirs, int verbose)
     return 1;
 }
 
+/* ---- Top speed of a tank driven by the pad (Bad Dream, body 20) ----
+ * The OKE Controls lesson's Agrios card with its body swapped for Bad Dream's. Its
+ * Forward script (1) pushes 2 x 67.5 for 8 frames with a 0x206 brake of 0.14 for 8
+ * frames, twice, then loops. With the brake the speed settles where the push and
+ * the brake meet, about 135 / (0.14 x 30 + 0.3) = 30 units/s (108 km/h) before the
+ * load percent; PPSSPP showed the owner's Bad Dream at 110-114 km/h. Without the
+ * brake it ran up past 370 km/h. The load percent (OkeMotion.load) stays 50-180. */
+static int tank_speed_test(int verbose)
+{
+    static Battle b;
+    memset(&b, 0, sizeof b);
+    if (!load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec)) {
+        printf("FAIL: the OKE Controls lesson's designs aren't in the pack\n");
+        return -1;
+    }
+    int32_t body = 20;
+    memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
+    b.oke[1].side = 1;
+    b.time_limit = 180.0f;
+    b.map_size = 1000.0f;
+    battle_sim_start(&b, 1);
+    Oke *a = &b.oke[0];
+    int top = 0, sum = 0, n = 0;
+    b.pad_buttons = 0x10; /* Up */
+    for (float t = 0; t < 4.0f && b.result < 0; t += DT) {
+        battle_sim_step(&b, DT);
+        int v = oke_speed_kmh(a);
+        if (v > top)
+            top = v;
+        if (t >= 2.0f) {
+            sum += v;
+            n++;
+        }
+    }
+    b.pad_buttons = 0;
+    int mean = n ? sum / n : 0;
+    bool ok = a->motion.s && a->motion.load >= 50 && a->motion.load <= 180 && top >= 70 && top <= 160 && mean >= 60;
+    if (verbose || !ok)
+        printf("%s Bad Dream, Up held 4 s: load %d%%, top %d km/h, mean over the last 2 s %d km/h\n", ok ? "  " : "FAIL",
+               a->motion.load, top, mean);
+    return ok ? 1 : -1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1334,6 +1377,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--smoke")) return smoke_test(1);
         else if (!strcmp(argv[i], "--bullet-models")) all = 16;
         else if (!strcmp(argv[i], "--effects")) all = 17;
+        else if (!strcmp(argv[i], "--tank-speed")) all = 18;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1384,6 +1428,7 @@ int main(int argc, char **argv)
                 : all == 14 ? muzzle_test(verbose)
                 : all == 15 ? lock_box_test(verbose)
                 : all == 17 ? effects_test(verbose)
+                : all == 18 ? tank_speed_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
