@@ -869,6 +869,7 @@ static void run_commands(void)
                 savedata_team_set_card(0, 0, v - 1);
                 savedata_team_set_card(0, 1, -1);
                 savedata_team_set_card(0, 2, -1);
+                savedata_set_mission_team(0);
                 SDL_Log("[scene] op 0x2C: the battle team is now card %d alone", v);
             } else if (op == 0x2D && v >= 1 && v <= 0xBE)
                 savedata_story_set_2b28(v - 1);

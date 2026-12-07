@@ -24,8 +24,13 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     `FUN_08962300`..`FUN_08962c80`, `FUN_089630b8`..`FUN_08963e3c`,
     `FUN_089643ac`..`FUN_08964ef0`, and the start-up code at `0x089650b0` that fills
     the stage picture table).
-  - "You don't have a team selected." when Start Mission is chosen with no team:
-    guess at where the game shows string 0x2F.
+  - the team: the save's mission team word (+0x40C04, FUN_0889ce20), which Select
+    Team sets (FUN_088847f8) and the lessons' op 0x2C sets to 0: real. So on the
+    lessons' missions, where the save's menu words hide Select Team, Start Mission
+    fights with that team (fixed after the owner's Windows test: three saves showed
+    only Start Mission, and the port had no team for it).
+  - "You don't have a team selected." (0x2F) with no team and "...your team is not set
+    up yet" (0x1C) with an empty team: guesses at where the game shows them.
   - the team rule checks (strings 0x1C-0x26) aren't ported; the lesson input lock
     isn't enforced (as before).
   - checked in a cloud run (software renderer) on mission 39 (story step 48): the

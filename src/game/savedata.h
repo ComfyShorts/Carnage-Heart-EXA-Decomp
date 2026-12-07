@@ -305,6 +305,10 @@ void savedata_set_test_damage(int i, bool on);
  * the System Menu's (FUN_0895e8d4). */
 #define LIMIT_DESIGN 6
 #define LIMIT_SYSTEM 0x67
+/* The team a mission fights with (+0x40C04, FUN_0889ce20): set by the mission screen's
+ * Select Team (FUN_088847f8) and by the lessons' op 0x2C (to 0); -1 out of range. */
+int savedata_mission_team(void);
+void savedata_set_mission_team(int team);
 int savedata_menu_limit(int word);
 void savedata_set_menu_limit(int word, int value);
 /* The 12 words at +0x40C08 of the shared block (FUN_0889c420 clears them, word 11 = 1).

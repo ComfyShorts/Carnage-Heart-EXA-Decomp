@@ -929,8 +929,11 @@ static void build_mission_menu(void)
 
 static void open_mission(void)
 {
-    if (g.arena_team < 0 && team_menu_selected() >= 0)
-        g.arena_team = team_menu_selected(); /* the team chosen last (FUN_08884880) */
+    /* The card shows the save's mission team (FUN_08884880 -> +0x40C04) when it is a
+     * team the player has (FUN_08884608); without Select Team on the menu (the
+     * lessons' missions) Start Mission fights with it. */
+    int t = savedata_mission_team();
+    g.arena_team = t >= 0 && savedata_team_status(t) == 1 ? t : -1;
     g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
     mission_screen_load(savedata_story_battle());
     build_mission_menu();
@@ -958,6 +961,8 @@ static int update_mission(void)
             push(SCR_TEAMS);
         } else if (g.arena_team < 0) {
             g.message = s_mission(0x2F); /* "You don't have a team selected." */
+        } else if (savedata_team_count(g.arena_team) == 0) {
+            g.message = s_mission(0x1C); /* "... your team is not set up yet." */
         } else { /* mode 6 */
             g.ask_kind = ASK_MISSION;
             ui_ask_open(&g.ask, s_mission(0x27), s_test(31), s_test(32), 0);
@@ -1826,6 +1831,8 @@ static int update_teams(void)
             g.message = team_string(0x49);
         else {
             g.arena_team = g.team_cursor;
+            if (g.teams_for_mission) /* FUN_088847f8: the save's mission team */
+                savedata_set_mission_team(g.team_cursor);
             g.teams_for_mission = false; /* the mission's: back to its menu (FUN_0881b478) */
             pop();
         }
