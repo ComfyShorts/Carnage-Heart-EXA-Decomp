@@ -52,6 +52,87 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** heat from running options, the end fade, the burst scripts
   0x27-0x29, launcher shell gravity.
 
+## 2026-12-07: Installed Data left out of the System Menu
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (PR 85, not merged)
+- **What changed:** the System Menu no longer shows Installed Data (item id 7), like
+  Backlight. New page `docs/mod-features/no-installed-data-item.md`.
+- **Why:** the owner's choice (decision card): the PSP item installs the game's data to
+  the memory stick, which means nothing on a PC.
+- **Real or guess or not tested:** id 7 = Installed Data: real (the only System Menu id
+  the port had no case for besides Backlight, and the owner's screenshot shows it
+  between Sound Levels and Title Screen); hidden in the menu: not tested in a run.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Story Mode hub >
+  System Menu: Save Game, Load Game, Sound Levels, Title Screen.
+- **Docs updated:** `docs/mod-features/no-installed-data-item.md`, its README index.
+- **Known gaps:** none.
+
+## 2026-12-07: Prompts follow the English game's ○ / × swap; lesson and dialogue mouse
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (PR 85, not merged)
+- **What changed:** the owner's Windows test showed "X Paste" on the card copy, but X
+  cancels. The English game swaps circle and cross for menu presses (`FUN_08b0e160`
+  turns a 0x2000 query into 0x4000 and back), so its guides and text call the confirm
+  button × and back ○, while the code (and the port, with Z on circle) confirms with
+  circle. Menu prompts now swap them: a guide's × and "press the × button" show the
+  circle key (Z, left click), ○ the cross key (X, right click). Held buttons ("keep the
+  × button held down") and battle buttons ("press ○ to fire", Assign Button, Notes tags,
+  battle hints) are not swapped. Also the mouse: a left click goes to the next page of
+  the lesson / story dialogue, lesson cards can be pointed at and clicked, and Stop
+  Lesson can be clicked.
+- **Why:** the owner's test (Paste prompt wrong; lesson and dialogue not clickable).
+- **Real or guess or not tested:**
+  - the swap: real (`FUN_08b0e160` in the Ghidra export; every English lesson line
+    says × to confirm and ○ to go back; held checks and the chips read the buttons as
+    they are);
+  - the sentence test for battle / held words: guess (checked on all lesson lines with
+    ○ / ×);
+  - dialogue click and lesson card click: real (cloud run: clicks advanced
+    tutorial01a / 01b and started lesson 2); Stop Lesson click: not tested;
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Select OKE Card,
+  S (copy), the guide shows `Z` + left mouse `Paste` and Z pastes; Lesson 1 says
+  "press the Z key"; click the dialogue and a lesson card.
+- **Docs updated:** `keyboard-mouse-prompts.md`, `mouse-menus.md`.
+- **Known gaps:** the title bar hint isn't swapped.
+
+## 2026-12-07: Keyboard and mouse button prompts
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (not merged)
+- **What changed:** the screens show the PC keys instead of PSP buttons (a port
+  feature, on by default). Guide lines get key caps with your first bound key, plus a
+  small mouse picture where a click or the wheel does the same. Help text, lesson and
+  story dialogue and the Assign Button list swap phrases such as "the ○ button" to
+  "the Z key". The lesson guide, Stop Lesson, the chip grid zoom hint, the Notes tags
+  and tag keyboard, and `--battle-hints` show keys too. Setting: F1 > Port features >
+  **Button prompts** (Keyboard and mouse / Keyboard only / PSP buttons), live;
+  `settings.ini` `[port] button_prompts`; `--button-prompts`. New file
+  `src/game/key_prompt.c`.
+- **Why:** the owner asked for every PSP button prompt to be replaced with keyboard and
+  mouse ones.
+- **Real or guess or not tested:**
+  - guide lines on OKE Configuration, card list, Hardware, Software Setup, Edit Chips,
+    OKE Customization, emblems, Notes, Test Program, Matchmaking: real (cloud shots,
+    no overlap seen);
+  - help text phrases (emblem "Keep the X key held down"), lesson dialogue ("press the
+    X key"), lesson guide, Stop Lesson: real (cloud shots);
+  - phrase list: real (collected from the EBOOT strings and all 68 `adv/*.chs`);
+  - Assign Button list and `--battle-hints`: not tested in a screenshot (unit test of
+    the phrase only);
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then open OKE
+  Configuration > Select OKE Card (bottom left should read `A Delete  S Copy` in key
+  caps), and Lesson 1 (dialogue says "press the X key"). F1 > Port features > Button
+  prompts > PSP buttons brings the game's pictures back at once. Unit test:
+  `build/pc-m32/chexa-key-guide-test -v`.
+- **Docs updated:** `docs/mod-features/keyboard-mouse-prompts.md` (new), its README
+  index, `settings-overlay.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** lesson pictures with buttons drawn in them stay PSP; only the first
+  bound key is shown; the Notes keyboard's D-pad key keeps its picture.
+
 ## 2026-12-07: bullets fly straight over hills and hit the ground (railgun shock wave)
 
 - **Date:** 2026-12-07

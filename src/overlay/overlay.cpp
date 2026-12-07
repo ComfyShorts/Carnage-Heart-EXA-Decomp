@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "controls.h"
+#include "key_prompt.h"
 #include "gpu.h"
 #include "portable.h"
 #include "settings.h"
@@ -891,6 +892,23 @@ void page_folders(void)
 
 void page_features(void)
 {
+    ImGui::SeparatorText("Button prompts");
+    {
+        static const char *const k_prompts[] = {"Keyboard and mouse", "Keyboard only", "PSP buttons (the game's own)"};
+        int p = g_settings.button_prompts;
+        if (p < 0 || p > 2)
+            p = 0;
+        if (ImGui::Combo("Button prompts", &p, k_prompts, 3)) {
+            g_settings.button_prompts = p;
+            g_key_prompts = p; /* live: the next frame draws them */
+            changed();
+        }
+        help_marker("What the game's screens show for its buttons: the guide lines at the bottom, the help text "
+                    "(\"Press the Z key\") and the Assign Button list. Keyboard and mouse (default) = your first key "
+                    "for each button, from Settings > Controls, with a small mouse where a click or the wheel does the "
+                    "same. PSP buttons = the game's own pictures. Takes effect at once. See "
+                    "docs/mod-features/keyboard-mouse-prompts.md.");
+    }
     ImGui::SeparatorText("The port's optional features");
     ImGui::TextWrapped("All take effect when you restart the game. Each has its own page in docs/mod-features/.");
     ImGui::Spacing();

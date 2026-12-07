@@ -18,6 +18,22 @@ static const char *const k_fits[FIT_COUNT] = {"keep_shape", "integer", "stretch"
 static const char *const k_aspects[ASPECT_COUNT] = {"psp", "16:9", "16:10", "4:3"};
 static const char *const k_texfilters[TEXFILTER_COUNT] = {"game", "nearest", "linear"};
 
+const char *settings_prompts_name(int prompts)
+{
+    return prompts == PROMPTS_PSP ? "psp" : prompts == PROMPTS_KEYBOARD ? "keyboard" : "keyboard_mouse";
+}
+
+int settings_prompts_parse(const char *s)
+{
+    if (!SDL_strcasecmp(s, "keyboard_mouse") || !SDL_strcasecmp(s, "keyboard+mouse") || !SDL_strcasecmp(s, "pc"))
+        return PROMPTS_KEYBOARD_MOUSE;
+    if (!SDL_strcasecmp(s, "keyboard") || !SDL_strcasecmp(s, "keys"))
+        return PROMPTS_KEYBOARD;
+    if (!SDL_strcasecmp(s, "psp"))
+        return PROMPTS_PSP;
+    return -1;
+}
+
 const char *settings_filter_name(int f) { return f >= 0 && f < FILTER_COUNT ? k_filters[f] : "?"; }
 const char *settings_fit_name(int f) { return f >= 0 && f < FIT_COUNT ? k_fits[f] : "?"; }
 const char *settings_aspect_name(int a) { return a >= 0 && a < ASPECT_COUNT ? k_aspects[a] : "?"; }
@@ -292,6 +308,10 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_bool(v, &b) && (s->battle_hints = b, true);
             else if (!SDL_strcasecmp(key, "test_oke_in_progress"))
                 ok = parse_bool(v, &b) && (s->test_oke_in_progress = b, true);
+            else if (!SDL_strcasecmp(key, "button_prompts")) {
+                int p = settings_prompts_parse(v);
+                ok = p >= 0 && (s->button_prompts = p, true);
+            }
             else
                 known = false;
             break;
@@ -395,6 +415,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "unlock_shop = %s # every Shop item owned in Battle Mode\n"
         "battle_hints = %s\n"
         "test_oke_in_progress = %s # Software Setup's Start Test Program uses the OKE being edited\n"
+        "button_prompts = %s # keyboard_mouse, keyboard or psp: the buttons the game's screens show\n"
         "\n"
         "[menu]\n"
         "opacity = %d # percent, 30 to 100\n"
@@ -407,7 +428,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         YN(s->fxaa), s->scanlines,
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
-        YN(s->unlock_shop), YN(s->battle_hints), YN(s->test_oke_in_progress), s->menu_opacity, s->menu_size, YN(s->menu_pause));
+        YN(s->unlock_shop), YN(s->battle_hints), YN(s->test_oke_in_progress),
+        settings_prompts_name(s->button_prompts), s->menu_opacity, s->menu_size, YN(s->menu_pause));
 }
 
 const char *settings_config_path(void)

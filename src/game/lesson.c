@@ -11,6 +11,9 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
+#include "key_prompt.h"
+#include "mouse.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "savedata.h"
@@ -334,6 +337,20 @@ static int update_list(void)
 {
     int count = listed_count();
     int before = cursor_index();
+    /* the port's mouse: point at a card to move the cursor there, a click takes it
+     * (circle); a click on Stop Lesson is square (docs/mod-features/mouse-menus.md) */
+    int hit;
+    bool clicked = mouse_click(&m, &hit);
+    if (clicked || (mouse_hover(&m, &hit) && hit / 2 - m.top >= -1 && hit / 2 - m.top <= 1)) {
+        int d = hit / 2 - m.top; /* a click on the rows further out scrolls them in */
+        if (d < -1 || d > 1) {
+            move_rows(hit / 2 - (d > 0 ? 1 : -1));
+            d = d > 0 ? 1 : -1;
+        }
+        m.row = d;
+        m.column = hit & 1;
+    }
+    bool stop_click = mouse_take(&m.state, &hit);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         int card = listed_card(cursor_index());
         if (card < 0)
@@ -355,7 +372,7 @@ static int update_list(void)
         sound_se(SE_CANCEL, 1.0f);
         return 0;
     }
-    if (pad_pressed(PSP_CTRL_SQUARE)) {
+    if (pad_pressed(PSP_CTRL_SQUARE) || stop_click) {
         if (savedata_lesson_current() != -1) {
             ui_ask_open(&m.ask, table_string(STR_LESSON, 0x1C), design_string(5, 1), table_string(STR_TEST, 32), 1);
             sound_se(SE_DECIDE, 1.0f);
@@ -499,6 +516,8 @@ void lesson_screen_draw(void)
         int x = 480 - 2 * cw + cw * (i & 1);
         int y = 0x88 - ch / 2 + ch * (row - m.top) + slide;
         draw_card(listed_card(i), x, y);
+        if (m.state == LS_LIST)
+            mouse_target(&m, i, x, y, cw, ch); /* port: mouse */
     }
     /* The cursor (CCursorWnd on lc_cur, 0x9F x 0x30). */
     Picture *cur = ui_part(PART_LC_CUR);
@@ -510,12 +529,21 @@ void lesson_screen_draw(void)
         Picture *sheet = ui_part(PART_CM_BTN_P);
         uint32_t r = gamedata_word(KEY_ICONS + 4u * 3u, 0);
         int iw = (int)(r >> 16 & 0xFF);
-        if (sheet && iw)
+        char label[48];
+        if (key_prompt_pc() && key_prompt_label(KEY_SQUARE, label, sizeof label)) {
+            /* the port's keyboard prompt (key_prompt.h): the square's key as a key cap */
+            int ih = (int)(r >> 24) ? (int)(r >> 24) : 21;
+            key_prompt_draw(KEY_SQUARE, false, 0xCE, 0, ih, 1.0f);
+            iw = key_prompt_width(KEY_SQUARE, false) + 1;
+        } else if (sheet && iw)
             picture_draw_rect(sheet, 0xCE, 0, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), iw, (int)(r >> 24), BLEND_ALPHA,
                               0xFFFFFFFF, 0, 0);
         TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFFFFFFFF, 0);
         const char *s = table_string(STR_LESSON, 0x17); /* "#sStop Lesson." */
-        ui_text(!strncmp(s, "#s", 2) ? s + 2 : s, &st, 0xCE + iw + 2, 5, 1.0f);
+        const char *txt = !strncmp(s, "#s", 2) ? s + 2 : s;
+        ui_text(txt, &st, 0xCE + iw + 2, 5, 1.0f);
+        if (m.state == LS_LIST) /* port: mouse */
+            mouse_target(&m.state, 0, 0xCE, 0, iw + 2 + ui_text_width(txt, &st), 21);
     }
     if (m.state == LS_ASK_START || m.state == LS_ASK_STOP)
         ui_ask_draw(&m.ask);

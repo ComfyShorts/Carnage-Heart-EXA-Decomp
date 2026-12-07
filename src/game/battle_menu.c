@@ -997,7 +997,7 @@ static void open_ask(bool arena)
  * (CMenuLimitDataBase + 0x19C, FUN_0895e874) isn't 0. Text: design string 0xA7 + id;
  * help 0xB8 + id. Mode 1's input (FUN_08ab6420) on circle:
  *   0 Save Game: mode 0x18 (FUN_08ab60bc), CSaveMngr's save list at once (exec 5);
- *   1: mode 4, 2: mode 5, 3: mode 6, 4: mode 0x13, 5: mode 8 (not ported);
+ *   1: mode 4, 2: mode 5, 3: mode 6, 4: mode 0x13, 5: mode 8 and 7 (not ported, left out);
  *   6 Change Player Name: mode 9 (FUN_08ab5ac4), the keyboard on the name;
  *   8: mode 2 (FUN_08ab5224), the question design string 0x6A; yes ends the
  *      System Menu with 8 (FUN_08ab6908), which its caller takes as back to the title.
@@ -1006,6 +1006,10 @@ static void open_ask(bool arena)
 /* Backlight (id 5) sets the PSP screen's backlight time, which a PC doesn't have: the
  * port leaves it out of the menu (not native, docs/mod-features/no-backlight-item.md). */
 #define SYS_BACKLIGHT 5
+/* Installed Data (id 7, mode 0x16 on the PSP) copies the game's data to the memory
+ * stick so it loads faster; the port reads the files from the PC's disk, so it is left
+ * out too (the owner's choice, docs/mod-features/no-installed-data-item.md). */
+#define SYS_INSTALLED_DATA 7
 #define SYS_LIMIT LIMIT_SYSTEM
 #define STR_ENTER_PLAYER_NAME 0x00437B1Cu /* "Enter Player Name" (0x08c3bb1c) */
 
@@ -1014,7 +1018,7 @@ static void build_system_menu(void)
     top_menu(&g.sys, 0);
     for (int id = 0; id < SYS_ITEMS; id++) {
         int state = savedata_menu_limit(SYS_LIMIT + id);
-        if (!state || id == SYS_BACKLIGHT)
+        if (!state || id == SYS_BACKLIGHT || id == SYS_INSTALLED_DATA)
             continue;
         UiMenuItem *it = ui_menu_add(&g.sys, design_string(0xA7 + id, 1), id, 0xB8 + id, PART_BF_MENB4, PART_BF_MENL4);
         if (it)
