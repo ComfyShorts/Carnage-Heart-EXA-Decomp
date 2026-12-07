@@ -2,6 +2,23 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Chip Grid Library layout fixes
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-ose29e` (after PR 81, not merged)
+- **What changed:** the size badge sits inside the grid box (the box picture's right
+  11 columns are its see-through edge, so the badge, name clip, cursor frame and mouse
+  area use that narrower width); the note's text starts 15 px in, clear of the
+  window's blue left edge; the key guide shows L and R as two separate buttons.
+- **Why:** the owner's Windows screenshots (badge over the box edge, note text touching
+  the edge, L / R buttons overlapping).
+- **Real or guess or not tested:** real on a cloud shot (all three); not tested on
+  Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, open Software >
+  Chip Grid Library.
+- **Docs updated:** none (no change to how it is used).
+- **Known gaps:** none known.
+
 ## 2026-12-06: Chip Grid Library (save and load whole chip programs)
 
 - **Date:** 2026-12-06
