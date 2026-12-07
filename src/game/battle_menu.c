@@ -14,6 +14,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "damage_wnd.h"
 #include "key_guide.h"
 #include "lesson.h"
 #include "mouse.h"
@@ -226,6 +227,8 @@ typedef enum {
     SCR_TEST,       /* CBattleTestMngr top menu */
     SCR_TEST_SIDE,  /* the Enemy / Friend popup (CBattleTestMngr +0x78) */
     SCR_TEST_TEAM,  /* Select OKE to Test: Register Member on a battle team */
+    SCR_TEST_DAMAGE, /* Damage Settings: CDamageSettingWnd (CBattleTestMngr +0xA0, mode 0xF) */
+    SCR_TEST_COND,  /* Conditions: the popup (CBattleTestMngr +0xA4, mode 0x10) */
     SCR_FIELD,      /* the field menu: Select Map, Map Size, Barricade */
     SCR_FIELD_POPUP, /* Map Size / Barricade's popup (CBattleTestMngr +0x90 / +0x94) */
     SCR_STAGES,     /* CStageSelectWnd */
@@ -255,6 +258,8 @@ static struct {
     UiMenu mode, select, test, field, arena, sys;
     int team_side;          /* Select OKE to Test: 0 Enemy, 1 Friend */
     UiPopup side_popup;
+    DamageWnd damage;       /* Damage Settings */
+    UiPopup cond_popup;     /* Conditions */
     UiPopup field_popup;    /* Map Size or Barricade, whichever is open */
     int field_popup_id;     /* 1 Map Size, 2 Barricade */
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
@@ -747,6 +752,9 @@ static void build_test_battle(int own)
     s->time_limit = (float)savedata_test_time();
     s->map_size = stage_size(stage, map_size_index());
     s->barricade = savedata_test_barricade();
+    s->condition = savedata_test_condition();
+    for (int d = 0; d < DAMAGE_ROWS; d++)
+        s->damage_off[d] = !savedata_test_damage(d);
     s->kind = BKIND_TEST; /* FUN_08823774 */
     SDL_Log("[battle-menu] Test Program: %s (%d) vs %s (%d) on stage %d (map %02d), %d s", s->team_label[0],
             s->count[0], s->team_label[1], s->count[1], s->stage, s->map, savedata_test_time());
@@ -1338,6 +1346,22 @@ static int update_test(void)
         case 2:
             g.message = s_test(0x3B);
             break;
+        case 3: { /* FUN_088250cc: the window opens on CBattleParam's switches */
+            bool on[DAMAGE_ROWS];
+            for (int d = 0; d < DAMAGE_ROWS; d++)
+                on[d] = savedata_test_damage(d);
+            damage_wnd_open(&g.damage, 0x8C, 0x19 + 0x3B, on);
+            push(SCR_TEST_DAMAGE);
+            break;
+        }
+        case 4: /* FUN_0882a5b8: the popup opens on the condition, marked */
+            ui_popup_init(&g.cond_popup, 0x8C, 0x19 + 0x4E, 0x9E);
+            for (int i = 0; i < 4; i++)
+                ui_popup_add(&g.cond_popup, s_test(0x1B + i), 0x4B + i);
+            g.cond_popup.cursor = savedata_test_condition();
+            g.cond_popup.mark[g.cond_popup.cursor] = true;
+            push(SCR_TEST_COND);
+            break;
         default:
             SDL_Log("[battle-menu] \"%s\" isn't ported", m->item[m->cursor].text ? m->item[m->cursor].text : "?");
             g.message = m->item[m->cursor].text;
@@ -1375,6 +1399,38 @@ static int update_test_side(void)
         team_members_open(BATTLE_TEAM(r), true, &k_test_members);
         g.depth--; /* the popup closes */
         push(SCR_TEST_TEAM);
+    } else if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+    }
+    return 1;
+}
+
+/* Mode 0xF (FUN_08826468): circle keeps the four switches in CBattleParam
+ * (FUN_0887e23c), cross drops them. */
+static int update_test_damage(void)
+{
+    int r = damage_wnd_update(&g.damage);
+    if (r == 1) {
+        sound_se(SE_DECIDE, 1.0f);
+        for (int d = 0; d < DAMAGE_ROWS; d++)
+            savedata_set_test_damage(d, g.damage.on[d]);
+        pop();
+    } else if (r == 0) {
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+    }
+    return 1;
+}
+
+/* Mode 0x10 (FUN_08826554): circle sets CBattleParam's condition (FUN_0887e1f4). */
+static int update_test_cond(void)
+{
+    int r = ui_popup_update(&g.cond_popup);
+    if (r >= 0) {
+        sound_se(SE_DECIDE, 1.0f);
+        savedata_set_test_condition(r);
+        pop();
     } else if (r == -2) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
@@ -1847,6 +1903,8 @@ int battle_menu_update(float dt)
     case SCR_TEST: r = update_test(); break;
     case SCR_TEST_SIDE: r = update_test_side(); break;
     case SCR_TEST_TEAM: r = update_test_team(); break;
+    case SCR_TEST_DAMAGE: r = update_test_damage(); break;
+    case SCR_TEST_COND: r = update_test_cond(); break;
     case SCR_FIELD: r = update_field(); break;
     case SCR_FIELD_POPUP: r = update_field_popup(); break;
     case SCR_STAGES: r = update_stages(); break;
@@ -1985,6 +2043,8 @@ static const char *help_text(void)
     case SCR_ARENA: return s_arena(g.arena.item[g.arena.cursor].help);
     case SCR_TEST_SIDE: return s_test(g.side_popup.help[g.side_popup.cursor]);
     case SCR_TEST_TEAM: return team_members_help();
+    case SCR_TEST_DAMAGE: return s_test(0x47 + g.damage.row); /* FUN_08826828 mode 0xF */
+    case SCR_TEST_COND: return s_test(g.cond_popup.help[g.cond_popup.cursor]);
     case SCR_STAGES: return s_test(68);
     case SCR_FIELD_POPUP: return s_test(g.field_popup.help[g.field_popup.cursor]);
     case SCR_OPPONENTS: return arena_help(opp_under_cursor()); /* FUN_08808048 into +0x3C */
@@ -2622,6 +2682,14 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_TEST_SIDE:
         ui_popup_draw(&g.side_popup);
+        break;
+    case SCR_TEST_DAMAGE: {
+        const char *labels[DAMAGE_ROWS] = {s_test(0x15), s_test(0x16), s_test(0x17), s_test(0x18)};
+        damage_wnd_draw(&g.damage, labels, s_test(0x19), s_test(0x1A));
+        break;
+    }
+    case SCR_TEST_COND:
+        ui_popup_draw(&g.cond_popup);
         break;
     case SCR_TEST_TEAM:
         team_members_draw(test_team_card);

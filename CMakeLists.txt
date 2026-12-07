@@ -131,6 +131,9 @@ target_link_libraries(chexa-chip-judge-test PRIVATE chexa_core)
 add_executable(chexa-battle-test tests/battle_test.c)
 chexa_target_setup(chexa-battle-test)
 target_link_libraries(chexa-battle-test PRIVATE chexa_core)
+add_executable(chexa-battle-rules-test tests/battle_rules_test.c)
+chexa_target_setup(chexa-battle-rules-test)
+target_link_libraries(chexa-battle-rules-test PRIVATE chexa_core)
 
 add_executable(chexa-io-test tests/io_test.c)
 chexa_target_setup(chexa-io-test)
@@ -248,6 +251,7 @@ add_test(NAME hud_radar COMMAND chexa-hud-test -v)
 add_test(NAME battle_speed COMMAND chexa-battle-speed-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_camera COMMAND chexa-battle-camera-test -v)
+add_test(NAME battle_rules COMMAND chexa-battle-rules-test -v)
 add_test(NAME battle_presets COMMAND chexa-battle-test --all
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_teams COMMAND chexa-battle-test --teams
@@ -274,6 +278,8 @@ add_test(NAME battle_lunge COMMAND chexa-battle-test --lunge -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_muzzle COMMAND chexa-battle-test --muzzle -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_rules_fights COMMAND chexa-battle-test --rules -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_lock_box COMMAND chexa-battle-test --lock-box -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_bullet_models COMMAND chexa-battle-test --bullet-models
@@ -283,6 +289,10 @@ add_test(NAME battle_missile_smoke COMMAND chexa-battle-test --smoke
 add_test(NAME battle_effects COMMAND chexa-battle-test --effects
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_ground_shots COMMAND chexa-battle-test --ground-shots
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_tank_speed COMMAND chexa-battle-test --tank-speed -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_fire_rate COMMAND chexa-battle-test --fire-rate -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

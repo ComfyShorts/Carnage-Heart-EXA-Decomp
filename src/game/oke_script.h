@@ -1,7 +1,8 @@
 /* OKE motion scripts and the movement they drive, as CBattleOke does it.
  *
  * Each body type's okeedit/TYPE.txt lists 256 "!SCRIPT" motions of COMMAND lines
- * {command, modifier, value, frames}. The chips start them through
+ * {command, modifier, value, frames}; with modifier 0 the value and frames are
+ * scaled by the OKE's load percent (OkeMotion.load). The chips start them through
  * CBattleOke::SetScript (FUN_0883ed94): Move picks script {4,3,1,2,8,7,10,9}[dir]
  * (FUN_08844450, table at 0x08bd2414), Rotate script 6 or 5 (FUN_088445b0).
  * CBattleOkeScript::Update (FUN_088597e8) runs the commands:
@@ -9,6 +10,8 @@
  *   0x200-0x203  push along +forward, -forward, +left, -left (the body matrix's
  *                +0x50 and +0x30 rows): an acceleration of value x 67.5
  *                (0x08bd6930) for frames / 30 s (FUN_08848d8c ...)
+ *   0x206        an extra brake of value / 100 for the frames (FUN_08858f7c ->
+ *                FUN_088491fc: +0xb67c, +0xb680)
  *   0x20e        push along +up (+0x40, channel 4 at +0xb610, FUN_08849084)
  *   0x208        value 0: wait while airborne (FUN_08849248, +0xb6ac != 0); value 1
  *                (wait for the weapons) isn't ported
@@ -25,7 +28,8 @@
  *
  * CBattleOke's physics step (FUN_0884df08) sums the active pushes into an
  * acceleration, adds gravity (+0xb6b4) while airborne (+0xb6ac = 1), brakes with 12/s
- * (0.4 x 30) only on the ground with no push active, damps the velocity by
+ * (0.4 x 30) only on the ground with no push active, plus the 0x206 brake b while it
+ * runs (brake = brake + (1 - brake) x b), damps the velocity by
  * exp(-0.3 t) (+0xb6f4) and the turn rate by exp(-1.0 t) (+0xb714), then moves the
  * body; ground within 0.3 below it keeps or makes it grounded, else it's airborne. See docs/battle.md for what's approximated. */
 #ifndef GAME_OKE_SCRIPT_H
@@ -178,6 +182,13 @@ typedef struct OkeMotion {
      * Each of the walk's pose commands turns the body by walk_turn (FUN_08848844). */
     int turn_queue;
     float walk_turn[2];          /* body table +0x3C (walks), +0x40 (scripts 0xf-0x17) */
+    /* CBattleOke +0x10: the load percent the script commands with modifier 0 are
+     * scaled by (FUN_08858d44 / FUN_08858ddc / FUN_08858c8c), 50-180, 100 at the
+     * start. The battle sets it every frame (FUN_0884fa9c: FUN_088415a0 +
+     * FUN_088416dc, see battle_sim.c). */
+    int load;
+    /* 0x206 (FUN_088491fc): an extra brake (+0xb67c) for its time (+0xb680). */
+    float brake, brake_t;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
