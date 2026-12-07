@@ -26,15 +26,18 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   - arrow pictures (sd_cara2/sd_cara3), rects, offsets, quarter-turns, palette flag,
     1/6 s eased slide: real (FUN_08a32bb8, tables 0x08C1E9E0 / 0x08C1F268).
   - arrows drawn over the chips and under the cursor: guess.
-  - the cursor dimming to 0.6 while a direction is done is done as frame alpha: guess
-    at the look (the game changes its gray brightness).
+  - the chip grid's cursor is now the game's picture `sd_crsl0` (soft picture 6),
+    drawn whole at the cell and tinted gray: 1.0, or 0.6 while a direction is done:
+    real (CPgChipCursor's draw FUN_08a20bb0, FUN_08a209e8). Before, the port drew a
+    square menu frame there; the owner's PPSSPP shots show the rounded lime cursor.
   - rerunning the connection/enabled marks over the whole area after a move: port choice.
   - middle mouse button and pointer direction: port addition (doc updated).
   - cloud-tested (Pull, Drag, take back, mouse). Not compared with PPSSPP; not tested
-    on Windows.
+    on Windows. Compared with the owner's PPSSPP shots (Pull, Drag): arrow pictures,
+    places and help lines match.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; ctest
   `chip_deform`. In Software Setup > Edit Chips, put the cursor on an empty cell next to
-  a chip, hold A, press the arrow pointing at the chip, release: the chip moves into the
+  a chip, hold A, press the direction its arrow points (away from the chip), release: the chip moves into the
   cell. Hold A on a chip and press an arrow: it moves one cell.
 - **Docs updated:** `docs/program-format.md` (Pull and Drag), `docs/screens.md`,
   `docs/DESIGN.md` (Pull and Drag), `docs/mod-features/mouse-chip-grid.md`, `README.md`.

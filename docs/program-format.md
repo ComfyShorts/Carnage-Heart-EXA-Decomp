@@ -595,7 +595,7 @@ Ported in `src/game/pgchip_deform.c` (rules) and `src/game/oke_soft.c` (mode 0xD
   an arrow points in; Drag the direction the chip goes. It is done at once (with an
   undo step, `FUN_08a192c4`), the other arrows fade out, the chosen one slides with
   the chip and turns round (the way back), and the cursor dims to 0.6
-  (`FUN_08a209e8`). Drag's cursor goes with the chip (sound 9). The opposite direction,
+  (`FUN_08a209e8`; the cursor is the picture `sd_crsl0` tinted gray, `FUN_08a20bb0`). Drag's cursor goes with the chip (sound 9). The opposite direction,
   square still held, takes it back (`FUN_08a19318`). Only one direction per press of
   square.
 - **Letting go** of square (`FUN_08a7e048`) keeps the result and goes back to mode 3.

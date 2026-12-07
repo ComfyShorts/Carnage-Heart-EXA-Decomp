@@ -3610,8 +3610,23 @@ static void draw_paste(void)
 
 static void draw_cursor_box(int x, int y, int w, int h)
 {
-    /* (dimmed to 0.6 while Pull / Drag has a direction done, FUN_08a209e8) */
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t) * tw_val(&g_pull.bright));
+    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t));
+}
+
+/* The chip grid's cursor (CPgChipCursor's draw, FUN_08a20bb0): the picture sd_crsl0
+ * (soft picture type 6) whole at the cell's corner, tinted gray by its brightness:
+ * 1.0, or 0.6 while Pull / Drag has a direction done (FUN_08a209e8). */
+static void draw_grid_cursor(int px, int py)
+{
+    Picture *pic = soft_pic(SD(6));
+    if (!pic) {
+        draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
+        return;
+    }
+    uint32_t b = (uint32_t)(tw_val(&g_pull.bright) * 255.0f) & 0xFF;
+    int w = picture_width(pic), h = picture_height(pic);
+    picture_draw_ex(pic, sx(px), sy(py), 0, sl(w), sl(h), 0, 0, w, h, BLEND_ALPHA,
+                    0xFF000000u | b << 16 | b << 8 | b, 0, 0, 0, 0);
 }
 
 /* A nine-slice of `pic` with `border` pixels kept (CWnd's FUN_08ae4308), blended. */
@@ -3713,7 +3728,7 @@ static void draw_dragged_chip(void)
     if (mouse_under(&g.cx, &id) && (tp = area_at(id % 256, id / 256, &tx, &ty)) >= 0) {
         int px, py;
         cell_px(tp, tx, ty, &px, &py);
-        draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
+        draw_grid_cursor(px, py);
     }
     float ax = g.view_x + (float)(mx - VIEW_X) / g_scale - CELL / 2.0f;
     float ay = g.view_y + (float)(my - VIEW_Y) / g_scale - CELL / 2.0f;
@@ -3783,7 +3798,7 @@ static void draw_areas(void)
     if (p >= 0 && g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_OSK) {
         int px, py;
         cell_px(p, x, y, &px, &py);
-        draw_cursor_box(sx(px) - 3, sy(py) - 3, sl(CELL) + 6, sl(CELL) + 6);
+        draw_grid_cursor(px, py);
     }
     draw_dragged_chip();
     sceGuDisable(GU_SCISSOR_TEST);
