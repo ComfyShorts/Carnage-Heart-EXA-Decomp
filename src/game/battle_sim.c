@@ -100,6 +100,7 @@ static Oke *target_of(Oke *o)
 static void setup_parts(Oke *o);
 static bool weapon_lost(const Oke *o, int slot);
 static bool reacting(const Oke *o);
+static void aim_hold(Oke *o);
 
 /* FUN_08843b74 refuses new orders while a hit reaction plays. */
 #define REFUSE_IF_REACTING(t) \
@@ -263,6 +264,8 @@ static int do_halt_action(PgChipTarget *t, int category)
         o->firing = -1;
         o->burst_left = 0;
         o->motion.turn_queue = -1;
+        oke_motion_clear_weapon(&o->motion); /* FUN_088434a8; a readied weapon's aim
+                                               * pose comes back next frame */
         break;
     case 1:
         if (action_in(o, category))
@@ -952,6 +955,7 @@ static int t_start_reticle(PgChipTarget *t, int which)
         o->aim_mode = 0;
         o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
         o->mark_bonus = 0.0f;
+        oke_motion_clear_weapon(&o->motion); /* FUN_0883b1d0 -> FUN_088434a8 */
         return 0;
     }
     if (reacting(o))
@@ -1747,8 +1751,8 @@ static Oke *lock_target(Oke *o)
 }
 
 /* The script playing in the body's main layer (FUN_0883eff4 with 0): 0x5b while
- * knocked down. The port plays weapon scripts in the same layer, so layer 2's
- * answer is the same number. */
+ * knocked down. The port plays the fire scripts in the same layer (only the aim
+ * scripts have the weapon layer), so layer 2's answer is the same number. */
 static int main_script(const Oke *o)
 {
     if (o->down_left > 0.0f)
@@ -2430,8 +2434,8 @@ static void energy_frame(Oke *o)
     }
     /* A readied weapon (Start Reticle) holds its aiming pose 0x2f + slot in the weapon
      * layer (FUN_0883b87c -> FUN_0883ae20 -> FUN_088433cc) until it is put away, so
-     * that script counts too while no fire script plays (0.1 a frame). The port
-     * doesn't play the pose itself yet. Checked against PPSSPP 2026-12-07: a readied
+     * that script counts too while no fire script plays (0.1 a frame); aim_hold()
+     * plays it. Checked against PPSSPP 2026-12-07: a readied
      * Moonlight standing still spent ~3.3 a second, idle alone ~0.27. */
     if (weapon == 0 && o->readied >= 0 && o->readied < 5)
         weapon = 0x2f + o->readied;
@@ -2500,6 +2504,7 @@ static void oke_step(Oke *o, float dt)
     o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + dt * o->raise_rate) : 0.0f;
     o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
+        aim_hold(o);
         sight_tick(o);
         if (o->energy > 0.0f) /* FUN_08840be4 only runs with energy */
             home_tick(o);
@@ -2633,6 +2638,31 @@ int oke_option_uses_max(int part)
 
 static bool reacting(const Oke *o) { return o->down_left > 0.0f || o->react_left > 0.0f; }
 
+/* The fire control's frame (FUN_0884a8d4 -> FUN_0883b87c -> FUN_0883ae20): while a
+ * weapon is readied (+0x10 = 0x2f + slot) and the body isn't hit (FUN_0884cee8 8) and
+ * its main script stands, walks, turns or jumps (category 0x1b: 0-10, 0xf-0x17), the
+ * weapon's aim script plays in the weapon layer (FUN_088433cc), the OKE leaning into
+ * its aim. FUN_0883afe4 -> FUN_08843bf8 doesn't start it for an empty slot or a
+ * broken-off mount. Asking again for the script that plays leaves it be; a finished
+ * one starts over (from the pose it holds, so nothing moves). The game restarts it
+ * only when the layer has no weapon script (0x1a) or in fire state 2 with another
+ * weapon; the port also switches to the new weapon's pose as soon as another weapon
+ * is readied (a guess for the state machine it doesn't have). */
+static void aim_hold(Oke *o)
+{
+    int w = o->readied;
+    if (!o->motion.s || w < 0 || w > 4 || o->hp <= 0)
+        return;
+    int sc = main_script(o);
+    if (o->down_left > 0.0f || (sc >= 0x57 && sc <= 0x60))
+        return;
+    if (!(sc <= 10 || (sc >= 0xf && sc <= 0x17)))
+        return;
+    if (o->weapon[w] <= 0 || weapon_lost(o, w))
+        return;
+    oke_motion_start_weapon(&o->motion, 0x2f + w);
+}
+
 /* FUN_08843c90 / FUN_08843ce8: flinch scripts by side, knock-down script 0x5b. */
 static void react(Oke *o, int script, float fallback)
 {
@@ -2640,6 +2670,8 @@ static void react(Oke *o, int script, float fallback)
     o->scripted = false;
     o->act = ACT_NONE;
     float t = fallback;
+    if (script == 0x5b) /* FUN_08843c90: the knock-down drops the weapon layer */
+        oke_motion_clear_weapon(&o->motion);
     if (o->motion.s && o->motion.s->count[script] > 0) {
         o->motion.script = -1; /* restart even if it's already playing */
         oke_motion_start(&o->motion, script);

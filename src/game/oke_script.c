@@ -53,7 +53,7 @@ static char *read_text(const char *path, long *size)
 #define MAX_POSES 512
 
 /* One keyword line of !BODY or !POSE; the values are on the next line. */
-static void body_line(OkeScripts *s, int section, const char *key, int *rot, int *mounts)
+static void body_line(OkeScripts *s, int section, const char *key, int *rot, int *flag, int *mounts)
 {
     if (section == 1 && !strcmp(key, "PARTS2")) {
         char *v = strtok(NULL, "\r\n");
@@ -119,6 +119,13 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
             sscanf(v, "%f %f %f", &r[0], &r[1], &r[2]);
         }
         (*rot)++;
+    } else if (section == 2 && s->n_poses > 0 && !strcmp(key, "FLAG")) {
+        /* FUN_0885abf4 -> COkePose::SetInvalidateBone (FUN_08a6bb3c), bone by bone */
+        char *v = strtok(NULL, "\r\n");
+        int f = 0;
+        if (v && *flag < OKE_BONES && sscanf(v, "%d", &f) == 1 && f != 0)
+            s->pose_skip[s->n_poses - 1] |= 1u << *flag;
+        (*flag)++;
     }
 }
 
@@ -213,15 +220,25 @@ void oke_skel_pose(const OkeScripts *s, int pose, OkeSkel *out)
     }
 }
 
+static uint32_t pose_skip(const OkeScripts *s, int pose)
+{
+    return s && s->pose_skip && pose >= 0 && pose < s->n_poses ? s->pose_skip[pose] : 0u;
+}
+
 /* FUN_08a6b784: the root lerped, each bone's rotation interpolated (normalized,
- * along the shorter way). */
-static void skel_blend(const OkeSkel *a, const OkeSkel *b, float t, OkeSkel *out)
+ * along the shorter way). A bone the target pose leaves out (its FLAG, `skip`) keeps
+ * a's rotation. */
+static void skel_blend(const OkeSkel *a, const OkeSkel *b, float t, uint32_t skip, OkeSkel *out)
 {
     float u = 1.0f - t;
     for (int i = 0; i < 3; i++)
         out->root[i] = a->root[i] * u + b->root[i] * t;
     for (int k = 0; k < OKE_BONES; k++) {
         const float *p = a->q[k], *q = b->q[k];
+        if (skip & (1u << k)) {
+            memmove(out->q[k], p, sizeof out->q[k]);
+            continue;
+        }
         float sign = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.0f ? -1.0f : 1.0f, len = 0.0f;
         float r[4];
         for (int i = 0; i < 4; i++) {
@@ -478,15 +495,16 @@ static const OkeScripts *load(int body)
     s->body = body;
     s->pose_root = SDL_calloc(MAX_POSES, sizeof *s->pose_root);
     s->pose_rot = SDL_calloc(MAX_POSES, sizeof *s->pose_rot);
+    s->pose_skip = SDL_calloc(MAX_POSES, sizeof *s->pose_skip);
     for (int i = 0; i < OKE_MOUNTS; i++)
         s->mount_bone[i] = -1;
-    int cap = 0, n = 0, script = -1, section = 0, rot = 0, mounts = 0;
+    int cap = 0, n = 0, script = -1, section = 0, rot = 0, flag = 0, mounts = 0;
     for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         if (line[0] == '!') {
             section = !strcmp(line, "!BODY") ? 1 : !strcmp(line, "!POSE") ? 2 : 0;
             if (section == 2 && s->n_poses < MAX_POSES) {
                 s->n_poses++;
-                rot = 0;
+                rot = flag = 0;
             }
             if (!strcmp(line, "!SCRIPT") && script + 1 < OKE_SCRIPTS) {
                 script++;
@@ -498,7 +516,7 @@ static const OkeScripts *load(int body)
             continue;
         }
         if (section == 1 || section == 2) {
-            body_line(s, section, line, &rot, &mounts);
+            body_line(s, section, line, &rot, &flag, &mounts);
             continue;
         }
         if (script < 0 || strcmp(line, "COMMAND"))
@@ -544,6 +562,7 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     m->s = s;
     m->script = -1;
     m->turn_queue = -1;
+    m->wscript = -1;
     m->gravity = GRAVITY;
     m->load = 100; /* FUN_08858aa4 */
     if (s) {
@@ -581,6 +600,30 @@ void oke_motion_stop(OkeMotion *m)
 bool oke_motion_busy(const OkeMotion *m)
 {
     return m->s && m->script > 0 && m->pc < m->s->count[m->script];
+}
+
+bool oke_motion_weapon_done(const OkeMotion *m)
+{
+    return !m->s || m->wscript < 0 || m->wpc >= m->s->count[m->wscript];
+}
+
+void oke_motion_start_weapon(OkeMotion *m, int script)
+{
+    if (!m->s || script < 0 || script >= OKE_SCRIPTS || m->s->count[script] <= 0)
+        return;
+    if (m->wscript == script && !oke_motion_weapon_done(m))
+        return;
+    m->wscript = script;
+    m->wpc = 0;
+    m->wwait = 0.0f;
+}
+
+void oke_motion_clear_weapon(OkeMotion *m)
+{
+    m->wscript = -1;
+    m->wpc = 0;
+    m->wwait = 0.0f;
+    m->wlayer = false;
 }
 
 /* FUN_08858c8c / FUN_08858d44 with the OKE's performance at 100%: unchanged. */
@@ -778,8 +821,11 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 /* FUN_08a6c2b8: values 1 and 3 add sin(s pi) x 0.2 / -0.2; 2 and 4
                  * store 0.4 / -0.4 without the flag the blend reads. */
                 m->blend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
-                if (t <= 0.0f)
-                    oke_skel_pose(m->s, m->pose, &m->cur);
+                if (t <= 0.0f) {
+                    OkeSkel to;
+                    oke_skel_pose(m->s, m->pose, &to);
+                    skel_blend(&m->from, &to, 1.0f, pose_skip(m->s, m->pose), &m->cur);
+                }
                 m->wait = t > 0.0f ? t : 1.0f / 30.0f;
                 return;
             }
@@ -789,24 +835,93 @@ static void run_script(OkeMotion *m, float dt, float heading)
     }
 }
 
-/* COkeMotion::Animate (FUN_08a6cddc): s = 1 - left / total, plus the overshoot. */
+/* The weapon layer's script (CBattleOkeScript::Update for CBattleOkeAction +4, called
+ * by FUN_08859390 after the main one). Its pose commands go to COkeMotion layer 1
+ * (FUN_088590a8 passes layer 1 for script types 1 and 3); 0x20b pulls a trigger as
+ * on the main layer. The aim scripts are one pose each; the rest of the commands
+ * aren't run here (the port still plays the fire scripts on the main layer). */
+static void run_weapon(OkeMotion *m, float dt)
+{
+    if (!m->s || m->wscript < 0)
+        return;
+    const OkeScriptCmd *base = m->s->cmds + m->s->first[m->wscript];
+    int count = m->s->count[m->wscript];
+    if (m->wwait > 0.0f) {
+        m->wwait -= dt;
+        if (m->wwait > 0.0f)
+            return;
+        m->wpc++;
+    }
+    for (int guard = 0; m->wpc < count && guard < 64; guard++) {
+        const OkeScriptCmd *c = &base[m->wpc];
+        float t = seconds(m, c);
+        if (c->cmd == 0x211)
+            return;
+        if (c->cmd == 0x20b && c->value >= 1 && c->value <= 5)
+            m->trigger[c->value - 1]++;
+        if (c->cmd < 0x200) {
+            /* FUN_088486e0 with layer 1 -> FUN_08a6c240: the layer starts from the
+             * skeleton as it stands (both layers included) and goes on (+0x1468 = 0).
+             * No queued turn here: FUN_08848844 only acts on the main script. */
+            m->wfrom = m->cur;
+            m->wpose = c->cmd;
+            m->wblend_total = m->wblend_left = t;
+            m->wblend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
+            m->wlayer = true;
+            m->wwait = t > 0.0f ? t : 1.0f / 30.0f;
+            return;
+        }
+        m->wpc++;
+    }
+    /* FUN_08859390: a finished fire script (0x2a-0x2e) hands over to its aim script. */
+    if (m->wpc >= count && m->wscript >= 0x2a && m->wscript <= 0x2e && m->s->count[m->wscript + 5] > 0) {
+        m->wscript += 5;
+        m->wpc = 0;
+        m->wwait = 0.0f;
+    }
+}
+
+/* COkeMotion::Animate (FUN_08a6cd6c): s = 1 - left / total, plus the overshoot.
+ * Layer 0 blends the whole skeleton from where it stood at its pose command; then,
+ * while the weapon layer is on, layer 1 blends its own copy from where the skeleton
+ * stood at its pose command (s = 0 while its time is 0) and lays the bones its pose
+ * doesn't flag over layer 0's (FUN_08a6bbc4; the root stays layer 0's). */
 static void blend_step(OkeMotion *m, float st)
 {
     if (!m->skel_ok)
         return;
     OkeSkel to;
     oke_skel_pose(m->s, m->pose, &to);
+    uint32_t skip = pose_skip(m->s, m->pose);
     if (m->blend_left <= 0.0f || m->blend_total <= 0.0f) {
-        m->cur = to;
-        return;
+        skel_blend(&m->from, &to, 1.0f, skip, &m->cur);
+    } else {
+        m->blend_left -= st;
+        if (m->blend_left < 1e-5f)
+            m->blend_left = 0.0f;
+        float t = 1.0f - m->blend_left / m->blend_total;
+        if (m->blend_kick != 0.0f)
+            t += sinf(t * 3.14159265f) * m->blend_kick;
+        skel_blend(&m->from, &to, t, skip, &m->cur);
     }
-    m->blend_left -= st;
-    if (m->blend_left < 1e-5f)
-        m->blend_left = 0.0f;
-    float t = 1.0f - m->blend_left / m->blend_total;
-    if (m->blend_kick != 0.0f)
-        t += sinf(t * 3.14159265f) * m->blend_kick;
-    skel_blend(&m->from, &to, t, &m->cur);
+    if (!m->wlayer)
+        return;
+    oke_skel_pose(m->s, m->wpose, &to);
+    skip = pose_skip(m->s, m->wpose);
+    float t = 0.0f;
+    if (m->wblend_total > 0.0f) {
+        m->wblend_left -= st;
+        if (m->wblend_left < 1e-5f)
+            m->wblend_left = 0.0f;
+        t = 1.0f - m->wblend_left / m->wblend_total;
+        if (m->wblend_kick != 0.0f)
+            t += sinf(t * 3.14159265f) * m->wblend_kick;
+    }
+    OkeSkel w;
+    skel_blend(&m->wfrom, &to, t, skip, &w);
+    for (int b = 0; b < OKE_BONES; b++)
+        if (!(skip & (1u << b)))
+            memcpy(m->cur.q[b], w.q[b], sizeof w.q[b]);
 }
 
 /* FUN_0884f434: each planted foot (its 0x20f timer running and within 0.3 of the
@@ -863,6 +978,7 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
 {
     run_script(m, dt, *heading);
+    run_weapon(m, dt);
     /* FUN_0884df08, in 1/60 s steps. */
     for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
         float st = left < 1.0f / 60.0f ? left : 1.0f / 60.0f;
