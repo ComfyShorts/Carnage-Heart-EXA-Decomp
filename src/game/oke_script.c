@@ -18,7 +18,8 @@
 
 #define PUSH_SCALE 67.5f         /* 0x08bd6930 */
 #define SPIN_SCALE 2.6179938f    /* 0x08cce2d0 (0x40278d36), radians */
-#define GROUND_BRAKE 12.0f       /* 0.4 x 29.999998 in FUN_0884df08 */
+#define GROUND_BRAKE 0.4f        /* FUN_0884df08: on the ground, no push active */
+#define BRAKE_RATE 29.999998f    /* FUN_0884df08: the brake works as brake x this a second */
 #define DRAG 0.3f                /* +0xb6f4 default (0x3e99999a) */
 #define GRAVITY 117.6f           /* +0xb6b4 default (0x42eb3334), CStageSetup kind 0 */
 #define GROUND_SNAP 0.3f         /* FUN_0884df08: ground this close below counts as touching */
@@ -544,6 +545,7 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     m->script = -1;
     m->turn_queue = -1;
     m->gravity = GRAVITY;
+    m->load = 100; /* FUN_08858aa4 */
     if (s) {
         oke_skel_pose(s, 0, &m->cur);
         m->from = m->cur;
@@ -581,9 +583,29 @@ bool oke_motion_busy(const OkeMotion *m)
 }
 
 /* FUN_08858c8c / FUN_08858d44 with the OKE's performance at 100%: unchanged. */
-static float seconds(const OkeScriptCmd *c)
+/* CBattleOkeScript::Update (FUN_088597e8) scales each command by the OKE's load
+ * percent (+0x10) when its modifier is 0. A heavy OKE (over 100) gets weaker pushes
+ * and turns and longer times, a light one the other way.
+ *   FUN_08858c8c: the frames x load / 100, rounded (1 frame stays 1).
+ *   FUN_08858d44: a push or turn v + (v x 100 / load - v) x 0.4.
+ *   FUN_08858ddc: the 0x206 brake, the same with x 0.1.
+ * Modifiers 1-3 add the int at +0x10 + 4 x mod instead; no script seen uses them,
+ * so they are left out. Modifier 4 and up: the number as it is. */
+static float seconds(const OkeMotion *m, const OkeScriptCmd *c)
 {
-    return c->frames / 30.0f;
+    int f = c->frames;
+    if (c->mod == 0 && f != 1) {
+        float v = (float)m->load * (float)f / 100.0f;
+        f = (int)(v >= 0.0f ? v + 0.5f : v - 0.5f);
+    }
+    return (float)f / 30.0f;
+}
+
+static float by_load(const OkeMotion *m, float v, int mod, float k)
+{
+    if (mod != 0 || m->load == 0)
+        return v;
+    return v + (v * (100.0f / (float)m->load) - v) * k;
 }
 
 /* FUN_08848844, at each pose command: the turn queued at +0xb59c (Rotate during a
@@ -635,7 +657,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
     }
     for (int guard = 0; m->pc < count && guard < 64; guard++) {
         const OkeScriptCmd *c = &base[m->pc];
-        float t = seconds(c);
+        float t = seconds(m, c);
         switch (c->cmd) {
         case 0x200: case 0x201: case 0x202: case 0x203: {
             /* FUN_08848d8c .. FUN_08848fc4: 0x200 / 0x201 push along the body
@@ -645,7 +667,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
             int ch = c->cmd - 0x200;
             float left[2] = {-right[0], -right[1]};
             const float *axis = ch < 2 ? fwd : left;
-            float a = (ch & 1 ? -1.0f : 1.0f) * c->value * PUSH_SCALE;
+            float a = (ch & 1 ? -1.0f : 1.0f) * by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f);
             if (t != 0.0f) {
                 m->push[ch][0] = axis[0] * a;
                 m->push[ch][1] = axis[1] * a;
@@ -659,15 +681,25 @@ static void run_script(OkeMotion *m, float dt, float heading)
             if (t != 0.0f)
                 /* FUN_088484f8 / FUN_088485cc: 0x204 spins about +y (counter-clockwise
                  * from above, a left turn), 0x205 about -y */
-                m->spin[ch] = (ch ? 1.0f : -1.0f) * c->value * SPIN_SCALE / DEG;
+                m->spin[ch] = (ch ? 1.0f : -1.0f) * by_load(m, c->value * SPIN_SCALE, c->mod, 0.4f) / DEG;
             m->spin_t[ch] = t;
             m->pc++;
             break;
         }
         case 0x20e: /* FUN_08849084: channel 4, along the body's up row (+0x40) */
             if (t != 0.0f)
-                m->lift = c->value * PUSH_SCALE;
+                m->lift = by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f);
             m->push_t[4] = t;
+            m->pc++;
+            break;
+        case 0x206:
+            /* FUN_088491fc: an extra brake of value / 100 (+0xb67c) for the time
+             * (+0xb680); the time is stored even when it's 0. The move scripts use
+             * it (Bad Dream's Forward: 0.14 for 8 frames with each push), which
+             * holds a tank near 30 units/s instead of speeding up push after push. */
+            if (t != 0.0f)
+                m->brake = by_load(m, c->value / 100.0f, c->mod, 0.1f);
+            m->brake_t = t;
             m->pc++;
             break;
         case 0x208: /* FUN_08849248: value 0 holds the script while airborne */
@@ -730,7 +762,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 m->wait = t > 0.0f ? t : 1.0f / 30.0f;
                 return;
             }
-            m->pc++; /* 0x206 pose speed, 0x207/0x208/0x20c-0x20e/0x210: not modelled */
+            m->pc++; /* 0x207/0x208/0x20c-0x20e/0x210: not modelled */
             break;
         }
     }
@@ -839,12 +871,22 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         /* gravity: added and taken away on the ground, taken away in the air */
         if (m->airborne)
             az -= m->gravity;
-        /* the brake (0.4 x 30) works only on the ground and with no push active */
-        if (!pushed && !m->airborne) {
-            ax -= GROUND_BRAKE * m->vx;
-            ay -= GROUND_BRAKE * m->vy;
-            az -= GROUND_BRAKE * m->vz;
-            alpha -= GROUND_BRAKE * m->omega;
+        /* the brake (0.4 x 30) works only on the ground and with no push active;
+         * a 0x206 brake b while it runs adds to it: brake + (1 - brake) x b
+         * (FUN_0884df08, +0xb67c / +0xb680) */
+        float brake = !pushed && !m->airborne ? GROUND_BRAKE : 0.0f;
+        if (m->brake_t > 0.0f) {
+            brake += (1.0f - brake) * m->brake;
+            m->brake_t -= st;
+            if (m->brake_t < 1e-5f)
+                m->brake_t = 0.0f;
+        }
+        if (brake > 0.0f) {
+            float k30 = BRAKE_RATE * brake;
+            ax -= k30 * m->vx;
+            ay -= k30 * m->vy;
+            az -= k30 * m->vz;
+            alpha -= k30 * m->omega;
         }
         m->vx += ax * st;
         m->vy += ay * st;

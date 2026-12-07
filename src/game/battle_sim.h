@@ -22,7 +22,6 @@
 #define MOVE_SPEED 50.0f    /* units per second */
 #define QUICK_SPEED 160.0f
 #define TURN_SPEED 180.0f   /* degrees per second */
-#define BURST_GAP 0.1f      /* stand-in: seconds between the shots of a burst */
 #define MELEE_RANGE 36.0f   /* stand-in for bodies without motion scripts */
 #define MELEE_DAMAGE 10     /* stand-in: % of max HP, for the same */
 #define DOWN_TIME 2.5f      /* stand-in: seconds a knocked-down OKE stays down */
@@ -98,7 +97,11 @@ typedef struct Oke {
     int firing;        /* weapon slot being fired, -1 none */
     bool armed;        /* the weapon script pulled the trigger */
     int burst_left;
-    float burst_timer;
+    /* Each weapon slot's wait before it can shoot again (slot +0x54, FUN_0883a3e8 /
+     * FUN_0883a448), and the fire chip's setting that scales it (+0x6c, the table
+     * at 0x08bd1800). The wait runs down whether or not the slot is firing. */
+    float weapon_cool[5];
+    int fire_setting;
     /* The fire control's chip state (+0xb470): the readied weapon (+0x10, Start
      * Reticle), state 3 "aiming" (+0x0) and the mode of the last fire chip (+0xc:
      * 1 Shoot Reticle, 2 Select and Fire, 3 Firing Direction). */

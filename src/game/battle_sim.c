@@ -864,7 +864,6 @@ static int start_fire(Oke *o, int slot, int count)
     }
     o->firing = w;
     o->burst_left = count > 0 ? count : 1;
-    o->burst_timer = 0.0f;
     o->armed = true;
     if (o->motion.s && o->motion.s->count[0x2a + w] > 0) {
         oke_motion_start(&o->motion, 0x2a + w);
@@ -955,8 +954,10 @@ static int t_shoot_reticle(PgChipTarget *t, int which, int spread, int count, in
     if (o->readied < 0)
         return 0x11;
     int res = start_fire(o, which, count);
-    if (res == 0)
+    if (res == 0) {
         aim_as(o, 1, spread);
+        o->fire_setting = spread;
+    }
     return res;
 }
 
@@ -967,8 +968,10 @@ static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, in
     if (!e)
         return 0xd; /* no target (FUN_08841bd8 == -1) */
     int res = start_fire(o, a, b);
-    if (res == 0) /* FUN_0883bfd0 */
+    if (res == 0) { /* FUN_0883bfd0 */
         aim_as(o, 2, c);
+        o->fire_setting = c;
+    }
     return res;
 }
 
@@ -977,8 +980,10 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     (void)b2; (void)one;
     Oke *o = O(t);
     int res = start_fire(o, b4, b5);
-    if (res == 0)
+    if (res == 0) {
         aim_as(o, 3, 0);
+        o->fire_setting = 0;
+    }
     o->aim_angle = (float)b3 * 2.0f; /* stand-in for FUN_089fc4d4 */
     return res;
 }
@@ -1074,8 +1079,46 @@ static void sight_tick(Oke *o)
     o->mark_y += dy > ml ? ml : dy < -ml ? -ml : dy;
 }
 
+/* The wait between a weapon's shots, FUN_0884299c's +0xa31c (FUN_088426c0) times the
+ * fire setting's factor (FUN_0883a448: the table at 0x08bd1800, 1.0 / 0.8 / 1.6 /
+ * 2.0 for settings 0-3): the weapon's frames (0x08bd5a34, 20 bytes a weapon) / 30
+ * x the body's rate (+0x2c of the body table, percent, FUN_089ed8d0) x 0.7 with one
+ * running option of part 8 (0.4 with two, FUN_08842760). */
+#define WEAPON_INTERVAL 0x003D1A34u /* 0x08bd5a34 */
+#define FIRE_SETTING_RATE 0x003CD800u /* 0x08bd1800 */
+static float shot_interval(const Oke *o, int w)
+{
+    int id = o->weapon[w];
+    float frames = (float)word_at(WEAPON_INTERVAL + (uint32_t)id * 20, 0);
+    float body = (float)word_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x2c, 100);
+    int n8 = 0;
+    for (int i = 0; i < OKE_OPTIONS; i++)
+        n8 += o->option_id[i] == 8 && o->option_left[i] > 0.0f;
+    float opt = n8 == 0 ? 1.0f : n8 == 1 ? 0.7f : 0.4f;
+    int k = o->fire_setting >= 0 && o->fire_setting < 4 ? o->fire_setting : 0;
+    float set = float_at(FIRE_SETTING_RATE + 4u * (uint32_t)k, 1.0f);
+    return frames * (1.0f / 30.0f) * (body / 100.0f) * opt * set;
+}
+
+/* FUN_0883a3e8 every frame for each slot with ammunition: the wait runs down; a
+ * slot may shoot this frame only if its wait was already 0 when the frame began. */
+static void weapon_cool_step(Oke *o, float dt, bool ready[5])
+{
+    for (int w = 0; w < 5; w++) {
+        ready[w] = false;
+        if (o->ammo[w] <= 0)
+            continue;
+        ready[w] = o->weapon_cool[w] == 0.0f;
+        o->weapon_cool[w] -= dt;
+        if (o->weapon_cool[w] < 1e-5f)
+            o->weapon_cool[w] = 0.0f;
+    }
+}
+
 static void fire_step(Oke *o, float dt)
 {
+    bool ready[5];
+    weapon_cool_step(o, dt, ready);
     if (o->firing < 0)
         return;
     int w = o->firing;
@@ -1089,8 +1132,10 @@ static void fire_step(Oke *o, float dt)
             return;
         }
     }
-    o->burst_timer -= dt;
-    while (o->burst_timer <= 0.0f && o->burst_left > 0 && o->ammo[w] > 0) {
+    /* FUN_0883a448: one round a frame at most, when the wait was 0; then the wait
+     * starts again. (A multi-pod launcher's several rounds a trigger, +0x50, go
+     * through FUN_08848a68's extra slot and aren't modelled.) */
+    if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0) {
         Oke *e = ENEMY(o);
         int id = o->weapon[w];
         float speed = weapon_speed(id);
@@ -1120,7 +1165,7 @@ static void fire_step(Oke *o, float dt)
         add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
         o->ammo[w]--;
         o->burst_left--;
-        o->burst_timer += BURST_GAP;
+        o->weapon_cool[w] = shot_interval(o, w);
     }
     if (o->burst_left <= 0 || o->ammo[w] <= 0)
         o->firing = -1;
@@ -2106,6 +2151,65 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
             o->vm.prog[0].width, o->vm.prog[0].width);
 }
 
+/* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
+int body_weight(int body);
+int body_weapons(int body);
+int oke_payload(const OkeDataBase *card);
+int oke_energy_amount(const OkeDataBase *card);
+int armor_weight(const OkeDataBase *card, int armor);
+int add_armor_weight(const OkeDataBase *card, int add_armor);
+int weapon_weight(int weapon, int ammo);
+int option_weight(int option);
+int cpu_weight(int cpu);
+int32_t hw_get(const OkeDataBase *card, int off);
+
+/* The load percent CBattleOke keeps at +0x10 (FUN_0884fa9c sets it every frame), which
+ * scales the motion scripts (oke_script.c, OkeMotion.load).
+ *   FUN_088415a0: the weight now x 100 / the payload (FUN_089ed624), with the part
+ *   over or under 100 halved. The weight now is the body (FUN_089ed5fc), the energy
+ *   (FUN_089edbd4: 200 per 1000), armour and added armour (FUN_089edcc0 with 0), each
+ *   weapon slot with the ammunition left (FUN_089edc3c) and the options and CPU
+ *   (FUN_089ede44).
+ *   FUN_088416dc: from 100, +10 for each running option of part 2 or 3, -20 for one
+ *   running part 6 (-40 for two or more), + (20 - HP%) under 20% HP; then
+ *   x the weight percent / 100, held to 50-180.
+ * The port doesn't use energy up in battle, so the energy is what the card carries. */
+static int load_percent(const Oke *o)
+{
+    const OkeDataBase *c = &o->rec;
+    int body = body_of(o), payload = oke_payload(c);
+    if (payload <= 0)
+        return 100;
+    int w = body_weight(body) + oke_energy_amount(c) * 200 / 1000 + armor_weight(c, hw_get(c, 0x280)) +
+            add_armor_weight(c, hw_get(c, 0x284));
+    for (int i = 0; i < body_weapons(body) && i < 5; i++)
+        w += weapon_weight(o->weapon[i], o->ammo[i]);
+    for (int i = 0; i < o->option_slots; i++)
+        w += option_weight(o->option_id[i]);
+    w += cpu_weight(hw_get(c, 0x288));
+    int pct = w * 100 / payload;
+    if (pct < 100)
+        pct = 100 - (100 - pct) / 2;
+    else if (pct > 100)
+        pct = (pct - 100) / 2 + 100;
+    int base = 100, fast = 0;
+    for (int i = 0; i < OKE_OPTIONS; i++) {
+        if (o->option_left[i] <= 0.0f)
+            continue;
+        if (o->option_id[i] == 6)
+            fast++;
+        else if (o->option_id[i] > 1 && o->option_id[i] < 4)
+            base += 10;
+    }
+    if (fast > 0)
+        base -= fast > 1 ? 40 : 20;
+    int hp = oke_hp_percent(o);
+    if (hp < 20)
+        base += 20 - hp;
+    int v = base * pct / 100;
+    return v < 50 ? 50 : v < 180 ? v : 180;
+}
+
 static void oke_step(Oke *o, float dt)
 {
     if (o->halt_left > 0.0f)
@@ -2144,6 +2248,7 @@ static void oke_step(Oke *o, float dt)
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
+        o->motion.load = load_percent(o);
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->scripted) {
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
