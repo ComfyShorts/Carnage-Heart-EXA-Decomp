@@ -302,6 +302,8 @@ add_test(NAME battle_launcher COMMAND chexa-battle-test --launcher -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_energy COMMAND chexa-battle-test --energy -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_aim COMMAND chexa-battle-test --aim -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v

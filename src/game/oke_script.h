@@ -83,6 +83,10 @@ typedef struct OkeScripts {
     int n_poses;
     float (*pose_root)[3];
     float (*pose_rot)[OKE_BONES][3];
+    /* Each pose's FLAG lines (one a bone, after the ROTATEs; COkePose +0x210 bytes,
+     * set by FUN_0885abf4): a set bit leaves that bone out of the pose, so the blend
+     * (FUN_08a6b784) keeps it where it was. Only the weapon aim poses have them. */
+    uint32_t *pose_skip;
 } OkeScripts;
 
 /* Which box (if any) contains a point given in the body's frame (x left, z
@@ -205,6 +209,16 @@ typedef struct OkeMotion {
      * its value / scale x 0.6 x its seconds through FUN_088414b8. Raw: the battle
      * applies the engine output and weight factors. */
     float energy_used;
+    /* The weapon layer (COkeMotion layer 1; CBattleOkeAction +4 holds its script):
+     * scripts of type 1 (table 0x08bd693c: 0x2a-0x33) play here. Its pose blends
+     * from wfrom over its own time, and only the bones its pose doesn't flag are
+     * laid over the main layer's (FUN_08a6cd6c + FUN_08a6bbc4). The port runs the aim
+     * scripts 0x2f-0x33 here; wlayer is +0x1468 inverted (false: layer off). */
+    bool wlayer;
+    int wscript, wpc, wpose;
+    float wwait;
+    OkeSkel wfrom;
+    float wblend_left, wblend_total, wblend_kick;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
@@ -214,6 +228,13 @@ void oke_body_to_field(float x, float y, float heading, const float p[3], float 
 void oke_motion_start(OkeMotion *m, int script); /* SetScript; the counter goes to -1 */
 void oke_motion_stop(OkeMotion *m);              /* back to the idle script 0 */
 bool oke_motion_busy(const OkeMotion *m);        /* a non-idle script is running */
+/* FUN_088433cc for a weapon-layer script: starts it unless it is already playing and
+ * not finished (CBattleOkeAction +0xc). Turns the layer on (FUN_08a6c240 layer 1). */
+void oke_motion_start_weapon(OkeMotion *m, int script);
+/* FUN_088434a8: the weapon layer stops (+4 = -1) and goes off (+0x1468 = 1). */
+void oke_motion_clear_weapon(OkeMotion *m);
+/* Whether the weapon layer's script has run to its end (FUN_08858bb4). */
+bool oke_motion_weapon_done(const OkeMotion *m);
 
 /* One frame: the script runs until it waits, then the physics moves x, y, heading. */
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading);

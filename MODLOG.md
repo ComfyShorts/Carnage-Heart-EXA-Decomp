@@ -2,6 +2,37 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: OKE leans into its aim (weapon animation layer)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-gyw7yo`, `f2ac2fd` (PR 91, not merged)
+- **What changed:** when a chip program readies a weapon with Start Reticle, the OKE now
+  plays that weapon's aim pose (script 0x2f + slot) on a second animation layer, the
+  "weapon layer". Only the bones the pose doesn't flag move (the torso, arms and gun),
+  so the OKE leans and raises its gun while its legs keep standing or walking. Putting
+  the weapon away, Halt Action 0 or a knock-down drops the layer. Pose files' `FLAG`
+  lines are now read, so poses that leave bones out (the aim poses) no longer move those
+  bones on the main layer either.
+- **Why:** the owner asked for the last visual piece of the launcher/energy work (PR 87):
+  in PPSSPP the OKE visibly leans into its aim, in the port it stood upright.
+- **Real or guess or not tested:**
+  - weapon layer, script types (table 0x08bd693c), FLAG masks, layer blend and overlay
+    (FUN_08a6cd6c, FUN_08a6b784, FUN_08a6bbc4), when the aim script plays and when the
+    layer drops (FUN_0884a8d4, FUN_0883b87c, FUN_088434a8): real, from the code.
+  - switching to the new weapon's pose as soon as another weapon is readied: guess.
+  - fire scripts still on the main layer: port gap, moved in a later PR (owner's choice).
+  - fire timing and the gun-raised check are unchanged.
+  - cloud-tested (ctest `battle_aim`, all battle tests pass; a mission 10 screenshot
+    shows the Agrios raising its gun arm). Not tested on Windows; not compared with a
+    PPSSPP shot of the same body.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test Program
+  with a program that uses Start Reticle (for example your Ferdiad: Start Reticle W2,
+  lock-on, fire). Within a few frames of the reticle chip the OKE should lean forward
+  and raise its weapon, and stay that way while it stands or walks. ctest `battle_aim`.
+- **Docs updated:** `docs/battle.md` (Poses row, Energy row).
+- **Known gaps:** fire scripts on the weapon layer (walk and shoot at once), the game's
+  fire-control states.
+
 ## 2026-12-07: Pull and Drag in Edit Chips (square on the chip grid)
 
 - **Date:** 2026-12-07

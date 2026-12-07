@@ -45,6 +45,7 @@
 #include "gamedata.h"
 #include "fileio.h"
 #include "gmo.h"
+#include "okemodel.h"
 #include "heap.h"
 #include "missile_smoke.h"
 #include "packfile.h"
@@ -1774,6 +1775,106 @@ static int energy_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* ---- Aim lean (--aim) ----
+ * A readied weapon holds its aim script 0x2f + slot in the weapon layer: the pose's
+ * FLAG lines leave the legs out, so only the upper body leans into the aim while the
+ * main layer goes on (COkeMotion::Animate, FUN_08a6cd6c). Putting it away drops the
+ * layer (FUN_088434a8). */
+static float quat_gap(const float a[4], const float b[4])
+{
+    float d = fabsf(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+    return 1.0f - (d > 1.0f ? 1.0f : d);
+}
+
+static int aim_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    /* every body: its first aim script's pose leaves some bones out */
+    int bodies = 0, masked = 0;
+    for (int id = 0; id <= OKE_ID_MAX; id++) {
+        const OkeScripts *sc = oke_scripts_get(id);
+        if (!sc || sc->count[0x2f] == 0)
+            continue;
+        bodies++;
+        int pose = sc->cmds[sc->first[0x2f]].cmd;
+        masked += pose >= 0 && pose < sc->n_poses && sc->pose_skip[pose] != 0;
+    }
+    bool ok = bodies > 0 && masked == bodies;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s aim poses with FLAG bones: %d of %d bodies\n", ok ? "  " : "FAIL", masked, bodies);
+
+    fire_setup(&b, 1, 50); /* a gun in slot 1 */
+    Oke *o = &b.oke[0];
+    const OkeScripts *sc = o->motion.s;
+    if (!sc || sc->count[0x2f] == 0) {
+        printf("FAIL: body 1 has no aim script 0x2F\n");
+        return -1;
+    }
+    int pose = sc->cmds[sc->first[0x2f]].cmd;
+    uint32_t skip = sc->pose_skip[pose];
+    for (int f = 0; f < 30; f++)
+        battle_sim_step(&b, DT);
+    OkeSkel idle = o->motion.cur, aim;
+    oke_skel_pose(sc, pose, &aim);
+
+    o->readied = 0;
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    float lean = 0.0f, legs = 0.0f;
+    for (int k = 0; k < sc->n_bones; k++) {
+        if (skip & (1u << k))
+            legs = fmaxf(legs, quat_gap(o->motion.cur.q[k], idle.q[k]));
+        else
+            lean = fmaxf(lean, quat_gap(o->motion.cur.q[k], aim.q[k]));
+    }
+    float moved = 0.0f;
+    for (int k = 0; k < sc->n_bones; k++)
+        if (!(skip & (1u << k)))
+            moved = fmaxf(moved, quat_gap(o->motion.cur.q[k], idle.q[k]));
+    ok = o->motion.wlayer && o->motion.wscript == 0x2f && lean < 1e-4f && legs < 1e-4f && moved > 1e-3f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s readied: layer %d script 0x%02x pose %d (skip %08x), aim bones off the pose %.5f, "
+               "moved %.4f; left-out bones off idle %.5f\n",
+               ok ? "  " : "FAIL", o->motion.wlayer, o->motion.wscript, pose, skip, lean, moved, legs);
+
+    /* walking with it readied: the legs walk, the aim bones stay on the aim pose */
+    float legs_walk = 0.0f, lean_walk = 0.0f;
+    for (int f = 0; f < 60; f++) {
+        if (o->motion.script != 1)
+            oke_motion_start(&o->motion, 1);
+        battle_sim_step(&b, DT);
+        for (int k = 0; k < sc->n_bones; k++) {
+            if (skip & (1u << k))
+                legs_walk = fmaxf(legs_walk, quat_gap(o->motion.cur.q[k], idle.q[k]));
+            else
+                lean_walk = fmaxf(lean_walk, quat_gap(o->motion.cur.q[k], aim.q[k]));
+        }
+    }
+    ok = legs_walk > 1e-3f && lean_walk < 1e-4f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s walking readied: legs off idle %.4f, aim bones off the pose %.5f\n", ok ? "  " : "FAIL",
+               legs_walk, lean_walk);
+    oke_motion_stop(&o->motion);
+
+    /* put away: the layer goes off and the idle script blends the arms back */
+    o->readied = -1;
+    oke_motion_clear_weapon(&o->motion);
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    float back = 0.0f;
+    for (int k = 0; k < sc->n_bones; k++)
+        back = fmaxf(back, quat_gap(o->motion.cur.q[k], idle.q[k]));
+    ok = !o->motion.wlayer && back < 1e-4f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s put away: layer %d, bones off idle %.5f\n", ok ? "  " : "FAIL", o->motion.wlayer, back);
+    return bad ? -1 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1811,6 +1912,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--ground-shots")) all = 21;
         else if (!strcmp(argv[i], "--launcher")) all = 22;
         else if (!strcmp(argv[i], "--energy")) all = 23;
+        else if (!strcmp(argv[i], "--aim")) all = 24;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1868,6 +1970,7 @@ int main(int argc, char **argv)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)
                 : all == 23 ? energy_test(verbose)
+                : all == 24 ? aim_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
