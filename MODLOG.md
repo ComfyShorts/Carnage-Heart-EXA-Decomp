@@ -9,7 +9,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **What changed:** the size badge sits inside the grid box (the box picture's right
   11 columns are its see-through edge, so the badge, name clip, cursor frame and mouse
   area use that narrower width); the note's text starts 15 px in, clear of the
-  window's blue left edge; the key guide shows L and R as two separate buttons.
+  window's blue left edge; the key guide shows L and R as two separate buttons; the
+  darker strip inside the note window's left edge (x + 8 .. x + 24) is filled white
+  like the rest of the note (owner's ask; not while editing, the box is yellow then).
 - **Why:** the owner's Windows screenshots (badge over the box edge, note text touching
   the edge, L / R buttons overlapping).
 - **Real or guess or not tested:** real on a cloud shot (all three); not tested on

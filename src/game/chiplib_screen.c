@@ -804,6 +804,11 @@ static void draw_note(void)
 {
     bool edit = g.state == LS_NOTE || g.state == LS_NOTE_OSK;
     ui_frame(ui_part(PART_BF_SWND2), NOTE_X, NOTE_Y, NOTE_W, NOTE_H, 8, 1.0f);
+    /* bf_swnd2's inside darkens towards its blue left edge (x + 8 .. x + 24); the
+     * owner asked for the note to be white there like the rest (cloud shot: the
+     * gradient runs from x + 8 to x + 24, the inside's white is about 0xF3) */
+    if (!edit)
+        ui_fill(NOTE_X + 8, NOTE_Y + 2, 17, NOTE_H - 6, 0xFFF3F3F3); /* not the bottom edge */
     if (edit) /* the box being typed in: a pale yellow inside */
         ui_fill(NOTE_X + 5, NOTE_Y + 5, NOTE_W - 10 - ui_scroll_bar_width(), NOTE_H - 10, 0xFFD8F4FF);
     const char *text = shown_note();
