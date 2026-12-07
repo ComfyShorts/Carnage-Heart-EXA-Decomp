@@ -2,6 +2,46 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Story Mode's Mission screen (the briefing's windows)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-rk50l7` (not merged)
+- **What changed:** Battle > Mission in Story Mode now opens the game's mission screen
+  (`CBattleMissionMngr`) instead of playing the briefing over Battle's menu and going
+  straight to the team list. The screen has the title "Mission", a menu with Select
+  Team and Start Mission, the chosen team's card, the mission info window (MISSIONnn,
+  the mission's name, Conditions, Enemy Info, Map), the rules window when a lesson
+  bans parts, and the stage's pictures as a slide show. The briefing script plays
+  over it, so Chi-Ling's / Partita's highlight boxes now frame real windows. Select
+  Team opens the team cards and comes back; Start Mission asks "Start mission?" and
+  Yes starts the battle.
+- **Why:** the owner's report: "What happened to the mission briefing screen during
+  story mode?!" (the orange highlight box pointed at an empty spot). The port never
+  had this screen; nothing recent broke it.
+- **Real or guess or not tested:**
+  - window positions, sizes, rows, strings, parts, the menu words (0x35 + 0xD / 0xE)
+    and the flow between modes: real (from `FUN_0881d210`, `FUN_0881cb44`,
+    `FUN_08962300`..`FUN_08962c80`, `FUN_089630b8`..`FUN_08963e3c`,
+    `FUN_089643ac`..`FUN_08964ef0`, and the start-up code at `0x089650b0` that fills
+    the stage picture table).
+  - "You don't have a team selected." when Start Mission is chosen with no team:
+    guess at where the game shows string 0x2F.
+  - the team rule checks (strings 0x1C-0x26) aren't ported; the lesson input lock
+    isn't enforced (as before).
+  - checked in a cloud run (software renderer) on mission 39 (story step 48): the
+    briefing over the screen, Select Team, Start Mission, Yes, the battle starts.
+    Rules window checked on lesson records 18, 25 and 30 with a temporary switch.
+    **Not compared with PPSSPP; not tested on Windows.**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. In Story Mode
+  choose Battle > Mission. The briefing plays over the mission screen: the info window
+  sits bottom right, the stage pictures fade in turn on the left, the team card top
+  right. After the script: Select Team, pick your team, then Start Mission, Yes.
+  ctest `mission_screen` (CHEXA_DISC set) checks the same route.
+- **Docs updated:** `docs/screens.md` (new "Mission (Story Mode)" row),
+  `docs/story.md` (Missions).
+- **Known gaps:** the windows' slide-in animations; the rules checks on Start
+  Mission; the look isn't checked against a PPSSPP screenshot yet.
+
 ## 2026-12-07: bullets fly straight over hills and hit the ground (railgun shock wave)
 
 - **Date:** 2026-12-07
