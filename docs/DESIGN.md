@@ -1349,6 +1349,25 @@ thread before building. Player's guide: `docs/mod-features/chip-grid-library.md`
   End 0x05, Page Up / Down 0x0B / 0x0C, paste keeps line breaks; queue 8 KB). The
   pad adds text through the text keyboard (CIRCLE), so the one-line keyboard is reused.
 
+## Pull and Drag in Edit Chips (branch `claude/project-thread-1f6k83`, 2026-12-07)
+
+Native game feature, ported from the code. Plan, as built:
+
+1. `src/game/pgchip_deform.c`: the solver (CPgChipDeformArea). `pgchip_deform_scan`
+   builds one element per cell (area + a one-cell ring + a spare), then for each of the
+   8 directions tries the move kinds 4, 2, 3, 1, 0 until one passes `settle` and
+   `check`. `pgchip_deform_apply` writes the chips (and START) only for a direction that
+   passed. No screen code in it, so `tests/chip_deform_test.c` drives it directly.
+2. `src/game/pad.c`: the d-pad "chord" (keys pressed within 5 frames count as one
+   diagonal), as the game reads directions in this mode.
+3. `src/game/oke_soft.c`: mode `M_DEFORM` (game mode 0xD). Square starts it, a direction
+   applies at once with an undo step, the opposite direction takes it back, release ends
+   it. Draws the arrows and dims the cursor; help lines come from CSoftString.
+4. Mouse (port addition): middle button held = square, pointer direction from the cursor
+   cell = the direction. See `docs/mod-features/mouse-chip-grid.md`.
+
+Details of the solver are in `docs/program-format.md` ("Pull and Drag").
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

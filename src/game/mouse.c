@@ -259,3 +259,8 @@ bool mouse_pos(int *x, int *y)
     *y = g_prev.y;
     return true;
 }
+
+bool mouse_middle_held(void)
+{
+    return g_started && g_prev.middle_held && g_prev.inside;
+}

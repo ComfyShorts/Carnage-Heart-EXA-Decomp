@@ -150,6 +150,10 @@ if(NOT WIN32)
   target_link_libraries(chexa-chip-edit-test PRIVATE chexa_core)
 endif()
 
+add_executable(chexa-chip-deform-test tests/chip_deform_test.c)
+chexa_target_setup(chexa-chip-deform-test)
+target_link_libraries(chexa-chip-deform-test PRIVATE chexa_core)
+
 add_executable(chexa-oke-parts-test tests/oke_parts_test.c)
 chexa_target_setup(chexa-oke-parts-test)
 target_link_libraries(chexa-oke-parts-test PRIVATE chexa_core)
@@ -303,6 +307,7 @@ add_test(NAME part_view COMMAND chexa-part-view-test -v
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
+add_test(NAME chip_deform COMMAND chexa-chip-deform-test -v)
 add_test(NAME chip_library COMMAND chexa-chiplib-test -v ${CMAKE_CURRENT_BINARY_DIR}/chiplib-test-dir)
 add_test(NAME snapshot_camera COMMAND chexa-snapshot-cam-test -v)
 add_test(NAME menu_title COMMAND chexa-menu-title-test -v)

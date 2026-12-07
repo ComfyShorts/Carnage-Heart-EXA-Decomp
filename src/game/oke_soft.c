@@ -15,10 +15,11 @@
  *     the list FUN_08a891ec, the name FUN_08a89ef0, stored by FUN_08a94670) and Paste
  *     Macro (mode 0x1F: the list FUN_08a8955c, FUN_08a8983c lifts it to paste).
  * The parameter sub-menus are in oke_param.c, the rules in pgchip_edit.c. What isn't
- * ported (drag / pull, flipping and turning a pasted block, the test program,
- * example solutions) is listed in docs/screens.md. */
+ * ported (flipping and turning a pasted block) is listed in docs/screens.md. Pull and
+ * Drag (square held, mode 0xD) are below update_edit, their rules in pgchip_deform.c. */
 #include "oke_soft.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -40,6 +41,7 @@
 #include "oke_snapshot.h"
 #include "osk.h"
 #include "pad.h"
+#include "pgchip_deform.h"
 #include "pgchip_edit.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -163,6 +165,7 @@ typedef enum {
     M_RANGE_MENU, /* mode 0x11: Move / Copy / Delete / Save Macro */
     M_PASTE,      /* where a moved or copied block goes */
     M_START,      /* mode 0xF: Move Start Location */
+    M_DEFORM,     /* mode 0xD: square held, Pull / Drag (CPgChipWnd mode 6) */
     M_ASK,        /* a Yes / No question */
     M_CARDS,      /* Copy from Card: the card list */
     M_COUNTERS,   /* Change Counter Name: which counter */
@@ -599,7 +602,7 @@ static int grid_mouse(int *gx, int *gy)
 /* The modes whose grid cells take the port's mouse. */
 static bool grid_mouse_mode(void)
 {
-    return zoom_mode() || g.mode == M_CONNECT;
+    return zoom_mode() || g.mode == M_CONNECT || g.mode == M_DEFORM;
 }
 
 /* ---- edits ---- */
@@ -746,7 +749,7 @@ static void title_for_mode(void)
     const PgChipCommand *c;
     switch (g.mode) {
     case M_MENU: case M_MACROS: title_push(sstr(8)); break;
-    case M_EDIT: case M_PICK: case M_SELECT: title_push(sstr(0x12)); break;
+    case M_EDIT: case M_PICK: case M_SELECT: case M_DEFORM: title_push(sstr(0x12)); break;
     case M_RANGE: title_push(sstr(0x14)); break;
     case M_RANGE_MENU: case M_MACRO_SAVE: title_push(sstr(g.range_from_pick ? 0x12 : 0x14)); break;
     case M_PASTE: title_push(sstr(g.macro_paste ? 0x18 : g.moving ? 0x1C : 0x1D)); break;
@@ -1068,6 +1071,321 @@ static void update_connect(void)
         sound_se(0x10, 1.0f);
 }
 
+/* ---- Pull and Drag (mode 0xD, CPgChipWnd mode 6) ----
+ * Square held on a cell (FUN_08a7d644 -> FUN_08a7b1b4): arrows (CPgChipWnd's object at
+ * +0x3B4, FUN_08a2429c / FUN_08a2432c, drawn by FUN_08a32bb8) show the directions
+ * the deform allows (pgchip_deform.c). With an empty cell under the cursor it is Pull:
+ * each arrow points from a chip next to the cursor in towards it. With a chip it is
+ * Drag: the arrows point from the chip to the cells it can go to. A d-pad press (the
+ * chord, so two keys make a diagonal) in an arrow's direction does it at once
+ * (FUN_08a2ad48), with an undo step; the opposite direction, square still held, takes
+ * it back. Letting go of square (FUN_08a7e048) keeps it and goes back to mode 3. */
+
+/* CTimeValue: a value eased from a to b over T seconds (the game's exponential
+ * curve, as in FUN_08a32bb8). */
+typedef struct DeformTween {
+    float a, b, t, T;
+    bool on;
+} DeformTween;
+
+#define DEFORM_TIME (1.0f / 6.0f) /* DAT_08c1fa4c, DAT_08c1fa3c */
+
+static void tw_set(DeformTween *w, float a, float b)
+{
+    *w = (DeformTween){a, b, 0.0f, DEFORM_TIME, true};
+}
+
+static float tw_val(const DeformTween *w)
+{
+    if (w->a == w->b || !(w->t > 0.0f))
+        return w->a == w->b ? w->b : w->a;
+    if (w->t < w->T)
+        return ((expf(-4.0f) + 1.0f) - expf(-4.0f * w->t / w->T)) * (w->b - w->a) + w->a;
+    return w->b;
+}
+
+static bool tw_done(const DeformTween *w)
+{
+    return !w->on || w->T <= w->t;
+}
+
+static void tw_step(DeformTween *w, float dt)
+{
+    if (!tw_done(w))
+        w->t += dt;
+}
+
+static PgDeform g_deform;
+
+static struct {
+    int program, gx, gy; /* the area and the cursor's cell when square went down */
+    bool drag;           /* the obj's +0x40: 1 Drag, 0 Pull */
+    bool arrow[PGCHIP_DIRS], flag[PGCHIP_DIRS]; /* +0x4C, +0x6C */
+    int chosen;                                 /* +0x8C: the direction done, -1 */
+    DeformTween x[PGCHIP_DIRS], y[PGCHIP_DIRS], alpha[PGCHIP_DIRS]; /* +0x90, +0x168, +0x240 */
+    DeformTween cx, cy, calpha;                                     /* +0x150, +0x228, +0x300 */
+    DeformTween bright; /* the cursor's 1.0 / 0.6 (CPgChipCursor vtable +0x44, FUN_08a209e8) */
+    bool bright_on;
+    SoftwareDataBase before, undo_before; /* to take the step back */
+    bool had_undo;
+    bool middle;   /* the port's mouse: the middle button was down last frame */
+    int mouse_dir; /* the port's mouse: where the pointer was, -2 unknown */
+} g_pull = {.bright = {1.0f, 1.0f, 0.0f, 0.0f, false}, .bright_on = true};
+
+/* A cell's place in the combined grid, in pixels (FUN_08a20840 / FUN_08a20888). */
+static float grid_cell_px(int n)
+{
+    return (float)(PITCH * n + CELL_IN);
+}
+
+/* FUN_08a209e8: the cursor dims to 0.6 while a direction is done. */
+static void cursor_bright(bool on)
+{
+    if (on == g_pull.bright_on)
+        return;
+    g_pull.bright_on = on;
+    float from = tw_done(&g_pull.bright) ? (on ? 0.6f : 1.0f) : tw_val(&g_pull.bright);
+    tw_set(&g_pull.bright, from, on ? 1.0f : 0.6f);
+}
+
+/* The port's mouse: the middle button holds square in Edit Chips (not in the game;
+ * docs/mod-features/mouse-chip-grid.md). */
+static bool middle_pressed(void)
+{
+    bool down = mouse_middle_held();
+    bool pressed = down && !g_pull.middle;
+    g_pull.middle = down;
+    if (pressed) { /* on another cell: the cursor goes there first */
+        int id;
+        if (mouse_under(&g.cx, &id) && area_at(id % 256, id / 256, &(int){0}, &(int){0}) >= 0) {
+            g.cx = id % 256;
+            g.cy = id / 256;
+        }
+    }
+    return pressed;
+}
+
+/* FUN_08a1c610 with FUN_08a2429c / FUN_08a2432c: scan and show the arrows. */
+static void begin_deform(void)
+{
+    int x, y, p = cursor_area(&x, &y);
+    g.mode = M_DEFORM;
+    g_pull.program = p;
+    g_pull.gx = g.cx;
+    g_pull.gy = g.cy;
+    g_pull.chosen = -1;
+    g_pull.mouse_dir = -2;
+    memset(g_pull.arrow, 0, sizeof g_pull.arrow);
+    memset(g_pull.flag, 0, sizeof g_pull.flag);
+    if (p < 0)
+        return;
+    PgChipArea a = pgchip_area(&g.sw, p);
+    const PgChipCommand *c = pgchip_at(&a, x, y);
+    g_pull.drag = c && pgchip_valid_type(pgchip_type(c)); /* FUN_089fcdf8: a Return drags too */
+    int n = pgchip_deform_scan(&g_deform, &a, g_pull.drag ? 1 : 0, x, y);
+    for (int k = 0; k < PGCHIP_DIRS && n > 0; k++) {
+        if (!pgchip_deform_ok(&g_deform, k))
+            continue;
+        g_pull.arrow[k] = true;
+        g_pull.flag[k] = pgchip_deform_flag(&g_deform, k);
+        float x0 = grid_cell_px(g.cx), x1 = grid_cell_px(g.cx + pgchip_dir_step[k][0]);
+        float y0 = grid_cell_px(g.cy), y1 = grid_cell_px(g.cy + pgchip_dir_step[k][1]);
+        if (g_pull.drag) { /* in from the neighbour to the chip */
+            tw_set(&g_pull.x[k], x1, x0);
+            tw_set(&g_pull.y[k], y1, y0);
+        } else { /* out from the cursor to the neighbour */
+            tw_set(&g_pull.x[k], x0, x1);
+            tw_set(&g_pull.y[k], y0, y1);
+        }
+        tw_set(&g_pull.alpha[k], 0.0f, 1.0f);
+    }
+    cursor_bright(true);
+    SDL_Log("[soft] %s at (%d, %d) of area %d: %d direction(s)", g_pull.drag ? "drag" : "pull", x, y, p, n);
+}
+
+/* FUN_08a324a4: direction k done: its arrow slides with the chip, the others fade. */
+static void choose_arrow(int k)
+{
+    float x0 = grid_cell_px(g_pull.gx), x1 = grid_cell_px(g_pull.gx + pgchip_dir_step[k][0]);
+    float y0 = grid_cell_px(g_pull.gy), y1 = grid_cell_px(g_pull.gy + pgchip_dir_step[k][1]);
+    if (g_pull.drag) {
+        tw_set(&g_pull.cx, x0, x1);
+        tw_set(&g_pull.cy, y0, y1);
+    } else {
+        tw_set(&g_pull.cx, x1, x0);
+        tw_set(&g_pull.cy, y1, y0);
+    }
+    tw_set(&g_pull.calpha, 0.0f, 1.0f);
+    for (int i = 0; i < PGCHIP_DIRS; i++)
+        tw_set(&g_pull.alpha[i], tw_done(&g_pull.alpha[i]) ? 1.0f : tw_val(&g_pull.alpha[i]), 0.0f);
+    g_pull.chosen = k;
+}
+
+/* FUN_08a32828: taken back: the arrows come back. */
+static void unchoose_arrow(void)
+{
+    int k = g_pull.chosen;
+    for (int i = 0; i < PGCHIP_DIRS; i++) {
+        if (!g_pull.arrow[i])
+            continue;
+        if (i == k) {
+            float x0 = grid_cell_px(g_pull.gx), x1 = grid_cell_px(g_pull.gx + pgchip_dir_step[i][0]);
+            float y0 = grid_cell_px(g_pull.gy), y1 = grid_cell_px(g_pull.gy + pgchip_dir_step[i][1]);
+            tw_set(&g_pull.x[i], g_pull.drag ? x1 : x0, g_pull.drag ? x0 : x1);
+            tw_set(&g_pull.y[i], g_pull.drag ? y1 : y0, g_pull.drag ? y0 : y1);
+        }
+        tw_set(&g_pull.alpha[i], 0.0f, 1.0f);
+    }
+    tw_set(&g_pull.calpha, tw_done(&g_pull.calpha) ? 1.0f : tw_val(&g_pull.calpha), 0.0f);
+    g_pull.chosen = -1;
+}
+
+/* The deform leaves the chips' own bits as they were; the port works out bit 6 (an
+ * arrow comes in) and bit 7 (no error) again for the whole area, so the faces show
+ * the new connections (the game redoes bit 6 on Drag's new cell, FUN_08a1e2ac). */
+static void refresh_bits(int program)
+{
+    PgChipArea a = pgchip_area(&g.sw, program);
+    bool subs = pgchip_has_subs(&g.sw);
+    for (int y = 0; y < a.width; y++)
+        for (int x = 0; x < a.width; x++) {
+            pgchip_update_connected(&a, x, y);
+            pgchip_update_enabled(&a, program, subs, x, y);
+        }
+}
+
+/* FUN_08a2ad48: a direction while square is held. */
+static void deform_press(int dir)
+{
+    if (dir < 0 || dir >= PGCHIP_DIRS || g_pull.program < 0)
+        return;
+    int k = g_pull.drag ? dir : (dir + 4) & 7; /* Pull: the arrow pointing that way */
+    if (g_pull.chosen < 0) {
+        if (!pgchip_deform_ok(&g_deform, k))
+            return;
+        SoftwareDataBase keep = g.sw;
+        PgChipArea a = pgchip_area(&g.sw, g_pull.program);
+        if (!pgchip_deform_apply(&g_deform, &a, k)) { /* (the game puts the undo step back) */
+            g.sw = keep;
+            SDL_Log("[soft] %s %d: the deform failed", g_pull.drag ? "drag" : "pull", k);
+            return;
+        }
+        refresh_bits(g_pull.program);
+        g_pull.before = keep;
+        g_pull.undo_before = g.undo;
+        g_pull.had_undo = g.has_undo;
+        g.undo = keep; /* FUN_08a192c4: the undo step */
+        g.has_undo = true;
+        choose_arrow(k);
+        if (g_pull.drag) { /* the cursor goes with the chip */
+            g.cx = g_pull.gx + pgchip_dir_step[k][0];
+            g.cy = g_pull.gy + pgchip_dir_step[k][1];
+            sound_se(SE_CURSOR, 1.0f);
+        }
+        cursor_bright(false);
+        SDL_Log("[soft] %s: direction %d done (kind %d)", g_pull.drag ? "drag" : "pull", k, g_deform.set[k].kind);
+        return;
+    }
+    if (g_pull.chosen != ((k + 4) & 7)) /* only the way back */
+        return;
+    g.sw = g_pull.before; /* FUN_08a19318 */
+    g.undo = g_pull.undo_before;
+    g.has_undo = g_pull.had_undo;
+    unchoose_arrow();
+    if (g_pull.drag) {
+        g.cx = g_pull.gx;
+        g.cy = g_pull.gy;
+        sound_se(SE_CURSOR, 1.0f);
+    }
+    cursor_bright(true);
+    SDL_Log("[soft] %s: taken back", g_pull.drag ? "drag" : "pull");
+}
+
+/* The port's mouse while square (or the middle button) is held: pointing at a cell
+ * next to where it began picks that arrow (Pull: the chip to pull in; Drag: where the
+ * chip goes); pointing back at that first cell takes it back. */
+static int pointer_dir(void)
+{
+    int id;
+    if (!mouse_under(&g.cx, &id))
+        return -2;
+    int dx = id % 256 - g_pull.gx, dy = id / 256 - g_pull.gy;
+    if (dx < -1 || dx > 1 || dy < -1 || dy > 1)
+        return -2;
+    if (!dx && !dy)
+        return -1;
+    for (int k = 0; k < PGCHIP_DIRS; k++)
+        if (pgchip_dir_step[k][0] == dx && pgchip_dir_step[k][1] == dy)
+            return k;
+    return -2;
+}
+
+static void deform_mouse(void)
+{
+    int d = pointer_dir();
+    if (d == g_pull.mouse_dir)
+        return;
+    bool first = g_pull.mouse_dir == -2 && g_pull.chosen < 0 && d == -1;
+    g_pull.mouse_dir = d;
+    if (d == -2 || first)
+        return;
+    /* d: the neighbour pointed at (-1 the first cell) -> the press that gets there */
+    int want = d;
+    if (g_pull.chosen >= 0 && g_pull.chosen != want) /* back first */
+        deform_press(g_pull.drag ? (g_pull.chosen + 4) & 7 : g_pull.chosen);
+    if (want >= 0 && g_pull.chosen < 0)
+        deform_press(g_pull.drag ? want : (want + 4) & 7);
+}
+
+/* FUN_08a7e048 */
+static void update_deform(void)
+{
+    bool held = pad_held(PSP_CTRL_SQUARE) || mouse_middle_held();
+    g_pull.middle = mouse_middle_held();
+    if (!held) { /* FUN_08a1c838 / FUN_08a1c8d0 */
+        cursor_bright(true);
+        if (g_pull.chosen < 0) {
+            g.cx = g_pull.gx;
+            g.cy = g_pull.gy;
+        }
+        g.mode = M_EDIT;
+        return;
+    }
+    deform_mouse();
+    deform_press(pad_chord_dir());
+}
+
+static void step_deform(float dt)
+{
+    for (int k = 0; k < PGCHIP_DIRS; k++) {
+        tw_step(&g_pull.x[k], dt);
+        tw_step(&g_pull.y[k], dt);
+        tw_step(&g_pull.alpha[k], dt);
+    }
+    tw_step(&g_pull.cx, dt);
+    tw_step(&g_pull.cy, dt);
+    tw_step(&g_pull.calpha, dt);
+    tw_step(&g_pull.bright, dt);
+}
+
+/* The help line in mode 0xD (FUN_08a95424): CSoftString 0x253-0x257, 0x294, 0x295. */
+static const char *deform_help(void)
+{
+    bool any = false;
+    for (int k = 0; k < PGCHIP_DIRS; k++)
+        any |= g_pull.arrow[k];
+    if (!g_pull.drag)
+        return sstr(g_pull.chosen >= 0 ? 0x256 : any ? 0x253 : 0x294);
+    if (!any)
+        return sstr(0x295);
+    if (g_pull.chosen >= 0)
+        return sstr(0x257);
+    const PgChipCommand *c = cursor_chip();
+    if (!c || !pgchip_valid_type(pgchip_type(c)))
+        return sstr(0x295);
+    return sstr(pgchip_type(c) == PGCHIP_RETURN ? 0x255 : 0x254);
+}
+
 /* ---- Edit Chips (mode 3) ---- */
 
 static void update_edit(void)
@@ -1117,9 +1435,9 @@ static void update_edit(void)
         }
         return;
     }
-    if (pad_pressed(PSP_CTRL_SQUARE)) { /* mode 0xD: drag / pull, not ported */
-        SDL_Log("[soft] drag / pull (CPgChipWnd mode 6) isn't ported");
-        error_se();
+    if (pad_pressed(PSP_CTRL_SQUARE) || middle_pressed()) { /* mode 0xD: Pull / Drag */
+        sound_se(SE_DECIDE, 1.0f);
+        begin_deform();
         return;
     }
     if (pad_pressed(PSP_CTRL_RTRIGGER) || pad_pressed(PSP_CTRL_LTRIGGER)) {
@@ -2048,6 +2366,7 @@ static bool ask_over_menu(void)
 int soft_update(float dt)
 {
     g.t += dt;
+    step_deform(dt);
     ui_menu_update(&g.menu, dt);
     ui_menu_update(&g.range_menu, dt);
     g.menu.active = g.mode == M_MENU || ask_over_menu();
@@ -2058,6 +2377,7 @@ int soft_update(float dt)
     case M_CONNECT: update_connect(); break;
     case M_PARAM: update_param(dt); break;
     case M_PICK: update_pick(); break;
+    case M_DEFORM: update_deform(); break;
     case M_RANGE: update_range(); break;
     case M_RANGE_MENU: update_range_menu(); break;
     case M_PASTE: update_paste(); break;
@@ -3289,7 +3609,8 @@ static void draw_paste(void)
 
 static void draw_cursor_box(int x, int y, int w, int h)
 {
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t));
+    /* (dimmed to 0.6 while Pull / Drag has a direction done, FUN_08a209e8) */
+    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t) * tw_val(&g_pull.bright));
 }
 
 /* A nine-slice of `pic` with `border` pixels kept (CWnd's FUN_08ae4308), blended. */
@@ -3398,6 +3719,55 @@ static void draw_dragged_chip(void)
     draw_tile(c, ax, ay);
 }
 
+/* Pull / Drag's arrows (FUN_08a0c544 -> FUN_08a13538): sd_cara2 (straight) or
+ * sd_cara3 (diagonal), the rectangle and offset from the table at 0x08C1E9E0 by
+ * direction, turned by quarters (0x08C1F268), palette 1 for a chip landing on a
+ * Return, added onto the picture, faded by `alpha`. (x, y) is the cell's top left. */
+#define T_DEFORM_ARROW ADDR(0x08C1E9E0u) /* u16 u, v, u8 w, h, s16 dx, dy */
+#define T_DEFORM_TURN ADDR(0x08C1F268u)  /* s32 quarter turns */
+
+static Picture *cara_pic(bool diagonal)
+{
+    static Picture *p[2];
+    static bool tried[2];
+    if (!tried[diagonal]) {
+        tried[diagonal] = true;
+        p[diagonal] = picture_load(diagonal ? "parts/soft/sd_cara3.gim" : "parts/soft/sd_cara2.gim");
+    }
+    return p[diagonal];
+}
+
+static void draw_deform_arrow(bool flag, int dir, float x, float y, float alpha)
+{
+    Picture *pic = cara_pic(dir & 1);
+    if (!pic || alpha <= 0.0f)
+        return;
+    uint32_t a = T_DEFORM_ARROW + 10u * (uint32_t)dir;
+    int u = rd16(a), v = rd16(a + 2), w = rd8(a + 4), h = rd8(a + 5);
+    int dx = (int16_t)rd16(a + 6), dy = (int16_t)rd16(a + 8);
+    int turn = rd32(T_DEFORM_TURN + 4u * (uint32_t)dir) & 3;
+    int dw = turn & 1 ? h : w, dh = turn & 1 ? w : h;
+    int px = (int)x - 1 + dx, py = (int)y - 1 + dy;
+    uint32_t color = (uint32_t)(alpha * 255.0f) << 24 | 0xFFFFFFu;
+    picture_set_palette(pic, flag ? 1 : 0);
+    picture_draw_ex(pic, sx((float)px), sy((float)py), 0, sl(dw), sl(dh), u, v, w, h, BLEND_ADD, color, 0, 0, 0, turn);
+    picture_set_palette(pic, -1);
+}
+
+/* FUN_08a32bb8: every arrow, then the one done (Pull: pointing back out, the way to
+ * take it back; Drag: pointing back in). */
+static void draw_deform(void)
+{
+    for (int k = 0; k < PGCHIP_DIRS; k++)
+        if (g_pull.arrow[k])
+            draw_deform_arrow(g_pull.flag[k], g_pull.drag ? k : (k + 4) & 7, tw_val(&g_pull.x[k]),
+                              tw_val(&g_pull.y[k]), tw_val(&g_pull.alpha[k]));
+    int c = g_pull.chosen;
+    if (c >= 0 && c < PGCHIP_DIRS)
+        draw_deform_arrow(g_pull.flag[c], g_pull.drag ? (c + 4) & 7 : c, tw_val(&g_pull.cx), tw_val(&g_pull.cy),
+                          tw_val(&g_pull.calpha));
+}
+
 static void draw_areas(void)
 {
     sceGuScissor(0, 0, 480, 272);
@@ -3406,6 +3776,8 @@ static void draw_areas(void)
         draw_area(p);
     if (g.mode == M_PASTE)
         draw_paste();
+    if (g.mode == M_DEFORM)
+        draw_deform();
     int x, y, p = cursor_area(&x, &y);
     if (p >= 0 && g.mode != M_MENU && g.mode != M_CARDS && g.mode != M_COUNTERS && g.mode != M_OSK) {
         int px, py;
@@ -3794,6 +4166,7 @@ const char *soft_help(void)
     case M_CONNECT: return sstr(g.branch_step ? 0x252 : 0x251);
     case M_PARAM: return param_line(&error);
     case M_PICK: return sstr(0x24D);
+    case M_DEFORM: return deform_help();
     case M_RANGE: return sstr(0x24C);
     case M_RANGE_MENU:
         return sstr((g.range_from_pick ? 0x240 : 0x23C) + g.range_cursor);

@@ -1,7 +1,7 @@
 /* The game's pad state (FUN_08b1ed50 updates it once per main-loop frame from
  * sceCtrlPeekBufferPositive) and the queries screens use through the application's
  * pad object (vtable +0x14 held, +0x24 pressed, +0x2c pressed or repeating, +0x34
- * pressed without repeat). */
+ * pressed without repeat, +0x3c the d-pad chord). */
 #ifndef GAME_PAD_H
 #define GAME_PAD_H
 
@@ -19,5 +19,9 @@ int pad_held(uint32_t mask);    /* FUN_08b0e974 */
 int pad_pressed(uint32_t mask); /* FUN_08b0ea34 */
 int pad_repeat(uint32_t mask);  /* FUN_08b0ea94 */
 int pad_trigger(uint32_t mask); /* FUN_08b0eaf4 */
+/* FUN_08b0eb54: d-pad keys pressed together (within 5 frames), reported once. */
+int pad_chord(uint32_t mask);
+/* The chord as a direction, 0 up then clockwise (diagonals from two keys); -1 none. */
+int pad_chord_dir(void);
 
 #endif

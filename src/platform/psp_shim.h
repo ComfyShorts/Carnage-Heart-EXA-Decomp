@@ -105,6 +105,7 @@ bool psp_ctrl_take_menu_combo(void);                      /* gamepad START + SEL
 void psp_ctrl_pads_close(void);
 int psp_ctrl_pad_count(void);
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons); /* press on a displayed frame */
+void psp_ctrl_script_hold(uint32_t frame, uint32_t frames, uint32_t buttons); /* held for `frames` */
 /* hold the analog stick at (lx, ly) for `frames` displayed frames from `frame` */
 void psp_ctrl_script_stick(uint32_t frame, uint32_t frames, uint8_t lx, uint8_t ly);
 /* Typing on the PC keyboard into the text keyboard (osk.c). psp_text_input (game
@@ -130,7 +131,7 @@ typedef struct PspMouse {
     bool seen, inside; /* moved over the window at least once; over the picture now */
     uint32_t moves;    /* motion events so far */
     uint32_t left, right, middle; /* button presses so far */
-    bool left_held, right_held;
+    bool left_held, right_held, middle_held;
     int wheel;         /* notches so far, up positive */
     int wheel_x;       /* sideways notches so far (a tilting wheel, Shift + wheel), right positive */
 } PspMouse;

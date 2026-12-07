@@ -544,7 +544,66 @@ The editor's rules, as `src/game/pgchip_edit.c` ports them (the screen is
 - `CPgChipWnd`, `CPgChipSelectWnd`, `CPgChipInfoWnd`, `CPgChipRefWnd`, `CSoftDesignMngr`
   and `CSoftDesignFlow` form the program editor UI ("software design"). Undo uses
   `CPgChipAreaBufferBackup` (one step). `CPgChipDeformArea` / `CPgChipDeformElementSet`
-  turn and flip a block while it's moved or pasted (not ported).
+  are Pull and Drag (below; an earlier note here guessed they flip pasted blocks: wrong).
+
+### Pull and Drag (square held in Edit Chips)
+
+Ported in `src/game/pgchip_deform.c` (rules) and `src/game/oke_soft.c` (mode 0xD).
+
+- **Square** in Edit Chips (`FUN_08a7d644`, button 0x8000) starts mode 0xD
+  (`FUN_08a7b1b4`, chip window mode 6) whatever is under the cursor. A blank cell
+  means **Pull**, a chip (a Return too) means **Drag** (`FUN_08a1c610`: the cell's type
+  is valid, `FUN_089fcdf8`). The key guide is hidden in mode 0xD.
+- **The scan** (`FUN_08a02f34`) tries the 8 directions once, when square goes down.
+  The program becomes elements (`FUN_08a028b4`): each cell of the area and of a one-cell
+  ring round it (indices: the area `y * w + x`, then the top row, right column, bottom
+  row, left column, the 4 corners from the top left, and one spare: `w*h + 2w + 2h + 5`).
+  An element keeps its type, the cells its two exits point into, and up to 8 cells
+  pointing into it. An exit pointing off the area makes that ring cell a Return.
+  - Pull, direction k: only if the neighbour k holds a chip (a Return counts); it moves
+    from there into the cursor's cell.
+  - Drag, direction k: only if the cursor's chip doesn't point into the neighbour and
+    the neighbour doesn't point into it, and the neighbour is blank (or one of the two
+    is a Return); the chip moves there.
+  - Each direction tries the deform kinds 4, 2, 3, 1 and then 0 (`FUN_089fe1cc`), the
+    first that works wins:
+    - Kinds 1-4 (`FUN_089fe7a0`): the chip moves; then, breadth first (a queue of up
+      to 0x400), every chip its arrows reach or that points at it is checked against
+      the chip that moved: two cells away, it moves one cell closer (straight, else
+      diagonal; up to three cells tried, `FUN_08a00720`); next to it, kind 1 pushes it
+      one cell along the move, kind 2 only along a straight move, kind 3 only along a
+      diagonal one, kind 4 never. A chip moved that way checks its own neighbours in
+      turn. It fails if a chip would need to move twice, two chips (neither a Return)
+      would share a cell, a chip that isn't a Return would leave the area (the ring is
+      for Returns), any chip ends more than one cell from where it was, an exit no
+      longer finds its chip next to it, or a chip's two exits would point into one
+      cell (`FUN_089ff18c`, `FUN_089ff384`). A chip landing on a Return is allowed (the
+      Return goes); that direction's arrow then uses the picture's second palette.
+    - Kind 0 (`FUN_089ff964`): the whole connected program moves one cell that way,
+      failing if a chip would hit a chip that doesn't move or leave the area.
+  - The chip at START keeps to the top row whatever kind moves it, and START follows
+    it (`FUN_08a0006c`).
+- **The arrows** (`FUN_08a2432c`, drawn by `FUN_08a32bb8` / `FUN_08a0c544`):
+  `parts/soft/sd_cara2.gim` (straight) and `sd_cara3.gim` (diagonal), the rectangle and
+  offset from `0x08C1E9E0` by direction, turned in quarters by `0x08C1F268`, drawn
+  additively. They fade in over 1/6 s while sliding: Pull's from the cursor out to the
+  neighbour's edge, pointing in at the cursor; Drag's from the neighbour in to the
+  chip, pointing out.
+- **A direction** while square is held (`FUN_08a2ad48`): the d-pad's chord (pad
+  vtable +0x3C, `FUN_08b1ed50`: d-pad keys within 5 frames of each other count as one
+  press, so two keys make a diagonal; table `0x08C20B3C`). Pull presses the direction
+  an arrow points in; Drag the direction the chip goes. It is done at once (with an
+  undo step, `FUN_08a192c4`), the other arrows fade out, the chosen one slides with
+  the chip and turns round (the way back), and the cursor dims to 0.6
+  (`FUN_08a209e8`). Drag's cursor goes with the chip (sound 9). The opposite direction,
+  square still held, takes it back (`FUN_08a19318`). Only one direction per press of
+  square.
+- **Letting go** of square (`FUN_08a7e048`) keeps the result and goes back to mode 3.
+- **Help line** (`FUN_08a95424` mode 0xD): Pull 0x253 (arrows), 0x256 (done), 0x294
+  (nothing to pull); Drag 0x254 (a chip), 0x255 (a Return), 0x257 (done), 0x295 (no
+  direction).
+- The chips are copied with their bits; the port works out bits 6 / 7 again for the
+  area after a deform (the game redoes bit 6 only on Drag's new cell, `FUN_08a1e2ac`).
 
 ## Validation against real data
 

@@ -13,6 +13,11 @@
 static uint32_t g_now, g_prev, g_repeat;
 static uint8_t g_lx = 0x80, g_ly = 0x80; /* DAT_08cd2f6c / 6d: before the dead zone */
 static int g_held_frames;
+/* The d-pad chord (DAT_08cb78d4 / DAT_08cd2f88 / DAT_08cd2f7c, mask DAT_08cb78d8 =
+ * 0xF0): directions pressed within 5 frames of each other come as one, so two keys
+ * make a diagonal. */
+static uint32_t g_chord_acc, g_chord_out;
+static int g_chord_frames;
 
 void pad_update(int frames)
 {
@@ -38,6 +43,23 @@ void pad_update(int frames)
             g_repeat = g_now;
     } else {
         g_held_frames = 0;
+    }
+    /* FUN_08b1ed50's chord: reported when the keys come up, or 5 frames on (then
+     * again every 17 or so while they stay down) */
+    if ((g_now & 0xF0) == 0) {
+        g_chord_frames = 0;
+        g_chord_out = g_chord_acc;
+        g_chord_acc = 0;
+    } else {
+        g_chord_frames += frames;
+        if (g_chord_frames < 5) {
+            g_chord_acc |= g_now & 0xF0;
+        } else {
+            if (g_chord_frames > 0x10)
+                g_chord_frames = 0;
+            g_chord_out = g_chord_acc;
+            g_chord_acc = 0;
+        }
     }
 }
 
@@ -70,4 +92,18 @@ int pad_repeat(uint32_t mask)
 int pad_trigger(uint32_t mask)
 {
     return (g_now & ~g_prev & mask) != 0;
+}
+
+int pad_chord(uint32_t mask)
+{
+    return (g_chord_out & mask) != 0;
+}
+
+int pad_chord_dir(void)
+{
+    /* FUN_08a26ce8's table at 0x08C20B3C: [left / none / right][up / none / down] */
+    static const int k_dir[3][3] = {{7, 6, 5}, {0, -1, 4}, {1, 2, 3}};
+    int lr = (pad_chord(PSP_CTRL_LEFT) ? 0 : 1) + (pad_chord(PSP_CTRL_RIGHT) ? 1 : 0);
+    int ud = (pad_chord(PSP_CTRL_UP) ? 0 : 1) + (pad_chord(PSP_CTRL_DOWN) ? 1 : 0);
+    return k_dir[lr][ud];
 }
