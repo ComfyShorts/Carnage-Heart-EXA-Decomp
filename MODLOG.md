@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: Launcher volleys, the gun-raised check and battle energy
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-kemcsv` (not committed yet)
+- **Branch and commit:** `claude/project-thread-kemcsv` `e298a1c` (not merged)
 - **What changed:**
   - Launchers (Napalm Rain, Cluster Hammer, Lightning Stunner) fire volleys: each
     trigger loads up to 4 rounds into the launcher slot and fires them in the same
