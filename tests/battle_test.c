@@ -1685,6 +1685,18 @@ static int energy_test(int verbose)
     if (verbose || !ok)
         printf("%s idle: %.0f at the start, %.2f a second\n", ok ? "  " : "FAIL", e0, idle);
 
+    /* A readied weapon holds its aiming pose (script 0x2f + slot, 0.1 a frame). */
+    o->readied = 0;
+    float er = o->energy;
+    for (int f = 0; f < 60 * 10; f++)
+        battle_sim_step(&b, DT);
+    float ready = (er - o->energy) / 10.0f;
+    o->readied = -1;
+    ok = ready > idle * 8.0f && ready < idle * 14.0f; /* (0.01 + 0.1) / 0.01 = 11 */
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s weapon readied: %.2f a second (idle %.2f)\n", ok ? "  " : "FAIL", ready, idle);
+
     float e1 = o->energy;
     oke_motion_start(&o->motion, 1); /* walk forward */
     for (int f = 0; f < 60 * 3; f++) {

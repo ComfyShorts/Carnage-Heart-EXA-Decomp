@@ -2428,6 +2428,13 @@ static void energy_frame(Oke *o)
     } else if (!o->motion.s) {
         body = o->act == ACT_MOVE ? 1 : o->act == ACT_TURN ? 5 : 0; /* stand-in kinematics */
     }
+    /* A readied weapon (Start Reticle) holds its aiming pose 0x2f + slot in the weapon
+     * layer (FUN_0883b87c -> FUN_0883ae20 -> FUN_088433cc) until it is put away, so
+     * that script counts too while no fire script plays (0.1 a frame). The port
+     * doesn't play the pose itself yet. Checked against PPSSPP 2026-12-07: a readied
+     * Moonlight standing still spent ~3.3 a second, idle alone ~0.27. */
+    if (weapon == 0 && o->readied >= 0 && o->readied < 5)
+        weapon = 0x2f + o->readied;
     float cost = action_energy(body);
     if (o->motion.s && o->motion.turn_queue >= 0)
         cost += action_energy(o->motion.turn_queue);

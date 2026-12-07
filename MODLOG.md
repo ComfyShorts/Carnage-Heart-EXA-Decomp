@@ -2,6 +2,15 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: A readied weapon's aiming pose costs energy
+
+- **Date:** 2026-12-07
+- **Branch:** `claude/project-thread-kemcsv` (PR 87)
+- **What changed:** while Start Reticle has a weapon out, the game holds that weapon's aiming pose (script 0x2f + slot) in the weapon layer, and that script costs 0.1 energy a frame like any other (`FUN_0883b87c` → `FUN_0883ae20` → `FUN_088433cc`, table `0x08bd1870`). The port now counts it in `energy_frame` when no fire script plays. It still doesn't play the pose itself (the OKE doesn't lean into its aim).
+- **Why:** the owner's PPSSPP runs: a Moonlight with a weapon readied drained ~3.3 energy a second standing still, ~0.25 with nothing readied. The port spent 0.27 in both cases.
+- **Test:** `ctest -R battle_energy` (new "weapon readied" line, about 11x idle). All 26 battle tests pass.
+- **Not done:** playing the 0x2f-0x33 pose scripts; walking while readied looks a little dearer in the port than in PPSSPP (within the screenshot error).
+
 ## 2026-12-07: Launcher volleys, the gun-raised check and battle energy
 
 - **Date:** 2026-12-07
