@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: driving view no longer tips to the floor after a far attack
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-p64lja` (not merged)
+- **What changed:** the view behind an OKE you drive (the RC view) now turns towards
+  your OKE's lock-on target (+0x9f74), as the game's `FUN_0886ffe8` does, instead of
+  the enemy your last attack picked (+0x9f78). A far attack without a lock leaves the
+  view at its normal tilt.
+- **Why:** the owner saw the view pitch down until it only showed the floor after a
+  far attack that auto-aimed at a drone in Story mission 1.
+- **Real or guess or not tested:**
+  - the RC view reads +0x9f74 (`FUN_0883d540`), the menu camera modes +0x9f78
+    (`FUN_0883d550`): real (read in the export for `FUN_0886ffe8`, `FUN_0886c178`,
+    `FUN_08871c98`, `FUN_0886b410`, `FUN_088739f0`).
+  - the turn itself (pitch at the target from the eye, ±60°, 3.6/s, added to the
+    body's tilt): real, checked against the machine code at 0x08870a50-0x08870c40;
+    the port already matched it.
+  - the point it turns to: the port uses bone 0's height; the game uses the body
+    matrix (`FUN_0883ff14`, bone +0x9700): a close stand-in.
+  - cloud run of `--mission 0` (triangle, square, circle, cross pressed): the view
+    stays level after the attack; before the fix it tipped down. Not tested on
+    Windows, not compared with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; ctest
+  `battle_camera`. In Story mission 1, do a far attack at a drone: the view should stay
+  behind your OKE at its normal tilt.
+- **Docs updated:** `docs/battle.md` (Battle camera modes, the RC view).
+- **Known gaps:** in the same run, the OKE's attack still carries it into the drone,
+  so the two models overlap (not looked into here).
 ## 2026-12-07: bullets fly straight over hills and hit the ground (railgun shock wave)
 
 - **Date:** 2026-12-07

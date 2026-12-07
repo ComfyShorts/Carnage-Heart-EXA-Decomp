@@ -33,7 +33,8 @@ typedef struct BattleCamOke {
     bool alive; /* +0xb6a8 */
     bool busy;  /* firing, attacking or flinching (FUN_0883ef60 / FUN_0883efac) */
     int team;   /* +0x9f84 */
-    int target; /* +0x9f78: the slot it attacks, -1 none */
+    int target; /* +0x9f78: the slot it attacks, -1 none (the battle menu's camera modes) */
+    int lock;   /* +0x9f74: the slot it has locked on, -1 none (the RC view, FUN_0886ffe8) */
     float pos[3]; /* bone 0 in the world (FUN_0883d5c0 +0x30) */
     float fwd[3]; /* its facing (+0x50) */
     /* the body's row of 0x08c79118: +0 look height, +4 pitch, +8 distance */
