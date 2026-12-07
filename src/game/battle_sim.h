@@ -164,9 +164,12 @@ typedef struct Shot {
     int from;                 /* the OKE that fired it (Battle.oke index) */
     int bullet;               /* its bullet row (the sounds and effects), -1 none */
     bool melee;               /* an attack segment's hit record (+0x18 = 1) */
-    /* Height over the ground (where it is) and its change per second. Shown only:
-     * hits are still found in the field plane. A gun's shot starts at the muzzle
-     * (FUN_08851d30) and heads for the aim point's height. */
+    /* Its height in the world (the same frame as the ground's height, Battle.ground)
+     * and its change per second: the game's bullets fly straight in 3D
+     * (CBattleBulletManager FUN_088125e0), so over a hill a shot doesn't rise with
+     * the ground, and it ends where it meets the ground (FUN_0881086c). A gun's shot
+     * starts at the muzzle (FUN_08851d30) and heads for the aim point's height. Hits
+     * on OKEs are still found in the field plane. */
     float z, vz;
 } Shot;
 
@@ -203,6 +206,10 @@ typedef struct Battle {
     /* optional: sound effect `se` (a row of the SE table) at field point x, y */
     void (*sound)(void *user, int se, float x, float y);
     void *sound_user;
+    /* optional: the ground's height at field point x, y (battle.c: the map's terrain);
+     * without it the ground is flat at 0 */
+    float (*ground)(void *user, float x, float y);
+    void *ground_user;
     /* The pad as the manual chips read it (FUN_08b0e36c): held PSP_CTRL_* buttons and
      * the stick without a dead zone (0x80 centred). Set before each step. */
     uint32_t pad_buttons;
