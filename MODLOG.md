@@ -2,6 +2,22 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Installed Data left out of the System Menu
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (PR 85, not merged)
+- **What changed:** the System Menu no longer shows Installed Data (item id 7), like
+  Backlight. New page `docs/mod-features/no-installed-data-item.md`.
+- **Why:** the owner's choice (decision card): the PSP item installs the game's data to
+  the memory stick, which means nothing on a PC.
+- **Real or guess or not tested:** id 7 = Installed Data: real (the only System Menu id
+  the port had no case for besides Backlight, and the owner's screenshot shows it
+  between Sound Levels and Title Screen); hidden in the menu: not tested in a run.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Story Mode hub >
+  System Menu: Save Game, Load Game, Sound Levels, Title Screen.
+- **Docs updated:** `docs/mod-features/no-installed-data-item.md`, its README index.
+- **Known gaps:** none.
+
 ## 2026-12-07: Prompts follow the English game's ○ / × swap; lesson and dialogue mouse
 
 - **Date:** 2026-12-07

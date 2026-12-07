@@ -37,6 +37,7 @@ use yours.
 | Start Test Program (Software Setup) always puts the OKE you are editing on the Friend team; the enemy, map and the rest still come from Battle > Test Program | **On by default.** F1 > Port features > **Start Test Program uses the OKE in progress** (untick for the game's own); `settings.ini` `test_oke_in_progress` | [test-program-oke-in-progress.md](test-program-oke-in-progress.md) |
 | Blank OKE card pictures filled in (cards made before the port took pictures) | Shows by itself when OKE Configuration or Team Formation opens | [card-picture-repair.md](card-picture-repair.md) |
 | Backlight left out of the System Menu (a PC has no PSP backlight) | Nothing to press: the item doesn't show | [no-backlight-item.md](no-backlight-item.md) |
+| Installed Data left out of the System Menu (nothing to install on a PC) | Nothing to press: the item doesn't show | [no-installed-data-item.md](no-installed-data-item.md) |
 | Replay movies (.avi) go to a `VIDEO` folder in the data folder when no memory stick folder is mounted | Nothing to press; `--ms DIR` uses `DIR\VIDEO` as the PSP does | [movie-folder.md](movie-folder.md) |
 | Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
 | Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
