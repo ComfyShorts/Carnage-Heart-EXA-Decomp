@@ -46,6 +46,7 @@
  *   unlock_shop = no
  *   battle_hints = no
  *   test_oke_in_progress = yes  # the one default that isn't the game's (owner's choice)
+ *   button_prompts = keyboard_mouse  # keyboard_mouse, keyboard or psp (owner's choice)
  *   [menu]
  *   opacity = 85
  *   size = 100
@@ -117,11 +118,18 @@ typedef struct Settings {
     bool unlock_shop; /* every Shop item owned (Battle Mode); off = the game's Shop */
     bool battle_hints;
     bool test_oke_in_progress; /* Start Test Program uses the OKE in progress; on by default */
+    int button_prompts;        /* PROMPTS_*: the button prompts the game's screens show; live */
     /* [menu]: the overlay itself */
     int menu_opacity; /* 30..100 percent */
     int menu_size;    /* 75..200 percent */
     bool menu_pause;  /* the game stops while the menu is open */
 } Settings;
+
+/* button_prompts: the PC keys and mouse (default, the owner's choice), the keys only,
+ * or the game's own PSP buttons. Same numbers as key_prompt.h's KEY_PROMPTS_*. */
+enum { PROMPTS_KEYBOARD_MOUSE = 0, PROMPTS_KEYBOARD = 1, PROMPTS_PSP = 2 };
+const char *settings_prompts_name(int prompts); /* "keyboard_mouse", ... */
+int settings_prompts_parse(const char *s);      /* -1 when unknown */
 
 extern Settings g_settings;
 

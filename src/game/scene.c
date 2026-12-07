@@ -11,7 +11,10 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
+#include "key_prompt.h"
 #include "lesson.h"
+#include "mouse.h"
 #include "music.h"
 #include "pad.h"
 #include "picture.h"
@@ -956,6 +959,8 @@ int scene_update(float dt)
         return 0;
     w.t += dt;
     w.rect_t += dt;
+    int hit; /* the port's mouse: a left click anywhere is circle (next page, docs/mod-features/mouse-menus.md) */
+    mouse_click(&w, &hit);
     switch (w.state) {
     case ST_WAIT:
         if (w.wait > 0 && !skipping())
@@ -1048,7 +1053,7 @@ static void draw_window(void)
     if (w.shown_label[0])
         text_draw(w.shown_label, &st, x + 7, y + 0xAC, 0, NULL, NULL);
     if (w.shown[0])
-        text_draw(w.shown, &st, x + 7, y + 0xC3, 0, NULL, NULL);
+        text_draw(key_prompt_text(w.shown), &st, x + 7, y + 0xC3, 0, NULL, NULL); /* port: PC keys */
     if (w.state == ST_PAGE && w.page && !w.in_log) { /* the page cursor, blinking */
         float a = ui_pulse(w.t);
         uint32_t alpha = (uint32_t)(a * 255.0f) & 0xFF;
@@ -1064,7 +1069,7 @@ static void draw_full(void)
         return;
     fill_alpha(0, 0, 480, 272, 0x80000000u);
     TextStyle st = text_style(0, 6, 12, 12, 0, 2, game_color(0, 0xFF), 0);
-    text_draw(w.shown, &st, 6, 0x1C, 0, NULL, NULL);
+    text_draw(key_prompt_text(w.shown), &st, 6, 0x1C, 0, NULL, NULL); /* port: PC keys */
 }
 
 /* The game's button guide with the buttons as words. */
@@ -1092,6 +1097,11 @@ static const char *guide_as(const char *s, bool brief)
         case 'o': b = brief ? "O: " : "Circle: "; break;
         case 'x': b = brief ? "X: " : "Cross: "; break;
         default: b = ""; break;
+        }
+        char pc[56], label[48]; /* the port's keyboard prompts (key_prompt.h): "Z: " */
+        if (*b && key_prompt_pc() && key_prompt_label(key_prompt_menu(key_guide_type(*s)), label, sizeof label)) {
+            snprintf(pc, sizeof pc, *s == 'l' ? "%s/" : "%s: ", label);
+            b = pc;
         }
         if (off) { /* the greyed-out item: left out up to the next full-width space */
             while (s[1] && !((uint8_t)s[1] == 0x81 && (uint8_t)s[2] == 0x40))
@@ -1147,6 +1157,9 @@ void scene_draw(void)
         int tw = ui_text_width(w.notice, &st);
         ui_text(w.notice, &st, 240 - tw / 2, 124, 1.0f);
     }
+    /* the port's mouse: the whole screen takes a click while a page waits */
+    if (w.state == ST_PAGE || w.state == ST_HIDDEN || w.state == ST_NOTICE)
+        mouse_target(&w, 0, 0, 0, 480, 272);
     /* The guide (FUN_0891a118 on the help line Start makes at (5, 0xF9), FUN_08919ec8):
      * on the window's last row; the port's help bar when there's no window. */
     if (w.state == ST_PAGE || w.state == ST_HIDDEN) {

@@ -16,6 +16,7 @@ use yours.
 | Chip Grid Library: save whole chip programs with a name and a note, sorted by size (16c / 36c / 100c / 323c), and load them into any OKE | Software Setup > **Chip Grid Library**: SQUARE save, CIRCLE load, TRIANGLE rename / note / overwrite / delete, L / R size tabs; mouse and PC keyboard too | [chip-grid-library.md](chip-grid-library.md) |
 | Button hints for a manual OKE in battle | Start the game with `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
+| Keyboard and mouse button prompts: the screens show your PC keys (key caps) and mouse pictures instead of PSP buttons, in guide lines, help text, lessons, Notes and the Assign Button list | **On by default.** F1 > Port features > **Button prompts** (Keyboard and mouse / Keyboard only / PSP buttons); `settings.ini` `button_prompts`; `--button-prompts` | [keyboard-mouse-prompts.md](keyboard-mouse-prompts.md) |
 | PC key names in the window's title bar | Shows by itself when the help line names buttons | [title-bar-button-hints.md](title-bar-button-hints.md) |
 | The text keyboard (a stand-in for the PSP's system keyboard) | Opens wherever the game asks for a name | [on-screen-keyboard.md](on-screen-keyboard.md) |
 | The mouse in menus: point to move the cursor, left click picks, right click is back, the wheel is up / down | Just use the mouse; the pointer hides when you use the keyboard or pad | [mouse-menus.md](mouse-menus.md) |
@@ -36,6 +37,7 @@ use yours.
 | Start Test Program (Software Setup) always puts the OKE you are editing on the Friend team; the enemy, map and the rest still come from Battle > Test Program | **On by default.** F1 > Port features > **Start Test Program uses the OKE in progress** (untick for the game's own); `settings.ini` `test_oke_in_progress` | [test-program-oke-in-progress.md](test-program-oke-in-progress.md) |
 | Blank OKE card pictures filled in (cards made before the port took pictures) | Shows by itself when OKE Configuration or Team Formation opens | [card-picture-repair.md](card-picture-repair.md) |
 | Backlight left out of the System Menu (a PC has no PSP backlight) | Nothing to press: the item doesn't show | [no-backlight-item.md](no-backlight-item.md) |
+| Installed Data left out of the System Menu (nothing to install on a PC) | Nothing to press: the item doesn't show | [no-installed-data-item.md](no-installed-data-item.md) |
 | Replay movies (.avi) go to a `VIDEO` folder in the data folder when no memory stick folder is mounted | Nothing to press; `--ms DIR` uses `DIR\VIDEO` as the PSP does | [movie-folder.md](movie-folder.md) |
 | Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
 | Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
