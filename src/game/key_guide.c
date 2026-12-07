@@ -6,6 +6,7 @@
 
 #include "gamedata.h"
 #include "gu.h"
+#include "key_prompt.h"
 #include "ui.h"
 
 #define KEY_RECTS 0x003F2698u /* 0x08bf6698: {u, v, w, h} bytes per key type */
@@ -55,6 +56,7 @@ typedef struct Token {
     const char *text;
     int len;
     bool greyed;
+    bool mouse_at[8]; /* the port's prompts: the mouse picture after this key */
 } Token;
 
 /* Reads the token at s (up to end); returns where the next one starts. */
@@ -101,20 +103,96 @@ static int text_width(const char *s, int len, const TextStyle *st)
     return ui_text_width(buf, st);
 }
 
+/* The port's keyboard and mouse prompts (key_prompt.h): a key cap in place of the
+ * button picture, then a mouse picture where the mouse does the same. The buttons of a
+ * group stand side by side, 1 px apart, and 3 px before their text. A key with
+ * nothing bound to it keeps its PSP picture. */
+#define PC_GAP 1
+#define PC_TEXT_GAP 3
+
+static bool pc_key(int key)
+{
+    char l[48];
+    return key_prompt_pc() && key_prompt_label(key, l, sizeof l);
+}
+
+/* A key's height in the line: a key cap takes a circle button's slot. */
+static int slot_h(int key)
+{
+    return pc_key(key) ? key_h(KEY_CIRCLE) : key_h(key);
+}
+
+static bool pc_mouse_at(const Token *t, int i, bool mouse)
+{
+    return mouse && t->mouse_at[i];
+}
+
+#define LINE_TOKENS 24
+
+/* One line's tokens. The mouse picture goes once a run of keys (up to the text that
+ * follows them), after the run's last key the mouse does the same thing for: "#k#gMove"
+ * shows Up, Down, then one wheel. */
+static int line_tokens(const char *s, const char *end, Token *out, int max)
+{
+    int n = 0;
+    while (s < end && n < max)
+        s = next_token(s, end, &out[n++]);
+    int run = 0; /* the first token of the run */
+    for (int i = 0; i < n; i++) {
+        if (out[i].len <= 0 && i + 1 < n)
+            continue;
+        /* tokens run..i are one run of keys */
+        for (int a = run; a <= i; a++)
+            for (int k = 0; k < out[a].nkeys; k++) {
+                int kind = key_prompt_mouse(out[a].keys[k]);
+                bool later = false;
+                for (int b = a; b <= i && !later; b++)
+                    for (int m = b == a ? k + 1 : 0; m < out[b].nkeys; m++)
+                        if (key_prompt_mouse(out[b].keys[m]) == kind)
+                            later = true;
+                out[a].mouse_at[k] = kind != PROMPT_MOUSE_NONE && !later && pc_key(out[a].keys[k]);
+            }
+        run = i + 1;
+    }
+    return n;
+}
+
+/* A group's width and each key's x within it (PSP: the game's overlapping layout). */
+static int group_width(const Token *t, bool mouse, int xs[8])
+{
+    if (!key_prompt_pc()) {
+        int gw = 0;
+        for (int i = 0; i < t->nkeys; i++)
+            gw += i < t->nkeys - 1 ? key_w(t->keys[i]) * 2 / 3 : key_w(t->keys[i]);
+        return gw;
+    }
+    int gw = 0;
+    for (int i = 0; i < t->nkeys; i++) {
+        xs[i] = gw;
+        int k = t->keys[i];
+        gw += pc_key(k) ? key_prompt_width(k, pc_mouse_at(t, i, mouse)) : key_w(k);
+        if (i < t->nkeys - 1)
+            gw += PC_GAP;
+    }
+    if (t->nkeys && t->len > 0)
+        gw += PC_TEXT_GAP;
+    return gw;
+}
+
 /* GetGuideSize (FUN_0891a780) of one line: width and height. */
-static void line_size(const char *s, const char *end, const TextStyle *st, int *w, int *h)
+static void line_size(const char *s, const char *end, const TextStyle *st, bool mouse, int *w, int *h)
 {
     *w = 0;
     *h = 0;
-    while (s < end) {
-        Token t;
-        s = next_token(s, end, &t);
-        for (int i = 0; i < t.nkeys; i++) {
-            int kw = key_w(t.keys[i]);
-            *w += i < t.nkeys - 1 ? kw * 2 / 3 : kw;
-            if (key_h(t.keys[i]) > *h)
-                *h = key_h(t.keys[i]);
-        }
+    Token toks[LINE_TOKENS];
+    int nt = line_tokens(s, end, toks, LINE_TOKENS);
+    for (int ti = 0; ti < nt; ti++) {
+        const Token t = toks[ti];
+        int xs[8];
+        *w += group_width(&t, mouse, xs);
+        for (int i = 0; i < t.nkeys; i++)
+            if (slot_h(t.keys[i]) > *h)
+                *h = slot_h(t.keys[i]);
         *w += text_width(t.text, t.len, st);
         int th = key_h(KEY_CIRCLE) / 2 + st->height / 2; /* FUN_0891aaf0 */
         if (th > *h)
@@ -122,11 +200,36 @@ static void line_size(const char *s, const char *end, const TextStyle *st, int *
     }
 }
 
+static int widest(const char *text, const TextStyle *st, bool mouse)
+{
+    int best = 0;
+    for (const char *line = text; line && *line;) {
+        const char *end = strchr(line, '\n');
+        if (!end)
+            end = line + strlen(line);
+        int w, h;
+        line_size(line, end, st, mouse, &w, &h);
+        if (w > best)
+            best = w;
+        line = *end ? end + 1 : end;
+    }
+    return best;
+}
+
+/* Mouse pictures only while the guide still fits on the screen from x with them. */
+static bool use_mouse(const char *text, const TextStyle *st, int x)
+{
+    if (g_key_prompts != KEY_PROMPTS_MOUSE)
+        return false;
+    return x + widest(text, st, true) <= 480 - 1;
+}
+
 int key_guide_layout(const char *text, const TextStyle *st, int x, int y, KeyGuideItem *out, int max)
 {
     int n = 0;
     if (!text)
         return 0;
+    bool mouse = use_mouse(text, st, x > 0 ? x : 0);
     const char *line = text;
     int ly = y;
     while (*line) {
@@ -134,28 +237,37 @@ int key_guide_layout(const char *text, const TextStyle *st, int x, int y, KeyGui
         if (!end)
             end = line + strlen(line);
         int lw, lh;
-        line_size(line, end, st, &lw, &lh);
+        line_size(line, end, st, mouse, &lw, &lh);
         int cx = x;
-        for (const char *s = line; s < end;) {
-            Token t;
-            s = next_token(s, end, &t);
-            int gw = 0;
-            for (int i = 0; i < t.nkeys; i++)
-                gw += i < t.nkeys - 1 ? key_w(t.keys[i]) * 2 / 3 : key_w(t.keys[i]);
-            /* the last button first, at the group's right; each earlier one 2/3 of a
-             * button left, every other one raised by a tenth of its height */
-            int off = 0;
-            for (int j = 0; j < t.nkeys; j++) {
-                int k = t.keys[t.nkeys - 1 - j], kw = key_w(k), kh = key_h(k);
-                int lift = (j & 1) ? -(kh / 10) : 0;
-                if (n < max)
-                    out[n++] = (KeyGuideItem){k, cx + off + gw - kw, ly + lift + lh - kh, NULL, 0, false};
-                off -= kw * 2 / 3;
+        Token toks[LINE_TOKENS];
+        int nt = line_tokens(line, end, toks, LINE_TOKENS);
+        for (int ti = 0; ti < nt; ti++) {
+            const Token t = toks[ti];
+            int xs[8];
+            int gw = group_width(&t, mouse, xs);
+            if (key_prompt_pc()) {
+                for (int i = 0; i < t.nkeys && n < max; i++) {
+                    int k = t.keys[i];
+                    out[n++] = (KeyGuideItem){k, cx + xs[i], ly + lh - slot_h(k), NULL, 0, false, pc_key(k),
+                                              pc_mouse_at(&t, i, mouse)};
+                }
+            } else {
+                /* the last button first, at the group's right; each earlier one 2/3 of a
+                 * button left, every other one raised by a tenth of its height */
+                int off = 0;
+                for (int j = 0; j < t.nkeys; j++) {
+                    int k = t.keys[t.nkeys - 1 - j], kw = key_w(k), kh = key_h(k);
+                    int lift = (j & 1) ? -(kh / 10) : 0;
+                    if (n < max)
+                        out[n++] = (KeyGuideItem){k, cx + off + gw - kw, ly + lift + lh - kh, NULL, 0, false, false,
+                                                  false};
+                    off -= kw * 2 / 3;
+                }
             }
             cx += gw;
             if (t.len > 0 && n < max)
                 out[n++] = (KeyGuideItem){-1, cx, ly + lh - key_h(KEY_CIRCLE) / 2 - st->height / 2, t.text, t.len,
-                                          t.greyed};
+                                          t.greyed, false, false};
             cx += text_width(t.text, t.len, st);
         }
         ly += lh + st->space_y;
@@ -166,18 +278,7 @@ int key_guide_layout(const char *text, const TextStyle *st, int x, int y, KeyGui
 
 int key_guide_width(const char *text, const TextStyle *st)
 {
-    int best = 0;
-    for (const char *line = text; line && *line;) {
-        const char *end = strchr(line, '\n');
-        if (!end)
-            end = line + strlen(line);
-        int w, h;
-        line_size(line, end, st, &w, &h);
-        if (w > best)
-            best = w;
-        line = *end ? end + 1 : end;
-    }
-    return best;
+    return widest(text, st, use_mouse(text, st, 0));
 }
 
 static void draw_key(Picture *sheet, uint32_t rect, int x, int y, float alpha)
@@ -194,7 +295,9 @@ void key_guide_draw(const char *text, Picture *sheet, const TextStyle *st, int x
     KeyGuideItem it[32];
     int n = key_guide_layout(text, st, x, y, it, 32);
     for (int i = 0; i < n; i++) {
-        if (it[i].key == KEY_SELECT2) { /* FUN_0891d2f4: two pieces */
+        if (it[i].pc) { /* the port's key cap (and mouse picture) */
+            key_prompt_draw(it[i].key, it[i].mouse, it[i].x, it[i].y, key_h(KEY_CIRCLE), alpha);
+        } else if (it[i].key == KEY_SELECT2) { /* FUN_0891d2f4: two pieces */
             draw_key(sheet, rect_at(KEY_PAIR_A), it[i].x, it[i].y + 1, alpha);
             draw_key(sheet, rect_at(KEY_PAIR_B), it[i].x + 0x12, it[i].y + 4, alpha);
         } else if (it[i].key >= 0) {

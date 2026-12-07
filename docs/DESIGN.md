@@ -1349,6 +1349,35 @@ thread before building. Player's guide: `docs/mod-features/chip-grid-library.md`
   End 0x05, Page Up / Down 0x0B / 0x0C, paste keeps line breaks; queue 8 KB). The
   pad adds text through the text keyboard (CIRCLE), so the one-line keyboard is reused.
 
+## Keyboard and mouse button prompts (a port feature, branch `claude/project-thread-k1tp3f`, 2026-12-07)
+
+Not in the game. The owner asked for every PSP button prompt to show the PC keyboard
+and mouse instead; the plan below was agreed in the project thread before building.
+Player's guide: `docs/mod-features/keyboard-mouse-prompts.md`.
+
+- **One place for labels** (`src/game/key_prompt.c`): a PSP button's label is the
+  first key bound to it in the live bindings (`psp_controls()`), so rebinding in F1
+  shows at once. Arrow keys use the font's Shift-JIS arrows; the D-pad and the stick
+  are one label of four ("IJKL", or the arrows). The mouse part comes from what
+  `mouse.c` does everywhere: left click = circle on items, right click = cross,
+  wheel = up / down.
+- **Guide lines** all go through `key_guide_draw` / `key_guide_width`
+  (CKeyGuideWnd), so the layout there swaps the `cm_btn_p` pictures for key caps (a
+  dark box, 14 px, in the guide's text colour) that sit centred in the old 21 px slot,
+  so lines keep their height and their text stays where the game puts it. Group keys
+  ("#2kg") stand side by side instead of overlapping. One mouse picture per run of keys.
+  If the line would pass the screen's right edge with mouse pictures, they are dropped.
+- **Text** (`key_prompt_text`) swaps whole phrases at draw time: the help window
+  (`ui_help_draw_kind`), the dialogue (`scene.c`) and the Assign Button entries
+  (`oke_param.c`). The phrases were collected from the EBOOT's strings and the
+  `adv/*.chs` scripts. Bare × is left alone (it is also the multiply sign). The
+  title bar hint still reads the game's original words.
+- **Pictures** with buttons drawn into them: of the disc's 2,165 GIM pictures only
+  `cm_btn_*` hold button art and they are drawn by code, so they are swapped. The
+  lesson pictures (`lc_*`) that show PSP screens stay as they are.
+- **Setting**: `g_key_prompts` (0 keys + mouse, 1 keys, 2 PSP), from `settings.ini`
+  `[port] button_prompts`, F1 > Port features (live) or `--button-prompts`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

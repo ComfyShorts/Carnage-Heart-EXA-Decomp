@@ -12,6 +12,7 @@
 #include "replay_movie.h"
 #include "replay_files.h"
 #include "key_guide.h"
+#include "key_prompt.h"
 #include "menu_title.h"
 #include "ui.h"
 #include "savedata.h"
@@ -1690,10 +1691,16 @@ static void build_hints(const Oke *o)
         if (pgchip_type(a) < 0x1D || pgchip_type(a) > 0x34)
             continue;
         int bits = (c->b[2] | c->b[3] << 8) & 0x3FF;
-        char item[48] = "";
+        char item[96] = "";
+        /* the port's keyboard prompts (key_prompt.h): the keys, not the PSP's names */
+        static const int k_key[10] = {KEY_UP,     KEY_DOWN,  KEY_RIGHT,    KEY_LEFT,   KEY_CIRCLE,
+                                      KEY_CROSS,  KEY_TRIANGLE, KEY_SQUARE, KEY_L,      KEY_R};
         for (int b = 0; b < 10; b++)
-            if (bits & (1 << b))
-                snprintf(item + strlen(item), sizeof item - strlen(item), "%s%s", item[0] ? "+" : "", k_btn[b]);
+            if (bits & (1 << b)) {
+                char label[48];
+                const char *name = key_prompt_pc() && key_prompt_label(k_key[b], label, sizeof label) ? label : k_btn[b];
+                snprintf(item + strlen(item), sizeof item - strlen(item), "%s%s", item[0] ? "+" : "", name);
+            }
         snprintf(line + strlen(line), sizeof line - strlen(line), "%s%s %s", line[0] ? "  " : "", item,
                  action_name(a));
     }

@@ -22,6 +22,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_prompt.h"
 #include "oke_parts.h"
 #include "mouse.h"
 #include "pad.h"
@@ -256,6 +257,8 @@ static void entry_text(int sub, int i, char *out, size_t n)
             s = sstr(rd32(ADDR(l->table) + 4u * (uint32_t)i));
     }
     }
+    if (sub == 0x3F && s) /* the port's keyboard prompts: "○ button" -> "Z key" (key_prompt.h) */
+        s = key_prompt_text(s);
     snprintf(out, n, "%s", s ? s : "");
 }
 

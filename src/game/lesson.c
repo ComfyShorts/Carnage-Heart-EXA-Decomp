@@ -11,6 +11,8 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "key_guide.h"
+#include "key_prompt.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "savedata.h"
@@ -510,7 +512,13 @@ void lesson_screen_draw(void)
         Picture *sheet = ui_part(PART_CM_BTN_P);
         uint32_t r = gamedata_word(KEY_ICONS + 4u * 3u, 0);
         int iw = (int)(r >> 16 & 0xFF);
-        if (sheet && iw)
+        char label[48];
+        if (key_prompt_pc() && key_prompt_label(KEY_SQUARE, label, sizeof label)) {
+            /* the port's keyboard prompt (key_prompt.h): the square's key as a key cap */
+            int ih = (int)(r >> 24) ? (int)(r >> 24) : 21;
+            key_prompt_draw(KEY_SQUARE, false, 0xCE, 0, ih, 1.0f);
+            iw = key_prompt_width(KEY_SQUARE, false) + 1;
+        } else if (sheet && iw)
             picture_draw_rect(sheet, 0xCE, 0, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), iw, (int)(r >> 24), BLEND_ALPHA,
                               0xFFFFFFFF, 0, 0);
         TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFFFFFFFF, 0);

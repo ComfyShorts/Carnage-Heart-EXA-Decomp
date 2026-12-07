@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Keyboard and mouse button prompts
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (not merged)
+- **What changed:** the screens show the PC keys instead of PSP buttons (a port
+  feature, on by default). Guide lines get key caps with your first bound key, plus a
+  small mouse picture where a click or the wheel does the same. Help text, lesson and
+  story dialogue and the Assign Button list swap phrases such as "the ○ button" to
+  "the Z key". The lesson guide, Stop Lesson, the chip grid zoom hint, the Notes tags
+  and tag keyboard, and `--battle-hints` show keys too. Setting: F1 > Port features >
+  **Button prompts** (Keyboard and mouse / Keyboard only / PSP buttons), live;
+  `settings.ini` `[port] button_prompts`; `--button-prompts`. New file
+  `src/game/key_prompt.c`.
+- **Why:** the owner asked for every PSP button prompt to be replaced with keyboard and
+  mouse ones.
+- **Real or guess or not tested:**
+  - guide lines on OKE Configuration, card list, Hardware, Software Setup, Edit Chips,
+    OKE Customization, emblems, Notes, Test Program, Matchmaking: real (cloud shots,
+    no overlap seen);
+  - help text phrases (emblem "Keep the X key held down"), lesson dialogue ("press the
+    X key"), lesson guide, Stop Lesson: real (cloud shots);
+  - phrase list: real (collected from the EBOOT strings and all 68 `adv/*.chs`);
+  - Assign Button list and `--battle-hints`: not tested in a screenshot (unit test of
+    the phrase only);
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then open OKE
+  Configuration > Select OKE Card (bottom left should read `A Delete  S Copy` in key
+  caps), and Lesson 1 (dialogue says "press the X key"). F1 > Port features > Button
+  prompts > PSP buttons brings the game's pictures back at once. Unit test:
+  `build/pc-m32/chexa-key-guide-test -v`.
+- **Docs updated:** `docs/mod-features/keyboard-mouse-prompts.md` (new), its README
+  index, `settings-overlay.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** lesson pictures with buttons drawn in them stay PSP; only the first
+  bound key is shown; the Notes keyboard's D-pad key keeps its picture.
+
 ## 2026-12-07: Chip Grid Library layout fixes
 
 - **Date:** 2026-12-07
