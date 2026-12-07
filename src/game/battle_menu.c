@@ -68,6 +68,13 @@
 #define MISSION_RECORDS 0x00467110u /* 0x08c6b110: CBattleMissionDataBase, 49 records */
 #define MISSION_NAMES 0x00467040u   /* 0x08c6b040: "Battle Mission 1".. */
 #define MISSION_STRIDE 0x3D0u
+#define MISSION_TITLE 0x0047E630u   /* 0x08c82630: -> "MISSION%02d" (CMissionInfoWnd FUN_089626dc) */
+#define MISSION_ITEMS 0x003FA438u   /* 0x08bfe438: the mission screen's two item ids */
+#define MISSION_LIMIT (0x35 + 0xD)  /* their menu words: group 5 (0x35 on, FUN_0895e6e4) items 0xD, 0xE (FUN_0893aff0) */
+#define WEAPON_NAMES 0x0047744Cu    /* 0x08c7b44c: CEquipmentName weapons (FUN_088d8c0c), 0x3C */
+#define CPU_NAMES 0x004775C8u       /* 0x08c7b5c8: CPUs (FUN_088d8d7c), 8 */
+#define CHIP_NAMES 0x00481100u      /* 0x08c85100: PGCHIP::GetCommandName (FUN_089fd570), 1-0x35 */
+#define SETUP_NAMES 0x004810A4u     /* 0x08c850a4: "Auto", "Manual" (FUN_089f367c) */
 #define FIELD_HUB 0      /* CEventScriptField menu 10: the hub ("This is the Main Menu") */
 #define FIELD_MISSION 13 /* menu 0x34: Battle, Mission (CBattleMissionMngr) */
 /* The battles that move the story on (FUN_08818ff0): the missions' stages. */
@@ -247,9 +254,11 @@ typedef enum {
     SCR_MUSIC,      /* Customize Music (mode 6, CBgmCustomWnd, bgm_custom.c) */
     SCR_LOAD_KIND,  /* Load Game: Story Data or Battle Data (the port's, see update_system) */
     SCR_REPLAY,     /* Replay's popup (mode 0x13, FUN_08ab7734) */
+    SCR_MISSION,    /* Battle > Mission: CBattleMissionMngr's screen */
 } ScreenId;
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
+enum { ASK_TEST, ASK_ARENA, ASK_TITLE, ASK_MISSION };
 enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION };
 
 static struct {
@@ -297,13 +306,24 @@ static struct {
     bool story;
     bool story_advance;     /* the step is done: back to CTutorialFlow */
     bool teams_for_mission; /* SCR_TEAMS chooses the mission's team */
-    bool scene_then_teams;  /* after the scene: the mission's team */
     bool scene_then_save;   /* after the scene: the System Menu */
     int mission_rec;        /* the mission record of the battle built, -1 none */
     int soft_card;          /* Start Test Program's OKE in progress (port option), -1 none */
     int launched;           /* LAUNCH_*: the flow that built the battle, for its record */
     char after_file[0x41], after_id[0x41]; /* its _succeed / _fail script, to play */
     bool overlay;           /* a hidden script plays over a screen drawn on its own */
+    /* The mission screen (CBattleMissionMngr, see open_mission). */
+    UiMenu mission;         /* its menu (+0x4C): Select Team, Start Mission */
+    int mis_rec;            /* the record its windows show, -1 none */
+    int mis_kind[3], mis_kcount[3], mis_kinds; /* CMissionInfoWnd: the enemy kinds */
+    struct {
+        int label;          /* CBattleMissionString id of the group's label */
+        int n;              /* its rows */
+        const char *val[9];
+    } mis_rule[5];          /* CMissionRegulationWnd: OKEs, weapons, CPUs, chips, setup */
+    int mis_rule_rows;
+    int mis_pic_cur, mis_pic_prev, mis_pic_n; /* the stage pictures (+0x5C) */
+    float mis_pic_time, mis_pic_fade;
 } g;
 
 static ScreenId top(void)
@@ -336,6 +356,7 @@ static UiMenu *menu_of(ScreenId s)
     case SCR_FIELD: return &g.field;
     case SCR_ARENA: return &g.arena;
     case SCR_SYSTEM: return &g.sys;
+    case SCR_MISSION: return &g.mission;
     default: return NULL;
     }
 }
@@ -874,16 +895,85 @@ static void build_mission_record(int rec)
             s->team_label[0], s->count[0], s->count[1], s->stage, s->map, s->map_size, s->time_limit);
 }
 
-/* The mission screen (CBattleMissionMngr, FUN_0881a26c): the briefing hidden on it
- * plays, then the team list (FUN_0881a428), then "Start battle?". */
+/* The mission screen (CBattleMissionMngr, Initialize FUN_0881d210, modes FUN_0881cb44 /
+ * FUN_0881a9c4). Its windows: the title "Mission" (CBattleMissionString 2, pushed by
+ * FUN_0881c754), the menu (+0x4C, CTopMenuWnd as Battle's: the two ids at 0x08bfe438,
+ * text id + 3 "Select Team" / "Start Mission", help id + 0x2D, shown by their menu
+ * words 0xD + item, FUN_0881d674), the team card (+0x50, CTeamDataWnd type 2 lit at
+ * (0xCC, 3)), the rules (+0x54, CMissionRegulationWnd at x 7, bottom 0xE3, 0xED wide),
+ * the mission's info (+0x58, CMissionInfoWnd at x 0xF4, bottom 0xE3, 0xED wide) and
+ * the stage's pictures (+0x5C at (4, 0x48), 0x10C x 0x98). Mode 0 (FUN_0881aad4)
+ * shows them all, mode 1 (FUN_0881da8c) the menu, and plays the script hidden on the
+ * screen (menu 0x34) first (mode 3, FUN_0881ac54). Circle on Select Team is mode 2
+ * (FUN_0881df0c): the team cards, with the card, the rules and the info hidden; on
+ * Start Mission mode 6 (FUN_0881aff4): "Start mission?" (string 0x27). Cross leaves
+ * (mode 7). */
+static void mission_screen_load(int rec);
+static void mission_pics_update(float dt);
+
+static void build_mission_menu(void)
+{
+    top_menu(&g.mission, 0);
+    for (int i = 0; i < 2; i++) {
+        int id = (int)gamedata_word(MISSION_ITEMS + 4u * (uint32_t)i, (uint32_t)i);
+        int state = savedata_menu_limit(MISSION_LIMIT + i);
+        if (state != 1 && state != 2)
+            continue;
+        ui_menu_add(&g.mission, s_mission(id + 3), id, id + 0x2D, PART_BF_MENB4, PART_BF_MENL4);
+        g.mission.item[g.mission.count - 1].is_new = state == 2;
+    }
+    if (g.mission.count == 0) /* "not exist enable top menu": the port lists both */
+        for (int id = 0; id < 2; id++)
+            ui_menu_add(&g.mission, s_mission(id + 3), id, id + 0x2D, PART_BF_MENB4, PART_BF_MENL4);
+}
+
 static void open_mission(void)
 {
-    g.teams_for_mission = true;
-    g.team_cursor = g.arena_team >= 0 ? g.arena_team : SDL_max(team_menu_selected(), 0);
-    if (play_field(FIELD_MISSION))
-        g.scene_then_teams = true;
-    else
-        push(SCR_TEAMS);
+    /* The card shows the save's mission team (FUN_08884880 -> +0x40C04) when it is a
+     * team the player has (FUN_08884608); without Select Team on the menu (the
+     * lessons' missions) Start Mission fights with it. */
+    int t = savedata_mission_team();
+    g.arena_team = t >= 0 && savedata_team_status(t) == 1 ? t : -1;
+    g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
+    mission_screen_load(savedata_story_battle());
+    build_mission_menu();
+    push(SCR_MISSION);
+    ui_menu_open(&g.mission);
+    play_field(FIELD_MISSION);
+}
+
+static int update_mission(void)
+{
+    UiMenu *m = &g.mission;
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) { /* FUN_0881b328 */
+        sound_se(SE_DECIDE, 1.0f);
+        UiMenuItem *it = &m->item[m->cursor];
+        if (it->is_new) {
+            for (int i = 0; i < 2; i++)
+                if ((int)gamedata_word(MISSION_ITEMS + 4u * (uint32_t)i, (uint32_t)i) == it->id &&
+                    savedata_menu_limit(MISSION_LIMIT + i) == 2)
+                    savedata_set_menu_limit(MISSION_LIMIT + i, 1);
+            it->is_new = false;
+        }
+        if (it->id == 0) { /* mode 2: the team cards */
+            g.teams_for_mission = true;
+            g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
+            push(SCR_TEAMS);
+        } else if (g.arena_team < 0) {
+            g.message = s_mission(0x2F); /* "You don't have a team selected." */
+        } else if (savedata_team_count(g.arena_team) == 0) {
+            g.message = s_mission(0x1C); /* "... your team is not set up yet." */
+        } else { /* mode 6 */
+            g.ask_kind = ASK_MISSION;
+            ui_ask_open(&g.ask, s_mission(0x27), s_test(31), s_test(32), 0);
+            push(SCR_ASK);
+        }
+    } else if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 7 */
+        sound_se(SE_CANCEL, 1.0f);
+        pop();
+        ui_menu_open(&g.select);
+    }
+    return 1;
 }
 
 /* ---- per-screen input ---- */
@@ -982,7 +1072,6 @@ static int update_select(void)
     return 1;
 }
 
-enum { ASK_TEST, ASK_ARENA, ASK_TITLE, ASK_MISSION };
 
 static void open_ask(bool arena)
 {
@@ -1742,13 +1831,10 @@ static int update_teams(void)
             g.message = team_string(0x49);
         else {
             g.arena_team = g.team_cursor;
+            if (g.teams_for_mission) /* FUN_088847f8: the save's mission team */
+                savedata_set_mission_team(g.team_cursor);
+            g.teams_for_mission = false; /* the mission's: back to its menu (FUN_0881b478) */
             pop();
-            if (g.teams_for_mission) {
-                g.teams_for_mission = false;
-                g.ask_kind = ASK_MISSION;
-                ui_ask_open(&g.ask, s_test(33), s_test(31), s_test(32), 0);
-                push(SCR_ASK);
-            }
         }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
@@ -1893,6 +1979,8 @@ int battle_menu_update(float dt)
         UiMenu *m = menu_of(g.stack[i]);
         if (m)
             ui_menu_update(m, dt);
+        if (g.stack[i] == SCR_MISSION)
+            mission_pics_update(dt);
     }
     UiMenu *m = menu_of(top());
     if (m) {
@@ -1924,6 +2012,7 @@ int battle_menu_update(float dt)
     case SCR_LOAD_KIND: r = update_load_kind(); break;
     case SCR_REPLAY: r = update_replay_popup(); break;
     case SCR_TEAMS: r = update_teams(); break;
+    case SCR_MISSION: r = update_mission(); break;
     case SCR_TEAMFORM:
         if (!team_menu_update(dt)) {
             pop();
@@ -1971,10 +2060,6 @@ int battle_menu_update(float dt)
         if (!scene_update(dt)) {
             scene_stop();
             pop();
-            if (g.scene_then_teams) {
-                g.scene_then_teams = false;
-                push(SCR_TEAMS);
-            }
             if (g.scene_then_save) {
                 g.scene_then_save = false;
                 open_system_menu();
@@ -2024,10 +2109,10 @@ int battle_menu_titles(MenuTitle *out, int max)
         case SCR_STAGES: out[n++] = (MenuTitle){s_test(11), MTW_COLOR_BATTLE}; break;
         case SCR_ARENA: out[n++] = (MenuTitle){s_arena(2), MTW_COLOR_BATTLE}; break;
         case SCR_OPPONENTS: out[n++] = (MenuTitle){s_arena(3), MTW_COLOR_BATTLE}; break; /* FUN_0880c440(3) */
-        case SCR_TEAMS: /* FUN_0880c440(4), the arena's (not the mission's) */
-            if (!g.teams_for_mission)
-                out[n++] = (MenuTitle){s_arena(4), MTW_COLOR_BATTLE};
+        case SCR_TEAMS: /* FUN_0880c440(4), or the mission's "Select Team" (FUN_0881c754(3)) */
+            out[n++] = (MenuTitle){g.teams_for_mission ? s_mission(3) : s_arena(4), MTW_COLOR_BATTLE};
             break;
+        case SCR_MISSION: out[n++] = (MenuTitle){s_mission(2), MTW_COLOR_BATTLE}; break; /* FUN_0881c754(2) */
         case SCR_SYSTEM: out[n++] = (MenuTitle){gamedata_string(SYSTEM_TITLE), MTW_COLOR_LOUNGE}; break;
         default: break;
         }
@@ -2045,6 +2130,7 @@ static const char *help_text(void)
     case SCR_TEST: return s_test(g.test.item[g.test.cursor].help);
     case SCR_FIELD: return s_test(g.field.item[g.field.cursor].help);
     case SCR_ARENA: return s_arena(g.arena.item[g.arena.cursor].help);
+    case SCR_MISSION: return g.mission.count ? s_mission(g.mission.item[g.mission.cursor].help) : NULL;
     case SCR_TEST_SIDE: return s_test(g.side_popup.help[g.side_popup.cursor]);
     case SCR_TEST_TEAM: return team_members_help();
     case SCR_TEST_DAMAGE: return s_test(0x47 + g.damage.row); /* FUN_08826828 mode 0xF */
@@ -2474,6 +2560,231 @@ static void draw_arena_info(int id, bool select)
         draw_stage_info(x + 5, y + 0x78, stage, 2, arena_map_size(id), arena_barricade(id));
 }
 
+/* ---- the mission screen's windows (CBattleMissionMngr, see open_mission) ---- */
+
+static const char *name_at(uint32_t table, int i)
+{
+    uint32_t p = gamedata_word(table + 4u * (uint32_t)i, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    return p ? gamedata_string(p) : "";
+}
+
+static int mission_word(int rec, uint32_t off, int fallback)
+{
+    return (int)gamedata_word(MISSION_RECORDS + MISSION_STRIDE * (uint32_t)rec + off, (uint32_t)fallback);
+}
+
+/* One group of CMissionRegulationWnd (FUN_08963504 .. FUN_089638b8): of the items
+ * first..last-1, when fewer than `few` are allowed the allowed ones are listed under
+ * "Available ..." (label + 1), else the banned ones under "Banned ..." (label); at most
+ * `max` either way. */
+static void mission_rule_group(int rec, int g_i, int label, uint32_t off, int first, int last, int few, int max,
+                               uint32_t names)
+{
+    int allowed = 0;
+    for (int i = first; i < last; i++)
+        allowed += mission_word(rec, off + 4u * (uint32_t)i, 1) != 0;
+    bool list_allowed = allowed < few;
+    g.mis_rule[g_i].label = list_allowed ? label + 1 : label;
+    g.mis_rule[g_i].n = 0;
+    for (int i = first; i < last && g.mis_rule[g_i].n < max; i++)
+        if ((mission_word(rec, off + 4u * (uint32_t)i, 1) != 0) == list_allowed)
+            g.mis_rule[g_i].val[g.mis_rule[g_i].n++] =
+                names == OKE_NAMES ? oke_kind_name(i) : name_at(names, i);
+}
+
+/* Read what the windows show for mission record `rec` (CBattleMissionDataBase
+ * FUN_08836ed4 into CBattleSettingInfo): the stage (+0), the enemies (+8, their designs
+ * at +0xC + 0x40 n), the victory condition (+0x11C), and the rules: the OKE kinds
+ * (+0x138, 0x25 words), the weapons (+0x1CC, 0x3C), the CPUs (+0x2C0, 8), the chips
+ * (+0x2E0, 0x36) and the setup (+0x3B8, 0 = Manual banned). */
+static void mission_screen_load(int rec)
+{
+    g.mis_rec = rec >= 0 && rec < MISSION_COUNT ? rec : -1;
+    g.mis_kinds = 0;
+    g.mis_rule_rows = 0;
+    memset(g.mis_rule, 0, sizeof g.mis_rule);
+    g.mis_pic_cur = 0;
+    g.mis_pic_prev = -1;
+    g.mis_pic_time = 0.0f;
+    g.mis_pic_fade = 1.0f / 60.0f; /* the first picture fades in over 1/60 s (0x08c04844) */
+    g.mis_pic_n = 0;
+    if (g.mis_rec < 0)
+        return;
+    /* CMissionInfoWnd's enemies (FUN_0896291c): the first three loaded OKEs' body kinds
+     * (hardware +0x240), each kind once in the order met, with how many. */
+    int n = SDL_min(mission_word(rec, 8, 0), 3);
+    for (int m = 0; m < n; m++) {
+        char path[0x41];
+        snprintf(path, sizeof path, "%s", gamedata_string(MISSION_RECORDS + MISSION_STRIDE * (uint32_t)rec + 0xC +
+                                                          0x40u * (uint32_t)m));
+        static OkeDataBase oke;
+        if (!path[0] || fileio_read_file(path, &oke, sizeof oke) < (int32_t)sizeof oke)
+            continue;
+        int32_t k;
+        memcpy(&k, oke.hardware + 0x240, sizeof k); /* FUN_089ed210 */
+        if (k < 0 || k >= 0x25)
+            continue;
+        int j = 0;
+        while (j < g.mis_kinds && g.mis_kind[j] != k)
+            j++;
+        if (j == g.mis_kinds) {
+            g.mis_kind[j] = k;
+            g.mis_kcount[g.mis_kinds++] = 0;
+        }
+        g.mis_kcount[j]++;
+    }
+    /* CMissionRegulationWnd (FUN_0896349c). */
+    mission_rule_group(rec, 0, 5, 0x138, 0, 0x25, 0x12, 5, OKE_NAMES);
+    mission_rule_group(rec, 1, 7, 0x1CC, 1, 0x3C, 0x1E, 9, WEAPON_NAMES);
+    mission_rule_group(rec, 2, 9, 0x2C0, 0, 8, 4, 4, CPU_NAMES);
+    mission_rule_group(rec, 3, 0xB, 0x2E0, 1, 0x35, 0x1A, 4, CHIP_NAMES);
+    g.mis_rule[4].label = 0xD; /* FUN_089639f4: Manual banned */
+    if (mission_word(rec, 0x3B8, 1) == 0) {
+        g.mis_rule[4].val[0] = name_at(SETUP_NAMES, 1);
+        g.mis_rule[4].n = 1;
+    }
+    /* FUN_08963a44: at most 9 rows, the longest list losing one first. */
+    for (;;) {
+        int total = 0, big = 0;
+        for (int i = 0; i < 5; i++) {
+            total += g.mis_rule[i].n;
+            if (g.mis_rule[i].n > g.mis_rule[big].n)
+                big = i;
+        }
+        g.mis_rule_rows = total;
+        if (total <= 9)
+            break;
+        g.mis_rule[big].n--;
+    }
+    /* The pictures window (FUN_08964720): the stage's entry of the table the game fills
+     * at start-up (code at 0x089650b0): stages 26-174, three parts each, from 0xF4 on
+     * (ms_1_1.. for the lessons' and missions' stages). */
+    int stage = mission_word(rec, 0, -1);
+    if (stage >= 26 && stage < 0xAF)
+        g.mis_pic_n = 3;
+    char enemies[128] = "";
+    for (int k = 0; k < g.mis_kinds; k++)
+        SDL_snprintf(enemies + strlen(enemies), sizeof enemies - strlen(enemies), "%s%s %s", k ? ", " : "",
+                     oke_kind_name(g.mis_kind[k]), s_mission(0x18 + g.mis_kcount[k]));
+    SDL_Log("[battle-menu] mission screen: record %d (%s), %s; enemies %s; map %s; %d rule rows; pictures %s", rec,
+            table_string(MISSION_NAMES, rec, MISSION_COUNT), s_mission(0x12 + SDL_clamp(mission_word(rec, 0x11C, 4), 0, 6)),
+            enemies, s_stage(list_stage(stage)), g.mis_rule_rows,
+            g.mis_pic_n ? name_at(0x00475468u, 0xF4 + 3 * (stage - 26)) : "none"); /* the parts names (ui.c) */
+}
+
+/* The pictures' slide show (FUN_089648a0): each stays 3 s (0x08c0484c), then the next
+ * fades in over it in 1 s (0x08c04848), round and round. */
+static void mission_pics_update(float dt)
+{
+    if (g.mis_pic_n == 0)
+        return;
+    g.mis_pic_time += dt;
+    if (g.mis_pic_time >= g.mis_pic_fade + 3.0f && g.mis_pic_n > 1) {
+        g.mis_pic_prev = g.mis_pic_cur;
+        g.mis_pic_cur = (g.mis_pic_cur + 1) % g.mis_pic_n;
+        g.mis_pic_time = 0.0f;
+        g.mis_pic_fade = 1.0f;
+    }
+}
+
+static void draw_mission_pictures(void)
+{
+    if (g.mis_rec < 0 || g.mis_pic_n == 0)
+        return;
+    int first = 0xF4 + 3 * (mission_word(g.mis_rec, 0, 26) - 26);
+    float a = g.mis_pic_fade > 0.0f ? SDL_min(g.mis_pic_time / g.mis_pic_fade, 1.0f) : 1.0f;
+    int list[2] = {g.mis_pic_prev >= 0 && a < 1.0f ? g.mis_pic_prev : -1, g.mis_pic_cur};
+    float alpha[2] = {1.0f, a};
+    for (int i = 0; i < 2; i++) {
+        Picture *p = list[i] >= 0 ? ui_part(first + list[i]) : NULL;
+        if (!p)
+            continue;
+        uint32_t c = (uint32_t)(alpha[i] * 255.0f) << 24 | 0xFFFFFF;
+        picture_draw_ex(p, 4, 0x48, 0, 0x10C, 0x98, 0, 0, picture_width(p), picture_height(p), BLEND_ALPHA, c, 0, 0, 0,
+                        0);
+    }
+}
+
+/* CMissionInfoWnd itself (FUN_08962300, draw FUN_08962630 / FUN_08962a90 /
+ * FUN_08962c80): the Battle Arena's window without its points: "MISSION%02d" with the
+ * mission word + 1 (FUN_089626dc), the mission's name, then "Conditions", "Enemy Info"
+ * (each kind with "x1".."x3") and "Map". As high as its rows (FUN_089627c8 with the
+ * kinds + 2); drawn only with an enemy. */
+static void draw_mission_info(void)
+{
+    if (g.mis_rec < 0 || g.mis_kinds == 0)
+        return;
+    int n = g.mis_kinds + 2, u = (n * 12 + (n - 1) * 2 + 7) / 2;
+    int h = u * 2 + (u % 2 == 0 ? 2 : 0) + 0x2A;
+    int x = INFO_X, y = INFO_BOTTOM - h, w = INFO_W;
+    three_slice(0x32, x, y, w + 8, 0x1E, 0xC, 0x12);
+    three_slice_tiled(0xCD, x, y + 0x1E, w, h - 0x2A, 0xC, 0xC);
+    three_slice(0xCE, x, y + h - 0xC, w, 0xC, 0xC, 0xC);
+    TextStyle title = text_style(0, 6, 12, 12, 0, 2, ui_game_color(0, 0xFF), 0);
+    TextStyle label = text_style(0, 6, 12, 12, 0, 2, ui_game_color(8, 0xFF), 0);
+    TextStyle value = text_style(0, 6, 12, 12, 0, 2, 0xFFB2916Bu, 0); /* FUN_08962ff4 */
+    char text[64];
+    snprintf(text, sizeof text, name_at(MISSION_TITLE, 0), g.mis_rec + 1);
+    ui_text(text, &title, x + 8, y + 2, 1.0f);
+    const char *name = table_string(MISSION_NAMES, g.mis_rec, MISSION_COUNT);
+    ui_text(name ? name : "", &title, x + 8, y + 0x11, 1.0f);
+    int vx = x + 0x50, cx = vx + (w - 0x58) - 2 * 12, ry = y + 0x24;
+    ui_text(s_mission(0xF), &label, x + 8, ry, 1.0f);
+    ui_text(s_mission(0x12 + SDL_clamp(mission_word(g.mis_rec, 0x11C, 4), 0, 6)), &value, vx, ry, 1.0f);
+    ry += 14;
+    ui_text(s_mission(0x10), &label, x + 8, ry, 1.0f);
+    for (int k = 0; k < g.mis_kinds; k++, ry += 14) {
+        ui_text(oke_kind_name(g.mis_kind[k]), &value, vx, ry, 1.0f);
+        ui_text(s_mission(0x18 + g.mis_kcount[k]), &value, cx, ry, 1.0f);
+    }
+    ui_text(s_mission(0x11), &label, x + 8, ry, 1.0f);
+    const char *map = s_stage(list_stage(mission_word(g.mis_rec, 0, 75)));
+    ui_text(map ? map : "", &value, vx, ry, 1.0f);
+}
+
+/* CMissionRegulationWnd (FUN_089630b8, draw FUN_089633e0 / FUN_08963b58 /
+ * FUN_08963e3c) at x 7 with its bottom at 0xE3, 0xED wide, as high as its rows
+ * (FUN_08963d44: rows 12 high, 2 apart, + 0x15): bf parts 0xCF on top (9 high), 0xD2
+ * down the middle, 0xD3 at the bottom (0xC high). Each group's label (colour 8) at
+ * (+8, the group's first row), its items in blue at +100, rows 14 apart from +9.
+ * Drawn only when a rule lists something. */
+static void draw_mission_rules(void)
+{
+    if (g.mis_rec < 0 || g.mis_rule_rows == 0)
+        return;
+    int n = g.mis_rule_rows, u = (n * 12 + (n - 1) * 2 + 1) / 2;
+    int h = u * 2 + (u % 2 == 0 ? 2 : 0) + 0x15;
+    int x = 7, y = INFO_BOTTOM - h, w = INFO_W;
+    three_slice(0xCF, x, y, w, 9, 0xC, 0xC);
+    three_slice_tiled(0xD2, x, y + 9, w, h - 0x15, 0xC, 0xC);
+    three_slice(0xD3, x, y + h - 0xC, w, 0xC, 0xC, 0xC);
+    TextStyle label = text_style(0, 6, 12, 12, 0, 2, ui_game_color(8, 0xFF), 0);
+    TextStyle value = text_style(0, 6, 12, 12, 0, 2, 0xFFB2916Bu, 0); /* FUN_08964324's */
+    int ry = y + 9;
+    for (int i = 0; i < 5; i++) {
+        if (g.mis_rule[i].n <= 0)
+            continue;
+        ui_text(s_mission(g.mis_rule[i].label), &label, x + 8, ry, 1.0f);
+        for (int r = 0; r < g.mis_rule[i].n; r++, ry += 14)
+            ui_text(g.mis_rule[i].val[r], &value, x + 100, ry, 1.0f);
+    }
+}
+
+/* The whole screen; with the team cards over it (mode 2) only the pictures and the
+ * menu stay (FUN_0881df0c hides the card, the rules and the info). */
+static void draw_mission_screen(bool all)
+{
+    draw_mission_pictures();
+    if (all) {
+        team_card_draw(g.arena_team, g.arena_team >= 0 ? g.arena_team + 1 : 0, TEAM_CARD_TOP, 0xCC, 3, true);
+        draw_mission_rules();
+        draw_mission_info();
+    }
+    ui_menu_draw(&g.mission);
+}
+
 /* CBattleArenaSelectWnd (FUN_0880eb90, placed by FUN_0880ed88, drawn by
  * FUN_0880f104 / FUN_0880f71c): at (2, the title's bottom), 0xB4 x 0xCD, framed with
  * bf part 0x9B (left 0x12, top / right / bottom 8 kept); the rows 16 apart from +8,
@@ -2742,6 +3053,9 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_TEAMS:
         team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
         break;
+    case SCR_MISSION:
+        draw_mission_screen(top() != SCR_TEAMS);
+        break;
     case SCR_SCENE:
         scene_draw();
         break;
@@ -2798,7 +3112,7 @@ void battle_menu_draw(void)
     for (int i = 0; i < g.depth; i++)
         if (g.stack[i] == SCR_MODE || g.stack[i] == SCR_SELECT || g.stack[i] == SCR_TEST ||
             g.stack[i] == SCR_ARENA || g.stack[i] == SCR_SYSTEM || g.stack[i] == SCR_TEST_TEAM ||
-            g.stack[i] == SCR_FIELD || g.stack[i] == SCR_STAGES)
+            g.stack[i] == SCR_FIELD || g.stack[i] == SCR_STAGES || g.stack[i] == SCR_MISSION)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);

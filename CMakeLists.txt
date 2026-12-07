@@ -386,6 +386,16 @@ set_tests_properties(movie_skip PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscre
                      PASS_REGULAR_EXPRESSION "movie/che_op.pmf skipped after [0-9]+ pictures")
 set_tests_properties(startup_path PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "the game called sceKernelExitGame")
+# Story Mode's Battle > Mission (CBattleMissionMngr): mission 39's screen with its info
+# window, after the briefing script; Select Team, team 01, Start Mission, Yes builds the
+# battle. Checked against the game's code, not yet against PPSSPP.
+add_test(NAME mission_screen COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --story-step 48
+         --press 90 circle --press 130 down --press 160 circle --press 300 circle --press 380 circle
+         --press 460 circle --press 560 circle --press 620 circle --press 680 down --press 720 circle
+         --press 800 circle --frames 900 --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/mission)
+set_tests_properties(mission_screen PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "mission screen: record 38 \\(Battle Mission 39\\), Destroy Enemy OKEs; enemies Barking Dog x2, Lotus x1; map North River Research; 0 rule rows; pictures ms_39_1.*Battle Mission 39: .* \\(1\\) vs 3 OKEs"
+                     SKIP_RETURN_CODE 77)
 # --map on its own: the terrain without a model, then the normal exit (it used to crash
 # on the missing model path).
 add_test(NAME map_view COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 14 --frames 20
