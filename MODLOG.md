@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: OKE move speed (move brake and load percent)
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-iwio22` (not committed yet)
+- **Branch and commit:** `claude/project-thread-iwio22` `0298688` (not merged)
 - **What changed:** motion scripts now run the game's command 0x206, an extra brake
   that every move script uses next to its pushes, and every command with modifier 0 is
   scaled by the OKE's load percent (weight against payload, options, low HP), as
