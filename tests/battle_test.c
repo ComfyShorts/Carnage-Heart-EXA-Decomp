@@ -1432,6 +1432,72 @@ static int rules_test(int verbose, int *fought)
     return failures;
 }
 
+/* ---- Time between a weapon's shots (--fire-rate) ----
+ * Arena fights; each time a slot's ammunition goes down the time since its last
+ * shot is noted. The game waits the weapon's frames (0x08bd5a34) / 30 x the body's
+ * rate (+0x2c) x the fire setting (0.8-2.0) x 0.7 / 0.4 with option 8 running
+ * (FUN_0884299c / FUN_088426c0 / FUN_0883a448), so no gap may be shorter than the
+ * frames / 30 x body x 0.8 x 0.4. The port used to wait 0.1 s for every weapon. */
+static int fire_rate_test(int verbose)
+{
+    static Battle b;
+    int gaps = 0, bad = 0;
+    for (int i = 1; i <= 30; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        float last[2][5];
+        int ammo[2][5];
+        float least[2][5];
+        for (int k = 0; k < 2; k++)
+            for (int w = 0; w < 5; w++) {
+                last[k][w] = -1.0f;
+                ammo[k][w] = b.oke[k].ammo[w];
+                least[k][w] = 1e9f;
+            }
+        for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < 2; k++)
+                for (int w = 0; w < 5; w++) {
+                    const Oke *o = &b.oke[k];
+                    if (o->ammo[w] < ammo[k][w]) {
+                        if (last[k][w] >= 0.0f && b.time - last[k][w] < least[k][w])
+                            least[k][w] = b.time - last[k][w];
+                        last[k][w] = b.time;
+                    }
+                    ammo[k][w] = o->ammo[w];
+                }
+        }
+        for (int k = 0; k < 2; k++)
+            for (int w = 0; w < 5; w++) {
+                if (least[k][w] > 1e8f)
+                    continue;
+                const Oke *o = &b.oke[k];
+                int32_t body;
+                memcpy(&body, o->rec.hardware + 0x240, sizeof body);
+                float frames = (float)gamedata_word(0x003D1A34u + (uint32_t)o->weapon[w] * 20, 0);
+                float rate = (float)gamedata_word(0x00410D84u + (uint32_t)body * 0x68 + 0x2c, 100) / 100.0f;
+                float floor = frames / 30.0f * rate * 0.8f * 0.4f - DT * 0.5f;
+                bool ok = least[k][w] >= floor;
+                if (verbose || !ok)
+                    printf("%s %-28s slot %d weapon %2d (%2.0f frames, body x%.2f): shortest gap %.3f s\n",
+                           ok ? "  " : "FAIL", k ? t : a, w + 1, o->weapon[w], frames, rate, least[k][w]);
+                gaps++;
+                bad += !ok;
+            }
+    }
+    if (gaps < 5) {
+        printf("FAIL fire rate: only %d weapons fired twice\n", gaps);
+        return -1;
+    }
+    printf("fire rate: %d weapons checked, %d too fast\n", gaps, bad);
+    return bad ? -1 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1465,6 +1531,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--effects")) all = 17;
         else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--tank-speed")) all = 19;
+        else if (!strcmp(argv[i], "--fire-rate")) all = 20;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1518,6 +1585,7 @@ int main(int argc, char **argv)
                 : all == 15 ? lock_box_test(verbose)
                 : all == 17 ? effects_test(verbose)
                 : all == 19 ? tank_speed_test(verbose)
+                : all == 20 ? fire_rate_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

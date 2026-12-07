@@ -864,7 +864,6 @@ static int start_fire(Oke *o, int slot, int count)
     }
     o->firing = w;
     o->burst_left = count > 0 ? count : 1;
-    o->burst_timer = 0.0f;
     o->armed = true;
     if (o->motion.s && o->motion.s->count[0x2a + w] > 0) {
         oke_motion_start(&o->motion, 0x2a + w);
@@ -955,8 +954,10 @@ static int t_shoot_reticle(PgChipTarget *t, int which, int spread, int count, in
     if (o->readied < 0)
         return 0x11;
     int res = start_fire(o, which, count);
-    if (res == 0)
+    if (res == 0) {
         aim_as(o, 1, spread);
+        o->fire_setting = spread;
+    }
     return res;
 }
 
@@ -967,8 +968,10 @@ static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, in
     if (!e)
         return 0xd; /* no target (FUN_08841bd8 == -1) */
     int res = start_fire(o, a, b);
-    if (res == 0) /* FUN_0883bfd0 */
+    if (res == 0) { /* FUN_0883bfd0 */
         aim_as(o, 2, c);
+        o->fire_setting = c;
+    }
     return res;
 }
 
@@ -977,8 +980,10 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     (void)b2; (void)one;
     Oke *o = O(t);
     int res = start_fire(o, b4, b5);
-    if (res == 0)
+    if (res == 0) {
         aim_as(o, 3, 0);
+        o->fire_setting = 0;
+    }
     o->aim_angle = (float)b3 * 2.0f; /* stand-in for FUN_089fc4d4 */
     return res;
 }
@@ -1074,8 +1079,46 @@ static void sight_tick(Oke *o)
     o->mark_y += dy > ml ? ml : dy < -ml ? -ml : dy;
 }
 
+/* The wait between a weapon's shots, FUN_0884299c's +0xa31c (FUN_088426c0) times the
+ * fire setting's factor (FUN_0883a448: the table at 0x08bd1800, 1.0 / 0.8 / 1.6 /
+ * 2.0 for settings 0-3): the weapon's frames (0x08bd5a34, 20 bytes a weapon) / 30
+ * x the body's rate (+0x2c of the body table, percent, FUN_089ed8d0) x 0.7 with one
+ * running option of part 8 (0.4 with two, FUN_08842760). */
+#define WEAPON_INTERVAL 0x003D1A34u /* 0x08bd5a34 */
+#define FIRE_SETTING_RATE 0x003CD800u /* 0x08bd1800 */
+static float shot_interval(const Oke *o, int w)
+{
+    int id = o->weapon[w];
+    float frames = (float)word_at(WEAPON_INTERVAL + (uint32_t)id * 20, 0);
+    float body = (float)word_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x2c, 100);
+    int n8 = 0;
+    for (int i = 0; i < OKE_OPTIONS; i++)
+        n8 += o->option_id[i] == 8 && o->option_left[i] > 0.0f;
+    float opt = n8 == 0 ? 1.0f : n8 == 1 ? 0.7f : 0.4f;
+    int k = o->fire_setting >= 0 && o->fire_setting < 4 ? o->fire_setting : 0;
+    float set = float_at(FIRE_SETTING_RATE + 4u * (uint32_t)k, 1.0f);
+    return frames * (1.0f / 30.0f) * (body / 100.0f) * opt * set;
+}
+
+/* FUN_0883a3e8 every frame for each slot with ammunition: the wait runs down; a
+ * slot may shoot this frame only if its wait was already 0 when the frame began. */
+static void weapon_cool_step(Oke *o, float dt, bool ready[5])
+{
+    for (int w = 0; w < 5; w++) {
+        ready[w] = false;
+        if (o->ammo[w] <= 0)
+            continue;
+        ready[w] = o->weapon_cool[w] == 0.0f;
+        o->weapon_cool[w] -= dt;
+        if (o->weapon_cool[w] < 1e-5f)
+            o->weapon_cool[w] = 0.0f;
+    }
+}
+
 static void fire_step(Oke *o, float dt)
 {
+    bool ready[5];
+    weapon_cool_step(o, dt, ready);
     if (o->firing < 0)
         return;
     int w = o->firing;
@@ -1089,8 +1132,10 @@ static void fire_step(Oke *o, float dt)
             return;
         }
     }
-    o->burst_timer -= dt;
-    while (o->burst_timer <= 0.0f && o->burst_left > 0 && o->ammo[w] > 0) {
+    /* FUN_0883a448: one round a frame at most, when the wait was 0; then the wait
+     * starts again. (A multi-pod launcher's several rounds a trigger, +0x50, go
+     * through FUN_08848a68's extra slot and aren't modelled.) */
+    if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0) {
         Oke *e = ENEMY(o);
         int id = o->weapon[w];
         float speed = weapon_speed(id);
@@ -1120,7 +1165,7 @@ static void fire_step(Oke *o, float dt)
         add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
         o->ammo[w]--;
         o->burst_left--;
-        o->burst_timer += BURST_GAP;
+        o->weapon_cool[w] = shot_interval(o, w);
     }
     if (o->burst_left <= 0 || o->ammo[w] <= 0)
         o->firing = -1;

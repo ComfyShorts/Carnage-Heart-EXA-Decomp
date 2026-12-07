@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Time between a weapon's shots
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-iwio22` (not committed yet)
+- **What changed:** each weapon slot waits its weapon's real time between shots, which
+  is the weapon's frames (4 for machine guns up to 19 for the biggest guns) × the
+  body's rate × option 8 × the fire chip's setting. The wait carries across fire
+  chips. Before, every weapon fired every 0.1 s, and each new fire chip reset the wait.
+  New test `battle_fire_rate`.
+- **Why:** the owner saw their OKE shoot much faster in the port than in PPSSPP.
+- **Real or guess or not tested:**
+  - the wait and its parts (`FUN_0883a3e8`, `FUN_0883a448`, `FUN_0884299c`,
+    `FUN_088426c0`, `FUN_08842760`, tables `0x08bd5a34`, `0x08bd1800`, body `+0x2c`):
+    real (export), the numbers are read from the EBOOT.
+  - in 30 arena fights no weapon fired faster than its wait (65 weapons): real, cloud
+    test; with the old 0.1 s the test fails.
+  - Windows / PPSSPP side by side: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle:
+  guns should fire at their own pace (a 12-frame gun about every 0.4 s), not all every
+  0.1 s. In WSL:
+  `ctest --test-dir build/pc-m32 -R battle_fire_rate`.
+- **Docs updated:** `docs/battle.md` (Time between shots; the old "a burst fires
+  every 0.1 s" removed).
+- **Known gaps:** launcher multi-round volleys, the 0x20b count, and the gun-raised
+  check (`FUN_0884114c`) aren't modelled.
+
 ## 2026-12-07: OKE move speed (move brake and load percent)
 
 - **Date:** 2026-12-07
