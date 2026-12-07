@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: OKE leans into its aim (weapon animation layer)
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-gyw7yo`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-gyw7yo`, `f2ac2fd` (PR 91, not merged)
 - **What changed:** when a chip program readies a weapon with Start Reticle, the OKE now
   plays that weapon's aim pose (script 0x2f + slot) on a second animation layer, the
   "weapon layer". Only the bones the pose doesn't flag move (the torso, arms and gun),
