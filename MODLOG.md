@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: Time between a weapon's shots
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-iwio22` (not committed yet)
+- **Branch and commit:** `claude/project-thread-iwio22` `7d1a48a` (not merged)
 - **What changed:** each weapon slot waits its weapon's real time between shots, which
   is the weapon's frames (4 for machine guns up to 19 for the biggest guns) × the
   body's rate × option 8 × the fire chip's setting. The wait carries across fire
