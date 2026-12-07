@@ -596,6 +596,12 @@ static void add_heat(Oke *o, int amount)
  * child bullet from (x, y) at the target. */
 /* ---- sounds (the sim reports them; battle.c places them for the listener) ---- */
 
+/* The ground's height at field point x, y (Battle.ground; flat 0 without one). */
+static float ground_at(const Battle *b, float x, float y)
+{
+    return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
+}
+
 static void emit(Battle *b, int se, float x, float y)
 {
     if (b->sound && se >= 0)
@@ -671,6 +677,21 @@ static int impact_se(int bullet)
     return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65B0u + (uint32_t)bullet * 0x28, -1) : -1;
 }
 
+/* A bullet that meets the ground (FUN_0881086c, from FUN_08813fa4 when the
+ * collision found the map's triangles first, hit kind 3): the effect at its row of
+ * 0x08bca59c's +0x10 and the sound at +0x18, e.g. the railgun's ef_skw01 shock wave
+ * and sound 50. */
+static int ground_fx(int bullet)
+{
+    return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65ACu + (uint32_t)bullet * 0x28, -1) : -1;
+}
+
+static int ground_se(int bullet)
+{
+    return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65B4u + (uint32_t)bullet * 0x28, -1) : -1;
+}
+
+/* A child bullet from x, y at world height z, at tx, ty, tz over the ground there. */
 static void fire_child(Battle *b, int from, float x, float y, float z, float tx, float ty, float tz, int bullet)
 {
     if (bullet < 0 || bullet >= NO_BULLET)
@@ -678,6 +699,7 @@ static void fire_child(Battle *b, int from, float x, float y, float z, float tx,
     for (int i = 0; i < MAX_SHOTS; i++)
         if (!b->shots[i].live) {
             float d = fmaxf(hypotf(tx - x, ty - y), 1.0f);
+            tz += ground_at(b, tx, ty); /* the target's height over its ground, in the world */
             float speed = float_at(0x00465C80u + (uint32_t)bullet * 0x34, 100.0f);
             if (!(speed > 1.0f && speed < 10000.0f))
                 speed = 100.0f;
@@ -763,7 +785,8 @@ static void muzzle_point(const Oke *o, int slot, float out[3])
     out[2] = o->y;
 }
 
-/* `tz`: the aim point's height over the ground, or a negative value to fly level. */
+/* `tz`: the aim point's height over the ground there, or a negative value to fly
+ * level (along the muzzle's height in the world, so rising ground can stop it). */
 static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed, int weapon, float spread_max,
                     bool report)
 {
@@ -772,6 +795,8 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
         if (!b->shots[i].live) {
             float mz[3];
             muzzle_point(o, slot, mz);
+            mz[1] += ground_at(b, o->x, o->y); /* in the world, as the model stands on its centre's ground */
+            float fx_h = mz[1] - ground_at(b, mz[0], mz[2]); /* over the ground there, for the effects */
             float d = hypotf(tx - mz[0], ty - mz[2]);
             if (d < 1.0f)
                 d = 1.0f;
@@ -806,7 +831,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f};
             if (tz >= 0.0f && speed > 0.0f)
-                b->shots[i].vz = (tz - mz[1]) / (d / speed);
+                b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
             int disp = word_at(0x003D1580u + (uint32_t)weapon * 20, NO_DISPENSER);
             if (disp != NO_DISPENSER && disp >= 0 && disp < 32) {
                 /* CBattleDispenser's launch (FUN_08815948): a velocity of +0x2c x
@@ -830,8 +855,8 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 /* the flash along the muzzle's aim (FUN_0884cc40), the launch smoke
                  * (FUN_08811580) */
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
-                add_fx_dir(b, muzzle_fx(weapon), mz[0], mz[1], mz[2], dir);
-                add_fx_dir(b, launch_fx(bullet), mz[0], mz[1], mz[2], dir);
+                add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
+                add_fx_dir(b, launch_fx(bullet), mz[0], fx_h, mz[2], dir);
             }
             o->shots_fired++;
             return;
@@ -2843,23 +2868,32 @@ void battle_sim_step(Battle *b, float dt)
                 mine_tick(b, s);
         if (!s->live)
             continue;
-        /* Sweep the step in half-unit samples so fast shots can't skip a box. */
-        float step = hypotf(s->vx, s->vy) * dt;
+        /* Sweep the step in half-unit samples so fast shots can't skip a box. A
+         * bullet (not a mine) that goes below the ground there has hit the ground:
+         * the game's collision tests its step against the map's triangles
+         * (FUN_08813fa4 hit kind 3) and the nearest hit wins. */
+        float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
-        float hx = s->x, hy = s->y;
+        float hx = s->x, hy = s->y, hz = s->z;
+        bool ground = false;
         Oke *e = NULL; /* the first enemy of the shooter's side it meets */
-        for (int k = 1; k <= n && bone < 0 && !s->hover; k++) {
+        for (int k = 1; k <= n && bone < 0 && !ground && !s->hover; k++) {
             hx = s->x + s->vx * dt * k / n;
             hy = s->y + s->vy * dt * k / n;
+            hz = s->z + s->vz * dt * k / n;
             for (int m = 0; m < b->count && bone < 0; m++) {
                 e = &b->oke[m];
                 if (e->side != s->owner && e->hp > 0)
                     bone = hit_box(e, hx, hy, &cls);
             }
+            if (bone < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
+                ground = true;
         }
         s->x += s->vx * dt;
         s->y += s->vy * dt;
-        s->z = fmaxf(0.0f, s->z + s->vz * dt);
+        s->z += s->vz * dt;
+        if (s->mine >= 0) /* a ground mine settles on the ground */
+            s->z = fmaxf(s->z, ground_at(b, s->x, s->y));
         s->age += dt;
         if (s->drag > 0.0f) {
             float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
@@ -2872,14 +2906,22 @@ void battle_sim_step(Battle *b, float dt)
             receive_hit(e, s, bone < OKE_BONES ? bone : -1, cls, hx, hy);
             emit(b, impact_se(s->bullet), hx, hy);
             float dir[3] = {s->vx, s->vz, s->vy};
-            add_fx_dir(b, impact_fx(s->bullet), hx, s->z, hy, dir);
+            add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
             if (s->from >= 0 && s->from < b->count)
                 b->oke[s->from].hits++;
             s->live = false;
-        } else if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f) {
+        } else if (ground) {
+            /* FUN_0881086c: the ground hit's sound and effect, with the bullet's
+             * matrix (its flight along +z); the bullet ends (+0x190 = 2). */
+            emit(b, ground_se(s->bullet), hx, hy);
+            float dir[3] = {s->vx, s->vz, s->vy};
+            add_fx_dir(b, ground_fx(s->bullet), hx, 0.0f, hy, dir);
+            s->live = false;
+        } else if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
+                   fabsf(s->z) > 500.0f) {
             /* The game frees a bullet once it is 500 units from the centre on any
              * axis; there's no time limit (the fuse at +0x1c / +0x20 is off for
-             * every bullet). Hitting the ground isn't simulated. */
+             * every bullet). */
             s->live = false;
         }
     }

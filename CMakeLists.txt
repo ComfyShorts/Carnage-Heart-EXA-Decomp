@@ -288,6 +288,8 @@ add_test(NAME battle_missile_smoke COMMAND chexa-battle-test --smoke
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_effects COMMAND chexa-battle-test --effects
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_ground_shots COMMAND chexa-battle-test --ground-shots
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_tank_speed COMMAND chexa-battle-test --tank-speed -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_fire_rate COMMAND chexa-battle-test --fire-rate -v

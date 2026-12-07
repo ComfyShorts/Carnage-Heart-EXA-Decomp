@@ -293,6 +293,7 @@ static struct {
 
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
+static float sim_ground(void *user, float x, float y);
 
 static bool start_battle(void)
 {
@@ -344,6 +345,7 @@ static bool start_battle(void)
     if (g.play)
         seed = g.play->seed;
     g_b.sound = battle_sound;
+    g_b.ground = sim_ground;
     battle_sim_start(&g_b, seed);
     if (g.play)
         SDL_Log("[replay] playing %d steps (%.1f s)%s", g.play->steps, g.play->end_time,
@@ -419,6 +421,15 @@ static void world_pos(float sx, float sy, float out[3])
     out[0] = e[0] + sx / FIELD * e[2];
     out[2] = e[1] + sy / FIELD * e[3];
     out[1] = g_scene.land ? terrain_height(g_scene.land, out[0], out[2]) : 0.0f;
+}
+
+/* Battle.ground: the terrain's height under field point x, y (world_pos's). */
+static float sim_ground(void *user, float x, float y)
+{
+    (void)user;
+    float p[3];
+    world_pos(x, y, p);
+    return p[1];
 }
 
 /* A bone with boxes or a weapon mount has armour at the start; at 0 it's off. */
@@ -733,7 +744,7 @@ static bool draw_bullet3d(const Shot *s)
         return false;
     float p[3];
     world_pos(s->x, s->y, p);
-    p[1] += s->z;
+    p[1] = s->z; /* its height in the world: bullets fly straight, not along the ground */
     /* the flight direction (field x, height, y = world x, y, z) */
     float z[3] = {s->vx, s->vz, s->vy};
     float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
@@ -813,7 +824,7 @@ static bool smoke_point(const Shot *s, float ofs, float p[3], float v[3])
     if (l < 1e-4f)
         return false;
     world_pos(s->x, s->y, p);
-    p[1] += s->z;
+    p[1] = s->z;
     for (int i = 0; i < 3; i++) {
         p[i] += d[i] / l * ofs;
         v[i] = d[i] * 0.5f;
@@ -940,9 +951,9 @@ static void draw_shots3d(void)
         float back = s->age < 0.05f ? s->age : 0.05f;
         world_pos(s->x - s->vx * back, s->y - s->vy * back, b);
         uint32_t c = s->owner ? 0xFF4080FF : 0xFFFFC040; /* by side */
-        /* From its height over the ground (the muzzle's at first). */
-        v[n++] = (ShotVertex){c, a[0], a[1] + s->z, a[2]};
-        v[n++] = (ShotVertex){c, b[0], b[1] + s->z - s->vz * back, b[2]};
+        /* At its height in the world (the muzzle's at first). */
+        v[n++] = (ShotVertex){c, a[0], s->z, a[2]};
+        v[n++] = (ShotVertex){c, b[0], s->z - s->vz * back, b[2]};
     }
     if (!n)
         return;
