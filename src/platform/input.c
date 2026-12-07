@@ -318,21 +318,27 @@ bool psp_help_hint(char *buf, size_t size)
 /* ---- scripted presses ---- */
 
 #define MAX_SCRIPT 256 /* --press entries (typing a name on the keyboard takes many) */
-static struct { uint32_t frame, buttons; } g_script[MAX_SCRIPT];
+static struct { uint32_t frame, frames, buttons; } g_script[MAX_SCRIPT];
 static int g_script_count;
 
 /* Hold `buttons` for a few frames starting with displayed frame `frame`. */
 void psp_ctrl_script_press(uint32_t frame, uint32_t buttons)
 {
+    psp_ctrl_script_hold(frame, 4, buttons);
+}
+
+/* --hold: the same for `frames` frames (square held for Pull / Drag). */
+void psp_ctrl_script_hold(uint32_t frame, uint32_t frames, uint32_t buttons)
+{
     if (g_script_count < MAX_SCRIPT)
-        g_script[g_script_count++] = (typeof(g_script[0])){frame, buttons};
+        g_script[g_script_count++] = (typeof(g_script[0])){frame, frames, buttons};
 }
 
 static uint32_t scripted_buttons(void)
 {
     uint32_t now = psp_display_frame_count(), b = 0;
     for (int i = 0; i < g_script_count; i++)
-        if (now >= g_script[i].frame && now < g_script[i].frame + 4)
+        if (now >= g_script[i].frame && now < g_script[i].frame + g_script[i].frames)
             b |= g_script[i].buttons;
     return b;
 }
@@ -505,8 +511,9 @@ void psp_mouse_button(int button, bool down)
     } else if (button == 3) {
         g_mouse.right += down && !g_mouse.right_held;
         g_mouse.right_held = down;
-    } else if (button == 2 && down) {
-        g_mouse.middle++;
+    } else if (button == 2) {
+        g_mouse.middle += down && !g_mouse.middle_held;
+        g_mouse.middle_held = down;
     }
     SDL_UnlockMutex(g_mouse_lock);
 }

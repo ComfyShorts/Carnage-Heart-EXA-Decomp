@@ -2,6 +2,48 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: Pull and Drag in Edit Chips (square on the chip grid)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-1f6k83`, `d155422` (not merged)
+- **What changed:** holding square (the port's A key) in Edit Chips now does what the
+  game does. On an empty cell it is **Pull**: arrows show which neighbouring chips can be
+  pulled into the cell; press a direction to pull that chip in (the chips joined to it
+  move along so the program stays connected), press the opposite direction while still
+  holding to take it back, release to keep it. On a chip it is **Drag**: arrows show
+  where the chip can go, a direction moves it (and the cursor with it). The solver that
+  decides which chips move is a new file, `src/game/pgchip_deform.c` (the game's
+  CPgChipDeformArea classes). The mouse can do it too: hold the middle button and point.
+- **Why:** the owner saw "Pull" on the guide of an empty cell, but the key did nothing.
+- **Real or guess or not tested:**
+  - mode 0xD, empty cell = Pull, chip/Return = Drag, help strings 0x253-0x257 and
+    0x294-0x295: real (FUN_08a7d644, FUN_08a7b1b4, FUN_08a7e048).
+  - which directions work and how chips move (kinds 4, 2, 3, 1, 0, push rules, the
+    START column following its chip): real, a straight translation of the solver.
+  - direction input as a chord of d-pad keys pressed within 5 frames: real (FUN_08b1ed50).
+  - press applies at once with an undo step; opposite direction while held takes it
+    back: real (FUN_08a2ad48).
+  - arrow pictures (sd_cara2/sd_cara3), rects, offsets, quarter-turns, palette flag,
+    1/6 s eased slide: real (FUN_08a32bb8, tables 0x08C1E9E0 / 0x08C1F268).
+  - arrows drawn over the chips and under the cursor: guess.
+  - the chip grid's cursor is now the game's picture `sd_crsl0` (soft picture 6),
+    drawn whole at the cell and tinted gray: 1.0, or 0.6 while a direction is done:
+    real (CPgChipCursor's draw FUN_08a20bb0, FUN_08a209e8). Before, the port drew a
+    square menu frame there; the owner's PPSSPP shots show the rounded lime cursor.
+  - rerunning the connection/enabled marks over the whole area after a move: port choice.
+  - middle mouse button and pointer direction: port addition (doc updated).
+  - cloud-tested (Pull, Drag, take back, mouse). Not compared with PPSSPP; not tested
+    on Windows. Compared with the owner's PPSSPP shots (Pull, Drag): arrow pictures,
+    places and help lines match.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; ctest
+  `chip_deform`. In Software Setup > Edit Chips, put the cursor on an empty cell next to
+  a chip, hold A, press the direction its arrow points (away from the chip), release: the chip moves into the
+  cell. Hold A on a chip and press an arrow: it moves one cell.
+- **Docs updated:** `docs/program-format.md` (Pull and Drag), `docs/screens.md`,
+  `docs/DESIGN.md` (Pull and Drag), `docs/mod-features/mouse-chip-grid.md`, `README.md`.
+- **Known gaps:** look not checked against PPSSPP. Drag plays the cursor sound when the
+  chip moves (real); Pull plays none, as the code reads.
+
 ## 2026-12-07: driving view no longer tips to the floor after a far attack
 
 - **Date:** 2026-12-07

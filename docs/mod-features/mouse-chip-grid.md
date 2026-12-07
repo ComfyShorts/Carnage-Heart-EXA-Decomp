@@ -16,6 +16,7 @@ keyboard-and-mouse plan in `docs/DESIGN.md`; the menus' mouse is in
 | **Right click** | Cross (back) |
 | **Wheel** | Up / down, one cell per notch |
 | **Shift + wheel**, or tilting the wheel / swiping sideways on a touchpad | Left / right, one cell per notch (Shift with the wheel turned down goes right) |
+| **Middle button** held on a cell | Square held: the game's **Pull** (blank cell) or **Drag** (a chip). The cursor goes to that cell first and the arrows appear. See "Pull and Drag" below |
 
 While the left button is down on a cell the grid holds still, so the cells can't slide
 under the pointer; a press that doesn't move the pointer (more than 3 pixels) is a
@@ -44,6 +45,28 @@ The same clicks work in the grid's other steps:
 
 The title band, the button guide and help line and the mini-map at the top right keep
 their clicks: a click on them never reaches the cells under them.
+
+## Pull and Drag with the mouse
+
+Pull and Drag are the game's (square held in Edit Chips, see `docs/program-format.md`,
+"Pull and Drag"); only the mouse way of doing them is the port's.
+
+1. Hold the **middle button** (the mouse wheel pressed in) on a cell. On a blank cell
+   arrows show which chips next to it can be pulled in; on a chip they show where it
+   can be dragged. (Holding square, the A key by default, works the same way: the
+   pointer then picks the direction too.)
+2. Still holding, move the pointer:
+   - **Pull:** onto the chip you want to pull in. It moves into the cell at once.
+   - **Drag:** onto the cell next to the chip where it should go. It moves there at
+     once.
+   - Back onto the cell you started on: takes it back (the game's opposite
+     direction).
+   Only a cell next to the one you started on counts; elsewhere nothing changes.
+3. Let go of the button to keep it. The menu's Undo takes it back afterwards, as in
+   the game.
+
+Without a middle button (most touchpads): hold the square key (A) and point with the
+pointer, or use the arrow keys as on the pad (two arrow keys together make a diagonal).
 
 ## The windows over the grid
 
@@ -86,6 +109,9 @@ their clicks: a click on them never reaches the cells under them.
 - `src/game/oke_soft.c`: the cells as targets (`draw_area`), `grid_mouse` and
   `drop_chip`, each mode's handling, the chip picker, card / counter / macro lists.
 - `src/game/oke_param.c`: the settings menu and the value lists.
-- Test: `ctest -R mouse_input` (takes, releases, drags). For scripted runs:
-  `chexa-pc --drag N X Y M X2 Y2` (press at X, Y on frame N, let go at X2, Y2 on
-  frame M), besides `--click` / `--mouse` / `--wheel`.
+- `src/game/oke_soft.c`: `middle_pressed`, `deform_mouse` (Pull / Drag); the rules in
+  `src/game/pgchip_deform.c`; `mouse_middle_held` in `src/game/mouse.c`.
+- Test: `ctest -R mouse_input` (takes, releases, drags), `ctest -R chip_deform`. For
+  scripted runs: `chexa-pc --drag N X Y M X2 Y2` (press at X, Y on frame N, let go at
+  X2, Y2 on frame M; `--mdrag` the middle button), `--hold N F square` (square held F
+  frames), besides `--click` / `--mouse` / `--wheel`.

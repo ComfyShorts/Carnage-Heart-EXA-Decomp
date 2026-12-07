@@ -55,6 +55,9 @@ bool mouse_drag_moved(void);
  * and the pointer is over one of them now: which (painting with the button held). */
 bool mouse_held(const void *owner, bool right, int *index);
 
+/* The middle button is down (the chip grid's Pull / Drag: square held). */
+bool mouse_middle_held(void);
+
 /* The pointer in PSP pixels; false before the mouse was first used. */
 bool mouse_pos(int *x, int *y);
 
