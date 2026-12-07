@@ -12,7 +12,10 @@
  *     at its bottom, text is centred on half a button's height from the bottom;
  *   - the text follows its buttons with no gap (the strings carry full-width spaces).
  * Text is drawn twice (FUN_0891b26c): the game's colour 1 at (+1, +1), then 0xEFCFAF;
- * greyed text uses 0x1F1F1F and the game's colour 9. */
+ * greyed text uses 0x1F1F1F and the game's colour 9.
+ *
+ * The PC port draws the buttons as PC key caps (and mouse pictures) unless the
+ * "Button prompts" setting is the PSP's: see key_prompt.h. */
 #ifndef GAME_KEY_GUIDE_H
 #define GAME_KEY_GUIDE_H
 
@@ -51,6 +54,8 @@ typedef struct KeyGuideItem {
     const char *text; /* into the caller's string; len bytes */
     int len;
     bool greyed;
+    bool pc;    /* drawn as the port's key cap (key_prompt.h), not the PSP picture */
+    bool mouse; /* with the mouse picture after it */
 } KeyGuideItem;
 
 /* Lays `text` out at (x, y) in style `st`; returns the item count (at most max).

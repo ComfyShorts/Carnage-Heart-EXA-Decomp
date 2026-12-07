@@ -78,8 +78,12 @@ The kinds of step:
   and hides the mission's briefing on Battle → Mission (op 0x1F on menu 0x34,
   `mission01`). Battle → Mission (`CBattleSelectFlow` kind 4, `FUN_08880bc4`) opens
   `CBattleMissionFlow` and its manager (`CBattleMissionMngr`, `FUN_0881a26c`): the
-  hidden briefing plays from the step's script file, then a team list
-  (`FUN_0881a428`), then the battle.
+  hidden briefing plays from the step's script file over the mission screen, then
+  the player picks a team (Select Team) and starts (Start Mission, "Start mission?").
+  The screen's windows (the mission info window the briefing points at, the rules,
+  the team card and the stage pictures) are in `docs/screens.md`, "Mission (Story
+  Mode)". Until 2026-12-07 the port skipped the screen: it played the briefing over
+  Battle's menu and went straight to the team list.
 - **CEventScriptField menus.** Op 0x1F / 0x20's menu numbers are screens: 10 the
   hub ("This is the Main Menu"), 0x14 the Lesson card screen, 0x1E-0x23 OKE
   Configuration and its parts (0x21 the chip editor, whose keys are chip ids:

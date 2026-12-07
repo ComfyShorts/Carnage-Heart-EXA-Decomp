@@ -659,6 +659,7 @@ static void preview_world(BattleCamWorld *w, float t)
         o->alive = (a->flags & 0x3FF) > 0;
         o->team = r->side[i];
         o->target = -1;
+        o->lock = -1;
         for (int k = 0; k < 3; k++)
             o->pos[k] = ((float)a->pos[k] + ((float)b->pos[k] - (float)a->pos[k]) * f) / 32.0f;
         float h = (float)a->rot[0] / 1024.0f, tu = (float)a->rot[1] / 1024.0f;

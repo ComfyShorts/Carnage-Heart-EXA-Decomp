@@ -1368,6 +1368,69 @@ Native game feature, ported from the code. Plan, as built:
 
 Details of the solver are in `docs/program-format.md` ("Pull and Drag").
 
+## Plan: launcher volleys, the gun-raised check and battle energy (branch `claude/project-thread-kemcsv`, 2026-12-07)
+
+Two gaps left after PR 84, both read from the export (`CBattleOke::UpdateGameAfter`,
+`FUN_08851d30`, and the functions it calls). Details and addresses: `docs/battle.md`,
+"Launcher volleys and the fire check" and "Energy".
+
+1. **Launcher volleys.** Weapons of ability 9 (Napalm Rain, Cluster Hammer, Lightning
+   Stunner: `0x08bd5578`) don't fire from their own slot. Each trigger (`0x20b`,
+   `FUN_08848a68`) moves up to 4 rounds into the extra slot (4, or 5 on body 35), which
+   shoots them all in one go (`FUN_0883a448` with `+0x50` = the count), one bullet
+   each, the same frame. Other weapons shoot one round a shot (`+0x50` = 1 from the
+   slot constructor at `0x0883a370`). A `0x20b` with frames > 0 sets the round count.
+2. **The fire check** (`FUN_0884114c`): a weapon only shoots once the gun is fully
+   raised (`+0xb10c` = 1), and in Firing Direction once the gun has settled (or 0.2 s
+   after it rose). Exempt: launchers, fire setting 1 (its `+0x14` value is 0), and
+   body scripts 0x27-0x29.
+3. **Energy** (`CBattleOke +8`): starts at the card's energy; every 30 Hz frame the
+   body script, a queued turn and the weapon script each cost their entry in
+   `0x08bd1870`; every push / turn command costs value x 0.6 x seconds; a railgun
+   round costs 10; running options 1 and 6-10 cost 0.5 a frame. All costs go through
+   `FUN_088414b8` (x engine output, x the weight percent). Extra Energy Tank gives 2 a
+   frame, Regeneration Armor 8 a second. At 0 the OKE drops back to its idle script
+   every frame and its draining options stop; when every OKE still standing has 0, the
+   battle ends and is judged. The ENER bar, Judge Status "fuel" and counter 0x18 read
+   the real value; the load weight uses the energy left.
+
+Steps: (a) this plan; (b) volleys + fire check + test `battle_launcher`; (c) energy +
+HUD + battle end + test `battle_energy`; (d) docs, MODLOG, README; (e) cloud screenshots.
+
+## Keyboard and mouse button prompts (a port feature, branch `claude/project-thread-k1tp3f`, 2026-12-07)
+
+Not in the game. The owner asked for every PSP button prompt to show the PC keyboard
+and mouse instead; the plan below was agreed in the project thread before building.
+Player's guide: `docs/mod-features/keyboard-mouse-prompts.md`.
+
+- **One place for labels** (`src/game/key_prompt.c`): a PSP button's label is the
+  first key bound to it in the live bindings (`psp_controls()`), so rebinding in F1
+  shows at once. Arrow keys use the font's Shift-JIS arrows; the D-pad and the stick
+  are one label of four ("IJKL", or the arrows). The mouse part comes from what
+  `mouse.c` does everywhere: left click = circle on items, right click = cross,
+  wheel = up / down.
+- **Guide lines** all go through `key_guide_draw` / `key_guide_width`
+  (CKeyGuideWnd), so the layout there swaps the `cm_btn_p` pictures for key caps (a
+  dark box, 14 px, in the guide's text colour) that sit centred in the old 21 px slot,
+  so lines keep their height and their text stays where the game puts it. Group keys
+  ("#2kg") stand side by side instead of overlapping. One mouse picture per run of keys.
+  If the line would pass the screen's right edge with mouse pictures, they are dropped.
+- **Text** (`key_prompt_text`) swaps whole phrases at draw time: the help window
+  (`ui_help_draw_kind`), the dialogue (`scene.c`) and the Assign Button entries
+  (`oke_param.c`). The phrases were collected from the EBOOT's strings and the
+  `adv/*.chs` scripts. Bare × is left alone (it is also the multiply sign). The
+  title bar hint still reads the game's original words.
+- **Pictures** with buttons drawn into them: of the disc's 2,165 GIM pictures only
+  `cm_btn_*` hold button art and they are drawn by code, so they are swapped. The
+  lesson pictures (`lc_*`) that show PSP screens stay as they are.
+- **○ / × swap**: the English game swaps circle and cross for menu presses
+  (`FUN_08b0e160`), so its text and guides say × for confirm. The port's code checks
+  circle to confirm, as the game's does, so menu prompts map × to the circle key and ○
+  to the cross key (`key_prompt_menu`); held buttons and the battle's (chips, Notes
+  tags) are not swapped, decided per sentence for text.
+- **Setting**: `g_key_prompts` (0 keys + mouse, 1 keys, 2 PSP), from `settings.ini`
+  `[port] button_prompts`, F1 > Port features (live) or `--button-prompts`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

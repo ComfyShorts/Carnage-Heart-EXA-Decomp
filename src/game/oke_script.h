@@ -150,6 +150,13 @@ typedef struct OkeMotion {
     float wait;          /* seconds left on a pose command */
     int pose;            /* the last pose command (POSE index in TYPE.txt) */
     int trigger[5];      /* 0x20b "fire weapon n" commands not yet taken */
+    int trigger_rounds[5]; /* the last such command's frames: > 0 sets the rounds (FUN_08848a68) */
+    int trigger_pod;     /* 0x20b with value 0: fire the launcher slot (4, or 5 on body 35) */
+    /* Set by the battle each frame: the weapon being fired still has rounds to go
+     * (FUN_088418f8). Command 0x209 with a modifier other than 4 loops back while it
+     * is (CBattleOke's vtable +0xb4 from FUN_08858fd8): the launcher scripts repeat
+     * "load, fire the volley" this way. */
+    bool weapon_busy;
     int loop_count, loop_key;
     float push[6][2];    /* acceleration per channel, world plane */
     float push_t[6];
@@ -187,8 +194,17 @@ typedef struct OkeMotion {
      * start. The battle sets it every frame (FUN_0884fa9c: FUN_088415a0 +
      * FUN_088416dc, see battle_sim.c). */
     int load;
+    /* +0x14..+0x1c: what modifiers 1-3 add to a command's frames and values instead
+     * (FUN_08858c8c / FUN_08858d44). +0x14 is set by each fire chip from its setting
+     * (FUN_0884299c, 0x08bd1bc4: 2, 0, 8); the weapon scripts' aiming poses use it. */
+    int mod_add[4];
     /* 0x206 (FUN_088491fc): an extra brake (+0xb67c) for its time (+0xb680). */
     float brake, brake_t;
+    /* Energy the push and turn commands asked for since the battle last took it:
+     * each handler (FUN_08848d8c .. FUN_08849140, FUN_088484f8 / FUN_088485cc) spends
+     * its value / scale x 0.6 x its seconds through FUN_088414b8. Raw: the battle
+     * applies the engine output and weight factors. */
+    float energy_used;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);

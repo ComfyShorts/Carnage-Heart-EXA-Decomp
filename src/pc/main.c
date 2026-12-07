@@ -30,6 +30,9 @@
  *                     renderer (the default); the setting itself isn't changed
  *   --battle-hints    in battle, show the port's line of what each button does for a
  *                     manual OKE (the game has none)
+ *   --button-prompts MODE  the buttons the screens show this run: keyboard_mouse (the
+ *                     default), keyboard or psp (the game's own); settings.ini's
+ *                     button_prompts isn't changed (docs/mod-features/keyboard-mouse-prompts.md)
  *   --debug-actions   log each battle frame's action chips, the actions they start and
  *                     the motion script that plays, per OKE (see docs/battle.md)
  *   --audio-driver NAME  SDL's audio driver (pulseaudio, pipewire, alsa, dummy...;
@@ -103,6 +106,7 @@
 #include "savedata.h"
 #include "movie.h"
 #include "shop_menu.h"
+#include "key_prompt.h"
 
 #ifdef PCPORT_M32
 /* The decompiled structs assume the PSP's ILP32 layout. */
@@ -384,6 +388,7 @@ int main(int argc, char **argv)
     shop_unlock_enabled = g_settings.unlock_shop;
     g_battle_hints = g_settings.battle_hints;
     g_test_oke_in_progress = g_settings.test_oke_in_progress;
+    g_key_prompts = g_settings.button_prompts;
     if (g_settings.audio_driver[0])
         psp_audio_set_driver(g_settings.audio_driver); /* --audio-driver below wins */
     for (int i = 1; i < argc; i++) {
@@ -417,7 +422,13 @@ int main(int argc, char **argv)
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--battle-hints"))
             g_battle_hints = true;
-        else if (!strcmp(argv[i], "--debug-actions"))
+        else if (!strcmp(argv[i], "--button-prompts") && i + 1 < argc) {
+            int p = settings_prompts_parse(argv[++i]);
+            if (p >= 0)
+                g_key_prompts = p;
+            else
+                SDL_Log("[pc] --button-prompts: keyboard_mouse, keyboard or psp, not \"%s\"", argv[i]);
+        } else if (!strcmp(argv[i], "--debug-actions"))
             g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "--skip-movie"))
             movie_set_skip_all(true);
@@ -545,7 +556,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--hold N FRAMES BUTTON] [--drag|--rdrag|--mdrag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

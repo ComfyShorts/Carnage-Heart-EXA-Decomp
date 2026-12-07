@@ -54,15 +54,17 @@ testing is still limited, so treat "Works" as "works in those checks".
 | GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution (up to 8x; 6x and 8x not tested on Windows yet), anti-aliasing, anisotropic filtering and the optional picture effects (not tested on Windows yet); the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
 | Network play | Not supported | The port is offline and single-player for now |
 
-Flying and hovering robot bodies, the option parts, fuel and engine output don't have their
-battle effect yet. The decompilation is non-matching, and most of the game's code is still
+Flying and hovering robot bodies and most option parts don't have their battle effect yet.
+Energy (fuel) is now spent in battle (engine output and weight raise the cost; an OKE at
+0 stands still), and launchers fire their volleys; neither is compared with PPSSPP yet,
+and Windows is not tested. The decompilation is non-matching, and most of the game's code is still
 only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
 [MODLOG.md](MODLOG.md).
 
 ## Features the port adds
 
 Things the PSP game doesn't have, each with its own how-to page: a settings menu (F1),
-keyboard and gamepad rebinding, typing names on the PC keyboard, the mouse in menus, the chip grid and the emblem editor, internal resolution up to 8x (GPU), picture effects
+keyboard and gamepad rebinding, keyboard and mouse button prompts on screen, typing names on the PC keyboard, the mouse in menus, the chip grid and the emblem editor, internal resolution up to 8x (GPU), picture effects
 (colour, sharpening, FXAA, scanlines; all off by default), a resizable window, a portable
 install, `--unlock-all` for testing, and more. All of them are listed in
 [docs/mod-features/README.md](docs/mod-features/README.md).

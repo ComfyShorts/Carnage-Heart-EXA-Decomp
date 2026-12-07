@@ -954,7 +954,10 @@ void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, i
 
 /* FUN_0886ffe8, its plain chase (views -1 to 4): the look-at point and the orbit ease
  * behind the OKE at 12 a second; the view also turns, at 3.6 a second, to pitch at
- * its target when the target is in front (the turn is held to 60 degrees). */
+ * its target when the target is in front (the turn is held to 60 degrees). The target
+ * here is the lock (+0x9f74, FUN_0883d540), not the enemy Attack picked (+0x9f78,
+ * FUN_0883d550, which the battle menu's camera modes use): a far attack without a
+ * lock leaves the view level. */
 void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
 {
     if (!c->rc_ready) {
@@ -964,7 +967,7 @@ void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
     const BattleCamOke *o = oke(w, c->subject);
     if (!o)
         return;
-    c->partner = o->target >= 0 && oke(w, o->target) ? o->target : -1;
+    c->partner = o->lock >= 0 && oke(w, o->lock) ? o->lock : -1;
     float k = dt * 12.0f;
     memcpy(c->goal_at, o->pos, sizeof c->goal_at);
     c->goal_at[1] += c->height;

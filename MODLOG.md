@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: Pull and Drag in Edit Chips (square on the chip grid)
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-1f6k83` (not committed yet)
+- **Branch and commit:** `claude/project-thread-1f6k83`, `d155422` (not merged)
 - **What changed:** holding square (the port's A key) in Edit Chips now does what the
   game does. On an empty cell it is **Pull**: arrows show which neighbouring chips can be
   pulled into the cell; press a direction to pull that chip in (the chips joined to it
@@ -40,6 +40,210 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   `docs/DESIGN.md` (Pull and Drag), `docs/mod-features/mouse-chip-grid.md`, `README.md`.
 - **Known gaps:** look not checked against PPSSPP. Drag plays the cursor sound when the
   chip moves (real); Pull plays none, as the code reads.
+
+## 2026-12-07: driving view no longer tips to the floor after a far attack
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-p64lja` (not merged)
+- **What changed:** the view behind an OKE you drive (the RC view) now turns towards
+  your OKE's lock-on target (+0x9f74), as the game's `FUN_0886ffe8` does, instead of
+  the enemy your last attack picked (+0x9f78). A far attack without a lock leaves the
+  view at its normal tilt.
+- **Why:** the owner saw the view pitch down until it only showed the floor after a
+  far attack that auto-aimed at a drone in Story mission 1.
+- **Real or guess or not tested:**
+  - the RC view reads +0x9f74 (`FUN_0883d540`), the menu camera modes +0x9f78
+    (`FUN_0883d550`): real (read in the export for `FUN_0886ffe8`, `FUN_0886c178`,
+    `FUN_08871c98`, `FUN_0886b410`, `FUN_088739f0`).
+  - the turn itself (pitch at the target from the eye, ±60°, 3.6/s, added to the
+    body's tilt): real, checked against the machine code at 0x08870a50-0x08870c40;
+    the port already matched it.
+  - the point it turns to: the port uses bone 0's height; the game uses the body
+    matrix (`FUN_0883ff14`, bone +0x9700): a close stand-in.
+  - cloud run of `--mission 0` (triangle, square, circle, cross pressed): the view
+    stays level after the attack; before the fix it tipped down. Not tested on
+    Windows, not compared with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; ctest
+  `battle_camera`. In Story mission 1, do a far attack at a drone: the view should stay
+  behind your OKE at its normal tilt.
+- **Docs updated:** `docs/battle.md` (Battle camera modes, the RC view).
+- **Known gaps:** in the same run, the OKE's attack still carries it into the drone,
+  so the two models overlap (not looked into here).
+## 2026-12-07: Story Mode's Mission screen (the briefing's windows)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-rk50l7` (not merged)
+- **What changed:** Battle > Mission in Story Mode now opens the game's mission screen
+  (`CBattleMissionMngr`) instead of playing the briefing over Battle's menu and going
+  straight to the team list. The screen has the title "Mission", a menu with Select
+  Team and Start Mission, the chosen team's card, the mission info window (MISSIONnn,
+  the mission's name, Conditions, Enemy Info, Map), the rules window when a lesson
+  bans parts, and the stage's pictures as a slide show. The briefing script plays
+  over it, so Chi-Ling's / Partita's highlight boxes now frame real windows. Select
+  Team opens the team cards and comes back; Start Mission asks "Start mission?" and
+  Yes starts the battle.
+- **Why:** the owner's report: "What happened to the mission briefing screen during
+  story mode?!" (the orange highlight box pointed at an empty spot). The port never
+  had this screen; nothing recent broke it.
+- **Real or guess or not tested:**
+  - window positions, sizes, rows, strings, parts, the menu words (0x35 + 0xD / 0xE)
+    and the flow between modes: real (from `FUN_0881d210`, `FUN_0881cb44`,
+    `FUN_08962300`..`FUN_08962c80`, `FUN_089630b8`..`FUN_08963e3c`,
+    `FUN_089643ac`..`FUN_08964ef0`, and the start-up code at `0x089650b0` that fills
+    the stage picture table).
+  - the team: the save's mission team word (+0x40C04, FUN_0889ce20), which Select
+    Team sets (FUN_088847f8) and the lessons' op 0x2C sets to 0: real. So on the
+    lessons' missions, where the save's menu words hide Select Team, Start Mission
+    fights with that team (fixed after the owner's Windows test: three saves showed
+    only Start Mission, and the port had no team for it).
+  - "You don't have a team selected." (0x2F) with no team and "...your team is not set
+    up yet" (0x1C) with an empty team: guesses at where the game shows them.
+  - the team rule checks (strings 0x1C-0x26) aren't ported; the lesson input lock
+    isn't enforced (as before).
+  - checked in a cloud run (software renderer) on mission 39 (story step 48): the
+    briefing over the screen, Select Team, Start Mission, Yes, the battle starts.
+    Rules window checked on lesson records 18, 25 and 30 with a temporary switch.
+    **Not compared with PPSSPP; not tested on Windows.**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. In Story Mode
+  choose Battle > Mission. The briefing plays over the mission screen: the info window
+  sits bottom right, the stage pictures fade in turn on the left, the team card top
+  right. After the script: Select Team, pick your team, then Start Mission, Yes.
+  ctest `mission_screen` (CHEXA_DISC set) checks the same route.
+- **Docs updated:** `docs/screens.md` (new "Mission (Story Mode)" row),
+  `docs/story.md` (Missions).
+- **Known gaps:** the windows' slide-in animations; the rules checks on Start
+  Mission; the look isn't checked against a PPSSPP screenshot yet.
+
+## 2026-12-07: A readied weapon's aiming pose costs energy
+
+- **Date:** 2026-12-07
+- **Branch:** `claude/project-thread-kemcsv` (PR 87)
+- **What changed:** while Start Reticle has a weapon out, the game holds that weapon's aiming pose (script 0x2f + slot) in the weapon layer, and that script costs 0.1 energy a frame like any other (`FUN_0883b87c` → `FUN_0883ae20` → `FUN_088433cc`, table `0x08bd1870`). The port now counts it in `energy_frame` when no fire script plays. It still doesn't play the pose itself (the OKE doesn't lean into its aim).
+- **Why:** the owner's PPSSPP runs: a Moonlight with a weapon readied drained ~3.3 energy a second standing still, ~0.25 with nothing readied. The port spent 0.27 in both cases.
+- **Test:** `ctest -R battle_energy` (new "weapon readied" line, about 11x idle). All 26 battle tests pass.
+- **Not done:** playing the 0x2f-0x33 pose scripts; walking while readied looks a little dearer in the port than in PPSSPP (within the screenshot error).
+
+## 2026-12-07: Launcher volleys, the gun-raised check and battle energy
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-kemcsv` `e298a1c` (not merged)
+- **What changed:**
+  - Launchers (Napalm Rain, Cluster Hammer, Lightning Stunner) fire volleys: each
+    trigger loads up to 4 rounds into the launcher slot and fires them in the same
+    frame; the launcher script loops until the rounds asked for are gone.
+  - Guns shoot only once the gun is fully raised (fire setting 1, launchers and the
+    burst scripts 0x27-0x29 are exempt); Firing Direction waits 0.2 s more.
+  - The fire setting's frames are added to the weapon scripts' modifier-1 poses
+    (+2 / 0 / +8 frames for settings 0 / 1 / 2).
+  - Energy is spent: by the scripts playing (per-script table), by every push and turn,
+    by railgun rounds and by running options; Extra Energy Tank and Regeneration Armor
+    give it back. At 0 an OKE drops to its idle script every frame and can't move or
+    shoot; when every OKE standing is at 0 the battle ends and is judged. The ENER bar,
+    Judge Status energy and counter 0x18 show the real value; the load weight uses the
+    energy left.
+  - New tests `battle_launcher`, `battle_energy`; `battle_teams` accepts the
+    out-of-energy end.
+- **Why:** the owner asked for the two gaps left after PR 84.
+- **Real or guess or not tested:**
+  - volley slot, `0x20b` count, `0x209` loop, fire check, energy costs, recharge, zero
+    energy and the battle end: real (export: `FUN_08848a68`, `FUN_0883a448`,
+    `FUN_0884114c`, `FUN_088414b8`, `FUN_088410ac`, `FUN_08851d30`, `FUN_0884fa9c`,
+    `FUN_0881ed9c`), numbers read from the EBOOT.
+  - Firing Direction's settle time is a stand-in (always 0.2 s: the port has no turret
+    angle). The chip program keeps running at 0 energy: not checked in the game.
+  - Launcher shells still fly flat (no gravity / lob).
+  - Cloud: in the team battles energy fell about 3-35 a second; one
+    (team 69 vs 94) now ends at 116 s with every OKE out of energy.
+  - Windows and PPSSPP side by side: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then any battle:
+  the ENER bar (under HEAT) should shrink while OKEs move and fire.
+  In WSL:
+  `ctest --test-dir build/pc-m32 -R "battle_launcher|battle_energy|battle_teams"`.
+- **Docs updated:** `docs/battle.md` (Launcher volleys and the fire check, Energy, the
+  counter and status rows), `docs/DESIGN.md` (plan), `README.md`.
+- **Known gaps:** heat from running options, the end fade, the burst scripts
+  0x27-0x29, launcher shell gravity.
+
+## 2026-12-07: Installed Data left out of the System Menu
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (PR 85, not merged)
+- **What changed:** the System Menu no longer shows Installed Data (item id 7), like
+  Backlight. New page `docs/mod-features/no-installed-data-item.md`.
+- **Why:** the owner's choice (decision card): the PSP item installs the game's data to
+  the memory stick, which means nothing on a PC.
+- **Real or guess or not tested:** id 7 = Installed Data: real (the only System Menu id
+  the port had no case for besides Backlight, and the owner's screenshot shows it
+  between Sound Levels and Title Screen); hidden in the menu: not tested in a run.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Story Mode hub >
+  System Menu: Save Game, Load Game, Sound Levels, Title Screen.
+- **Docs updated:** `docs/mod-features/no-installed-data-item.md`, its README index.
+- **Known gaps:** none.
+
+## 2026-12-07: Prompts follow the English game's ○ / × swap; lesson and dialogue mouse
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (PR 85, not merged)
+- **What changed:** the owner's Windows test showed "X Paste" on the card copy, but X
+  cancels. The English game swaps circle and cross for menu presses (`FUN_08b0e160`
+  turns a 0x2000 query into 0x4000 and back), so its guides and text call the confirm
+  button × and back ○, while the code (and the port, with Z on circle) confirms with
+  circle. Menu prompts now swap them: a guide's × and "press the × button" show the
+  circle key (Z, left click), ○ the cross key (X, right click). Held buttons ("keep the
+  × button held down") and battle buttons ("press ○ to fire", Assign Button, Notes tags,
+  battle hints) are not swapped. Also the mouse: a left click goes to the next page of
+  the lesson / story dialogue, lesson cards can be pointed at and clicked, and Stop
+  Lesson can be clicked.
+- **Why:** the owner's test (Paste prompt wrong; lesson and dialogue not clickable).
+- **Real or guess or not tested:**
+  - the swap: real (`FUN_08b0e160` in the Ghidra export; every English lesson line
+    says × to confirm and ○ to go back; held checks and the chips read the buttons as
+    they are);
+  - the sentence test for battle / held words: guess (checked on all lesson lines with
+    ○ / ×);
+  - dialogue click and lesson card click: real (cloud run: clicks advanced
+    tutorial01a / 01b and started lesson 2); Stop Lesson click: not tested;
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Select OKE Card,
+  S (copy), the guide shows `Z` + left mouse `Paste` and Z pastes; Lesson 1 says
+  "press the Z key"; click the dialogue and a lesson card.
+- **Docs updated:** `keyboard-mouse-prompts.md`, `mouse-menus.md`.
+- **Known gaps:** the title bar hint isn't swapped.
+
+## 2026-12-07: Keyboard and mouse button prompts
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-k1tp3f` (not merged)
+- **What changed:** the screens show the PC keys instead of PSP buttons (a port
+  feature, on by default). Guide lines get key caps with your first bound key, plus a
+  small mouse picture where a click or the wheel does the same. Help text, lesson and
+  story dialogue and the Assign Button list swap phrases such as "the ○ button" to
+  "the Z key". The lesson guide, Stop Lesson, the chip grid zoom hint, the Notes tags
+  and tag keyboard, and `--battle-hints` show keys too. Setting: F1 > Port features >
+  **Button prompts** (Keyboard and mouse / Keyboard only / PSP buttons), live;
+  `settings.ini` `[port] button_prompts`; `--button-prompts`. New file
+  `src/game/key_prompt.c`.
+- **Why:** the owner asked for every PSP button prompt to be replaced with keyboard and
+  mouse ones.
+- **Real or guess or not tested:**
+  - guide lines on OKE Configuration, card list, Hardware, Software Setup, Edit Chips,
+    OKE Customization, emblems, Notes, Test Program, Matchmaking: real (cloud shots,
+    no overlap seen);
+  - help text phrases (emblem "Keep the X key held down"), lesson dialogue ("press the
+    X key"), lesson guide, Stop Lesson: real (cloud shots);
+  - phrase list: real (collected from the EBOOT strings and all 68 `adv/*.chs`);
+  - Assign Button list and `--battle-hints`: not tested in a screenshot (unit test of
+    the phrase only);
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then open OKE
+  Configuration > Select OKE Card (bottom left should read `A Delete  S Copy` in key
+  caps), and Lesson 1 (dialogue says "press the X key"). F1 > Port features > Button
+  prompts > PSP buttons brings the game's pictures back at once. Unit test:
+  `build/pc-m32/chexa-key-guide-test -v`.
+- **Docs updated:** `docs/mod-features/keyboard-mouse-prompts.md` (new), its README
+  index, `settings-overlay.md`, `docs/controls.md`, `docs/DESIGN.md`, `README.md`.
+- **Known gaps:** lesson pictures with buttons drawn in them stay PSP; only the first
+  bound key is shown; the Notes keyboard's D-pad key keeps its picture.
 
 ## 2026-12-07: bullets fly straight over hills and hit the ground (railgun shock wave)
 
