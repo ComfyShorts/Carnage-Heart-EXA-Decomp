@@ -558,6 +558,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->busy = o->firing >= 0 || o->act == ACT_ATTACK || o->react_left > 0.0f;
         c->team = o->side;
         c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
+        c->lock = o->locked && o->target >= 0 && o->target < BCAM_OKES ? o->target : -1;
         world_pos(o->x, o->y, c->pos);
         float b0[3];
         if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))

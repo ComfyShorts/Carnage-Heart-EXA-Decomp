@@ -1624,10 +1624,16 @@ to the next OKE and the next battle, as the game's globals do (`DAT_08c79368`,
 the menu's mode: InitViewRC (`FUN_0886fbf4`) once, then `FUN_0886ffe8` each update. It
 looks at bone 0 plus the body's look height (0x08c79118 +0), from the body's distance
 (+8), behind the OKE (its negated facing). The look-at point, the orbit angles and the
-distance ease at 12 a second. When the OKE's target is in front of it (`FUN_0887e610`,
-within ±90°), the view also turns, at 3.6 a second, to pitch at the target's body
-(held to ±60°); the eye stays on the orbit. The near-plane ground test lifts the eye.
-Port: `battle_camera_rc_update`.
+distance ease at 12 a second. When the OKE has a lock (+0x9f74, `FUN_0883d540`, set
+by the Lock On chips) and the locked OKE is in front of it (`FUN_0887e610`, within
+±90°), the view also turns, at 3.6 a second, to pitch at the locked OKE's body
+(`FUN_0883ff14`, the body matrix; held to ±60°); the eye stays on the orbit. The
+near-plane ground test lifts the eye. Port: `battle_camera_rc_update`.
+
+The enemy an Attack picks (+0x9f78, `FUN_0883d550`) is a different field: the battle
+menu's camera modes use it, the RC view doesn't. Until 2026-12-07 the port's RC view
+turned to that one, so after a far attack at a close enemy (Story mission 1) the view
+tipped down until it showed only the floor. Test: `battle_camera` ("RC: no lock").
 
 **Every view is pulled back by the near distance.** The tail of `FUN_0886d5f4` takes
 the camera's near distance (5, `FUN_08b086e4`) off the view matrix's z translation for

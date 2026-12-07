@@ -52,6 +52,7 @@ static void put(BattleCamWorld *w, int i, int team, float x, float z, float head
     o->present = o->alive = true;
     o->team = team;
     o->target = -1;
+    o->lock = -1;
     o->pos[0] = x;
     o->pos[1] = (w->ground ? w->ground(NULL, x, z) : 0.0f) + 4.0f;
     o->pos[2] = z;
@@ -324,6 +325,30 @@ static void test_rc(void)
     battle_camera_rc_chip(&c, &w, 1, 2); /* back to the plain chase */
     CHECK(c.rc_view == -1 && fabsf(c.goal_dist - 12.0f) < 1e-3f,
           "RC: view 1 zoom 2 is the plain chase again (view %d, dist %.2f)", c.rc_view, c.goal_dist);
+
+    /* The view turns to the lock (+0x9f74), not to the enemy Attack picked (+0x9f78):
+     * a far attack at a close enemy with no lock keeps the view at the body's pitch
+     * (the owner's Story mission 1 report: it tipped down to the floor). */
+    battle_camera_forget();
+    put(&w, 1, 1, 0, -4, 180); /* an enemy right in front, low */
+    w.oke[1].pos[1] = 0.5f;
+    w.oke[0].pitch = -0.15f;
+    w.oke[0].target = 1; /* a far attack picked it */
+    battle_camera_reset(&c, 7);
+    for (int i = 0; i < 90; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(fabsf(c.rot[0] - -0.15f) < 1e-3f && c.partner == -1,
+          "RC: no lock, the view keeps the body's pitch after an attack (pitch %.3f, partner %d)", c.rot[0],
+          c.partner);
+    w.oke[0].lock = 1; /* a Lock On chip locks it */
+    for (int i = 0; i < 300; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(c.partner == 1 && c.rot[0] < -0.3f && c.rot[0] > -0.15f - 1.0472f - 1e-3f,
+          "RC: with a lock the view pitches down to it, at most 60 degrees more (pitch %.3f)", c.rot[0]);
+    w.oke[0].lock = -1;
+    for (int i = 0; i < 300; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(fabsf(c.rot[0] - -0.15f) < 0.01f, "RC: the lock gone, the view eases back (pitch %.3f)", c.rot[0]);
 
     float eye[3] = {0, 10, 10}, at[3] = {0, 10, 0};
     battle_camera_pull_back(eye, at, BCAM_NEAR);
