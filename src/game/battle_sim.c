@@ -2335,6 +2335,19 @@ static void react(Oke *o, int script, float fallback)
 
 /* CBattleOke's hit receiver (FUN_0884d284). `bone`/`cls` is the box that was hit
  * (-1: no geometry, treated as an armoured class-0 part); hx, hy the hit point. */
+/* FUN_088412b0: a part on a weapon mount (+0x9790) loses HP only with Weapon Dam.
+ * on, any other part only with Armor Dam. on (CBattleParam +0x1c / +0x20). The game
+ * also asks that the mount's weapon is in use (+0xa300); the port takes every
+ * mount, as part_hp's start does. */
+static bool part_takes_damage(const Oke *o, int bone)
+{
+    bool weapon_part = false;
+    if (o->motion.s)
+        for (int m = 0; m < OKE_MOUNTS; m++)
+            weapon_part |= o->motion.s->mount_bone[m] == bone;
+    return !o->battle->damage_off[weapon_part ? 1 : 2];
+}
+
 static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, float hy)
 {
     int attack = s->attack, heat = s->heat;
@@ -2372,7 +2385,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
             e->overkill -= e->hp;
         e->hp = 0;
     }
-    if (bone >= 0 && e->part_hp[bone] > 0) { /* FUN_088412b0 */
+    bool part_damage = bone >= 0 && part_takes_damage(e, bone);
+    if (bone >= 0 && e->part_hp[bone] > 0 && part_damage) {
         e->part_hp[bone] -= dmg;
         if (e->part_hp[bone] <= 0) {
             e->part_hp[bone] = 0;
@@ -2391,6 +2405,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     bool big = dmg > t, huge = dmg > 3 * t;
     Battle *b = e->battle;
     bool knock = big && ((rnd(b) & 7) == 0 || huge);
+    if (b->damage_off[0]) /* Knock Down off (CBattleParam +0x18, FUN_08851d30): no fall */
+        knock = false;
     bool flinch = big || rnd(b) % 20 == 0;
     float len = hypotf(s->vx, s->vy);
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
@@ -2697,7 +2713,8 @@ static void part_burst(Battle *b, Oke *o)
     float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
     if (n) {
         int k = parts[rnd(b) % (uint32_t)n];
-        o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
+        if (part_takes_damage(o, k))
+            o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
         oke_skel_bone(s, &o->motion.cur, k, p);
     }
     to_field(o, p, w);
@@ -2831,18 +2848,60 @@ void battle_sim_step(Battle *b, float dt)
             o->heat = 0;
     }
     /* The judge (CBattleScene FUN_088689c8): the battle is over once a team has no
-     * live OKE (FUN_0881f908), or at the time limit. The winner by the Test Program's
-     * default condition (CBattleParam +0x14 = 0, "Durability Left %"): the team with
-     * the higher durability; a team with none left loses. */
+     * live OKE (FUN_0881f908), at the time limit, or, with Defeat Leader, once a
+     * leader is down (FUN_0881f860; the time it fell kept at +0xd4b94). The winner
+     * by CBattleParam's condition: battle_decide. */
+    bool over = false;
+    if (b->condition == 3)
+        for (int side = 0; side < 2; side++)
+            if (!battle_leader_alive(b, side)) {
+                over = true;
+                if (b->leader_down[side] < 0.0f)
+                    b->leader_down[side] = (float)(int)(b->time * 10.0f) / 10.0f;
+            }
     int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
-    if (alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b)) {
-        int pa = battle_team_percent(b, 0), pc = battle_team_percent(b, 1);
-        if (alive0 == 0 && alive1 > 0)
-            b->result = 1;
-        else if (alive1 == 0 && alive0 > 0)
-            b->result = 0;
-        else
-            b->result = pa > pc ? 0 : pa < pc ? 1 : 2;
+    if (over || alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b))
+        b->result = battle_decide(b);
+}
+
+bool battle_leader_alive(const Battle *b, int side)
+{
+    for (int i = 0; i < b->count; i++)
+        if (b->oke[i].side == side && b->oke[i].member == 0)
+            return b->oke[i].hp > 0;
+    return false; /* FUN_0881f860: a team without one counts as beaten */
+}
+
+/* The decision (FUN_08874ec0, by the condition: FUN_0889dfa0 / e054 / e07c / e0c4):
+ * 0 you win, 1 you lose, 2 a draw. A team with no OKE left loses under every
+ * condition. */
+int battle_decide(const Battle *b)
+{
+    int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
+    if (alive0 == 0 && alive1 > 0)
+        return 1;
+    if (alive1 == 0 && alive0 > 0)
+        return 0;
+    int pa = battle_team_percent(b, 0), pc = battle_team_percent(b, 1);
+    int by_percent = pa > pc ? 0 : pa < pc ? 1 : 2;              /* FUN_0889dfa0 */
+    int by_count = alive0 > alive1 ? 0 : alive0 < alive1 ? 1 : 2; /* FUN_0889e054 */
+    switch (b->condition) {
+    case 1: /* Remaining OKEs */
+        return by_count;
+    case 2: /* OKEs & Durability: FUN_0889e07c */
+        return by_count != 2 ? by_count : by_percent;
+    case 3: { /* Defeat Leader: FUN_0889e0c4 on the times the leaders fell (-1 standing) */
+        float a = b->leader_down[0], c = b->leader_down[1];
+        if (a < 0.0f && c < 0.0f)
+            return 2;
+        if (a < 0.0f)
+            return 0;
+        if (c < 0.0f)
+            return 1;
+        return a > c ? 0 : a < c ? 1 : 2;
+    }
+    default: /* Durability Left % */
+        return by_percent;
     }
 }
 
@@ -2882,6 +2941,9 @@ void battle_sim_start(Battle *b, uint32_t seed)
     b->tick = 0;
     b->rng = seed;
     b->result = -1;
+    b->leader_down[0] = b->leader_down[1] = -1.0f;
+    if (b->condition < 0 || b->condition > 3)
+        b->condition = 0;
     if (b->count <= 0) { /* the 1-on-1 form: oke[0] yours, oke[1] theirs */
         b->count = 2;
         b->oke[0].side = 0;

@@ -35,6 +35,39 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   brake).
 - **Known gaps:** energy isn't spent in battle; modifiers 1-3 left out; gun shot
   spacing is a stand-in.
+## 2026-12-07: Test Program Damage Settings and Conditions
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-wi7r0o` (not merged)
+- **What changed:** Battle > Test Program's **Damage Settings** and **Conditions** items
+  open their screens instead of logging "isn't ported". Damage Settings is the game's
+  `CDamageSettingWnd` (Knock Down, Weapon Dam., Armor Dam., Obst. Dam., each On / Off;
+  up / down, left / right, circle keeps, cross drops; mouse clicks On / Off). Conditions
+  is a 4-row popup (Durability Left %, Remaining OKEs, OKEs & Durability, Defeat
+  Leader). Both are saved in the save's `CBattleParam` (+0x18 and +0). The test battle
+  uses them: Knock Down off = no knock-downs; Weapon / Armor Dam. off = those parts keep
+  their HP (weapons can't be lost / armour doesn't wear); the condition picks the winner
+  at time out, and Defeat Leader ends the battle when a leader falls. The window's code
+  moved out of `matchmake.c` into `src/game/damage_wnd.c`, shared by both screens.
+  `BattleSetup` gained `condition` and `damage_off[4]`; replays saved before this still
+  load (with the default rules).
+- **Why:** the owner's screenshot showed both items weren't ported.
+- **Real or guess or not tested:**
+  - screens, positions, strings, input: real (`FUN_08827c98`, `FUN_088b53d4` /
+    `FUN_088b56a4` / `FUN_088b59cc`, `FUN_08826468`, `FUN_08826554`); checked on cloud shots;
+    not yet compared with a PPSSPP shot of the Test Program's copy; not tested on Windows
+  - winner by condition, Defeat Leader end: real (`FUN_088689c8`, `FUN_08874ec0`)
+  - knock-down / part damage switches: real (`FUN_08851d30`, `FUN_088412b0`); guess: every
+    weapon mount counts as a weapon part (the game also checks the weapon is in use)
+  - Obst. Dam.: saved and shown, no effect (no breakable obstacles in the port)
+  - Arena / missions: still condition 0 and all damage on (their own rules not passed in)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle >
+  Test Program > Damage Settings (turn Knock Down off, circle) and Conditions (pick
+  Defeat Leader), Start Test. `ctest -R battle_rules` (no disc needed) and
+  `chexa-battle-test --rules -v` (with the disc) check the rules.
+- **Docs updated:** `docs/screens.md` (Damage Settings / Conditions row), `docs/battle.md`
+  (end of the battle, Damage Settings), README.
+- **Known gaps:** the cursor's slide animation; Obst. Dam.; arena / mission conditions.
 
 ## 2026-12-07: Chip Grid Library layout fixes
 

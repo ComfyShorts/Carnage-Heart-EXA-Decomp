@@ -23,6 +23,7 @@
 #include <SDL3/SDL.h>
 
 #include "battle_menu.h"
+#include "damage_wnd.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -336,7 +337,7 @@ static struct {
     int list_kind;
     int number, number_min, number_max; /* the number box's value */
     bool number_offmap;
-    int damage[4], damage_row;
+    DamageWnd damage;
     int card_cursor, card_scroll;
     int team_cursor, team_scroll, team_list[TEAM_MAX], team_count;
     int pending[TEAM_MAX], pending_count; /* Select Team's choice before circle */
@@ -729,9 +730,10 @@ static void update_rules(void)
     case 2: open_number(false); break;
     case 3: g.mode = MM_FIELD; ui_menu_open(&g.field); break;
     case 4: { /* CDamageSettingWnd: the four switches of the card's CBattleParam */
-        for (int d = 0; d < 4; d++)
-            g.damage[d] = rd(reg(selected()) + R_DAMAGE + 4 * d) != 0;
-        g.damage_row = 0;
+        bool on[DAMAGE_ROWS];
+        for (int d = 0; d < DAMAGE_ROWS; d++)
+            on[d] = rd(reg(selected()) + R_DAMAGE + 4 * d) != 0;
+        damage_wnd_open(&g.damage, 0x8C, TITLE_H + 0x4E, on);
         g.mode = MM_DAMAGE;
         break;
     }
@@ -864,31 +866,16 @@ static void update_number(void)
     }
 }
 
-/* FUN_088b56a4: up / down move (a fresh press wraps), left / right switch the row,
- * circle keeps, cross drops. */
+/* CDamageSettingWnd (damage_wnd.c): circle keeps the switches, cross drops them. */
 static void update_damage(void)
 {
-    int old = g.damage_row, old_v = g.damage[g.damage_row], hit;
-    /* port: point at a row to move to it, click On / Off to set it */
-    if (mouse_take(&g.damage, &hit) && hit < 8) {
-        g.damage_row = hit / 2;
-        g.damage[g.damage_row] = hit % 2 == 0;
-    } else if ((mouse_click(&g.damage_row, &hit) || mouse_hover(&g.damage_row, &hit)) && hit < 4)
-        g.damage_row = hit;
-    else if (pad_repeat(PSP_CTRL_UP))
-        g.damage_row = g.damage_row > 0 ? g.damage_row - 1 : pad_trigger(PSP_CTRL_UP) ? 3 : 0;
-    else if (pad_repeat(PSP_CTRL_DOWN))
-        g.damage_row = g.damage_row < 3 ? g.damage_row + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : 3;
-    else if (pad_pressed(PSP_CTRL_LEFT) || pad_pressed(PSP_CTRL_RIGHT))
-        g.damage[g.damage_row] = !g.damage[g.damage_row];
-    if (old != g.damage_row || old_v != g.damage[old])
-        sound_se(SE_CURSOR, 1.0f);
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    int r = damage_wnd_update(&g.damage);
+    if (r == 1) {
         sound_se(SE_DECIDE, 1.0f);
-        for (int d = 0; d < 4; d++)
-            wr(reg(selected()) + R_DAMAGE + 4 * d, g.damage[d]);
+        for (int d = 0; d < DAMAGE_ROWS; d++)
+            wr(reg(selected()) + R_DAMAGE + 4 * d, g.damage.on[d]);
         g.mode = MM_RULES;
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+    } else if (r == 0) {
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MM_RULES;
     }
@@ -1540,28 +1527,12 @@ static void draw_chart(void)
         draw_league(teams, SDL_min(n, TEAM_MAX));
 }
 
-/* CDamageSettingWnd at (0x8C, title + 0x4E), 0xA2 x 0x47: the labels (CBattleTestString
- * 0x15 + row) at (+0xC, +7 + 14 row), the switch's place lit (0x28 x 0xE at +0x4B for
- * On, +0x76 for Off, colour 0xFF98A88A), "On" at +0x53, "Off" at +0x7E (the lit one
- * white), the cursor box (8, 6 + 14 row, 0x42 x 0xE). */
+/* CDamageSettingWnd (damage_wnd.c) at (0x8C, title + 0x4E): the labels are this
+ * table's 0x2C + row, "On" 0x30, "Off" 0x31. */
 static void draw_damage(void)
 {
-    int x = 0x8C, y = TITLE_H + 0x4E, w = 0xA2, h = 0x47;
-    ui_popup_frame(x, y, w, h);
-    ui_fill(x + 8, y + 6 + 14 * g.damage_row, 0x42, 0xE, 0xFF3F3F3F); /* measured in PPSSPP */
-    for (int d = 0; d < 4; d++) {
-        int ry = y + 7 + 14 * d;
-        TextStyle lab = text_style(0, 6, 12, 12, 0, 4, d == g.damage_row ? 0xFFFFFFFF : 0xFF404040, 0);
-        ui_text(S(0x2C + d), &lab, x + 0xC, ry, 1.0f);
-        ui_fill(x + (g.damage[d] ? 0x4B : 0x76), ry - 1, 0x28, 0xE, 0xFF98A88A);
-        TextStyle on = text_style(0, 6, 12, 12, 0, 4, g.damage[d] ? 0xFFFFFFFF : 0xFF404040, 0);
-        TextStyle off = text_style(0, 6, 12, 12, 0, 4, g.damage[d] ? 0xFF404040 : 0xFFFFFFFF, 0);
-        ui_text(S(0x30), &on, x + 0x53, ry, 1.0f);
-        ui_text(S(0x31), &off, x + 0x7E, ry, 1.0f);
-        mouse_target(&g.damage_row, d, x + 8, ry - 1, w - 16, 14); /* port: mouse */
-        mouse_target(&g.damage, d * 2, x + 0x4B, ry - 1, 0x28, 0xE);
-        mouse_target(&g.damage, d * 2 + 1, x + 0x76, ry - 1, 0x28, 0xE);
-    }
+    const char *labels[DAMAGE_ROWS] = {S(0x2C), S(0x2D), S(0x2E), S(0x2F)};
+    damage_wnd_draw(&g.damage, labels, S(0x30), S(0x31));
 }
 
 /* Transfer Match Data's count window (draw FUN_089456d0, background FUN_08945598):
@@ -1748,7 +1719,7 @@ static const char *help_text(void)
     case MM_TRANSFER: return g.transfer.count ? S(g.transfer.item[g.transfer.cursor].help) : NULL;
     case MM_LIST: return g.pop.count ? S(g.pop.help[g.pop.cursor]) : NULL;
     case MM_NUMBER: return S(g.number_offmap ? 0x98 : 0x8A);
-    case MM_DAMAGE: return S(0x9C + g.damage_row);
+    case MM_DAMAGE: return S(0x9C + g.damage.row);
     case MM_STAGES: return S(0x96);
     case MM_TEAMS: return S(0x83);
     case MM_CHART: return S(0x84);
