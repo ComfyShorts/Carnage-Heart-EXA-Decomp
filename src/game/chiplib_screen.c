@@ -29,6 +29,9 @@
 #define LIST_X 4
 #define LIST_Y 44
 #define LIST_W 214
+/* part 0x32's right 11 columns are its shadow and see-through edge: the card shows
+ * LIST_W - 11 wide (measured on a cloud shot; the owner's showed the badge past it) */
+#define CARD_W (LIST_W - 11)
 #define ROW_H 0x1E  /* part 0x32's height: the green strip and the dark name band */
 #define ROW_PITCH 32
 #define ROWS 5
@@ -37,6 +40,7 @@
 #define NOTE_W 238
 #define NOTE_H 177
 #define NOTE_PAD 8
+#define NOTE_PAD_X 15 /* clear of the window's blue left edge (owner's shot) */
 #define PART_BF_SWND2 0x99 /* bf_swnd2, the white window */
 #define LINE_H 14
 #define TABS 5
@@ -133,7 +137,7 @@ static int note_cols(void)
 {
     TextStyle st = note_style();
     int adv = ui_text_width("M", &st);
-    return (NOTE_W - 2 * NOTE_PAD - ui_scroll_bar_width()) / (adv > 0 ? adv : 6);
+    return (NOTE_W - NOTE_PAD_X - NOTE_PAD - ui_scroll_bar_width()) / (adv > 0 ? adv : 6);
 }
 
 static int note_rows(void) { return (NOTE_H - 2 * NOTE_PAD) / LINE_H; }
@@ -762,9 +766,9 @@ static void draw_row(const ChipLibEntry *e, int x, int y)
     snprintf(s, sizeof s, "%d", e->number);
     ui_text(s, &w, x + 8, y + 2, 1.0f);
     char name[CHIPLIB_NAME_MAX + 4];
-    fit_text(e->name, &w, LIST_W - 16, name, sizeof name);
+    fit_text(e->name, &w, CARD_W - 16, name, sizeof name);
     ui_text(name, &w, x + 8, y + 0x11, 1.0f);
-    badge(e->capacity, x + LIST_W - 46, y + 2, 38, 12);
+    badge(e->capacity, x + CARD_W - 6 - 38, y + 2, 38, 12);
 }
 
 static void draw_list(void)
@@ -780,10 +784,10 @@ static void draw_list(void)
         int y = LIST_Y + r * ROW_PITCH;
         draw_row(chiplib_get(g.view[g.top + r]), LIST_X, y);
         if (g.state == LS_LIST)
-            mouse_target(&g.cursor, g.top + r, LIST_X, y, LIST_W, ROW_H);
+            mouse_target(&g.cursor, g.top + r, LIST_X, y, CARD_W, ROW_H);
     }
     if (g.view_count)
-        ui_frame(ui_part(0xB6), LIST_X - 1, LIST_Y + (g.cursor - g.top) * ROW_PITCH - 1, LIST_W + 2, ROW_H + 2, 6,
+        ui_frame(ui_part(0xB6), LIST_X - 1, LIST_Y + (g.cursor - g.top) * ROW_PITCH - 1, CARD_W + 2, ROW_H + 2, 6,
                  g.state == LS_LIST ? ui_pulse(SDL_GetTicks() / 1000.0f) : 1.0f);
     ui_scroll_bar(LIST_X + LIST_W + 2, LIST_Y - 2, ROWS * ROW_PITCH, g.view_count, ROWS, g.top);
 }
@@ -800,6 +804,11 @@ static void draw_note(void)
 {
     bool edit = g.state == LS_NOTE || g.state == LS_NOTE_OSK;
     ui_frame(ui_part(PART_BF_SWND2), NOTE_X, NOTE_Y, NOTE_W, NOTE_H, 8, 1.0f);
+    /* bf_swnd2's inside darkens towards its blue left edge (x + 8 .. x + 24); the
+     * owner asked for the note to be white there like the rest (cloud shot: the
+     * gradient runs from x + 8 to x + 24, the inside's white is about 0xF3) */
+    if (!edit)
+        ui_fill(NOTE_X + 8, NOTE_Y + 2, 17, NOTE_H - 6, 0xFFF3F3F3); /* not the bottom edge */
     if (edit) /* the box being typed in: a pale yellow inside */
         ui_fill(NOTE_X + 5, NOTE_Y + 5, NOTE_W - 10 - ui_scroll_bar_width(), NOTE_H - 10, 0xFFD8F4FF);
     const char *text = shown_note();
@@ -807,7 +816,7 @@ static void draw_note(void)
     if (!edit && g.note_top > SDL_max(0, lines - rows))
         g.note_top = SDL_max(0, lines - rows);
     TextStyle t = note_style();
-    int x = NOTE_X + NOTE_PAD, y0 = NOTE_Y + NOTE_PAD;
+    int x = NOTE_X + NOTE_PAD_X, y0 = NOTE_Y + NOTE_PAD;
     if (!edit && !*text && selected()) {
         TextStyle grey = st(0xFF909090);
         ui_text("(no note)", &grey, x, y0, 1.0f);
@@ -901,7 +910,7 @@ const char *chiplib_screen_guide(void)
 {
     switch (g.state) {
     case LS_LIST:
-        return selected() ? "#sSave  #oLoad  #tMenu  #2lrSize" : "#sSave  #2lrSize";
+        return selected() ? "#sSave  #oLoad  #tMenu  #l #rSize" : "#sSave  #l #rSize";
     default:
         return NULL;
     }
