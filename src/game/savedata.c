@@ -759,6 +759,31 @@ void savedata_set_test_barricade(int b)
         put_word(battle_param() + 0x10, (uint32_t)b);
 }
 
+/* CBattleParam +0: the condition, 0-6 (FUN_0887e1f4); the Test Program offers 0-3. */
+int savedata_test_condition(void)
+{
+    int c = (int)get_word(battle_param());
+    return c >= 0 && c <= 3 ? c : 0;
+}
+
+void savedata_set_test_condition(int c)
+{
+    if (c >= 0 && c <= 3)
+        put_word(battle_param(), (uint32_t)c);
+}
+
+/* CBattleParam +0x18 + 4 i: the damage switches (FUN_0887e23c / FUN_0887e260). */
+bool savedata_test_damage(int i)
+{
+    return i >= 0 && i < 4 ? get_word(battle_param() + 0x18 + 4 * i) != 0 : true;
+}
+
+void savedata_set_test_damage(int i, bool on)
+{
+    if (i >= 0 && i < 4)
+        put_word(battle_param() + 0x18 + 4 * i, on ? 1u : 0u);
+}
+
 int savedata_record_word(int offset)
 {
     if (offset < 0 || offset > 0x1A0 || (offset & 3))
