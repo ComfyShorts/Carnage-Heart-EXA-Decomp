@@ -179,6 +179,10 @@ add_executable(chexa-soft-zoom-test tests/soft_zoom_test.c)
 chexa_target_setup(chexa-soft-zoom-test)
 target_link_libraries(chexa-soft-zoom-test PRIVATE chexa_core)
 
+add_executable(chexa-chiplib-test tests/chiplib_test.c)
+chexa_target_setup(chexa-chiplib-test)
+target_link_libraries(chexa-chiplib-test PRIVATE chexa_core)
+
 add_executable(chexa-menu-title-test tests/menu_title_test.c)
 chexa_target_setup(chexa-menu-title-test)
 target_link_libraries(chexa-menu-title-test PRIVATE chexa_core)
@@ -287,6 +291,7 @@ add_test(NAME part_view COMMAND chexa-part-view-test -v
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
+add_test(NAME chip_library COMMAND chexa-chiplib-test -v ${CMAKE_CURRENT_BINARY_DIR}/chiplib-test-dir)
 add_test(NAME snapshot_camera COMMAND chexa-snapshot-cam-test -v)
 add_test(NAME menu_title COMMAND chexa-menu-title-test -v)
 add_test(NAME key_guide COMMAND chexa-key-guide-test -v)

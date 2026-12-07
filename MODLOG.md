@@ -2,6 +2,51 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-06: Chip Grid Library (save and load whole chip programs)
+
+- **Date:** 2026-12-06
+- **Branch and commit:** `claude/project-thread-ose29e` (not merged)
+- **What changed:** a new last item in Software Setup, **Chip Grid Library** (a port
+  feature, not in the game). It saves the OKE's whole program (main, both subs, starts,
+  counter names) under a name with a note of any length, one text file per grid in
+  `data/chip-library/`, and loads a saved grid into any OKE. Size tabs All / 16c / 36c /
+  100c / 323c with coloured badges; compact boxes (number, name, badge) on the left, the
+  note on the right, the details (capacity, fits / too big, date, source OKE, chip
+  counts by kind in the chips' colours, total) in the help window. Saving always opens
+  the note. TRIANGLE: Rename, Edit Note, Overwrite, Delete. Loading uses Copy from
+  Card's rule (`pgchip_copy_software`) and can be undone. New multi-line typing mode in
+  the platform layer (`psp_text_multiline`: Ctrl+Enter, Delete, Home / End, Page Up /
+  Down, multi-line paste). New files `src/game/chiplib.c`, `chiplib_screen.c`, test
+  `tests/chiplib_test.c`.
+- **Why:** the owner asked for a library of chip grids to apply to any OKE (design #2
+  with tabs chosen by the owner).
+- **Real or guess or not tested:**
+  - Real (cloud runs with the owner's disc, test save): save with a typed name and a
+    multi-line note, the note editor by keyboard and by pad (CIRCLE keyboard, TRIANGLE
+    new line, SQUARE delete), tabs by L / R and by click, hover selects, wheel scrolls a
+    long note, load of a 16c grid into a 36c OKE and of a 323c grid into it (cut, as
+    warned), Undo afterwards restores the old program (screenshots compared), Rename,
+    Delete with its question.
+  - Real: chip kinds come from the game's table (`pgchip_kind`): 0 Process, 1
+    Conditional Branch, 2 Action Order, 3 Direction Order (checked by logging every
+    chip's kind and name).
+  - Unit test `chip_library` passes (file round trip with LF and CRLF, numbering,
+    delete, load, note wrapping).
+  - Not tested: Windows (the full Windows build couldn't download FFmpeg in the cloud;
+    the changed files compile with the MinGW compiler); the 11-item menu (Story Mode
+    with Example Solution shown) where the buttons go 18 px apart.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > a card > Software > Chip Grid Library. Press SQUARE, type a name,
+  Enter, type a note, Ctrl+Enter. The grid shows with its number, name and badge; its
+  note on the right and details at the bottom. Choose it on another OKE and press
+  CIRCLE, Yes: the program is loaded. `ctest -R chip_library` for the unit test.
+- **Docs updated:** `docs/mod-features/chip-grid-library.md` (new),
+  `docs/mod-features/README.md`, `docs/mod-features/keyboard-typing.md`,
+  `docs/DESIGN.md` ("The Chip Grid Library"), `README.md`.
+- **Known gaps:** clicking in the note doesn't move its cursor; list shows 5 grids at a
+  time; no sorting other than by number; no import of a grid file from elsewhere other
+  than copying it into the folder.
+
 ## 2026-12-06: the mouse in the replay folders and Matchmaking
 
 - **Date:** 2026-12-06

@@ -26,6 +26,8 @@
 
 #include "battle_menu.h"
 #include "chip_help.h"
+#include "chiplib.h"
+#include "chiplib_screen.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -168,6 +170,7 @@ typedef enum {
     M_MACRO_SAVE, /* modes 0x1D / 0x1E: the macro to save to */
     M_MACRO_NAME, /* ... and its name on the keyboard */
     M_MACROS,     /* mode 0x1F: Paste Macro's list */
+    M_LIBRARY,    /* the port's Chip Grid Library (chiplib_screen.c) */
     M_EXAMPLES,   /* mode 0x27: Example Solution's list */
 } Mode;
 
@@ -616,8 +619,10 @@ static void error_se(void)
 
 enum {
     ITEM_EDIT, ITEM_UNDO, ITEM_AREA, ITEM_TEST, ITEM_START, ITEM_COUNTER, ITEM_MACRO, ITEM_COPY,
-    ITEM_EXAMPLE, ITEM_DELETE_ALL, ITEMS
+    ITEM_EXAMPLE, ITEM_DELETE_ALL, ITEMS,
+    ITEM_LIBRARY = 100 /* the port's Chip Grid Library: not one of the game's items */
 };
+#define LIBRARY_HELP "Save chip grids to a library and load them into any OKE.\n(PC port feature)"
 
 #define LIMIT_SOFTWARE 0x22 /* CMenuLimitDataBase word 0x22 + item (FUN_0895e554 at +0x88) */
 
@@ -676,6 +681,12 @@ static void build_menu(void)
             g.menu.item[g.menu.count - 1].help = 0x2A2;
         }
     }
+    /* The port's Chip Grid Library (docs/mod-features/chip-grid-library.md), last. With
+     * eleven items the buttons go 18 apart, not 19, so the last stays above the help
+     * window (the game never has more than ten). */
+    ui_menu_add(&g.menu, chiplib_screen_title(), ITEM_LIBRARY, -1, PART_BF_MENB2, PART_BF_MENL2);
+    if (g.menu.count > 10)
+        g.menu.pitch = 18;
     if (keep < g.menu.count)
         g.menu.cursor = keep;
 }
@@ -741,6 +752,7 @@ static void title_for_mode(void)
     case M_PASTE: title_push(sstr(g.macro_paste ? 0x18 : g.moving ? 0x1C : 0x1D)); break;
     case M_START: title_push(sstr(0x16)); break;
     case M_CARDS: title_push(sstr(0x20)); break;
+    case M_LIBRARY: title_push(chiplib_screen_title()); break;
     case M_PARAM:
         if (g.param_from_list && g.list_count > 0) {
             title_push(chip_title(g.list[g.list_cursor]));
@@ -1870,6 +1882,27 @@ static void paste_example(void)
     SDL_Log("[soft] example solution \"%s\" pasted (copy type %d)", lesson_title(lesson_card_numbered(e->lecture)), e->copy_type);
 }
 
+/* ---- the port's Chip Grid Library ---- */
+
+static void update_library(float dt)
+{
+    int r = chiplib_screen_update(dt);
+    if (r == CLS_RUNNING)
+        return;
+    g.mode = M_MENU;
+    ui_menu_open(&g.menu);
+    if (r != CLS_LOAD || !chiplib_screen_loaded())
+        return;
+    backup(); /* Undo takes it back */
+    bool lost = pgchip_copy_software(&g.sw, chiplib_screen_loaded());
+    place_cursor(0, g.sw.start[0] >= 0 && g.sw.start[0] < area_w(0) ? g.sw.start[0] : 0, 0);
+    static char msg[128]; /* two lines: the help window wraps by characters */
+    snprintf(msg, sizeof msg, "Loaded \"%s\".\n%sUndo takes it back.", chiplib_screen_loaded_name(),
+             lost ? "Chips outside this CPU were cut. " : "");
+    g.message = msg;
+    SDL_Log("[soft] chip grid \"%s\" loaded from the library%s", chiplib_screen_loaded_name(), lost ? ", chips cut" : "");
+}
+
 /* ---- the menu ---- */
 
 static void update_menu(void)
@@ -1928,6 +1961,14 @@ static void update_menu(void)
             return;
         }
         break;
+    case ITEM_LIBRARY: { /* the port's */
+        char name[32];
+        savedata_card_name(g.card, name, sizeof name);
+        pgchip_normalize(&g.sw);
+        chiplib_screen_open(&g.sw, name);
+        g.mode = M_LIBRARY;
+        break;
+    }
     case ITEM_MACRO: /* -> mode 0x1F */
         g.macro_help = g.menu.item[g.menu.cursor].help;
         open_macros(M_MACROS);
@@ -2029,6 +2070,7 @@ int soft_update(float dt)
     case M_MACRO_NAME: update_macro_name(); break;
     case M_MACROS: update_macros(); break;
     case M_EXAMPLES: update_examples(); break;
+    case M_LIBRARY: update_library(dt); break;
     default: return 0;
     }
     if ((int)g.mode < 0)
@@ -3514,6 +3556,12 @@ static void draw_macros(void)
 
 /* Windows the game puts in front of the title band: the chip list's tabs stand on top
  * of it in PPSSPP (the owner's screenshot). */
+void soft_draw_over_help(void)
+{
+    if (g.mode == M_LIBRARY)
+        chiplib_screen_draw_over_help();
+}
+
 void soft_draw_over(void)
 {
     if (g.mode == M_SELECT)
@@ -3572,7 +3620,7 @@ static void draw_key_guide(void)
     static Picture *sheet;
     static bool tried;
     int id = key_guide_string();
-    const char *text = id >= 0 ? sstr(id) : NULL;
+    const char *text = g.mode == M_LIBRARY ? chiplib_screen_guide() : id >= 0 ? sstr(id) : NULL;
     /* the port's zoom label only while zoomed out: at 100 % the screen is the game's */
     bool zoom = zoom_mode() && g_zoom != 0;
     if ((!text || !*text) && !zoom)
@@ -3627,6 +3675,11 @@ static void draw_param_ref(void)
 void soft_draw(void)
 {
     g_scale = zoom();
+    if (g.mode == M_LIBRARY) { /* the port's library covers the grid */
+        chiplib_screen_draw();
+        draw_key_guide();
+        return;
+    }
     if (g.mode != M_PARAM || !param_full_screen())
         draw_areas();
     else
@@ -3726,7 +3779,11 @@ const char *soft_help(void)
         return g.message;
     bool error;
     switch (g.mode) {
-    case M_MENU: return g.menu.count ? sstr(g.menu.item[g.menu.cursor].help) : NULL;
+    case M_MENU:
+        if (g.menu.count && g.menu.item[g.menu.cursor].id == ITEM_LIBRARY)
+            return LIBRARY_HELP;
+        return g.menu.count ? sstr(g.menu.item[g.menu.cursor].help) : NULL;
+    case M_LIBRARY: return chiplib_screen_help();
     case M_ASK: return ask_over_menu() && g.menu.count ? sstr(g.menu.item[g.menu.cursor].help) : NULL;
     case M_EXAMPLES: { /* the answer's comment (FUN_08a83778 keeps it with the row) */
         const SoftExample *e = example_row(g.examples.cursor);

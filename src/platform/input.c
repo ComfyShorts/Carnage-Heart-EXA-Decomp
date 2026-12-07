@@ -395,9 +395,9 @@ int32_t sceCtrlPeekBufferPositive(SceCtrlData *data, int count)
 
 /* ---- typing (the text keyboard, osk.c) ---- */
 
-static SDL_AtomicInt g_typing;
+static SDL_AtomicInt g_typing, g_multiline;
 static SDL_Mutex *g_text_lock;
-static char g_text[256];
+static char g_text[8192]; /* a pasted note can be long */
 static int g_text_len;
 
 void psp_text_input(bool on)
@@ -407,6 +407,9 @@ void psp_text_input(bool on)
 }
 
 bool psp_text_input_on(void) { return SDL_GetAtomicInt(&g_typing) != 0; }
+
+void psp_text_multiline(bool on) { SDL_SetAtomicInt(&g_multiline, on); }
+bool psp_text_multiline_on(void) { return SDL_GetAtomicInt(&g_multiline) != 0; }
 
 /* Main thread (and --type): bytes for the game thread; dropped past the queue's end. */
 void psp_text_push(const char *utf8)
@@ -435,7 +438,8 @@ int psp_text_take(char *buf, int size)
 }
 
 /* --type N TEXT: TEXT typed on displayed frame N (for unattended tests). "\b", "\r" and
- * "\e" in TEXT stand for Backspace, Enter and Escape. */
+ * "\e" in TEXT stand for Backspace, Enter and Escape; "\n" for a pasted line break and
+ * "\d" for Ctrl+Enter (the multi-line editor's Done, see psp_text_multiline). */
 #define MAX_TYPED 16
 static struct { uint32_t frame; char text[128]; bool done; } g_typed[MAX_TYPED];
 static int g_typed_count;
@@ -447,8 +451,8 @@ void psp_ctrl_script_type(uint32_t frame, const char *text)
     char *o = g_typed[g_typed_count].text;
     size_t n = 0, cap = sizeof g_typed[0].text - 1;
     for (const char *s = text; *s && n < cap; s++) {
-        if (s[0] == '\\' && (s[1] == 'b' || s[1] == 'r' || s[1] == 'e')) {
-            o[n++] = s[1] == 'b' ? '\b' : s[1] == 'r' ? '\r' : 0x1B;
+        if (s[0] == '\\' && (s[1] == 'b' || s[1] == 'r' || s[1] == 'e' || s[1] == 'n' || s[1] == 'd')) {
+            o[n++] = s[1] == 'b' ? '\b' : s[1] == 'r' ? '\r' : s[1] == 'n' ? '\n' : s[1] == 'd' ? 0x04 : 0x1B;
             s++;
         } else {
             o[n++] = *s;
