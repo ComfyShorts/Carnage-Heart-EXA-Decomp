@@ -327,7 +327,7 @@ Code: `battle_menu.c` (`SCR_SYSTEM`).
 | 4 Replay | mode 0x13 `FUN_08ab55b0` / `FUN_08ab7734`: Play Replay / Convert (design strings 0xD5-0xD8, help 0xD9 + row), then the replay list (mode 0x12, `CReplayFileWnd` +0x84) | Popup at (0x8C, row x 0x13 + 0x1A), 0x80 wide (measured on the owner's PPSSPP shot); Play Replay opens Load Replay Data (`replay_files.c`, see "Saved replays" in battle.md), the replay plays at once and the popup comes back after it | Convert to Low / S. / H. Res. (a .avi movie of the replay) log "isn't ported" (the folder window is ported, see battle.md) |
 | 5 Backlight | mode 8 | **Left out of the menu** (not native, see `docs/mod-features/no-backlight-item.md`) | |
 | 3 Customize Music | mode 6 `FUN_08ab54e0` / `FUN_08ab6c4c`: `CBgmCustomWnd` at (4, 0x18) | Yes, see "Customize Music" below. The help line is design string 0xCE + the list's row | The game hides two windows of its own (+0x90, +0x15C) while it is open; the port doesn't draw them anyway |
-| 7 Installed Data | not traced | | Not ported: the item's name in the help line and a log line |
+| 7 Installed Data | mode 0x16 on the PSP | **Left out of the menu** (owner's choice, not native, see `docs/mod-features/no-installed-data-item.md`) | |
 
 Which items show comes from the save: a new Battle Mode game switches words 0x67-0x6F
 on except 0x6A (Customize Music) and 0x6E (Installed Data, `FUN_0895de04`), so

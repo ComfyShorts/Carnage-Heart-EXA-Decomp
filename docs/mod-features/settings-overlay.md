@@ -194,8 +194,14 @@ then `disc\` next to the exe, then the default. `run.bat` passes
 
 ### Port features > Features
 
-The port's optional features, the same as their command-line options. All take effect
-at the **next start**; the command-line option still turns one on for a single run.
+At the top, **Button prompts** picks what the game's screens show for its buttons:
+**Keyboard and mouse** (default), **Keyboard only** or **PSP buttons (the game's own)**.
+It takes effect **at once** (`--button-prompts` for one run;
+[keyboard-mouse-prompts.md](keyboard-mouse-prompts.md)).
+
+The port's optional features below it are the same as their command-line options. They
+take effect at the **next start**; the command-line option still turns one on for a
+single run.
 
 | Setting | Same as | Page |
 |---|---|---|
@@ -252,6 +258,7 @@ unlock_all = no
 unlock_shop = no # every Shop item owned in Battle Mode
 battle_hints = no
 test_oke_in_progress = yes # Software Setup's Start Test Program uses the OKE being edited
+button_prompts = keyboard_mouse # keyboard_mouse, keyboard or psp: the buttons the game's screens show
 
 [menu]
 opacity = 85 # percent, 30 to 100
