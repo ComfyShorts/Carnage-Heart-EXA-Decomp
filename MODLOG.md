@@ -2,6 +2,66 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-07: OKEs walk and shoot at the same time (fire scripts on the weapon layer)
+
+- **Date:** 2026-12-07
+- **Branch and commit:** `claude/project-thread-4p0kvn`, commit to follow (not merged)
+- **What changed:** the fire scripts (0x2a-0x2e) now play on the weapon animation layer
+  added in PR 91, as in the game, instead of replacing the main script. A chip program
+  that walks (Move) and fires (Select and Fire, Firing Direction, Shoot Reticle) keeps
+  walking while the upper body runs the fire animation and the shots go out. Before,
+  each Move cancelled a fire script that hadn't pulled the trigger yet, and each fire
+  chip stopped the walk. The weapon layer now runs the full script interpreter (the
+  same one as the main layer), and the fire scripts' closing command (0x208 1) holds
+  their last pose until the burst is done. Dashes, quick turns, attacks, defense, body
+  actions and every flinch/knock-down drop the weapon layer (script type 2). Energy
+  each frame charges the main script and the weapon script, so walking and firing
+  costs both.
+- **Why:** owner asked for it as the follow-up to PR 91 (aim lean).
+- **Real or guess or not tested:**
+  - script types from table 0x08bd693c, SetScript by type (FUN_0883ed94 ->
+    FUN_0884321c / FUN_088433cc), both layers run by FUN_08859390 -> FUN_088597e8,
+    0x208 value 1 (FUN_08849248 -> FUN_0883a4d8), fire category on the weapon layer
+    (FUN_0884cee8 / FUN_0883eff4), energy (FUN_088410ac), Halt Action 3 dropping a
+    launcher's layer (FUN_08844278): real, from the code.
+  - "a slot still has shots to go" = the port's firing weapon after its trigger
+    pulled (the port has one firing slot, the game checks all six): guess/approximation.
+  - fire timing, volleys, gun-raised check and energy costs per script: unchanged
+    (battle_fire_rate, battle_launcher, battle_energy pass).
+  - battles change: in the arena sweep 1362 of 2450 battles now end by destruction
+    (815 before), because OKEs that move and shoot no longer cancel their own shots.
+  - cloud-tested: all battle ctests pass, new ctest `battle_walk_fire`; mission 10
+    screenshots show the Agrios walking forward with its gun arm up and firing.
+    Not tested on Windows; not compared with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program with a program that moves and fires in the same loop (for example Move
+  forward, then Select and Fire, then back to the start). The OKE should keep walking
+  while it raises its gun arm and shoots, with the gun pointing at the target (level),
+  not at the sky. ctests `battle_walk_fire`, `battle_gun_aim`.
+- **Docs updated:** `docs/battle.md` (Poses row, Energy row, Assess Target Movement),
+  `docs/DESIGN.md` (How a battle is put together).
+- **Gun aiming (added after the owner's PPSSPP shots, 2026-12-07):** the owner saw that
+  in PPSSPP the gun never points up while aiming. The aim/fire poses raise the arm but
+  leave the gun bone out (FLAG); the game then turns the gun bone at the target with
+  `CBattleOke::UpdateTurret` (FUN_088509bc) through COkeMotion's "ext pose", weighted by
+  a value that rises while a weapon is readied or firing. Ported: PARTS2 turn limits and
+  the TURRET bone are now read, OkeMotion has the ext pose (applied after both layers,
+  FUN_08a6b8ac), battle_sim.c `update_turret()` sets it every frame for the readied or
+  firing slot's mount bone (pitch then yaw, limits, step rate) and the turret yaw.
+  - real, from the code: the weight and its rate, the slot/turret choice, the limits,
+    the angle order and the step rule (half above 3 degrees, x0.45 within 30).
+  - guess: the origin (mount pivot instead of the slot's +0x30 point), the 30 Hz step
+    scaling, the yaw measured after the pitch with the yaw taken out as atan2 of the
+    horizontal distance (the float argument Ghidra dropped from FUN_0887f078).
+  - cloud-tested: ctest `battle_gun_aim` (the Agrios' barrel within 1.2 degrees of a
+    target straight ahead; weights off when put away); mission 10 shot
+    `walk-fire/gun-aim-before-after.png` shows the gun level instead of pointing up.
+    Not compared with PPSSPP side by side; not tested on Windows.
+- **Known gaps:** the game's fire-control state machine (switching weapons mid-fire),
+  launchers in slots 5-6 ignored by 0x208 1 in the game (not modelled), a script
+  file's own type (cmd 0x210 header; none of the bodies checked use it), the gun
+  aiming's launcher/lock-on slot cases.
+
 ## 2026-12-07: OKE leans into its aim (weapon animation layer)
 
 - **Date:** 2026-12-07

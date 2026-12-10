@@ -101,6 +101,8 @@ static void setup_parts(Oke *o);
 static bool weapon_lost(const Oke *o, int slot);
 static bool reacting(const Oke *o);
 static void aim_hold(Oke *o);
+static int word_at(uint32_t splat, int fallback);
+static bool is_launcher(int weapon);
 
 /* FUN_08843b74 refuses new orders while a hit reaction plays. */
 #define REFUSE_IF_REACTING(t) \
@@ -276,10 +278,16 @@ static int do_halt_action(PgChipTarget *t, int category)
             halt(o);
         o->motion.turn_queue = -1; /* case 2 also drops the queued turn (+0xb59c) */
         break;
-    case 3:
+    case 3: {
+        /* a launcher's fire script is dropped from the weapon layer (FUN_08842950:
+         * ability 9); another weapon's runs to its end, its shots cancelled */
+        int ws = o->motion.wscript, w = o->firing >= 0 ? o->firing : o->readied;
+        if (ws >= 0x2a && ws <= 0x2e && w >= 0 && w < 5 && is_launcher(o->weapon[w]))
+            oke_motion_clear_weapon(&o->motion);
         o->firing = -1;
         o->burst_left = 0;
         break;
+    }
     }
     return 0;
 }
@@ -309,18 +317,38 @@ static bool is_walk(int script)
 /* CBattleOke::SetScript (FUN_0883ed94 -> FUN_088433cc): asking for the script that is
  * already playing, and not finished, leaves it playing; a held button that repeats
  * a Move every pass keeps walking instead of starting the step over. */
+#define SCRIPT_TYPE 0x003D293Cu /* 0x08bd693c: 0 main, 1 weapon layer, 2 main + drop the weapon layer */
+
+/* The script table's type of `script` (FUN_08859720; no script file overrides it). */
+static int script_type(int script)
+{
+    return script >= 0 && script <= 0x60 ? word_at(SCRIPT_TYPE + 4u * (uint32_t)script, 0) : 0;
+}
+
+/* FUN_0883ed94 for a type 2 script (dash, attack, defend, body action, flinch or
+ * knock-down): the weapon layer stops (FUN_088434a8), and with it a fire script that
+ * hasn't pulled the trigger yet, and the queued turn is dropped (+0xb59c = -1). */
+static void drop_weapon_layer(Oke *o, int script)
+{
+    if (script_type(script) != 2)
+        return;
+    oke_motion_clear_weapon(&o->motion);
+    o->motion.turn_queue = -1;
+    if (o->firing >= 0 && !o->armed)
+        o->firing = -1;
+}
+
 static void set_script(Oke *o, int script)
 {
     if (o->motion.script == script && oke_motion_busy(&o->motion))
         return;
+    drop_weapon_layer(o, script);
     o->motion.script = -1; /* a finished one starts over */
     oke_motion_start(&o->motion, script);
 }
 
 static void observe(Oke *o, ActKind k, int amount, float fallback)
 {
-    if (o->firing >= 0 && !o->armed)
-        o->firing = -1; /* SetScript replaced the weapon script before it fired */
     o->scripted = true;
     o->act = k;
     o->act_left = 1e9f;
@@ -417,7 +445,6 @@ static int do_quick_rotate(PgChipTarget *t, int dir)
     return 0;
 }
 
-static int word_at(uint32_t splat, int fallback);
 static float float_at(uint32_t splat, float fallback);
 
 #define BODY_TABLE 0x00410D84u      /* 0x08c14d84, 0x68 a body */
@@ -910,16 +937,20 @@ static int start_fire(Oke *o, int slot, int count)
         return 0x10;
     if (o->weapon[w] <= 0 || o->ammo[w] <= 0 || weapon_lost(o, w))
         return 0x12; /* empty or broken off */
-    if (o->scripted) {
-        o->scripted = false;
-        o->act = ACT_NONE;
-    }
+    /* The fire script (type 1) plays in the weapon layer (FUN_0883ed94 ->
+     * FUN_088433cc), so a walk or turn on the main layer goes on: the OKE can walk
+     * and shoot. Asking for the fire script that plays and hasn't finished changes
+     * nothing (FUN_088433cc returns 0, so FUN_0884299c skips the slot's settings). */
+    bool scripted = o->motion.s && o->motion.s->count[0x2a + w] > 0;
+    if (scripted && o->motion.wscript == 0x2a + w && !oke_motion_weapon_done(&o->motion))
+        return 0;
     o->firing = w;
     o->burst_left = count > 0 ? count : 1;
     o->armed = true;
     o->pod_rounds = 0;
-    if (o->motion.s && o->motion.s->count[0x2a + w] > 0) {
-        oke_motion_start(&o->motion, 0x2a + w);
+    if (scripted) {
+        oke_motion_start_weapon(&o->motion, 0x2a + w);
+        o->motion.loop_count = -1; /* *(oke + 0x20) = -1 in the chip handlers */
         o->armed = false;
     }
     return 0;
@@ -1225,6 +1256,172 @@ static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
     }
 }
 
+/* Angles of v (a direction in a bone's parent frame) as FUN_0887e66c / FUN_0887e76c
+ * read them: yaw about y from +z (atan2 x, z), pitch about x (-atan2 y, z) once the
+ * yaw is taken out (FUN_0887f078), so Ry(yaw) Rx(pitch) turns +z onto v. */
+static void aim_angles(const float v[3], float *pitch, float *yaw)
+{
+    *yaw = atan2f(v[0], v[2]);
+    *pitch = -atan2f(v[1], hypotf(v[0], v[2]));
+}
+
+/* v in frame m's own axes (m: 3x3 column-major rotation, then position). */
+static void to_local(const float m[12], const float w[3], float out[3])
+{
+    float d[3] = {w[0] - m[9], w[1] - m[10], w[2] - m[11]};
+    for (int c = 0; c < 3; c++)
+        out[c] = m[c * 3 + 0] * d[0] + m[c * 3 + 1] * d[1] + m[c * 3 + 2] * d[2];
+}
+
+static void quat_axis(float angle, int axis, float q[4])
+{
+    q[0] = q[1] = q[2] = 0.0f;
+    q[axis] = sinf(angle * 0.5f);
+    q[3] = cosf(angle * 0.5f);
+}
+
+static void quat_mul(const float a[4], const float b[4], float out[4])
+{
+    float r[4] = {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+                  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+                  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+                  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+    memcpy(out, r, sizeof r);
+}
+
+/* FUN_088509bc's step of a stored angle towards `goal` (already in the bone's
+ * limits): half the gap above 3 degrees, x 0.45 when the sight's target is within
+ * 30 (FUN_0883c998), at most `max` a 1/30 s frame. */
+static float turn_towards(float cur, float goal, float near, float max, float dt)
+{
+    float d = goal - cur;
+    if (fabsf(d) > 3.0f * DEG)
+        d *= 0.5f;
+    d *= near;
+    max *= dt * 30.0f;
+    d = d > max ? max : d < -max ? -max : d;
+    return cur + d;
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* Whether bone b is `top` or hangs from it (FUN_08a6ad4c). */
+static bool bone_under(const OkeScripts *s, int b, int top)
+{
+    for (int guard = 0; b >= 0 && b < s->n_bones && guard < OKE_BONES; guard++, b = s->parent[b])
+        if (b == top)
+            return true;
+    return false;
+}
+
+/* CBattleOke::UpdateTurret (FUN_088509bc), the aiming of the model. While the fire
+ * control is busy (FUN_08841864: energy left, and a weapon readied (the sight holds
+ * its aim script, FUN_0883c468) or firing; not in scripts 0x5f/0x60) the weight +0xb108 rises at the gun's raise rate
+ * (2 x body +0x38 / 100 a second), else it falls as fast and the aiming turns are off
+ * at once. Each weapon mount whose slot is readied or firing turns, in its parent
+ * bone's frame, to point at the sight's target (pitch about x, then yaw about y,
+ * each kept in the bone's PARTS2 limits and stepped at most 4 x body +0x38 x 0.02
+ * degrees a frame), and when that mount hangs from the turret bone the turret turns
+ * (yaw only, at a quarter of that) to face it too. These go into COkeMotion's ext pose
+ * with the weight +0xb108 (FUN_08a6c0f0 / FUN_08a6b6dc / FUN_08a6c04c). The aim poses
+ * leave the gun bones out (their FLAG lines), so without this a raised arm's gun
+ * points where the arm does.
+ * Port's choices: the origin is the mount bone's pivot (the game uses the slot's
+ * +0x30 point, from the previous frame's muzzle), the yaw is measured once the pitch
+ * is applied as the game does, the frames are this frame's skeleton before the
+ * motion step (the game reads the model's matrices from the last draw); the
+ * launcher and lock-on cases of the slot test (FUN_0883a4d8 type 6, +0xb120) and the
+ * sight's snap flag (FUN_0883c9a8) aren't modelled. */
+static void update_turret(Oke *o, float dt)
+{
+    OkeMotion *m = &o->motion;
+    const OkeScripts *sc = m->s;
+    if (!sc || !m->skel_ok)
+        return;
+    float rate = o->raise_rate * dt;
+    int ms = m->script;
+    /* the sight holds an aim script (+0x14 != -1, FUN_0883c468): a weapon readied */
+    bool held = o->readied >= 0 && o->readied < 5 && o->weapon[o->readied] > 0 && !weapon_lost(o, o->readied);
+    bool busy = o->energy > 0.0f && (held || o->firing >= 0) && ms != 0x5f && ms != 0x60 && o->hp > 0;
+    memset(m->ext_w, 0, sizeof m->ext_w);
+    if (!busy) {
+        o->aim_w = fmaxf(0.0f, o->aim_w - rate);
+        if (o->aim_w == 0.0f) {
+            o->turret_turn = 0.0f;
+            memset(o->mount_turn, 0, sizeof o->mount_turn);
+        }
+        return;
+    }
+    o->aim_w = fminf(1.0f, o->aim_w + rate);
+    float tx, ty, tz;
+    if (o->aiming || o->firing >= 0) {
+        shot_target(o, 0.0f, &tx, &ty, &tz);
+    } else { /* readied only: along the sight (FUN_0883c3f8 gives a direction) */
+        float a = (o->heading + o->sight_yaw) * DEG;
+        tx = o->x + sinf(a) * 100.0f;
+        ty = o->y - cosf(a) * 100.0f;
+        tz = -1.0f;
+    }
+    /* the target in the body frame (x left, y up, z forward) */
+    float h = o->heading * DEG, dx = tx - o->x, dy = ty - o->y;
+    float target[3] = {-(dx * cosf(h) + dy * sinf(h)), 0.0f, dx * sinf(h) - dy * cosf(h)};
+    float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
+    float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
+    int top = -1;
+    for (int i = 0; i < OKE_MOUNTS && i < 6; i++) {
+        int bone = sc->mount_bone[i];
+        if (bone <= 0 || bone >= sc->n_bones || (i != o->readied && i != o->firing))
+            continue;
+        float pf[12], pivot[3], v[3], pitch, yaw;
+        if (!oke_skel_frame(sc, &m->cur, sc->parent[bone], pf))
+            continue;
+        for (int r = 0; r < 3; r++)
+            pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] + pf[6 + r] * sc->pivot[bone][2] +
+                       pf[9 + r];
+        target[1] = tz >= 0.0f ? tz - m->h : pivot[1];
+        float local[12];
+        memcpy(local, pf, sizeof local);
+        memcpy(&local[9], pivot, sizeof pivot);
+        to_local(local, target, v);
+        aim_angles(v, &pitch, &yaw);
+        const float(*lim)[3] = sc->lim[bone];
+        float p = turn_towards(o->mount_turn[i][0], clampf(pitch, lim[0][0], lim[1][0]), near, step * 4.0f, dt);
+        o->mount_turn[i][0] = p = clampf(p, lim[0][0], lim[1][0]);
+        /* the yaw again in the frame turned by the pitch (the second FUN_0887f078) */
+        float qx[4], qy[4], q[4];
+        quat_axis(p, 0, qx);
+        float c = cosf(p), s = sinf(p);
+        float v2[3] = {v[0], c * v[1] + s * v[2], -s * v[1] + c * v[2]};
+        yaw = atan2f(v2[0], v2[2]);
+        float y = turn_towards(o->mount_turn[i][1], clampf(yaw, lim[0][1], lim[1][1]), near, step * 4.0f, dt);
+        o->mount_turn[i][1] = y = clampf(y, lim[0][1], lim[1][1]);
+        quat_axis(y, 1, qy);
+        quat_mul(qx, qy, q);
+        memcpy(m->ext_q[bone], q, sizeof q);
+        m->ext_w[bone] = o->aim_w;
+        if (sc->turret > 0 && bone != sc->turret && bone_under(sc, bone, sc->turret))
+            top = i;
+    }
+    /* the turret faces the target from the mount that hangs from it */
+    int tb = sc->turret;
+    if (top >= 0 && tb > 0 && tb < sc->n_bones) {
+        float pf[12], v[3], pitch, yaw;
+        if (oke_skel_frame(sc, &m->cur, sc->parent[tb], pf)) {
+            float mz[3];
+            oke_skel_bone(sc, &m->cur, sc->mount_bone[top], mz);
+            memcpy(&pf[9], mz, sizeof mz);
+            target[1] = mz[1];
+            to_local(pf, target, v);
+            aim_angles(v, &pitch, &yaw);
+            const float(*lim)[3] = sc->lim[tb];
+            float y = turn_towards(o->turret_turn, clampf(yaw, lim[0][1], lim[1][1]), near, step, dt);
+            o->turret_turn = y = clampf(y, lim[0][1], lim[1][1]);
+            quat_axis(y, 1, m->ext_q[tb]);
+            m->ext_w[tb] = o->aim_w;
+        }
+    }
+}
+
 /* One shot of slot `slot` (FUN_08851d30's weapon loop after FUN_0883a448): `rounds`
  * rounds of `id`, each GetWeaponNum (0x08bd5a24) bullets, all this frame. */
 static void shoot(Oke *o, int slot, int id, int rounds)
@@ -1290,7 +1487,7 @@ static void fire_step(Oke *o, float dt)
                 load_pod(o, w);
             for (; o->motion.trigger_pod > 0; o->motion.trigger_pod--)
                 fire_pod(o, w);
-            if (!oke_motion_busy(&o->motion))
+            if (oke_motion_weapon_done(&o->motion) || o->motion.wscript != 0x2a + w)
                 o->burst_left = 0; /* the script ended: what's left stays unfired */
         }
         if ((o->burst_left <= 0 || o->ammo[w] <= 0) && o->pod_rounds <= 0)
@@ -1307,8 +1504,8 @@ static void fire_step(Oke *o, float dt)
                 o->burst_left = o->motion.trigger_rounds[w];
                 set_fire_setting(o, 1);
             }
-        } else if (!oke_motion_busy(&o->motion)) {
-            o->armed = true; /* the script ended without a trigger command */
+        } else if (o->motion.wscript != 0x2a + w || oke_motion_weapon_done(&o->motion)) {
+            o->armed = true; /* the script ended (or was dropped) without a trigger command */
         } else {
             return;
         }
@@ -1323,7 +1520,9 @@ static void fire_step(Oke *o, float dt)
     }
     if (o->burst_left <= 0 || o->ammo[w] <= 0)
         o->firing = -1;
-    o->motion.weapon_busy = o->firing >= 0;
+    /* FUN_0883a4d8: the slot has shots to go once the trigger loaded them; the fire
+     * scripts' closing 0x208 1 holds their last pose until then. */
+    o->motion.weapon_busy = o->firing >= 0 && o->armed;
 }
 
 static int t_scan_oke(PgChipTarget *t, PgChipRange r, int a, int b, int c, int d)
@@ -1770,7 +1969,8 @@ static bool action_category(const Oke *o, int cat)
     bool move = walk || (sc >= 0x18 && sc <= 0x1f);
     bool turn = sc == 5 || sc == 6 || sc == 0x20 || sc == 0x21;
     bool jump = (sc >= 0xf && sc <= 0x17) || o->act == ACT_JUMP;
-    bool fire = (sc >= 0x2a && sc <= 0x2e) || o->firing >= 0;
+    int wsc = o->motion.s && o->motion.wscript >= 0 ? o->motion.wscript : sc; /* FUN_0883eff4(o, 2) */
+    bool fire = (wsc >= 0x2a && wsc <= 0x2e) || o->firing >= 0;
     bool queued = o->motion.s && o->motion.turn_queue != -1;
     if (!o->motion.s) {
         move = walk = o->act == ACT_MOVE;
@@ -1792,7 +1992,7 @@ static bool action_category(const Oke *o, int cat)
     case 0x17: return walk || jump;
     case 0x18: return sc == 5 || sc == 6;
     case 0x19: return jump;
-    case 0x1a: return (sc >= 0x2a && sc <= 0x33) || o->firing >= 0;
+    case 0x1a: return (wsc >= 0x2a && wsc <= 0x33) || o->firing >= 0;
     case 0x1b: return sc <= 10 || jump;
     case 0x1c: return queued || turn;
     default: return false;
@@ -2423,22 +2623,23 @@ static void energy_frame(Oke *o)
     for (int i = 0; i < o->option_slots; i++)
         if (o->option_id[i] == 5 && o->option_left[i] > 0.0f)
             o->energy = fminf(o->energy + 2.0f, o->energy_max);
-    /* The scripts playing. The port plays a weapon script in the body's layer, so
-     * then the body counts as idle (script 0) and the weapon script on top. */
+    /* The scripts playing (FUN_088410ac): the main script, the queued turn and the
+     * weapon layer's script (FUN_0883eff4(o, 1)), each charged, so a walk with a
+     * fire script on top costs both. A readied weapon (Start Reticle) holds its aiming
+     * pose 0x2f + slot in the weapon layer (aim_hold()) until it is put away, so that
+     * script counts while no fire script plays (0.1 a frame). Checked against PPSSPP
+     * 2026-12-07: a readied Moonlight standing still spent ~3.3 a second, idle alone
+     * ~0.27. */
     int sc = main_script(o), body = sc, weapon = 0;
-    if (sc >= 0x2a && sc <= 0x2e) {
-        body = 0;
-        weapon = sc;
-    } else if (!o->motion.s) {
+    if (!o->motion.s) {
         body = o->act == ACT_MOVE ? 1 : o->act == ACT_TURN ? 5 : 0; /* stand-in kinematics */
+        if (o->firing >= 0)
+            weapon = 0x2a + o->firing;
+        else if (o->readied >= 0 && o->readied < 5)
+            weapon = 0x2f + o->readied;
+    } else if (o->motion.wscript > 0) {
+        weapon = o->motion.wscript;
     }
-    /* A readied weapon (Start Reticle) holds its aiming pose 0x2f + slot in the weapon
-     * layer (FUN_0883b87c -> FUN_0883ae20 -> FUN_088433cc) until it is put away, so
-     * that script counts too while no fire script plays (0.1 a frame); aim_hold()
-     * plays it. Checked against PPSSPP 2026-12-07: a readied
-     * Moonlight standing still spent ~3.3 a second, idle alone ~0.27. */
-    if (weapon == 0 && o->readied >= 0 && o->readied < 5)
-        weapon = 0x2f + o->readied;
     float cost = action_energy(body);
     if (o->motion.s && o->motion.turn_queue >= 0)
         cost += action_energy(o->motion.turn_queue);
@@ -2516,6 +2717,7 @@ static void oke_step(Oke *o, float dt)
     fire_step(o, dt);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
+    update_turret(o, dt);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
@@ -2660,6 +2862,11 @@ static void aim_hold(Oke *o)
         return;
     if (o->weapon[w] <= 0 || weapon_lost(o, w))
         return;
+    /* a fire script in the layer (category 0x1a) plays on; it hands over to its own
+     * aim script when it's done (FUN_08859390) */
+    int ws = o->motion.wscript;
+    if (ws >= 0x2a && ws <= 0x2e && !oke_motion_weapon_done(&o->motion))
+        return;
     oke_motion_start_weapon(&o->motion, 0x2f + w);
 }
 
@@ -2670,8 +2877,9 @@ static void react(Oke *o, int script, float fallback)
     o->scripted = false;
     o->act = ACT_NONE;
     float t = fallback;
-    if (script == 0x5b) /* FUN_08843c90: the knock-down drops the weapon layer */
-        oke_motion_clear_weapon(&o->motion);
+    /* FUN_08843c90 / the knock-down: SetScript of a type 2 script drops the weapon
+     * layer (flinches 0x57-0x5a included) */
+    drop_weapon_layer(o, script);
     if (o->motion.s && o->motion.s->count[script] > 0) {
         o->motion.script = -1; /* restart even if it's already playing */
         oke_motion_start(&o->motion, script);

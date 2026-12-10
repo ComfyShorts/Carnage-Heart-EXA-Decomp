@@ -117,6 +117,12 @@ typedef struct Oke {
     float aim_angle;   /* Firing Direction: degrees from the heading */
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
     float raised_t;    /* +0xaf7c: seconds the gun has been fully raised */
+    /* The gun aiming (CBattleOke::UpdateTurret, FUN_088509bc): the weight of the
+     * aiming turns (+0xb108, 0..1), each mount's pitch and yaw (+0xa324 / +0xa328 in
+     * each 0x80 slot) and the turret's yaw (+0xaf70), radians. */
+    float aim_w;
+    float mount_turn[6][2];
+    float turret_turn;
     /* A launcher's (ability 9) extra slot: each trigger moves up to 4 rounds into it
      * (FUN_08848a68), and it shoots them all at once. Slot 4, or 5 on body 35 while
      * slot 4 has nothing waiting. */
