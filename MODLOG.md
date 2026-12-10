@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-07: OKEs walk and shoot at the same time (fire scripts on the weapon layer)
 
 - **Date:** 2026-12-07
-- **Branch and commit:** `claude/project-thread-4p0kvn`, commit to follow (not merged)
+- **Branch and commit:** `claude/project-thread-4p0kvn`, `cf2b032` (not merged)
 - **What changed:** the fire scripts (0x2a-0x2e) now play on the weapon animation layer
   added in PR 91, as in the game, instead of replacing the main script. A chip program
   that walks (Move) and fires (Select and Fire, Firing Direction, Shoot Reticle) keeps
