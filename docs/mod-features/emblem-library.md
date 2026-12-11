@@ -7,6 +7,10 @@ an emblem there; on a PSP you had to make the files on a PC. The port adds:
 
 - **Save Emblem** (port feature): writes the emblem you are drawing into the library
   folder, so it shows up in the Import Emblem row at once, for any OKE card or team.
+- **A Custom button** (port feature): a small purple **Custom** button between the
+  canvas and the small emblem picture opens your saved emblems straight away, without
+  going through Sample. To make room, the small emblem picture next to it sits 6 pixels
+  further right than in the PSP game.
 - **A library folder without a memory stick** (port feature): the port normally runs
   without a memory stick folder, so Import Emblem used to show nothing. Now it reads
   `data/emblem-library/` (beside `chexa-pc.exe`) when no `--ms` folder is set.
@@ -20,13 +24,15 @@ an emblem there; on a PSP you had to make the files on a PC. The port adds:
 4. Press **Save Emblem**. The picture is saved as `emblem-0001.bmp` (then 0002, 0003
    ...), the row switches to your saved emblems with the new one selected, and the help
    window says the file name.
-5. To use a saved emblem later (on any card): **Sample**, then **Import Emblem**, then
-   pick it with left / right and confirm. As with the presets, the picture you are
+5. To use a saved emblem later (on any card): click the **Custom** button (or press
+   **S** / triangle while on the tool column), pick it with left / right and confirm.
+   The long way works too: **Sample**, then **Import Emblem**. As with the presets, the picture you are
    working on is replaced (Undo brings it back).
 6. **Import Emblem** in the saved row goes back to the presets ("Preset Emblems").
 
 | Action | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
+| Open your saved emblems (Custom button) | **S** while on the tool column | Triangle (north button: Xbox Y) on the tool column | Click **Custom** (also while drawing) |
 | Save Emblem (in either row) | **A** | Square (west button: Xbox X) | Click **Save Emblem** in the guide line under the canvas |
 | Switch presets / your saved emblems (Import Emblem) | **S** | Triangle (north button: Xbox Y) | (no mouse button) |
 | Move along the row | Left / Right arrows | D-pad left / right | Point at a picture; click the arrows at the ends; Shift + wheel |
@@ -63,6 +69,8 @@ solid.
 
 ## Limits
 
+- If the folder is empty, the Custom button opens an empty row and the help says
+  "No saved emblems yet"; press Save Emblem there to save the one you are drawing.
 - Saved emblems have no names; the file name is the only label.
 - No delete or rename inside the game (use Explorer).
 - The help text for Save Emblem is the port's own English text.

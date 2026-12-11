@@ -151,6 +151,7 @@ static struct {
     int mgx, mgy;             /* where in the range it was taken */
     /* the port's Emblem Library */
     int save_btn;             /* the mouse target of the "Save Emblem" guide */
+    int custom_btn;           /* the mouse target of the "Custom" button */
     char saved_msg[160];
 } g;
 
@@ -805,6 +806,27 @@ static void save_to_library(void)
     sound_se(SE_DECIDE, 1.0f);
 }
 
+/* The port's Custom button (not in the game): straight to the user's strip (the game's
+ * Import Emblem row) from the tools, without going through the samples. */
+static void open_custom(void)
+{
+    sound_se(SE_DECIDE, 1.0f);
+    open_user();
+    push(E_USER);
+    g.ustrip = (Strip){0, 0};
+    if (g.nnames == 0) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "No saved emblems yet.\nSave the one you are drawing here.");
+        g.message = g.saved_msg;
+    }
+}
+
+/* Triangle in the tools, or a click on the Custom button. */
+static bool custom_pressed(void)
+{
+    int hit;
+    return mouse_take(&g.custom_btn, &hit) || (g.mode == E_MENU && pad_pressed(PSP_CTRL_TRIANGLE));
+}
+
 /* Square, or a click on the guide's "Save Emblem". */
 static bool save_pressed(void)
 {
@@ -1333,6 +1355,11 @@ int emblem_update(float dt)
         else
             oke_view_input();
     }
+    if (g.mode <= E_PAINT && custom_pressed()) { /* the port's Custom button */
+        g.stage = 0;
+        open_custom();
+        return 1;
+    }
     if (g.mode >= E_PENCIL && g.mode <= E_PAINT && mouse_tool()) /* the port's mouse */
         return 1;
     switch (g.mode) {
@@ -1412,6 +1439,28 @@ static void draw_tools(void)
     }
 }
 
+/* The port's Custom button, between the canvas and the picture at its size: Undo's
+ * button picture with "Custom" on it, framed while the saved emblems are open. */
+#define CUSTOM_X 0xDA
+#define CUSTOM_Y 0x1E
+#define PREVIEW_SHIFT 6 /* the picture at its size moved right, clear of the button */
+static void draw_custom_button(void)
+{
+    Picture *icds = hard_part(HP_EM_ICDS), *b = hard_part(tool_word(tool_table(), 0, 1));
+    if (icds)
+        picture_draw(icds, CUSTOM_X - 1, CUSTOM_Y - 1, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    if (b)
+        picture_draw(b, CUSTOM_X, CUSTOM_Y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    TextStyle st = text_style(0, 5, 10, 10, 0, 0, 0xFFFFFFFF, 0);
+    int w = 0, h = 0;
+    text_measure("Custom", &st, &w, &h);
+    text_draw("Custom", &st, CUSTOM_X + (32 - w) / 2, CUSTOM_Y + (16 - h) / 2, 0, NULL, NULL);
+    if (g.mode == E_USER)
+        ui_frame(ui_part(PART_BF_CUR0), CUSTOM_X - 2, CUSTOM_Y - 2, 36, 20, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    if (g.mode <= E_PAINT)
+        mouse_target(&g.custom_btn, 0, CUSTOM_X, CUSTOM_Y, 32, 16);
+}
+
 static void draw_places(void) /* FUN_088cbc54 */
 {
     int32_t m = hw_get(savedata_card(g.card), HW_EMBLEM_PLACE);
@@ -1483,10 +1532,11 @@ static void draw_strip(const Sample *list, int n, const Strip *st)
 void emblem_draw(void)
 {
     /* the windows (FUN_088ccb10): the canvas at (0x31, 0x1C) 0xA7 square and the
-     * picture at its size at (0xFB, 0x1C), both on em_bgwnd */
+     * picture at its size at (0xFB, 0x1C), both on em_bgwnd. The port moves the
+     * picture PREVIEW_SHIFT px right to leave room for its Custom button (owner's ask). */
     Picture *bg = hard_part(HP_EM_BGWND);
     ui_frame(bg, 0x31, 0x1C, 0xA7, 0xA7, 8, 1.0f);
-    ui_frame(bg, 0xFB, 0x1C, 0x27, 0x27, 8, 1.0f);
+    ui_frame(bg, 0xFB + PREVIEW_SHIFT, 0x1C, 0x27, 0x27, 8, 1.0f);
     if (g.team < 0) {
         /* the OKE card's close-up (+0x78c, FUN_088d2784 / draw FUN_088d2814): em_bgwnd at
          * (0x130, 0x1C) 0x83 square, inside it the game's colour 8, then the design
@@ -1500,6 +1550,11 @@ void emblem_draw(void)
     if (guide >= 0) {
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(nz(hard_string(guide)), hard_part(0x68), &st, 0x2C, 0xCE, 1.0f);
+        if (g.mode == E_MENU) { /* the port's Custom button's key, after the game's guide */
+            static const char custom[] = "#tCustom Emblems";
+            int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
+            key_guide_draw(custom, hard_part(0x68), &st, x, 0xCE, 1.0f);
+        }
         if (g.mode == E_SAMPLES || g.mode == E_USER) { /* the port's Save Emblem, after the game's */
             static const char save[] = "#sSave Emblem";
             int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
@@ -1511,7 +1566,7 @@ void emblem_draw(void)
         for (int x = 0; x < EMBLEM_W; x++) {
             uint32_t c = pal_color(pixel(x, y));
             ui_fill(CANVAS_X + x * CELL, CANVAS_Y + y * CELL, CELL, CELL, c);
-            ui_fill(0xFD + x, 0x1E + y, 1, 1, c);
+            ui_fill(0xFD + PREVIEW_SHIFT + x, 0x1E + y, 1, 1, c);
         }
     if (g.grid) { /* FUN_088c8380: 33 lines each way, 5 apart, in 0x20FFFFFF; then the
                    * middle two again in 0x40FFFFFF */
@@ -1542,6 +1597,7 @@ void emblem_draw(void)
         mouse_target_ex(g.pix, 0, CANVAS_X, CANVAS_Y, EMBLEM_W * CELL, EMBLEM_W * CELL, erases);
     }
     draw_tools();
+    draw_custom_button();
     float p = ui_pulse(SDL_GetTicks() / 1000.0f);
     if (g.mode >= E_PENCIL && g.mode <= E_PAINT) { /* FUN_088c8b24: the colour under a pulsing box */
         if ((g.mode == E_LINE || g.mode == E_RECT || g.mode == E_OVAL) && g.stage == 1)

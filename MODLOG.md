@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Emblem Library: Custom button
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **What changed:** a purple **Custom** button (Undo's button picture with "Custom" in
+  the port's font) at (0xDA, 0x1E), between the canvas and the picture at its size. A
+  click (in the tools or while drawing) or triangle on the tool column opens the saved
+  emblems' row (the Import Emblem row) directly. The small picture of the emblem at its
+  size is moved 6 px right (0xFB -> 0x101) so it no longer touches the button (owner's
+  ask; the game draws it at 0xFB). The tool column's guide line gets
+  "Custom Emblems" after the game's guide. With no saved emblems, the help says so.
+- **Why:** owner asked for a separate, easy-to-spot icon so the saved emblems don't need
+  the Sample list first (mock-up 2026-12-11).
+- **Real or guess or not tested:** the button and the key are the port's own design.
+  Cloud-tested: the key opens the empty row with the message, Save Emblem there, a
+  click on the button opens the row with the saved emblem. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Custom** (or press S on the tool column). The saved emblems row opens under the OKE view.
+- **Docs updated:** `docs/mod-features/emblem-library.md`, README index row.
+- **Known gaps:** the button's text is small at 1x scale.
+
 ## 2026-12-11: Emblem Library (save emblems, pick them from Import Emblem)
 
 - **Date:** 2026-12-11
