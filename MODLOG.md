@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: flying fragments hit OKEs
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The big pieces of a destroyed OKE, and rock shards, now hit OKEs as in the game:
+    the piece vanishes (two small bits hop off), a small hit spark plays at the part it
+    hit, and the OKE takes a hit for the piece's damage (30-60 for OKE pieces, 30/60/90
+    for shards), through the normal hit handling (armour, part damage, flinch, push).
+  - Any team can be hit. An OKE that has already blown up isn't (so a wreck's pieces
+    never hit the wreck itself); one at 0 HP that hasn't blown up yet still is.
+- **Why:** owner asked for the last fragment gap.
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0884c818` / `+0xb6a8`,
+  `FUN_0884c24c`). Seen in a cloud battle with a test hack (not committed): four pieces
+  of a wreck 6 units away hit the player's OKE for 30-51. ctest battle_scenery_block (d).
+  Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy an enemy
+  right next to your OKE (or a team-mate): your OKE's HP drops a little more when the
+  wreck flies apart, with small sparks on it.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
 ## 2026-12-11: Battle: flying fragments hit scenery
 
 - **Date:** 2026-12-11

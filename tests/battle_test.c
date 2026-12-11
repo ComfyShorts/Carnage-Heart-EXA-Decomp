@@ -2905,6 +2905,34 @@ static int scenery_block_test(int verbose)
                    ok ? "  " : "FAIL", t_on, t_off, t_up, hp0, hp1, broke1, broke2, b.scenery[i].state);
         fails += !ok;
     }
+    /* (d) a fragment's box at the drone's middle meets one of its hit boxes, and its
+     * hit (60) takes HP off; 30 units away it meets nothing; once the drone has
+     * blown up (wrecked) it's out of the Collision. */
+    {
+        if (!lesson_battle(&b, 20.0f))
+            return -1;
+        battle_sim_step(&b, DT);
+        Oke *d = &b.oke[1];
+        float ax[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, h[3] = {1.0f, 1.0f, 1.0f};
+        float lo[3], hi[3];
+        oke_bounds(d, lo, hi);
+        float at[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+        float far[3] = {at[0] + 30.0f, at[1], at[2]};
+        int box = -1, hit = battle_oke_touch(&b, at, (const float (*)[3])ax, h, &box);
+        int miss = battle_oke_touch(&b, far, (const float (*)[3])ax, h, NULL);
+        int hp0 = d->hp;
+        float vel[3] = {10.0f, 0.0f, 0.0f};
+        if (hit == 1)
+            battle_fragment_hit(&b, 1, box, 60, vel);
+        int hp1 = d->hp;
+        d->wrecked = true;
+        int gone = battle_oke_touch(&b, at, (const float (*)[3])ax, h, NULL);
+        bool ok = hit == 1 && box >= 0 && miss < 0 && hp1 < hp0 && gone < 0;
+        if (verbose || !ok)
+            printf("%s fragment vs OKE: touch %d (box %d), 30 away %d, HP %d -> %d, wrecked %d\n", ok ? "  " : "FAIL",
+                   hit, box, miss, hp0, hp1, gone);
+        fails += !ok;
+    }
     return fails ? -1 : 1;
 }
 

@@ -4748,6 +4748,65 @@ bool battle_scenery_strike(Battle *b, int i, int damage)
     return b ? scenery_hit(b, i, damage, NULL, NULL) : false;
 }
 
+/* Collision (FUN_08865a2c), a flying fragment against the OKEs: an OKE is in the
+ * Collision's lists while it's updated (+0xb6a8, cleared by its final blast,
+ * FUN_0884c24c), so a wreck that has blown up is left out (also the one the fragment
+ * came from) and one at 0 HP that hasn't yet is not; any team. The first of its hit
+ * boxes (FUN_08849684, bone -1 skipped) that overlaps the fragment's box
+ * (FUN_08b0bec4) is the one hit. */
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box)
+{
+    if (!b)
+        return -1;
+    float reach = 40.0f + h[0] + h[1] + h[2];
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        if (e->wrecked || !e->motion.s || hypotf(c[0] - e->x, c[2] - e->y) > reach)
+            continue;
+        OkeObb f, mine[OKE_BOXES];
+        memcpy(f.c, c, sizeof f.c);
+        f.c[1] = c[1] - ground_at(b, e->x, e->y);
+        memcpy(f.ax, ax, sizeof f.ax);
+        memcpy(f.h, h, sizeof f.h);
+        int n = field_boxes(e, mine);
+        for (int k = 0; k < n; k++)
+            if (e->motion.s->box[k].bone >= 0 && oke_obb_overlap(&mine[k], &f)) {
+                if (box)
+                    *box = k;
+                return i;
+            }
+    }
+    return -1;
+}
+
+/* The fragment's hit on OKE i's box (the Collision's record: the fragment's damage
+ * (+0xb0) as the attack, no heat, no flags, the box, nobody's shot, at the box's
+ * bone, the fragment's velocity (+0x70) as the push; the hit handler (vtable +0x1c,
+ * receive_hit)), with effect 7 at the bone. */
+void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[3])
+{
+    if (!b || i < 0 || i >= b->count)
+        return;
+    Oke *e = &b->oke[i];
+    if (!e->motion.s || box < 0 || box >= e->motion.s->n_boxes)
+        return;
+    const OkeBox *bx = &e->motion.s->box[box];
+    float p[3] = {0.0f, root_height(e), 0.0f}, w[3];
+    oke_skel_bone(e->motion.s, &e->motion.cur, bx->bone, p);
+    to_field(e, p, w);
+    add_fx(b, FX_MELEE_HIT, w[0], w[1], w[2]);
+    Shot s = {0};
+    s.attack = damage;
+    s.falloff_after = 1e9f;
+    s.from = -1;
+    s.vx = vel[0];
+    s.vz = vel[1];
+    s.vy = vel[2];
+    int hp0 = e->hp;
+    receive_hit(e, &s, bx->bone, bx->cls, w[0], w[2]);
+    SDL_Log("[battle] a fragment hits OKE %d (box %d) for %d: HP %d -> %d", e->index, box, damage, hp0, e->hp);
+}
+
 /* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
  * near it, for a body without bone physics (FUN_0883f7b0 != 2; the port has none):
  * for each box of the object, when any hit box of the body overlaps it

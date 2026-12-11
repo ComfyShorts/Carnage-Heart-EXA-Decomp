@@ -636,8 +636,8 @@ static void oke_model_matrix(const Oke *o)
  * one fragment per bone drawn as that bone's "_b" part (FUN_088f13dc), each throwing
  * two pieces as it goes and two more that hop off where it lands. Each piece flies
  * under the stage's fragment gravity, spinning, until it meets the ground
- * (FUN_088ef87c). Fragments (not the small pieces) also hit the scenery
- * (debris_hits_scenery); OKEs don't feel them yet. */
+ * (FUN_088ef87c). Fragments (not the small pieces) also hit OKEs and the
+ * scenery (debris_collide). */
 #define MAX_DEBRIS 256 /* FRAGMENT_MAX */
 #define DEBRIS_PIECE0 0x39
 typedef struct Debris {
@@ -881,12 +881,14 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
 }
 
-/* The Collision (FUN_08865a2c), a fragment against the scenery: when one of its
+/* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
+ * hit goes to the OKE with effect 7 at the box's bone, battle_fragment_hit), then
+ * against the scenery: when one of its
  * boxes, about its origin and turned with it, overlaps a standing object's box, the
  * fragment ends as on landing (FUN_088f0764 -> FUN_088f00e0: two pieces hop off,
  * where it is), effect 7 plays at it, and the object takes the fragment's damage
  * (FUN_088ef7c0, FUN_08aac39c) and may break, as from a bullet. */
-static bool debris_hits_scenery(Debris *d)
+static bool debris_collide(Debris *d)
 {
     float e[4] = {-360, -360, 720, 720};
     if (g_scene.land)
@@ -899,12 +901,22 @@ static bool debris_hits_scenery(Debris *d)
         for (int r = 0; r < 3; r++)
             ax[a][r] = l > 1e-6f ? col[r] / l : (float)(a == r);
     }
+    /* the OKEs first (the Collision's order), then the scenery */
+    int oke = -1, box = -1;
+    for (int k = 0; k < d->n_box && oke < 0; k++)
+        oke = battle_oke_touch(&g_b, c, (const float (*)[3])ax, d->half[k], &box);
+    float v[3] = {d->vel[0], 0.0f, d->vel[2]}, zero[3] = {0.0f, 0.0f, 0.0f};
+    if (oke >= 0) {
+        float vel[3] = {d->vel[0] / e[2] * FIELD, d->vel[1], d->vel[2] / e[3] * FIELD};
+        battle_fragment_hit(&g_b, oke, box, d->damage, vel);
+        debris_pieces(2, d->pos, v, true);
+        return true;
+    }
     int hit = -1;
     for (int k = 0; k < d->n_box && hit < 0; k++)
         hit = battle_scenery_touch(&g_b, c, (const float (*)[3])ax, d->half[k]);
     if (hit < 0)
         return false;
-    float v[3] = {d->vel[0], 0.0f, d->vel[2]}, zero[3] = {0.0f, 0.0f, 0.0f};
     debris_pieces(2, d->pos, v, true);
     debris_fx(7, d->pos, zero);
     SDL_Log("[battle] fragment (OKE %d bone %d, stage %d) hits scenery %d for %d", d->oke, d->bone, d->stage, hit,
@@ -939,7 +951,7 @@ static void debris_step(float dt)
             d->live = false;
             continue;
         }
-        if (d->part && d->n_box > 0 && debris_hits_scenery(d)) {
+        if (d->part && d->n_box > 0 && debris_collide(d)) {
             d->live = false;
             continue;
         }
