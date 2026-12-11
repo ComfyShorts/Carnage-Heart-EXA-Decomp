@@ -29,7 +29,9 @@ tools/build_windows.sh              # deps, build, package
 4. **The package:** fills `dist/CarnageHeartEXA/` with:
    - `CarnageHeartEXA-PC.exe`, `SDL3.dll`, `avcodec-62.dll` and `avutil-60.dll`;
    - `run.bat` and a short `README.txt`;
-   - `licenses/` (SDL's zlib licence, FFmpeg's LGPL, and how the DLLs were built).
+   - `licenses/` (SDL's zlib licence, FFmpeg's LGPL and how the DLLs were built, Dear
+     ImGui's MIT licence, the PSP button pictures' CC BY-SA credit, and the port's own MIT
+     `LICENSE` as `CarnageHeartEXA-PC-LICENSE.txt`).
    - `icons/`: icons and art (`.ico` and `.png`) for shortcuts and launchers, from two
      folders. `res/icons/` is in git and holds the fan-made logo icons (`CHexa1`,
      `CHexa3`, `ch exa 2.png`). `icons/` at the top of the repository is in

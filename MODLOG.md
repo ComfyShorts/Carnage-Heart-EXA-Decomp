@@ -2,6 +2,24 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: MIT license for the project's code
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** `LICENSE` (MIT, "ComfyShorts and contributors"), with a note on what it
+  doesn't cover (the game, third-party libraries, the CC BY-SA button pictures, the logo
+  pictures). README's license section and AGENTS.md updated. The Windows package's
+  `licenses/` now also holds `CarnageHeartEXA-PC-LICENSE.txt`, and `licenses/README.txt`
+  credits the PSP button pictures (StrategyWiki contributors, CC BY-SA 3.0).
+- **Why:** needed before the first public release; the owner chose MIT (decision card).
+- **Real or guess or not tested:** license compatibility with SDL (zlib), Dear ImGui (MIT) and
+  FFmpeg (LGPL, separate DLLs): guess from the licenses' usual reading, not legal advice.
+  Package step: script checked with `bash -n` only (FFmpeg can't be fetched in the cloud).
+- **How to test:** `tools/build_windows.sh`, then `dist/CarnageHeartEXA/licenses/` has
+  `CarnageHeartEXA-PC-LICENSE.txt` and README.txt names the button pictures.
+- **Docs updated:** `README.md`, `AGENTS.md`, `docs/windows.md`.
+- **Known gaps:** none.
+
 ## 2026-12-11: One-click start (double-click the exe) and the exe renamed CarnageHeartEXA-PC.exe
 
 - **Date:** 2026-12-11

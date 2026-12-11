@@ -154,7 +154,17 @@ The DLLs can be replaced with other builds of the same FFmpeg major version.
 
 The F1 settings menu: Dear ImGui (MIT licence, DearImGui-LICENSE.txt), built into
 CarnageHeartEXA-PC.exe from https://github.com/ocornut/imgui (version in cmake/imgui.cmake).
+
+The PSP button pictures in the F1 menu's Controls page: StrategyWiki contributors,
+https://strategywiki.org/wiki/Category:PlayStation_Portable_controller_buttons
+(Creative Commons Attribution-ShareAlike 3.0,
+https://creativecommons.org/licenses/by-sa/3.0/). Turned into PNGs inside the exe;
+the pictures themselves are unchanged.
+
+The port itself (CarnageHeartEXA-PC.exe's own code): MIT licence, CarnageHeartEXA-PC-LICENSE.txt.
+It does not cover Carnage Heart EXA: you need your own copy of the game.
 EOF
+cp "$ROOT/LICENSE" "$DIST/licenses/CarnageHeartEXA-PC-LICENSE.txt"
 printf '@echo off\r\nrem Runs the PC port. The game files: the F1 settings menu'"'"'s folder (Folders), else a disc folder beside CarnageHeartEXA-PC.exe, else C:\\psp\\chexa.\r\ncd /d "%%~dp0"\r\nCarnageHeartEXA-PC.exe --default-disc C:\\psp\\chexa --startup %%*\r\nif errorlevel 1 pause\r\n' > "$DIST/run.bat"
 printf 'Carnage Heart EXA PC port (Windows build)\r\n\r\nHOW TO PLAY\r\nDouble-click CarnageHeartEXA-PC.exe.\r\n\r\nThe first time, a setup window asks for two files made from your own copy of the game\r\n(nothing from the game is included here):\r\n  1. Your Carnage Heart EXA ISO (the North American UMD, NPUH-10188).\r\n  2. The decrypted EBOOT that PPSSPP writes when you turn on Settings > Tools >\r\n     Developer tools > "Dump decrypted EBOOT.BIN on game boot" and start the game once\r\n     (PSP\\SYSTEM\\DUMP in PPSSPP'"'"'s memstick folder, named like NPUH10188_EBOOT.BIN).\r\nClick Choose... or drag each file onto the window. The game then starts. From then on,\r\ndouble-clicking CarnageHeartEXA-PC.exe starts the game straight away.\r\n\r\nF1, or START + SELECT together on a gamepad, opens the port'"'"'s settings menu. To set up\r\nthe game files again: F1 > Settings > Folders > "Set up the game files again from an ISO".\r\n\r\nThis is a portable install: everything the port writes (settings, controls, saves, the\r\ngame files it copied, log.txt) goes into the data folder next to the exe. Copy the whole\r\nfolder to move it, for example onto a USB drive.\r\n\r\nrun.bat starts the game with a console window showing the log, and also looks for game\r\nfiles in C:\\psp\\chexa. Command line: CarnageHeartEXA-PC.exe --iso FILE --eboot FILE,\r\n--reset-iso, --controls, --list-gamepads.\r\n' > "$DIST/README.txt"
 # Icons and art for the release folder (shortcuts, launchers), from two places:
