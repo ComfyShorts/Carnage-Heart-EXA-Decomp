@@ -883,8 +883,19 @@ static void flight_setup(Battle *b, Shot *s, int bullet, int target, const float
     if (s->turn > 0.0f && bullet > 0x30)
         s->age = rand01(b) * 0.5f;
     float reach = split_float(bullet, 4, NO_FLOAT);
-    if (!(reach < NO_FLOAT))
+    if (!(reach < NO_FLOAT)) {
+        /* No reach: FUN_08811940 keeps the row's split time as it is (+0x198 = row
+         * +0x14), and the update splits the bullet once its age passes it. Taken
+         * here only for rows with children (Earthquake's and Polar Bear's shells,
+         * 0.5 s): by the code the childless ones would end then too (the Sonic
+         * Blaster wave at 0.5 s, the Jamming Fog at 1.17 s), but owner's PPSSPP
+         * shots show the fog cutting the visibility far longer than that, so that
+         * reading is unsure and not applied to them. */
+        float t = split_float(bullet, 5, NO_FLOAT);
+        if (t > 0.0f && t < NO_FLOAT && split_word(bullet, 2, NO_BULLET) != NO_BULLET)
+            s->split_at = t;
         return;
+    }
     float t = split_float(bullet, 5, NO_FLOAT), tp[3];
     float speed = bparam(bullet, 3, 100.0f);
     if (target_point(b, target, tp) && speed > 0.0f) {
@@ -1086,9 +1097,27 @@ static void split_shot(Battle *b, Shot *s, const float dir[3])
     /* no child and kind 0x11 (bullet stats +0x10): the mines within 30 blow up */
     if (child == NO_BULLET && p.bullet >= 0 && word_at(0x003C71A4u + (uint32_t)p.bullet * 0x14 + 0x10, 0) == 0x11)
         blow_mines(b, p.x, p.y, p.z, NULL);
+    /* FUN_08811940 for children 0x43 / 0x44: the ground mines (dispenser +0x18 =
+     * 13; FUN_08816218) or the aerial ones (14; FUN_08816354) of either side within
+     * 100 of where they start, up to 8; child k homes on the (k mod count)th. */
+    uint32_t homes[8];
+    int n_homes = 0;
+    if (child == 0x43 || child == 0x44)
+        for (int i = 0; i < MAX_SHOTS && n_homes < 8; i++) {
+            const Shot *m = &b->shots[i];
+            if (!m->live || m->mine < 0 || m->mine >= NO_DISPENSER ||
+                word_at(0x003C78DCu + (uint32_t)m->mine * 0x34u + 0x18u, 0) != (child == 0x43 ? 13 : 14))
+                continue;
+            float d[3] = {m->x - p.x, m->z - p.z, m->y - p.y};
+            if (vlen3(d) < 100.0f)
+                homes[n_homes++] = m->serial;
+        }
     if (child != NO_BULLET)
-        for (int k = 0; k < n && k < 64; k++)
-            spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target);
+        for (int k = 0; k < n && k < 64; k++) {
+            Shot *c = spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target);
+            if (c && n_homes > 0)
+                c->home_mine = homes[k % n_homes];
+        }
     int fx = split_word(p.bullet, 0, 0x32);
     if (fx != 0x32)
         add_fx_dir(b, fx, p.x, p.z - ground_at(b, p.x, p.y), p.y, dir);
@@ -1104,10 +1133,17 @@ static void split_shot(Battle *b, Shot *s, const float dir[3])
  * along. */
 static bool split_due(Battle *b, const Shot *s, float dir[3])
 {
-    if (s->bullet < 0 || !(s->split_at < NO_FLOAT) || !(split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT) ||
-        s->age <= 1.0f / 6.0f)
+    if (s->bullet < 0 || !(s->split_at < NO_FLOAT))
         return false;
     float reach = split_float(s->bullet, 4, NO_FLOAT);
+    if (!(reach < NO_FLOAT)) { /* no reach: only the time (bVar1 = +0x198 < age) */
+        float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
+        for (int k = 0; k < 3; k++)
+            dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
+        return s->age > s->split_at;
+    }
+    if (s->age <= 1.0f / 6.0f)
+        return false;
     float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
     if (l < 1e-6f)
         return s->age > s->split_at;
@@ -1149,9 +1185,20 @@ static bool split_due(Battle *b, const Shot *s, float dir[3])
  * along its flight up to its top speed. */
 static bool option_running(const Oke *o, int type);
 
+/* A bullet 0x43 / 0x44's mine, if it is still out (FUN_08815ec0 by its number). */
+static const Shot *home_mine_of(const Battle *b, const Shot *s)
+{
+    if (!s->home_mine)
+        return NULL;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        if (b->shots[i].live && b->shots[i].mine >= 0 && b->shots[i].serial == s->home_mine)
+            return &b->shots[i];
+    return NULL;
+}
+
 /* FUN_088125e0's aim point for a turning bullet (bullet table +0x20 > 0):
  * - bullet 0x30 (the Flying Decoy) aims 1 over itself: it climbs;
- * - bullets 0x43 / 0x44 home on a mine (+0x1c0): not ported (no aim);
+ * - bullets 0x43 / 0x44 home on their mine (+0x1c0, FUN_08815ec0), while it is there;
  * - the rest aim at their target's bone 0 (FUN_0881efcc). When the target runs
  *   Interference (option 1: the OKE manager's flag +0x20 + index x 4, set from
  *   FUN_0883dfec each frame), the bullet only aims every 0.2 s (+0x1ac), at the
@@ -1167,8 +1214,15 @@ static bool shot_aim(Battle *b, Shot *s, const float dir[3], float dt, float tp[
         tp[2] = s->y;
         return true;
     }
-    if (s->bullet == 0x43 || s->bullet == 0x44)
-        return false;
+    if (s->bullet == 0x43 || s->bullet == 0x44) {
+        const Shot *m = home_mine_of(b, s);
+        if (!m)
+            return false;
+        tp[0] = m->x;
+        tp[1] = m->z;
+        tp[2] = m->y;
+        return true;
+    }
     if (s->target < 0 || s->target >= b->count)
         return false;
     bool aim;
@@ -1717,7 +1771,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u};
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -4437,8 +4491,52 @@ static void wreck_frame(Battle *b, Oke *o)
         part_burst(b, o);
 }
 
+/* Collision (FUN_08865a2c), first, when the map has a barricade: the walls stand
+ * map size / 2 either side of the middle (FUN_0885fca4). An OKE whose box (its
+ * middle +- 0.8 x its half width, FUN_0883f618) reaches past one is put back
+ * against it (FUN_0883f660), plays the wall's effect (0x2e, or 0x2f on a damaging
+ * barricade) on the wall at the OKE, facing in, and on a damaging barricade loses
+ * 50 HP (FUN_0883e2a4). Guesses: the box's half width is the port's OKE_RADIUS
+ * and the push puts the box's edge on the wall (FUN_0883f688's push isn't read). */
+static void wall_frame(Battle *b)
+{
+    if (b->barricade <= 0)
+        return;
+    float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+    float c = FIELD * 0.5f, r = OKE_RADIUS * 0.8f;
+    int effect = b->barricade == 2 ? 0x2f : 0x2e;
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        if (o->hp <= 0)
+            continue;
+        bool hit = false;
+        float h = o->motion.h;
+        if (o->x + r > c + half) {
+            o->x = c + half - r;
+            add_fx_dir(b, effect, c + half, h, o->y, (const float[3]){-1.0f, 0.0f, 0.0f});
+            hit = true;
+        } else if (o->x - r < c - half) {
+            o->x = c - half + r;
+            add_fx_dir(b, effect, c - half, h, o->y, (const float[3]){1.0f, 0.0f, 0.0f});
+            hit = true;
+        }
+        if (o->y + r > c + half) {
+            o->y = c + half - r;
+            add_fx_dir(b, effect, o->x, h, c + half, (const float[3]){0.0f, 0.0f, -1.0f});
+            hit = true;
+        } else if (o->y - r < c - half) {
+            o->y = c - half + r;
+            add_fx_dir(b, effect, o->x, h, c - half, (const float[3]){0.0f, 0.0f, 1.0f});
+            hit = true;
+        }
+        if (hit && b->barricade == 2)
+            lose_hp(o, 50);
+    }
+}
+
 static void collision_frame(Battle *b)
 {
+    wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
     contact_frame(b);
@@ -4644,6 +4742,19 @@ void battle_sim_step(Battle *b, float dt)
             if (split_due(b, s, dir)) {
                 split_shot(b, s, dir);
                 continue;
+            }
+            /* bullet 0x44 within 30 of its mine splits there (FUN_088125e0 ->
+             * FUN_08811580) */
+            const Shot *hm = s->bullet == 0x44 ? home_mine_of(b, s) : NULL;
+            if (hm) {
+                float d[3] = {s->x - hm->x, s->z - hm->z, s->y - hm->y}, v[3] = {s->vx, s->vz, s->vy};
+                float l = vlen3(v);
+                if (vlen3(d) < 30.0f) {
+                    for (int k = 0; k < 3; k++)
+                        dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
+                    split_shot(b, s, dir);
+                    continue;
+                }
             }
             if (s->turn > 0.0f && s->fuse > 0.0f && s->age > s->fuse) {
                 if (s->bullet > 0x30) {

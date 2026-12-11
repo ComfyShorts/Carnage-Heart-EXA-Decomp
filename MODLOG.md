@@ -2,6 +2,46 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: Earthquake and Polar Bear shells split and hunt mines
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Earthquake and Polar Bear shells now split after half a second into 8 children,
+    as the game does. Before, they never split in the port (their split row has no
+    reach, and the port only split rows with a reach).
+  - The children fly at mines (either side) within 100 of the split, one mine each in
+    turn, and blow them up. Polar Bear children split again near their mine.
+- **Why:** batch audit gaps (owner asked to start them).
+- **Real or guess or not tested:** real (`FUN_08811940`, `FUN_08815ec0`, `FUN_08816218`,
+  `FUN_08816354`, `FUN_088125e0`). Unsure: rows with no child (Sonic Blaster wave,
+  Jamming Fog) would also end at their split time by the code; left as they were because
+  PPSSPP shows the fog lasting longer. ctest battle_mine_homing. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fit Earthquake or
+  Polar Bear, start a battle against an OKE with mines and fire near them: the shell
+  breaks into 8 and the pieces dive onto the mines.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: barricade walls at the map edge
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Maps with a barricade now have walls at the map size's edge (for example 180 m from
+    the middle on a 360 m map). Before, OKEs could walk to the edge of the whole terrain.
+  - An OKE that walks into a wall is stopped, and the wall's effect plays where it touches.
+  - On a damaging barricade it plays the other wall effect, and the OKE loses 50 HP each
+    frame it touches the wall.
+- **Why:** batch audit gaps (owner asked to start them).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0885ecd4`: CBattleParam `+0x10`,
+  `FUN_0883e2a4`). Guesses: the OKE's box half width (the port's `OKE_RADIUS`) and how far
+  it is pushed back. ctest battle_walls. Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a Test Program
+  battle with a small map (180 m) and a barricade, and drive into the edge: the OKE stops
+  and the wall lights up. With the damaging barricade, its HP drops while it touches.
+- **Docs updated:** `docs/battle-coverage.md`.
+
 ## 2026-12-11: Jamming Fog fix: no fog on effects, radar range follows visibility
 
 - **Date:** 2026-12-11

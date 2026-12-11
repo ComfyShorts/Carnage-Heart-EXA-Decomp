@@ -2620,6 +2620,119 @@ static int jamming_fog_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* The barricade (Collision FUN_08865a2c): an OKE pushed past the map's wall (map
+ * size / 2 from the middle) is put back, plays ef_wal00 (0x2e) on the wall; on a
+ * damaging barricade it plays ef_wal01 (0x2f) and loses 50 HP a frame. */
+static int walls_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int kind = 1; kind <= 2; kind++) {
+        sw_setup(&b, 0, 1, 1, 10);
+        b.barricade = kind;
+        b.map_size = 360.0f;
+        Oke *o = &b.oke[0];
+        float wall = FIELD * 0.5f + 180.0f;
+        o->x = wall + 20.0f;
+        int hp = o->hp, rings = 0;
+        for (int f = 0; f < 3; f++)
+            battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_FX; i++)
+            if (b.fx[i].live && b.fx[i].effect == (kind == 2 ? 0x2f : 0x2e) && fabsf(b.fx[i].x - wall) < 0.01f &&
+                b.fx[i].dir[0] < -0.5f)
+                rings++;
+        if (o->x > wall) {
+            printf("FAIL walls: barricade %d left the OKE at x %.1f, past the wall at %.1f\n", kind, o->x, wall);
+            fails++;
+        }
+        if (rings < 1) {
+            printf("FAIL walls: barricade %d played no wall effect\n", kind);
+            fails++;
+        }
+        int lost = hp - o->hp;
+        if (kind == 1 ? lost != 0 : lost < 50) {
+            printf("FAIL walls: barricade %d took %d HP\n", kind, lost);
+            fails++;
+        }
+        if (verbose)
+            printf("walls: barricade %d: OKE at %.1f (wall %.1f), %d wall effects, %d HP lost\n", kind, o->x, wall, rings,
+                   lost);
+    }
+    return fails ? -1 : 1;
+}
+
+/* Earthquake (weapon 47) and Polar Bear (48): their children (bullets 0x43 / 0x44)
+ * home on the ground mines (dispenser +0x18 = 13) / aerial mines (14) within 100 of
+ * where they split (FUN_08816218 / FUN_08816354, +0x1c0). A mine of each kind is
+ * put out ahead; the children must take it as their mine and the mine must end. */
+static void mh_end(void *user, const Shot *s, int why)
+{
+    (void)why;
+    if (s->mine >= 0 && s->serial == 70000u)
+        *(int *)user = 1;
+}
+
+static int mine_homing_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int w = 47; w <= 48; w++) {
+        g_sw_enemy_body = 25; /* a flyer: the shell climbs instead of meeting the ground first */
+        sw_setup(&b, 0, 1, w, 10);
+        g_sw_enemy_body = -1;
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        int gone = 0, homed = 0;
+        b.shot_end = mh_end;
+        b.shot_end_user = &gone;
+        /* the mine: an enemy one between the two, Caracalla (0, ground) or Avalanche (5, aerial) */
+        Shot *m = &b.shots[MAX_SHOTS - 1];
+        memset(m, 0, sizeof *m);
+        m->live = true;
+        m->owner = 0; /* its own side's: it leaves its shooter alone */
+        m->from = 0;
+        m->bullet = -1;
+        m->mine = w == 47 ? 0 : 5;
+        m->hover = w == 48;
+        m->rounds = 1;
+        m->cool = 100.0f;
+        m->target = -1;
+        m->split_at = m->falloff_after = m->fuse = 3.4e38f;
+        m->serial = 70000u;
+        m->x = (o->x + e->x) * 0.5f;
+        m->y = (o->y + e->y) * 0.5f;
+        m->z = w == 48 ? 25.0f : 0.5f;
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 1);
+        if (ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0) != 0) {
+            printf("FAIL mine homing: weapon %d refused\n", w);
+            fails++;
+            continue;
+        }
+        bool moved = false;
+        for (int f = 0; f < 300 && !gone; f++) {
+            battle_sim_step(&b, SW_DT);
+            for (int i = 0; i < MAX_SHOTS && !moved; i++)
+                if (b.shots[i].live && b.shots[i].bullet == w - 1) {
+                    /* the enemy steps back 250 so the shell splits on its time */
+                    float dx = e->x - o->x, dy = e->y - o->y, l = hypotf(dx, dy);
+                    e->x += dx / l * 250.0f;
+                    e->y += dy / l * 250.0f;
+                    moved = true;
+                }
+            for (int i = 0; i < MAX_SHOTS; i++)
+                if (b.shots[i].live && b.shots[i].home_mine == 70000u)
+                    homed++;
+        }
+        b.shot_end = NULL;
+        if (!homed || !gone) {
+            printf("FAIL mine homing: weapon %d: %d child-frames homed, mine %s\n", w, homed, gone ? "ended" : "still out");
+            fails++;
+        } else if (verbose)
+            printf("mine homing: weapon %d: children homed on the mine (%d child-frames), the mine ended\n", w, homed);
+    }
+    return fails ? -1 : 1;
+}
+
 /* The ground mines (weapons 49-53, dispensers 0-4, FUN_088167a8 +0x18 = 13) thrown
  * at an enemy 20 ahead, a walker (the lesson record's body) and a flyer (body 25):
  * they land; the pop-up (+0x20 = 1) jumps and fires; the roller (0) jumps at the
@@ -3368,6 +3481,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--missiles")) all = 35;
         else if (!strcmp(argv[i], "--options")) all = 36;
         else if (!strcmp(argv[i], "--jamming-fog")) all = 37;
+        else if (!strcmp(argv[i], "--walls")) all = 38;
+        else if (!strcmp(argv[i], "--mine-homing")) all = 39;
         else if (!strcmp(argv[i], "--weapon-list")) all = 32;
         else if (!strcmp(argv[i], "--body") && i + 1 < argc) sweep_body = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--weapon") && i + 1 < argc) sweep_weapon = atoi(argv[++i]);
@@ -3442,6 +3557,8 @@ int main(int argc, char **argv)
                 : all == 35 ? missiles_test(verbose)
                 : all == 36 ? options_test(verbose)
                 : all == 37 ? jamming_fog_test(verbose)
+                : all == 38 ? walls_test(verbose)
+                : all == 39 ? mine_homing_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
