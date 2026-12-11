@@ -18,9 +18,10 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   `FUN_088f0e00`, `FUN_088ef670`, `FUN_088f0764`). Seen working in a cloud desert battle
   with a test hack (not committed). ctest battle_scenery_block. Not tested on Windows or
   against PPSSPP. Not ported: fragments hitting OKEs.
-- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy an OKE
-  right next to a rock: some of its flying pieces stop on the rock with a spark, and the
-  rock can break from them.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy 3 or 4
+  enemies next to the same rock: pieces that touch the rock vanish (with a small hit
+  spark, often hidden in the explosion) instead of flying through it, the rock loses HP
+  (30-60 per piece) and a small desert rock breaks.
 - **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
 
 ## 2026-12-11: Battle: OKEs bump into scenery, melee breaks it
