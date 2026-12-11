@@ -26,8 +26,8 @@ CarnageHeartEXA\           (the release folder; tools/deploy_windows.sh fills C:
   **`disc`** next to `CarnageHeartEXA-PC.exe` to travel with the port. The port looks for them in
   this order: the folder set in the settings menu (F1 > Settings > Folders > Game
   files), then `disc\` next to the exe if it holds `PSP_GAME`, then `data\game\` (made
-  by the first-start setup from your ISO, [rom-setup.md](rom-setup.md)), then
-  `C:\psp\chexa` (from `run.bat`).
+  by the first-start setup from your ISO, [rom-setup.md](rom-setup.md)). To use an
+  extracted folder such as `C:\psp\chexa`, pick it in F1 > Settings > Folders > Game files.
 
 ## How to use it
 

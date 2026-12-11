@@ -101,7 +101,7 @@ data\
 2. F1 > Settings > Folders > Game files (`settings.ini`);
 3. a `disc\` folder next to `CarnageHeartEXA-PC.exe`;
 4. **`data\game\` from this setup**;
-5. `C:\psp\chexa` (`run.bat`'s `--default-disc`).
+5. `--default-disc DIR`, if given on the command line.
 
 When the setup finishes it clears the F1 menu's Game files and EBOOT folders (if you
 had set them), so the new copy is the one used.

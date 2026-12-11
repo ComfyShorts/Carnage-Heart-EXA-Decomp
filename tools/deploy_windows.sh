@@ -92,4 +92,4 @@ fi
 echo
 echo "Deployed to $(win_path "$DEST")"
 echo "On Windows, double-click run.bat there. Saves and settings are in its data folder (portable)."
-echo "Game files: the settings menu's folder, else a disc folder beside CarnageHeartEXA-PC.exe, else C:\\psp\\chexa."
+echo "Game files: the settings menu's folder, else a disc folder beside CarnageHeartEXA-PC.exe, else data\\game (the ISO setup)."

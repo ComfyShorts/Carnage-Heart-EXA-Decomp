@@ -175,7 +175,7 @@ Below the table are the port's own keys (F1, F11, Escape). You can still edit
 
 | Setting | What it is | Default |
 |---|---|---|
-| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `CarnageHeartEXA-PC.exe` if it holds `PSP_GAME`, else `data\game` (the ISO setup's, [rom-setup.md](rom-setup.md)), else `C:\psp\chexa` (from `run.bat`) |
+| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `CarnageHeartEXA-PC.exe` if it holds `PSP_GAME`, else `data\game` (the ISO setup's, [rom-setup.md](rom-setup.md)); none, then the setup window opens |
 | Saves | Where the game's saves go | `data\saves` next to `CarnageHeartEXA-PC.exe` |
 | Decrypted EBOOT.elf | The file the menus' text is read from | `EBOOT.elf` beside `CarnageHeartEXA-PC.exe`, else in the game files folder, else `data\game\EBOOT.elf` |
 
@@ -190,8 +190,8 @@ drive gets another letter. Relative paths are read from `CarnageHeartEXA-PC.exe`
 
 Which wins, from strongest to weakest: a command-line option (`--disc`, `--saves`,
 `--elf`, or the `CHEXA_DISC` environment variable for the disc), then this page,
-then `disc\` next to the exe, then the default. `run.bat` passes
-`--default-disc C:\psp\chexa`, which is only used when neither of those is there.
+then `disc\` next to the exe, then `data\game` (the ISO setup's), then `--default-disc DIR`
+if one was given.
 
 ### Port features > Features
 
