@@ -41,9 +41,13 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   height, `FUN_08862ce4` highest point `+0xd4b84`). The land region scanned is the port's
   drawn land (the game scans its land grid's cells): close, not checked. All battle ctests
   pass in the cloud; not tested on Windows.
+  The battle camera now follows the OKE's height off the ground (a flyer's height or a
+  leap): it stayed at ground level, so a driven flyer was out of view above it.
+  The status window now shows a flying body's height, "H:%dM" (`FUN_0890073c`), as the
+  game does.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
-  Program battle with a flying body on a flat map: the status window shows H:30M as in
-  PPSSPP.
+  Program battle with a flying body on a flat map: the status window shows H:30M at its
+  left, as in PPSSPP.
 - **Docs updated:** `docs/battle-coverage.md`.
 
 ## 2026-12-11: Battle audit family 10: option parts, heat damage and the wreck blast

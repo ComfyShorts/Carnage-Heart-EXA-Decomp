@@ -841,6 +841,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
         c->lock = o->locked && o->target >= 0 && o->target < BCAM_OKES ? o->target : -1;
         world_pos(o->x, o->y, c->pos);
+        c->pos[1] += o->motion.h; /* a leap or a flying body's height, as the model is drawn */
         float b0[3];
         if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
             c->pos[1] += b0[1];
@@ -2471,13 +2472,15 @@ static void draw_status(const Oke *me)
  *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
  *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
  *     style 1, right-aligned at (+0x125, +0x14), colour 5.
+ *   - for a flying body (move type 4), its height "H:%dM" (FUN_0890073c) at
+ *     (+10, +0x14), the same style.
  * Not ported: the two bs_trnbrk marks (state +0xb6a0 at (+0xED, +0x10), +0xb118 at
- * (+0x11A, +1)) and the "H:%dM" height of flying OKEs (state 4), which the port's
- * simulation doesn't have. */
+ * (+0x11A, +1)). */
 #define ACTION_NAMES 0x0047B248u   /* 0x08c7f248 */
 #define ACTION_DEFEATED 0x0047B3CCu /* 0x08c7f3cc */
 #define ACTION_JOIN 0x003ED508u    /* 0x08bf1508 */
 #define ACTION_KMH 0x003ED514u     /* 0x08bf1514 */
+#define ACTION_HEIGHT 0x003ED50Cu  /* 0x08bf150c */
 
 static void draw_action(const Oke *me)
 {
@@ -2507,6 +2510,16 @@ static void draw_action(const Oke *me)
         int tw = 0, th = 0;
         text_measure(text, &st, &tw, &th);
         text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
+    }
+    if (me->hp > 0 && me->motion.move_type == 4) {
+        /* FUN_0890073c: a flying body's height (+0xb68c, the height it holds),
+         * "H:%dM" (0x08bf150c), rounded, at (+10, +0x14), left-aligned */
+        char fmt[16], s[16];
+        ed_string(ACTION_HEIGHT, fmt, sizeof fmt);
+        if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
+            snprintf(fmt, sizeof fmt, "H:%%dM");
+        snprintf(s, sizeof s, fmt, (int)(me->motion.altitude + 0.5f) % 1000);
+        hud_text_queue(s, w.x + 10, w.y + 0x14, 1, 0, 5);
     }
     if (me->hp > 0) {
         char fmt[16], s[16];
