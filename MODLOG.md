@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Launcher shells and grenades fall under gravity
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-lkaodg`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-lkaodg`, `cc2e338` (not merged)
 - **What changed:**
   - Ballistic bullets now fall: each step their vertical speed loses the bullet row's
     `+0x30` x the stage's bullet gravity scale (`Shot.fall`, `battle_sim_step`).
