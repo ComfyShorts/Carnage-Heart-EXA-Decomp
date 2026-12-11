@@ -748,7 +748,7 @@ static void fire_child(Battle *b, int from, float x, float y, float z, float tx,
             b->shots[i] = (Shot){true, b->oke[from].side, x, y, (tx - x) / d * speed, (ty - y) / d * speed,
                                  0.0f, 0.0f, 0.0f, float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f),
                                  bullet_stat(bullet, 0), bullet_stat(bullet, 1), bullet_stat(bullet, 2),
-                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false, z, (tz - z) / (d / speed)};
+                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false, z, (tz - z) / (d / speed), 0.0f};
             return;
         }
 }
@@ -827,6 +827,31 @@ static void muzzle_point(const Oke *o, int slot, float out[3])
     out[2] = o->y;
 }
 
+/* FUN_08810edc's turn: unit vector `dir` (x, height, y) turns towards `to` by the
+ * angle between them, but at most `max` radians. */
+static void turn_towards_dir(float dir[3], const float to[3], float max)
+{
+    float n = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    if (n < 0.001f)
+        return;
+    float t[3] = {to[0] / n, to[1] / n, to[2] / n};
+    float c = SDL_clamp(dir[0] * t[0] + dir[1] * t[1] + dir[2] * t[2], -1.0f, 1.0f);
+    float a = acosf(c);
+    if (a < 0.001f)
+        return;
+    if (a <= max) {
+        memcpy(dir, t, sizeof t);
+        return;
+    }
+    /* rotate dir by `max` in the plane of dir and t */
+    float p[3] = {t[0] - c * dir[0], t[1] - c * dir[1], t[2] - c * dir[2]};
+    float pn = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    if (pn < 0.0001f)
+        return;
+    for (int k = 0; k < 3; k++)
+        dir[k] = dir[k] * cosf(max) + p[k] / pn * sinf(max);
+}
+
 /* `tz`: the aim point's height over the ground there, or a negative value to fly
  * level (along the muzzle's height in the world, so rising ground can stop it). */
 static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed, int weapon, float spread_max,
@@ -855,13 +880,18 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             float falloff = bullet >= 0 && bullet < NO_BULLET
                                 ? float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f) /* +0x2c */
                                 : 3.4e38f;
-            /* +0x28 finite: a ballistic bullet (the bullet update, FUN_08812xxx,
-             * sets its flag from that alone). It slows by +0x18 a second down to
-             * half its base speed (+0xc) and falls by +0x30 x gravity (no height
-             * here), and homes by +0x24 (0 for every bullet). */
-            float drag = 0.0f, min_speed = 0.0f;
+            /* +0x28 finite: a ballistic bullet (the bullet update, FUN_088125e0,
+             * sets its flag from that alone; with the bullet gravity scale above 1
+             * FUN_08811940 makes every bullet ballistic at once). It slows by +0x18
+             * a second down to half its base speed (+0xc), falls by +0x30 x the
+             * scale a second (Shot.fall), and homes by +0x24 (0 for every bullet). */
+            float drag = 0.0f, min_speed = 0.0f, fall = 0.0f;
+            float gscale = b->bullet_gravity > 0.0f ? b->bullet_gravity : 1.0f;
             if (bullet >= 0 && bullet < NO_BULLET &&
-                float_at(0x00465C9Cu + (uint32_t)bullet * 0x34, 3.4e38f) < 3.4e38f) {
+                (float_at(0x00465C9Cu + (uint32_t)bullet * 0x34, 3.4e38f) < 3.4e38f || gscale > 1.0f)) {
+                fall = float_at(0x00465CA4u + (uint32_t)bullet * 0x34, 0.0f) * gscale; /* +0x30 */
+                if (!(fall > 0.0f && fall < 100000.0f))
+                    fall = 0.0f;
                 drag = float_at(0x00465C8Cu + (uint32_t)bullet * 0x34, 0.0f);
                 min_speed = float_at(0x00465C80u + (uint32_t)bullet * 0x34, 0.0f) * 0.5f;
                 if (!(drag > 0.0f && drag < 1000.0f))
@@ -871,9 +901,42 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  (ux * s + uy * c) * speed, drag, min_speed, 0.0f, falloff,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
-                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f};
+                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall};
+            if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
+                /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
+                 * leaves the muzzle at rest and drops */
+                b->shots[i].vx = b->shots[i].vy = 0.0f;
+                speed = 0.0f;
+            }
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
+            if (bullet >= 0x14 && bullet <= 0x16) {
+                /* The launcher shells' lob (FUN_08811940, bullets 0x14-0x16): the
+                 * shell leaves at its base speed (+0xc, no jitter) along the muzzle
+                 * turned at most 30 degrees towards the target (FUN_08810edc), plus
+                 * 0.5 x +0x30 x the flight time (distance / speed) upwards, so the
+                 * fall (+0x30, unscaled here) brings it down on the target. With no
+                 * target the lift is half the speed. */
+                float v = float_at(0x00465C80u + (uint32_t)bullet * 0x34, speed);
+                float g = float_at(0x00465CA4u + (uint32_t)bullet * 0x34, 0.0f);
+                Shot *sh = &b->shots[i];
+                if (v > 0.0f && v < 10000.0f) {
+                    float lift = v * 0.5f;
+                    float hz = hypotf(sh->vx, sh->vy);
+                    float dir[3] = {hz > 0.0f ? sh->vx / hz : ux, 0.0f, hz > 0.0f ? sh->vy / hz : uy};
+                    if (tz >= 0.0f) {
+                        float t[3] = {tx - mz[0], tz + ground_at(b, tx, ty) - mz[1], ty - mz[2]};
+                        float dist = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+                        if (dist > 0.001f) {
+                            turn_towards_dir(dir, t, 30.0f * DEG);
+                            lift = 0.5f * g * (dist / v);
+                        }
+                    }
+                    sh->vx = dir[0] * v;
+                    sh->vz = dir[1] * v + lift;
+                    sh->vy = dir[2] * v;
+                }
+            }
             int disp = word_at(0x003D1580u + (uint32_t)weapon * 20, NO_DISPENSER);
             if (disp != NO_DISPENSER && disp >= 0 && disp < 32) {
                 /* CBattleDispenser's launch (FUN_08815948): a velocity of +0x2c x
@@ -884,7 +947,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 Shot *m = &b->shots[i];
                 m->vx = ux * v;
                 m->vy = uy * v;
-                m->drag = m->min_speed = 0.0f;
+                m->drag = m->min_speed = m->fall = 0.0f;
                 m->mine = disp;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
@@ -3362,6 +3425,10 @@ void battle_sim_step(Battle *b, float dt)
          * bullet (not a mine) that goes below the ground there has hit the ground:
          * the game's collision tests its step against the map's triangles
          * (FUN_08813fa4 hit kind 3) and the nearest hit wins. */
+        /* A ballistic bullet's velocity takes its fall before it moves
+         * (FUN_088125e0: +0x30 x the scale x the step, down, then the move). */
+        if (s->fall > 0.0f)
+            s->vz -= s->fall * dt;
         float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
         float hx = s->x, hy = s->y, hz = s->z;

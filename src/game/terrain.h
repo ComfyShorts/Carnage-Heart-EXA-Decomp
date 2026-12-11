@@ -28,6 +28,8 @@ int terrain_files_map(int map);
 void terrain_free(Terrain *t);
 /* The stage's gravity for map `map` (117.6, 19.6 or 294), or `fallback`. */
 float terrain_gravity(int map, float fallback);
+/* The stage's gravity kind (0-2, CStageSetup row word 0, FUN_08ab146c), or -1. */
+int terrain_gravity_kind(int map);
 
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);
