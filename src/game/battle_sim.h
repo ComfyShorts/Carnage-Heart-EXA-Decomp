@@ -177,6 +177,9 @@ typedef struct Shot {
      * starts at the muzzle (FUN_08851d30) and heads for the aim point's height. Hits
      * on OKEs are still found in the field plane. */
     float z, vz;
+    /* A ballistic bullet's fall (units/s^2): its +0x30 x the bullet gravity scale,
+     * taken off vz each step (FUN_088125e0). 0 for most bullets. */
+    float fall;
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -205,6 +208,10 @@ typedef struct Battle {
     float time_limit; /* seconds; 0 means TIME_LIMIT */
     float map_size;   /* metres, 180-540 (CBattleParam +4); 0 means 540 */
     float gravity;    /* the stage's (terrain_gravity); 0 means 117.6 */
+    /* CBattleBulletManager +0x91234: the scale of the bullets' gravity (+0x30); 1,
+     * or 0x08bca57c's value (15) on a stage of gravity kind 2; 0 means 1. Above 1 every
+     * bullet is ballistic from the start (FUN_08811940). */
+    float bullet_gravity;
     int tick;
     uint32_t rng;
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */

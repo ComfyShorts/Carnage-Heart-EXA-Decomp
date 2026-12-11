@@ -350,7 +350,18 @@ static bool start_battle(void)
     for (int d = 0; d < 4; d++)
         g_b.damage_off[d] = set->damage_off[d];
     g_b.gravity = terrain_gravity(set->map, 0.0f);
-    SDL_Log("[battle] map %02d gravity %.1f (CStageSetup)", set->map, g_b.gravity > 0.0f ? g_b.gravity : 117.6f);
+    /* CBattleScene's setup (FUN_0885f580): on a stage of gravity kind 2 the bullet
+     * manager's gravity scale (+0x91234, 1 from its constructor) becomes 15
+     * (0x08bca57c, FUN_088104d0). */
+    g_b.bullet_gravity = 1.0f;
+    if (terrain_gravity_kind(set->map) == 2) {
+        uint32_t w = gamedata_word(0x003C657Cu, 0x41700000u); /* 0x08bca57c */
+        memcpy(&g_b.bullet_gravity, &w, sizeof w);
+        if (!(g_b.bullet_gravity > 0.0f && g_b.bullet_gravity < 1000.0f))
+            g_b.bullet_gravity = 1.0f;
+    }
+    SDL_Log("[battle] map %02d gravity %.1f (CStageSetup), bullet gravity x%.0f", set->map,
+            g_b.gravity > 0.0f ? g_b.gravity : 117.6f, g_b.bullet_gravity);
     const BattleOke *lead = &set->oke[1][0];
     uint32_t seed = 0x12345678u;
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
