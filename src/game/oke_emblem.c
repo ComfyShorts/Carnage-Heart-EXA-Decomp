@@ -152,6 +152,8 @@ static struct {
     /* the port's Emblem Library */
     int save_btn;             /* the mouse target of the "Save Emblem" guide */
     int custom_btn;           /* the mouse target of the "Custom" button */
+    int import_btn;           /* the mouse target of the "Import" button */
+    bool import_waiting;      /* the PC's file picker is open */
     char saved_msg[160];
 } g;
 
@@ -772,13 +774,13 @@ static void mouse_strip(Strip *st, int n)
 
 /* The port's Save Emblem (not in the game): the picture as it is now goes into the
  * folder as emblem-NNNN.bmp; the folder is read again and the user's strip opens on it. */
-static void save_to_library(void)
+static void save_to_library(bool imported)
 {
     char name[64];
     g.message = g.saved_msg;
     if (emblemlib_list(g_names, USER_MAX) >= USER_MAX) {
-        snprintf(g.saved_msg, sizeof g.saved_msg, "The Emblem Library is full (%d pictures).\nMove some out of its folder first.",
-                 USER_MAX);
+        snprintf(g.saved_msg, sizeof g.saved_msg, "%sThe Emblem Library is full (%d pictures).\nMove some out of its folder first.",
+                 imported ? "Imported. " : "", USER_MAX);
         sound_se(SE_CANCEL, 1.0f);
         return;
     }
@@ -802,7 +804,8 @@ static void save_to_library(void)
         g.ustrip.scroll = g.ustrip.row - at;
     }
     g.mode = E_USER;
-    snprintf(g.saved_msg, sizeof g.saved_msg, "Saved to the Emblem Library as\n%s.", name);
+    snprintf(g.saved_msg, sizeof g.saved_msg, "%s to the Emblem Library as\n%s.", imported ? "Imported and saved" : "Saved",
+             name);
     sound_se(SE_DECIDE, 1.0f);
 }
 
@@ -818,6 +821,81 @@ static void open_custom(void)
         snprintf(g.saved_msg, sizeof g.saved_msg, "No saved emblems yet.\nSave the one you are drawing here.");
         g.message = g.saved_msg;
     }
+}
+
+/* The port's Import button (not in the game): the PC's file picker (SDL's, which can
+ * answer on another thread: the path is handed over under a lock and taken in
+ * emblem_update), then the picture fitted to 32 x 32 and 16 colours (emblemlib_import),
+ * put on the canvas (one Undo step) and saved to the library like Save Emblem.
+ * CHEXA_EMBLEM_PICK=FILE skips the picker (for runs without a desktop). */
+static SDL_Mutex *g_pick_lock;
+static char g_pick_path[1100];
+static int g_pick_state; /* 0 nothing, 1 a path, 2 cancelled or failed */
+
+static void SDLCALL picked(void *ctx, const char *const *files, int filter)
+{
+    (void)ctx;
+    (void)filter;
+    SDL_LockMutex(g_pick_lock);
+    if (files && files[0]) {
+        snprintf(g_pick_path, sizeof g_pick_path, "%s", files[0]);
+        g_pick_state = 1;
+    } else {
+        if (!files)
+            SDL_Log("[emblem] file picker: %s", SDL_GetError());
+        g_pick_state = 2;
+    }
+    SDL_UnlockMutex(g_pick_lock);
+}
+
+static void open_import(void)
+{
+    static const SDL_DialogFileFilter filters[] = {{"Pictures (PNG, BMP)", "png;bmp"}, {"All files", "*"}};
+    if (g.import_waiting)
+        return;
+    if (!g_pick_lock)
+        g_pick_lock = SDL_CreateMutex();
+    sound_se(SE_DECIDE, 1.0f);
+    g.import_waiting = true;
+    g_pick_state = 0;
+    snprintf(g.saved_msg, sizeof g.saved_msg, "Choose a PNG or BMP picture in the window\nthat opened (any size: it is fitted to 32 x 32).");
+    g.message = g.saved_msg;
+    const char *test = SDL_getenv("CHEXA_EMBLEM_PICK");
+    if (test && *test) {
+        const char *one[] = {test, NULL};
+        picked(NULL, one, 0);
+        return;
+    }
+    SDL_ShowOpenFileDialog(picked, NULL, SDL_GetKeyboardFocus(), filters, 2, NULL, false);
+}
+
+static void take_import(void)
+{
+    if (!g.import_waiting || !g_pick_lock)
+        return;
+    char path[1100];
+    SDL_LockMutex(g_pick_lock);
+    int st = g_pick_state;
+    snprintf(path, sizeof path, "%s", g_pick_path);
+    g_pick_state = 0;
+    SDL_UnlockMutex(g_pick_lock);
+    if (!st)
+        return;
+    g.import_waiting = false;
+    g.message = NULL;
+    Sample e;
+    if (st != 1)
+        return;
+    if (!emblemlib_import(path, e.pix, e.pal)) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "That picture couldn't be read.\nUse a PNG or BMP file.");
+        g.message = g.saved_msg;
+        sound_se(SE_CANCEL, 1.0f);
+        return;
+    }
+    use_sample(&e);
+    if (g.mode != E_MENU && g.mode != E_USER && g.mode != E_SAMPLES)
+        g.mode = E_MENU;
+    save_to_library(true);
 }
 
 /* Triangle in the tools, or a click on the Custom button. */
@@ -856,7 +934,7 @@ static void update_samples(void)
         g.message = NULL;
         push(E_USER); /* FUN_088c6174 */
     } else if (save_pressed()) {
-        save_to_library();
+        save_to_library(false);
     }
 }
 
@@ -882,7 +960,7 @@ static void update_user(void)
         g.message = NULL;
         g.mode = E_SAMPLES;
     } else if (save_pressed()) {
-        save_to_library();
+        save_to_library(false);
     }
 }
 
@@ -1355,6 +1433,13 @@ int emblem_update(float dt)
         else
             oke_view_input();
     }
+    take_import(); /* the port's Import button: the picker's answer */
+    int hit;
+    if (g.mode <= E_PAINT && (mouse_take(&g.import_btn, &hit) || (g.mode == E_MENU && pad_pressed(PSP_CTRL_SQUARE)))) {
+        g.stage = 0;
+        open_import();
+        return 1;
+    }
     if (g.mode <= E_PAINT && custom_pressed()) { /* the port's Custom button */
         g.stage = 0;
         open_custom();
@@ -1443,6 +1528,7 @@ static void draw_tools(void)
  * button picture with "Custom" on it, framed while the saved emblems are open. */
 #define CUSTOM_X 0xDA
 #define CUSTOM_Y 0x1E
+#define IMPORT_Y (CUSTOM_Y + 0x13)
 #define PREVIEW_SHIFT 6 /* the picture at its size moved right, clear of the button */
 static void draw_custom_button(void)
 {
@@ -1459,6 +1545,18 @@ static void draw_custom_button(void)
         ui_frame(ui_part(PART_BF_CUR0), CUSTOM_X - 2, CUSTOM_Y - 2, 36, 20, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
     if (g.mode <= E_PAINT)
         mouse_target(&g.custom_btn, 0, CUSTOM_X, CUSTOM_Y, 32, 16);
+    /* the Import button under it: Pencil's (blue) button picture with "Import" */
+    Picture *bi = hard_part(tool_word(tool_table(), 1, 1));
+    if (icds)
+        picture_draw(icds, CUSTOM_X - 1, IMPORT_Y - 1, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    if (bi)
+        picture_draw(bi, CUSTOM_X, IMPORT_Y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    text_measure("Import", &st, &w, &h);
+    text_draw("Import", &st, CUSTOM_X + (32 - w) / 2, IMPORT_Y + (16 - h) / 2, 0, NULL, NULL);
+    if (g.import_waiting)
+        ui_frame(ui_part(PART_BF_CUR0), CUSTOM_X - 2, IMPORT_Y - 2, 36, 20, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    if (g.mode <= E_PAINT)
+        mouse_target(&g.import_btn, 0, CUSTOM_X, IMPORT_Y, 32, 16);
 }
 
 static void draw_places(void) /* FUN_088cbc54 */
@@ -1551,7 +1649,7 @@ void emblem_draw(void)
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(nz(hard_string(guide)), hard_part(0x68), &st, 0x2C, 0xCE, 1.0f);
         if (g.mode == E_MENU) { /* the port's Custom button's key, after the game's guide */
-            static const char custom[] = "#tCustom Emblems";
+            static const char custom[] = "#tCustom  #sImport";
             int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
             key_guide_draw(custom, hard_part(0x68), &st, x, 0xCE, 1.0f);
         }

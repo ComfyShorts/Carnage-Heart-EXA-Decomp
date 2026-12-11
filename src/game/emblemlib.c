@@ -14,7 +14,7 @@
 #define MARK0 'C' /* the file header's reserved bytes (offset 6): the port's own file */
 #define MARK1 'H'
 
-static char g_dir[1100];
+static char g_dir[1104];
 
 void emblemlib_set_dir(const char *dir)
 {
@@ -32,7 +32,7 @@ const char *emblemlib_dir(void)
     if (g_dir[0])
         return g_dir;
     /* Not kept: a memory stick folder can be mounted after the first call. */
-    static char dir[1100];
+    static char dir[1104];
     char host[1100];
     if (psp_io_host_path("ms0:/PICTURE/CHE", host, sizeof host))
         snprintf(dir, sizeof dir, "%s/", host);
@@ -193,4 +193,180 @@ bool emblemlib_save(const uint8_t *pix, const uint8_t *pal, char *name_out, size
     }
     SDL_Log("[emblem library] %s is full (emblem-9999.bmp exists)", dir);
     return false;
+}
+
+/* ---- importing a picture from the PC (port feature) ---- */
+
+typedef struct {
+    int lo, hi; /* a range of the colour list */
+} Box;
+
+/* The colours' channel with the widest spread in [lo, hi). */
+static int widest(const uint8_t (*c)[3], int lo, int hi, int *spread)
+{
+    int best = 0, bs = -1;
+    for (int k = 0; k < 3; k++) {
+        int mn = 255, mx = 0;
+        for (int i = lo; i < hi; i++) {
+            mn = c[i][k] < mn ? c[i][k] : mn;
+            mx = c[i][k] > mx ? c[i][k] : mx;
+        }
+        if (mx - mn > bs)
+            bs = mx - mn, best = k;
+    }
+    *spread = bs;
+    return best;
+}
+
+static int g_sort_key;
+static int by_channel(const void *a, const void *b)
+{
+    return ((const uint8_t *)a)[g_sort_key] - ((const uint8_t *)b)[g_sort_key];
+}
+
+/* Median cut: up to `want` boxes over the n colours (one per opaque pixel, so a colour
+ * many pixels use weighs more), each box's average a palette colour. */
+static int median_cut(uint8_t (*c)[3], int n, int want, uint8_t (*out)[3])
+{
+    Box boxes[EMBLEMLIB_COLORS];
+    int nb = 1;
+    boxes[0] = (Box){0, n};
+    while (nb < want) {
+        int pick = -1, ps = 0, pk = 0;
+        for (int b = 0; b < nb; b++) {
+            if (boxes[b].hi - boxes[b].lo < 2)
+                continue;
+            int s, k = widest((const uint8_t (*)[3])c, boxes[b].lo, boxes[b].hi, &s);
+            if (s > ps)
+                ps = s, pick = b, pk = k;
+        }
+        if (pick < 0)
+            break;
+        Box *bx = &boxes[pick];
+        g_sort_key = pk;
+        qsort(c + bx->lo, (size_t)(bx->hi - bx->lo), 3, by_channel);
+        int mid = (bx->lo + bx->hi) / 2;
+        boxes[nb++] = (Box){mid, bx->hi};
+        bx->hi = mid;
+    }
+    for (int b = 0; b < nb; b++) {
+        int sum[3] = {0, 0, 0}, cnt = boxes[b].hi - boxes[b].lo;
+        for (int i = boxes[b].lo; i < boxes[b].hi; i++)
+            for (int k = 0; k < 3; k++)
+                sum[k] += c[i][k];
+        for (int k = 0; k < 3; k++)
+            out[b][k] = (uint8_t)((sum[k] + cnt / 2) / (cnt ? cnt : 1));
+    }
+    return nb;
+}
+
+void emblemlib_from_rgba(const uint8_t *rgba, int w, int h, uint8_t *pix, uint8_t *pal)
+{
+    enum { W = EMBLEMLIB_W, N = W * W };
+    static uint8_t px[N][4]; /* the picture fitted to 32 x 32 */
+    memset(px, 0, sizeof px);
+    /* fit: the longer side to 32, the shape kept, centred; each target pixel the
+     * average of the source area it covers (alpha-weighted colour) */
+    int tw = w >= h ? W : (w * W + h / 2) / h, th = h >= w ? W : (h * W + w / 2) / w;
+    tw = tw < 1 ? 1 : tw;
+    th = th < 1 ? 1 : th;
+    int ox = (W - tw) / 2, oy = (W - th) / 2;
+    for (int y = 0; y < th; y++)
+        for (int x = 0; x < tw; x++) {
+            int x0 = x * w / tw, x1 = (x + 1) * w / tw, y0 = y * h / th, y1 = (y + 1) * h / th;
+            x1 = x1 > x0 ? x1 : x0 + 1;
+            y1 = y1 > y0 ? y1 : y0 + 1;
+            double r = 0, g = 0, b = 0, a = 0;
+            int cnt = 0;
+            for (int sy = y0; sy < y1 && sy < h; sy++)
+                for (int sx = x0; sx < x1 && sx < w; sx++) {
+                    const uint8_t *s = rgba + 4 * ((size_t)sy * (size_t)w + (size_t)sx);
+                    r += s[0] * (double)s[3];
+                    g += s[1] * (double)s[3];
+                    b += s[2] * (double)s[3];
+                    a += s[3];
+                    cnt++;
+                }
+            uint8_t *d = px[(oy + y) * W + ox + x];
+            if (a > 0) {
+                d[0] = (uint8_t)(r / a + 0.5);
+                d[1] = (uint8_t)(g / a + 0.5);
+                d[2] = (uint8_t)(b / a + 0.5);
+            }
+            d[3] = (uint8_t)(a / (cnt ? cnt : 1) + 0.5);
+        }
+    /* transparent pixels (alpha under half) share entry 0, clear; the rest get the
+     * other entries (all 16 when nothing is clear) */
+    static uint8_t cols[N][3];
+    int n = 0;
+    bool clear = false;
+    for (int i = 0; i < N; i++) {
+        if (px[i][3] < 0x80)
+            clear = true;
+        else
+            memcpy(cols[n++], px[i], 3);
+    }
+    int first = clear ? 1 : 0, budget = EMBLEMLIB_COLORS - first;
+    uint8_t found[EMBLEMLIB_COLORS][3];
+    int nf = 0;
+    bool exact = true;
+    for (int i = 0; i < n && exact; i++) { /* few enough colours: kept as they are */
+        int j = 0;
+        while (j < nf && memcmp(found[j], cols[i], 3))
+            j++;
+        if (j == nf) {
+            if (nf == budget)
+                exact = false;
+            else
+                memcpy(found[nf++], cols[i], 3);
+        }
+    }
+    if (!exact)
+        nf = median_cut(cols, n, budget, found);
+    memset(pal, 0, EMBLEMLIB_COLORS * 4);
+    for (int j = 0; j < nf; j++) {
+        memcpy(pal + 4 * (first + j), found[j], 3);
+        pal[4 * (first + j) + 3] = 0xFF;
+    }
+    for (int j = first + nf; j < EMBLEMLIB_COLORS; j++) /* unused entries: solid black */
+        pal[4 * j + 3] = 0xFF;
+    memset(pix, 0, EMBLEMLIB_PIXELS);
+    for (int i = 0; i < N; i++) {
+        int best = 0;
+        if (px[i][3] >= 0x80) {
+            long bd = -1;
+            for (int j = 0; j < nf; j++) {
+                long dr = px[i][0] - found[j][0], dg = px[i][1] - found[j][1], db = px[i][2] - found[j][2];
+                long d = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+                if (bd < 0 || d < bd)
+                    bd = d, best = first + j;
+            }
+        }
+        pix[i / 2] |= (uint8_t)(i & 1 ? best << 4 : best);
+    }
+}
+
+bool emblemlib_import(const char *path, uint8_t *pix, uint8_t *pal)
+{
+    SDL_Surface *s = SDL_LoadSurface(path);
+    if (!s) {
+        SDL_Log("[emblem library] can't read %s: %s", path, SDL_GetError());
+        return false;
+    }
+    SDL_Surface *c = SDL_ConvertSurface(s, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(s);
+    if (!c || c->w < 1 || c->h < 1 || c->w > 8192 || c->h > 8192) {
+        SDL_Log("[emblem library] can't use %s", path);
+        SDL_DestroySurface(c);
+        return false;
+    }
+    uint8_t *rgba = SDL_malloc((size_t)c->w * (size_t)c->h * 4);
+    for (int y = 0; y < c->h; y++)
+        memcpy(rgba + (size_t)y * (size_t)c->w * 4, (const uint8_t *)c->pixels + (size_t)y * (size_t)c->pitch,
+               (size_t)c->w * 4);
+    SDL_Log("[emblem library] importing %s (%d x %d)", path, c->w, c->h);
+    emblemlib_from_rgba(rgba, c->w, c->h, pix, pal);
+    SDL_free(rgba);
+    SDL_DestroySurface(c);
+    return true;
 }
