@@ -2,6 +2,22 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Jamming Fog fix: no fog on effects, radar range follows visibility
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Model effects are drawn without the stage's fog, as the game sets them up. Before,
+    the fog puffs showed as large solid blue squares in a Jamming Fog.
+  - The radar's range (the "500M" under it, and which blips it shows) now follows the
+    visibility: it shrinks while a Jamming Fog is out, as in PPSSPP (375M, 162M, 91M).
+- **Why:** owner's Windows test and PPSSPP shots of Jamming Fog.
+- **Real or guess or not tested:** real (`FUN_08b0f91c` -> `FUN_08b09e78(model, 2, 0)`;
+  `FUN_08820a14`). All battle ctests pass. Not tested on Windows yet.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fire a Jamming Fog:
+  soft blue clouds, no squares; the radar's distance drops and recovers.
+- **Docs updated:** `docs/battle.md` (Fog).
+
 ## 2026-12-11: Battle audit: Jamming Fog; families 4, 7, 8 re-read
 
 - **Date:** 2026-12-11

@@ -1518,6 +1518,12 @@ static void draw_fx3d(void)
         sceGuDisable(GU_LIGHT0 + l);
     sceGuAmbient(0xFFFFFFFFu);
     sceGuDisable(GU_CULL_FACE);
+    /* CEffectMgr's set-up (FUN_08b0f91c) turns every effect model's fog off
+     * (FUN_08b09e78 property 2 = 0, as the sky's loader does). Fogged, the black of
+     * an additive effect's square (Jamming Fog's ef_jfg00, blend 0/6/1, all of its
+     * texture opaque) took the fog's colour and showed as a solid square. */
+    int fogged = sceGuGetStatus(GU_FOG);
+    sceGuDisable(GU_FOG);
     for (int i = 0; i < MAX_FX; i++) {
         const BattleFx *fx = &g_b.fx[i];
         if (!fx->live)
@@ -1568,6 +1574,8 @@ static void draw_fx3d(void)
         gmo_draw(g);
     }
     sceGuDisable(GU_LIGHTING);
+    if (fogged) /* the billboards (0x31 on) are a separate list: left as they were */
+        sceGuEnable(GU_FOG);
     draw_billboards3d(cr, cu);
     sceGuDepthMask(0);
     /* Back to the frame's state (render.c): blending on, with the alpha function.
@@ -2864,11 +2872,12 @@ typedef struct HudTexVertex {
     float x, y, z;
 } HudTexVertex;
 
-/* The watched OKE's radar range: CBattleOke +0x9f8c, 500, doubled while an option
- * of type 7 runs (FUN_0883da98). */
+/* The watched OKE's radar range: CBattleOke +0x9f8c, the battle's visibility (500,
+ * down to 50 in a Jamming Fog, FUN_08820a14), doubled while an option of type 7 runs
+ * (FUN_0883da98). */
 static float radar_sensor(const Oke *me)
 {
-    float sensor = 500.0f;
+    float sensor = g_b.visibility > 0.0f ? g_b.visibility : 500.0f; /* a Jamming Fog shrinks it */
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (me->option_id[i] == 7 && me->option_left[i] > 0.0f)
             sensor *= 2.0f;
