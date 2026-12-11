@@ -1486,6 +1486,106 @@ Plan (one PR):
 
 Not done: names for saved emblems, delete inside the game.
 
+## Every OKE wearing every OKE's paint pattern (a port feature, branch `claude/project-thread-deaq45`, 2026-12-11)
+
+The owner asked for a mod option that lets any body wear another body's Paint
+Pattern 4 (patterns 5, 6, 7... on extra pages of the Design window). Step 1 was
+research; the feature was then built (below).
+
+**How the game picks the paint.** COkeFile's table (0x08c1a66c, 16 bytes per body:
+txt path, part.gmo path, paint list, paint count) gives every one of the 37 bodies
+(ids 0-0x24) its own four files, `battle/<body>/paint0.gmo` .. `paint3.gmo`
+(GetOkePatternFileName FUN_089f2c7c / count FUN_089f2d24; the file set to open is
+GetOkeFileSetName3's `<body>_<n>`, FUN_089f2dec / FUN_089f3064). So **all four
+patterns are per body**, not only pattern 4: patterns 1-3 only *look* shared
+because the artists drew them in the same style on every body.
+
+A paint file holds n textures (image + palette) and then n palette-only pictures
+(the original palette and the main / accent mask that UpdatePaintColor
+FUN_08a6c3f0 uses). `part.gmo` has no pictures of its own: its materials name
+pictures **by index** into the paint file (port: `gmo_use_textures_from`). Within
+one body all four paint files have the same pictures in the same order and sizes
+(checked for all 37 bodies: same count, same sizes in every slot), so the body's
+UVs fit all four. Between bodies the lists are different (count, names, sizes):
+e.g. body 1 has 40 textures starting `master.bmp 64x32`, body 0 has 95 starting
+`arm_00b.bmp 96x64`.
+
+**Can one body wear another's pattern?** Not by swapping the file. Tested in the
+cloud with a temporary override (body 1 with body 8's pattern 4, body 8 with body
+1's, body 16 with body 8's): the textures land on the wrong faces, wrong sizes,
+with black and grey patches and missing parts. Picture:
+`/mnt/project-files/paint-patterns/direct-swap-test-cloud.png` (project files, not
+the repo, since it shows game art). Each design (camo, shark face, lightning) is
+painted into one body's own texture layout, so it has no meaning on another
+body's UVs.
+
+What could work instead (not tested, all of them are new art made by the port,
+not the game's):
+- *Shape-matched bake*: scale both bodies to the same size, and for each texel of
+  the wearer's textures find the nearest point on the source body's surface and
+  copy the source pattern's texel there (palette index plus its main / accent
+  mask). Close shapes (biped to biped) might look plausible; very different
+  shapes (crab, hover, tank) will smear. Done once when the model loads.
+- *Projected motif*: treat the source pattern as a repeating motif and project
+  it on the wearer by object-space position (triplanar). Camo / stripes would
+  read fine; placed designs (shark face, lightning, numbers) would tile into
+  noise.
+
+**The save.** The pattern is the hardware block's word +0x244 (port `HW_PAINT`),
+32 bits, written as-is into the card. The game only asserts (debug build) that
+it is below the body's paint count; the retail code then reads the paint list
+with it, so a 4 or more on a real PSP / PPSSPP would read past the four
+pointers (likely a crash). The port already falls back to pattern 0 when the
+number is out of range (`okemodel_load`). Since the port writes PSP-format saves,
+the mod must **never put 4+ into +0x244**: +0x244 keeps a valid 0-3 and the
+borrowed pattern is kept somewhere the game never reads (a port side file in
+`data/`, or a verified-unused spare field; to be checked). With the option off,
+or the side file gone, the OKE shows its own +0x244 pattern.
+
+**Prototype (owner chose the shape-matched bake, 2026-12-11).** Written as
+`okemodel_bake_pattern` (okemodel.c) with a capture hook in gmo.c
+(`gmo_set_capture`: the triangles in model space, pose 0, instead of drawing) and
+indexed texel get / set in picture.c. Both bodies are squeezed into a unit box per
+axis; the source's painted textures are turned into points (one per texel, with the
+face normal); each painted texel of the wearer takes the nearest source point
+(a 40^3 grid, a small penalty for facing the other way) and its drawn colour, paint
+source colour and mask; the wearer's unpainted texels stay; each texture gets a new
+palette of the colours it uses, the rarest merged into their nearest (same mask
+first) until they fit 16 / 256. The game's own UpdatePaintColor then colours it.
+Cloud results (shots in `/mnt/project-files/paint-patterns/bake-prototype-*.png`):
+- never scrambled: the pattern always lands on the wearer's own painted areas;
+- stripes onto a similar body (body 12's onto body 9) read well;
+- camo (body 3's onto body 5) reads as camo but blotchier and with less accent;
+- a placed design on a very different body (body 14's big lightning onto body 4)
+  is mostly lost: a few blue streaks;
+- 1.3-6.5 s per bake in the cloud (several running at once), so the real feature
+  would bake once and keep the result (or bake in the background).
+
+**Built (owner said go, 2026-12-11).** `src/game/paint_patterns.c`:
+- *Save:* +0x244 always holds the wearer's own 0-3. The borrowed pattern is bits
+  16-23 of +0x254 (source body + 1). +0x254 is the emblem places word: the game
+  only tests bits 0-2 (FUN_089ed5b0, set by FUN_089ed580) and otherwise copies it
+  whole (FUN_089ed570 / FUN_089ed578, kept by the body change FUN_088d9f50), so a PSP
+  never sees the bits. Option off, a source equal to the wearer, or no such body:
+  the +0x244 pattern.
+- *List:* own 0-3, then every other body with four paint files in the Body list's
+  order (table 0x08be8a80): 4 + 36 for every body.
+- *Bake:* as the prototype, plus a k-d tree (the grid searched empty space) and
+  thinning to one point per 1/128 cube: 0.4-0.9 s in the cloud. Only painted texels
+  of the source are used; the wearer's own unpainted palette entries are merged last,
+  so metal and lights stay exactly. Runs on its own thread from copies (the
+  triangles are captured on the main thread without pushing the 8-deep model
+  matrix stack); results are cached per (body, paint file, source) for the session;
+  battles bake at once (wait). The model keeps its paint as loaded to go back to.
+- *Window:* `oke_custom.c` `update_design` / `draw_design_paged`, used only while
+  the list is longer than 4: box 0x26 wider, two-digit pages 0x18 apart, arrows
+  sd_saro0 / sd_saro1 (hard parts 0x75 / 0x76) where there's a page that way,
+  L / R a page, arrow clicks turn the page without deciding. The info window names
+  "Paint Pattern n", the help line the source body (EBOOT name).
+- *Test:* `chexa-paint-patterns-test` (ctest paint_patterns).
+
+**Status:** built on the branch, cloud tested; battle and Windows not tested.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

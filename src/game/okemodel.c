@@ -14,6 +14,7 @@
 #include "gu.h"
 #include "heap.h"
 #include "oke_parts.h"
+#include "paint_patterns.h"
 
 #define MAX_POSES 512
 
@@ -47,6 +48,11 @@ struct OkeModel {
     bool painted;
     int polish; /* the polish last applied, or -1 */
     int oke_id;
+    int paint_no; /* the paint file loaded (0-3) */
+    /* port (paint_patterns.c): the body whose pattern this one wears (-1 its own),
+     * and the paint as loaded, to go back to */
+    int worn;
+    struct PaintSet *own_paint;
     /* COkeFile's weapon mounts: the WEAPON2 lines' bone per weapon slot (-1 none,
      * file +0x7F0, FUN_0885a470 -> COkeObject +0x5A4), and the !EQUIPMENT WEAPON
      * defaults (file +0x2C, FUN_0885aa80; 0x3C = none). */
@@ -208,6 +214,8 @@ OkeModel *okemodel_load(int oke_id, int paint)
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
     m->polish = -1;
     m->oke_id = oke_id;
+    m->paint_no = paint;
+    m->worn = -1;
     for (int i = 0; i < OKE_WEAPON_MOUNTS; i++)
         m->weapon_bone[i] = -1;
     for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
@@ -599,6 +607,7 @@ void okemodel_free(OkeModel *m)
 {
     if (!m)
         return;
+    paint_set_free(m->own_paint);
     gmo_free(m->parts);
     gmo_free(m->paint);
     SDL_free(m->poses);
@@ -809,4 +818,76 @@ void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)
     BoneTurns t = {NULL, q, n};
     draw_bones(m, &t, hidden);
     sceGumPopMatrix();
+}
+
+/* ---- port: what paint_patterns.c needs (wearing another body's pattern) ---- */
+
+int okemodel_paint_count(int oke_id)
+{
+    if (oke_id < 0 || oke_id > OKE_ID_MAX)
+        return 0;
+    return (int)gamedata_word(OKE_FILE_TABLE + (uint32_t)oke_id * 16 + 12, 0);
+}
+
+int okemodel_body(const OkeModel *m)
+{
+    return m ? m->oke_id : -1;
+}
+
+int okemodel_paint_no(const OkeModel *m)
+{
+    return m ? m->paint_no : 0;
+}
+
+Gmo *okemodel_paint_gmo(OkeModel *m)
+{
+    return m ? m->paint : NULL;
+}
+
+int okemodel_paint_texture_count(const OkeModel *m)
+{
+    return m && m->paint ? paint_textures(m) : 0;
+}
+
+int okemodel_paint_palette(const OkeModel *m, int texture, uint32_t **drawn, uint32_t **source, uint32_t **mask)
+{
+    return m && m->paint ? paint_palette(m, texture, drawn, source, mask) : 0;
+}
+
+bool okemodel_paint_texture_painted(const OkeModel *m, int texture)
+{
+    return m && m->paint && texture_painted(m, texture);
+}
+
+void okemodel_capture(const OkeModel *m, GmoCaptureFn fn, void *user)
+{
+    if (!m)
+        return;
+    /* the model matrix kept by hand, not pushed: CRender's stack is only 8 deep and
+     * this may run from inside a screen's drawing */
+    ScePspFMatrix4 keep;
+    gmo_set_capture(fn, user);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumStoreMatrix(&keep);
+    sceGumLoadIdentity();
+    okemodel_draw(m, 0);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(&keep);
+    gmo_set_capture(NULL, NULL);
+}
+
+void okemodel_repaint(OkeModel *m)
+{
+    if (m)
+        m->painted = false;
+}
+
+int *okemodel_worn(OkeModel *m)
+{
+    return m ? &m->worn : NULL;
+}
+
+struct PaintSet **okemodel_own_paint(OkeModel *m)
+{
+    return m ? &m->own_paint : NULL;
 }

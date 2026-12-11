@@ -27,6 +27,8 @@
  *                     in Story Mode too (the save isn't changed)
  *   --unlock-shop     Battle Mode owns everything the Shop sells, for free (off by
  *                     default: the Shop sells it as in the game)
+ *   --all-paint-patterns  every body may wear every body's Paint Pattern 4 (as the
+ *                     settings menu's "All OKEs can use every unique paint pattern")
  *   --tone            play a 1 s 440 Hz tone through sceAudio and exit (an audio check)
  *   --skip-movie      don't play the opening movie (movie/che_op.pmf)
  *   --perf            log frame times and where they go every 120 frames, and battle
@@ -69,7 +71,9 @@
  *   --gmo FILE        with --startup: show a GMO model from the pack instead of the
  *                     title (--gmo-tex FILE: take its textures from another model,
  *                     --gmo-angle DEG: starting turn)
- *   --oke ID          with --startup: show an assembled OKE body (--oke-pose N)
+ *   --oke ID          with --startup: show an assembled OKE body (--oke-pose N; --oke-paint
+ *                     N its paint file 0-3; --oke-wear B body B's Paint Pattern 4 baked onto
+ *                     it, the "every paint pattern" feature; both with example colours)
  *   --map N           with --startup: show the generated terrain of map N (on its own,
  *                     or with the model of --oke / --gmo standing on it)
  *   --mission N       with --startup: a new story save, then mission record N's battle (0-48)
@@ -116,6 +120,7 @@
 #include "savedata.h"
 #include "movie.h"
 #include "shop_menu.h"
+#include "paint_patterns.h"
 #include "key_prompt.h"
 
 #ifdef PCPORT_M32
@@ -411,6 +416,7 @@ int main(int argc, char **argv)
     raster_threads = g_settings.raster_threads;
     savedata_unlock_all = g_settings.unlock_all;
     shop_unlock_enabled = g_settings.unlock_shop;
+    paint_patterns_enabled = g_settings.all_paint_patterns;
     g_battle_hints = g_settings.battle_hints;
     g_test_oke_in_progress = g_settings.test_oke_in_progress;
     g_key_prompts = g_settings.button_prompts;
@@ -454,6 +460,8 @@ int main(int argc, char **argv)
             savedata_unlock_all = true;
         else if (!strcmp(argv[i], "--unlock-shop"))
             shop_unlock_enabled = true;
+        else if (!strcmp(argv[i], "--all-paint-patterns"))
+            paint_patterns_enabled = true;
         else if (!strcmp(argv[i], "--shop-locked"))
             SDL_Log("[pc] --shop-locked: the Shop is locked by default now (--unlock-shop unlocks it)");
         else if (!strcmp(argv[i], "--perf"))
@@ -534,6 +542,10 @@ int main(int argc, char **argv)
             g_modelview_textures = argv[++i];
         else if (!strcmp(argv[i], "--oke") && i + 1 < argc)
             g_modelview_oke = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--oke-paint") && i + 1 < argc)
+            g_modelview_oke_paint = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--oke-wear") && i + 1 < argc)
+            g_modelview_oke_wear = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--map") && i + 1 < argc)
             g_modelview_map = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--land-seed") && i + 1 < argc) {

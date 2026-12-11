@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "gmo.h"
+
 #include "gu.h"
 
 #define OKE_ID_MAX 0x24
@@ -107,5 +109,24 @@ int okemodel_weapon_part(const OkeModel *m, int row, int col);
 int okemodel_bone_part(const OkeModel *m, int bone);
 int okemodel_weapon_bone(const OkeModel *m, int slot);
 const char *okemodel_part_name(const OkeModel *m, int part);
+
+/* ---- port: for paint_patterns.c (another body's pattern on this one) ---- */
+struct PaintSet;
+/* The body's paint files (COkeFile's count, FUN_089f2d24); 0 for no such body. */
+int okemodel_paint_count(int oke_id);
+int okemodel_body(const OkeModel *m);
+int okemodel_paint_no(const OkeModel *m);
+Gmo *okemodel_paint_gmo(OkeModel *m);
+int okemodel_paint_texture_count(const OkeModel *m);
+/* Texture i's palettes: as drawn, the paint's source colours, the main / accent mask;
+ * their entry count, 0 if the texture has none. */
+int okemodel_paint_palette(const OkeModel *m, int texture, uint32_t **drawn, uint32_t **source, uint32_t **mask);
+bool okemodel_paint_texture_painted(const OkeModel *m, int texture);
+/* Hands each triangle of pose 0 (model space) to fn instead of drawing. */
+void okemodel_capture(const OkeModel *m, GmoCaptureFn fn, void *user);
+/* The paint colours go on again at the next okemodel_set_paint_colors. */
+void okemodel_repaint(OkeModel *m);
+int *okemodel_worn(OkeModel *m);
+struct PaintSet **okemodel_own_paint(OkeModel *m);
 
 #endif

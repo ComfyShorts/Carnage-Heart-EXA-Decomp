@@ -32,6 +32,7 @@
 #include "gmo.h"
 #include "heap.h"
 #include "okemodel.h"
+#include "paint_patterns.h"
 #include "packfile.h"
 #include "pad.h"
 #include "music.h"
@@ -319,6 +320,11 @@ static void scene_load(void)
              * red. The polish level (+0x250) sets the painted materials' specular, as
              * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
+                /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md),
+                 * baked now if this session hasn't yet */
+                paint_wear(g_scene.body[i],
+                           paint_source_words(hw_word(rec, OKE_HW_BODY), (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS)),
+                           true);
                 okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
                                           (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
                 uint32_t emblem_pal[16];

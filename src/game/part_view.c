@@ -35,6 +35,7 @@
 #include "oke_parts.h"
 #include "oke_script.h"
 #include "okemodel.h"
+#include "paint_patterns.h"
 
 #define MODEL_NAMES 0x004793C0u    /* 0x08c7d3c0: 0x60 pointers to "parts/hard/gmo/..." */
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: the design viewer's distance per body */
@@ -247,6 +248,8 @@ static void draw_body(int x, int y, const OkeDataBase *card)
     }
     if (!g.body)
         return;
+    /* port: the card's borrowed Paint Pattern on the body shown */
+    paint_wear(g.body, card ? paint_source_words(body, (uint32_t)hw_get(card, 0x254)) : -1, false);
     if (card) { /* a guess: the card's colours and emblem, as the OKE behind the menus */
         okemodel_set_paint_colors(g.body, (uint32_t)hw_get(card, HW_MAIN_COLOR), (uint32_t)hw_get(card, HW_ACCENT_COLOR));
         uint32_t pal[16];

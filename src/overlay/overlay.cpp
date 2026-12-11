@@ -24,6 +24,7 @@ extern "C" {
 #include "portable.h"
 #include "rom_setup.h"
 #include "settings.h"
+extern bool paint_patterns_enabled; /* paint_patterns.c */
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
 void psp_controls_replace(const struct Controls *c);
@@ -991,6 +992,14 @@ void page_features(void)
     next_start_note();
     help_marker("Same as --unlock-shop. On = Battle Mode owns everything the Shop sells (the extra maps, Customize "
                 "Music, Snapshot, both OKE bodies), for free. Off (default) = the game's own Shop.");
+    if (ImGui::Checkbox("All OKEs can use every unique paint pattern", &g_settings.all_paint_patterns)) {
+        paint_patterns_enabled = g_settings.all_paint_patterns; /* live */
+        changed();
+    }
+    help_marker("Takes effect at once. On = OKE Customization > Design pages through patterns 5, 6, 7...: every "
+                "other body's own Paint Pattern 4, copied onto this body by shape (made by the port, so some look "
+                "rough). Left / right or the arrows change the page. Off (default) = the game's patterns 1-4; an "
+                "OKE that wears a borrowed pattern shows its own again. See docs/mod-features/all-paint-patterns.md.");
     if (ImGui::Checkbox("Button hints for a manual OKE in battle", &g_settings.battle_hints))
         changed();
     next_start_note();

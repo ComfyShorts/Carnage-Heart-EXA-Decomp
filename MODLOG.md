@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Every OKE can wear every body's Paint Pattern 4 (port option)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-deaq45` (not merged)
+- **What changed:**
+  - New option, off by default: F1 > Port features > **All OKEs can use every unique
+    paint pattern** (`settings.ini` `all_paint_patterns`, `--all-paint-patterns`).
+    On, OKE Customization > Design pages on past 1-4 to 5, 6, 7... (every other body's
+    Paint Pattern 4, in the Body list's order), four to a page, with ◄ ► arrows
+    (the emblem strip's pictures), L / R a page, mouse on the numbers and arrows. The
+    help line names the body the pattern came from.
+  - Each body's paint is drawn for its own texture layout, so a pattern is **copied by
+    shape** (a "bake"): each painted texel of the wearer takes the nearest painted
+    point of the source body, both squeezed into one box. Unpainted parts stay. Done in
+    the background, kept for the session; battles wait for it.
+  - The save: +0x244 always keeps the game's 0-3; the borrowed pattern goes in bits
+    16-23 of +0x254, which the game never reads. Option off = the own pattern.
+  - New: `paint_patterns.c`, ctest `paint_patterns`, `--oke-paint` / `--oke-wear` for
+    the model viewer, triangle capture in `gmo.c`, indexed texel get / set in
+    `picture.c`.
+- **Why:** owner's ask (pattern 4 is unique per body; wear any body's on any body).
+- **Real or guess or not tested:**
+  - every body has its own four paint files, materials pick pictures by index: real
+    (COkeFile table 0x08c1a66c, FUN_089f2c7c / FUN_089f2d24; checked on all 37 bodies);
+  - a straight file swap scrambles the textures: real (cloud shots);
+  - +0x254 bits 16-23 unused by the game: real (only FUN_089ed5b0 / FUN_089ed580 test
+    bits, FUN_089ed570 / FUN_089ed578 copy the word); not tried on a PSP;
+  - the bake, the pages, mouse and pad paging, the fallback: cloud tested (ctest
+    paint_patterns, cloud runs of the Design window);
+  - battle with a borrowed pattern: **not tested**; Windows: **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, F1 > Port features >
+  tick the option, then OKE Configuration > OKE Customization > Design: arrows show, right
+  past 4 gives 5 on page 2, the OKE changes after about a second, the help line names the
+  source body. Untick the option: the box is 1-4 again and the OKE shows its own pattern.
+- **Docs updated:** `docs/mod-features/all-paint-patterns.md` (new), mod-features README,
+  `command-line-options.md`, README, `docs/DESIGN.md`, `docs/screens.md`.
+- **Known gaps:** placed designs on very different shapes are mostly lost; results are
+  not kept between sessions.
+
 ## 2026-12-11: Battle: the last OKE blows up before the battle ends
 
 - **Date:** 2026-12-11
