@@ -4699,18 +4699,53 @@ static void wall_frame(Battle *b)
 /* Box k of object o's current state as a box in OKE e's field frame (x, height over
  * the ground under e, y): its matrix is its turn and centre, then the object's
  * (FUN_08aac00c's box, FUN_08b53338/FUN_08b532a8, times the model matrix). */
-static void scenery_obb(const Battle *b, const Scenery *o, int k, const Oke *e, OkeObb *out)
+static void scenery_obb_at(const Scenery *o, int k, float ground, OkeObb *out)
 {
     const SceneryBox *bx = &o->box[o->state][k];
     float m[3], a = o->turn + bx->yaw, c = cosf(a), sn = sinf(a);
     scenery_box_middle(o, o->state, k, m);
     out->c[0] = m[0];
-    out->c[1] = m[1] - ground_at(b, e->x, e->y);
+    out->c[1] = m[1] - ground;
     out->c[2] = m[2];
     const float ax[3][3] = {{c, 0.0f, -sn}, {0.0f, 1.0f, 0.0f}, {sn, 0.0f, c}};
     memcpy(out->ax, ax, sizeof ax);
     for (int r = 0; r < 3; r++)
         out->h[r] = bx->size[r] * 0.5f;
+}
+
+static void scenery_obb(const Battle *b, const Scenery *o, int k, const Oke *e, OkeObb *out)
+{
+    scenery_obb_at(o, k, ground_at(b, e->x, e->y), out);
+}
+
+/* Collision (FUN_08865a2c), a flying fragment against the standing objects: the
+ * first object with a box that overlaps the fragment's box (FUN_08b0bec4), or -1. */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3])
+{
+    if (!b)
+        return -1;
+    OkeObb f;
+    memcpy(f.c, c, sizeof f.c);
+    memcpy(f.ax, ax, sizeof f.ax);
+    memcpy(f.h, h, sizeof f.h);
+    float reach = 60.0f + h[0] + h[1] + h[2];
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        if (o->state >= 2 || hypotf(c[0] - o->x, c[2] - o->y) > reach)
+            continue;
+        for (int k = 0; k < o->n_box[o->state]; k++) {
+            OkeObb box;
+            scenery_obb_at(o, k, 0.0f, &box);
+            if (oke_obb_overlap(&f, &box))
+                return i;
+        }
+    }
+    return -1;
+}
+
+bool battle_scenery_strike(Battle *b, int i, int damage)
+{
+    return b ? scenery_hit(b, i, damage, NULL, NULL) : false;
 }
 
 /* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)

@@ -77,6 +77,6 @@ past 50 (Radar still doubles it). On a stage with fog the fog thickens toward bl
 ## Also missing
 
 - Mines can't be shot by ordinary bullets, and that matches the game: the bullet collision in `FUN_08865a2c` only reports an OKE (1), a scenery piece (2) or the ground (3), and `FUN_08813fa4` acts on those. Mines are only cleared by kind 0x11 bullets (`FUN_08816138`, 30 units), the Sonic Blaster wave and the mine-homing children of Earthquake and Polar Bear.
-- Scenery (2026-12-11): bullets and mines meet the rocks' and buildings' boxes, the objects lose HP and break or blow up (see docs/battle.md "Scenery (rocks)"). Bodies are pushed out of the boxes and melee hits them too (part 2). Still missing: wreck fragments hitting them (`FUN_088ef7c0`, effect 7).
+- Scenery (2026-12-11): bullets and mines meet the rocks' and buildings' boxes, the objects lose HP and break or blow up (see docs/battle.md "Scenery (rocks)"). Bodies are pushed out of the boxes and melee hits them too (part 2). Flying fragments (a wreck's bone fragments, the rubble's stage fragments) hit them too, with effect 7. Still missing: fragments hitting OKEs.
 - Set Flying Altitude (chip 0x2C) still does nothing (its code isn't in the export).
 - Turret Firing Direction.

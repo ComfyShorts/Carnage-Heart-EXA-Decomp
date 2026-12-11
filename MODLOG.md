@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: flying fragments hit scenery
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The big pieces a destroyed OKE flies apart into, and the rock shards from broken
+    scenery, now hit rocks and buildings. On a hit the piece ends (two small bits hop
+    off), a hit spark (effect 7) plays, and the rock takes damage: 30 to 60 for an OKE
+    piece (30 + its boxes' volume), 30 / 60 / 90 for small / medium / large shards. A rock
+    can break from this like from a shot.
+  - The small bits never collide, as in the game.
+- **Why:** owner asked for the last scenery gap (wreck pieces not hitting scenery).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_088f13dc`, `FUN_088f0b00`,
+  `FUN_088f0e00`, `FUN_088ef670`, `FUN_088f0764`). Seen working in a cloud desert battle
+  with a test hack (not committed). ctest battle_scenery_block. Not tested on Windows or
+  against PPSSPP. Not ported: fragments hitting OKEs.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy an OKE
+  right next to a rock: some of its flying pieces stop on the rock with a spark, and the
+  rock can break from them.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
 ## 2026-12-11: Battle: OKEs bump into scenery, melee breaks it
 
 - **Date:** 2026-12-11

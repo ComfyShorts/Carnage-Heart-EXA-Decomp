@@ -2827,7 +2827,7 @@ static int scenery_test(int verbose)
  * back and stops at the box: it never gets to the box's middle, and it ends up
  * further back than it gets with no box; (b) circle with the box 8 ahead swings and
  * the segment takes the body's attack off the box's HP, with sound 0x56 for each
- * hit that doesn't break it. */
+ * hit that doesn't break it; (c) see below. */
 static int scenery_block_test(int verbose)
 {
     static Battle b;
@@ -2878,6 +2878,31 @@ static int scenery_block_test(int verbose)
         if (verbose || !ok)
             printf("%s scenery melee: box 8 ahead, HP %d -> %d, state %d, %d hit sounds\n", ok ? "  " : "FAIL", hp0, sc->hp,
                    sc->state, g_se[0x56]);
+        fails += !ok;
+    }
+    /* (c) a flying fragment's box (battle.c's debris): one overlapping the box's top
+     * edge, turned 45 degrees, meets it; one beside it doesn't; 60 damage (an OKE's
+     * fragment at most) takes 60 HP off; at 1 HP it breaks (state 2, a break). */
+    {
+        memset(&b, 0, sizeof b);
+        SceneryBox box = {{0.0f, 10.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        int i = battle_scenery_add(&b, 300.0f, 300.0f, 5.0f, 0.0f, 0, false, &box, 1, false, &box, 1, false);
+        float k = 0.70710678f, ax[3][3] = {{k, k, 0.0f}, {-k, k, 0.0f}, {0.0f, 0.0f, 1.0f}}, h[3] = {1.5f, 1.5f, 1.5f};
+        float on[3] = {305.5f, 26.0f, 300.0f}, off[3] = {308.0f, 26.0f, 300.0f}, above[3] = {300.0f, 29.0f, 300.0f};
+        int t_on = battle_scenery_touch(&b, on, (const float (*)[3])ax, h);
+        int t_off = battle_scenery_touch(&b, off, (const float (*)[3])ax, h);
+        int t_up = battle_scenery_touch(&b, above, (const float (*)[3])ax, h);
+        int hp0 = b.scenery[i].hp;
+        bool broke1 = battle_scenery_strike(&b, i, 60);
+        int hp1 = b.scenery[i].hp;
+        b.scenery[i].hp = 1;
+        int br = b.break_next;
+        bool broke2 = battle_scenery_strike(&b, i, 60);
+        bool ok = t_on == i && t_off < 0 && t_up < 0 && !broke1 && hp1 == hp0 - 60 && broke2 && b.scenery[i].state == 2 &&
+                  b.break_next == br + 1;
+        if (verbose || !ok)
+            printf("%s scenery fragment: touch on %d, beside %d, above %d; HP %d -> %d (broke %d), then broke %d, state %d\n",
+                   ok ? "  " : "FAIL", t_on, t_off, t_up, hp0, hp1, broke1, broke2, b.scenery[i].state);
         fails += !ok;
     }
     return fails ? -1 : 1;
