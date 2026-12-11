@@ -328,6 +328,17 @@ add_test(NAME battle_walk_fire COMMAND chexa-battle-test --walk-fire -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_gun_aim COMMAND chexa-battle-test --gun-aim -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+# every body x slot x weapon the game allows: aim, muzzle, counts, models, effects
+add_test(NAME battle_weapon_sweep COMMAND chexa-battle-test --weapon-sweep
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_sonic COMMAND chexa-battle-test --sonic -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_ground_mines COMMAND chexa-battle-test --ground-mines -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_missiles COMMAND chexa-battle-test --missiles -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_options COMMAND chexa-battle-test --options -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v
@@ -505,7 +516,7 @@ add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --
 set_tests_properties(frozen_fog PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 03 fog: on, colour 0xFFDCDCD2, -1000\\.\\.2500.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode bgm_custom movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_weapon_sweep battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode bgm_custom movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not

@@ -38,6 +38,7 @@ function you need instead of reading them top to bottom.
 | Page | What it covers |
 |---|---|
 | [coverage.md](coverage.md) | A checklist of every chip type and robot part, and how far each one has got |
+| [battle-coverage.md](battle-coverage.md) | Every battle weapon, projectile, mine and effect family: game functions, port status, the weapon sweep test |
 | [../STATUS.md](../STATUS.md) | Running status notes: problems solved, work on branches, what is known and what is a guess |
 | [../MODLOG.md](../MODLOG.md) | A log of every change, newest first, with what was tested |
 

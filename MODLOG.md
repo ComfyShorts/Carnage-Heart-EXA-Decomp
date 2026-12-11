@@ -2,6 +2,227 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle audit: Sonic Blaster wave rings, Flying Decoy trail
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** a Sonic Blaster wave now leaves its shockwave rings (effect 0x30,
+  `ef_snbwav`) every 16 units along its flight, and a Flying Decoy leaves its effect
+  (0x2b, `ef_dec00`) every 2.5 units for its first 1.8 s. Before, neither was played.
+- **Why:** owner's Windows test: the Sonic Blaster had no shockwave.
+- **Real or guess or not tested:** real (`FUN_088125e0`: distance flown kept in bullet
+  +0x1a0, effect played at the bullet's matrix and stepped along its +z). ctest
+  battle_sonic checks the rings (3 for 56 units flown). Not tested on Windows or against
+  PPSSPP; no cloud screenshot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then fire a Sonic
+  Blaster in a battle: rings trail the wave.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit family 11: broken parts, flying debris, shield tint
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - A broken part is drawn as its damaged `_b` model and stays on the OKE (before, it and
+    everything attached below it vanished). Three small pieces fly off it.
+  - A destroyed OKE, after its blast, flies apart: every part flies off as its `_b`
+    model, spinning and smoking, throwing pieces, and two more pieces hop off where each
+    part lands.
+  - Debris falls at the stage's own fragment gravity.
+  - An OKE running a Shield is tinted blue-purple, as in PPSSPP.
+  - New port call `sceGumStoreMatrix` (a real libgum call the port lacked).
+- **Why:** batch audit (families 10 and 11); owner's PPSSPP shield shot.
+- **Real or guess or not tested:** real (`FUN_088412b0`, `FUN_08a6a7ac`, `FUN_088f04a8`,
+  `FUN_088f13dc`, `FUN_088ef87c`, `FUN_088f00e0`, `FUN_08ab15c8`). Guesses: the push the
+  pieces get from a hit is the shot's velocity; the OKE is no longer drawn whole once it
+  flew apart. The smoke's scale isn't drawn. Cloud run: 23 fragments for an Agrios wreck,
+  all 38 Agrios parts have a `_b` twin; all battle ctests pass. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then any battle:
+  shoot an arm off (it stays, damaged, and bits fly) and destroy an OKE (it breaks into
+  pieces that tumble to the ground). Run a Shield option: the OKE turns blue-purple.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit: flyers start 10 over the map's highest point
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** a flying OKE's height is now the map's highest point + 10, rounded
+  up to tens and kept within 20-100 (it used the ground under the OKE). The battle's land
+  is now loaded before the simulation starts, so the simulation knows the ground from the
+  first frame (it was loaded after, so the first battle started on flat ground).
+- **Why:** owner's PPSSPP shots: a Mockingbird shows H:30M on a flat Test Program map;
+  the port gave 20.
+- **Real or guess or not tested:** real (`FUN_08869a28` start point, `FUN_08820d44`
+  height, `FUN_08862ce4` highest point `+0xd4b84`). The land region scanned is the port's
+  drawn land (the game scans its land grid's cells): close, not checked. All battle ctests
+  pass in the cloud; not tested on Windows.
+  The battle camera now follows the OKE's height off the ground (a flyer's height or a
+  leap): it stayed at ground level, so a driven flyer was out of view above it.
+  The status window now shows a flying body's height, "H:%dM" (`FUN_0890073c`), as the
+  game does.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with a flying body on a flat map: the status window shows H:30M at its
+  left, as in PPSSPP.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 10: option parts, heat damage and the wreck blast
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Running options of part 1 or 6-10 add 2 heat a frame (they already cost 0.5 energy);
+    Self-Destruct adds 200.
+  - Self-Repair gives 1 HP a frame up to max.
+  - Cooling now follows the game: the cooling part's value a frame, +1 with armour type 4,
+    +10 per running Self-Cooling, plus the stage's radiation level (some stages heat OKEs).
+    The old stand-in (8% of the limit a second) is gone.
+  - Overheating costs 1 HP a frame, 2 at 119% or more.
+  - Self-Destruct destroys the OKE when its timer ends; its wreck blast scales with the
+    number of crash parts (radius 50 x factor, 20-800 damage to OKEs in range).
+  - Without crash parts a wreck bursts at up to 4 random bones (effects 0x13 / 0x14).
+  - Radar Enhancement doubles the search range (500 to 1000).
+  - Shield takes damage x 0.7. Projectile Deflector bends bullets near the OKE.
+- **Why:** batch audit; these options did nothing in the port.
+- **Real or guess or not tested:** real (`FUN_08851d30`, `FUN_0883d960`, `FUN_0883d7f4`,
+  `FUN_08861a10`, `FUN_0884c24c`, `FUN_0881f11c`, `FUN_08810af8`, `FUN_0881103c`,
+  `FUN_0884d284`). Not drawn: the shield tint and the heat orange tint. New ctest
+  `battle_options`; all battle ctests pass in the cloud; not tested on Windows or against
+  PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then give an OKE
+  Self-Destruct next to an enemy and run it: it blows up and hurts the enemy. An OKE that
+  keeps firing until the heat gauge is full now loses HP.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_options -V`.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit family 6: decoys lure missiles, Interference jams them
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The Flying Decoy's own bullet climbs (it aims 1 over itself) instead of chasing an enemy.
+  - A turning missile whose target let go of a Flying Decoy less than 1.8 s ago turns to the
+    nearest such decoy instead.
+  - A turning missile whose target runs the Interference option aims only every 0.2 s, at
+    the target moved 15 units at random sideways and up or down; in between it flies straight.
+- **Why:** batch audit (the brief's "Odin wobble" `FUN_0881ed88` turned out to be this
+  Interference flag, read per target OKE).
+- **Real or guess or not tested:** real (`FUN_088125e0`, `FUN_088113f8`, `FUN_0881ed88`,
+  `FUN_0883dfec`); the missile's x and y axes are taken from its flight (level x): guess.
+  New ctest `battle_missiles`; all battle ctests pass in the cloud; not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then fire a homing
+  missile weapon at an OKE that uses Flying Decoy or Interference: the missiles swerve to
+  the decoy, or zig-zag and often miss.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_missiles -V`.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 5: ground mines as the game runs them
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Ground mines (weapons 49-53) are thrown, fall and land, then act by their dispenser
+    row: the roller (Death Sphere) rolls at its target and jumps at it within 12 units; the
+    pop-up (Caracalla) jumps up and fires while it falls; the others fire from the ground.
+    Two of them only look for targets above them (anti-air) and leave walkers alone.
+  - Any mine, ground or aerial, blows up when it touches an OKE of another team, with the
+    dispenser's attack and heat; an OKE of its own team that touches it (its layer only
+    after 0.3 s) kicks it away.
+  - Aerial mines only come down to the height of FLYING enemies (the game's search takes
+    move type 4 only); over a walker they keep their own height.
+- **Why:** batch audit; the ground mines were a stand-in.
+- **Real or guess or not tested:**
+  - states, gravity, damping, searches, jump and pop speeds, firing, contact, kick: real
+    (`FUN_088167a8`, `FUN_08815948`, `FUN_088151f8`, `FUN_08815430`, `FUN_088156c8`,
+    `FUN_0881504c`, `FUN_08865a2c`).
+  - flat push, level throw, 1-unit mine box, no roll/tilt drawn: guesses / simplifications.
+  - all 38 battle ctests pass in the cloud (new `battle_ground_mines`, `battle_avalanche`
+    updated); not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle with
+  Death Sphere near an enemy walker: the ball rolls at it, hops at it and blows up on it.
+  Caracalla: it lands, pops up when an enemy comes near and fires on the way down.
+  Linux: `ctest --test-dir build/pc-m32 -R "battle_ground_mines|battle_avalanche" -V`.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md` (hits row).
+
+## 2026-12-11: Battle audit family 3: area blasts, mine clearing, Sonic Blaster wave
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Bullets whose stats row has flag 0x20 (12 bullet types: launcher shells, some
+    missiles and bombs) now blast where they hit an OKE or the ground: every OKE of another
+    team whose bone 0 is within 30 units takes max(10, (30 - d) / 30 x 50) damage, and the
+    blast effect plays (0x30 on an OKE, 0x10 on the ground) as well as the bullet's own.
+    Only the shooter is left out, so team-mates within 30 are hurt too (the blast compares
+    the bullet's shooter index with each OKE's; real as read, the field's meaning is
+    deduced from the judge counting losses by the other field).
+  - Those of kind 0x11 instead blow up every mine within 30 (each with its dispenser's
+    effect and sound); so does a split with no child of that kind.
+  - A Sonic Blaster wave ends every missile (a bullet that accelerates) of either side
+    within 30 units, with its ground effect, and blows up mines within 30.
+- **Why:** batch audit: the sweep found 221 cases where these blasts were missing.
+- **Real or guess or not tested:**
+  - blast radius, damage, effects, kinds: real (`FUN_08813fa4`, `FUN_0881f11c`,
+    `FUN_08816138`, `FUN_08816014`, `FUN_0881098c`, `FUN_08811580`).
+  - the blast's hit has no body part (bone -1, class 0): guess (the record's box word is 0).
+  - the wave's bend of gun shots (`FUN_08810af8`): not ported.
+  - sweep 0 failures, all 37 battle ctests pass in the cloud; not tested on Windows or
+    against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle where an
+  OKE fires a launcher at a walker: the shell's landing shows an extra blast ring and the
+  enemy loses HP even on a near miss. Linux: `ctest --test-dir build/pc-m32 -R "battle_weapon_sweep|battle_sonic" -V`.
+- **Docs updated:** `docs/battle-coverage.md` (new), `docs/battle.md` (effects row).
+- **Known gaps:** see `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 2: the mines' child bullets get their models and smoke
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** the renderer knew bullet rows 0-71 only; rows 72-76 (the bullets mines
+  fire) were drawn as coloured lines with no smoke. It now knows all 77
+  (`BATTLE_BULLET_ROWS`), and `battle_shot_models` gives the renderer and the tests the
+  same models.
+- **Why:** the sweep's MODEL check.
+- **Real or guess or not tested:** real (row count from the bullet tables); cloud ctests pass;
+  not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, a battle with a mine
+  weapon (for example Avalanche): its shells are models, not lines.
+- **Docs updated:** `docs/battle.md` (bullets row).
+
+## 2026-12-11: Battle audit family 1: flying and hovering bodies hold their height
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** bodies of move type 4 (flyers) start at a height of 20-100 and hold it
+  (at least 15 over the ground), type 2 (hovers) float 1.5 over the ground, both with a
+  small bob, climb and fall limited by the body table; only while the stage's gravity kind
+  isn't 2 and the OKE has energy. Before, flyers stood on the ground and their guns fired
+  from under it.
+- **Why:** the sweep's MUZZLE check (129 cases: bodies 25, 27, 28, 29, 34).
+- **Real or guess or not tested:** real (`FUN_0883f7d0`, `FUN_0884df08`, `FUN_088431a4`,
+  body table `0x08c14d80`). The start height is the spawn point's height clamped to
+  20-100: real as read, but the port's spawn height may differ from the game's. Not tested
+  on Windows or against PPSSPP (asked for a screenshot in the PPSSPP list).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, a battle with a flying
+  body: it flies about 20 up and its shots leave the gun in the air.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_weapon_sweep -V`.
+- **Docs updated:** `docs/battle.md` (motion notes).
+
+## 2026-12-11: Weapon sweep test (battle audit)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** new ctest `battle_weapon_sweep` (`chexa-battle-test --weapon-sweep`,
+  `--weapon-list` prints the inventory) that fires every weapon every body can carry in
+  every slot (1923 cases) and checks mounts, aim, firing, muzzles, counts, splits, models,
+  effects, NaN, stuck bullets and blasts. Shots now report how they end
+  (`Battle.shot_end`).
+- **Why:** owner's batch audit brief.
+- **Real or guess or not tested:** test only; skips without the disc.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_weapon_sweep -V` with the disc.
+- **Docs updated:** `docs/battle-coverage.md`.
+
 ## 2026-12-11: Agrios weapon 2 aims its gun; aerial mines (Avalanche) fly and show their drone
 
 - **Date:** 2026-12-11

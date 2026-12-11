@@ -1,0 +1,69 @@
+# Battle weapons, projectiles, mines and effects: coverage
+
+This page lists every family of battle weapon, projectile, mine, model and effect,
+which game functions run it, and how far the port has got. It holds **no game
+tables or names**: run the inventory to see the names from your own EBOOT:
+
+```sh
+CHEXA_DISC=/path/to/disc ./build/pc-m32/chexa-battle-test --weapon-list
+```
+
+It prints the 59 weapons (type, ability, category, bullet or dispenser, models,
+hit/ground effects, split child) and the 37 bodies (weapon slots, the WEAPON2 mount
+and aim bones, which weapon types each slot takes).
+
+Status words: **real** = ported from the game's code; **stand-in** = the port does
+something in its place; **missing** = not done; **guess** = a reading that isn't
+certain. "Not tested" means not checked on Windows or against PPSSPP.
+
+## Where the data is (Ghidra addresses)
+
+| Table | Address | Read by |
+|---|---|---|
+| Weapons (20 bytes: type, ability, bullet, dispenser, category) | `0x08bd5574` | `SW_WEAPON` in the sweep, `battle_sim.c` fire code |
+| Weapon names, help text | `0x08c7b44c`, CHardString `0x4D + id` | `oke_weapon_name` |
+| Bullet flight (0x34 a row, finished at start-up by `FUN_08814920`) | `0x08c69c74` | `float_at(0x00465C74 + ...)` |
+| Bullet stats (0x14: attack, heat, flags, ?, kind) | `0x08bcb1a4` | `bullet_stat`, `bullet_blast` |
+| Bullet models, effects, sounds (0x28) | `0x08bca59c` | `battle_shot_models`, `impact_fx`, `ground_fx` |
+| Split rows (0x1c) | `0x08c69408` | `split_shot`, `split_due` |
+| Dispensers (0x34) | `0x08bcb8dc` | `mine_tick`, `aerial_mine_tick`, `blow_mines` |
+| Bullet models (61 GMO names) | `0x08c7a498` | `battle.c` |
+| Model effects (49) and fast billboards | `0x08c7b204`, `0x08c7b38c` | `battle.c` `draw_fx3d` |
+| Body table (0x68 a body: move type at -4, flight K/up/down `+0x48/+0x4c/+0x50`) | `0x08c14d80` | `flight_setup_oke` |
+| Option uses | `0x08bd5fe0` | `setup_options` |
+
+## The sweep test
+
+`ctest -R battle_weapon_sweep` (`chexa-battle-test --weapon-sweep [--body N]
+[--weapon N]`) fires every weapon the game lets each body carry in each slot (1923
+cases) at an enemy 50 units ahead and checks: the mount has a WEAPON2 bone (MOUNT),
+the aim bone ends within 20 degrees of the target unless at its PARTS2 stop (AIM),
+something fires (FIRE), the first shot starts at the muzzle and not under the ground
+(MUZZLE), one round makes the table's count of bullets or one mine (COUNT), splits make
+the split row's count of children (SPLIT), every live bullet and mine has a model that
+loads (MODEL), the muzzle, launch, hit, ground, split and blast effects play (FX), no
+NaN (NAN), no bullet lives past 20 s (STUCK), and flag-0x20 ground blasts next to the
+enemy hurt it (BLAST). Each failure prints one line. Without the disc it skips (77).
+
+## Families
+
+| # | Family | Game code | Port status |
+|---|---|---|---|
+| 1 | Aiming, mounts, muzzles | `FUN_088509bc` (UpdateTurret, aim bone = WEAPON2 2nd number `+0x9794`), `FUN_08851d30` (muzzle), `FUN_0883f7d0` / `FUN_0884df08` (flight height) | **Real**: `update_turret`, `muzzle_point`. Fixed in this batch: flying (move type 4) and hovering (type 2) bodies now hold their height (start altitude = the map's highest point + 10 rounded up to tens, 20-100, `FUN_08869a28` / `FUN_08862ce4`; matches PPSSPP's H:30M on a flat map; hover 1.5, bob, climb/fall limits), so their muzzles are no longer under the ground. Not tested |
+| 2 | Bullet models, trails, smoke | `FUN_0881026c` (draw), `CMissileSmokeMgr` | **Real**. Fixed in this batch: the renderer only knew bullet rows 0-71, so the mines' child bullets (rows 72-76) were drawn as lines with no smoke |
+| 3 | Hit, ground, split effects | `FUN_08813fa4` (collision), `FUN_0881062c` / `FUN_0881086c` (hit / ground effect), `FUN_08811580` (split), `FUN_0881f11c` (area blast), `FUN_08816138` / `FUN_08816014` (mines blow), `FUN_0881098c` / `FUN_08810af8` (Sonic Blaster wave) | **Real**: hit and ground effects and sounds, split. Added in this batch: the area blast of flag-0x20 bullets (30 units, every OKE but the shooter, damage max(10, (30 - d) / 30 x 50), effect 0x30 on an OKE / 0x10 on the ground), the mine-clearing kind 0x11, the Sonic Blaster wave ending missiles and mines within 30 (any side). Also the wave's bend of shots flying at it (`FUN_08810af8`, shared with the Projectile Deflector option). The wave's visible rings: `FUN_088125e0` plays effect 0x30 (`ef_snbwav`) every 16 units the wave flies, along its flight; a Flying Decoy (bullet 0x30) under 1.8 s old plays 0x2b (`ef_dec00`) every 2.5 units. **Guess**: the blast hit's part/box is a **guess** (none) |
+| 4 | Launchers and shells | `FUN_08811940` (lob), `FUN_088125e0` (fall) | **Real** (PR 100, PR 108 audit) |
+| 5 | Ground mines | `FUN_088167a8` ground branch (+0x18 = 13), `FUN_08815948` (launch), `FUN_088151f8` / `FUN_08815430` (searches), `FUN_088156c8` (landing), `FUN_0881504c` (owner's kick), `FUN_08865a2c` (contact) | **Real** (added in this batch): thrown, falls and lands; searches by +0x1c (0: anti-air, a target at least 12 above, less near it; 1: within -10 to 8 of its height); by +0x20: 0 rolls at the target and jumps at it within 12, 1 pops up 85 degrees and fires while falling, 2 fires; touching an OKE of another team blows it up with the dispenser's attack and heat; its own team kicks it away (its layer only after 0.3 s). **Simplified**: the push is flat (the game follows the slope), the throw is level (the game uses the muzzle's pitch), the mine's box is a 1-unit ball, the roll's turning and the landed tilt aren't drawn. Test `battle_ground_mines`. Not tested on Windows / vs PPSSPP |
+| 5b | Aerial mines | `FUN_088167a8` aerial branch | **Real** (PR 108) climb, bob, search, volleys. Fixed in this batch: the height search only takes flying bodies (move type 4), and touching an OKE blows the mine up. **Missing**: the low-gravity branch |
+| 6 | Missiles, homing, decoys | `FUN_088125e0` aim and steer, `FUN_0881ed88` (the OKE manager's per-OKE Interference flag, set from `FUN_0883dfec`), `FUN_088113f8` (decoys, kind 0x12) | **Real**: steer, split (PR 102). Added in this batch: the Flying Decoy (bullet 0x30) climbs instead of chasing; a missile whose target let go of a decoy under 1.8 s ago turns to the nearest one; a missile whose target runs Interference (option 1) aims only every 0.2 s, at the target moved 15 at random along its own x and y axes. (The brief's "Odin wobble" is this Interference jitter.) **Missing**: bullets 0x43 / 0x44 homing on a mine. Test `battle_missiles` |
+| 7 | Beams and railguns | `FUN_0884cc40` (muzzle), railgun ground shock | **Real** (mostly) |
+| 8 | Melee effects | `melee_frame`, effect 0x07 | **Real** (mostly) |
+| 9 | Weapon parts on the body in battle | `FUN_0885a8bc`, `FUN_0885bfd0` | Body default weapons only, as the code reads (not checked vs PPSSPP) |
+| 10 | Option parts | `FUN_08851d30` option loop, `FUN_0884c24c` wreck blast | **Real** (2026-12-11, not checked vs PPSSPP): energy tank (5), acceleration (6), rapid fire (8), Interference jamming (family 6); every running option of part 1 or 6-10 costs 0.5 energy and adds 2 heat a frame (heat capped at 120%, `FUN_0883d960`); self-repair (2) +1 HP a frame up to max; cooling each frame = the cooling part's value (`0x08bd5ee0`), +1 with armour type 4, +10 per running self-cooling (3), plus the stage's radiation level (stage setup row `+4` → `0x08c392d4`); over the heat limit -1 HP a frame, at 119% or more -2 (`FUN_0883d7f4`); self-destruct (4) +200 heat, then when its timer ends the OKE is destroyed and its wreck blast scales by the number of crash parts (`0x08bd28ec`: radius 50 × f, 20-800 damage, `FUN_0881f11c`); radar (7) doubles the search range (500 → 1000) for chip searches and the counters; shield (9) damage × 0.7; projectile deflector (10) bends bullets within 22 units and 60 degrees by 0.0698 rad a frame (`FUN_08810af8` / `FUN_0881103c`). The shield tints the model 0xffffc0c0 (checked against PPSSPP 2026-12-11: blue-purple). **Missing**: the 70-100% heat orange tint (its code, `FUN_08b0a330`, is not in the export); chip search results are not clamped by the radar range. Test: `battle_options` |
+| 11 | Wreck debris (`_b` models) | `FUN_088412b0` (part breaks), `FUN_08a6a7ac` (SetBoneStatus), CFragmentMgr `FUN_088f04a8` / `FUN_088f13dc` / `FUN_088ef87c`, `FUN_0884c24c` | **Real** (2026-12-11, not checked vs PPSSPP): a broken part is drawn as its `_b` twin and stays on (the port used to hide it and everything below it) and throws three pieces (`ef_piece00`-`02`, bullet models 57-59) at 36-43 plus half the hit's push; the wreck blast (no crash parts: up to 4 random bones burst with effect 0x13 or 0x14) is followed by the OKE flying apart, one fragment per bone drawn as its `_b` part, at 50-80 in a random direction (upwards near the ground), spinning, smoking (effect 0x23 or 0x1e one frame in eight), each throwing two pieces, and two more hopping off where it lands; everything falls at the stage's fragment gravity (`0x08c392e8`: 58.8 / 9.8 / 548.8). **Guess**: the hit's push is taken as the shot's velocity; the whole OKE is no longer drawn once its fragments fly. **Missing**: the smoke's scale (2 / 3) |
+
+## Also missing
+
+- Mines can't be shot (the game's collision with bullets isn't read yet).
+- Set Flying Altitude (chip 0x2C) still does nothing (its code isn't in the export).
+- Turret Firing Direction.

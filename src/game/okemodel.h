@@ -13,6 +13,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "gu.h"
+
 #define OKE_ID_MAX 0x24
 #define OKE_MAX_BONES 24
 #define OKEMODEL_WEAPON_SLOTS 5
@@ -37,12 +39,23 @@ int okemodel_pose_count(const OkeModel *m);
  * point (feet on y = 0, facing +z). */
 void okemodel_draw(const OkeModel *m, int pose);
 
-/* The same, leaving out the bones set in `hidden` (bit per PARTS2 bone) and
- * everything attached below them: parts that have broken off. */
+/* The same, drawing the bones set in `hidden` (bit per PARTS2 bone: parts that have
+ * broken) as their "_b" twins, as the game does (FUN_088412b0 -> FUN_08a6a7ac); a
+ * bone without a twin draws nothing. Bones attached below stay. */
 void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden);
 /* The same with a blended skeleton: the root's offset and each bone's rotation as a
  * quaternion (x, y, z, w) in PARTS2 order, as oke_script.c's OkeSkel holds them. */
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden);
+
+/* A bone's place in a blended skeleton, multiplied onto the current GU_MODEL matrix
+ * (which is left as it was); its part drawn alone at the current matrix (the "_b"
+ * twin with `broken`, else the intact part; false when the bone has none). */
+bool okemodel_skel_bone_matrix(const OkeModel *m, const float root[3], const float (*q)[4], int n, int bone,
+                               ScePspFMatrix4 *out);
+bool okemodel_draw_bone_part(const OkeModel *m, int bone, bool broken);
+/* The whole model's colour (gmo_set_tint), ABGR; 0xFFFFFFFF = none. */
+void okemodel_set_tint(OkeModel *m, uint32_t abgr);
+int okemodel_bone_count(const OkeModel *m);
 
 /* Where bone `bone` (PARTS2 order) sits in a pose, relative to the ground point
  * okemodel_draw draws from: the translation of its node's matrix. */

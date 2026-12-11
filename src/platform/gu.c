@@ -1028,6 +1028,14 @@ void sceGumLoadMatrix(const ScePspFMatrix4 *src)
     }
 }
 
+void sceGumStoreMatrix(ScePspFMatrix4 *dst)
+{
+    trace("sceGumStoreMatrix(...)");
+    ScePspFMatrix4 *m = cur_matrix();
+    if (m && dst)
+        *dst = *m;
+}
+
 static void mul(ScePspFMatrix4 *out, const ScePspFMatrix4 *a, const ScePspFMatrix4 *b)
 {
     ScePspFMatrix4 r;

@@ -30,12 +30,20 @@ void terrain_free(Terrain *t);
 float terrain_gravity(int map, float fallback);
 /* The stage's gravity kind (0-2, CStageSetup row word 0, FUN_08ab146c), or -1. */
 int terrain_gravity_kind(int map);
+/* The stage's radiation cooling (CStageSetup +4 through 0x08c392d4, FUN_08ab1568):
+ * taken off an OKE's heat every frame on top of its cooling (may be negative). */
+int terrain_radiation(int map);
+/* The pull on flying debris (0x08c392e8 by gravity kind: 58.8 / 9.8 / 548.8). */
+float terrain_fragment_gravity(int map, float fallback);
 
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);
 
 /* Ground height at a world position (clamped to the field). */
 float terrain_height(const Terrain *t, float x, float z);
+
+/* The land's highest point (CBattleScene +0xd4b84): a flying OKE starts 10 over it. */
+float terrain_max_height(const Terrain *t);
 
 /* Draws the ground with the current view and projection. */
 void terrain_draw(const Terrain *t);

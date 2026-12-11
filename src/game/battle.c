@@ -93,6 +93,7 @@ typedef struct SceneryBox {
 
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
+    int land_map; /* the map g_scene.land was made for, -1 none */
     bool land_seed_set; /* the land's generator seed, as the setup gave it */
     uint32_t land_seed;
     Terrain *land;
@@ -140,25 +141,31 @@ const char *battle_sky_path(int map)
     return path;
 }
 
+/* The land for the battle's map and seed (loaded before the simulation starts, as
+ * it needs the ground: flyers start over its highest point). */
+static void land_load(void)
+{
+    const BattleSetup *set = battle_setup();
+    int map = set->map;
+    if (g_scene.land && g_scene.land_map == map && g_scene.land_seed_set == set->land_seed_set &&
+        g_scene.land_seed == set->land_seed)
+        return;
+    terrain_free(g_scene.land);
+    g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
+    g_scene.land_map = map;
+    g_scene.land_seed_set = set->land_seed_set;
+    g_scene.land_seed = set->land_seed;
+}
+
 static void scene_load(void)
 {
     const BattleSetup *set = battle_setup();
     int map = set->map;
     /* The land is generated again when the battle's seed changes (CPresetStage gives
      * most battles a new one), the map's models only when the map does. */
-    if (g_scene.land && g_scene.map == map &&
-        (g_scene.land_seed_set != set->land_seed_set || g_scene.land_seed != set->land_seed)) {
-        terrain_free(g_scene.land);
-        g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
-        g_scene.land_seed_set = set->land_seed_set;
-        g_scene.land_seed = set->land_seed;
-    }
-    if (!g_scene.land || g_scene.map != map) {
-        terrain_free(g_scene.land);
+    land_load();
+    if (g_scene.map != map) {
         gmo_free(g_scene.sky);
-        g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
-        g_scene.land_seed_set = set->land_seed_set;
-        g_scene.land_seed = set->land_seed;
         const char *sky = battle_sky_path(map); /* the game's table: not every map has one */
         g_scene.sky = sky ? gmo_load(sky) : NULL;
         /* FUN_088c37fc loads the map's three distant models from FUN_088c3c68's table
@@ -308,6 +315,7 @@ static struct {
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
+static void debris_reset(uint32_t seed);
 
 static bool start_battle(void)
 {
@@ -350,6 +358,9 @@ static bool start_battle(void)
     for (int d = 0; d < 4; d++)
         g_b.damage_off[d] = set->damage_off[d];
     g_b.gravity = terrain_gravity(set->map, 0.0f);
+    g_b.radiation = terrain_radiation(set->map);
+    land_load();
+    g_b.land_top = g_scene.land ? terrain_max_height(g_scene.land) : 0.0f;
     /* CBattleScene's setup (FUN_0885f580): on a stage of gravity kind 2 the bullet
      * manager's gravity scale (+0x91234, 1 from its constructor) becomes 15
      * (0x08bca57c, FUN_088104d0). */
@@ -372,6 +383,7 @@ static bool start_battle(void)
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
     battle_sim_start(&g_b, seed);
+    debris_reset(seed);
     if (g.play)
         SDL_Log("[replay] playing %d steps (%.1f s)%s", g.play->steps, g.play->end_time,
                 replay_build_matches(g.play) ? "" : "; made by another port build, it may play out differently");
@@ -470,9 +482,21 @@ static bool part_had_armour(const Oke *o, int bone)
     return false;
 }
 
-static void draw_oke3d(int i)
+static Gmo *bullet_model(int m);
+
+/* Shield (option 9) running: the game tints the model 0xffffc0c0 (FUN_08851d30). */
+static bool oke_shielded(const Oke *o)
 {
-    const Oke *o = &g_b.oke[i];
+    for (int k = 0; k < o->option_slots; k++)
+        if (o->option_id[k] == 9 && o->option_left[k] > 0.0f)
+            return true;
+    return false;
+}
+
+/* The OKE's model matrix (GU_MODEL): its place, heading and the wreck/knock-down
+ * tilts (stand-ins). */
+static void oke_model_matrix(const Oke *o)
+{
     float p[3];
     world_pos(o->x, o->y, p);
     p[1] += o->motion.h; /* a leap (0x20e): height over the ground */
@@ -485,6 +509,238 @@ static void draw_oke3d(int i)
         sceGumRotateZ(1.4f);
     else if (o->down_left > 0.0f) /* stand-in for the knock-down ragdoll */
         sceGumRotateX(-1.2f);
+}
+
+/* ---- flying debris (CFragmentMgr, scene +0x6610) ----
+ * A part that breaks throws three pieces (ef_piece00-02, bullet models 57-59) from
+ * its bone (FUN_088412b0 -> FUN_088f04a8); a wreck, after its blast, flies apart into
+ * one fragment per bone drawn as that bone's "_b" part (FUN_088f13dc), each throwing
+ * two pieces as it goes and two more that hop off where it lands. Each piece flies
+ * under the stage's fragment gravity, spinning, until it meets the ground
+ * (FUN_088ef87c). Purely visual: the simulation doesn't see them. */
+#define MAX_DEBRIS 256 /* FRAGMENT_MAX */
+#define DEBRIS_PIECE0 0x39
+typedef struct Debris {
+    bool live, part; /* part: an OKE bone's fragment (smokes, throws pieces on landing) */
+    int oke, bone, piece;
+    float pos[3], vel[3], spin[3];
+    float rot[9]; /* column-major 3x3 */
+} Debris;
+static Debris g_debris[MAX_DEBRIS];
+static int g_debris_seen;   /* g_b.break_next handled */
+static uint32_t g_debris_rng;
+static bool g_oke_gone[MAX_OKES]; /* flew apart: no longer drawn whole */
+
+static float debris_rand(void) /* 0..1 */
+{
+    g_debris_rng = g_debris_rng * 1664525u + 1013904223u;
+    return (float)(g_debris_rng >> 8) / 16777216.0f;
+}
+
+/* FUN_088f125c: length l in a random direction (a random turn and a random pitch). */
+static void debris_dir(float l, float out[3])
+{
+    float a = debris_rand() * 6.2831855f, lat = debris_rand() * 3.1415927f - 1.5707964f;
+    out[0] = l * sinf(a) * cosf(lat);
+    out[1] = l * sinf(lat);
+    out[2] = l * cosf(a) * cosf(lat);
+}
+
+static Debris *debris_new(void)
+{
+    for (int i = 0; i < MAX_DEBRIS; i++)
+        if (!g_debris[i].live) {
+            memset(&g_debris[i], 0, sizeof g_debris[i]);
+            g_debris[i].live = true;
+            g_debris[i].rot[0] = g_debris[i].rot[4] = g_debris[i].rot[8] = 1.0f;
+            return &g_debris[i];
+        }
+    return NULL;
+}
+
+/* FUN_088f04a8: n pieces from pos with base velocity v; `hop` throws them across the
+ * ground at 10-25 and up at 35, otherwise 36-43 in any direction. */
+static void debris_pieces(int n, const float pos[3], const float v[3], bool hop)
+{
+    for (int k = 0; k < n; k++) {
+        Debris *d = debris_new();
+        if (!d)
+            return;
+        d->piece = DEBRIS_PIECE0 + (int)(debris_rand() * 3.0f) % 3;
+        d->oke = d->bone = -1;
+        debris_dir(12.566371f, d->spin);
+        if (hop) {
+            float a = debris_rand() * 6.2831855f, l = debris_rand() * 15.0f + 10.0f;
+            d->vel[0] = l * sinf(a);
+            d->vel[1] = 35.0f;
+            d->vel[2] = l * cosf(a);
+        } else {
+            debris_dir(debris_rand() * 7.0f + 36.0f, d->vel);
+        }
+        for (int c = 0; c < 3; c++) {
+            d->vel[c] += v[c];
+            d->pos[c] = pos[c] + d->vel[c] / 30.0f;
+        }
+    }
+}
+
+/* The bone's world matrix (the OKE's model matrix times its skeleton chain). */
+static bool oke_bone_world(int i, int bone, ScePspFMatrix4 *out)
+{
+    const Oke *o = &g_b.oke[i];
+    if (!g_scene.body[i] || !o->motion.skel_ok)
+        return false;
+    oke_model_matrix(o);
+    return okemodel_skel_bone_matrix(g_scene.body[i], o->motion.cur.root, (const float (*)[4])o->motion.cur.q,
+                                     OKE_BONES, bone, out);
+}
+
+static void debris_break(const BattleBreak *br)
+{
+    int i = br->oke;
+    if (i < 0 || i >= g_b.count)
+        return;
+    float push[3] = {br->dir[0] * 0.5f, br->dir[1] * 0.5f, br->dir[2] * 0.5f};
+    ScePspFMatrix4 m;
+    if (br->bone >= 0) {
+        if (oke_bone_world(i, br->bone, &m))
+            debris_pieces(3, &m.m[12], push, false);
+        return;
+    }
+    /* the wreck flies apart (FUN_088f13dc) */
+    const Oke *o = &g_b.oke[i];
+    int n = okemodel_bone_count(g_scene.body[i]);
+    float ground = 0.0f;
+    if (oke_bone_world(i, 0, &m))
+        ground = g_scene.land ? terrain_height(g_scene.land, m.m[12], m.m[14]) : 0.0f;
+    bool any = false;
+    for (int b = 0; b < n && b < 32; b++) {
+        if (!oke_bone_world(i, b, &m) || okemodel_bone_part(g_scene.body[i], b) < 0)
+            continue;
+        Debris *d = debris_new();
+        if (!d)
+            break;
+        any = true;
+        d->part = true;
+        d->oke = i;
+        d->bone = b;
+        d->piece = -1;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                d->rot[c * 3 + r] = m.m[c * 4 + r];
+        memcpy(d->pos, &m.m[12], sizeof d->pos);
+        debris_dir(12.566371f, d->spin);
+        debris_dir(debris_rand() * 30.0f + 50.0f, d->vel);
+        if (d->pos[1] - ground < 5.0f && d->vel[1] < 0.0f)
+            d->vel[1] = -d->vel[1];
+        for (int c = 0; c < 3; c++)
+            d->vel[c] += push[c];
+        debris_pieces(2, d->pos, d->vel, false);
+    }
+    (void)o;
+    if (any)
+        g_oke_gone[i] = true;
+}
+
+/* Turns 3x3 rotation r by the angle |w| dt about the world axis w (r = R(w dt) r). */
+static void debris_turn(float r[9], const float w[3], float dt)
+{
+    float ax = w[0] * dt, ay = w[1] * dt, az = w[2] * dt, a = sqrtf(ax * ax + ay * ay + az * az);
+    if (a < 1e-6f)
+        return;
+    ax /= a, ay /= a, az /= a;
+    float c = cosf(a), sn = sinf(a), t = 1.0f - c;
+    float R[9] = {t * ax * ax + c,      t * ax * ay + sn * az, t * ax * az - sn * ay,
+                  t * ax * ay - sn * az, t * ay * ay + c,      t * ay * az + sn * ax,
+                  t * ax * az + sn * ay, t * ay * az - sn * ax, t * az * az + c};
+    float o[9];
+    for (int col = 0; col < 3; col++)
+        for (int row = 0; row < 3; row++)
+            o[col * 3 + row] = R[0 * 3 + row] * r[col * 3 + 0] + R[1 * 3 + row] * r[col * 3 + 1] +
+                               R[2 * 3 + row] * r[col * 3 + 2];
+    memcpy(r, o, sizeof o);
+}
+
+static void debris_fx(int effect, const float pos[3], const float dir[3])
+{
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
+    float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
+    BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f};
+}
+
+/* One step (FUN_088ef87c for each live fragment), after the simulation's. */
+static void debris_step(float dt)
+{
+    while (g_debris_seen < g_b.break_next) {
+        if (g_b.break_next - g_debris_seen <= MAX_BREAKS)
+            debris_break(&g_b.breaks[g_debris_seen % MAX_BREAKS]);
+        g_debris_seen++;
+    }
+    float g = terrain_fragment_gravity(battle_setup()->map, 58.8f);
+    for (int i = 0; i < MAX_DEBRIS; i++) {
+        Debris *d = &g_debris[i];
+        if (!d->live)
+            continue;
+        d->vel[1] -= g * dt;
+        for (int c = 0; c < 3; c++)
+            d->pos[c] += d->vel[c] * dt;
+        debris_turn(d->rot, d->spin, dt);
+        float ground = g_scene.land ? terrain_height(g_scene.land, d->pos[0], d->pos[2]) : 0.0f;
+        if (d->pos[1] <= ground) {
+            if (d->part) { /* FUN_088f00e0: two pieces hop off */
+                float at[3] = {d->pos[0], ground, d->pos[2]}, v[3] = {d->vel[0], 0.0f, d->vel[2]};
+                debris_pieces(2, at, v, true);
+            }
+            d->live = false;
+            continue;
+        }
+        if (d->part && (int)(debris_rand() * 256.0f) % 8 == 0) {
+            /* smoke 0x23 (scale 2) or 0x1e (scale 3): the scale isn't drawn */
+            float v[3] = {d->vel[0] * 0.1f, d->vel[1] * 0.1f, d->vel[2] * 0.1f};
+            debris_fx(debris_rand() < 0.5f ? 0x23 : 0x1e, d->pos, v);
+        }
+    }
+}
+
+static void debris_reset(uint32_t seed)
+{
+    memset(g_debris, 0, sizeof g_debris);
+    memset(g_oke_gone, 0, sizeof g_oke_gone);
+    g_debris_seen = 0;
+    g_debris_rng = seed * 2654435761u + 1u;
+}
+
+static void draw_debris3d(void)
+{
+    for (int i = 0; i < MAX_DEBRIS; i++) {
+        const Debris *d = &g_debris[i];
+        if (!d->live)
+            continue;
+        ScePspFMatrix4 m = {{d->rot[0], d->rot[1], d->rot[2], 0, d->rot[3], d->rot[4], d->rot[5], 0, d->rot[6],
+                             d->rot[7], d->rot[8], 0, d->pos[0], d->pos[1], d->pos[2], 1}};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&m);
+        if (d->part) {
+            okemodel_draw_bone_part(g_scene.body[d->oke], d->bone, true);
+        } else {
+            Gmo *gm = bullet_model(d->piece);
+            if (gm)
+                gmo_draw(gm);
+        }
+    }
+}
+
+static void draw_oke3d(int i)
+{
+    const Oke *o = &g_b.oke[i];
+    if (g_oke_gone[i])
+        return;
+    oke_model_matrix(o);
+    okemodel_set_tint(g_scene.body[i], oke_shielded(o) ? 0xFFFFC0C0u : 0xFFFFFFFFu);
     uint32_t broken = 0;
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))
@@ -585,6 +841,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
         c->lock = o->locked && o->target >= 0 && o->target < BCAM_OKES ? o->target : -1;
         world_pos(o->x, o->y, c->pos);
+        c->pos[1] += o->motion.h; /* a leap or a flying body's height, as the model is drawn */
         float b0[3];
         if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
             c->pos[1] += b0[1];
@@ -732,7 +989,7 @@ typedef struct ShotVertex {
 #define BULLET_MODELS 0x3d
 #define BULLET_MODEL_NAMES 0x00476498u /* 0x08c7a498 */
 #define BULLET_MODEL_ROWS 0x003C659Cu  /* 0x08bca59c */
-#define BULLET_ROWS 72
+#define BULLET_ROWS BATTLE_BULLET_ROWS /* 0-76: the dispensers' children 69-76 too */
 
 static Gmo *g_bullet_gmo[BULLET_MODELS];
 static bool g_bullet_tried[BULLET_MODELS];
@@ -761,11 +1018,11 @@ static Gmo *bullet_model(int m)
  * no model, which draw_shots3d then shows as a line. */
 static bool draw_bullet3d(const Shot *s)
 {
-    if (s->bullet < 0 || s->bullet >= BULLET_ROWS)
+    int ids[2];
+    if (s->bullet < 0 || battle_shot_models(s, ids) == 0)
         return false;
     uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
-    int head = (int)gamedata_word(row, BULLET_MODELS), tail = (int)gamedata_word(row + 4, BULLET_MODELS);
-    Gmo *mh = bullet_model(head), *mt = bullet_model(tail);
+    Gmo *mh = bullet_model(ids[0]), *mt = bullet_model(ids[1]);
     if (!mh && !mt)
         return false;
     float p[3];
@@ -1003,15 +1260,9 @@ static void draw_shots3d(void)
         const Shot *s = &g_b.shots[i];
         if (!s->live)
             continue;
-        if (s->mine < 0 && !s->melee && s->bullet >= 0 && s->bullet < BULLET_ROWS) {
-            uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
-            if (bullet_model((int)gamedata_word(row, BULLET_MODELS)) ||
-                bullet_model((int)gamedata_word(row + 4, BULLET_MODELS)))
-                continue; /* drawn as its model above */
-        }
-        if (s->mine >= 0 && s->mine < DISPENSERS &&
-            bullet_model((int)gamedata_word(DISPENSER_ROWS + (uint32_t)s->mine * 0x34u, BULLET_MODELS)))
-            continue; /* a mine drawn as its model above */
+        int ids[2];
+        if (battle_shot_models(s, ids) > 0 && (bullet_model(ids[0]) || bullet_model(ids[1])))
+            continue; /* drawn as its model above (bullets 0-76, mines) */
         float a[3], b[3];
         world_pos(s->x, s->y, a);
         /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
@@ -1420,6 +1671,7 @@ static void draw_scene3d(void)
     oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
+    draw_debris3d();
     oke_lights_off();
     draw_shots3d();
     draw_smoke3d();
@@ -2220,13 +2472,15 @@ static void draw_status(const Oke *me)
  *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
  *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
  *     style 1, right-aligned at (+0x125, +0x14), colour 5.
+ *   - for a flying body (move type 4), its height "H:%dM" (FUN_0890073c) at
+ *     (+10, +0x14), the same style.
  * Not ported: the two bs_trnbrk marks (state +0xb6a0 at (+0xED, +0x10), +0xb118 at
- * (+0x11A, +1)) and the "H:%dM" height of flying OKEs (state 4), which the port's
- * simulation doesn't have. */
+ * (+0x11A, +1)). */
 #define ACTION_NAMES 0x0047B248u   /* 0x08c7f248 */
 #define ACTION_DEFEATED 0x0047B3CCu /* 0x08c7f3cc */
 #define ACTION_JOIN 0x003ED508u    /* 0x08bf1508 */
 #define ACTION_KMH 0x003ED514u     /* 0x08bf1514 */
+#define ACTION_HEIGHT 0x003ED50Cu  /* 0x08bf150c */
 
 static void draw_action(const Oke *me)
 {
@@ -2256,6 +2510,16 @@ static void draw_action(const Oke *me)
         int tw = 0, th = 0;
         text_measure(text, &st, &tw, &th);
         text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
+    }
+    if (me->hp > 0 && me->motion.move_type == 4) {
+        /* FUN_0890073c: a flying body's height (+0xb68c, the height it holds),
+         * "H:%dM" (0x08bf150c), rounded, at (+10, +0x14), left-aligned */
+        char fmt[16], s[16];
+        ed_string(ACTION_HEIGHT, fmt, sizeof fmt);
+        if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
+            snprintf(fmt, sizeof fmt, "H:%%dM");
+        snprintf(s, sizeof s, fmt, (int)(me->motion.altitude + 0.5f) % 1000);
+        hud_text_queue(s, w.x + 10, w.y + 0x14, 1, 0, 5);
     }
     if (me->hp > 0) {
         char fmt[16], s[16];
@@ -3386,6 +3650,7 @@ static void mode_start(bool story, bool menu)
 {
     memset(&g, 0, sizeof g);
     g_scene.map = -1;
+    g_scene.land_map = -1;
     if (!font_init())
         SDL_Log("[battle] fonts unavailable");
     music_lists_build(); /* FUN_088d3d80: the BGM Player's lists for this mode */
@@ -3474,6 +3739,7 @@ static void replay_play(float dt)
         g_b.pad_ly = st->ly;
         chip_trail_clear();
         battle_sim_step(&g_b, st->dt);
+        debris_step(st->dt);
         console_update();
         g.play_at++;
         ran++;
@@ -3722,6 +3988,7 @@ int battle_mode_update(float dt)
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                debris_step(step_dt);
                 replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
             }

@@ -1797,6 +1797,24 @@ int terrain_gravity_kind(int map)
     return kind >= 0 && kind <= 2 ? kind : -1;
 }
 
+int terrain_radiation(int map)
+{
+    char path[64];
+    SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
+    uint8_t p[0x140];
+    if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
+        memcmp(p, "CHLG", 4))
+        return 0;
+    int32_t row;
+    memcpy(&row, p + 8, 4);
+    if (row < 0 || row > 0xFF)
+        return 0;
+    int level = (int)gamedata_word(STAGE_SETUP + 16u * (uint32_t)row + 4u, 0);
+    if (level < 0 || level > 4)
+        return 0;
+    return (int)gamedata_word(0x004352D4u + 4u * (uint32_t)level, 0); /* 0x08c392d4 */
+}
+
 float terrain_gravity(int map, float fallback)
 {
     int kind = terrain_gravity_kind(map);
@@ -1806,6 +1824,19 @@ float terrain_gravity(int map, float fallback)
     float g;
     memcpy(&g, &w, sizeof g);
     return g > 0.0f ? g : fallback;
+}
+
+/* CStageSetup's fragment gravity (FUN_08ab15c8: 0x08c392e8 by the gravity kind),
+ * which CFragmentMgr pulls its pieces down with (FUN_088f0288 / FUN_088ef87c). */
+float terrain_fragment_gravity(int map, float fallback)
+{
+    int kind = terrain_gravity_kind(map);
+    if (kind < 0 || kind > 2)
+        return fallback;
+    uint32_t w = gamedata_word(0x004352E8u + 4u * (uint32_t)kind, 0);
+    float g;
+    memcpy(&g, &w, sizeof g);
+    return g > 0.0f && g < 10000.0f ? g : fallback;
 }
 
 void terrain_free(Terrain *t)
@@ -1836,6 +1867,17 @@ void terrain_extent(const Terrain *t, float out[4])
     out[1] = t->min_z;
     out[2] = t->size_x;
     out[3] = t->size_z;
+}
+
+/* CBattleScene +0xd4b84 (FUN_08862ce4): the highest point of the land grid's cell
+ * boxes, the top of any cell corner. */
+float terrain_max_height(const Terrain *t)
+{
+    float top = 0.0f;
+    for (int v = t->off_z; v <= t->off_z + t->cells_z; v++)
+        for (int u = t->off_x; u <= t->off_x + t->cells_x; u++)
+            top = fmaxf(top, cell_h(t, u, v));
+    return top;
 }
 
 /* CLandGridMngr's height (FUN_08926d04): the plane of the cell's triangle under the
