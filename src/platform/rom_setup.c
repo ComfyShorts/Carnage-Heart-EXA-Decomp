@@ -1111,8 +1111,8 @@ bool rom_setup_run(const RomSetupArgs *args)
                 continue;
         }
         if (!u.ren) { /* nothing more can be asked */
-            SDL_Log("[setup] %s", u.state == ST_ASK_ISO ? "needs your ISO: chexa-pc --iso FILE"
-                                                         : "needs the decrypted EBOOT: chexa-pc --eboot FILE");
+            SDL_Log("[setup] %s", u.state == ST_ASK_ISO ? "needs your ISO: CarnageHeartEXA-PC --iso FILE"
+                                                         : "needs the decrypted EBOOT: CarnageHeartEXA-PC --eboot FILE");
             u.state = ST_QUIT;
             break;
         }

@@ -404,7 +404,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "\n"
         "[folders]\n"
         "# Empty = the port's default. Used at the next start, when the command line doesn't name one.\n"
-        "# A relative path is from chexa-pc's folder; on Windows \\path is on chexa-pc's own drive.\n"
+        "# A relative path is from the port's folder; on Windows \\path is on the port's own drive.\n"
         "disc = %s\n"
         "saves = %s\n"
         "elf = %s\n"

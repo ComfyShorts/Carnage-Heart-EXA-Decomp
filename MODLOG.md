@@ -2,6 +2,22 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: The program's own messages use its new name
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** user-facing text inside the exe no longer says "chexa-pc" or uses
+  `\psp\chexa`: the F1 Folders page's portable note (example now `\Games\MyDisc`), the
+  settings.ini comment, the log lines and `--controls` / `--list-gamepads` hints now say
+  CarnageHeartEXA-PC or "the port". Kept on purpose: the old `%APPDATA%\chexa-pc` folder the
+  one-time copy reads, and the replay files' build tag.
+- **Why:** owner's ask before the v0.1.0 release.
+- **Real or guess or not tested:** Linux build and settings / portable / rom_setup tests pass;
+  not tested on Windows.
+- **How to test:** F1 > Settings > Folders: the note names `\Games\MyDisc`.
+- **Docs updated:** none (docs keep `C:\psp\chexa` as a developer example).
+- **Known gaps:** none.
+
 ## 2026-12-11: run.bat no longer names C:\psp\chexa
 
 - **Date:** 2026-12-11
