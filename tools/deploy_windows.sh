@@ -3,7 +3,7 @@
 #
 #   tools/deploy_windows.sh [DEST]      DEST defaults to /mnt/c/chexa-pc-windows
 #
-# 1. Runs tools/build_windows.sh (deps, build, package into dist/chexa-pc-windows/).
+# 1. Runs tools/build_windows.sh (deps, build, package into dist/CarnageHeartEXA/).
 # 2. Copies the package into DEST with rsync, without --delete: files in DEST that
 #    aren't in the package (EBOOT.elf, the data/ folder with the saves and config,
 #    anything else) are kept. Only the package's own files (CarnageHeartEXA-PC.exe, the DLLs,
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-PKG="$ROOT/dist/chexa-pc-windows"
+PKG="$ROOT/dist/CarnageHeartEXA"
 DEST=${1:-/mnt/c/chexa-pc-windows}
 DEST=${DEST%/}
 

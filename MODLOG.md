@@ -27,6 +27,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Docs updated:** `docs/windows.md`, `docs/mod-features/rom-setup.md`, `portable-install.md`,
   every page that named `chexa-pc.exe`.
 - **Known gaps:** the exe has no icon of its own yet.
+- **Also (owner's ask):** the package / release folder is now `dist/CarnageHeartEXA/` (was
+  `dist/chexa-pc-windows/`); `deploy_windows.sh`'s default destination stays `C:\chexa-pc-windows`
+  so the owner's saves and settings there aren't left behind.
 
 ## 2026-12-11: First-start game files setup from the player's ISO
 

@@ -8,7 +8,7 @@
 #      ATRAC3plus decoders the opening movie and the music use) built from source into
 #      .deps/ffmpeg-mingw-i686;
 #   3. CarnageHeartEXA-PC.exe and the tests with the "windows" CMake preset, into build/win32;
-#   4. dist/chexa-pc-windows/: the exe, the DLLs it needs, run.bat, the licences.
+#   4. dist/CarnageHeartEXA/: the exe, the DLLs it needs, run.bat, the licences.
 #
 #   tools/build_windows.sh [--deps-only] [--no-package] [--jobs N]
 #
@@ -120,7 +120,7 @@ cmake --build --preset "$PRESET" -j "$JOBS"
 [ "$PACKAGE" = 1 ] || exit 0
 
 # ---- 4. dist/ ----
-DIST=$ROOT/dist/chexa-pc-windows
+DIST=$ROOT/dist/CarnageHeartEXA
 echo "== packaging $DIST"
 rm -rf "$DIST"
 mkdir -p "$DIST/licenses"

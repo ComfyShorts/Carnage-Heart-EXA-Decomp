@@ -8,7 +8,7 @@ settings.
 ## What goes where
 
 ```
-chexa-pc-windows\          (the folder tools/deploy_windows.sh fills; any name works)
+CarnageHeartEXA\           (the release folder; tools/deploy_windows.sh fills C:\chexa-pc-windows; any name works)
   CarnageHeartEXA-PC.exe, the DLLs, run.bat, README.txt, licenses\
   EBOOT.elf                (your decrypted EBOOT: the menus' text)
   data\

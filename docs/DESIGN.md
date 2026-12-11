@@ -1509,7 +1509,7 @@ Some examples: `io_disc` (the file layer), `gu_render` (renderer pixels),
   the PSP, so the game's data structures keep their layout. `tools/setup_pc_deps.sh`
   puts the 32-bit libraries in `.deps/` without root.
 - The Windows build is cross-compiled from Linux/WSL with MinGW-w64 by
-  `tools/build_windows.sh`, into `dist/chexa-pc-windows/` (the exe, the SDL3 and
+  `tools/build_windows.sh`, into `dist/CarnageHeartEXA/` (the exe, the SDL3 and
   FFmpeg DLLs, `run.bat`). See [windows.md](windows.md).
 - Wine runs the Windows build on Linux for quick checks, but it is not proof: Windows
   behaviour is confirmed only by the owner on real Windows.

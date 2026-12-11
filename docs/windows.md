@@ -26,7 +26,7 @@ tools/build_windows.sh              # deps, build, package
 3. **The port:** configures and builds with the `windows` CMake preset
    (`cmake/toolchain-mingw.cmake`) into `build/win32/`. This builds `CarnageHeartEXA-PC.exe` and
    the test programs.
-4. **The package:** fills `dist/chexa-pc-windows/` with:
+4. **The package:** fills `dist/CarnageHeartEXA/` with:
    - `CarnageHeartEXA-PC.exe`, `SDL3.dll`, `avcodec-62.dll` and `avutil-60.dll`;
    - `run.bat` and a short `README.txt`;
    - `licenses/` (SDL's zlib licence, FFmpeg's LGPL, and how the DLLs were built).
@@ -44,7 +44,7 @@ was taken after checking its release signature (FFmpeg release key
 ### Copying it to Windows
 
 From WSL, `tools/deploy_windows.sh [DEST]` runs `tools/build_windows.sh` and copies
-`dist/chexa-pc-windows/` to `DEST` (default `/mnt/c/chexa-pc-windows`, which is
+`dist/CarnageHeartEXA/` to `DEST` (default `/mnt/c/chexa-pc-windows`, which is
 `C:\chexa-pc-windows`):
 
 - It copies with `rsync` and never deletes anything in `DEST`. Files there that aren't
@@ -88,7 +88,7 @@ checks the exe's and DLLs' imports and warns if anything else turns up.
 
 ## Running
 
-Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
+Copy `dist/CarnageHeartEXA/` anywhere on the Windows side, for example
 `C:\Games\chexa-pc`. On the first start with no game files found, the port opens its
 setup window and asks for your ISO and PPSSPP's decrypted EBOOT dump
 ([mod-features/rom-setup.md](mod-features/rom-setup.md)). Or put the game's files in
