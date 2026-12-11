@@ -83,13 +83,12 @@ static void replay_menu_draw(void);
 #define OKE_HW_ACCENT_COLOR 0x24C /* its accent colour (FUN_089ed25c) */
 #define OKE_HW_EMBLEM_PAL 0x200   /* the emblem's 16-colour palette; pixels at +0 */
 #define OKE_HW_EMBLEM_SLOTS 0x254 /* which emblem slots show (FUN_08a6b288) */
-/* A scenery model's box (land/mapNN/mapNN_nature0M_n.bbx, "BBOX": the count at 0x10,
- * then 0x30 bytes a box from 0x40: centre f32 x 3 at +0, size f32 x 3 at +0x10, an int
- * at +0x20, 0 in the desert's, not read). The radar shows each one (FUN_088630a8). */
-#define SCENERY_BOXES 8
-typedef struct SceneryBox {
-    float c[3], size[3];
-} SceneryBox;
+/* A scenery model's boxes (land/mapNN/mapNN_nature0M_n.bbx intact, _d.bbx broken;
+ * "BBOX", CBoundingBoxObject FUN_08b05bb4: the count at 0x10, the boxes from the
+ * offset at 0x14, 0x30 bytes each: centre f32 x 3 at +0, full size f32 x 3 at +0x10,
+ * a turn about the vertical f32 at +0x20 (0 in every file); extra words, their count
+ * at 0x1c and offset at 0x20). SceneryBox is battle_sim.h's. The radar shows each
+ * intact box (FUN_088630a8). */
 
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
@@ -102,8 +101,12 @@ static struct {
     /* the generator's scenery models (CStageModel, FUN_08aaa3ac): nature00-02, then
      * a built map's build00-06 (TERRAIN_BUILD_MODEL on) */
     Gmo *nature[TERRAIN_MODELS];
-    SceneryBox nature_box[TERRAIN_MODELS][SCENERY_BOXES]; /* each model's _n.bbx boxes */
-    int nature_boxes[TERRAIN_MODELS];
+    /* each model's boxes by state (0 _n.bbx, 1 _d.bbx) and the files' first extra
+     * word (set: the object breaks without blowing up, FUN_08aac27c) */
+    SceneryBox nature_box[TERRAIN_MODELS][2][SCENERY_BOXES];
+    int nature_boxes[TERRAIN_MODELS][2];
+    bool nature_quiet[TERRAIN_MODELS][2];
+    int prop_scenery[MAX_SCENERY]; /* the land's prop i -> g_b.scenery index, -1 none */
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3];
@@ -157,6 +160,65 @@ static void land_load(void)
     g_scene.land_seed = set->land_seed;
 }
 
+/* One state's box file (CStageModel FUN_08aaadf0 / FUN_08aaae58: "_n" intact,
+ * "_d" broken) into out[], its first extra word into *quiet. */
+static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *out, int *count, bool *quiet)
+{
+    char path[64];
+    *count = 0;
+    *quiet = false;
+    snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_%s.bbx", fm, fm, kind, m, state ? "d" : "n");
+    int32_t size = fileio_file_size(path);
+    uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
+    if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
+        int32_t n, off, nx, xoff;
+        memcpy(&n, b + 0x10, 4);
+        memcpy(&off, b + 0x14, 4);
+        memcpy(&nx, b + 0x1c, 4);
+        memcpy(&xoff, b + 0x20, 4);
+        for (int i = 0; i < n && i < SCENERY_BOXES && off >= 0x40 && off + 0x30 * (i + 1) <= size; i++) {
+            SceneryBox *x = &out[(*count)++];
+            memcpy(x->c, b + off + 0x30 * i, sizeof x->c);
+            memcpy(x->size, b + off + 0x30 * i + 0x10, sizeof x->size);
+            memcpy(&x->yaw, b + off + 0x30 * i + 0x20, sizeof x->yaw);
+        }
+        if (nx > 0 && xoff >= 0x40 && xoff + 4 <= size) {
+            int32_t w;
+            memcpy(&w, b + xoff, 4);
+            *quiet = w != 0;
+        }
+    }
+    SDL_free(b);
+}
+
+/* CStageObjectMngr (FUN_08aad64c / FUN_08aadaec): one object per placed piece, in the
+ * land's order, at its cell's middle on the ground, turned as it's drawn. */
+static void scenery_start(void)
+{
+    int n = 0;
+    const TerrainProp *props = terrain_props(g_scene.land, &n);
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    g_b.n_scenery = 0;
+    for (int i = 0; i < MAX_SCENERY; i++)
+        g_scene.prop_scenery[i] = -1;
+    for (int i = 0; i < n && i < MAX_SCENERY; i++) {
+        const TerrainProp *pr = &props[i];
+        int k = pr->model;
+        const Gmo *g = k < TERRAIN_MODELS ? g_scene.nature[k] : NULL;
+        if (!g)
+            continue;
+        float fx = (pr->x - e[0]) / e[2] * FIELD, fy = (pr->z - e[1]) / e[3] * FIELD;
+        float h = terrain_height(g_scene.land, pr->x, pr->z);
+        g_scene.prop_scenery[i] = battle_scenery_add(
+            &g_b, fx, fy, h, 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, k, gmo_part_count(g) > 1,
+            g_scene.nature_box[k][0], g_scene.nature_boxes[k][0], g_scene.nature_quiet[k][0],
+            g_scene.nature_box[k][1], g_scene.nature_boxes[k][1], g_scene.nature_quiet[k][1]);
+    }
+    SDL_Log("[battle] scenery: %d objects", g_b.n_scenery);
+}
+
 static void scene_load(void)
 {
     const BattleSetup *set = battle_setup();
@@ -184,26 +246,32 @@ static void scene_load(void)
         for (int k = 0; k < TERRAIN_MODELS; k++) {
             gmo_free(g_scene.nature[k]);
             g_scene.nature[k] = NULL;
-            g_scene.nature_boxes[k] = 0;
             char path[64];
             const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
             int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
             snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", fm, fm, kind, m);
             if (fileio_file_size(path) > 0)
                 g_scene.nature[k] = gmo_load(path);
-            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", fm, fm, kind, m);
-            int32_t size = fileio_file_size(path);
-            uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
-            if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
-                int32_t n;
-                memcpy(&n, b + 0x10, 4);
-                for (int i = 0; i < n && i < SCENERY_BOXES && 0x40 + 0x30 * (i + 1) <= size; i++) {
-                    SceneryBox *x = &g_scene.nature_box[k][g_scene.nature_boxes[k]++];
-                    memcpy(x->c, b + 0x40 + 0x30 * i, sizeof x->c);
-                    memcpy(x->size, b + 0x50 + 0x30 * i, sizeof x->size);
+            for (int st = 0; st < 2; st++)
+                load_boxes(fm, kind, m, st, g_scene.nature_box[k][st], &g_scene.nature_boxes[k][st],
+                           &g_scene.nature_quiet[k][st]);
+            /* CStageObject (FUN_08aab88c): a model with no intact boxes gets one box
+             * round the whole model (FUN_08aac9dc), and its broken state uses that too */
+            if (g_scene.nature[k] && g_scene.nature_boxes[k][0] < 1) {
+                float bd[6];
+                gmo_bounds(g_scene.nature[k], bd);
+                SceneryBox *x = &g_scene.nature_box[k][0][0];
+                for (int a = 0; a < 3; a++) {
+                    x->c[a] = (bd[a] + bd[3 + a]) * 0.5f;
+                    x->size[a] = bd[3 + a] - bd[a];
+                }
+                x->yaw = 0.0f;
+                g_scene.nature_boxes[k][0] = 1;
+                if (gmo_part_count(g_scene.nature[k]) > 1) {
+                    g_scene.nature_box[k][1][0] = *x;
+                    g_scene.nature_boxes[k][1] = 1;
                 }
             }
-            SDL_free(b);
         }
         g_scene.map = map;
     }
@@ -414,6 +482,7 @@ static bool start_battle(void)
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
+    scenery_start();
     battle_camera_reset(&g_cam, seed);
     g.stick_latch = 0;
     if (perf_t0)
@@ -615,8 +684,59 @@ static bool oke_bone_world(int i, int bone, ScePspFMatrix4 *out)
                                      OKE_BONES, bone, out);
 }
 
+/* CFragmentMgr FUN_088f0408 -> FUN_088f18b4 for each box of the broken scenery
+ * object's state: the box is cut into cells (its size / 3.5 across, / 4 up, at least
+ * one each way), and each cell throws one piece (ef_piece00-02 at random) from its
+ * middle, moved up to 3 either way on each axis, at 50-80 in a random direction,
+ * turned up when it starts within 5 of the first cell's height going down. */
+static void debris_scenery(const BattleBreak *br)
+{
+    if (br->scenery < 0 || br->scenery >= g_b.n_scenery || br->state < 0 || br->state > 1)
+        return;
+    const Scenery *o = &g_b.scenery[br->scenery];
+    float base[3];
+    world_pos(o->x, o->y, base);
+    base[1] = o->ground;
+    for (int k = 0; k < o->n_box[br->state]; k++) {
+        const SceneryBox *bx = &o->box[br->state][k];
+        float a = o->turn + bx->yaw, c = cosf(a), sn = sinf(a);
+        /* the box's axes in the world (sceGumRotateY's turn) and its middle */
+        float ax[3] = {c, 0.0f, -sn}, az[3] = {sn, 0.0f, c};
+        float ot = cosf(o->turn), os = sinf(o->turn);
+        float mid[3] = {base[0] + ot * bx->c[0] + os * bx->c[2], base[1] + bx->c[1],
+                        base[2] - os * bx->c[0] + ot * bx->c[2]};
+        int nx = SDL_max(1, (int)(bx->size[0] / 3.5f)), ny = SDL_max(1, (int)(bx->size[1] * 0.25f)),
+            nz = SDL_max(1, (int)(bx->size[2] / 3.5f));
+        float cx = bx->size[0] / (float)nx, cy = bx->size[1] / (float)ny, cz = bx->size[2] / (float)nz;
+        float lx0 = -bx->size[0] * 0.5f + cx * 0.5f, ly0 = -bx->size[1] * 0.5f + cy * 0.5f,
+              lz0 = -bx->size[2] * 0.5f + cz * 0.5f;
+        float first_y = mid[1] + ly0;
+        for (int iy = 0; iy < ny; iy++)
+            for (int ix = 0; ix < nx; ix++)
+                for (int iz = 0; iz < nz; iz++) {
+                    Debris *d = debris_new();
+                    if (!d)
+                        return;
+                    float lx = lx0 + cx * (float)ix, ly = ly0 + cy * (float)iy, lz = lz0 + cz * (float)iz;
+                    d->piece = DEBRIS_PIECE0 + (int)(debris_rand() * 3.0f) % 3;
+                    d->oke = d->bone = -1;
+                    for (int r = 0; r < 3; r++)
+                        d->pos[r] = mid[r] + ax[r] * lx + az[r] * lz + (r == 1 ? ly : 0.0f) +
+                                    debris_rand() * 6.0f - 3.0f;
+                    debris_dir(12.566371f, d->spin);
+                    debris_dir(debris_rand() * 30.0f + 50.0f, d->vel);
+                    if (d->pos[1] - first_y < 5.0f && d->vel[1] < 0.0f)
+                        d->vel[1] = -d->vel[1];
+                }
+    }
+}
+
 static void debris_break(const BattleBreak *br)
 {
+    if (br->oke < 0) {
+        debris_scenery(br);
+        return;
+    }
     int i = br->oke;
     if (i < 0 || i >= g_b.count)
         return;
@@ -1595,12 +1715,17 @@ static void draw_scenery(void)
         const Gmo *g = g_scene.nature[props[i].model];
         if (!g)
             continue;
+        /* the object's state (CStageObject +0x64): gone ones aren't drawn */
+        int si = i < MAX_SCENERY ? g_scene.prop_scenery[i] : -1;
+        int state = si >= 0 && si < g_b.n_scenery ? g_b.scenery[si].state : 0;
+        if (state >= 2)
+            continue;
         ScePspFVector3 at = {props[i].x, terrain_height(g_scene.land, props[i].x, props[i].z), props[i].z};
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
         sceGumTranslate(&at);
         sceGumRotateY(6.2831855f - (float)props[i].turn * 3.1415927f * 0.125f);
-        gmo_draw(g);
+        gmo_draw_scenery(g, state);
     }
 }
 
@@ -3174,8 +3299,8 @@ static void draw_radar_oke(const Oke *me)
     for (int i = 0; dot && i < n_props; i++) {
         const TerrainProp *pr = &props[i];
         float a = 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, c = cosf(a), sn = sinf(a);
-        for (int b = 0; b < g_scene.nature_boxes[pr->model]; b++) {
-            const SceneryBox *box = &g_scene.nature_box[pr->model][b];
+        for (int b = 0; b < g_scene.nature_boxes[pr->model][0]; b++) {
+            const SceneryBox *box = &g_scene.nature_box[pr->model][0][b];
             float hx = box->size[0] * 0.5f + 0.70710677f / scale, hz = box->size[2] * 0.5f + 0.70710677f / scale;
             static const float k_corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
             HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);

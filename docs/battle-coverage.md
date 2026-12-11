@@ -77,6 +77,6 @@ past 50 (Radar still doubles it). On a stage with fog the fog thickens toward bl
 ## Also missing
 
 - Mines can't be shot by ordinary bullets, and that matches the game: the bullet collision in `FUN_08865a2c` only reports an OKE (1), a scenery piece (2) or the ground (3), and `FUN_08813fa4` acts on those. Mines are only cleared by kind 0x11 bullets (`FUN_08816138`, 30 units), the Sonic Blaster wave and the mine-homing children of Earthquake and Polar Bear.
-- Scenery is not solid in the port. In the game a bullet that hits a piece (result 2) takes the bullet's attack off the piece's HP (`FUN_08aac39c`, record 0x7c bytes, HP +0x70, state +0x64), a piece at 0 HP swaps to its next model (`FUN_08aac240`) or explodes into fragments (`FUN_0886150c` CBattleScene::ExplodeStageObject, `FUN_088f0408`), and the bullet plays its object-hit effect and sound (`FUN_0881074c`). Mines that touch a piece blow up. Not ported: needs the pieces' collision boxes first.
+- Scenery (2026-12-11): bullets and mines meet the rocks' and buildings' boxes, the objects lose HP and break or blow up (see docs/battle.md "Scenery (rocks)"). Still missing: OKEs walking into them, melee and wreck fragments hitting them.
 - Set Flying Altitude (chip 0x2C) still does nothing (its code isn't in the export).
 - Turret Firing Direction.

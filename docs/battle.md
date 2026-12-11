@@ -731,7 +731,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | OKE choice | **Real** | the cards chosen on the Test Program's team windows (up to three a team), the members of the Team Formation team chosen in the arena (the save's `COkeDataBase` records as OKE Configuration left them, or the simulation OKEs from the pack), and all of the arena opponent's OKE files (`+4` count, `+0x14` + 0x40 n) |
 | Teams and spawn positions | **Real** | up to three OKEs a side (`TEAM_SIZE`, `CTeamDataBase`'s three `CFormationDataBase`). Placement as `CBattleScene` `FUN_08869a28` does it: each member's formation spot (`+0x24`: 0-8) is a point of the 3 × 3 grid at `0x08bd7d10` (x ±60 / 0, z -60 / -120 / -180), scaled by map size / 540; the enemy team (the game's team 0) keeps the point and faces the centre, yours takes it mirrored (-x, -z) and turned round. A member without a spot takes the free ones in the order at `0x08c3e228` (4, 3, 5, ...: the middle of the second row, then its sides). Arena opponents' spots come from their record (`+0xD4`). The game's nudge of 16 units away from obstacles near a spot isn't done |
 | End of the battle and the winner | **Real** (partly) | the judge (`FUN_088689c8`) ends the battle once a team has no live OKE (`FUN_0881f908`), at the time limit, or, under Defeat Leader, once a team's leader (member 0, `FUN_0881f860`) is destroyed; the time it fell is kept (`+0xd4b94`, -1 while it stands). A team with none left loses. Otherwise the winner follows the Test Program's condition (`CBattleParam +0`, chosen on the Conditions popup, 2026-12-07; `FUN_08874ec0`): 0 Durability Left % (the higher average HP %, destroyed OKEs counting 0, `FUN_0889dfa0`), 1 Remaining OKEs (`FUN_0889e054`), 2 OKEs & Durability (count, then HP %, `FUN_0889e07c`), 3 Defeat Leader (a standing leader beats a fallen one; both fallen: the one that fell later wins, `FUN_0889e0c4`); equal is a draw. The Battle Arena and missions still use condition 0 (their own conditions 0-6, record `+0x11C`, aren't passed in) |
-| Damage Settings | **Real** (2026-12-07) | `CBattleParam +0x18 + 4 i` (`FUN_0887e260`), the Test Program only: Knock Down off (i 0) stops every knock-down (the check in `FUN_08851d30`); Weapon Dam. off (1) keeps the HP of the parts on weapon mounts, Armor Dam. off (2) of every other part (`FUN_088412b0`: hits and the wreck's part bursts). The OKE's own HP still drops. **Guess:** the game asks that the mount's weapon is in use (`+0xa300`), the port takes every mount; in a part burst with the part's switch off the port still plays the burst's effect and sound. Obst. Dam. (3, `FUN_08aac39c`) does nothing: the port's battles have no obstacles that break |
+| Damage Settings | **Real** (2026-12-07) | `CBattleParam +0x18 + 4 i` (`FUN_0887e260`), the Test Program only: Knock Down off (i 0) stops every knock-down (the check in `FUN_08851d30`); Weapon Dam. off (1) keeps the HP of the parts on weapon mounts, Armor Dam. off (2) of every other part (`FUN_088412b0`: hits and the wreck's part bursts). The OKE's own HP still drops. **Guess:** the game asks that the mount's weapon is in use (`+0xa300`), the port takes every mount; in a part burst with the part's switch off the port still plays the burst's effect and sound. Obst. Dam. (3, `FUN_08aac39c`) off keeps the scenery's HP (2026-12-11) |
 | Targets with several enemies | Stand-in | `CBattleOke` keeps the target its search chips found (`FUN_08841bd8`); the port takes the nearest live enemy in the chip's range for the search, lock-on, Select and Fire and Auto Rotate chips and keeps it as the target, else the nearest live enemy. Friendly fire is off: shots and mines only hit the other team. With one OKE a side the battles are exactly as before (the 200 preset battles give the same results with the old spawn distance) |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
@@ -1063,9 +1063,21 @@ are the yellow dots on PPSSPP's radar.
 
 Real: all of the above. **Checked** against a PPSSPP desert save state: with the
 battle's seed all 20 rocks are on the game's cells with the game's heights (test
-`desert_seed`; `desert_scenery` pins the count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
-Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20. Built maps (byte 0x1F = 1) place their own
+`desert_seed`; `desert_scenery` pins the count). Built maps (byte 0x1F = 1) place their own
 pieces instead (see "Built maps' pieces").
+
+**Solid and breakable (2026-12-11)**: each placed piece is a CStageObject (CStageObjectMngr at CBattleScene
+`+0x6588`, `FUN_08aad64c` nature / `FUN_08aadaec` built). Its boxes come from `_n.bbx` (intact) and `_d.bbx`
+(broken); the box's f32 at `+0x20` is a turn about the vertical (0 in every file); the file's first extra word
+says how it breaks. HP = the intact boxes' volume, 50-1200 (`FUN_08aab080`). A model with more than one part
+(`FUN_08aac600`) shows part 0 while intact (`FUN_08aac624`) and part 1 once broken (`FUN_08aac784`); the port
+drew both parts at once before. A bullet that meets a box (the Collision's hit kind 2) takes the bullet's attack
+off the HP when Obst. Dam. is on (`FUN_08aac39c`), plays its hit effect and sound (`FUN_0881074c`) and never
+splits; at 0 HP the object throws rubble (`FUN_088f18b4`), blows up (`FUN_0886150c`: area blast r 40, 40-180,
+effect 0x2d, sound 0x33) or plays sound 0x34, and turns broken (HP full again) or goes. A mine that touches a box
+blows up. Test `battle_scenery`. **Not ported yet**: OKEs walking into the boxes (they still pass through),
+melee and wreck fragments hitting them, the Scan for Obstacles chip, the `piece_*` boxes. Not tested on Windows or
+against PPSSPP.
 
 ### Fog
 
@@ -1135,9 +1147,6 @@ the camera, then less by +0x28 per unit; the pan is the direction across the vie
 
 Not played yet:
 
-- shots hitting obstacles (FUN_0881074c) and scenery destroyed (0x34): the port has no
-  obstacles (shots hitting the ground play their row's `+0x18`, FUN_0881086c, since
-  2026-12-07);
 - mines and dispensers (`0x08bcb8e4` + row × 0x34, FUN_08816014), their child shots;
 - the body's movement sounds (walking, jumps, landing, turning: FUN_089f224c ..
   FUN_089f293c, the same table's other columns), the system effects used in battle
@@ -1151,8 +1160,8 @@ screen. See "Music" in `docs/screens.md`.
 ## Missing
 
 - **The battle field**: scenery for the other painter's maps (`build*`, `piece_*`; the
-  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), obstacles (the
-  `.bbx` boxes as collision), the map size's field and barricades, the other maps'
+  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), OKEs blocked by
+  the scenery's `.bbx` boxes (bullets and mines meet them since 2026-12-11), the map size's field and barricades, the other maps'
   tiles, and where the game puts the distant models (the desert's PPSSPP shots show
   its mountains much taller and nearer than the port's, which stand at the field's
   centre unscaled: **not read yet**).
