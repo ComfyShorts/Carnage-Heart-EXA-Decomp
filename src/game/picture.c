@@ -429,3 +429,47 @@ void picture_draw_rect(const Picture *p, int x, int y, int z, int u, int v, int 
 {
     picture_draw_ex(p, x, y, z, w, h, u, v, w, h, blend, color, 1, 1, flip, corner);
 }
+
+/* ---- texels of an indexed picture (frame 0, level 0), swizzled or not ---- */
+
+static uint8_t *texel_byte(Picture *p, int x, int y, int *shift)
+{
+    GimImage *im = &p->image;
+    int bx = x * im->bpp / 8; /* the byte across the row */
+    int row = im->pitch_px * im->bpp / 8;
+    size_t off;
+    if (im->swizzled) /* 16-byte x 8-row blocks, row by row */
+        off = ((size_t)(y / 8) * (size_t)(row / 16) + (size_t)(bx / 16)) * 128 + (size_t)(y % 8) * 16 + (size_t)(bx % 16);
+    else
+        off = (size_t)y * (size_t)row + (size_t)bx;
+    *shift = im->bpp == 4 ? (x & 1) * 4 : 0;
+    return (uint8_t *)(uintptr_t)im->frame_data[0] + off;
+}
+
+int picture_texel_index(Picture *p, int x, int y)
+{
+    if (!p || (p->image.bpp != 4 && p->image.bpp != 8) || x < 0 || y < 0 || x >= p->image.width ||
+        y >= p->image.height || !p->image.frame_data[0])
+        return -1;
+    int sh;
+    uint8_t *b = texel_byte(p, x, y, &sh);
+    return p->image.bpp == 4 ? (*b >> sh) & 15 : *b;
+}
+
+void picture_set_texel_index(Picture *p, int x, int y, int index)
+{
+    if (!p || (p->image.bpp != 4 && p->image.bpp != 8) || x < 0 || y < 0 || x >= p->image.width ||
+        y >= p->image.height || !p->image.frame_data[0])
+        return;
+    int sh;
+    uint8_t *b = texel_byte(p, x, y, &sh);
+    if (p->image.bpp == 4)
+        *b = (uint8_t)((*b & ~(15 << sh)) | (index & 15) << sh);
+    else
+        *b = (uint8_t)index;
+}
+
+int picture_levels(const Picture *p)
+{
+    return p ? p->image.levels : 0;
+}

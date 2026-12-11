@@ -167,6 +167,10 @@ add_executable(chexa-oke-parts-test tests/oke_parts_test.c)
 chexa_target_setup(chexa-oke-parts-test)
 target_link_libraries(chexa-oke-parts-test PRIVATE chexa_core)
 
+add_executable(chexa-paint-patterns-test tests/paint_patterns_test.c)
+chexa_target_setup(chexa-paint-patterns-test)
+target_link_libraries(chexa-paint-patterns-test PRIVATE chexa_core)
+
 add_executable(chexa-oke-view-test tests/oke_view_test.c)
 chexa_target_setup(chexa-oke-view-test)
 target_link_libraries(chexa-oke-view-test PRIVATE chexa_core)
@@ -350,6 +354,8 @@ add_test(NAME battle_scenery_block COMMAND chexa-battle-test --scenery-block -v
 add_test(NAME battle_scenery COMMAND chexa-battle-test --scenery -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME paint_patterns COMMAND chexa-paint-patterns-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_view COMMAND chexa-oke-view-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
@@ -535,7 +541,7 @@ if(PCPORT_I386_LIBDIR)
   # libpulse.so.0 finds its private libpulsecommon through its own RUNPATH, a system
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
-  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-controls-test chexa-settings-test chexa-portable-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test chexa-value-window-test
+  foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-paint-patterns-test chexa-controls-test chexa-settings-test chexa-portable-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test chexa-value-window-test
           chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test
           chexa-bgm-custom-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")

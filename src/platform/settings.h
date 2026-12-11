@@ -44,6 +44,7 @@
  *   [port]
  *   unlock_all = no
  *   unlock_shop = no
+ *   all_paint_patterns = no
  *   battle_hints = no
  *   test_oke_in_progress = yes  # the one default that isn't the game's (owner's choice)
  *   button_prompts = keyboard_mouse  # keyboard_mouse, keyboard or psp (owner's choice)
@@ -116,6 +117,7 @@ typedef struct Settings {
     /* [port]: the port's optional features; next start */
     bool unlock_all;
     bool unlock_shop; /* every Shop item owned (Battle Mode); off = the game's Shop */
+    bool all_paint_patterns; /* every body's Paint Pattern 4 on every body (paint_patterns.c); live */
     bool battle_hints;
     bool test_oke_in_progress; /* Start Test Program uses the OKE in progress; on by default */
     int button_prompts;        /* PROMPTS_*: the button prompts the game's screens show; live */

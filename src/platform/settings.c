@@ -302,6 +302,8 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_bool(v, &b) && (s->unlock_all = b, true);
             else if (!SDL_strcasecmp(key, "unlock_shop"))
                 ok = parse_bool(v, &b) && (s->unlock_shop = b, true);
+            else if (!SDL_strcasecmp(key, "all_paint_patterns"))
+                ok = parse_bool(v, &b) && (s->all_paint_patterns = b, true);
             else if (!SDL_strcasecmp(key, "shop_locked"))
                 ok = parse_bool(v, &b); /* older files: the Shop is locked by default now */
             else if (!SDL_strcasecmp(key, "battle_hints"))
@@ -413,6 +415,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "# The port's optional features (next start).\n"
         "unlock_all = %s\n"
         "unlock_shop = %s # every Shop item owned in Battle Mode\n"
+        "all_paint_patterns = %s # every OKE can wear every OKE's unique Paint Pattern 4 (5, 6, 7...)\n"
         "battle_hints = %s\n"
         "test_oke_in_progress = %s # Software Setup's Start Test Program uses the OKE being edited\n"
         "button_prompts = %s # keyboard_mouse, keyboard or psp: the buttons the game's screens show\n"
@@ -428,7 +431,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         YN(s->fxaa), s->scanlines,
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
-        YN(s->unlock_shop), YN(s->battle_hints), YN(s->test_oke_in_progress),
+        YN(s->unlock_shop), YN(s->all_paint_patterns), YN(s->battle_hints), YN(s->test_oke_in_progress),
         settings_prompts_name(s->button_prompts), s->menu_opacity, s->menu_size, YN(s->menu_pause));
 }
 

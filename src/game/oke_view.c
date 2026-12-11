@@ -12,6 +12,7 @@
 #include "mouse.h"
 #include "oke_script.h"
 #include "okemodel.h"
+#include "paint_patterns.h"
 #include "pad.h"
 
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: a float per body type */
@@ -225,6 +226,9 @@ static bool prepare(const OkeDataBase *card)
      * accent colours (hardware +0x248 / +0x24C) recolour the paint's marked palette
      * entries (COkeObject::UpdatePaintColor); unpainted, those are the files'
      * placeholder red. Only redone when the colours change (the Colour editor). */
+    /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md), baked in
+     * the background the first time */
+    paint_wear(g_view.model, paint_source(card), false);
     okemodel_set_paint_colors(g_view.model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
     /* The card's emblem (hardware +0, palette +0x200) into the paint's EMBLEM01 and the
      * slots of +0x254 (FUN_0885b938 -> FUN_0885b478 -> FUN_08a6b050); without it the
@@ -430,6 +434,7 @@ bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
     g_snap_model = okemodel_load(body, paint);
     if (!g_snap_model)
         return false;
+    paint_wear(g_snap_model, paint_source(card), false); /* port: a borrowed pattern */
     okemodel_set_paint_colors(g_snap_model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
     uint32_t emblem_pal[16];
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);

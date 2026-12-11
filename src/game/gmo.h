@@ -84,4 +84,10 @@ void gmo_set_motion_time(Gmo *g, float seconds);
  * the last gmo_set_motion_time left them; false without such a bone. */
 bool gmo_bone_trs(const Gmo *g, int bone, float t[3], float r[4], float s[3]);
 
+/* Port (the paint pattern bake): while a capture function is set, drawing hands
+ * each triangle to it (model-space corners after the current model matrix, their
+ * texture coordinates, the material's picture index) instead of drawing it. */
+typedef void (*GmoCaptureFn)(void *user, int picture, const float pos[3][3], const float uv[3][2]);
+void gmo_set_capture(GmoCaptureFn fn, void *user);
+
 #endif

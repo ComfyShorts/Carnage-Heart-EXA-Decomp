@@ -9,6 +9,7 @@ to want have their own pages:
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
 - `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
   accepted and does nothing: the Shop is locked by default now)
+- `--all-paint-patterns`: [all-paint-patterns.md](all-paint-patterns.md)
 - `--scale N`: [window-and-scaling.md](window-and-scaling.md)
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)
@@ -94,7 +95,10 @@ These let a test drive the game without anyone at the keyboard.
 
 `--gmo FILE`, `--gmo-tex FILE`, `--oke N`, `--map N`, `--oke-pose N` and
 `--gmo-angle A` open a viewer for the game's 3D models and maps instead of the game.
-They are for checking the model code.
+They are for checking the model code. With `--oke N`, `--oke-paint P` shows paint
+file P (0-3) and `--oke-wear B` puts body B's Paint Pattern 4 on it
+([all-paint-patterns.md](all-paint-patterns.md)); either one also gives the paint
+example colours, so the pattern shows.
 
 ## Where it lives
 
