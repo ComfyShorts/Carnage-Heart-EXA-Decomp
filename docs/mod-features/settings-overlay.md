@@ -175,9 +175,9 @@ Below the table are the port's own keys (F1, F11, Escape). You can still edit
 
 | Setting | What it is | Default |
 |---|---|---|
-| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `chexa-pc.exe` if it holds `PSP_GAME`, else `C:\psp\chexa` (from `run.bat`) |
+| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `chexa-pc.exe` if it holds `PSP_GAME`, else `data\game` (the ISO setup's, [rom-setup.md](rom-setup.md)), else `C:\psp\chexa` (from `run.bat`) |
 | Saves | Where the game's saves go | `data\saves` next to `chexa-pc.exe` |
-| Decrypted EBOOT.elf | The file the menus' text is read from | `EBOOT.elf` beside `chexa-pc.exe`, else in the game files folder |
+| Decrypted EBOOT.elf | The file the menus' text is read from | `EBOOT.elf` beside `chexa-pc.exe`, else in the game files folder, else `data\game\EBOOT.elf` |
 
 Type a path or click **Browse...**; **Default** empties it (the port's default).
 "In use now" shows what this run uses. All three take effect at the **next start**.

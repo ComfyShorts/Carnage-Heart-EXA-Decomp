@@ -88,8 +88,10 @@ checks the exe's and DLLs' imports and warns if anything else turns up.
 ## Running
 
 Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
-`C:\Games\chexa-pc`. Put the game's files in `C:\psp\chexa`: the folder holding
-`PSP_GAME`, as for the Linux build.
+`C:\Games\chexa-pc`. On the first start with no game files found, the port opens its
+setup window and asks for your ISO and PPSSPP's decrypted EBOOT dump
+([mod-features/rom-setup.md](mod-features/rom-setup.md)). Or put the game's files in
+`C:\psp\chexa`: the folder holding `PSP_GAME`, as for the Linux build.
 
 - **Double-click `run.bat`.** It runs `chexa-pc.exe --default-disc C:\psp\chexa --startup`
   and passes on any extra arguments. If the program exits with an error, the window

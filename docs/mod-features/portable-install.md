@@ -15,6 +15,7 @@ chexa-pc-windows\          (the folder tools/deploy_windows.sh fills; any name w
     settings.ini           (the F1 settings menu's settings)
     controls.ini           (only if you made one: chexa-pc --write-controls)
     saves\                 (the game's saves, one folder per save)
+    game\                  (only if you used the ISO setup: PSP_GAME\ and EBOOT.elf)
   disc\                    (optional: your game files, the folder holding PSP_GAME)
 ```
 
@@ -23,8 +24,9 @@ chexa-pc-windows\          (the folder tools/deploy_windows.sh fills; any name w
 - The game files can stay where they are (`C:\psp\chexa`), or go in a folder named
   **`disc`** next to `chexa-pc.exe` to travel with the port. The port looks for them in
   this order: the folder set in the settings menu (F1 > Settings > Folders > Game
-  files), then `disc\` next to the exe if it holds `PSP_GAME`, then `C:\psp\chexa`
-  (from `run.bat`).
+  files), then `disc\` next to the exe if it holds `PSP_GAME`, then `data\game\` (made
+  by the first-start setup from your ISO, [rom-setup.md](rom-setup.md)), then
+  `C:\psp\chexa` (from `run.bat`).
 
 ## How to use it
 

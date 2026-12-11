@@ -90,6 +90,30 @@ copy at run time:
   of copying them, `src/game/gamedata.c` opens your EBOOT and reads them by address
   (`gamedata_word`, `gamedata_string`). Without it, interface text is missing.
 
+### First-start setup from the player's ISO (2026-12-11)
+
+For a public release the player has no extracted folder, only an ISO.
+`src/platform/rom_setup.c` (docs/mod-features/rom-setup.md) covers that:
+
+- A small ISO 9660 reader (2048-byte sectors, plain directory records, names compared
+  without case and without `;1`) finds `PSP_GAME/PARAM.SFO`; its `DISC_ID` must be
+  `NPUH10188`, and `chexa.idx`, `common.dat`, `voice.dat` must be there.
+- `PSP_GAME` without `SYSDIR` is copied to `data/game.new/`, then (once the EBOOT is in
+  place too) renamed to `data/game/`. The old `data/game` is renamed away first and only
+  deleted after the swap, so a failed setup never leaves the player without files. A
+  `.extracted` marker lets a setup quit at step 2 resume there.
+- **The EBOOT can't come from the ISO**: the disc's `EBOOT.BIN` is encrypted (`~PSP`) and
+  its `BOOT.BIN` is all zeros. Decrypting it would mean shipping PSP decryption code and
+  keys (DRM, AGENTS.md rule 5), so the owner chose (2026-12-11) to ask for PPSSPP's dump
+  instead. It is accepted only if its size and SHA-256 match the one EBOOT the port's
+  addresses were taken from (a hash in the code, not game data).
+- The setup window is plain SDL_Renderer with `SDL_RenderDebugText`, opened before the
+  game's window, so it needs no game files and no ImGui. It runs only for an interactive
+  start (`--startup` without `--frames`) with no disc or no EBOOT found, or when asked
+  (`--iso`, `--eboot`, `--reset-iso`, the F1 button's marker file
+  `data/setup-game-files-again`). Disc search order: command line, settings.ini,
+  `disc/` beside the exe, `data/game/`, run.bat's default.
+
 ## Chip programs and the interpreter
 
 An OKE (the game's robot) is programmed with a grid of "chips". How a program is
