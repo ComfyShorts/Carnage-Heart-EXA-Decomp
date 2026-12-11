@@ -135,7 +135,7 @@ void psp_controls_log(void)
                  s.kind == PAD_AXIS_NEG ? "-" : s.kind == PAD_AXIS_POS && i >= CTL_STICK_UP ? "+" : "");
     }
     SDL_Log("[input]   gamepad: D-pad %s/%s/%s/%s, circle %s, cross %s, triangle %s, square %s, L %s, R %s, "
-            "START %s, SELECT %s, stick %s/%s/%s/%s%s (chexa-pc --controls lists every input)",
+            "START %s, SELECT %s, stick %s/%s/%s/%s%s (CarnageHeartEXA-PC --controls lists every input)",
             p[CTL_UP], p[CTL_DOWN], p[CTL_LEFT], p[CTL_RIGHT], p[CTL_CIRCLE], p[CTL_CROSS], p[CTL_TRIANGLE],
             p[CTL_SQUARE], p[CTL_L], p[CTL_R], p[CTL_START], p[CTL_SELECT], p[CTL_STICK_UP], p[CTL_STICK_DOWN],
             p[CTL_STICK_LEFT], p[CTL_STICK_RIGHT], c->stick_moves_dpad ? ", the stick also moves the D-pad" : "");

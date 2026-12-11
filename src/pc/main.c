@@ -199,7 +199,7 @@ static bool find_game_elf(const char *disc)
         g_game_elf_path = path;
         return true;
     }
-    SDL_Log("[pc] no decrypted EBOOT found (orig/EBOOT.elf, EBOOT.elf beside chexa-pc or in the disc "
+    SDL_Log("[pc] no decrypted EBOOT found (orig/EBOOT.elf, EBOOT.elf beside CarnageHeartEXA-PC or in the disc "
             "folder, or --elf FILE): the menus will have no text");
     return false;
 }
@@ -211,7 +211,7 @@ static int print_controls(void)
     controls_describe(psp_controls(), buf, sizeof buf);
     printf("Controls (%s):\n%s", psp_controls_status(), buf);
     const char *path = controls_config_path();
-    printf("Config file: %s (chexa-pc --write-controls writes one to edit)\n", path ? path : "none (no config folder)");
+    printf("Config file: %s (CarnageHeartEXA-PC --write-controls writes one to edit)\n", path ? path : "none (no config folder)");
     return 0;
 }
 
@@ -281,7 +281,7 @@ static int list_gamepads(void)
         printf("   USB id %04x:%04x, path %s\n", SDL_GetJoystickVendorForID(id), SDL_GetJoystickProductForID(id),
                path ? path : "(none)");
         if (!SDL_IsGamepad(id)) {
-            printf("   not a gamepad to SDL (no mapping): chexa-pc won't use it. A controller with a\n"
+            printf("   not a gamepad to SDL (no mapping): the port won't use it. A controller with a\n"
                    "   mode switch usually works in its XInput (X) mode.\n");
             continue;
         }
@@ -606,7 +606,7 @@ int main(int argc, char **argv)
         }
     }
 
-    SDL_Log("[pc] chexa-pc, %d-bit build, %d PSP imports stubbed", (int)(sizeof(void *) * 8),
+    SDL_Log("[pc] Carnage Heart EXA PC port (CarnageHeartEXA-PC), %d-bit build, %d PSP imports stubbed", (int)(sizeof(void *) * 8),
             psp_import_count);
     /* Folders: the command line (or CHEXA_DISC), else settings.ini (its paths are from
      * the exe's folder, portable.h), else disc/ beside the exe, else run.bat's

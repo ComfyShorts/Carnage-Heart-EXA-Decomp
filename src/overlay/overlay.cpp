@@ -928,8 +928,8 @@ void page_folders(void)
     ImGui::SeparatorText("Folders and files");
     ImGui::TextWrapped("Empty means the port's default. These take effect when you restart the game. A folder given "
                        "on the command line (--disc, --saves, --elf) wins over these for that run.");
-    ImGui::TextWrapped("The port is portable: a folder inside chexa-pc's folder is kept as a relative path "
-                       "(\"disc\"), one elsewhere on the same drive without its drive letter (\"\\psp\\chexa\"), "
+    ImGui::TextWrapped("The port is portable: a folder inside the port's folder is kept as a relative path "
+                       "(\"disc\"), one elsewhere on the same drive without its drive letter (\"\\Games\\MyDisc\"), "
                        "so it still works from a USB drive that gets another letter.");
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
