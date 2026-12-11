@@ -59,6 +59,26 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   `FUN_08816138`), Mjolnir's homing (`+0x24`), the smoke stopping after a guided
   missile's fuse (`FUN_08810024`).
 
+## 2026-12-11: icons/ folder in the Windows release
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-0npvqw` (not merged)
+- **What changed:** `tools/build_windows.sh` copies the repository's `icons/` folder into
+  `dist/chexa-pc-windows/icons/`, so `tools/deploy_windows.sh` puts it next to
+  `chexa-pc.exe` (`C:\chexa-pc-windows\icons`), together with the new `res/icons/`.
+  Owner's choice: the fan-made logo icons (CHexa1, CHexa3, `ch exa 2.png`) are in git in
+  `res/icons/`; Artdink's official art (boxart, CHEXA.png, CHexa2) stays in the
+  git-ignored `icons/` folder on the owner's PC.
+- **Why:** owner's ask (thread "Add icon folder to the portable release").
+- **Real or guess or not tested:**
+  - the copy step: cloud-tested with the packaging lines alone (both folders, only
+    res/icons/, neither), not a full Windows build. **Not tested** on Windows.
+- **How to test:** copy boxart.png, CHEXA.png, CHexa2.ico/.png into `icons/` in the repo, then
+  `tools/build_windows.sh && tools/deploy_windows.sh`; the build prints `== icons: ...`
+  and `C:\chexa-pc-windows\icons` holds the files.
+- **Docs updated:** `docs/windows.md` (package contents, deploy).
+- **Known gaps:** the exe has no embedded icon of its own (offered as an option).
+
 ## 2026-12-11: Launcher shells and grenades fall under gravity
 
 - **Date:** 2026-12-11
