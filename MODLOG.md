@@ -2,6 +2,22 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle audit: Sonic Blaster wave rings, Flying Decoy trail
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** a Sonic Blaster wave now leaves its shockwave rings (effect 0x30,
+  `ef_snbwav`) every 16 units along its flight, and a Flying Decoy leaves its effect
+  (0x2b, `ef_dec00`) every 2.5 units for its first 1.8 s. Before, neither was played.
+- **Why:** owner's Windows test: the Sonic Blaster had no shockwave.
+- **Real or guess or not tested:** real (`FUN_088125e0`: distance flown kept in bullet
+  +0x1a0, effect played at the bullet's matrix and stepped along its +z). ctest
+  battle_sonic checks the rings (3 for 56 units flown). Not tested on Windows or against
+  PPSSPP; no cloud screenshot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then fire a Sonic
+  Blaster in a battle: rings trail the wave.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
 ## 2026-12-11: Battle audit family 11: broken parts, flying debris, shield tint
 
 - **Date:** 2026-12-11

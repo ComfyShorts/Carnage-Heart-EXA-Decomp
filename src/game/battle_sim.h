@@ -209,6 +209,9 @@ typedef struct Shot {
      * next jittered aim (+0x1ac). */
     float jam_left;
     bool deflected; /* bent by a Projectile Deflector or a Sonic Blaster wave */
+    /* Distance flown not yet covered by trail effects (bullet +0x1a0): a Sonic
+     * Blaster wave or a fresh Flying Decoy leaves effects along its path. */
+    float trail;
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's

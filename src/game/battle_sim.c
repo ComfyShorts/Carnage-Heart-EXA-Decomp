@@ -1710,7 +1710,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f};
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -4473,6 +4473,32 @@ static void deflect_shots(Battle *b, int who, float x, float z, float y, float r
     }
 }
 
+/* FUN_088125e0 after the move: a Sonic Blaster wave (bullet 0x2c) and a Flying
+ * Decoy (bullet 0x30) under 1.8 s old add the distance flown to +0x1a0; while that
+ * is over 0, effect 0x30 (wave, every 16) or 0x2b (decoy, every 2.5) plays at the
+ * bullet's matrix (its flight along +z), starting where the bullet now is and
+ * stepping that far along its +z each time. The wave's visible rings are these. */
+static void shot_trail(Battle *b, Shot *s, float step)
+{
+    if (s->melee || s->mine >= 0 || !(s->bullet == 0x2c || (s->bullet == 0x30 && s->age < 1.8f)))
+        return;
+    bool wave = s->bullet == 0x2c;
+    int effect = wave ? 0x30 : 0x2b;
+    float gap = wave ? 16.0f : 2.5f;
+    float dir[3] = {s->vx, s->vz, s->vy};
+    float l = vlen3(dir);
+    if (l > 1e-6f)
+        for (int k = 0; k < 3; k++)
+            dir[k] /= l;
+    float x = s->x, y = s->y, z = s->z;
+    for (s->trail += step; s->trail > 0.0f; s->trail -= gap) {
+        add_fx_dir(b, effect, x, z - ground_at(b, x, y), y, l > 1e-6f ? dir : NULL);
+        x += dir[0] * gap;
+        z += dir[1] * gap;
+        y += dir[2] * gap;
+    }
+}
+
 /* The bullet manager's update (FUN_088125e0), first, for every Sonic Blaster wave
  * (bullet 0x2c) in flight:
  * - FUN_08810af8(30): bullets not its shooter's within 30 that fly at it are bent
@@ -4600,6 +4626,7 @@ void battle_sim_step(Battle *b, float dt)
         s->x += s->vx * dt;
         s->y += s->vy * dt;
         s->z += s->vz * dt;
+        shot_trail(b, s, step);
         s->age += dt;
         if (s->drag > 0.0f) {
             float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);

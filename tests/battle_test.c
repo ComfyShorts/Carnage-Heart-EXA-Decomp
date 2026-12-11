@@ -2919,6 +2919,20 @@ static int sonic_test(int verbose)
         printf("FAIL sonic: a gun shot (no acceleration) 10 from the wave ended\n");
         fails++;
     }
+    /* FUN_088125e0: the wave leaves effect 0x30 every 16 units it flies. */
+    for (int f = 0; f < 15 && wave->live; f++)
+        battle_sim_step(&b, SW_DT);
+    int rings = 0;
+    for (int i = 0; i < MAX_FX; i++)
+        if (b.fx[i].live && b.fx[i].effect == 0x30 && fabsf(b.fx[i].dir[1]) < 0.5f &&
+            hypotf(b.fx[i].dir[0], b.fx[i].dir[2]) > 0.5f)
+            rings++;
+    float flown = wave->age * hypotf(wave->vx, wave->vy);
+    if (rings < 2 || rings > (int)(flown / 16.0f) + 2) {
+        printf("FAIL sonic: %d wave rings (effect 0x30) for %.0f units flown\n", rings, flown);
+        fails++;
+    } else if (verbose)
+        printf("sonic: %d wave rings (effect 0x30) for %.0f units flown\n", rings, flown);
     if (verbose && !fails)
         printf("sonic: wave cleared the missile and the mine within 30, left the gun shot and the far missile\n");
     return fails ? -1 : 1;
