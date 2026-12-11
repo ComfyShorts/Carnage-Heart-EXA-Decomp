@@ -35,6 +35,7 @@ int terrain_gravity_kind(int map);
 int terrain_radiation(int map);
 /* The pull on flying debris (0x08c392e8 by gravity kind: 58.8 / 9.8 / 548.8). */
 float terrain_fragment_gravity(int map, float fallback);
+float terrain_visibility_rate(int map, float fallback);
 
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);

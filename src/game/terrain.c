@@ -1815,6 +1815,29 @@ int terrain_radiation(int map)
     return (int)gamedata_word(0x004352D4u + 4u * (uint32_t)level, 0); /* 0x08c392d4 */
 }
 
+/* How fast the battle's visibility (CBattleScene +0xd4b88, 500 at the start) comes
+ * back after a Jamming Fog, per second: 0x08bd7614 by the stage-setup row (the
+ * parameter file's +8, as for the gravity), added each frame and capped at 500 by
+ * the scene's update (FUN_088689c8, after the bullets). The table
+ * is read for rows 0-23 (12, 6 or 30 a second); past that the next data starts. */
+float terrain_visibility_rate(int map, float fallback)
+{
+    char path[64];
+    SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
+    uint8_t p[0x140];
+    if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
+        memcmp(p, "CHLG", 4))
+        return fallback;
+    int32_t row;
+    memcpy(&row, p + 8, 4);
+    if (row < 0 || row >= 24)
+        return fallback;
+    uint32_t w = gamedata_word(0x003D3614u + 4u * (uint32_t)row, 0); /* 0x08bd7614 */
+    float r;
+    memcpy(&r, &w, sizeof r);
+    return r > 0.0f && r < 1000.0f ? r : fallback;
+}
+
 float terrain_gravity(int map, float fallback)
 {
     int kind = terrain_gravity_kind(map);

@@ -2,6 +2,29 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle audit: Jamming Fog; families 4, 7, 8 re-read
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Jamming Fog now works. Two thirds of a second after it is fired it releases a cloud of 28
+    fog puffs that spread out in a fan. While it is out, every OKE's search range drops
+    to 50, and it recovers at the stage's rate afterwards.
+  - On maps with fog, the fog gets thicker and bluer while the Jamming Fog is out.
+  - Effects can now move (velocity), have a life time and a size (the renderer uses them).
+  - Families 4, 7, 8 re-read against the game code: no change needed; new gaps written
+    in `docs/battle-coverage.md` (arena wall effect, scenery hits).
+- **Why:** batch audit (owner asked to continue with families 4, 7, 8, 9); reading
+  `FUN_088125e0` showed the Jamming Fog branch was never ported.
+- **Real or guess or not tested:** real (`FUN_088125e0`, `FUN_088614d0`, `FUN_088689c8`,
+  `FUN_08820a14`, `FUN_08864650`, `FUN_08b10fa0`). Guess: the puffs' size 0.25. ctest
+  battle_jamming_fog (28 puffs, visibility 500 -> 50 -> 500); all battle ctests pass. Not
+  tested on Windows or against PPSSPP; no cloud screenshot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fit a Jamming Fog,
+  fire it in a battle: a fog cloud spreads out after about half a second. On a map with
+  fog (for example a Frozen Planet map) the distance turns hazy blue.
+- **Docs updated:** `docs/battle-coverage.md`.
+
 ## 2026-12-11: Battle audit: Sonic Blaster wave rings, Flying Decoy trail
 
 - **Date:** 2026-12-11
