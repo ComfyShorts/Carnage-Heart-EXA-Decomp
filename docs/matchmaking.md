@@ -92,7 +92,7 @@ Mode numbers are the game's (`FUN_0894bdec` update, the begin functions `FUN_089
 | 0x18 | "Fix the random number each match?" (0x5F) / "Cancel fixing the random number?" (0x60) | Yes/No +0xA0 | ported |
 | 0x19 | **Change Match Name**: the keyboard, up to 12 characters (help 0x85) | +0x98 / +0x9C | ported (the port's keyboard) |
 | 0x1A | **Transfer Match Data** menu: Import, Export, Export Results | `FUN_08953bb0`, input `FUN_0894fe6c` | menu ported |
-| 0x1B-0x1D | the memory stick file lists for Import / Export / Export Results | CMatchFileWnd +0x88/+0x8C/+0x90 | **not ported**: the port shows the item's name in the help line and logs it |
+| 0x1B-0x1D | the memory stick file lists for Import / Export / Export Results | CMatchFileWnd +0x88/+0x8C/+0x90 | **ported** (2026-12-11, `match_export.c`, the list is `save_files.c`): see "Transfer Match Data" below |
 | 0x1E | "Start battle?" (0x59) | Yes/No +0xA0 | ported |
 | 0x20 | a message (0x62, 0xC3, 0x5E, ...) | +0xA4 | ported |
 
@@ -171,6 +171,57 @@ large one adds the five limits, Entered Team, Match Time, Damage Settings and th
 - **Known differences left**: Change Match Name uses the port's keyboard (the game opens
   the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with its own look; there is
   no game art to copy).
-- **Not ported**: the file windows of Transfer Match Data, Start Match's progress screens
-  and battles, the rule check that stops a team breaking the limits (string 0x63-0x6E;
-  the port lets every team in), team cards installed with a Match Card (status 2 / 3).
+- **Not ported**: Start Match's progress screens and battles, the rule check that stops
+  a team breaking the limits (string 0x63-0x6E; the port lets every team in).
+
+## Transfer Match Data (ported 2026-12-11)
+
+How it works in the game (Ghidra export; the port does the same unless marked):
+
+- **CMatchFileWnd** (ctor `FUN_0895afd0`, update `FUN_0895c394`): mode 0 Import, mode 1
+  Export; save type 7 (the `MATCH` folder, `ULJM05698MATCH`) or 8 (`RATE`). It runs
+  CSaveMngr's own file list: check (exec 6), then save (exec 1) or load (exec 2). New
+  Data opens the keyboard on the first free `MATC<n>` / `RATE<n>` (1-1024,
+  `FUN_08a6556c` / `FUN_08a65764`), 8 characters, A-Z and 0-9.
+- **Export** (`FUN_088edd0c`) writes a **CExportMatchData**, 0x40FF8 bytes:
+  - header 0x148 (`FUN_088ececc`, `FUN_088ed05c`, checked by `FUN_088ecf68`): `CEMD`,
+    0x148, version "0.0.44" (8 bytes), +0x10 type (0 plain, 1 encrypted), +0x14,
+    +0x18 name, +0x34 teams (2-16), +0x38 different OKE cards (1-32), +0x3C match
+    style (0-2), +0x40 the rules (0xE8 bytes);
+  - CExportMatchDataInfo 0x40EB0 (`FUN_088ed400`, `FUN_088ed74c`): +0 0x20, +0x20 name,
+    +0x3C teams, +0x40 OKE cards, +0x44 16 team ids (16 bytes each), +0x144 16 team
+    cards **in battle order**, +0x3544 32 OKE cards (each card once, members pointed at
+    them), +0x40D44 style, +0x40D48 rules, +0x40E30 25 stage words, +0x40E94 fixed,
+    +0x40E98 seed, +0x40E9C card id, +0x40EAC rated flag (0 on export).
+  - IsValid (`FUN_088ed4f0`): every team used, with a member, and the OKE type
+    weights of its members (0x08c1c1d0, read from the EBOOT) summing to 1-3.
+- **Import** (`FUN_088ee128`, `FUN_088edd74`, `FUN_088ee494`): the first free Match Card
+  is reset, the OKE cards go to free OKE slots and the teams to free team slots, all
+  with **status 3** ("installed": they can't be edited or exported), members remapped;
+  each entry gets the file's team id, the team's rating (+0x338) and the rated flag
+  (+0x18); the card gets name, style, rules, stages, fixed, seed, id, +0x38C = rated
+  flag, +0x390 = 0, status 3. A type 1 file is decrypted first with Blowfish and the
+  pack's `key/match.dat` (`FUN_088ee3d0`; `blowfish.c`).
+- While choosing a file to import, the file under the cursor is read (`FUN_088ee1e8`)
+  and the count window shows it counted in (`FUN_089453f8` rows 1 / teams / OKEs). The
+  port shows it **added** to what is in use, red past the limit (guess: the window's
+  draw isn't traced). The CMatchCardWnd preview of that card is **not ported**.
+- No room: CSaveMngr help 0x22 / 0x23 / 0x24 (`FUN_0895bbd8`).
+- **Export Results** (`FUN_088eef54`) writes a **CExportRatingData**, 0x1E0 bytes:
+  header `CERD`, 0x28, version, +0x10 type (always 1); the body 0x1B8 (+0 0x20, +0x20
+  the card's id, +0x30 count, +0x34 16 x 0x18 entries: team id, entry rating, team
+  rating) encrypted with `key/rating.dat`. It is refused unless every entered team is
+  installed and came with an id, so it only works for **rated cards made outside the
+  game** (the in-game Export writes zero ids). Guess: an official tournament service
+  of the time handed out the rated cards and took the results back. No in-game import
+  of results was found.
+- **Delete** (`FUN_08950954` -> CCardOperation's walk `FUN_0889aac0`, not traced): the
+  game's warning (string 0x5D) says an installed card's teams and OKEs go with it. The
+  port deletes the card's status 3 teams and their status 3 OKE cards (the port's
+  reading of the walk).
+- The save manager's messages ("Match Card saved.", ...: the tables at 0x0048779C) are
+  shown on the help line; the game shows them in its message box (**differs**).
+
+Test: `chexa-match-transfer-test` (ctest `match_transfer`): export, save, list, read,
+install, no-room refusal, delete; with the disc and EBOOT also the Blowfish test
+vector, both key files, an encrypted rated file and Export Results.

@@ -28,6 +28,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "match_export.h"
 #include "menu_title.h"
 #include "numeric.h"
 #include "mouse.h"
@@ -35,6 +36,7 @@
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
+#include "save_files.h"
 #include "savedata.h"
 #include "sound.h"
 #include "team_card.h"
@@ -184,7 +186,7 @@ static void card_delete(int i)
 {
     if (selected() == i)
         set_selected(-1);
-    memset(card(i), 0, CARD_SIZE);
+    match_export_delete(i); /* an installed card takes its installed teams and OKEs along */
     SDL_Log("[matchmake] card %d deleted", i + 1);
 }
 
@@ -319,6 +321,8 @@ typedef enum {
     MM_TRANSFER, /* 0x1A */
     MM_ASK,      /* 4, 5, 0x18, 0x1E */
     MM_MESSAGE,  /* 0x20 */
+    MM_FILES,    /* CMatchFileWnd: the MATCH / RATE folder's list */
+    MM_FILES_IO, /* CMatchFileWnd states 3-6: the file being saved or loaded */
 } Mode;
 
 enum { POP_OKE, POP_WEAPON, POP_TEAM, POP_CPU, POP_CHIP, POP_MATCH, POP_SIZE, POP_BARRICADE, POP_COND, POPUPS };
@@ -348,7 +352,14 @@ static struct {
     int ask_kind, ask_card;
     const char *message;
     char message_buf[160];
+    bool message_ok; /* a "saved" / "loaded" notice, not an error */
     bool naming, done;
+    /* Transfer Match Data (CMatchFileWnd): 0 Import, 1 Export, 2 Export Results */
+    SaveFiles files;
+    int xfer_op;
+    char preview_file[SAVE_FILE_MAX]; /* Import: the file under the cursor read (FUN_088ee1e8) */
+    bool preview_busy, preview_read, preview_ok;
+    int preview_teams, preview_okes;
 } g;
 
 /* ---- menus ---- */
@@ -536,6 +547,7 @@ static void message(const char *text, Mode back)
 {
     snprintf(g.message_buf, sizeof g.message_buf, "%s", nz(text));
     g.message = g.message_buf;
+    g.message_ok = false;
     g.back = back;
     g.mode = MM_MESSAGE;
 }
@@ -1023,8 +1035,57 @@ static void update_name(void)
     ui_menu_open(&g.top);
 }
 
-/* FUN_0894fe6c: Import / Export / Export Results open CMatchFileWnd's memory stick
- * lists, which aren't ported. */
+/* ---- Transfer Match Data: CMatchFileWnd (ctor FUN_0895afd0, update FUN_0895c394) ----
+ * Import (mode 0, save type 7), Export (mode 1, type 7) and Export Results (mode 1,
+ * type 8) run CSaveMngr's file list (save_files.c) over the MATCH / RATE folder:
+ * check (exec 6), then save (exec 1) or load (exec 2). On Import the file under the
+ * cursor is read and its counts shown in the count window (FUN_088ee1e8,
+ * FUN_089453f8 rows 1 / teams / OKEs; the CMatchCardWnd preview beside it isn't
+ * ported). The save manager's messages are shown on the help line (the game shows
+ * them in its dialog box). */
+
+static uint8_t *g_xfer; /* MATCH_FILE_SIZE bytes: the file built or read; kept across opens */
+
+static const char *xfer_message(SaveKind kind, int id, const char *fallback, bool ok)
+{
+    message(save_files_message(kind, id, fallback), MM_TRANSFER);
+    g.message_ok = ok;
+    return g.message;
+}
+
+static bool xfer_buffer(void)
+{
+    if (!g_xfer)
+        g_xfer = SDL_malloc(MATCH_FILE_SIZE);
+    return g_xfer != NULL;
+}
+
+static void open_files(int op)
+{
+    if (!xfer_buffer()) {
+        message("Out of memory.", MM_TRANSFER);
+        return;
+    }
+    int i = selected();
+    SaveKind kind = op == 2 ? SAVE_RATE : SAVE_MATCH;
+    if (op == 1 && !match_export_build(i, g_xfer)) { /* FUN_088edd0c refused the card */
+        sound_se(SE_ERROR, 1.0f);
+        xfer_message(kind, 6, "Couldn't write the file.", false);
+        return;
+    }
+    if (op == 2 && !match_export_rating(i, g_xfer)) { /* FUN_088eef54 refused it */
+        sound_se(SE_ERROR, 1.0f);
+        xfer_message(kind, 6, "Couldn't write the file.", false);
+        return;
+    }
+    g.xfer_op = op;
+    g.preview_file[0] = 0;
+    g.preview_busy = g.preview_read = g.preview_ok = false;
+    save_files_open(&g.files, kind, op != 0);
+    g.mode = MM_FILES;
+}
+
+/* FUN_0894fe6c: Import / Export / Export Results. */
 static void update_transfer(void)
 {
     if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1041,8 +1102,113 @@ static void update_transfer(void)
         return;
     }
     sound_se(SE_DECIDE, 1.0f);
-    SDL_Log("[matchmake] \"%s\" (CMatchFileWnd) isn't ported", nz(it->text));
-    message(it->text, MM_TRANSFER);
+    open_files(it->id);
+}
+
+/* Import: read the file under the cursor for the count window, one at a time. */
+static void update_preview(void)
+{
+    if (g.preview_busy) {
+        if (savedata_io_update())
+            return;
+        g.preview_busy = false;
+        g.preview_read = savedata_result() == 0;
+        g.preview_ok = g.preview_read &&
+                       match_export_header_ok(savedata_transfer_file(), MATCH_FILE_SIZE, &g.preview_teams,
+                                              &g.preview_okes);
+        if (g.preview_read)
+            memcpy(g_xfer, savedata_transfer_file(), MATCH_FILE_SIZE);
+        return;
+    }
+    if (g.xfer_op != 0 || !save_files_choosing(&g.files))
+        return;
+    const char *f = save_files_cursor_file(&g.files);
+    if (!f) {
+        g.preview_file[0] = 0;
+        g.preview_ok = g.preview_read = false;
+        return;
+    }
+    if (!strcmp(f, g.preview_file))
+        return;
+    snprintf(g.preview_file, sizeof g.preview_file, "%s", f);
+    g.preview_ok = g.preview_read = false;
+    savedata_load_start(SAVE_MATCH, f);
+    g.preview_busy = true;
+}
+
+static void update_files(float dt)
+{
+    if (g.preview_busy) { /* finish the preview's read before the list moves on */
+        update_preview();
+        return;
+    }
+    int r = save_files_update(&g.files, dt);
+    if (r == SAVE_FILES_CANCEL) {
+        g.mode = MM_TRANSFER;
+        return;
+    }
+    if (r == SAVE_FILES_RUNNING) {
+        update_preview();
+        return;
+    }
+    SaveKind kind = g.files.kind;
+    if (g.xfer_op != 0) {
+        savedata_transfer_file_set(kind, g_xfer);
+        savedata_save_start(kind, g.files.chosen);
+    } else if (g.preview_read && !strcmp(g.preview_file, g.files.chosen)) {
+        g.mode = MM_FILES_IO; /* already read: install it next frame */
+        return;
+    } else {
+        savedata_load_start(kind, g.files.chosen);
+        g.preview_busy = false;
+    }
+    g.preview_file[0] = 0;
+    g.preview_read = false;
+    g.mode = MM_FILES_IO;
+}
+
+static void update_files_io(void)
+{
+    SaveKind kind = g.files.kind;
+    bool read_before = g.xfer_op == 0 && g.preview_read;
+    if (!read_before && savedata_io_update())
+        return;
+    if (g.xfer_op != 0) {
+        bool ok = savedata_result() == 0;
+        sound_se(ok ? SE_DECIDE : SE_ERROR, 1.0f);
+        if (ok)
+            xfer_message(kind, 4, "Saved.", true);
+        else
+            xfer_message(kind, 6, "Couldn't write the file.", false);
+        return;
+    }
+    if (!read_before) {
+        if (savedata_result() != 0) {
+            sound_se(SE_ERROR, 1.0f);
+            xfer_message(kind, 5, "Couldn't read the file.", false);
+            return;
+        }
+        memcpy(g_xfer, savedata_transfer_file(), MATCH_FILE_SIZE);
+    }
+    g.preview_read = false;
+    int room = match_export_room(g_xfer);
+    if (room >= 0) { /* FUN_0895bbd8: the save manager's help 0x22-0x24 */
+        sound_se(SE_ERROR, 1.0f);
+        uint32_t p = gamedata_word(0x00484C18u + 4u * (uint32_t)room, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *t = p ? gamedata_string(p) : NULL;
+        message(t ? t : "There's no room for this Match Card.", MM_TRANSFER);
+        return;
+    }
+    int c = match_export_import(g_xfer, MATCH_FILE_SIZE);
+    if (c < 0) {
+        sound_se(SE_ERROR, 1.0f);
+        xfer_message(kind, 19, "The file is damaged.", false);
+        return;
+    }
+    sound_se(SE_DECIDE, 1.0f);
+    xfer_message(kind, 3, "Loaded.", true);
 }
 
 static void update_ask(float dt)
@@ -1101,6 +1267,8 @@ int matchmake_update(float dt)
     case MM_CHART: update_chart(); break;
     case MM_NAME: update_name(); break;
     case MM_TRANSFER: update_transfer(); break;
+    case MM_FILES: update_files(dt); break;
+    case MM_FILES_IO: update_files_io(); break;
     case MM_ASK: update_ask(dt); break;
     case MM_MESSAGE: /* CDlgMsgWnd: any of circle / cross closes it */
         if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
@@ -1565,6 +1733,14 @@ static void draw_counts(void)
     int x = 2, y = 0x8F, w = 0xF1, h = 0x42; /* the part is 160 x 48 with clear edges: sized so its drawn part fills (2, 0x8F)-(0xDA, 0xCA) as in PPSSPP */
     frame_xy(ui_part(0x2DC), x, y, w, h, 0x32, 0xC, BLEND_ALPHA);
     int count[3] = {0, 0, 0}, limit[3] = {CARDS, 16, 32};
+    /* Import: the file under the cursor's cards are counted in (FUN_089453f8 rows 1,
+     * teams, OKEs; shown added to what is in use, red past the limit: the port's
+     * reading of that window) */
+    if (g.mode == MM_FILES && g.xfer_op == 0 && g.preview_ok) {
+        count[0] = 1;
+        count[1] = g.preview_teams;
+        count[2] = g.preview_okes;
+    }
     for (int c = 0; c < CARDS; c++)
         count[0] += rd(card(c) + C_STATUS) != 0;
     for (int t = 0; t < 16; t++)
@@ -1730,6 +1906,18 @@ static const char *help_text(void)
 
 /* The title bands: Battle Mode's, then "Matchmaking" (string 2) and the screen's
  * title (FUN_08950754's ids), colour 4. */
+/* The save manager's help while it works: 0xB / 0xC "Saving / Loading Match Data...",
+ * 0x12 "Saving Rating Result Data..." (0x00484C18). */
+static const char *io_help(void)
+{
+    uint32_t id = g.xfer_op == 2 ? 0x12 : g.xfer_op == 1 ? 0xB : 0xC;
+    uint32_t p = gamedata_word(0x00484C18u + 4u * id, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    const char *t = p ? gamedata_string(p) : NULL;
+    return t ? t : g.xfer_op ? "Saving..." : "Loading...";
+}
+
 static int titles(MenuTitle *tt)
 {
     int n = battle_menu_titles(tt, MENU_TITLE_MAX - 4);
@@ -1756,7 +1944,7 @@ static int titles(MenuTitle *tt)
     case MM_TEAMS: sub[k++] = 9; break;
     case MM_CHART: sub[k++] = 10; break;
     case MM_NAME: sub[k++] = 0xB; break;
-    case MM_TRANSFER: sub[k++] = 0xC; break;
+    case MM_TRANSFER: case MM_FILES: case MM_FILES_IO: sub[k++] = 0xC; break;
     default: break;
     }
     for (int j = 0; j < k && n < MENU_TITLE_MAX; j++)
@@ -1832,8 +2020,12 @@ void matchmake_draw(void)
         draw_info(5);
         break;
     case MM_TRANSFER:
+    case MM_FILES:
+    case MM_FILES_IO:
         ui_menu_draw(&g.transfer);
         draw_counts();
+        if (m != MM_TRANSFER)
+            save_files_draw(&g.files);
         break;
     default:
         break;
@@ -1849,8 +2041,12 @@ void matchmake_draw(void)
     }
     if (g.naming)
         osk_draw();
+    else if (g.mode == MM_FILES)
+        ; /* the file list draws its own help line */
+    else if (g.mode == MM_FILES_IO)
+        ui_help_draw(io_help());
     else if (g.mode == MM_MESSAGE)
-        ui_help_draw_kind(help_text(), UI_HELP_ERROR);
+        ui_help_draw_kind(help_text(), g.message_ok ? UI_HELP_NORMAL : UI_HELP_ERROR);
     else
         ui_help_draw(help_text());
     sceGuEnable(GU_TEXTURE_2D);

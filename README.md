@@ -55,7 +55,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 | Battles (up to three robots a side running chip programs) | Partial | The interpreter runs all 53 chip types; what some chips make the robot do is still a stand-in. See [docs/coverage.md](docs/coverage.md). Map layouts (hills, rocks, buildings) are generated as the game does, with a new random layout each free battle (checked against PPSSPP save states 2026-12-11; not tested on Windows) |
 | Replays (play, save, camera editor, convert to .avi) | Works | [docs/battle.md](docs/battle.md) |
 | Sound and music | Works | Music needs libavcodec, see Requirements |
-| Matchmaking | Menus only | Its matches don't run yet. [docs/matchmaking.md](docs/matchmaking.md) |
+| Matchmaking | Menus, Transfer Match Data (Import / Export / Export Results as `.CHE` files; not tested on Windows) | Its matches don't run yet. [docs/matchmaking.md](docs/matchmaking.md) |
 | Story Mode | In progress | 85 steps; the first lessons are the most tested. [docs/story.md](docs/story.md) |
 | GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution (up to 8x; 6x and 8x not tested on Windows yet), anti-aliasing, anisotropic filtering and the optional picture effects (not tested on Windows yet); the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
 | Network play | Not supported | The port is offline and single-player for now |

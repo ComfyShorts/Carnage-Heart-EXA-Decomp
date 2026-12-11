@@ -1,0 +1,336 @@
+# Network Play and Transfer Data: research and plan
+
+Status: **research only, no code yet** (2026-12-11, branch `claude/project-thread-7dbe8s`).
+Everything below comes from the owner's decrypted EBOOT (strings read at their
+addresses) and the Ghidra export, unless it says **guess** or **not traced**.
+Addresses are Ghidra addresses (splat + 0x08804000). Nothing here has been tested on
+Windows: there is no network code yet.
+
+The owner approved restoring the game's **own** Network Play between PCs (AGENTS.md
+rule 5), with these limits: no anti-cheat or DRM work, no server run by us, no
+accounts, data goes only to the other players' PCs.
+
+## 1. What the game has: three separate network features
+
+The game's source file names are in its assert strings, so the parts are easy to tell
+apart:
+
+| Feature | Where in the game | Game code | Group name |
+|---|---|---|---|
+| **Network Play** (title screen, 2-6 players, rooms, battles) | Title > Network Play | `src/net/net_*.cpp` (namespace `NET::`) + `src/product/net_play_*.cpp` (`CNetPlay*` classes), `controller4net.cpp` | `NETPLAY` (0x08c10020) |
+| **Wireless team / OKE exchange** (2 PSPs, swap a team) | Team Formation > Transfer Team Data > **Wireless Connection** (`CTeamFormationMngr::beginModeTeamDataWireless`, string "Transfer Team Data using wireless communication.") and probably "Transfer OKE Data via wireless connection." (0x08be2a28, not traced) | older `src/product/net.cpp` (`CNet`, `g_pNet`) + `CNetModeMngr` / `CNetPTP` | `LOBBY` (`PTR_s_LOBBY_08c834d4`), product id `NPUH10188` |
+| **Transfer Data** (files on the memory stick, swapped by the players) | Team Trade Folder, Transfer Match Data, Replay Data | `CExportTeamData`, `CMatchFileWnd`, `CReplayFileWnd` | none (files) |
+
+Matchmaking greys out Change Match Name and Transfer while an ad hoc session is open
+(string 0xC2 "Can't use during wireless play."), see [matchmaking.md](matchmaking.md).
+
+## 2. The PSP network calls the game makes
+
+The port already has a logging stub for each of these in `src/platform/net.c` (they
+return 0 and are never reached, because the port's screens are hand-written C and
+nothing calls them). List made by scanning the export for calls to each import thunk.
+
+### Start-up and shut-down
+
+| Call | Where | Arguments |
+|---|---|---|
+| `sceUtilityLoadModule` x2 | `CNet::Init` `FUN_08969924` | modules from `DAT_08c834d8` (the net and adhoc modules) |
+| `sceNetInit` | `CNet::Init`; NET core `FUN_08b036d0` | `(0x20000, 0x20, 0, 0x20, 0)` (CNet); NET core from its attribute table at `0x08c10000`: `(0x40000, 0x1E, 0, 0x1E, 0)` |
+| `sceNetAdhocInit` | `FUN_08969924`, `FUN_08af81e4` | none |
+| `sceNetAdhocctlInit` | `FUN_08969924` `(0x2000, 0x30, product)`; `FUN_08af8214` `(0x1400, 0x1E, product)` | product = `NPUH10188` |
+| `sceNetAdhocctlAddHandler` / `DelHandler` | `FUN_08969924` (handler `FUN_08968b44` = `_AdhocctlHandler`), `FUN_08b01b68` (handler `FUN_08b02cf8`, `NET::CAdhocctl::handlerAdhocctlEvent`) | events go to a mailbox (`NET::CMbx`) and are handled in the game's update, not in the callback |
+| `sceWlanGetEtherAddr` | `FUN_08969924`, `FUN_08b037a8` | the PSP's MAC; it is each player's id everywhere below |
+| `sceWlanGetSwitchState` | `FUN_08969d50`, `FUN_08969f0c`, `FUN_089de468` | "WLAN/WIRELESS switch is turned off." if 0 |
+| `sceNetAdhocMatchingInit` | `FUN_0896a604` `(0x4000)`; `FUN_08af8ad4` | |
+| `sceNetGetMallocStat`, `sceNetEtherNtostr`, `sceNetAdhocctlGetNameByAddr` | debug / names | |
+| `...Term` (Matching, Adhocctl, Adhoc, Net) | `CNet::Term` `FUN_08969ac8`; NET `FUN_08af82fc`, `FUN_08af832c`, `FUN_08af8b04`, `FUN_08b03778` | |
+
+### Joining a group (the PSP's "ad hoc network")
+
+- Old `CNet` (wireless team exchange): `CNet::StateConnect` `FUN_08969bfc` calls
+  `sceNetAdhocctlConnect("LOBBY")`, then `StateScanningP2P` / `StateConnectingP2P`
+  (`FUN_0896a1b0`, `FUN_0896a29c`) use `sceNetAdhocctlScan`, `GetScanInfo`, `Join`,
+  `GetState`, `GetPeerList`.
+- Network Play (`NET::`): connects through the PSP's **system dialog**,
+  `sceUtilityNetconfInitStart` (`FUN_08b25298`) with action 2 (connect), 4 (create)
+  or 5 (join) (`FUN_08b248c8` / `FUN_08b248ec` / `FUN_08b24910`, called from
+  `FUN_08b0325c` / `FUN_08b032b4` / `FUN_08b0330c`), group name at object +0x34,
+  timeout at +0x3C. This is `CNetPlayGameMatchingMngr`'s
+  `MODE_CONNECT_ADHOC_IBSS_PARENT` / `_CHILD` windows. State is read with
+  `sceNetAdhocctlGetState` / `GetParameter` (`FUN_08b02934`, `FUN_08b03364`).
+
+### Finding rooms: ad hoc matching
+
+`sceNetAdhocMatchingCreate(mode, maxpeers, port, rxbuflen, hello, keepalive, initcount, rexmt, handler)`:
+
+| Caller | Mode | Notes |
+|---|---|---|
+| `CNet::InitMatchingRoom` `FUN_0896a604` | 3 (P2P), 2 peers, port 2, 0x400, 1 s, 2 s, 60, 0.5 s | wireless team exchange; then `MatchingStart(id, 0x36, 0x2000, 0x36, 0, hello, len)` |
+| NET `FUN_08af9e60` | 1 (host), maxpeers and port from the caller, timings from an attribute block | Network Play host ("Create Room") |
+| NET `FUN_08afa084` | 2 (client), 16 peers | Network Play client ("Enter Room") |
+
+The NET attribute block at `0x08c10000` (read from the EBOOT) has, after the
+`NETPLAY` name, four PTP blocks (`0xB480`, 200, 300, 0, 10 twice; `0x5A40`, 200, 300,
+0, 10 twice) and a matching block (`0x400`, hello 5000 ms, keepalive 10000 ms, 60,
+rexmt 500 ms). **Guess**: buffer size, retransmit time in ms, retries.
+
+The host advertises its room in the matching **hello** data
+(`sceNetAdhocMatchingSetHelloOpt`, `FUN_08af98fc`): the client's room list is built
+from `CNetPlayMessageMatchingHelloRecruitTeamNote` / `...RecruitMemberNote`
+(`CNetPlayRecruitLobbyWnd::receiveRecruitTeamMessage` / `receiveRecruitMemberMessage`,
+`CNetPlayRecruitRoomFactory::CreateTeamFromMessage` / `CreateMemberFromMessage`).
+Joining = `sceNetAdhocMatchingSelectTarget`; refusing / leaving =
+`CancelTarget(WithOpt)`, whose optional data carries a reason. **Not traced**: the
+byte layout of the hello notes.
+
+### Reliable data: PTP
+
+`NET::CAdhocPtpContext` / `CAdhocPtpConnection` (`net_adhoc_ptp_connection.cpp`):
+`sceNetAdhocPtpListen` (host, `FUN_08afbdb0`), `PtpOpen` + `PtpConnect` (client,
+`FUN_08afaa58`, `FUN_08afacc0`), `PtpAccept` (`FUN_08afad94`), `PtpSend` / `PtpRecv`
+non-blocking (`FUN_08afb2cc`), `PtpFlush`, `PtpClose`, `GetPtpStat`, and
+`sceNetAdhocPollSocket` (`FUN_08b00484`, `FUN_08b00f34`). Messages are cut into
+fixed-size chunks of `s_uiAdhocPtpPacketMss` bytes (`CAdhocPtpPacket::CalcPartsCount`,
+`CAdhocPtpPacketChunk::SetChunkData`) and put back together on the other side.
+`CNetPlayAdhocPtpSocketMulti` keeps one PTP link per client (the host has up to 5).
+
+Used for: the room's registration messages (`CNetPlayMessageMatchingRecruitMember...`:
+formation set requests, OKE deploy / remove, with OK / NG error codes), the team and
+OKE data (`CNetPlayRecruitTransferCarnageHeartParent`, chunks of up to about 0xEE8
+bytes), the host-to-client data replication (`CNetPlayDataServer::createObserver` /
+`CNetPlayDataClient::createSubject`, by `NetPlayDataType`) and battle messages
+(`CNetPlayBattleMessageParent`: pause, time-out, disconnect windows).
+
+### Battle input: PDP (unreliable datagrams)
+
+See section 4. `sceNetAdhocPdpCreate / Send / Recv / Delete` through a small wrapper
+(`FUN_0896e5cc`, `FUN_0896e68c`, `FUN_0896e6f8` send, `FUN_0896e7b8` receive), port
+**0x5A4 (1444)**, buffer 0x3000. The old `CNet` also has a PDP socket
+(`FUN_08bbe9f8`).
+
+## 3. The Network Play screens and flow
+
+From the class names and their assert strings (`beginMode...` = one window each):
+
+```
+Title > Network Play  (load a Story or Battle save first)
+  CNetPlayFlow / CNetPlayLobbyMngr          lobby: Enter Room / create a room
+    MODE_ENTRANCE_ADHOC, MODE_ENTRANCE_MATCHING, EXIT_CANCEL / DECIDE / FAILED
+    "Normal Room" / "High Speed Room", "Recruit Team" / "Recruit Member"
+  CNetPlayGameFlow / CNetPlayGameMatchingMngr   connect: netconf dialog (IBSS parent /
+    child), PTP connect (parent / child), "succeeded" / "failed" windows
+  Team Recruitment (2 players)
+    host:   CNetPlayRecruitTeamParentFlow / ParentMngr: Entrance, wait, PTP accept
+    client: CNetPlayRecruitTeamChildFlow / ChildMngr: Entrance, Connect, FirstContact
+    both:   CNetPlayRecruitTeamCardWnd (send / receive the Team Card), "Enter Registration"
+  Member Recruitment (2-6 players, "Member Recruitment Team A / B")
+    host:   CNetPlayRecruitMemberParentFlow / ParentMngr (entryUser by MAC)
+    client: CNetPlayRecruitMemberChildFlow / ChildMngr (Entrance, Connect, Start)
+    windows: PlateList (who's in), Formation(Cursor) (slots, a colour per user),
+             Oke Parent / Child (deploy / remove OKEs; one manual OKE per player)
+  CNetPlayScene: the session (roles ROLE_PARENT / ROLE_CHILD), owns the NET objects,
+    the busy icon, the event dialog, "user disconnected" notices
+  Battle menu (host only): CBattleTestMngr, CBattleMissionMngr, CBattleArenaMngr,
+    CBattleSelectMngr, CMatchMakeMngr, CMatchMakeProgressMngr each have
+    procPopUiSynchronizerMode()  -> CNetPlayUiSynchronizerModeParent / Child
+  End: "End Wireless Play", "Wireless play has ended.", Story clear:
+    "Completed Story Mode in Network Mode." + continue / return to title
+```
+
+How clients "see the host's screen": the client's whole controller port is switched
+to a network controller (`CApplication::SetDefaultControllerPortToNetPlayChildController`,
+back with `...ToDeviceController`), so the client runs the same menus driven by the
+**host's** buttons, while `CNetPlayChildScreen` shows that the client is waiting, and
+`CNetPlayUiPath` (Push / Pop of window names) plus the data replication keep both
+sides on the same window. **Guess** on the exact split between "run the same menu from
+the host's pad" and "copy the host's data": to be traced in PR 6.
+
+Received teams go into a reserved range of team slots
+(`CARNAGEHEART.GetExtTeamStart() + CRuntimeDataBase::ms_iNetPlayTeamStartOfs`, up to
+`ms_iNetPlayTeamMax`), which is how they can be listed at the bottom of Select Team
+with the network mark (`m_pPictureNetwork`) and dropped when the session ends.
+
+Normal vs High Speed rooms: the strings say a PSP-1000 can't create or join a High
+Speed room, and the two kinds never see each other's rooms. One thing in the code
+depends on the session kind: `CNetworkControllerCenter::Initialize` uses an input
+delay of 3 frames when `FUN_08981270(users) == 1`, otherwise 3 / 4 / 5 frames for 2,
+3-4, 5-6 players. **Guess**: `1` is the High Speed room. If true, High Speed means
+"less input delay" (the PSP-2000's faster CPU keeps up), not different gameplay.
+
+## 4. How battles stay in sync
+
+**Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
+
+- It is **input lockstep**, like the replays: every PSP runs the whole battle itself
+  and only the **pads** travel. Nothing in this code sends positions or HP.
+- `CNetworkControllerCenter` has one `CPort` per player (up to 6). Each frame, the
+  local pad (`CController::SBalkData`: buttons, stick x / y, two flags) is stamped
+  with a frame number and sent. The battle advances one frame only when every live
+  port has that frame (`CanProgress` `FUN_088afc70`, `Progress` `FUN_088afdc8`).
+- Input delay: 3, 4 or 5 frames (see above); each packet carries the last
+  `2 x delay + 1` frames (up to 11) so a lost datagram is covered by the next one.
+- The 0x38-byte packet (`FUN_088b19a4` builds, `FUN_088b1908` reads): +0 frame
+  number, +4 up to 11 entries of 4 bytes (buttons packed: 6 + 2 + 2 bits, then stick x,
+  stick y, flags in bits 2-3), +0x30 the sender's port, +0x31 entry count, +0x32 the
+  host's "alive" bitmask, +0x34 a 16-bit checksum (`FUN_088b0bb0`). Sent to every
+  peer's MAC on PDP port 1444 (`FUN_088b10f8`), re-sent on a growing timer (table at
+  `0x08be19d8`, up to step 7) until new input replaces it.
+- Overlapping history in two packets must agree (`FUN_088b1808`); if not, or if a
+  packet jumps too far ahead, that port is flagged broken (+0x24).
+- Disconnect: the host drops a client whose last packet is older than a limit
+  (`DisconnectChildPort` `FUN_088b0230`), clears its bit in the alive mask and tells
+  everyone through that mask; that client's OKE stops getting input
+  (`FUN_0896eee8`). Messages: "User is disconnected.", "Disconnected from all players.",
+  "Communication has been disconnected." and the battle's time-out / pause windows
+  (`CNetBattleTimeOutInfoWnd`, `CNetBattlePauseInfoWnd`, `CNetBattleMessageWnd`).
+  `CBattleSceneMngr::UpdateModeConfirmDisconnect`: "When you exit the battle, you'll
+  leave the room."
+- `CBattleScene::ControllerSetup4NetworkPlay` gives each player's manual OKE the
+  network controller of that player's port (single play uses
+  `ControllerSetup4SinglePlay`). Program OKEs just run their chips.
+
+So the battle is meant to be **fully deterministic from the inputs and the seed**.
+The replay's per-second records (HP, position, angles; see `replay-port`) are not
+sent over the network; **guess**: they are for the replay's display and seeking, not a
+drift fix.
+
+**What this means for the port.** Two PCs only stay in sync if they run *exactly* the
+same simulation:
+
+1. Both must run the **same port build** (a different build = different stand-ins =
+   desync). The session handshake must compare a build id and refuse a mismatch.
+2. The port's battle today steps at **Normal speed with the real frame length**
+   (`battle.c`, `battle_speed_steps`), which differs between PCs. Network battles must
+   use a **fixed step**, the same on every PC.
+3. Floating point: the build uses SSE2 (`-msse2 -mfpmath=sse`), so the same exe gives
+   the same results on Intel and AMD. Anything that reads the clock, threads or
+   uninitialised memory inside `battle_sim_step` would break it: needs an audit and a
+   test (two runs of the same inputs must give the same state hash every frame).
+4. The port adds a **per-second state hash** exchange (not in the game) to *detect* a
+   desync and stop with a clear message, instead of two players silently watching
+   different battles.
+
+## 5. Team / OKE packing between players
+
+**Real**: OKE and team data travel over PTP in chunks (`CNetPlayRecruitTransferCarnageHeartParent::updateNet`,
+types checked, "invalid data type = %d"). The file format the game already uses for a
+team, `CExportTeamData` (0x5FC0 bytes: "CETD", the team card, its three OKE cards,
+version "0.0.44", byte sum), is in `team_trade.c`. **Not traced**: whether the
+network sends that same block or its own stream (`CStreamIn` / `CStreamVariableDataHolder`
+are used for `CNetPlayRecruitUser`). To be traced in PR 5 before writing that code;
+the port will reuse `team_trade_export` / `install` if they match.
+
+## 6. Transfer Data in the port today
+
+| What | Game | Port |
+|---|---|---|
+| Team Data: Team Trade Folder, Import / Export | `CExportTeamData`, `TEAMx.CHE`-style files | **ported** (`team_trade.c`, `team_menu.c`, `SAVE_TEAM`) |
+| Team Data: From Save Data | | **ported** |
+| Team Data: **Wireless Connection** | old `CNet` (LOBBY) | **not ported**, logged |
+| Match Data: Transfer Match Data > Import / Export / Export Results | `CMatchFileWnd` | **ported** (PR 1, 2026-12-11: `match_export.c`, `MATCH` / `RATE` folders; see docs/matchmaking.md) |
+| Replay Data: save / load `REPL<n>.CHE` in Replay Data folders | `CReplayFileWnd` | **ported**, but the file holds the **port's own** record (setup, seed, per-step dt and pad), not the game's; a PSP replay can't be played and the other way round |
+
+The files live under the port's save folder (`data/saves/` beside the exe, laid out
+like a memory stick's `PSP/SAVEDATA`), so "swap the files by email" already works for
+teams, Match Cards and replays:
+
+| Data | Folder under `data/saves/` | Files |
+|---|---|---|
+| Team Data | `ULJM05698TEAM/` | `TEAM<n>.CHE` |
+| Match Cards | `ULJM05698MATCH/` | `<NAME>.CHE` (default `MATC<n>`) |
+| Rating results | `ULJM05698RATE/` | `<NAME>.CHE` (default `RATE<n>`) |
+| Replays | `ULJM05698REPLAY<n>/` | `REPL<n>.CHE` |
+
+To give a Match Card to a friend: Export it, send them the `.CHE` file, they put it in
+their own `ULJM05698MATCH/` folder (make it if it isn't there) and Import it.
+
+## 7. Plan
+
+### The approach, and where I disagree with the suggested one
+
+The suggestion was: reimplement the PSP ad hoc calls in the platform layer so the
+game's own network code runs unchanged. **That does not fit this port.** The port
+doesn't run the game's MIPS code: every screen and the battle are hand-written C
+(`src/game/`). Filling in `sceNetAdhoc*` in `src/platform/net.c` would give nothing to
+call them. What does fit:
+
+1. **Transport** (`src/platform/net/`, new, independent of the game): ENet (MIT) over
+   UDP. Connect / accept, a reliable channel (for what the game sends over PTP), an
+   unreliable channel (for what it sends over PDP), LAN discovery by UDP broadcast, and
+   connect by IP address. Peers are named by a 6-byte id generated once per install
+   (stands in for the PSP's MAC). Knows nothing about Carnage Heart, so a later
+   PC-native online mode can reuse it.
+2. **The game's NET library, hand-written** (`src/game/net/`): the same objects and
+   behaviour as `NET::CAdhocctl`, `CAdhocMatchingCore` / `Room` (hello notes, select /
+   cancel target), `CAdhocPtpContext` (chunked reliable messages) and the PDP controller
+   packets, on top of the transport. Written against the game's semantics, so the
+   screens above it can follow the game closely.
+3. **The Network Play screens and battle sync, hand-written** (`src/game/netplay_*.c`),
+   following the `CNetPlay*` classes and `controller4net.cpp`, like every other screen.
+
+The `sceNet*` stubs in `src/platform/net.c` stay as they are.
+
+### Finding players, ports and the firewall
+
+- LAN: the host broadcasts its room on the local network every second (the game's
+  hello); clients list the rooms they hear. Proposal: discovery on **UDP 47101**,
+  game traffic on **UDP 47100** (both changeable on the F1 page).
+- Internet: "Connect by IP address" (the host's public IP; the host forwards UDP 47100
+  on the router), or a virtual LAN app. ZeroTier and Radmin VPN make PCs look like one
+  network, so discovery should work there; Tailscale does not pass broadcasts, so use
+  Connect by IP with the other PC's Tailscale address. **Not tested**: all three.
+- Windows Firewall asks once, the first time the exe opens its network port: tick
+  **Private networks**, click **Allow access**.
+
+### Talking to PPSSPP
+
+**Not realistic, and I don't recommend it.** PPSSPP's ad hoc needs its own matching
+server protocol and port mapping, and every packet would have to match the PSP's byte
+for byte. Even then, a battle would desync at once: the port's battle is a rewrite with
+stand-ins, not the PSP's code, so the same inputs don't give the same battle. Rooms and
+team swapping could in theory work; battles can't.
+
+### Normal and High Speed rooms on PC
+
+Recommendation: show both exactly as the game does, keep them separate (a Normal room
+can't see a High Speed one), never show the PSP-1000 refusals, and if PR 7 confirms
+High Speed = shorter input delay, keep that difference (it suits a LAN; Normal suits
+the internet).
+
+### PR breakdown (each its own branch; nothing merged without the owner's OK)
+
+1. **Transfer Match Data** (offline, small): `CMatchFileWnd` Import / Export / Export
+   Results as `.CHE` files in the Match Data folders, like the Team Trade Folder; plus
+   a short "where are my files" section in the docs. Test: export, import into a fresh
+   save, compare.
+2. **Fixed-step, deterministic battles** (offline, no network): a fixed step length for
+   battles (used by network battles; optional for single play), a battle state hash,
+   and a test that runs the same battle and inputs twice (and in two processes) and
+   compares the hash every frame. This is the foundation; if it can't be made
+   deterministic, live battles stop here and I write it up in STATUS.md.
+3. **Transport**: ENet (fetched per file like ImGui, licence notice added),
+   `src/platform/net/`, LAN discovery, direct IP, F1 **Network** page (player name,
+   port, last IP), `settings.ini` keys, a ctest that starts two (up to six) processes
+   on localhost which find each other and swap reliable and unreliable packets, and
+   `docs/mod-features/network-play-pc.md`.
+4. **The game's NET layer**: matching rooms with hello notes, select / cancel, chunked
+   reliable messages, PDP-style controller packets; ctest with two processes.
+5. **Network Play screens**: Title > Network Play > load save, lobby, Normal / High
+   Speed, Create / Enter Room, room list, Team Recruitment (team card exchange,
+   Enter Registration), Member Recruitment (slots, formation, OKE deploy, one manual
+   OKE per player), the waiting, error and exit windows, circle to leave. Cloud test:
+   two instances side by side, screenshots of both.
+6. **Session battle menu**: host-controlled menus (UI synchroniser), Test Program /
+   Mission / Battle Arena / Matchmaking per save kind, exchanged teams at the bottom of
+   Select Team with the network mark, received data deleted at the end.
+7. **Live battles**: the lockstep controller centre (delay, redundant packets,
+   checksums, time-outs), each player's manual OKE driven by that player, pause /
+   time-out / disconnect windows, the desync hash check.
+8. **Optional, later**: Team Formation's Wireless Connection (the old 2-player team
+   swap), reusing PRs 3-4.
+
+### What still needs tracing (done inside the PR that needs it)
+
+Hello note layout (PR 4), registration message layout and the team / OKE transfer
+format (PR 5), the UI synchroniser split (PR 6), what `FUN_08981270` reads and the
+time-out values (PR 7), the game's battle step rate (PR 2).

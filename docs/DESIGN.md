@@ -1586,6 +1586,27 @@ Cloud results (shots in `/mnt/project-files/paint-patterns/bake-prototype-*.png`
 
 **Status:** built on the branch, cloud tested; battle and Windows not tested.
 
+## Plan: Network Play between PCs (research done 2026-12-11, branch `claude/project-thread-7dbe8s`)
+
+The owner approved restoring the game's own Network Play between PCs (no server of
+ours, no accounts, data only to the other players). Full findings and the PR list:
+[network-play.md](network-play.md). Status: PR 1 (Transfer Match Data) done on the
+branch, not merged (2026-12-11). In short:
+
+- The game has three network parts: Network Play (`NET::` library + `CNetPlay*`
+  screens, group `NETPLAY`), an older 2-player wireless team swap (`CNet`, group
+  `LOBBY`) and file transfer (`.CHE` files).
+- Battles are **input lockstep**: each PSP runs the whole battle and only pads travel
+  (PDP port 1444, 3-5 frames of input delay, each packet repeats the last frames).
+  The port must therefore run battles with a fixed step and be deterministic; that is
+  checked offline first (PR 2) before any network code.
+- Because the port's screens are hand-written C, the PSP's `sceNetAdhoc*` imports are
+  not filled in. Instead: a game-independent transport (`src/platform/net/`, ENet),
+  the game's NET library rewritten on top of it (`src/game/net/`), then the screens
+  and the battle sync (`src/game/netplay_*.c`).
+- Playing against PPSSPP is not planned (the port's battle isn't the PSP's code, so
+  it would desync).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
@@ -1618,4 +1639,5 @@ Some examples: `io_disc` (the file layer), `gu_render` (renderer pixels),
 
 [startup.md](startup.md), [graphics.md](graphics.md), [screens.md](screens.md),
 [battle.md](battle.md), [story.md](story.md), [program-format.md](program-format.md),
-[controls.md](controls.md), [windows.md](windows.md), [imports.md](imports.md).
+[controls.md](controls.md), [windows.md](windows.md), [imports.md](imports.md),
+[network-play.md](network-play.md).
