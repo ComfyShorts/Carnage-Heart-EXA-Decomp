@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Battle maps: each battle's own land seed; ground height from the cell's triangle
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-2e409k`, commit to follow (not merged)
+- **Branch and commit:** `claude/project-thread-2e409k`, `7209682` (not merged)
 - **What changed:**
   - Each battle now gets its land generator seed the way the game gives it
     (`CPresetStage::CreateLand`, `FUN_08a35844`): Test Program, the arena and every
