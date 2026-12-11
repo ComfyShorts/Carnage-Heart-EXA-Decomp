@@ -833,7 +833,7 @@ static bool draw_bullet3d(const Shot *s)
 typedef MissileSmoke Smoke;
 
 static Smoke g_smoke[SMOKE_MAX];
-static float g_smoke_shot_age[MAX_SHOTS]; /* each shot slot's age last update: a new shot restarts */
+static uint32_t g_smoke_shot_serial[MAX_SHOTS]; /* each shot slot's bullet last update: a new one restarts */
 static bool g_smoke_shot_has[MAX_SHOTS];
 
 static void smoke_reset(void)
@@ -862,13 +862,13 @@ static void smoke_update(float dt)
 {
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot *s = &g_b.shots[i];
-        bool fresh = s->live && (!g_smoke_shot_has[i] || s->age < g_smoke_shot_age[i]);
+        bool fresh = s->live && (!g_smoke_shot_has[i] || s->serial != g_smoke_shot_serial[i]);
         if (!s->live || fresh)
             for (int k = 0; k < SMOKE_MAX; k++) /* the old bullet ended: its smoke goes on alone */
                 if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
                     g_smoke[k].attached = false;
         g_smoke_shot_has[i] = s->live;
-        g_smoke_shot_age[i] = s->age;
+        g_smoke_shot_serial[i] = s->serial;
         if (!s->live || s->mine >= 0 || s->melee || s->bullet < 0 || s->bullet >= BULLET_ROWS)
             continue;
         uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
@@ -997,7 +997,7 @@ static void draw_shots3d(void)
  * (FUN_08b11050). The type places it: 0 by the matrix it was played with (+z along
  * the muzzle or the bullet's flight), 1 upright at the point, 2 facing the camera
  * (the view's rotation, FUN_08b11198). Number 0x31 and up are the "fast billboard"
- * sprites (ef_fire5.gim, the flamethrowers): not drawn. Drawn lit with the lights
+ * sprites (ef_fire5.gim's fire: draw_billboards3d below). Drawn lit with the lights
  * off, so a material's colour is its ambient one (white global ambient), as the
  * missile smoke (FUN_08961f18): the effects animate that colour (0x85); assumed for
  * this manager, whose draw sets no lighting itself. */
@@ -1023,6 +1023,167 @@ static Gmo *fx_model(int id)
             SDL_Log("[battle] effect %d (%s) not loaded", id, name ? name : "?");
     }
     return g_fx_gmo[id];
+}
+
+/* The "fast billboards" (CEffectMgr::Setup's second table, 0x08c7b38c: texture
+ * count and names, layer records, billboards; effects 0x31 and up, Play FUN_08b10ca8,
+ * draw FUN_08b108b8): each billboard has up to 4 layers, each a record (+0 texture,
+ * +4 key count, +8 keys) of keys of 8 words: time, offset x y z, width, height, turn
+ * (radians), colour (ABGR), blended linearly, colour byte by byte (FUN_08b06b84 /
+ * FUN_08b066e4). A layer is a unit square (-0.5..0.5, the vertices at 0x08c8bf7c)
+ * scaled by width and height, turned, moved by the offset, in the camera-facing
+ * frame at the effect's place (FUN_08b065f8), textured and added to the picture
+ * (FUN_08b10a08: blend src x alpha + dst, no depth writes). It lasts as long as its
+ * longest layer (FUN_08b10940). Effect 0x31 is ef_fire5.gim's fire: four flames
+ * rising and growing over 0.5 s, fading to black. */
+#define FX_BILLBOARDS 0x0047738Cu /* 0x08c7b38c */
+#define BB_LAYERS 4
+#define BB_KEYS 8
+
+typedef struct BbLayer {
+    int keys;
+    float k[BB_KEYS][7]; /* time, x, y, z, width, height, turn */
+    uint32_t color[BB_KEYS];
+    Picture *pic;
+} BbLayer;
+
+static BbLayer g_bb[4][BB_LAYERS];
+static bool g_bb_tried;
+
+static uint32_t bb_ptr(uint32_t p)
+{
+    return p >= 0x08804000u ? p - 0x08804000u : p;
+}
+
+static void bb_load(void)
+{
+    if (g_bb_tried)
+        return;
+    g_bb_tried = true;
+    uint32_t cfg = FX_BILLBOARDS;
+    int ntex = (int)gamedata_word(cfg, 0), nrec = (int)gamedata_word(cfg + 12, 0), nbb = (int)gamedata_word(cfg + 20, 0);
+    uint32_t names = bb_ptr(gamedata_word(cfg + 4, 0)), recs = bb_ptr(gamedata_word(cfg + 16, 0));
+    uint32_t bbs = bb_ptr(gamedata_word(cfg + 24, 0));
+    if (ntex <= 0 || ntex > 8 || nrec <= 0 || nrec > 64 || nbb <= 0)
+        return;
+    Picture *tex[8] = {0};
+    for (int i = 0; i < ntex; i++) {
+        const char *name = gamedata_string(bb_ptr(gamedata_word(names + 4u * (uint32_t)i, 0)));
+        if (name)
+            tex[i] = picture_load(name);
+        if (!tex[i])
+            SDL_Log("[battle] billboard texture %d (%s) not loaded", i, name ? name : "?");
+    }
+    for (int b = 0; b < nbb && b < 4; b++)
+        for (int l = 0; l < BB_LAYERS; l++) {
+            int r = (int)gamedata_word(bbs + 16u * (uint32_t)b + 4u * (uint32_t)l, 0xFFFFFFFFu);
+            if (r < 0 || r >= nrec)
+                break; /* FUN_08b10838: a negative record ends the layers */
+            uint32_t rec = recs + 12u * (uint32_t)r;
+            int t = (int)gamedata_word(rec, 0), nk = (int)gamedata_word(rec + 4, 0);
+            uint32_t keys = bb_ptr(gamedata_word(rec + 8, 0));
+            BbLayer *L = &g_bb[b][l];
+            L->pic = t >= 0 && t < ntex ? tex[t] : NULL;
+            L->keys = nk < 0 ? 0 : nk > BB_KEYS ? BB_KEYS : nk;
+            for (int k = 0; k < L->keys; k++) {
+                for (int w = 0; w < 7; w++)
+                    L->k[k][w] = ed_float(keys + 32u * (uint32_t)k + 4u * (uint32_t)w, 0.0f);
+                L->color[k] = gamedata_word(keys + 32u * (uint32_t)k + 28u, 0);
+            }
+        }
+}
+
+/* The billboard's length: its longest layer's last key. */
+static float bb_length(int b)
+{
+    float t = 0.0f;
+    for (int l = 0; l < BB_LAYERS; l++)
+        if (g_bb[b][l].keys > 0)
+            t = fmaxf(t, g_bb[b][l].k[g_bb[b][l].keys - 1][0]);
+    return t;
+}
+
+typedef struct BbVertex {
+    float u, v;
+    uint32_t color;
+    float x, y, z;
+} BbVertex;
+
+/* One billboard at `p` (world), camera right `cr`, up `cu`, `age` seconds in. */
+static void draw_billboard(int b, const float p[3], const float cr[3], const float cu[3], float age)
+{
+    for (int l = 0; l < BB_LAYERS; l++) {
+        const BbLayer *L = &g_bb[b][l];
+        if (L->keys <= 0 || !L->pic)
+            continue;
+        float k[7];
+        uint32_t col;
+        int j = 0;
+        while (j < L->keys && age > L->k[j][0])
+            j++;
+        if (j == 0 || j == L->keys) { /* before the first key or past the last: that key */
+            int e = j == 0 ? 0 : L->keys - 1;
+            memcpy(k, L->k[e], sizeof k);
+            col = L->color[e];
+        } else {
+            float a = (age - L->k[j - 1][0]) / (L->k[j][0] - L->k[j - 1][0]);
+            for (int w = 0; w < 7; w++)
+                k[w] = L->k[j - 1][w] * (1.0f - a) + L->k[j][w] * a;
+            col = 0;
+            for (int sh = 0; sh < 32; sh += 8) {
+                float c = (float)(L->color[j - 1] >> sh & 0xFF) * (1.0f - a) + (float)(L->color[j] >> sh & 0xFF) * a;
+                col |= (uint32_t)c << sh;
+            }
+        }
+        float c = cosf(k[6]), sn = sinf(k[6]);
+        static const float quad[4][4] = {{0, 0, -0.5f, 0.5f}, {0, 1, -0.5f, -0.5f}, {1, 0, 0.5f, 0.5f}, {1, 1, 0.5f, -0.5f}};
+        BbVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+        if (!v)
+            return;
+        for (int q = 0; q < 4; q++) {
+            float qx = quad[q][2], qy = quad[q][3];
+            /* rows (c w, -s w) and (s h, c h), then the offset */
+            float lx = qx * c * k[4] + qy * sn * k[5] + k[1];
+            float ly = -qx * sn * k[4] + qy * c * k[5] + k[2];
+            v[q] = (BbVertex){quad[q][0], quad[q][1], col, p[0] + cr[0] * lx + cu[0] * ly, p[1] + cr[1] * lx + cu[1] * ly,
+                              p[2] + cr[2] * lx + cu[2] * ly};
+        }
+        picture_bind(L->pic);
+        sceGuTexScale(1.0f, 1.0f);
+        sceGuTexOffset(0.0f, 0.0f);
+        sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, 4, NULL, v);
+    }
+}
+
+static void draw_billboards3d(const float cr[3], const float cu[3])
+{
+    bb_load();
+    bool any = false;
+    for (int i = 0; i < MAX_FX; i++) {
+        const BattleFx *fx = &g_b.fx[i];
+        int b = fx->effect - FX_MODELS;
+        if (!fx->live || b < 0 || b >= 4 || fx->age > bb_length(b))
+            continue;
+        if (!any) {
+            sceGuDisable(GU_LIGHTING);
+            sceGuDisable(GU_CULL_FACE);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuDepthMask(1);
+            picture_set_blend(BLEND_ADD);
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumUpdateMatrix();
+            any = true;
+        }
+        float p[3];
+        world_pos(fx->x, fx->y, p);
+        p[1] += fx->h;
+        draw_billboard(b, p, cr, cu, fx->age);
+    }
+    if (any) {
+        sceGuDepthMask(0);
+        picture_set_blend(BLEND_ALPHA);
+    }
 }
 
 static void draw_fx3d(void)
@@ -1093,6 +1254,7 @@ static void draw_fx3d(void)
         gmo_draw(g);
     }
     sceGuDisable(GU_LIGHTING);
+    draw_billboards3d(cr, cu);
     sceGuDepthMask(0);
     /* Back to the frame's state (render.c): blending on, with the alpha function.
      * Leaving it off drew every HUD picture after this without its alpha, so the
@@ -3081,11 +3243,11 @@ static void draw_hud(void)
     draw_markers(me);
     draw_lock_on(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
-     * after where the gun aims; the gunsite mark while locked on, else the dot. The
-     * height is a stand-in (the sight's pitch isn't simulated). */
+     * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
+     * while locked on, else the dot. */
     float p[3], sx, sy;
     world_pos(me->mark_x, me->mark_y, p);
-    p[1] += 4.0f;
+    p[1] = me->mark_z;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,

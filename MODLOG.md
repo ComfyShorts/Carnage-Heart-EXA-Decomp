@@ -2,6 +2,73 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Odin splits near its target with any fire chip; shots aim up at higher targets
+
+- **What:** every shot now takes the OKE's target (the searched or locked enemy), not only Select and Fire's, so an Odin fired with Shoot Reticle splits near the enemy instead of flying on until it hits the ground. The gun sight now has a pitch as well as a yaw, and Shoot Reticle's shots fly at the sight's 3D mark, so they rise to an enemy up a slope; the HUD sight is drawn at that height.
+- **Why:** owner's Windows test of PR 102: Odin only split on hitting a hill, and shots at a higher enemy flew level.
+- **Game code:** `FUN_08851d30` passes `FUN_0883d560` (+0x9f78, else +0x9f74) to `FUN_08811940` for every fire mode; `FUN_0883baa4` / `FUN_0884a1c8` / `FUN_0884a4d8` / `FUN_0883b3e8` give the sight its pitch and 3D mark.
+- **Files:** `src/game/battle_sim.c`, `src/game/battle_sim.h`, `src/game/battle.c`, `tests/battle_test.c`, `CMakeLists.txt`, `docs/battle.md`.
+- **Tests:** `battle_split` (now also Odin by Shoot Reticle), new `battle_uphill`; all battle ctests pass in the cloud. Not tested on Windows, not compared with PPSSPP.
+- **Not changed:** Napalm Rain's fire lasts about half a second per bomblet, as its effect data says (not compared with PPSSPP).
+- **Commit:** `487022e`
+
+## 2026-12-11: Odin missiles split, Napalm Rain bursts into burning bomblets
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-nw52az`, `b069329` (not merged)
+- **What changed:**
+  - The bullet table at `0x08c69c74` is now finished the way the game finishes it at
+    start-up: a static constructor (`FUN_08814920`) writes each bullet's spread cone,
+    turn rate and fall. The port runs that constructor on its copy of the EBOOT
+    (`gamedata.c`, `run_initializers`); the values aren't copied into the repo.
+  - Bullets that split now split (`FUN_08811580`): Odin's missile releases 10 homing
+    sub-missiles near its target; the missile pods (Black Panther ... Ragnarok) and
+    Muramasa-type weapons split the same way; the explosives (weapons 11-13) burst
+    into pellets in front of the target.
+  - Napalm Rain's (and Cluster Hammer's) shells burst where they hit the ground into 4
+    bomblets thrown out sideways; each bomblet lands with the fire effect.
+  - Guided missiles turn towards their target, accelerate to their top speed and end
+    after their fuse (`FUN_088125e0`).
+  - The fire effect (effect 0x31, `ef_fire5.gim`, the game's "fast billboard") is now
+    drawn (`battle.c`, `draw_billboards3d`).
+  - Shotgun pellets and launcher shells spread by the game's cone (8-10 degrees)
+    instead of the port's stand-in spread.
+  - The smoke puff and sound that the port played when a missile was fired now play
+    where it splits, as the game does (`FUN_08811580` is the split, not the launch).
+  - Every ballistic bullet now falls at 9.8 (the constructor's value); before, only
+    the launcher shells fell.
+- **Why:** the owner's PPSSPP comparison: Odin's missiles splinter into sub-missiles
+  with their own trails, the port showed one explosion; Napalm Rain had no fire.
+- **Real or guess or not tested:**
+  - constructor values, split rows, split conditions, children's cone/speed/turn/fuse,
+    ground-flag split along the ground's up: **real** (code read in the Ghidra export
+    and the EBOOT's machine code).
+  - fire billboard keys, unit square, additive blend: **real** (`0x08c7b38c`,
+    `0x08c8bf7c`, `FUN_08b10a08`); which of sin/cos is which in the turn: **guess**
+    (only the spin direction would differ).
+  - "has a target" = Select and Fire's aim, time to target = straight distance /
+    speed, the ground cut from the port's terrain heights: **guess**.
+  - Odin split, children aimed at the target, Napalm Rain's 4 bomblets 75-85 degrees
+    off up and fires: tested by ctest `battle_split`; all 31 battle ctests pass in the
+    cloud. Seen on screen in a cloud battle (a debug hack, not committed, made OKE 0
+    fire Odin / Napalm Rain): `odin-split-cloud.png`, `napalm-fire-cloud.png` in the
+    project files.
+  - Napalm Rain's bomblets fly 50-140 units before landing (9.8 fall, 60-80 speed):
+    **not sure** this matches PPSSPP; it's what the table gives.
+  - **Not tested** on Windows, **not compared** with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with an OKE carrying Odin (and one with Napalm Rain) and a program
+  that uses Select and Fire on the enemy. Odin's missile should burst short of the
+  enemy into about 10 small missiles with smoke trails that curve in from different
+  sides; Napalm Rain's shells should leave fires where they land and throw out small
+  bomblets that start fires around them.
+- **Docs updated:** `docs/battle.md` (effects row, damage row, new "Splitting bullets"
+  row), `README.md`.
+- **Known gaps:** the guided missiles' wobble against some targets (`FUN_0881ed88`),
+  decoys (`FUN_088113f8`), Lightning Stunner's no-child burst (kind 0x11,
+  `FUN_08816138`), Mjolnir's homing (`+0x24`), the smoke stopping after a guided
+  missile's fuse (`FUN_08810024`).
+
 ## 2026-12-11: icons/ folder in the Windows release
 
 - **Date:** 2026-12-11

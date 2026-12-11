@@ -573,7 +573,10 @@ static int ground_shots_test(int verbose)
             battle_sim_step(&b, DT);
             for (int k = 0; k < MAX_SHOTS; k++) {
                 const Shot *s = &b.shots[k], *l = &last[k];
-                if (s->live && l->live && s->mine < 0 && !s->melee && s->age > l->age) {
+                /* the same bullet, flying unsteered (turning and accelerating ones are
+                 * checked by --split) */
+                if (s->live && l->live && s->mine < 0 && !s->melee && s->serial == l->serial && s->turn == 0.0f &&
+                    s->accel == 0.0f) {
                     /* a ballistic bullet's vz takes its fall first (FUN_088125e0) */
                     float want = l->z + s->vz * DT, ground = hills(NULL, s->x, s->y);
                     bool ok = fabsf(s->z - want) < 1e-3f && fabsf(s->vz - (l->vz - s->fall * DT)) < 1e-3f;
@@ -585,7 +588,7 @@ static int ground_shots_test(int verbose)
                             printf("FAIL bullet %d at %.1f under the ground at %.1f\n", s->bullet, s->z, ground);
                     }
                 }
-                if (s->live && !l->live && s->mine < 0 && !s->melee)
+                if (s->live && (!l->live || s->serial != l->serial) && s->mine < 0 && !s->melee)
                     shots++;
                 last[k] = *s;
             }
@@ -1604,8 +1607,8 @@ static void fire_setup(Battle *b, int weapon, int ammo)
 static int live_shots(const Battle *b, int side)
 {
     int n = 0;
-    for (int i = 0; i < MAX_SHOTS; i++)
-        n += b->shots[i].live && b->shots[i].owner == side;
+    for (int i = 0; i < MAX_SHOTS; i++) /* the launcher's shells, not the bomblets they split into */
+        n += b->shots[i].live && b->shots[i].owner == side && b->shots[i].bullet >= 0x14 && b->shots[i].bullet <= 0x16;
     return n;
 }
 
@@ -1704,7 +1707,7 @@ static int shell_flight(Battle *b, float scale, float *peak_rise, float *miss, i
             continue;
         }
         const Shot *s = &b->shots[k];
-        if (!s->live) {
+        if (!s->live || s->serial != last.serial) { /* (its bomblets may take its slot) */
             /* where it ended: the last place seen, against the target's centre */
             *miss = hypotf(last.x - e->x, last.y - e->y);
             break;
@@ -1725,18 +1728,209 @@ static int shell_gravity_test(int verbose)
     float rise, miss, fall;
     int k = shell_flight(&b, 1.0f, &rise, &miss, &bad_steps, &fall);
     float dist = hypotf(b.oke[1].x - b.oke[0].x, b.oke[1].y - b.oke[0].y);
-    bool ok = k >= 0 && fall > 48.0f && fall < 50.0f && bad_steps == 0 && rise > 2.0f && miss < 12.0f;
+    /* the shells leave turned off the aim by up to 8 degrees (their cone, FUN_08810cd8) */
+    float cone = dist * sinf(8.0f * 3.14159265f / 180.0f);
+    bool ok = k >= 0 && fall > 48.0f && fall < 50.0f && bad_steps == 0 && rise > 2.0f && miss < 12.0f + cone;
     bad += !ok;
     if (verbose || !ok)
         printf("%s Napalm Rain shell, scale 1: fall %.1f/s^2, rises %.1f, ends %.1f from the target %.0f away, "
                "%d bad steps\n",
                ok ? "  " : "FAIL", fall, rise, miss, dist, bad_steps);
     k = shell_flight(&b, 15.0f, &rise, &miss, &bad_steps, &fall);
-    ok = k >= 0 && fall > 700.0f && fall < 770.0f && bad_steps == 0 && miss > 12.0f;
+    ok = k >= 0 && fall > 700.0f && fall < 770.0f && bad_steps == 0 && miss > 12.0f + cone;
     bad += !ok;
     if (verbose || !ok)
         printf("%s Napalm Rain shell, scale 15: fall %.1f/s^2, rises %.1f, ends %.1f from the target, %d bad steps\n",
                ok ? "  " : "FAIL", fall, rise, miss, bad_steps);
+    return bad ? -1 : 1;
+}
+
+/* ---- Splitting bullets (--split) ----
+ * The bullet table at 0x08c69c74 is finished at start-up (FUN_08814920, run by
+ * gamedata.c): Odin's missile (weapon 44, bullet 43) turns at 2.618 rad/s and its
+ * children (bullet 66) leave in a cone of up to 90 degrees. The bullet update
+ * (FUN_088125e0) splits Odin's missile (FUN_08811580) once an OKE of its target's
+ * team is within 50 across the ground and 45 degrees of its heading, or after its
+ * split time (cut short of the ground along its flight, so about 50-80 out here):
+ * 10 children, each homing on the target. A Napalm Rain shell (bullet
+ * 0x14, split row word 6 = 1) splits where it meets the ground into 4 bomblets
+ * (bullet 52) thrown 75-85 degrees off the ground's up, and plays the fire
+ * billboard (effect 0x31) there; the bomblets play it too where they land. */
+static float angle_deg(const float a[3], const float c[3])
+{
+    float la = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), lc = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+    if (la < 1e-6f || lc < 1e-6f)
+        return 0.0f;
+    float d = (a[0] * c[0] + a[1] * c[1] + a[2] * c[2]) / (la * lc);
+    return acosf(d > 1.0f ? 1.0f : d < -1.0f ? -1.0f : d) * 180.0f / 3.14159265f;
+}
+
+typedef struct SplitSeen {
+    int parents, children, child_hits_target, fire_fx;
+    float parent_dir[3], parent_at[3], target_dist, min_angle, max_angle;
+} SplitSeen;
+
+/* Fires `weapon` from OKE 0 at OKE 1 and watches the bullets `parent` and `child`
+ * for 8 seconds. For a child, the angle is measured off the parent's last flight
+ * (`off_up`: off straight up instead). */
+static void watch_split(Battle *b, int weapon, int ammo, int parent, int child, bool off_up, int mode, SplitSeen *w)
+{
+    fire_setup(b, weapon, ammo);
+    Oke *o = &b->oke[0];
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = !(weapon >= 21 && weapon <= 23);
+    o->aiming = true;
+    o->aim_mode = mode;
+    o->target = 1; /* a Search chip's find (+0x9f74): every shot takes it */
+    o->locked = true;
+    if (weapon >= 21 && weapon <= 23)
+        oke_motion_start_weapon(&o->motion, 0x2a);
+    memset(w, 0, sizeof *w);
+    w->min_angle = 1e9f;
+    static uint32_t seen[MAX_SHOTS];
+    memset(seen, 0, sizeof seen);
+    static Shot last[MAX_SHOTS];
+    memset(last, 0, sizeof last);
+    bool fx_seen[MAX_FX] = {0};
+    int hp0 = b->oke[1].hp;
+    for (int f = 0; f < 60 * 8; f++) {
+        battle_sim_step(b, DT);
+        for (int i = 0; i < MAX_SHOTS; i++) {
+            const Shot *s = &b->shots[i];
+            if (last[i].live && last[i].bullet == parent && (!s->live || s->serial != last[i].serial)) {
+                /* the parent ended: where and which way it was going */
+                w->parent_dir[0] = last[i].vx;
+                w->parent_dir[1] = last[i].vz;
+                w->parent_dir[2] = last[i].vy;
+                w->parent_at[0] = last[i].x;
+                w->parent_at[1] = last[i].z;
+                w->parent_at[2] = last[i].y;
+                w->target_dist = hypotf(last[i].x - b->oke[1].x, last[i].y - b->oke[1].y);
+            }
+            if (s->live && s->serial != seen[i]) {
+                seen[i] = s->serial;
+                if (s->bullet == parent)
+                    w->parents++;
+                if (s->bullet == child) {
+                    w->children++;
+                    float v[3] = {s->vx, s->vz, s->vy}, up[3] = {0.0f, 1.0f, 0.0f};
+                    float a = angle_deg(v, off_up ? up : w->parent_dir);
+                    w->min_angle = fminf(w->min_angle, a);
+                    w->max_angle = fmaxf(w->max_angle, a);
+                    w->child_hits_target += s->target == 1;
+                }
+            }
+            last[i] = *s;
+        }
+        for (int k = 0; k < MAX_FX; k++) {
+            const BattleFx *x = &b->fx[k];
+            if (x->live && !fx_seen[k] && x->effect == 0x31)
+                w->fire_fx++;
+            fx_seen[k] = x->live;
+        }
+    }
+    w->target_dist = w->parents ? w->target_dist : -1.0f;
+    (void)hp0;
+}
+
+static int split_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    uint32_t turn_bits = gamedata_word(0x00465C74u + 43u * 0x34u + 0x20u, 0);
+    float turn;
+    memcpy(&turn, &turn_bits, sizeof turn);
+    bool ok = turn > 2.61f && turn < 2.63f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s bullet table after FUN_08814920: Odin's missile turns %.3f rad/s\n", ok ? "  " : "FAIL", turn);
+
+    SplitSeen w;
+    watch_split(&b, 44, 1, 43, 66, false, 2, &w);
+    int hp_left = b.oke[1].hp;
+    ok = w.parents == 1 && w.children == 10 && w.child_hits_target == 10 && w.max_angle < 96.0f &&
+         w.target_dist > 0.0f && w.target_dist < 80.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Odin: %d missile, split %.1f from the target into %d children aimed at it %d times, "
+               "%.1f-%.1f degrees off its flight; target HP now %d\n",
+               ok ? "  " : "FAIL", w.parents, w.target_dist, w.children, w.child_hits_target, w.min_angle, w.max_angle,
+               hp_left);
+
+    /* the same with Shoot Reticle (sight mode 1): the missile still takes the
+     * searched target, so it splits near it rather than at a hill */
+    watch_split(&b, 44, 1, 43, 66, false, 1, &w);
+    ok = w.parents == 1 && w.children == 10 && w.child_hits_target == 10 && w.target_dist > 0.0f &&
+         w.target_dist < 80.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Odin by Shoot Reticle: split %.1f from the target, %d children, %d aimed at it\n", ok ? "  " : "FAIL",
+               w.target_dist, w.children, w.child_hits_target);
+
+    watch_split(&b, 21, 1, 0x14, 52, true, 2, &w);
+    ok = w.parents == 1 && w.children == 4 && w.min_angle > 74.0f && w.max_angle < 86.0f && w.fire_fx >= 5;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain: %d shell, %d bomblets %.1f-%.1f degrees off up, %d fire billboards\n",
+               ok ? "  " : "FAIL", w.parents, w.children, w.min_angle, w.max_angle, w.fire_fx);
+    return bad ? -1 : 1;
+}
+
+/* ---- Uphill aim (--uphill) ----
+ * The gun sight (+0xb470) has a pitch as well as a yaw (FUN_0883baa4 takes both
+ * angles to the target's 3D point, FUN_0884a1c8 eases both, FUN_0884a4d8 puts the
+ * mark +0x70 along them), so a Shoot Reticle shot at a target up a slope rises to it. */
+static float g_slope_x0, g_slope_x1;
+static float slope_ground(void *user, float x, float y)
+{
+    (void)user;
+    (void)y;
+    float t = (x - g_slope_x0) / (g_slope_x1 - g_slope_x0);
+    return 60.0f * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
+}
+
+static int uphill_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 1, 50);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    /* the enemy 150 to the east, 60 higher */
+    e->x = o->x + 150.0f;
+    e->y = o->y;
+    o->heading = 90.0f;
+    g_slope_x0 = o->x + 20.0f;
+    g_slope_x1 = e->x - 20.0f;
+    b.ground = slope_ground;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 1;
+    for (int f = 0; f < 60; f++) /* let the sight settle, nothing fired */
+        battle_sim_step(&b, DT);
+    float pitch = o->sight_pitch, mz = o->mark_z;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    float rise = -1e9f;
+    for (int f = 0; f < 30 && rise == -1e9f; f++) {
+        battle_sim_step(&b, DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].owner == 0) {
+                float hs = hypotf(b.shots[i].vx, b.shots[i].vy);
+                rise = atan2f(b.shots[i].vz, hs) * 180.0f / 3.14159265f;
+                break;
+            }
+    }
+    /* from the OKE's ground point the target (60 up, 150 away) is about 22 degrees up */
+    bool ok = pitch > 20.0f && pitch < 40.0f && mz > 40.0f && rise > 15.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s uphill: sight pitch %.1f deg, mark at height %.1f, shot rising %.1f deg\n", ok ? "  " : "FAIL", pitch,
+               mz, rise);
     return bad ? -1 : 1;
 }
 
@@ -2131,6 +2325,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--walk-fire")) all = 25;
         else if (!strcmp(argv[i], "--gun-aim")) all = 26;
         else if (!strcmp(argv[i], "--shell-gravity")) all = 27;
+        else if (!strcmp(argv[i], "--split")) all = 28;
+        else if (!strcmp(argv[i], "--uphill")) all = 29;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -2192,6 +2388,8 @@ int main(int argc, char **argv)
                 : all == 25 ? walk_fire_test(verbose)
                 : all == 26 ? gun_aim_test(verbose)
                 : all == 27 ? shell_gravity_test(verbose)
+                : all == 28 ? split_test(verbose)
+                : all == 29 ? uphill_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

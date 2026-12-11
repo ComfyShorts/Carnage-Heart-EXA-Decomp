@@ -57,7 +57,10 @@ testing is still limited, so treat "Works" as "works in those checks".
 Flying and hovering robot bodies and most option parts don't have their battle effect yet.
 Energy (fuel) is now spent in battle (engine output and weight raise the cost; an OKE at
 0 stands still), and launchers fire their volleys, whose shells now lob onto the target
-and fall under gravity; none of this is compared with PPSSPP yet, and Windows is not
+and fall under gravity. Splitting weapons now split: Odin and the missile pods release
+their homing sub-missiles near the target, and Napalm Rain's shells burst on the ground
+into bomblets that start fires (cloud tested; not tested on Windows, not compared with
+PPSSPP frame by frame). None of this is compared with PPSSPP yet, and Windows is not
 tested. A readied weapon (Start Reticle) now makes the OKE lean into
 its aim, as the game's weapon animation layer does (not tested on Windows). The decompilation is non-matching, and most of the game's code is still
 only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
