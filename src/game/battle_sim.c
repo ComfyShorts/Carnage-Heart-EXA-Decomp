@@ -5260,9 +5260,13 @@ void battle_sim_step(Battle *b, float dt)
         if (b->oke[i].hp < 0)
             b->oke[i].hp = 0;
     /* The judge (CBattleScene FUN_088689c8): the battle is over once a team has no
-     * live OKE (FUN_0881f908), at the time limit, or, with Defeat Leader, once a
-     * leader is down (FUN_0881f860; the time it fell kept at +0xd4b94). The winner
-     * by CBattleParam's condition: battle_decide. */
+     * OKE left (FUN_0881f908: one that is still updated, +0xb6a8, which its final
+     * blast clears, so a wreck counts until it blows up), at the time limit, or,
+     * with Defeat Leader, once a leader has blown up (FUN_0881f860; the time kept at
+     * +0xd4b94). From then on +0xd4b8c counts the seconds while the battle goes on;
+     * the lights dim from 1 s (battle_end_fade) and the scene ends after 2 s
+     * (FUN_08864c64: +0xd4b8c > 2). The winner by CBattleParam's
+     * condition, at the end: battle_decide. */
     bool over = false;
     if (b->condition == 3)
         for (int side = 0; side < 2; side++)
@@ -5271,22 +5275,38 @@ void battle_sim_step(Battle *b, float dt)
                 if (b->leader_down[side] < 0.0f)
                     b->leader_down[side] = (float)(int)(b->time * 10.0f) / 10.0f;
             }
-    /* FUN_0881ed9c: every OKE still standing is out of energy. */
+    /* FUN_0881ed9c: every OKE still updated is out of energy. */
     bool powered = false;
     for (int i = 0; i < b->count; i++)
-        powered |= b->oke[i].hp > 0 && b->oke[i].energy > 0.0f;
+        powered |= !b->oke[i].wrecked && b->oke[i].energy > 0.0f;
     if (!powered)
         over = true;
-    int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
+    int alive0 = battle_team_standing(b, 0), alive1 = battle_team_standing(b, 1);
     if (over || alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b))
+        b->over_t += dt;
+    if (b->over_t > 2.0f)
         b->result = battle_decide(b);
+}
+
+int battle_team_standing(const Battle *b, int side)
+{
+    int n = 0;
+    for (int i = 0; i < b->count; i++)
+        n += b->oke[i].side == side && !b->oke[i].wrecked;
+    return n;
+}
+
+float battle_end_fade(const Battle *b)
+{
+    float f = b && b->over_t > 1.0f ? 1.0f - (b->over_t - 1.0f) : 1.0f;
+    return f < 0.0f ? 0.0f : f;
 }
 
 bool battle_leader_alive(const Battle *b, int side)
 {
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].side == side && b->oke[i].member == 0)
-            return b->oke[i].hp > 0;
+            return !b->oke[i].wrecked; /* FUN_0881f860: +0xb6a8 */
     return false; /* FUN_0881f860: a team without one counts as beaten */
 }
 
@@ -5363,6 +5383,7 @@ void battle_sim_start(Battle *b, uint32_t seed)
     if (!(b->visibility_rate > 0.0f))
         b->visibility_rate = 12.0f; /* the table's most common value, when the stage gave none */
     b->leader_down[0] = b->leader_down[1] = -1.0f;
+    b->over_t = 0.0f;
     if (b->condition < 0 || b->condition > 3)
         b->condition = 0;
     if (b->count <= 0) { /* the 1-on-1 form: oke[0] yours, oke[1] theirs */

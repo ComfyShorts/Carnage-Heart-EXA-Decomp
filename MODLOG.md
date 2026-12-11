@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: the last OKE blows up before the battle ends
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The battle no longer ends the moment the last enemy reaches 0 HP. As in the game,
+    an OKE counts as standing until its wreck's final blast. Once a team has none left
+    (or every OKE is out of energy, the time is up, or a Defeat Leader leader has blown
+    up), the battle keeps running for 2 s: the wreck flies apart, after 1 s the stage
+    darkens, and at 2 s the result banner shows.
+  - The darkening is a black layer over the 3D view of the same strength as the game's
+    light dimming (light × (fade × 0.8 + 0.2)), not the game's own light change.
+- **Why:** owner: in PPSSPP the last OKE blows up, the screen fades, then the result.
+- **Real or guess or not tested:** real timing and rules (`FUN_088689c8`, `FUN_0881f908`,
+  `FUN_0881f860`, `FUN_0881ed9c`, `+0xd4b8c`, `FUN_08864c64`, `FUN_088632cc`); the black
+  layer is a stand-in. ctests battle_energy, battle_rules, battle_rules_fights updated;
+  47/47 battle tests pass in the cloud. Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, win a 1v1: the
+  enemy's wreck blows apart, the screen darkens for about a second, then the banner.
+- **Docs updated:** `docs/battle.md`.
+
 ## 2026-12-11: Battle: flying fragments hit OKEs
 
 - **Date:** 2026-12-11
