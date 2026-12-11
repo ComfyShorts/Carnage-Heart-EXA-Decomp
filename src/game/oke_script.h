@@ -64,6 +64,11 @@ typedef struct OkeScripts {
     /* The !BODY geometry: PARTS2 bone tree, BBOX2 boxes, WEAPON2 mount bones. */
     int n_bones, parent[OKE_BONES];
     float pivot[OKE_BONES][3];
+    /* The rest of each PARTS2 line: the bone's turn limits, min x y z then max x y z
+     * (radians; COkeMotion +0x10c0, 0x18 a bone, FUN_0885a7d4 -> FUN_08a6c158). The
+     * gun aiming (UpdateTurret) keeps a weapon mount's and the turret's turn in them. */
+    float lim[OKE_BONES][2][3];
+    int turret; /* the TURRET line's bone (CBattleOkeSetupBody +4, CBattleOke +0x96fc), -1 none */
     int n_boxes;
     OkeBox box[OKE_BOXES];
     int mount_bone[OKE_MOUNTS];
@@ -212,13 +217,20 @@ typedef struct OkeMotion {
     /* The weapon layer (COkeMotion layer 1; CBattleOkeAction +4 holds its script):
      * scripts of type 1 (table 0x08bd693c: 0x2a-0x33) play here. Its pose blends
      * from wfrom over its own time, and only the bones its pose doesn't flag are
-     * laid over the main layer's (FUN_08a6cd6c + FUN_08a6bbc4). The port runs the aim
-     * scripts 0x2f-0x33 here; wlayer is +0x1468 inverted (false: layer off). */
+     * laid over the main layer's (FUN_08a6cd6c + FUN_08a6bbc4). The fire scripts 0x2a-0x2e
+     * and the aim scripts 0x2f-0x33 play here, running the same commands as the main
+     * script (triggers, waits on the weapon); wlayer is +0x1468 inverted (false: layer off). */
     bool wlayer;
     int wscript, wpc, wpose;
     float wwait;
     OkeSkel wfrom;
     float wblend_left, wblend_total, wblend_kick;
+    /* COkeMotion's "ext pose" (+0x230, weights +0x13e8, FUN_08a6c04c / FUN_08a6c0f0):
+     * after both layers, each bone with a weight above 0 turns that far towards its
+     * ext rotation (FUN_08a6b8ac). The battle's gun aiming (CBattleOke::UpdateTurret)
+     * sets it every frame to point the weapon mounts and the turret at the target. */
+    float ext_w[OKE_BONES];
+    float ext_q[OKE_BONES][4];
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
@@ -233,6 +245,9 @@ bool oke_motion_busy(const OkeMotion *m);        /* a non-idle script is running
 void oke_motion_start_weapon(OkeMotion *m, int script);
 /* FUN_088434a8: the weapon layer stops (+4 = -1) and goes off (+0x1468 = 1). */
 void oke_motion_clear_weapon(OkeMotion *m);
+/* Bone b's frame (3x3 rotation, column-major, then the position) in the body frame
+ * for skeleton k. False without that bone. */
+bool oke_skel_frame(const OkeScripts *s, const OkeSkel *k, int b, float out[12]);
 /* Whether the weapon layer's script has run to its end (FUN_08858bb4). */
 bool oke_motion_weapon_done(const OkeMotion *m);
 

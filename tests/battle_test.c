@@ -1623,7 +1623,7 @@ static int launcher_test(int verbose)
     o->armed = false;
     o->aiming = true;
     o->aim_mode = 2;
-    oke_motion_start(&o->motion, 0x2a);
+    oke_motion_start_weapon(&o->motion, 0x2a); /* fire scripts play in the weapon layer */
     int volleys[8] = {0}, nv = 0, last = 0;
     for (int f = 0; f < 60 * 6 && nv < 8; f++) {
         battle_sim_step(&b, DT);
@@ -1675,7 +1675,7 @@ static int energy_test(int verbose)
 {
     static Battle b;
     int bad = 0;
-    fire_setup(&b, 0, 0);
+    fire_setup(&b, 1, 50); /* a gun in slot 1: Start Reticle readies only a fitted weapon */
     Oke *o = &b.oke[0];
     float e0 = o->energy;
     for (int f = 0; f < 60 * 10; f++)
@@ -1693,6 +1693,7 @@ static int energy_test(int verbose)
         battle_sim_step(&b, DT);
     float ready = (er - o->energy) / 10.0f;
     o->readied = -1;
+    oke_motion_clear_weapon(&o->motion); /* put away (FUN_0883b1d0 -> FUN_088434a8) */
     ok = ready > idle * 8.0f && ready < idle * 14.0f; /* (0.01 + 0.1) / 0.01 = 11 */
     bad += !ok;
     if (verbose || !ok)
@@ -1875,6 +1876,146 @@ static int aim_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* ---- Walk and shoot (--walk-fire) ----
+ * The fire scripts (0x2a-0x2e) are type 1 in 0x08bd693c, so SetScript plays them in
+ * the weapon layer (FUN_0883ed94 -> FUN_088433cc) while a Move's walk goes on in the
+ * main layer: the OKE walks and fires at once, and each frame pays for both scripts
+ * (FUN_088410ac). A Move asked for while the fire script plays doesn't drop it; a
+ * type 2 script (an attack) does. */
+static int walk_fire_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 1, 50); /* Tungsten Shell in slot 1 */
+    Oke *o = &b.oke[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    if (!o->motion.s || o->motion.s->count[0x2a] == 0) {
+        printf("FAIL: body 1 has no fire script 0x2A\n");
+        return -1;
+    }
+    o->readied = 0;
+    for (int f = 0; f < 30; f++)
+        battle_sim_step(&b, DT);
+
+    /* walking only: energy a second */
+    float e0 = o->energy;
+    for (int f = 0; f < 60 * 2; f++) {
+        ops->move(&o->base, 2, 0);
+        battle_sim_step(&b, DT);
+    }
+    float walk_cost = (e0 - o->energy) / 2.0f;
+
+    /* walk, then fire: the walk keeps playing, the fire script plays on top */
+    float x0 = o->x, y0 = o->y;
+    int ammo0 = o->ammo[0], fire_res = -1, walk_frames = 0, fire_frames = 0, frames = 0;
+    float e1 = o->energy;
+    for (int f = 0; f < 60 * 3; f++) {
+        ops->move(&o->base, 2, 0); /* a held Move every pass */
+        int r = ops->firing_direction(&o->base, 0, 0, 1, 3, 1);
+        if (f == 0)
+            fire_res = r;
+        battle_sim_step(&b, DT);
+        frames++;
+        walk_frames += o->motion.script == 1;
+        fire_frames += o->motion.wscript >= 0x2a && o->motion.wscript <= 0x2e;
+    }
+    float both_cost = (o->energy < e1 ? e1 - o->energy : 0.0f) / 3.0f;
+    float moved = hypotf(o->x - x0, o->y - y0);
+    int fired = ammo0 - o->ammo[0];
+    bool ok = fire_res == 0 && walk_frames > frames * 9 / 10 && fire_frames > 0 && fired >= 3 && moved > 10.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s walk + fire: walk script on %d of %d frames, fire script on %d, %d rounds, moved %.1f\n",
+               ok ? "  " : "FAIL", walk_frames, frames, fire_frames, fired, moved);
+    ok = both_cost > walk_cost * 1.2f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s energy: walking %.2f a second, walking and firing %.2f\n", ok ? "  " : "FAIL", walk_cost, both_cost);
+
+    /* Halt movement (1) stops the walk; the weapon layer plays on */
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    ops->firing_direction(&o->base, 0, 0, 1, 2, 1);
+    ops->move(&o->base, 2, 0);
+    battle_sim_step(&b, DT);
+    ops->halt_action(&o->base, 1);
+    battle_sim_step(&b, DT);
+    ok = o->motion.script == 0 && o->motion.wscript == 0x2a;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s halt movement: main script 0x%02x, weapon layer 0x%02x\n", ok ? "  " : "FAIL", o->motion.script,
+               o->motion.wscript);
+
+    /* an attack (type 2) drops the weapon layer */
+    for (int f = 0; f < 60 * 2; f++)
+        battle_sim_step(&b, DT);
+    ops->firing_direction(&o->base, 0, 0, 1, 2, 1);
+    int before = o->motion.wscript;
+    ops->attack(&o->base, 0);
+    ok = before == 0x2a && (o->motion.script < 0x22 || o->motion.script > 0x24 || o->motion.wscript == -1);
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s attack: main script 0x%02x, weapon layer 0x%02x -> 0x%02x\n", ok ? "  " : "FAIL",
+               o->motion.script, before, o->motion.wscript);
+    return bad ? -1 : 1;
+}
+
+/* ---- Gun aiming (--gun-aim) ----
+ * CBattleOke::UpdateTurret (FUN_088509bc) turns the readied weapon's mount bone to
+ * point at the target, through COkeMotion's ext pose. The Agrios' aim pose raises
+ * its gun arm and leaves the gun bone (15) out, so without the aiming the gun points
+ * up; with it the barrel (the bone's +z, its WEAPON2 muzzle is along +z) points at a
+ * target straight ahead. */
+static int gun_aim_test(int verbose)
+{
+    static Battle b;
+    memset(&b, 0, sizeof b);
+    load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec); /* the Agrios, body 31 */
+    load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
+    b.oke[1].side = 1;
+    b.time_limit = 180.0f;
+    battle_sim_start(&b, 1);
+    for (int i = 0; i < 2; i++)
+        b.oke[i].vm.speed = 0;
+    Oke *o = &b.oke[0];
+    const OkeScripts *sc = o->motion.s;
+    if (!sc || sc->mount_bone[0] < 0) {
+        printf("FAIL: the Agrios has no weapon mount 1\n");
+        return -1;
+    }
+    int bone = sc->mount_bone[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    float worst_up = 0.0f, best = 180.0f;
+    int bad = 0;
+    for (int f = 0; f < 60 * 3; f++) {
+        o->readied = 0;
+        ops->firing_direction(&o->base, 0, 0, 1, 1, 1); /* straight ahead */
+        battle_sim_step(&b, DT);
+        float fr[12];
+        if (f > 60 && oke_skel_frame(sc, &o->motion.cur, bone, fr)) {
+            float z[3] = {fr[6], fr[7], fr[8]};
+            float off = acosf(fminf(1.0f, fmaxf(-1.0f, z[2]))) * 57.29578f; /* from the body's +z */
+            best = fminf(best, off);
+            worst_up = fmaxf(worst_up, off);
+        }
+    }
+    bool ok = o->aim_w >= 1.0f && worst_up < 20.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s aiming ahead: weight %.2f, barrel %.1f..%.1f degrees off the target's direction\n",
+               ok ? "  " : "FAIL", o->aim_w, best, worst_up);
+    /* put away: the aiming turns go off at once */
+    o->readied = -1;
+    o->aiming = false;
+    o->firing = -1;
+    battle_sim_step(&b, DT);
+    ok = o->motion.ext_w[bone] == 0.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s put away: gun bone weight %.2f\n", ok ? "  " : "FAIL", o->motion.ext_w[bone]);
+    return bad ? -1 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
@@ -1913,6 +2054,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--launcher")) all = 22;
         else if (!strcmp(argv[i], "--energy")) all = 23;
         else if (!strcmp(argv[i], "--aim")) all = 24;
+        else if (!strcmp(argv[i], "--walk-fire")) all = 25;
+        else if (!strcmp(argv[i], "--gun-aim")) all = 26;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -1971,6 +2114,8 @@ int main(int argc, char **argv)
                 : all == 22 ? launcher_test(verbose)
                 : all == 23 ? energy_test(verbose)
                 : all == 24 ? aim_test(verbose)
+                : all == 25 ? walk_fire_test(verbose)
+                : all == 26 ? gun_aim_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

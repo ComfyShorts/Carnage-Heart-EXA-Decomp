@@ -116,7 +116,13 @@ See [battle.md](battle.md) for the details and the list of stand-ins.
 - `battle_sim.c`: the simulation. Each OKE runs its chip program through `pgchip.c`;
   the answers and actions are the game's (sensing, weapons, damage, hit boxes).
 - `oke_script.c`: each body's motion scripts (walking, turning, attacks) and the
-  physics that move the body.
+  physics that move the body. Like the game, an OKE plays two scripts at once: the
+  main script (stand, walk, turn, attack) and a weapon-layer script (fire and aim)
+  whose poses move only the upper body. Both run the same commands, so an OKE can
+  walk and shoot at the same time; an attack, dash or hit drops the weapon layer.
+  On top of both, an "ext pose" turns single bones by a weight: the battle's gun
+  aiming (`update_turret()` in `battle_sim.c`, the game's `UpdateTurret`) uses it to
+  point the weapon mount and the turret at the target.
 - `battle.c`: the 3D scene (terrain from `terrain.c`, OKE models from `okemodel.c`),
   the HUD and the camera.
 - Manual control: the lesson OKE reads the pad through its Button Input chips; see

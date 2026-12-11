@@ -59,11 +59,17 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         char *v = strtok(NULL, "\r\n");
         int parent, part;
         float p[3];
-        if (v && s->n_bones < OKE_BONES && sscanf(v, "%d %d %f %f %f", &parent, &part, &p[0], &p[1], &p[2]) == 5) {
+        float *l = s->n_bones < OKE_BONES ? &s->lim[s->n_bones][0][0] : NULL;
+        if (v && l && sscanf(v, "%d %d %f %f %f %f %f %f %f %f %f", &parent, &part, &p[0], &p[1], &p[2], &l[0], &l[1],
+                             &l[2], &l[3], &l[4], &l[5]) >= 5) {
             s->parent[s->n_bones] = parent;
             memcpy(s->pivot[s->n_bones], p, sizeof p);
             s->n_bones++;
         }
+    } else if (section == 1 && !strcmp(key, "TURRET")) {
+        char *v = strtok(NULL, "\r\n");
+        if (v)
+            sscanf(v, "%d", &s->turret);
     } else if (section == 1 && !strcmp(key, "BBOX2")) {
         char *v = strtok(NULL, "\r\n");
         OkeBox b;
@@ -394,6 +400,16 @@ bool oke_skel_point(const OkeScripts *s, const OkeSkel *k, int b, const float lo
     return true;
 }
 
+bool oke_skel_frame(const OkeScripts *s, const OkeSkel *k, int b, float out[12])
+{
+    if (!s || b < 0 || b >= s->n_bones)
+        return false;
+    float frame[OKE_BONES][12];
+    skel_frames(s, k, frame);
+    memcpy(out, frame[b], sizeof frame[b]);
+    return true;
+}
+
 bool oke_skel_bone(const OkeScripts *s, const OkeSkel *k, int b, float out[3])
 {
     if (!s || b < 0 || b >= s->n_bones)
@@ -498,6 +514,7 @@ static const OkeScripts *load(int body)
     s->pose_skip = SDL_calloc(MAX_POSES, sizeof *s->pose_skip);
     for (int i = 0; i < OKE_MOUNTS; i++)
         s->mount_bone[i] = -1;
+    s->turret = -1;
     int cap = 0, n = 0, script = -1, section = 0, rot = 0, flag = 0, mounts = 0;
     for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         if (line[0] == '!') {
@@ -691,22 +708,33 @@ static bool queued_turn(OkeMotion *m, float t)
     return false;
 }
 
-static void run_script(OkeMotion *m, float dt, float heading)
+/* CBattleOkeScript::Update (FUN_088597e8), run by CBattleOkeAction::Update
+ * (FUN_08859390) for the main script (layer 0) and then, if there is one, the weapon
+ * layer's script (layer 1, CBattleOkeAction +4). Both run the same commands on the same
+ * body: a fire script's 0x20b pulls the trigger and 0x209 / 0x208 wait on the weapon
+ * whichever layer it plays in, and the loop counter (+0x20) is the OKE's, shared.
+ * Only the pose commands differ: layer 1's go to COkeMotion layer 1 (FUN_088590a8
+ * passes the layer for script types 1 and 3), and the queued turn (FUN_08848844) is
+ * the main script's alone. */
+static void run_script(OkeMotion *m, float dt, float heading, int layer)
 {
-    if (!m->s || m->script < 0)
+    int *script = layer ? &m->wscript : &m->script;
+    int *pcp = layer ? &m->wpc : &m->pc;
+    float *wait = layer ? &m->wwait : &m->wait;
+    if (!m->s || *script < 0)
         return;
-    const OkeScriptCmd *base = m->s->cmds + m->s->first[m->script];
-    int count = m->s->count[m->script];
+    const OkeScriptCmd *base = m->s->cmds + m->s->first[*script];
+    int count = m->s->count[*script];
     float h = heading * DEG;
     float fwd[2] = {sinf(h), -cosf(h)}, right[2] = {cosf(h), sinf(h)};
-    if (m->wait > 0.0f) {
-        m->wait -= dt;
-        if (m->wait > 0.0f)
+    if (*wait > 0.0f) {
+        *wait -= dt;
+        if (*wait > 0.0f)
             return;
-        m->pc++;
+        (*pcp)++;
     }
-    for (int guard = 0; m->pc < count && guard < 64; guard++) {
-        const OkeScriptCmd *c = &base[m->pc];
+    for (int guard = 0; (*pcp) < count && guard < 64; guard++) {
+        const OkeScriptCmd *c = &base[(*pcp)];
         float t = seconds(m, c);
         switch (c->cmd) {
         case 0x200: case 0x201: case 0x202: case 0x203: {
@@ -724,7 +752,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
             }
             m->push_t[ch] = t;
             m->energy_used += fabsf(a) / PUSH_SCALE * 0.6f * t;
-            m->pc++;
+            (*pcp)++;
             break;
         }
         case 0x204: case 0x205: {
@@ -736,7 +764,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
             m->spin_t[ch] = t;
             m->energy_used += fabsf(v) / SPIN_SCALE * 0.6f * t;
-            m->pc++;
+            (*pcp)++;
             break;
         }
         case 0x20e: /* FUN_08849084: channel 4, along the body's up row (+0x40) */
@@ -744,7 +772,7 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 m->lift = by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f);
             m->push_t[4] = t;
             m->energy_used += fabsf(by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f)) / PUSH_SCALE * 0.6f * t;
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x206:
             /* FUN_088491fc: an extra brake of value / 100 (+0xb67c) for the time
@@ -754,18 +782,21 @@ static void run_script(OkeMotion *m, float dt, float heading)
             if (t != 0.0f)
                 m->brake = by_load(m, c->value / 100.0f, c->mod, 0.1f);
             m->brake_t = t;
-            m->pc++;
+            (*pcp)++;
             break;
-        case 0x208: /* FUN_08849248: value 0 holds the script while airborne */
-            if (c->value == 0 && m->airborne)
+        case 0x208:
+            /* FUN_08849248: value 0 holds the script while airborne; value 1 while a
+             * weapon slot still has shots to go (FUN_0883a4d8), which ends most
+             * fire scripts: the last pose holds through the burst. */
+            if ((c->value == 0 && m->airborne) || (c->value == 1 && m->weapon_busy))
                 return;
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x209: /* FUN_08858fd8 */
             if (c->mod != 4 && m->weapon_busy) {
-                m->pc -= c->value;
-                if (m->pc < 0)
-                    m->pc = 0;
+                *pcp -= c->value;
+                if (*pcp < 0)
+                    *pcp = 0;
                 break;
             }
             if (c->mod == 4) {
@@ -776,20 +807,20 @@ static void run_script(OkeMotion *m, float dt, float heading)
                 if (m->loop_count != 0) {
                     if (m->loop_count > 0)
                         m->loop_count--;
-                    m->pc -= c->value;
-                    if (m->pc < 0)
-                        m->pc = 0;
+                    *pcp -= c->value;
+                    if ((*pcp) < 0)
+                        (*pcp) = 0;
                     break;
                 }
             }
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x20a: /* FUN_08848a00: arm segment value-1 (+0xa604) and play the swing */
             if (c->value >= 1 && c->value <= OKE_ATTACKS && t != 0.0f) {
                 m->attack_t[c->value - 1] = t;
                 m->swings++;
             }
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x20b: /* FUN_08848a68 for slot value - 1; frames > 0 set the rounds */
             if (c->value >= 1 && c->value <= 5) {
@@ -798,16 +829,28 @@ static void run_script(OkeMotion *m, float dt, float heading)
             } else if (c->value == 0) {
                 m->trigger_pod++;
             }
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x20f: /* plant foot value-1 for the frames (FUN_088591d0 -> +0xb5a8) */
             if (c->value >= 1 && c->value <= 4 && t != 0.0f)
                 m->foot_t[c->value - 1] = t;
-            m->pc++;
+            (*pcp)++;
             break;
         case 0x211: /* holds */
             return;
         default:
+            if (c->cmd < 0x200 && layer) {
+                /* FUN_088486e0 with layer 1 -> FUN_08a6c240: the layer starts from the
+                 * skeleton as it stands (both layers included) and goes on (+0x1468 = 0).
+                 * No queued turn here: FUN_08848844 only acts on the main script. */
+                m->wfrom = m->cur;
+                m->wpose = c->cmd;
+                m->wblend_total = m->wblend_left = t;
+                m->wblend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
+                m->wlayer = true;
+                *wait = t > 0.0f ? t : 1.0f / 30.0f;
+                return;
+            }
             if (c->cmd < 0x200) {
                 /* A pose (FUN_088486e0) first applies a queued turn (FUN_08848844);
                  * on the idle script that starts the turn script itself. */
@@ -826,55 +869,16 @@ static void run_script(OkeMotion *m, float dt, float heading)
                     oke_skel_pose(m->s, m->pose, &to);
                     skel_blend(&m->from, &to, 1.0f, pose_skip(m->s, m->pose), &m->cur);
                 }
-                m->wait = t > 0.0f ? t : 1.0f / 30.0f;
+                *wait = t > 0.0f ? t : 1.0f / 30.0f;
                 return;
             }
-            m->pc++; /* 0x207/0x208/0x20c-0x20e/0x210: not modelled */
+            (*pcp)++; /* 0x207/0x20c-0x20e/0x210: not modelled */
             break;
         }
     }
-}
-
-/* The weapon layer's script (CBattleOkeScript::Update for CBattleOkeAction +4, called
- * by FUN_08859390 after the main one). Its pose commands go to COkeMotion layer 1
- * (FUN_088590a8 passes layer 1 for script types 1 and 3); 0x20b pulls a trigger as
- * on the main layer. The aim scripts are one pose each; the rest of the commands
- * aren't run here (the port still plays the fire scripts on the main layer). */
-static void run_weapon(OkeMotion *m, float dt)
-{
-    if (!m->s || m->wscript < 0)
-        return;
-    const OkeScriptCmd *base = m->s->cmds + m->s->first[m->wscript];
-    int count = m->s->count[m->wscript];
-    if (m->wwait > 0.0f) {
-        m->wwait -= dt;
-        if (m->wwait > 0.0f)
-            return;
-        m->wpc++;
-    }
-    for (int guard = 0; m->wpc < count && guard < 64; guard++) {
-        const OkeScriptCmd *c = &base[m->wpc];
-        float t = seconds(m, c);
-        if (c->cmd == 0x211)
-            return;
-        if (c->cmd == 0x20b && c->value >= 1 && c->value <= 5)
-            m->trigger[c->value - 1]++;
-        if (c->cmd < 0x200) {
-            /* FUN_088486e0 with layer 1 -> FUN_08a6c240: the layer starts from the
-             * skeleton as it stands (both layers included) and goes on (+0x1468 = 0).
-             * No queued turn here: FUN_08848844 only acts on the main script. */
-            m->wfrom = m->cur;
-            m->wpose = c->cmd;
-            m->wblend_total = m->wblend_left = t;
-            m->wblend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
-            m->wlayer = true;
-            m->wwait = t > 0.0f ? t : 1.0f / 30.0f;
-            return;
-        }
-        m->wpc++;
-    }
-    /* FUN_08859390: a finished fire script (0x2a-0x2e) hands over to its aim script. */
-    if (m->wpc >= count && m->wscript >= 0x2a && m->wscript <= 0x2e && m->s->count[m->wscript + 5] > 0) {
+    /* FUN_08859390: a finished fire script (0x2a-0x2e) on the weapon layer hands over
+     * to its aim script (0x2f-0x33), which holds the gun up. */
+    if (layer && m->wpc >= count && m->wscript >= 0x2a && m->wscript <= 0x2e && m->s->count[m->wscript + 5] > 0) {
         m->wscript += 5;
         m->wpc = 0;
         m->wwait = 0.0f;
@@ -922,6 +926,29 @@ static void blend_step(OkeMotion *m, float st)
     for (int b = 0; b < OKE_BONES; b++)
         if (!(skip & (1u << b)))
             memcpy(m->cur.q[b], w.q[b], sizeof w.q[b]);
+}
+
+/* FUN_08a6b8ac, the end of COkeMotion::Animate: each bone with an ext weight turns
+ * that far from where the layers left it towards its ext rotation (the root's
+ * weight, bone 0's, isn't used by the gun aiming and isn't ported). */
+static void ext_step(OkeMotion *m)
+{
+    if (!m->skel_ok)
+        return;
+    for (int b = 1; b < OKE_BONES; b++) {
+        float t = m->ext_w[b];
+        if (t <= 0.0f)
+            continue;
+        const float *p = m->cur.q[b], *q = m->ext_q[b];
+        float sign = p[0] * q[0] + p[1] * q[1] + p[2] * q[2] + p[3] * q[3] < 0.0f ? -1.0f : 1.0f, r[4], len = 0.0f;
+        for (int i = 0; i < 4; i++) {
+            r[i] = p[i] * (1.0f - t) + q[i] * sign * t;
+            len += r[i] * r[i];
+        }
+        if (len > 1e-12f)
+            for (int i = 0; i < 4; i++)
+                m->cur.q[b][i] = r[i] / sqrtf(len);
+    }
 }
 
 /* FUN_0884f434: each planted foot (its 0x20f timer running and within 0.3 of the
@@ -977,8 +1004,8 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
 
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
 {
-    run_script(m, dt, *heading);
-    run_weapon(m, dt);
+    run_script(m, dt, *heading, 0);
+    run_script(m, dt, *heading, 1);
     /* FUN_0884df08, in 1/60 s steps. */
     for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
         float st = left < 1.0f / 60.0f ? left : 1.0f / 60.0f;
@@ -1066,6 +1093,7 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
             m->air_time += st;
         *heading += m->omega * st;
         blend_step(m, st);
+        ext_step(m);
         walk_step(m, x, y, *heading);
         for (int i = 0; i < 4; i++)
             if (m->foot_t[i] > 0.0f)
