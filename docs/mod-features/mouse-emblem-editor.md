@@ -42,7 +42,8 @@ Start a range with **triangle** as before (the mouse has no button for it). Then
 
 - **Samples (Sample)** and the user's pictures (triangle there): point at a picture to
   move the cursor, click it to take it; click the arrows at the ends to scroll the
-  strip (or use Shift + wheel).
+  strip (or use Shift + wheel). In either strip, click **Save Emblem** in the guide line
+  to save the picture to the Emblem Library ([emblem-library.md](emblem-library.md)).
 - **Placement:** point at place 1, 2 or 3 to move to it (the OKE view turns to it),
   click to switch it on or off.
 - **Palette (RGB):** point at a row (R, G, B, A) to move to it; click or hold the left

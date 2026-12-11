@@ -1437,6 +1437,31 @@ Player's guide: `docs/mod-features/keyboard-mouse-prompts.md`.
 - **Setting**: `g_key_prompts` (0 keys + mouse, 1 keys, 2 PSP), from `settings.ini`
   `[port] button_prompts`, F1 > Port features (live) or `--button-prompts`.
 
+## The Emblem Library (a port feature, branch `claude/project-thread-vcg49v`, 2026-12-11)
+
+Owner's ask: save custom emblems and show them in the picker row under the OKE view.
+What the game already has: Sample (mode 0xB) shows the presets in that row, and
+triangle there is **Import Emblem** (mode 0xC, `FUN_088ce900`): the same row filled
+with 32 x 32 16-colour BMPs read from `ms0:/PICTURE/CHE/`. So the row and the
+"option" exist; the game just can't write the files, and the port had no memory stick
+folder by default, so the import row was empty.
+
+Plan (one PR):
+
+1. `src/game/emblemlib.c` (new): the folder (`ms0:/PICTURE/CHE/` through the `--ms`
+   mount, else `data/emblem-library/`), list `.bmp` files sorted by name, read (the
+   game's BMP parser moved here), write the next `emblem-NNNN.bmp`. Alpha: the
+   palette's spare byte, used only when the file carries the port's `CH` mark, so PSP
+   and paint-program files load as the game loads them.
+2. `oke_emblem.c`: the import row reads through emblemlib (still one file a frame);
+   square in both rows = Save Emblem, then the import row opens on the new file; the
+   guide line gets "#sSave Emblem" after the game's guide, a mouse target too; the help
+   window shows the result.
+3. Test `chexa-emblemlib-test` (ctest `emblem_library`), doc
+   `docs/mod-features/emblem-library.md`, MODLOG.
+
+Not done: names for saved emblems, delete inside the game.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

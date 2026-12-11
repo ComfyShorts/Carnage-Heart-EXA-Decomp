@@ -2,6 +2,47 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Emblem Library (save emblems, pick them from Import Emblem)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **What changed:**
+  - Save Emblem (port feature): in the emblem editor's Sample row and Import Emblem
+    row, square (A key, or a click on "Save Emblem" in the guide line) writes the
+    picture as `emblem-NNNN.bmp` into the library folder; the Import Emblem row then
+    opens with the new emblem selected and the help window names the file.
+  - Import Emblem (the game's own, triangle in Sample) now reads `data/emblem-library/`
+    when no `--ms` memory stick folder is set; with `--ms DIR` it reads
+    `DIR/PICTURE/CHE/` as before. Files are read in name order.
+  - New `src/game/emblemlib.c` (folder, list, BMP read / write); the game's BMP parser
+    moved there from `oke_emblem.c`. The palette's alpha is kept in the port's own
+    files (palette spare byte + `CH` mark).
+- **Why:** owner asked to save custom emblems and see them in the row under the OKE view.
+  The row and the Import option were already native; the game can't write the files,
+  and the port had no memory stick folder by default, so the row was empty.
+- **Real or guess or not tested:**
+  - Import Emblem = native mode 0xC reading `ms0:/PICTURE/CHE/` BMPs: real (already
+    ported from `FUN_088ce900` / `FUN_088cc18c`, see `docs/screens.md`).
+  - Save Emblem, the data folder, name order, the alpha mark: the port's own design.
+  - cloud-tested: save with the key (two saves numbered 0001 / 0002), save with a mouse
+    click, a saved emblem picked from Import Emblem replaces the canvas, the file opens
+    as a normal 32 x 32 16-colour BMP; ctest `emblem_library` passes (round trip with
+    alpha, unmarked files solid, bad sizes refused, numbering, listing).
+  - **Not tested** on Windows, **not tested** with `--ms`, **not tested** in the team
+    emblem editor (same code path).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Emblems. Draw something, pick **Sample**, press **A** (or click
+  "Save Emblem"): the row switches to your saved emblems with the new one framed and the
+  help says "Saved to the Emblem Library as emblem-0001.bmp". Check that
+  `data\emblem-library\emblem-0001.bmp` exists beside `chexa-pc.exe`. Pick a preset
+  (circle), open Sample again, press **S** (Import Emblem): your emblem is there; confirm
+  it and the canvas shows it again.
+- **Docs updated:** new `docs/mod-features/emblem-library.md`, README index row,
+  `docs/mod-features/mouse-emblem-editor.md`, `docs/screens.md` (Emblems row),
+  `docs/DESIGN.md` (Emblem Library section), `README.md` what-works line.
+- **Known gaps:** no names or in-game delete for saved emblems; 50 files at most (the
+  game's limit).
+
 ## 2026-12-11: Chip grid: drag the mini-map's view frame, drop a chip onto a RETURN
 
 - **Date:** 2026-12-11
