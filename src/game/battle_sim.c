@@ -1031,14 +1031,110 @@ static void ground_normal(const Battle *b, float x, float y, float n[3])
         n[k] /= l;
 }
 
-/* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). It moves by
- * its velocity each frame, damped x0.95. The search (FUN_088151f8) finds the
- * nearest enemy within +0x30 across the ground. With +0x20 = 0 the mine rolls at
- * it, 1.5 a frame-second of push; otherwise it fires +0x10 of its child bullet
- * (+0x0c) at it every 0.5 s, +0x14 times, then is spent. */
+static void add_fx(Battle *b, int effect, float x, float h, float y);
+
+/* The nearest live enemy of the mine's side across the ground within `reach`
+ * whose own point (CBattleOke +0x74: where it stands, its leap included; not its
+ * centre) is between `lo` and `hi` above the mine (FUN_088151f8). */
+static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float hi, float *dist)
+{
+    Oke *best = NULL;
+    float d = 0.0f;
+    for (int i = 0; i < b->count; i++) {
+        Oke *c = &b->oke[i];
+        if (c->side == s->owner || c->hp <= 0)
+            continue;
+        float cd = hypotf(c->x - s->x, c->y - s->y);
+        if (cd > reach)
+            continue;
+        float dz = ground_at(b, c->x, c->y) + c->motion.h - s->z;
+        if (dz < lo || dz > hi)
+            continue;
+        if (!best || cd < d) {
+            best = c;
+            d = cd;
+        }
+    }
+    if (dist)
+        *dist = d;
+    return best;
+}
+
+/* An aerial mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 14; Avalanche,
+ * Kraken, Wisp, Forest Fire, Valkyrie). Its velocity is in units a frame in the
+ * game; here a second (x30). Each frame it climbs or sinks towards its height
+ * (+0xd0: the muzzle's + 30 to 50, set at launch) by 1/30 a frame each frame, at
+ * most 0.5 a frame (15 a second), so it bobs about it; across the ground it slows
+ * x0.95 a frame. Once at its height it searches (+0x1c: 0 = an enemy within 50 at
+ * any height, whose bone 0 (FUN_0883d5c0, but at least 15 over its ground)
+ * becomes its height, then one within +0x30 that stands within 8 of its height;
+ * 1 = one within +0x30 standing more than 8 below it). As the code reads, an OKE
+ * walking on the ground is always 15 or more below such a mine, so Avalanche and
+ * Wisp only shoot at OKEs up in the air (their help text: "OKEs that get too
+ * close"; not checked against PPSSPP). +0x20 = 0 steers at the enemy across the
+ * ground (6.5 a frame each second); 2 fires +0x10 of bullet +0x0c at it every
+ * 0.5 s (effect 0x20, ef_fsp01), +0x14 volleys, then ends in a puff of smoke
+ * (effect 0x22). The low-gravity branch
+ * (FUN_0885fcd4 = 1) and the hit test (FUN_088156c8) are not ported. */
+static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
+{
+    const float dt = 1.0f / 30.0f;
+    /* steer up or down towards the height, the climb capped at 0.5 a frame */
+    float steer = s->z > s->hover_z ? -1.0f : 1.0f;
+    s->vz = SDL_clamp(s->vz + steer * dt * 30.0f, -15.0f, 15.0f);
+    if (!s->hovering && s->hover_z <= s->z)
+        s->hovering = true;
+    Oke *e = NULL;
+    if (s->hovering) {
+        if (word_at(row + 0x1c, 0) == 0) {
+            Oke *far = mine_search(b, s, 50.0f, -3.4e38f, 3.4e38f, NULL);
+            float tp[3];
+            if (far && target_point(b, far->index, tp))
+                s->hover_z = fmaxf(tp[1], ground_at(b, far->x, far->y) + 15.0f);
+            e = mine_search(b, s, float_at(row + 0x30, 35.0f), -8.0f, 8.0f, NULL);
+        } else {
+            e = mine_search(b, s, float_at(row + 0x30, 35.0f), -3.4e38f, -8.0f, NULL);
+        }
+        s->cool = fmaxf(0.0f, s->cool - dt);
+    }
+    int mode = word_at(row + 0x20, 2);
+    if (mode == 0 && e) { /* steer at it: (0, 0, 6.5) turned to face it, x dt a frame */
+        float d = hypotf(e->x - s->x, e->y - s->y);
+        if (d > 0.0f) {
+            s->vx += (e->x - s->x) / d * 6.5f;
+            s->vy += (e->y - s->y) / d * 6.5f;
+        }
+    }
+    s->vx *= 0.95f;
+    s->vy *= 0.95f;
+    if (mode == 2 && e && s->rounds > 0 && s->cool == 0.0f) {
+        int n = word_at(row + 0x10, 1);
+        for (int k = 0; k < n && k < 32; k++)
+            fire_child(b, s->from, s->x, s->y, s->z, e->index, word_at(row + 0x0c, NO_BULLET));
+        s->cool = 0.5f;
+        add_fx(b, 0x20, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        if (--s->rounds == 0) {
+            add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+            s->live = false;
+        }
+    }
+}
+
+/* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). For its first
+ * 0.15 s it trails smoke (effect 0x22 each frame). It moves by its velocity each
+ * frame, damped x0.95. An aerial mine: aerial_mine_tick. A ground mine: the search
+ * (FUN_088151f8) finds the nearest enemy within +0x30 across the ground. With +0x20
+ * = 0 the mine rolls at it, 1.5 a frame-second of push; otherwise it fires +0x10 of
+ * its child bullet (+0x0c) at it every 0.5 s, +0x14 times, then is spent. */
 static void mine_tick(Battle *b, Shot *s)
 {
     uint32_t row = 0x003C78DCu + (uint32_t)s->mine * 0x34;
+    if (s->age < 0.15f)
+        add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+    if (s->hover) {
+        aerial_mine_tick(b, s, row);
+        return;
+    }
     Oke *e = NULL;
     float dx = 0.0f, dy = 0.0f, d = 0.0f;
     for (int i = 0; i < b->count; i++) { /* the nearest live enemy of its side */
@@ -1063,7 +1159,7 @@ static void mine_tick(Battle *b, Shot *s)
         s->cool = fmaxf(0.0f, s->cool - 1.0f / 30.0f);
         if (found && s->cool == 0.0f) {
             int n = word_at(row + 0x10, 1);
-            for (int k = 0; k < n && k < 8; k++)
+            for (int k = 0; k < n && k < 32; k++)
                 fire_child(b, s->from, s->x, s->y, s->z, e->index, word_at(row + 0x0c, NO_BULLET));
             s->cool = 0.5f;
             if (--s->rounds == 0)
@@ -1179,7 +1275,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}};
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -1244,8 +1340,15 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 m->mine = disp;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
-                /* Stand-in: a ground mine drops from the muzzle to the ground. */
+                /* Stand-in: a ground mine drops from the muzzle to the ground. An
+                 * aerial one climbs to the muzzle's height + 30 to 50 (FUN_08815948:
+                 * +0xd0 = 30 + rand x 20 over the muzzle) and holds there. */
                 m->vz = m->hover ? 0.0f : -30.0f;
+                m->hover_z = mz[1] + 30.0f + (float)(rnd(b) % 10000) / 10000.0f * 20.0f;
+                m->hovering = false;
+                m->mine_dir[0] = ux;
+                m->mine_dir[1] = 0.0f;
+                m->mine_dir[2] = uy;
             }
             {
                 Shot *sh = &b->shots[i];
@@ -1731,6 +1834,8 @@ static bool bone_under(const OkeScripts *s, int b, int top)
  * with the weight +0xb108 (FUN_08a6c0f0 / FUN_08a6b6dc / FUN_08a6c04c). The aim poses
  * leave the gun bones out (their FLAG lines), so without this a raised arm's gun
  * points where the arm does.
+ * The bone that turns is the mount's aim bone (WEAPON2's second number, +0x9794),
+ * not the mount bone itself: they differ where a mount hangs from another gun.
  * Port's choices: the origin is the mount bone's pivot (the game uses the slot's
  * +0x30 point, from the previous frame's muzzle), the yaw is measured once the pitch
  * is applied as the game does, the frames are this frame's skeleton before the
@@ -1774,7 +1879,9 @@ static void update_turret(Oke *o, float dt)
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
     for (int i = 0; i < OKE_MOUNTS && i < 6; i++) {
-        int bone = sc->mount_bone[i];
+        /* the mount's aim bone (WEAPON2's second number, +0x9794): the bone that
+         * turns, its limits and whether it hangs from the turret all go by it */
+        int bone = sc->mount_aim[i];
         if (bone <= 0 || bone >= sc->n_bones || (i != o->readied && i != o->firing))
             continue;
         float pf[12], pivot[3], v[3], pitch, yaw;

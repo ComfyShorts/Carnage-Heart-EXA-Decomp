@@ -318,6 +318,8 @@ add_test(NAME battle_split COMMAND chexa-battle-test --split -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_uphill COMMAND chexa-battle-test --uphill -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_avalanche COMMAND chexa-battle-test --avalanche -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_energy COMMAND chexa-battle-test --energy -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_aim COMMAND chexa-battle-test --aim -v

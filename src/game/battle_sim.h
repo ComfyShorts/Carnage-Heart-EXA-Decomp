@@ -194,6 +194,12 @@ typedef struct Shot {
      * when, in seconds of age (3.4e38 not by time). */
     float split_at;
     uint32_t serial; /* counts up for every new bullet (the renderer's smoke follows it) */
+    /* An aerial mine (CBattleDispenser, +0x18 = 14; FUN_088167a8): the height it
+     * climbs to and holds (+0xd0), whether it has got there (+0xb0 1), and the
+     * direction it was launched along (its model keeps the muzzle's turn). */
+    float hover_z;
+    bool hovering;
+    float mine_dir[3];
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's

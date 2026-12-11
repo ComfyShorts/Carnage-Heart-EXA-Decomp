@@ -72,6 +72,11 @@ typedef struct OkeScripts {
     int n_boxes;
     OkeBox box[OKE_BOXES];
     int mount_bone[OKE_MOUNTS];
+    /* WEAPON2's second number (+0x9794): the bone the gun aiming turns for that
+     * mount (FUN_088509bc reads it, not the first). Mostly the mount bone itself;
+     * where a mount hangs from another gun (the Agrios' weapon 2 sits on weapon 1's
+     * gun, bone 16 on 15, and bone 16 can't turn) it is that gun's bone. */
+    int mount_aim[OKE_MOUNTS];
     /* The rest of each WEAPON2 line ("%d %d %f %f %f %f %f %f", CBattleOkeSetupBody
      * +0x7f0, 0x30 a mount): the muzzle in the bone's frame (+0x10) and the spread
      * of a multi-barrel mount (+0x20 width, +0x24 height, +0x28 unused here). */

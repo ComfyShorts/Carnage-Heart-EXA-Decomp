@@ -2272,6 +2272,42 @@ static int gun_aim_test(int verbose)
     if (verbose || !ok)
         printf("%s aiming ahead: weight %.2f, barrel %.1f..%.1f degrees off the target's direction\n",
                ok ? "  " : "FAIL", o->aim_w, best, worst_up);
+    /* weapon 2 (mount bone 16) sits on weapon 1's gun (bone 15) and can't turn
+     * itself: its WEAPON2 line's second number names bone 15, which the game aims
+     * (+0x9794), so the gun still points at the target and not up the raised arm */
+    int bone2 = sc->mount_bone[1];
+    if (bone2 >= 0 && sc->mount_aim[1] != bone2) {
+        static Battle b2;
+        memset(&b2, 0, sizeof b2);
+        load("preset/lecture/oke_l00_1.bin", &b2.oke[0].rec);
+        load("preset/lecture/oke_l03_1.bin", &b2.oke[1].rec);
+        int32_t w = 11, a = 10; /* Particle Explosive in weapon 2 */
+        memcpy(b2.oke[0].rec.hardware + 0x258 + 4, &w, sizeof w);
+        memcpy(b2.oke[0].rec.hardware + 0x26c + 4, &a, sizeof a);
+        b2.oke[1].side = 1;
+        b2.time_limit = 180.0f;
+        battle_sim_start(&b2, 1);
+        for (int i = 0; i < 2; i++)
+            b2.oke[i].vm.speed = 0;
+        Oke *o2 = &b2.oke[0];
+        float worst2 = 0.0f;
+        for (int f = 0; f < 60 * 3; f++) {
+            o2->readied = 1;
+            o2->base.ops->firing_direction(&o2->base, 2, 0, 1, 1, 1);
+            battle_sim_step(&b2, DT);
+            float fr[12];
+            if (f > 60 && oke_skel_frame(sc, &o2->motion.cur, bone2, fr))
+                worst2 = fmaxf(worst2, acosf(fminf(1.0f, fmaxf(-1.0f, fr[8]))) * 57.29578f);
+        }
+        ok = sc->mount_aim[1] == 15 && worst2 < 20.0f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s weapon 2 (aim bone %d): barrel at most %.1f degrees off the target's direction\n",
+                   ok ? "  " : "FAIL", sc->mount_aim[1], worst2);
+    } else {
+        bad++;
+        printf("FAIL: the Agrios' weapon 2 has no separate aim bone\n");
+    }
     /* put away: the aiming turns go off at once */
     o->readied = -1;
     o->aiming = false;
@@ -2281,6 +2317,93 @@ static int gun_aim_test(int verbose)
     bad += !ok;
     if (verbose || !ok)
         printf("%s put away: gun bone weight %.2f\n", ok ? "  " : "FAIL", o->motion.ext_w[bone]);
+    return bad ? -1 : 1;
+}
+
+/* ---- Aerial mines (--avalanche) ----
+ * Avalanche (weapon 54) launches dispenser 5, an aerial mine (+0x18 = 14,
+ * CBattleDispenser::Update FUN_088167a8): it flies out, climbs 30-50 over the
+ * muzzle and hovers; with an enemy within 50 it takes the enemy's bone 0 height
+ * (at least 15 over the ground), and once the enemy stands within 35 and 8 of its
+ * height (an OKE up in the air) it fires 12 of bullet 73 at it in one volley
+ * (effect 0x20), then ends (effect 0x22). Over a walking OKE it just hovers. */
+static float ground_at_test(const Battle *b, float x, float y)
+{
+    return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
+}
+
+static int avalanche_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 54, 1);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->heading = 90.0f;
+    e->x = o->x + 60.0f;
+    e->y = o->y;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 2;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    float top = -1e9f, start = 0.0f;
+    int mine = -1, children = 0, volley_fx = 0;
+    bool ended = false, seen_fx[MAX_FX] = {0};
+    static uint32_t seen[MAX_SHOTS];
+    memset(seen, 0, sizeof seen);
+    float hold_lo = 1e9f, hold_hi = -1e9f;
+    for (int f = 0; f < 60 * 16 && !ended; f++) {
+        if (f >= 60 * 8)
+            e->motion.h = 15.0f; /* from 8 s the target is up in the air, 15 over the ground */
+        battle_sim_step(&b, DT);
+        if (mine >= 0 && f >= 60 * 6 && f < 60 * 8 && b.shots[mine].live) { /* held over a walker */
+            hold_lo = fminf(hold_lo, b.shots[mine].z - ground_at_test(&b, b.shots[mine].x, b.shots[mine].y));
+            hold_hi = fmaxf(hold_hi, b.shots[mine].z - ground_at_test(&b, b.shots[mine].x, b.shots[mine].y));
+        }
+        if (f == 60 * 8 - 1 && (children > 0 || ended))
+            break; /* it shot at the walker */
+        for (int i = 0; i < MAX_SHOTS; i++) {
+            const Shot *s = &b.shots[i];
+            if (s->live && s->serial != seen[i]) {
+                seen[i] = s->serial;
+                if (s->mine == 5 && mine < 0) {
+                    mine = i;
+                    start = s->z;
+                }
+                children += s->bullet == 73;
+            }
+        }
+        if (mine >= 0) {
+            if (b.shots[mine].live && b.shots[mine].mine == 5)
+                top = fmaxf(top, b.shots[mine].z - start);
+            else
+                ended = true;
+        }
+        for (int k = 0; k < MAX_FX; k++) {
+            if (b.fx[k].live && !seen_fx[k] && b.fx[k].effect == 0x20)
+                volley_fx++;
+            seen_fx[k] = b.fx[k].live;
+        }
+    }
+    bool ok = mine >= 0 && top > 25.0f && top < 60.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s launch: aerial mine %s, climbed %.1f over the muzzle\n", ok ? "  " : "FAIL",
+               mine >= 0 ? "out" : "never launched", top);
+    ok = hold_lo > 9.0f && hold_hi < 21.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s over the walking target: held %.1f-%.1f over the ground (15, bobbing)\n", ok ? "  " : "FAIL",
+               hold_lo, hold_hi);
+    ok = children == 12 && volley_fx == 1 && ended;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s target in the air: %d of bullet 73, %d volley effects, mine %s\n", ok ? "  " : "FAIL", children,
+               volley_fx, ended ? "ended" : "still up");
     return bad ? -1 : 1;
 }
 
@@ -2327,6 +2450,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--shell-gravity")) all = 27;
         else if (!strcmp(argv[i], "--split")) all = 28;
         else if (!strcmp(argv[i], "--uphill")) all = 29;
+        else if (!strcmp(argv[i], "--avalanche")) all = 30;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -2390,6 +2514,7 @@ int main(int argc, char **argv)
                 : all == 27 ? shell_gravity_test(verbose)
                 : all == 28 ? split_test(verbose)
                 : all == 29 ? uphill_test(verbose)
+                : all == 30 ? avalanche_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;
