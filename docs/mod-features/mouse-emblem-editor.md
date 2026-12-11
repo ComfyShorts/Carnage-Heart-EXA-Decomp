@@ -52,12 +52,16 @@ Start a range with **triangle** as before (the mouse has no button for it). Then
   The same colour window in Customization (the OKE's paint) takes the mouse the same
   way.
 - **Delete Image?** Yes / No: click one.
+- **The OKE view on the right:** press the **left** button on it and drag to turn it,
+  as the stick (or I / J / K / L) does: about 40 pixels of the game's 480-wide screen
+  is the stick pushed all the way, and like the stick it turns only a little (as in the
+  PSP game) and springs back to the place's view when you let go. Works wherever the
+  stick turns it (the tools, drawing, Placement, Sample).
 
 ## Limits
 
 - Select Area still starts with triangle (or its key).
 - The flip (triangle) and turn (L / R) of a lifted range have no mouse buttons.
-- The OKE view on the right can't be turned with the mouse.
 - Not tested on Windows; tested in the port's cloud runs.
 
 ## Where it lives

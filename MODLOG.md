@@ -11,6 +11,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   (`FUN_088ca56c`), the turn is set each frame from where the stick is: at most about
   0.25 rad (14 degrees) each way, back to the place's close-up when let go. New
   `oke_view_emblem_turn` in `src/game/oke_view.c`.
+  - Port feature, same PR: a left drag on the close-up turns it like the stick (40 px of
+    drag = the stick pushed fully, same limit, springs back on release; `view_turn` in
+    `oke_emblem.c`). Owner's ask. Cloud-tested (drag right / down and left / up, release).
 - **Why:** owner's report with PPSSPP shots: in PPSSPP the view goes straight to the
   chosen place and turns only a little; in the port the turn had no limit and stayed,
   so picking place 1 / 2 / 3 could show the wrong side.
@@ -27,7 +30,8 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems >
   Placement: hold I/J/K/L (or the stick): the view leans a little and comes back when
   you let go; left / right goes straight to each place.
-- **Docs updated:** `docs/screens.md` (Emblems row).
+- **Docs updated:** `docs/screens.md` (Emblems row), `docs/mod-features/mouse-emblem-editor.md`
+  (drag the OKE view).
 - **Known gaps:** none known.
 
 ## 2026-12-11: Emblems: Import a picture from the PC

@@ -116,6 +116,12 @@ void oke_view_emblem_turn(void)
     oke_view_emblem_turn_from(lx, ly, &g_view.turn.yaw, &g_view.turn.pitch); /* +0x18bf8 / +0x18bf4 */
 }
 
+void oke_view_emblem_turn_stick(int lx, int ly)
+{
+    if (g_view.model)
+        oke_view_emblem_turn_from(lx, ly, &g_view.turn.yaw, &g_view.turn.pitch);
+}
+
 void oke_view_reset_turn(void)
 {
     g_view.turn.pitch = g_view.turn.yaw = 0.0f;

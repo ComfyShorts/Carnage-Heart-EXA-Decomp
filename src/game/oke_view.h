@@ -50,6 +50,8 @@ void oke_view_reset_turn(void);
  * now, (stick - 0x80) x 100 / 128 (whole numbers) x 0.25 / 100 rad, so at most about
  * 0.25 rad (14 degrees) each way, and back to the preset when the stick is let go. */
 void oke_view_emblem_turn(void);
+/* The same from a stick position the caller made (the port's mouse drag). */
+void oke_view_emblem_turn_stick(int lx, int ly);
 /* The same from given stick values (for the test). */
 void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch);
 
