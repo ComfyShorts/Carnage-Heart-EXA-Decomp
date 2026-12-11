@@ -71,8 +71,20 @@ typedef struct SaveState {
  * SAVE_REPLAY is a Replay Data folder, ULJM05698REPLAY<n> ("REPLAY%d", the folder
  * number savedata_replay_folder()), with REPL<n>.CHE files: the port's own replays
  * (replay.h), of any size. */
-typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_REPLAY = 3, SAVE_TEAM = 5 } SaveKind;
+/* SAVE_MATCH and SAVE_RATE are Matchmaking's Transfer Match Data folders (CSaveMngr
+ * types 7 and 8, CMatchFileWnd): ULJM05698MATCH/<NAME>.CHE, one CExportMatchData each,
+ * and ULJM05698RATE/<NAME>.CHE, one CExportRatingData each (match_export.h). */
+typedef enum {
+    SAVE_STORY = 1,
+    SAVE_BATTLE = 2,
+    SAVE_REPLAY = 3,
+    SAVE_TEAM = 5,
+    SAVE_MATCH = 7,
+    SAVE_RATE = 8,
+} SaveKind;
 #define TEAM_FILE_SIZE 0x5FC0           /* FUN_08ab8114 type 5 */
+#define MATCH_FILE_SIZE 0x40FF8         /* type 7: header 0x148 + CExportMatchDataInfo 0x40EB0 */
+#define RATE_FILE_SIZE 0x1E0            /* type 8: header 0x28 + body 0x1B8 */
 
 extern SaveState g_save;
 
@@ -398,6 +410,12 @@ void savedata_peek_start(SaveKind kind, const char *file);
 const GameDataBase *savedata_peeked(void);
 const uint8_t *savedata_team_file(void);
 void savedata_team_file_set(const uint8_t *data);
+/* The same for every transfer kind (SAVE_TEAM, SAVE_MATCH, SAVE_RATE): the bytes a
+ * save writes (the kind's size) and a load keeps. */
+const uint8_t *savedata_transfer_file(void);
+void savedata_transfer_file_set(SaveKind kind, const uint8_t *data);
+/* SAVE_TEAM, SAVE_MATCH or SAVE_RATE. */
+bool savedata_is_transfer(SaveKind kind);
 int savedata_io_update(void);
 
 /* Replay Data (CReplayFileWnd, CSaveMngr type 6). The folder number is the shared

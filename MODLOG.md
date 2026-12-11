@@ -2,6 +2,59 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Transfer Match Data (Network Play plan, PR 1)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Matchmaking > Transfer Match Data now works: **Import**, **Export** and **Export
+    Results** open the save list of the `MATCH` / `RATE` folders
+    (`data/saves/ULJM05698MATCH/`, `ULJM05698RATE/`), with New Data, the keyboard on
+    `MATC<n>` / `RATE<n>`, overwrite questions and the game's own messages.
+  - New `src/game/match_export.c` (CExportMatchData / CExportRatingData: build, check,
+    install, delete), `src/game/blowfish.c` (the game's Blowfish; tables from the
+    EBOOT, keys from the pack), savedata kinds `SAVE_MATCH` / `SAVE_RATE`, kind-aware
+    texts in `save_files.c`.
+  - Deleting an installed Match Card also deletes its installed teams and OKE cards.
+  - New test `chexa-match-transfer-test` (ctest `match_transfer`).
+- **Why:** step 1 of the Network Play plan (offline file exchange first).
+- **Real or guess or not tested:**
+  - file layouts, checks, install, Blowfish (matches the standard test vector), key
+    files, message texts: real (Ghidra export + EBOOT; checked in the cloud with the
+    disc);
+  - count window showing the file's numbers added in, which teams/OKEs a delete frees,
+    what the rating file is for: guess (marked in docs/matchmaking.md);
+  - the CMatchCardWnd preview while importing and the game's message box: not ported
+    (messages go to the help line);
+  - Windows: builds (cross-compiled), **not tested** on real Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Matchmaking: make a card with two teams, Transfer Match Data > Export > New Data >
+  START; then Import, choose the file: "Match Card loaded." and a new card (installed)
+  in Select Match Card. Linux: `ctest --test-dir build/pc-m32 -R match_transfer`.
+- **Docs updated:** `docs/matchmaking.md` ("Transfer Match Data"), `docs/network-play.md`
+  (status, where the files are), `README.md`.
+- **Known gaps:** CMatchCardWnd preview; the "create folder?" question (the port makes
+  the folder without asking, as for Battle Data); Export Results only works for rated
+  cards made outside the game.
+
+## 2026-12-11: Network Play research and plan (docs only)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** new `docs/network-play.md` (the game's network calls, screens,
+  battle sync, Transfer Data status, plan and PR list); `docs/DESIGN.md` "Plan: Network
+  Play between PCs". No code.
+- **Why:** owner's ask to restore Network Play and Transfer Data; plan before code.
+- **Real or guess or not tested:**
+  - network calls, classes, PDP port 1444, 0x38-byte input packet, lockstep: real
+    (Ghidra export + EBOOT strings);
+  - High Speed room = shorter input delay, hello note layout, team transfer format:
+    guess / not traced (marked in the doc);
+  - discovery / VPN advice: not tested.
+- **How to test:** nothing to run; read `docs/network-play.md`.
+- **Docs updated:** `docs/network-play.md` (new), `docs/DESIGN.md`.
+- **Known gaps:** see "What still needs tracing" in `docs/network-play.md`.
+
 ## 2026-12-11: Every OKE can wear every body's Paint Pattern 4 (port option)
 
 - **Date:** 2026-12-11

@@ -40,6 +40,10 @@ SaveState g_save;
 #define STR_PLAYER_NAME_PTR 0x004879B0u
 #define STR_TEAM_FOLDER 0x00437D78u            /* "Team Data folder" (0x08c3bd78) */
 #define STR_TEAM_FOLDER_DETAIL_PTR 0x004879B8u /* "Team Cards for transfers are stored here." */
+#define STR_MATCH_FOLDER 0x00437D8Cu            /* "Match Data folder" (0x08c3bd8c) */
+#define STR_MATCH_FOLDER_DETAIL_PTR 0x004879BCu /* "Match Cards are stored here." */
+#define STR_RATE_FOLDER 0x00437DA0u             /* "Rating Result Data folder" (0x08c3bda0) */
+#define STR_RATE_FOLDER_DETAIL_PTR 0x004879C0u  /* "Rating Result Data is stored here." */
 #define STR_STORY_OPEN_PTR 0x004879ACu  /* "Story Mode: Not Completed" */
 #define STR_STORY_DONE_PTR 0x004879A8u
 #define STR_PLAY_TIME 0x00437ECCu       /* the play-time line, a format with three %d */
@@ -1167,9 +1171,11 @@ static bool g_util_busy;
 
 static uint8_t g_buf[BATTLE_SAVE_SIZE];
 _Static_assert(STORY_SAVE_SIZE <= BATTLE_SAVE_SIZE, "one buffer for both game saves");
-_Static_assert(TEAM_FILE_SIZE <= BATTLE_SAVE_SIZE, "and the team files");
+_Static_assert(TEAM_FILE_SIZE <= BATTLE_SAVE_SIZE && MATCH_FILE_SIZE <= BATTLE_SAVE_SIZE &&
+                   RATE_FILE_SIZE <= BATTLE_SAVE_SIZE,
+               "and the transfer files");
 static GameDataBase g_peek;              /* From Save Data's other save */
-static uint8_t g_team_file[TEAM_FILE_SIZE];
+static uint8_t g_xfer_file[MATCH_FILE_SIZE]; /* the largest transfer file */
 static uint8_t *g_replay_buf;            /* REPLAY_FILE_MAX bytes, made on first use */
 static size_t g_replay_size;
 
@@ -1221,7 +1227,12 @@ static const char *save_name(int type)
         snprintf(name, sizeof name, "REPLAY%d", n >= 0 && n < 10000 ? n : 0);
         return name;
     }
-    return type == SAVE_TYPE_BATTLE ? "B" : type == SAVE_TYPE_STORY ? "S" : type == SAVE_TEAM ? "TEAM" : "";
+    return type == SAVE_TYPE_BATTLE ? "B"
+           : type == SAVE_TYPE_STORY ? "S"
+           : type == SAVE_TEAM       ? "TEAM"
+           : type == SAVE_MATCH      ? "MATCH"
+           : type == SAVE_RATE       ? "RATE"
+                                     : "";
 }
 
 /* A game save's size (FUN_08ab8114 type 3, by kind) and its mode block. */
@@ -1229,7 +1240,16 @@ static SceSize game_save_size(SaveKind kind)
 {
     if (kind == SAVE_REPLAY)
         return (SceSize)g_replay_size;
-    return kind == SAVE_STORY ? STORY_SAVE_SIZE : kind == SAVE_TEAM ? TEAM_FILE_SIZE : BATTLE_SAVE_SIZE;
+    return kind == SAVE_STORY   ? STORY_SAVE_SIZE
+           : kind == SAVE_TEAM  ? TEAM_FILE_SIZE
+           : kind == SAVE_MATCH ? MATCH_FILE_SIZE
+           : kind == SAVE_RATE  ? RATE_FILE_SIZE
+                                : BATTLE_SAVE_SIZE;
+}
+
+bool savedata_is_transfer(SaveKind kind)
+{
+    return kind == SAVE_TEAM || kind == SAVE_MATCH || kind == SAVE_RATE;
 }
 static uint8_t *mode_block(SaveKind kind) { return kind == SAVE_STORY ? g_save.story : g_save.battle; }
 static size_t mode_block_size(SaveKind kind) { return kind == SAVE_STORY ? STORY_DATA_SIZE : BATTLE_DATA_SIZE; }
@@ -1239,6 +1259,8 @@ static const char *kind_label(SaveKind kind)
     return kind == SAVE_STORY    ? "Story Data"
            : kind == SAVE_TEAM   ? "Team Data"
            : kind == SAVE_REPLAY ? "Replay Data"
+           : kind == SAVE_MATCH  ? "Match Data"
+           : kind == SAVE_RATE   ? "Rating Result Data"
                                  : "Battle Data";
 }
 
@@ -1369,6 +1391,12 @@ static void sfo_strings(int type, char *title, size_t tn, char *detail, size_t d
     } else if (type == SAVE_TEAM) {
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_TEAM_FOLDER)));
         snprintf(detail, dn, "%s", or_empty(ptr_string(STR_TEAM_FOLDER_DETAIL_PTR)));
+    } else if (type == SAVE_MATCH) {
+        snprintf(title, tn, "%s", or_empty(gamedata_string(STR_MATCH_FOLDER)));
+        snprintf(detail, dn, "%s", or_empty(ptr_string(STR_MATCH_FOLDER_DETAIL_PTR)));
+    } else if (type == SAVE_RATE) {
+        snprintf(title, tn, "%s", or_empty(gamedata_string(STR_RATE_FOLDER)));
+        snprintf(detail, dn, "%s", or_empty(ptr_string(STR_RATE_FOLDER_DETAIL_PTR)));
     } else {
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_BATTLE_DATA)));
         /* "%s%s": "Player Name:" and the name at the battle block's start. */
@@ -1622,9 +1650,11 @@ static void call_game_write(void)
                    g_seq.file[0] ? (SceSize)g_replay_size : 0, !g_seq.exists, false);
         return;
     }
-    if (k == SAVE_TEAM) { /* FUN_08abb680 type 5: built by the caller */
-        memcpy(g_buf, g_team_file, TEAM_FILE_SIZE);
-        util_write((int)k, g_seq.file, g_buf, TEAM_FILE_SIZE, !g_seq.exists, false);
+    if (savedata_is_transfer(k)) { /* FUN_08abb680 types 5, 7, 8: built by the caller */
+        if (game_save_size(k) > sizeof g_xfer_file)
+            return;
+        memcpy(g_buf, g_xfer_file, game_save_size(k));
+        util_write((int)k, g_seq.file, g_buf, game_save_size(k), !g_seq.exists, false);
         return;
     }
     size_t v = strlen(SAVE_VERSION);
@@ -1780,12 +1810,23 @@ const GameDataBase *savedata_peeked(void)
 
 const uint8_t *savedata_team_file(void)
 {
-    return g_team_file;
+    return g_xfer_file;
 }
 
 void savedata_team_file_set(const uint8_t *data)
 {
-    memcpy(g_team_file, data, TEAM_FILE_SIZE);
+    savedata_transfer_file_set(SAVE_TEAM, data);
+}
+
+const uint8_t *savedata_transfer_file(void)
+{
+    return g_xfer_file;
+}
+
+void savedata_transfer_file_set(SaveKind kind, const uint8_t *data)
+{
+    if (savedata_is_transfer(kind) && game_save_size(kind) <= sizeof g_xfer_file)
+        memcpy(g_xfer_file, data, game_save_size(kind));
 }
 
 void savedata_save_start(SaveKind kind, const char *file)
@@ -1833,8 +1874,11 @@ static bool unpack_game(void)
                 (unsigned)game_save_size(k));
         return false;
     }
-    if (k == SAVE_TEAM) { /* checked and installed by the caller (FUN_08abba9c type 5) */
-        memcpy(g_team_file, g_buf, TEAM_FILE_SIZE);
+    if (savedata_is_transfer(k)) { /* checked and installed by the caller (FUN_08abba9c) */
+        size_t n = game_save_size(k);
+        if (n > sizeof g_xfer_file)
+            return false;
+        memcpy(g_xfer_file, g_buf, n);
         return true;
     }
     if (memcmp(g_buf, SAVE_VERSION, v)) /* FUN_08ab8604 compares, the game goes on anyway */
@@ -1859,7 +1903,7 @@ static int io_update(void)
         if (r != 0 || !unpack_game()) {
             g_seq.result = r ? r : -1;
             SDL_Log("[save] loading %s failed (0x%08X)", g_seq.file, (unsigned)r);
-        } else if (g_seq.peek || g_seq.save_kind == SAVE_TEAM || g_seq.save_kind == SAVE_REPLAY) {
+        } else if (g_seq.peek || savedata_is_transfer(g_seq.save_kind) || g_seq.save_kind == SAVE_REPLAY) {
             SDL_Log("[save] %s %s read", kind_label(g_seq.save_kind), g_seq.file);
         } else {
             int used = 0;
