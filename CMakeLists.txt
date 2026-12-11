@@ -23,7 +23,7 @@ endif()
 
 # SDL3: the 32-bit static build from tools/setup_pc_deps.sh, or a system SDL3 for 64-bit.
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/.deps/sdl3-m32")
-find_package(SDL3 3.2 REQUIRED CONFIG)
+find_package(SDL3 3.4 REQUIRED CONFIG) # 3.4: SDL_LoadPNG_IO (overlay button icons)
 
 # Dear ImGui for the F1 settings overlay (downloaded into .deps/ on first configure).
 include(cmake/imgui.cmake)
@@ -347,6 +347,12 @@ if(CHEXA_HAVE_OVERLAY)
            --window-shot 0 ${CMAKE_CURRENT_BINARY_DIR}/settings-overlay.png)
   set_tests_properties(settings_overlay PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                        PASS_REGULAR_EXPRESSION "settings menu opened.*window \\(frame 0\\) saved")
+  # The Controls page draws the PSP button pictures (all 16 must load; a failure logs "icons loaded").
+  add_test(NAME settings_controls_icons COMMAND chexa-pc --settings-menu controls --frames 3
+           --window-shot 0 ${CMAKE_CURRENT_BINARY_DIR}/settings-controls.png)
+  set_tests_properties(settings_controls_icons PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                       PASS_REGULAR_EXPRESSION "settings menu opened.*window \\(frame 0\\) saved"
+                       FAIL_REGULAR_EXPRESSION "PSP button icons loaded")
 endif()
 # The GPU renderer's device, shared renderer and present shader (skips without Vulkan).
 add_test(NAME gpu_present COMMAND chexa-gpu-test)
