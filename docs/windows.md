@@ -30,6 +30,12 @@ tools/build_windows.sh              # deps, build, package
    - `chexa-pc.exe`, `SDL3.dll`, `avcodec-62.dll` and `avutil-60.dll`;
    - `run.bat` and a short `README.txt`;
    - `licenses/` (SDL's zlib licence, FFmpeg's LGPL, and how the DLLs were built).
+   - `icons/`: icons and art (`.ico` and `.png`) for shortcuts and launchers, from two
+     folders. `res/icons/` is in git and holds the fan-made logo icons (`CHexa1`,
+     `CHexa3`, `ch exa 2.png`). `icons/` at the top of the repository is in
+     `.gitignore` and holds Artdink's official art (box art, key art), which must not go
+     into the repository: put those files there yourself. A file in `icons/` wins over
+     one of the same name in `res/icons/`.
 
 Both downloads are checked against SHA-256 sums in the script. The FFmpeg tarball's sum
 was taken after checking its release signature (FFmpeg release key
@@ -44,7 +50,7 @@ From WSL, `tools/deploy_windows.sh [DEST]` runs `tools/build_windows.sh` and cop
 - It copies with `rsync` and never deletes anything in `DEST`. Files there that aren't
   part of the package (`EBOOT.elf`, saves, config, anything else) are kept; the
   package's own files (`chexa-pc.exe`, the DLLs, `run.bat`, `README.txt`,
-  `licenses/`) are replaced by the new build.
+  `licenses/`, `icons/`) are replaced by the new build.
 - If `DEST` has no `EBOOT.elf`, it copies yours from `/mnt/c/psp/chexa` or `orig/`
   (never over an existing one), or prints where to put it. The EBOOT goes only to
   `DEST`, never into the repository.

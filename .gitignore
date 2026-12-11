@@ -16,3 +16,7 @@ config/reloc_addrs_auto_ignore.txt
 .deps/
 saves/
 dist/
+
+# Official Artdink art for the release's icons/ folder (box art, key art): kept out of
+# git. tools/build_windows.sh copies it into the package with res/icons/ (fan-made logos).
+/icons/
