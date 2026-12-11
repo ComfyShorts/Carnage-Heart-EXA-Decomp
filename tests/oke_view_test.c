@@ -255,6 +255,17 @@ int main(int argc, char **argv)
     oke_view_emblem_turn_from(0x80, 0x81, &ey, &ep);
     CHECK(ey == 0.0f && ep == 0.0f, "emblem turn: centre and one step off are both 0 (C division)");
 
+    /* the port's mouse drag on the main view: the stick's directions, 0.01 rad a pixel,
+     * up and down kept in the stick's limits, round wrapped at +-pi */
+    OkeViewTurn mt = {0, 0};
+    oke_view_mouse_turn(&mt, 30, -20);
+    CHECK(fabsf(mt.yaw - 0.30f) < 1e-5f && fabsf(mt.pitch + 0.20f) < 1e-5f, "mouse turn: right 30 / up 20 px = %.3f / %.3f rad",
+          mt.yaw, mt.pitch);
+    oke_view_mouse_turn(&mt, 0, 1000);
+    CHECK(fabsf(mt.pitch - 1.5707964f) < 1e-5f, "mouse turn: a long drag down stops at the stick's limit (%.4f)", mt.pitch);
+    oke_view_mouse_turn(&mt, 400, 0);
+    CHECK(mt.yaw >= -3.1415927f && mt.yaw <= 3.1415927f, "mouse turn: round stays in +-pi (%.4f)", mt.yaw);
+
     CHECK(MTW_COLOR_OKE_DESIGN == 2 && MTW_COLOR_LECTURE == 1,
           "OKE Configuration's title colour is 2 (bf_ttl2), the lessons' 1 (bf_ttl1)");
 

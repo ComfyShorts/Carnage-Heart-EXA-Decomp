@@ -19,6 +19,7 @@
  * line is the top menu item's (0x23 + 3) in every one of these modes: CDesignMngr's
  * update (FUN_088bc9fc) sets 0x23 + the top menu's id each frame. */
 #include "oke_custom.h"
+#include "oke_view.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -274,6 +275,7 @@ static void cursor_box(int x, int y, int w, int h)
 static void value_window(int x, int y, int w, int h)
 {
     ui_frame4(ui_part(PART_BF_TWND2), x, y, w, h, 0x12, 0x12, 8, 8);
+    oke_view_mouse_cover(x, y, w, h); /* port: mouse */
 }
 
 /* CColorDesignWnd (Create FUN_088a07a8: 0x78 x 0x2C; draw FUN_088a0b80): the opening
@@ -390,6 +392,7 @@ static void draw_info(void)
     Picture *band = ui_part(PART_BF_TTL0 + MTW_COLOR_OKE_DESIGN);
     const int x = 0x1E0 - INFO_W, y = (band ? picture_height(band) : 0x18) + 0x39;
     ui_five_piece(0xCF, x, y, INFO_W, INFO_H);
+    oke_view_mouse_cover(x, y, INFO_W, INFO_H); /* port: mouse */
     int paint = hw_get(card, HW_PAINT), polish = hw_get(card, HW_POLISH);
     TextStyle st = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
     ui_text(nz(dstr(0x110 + paint)), &st, x + 8, y + 8, 1.0f);
@@ -557,6 +560,7 @@ static void color_row(const ColorEdit *c, int x, int y, int row, bool hot)
 void color_edit_draw(const ColorEdit *c, int x, int y)
 {
     ui_frame(ui_part(PART_BF_CEWND), x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E, 6, 1.0f);
+    oke_view_mouse_cover(x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E); /* port: mouse (no-op off OKE Config) */
     /* every row plain, then the cursor's row in its bright pictures (the game masks
      * that second pass to the cursor's box with the stencil) */
     for (int r = 0; r < c->rows; r++)

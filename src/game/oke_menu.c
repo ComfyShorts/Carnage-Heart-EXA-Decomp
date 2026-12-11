@@ -985,7 +985,8 @@ static void label_value(const char *label, const char *value, int x, int y, int 
 #define CARD_Y 0x6C
 static void draw_card(int number)
 {
-    oke_card_draw_numbered(number, CARD_X, CARD_Y, false);
+    int h = oke_card_draw_numbered(number, CARD_X, CARD_Y, false);
+    oke_view_mouse_cover(CARD_X, CARD_Y, 0x9E, h); /* port: mouse */
 }
 
 static void draw_cursor(int x, int y, int w, int h)
@@ -1000,6 +1001,7 @@ static void draw_privacy(void)
 {
     int x = 0x8C, y = g.top.y + g.top.cursor * g.top.pitch;
     ui_frame(ui_part(PART_BF_SWND2), x, y, 0x68, 0x24, 8, 1.0f);
+    oke_view_mouse_cover(x, y, 0x68, 0x24); /* port: mouse */
     for (int i = 0; i < 2; i++) {
         ui_text(nz(dstr(0x61 + i)), dark(), x + 0xC, y + 6 + i * 0xC, 1.0f);
         mouse_target(&g.privacy, i, x + 8, y + 6 + i * 0xC, 0x58, 0xC); /* port: mouse */
@@ -1016,6 +1018,7 @@ static void draw_slider(int x, int y)
     Picture *frame = ui_part(PART_BF_TWND2);
     const int w = 214, h = frame ? picture_height(frame) : 44;
     ui_frame(frame, x, y, w, h, 8, 1.0f);
+    oke_view_mouse_cover(x, y, w, h); /* port: mouse */
     /* the window's title is a literal of the class (0x08c40a18 / 0x08c40a24) */
     const char *title = gamedata_string(g.slider_item == HWI_ENERGY ? 0x0043CA18u : 0x0043CA24u);
     ui_text(nz(title), dark(), x + 0xC, y + 4, 1.0f);
@@ -1045,6 +1048,7 @@ static void draw_slider(int x, int y)
     /* the numbers window right under it (FUN_08adfd8c at y + bf_twnd2's height) */
     int ix = x, iy = y + h, lx = ix + 10, vx = ix + 0x46 + 40;
     ui_frame(ui_part(PART_BF_SWND4), ix, iy, w, 0x52, 8, 1.0f);
+    oke_view_mouse_cover(ix, iy, w, 0x52); /* port: mouse */
     int body = hw_get(card, HW_BODY);
     if (g.slider_item == HWI_ENERGY) {
         int amount = oke_energy_amount(card);
@@ -1158,6 +1162,7 @@ void oke_parts_draw_specs(int item, int id, const OkeDataBase *preview, bool use
     OkePartsLayout l;
     oke_parts_layout(&l);
     ui_five_piece(0xCF, l.specs[0], l.specs[1], l.specs[2], l.specs[3]);
+    oke_view_mouse_cover(l.specs[0], l.specs[1], l.specs[2], l.specs[3]); /* port: mouse */
     /* the name (+0x1AC: font 7, 14 x 14): bodies and CPUs at +0x12 (FUN_088dd658),
      * the rest after their icon at (+0x12, +4), at +0x24 (FUN_088ddaac). "None"
      * (id 0) of the additional armour, weapons and options shows nothing. */
@@ -1229,6 +1234,7 @@ static void draw_weight(const OkeDataBase *preview)
     oke_parts_layout(&l);
     int x = l.weight[0], y = l.weight[1];
     ui_five_piece(0xCA, x, y, l.weight[2], l.weight[3]);
+    oke_view_mouse_cover(x, y, l.weight[2], l.weight[3]); /* port: mouse */
     uint32_t p = gamedata_word(0x004766B0u + 4u * 0x27u, 0); /* 0x08c7a6b0 (FUN_088af824) */
     if (p >= 0x08804000u)
         p -= 0x08804000u;
@@ -1359,6 +1365,7 @@ static void draw_hw_info(int item)
     oke_parts_layout(&l);
     int x = HW_INFO_X, y = l.weight[1] + l.weight[3] + 3;
     ui_five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
+    oke_view_mouse_cover(x, y, HW_INFO_W, hw_info_height(item)); /* port: mouse */
     switch (item) {
     case HWI_BODY: /* FUN_089f4850 */
         hw_info_title(oke_body_name(id), -1, id, x, y);
@@ -1502,6 +1509,7 @@ static void draw_ammo(int x, int y)
     int uu = (int)(r & 0xFF), uv = (int)(r >> 8 & 0xFF), uw = (int)(r >> 16 & 0xFF), uh = (int)(r >> 24);
     int w = nx + nw - 1 + uw + 0x10, h = nh + 0x1B;
     ui_frame(ui_part(PART_BF_SWND2), x, y, w, h, 8, 1.0f);
+    oke_view_mouse_cover(x, y, w, h); /* port: mouse */
     ui_text(label, &st, x + 0x1C, y + ny + (nh - st.height) / 2, 1.0f);
     int bx = x + nx, by = y + ny;
     Picture *bg = ui_part(PART_SD_WIND4);
@@ -1561,6 +1569,7 @@ static void draw_parts(void)
     const OkeDataBase *card = savedata_card(current());
     bool used = savedata_card_used(current());
     ui_frame(ui_part(PART_BF_SWND2), x, y, l.list[2], l.list[3], 8, 1.0f);
+    oke_view_mouse_cover(x, y, l.list[2], l.list[3]); /* port: mouse */
     int now = used ? hw_item_part(card, item) : -1;
     bool icons = item != HWI_BODY && item != HWI_CPU;
     for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count; r++) {
@@ -1597,6 +1606,7 @@ static void draw_parts(void)
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
     ui_five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    oke_view_mouse_cover(PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE); /* port: mouse */
     part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
     sceGuEnable(GU_BLEND);
     if (g.ammo_open)
@@ -1697,6 +1707,28 @@ static void draw_snapshot_window(void)
     ui_fill(0xEC, 0x87, 8, 2, line);
 }
 
+/* The port's mouse drag on the OKE (docs/mod-features/mouse-oke-view.md): the modes
+ * where the stick turns it (oke_menu_update) and nothing covers it; right of the menus'
+ * column (items 0x9C wide, the Hardware arrow at +0x88..0x9C), under the title band,
+ * above the key guide (0xCE). */
+#define VIEW_DRAG_X 0xA0
+#define VIEW_DRAG_Y 0x1C
+#define VIEW_DRAG_BOTTOM 0xCE
+static bool view_takes_mouse(void)
+{
+    switch (g.mode) {
+    case MODE_TOP:
+    case MODE_HARDWARE:
+    case MODE_PARTS:
+    case MODE_SLIDER:
+    case MODE_PRIVACY:
+    case MODE_CUSTOM:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void oke_menu_draw(void)
 {
     sceGuEnable(GU_BLEND);
@@ -1720,6 +1752,11 @@ void oke_menu_draw(void)
     } else if (g.mode != MODE_SOFTWARE && g.mode != MODE_EMBLEM && !cards) {
         oke_view_draw(savedata_card(current()));
         sceGuEnable(GU_BLEND);
+        /* port: the mouse (docs/mod-features/mouse-oke-view.md): a left drag on the view
+         * turns the OKE, as the stick does; registered first, so the menus and windows
+         * drawn after it keep their clicks */
+        if (view_takes_mouse())
+            oke_view_mouse_area(VIEW_DRAG_X, VIEW_DRAG_Y, 0x1E0 - VIEW_DRAG_X, VIEW_DRAG_BOTTOM - VIEW_DRAG_Y);
     }
     /* the title bands (draw_title); OKE Configuration uses colour 2 in lessons too */
     draw_title();
@@ -1785,6 +1822,7 @@ void oke_menu_draw(void)
         }
         break;
     }
+    oke_view_mouse_area_end();
     if (!(g.mode == MODE_NOTES && notes_help_hidden()))
         ui_help_draw_kind(help_text(), g.mode == MODE_SOFTWARE && soft_help_error() ? UI_HELP_ERROR : UI_HELP_NORMAL);
     if (g.mode == MODE_NOTES)
