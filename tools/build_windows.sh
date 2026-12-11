@@ -157,5 +157,20 @@ chexa-pc.exe from https://github.com/ocornut/imgui (version in cmake/imgui.cmake
 EOF
 printf '@echo off\r\nrem Runs the PC port. The game files: the F1 settings menu'"'"'s folder (Folders), else a disc folder beside chexa-pc.exe, else C:\\psp\\chexa.\r\ncd /d "%%~dp0"\r\nchexa-pc.exe --default-disc C:\\psp\\chexa --startup %%*\r\nif errorlevel 1 pause\r\n' > "$DIST/run.bat"
 printf 'Carnage Heart EXA PC port (Windows build)\r\n\r\nThis is a portable install: everything the port writes (settings.ini, controls.ini, saves)\r\ngoes into the data folder next to chexa-pc.exe. Copy the whole folder to move it, for\r\nexample onto a USB drive.\r\n\r\nrun.bat starts the game. The game files (the folder holding PSP_GAME) are the folder set\r\nin the settings menu, else a folder named disc next to chexa-pc.exe, else C:\\psp\\chexa.\r\nF1, or START + SELECT together on a gamepad, opens the settings menu of the port.\r\nchexa-pc.exe --controls lists the controls, --list-gamepads the controllers SDL sees.\r\nThe game files and the decrypted EBOOT are not included.\r\n' > "$DIST/README.txt"
+# Icons and art for the release folder (shortcuts, launchers), from two places:
+#   res/icons/  the fan-made logo icons, kept in git;
+#   icons/      a local folder git ignores, for Artdink's official art (box art,
+#               key art), which must not go into the repository.
+# Both land in the package's icons/ folder (a local file wins over one of the same name).
+mkdir -p "$DIST/icons"
+for src in "$ROOT/res/icons" "$ROOT/icons"; do
+  if [ -d "$src" ]; then cp -r "$src/." "$DIST/icons/"; fi
+done
+if [ -n "$(ls -A "$DIST/icons")" ]; then
+  echo "== icons: $(ls "$DIST/icons" | tr '\n' ' ')"
+else
+  rmdir "$DIST/icons"
+  echo "== icons: none"
+fi
 (cd "$DIST" && ls -l)
 echo "== done: $DIST"
