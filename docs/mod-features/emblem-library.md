@@ -35,6 +35,7 @@ an emblem there; on a PSP you had to make the files on a PC. The port adds:
 | Action | Keyboard | Gamepad | Mouse |
 |---|---|---|---|
 | Open your saved emblems (Custom button) | **S** while on the tool column | Triangle (north button: Xbox Y) on the tool column | Click **Custom** (also while drawing) |
+| Delete the chosen saved emblem (in the Custom row; asks Yes / No first) | **Q** | L | Click **Delete** in the guide line, then Yes |
 | Save Emblem (in either row) | **A** | Square (west button: Xbox X) | Click **Save Emblem** in the guide line under the canvas |
 | Switch presets / your saved emblems (Import Emblem) | **S** | Triangle (north button: Xbox Y) | (no mouse button) |
 | Move along the row | Left / Right arrows | D-pad left / right | Point at a picture; click the arrows at the ends; Shift + wheel |
@@ -53,7 +54,10 @@ or F1 > Controls, the guide line shows your keys.
 
 The row shows the `.bmp` files of the folder in name order, up to **50** (the game's
 limit). Save Emblem refuses when 50 are there; move some out of the folder first.
-To delete or rename saved emblems, use Explorer: they are ordinary files.
+To delete a saved emblem, pick it in the Custom row and press **Delete** (Q / L, or
+click it in the guide line); a Yes / No question comes first, and the file is removed
+from the folder for good (it doesn't go to the Recycle Bin). To rename them, use
+Explorer: they are ordinary files.
 
 ## The files
 
@@ -74,7 +78,7 @@ solid.
 - If the folder is empty, the Custom button opens an empty row and the help says
   "No saved emblems yet"; press Save Emblem there to save the one you are drawing.
 - Saved emblems have no names; the file name is the only label.
-- No delete or rename inside the game (use Explorer).
+- No rename inside the game (use Explorer).
 - The help text for Save Emblem is the port's own English text.
 - Tested in the port's cloud runs (save with the key and with a mouse click, load a
   saved emblem back, a numbered second save). **Not tested on Windows**, and the

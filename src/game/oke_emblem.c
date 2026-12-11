@@ -96,7 +96,7 @@ enum { TOOL_UNDO, TOOL_PENCIL, TOOL_LINE, TOOL_RECT, TOOL_OVAL, TOOL_PAINT, TOOL
        TOOL_DELETE, TOOL_PLACE, TOOL_SAMPLE, TOOL_COUNT };
 
 typedef enum { E_MENU, E_PENCIL, E_LINE, E_RECT, E_OVAL, E_PAINT, E_PALETTE, E_DELETE, E_PLACE, E_SAMPLES, E_USER,
-               E_RANGE, E_RANGE_MENU, E_RANGE_MOVE } EMode;
+               E_RANGE, E_RANGE_MENU, E_RANGE_MOVE, E_USER_DELETE /* the port's */ } EMode;
 
 enum { RANGE_MOVE, RANGE_COPY, RANGE_DELETE, RANGE_ITEMS };
 
@@ -154,13 +154,16 @@ static struct {
     int custom_btn;           /* the mouse target of the "Custom" button */
     int import_btn;           /* the mouse target of the "Import" button */
     bool import_waiting;      /* the PC's file picker is open */
+    int delete_btn;           /* the mouse target of the "Delete" guide */
+    char ask_text[320];
     int view_btn;             /* the mouse target of the OKE close-up (drag to turn) */
     bool view_drag;           /* a left drag on it is turning the view */
     int vx0, vy0;             /* where that drag started */
-    char saved_msg[160];
+    char saved_msg[320];
 } g;
 
 static char g_names[USER_MAX][EMBLEMLIB_NAME_MAX];
+static char g_user_file[USER_MAX][EMBLEMLIB_NAME_MAX]; /* the file of each of g.user */
 
 static const char *nz(const char *s)
 {
@@ -686,8 +689,11 @@ static void scan_user(void)
         return;
     }
     uint8_t pix[PIXELS], pal[PALETTE * 4];
-    if (emblemlib_read(g_names[g.dir++], pix, pal))
+    const char *name = g_names[g.dir++];
+    if (emblemlib_read(name, pix, pal)) {
+        snprintf(g_user_file[g.nuser], EMBLEMLIB_NAME_MAX, "%s", name);
         add_sample(g.user, &g.nuser, USER_MAX, pix, pal);
+    }
 }
 
 static void open_user(void)
@@ -915,6 +921,59 @@ static bool save_pressed(void)
     return pad_pressed(PSP_CTRL_SQUARE) || mouse_take(&g.save_btn, &hit);
 }
 
+/* The port's Delete (not in the game): L, or a click on the guide's "Delete", in the
+ * user's strip asks Yes / No, then removes the chosen file from the library folder. */
+static bool delete_pressed(void)
+{
+    int hit;
+    return pad_pressed(PSP_CTRL_LTRIGGER) || mouse_take(&g.delete_btn, &hit);
+}
+
+static void ask_delete(void)
+{
+    int i = g.ustrip.row - g.ustrip.scroll;
+    if (i < 0 || i >= g.nuser)
+        return;
+    sound_se(SE_DECIDE, 1.0f);
+    snprintf(g.ask_text, sizeof g.ask_text, "Delete %s from the Emblem Library?", g_user_file[i]);
+    ui_ask_open(&g.ask, g.ask_text, yes_no(0x1F), yes_no(0x20), 1);
+    g.mode = E_USER_DELETE;
+}
+
+static void update_user_delete(float dt)
+{
+    int r = ui_ask_update(&g.ask, dt);
+    if (r < 0)
+        return;
+    g.mode = E_USER;
+    if (r != 1)
+        return;
+    int i = g.ustrip.row - g.ustrip.scroll;
+    if (i < 0 || i >= g.nuser)
+        return;
+    char name[EMBLEMLIB_NAME_MAX];
+    snprintf(name, sizeof name, "%s", g_user_file[i]);
+    g.message = g.saved_msg;
+    if (!emblemlib_delete(name)) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "%s couldn't be deleted.\nSee the log for the reason.", name);
+        return;
+    }
+    Strip keep = g.ustrip;
+    open_user();
+    while (g.dir >= 0)
+        scan_user();
+    g.ustrip = keep; /* the cursor stays, or moves back onto the last picture */
+    if (g.nuser == 0)
+        g.ustrip = (Strip){0, 0};
+    else if (g.ustrip.row - g.ustrip.scroll >= g.nuser) {
+        if (g.ustrip.scroll < 0)
+            g.ustrip.scroll++;
+        else
+            g.ustrip.row = g.nuser - 1;
+    }
+    snprintf(g.saved_msg, sizeof g.saved_msg, "Deleted %s.", name);
+}
+
 static void update_samples(void)
 {
     mouse_strip(&g.strip, g.nsamples);
@@ -964,6 +1023,8 @@ static void update_user(void)
         g.mode = E_SAMPLES;
     } else if (save_pressed()) {
         save_to_library(false);
+    } else if (g.nuser > 0 && delete_pressed()) {
+        ask_delete();
     }
 }
 
@@ -1495,6 +1556,7 @@ int emblem_update(float dt)
     case E_PLACE: update_place(); break;
     case E_SAMPLES: update_samples(); break;
     case E_USER: update_user(); break;
+    case E_USER_DELETE: update_user_delete(dt); break;
     case E_RANGE: update_range(); break;
     case E_RANGE_MENU: update_range_menu(); break;
     case E_RANGE_MOVE: update_range_move(); break;
@@ -1681,6 +1743,12 @@ void emblem_draw(void)
             int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
             key_guide_draw(save, hard_part(0x68), &st, x, 0xCE, 1.0f);
             mouse_target(&g.save_btn, 0, x, 0xCE - 2, key_guide_width(save, &st), 24);
+            if (g.mode == E_USER && g.nuser > 0) { /* the port's Delete */
+                static const char del[] = "#lDelete";
+                x += key_guide_width(save, &st) + 12;
+                key_guide_draw(del, hard_part(0x68), &st, x, 0xCE, 1.0f);
+                mouse_target(&g.delete_btn, 0, x, 0xCE - 2, key_guide_width(del, &st), 24);
+            }
         }
     }
     for (int y = 0; y < EMBLEM_W; y++)
@@ -1739,13 +1807,13 @@ void emblem_draw(void)
         draw_range_box(rx0(), ry0(), rw(), rh(), g.mode == E_RANGE_MENU ? 1.0f : p);
     if (g.mode == E_SAMPLES)
         draw_strip(g.samples, g.nsamples, &g.strip);
-    if (g.mode == E_USER && g.nuser > 0)
+    if ((g.mode == E_USER || g.mode == E_USER_DELETE) && g.nuser > 0)
         draw_strip(g.user, g.nuser, &g.ustrip);
     if (g.mode == E_PALETTE)
         color_edit_draw(&g.palette, 0xEC, 0x84); /* FUN_088c5d78 */
     if (g.mode == E_PLACE)
         draw_places();
-    if (g.mode == E_DELETE)
+    if (g.mode == E_DELETE || g.mode == E_USER_DELETE)
         ui_ask_draw(&g.ask);
 }
 
