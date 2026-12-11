@@ -513,11 +513,11 @@ static uint8_t *paint_built(Terrain *t, const uint8_t *p, const uint8_t *edge);
 static void place_props(Terrain *t, const uint8_t *p);
 
 /* CStageGenerator, FUN_08aa610c. */
-static bool generate(Terrain *t, const uint8_t *p)
+static bool generate(Terrain *t, const uint8_t *p, const uint32_t *seed)
 {
     const uint8_t *b0 = p + 0x40, *b1 = p + 0x60, *b2 = p + 0x70, *b3 = p + 0x80, *b4 = p + 0x90,
                   *b5 = p + 0xA0, *b6 = p + 0xB0;
-    mt_start(rd32(b0));
+    mt_start(seed ? *seed : rd32(b0));
     int cx = b0[0x1C], cz = b0[0x1D], cmax = SDL_max(cx, cz), n = 0;
     if (cmax < 2)
         n = 2;
@@ -731,6 +731,9 @@ static void place_props(Terrain *t, const uint8_t *p)
     SDL_free(grid);
     SDL_Log("[terrain] map %02d scenery: %d pieces (walk %d x %d, distance %d, count %d)", t->map, t->n_props, g, g,
             dist, count);
+    if (t->n_props) /* checked against the game's memory in a PPSSPP save state (test desert_seed) */
+        SDL_Log("[terrain] map %02d scenery: first at (%.1f, %.1f), height %.3f", t->map, t->props[0].x,
+                t->props[0].z, terrain_height(t, t->props[0].x, t->props[0].z));
 }
 
 const TerrainProp *terrain_props(const Terrain *t, int *count)
@@ -1489,6 +1492,8 @@ static void place_pieces(Terrain *t, const uint8_t *p, const uint8_t *cmap, cons
     SDL_free(s.grid);
     SDL_Log("[terrain] map %02d pieces: %d (step 1 %d of %d, step 2 %d of %d)", t->map, t->n_props, step1, want1,
             placed, want2);
+    if (t->n_props)
+        SDL_Log("[terrain] map %02d pieces: first at (%.1f, %.1f)", t->map, t->props[0].x, t->props[0].z);
 }
 
 /* CStageGenerator's built-map steps: clusters (FUN_08aa5240: up to 256, of the whole
@@ -1719,6 +1724,11 @@ int terrain_files_map(int map)
 
 Terrain *terrain_load(int map)
 {
+    return terrain_load_seeded(map, NULL);
+}
+
+Terrain *terrain_load_seeded(int map, const uint32_t *seed)
+{
     char path[64];
     SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
     uint8_t p[0x140];
@@ -1729,7 +1739,10 @@ Terrain *terrain_load(int map)
     }
     Terrain *t = SDL_calloc(1, sizeof *t);
     t->map = map;
-    if (!generate(t, p)) {
+    if (seed)
+        SDL_Log("[terrain] map %02d: the battle's seed 0x%08X (the file's 0x%08X)", map, (unsigned)*seed,
+                (unsigned)rd32(p + 0x40));
+    if (!generate(t, p, seed)) {
         terrain_free(t);
         return NULL;
     }
@@ -1819,6 +1832,10 @@ void terrain_extent(const Terrain *t, float out[4])
     out[3] = t->size_z;
 }
 
+/* CLandGridMngr's height (FUN_08926d04): the plane of the cell's triangle under the
+ * point. Each cell is split along the diagonal from its (u + 1, v) corner to its
+ * (u, v + 1) one, as the land is drawn: the far triangle when the offsets across the
+ * cell add up to the cell's width or more. */
 float terrain_height(const Terrain *t, float x, float z)
 {
     float fu = (x - t->min_x) * (float)t->cells_x / t->size_x;
@@ -1829,7 +1846,9 @@ float terrain_height(const Terrain *t, float x, float z)
     float a = fu - (float)iu, b = fv - (float)iv;
     int u = t->off_x + iu, v = t->off_z + iv;
     float h00 = cell_h(t, u, v), h10 = cell_h(t, u + 1, v), h01 = cell_h(t, u, v + 1), h11 = cell_h(t, u + 1, v + 1);
-    return (h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b;
+    if (a + b < 1.0f)
+        return h00 + (h10 - h00) * a + (h01 - h00) * b;
+    return h11 + (h01 - h11) * (1.0f - a) + (h10 - h11) * (1.0f - b);
 }
 
 /* CLand's draw (FUN_08927090): pass 0 cell by cell in its tile, then the two blend

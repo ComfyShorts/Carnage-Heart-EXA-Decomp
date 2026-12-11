@@ -443,11 +443,24 @@ set_tests_properties(built_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscr
                      PASS_REGULAR_EXPRESSION "map 05 built tiles: 4 clusters \\(biggest 192 cells\\), 149 road cells.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
 # Mass Driver's pieces (FUN_08aa77f8): both steps place what block 9 asks (5 and 20
-# squares); where they land is the port's, not checked against the game.
+# squares), with the map file's seed (built_seed checks a real battle's seed).
 add_test(NAME built_pieces COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5 --frames 20
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
 set_tests_properties(built_pieces PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 05 pieces: 25 \\(step 1 5 of 5, step 2 20 of 20\\).*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+# The seeds of two PPSSPP battles (Test Program on Desert and on Mass Driver, read from
+# the owner's save states, 2026-12-11): with them the game's memory held these first
+# rock / piece positions and rock height (all 20 rocks and the pieces matched).
+add_test(NAME desert_seed COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6
+         --land-seed 062AE4DF --frames 20 --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(desert_seed PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 06 scenery: first at \\(-202.5, -337.5\\), height 7.529.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
+add_test(NAME built_seed COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 5
+         --land-seed 9AF143BD --frames 20 --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(built_seed PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 05 pieces: first at \\(52.5, -277.5\\).*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
 # Map 12 (the training area of most story missions, the arena and Test Program) has
 # no land/map12 folder: the game takes map 02's floor pictures and models

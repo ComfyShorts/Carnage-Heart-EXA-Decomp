@@ -18,6 +18,8 @@ float g_modelview_angle;
 int g_modelview_oke = -1;
 int g_modelview_pose;
 int g_modelview_map = -1;
+bool g_modelview_land_seed_set;
+uint32_t g_modelview_land_seed;
 
 static struct {
     Gmo *model, *tex;
@@ -96,7 +98,7 @@ static void draw(void *ctx)
 void modelview_start(void)
 {
     if (g_modelview_map >= 0)
-        g_mv.land = terrain_load(g_modelview_map);
+        g_mv.land = terrain_load_seeded(g_modelview_map, g_modelview_land_seed_set ? &g_modelview_land_seed : NULL);
     if (g_modelview_oke >= 0) {
         g_mv.oke = okemodel_load(g_modelview_oke, 0);
         float b[6] = {-3, 0, -3, 3, 8, 3};
