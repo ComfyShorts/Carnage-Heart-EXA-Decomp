@@ -2,6 +2,35 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Turn the OKE in OKE Configuration with a mouse drag
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bs4h5q`, `90710db` (not merged)
+- **What changed:** port feature (not in the game). In OKE Configuration (top menu,
+  Hardware, parts lists, sliders, Privacy Level, OKE Customization) a left-button drag on
+  the OKE in the background turns it like the stick / IJKL: drag right / left goes round,
+  down / up tilts, 0.01 rad a pixel (Snapshot's speed), same tilt limits, stays turned.
+  The drag area sits under the menus and windows, so their clicks are unchanged; the
+  windows over the model (card, weight, part info, parts list, part viewer, slider and
+  Customization windows) block it. New `mouse_target_drag` in `mouse.c`: while a drag
+  that began there is going on (and on the frame it ends), other items don't take
+  hover, so dragging across the menu column doesn't move the menu cursor.
+- **Why:** owner's ask (thread "Drag the OKE view with the mouse").
+- **Real or guess or not tested:**
+  - the turn it adds to is the game's own (+0x18bf4 / +0x18bf8, as the stick): real.
+  - the mouse speed and directions: port's choice (same as Snapshot's drag).
+  - cloud-tested (offscreen screenshots): top menu drag right turns it; drag from the
+    model over the menu leaves the cursor on Select OKE Card; a drag starting on the card
+    window does nothing; clicking Hardware still opens it and a vertical drag tilts;
+    Body parts list and OKE Customization drags turn it. ctest `oke_view` (mouse turn
+    lines) and `mouse_input` pass. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, OKE
+  Configuration: hold the left button on the OKE and drag; then click the menus.
+- **Docs updated:** `docs/mod-features/mouse-oke-view.md` (new), `docs/mod-features/README.md`,
+  `docs/mod-features/mouse-menus.md`, `README.md`.
+- **Known gaps:** no wheel zoom or right-drag move here (the game has neither on this
+  view; Snapshot keeps its own). Notes and Name OKE screens are left out.
+
 ## 2026-12-11: Emblem Library: Delete in the Custom row
 
 - **Date:** 2026-12-11

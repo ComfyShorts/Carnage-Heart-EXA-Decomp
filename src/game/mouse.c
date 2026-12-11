@@ -15,6 +15,7 @@ typedef struct Target {
     int index, x, y, w, h;
     bool takes_right;  /* a right press here is the item's, not cross */
     bool takes_wheel;  /* the wheel here is the item's, not up / down */
+    bool captures;     /* a press here keeps the other items from hover until it comes up */
 } Target;
 
 /* Drawn this frame (cur) and last frame (last): the input of a frame sees what the
@@ -39,6 +40,8 @@ static struct {
     int x, y;   /* where it went down */
     bool moved; /* the pointer has moved a few pixels since */
     bool down;
+    bool captures; /* it went down on a mouse_target_drag item */
+    bool up_now;   /* it came up this frame */
 } g_press;
 static struct {
     const void *owner;
@@ -53,13 +56,19 @@ static struct {
 void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, bool takes_right)
 {
     if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
-        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, takes_right, false};
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, takes_right, false, false};
+}
+
+void mouse_target_drag(const void *owner, int index, int x, int y, int w, int h)
+{
+    if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, false, false, true};
 }
 
 void mouse_target_all(const void *owner, int index, int x, int y, int w, int h)
 {
     if (g_n[g_cur] < MAX_TARGETS && w > 0 && h > 0)
-        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, true, true};
+        g_t[g_cur][g_n[g_cur]++] = (Target){owner, index, x, y, w, h, true, true, false};
 }
 
 int mouse_wheel(const void *owner)
@@ -115,6 +124,7 @@ uint32_t mouse_frame(void)
         g_click = g_hit;
     /* drags: the press's item, then the item under the pointer when it comes up */
     g_drop.valid = false;
+    g_press.up_now = false;
     if (m.left != g_prev.left && m.inside) {
         g_press.down = true;
         g_press.owner = g_hit ? g_hit->owner : NULL;
@@ -122,12 +132,14 @@ uint32_t mouse_frame(void)
         g_press.x = m.x;
         g_press.y = m.y;
         g_press.moved = false;
+        g_press.captures = g_hit && g_hit->captures;
     }
     if (g_press.down && (SDL_abs(m.x - g_press.x) > 3 || SDL_abs(m.y - g_press.y) > 3))
         g_press.moved = true;
     /* (a click quicker than a frame goes down and comes up between two frames) */
     if (g_press.down && !m.left_held && (g_prev.left_held || m.left != g_prev.left)) {
         g_press.down = false;
+        g_press.up_now = true;
         if (g_press.owner && g_hit && g_hit->owner == g_press.owner) {
             g_drop.owner = g_press.owner;
             g_drop.from = g_press.index;
@@ -179,6 +191,10 @@ uint32_t mouse_frame(void)
 bool mouse_hover(const void *owner, int *index)
 {
     if (!g_moved || !g_hit || g_hit->owner != owner || !owner)
+        return false;
+    /* a drag that began on a mouse_target_drag item (turning a view) doesn't move the
+     * cursors of the menus it passes over */
+    if ((g_press.down || g_press.up_now) && g_press.captures && g_press.owner != owner)
         return false;
     *index = g_hit->index;
     return true;

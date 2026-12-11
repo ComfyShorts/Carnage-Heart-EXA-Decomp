@@ -60,6 +60,9 @@ editor, [mouse-emblem-editor.md](mouse-emblem-editor.md).
 - OKE Configuration → OKE Customization: in Paint Pattern point at 1-4 to try it, click
   to choose; in Polish point at a level, click to choose. Main / Accent Color: see
   [mouse-emblem-editor.md](mouse-emblem-editor.md) (the same colour window).
+- OKE Configuration (top menu, Hardware, parts lists, OKE Customization): **left drag**
+  on the OKE in the background turns it, as the stick does: see
+  [mouse-oke-view.md](mouse-oke-view.md).
 - OKE Configuration → Snapshot: **left drag** turns the OKE, **right drag** moves it,
   the **wheel** zooms (up in, down out). Here the right button and the wheel belong to
   the picture, so leave with Esc / cross on the keyboard or pad, and keep it with

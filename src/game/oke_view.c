@@ -9,6 +9,7 @@
 
 #include "gamedata.h"
 #include "gu.h"
+#include "mouse.h"
 #include "oke_script.h"
 #include "okemodel.h"
 #include "pad.h"
@@ -88,6 +89,56 @@ static struct {
     OkeViewTurn turn; /* kept across cards, as +0x18bf4 / +0x18bf8 are */
 } g_view = {NULL, -1, -1, 0, {0, 0}};
 
+/* The port's mouse (not in the game; docs/mod-features/mouse-oke-view.md). */
+#define VIEW_MOUSE_TURN 0.01f /* radians a pixel, as Snapshot's left drag */
+static struct {
+    int target;   /* the owner of the drag area's mouse target */
+    bool on;      /* oke_view_mouse_cover blocks (between area and area_end) */
+    bool held;    /* a drag was going on last frame */
+    int x, y;     /* where the pointer was then */
+} g_mouse;
+
+void oke_view_mouse_turn(OkeViewTurn *t, int dx, int dy)
+{
+    t->yaw += (float)dx * VIEW_MOUSE_TURN;
+    t->pitch = clampf(t->pitch + (float)dy * VIEW_MOUSE_TURN, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    while (t->yaw < -VIEW_PI)
+        t->yaw += 2.0f * VIEW_PI;
+    while (t->yaw > VIEW_PI)
+        t->yaw -= 2.0f * VIEW_PI;
+}
+
+void oke_view_mouse_area(int x, int y, int w, int h)
+{
+    mouse_target_drag(&g_mouse.target, 0, x, y, w, h);
+    g_mouse.on = true;
+}
+
+void oke_view_mouse_cover(int x, int y, int w, int h)
+{
+    if (g_mouse.on)
+        mouse_block(x, y, w, h);
+}
+
+void oke_view_mouse_area_end(void)
+{
+    g_mouse.on = false;
+}
+
+static void mouse_input(void)
+{
+    int from, x, y;
+    if (!mouse_dragging(&g_mouse.target, &from) || !mouse_pos(&x, &y)) {
+        g_mouse.held = false;
+        return;
+    }
+    if (g_mouse.held)
+        oke_view_mouse_turn(&g_view.turn, x - g_mouse.x, y - g_mouse.y);
+    g_mouse.held = true;
+    g_mouse.x = x;
+    g_mouse.y = y;
+}
+
 void oke_view_input(void)
 {
     /* FUN_088fcaf4: only while a model is shown */
@@ -96,6 +147,7 @@ void oke_view_input(void)
     uint8_t lx, ly;
     pad_stick(&lx, &ly);
     oke_view_turn(&g_view.turn, lx, ly);
+    mouse_input();
 }
 
 void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch)

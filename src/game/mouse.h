@@ -31,6 +31,10 @@ void mouse_target_ex(const void *owner, int index, int x, int y, int w, int h, b
  * mouse_wheel() gives it the notches (up positive) instead of up / down presses. */
 void mouse_target_all(const void *owner, int index, int x, int y, int w, int h);
 int mouse_wheel(const void *owner);
+/* An item that is dragged, not clicked (a view turned with the mouse): while the left
+ * button is down after going down on it, other items don't take mouse_hover, so a drag
+ * passing over a menu doesn't move the menu's cursor. */
+void mouse_target_drag(const void *owner, int index, int x, int y, int w, int h);
 
 bool mouse_hover(const void *owner, int *index);
 /* The owner's item under the pointer now, moved or not. */
