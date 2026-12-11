@@ -50,4 +50,14 @@ bool emblemlib_read(const char *name, uint8_t *pix, uint8_t *pal);
  * its name goes into name_out. False (and the log says why) when it can't. */
 bool emblemlib_save(const uint8_t *pix, const uint8_t *pal, char *name_out, size_t name_size);
 
+/* The port's picture import: an RGBA picture of any size fitted into 32 x 32 (the
+ * longer side to 32, the shape kept, centred, each pixel the average of the area it
+ * covers) and brought to 16 colours (as they are when there are few enough, else a
+ * median cut); pixels under half alpha share entry 0, made clear. */
+void emblemlib_from_rgba(const uint8_t *rgba, int w, int h, uint8_t *pix, uint8_t *pal);
+
+/* A PNG or BMP file (SDL_LoadSurface) through emblemlib_from_rgba. False when it
+ * can't be read (the log says why). */
+bool emblemlib_import(const char *path, uint8_t *pix, uint8_t *pal);
+
 #endif

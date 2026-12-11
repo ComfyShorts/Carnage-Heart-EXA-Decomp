@@ -11,6 +11,8 @@ an emblem there; on a PSP you had to make the files on a PC. The port adds:
   canvas and the small emblem picture opens your saved emblems straight away, without
   going through Sample. To make room, the small emblem picture next to it sits 6 pixels
   further right than in the PSP game.
+- **Import** (port feature, its own page: [emblem-picture-import.md](emblem-picture-import.md)):
+  a blue button under Custom opens your PC's file picker to bring in any PNG or BMP.
 - **A library folder without a memory stick** (port feature): the port normally runs
   without a memory stick folder, so Import Emblem used to show nothing. Now it reads
   `data/emblem-library/` (beside `chexa-pc.exe`) when no `--ms` folder is set.

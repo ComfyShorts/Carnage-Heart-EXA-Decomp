@@ -7,7 +7,10 @@
  *     colour solid, as the game's import does;
  *   - wrong sizes and depths are refused;
  *   - saving numbers the files emblem-0001.bmp, -0002 ..., and the folder lists them
- *     in name order, skipping files that aren't .bmp.
+ *     in name order, skipping files that aren't .bmp;
+ *   - importing a picture: a 32 x 32 one with few colours comes in exactly, clear
+ *     pixels become entry 0 (alpha 0), a wide many-colour one is fitted (centred, the
+ *     shape kept) and brought to 16 colours, a PNG file goes through SDL_LoadSurface.
  *
  *   chexa-emblemlib-test [-v] [scratch folder] */
 #include <stdio.h>
@@ -112,6 +115,44 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "%semblem-0001.bmp", emblemlib_dir());
     SDL_RemovePath(p);
     CHECK(emblemlib_save(pix, pal, name, sizeof name) && !strcmp(name, "emblem-0001.bmp"), "a freed number is used again");
+
+    /* importing */
+    static uint8_t rgba[300 * 100 * 4];
+    for (int y = 0; y < 32; y++) /* red with a blue square, a clear corner */
+        for (int x = 0; x < 32; x++) {
+            uint8_t *q = rgba + 4 * (y * 32 + x);
+            bool sq = x >= 8 && x < 24 && y >= 8 && y < 24, corner = x < 4 && y < 4;
+            q[0] = sq ? 30 : 200, q[1] = 30, q[2] = sq ? 200 : 30, q[3] = corner ? 0 : 255;
+        }
+    emblemlib_from_rgba(rgba, 32, 32, pix2, pal2);
+#define PX(x, y) ((pix2[((y) * 32 + (x)) / 2] >> (((x) & 1) * 4)) & 0xF)
+    CHECK(PX(0, 0) == 0 && pal2[3] == 0, "clear pixels: entry 0, alpha 0");
+    int red = PX(31, 31), blue = PX(16, 16);
+    CHECK(red && blue && red != blue && pal2[4 * red] == 200 && pal2[4 * red + 2] == 30 && pal2[4 * red + 3] == 0xFF &&
+              pal2[4 * blue] == 30 && pal2[4 * blue + 2] == 200,
+          "few colours kept exactly (red %d, blue %d)", red, blue);
+    for (int y = 0; y < 100; y++) /* 300 x 100, a gradient: many colours */
+        for (int x = 0; x < 300; x++) {
+            uint8_t *q = rgba + 4 * (y * 300 + x);
+            q[0] = (uint8_t)(x * 255 / 299), q[1] = (uint8_t)(y * 255 / 99), q[2] = 128, q[3] = 255;
+        }
+    emblemlib_from_rgba(rgba, 300, 100, pix2, pal2);
+    CHECK(pal2[3] == 0 && PX(16, 0) == 0 && PX(16, 31) == 0, "wide picture centred: rows above and below clear");
+    CHECK(PX(0, 16) != 0 && PX(31, 16) != 0 && PX(0, 16) != PX(31, 16), "its middle row filled, left and right differ");
+    int used[16] = {0}, nused = 0;
+    for (int i = 0; i < 1024; i++)
+        if (!used[(pix2[i / 2] >> ((i & 1) * 4)) & 0xF]++)
+            nused++;
+    CHECK(nused == 16, "brought to 16 colours (%d used)", nused);
+    SDL_Surface *png = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_RGBA32);
+    SDL_FillSurfaceRect(png, NULL, SDL_MapSurfaceRGBA(png, 10, 200, 10, 255));
+    snprintf(p, sizeof p, "%s/import-test.png", dir);
+    CHECK(png && SDL_SavePNG(png, p), "test PNG written");
+    SDL_DestroySurface(png);
+    CHECK(emblemlib_import(p, pix2, pal2) && pal2[4 * PX(5, 5)] == 10 && pal2[4 * PX(5, 5) + 1] == 200,
+          "a PNG file imported");
+    CHECK(!emblemlib_import("no-such-picture.png", pix2, pal2), "a missing file refused");
+#undef PX
 
     printf("%s (%d failure(s))\n", failures ? "FAILED" : "passed", failures);
     return failures ? 1 : 0;

@@ -2,6 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Emblems: Import a picture from the PC
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `a3b642e` (not merged)
+- **What changed:** a blue **Import** button under Custom (Pencil's button picture with
+  "Import"), or square on the tool column, opens SDL's file picker (PNG / BMP). The
+  picture is fitted to 32 x 32 (longer side to 32, shape kept, centred, area average)
+  and 16 colours (exact when it has few enough, else median cut; under-half-alpha
+  pixels -> entry 0 with alpha 0), put on the canvas as one Undo step (palette clamped
+  as the samples are) and saved to the Emblem Library. Guide line on the tools:
+  "#tCustom  #sImport". `emblemlib_from_rgba` / `emblemlib_import` in
+  `src/game/emblemlib.c`. `CHEXA_EMBLEM_PICK=FILE` skips the picker for test runs.
+- **Why:** owner asked for an image importer under Custom (mock-up 2026-12-11). Owner
+  first said emblems are 36 x 36; they are 32 x 32 (0x200 bytes at 4 bits, the canvas,
+  the game's BMP check), owner confirmed.
+- **Real or guess or not tested:**
+  - emblem size 32 x 32, 16 colours: real.
+  - resize / colour reduction: the port's own design.
+  - cloud-tested: a 200 x 120 PNG with a clear corner imported (centred, 16 colours,
+    saved as emblem-0001.bmp, row opened on it); ctest `emblem_library` covers exact
+    colours, clear pixels, fitting, 16 colours, a PNG file, a missing file.
+  - **Not tested:** the Windows file picker, full screen with the picker open,
+    Windows at all.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Import** (or press A on the tool column), pick a PNG. It appears on the canvas and
+  in the Custom row; the help names `emblem-NNNN.bmp`.
+- **Docs updated:** new `docs/mod-features/emblem-picture-import.md`, README index row,
+  `docs/mod-features/emblem-library.md`.
+- **Known gaps:** no JPG / GIF; no preview or crop before importing.
+
 ## 2026-12-11: Emblem Library: Custom button
 
 - **Date:** 2026-12-11
