@@ -175,6 +175,8 @@ Read [docs/DESIGN.md](docs/DESIGN.md) first. The rules that matter most:
 
 ## License and disclaimer
 
-A license has not been chosen yet, so for now all rights to the original code are reserved.
+The project's own code, tools and documentation are under the [MIT License](LICENSE)
+(chosen 2026-12-11). That does not cover the game, the third-party libraries, the PSP button
+pictures (CC BY-SA 3.0) or the logo pictures in `res/icons/`; see the end of `LICENSE`.
 The game itself, its art, its music and its name belong to their owners and are not part of
 this repository.
