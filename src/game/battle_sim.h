@@ -357,6 +357,10 @@ typedef struct Battle {
     /* Defeat Leader: when each side's leader (member 0) was destroyed, in battle
      * seconds; -1 while it stands (CBattleScene +0xd4b94, FUN_0885fc20). */
     float leader_down[2];
+    /* CBattleScene +0xd4b8c: seconds the judge has found the battle over; the battle
+     * goes on (the last wreck blows up, the lights dim from 1 s) and ends after 2 s.
+     * Read it to dim the stage: battle_end_fade. */
+    float over_t;
     BattleBreak breaks[MAX_BREAKS]; /* a ring: entry n % MAX_BREAKS */
     int break_next;                 /* breaks so far */
     /* The stage's scenery (battle.c fills it after battle_sim_start, by
@@ -400,6 +404,12 @@ void battle_sim_start(Battle *b, uint32_t seed);
 
 /* Defeat Leader: the side's leader (member 0) stands. */
 bool battle_leader_alive(const Battle *b, int side);
+/* OKEs of a side the judge still counts (FUN_0881f908: updated, +0xb6a8; an OKE
+ * drops out at its final blast, not at 0 HP). */
+int battle_team_standing(const Battle *b, int side);
+/* The battle-end dimming (FUN_088689c8): 1, then from 1 s after the judge found the
+ * battle over down to 0 at 2 s; the stage's lights are scaled by f x 0.8 + 0.2. */
+float battle_end_fade(const Battle *b);
 /* The winner by b->condition: 0 you, 1 the enemy, 2 a draw. */
 int battle_decide(const Battle *b);
 /* A team's live OKEs (CBattleOkeMngr FUN_0881f908) and its durability: the members'

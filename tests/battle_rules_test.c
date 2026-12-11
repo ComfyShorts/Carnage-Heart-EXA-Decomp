@@ -35,11 +35,11 @@ static void teams(Battle *b, int n0, const int *hp0, int n1, const int *hp1)
     memset(b, 0, sizeof *b);
     for (int m = 0; m < n0; m++) {
         Oke *o = &b->oke[b->count++];
-        o->side = 0, o->member = m, o->hp_max = 100, o->hp = hp0[m];
+        o->side = 0, o->member = m, o->hp_max = 100, o->hp = hp0[m], o->wrecked = hp0[m] <= 0;
     }
     for (int m = 0; m < n1; m++) {
         Oke *o = &b->oke[b->count++];
-        o->side = 1, o->member = m, o->hp_max = 100, o->hp = hp1[m];
+        o->side = 1, o->member = m, o->hp_max = 100, o->hp = hp1[m], o->wrecked = hp1[m] <= 0;
     }
     b->leader_down[0] = b->leader_down[1] = -1.0f;
 }

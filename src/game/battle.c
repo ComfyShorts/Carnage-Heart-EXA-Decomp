@@ -3891,6 +3891,15 @@ static void draw_battle(void)
     else if (!g_scene.cam_valid)
         camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
+    /* The battle-end dimming (FUN_088689c8 -> FUN_088632cc / FUN_0886356c): the
+     * stage's ambient and lights lose brightness (their Y, scaled by f x 0.8 + 0.2)
+     * from 1 s after the judge found the battle over. Stand-in: the 3D picture is
+     * darkened by the same factor under a black layer (the HUD stays). */
+    float fade = battle_end_fade(&g_b);
+    if (fade < 1.0f) {
+        uint32_t a = (uint32_t)((1.0f - (fade * 0.8f + 0.2f)) * 255.0f + 0.5f);
+        ui_fill(0, 0, 480, 272, a << 24);
+    }
     if (!replay_movie_hide_hud()) /* a movie conversion in Display Mode (0x7E Yes) */
         draw_hud();
     if (g.screen == SCR_BATTLE) {

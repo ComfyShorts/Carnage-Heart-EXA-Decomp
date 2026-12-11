@@ -1465,10 +1465,13 @@ static int rules_fight(int mine, int theirs, int condition, int off, int verbose
         memcpy(start_hp[i], b.oke[i].part_hp, sizeof start_hp[i]);
     int steps = 0, falls = 0, lost[2] = {0, 0}, bad = 0;
     bool leader_seen_down = false;
+    int steps_after_leader = 0;
     while (b.result < 0 && steps < 60 * 200) {
         bool l0 = battle_leader_alive(&b, 0), l1 = battle_leader_alive(&b, 1);
-        if (condition == 3 && (!l0 || !l1))
-            leader_seen_down = true; /* a step ran after a leader fell */
+        /* the judge finds the battle over when a leader falls (FUN_0881f860) and ends it
+         * 2 s later (+0xd4b8c > 2): more steps than that is a bug */
+        if (condition == 3 && (!l0 || !l1) && ++steps_after_leader > (int)(2.1f / DT))
+            leader_seen_down = true;
         battle_sim_step(&b, DT);
         steps++;
         for (int i = 0; i < b.count; i++) {
@@ -1492,7 +1495,7 @@ static int rules_fight(int mine, int theirs, int condition, int off, int verbose
     if (leader_seen_down)
         bad++;
     if (condition == 3 && b.result >= 0 && battle_leader_alive(&b, 0) && battle_leader_alive(&b, 1) &&
-        b.time < battle_time_limit(&b) - 0.5f && battle_team_alive(&b, 0) && battle_team_alive(&b, 1))
+        b.time < battle_time_limit(&b) - 0.5f && battle_team_standing(&b, 0) && battle_team_standing(&b, 1))
         bad++; /* stopped early with both leaders standing */
     static const char *k_res[3] = {"win", "lose", "draw"};
     if (verbose || bad)
@@ -2002,12 +2005,18 @@ static int energy_test(int verbose)
         printf("%s out of energy: energy %.2f, script 0x%02x, moved %.2f in 2 s while asked to walk\n",
                ok ? "  " : "FAIL", o->energy, o->motion.script, moved);
 
+    /* CBattleScene FUN_088689c8: the battle is over at once, but it ends 2 s later
+     * (+0xd4b8c > 2, FUN_08864c64) */
     b.oke[1].energy = 0.0f;
     battle_sim_step(&b, DT);
-    ok = b.result >= 0;
+    int early = b.result;
+    float t0 = b.time;
+    while (b.result < 0 && b.time < t0 + 3.0f)
+        battle_sim_step(&b, DT);
+    ok = early < 0 && b.result >= 0 && b.time - t0 > 1.9f && b.time - t0 < 2.2f;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s both out of energy: result %d at %.1f s\n", ok ? "  " : "FAIL", b.result, b.time);
+        printf("%s both out of energy: result %d at %.1f s (2 s after, first step %d)\n", ok ? "  " : "FAIL", b.result, b.time, early);
 
     fire_setup(&b, 0, 0);
     o = &b.oke[0];
