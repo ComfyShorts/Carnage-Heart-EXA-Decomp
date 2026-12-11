@@ -2,6 +2,24 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: run.bat no longer names C:\psp\chexa
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** the package's `run.bat` runs `CarnageHeartEXA-PC.exe --startup %*` (no
+  `--default-disc C:\psp\chexa`), and neither it nor README.txt, the F1 Folders page's help
+  text or deploy_windows.sh's last line mentions that folder. Docs updated to the new search
+  order (settings, `disc\`, `data\game`, then `--default-disc` only when given).
+- **Why:** owner's ask before the public release: that path is the owner's own folder.
+- **Real or guess or not tested:** generated run.bat / README.txt checked in the cloud (printf
+  output); Linux build compiles; not tested on Windows. An install that relied on run.bat's
+  `C:\psp\chexa` now needs F1 > Settings > Folders > Game files set once (or the ISO setup).
+- **How to test:** `tools/build_windows.sh`, then `dist/CarnageHeartEXA/run.bat` and
+  `README.txt` have no `C:\psp\chexa`.
+- **Docs updated:** `docs/windows.md`, `docs/mod-features/command-line-options.md`,
+  `portable-install.md`, `rom-setup.md`, `settings-overlay.md`.
+- **Known gaps:** none.
+
 ## 2026-12-11: MIT license for the project's code
 
 - **Date:** 2026-12-11

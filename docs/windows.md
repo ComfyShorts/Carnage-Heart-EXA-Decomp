@@ -100,13 +100,12 @@ setup window and asks for your ISO and PPSSPP's decrypted EBOOT dump
   2026-12-11; the Linux build and the CMake target are still `chexa-pc`). With no
   arguments it starts the game (`--startup`), or the setup window when no game files are
   found. When nothing else shares its console (Explorer), it closes the console window and
-  writes the log to `data\log.txt` instead. It doesn't look in `C:\psp\chexa`; use the F1
-  menu's Game files folder, a `disc` folder, the ISO setup, or `run.bat` for that.
-- **Or double-click `run.bat`.** It runs `CarnageHeartEXA-PC.exe --default-disc C:\psp\chexa --startup`
-  and passes on any extra arguments. If the program exits with an error, the window
-  stays open so you can read it. If your files are elsewhere, set the folder in the F1
-  settings menu (Settings > Folders > Game files; used from the next start) or edit the
-  path in `run.bat`.
+  writes the log to `data\log.txt` instead. For an extracted disc folder
+  elsewhere (like `C:\psp\chexa`), set F1 > Settings > Folders > Game files once.
+- **Or double-click `run.bat`.** It runs `CarnageHeartEXA-PC.exe --startup` with a console
+  window that shows the log, and passes on any extra arguments. If the program exits with
+  an error, the window stays open so you can read it. (Before 2026-12-11 it also passed
+  `--default-disc C:\psp\chexa`; that was taken out for the public release.)
 - **F1**, or **START + SELECT** together on a gamepad, opens the port's settings menu
   (see `docs/mod-features/settings-overlay.md`). Its settings go to
   `data\settings.ini` next to `CarnageHeartEXA-PC.exe`.

@@ -934,7 +934,7 @@ void page_folders(void)
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
                "Your extracted disc. When this is empty: a folder named disc beside CarnageHeartEXA-PC.exe if it holds "
-               "PSP_GAME, else C:\\psp\\chexa (run.bat).");
+               "PSP_GAME, else data\\game (the ISO setup's copy).");
     folder_row("Saves", g_settings.saves, g_host.saves_dir, false,
                "Where the game's save files go. Default: data\\saves beside CarnageHeartEXA-PC.exe. Moving it doesn't "
                "copy your old saves: copy them yourself.");
