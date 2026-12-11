@@ -193,7 +193,7 @@ as `887fa0c` (branch `melee-lunge`, `bc85b51`, kept). Details in `docs/battle.md
 ### What I know for certain
 
 - The owner compared it with PPSSPP v1.20.4 on real Windows, and it matches (the
-  owner's test; the deployed `chexa-pc.exe` was built after `bc85b51`).
+  owner's test; the deployed `CarnageHeartEXA-PC.exe` was built after `bc85b51`).
 - The rules come from the Ghidra export: Low and High have no push; Far's pushes;
   gravity only while airborne; the brake only on the ground; the 0.3 ground contact;
   0x208 value 0; the stage gravity table; no range scaling.

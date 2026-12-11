@@ -19,9 +19,9 @@ the command line wins over `settings.ini` for that run.
 
 ## How to pass an option
 
-- **Windows:** `run.bat` already runs `chexa-pc.exe --default-disc C:\psp\chexa --startup` and
+- **Windows:** `run.bat` already runs `CarnageHeartEXA-PC.exe --default-disc C:\psp\chexa --startup` and
   passes on anything you add after it. Either add the option to the end of the
-  `chexa-pc.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
+  `CarnageHeartEXA-PC.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
   Command Prompt in the game folder:
 
   ```
@@ -40,7 +40,7 @@ Type an unknown option and the game prints the full list and exits.
 | Option | What it does |
 |---|---|
 | `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). Wins over the settings menu's Folders page |
-| `--iso FILE` | Sets up the game files from your ISO into `data/game` (the setup window), then starts the game; implies `--startup`. A bare file path (an ISO dropped onto `chexa-pc.exe` or `run.bat`) does the same. See [rom-setup.md](rom-setup.md) |
+| `--iso FILE` | Sets up the game files from your ISO into `data/game` (the setup window), then starts the game; implies `--startup`. A bare file path (an ISO dropped onto `CarnageHeartEXA-PC.exe` or `run.bat`) does the same. See [rom-setup.md](rom-setup.md) |
 | `--eboot FILE` | The decrypted EBOOT (PPSSPP's dump) for that setup: checked and copied to `data/game/EBOOT.elf` |
 | `--reset-iso` | Runs the game files setup again (the old copy is kept until the new one is complete); implies `--startup` |
 | `--default-disc DIR` | The disc folder to use only when neither `--disc`, `CHEXA_DISC` nor the settings menu names one. `run.bat` passes `C:\psp\chexa` |

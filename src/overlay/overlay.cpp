@@ -933,13 +933,13 @@ void page_folders(void)
                        "so it still works from a USB drive that gets another letter.");
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
-               "Your extracted disc. When this is empty: a folder named disc beside chexa-pc.exe if it holds "
+               "Your extracted disc. When this is empty: a folder named disc beside CarnageHeartEXA-PC.exe if it holds "
                "PSP_GAME, else C:\\psp\\chexa (run.bat).");
     folder_row("Saves", g_settings.saves, g_host.saves_dir, false,
-               "Where the game's save files go. Default: data\\saves beside chexa-pc.exe. Moving it doesn't "
+               "Where the game's save files go. Default: data\\saves beside CarnageHeartEXA-PC.exe. Moving it doesn't "
                "copy your old saves: copy them yourself.");
     folder_row("Decrypted EBOOT.elf (the menus' text)", g_settings.elf, g_host.elf_path, true,
-               "Default: EBOOT.elf beside chexa-pc.exe, else in the game files folder.");
+               "Default: EBOOT.elf beside CarnageHeartEXA-PC.exe, else in the game files folder.");
 
     ImGui::SeparatorText("Game files from your ISO");
     ImGui::TextWrapped("The port's own setup copies the game files out of your ISO into data\\game and asks "

@@ -6,7 +6,7 @@
 # 1. Runs tools/build_windows.sh (deps, build, package into dist/chexa-pc-windows/).
 # 2. Copies the package into DEST with rsync, without --delete: files in DEST that
 #    aren't in the package (EBOOT.elf, the data/ folder with the saves and config,
-#    anything else) are kept. Only the package's own files (chexa-pc.exe, the DLLs,
+#    anything else) are kept. Only the package's own files (CarnageHeartEXA-PC.exe, the DLLs,
 #    run.bat, README.txt, licenses/, icons/) are replaced by their new versions. Nothing in
 #    DEST is ever deleted. The package's icons/ folder comes from res/icons/ (in git)
 #    and the local, git-ignored icons/ folder (see tools/build_windows.sh).
@@ -41,8 +41,8 @@ win_path() {
 echo "== Building the Windows package (tools/build_windows.sh)"
 "$ROOT/tools/build_windows.sh"
 
-if [ ! -f "$PKG/chexa-pc.exe" ]; then
-    echo "error: $PKG/chexa-pc.exe is missing after the build" >&2
+if [ ! -f "$PKG/CarnageHeartEXA-PC.exe" ]; then
+    echo "error: $PKG/CarnageHeartEXA-PC.exe is missing after the build" >&2
     exit 1
 fi
 
@@ -72,8 +72,13 @@ else
         echo "  copied from $FOUND"
     else
         echo "  NOT FOUND. The port needs your decrypted EBOOT for its interface text."
-        echo "  Put it at $(win_path "$DEST")\\EBOOT.elf (next to chexa-pc.exe)."
+        echo "  Put it at $(win_path "$DEST")\\EBOOT.elf (next to CarnageHeartEXA-PC.exe)."
     fi
+fi
+
+if [ -f "$DEST/chexa-pc.exe" ]; then
+    echo "== Note: $(win_path "$DEST")\\chexa-pc.exe is the program's old name (now CarnageHeartEXA-PC.exe)."
+    echo "   It was not deleted; you can delete it yourself."
 fi
 
 KEPT=$(cd "$DEST" && find . -mindepth 1 -maxdepth 1 | sed 's|^\./||' | while read -r f; do
@@ -87,4 +92,4 @@ fi
 echo
 echo "Deployed to $(win_path "$DEST")"
 echo "On Windows, double-click run.bat there. Saves and settings are in its data folder (portable)."
-echo "Game files: the settings menu's folder, else a disc folder beside chexa-pc.exe, else C:\\psp\\chexa."
+echo "Game files: the settings menu's folder, else a disc folder beside CarnageHeartEXA-PC.exe, else C:\\psp\\chexa."

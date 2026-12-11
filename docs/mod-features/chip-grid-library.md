@@ -145,7 +145,7 @@ The saved grid itself never changes when you load it.
 
 ## Where the grids are saved
 
-In the port's data folder, beside `chexa-pc.exe`:
+In the port's data folder, beside `CarnageHeartEXA-PC.exe`:
 
 ```
 data\chip-library\grid-0001.txt

@@ -16,8 +16,9 @@ You need two files, both made from **your own** UMD:
 
 1. Unzip the port anywhere you can write to (for example `C:\Games\chexa-pc`, not
    `C:\Program Files`).
-2. Double-click **`run.bat`**. With no game files set up, a window titled
-   *"Carnage Heart EXA PC port: game files setup"* opens instead of the game.
+2. Double-click **`CarnageHeartEXA-PC.exe`**. With no game files set up, a window titled
+   *"Carnage Heart EXA PC port: game files setup"* opens instead of the game. No
+   console window stays open (the log goes to `data\log.txt`).
 3. **Step 1 of 2, your ISO.** Do one of these:
    - click **Choose ISO...** (or press **Enter**) and pick your `.iso`, or
    - drag the `.iso` file from Explorer onto the setup window.
@@ -40,7 +41,8 @@ You need two files, both made from **your own** UMD:
 
    The port checks its size and SHA-256 against the one version it was made for, then
    copies it to `data\game\EBOOT.elf`.
-5. The setup window closes and the game starts. Later starts go straight to the game.
+5. The setup window closes and the game starts. From then on, double-clicking the same
+   **`CarnageHeartEXA-PC.exe`** goes straight to the game.
 
 **Esc** or **Quit** leaves the setup at any time. If you quit at step 2, the next start
 goes straight back to step 2 (the copied files are kept in `data\game.new\` until then).
@@ -49,10 +51,11 @@ goes straight back to step 2 (the copied files are kept in `data\game.new\` unti
 
 | What | Command |
 |---|---|
-| Set up from an ISO, then play | `chexa-pc.exe --iso "D:\dumps\CarnHeartEXA.iso"` (implies `--startup`) |
-| Give the EBOOT too (no questions asked) | `chexa-pc.exe --iso "D:\...\game.iso" --eboot "D:\...\NPUH10188_EBOOT.BIN"` |
-| Drop the ISO onto `chexa-pc.exe` or `run.bat` in Explorer | the same as `--iso` |
-| Do the setup again | `chexa-pc.exe --reset-iso` (or `run.bat --reset-iso`) |
+| Set up from an ISO, then play | `CarnageHeartEXA-PC.exe --iso "D:\dumps\CarnHeartEXA.iso"` (implies `--startup`) |
+| Give the EBOOT too (no questions asked) | `CarnageHeartEXA-PC.exe --iso "D:\...\game.iso" --eboot "D:\...\NPUH10188_EBOOT.BIN"` |
+| Drop the ISO onto `CarnageHeartEXA-PC.exe` or `run.bat` in Explorer | the same as `--iso` |
+| Double-click `CarnageHeartEXA-PC.exe` (no arguments) | the same as `--startup`: the setup window when nothing is set up, else the game |
+| Do the setup again | `CarnageHeartEXA-PC.exe --reset-iso` (or `run.bat --reset-iso`) |
 
 With `--frames N` (scripted runs) there is no window: the setup only works when `--iso`
 and `--eboot` (or a found PPSSPP dump) give it everything.
@@ -82,7 +85,7 @@ setup** on the same page takes it back before you restart.
 ## Where things go
 
 ```
-chexa-pc.exe
+CarnageHeartEXA-PC.exe
 data\
   game\
     PSP_GAME\        (PARAM.SFO, icons, USRDIR: chexa.idx, common.dat, voice.dat, movie, sound)
@@ -96,17 +99,17 @@ data\
 
 1. `--disc DIR` / `CHEXA_DISC` on the command line;
 2. F1 > Settings > Folders > Game files (`settings.ini`);
-3. a `disc\` folder next to `chexa-pc.exe`;
+3. a `disc\` folder next to `CarnageHeartEXA-PC.exe`;
 4. **`data\game\` from this setup**;
 5. `C:\psp\chexa` (`run.bat`'s `--default-disc`).
 
 When the setup finishes it clears the F1 menu's Game files and EBOOT folders (if you
 had set them), so the new copy is the one used.
 
-The setup window only opens when the game is started (`run.bat`, `--startup`) and no
+The setup window only opens when the game is started (double-click, `run.bat`, `--startup`) and no
 game files or no EBOOT are found, or when asked for (`--iso`, `--eboot`, `--reset-iso`,
 the F1 button). An install that already finds its files (like `C:\psp\chexa` with an
-`EBOOT.elf` next to `chexa-pc.exe`) never sees it.
+`EBOOT.elf` next to `CarnageHeartEXA-PC.exe`) never sees it.
 
 ## Limits
 

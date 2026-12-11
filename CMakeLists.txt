@@ -89,6 +89,11 @@ else()
 endif()
 
 add_executable(chexa-pc src/pc/main.c)
+if(WIN32)
+  # The Windows program's name (owner's choice, 2026-12-11); the target and the Linux
+  # build stay chexa-pc.
+  set_target_properties(chexa-pc PROPERTIES OUTPUT_NAME CarnageHeartEXA-PC)
+endif()
 chexa_target_setup(chexa-pc)
 target_link_libraries(chexa-pc PRIVATE chexa_core)
 

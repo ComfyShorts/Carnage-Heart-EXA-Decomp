@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: One-click start (double-click the exe) and the exe renamed CarnageHeartEXA-PC.exe
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** started with no arguments (a double-click), the program starts the game
+  (`--startup`); with no game files set up that opens the ISO setup window first, so the same
+  file sets up and then plays. When the console window is its own (Explorer), it is closed and
+  the log goes to `data\log.txt`. The Windows exe is now `CarnageHeartEXA-PC.exe` (CMake
+  `OUTPUT_NAME` on Windows; the target and the Linux build stay `chexa-pc`). The package's
+  README.txt leads with "Double-click CarnageHeartEXA-PC.exe". `deploy_windows.sh` points out
+  an old `chexa-pc.exe` in the destination (never deletes it).
+- **Why:** the owner tested PR 104 (setup worked on Windows from PowerShell) and wants the whole
+  process from one double-clickable program, under a new name.
+- **Real or guess or not tested:**
+  - PR 104's setup on real Windows with the owner's ISO: real (owner's test, 2026-12-11)
+  - no-argument start opens the setup window, then the game once set up: real in the cloud Linux
+    build; Windows build compiles as `CarnageHeartEXA-PC.exe`: real
+  - closing the console and `data\log.txt` on a double-click: not tested (Windows only)
+  - a console window may flash for a moment before it closes: guess, not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh /mnt/c/chexa-pc-setup-test2`,
+  delete `EBOOT.elf` there, double-click `CarnageHeartEXA-PC.exe`: setup window; after setup the
+  game; close it and double-click again: straight to the game; `data\log.txt` has the log.
+- **Docs updated:** `docs/windows.md`, `docs/mod-features/rom-setup.md`, `portable-install.md`,
+  every page that named `chexa-pc.exe`.
+- **Known gaps:** the exe has no icon of its own yet.
+
 ## 2026-12-11: First-start game files setup from the player's ISO
 
 - **Date:** 2026-12-11

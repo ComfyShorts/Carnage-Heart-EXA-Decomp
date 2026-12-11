@@ -7,11 +7,14 @@
  *                     PSP_GAME/USRDIR folder. Served as disc0:. Default: $CHEXA_DISC
  *   --iso FILE        set up the game files from your ISO into data/game, then start
  *                     the game (implies --startup; docs/mod-features/rom-setup.md). A
- *                     file dropped onto chexa-pc.exe (a bare path) does the same
+ *                     file dropped onto CarnageHeartEXA-PC.exe (a bare path) does the same
  *   --eboot FILE      the decrypted EBOOT for that setup (PPSSPP's dump); checked and
  *                     copied to data/game/EBOOT.elf
  *   --reset-iso       set up the game files again from an ISO (implies --startup)
- *   --startup         run the game's start-up path (needs --disc); quits when it stops
+ *   --startup         run the game's start-up path (needs --disc); quits when it stops.
+ *                     With no arguments at all (CarnageHeartEXA-PC.exe double-clicked) this is
+ *                     the default, and a console window of its own is closed (the log
+ *                     goes to data/log.txt then)
  *   --trace           log every call of an implemented import, not just the first
  *   --ms DIR          folder to serve as the memory stick (ms0:), writable. Optional
  *   --saves DIR       folder for save data, laid out as the memory stick's PSP/SAVEDATA
@@ -397,6 +400,12 @@ int main(int argc, char **argv)
      * old %APPDATA%\chexa-pc (Windows). Then the port's settings.ini (the F1 menu's):
      * the command line below wins over it. */
     portable_migrate_old_data();
+    /* No arguments = double-clicked (or a plain "chexa-pc"): play the game. Without game
+     * files this opens the ISO setup window first (rom_setup.h), so one file does both. */
+    if (argc == 1) {
+        startup = 1;
+        portable_detach_console();
+    }
     settings_load();
     scale = g_settings.window_scale;
     raster_threads = g_settings.raster_threads;
@@ -421,7 +430,7 @@ int main(int argc, char **argv)
             reset_iso = true;
             startup = 1;
         } else if (argv[i][0] != '-' && !iso_arg) {
-            /* A file dropped onto chexa-pc.exe (or run.bat) arrives as a bare path. */
+            /* A file dropped onto CarnageHeartEXA-PC.exe (or run.bat) arrives as a bare path. */
             iso_arg = argv[i];
             startup = 1;
         }
