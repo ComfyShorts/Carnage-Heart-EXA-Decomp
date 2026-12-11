@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Chip grid: drag the mini-map's view frame, drop a chip onto a RETURN
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-114e5g`, not committed yet (not merged)
+- **What changed:**
+  - Mini-map drag (port feature): in Software Setup's grid, press the left button inside
+    the mini-map's white frame and drag to scroll the grid; a press elsewhere on the
+    mini-map centres the frame there. The view stays put until the cursor moves or the
+    zoom changes, then follows the cursor again. The mini-map was a click blocker
+    before; now it is a mouse target in the grid's modes (`minimap_drag`,
+    `minimap_map`, `view_range` in `src/game/oke_soft.c`).
+  - Dragging a chip with the mouse onto a RETURN now moves it there (the RETURN is
+    replaced). Before, a drop onto a RETURN gave the error sound. Drops onto other
+    chips are still refused.
+- **Why:** owner asked for both (quicker scrolling of big grids; RETURN cells count as
+  empty and the Move command already overwrites them).
+- **Real or guess or not tested:**
+  - frame position from the view: real (same formula as the game's mini-map draw,
+    FUN_08a2dab8, already in `draw_minimap`); the drag itself is the port's.
+  - drag limits = the views the cursor alone can reach (follow_cursor's scroll box):
+    the port's choice.
+  - Move overwriting a RETURN: real (`pgchip_clip_paste` writes every chip of the
+    block over whatever is there, as the game's Move does); the mouse drop now uses
+    the same rule.
+  - cloud-tested on a 6 x 6 grid (test save card 1): frame drag at 100 %, click to
+    centre, 75 % zoom (x centred, y drags), cursor move returns the view, chip dropped
+    onto a RETURN made by moving its chip away. **Not tested** on the 15 x 15 grid
+    with sub areas, **not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, open Software
+  Setup > Edit Chips on a big grid. Drag the white frame on the mini-map (top right):
+  the grid scrolls with it and stays there after you let go. Click a corner of the
+  mini-map: the frame jumps there. Press an arrow key: the view goes back to the
+  cursor. Then drag any chip onto a RETURN cell: the chip lands there, the RETURN is
+  gone.
+- **Docs updated:** new `docs/mod-features/minimap-drag.md`, README index row,
+  `docs/mod-features/mouse-chip-grid.md` (RETURN drop, mini-map note).
+- **Known gaps:** keyboard / pad can't move the frame; with zoom out a side that fits
+  is centred and can't be dragged.
+
 ## 2026-12-07: OKEs walk and shoot at the same time (fire scripts on the weapon layer)
 
 - **Date:** 2026-12-07

@@ -426,6 +426,14 @@ static void scroll_box(int *x, int *w, int *y, int *h)
 
 static float zoom(void);
 static bool g_zoom_home; /* back at 100 % from the port's zoom: scroll from (0, 0) */
+/* The port's mini-map drag (docs/mod-features/minimap-drag.md): the view was moved
+ * from the mini-map and stays there until the cursor moves (or the zoom changes). */
+static struct {
+    bool free;         /* the view is the mini-map's, not the cursor's */
+    int cx, cy;        /* the cursor when it was moved */
+    bool grab;         /* the left button is down on the mini-map */
+    float dx, dy;      /* the pointer's place in the white frame, map pixels */
+} g_mini;
 static void grid_px(int *w, int *h);
 static void fit_box(int *x, int *y, int *w, int *h);
 
@@ -439,6 +447,11 @@ static void follow_cursor(float dt)
      * where the view still follows its corner) */
     if (mouse_dragging(&g.cx, &from) && g.mode != M_RANGE)
         return;
+    if (g_mini.free) { /* moved from the mini-map: held until the cursor moves */
+        if (g.cx == g_mini.cx && g.cy == g_mini.cy)
+            return;
+        g_mini.free = false;
+    }
     int px, py, bx, bw, by, bh;
     cell_px(p, x, y, &px, &py);
     scroll_box(&bx, &bw, &by, &bh);
@@ -561,6 +574,110 @@ static bool zoom_mode(void)
     }
 }
 
+/* ---- the PC port's mini-map drag (docs/mod-features/minimap-drag.md) ----
+ * The white frame on the mini-map (draw_minimap) is the screen's part of the grid. A
+ * left press inside it grabs it; a press elsewhere on the map centres it there; while
+ * the button is held the view follows the pointer. The view can go as far as the
+ * cursor alone could take it (first cell at the box's left / top edge, last cell at
+ * its right / bottom: follow_cursor's scroll box), no further. */
+
+/* The mapping draw_minimap uses: frame x = a + view_x * k (and y), frame size w, h. */
+typedef struct MiniMap {
+    float ax, kx, ay, ky, w, h;
+} MiniMap;
+
+static bool minimap_map(MiniMap *m)
+{
+    int base, mx, my, mw, mh;
+    if (!minimap(&base, &mx, &my, &mw, &mh))
+        return false;
+    uint32_t k = 4u * (uint32_t)base;
+    int ox = rds16(T_MINI_OFFSET + k), oy = rds16(T_MINI_OFFSET + k + 2);
+    int gw = (area_w(1) ? area_px(0) + area_px(1) : area_px(0)) - 0x40;
+    int gh = (area_w(2) ? area_px(1) + area_px(2) : area_px(0)) - 0x40;
+    int iw = mw - 2 * ox, ih = mh - 2 * oy;
+    if (gw <= 0 || gh <= 0)
+        return false;
+    float s = zoom();
+    int ax0 = rds16(T_MINI_VIEW_IN + k), ay0 = rds16(T_MINI_VIEW_IN + k + 2);
+    int ax1 = rds16(T_MINI_VIEW_OUT + k), ay1 = rds16(T_MINI_VIEW_OUT + k + 2);
+    m->kx = (float)iw / (float)gw;
+    m->ky = (float)ih / (float)gh;
+    m->ax = (float)(mx + ox + ax0) - 0x1D * m->kx;
+    m->ay = (float)(my + oy + ay0) - 0x1D * m->ky;
+    m->w = (float)iw * (0x1E0 / s) / (float)gw - ax0 - ax1;
+    m->h = (float)ih * (0x110 / s) / (float)gh - ay0 - ay1;
+    return true;
+}
+
+/* The views the cursor can scroll to, in the areas' pixels, per side; false for a side
+ * the zoom centres (it fits on screen). */
+static bool view_range(bool vertical, float *lo, float *hi)
+{
+    float s = zoom();
+    int bx, bw, by, bh;
+    scroll_box(&bx, &bw, &by, &bh);
+    if (s != 1.0f) {
+        int gw, gh, fx, fy, fw, fh;
+        grid_px(&gw, &gh);
+        fit_box(&fx, &fy, &fw, &fh);
+        if (vertical ? gh * s <= fh : gw * s <= fw)
+            return false;
+    }
+    int cols = area_w(1) ? area_w(0) + 1 + area_w(1) : area_w(0);
+    int rows = area_w(2) ? area_w(1) + 1 + area_w(2) : area_w(0);
+    int first = 1 << 30, last = -(1 << 30);
+    for (int gy = 0; gy < rows; gy++)
+        for (int gx = 0; gx < cols; gx++) {
+            int x, y, p = area_at(gx, gy, &x, &y), px, py;
+            if (p < 0)
+                continue;
+            cell_px(p, x, y, &px, &py);
+            int v = vertical ? py : px;
+            first = v < first ? v : first;
+            last = v > last ? v : last;
+        }
+    if (first > last)
+        return false;
+    float b0 = (float)(vertical ? by : bx), bl = (float)(vertical ? bh : bw), cell = CELL * s;
+    float a = (first * s - b0) / s, b = (last * s + cell - b0 - bl) / s;
+    *lo = a < b ? a : b;
+    *hi = a < b ? b : a;
+    return true;
+}
+
+static bool grid_mouse_mode(void);
+
+static void minimap_drag(void)
+{
+    int i, px, py;
+    MiniMap m;
+    if (!grid_mouse_mode() || !mouse_dragging(&g_mini, &i) || !mouse_pos(&px, &py) || !minimap_map(&m)) {
+        g_mini.grab = false;
+        return;
+    }
+    if (!g_mini.grab) { /* the press: inside the frame grabs it, elsewhere centres it */
+        float fx = m.ax + g.view_x * m.kx, fy = m.ay + g.view_y * m.ky;
+        bool inside = px >= fx && py >= fy && px < fx + m.w && py < fy + m.h;
+        g_mini.dx = inside ? px - fx : m.w / 2.0f;
+        g_mini.dy = inside ? py - fy : m.h / 2.0f;
+        g_mini.grab = true;
+    }
+    float lo, hi, vx = g.view_x, vy = g.view_y;
+    if (view_range(false, &lo, &hi))
+        vx = SDL_clamp(((float)px - g_mini.dx - m.ax) / m.kx, lo, hi);
+    if (view_range(true, &lo, &hi))
+        vy = SDL_clamp(((float)py - g_mini.dy - m.ay) / m.ky, lo, hi);
+    if (vx != g.view_x || vy != g.view_y) {
+        g.view_x = vx;
+        g.view_y = vy;
+        g_zoom_home = false;
+    }
+    g_mini.free = true;
+    g_mini.cx = g.cx;
+    g_mini.cy = g.cy;
+}
+
 /* ---- the PC port's mouse on the grid (docs/mod-features/mouse-chip-grid.md) ----
  * Each cell is a target (owner &g.cx, index gy * 256 + gx in the combined grid). A
  * press on another cell moves the cursor there; a click in place on the cursor's own
@@ -633,7 +750,8 @@ enum {
 /* FUN_08a83778's filter (FUN_08933538): the answers whose lesson card is open. */
 /* The port's mouse: a chip dragged from (g_drop_x, g_drop_y) to the cell (gx, gy)
  * moves there, as Select Area + Move would move it (the exits are kept: they are
- * directions). Onto a cell holding a chip it gives the error sound instead. */
+ * directions). An empty cell or a Return takes it (a Return is overwritten, as Move
+ * overwrites it); onto a cell holding a chip it gives the error sound instead. */
 static void drop_chip(int gx, int gy)
 {
     int fx, fy, tx, ty;
@@ -647,7 +765,7 @@ static void drop_chip(int gx, int gy)
         g.cy = gy;
         return;
     }
-    if (!d || pgchip_valid_type(pgchip_type(d))) {
+    if (!d || pgchip_is_chip(d)) { /* empty cells and Returns take it (Move's rule) */
         error_se();
         return;
     }
@@ -792,6 +910,7 @@ int soft_titles(MenuTitle *out, int max)
 void soft_open(int card)
 {
     memset(&g, 0, sizeof g);
+    memset(&g_mini, 0, sizeof g_mini);
     g.card = card;
     g.sw = savedata_card(card)->software;
     pgchip_normalize(&g.sw);
@@ -2403,9 +2522,11 @@ int soft_update(float dt)
     if (zoom_mode() && pad_pressed(PSP_CTRL_SELECT)) { /* the port's zoom levels */
         g_zoom = soft_zoom_next(g_zoom, zoom_fit());
         g_zoom_home = g_zoom == 0;
+        g_mini.free = false;
         sound_se(SE_CURSOR, 1.0f);
         SDL_Log("[soft] zoom: %s (scale %.2f)", soft_zoom_label(g_zoom), zoom());
     }
+    minimap_drag();
     follow_cursor(dt);
     return 1;
 }
@@ -3808,8 +3929,12 @@ static void draw_areas(void)
     int base, mx, my, mw, mh;
     mouse_block(0, 0, 480, FIT_TOP);
     mouse_block(0, 0xCE, 480, 272 - 0xCE);
-    if (minimap(&base, &mx, &my, &mw, &mh))
-        mouse_block(mx, my, mw, mh);
+    if (minimap(&base, &mx, &my, &mw, &mh)) { /* the port's mini-map drag in the grid's modes */
+        if (grid_mouse_mode())
+            mouse_target(&g_mini, 0, mx, my, mw, mh);
+        else
+            mouse_block(mx, my, mw, mh);
+    }
 }
 
 /* ---- the windows over the areas ---- */

@@ -12,7 +12,7 @@ keyboard-and-mouse plan in `docs/DESIGN.md`; the menus' mouse is in
 |---|---|
 | **Left click** on a cell | Moves the cursor there (with the cursor sound) |
 | **Left click** on the cell the cursor is already on | Circle: on a blank cell the chip picker opens, on a chip its settings (or its exits) |
-| **Drag** a chip (press on it, move, let go over another cell) | Moves the chip there, in the same area or another one. While you drag, the chip follows the pointer, its old cell is drawn pale and the cell it would go to is framed. Onto a cell that holds a chip: the error sound, nothing moves. The move can be undone with the menu's Undo, like any edit |
+| **Drag** a chip (press on it, move, let go over another cell) | Moves the chip there, in the same area or another one. While you drag, the chip follows the pointer, its old cell is drawn pale and the cell it would go to is framed. A blank cell or a **RETURN** takes it (the RETURN is replaced, as the menu's Move replaces it). Onto a cell that holds any other chip: the error sound, nothing moves. The move can be undone with the menu's Undo, like any edit |
 | **Right click** | Cross (back) |
 | **Wheel** | Up / down, one cell per notch |
 | **Shift + wheel**, or tilting the wheel / swiping sideways on a touchpad | Left / right, one cell per notch (Shift with the wheel turned down goes right) |
@@ -44,7 +44,9 @@ The same clicks work in the grid's other steps:
   START cell to finish.
 
 The title band, the button guide and help line and the mini-map at the top right keep
-their clicks: a click on them never reaches the cells under them.
+their clicks: a click on them never reaches the cells under them. The mini-map's own
+drag (move the white frame to scroll the grid) is on its page,
+[minimap-drag.md](minimap-drag.md).
 
 ## Pull and Drag with the mouse
 
@@ -100,7 +102,7 @@ pointer, or use the arrow keys as on the pad (two arrow keys together make a dia
   Move, as in the game.
 - Moving a chip doesn't reconnect the arrows that pointed at it, as the game's Move
   doesn't: the help line says when chips are left unconnected.
-- The mini-map can't be clicked.
+- The mini-map is dragged, not clicked for the cursor: see [minimap-drag.md](minimap-drag.md).
 
 ## Where it lives
 
