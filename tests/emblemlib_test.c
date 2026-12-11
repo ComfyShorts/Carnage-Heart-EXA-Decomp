@@ -115,6 +115,10 @@ int main(int argc, char **argv)
     snprintf(p, sizeof p, "%semblem-0001.bmp", emblemlib_dir());
     SDL_RemovePath(p);
     CHECK(emblemlib_save(pix, pal, name, sizeof name) && !strcmp(name, "emblem-0001.bmp"), "a freed number is used again");
+    CHECK(emblemlib_delete("emblem-0002.bmp") && emblemlib_list(names, 8) == 1 && !strcmp(names[0], "emblem-0001.bmp"),
+          "delete removes the file");
+    CHECK(!emblemlib_delete("../emblem-0001.bmp") && !emblemlib_delete("") && !emblemlib_delete("emblem-0002.bmp"),
+          "delete refuses paths, empty names and missing files");
 
     /* importing */
     static uint8_t rgba[300 * 100 * 4];

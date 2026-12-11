@@ -2,6 +2,25 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Emblem Library: Delete in the Custom row
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **What changed:** in the saved emblems' row (Custom / Import Emblem), L (Q key) or a
+  click on "Delete" in the guide line asks "Delete emblem-NNNN.bmp from the Emblem
+  Library?" (Yes / No, No first); Yes removes the file (`emblemlib_delete`, plain names
+  only) and the row is read again with the cursor kept. New mode `E_USER_DELETE`.
+- **Why:** owner asked for a way to remove saved emblems so the row doesn't clutter.
+- **Real or guess or not tested:** the port's own feature. Cloud-tested: three saves,
+  Delete with the key + Yes removed emblem-0003.bmp and the row showed two; a click on
+  the guide's Delete opened the question. ctest `emblem_library` covers delete and its
+  refusals. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Custom**, pick a saved emblem, press **Q** (or click "Delete"), choose Yes: it
+  disappears from the row and from `data\emblem-library\`.
+- **Docs updated:** `docs/mod-features/emblem-library.md`, README index row.
+- **Known gaps:** deleted files don't go to the Recycle Bin.
+
 ## 2026-12-11: Emblems: the OKE close-up turns only a little and springs back
 
 - **Date:** 2026-12-11
