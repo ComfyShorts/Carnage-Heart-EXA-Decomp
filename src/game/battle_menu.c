@@ -741,6 +741,25 @@ static int resolve_map(int stage)
     return map;
 }
 
+/* CPresetStage::CreateLand (FUN_08a35844): the stage's +8 says which seed the land
+ * generator gets in place of the map file's: 1 a new random one each battle (from the
+ * system's random numbers, FUN_08a35a08 -> FUN_08b0474c), 2 the stage's own at +0xC
+ * (the story's battles, many of them 0), else the file's. Every selectable map and
+ * "Select Randomly" (stages 0-25) take 1, so the real game's rocks and buildings
+ * differ from one battle to the next. The seed goes in the setup so a restart and a
+ * replay build the same land. */
+static void resolve_stage(BattleSetup *s)
+{
+    s->map = resolve_map(s->stage);
+    uint32_t row = STAGE_TABLE + (uint32_t)s->stage * 0x14u;
+    int mode = s->stage >= 0 && s->stage < 0xAF ? (int)gamedata_word(row + 8, 0) : 0;
+    s->land_seed_set = mode == 1 || mode == 2;
+    s->land_seed = mode == 1 ? (uint32_t)SDL_rand_bits() : mode == 2 ? gamedata_word(row + 0xC, 0) : 0;
+    if (s->land_seed_set)
+        SDL_Log("[battle-menu] stage %d: land seed 0x%08X (%s)", s->stage, (unsigned)s->land_seed,
+                mode == 1 ? "random" : "the stage's");
+}
+
 /* `own`: the OKE in progress from Software Setup (the port's option), -1 none. When it
  * isn't already on the Friend team it takes member 1's place and spot there; members 2
  * and 3 stay. The game itself only uses the teams as they are. */
@@ -769,7 +788,7 @@ static void build_test_battle(int own)
     }
     int stage = savedata_test_stage();
     s->stage = stage;
-    s->map = resolve_map(stage);
+    resolve_stage(s);
     s->time_limit = (float)savedata_test_time();
     s->map_size = stage_size(stage, map_size_index());
     s->barricade = savedata_test_barricade();
@@ -817,7 +836,7 @@ static void build_arena_battle(void)
         s->count[1]++;
     }
     s->stage = arena_word(g.opponent, 0, 75);
-    s->map = resolve_map(s->stage);
+    resolve_stage(s);
     float t = arena_float(g.opponent, 0x114); /* -> CBattleParam +8 (FUN_0887e2f8: 30-300) */
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 30.0f;
     s->map_size = stage_size(s->stage, 2);
@@ -879,7 +898,7 @@ static void build_mission_record(int rec)
         s->count[1]++;
     }
     s->stage = (int)gamedata_word(base, 64);
-    s->map = resolve_map(s->stage);
+    resolve_stage(s);
     uint32_t tw = gamedata_word(base + 0x114, 0);
     float t;
     memcpy(&t, &tw, sizeof t);

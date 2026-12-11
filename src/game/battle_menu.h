@@ -17,6 +17,7 @@
 #define GAME_BATTLE_MENU_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "menu_title.h"
 
@@ -44,6 +45,9 @@ typedef struct BattleSetup {
     /* Added after replay version 3 (replay.c reads setups without them as 0): */
     int condition;        /* CBattleParam +0: 0-3, see savedata_test_condition */
     bool damage_off[4];   /* CBattleParam +0x18's switches, off (0 Knock Down ... 3 Obst. Dam.) */
+    /* Added after the above (replay.c reads setups without them as 0, the file's seed): */
+    bool land_seed_set;   /* the land generator's seed is land_seed, not the map file's */
+    uint32_t land_seed;   /* CPresetStage::CreateLand (FUN_08a35844), see battle_menu.c */
 } BattleSetup;
 
 void battle_menu_start(void);

@@ -498,6 +498,10 @@ int main(int argc, char **argv)
             g_modelview_oke = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--map") && i + 1 < argc)
             g_modelview_map = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--land-seed") && i + 1 < argc) {
+            g_modelview_land_seed = (uint32_t)strtoul(argv[++i], NULL, 16);
+            g_modelview_land_seed_set = true;
+        }
         else if (!strcmp(argv[i], "--mission") && i + 1 < argc) {
             /* Only the game's mission records: a number past them would read the
              * bytes after the table as a battle. */
