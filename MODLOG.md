@@ -14,6 +14,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
   - At 0 HP an object throws rubble and either blows up (area damage to nearby OKEs,
     40 to 180) or plays the break sound, then shows its broken model or disappears.
   - Mines that touch a rock blow up.
+  - The rubble is the map's own rock-shard models (`mapNN_piece_s/m/l.gmo`), as in PPSSPP;
+    the first version threw the small generic pieces. Desert rocks have no broken model, so
+    they vanish when broken, which matches the game.
   - Rocks with a broken model now show only the intact one; before, the port drew both
     on top of each other.
 - **Why:** owner asked for shootable scenery (part 1 of 2; OKEs bumping into scenery is part 2).

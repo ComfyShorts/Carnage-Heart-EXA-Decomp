@@ -1073,7 +1073,7 @@ says how it breaks. HP = the intact boxes' volume, 50-1200 (`FUN_08aab080`). A m
 (`FUN_08aac600`) shows part 0 while intact (`FUN_08aac624`) and part 1 once broken (`FUN_08aac784`); the port
 drew both parts at once before. A bullet that meets a box (the Collision's hit kind 2) takes the bullet's attack
 off the HP when Obst. Dam. is on (`FUN_08aac39c`), plays its hit effect and sound (`FUN_0881074c`) and never
-splits; at 0 HP the object throws rubble (`FUN_088f18b4`), blows up (`FUN_0886150c`: area blast r 40, 40-180,
+splits; at 0 HP the object throws rubble (`FUN_088f18b4`: one stage fragment per 3.5 x 4 x 3.5 cell of its boxes, drawn as the map's own `piece_s` / `_m` / `_l` model, `FUN_088f0b00` / CFragmentMgr `FUN_088f0f3c`; they smoke and throw two small pieces where they land), blows up (`FUN_0886150c`: area blast r 40, 40-180,
 effect 0x2d, sound 0x33) or plays sound 0x34, and turns broken (HP full again) or goes. A mine that touches a box
 blows up. Test `battle_scenery`. **Not ported yet**: OKEs walking into the boxes (they still pass through),
 melee and wreck fragments hitting them, the Scan for Obstacles chip, the `piece_*` boxes. Not tested on Windows or

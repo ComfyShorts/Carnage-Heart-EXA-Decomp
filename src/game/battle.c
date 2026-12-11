@@ -107,6 +107,9 @@ static struct {
     int nature_boxes[TERRAIN_MODELS][2];
     bool nature_quiet[TERRAIN_MODELS][2];
     int prop_scenery[MAX_SCENERY]; /* the land's prop i -> g_b.scenery index, -1 none */
+    /* the map's rubble models (CFragmentMgr's stage fragments, FUN_088f0f3c from
+     * CStageModel FUN_08aaa7ac: land/mapNN/mapNN_piece_s / _m / _l.gmo) */
+    Gmo *piece[3];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3];
@@ -272,6 +275,15 @@ static void scene_load(void)
                     g_scene.nature_boxes[k][1] = 1;
                 }
             }
+        }
+        static const char k_size[3] = {'s', 'm', 'l'};
+        for (int k = 0; k < 3; k++) {
+            gmo_free(g_scene.piece[k]);
+            g_scene.piece[k] = NULL;
+            char path[64];
+            snprintf(path, sizeof path, "land/map%02d/map%02d_piece_%c.gmo", fm, fm, k_size[k]);
+            if (fileio_file_size(path) > 0)
+                g_scene.piece[k] = gmo_load(path);
         }
         g_scene.map = map;
     }
@@ -610,8 +622,9 @@ static void oke_model_matrix(const Oke *o)
 #define MAX_DEBRIS 256 /* FRAGMENT_MAX */
 #define DEBRIS_PIECE0 0x39
 typedef struct Debris {
-    bool live, part; /* part: an OKE bone's fragment (smokes, throws pieces on landing) */
+    bool live, part; /* part: an OKE bone's or the stage's fragment (smokes, throws pieces on landing) */
     int oke, bone, piece;
+    int stage; /* a stage fragment: the map's rubble model 0-2 (piece_s / m / l), else -1 */
     float pos[3], vel[3], spin[3];
     float rot[9]; /* column-major 3x3 */
 } Debris;
@@ -642,6 +655,7 @@ static Debris *debris_new(void)
             memset(&g_debris[i], 0, sizeof g_debris[i]);
             g_debris[i].live = true;
             g_debris[i].rot[0] = g_debris[i].rot[4] = g_debris[i].rot[8] = 1.0f;
+            g_debris[i].stage = -1;
             return &g_debris[i];
         }
     return NULL;
@@ -684,9 +698,11 @@ static bool oke_bone_world(int i, int bone, ScePspFMatrix4 *out)
                                      OKE_BONES, bone, out);
 }
 
+static void debris_turn(float r[9], const float w[3], float dt);
+
 /* CFragmentMgr FUN_088f0408 -> FUN_088f18b4 for each box of the broken scenery
  * object's state: the box is cut into cells (its size / 3.5 across, / 4 up, at least
- * one each way), and each cell throws one piece (ef_piece00-02 at random) from its
+ * one each way), and each cell throws one stage fragment from its
  * middle, moved up to 3 either way on each axis, at 50-80 in a random direction,
  * turned up when it starts within 5 of the first cell's height going down. */
 static void debris_scenery(const BattleBreak *br)
@@ -718,8 +734,15 @@ static void debris_scenery(const BattleBreak *br)
                     if (!d)
                         return;
                     float lx = lx0 + cx * (float)ix, ly = ly0 + cy * (float)iy, lz = lz0 + cz * (float)iz;
-                    d->piece = DEBRIS_PIECE0 + (int)(debris_rand() * 3.0f) % 3;
+                    /* FUN_088f0b00: a stage fragment of a random type (the map's
+                     * piece_s / _m / _l), turned at random, spinning at 4 pi, smoking
+                     * and throwing two pieces where it lands like an OKE's part */
+                    d->stage = (int)(debris_rand() * 3.0f) % 3;
+                    d->part = true;
                     d->oke = d->bone = -1;
+                    float axis[3];
+                    debris_dir(debris_rand() * 6.2831855f, axis);
+                    debris_turn(d->rot, axis, 1.0f);
                     for (int r = 0; r < 3; r++)
                         d->pos[r] = mid[r] + ax[r] * lx + az[r] * lz + (r == 1 ? ly : 0.0f) +
                                     debris_rand() * 6.0f - 3.0f;
@@ -864,7 +887,10 @@ static void draw_debris3d(void)
                              d->rot[7], d->rot[8], 0, d->pos[0], d->pos[1], d->pos[2], 1}};
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadMatrix(&m);
-        if (d->part) {
+        if (d->stage >= 0) {
+            if (g_scene.piece[d->stage])
+                gmo_draw(g_scene.piece[d->stage]);
+        } else if (d->part) {
             okemodel_draw_bone_part(g_scene.body[d->oke], d->bone, true);
         } else {
             Gmo *gm = bullet_model(d->piece);
