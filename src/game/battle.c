@@ -110,6 +110,10 @@ static struct {
     /* the map's rubble models (CFragmentMgr's stage fragments, FUN_088f0f3c from
      * CStageModel FUN_08aaa7ac: land/mapNN/mapNN_piece_s / _m / _l.gmo) */
     Gmo *piece[3];
+    /* each rubble model's box for the Collision (CFragmentMgr FUN_088f0e00: half the
+     * size of the first box of land/mapNN/mapNN_piece_s / _m / _l_n.bbx, its centre
+     * left out; none: 0) */
+    float piece_half[3][3];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3];
@@ -165,12 +169,10 @@ static void land_load(void)
 
 /* One state's box file (CStageModel FUN_08aaadf0 / FUN_08aaae58: "_n" intact,
  * "_d" broken) into out[], its first extra word into *quiet. */
-static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *out, int *count, bool *quiet)
+static void load_bbx(const char *path, SceneryBox *out, int *count, bool *quiet)
 {
-    char path[64];
     *count = 0;
     *quiet = false;
-    snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_%s.bbx", fm, fm, kind, m, state ? "d" : "n");
     int32_t size = fileio_file_size(path);
     uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
     if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
@@ -192,6 +194,13 @@ static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *o
         }
     }
     SDL_free(b);
+}
+
+static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *out, int *count, bool *quiet)
+{
+    char path[64];
+    snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_%s.bbx", fm, fm, kind, m, state ? "d" : "n");
+    load_bbx(path, out, count, quiet);
 }
 
 /* CStageObjectMngr (FUN_08aad64c / FUN_08aadaec): one object per placed piece, in the
@@ -284,6 +293,15 @@ static void scene_load(void)
             snprintf(path, sizeof path, "land/map%02d/map%02d_piece_%c.gmo", fm, fm, k_size[k]);
             if (fileio_file_size(path) > 0)
                 g_scene.piece[k] = gmo_load(path);
+            SceneryBox pb[SCENERY_BOXES];
+            int npb = 0;
+            bool quiet;
+            snprintf(path, sizeof path, "land/map%02d/map%02d_piece_%c_n.bbx", fm, fm, k_size[k]);
+            load_bbx(path, pb, &npb, &quiet);
+            for (int r = 0; r < 3; r++)
+                g_scene.piece_half[k][r] = npb > 0 ? fabsf(pb[0].size[r]) * 0.5f : 0.0f;
+            SDL_Log("[battle] rubble %c: %d box(es), half size %.2f %.2f %.2f", k_size[k], npb, g_scene.piece_half[k][0],
+                    g_scene.piece_half[k][1], g_scene.piece_half[k][2]);
         }
         g_scene.map = map;
     }
@@ -618,7 +636,8 @@ static void oke_model_matrix(const Oke *o)
  * one fragment per bone drawn as that bone's "_b" part (FUN_088f13dc), each throwing
  * two pieces as it goes and two more that hop off where it lands. Each piece flies
  * under the stage's fragment gravity, spinning, until it meets the ground
- * (FUN_088ef87c). Purely visual: the simulation doesn't see them. */
+ * (FUN_088ef87c). Fragments (not the small pieces) also hit the scenery
+ * (debris_hits_scenery); OKEs don't feel them yet. */
 #define MAX_DEBRIS 256 /* FRAGMENT_MAX */
 #define DEBRIS_PIECE0 0x39
 typedef struct Debris {
@@ -627,6 +646,10 @@ typedef struct Debris {
     int stage; /* a stage fragment: the map's rubble model 0-2 (piece_s / m / l), else -1 */
     float pos[3], vel[3], spin[3];
     float rot[9]; /* column-major 3x3 */
+    /* the Collision's boxes (CFragmentObj +0x24.. / SetOkeBoundingBox FUN_088efddc):
+     * half sizes about the fragment's origin, and the damage it does to scenery (+0xb0) */
+    int n_box, damage;
+    float half[4][3];
 } Debris;
 static Debris g_debris[MAX_DEBRIS];
 static int g_debris_seen;   /* g_b.break_next handled */
@@ -700,6 +723,17 @@ static bool oke_bone_world(int i, int bone, ScePspFMatrix4 *out)
 
 static void debris_turn(float r[9], const float w[3], float dt);
 
+/* FUN_088f0b00: a stage fragment's box is its rubble model's and its damage the
+ * table at 0x08beb110 by type (30, 60, 90). */
+#define STAGE_FRAGMENT_DAMAGE 0x003E7110u
+static void debris_stage_box(Debris *d)
+{
+    d->n_box = 1;
+    memcpy(d->half[0], g_scene.piece_half[d->stage], sizeof d->half[0]);
+    d->damage = gamedata_available() ? (int)gamedata_word(STAGE_FRAGMENT_DAMAGE + 4u * (uint32_t)d->stage, 0)
+                                     : 30 * (d->stage + 1);
+}
+
 /* CFragmentMgr FUN_088f0408 -> FUN_088f18b4 for each box of the broken scenery
  * object's state: the box is cut into cells (its size / 3.5 across, / 4 up, at least
  * one each way), and each cell throws one stage fragment from its
@@ -739,6 +773,7 @@ static void debris_scenery(const BattleBreak *br)
                      * and throwing two pieces where it lands like an OKE's part */
                     d->stage = (int)(debris_rand() * 3.0f) % 3;
                     d->part = true;
+                    debris_stage_box(d);
                     d->oke = d->bone = -1;
                     float axis[3];
                     debris_dir(debris_rand() * 6.2831855f, axis);
@@ -788,6 +823,18 @@ static void debris_break(const BattleBreak *br)
         d->oke = i;
         d->bone = b;
         d->piece = -1;
+        /* CreateOkeFragments (FUN_088f13dc): the body's hit boxes on this bone (up to
+         * 4) are its boxes, and it does 30 + their volume, at most 60, to scenery */
+        const OkeScripts *sc = o->motion.s;
+        float vol = 0.0f;
+        for (int k = 0; sc && k < sc->n_boxes && d->n_box < 4; k++)
+            if (sc->box[k].bone == b) {
+                for (int r = 0; r < 3; r++)
+                    d->half[d->n_box][r] = fabsf(sc->box[k].s[r]) * 0.5f;
+                vol += sc->box[k].s[0] * sc->box[k].s[1] * sc->box[k].s[2];
+                d->n_box++;
+            }
+        d->damage = (int)SDL_clamp(vol + 30.0f, 30.0f, 60.0f);
         for (int r = 0; r < 3; r++)
             for (int c = 0; c < 3; c++)
                 d->rot[c * 3 + r] = m.m[c * 4 + r];
@@ -800,7 +847,6 @@ static void debris_break(const BattleBreak *br)
             d->vel[c] += push[c];
         debris_pieces(2, d->pos, d->vel, false);
     }
-    (void)o;
     if (any)
         g_oke_gone[i] = true;
 }
@@ -835,6 +881,38 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
 }
 
+/* The Collision (FUN_08865a2c), a fragment against the scenery: when one of its
+ * boxes, about its origin and turned with it, overlaps a standing object's box, the
+ * fragment ends as on landing (FUN_088f0764 -> FUN_088f00e0: two pieces hop off,
+ * where it is), effect 7 plays at it, and the object takes the fragment's damage
+ * (FUN_088ef7c0, FUN_08aac39c) and may break, as from a bullet. */
+static bool debris_hits_scenery(Debris *d)
+{
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    float c[3] = {(d->pos[0] - e[0]) / e[2] * FIELD, d->pos[1], (d->pos[2] - e[1]) / e[3] * FIELD};
+    float ax[3][3];
+    for (int a = 0; a < 3; a++) {
+        const float *col = &d->rot[a * 3];
+        float l = sqrtf(col[0] * col[0] + col[1] * col[1] + col[2] * col[2]);
+        for (int r = 0; r < 3; r++)
+            ax[a][r] = l > 1e-6f ? col[r] / l : (float)(a == r);
+    }
+    int hit = -1;
+    for (int k = 0; k < d->n_box && hit < 0; k++)
+        hit = battle_scenery_touch(&g_b, c, (const float (*)[3])ax, d->half[k]);
+    if (hit < 0)
+        return false;
+    float v[3] = {d->vel[0], 0.0f, d->vel[2]}, zero[3] = {0.0f, 0.0f, 0.0f};
+    debris_pieces(2, d->pos, v, true);
+    debris_fx(7, d->pos, zero);
+    SDL_Log("[battle] fragment (OKE %d bone %d, stage %d) hits scenery %d for %d", d->oke, d->bone, d->stage, hit,
+            d->damage);
+    battle_scenery_strike(&g_b, hit, d->damage);
+    return true;
+}
+
 /* One step (FUN_088ef87c for each live fragment), after the simulation's. */
 static void debris_step(float dt)
 {
@@ -858,6 +936,10 @@ static void debris_step(float dt)
                 float at[3] = {d->pos[0], ground, d->pos[2]}, v[3] = {d->vel[0], 0.0f, d->vel[2]};
                 debris_pieces(2, at, v, true);
             }
+            d->live = false;
+            continue;
+        }
+        if (d->part && d->n_box > 0 && debris_hits_scenery(d)) {
             d->live = false;
             continue;
         }

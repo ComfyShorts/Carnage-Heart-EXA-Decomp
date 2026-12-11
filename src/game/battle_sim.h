@@ -375,6 +375,13 @@ int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, in
 /* The scenery object whose current boxes hold field point x, y at height z (absolute),
  * or -1. Gone objects (state 2) have none. */
 int battle_scenery_at(const Battle *b, float x, float y, float z);
+/* The first standing object whose box overlaps the box at field point c (x, height,
+ * y; heights absolute) with unit axes ax (x, height, y each) and half sizes h, or -1:
+ * the Collision's test of a flying fragment (battle.c's debris). */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3]);
+/* A hit of `damage` on object i (FUN_08aac39c), breaking it at 0 HP as a bullet does
+ * (rubble, blast or sound 0x34, next state). True when it broke. */
+bool battle_scenery_strike(Battle *b, int i, int damage);
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);

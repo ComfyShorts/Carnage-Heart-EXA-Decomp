@@ -1086,9 +1086,17 @@ nearest the body (`FUN_08b0b57c`, the +x / -x / +z / -z table at `0x08c46850`) a
 attack segment that meets a box (`FUN_08b0afa0`, `scenery_melee_frame`) takes the body's attack for the segment
 (`FUN_0883f1ec`) off its HP, from any OKE (no team check); at 0 HP it breaks as from a bullet (rubble, blast or
 sound 0x34 at the segment), otherwise sound 0x56 plays. No hit effect plays. Test `battle_scenery_block`.
-**Not ported yet**: wreck fragments hitting the boxes (`FUN_088ef620` / `FUN_088ef7c0`, effect 7; the port's
-fragments are only drawn), the Scan for Obstacles chip, the `piece_*` boxes. Not tested on Windows or against
-PPSSPP.
+Flying fragments hit them too (2026-12-11, battle.c `debris_hits_scenery`): a wreck's bone fragments
+(CreateOkeFragments `FUN_088f13dc`: the body's hit boxes on that bone, up to 4, damage 30 + their volume, at most
+60) and the rubble's stage fragments (`FUN_088f0b00`: the first box of `mapNN_piece_s` / `_m` / `_l_n.bbx`,
+damage 30 / 60 / 90 from `0x08beb110`). The game tests each box's half size about the fragment's origin, turned
+with it (`FUN_088ef670`, the box's centre left out), against the standing objects' boxes (`FUN_08b0bec4`); on a
+hit the fragment ends as on landing (`FUN_088f0764`: two pieces hop off), effect 7 plays at it, and the object
+takes the damage (`FUN_088ef7c0`, `FUN_08aac39c`) and may break, as from a bullet. The small pieces never collide
+(flag 2). The fragments run in battle.c, in step with the simulation (also in replays). Test
+`battle_scenery_block` (c) covers the box test and damage; the fragments were seen hitting a rock in a cloud
+desert battle. **Not ported yet**: fragments hitting OKEs (the same Collision, just before), the Scan for
+Obstacles chip, the `piece_*` boxes as scenery. Not tested on Windows or against PPSSPP.
 
 ### Fog
 
@@ -1171,8 +1179,8 @@ screen. See "Music" in `docs/screens.md`.
 ## Missing
 
 - **The battle field**: scenery for the other painter's maps (`build*`, `piece_*`; the
-  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), wreck fragments
-  hitting the scenery's `.bbx` boxes (bullets, mines, bodies and melee meet them since 2026-12-11), the map size's field and barricades, the other maps'
+  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), flying fragments
+  hitting OKEs (bullets, mines, bodies, melee and fragments meet the scenery since 2026-12-11), the map size's field and barricades, the other maps'
   tiles, and where the game puts the distant models (the desert's PPSSPP shots show
   its mountains much taller and nearer than the port's, which stand at the field's
   centre unscaled: **not read yet**).
