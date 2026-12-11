@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Emblem Library (save emblems, pick them from Import Emblem)
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-vcg49v`, `8017d38` (not merged)
 - **What changed:**
   - Save Emblem (port feature): in the emblem editor's Sample row and Import Emblem
     row, square (A key, or a click on "Save Emblem" in the guide line) writes the
