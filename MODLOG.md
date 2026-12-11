@@ -2,6 +2,28 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: PSP button pictures in the F1 menu's Controls page
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-rhf50c` (not merged)
+- **What changed:** the Settings > Controls page's left (PSP) column shows a picture of each button
+  instead of its name (d-pad, ○ × △ □, L, R, START, SELECT, stick directions); the name shows when the
+  mouse rests on it. The owner's SVGs (from StrategyWiki) are in `res/psp-buttons/`;
+  `tools/build_button_icons.sh` turns them into PNGs inside `src/overlay/gen/psp_button_icons.h`
+  (committed), read at start-up with `SDL_LoadPNG_IO`. CMake now asks for SDL 3.4 (was 3.2).
+- **Why:** the owner asked for icons instead of words in that column.
+- **Real or guess or not tested:**
+  - all 16 pictures load and show in the cloud Linux build: real (new ctest `settings_controls_icons`
+    plus a window screenshot)
+  - Windows build compiles (MinGW, without FFmpeg): real; running on Windows: not tested
+  - icon license CC BY-SA 3.0: guess from StrategyWiki's site license; each file's page not checked
+    (the site blocked the cloud browser)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, run the game, press F1, open
+  Settings > Controls: each row starts with the button's picture; hover one to see its name.
+- **Docs updated:** `docs/mod-features/controls-button-icons.md` (new), `docs/mod-features/README.md`,
+  `docs/mod-features/settings-overlay.md`, `README.md` credits, `res/psp-buttons/README.md`.
+- **Known gaps:** none known.
+
 ## 2026-12-11: Odin splits near its target with any fire chip; shots aim up at higher targets
 
 - **What:** every shot now takes the OKE's target (the searched or locked enemy), not only Select and Fire's, so an Odin fired with Shoot Reticle splits near the enemy instead of flying on until it hits the ground. The gun sight now has a pitch as well as a yaw, and Shoot Reticle's shots fly at the sight's 3D mark, so they rise to an enemy up a slope; the HUD sight is drawn at that height.

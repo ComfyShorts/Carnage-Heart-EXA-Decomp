@@ -164,6 +164,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) first. The rules that matter most:
 - [SDL3](https://libsdl.org) (zlib license): window, input, audio.
 - [FFmpeg](https://ffmpeg.org) libavcodec (LGPL-2.1-or-later, linked dynamically): the music and the opening movie.
 - [Dear ImGui](https://github.com/ocornut/imgui) (MIT): the F1 settings menu.
+- PSP button icons in the F1 menu's Controls page: [StrategyWiki](https://strategywiki.org/wiki/Category:PlayStation_Portable_controller_buttons) contributors (CC BY-SA 3.0; see `res/psp-buttons/README.md`).
 - [splat](https://github.com/ethteck/splat) and spimdisasm: splitting the EBOOT into assembly.
 - [PPSSPP](https://www.ppsspp.org): used only as a reference for how the game should behave.
 

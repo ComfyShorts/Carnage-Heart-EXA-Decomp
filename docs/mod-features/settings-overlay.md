@@ -147,7 +147,8 @@ are in your save.
 ### Settings > Controls
 
 A table of every PSP button with its keyboard keys and gamepad inputs (from
-`controls.ini`, or the defaults). **Rebind them here:**
+`controls.ini`, or the defaults). The left column shows each PSP button as a picture
+(rest the mouse on it for its name; [controls-button-icons.md](controls-button-icons.md)). **Rebind them here:**
 
 1. Click (or press) a binding, for example **Z** next to *circle*, to change it, or the
    **+** after them to add another one (up to 4 keys and 4 gamepad inputs a button).

@@ -15,6 +15,7 @@
 #include "imgui_impl_sdlrenderer3.h"
 
 #include "overlay.h"
+#include "gen/psp_button_icons.h" /* tools/build_button_icons.sh, from res/psp-buttons/ */
 
 extern "C" {
 #include "controls.h"
@@ -36,6 +37,10 @@ OverlayHost g_host;
 bool g_ready, g_open, g_dirty;
 int g_tab, g_page[2];
 bool g_confirm_quit;
+
+/* Pictures of the PSP's buttons for the Controls page's left column, one per ControlId
+ * (docs/mod-features/controls-button-icons.md). NULL = draw the button's name instead. */
+SDL_Texture *g_button_icon[CTL_COUNT];
 
 /* The folder picker answers on another thread. */
 SDL_Mutex *g_pick_lock;
@@ -763,6 +768,55 @@ bool capture_event(const SDL_Event *ev)
     return ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP;
 }
 
+/* Reads the PNG pictures of the PSP buttons (gen/psp_button_icons.h) into textures.
+ * A picture that fails to load just leaves that row's name in words. */
+void load_button_icons(void)
+{
+    static_assert(sizeof k_psp_button_icons / sizeof k_psp_button_icons[0] == CTL_COUNT,
+                  "one button icon per ControlId");
+    int loaded = 0;
+    for (int id = 0; id < CTL_COUNT; id++) {
+        SDL_IOStream *io = SDL_IOFromConstMem(k_psp_button_icons[id].png, k_psp_button_icons[id].size);
+        SDL_Surface *s = io ? SDL_LoadPNG_IO(io, true) : NULL;
+        if (s) {
+            g_button_icon[id] = SDL_CreateTextureFromSurface(g_renderer, s);
+            SDL_DestroySurface(s);
+        }
+        if (g_button_icon[id]) {
+            SDL_SetTextureScaleMode(g_button_icon[id], SDL_SCALEMODE_LINEAR);
+            loaded++;
+        }
+    }
+    if (loaded != CTL_COUNT)
+        SDL_Log("[overlay] %d of %d PSP button icons loaded: %s", loaded, CTL_COUNT, SDL_GetError());
+}
+
+void free_button_icons(void)
+{
+    for (int id = 0; id < CTL_COUNT; id++) {
+        if (g_button_icon[id])
+            SDL_DestroyTexture(g_button_icon[id]);
+        g_button_icon[id] = NULL;
+    }
+}
+
+/* The Controls table's left cell: the PSP button's picture, as tall as a binding button,
+ * with its name when the mouse is over it. */
+void button_icon_cell(int id)
+{
+    SDL_Texture *t = g_button_icon[id];
+    float w, h;
+    if (!t || !SDL_GetTextureSize(t, &w, &h) || h <= 0.0f) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(controls_name((ControlId)id));
+        return;
+    }
+    float size = ImGui::GetFrameHeight();
+    ImGui::Image((ImTextureID)(intptr_t)t, ImVec2(size * w / h, size));
+    ImGui::SetItemTooltip("%s", controls_symbol((ControlId)id)[0] & 0x80 ? controls_name((ControlId)id)
+                                                                         : controls_symbol((ControlId)id));
+}
+
 void page_controls(void)
 {
     if (!g_controls_dirty && !g_cap)
@@ -781,8 +835,7 @@ void page_controls(void)
         for (int id = 0; id < CTL_COUNT; id++) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(controls_name((ControlId)id));
+            button_icon_cell(id);
             ImGui::TableNextColumn();
             bind_cell(id, false);
             ImGui::TableNextColumn();
@@ -1077,6 +1130,7 @@ bool overlay_init(SDL_Window *window, SDL_Renderer *renderer, const OverlayHost 
         ImGui::DestroyContext();
         return false;
     }
+    load_button_icons();
     g_pick_lock = SDL_CreateMutex();
     g_ready = true;
     SDL_Log("[overlay] settings menu ready (Dear ImGui %s): F1 or the gamepad's START + SELECT opens it", IMGUI_VERSION);
@@ -1093,6 +1147,7 @@ void overlay_shutdown(void)
     if (g_controls_dirty)
         psp_controls_save();
     g_controls_dirty = false;
+    free_button_icons();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
