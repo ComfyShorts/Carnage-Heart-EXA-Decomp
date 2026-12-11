@@ -2,6 +2,68 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Emblem Library: Custom button
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `1ffdc74` (not merged)
+- **What changed:** a purple **Custom** button (Undo's button picture with "Custom" in
+  the port's font) at (0xDA, 0x1E), between the canvas and the picture at its size. A
+  click (in the tools or while drawing) or triangle on the tool column opens the saved
+  emblems' row (the Import Emblem row) directly. The small picture of the emblem at its
+  size is moved 6 px right (0xFB -> 0x101) so it no longer touches the button (owner's
+  ask; the game draws it at 0xFB). The tool column's guide line gets
+  "Custom Emblems" after the game's guide. With no saved emblems, the help says so.
+- **Why:** owner asked for a separate, easy-to-spot icon so the saved emblems don't need
+  the Sample list first (mock-up 2026-12-11).
+- **Real or guess or not tested:** the button and the key are the port's own design.
+  Cloud-tested: the key opens the empty row with the message, Save Emblem there, a
+  click on the button opens the row with the saved emblem. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Custom** (or press S on the tool column). The saved emblems row opens under the OKE view.
+- **Docs updated:** `docs/mod-features/emblem-library.md`, README index row.
+- **Known gaps:** the button's text is small at 1x scale.
+
+## 2026-12-11: Emblem Library (save emblems, pick them from Import Emblem)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `8017d38` (not merged)
+- **What changed:**
+  - Save Emblem (port feature): in the emblem editor's Sample row and Import Emblem
+    row, square (A key, or a click on "Save Emblem" in the guide line) writes the
+    picture as `emblem-NNNN.bmp` into the library folder; the Import Emblem row then
+    opens with the new emblem selected and the help window names the file.
+  - Import Emblem (the game's own, triangle in Sample) now reads `data/emblem-library/`
+    when no `--ms` memory stick folder is set; with `--ms DIR` it reads
+    `DIR/PICTURE/CHE/` as before. Files are read in name order.
+  - New `src/game/emblemlib.c` (folder, list, BMP read / write); the game's BMP parser
+    moved there from `oke_emblem.c`. The palette's alpha is kept in the port's own
+    files (palette spare byte + `CH` mark).
+- **Why:** owner asked to save custom emblems and see them in the row under the OKE view.
+  The row and the Import option were already native; the game can't write the files,
+  and the port had no memory stick folder by default, so the row was empty.
+- **Real or guess or not tested:**
+  - Import Emblem = native mode 0xC reading `ms0:/PICTURE/CHE/` BMPs: real (already
+    ported from `FUN_088ce900` / `FUN_088cc18c`, see `docs/screens.md`).
+  - Save Emblem, the data folder, name order, the alpha mark: the port's own design.
+  - cloud-tested: save with the key (two saves numbered 0001 / 0002), save with a mouse
+    click, a saved emblem picked from Import Emblem replaces the canvas, the file opens
+    as a normal 32 x 32 16-colour BMP; ctest `emblem_library` passes (round trip with
+    alpha, unmarked files solid, bad sizes refused, numbering, listing).
+  - **Not tested** on Windows, **not tested** with `--ms`, **not tested** in the team
+    emblem editor (same code path).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Emblems. Draw something, pick **Sample**, press **A** (or click
+  "Save Emblem"): the row switches to your saved emblems with the new one framed and the
+  help says "Saved to the Emblem Library as emblem-0001.bmp". Check that
+  `data\emblem-library\emblem-0001.bmp` exists beside `chexa-pc.exe`. Pick a preset
+  (circle), open Sample again, press **S** (Import Emblem): your emblem is there; confirm
+  it and the canvas shows it again.
+- **Docs updated:** new `docs/mod-features/emblem-library.md`, README index row,
+  `docs/mod-features/mouse-emblem-editor.md`, `docs/screens.md` (Emblems row),
+  `docs/DESIGN.md` (Emblem Library section), `README.md` what-works line.
+- **Known gaps:** no names or in-game delete for saved emblems; 50 files at most (the
+  game's limit).
+
 ## 2026-12-11: Battle maps: each battle's own land seed; ground height from the cell's triangle
 
 - **Date:** 2026-12-11

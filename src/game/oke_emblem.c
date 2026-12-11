@@ -26,7 +26,11 @@
  * 0xC (FUN_088ce900): the user's own pictures, 32 x 32 16-colour BMP files in
  * ms0:/PICTURE/CHE/, read one directory entry a frame (FUN_088cc18c, up to 50) while
  * the samples are open, and turned into pictures (CEmblemParser FUN_088d2af8 /
- * FUN_088d2c80: rows flipped, nibbles swapped, BGR to RGB).
+ * FUN_088d2c80: rows flipped, nibbles swapped, BGR to RGB). The port reads that folder
+ * through emblemlib.c: without a memory stick folder (--ms) it is data/emblem-library/,
+ * the files are read in name order (one a frame, as the game does), and the port adds
+ * "Save Emblem" (square in either strip) to write the picture there (the Emblem
+ * Library, docs/mod-features/emblem-library.md).
  *
  * A range (triangle in Pencil, a shape tool with no first point, or Paint): mode 0xD
  * (FUN_088c7664 with FUN_088c9cc4) sizes it from the cursor, circle opens mode 0xE
@@ -43,6 +47,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "emblemlib.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -80,7 +85,6 @@ enum {
 #define PART_LC_CUR 0xB6          /* the samples' cursor (FUN_088cd4dc) */
 #define SAMPLES_MAX 0x7A
 #define USER_MAX 0x32
-#define USER_DIR "ms0:/PICTURE/CHE/"
 #define STRIP_ROWS 5
 
 /* The canvas (FUN_088ca9a0 / FUN_088ca9b0): pixel (x, y) at (0x33 + 5x, 0x1E + 5y). */
@@ -134,7 +138,8 @@ static struct {
     Sample user[USER_MAX];
     int nuser;                /* +0x878 */
     Strip ustrip;
-    SceUID dir;               /* +0x874, -1 closed */
+    int dir;                  /* +0x874 (the open folder): the next file to read, -1 none */
+    int nnames;               /* the folder's .bmp files (the port lists them at once) */
     UiAsk ask;
     const char *message;
     Picture *hp[HP_COUNT];
@@ -144,7 +149,13 @@ static struct {
     bool mshape_second;       /* the press that will end the shape was its second */
     bool mgrab, mmoved;       /* a lifted range being dragged, and whether it moved */
     int mgx, mgy;             /* where in the range it was taken */
+    /* the port's Emblem Library */
+    int save_btn;             /* the mouse target of the "Save Emblem" guide */
+    int custom_btn;           /* the mouse target of the "Custom" button */
+    char saved_msg[160];
 } g;
+
+static char g_names[USER_MAX][EMBLEMLIB_NAME_MAX];
 
 static const char *nz(const char *s)
 {
@@ -223,7 +234,7 @@ static void open_on(int card, int team, const uint8_t *pix, const uint8_t *pal)
     memcpy(keep, g.hp, sizeof keep);
     for (int i = 0; i < g.nsamples; i++)
         picture_release(g.samples[i].pic);
-    if (g.dir > 0 || g.nuser)
+    if (g.dir >= 0 || g.nuser)
         close_user();
     memset(&g, 0, sizeof g);
     memcpy(g.hp, keep, sizeof keep);
@@ -650,88 +661,40 @@ static void setup_samples(void)
 /* FUN_088cbff8 (and FUN_088cc13c): the folder closed, the user's pictures let go. */
 static void close_user(void)
 {
-    if (g.dir >= 0)
-        sceIoDclose(g.dir);
     g.dir = -1;
+    g.nnames = 0;
     for (int i = 0; i < g.nuser; i++)
         picture_release(g.user[i].pic);
     g.nuser = 0;
     g.ustrip = (Strip){0, 0};
 }
 
-/* CEmblemParser: a 32 x 32, 4-bit, uncompressed BMP (FUN_088d2a50), its rows bottom
- * up (flipped, FUN_088d2af8), the left pixel in the high nibble (swapped), the colours
- * B, G, R from 0x36 (to R, G, B with alpha 0xFF, FUN_088d2c80). */
-static bool parse_bmp(const uint8_t *f, int32_t size, uint8_t *pix, uint8_t *pal)
-{
-#define U16(o) ((uint32_t)f[o] | (uint32_t)f[(o) + 1] << 8)
-#define U32(o) (U16(o) | U16((o) + 2) << 16)
-    if (size < 0x36 + PALETTE * 4 || f[0] != 'B' || f[1] != 'M')
-        return false;
-    uint32_t bits = U32(10);
-    if ((int32_t)U32(18) != EMBLEM_W || (int32_t)U32(22) != EMBLEM_W || U16(28) != 4 || U32(30) != 0 ||
-        bits + PIXELS > (uint32_t)size)
-        return false;
-    for (int r = 0; r < EMBLEM_W; r++)
-        for (int b = 0; b < EMBLEM_W / 2; b++) {
-            uint8_t v = f[bits + (EMBLEM_W - 1 - r) * 16 + b];
-            pix[r * 16 + b] = (uint8_t)(v >> 4 | v << 4);
-        }
-    for (int i = 0; i < PALETTE; i++) {
-        pal[4 * i] = f[0x36 + 4 * i + 2];
-        pal[4 * i + 1] = f[0x36 + 4 * i + 1];
-        pal[4 * i + 2] = f[0x36 + 4 * i];
-        pal[4 * i + 3] = 0xFF;
-    }
-    return true;
-#undef U16
-#undef U32
-}
-
-/* FUN_088cc18c, every frame: one entry of the folder; a ".bmp" (any case) is read. */
+/* FUN_088cc18c, every frame: one entry of the folder (the port: one file of the list
+ * made when it opened, emblemlib_list), read by CEmblemParser (emblemlib_parse). */
 static void scan_user(void)
 {
     if (g.dir < 0)
         return;
-    SceIoDirent e;
-    memset(&e, 0, sizeof e);
-    int r = sceIoDread(g.dir, &e);
-    if (r <= 0) {
-        sceIoDclose(g.dir);
+    if (g.dir >= g.nnames || g.nuser >= USER_MAX) {
         g.dir = -1;
-        SDL_Log("[emblem] %s: %d picture(s)", USER_DIR, g.nuser);
+        SDL_Log("[emblem] %s: %d picture(s)", emblemlib_dir(), g.nuser);
         return;
     }
-    size_t len = strlen(e.d_name);
-    if (len < 5 || SDL_strcasecmp(e.d_name + len - 4, ".bmp") != 0)
-        return;
-    char path[300];
-    snprintf(path, sizeof path, "%s%s", USER_DIR, e.d_name);
-    SceUID fd = sceIoOpen(path, PSP_O_RDONLY, 0);
-    if (fd < 0)
-        return;
-    int32_t size = (int32_t)sceIoLseek(fd, 0, PSP_SEEK_END);
-    sceIoLseek(fd, 0, PSP_SEEK_SET);
-    uint8_t *buf = size > 0 && size < 0x100000 ? SDL_malloc((size_t)size) : NULL;
     uint8_t pix[PIXELS], pal[PALETTE * 4];
-    if (buf && sceIoRead(fd, buf, (SceSize)size) == size && parse_bmp(buf, size, pix, pal))
+    if (emblemlib_read(g_names[g.dir++], pix, pal))
         add_sample(g.user, &g.nuser, USER_MAX, pix, pal);
-    else
-        SDL_Log("[emblem] %s isn't a 32 x 32 16-colour BMP", path);
-    SDL_free(buf);
-    sceIoClose(fd);
-    if (g.nuser >= USER_MAX) {
-        sceIoDclose(g.dir);
-        g.dir = -1;
-    }
+}
+
+static void open_user(void)
+{
+    close_user();
+    g.nnames = emblemlib_list(g_names, USER_MAX);
+    g.dir = 0;
 }
 
 static void open_samples(void) /* FUN_088cd4dc: the strip, help 0xB7, the folder opened */
 {
-    close_user();
-    g.dir = sceIoDopen(USER_DIR);
-    if (g.dir < 0)
-        g.dir = -1;
+    open_user();
     push(E_SAMPLES);
 }
 
@@ -807,6 +770,70 @@ static void mouse_strip(Strip *st, int n)
     }
 }
 
+/* The port's Save Emblem (not in the game): the picture as it is now goes into the
+ * folder as emblem-NNNN.bmp; the folder is read again and the user's strip opens on it. */
+static void save_to_library(void)
+{
+    char name[64];
+    g.message = g.saved_msg;
+    if (emblemlib_list(g_names, USER_MAX) >= USER_MAX) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "The Emblem Library is full (%d pictures).\nMove some out of its folder first.",
+                 USER_MAX);
+        sound_se(SE_CANCEL, 1.0f);
+        return;
+    }
+    if (!emblemlib_save(g.pix, g.pal, name, sizeof name)) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "The emblem couldn't be saved.\nSee the log for the reason.");
+        sound_se(SE_CANCEL, 1.0f);
+        return;
+    }
+    open_user();
+    int at = -1;
+    while (g.dir >= 0) { /* all at once, to put the cursor on the new one */
+        if (g.dir < g.nnames && !SDL_strcasecmp(g_names[g.dir], name))
+            at = g.nuser;
+        scan_user();
+    }
+    if (at < 0)
+        at = g.nuser - 1;
+    g.ustrip = (Strip){0, 0};
+    if (at >= 0) { /* the new picture in view, as far right as the strip allows */
+        g.ustrip.row = at < STRIP_ROWS ? at : STRIP_ROWS - 1;
+        g.ustrip.scroll = g.ustrip.row - at;
+    }
+    g.mode = E_USER;
+    snprintf(g.saved_msg, sizeof g.saved_msg, "Saved to the Emblem Library as\n%s.", name);
+    sound_se(SE_DECIDE, 1.0f);
+}
+
+/* The port's Custom button (not in the game): straight to the user's strip (the game's
+ * Import Emblem row) from the tools, without going through the samples. */
+static void open_custom(void)
+{
+    sound_se(SE_DECIDE, 1.0f);
+    open_user();
+    push(E_USER);
+    g.ustrip = (Strip){0, 0};
+    if (g.nnames == 0) {
+        snprintf(g.saved_msg, sizeof g.saved_msg, "No saved emblems yet.\nSave the one you are drawing here.");
+        g.message = g.saved_msg;
+    }
+}
+
+/* Triangle in the tools, or a click on the Custom button. */
+static bool custom_pressed(void)
+{
+    int hit;
+    return mouse_take(&g.custom_btn, &hit) || (g.mode == E_MENU && pad_pressed(PSP_CTRL_TRIANGLE));
+}
+
+/* Square, or a click on the guide's "Save Emblem". */
+static bool save_pressed(void)
+{
+    int hit;
+    return pad_pressed(PSP_CTRL_SQUARE) || mouse_take(&g.save_btn, &hit);
+}
+
 static void update_samples(void)
 {
     mouse_strip(&g.strip, g.nsamples);
@@ -817,14 +844,19 @@ static void update_samples(void)
             use_sample(&g.samples[i]);
         close_user();
         g.mode = E_MENU;
+        g.message = NULL;
         sound_se(SE_DECIDE, 1.0f);
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         close_user();
         g.mode = E_MENU;
+        g.message = NULL;
         sound_se(SE_CANCEL, 1.0f);
     } else if (pad_pressed(PSP_CTRL_TRIANGLE)) {
         sound_se(SE_DECIDE, 1.0f);
+        g.message = NULL;
         push(E_USER); /* FUN_088c6174 */
+    } else if (save_pressed()) {
+        save_to_library();
     }
 }
 
@@ -838,14 +870,19 @@ static void update_user(void)
             use_sample(&g.user[i]);
         close_user();
         g.mode = E_MENU;
+        g.message = NULL;
         sound_se(SE_DECIDE, 1.0f);
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         close_user();
         g.mode = E_MENU;
+        g.message = NULL;
         sound_se(SE_CANCEL, 1.0f);
     } else if (pad_pressed(PSP_CTRL_TRIANGLE)) {
         sound_se(SE_DECIDE, 1.0f);
+        g.message = NULL;
         g.mode = E_SAMPLES;
+    } else if (save_pressed()) {
+        save_to_library();
     }
 }
 
@@ -1318,6 +1355,11 @@ int emblem_update(float dt)
         else
             oke_view_input();
     }
+    if (g.mode <= E_PAINT && custom_pressed()) { /* the port's Custom button */
+        g.stage = 0;
+        open_custom();
+        return 1;
+    }
     if (g.mode >= E_PENCIL && g.mode <= E_PAINT && mouse_tool()) /* the port's mouse */
         return 1;
     switch (g.mode) {
@@ -1397,6 +1439,28 @@ static void draw_tools(void)
     }
 }
 
+/* The port's Custom button, between the canvas and the picture at its size: Undo's
+ * button picture with "Custom" on it, framed while the saved emblems are open. */
+#define CUSTOM_X 0xDA
+#define CUSTOM_Y 0x1E
+#define PREVIEW_SHIFT 6 /* the picture at its size moved right, clear of the button */
+static void draw_custom_button(void)
+{
+    Picture *icds = hard_part(HP_EM_ICDS), *b = hard_part(tool_word(tool_table(), 0, 1));
+    if (icds)
+        picture_draw(icds, CUSTOM_X - 1, CUSTOM_Y - 1, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    if (b)
+        picture_draw(b, CUSTOM_X, CUSTOM_Y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    TextStyle st = text_style(0, 5, 10, 10, 0, 0, 0xFFFFFFFF, 0);
+    int w = 0, h = 0;
+    text_measure("Custom", &st, &w, &h);
+    text_draw("Custom", &st, CUSTOM_X + (32 - w) / 2, CUSTOM_Y + (16 - h) / 2, 0, NULL, NULL);
+    if (g.mode == E_USER)
+        ui_frame(ui_part(PART_BF_CUR0), CUSTOM_X - 2, CUSTOM_Y - 2, 36, 20, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    if (g.mode <= E_PAINT)
+        mouse_target(&g.custom_btn, 0, CUSTOM_X, CUSTOM_Y, 32, 16);
+}
+
 static void draw_places(void) /* FUN_088cbc54 */
 {
     int32_t m = hw_get(savedata_card(g.card), HW_EMBLEM_PLACE);
@@ -1468,10 +1532,11 @@ static void draw_strip(const Sample *list, int n, const Strip *st)
 void emblem_draw(void)
 {
     /* the windows (FUN_088ccb10): the canvas at (0x31, 0x1C) 0xA7 square and the
-     * picture at its size at (0xFB, 0x1C), both on em_bgwnd */
+     * picture at its size at (0xFB, 0x1C), both on em_bgwnd. The port moves the
+     * picture PREVIEW_SHIFT px right to leave room for its Custom button (owner's ask). */
     Picture *bg = hard_part(HP_EM_BGWND);
     ui_frame(bg, 0x31, 0x1C, 0xA7, 0xA7, 8, 1.0f);
-    ui_frame(bg, 0xFB, 0x1C, 0x27, 0x27, 8, 1.0f);
+    ui_frame(bg, 0xFB + PREVIEW_SHIFT, 0x1C, 0x27, 0x27, 8, 1.0f);
     if (g.team < 0) {
         /* the OKE card's close-up (+0x78c, FUN_088d2784 / draw FUN_088d2814): em_bgwnd at
          * (0x130, 0x1C) 0x83 square, inside it the game's colour 8, then the design
@@ -1485,12 +1550,23 @@ void emblem_draw(void)
     if (guide >= 0) {
         TextStyle st = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(nz(hard_string(guide)), hard_part(0x68), &st, 0x2C, 0xCE, 1.0f);
+        if (g.mode == E_MENU) { /* the port's Custom button's key, after the game's guide */
+            static const char custom[] = "#tCustom Emblems";
+            int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
+            key_guide_draw(custom, hard_part(0x68), &st, x, 0xCE, 1.0f);
+        }
+        if (g.mode == E_SAMPLES || g.mode == E_USER) { /* the port's Save Emblem, after the game's */
+            static const char save[] = "#sSave Emblem";
+            int x = 0x2C + key_guide_width(nz(hard_string(guide)), &st) + 12;
+            key_guide_draw(save, hard_part(0x68), &st, x, 0xCE, 1.0f);
+            mouse_target(&g.save_btn, 0, x, 0xCE - 2, key_guide_width(save, &st), 24);
+        }
     }
     for (int y = 0; y < EMBLEM_W; y++)
         for (int x = 0; x < EMBLEM_W; x++) {
             uint32_t c = pal_color(pixel(x, y));
             ui_fill(CANVAS_X + x * CELL, CANVAS_Y + y * CELL, CELL, CELL, c);
-            ui_fill(0xFD + x, 0x1E + y, 1, 1, c);
+            ui_fill(0xFD + PREVIEW_SHIFT + x, 0x1E + y, 1, 1, c);
         }
     if (g.grid) { /* FUN_088c8380: 33 lines each way, 5 apart, in 0x20FFFFFF; then the
                    * middle two again in 0x40FFFFFF */
@@ -1521,6 +1597,7 @@ void emblem_draw(void)
         mouse_target_ex(g.pix, 0, CANVAS_X, CANVAS_Y, EMBLEM_W * CELL, EMBLEM_W * CELL, erases);
     }
     draw_tools();
+    draw_custom_button();
     float p = ui_pulse(SDL_GetTicks() / 1000.0f);
     if (g.mode >= E_PENCIL && g.mode <= E_PAINT) { /* FUN_088c8b24: the colour under a pulsing box */
         if ((g.mode == E_LINE || g.mode == E_RECT || g.mode == E_OVAL) && g.stage == 1)
