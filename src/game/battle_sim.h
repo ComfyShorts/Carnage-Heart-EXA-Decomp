@@ -382,6 +382,11 @@ int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3]
 /* A hit of `damage` on object i (FUN_08aac39c), breaking it at 0 HP as a bullet does
  * (rubble, blast or sound 0x34, next state). True when it broke. */
 bool battle_scenery_strike(Battle *b, int i, int damage);
+/* The first OKE not yet blown up with a hit box that overlaps that box (same frame
+ * as battle_scenery_touch), its box in *box, or -1. */
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box);
+/* A flying fragment's hit of `damage` on OKE i's box `box`, moving at vel (x, height, y). */
+void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[3]);
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);
