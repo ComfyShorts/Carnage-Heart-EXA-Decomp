@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Emblem Library: Custom button
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-vcg49v`, `1ffdc74` (not merged)
 - **What changed:** a purple **Custom** button (Undo's button picture with "Custom" in
   the port's font) at (0xDA, 0x1E), between the canvas and the picture at its size. A
   click (in the tools or while drawing) or triangle on the tool column opens the saved
