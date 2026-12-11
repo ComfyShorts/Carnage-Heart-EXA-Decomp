@@ -361,6 +361,7 @@ static bool start_battle(void)
     g_b.radiation = terrain_radiation(set->map);
     land_load();
     g_b.land_top = g_scene.land ? terrain_max_height(g_scene.land) : 0.0f;
+    g_b.visibility_rate = terrain_visibility_rate(set->map, 12.0f);
     /* CBattleScene's setup (FUN_0885f580): on a stage of gravity kind 2 the bullet
      * manager's gravity scale (+0x91234, 1 from its constructor) becomes 15
      * (0x08bca57c, FUN_088104d0). */
@@ -458,6 +459,24 @@ static void world_pos(float sx, float sy, float out[3])
     out[0] = e[0] + sx / FIELD * e[2];
     out[2] = e[1] + sy / FIELD * e[3];
     out[1] = g_scene.land ? terrain_height(g_scene.land, out[0], out[2]) : 0.0f;
+}
+
+/* The stage's fog as CBattleScene's draw sets it (FUN_08864650), when the stage has
+ * fog: with f = 1 - (visibility - 50) / 450 (0 normally, 1 in the thickest Jamming
+ * Fog) the colour goes toward red 0, green 0x80, blue 0xff and the near distance
+ * toward -500 (near - (near + 500) x f); the far distance stays. */
+static void stage_fog(const TerrainFog *fog)
+{
+    float v = g_b.visibility > 0.0f ? g_b.visibility : 500.0f;
+    float f = 1.0f - (v - 50.0f) / 450.0f;
+    f = fminf(fmaxf(f, 0.0f), 1.0f);
+    uint32_t c = fog->color;
+    int r = (int)(c & 0xFF), gr = (int)(c >> 8 & 0xFF), bl = (int)(c >> 16 & 0xFF);
+    r += (int)((float)-r * f);
+    gr += (int)((float)(0x80 - gr) * f);
+    bl += (int)((float)(0xFF - bl) * f);
+    uint32_t col = (c & 0xFF000000u) | (uint32_t)bl << 16 | (uint32_t)gr << 8 | (uint32_t)r;
+    sceGuFog(fog->near - (fog->near + 500.0f) * f, fog->far, col);
 }
 
 /* Battle.ground: the terrain's height under field point x, y (world_pos's). */
@@ -669,7 +688,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
 }
 
 /* One step (FUN_088ef87c for each live fragment), after the simulation's. */
@@ -1499,18 +1518,25 @@ static void draw_fx3d(void)
         sceGuDisable(GU_LIGHT0 + l);
     sceGuAmbient(0xFFFFFFFFu);
     sceGuDisable(GU_CULL_FACE);
+    /* CEffectMgr's set-up (FUN_08b0f91c) turns every effect model's fog off
+     * (FUN_08b09e78 property 2 = 0, as the sky's loader does). Fogged, the black of
+     * an additive effect's square (Jamming Fog's ef_jfg00, blend 0/6/1, all of its
+     * texture opaque) took the fog's colour and showed as a solid square. */
+    int fogged = sceGuGetStatus(GU_FOG);
+    sceGuDisable(GU_FOG);
     for (int i = 0; i < MAX_FX; i++) {
         const BattleFx *fx = &g_b.fx[i];
         if (!fx->live)
             continue;
         Gmo *g = fx_model(fx->effect);
         float age = fx->age;
-        if (!g || (!gmo_motion_loops(g) && age >= gmo_motion_length(g)))
+        if (!g || (!gmo_motion_loops(g) && age >= gmo_motion_length(g)) || (fx->life > 0.0f && age >= fx->life))
             continue;
         int type = (int)gamedata_word(FX_TABLE + 8u * (uint32_t)fx->effect + 4u, 0);
         float p[3];
-        world_pos(fx->x, fx->y, p);
-        p[1] += fx->h;
+        /* moved by its velocity (FUN_08b10fa0; no acceleration is given here) */
+        world_pos(fx->x + fx->vel[0] * age, fx->y + fx->vel[2] * age, p);
+        p[1] += fx->h + fx->vel[1] * age;
         float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, 1};
         if (type == 2) { /* the camera's right, up and back */
             memcpy(x, cr, sizeof x);
@@ -1539,13 +1565,17 @@ static void draw_fx3d(void)
                 y[2] = z[0] * x[1] - z[1] * x[0];
             }
         }
-        ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+        float sc = fx->scale > 0.0f ? fx->scale : 1.0f;
+        ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
+                             z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
         gmo_set_motion_time(g, age);
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadMatrix(&m);
         gmo_draw(g);
     }
     sceGuDisable(GU_LIGHTING);
+    if (fogged) /* the billboards (0x31 on) are a separate list: left as they were */
+        sceGuEnable(GU_FOG);
     draw_billboards3d(cr, cu);
     sceGuDepthMask(0);
     /* Back to the frame's state (render.c): blending on, with the alpha function.
@@ -1656,7 +1686,7 @@ static void draw_scene3d(void)
      * on after, FUN_08a9d854, so it stays on for the rest of the 3D scene). */
     const TerrainFog *fog = terrain_fog(g_scene.land);
     if (fog) {
-        sceGuFog(fog->near, fog->far, fog->color);
+        stage_fog(fog);
         sceGuEnable(GU_FOG);
     }
     for (int k = 0; k < 3; k++) /* with the stage's fog (FUN_088c3bb8 turns it on for them) */
@@ -1720,7 +1750,7 @@ void battle_preview_draw(const float eye[3], const float at[3], const float up[3
     sceGuDepthFunc(7);
     const TerrainFog *fog = terrain_fog(g_scene.land);
     if (fog) {
-        sceGuFog(fog->near, fog->far, fog->color);
+        stage_fog(fog);
         sceGuEnable(GU_FOG);
     }
     for (int k = 0; k < 3; k++)
@@ -2842,11 +2872,12 @@ typedef struct HudTexVertex {
     float x, y, z;
 } HudTexVertex;
 
-/* The watched OKE's radar range: CBattleOke +0x9f8c, 500, doubled while an option
- * of type 7 runs (FUN_0883da98). */
+/* The watched OKE's radar range: CBattleOke +0x9f8c, the battle's visibility (500,
+ * down to 50 in a Jamming Fog, FUN_08820a14), doubled while an option of type 7 runs
+ * (FUN_0883da98). */
 static float radar_sensor(const Oke *me)
 {
-    float sensor = 500.0f;
+    float sensor = g_b.visibility > 0.0f ? g_b.visibility : 500.0f; /* a Jamming Fog shrinks it */
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (me->option_id[i] == 7 && me->option_left[i] > 0.0f)
             sensor *= 2.0f;

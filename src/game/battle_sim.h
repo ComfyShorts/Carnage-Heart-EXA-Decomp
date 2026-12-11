@@ -212,6 +212,7 @@ typedef struct Shot {
     /* Distance flown not yet covered by trail effects (bullet +0x1a0): a Sonic
      * Blaster wave or a fresh Flying Decoy leaves effects along its path. */
     float trail;
+    bool fog_open; /* a Jamming Fog that has let its cloud go (+0x190 = 1) */
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -233,13 +234,18 @@ enum {
     SHOT_END_MINE,    /* a mine spent its volleys or went off */
     SHOT_END_WAVE,    /* a Sonic Blaster wave (bullet 0x2c) swept it away */
 };
-#define MAX_FX 64
+#define MAX_FX 128
 typedef struct BattleFx {
     bool live;
     int effect;    /* the game's effect number */
     float x, h, y; /* field point and height */
     float dir[3];  /* field x, height, y; all 0 when it has none */
     float age;
+    /* Play's velocity (effect +0x60, field x, height, y; moved each frame by
+     * FUN_08b10fa0), its life in seconds (Play's first argument, +0x50; 0 here means
+     * until its motion ends) and a size (0 means 1). */
+    float vel[3];
+    float life, scale;
 } BattleFx;
 
 /* A part that broke (FUN_088412b0: its "_b" twin is drawn from then on and three
@@ -268,6 +274,12 @@ typedef struct Battle {
      * off every OKE's heat each frame with its own cooling (FUN_0883ef08 +0xb15c). */
     int radiation;
     float land_top; /* CBattleScene +0xd4b84: the land's highest point (flyers start 10 over it) */
+    /* CBattleScene +0xd4b88, the visibility: 500 at the start (FUN_08868e24), every
+     * OKE's search range each frame (FUN_08820a14 -> +0x9f8c); an open Jamming Fog
+     * takes 10 off it a frame down to 50 (FUN_088614d0), and it comes back by
+     * visibility_rate a second up to 500 (FUN_088689c8). The fog's colour and near
+     * distance follow it (FUN_08864650, battle.c). */
+    float visibility, visibility_rate;
     int tick;
     uint32_t rng;
     uint32_t shot_serial; /* the last Shot.serial handed out */

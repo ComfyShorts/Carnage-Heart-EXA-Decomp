@@ -117,6 +117,12 @@ static uint32_t rnd(Battle *b)
     return b->rng >> 8;
 }
 
+/* 0 .. 1 from rnd */
+static float sim_frand(Battle *b)
+{
+    return (float)(rnd(b) & 0xFFFFFFu) / 16777216.0f;
+}
+
 static float wrap180(float a)
 {
     while (a > 180.0f)
@@ -638,11 +644,12 @@ static bool option_running(const Oke *o, int type);
 static void deflect_shots(Battle *b, int who, float x, float z, float y, float radius, float dt);
 static void add_break(Battle *b, const Oke *o, int bone, float dx, float dh, float dy);
 
-/* CBattleOke +0x9f8c, the search range: 500 (the constructor), doubled each frame
- * for each running Radar (option 7). */
+/* CBattleOke +0x9f8c, the search range: the battle's visibility (500 unless a
+ * Jamming Fog is out, FUN_08820a14), doubled each frame for each running Radar
+ * (option 7). */
 static float search_range(const Oke *o)
 {
-    float r = 500.0f;
+    float r = o->battle && o->battle->visibility > 0.0f ? o->battle->visibility : 500.0f;
     for (int i = 0; i < o->option_slots; i++)
         if (o->option_id[i] == 7 && o->option_left[i] > 0.0f)
             r *= 2.0f;
@@ -684,7 +691,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -1710,7 +1717,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false};
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -4473,6 +4480,57 @@ static void deflect_shots(Battle *b, int who, float x, float z, float y, float r
     }
 }
 
+/* FUN_088125e0 for a Jamming Fog (bullet 0x2d): once it is 2/3 s old it lets its
+ * cloud go, 28 ef_jfg00 puffs (effect 0x2c, camera-facing) at the bullet, each with
+ * a velocity of 80 along the bullet's flight turned about its x axis by -4..4
+ * degrees and about its y axis by -45, -30 .. +45 (four puffs each) plus -4..4,
+ * a life of 1 s (Play's first argument) and the bullet's matrix x 0.25 (a guess
+ * that it is a size: the matrix's diagonal is scaled). From then on every frame
+ * it is out the battle's visibility drops by 10, down to 50 (FUN_088614d0). */
+static void jamming_fog(Battle *b, Shot *s, float dt)
+{
+    if (s->bullet != 0x2d || s->melee || s->mine >= 0 || !s->live)
+        return;
+    if (!s->fog_open && s->age >= 2.0f / 3.0f) {
+        float z[3] = {s->vx, s->vz, s->vy}, l = vlen3(z);
+        if (l < 1e-6f) {
+            z[0] = 0.0f;
+            z[1] = 0.0f;
+            z[2] = 1.0f;
+        } else
+            for (int k = 0; k < 3; k++)
+                z[k] /= l;
+        /* the bullet's axes: x level across the flight, y its up */
+        float x[3] = {z[2], 0.0f, -z[0]}, xl = hypotf(x[0], x[2]);
+        if (xl < 1e-6f) {
+            x[0] = 1.0f;
+            x[2] = 0.0f;
+        } else {
+            x[0] /= xl;
+            x[2] /= xl;
+        }
+        float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+        const float deg = 3.14159265f / 180.0f;
+        float h = s->z - ground_at(b, s->x, s->y);
+        for (int i = 0; i < 28; i++) {
+            float ax = (sim_frand(b) * 8.0f - 4.0f) * deg;
+            float ay = ((float)(i / 4) * 15.0f - 45.0f + sim_frand(b) * 8.0f - 4.0f) * deg;
+            /* (0, 0, 80) turned about y by ay, then about x by ax, in the bullet's axes */
+            float lx = sinf(ay), lz = cosf(ay);
+            float ly = -lz * sinf(ax);
+            lz *= cosf(ax);
+            float v[3];
+            for (int k = 0; k < 3; k++)
+                v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
+            BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f};
+        }
+        s->fog_open = true;
+    }
+    if (s->fog_open)
+        b->visibility = fmaxf(b->visibility - 10.0f * 30.0f * dt, 50.0f);
+}
+
 /* FUN_088125e0 after the move: a Sonic Blaster wave (bullet 0x2c) and a Flying
  * Decoy (bullet 0x30) under 1.8 s old add the distance flown to +0x1a0; while that
  * is over 0, effect 0x30 (wave, every 16) or 0x2b (decoy, every 2.5) plays at the
@@ -4627,6 +4685,7 @@ void battle_sim_step(Battle *b, float dt)
         s->y += s->vy * dt;
         s->z += s->vz * dt;
         shot_trail(b, s, step);
+        jamming_fog(b, s, dt);
         s->age += dt;
         if (s->drag > 0.0f) {
             float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
@@ -4694,6 +4753,8 @@ void battle_sim_step(Battle *b, float dt)
             end_shot(b, s, SHOT_END_FIELD);
         }
     }
+    /* FUN_088689c8 after the bullets: the visibility comes back up to 500. */
+    b->visibility = fminf(b->visibility + b->visibility_rate * dt, 500.0f);
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].hp < 0)
             b->oke[i].hp = 0;
@@ -4797,6 +4858,9 @@ void battle_sim_start(Battle *b, uint32_t seed)
     b->tick = 0;
     b->rng = seed;
     b->result = -1;
+    b->visibility = 500.0f; /* FUN_08868e24 */
+    if (!(b->visibility_rate > 0.0f))
+        b->visibility_rate = 12.0f; /* the table's most common value, when the stage gave none */
     b->leader_down[0] = b->leader_down[1] = -1.0f;
     if (b->condition < 0 || b->condition > 3)
         b->condition = 0;

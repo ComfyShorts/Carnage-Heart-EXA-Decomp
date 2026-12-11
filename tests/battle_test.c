@@ -2547,6 +2547,79 @@ static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo)
  * (no acceleration) 10 away are left alone. */
 static PgChipRange sw_range(void);
 
+/* Jamming Fog (weapon 46, bullet 0x2d): 2/3 s after it leaves the gun it lets 28
+ * ef_jfg00 puffs (effect 0x2c) go, flying out at 80 a second for 1 s; while it is
+ * out the visibility (every OKE's search range) drops 10 a frame to 50; once it is
+ * gone the visibility comes back by the stage's rate up to 500. */
+static int jamming_fog_test(int verbose)
+{
+    static Battle b;
+    g_sw_enemy_body = 25; /* a flyer: the shot climbs instead of meeting the ground first */
+    sw_setup(&b, 0, 1, 46, 10);
+    g_sw_enemy_body = -1;
+    Oke *o = &b.oke[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 1);
+    if (ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0) != 0) {
+        printf("FAIL fog: Select and Fire refused\n");
+        return -1;
+    }
+    int fails = 0, puffs = 0, opened = -1;
+    float low = 500.0f;
+    bool fast = true;
+    bool moved = false;
+    for (int f = 0; f < 300; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS && !moved; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 0x2d) {
+                /* the enemy steps back 250 so the fog opens before it gets there */
+                Oke *e = &b.oke[1];
+                float dx = e->x - o->x, dy = e->y - o->y, l = hypotf(dx, dy);
+                e->x += dx / l * 250.0f;
+                e->y += dy / l * 250.0f;
+                moved = true;
+            }
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 0x2d && b.shots[i].fog_open && opened < 0)
+                opened = f;
+        if (opened == f) {
+            for (int i = 0; i < MAX_FX; i++)
+                if (b.fx[i].live && b.fx[i].effect == 0x2c) {
+                    puffs++;
+                    float v = sqrtf(b.fx[i].vel[0] * b.fx[i].vel[0] + b.fx[i].vel[1] * b.fx[i].vel[1] +
+                                    b.fx[i].vel[2] * b.fx[i].vel[2]);
+                    fast = fast && fabsf(v - 80.0f) < 0.5f && b.fx[i].life == 1.0f;
+                }
+        }
+        low = fminf(low, b.visibility);
+    }
+    if (opened < 0) {
+        printf("FAIL fog: the Jamming Fog never let its cloud go\n");
+        return -1;
+    }
+    if (puffs != 28 || !fast) {
+        printf("FAIL fog: %d puffs (want 28 at 80 a second for 1 s)\n", puffs);
+        fails++;
+    }
+    if (low < 50.0f || low > 51.0f) { /* 50, plus the frame's way back after the bullets */
+        printf("FAIL fog: visibility went down to %.1f (want 50)\n", low);
+        fails++;
+    }
+    bool out = false;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        out = out || (b.shots[i].live && b.shots[i].bullet == 0x2d);
+    for (int f = 0; f < 60 * 30 && !out && b.visibility < 500.0f; f++)
+        battle_sim_step(&b, SW_DT);
+    if (!out && b.visibility != 500.0f) {
+        printf("FAIL fog: visibility back only to %.1f a minute after the fog\n", b.visibility);
+        fails++;
+    }
+    if (verbose && !fails)
+        printf("fog: opened at frame %d, %d puffs, visibility down to %.0f, then back to %.0f%s\n", opened, puffs, low,
+               b.visibility, out ? " (fog still out)" : "");
+    return fails ? -1 : 1;
+}
+
 /* The ground mines (weapons 49-53, dispensers 0-4, FUN_088167a8 +0x18 = 13) thrown
  * at an enemy 20 ahead, a walker (the lesson record's body) and a flyer (body 25):
  * they land; the pop-up (+0x20 = 1) jumps and fires; the roller (0) jumps at the
@@ -3294,6 +3367,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
         else if (!strcmp(argv[i], "--options")) all = 36;
+        else if (!strcmp(argv[i], "--jamming-fog")) all = 37;
         else if (!strcmp(argv[i], "--weapon-list")) all = 32;
         else if (!strcmp(argv[i], "--body") && i + 1 < argc) sweep_body = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--weapon") && i + 1 < argc) sweep_weapon = atoi(argv[++i]);
@@ -3367,6 +3441,7 @@ int main(int argc, char **argv)
                 : all == 34 ? ground_mines_test(verbose)
                 : all == 35 ? missiles_test(verbose)
                 : all == 36 ? options_test(verbose)
+                : all == 37 ? jamming_fog_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

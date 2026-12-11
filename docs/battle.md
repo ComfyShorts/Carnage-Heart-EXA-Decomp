@@ -1075,7 +1075,9 @@ far (the desert: on, 0xFF9A5AB4 pink, 100 to 2500). CBattleScene's set-up
 each frame and the land's draw (`FUN_08927090`) turns GU_FOG on when the stage has
 it; effects that turn fog off put it back on after (`FUN_08a9d854`), so it stays on
 for the rest of the 3D scene. The port turns it on for the distant models, the land,
-the scenery, the OKEs, shots and effects, and off for the sky and the HUD. The sky's fog is
+the scenery, the OKEs, shots and the fire billboards, and off for the sky, the model
+effects (CEffectMgr's set-up `FUN_08b0f91c` sets each effect model's fog property 2 to
+0) and the HUD. The sky's fog is
 off in the game too: its loader `FUN_088a0490` sets the model's property 2 (fog) to 0,
 while the distant models get the stage's fog flag (`FUN_088c3bb8`). A near below 0
 (Frozen Planet, map 03: -1000 to 2500, colour 0xDCDCD2; Wasteland, map 01: -800 to
