@@ -180,6 +180,16 @@ typedef struct Shot {
     /* A ballistic bullet's fall (units/s^2): its +0x30 x the bullet gravity scale,
      * taken off vz each step (FUN_088125e0). 0 for most bullets. */
     float fall;
+    /* The flight the bullet table (0x08c69c74, finished by FUN_08814920) gives it:
+     * speed gained a second along its flight up to max_speed (+0x14, +0x8), the turn
+     * towards its target (+0x20, radians a second) and, for those that turn, the
+     * fuse (+0x1c seconds). `target` is the OKE it was aimed at, -1 none. */
+    float accel, max_speed, turn, fuse;
+    int target;
+    /* A bullet that splits (FUN_08811580, its row of 0x08c69408 names a child):
+     * when, in seconds of age (3.4e38 not by time). */
+    float split_at;
+    uint32_t serial; /* counts up for every new bullet (the renderer's smoke follows it) */
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -214,6 +224,7 @@ typedef struct Battle {
     float bullet_gravity;
     int tick;
     uint32_t rng;
+    uint32_t shot_serial; /* the last Shot.serial handed out */
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */
     PgChipHistory *history[MAX_OKES]; /* optional: chip results per OKE, for tracing */
     /* optional: sound effect `se` (a row of the SE table) at field point x, y */

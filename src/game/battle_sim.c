@@ -673,14 +673,6 @@ static int muzzle_fx(int weapon)
     return n <= 2 ? 0 : n <= 5 ? n : n == 16 || n == 17 ? 2 : n >= 18 ? 6 : 1;
 }
 
-/* FUN_08811580's launch effect for a guided shot: word 0 of its row of 0x08c69408
- * (0x1c each; ef_smk00 for the missile launchers), 0x32 none. */
-static int launch_fx(int bullet)
-{
-    int e = bullet >= 0 && bullet < NO_BULLET ? word_at(0x00465408u + (uint32_t)bullet * 0x1c, 0x32) : 0x32;
-    return e == 0x32 ? -1 : e;
-}
-
 /* FUN_0881062c: a bullet that hits an OKE plays its row of 0x08bca59c's +0x0c
  * (0x28 each), with the bullet's matrix. */
 static int impact_fx(int bullet)
@@ -705,13 +697,6 @@ static int shot_se(int weapon)
     return -1;
 }
 
-/* The launch sound of a guided shot (FUN_08811580): word 0 of the sub-bullet rows
- * at 0x08c6940c (0x1c each), -1 for none. */
-static int launch_se(int bullet)
-{
-    return bullet >= 0 && bullet < NO_BULLET ? word_at(0x0046540Cu + (uint32_t)bullet * 0x1c, -1) : -1;
-}
-
 /* The impact sound (FUN_0881062c, from the shot's hit in FUN_08813fa4): the bullet's
  * row of 0x08bca5a8 (0x28 each), its +8. */
 static int impact_se(int bullet)
@@ -733,24 +718,317 @@ static int ground_se(int bullet)
     return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65B4u + (uint32_t)bullet * 0x28, -1) : -1;
 }
 
-/* A child bullet from x, y at world height z, at tx, ty, tz over the ground there. */
-static void fire_child(Battle *b, int from, float x, float y, float z, float tx, float ty, float tz, int bullet)
+/* ---- the bullet table's flight (0x08c69c74, 0x34 a row; FUN_08814920 finishes it
+ * at start-up, gamedata.c runs that) and the splitting bullets (0x08c69408) ---- */
+#define BULLET_PARAMS 0x00465C74u /* 0x08c69c74 */
+#define BULLET_SPLITS 0x00465408u /* 0x08c69408, 0x1c a row */
+#define NO_FLOAT 3.4e38f
+
+/* Row `bullet`'s float at +4 x `word` (0 cone min, 1 cone max, 2 max speed, 3 speed,
+ * 4 speed jitter, 5 acceleration, 6 drag, 7 fuse, 8 turn rate, 10 ballistic, 11
+ * attack fade, 12 fall). */
+static float bparam(int bullet, int word, float fallback)
 {
     if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return float_at(BULLET_PARAMS + (uint32_t)bullet * 0x34 + (uint32_t)word * 4, fallback);
+}
+
+/* Its split row (0x08c69408): word 0 the split's effect (0x32 none), 1 its sound
+ * (-1 none), 2 the child bullet (77 none), 3 how many, 4 (float) the reach that sets
+ * it off (3.4e38 none), 5 (float) its time, 6 1 = splits where it meets the ground. */
+static int split_word(int bullet, int word, int fallback)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return word_at(BULLET_SPLITS + (uint32_t)bullet * 0x1c + (uint32_t)word * 4, fallback);
+}
+
+static float split_float(int bullet, int word, float fallback)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return float_at(BULLET_SPLITS + (uint32_t)bullet * 0x1c + (uint32_t)word * 4, fallback);
+}
+
+static float rand01(Battle *b)
+{
+    return (float)(rnd(b) & 0xFFFFFF) / 16777216.0f;
+}
+
+static float vlen3(const float v[3])
+{
+    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+/* FUN_08810cd8: the bullet's matrix turned about its flight by a random angle (-pi
+ * to pi), then tilted off it by the row's cone, min + rand x (max - min). `dir`
+ * (field x, height, y) is a unit vector. */
+static void cone_jitter(Battle *b, int bullet, float dir[3])
+{
+    float lo = bparam(bullet, 0, 0.0f), hi = bparam(bullet, 1, 0.0f);
+    if (!(hi > 0.0f && hi < 10.0f))
         return;
-    for (int i = 0; i < MAX_SHOTS; i++)
-        if (!b->shots[i].live) {
-            float d = fmaxf(hypotf(tx - x, ty - y), 1.0f);
-            tz += ground_at(b, tx, ty); /* the target's height over its ground, in the world */
-            float speed = float_at(0x00465C80u + (uint32_t)bullet * 0x34, 100.0f);
-            if (!(speed > 1.0f && speed < 10000.0f))
-                speed = 100.0f;
-            b->shots[i] = (Shot){true, b->oke[from].side, x, y, (tx - x) / d * speed, (ty - y) / d * speed,
-                                 0.0f, 0.0f, 0.0f, float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f),
-                                 bullet_stat(bullet, 0), bullet_stat(bullet, 1), bullet_stat(bullet, 2),
-                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false, z, (tz - z) / (d / speed), 0.0f};
-            return;
+    float roll = ((float)(int32_t)(rnd(b) << 8) / 2147483648.0f) * 3.14159265f;
+    float tilt = lo + rand01(b) * (hi - lo);
+    /* two directions square to the flight */
+    float a[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(dir[1]) > 0.99f) {
+        a[0] = 1.0f;
+        a[1] = 0.0f;
+    }
+    float u[3] = {a[1] * dir[2] - a[2] * dir[1], a[2] * dir[0] - a[0] * dir[2], a[0] * dir[1] - a[1] * dir[0]};
+    float ul = vlen3(u);
+    for (int k = 0; k < 3; k++)
+        u[k] /= ul;
+    float w[3] = {dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]};
+    float c = cosf(tilt), sn = sinf(tilt);
+    for (int k = 0; k < 3; k++)
+        dir[k] = dir[k] * c + (u[k] * cosf(roll) + w[k] * sinf(roll)) * sn;
+}
+
+/* Where a bullet makes for: the target's bone 0, its height in the world
+ * (FUN_0881efcc; the height is the same guess the aim uses). */
+static bool target_point(const Battle *b, int target, float out[3])
+{
+    if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
+        return false;
+    const Oke *e = &b->oke[target];
+    out[0] = e->x;
+    out[1] = root_height(e) + e->motion.h + ground_at(b, e->x, e->y);
+    out[2] = e->y;
+    return true;
+}
+
+/* FUN_08811940's per-bullet setup after the velocity: the flight numbers, the fuse
+ * and the split time. `dir` is the flight (field x, height, y), `pos` the start. A
+ * splitting bullet (its split row's reach finite) splits after its split time
+ * (+0x14), at most the time to its target at its speed (FUN_0881f07c) + 0.1, and
+ * short of the ground along its flight at its top speed (FUN_08860f50: that
+ * distance / top speed - 0.267), never before 1/6 s. A turning bullet past 0x30
+ * starts up to half a second old (its fuse runs out sooner). */
+static void turn_towards_dir(float dir[3], const float to[3], float max);
+
+static void flight_setup(Battle *b, Shot *s, int bullet, int target, const float pos[3], const float dir[3])
+{
+    s->target = target;
+    s->accel = bparam(bullet, 5, 0.0f);
+    s->max_speed = bparam(bullet, 2, NO_FLOAT);
+    s->turn = bparam(bullet, 8, 0.0f);
+    s->fuse = bparam(bullet, 7, 0.0f);
+    if (!(s->accel > 0.0f && s->accel < 10000.0f))
+        s->accel = 0.0f;
+    if (!(s->turn > 0.0f && s->turn < 100.0f))
+        s->turn = 0.0f;
+    s->serial = ++b->shot_serial;
+    s->split_at = NO_FLOAT;
+    if (s->turn > 0.0f && bullet > 0x30)
+        s->age = rand01(b) * 0.5f;
+    float reach = split_float(bullet, 4, NO_FLOAT);
+    if (!(reach < NO_FLOAT))
+        return;
+    float t = split_float(bullet, 5, NO_FLOAT), tp[3];
+    float speed = bparam(bullet, 3, 100.0f);
+    if (target_point(b, target, tp) && speed > 0.0f) {
+        float d[3] = {tp[0] - pos[0], tp[1] - pos[1], tp[2] - pos[2]};
+        t = fminf(t, vlen3(d) / speed + 0.1f); /* FUN_0881f07c: a guess, the straight distance */
+    }
+    float top = s->max_speed;
+    if (top > 0.0f && top < NO_FLOAT && t < 1000.0f) {
+        float len = t * top;
+        for (float r = 1.0f; r <= len; r += 1.0f)
+            if (pos[1] + dir[1] * r < ground_at(b, pos[0] + dir[0] * r, pos[2] + dir[2] * r)) {
+                t = fminf(t, r / top - 0.26666668f);
+                break;
+            }
+    }
+    s->split_at = fmaxf(t, 1.0f / 6.0f);
+}
+
+/* FUN_08811940 for a bullet with no OKE behind it (a split's children, a mine's
+ * volley): from `pos` (field x, world height, y) along `dir`, its speed +0x0c +
+ * rand x +0x10, turned off `dir` by its cone, aimed at OKE `target` (-1 none).
+ * Returns the new shot or NULL when all are in flight. */
+static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float pos[3], const float dir_in[3],
+                          int target)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return NULL;
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        if (b->shots[i].live)
+            continue;
+        float dir[3] = {dir_in[0], dir_in[1], dir_in[2]};
+        float l = vlen3(dir);
+        if (l < 1e-6f) {
+            dir[0] = dir[2] = 0.0f;
+            dir[1] = 1.0f;
+        } else {
+            for (int k = 0; k < 3; k++)
+                dir[k] /= l;
         }
+        float speed = bparam(bullet, 3, 100.0f);
+        if (!(speed >= 0.0f && speed < 10000.0f))
+            speed = 100.0f;
+        float jitter = bparam(bullet, 4, 0.0f);
+        if (jitter != 0.0f && jitter > -1000.0f && jitter < 1000.0f)
+            speed += rand01(b) * jitter;
+        cone_jitter(b, bullet, dir);
+        float gscale = b->bullet_gravity > 0.0f ? b->bullet_gravity : 1.0f;
+        float drag = 0.0f, min_speed = 0.0f, fall = 0.0f;
+        if (bparam(bullet, 10, NO_FLOAT) < NO_FLOAT || gscale > 1.0f) {
+            fall = bparam(bullet, 12, 0.0f) * gscale;
+            if (!(fall > 0.0f && fall < 100000.0f))
+                fall = 0.0f;
+            drag = bparam(bullet, 6, 0.0f);
+            if (!(drag > 0.0f && drag < 1000.0f))
+                drag = 0.0f;
+            min_speed = bparam(bullet, 3, 0.0f) * 0.5f;
+        }
+        Shot *s = &b->shots[i];
+        *s = (Shot){0};
+        s->live = true;
+        s->owner = side;
+        s->x = pos[0];
+        s->y = pos[2];
+        s->z = pos[1];
+        s->vx = dir[0] * speed;
+        s->vz = dir[1] * speed;
+        s->vy = dir[2] * speed;
+        s->drag = drag;
+        s->min_speed = min_speed;
+        s->fall = fall;
+        s->falloff_after = bparam(bullet, 11, NO_FLOAT);
+        s->attack = bullet_stat(bullet, 0);
+        s->heat = bullet_stat(bullet, 1);
+        s->flags = bullet_stat(bullet, 2);
+        s->mine = -1;
+        s->from = from;
+        s->bullet = bullet;
+        flight_setup(b, s, bullet, target, pos, dir);
+        return s;
+    }
+    return NULL;
+}
+
+/* A mine's child bullet from x, y at world height z, at OKE `target` (its bone 0). */
+static void fire_child(Battle *b, int from, float x, float y, float z, int target, int bullet)
+{
+    float pos[3] = {x, z, y}, tp[3];
+    if (!target_point(b, target, tp))
+        return;
+    float dir[3] = {tp[0] - x, tp[1] - z, tp[2] - y};
+    spawn_bullet(b, from, b->oke[from].side, bullet, pos, dir, target);
+}
+
+/* FUN_08811580: a bullet splits. Its children (row word 2, word 3 of them) leave
+ * from its place along its flight `dir`, each through FUN_08811940 (its own speed,
+ * cone and flight), aimed at its target; the split's effect plays with the
+ * bullet's matrix and its sound at its place; the bullet ends. */
+static void split_shot(Battle *b, Shot *s, const float dir[3])
+{
+    Shot p = *s; /* the children may take its slot */
+    s->live = false;
+    int child = split_word(p.bullet, 2, NO_BULLET), n = split_word(p.bullet, 3, 0);
+    float pos[3] = {p.x, p.z, p.y};
+    if (child != NO_BULLET)
+        for (int k = 0; k < n && k < 64; k++)
+            spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target);
+    int fx = split_word(p.bullet, 0, 0x32);
+    if (fx != 0x32)
+        add_fx_dir(b, fx, p.x, p.z - ground_at(b, p.x, p.y), p.y, dir);
+    emit(b, split_word(p.bullet, 1, -1), p.x, p.y);
+}
+
+/* The bullet update's split test (FUN_088125e0) for a bullet whose split row has a
+ * reach, once it is over 1/6 s old: after its split time; or, for most, when an OKE
+ * of its target's team stands within the reach across the ground and within 45
+ * degrees of its heading (FUN_088206b4 -> FUN_0887e86c); bullets 10-12 instead
+ * turn straight at their target when it is within the reach and in front
+ * (FUN_0881efcc, under 90 degrees) and split. `dir` gets the direction to split
+ * along. */
+static bool split_due(Battle *b, const Shot *s, float dir[3])
+{
+    if (s->bullet < 0 || !(s->split_at < NO_FLOAT) || !(split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT) ||
+        s->age <= 1.0f / 6.0f)
+        return false;
+    float reach = split_float(s->bullet, 4, NO_FLOAT);
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
+    if (l < 1e-6f)
+        return s->age > s->split_at;
+    for (int k = 0; k < 3; k++)
+        dir[k] = v[k] / l;
+    if (s->age > s->split_at)
+        return true;
+    if (s->target < 0 || s->target >= b->count)
+        return false;
+    if (s->bullet >= 10 && s->bullet <= 12) {
+        float tp[3];
+        if (!target_point(b, s->target, tp))
+            return false;
+        float d[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y}, dl = vlen3(d);
+        if (dl >= reach || dl < 1e-4f || (d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2]) / dl <= 0.0f)
+            return false;
+        for (int k = 0; k < 3; k++)
+            dir[k] = d[k] / dl;
+        return true;
+    }
+    int team = b->oke[s->target].side;
+    float hl = hypotf(s->vx, s->vy);
+    for (int i = 0; i < b->count; i++) {
+        const Oke *e = &b->oke[i];
+        if (e->side != team || e->hp <= 0)
+            continue;
+        float dx = e->x - s->x, dy = e->y - s->y, d = hypotf(dx, dy);
+        if (d >= reach || hl < 1e-6f)
+            continue;
+        if (d < 1e-4f || (dx * s->vx + dy * s->vy) / (d * hl) > cosf(45.0f * DEG))
+            return true;
+    }
+    return false;
+}
+
+/* The move's own part for a flying bullet (FUN_088125e0): one that turns heads for
+ * its target's point by at most its turn rate (FUN_08b53a10 about the cross of its
+ * flight and the way there), keeping its speed; then it gains its acceleration
+ * along its flight up to its top speed. */
+static void steer_shot(Battle *b, Shot *s, float dt)
+{
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v), tp[3];
+    if (l < 1e-6f)
+        return;
+    float dir[3] = {v[0] / l, v[1] / l, v[2] / l};
+    if (s->turn > 0.0f && target_point(b, s->target, tp)) {
+        float to[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y};
+        turn_towards_dir(dir, to, s->turn * dt);
+    }
+    if (s->accel > 0.0f) {
+        for (int k = 0; k < 3; k++)
+            v[k] = dir[k] * l + dir[k] * s->accel * dt;
+        float nl = vlen3(v);
+        if (s->max_speed < NO_FLOAT && nl > s->max_speed)
+            for (int k = 0; k < 3; k++)
+                v[k] *= s->max_speed / nl;
+    } else {
+        for (int k = 0; k < 3; k++)
+            v[k] = dir[k] * l;
+    }
+    s->vx = v[0];
+    s->vz = v[1];
+    s->vy = v[2];
+}
+
+/* The ground's slope at x, y: its up direction (field x, height, y), as FUN_08860018
+ * reads the map's normal. */
+static void ground_normal(const Battle *b, float x, float y, float n[3])
+{
+    float hx = ground_at(b, x + 1.0f, y) - ground_at(b, x - 1.0f, y);
+    float hy = ground_at(b, x, y + 1.0f) - ground_at(b, x, y - 1.0f);
+    n[0] = -hx * 0.5f;
+    n[1] = 1.0f;
+    n[2] = -hy * 0.5f;
+    float l = vlen3(n);
+    for (int k = 0; k < 3; k++)
+        n[k] /= l;
 }
 
 /* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). It moves by
@@ -786,8 +1064,7 @@ static void mine_tick(Battle *b, Shot *s)
         if (found && s->cool == 0.0f) {
             int n = word_at(row + 0x10, 1);
             for (int k = 0; k < n && k < 8; k++)
-                fire_child(b, s->from, s->x, s->y, s->z, e->x, e->y, root_height(e) + e->motion.h,
-                           word_at(row + 0x0c, NO_BULLET));
+                fire_child(b, s->from, s->x, s->y, s->z, e->index, word_at(row + 0x0c, NO_BULLET));
             s->cool = 0.5f;
             if (--s->rounds == 0)
                 s->live = false;
@@ -901,7 +1178,8 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  (ux * s + uy * c) * speed, drag, min_speed, 0.0f, falloff,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
-                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall};
+                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0};
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -910,6 +1188,20 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             }
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
+            if (!(bullet >= 0x14 && bullet <= 0x16)) {
+                /* FUN_08811940: the bullet's matrix turned off the aim by its row's
+                 * cone (FUN_08810cd8; the shotgun shells 8-10 degrees) */
+                Shot *sh = &b->shots[i];
+                float v[3] = {sh->vx, sh->vz, sh->vy}, l = vlen3(v);
+                if (l > 1e-6f) {
+                    for (int k = 0; k < 3; k++)
+                        v[k] /= l;
+                    cone_jitter(b, bullet, v);
+                    sh->vx = v[0] * l;
+                    sh->vz = v[1] * l;
+                    sh->vy = v[2] * l;
+                }
+            }
             if (bullet >= 0x14 && bullet <= 0x16) {
                 /* The launcher shells' lob (FUN_08811940, bullets 0x14-0x16): the
                  * shell leaves at its base speed (+0xc, no jitter) along the muzzle
@@ -932,6 +1224,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                             lift = 0.5f * g * (dist / v);
                         }
                     }
+                    cone_jitter(b, bullet, dir); /* the shells' 8 degrees (FUN_08810cd8) */
                     sh->vx = dir[0] * v;
                     sh->vz = dir[1] * v + lift;
                     sh->vy = dir[2] * v;
@@ -954,14 +1247,19 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 /* Stand-in: a ground mine drops from the muzzle to the ground. */
                 m->vz = m->hover ? 0.0f : -30.0f;
             }
+            {
+                Shot *sh = &b->shots[i];
+                float pos[3] = {mz[0], mz[1], mz[2]}, dir[3] = {sh->vx, sh->vz, sh->vy};
+                float l = vlen3(dir);
+                for (int k = 0; k < 3 && l > 1e-6f; k++)
+                    dir[k] /= l;
+                flight_setup(b, sh, bullet, o->aim_mode == 2 ? ENEMY(o)->index : -1, pos, dir);
+            }
             if (report) {
+                /* the report and the flash along the muzzle's aim (FUN_0884cc40) */
                 emit(b, shot_se(weapon), o->x, o->y);
-                emit(b, launch_se(bullet), o->x, o->y);
-                /* the flash along the muzzle's aim (FUN_0884cc40), the launch smoke
-                 * (FUN_08811580) */
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
                 add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
-                add_fx_dir(b, launch_fx(bullet), mz[0], fx_h, mz[2], dir);
             }
             o->shots_fired++;
             return;
@@ -1496,7 +1794,7 @@ static void shoot(Oke *o, int slot, int id, int rounds)
     float tx, ty, tz;
     shot_target(o, speed, &tx, &ty, &tz);
     for (int p = 0; p < pellets * rounds; p++)
-        fire_at(o, slot, tx, ty, tz, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
+        fire_at(o, slot, tx, ty, tz, speed, id, 0.0f, p == 0); /* the spread is the bullet's cone */
     /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960); a railgun
      * (type 8) spends 10 energy a shot (FUN_08856410 -> FUN_088414b8). */
     add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
@@ -3421,6 +3719,26 @@ void battle_sim_step(Battle *b, float dt)
                 mine_tick(b, s);
         if (!s->live)
             continue;
+        if (s->mine < 0 && !s->melee && s->bullet >= 0) {
+            /* FUN_088125e0 before the move: the split test (FUN_08811580 ends the
+             * bullet), the fuse of a turning bullet (past 0x30 it bursts with its
+             * hit effect, FUN_0881062c), then the steering and acceleration. */
+            float dir[3];
+            if (split_due(b, s, dir)) {
+                split_shot(b, s, dir);
+                continue;
+            }
+            if (s->turn > 0.0f && s->fuse > 0.0f && s->age > s->fuse) {
+                if (s->bullet > 0x30) {
+                    float d[3] = {s->vx, s->vz, s->vy};
+                    add_fx_dir(b, impact_fx(s->bullet), s->x, s->z - ground_at(b, s->x, s->y), s->y, d);
+                    emit(b, impact_se(s->bullet), s->x, s->y);
+                }
+                s->live = false;
+                continue;
+            }
+            steer_shot(b, s, dt);
+        }
         /* Sweep the step in half-unit samples so fast shots can't skip a box. A
          * bullet (not a mine) that goes below the ground there has hit the ground:
          * the game's collision tests its step against the map's triangles
@@ -3467,6 +3785,18 @@ void battle_sim_step(Battle *b, float dt)
             if (s->from >= 0 && s->from < b->count)
                 b->oke[s->from].hits++;
             s->live = false;
+            /* The next update (state 2, hit kind 1): a bullet with a split reach
+             * over 1/6 s old still lets its children go, from where it hit. */
+            if (s->bullet >= 0 && split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT && s->age > 1.0f / 6.0f &&
+                s->split_at < NO_FLOAT) {
+                float l = vlen3(dir);
+                for (int k = 0; k < 3 && l > 1e-6f; k++)
+                    dir[k] /= l;
+                s->x = hx;
+                s->y = hy;
+                s->z = hz;
+                split_shot(b, s, dir);
+            }
         } else if (ground) {
             /* FUN_0881086c: the ground hit's sound and effect, with the bullet's
              * matrix (its flight along +z); the bullet ends (+0x190 = 2). */
@@ -3474,6 +3804,28 @@ void battle_sim_step(Battle *b, float dt)
             float dir[3] = {s->vx, s->vz, s->vy};
             add_fx_dir(b, ground_fx(s->bullet), hx, 0.0f, hy, dir);
             s->live = false;
+            /* The next update (state 2, hit kind 3): a bullet whose split row says
+             * so (word 6 = 1: the launcher shells, the missiles' bomblets) turns
+             * to the ground's up (FUN_08860018, FUN_08810edc by pi) and splits;
+             * one with a reach (but not 10-12) over 1/6 s old splits along its
+             * flight. */
+            if (s->bullet >= 0) {
+                bool reach = split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT;
+                s->x = hx;
+                s->y = hy;
+                s->z = ground_at(b, hx, hy);
+                if (split_word(s->bullet, 6, 0) == 1) {
+                    float n[3];
+                    ground_normal(b, hx, hy, n);
+                    split_shot(b, s, n);
+                } else if (reach && !(s->bullet >= 10 && s->bullet <= 12) && s->age > 1.0f / 6.0f &&
+                           s->split_at < NO_FLOAT) {
+                    float l = vlen3(dir);
+                    for (int k = 0; k < 3 && l > 1e-6f; k++)
+                        dir[k] /= l;
+                    split_shot(b, s, dir);
+                }
+            }
         } else if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
                    fabsf(s->z) > 500.0f) {
             /* The game frees a bullet once it is 500 units from the centre on any
