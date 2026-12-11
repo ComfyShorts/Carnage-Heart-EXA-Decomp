@@ -1253,7 +1253,14 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 float l = vlen3(dir);
                 for (int k = 0; k < 3 && l > 1e-6f; k++)
                     dir[k] /= l;
-                flight_setup(b, sh, bullet, o->aim_mode == 2 ? ENEMY(o)->index : -1, pos, dir);
+                /* FUN_08851d30 hands FUN_08811940 the OKE's target (FUN_0883d560: the
+                 * fire chip's lock, +0x9f78, else the searched enemy, +0x9f74), whatever
+                 * chip fired; a launcher shot with Firing Direction (sight mode 3) or a
+                 * held sight (+0x18 > 0) gets none. */
+                int tgt = o->target >= 0 && o->target < b->count ? o->target : -1;
+                if (is_launcher(weapon) && (o->aim_mode == 3 || o->sight_hold > 0.0f))
+                    tgt = -1;
+                flight_setup(b, sh, bullet, tgt, pos, dir);
             }
             if (report) {
                 /* the report and the flash along the muzzle's aim (FUN_0884cc40) */
@@ -1346,6 +1353,7 @@ static int t_start_reticle(PgChipTarget *t, int which)
         o->aiming = false;
         o->aim_mode = 0;
         o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
+        o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
         o->mark_bonus = 0.0f;
         oke_motion_clear_weapon(&o->motion); /* FUN_0883b1d0 -> FUN_088434a8 */
         return 0;
@@ -1465,16 +1473,24 @@ static void sight_tick(Oke *o)
         float speed = 0.0f;
         if (o->aiming && o->aim_mode == 1 && o->gun_raise >= 1.0f && o->lead_ok)
             speed = weapon_speed(o->weapon[o->firing >= 0 ? o->firing : o->readied]);
-        float tx, ty;
+        float tx, ty, tp[3];
         aim_point(o, e, speed, &tx, &ty);
-        o->sight_dist = hypotf(tx - o->x, ty - o->y);
+        /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
+         * are taken from the OKE's own point, on the ground under its centre. */
+        float base = ground_at(o->battle, o->x, o->y);
+        float th = target_point(o->battle, e->index, tp) ? tp[1] : base;
+        float hd = hypotf(tx - o->x, ty - o->y);
+        o->sight_dist = hypotf(hd, th - base);
         if (o->sight_hold > 0.0f) {
             o->sight_hold -= 1.0f / 30.0f;
         } else {
             o->sight_goal_prev = o->sight_goal;
             o->sight_goal = wrap180(atan2f(tx - o->x, -(ty - o->y)) / DEG - o->heading);
+            o->pitch_goal_prev = o->pitch_goal;
+            o->pitch_goal = atan2f(th - base, hd) / DEG;
         }
     } else {
+        /* FUN_0883baa4 without a target: 200, the angles' goals left as they are */
         o->sight_hold = 0.0f;
         o->sight_dist = 200.0f;
     }
@@ -1506,12 +1522,36 @@ static void sight_tick(Oke *o)
     }
     o->sight_yaw = wrap180(o->sight_yaw);
 
+    /* FUN_0884a1c8's second half: the pitch eases the same way (the export reads the
+     * yaw's last step for the momentum test, likely a decompiler slip: the pitch's
+     * own +0x6c is used here) and FUN_0883b3e8 keeps it within +-89.5 degrees. */
+    float pgoal = o->pitch_goal;
+    if (tracking && o->sight_hold <= 0.0f)
+        pgoal += o->pitch_goal - o->pitch_goal_prev;
+    float pstep = SDL_clamp((pgoal - o->sight_pitch) * 0.5f, -limit, limit);
+    if (fabsf(pstep) < 0.0017453292f) {
+        o->sight_pitch = pgoal;
+        o->pitch_step = o->pitch_bonus = 0.0f;
+    } else {
+        if (o->pitch_step * pstep > 0.0f) {
+            o->pitch_bonus = o->pitch_bonus + 0.05f > 0.5f ? 0.5f : o->pitch_bonus + 0.05f;
+            pstep += (pgoal - o->sight_pitch) * o->pitch_bonus;
+        } else {
+            o->pitch_bonus = 0.0f;
+        }
+        o->sight_pitch += pstep;
+        o->pitch_step = pstep;
+    }
+    o->sight_pitch = SDL_clamp(o->sight_pitch, -89.5f, 89.5f);
+
     /* FUN_0884a4d8: the HUD mark follows the aim point at (0.5 + momentum) of the
      * way, at most 20 units a frame per axis (body table +0x54). */
-    float h = (o->heading + o->sight_yaw) * DEG;
-    float ax = o->x + sinf(h) * o->sight_dist, ay = o->y - cosf(h) * o->sight_dist;
-    float dx = ax - o->mark_x, dy = ay - o->mark_y, f;
-    if (hypotf(dx, dy) < 1.0f) {
+    float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
+    float hd = cosf(pv) * o->sight_dist;
+    float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
+    float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    float dx = ax - o->mark_x, dy = ay - o->mark_y, dz = az - o->mark_z, f;
+    if (sqrtf(dx * dx + dy * dy + dz * dz) < 1.0f) {
         o->mark_bonus = 0.0f;
         f = 0.5f;
     } else {
@@ -1521,8 +1561,10 @@ static void sight_tick(Oke *o)
     float ml = o->mark_speed > 0.0f ? o->mark_speed : 20.0f;
     dx *= f;
     dy *= f;
+    dz *= f;
     o->mark_x += dx > ml ? ml : dx < -ml ? -ml : dx;
     o->mark_y += dy > ml ? ml : dy < -ml ? -ml : dy;
+    o->mark_z += dz > ml ? ml : dz < -ml ? -ml : dz;
 }
 
 /* The wait between a weapon's shots, FUN_0884299c's +0xa31c (FUN_088426c0) times the
@@ -1608,8 +1650,10 @@ static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
         aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
         *tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
     } else if (o->aim_mode == 1) {
+        /* the mark in 3D, so a target up a hill is shot at upwards */
         *tx = o->mark_x;
         *ty = o->mark_y;
+        *tz = fmaxf(0.0f, o->mark_z - ground_at(o->battle, o->mark_x, o->mark_y));
     } else {
         float h = (o->heading + o->aim_angle) * DEG;
         *tx = o->x + sinf(h) * 100.0f;
@@ -2817,6 +2861,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->aim_speed = as > 0.0f && as < 360.0f ? as : 30.0f;
     o->mark_speed = ms > 0.0f && ms < 1000.0f ? ms : 20.0f;
     o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
+    o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
     o->sight_dist = 200.0f;
     o->readied = -1;
     o->aiming = false;
@@ -2838,6 +2883,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->sight_clock = o->mark_bonus = 0.0f;
     o->mark_x = x + sinf(heading * DEG) * 200.0f;
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
+    o->mark_z = ground_at(b, x, y);
     oke_motion_reset(&o->motion, oke_scripts_get(body));
     if (b->gravity > 0.0f) /* CBattleOke +0xb6b4 from the stage (FUN_0883eef8) */
         o->motion.gravity = b->gravity;

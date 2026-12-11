@@ -3243,11 +3243,11 @@ static void draw_hud(void)
     draw_markers(me);
     draw_lock_on(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
-     * after where the gun aims; the gunsite mark while locked on, else the dot. The
-     * height is a stand-in (the sight's pitch isn't simulated). */
+     * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
+     * while locked on, else the dot. */
     float p[3], sx, sy;
     world_pos(me->mark_x, me->mark_y, p);
-    p[1] += 4.0f;
+    p[1] = me->mark_z;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,

@@ -2,6 +2,16 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Odin splits near its target with any fire chip; shots aim up at higher targets
+
+- **What:** every shot now takes the OKE's target (the searched or locked enemy), not only Select and Fire's, so an Odin fired with Shoot Reticle splits near the enemy instead of flying on until it hits the ground. The gun sight now has a pitch as well as a yaw, and Shoot Reticle's shots fly at the sight's 3D mark, so they rise to an enemy up a slope; the HUD sight is drawn at that height.
+- **Why:** owner's Windows test of PR 102: Odin only split on hitting a hill, and shots at a higher enemy flew level.
+- **Game code:** `FUN_08851d30` passes `FUN_0883d560` (+0x9f78, else +0x9f74) to `FUN_08811940` for every fire mode; `FUN_0883baa4` / `FUN_0884a1c8` / `FUN_0884a4d8` / `FUN_0883b3e8` give the sight its pitch and 3D mark.
+- **Files:** `src/game/battle_sim.c`, `src/game/battle_sim.h`, `src/game/battle.c`, `tests/battle_test.c`, `CMakeLists.txt`, `docs/battle.md`.
+- **Tests:** `battle_split` (now also Odin by Shoot Reticle), new `battle_uphill`; all battle ctests pass in the cloud. Not tested on Windows, not compared with PPSSPP.
+- **Not changed:** Napalm Rain's fire lasts about half a second per bomblet, as its effect data says (not compared with PPSSPP).
+- **Commit:** (pending)
+
 ## 2026-12-11: Odin missiles split, Napalm Rain bursts into burning bomblets
 
 - **Date:** 2026-12-11
