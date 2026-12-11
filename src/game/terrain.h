@@ -18,6 +18,10 @@
 typedef struct Terrain Terrain;
 
 Terrain *terrain_load(int map);
+/* The same with the generator's seed in place of the parameter file's (block 0's
+ * first word), as CPresetStage::CreateLand (FUN_08a35844) sets it per battle; NULL
+ * keeps the file's. */
+Terrain *terrain_load_seeded(int map, const uint32_t *seed);
 /* The land/mapNN folder whose models and floor pictures map `map` uses: maps 12
  * and 13 borrow 02's and 09's, 17 and 23 borrow 16's; the rest use their own. */
 int terrain_files_map(int map);

@@ -864,8 +864,45 @@ four neighbours, the straight ones and the diagonal ones in turn as the hydrauli
 does, is above the threshold, that lower neighbour is raised by (drop - threshold) x
 drop / (2 x the sum of the drops above the threshold) and the cell keeps its height, so
 pits and gullies fill; map 14's lowest point goes from 0 to 35), terracing (`FUN_08921180`) and the stretch copy (`FUN_0891dc64`).
-Nothing is checked against the game's output yet: the next step is comparing a
-height map dumped from a running game or emulator.
+**Checked against the game (2026-12-11):** two PPSSPP save states of Test Program
+battles (Desert and Mass Driver) were unpacked and the game's memory read. With the
+battle's own seed (see "The battle's seed" below) the port's generator ends with
+exactly the game's MT19937 state (index and words), its 20 desert rocks and its Mass
+Driver pieces stand on the same squares, and the rocks' heights agree to 0.001. Tests
+`desert_seed` and `built_seed` pin those two seeds.
+
+### The battle's seed
+
+The seed in the parameter file is not the one battles use. `CPresetStage::CreateLand`
+(`FUN_08a35844`, called by every battle flow: Test Program `FUN_08823774`, the arena,
+the story's missions, Software Setup's test, Matchmaking) copies the map's parameters
+and then, by the stage's row in its table (`0x08c21854`, 0xAF rows of 0x14 bytes: map,
+local type, seed mode, seed, a header word), sets block 0's seed:
+
+- mode 1: a new random seed each battle, from the system's random numbers
+  (`FUN_08a35a08` -> `FUN_08b0474c`, the MT19937 at `0x08ca4f4c`). Stages 0-25 (every
+  selectable map and "Select Randomly") and 75-124 use it: **the real game's rocks
+  and buildings are different in every free battle**, so two PPSSPP battles on the
+  same map don't match each other either.
+- mode 2: the stage's own seed at +0xC (the prologue, lessons and most story
+  battles; many are 0).
+- anything else keeps the file's seed (no row uses it).
+
+The port draws mode 1's seed with `SDL_rand_bits()` when it builds the battle
+(`resolve_stage` in `battle_menu.c`) and keeps it in `BattleSetup` (`land_seed_set`,
+`land_seed`), so a restart and a saved replay build the same land; replays saved
+before this read as the file's seed, the land the port built then. `--map N
+--land-seed HEX` shows a map with a given seed (the debug viewer).
+
+### Ground height
+
+`CLandGridMngr`'s height (`FUN_08926d04`) is the plane of the cell's triangle under the
+point: each cell is split along the diagonal from its (u + 1, v) corner to its
+(u, v + 1) corner, the far triangle when the two offsets across the cell add up to
+its width or more (the same split as the drawn strips). The port blended the four
+corners before 2026-12-11, which put things up to about 0.4 units off; the rocks'
+heights now match the save state's. OKEs, shots hitting the ground and the scenery
+all use it.
 
 ### Ground tiles
 
@@ -984,8 +1021,9 @@ bytes 2 and 3 are how many squares step 1 and step 2 place (Mass Driver 5 and 20
 
 Real: all of the above (export, machine code for the comparators, tables read from
 the EBOOT). Mass Driver: 25 pieces (test `built_pieces`), Waste Disposal 30.
-**Not checked** against the game: where they land, which needs the heights and the
-whole random sequence to match PPSSPP. **Not ported**: the pieces as obstacles,
+**Checked** against the game: with the battle's seed (see "The battle's seed") the
+pieces in a PPSSPP Mass Driver save state stand on the port's squares (test
+`built_seed`). **Not ported**: the pieces as obstacles,
 their `_d.bbx` boxes, the map number aliases of `FUN_08aab1fc` (12 -> 2, 13 -> 9,
 17 and 23 -> 16), and `piece_s/m/l.gmo`, which the generator doesn't place.
 
@@ -1016,10 +1054,9 @@ centre at +0 and size at +0x10) show as their footprint turned with the piece, 0
 pixels wider a side, filled with texel (0, 0) of `bs_radm2` (yellow, 0xE4E179). These
 are the yellow dots on PPSSPP's radar.
 
-Real: all of the above. **Not checked**: that the port's 20 desert pieces land where
-the game's do (it depends on the random sequence matching through the whole
-generator, which no test compares with the game yet; test `desert_scenery` pins the
-count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
+Real: all of the above. **Checked** against a PPSSPP desert save state: with the
+battle's seed all 20 rocks are on the game's cells with the game's heights (test
+`desert_seed`; `desert_scenery` pins the count). **Not ported**: the pieces as obstacles (shots, movement and the Scan for
 Obstacles chip ignore them), the `_d.bbx` boxes, the box int at +0x20. Built maps (byte 0x1F = 1) place their own
 pieces instead (see "Built maps' pieces").
 

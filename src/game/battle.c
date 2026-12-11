@@ -93,6 +93,8 @@ typedef struct SceneryBox {
 
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
+    bool land_seed_set; /* the land's generator seed, as the setup gave it */
+    uint32_t land_seed;
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
@@ -140,11 +142,23 @@ const char *battle_sky_path(int map)
 
 static void scene_load(void)
 {
-    int map = battle_setup()->map;
+    const BattleSetup *set = battle_setup();
+    int map = set->map;
+    /* The land is generated again when the battle's seed changes (CPresetStage gives
+     * most battles a new one), the map's models only when the map does. */
+    if (g_scene.land && g_scene.map == map &&
+        (g_scene.land_seed_set != set->land_seed_set || g_scene.land_seed != set->land_seed)) {
+        terrain_free(g_scene.land);
+        g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
+        g_scene.land_seed_set = set->land_seed_set;
+        g_scene.land_seed = set->land_seed;
+    }
     if (!g_scene.land || g_scene.map != map) {
         terrain_free(g_scene.land);
         gmo_free(g_scene.sky);
-        g_scene.land = terrain_load(map);
+        g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
+        g_scene.land_seed_set = set->land_seed_set;
+        g_scene.land_seed = set->land_seed;
         const char *sky = battle_sky_path(map); /* the game's table: not every map has one */
         g_scene.sky = sky ? gmo_load(sky) : NULL;
         /* FUN_088c37fc loads the map's three distant models from FUN_088c3c68's table

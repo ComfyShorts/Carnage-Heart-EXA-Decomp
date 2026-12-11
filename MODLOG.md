@@ -43,6 +43,54 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** no names or in-game delete for saved emblems; 50 files at most (the
   game's limit).
 
+## 2026-12-11: Battle maps: each battle's own land seed; ground height from the cell's triangle
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-2e409k`, `7209682` (not merged)
+- **What changed:**
+  - Each battle now gets its land generator seed the way the game gives it
+    (`CPresetStage::CreateLand`, `FUN_08a35844`): Test Program, the arena and every
+    selectable map take a **new random seed each battle**, so the rocks, hills and
+    (on built maps) buildings change from one battle to the next, as on PPSSPP. Story
+    battles take their stage's fixed seed from the game's table. Before, the port
+    always used the map file's seed, which no battle in the game uses.
+  - The seed is kept in the battle setup, so Restart and saved replays rebuild the
+    same land. Replays saved before this load with the file's seed (the land they were
+    recorded on).
+  - Ground height is now the plane of the cell's triangle under the point
+    (`FUN_08926d04`), not a blend of the cell's four corners. OKEs, shots hitting the
+    ground and the rocks use it.
+  - Debug viewer: `chexa-pc --map N --land-seed HEX` shows a map with a given seed.
+- **Why:** owner asked to make rock and building placement match PPSSPP.
+- **Real or guess or not tested:**
+  - the seed rule (table `0x08c21854`, modes 1 random / 2 fixed): real (export).
+  - the generator itself: real and **checked against the game's memory**: the owner's
+    PPSSPP save states of a Desert and a Mass Driver Test Program battle were unpacked;
+    with the seed found in them (`0x062AE4DF`, `0x9AF143BD`) the port ends with the
+    game's exact random generator state, all 20 desert rocks and the Mass Driver pieces
+    stand on the game's squares, and the 20 rock heights agree to 0.001 (they were up
+    to about 0.4 off with the old height blend).
+  - the random seed itself: the game draws it from its own system random numbers
+    (`FUN_08b0474c`), the port from `SDL_rand_bits()`; both differ every battle, so a
+    port battle and a PPSSPP battle won't show the same layout (by design of the game).
+  - "Select Randomly"'s map choice is still the port's (from the stages you own); the
+    game picks from its own list (`FUN_08a35a24`). Not changed.
+  - cloud tested: new tests `desert_seed`, `built_seed`; a cloud Test Program battle on
+    Desert logs `land seed 0x1F4F26AD (random)` and builds that land; full ctest only
+    the usual disc-file failures (io_disc, story_steps, music_decode, movie_skip).
+    **Not tested on Windows.**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode
+  > Test Program > Map: Desert > Start Test. Note where the rocks are, End Battle and
+  start again: the rocks should be somewhere else (as on PPSSPP). Restart from the
+  battle menu should keep the same rocks. In the log: `[battle-menu] stage 6: land
+  seed 0x........ (random)`. Cloud: `ctest -R "seed|desert|built"`.
+- **Docs updated:** `docs/battle.md` ("Terrain": checked against the game, new "The
+  battle's seed" and "Ground height", "Built maps' pieces", "Scenery (rocks)"),
+  `README.md`.
+- **Known gaps:** rocks and buildings are still not obstacles; distant mountains
+  height not looked at; the table's last column (a header word, 1 on stages 3 and 17)
+  is not used by the port (what it does is not traced).
+
 ## 2026-12-11: Chip grid: drag the mini-map's view frame, drop a chip onto a RETURN
 
 - **Date:** 2026-12-11

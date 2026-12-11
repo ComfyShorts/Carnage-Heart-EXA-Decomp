@@ -226,6 +226,9 @@ void replay_clear(void)
 /* Replays saved before BattleSetup had the condition and damage switches: their
  * setup ends at kind; the rest reads as 0 (the game's defaults). */
 #define OLD_SETUP_SIZE ((uint32_t)offsetof(BattleSetup, condition))
+/* Replays saved before BattleSetup had the land seed: theirs reads as the map file's
+ * seed, the land the port built then. */
+#define OLD_SETUP_SIZE2 ((uint32_t)offsetof(BattleSetup, land_seed_set))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
 static void put32(uint8_t **p, uint32_t v)
@@ -340,7 +343,7 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     r->build[47] = 0;
     p += 48;
     uint32_t setup_size = get32(&p);
-    if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE)
+    if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE && setup_size != OLD_SETUP_SIZE2)
         return false;
     size_t header = HEADER_BASE + setup_size;
     uint32_t count = get32(&p);
