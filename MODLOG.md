@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Chip grid: drag the mini-map's view frame, drop a chip onto a RETURN
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-114e5g`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-114e5g`, `45dbee1` (not merged)
 - **What changed:**
   - Mini-map drag (port feature): in Software Setup's grid, press the left button inside
     the mini-map's white frame and drag to scroll the grid; a press elsewhere on the
