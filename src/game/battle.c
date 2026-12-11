@@ -354,6 +354,7 @@ static bool start_battle(void)
         return false;
     g_b.time_limit = set->time_limit;
     g_b.map_size = set->map_size;
+    g_b.barricade = set->barricade;
     g_b.condition = set->condition; /* CBattleParam +0 and +0x18 (Test Program) */
     for (int d = 0; d < 4; d++)
         g_b.damage_off[d] = set->damage_off[d];
