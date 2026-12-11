@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Turn the OKE in OKE Configuration with a mouse drag
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-bs4h5q`, (commit id after push) (not merged)
+- **Branch and commit:** `claude/project-thread-bs4h5q`, `90710db` (not merged)
 - **What changed:** port feature (not in the game). In OKE Configuration (top menu,
   Hardware, parts lists, sliders, Privacy Level, OKE Customization) a left-button drag on
   the OKE in the background turns it like the stick / IJKL: drag right / left goes round,
