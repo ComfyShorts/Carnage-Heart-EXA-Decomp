@@ -10,7 +10,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Files:** `src/game/battle_sim.c`, `src/game/battle_sim.h`, `src/game/battle.c`, `tests/battle_test.c`, `CMakeLists.txt`, `docs/battle.md`.
 - **Tests:** `battle_split` (now also Odin by Shoot Reticle), new `battle_uphill`; all battle ctests pass in the cloud. Not tested on Windows, not compared with PPSSPP.
 - **Not changed:** Napalm Rain's fire lasts about half a second per bomblet, as its effect data says (not compared with PPSSPP).
-- **Commit:** (pending)
+- **Commit:** `487022e`
 
 ## 2026-12-11: Odin missiles split, Napalm Rain bursts into burning bomblets
 
