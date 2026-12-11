@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Emblems: the OKE close-up turns only a little and springs back
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-vcg49v`, `074b1fd` (not merged)
 - **What changed:** in the emblem editor (Placement and the other modes that turn the
   view), the stick / IJKL no longer adds up an unlimited turn. As in the game
   (`FUN_088ca56c`), the turn is set each frame from where the stick is: at most about
