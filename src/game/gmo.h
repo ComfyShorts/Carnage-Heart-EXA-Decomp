@@ -63,6 +63,12 @@ int gmo_bone_draws(const Gmo *g, int bone);
  * part, with the current libgum model matrix as the root. */
 void gmo_draw(const Gmo *g);
 
+/* A scenery model as CStageObject draws it in `state` (0 intact, 1 broken): with
+ * more than one part, FUN_08aac624 at load shows part 0 only (bones that draw no
+ * part 0 are hidden; when no bone draws part 0, every bone draws it) and the broken
+ * state makes every bone draw part 1 (FUN_08aac784). One part: the whole model. */
+void gmo_draw_scenery(const Gmo *g, int state);
+
 /* Draws one part with the current model matrix. */
 void gmo_draw_part(const Gmo *g, int part);
 

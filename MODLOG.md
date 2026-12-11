@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: scenery can be shot and broken
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Rocks and buildings now have the game's collision boxes (`_n.bbx` intact, `_d.bbx`
+    broken) and HP (their volume, 50 to 1200).
+  - Bullets stop on them, play their hit effect and sound, and take their attack off
+    the HP (only when the Test Program's Obst. Dam. switch is on).
+  - At 0 HP an object throws rubble and either blows up (area damage to nearby OKEs,
+    40 to 180) or plays the break sound, then shows its broken model or disappears.
+  - Mines that touch a rock blow up.
+  - The rubble is the map's own rock-shard models (`mapNN_piece_s/m/l.gmo`), as in PPSSPP;
+    the first version threw the small generic pieces. Desert rocks have no broken model, so
+    they vanish when broken, which matches the game.
+  - Rocks with a broken model now show only the intact one; before, the port drew both
+    on top of each other.
+- **Why:** owner asked for shootable scenery (part 1 of 2; OKEs bumping into scenery is part 2).
+- **Real or guess or not tested:** real (`FUN_08aab88c`, `FUN_08aab080`, `FUN_08aac39c`,
+  `FUN_08813fa4`, `FUN_0886150c`, `FUN_088f18b4`, `FUN_08aac624`, `FUN_08aac784`).
+  Simplified: bullets test points every half unit along their step (the game tests the
+  segment), the mine is a 1-unit ball. ctest battle_scenery. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle on
+  a map with rocks (the desert) and shoot one: shots stop on it, and enough hits break
+  it into rubble.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
 ## 2026-12-11: Battle: Earthquake and Polar Bear shells split and hunt mines
 
 - **Date:** 2026-12-11

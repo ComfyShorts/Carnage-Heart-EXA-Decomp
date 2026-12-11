@@ -236,6 +236,7 @@ enum {
     SHOT_END_FIELD,   /* 500 units from the centre */
     SHOT_END_MINE,    /* a mine spent its volleys or went off */
     SHOT_END_WAVE,    /* a Sonic Blaster wave (bullet 0x2c) swept it away */
+    SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
 };
 #define MAX_FX 128
 typedef struct BattleFx {
@@ -259,7 +260,36 @@ typedef struct BattleFx {
 typedef struct BattleBreak {
     int oke, bone;
     float dir[3];
+    /* A scenery object that broke (oke -1): its index and the state whose boxes
+     * throw the rubble (FUN_088f0408 -> FUN_088f18b4); -1 for an OKE's break. */
+    int scenery, state;
 } BattleBreak;
+
+/* The stage's scenery as solid, breakable objects (CStageObject, 0x7c bytes, in
+ * CStageObjectMngr at CBattleScene +0x6588: the nature list, then the built map's
+ * pieces). Each state has its own boxes (land/mapNN/..._n.bbx intact, _d.bbx broken:
+ * a centre and a full size in the model's space, turned by `yaw`). */
+#define MAX_SCENERY 256
+#define SCENERY_BOXES 8
+typedef struct SceneryBox {
+    float c[3], size[3]; /* model space: x, up, z */
+    float yaw;
+} SceneryBox;
+
+typedef struct Scenery {
+    float x, y;     /* field point */
+    float ground;   /* the ground's height there (the model's origin) */
+    float turn;     /* radians about the vertical, as sceGumRotateY takes it */
+    int model;      /* the renderer's model slot */
+    int state;      /* +0x64: 0 intact, 1 broken, 2 gone */
+    bool breakable; /* +0x68: the model has a broken part (FUN_08aac600) */
+    /* the box file's first extra word (FUN_08aac27c): set, the object breaks with
+     * sound 0x34; clear, it blows up (FUN_0886150c) */
+    bool quiet[2];
+    int hp, hp_max; /* +0x70 / +0x6c */
+    int n_box[2];
+    SceneryBox box[2][SCENERY_BOXES];
+} Scenery;
 
 typedef struct Battle {
     Oke oke[MAX_OKES];
@@ -329,7 +359,22 @@ typedef struct Battle {
     float leader_down[2];
     BattleBreak breaks[MAX_BREAKS]; /* a ring: entry n % MAX_BREAKS */
     int break_next;                 /* breaks so far */
+    /* The stage's scenery (battle.c fills it after battle_sim_start, by
+     * battle_scenery_add). Bullets and mines meet its boxes, and it breaks. */
+    Scenery scenery[MAX_SCENERY];
+    int n_scenery;
 } Battle;
+
+/* Adds a scenery object at field point x, y (ground height `ground`, turned `turn`
+ * radians), with its intact (state 0) and broken (state 1) boxes and the box files'
+ * first extra words. `breakable`: the model has a broken part. Its HP is the volume
+ * of the intact boxes, 50-1200 (FUN_08aab080). Returns its index or -1. */
+int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
+                       const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
+                       int n_broken, bool quiet_broken);
+/* The scenery object whose current boxes hold field point x, y at height z (absolute),
+ * or -1. Gone objects (state 2) have none. */
+int battle_scenery_at(const Battle *b, float x, float y, float z);
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);

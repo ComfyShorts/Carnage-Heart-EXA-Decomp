@@ -778,6 +778,58 @@ static void draw_bone(const Gmo *g, int bone, int depth)
     sceGumPopMatrix();
 }
 
+static bool bone_draws_part(const Bone *b, int part)
+{
+    for (int i = 0; i < b->n_draw; i++)
+        if (b->part[i] == part)
+            return true;
+    return false;
+}
+
+/* draw_bone for gmo_draw_scenery: `hide` bones draw nothing (their children still
+ * do), `as` >= 0 replaces every part a bone draws. */
+static void draw_bone_as(const Gmo *g, int bone, int depth, int as, bool hide_not0)
+{
+    const Bone *b = &g->bones[bone];
+    sceGumPushMatrix();
+    if (b->has_matrix) {
+        sceGumMultMatrix((const ScePspFMatrix4 *)b->m);
+    } else if (b->has_trs) {
+        ScePspFMatrix4 m;
+        bone_trs_matrix(b, m.m);
+        sceGumMultMatrix(&m);
+    }
+    if (!(hide_not0 && !bone_draws_part(b, 0)))
+        for (int i = 0; i < b->n_draw; i++) {
+            int p = as >= 0 ? as : b->part[i];
+            if (b->part[i] >= 0 && p < g->n_parts)
+                gmo_draw_part(g, p);
+        }
+    for (int i = 0; i < g->n_bones && depth < 32; i++)
+        if (g->bones[i].parent == bone && i != bone)
+            draw_bone_as(g, i, depth + 1, as, hide_not0);
+    sceGumPopMatrix();
+}
+
+void gmo_draw_scenery(const Gmo *g, int state)
+{
+    if (!g)
+        return;
+    if (g->n_parts <= 1 || g->n_bones == 0) {
+        gmo_draw(g);
+        return;
+    }
+    int c[3] = {0, 0, 0};
+    for (int i = 0; i < g->n_bones; i++)
+        for (int k = 0; k < 3; k++)
+            c[k] += bone_draws_part(&g->bones[i], k);
+    bool all_to0 = c[0] < 1 && c[1] > 0, hide_not0 = c[0] >= 1 && c[1] > 0;
+    int as = state >= 1 ? 1 : all_to0 ? 0 : -1;
+    for (int i = 0; i < g->n_bones; i++)
+        if (g->bones[i].parent < 0)
+            draw_bone_as(g, i, 0, as, hide_not0);
+}
+
 int gmo_bone_draws(const Gmo *g, int bone)
 {
     return g && bone >= 0 && bone < g->n_bones ? g->bones[bone].n_draw : 0;

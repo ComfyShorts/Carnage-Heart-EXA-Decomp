@@ -2733,6 +2733,95 @@ static int mine_homing_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* Scenery (CStageObject): a 10 x 20 x 10 box stands half way to the enemy and the
+ * gun fires at it. (a) a hit takes the bullet's attack off its HP (1200: the volume,
+ * cut to 50-1200) and the shot ends on it; (b) at 1 HP, a hit blows it up (effect
+ * 0x2d, a scenery break for the rubble) and it's gone; (c) with a broken model and
+ * the file's quiet word it turns broken, full HP again, with no blow-up; (d) with
+ * Obst. Dam. off it keeps its HP; (e) a mine put into its box blows up. */
+static void sc_end(void *user, const Shot *s, int why)
+{
+    if (why == SHOT_END_SCENERY && s->mine < 0)
+        (*(int *)user)++;
+    if (why == SHOT_END_MINE && s->serial == 70001u)
+        (*(int *)user) += 1000;
+}
+
+static int scenery_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int c = 0; c < 5; c++) {
+        sw_setup(&b, 0, 1, 1, 10);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        SceneryBox box = {{0.0f, 5.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        float mx = (o->x + e->x) * 0.5f, my = (o->y + e->y) * 0.5f;
+        int i = battle_scenery_add(&b, mx, my, 0.0f, 0.3f, 0, c == 2, &box, 1, c == 2, &box, 1, false);
+        Scenery *sc = i >= 0 ? &b.scenery[i] : NULL;
+        if (!sc || sc->hp != 1200) {
+            printf("FAIL scenery: case %c: added %d with HP %d (want 1200)\n", 'a' + c, i, sc ? sc->hp : -1);
+            fails++;
+            continue;
+        }
+        if (c == 1 || c == 2)
+            sc->hp = 1;
+        if (c == 3)
+            b.damage_off[3] = true;
+        int ended = 0, blasts = 0, breaks = b.break_next;
+        b.shot_end = sc_end;
+        b.shot_end_user = &ended;
+        if (c == 4) {
+            Shot *m = &b.shots[MAX_SHOTS - 1];
+            memset(m, 0, sizeof *m);
+            m->live = true;
+            m->owner = 1;
+            m->from = 1;
+            m->bullet = -1;
+            m->mine = 0;
+            m->rounds = 1;
+            m->cool = 100.0f;
+            m->target = -1;
+            m->split_at = m->falloff_after = m->fuse = 3.4e38f;
+            m->serial = 70001u;
+            m->x = mx + 2.0f;
+            m->y = my;
+            m->z = 1.0f;
+            m->mstate = 3; /* landed */
+            for (int f = 0; f < 3 && ended < 1000; f++)
+                battle_sim_step(&b, SW_DT);
+        } else {
+            const PgChipTargetOps *ops = o->base.ops;
+            ops->start_reticle(&o->base, 1);
+            ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+            for (int f = 0; f < 120 && !ended; f++) {
+                battle_sim_step(&b, SW_DT);
+                for (int k = 0; k < MAX_FX; k++)
+                    if (b.fx[k].live && b.fx[k].effect == 0x2d && b.fx[k].h < 0.01f)
+                        blasts++;
+            }
+        }
+        b.shot_end = NULL;
+        b.damage_off[3] = false;
+        bool ok = true;
+        switch (c) {
+        case 0: ok = ended == 1 && sc->state == 0 && sc->hp < 1200 && sc->hp > 0; break;
+        case 1: ok = ended == 1 && sc->state == 2 && blasts > 0 && b.break_next == breaks + 1 &&
+                     b.breaks[breaks % MAX_BREAKS].scenery == i; break;
+        case 2: ok = ended == 1 && sc->state == 1 && sc->hp == 1200 && blasts == 0; break;
+        case 3: ok = ended == 1 && sc->state == 0 && sc->hp == 1200; break;
+        case 4: ok = ended >= 1000 && sc->state == 0; break;
+        }
+        if (!ok) {
+            printf("FAIL scenery: case %c: %d shots ended on it, state %d, HP %d, %d blasts, %d breaks\n", 'a' + c,
+                   ended, sc->state, sc->hp, blasts, b.break_next - breaks);
+            fails++;
+        } else if (verbose)
+            printf("scenery: case %c: state %d, HP %d, %d blast frames, %d breaks\n", 'a' + c, sc->state, sc->hp, blasts,
+                   b.break_next - breaks);
+    }
+    return fails ? -1 : 1;
+}
+
 /* The ground mines (weapons 49-53, dispensers 0-4, FUN_088167a8 +0x18 = 13) thrown
  * at an enemy 20 ahead, a walker (the lesson record's body) and a flyer (body 25):
  * they land; the pop-up (+0x20 = 1) jumps and fires; the roller (0) jumps at the
@@ -3483,6 +3572,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--jamming-fog")) all = 37;
         else if (!strcmp(argv[i], "--walls")) all = 38;
         else if (!strcmp(argv[i], "--mine-homing")) all = 39;
+        else if (!strcmp(argv[i], "--scenery")) all = 40;
         else if (!strcmp(argv[i], "--weapon-list")) all = 32;
         else if (!strcmp(argv[i], "--body") && i + 1 < argc) sweep_body = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--weapon") && i + 1 < argc) sweep_weapon = atoi(argv[++i]);
@@ -3559,6 +3649,7 @@ int main(int argc, char **argv)
                 : all == 37 ? jamming_fog_test(verbose)
                 : all == 38 ? walls_test(verbose)
                 : all == 39 ? mine_homing_test(verbose)
+                : all == 40 ? scenery_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

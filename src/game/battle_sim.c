@@ -1304,6 +1304,7 @@ static void ground_normal(const Battle *b, float x, float y, float n[3])
 }
 
 static void add_fx(Battle *b, int effect, float x, float h, float y);
+static int scenery_near(const Battle *b, float x, float y, float z, float margin);
 
 /* The nearest live enemy of the mine's side across the ground within `reach`
  * whose own point (CBattleOke +0x74: where it stands, its leap included; not its
@@ -1664,6 +1665,14 @@ static void mine_tick(Battle *b, Shot *s)
         ground_mine_tick(b, s, row);
     if (s->live)
         mine_contact(b, s, row);
+    /* Collision (FUN_08865a2c): a mine whose box meets a standing scenery object's
+     * box blows up (+0xb0 = 2, FUN_08816014: its sound and effect); the object takes
+     * nothing. The mine's box is taken as a 1-unit ball (the game: its model's box). */
+    if (s->live && scenery_near(b, s->x, s->y, s->z, 1.0f) >= 0) {
+        emit(b, word_at(row + 8, -1), s->x, s->y);
+        add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        end_shot(b, s, SHOT_END_MINE);
+    }
 }
 
 static void to_field(const Oke *o, const float p[3], float out[3]);
@@ -4371,7 +4380,7 @@ static void contact_frame(Battle *b)
 
 static void add_break(Battle *b, const Oke *o, int bone, float dx, float dh, float dy)
 {
-    b->breaks[b->break_next++ % MAX_BREAKS] = (BattleBreak){o->index, bone, {dx, dh, dy}};
+    b->breaks[b->break_next++ % MAX_BREAKS] = (BattleBreak){o->index, bone, {dx, dh, dy}, -1, -1};
 }
 
 /* FUN_08842fa4: a random part that still has armour breaks off with effect 0x12 and
@@ -4489,6 +4498,157 @@ static void wreck_frame(Battle *b, Oke *o)
         final_blast(b, o);
     else if (rnd(b) % 5 == 0)
         part_burst(b, o);
+}
+
+
+/* ---- the stage's scenery (CStageObject, CStageObjectMngr at CBattleScene +0x6588) ---- */
+
+int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
+                       const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
+                       int n_broken, bool quiet_broken)
+{
+    if (!b || b->n_scenery >= MAX_SCENERY || n_intact < 1)
+        return -1;
+    Scenery *o = &b->scenery[b->n_scenery];
+    memset(o, 0, sizeof *o);
+    o->x = x;
+    o->y = y;
+    o->ground = ground;
+    o->turn = turn;
+    o->model = model;
+    o->breakable = breakable;
+    o->quiet[0] = quiet_intact;
+    o->quiet[1] = quiet_broken;
+    o->n_box[0] = SDL_min(n_intact, SCENERY_BOXES);
+    o->n_box[1] = broken ? SDL_clamp(n_broken, 0, SCENERY_BOXES) : 0;
+    memcpy(o->box[0], intact, (size_t)o->n_box[0] * sizeof *intact);
+    if (o->n_box[1])
+        memcpy(o->box[1], broken, (size_t)o->n_box[1] * sizeof *broken);
+    /* FUN_08aab080: the sum of the intact boxes' volumes (each cut to a whole
+     * number), at least 50 and at most 1200; the broken state starts full again. */
+    int hp = 0;
+    for (int k = 0; k < o->n_box[0]; k++)
+        hp += (int)(o->box[0][k].size[0] * o->box[0][k].size[1] * o->box[0][k].size[2]);
+    o->hp = o->hp_max = SDL_clamp(hp, 50, 1200);
+    return b->n_scenery++;
+}
+
+/* sceGumRotateY's turn by angle a of (x, z): x' = c x + s z, z' = -s x + c z; the
+ * inverse turns by -a. */
+static void turn_y(float a, float x, float z, float *ox, float *oz)
+{
+    float c = cosf(a), sn = sinf(a);
+    *ox = c * x + sn * z;
+    *oz = -sn * x + c * z;
+}
+
+/* Box k of the object's current state holds field point x, y at height z, widened
+ * by `margin`. The box's matrix is its own turn and centre, then the object's
+ * (the stage model's matrix: its place on the ground, turned). */
+static bool scenery_box_holds(const Scenery *o, int k, float x, float y, float z, float margin)
+{
+    const SceneryBox *bx = &o->box[o->state][k];
+    float lx, lz;
+    turn_y(-o->turn, x - o->x, y - o->y, &lx, &lz);
+    float px, pz, py = z - o->ground - bx->c[1];
+    turn_y(-bx->yaw, lx - bx->c[0], lz - bx->c[2], &px, &pz);
+    return fabsf(px) <= bx->size[0] * 0.5f + margin && fabsf(py) <= bx->size[1] * 0.5f + margin &&
+           fabsf(pz) <= bx->size[2] * 0.5f + margin;
+}
+
+/* The standing object (FUN_08aabe78: state 0, or 1 when it has a broken model;
+ * state 1 exists only then) with a box at the point, or -1. */
+static int scenery_near(const Battle *b, float x, float y, float z, float margin)
+{
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        if (o->state >= 2 || hypotf(x - o->x, y - o->y) > 60.0f)
+            continue;
+        for (int k = 0; k < o->n_box[o->state]; k++)
+            if (scenery_box_holds(o, k, x, y, z, margin))
+                return i;
+    }
+    return -1;
+}
+
+int battle_scenery_at(const Battle *b, float x, float y, float z)
+{
+    return b ? scenery_near(b, x, y, z, 0.0f) : -1;
+}
+
+/* Box k's middle in the field (x, height, y). */
+static void scenery_box_middle(const Scenery *o, int state, int k, float out[3])
+{
+    const SceneryBox *bx = &o->box[state][k];
+    float wx, wz;
+    turn_y(o->turn, bx->c[0], bx->c[2], &wx, &wz);
+    out[0] = o->x + wx;
+    out[1] = o->ground + bx->c[1];
+    out[2] = o->y + wz;
+}
+
+/* CStageObject::SetCondition (FUN_08aac0b8) to `n`: 1 makes a breakable object
+ * broken with its HP full again (and its broken part drawn, FUN_08aac784), any
+ * other object gone; 2 makes it gone. */
+static void scenery_set_state(Scenery *o, int n)
+{
+    if (n == 1 && o->breakable) {
+        o->state = 1;
+        o->hp = o->hp_max;
+    } else if (n >= 1) {
+        o->state = 2;
+        o->hp = 0;
+    }
+}
+
+/* CBattleScene::ExplodeStageObject (FUN_0886150c): at the middle of the object's
+ * boxes, put on the ground (FUN_0885ff0c), every OKE within 40 takes a blast of
+ * 40-180 (FUN_0881f11c, nobody spared), effect 0x2d and sound 0x33 play. */
+static void scenery_explode(Battle *b, const Scenery *o)
+{
+    int n = o->n_box[o->state];
+    if (n < 1)
+        return;
+    float c[3] = {0, 0, 0};
+    for (int k = 0; k < n; k++) {
+        float m[3];
+        scenery_box_middle(o, o->state, k, m);
+        for (int a = 0; a < 3; a++)
+            c[a] += m[a] / (float)n;
+    }
+    float g = ground_at(b, c[0], c[2]);
+    area_hit(b, c[0], g, c[2], 40.0f, -1, 40.0f, 180.0f);
+    add_fx(b, 0x2d, c[0], 0.0f, c[2]);
+    emit(b, 0x33, c[0], c[2]);
+}
+
+/* A hit of `damage` on object i (FUN_08aac39c with no condition change: the HP
+ * stops at 0; nothing when the Test Program's Obst. Dam. is off), then, as
+ * FUN_08813fa4 and the Collision's other hits go on: an object at 0 HP that still
+ * stands throws its rubble (FUN_088f0408, the renderer's), blows up when it's intact
+ * and its box file's first extra word is 0 (FUN_08aac27c), otherwise plays sound
+ * 0x34, and takes its next state (FUN_08aac240). */
+static void scenery_hit(Battle *b, int i, int damage, const float dir[3])
+{
+    if (i < 0 || i >= b->n_scenery)
+        return;
+    Scenery *o = &b->scenery[i];
+    if (o->state >= 2)
+        return;
+    if (!b->damage_off[3]) {
+        o->hp -= damage;
+        if (o->hp < 1)
+            o->hp = 0;
+    }
+    if (o->hp >= 1)
+        return;
+    b->breaks[b->break_next++ % MAX_BREAKS] =
+        (BattleBreak){-1, -1, {dir ? dir[0] : 0.0f, dir ? dir[1] : 0.0f, dir ? dir[2] : 0.0f}, i, o->state};
+    if (o->state == 0 && !o->quiet[0])
+        scenery_explode(b, o);
+    else
+        emit(b, 0x34, o->x, o->y);
+    scenery_set_state(o, o->state + 1);
 }
 
 /* Collision (FUN_08865a2c), first, when the map has a barricade: the walls stand
@@ -4779,8 +4939,9 @@ void battle_sim_step(Battle *b, float dt)
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
         float hx = s->x, hy = s->y, hz = s->z;
         bool ground = false;
+        int scen = -1; /* a scenery object's box it meets (the Collision's hit kind 2) */
         Oke *e = NULL; /* the first enemy of the shooter's side it meets */
-        for (int k = 1; k <= n && bone < 0 && !ground && !s->hover; k++) {
+        for (int k = 1; k <= n && bone < 0 && scen < 0 && !ground && !s->hover; k++) {
             hx = s->x + s->vx * dt * k / n;
             hy = s->y + s->vy * dt * k / n;
             hz = s->z + s->vz * dt * k / n;
@@ -4789,7 +4950,9 @@ void battle_sim_step(Battle *b, float dt)
                 if (e->side != s->owner && e->hp > 0)
                     bone = hit_box(e, hx, hy, &cls);
             }
-            if (bone < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
+            if (bone < 0 && s->mine < 0 && !s->melee)
+                scen = scenery_near(b, hx, hy, hz, 0.0f);
+            if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
                 ground = true;
         }
         s->x += s->vx * dt;
@@ -4826,6 +4989,20 @@ void battle_sim_step(Battle *b, float dt)
                 s->z = hz;
                 split_shot(b, s, dir);
             }
+        } else if (scen >= 0) {
+            /* FUN_08813fa4, hit kind 2: the blast of a flag-0x20 bullet, then the
+             * object takes the bullet's attack (the table's, before any fall-off:
+             * FUN_08aac39c) and may break, then FUN_0881074c plays the bullet's hit
+             * effect and sound (the same row as an OKE hit) where it struck. The
+             * bullet ends; a scenery hit never lets children go (FUN_088125e0 skips
+             * hit kind 2). */
+            float dir[3] = {s->vx, s->vz, s->vy};
+            bullet_blast(b, s, hx, hz, hy, false, dir);
+            if (s->bullet >= 0 && s->bullet < NO_BULLET)
+                scenery_hit(b, scen, word_at(0x003C71A4u + (uint32_t)s->bullet * 0x14, 0), dir);
+            emit(b, impact_se(s->bullet), hx, hy);
+            add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
+            end_shot(b, s, SHOT_END_SCENERY);
         } else if (ground) {
             /* FUN_0881086c: the ground hit's sound and effect, with the bullet's
              * matrix (its flight along +z); the bullet ends (+0x190 = 2). */
