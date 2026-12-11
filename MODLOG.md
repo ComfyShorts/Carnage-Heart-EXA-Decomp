@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Odin missiles split, Napalm Rain bursts into burning bomblets
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-nw52az`, commit id added after the commit (not merged)
+- **Branch and commit:** `claude/project-thread-nw52az`, `b069329` (not merged)
 - **What changed:**
   - The bullet table at `0x08c69c74` is now finished the way the game finishes it at
     start-up: a static constructor (`FUN_08814920`) writes each bullet's spread cone,
