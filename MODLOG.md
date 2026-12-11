@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Emblem Library: Delete in the Custom row
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-vcg49v`, `5889d4f` (not merged)
 - **What changed:** in the saved emblems' row (Custom / Import Emblem), L (Q key) or a
   click on "Delete" in the guide line asks "Delete emblem-NNNN.bmp from the Emblem
   Library?" (Yes / No, No first); Yes removes the file (`emblemlib_delete`, plain names
