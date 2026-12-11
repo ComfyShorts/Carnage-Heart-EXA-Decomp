@@ -98,6 +98,24 @@ void oke_view_input(void)
     oke_view_turn(&g_view.turn, lx, ly);
 }
 
+void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch)
+{
+    /* (v * 100 - 0x3200) / 128, C's division (towards zero, as the sra sequence), then
+     * as a double x 0.25 (0x083e31c0 + 0x08804000) / 100 (0x083e31c8 + ..) */
+    int x = (lx * 100 - 0x3200) / 128, y = (ly * 100 - 0x3200) / 128;
+    *yaw = (float)((double)x * 0.25 / 100.0);
+    *pitch = (float)((double)y * 0.25 / 100.0);
+}
+
+void oke_view_emblem_turn(void)
+{
+    if (!g_view.model)
+        return;
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    oke_view_emblem_turn_from(lx, ly, &g_view.turn.yaw, &g_view.turn.pitch); /* +0x18bf8 / +0x18bf4 */
+}
+
 void oke_view_reset_turn(void)
 {
     g_view.turn.pitch = g_view.turn.yaw = 0.0f;

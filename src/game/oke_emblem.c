@@ -1431,7 +1431,7 @@ int emblem_update(float dt)
         if (guide_id() < 0 || g.mode == E_PALETTE)
             oke_view_reset_turn();
         else
-            oke_view_input();
+            oke_view_emblem_turn(); /* FUN_088ca56c: a small turn, set, not added up */
     }
     take_import(); /* the port's Import button: the picker's answer */
     int hit;
