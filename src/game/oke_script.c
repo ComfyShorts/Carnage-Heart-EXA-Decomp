@@ -79,12 +79,13 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
             s->box[s->n_boxes++] = b;
     } else if (section == 1 && !strcmp(key, "WEAPON2")) {
         char *v = strtok(NULL, "\r\n");
-        int bone, bone2;
+        int bone, bone2 = -1;
         float f[6] = {0};
         if (v && *mounts < OKE_MOUNTS && sscanf(v, "%d %d %f %f %f %f %f %f", &bone, &bone2, &f[0], &f[1], &f[2], &f[3],
                                                 &f[4], &f[5]) >= 1) {
             memcpy(s->mount_ofs[*mounts], f, 3 * sizeof(float));
             memcpy(s->mount_spread[*mounts], f + 3, 3 * sizeof(float));
+            s->mount_aim[*mounts] = bone2 >= 0 ? bone2 : bone;
             s->mount_bone[(*mounts)++] = bone;
         }
     } else if (section == 1 && !strcmp(key, "ATTACK")) {
@@ -513,7 +514,7 @@ static const OkeScripts *load(int body)
     s->pose_rot = SDL_calloc(MAX_POSES, sizeof *s->pose_rot);
     s->pose_skip = SDL_calloc(MAX_POSES, sizeof *s->pose_skip);
     for (int i = 0; i < OKE_MOUNTS; i++)
-        s->mount_bone[i] = -1;
+        s->mount_bone[i] = s->mount_aim[i] = -1;
     s->turret = -1;
     int cap = 0, n = 0, script = -1, section = 0, rot = 0, flag = 0, mounts = 0;
     for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {

@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Agrios weapon 2 aims its gun; aerial mines (Avalanche) fly and show their drone
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-5kh7lh` (not merged)
+- **What changed:**
+  - Gun aiming turns each mount's **aim bone**, the second number of its `WEAPON2` line
+    (`+0x9794` in `FUN_088509bc`), not the first. On the Agrios (body 31) weapon 2's mount
+    (bone 16) sits on weapon 1's gun (bone 15); the port turned bone 16, which can't turn, so
+    a readied or firing weapon 2 (for example Particle Explosive) left the gun pointing up
+    the raised arm. Now bone 15 is aimed and the gun points at the target.
+  - Aerial mines (Avalanche, Kraken, Wisp, Forest Fire, Valkyrie) follow the game's aerial
+    branch of `CBattleDispenser::Update` (`FUN_088167a8`): climb to the muzzle + 30-50, bob,
+    take an enemy's height, search by height, fire their volley (Avalanche: 12 shells) with
+    effect 0x20 and end with effect 0x22.
+  - Every mine is drawn as its dispenser model (`ef_wkd00`... the drone, `ef_wjd00`... the
+    land mines) instead of a coloured line; the first 0.15 s trails smoke (effect 0x22).
+- **Why:** owner's report with PC port shots: Particle Explosive lifted the gun into the air;
+  Avalanche only sent out blue lines.
+- **Real or guess or not tested:**
+  - aim bone = WEAPON2's second number: real (`FUN_088509bc` reads `+0x9794`, filled by
+    `FUN_08849608`); checked for every body with a probe: only body 31 slot 2 differs.
+  - that the owner's OKE is an Agrios: guess (it matches the shots and is the only body
+    where this goes wrong).
+  - aerial mine flight, searches, volley and effects: real (read from `FUN_088167a8` and
+    `FUN_08815948`); per-frame units converted to per second.
+  - Avalanche never fires at a walking OKE (it holds 15 over the ground and wants targets
+    within 8 of its height): real as the code reads, **not checked against PPSSPP**.
+  - the drone model's turn (launch direction, upright): guess (the game keeps the muzzle's
+    full turn).
+  - all 33 battle ctests pass in the cloud (new `battle_avalanche`, `battle_gun_aim` extended);
+    cloud screenshots show the drone hovering. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle with an
+  Agrios carrying Particle Explosive in weapon 2: Start Reticle / Shoot 2 keeps the gun level
+  at the target. An OKE with Avalanche: a small rotor drone flies out, climbs and hovers.
+  Linux: `ctest --test-dir build/pc-m32 -R "battle_avalanche|battle_gun_aim" -V`.
+- **Docs updated:** `docs/battle.md` (weapons row: aerial mines; hits row; gun aiming).
+- **Known gaps:** the aerial mines' low-gravity branch and contact test, Kraken's blast on
+  contact, the bullet 0x46 aim clamp; no PPSSPP comparison yet.
+
 ## 2026-12-11: The program's own messages use its new name
 
 - **Date:** 2026-12-11

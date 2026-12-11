@@ -812,6 +812,42 @@ static bool draw_bullet3d(const Shot *s)
     return true;
 }
 
+/* CBattleDispenser's model (its row of 0x08bcb8dc +0 names a bullet model: the
+ * ground mines ef_wjd00-04, the aerial ones ef_wkd00-04; FUN_08815948 gets it
+ * through FUN_0889a1d4 and the update draws it with FUN_08b0c9a8 at the mine's
+ * matrix +0x60). The mine keeps the muzzle's turn from its launch; the port turns
+ * it to the launch direction across the ground, upright (the muzzle's pitch and
+ * roll aren't kept). Drawn as the bullets, lighting off. */
+#define DISPENSER_ROWS 0x003C78DCu /* 0x08bcb8dc, 0x34 each */
+#define DISPENSERS 10
+
+static bool draw_mine3d(const Shot *s)
+{
+    if (s->mine < 0 || s->mine >= DISPENSERS)
+        return false;
+    Gmo *g = bullet_model((int)gamedata_word(DISPENSER_ROWS + (uint32_t)s->mine * 0x34u, BULLET_MODELS));
+    if (!g)
+        return false;
+    float p[3];
+    world_pos(s->x, s->y, p);
+    p[1] = s->z;
+    float z[3] = {s->mine_dir[0], 0.0f, s->mine_dir[2]};
+    float zl = sqrtf(z[0] * z[0] + z[2] * z[2]);
+    if (zl < 1e-4f) {
+        z[0] = 0.0f;
+        z[2] = 1.0f;
+        zl = 1.0f;
+    }
+    z[0] /= zl;
+    z[2] /= zl;
+    float x[3] = {z[2], 0.0f, -z[0]}; /* up x z */
+    ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, 0, 1, 0, 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(&m);
+    gmo_draw(g);
+    return true;
+}
+
 /* CMissileSmokeMgr (0x100 smokes; update FUN_08961e9c / FUN_08961954, draw
  * FUN_08961f18 / FUN_08961ac4). A bullet whose row has a smoke width (+0x1c > 0, the
  * missiles and rockets) starts one at launch (FUN_08811940 -> FUN_08962040): width
@@ -958,6 +994,8 @@ static void draw_shots3d(void)
     for (int i = 0; i < MAX_SHOTS; i++)
         if (g_b.shots[i].live && g_b.shots[i].mine < 0 && !g_b.shots[i].melee)
             draw_bullet3d(&g_b.shots[i]);
+        else if (g_b.shots[i].live && g_b.shots[i].mine >= 0)
+            draw_mine3d(&g_b.shots[i]);
     picture_set_blend(BLEND_ALPHA);
     ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * MAX_SHOTS * 2);
     int n = 0;
@@ -971,6 +1009,9 @@ static void draw_shots3d(void)
                 bullet_model((int)gamedata_word(row + 4, BULLET_MODELS)))
                 continue; /* drawn as its model above */
         }
+        if (s->mine >= 0 && s->mine < DISPENSERS &&
+            bullet_model((int)gamedata_word(DISPENSER_ROWS + (uint32_t)s->mine * 0x34u, BULLET_MODELS)))
+            continue; /* a mine drawn as its model above */
         float a[3], b[3];
         world_pos(s->x, s->y, a);
         /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
