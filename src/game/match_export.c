@@ -225,21 +225,30 @@ static int info_distinct(const uint8_t *info)
     return n;
 }
 
-/* CExportMatchDataInfo::IsValid (FUN_088ed4f0). */
+/* CExportMatchDataInfo::IsValid (FUN_088ed4f0). Logs the check that fails. */
+#define REFUSE(...)                                  \
+    do {                                             \
+        SDL_Log("[match] refused: " __VA_ARGS__);    \
+        return false;                                \
+    } while (0)
 static bool info_valid(const uint8_t *info)
 {
     uint32_t teams = (uint32_t)rd(info + I_TEAMS), okes = (uint32_t)rd(info + I_OKES);
     int style = rd(info + I_STYLE), rated = rd(info + I_RATED);
     if (rd(info + I_MARK) != 0x20 || teams < 2 || teams > 16 || okes == 0 || okes > 32)
-        return false;
-    if ((int)okes != info_distinct(info) || style < 0 || style > 2)
-        return false;
+        REFUSE("%u teams, %u OKE cards (2-16 teams, 1-32 cards)", teams, okes);
+    if ((int)okes != info_distinct(info))
+        REFUSE("%u OKE cards but the teams use %d in-use cards", okes, info_distinct(info));
+    if (style < 0 || style > 2)
+        REFUSE("match style %d", style);
     if ((rated == 1 && id_zero(info + I_ID)) || (rated != 0 && rated != 1))
-        return false;
+        REFUSE("rated flag %d / card id", rated);
     for (uint32_t t = 0; t < teams; t++) {
         const uint8_t *team = info + I_TEAM + TEAM_CARD_SIZE * t;
-        if (!rd(team) || (rated == 1 && id_zero(info + I_IDS + ID_SIZE * t)))
-            return false;
+        if (!rd(team))
+            REFUSE("team %u (\"%.24s\") is unused", t + 1, (const char *)team + 0x250);
+        if (rated == 1 && id_zero(info + I_IDS + ID_SIZE * t))
+            REFUSE("team %u has no id", t + 1);
         int members = 0, weight = 0;
         for (int m = 0; m < TEAM_MEMBERS; m++) {
             int k = member(team, m);
@@ -248,11 +257,13 @@ static bool info_valid(const uint8_t *info)
             const OkeDataBase *oke = (const OkeDataBase *)(info + I_OKE + (uint32_t)k * sizeof(OkeDataBase));
             members++;
             if (!rd(oke->header))
-                return false;
+                REFUSE("team %u (\"%.24s\") member %d is on an empty OKE card", t + 1,
+                       (const char *)team + 0x250, m + 1);
             weight += oke_weight(oke);
         }
         if (members < 1 || weight < 1 || weight > 3)
-            return false;
+            REFUSE("team %u (\"%.24s\"): %d members, OKE weight %d (needs 1-3)", t + 1,
+                   (const char *)team + 0x250, members, weight);
     }
     return true;
 }
@@ -296,8 +307,12 @@ bool match_export_header_ok(const uint8_t *file, size_t size, int *teams, int *o
 /* CExportMatchData::IsValid (FUN_088edc68): the header, and a plain file's info. */
 static bool file_valid(const uint8_t *file, size_t size)
 {
-    if (size != MATCH_FILE_SIZE || !match_export_header_ok(file, size, NULL, NULL))
+    if (size != MATCH_FILE_SIZE || !match_export_header_ok(file, size, NULL, NULL)) {
+        SDL_Log("[match] refused: header (%u bytes; %d teams, %d OKE cards, style %d)", (unsigned)size,
+                size >= H_SIZE ? rd(file + H_TEAMS) : -1, size >= H_SIZE ? rd(file + H_OKES) : -1,
+                size >= H_SIZE ? rd(file + H_STYLE) : -1);
         return false;
+    }
     return rd(file + H_TYPE) == 1 || info_valid(file + H_SIZE);
 }
 
