@@ -574,8 +574,9 @@ static int ground_shots_test(int verbose)
             for (int k = 0; k < MAX_SHOTS; k++) {
                 const Shot *s = &b.shots[k], *l = &last[k];
                 if (s->live && l->live && s->mine < 0 && !s->melee && s->age > l->age) {
-                    float want = l->z + l->vz * DT, ground = hills(NULL, s->x, s->y);
-                    bool ok = fabsf(s->z - want) < 1e-3f;
+                    /* a ballistic bullet's vz takes its fall first (FUN_088125e0) */
+                    float want = l->z + s->vz * DT, ground = hills(NULL, s->x, s->y);
+                    bool ok = fabsf(s->z - want) < 1e-3f && fabsf(s->vz - (l->vz - s->fall * DT)) < 1e-3f;
                     straight += ok;
                     bent += !ok;
                     if (s->z < ground - 1e-3f) {
@@ -1666,6 +1667,79 @@ static int launcher_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* --shell-gravity: a launcher shell (Napalm Rain, bullet 0x14) lobs onto its target
+ * (FUN_08811940: base speed along the aim plus 0.5 x +0x30 x the flight time up) and
+ * falls by +0x30 a second (FUN_088125e0). On a stage of gravity kind 2 the bullet
+ * gravity scale (15) makes it fall 15 times faster, but the lob isn't scaled. */
+static int shell_flight(Battle *b, float scale, float *peak_rise, float *miss, int *bad_steps, float *fall)
+{
+    fire_setup(b, 21, 4);
+    b->bullet_gravity = scale;
+    Oke *o = &b->oke[0];
+    const Oke *e = &b->oke[1];
+    o->firing = 0;
+    o->burst_left = 4;
+    o->armed = false;
+    o->aiming = true;
+    o->aim_mode = 2;
+    oke_motion_start_weapon(&o->motion, 0x2a);
+    int k = -1;
+    float z0 = 0.0f, top = -1e9f;
+    Shot last = {0};
+    *bad_steps = 0;
+    *miss = 1e9f;
+    *fall = 0.0f;
+    for (int f = 0; f < 60 * 12; f++) {
+        battle_sim_step(b, DT);
+        if (k < 0) {
+            for (int i = 0; i < MAX_SHOTS; i++)
+                if (b->shots[i].live && b->shots[i].owner == 0 && b->shots[i].bullet == 0x14) {
+                    k = i;
+                    z0 = b->shots[i].z;
+                    *fall = b->shots[i].fall;
+                    break;
+                }
+            if (k >= 0)
+                last = b->shots[k];
+            continue;
+        }
+        const Shot *s = &b->shots[k];
+        if (!s->live) {
+            /* where it ended: the last place seen, against the target's centre */
+            *miss = hypotf(last.x - e->x, last.y - e->y);
+            break;
+        }
+        if (fabsf(s->vz - (last.vz - s->fall * DT)) > 1e-3f)
+            (*bad_steps)++;
+        top = fmaxf(top, s->z);
+        last = *s;
+    }
+    *peak_rise = top - z0;
+    return k;
+}
+
+static int shell_gravity_test(int verbose)
+{
+    static Battle b;
+    int bad = 0, bad_steps;
+    float rise, miss, fall;
+    int k = shell_flight(&b, 1.0f, &rise, &miss, &bad_steps, &fall);
+    float dist = hypotf(b.oke[1].x - b.oke[0].x, b.oke[1].y - b.oke[0].y);
+    bool ok = k >= 0 && fall > 48.0f && fall < 50.0f && bad_steps == 0 && rise > 2.0f && miss < 12.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain shell, scale 1: fall %.1f/s^2, rises %.1f, ends %.1f from the target %.0f away, "
+               "%d bad steps\n",
+               ok ? "  " : "FAIL", fall, rise, miss, dist, bad_steps);
+    k = shell_flight(&b, 15.0f, &rise, &miss, &bad_steps, &fall);
+    ok = k >= 0 && fall > 700.0f && fall < 770.0f && bad_steps == 0 && miss > 12.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain shell, scale 15: fall %.1f/s^2, rises %.1f, ends %.1f from the target, %d bad steps\n",
+               ok ? "  " : "FAIL", fall, rise, miss, bad_steps);
+    return bad ? -1 : 1;
+}
+
 /* ---- Energy (--energy) ----
  * CBattleOke +8: spent every 30 Hz frame by the scripts playing (0x08bd1870), by each
  * push / turn command and by running options (FUN_088414b8); given back by Regeneration
@@ -2056,6 +2130,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--aim")) all = 24;
         else if (!strcmp(argv[i], "--walk-fire")) all = 25;
         else if (!strcmp(argv[i], "--gun-aim")) all = 26;
+        else if (!strcmp(argv[i], "--shell-gravity")) all = 27;
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -2116,6 +2191,7 @@ int main(int argc, char **argv)
                 : all == 24 ? aim_test(verbose)
                 : all == 25 ? walk_fire_test(verbose)
                 : all == 26 ? gun_aim_test(verbose)
+                : all == 27 ? shell_gravity_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

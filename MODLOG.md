@@ -2,6 +2,49 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Launcher shells and grenades fall under gravity
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-lkaodg`, `cc2e338` (not merged)
+- **What changed:**
+  - Ballistic bullets now fall: each step their vertical speed loses the bullet row's
+    `+0x30` x the stage's bullet gravity scale (`Shot.fall`, `battle_sim_step`).
+  - Launcher shells (Napalm Rain, Cluster Hammer, Lightning Stunner) lob: they leave at
+    the bullet's base speed, turned up to 30 degrees towards the target, with an
+    upward kick that brings them down on the target (`fire_at`). Without a target
+    (Shoot Reticle or Firing Direction) they get a fixed kick of half their speed.
+  - Mjolnir's bullet (speed 0, fall 196) now drops from the muzzle instead of flying
+    at the port's 100 fallback speed.
+  - On stages of gravity kind 2 (gravity 294) the bullet gravity scale is 15, as the
+    game sets it (`Battle.bullet_gravity`, `terrain_gravity_kind`).
+- **Why:** the shells flew in a straight line; the game arcs them (owner's gap list).
+- **Real or guess or not tested:**
+  - fall per step and the order (velocity first, then move): real (FUN_088125e0).
+  - lob formula (30 degree turn, speed `+0xc`, lift 0.5 x `+0x30` x distance / speed,
+    lift = speed / 2 with no target): real (FUN_08811940, FUN_08810edc, double
+    0x08bcb7f0 = 0.5 read from the EBOOT).
+  - scale 15 on gravity kind 2: real by the code (FUN_0885f580, FUN_0885fcd4,
+    FUN_08ab14cc), but it looks odd (shells barely travel there), so **not sure**
+    until someone sees a launcher on such a stage in PPSSPP.
+  - "has a target" = the port's Select and Fire aim: **guess** (the game asks
+    FUN_0883d560 for the target and drops it in reticle modes; mapped, not traced).
+  - muzzle direction before the 30 degree turn: stand-in (level towards the aim
+    point; the port has no muzzle matrix).
+  - Mjolnir drop: real by the table, **not tested** in a battle.
+  - ctest `battle_shell_gravity` passes (shell rises 23, lands 3 units from a target
+    240 away; scale 15 lands short); all 30 battle ctests pass in the cloud.
+  - **Not tested** on Windows, **not compared** with PPSSPP, not looked at on screen.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with an OKE carrying Napalm Rain (or Cluster Hammer / Lightning
+  Stunner) and a program that uses Select and Fire on the enemy. The shells should arc
+  up and come down on the enemy instead of flying in a straight line. With Shoot
+  Reticle they arc to a fixed distance (about 250 units on normal gravity).
+- **Docs updated:** `docs/battle.md` (new "Bullet gravity and the launcher lob" row,
+  launcher and hits rows), `docs/coverage.md`, `README.md`.
+- **Known gaps:** hits on OKEs are still found with a vertical column, so a lobbed
+  shell can hit an enemy it flies over; the game's target point is a body part
+  (FUN_0881efcc), the port uses bone 0's height; no PPSSPP comparison yet.
+
 ## 2026-12-11: Turn the OKE in OKE Configuration with a mouse drag
 
 - **Date:** 2026-12-11

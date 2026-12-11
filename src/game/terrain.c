@@ -1781,20 +1781,26 @@ Terrain *terrain_load_seeded(int map, const uint32_t *seed)
 #define STAGE_SETUP 0x00435138u /* 0x08c39138 */
 #define GRAVITIES 0x004352C8u   /* 0x08c392c8 */
 
-float terrain_gravity(int map, float fallback)
+int terrain_gravity_kind(int map)
 {
     char path[64];
     SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
     uint8_t p[0x140]; /* read as terrain_load does (a short read isn't allowed) */
     if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
         memcmp(p, "CHLG", 4))
-        return fallback;
+        return -1;
     int32_t row;
     memcpy(&row, p + 8, 4);
     if (row < 0 || row > 0xFF)
-        return fallback;
+        return -1;
     int kind = (int)gamedata_word(STAGE_SETUP + 16u * (uint32_t)row, 0xFFFFFFFFu);
-    if (kind < 0 || kind > 2)
+    return kind >= 0 && kind <= 2 ? kind : -1;
+}
+
+float terrain_gravity(int map, float fallback)
+{
+    int kind = terrain_gravity_kind(map);
+    if (kind < 0)
         return fallback;
     uint32_t w = gamedata_word(GRAVITIES + 4u * (uint32_t)kind, 0);
     float g;
