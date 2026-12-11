@@ -1075,9 +1075,20 @@ drew both parts at once before. A bullet that meets a box (the Collision's hit k
 off the HP when Obst. Dam. is on (`FUN_08aac39c`), plays its hit effect and sound (`FUN_0881074c`) and never
 splits; at 0 HP the object throws rubble (`FUN_088f18b4`: one stage fragment per 3.5 x 4 x 3.5 cell of its boxes, drawn as the map's own `piece_s` / `_m` / `_l` model, `FUN_088f0b00` / CFragmentMgr `FUN_088f0f3c`; they smoke and throw two small pieces where they land), blows up (`FUN_0886150c`: area blast r 40, 40-180,
 effect 0x2d, sound 0x33) or plays sound 0x34, and turns broken (HP full again) or goes. A mine that touches a box
-blows up. Test `battle_scenery`. **Not ported yet**: OKEs walking into the boxes (they still pass through),
-melee and wreck fragments hitting them, the Scan for Obstacles chip, the `piece_*` boxes. Not tested on Windows or
-against PPSSPP.
+blows up. Test `battle_scenery`.
+
+OKEs are blocked by the boxes (2026-12-11, `scenery_contact_frame`, the Collision `FUN_08865a2c`): when any hit
+box of a body overlaps a standing object's box (`FUN_08b0bec4`), the body gets a push of 500 away from the box's
+middle in the ground plane (`FUN_0883f688` with 0, `FUN_0883f660`) and the outward normal of the box's side face
+nearest the body (`FUN_08b0b57c`, the +x / -x / +z / -z table at `0x08c46850`) added to its contact normal
+(`FUN_0883f788`), which stops its walk into the box, the same way two bodies push apart. Bodies with bone physics
+(`FUN_0883f7b0` = 2) take another path (`FUN_08a386bc` / `FUN_08a38a04`) that the port doesn't have. An armed
+attack segment that meets a box (`FUN_08b0afa0`, `scenery_melee_frame`) takes the body's attack for the segment
+(`FUN_0883f1ec`) off its HP, from any OKE (no team check); at 0 HP it breaks as from a bullet (rubble, blast or
+sound 0x34 at the segment), otherwise sound 0x56 plays. No hit effect plays. Test `battle_scenery_block`.
+**Not ported yet**: wreck fragments hitting the boxes (`FUN_088ef620` / `FUN_088ef7c0`, effect 7; the port's
+fragments are only drawn), the Scan for Obstacles chip, the `piece_*` boxes. Not tested on Windows or against
+PPSSPP.
 
 ### Fog
 
@@ -1160,8 +1171,8 @@ screen. See "Music" in `docs/screens.md`.
 ## Missing
 
 - **The battle field**: scenery for the other painter's maps (`build*`, `piece_*`; the
-  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), OKEs blocked by
-  the scenery's `.bbx` boxes (bullets and mines meet them since 2026-12-11), the map size's field and barricades, the other maps'
+  desert-type maps' `nature*` pieces are drawn, see "Scenery (rocks)"), wreck fragments
+  hitting the scenery's `.bbx` boxes (bullets, mines, bodies and melee meet them since 2026-12-11), the map size's field and barricades, the other maps'
   tiles, and where the game puts the distant models (the desert's PPSSPP shots show
   its mountains much taller and nearer than the port's, which stand at the field's
   centre unscaled: **not read yet**).

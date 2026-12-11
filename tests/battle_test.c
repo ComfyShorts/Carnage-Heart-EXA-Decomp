@@ -2822,6 +2822,67 @@ static int scenery_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* Solid scenery: the lesson's Agrios (manual) with the drone sent far away and a
+ * 10 x 20 x 10 box `ahead` in front. (a) walking at it (up, 3 s) the body is pushed
+ * back and stops at the box: it never gets to the box's middle, and it ends up
+ * further back than it gets with no box; (b) circle with the box 8 ahead swings and
+ * the segment takes the body's attack off the box's HP, with sound 0x56 for each
+ * hit that doesn't break it. */
+static int scenery_block_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int c = 0; c < 3; c++) {
+        float ahead = c == 2 ? 8.0f : 25.0f;
+        if (!lesson_battle(&b, 300.0f))
+            return -1;
+        Oke *a = &b.oke[0];
+        float h = a->heading * 3.14159265f / 180.0f, fx = sinf(h), fy = -cosf(h);
+        float x0 = a->x, y0 = a->y;
+        SceneryBox box = {{0.0f, 10.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        int i = -1;
+        if (c != 1)
+            i = battle_scenery_add(&b, a->x + fx * ahead, a->y + fy * ahead, 0.0f,
+                                   0.0f, 0, false, &box, 1, false, &box, 1, false);
+        memset(g_se, 0, sizeof g_se);
+        b.sound = count_sound;
+        if (c < 2) {
+            float most = 0.0f;
+            b.pad_buttons = 0x10; /* up */
+            for (float t = 0; t < 3.0f; t += DT) {
+                battle_sim_step(&b, DT);
+                float f = (a->x - x0) * fx + (a->y - y0) * fy;
+                most = fmaxf(most, f);
+            }
+            b.pad_buttons = 0;
+            static float free_run;
+            if (c == 1) {
+                bool ok = free_run < most - 5.0f && free_run < ahead;
+                if (verbose || !ok)
+                    printf("%s scenery block: box %.0f ahead stops the walk at %.1f; with no box it gets to %.1f\n",
+                           ok ? "  " : "FAIL", ahead, free_run, most);
+                fails += !ok;
+            } else
+                free_run = most;
+            continue;
+        }
+        int hp0 = b.scenery[i].hp;
+        b.pad_buttons = 0x2000; /* circle */
+        for (float t = 0; t < 3.0f; t += DT) {
+            if (t > 0.1f)
+                b.pad_buttons = 0;
+            battle_sim_step(&b, DT);
+        }
+        const Scenery *sc = &b.scenery[i];
+        bool ok = (sc->hp < hp0 || sc->state > 0) && (g_se[0x56] > 0 || sc->state > 0);
+        if (verbose || !ok)
+            printf("%s scenery melee: box 8 ahead, HP %d -> %d, state %d, %d hit sounds\n", ok ? "  " : "FAIL", hp0, sc->hp,
+                   sc->state, g_se[0x56]);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
 /* The ground mines (weapons 49-53, dispensers 0-4, FUN_088167a8 +0x18 = 13) thrown
  * at an enemy 20 ahead, a walker (the lesson record's body) and a flyer (body 25):
  * they land; the pop-up (+0x20 = 1) jumps and fires; the roller (0) jumps at the
@@ -3573,6 +3634,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--walls")) all = 38;
         else if (!strcmp(argv[i], "--mine-homing")) all = 39;
         else if (!strcmp(argv[i], "--scenery")) all = 40;
+        else if (!strcmp(argv[i], "--scenery-block")) all = 41;
         else if (!strcmp(argv[i], "--weapon-list")) all = 32;
         else if (!strcmp(argv[i], "--body") && i + 1 < argc) sweep_body = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--weapon") && i + 1 < argc) sweep_weapon = atoi(argv[++i]);
@@ -3650,6 +3712,7 @@ int main(int argc, char **argv)
                 : all == 38 ? walls_test(verbose)
                 : all == 39 ? mine_homing_test(verbose)
                 : all == 40 ? scenery_test(verbose)
+                : all == 41 ? scenery_block_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

@@ -2,6 +2,25 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: Battle: OKEs bump into scenery, melee breaks it
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - OKEs can no longer walk through rocks and buildings: a body touching a scenery box
+    is pushed back out and its walk into the box stops, the same way two OKEs push apart.
+  - Melee swings damage scenery: each frame an armed attack segment overlaps a box, the
+    object loses the body's attack for that segment. It breaks at 0 HP like a shot one,
+    otherwise sound 0x56 plays. Any OKE's swing counts (no team check, as in the game).
+- **Why:** owner asked for solid, breakable scenery (part 2 of 2).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0883f688`, `FUN_08b0b57c`,
+  `FUN_0883f788`, `FUN_0883f1ec`, `FUN_08aac39c`). Not ported: the bone-physics body path
+  (`FUN_0883f7b0` = 2) and wreck fragments hitting scenery. ctest battle_scenery_block.
+  Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a desert
+  battle, walk the OKE into a rock (it stops), then melee it until it breaks.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
 ## 2026-12-11: Battle: scenery can be shot and broken
 
 - **Date:** 2026-12-11

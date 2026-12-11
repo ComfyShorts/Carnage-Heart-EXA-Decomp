@@ -345,6 +345,8 @@ add_test(NAME battle_walls COMMAND chexa-battle-test --walls -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_mine_homing COMMAND chexa-battle-test --mine-homing -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME battle_scenery_block COMMAND chexa-battle-test --scenery-block -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_scenery COMMAND chexa-battle-test --scenery -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME oke_parts COMMAND chexa-oke-parts-test

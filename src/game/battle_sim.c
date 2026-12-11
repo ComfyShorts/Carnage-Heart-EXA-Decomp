@@ -4627,28 +4627,30 @@ static void scenery_explode(Battle *b, const Scenery *o)
  * FUN_08813fa4 and the Collision's other hits go on: an object at 0 HP that still
  * stands throws its rubble (FUN_088f0408, the renderer's), blows up when it's intact
  * and its box file's first extra word is 0 (FUN_08aac27c), otherwise plays sound
- * 0x34, and takes its next state (FUN_08aac240). */
-static void scenery_hit(Battle *b, int i, int damage, const float dir[3])
+ * 0x34 (at `at`, or the object when NULL), and takes its next state (FUN_08aac240).
+ * True when it broke. */
+static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const float at[3])
 {
     if (i < 0 || i >= b->n_scenery)
-        return;
+        return false;
     Scenery *o = &b->scenery[i];
     if (o->state >= 2)
-        return;
+        return false;
     if (!b->damage_off[3]) {
         o->hp -= damage;
         if (o->hp < 1)
             o->hp = 0;
     }
     if (o->hp >= 1)
-        return;
+        return false;
     b->breaks[b->break_next++ % MAX_BREAKS] =
         (BattleBreak){-1, -1, {dir ? dir[0] : 0.0f, dir ? dir[1] : 0.0f, dir ? dir[2] : 0.0f}, i, o->state};
     if (o->state == 0 && !o->quiet[0])
         scenery_explode(b, o);
     else
-        emit(b, 0x34, o->x, o->y);
+        emit(b, 0x34, at ? at[0] : o->x, at ? at[2] : o->y);
     scenery_set_state(o, o->state + 1);
+    return true;
 }
 
 /* Collision (FUN_08865a2c), first, when the map has a barricade: the walls stand
@@ -4694,13 +4696,130 @@ static void wall_frame(Battle *b)
     }
 }
 
+/* Box k of object o's current state as a box in OKE e's field frame (x, height over
+ * the ground under e, y): its matrix is its turn and centre, then the object's
+ * (FUN_08aac00c's box, FUN_08b53338/FUN_08b532a8, times the model matrix). */
+static void scenery_obb(const Battle *b, const Scenery *o, int k, const Oke *e, OkeObb *out)
+{
+    const SceneryBox *bx = &o->box[o->state][k];
+    float m[3], a = o->turn + bx->yaw, c = cosf(a), sn = sinf(a);
+    scenery_box_middle(o, o->state, k, m);
+    out->c[0] = m[0];
+    out->c[1] = m[1] - ground_at(b, e->x, e->y);
+    out->c[2] = m[2];
+    const float ax[3][3] = {{c, 0.0f, -sn}, {0.0f, 1.0f, 0.0f}, {sn, 0.0f, c}};
+    memcpy(out->ax, ax, sizeof ax);
+    for (int r = 0; r < 3; r++)
+        out->h[r] = bx->size[r] * 0.5f;
+}
+
+/* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
+ * near it, for a body without bone physics (FUN_0883f7b0 != 2; the port has none):
+ * for each box of the object, when any hit box of the body overlaps it
+ * (FUN_08b0bec4), the body gets a push of 500 (FUN_0883f688 with 0) away from the
+ * box's middle in the ground plane into its one-step acceleration (+0xb040,
+ * FUN_0883f660), and the outward normal of the box's side face nearest the body's
+ * position (FUN_08b0b57c: +-x, +-z of the box, table 0x08c46850) added to its
+ * contact normal (+0xb060, FUN_0883f788). Runs after contact_frame, which clears the
+ * contact normal. */
+static void scenery_contact_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        OkeObb mine[OKE_BOXES];
+        int nm = -1;
+        for (int j = 0; j < b->n_scenery; j++) {
+            const Scenery *o = &b->scenery[j];
+            if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+                continue;
+            if (nm < 0)
+                nm = field_boxes(e, mine);
+            for (int k = 0; k < o->n_box[o->state]; k++) {
+                OkeObb box;
+                scenery_obb(b, o, k, e, &box);
+                bool touch = false;
+                for (int a = 0; a < nm && !touch; a++)
+                    touch = oke_obb_overlap(&mine[a], &box);
+                if (!touch)
+                    continue;
+                float dx = e->x - box.c[0], dy = e->y - box.c[2], d = hypotf(dx, dy);
+                if (d >= 1e-5f) {
+                    dx /= d;
+                    dy /= d;
+                }
+                e->push_x += dx * 500.0f;
+                e->push_y += dy * 500.0f;
+                /* the body's position in the box's frame, then the nearest of the
+                 * four side faces */
+                float rx = e->x - box.c[0], ry = e->y - box.c[2];
+                float px = rx * box.ax[0][0] + ry * box.ax[0][2], pz = rx * box.ax[2][0] + ry * box.ax[2][2];
+                float face[4] = {fabsf(box.h[0] - px), fabsf(-box.h[0] - px), fabsf(box.h[2] - pz),
+                                 fabsf(-box.h[2] - pz)};
+                int best = 0;
+                for (int f = 1; f < 4; f++)
+                    if (face[f] < face[best])
+                        best = f;
+                const float *axis = box.ax[best < 2 ? 0 : 2];
+                float sign = (best & 1) ? -1.0f : 1.0f;
+                e->motion.contact[0] += sign * axis[0];
+                e->motion.contact[1] += sign * axis[2];
+            }
+        }
+    }
+}
+
+/* Collision (FUN_08865a2c), each armed attack segment (+0x40 == 1) of each OKE
+ * against the boxes of each standing object near it (FUN_08b0afa0): the first box
+ * it meets takes the body's attack for the segment (FUN_0883f1ec, FUN_08aac39c).
+ * At 0 HP the object breaks as a bullet breaks it (rubble, then blast or sound 0x34
+ * at the segment, next state); otherwise sound 0x56 plays at the segment. Then the
+ * next segment. Every frame it overlaps is a hit, as with bodies. No team check:
+ * any OKE's swing hits. */
+static void scenery_melee_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        for (int n = 0; n < OKE_ATTACKS; n++) {
+            if (!e->seg_on[n])
+                continue;
+            bool done = false;
+            for (int j = 0; j < b->n_scenery && !done; j++) {
+                const Scenery *o = &b->scenery[j];
+                if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+                    continue;
+                for (int k = 0; k < o->n_box[o->state]; k++) {
+                    OkeObb box;
+                    float at[3];
+                    scenery_obb(b, o, k, e, &box);
+                    if (!sweep_hits(e->seg_prev[n], e->seg[n], &box, at))
+                        continue;
+                    int attack = word_at(BODY_TABLE + (uint32_t)body_of(e) * 0x68 + 0x1c + 4u * (uint32_t)n, 0);
+                    /* the rubble's push: from the body to the box, 75 long
+                     * (FUN_088f18b4 doesn't use it) */
+                    float dir[3] = {box.c[0] - e->x, 0.0f, box.c[2] - e->y}, l = hypotf(dir[0], dir[2]);
+                    if (l >= 1e-4f)
+                        dir[0] *= 75.0f / l, dir[2] *= 75.0f / l;
+                    if (!scenery_hit(b, j, attack, dir, at))
+                        emit(b, SE_MELEE_HIT, at[0], at[2]);
+                    SDL_Log("[battle] OKE %d's attack segment %d hits scenery %d (box %d) for %d: HP %d, state %d",
+                            e->index, n, j, k, attack, b->scenery[j].hp, b->scenery[j].state);
+                    done = true; /* the next segment */
+                    break;
+                }
+            }
+        }
+    }
+}
+
 static void collision_frame(Battle *b)
 {
     wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
     contact_frame(b);
+    scenery_contact_frame(b);
     melee_frame(b);
+    scenery_melee_frame(b);
     for (int i = 0; i < b->count; i++)
         wreck_frame(b, &b->oke[i]);
 }
@@ -4999,7 +5118,7 @@ void battle_sim_step(Battle *b, float dt)
             float dir[3] = {s->vx, s->vz, s->vy};
             bullet_blast(b, s, hx, hz, hy, false, dir);
             if (s->bullet >= 0 && s->bullet < NO_BULLET)
-                scenery_hit(b, scen, word_at(0x003C71A4u + (uint32_t)s->bullet * 0x14, 0), dir);
+                scenery_hit(b, scen, word_at(0x003C71A4u + (uint32_t)s->bullet * 0x14, 0), dir, NULL);
             emit(b, impact_se(s->bullet), hx, hy);
             add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
             end_shot(b, s, SHOT_END_SCENERY);
