@@ -34,6 +34,7 @@
 #include "team_menu.h"
 #include "team_card.h"
 #include "team_members.h"
+#include "team_rules.h"
 #include "ui.h"
 #include "fileio.h"
 #include "heap.h"
@@ -550,11 +551,15 @@ static bool play_field(int field);
 static bool stage_ok(int stage);
 static int stage_index(int stage);
 
-/* CBattleTestMngr::normalizeDataBase (FUN_08824084): a stage that can't be chosen
- * becomes stage 2. The port first repairs what older port saves left blank. */
+/* CBattleTestMngr::normalizeDataBase (FUN_08824084): both battle teams are marked in
+ * use and trimmed to the default rules (FUN_08890f04, team_rules.c); a stage that
+ * can't be chosen becomes stage 2. The port first repairs what older port saves left
+ * blank. */
 static void normalize_test(void)
 {
     savedata_test_repair();
+    for (int side = 0; side < 2; side++)
+        team_rules_repair(BATTLE_TEAM(side), NULL);
     if (!savedata_stage_available(savedata_test_stage()))
         savedata_set_test_stage(2);
 }
@@ -1497,6 +1502,7 @@ static int update_test(void)
 static const char *s_test_id(int id) { return s_test(id); }
 static const TeamMembersText k_test_members = {
     s_test_id, 0x2F, 0x30, 0x41, 0x43, 0x42, 0x25, 0x2C,
+    0x26, 0x28, 0x29, 0x2B, 0x2D, 0x2E, 0x00466D38u, /* FUN_0882ae04 errors, FUN_0882a784 formats 0x26 (numbers 0x08c6ad38) */
 };
 
 /* The popup (CPopupMenu at +0x78, made in FUN_08827c98: x 0x8C, 0x50 wide, Enemy and

@@ -717,6 +717,7 @@ void savedata_test_repair(void)
         new_battle_param();
     for (int side = 0; side < 2; side++) {
         uint8_t *t = team_card(BATTLE_TEAM(side));
+        put_word(t, 1); /* normalizeDataBase (FUN_08824084): FUN_089eea20(team, 1) */
         for (int m = 0; m < 3; m++) {
             uint8_t *f = t + 0x290 + 0x30 * m;
             if (!memcmp(f, zero, 0x30)) {

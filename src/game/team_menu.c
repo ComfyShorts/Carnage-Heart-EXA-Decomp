@@ -35,6 +35,7 @@
 #include "picture.h"
 #include "team_card.h"
 #include "team_members.h"
+#include "team_rules.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
@@ -139,9 +140,19 @@ static void build_top_menu(void)
         ui_menu_add(&g.top, team_string(id + 4), id, id + 0x33, PART_BF_MENB3, PART_BF_MENL3);
 }
 
+/* FUN_08ac0b3c: the 16 teams are checked against the default rules and a team that
+ * breaks them is trimmed (FUN_08890f04), when the menu opens and after a team comes
+ * in. */
+static void repair_all(void)
+{
+    for (int t = 0; t < SAVE_TEAMS; t++)
+        team_rules_repair(t, NULL);
+}
+
 void team_menu_open(void)
 {
     memset(&g, 0, sizeof g);
+    repair_all();
     build_top_menu();
     oke_snapshot_queue_blank(); /* port-only: pictures of cards made before the port took them */
     g.mode = MODE_TOP;
@@ -154,9 +165,12 @@ void team_menu_open(void)
 /* ---- the modes ---- */
 
 /* Register Member's strings (CTeamFormationString): guide 0x2E / 0x2F, help 0x34 /
- * 0x3C / 0x3D, "Unregister?" 0x1D, the blank card 0x24. */
+ * 0x3C / 0x3D, "Unregister?" 0x1D, the errors of FUN_08ac2dcc: blank card 0x24, too
+ * heavy 0x20 (numbers 0x08c8ba48), manual 0x22, overloaded 0x23, other 0x25, failed
+ * 0x26. */
 static const TeamMembersText k_members_text = {
     team_string, 0x2E, 0x2F, 0x34, 0x3C, 0x3D, 0x1D, 0x24,
+    0x20, 0x22, -1, 0x23, 0x25, 0x26, 0x00487A48u,
 };
 
 /* Type 4 at (0xCD, 0xC) under the members (FUN_08ac5edc). */
@@ -402,6 +416,7 @@ static void update_install(void)
     } else if (pad_pressed(PSP_CTRL_CIRCLE)) {
         if (team_trade_install(savedata_peeked(), g.pick_cursor)) {
             sound_se(SE_DECIDE, 1.0f);
+            repair_all();
             open_transfer(0);
             g.message = NULL;
         } else {
@@ -488,6 +503,7 @@ static void update_import(float dt)
             break;
         }
         sound_se(SE_DECIDE, 1.0f);
+        repair_all();
         open_folder(0);
         g.message = NULL;
         break;

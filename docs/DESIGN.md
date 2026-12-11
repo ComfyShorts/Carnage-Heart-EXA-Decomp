@@ -1607,6 +1607,38 @@ branch, not merged (2026-12-11). In short:
 - Playing against PPSSPP is not planned (the port's battle isn't the PSP's code, so
   it would desync).
 
+## Plan: the team rule check (CBreachRegulation, branch `claude/project-thread-7dbe8s`, 2026-12-11)
+
+The owner chose to port the game's team rule check before Network Play PR 2, after
+PR 118 showed a team the game would never build (weight 6). The game has one checker,
+`CBreachRegulation::Check` (`FUN_08891fc8`), run on a team against a rule set
+(`CRegulationDataBase`, 0xE8 bytes, the same block a Match Card keeps). It answers
+four team breaches (unused team or blank member, too many OKEs, too heavy, more than
+one manual OKE) and seven per member (body, weapon, option, CPU, chip, overloaded,
+program/manual kind). Team Formation and the Test Program use a default rule set that
+allows every part, so there only the weight, the manual count, blank cards and
+overload can fail.
+
+Steps:
+
+1. `src/game/team_rules.c`: the check, the "repair" the game runs on a team when a
+   screen opens (`FUN_08890f04`: drop members that break a rule, extra manual OKEs,
+   then members from the third slot back until the weight fits), and Register
+   Member's answer codes (`FUN_08ac8144`: 0 OK, 6 too heavy, 7 a second manual, 8
+   overloaded, 9 blank card, 10 other). A ctest builds teams in memory and checks
+   each answer.
+2. `team_members.c` asks it before a card goes in and shows the game's message (Team
+   Formation strings 0x20 / 0x22-0x26, the Test Program's 0x26 / 0x28 / 0x29 /
+   0x2B-0x2E). Team Formation repairs all 16 teams when its team list opens
+   (`FUN_08ac0b3c`), the Test Program its two battle teams when it starts
+   (`FUN_08824084`), Register Member its team when it opens (`FUN_08ac7f7c`).
+3. Matchmaking: the entry check (`FUN_08b88c20`) against the card's own rules, its
+   messages (0x63-0x6E) on Select Team and the greyed match items.
+4. `match_export.c` uses the same weight helper.
+
+Status 2026-12-11: steps 1-4 done on the branch (not committed yet); details and what
+is left out in [team-rules.md](team-rules.md).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

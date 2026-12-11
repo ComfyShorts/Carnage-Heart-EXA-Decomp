@@ -31,6 +31,7 @@ function you need instead of reading them top to bottom.
 | [screens.md](screens.md) (**large**) | The title, the menus, OKE Configuration, Software Setup, the Shop, save data, sound and music |
 | [battle.md](battle.md) (**large**) | Battle Mode: setting up a battle, the battle simulation, the HUD, cameras, replays |
 | [matchmaking.md](matchmaking.md) | The offline tournament and league organiser, and what the port shows for each screen |
+| [team-rules.md](team-rules.md) | The team rule check (weight, manual OKEs, overload, a Match Card's rules): what the game checks, where, and its messages |
 | [story.md](story.md) | Story Mode's 85 steps, and which parts are real and which are stand-ins |
 
 ## Progress
