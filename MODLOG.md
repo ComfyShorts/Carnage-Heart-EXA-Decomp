@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-11: Emblems: Import a picture from the PC
 
 - **Date:** 2026-12-11
-- **Branch and commit:** `claude/project-thread-vcg49v`, not committed yet (not merged)
+- **Branch and commit:** `claude/project-thread-vcg49v`, `a3b642e` (not merged)
 - **What changed:** a blue **Import** button under Custom (Pencil's button picture with
   "Import"), or square on the tool column, opens SDL's file picker (PNG / BMP). The
   picture is fitted to 32 x 32 (longer side to 32, shape kept, centred, area average)
