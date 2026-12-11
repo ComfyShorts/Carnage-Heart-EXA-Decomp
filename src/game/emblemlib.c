@@ -195,6 +195,24 @@ bool emblemlib_save(const uint8_t *pix, const uint8_t *pal, char *name_out, size
     return false;
 }
 
+bool emblemlib_delete(const char *name)
+{
+    if (!name || !*name || strchr(name, '/') || strchr(name, '\\') || strstr(name, ".."))
+        return false;
+    char path[1400];
+    snprintf(path, sizeof path, "%s%s", emblemlib_dir(), name);
+    if (!SDL_GetPathInfo(path, NULL)) { /* SDL_RemovePath calls a missing file removed */
+        SDL_Log("[emblem library] can't delete %s: it isn't there", path);
+        return false;
+    }
+    if (!SDL_RemovePath(path)) {
+        SDL_Log("[emblem library] can't delete %s: %s", path, SDL_GetError());
+        return false;
+    }
+    SDL_Log("[emblem library] deleted %s", path);
+    return true;
+}
+
 /* ---- importing a picture from the PC (port feature) ---- */
 
 typedef struct {
