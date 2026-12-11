@@ -2,7 +2,7 @@
  * the saves) goes into a "data" folder beside the executable, so the whole port can
  * live on a USB drive and be moved between computers (docs/mod-features/portable-install.md).
  *
- *   chexa-pc.exe
+ *   CarnageHeartEXA-PC.exe
  *   data/settings.ini
  *   data/controls.ini
  *   data/saves/...
@@ -48,6 +48,10 @@ int portable_migrate_old_data(void);
 /* What it copies: settings.ini, controls.ini and saves/ from `old_dir` into `new_dir`
  * (both ending in a separator), never over a file `new_dir` has. File count. */
 int portable_copy_old_data(const char *old_dir, const char *new_dir);
+
+/* Windows: when CarnageHeartEXA-PC.exe was double-clicked (its console window is its own), closes
+ * that console and sends the log to data/log.txt. True if it did. Elsewhere false. */
+bool portable_detach_console(void);
 
 /* The disc folder beside the executable ("<exe folder>/disc") if it holds PSP_GAME,
  * else NULL. */

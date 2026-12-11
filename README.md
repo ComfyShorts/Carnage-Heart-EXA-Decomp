@@ -18,8 +18,12 @@ and a native Windows/Linux port built from it. The repository has two parts:
 
 ## Quick start
 
-You need your extracted disc folder (the one that contains `PSP_GAME/`) and the decrypted
-`EBOOT.elf`. Put the EBOOT at `orig/EBOOT.elf`, or pass `--elf FILE`.
+You need your own Carnage Heart EXA UMD (North America, NPUH-10188), dumped as an ISO, and
+the decrypted EBOOT that PPSSPP's "Dump decrypted EBOOT.BIN on game boot" writes. On the
+first start the port asks for both and sets up its game files in `data/game`
+([docs/mod-features/rom-setup.md](docs/mod-features/rom-setup.md); not tested on Windows
+yet). You can also use an extracted disc folder (the one that contains `PSP_GAME/`) with
+`--disc DIR` and put the decrypted EBOOT at `orig/EBOOT.elf`, or pass `--elf FILE`.
 
 **Linux or WSL2 (Ubuntu):**
 
@@ -43,6 +47,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 
 | Area | State | Details |
 |---|---|---|
+| First start: game files setup from your ISO + PPSSPP's EBOOT dump | Works in the cloud (2026-12-11) | Not tested on Windows. [docs/mod-features/rom-setup.md](docs/mod-features/rom-setup.md) |
 | Start-up, opening movie, title screen and menus | Works | [docs/startup.md](docs/startup.md), [docs/screens.md](docs/screens.md) |
 | OKE Configuration, Team Formation, Shop, Test Program, Battle Arena | Works | [docs/screens.md](docs/screens.md). Test Program's Damage Settings and Conditions work (2026-12-07, cloud tested, not tested on Windows); Obst. Dam. has no effect because the port's battles have no breakable obstacles |
 | Software Setup (the chip grid editor) | Works, including Start Test Program and Example Solution (2026-12-06); Start Test Program puts the OKE you are editing in the test (port option, on by default) | Adds zoom levels and a Chip Grid Library (save / load whole programs, 2026-12-06, cloud tested, not tested on Windows) the game doesn't have; Pull / Drag (square) ported 2026-12-07 (cloud tested, not compared with PPSSPP, not tested on Windows); no number pad or flipping / turning pasted blocks |
@@ -71,7 +76,7 @@ only assembly. The project's running notes are in [STATUS.md](STATUS.md) and
 Things the PSP game doesn't have, each with its own how-to page: a settings menu (F1),
 keyboard and gamepad rebinding, keyboard and mouse button prompts on screen, typing names on the PC keyboard, the mouse in menus, the chip grid and the emblem editor, turning the OKE in OKE Configuration with a mouse drag (not tested on Windows), an Emblem Library (save emblems and pick them again from Import Emblem; not tested on Windows), internal resolution up to 8x (GPU), picture effects
 (colour, sharpening, FXAA, scanlines; all off by default), a resizable window, a portable
-install, `--unlock-all` for testing, and more. All of them are listed in
+install, a first-start setup from your own ISO (not tested on Windows), `--unlock-all` for testing, and more. All of them are listed in
 [docs/mod-features/README.md](docs/mod-features/README.md).
 
 ## Requirements

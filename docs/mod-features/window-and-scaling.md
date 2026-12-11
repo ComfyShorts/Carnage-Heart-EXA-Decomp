@@ -19,7 +19,7 @@ runs in a window that you can size.
 - Pick the starting size with `--scale N` (1 = 480 x 272, 2 = 960 x 544, 3 = 1440 x 816
   and so on):
   - Or set it once in the F1 settings menu (Graphics > Window size at start).
-  - Windows: add ` --scale 3` to the end of the `chexa-pc.exe` line in `run.bat`, or run
+  - Windows: add ` --scale 3` to the end of the `CarnageHeartEXA-PC.exe` line in `run.bat`, or run
     `run.bat --scale 3`.
   - Linux / WSL: `build/pc-m32/chexa-pc --disc /path/to/disc --startup --scale 3`.
 - Quit: **Escape** or the window's close button. Neither saves or asks first.

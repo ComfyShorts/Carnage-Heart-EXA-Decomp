@@ -24,7 +24,7 @@ the hint joins them with `+` (for example `L+R`).
 It is **off by default**. Start the game with the `--battle-hints` option.
 
 - **Windows:** open `run.bat` in Notepad and add ` --battle-hints` to the end of the
-  `chexa-pc.exe` line, or run it from PowerShell or Command Prompt in the game folder:
+  `CarnageHeartEXA-PC.exe` line, or run it from PowerShell or Command Prompt in the game folder:
 
   ```
   run.bat --battle-hints

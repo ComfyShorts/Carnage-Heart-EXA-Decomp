@@ -2,6 +2,76 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: One-click start (double-click the exe) and the exe renamed CarnageHeartEXA-PC.exe
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** started with no arguments (a double-click), the program starts the game
+  (`--startup`); with no game files set up that opens the ISO setup window first, so the same
+  file sets up and then plays. When the console window is its own (Explorer), it is closed and
+  the log goes to `data\log.txt`. The Windows exe is now `CarnageHeartEXA-PC.exe` (CMake
+  `OUTPUT_NAME` on Windows; the target and the Linux build stay `chexa-pc`). The package's
+  README.txt leads with "Double-click CarnageHeartEXA-PC.exe". `deploy_windows.sh` points out
+  an old `chexa-pc.exe` in the destination (never deletes it).
+- **Why:** the owner tested PR 104 (setup worked on Windows from PowerShell) and wants the whole
+  process from one double-clickable program, under a new name.
+- **Real or guess or not tested:**
+  - PR 104's setup on real Windows with the owner's ISO: real (owner's test, 2026-12-11)
+  - no-argument start opens the setup window, then the game once set up: real in the cloud Linux
+    build; Windows build compiles as `CarnageHeartEXA-PC.exe`: real
+  - closing the console and `data\log.txt` on a double-click: not tested (Windows only)
+  - a console window may flash for a moment before it closes: guess, not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh /mnt/c/chexa-pc-setup-test2`,
+  delete `EBOOT.elf` there, double-click `CarnageHeartEXA-PC.exe`: setup window; after setup the
+  game; close it and double-click again: straight to the game; `data\log.txt` has the log.
+- **Docs updated:** `docs/windows.md`, `docs/mod-features/rom-setup.md`, `portable-install.md`,
+  every page that named `chexa-pc.exe`.
+- **Known gaps:** the exe has no icon of its own yet.
+- **Also (owner's ask):** the package / release folder is now `dist/CarnageHeartEXA/` (was
+  `dist/chexa-pc-windows/`); `deploy_windows.sh`'s default destination stays `C:\chexa-pc-windows`
+  so the owner's saves and settings there aren't left behind.
+
+## 2026-12-11: First-start game files setup from the player's ISO
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** when the game is started and no game files or no decrypted EBOOT are
+  found, a setup window opens before the game: step 1 asks for the player's ISO (file
+  picker, Enter, or drag and drop onto the window), checks it is Carnage Heart EXA
+  NPUH-10188 and copies `PSP_GAME` (without `SYSDIR`) into `data/game/`; step 2 asks for
+  the decrypted EBOOT that PPSSPP dumps, checks its size and SHA-256 and copies it to
+  `data/game/EBOOT.elf`. New options `--iso FILE` (or a bare path, e.g. an ISO dropped onto
+  the exe or run.bat), `--eboot FILE`, `--reset-iso`; F1 > Settings > Folders > "Set up the
+  game files again from an ISO". `data/game` is searched after `disc/` and before run.bat's
+  `C:\psp\chexa`. New code: `src/platform/rom_setup.c/.h` (ISO 9660 reader, PARAM.SFO,
+  hand-written SHA-256, setup window). The Windows package's README.txt explains it.
+- **Why:** the owner wants a public release that players set up from their own ISO, with no
+  game data in the zip.
+- **Real or guess or not tested:**
+  - the disc's EBOOT.BIN is encrypted (`~PSP`) and BOOT.BIN is all zeros, so the EBOOT can't
+    come from the ISO: real (checked on the owner's C:\psp\chexa). Owner chose the PPSSPP
+    dump over decryption code.
+  - setup from an ISO built with xorriso from the owner's files (PARAM.SFO, encrypted
+    EBOOT.BIN, chexa.idx, common.dat, voice.dat, one bgm) + the EBOOT, then the title screen:
+    real in the cloud Linux build; also resume at step 2, `--reset-iso` keeping the EBOOT,
+    wrong-file messages (window screenshots)
+  - the owner's real UMD ISO: not tested (it is in WSL, out of the cloud's reach)
+  - PPSSPP's dump being byte-identical to the owner's EBOOT.elf (so the hash check accepts
+    it): guess (decryption should be deterministic); not tested
+  - PPSSPP's dump file name `NPUH10188_EBOOT.BIN` and folder `PSP\SYSTEM\DUMP`: from PPSSPP's
+    current source; not checked against v1.20.4
+  - Windows build compiles (MinGW, no FFmpeg in the cloud): real; running on Windows (file
+    picker, drag and drop, folder rename): not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh /mnt/c/chexa-pc-setup-test`,
+  then in `C:\chexa-pc-setup-test` delete `EBOOT.elf` and run `chexa-pc.exe --startup` from
+  PowerShell: the setup window should open; pick your ISO, then `C:\psp\chexa\EBOOT.elf`
+  (or your PPSSPP dump); the game should start. Cloud: `ctest --test-dir build/pc-m32 -R rom_setup`.
+- **Docs updated:** `docs/mod-features/rom-setup.md` (new), `docs/mod-features/README.md`,
+  `command-line-options.md`, `portable-install.md`, `settings-overlay.md`, `docs/DESIGN.md`
+  ("First-start setup from the player's ISO"), `docs/windows.md`, `README.md`.
+- **Known gaps:** plain .iso only (no .cso); only NPUH-10188; the setup window uses SDL's
+  small built-in font.
+
 ## 2026-12-11: PSP button pictures in the F1 menu's Controls page
 
 - **Date:** 2026-12-11

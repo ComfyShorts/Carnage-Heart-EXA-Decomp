@@ -22,6 +22,7 @@ extern "C" {
 #include "key_prompt.h"
 #include "gpu.h"
 #include "portable.h"
+#include "rom_setup.h"
 #include "settings.h"
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
@@ -932,13 +933,29 @@ void page_folders(void)
                        "so it still works from a USB drive that gets another letter.");
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
-               "Your extracted disc. When this is empty: a folder named disc beside chexa-pc.exe if it holds "
+               "Your extracted disc. When this is empty: a folder named disc beside CarnageHeartEXA-PC.exe if it holds "
                "PSP_GAME, else C:\\psp\\chexa (run.bat).");
     folder_row("Saves", g_settings.saves, g_host.saves_dir, false,
-               "Where the game's save files go. Default: data\\saves beside chexa-pc.exe. Moving it doesn't "
+               "Where the game's save files go. Default: data\\saves beside CarnageHeartEXA-PC.exe. Moving it doesn't "
                "copy your old saves: copy them yourself.");
     folder_row("Decrypted EBOOT.elf (the menus' text)", g_settings.elf, g_host.elf_path, true,
-               "Default: EBOOT.elf beside chexa-pc.exe, else in the game files folder.");
+               "Default: EBOOT.elf beside CarnageHeartEXA-PC.exe, else in the game files folder.");
+
+    ImGui::SeparatorText("Game files from your ISO");
+    ImGui::TextWrapped("The port's own setup copies the game files out of your ISO into data\\game and asks "
+                       "for the decrypted EBOOT that PPSSPP dumps (docs/mod-features/rom-setup.md).");
+    if (rom_setup_redo_requested()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f),
+                           "The setup window opens when you next start the game.");
+        if (ImGui::Button("Cancel the new setup"))
+            rom_setup_clear_redo();
+    } else if (ImGui::Button("Set up the game files again from an ISO")) {
+        rom_setup_request_redo();
+    }
+    next_start_note();
+    help_marker("Same as --reset-iso. At the next start the setup window asks for your ISO again (and the EBOOT, "
+                "unless the one already set up still checks out). The old copy in data\\game is kept until the "
+                "new one is complete. Saves and settings aren't touched.");
 }
 
 /* ---- port features ---- */

@@ -16,7 +16,7 @@ most 8. The log's first lines say how many it chose:
 ```
 
 To pick the number yourself, add `--raster-threads N` to the end of the
-`chexa-pc.exe` line in `run.bat`, or run from the game folder:
+`CarnageHeartEXA-PC.exe` line in `run.bat`, or run from the game folder:
 
 ```
 run.bat --raster-threads 4

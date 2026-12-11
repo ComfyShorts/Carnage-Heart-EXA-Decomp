@@ -5,7 +5,16 @@
  * Options:
  *   --disc DIR        the game's files: the disc root (holding PSP_GAME/) or its
  *                     PSP_GAME/USRDIR folder. Served as disc0:. Default: $CHEXA_DISC
- *   --startup         run the game's start-up path (needs --disc); quits when it stops
+ *   --iso FILE        set up the game files from your ISO into data/game, then start
+ *                     the game (implies --startup; docs/mod-features/rom-setup.md). A
+ *                     file dropped onto CarnageHeartEXA-PC.exe (a bare path) does the same
+ *   --eboot FILE      the decrypted EBOOT for that setup (PPSSPP's dump); checked and
+ *                     copied to data/game/EBOOT.elf
+ *   --reset-iso       set up the game files again from an ISO (implies --startup)
+ *   --startup         run the game's start-up path (needs --disc); quits when it stops.
+ *                     With no arguments at all (CarnageHeartEXA-PC.exe double-clicked) this is
+ *                     the default, and a console window of its own is closed (the log
+ *                     goes to data/log.txt then)
  *   --trace           log every call of an implemented import, not just the first
  *   --ms DIR          folder to serve as the memory stick (ms0:), writable. Optional
  *   --saves DIR       folder for save data, laid out as the memory stick's PSP/SAVEDATA
@@ -90,6 +99,7 @@
 #include "controls.h"
 #include "settings.h"
 #include "portable.h"
+#include "rom_setup.h"
 #include "overlay.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -163,28 +173,35 @@ static void default_saves_dir(void)
 
 /* Without --elf: orig/EBOOT.elf (the repository's place for it), else EBOOT.elf next to
  * the exe, else EBOOT.elf in the --disc folder. Only the interface text needs it. */
-static void find_game_elf(const char *disc)
+static bool find_game_elf(const char *disc)
 {
     static char path[1100];
     if (SDL_GetPathInfo(g_game_elf_path, NULL))
-        return;
+        return true;
     const char *base = SDL_GetBasePath(); /* ends in a separator */
     if (base) {
         snprintf(path, sizeof path, "%sEBOOT.elf", base);
         if (SDL_GetPathInfo(path, NULL)) {
             g_game_elf_path = path;
-            return;
+            return true;
         }
     }
     if (disc) {
         snprintf(path, sizeof path, "%s/EBOOT.elf", disc);
         if (SDL_GetPathInfo(path, NULL)) {
             g_game_elf_path = path;
-            return;
+            return true;
         }
+    }
+    /* The one the ISO setup put in the data folder (rom_setup.h). */
+    snprintf(path, sizeof path, "%sEBOOT.elf", rom_game_dir());
+    if (SDL_GetPathInfo(path, NULL)) {
+        g_game_elf_path = path;
+        return true;
     }
     SDL_Log("[pc] no decrypted EBOOT found (orig/EBOOT.elf, EBOOT.elf beside chexa-pc or in the disc "
             "folder, or --elf FILE): the menus will have no text");
+    return false;
 }
 
 /* --controls: the table, and where the bindings came from. */
@@ -377,10 +394,18 @@ int main(int argc, char **argv)
     const char *ms = NULL;
     const char *test_save = NULL;
     int saves_given = 0, elf_given = 0;
+    const char *iso_arg = NULL, *eboot_arg = NULL;
+    bool reset_iso = false;
     /* The portable install: data/ beside the exe. On its first start, a copy of the
      * old %APPDATA%\chexa-pc (Windows). Then the port's settings.ini (the F1 menu's):
      * the command line below wins over it. */
     portable_migrate_old_data();
+    /* No arguments = double-clicked (or a plain "chexa-pc"): play the game. Without game
+     * files this opens the ISO setup window first (rom_setup.h), so one file does both. */
+    if (argc == 1) {
+        startup = 1;
+        portable_detach_console();
+    }
     settings_load();
     scale = g_settings.window_scale;
     raster_threads = g_settings.raster_threads;
@@ -396,6 +421,19 @@ int main(int argc, char **argv)
             disc = argv[++i];
         else if (!strcmp(argv[i], "--default-disc") && i + 1 < argc)
             default_disc = argv[++i];
+        else if (!strcmp(argv[i], "--iso") && i + 1 < argc) {
+            iso_arg = argv[++i];
+            startup = 1;
+        } else if (!strcmp(argv[i], "--eboot") && i + 1 < argc)
+            eboot_arg = argv[++i];
+        else if (!strcmp(argv[i], "--reset-iso")) {
+            reset_iso = true;
+            startup = 1;
+        } else if (argv[i][0] != '-' && !iso_arg) {
+            /* A file dropped onto CarnageHeartEXA-PC.exe (or run.bat) arrives as a bare path. */
+            iso_arg = argv[i];
+            startup = 1;
+        }
         else if (!strcmp(argv[i], "--settings-menu") && i + 1 < argc)
             settings_page = argv[++i];
         else if (!strcmp(argv[i], "--window-shot") && i + 2 < argc) {
@@ -560,7 +598,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [ISO] [--iso FILE] [--eboot FILE] [--reset-iso] [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--hold N FRAMES BUTTON] [--drag|--rdrag|--mdrag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);
@@ -578,6 +616,8 @@ int main(int argc, char **argv)
         disc = portable_resolve(g_settings.disc, disc_path, sizeof disc_path);
     if (!disc)
         disc = portable_disc_dir(); /* disc/ beside the exe, if it holds PSP_GAME */
+    if (!disc && rom_dir_has_disc(rom_game_dir()))
+        disc = rom_game_dir(); /* what the ISO setup copied (rom_setup.h) */
     if (!disc)
         disc = default_disc;
     if (!saves_given && g_settings.saves[0]) {
@@ -591,8 +631,35 @@ int main(int argc, char **argv)
     }
     if (!saves_given)
         default_saves_dir();
-    if (!elf_given)
-        find_game_elf(disc);
+    bool elf_found = elf_given || find_game_elf(disc);
+    /* First start without the game files, --iso / --eboot / --reset-iso, or the F1
+     * menu's "Set up the game files again": the setup window (rom_setup.h). Not in
+     * scripted runs (--frames), so the tests without game files still skip. */
+    bool redo = reset_iso || rom_setup_redo_requested();
+    bool interactive = startup && frames < 0;
+    if (iso_arg || eboot_arg || (redo && (interactive || reset_iso)) || (interactive && (!disc || !elf_found))) {
+        bool need_disc = iso_arg || redo || !disc;
+        RomSetupArgs sa = {iso_arg, eboot_arg, need_disc, redo, !interactive};
+        if (!rom_setup_run(&sa)) {
+            SDL_Log("[pc] game files setup not finished: quitting");
+            return interactive ? 0 : 1;
+        }
+        static char game_elf[1100];
+        snprintf(game_elf, sizeof game_elf, "%sEBOOT.elf", rom_game_dir());
+        g_game_elf_path = game_elf;
+        elf_found = true;
+        if (need_disc)
+            disc = rom_game_dir();
+        /* The copy just made is the one to use from now on: folders picked in the F1
+         * menu would win over it, so they are cleared. */
+        if ((need_disc && g_settings.disc[0]) || g_settings.elf[0]) {
+            if (need_disc)
+                g_settings.disc[0] = 0;
+            g_settings.elf[0] = 0;
+            settings_save();
+            SDL_Log("[pc] settings.ini: Game files and EBOOT folders cleared (the ISO setup's copy is used)");
+        }
+    }
     if (disc) {
         if (!psp_io_mount_disc(disc))
             return startup ? 77 : 1; /* 77: "skipped" for the CTest run without game files */

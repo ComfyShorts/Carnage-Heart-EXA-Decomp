@@ -48,12 +48,12 @@ and is saved to `controls.ini` when you close the menu. See
 
 1. Write a starting file with the current bindings:
    - Windows (PowerShell or Command Prompt, in the game folder):
-     `chexa-pc.exe --write-controls`
+     `CarnageHeartEXA-PC.exe --write-controls`
    - Linux / WSL: `build/pc-m32/chexa-pc --write-controls`
 
    It won't overwrite a file that's already there.
 2. Open the file in a text editor:
-   - `data\controls.ini` next to `chexa-pc.exe` (Linux: `data/controls.ini` next to
+   - `data\controls.ini` next to `CarnageHeartEXA-PC.exe` (Linux: `data/controls.ini` next to
      `chexa-pc`); see [portable-install.md](portable-install.md)
    - Or the file named by the `CHEXA_CONTROLS` environment variable.
 3. Change the lines you want and save. Restart the game.

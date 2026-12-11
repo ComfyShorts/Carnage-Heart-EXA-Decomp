@@ -15,7 +15,7 @@ an emblem there; on a PSP you had to make the files on a PC. The port adds:
   a blue button under Custom opens your PC's file picker to bring in any PNG or BMP.
 - **A library folder without a memory stick** (port feature): the port normally runs
   without a memory stick folder, so Import Emblem used to show nothing. Now it reads
-  `data/emblem-library/` (beside `chexa-pc.exe`) when no `--ms` folder is set.
+  `data/emblem-library/` (beside `CarnageHeartEXA-PC.exe`) when no `--ms` folder is set.
 
 ## How to use it
 
@@ -47,7 +47,7 @@ or F1 > Controls, the guide line shows your keys.
 
 ## The folder
 
-- Normal (portable) install: `data/emblem-library/` beside `chexa-pc.exe`. Made the
+- Normal (portable) install: `data/emblem-library/` beside `CarnageHeartEXA-PC.exe`. Made the
   first time you save.
 - With `--ms DIR` (a folder playing the PSP's memory stick): `DIR/PICTURE/CHE/`,
   the same folder the PSP game uses.

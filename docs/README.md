@@ -11,7 +11,7 @@ function you need instead of reading them top to bottom.
 | Page | What it covers |
 |---|---|
 | [DESIGN.md](DESIGN.md) (**large**) | A plain-language map of the project for someone new to decompilation: what a non-matching decomp is, how the shim works, how the disc and EBOOT are read at run time |
-| [windows.md](windows.md) | Building the native Windows `chexa-pc.exe`, copying it to Windows, controllers on Windows |
+| [windows.md](windows.md) | Building the native Windows `CarnageHeartEXA-PC.exe`, copying it to Windows, controllers on Windows |
 | [controls.md](controls.md) | The keyboard and gamepad defaults, and how to print or change them |
 | [mod-features/](mod-features/README.md) | One page for each feature the port adds that the PSP game doesn't have (settings menu, internal resolution, portable install, command-line options and more) |
 

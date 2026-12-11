@@ -10,7 +10,7 @@ one, so it saves the movies in a folder of its own instead.
 - With `--ms DIR` (a folder that plays the memory stick), movies go to `DIR/VIDEO`,
   as on the PSP.
 - Without it, movies go to the `VIDEO` folder inside the port's data folder (the
-  `data\VIDEO` folder next to `chexa-pc.exe` in a portable install, see
+  `data\VIDEO` folder next to `CarnageHeartEXA-PC.exe` in a portable install, see
   [portable-install.md](portable-install.md)). The folder is made the first time.
 - Files are named `CHEXA001.avi`, `CHEXA002.avi`, ... (the first free number, up to
   999). Any video player that plays Motion JPEG AVI files opens them (VLC, Windows'
