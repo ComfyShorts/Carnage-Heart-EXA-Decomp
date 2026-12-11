@@ -154,6 +154,9 @@ static struct {
     int custom_btn;           /* the mouse target of the "Custom" button */
     int import_btn;           /* the mouse target of the "Import" button */
     bool import_waiting;      /* the PC's file picker is open */
+    int view_btn;             /* the mouse target of the OKE close-up (drag to turn) */
+    bool view_drag;           /* a left drag on it is turning the view */
+    int vx0, vy0;             /* where that drag started */
     char saved_msg[160];
 } g;
 
@@ -1425,13 +1428,31 @@ static int guide_id(void)
     }
 }
 
+/* The close-up's turn: the stick (FUN_088ca56c), or the port's mouse: a left drag on
+ * the view acts as the stick pushed that way, full at VIEW_DRAG_FULL px from where the
+ * press began, so it turns no further than the stick can and springs back on release. */
+#define VIEW_DRAG_FULL 40
+static void view_turn(void)
+{
+    int from, x, y;
+    if (mouse_dragging(&g.view_btn, &from) && mouse_pos(&x, &y)) {
+        if (!g.view_drag)
+            g.view_drag = true, g.vx0 = x, g.vy0 = y;
+        int lx = 0x80 + (x - g.vx0) * 0x80 / VIEW_DRAG_FULL, ly = 0x80 + (y - g.vy0) * 0x80 / VIEW_DRAG_FULL;
+        oke_view_emblem_turn_stick(lx < 0 ? 0 : lx > 0xFF ? 0xFF : lx, ly < 0 ? 0 : ly > 0xFF ? 0xFF : ly);
+        return;
+    }
+    g.view_drag = false;
+    oke_view_emblem_turn();
+}
+
 int emblem_update(float dt)
 {
     if (g.team < 0) {
         if (guide_id() < 0 || g.mode == E_PALETTE)
             oke_view_reset_turn();
         else
-            oke_view_input();
+            view_turn(); /* FUN_088ca56c: a small turn, set, not added up */
     }
     take_import(); /* the port's Import button: the picker's answer */
     int hit;
@@ -1642,6 +1663,8 @@ void emblem_draw(void)
         ui_frame(bg, 0x130, 0x1C, 0x83, 0x83, 8, 1.0f);
         ui_fill(0x132, 0x1E, 0x83 - 7, 0x83 - 7, ui_game_color(8, 0xFF));
         oke_view_draw_close_up(savedata_card(g.card), 0x132, 0x1E, 0x7C, 0x7C);
+        if (guide_id() >= 0 && g.mode != E_PALETTE) /* the port's mouse: drag to turn */
+            mouse_target(&g.view_btn, 0, 0x132, 0x1E, 0x7C, 0x7C);
     }
     /* the key guide (+0xec, FUN_08919ec8 at (0x2C, 0xCE) on hard part 0x68) */
     int guide = guide_id();

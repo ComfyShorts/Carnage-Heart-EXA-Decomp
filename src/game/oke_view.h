@@ -45,6 +45,15 @@ void oke_view_frame(int body, float height, const OkeViewTurn *turn, OkeViewFram
 /* Reads the stick and turns the view, once a frame while the model is shown. */
 void oke_view_input(void);
 void oke_view_reset_turn(void);
+/* The emblem editor's close-up turn (FUN_088ca56c, from the shared controls
+ * FUN_088c82d8): not added up like oke_view_input's, but set from where the stick is
+ * now, (stick - 0x80) x 100 / 128 (whole numbers) x 0.25 / 100 rad, so at most about
+ * 0.25 rad (14 degrees) each way, and back to the preset when the stick is let go. */
+void oke_view_emblem_turn(void);
+/* The same from a stick position the caller made (the port's mouse drag). */
+void oke_view_emblem_turn_stick(int lx, int ly);
+/* The same from given stick values (for the test). */
+void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch);
 
 /* Draws card's OKE in the view (the model is loaded on first use and kept while the
  * body and paint stay the same). */
