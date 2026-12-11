@@ -183,6 +183,18 @@ typedef struct OkeMotion {
     float air_time;  /* +0xb69c: seconds since it left the ground */
     float lift;      /* channel 4 (0x20e): upward acceleration while push_t[4] runs */
     float gravity;   /* +0xb6b4, from the stage (CStageSetup, 0x08c392c8); 117.6 */
+    /* Hovering and flying bodies (FUN_0884df08; set up in FUN_08820f98 from the body
+     * table's movement type, 0x08c14d80 + body x 0x68): type 2 (hover) holds
+     * `altitude` (+0xb68c, 1.5) over the ground under it, type 4 (flyer) the world
+     * height `altitude` (20-100 by its start, rounded up to 10s), at least 15 over
+     * the ground. While `flying` (+0xb688) and `powered` (energy left, FUN_088431a4)
+     * the body is pushed up by gravity x clamp((target + k - next height) / k, +-1.2)
+     * (k +0xb690, table +0x48) and its climb and sink speed are capped (+0xb694 /
+     * +0xb698, table +0x4c / +0x50). `ground` is the ground's world height under the
+     * body this step (the battle sets it), needed for type 4's world height. */
+    int move_type;
+    bool flying, powered;
+    float altitude, alt_k, alt_up, alt_down, ground;
     /* The pose blend: from the skeleton as it stood when the pose command came
      * (FUN_08a6c240 copies it) to pose `pose`, linearly over the command's time,
      * plus value 1-4's sine overshoot (FUN_088486e0: +0.2, +0.4, -0.2, -0.4). */

@@ -1036,6 +1036,23 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         /* gravity: added and taken away on the ground, taken away in the air */
         if (m->airborne)
             az -= m->gravity;
+        /* A hovering or flying body (FUN_088431a4: altitude > 0, energy left, +0xb688)
+         * holds its height: the target bobs by a sine of the time in the air (0.3 s,
+         * 0.05 for a hover, 0.2 for a flyer), and the push is gravity x the gap
+         * the next step would leave, over k, clamped to +-1.2 (0x08bd2908 /
+         * 0x08bd2910). At the target it just cancels gravity. */
+        if (m->flying && m->powered && m->altitude > 0.0f && m->alt_k > 0.0f) {
+            float target;
+            if (m->move_type == 4) {
+                float world = fmaxf(m->altitude, m->ground + 15.0f);
+                target = world - m->ground + sinf(m->air_time / 0.3f) * 0.2f;
+            } else {
+                target = m->altitude + sinf(m->air_time / 0.3f) * 0.05f;
+            }
+            float ratio = (target + m->alt_k - (m->h + m->vz * st)) / m->alt_k;
+            ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
+            az += m->gravity * ratio;
+        }
         /* the brake (0.4 x 30) works only on the ground and with no push active;
          * a 0x206 brake b while it runs adds to it: brake + (1 - brake) x b
          * (FUN_0884df08, +0xb67c / +0xb680) */
@@ -1060,6 +1077,10 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         m->vx *= k;
         m->vy *= k;
         m->vz *= k;
+        /* with energy left the climb and the sink are capped by the body's +0xb694 /
+         * +0xb698 (3.4e38 for the walkers) */
+        if (m->powered && m->alt_up > 0.0f && m->alt_down > 0.0f)
+            m->vz = m->vz > m->alt_up ? m->alt_up : m->vz < -m->alt_down ? -m->alt_down : m->vz;
         m->omega += alpha * st;
         m->omega *= expf(-SPIN_DRAG * st);
         /* +0xb060: moving into another body loses up to 80% of that part of the
