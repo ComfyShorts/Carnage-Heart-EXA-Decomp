@@ -56,7 +56,8 @@ A card:
 | +0x228 | the rules (CRegulationDataBase, `FUN_08a40d10`): a CBattleParam (0x34 bytes: +0 win condition 0-3, +4 map size 180/360/540 m, +8 time 30-300 s (new card 30), +0xC off-map time limit 1-10 s, +0x10 barricade 0-2, +0x18 four damage switches), then allowed flags: 0x25 OKE types at +0x34, 0x3C weapons at +0x59, 0xB options at +0x95, 8 CPUs at +0xA0, 0x36 chips at +0xA8; +0xE0 OKEs per team (3) |
 | +0x310 | 25 words: the maps allowed (random choice among them) |
 | +0x374 | Fixed Random Number Mode; +0x378 its seed |
-| +0x38C, +0x390 | progress words (used by Start Match) |
+| +0x38C | 1: a rated card (Export Results; against installed teams only its own teams' ratings change) |
+| +0x390 | matches finished on this card (Start Match's Finish adds one) |
 
 The port's save layer already keeps this block byte for byte, so cards made in the port
 are in the Battle Data save.
@@ -96,14 +97,95 @@ Mode numbers are the game's (`FUN_0894bdec` update, the begin functions `FUN_089
 | 0x1E | "Start battle?" (0x59) | Yes/No +0xA0 | ported |
 | 0x20 | a message (0x62, 0xC3, 0x5E, ...) | +0xA4 | ported |
 
-### Start Match (CMatchMakeProgressMngr)
+### Start Match (CMatchMakeProgressMngr), ported 2026-12-12
 
-After "Start battle?" the flow hands over to CMatchMakeProgressMngr: a league window or
-tournament window, "%s vs. %s Starting the match..." (0xA6..), the battle itself, the
-results, "Completed Tournament Match." (0xAA..) and the Ranking window (0x6). **Not ported
-yet**: the port shows the game's message 0x61 "Battle stopped. Stop processing the match."
-in its place and returns to the top menu. This is the next step (it needs the battle
-loop of the arena and test battles, run for computer teams).
+After "Start battle?" the flow (CMatchMakeFlow, modes 3-0xB) hands over to
+CMatchMakeProgressMngr (ctor `FUN_089597cc`). Port: `match_schedule.c` (the battle
+order), `match_progress.c` (the match: kept records, each battle's set-up, the rating)
+and the screens in `matchmake.c`; `battle_menu.c` builds and starts each battle.
+
+**The flow** (from the trace):
+
+- Yes on "Start battle?" -> flow mode 6: the schedule starts (`FUN_08947ffc`) and each
+  entered team's rating (team card +0x338), battle count (+0x330) and wins (+0x334) are
+  copied aside (KeepMatchTeam `FUN_08838f64`). A Full League picks every pair's map and
+  seed up front.
+- The progress screen's result 1 -> mode 3 builds the battle (`FUN_08949e6c`): the
+  card's CBattleParam (+0x228) whole, battle kind 3, the schedule's home team in the
+  game's team slot 1 (the lower team on the result screen) and the away team in slot 0.
+- After the battle (mode 5) the Battle Mode record "battles" goes up by one and the
+  progress screen comes back (mode 7). A battle ended from the battle menu gives no
+  result and the progress screen opens in its mode 6, "Battle stopped." (0x61); circle
+  or cross then stops the whole match.
+- Finish (result 3, mode 0xB): the kept records are written to the team cards
+  (ReturnMatchTeam `FUN_08839084`) and the card's matches played (+0x390) goes up by one.
+  Stop (result 2, mode 0xA): the kept records are dropped, the team cards don't change.
+
+**The map and seed of each battle** (`FUN_08948798` tournament, `FUN_08948e14` Half
+League, `FUN_0894901c` Full League): with Fixed Random Number Mode (+0x374) the game's
+MT19937 (`game_rng.h`) is seeded from +0x378 and its (battle + 1)'th number v gives the
+map, list[v % n] of the allowed maps (+0x310), and the land's seed v. The battle number is
+the tournament's current match, or the league pair's place in the table. Without it the
+draw is random. The battle's own seed (+0x6d0 of the battle setup) has no counterpart in
+the port: **not ported**.
+
+**The battle order** (`match_schedule.c`, CTournamentGame `FUN_08adaa74..` with
+TOURNAMENT::CTree `FUN_08ada35c`, CLeagueGame `FUN_08929500..`): the tree's matches are
+played deepest first, left to right; a draw sends nobody up (the other side wins the
+next match without a battle). A league plays every pair once (Half) or twice (Full, home
+and away swapped in the second half). Tested by `ctest -R match_schedule`.
+
+**The rating** (`FUN_08839acc`, after each battle, on the kept records): both teams count
+a battle and the winner a win. If the ratings differ by 400 or less the winner takes
+20 + sign(gap) x floor(|gap| x 0.05) from the loser (gap = loser's rating - winner's), so
+beating a stronger team pays more; clamped to 0..99999999. On a rated card (+0x38C 1)
+only the card's own team changes when it meets an installed one. The result screen
+(kind 3) shows "Rating" (design text 0xEE) with "%5d" and "(+%d)" / "(-%d)" instead of
+the durability averages while square is toggled on (sound 0x10). Tested by
+`ctest -R match_schedule` (the rating checks).
+
+**The progress screen** (modes 0 tournament / 1 league):
+
+| Input | What it does |
+|---|---|
+| circle | start the next battle now (sound 0xD); after the last battle: the Ranking (0xC) |
+| cross | "Stop the match?" (0x5A, cursor on No, sound 10) |
+| square (league) | switch the table's display: durability left, OKEs left, time the leader fell, win/loss (sound 0x11) |
+| triangle held + D-pad (league) | Change Battle Card: the next battle moves to another unplayed cell of the half being played |
+| nothing | the battle starts by itself after 20 seconds (5 when the battle speed is Fast); any button held starts the count again; the last 5 (3) seconds show 0xB0 |
+
+The help window shows "%s vs. %s" with the home team first and which battle it is
+(0xA4 final, 0xA5 semifinal, 0xA6 other tournament match, 0xA7 Half League, 0xA8 / 0xA9
+Full League first / second half), then "Completed ..." (0xAA-0xAC). Key guides 0x7B-0x7E
+(a league's right-aligned), the Ranking's 0x7F. Title band: the match type (strings
+3-5), then "Ranking" (6).
+
+The league table (CResultTableWnd `FUN_08931054` / `FUN_0892f70c`): above the diagonal
+the first half's battles, below it the second half's; a played cell shows the row team's
+view, its value in colour 1 (0x0080FF) and the other team's in colour 2 (0xFF3399); the
+corner names the display mode (pointer table 0x08c80ed0). The cursor cell is the next
+battle.
+
+The Ranking (CRankingWnd, `FUN_08a3f9a0`, rows `FUN_08a3ef98`, scores `FUN_08a3f618`
+tournament / `FUN_08a409a0` league, sorted by `FUN_08b41288` with `0x08a3f570`): a
+tournament scores (deepest depth - the shallowest match the team reached) x 1000 + 3 for
+its last match won, 1 drawn; a league wins x 3 + draws. Teams with the same score share a
+place (it isn't written again). circle -> "Finish?" (0x5B), cross -> back to the table,
+up / down scroll a row (a press at an end wraps, `FUN_08a3ff28`).
+
+**Guesses in the port** (not traced, or traced but not compared with PPSSPP):
+
+- The tournament tree's winner lines: the game has a red and a pulsing line list
+  (`FUN_08adce90`, not traced); the port draws a winner's line red and the next
+  battle's lines pulsing.
+- Where each value sits in a league cell, the corner label's place, which cells
+  triangle + D-pad steps over.
+- The Ranking window's names and places are white (traced: 0xFFFFFF with the window's
+  alpha) on the bf_sw1 window, which the port draws light, so they are hard to read; not
+  compared with PPSSPP. A short string after the place (PTR_DAT_08c85640) is set at run
+  time and isn't drawn.
+- Whether the chart or table stays drawn behind the Ranking.
+- The land seed for maps whose land isn't made from a seed (map +8 == 2).
 
 ### The windows beside the menus
 
@@ -171,7 +253,7 @@ large one adds the five limits, Entered Team, Match Time, Damage Settings and th
 - **Known differences left**: Change Match Name uses the port's keyboard (the game opens
   the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with its own look; there is
   no game art to copy).
-- **Not ported**: Start Match's progress screens and battles.
+- **Start Match**: ported 2026-12-12, see "Start Match" above for its guesses.
 - **Rule check (ported 2026-12-11)**: entered teams are checked against the card's
   rules (strings 0x62-0x6E, greyed View Match Chart / Start Match); see
   [team-rules.md](team-rules.md). The mark on a breaking team's row isn't drawn.

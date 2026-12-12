@@ -1934,6 +1934,46 @@ The game's old 2-player team swap (CNetModeMngr on `CNet` / `CNetPTP`, trace in
   refusal, a team-sized packet, finish, leave); two game copies in the cloud with
   screenshots.
 
+## Plan: Matchmaking's Start Match (offline), then in Network Play (2026-12-12)
+
+Start Match is unported: "Start battle?" yes shows message 0x61. The game's pieces
+(trace notes: project file `network-play/matchmaking-start-match-notes.md`, to go
+into docs/matchmaking.md):
+
+- CMatchMakeFlow (FUN_08947a4c) runs CMatchMakeMngr (the menus, ported), then
+  CMatchMakeProgressMngr (FUN_089597cc), then each battle, then the progress screen
+  again, until the match is over.
+- CMatchMakeProgressMngr: the tournament tree (mode 0) or league table (mode 1) with
+  the next pairing ("%s vs. %s Starting the match..." 0xA4-0xA9) and a countdown
+  ("Battle will automatically start in %s seconds." 0xB0: 20 s, 5 s by an option);
+  circle starts now, cross asks "Stop the match?" (0x5A); when every battle is played,
+  "Completed ... Match." (0xAA-0xAC), the ranking window (mode 2) and "Finish?" (0x5B).
+- The schedule and the results: CBattleModeScene's matchmake part (DAT_08c8f138,
+  FUN_088399d4) with CLeagueGame (FUN_08929500) and CTournamentGame (FUN_08adaa74);
+  after each battle (battle kind 3, FUN_0887b758) MATCHMAKE::UpdateResult
+  (FUN_0895d4fc) records the result and sets up the next pairing; the teams' battle
+  counts and ratings change during the match on kept copies (FUN_08838f64 /
+  FUN_08839084, FUN_08839acc: rating +-(20 + sign x floor(|gap| x 0.05)) when the gap is 400 or less).
+
+Steps (each its own PR, tested in the cloud, Windows by the owner):
+
+1. **S1, the schedule**: CTournamentGame / CLeagueGame as plain C (pairings, results,
+   finished, ranking) with a ctest that plays whole tournaments and leagues of 2-16
+   teams with set results and checks the order against the traced code.
+2. **S2, Start Match offline**: the progress screens (tree / table with the next
+   pairing, countdown, Stop the match?, Completed, ranking, Finish?), each battle run
+   with the card's rules and maps as a CPU-vs-CPU battle (the Test Program's battle
+   path), UpdateResult, the card's progress words, and Export Results then working on
+   cards finished in the port.
+3. **S3, Matchmaking in Network Play**: the host runs it, the others follow (NetUi as
+   for the arena), the room's teams as entries (ExtTeamStart + 2), battles through
+   PR 7's lockstep.
+
+Status: S1 and S2 done together in one PR (S1 alone changes nothing on screen):
+`match_schedule.c`, `match_progress.c`, the screens in `matchmake.c`; the trace is in
+docs/matchmaking.md "Start Match". Export Results still needs a rated card made outside
+the game (the card's ids); finishing a match in the port doesn't make one. S3 next.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

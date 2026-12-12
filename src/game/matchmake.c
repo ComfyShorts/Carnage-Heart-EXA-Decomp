@@ -29,6 +29,7 @@
 #include "gu.h"
 #include "key_guide.h"
 #include "match_export.h"
+#include "match_progress.h"
 #include "menu_title.h"
 #include "numeric.h"
 #include "mouse.h"
@@ -324,10 +325,16 @@ typedef enum {
     MM_MESSAGE,  /* 0x20 */
     MM_FILES,    /* CMatchFileWnd: the MATCH / RATE folder's list */
     MM_FILES_IO, /* CMatchFileWnd states 3-6: the file being saved or loaded */
+    /* Start Match: CMatchMakeProgressMngr (ctor FUN_089597cc), its modes 0/1 the chart
+     * or table with the next battle, 2 the ranking, 6 "Battle stopped." (4 and 5, the
+     * yes / no questions, are MM_ASK). */
+    MM_PROGRESS,
+    MM_RANKING,
+    MM_STOPPED,
 } Mode;
 
 enum { POP_OKE, POP_WEAPON, POP_TEAM, POP_CPU, POP_CHIP, POP_MATCH, POP_SIZE, POP_BARRICADE, POP_COND, POPUPS };
-enum { ASK_DELETE, ASK_FIX, ASK_START };
+enum { ASK_DELETE, ASK_FIX, ASK_START, ASK_STOP, ASK_FINISH };
 
 #define TITLE_H 0x19 /* the title stack's height (FUN_0895ef4c), as the port's popups use it */
 #define CARD_SMALL_W 0xD2
@@ -361,6 +368,11 @@ static struct {
     char preview_file[SAVE_FILE_MAX]; /* Import: the file under the cursor read (FUN_088ee1e8) */
     bool preview_busy, preview_read, preview_ok;
     int preview_teams, preview_okes;
+    /* Start Match */
+    float wait;        /* the countdown's seconds so far (progress +0x14) */
+    int display;       /* the league table's display mode, 0-3 (square) */
+    int rank_top, rank_shown; /* the ranking's first row shown, rows that fit */
+    bool battle_now;   /* matchmake_update returns 2 */
 } g;
 
 /* ---- menus ---- */
@@ -1360,6 +1372,9 @@ static void update_files_io(void)
     xfer_message(kind, 3, "Loaded.", true);
 }
 
+static void progress_begin(void);
+static void progress_end(bool keep);
+
 static void update_ask(float dt)
 {
     int r = ui_ask_update(&g.ask, dt);
@@ -1380,14 +1395,160 @@ static void update_ask(float dt)
                 wr(card(i) + C_SEED, (int)SDL_rand_bits());
         }
         break;
-    case ASK_START:
-        if (r == 1) { /* CMatchMakeProgressMngr: not ported yet */
-            SDL_Log("[matchmake] Start Match (CMatchMakeProgressMngr) isn't ported");
-            message(S(0x61), MM_TOP); /* "Battle stopped. ..." stands in for the progress screens */
+    case ASK_START: /* CMatchMakeFlow: the manager's result 3 -> mode 6 (FUN_08947ffc) */
+        if (r == 1 && i >= 0 && match_progress_start(i)) {
+            progress_begin();
             return;
         }
         ui_menu_open(&g.top);
         break;
+    case ASK_STOP: /* progress mode 4: yes -> result 2 (flow mode 0xA, FUN_089484b8) */
+        if (r == 1)
+            progress_end(false);
+        else
+            g.wait = 0;
+        break;
+    case ASK_FINISH: /* progress mode 5: yes -> result 3 (flow mode 0xB, FUN_08948538) */
+        if (r == 1)
+            progress_end(true);
+        break;
+    }
+}
+
+/* ---- Start Match: CMatchMakeProgressMngr ---- */
+
+/* FUN_0895a1f0's begin(0) / begin(1): the chart or table with the next battle, the
+ * countdown from 0. */
+static void progress_begin(void)
+{
+    g.mode = MM_PROGRESS;
+    g.wait = 0;
+    g.battle_now = false;
+    g.lg_rtop = g.lg_ctop = 0;
+    const MatchSchedule *s = match_progress_schedule();
+    if (s && s->type != SCHED_TOURNAMENT)
+        sched_current_cell(s, &g.lg_row, &g.lg_col);
+}
+
+static void progress_end(bool keep)
+{
+    SDL_Log("[matchmake] match %s", keep ? "finished: records kept" : "stopped: records dropped");
+    match_progress_end(keep);
+    g.mode = MM_TOP;
+    ui_menu_open(&g.top);
+}
+
+void matchmake_battle_over(bool completed)
+{
+    g.battle_now = false;
+    if (!match_progress_running()) {
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+        return;
+    }
+    if (completed) { /* flow mode 7: begin(1) */
+        progress_begin();
+        return;
+    }
+    g.mode = MM_STOPPED; /* begin(2): mode 6, "Battle stopped." */
+}
+
+/* Change Battle Card (FUN_08929d34): triangle held, the D-pad moves the next battle to
+ * the nearest cell that direction that can be played next. Which cells it steps over
+ * is a guess. */
+static void progress_pick(const MatchSchedule *s)
+{
+    int dr = 0, dc = 0;
+    if (pad_repeat(PSP_CTRL_UP)) dr = -1;
+    else if (pad_repeat(PSP_CTRL_DOWN)) dr = 1;
+    else if (pad_repeat(PSP_CTRL_LEFT)) dc = -1;
+    else if (pad_repeat(PSP_CTRL_RIGHT)) dc = 1;
+    if (!dr && !dc)
+        return;
+    int r, c;
+    sched_current_cell(s, &r, &c);
+    for (r += dr, c += dc; r >= 0 && c >= 0 && r < s->teams && c < s->teams; r += dr, c += dc)
+        if (sched_cell_pickable(s, r, c) && match_progress_pick(r, c)) {
+            sound_se(SE_CURSOR, 1.0f);
+            sched_current_cell(s, &g.lg_row, &g.lg_col);
+            g.wait = 0;
+            return;
+        }
+    sound_se(SE_ERROR, 1.0f);
+}
+
+/* The countdown (FUN_0895a5c0 / FUN_0895a9c8): 20 seconds, 5 at Fast battle speed;
+ * any button held starts it again. */
+static float progress_limit(void) { return savedata_display_setting(11) == 0 ? 5.0f : 20.0f; }
+static int progress_remaining(void) { return (int)(progress_limit() - g.wait + 1.0f); }
+
+static void update_progress(float dt)
+{
+    const MatchSchedule *s = match_progress_schedule();
+    if (!s) {
+        g.mode = MM_TOP;
+        ui_menu_open(&g.top);
+        return;
+    }
+    bool league = s->type != SCHED_TOURNAMENT;
+    if (league && pad_pressed(PSP_CTRL_SQUARE)) { /* Switch Display */
+        g.display = (g.display + 1) % 4;
+        sound_se(0x11, 1.0f);
+        return;
+    }
+    if (sched_finished(s)) {
+        if (pad_pressed(PSP_CTRL_CIRCLE)) {
+            sound_se(0xC, 1.0f);
+            g.mode = MM_RANKING;
+            g.rank_top = 0;
+        }
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(10, 1.0f);
+        ask(ASK_STOP, S(0x5A), MM_PROGRESS);
+        return;
+    }
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(0xD, 1.0f);
+        g.battle_now = true;
+        return;
+    }
+    if (league && pad_held(PSP_CTRL_TRIANGLE))
+        progress_pick(s);
+    if (pad_held(0xFFFF))
+        g.wait = 0;
+    else
+        g.wait += dt;
+    if (progress_remaining() <= 0) {
+        SDL_Log("[matchmake] countdown over: the next battle starts");
+        g.battle_now = true;
+    }
+}
+
+static void update_ranking(void)
+{
+    const MatchSchedule *s = match_progress_schedule();
+    int n = s ? s->teams : 0;
+    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+        sound_se(SE_DECIDE, 1.0f);
+        ask(ASK_FINISH, S(0x5B), MM_RANKING);
+    } else if (pad_pressed(PSP_CTRL_CROSS)) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = MM_PROGRESS;
+        g.wait = 0;
+    } else if (n > g.rank_shown) { /* FUN_08a3ff28: a row at a time; a press at an end wraps */
+        if (pad_repeat(PSP_CTRL_UP)) {
+            if (g.rank_top > 0)
+                g.rank_top--, sound_se(SE_CURSOR, 1.0f);
+            else if (pad_pressed(PSP_CTRL_UP))
+                g.rank_top = n - g.rank_shown, sound_se(SE_CURSOR, 1.0f);
+        } else if (pad_repeat(PSP_CTRL_DOWN)) {
+            if (g.rank_top + g.rank_shown < n)
+                g.rank_top++, sound_se(SE_CURSOR, 1.0f);
+            else if (pad_pressed(PSP_CTRL_DOWN))
+                g.rank_top = 0, sound_se(SE_CURSOR, 1.0f);
+        }
     }
 }
 
@@ -1419,6 +1580,14 @@ int matchmake_update(float dt)
     case MM_FILES: update_files(dt); break;
     case MM_FILES_IO: update_files_io(); break;
     case MM_ASK: update_ask(dt); break;
+    case MM_PROGRESS: update_progress(dt); break;
+    case MM_RANKING: update_ranking(); break;
+    case MM_STOPPED: /* progress mode 6: circle or cross -> result 2 */
+        if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
+            sound_se(SE_DECIDE, 1.0f);
+            progress_end(false);
+        }
+        break;
     case MM_MESSAGE: /* CDlgMsgWnd: any of circle / cross closes it */
         if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
             g.mode = g.back;
@@ -1431,6 +1600,10 @@ int matchmake_update(float dt)
     if (g.done) {
         SDL_Log("[matchmake] back to the Battle screen");
         return 0;
+    }
+    if (g.battle_now && g.mode == MM_PROGRESS) {
+        g.battle_now = false;
+        return 2;
     }
     return 1;
 }
@@ -1696,12 +1869,38 @@ static void chart_rect(int rank, int p, int *x, int *y, int *w, int *h, bool *le
 
 /* The tree's lines (FUN_08adc888): each one twice, from two CLineStock lists, a shadow
  * 0x23000000 moved 2 px right and down (vtable 0x08ca2e70) and the line 0xFF606060
- * (0x08ca2dc8). Two more stocks (red 0xFF4040FF and a pulsing one) mark the winners'
- * paths after matches are played, which the port does not run yet. */
-static void chart_line(int x, int y, int w, int h)
+ * (0x08ca2dc8). Two more stocks, a red one (0xFF4040FF) and a pulsing one, mark the
+ * winners' paths once matches are played (FUN_08adce90, not traced): the port draws a
+ * winner's line red and the next battle's two lines pulsing red, which is a guess. */
+static void chart_line_c(int x, int y, int w, int h, uint32_t color)
 {
     ui_fill(x + 2, y + 2, w, h, 0x23000000u);
-    ui_fill(x, y, w, h, CHART_LINE);
+    ui_fill(x, y, w, h, color);
+}
+
+static void chart_line(int x, int y, int w, int h) { chart_line_c(x, y, w, h, CHART_LINE); }
+
+/* The schedule shown on the chart / table while a match runs on the selected card. */
+static const MatchSchedule *shown_schedule(void)
+{
+    int i = selected();
+    return i >= 0 && match_progress_card() == i ? match_progress_schedule() : NULL;
+}
+
+/* Side c's line of tree node nd: red once that side won, pulsing for the next battle. */
+static uint32_t node_color(const MatchSchedule *ms, int nd, int c)
+{
+    if (!ms || nd < 0)
+        return CHART_LINE;
+    const SchedNode *d = &ms->node[nd];
+    if (d->result == SCHED_HOME || d->result == SCHED_AWAY)
+        return (d->result == SCHED_HOME) == (c == 0) ? 0xFF4040FFu : CHART_LINE;
+    if (!sched_finished(ms) && ms->order[ms->current] == nd) {
+        float a = 0.5f - 0.5f * SDL_cosf(SDL_GetTicks() / 1000.0f * 3.1415927f * 2.0f);
+        int g8 = 0x60 - (int)(a * 0x20), r8 = 0x60 + (int)(a * 0x9F);
+        return 0xFF000000u | (uint32_t)g8 << 16 | (uint32_t)g8 << 8 | (uint32_t)r8;
+    }
+    return CHART_LINE;
 }
 
 static void chart_team(int team, bool left, int line_y)
@@ -1716,25 +1915,31 @@ static void chart_team(int team, bool left, int line_y)
     ui_text(name, &d, bx + 0x12, by + 4, 1.0f);
 }
 
-/* Teams order[lo .. lo + n - 1] under node (rank, p); a single team is a leaf. */
-static void chart_node(int i, const int *teams, int lo, int n, int rank, int p)
+/* Teams order[lo .. lo + n - 1] under node (rank, p); a single team is a leaf. nd is
+ * the schedule's node there (its tree splits the teams the same way, odd one to the
+ * first side), -1 when no match runs. */
+static void chart_node(const MatchSchedule *ms, int nd, const int *teams, int lo, int n, int rank, int p)
 {
     int x, y, w, h;
     bool left;
     chart_rect(rank, p, &x, &y, &w, &h, &left);
     int na = (n + 1) / 2, nb = n - na;
     int part[2][2] = {{lo, na}, {lo + na, nb}};
+    int child[2] = {-1, -1};
+    if (ms && nd >= 0)
+        child[0] = ms->node[nd].child[0], child[1] = ms->node[nd].child[1];
     if (rank == 0) {
         for (int c = 0; c < 2; c++) {
             bool leaf = part[c][1] == 1;
+            uint32_t col = node_color(ms, nd, c);
             if (c == 0)
-                chart_line(leaf ? 0xA6 : x, y, leaf ? x + 8 - 0xA6 : 8, h);
+                chart_line_c(leaf ? 0xA6 : x, y, leaf ? x + 8 - 0xA6 : 8, h, col);
             else
-                chart_line(x + w - 8, y, leaf ? 0x13A - (x + w - 8) : 8, h);
+                chart_line_c(x + w - 8, y, leaf ? 0x13A - (x + w - 8) : 8, h, col);
             if (leaf)
                 chart_team(teams[part[c][0]], c == 0, y);
             else
-                chart_node(i, teams, part[c][0], part[c][1], 1, c);
+                chart_node(ms, child[c], teams, part[c][0], part[c][1], 1, c);
         }
         ui_pic(ui_part(0x6A), 240 - 32, 0x74 + 1 - 36, 1.0f, false); /* bm_champ, 64 x 72 */
         return;
@@ -1747,11 +1952,11 @@ static void chart_node(int i, const int *teams, int lo, int n, int rank, int p)
             lx = 0xA6, lw = x + w - 0xA6;
         else if (leaf)
             lw = 0x13A - x;
-        chart_line(lx, ly, lw, 2);
+        chart_line_c(lx, ly, lw, 2, node_color(ms, nd, c));
         if (leaf)
             chart_team(teams[part[c][0]], left, ly);
         else if (part[c][1] > 1 && rank < 3)
-            chart_node(i, teams, part[c][0], part[c][1], rank + 1, 2 * p + c);
+            chart_node(ms, child[c], teams, part[c][0], part[c][1], rank + 1, 2 * p + c);
     }
     chart_line(left ? x + w - 2 : x, y + 2, 2, h - 4);
 }
@@ -1768,9 +1973,62 @@ static void chart_node(int i, const int *teams, int lo, int n, int rank, int p)
  * itself crossed out by a black line and a white one under it from w/5 to 4w/5 at
  * h/2 (FUN_0892e504), the cursor cell lit by bf_mpil (0x57) at 0.3 of a pulse
  * (FUN_0892e810). Text (0, 6, 12 x 12) in colour 0x3F3F3F (FUN_0892f70c state 0).
- * Results (no match runs in the port yet) aren't drawn. */
+ *
+ * While a match runs (CResultTableWnd, FUN_08931054 / FUN_0892f70c): a played cell
+ * shows the row team's battle against the column team by the display mode (square):
+ * 0 both durabilities "%3d%%", 1 both OKEs left, 2 the loser's leader time "%3.2f"
+ * right-aligned ("---.--" for a draw), 3 bm_lwin / bm_llose / bm_ldrow (0x61-0x63);
+ * the row team's value in colour 1 (0x0080FF), the other's in colour 2 (0xFF3399).
+ * The corner names the display mode (0x08c80ed0). The cursor cell is the next
+ * battle. Where in the cell each value sits is a guess. */
+#define LG_C1 0xFFFF8000u /* 0x0080FF as ABGR */
+#define LG_C2 0xFF9933FFu /* 0xFF3399 */
+#define LG_C3 0xFF3591C6u /* 0xC69135 */
+
+static void draw_cell(const MatchSchedule *ms, int row, int col, int cx, int cy)
+{
+    if (!sched_cell_shown(ms, row, col))
+        return;
+    SchedRecord me, th;
+    int res = sched_cell_result(ms, row, col, &me, &th);
+    if (res < 0)
+        return;
+    TextStyle c1 = text_style(0, 6, 12, 12, 0, 0, LG_C1, 0), c2 = text_style(0, 6, 12, 12, 0, 0, LG_C2, 0);
+    char a[16], b[16];
+    switch (g.display) {
+    case 0:
+        snprintf(a, sizeof a, "%3d%%", (int)me.durability);
+        snprintf(b, sizeof b, "%3d%%", (int)th.durability);
+        ui_text(a, &c1, cx + 2, cy + 3, 1.0f);
+        ui_text(b, &c2, cx + 0x35 - 2 - (int)strlen(b) * 6, cy + 3, 1.0f);
+        break;
+    case 1:
+        snprintf(a, sizeof a, "%d", (int)me.value1);
+        snprintf(b, sizeof b, "%d", (int)th.value1);
+        ui_text(a, &c1, cx + 0xC, cy + 3, 1.0f);
+        ui_text(b, &c2, cx + 0x35 - 0xC - (int)strlen(b) * 6, cy + 3, 1.0f);
+        break;
+    case 2: {
+        const SchedRecord *loser = res == SCHED_HOME ? &th : &me;
+        if (res == SCHED_DRAW || loser->value2 < 0)
+            snprintf(a, sizeof a, "---.--");
+        else
+            snprintf(a, sizeof a, "%3.2f", loser->value2);
+        ui_text(a, res == SCHED_HOME ? &c2 : &c1, cx + 0x35 - (int)strlen(a) * 6 - 0xB, cy + 3, 1.0f);
+        break;
+    }
+    default: {
+        Picture *pic = ui_part(res == SCHED_HOME ? 0x61 : res == SCHED_AWAY ? 0x62 : 0x63);
+        if (pic)
+            ui_pic(pic, cx + (0x35 - picture_width(pic)) / 2, cy + (0x13 - picture_height(pic)) / 2, 1.0f, false);
+        break;
+    }
+    }
+}
+
 static void draw_league(const int *teams, int n)
 {
+    const MatchSchedule *ms = shown_schedule();
     int x0 = 6, y0 = TITLE_H + 6, w = 0x1DA, h = 0xCE - 2 - y0;
     int rows = SDL_max(1, (h - 0x13) / 0x13), cols = SDL_max(1, (w - 0xBD) / 0x35);
     if (g.lg_row < g.lg_rtop) g.lg_rtop = g.lg_row;
@@ -1782,6 +2040,12 @@ static void draw_league(const int *teams, int n)
     Picture *fs = ui_part(0x65), *fm = ui_part(0x66), *fl = ui_part(0x67);
     TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF3F3F3F, 0);
     char num[12], name[32];
+    if (ms) { /* the corner: the display mode */
+        const char *label = ptr_string(0x0047CED0u, g.display);
+        TextStyle cs = text_style(0, 6, 12, 12, 0, 0, LG_C3, 0);
+        if (label)
+            ui_text(label, &cs, x0 + 4, y0 + 3, 1.0f);
+    }
     for (int r = 0; r < rows && g.lg_rtop + r < n; r++) { /* the rows */
         int k = g.lg_rtop + r, ry = y0 + 0x13 + r * 0x13;
         if (fs)
@@ -1815,7 +2079,9 @@ static void draw_league(const int *teams, int n)
                 ui_fill(lx, ly, lw, 1, 0xFF000000);
                 ui_fill(lx + 1, ly + 1, lw, 1, 0xFFFFFFFF);
             }
-            if (g.lg_rtop + r == g.lg_row && g.lg_ctop + c == g.lg_col) {
+            if (ms)
+                draw_cell(ms, g.lg_rtop + r, g.lg_ctop + c, cx, cy);
+            if (g.lg_rtop + r == g.lg_row && g.lg_ctop + c == g.lg_col && !(ms && sched_finished(ms))) {
                 float a = 0.3f * (0.5f - 0.5f * SDL_cosf(SDL_GetTicks() / 1000.0f * 3.1415927f));
                 Picture *lit = ui_part(0x57);
                 if (lit)
@@ -1837,7 +2103,7 @@ static void draw_chart(void)
         teams[k] = o >= 0 && o < n ? entry_team(i, o) : -1;
     }
     if (rd(card(i) + C_STYLE) == 0 && n >= 2) {
-        chart_node(i, teams, 0, SDL_min(n, TEAM_MAX), 0, 0);
+        chart_node(shown_schedule(), shown_schedule() ? 0 : -1, teams, 0, SDL_min(n, TEAM_MAX), 0, 0);
         return;
     }
     if (n >= 2)
@@ -2015,6 +2281,60 @@ static void draw_stages(void)
                 1.0f);
 }
 
+/* CRankingWnd (Create FUN_08a3e9a4, rows FUN_08a3ef98, draw FUN_08a3f0d4): at
+ * (0xA0, title + 4), 0xC6 wide for a tournament and 300 for a league, a row 0x11 high
+ * plus 0xC, no lower than above the key guide (the port's limit), frame parts
+ * 0xCF-0xD3; the scroll bar (0x42) when not all rows fit. A row: the place "%d" (none
+ * when the same as the row above), the emblem 16 x 16, the team name; a league adds
+ * bm_smwin / bm_smlos / bm_smdor (0x6C-0x6E) at +0xC0 / +0xE2 / +0x104, each with two
+ * digits of sd_num0 (0x54) at +0xD, 9 apart. */
+static void draw_ranking(void)
+{
+    const MatchSchedule *ms = match_progress_schedule();
+    if (!ms)
+        return;
+    SchedRank rk[SCHED_TEAMS];
+    sched_ranking(ms, rk);
+    bool league = ms->type != SCHED_TOURNAMENT;
+    int n = ms->teams, x = 0xA0, y = TITLE_H + 4, w = league ? 300 : 0xC6;
+    int fit = SDL_max(1, (0xCE - 2 - y - 0xC) / 0x11), shown = SDL_min(n, fit);
+    g.rank_shown = shown;
+    g.rank_top = SDL_clamp(g.rank_top, 0, SDL_max(0, n - shown));
+    int h = shown * 0x11 + 0xC;
+    ui_five_piece(0xCF, x, y, w, h);
+    if (shown < n)
+        ui_scroll_bar(x + w - ui_scroll_bar_width() - 2, y + 2, h - 4, n, shown, g.rank_top);
+    TextStyle st = text_style(0, 6, 6, 12, 0, 0, 0xFFFFFFFF, 0);
+    Picture *digits = ui_part(0x54);
+    char buf[32];
+    for (int r = 0; r < shown; r++) {
+        const SchedRank *e = &rk[g.rank_top + r];
+        int ry = y + 6 + r * 0x11;
+        if (e->place > 0) {
+            snprintf(buf, sizeof buf, "%d", e->place);
+            ui_text(buf, &st, x + 5 + (e->place < 10 ? 2 : -3), ry, 1.0f);
+        }
+        int team = match_progress_team(e->team);
+        if (team >= 0) {
+            team_card_draw_emblem_size(team, x + 0x1D, ry - 2, 16);
+            savedata_team_name(team, buf, sizeof buf);
+            ui_text(buf, &st, x + 0x2E, ry, 1.0f);
+        }
+        if (!league)
+            continue;
+        int count[3] = {e->wins, e->losses, e->draws};
+        for (int k = 0; k < 3; k++) {
+            int ix = x + 0xC0 + k * 0x22;
+            ui_pic(ui_part(0x6C + k), ix, ry, 1.0f, false);
+            int v = SDL_clamp(count[k], 0, 99);
+            for (int d = 0; d < 2 && digits; d++) {
+                int digit = d == 0 ? v / 10 : v % 10;
+                picture_draw_rect(digits, ix + 0xD + d * 9, ry, 0, digit * 10, 0, 10, 10, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            }
+        }
+    }
+}
+
 static const char *key_guide(void)
 {
     switch (g.mode) {
@@ -2029,8 +2349,58 @@ static const char *key_guide(void)
         return NULL;
     case MM_STAGES: return S(g.stage_mark[g.stage_cursor] ? 0x77 : 0x76);
     case MM_CHART: return S(selected() >= 0 && rd(card(selected()) + C_FIXED) ? 0x7A : 0x79);
+    case MM_PROGRESS: { /* FUN_0895a1f0: 0x7B-0x7E by style and whether finished */
+        const MatchSchedule *ms = match_progress_schedule();
+        if (!ms)
+            return NULL;
+        bool league = ms->type != SCHED_TOURNAMENT;
+        return S((sched_finished(ms) ? 0x7D : 0x7B) + league);
+    }
+    case MM_RANKING: return S(0x7F);
     default: return NULL;
     }
+}
+
+static int match_style(void)
+{
+    const MatchSchedule *ms = match_progress_schedule();
+    return ms ? SDL_clamp(ms->type, 0, 2) : 0;
+}
+
+/* The progress window's text (FUN_0895a5c0): "%s vs. %s" and what battle it is
+ * (0xA4-0xA9: the final, a semifinal, another tournament match; a half league; a
+ * full league's first or second half), home team first; the countdown 0xB0 in the
+ * last 5 seconds (3 at Fast); "Completed ..." (0xAA-0xAC) once all are played. */
+static const char *progress_help(void)
+{
+    static char buf[256];
+    const MatchSchedule *ms = match_progress_schedule();
+    if (!ms)
+        return NULL;
+    if (sched_finished(ms))
+        return S(0xAA + match_style());
+    int left = progress_remaining();
+    if (left <= (savedata_display_setting(11) == 0 ? 3 : 5)) {
+        char num[12];
+        snprintf(num, sizeof num, "%d", SDL_max(left, 0));
+        return fmt1(buf, sizeof buf, 0xB0, num);
+    }
+    int id;
+    if (ms->type == SCHED_TOURNAMENT) {
+        int round = sched_round(ms);
+        id = round == 0 ? 0xA4 : round == 1 ? 0xA5 : 0xA6;
+    } else if (ms->type == SCHED_HALF_LEAGUE) {
+        id = 0xA7;
+    } else {
+        id = sched_half(ms) ? 0xA9 : 0xA8;
+    }
+    char home[32] = "", away[32] = "";
+    int th = match_progress_team(sched_home(ms)), ta = match_progress_team(sched_away(ms));
+    if (th >= 0)
+        savedata_team_name(th, home, sizeof home);
+    if (ta >= 0)
+        savedata_team_name(ta, away, sizeof away);
+    return fmt2(buf, sizeof buf, id, home, away);
 }
 
 static const char *help_text(void)
@@ -2051,6 +2421,9 @@ static const char *help_text(void)
         return why ? why : S(0x83);
     }
     case MM_CHART: return S(0x84);
+    case MM_PROGRESS: return progress_help();
+    case MM_RANKING: return S(0xAD + match_style());
+    case MM_STOPPED: return S(0x61);
     case MM_MESSAGE: return g.message;
     default: return NULL;
     }
@@ -2097,6 +2470,8 @@ static int titles(MenuTitle *tt)
     case MM_CHART: sub[k++] = 10; break;
     case MM_NAME: sub[k++] = 0xB; break;
     case MM_TRANSFER: case MM_FILES: case MM_FILES_IO: sub[k++] = 0xC; break;
+    case MM_PROGRESS: case MM_STOPPED: sub[k++] = 3 + match_style(); break;
+    case MM_RANKING: sub[k++] = 3 + match_style(); sub[k++] = 6; break;
     default: break;
     }
     for (int j = 0; j < k && n < MENU_TITLE_MAX; j++)
@@ -2171,6 +2546,14 @@ void matchmake_draw(void)
         draw_chart();
         draw_info(5);
         break;
+    case MM_PROGRESS:
+    case MM_STOPPED:
+        draw_chart();
+        break;
+    case MM_RANKING:
+        draw_chart();
+        draw_ranking();
+        break;
     case MM_TRANSFER:
     case MM_FILES:
     case MM_FILES_IO:
@@ -2189,7 +2572,10 @@ void matchmake_draw(void)
     const char *guide = key_guide();
     if (guide && !g.naming) {
         TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
-        key_guide_draw(guide, ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
+        int kx = 1;
+        if (g.mode == MM_PROGRESS && match_style() != 0) /* a league's: right-aligned */
+            kx = SDL_max(1, 0x1DE - key_guide_width(guide, &kst)); /* port: keyboard prompts can be wider */
+        key_guide_draw(guide, ui_part(0xE0), &kst, kx, 0xCE, 1.0f);
     }
     if (g.naming)
         osk_draw();
@@ -2199,6 +2585,8 @@ void matchmake_draw(void)
         ui_help_draw(io_help());
     else if (g.mode == MM_MESSAGE)
         ui_help_draw_kind(help_text(), g.message_ok ? UI_HELP_NORMAL : UI_HELP_ERROR);
+    else if (g.mode == MM_ASK && (g.back == MM_PROGRESS || g.back == MM_RANKING))
+        ui_help_draw(g.back == MM_RANKING ? S(0xAD + match_style()) : progress_help());
     else
         ui_help_draw(help_text());
     sceGuEnable(GU_TEXTURE_2D);

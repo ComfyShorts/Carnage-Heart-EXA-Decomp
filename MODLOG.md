@@ -2,6 +2,40 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Matchmaking's Start Match (offline)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `src/game/match_schedule.c/.h` (new): the battle order of tournaments and leagues
+    (CTournamentGame / CLeagueGame), the league table's cells and the ranking.
+  - `src/game/match_progress.c/.h` (new): the running match: kept team records, each
+    battle's teams, map and seed (Fixed Random Number Mode), results, the rating
+    (FUN_08839acc), Finish / Stop.
+  - `src/game/game_rng.h` (new): the game's MT19937, shared with startup.c.
+  - `matchmake.c/.h`: the progress screens (tournament tree / league table with results,
+    countdown, Change Battle Card, display modes, Ranking, Stop / Finish questions,
+    "Battle stopped."), in place of the 0x61 stand-in.
+  - `battle_menu.c`, `battle.c`, `battle_pause.h`: battle kind 3 (Matchmaking) built
+    from the card; the result goes back into the match; a battle quit from the battle
+    menu stops it.
+  - `battle_result.c/.h`: the result screen's Rating view (square) for kind 3.
+  - `savedata.c/.h`: `savedata_team_set_word`.
+  - `tests/match_schedule_test.c` + ctest `match_schedule` (orders, play-throughs,
+    table, ranking, rating).
+  - Docs: matchmaking.md "Start Match", DESIGN plan, README.
+- **Why:** the owner's "just do them all": Matchmaking's offline Start Match first, then
+  Matchmaking in Network Play.
+- **Real or guess or not tested:**
+  - real (traced): the flow, battle order, map / seed draw, rating, ranking scores and
+    sort, progress inputs, countdown, texts, key guides, league display modes, colours;
+  - guesses: the tree's winner lines, value places in league cells, which cells
+    Change Battle Card steps over, the Ranking's white text on a light window (traced
+    white, hard to read: needs a PPSSPP shot), the battle seed +0x6d0 (not ported);
+  - tested: `ctest -R match_schedule`; cloud game runs of a 3-team tournament (2 battles,
+    ratings 1020 / 980 then 1039 / 981, Ranking, Finish) and a 3-team half league.
+    Windows: **not tested**.
+
 ## 2026-12-12: Team Formation's Wireless Connection between PCs (Network Play plan, PR 8)
 
 - **Date:** 2026-12-12

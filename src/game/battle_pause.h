@@ -39,9 +39,10 @@ enum {
 };
 
 /* The battle's kind (CBattleParam +0x6c4, FUN_0887e440), which picks the menu's rows
- * from the masks at 0x08bce418: Test Program 1, Battle Arena 2, a Battle Mode mission
- * 6 (7 outside missions 0-0x25). */
-enum { BKIND_TEST = 1, BKIND_ARENA = 2, BKIND_MISSION = 6 };
+ * from the masks at 0x08bce418: Test Program 1, Battle Arena 2, Matchmaking 3 (the
+ * flow's FUN_08948798..: FUN_0887e438(param, 3)), a Battle Mode mission 6 (7 outside
+ * missions 0-0x25). */
+enum { BKIND_TEST = 1, BKIND_ARENA = 2, BKIND_MATCH = 3, BKIND_MISSION = 6 };
 
 /* The speed rule (CBattleScene update): how many battle steps this update runs and
  * how long each is. Normal: one of dt. Slow / Frame: one of dt when the time since

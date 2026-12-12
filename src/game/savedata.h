@@ -232,6 +232,8 @@ void savedata_team_owner(int team, char *out, size_t n);
 /* A word of the card: +0x330 the battles (FUN_08ad3494, "Battles No."), +0x334
  * (FUN_08ad34a4), +0x338 the rating (FUN_08ad34b4). */
 int savedata_team_word(int team, int offset);
+/* Sets such a word (Matchmaking's ReturnMatchTeam, FUN_08ad34bc / 349c / 34ac). */
+void savedata_team_set_word(int team, int offset, int value);
 uint8_t *savedata_team_emblem_edit(int team);
 /* The player's name: the Battle Mode block's first bytes (CCarnageHeart + 0x860F0,
  * FUN_0889ead8), set with a strcpy (FUN_089ee9f0). Typed on the keyboard, up to 12

@@ -69,6 +69,10 @@ void battle_menu_start_story(void);
  * PC; the host drives it and the clients follow. battle_menu_update returns 0 when
  * Network Play is over (back to the title). */
 void battle_menu_start_net(bool story);
+/* The battle has ended, as its result screen opens (CBattleSceneMngr FUN_088754d8):
+ * a Matchmaking battle's result goes into the match (FUN_0887b758). */
+struct Battle;
+void battle_menu_battle_ended(const struct Battle *b);
 /* After a battle: a won mission moves the story on (FUN_08818ff0). */
 void battle_menu_battle_over(int result);
 /* The hub has ended because the step is done (battle_menu_update returned 0). */

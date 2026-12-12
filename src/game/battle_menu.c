@@ -3,6 +3,8 @@
  * the screens not listed are left out and logged. */
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_result.h"
+#include "battle_sim.h"
 #include "bgm_custom.h"
 
 #include <stdio.h>
@@ -30,6 +32,7 @@
 #include "oke_menu.h"
 #include "osk.h"
 #include "matchmake.h"
+#include "match_progress.h"
 #include "netplay_battle.h"
 #include "netplay_lobby.h"
 #include "shop_menu.h"
@@ -299,7 +302,7 @@ typedef struct NetUi {
 } NetUi;
 #define NET_UI_VERSION 3
 _Static_assert(sizeof(NetUi) <= NETBATTLE_UI_MAX, "NetUi must fit the UI message");
-enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION };
+enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION, LAUNCH_MATCH };
 #define NET_ARENA_TEAMS 2
 static void arena_pics_close(void);
 static void arena_pics_update(float dt);
@@ -363,6 +366,7 @@ static struct {
     int mission_rec;        /* the mission record of the battle built, -1 none */
     int soft_card;          /* Start Test Program's OKE in progress (port option), -1 none */
     int launched;           /* LAUNCH_*: the flow that built the battle, for its record */
+    int match_team;         /* Matchmaking: the home team (battle side 0), a team card */
     char after_file[0x41], after_id[0x41]; /* its _succeed / _fail script, to play */
     bool overlay;           /* a hidden script plays over a screen drawn on its own */
     /* The mission screen (CBattleMissionMngr, see open_mission). */
@@ -1150,6 +1154,36 @@ static const char *record_string(int rec, uint32_t off)
     return p ? gamedata_string(p) : NULL;
 }
 
+/* FUN_088754d8 fills the battle's figures per side (FUN_0885fa6c OKEs standing,
+ * FUN_0885faf4 the average durability of the members, a wreck 0, FUN_08861f48 when
+ * the leader fell), then FUN_0887b758 keeps the two sides' ratings around
+ * MATCHMAKE::UpdateResult for the result screen. */
+void battle_menu_battle_ended(const Battle *b)
+{
+    if (g.launched != LAUNCH_MATCH || !b)
+        return;
+    MatchBattleResult r;
+    memset(&r, 0, sizeof r);
+    r.result = b->result < 0 ? 2 : b->result;
+    for (int side = 0; side < 2; side++) {
+        float sum = 0.0f;
+        int n = 0;
+        for (int i = 0; i < b->count; i++) {
+            const Oke *o = &b->oke[i];
+            if (o->side != side)
+                continue;
+            float hp = o->hp > 0 && o->hp_max > 0 ? (float)o->hp / (float)o->hp_max : 0.0f;
+            sum += hp > 1.0f ? 1.0f : hp;
+            n++;
+            r.okes_left[side] += o->hp > 0;
+        }
+        r.durability[side] = n ? sum / (float)n * 100.0f : 0.0f;
+        r.leader_down[side] = b->leader_down[side];
+    }
+    match_progress_result(&r);
+    battle_result_set_ratings(r.rating_before, r.rating_after);
+}
+
 void battle_menu_battle_over(int result)
 {
     /* The battle records each flow adds one to after its battle, whatever the result:
@@ -1162,6 +1196,12 @@ void battle_menu_battle_over(int result)
         savedata_record_add(REC_ARENA);
     else if (g.launched == LAUNCH_MISSION)
         savedata_record_add(REC_MISSIONS);
+    else if (g.launched == LAUNCH_MATCH) { /* CMatchMakeFlow mode 5 (FUN_08947f38), then mode 7 */
+        savedata_record_add(REC_BATTLES);
+        g.launched = LAUNCH_NONE;
+        matchmake_battle_over(true);
+        return;
+    }
     g.launched = LAUNCH_NONE;
     if (!g.story)
         return;
@@ -1246,6 +1286,11 @@ void battle_menu_movie_message(int status)
 
 void battle_menu_resume(void)
 {
+    if (g.launched == LAUNCH_MATCH) { /* ended from the battle menu: no result (FUN_0889dedc set) */
+        savedata_record_add(REC_BATTLES);
+        g.launched = LAUNCH_NONE;
+        matchmake_battle_over(false);
+    }
     music_menu();
     g.message = NULL;
     if (g.after_id[0]) {
@@ -1415,6 +1460,47 @@ static void build_arena_battle(void)
     s->arena = true;
     s->kind = BKIND_ARENA; /* FUN_088098e0 */
     SDL_Log("[battle-menu] Battle Arena: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
+            s->count[0], s->team_label[1], s->count[1], s->stage, s->map, s->time_limit);
+}
+
+/* Matchmaking's battle (CMatchMakeFlow FUN_08948798 / FUN_08948e14 / FUN_0894901c):
+ * the card's CBattleParam copied whole, kind 3, the away team in the battle's slot 0
+ * and the home team in slot 1 (FUN_08ad34cc), that is the home team on the port's
+ * side 0 (below on the result screen) and the away team on side 1,
+ * the map and the land's seed handed to CPresetStage::CreateLand (FUN_08a35844).
+ * The seed replaces the file's where the stage takes a seed (+8 == 1, every Select
+ * Map stage); a stage with its own (+8 == 2) keeps it (guess: CreateLand's use of its
+ * argument isn't traced). The battle's own seed at +0x6d0 has no port counterpart. */
+static void build_match_battle(const MatchBattle *mb)
+{
+    BattleSetup *s = &g.setup;
+    memset(s, 0, sizeof *s);
+    g.launched = LAUNCH_MATCH;
+    g.match_team = mb->team[0];
+    for (int side = 0; side < 2; side++) {
+        int team = mb->team[side];
+        for (int m = 0; m < TEAM_MEMBERS; m++) {
+            int card = savedata_team_member(team, m);
+            if (card >= 0)
+                setup_card(s, side, s->count[side], card, savedata_team_spot(team, m));
+        }
+        savedata_team_name(team, s->team_label[side], sizeof s->team_label[side]);
+    }
+    s->stage = mb->stage;
+    resolve_stage(s);
+    uint32_t row = STAGE_TABLE + (uint32_t)s->stage * 0x14u;
+    if (s->stage >= 0 && s->stage < 0xAF && gamedata_word(row + 8, 0) == 1) {
+        s->land_seed_set = true;
+        s->land_seed = mb->seed;
+    }
+    s->time_limit = mb->time_limit;
+    s->map_size = stage_size(s->stage, SDL_clamp((int)mb->map_size / 180 - 1, 0, 2));
+    s->barricade = mb->barricade;
+    s->condition = mb->condition;
+    for (int d = 0; d < DAMAGE_ROWS; d++)
+        s->damage_off[d] = !mb->damage_on[d];
+    s->kind = BKIND_MATCH;
+    SDL_Log("[battle-menu] Matchmaking: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
             s->count[0], s->team_label[1], s->count[1], s->stage, s->map, s->time_limit);
 }
 
@@ -2652,12 +2738,21 @@ static int update_stack(float dt)
             ui_menu_open(&g.mode);
         }
         break;
-    case SCR_MATCHMAKE:
-        if (!matchmake_update(dt)) {
+    case SCR_MATCHMAKE: {
+        int r = matchmake_update(dt);
+        if (r == 2) { /* Start Match: the next battle (CMatchMakeFlow mode 3) */
+            MatchBattle mb;
+            if (match_progress_battle(&mb)) {
+                build_match_battle(&mb);
+                return 2;
+            }
+            matchmake_battle_over(false); /* FUN_08949e6c failed: mode 5 goes on as stopped */
+        } else if (!r) {
             pop();
             ui_menu_open(&g.select);
         }
         break;
+    }
     case SCR_LESSON:
         if (!lesson_screen_update(dt)) {
             pop();
@@ -3625,7 +3720,7 @@ static int record_arena(int y)
  * has the same window at the same place (CShopMngr +0x6E4, FUN_08a73798). */
 int battle_menu_player_team(void)
 {
-    return g.arena_team;
+    return g.launched == LAUNCH_MATCH ? g.match_team : g.arena_team;
 }
 
 void battle_menu_draw_vp(void)
