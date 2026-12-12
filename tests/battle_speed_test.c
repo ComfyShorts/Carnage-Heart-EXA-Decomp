@@ -49,6 +49,15 @@ int main(int argc, char **argv)
     float sdt = 0.0f;
 
     CHECK(run(BSPEED_NORMAL, dt, 90, &sdt) == 90 && sdt == dt, "Normal: 90 steps of dt in 90 updates");
+    /* port: --fixed-step (battle_pause.h) */
+    g_battle_fixed_step = true;
+    CHECK(run(BSPEED_NORMAL, 1.0f / 60.0f, 600, &sdt) == 300 && sdt == BATTLE_FIXED_STEP,
+          "fixed step at 60 fps: 300 steps of 1/30 s in 10 s");
+    CHECK(run(BSPEED_NORMAL, 1.0f / 30.0f, 300, &sdt) == 300, "fixed step at 30 fps: one step an update");
+    CHECK(run(BSPEED_NORMAL, 1.0f / 144.0f, 1440, &sdt) == 300, "fixed step at 144 fps: 300 steps in 10 s");
+    CHECK(run(BSPEED_NORMAL, 0.5f, 1, &sdt) == BATTLE_FIXED_MAX, "fixed step after a 0.5 s stall: at most %d steps",
+          BATTLE_FIXED_MAX);
+    g_battle_fixed_step = false;
     /* Slow: the wait has to pass 0.1 s, so every 4th update at 30 a second */
     CHECK(run(BSPEED_SLOW, dt, 4, &sdt) == 1, "Slow: the first step on the 4th update");
     CHECK(run(BSPEED_SLOW, dt, 3, &sdt) == 0, "Slow: none in the first 3 updates");

@@ -2,6 +2,30 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: fixed-step, deterministic battles (Network Play plan, PR 2)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/battle_hash.c`: `battle_state_hash`, a fingerprint of a battle's
+    state for the coming lockstep.
+  - New `--fixed-step` (`battle_pause.c`): Normal-speed battles in 1/30 s steps, at
+    most 4 per drawn frame. Off by default. Doc:
+    `docs/mod-features/fixed-battle-step.md`.
+  - New test `chexa-battle-lockstep-test` (ctest `battle_lockstep`); fixed-step checks
+    added to `chexa-battle-speed-test`.
+  - docs/network-play.md: the PSP's battle step rate, traced.
+- **Why:** step 2 of the Network Play plan: battles must run identically on every PC.
+- **Real or guess or not tested:**
+  - the PSP's step rule (frame length, skipped step while a pad is missing): real
+    (`FUN_08864c64`, main loop);
+  - the simulation is deterministic at the fixed step (3600 steps, two processes): tested
+    in the cloud on Linux; the same exe on Windows is **not tested**;
+  - battle.c's map ground, scenery and debris aren't in the test yet (PR 7);
+  - a cloud game run with `--fixed-step` reached a mission battle that played normally.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle
+  with `CarnageHeartEXA-PC.exe --fixed-step`; it should play as usual.
+
 ## 2026-12-11: the team rule check (CBreachRegulation)
 
 - **Date:** 2026-12-11

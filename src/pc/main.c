@@ -113,6 +113,7 @@
 #include "modelview.h"
 #include "story.h"
 #include "battle.h"
+#include "battle_pause.h"
 #include "battle_menu.h"
 #include "battle_sim.h"
 #include "scene.h"
@@ -468,6 +469,8 @@ int main(int argc, char **argv)
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--battle-hints"))
             g_battle_hints = true;
+        else if (!strcmp(argv[i], "--fixed-step")) /* port: Normal-speed battles in 1/30 s steps */
+            g_battle_fixed_step = true;
         else if (!strcmp(argv[i], "--button-prompts") && i + 1 < argc) {
             int p = settings_prompts_parse(argv[++i]);
             if (p >= 0)
@@ -610,7 +613,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [ISO] [--iso FILE] [--eboot FILE] [--reset-iso] [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [ISO] [--iso FILE] [--eboot FILE] [--reset-iso] [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--fixed-step] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--hold N FRAMES BUTTON] [--drag|--rdrag|--mdrag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

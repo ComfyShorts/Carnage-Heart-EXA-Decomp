@@ -1639,6 +1639,27 @@ Steps:
 Status 2026-12-11: steps 1-4 done on the branch (not committed yet); details and what
 is left out in [team-rules.md](team-rules.md).
 
+## Plan: fixed-step, deterministic battles (Network Play PR 2, 2026-12-12)
+
+Lockstep (docs/network-play.md section 4) needs every PC to run a battle identically.
+Steps:
+
+1. Trace the PSP's step rate. Done: one step per frame of the frame's own length
+   (usually 1/30 s); in a network battle no step while a pad is missing.
+2. `battle_state_hash` (`src/game/battle_hash.c`): FNV-1a over everything
+   `battle_sim_step` changes, without pointers (they differ between processes).
+3. `--fixed-step` (`battle_pause.c`): Normal speed in 1/30 s steps, at most 4 per
+   drawn frame. Off by default; network battles will turn it on.
+4. `chexa-battle-lockstep-test`: a 3-on-3 battle with a scripted manual OKE, twice in
+   one process and once in a second process, hash compared every step; a different
+   pad must change the hash.
+
+Not covered yet (PR 7): what `battle.c` adds around the simulation (the map's ground
+height, scenery and debris it steps), which the network battle must run the same way.
+
+Status 2026-12-12: steps 1-4 done on the branch (not committed yet). The battle sim
+gave identical hashes for 3600 steps in both processes on the first try.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

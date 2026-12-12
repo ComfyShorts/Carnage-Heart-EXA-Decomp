@@ -61,6 +61,8 @@ enum {
 
 /* ---- the pure rules ---- */
 
+bool g_battle_fixed_step;
+
 int battle_speed_steps(int speed, float dt, BattleSpeedClock *clock, float *step_dt)
 {
     *step_dt = dt;
@@ -80,6 +82,17 @@ int battle_speed_steps(int speed, float dt, BattleSpeedClock *clock, float *step
         return 0;
     }
     default:
+        if (g_battle_fixed_step) { /* port: see battle_pause.h */
+            *step_dt = BATTLE_FIXED_STEP;
+            clock->acc += dt;
+            int n = (int)(clock->acc / BATTLE_FIXED_STEP + 1e-4f);
+            if (n > BATTLE_FIXED_MAX) {
+                n = BATTLE_FIXED_MAX;
+                clock->acc = 0.0f;
+            } else
+                clock->acc = SDL_max(0.0f, clock->acc - (float)n * BATTLE_FIXED_STEP);
+            return n;
+        }
         clock->acc = 0.0f;
         return 1;
     }
