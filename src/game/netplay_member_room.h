@@ -30,7 +30,8 @@
 
 void member_room_start(SaveKind kind);
 void member_room_event(const NetEvent *ev);
-/* One frame. 0 once the player has left the room (the caller ends the session). */
+/* One frame. 0 once the player has left the room (the caller ends the session), 2
+ * once everybody has entered and the game starts (the Battle screen, netplay_battle.c). */
 int member_room_update(float dt);
 
 void member_room_draw(void);

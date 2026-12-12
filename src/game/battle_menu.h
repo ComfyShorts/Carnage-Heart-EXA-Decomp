@@ -65,6 +65,10 @@ int battle_menu_player_team(void);
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */
 void battle_menu_start_story(void);
+/* Network Play (netplay_battle.h): the Battle screen alone after a room, on every
+ * PC; the host drives it and the clients follow. battle_menu_update returns 0 when
+ * Network Play is over (back to the title). */
+void battle_menu_start_net(bool story);
 /* After a battle: a won mission moves the story on (FUN_08818ff0). */
 void battle_menu_battle_over(int result);
 /* The hub has ended because the step is done (battle_menu_update returned 0). */

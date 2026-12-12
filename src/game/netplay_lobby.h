@@ -26,7 +26,8 @@
 /* Opens the lobby with the save just loaded (`kind`: the kind of save). */
 void netplay_lobby_start(SaveKind kind);
 
-/* One frame. Returns 0 once the player has ended Network Play (back to the title). */
+/* One frame. Returns 0 once the player has ended Network Play (back to the title), 2
+ * when a room has started the game: the session stays up for netplay_battle.c. */
 int netplay_lobby_update(float dt);
 
 /* CNetPlayString::GetString: text `id` (0..0xB8), "" without the EBOOT. */

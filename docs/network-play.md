@@ -300,6 +300,63 @@ manual OKEs `FUN_089a2114` counts (the player's own in that team), where the
 bf_tra_playket / playsel frames sit on a slot (measured from the pictures), and that
 the players' OKEs travel as plain card data to the host, who keeps the slots.
 
+### 3.4 After the room: the game flow and the Battle screen, traced (2026-12-12, for PR 6)
+
+- **`CNetPlayGameFlow`** (constructor `FUN_0897cb7c`, update switch `FUN_0897ccac`):
+  mode 0 starts `CNetPlayGameMatchingMngr` (`FUN_0898036c`, windows Entrance /
+  Connect Ad hoc / Succeed / Failed: the PSP joining the battle's ad hoc group);
+  mode 1 waits for it (result 2 -> mode 2, else mode 4 failure); mode 2
+  (`FUN_0897d308`) reads the player's save kind from the game user record
+  (`FUN_08981324`, +0x10: 1 Story, 2 Battle), sets the game's Story / Battle mode
+  (`FUN_0889dc38`) and pushes **`CBattleSelectFlow`** (`FUN_0887f7c0`), the ordinary
+  Battle screen (Test Program, Battle Arena, Matchmaking; Mission instead of
+  Matchmaking on a Story save). A Story save on the host's side with network state 2
+  goes another way first (`FUN_08ae0df0`, not traced). Mode 3 waits for that flow to
+  end, then 5 / 6 leave; 4 is the failure path.
+- **The network state** is a singleton (`DAT_08c8e46c`, `FUN_089d30e8`, 0x50 bytes):
+  `FUN_089d297c` = Network Play is on, `+0x30` (`FUN_089d27b4`) = **2 host, 1 client**.
+- **`CBattleSelectFlow`'s impl** (`FUN_0887fe8c`) makes a **UI synchroniser** at
+  +0x11f4: offline `FUN_089d48f4` (does nothing), on the host
+  `CNetPlayUiSynchronizerModeParent` (`FUN_089d5174`), on a client
+  `CNetPlayUiSynchronizerModeChild` (`FUN_089d497c`); on a client it also makes the
+  default controller the **NetPlayChildController** (`FUN_08805b5c`, object
+  `FUN_08974a74`). That controller passes the pad through except while Network Play
+  is on with the client state: then the buttons read as released and the sticks as
+  centred (`FUN_08974e20` / `FUN_08974f44`), unless the client's own dialog is up
+  (`FUN_0886205c`). **So a client's own buttons do nothing on the host's menus.**
+- **Mode changes go through the synchroniser**: the flow's setMode (`FUN_08880a04`)
+  only changes mode when the synchroniser is not a child. The parent's change
+  (`FUN_089d5290`) sends a message carrying the UI path (`CNetPlayUiPath`, a stack of
+  screen names), the old and new mode and a 0x104-byte block; the child
+  (`FUN_089d4f44`, message type 0x44C) checks the path and the old mode match its own
+  and then applies the new mode (or asks the host again). While a client waits for
+  the host it shows the busy icon (`FUN_08b205a4`). Every screen of the Battle flow
+  has its own synchroniser in the same way ("procPopUiSynchronizerMode").
+- Also made at start-up (`FUN_08806960`, `CApplication::Start`):
+  `CNetPlayChildScreen` (`FUN_089758b4`), `CNetPlayEventDialog`, the "player
+  disconnected" announcement and the network busy icon.
+
+- **Leaving**: when `CNetPlayGameFlow` ends, `CNetPlayFlow` goes on to mode 10
+  (`FUN_0897c4b4`, the network shuts down) and 0xB (the flow ends): back to the title.
+- **Texts** for this part (CNetPlayString): 0x05 / 0x06 "Wireless play has ended.
+  Return to Title Screen.", 0x0B "Communication has been disconnected. ...", 0x0D
+  "Disconnected from all players. ...", 0x11 "End network play and return to Title
+  Screen?" (asked from the battle menu, `FUN_08879f38`), 0x12 "#oEnd Wireless Play",
+  0xB1 "Player %s is disconnected.".
+- The Battle Arena's result dialog has a network text of its own (`FUN_0880acec`, id
+  0x28 with a Battle save in Network Play), so network battles are fought from the
+  Battle screen's own screens (Battle Arena at least).
+
+Not traced yet: how Battle Arena / Test Program field the room's teams in Network
+Play; the 0x104-byte block's contents per screen; whether the Battle screen's cross
+asks 0x11 (the port does: guess); the host's Story-save path (`FUN_08ae0df0`).
+
+**In the port (PR 6a)**: `src/game/netplay_battle.c` runs the session after the room
+(the lobby hands over when a room reports that everybody has entered) and is the
+port's synchroniser: the host's Battle screen sends a small state block (the item
+under the cursor, the question or notice open, its button) whenever it changes; a
+client applies the newest one. `pad_set_released` is the NetPlayChildController.
+
 ## 4. How battles stay in sync
 
 **Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
@@ -489,8 +546,11 @@ the internet).
 - PR 4 (the game's network layer: rooms, joining, messages, pad packets): merged, PR 122.
 - PR 5 (screens) is split in three: 5a the lobby (merged, PR 123, section 3.1), 5b
   the Team Recruitment room (merged, PR 124, section 3.2), 5c the Member Recruitment
-  room (done on the branch, not committed yet: `src/game/netplay_member_room.c`,
-  section 3.3).
+  room (merged, PR 125, section 3.3).
+- PR 6 (the Battle screen in Network Play, section 3.4) is split in three. 6a (done on
+  the branch, not committed yet): the hand-over from both rooms, the Battle menu
+  followed by the clients (`src/game/netplay_battle.c`, `battle_menu_start_net`), the
+  end question and the notices. 6b Battle Arena, 6c Test Program / Matchmaking.
 
 ### What still needs tracing (done inside the PR that needs it)
 

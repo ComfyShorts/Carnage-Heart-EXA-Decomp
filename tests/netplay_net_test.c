@@ -17,6 +17,7 @@
 #include "netplay_lobby.h"
 #include "savedata.h"
 #include "team_trade.h"
+#include "netplay_battle.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -263,6 +264,74 @@ static int team_client(bool second)
     return second ? (answer == NET_REFUSE_FULL ? 0 : 1) : (answer == 0 ? 0 : 1);
 }
 
+/* ---- the Battle screen after a room (netplay_battle.c) ---- */
+
+/* The host sends two screen states, waits for the client's "got both", then ends
+ * Network Play; the client checks it sees the newest state and then the end. */
+static int battle_host(void)
+{
+    NetUser me = user("Battle Host", 0);
+    if (!netplay_host(&me, NET_ROOM_TEAM, NET_SPEED_NORMAL, g_port, g_lan))
+        return 2;
+    uint64_t t0 = SDL_GetTicks();
+    bool joined = false;
+    while (SDL_GetTicks() - t0 < LIMIT_MS && !joined) {
+        NetEvent ev;
+        while (netplay_poll(&ev))
+            joined |= ev.type == NET_EVENT_JOINED;
+        SDL_Delay(10);
+    }
+    if (!joined)
+        return 3;
+    netplay_battle_begin();
+    uint8_t a[4] = {1, 2, 3, 4}, b[4] = {1, 2, 3, 5};
+    netplay_battle_send_ui(a, sizeof a);
+    netplay_battle_send_ui(a, sizeof a); /* the same again: not sent */
+    netplay_battle_send_ui(b, sizeof b);
+    SDL_Delay(1500); /* the client takes them */
+    for (int i = 0; i < 50; i++) {
+        netplay_battle_update();
+        SDL_Delay(10);
+    }
+    netplay_battle_end_play();
+    netplay_battle_close();
+    return 0;
+}
+
+static int battle_client(void)
+{
+    NetUser me = user("Battle Client", 1);
+    if (!netplay_join(&me, "127.0.0.1", g_port, 0, NET_SPEED_ANY))
+        return 2;
+    uint64_t t0 = SDL_GetTicks();
+    bool joined = false;
+    while (SDL_GetTicks() - t0 < LIMIT_MS && !joined) {
+        NetEvent ev;
+        while (netplay_poll(&ev))
+            joined |= ev.type == NET_EVENT_JOINED;
+        SDL_Delay(10);
+    }
+    if (!joined)
+        return 3;
+    netplay_battle_begin();
+    uint8_t got[4] = {0}, last[4] = {0};
+    int takes = 0;
+    bool ended = false, ends = false;
+    while (SDL_GetTicks() - t0 < LIMIT_MS && !ended) {
+        netplay_battle_update();
+        if (netplay_battle_take_ui(got, sizeof got)) {
+            takes++;
+            memcpy(last, got, sizeof last);
+        }
+        if (netplay_battle_take_notice(&ends))
+            ended = true;
+        SDL_Delay(10);
+    }
+    netplay_battle_close();
+    printf("battle client: %d state(s) taken, last %d, end notice %d (ends %d)\n", takes, last[3], ended, ends);
+    return last[3] == 5 && ended && ends ? 0 : 1;
+}
+
 /* ---- the parent ---- */
 
 static SDL_Process *spawn(const char *self, const char *role, int n)
@@ -322,6 +391,8 @@ int main(int argc, char **argv)
         if (!strcmp(role, "fast-client")) return fast_client();
         if (!strcmp(role, "team-host")) return team_host();
         if (!strcmp(role, "team-client")) return team_client(n == 2);
+        if (!strcmp(role, "battle-host")) return battle_host();
+        if (!strcmp(role, "battle-client")) return battle_client();
         return 2;
     }
 
@@ -423,6 +494,18 @@ int main(int argc, char **argv)
     CHECK(rc == 0, "the first player joined the Team Recruitment room (exit %d)", rc);
     rc = wait_for(host);
     CHECK(rc == 0, "team room host (exit %d)", rc);
+
+    /* The Battle screen after a room: the host's screen state reaches the client, the
+     * host ends Network Play and the client is told. */
+    g_port = 47220;
+    g_lan = 47221;
+    host = spawn(argv[0], "battle-host", 0);
+    SDL_Delay(300);
+    SDL_Process *bc = spawn(argv[0], "battle-client", 1);
+    rc = wait_for(bc);
+    CHECK(rc == 0, "Battle screen: the client gets the host's newest state and the end (exit %d)", rc);
+    rc = wait_for(host);
+    CHECK(rc == 0, "Battle screen host (exit %d)", rc);
 
     printf("%s\n", g_fails ? "FAILED" : "all passed");
     return g_fails ? 1 : 0;

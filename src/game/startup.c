@@ -25,6 +25,7 @@
 #include "battle_menu.h"
 #include "entrance.h"
 #include "netplay_lobby.h"
+#include "netplay_battle.h"
 #include "modelview.h"
 #include "pad.h"
 #include "shop_menu.h"
@@ -436,6 +437,7 @@ static void main_loop(void)
         pad_update(step);
         sound_update();
         float dt = (float)step * (1.0f / 60.0f);
+        int lobby_r = 1;
         if (entrance_running == 3)
             modelview_update(dt);
         else if (entrance_running == 1 && !entrance_update(dt)) {
@@ -453,7 +455,18 @@ static void main_loop(void)
             } else {
                 entrance_running = start_mode(SAVE_STORY, entrance_loaded());
             }
-        } else if (entrance_running == 5 && !netplay_lobby_update(dt)) {
+        } else if (entrance_running == 5 && (lobby_r = netplay_lobby_update(dt)) != 1) {
+            if (lobby_r == 2) { /* CNetPlayFlow mode 8: CNetPlayGameFlow, the Battle screen */
+                netplay_battle_begin();
+                battle_mode_start_net(entrance_selection() != 1);
+                entrance_running = 6;
+            } else {
+                SDL_Log("[startup] Network Play ended: back to the title");
+                entrance_start();
+                entrance_running = 1;
+            }
+        } else if (entrance_running == 6 && !battle_mode_update(dt)) {
+            netplay_battle_close(); /* CNetPlayFlow mode 10: the session ends */
             SDL_Log("[startup] Network Play ended: back to the title");
             entrance_start();
             entrance_running = 1;

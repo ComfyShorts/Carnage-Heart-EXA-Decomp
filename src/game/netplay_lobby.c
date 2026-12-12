@@ -187,6 +187,7 @@ static struct {
     bool lobby_open;
     bool team_room;       /* L_ROOM is the Team Recruitment room's screen */
     bool member_room;     /* L_ROOM is the Member Recruitment room's screen */
+    bool game;            /* the room started the game: netplay_battle.c goes on */
     float t;
 } g;
 
@@ -419,15 +420,20 @@ void netplay_lobby_start(SaveKind kind)
     next_start_notice();
 }
 
-static void end_lobby(void)
+static void close_lobby(void)
 {
-    netplay_leave();
     lobby_listen(false);
     if (g.drawn)
         render_remove_node(render_instance(), &g);
     g.drawn = false;
     g.running = false;
     menu_title_reset();
+}
+
+static void end_lobby(void)
+{
+    netplay_leave();
+    close_lobby();
 }
 
 static void update_menu(float dt)
@@ -644,10 +650,15 @@ int netplay_lobby_update(float dt)
             break;
         }
         if (g.team_room || g.member_room) {
-            if (!(g.team_room ? team_room_update(dt) : member_room_update(dt))) {
+            int rr = g.team_room ? team_room_update(dt) : member_room_update(dt);
+            if (rr == 0) {
                 SDL_Log("[netplay] left the room");
                 netplay_leave();
                 open_menu();
+            } else if (rr == 2) { /* CNetPlayFlow mode 8: CNetPlayGameFlow takes over */
+                SDL_Log("[netplay] everybody entered: on to the Battle screen");
+                close_lobby(); /* the session stays: the room is the game's now */
+                g.game = true;
             }
             break;
         }
@@ -676,7 +687,7 @@ int netplay_lobby_update(float dt)
         break;
     }
     }
-    return g.running ? 1 : 0;
+    return g.running ? 1 : g.game ? 2 : 0;
 }
 
 /* ---- drawing ---- */

@@ -67,6 +67,7 @@ enum { ITEM_REGISTER = 0, ITEM_ENTER = 1 };
 
 static struct {
     bool running, host, leave;
+    bool go; /* everybody entered: on to the Battle screen */
     SaveKind kind;
     RoomState state, after_notice;
     UiMenu menu;          /* +0xa4 */
@@ -79,7 +80,6 @@ static struct {
     bool ready;           /* host: the client answered the start */
     float start_t, t;
     int help_id;          /* the help kept under a question (FUN_089c99a4 keeps it) */
-    const char *port_text;
     uint8_t file[TEAM_FILE_SIZE];
 } g;
 
@@ -336,19 +336,12 @@ static void enter_wait(void)
     g.menu.active = false;
 }
 
-/* After the start: the PSP goes to the host's battle menu (PR 6, not ported yet). */
+/* After the start: CNetPlayGameFlow opens the Battle screen (netplay_battle.c); the
+ * room's update reports 2 and the lobby hands over. */
 static void started(void)
 {
-    SDL_Log("[netplay] team room: both teams registered, the game would start now (PR 6)");
-    for (int s = 0; s < NET_MAX_USERS; s++)
-        g.entered[s] = false;
-    if (g.host)
-        netplay_set_room_state(NET_STATE_OPEN);
-    g.port_text = "Both teams are registered.\n"
-                  "Starting the game (the host's\n"
-                  "battle menu) isn't in the PC port\n"
-                  "yet: back to the room.";
-    notice(g.port_text, R_MENU);
+    SDL_Log("[netplay] team room: both teams registered, the game starts");
+    g.go = true;
 }
 
 int team_room_update(float dt)
@@ -439,7 +432,7 @@ int team_room_update(float dt)
         }
         break;
     }
-    return g.running ? 1 : 0;
+    return !g.running ? 0 : g.go ? 2 : 1;
 }
 
 /* ---- drawing ---- */

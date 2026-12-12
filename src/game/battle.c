@@ -3976,6 +3976,14 @@ void battle_mode_start_mission(int rec)
 }
 void battle_mode_start_story(void) { mode_start(true, true); }
 
+/* Network Play (CNetPlayGameFlow mode 2, FUN_0897d308): the Battle screen alone, in
+ * Story or Battle play mode as the player's save is (battle_menu_start_net). */
+void battle_mode_start_net(bool story)
+{
+    mode_start(story, false);
+    battle_menu_start_net(story);
+}
+
 /* ---- replays ---- */
 
 /* The replay has ended or was stopped: back to the result screen of the battle it

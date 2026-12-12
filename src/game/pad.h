@@ -5,6 +5,7 @@
 #ifndef GAME_PAD_H
 #define GAME_PAD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* frames: vertical blanks since the last update (the main loop's time step). */
@@ -23,5 +24,11 @@ int pad_trigger(uint32_t mask); /* FUN_08b0eaf4 */
 int pad_chord(uint32_t mask);
 /* The chord as a direction, 0 up then clockwise (diagonals from two keys); -1 none. */
 int pad_chord_dir(void);
+
+/* Network Play: a client's Battle screens follow the host's, so the game swaps in the
+ * NetPlayChildController (FUN_08974a74 / FUN_08974e20): every button reads as
+ * released and the stick as centred until it is swapped back. Takes effect at the
+ * next pad_update. */
+void pad_set_released(bool released);
 
 #endif

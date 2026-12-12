@@ -30,6 +30,8 @@
 #include "oke_menu.h"
 #include "osk.h"
 #include "matchmake.h"
+#include "netplay_battle.h"
+#include "netplay_lobby.h"
 #include "shop_menu.h"
 #include "team_menu.h"
 #include "team_card.h"
@@ -260,6 +262,19 @@ typedef enum {
 
 enum { TEAM_ENEMY, TEAM_FRIEND };
 enum { ASK_TEST, ASK_ARENA, ASK_TITLE, ASK_MISSION };
+
+/* Network Play (netplay_battle.h): what the host's Battle screen has open over its
+ * menu, sent to the clients with the item under the cursor. */
+enum { NET_ASK_NONE = 0, NET_ASK_END = 1, NET_ASK_PORT = 2 };
+
+typedef struct NetUi {
+    uint8_t version;    /* NET_UI_VERSION */
+    int8_t select_id;   /* the Battle menu item under the host's cursor (its id) */
+    uint8_t ask;        /* NET_ASK_* */
+    int8_t ask_cursor;  /* the question's button (0 yes, 1 no) */
+    int8_t port_item;   /* NET_ASK_PORT: the item chosen */
+} NetUi;
+#define NET_UI_VERSION 1
 enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION };
 
 static struct {
@@ -303,6 +318,13 @@ static struct {
     char value[4][24];
     BattleSetup setup;
     bool back_to_title;
+    /* Network Play (netplay_battle.c): the Battle screen after a room. */
+    bool net, net_host;
+    NetUi net_ui;           /* host: what was sent; client: what it shows */
+    bool net_notice;        /* a session notice is open (each PC's own, g.ask) */
+    bool net_notice_ends;   /* ... and Network Play is over when it closes */
+    char net_text[160];
+    bool net_over;          /* back to the title */
     /* Story Mode: the hub (CBriefingMngr) instead of the Battle Mode top menu. */
     bool story;
     bool story_advance;     /* the step is done: back to CTutorialFlow */
@@ -564,7 +586,7 @@ static void normalize_test(void)
         savedata_set_test_stage(2);
 }
 
-static void menu_start(bool story)
+static void menu_start(bool story, bool net)
 {
     memset(&g, 0, sizeof g);
     g.story = story;
@@ -596,11 +618,166 @@ static void menu_start(bool story)
         return;
     }
     SDL_Log("[battle-menu] the briefing hub (CBriefingMngr), %d items", g.mode.count);
-    play_field(FIELD_HUB); /* a lesson's first script, hidden on the hub */
+    if (!net)
+        play_field(FIELD_HUB); /* a lesson's first script, hidden on the hub */
 }
 
-void battle_menu_start(void) { menu_start(false); }
-void battle_menu_start_story(void) { menu_start(true); }
+void battle_menu_start(void) { menu_start(false, false); }
+void battle_menu_start_story(void) { menu_start(true, false); }
+
+/* ---- Network Play: the Battle screen after a room ----
+ *
+ * CNetPlayGameFlow mode 2 (FUN_0897d308) sets Story or Battle play mode from the
+ * player's save (FUN_08981324) and pushes CBattleSelectFlow: the Battle menu alone,
+ * every PC with its own save's items. The host drives it; a client's buttons read as
+ * released (pad_set_released, the NetPlayChildController) and its menu follows the
+ * host's (the UI synchroniser, FUN_089d5174 / FUN_089d497c). Leaving it ends Network
+ * Play and goes back to the title (CNetPlayFlow modes 9 -> 10 -> 0xB). */
+void battle_menu_start_net(bool story)
+{
+    menu_start(story, true);
+    g.net = true;
+    g.net_host = netplay_battle_host();
+    g.net_ui = (NetUi){NET_UI_VERSION, -1, NET_ASK_NONE, 0, -1};
+    g.stack[0] = SCR_SELECT;
+    g.depth = 1;
+    ui_menu_open(&g.select);
+    pad_set_released(!g.net_host);
+    SDL_Log("[battle-menu] Network Play: the Battle screen (CBattleSelectFlow), %s, %s save, %d items",
+            g.net_host ? "host" : "client", story ? "Story" : "Battle", g.select.count);
+}
+
+static void net_finish(void)
+{
+    pad_set_released(false);
+    netplay_battle_close();
+    g.net_over = true;
+    g.back_to_title = true;
+}
+
+static int net_select_index(int id)
+{
+    for (int i = 0; i < g.select.count; i++)
+        if (g.select.item[i].id == id)
+            return i;
+    return -1;
+}
+
+/* The question or notice the host has open, on any PC. "End network play and return
+ * to Title Screen?" is CNetPlayString 0x11 (the battle menu asks it, FUN_08879f38;
+ * that the Battle screen's cross asks it too is a guess). The port notice stands for
+ * the screens PR 6b / 6c network. */
+static void net_open_ask(int ask, int item, int cursor)
+{
+    if (ask == NET_ASK_END) {
+        ui_ask_open(&g.ask, netplay_string(0x11), battle_yes_no(true), battle_yes_no(false), cursor);
+    } else if (ask == NET_ASK_PORT) {
+        int i = net_select_index(item);
+        SDL_snprintf(g.net_text, sizeof g.net_text, "%s in Network Play\nisn't in the PC port yet.",
+                     i >= 0 ? g.select.item[i].text : "That screen");
+        ui_ask_open(&g.ask, g.net_text, battle_yes_no(true), NULL, 0);
+    }
+}
+
+static int update_net_host(float dt)
+{
+    UiMenu *m = &g.select;
+    if (g.net_ui.ask != NET_ASK_NONE) {
+        int r = ui_ask_update(&g.ask, dt);
+        if (r >= 0) {
+            sound_se(r ? SE_DECIDE : SE_CANCEL, 1.0f);
+            if (g.net_ui.ask == NET_ASK_END && r == 1) {
+                SDL_Log("[battle-menu] Network Play: the host ends it");
+                netplay_battle_end_play();
+                net_finish();
+                return 1;
+            }
+            g.net_ui.ask = NET_ASK_NONE;
+            g.net_ui.port_item = -1;
+        }
+    } else {
+        m->active = true;
+        if (ui_menu_input(m))
+            g.message = NULL;
+        if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
+            UiMenuItem *it = &m->item[m->cursor];
+            if (it->disabled) {
+                sound_se(SE_ERROR, 1.0f);
+                g.message = s_mode(0x16);
+            } else {
+                sound_se(SE_DECIDE, 1.0f);
+                g.net_ui.ask = NET_ASK_PORT;
+                g.net_ui.port_item = (int8_t)it->id;
+                net_open_ask(NET_ASK_PORT, it->id, 0);
+            }
+        } else if (pad_pressed(PSP_CTRL_CROSS)) {
+            sound_se(SE_CANCEL, 1.0f);
+            g.net_ui.ask = NET_ASK_END;
+            net_open_ask(NET_ASK_END, -1, 1);
+        }
+    }
+    g.net_ui.select_id = m->count > 0 ? (int8_t)m->item[m->cursor].id : -1;
+    g.net_ui.ask_cursor = (int8_t)g.ask.cursor;
+    netplay_battle_send_ui(&g.net_ui, sizeof g.net_ui);
+    return 1;
+}
+
+static int update_net_client(float dt)
+{
+    NetUi u;
+    if (netplay_battle_take_ui(&u, sizeof u) && u.version == NET_UI_VERSION) {
+        int i = net_select_index(u.select_id);
+        if (i >= 0 && i != g.select.cursor) {
+            g.select.cursor = i;
+            sound_se(SE_CURSOR, 1.0f);
+        }
+        if (u.ask != g.net_ui.ask) {
+            if (u.ask == NET_ASK_NONE)
+                g.ask.open = false;
+            else
+                net_open_ask(u.ask, u.port_item, u.ask_cursor);
+            sound_se(u.ask != NET_ASK_NONE ? SE_DECIDE : SE_CANCEL, 1.0f);
+        }
+        if (u.ask != NET_ASK_NONE)
+            g.ask.cursor = u.ask_cursor;
+        g.net_ui = u;
+    }
+    g.select.active = true;
+    if (g.net_ui.ask != NET_ASK_NONE)
+        ui_ask_update(&g.ask, dt); /* its fade; the buttons read as released */
+    return 1;
+}
+
+static int update_net(float dt)
+{
+    netplay_battle_update();
+    bool ends = false;
+    const char *text = netplay_battle_take_notice(&ends);
+    if (text) {
+        SDL_strlcpy(g.net_text, text, sizeof g.net_text);
+        g.net_notice = true;
+        g.net_notice_ends = g.net_notice_ends || ends;
+        ui_ask_open(&g.ask, g.net_text, battle_yes_no(true), NULL, 0);
+        pad_set_released(false); /* the PC's own dialog takes its own buttons */
+    }
+    ui_menu_update(&g.select, dt);
+    if (g.net_notice) {
+        if (ui_ask_update(&g.ask, dt) >= 0) {
+            sound_se(SE_CANCEL, 1.0f);
+            g.net_notice = false;
+            if (g.net_notice_ends) {
+                net_finish();
+            } else {
+                pad_set_released(!g.net_host);
+                if (g.net_ui.ask != NET_ASK_NONE)
+                    net_open_ask(g.net_ui.ask, g.net_ui.port_item, g.net_ui.ask_cursor);
+            }
+        }
+        return 1;
+    }
+    return g.net_host ? update_net_host(dt) : update_net_client(dt);
+}
+
 
 bool battle_menu_story_advanced(void) { return g.story_advance; }
 bool battle_menu_is_story(void) { return g.story; }
@@ -2000,6 +2177,14 @@ int battle_menu_update(float dt)
         }
         return 1;
     }
+    if (g.net) {
+        update_net(dt);
+        if (g.back_to_title) {
+            SDL_Log("[battle-menu] Network Play over: back to the title");
+            return 0;
+        }
+        return 1;
+    }
     for (int i = 0; i < g.depth; i++) {
         UiMenu *m = menu_of(g.stack[i]);
         if (m)
@@ -3141,6 +3326,8 @@ void battle_menu_draw(void)
             from = i;
     for (int i = from; i < g.depth; i++)
         draw_screen(g.stack[i], i == g.depth - 1);
+    if (g.net && g.ask.open) /* Network Play's question or notice over the menu */
+        ui_ask_draw(&g.ask);
     if (top() != SCR_SCENE) {
         MenuTitle titles[MENU_TITLE_MAX];
         menu_title_draw(titles, battle_menu_titles(titles, MENU_TITLE_MAX));
