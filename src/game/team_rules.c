@@ -110,6 +110,22 @@ void team_rules_set_owner(int (*owner)(int card))
     g_owner = owner;
 }
 
+/* The controller port a manual OKE's card is played with: offline the one pad (0); in
+ * Network Play the port of the player who brought it, the host's (0) for a card no
+ * player brought (FUN_089815fc, FUN_08981494, FUN_08980cb0). */
+int team_rules_card_port(int card)
+{
+    if (!g_owner)
+        return 0;
+    int who = g_owner(card);
+    return who >= 0 ? who : 0;
+}
+
+bool team_rules_net(void)
+{
+    return g_owner != NULL;
+}
+
 /* FUN_088916e0: two or more manual OKEs on cards in use. In Network Play the other
  * path (FUN_088917c4): a manual OKE's card twice, or two manual OKEs of the same
  * player (FUN_089815fc's user; a card no user brought is the host's, -1 none). */

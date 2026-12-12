@@ -64,8 +64,11 @@ Program's English message reads oddly; the port does the same.
 For each entered team, in order: the rule check (string 0x62 blank / no member, 0x63
 too many OKEs with the number, 0x64 too heavy, 0x65 two manual OKEs, 0x66-0x6B the
 first OKE that uses a forbidden body / weapon / option / CPU / chip or is overloaded).
-Then a manual OKE breaks the rule when the entered teams hold more than one (offline
-every manual OKE is played with the one pad: 0x6C). With the condition Defeat Leader
+Then manual OKEs are counted per controller port and per card: a manual OKE breaks the
+rule when its port has two or more among the entered teams, or its card is entered
+twice (0x6C offline, where every manual OKE is played with the one pad; 0x6D in
+Network Play, where each player's own OKEs use their own port, so each PC may bring
+one manual OKE; `FUN_08b88c20` with `FUN_089815fc` / `FUN_08980cb0`). With the condition Defeat Leader
 (3) the first slot must hold a member (0x6E). Any breach greys View Match Chart (help
 0xBF) and Start Match (0xC0), and Select Team shows the text under the cursor when the
 team is entered.

@@ -30,9 +30,9 @@ static struct {
     bool got_new;
     char notice[160];
     bool has_notice, notice_ends;
-    uint8_t match_sent[NETBATTLE_MATCH_MAX], match_got[NETBATTLE_MATCH_MAX];
-    size_t match_sent_size, match_got_size;
-    bool match_new;
+    uint8_t match_sent[2][NETBATTLE_MATCH_MAX], match_got[2][NETBATTLE_MATCH_MAX];
+    size_t match_sent_size[2], match_got_size[2];
+    bool match_new[2];
     uint8_t start[NETBATTLE_START_MAX];
     size_t start_size;
     bool start_new;
@@ -118,13 +118,16 @@ void netplay_battle_update(void)
             } else if (ev.msg_type == NETBATTLE_MSG_ASK && g.host) {
                 if (g.sent_size)
                     netplay_send(ev.slot, NETBATTLE_MSG_UI, g.sent, g.sent_size, true);
-                if (g.match_sent_size)
-                    netplay_send(ev.slot, NETBATTLE_MSG_MATCH, g.match_sent, g.match_sent_size, true);
-            } else if (ev.msg_type == NETBATTLE_MSG_MATCH && !g.host && ev.slot == 0 &&
-                       ev.size <= NETBATTLE_MATCH_MAX) {
-                memcpy(g.match_got, ev.data, ev.size);
-                g.match_got_size = ev.size;
-                g.match_new = true;
+                for (int part = 1; part >= 0; part--) /* the cards first */
+                    if (g.match_sent_size[part])
+                        netplay_send(ev.slot, part ? NETBATTLE_MSG_MATCH_CARDS : NETBATTLE_MSG_MATCH,
+                                     g.match_sent[part], g.match_sent_size[part], true);
+            } else if ((ev.msg_type == NETBATTLE_MSG_MATCH || ev.msg_type == NETBATTLE_MSG_MATCH_CARDS) && !g.host &&
+                       ev.slot == 0 && ev.size <= NETBATTLE_MATCH_MAX) {
+                int part = ev.msg_type == NETBATTLE_MSG_MATCH_CARDS;
+                memcpy(g.match_got[part], ev.data, ev.size);
+                g.match_got_size[part] = ev.size;
+                g.match_new[part] = true;
             } else if (ev.msg_type == NETBATTLE_MSG_START && !g.host && ev.slot == 0 &&
                        ev.size <= NETBATTLE_START_MAX) {
                 memcpy(g.start, ev.data, ev.size);
@@ -174,24 +177,24 @@ bool netplay_battle_take_ui(void *state, size_t size)
     return true;
 }
 
-void netplay_battle_send_match(const void *state, size_t size)
+void netplay_battle_send_match(int part, const void *state, size_t size)
 {
-    if (!g.active || !g.host || size > NETBATTLE_MATCH_MAX)
+    if (!g.active || !g.host || part < 0 || part > 1 || size > NETBATTLE_MATCH_MAX)
         return;
-    if (size == g.match_sent_size && !memcmp(state, g.match_sent, size))
+    if (size == g.match_sent_size[part] && !memcmp(state, g.match_sent[part], size))
         return;
-    memcpy(g.match_sent, state, size);
-    g.match_sent_size = size;
-    netplay_send(NET_TO_ALL, NETBATTLE_MSG_MATCH, state, size, true);
+    memcpy(g.match_sent[part], state, size);
+    g.match_sent_size[part] = size;
+    netplay_send(NET_TO_ALL, part ? NETBATTLE_MSG_MATCH_CARDS : NETBATTLE_MSG_MATCH, state, size, true);
 }
 
-size_t netplay_battle_take_match(void *state, size_t max)
+size_t netplay_battle_take_match(int part, void *state, size_t max)
 {
-    if (!g.match_new || g.match_got_size > max)
+    if (part < 0 || part > 1 || !g.match_new[part] || g.match_got_size[part] > max)
         return 0;
-    g.match_new = false;
-    memcpy(state, g.match_got, g.match_got_size);
-    return g.match_got_size;
+    g.match_new[part] = false;
+    memcpy(state, g.match_got[part], g.match_got_size[part]);
+    return g.match_got_size[part];
 }
 
 bool netplay_battle_notice_pending(bool *ends)

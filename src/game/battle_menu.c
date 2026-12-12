@@ -873,9 +873,12 @@ static void net_send_match(void)
     static uint8_t buf[NETBATTLE_MATCH_MAX];
     if (top() != SCR_MATCHMAKE)
         return;
-    size_t n = matchmake_net_fill(buf, sizeof buf);
+    size_t n = matchmake_net_fill_cards(buf, sizeof buf); /* the cards first: the screen opens on them */
     if (n)
-        netplay_battle_send_match(buf, n);
+        netplay_battle_send_match(1, buf, n);
+    n = matchmake_net_fill(buf, sizeof buf);
+    if (n)
+        netplay_battle_send_match(0, buf, n);
 }
 
 static int update_net_host(float dt)
@@ -1134,7 +1137,10 @@ static int update_net_client(float dt)
         arena_pics_update(dt);
     if (top() == SCR_MATCHMAKE) { /* the host's cards and screen */
         static uint8_t buf[NETBATTLE_MATCH_MAX];
-        size_t n = netplay_battle_take_match(buf, sizeof buf);
+        size_t n = netplay_battle_take_match(1, buf, sizeof buf);
+        if (n)
+            matchmake_net_apply_cards(buf, n);
+        n = netplay_battle_take_match(0, buf, sizeof buf);
         if (n)
             matchmake_net_apply(buf, n);
         matchmake_net_tick(dt);

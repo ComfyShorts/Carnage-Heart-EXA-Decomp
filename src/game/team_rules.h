@@ -66,6 +66,10 @@ int team_rules_weight(const int cards[3]);
 int team_rules_card_status(int card);
 /* FUN_089ee26c on the card: a program holds a chip that reads the pad. */
 bool team_rules_manual(int card);
+/* The controller port a manual OKE on this card is played with (0 offline). */
+int team_rules_card_port(int card);
+/* Network Play's rule paths are on (team_rules_set_owner set). */
+bool team_rules_net(void);
 
 /* FUN_08891fc8 on a team made of `cards` (card indices, -1 none) whose status is
  * `status` (0 unused). True when nothing breaks the rules. */

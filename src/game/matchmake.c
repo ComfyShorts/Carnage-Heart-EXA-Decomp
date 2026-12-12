@@ -33,6 +33,7 @@
 #include "menu_title.h"
 #include "numeric.h"
 #include "mouse.h"
+#include "netplay_net.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
@@ -727,14 +728,26 @@ static bool manual_member(int team, int m)
     return c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c);
 }
 
-/* FUN_08b88c20 on card i with `teams` entered. */
+/* FUN_08b88c20 on card i with `teams` entered. Manual OKEs are counted per controller
+ * port (offline all on port 0; in Network Play each player's own, FUN_08980cb0) and
+ * per card: two manual OKEs on one port, or one manual card entered twice, break the
+ * rule (0x6C offline, 0x6D in Network Play). */
 static void check_entries(int i, const int *teams, int n)
 {
     const uint8_t *rules = reg(i);
-    int manual = 0;
+    int per_port[NET_MAX_USERS] = {0};
+    static int per_card[NET_CARD_END];
+    memset(per_card, 0, sizeof per_card);
     for (int e = 0; e < n; e++)
         for (int m = 0; m < 3; m++)
-            manual += teams[e] >= 0 && manual_member(teams[e], m);
+            if (teams[e] >= 0 && manual_member(teams[e], m)) {
+                int c = savedata_team_member(teams[e], m);
+                int port = team_rules_card_port(c);
+                if (port >= 0 && port < NET_MAX_USERS)
+                    per_port[port]++;
+                if (c < NET_CARD_END)
+                    per_card[c]++;
+            }
     int victory = rd(rules + R_COND); /* CBattleParam +0 (FUN_0887e210) */
     for (int e = 0; e < TEAM_MAX; e++) {
         EntryCheck *c = &g_check[e];
@@ -749,11 +762,17 @@ static void check_entries(int i, const int *teams, int n)
             continue;
         }
         bool clash = false;
-        for (int m = 0; m < 3; m++)
-            clash |= manual_member(c->team, m) && manual >= 2;
+        for (int m = 0; m < 3; m++) {
+            if (!manual_member(c->team, m))
+                continue;
+            int card = savedata_team_member(c->team, m);
+            int port = team_rules_card_port(card);
+            clash |= port >= 0 && port < NET_MAX_USERS && per_port[port] >= 2;
+            clash |= card < NET_CARD_END && per_card[card] >= 2;
+        }
         if (clash) {
             c->breach = true;
-            snprintf(c->text, sizeof c->text, "%s", S(0x6C));
+            snprintf(c->text, sizeof c->text, "%s", S(team_rules_net() ? 0x6D : 0x6C));
         } else if (victory == 3 && savedata_team_member(c->team, 0) < 0) {
             c->breach = true;
             snprintf(c->text, sizeof c->text, "%s", S(0x6E));
@@ -1695,9 +1714,23 @@ static bool progress_mode(Mode m, Mode back)
            (m == MM_ASK && (back == MM_PROGRESS || back == MM_RANKING));
 }
 
+size_t matchmake_net_fill_cards(void *out, size_t max)
+{
+    if (max < NET_KEEP_SIZE)
+        return 0;
+    memcpy(out, g_save.battle + NET_KEEP_START, NET_KEEP_SIZE);
+    return NET_KEEP_SIZE;
+}
+
+void matchmake_net_apply_cards(const void *data, size_t size)
+{
+    if (size == NET_KEEP_SIZE)
+        memcpy(g_save.battle + NET_KEEP_START, data, NET_KEEP_SIZE);
+}
+
 size_t matchmake_net_fill(void *out, size_t max)
 {
-    size_t need = sizeof(MatchNetUi) + NET_KEEP_SIZE;
+    size_t need = sizeof(MatchNetUi);
     if (max < need)
         return 0;
     MatchNetUi u;
@@ -1745,13 +1778,14 @@ size_t matchmake_net_fill(void *out, size_t max)
         sched_current_cell(ms, &r, &c);
         u.cur_row = (int8_t)r, u.cur_col = (int8_t)c;
     }
-    u.wait = g.wait;
+    /* the countdown in whole seconds, so the block changes once a second, not every
+     * frame (progress_remaining gives the same number from it) */
+    u.wait = SDL_ceilf(g.wait);
     if (g.mode == MM_ASK && g.ask.question)
         SDL_strlcpy(u.question, g.ask.question, sizeof u.question);
     if (g.message)
         SDL_strlcpy(u.message, g.message, sizeof u.message);
     memcpy(out, &u, sizeof u);
-    memcpy((uint8_t *)out + sizeof u, g_save.battle + NET_KEEP_START, NET_KEEP_SIZE);
     return need;
 }
 
@@ -1759,13 +1793,12 @@ size_t matchmake_net_fill(void *out, size_t max)
  * did, then takes the host's cursors. */
 void matchmake_net_apply(const void *data, size_t size)
 {
-    if (size < sizeof(MatchNetUi) + NET_KEEP_SIZE)
+    if (size < sizeof(MatchNetUi))
         return;
     MatchNetUi u;
     memcpy(&u, data, sizeof u);
     if (u.version != NET_UI_VERSION)
         return;
-    memcpy(g_save.battle + NET_KEEP_START, (const uint8_t *)data + sizeof u, NET_KEEP_SIZE);
     Mode m = (Mode)u.mode, back = (Mode)u.back;
     if (m > MM_STOPPED || back > MM_STOPPED)
         return;
