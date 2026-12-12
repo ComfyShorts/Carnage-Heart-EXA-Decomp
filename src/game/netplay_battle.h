@@ -18,12 +18,18 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 enum {
     NETBATTLE_MSG_UI = 0x0701,  /* host -> all: the Battle screen's state block */
     NETBATTLE_MSG_END = 0x0702, /* host -> all: the host ended Network Play */
     NETBATTLE_MSG_ASK = 0x0703, /* client -> host: send the state again */
+    NETBATTLE_MSG_START = 0x0704, /* host -> all: a battle starts (its BattleSetup) */
+    NETBATTLE_MSG_PAD = 0x0705,   /* all -> all, unreliable: a NetPadPacket (lockstep) */
+    NETBATTLE_MSG_HASH = 0x0706,  /* all -> all: battle frame u32 + state hash u64 */
 };
+
+#define NETBATTLE_START_MAX 4096
 
 #define NETBATTLE_UI_MAX 512
 
@@ -46,10 +52,25 @@ bool netplay_battle_take_ui(void *state, size_t size);
  * the host left (0x0B), everybody else left (0x0D) or the host ended it (0x06). With
  * *ends set, Network Play is over once the notice is closed. Taking it clears it. */
 const char *netplay_battle_take_notice(bool *ends);
+/* Whether a notice waits (not taken), and whether it ends Network Play. */
+bool netplay_battle_notice_pending(bool *ends);
 
 /* Host: "End network play and return to Title Screen?" was answered yes: the others
  * are told. */
 void netplay_battle_end_play(void);
+/* Network battles (PR 7a). Host: the battle to start, sent to everybody. Client: the
+ * host's newest start not taken yet (false when none). */
+void netplay_battle_send_start(const void *setup, size_t size);
+bool netplay_battle_take_start(void *setup, size_t size);
+/* The lockstep's packets (netplay_lockstep.h's send callback) and the desync check's
+ * hashes go to everybody; what arrives is handed to the lockstep. */
+void netplay_battle_send_pad(const void *data, size_t size, void *user);
+void netplay_battle_send_hash(uint32_t frame, uint64_t hash);
+/* This PC's room slot (its lockstep port). */
+int netplay_battle_slot(void);
+/* The mask of room slots in use. */
+unsigned netplay_battle_slots(void);
+
 /* Leaves the session. */
 void netplay_battle_close(void);
 

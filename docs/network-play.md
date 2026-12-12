@@ -586,8 +586,13 @@ the internet).
 - PR 6 (the Battle screen in Network Play, section 3.4) is split in three. 6a (done on
   the branch, not committed yet): the hand-over from both rooms, the Battle menu
   followed by the clients (`src/game/netplay_battle.c`, `battle_menu_start_net`), the
-  end question and the notices: merged, PR 126. 6b the Test Program (section 3.5; done
-  on the branch, not committed yet), 6c Battle Arena / Matchmaking.
+  end question and the notices: merged, PR 126. 6b the Test Program (section 3.5):
+  merged, PR 127. 6c Battle Arena / Matchmaking.
+
+- PR 7 (network battles) is split in two. 7a (done on the branch, not committed yet):
+  the host's setup to every PC, input lockstep (`src/game/net/netplay_lockstep.c`),
+  each manual OKE on its player's pad (`FUN_088656cc`), fixed steps, the port's desync
+  check, back to the Test Program. 7b: the network battle's pause and battle menu.
 
 ### What still needs tracing (done inside the PR that needs it)
 

@@ -1851,6 +1851,46 @@ the block and draws. Select OKE to Test lists the room's OKEs and the simulation
 OKE. Two copies in the cloud followed each other through teams, map, map size, time,
 damage, condition, "Start battle?" and the notice. Windows: not tested.
 
+## Plan: network battles (Network Play PR 7, 2026-12-12)
+
+What the game does (docs/network-play.md section 4): every PSP runs the whole battle
+itself and only the pads travel (input lockstep, `controller4net.cpp`). Each player's
+manual OKE takes the network controller of that player's port
+(`CBattleScene::ControllerSetup4NetworkPlay`, `FUN_088656cc`): the user's manual card
+(`FUN_08980cd0`) finds its OKE; a manual OKE no user brought is the host's. A battle
+step runs only when every live port's pad for that frame is there (`FUN_088afc70`).
+
+How the port does it, split in two PRs:
+
+1. **PR 7a, the battle itself.**
+   - Start: the host's "Start battle?" yes builds the battle as offline and sends the
+     whole `BattleSetup` (the same build on every PC, checked when joining) in a new
+     message; every PC starts that battle. The room's OKEs are already on every PC.
+     Random parts (Select Randomly, the land seed) are chosen once, by the host.
+   - New `src/game/netplay_lockstep.c/.h`: the game's scheme with the PR 4 pad packet:
+     each PC stamps its pad for frame `f + delay` (delay 3, 4 or 5 by the number of
+     players, as `FUN_088af9c0`), sends the last `2 x delay + 1` entries unreliably
+     every step, and the battle steps only when every live port has the frame.
+   - `battle_sim`: a pad per port; a manual OKE reads its owner's port.
+   - `battle.c`: in a network battle, fixed 1/30 s steps (PR 2), Battle Speed and the
+     START pause / battle menu are off for now; each PC's camera follows its own manual
+     OKE if it has one.
+   - A desync check (the port's own, section 4): every 30 steps each PC sends
+     `battle_hash`; a mismatch ends the battle with a message.
+   - End: the result screen, then back to the Test Program on every PC; a player who
+     leaves stops getting input (their port is dropped); the host leaving ends Network
+     Play as on the Battle screen.
+2. **PR 7b**: the network battle's pause and battle menu (`CNetBattlePauseInfoWnd`,
+   "End network play" 0x11), the time-out window, and anything 7a leaves out.
+
+Status of PR 7a (done on the branch, not committed yet): `netplay_lockstep.c`, the
+battle's network branch in `battle.c` (`net_battle_setup`, the step loop waits on
+`netlock_ready`), `battle_sim` pads per port, START / SELECT off in a network battle.
+Two copies in the cloud fought the same 30 s Test Program battle with the same result
+and no desync; both went back to the Test Program; the last other player leaving
+mid-battle stopped it with "Disconnected from all players.". Manual OKEs over the
+network: not tested in the game (the test save has none). Windows: not tested.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
