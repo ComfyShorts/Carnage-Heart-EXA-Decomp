@@ -375,6 +375,16 @@ static struct {
     bool battle_now;   /* matchmake_update returns 2 */
 } g;
 
+/* Network Play (see matchmake_net_begin) */
+#define NET_KEEP_START CARD_BASE
+#define NET_KEEP_SIZE (CARD_SELECTED + 4 - CARD_BASE)
+#define NET_TEXT_MAX 160
+static struct {
+    bool on, host, have;
+    uint8_t kept[NET_KEEP_SIZE];
+    char question[NET_TEXT_MAX];
+} s_net;
+
 /* ---- menus ---- */
 
 static void sub_menu(UiMenu *m)
@@ -440,6 +450,10 @@ static void refresh_items(void)
         }
         if (installed)
             grey(&g.top, 4, true, 0xC3);
+    }
+    if (s_net.on) { /* "Can't use during wireless play." (0xC2) */
+        grey(&g.top, 4, true, 0xC2);
+        grey(&g.top, 5, true, 0xC2);
     }
     for (int id = 0; id < 6; id++)
         grey(&g.rules, id, installed && id != 0, installed ? (id == 0 ? 0xB3 : 0xC3) : 0x88 + id);
@@ -608,9 +622,15 @@ static void open_teams(void)
 {
     int i = selected();
     g.team_count = 0;
-    for (int t = 0; t < SAVE_TEAMS; t++)
-        if (savedata_team_status(t) != 0)
-            g.team_list[g.team_count++] = t;
+    if (s_net.on) { /* Network Play: the room's two teams (port choice, as the Battle Arena's) */
+        for (int t = 0; t < 2; t++)
+            if (savedata_team_status(NET_TEAM(t)) != 0)
+                g.team_list[g.team_count++] = NET_TEAM(t);
+    } else {
+        for (int t = 0; t < SAVE_TEAMS; t++)
+            if (savedata_team_status(t) != 0)
+                g.team_list[g.team_count++] = t;
+    }
     g.pending_count = 0;
     for (int e = 0; e < entries(i); e++)
         g.pending[g.pending_count++] = entry_team(i, e);
@@ -1606,6 +1626,251 @@ int matchmake_update(float dt)
         return 2;
     }
     return 1;
+}
+
+/* ---- Network Play (S3: the host runs Matchmaking, the other PCs follow) ----
+ * CMatchMakeFlow makes a UI synchroniser at +0x12b4 (FUN_08947a4c: parent on the
+ * host, child on a client, as the other Battle screens). The port's synchroniser
+ * sends the host's whole card block and its screen state (MatchNetUi); a client
+ * writes the cards into its own save block, which is kept aside while Network Play
+ * lasts, and opens the host's screen. Port choice (the owner's, as the Battle Arena
+ * in Network Play): only the room's two teams can be entered, so every PC has the
+ * teams; the host's cards are kept aside too and used with their entries cleared. */
+
+#define NET_UI_VERSION 1
+
+typedef struct MatchNetUi {
+    uint8_t version, mode, back, list_kind;
+    int8_t ask_kind, ask_cursor, number_offmap, message_ok;
+    int8_t cur_top, cur_rules, cur_limit, cur_field, cur_transfer;
+    int8_t pop_cursor, pop_top, damage_row;
+    uint8_t pop_mark[UI_POPUP_MAX];
+    uint8_t damage_on[DAMAGE_ROWS];
+    int16_t number;
+    int8_t card_cursor, card_scroll, team_cursor, team_scroll, pending_count;
+    int8_t pending[TEAM_MAX];
+    int8_t stage_cursor, stage_scroll;
+    uint8_t stage_mark[STAGES];
+    int8_t lg_row, lg_col, lg_rtop, lg_ctop;
+    int8_t display, rank_top, cur_row, cur_col;
+    float wait;
+    char question[NET_TEXT_MAX];
+    char message[NET_TEXT_MAX];
+} MatchNetUi;
+
+
+void matchmake_net_begin(bool host)
+{
+    memset(&s_net, 0, sizeof s_net);
+    memcpy(s_net.kept, g_save.battle + NET_KEEP_START, NET_KEEP_SIZE);
+    s_net.have = true;
+    s_net.on = true;
+    s_net.host = host;
+    for (int i = 0; i < CARDS; i++) { /* the host's own teams aren't on the other PCs */
+        uint8_t *c = card(i);
+        for (int e = 0; e < TEAM_MAX; e++) {
+            wr(c + C_ENTRY + 0x1C * e, -1);
+            wr(c + C_ENTRY + 0x1C * e + 0x18, -1);
+            wr(c + C_ORDER + 4 * e, -1);
+        }
+        wr(c + C_ENTRIES, 0);
+    }
+    SDL_Log("[matchmake] Network Play: the cards are kept aside (%s)", host ? "host" : "client");
+}
+
+void matchmake_net_end(void)
+{
+    if (match_progress_running())
+        match_progress_end(false);
+    if (s_net.have)
+        memcpy(g_save.battle + NET_KEEP_START, s_net.kept, NET_KEEP_SIZE);
+    memset(&s_net, 0, sizeof s_net);
+}
+
+bool matchmake_net_on(void) { return s_net.on; }
+
+static bool progress_mode(Mode m, Mode back)
+{
+    return m == MM_PROGRESS || m == MM_RANKING || m == MM_STOPPED ||
+           (m == MM_ASK && (back == MM_PROGRESS || back == MM_RANKING));
+}
+
+size_t matchmake_net_fill(void *out, size_t max)
+{
+    size_t need = sizeof(MatchNetUi) + NET_KEEP_SIZE;
+    if (max < need)
+        return 0;
+    MatchNetUi u;
+    memset(&u, 0, sizeof u);
+    u.version = NET_UI_VERSION;
+    u.mode = (uint8_t)g.mode;
+    u.back = (uint8_t)g.back;
+    u.list_kind = (uint8_t)g.list_kind;
+    u.ask_kind = (int8_t)g.ask_kind;
+    u.ask_cursor = (int8_t)g.ask.cursor;
+    u.number_offmap = g.number_offmap;
+    u.message_ok = g.message_ok;
+    u.cur_top = (int8_t)g.top.cursor;
+    u.cur_rules = (int8_t)g.rules.cursor;
+    u.cur_limit = (int8_t)g.limit.cursor;
+    u.cur_field = (int8_t)g.field.cursor;
+    u.cur_transfer = (int8_t)g.transfer.cursor;
+    u.pop_cursor = (int8_t)g.pop.cursor;
+    u.pop_top = (int8_t)g.pop.top;
+    for (int k = 0; k < UI_POPUP_MAX; k++)
+        u.pop_mark[k] = g.pop.mark[k];
+    u.damage_row = (int8_t)g.damage.row;
+    for (int d = 0; d < DAMAGE_ROWS; d++)
+        u.damage_on[d] = g.damage.on[d];
+    u.number = (int16_t)g.number;
+    u.card_cursor = (int8_t)g.card_cursor;
+    u.card_scroll = (int8_t)g.card_scroll;
+    u.team_cursor = (int8_t)g.team_cursor;
+    u.team_scroll = (int8_t)g.team_scroll;
+    u.pending_count = (int8_t)g.pending_count;
+    for (int k = 0; k < TEAM_MAX; k++)
+        u.pending[k] = (int8_t)(k < g.pending_count ? g.pending[k] : -1);
+    u.stage_cursor = (int8_t)g.stage_cursor;
+    u.stage_scroll = (int8_t)g.stage_scroll;
+    for (int k = 0; k < STAGES; k++)
+        u.stage_mark[k] = g.stage_mark[k];
+    u.lg_row = (int8_t)g.lg_row, u.lg_col = (int8_t)g.lg_col;
+    u.lg_rtop = (int8_t)g.lg_rtop, u.lg_ctop = (int8_t)g.lg_ctop;
+    u.display = (int8_t)g.display;
+    u.rank_top = (int8_t)g.rank_top;
+    u.cur_row = u.cur_col = -1;
+    const MatchSchedule *ms = match_progress_schedule();
+    if (ms && ms->type != SCHED_TOURNAMENT && !sched_finished(ms)) {
+        int r, c;
+        sched_current_cell(ms, &r, &c);
+        u.cur_row = (int8_t)r, u.cur_col = (int8_t)c;
+    }
+    u.wait = g.wait;
+    if (g.mode == MM_ASK && g.ask.question)
+        SDL_strlcpy(u.question, g.ask.question, sizeof u.question);
+    if (g.message)
+        SDL_strlcpy(u.message, g.message, sizeof u.message);
+    memcpy(out, &u, sizeof u);
+    memcpy((uint8_t *)out + sizeof u, g_save.battle + NET_KEEP_START, NET_KEEP_SIZE);
+    return need;
+}
+
+/* A client: the host's cards and screen. Opens the screen the way the host's input
+ * did, then takes the host's cursors. */
+void matchmake_net_apply(const void *data, size_t size)
+{
+    if (size < sizeof(MatchNetUi) + NET_KEEP_SIZE)
+        return;
+    MatchNetUi u;
+    memcpy(&u, data, sizeof u);
+    if (u.version != NET_UI_VERSION)
+        return;
+    memcpy(g_save.battle + NET_KEEP_START, (const uint8_t *)data + sizeof u, NET_KEEP_SIZE);
+    Mode m = (Mode)u.mode, back = (Mode)u.back;
+    if (m > MM_STOPPED || back > MM_STOPPED)
+        return;
+    /* the match: the same schedule as the host's, moved by the same battle results */
+    if (progress_mode(m, back)) {
+        if (!match_progress_running() && selected() >= 0)
+            match_progress_start(selected());
+        const MatchSchedule *ms = match_progress_schedule();
+        if (ms && u.cur_row >= 0 && !sched_finished(ms)) {
+            int r, c;
+            sched_current_cell(ms, &r, &c);
+            if (r != u.cur_row || c != u.cur_col)
+                match_progress_pick(u.cur_row, u.cur_col);
+        }
+    } else if (match_progress_running()) {
+        match_progress_end(false); /* the host finished or stopped: its cards come over */
+    }
+    bool enter = m != g.mode || (m == MM_LIST && u.list_kind != g.list_kind) ||
+                 (m == MM_ASK && SDL_strcmp(u.question, s_net.question) != 0) ||
+                 (m == MM_MESSAGE && (!g.message || SDL_strcmp(u.message, g.message) != 0));
+    bool deeper = m != MM_TOP && !(m == MM_RULES && (g.mode == MM_LIMIT || g.mode == MM_FIELD));
+    if (enter) {
+        switch (m) {
+        case MM_TOP: ui_menu_open(&g.top); break;
+        case MM_RULES: if (g.mode == MM_TOP) ui_menu_open(&g.rules); break;
+        case MM_LIMIT: if (g.mode == MM_RULES) ui_menu_open(&g.limit); break;
+        case MM_FIELD: if (g.mode == MM_RULES) ui_menu_open(&g.field); break;
+        case MM_LIST: if (selected() >= 0) open_list(u.list_kind); break;
+        case MM_NUMBER: if (selected() >= 0) open_number(u.number_offmap != 0); break;
+        case MM_STAGES: if (selected() >= 0) open_stages(); break;
+        case MM_TEAMS: if (selected() >= 0) open_teams(); break;
+        case MM_DAMAGE: {
+            bool on[DAMAGE_ROWS] = {false};
+            damage_wnd_open(&g.damage, 0x8C, TITLE_H + 0x4E, on);
+            break;
+        }
+        case MM_ASK:
+            SDL_strlcpy(s_net.question, u.question, sizeof s_net.question);
+            ui_ask_open(&g.ask, s_net.question, S(0x4D), S(0x4E), u.ask_cursor);
+            break;
+        case MM_MESSAGE: message(u.message, back); break;
+        case MM_PROGRESS: g.wait = 0; break;
+        default: break;
+        }
+        if (m != MM_ASK && g.ask.open)
+            g.ask.open = false;
+        sound_se(deeper ? SE_DECIDE : SE_CANCEL, 1.0f);
+    }
+    int old[6] = {g.top.cursor, g.rules.cursor, g.limit.cursor, g.field.cursor, g.pop.cursor, g.ask.cursor};
+    g.mode = m;
+    g.back = back;
+    g.list_kind = u.list_kind;
+    g.ask_kind = u.ask_kind;
+    g.ask.cursor = u.ask_cursor;
+    g.number_offmap = u.number_offmap != 0;
+    g.message_ok = u.message_ok != 0;
+    if (u.cur_top >= 0 && u.cur_top < g.top.count) g.top.cursor = u.cur_top;
+    if (u.cur_rules >= 0 && u.cur_rules < g.rules.count) g.rules.cursor = u.cur_rules;
+    if (u.cur_limit >= 0 && u.cur_limit < g.limit.count) g.limit.cursor = u.cur_limit;
+    if (u.cur_field >= 0 && u.cur_field < g.field.count) g.field.cursor = u.cur_field;
+    if (u.cur_transfer >= 0 && u.cur_transfer < g.transfer.count) g.transfer.cursor = u.cur_transfer;
+    if (m == MM_LIST) {
+        g.pop.cursor = SDL_clamp(u.pop_cursor, 0, SDL_max(0, g.pop.count - 1));
+        g.pop.top = SDL_max(0, u.pop_top);
+        for (int k = 0; k < UI_POPUP_MAX; k++)
+            g.pop.mark[k] = u.pop_mark[k] != 0;
+    }
+    g.damage.row = u.damage_row;
+    for (int d = 0; d < DAMAGE_ROWS; d++)
+        g.damage.on[d] = u.damage_on[d] != 0;
+    g.number = u.number;
+    g.card_cursor = u.card_cursor;
+    g.card_scroll = u.card_scroll;
+    g.team_cursor = u.team_cursor;
+    g.team_scroll = u.team_scroll;
+    g.pending_count = SDL_clamp(u.pending_count, 0, TEAM_MAX);
+    for (int k = 0; k < g.pending_count; k++)
+        g.pending[k] = u.pending[k];
+    g.stage_cursor = u.stage_cursor;
+    g.stage_scroll = u.stage_scroll;
+    for (int k = 0; k < STAGES; k++)
+        g.stage_mark[k] = u.stage_mark[k] != 0;
+    g.lg_row = u.lg_row, g.lg_col = u.lg_col, g.lg_rtop = u.lg_rtop, g.lg_ctop = u.lg_ctop;
+    g.display = u.display;
+    g.rank_top = u.rank_top;
+    g.wait = u.wait;
+    int now[6] = {g.top.cursor, g.rules.cursor, g.limit.cursor, g.field.cursor, g.pop.cursor, g.ask.cursor};
+    if (!enter && memcmp(old, now, sizeof old) != 0)
+        sound_se(SE_CURSOR, 1.0f);
+}
+
+/* A client's frame: the menus fade and the question pulses; the host's input drives. */
+void matchmake_net_tick(float dt)
+{
+    refresh_items();
+    UiMenu *menus[] = {&g.top, &g.rules, &g.limit, &g.field, &g.transfer};
+    Mode owner[] = {MM_TOP, MM_RULES, MM_LIMIT, MM_FIELD, MM_TRANSFER};
+    for (int k = 0; k < 5; k++) {
+        ui_menu_update(menus[k], dt);
+        menus[k]->active = g.mode == owner[k];
+    }
+    if (g.ask.open) {
+        tween_step(&g.ask.fade, dt);
+        g.ask.pulse_t += dt;
+    }
 }
 
 /* ---- drawing ---- */

@@ -27,11 +27,13 @@ enum {
     NETBATTLE_MSG_START = 0x0704, /* host -> all: a battle starts (its BattleSetup) */
     NETBATTLE_MSG_PAD = 0x0705,   /* all -> all, unreliable: a NetPadPacket (lockstep) */
     NETBATTLE_MSG_HASH = 0x0706,  /* all -> all: battle frame u32 + state hash u64 */
+    NETBATTLE_MSG_MATCH = 0x0707, /* host -> all: Matchmaking's cards and screen (matchmake.c) */
 };
 
 #define NETBATTLE_START_MAX 4096
 
 #define NETBATTLE_UI_MAX 512
+#define NETBATTLE_MATCH_MAX 16384
 
 /* After the lobby handed over (netplay_lobby_update returned 2). */
 void netplay_battle_begin(void);
@@ -47,6 +49,10 @@ void netplay_battle_update(void);
 void netplay_battle_send_ui(const void *state, size_t size);
 /* Client: copies the newest state from the host not taken yet; false when none. */
 bool netplay_battle_take_ui(void *state, size_t size);
+/* The same for Matchmaking's block (up to NETBATTLE_MATCH_MAX bytes); take returns its
+ * size, 0 when none is new. */
+void netplay_battle_send_match(const void *state, size_t size);
+size_t netplay_battle_take_match(void *state, size_t max);
 
 /* A notice the game shows now, or NULL: a player left (0xB1, Network Play goes on),
  * the host left (0x0B), everybody else left (0x0D) or the host ended it (0x06). With

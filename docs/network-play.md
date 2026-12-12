@@ -408,13 +408,26 @@ until PR 7.
   save in Network Play: "... (What you earn in communication play won't be saved.)".
 - `CMatchMakeMngr` (init `FUN_08947a4c`) has its synchroniser at +0x12b4; a match
   card's entries may be network teams (`CMatchMakeTeamDataBase` `FUN_08945dd0`,
-  `MATCHMAKE::UpdateResult` `FUN_0895d4fc` check team < ExtTeamStart + 2). Running
-  matches isn't ported offline, so Network Play Matchmaking waits.
+  `MATCHMAKE::UpdateResult` `FUN_0895d4fc` check team < ExtTeamStart + 2). Its
+  synchroniser is made like the Battle screen's (`FUN_08947a4c`: offline
+  `FUN_089d48f4`, host `FUN_089d5174`, client `FUN_089d497c`, by `FUN_089d27b4`).
 
 **In the port (PR 6c)**: the Battle Arena opens on every PC from the host's Battle
 screen; its state (opponent, list cursor, chosen team, team cursor, the host's
 opponent range) goes in the host's block; Select Team lists the two room teams;
 "Start Battle Arena?" yes starts the arena battle on every PC (PR 7a's start).
+
+**In the port (S3, Matchmaking in Network Play, 2026-12-12)**: the host runs
+Matchmaking as offline; `matchmake.c` puts its screen state and the whole Match Card
+block in a block of its own (message 0x0707, sent when it changes, again when a
+client asks); a client writes the cards into its save block and opens the host's
+screen (`matchmake_net_apply`). The save's cards are kept aside on every PC while
+Network Play lasts (`matchmake_net_begin` / `_end`) and the host's are used with their
+entries cleared, because Select Team lists only the room's two teams (owner's choice,
+as the arena). Start Match: each PC runs the schedule itself (`match_progress.c`); the
+host builds each battle and sends it with PR 7a's start, every PC records the same
+result after the lockstep battle, and a client follows the host's Change Battle
+Card. Change Match Name and Transfer are greyed with 0xC2, as the game does.
 
 ## 4. How battles stay in sync
 

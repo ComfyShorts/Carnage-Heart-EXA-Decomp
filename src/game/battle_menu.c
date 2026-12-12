@@ -726,6 +726,7 @@ void battle_menu_start_net(bool story)
     team_members_set_net(cards, n, net_card_owner);
     team_rules_set_owner(net_card_owner);
     oke_card_set_net(true);
+    matchmake_net_begin(g.net_host); /* the save's match cards are kept aside too */
     if (g.net_host)
         for (int st = 0; st < STAGE_LIST - 1; st++)
             if (savedata_stage_available(st))
@@ -743,6 +744,7 @@ static void net_finish(void)
     team_rules_set_owner(NULL);
     oke_card_set_net(false);
     savedata_test_keep(true);
+    matchmake_net_end();
     g.net_over = true;
     g.back_to_title = true;
 }
@@ -865,6 +867,17 @@ static void net_fill_ui(void)
     u->team_scroll = (int8_t)g.team_scroll;
 }
 
+/* Matchmaking's cards and screen, while the host is on it (matchmake.c). */
+static void net_send_match(void)
+{
+    static uint8_t buf[NETBATTLE_MATCH_MAX];
+    if (top() != SCR_MATCHMAKE)
+        return;
+    size_t n = matchmake_net_fill(buf, sizeof buf);
+    if (n)
+        netplay_battle_send_match(buf, n);
+}
+
 static int update_net_host(float dt)
 {
     if (g.net_ui.ask != NET_ASK_NONE) {
@@ -905,6 +918,11 @@ static int update_net_host(float dt)
                 ui_menu_open(&g.arena);
                 battle_menu_field(0x35, 0);
                 SDL_Log("[battle-menu] Network Play: the host opens the Battle Arena");
+            } else if (it->id == 3) { /* CMatchMakeFlow: the room's teams (S3) */
+                sound_se(SE_DECIDE, 1.0f);
+                matchmake_open();
+                push(SCR_MATCHMAKE);
+                SDL_Log("[battle-menu] Network Play: the host opens Matchmaking");
             } else {
                 sound_se(SE_DECIDE, 1.0f);
                 g.net_ui.ask = NET_ASK_PORT;
@@ -921,6 +939,7 @@ static int update_net_host(float dt)
         if (r == 2 && g.net_starting) {
             net_fill_ui();
             netplay_battle_send_ui(&g.net_ui, sizeof g.net_ui);
+            net_send_match();
             return 2;
         }
         for (int i = 0; i < g.depth - 1; i++) { /* only the top menu takes input */
@@ -931,6 +950,7 @@ static int update_net_host(float dt)
     }
     net_fill_ui();
     netplay_battle_send_ui(&g.net_ui, sizeof g.net_ui);
+    net_send_match();
     return 1;
 }
 
@@ -959,6 +979,9 @@ static void net_enter(ScreenId s, const NetUi *u)
         ui_menu_open(&g.arena);
         battle_menu_field(0x35, 0);
         break;
+    case SCR_MATCHMAKE:
+        matchmake_open();
+        break;
     default:
         break;
     }
@@ -968,7 +991,7 @@ static bool net_screen_known(int s)
 {
     return s == SCR_SELECT || s == SCR_TEST || s == SCR_TEST_SIDE || s == SCR_TEST_TEAM || s == SCR_TEST_DAMAGE ||
            s == SCR_TEST_COND || s == SCR_FIELD || s == SCR_FIELD_POPUP || s == SCR_STAGES || s == SCR_ASK ||
-           s == SCR_ARENA || s == SCR_OPPONENTS || s == SCR_TEAMS;
+           s == SCR_ARENA || s == SCR_OPPONENTS || s == SCR_TEAMS || s == SCR_MATCHMAKE;
 }
 
 static void net_apply(const NetUi *u)
@@ -1083,7 +1106,8 @@ static int update_net_client(float dt)
     BattleSetup start;
     if (netplay_battle_take_start(&start, sizeof start)) {
         g.setup = start;
-        g.launched = top() == SCR_ASK && g.ask_kind == ASK_ARENA ? LAUNCH_ARENA : LAUNCH_TEST;
+        g.launched = top() == SCR_MATCHMAKE ? LAUNCH_MATCH
+                     : top() == SCR_ASK && g.ask_kind == ASK_ARENA ? LAUNCH_ARENA : LAUNCH_TEST;
         if (g.launched == LAUNCH_ARENA)
             arena_pics_close(); /* the battle needs the heap, as build_arena_battle */
         if (top() == SCR_ASK) /* the question closes as on the host */
@@ -1108,6 +1132,13 @@ static int update_net_client(float dt)
         team_members_tick(dt);
     if (top() == SCR_ARENA) /* the opponent's pictures, as update_arena */
         arena_pics_update(dt);
+    if (top() == SCR_MATCHMAKE) { /* the host's cards and screen */
+        static uint8_t buf[NETBATTLE_MATCH_MAX];
+        size_t n = netplay_battle_take_match(buf, sizeof buf);
+        if (n)
+            matchmake_net_apply(buf, n);
+        matchmake_net_tick(dt);
+    }
     return 1;
 }
 
@@ -2744,6 +2775,11 @@ static int update_stack(float dt)
             MatchBattle mb;
             if (match_progress_battle(&mb)) {
                 build_match_battle(&mb);
+                if (g.net && g.net_host) { /* every PC fights it (PR 7a's start) */
+                    netplay_battle_send_start(&g.setup, sizeof g.setup);
+                    SDL_Log("[battle-menu] Network Play: the host starts a Matchmaking battle");
+                    g.net_starting = true;
+                }
                 return 2;
             }
             matchmake_battle_over(false); /* FUN_08949e6c failed: mode 5 goes on as stopped */

@@ -30,6 +30,9 @@ static struct {
     bool got_new;
     char notice[160];
     bool has_notice, notice_ends;
+    uint8_t match_sent[NETBATTLE_MATCH_MAX], match_got[NETBATTLE_MATCH_MAX];
+    size_t match_sent_size, match_got_size;
+    bool match_new;
     uint8_t start[NETBATTLE_START_MAX];
     size_t start_size;
     bool start_new;
@@ -115,6 +118,13 @@ void netplay_battle_update(void)
             } else if (ev.msg_type == NETBATTLE_MSG_ASK && g.host) {
                 if (g.sent_size)
                     netplay_send(ev.slot, NETBATTLE_MSG_UI, g.sent, g.sent_size, true);
+                if (g.match_sent_size)
+                    netplay_send(ev.slot, NETBATTLE_MSG_MATCH, g.match_sent, g.match_sent_size, true);
+            } else if (ev.msg_type == NETBATTLE_MSG_MATCH && !g.host && ev.slot == 0 &&
+                       ev.size <= NETBATTLE_MATCH_MAX) {
+                memcpy(g.match_got, ev.data, ev.size);
+                g.match_got_size = ev.size;
+                g.match_new = true;
             } else if (ev.msg_type == NETBATTLE_MSG_START && !g.host && ev.slot == 0 &&
                        ev.size <= NETBATTLE_START_MAX) {
                 memcpy(g.start, ev.data, ev.size);
@@ -162,6 +172,26 @@ bool netplay_battle_take_ui(void *state, size_t size)
     memset(state, 0, size);
     memcpy(state, g.got, g.got_size < size ? g.got_size : size);
     return true;
+}
+
+void netplay_battle_send_match(const void *state, size_t size)
+{
+    if (!g.active || !g.host || size > NETBATTLE_MATCH_MAX)
+        return;
+    if (size == g.match_sent_size && !memcmp(state, g.match_sent, size))
+        return;
+    memcpy(g.match_sent, state, size);
+    g.match_sent_size = size;
+    netplay_send(NET_TO_ALL, NETBATTLE_MSG_MATCH, state, size, true);
+}
+
+size_t netplay_battle_take_match(void *state, size_t max)
+{
+    if (!g.match_new || g.match_got_size > max)
+        return 0;
+    g.match_new = false;
+    memcpy(state, g.match_got, g.match_got_size);
+    return g.match_got_size;
 }
 
 bool netplay_battle_notice_pending(bool *ends)

@@ -105,9 +105,8 @@ the game does. **The PC that made the room drives it**; the others follow what i
 does and their own buttons do nothing there.
 
 - On the host: **up / down** moves the cursor (the others' cursors move with it).
-  **circle** on **Test Program** or **Battle Arena** opens it on every PC (see
-  below). circle on **Matchmaking**: not networked in the PC port yet, so a message
-  says so (on every PC). **cross** asks "End network play and return to Title Screen?"; Yes ends
+  **circle** on **Test Program**, **Battle Arena** or **Matchmaking** opens it on
+  every PC (see below). **cross** asks "End network play and return to Title Screen?"; Yes ends
   Network Play for everyone.
 - On the others: a message says the host ended Network Play ("Wireless play has
   ended."); **circle** closes it and goes back to the title.
@@ -130,6 +129,27 @@ fights the arena's opponent, and every PC runs the battle together.
 - A manual OKE in the team is driven by the player who brought it.
 - Medals and Victory Points aren't given after an arena battle in the PC port yet
   (offline either); in the game, what you earn in Network Play isn't saved anyway.
+
+### Matchmaking in Network Play
+
+The host runs Matchmaking with the usual buttons (see
+[matchmaking.md](../matchmaking.md)); every other PC shows the same screens, cards,
+cursors and questions.
+
+- **Select Team** lists **the teams brought to the room** only (the owner's choice
+  for the PC port, as in the Battle Arena). So a card holds at most those two teams:
+  a tournament is one battle, a Full League two.
+- **Change Match Name** and **Transfer Match Data** are greyed: "Can't use during
+  wireless play." (as the game).
+- **Start Match** runs the match on every PC: the tournament tree or league table,
+  the countdown (the host's), and each battle as a network battle (below). After each
+  battle, every player presses **circle** on the result screen; the host's screen
+  goes on.
+- The host's saved Match Cards are used with their teams taken out, and **nothing
+  changed on the cards during Network Play is kept**: the save's cards are put aside
+  when Network Play starts and come back when it ends (port choice; the room's teams
+  aren't in the save either). The other players' own cards are kept aside the same
+  way.
 
 ### The Test Program in Network Play
 
@@ -178,8 +198,7 @@ them, as in the game ("input lockstep"). So the battle looks the same everywhere
   battle goes on. If the host is the only one left, or the host goes, Network Play
   ends as on the Battle screen.
 
-What comes next (not there yet): Matchmaking in Network Play (it needs its matches
-ported offline first). Team Formation's Wireless Connection is described below.
+Team Formation's Wireless Connection is described below.
 
 ## Sending a team: Team Formation's Wireless Connection
 
@@ -327,8 +346,9 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- Matchmaking in Network Play isn't there yet (its matches aren't ported offline
-  either).
+- Matchmaking in Network Play lists only the room's two teams (the game also lists
+  the host's saved teams), and changes to the host's Match Cards made during Network
+  Play aren't kept.
 - The Battle Arena's Select Team lists only the room's teams. In the game the host's
   16 saved teams are listed too; the PC port leaves them out because the other PCs
   don't have them (same as the Test Program's cards).

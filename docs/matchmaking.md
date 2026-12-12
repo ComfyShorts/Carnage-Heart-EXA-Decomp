@@ -187,6 +187,14 @@ up / down scroll a row (a press at an end wraps, `FUN_08a3ff28`).
 - Whether the chart or table stays drawn behind the Ranking.
 - The land seed for maps whose land isn't made from a seed (map +8 == 2).
 
+### Matchmaking in Network Play (port, 2026-12-12)
+
+From the Battle screen after a Network Play room. The host drives, the other PCs show
+the same screens (docs/network-play.md 3.6). Select Team lists only the room's two
+teams; Change Match Name and Transfer Match Data are greyed with 0xC2 "Can't use during
+wireless play."; the save's cards are kept aside during Network Play and changes to
+them aren't kept (port choice). How to use it: docs/mod-features/network-play-pc.md.
+
 ### The windows beside the menus
 
 The info window (+0x60, `FUN_0894a310`, kinds set by `FUN_0894ac70`) shows the selected
