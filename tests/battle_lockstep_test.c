@@ -131,9 +131,18 @@ int main(int argc, char **argv)
 
     /* the same battle in another process */
     char path[1024], cmd[4096];
-    snprintf(path, sizeof path, "%s/lockstep-child.bin", SDL_GetCurrentDirectory());
+    char *cwd = SDL_GetCurrentDirectory(); /* ends with a path separator */
+    snprintf(path, sizeof path, "%slockstep-child.bin", cwd ? cwd : "");
+    SDL_free(cwd);
+#ifdef _WIN32
+    /* system() runs "cmd /c LINE", and cmd drops the first and last quote of a LINE that
+     * starts with one: the extra pair around the whole line keeps the inner quotes. */
+    snprintf(cmd, sizeof cmd, "\"\"%s\" --disc \"%s\" --elf \"%s\" --seconds %d --child \"%s\"\"", argv[0], disc, elf,
+             seconds, path);
+#else
     snprintf(cmd, sizeof cmd, "\"%s\" --disc \"%s\" --elf \"%s\" --seconds %d --child \"%s\"", argv[0], disc, elf,
              seconds, path);
+#endif
     int rc = system(cmd);
     FILE *f = fopen(path, "rb");
     int nc = f ? (int)fread(c, sizeof *c, (size_t)max, f) : 0;
