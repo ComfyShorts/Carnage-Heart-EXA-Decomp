@@ -21,6 +21,7 @@
 #include "story.h"
 #include "sound.h"
 #include "gamedata.h"
+#include "game_rng.h"
 #include "battle.h"
 #include "battle_menu.h"
 #include "entrance.h"
@@ -92,16 +93,11 @@ static void *game_memalign(uint32_t align, uint32_t size)
 
 /* ---- random numbers: Mersenne Twister (state at DAT_08ca4f4c) ---- */
 
-typedef struct GameRng {
-    uint32_t index;
-    uint32_t mt[624];
-} GameRng;
-
 static GameRng g_rng;
 
 /* FUN_08b469c0. Returns the tempered current word, then regenerates it, so each word
  * is replaced right after it is used. */
-static uint32_t rng_next(GameRng *r)
+uint32_t game_rng_next(GameRng *r)
 {
     uint32_t i = r->index;
     uint32_t cur = r->mt[i];
@@ -118,14 +114,14 @@ static uint32_t rng_next(GameRng *r)
 }
 
 /* FUN_08b52254: the standard MT19937 seeding, then 624 draws to warm up. */
-static void rng_seed(GameRng *r, uint32_t seed)
+void game_rng_seed(GameRng *r, uint32_t seed)
 {
     r->mt[0] = seed;
     for (uint32_t i = 1; i < 624; i++)
         r->mt[i] = (r->mt[i - 1] ^ r->mt[i - 1] >> 30) * 0x6C078965u + i;
     r->index = 0;
     for (int i = 0; i < 624; i++)
-        rng_next(r);
+        game_rng_next(r);
 }
 
 /* FUN_08b04698: a seed from the local date and time. */
@@ -309,7 +305,7 @@ static int application_init(void)
     heap_init(&g_fast_heap, edram + 0xCC000, edram_size - 0xCC000, "fast heap");
 
     /* 9. Seed the random numbers from the clock. */
-    rng_seed(&g_rng, clock_seed());
+    game_rng_seed(&g_rng, clock_seed());
 
     /* 10. File I/O, then the pack index (retried until it loads, like the game). */
     fileio_init();
@@ -371,7 +367,7 @@ static int application_init(void)
             "SJIS tables %s, first random number 0x%08X",
             (unsigned)(g_default_heap.used / 1024), (unsigned)(g_default_heap.size / 1024),
             (unsigned)(g_fast_heap.size / 1024), common_set,
-            g_sjis_to_ucs && g_ucs_to_sjis ? "loaded" : "missing", (unsigned)rng_next(&g_rng));
+            g_sjis_to_ucs && g_ucs_to_sjis ? "loaded" : "missing", (unsigned)game_rng_next(&g_rng));
     return 0;
 }
 

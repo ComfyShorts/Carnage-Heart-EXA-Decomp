@@ -396,6 +396,8 @@ static void enter(Screen s)
     g.t = 0.0f;
     if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
         battle_result_capture(&g_b, battle_setup());
+        if (!g.play)
+            battle_menu_battle_ended(&g_b);
         g.result_panels = false;
         if (!g.play) /* a new record: its frames are the director's (FUN_08a4c238) */
             replay_camera_edit_set_dirty(false);
@@ -4252,6 +4254,8 @@ int battle_mode_update(float dt)
             g.exit_request = true;
         else if (r == 2 && start_battle())
             enter(SCR_BATTLE);
+        else if (r == 2) /* the battle couldn't start: back to the screen that asked */
+            battle_menu_resume();
         else if (r == 3) { /* System Menu, Replay, Play Replay */
             g.play = replay_files_loaded();
             g.play_from_menu = true;
@@ -4489,6 +4493,12 @@ int battle_mode_update(float dt)
         if (!g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
             sound_se(SE_DECIDE, 1.0f);
             replay_menu_open();
+            break;
+        }
+        /* FUN_0887d654: a Matchmaking battle's square switches the averages and the
+         * ratings (sound 0x10) */
+        if (pad_pressed(PSP_CTRL_SQUARE) && battle_result_toggle_rating()) {
+            sound_se(0x10, 1.0f);
             break;
         }
         if (pad_pressed(PSP_CTRL_CIRCLE)) {

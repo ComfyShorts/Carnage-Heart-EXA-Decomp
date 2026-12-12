@@ -29,6 +29,7 @@
 #define PART_HP_BAR 0xC9    /* oc_hpbar */
 
 #define DESIGN_DURABILITY 0xEC /* "Durability Percentage Average" */
+#define DESIGN_RATING 0xEE     /* the rating's label (FUN_08878ac8) */
 
 /* FUN_0887cb4c: the rows of cards; your team's (CBattleParam team 1) first at y 0x9D
  * + 2 (the offsets at 0x08bd894c), then the enemy's 0x7C higher; cards 0xA0 apart,
@@ -57,6 +58,10 @@ static struct {
     int team_card;                    /* your team's card (its emblem), -1 none */
     Picture *emblem;
     float slide_t;
+    /* Matchmaking (kind 3): the sides' ratings before and after (CBattleSceneMngr
+     * +0x2a0..+0x2ac), shown in place of the averages while +0x2b0 is set (square) */
+    bool ratings, show_rating;
+    int rating_before[2], rating_after[2];
 } g;
 
 void battle_result_capture(const Battle *b, const BattleSetup *setup)
@@ -84,9 +89,27 @@ void battle_result_capture(const Battle *b, const BattleSetup *setup)
     }
     g.result = b->result < 0 ? 2 : b->result;
     g.kind = setup->kind;
+    g.ratings = g.show_rating = false; /* +0x2b0 = 0 as the screen opens */
     g.team_card = battle_menu_player_team();
     SDL_Log("[result] durability average %.1f%% (yours) / %.1f%% (enemy), %s", g.average[0] * 100.0f,
             g.average[1] * 100.0f, g.result == 0 ? "you win" : g.result == 1 ? "you lose" : "draw");
+}
+
+void battle_result_set_ratings(const int before[2], const int after[2])
+{
+    for (int side = 0; side < 2; side++) {
+        g.rating_before[side] = before[side];
+        g.rating_after[side] = after[side];
+    }
+    g.ratings = true;
+}
+
+bool battle_result_toggle_rating(void)
+{
+    if (g.kind != 3 || !g.ratings)
+        return false;
+    g.show_rating = !g.show_rating;
+    return true;
 }
 
 void battle_result_open(void)
@@ -171,6 +194,27 @@ static void draw_average(int side, int x, int y)
     ui_text(b, &st, x + 0xE5, y, 1.0f);
 }
 
+/* FUN_08878ac8: the label, the rating ("%5d") at +0x65 and the change ("(+%d)" /
+ * "(-%d)", none at 0) at +0x90; the battle's slot 0 (the port's side 1) at y, the
+ * other 0x7E lower. */
+static void draw_rating(int x, int y)
+{
+    TextStyle st = text_style(0, 7, 11, 11, 0, 4, 0xFF8E8E8Eu, 0); /* +0x240 */
+    const char *label = design_string(DESIGN_RATING, 1);
+    for (int row = 0; row < 2; row++) {
+        int side = row == 0 ? 1 : 0, yy = y + row * 0x7E, d = g.rating_after[side] - g.rating_before[side];
+        char t[32];
+        if (label)
+            ui_text(label, &st, x, yy, 1.0f);
+        if (d) {
+            snprintf(t, sizeof t, d > 0 ? "(+%d)" : "(-%d)", d > 0 ? d : -d);
+            ui_text(t, &st, x + 0x90, yy, 1.0f);
+        }
+        snprintf(t, sizeof t, "%5d", g.rating_after[side]);
+        ui_text(t, &st, x + 0x65, yy, 1.0f);
+    }
+}
+
 void battle_result_draw(void)
 {
     /* FUN_08878508: the background and the bands (31 x 31 of each, 480 wide) */
@@ -216,8 +260,12 @@ void battle_result_draw(void)
     }
     /* FUN_0887cf74 */
     int sx = test ? 7 : 0x29;
-    draw_average(1, sx, 0x12);
-    draw_average(0, sx, 0x12 + 0x7E);
+    if (g.kind == 3 && g.show_rating) {
+        draw_rating(sx, 0x12);
+    } else {
+        draw_average(1, sx, 0x12);
+        draw_average(0, sx, 0x12 + 0x7E);
+    }
     int wx = (int)slide_x();
     Picture *win = bs_part("parts/bs/rs_vict0.gim"), *lose = bs_part("parts/bs/rs_lose0.gim");
     if (g.result == 0) {

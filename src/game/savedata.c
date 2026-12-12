@@ -1103,6 +1103,13 @@ int savedata_team_word(int team, int offset)
     return t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE ? (int)get_word(t + offset) : 0;
 }
 
+void savedata_team_set_word(int team, int offset, int value)
+{
+    uint8_t *t = team_card(team);
+    if (t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE)
+        put_word(t + offset, (uint32_t)value);
+}
+
 const uint8_t *savedata_team_emblem(int team)
 {
     uint8_t *t = team_card(team);
