@@ -59,9 +59,8 @@ sees the lower card once someone has come in).
    "Enter team recruitment registration?" and you wait for the other player
    (the help at the bottom says what you are waiting for). **cross** while waiting
    asks "Cancel registering team recruitment?"; Yes goes back to the menu.
-3. When both players have entered, the help says "Preparing to start game...". The
-   game would now go to the host's battle menu. **That is the next part of the PC
-   port and isn't there yet**: a message says so and both go back to the room's menu.
+3. When both players have entered, the help says "Preparing to start game..." and
+   both go on to the Battle screen (below).
 4. **cross** on the menu leaves the room (the host closes it; the other player is
    told the room was disbanded). When the other player leaves, their card empties.
 
@@ -89,16 +88,35 @@ bottom, with a lamp for each team they have an OKE in.
 2. **Enter Registration**: greyed until someone else is in the room. Yes on the
    question and you wait for the others; your name plate goes dark. **cross** while
    waiting cancels it.
-3. When everybody has entered, the help says "Preparing to start game...". The game
-   would now go to the host's battle menu. **That is the next part of the PC port and
-   isn't there yet**: a message says so and everyone goes back to the room's menu.
+3. When everybody has entered, the help says "Preparing to start game..." and
+   everyone goes on to the Battle screen (below).
 4. **cross** on the menu leaves the room (the host closes it). When a player leaves,
    their OKEs come out of the slots.
 
 The OKEs you put in aren't changed or copied into your save: the room's two teams are
 only kept while you are in the room.
 
-What comes next (not there yet): the host's battle menu and the network battle itself.
+## The Battle screen
+
+When a room starts, every PC shows the Battle screen (Test Program, Battle Arena,
+Matchmaking; Mission instead of Matchmaking for a player who loaded Story Data), as
+the game does. **The PC that made the room drives it**; the others follow what it
+does and their own buttons do nothing there.
+
+- On the host: **up / down** moves the cursor (the others' cursors move with it).
+  **circle** on an item: the screens behind these items aren't networked in the PC
+  port yet, so a message says so (on every PC). **cross** asks "End network play and
+  return to Title Screen?"; Yes ends Network Play for everyone.
+- On the others: a message says the host ended Network Play ("Wireless play has
+  ended."); **circle** closes it and goes back to the title.
+- When a player's game closes or the link drops, the host sees "Player ... is
+  disconnected." (or "Disconnected from all players." when nobody is left, which ends
+  Network Play); if the host goes, the others see "Communication has been
+  disconnected." and go back to the title. Those messages take each PC's own
+  buttons.
+
+What comes next (not there yet): Battle Arena and the other screens in Network Play,
+then the network battle itself.
 
 ## The F1 Network page
 

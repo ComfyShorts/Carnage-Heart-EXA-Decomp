@@ -2,6 +2,38 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the Battle screen after a room (Network Play plan, PR 6a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Both rooms now hand over when everybody has entered (no more "isn't in the PC
+    port yet" notice there): the lobby closes but keeps the session, and the start-up
+    loop opens the Battle screen in Network Play (`battle_mode_start_net`, phase 6).
+  - New `src/game/netplay_battle.c/.h`: the session after the room and the port's UI
+    synchroniser (host sends its screen's state block when it changes, message
+    0x0701; a client asks for it at once, 0x0703; the host's end, 0x0702) and the
+    game's notices when players leave (0xB1, 0x0B, 0x0D) or the host ends (0x06).
+  - `battle_menu.c`: `battle_menu_start_net` shows the Battle menu alone (each PC
+    with its own save's items, Story or Battle play mode). The host drives it; a
+    client's cursor and questions follow. circle on an item: a port notice (6b / 6c
+    network them); cross: "End network play and return to Title Screen?" (0x11).
+  - `pad_set_released` (pad.c): the game's NetPlayChildController: a client's buttons
+    read as released on the host's screens; its own notices take its buttons.
+  - ctest netplay_net: the client gets the host's newest state (a repeated one isn't
+    sent again) and the end.
+- **Why:** step 6a of "Plan: the Battle screen in Network Play" (docs/DESIGN.md); the
+  owner chose that clients follow the host's screen changes, as the game does.
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 3.4): the Battle screen after the room, the
+    client's buttons released, the host's changes followed, back to the title at the
+    end, the texts;
+  - guesses: that the Battle screen's cross asks 0x11 (the game asks it from the
+    battle menu), which of 0x05 / 0x06 the client sees, the root titles; the port's
+    state block is its own (the game sends a UI path, modes and 0x104 bytes);
+  - tested with two copies in the cloud (Team and Member rooms, screenshots in the
+    project files, network-play/pr6a); Windows: **not tested**.
+
 ## 2026-12-12: the Member Recruitment room (Network Play plan, PR 5c)
 
 - **Date:** 2026-12-12

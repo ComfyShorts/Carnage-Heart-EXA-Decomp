@@ -23,6 +23,8 @@ void battle_mode_start(void);
 /* Story Mode's briefing hub on the same screens (battle_menu_start_story); it ends
  * when the step is done (battle_menu_story_advanced). */
 void battle_mode_start_story(void);
+/* Network Play after a room: the Battle screen, the host driving (netplay_battle.h). */
+void battle_mode_start_net(bool story);
 
 /* For scripted runs (--battle-result): -1 plays battles out; 0, 1 or 2 ends each one
  * a second in as won, lost or drawn. */

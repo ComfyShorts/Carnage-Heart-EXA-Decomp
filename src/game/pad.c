@@ -2,6 +2,8 @@
  * direction has been held (it speeds up); the port uses one fixed delay and rate. */
 #include "pad.h"
 
+#include <stdbool.h>
+
 #include "mouse.h"
 
 #include "psp_imports.h"
@@ -18,6 +20,8 @@ static int g_held_frames;
  * make a diagonal. */
 static uint32_t g_chord_acc, g_chord_out;
 static int g_chord_frames;
+/* Network Play's NetPlayChildController (FUN_08974a74): see pad_set_released. */
+static bool g_released;
 
 void pad_update(int frames)
 {
@@ -61,6 +65,15 @@ void pad_update(int frames)
             g_chord_acc = 0;
         }
     }
+    if (g_released) {
+        g_now = g_prev = g_repeat = g_chord_out = 0;
+        g_lx = g_ly = 0x80;
+    }
+}
+
+void pad_set_released(bool released)
+{
+    g_released = released;
 }
 
 uint32_t pad_buttons(void)

@@ -100,6 +100,7 @@ static struct {
     bool entered[NET_MAX_USERS];
     int8_t cur_team[NET_MAX_USERS], cur_slot[NET_MAX_USERS]; /* -1: not on the slots */
     bool ready;
+    bool go; /* everybody entered: on to the Battle screen */
     float start_t, t;
     int help_id;
     bool first_frame;
@@ -650,18 +651,8 @@ static void update_cards(void)
 
 static void started(void)
 {
-    SDL_Log("[netplay] member room: everybody entered, the game would start now (PR 6)");
-    for (int u = 0; u < NET_MAX_USERS; u++)
-        g.entered[u] = false;
-    if (g.host) {
-        netplay_set_room_state(NET_STATE_OPEN);
-        send_state(NET_TO_ALL);
-    }
-    notice("Everybody has entered registration.\n"
-           "Starting the game (the host's\n"
-           "battle menu) isn't in the PC port\n"
-           "yet: back to the room.",
-           M_MENU);
+    SDL_Log("[netplay] member room: everybody entered, the game starts");
+    g.go = true;
 }
 
 /* FUN_089ba8dc: everybody else has entered too. */
@@ -783,7 +774,7 @@ int member_room_update(float dt)
         }
         break;
     }
-    return g.running ? 1 : 0;
+    return !g.running ? 0 : g.go ? 2 : 1;
 }
 
 /* ---- drawing ---- */

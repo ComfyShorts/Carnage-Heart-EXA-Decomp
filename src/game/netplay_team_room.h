@@ -27,7 +27,8 @@
 void team_room_start(SaveKind kind);
 /* A session event while in the room (the lobby polls and passes them on). */
 void team_room_event(const NetEvent *ev);
-/* One frame. 0 once the player has left the room (the caller ends the session). */
+/* One frame. 0 once the player has left the room (the caller ends the session), 2
+ * once everybody has entered and the game starts (the Battle screen, netplay_battle.c). */
 int team_room_update(float dt);
 
 /* Drawing, inside the lobby's render node: the menu, the cards or the team list, the

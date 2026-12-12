@@ -1786,8 +1786,56 @@ the game's register check (`member_room_check`, FUN_089ae70c), answers `RESULT` 
 sends everyone `MEMBER_MSG_STATE` (owners, spots, who has entered, the slots' cards).
 Every PC rebuilds the two teams in the Network Play slots NET_TEAM(1) (Team A) and
 NET_TEAM(0) (Team B), so the battle (PR 6 / 7) can field them. Entering registration
-and the start work as in the team room. Windows: not
-tested.
+and the start work as in the team room. Merged as PR 125.
+
+## Plan: the Battle screen in Network Play (Network Play PR 6, 2026-12-12)
+
+What the game does (docs/network-play.md section 3.4): once everybody in a room has
+entered, `CNetPlayGameFlow` opens the **ordinary Battle screen** (`CBattleSelectFlow`:
+Test Program, Battle Arena, Matchmaking; Mission instead of Matchmaking on a Story
+save) on every PC. The host drives it. A client's own buttons read as released, and
+every screen of the Battle flow has a UI synchroniser: when the host's screen changes
+mode, the change (where it is, the old and the new mode, a block of values) goes to
+the clients, whose screens make the same change. The Battle Arena's result dialog has
+a network text of its own, so network battles start from the Battle screen.
+
+The owner chose (2026-12-12) to follow the game here: the clients copy the host's
+screen changes, rather than receiving the host's buttons. That way two PCs whose
+saves differ (other maps owned, other cards) can't drift apart.
+
+How the port does it:
+
+- New `src/game/netplay_sync.c/.h`, the port's UI synchroniser. The host sends a
+  `SYNC` message whenever its Battle screen changes: the screen stack, the menu
+  cursor(s), the open question and the values the screen holds (map, size, time,
+  chosen teams), as the game sends its mode plus block. A client applies it to its
+  own `battle_menu.c` state. Messages carry a counter, so an old one is ignored. A
+  client that joins the flow late (or misses one) asks for the whole state again.
+- `battle_menu.c` gets a "network" mode: the host's screen calls `netplay_sync_send`
+  after its input; on a client, input to the Battle screens is ignored (as the
+  game's NetPlayChildController does) except the System Menu-like things the game
+  leaves to each player. The busy icon shows while a client waits for the host.
+- The room screens hand over to the Battle screen when everybody has entered (in
+  place of today's "isn't in the PC port yet" notice). Leaving the Battle screen goes
+  back to the room, as `CNetPlayGameFlow`'s end does (to be checked while tracing).
+
+Split, each its own PR, tested with copies in the cloud before asking the owner:
+
+1. **PR 6a**: the synchroniser, the hand-over from both rooms, the Battle screen's
+   own menu followed by the clients, leaving back to the room, the player
+   disconnected notice. Items whose screens aren't networked yet show a port notice.
+2. **PR 6b**: Battle Arena in Network Play (what replaces the 100 CPU opponents and
+   how the room's teams are fielded: still to be traced in `CBattleArenaMngr`,
+   `FUN_0880cdf0` and its network branches), up to "Start Battle Arena?", which then
+   hands over to the network battle (PR 7).
+3. **PR 6c** (if the game allows them in Network Play): Test Program and
+   Matchmaking followed the same way.
+
+Status 2026-12-12: PR 6a done on the branch (not committed yet). Two copies in the
+cloud went from a Team and a Member Recruitment room to the Battle screen; the
+client's menu followed the host's cursor, the port notice and the end question; the
+host ended Network Play and the client was told ("Wireless play has ended."); a client
+that quit gave the host "Disconnected from all players.". Windows: not tested.
 
 ## Tests
 
