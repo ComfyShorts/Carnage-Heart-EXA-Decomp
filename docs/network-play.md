@@ -453,6 +453,41 @@ same simulation:
    desync and stop with a clear message, instead of two players silently watching
    different battles.
 
+### 4.1 Pause and the battle menu in a network battle, traced (2026-12-12, for PR 7b)
+
+- Each frame's entry in the pad packet carries two more bytes (+4 / +5, written by
+  `FUN_088b16ac` from the controller centre's +0x20 / +0x24, read by `FUN_088b1404`):
+  the **pause** flag and the **battle menu** flag.
+- START (`FUN_08863fc4`, network branch): with no request on its way, it sets this
+  PC's pause flag (`FUN_088b00b8(.., 1)`, +0xd4bb0 marks the request); while paused it
+  clears it (+0xd4bb4). The pause starts / ends only when this PC's own flag for the
+  frame being stepped comes back (`FUN_088b003c(.., 1)` gives `param_3`), so it is
+  stamped `delay` frames ahead like the pad.
+- SELECT (`FUN_088620b8`, network branch): the same with the menu flag
+  (`FUN_088b00c0`, +0xd4bb8 / +0xd4bbc); in the menu SELECT or cross clears it; the
+  menu (`CBattleSceneMngr` mode 1, `FUN_0882cb5c` / `FUN_0882e6b8`) opens / closes when
+  the own flag comes back (`FUN_088b003c(.., 2)`). No request while the battle fades
+  (+0xd4b64).
+- `CBattleScene` update (`FUN_08864c64`): when any live port's frame has either flag
+  (`FUN_088afe58(.., 3)`) the lockstep frame still passes (`FUN_088afdc8`) but the
+  battle doesn't step, so every PC freezes on the same frame.
+- The other players see `CNetBattlePauseInfoWnd` (net_info_wnd.cpp; HUD update
+  `FUN_08916a2c`, `FUN_08862320` / `FUN_088b00c8` with `FUN_088aff44`, which leaves
+  this PC's port out): at (0xF0, 0x70), CBattleDisplayString 0x4C "Viewing the menu."
+  when another port has the menu flag, else 0x4D "Paused" for the pause flag (ids from
+  0x08c04fcc), hidden when neither. Drawn from `bs_tsu_winall` (picture 0x3F) in three
+  parts (`FUN_0896bab0`), width text + 0x2A (at least 0xA0, `FUN_0896bed0`), text
+  12 px colour 0xFF80684C; comes in in 0.15 s (y -1 to 0, alpha up), goes out in
+  0.25 s (y to 4, alpha down).
+- The menu's rows in a network battle: CBattleScene +0xd4b60 is "network battle"
+  (`FUN_0887486c`: Network Play on and not a replay), and `FUN_0882c210` then keeps
+  mask 0x107F: Camera, Radar, Radar Level, Time, OKE Information, the two warning rows
+  and Notes. No Software / Counter display, Battle Speed, Restart, End or Quit: a
+  network battle runs to its end.
+- `CNetBattleTimeOutInfoWnd` (text 3, 0x4E "Waiting for the host to return...") is
+  used after the battle (`FUN_08879d94`, the result's return), not inside it; the
+  strings 0x4F-0x53 and 0x55 / 0x56 belong to that return and to the Battle screen.
+
 ## 5. Team / OKE packing between players
 
 **Real**: OKE and team data travel over PTP in chunks (`CNetPlayRecruitTransferCarnageHeartParent::updateNet`,
@@ -592,7 +627,8 @@ the internet).
 - PR 7 (network battles) is split in two. 7a (done on the branch, not committed yet):
   the host's setup to every PC, input lockstep (`src/game/net/netplay_lockstep.c`),
   each manual OKE on its player's pad (`FUN_088656cc`), fixed steps, the port's desync
-  check, back to the Test Program. 7b: the network battle's pause and battle menu.
+  check, back to the Test Program: merged, PR 128. 7b (done on the branch, not
+  committed yet): the network battle's pause and battle menu (section 4.1).
 
 ### What still needs tracing (done inside the PR that needs it)
 

@@ -68,6 +68,10 @@ extern bool g_battle_fixed_step;
  * and the save's battle menu limit for type t (CMenuLimitDataBase word 0x70 + t, not 0)
  * both allow it. Network play and replays, which narrow it further, aren't ported. */
 uint32_t battle_menu_row_mask(int kind, const int limits[BMENU_TYPES]);
+/* In a network battle (CBattleScene +0xd4b60) FUN_0882c210 keeps only rows 0-6 and
+ * Notes (mask 0x107F): no Software / Counter display, Battle Speed, Restart, End or
+ * Quit. */
+uint32_t battle_menu_row_mask_net(uint32_t mask);
 
 /* What the menu asked the battle to do. */
 enum { BPAUSE_NONE, BPAUSE_RESTART, BPAUSE_END };
@@ -79,6 +83,14 @@ int battle_pause_update(float dt, bool manual_watched);
 bool battle_pause_holds(void); /* either pause flag: no battle steps */
 bool battle_pause_menu_open(void);
 void battle_pause_draw(void);  /* over the HUD */
+
+/* Network Play (after battle_pause_reset). START / SELECT only change the flags this
+ * PC sends with its pad (battle_pause_net_flags); each stepped lockstep frame then
+ * gives this PC's own flags back, which pause / open the menu, and the other players'
+ * flags, which show "Paused" / "Viewing the menu." (CNetBattlePauseInfoWnd). */
+void battle_pause_set_net(bool on);
+uint8_t battle_pause_net_flags(void);
+void battle_pause_net_frame(uint8_t own, uint8_t others);
 
 /* CBattleDisplayString's "Yes" / "No" (0x34 / 0x35), for the battle's other questions. */
 const char *battle_yes_no(bool yes);

@@ -146,8 +146,14 @@ them, as in the game ("input lockstep"). So the battle looks the same everywhere
   [fixed battle step](fixed-battle-step.md)). If one PC is slower, or a message is
   late, the others wait for it, so a bad connection makes the battle pause briefly
   rather than drift apart.
-- **START** and **SELECT** (pause and the battle menu) do nothing in a network battle
-  yet. They come in the next update.
+- **START** pauses and **SELECT** opens the battle menu, as the game does in Network
+  Play: the request travels with your pad, so the battle stops on the same frame on
+  every PC, after a few frames' delay. While you are paused or in the menu, everyone's
+  battle waits, and the other players see a small window, "Paused" or "Viewing the
+  menu.". Press START again to go on; SELECT or cross closes the menu.
+- The battle menu in a network battle has only the display rows (camera, radar,
+  time, OKE information, the warnings, notes). There is no Battle Speed, Restart,
+  End or Quit: a network battle runs to its end.
 - After the result screen, each player presses **circle** and is back on the Test
   Program, where the host can set up the next battle.
 - Port addition (not in the game): every second the PCs compare a fingerprint of the
@@ -157,8 +163,7 @@ them, as in the game ("input lockstep"). So the battle looks the same everywhere
   battle goes on. If the host is the only one left, or the host goes, Network Play
   ends as on the Battle screen.
 
-What comes next (not there yet): the network battle's pause and battle menu, then
-Battle Arena and Matchmaking in Network Play.
+What comes next (not there yet): Battle Arena and Matchmaking in Network Play.
 
 ## The F1 Network page
 
@@ -268,8 +273,8 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- The network battle's pause and battle menu, and Battle Arena / Matchmaking in
-  Network Play, aren't there yet. They come in later updates.
+- Battle Arena / Matchmaking in Network Play isn't there yet. It comes in a later
+  update.
 - A network battle isn't saved as a replay that plays back correctly yet (the replay
   keeps one pad; manual OKEs would stand still in it).
 - Both PCs show the result from the Friend team's side ("you win" when Friend wins);

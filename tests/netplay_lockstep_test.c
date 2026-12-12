@@ -2,7 +2,7 @@
  * port 0 and a second PC, port 1, is played by hand-made packets. Checks the delay
  * table, the released frames at the start, that a frame waits for the other port's
  * pad, the packet's history window, a dropped port, a disagreeing history and the
- * desync check. No network and no game files. */
+ * desync check, and the pause / menu flags each frame carries. No network and no game files. */
 #include <stdio.h>
 #include <string.h>
 
@@ -55,12 +55,15 @@ int main(void)
     netlock_pad(1, 0, &b, &lx, &ly);
     CHECK(b == 0 && lx == 0x80 && ly == 0x80, "the first frames read as released");
     for (uint32_t f = 0; f < 10; f++)
-        netlock_local(f, 0x2000 + f, 0x80, 0x90);
+        netlock_local(f, 0x2000 + f, 0x80, 0x90, f == 9 ? NETLOCK_FLAG_PAUSE : 0);
     CHECK(g_sent == 10 && g_last.frame == 12 && g_last.count == 7 && g_last.port == 0,
           "each frame's pad goes out for frame + 3, with the last 7 frames (sent %d, frame %u, count %u)", g_sent,
           (unsigned)g_last.frame, g_last.count);
     netlock_pad(0, 12, &b, &lx, &ly);
     CHECK(b == 0x2009 && ly == 0x90, "our pad for frame 12 is the one given at frame 9");
+    CHECK(netlock_flags(0, 12) == NETLOCK_FLAG_PAUSE && netlock_flags(0, 11) == 0 &&
+              g_last.entries[g_last.count - 1].flags == NETLOCK_FLAG_PAUSE,
+          "START's pause flag given at frame 9 is frame 12's, and goes out with it");
     CHECK(!netlock_ready(3), "frame 3 waits for port 1");
     uint8_t buf[NET_PAD_PACKET_SIZE + 8];
     size_t n = make(buf, 3, 8);
@@ -68,8 +71,23 @@ int main(void)
     CHECK(netlock_ready(3) && netlock_ready(8) && !netlock_ready(9), "frames 3-8 are ready, 9 isn't");
     netlock_pad(1, 5, &b, &lx, &ly);
     CHECK(b == 5 * 16, "port 1's pad for frame 5 (%u)", (unsigned)b);
+    CHECK(netlock_flags_others(5) == 0 && netlock_flags_others(12) == 0,
+          "our own flag isn't among the others' (FUN_088aff44)");
     n = make(buf, 6, 10);
     CHECK(netlock_receive(buf, n) && netlock_ready(10), "an overlapping packet that agrees adds frames 9-10");
+    {
+        NetPadPacket menu;
+        memset(&menu, 0, sizeof menu);
+        menu.port = 1;
+        menu.frame = 11;
+        menu.count = 1;
+        menu.entries[0].buttons = 11 * 16;
+        menu.entries[0].flags = NETLOCK_FLAG_MENU;
+        uint8_t mb[NET_PAD_PACKET_SIZE + 8];
+        size_t mn = netplay_pad_pack(&menu, mb, sizeof mb);
+        CHECK(netlock_receive(mb, mn) && netlock_flags_others(11) == NETLOCK_FLAG_MENU && netlock_flags(1, 10) == 0,
+              "port 1's menu flag at frame 11 reads as the others' flag");
+    }
     NetPadPacket bad;
     netplay_pad_unpack(buf, n, &bad);
     bad.entries[0].buttons ^= 1;

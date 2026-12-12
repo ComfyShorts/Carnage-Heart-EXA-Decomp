@@ -442,6 +442,17 @@ static void net_battle_end(void)
     g_battle_fixed_step = g.net_fixed_was;
 }
 
+/* A lockstep frame is over: the next one, and the port's desync check. */
+static void net_frame_done(void)
+{
+    g.net_frame++;
+    if (g.net_frame % NETLOCK_HASH_EVERY == 0) {
+        uint64_t h = battle_state_hash(&g_b);
+        netlock_hash_local(g.net_frame, h);
+        netplay_battle_send_hash(g.net_frame, h);
+    }
+}
+
 static void net_battle_setup(void)
 {
     net_battle_end();
@@ -567,6 +578,7 @@ static bool start_battle(void)
     g_lock.on = false;
     smoke_reset();
     battle_pause_reset(set->kind);
+    battle_pause_set_net(g.net);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
@@ -4288,9 +4300,10 @@ int battle_mode_update(float dt)
                 break;
             }
         }
-        /* START pauses, SELECT opens the battle menu (battle_pause.c). Not yet in a
-         * network battle (PR 7b). */
-        int action = g.net ? BPAUSE_NONE : battle_pause_update(dt, g_b.oke[g.watch].manual);
+        /* START pauses, SELECT opens the battle menu (battle_pause.c). In a network
+         * battle they only ask, once the battle runs: the request travels with the pad
+         * and takes effect on the frame it is stamped for, on every PC. */
+        int action = g.net && g.t < START_BANNER ? BPAUSE_NONE : battle_pause_update(dt, g_b.oke[g.watch].manual);
         if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
             SDL_Log("[battle] restart");
             if (start_battle())
@@ -4322,7 +4335,7 @@ int battle_mode_update(float dt)
             switch_watch();
             camera_tick(dt, true, battle_pause_holds());
         }
-        if (battle_pause_holds()) {
+        if (battle_pause_holds() && !g.net) { /* a network battle's frames keep coming */
             g.t -= dt; /* the countdown (+0xd4b70) waits too */
             break;
         }
@@ -4357,13 +4370,19 @@ int battle_mode_update(float dt)
             int steps = battle_speed_steps(g.net ? BSPEED_NORMAL : savedata_display_setting(BMENU_SPEED), dt,
                                            &g.speed_clock, &step_dt);
             uint64_t t0 = SDL_GetTicksNS();
+            uint8_t my_flags = battle_pause_net_flags();
+            if (g.net && battle_pause_menu_open()) { /* the menu has the pad */
+                my_btn = 0;
+                my_lx = my_ly = 0x80;
+            }
             if (g.net && steps == 0) /* keep our newest pad going out while nothing steps */
-                netlock_local(g.net_frame, my_btn, my_lx, my_ly);
+                netlock_local(g.net_frame, my_btn, my_lx, my_ly, my_flags);
+            int stepped = 0;
             for (int i = 0; i < steps && g_b.result < 0; i++) {
                 if (i > 0 && SDL_GetTicksNS() - t0 > 12000000u)
                     break;
                 if (g.net) { /* CanProgress (FUN_088afc70): every live port's pad is here */
-                    netlock_local(g.net_frame, my_btn, my_lx, my_ly);
+                    netlock_local(g.net_frame, my_btn, my_lx, my_ly, my_flags);
                     if (!netlock_ready(g.net_frame)) {
                         if (!g.net_waiting)
                             SDL_Log("[battle] network: waiting for the others' pads at frame %u", (unsigned)g.net_frame);
@@ -4374,6 +4393,16 @@ int battle_mode_update(float dt)
                     g.net_waiting = false;
                     for (int p = 0; p < NETLOCK_PORTS; p++)
                         netlock_pad(p, g.net_frame, &g_b.port_buttons[p], &g_b.port_lx[p], &g_b.port_ly[p]);
+                    /* The frame's flags (FUN_08864c64): this PC's own pause / menu
+                     * follow them; while any port has one, the frame passes without a
+                     * battle step (FUN_088afe58(.., 3)), alike on every PC. */
+                    uint8_t own = netlock_flags(netplay_battle_slot(), g.net_frame);
+                    uint8_t others = netlock_flags_others(g.net_frame);
+                    battle_pause_net_frame(own, others);
+                    if (own | others) {
+                        net_frame_done();
+                        continue;
+                    }
                 }
                 /* The game clears the chip history every battle update (FUN_089f3714),
                  * so the chip window shows the last step's chips, also while Slow or
@@ -4381,19 +4410,14 @@ int battle_mode_update(float dt)
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
-                if (g.net) {
-                    g.net_frame++;
-                    if (g.net_frame % NETLOCK_HASH_EVERY == 0) { /* the port's desync check */
-                        uint64_t h = battle_state_hash(&g_b);
-                        netlock_hash_local(g.net_frame, h);
-                        netplay_battle_send_hash(g.net_frame, h);
-                    }
-                }
+                stepped++;
+                if (g.net)
+                    net_frame_done();
                 debris_step(step_dt);
                 replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
             }
-            if (steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
+            if (g.net ? stepped > 0 : steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
                 g_weapon_clock += dt;
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
@@ -4414,7 +4438,7 @@ int battle_mode_update(float dt)
     case SCR_RESULT:
         if (g.net) { /* the last pads keep going out until this PC leaves the result */
             netplay_battle_update();
-            netlock_local(g.net_frame, 0, 0x80, 0x80);
+            netlock_local(g.net_frame, 0, 0x80, 0x80, 0);
             bool ends = false;
             if (netplay_battle_notice_pending(&ends) && ends) {
                 net_battle_end();

@@ -10,6 +10,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "mouse.h"
+#include "netplay_lockstep.h"
 #include "pad.h"
 #include "picture.h"
 #include "psp_shim.h"
@@ -58,6 +59,20 @@ enum {
 #define FADE_PAUSE 0.1f           /* DAT_08bd72e0 */
 #define PAUSE_X 0xA5
 #define PAUSE_Y 0x54
+
+/* Network Play (CNetBattlePauseInfoWnd, net_info_wnd.cpp: FUN_0896b588 / FUN_0896b644
+ * show / FUN_0896b778 hide / FUN_0896bab0 draw). The battle HUD (FUN_08916a2c) shows it
+ * at (0xF0, 0x70) while another player's frame has a flag: text 1 "Paused" for START,
+ * 2 "Viewing the menu." for SELECT (the menu's wins); ids from the table at
+ * 0x08c04fcc. */
+#define NET_MENU_MASK 0x107Fu /* FUN_0882c210 with CBattleScene +0xd4b60 (a network battle) */
+#define STR_NET_PAUSED 0x4D
+#define STR_NET_MENU 0x4C
+#define INFO_X 0xF0
+#define INFO_Y 0x70
+#define INFO_IN 0.15f  /* DAT_08c04f28 */
+#define INFO_OUT 0.25f /* DAT_08c04f2c */
+#define INFO_TEXT 0xFF80684Cu
 
 /* ---- the pure rules ---- */
 
@@ -108,6 +123,11 @@ uint32_t battle_menu_row_mask(int kind, const int limits[BMENU_TYPES])
     return allowed & kind_mask;
 }
 
+uint32_t battle_menu_row_mask_net(uint32_t mask)
+{
+    return mask & NET_MENU_MASK;
+}
+
 /* ---- the windows ---- */
 
 typedef struct Row {
@@ -132,6 +152,14 @@ static struct {
     float cursor_t; /* since the cursor moved: bs_menl0 fades in */
     int ask;        /* 0, or the question's string while it is up */
     UiAsk dlg;
+    /* Network Play: START / SELECT only ask (the flags this PC sends); the pause and the
+     * menu follow this PC's own flags as the lockstep frames come back. */
+    bool net;
+    uint8_t want;    /* NETLOCK_FLAG_* this PC sends */
+    int info_state;  /* 0 hidden, 1 coming in, 2 shown, 3 going out */
+    int info_text;   /* 1 or 2 */
+    float info_t;
+    float info_y0, info_a0; /* where the going-out tween starts */
 } m;
 
 static const char *bd_string(int id)
@@ -190,6 +218,8 @@ static void build_rows(void)
     for (int t = 0; t < BMENU_TYPES; t++)
         limits[t] = savedata_menu_limit(MENU_LIMIT_WORD + t);
     uint32_t mask = battle_menu_row_mask(m.kind, limits);
+    if (m.net)
+        mask = battle_menu_row_mask_net(mask);
     m.rows = 0;
     for (int t = 0; t < BMENU_TYPES; t++) {
         if (!(mask & 1u << t))
@@ -296,7 +326,10 @@ static int menu_update(void)
         return ask == STR_ASK_RESTART ? BPAUSE_RESTART : BPAUSE_END;
     }
     if (pad_pressed(PSP_CTRL_SELECT) || pad_pressed(PSP_CTRL_CROSS)) {
-        close_menu();
+        if (m.net) /* FUN_088620b8: the flag goes off; the menu closes when it comes back */
+            m.want &= (uint8_t)~NETLOCK_FLAG_MENU;
+        else
+            close_menu();
         return BPAUSE_NONE;
     }
     if (m.rows <= 0)
@@ -354,8 +387,27 @@ int battle_pause_update(float dt, bool manual_watched)
     m.cursor_t += dt;
     for (int i = 0; i < m.rows; i++)
         m.row[i].choice_t += dt;
+    if (m.net)
+        m.info_t += dt;
+    /* Network Play: START and SELECT set or clear this PC's flag (FUN_08863fc4 /
+     * FUN_088620b8); a second press while the last one is on its way does nothing. */
+    if (m.net && pad_pressed(PSP_CTRL_START)) {
+        bool on = m.want & NETLOCK_FLAG_PAUSE;
+        if (on == m.paused) {
+            m.want ^= NETLOCK_FLAG_PAUSE;
+            SDL_Log("[battle] network: %s asked", on ? "resume" : "pause");
+        }
+        return BPAUSE_NONE;
+    }
+    if (m.net && !m.open) {
+        if (pad_pressed(PSP_CTRL_SELECT) && !(m.want & NETLOCK_FLAG_MENU)) {
+            m.want |= NETLOCK_FLAG_MENU;
+            SDL_Log("[battle] network: battle menu asked");
+        }
+        return BPAUSE_NONE;
+    }
     /* START flips pause flag 0, with the menu open or not (FUN_08863fc4). */
-    if (pad_pressed(PSP_CTRL_START)) {
+    if (!m.net && pad_pressed(PSP_CTRL_START)) {
         m.paused = !m.paused;
         m.pause_t = 0.0f;
         sound_se(m.paused ? SE_START : SE_CANCEL, 1.0f); /* the window's 10 / 0xB */
@@ -368,6 +420,52 @@ int battle_pause_update(float dt, bool manual_watched)
         return BPAUSE_NONE;
     }
     return menu_update();
+}
+
+void battle_pause_set_net(bool on)
+{
+    m.net = on;
+    m.want = 0;
+    m.info_state = 0;
+    build_rows();
+}
+
+uint8_t battle_pause_net_flags(void)
+{
+    return m.net ? m.want : 0;
+}
+
+static float info_y(void);
+static float info_alpha(void);
+
+void battle_pause_net_frame(uint8_t own, uint8_t others)
+{
+    if (!m.net)
+        return;
+    bool paused = own & NETLOCK_FLAG_PAUSE; /* FUN_08863fc4's param_3: this port's flag */
+    if (paused != m.paused) {
+        m.paused = paused;
+        m.pause_t = 0.0f;
+        sound_se(m.paused ? SE_START : SE_CANCEL, 1.0f);
+        SDL_Log("[battle] network: %s", m.paused ? "paused" : "resumed");
+    }
+    bool menu = own & NETLOCK_FLAG_MENU; /* FUN_088620b8 / FUN_088b003c(.., 2) */
+    if (menu && !m.open)
+        open_menu();
+    else if (!menu && m.open)
+        close_menu();
+    /* FUN_08916a2c: another player's menu, else their pause, else hide */
+    int text = others & NETLOCK_FLAG_MENU ? 2 : others & NETLOCK_FLAG_PAUSE ? 1 : 0;
+    if (text && (text != m.info_text || m.info_state == 0 || m.info_state == 3)) {
+        m.info_text = text;
+        m.info_state = 1;
+        m.info_t = 0.0f;
+    } else if (!text && (m.info_state == 1 || m.info_state == 2)) {
+        m.info_y0 = info_y();
+        m.info_a0 = info_alpha();
+        m.info_state = 3;
+        m.info_t = 0.0f;
+    }
 }
 
 /* ---- drawing ---- */
@@ -518,8 +616,63 @@ static void draw_menu(void)
         ui_ask_draw(&m.dlg);
 }
 
+/* The info window's tweens (FUN_0896b644 / FUN_0896b778): coming in, y from -1 to 0
+ * (eased) and alpha 0 to 1 (straight) in 0.15 s; going out, y to 4 and alpha to 0 in
+ * 0.25 s. */
+static float info_y(void)
+{
+    if (m.info_state == 1)
+        return -1.0f + ease(m.info_t, INFO_IN);
+    if (m.info_state == 3)
+        return m.info_y0 + (4.0f - m.info_y0) * ease(m.info_t, INFO_OUT);
+    return 0.0f;
+}
+
+static float info_alpha(void)
+{
+    if (m.info_state == 1)
+        return SDL_min(m.info_t / INFO_IN, 1.0f);
+    if (m.info_state == 3)
+        return m.info_a0 * (1.0f - SDL_min(m.info_t / INFO_OUT, 1.0f));
+    return m.info_state == 2 ? 1.0f : 0.0f;
+}
+
+/* FUN_0896bab0: bs_tsu_winall (picture 0x3F) in three parts, 0x20 high: the 0x1C px
+ * left end, the 4 px at u 0x1C stretched, the 0xE px right end from u 0x20; the window
+ * is the text's width + 0x2A (at least 0xA0) around x 0xF0, at y 0x70 - 0x10; the text
+ * (12 px, 0xFF80684C) at the text's centre + 0xE, 8 below the top. */
+static void draw_net_info(void)
+{
+    if (m.info_state == 1 && m.info_t >= INFO_IN)
+        m.info_state = 2;
+    if (m.info_state == 3 && m.info_t >= INFO_OUT)
+        m.info_state = 0;
+    if (m.info_state == 0)
+        return;
+    const char *text = bd_string(m.info_text == 2 ? STR_NET_MENU : STR_NET_PAUSED);
+    if (!text)
+        return;
+    TextStyle st = menu_style(INFO_TEXT);
+    int tw = ui_text_width(text, &st);
+    int w = SDL_max(tw + 0x2A, 0xA0);
+    int x = INFO_X - w / 2;
+    int y = (int)((float)(INFO_Y - 0x10) + info_y());
+    float a = info_alpha();
+    Picture *p = bs("bs_tsu_winall");
+    sceGuEnable(GU_TEXTURE_2D);
+    if (p) {
+        uint32_t c = white(a);
+        picture_draw_ex(p, x, y, 0, 0x1C, 0x20, 0, 0, 0x1C, 0x20, BLEND_ALPHA, c, 0, 0, 0, 0);
+        picture_draw_ex(p, x + 0x1C, y, 0, w - 0x2A, 0x20, 0x1C, 0, 4, 0x20, BLEND_ALPHA, c, 0, 0, 0, 0);
+        picture_draw_ex(p, x + 0x1C + w - 0x2A, y, 0, 0xE, 0x20, 0x20, 0, 0xE, 0x20, BLEND_ALPHA, c, 0, 0, 0, 0);
+    }
+    ui_text(text, &st, INFO_X - tw / 2 + 0xE, y + 8, a);
+}
+
 void battle_pause_draw(void)
 {
+    if (m.net)
+        draw_net_info();
     if (!m.open && !m.paused)
         return;
     if (m.open)

@@ -15,6 +15,7 @@ typedef struct Pad {
     bool have;
     uint16_t buttons;
     uint8_t lx, ly;
+    uint8_t flags; /* NETLOCK_FLAG_* */
 } Pad;
 
 static struct {
@@ -46,7 +47,7 @@ static Pad *slot_of(int port, uint32_t frame)
     return &g.pad[port][frame % RING];
 }
 
-static void store(int port, uint32_t frame, uint16_t buttons, uint8_t lx, uint8_t ly)
+static void store(int port, uint32_t frame, uint16_t buttons, uint8_t lx, uint8_t ly, uint8_t flags)
 {
     Pad *p = slot_of(port, frame);
     p->frame = frame;
@@ -54,6 +55,7 @@ static void store(int port, uint32_t frame, uint16_t buttons, uint8_t lx, uint8_
     p->buttons = buttons;
     p->lx = lx;
     p->ly = ly;
+    p->flags = flags;
 }
 
 void netlock_begin(int me, uint32_t ports, int delay, NetlockSend send, void *user)
@@ -67,7 +69,7 @@ void netlock_begin(int me, uint32_t ports, int delay, NetlockSend send, void *us
     g.user = user;
     for (int p = 0; p < NETLOCK_PORTS; p++)
         for (int f = 0; f < g.delay; f++)
-            store(p, (uint32_t)f, 0, 0x80, 0x80);
+            store(p, (uint32_t)f, 0, 0x80, 0x80, 0);
     g.sent_upto = (uint32_t)g.delay - 1;
     SDL_Log("[netplay] battle lockstep: port %d, ports mask 0x%02X, delay %d", me, (unsigned)g.live, g.delay);
 }
@@ -100,6 +102,7 @@ static void send_latest(void)
         pk.entries[i].buttons = p->buttons;
         pk.entries[i].stick_x = (int8_t)(p->lx - 0x80);
         pk.entries[i].stick_y = (int8_t)(p->ly - 0x80);
+        pk.entries[i].flags = p->flags;
     }
     uint8_t buf[NET_PAD_PACKET_SIZE + 8];
     size_t n = netplay_pad_pack(&pk, buf, sizeof buf);
@@ -107,7 +110,7 @@ static void send_latest(void)
         g.send(buf, n, g.user);
 }
 
-void netlock_local(uint32_t frame, uint32_t buttons, uint8_t lx, uint8_t ly)
+void netlock_local(uint32_t frame, uint32_t buttons, uint8_t lx, uint8_t ly, uint8_t flags)
 {
     if (!g.active)
         return;
@@ -115,7 +118,7 @@ void netlock_local(uint32_t frame, uint32_t buttons, uint8_t lx, uint8_t ly)
     if (f > g.sent_upto) {
         /* frames skipped (shouldn't happen): fill them with this pad */
         for (uint32_t k = g.sent_upto + 1; k <= f; k++)
-            store(g.me, k, (uint16_t)buttons, lx, ly);
+            store(g.me, k, (uint16_t)buttons, lx, ly, (uint8_t)(flags & NETLOCK_FLAGS));
         g.sent_upto = f;
     }
     send_latest();
@@ -149,6 +152,23 @@ void netlock_pad(int port, uint32_t frame, uint32_t *buttons, uint8_t *lx, uint8
     *ly = s->ly;
 }
 
+uint8_t netlock_flags(int port, uint32_t frame)
+{
+    if (port < 0 || port >= NETLOCK_PORTS || !(g.live & (1u << port)))
+        return 0;
+    const Pad *s = slot_of(port, frame);
+    return s->have && s->frame == frame ? s->flags : 0;
+}
+
+uint8_t netlock_flags_others(uint32_t frame)
+{
+    uint8_t f = 0;
+    for (int p = 0; p < NETLOCK_PORTS; p++)
+        if (p != g.me)
+            f |= netlock_flags(p, frame);
+    return f;
+}
+
 bool netlock_receive(const void *data, size_t size)
 {
     NetPadPacket pk;
@@ -162,11 +182,12 @@ bool netlock_receive(const void *data, size_t size)
         uint8_t lx = (uint8_t)(pk.entries[i].stick_x + 0x80), ly = (uint8_t)(pk.entries[i].stick_y + 0x80);
         Pad *s = slot_of(pk.port, f);
         if (s->have && s->frame == f) {
-            if (s->buttons != pk.entries[i].buttons || s->lx != lx || s->ly != ly)
+            if (s->buttons != pk.entries[i].buttons || s->lx != lx || s->ly != ly ||
+                s->flags != (pk.entries[i].flags & NETLOCK_FLAGS))
                 ok = false; /* FUN_088b1808: the history must agree */
             continue;
         }
-        store(pk.port, f, pk.entries[i].buttons, lx, ly);
+        store(pk.port, f, pk.entries[i].buttons, lx, ly, (uint8_t)(pk.entries[i].flags & NETLOCK_FLAGS));
     }
     if (!ok)
         SDL_Log("[netplay] port %d sent a pad history that disagrees with its last", pk.port);
