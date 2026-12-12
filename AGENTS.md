@@ -10,7 +10,7 @@
 ## Hard rules
 1. Never commit or reproduce game data: ISO, EBOOT, extracted assets, saves, screenshots with game art. Repo holds code, config and notes only. The ignored folders are iso/ orig/ asm/ assets/ build/ dist/ saves/ .venv/ .deps/ and eboot.ld.
 2. Hand-written C only in src/game. Never paste Ghidra output. Don't copy game tables or strings into the repo. Text is read from the user's EBOOT.elf at run time.
-3. Don't commit or push without being asked. Work on a branch, never merge to main unless told. Keep branches after merging.
+3. Work on a branch, never merge to main unless told. Keep branches after merging.
 4. Stay inside the repo folder, except for reading the disc folder (C:\psp\chexa / /mnt/c/psp/chexa).
 5. Offline, single-player only. If a task touches online play, anti-cheat or DRM, stop and ask. (check: network mode is on the to-do list, so confirm what is allowed there.)
 6. No credentials or tokens in files.
