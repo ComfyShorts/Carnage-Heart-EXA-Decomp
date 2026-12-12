@@ -52,5 +52,9 @@ void team_card_list_draw(int cursor, int scroll);
 /* The port's mouse on that list: pointing at a team card in view moves the cursor to
  * it, a click picks it (circle on the next frame). True when the cursor moved. */
 bool team_card_list_mouse(int *cursor);
+/* The same column for any list: entry i is team card teams[i] (i itself when teams is
+ * NULL), numbered first_number + i; the mouse on a list of `count`. */
+void team_card_list_draw_teams(const int *teams, int count, int first_number, int cursor, int scroll);
+bool team_card_list_mouse_n(int *cursor, int count);
 
 #endif

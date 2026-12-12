@@ -293,9 +293,17 @@ typedef struct NetUi {
     TeamMembersSync tm;
     char help[NET_HELP_MAX];
     char notice[NET_HELP_MAX];  /* Register Member's error dialog */
+    /* the Battle Arena (6c) */
+    int8_t arena_cursor, opponent, opp_first, opp_top, opp_row;
+    int8_t arena_team, team_cursor, team_scroll; /* arena_team: a team card, -1 none */
 } NetUi;
-#define NET_UI_VERSION 2
+#define NET_UI_VERSION 3
+_Static_assert(sizeof(NetUi) <= NETBATTLE_UI_MAX, "NetUi must fit the UI message");
 enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION };
+#define NET_ARENA_TEAMS 2
+static void arena_pics_close(void);
+static void arena_pics_update(float dt);
+static int net_arena_teams(int out[NET_ARENA_TEAMS]);
 
 static struct {
     ScreenId stack[8];
@@ -843,6 +851,14 @@ static void net_fill_ui(void)
     SDL_strlcpy(u->notice, notice ? notice : "", sizeof u->notice);
     const char *help = top() != SCR_SELECT ? help_text() : NULL;
     SDL_strlcpy(u->help, help ? help : "", sizeof u->help);
+    u->arena_cursor = (int8_t)g.arena.cursor;
+    u->opponent = (int8_t)g.opponent;
+    u->opp_first = (int8_t)(g.opp_count ? g.opp_ids[0] : 0);
+    u->opp_top = (int8_t)g.opp_top;
+    u->opp_row = (int8_t)g.opp_row;
+    u->arena_team = (int8_t)g.arena_team;
+    u->team_cursor = (int8_t)g.team_cursor;
+    u->team_scroll = (int8_t)g.team_scroll;
 }
 
 static int update_net_host(float dt)
@@ -879,6 +895,12 @@ static int update_net_host(float dt)
                 ui_menu_open(&g.test);
                 battle_menu_field(0x33, 0);
                 SDL_Log("[battle-menu] Network Play: the host opens the Test Program");
+            } else if (it->id == 2) { /* CBattleArenaFlow: the CPU opponents, the room's teams */
+                sound_se(SE_DECIDE, 1.0f);
+                push(SCR_ARENA);
+                ui_menu_open(&g.arena);
+                battle_menu_field(0x35, 0);
+                SDL_Log("[battle-menu] Network Play: the host opens the Battle Arena");
             } else {
                 sound_se(SE_DECIDE, 1.0f);
                 g.net_ui.ask = NET_ASK_PORT;
@@ -926,7 +948,12 @@ static void net_enter(ScreenId s, const NetUi *u)
         break;
     case SCR_ASK:
         g.ask_kind = u->ask_kind;
-        ui_ask_open(&g.ask, s_test(33), s_test(31), s_test(32), u->screen_ask_cursor);
+        ui_ask_open(&g.ask, g.ask_kind == ASK_ARENA ? s_arena(36) : s_test(33), s_test(31), s_test(32),
+                    u->screen_ask_cursor);
+        break;
+    case SCR_ARENA:
+        ui_menu_open(&g.arena);
+        battle_menu_field(0x35, 0);
         break;
     default:
         break;
@@ -936,7 +963,8 @@ static void net_enter(ScreenId s, const NetUi *u)
 static bool net_screen_known(int s)
 {
     return s == SCR_SELECT || s == SCR_TEST || s == SCR_TEST_SIDE || s == SCR_TEST_TEAM || s == SCR_TEST_DAMAGE ||
-           s == SCR_TEST_COND || s == SCR_FIELD || s == SCR_FIELD_POPUP || s == SCR_STAGES || s == SCR_ASK;
+           s == SCR_TEST_COND || s == SCR_FIELD || s == SCR_FIELD_POPUP || s == SCR_STAGES || s == SCR_ASK ||
+           s == SCR_ARENA || s == SCR_OPPONENTS || s == SCR_TEAMS;
 }
 
 static void net_apply(const NetUi *u)
@@ -955,6 +983,22 @@ static void net_apply(const NetUi *u)
         for (int m = 0; m < TEAM_MEMBERS; m++)
             savedata_team_set_member(BATTLE_TEAM(side), m, u->member[side][m], u->spot[side][m]);
     g.team_side = u->team_side;
+    /* the arena: the host's list of opponents (its save's play mode), its choices */
+    if (g.opp_count == 0 || g.opp_ids[0] != u->opp_first) {
+        g.opp_count = 0;
+        int first = u->opp_first == 0 ? 0 : 50;
+        for (int k = first; k < (first ? ARENA_COUNT : 50); k++)
+            g.opp_ids[g.opp_count++] = k;
+    }
+    if (u->opponent >= 0 && u->opponent < ARENA_COUNT && u->opponent != g.opponent) {
+        g.opponent = u->opponent;
+        refresh_values();
+    }
+    g.opp_top = u->opp_top;
+    g.opp_row = u->opp_row;
+    g.arena_team = u->arena_team;
+    g.team_cursor = u->team_cursor;
+    g.team_scroll = u->team_scroll;
     /* the screen stack */
     int depth = SDL_clamp(u->depth, 1, 8);
     bool ok = true;
@@ -986,6 +1030,8 @@ static void net_apply(const NetUi *u)
     }
     if (u->test_cursor >= 0 && u->test_cursor < g.test.count)
         g.test.cursor = u->test_cursor;
+    if (u->arena_cursor >= 0 && u->arena_cursor < g.arena.count)
+        g.arena.cursor = u->arena_cursor;
     if (u->field_cursor >= 0 && u->field_cursor < g.field.count)
         g.field.cursor = u->field_cursor;
     g.side_popup.cursor = u->side_cursor;
@@ -1008,7 +1054,9 @@ static void net_apply(const NetUi *u)
                    memcmp(old.damage_on, u->damage_on, sizeof old.damage_on) != 0 ||
                    old.stage_cursor != u->stage_cursor || old.screen_ask_cursor != u->screen_ask_cursor ||
                    old.tm.slot != u->tm.slot || old.tm.spot != u->tm.spot || old.tm.grid_cursor != u->tm.grid_cursor ||
-                   old.time != u->time || old.tm.ask_cursor != u->tm.ask_cursor))
+                   old.time != u->time || old.tm.ask_cursor != u->tm.ask_cursor ||
+                   old.arena_cursor != u->arena_cursor || old.opp_top != u->opp_top || old.opp_row != u->opp_row ||
+                   old.team_cursor != u->team_cursor))
         sound_se(SE_CURSOR, 1.0f);
     /* the host's own question or notice */
     if (u->ask != old.ask) {
@@ -1031,7 +1079,9 @@ static int update_net_client(float dt)
     BattleSetup start;
     if (netplay_battle_take_start(&start, sizeof start)) {
         g.setup = start;
-        g.launched = LAUNCH_TEST;
+        g.launched = top() == SCR_ASK && g.ask_kind == ASK_ARENA ? LAUNCH_ARENA : LAUNCH_TEST;
+        if (g.launched == LAUNCH_ARENA)
+            arena_pics_close(); /* the battle needs the heap, as build_arena_battle */
         if (top() == SCR_ASK) /* the question closes as on the host */
             pop();
         SDL_Log("[battle-menu] Network Play: the host's battle starts here");
@@ -1052,6 +1102,8 @@ static int update_net_client(float dt)
         ask_fade(&g.ask, dt);
     if (top() == SCR_TEST_TEAM)
         team_members_tick(dt);
+    if (top() == SCR_ARENA) /* the opponent's pictures, as update_arena */
+        arena_pics_update(dt);
     return 1;
 }
 
@@ -1323,7 +1375,6 @@ static void build_test_battle(int own)
 /* The arena: your team card's members on their formation spots, against the
  * opponent's OKEs (CBattleSettingInfo: the count at +4, the records at +0x14 + 0x40 n,
  * GetEnemyOke FUN_08886384, and their spots at +0xD4 + 4 n). */
-static void arena_pics_close(void);
 
 static void build_arena_battle(void)
 {
@@ -2356,6 +2407,16 @@ static int update_arena(void)
             break;
         }
         case 1: /* the Team Formation teams */
+            if (g.net) { /* the room's teams (net_arena_teams) */
+                int list[NET_ARENA_TEAMS], n = net_arena_teams(list);
+                g.team_cursor = 0;
+                for (int i = 0; i < n; i++)
+                    if (list[i] == g.arena_team)
+                        g.team_cursor = i;
+                g.team_scroll = SDL_clamp(g.team_cursor, 0, SDL_max(n - TEAM_LIST_ROWS, 0));
+                push(SCR_TEAMS);
+                break;
+            }
             g.team_cursor = g.arena_team >= 0 ? g.arena_team : SDL_max(team_menu_selected(), 0);
             g.team_scroll = SDL_clamp(g.team_cursor, 0, SAVE_TEAMS - TEAM_LIST_ROWS);
             push(SCR_TEAMS);
@@ -2378,19 +2439,33 @@ static int update_arena(void)
 
 #define TEAM_ROWS TEAM_LIST_ROWS
 
+/* Network Play's Battle Arena: FUN_088845c4 / FUN_08884608 list the save's 16 teams
+ * and then the two network teams (ExtTeamStart 0x10 + 0, + 1). The port lists only the
+ * two room teams (NET_TEAM(0), NET_TEAM(1)), which every PC has; the host's own teams
+ * live only on the host's PC (port choice, as the Test Program's cards in 6b). */
+static int net_arena_teams(int out[NET_ARENA_TEAMS])
+{
+    for (int i = 0; i < NET_ARENA_TEAMS; i++)
+        out[i] = NET_TEAM(i);
+    return NET_ARENA_TEAMS;
+}
+
 /* The arena's Select Team: the 16 team cards (FUN_0880a51c lists every card the save
  * has in Battle Mode). A team must be the player's (status 1) and have an OKE
  * registered (team strings 0x1F and 0x49). */
 static int update_teams(void)
 {
+    int list[NET_ARENA_TEAMS];
+    const int *teams = g.net ? list : NULL;
+    int count = g.net ? net_arena_teams(list) : SAVE_TEAMS;
     int old_cursor = g.team_cursor;
-    if (team_card_list_mouse(&g.team_cursor)) { /* the port's mouse */
+    if (team_card_list_mouse_n(&g.team_cursor, count)) { /* the port's mouse */
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_UP)) {
-        g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_TEAMS - 1 : 0;
+        g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? count - 1 : 0;
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.team_cursor = g.team_cursor < SAVE_TEAMS - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
+        g.team_cursor = g.team_cursor < count - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
         g.message = NULL;
     }
     if (g.team_cursor != old_cursor)
@@ -2401,13 +2476,14 @@ static int update_teams(void)
         g.team_scroll = g.team_cursor - TEAM_ROWS + 1;
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
-        int status = savedata_team_status(g.team_cursor);
+        int team = teams ? teams[g.team_cursor] : g.team_cursor;
+        int status = savedata_team_status(team);
         if (status != 1)
             g.message = status == 0 ? s_arena(37) : team_string(0x1F);
-        else if (savedata_team_count(g.team_cursor) == 0)
+        else if (savedata_team_count(team) == 0)
             g.message = team_string(0x49);
         else {
-            g.arena_team = g.team_cursor;
+            g.arena_team = team;
             if (g.teams_for_mission) /* FUN_088847f8: the save's mission team */
                 savedata_set_mission_team(g.team_cursor);
             g.teams_for_mission = false; /* the mission's: back to its menu (FUN_0881b478) */
@@ -2493,7 +2569,10 @@ static int update_ask(float dt)
     if (g.net) { /* Network Play: the host's battle goes to every PC (PR 7a) */
         if (!g.net_host)
             return 1;
-        build_test_battle(-1);
+        if (g.ask_kind == ASK_ARENA)
+            build_arena_battle();
+        else
+            build_test_battle(-1);
         netplay_battle_send_start(&g.setup, sizeof g.setup);
         SDL_Log("[battle-menu] Network Play: the host starts the battle");
         g.net_starting = true;
@@ -3470,7 +3549,9 @@ static void draw_arena_pictures(void)
  * empties it (FUN_08ad25cc). */
 static void draw_arena_team(void)
 {
-    if (g.arena_team >= 0)
+    if (g.arena_team >= NET_TEAM(0)) /* a room's team: 17 and on, after the 16 */
+        team_card_draw(g.arena_team, SAVE_TEAMS + 1 + g.arena_team - NET_TEAM(0), TEAM_CARD_TOP, 0xCC, 3, true);
+    else if (g.arena_team >= 0)
         team_card_draw(g.arena_team, g.arena_team + 1, TEAM_CARD_TOP, 0xCC, 3, true);
     else
         team_card_draw(-1, 0, TEAM_CARD_TOP, 0xCC, 3, true);
@@ -3656,7 +3737,12 @@ static void draw_screen(ScreenId s, bool is_top)
         ui_popup_draw(&g.replay_popup);
         break;
     case SCR_TEAMS:
-        team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
+        if (g.net) {
+            int list[NET_ARENA_TEAMS], n = net_arena_teams(list);
+            team_card_list_draw_teams(list, n, SAVE_TEAMS + 1, g.team_cursor, g.team_scroll);
+        } else {
+            team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
+        }
         break;
     case SCR_MISSION:
         draw_mission_screen(top() != SCR_TEAMS);

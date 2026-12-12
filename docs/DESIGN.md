@@ -1832,7 +1832,13 @@ Split, each its own PR, tested with copies in the cloud before asking the owner:
    time, damage and condition; the clients follow; "Start battle?" then shows a port
    notice until PR 7. The save's battle teams and settings are kept aside while
    Network Play runs and put back after.
-3. **PR 6c**: Battle Arena and Matchmaking followed the same way.
+3. **PR 6c**: the Battle Arena followed the same way (owner chose Arena only; 2026-12-12):
+   the host's arena screens go in the same state block (opponent, list cursor, team,
+   team cursor); Select Team lists the two room teams (`net_arena_teams`; the game
+   also lists the host's 16, left out as in 6b); Start Battle Arena yes sends the
+   arena battle as PR 7a's start. Matchmaking waits for its matches to be ported
+   offline. Status: done on the branch, not committed yet; two copies in the cloud ran
+   an arena battle (Team 02 vs Olshguy) with the same result. Windows: not tested.
 
 Status 2026-12-12: PR 6a done on the branch (not committed yet). Two copies in the
 cloud went from a Team and a Member Recruitment room to the Battle screen; the
@@ -1889,7 +1895,7 @@ How the port does it, split in two PRs:
    only the display rows (mask 0x107F). The traced time-out window belongs to the
    return after the battle, not the battle, so it isn't part of 7b.
 
-Status of PR 7b (done on the branch, not committed yet): two copies in the cloud: the
+Status of PR 7b (merged, PR 129): two copies in the cloud: the
 host's START paused both (the client showed "Paused"), START again went on; the
 client's SELECT opened its menu (7 rows) and the host showed "Viewing the menu.",
 cross closed it; no desync. ctest netplay_lockstep checks the flags. Windows: not

@@ -2,10 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-12: pause and battle menu in network battles (Network Play plan, PR 7b)
+## 2026-12-12: the Battle Arena in Network Play (Network Play plan, PR 6c)
 
 - **Date:** 2026-12-12
 - **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `battle_menu.c`: in Network Play the host's Battle Arena item opens the arena
+    on every PC; NetUi v3 carries the arena's opponent, list cursor, chosen team,
+    team cursor and the host's opponent range; Select Team lists the two room teams
+    (`net_arena_teams`, numbered 17 / 18); "Start Battle Arena?" yes builds the arena
+    battle and sends it as PR 7a's start; a client starts it as an arena battle.
+  - `team_card.c`: `team_card_list_draw_teams` / `team_card_list_mouse_n` draw and
+    point at any list of team cards (the old calls are unchanged).
+- **Why:** PR 6c (owner chose Battle Arena only; Matchmaking waits for its matches to
+  be ported offline).
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 3.6): the arena keeps CPU opponents, its
+    Select Team adds the two network teams in Network Play;
+  - port choice: the host's 16 saved teams aren't listed (the other PCs don't have
+    them); each PC shows its own medals in the opponent list;
+  - tested with two copies in the cloud (arena screens followed, Team 02 vs Olshguy,
+    same result on both, no desync); Windows: **not tested**.
+
+## 2026-12-12: pause and battle menu in network battles (Network Play plan, PR 7b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `db64ee0` (merged, PR 129)
 - **What changed:**
   - `netplay_lockstep`: each frame's entry carries the pause and menu flags
     (`NETLOCK_FLAG_*`, the game's entry bytes +4 / +5); `netlock_flags`,
