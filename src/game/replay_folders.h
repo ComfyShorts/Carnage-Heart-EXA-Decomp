@@ -22,7 +22,7 @@ enum {
 };
 
 /* cancel_asks: the Replay Data screen opened it because its folder is missing
- * (FUN_08a59630 with 1), so cross asks "Cancel saving / loading Replay Data?". */
+ * (FUN_08a59630 with 1), so cross asks the cancel save / load question. */
 void replay_folders_open(bool saving, bool cancel_asks);
 /* Lists the folders again (after a folder was made, or a question answered No). */
 void replay_folders_relist(void);

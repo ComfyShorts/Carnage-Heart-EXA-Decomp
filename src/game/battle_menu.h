@@ -6,10 +6,10 @@
  *     Arena, Matchmaking.
  *   CBattleTestMngr (FUN_08827c98, FUN_08828db8, FUN_088291cc): Select OKE to Test
  *     (Enemy and Friend teams from the OKE cards), Map (CStageSelectWnd, map size,
- *     barricade), Test Time, Start Test and its "Start battle?" question.
+ *     barricade), Test Time, Start Test and its start-battle question.
  *   CBattleArenaMngr (FUN_0880a310, FUN_0880d424): Select Opponent (the 100
  *     opponents in the EBOOT, each with its own stage), Select Team, Start Battle
- *     Arena and "Start Battle Arena?".
+ *     Arena and the start-arena question.
  *
  * Text, opponents and stages are read from the user's EBOOT at run time; pictures are
  * the game's parts. What is a stand-in is listed in docs/screens.md. */

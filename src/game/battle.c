@@ -4314,7 +4314,7 @@ int battle_mode_update(float dt)
          * battle they only ask, once the battle runs: the request travels with the pad
          * and takes effect on the frame it is stamped for, on every PC. */
         int action = g.net && g.t < START_BANNER ? BPAUSE_NONE : battle_pause_update(dt, g_b.oke[g.watch].manual);
-        if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
+        if (action == BPAUSE_RESTART) { /* the restart question yes (FUN_0885f9c4) */
             SDL_Log("[battle] restart");
             if (start_battle())
                 enter(SCR_BATTLE);
@@ -4327,7 +4327,7 @@ int battle_mode_update(float dt)
             replay_finish();
             break;
         }
-        if (action == BPAUSE_END) { /* "End battle?" / "Quit battle?" yes (FUN_0885f96c) */
+        if (action == BPAUSE_END) { /* the end question / the quit question yes (FUN_0885f96c) */
             SDL_Log("[battle] ended from the battle menu");
             sound_bank_close(SE_BANK_BATTLE);
             if (g.direct) {

@@ -748,7 +748,7 @@ static void update_hardware(void)
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
         if (!hw_item_enabled(item)) {
-            g.message = hard_string(0xF6); /* "Unavailable when no body is selected." */
+            g.message = hard_string(0xF6); /* needs-a-body message */
             return;
         }
         if (item == HWI_ENERGY || item == HWI_OUTPUT) {

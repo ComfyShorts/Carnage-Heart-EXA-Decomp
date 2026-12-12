@@ -242,7 +242,7 @@ enum {
     ST_PAGE = 2,   /* a page shown, waiting for the pad */
     ST_FADE = 3,   /* waiting for the pictures' fades */
     ST_HIDDEN = 4, /* the window removed with square */
-    ST_NOTICE = 9, /* a notice ("Mission added.") */
+    ST_NOTICE = 9, /* a notice (mission-added notice) */
     ST_WAIT = 10,  /* op 0x1C: frames */
 };
 

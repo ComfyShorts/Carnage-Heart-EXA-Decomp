@@ -1619,7 +1619,7 @@ static void build_mission_record(int rec)
  * shows them all, mode 1 (FUN_0881da8c) the menu, and plays the script hidden on the
  * screen (menu 0x34) first (mode 3, FUN_0881ac54). Circle on Select Team is mode 2
  * (FUN_0881df0c): the team cards, with the card, the rules and the info hidden; on
- * Start Mission mode 6 (FUN_0881aff4): "Start mission?" (string 0x27). Cross leaves
+ * Start Mission mode 6 (FUN_0881aff4): the start-mission question (string 0x27). Cross leaves
  * (mode 7). */
 static void mission_screen_load(int rec);
 static void mission_pics_update(float dt);
@@ -1673,9 +1673,9 @@ static int update_mission(void)
             g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
             push(SCR_TEAMS);
         } else if (g.arena_team < 0) {
-            g.message = s_mission(0x2F); /* "You don't have a team selected." */
+            g.message = s_mission(0x2F); /* no-team-selected message */
         } else if (savedata_team_count(g.arena_team) == 0) {
-            g.message = s_mission(0x1C); /* "... your team is not set up yet." */
+            g.message = s_mission(0x1C); /* team-not-ready message */
         } else { /* mode 6 */
             g.ask_kind = ASK_MISSION;
             ui_ask_open(&g.ask, s_mission(0x27), s_test(31), s_test(32), 0);
@@ -2227,7 +2227,7 @@ static int update_test(void)
 }
 
 /* Select OKE to Test's strings (CBattleTestString): guide 0x2F / 0x30 with "Change
- * Team", help 0x41 / 0x43 / 0x42, "Unregister OKE?" 0x25, the blank card 0x2C. */
+ * Team", help 0x41 / 0x43 / 0x42, the unregister question 0x25, the blank card 0x2C. */
 static const char *s_test_id(int id) { return s_test(id); }
 static const TeamMembersText k_test_members = {
     s_test_id, 0x2F, 0x30, 0x41, 0x43, 0x42, 0x25, 0x2C,

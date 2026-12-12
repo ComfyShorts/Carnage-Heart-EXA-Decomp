@@ -6,9 +6,9 @@
  *     5  Register Member: the team's three slots (FUN_08ac5edc / FUN_08ac2ba4)
  *     6  Select OKE Card for a slot (FUN_08ac188c / FUN_08ac2dcc, the checks of
  *        CTeamMemberCardListWnd FUN_08ac8144)
- *     7  "Unregister OKE?" (FUN_08ac854c unregisters)
+ *     7  the unregister question (FUN_08ac854c unregisters)
  *     8  Formation
- *     0x12 "Delete this team?"
+ *     0x12 the delete-team question
  *   createTeam FUN_08ac42f4, setSelect FUN_08ac452c, the selectable check FUN_08ac468c.
  *     9  Enter Team Name: the keyboard on the team's name (FUN_08ac1bec)
  *     10 Emblems: CEmblemEditor's team variant (FUN_08ac1d94 / FUN_08ac30f0)
@@ -800,7 +800,7 @@ static const char *help_text(void)
     case MODE_EMBLEM: return emblem_help();
     case MODE_TRANSFER:
     case MODE_FOLDER: return team_string(g.sub.item[g.sub.cursor].help);
-    case MODE_INSTALL: return team_string(0x41); /* "Select a Team Card." */
+    case MODE_INSTALL: return team_string(0x41); /* pick-a-team help */
     case MODE_IMPORT: return team_string(0x42);
     case MODE_EXPORT: return team_string(0x43);
     case MODE_WIRELESS: return team_wireless_help();

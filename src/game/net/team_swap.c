@@ -408,7 +408,7 @@ void swap_cancel(TeamSwap *s)
     if (s->out && s->state == SWAP_CHECKING)
         send_msg(s->out, 0, &m, 1);
     drop_link(s);
-    set_state(s, SWAP_CANCELED); /* "Send request has been canceled." */
+    set_state(s, SWAP_CANCELED); /* send-canceled notice */
 }
 
 void swap_answer(TeamSwap *s, bool yes)

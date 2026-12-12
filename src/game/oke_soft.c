@@ -4247,7 +4247,7 @@ void soft_draw(void)
     }
 }
 
-/* Edit Chips' line (FUN_08a95424, mode 3): "Place a program chip." on a blank cell or
+/* Edit Chips' line (FUN_08a95424, mode 3): the place-a-chip help on a blank cell or
  * a Return chip, the chip's error in red (CSoftString 0x28D on), else the sentence
  * built from the chip's settings (chip_help.c). */
 static const char *edit_help(bool *error)

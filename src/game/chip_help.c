@@ -1,7 +1,7 @@
 /* The sentence the help line shows for a program chip, built from its settings:
  * CSoftDesignMngr's MakePgChipHelp (FUN_08a96f9c). Hand-written from the export.
  *
- * Each chip type has a format in CSoftString (0x1B8 "Nothing will happen." on to
+ * Each chip type has a format in CSoftString (0x1B8, a no-effect note, on to
  * 0x230), filled with the chip's numbers (FUN_08a8da14: plain digits; FUN_08a8db18:
  * hundredths with one or two decimals) and with texts picked by its bytes from the
  * same CSoftString lists the parameter windows show (the small getters
@@ -10,7 +10,7 @@
  *
  * The caller (FUN_08a95424) builds it in Edit Chips (mode 3) for the chip under the
  * cursor and in the parameter modes (0x13-0x19, 0x34) for the chip being edited;
- * Move and Rotate add a third line ("Specify the travel distance to 0 ...") only in
+ * Move and Rotate add a third line (the travel-distance hint) only in
  * the parameter modes. The formats, lists and names are read from the EBOOT. */
 #include "chip_help.h"
 

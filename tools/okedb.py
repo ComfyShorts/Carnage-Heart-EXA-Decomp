@@ -33,26 +33,51 @@ JUDGES = range(0x0A, 0x1D)         # chips that use the branch nibble
 RANGE_TYPES = {0x0B, 0x0C, 0x0D, 0x0E, 0x13, 0x14, 0x26, 0x2E, 0x2F}
 DIRS = [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)]
 
-# Names from the game's PGCHIP::GetCommandName table (see docs/program-format.md).
-CHIP_NAMES = {
-    0x01: "NOP", 0x02: "Halt", 0x03: "Wait", 0x04: "Call Sub-Program",
-    0x05: "Input Counter", 0x06: "Control Counter", 0x07: "Send Counter",
-    0x08: "Receive Counter", 0x09: "Button Input", 0x0A: "Determine Remaining",
-    0x0B: "Assess Battle Area", 0x0C: "Scan for OKE", 0x0D: "Scan for Obstacles",
-    0x0E: "Scan for Projectiles", 0x0F: "Status Assessment", 0x10: "Action Assessment",
-    0x11: "Random Branching", 0x12: "Assess Time", 0x13: "Assess Target Loc.",
-    0x14: "Assess Location From Target", 0x15: "Assess Target Mov.",
-    0x16: "Assess Target Code", 0x17: "Assess Target Lock-On Alert",
-    0x18: "Assess Target Weapon", 0x19: "Assess Line of Fire", 0x1A: "Assess Counter",
-    0x1B: "Button Assignment", 0x1C: "Assess Analog", 0x1D: "Halt Action", 0x1E: "Move",
-    0x1F: "Rotate", 0x20: "Jump", 0x21: "Quick Movement", 0x22: "Quick Rotation",
-    0x23: "Attack", 0x24: "Defense", 0x25: "Special Move", 0x26: "Select and Fire",
-    0x27: "Firing Direction", 0x28: "Counter-Type Reticle", 0x29: "Start Reticle",
-    0x2A: "Move Reticle", 0x2B: "Shoot Reticle", 0x2C: "Set Flying Altitude",
-    0x2D: "Activate Option", 0x2E: "Lock-On", 0x2F: "Auto-Rotate Targ.",
-    0x30: "Change Sight Location", 0x31: "Counter and Lock-On", 0x32: "Cancel Lock-On",
-    0x33: "Change Camera View", 0x34: "Alert", 0x35: "Return",
-}
+# Chip names come from the game's own PGCHIP::GetCommandName table in EBOOT.elf (pointers
+# at 0x08c85100, see docs/program-format.md), so the repo keeps no copy of the game's text.
+# Without orig/EBOOT.elf the dump shows "chip 0xNN".
+ELF_PATH = Path("orig/EBOOT.elf")
+CHIP_NAME_TABLE = 0x00481100
+
+
+def load_chip_names(path=ELF_PATH):
+    try:
+        elf = path.read_bytes()
+    except OSError:
+        return {}
+    if elf[:6] != b"\x7fELF\x01\x01":
+        return {}
+    phoff, = struct.unpack_from("<I", elf, 0x1C)
+    phnum, = struct.unpack_from("<H", elf, 0x2C)
+    segs = []
+    for i in range(phnum):
+        ptype, off, vaddr, _, filesz = struct.unpack_from("<5I", elf, phoff + 32 * i)
+        if ptype == 1:
+            segs.append((vaddr, filesz, off))
+
+    def at(addr, n):
+        for vaddr, size, off in segs:
+            if vaddr <= addr and addr - vaddr + n <= size:
+                return off + addr - vaddr
+        return None
+
+    names = {}
+    for t in range(1, TYPE_RETURN + 1):
+        o = at(CHIP_NAME_TABLE + 4 * t, 4)
+        if o is None:
+            return {}
+        ptr, = struct.unpack_from("<I", elf, o)
+        if ptr >= 0x08804000:
+            ptr -= 0x08804000
+        so = at(ptr, 1) if ptr else None
+        if so is None:
+            continue
+        end = elf.find(b"\0", so)
+        names[t] = elf[so:end].decode("ascii", "replace")
+    return names
+
+
+CHIP_NAMES = {}
 
 
 class Chip:
@@ -224,7 +249,7 @@ def cmd_dump(path, out=None):
                 extra = f" range(inner={inner} flag={flag} width={wdeg}deg outer={outer} dir={ddeg}deg)"
             br = f" branch={c.branch_dir}" if c.type in JUDGES else ""
             lines.append(f"  ({i % p.width:2},{i // p.width:2}) {c.type:#04x} "
-                         f"{CHIP_NAMES.get(c.type, '?'):<28} flags={c.flags} "
+                         f"{CHIP_NAMES.get(c.type, f'chip {c.type:#04x}'):<28} flags={c.flags} "
                          f"exit={c.default_dir}{br} params={c.params.hex(' ')}{extra}")
     text = "\n".join(lines) + "\n"
     if out:
@@ -238,6 +263,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "validate":
         sys.exit(cmd_validate(sys.argv[2]))
     if len(sys.argv) >= 3 and sys.argv[1] == "dump":
+        CHIP_NAMES.update(load_chip_names())
         cmd_dump(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
         sys.exit(0)
     sys.exit(__doc__)

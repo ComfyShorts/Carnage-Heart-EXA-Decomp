@@ -32,7 +32,7 @@ bool lesson_answer_open(int card);
  * nibble goes to the offered word, the low one to the state). */
 void lesson_var(int op, int number, int value);
 /* FUN_088e44bc: after that op, with value 1 and the card now done, the notice's text
- * ("Completed Lesson: %s"); false when there's none. */
+ * (the lesson-completed line, with %s); false when there's none. */
 bool lesson_completed_text(int number, int value, char *out, size_t n);
 /* FUN_088e41e4: the op 0x12 test on slot number - 1 (1 equal, 2 not equal, 7 any bit
  * set). 1 taken, 2 not, 0 for a test it doesn't know. */

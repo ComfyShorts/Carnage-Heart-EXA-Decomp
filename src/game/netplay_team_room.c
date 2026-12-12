@@ -23,7 +23,7 @@
 enum {
     S_REGISTER_TEAM = 0x41,   /* the menu's items, and the titles of their screens */
     S_ENTER = 0x42,
-    S_ASK_CANCEL_HOST = 0x43, /* "Cancel team recruitment?" */
+    S_ASK_CANCEL_HOST = 0x43, /* the cancel-recruitment question */
     S_ASK_ENTER_HOST = 0x44,
     S_ASK_UNENTER_HOST = 0x45,
     S_ASK_CANCEL_CLIENT = 0x46,
@@ -33,7 +33,7 @@ enum {
     S_UNEDITED = 0x56,        /* the team list's refusals */
     S_UNAVAILABLE = 0x57,
     S_CANT_SELECT = 0x58,
-    S_GUIDE_HOST = 0x59,      /* "#oCancel Entering Registration." */
+    S_GUIDE_HOST = 0x59,      /* the cancel-registration guide */
     S_GUIDE_CLIENT = 0x5A,
     S_HELP_HOST = 0x5B,       /* the host's item help 0x5B / 0x5C, then 0x5D.. */
     S_HELP_LIST_HOST = 0x5D,
@@ -140,7 +140,7 @@ static void open_menu(void)
 }
 
 /* FUN_089c96dc (host) / the client's: Enter Registration needs the player's own card
- * filled, else it is greyed with "No opposing team is registered." (0x67 / 0x6B, the
+ * filled, else it is greyed with the no-opponent message (0x67 / 0x6B, the
  * game's text for this case). The client's other greyings wait on its transfer object
  * (0x6C / 0x6D); the port's teams travel as messages, so they don't happen. */
 static void grey_items(void)
@@ -303,7 +303,7 @@ static void update_menu(float dt)
     ui_menu_update(&g.menu, dt);
     if (ui_menu_input(&g.menu))
         sound_se(SE_CURSOR, 1.0f);
-    if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 10: "Cancel team recruitment?" */
+    if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 10: the cancel-recruitment question */
         sound_se(SE_CANCEL, 1.0f);
         ask(ASK_CANCEL, g.host ? S_ASK_CANCEL_HOST : S_ASK_CANCEL_CLIENT);
         return;
@@ -413,7 +413,7 @@ int team_room_update(float dt)
             netplay_send(other, TEAM_MSG_START, NULL, 0, true);
             break;
         }
-        if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 0xC: "Cancel registering...?" */
+        if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 0xC: the cancel-registering question */
             sound_se(SE_CANCEL, 1.0f);
             ask(ASK_UNENTER, g.host ? S_ASK_UNENTER_HOST : S_ASK_UNENTER_CLIENT);
             g.title = S_ENTER;
@@ -500,7 +500,7 @@ const char *team_room_help(int *kind)
     return id > 0 ? S(id) : NULL;
 }
 
-/* FUN_089cbc6c: while waiting, "#oCancel Entering Registration." until the other
+/* FUN_089cbc6c: while waiting, the cancel-registration guide until the other
  * player has entered (the cancel itself is on the PSP's cancel button, 0x4000, as the
  * code reads it). */
 const char *team_room_guide(void)

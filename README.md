@@ -49,7 +49,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 |---|---|---|
 | First start: game files setup from your ISO + PPSSPP's EBOOT dump | Works in the cloud (2026-12-11) | Not tested on Windows. [docs/mod-features/rom-setup.md](docs/mod-features/rom-setup.md) |
 | Start-up, opening movie, title screen and menus | Works | [docs/startup.md](docs/startup.md), [docs/screens.md](docs/screens.md) |
-| OKE Configuration, Team Formation, Shop, Test Program, Battle Arena | Works | [docs/screens.md](docs/screens.md). Test Program's Damage Settings and Conditions work (2026-12-07, cloud tested, not tested on Windows); Obst. Dam. has no effect because the port's battles have no breakable obstacles. Team rule check (weight, one manual OKE, overload, trimming broken teams) ported 2026-12-11 ([docs/team-rules.md](docs/team-rules.md); cloud tested, not tested on Windows) |
+| OKE Configuration, Team Formation, Shop, Test Program, Battle Arena | Works | [docs/screens.md](docs/screens.md). Test Program's Damage Settings and Conditions work (2026-12-07, cloud tested, not tested on Windows); Obst. Dam. decides whether shots can damage and break the battle scenery (rocks, buildings; 2026-12-11, cloud tested, not tested on Windows). Team rule check (weight, one manual OKE, overload, trimming broken teams) ported 2026-12-11 ([docs/team-rules.md](docs/team-rules.md); cloud tested, not tested on Windows) |
 | Every OKE wearing every body's Paint Pattern 4 (port option, off by default) | Works in the cloud (2026-12-11) | Paint Pattern box pages, the bake, the save fallback: cloud tested; in battle and on Windows not tested. Patterns are copied by shape, so some look rough. [docs/mod-features/all-paint-patterns.md](docs/mod-features/all-paint-patterns.md) |
 | Software Setup (the chip grid editor) | Works, including Start Test Program and Example Solution (2026-12-06); Start Test Program puts the OKE you are editing in the test (port option, on by default) | Adds zoom levels and a Chip Grid Library (save / load whole programs, 2026-12-06, cloud tested, not tested on Windows) the game doesn't have; Pull / Drag (square) ported 2026-12-07 (cloud tested, not compared with PPSSPP, not tested on Windows); no number pad or flipping / turning pasted blocks |
 | Battles (up to three robots a side running chip programs) | Partial | The interpreter runs all 53 chip types; what some chips make the robot do is still a stand-in. See [docs/coverage.md](docs/coverage.md). Map layouts (hills, rocks, buildings) are generated as the game does, with a new random layout each free battle (checked against PPSSPP save states 2026-12-11; not tested on Windows) |
@@ -170,7 +170,8 @@ Read [docs/DESIGN.md](docs/DESIGN.md) first. The rules that matter most:
 - [SDL3](https://libsdl.org) (zlib license): window, input, audio.
 - [FFmpeg](https://ffmpeg.org) libavcodec (LGPL-2.1-or-later, linked dynamically): the music and the opening movie.
 - [Dear ImGui](https://github.com/ocornut/imgui) (MIT): the F1 settings menu.
-- PSP button icons in the F1 menu's Controls page: [StrategyWiki](https://strategywiki.org/wiki/Category:PlayStation_Portable_controller_buttons) contributors (CC BY-SA 3.0; see `res/psp-buttons/README.md`).
+- [ENet](https://github.com/lsalzman/enet) (MIT): the UDP connection under Network Play between PCs.
+- PSP button icons in the F1 menu's Controls page: [StrategyWiki](https://strategywiki.org/wiki/Category:PlayStation_Portable_controller_buttons) contributors (CC BY-SA 3.0; see `res/psp-buttons/README.md`). Their PNG versions in `src/overlay/gen/psp_button_icons.h` are under the same licence.
 - [splat](https://github.com/ethteck/splat) and spimdisasm: splitting the EBOOT into assembly.
 - [PPSSPP](https://www.ppsspp.org): used only as a reference for how the game should behave.
 
@@ -178,6 +179,7 @@ Read [docs/DESIGN.md](docs/DESIGN.md) first. The rules that matter most:
 
 The project's own code, tools and documentation are under the [MIT License](LICENSE)
 (chosen 2026-12-11). That does not cover the game, the third-party libraries, the PSP button
-pictures (CC BY-SA 3.0) or the logo pictures in `res/icons/`; see the end of `LICENSE`.
+pictures and their PNG versions (CC BY-SA 3.0) or the logo pictures in `res/icons/`; see the
+end of `LICENSE`.
 The game itself, its art, its music and its name belong to their owners and are not part of
 this repository.

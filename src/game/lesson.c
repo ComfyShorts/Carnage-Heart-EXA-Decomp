@@ -152,7 +152,7 @@ bool lesson_completed_text(int number, int value, char *out, size_t n)
     int card = lesson_card_of(number);
     if (card < 0 || value != 1 || !lesson_done(card))
         return false;
-    const char *fmt = table_string(STR_LESSON, 0x3A); /* "Completed Lesson: %s" */
+    const char *fmt = table_string(STR_LESSON, 0x3A); /* lesson-completed line (with %s) */
     const char *pct = strstr(fmt, "%s");
     if (!pct)
         snprintf(out, n, "%s", lesson_title(card));
@@ -539,7 +539,7 @@ void lesson_screen_draw(void)
             picture_draw_rect(sheet, 0xCE, 0, 0, (int)(r & 0xFF), (int)(r >> 8 & 0xFF), iw, (int)(r >> 24), BLEND_ALPHA,
                               0xFFFFFFFF, 0, 0);
         TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFFFFFFFF, 0);
-        const char *s = table_string(STR_LESSON, 0x17); /* "#sStop Lesson." */
+        const char *s = table_string(STR_LESSON, 0x17); /* the stop-lesson guide */
         const char *txt = !strncmp(s, "#s", 2) ? s + 2 : s;
         ui_text(txt, &st, 0xCE + iw + 2, 5, 1.0f);
         if (m.state == LS_LIST) /* port: mouse */

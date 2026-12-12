@@ -31,19 +31,19 @@
 enum { HELP_CHECKING = 1, HELP_SAVE = 0x17, HELP_LOAD = 0x18, HELP_SAVING = 0x19, HELP_LOADING = 0x1A,
        HELP_CREATING = 0x1B, HELP_DELETING = 0x1C };
 /* CSaveMngr's messages for Replay Data. */
-#define MSG_NO_FOLDER_SAVE 0x00436BF4u /* "There's no Reply Data folder in ... Create Replay Data folder?" */
-#define MSG_NO_FOLDER_LOAD 0x00436D04u /* "... Cancel loading Replay Data." */
-#define MSG_CREATED 0x00436C44u        /* "Created Replay Data folder." */
-#define MSG_CREATE_FAILED 0x00436AECu  /* "Failed to create Replay Data folder." */
-#define MSG_EMPTY 0x00436C60u          /* "There's no Replay Data in the\nReplay Data folder." */
-#define MSG_SAVED 0x004369B0u          /* "Replay Data saved." */
-#define MSG_NOT_SAVED 0x004369E0u      /* "Replay Data wasn't saved." */
-#define MSG_OVERWRITE 0x004369FCu      /* "Overwrite Replay Data?" */
-#define MSG_DELETE 0x00436A14u         /* "Delete Replay Data?" */
-#define MSG_CORRUPT 0x00436AD4u        /* "Replay Data is corrupt." */
-#define MSG_CANCEL_SAVE 0x00436944u    /* "Cancel saving Replay Data?" */
-#define MSG_CANCEL_LOAD 0x00436960u    /* "Cancel loading Replay Data?" */
-#define MSG_NEW_FOLDER 0x00436C94u     /* "Create new Replay Data folder?" */
+#define MSG_NO_FOLDER_SAVE 0x00436BF4u /* no folder yet, create one? question */
+#define MSG_NO_FOLDER_LOAD 0x00436D04u /* no folder, loading canceled notice */
+#define MSG_CREATED 0x00436C44u        /* folder-created notice */
+#define MSG_CREATE_FAILED 0x00436AECu  /* folder-failed notice */
+#define MSG_EMPTY 0x00436C60u          /* empty-folder notice */
+#define MSG_SAVED 0x004369B0u          /* saved notice */
+#define MSG_NOT_SAVED 0x004369E0u      /* not-saved notice */
+#define MSG_OVERWRITE 0x004369FCu      /* the overwrite question */
+#define MSG_DELETE 0x00436A14u         /* the delete question */
+#define MSG_CORRUPT 0x00436AD4u        /* corrupt-data notice */
+#define MSG_CANCEL_SAVE 0x00436944u    /* the cancel-save question */
+#define MSG_CANCEL_LOAD 0x00436960u    /* the cancel-load question */
+#define MSG_NEW_FOLDER 0x00436C94u     /* the new-folder question */
 
 /* FUN_08a5a988 / FUN_08a5b48c / FUN_08a5996c: the window at (0, 0); rows of part 0x82
  * 0x33 apart from the window's top + 0x18, 0xCC of them in view; the cursor (part 0x81, corners of 4)

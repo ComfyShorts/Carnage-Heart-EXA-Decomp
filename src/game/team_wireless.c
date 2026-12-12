@@ -29,32 +29,32 @@
 #define LABELS 0x004766B0u
 
 enum {
-    T_CONNECTING = 0,      /* "Connecting... Please wait." */
-    T_CHECKING = 1,        /* "Checking data sent to %s..." */
-    T_RECEIVE = 2,         /* "Receive %s's data?" */
+    T_CONNECTING = 0,      /* connecting notice */
+    T_CHECKING = 1,        /* checking notice (with %s) */
+    T_RECEIVE = 2,         /* the receive question (with %s) */
     T_DECLINED = 3,
     T_COMMUNICATING = 4,
     T_REQUEST_CANCELED = 5,
     T_NOT_WAITING = 6,
     T_PREPARING = 7,
     T_NOT_REGISTERED = 8,
-    T_SEND_TEAM = 9,       /* "Send the selected team?" */
-    T_SENT = 10,           /* "Finished sending." */
-    T_INSTALL_ASK = 11,    /* "Finished receiving.\nInstall the received data?" */
-    T_INSTALL_FAILED = 12, /* "...There's not enough space." */
-    T_INSTALLED = 13,      /* "Data installed." */
-    T_SENDER_LEFT = 15,    /* "Sender disconnected." */
-    T_ERROR = 18,          /* "Communication error occurred." */
-    T_ERROR_CONNECT = 19,  /* "...Unable to connect to other player." */
+    T_SEND_TEAM = 9,       /* the send question */
+    T_SENT = 10,           /* sent notice */
+    T_INSTALL_ASK = 11,    /* received, install? question */
+    T_INSTALL_FAILED = 12, /* no-space notice */
+    T_INSTALLED = 13,      /* installed notice */
+    T_SENDER_LEFT = 15,    /* sender-left notice */
+    T_ERROR = 18,          /* communication-error notice */
+    T_ERROR_CONNECT = 19,  /* cannot-connect notice */
     T_DISCONNECTED = 20,   /* then the check's failures 1-3 (FUN_089d6f0c) */
-    T_PICK_PLAYER = 25,    /* "Select a player to send data to." */
-    T_NOBODY = 26,         /* "Other players aren't connected to the matching room." */
-    T_PICK_TEAM = 27,      /* "Select a Team Card to send." */
+    T_PICK_PLAYER = 25,    /* pick-a-player help */
+    T_NOBODY = 26,         /* nobody-connected notice */
+    T_PICK_TEAM = 27,      /* pick-a-team help */
     T_RECEIVER_INSTALLING = 29,
-    T_SENDER_PICKING = 30, /* "Sender selecting a team..." */
-    T_INSTALL_HELP = 31,   /* "Install received team." */
+    T_SENDER_PICKING = 30, /* sender-picking notice */
+    T_INSTALL_HELP = 31,   /* install help */
     T_CANCEL_GUIDE = 32,   /* "#oCancel" */
-    T_RETURN_GUIDE = 34,   /* "#oReturn to Matching Room" */
+    T_RETURN_GUIDE = 34,   /* the return guide */
 };
 enum { L_SENDER = 0x3B, L_RECEIVER = 0x3C, L_PLAYERS = 0x3D, L_SLASH = 0x3E };
 
@@ -74,12 +74,12 @@ typedef enum { M_ROOM = 0, M_EXCHANGE = 1 } Mode;
 /* The exchange's steps (CNetModeMngr's sub-mode, FUN_089d5fd8). */
 typedef enum {
     X_PICK = 0,      /* sender: the team list */
-    X_ASK = 1,       /* sender: "Send the selected team?" */
+    X_ASK = 1,       /* sender: the send question */
     X_SENT = 4,      /* sender: waiting for the receiver to finish */
     X_WAIT = 5,      /* receiver: waiting for a team */
     X_INSTALL_ASK = 7,
     X_NOTICE = 9,    /* receiver: the install's result, a failed check */
-    X_LEFT = 11,     /* receiver: "Sender disconnected." */
+    X_LEFT = 11,     /* receiver: sender-left notice */
 } Step;
 
 static struct {
@@ -439,7 +439,7 @@ bool team_wireless_update(float dt)
     if (g.mode == M_ROOM) {
         update_room(dt);
     } else if (swap_state(g.swap) == SWAP_ERROR && g.step != X_LEFT) {
-        /* the other PC went away: "Communication error occurred." (ptp state 4) */
+        /* the other PC went away: communication-error notice (ptp state 4) */
         g.mode = M_ROOM;
         state_changed(SWAP_ERROR);
     } else if (swap_is_sender(g.swap)) {

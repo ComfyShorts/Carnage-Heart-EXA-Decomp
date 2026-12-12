@@ -6,7 +6,7 @@
  *   CStoryFlow / CStoryMngr (FUN_08ab16b4, Initialize FUN_08ab1dcc, update
  *     FUN_08ab2278, draw FUN_08ab29b8): a chapter title card (asking "Save your
  *     progress?" first when it follows another step) or a scene script.
- *   CScenarioClearSaveFlow (FUN_08a68dc8): after the ending, "Save cleared data?".
+ *   CScenarioClearSaveFlow (FUN_08a68dc8): after the ending, the save-cleared question.
  *
  * Text and pictures are read from the user's EBOOT and disc at run time. What is
  * still a stand-in is listed in docs/story.md ("Port status"). */

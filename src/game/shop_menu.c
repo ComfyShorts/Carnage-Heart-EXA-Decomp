@@ -44,8 +44,8 @@
 
 /* splat addresses (Ghidra - 0x08804000) */
 #define S_SHOP 0x004286D4u         /* "Shop" */
-#define S_PURCHASED 0x004285D4u    /* "Purchased %s." */
-#define S_NO_MONEY 0x004285E4u     /* "You don't have enough Victory Points." */
+#define S_PURCHASED 0x004285D4u    /* bought notice (with %s for the name) */
+#define S_NO_MONEY 0x004285E4u     /* not-enough-points message */
 #define T_OTHER 0x00486570u        /* the Other items, 0x1F x 16 bytes */
 #define T_BODY_CLASS 0x00410D80u   /* the body table's +0 word: the class 0-4 (FUN_089ee008) */
 #define T_STAGE_NAMES 0x004812F8u  /* CPresetStage names, 0xAF */
@@ -257,7 +257,7 @@ static void buy(void)
         savedata_set_stock(g.cat, id, 2);
         if (g.cat == CAT_OTHER)
             shop_apply_other(id);
-        /* "Purchased %s.": the name put in place of the %s. */
+        /* bought notice (with %s for the name): the name put in place of the %s. */
         const char *fmt = nz(gamedata_string(S_PURCHASED)), *at = strstr(fmt, "%s");
         if (at)
             snprintf(g.message, sizeof g.message, "%.*s%s%s", (int)(at - fmt), fmt, nz(item_name(g.cat, id)), at + 2);

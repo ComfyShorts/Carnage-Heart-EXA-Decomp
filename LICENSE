@@ -28,7 +28,10 @@ and documentation. It does NOT cover:
 - Carnage Heart EXA itself, its program, art, music, text and name, which
   belong to their owners and are not part of this repository;
 - third-party libraries (SDL3: zlib license; FFmpeg: LGPL 2.1 or later;
-  Dear ImGui: MIT), which keep their own licenses;
-- the PSP button pictures in res/psp-buttons/ (StrategyWiki contributors,
-  CC BY-SA 3.0, see res/psp-buttons/README.md);
+  Dear ImGui: MIT; ENet: MIT), which keep their own licenses. None of them is
+  stored in this repository: the build downloads them;
+- the PSP button pictures in res/psp-buttons/ and their PNG versions in
+  src/overlay/gen/psp_button_icons.h (StrategyWiki contributors, CC BY-SA 3.0,
+  see res/psp-buttons/README.md); the PNG versions are adaptations and stay
+  under CC BY-SA 3.0;
 - the logo pictures in res/icons/, which copy the game's logo design.

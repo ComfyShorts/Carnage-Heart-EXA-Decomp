@@ -234,7 +234,7 @@ void replay_camera_edit_open(Replay *r, int length) /* FUN_08a4b71c, FUN_08a442a
     g.state = ST_OPEN;
     g.fade = 0.0f;
     g.moved_start = -1;
-    g.help = 0x2F; /* "Edit the camera frame." */
+    g.help = 0x2F; /* the camera-frame help */
     battle_camera_reset(&g.pv, 1);
     g.pv_word = 0;
     g.pv_restart = true;

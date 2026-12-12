@@ -504,7 +504,7 @@ void member_room_event(const NetEvent *ev)
 }
 
 /* FUN_089b37c8: Enter Registration stays usable; its help is 0x98 with an OKE of the
- * player's in a slot, 0xAB without ("You can also use unregistered OKEs"). */
+ * player's in a slot, 0xAB without (the unregistered-OKEs note). */
 static void grey_items(void)
 {
     if (g.first_frame)
@@ -544,7 +544,7 @@ static bool own_slot(void) { return g.owner[g.team][g.slot] == me(); }
 static bool free_or_own(void) { return g.owner[g.team][g.slot] < 0 || own_slot(); }
 
 /* Mode 6 (FUN_089b27b4): the cursor moves over the six slots; circle on a free slot
- * or one's own opens the card list, square on one's own asks "Unregister member?",
+ * or one's own opens the card list, square on one's own asks the unregister-member question,
  * triangle on one's own starts moving it on the grid, cross goes back. */
 static void update_edit(void)
 {

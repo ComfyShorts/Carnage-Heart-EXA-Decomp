@@ -20,7 +20,7 @@ int matchmake_update(float dt);
 
 /* The match's battle is over (CMatchMakeFlow modes 5 -> 7): completed, back to the
  * chart or table with the next battle; else stopped from the battle menu (progress
- * mode 6, "Battle stopped."). */
+ * mode 6, battle-stopped notice). */
 void matchmake_battle_over(bool completed);
 
 /* Network Play (the host runs Matchmaking, the other PCs follow; only the room's two
