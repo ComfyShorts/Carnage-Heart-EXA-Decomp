@@ -2,6 +2,18 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Matchmaking Ranking matched to PPSSPP
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** `matchmake.c` draw_ranking: names and places dark grey 0x404040
+  (were white, unreadable on the light window); the chart/table no longer drawn behind
+  the Ranking. docs/matchmaking.md guesses list updated.
+- **Why:** owner's PPSSPP shot of the Ranking vs the port's.
+- **Real or guess or not tested:** colour measured from the PPSSPP shot (the trace said
+  white; the source of the dark colour is not traced). Cloud: offline tournament
+  Ranking shot. Windows: not tested.
+
 ## 2026-12-12: Matchmaking in Network Play: frozen battle + manual OKE rule fixes
 
 - **Date:** 2026-12-12

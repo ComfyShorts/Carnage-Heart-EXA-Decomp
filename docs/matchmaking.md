@@ -180,11 +180,12 @@ up / down scroll a row (a press at an end wraps, `FUN_08a3ff28`).
   battle's lines pulsing.
 - Where each value sits in a league cell, the corner label's place, which cells
   triangle + D-pad steps over.
-- The Ranking window's names and places are white (traced: 0xFFFFFF with the window's
-  alpha) on the bf_sw1 window, which the port draws light, so they are hard to read; not
-  compared with PPSSPP. A short string after the place (PTR_DAT_08c85640) is set at run
-  time and isn't drawn.
-- Whether the chart or table stays drawn behind the Ranking.
+- The Ranking window's names and places: the trace reads white (0xFFFFFF with the
+  window's alpha), but the owner's PPSSPP shot shows them dark grey (0x404040, measured),
+  so the port draws 0x404040; where the dark colour comes from isn't traced. A short
+  string after the place (PTR_DAT_08c85640) is set at run time and isn't drawn.
+- The chart or table is not drawn behind the Ranking (owner's PPSSPP shot).
+- The league W/L/D digits keep the digit pictures' own colours (not compared).
 - The land seed for maps whose land isn't made from a seed (map +8 == 2).
 
 ### Matchmaking in Network Play (port, 2026-12-12)

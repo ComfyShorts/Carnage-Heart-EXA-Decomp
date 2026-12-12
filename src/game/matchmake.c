@@ -2602,7 +2602,7 @@ static void draw_ranking(void)
     ui_five_piece(0xCF, x, y, w, h);
     if (shown < n)
         ui_scroll_bar(x + w - ui_scroll_bar_width() - 2, y + 2, h - 4, n, shown, g.rank_top);
-    TextStyle st = text_style(0, 6, 6, 12, 0, 0, 0xFFFFFFFF, 0);
+    TextStyle st = text_style(0, 6, 6, 12, 0, 0, 0xFF404040, 0); /* PPSSPP: 0x404040 */
     Picture *digits = ui_part(0x54);
     char buf[32];
     for (int r = 0; r < shown; r++) {
@@ -2848,8 +2848,7 @@ void matchmake_draw(void)
     case MM_STOPPED:
         draw_chart();
         break;
-    case MM_RANKING:
-        draw_chart();
+    case MM_RANKING: /* the chart isn't drawn behind (owner's PPSSPP shot) */
         draw_ranking();
         break;
     case MM_TRANSFER:
