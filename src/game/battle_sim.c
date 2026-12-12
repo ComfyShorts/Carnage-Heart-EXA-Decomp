@@ -15,6 +15,7 @@
 /* oke_parts.h (not included: its OKE_OPTIONS is the part count, not the slots) */
 int body_weight(int body);
 int body_weapons(int body);
+int body_type(int body);
 int oke_payload(const OkeDataBase *card);
 int oke_energy_amount(const OkeDataBase *card);
 int armor_weight(const OkeDataBase *card, int armor);
@@ -104,10 +105,14 @@ static void aim_hold(Oke *o);
 static int word_at(uint32_t splat, int fallback);
 static bool is_launcher(int weapon);
 
-/* FUN_08843b74 refuses new orders while a hit reaction plays. */
+static bool refuses_orders(const Oke *o);
+
+/* FUN_08843b74 (FUN_088437d4) refuses new orders while a hit reaction plays, and (4)
+ * while the body is off the ground, unless it hovers or flies (+0xb6b0, the body type
+ * FUN_089ee008, 2 or 4): a Jump chip run again in the air doesn't leap again. */
 #define REFUSE_IF_REACTING(t) \
     do { \
-        if (reacting(O(t))) \
+        if (refuses_orders(O(t))) \
             return 0x10; \
     } while (0)
 
@@ -407,10 +412,27 @@ static int do_rotate(PgChipTarget *t, int dir, int amount)
     return 0;
 }
 
+/* FUN_08844808 (CBattleOke Jump): the direction (0-7, 8 = on the spot) picks a jump
+ * script from 0x08bd24c0. The script itself does the leap: its 0x20e pushes the body
+ * up (oke_script.c lift), gravity brings it down, and its 0x208 0 holds the last pose
+ * until the feet are back on the ground. A turn that is playing (category 0x18) is
+ * kept at +0xb59c and goes on in the air. One pass of the script, no observer: the
+ * Jump chip waits on category 0x19 (FUN_08844010 case 4), the script playing. */
+static const int k_jump_script[9] = {19, 18, 16, 17, 21, 20, 23, 22, 15}; /* 0x08bd24c0 */
+
 static int do_jump(PgChipTarget *t, int dir)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
+    int script = k_jump_script[dir >= 0 && dir <= 8 ? dir : 8];
+    if (o->motion.s && o->motion.s->count[script] > 0) {
+        if (o->motion.script == 5 || o->motion.script == 6)
+            o->motion.turn_queue = o->motion.script;
+        set_script(o, script);
+        observe(o, ACT_JUMP, 0, 1e9f);
+        return 0;
+    }
+    /* Port stand-in for a body without the script: a short hop along the ground. */
     if (dir >= 8)
         o->vx = o->vy = 0.0f;
     else
@@ -3970,6 +3992,16 @@ int oke_option_uses_max(int part)
 }
 
 static bool reacting(const Oke *o) { return o->down_left > 0.0f || o->react_left > 0.0f; }
+
+static bool refuses_orders(const Oke *o)
+{
+    if (reacting(o))
+        return true;
+    if (!o->motion.s || !o->motion.airborne)
+        return false;
+    int kind = body_type(body_of(o));
+    return kind != 2 && kind != 4;
+}
 
 /* The fire control's frame (FUN_0884a8d4 -> FUN_0883b87c -> FUN_0883ae20): while a
  * weapon is readied (+0x10 = 0x2f + slot) and the body isn't hit (FUN_0884cee8 8) and

@@ -28,6 +28,7 @@
 #include "pad.h"
 #include "psp_shim.h"
 #include "pgchip_edit.h"
+#include "savedata.h"
 #include "picture.h"
 #include "sound.h"
 #include "soft_angle.h"
@@ -178,6 +179,8 @@ static struct {
     UiMenu menu;                      /* the sub-menus, a CTopMenuWnd */
     Tween hl[PGCHIP_SUB_ITEMS];       /* CPgChipInfoWnd's row highlights, per menu item */
     int hl_on;                        /* the item whose highlight is fading in, -1 none */
+    int info_sub;                     /* the CInfoListWnd's sub-menu (+0x58), -1 none */
+    int info_page;                    /* its page (+0xc4) */
 } p;
 
 /* Value lists' popup (draw_list): static so the port's mouse finds its rows by its
@@ -276,6 +279,207 @@ static bool entry_usable(int sub, int i)
     }
 }
 
+/* ---- CInfoListWnd: what the card has, beside a value window ----
+ * FUN_08a88ba4, as mode 0x14 opens a value window (FUN_08a7b418): for some sub-menus
+ * a CInfoListWnd (+0x7e0) at the top right lists what the numbers stand for on this
+ * OKE. Each is made by its own function, all a CInfoListWnd (Create FUN_0891820c) at
+ * x 0x1E3 - 0xC2, y 0, 0xC2 wide, parts 0xCF-0xD3, rows numbered:
+ *   0x11 (FUN_08a8ce1c): the body's attacks (COkeName FUN_089f35ac, 0x08c84ed0,
+ *        3 a body; the first empty one ends them), 3 rows;
+ *   0x13 / 0x43 / 0x45, not for chip 0x18 (FUN_08a8d130): the weapons fitted
+ *        (FUN_089ed2dc, names FUN_088d8c0c) as far as the body's weapon slots go, 5 rows;
+ *   0x1A (FUN_08a8d410): the options (FUN_089ed4a4, FUN_088d8c68), 4 rows;
+ *   0x22 (FUN_08a8d6f0): 0 "Cancel Lock-On" (CSoftString 0x17C), 1-0x25 the bodies
+ *        (owned ones by name, FUN_0889ec28: stock 2), then the 5 body types, 5 a page;
+ *   0x39 (FUN_08a96bb8): the weapons, then (if chip 0x2D is offered, FUN_0889ecdc) the
+ *        options numbered 1-4, 5 a page.
+ * Rows past what the body has say "----" (CSoftString 0x17B). Opening the same
+ * sub-menu's window again keeps the page. */
+#define INFO_MAX 0x2B
+
+static Picture *soft_picture(int type);
+
+typedef struct {
+    int number;
+    const char *text;
+} InfoRow;
+
+static const char *info_dash(void)
+{
+    return sstr(0x17B);
+}
+
+static int info_rows(int sub, InfoRow *rows, int *per_page)
+{
+    const OkeDataBase *card = p.card;
+    int n = 0;
+    if (!card)
+        return 0;
+    switch (sub) {
+    case 0x11: {
+        int body = hw_get(card, HW_BODY), have = 0;
+        while (have < 3 && body >= 0 && body < OKE_BODIES) {
+            const char *a = ptr_string(ADDR(0x08C84ED0u), body * 3 + have);
+            if (!a || !*a)
+                break;
+            rows[have].number = have + 1;
+            rows[have].text = a;
+            have++;
+        }
+        for (n = have; n < 3; n++)
+            rows[n] = (InfoRow){n + 1, info_dash()};
+        *per_page = 3;
+        return 3;
+    }
+    case 0x13: case 0x43: case 0x45:
+        if (type() == 0x18)
+            return 0;
+        /* fall through */
+    case 0x39: {
+        for (n = 0; n < 5; n++) {
+            const char *w = n < p.weapons ? oke_weapon_name(hw_get(card, HW_WEAPON + 4 * n)) : NULL;
+            rows[n] = (InfoRow){n + 1, n < p.weapons && w ? w : info_dash()};
+        }
+        *per_page = 5;
+        if (sub != 0x39 || !savedata_chip_unlocked(0x2D))
+            return 5;
+        for (int i = 0; i < 4; i++) {
+            const char *o = i < p.options ? oke_option_name(hw_get(card, HW_OPTION + 4 * i)) : NULL;
+            rows[n++] = (InfoRow){i + 1, i < p.options && o ? o : info_dash()};
+        }
+        return n;
+    }
+    case 0x1A:
+        for (n = 0; n < 4; n++) {
+            const char *o = n < p.options ? oke_option_name(hw_get(card, HW_OPTION + 4 * n)) : NULL;
+            rows[n] = (InfoRow){n + 1, n < p.options && o ? o : info_dash()};
+        }
+        *per_page = 4;
+        return 4;
+    case 0x22:
+        rows[n++] = (InfoRow){0, sstr(0x17C)};
+        for (int b = 0; b < OKE_BODIES; b++, n++) {
+            bool owned = savedata_unlock_all || savedata_stock(STOCK_BODY, b) == 2;
+            const char *name = owned ? oke_body_name(b) : NULL;
+            rows[n] = (InfoRow){n, name ? name : info_dash()};
+        }
+        for (int t = 0; t < 5; t++, n++) {
+            const char *name = oke_body_type_name(t);
+            rows[n] = (InfoRow){n, name ? name : ""};
+        }
+        *per_page = 5;
+        return n;
+    default:
+        return 0;
+    }
+}
+
+/* The sub-menu whose CInfoListWnd shows now, -1 none: while its value window (a
+ * list or mode 0x14's number) is open. */
+static int info_shown(void)
+{
+    if (p.win == W_LIST || (p.win == W_DIAL && p.then_sub < 0))
+        return p.info_sub;
+    return -1;
+}
+
+/* FUN_08a88ba4: a value window opens for `sub`. */
+static void info_open(int sub)
+{
+    InfoRow rows[INFO_MAX];
+    int per = 1;
+    if (sub == p.info_sub && sub >= 0)
+        return; /* the same window again, at its page */
+    p.info_sub = info_rows(sub, rows, &per) > 0 ? sub : -1;
+    p.info_page = 0;
+}
+
+/* FUN_089175e0: with more than one page, L and R turn them; held, they stop at the
+ * ends, a fresh press there goes round. */
+static void info_update(void)
+{
+    int sub = info_shown();
+    if (sub < 0)
+        return;
+    InfoRow rows[INFO_MAX];
+    int per = 1, n = info_rows(sub, rows, &per), pages = (n + per - 1) / per;
+    if (pages < 2)
+        return;
+    if (pad_repeat(PSP_CTRL_LTRIGGER)) {
+        if (p.info_page > 0)
+            p.info_page--;
+        else if (pad_pressed(PSP_CTRL_LTRIGGER))
+            p.info_page = pages - 1;
+    } else if (pad_repeat(PSP_CTRL_RTRIGGER)) {
+        if (p.info_page < pages - 1)
+            p.info_page++;
+        else if (pad_pressed(PSP_CTRL_RTRIGGER))
+            p.info_page = 0;
+    }
+}
+
+/* CInfoListWnd's draw: the frame (FUN_08ab31cc), the page (CPageWnd FUN_08917c80)
+ * and the arrows (FUN_08918588). A page sits at (8, 6), 0x10 narrower, or with more
+ * than one page at (0xD, 6), 0x1A narrower, between sd_cnt's arrows (9 x 0xF, u 0
+ * left at x + 3 and u 10 right at the right edge - 0xD, halfway down less 7). Rows
+ * are the style's height or 0x14 if more, 2 apart (0x16 for this style: 8 / 0xE wide,
+ * 0x10 high, colour 8, FUN_08b168e0). A row (FUN_08917e54): sd_wifrm, its number
+ * (% 100) in sd_num3's 8 x 0xB digits at y + 4 (x + 5, or x + 1 and x + 8 for two),
+ * the text at (0x16, (0x14 - 0x10) / 2 - 1). Not ported: the 1/12 s fade in
+ * (FUN_08917230, alpha by 1 - e^(-4t/T)). */
+static void draw_info_list(void)
+{
+    int sub = info_shown();
+    if (sub < 0)
+        return;
+    InfoRow rows[INFO_MAX];
+    int per = 1, n = info_rows(sub, rows, &per);
+    if (n <= 0)
+        return;
+    int pages = (n + per - 1) / per;
+    if (p.info_page >= pages)
+        p.info_page = pages - 1;
+    TextStyle st = text_style(0, 8, 0xE, 0x10, 0, 4, ui_game_color(8, 255), 0);
+    int line = st.height > 0x14 ? st.height : 0x14;
+    int w = 0xC2, h = per * (line + 2) - 2 + 0xE, x = 0x1E3 - w, y = 0;
+    ui_five_piece(0xCF, x, y, w, h);
+    bool multi = pages > 1;
+    int px = x + (multi ? 0xD : 8), py = y + 6;
+    Picture *arrows = soft_picture(0x2F), *frame = soft_picture(0x35), *digits = soft_picture(0x13);
+    if (multi && arrows) {
+        int ay = y + (h - 0xE) / 2;
+        if (p.info_page > 0)
+            picture_draw_rect(arrows, x + 3, ay, 0, 0, 0, 9, 0xF, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        if (p.info_page < pages - 1)
+            picture_draw_rect(arrows, x + w - 0xD, ay, 0, 10, 0, 9, 0xF, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
+    int box_y = 0, text_y = (0x14 - st.height) / 2 - 1;
+    if (st.height >= 0x14) {
+        box_y = (st.height - 0x14) / 2;
+        text_y = -1;
+    }
+    for (int r = 0; r < per; r++) {
+        int i = p.info_page * per + r;
+        if (i >= n)
+            break;
+        int ry = py + r * (line + 2);
+        if (frame)
+            picture_draw(frame, px, ry + box_y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        int num = rows[i].number > 0 ? rows[i].number % 100 : 0;
+        if (digits) {
+            int dy = ry + box_y + 4;
+            if (num < 10)
+                picture_draw_rect(digits, px + 5, dy, 0, num * 8, 0, 8, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            else {
+                picture_draw_rect(digits, px + 1, dy, 0, num / 10 * 8, 0, 8, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+                picture_draw_rect(digits, px + 8, dy, 0, num % 10 * 8, 0, 8, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+            }
+        }
+        if (rows[i].text)
+            ui_text(rows[i].text, &st, px + 0x16, ry + text_y, 1.0f);
+    }
+}
+
 /* The value as the reference panel and the dials show it. */
 static void value_text(int sub, char *out, size_t n)
 {
@@ -343,6 +547,8 @@ void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const Oke
         ui_menu_add(&p.menu, sstr(label(p.subs[i])), p.subs[i], -1, PART_BF_MENB2, PART_BF_MENL2);
     ui_menu_open(&p.menu);
     p.hl_on = -1;
+    p.info_sub = -1;
+    p.info_page = 0;
     SDL_Log("[soft] %s: %d sub-menus", ptr_string(T_CHIP_NAME, type()), p.count);
 }
 
@@ -355,6 +561,7 @@ static void open_list(int sub, int cur)
 {
     p.win = W_LIST;
     p.sub = sub;
+    info_open(sub);
     p.n = entry_count(sub);
     if (p.n > LIST_MAX)
         p.n = LIST_MAX;
@@ -372,6 +579,8 @@ static void open_dial(const Dial *d, int32_t v, int then_sub, int then_value)
     p.digit = 0;
     p.then_sub = then_sub;
     p.then_value = then_value;
+    if (then_sub < 0) /* mode 0x14; mode 0x15 (FUN_08a7b5a4) makes none */
+        info_open(d->sub);
 }
 
 /* FUN_08a87894: circle on a sub-menu item. */
@@ -411,6 +620,7 @@ static void choose(void)
         p.sel = 0;
         p.top = 0;
         p.mask = (uint16_t)get(sub);
+        info_open(sub);
     } else
         open_list(sub, get(sub));
     sound_se(SE_DECIDE, 1.0f);
@@ -689,8 +899,8 @@ ParamResult param_update(float dt)
         update_menu();
         break;
     case W_LIST:
-    case W_CHECK: update_list(); break;
-    case W_DIAL: update_dial(); break;
+    case W_CHECK: info_update(); update_list(); break;
+    case W_DIAL: info_update(); update_dial(); break;
     case W_RANGE: update_range(); break;
     case W_ANGLE: update_angle(); break;
     case W_WARN: /* FUN_08a7fc04 */
@@ -742,9 +952,9 @@ static void draw_menu(void)
 
 static Picture *soft_picture(int type)
 {
-    static Picture *cache[0x32];
-    static bool tried[0x32];
-    if (type < 0 || type >= 0x32)
+    static Picture *cache[0x36];
+    static bool tried[0x36];
+    if (type < 0 || type >= 0x36)
         return NULL;
     if (!tried[type]) {
         tried[type] = true;
@@ -1481,6 +1691,7 @@ void param_draw(void)
     if (param_reference_shown())
         draw_info();
     draw_menu();
+    draw_info_list();
     switch (p.win) {
     case W_LIST:
     case W_CHECK: draw_list(); break;

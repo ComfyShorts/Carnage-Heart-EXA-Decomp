@@ -385,6 +385,8 @@ circle.
 | Pad control only for a program with a pad chip, same test as the Manual mark | **Real** (`FUN_0885f244`, `FUN_089ee26c`); the second controller kind (`+0x6c8`) not followed |
 | The attack chips on a program OKE | **Real**, unchanged: they already played 0x24 / 0x23 / 0x22 / Auto's pick (see "The four attacks") |
 | The turn queue: Rotate during a walk, Move during a turn, Halt 0 / 1 / 2 | **Real** (`FUN_088445b0`, `FUN_08844450`, `FUN_08844278`) |
+| Jump | **Real** (mostly) (`FUN_08844808`, 2026-12-12) | The direction (0-7, 8 = on the spot) picks a script from `0x08bd24c0` (0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF). The script does the leap: 0x20E pushes the body up (`oke_script.c` lift), gravity pulls it down, its 0x208 0 holds the last pose until it lands. A turn that plays is kept at `+0xb59c` and goes on in the air (walking turn body `+0x40`). The chip waits on category 0x19 (`FUN_08844010` case 4). Until 2026-12-12 the port slid the OKE along the ground at 1.5 x its walk speed for 0.6 s (270 km/h on the HUD, owner's report). Test `battle_jump`: every body with the script leaves the ground, lands, then the chip finishes. Not compared with PPSSPP: the jump's height and distance come from the scripts and the ported physics |
+| Orders while in the air | **Real** (`FUN_08843b74` -> `FUN_088437d4`, 2026-12-12) | Move, Rotate, Jump, Quick Movement / Rotate, Attack, Defense and Halt 0 are refused (4) while the body is off the ground (`+0xb6ac`), unless its body type (`+0xb6b0`, `FUN_089ee008`) is 2 Hover or 4 Flying; also while a hit reaction plays (5, scripts 0x57-0x60). Without this a Jump chip run again in the air stacked leaps (an arena OKE reached 43 units up) |
 | The queued turn at each walk pose, value body `+0x3C` / `+0x40` | **Real** rule; the turn's time being the pose's time is read from the call (Ghidra hides the float registers): a **guess** that agrees with the data |
 | The `+0xb6b0` / `+0xb6ac` state check in `FUN_08848844` | Not ported |
 | SetScript's script types (`FUN_08859720`: type 2 stops and clears `+0xb59c`) | Not ported; the port's `set_script` acts like types 1 and 3 |
@@ -577,8 +579,9 @@ own lock is this OKE. The categories by the script in the body's main layer
 
 The other categories (0x15-0x1b) are in `action_category()` too. Firing (4) and
 0x1a read the weapon layer's script (`FUN_0883eff4` with 2: the weapon layer, or the
-main script when it has none). The port's Jump, Defense and firing are partly stand-ins,
+main script when it has none). The port's Defense and firing are partly stand-ins,
 so their action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing weapon) count as well (port's).
+Jump plays the body's jump script since 2026-12-12 (see "Jump" below).
 
 **Assess Target Code (0x16, `FUN_08846de8`), real.** True when the target's body id
 (hardware `+0x240`) equals b2 (signed), or, for b2 0x25 and up, when its body class
@@ -738,7 +741,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
-| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): jumps, the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
+| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
 | HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Which windows show follows the game's rules (see "Battle HUD" at the end). Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
 | Radar contents | **Real** (mostly) | See "Battle HUD" at the end: the round OKE radar replaces the old `bs_radm2` dots |
