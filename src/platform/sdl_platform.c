@@ -206,8 +206,10 @@ static bool typing_update(void)
         SDL_Log("[platform] text input %s", want ? "on" : "off");
     }
     /* Started again each pump while wanted: the settings menu (Dear ImGui) stops SDL's
-     * text input when it no longer needs it. */
-    if (g_window && want != SDL_TextInputActive(g_window)) {
+     * text input when it no longer needs it. While the settings menu is open it owns
+     * SDL's text input (its text boxes start it), so it is left alone then: stopping it
+     * every pump let the boxes take Backspace but no letters. */
+    if (g_window && !overlay_is_open() && want != SDL_TextInputActive(g_window)) {
         if (want)
             SDL_StartTextInput(g_window);
         else

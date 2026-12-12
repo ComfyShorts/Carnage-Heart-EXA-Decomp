@@ -2,10 +2,23 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-12: the Battle Arena in Network Play (Network Play plan, PR 6c)
+## 2026-12-12: F1 settings text boxes take letters again
 
 - **Date:** 2026-12-12
 - **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** `sdl_platform.c` `typing_update` no longer starts / stops SDL's
+  text input while the F1 settings menu is open. It used to stop it every pump (the
+  game wasn't asking for text then), which undid the settings menu's own start: its
+  text boxes (Network page name, address) took Backspace but no letters.
+- **Why:** the owner's bug report (2026-12-12, parked until now).
+- **Real or guess or not tested:** port bug, no game behaviour involved. Built in the
+  cloud; typing into the F1 boxes can't be driven there: **not tested** (Windows test
+  by the owner).
+
+## 2026-12-12: the Battle Arena in Network Play (Network Play plan, PR 6c)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `86b2863` (merged, PR 130)
 - **What changed:**
   - `battle_menu.c`: in Network Play the host's Battle Arena item opens the arena
     on every PC; NetUi v3 carries the arena's opponent, list cursor, chosen team,
