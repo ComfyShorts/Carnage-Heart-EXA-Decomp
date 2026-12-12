@@ -341,6 +341,10 @@ static void enter_wait(void)
 static void started(void)
 {
     SDL_Log("[netplay] team room: both teams registered, the game starts");
+    /* each team's OKEs are its player's (the user record's card list) */
+    for (int slot = 0; slot < NET_TEAMS; slot++)
+        for (int k = 0; k < TEAM_MEMBERS; k++)
+            savedata_net_card_set_owner(slot, k, slot < NET_MAX_USERS && g.has_team[slot] ? slot : -1);
     g.go = true;
 }
 

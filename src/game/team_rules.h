@@ -84,6 +84,9 @@ bool team_rules_repair(int team, const uint8_t *reg);
  * of `team`: 0 it may, 6 too heavy, 7 a second manual OKE, 8 the OKE is overloaded,
  * 9 a blank card, 10 anything else. Changes nothing. */
 int team_rules_register(int team, int m, int card, const uint8_t *reg);
+/* Network Play: `owner(card)` gives the room player who brought a card, and the
+ * manual OKE rule counts per player (FUN_088917c4); NULL is the offline rule. */
+void team_rules_set_owner(int (*owner)(int card));
 /* The spots left for slot m (the weight message, FUN_08ac64f4): 3 minus the team's
  * weight, plus the weight of the card slot m holds now. */
 int team_rules_spots_left(int team, int m);

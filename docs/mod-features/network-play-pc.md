@@ -104,9 +104,10 @@ the game does. **The PC that made the room drives it**; the others follow what i
 does and their own buttons do nothing there.
 
 - On the host: **up / down** moves the cursor (the others' cursors move with it).
-  **circle** on an item: the screens behind these items aren't networked in the PC
-  port yet, so a message says so (on every PC). **cross** asks "End network play and
-  return to Title Screen?"; Yes ends Network Play for everyone.
+  **circle** on **Test Program** opens it on every PC (see below). circle on the other
+  items: those screens aren't networked in the PC port yet, so a message says so (on
+  every PC). **cross** asks "End network play and return to Title Screen?"; Yes ends
+  Network Play for everyone.
 - On the others: a message says the host ended Network Play ("Wireless play has
   ended."); **circle** closes it and goes back to the title.
 - When a player's game closes or the link drops, the host sees "Player ... is
@@ -115,8 +116,26 @@ does and their own buttons do nothing there.
   disconnected." and go back to the title. Those messages take each PC's own
   buttons.
 
-What comes next (not there yet): Battle Arena and the other screens in Network Play,
-then the network battle itself.
+### The Test Program in Network Play
+
+This is where the players' OKEs meet, as in the game. The host uses the Test Program
+with the usual buttons; every other PC shows the same screens, cursors and messages.
+
+- **Select OKE to Test** (Enemy or Friend) lists **the OKEs brought to the room** (a
+  small network mark next to their number) and the two simulation OKEs. Your own saved
+  OKE cards aren't listed in Network Play (see Limits).
+- A player may have **one manual OKE** (one using Button Input) in a team. A second
+  one of the same player is refused, and Start Test says so when one player's manual
+  OKEs are on both teams.
+- Map, Map Size, Barricade, Test Time, Damage Settings and Conditions work as offline;
+  the maps listed are the host's.
+- **Start Test** asks "Start battle?". Yes shows "Battles in Network Play aren't in the
+  PC port yet." for now: the network battle is the next step.
+- Your save's Test Program teams and settings aren't changed: they are put aside while
+  Network Play runs and come back when it ends.
+
+What comes next (not there yet): the network battle itself, then Battle Arena and
+Matchmaking in Network Play.
 
 ## The F1 Network page
 
@@ -226,8 +245,12 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- The rooms' own screens (Register Team / Register Member), the host's battle menu and
-  network battles aren't there yet. They come in later updates.
+- Network battles, and Battle Arena / Matchmaking in Network Play, aren't there yet.
+  They come in later updates.
+- In the Test Program, the game also lists the host's own saved OKE cards. The PC
+  port lists only the OKEs brought to the room (and the simulation OKEs), because the
+  other PCs don't have the host's cards. The numbers 33-40 the cards show there follow
+  the game's list order; the simulation OKEs' 39 / 40 is a guess.
 - The lobby's look (where the two room lists sit, the cursor frame) is worked out from
   the game's code without a PPSSPP screenshot to compare: it may differ a little.
 - Connections aren't encrypted. They carry only game data (names, teams, button

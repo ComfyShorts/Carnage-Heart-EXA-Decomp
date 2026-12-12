@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "gamedata.h"
 #include "key_guide.h"
@@ -35,6 +36,11 @@ static struct {
     const char *message;
     char message_text[0x101]; /* the weight message, filled in (FUN_08ac64f4's 0x101) */
     bool notice;              /* TM_CARDS: Register Member's error in a dialog (mode 0x14) */
+    char notice_text[0x101];  /* ... its text */
+    /* Network Play's Test Program (team_members_set_net): the grid's cards and their
+     * owners instead of the save's. */
+    int net_cards[64], net_count;
+    int (*owner)(int card);
 } g;
 
 static const char *str(int id)
@@ -53,16 +59,30 @@ static const char *yes_no(int id)
 /* The grid's cells: the 32 saved cards, then for a battle team the simulation OKEs. */
 static int cell_card(int cell)
 {
+    if (g.net_count > 0)
+        return cell >= 0 && cell < g.net_count ? g.net_cards[cell] : -1;
     return cell >= SAVE_CARDS ? SIM_CARD_FIRST + cell - SAVE_CARDS : cell;
 }
 
 static int card_cell(int card)
 {
+    if (g.net_count > 0) {
+        for (int i = 0; i < g.net_count; i++)
+            if (g.net_cards[i] == card)
+                return i;
+        return 0;
+    }
     return card >= SIM_CARD_FIRST ? SAVE_CARDS + card - SIM_CARD_FIRST : card;
 }
 
 static bool card_in_use(int card)
 {
+    if (g.net_count > 0) {
+        for (int i = 0; i < g.net_count; i++)
+            if (g.net_cards[i] == card)
+                return team_rules_card_status(card) != 0;
+        return false;
+    }
     if (card >= SIM_CARD_FIRST)
         return g.battle && card < SIM_CARD_FIRST + SIM_CARDS;
     return savedata_card_used(card);
@@ -125,6 +145,60 @@ int team_members_mode(void)
     return g.mode;
 }
 
+void team_members_set_net(const int *cards, int count, int (*owner)(int card))
+{
+    g.net_count = cards ? SDL_min(count, (int)SDL_arraysize(g.net_cards)) : 0;
+    for (int i = 0; i < g.net_count; i++)
+        g.net_cards[i] = cards[i];
+    g.owner = cards ? owner : NULL;
+}
+
+void team_members_get_sync(TeamMembersSync *out)
+{
+    memset(out, 0, sizeof *out);
+    out->mode = (int8_t)g.mode;
+    out->slot = (int8_t)g.slot;
+    out->spot = (int8_t)g.spot;
+    out->ask_cursor = (int8_t)g.ask.cursor;
+    out->notice = g.notice;
+    out->grid_count = (int16_t)g.grid.count;
+    out->grid_cursor = (int16_t)g.grid.cursor;
+    out->grid_top = (int16_t)g.grid.top;
+}
+
+const char *team_members_notice_text(void)
+{
+    return g.notice ? g.ask.question : NULL;
+}
+
+void team_members_set_sync(const TeamMembersSync *in, const char *notice_text)
+{
+    if (in->mode == TM_UNREGISTER && g.mode != TM_UNREGISTER)
+        ui_ask_open(&g.ask, str(g.text->ask_unregister), yes_no(0x1F), yes_no(0x20), in->ask_cursor);
+    if (in->notice && notice_text && (!g.notice || SDL_strcmp(g.notice_text, notice_text) != 0)) {
+        SDL_strlcpy(g.notice_text, notice_text, sizeof g.notice_text);
+        ui_ask_open(&g.ask, g.notice_text, "Close", NULL, 0);
+    }
+    g.notice = in->notice;
+    if (!g.notice && in->mode != TM_UNREGISTER)
+        g.ask.open = false;
+    g.mode = in->mode;
+    g.slot = in->slot;
+    g.spot = in->spot;
+    g.ask.cursor = in->ask_cursor;
+    g.grid.count = in->grid_count;
+    g.grid.cursor = in->grid_cursor;
+    g.grid.top = in->grid_top;
+}
+
+void team_members_tick(float dt)
+{
+    if (g.ask.open) { /* its fade; a client's buttons read as released */
+        tween_step(&g.ask.fade, dt);
+        g.ask.pulse_t += dt;
+    }
+}
+
 static int update_members(void)
 {
     /* CTeamMemberCardListWnd (FUN_08ac9828): left and right move between the three
@@ -158,13 +232,19 @@ static int update_members(void)
     if (pad_pressed(PSP_CTRL_CIRCLE)) { /* -> the card grid */
         sound_se(SE_DECIDE, 1.0f);
         int cursor = card >= 0 ? card : 0;
-        if (card < 0)
-            for (int i = 0; i < SAVE_CARDS; i++)
-                if (savedata_card_used(i)) {
-                    cursor = i;
-                    break;
-                }
-        g.grid.count = SAVE_CARDS + (g.battle ? SIM_CARDS : 0);
+        if (g.net_count > 0) {
+            if (card < 0)
+                cursor = g.net_cards[0];
+            g.grid.count = g.net_count;
+        } else {
+            if (card < 0)
+                for (int i = 0; i < SAVE_CARDS; i++)
+                    if (savedata_card_used(i)) {
+                        cursor = i;
+                        break;
+                    }
+            g.grid.count = SAVE_CARDS + (g.battle ? SIM_CARDS : 0);
+        }
         oke_card_grid_set(&g.grid, card_cell(cursor));
         g.mode = TM_CARDS;
         g.message = NULL;
@@ -239,9 +319,11 @@ static bool enemy_has_manual(int card)
     if (!g.battle || g.text->enemy_manual < 0 || !team_rules_manual(card))
         return false;
     int other = g.team == BATTLE_TEAM(0) ? BATTLE_TEAM(1) : BATTLE_TEAM(0);
+    int who = g.owner ? g.owner(card) : -1;
     for (int m = 0; m < TEAM_MEMBERS; m++) {
         int c = savedata_team_member(other, m);
-        if (c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c))
+        /* Network Play: only the same player's manual OKE (FUN_08980cb0 compared) */
+        if (c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c) && (!g.owner || g.owner(c) == who))
             return true;
     }
     return false;
@@ -254,7 +336,8 @@ static void notice(const char *text)
     sound_se(SE_ERROR, 1.0f);
     if (!text)
         return;
-    ui_ask_open(&g.ask, text, "Close", NULL, 0);
+    SDL_strlcpy(g.notice_text, text, sizeof g.notice_text);
+    ui_ask_open(&g.ask, g.notice_text, "Close", NULL, 0);
     g.notice = true;
 }
 

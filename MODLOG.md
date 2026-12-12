@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the Test Program in Network Play (Network Play plan, PR 6b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Re-scoped PR 6b from Battle Arena to the Test Program after the trace
+    (docs/network-play.md 3.5): Battle Arena keeps its CPU opponents in Network Play;
+    the Test Program has the per-player rules.
+  - `battle_menu.c`: circle on Test Program in Network Play opens it. The host runs
+    it as offline (`update_stack`, split out of `battle_menu_update`); the state block
+    (`NetUi` version 2) carries the screen stack, all cursors, the settings, both
+    battle teams, Register Member's state and the host's help line; a client applies
+    it (`net_apply`) and draws. Start Test's yes shows a port notice until PR 7.
+    Network Play's questions now use their own dialog (`net_ask`). The popups and the
+    damage window open through small helpers shared by host and client.
+  - Select OKE to Test lists the room's OKEs and the simulation OKEs
+    (`team_members_set_net`); network cards show the network mark (bf_neticon) and
+    numbers 33-38, simulation OKEs 39 / 40 (`oke_card_set_net`).
+  - The manual OKE rule counts per player in Network Play (`team_rules_set_owner`,
+    FUN_088917c4): text 0x2A; Start Test refuses with 0x57 (FUN_08827008).
+  - `savedata.c`: owners of the room's OKEs (`savedata_net_card_set_owner`, set by
+    both rooms at the hand-over) and `savedata_test_keep` (the save's battle teams
+    and Test Program settings put aside during Network Play).
+  - `NETBATTLE_UI_MAX` 256 -> 512 bytes.
+  - ctest team_rules: 6 network rule checks.
+- **Why:** step 6b of "Plan: the Battle screen in Network Play" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced): the Test Program as the network setup screen, the network card
+    range and mark, the per-player manual OKE rules and their texts;
+  - port choices / guesses: only the room's OKEs are listed (the game also lists the
+    host's own cards; how they'd reach the others isn't traced), the simulation
+    OKEs' numbers 39 / 40, the sync block is the port's own;
+  - tested with two copies in the cloud (teams, map, map size, time, damage,
+    condition, Start Test question and notice); manual OKE rules tested by ctest only;
+    Windows: **not tested**.
+
 ## 2026-12-12: the Battle screen after a room (Network Play plan, PR 6a)
 
 - **Date:** 2026-12-12

@@ -25,7 +25,7 @@ enum {
     NETBATTLE_MSG_ASK = 0x0703, /* client -> host: send the state again */
 };
 
-#define NETBATTLE_UI_MAX 256
+#define NETBATTLE_UI_MAX 512
 
 /* After the lobby handed over (netplay_lobby_update returned 2). */
 void netplay_battle_begin(void);
