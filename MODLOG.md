@@ -2,10 +2,39 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-12: network battles (Network Play plan, PR 7a)
+## 2026-12-12: pause and battle menu in network battles (Network Play plan, PR 7b)
 
 - **Date:** 2026-12-12
 - **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `netplay_lockstep`: each frame's entry carries the pause and menu flags
+    (`NETLOCK_FLAG_*`, the game's entry bytes +4 / +5); `netlock_flags`,
+    `netlock_flags_others`; the history check covers them.
+  - `battle_pause.c`: a network mode (`battle_pause_set_net`): START / SELECT (and
+    SELECT / cross in the menu) only set or clear this PC's flag; the pause and the
+    menu follow this PC's own flag as frames come back (`battle_pause_net_frame`); the
+    "Paused" / "Viewing the menu." window for other players' flags
+    (`CNetBattlePauseInfoWnd`, `bs_tsu_winall`); the menu's rows masked with 0x107F
+    (`battle_menu_row_mask_net`).
+  - `battle.c`: in a network battle START / SELECT work once the battle runs; a frame
+    where any port has a flag passes without a battle step; the local pause doesn't
+    stop the lockstep; the pad sent while the menu is open is released.
+  - ctest netplay_lockstep: +3 flag checks.
+- **Why:** step 7b of "Plan: network battles" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 4.1): the flags in the pad entries, freezing
+    on any port's flag, own flag opens / closes, the info window's texts, place, parts
+    and tweens, the network menu mask;
+  - guess: the info window's colour of the picture (white with the tween's alpha, as
+    the code reads); the menu's pad sent as released (the battle is frozen then
+    anyway);
+  - tested with two copies in the cloud (pause, menu, both info texts, no desync);
+    Windows: **not tested**.
+
+## 2026-12-12: network battles (Network Play plan, PR 7a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `03c299c` (merged, PR 128)
 - **What changed:**
   - New `src/game/net/netplay_lockstep.c/.h`: the game's input lockstep
     (controller4net.cpp): pads stamped `delay` frames ahead (3 / 4 / 5 by players,

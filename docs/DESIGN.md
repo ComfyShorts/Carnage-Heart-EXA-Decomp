@@ -1880,10 +1880,22 @@ How the port does it, split in two PRs:
    - End: the result screen, then back to the Test Program on every PC; a player who
      leaves stops getting input (their port is dropped); the host leaving ends Network
      Play as on the Battle screen.
-2. **PR 7b**: the network battle's pause and battle menu (`CNetBattlePauseInfoWnd`,
-   "End network play" 0x11), the time-out window, and anything 7a leaves out.
+2. **PR 7b**: the network battle's pause and battle menu, as the game does it
+   (docs/network-play.md 4.1): START / SELECT set a flag in this PC's pad entries
+   (`netlock_local`'s flags), the pause / menu follow this PC's own flag on the frame
+   it is stamped for, a frame where any port has a flag passes without a battle step
+   (so every PC stops on the same frame), the other players see "Paused" / "Viewing
+   the menu." (`CNetBattlePauseInfoWnd`, drawn in `battle_pause.c`), and the menu keeps
+   only the display rows (mask 0x107F). The traced time-out window belongs to the
+   return after the battle, not the battle, so it isn't part of 7b.
 
-Status of PR 7a (done on the branch, not committed yet): `netplay_lockstep.c`, the
+Status of PR 7b (done on the branch, not committed yet): two copies in the cloud: the
+host's START paused both (the client showed "Paused"), START again went on; the
+client's SELECT opened its menu (7 rows) and the host showed "Viewing the menu.",
+cross closed it; no desync. ctest netplay_lockstep checks the flags. Windows: not
+tested.
+
+Status of PR 7a (merged, PR 128): `netplay_lockstep.c`, the
 battle's network branch in `battle.c` (`net_battle_setup`, the step loop waits on
 `netlock_ready`), `battle_sim` pads per port, START / SELECT off in a network battle.
 Two copies in the cloud fought the same 30 s Test Program battle with the same result
