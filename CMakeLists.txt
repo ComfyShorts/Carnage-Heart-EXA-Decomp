@@ -154,6 +154,9 @@ target_link_libraries(chexa-savedata-test PRIVATE chexa_core)
 add_executable(chexa-match-transfer-test tests/match_transfer_test.c)
 chexa_target_setup(chexa-match-transfer-test)
 target_link_libraries(chexa-match-transfer-test PRIVATE chexa_core)
+add_executable(chexa-team-rules-test tests/team_rules_test.c)
+chexa_target_setup(chexa-team-rules-test)
+target_link_libraries(chexa-team-rules-test PRIVATE chexa_core)
 
 # Drives chexa-pc through the shell (rm -rf, mkdtemp): Linux only.
 if(NOT WIN32)
@@ -268,6 +271,8 @@ add_test(NAME gu_render_scaled COMMAND chexa-gu-test --threads 4 --scale 2)
 add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/unit)
 add_test(NAME match_transfer COMMAND chexa-match-transfer-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/match
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME team_rules COMMAND chexa-team-rules-test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(team_rules PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME pgchip_one_record COMMAND chexa-pgchip-test --ticks 20 -q)
 add_test(NAME pgchip_all_records COMMAND chexa-pgchip-test --all --ticks 600)
 add_test(NAME counter_chips COMMAND chexa-counter-test)

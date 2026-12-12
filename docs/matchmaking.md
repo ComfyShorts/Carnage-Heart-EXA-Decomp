@@ -171,8 +171,10 @@ large one adds the five limits, Entered Team, Match Time, Damage Settings and th
 - **Known differences left**: Change Match Name uses the port's keyboard (the game opens
   the PSP system keyboard, sceUtilityOsk, which PPSSPP draws with its own look; there is
   no game art to copy).
-- **Not ported**: Start Match's progress screens and battles, the rule check that stops
-  a team breaking the limits (string 0x63-0x6E; the port lets every team in).
+- **Not ported**: Start Match's progress screens and battles.
+- **Rule check (ported 2026-12-11)**: entered teams are checked against the card's
+  rules (strings 0x62-0x6E, greyed View Match Chart / Start Match); see
+  [team-rules.md](team-rules.md). The mark on a breaking team's row isn't drawn.
 
 ## Transfer Match Data (ported 2026-12-11)
 

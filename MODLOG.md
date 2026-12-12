@@ -2,6 +2,34 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-11: the team rule check (CBreachRegulation)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/team_rules.c`: the game's team rule check (`FUN_08891fc8`), the
+    repair it runs on a team (`FUN_08890f04`) and Register Member's answers
+    (`FUN_08ac8144`).
+  - Register Member (Team Formation and the Test Program's Select OKE to Test) now
+    refuses a team over 3 spots (Hades 3, Nidhogg 2), a second manual OKE, an
+    overloaded OKE and blank cards, with the game's messages in a dialog; the Test
+    Program also refuses a manual OKE when the other team has one.
+  - Team Formation trims teams that break the rules when it opens and after a team is
+    installed or imported; the Test Program trims its two battle teams when it starts.
+    Each dropped member is logged (`[team] rules: ...`).
+  - Matchmaking checks the entered teams against the Match Card's own rules, greys View
+    Match Chart and Start Match, and Select Team shows why a team breaks them.
+  - New test `chexa-team-rules-test` (ctest `team_rules`, 29 checks, needs the EBOOT).
+- **Why:** owner's choice after PR 118: Export refused a team (weight 6) the game would
+  never let you build.
+- **Real or guess or not tested:**
+  - the checks, the trims, answer codes and message strings: real (Ghidra export);
+  - the dialog's "Close" button label: guess; Matchmaking's row mark: not drawn;
+  - checked in the cloud with the disc (Team Formation trim and weight dialog, Matchmaking
+    greying and help); Windows: builds (cross-compiled), **not tested** on real Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then see the
+  steps in docs/team-rules.md and the PR description.
+
 ## 2026-12-11: Transfer Match Data (Network Play plan, PR 1)
 
 - **Date:** 2026-12-11

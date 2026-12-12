@@ -4,6 +4,7 @@
  * FUN_088ee494), CExportMatchData::Import (FUN_088edd74, decrypt FUN_088ee3d0) and
  * CExportRatingData (FUN_088eeadc .. FUN_088ef14c). */
 #include "match_export.h"
+#include "team_rules.h"
 
 #include <string.h>
 
@@ -77,8 +78,6 @@ _Static_assert(R_HEADER + R_BODY_SIZE == RATE_FILE_SIZE, "CExportRatingData layo
 #define T_RATING 0x338     /* FUN_08ad34b4 */
 #define INSTALLED 3        /* FUN_089eea20(.., 3) */
 
-#define OKE_WEIGHTS 0x004181D0u /* 0x08c1c1d0: a signed byte per body type, 0x25 (FUN_089f3e90) */
-#define BODY_TYPES 0x25
 
 static int32_t rd(const uint8_t *p)
 {
@@ -156,11 +155,7 @@ static int oke_weight(const OkeDataBase *c)
 {
     int32_t body;
     memcpy(&body, c->hardware + 0x240, 4);
-    if (body < 0 || body >= BODY_TYPES)
-        return 0;
-    uint32_t a = OKE_WEIGHTS + (uint32_t)body;
-    uint32_t w = gamedata_word(a & ~3u, 0x01010101u);
-    return (int)(int8_t)(w >> (8 * (a & 3)));
+    return team_rules_body_weight(body);
 }
 
 /* CMatchMakeDataBase's ctor (FUN_08945aac): the card a slot holds before it is made. */

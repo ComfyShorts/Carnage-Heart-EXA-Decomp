@@ -40,6 +40,7 @@
 #include "savedata.h"
 #include "sound.h"
 #include "team_card.h"
+#include "team_rules.h"
 #include "ui.h"
 
 /* ---- data in the EBOOT (Ghidra - 0x08804000) ---- */
@@ -401,8 +402,10 @@ static void grey(UiMenu *m, int id, bool off, int help)
     }
 }
 
-/* FUN_08955d78: each frame, which items are greyed and their help. The rule check of
- * the entered teams (+0x48's flags) isn't ported: every team passes. */
+static bool card_entries_ok(int i);
+
+/* FUN_08955d78: each frame, which items are greyed and their help; the entered teams
+ * are checked against the card's rules (check_entries). */
 static void refresh_items(void)
 {
     int i = selected();
@@ -419,6 +422,9 @@ static void refresh_items(void)
         if (!two) {
             grey(&g.top, 3, true, 0xBD);
             grey(&g.top, 6, true, 0xBD);
+        } else if (!card_entries_ok(i)) {
+            grey(&g.top, 3, true, 0xBF);
+            grey(&g.top, 6, true, 0xC0);
         }
         if (installed)
             grey(&g.top, 4, true, 0xC3);
@@ -606,6 +612,149 @@ static int pending_index(int team)
         if (g.pending[k] == team)
             return k;
     return -1;
+}
+
+/* ---- the entry check (CMatchMakeMngr's, FUN_08b88c20) ----
+ * Each entered team is checked against the card's own rules (team_rules.c), then: a
+ * manual OKE when the entered teams hold more than one (offline every manual OKE is
+ * the one pad's) breaks the rule (0x6C), and with Destroy Leader (victory 3) the first
+ * slot must hold a member (0x6E). A breach greys Start Match / Proceed (0xBF / 0xC0)
+ * and Select Team shows why under the cursor (FUN_08956408). */
+
+typedef struct EntryCheck {
+    int team;        /* -1 none */
+    bool breach;
+    char text[0x81]; /* the message (FUN_08b89294, 0x81 bytes) */
+} EntryCheck;
+static EntryCheck g_check[TEAM_MAX];
+
+static const char *fmt2(char *out, size_t n, int id, const char *a, const char *b)
+{
+    char tmp[0x100];
+    fmt1(tmp, sizeof tmp, id, a);
+    const char *p = strstr(tmp, "%s");
+    if (!p)
+        SDL_strlcpy(out, tmp, n);
+    else
+        snprintf(out, n, "%.*s%s%s", (int)(p - tmp), tmp, b, p + 2);
+    return out;
+}
+
+/* FUN_08b89294: the first breach, as text. */
+static void breach_text(char *out, size_t n, const TeamBreach *r)
+{
+    char num[8];
+    out[0] = 0;
+    if (r->team[BREACH_UNUSED]) {
+        snprintf(out, n, "%s", S(0x62));
+        return;
+    }
+    if (r->team[BREACH_COUNT]) {
+        snprintf(num, sizeof num, "%d", r->okes);
+        fmt1(out, n, 0x63, num);
+        return;
+    }
+    if (r->team[BREACH_WEIGHT] || r->team[BREACH_MANUAL]) {
+        snprintf(out, n, "%s", S(r->team[BREACH_WEIGHT] ? 0x64 : 0x65));
+        return;
+    }
+    for (int m = 0; m < 3; m++) {
+        snprintf(num, sizeof num, "%d", m + 1); /* "OKE 1".."OKE 3" (FUN_089e3b24) */
+        const int *o = r->oke[m];
+        if (o[BREACH_BODY] >= 0) {
+            fmt2(out, n, 0x66, num, body_name(o[BREACH_BODY]));
+            return;
+        }
+        if (o[BREACH_WEAPON] >= 0) {
+            fmt2(out, n, 0x67, num, nz(ptr_string(T_WEAPON_NAME, o[BREACH_WEAPON])));
+            return;
+        }
+        if (o[BREACH_OPTION] >= 0) {
+            fmt2(out, n, 0x68, num, nz(ptr_string(T_OPTION_NAME, o[BREACH_OPTION])));
+            return;
+        }
+        if (o[BREACH_CPU] >= 0) {
+            fmt2(out, n, 0x69, num, nz(ptr_string(T_CPU_NAME, o[BREACH_CPU])));
+            return;
+        }
+        if (o[BREACH_CHIP] >= 0) {
+            fmt2(out, n, 0x6A, num, nz(ptr_string(T_CHIP_NAME, o[BREACH_CHIP])));
+            return;
+        }
+        if (o[BREACH_LOAD] >= 0) {
+            fmt1(out, n, 0x6B, num);
+            return;
+        }
+        /* a kind breach (program / manual) has no message in the game */
+    }
+}
+
+static bool manual_member(int team, int m)
+{
+    int c = savedata_team_member(team, m);
+    return c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c);
+}
+
+/* FUN_08b88c20 on card i with `teams` entered. */
+static void check_entries(int i, const int *teams, int n)
+{
+    const uint8_t *rules = reg(i);
+    int manual = 0;
+    for (int e = 0; e < n; e++)
+        for (int m = 0; m < 3; m++)
+            manual += teams[e] >= 0 && manual_member(teams[e], m);
+    int victory = rd(rules + R_COND); /* CBattleParam +0 (FUN_0887e210) */
+    for (int e = 0; e < TEAM_MAX; e++) {
+        EntryCheck *c = &g_check[e];
+        memset(c, 0, sizeof *c);
+        c->team = e < n ? teams[e] : -1;
+        if (c->team < 0)
+            continue;
+        TeamBreach r;
+        if (!team_rules_check_team(&r, c->team, rules)) {
+            c->breach = true;
+            breach_text(c->text, sizeof c->text, &r);
+            continue;
+        }
+        bool clash = false;
+        for (int m = 0; m < 3; m++)
+            clash |= manual_member(c->team, m) && manual >= 2;
+        if (clash) {
+            c->breach = true;
+            snprintf(c->text, sizeof c->text, "%s", S(0x6C));
+        } else if (victory == 3 && savedata_team_member(c->team, 0) < 0) {
+            c->breach = true;
+            snprintf(c->text, sizeof c->text, "%s", S(0x6E));
+        }
+    }
+}
+
+/* The entered teams of card i all keep the rules (FUN_08955d78's bVar5). */
+static bool card_entries_ok(int i)
+{
+    int teams[TEAM_MAX] = {0}, n = entries(i);
+    for (int e = 0; e < n; e++)
+        teams[e] = entry_team(i, e);
+    check_entries(i, teams, n);
+    for (int e = 0; e < n; e++)
+        if (g_check[e].breach)
+            return false;
+    return true;
+}
+
+/* Select Team's help: why the team under the cursor breaks the rules, if it's
+ * entered (FUN_08956408), else NULL. */
+static const char *team_breach_help(void)
+{
+    int i = selected();
+    if (i < 0 || g.team_count <= 0)
+        return NULL;
+    int team = g.team_list[g.team_cursor];
+    check_entries(i, g.pending, g.pending_count);
+    for (int e = 0; e < g.pending_count; e++)
+        if (g_check[e].team == team && g_check[e].breach && g_check[e].text[0])
+            return g_check[e].text;
+    return NULL;
 }
 
 /* ---- open ---- */
@@ -1897,7 +2046,10 @@ static const char *help_text(void)
     case MM_NUMBER: return S(g.number_offmap ? 0x98 : 0x8A);
     case MM_DAMAGE: return S(0x9C + g.damage.row);
     case MM_STAGES: return S(0x96);
-    case MM_TEAMS: return S(0x83);
+    case MM_TEAMS: {
+        const char *why = team_breach_help();
+        return why ? why : S(0x83);
+    }
     case MM_CHART: return S(0x84);
     case MM_MESSAGE: return g.message;
     default: return NULL;

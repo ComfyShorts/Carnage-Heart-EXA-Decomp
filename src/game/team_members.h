@@ -8,6 +8,7 @@
 #define GAME_TEAM_MEMBERS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct TeamMembersText {
     const char *(*str)(int id);
@@ -15,6 +16,13 @@ typedef struct TeamMembersText {
     int help_members, help_cards, help_formation;
     int ask_unregister;            /* the question square asks */
     int blank_card;                /* the error for a blank card */
+    /* Register Member's other errors (team_rules_register's codes): 6 the weight
+     * message (%s the body's name, the spots it takes, the spots left; the numbers
+     * from `numbers`, a table of "0".."3"), 7 a second manual OKE, the Test Program's
+     * manual OKE on the enemy team (-1 none), 8 overloaded, 10 not allowed, else
+     * failed. */
+    int too_heavy, manual, enemy_manual, overloaded, not_allowed, failed;
+    uint32_t numbers;
 } TeamMembersText;
 
 enum { TM_MEMBERS, TM_CARDS, TM_FORMATION, TM_UNREGISTER };

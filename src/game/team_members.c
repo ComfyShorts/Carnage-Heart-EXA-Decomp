@@ -3,17 +3,20 @@
 #include "team_members.h"
 
 #include <SDL3/SDL.h>
+#include <stdio.h>
 
 #include "gamedata.h"
 #include "key_guide.h"
 #include "mouse.h"
 #include "oke_card.h"
+#include "oke_parts.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "picture.h"
 #include "savedata.h"
 #include "sound.h"
 #include "team_card.h"
+#include "team_rules.h"
 #include "ui.h"
 
 #define SPOT_ORDER 0x0043A228u /* the free-spot order (0x08c3e228, FUN_08ac8eec) */
@@ -30,6 +33,8 @@ static struct {
     int spot;              /* TM_FORMATION: the slot's spot being moved */
     UiAsk ask;
     const char *message;
+    char message_text[0x101]; /* the weight message, filled in (FUN_08ac64f4's 0x101) */
+    bool notice;              /* TM_CARDS: Register Member's error in a dialog (mode 0x14) */
 } g;
 
 static const char *str(int id)
@@ -88,19 +93,30 @@ static int free_spot(int except)
     return 0;
 }
 
+/* FUN_08ac7f7c: a team that breaks the rules is trimmed when its members open
+ * (Team Formation and the Test Program use the default rule set). */
+static void repair(void)
+{
+    if (!team_rules_repair(g.team, NULL))
+        SDL_Log("[team] team %d broke the rules and was trimmed", g.team + 1);
+}
+
 void team_members_open(int team, bool battle, const TeamMembersText *text)
 {
     g.team = team;
+    repair();
     g.battle = battle;
     g.text = text;
     g.slot = 0;
     g.mode = TM_MEMBERS;
     g.message = NULL;
+    g.notice = false;
 }
 
 void team_members_set_team(int team)
 {
     g.team = team;
+    repair();
     g.message = NULL;
 }
 
@@ -169,20 +185,112 @@ static int update_members(void)
     return 1;
 }
 
-static void update_cards(void)
+/* A number from the screen's table of "0".."3" (0x08c8ba48 / 0x08c6ad38). */
+static const char *number(int n, char *buf, size_t size)
+{
+    uint32_t p = n >= 0 && n <= 3 && g.text->numbers ? gamedata_word(g.text->numbers + 4u * (uint32_t)n, 0) : 0;
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    const char *s = p ? gamedata_string(p) : NULL;
+    if (s)
+        return s;
+    snprintf(buf, size, "%d", n);
+    return buf;
+}
+
+/* The game's sprintf (FUN_08b3fa60) on a format with only %s. */
+static void fill(char *out, size_t size, const char *fmt, const char *const *args, int count)
+{
+    size_t o = 0;
+    int a = 0;
+    for (const char *f = fmt; *f && o + 1 < size; f++) {
+        if (f[0] == '%' && f[1] == 's') {
+            const char *v = a < count ? args[a++] : "";
+            for (; *v && o + 1 < size; v++)
+                out[o++] = *v;
+            f++;
+        } else
+            out[o++] = *f;
+    }
+    out[o] = 0;
+}
+
+/* FUN_08ac64f4 / FUN_0882a784 on the weight error: the new OKE's body name, the
+ * spots it takes, the spots the slot has. Both screens pass them in that order. */
+static const char *weight_message(int card)
+{
+    const char *fmt = str(g.text->too_heavy);
+    if (!fmt)
+        return NULL;
+    int body = hw_get(savedata_card(card), HW_BODY);
+    char b1[8], b2[8];
+    const char *args[3] = {oke_body_name(body), number(team_rules_body_weight(body), b1, sizeof b1),
+                           number(team_rules_spots_left(g.team, g.slot), b2, sizeof b2)};
+    if (!args[0])
+        args[0] = "";
+    fill(g.message_text, sizeof g.message_text, fmt, args, 3);
+    return g.message_text;
+}
+
+/* The Test Program's check before regist (FUN_0882ae04): a manual OKE can't go in
+ * when the other battle team already has one (offline: one pad). */
+static bool enemy_has_manual(int card)
+{
+    if (!g.battle || g.text->enemy_manual < 0 || !team_rules_manual(card))
+        return false;
+    int other = g.team == BATTLE_TEAM(0) ? BATTLE_TEAM(1) : BATTLE_TEAM(0);
+    for (int m = 0; m < TEAM_MEMBERS; m++) {
+        int c = savedata_team_member(other, m);
+        if (c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c))
+            return true;
+    }
+    return false;
+}
+
+/* Mode 0x14 (FUN_08ac64f4 / FUN_0882a784): the error in a dialog with one button and
+ * the error sound (0xF). The button's label isn't traced: "Close" as Replay's notice. */
+static void notice(const char *text)
+{
+    sound_se(SE_ERROR, 1.0f);
+    if (!text)
+        return;
+    ui_ask_open(&g.ask, text, "Close", NULL, 0);
+    g.notice = true;
+}
+
+static void update_cards(float dt)
 {
     /* COkeCardSelectMngr's movement (FUN_089eaa08), as OKE Configuration's */
+    if (g.notice) { /* the error's dialog (CDialogWnd, FUN_088c0ed0) until it's closed */
+        if (ui_ask_update(&g.ask, dt) >= 0)
+            g.notice = false;
+        return;
+    }
     if (oke_card_grid_move(&g.grid))
         g.message = NULL;
     int card = cell_card(g.grid.cursor);
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        sound_se(SE_DECIDE, 1.0f);
-        /* FUN_08ac8144: a blank card returns 9. The weight, manual-OKE and team-count
-         * rules it also checks (FUN_08891fc8) aren't ported. */
-        if (!card_in_use(card)) {
-            g.message = str(g.text->blank_card);
+        if (enemy_has_manual(card)) {
+            notice(str(g.text->enemy_manual));
+            SDL_Log("[team] card %d refused: a manual OKE is on the other team", card + 1);
             return;
         }
+        /* CTeamMemberCardListWnd::regist (FUN_08ac8144) and the screen's messages
+         * (FUN_08ac2dcc / FUN_0882ae04) */
+        int code = team_rules_register(g.team, g.slot, card, NULL);
+        if (code != 0) {
+            switch (code) {
+            case 6: notice(weight_message(card)); break;
+            case 7: notice(str(g.text->manual)); break;
+            case 8: notice(str(g.text->overloaded)); break;
+            case 9: notice(str(g.text->blank_card)); break;
+            case 10: notice(str(g.text->not_allowed)); break;
+            default: notice(str(g.text->failed)); break;
+            }
+            SDL_Log("[team] card %d refused for team %d member %d: code %d", card + 1, g.team + 1, g.slot + 1, code);
+            return;
+        }
+        sound_se(SE_DECIDE, 1.0f);
         /* A new member takes the first free spot (FUN_08ac8eec); a replaced one
          * keeps its own. */
         int spot = member(g.slot) >= 0 ? savedata_team_spot(g.team, g.slot) : -1;
@@ -239,7 +347,7 @@ int team_members_update(float dt)
 {
     switch (g.mode) {
     case TM_MEMBERS: return update_members();
-    case TM_CARDS: update_cards(); break;
+    case TM_CARDS: update_cards(dt); break;
     case TM_FORMATION: update_formation(); break;
     case TM_UNREGISTER: {
         int r = ui_ask_update(&g.ask, dt);
@@ -326,6 +434,8 @@ void team_members_draw(void (*card)(int team))
 {
     if (g.mode == TM_CARDS) {
         oke_card_grid_draw(&g.grid, cell_card);
+        if (g.notice)
+            ui_ask_draw(&g.ask);
         return;
     }
     /* FUN_08ac5edc: the team's card at (0xCD, 0xC), the formation window at
