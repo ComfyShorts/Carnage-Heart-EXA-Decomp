@@ -564,12 +564,18 @@ static bool start_battle(void)
     /* FUN_088754d8: a battle that names its own track plays it (FUN_08b34e88);
      * Battle Mode's don't, so the battle list (FUN_0888dfb0) */
     music_battle();
-    g.watch = 0; /* your leader, or the OKE you control */
-    for (int i = 0; i < g_b.count; i++)
-        if (g_b.oke[i].manual && g_b.oke[i].side == 0) {
-            g.watch = i;
-            break;
-        }
+    /* your leader, or the OKE you control. Offline every manual OKE reads the one pad,
+     * and in a Matchmaking battle your team can be the away side (1): the first manual
+     * OKE of side 0, else of any side. */
+    g.watch = -1;
+    for (int pass = 0; pass < 2 && g.watch < 0; pass++)
+        for (int i = 0; i < g_b.count; i++)
+            if (g_b.oke[i].manual && (pass == 1 || g_b.oke[i].side == 0)) {
+                g.watch = i;
+                break;
+            }
+    if (g.watch < 0)
+        g.watch = 0;
     net_battle_setup();
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
