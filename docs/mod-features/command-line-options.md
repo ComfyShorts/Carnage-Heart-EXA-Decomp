@@ -8,6 +8,7 @@ to want have their own pages:
 - `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
 - `--fixed-step`: [fixed-battle-step.md](fixed-battle-step.md)
 - `--fast`: [fast-forward.md](fast-forward.md)
+- `--window-pos X Y`: [window-position.md](window-position.md)
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
 - `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
   accepted and does nothing: the Shop is locked by default now)
@@ -87,6 +88,7 @@ These let a test drive the game without anyone at the keyboard.
 | Option | What it does |
 |---|---|
 | `--frames N` | Quits after N frames (for scripted runs) |
+| `--window-pos X Y` | Opens the window with its top-left corner at X, Y on the desktop (negative X is a monitor left of the main one). See [window-position.md](window-position.md) |
 | `--fast` | Doesn't wait for the 60 Hz tick: frames run as fast as they can be drawn, with the game's timing unchanged (use with `--mute`). See [fast-forward.md](fast-forward.md) |
 | `--press N BUTTON` | Holds a PSP button for 4 frames from frame N (`circle`, `cross`, `square`, `triangle`, `up`, `down`, `left`, `right`, `start`, `select`, `l`, `r`) |
 | `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
