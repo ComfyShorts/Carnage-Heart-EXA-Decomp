@@ -218,6 +218,43 @@ delay of 3 frames when `FUN_08981270(users) == 1`, otherwise 3 / 4 / 5 frames fo
   flow, then `CNetPlayGameFlow` / `CNetPlayGameMatchingMngr` (connect: entrance, IBSS
   parent / child, PTP parent / child, succeeded / failed windows).
 
+### 3.2 The Team Recruitment room, traced (2026-12-12, for PR 5b)
+
+`CNetPlayRecruitTeamParentMngr` (the host; init `FUN_089caf2c`, mode begin
+`FUN_089c6e3c`, update `FUN_089c6fec`) and `CNetPlayRecruitTeamChildMngr` (the client;
+the same screen, its own strings).
+
+- **Windows**: a `CTopMenuWnd` (+0xa4) with Register Team / Enter Registration
+  (0x41 / 0x42), help 0x5B / 0x5C (client 0x61 / 0x62); the key guide (+0x5C, part
+  0xE0); two team cards, `CTeamDataWnd` type 5 sub-type 1 with no number: +0xa8, the
+  host's team, at (0xBE, 0x10) and +0xac, the client's, at (0xBE, 0x79) (on the
+  host's screen the lower card appears when a client comes in, `FUN_089cbc6c`); the
+  team list +0xb0 (`FUN_08acdc38`, the same list as Select Team); a notice and a
+  yes/no window (+0xb4 / +0xb8).
+- **Items** (`FUN_089c96dc`, every frame): Enter Registration is greyed until the
+  player's own card holds a team, with 0x67 (client 0x6B) "No opposing team is
+  registered." (the game's text for this case). The client's item also waits for its
+  transfer object (0x6C / 0x6D); the port has no such object.
+- **Modes (host)**: 5 menu (cross: "Cancel team recruitment?" 0x43, mode 10; circle
+  Register Team: mode 6; Enter Registration: "Enter team recruitment registration?"
+  0x44, mode 0xB). 6 team list (`FUN_089c87e8`): circle runs the team rule check
+  `FUN_08891fc8` with the rule set at +0x70; a failing team is refused with 0x56
+  "Unedited team." when unused, else 0x57; an index out of 0-15 with 0x58; a good team
+  goes into the card (`FUN_089be06c`) and the menu comes back. 0xB yes
+  (`FUN_089c8e8c`): the user's state becomes 3 and the room is told, mode 7. 7 waiting
+  (`FUN_089c8a08`): when the client's state is 6 (it entered too) -> mode 8 transfer
+  (`FUN_089c7bb4` / `FUN_089c8b4c`, time-out notice 0x55 "Failed to start game."),
+  9, then mode 2: the room ends and `CNetPlayGameFlow` takes over. Cross while
+  waiting: "Cancel registering team recruitment?" (0x45, mode 0xC).
+- **Help** (`FUN_089c99a4`): the item's help on the menu, 0x5D on the list; waiting
+  0x5E (nobody in), 0x5F (the client hasn't entered), 0x60 "Preparing to start game..."
+  (it has, and modes 8 / 9). Client: 0x63 list, 0x64 waiting, 0x65 when the host has
+  entered. Ids 0x66-0x6D are drawn in the help window's red. Key guide
+  (`FUN_089cbc6c`): 0x59 "#oCancel Entering Registration." while waiting, until the
+  other player has entered.
+- **Titles**: 0x03 "Recruit Team" on the menu, 0x41 on the list, 0x42 while waiting
+  and transferring (`FUN_089c9c94`).
+
 ## 4. How battles stay in sync
 
 **Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
@@ -405,9 +442,9 @@ the internet).
 - PR 3 (transport + F1 Network page): merged, PR 121. User guide:
   [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
 - PR 4 (the game's network layer: rooms, joining, messages, pad packets): merged, PR 122.
-- PR 5 (screens) is split in three: 5a the lobby (done on the branch, not committed
-  yet: `src/game/netplay_lobby.c`, section 3.1), 5b the Team Recruitment room, 5c the
-  Member Recruitment room.
+- PR 5 (screens) is split in three: 5a the lobby (merged, PR 123, section 3.1), 5b
+  the Team Recruitment room (done on the branch, not committed yet:
+  `src/game/netplay_team_room.c`, section 3.2), 5c the Member Recruitment room.
 
 ### What still needs tracing (done inside the PR that needs it)
 

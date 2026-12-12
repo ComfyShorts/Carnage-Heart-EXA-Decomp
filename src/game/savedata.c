@@ -436,10 +436,33 @@ static void load_sim_cards(void)
     pack_close(&pack);
 }
 
+static OkeDataBase g_net_cards[NET_TEAMS * TEAM_MEMBERS];
+static uint8_t g_net_teams[NET_TEAMS][TEAM_CARD_SIZE];
+
+uint8_t *savedata_net_team(int slot)
+{
+    return slot >= 0 && slot < NET_TEAMS ? g_net_teams[slot] : NULL;
+}
+
+OkeDataBase *savedata_net_card(int slot, int k)
+{
+    return slot >= 0 && slot < NET_TEAMS && k >= 0 && k < TEAM_MEMBERS ? &g_net_cards[slot * TEAM_MEMBERS + k] : NULL;
+}
+
+void savedata_net_team_clear(int slot)
+{
+    if (slot < 0 || slot >= NET_TEAMS)
+        return;
+    memset(g_net_teams[slot], 0, TEAM_CARD_SIZE);
+    memset(&g_net_cards[slot * TEAM_MEMBERS], 0, TEAM_MEMBERS * sizeof(OkeDataBase));
+}
+
 const OkeDataBase *savedata_card(int card)
 {
     if (card >= 0 && card < SAVE_CARDS)
         return &g_save.db.card[card];
+    if (card >= NET_CARD(0, 0) && card < NET_CARD_END)
+        return &g_net_cards[card - NET_CARD(0, 0)];
     if (card >= SIM_CARD_FIRST && card < SIM_CARD_FIRST + SIM_CARDS) {
         if (!g_sim_tried)
             load_sim_cards();
@@ -937,6 +960,8 @@ static uint8_t *team_card(int team)
         return g_save.db.team[team];
     if (team >= BATTLE_TEAM(0) && team <= BATTLE_TEAM(1))
         return (uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE * (team - BATTLE_TEAM(0));
+    if (team >= NET_TEAM(0) && team < NET_TEAM(NET_TEAMS))
+        return g_net_teams[team - NET_TEAM(0)];
     return NULL;
 }
 
@@ -952,7 +977,7 @@ int savedata_team_member(int team, int m)
     if (!t || m < 0 || m >= TEAM_MEMBERS || get_word(t) == 0)
         return -1;
     int card = (int)get_word(t + 0x290 + 0x30 * m + 0x20);
-    if (team >= BATTLE_TEAM(0)) /* the battle teams also take the simulation OKEs */
+    if (team >= BATTLE_TEAM(0)) /* the battle and net teams also take other cards */
         return savedata_card(card) ? card : -1;
     return card >= 0 && card < SAVE_CARDS ? card : -1;
 }

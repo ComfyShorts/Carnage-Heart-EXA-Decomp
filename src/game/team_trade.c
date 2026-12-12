@@ -211,6 +211,8 @@ static uint32_t byte_sum(const uint8_t *p, size_t n) /* FUN_08ab9508 */
     return s;
 }
 
+static void pack(const uint8_t *src, uint8_t out[TEAM_FILE_SIZE]);
+
 bool team_trade_export(int team, uint8_t out[TEAM_FILE_SIZE])
 {
     if (team < 0 || team >= SAVE_TEAMS)
@@ -218,6 +220,23 @@ bool team_trade_export(int team, uint8_t out[TEAM_FILE_SIZE])
     const uint8_t *src = g_save.db.team[team];
     if (get_word(src + TEAM_STATUS) != 1 || !team_trade_has_members(src))
         return false;
+    pack(src, out);
+    return true;
+}
+
+bool team_trade_pack(int team, uint8_t out[TEAM_FILE_SIZE])
+{
+    if (team < 0 || team >= SAVE_TEAMS)
+        return false;
+    const uint8_t *src = g_save.db.team[team];
+    if (get_word(src + TEAM_STATUS) == 0 || !team_trade_has_members(src))
+        return false;
+    pack(src, out);
+    return true;
+}
+
+static void pack(const uint8_t *src, uint8_t out[TEAM_FILE_SIZE])
+{
     memset(out, 0, TEAM_FILE_SIZE);
     memcpy(out, "CETD", 4);
     put_word(out + 4, 0x1C);
@@ -248,28 +267,53 @@ bool team_trade_export(int team, uint8_t out[TEAM_FILE_SIZE])
     put_word(out + ETD_MANUAL, (uint32_t)manual);
     memcpy(out + ETD_VERSION, SAVE_VERSION, strlen(SAVE_VERSION));
     put_word(out + ETD_SUM, byte_sum(out, ETD_SUM));
+}
+
+/* FUN_08ab9508's sum and FUN_08ab7b54's counts: the counts must be the file's, and
+ * there must be a card. */
+static bool file_ok(const uint8_t file[TEAM_FILE_SIZE])
+{
+    if (byte_sum(file, ETD_SUM) != get_word(file + ETD_SUM)) {
+        SDL_Log("[team] the team file's sum doesn't match");
+        return false;
+    }
+    int count = 0, manual = 0;
+    for (int k = 0; k < TEAM_MEMBERS; k++) {
+        const OkeDataBase *c = (const OkeDataBase *)(file + ETD_CARD + k * sizeof(OkeDataBase));
+        count += card_status(c) != 0;
+        manual += team_trade_manual(c);
+    }
+    if ((int)get_word(file + ETD_COUNT) != count || (int)get_word(file + ETD_MANUAL) != manual || count <= 0) {
+        SDL_Log("[team] the team file's counts don't match (%d/%d cards, %d/%d manual)",
+                (int)get_word(file + ETD_COUNT), count, (int)get_word(file + ETD_MANUAL), manual);
+        return false;
+    }
+    return true;
+}
+
+bool team_trade_net_install(int slot, const uint8_t file[TEAM_FILE_SIZE])
+{
+    uint8_t *dst = savedata_net_team(slot);
+    if (!dst || !file_ok(file))
+        return false;
+    savedata_net_team_clear(slot);
+    memcpy(dst, file + ETD_TEAM, TEAM_CARD_SIZE);
+    for (int k = 0; k < TEAM_MEMBERS; k++)
+        memcpy(savedata_net_card(slot, k), file + ETD_CARD + k * sizeof(OkeDataBase), sizeof(OkeDataBase));
+    for (int m = 0; m < TEAM_MEMBERS; m++) { /* the file's cards 0-2 -> the slot's */
+        int k = member_card(dst, m);
+        set_member_card(dst, m, k >= 0 && k < TEAM_MEMBERS && card_status(savedata_net_card(slot, k)) ? NET_CARD(slot, k) : -1);
+    }
     return true;
 }
 
 int team_trade_import(const uint8_t file[TEAM_FILE_SIZE])
 {
-    if (byte_sum(file, ETD_SUM) != get_word(file + ETD_SUM)) {
-        SDL_Log("[team] the team file's sum doesn't match");
+    if (!file_ok(file))
         return -1;
-    }
-    /* FUN_08ab7b54: the counts must be the file's, and there must be a card */
     const OkeDataBase *cards[TEAM_MEMBERS];
-    int count = 0, manual = 0;
-    for (int k = 0; k < TEAM_MEMBERS; k++) {
+    for (int k = 0; k < TEAM_MEMBERS; k++)
         cards[k] = (const OkeDataBase *)(file + ETD_CARD + k * sizeof(OkeDataBase));
-        count += card_status(cards[k]) != 0;
-        manual += team_trade_manual(cards[k]);
-    }
-    if ((int)get_word(file + ETD_COUNT) != count || (int)get_word(file + ETD_MANUAL) != manual || count <= 0) {
-        SDL_Log("[team] the team file's counts don't match (%d/%d cards, %d/%d manual)",
-                (int)get_word(file + ETD_COUNT), count, (int)get_word(file + ETD_MANUAL), manual);
-        return -1;
-    }
     const uint8_t *team = file + ETD_TEAM;
     int local[TEAM_MEMBERS], keep[TEAM_MEMBERS];
     for (int m = 0; m < TEAM_MEMBERS; m++) {

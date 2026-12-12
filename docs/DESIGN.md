@@ -1764,9 +1764,20 @@ Split in three PRs, each ends in a working state:
 Layouts are traced from the code; where the code doesn't say (colours, which panel
 part), the port guesses and says so until the owner's PPSSPP screenshots arrive.
 
-Status 2026-12-12: PR 5a done on the branch (not committed yet): `src/game/netplay_lobby.c`,
-Title > Network Play loads a save and opens the lobby (`entrance_network`, startup mode
-5). Three copies in the cloud made, listed, entered, left and closed rooms. Windows: not
+Status 2026-12-12: PR 5a merged (PR 123): `src/game/netplay_lobby.c`, Title > Network
+Play loads a save and opens the lobby (`entrance_network`, startup mode 5).
+
+PR 5b done on the branch (not committed yet): `src/game/netplay_team_room.c`, the
+Team Recruitment room (docs/network-play.md section 3.2), run by the lobby while it is
+in a team room. The players' registered teams travel as the Team Trade file
+(`team_trade_pack`, CExportTeamData) in a `TEAM_MSG_TEAM` message and are kept in the
+port's own Network Play team slots, `NET_TEAM(slot)` with cards `NET_CARD(slot, k)`
+(savedata.h, after the battle teams and common cards, never saved), so the ordinary
+team card drawer shows them and the battle (PR 6 / 7) can field them. Entering
+registration is `TEAM_MSG_ENTRY`; when both have entered the host sends
+`TEAM_MSG_START` and the client answers `TEAM_MSG_READY`. Since the host's battle menu
+is PR 6, the room then says so and goes back to its menu. Two copies in the cloud
+registered teams, entered, cancelled, left and reached the start. Windows: not
 tested.
 
 ## Tests

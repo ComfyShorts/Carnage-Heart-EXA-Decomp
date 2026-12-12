@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the Team Recruitment room (Network Play plan, PR 5b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/netplay_team_room.c/.h`: the game's Team Recruitment room screen,
+    run by the lobby while it is in a team room: the menu Register Team / Enter
+    Registration (greyed until a team is registered), the team list with the team
+    rule check and its refusals, the host's and the client's team cards, the
+    registration questions, waiting with the game's help lines and key guide, and the
+    start once both players have entered. All text is the game's (EBOOT.elf).
+  - The teams travel as the Team Trade file (`team_trade_pack`, any team in use;
+    `team_trade_net_install` checks it). The other player's team is kept in new
+    unsaved slots `NET_TEAM(slot)` / `NET_CARD(slot, k)` (savedata.h), which the team
+    card, OKE card and emblem drawers now accept.
+  - After the start the game would open the host's battle menu (PR 6): for now a
+    port message says it isn't there yet and the room goes back to its menu.
+  - ctest netplay_net: a registered team reaches slot 1 with its card, a bad file is
+    refused, a cleared slot is empty, an unused team can't be registered.
+- **Why:** step 5b of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - items, greying, help lines and their red, key guide, titles, card places, team
+    list, rule check and refusals, questions: real (traced, docs/network-play.md 3.2);
+  - the rule set: the default one (everything allowed, 3 OKEs; the game's +0x70 isn't
+    traced); that each player sees the other's team as soon as it is registered, and
+    the message after the start: the port's;
+  - the key guide shows circle as the game's text does, but the game's code cancels
+    with cross (the cancel button, 0x4000), so the port does too;
+  - two copies in the cloud (Linux) registered, entered, cancelled, left and reached
+    the start; Windows **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Two copies on
+  Battle Data saves. First: Network Play > Recruit Team > Normal Room. Second: Enter
+  Room > the room > Yes. Each: Register Team > a team that passes the rules > circle.
+  Both cards should show both teams. Each: Enter Registration > Yes. Both should show
+  "Preparing to start game..." and then the port's message.
+- **Docs updated:** docs/mod-features/network-play-pc.md (the Team Recruitment
+  room), docs/network-play.md 3.2 + status, docs/DESIGN.md, README.
+
 ## 2026-12-12: the Network Play lobby (Network Play plan, PR 5a)
 
 - **Date:** 2026-12-12

@@ -16,6 +16,7 @@
 #include "key_guide.h"
 #include "menu_title.h"
 #include "netplay_net.h"
+#include "netplay_team_room.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "render.h"
@@ -183,6 +184,7 @@ static struct {
     NetRoom join;         /* the room asked about */
     int create_kind;
     bool lobby_open;
+    bool team_room;       /* L_ROOM is the Team Recruitment room's screen */
     float t;
 } g;
 
@@ -275,6 +277,7 @@ static void build_menu(void)
 
 static void open_menu(void)
 {
+    g.team_room = false;
     lobby_listen(true);
     g.state = L_MENU;
     if (g.menu.count == 0) { /* made once; the list and questions open over it */
@@ -339,9 +342,13 @@ static void start_room(void)
 {
     g.state = L_ROOM;
     const NetRoom *r = netplay_room();
-    SDL_Log("[netplay] in %s room %u as slot %d (%s); the room screens are the next PR",
-            r && r->kind == NET_ROOM_TEAM ? "a Team Recruitment" : "a Member Recruitment", r ? (unsigned)r->number : 0,
-            netplay_my_slot(), netplay_is_host() ? "host" : "client");
+    bool team = r && r->kind == NET_ROOM_TEAM;
+    SDL_Log("[netplay] in %s room %u as slot %d (%s)%s", team ? "a Team Recruitment" : "a Member Recruitment",
+            r ? (unsigned)r->number : 0, netplay_my_slot(), netplay_is_host() ? "host" : "client",
+            team ? "" : "; the Member Recruitment room's screen is the next PR");
+    g.team_room = team;
+    if (team)
+        team_room_start(g.save_kind);
 }
 
 static void local_user(NetUser *me)
@@ -550,6 +557,8 @@ static void update_session(void)
         default:
             break;
         }
+        if (g.team_room && g.state == L_ROOM && netplay_active())
+            team_room_event(&ev);
     }
 }
 
@@ -627,6 +636,14 @@ int netplay_lobby_update(float dt)
             open_menu();
             break;
         }
+        if (g.team_room) {
+            if (!team_room_update(dt)) {
+                SDL_Log("[netplay] left the room");
+                netplay_leave();
+                open_menu();
+            }
+            break;
+        }
         if (pad_pressed(PSP_CTRL_CROSS)) {
             sound_se(SE_CANCEL, 1.0f);
             const NetRoom *r = netplay_room();
@@ -672,6 +689,8 @@ static const char *help_text(void)
         return "Connecting...";
     case L_ROOM:
     case L_ROOM_ASK: {
+        if (g.team_room)
+            return team_room_help(NULL);
         const NetRoom *r = netplay_room();
         bool team = r && r->kind == NET_ROOM_TEAM;
         if (netplay_is_host())
@@ -718,15 +737,19 @@ static void lobby_draw(void *ctx)
         picture_draw(back, 0, 0, 0, BLEND_REPLACE, 0xFFFFFFFF, 0, 0);
     else
         ui_fill(0, 0, 480, 272, 0xFF404040);
-    MenuTitle tt[2] = {{S(S_TITLE), MTW_COLOR_BATTLE}, {NULL, MTW_COLOR_BATTLE}};
+    MenuTitle tt[3] = {{S(S_TITLE), MTW_COLOR_BATTLE}, {NULL, MTW_COLOR_BATTLE}, {NULL, MTW_COLOR_BATTLE}};
     int nt = 1;
     bool in_room = g.state == L_ROOM || g.state == L_ROOM_ASK;
     if (in_room) {
         const NetRoom *r = netplay_room();
         tt[1].text = S(r && r->kind == NET_ROOM_TEAM ? S_TITLE_TEAM : S_TITLE_MEMBER);
         nt = 2;
+        if (g.team_room && (tt[2].text = team_room_title()) != NULL)
+            nt = 3;
     }
-    if (in_room) {
+    if (in_room && g.team_room) {
+        team_room_draw();
+    } else if (in_room) {
         const NetRoom *r = netplay_room();
         if (r)
             plate_draw(r, LIST_X, LIST_Y, 1.0f);
@@ -744,12 +767,15 @@ static void lobby_draw(void *ctx)
     /* The port's own guides (the game's lobby has none known): Connect by Address on
      * the menu, a way out while a connection is tried. */
     const char *guide = g.state == L_MENU ? "#tConnect by Address" : g.state == L_JOINING ? "#xCancel" : NULL;
+    if (in_room && g.team_room)
+        guide = team_room_guide();
     if (guide) {
         TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(guide, ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
     }
-    const char *help = help_text();
+    int help_kind = UI_HELP_NORMAL;
+    const char *help = in_room && g.team_room ? team_room_help(&help_kind) : help_text();
     if (help && help[0])
-        ui_help_draw(help);
+        ui_help_draw_kind(help, help_kind);
     sceGuEnable(GU_TEXTURE_2D);
 }

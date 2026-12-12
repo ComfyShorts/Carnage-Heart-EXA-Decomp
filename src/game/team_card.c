@@ -80,9 +80,13 @@ void team_card_draw_emblem(int team, int x, int y)
 
 void team_card_draw_emblem_size(int team, int x, int y, int size)
 {
-    static Picture *pics[SAVE_TEAMS];
+    static Picture *pics[SAVE_TEAMS + NET_TEAMS];
     const uint8_t *e = savedata_team_emblem(team);
-    if (!e || team < 0 || team >= SAVE_TEAMS)
+    if (team >= NET_TEAM(0) && team < NET_TEAM(NET_TEAMS)) /* Network Play's after the saved */
+        team = SAVE_TEAMS + team - NET_TEAM(0);
+    else if (team < 0 || team >= SAVE_TEAMS)
+        return;
+    if (!e)
         return;
     if (!pics[team])
         pics[team] = picture_from_pixels("team emblem", 4, 32, 32, e, e + 0x200);
