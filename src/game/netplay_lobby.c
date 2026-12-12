@@ -16,6 +16,7 @@
 #include "key_guide.h"
 #include "menu_title.h"
 #include "netplay_net.h"
+#include "netplay_member_room.h"
 #include "netplay_team_room.h"
 #include "pad.h"
 #include "psp_shim.h"
@@ -185,6 +186,7 @@ static struct {
     int create_kind;
     bool lobby_open;
     bool team_room;       /* L_ROOM is the Team Recruitment room's screen */
+    bool member_room;     /* L_ROOM is the Member Recruitment room's screen */
     float t;
 } g;
 
@@ -278,6 +280,7 @@ static void build_menu(void)
 static void open_menu(void)
 {
     g.team_room = false;
+    g.member_room = false;
     lobby_listen(true);
     g.state = L_MENU;
     if (g.menu.count == 0) { /* made once; the list and questions open over it */
@@ -343,12 +346,14 @@ static void start_room(void)
     g.state = L_ROOM;
     const NetRoom *r = netplay_room();
     bool team = r && r->kind == NET_ROOM_TEAM;
-    SDL_Log("[netplay] in %s room %u as slot %d (%s)%s", team ? "a Team Recruitment" : "a Member Recruitment",
-            r ? (unsigned)r->number : 0, netplay_my_slot(), netplay_is_host() ? "host" : "client",
-            team ? "" : "; the Member Recruitment room's screen is the next PR");
+    SDL_Log("[netplay] in %s room %u as slot %d (%s)", team ? "a Team Recruitment" : "a Member Recruitment",
+            r ? (unsigned)r->number : 0, netplay_my_slot(), netplay_is_host() ? "host" : "client");
     g.team_room = team;
-    if (team)
+    g.member_room = r && !team;
+    if (g.team_room)
         team_room_start(g.save_kind);
+    else if (g.member_room)
+        member_room_start(g.save_kind);
 }
 
 static void local_user(NetUser *me)
@@ -559,6 +564,8 @@ static void update_session(void)
         }
         if (g.team_room && g.state == L_ROOM && netplay_active())
             team_room_event(&ev);
+        else if (g.member_room && g.state == L_ROOM && netplay_active())
+            member_room_event(&ev);
     }
 }
 
@@ -636,8 +643,8 @@ int netplay_lobby_update(float dt)
             open_menu();
             break;
         }
-        if (g.team_room) {
-            if (!team_room_update(dt)) {
+        if (g.team_room || g.member_room) {
+            if (!(g.team_room ? team_room_update(dt) : member_room_update(dt))) {
                 SDL_Log("[netplay] left the room");
                 netplay_leave();
                 open_menu();
@@ -691,6 +698,8 @@ static const char *help_text(void)
     case L_ROOM_ASK: {
         if (g.team_room)
             return team_room_help(NULL);
+        if (g.member_room)
+            return member_room_help(NULL);
         const NetRoom *r = netplay_room();
         bool team = r && r->kind == NET_ROOM_TEAM;
         if (netplay_is_host())
@@ -746,9 +755,13 @@ static void lobby_draw(void *ctx)
         nt = 2;
         if (g.team_room && (tt[2].text = team_room_title()) != NULL)
             nt = 3;
+        else if (g.member_room && (tt[2].text = member_room_title()) != NULL)
+            nt = 3;
     }
     if (in_room && g.team_room) {
         team_room_draw();
+    } else if (in_room && g.member_room) {
+        member_room_draw();
     } else if (in_room) {
         const NetRoom *r = netplay_room();
         if (r)
@@ -769,12 +782,16 @@ static void lobby_draw(void *ctx)
     const char *guide = g.state == L_MENU ? "#tConnect by Address" : g.state == L_JOINING ? "#xCancel" : NULL;
     if (in_room && g.team_room)
         guide = team_room_guide();
+    else if (in_room && g.member_room)
+        guide = member_room_guide();
     if (guide) {
         TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
         key_guide_draw(guide, ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
     }
     int help_kind = UI_HELP_NORMAL;
-    const char *help = in_room && g.team_room ? team_room_help(&help_kind) : help_text();
+    const char *help = in_room && g.team_room     ? team_room_help(&help_kind)
+                       : in_room && g.member_room ? member_room_help(&help_kind)
+                                                  : help_text();
     if (help && help[0])
         ui_help_draw_kind(help, help_kind);
     sceGuEnable(GU_TEXTURE_2D);

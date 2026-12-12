@@ -1777,7 +1777,16 @@ team card drawer shows them and the battle (PR 6 / 7) can field them. Entering
 registration is `TEAM_MSG_ENTRY`; when both have entered the host sends
 `TEAM_MSG_START` and the client answers `TEAM_MSG_READY`. Since the host's battle menu
 is PR 6, the room then says so and goes back to its menu. Two copies in the cloud
-registered teams, entered, cancelled, left and reached the start. Windows: not
+registered teams, entered, cancelled, left and reached the start. Merged as PR 124.
+
+PR 5c done on the branch (not committed yet): `src/game/netplay_member_room.c`, the
+Member Recruitment room (docs/network-play.md section 3.3). The host keeps the six
+slots: clients send `MEMBER_MSG_SET` (the OKE card) / `CLEAR` / `SPOT`, the host runs
+the game's register check (`member_room_check`, FUN_089ae70c), answers `RESULT` and
+sends everyone `MEMBER_MSG_STATE` (owners, spots, who has entered, the slots' cards).
+Every PC rebuilds the two teams in the Network Play slots NET_TEAM(1) (Team A) and
+NET_TEAM(0) (Team B), so the battle (PR 6 / 7) can field them. Entering registration
+and the start work as in the team room. Windows: not
 tested.
 
 ## Tests

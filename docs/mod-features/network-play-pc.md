@@ -41,9 +41,7 @@ This part is the game's own screen, with its own texts (read from your EBOOT.elf
    the F1 Network page (Connect by IP address). Use it when the room doesn't show in
    the list, for example over the internet. **cross** stops a connection that doesn't
    answer.
-5. In a **Member Recruitment** room you see the room's card with every player's name.
-   **cross** asks whether to leave (or, for the PC that made it, to close it: the
-   others are told the room was disbanded).
+5. In a **Member Recruitment** room you see the room screen described below.
 
 ## The Team Recruitment room
 
@@ -70,8 +68,37 @@ sees the lower card once someone has come in).
 The team you register isn't changed or copied into your save: the other player's
 team is only kept while you are in the room.
 
-What comes next (not there yet): the Member Recruitment room's screen, the host's
-battle menu and the network battle itself.
+## The Member Recruitment room
+
+A Member Recruitment room is for 2 to 6 players who make two teams together, Team A
+(the upper row of three slots) and Team B (the lower row). Each player puts OKEs from
+their own cards into free slots. Every player's cursor shows in their colour, and a
+slot with an OKE has a frame in its owner's colour. The players' names are along the
+bottom, with a lamp for each team they have an OKE in.
+
+1. **Register Member**: the cursor goes onto the slots. **direction pad** moves it.
+   - **circle** on a free slot (or your own) opens your OKE cards; **direction pad**
+     picks one, **circle** puts it in the slot. The game refuses a blank card, an OKE
+     that is 130 % loaded or more, a team that would be too heavy (team weight over 3:
+     Hades counts 3, Nidhogg 2, the rest 1) and a second manual OKE of yours in a
+     team. **cross** goes back to the slots.
+   - **square** on your own OKE asks "Unregister member?" and takes it out.
+   - **triangle** held on your own OKE: **direction pad** moves it on its team's
+     formation grid (left of the row); let go of triangle to stop.
+   - **cross** goes back to the menu.
+2. **Enter Registration**: greyed until someone else is in the room. Yes on the
+   question and you wait for the others; your name plate goes dark. **cross** while
+   waiting cancels it.
+3. When everybody has entered, the help says "Preparing to start game...". The game
+   would now go to the host's battle menu. **That is the next part of the PC port and
+   isn't there yet**: a message says so and everyone goes back to the room's menu.
+4. **cross** on the menu leaves the room (the host closes it). When a player leaves,
+   their OKEs come out of the slots.
+
+The OKEs you put in aren't changed or copied into your save: the room's two teams are
+only kept while you are in the room.
+
+What comes next (not there yet): the host's battle menu and the network battle itself.
 
 ## The F1 Network page
 
@@ -167,6 +194,10 @@ check only runs while the page is on screen.
 - The lobby: three copies on one Linux PC in the cloud made a Member Recruitment room,
   two entered it, one left, and the host closed it (the others were told). Windows:
   **not tested**.
+- The Member Recruitment room: two copies in the cloud put OKEs in Team A, both entered
+  registration and reached the start message; in a second run the client left while
+  the host waited and its OKE came out. `ctest -R team_rules` checks the register
+  rules. Windows: **not tested**.
 
 - `ctest -R pcnet` runs two tests:
   - `pcnet_players` starts six processes (one host, five clients) that find each other

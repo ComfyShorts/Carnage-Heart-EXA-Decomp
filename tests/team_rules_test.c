@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "gamedata.h"
+#include "netplay_member_room.h"
 #include "oke_parts.h"
 #include "savedata.h"
 #include "team_rules.h"
@@ -145,6 +146,27 @@ int main(int argc, char **argv)
     CHECK(!team_rules_check(&r, 1, three, reg) && r.oke[1][BREACH_CPU] == 1, "a CPU the rules forbid");
     reg[REG_CPU + 1] = 1;
     CHECK(team_rules_check(&r, 1, three, reg), "the same team passes when everything is allowed");
+
+    /* The Member Recruitment room's register check (FUN_089ae70c), player slots 0 and 1 */
+    member_room_reset();
+    const OkeDataBase *k[8];
+    for (int i = 0; i < 8; i++)
+        k[i] = savedata_card(i);
+    CHECK(member_room_register(0, 1, 0, k[LIGHT]) == -1 && savedata_team_member(NET_TEAM(1), 0) == NET_CARD(1, 0),
+          "member room: a light OKE goes to Team A slot 1 (NET_CARD(1, 0))");
+    CHECK(member_room_check(1, 1, 0, k[LIGHT2]) == 0, "member room: another player's slot is refused (code 0)");
+    CHECK(member_room_check(0, 1, 0, k[LIGHT2]) == -1, "member room: one's own slot can be replaced");
+    CHECK(member_room_check(1, 1, 1, k[BLANK]) == 4, "member room: a blank card is refused (code 4)");
+    CHECK(member_room_check(1, 1, 1, k[HEAVY]) == 7, "member room: an overloaded OKE is refused (code 7)");
+    CHECK(member_room_register(1, 1, 1, k[NIDHOGG]) == -1, "member room: a Nidhogg (weight 2) fits beside a light OKE");
+    CHECK(member_room_check(1, 1, 2, k[LIGHT2]) == 5, "member room: a third OKE over team weight 3 is refused (code 5)");
+    CHECK(member_room_check(1, 0, 0, k[HADES]) == -1, "member room: a Hades alone fits Team B");
+    CHECK(member_room_register(1, 0, 0, k[MANUAL]) == -1 && member_room_check(1, 0, 1, k[MANUAL2]) == 6,
+          "member room: a player's second manual OKE in a team is refused (code 6)");
+    CHECK(member_room_check(0, 0, 1, k[MANUAL2]) == -1, "member room: another player's manual OKE is allowed");
+    CHECK(savedata_team_count(NET_TEAM(1)) == 2 && savedata_team_count(NET_TEAM(0)) == 1,
+          "member room: the teams follow the slots (2 in Team A, 1 in Team B)");
+    member_room_reset();
 
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

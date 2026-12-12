@@ -207,6 +207,11 @@ uint8_t *savedata_net_team(int slot);
 OkeDataBase *savedata_net_card(int slot, int k);
 /* Empties the slot's team and cards. */
 void savedata_net_team_clear(int slot);
+/* Makes the slot's team a new team card (status 1) named `name`, no members. */
+void savedata_net_team_make(int slot, const char *name);
+/* Member m of the slot's team: `card` copied to NET_CARD(slot, m) on formation spot
+ * `spot` (0-8), or NULL to empty it. */
+void savedata_net_team_set_member(int slot, int m, const OkeDataBase *card, int spot);
 
 int savedata_team_status(int team);
 int savedata_team_member(int team, int m);
