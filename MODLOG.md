@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-12: GPU renderer: frame pacing and big see-through effects drawn smaller
 
 - **Date:** 2026-12-12
-- **Branch and commit:** `claude/project-thread-1lxx3n` `775e093` (PR 136, not merged)
+- **Branch and commit:** `claude/project-thread-1lxx3n` `775e093` (merged into main as PR 136)
 - **What changed:** (1) The game thread now waits for the graphics card when it gets
   two frames behind (a fence per frame shown, `pace_frame` in `gpu.c`), and `--perf`
   shows that wait as "GPU wait". (2) Big see-through 3D effects (additive or
@@ -24,8 +24,10 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
     measured on the owner's PC.
   - the smaller-picture path gives the same picture: real in the cloud (lavapipe),
     `gpu_ge_fx` tests at 2x+2xAA, 8x+2xAA and 4x, all modes, 0 pixels differ.
-  - the speed-up on a real card, and the barrier battle itself: **not tested** (cloud
-    has no GPU and no disc in this thread).
+  - the speed-up on a real card, and the barrier battle itself: **real** on the owner's
+    Windows PC (2026-12-12): 8x + 2x anti-aliasing, three OKEs bumping the barrier, no
+    slowdown (the build before this change crawled and showed "Not Responding"). The GPU
+    wait number was not measured.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then run with
   `--perf`, 8x + 2x anti-aliasing, a battle where an OKE pushes into the barrier. The
   game should stay responsive; the `[perf] game:` line's "GPU wait" shows how far the

@@ -64,5 +64,7 @@ Tips:
   every screen**.
 - If the graphics card can't read its depth buffer in a shader, the option does nothing
   (the log says "the smaller effects picture is off").
-- **Not tested on a real GPU yet**: checked in the cloud with Mesa's lavapipe (Vulkan
-  on the CPU), where the test pictures came out identical (`gpu_ge_fx` tests).
+- Tested on the owner's Windows PC (2026-12-12): 8x + 2x anti-aliasing with three
+  OKEs bumping the barrier, no slowdown. In the cloud (Mesa's lavapipe) the test
+  pictures came out identical both ways (`gpu_ge_fx` tests). Half and Quarter were not
+  tried on a real GPU.
