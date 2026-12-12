@@ -482,6 +482,8 @@ int ui_ask_update(UiAsk *a, float dt)
         return -1;
     tween_step(&a->fade, dt);
     a->pulse_t += dt;
+    if (!a->yes && !a->no)
+        return -1; /* no buttons: the caller reads the pad */
     int hit; /* the port's mouse: Yes / No (OK is index 0) */
     if (mouse_click(a, &hit) || mouse_hover(a, &hit)) {
         if (a->no && hit != a->cursor) {
@@ -560,7 +562,9 @@ void ui_ask_draw(const UiAsk *a)
     ui_text(a->question, &st, (0x1E0 - tw) / 2, y + (h - th - 0x1C) / 2, alpha);
     float pulse = ui_pulse(a->pulse_t);
     mouse_block(0, 0, 480, 272); /* a question takes the whole screen */
-    if (a->no) {
+    if (!a->yes && !a->no) {
+        /* CDialogWnd type 2: no buttons */
+    } else if (a->no) {
         Picture *yes = dialog_picture(a->cursor == 0 ? 2 : 1), *no = dialog_picture(a->cursor == 0 ? 3 : 4);
         if (yes && no) {
             int by = y + h + (0x20 - picture_height(yes)) / 2 - 0x1C;

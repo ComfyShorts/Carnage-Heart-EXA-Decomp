@@ -1,10 +1,11 @@
 # Network Play and Transfer Data: research and plan
 
-Status: **research only, no code yet** (2026-12-11, branch `claude/project-thread-7dbe8s`).
+Status: research written 2026-12-11; the PRs below have been landing since (see
+"Status" in section 7).
 Everything below comes from the owner's decrypted EBOOT (strings read at their
 addresses) and the Ghidra export, unless it says **guess** or **not traced**.
 Addresses are Ghidra addresses (splat + 0x08804000). Nothing here has been tested on
-Windows: there is no network code yet.
+Windows by me; the owner tests each PR on Windows.
 
 The owner approved restoring the game's **own** Network Play between PCs (AGENTS.md
 rule 5), with these limits: no anti-cheat or DRM work, no server run by us, no
@@ -520,6 +521,64 @@ network sends that same block or its own stream (`CStreamIn` / `CStreamVariableD
 are used for `CNetPlayRecruitUser`). To be traced in PR 5 before writing that code;
 the port will reuse `team_trade_export` / `install` if they match.
 
+### 5.1 Team Formation's Wireless Connection, traced (2026-12-12, for PR 8)
+
+`CTeamFormationMngr::beginModeTeamDataWireless` (FUN_08ac204c) makes **CNetModeMngr**
+(0x62E0 bytes, ctor FUN_089d7540) at +0x848 and switches Team Formation to mode 0xD.
+Its update is FUN_089d7f8c. It runs on the old `CNet` (FUN_08969618 gets it, state
+FUN_08968d18) and, for the data, `CNetPTP` (FUN_089ddd38, state FUN_089dddd8).
+
+Two modes (FUN_089d5fc8 / FUN_089d5f98):
+
+- **0, the matching room** (draw FUN_089d9d90): `bm_cwind0` (part 4) at (2, 0x2A) with
+  "Sender" (string table 0x08c7a6b0 id 0x3B) at (0x42, 0x2C); the player's card
+  `bf_fwd_playa` + `bf_fwd_dwn` 0xF below (drawPlayerCard FUN_089d6b08) at (2, 0x3E),
+  the name at (0x2A, 0x50) in 0xFF80684C. In the room (+0x36): "Receiver" (0x3C) on
+  part 4 at (0xF2, 2), five `bf_fwd_playe` cards at (0xF2, 0x16 + 0x28 i), the others'
+  names at (0x11A, card + 0x12), the cursor window +0x60D0 (`lc_cur`, 0xD3 x 0x24),
+  and "Players n / 5" (0x3D, 0x3E) on part 4 at (2, 0x86). Help: "Select a player to
+  send data to." or "Other players aren't connected to the matching room.".
+- **1, the exchange** (FUN_089da3a0; sender FUN_089dab9c, receiver FUN_089dc21c,
+  chosen by FUN_08968d48): the title "Sender" / "Receiver" on part 4 at (2, 0x1B)
+  (FUN_089d5fe0) and Team Formation's team card list (FUN_08acfde8 at (0xBE, 0x10)).
+
+CNet's states as mode 0 reads them, with the dialogs it opens (+0x54; CDialogWnd type
+0 yes/no, 1 OK, 2 no buttons; texts are the 35 pointers at 0x08c83c28):
+
+| State | Dialog |
+|---|---|
+| 1 | "Connecting... Please wait." (no buttons) |
+| 5 | none: the room. Up / down move over the others (FUN_08968d50), circle asks one (FUN_08968e60, a 0x2C-byte hello with the player's name), the error sound when the player has no team of their own (+0x40, status 1), cross leaves (FUN_08968e20) |
+| 6 | sender: "Checking data sent to %s..." (no buttons, guide "#oCancel", 10 s at +0x38); cross FUN_08968f14 |
+| 7 | receiver: "Receive %s's data?" (yes / no, 10 s); yes FUN_08968f60, no FUN_08968fd4 |
+| 8 | the refusals of FUN_08968dfc: declined / "Communicating with other players..." / not waiting / communication error / "Sender is not registered in the receiver's matching room" |
+| 10 | "Send request has been canceled." |
+| 0xD, 0xE | "Preparing to exchange data..." |
+| 0xF | CNetPTP made; when it is up, mode 1 |
+| 0x12 | the communication errors (WLAN switch, unable to connect) |
+| -1, 4 | Wireless Connection ends |
+
+The exchange's packets are 0x6000-byte buffers whose first word is the type
+(PACKET_TYPE_*): **1** the sender starts, **2** the sender leaves, **3** the data (the
+team card 0x340 bytes, then its OKE cards 0x1EC0 each: MakeSendPacket FUN_089d66cc),
+**4** the receiver is finished. The sender picks one of its own teams (status 1),
+"Send the selected team?" (on No), sends 1 then 3, "Finished sending." and waits for
+4 ("Receiver selecting where to install..."), then picks again; cross sends 2. The
+receiver waits ("Sender selecting a team..."), checks the data (checkData FUN_089d6f0c:
+1 no team card free, 2 not enough OKE cards, 3 bad, with "Failed to install data..."
+texts), asks "Finished receiving. Install the received data?", installs
+(DataCarryIn FUN_089d6910 -> FUN_08839420, the first free cards), "Data installed.",
+sends 4 and waits again. "Sender disconnected." on packet 2.
+
+**The port** (PR 8): `src/game/team_wireless.c` (the screens) on
+`src/game/net/team_swap.c` (the matching room and the link, the port's own
+messages). Every PC on the screen listens on the game port (or the next free one) and
+announces itself on the LAN port; the others heard are the room, at most 5. The data
+is the team file (`team_trade_export`, installed by `team_trade_import`), the same
+team card and OKE cards as the game's packet 3 with the team file's header and sum.
+Differences: no progress window (a team file arrives at once on a PC), the dock
+window +0x60CC isn't drawn (its place isn't known), the slide-in isn't ported.
+
 ## 6. Transfer Data in the port today
 
 | What | Game | Port |
@@ -629,6 +688,7 @@ the internet).
 8. **Optional, later**: Team Formation's Wireless Connection (the old 2-player team
    swap), reusing PRs 3-4.
 
+
 ### Status
 
 - PR 1 (Transfer Match Data): merged, PR 118.
@@ -651,8 +711,10 @@ the internet).
   (`FUN_088656cc`), fixed steps, the port's desync check, back to the Test Program:
   merged, PR 128. 7b: the network battle's pause and battle menu (section 4.1):
   merged, PR 129.
-- 6c (done on the branch, not committed yet): the Battle Arena in Network Play
-  (section 3.6). Matchmaking in Network Play waits for its matches offline.
+- 6c: the Battle Arena in Network Play (section 3.6): merged, PR 130. Matchmaking in
+  Network Play waits for its matches offline.
+- PR 8 (done on the branch, not committed yet): Team Formation's Wireless Connection
+  between PCs (section 5.1).
 
 ### What still needs tracing (done inside the PR that needs it)
 

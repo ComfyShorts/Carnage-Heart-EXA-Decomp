@@ -19,8 +19,8 @@
  *     0xE  Team Trade Folder: Import, Export (FUN_08ac21e4 / FUN_08ac3444)
  *     0x10 Import, 0x11 Export: a team file of ULJM05698TEAM (FUN_08ac2264 / 361c,
  *          FUN_08ac2338 / 3704)
- * The installing and the team files are team_trade.c. Wireless Connection (network
- * play) is not ported; choosing it is logged. */
+ * The installing and the team files are team_trade.c.
+ *     0xD  Wireless Connection: CNetModeMngr between PCs (team_wireless.c) */
 #include "team_menu.h"
 
 #include <stdio.h>
@@ -46,6 +46,7 @@
 #include "psp_shim.h"
 #include "savedata.h"
 #include "team_trade.h"
+#include "team_wireless.h"
 #include "ui.h"
 
 #define STR_TEAM 0x00487A60u   /* CTeamFormationString, 0x4B pointers (0x08c8ba60) */
@@ -103,6 +104,7 @@ typedef enum {
     MODE_EMBLEM = 10,
     MODE_TRANSFER = 0xB,
     MODE_FROM_SAVE = 0xC,
+    MODE_WIRELESS = 0xD,
     MODE_FOLDER = 0xE,
     MODE_INSTALL = 0xF,
     MODE_IMPORT = 0x10,
@@ -309,10 +311,12 @@ static void update_transfer(float dt)
         g.mode = MODE_FROM_SAVE;
         chooser_kinds();
         break;
-    case 0xD: /* Wireless Connection -> mode 0xD (network play) */
+    case 0xD: /* Wireless Connection -> mode 0xD (beginModeTeamDataWireless FUN_08ac204c) */
         sound_se(SE_DECIDE, 1.0f);
-        SDL_Log("[team] \"%s\" isn't ported (network play)", team_string(0xD));
-        g.message = team_string(0xD);
+        ui_menu_close(&g.sub);
+        g.mode = MODE_WIRELESS;
+        g.message = NULL;
+        team_wireless_open();
         break;
     default: /* Team Trade Folder -> mode 0xE */
         sound_se(SE_DECIDE, 1.0f);
@@ -694,6 +698,12 @@ int team_menu_update(float dt)
         break;
     case MODE_NAME: update_name(); break;
     case MODE_TRANSFER: update_transfer(dt); break;
+    case MODE_WIRELESS: /* CNetModeMngr until it ends, then the Transfer menu again */
+        if (!team_wireless_update(dt)) {
+            repair_all();
+            open_transfer(1);
+        }
+        break;
     case MODE_FROM_SAVE: update_from_save(dt); break;
     case MODE_INSTALL: update_install(); break;
     case MODE_FOLDER: update_folder(dt); break;
@@ -793,6 +803,7 @@ static const char *help_text(void)
     case MODE_INSTALL: return team_string(0x41); /* "Select a Team Card." */
     case MODE_IMPORT: return team_string(0x42);
     case MODE_EXPORT: return team_string(0x43);
+    case MODE_WIRELESS: return team_wireless_help();
     default: return NULL;
     }
 }
@@ -823,7 +834,7 @@ void team_menu_draw(void)
         tt[tn++] = (MenuTitle){team_string(5), MTW_COLOR_TEAM};
     if (g.mode == MODE_MEMBERS && team_members_mode() == TM_CARDS)
         tt[tn++] = (MenuTitle){team_string(3), MTW_COLOR_TEAM};
-    if (transfer_mode() || g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
+    if (transfer_mode() || g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL || g.mode == MODE_WIRELESS)
         tt[tn++] = (MenuTitle){team_string(8), MTW_COLOR_TEAM};
     if (g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
         tt[tn++] = (MenuTitle){team_string(0xC), MTW_COLOR_TEAM};
@@ -854,6 +865,9 @@ void team_menu_draw(void)
         break;
     case MODE_MEMBERS:
         team_members_draw(members_card);
+        break;
+    case MODE_WIRELESS:
+        team_wireless_draw();
         break;
     default: /* the transfer modes, drawn above */
         break;

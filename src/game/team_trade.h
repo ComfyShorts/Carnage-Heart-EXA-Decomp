@@ -44,6 +44,11 @@ bool team_trade_pack(int team, uint8_t out[TEAM_FILE_SIZE]);
  * with its cards in NET_CARD(slot, ..), nothing saved. False if the file is bad. */
 bool team_trade_net_install(int slot, const uint8_t file[TEAM_FILE_SIZE]);
 
+/* CNetModeMngr::checkData (FUN_089d6f0c) on a received team file: 0 it can be
+ * installed, 1 no team card is free, 2 not enough OKE cards are free, 3 the data is bad
+ * (the port checks the file's sum where the game checks the packet type). */
+int team_trade_file_check(const uint8_t file[TEAM_FILE_SIZE]);
+
 /* FUN_08abba9c (type 5) and FUN_08ab7b54: checks a file's sum and its counts and
  * installs it (status 2); the team card it went to, or -1. */
 int team_trade_import(const uint8_t file[TEAM_FILE_SIZE]);

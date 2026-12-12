@@ -307,6 +307,17 @@ bool team_trade_net_install(int slot, const uint8_t file[TEAM_FILE_SIZE])
     return true;
 }
 
+int team_trade_file_check(const uint8_t file[TEAM_FILE_SIZE])
+{
+    if (!file_ok(file))
+        return 3;
+    if (team_trade_teams_used() + 1 > SAVE_TEAMS)
+        return 1;
+    if (team_trade_cards_used() + team_trade_distinct_cards(file + ETD_TEAM) > SAVE_CARDS)
+        return 2;
+    return 0;
+}
+
 int team_trade_import(const uint8_t file[TEAM_FILE_SIZE])
 {
     if (!file_ok(file))
