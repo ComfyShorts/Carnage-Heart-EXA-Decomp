@@ -32,12 +32,14 @@ tools/build_windows.sh              # deps, build, package
    - `licenses/` (SDL's zlib licence, FFmpeg's LGPL and how the DLLs were built, Dear
      ImGui's MIT licence, the PSP button pictures' CC BY-SA credit, and the port's own MIT
      `LICENSE` as `CarnageHeartEXA-PC-LICENSE.txt`).
-   - `icons/`: icons and art (`.ico` and `.png`) for shortcuts and launchers, from two
-     folders. `res/icons/` is in git and holds the fan-made logo icons (`CHexa1`,
-     `CHexa3`, `ch exa 2.png`). `icons/` at the top of the repository is in
-     `.gitignore` and holds Artdink's official art (box art, key art), which must not go
-     into the repository: put those files there yourself. A file in `icons/` wins over
-     one of the same name in `res/icons/`.
+   - `icons/`: the fan-made logo icons (`CHexa1`, `CHexa3`, `ch exa 2.png`, `.ico` and
+     `.png`) from `res/icons/`, for shortcuts and launchers. Only these go in the package.
+     The `icons/` folder at the top of the repository is in `.gitignore` and holds
+     Artdink's official art (box art, key art), which must not go into the repository or
+     a public release. The build leaves it out of the package (it prints
+     "local icons/ (official art) left out of the package"), so a zip of
+     `dist/CarnageHeartEXA/` can be shared as it is. `tools/deploy_windows.sh` copies that
+     local art into your own install instead (below).
 
 Both downloads are checked against SHA-256 sums in the script. The FFmpeg tarball's sum
 was taken after checking its release signature (FFmpeg release key
@@ -53,6 +55,8 @@ From WSL, `tools/deploy_windows.sh [DEST]` runs `tools/build_windows.sh` and cop
   part of the package (`EBOOT.elf`, saves, config, anything else) are kept; the
   package's own files (`CarnageHeartEXA-PC.exe`, the DLLs, `run.bat`, `README.txt`,
   `licenses/`, `icons/`) are replaced by the new build.
+- If the local, git-ignored `icons/` folder has files, it copies them into
+  `DEST\icons\` too (your own install only; they are never in the package).
 - If `DEST` has no `EBOOT.elf`, it copies yours from `/mnt/c/psp/chexa` or `orig/`
   (never over an existing one), or prints where to put it. The EBOOT goes only to
   `DEST`, never into the repository.

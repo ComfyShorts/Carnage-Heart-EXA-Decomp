@@ -8,8 +8,9 @@
 #    aren't in the package (EBOOT.elf, the data/ folder with the saves and config,
 #    anything else) are kept. Only the package's own files (CarnageHeartEXA-PC.exe, the DLLs,
 #    run.bat, README.txt, licenses/, icons/) are replaced by their new versions. Nothing in
-#    DEST is ever deleted. The package's icons/ folder comes from res/icons/ (in git)
-#    and the local, git-ignored icons/ folder (see tools/build_windows.sh).
+#    DEST is ever deleted. The package's icons/ folder holds only res/icons/ (in git).
+#    The local, git-ignored icons/ folder (official art, never in the package or a
+#    release zip) is then copied into DEST/icons/ too, for your own install only.
 # 3. If DEST has no EBOOT.elf, copies one from /mnt/c/psp/chexa or the repository's
 #    orig/ (never over an existing one), or says where to put it. The EBOOT is your
 #    own game file: it only goes to DEST, never into the repository.
@@ -22,7 +23,7 @@ DEST=${1:-/mnt/c/chexa-pc-windows}
 DEST=${DEST%/}
 
 case "${1:-}" in
--h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+-h|--help) sed -n '2,18p' "$0"; exit 0 ;;
 esac
 
 # DEST as a Windows path: /mnt/c/x/y -> C:\x\y; otherwise ask wslpath.
@@ -57,6 +58,14 @@ if [ -n "$COPIED" ]; then
     printf '%s\n' "$COPIED" | sed 's/^/  /'
 else
     echo "Copied: nothing (the destination already had this package)"
+fi
+
+# Official art from the local, git-ignored icons/ folder: left out of the package (so a
+# release zip of dist/CarnageHeartEXA/ never holds it), but copied into your own install.
+if [ -d "$ROOT/icons" ] && [ -n "$(ls -A "$ROOT/icons")" ]; then
+    mkdir -p "$DEST/icons"
+    cp -r "$ROOT/icons/." "$DEST/icons/"
+    echo "== Local icons/ (official art, not in the package) copied to $(win_path "$DEST")\\icons"
 fi
 
 echo "== EBOOT.elf"
