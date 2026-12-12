@@ -57,6 +57,7 @@ void psp_platform_apply_display(void)
     settings_scale(&g_settings, psp_gpu_active(), &res, &aa);
     psp_ge_set_render_scale(psp_gpu_active() ? 1 : res * aa);
     psp_gpu_set_scale(res, aa);
+    psp_gpu_set_effects_resolution(g_settings.effects_resolution);
     psp_gpu_set_post(g_settings.brightness, g_settings.contrast, g_settings.gamma, g_settings.saturation,
                      g_settings.sharpen, g_settings.fxaa);
     apply_audio();

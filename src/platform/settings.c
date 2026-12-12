@@ -17,6 +17,7 @@ static const char *const k_filters[FILTER_COUNT] = {"sharp", "smooth", "pixelart
 static const char *const k_fits[FIT_COUNT] = {"keep_shape", "integer", "stretch"};
 static const char *const k_aspects[ASPECT_COUNT] = {"psp", "16:9", "16:10", "4:3"};
 static const char *const k_texfilters[TEXFILTER_COUNT] = {"game", "nearest", "linear"};
+static const char *const k_fxres[FXRES_COUNT] = {"full", "auto", "half", "quarter"};
 
 const char *settings_prompts_name(int prompts)
 {
@@ -83,6 +84,7 @@ void settings_reset_graphics(Settings *s)
     s->anisotropy = d.anisotropy;
     s->resolution = d.resolution;
     s->antialiasing = d.antialiasing;
+    s->effects_resolution = d.effects_resolution;
     s->dither = d.dither;
     s->fps_corner = d.fps_corner;
     s->brightness = d.brightness;
@@ -95,6 +97,7 @@ void settings_reset_graphics(Settings *s)
 }
 
 const char *settings_texfilter_name(int f) { return f >= 0 && f < TEXFILTER_COUNT ? k_texfilters[f] : "?"; }
+const char *settings_fxres_name(int f) { return f >= 0 && f < FXRES_COUNT ? k_fxres[f] : "?"; }
 
 void settings_defaults(Settings *s)
 {
@@ -117,6 +120,7 @@ void settings_defaults(Settings *s)
     s->anisotropy = 1;
     s->resolution = 1;
     s->antialiasing = 1;
+    s->effects_resolution = FXRES_AUTO;
     s->fps_corner = CORNER_TOP_LEFT;
     s->contrast = s->gamma = s->saturation = 100;
     s->gpu = true; /* the GPU renderer; software if the GPU can't start (sdl_platform.c) */
@@ -250,6 +254,8 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_int(v, 1, SETTINGS_RES_MAX, &s->resolution);
             else if (!SDL_strcasecmp(key, "antialiasing"))
                 ok = parse_int(v, 1, SETTINGS_AA_MAX, &s->antialiasing);
+            else if (!SDL_strcasecmp(key, "effects_resolution"))
+                ok = (n = find_name(v, k_fxres, FXRES_COUNT)) >= 0 && (s->effects_resolution = n, true);
             else if (!SDL_strcasecmp(key, "fps_corner"))
                 ok = (n = find_name(v, k_corners, CORNER_COUNT)) >= 0 && (s->fps_corner = n, true);
             else if (!SDL_strcasecmp(key, "brightness"))
@@ -411,6 +417,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "anisotropy = %d # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples\n"
         "resolution = %d # internal resolution: 1 = the PSP's 480 x 272, up to 8 (software: 4)\n"
         "antialiasing = %d # supersampling: 1 = off, 2, 3 or 4 (lowered to fit the limits)\n"
+        "effects_resolution = %s # big see-through effects: full, auto (internal resolution), half or quarter\n"
         "dither = %s # the PSP's dithering, where the game turns it on\n"
         "fps_corner = %s # top_left, top_right, bottom_left or bottom_right\n"
         "# Picture effects (GPU renderer only; these defaults leave the picture as drawn):\n"
@@ -460,7 +467,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "id = %s # this install's player id, made the first time (don't copy it to another PC)\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->gpu ? "gpu" : "software", s->raster_threads, s->window_scale, YN(s->show_fps),
-        settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
+        settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing,
+        settings_fxres_name(s->effects_resolution), YN(s->dither),
         settings_corner_name(s->fps_corner), s->brightness, s->contrast, s->gamma, s->saturation, s->sharpen,
         YN(s->fxaa), s->scanlines,
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),

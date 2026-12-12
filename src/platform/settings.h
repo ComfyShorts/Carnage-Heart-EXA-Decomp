@@ -21,6 +21,7 @@
  *   anisotropy = 1            # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples
  *   resolution = 1            # internal resolution: 1 (the PSP's 480 x 272) to 8 (GPU; software 4)
  *   antialiasing = 1          # supersampling: 1 (off) to 4 (drawn that much larger, averaged)
+ *   effects_resolution = auto # big see-through effects: full, auto, half or quarter (GPU)
  *   dither = yes              # the PSP's dithering of 16-bit colour, when the game asks
  *   fps_corner = top_left     # where Show the frame rate puts its counter
  *   brightness = 0            # picture effects (GPU renderer only; all off by default):
@@ -77,6 +78,10 @@ enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_PIXELART, FILTER_COUNT };
 enum { FIT_KEEP_SHAPE, FIT_INTEGER, FIT_STRETCH, FIT_COUNT };
 enum { ASPECT_PSP, ASPECT_16_9, ASPECT_16_10, ASPECT_4_3, ASPECT_COUNT };
 enum { TEXFILTER_GAME, TEXFILTER_NEAREST, TEXFILTER_LINEAR, TEXFILTER_COUNT };
+/* effects_resolution: big see-through 3D effects drawn at full size, at the internal
+ * resolution (the anti-aliasing's extra size skipped; the default), or half or a
+ * quarter of it (gpu.c fx_run, docs/mod-features/effects-resolution.md). */
+enum { FXRES_FULL, FXRES_AUTO, FXRES_HALF, FXRES_QUARTER, FXRES_COUNT };
 enum { CORNER_TOP_LEFT, CORNER_TOP_RIGHT, CORNER_BOTTOM_LEFT, CORNER_BOTTOM_RIGHT, CORNER_COUNT };
 
 /* Internal resolution's limits. The GPU renderer draws up to 8x (3840 x 2176) and, with
@@ -104,6 +109,7 @@ typedef struct Settings {
     int anisotropy;     /* anisotropic filtering's samples: 1 (off), 2, 4, 8, 16 */
     int resolution;     /* internal resolution, 1 (the PSP's) to SETTINGS_RES_MAX */
     int antialiasing;   /* supersampling factor, 1 (off) to SETTINGS_AA_MAX (settings_scale) */
+    int effects_resolution; /* FXRES_*: big see-through effects (GPU renderer) */
     bool dither;        /* the PSP's dithering, where the game turns it on */
     int fps_corner;     /* CORNER_*: where the frame rate counter goes */
     /* Picture effects on the finished picture (GPU renderer); the defaults change nothing. */
@@ -160,6 +166,7 @@ const char *settings_filter_name(int filter); /* "sharp", ... */
 const char *settings_fit_name(int fit);       /* "keep_shape", ... */
 const char *settings_aspect_name(int aspect); /* "psp", "16:9", ... */
 const char *settings_texfilter_name(int f);   /* "game", "nearest", "linear" */
+const char *settings_fxres_name(int f);       /* "full", "auto", "half", "quarter" */
 const char *settings_corner_name(int c);      /* "top_left", ... */
 /* The internal resolution and anti-aliasing really used, for the GPU renderer (gpu =
  * true: resolution up to 8, resolution x aa up to 16) or the software one (resolution up

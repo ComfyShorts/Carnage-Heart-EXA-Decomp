@@ -118,6 +118,14 @@ void psp_gpu_ge_stats(uint32_t *frames_only, uint32_t *frames_both, uint32_t *co
  * percent, sharpen 0..100, FXAA), applied to the finished picture on the GPU before it
  * is scaled to the window. The defaults (0, 100, 100, 100, 0, off) turn them off. */
 void psp_gpu_set_post(int brightness, int contrast, int gamma, int saturation, int sharpen, bool fxaa);
+/* See-through 3D effects (additive or alpha-blended, depth-tested, no depth writes)
+ * that cover the picture many times over are drawn into a smaller picture and laid
+ * over it (gpu.c fx_run). mode: 0 off (full size), 1 the anti-aliasing's factor smaller
+ * (the internal resolution; the default), 2 twice that, 3 four times. From the next
+ * flush. */
+void psp_gpu_set_effects_resolution(int mode);
+/* Runs drawn that way so far (tests). */
+uint32_t psp_gpu_fx_runs(void);
 /* The internal resolution x anti-aliasing the GPU last couldn't make its pictures at
  * (out of graphics memory, or too large for the card), or 0. The CPU's 1x picture is
  * shown meanwhile. */

@@ -2,6 +2,42 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: GPU renderer: frame pacing and big see-through effects drawn smaller
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-1lxx3n` `775e093` (PR 136, not merged)
+- **What changed:** (1) The game thread now waits for the graphics card when it gets
+  two frames behind (a fence per frame shown, `pace_frame` in `gpu.c`), and `--perf`
+  shows that wait as "GPU wait". (2) Big see-through 3D effects (additive or
+  alpha-blended, depth-tested, no depth writes, covering their area at least twice) are
+  drawn into a smaller picture and laid over the game's picture in one pass. Default:
+  at the internal resolution (the anti-aliasing's extra size skipped). New setting
+  Settings > Graphics > **Big see-through effects** (`effects_resolution`: full, auto,
+  half, quarter).
+- **Why:** an OKE pushing into the map barrier at 8x + 2x anti-aliasing made the game
+  crawl and Windows say "Not Responding" (owner, 2026-12-12). The game adds the
+  barrier's glow every frame (faithful), so about ten full-screen copies are drawn; at
+  4x without anti-aliasing it stayed at 60 fps, so it is GPU fill rate.
+- **Real or guess or not tested:**
+  - the hang being the unbounded GPU queue: guess from the code (no wait for the GPU
+    anywhere on the game thread; SDL's present waits for all earlier work), not
+    measured on the owner's PC.
+  - the smaller-picture path gives the same picture: real in the cloud (lavapipe),
+    `gpu_ge_fx` tests at 2x+2xAA, 8x+2xAA and 4x, all modes, 0 pixels differ.
+  - the speed-up on a real card, and the barrier battle itself: **not tested** (cloud
+    has no GPU and no disc in this thread).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then run with
+  `--perf`, 8x + 2x anti-aliasing, a battle where an OKE pushes into the barrier. The
+  game should stay responsive; the `[perf] game:` line's "GPU wait" shows how far the
+  card is behind (near 0 = keeping up). Try Big see-through effects = Full size to
+  compare. ctests `gpu_ge_fx`, `gpu_ge_fx_16x`, `gpu_ge_fx_noaa`, `settings_file`.
+- **Docs updated:** `docs/DESIGN.md` (plan), `docs/graphics.md` (new section),
+  `docs/mod-features/effects-resolution.md` (new), mod-features README, README.
+- **Known gaps:** the effects drawn smaller don't write the picture's alpha / stencil;
+  whether the barrier glow alone was the whole cost on the owner's card is unknown
+  until the GPU wait number comes back.
+
+
 ## 2026-12-12: Camera follows your manual OKE on the away team
 
 - **Date:** 2026-12-12

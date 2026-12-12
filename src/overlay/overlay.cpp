@@ -356,6 +356,17 @@ void page_graphics(void)
                     "down (supersampling). Costs the same as that much more internal resolution: 2x is 4 times "
                     "the drawing work. GPU: internal resolution x anti-aliasing is at most 16 (8x with 2x). "
                     "Software: at most 8, and 3x anti-aliasing at most. Anti-aliasing is lowered to fit.");
+        if (gpu) {
+            static const char *const fxr[FXRES_COUNT] = {"Full size (as the rest)", "Internal resolution (default)",
+                                                         "Half", "Quarter"};
+            if (combo("Big see-through effects", &g_settings.effects_resolution, fxr, FXRES_COUNT))
+                apply_display();
+            help_marker("Glows, smoke and blasts that cover the screen many times over (the map's barrier when "
+                        "an OKE pushes into it) are drawn smaller and laid over the picture, which is much "
+                        "faster at high settings. Internal resolution: drawn at the resolution picked above, "
+                        "only without the anti-aliasing's extra size (no change without anti-aliasing). Half and "
+                        "Quarter: smaller still, for a slower graphics card. Full size: the old way.");
+        }
         int ur, ua;
         settings_scale(&g_settings, gpu, &ur, &ua);
         int scale = ur * ua;

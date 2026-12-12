@@ -318,3 +318,34 @@ timing; those were left out). `chexa-gu-test --threads 4` (CTest `gu_render_thre
 runs the renderer checks on the queued path, including a buffer drawn into, read as a
 texture and drawn over in one list, which fails if the hazard check is removed.
 On Windows: compiles with MinGW, not run.
+
+### The GPU renderer: frame pacing and big see-through effects (2026-12-12)
+
+**Frame pacing.** The game thread paces itself on the clock and never waited for the
+graphics card. With the GPU renderer at 8x + 2x anti-aliasing (7680 x 4352), an OKE
+pushing into the map's barrier makes the game draw about ten full-screen copies of the
+barrier's glow (`ef_wal00`, added every frame while it pushes, each 0.333 s: the game's
+own behaviour). The card fell behind, the game kept queueing frames, and the window's
+present waited behind the whole queue until Windows called it "Not Responding". Now
+`psp_gpu_ge_frame_end` puts a fence in the queue at each frame shown and waits for the
+one from two frames before (`GPU_FRAMES_AHEAD`, `pace_frame` in `gpu.c`): a slow card
+lowers the frame rate instead. `--perf` shows that wait as **GPU wait** on the
+`[perf] game:` line (0 when the card keeps up).
+
+**See-through effects drawn smaller** (`fx_run` in `gpu.c`; setting
+`effects_resolution`, `docs/mod-features/effects-resolution.md`). `psp_gpu_ge_draw` marks
+primitives that blend by adding (source alpha or 1 times source, plus destination) or
+by the usual alpha blend, with the depth test on, depth writes off and no stencil test,
+and notes their area and box on screen. At flush, a run of such batches whose area is
+at least twice its box goes another way: the target's depth is shrunk into a smaller
+depth buffer (`fx_depth.frag`, the middle sample of each block), the run is drawn into
+a smaller colour picture that starts black with alpha 1 (their pipelines keep the
+colour blend, and blend alpha as transmittance: kept by an additive primitive, times
+1 - source alpha by an alpha-blended one), and that picture is laid over the target in
+the run's box (`fx_over.frag`: colour + target x alpha). The default divides by the
+anti-aliasing's factor, so the effects come out at the internal resolution. The target's
+alpha (stencil) isn't written by them. `chexa-gpu-ge-test --fx` (CTests `gpu_ge_fx`,
+`gpu_ge_fx_16x`, `gpu_ge_fx_noaa`) draws ten overlapping additive squares and three
+alpha-blended ones against an opaque square in front and one behind, in every mode,
+and finds the picture identical to full size (lavapipe). **Not tested on a real GPU;
+the barrier battle not timed in the cloud** (needs the disc).

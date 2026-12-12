@@ -22,6 +22,7 @@ bool g_psp_perf;
 static const char *const k_names[PERF_COUNT] = {
     [PERF_LOGIC] = "logic", [PERF_CHIPS] = "chips",   [PERF_BUILD] = "build",
     [PERF_GE] = "GE",       [PERF_RASTER] = "raster", [PERF_WAIT] = "vblank wait",
+    [PERF_GPU] = "GPU wait",
 };
 
 static struct {
@@ -107,11 +108,11 @@ void psp_perf_frame(int vblanks, int interval)
     uint32_t prims = psp_ge_stats_prims(), pixels = psp_ge_stats_pixels();
     uint64_t busy = g.acc[PERF_LOGIC] + g.acc[PERF_BUILD] + g.acc[PERF_GE];
     SDL_Log("[perf] game: %.1f fps, frame %.2f ms avg / %.2f max, %d late | busy %.2f ms (max %.2f): logic %.2f "
-            "(chips %.2f), build %.2f, GE %.2f (commands %.2f, raster %.2f) | %s %.2f | %u prims, %uk pixels",
+            "(chips %.2f), build %.2f, GE %.2f (commands %.2f, raster %.2f) | %s %.2f | %s %.2f | %u prims, %uk pixels",
             n * 1e9 / (double)g.sum, ms(g.sum, n), (double)g.max / 1e6, g.late, ms(busy, n), (double)g.busy_max / 1e6,
             ms(g.acc[PERF_LOGIC], n), ms(g.acc[PERF_CHIPS], n), ms(g.acc[PERF_BUILD], n),
             ms(g.acc[PERF_GE], n), ms(g.acc[PERF_GE] - g.acc[PERF_RASTER], n), ms(g.acc[PERF_RASTER], n),
-            k_names[PERF_WAIT], ms(g.acc[PERF_WAIT], n), (prims - g.prims0) / (unsigned)n,
+            k_names[PERF_WAIT], ms(g.acc[PERF_WAIT], n), k_names[PERF_GPU], ms(g.acc[PERF_GPU], n), (prims - g.prims0) / (unsigned)n,
             (pixels - g.pixels0) / (unsigned)n / 1000);
     int dry = psp_audio_take_underruns();
     SDL_Log("[perf] audio: %d underrun%s (a playing channel ran dry)", dry, dry == 1 ? "" : "s");

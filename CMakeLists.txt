@@ -482,8 +482,11 @@ add_test(NAME gpu_ge_draw_8x COMMAND chexa-gpu-ge-test --scale 8)
 add_test(NAME gpu_ge_draw_aa COMMAND chexa-gpu-ge-test --scale 2 --aa 2)
 add_test(NAME gpu_ge_draw_16x COMMAND chexa-gpu-ge-test --scale 8 --aa 2)
 add_test(NAME gpu_ge_draw_aniso COMMAND chexa-gpu-ge-test --aniso 8)
+add_test(NAME gpu_ge_fx COMMAND chexa-gpu-ge-test --fx --scale 2 --aa 2)
+add_test(NAME gpu_ge_fx_16x COMMAND chexa-gpu-ge-test --fx --scale 8 --aa 2)
+add_test(NAME gpu_ge_fx_noaa COMMAND chexa-gpu-ge-test --fx --scale 4)
 set_tests_properties(gpu_ge_draw gpu_ge_draw_2x gpu_ge_draw_3x gpu_ge_draw_4x gpu_ge_draw_6x gpu_ge_draw_8x
-                     gpu_ge_draw_aa gpu_ge_draw_16x gpu_ge_draw_aniso PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+                     gpu_ge_draw_aa gpu_ge_draw_16x gpu_ge_draw_aniso gpu_ge_fx gpu_ge_fx_16x gpu_ge_fx_noaa PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
 add_test(NAME settings_overlay_input COMMAND chexa-overlay-input-test)
 set_tests_properties(settings_overlay_input PROPERTIES SKIP_RETURN_CODE 77
                      ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")

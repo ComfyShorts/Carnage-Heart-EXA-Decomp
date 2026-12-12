@@ -564,10 +564,96 @@ static void check_aa(int res, int aa)
           "at %d,%d)", aa, aa, aa, bad, fx, fy);
 }
 
+/* Big see-through effects (gpu.c fx_run): an opaque square with depth, then ten
+ * overlapping additive squares and three alpha-blended ones, depth-tested against it
+ * without writing depth, over most of the screen (the barrier's wall effect). */
+static void fx_scene(void)
+{
+    begin();
+    clear(0xFF203040);
+    sceGuEnable(GU_DEPTH_TEST);
+    sceGuDepthFunc(7); /* greater or equal: nearer is larger */
+    sceGuDepthMask(0);
+    sprite(0xFF808080, 180, 90, 300, 190, 40000); /* in front of the effects */
+    sprite(0xFF406080, 20, 20, 120, 120, 10000);  /* behind them */
+    sceGuDepthMask(1);
+    sceGuEnable(GU_BLEND);
+    sceGuBlendFunc(0, 2, 10, 0, 0xFFFFFF); /* add, source alpha, FIX white */
+    for (int k = 0; k < 10; k++)
+        sprite(0x30102008u | (uint32_t)(k * 6) << 16, 10 + k * 3, 8 + k * 2, 470 - k * 4, 262 - k * 3, 20000);
+    sceGuBlendFunc(0, 2, 3, 0, 0); /* the usual alpha blend */
+    for (int k = 0; k < 3; k++)
+        sprite(0x60000000u | 0x30A0E0u >> k, 40 + k * 10, 30 + k * 10, 440 - k * 10, 240 - k * 10, 20000);
+    sceGuDisable(GU_BLEND);
+    sceGuDepthMask(0);
+    sceGuDisable(GU_DEPTH_TEST);
+    end();
+}
+
+/* --fx: the effects scene drawn at full size and smaller must give the same picture,
+ * apart from the depth edge of the opaque square (drawn at the smaller size there). */
+static void check_fx(int scale, int aa)
+{
+    uint32_t *full = pic_buf(2), *small = pic_buf(3);
+    int w = 0, h = 0, w2 = 0, h2 = 0;
+    psp_gpu_set_effects_resolution(0);
+    uint32_t runs0 = psp_gpu_fx_runs();
+    uint64_t t0 = SDL_GetTicksNS();
+    fx_scene();
+    bool got = psp_gpu_ge_download(0, full, &w, &h);
+    CHECK(got && psp_gpu_fx_runs() == runs0, "fx: full size, drawn the usual way (%u runs, %.1f ms with the "
+          "read-back)", (unsigned)(psp_gpu_fx_runs() - runs0), (double)(SDL_GetTicksNS() - t0) / 1e6);
+    for (int mode = 1; mode <= 3; mode++) {
+        psp_gpu_set_effects_resolution(mode);
+        runs0 = psp_gpu_fx_runs();
+        t0 = SDL_GetTicksNS();
+        fx_scene();
+        got = psp_gpu_ge_download(0, small, &w2, &h2);
+        uint64_t t1 = SDL_GetTicksNS();
+        /* Mode 1 is the anti-aliasing's factor: nothing to do without anti-aliasing. */
+        bool used = psp_gpu_fx_runs() > runs0, want = mode > 1 || aa > 1;
+        CHECK(got && w2 == w && h2 == h && used == want, "fx mode %d: %s (%u runs, %.1f ms with the read-back)",
+              mode, want ? "drawn smaller" : "drawn as usual (no anti-aliasing)",
+              (unsigned)(psp_gpu_fx_runs() - runs0), (double)(t1 - t0) / 1e6);
+        if (!got || w2 != w || h2 != h)
+            continue;
+        int bad = 0, edge = 0, fx = -1, fy = -1, worst = 0;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int d = diff(full[(size_t)y * w + x], small[(size_t)y * w + x]);
+                if (d <= 2)
+                    continue;
+                /* Within a few drawn pixels of the opaque squares' edges: the depth there
+                 * is the smaller picture's. */
+                int px = x / scale, py = y / scale;
+                bool near = (abs(px - 180) <= 4 || abs(px - 300) <= 4 || abs(py - 90) <= 4 || abs(py - 190) <= 4 ||
+                             abs(px - 20) <= 4 || abs(px - 120) <= 4 || abs(py - 20) <= 4 || abs(py - 120) <= 4);
+                if (near) {
+                    edge++;
+                    continue;
+                }
+                if (!bad++)
+                    fx = x, fy = y;
+                worst = d > worst ? d : worst;
+            }
+        CHECK(bad == 0, "fx mode %d: the same picture as full size (%d pixels differ by more than 2, worst %d, "
+              "first at %d,%d; %d at the squares' edges)", mode, bad, worst, fx, fy, edge);
+        uint32_t mid = small[(size_t)(140 * scale) * w + 240 * scale], eff = small[(size_t)(200 * scale) * w + 400 * scale];
+        CHECK((mid & 0xFFFFFF) == 0x808080 && (eff & 0xFFFFFF) != 0x403020,
+              "fx mode %d: the square in front hides the effects (%06X), they show elsewhere (%06X)", mode,
+              (unsigned)(mid & 0xFFFFFF), (unsigned)(eff & 0xFFFFFF));
+    }
+    psp_gpu_set_effects_resolution(1);
+}
+
 int main(int argc, char **argv)
 {
     int scale = 1, aa = 1;
+    bool fx_only = false;
     const char *png = NULL, *png4 = NULL, *png5 = NULL;
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "--fx"))
+            fx_only = true;
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--scale"))
             scale = atoi(argv[++i]);
@@ -600,6 +686,14 @@ int main(int argc, char **argv)
         psp_ge_set_render_scale(scale); /* the software GE's copy at that size, to compare with */
     CHECK(sceGuInit() == 0, "sceGuInit");
     sceDisplaySetFrameBuf(psp_ge_vram(), 512, GU_PSM_8888, 0); /* buffer 0 is displayed */
+    if (fx_only) {
+        check_fx(scale, aa);
+        psp_gpu_shutdown();
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        printf("%s\n", failures ? "FAILED" : "all passed");
+        return failures ? 1 : 0;
+    }
 
     /* The game draws on its own thread, as here; the display reads on the main one. */
     SDL_Thread *th = SDL_CreateThread(scene_thread, "game", NULL);

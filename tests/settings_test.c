@@ -30,6 +30,7 @@ int main(void)
     CHECK(s.test_oke_in_progress); /* the owner's choice: on by default */
 
     CHECK(s.aspect == ASPECT_PSP && s.texture_filter == TEXFILTER_GAME && !s.trilinear && s.dither);
+    CHECK(s.effects_resolution == FXRES_AUTO);
     CHECK(s.anisotropy == 1 && s.gpu);
     CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
     CHECK(s.menu_pause && !s.audio_driver[0]);
@@ -57,6 +58,7 @@ int main(void)
                        "dither = no\n"
                        "resolution = 6\n"
                        "antialiasing = 4\n"
+                       "effects_resolution = Half\n"
                        "fps_corner = bottom_right\n"
                        "brightness = -10\n"
                        "contrast = 120\n"
@@ -108,6 +110,7 @@ int main(void)
     CHECK(s.volume == 70 && s.music == 40 && s.effects == 0 && s.mute && s.mute_in_background);
     CHECK(!strcmp(s.audio_driver, "wasapi"));
     CHECK(s.resolution == 6 && s.antialiasing == 4 && s.fps_corner == CORNER_BOTTOM_RIGHT);
+    CHECK(s.effects_resolution == FXRES_HALF);
     CHECK(s.brightness == -10 && s.contrast == 120 && s.gamma == 150 && s.saturation == 0);
     CHECK(s.sharpen == 40 && s.fxaa && s.scanlines == 30 && settings_post_active(&s));
 

@@ -612,6 +612,69 @@ picture alone, FXAA blends a stepped edge, sharpening steepens a soft one.
 averaging. `settings_file` checks the limits, the new keys and the reset. All in the
 cloud on lavapipe (Vulkan on the CPU): **not tested on a real GPU**.
 
+## Plan: big see-through effects at 8x + anti-aliasing (branch `claude/project-thread-1lxx3n`, 2026-12-12)
+
+**What the owner saw:** an OKE pushing into the map barrier crawls and Windows says
+"Not Responding", with the GPU renderer at 8x internal resolution + 2x anti-aliasing
+(7680 x 4352). At 4x without anti-aliasing it stays at 60 fps (owner's test). The
+game is right to draw what it draws: the battle adds the wall effect 0x2e (`ef_wal00`)
+every frame while the OKE pushes (`FUN_08865a2c`, `wall_frame` in battle_sim.c), each
+lasts 0.333 s, so about 10 copies are drawn at once close to the camera, each covering
+most of the screen. That is about 10 x 33 million see-through pixels a frame: GPU fill
+rate, not game logic.
+
+**Why it hangs instead of just running slower:** the game thread paces itself on the
+clock (`sceDisplayWaitVblankStartCB`) and never waits for the GPU. When the GPU needs
+more than a frame's time, the game keeps queueing frames, the queue grows without end,
+and the window thread's present waits behind all of it, longer and longer, until
+Windows calls the window not responding.
+
+**Part A: frame pacing (no change to the picture).** At each frame shown, the GPU
+renderer puts a fence in the queue and waits for the fence of two frames before
+(`GPU_FRAMES_AHEAD`), as emulators do. A GPU that can't keep up now slows the game down
+evenly instead of building a queue. `--perf` gets a new "GPU wait" figure on the game
+line: the time the game thread waited for the GPU, the measure of how far the GPU is
+behind. That is what the owner reports back.
+
+**Part B: see-through 3D effects without the anti-aliasing's extra size.** A run of
+see-through primitives in a row on the same buffer (blend add with source alpha / one,
+or the usual alpha blend, depth test on, depth writes off, no stencil: effects, smoke,
+shots, glow) is drawn into a smaller side picture, then laid over the big one in one
+pass:
+
+- The side picture is the drawing size divided by the anti-aliasing (so 3840 x 2176 at
+  8x + 2x AA): exactly the internal resolution the owner picked. Only the extra
+  supersampling is skipped for those primitives. A setting can divide further (half,
+  quarter) for weaker cards, or turn it off.
+- Depth: the scene's depth so far is shrunk to the side picture's size first (the
+  middle sample of each block, right whichever way the depth test points), so effects
+  still hide behind OKEs and the ground.
+- The side picture starts black with "transmittance" 1 in its alpha. An additive
+  primitive adds its colour; an alpha-blended one does colour = src x a + dst x (1 - a)
+  and multiplies the transmittance by (1 - a). Laid over: big = side.rgb + big x
+  side.a. For a run of additive draws this is the same sum (each step clamps at 255
+  either way); for alpha blends it is the same over-operator, in the same order. Only
+  rounding in the last bit can differ.
+- Worth it only when the run covers the same pixels many times: the run takes the side
+  path only when its triangles' total area is at least twice its bounding box's, and
+  the shrink and lay-over passes are cut to that box. A single small spark is drawn as
+  before.
+- What can look different: the edges of those effects aren't anti-aliased (at 8x they
+  are 1/8 of a PSP pixel), and the alpha channel of the big picture (the PSP's stencil
+  bits, kept by the GPU in its stencil buffer) isn't written by them. The battle radar,
+  the one stencil user in a battle, clears its own window's stencil first. Nothing in a battle reads that alpha (**not verified**
+  for every screen; the path is limited to depth-tested 3D, so 2D menus never take it).
+
+**Setting:** Settings > Graphics "See-through effects": Full size (old way), Internal
+resolution (default: only does anything with anti-aliasing on), Half, Quarter.
+`settings.ini` key `effects_resolution`. Doc: `docs/mod-features/effects-resolution.md`.
+
+**Tests:** `gpu_ge_fx` draws overlapping additive and alpha-blended quads with a depth
+occluder through both paths and compares the pictures (allowed: 1-2 levels of rounding
+and the occluder's edge pixels; result: identical). The barrier battle itself was not
+run in the cloud (that needs the disc staged). **Not tested on a real
+GPU**: the owner tests 8x + 2x AA at the barrier on Windows.
+
 ## Plan: the chip editor at full size, with the mini-map (done on `chip-grid-fullsize`)
 
 What the game does (from the Ghidra export; details in `docs/screens.md`, "Software Setup"):

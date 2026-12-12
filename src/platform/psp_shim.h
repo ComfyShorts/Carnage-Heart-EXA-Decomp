@@ -174,7 +174,7 @@ void psp_platform_overlay_start(const char *disc, const char *saves, const char 
 
 /* --perf (perf.c): per-frame timings, logged every 120 frames. PERF_BEGIN returns 0
  * when it is off, and psp_perf_end ignores a 0 start. */
-enum { PERF_LOGIC, PERF_CHIPS, PERF_BUILD, PERF_GE, PERF_RASTER, PERF_WAIT, PERF_COUNT };
+enum { PERF_LOGIC, PERF_CHIPS, PERF_BUILD, PERF_GE, PERF_RASTER, PERF_WAIT, PERF_GPU, PERF_COUNT };
 extern bool g_psp_perf;
 uint64_t psp_perf_now(void);
 #define PERF_BEGIN() (g_psp_perf ? psp_perf_now() : 0)
