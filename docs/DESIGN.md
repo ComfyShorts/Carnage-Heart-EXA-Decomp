@@ -1909,6 +1909,31 @@ and no desync; both went back to the Test Program; the last other player leaving
 mid-battle stopped it with "Disconnected from all players.". Manual OKEs over the
 network: not tested in the game (the test save has none). Windows: not tested.
 
+## Plan: Team Formation's Wireless Connection between PCs (Network Play PR 8, 2026-12-12)
+
+The game's old 2-player team swap (CNetModeMngr on `CNet` / `CNetPTP`, trace in
+[network-play.md](network-play.md) section 5.1), between PCs on one network.
+
+- `src/game/net/team_swap.c`: the matching room and the link, without screens. Each
+  PC on the screen hosts on the game port (or the next free one, so copies on one PC
+  can meet) and announces "CHXW" + a random session id + the name on the LAN port; the
+  others heard are the room (5 at most). The sender connects to the receiver and sends
+  a request; the receiver answers yes / no or refuses (busy, not in its room). Then
+  the exchange's packets keep the game's types (1 start, 2 leave, 3 data, 4 finished)
+  over the reliable channel. States are numbered as CNet's (1, 5, 6, 7, 8, 10, 0xF,
+  0x12) so the screen follows FUN_089d7f8c. Several can run in one process (the ctest).
+- `src/game/team_wireless.c`: the screens (matching room FUN_089d9d90, exchange
+  FUN_089da3a0 / FUN_089dab9c / FUN_089dc21c) and the dialogs, with the game's texts
+  read from the EBOOT; Team Formation's mode 0xD runs it and goes back to the Transfer
+  menu when it ends.
+- The data is the Team Trade Folder's team file (`team_trade_export`, checked by
+  `team_trade_file_check` as checkData FUN_089d6f0c, installed by
+  `team_trade_import`), so a team arrives exactly as an imported team file does.
+- `ui_ask` gains the no-button dialog (CDialogWnd type 2) for "Please wait" texts.
+- Test: `ctest -R team_swap` (three players in one process: room, decline, busy
+  refusal, a team-sized packet, finish, leave); two game copies in the cloud with
+  screenshots.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

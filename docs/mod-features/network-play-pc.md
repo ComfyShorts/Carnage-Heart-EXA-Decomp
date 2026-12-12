@@ -1,4 +1,4 @@
-# Network Play between PCs: the lobby, the connection layer and the F1 Network page
+# Network Play between PCs: the lobby, the connection layer, the F1 Network page and the Wireless team swap
 
 **Not in the original game in this form.** On the PSP, Network Play uses the PSP's own
 ad hoc wireless. The port replaces that radio link with UDP over your network or the
@@ -8,6 +8,7 @@ what is there now:
 
 - the game's **Network Play lobby** (Title > Network Play): make a room, see the rooms
   on your network, enter one; plus the port's **Connect by Address**;
+- Team Formation's **Wireless Connection** (send a team to another PC);
 - the **Network** page in the F1 settings menu: your player name, the ports, the
   address you typed last, and a **connection check** that shows two PCs can reach
   each other.
@@ -178,7 +179,41 @@ them, as in the game ("input lockstep"). So the battle looks the same everywhere
   ends as on the Battle screen.
 
 What comes next (not there yet): Matchmaking in Network Play (it needs its matches
-ported offline first).
+ported offline first). Team Formation's Wireless Connection is described below.
+
+## Sending a team: Team Formation's Wireless Connection
+
+The game's 2-player team swap (Team Formation > Transfer Team Data > **Wireless
+Connection**) works between PCs on the same network. It's the game's own screen with
+its own texts; only the radio link is replaced. It doesn't need a Network Play room.
+
+1. On both PCs (Battle Data or Story Data with Team Formation open): **Team
+   Formation > Transfer Team Data > Wireless Connection**. Each PC is now in the
+   "matching room": your card on the left ("Sender"), the other PCs on this screen on
+   the right ("Receiver", up to 5), "Players n / 5" below.
+2. The player who sends: **up / down** picks a player, **circle** asks them. You need
+   at least one team you made yourself (installed teams can't be sent on). "Checking
+   data sent to ..." waits up to 10 seconds; **cross** cancels.
+3. The player who receives sees "Receive ...'s data?". **Yes** goes on, **No** or 10
+   seconds without an answer turns it down.
+4. The sender's team list: **circle** on one of your own teams, then Yes on "Send the
+   selected team?". "Finished sending." and you wait while the receiver installs it.
+   Then you can send another team. **cross** goes back to the matching room.
+5. The receiver gets "Finished receiving. Install the received data?". Yes installs it
+   in the first free team card (and its OKEs in the first free OKE cards), as the
+   Team Trade Folder's import does. The game refuses when there's no room ("There's no
+   space in the team." / "...in the OKE card."). **cross** while waiting goes back to
+   the matching room.
+6. **cross** in the matching room leaves Wireless Connection. Save the game to keep a
+   received team.
+
+Ports: each PC listens on the **game port** from the F1 Network page (47100), or the
+next free one when another copy on the same PC has it, and is found through the
+"finding games" port (47101), like a Network Play room. Over the internet this screen
+can't find the other PC (there is no Connect by Address here, as on the PSP).
+
+Not like the PSP: there is no progress window (a team arrives at once), and the
+counts window of Team Formation isn't shown on this screen.
 
 ## The F1 Network page
 
@@ -279,6 +314,10 @@ check only runs while the page is on screen.
   the host waited and its OKE came out. `ctest -R team_rules` checks the register
   rules. Windows: **not tested**.
 
+- Wireless Connection: two copies in the cloud found each other, one turned a request
+  down, then one sent "Team 01" and the other installed it as team 4; the sender
+  leaving reached the receiver ("Sender disconnected."). `ctest -R team_swap` runs the
+  network part with three players in one process. Windows: **not tested**.
 - `ctest -R pcnet` runs two tests:
   - `pcnet_players` starts six processes (one host, five clients) that find each other
     by LAN discovery and pass reliable and unreliable messages between them;

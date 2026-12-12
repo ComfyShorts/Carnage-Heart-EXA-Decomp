@@ -2,10 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
-## 2026-12-12: F1 settings text boxes take letters again
+## 2026-12-12: Team Formation's Wireless Connection between PCs (Network Play plan, PR 8)
 
 - **Date:** 2026-12-12
 - **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `src/game/net/team_swap.c` (new): the "matching room" and the link between two PCs
+    for the 2-player team swap (pcnet: host on the game port or the next free one, LAN
+    announcements, request / answer / refusals, the exchange's packets 1-4).
+  - `src/game/team_wireless.c` (new): CNetModeMngr's screens (the matching room, the
+    sender's and the receiver's exchange) and dialogs, with the game's texts.
+  - `team_menu.c`: Transfer Team Data > Wireless Connection opens it (mode 0xD) instead
+    of logging "isn't ported".
+  - `team_trade.c`: `team_trade_file_check` (checkData FUN_089d6f0c's 1 / 2 / 3).
+  - `ui.c`: dialogs without buttons (CDialogWnd type 2).
+  - `tests/team_swap_test.c` + ctest `team_swap`.
+  - Docs: network-play.md 5.1, DESIGN plan, mod-features/network-play-pc.md, README.
+- **Why:** PR 8 of the Network Play plan (owner: "just do them all").
+- **Real or guess or not tested:**
+  - real (traced): the screens' layout, texts, states, the packet types, sender /
+    receiver steps, the check, the install in the first free cards;
+  - port's own: the messages between PCs, the next-free-port rule, the team file
+    (header and sum) as the data, no progress window, the dock window not drawn
+    (place unknown), the default answer of "Receive %s's data?" on Yes (not traced);
+  - tested: `ctest -R team_swap`; two game copies in the cloud (a team sent and
+    installed as team 4, "Sender disconnected." on leaving). Windows: **not tested**.
+
+## 2026-12-12: F1 settings text boxes take letters again
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `84aaf16` (merged, PR 131)
 - **What changed:** `sdl_platform.c` `typing_update` no longer starts / stops SDL's
   text input while the F1 settings menu is open. It used to stop it every pump (the
   game wasn't asking for text then), which undid the settings menu's own start: its
