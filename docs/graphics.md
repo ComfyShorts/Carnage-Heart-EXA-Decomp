@@ -347,5 +347,5 @@ anti-aliasing's factor, so the effects come out at the internal resolution. The 
 alpha (stencil) isn't written by them. `chexa-gpu-ge-test --fx` (CTests `gpu_ge_fx`,
 `gpu_ge_fx_16x`, `gpu_ge_fx_noaa`) draws ten overlapping additive squares and three
 alpha-blended ones against an opaque square in front and one behind, in every mode,
-and finds the picture identical to full size (lavapipe). **Not tested on a real GPU;
-the barrier battle not timed in the cloud** (needs the disc).
+and finds the picture identical to full size (lavapipe). On the owner's Windows PC
+(2026-12-12) 8x + 2x AA with three OKEs at the barrier has no slowdown any more.
