@@ -24,6 +24,7 @@
 #include "battle.h"
 #include "battle_menu.h"
 #include "entrance.h"
+#include "netplay_lobby.h"
 #include "modelview.h"
 #include "pad.h"
 #include "shop_menu.h"
@@ -438,7 +439,10 @@ static void main_loop(void)
         if (entrance_running == 3)
             modelview_update(dt);
         else if (entrance_running == 1 && !entrance_update(dt)) {
-            if (entrance_selection() == 1) {
+            if (entrance_network()) { /* Network Play with the loaded save */
+                netplay_lobby_start(entrance_selection() == 1 ? SAVE_BATTLE : SAVE_STORY);
+                entrance_running = 5;
+            } else if (entrance_selection() == 1) {
                 if (!entrance_loaded()) { /* Start Game: CCarnageHeart::Reinitialize */
                     savedata_new_game();
                     savedata_battle_mode_new(); /* FUN_088d3d80 mode 1 */
@@ -449,6 +453,10 @@ static void main_loop(void)
             } else {
                 entrance_running = start_mode(SAVE_STORY, entrance_loaded());
             }
+        } else if (entrance_running == 5 && !netplay_lobby_update(dt)) {
+            SDL_Log("[startup] Network Play ended: back to the title");
+            entrance_start();
+            entrance_running = 1;
         } else if ((entrance_running == 4 && !story_update(dt)) ||
                    (entrance_running == 2 && !battle_mode_update(dt))) {
             int loaded = battle_menu_take_loaded();

@@ -178,6 +178,46 @@ delay of 3 frames when `FUN_08981270(users) == 1`, otherwise 3 / 4 / 5 frames fo
 3-4, 5-6 players. **Guess**: `1` is the High Speed room. If true, High Speed means
 "less input delay" (the PSP-2000's faster CPU keeps up), not different gameplay.
 
+### 3.1 The lobby, traced (2026-12-12, for PR 5a)
+
+- **Texts**: `CNetPlayString::GetString` (`FUN_089d3574`) reads id 0-0xB8 from a
+  pointer table at 0x08c83578 (ids 0xB3-0xB8 are unused runtime buffers). Groups:
+  0x02-0x04 titles, 0x05-0x10 end and error messages, 0x11 / 0x18 "end?" confirms,
+  0x12 the End Wireless Play key guide, 0x13-0x15 the lobby menu, 0x16 / 0x17 Normal /
+  High Speed Room, 0x19 / 0x1A join confirms, 0x1B-0x21 refusals, 0x23-0x2D help
+  lines, 0x2E-0x35 "no rooms" notes, 0x36-0x3E greyed-item and refusal notes,
+  0x41-0x6D Team Recruitment room, 0x6E-0xAE Member Recruitment room, 0xB1 / 0xB2
+  "player disconnected". The port reads them from EBOOT.elf, not from the repo.
+- **Lobby menu** (mode 6, built around `FUN_08984xxx`, update `FUN_089839e8`): a
+  `CTopMenuWnd` with Enter Room / Recruit Team / Recruit Member (0x13-0x15), help
+  0x23-0x25. Enter Room is greyed with note 0x2E when there are no rooms; Recruit Team
+  without a valid team (0x36); both Recruit items with a Story save (0x37 / 0x38).
+  Circle: Enter Room -> room list (mode 7), Recruit Team -> mode 8, Recruit Member ->
+  mode 9; both show a two-item list Normal Room / High Speed Room (High Speed greyed
+  only on a PSP-1000), then leave the lobby to make the room (mode 3). Cross -> "End
+  wireless play?" (0x18).
+- **Room list** (mode 7, `CNetPlayRecruitLobbyWnd`, update `FUN_08983b34`): team rooms
+  and member rooms are kept in two lists; panels 0xAE x 0x43 at x = 0x84 + 0xAE *
+  column, y = 0x1A + 0x43 * row (cursor `FUN_089907cc`). Circle on a room: if the room
+  can be entered (`FUN_0898fbf0`: room recruiting and not full) and its speed matches
+  (`FUN_0898fb2c`) -> confirm 0x19 (team) / 0x1A (member) and remember the room number
+  (+0x68); otherwise notice 0x1E (finished) / 0x1F (full) / 0x20 (team room without a
+  valid team) / 0x21 (High Speed on a PSP-1000). Cross or an empty list -> back to the
+  menu.
+- **Room plates** (`FUN_0898e654`): the header picture `bf_tra_room` a / b (Team) or
+  c / d (Member), "2" for High Speed, b / d when the host loaded Battle Data (user
+  record +0x40; the pictures read "Story Mode" / "Battle Mode"); under it `bf_sw0c2`
+  (0xAE wide, the name rows' height `FUN_0898e4f8`) and `bf_sw0b0` (0xC high); the
+  host's name at (+4, +0x20) and one row per other seat 13 apart, in the game's colour
+  0xB. A Team plate is 0x43 high, the list's row pitch.
+- **Start-up notices** (`FUN_08984cd0` / `FUN_089841e4`): 0x1B (PSP-1000 only), 0x1C (no
+  team with members) and 0x1D (a Story save whose step the scenario table at
+  0x08c2a34c marks, or a lesson being taken) are shown one after another, then the
+  lobby opens anyway; the menu greys what they rule out.
+- **Flow objects**: `CNetPlayFlow` (makes the lobby, `FUN_0897bc80`), then the room's
+  flow, then `CNetPlayGameFlow` / `CNetPlayGameMatchingMngr` (connect: entrance, IBSS
+  parent / child, PTP parent / child, succeeded / failed windows).
+
 ## 4. How battles stay in sync
 
 **Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
@@ -364,8 +404,10 @@ the internet).
   Windows and Linux differ in the last bits of the maths library.
 - PR 3 (transport + F1 Network page): merged, PR 121. User guide:
   [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
-- PR 4 (the game's network layer: rooms, joining, messages, pad packets): done on the
-  branch, not committed yet (`src/game/net/netplay_net.c`, ctest `netplay_net`).
+- PR 4 (the game's network layer: rooms, joining, messages, pad packets): merged, PR 122.
+- PR 5 (screens) is split in three: 5a the lobby (done on the branch, not committed
+  yet: `src/game/netplay_lobby.c`, section 3.1), 5b the Team Recruitment room, 5c the
+  Member Recruitment room.
 
 ### What still needs tracing (done inside the PR that needs it)
 

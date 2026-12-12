@@ -1721,9 +1721,53 @@ The port's version:
 
 The build id is the git commit plus the platform, made when CMake configures.
 
-Status 2026-12-12: done on the branch (not committed yet). ctest `netplay_net` passes in
-the cloud (member room with 3 clients, relayed messages, pads, a player leaving, a High
-Speed player refused, a third player refused from a team room). Windows: not tested.
+Status 2026-12-12: merged (PR 122). The owner ran `chexa-netplay-net-test` on Windows:
+all passed.
+
+## Plan: the Network Play screens (Network Play PR 5, 2026-12-12)
+
+Traced so far (details in docs/network-play.md section 3):
+
+- Every text of these screens is in one table, `CNetPlayString` (`FUN_089d3574`,
+  ids 0-0xB8, pointer table 0x08c83578): titles, the lobby menu, the room list's help
+  and notes, the two rooms' texts and every error. The port reads it from EBOOT.elf.
+- `CNetPlayFlow` runs the whole thing: it makes `CNetPlayLobbyMngr` (the lobby), then
+  the room the player made or entered, then `CNetPlayGameFlow` /
+  `CNetPlayGameMatchingMngr` (connect for the battle).
+- Lobby modes (`CNetPlayLobbyMngr`, begin `FUN_08982xxx`, update `FUN_08982104`):
+  0/1 entrance (connect to the ad hoc network, start matching), 6 lobby menu (three
+  items: Enter Room, Recruit Team, Recruit Member, with help lines), 7 room list
+  (`CNetPlayRecruitLobbyWnd`: room panels 0xAE x 0x43 at x 0x84 + 0xAE*column,
+  y 0x1A + 0x43*row; team rooms and member rooms are two lists), 8/9 Normal Room /
+  High Speed Room choice for a new room, 10-14 confirms and notices, 2/3 leave the
+  lobby (cancel / go to the room).
+- The menu greys Recruit Team without a valid team (note 0x36), and both Recruit
+  items with a Story save (0x37 / 0x38). High Speed is greyed only on a PSP-1000: a
+  PC is never one, so the port always offers it.
+
+Split in three PRs, each ends in a working state:
+
+1. **PR 5a, the lobby**: Title > Network Play loads a save like the game, opens the
+   network (pcnet host or LAN listener, PR 4's layer), shows the lobby menu, the
+   Normal / High Speed choice, the room list from LAN announcements (plus "connect by
+   address" from the F1 Network page's last_address), the join confirms and every
+   refusal notice, and End Wireless Play. Making or entering a room shows a simple
+   "room" screen with the players (the real room screens are 5b / 5c). Test: two
+   copies in the cloud, one makes a room, the other sees it and enters; screenshots.
+2. **PR 5b, Team Recruitment room** (strings 0x41-0x6D): Register Team / Enter
+   Registration, choose a team, wait, both registered -> "Transferring data" (teams
+   sent to each other) -> hand over to the battle (PR 6/7).
+3. **PR 5c, Member Recruitment room** (0x6E-0xAE): Register Member (OKEs from your
+   cards, one manual OKE at most, the team rule check of PR 119), formation, Team A /
+   Team B, wait, transfer.
+
+Layouts are traced from the code; where the code doesn't say (colours, which panel
+part), the port guesses and says so until the owner's PPSSPP screenshots arrive.
+
+Status 2026-12-12: PR 5a done on the branch (not committed yet): `src/game/netplay_lobby.c`,
+Title > Network Play loads a save and opens the lobby (`entrance_network`, startup mode
+5). Three copies in the cloud made, listed, entered, left and closed rooms. Windows: not
+tested.
 
 ## Tests
 

@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the Network Play lobby (Network Play plan, PR 5a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Title > **Network Play** now loads a save (as Continue does) and opens the game's
+    Network Play lobby instead of logging "isn't ported" (`entrance_network`, startup
+    mode 5).
+  - New `src/game/netplay_lobby.c/.h`: the start-up notices, the lobby menu (Enter
+    Room / Recruit Team / Recruit Member, greyed as the game greys them), the Normal /
+    High Speed Room choice, the room list (room plates with every player's name), the
+    join question and refusals, End Wireless Play, and a waiting room screen. All text
+    is the game's `CNetPlayString` table, read from EBOOT.elf.
+  - The port's own **Connect by Address** (triangle on the lobby menu): joins the
+    address typed last on the F1 Network page.
+  - Network layer: a player record now says whether the player loaded Battle Data (the
+    plate shows "Story Mode" / "Battle Mode"); a joining PC may enter either room speed
+    (`NET_SPEED_ANY`).
+- **Why:** step 5a of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - texts, menu items, greying rules, help lines, notices, join checks, plate pictures
+    and sizes: real (traced, docs/network-play.md 3.1);
+  - Team rooms on the left and Member rooms on the right, the cursor frame, the notice
+    button label, the room screen (only the plate and the wait text): guesses until a
+    PPSSPP screenshot;
+  - three copies in the cloud (Linux) made, listed, entered, left and closed rooms;
+    Windows **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Start two
+  copies (or two PCs). On both: Title > Network Play > load a Battle Data save. On the
+  first: Recruit Member > Normal Room. On the second: Enter Room (it lights up after a
+  second), pick the room, circle, Yes. Both should show the room card with both names.
+  Press cross on the first and answer Yes: the second should say "Member recruitment
+  has been disbanded."
+- **Docs updated:** docs/mod-features/network-play-pc.md (the lobby, Connect by
+  Address), docs/network-play.md 3.1 + status, docs/DESIGN.md, README.
+- **Known gaps:** registering teams / OKEs in the rooms (PR 5b / 5c), the host's battle
+  menu and network battles. A connection that never answers waits until cross.
+
 ## 2026-12-12: the game's network layer (Network Play plan, PR 4)
 
 - **Date:** 2026-12-12

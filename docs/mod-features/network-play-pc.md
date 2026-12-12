@@ -1,18 +1,52 @@
-# Network Play between PCs: the connection layer and the F1 Network page
+# Network Play between PCs: the lobby, the connection layer and the F1 Network page
 
 **Not in the original game in this form.** On the PSP, Network Play uses the PSP's own
 ad hoc wireless. The port replaces that radio link with UDP over your network or the
-internet, so PCs can play together. The game's own Network Play screens and battles
-come in later updates (the plan is in [../network-play.md](../network-play.md)). This
-page covers what is there now:
+internet, so PCs can play together. The game's own Network Play screens come one part
+at a time (the plan is in [../network-play.md](../network-play.md)). This page covers
+what is there now:
 
-- the connection layer that the game's Network Play will use;
+- the game's **Network Play lobby** (Title > Network Play): make a room, see the rooms
+  on your network, enter one; plus the port's **Connect by Address**;
 - the **Network** page in the F1 settings menu: your player name, the ports, the
   address you typed last, and a **connection check** that shows two PCs can reach
   each other.
 
 Nothing is sent anywhere except to the other players' PCs. There is no server, no
 account and no sign-in.
+
+## The Network Play lobby (Title > Network Play)
+
+This part is the game's own screen, with its own texts (read from your EBOOT.elf):
+
+1. On the title, choose **Network Play**, then load a save (Story Data or Battle Data),
+   as the game does.
+2. The game may first tell you that you have no team with members (you can still
+   enter Member Recruitment rooms), or that a Story save hasn't reached Chapter 14
+   (then you can only enter rooms, not make them). Press **circle** (Enter on the
+   keyboard) to go on.
+3. The lobby menu:
+   - **Enter Room**: the rooms other players have made on your network. It's greyed
+     until one is heard. Team Recruitment rooms are on the left, Member Recruitment
+     rooms on the right; **left / right** changes side, **up / down** picks a room,
+     **circle** asks "Join ...?". A full or finished room, or a room made by another
+     build of the port, is refused with a message.
+   - **Recruit Team** (2 players) / **Recruit Member** (up to 6): choose **Normal Room**
+     or **High Speed Room** and the room opens; the others see it in their Enter Room
+     list. On the PSP a PSP-1000 can't use High Speed rooms; a PC always can, so both
+     kinds are offered.
+   - **cross**: "End wireless play?", Yes goes back to the title.
+4. **Connect by Address** (the port's own, **triangle**; on the keyboard the key the
+   guide at the bottom shows): joins the room of the PC whose address you typed last on
+   the F1 Network page (Connect by IP address). Use it when the room doesn't show in
+   the list, for example over the internet. **cross** stops a connection that doesn't
+   answer.
+5. In a room you see the room's card with every player's name. **cross** asks whether
+   to leave (or, for the PC that made it, to close it: the others are told the room
+   was disbanded).
+
+What comes next (not there yet): registering teams and OKEs in the room, the host's
+battle menu and the network battle itself.
 
 ## The F1 Network page
 
@@ -105,6 +139,10 @@ check only runs while the page is on screen.
 
 ## Testing
 
+- The lobby: three copies on one Linux PC in the cloud made a Member Recruitment room,
+  two entered it, one left, and the host closed it (the others were told). Windows:
+  **not tested**.
+
 - `ctest -R pcnet` runs two tests:
   - `pcnet_players` starts six processes (one host, five clients) that find each other
     by LAN discovery and pass reliable and unreliable messages between them;
@@ -114,8 +152,10 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- The game's Network Play screens (Title > Network Play, rooms, teams) and network
-  battles aren't there yet. They come in later updates.
+- The rooms' own screens (Register Team / Register Member), the host's battle menu and
+  network battles aren't there yet. They come in later updates.
+- The lobby's look (where the two room lists sit, the cursor frame) is worked out from
+  the game's code without a PPSSPP screenshot to compare: it may differ a little.
 - Connections aren't encrypted. They carry only game data (names, teams, button
   presses) between the players' PCs.
 - IPv4 only, like ENet 1.3.
