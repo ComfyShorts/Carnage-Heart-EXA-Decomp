@@ -2,6 +2,27 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Remove official art from res/ (public repo audit)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-ywr79s` (not merged)
+- **What changed:** deleted `res/art/` (the PSP box cover `157997_front.png`, the key art
+  `157999_front.png` and `CHexa2.png`, and copies of the fan-made logos) and
+  `res/icons/marder.png` (a character portrait). Added `res/art/` to `.gitignore`.
+- **Why:** the repo-before-sharing audit found Artdink's official art in git, against the
+  2026-12-11 rule that official art stays in the ignored `/icons/` folder.
+  `tools/build_windows.sh` copies all of `res/icons/` into the release package, so
+  `marder.png` would have shipped in the next zip.
+- **Real or guess or not tested:**
+  - the box cover and key art are official Artdink art: real (Artdink logo, CERO mark).
+  - `marder.png` is official art: guess (game style, no source given).
+  - the files stay in older commits; this does not rewrite history (owner's choice).
+  - Windows build: not tested (only files under `res/` changed, no code).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; the build log's
+  `== icons:` line no longer lists `marder.png` (it still lists your local `/icons/` files).
+- **Docs updated:** none.
+- **Known gaps:** history still holds the pictures (commits `c139a2d`, `3ff9325`).
+
 ## 2026-12-12: Edit Chips weapon list panel; Jump chip jumps
 
 - **Date:** 2026-12-12

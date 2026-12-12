@@ -20,3 +20,5 @@ dist/
 # Official Artdink art for the release's icons/ folder (box art, key art): kept out of
 # git. tools/build_windows.sh copies it into the package with res/icons/ (fan-made logos).
 /icons/
+# Official art must never go in res/ either (only the fan-made logos in res/icons/ do).
+res/art/
