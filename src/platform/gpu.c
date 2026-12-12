@@ -1,11 +1,15 @@
 /* The GPU renderer (see gpu.h). */
 #include "gpu.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
 #include "ge.h"
+#include "psp_shim.h"
 #include "shaders/gen/box_frag.h"
+#include "shaders/gen/fx_depth_frag.h"
+#include "shaders/gen/fx_over_frag.h"
 #include "shaders/gen/ge_frag.h"
 #include "shaders/gen/ge_vert.h"
 #include "shaders/gen/post_frag.h"
@@ -313,7 +317,7 @@ SDL_Texture *psp_gpu_picture(const uint32_t *rgba, int w, int h)
 #define GT_W 480
 #define GT_H 272
 #define MAX_GT 4
-#define MAX_PIPES 64
+#define MAX_PIPES 128
 
 typedef struct GTarget {
     uint32_t fbp;
@@ -321,6 +325,10 @@ typedef struct GTarget {
     int aa;                  /* anti-aliasing: scale = internal resolution x aa */
     SDL_GPUTexture *color, *depth;
     SDL_GPUTexture *resolved; /* with aa > 1: color averaged down to the internal resolution */
+    /* See-through effects drawn smaller (fx_run): their colour + transmittance, and the
+     * scene's depth shrunk to that size; fx_w x fx_h. */
+    SDL_GPUTexture *fx_color, *fx_depth;
+    int fx_w, fx_h;
     SDL_Texture *shown;      /* the renderer's wrapper (main thread) */
     const uint8_t *vram;     /* the 1x buffer in VRAM */
     uint8_t *mirror;         /* its rows 0..GT_H-1 as the GE last left them */
@@ -343,6 +351,9 @@ typedef struct Batch {
     float bc[4];             /* blend constant */
     int tex, sampler;        /* texture number (-1: the white one), sampler key (sampler()) */
     uint8_t st_ref;          /* stencil reference */
+    int fx_pipe;             /* its pipeline for the smaller effects picture (fx_run), -1: none */
+    float area;              /* fx_pipe >= 0: the triangles' area on screen, 1x pixels ... */
+    float bx0, by0, bx1, by1; /* ... and their bounding box (1x pixels, on the screen) */
     struct { int32_t mode[4]; float env[4]; float fogc[4]; float lod[4]; } frag; /* ge.frag's uniforms */
 } Batch;
 
@@ -394,7 +405,24 @@ static struct {
     SDL_GPUTransferBuffer *down_tb;
     uint32_t copybacks, frames_only, frames_both;
     SDL_AtomicInt failed_scale; /* the last scale a target couldn't be made at (0: none) */
-} ge = {.scale = 1, .aa = 1};
+    /* Frame pacing (psp_gpu_ge_frame_end): a fence at each frame shown, waited for
+     * GPU_FRAMES_AHEAD frames later. */
+    SDL_GPUFence *pace[2];
+    int pace_i;
+    /* See-through effects drawn smaller (fx_run): the setting (psp_gpu_set_effects_resolution),
+     * whether the depth buffers can be read by a shader (else that is off), and the two
+     * passes' pipelines. */
+    SDL_AtomicInt fx_mode;
+    int depth_sampled;       /* 0: not checked yet, 1 yes, -1 no */
+    SDL_GPUGraphicsPipeline *fx_depth_pipe, *fx_over_pipe;
+    uint32_t fx_runs;        /* runs drawn that way (the test reads it) */
+} ge = {.scale = 1, .aa = 1, .fx_mode = {1}};
+
+/* Frames the game thread may run ahead of the GPU. Without a limit a GPU slower than
+ * the game's 60 frames queued work without end, and the window's present waited behind
+ * all of it until Windows called the window not responding (big see-through effects
+ * at 8x + anti-aliasing, 2026-12-12). */
+#define GPU_FRAMES_AHEAD 2
 
 /* Frames in a row the GPU must draw whole before the CPU stops drawing that buffer. */
 #define CLEAN_FRAMES 30
@@ -448,6 +476,10 @@ static void target_free(GTarget *t)
         ge.grave_gpu[ge.ngrave_gpu++] = t->depth;
     if (t->resolved && ge.ngrave_gpu < (int)SDL_arraysize(ge.grave_gpu))
         ge.grave_gpu[ge.ngrave_gpu++] = t->resolved;
+    if (t->fx_color && ge.ngrave_gpu < (int)SDL_arraysize(ge.grave_gpu))
+        ge.grave_gpu[ge.ngrave_gpu++] = t->fx_color;
+    if (t->fx_depth && ge.ngrave_gpu < (int)SDL_arraysize(ge.grave_gpu))
+        ge.grave_gpu[ge.ngrave_gpu++] = t->fx_depth;
     SDL_free(t->mirror);
     memset(t, 0, sizeof *t);
 }
@@ -464,11 +496,19 @@ static void bury(void)
 
 static void ge_shutdown(void)
 {
+    for (int i = 0; i < GPU_FRAMES_AHEAD; i++)
+        if (ge.pace[i]) {
+            SDL_WaitForGPUFences(g.dev, true, &ge.pace[i], 1);
+            SDL_ReleaseGPUFence(g.dev, ge.pace[i]);
+            ge.pace[i] = NULL;
+        }
     for (int i = 0; i < MAX_GT; i++)
         target_free(&ge.t[i]);
     bury();
     for (int i = 0; i < ge.npipes; i++)
         SDL_ReleaseGPUGraphicsPipeline(g.dev, ge.pipes[i].p);
+    if (ge.fx_depth_pipe) SDL_ReleaseGPUGraphicsPipeline(g.dev, ge.fx_depth_pipe);
+    if (ge.fx_over_pipe) SDL_ReleaseGPUGraphicsPipeline(g.dev, ge.fx_over_pipe);
     if (ge.vbuf) SDL_ReleaseGPUBuffer(g.dev, ge.vbuf);
     if (ge.vtb) SDL_ReleaseGPUTransferBuffer(g.dev, ge.vtb);
     for (int i = 0; i < ge.ntex; i++)
@@ -485,8 +525,10 @@ static void ge_shutdown(void)
     SDL_free(ge.b);
     SDL_free(ge.rgba);
     if (ge.lock) SDL_DestroyMutex(ge.lock);
+    int fx_mode = SDL_GetAtomicInt(&ge.fx_mode);
     memset(&ge, 0, sizeof ge);
     ge.scale = ge.aa = 1;
+    SDL_SetAtomicInt(&ge.fx_mode, fx_mode);
 }
 
 /* VRAM's picture (1x) copied up into the target, enlarged. */
@@ -546,6 +588,18 @@ static SDL_GPUTextureFormat ds_format(void)
                            : SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
     }
     return ge.ds_format;
+}
+
+/* Whether a depth buffer can also be read by a shader (fx_run shrinks it). */
+static bool depth_sampled(void)
+{
+    if (!ge.depth_sampled)
+        ge.depth_sampled = SDL_GPUTextureSupportsFormat(g.dev, ds_format(), SDL_GPU_TEXTURETYPE_2D,
+                                                        SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET |
+                                                            SDL_GPU_TEXTUREUSAGE_SAMPLER)
+                               ? 1
+                               : -1;
+    return ge.depth_sampled > 0;
 }
 
 /* RGBA (R in the low byte) as a pixel of the buffer's format; the alpha holds the
@@ -631,18 +685,39 @@ void psp_gpu_ge_sync_vram(uint32_t off, uint32_t len)
     }
 }
 
+/* A fence after everything queued so far (a fence waits for all earlier work on the
+ * queue), and a wait for the one from GPU_FRAMES_AHEAD frames ago. Game thread. */
+static void pace_frame(void)
+{
+    SDL_GPUCommandBuffer *cb = SDL_AcquireGPUCommandBuffer(g.dev);
+    SDL_GPUFence *f = cb ? SDL_SubmitGPUCommandBufferAndAcquireFence(cb) : NULL;
+    SDL_GPUFence *old = ge.pace[ge.pace_i];
+    ge.pace[ge.pace_i] = f;
+    ge.pace_i = (ge.pace_i + 1) % GPU_FRAMES_AHEAD;
+    if (old) {
+        uint64_t t0 = PERF_BEGIN();
+        SDL_WaitForGPUFences(g.dev, true, &old, 1);
+        psp_perf_end(PERF_GPU, t0);
+        SDL_ReleaseGPUFence(g.dev, old);
+    }
+}
+
 void psp_gpu_ge_frame_end(uint32_t fbp, int psm, int fbw)
 {
+    bool drawn = false;
     for (int i = 0; i < MAX_GT; i++) {
         GTarget *t = &ge.t[i];
         if (t->color && t->fbp == fbp && t->psm == psm && t->fbw == fbw && !t->frame_ended) {
             t->frame_ended = true;
+            drawn = true;
             if (t->gpu_only)
                 ge.frames_only++;
             else
                 ge.frames_both++;
         }
     }
+    if (drawn && g.dev)
+        pace_frame();
 }
 
 bool psp_gpu_ge_owned(void) { return ge.cur && ge.cur->gpu_only; }
@@ -679,7 +754,7 @@ static GTarget *target_make(uint32_t fbp, int psm, int fbw, const uint8_t *vram)
                                    .layer_count_or_depth = 1, .num_levels = 1};
     t->color = SDL_CreateGPUTexture(g.dev, &ti);
     ti.format = ds_format();
-    ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | (depth_sampled() ? SDL_GPU_TEXTUREUSAGE_SAMPLER : 0);
     t->depth = SDL_CreateGPUTexture(g.dev, &ti);
     t->mirror = SDL_malloc((size_t)fbw * px_size(psm) * GT_H);
     if (!t->color || !t->depth || !t->mirror) {
@@ -1006,7 +1081,10 @@ static SDL_GPUGraphicsPipeline *pipeline(uint64_t key)
     /* key: bits 0-3 colour write mask, 4 depth write, 5 depth test, 6-8 depth func,
      * 9 blend, 10-13 src factor, 14-17 dst factor, 18-20 op; 21 stencil, 22-24 its
      * func, 25-27 / 28-30 / 31-33 the fail / depth fail / pass operations, 34-41 the
-     * compare mask */
+     * compare mask; 42 the smaller effects picture (fx_run): its alpha is the
+     * transmittance, kept (43 clear: an additive primitive) or times 1 - source alpha
+     * (43 set: the usual alpha blend) */
+    bool fx = (key >> 42) & 1;
     SDL_GPUColorTargetDescription ct = {
         .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
         .blend_state = {
@@ -1014,8 +1092,10 @@ static SDL_GPUGraphicsPipeline *pipeline(uint64_t key)
             .src_color_blendfactor = (SDL_GPUBlendFactor)((key >> 10) & 15),
             .dst_color_blendfactor = (SDL_GPUBlendFactor)((key >> 14) & 15),
             .color_blend_op = (SDL_GPUBlendOp)((key >> 18) & 7),
-            .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
-            .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+            .src_alpha_blendfactor = fx ? SDL_GPU_BLENDFACTOR_ZERO : SDL_GPU_BLENDFACTOR_ONE,
+            .dst_alpha_blendfactor = !fx                ? SDL_GPU_BLENDFACTOR_ZERO
+                                     : (key >> 43) & 1 ? SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA
+                                                       : SDL_GPU_BLENDFACTOR_ONE,
             .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
             .color_write_mask = (SDL_GPUColorComponentFlags)(key & 15),
             .enable_color_write_mask = true,
@@ -1073,6 +1153,17 @@ static SDL_GPUGraphicsPipeline *pipeline(uint64_t key)
     return p;
 }
 
+/* The pipeline's number for a key (made the first time); -1 if the GPU refused it. */
+static int pipe_index(uint64_t key)
+{
+    if (!pipeline(key))
+        return -1;
+    for (int i = 0; i < ge.npipes; i++)
+        if (ge.pipes[i].key == key)
+            return i;
+    return -1;
+}
+
 void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
 {
     GTarget *t = ge.cur;
@@ -1119,15 +1210,37 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
                 bc[i] = (float)((fix >> (8 * i)) & 255) / 255.0f;
         key |= 1u << 9 | (uint32_t)sf << 10 | (uint32_t)df << 14 | (uint32_t)op << 18;
     }
-    int pi = -1;
-    if (pipeline(key)) {
-        for (int i = 0; i < ge.npipes; i++)
-            if (ge.pipes[i].key == key)
-                pi = i;
-    }
+    int pi = pipe_index(key);
     if (pi < 0) {
         psp_gpu_ge_unsupported("a pipeline the GPU refused");
         return;
+    }
+    /* A see-through primitive in the 3D scene that can go to the smaller effects
+     * picture (fx_run): blended by adding, source alpha (or 1) x source + destination,
+     * or by the usual source alpha x source + (1 - source alpha) x destination; depth
+     * test on and depth writes off; no stencil; all three colour channels written. */
+    int fx_pipe = -1;
+    float area = 0, bx0 = GT_W, by0 = GT_H, bx1 = 0, by1 = 0;
+    if (!s->clear && s->blend && s->ztest && !s->write_z && !s->stencil && (s->wmask & 7) == 7 &&
+        s->op == 0 && SDL_GetAtomicInt(&ge.fx_mode) > 0) {
+        bool src_a = s->sf == 2, src_one = s->sf == 10 && (s->sfix & 0xFFFFFF) == 0xFFFFFF;
+        bool dst_one = s->df == 10 && (s->dfix & 0xFFFFFF) == 0xFFFFFF;
+        int kind = (src_a || src_one) && dst_one ? 1 : src_a && s->df == 3 ? 2 : 0;
+        if (kind)
+            fx_pipe = pipe_index((key & ~15ull) | 15 | 1ull << 42 | (uint64_t)(kind == 2) << 43);
+        for (int i = 0; fx_pipe >= 0 && i + 2 < n; i += 3) {
+            const GpuVtx *a = &v[i], *b = &v[i + 1], *c = &v[i + 2];
+            float ta = fabsf((b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y)) * 0.5f;
+            float x0 = SDL_max(SDL_min(SDL_min(a->x, b->x), c->x), 0.0f);
+            float y0 = SDL_max(SDL_min(SDL_min(a->y, b->y), c->y), 0.0f);
+            float x1 = SDL_min(SDL_max(SDL_max(a->x, b->x), c->x), (float)GT_W);
+            float y1 = SDL_min(SDL_max(SDL_max(a->y, b->y), c->y), (float)GT_H);
+            if (x1 <= x0 || y1 <= y0)
+                continue;
+            /* A triangle reaching far off the screen counts only what its box keeps. */
+            area += SDL_min(ta, (x1 - x0) * (y1 - y0));
+            bx0 = SDL_min(bx0, x0), by0 = SDL_min(by0, y0), bx1 = SDL_max(bx1, x1), by1 = SDL_max(by1, y1);
+        }
     }
     /* A full-screen colour clear starts a new picture: from here it can be complete.
      * libgu clears in strips, so the clear primitives in a row are added up (taken as
@@ -1190,8 +1303,13 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
     if (last && last->t == t && last->pipe == pi && last->first + last->count == ge.nv && last->sx == sx &&
         last->sy == sy && last->sw == ex - sx && last->sh == ey - sy && !memcmp(last->bc, bc, sizeof bc) &&
         last->tex == tex && last->sampler == (int)smp && last->st_ref == st_ref &&
-        !memcmp(&last->frag, &fb.frag, sizeof fb.frag)) {
+        !memcmp(&last->frag, &fb.frag, sizeof fb.frag) && last->fx_pipe == fx_pipe) {
         last->count += n;
+        if (fx_pipe >= 0) {
+            last->area += area;
+            last->bx0 = SDL_min(last->bx0, bx0), last->by0 = SDL_min(last->by0, by0);
+            last->bx1 = SDL_max(last->bx1, bx1), last->by1 = SDL_max(last->by1, by1);
+        }
     } else {
         if (ge.nb == ge.capb) {
             int cap = ge.capb ? ge.capb * 2 : 256;
@@ -1215,8 +1333,262 @@ void psp_gpu_ge_draw(const GpuState *s, const GpuVtx *v, int n)
         b->sampler = (int)smp;
         b->st_ref = st_ref;
         b->frag = fb.frag;
+        b->fx_pipe = fx_pipe;
+        b->area = area;
+        b->bx0 = bx0, b->by0 = by0, b->bx1 = bx1, b->by1 = by1;
     }
     ge.nv += n;
+}
+
+/* A render pass into the target, drawing on what is there; the GE's vertices bound. */
+static SDL_GPURenderPass *main_pass(SDL_GPUCommandBuffer *cb, GTarget *t)
+{
+    SDL_GPUColorTargetInfo ct = {.texture = t->color, .load_op = SDL_GPU_LOADOP_LOAD,
+                                 .store_op = SDL_GPU_STOREOP_STORE};
+    SDL_GPUDepthStencilTargetInfo dt = {
+        .texture = t->depth,
+        .load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+        .store_op = SDL_GPU_STOREOP_STORE,
+        .clear_depth = 0.0f,
+        .stencil_load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+        .stencil_store_op = SDL_GPU_STOREOP_STORE,
+        .clear_stencil = 0,
+    };
+    t->fresh_depth = false;
+    SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
+    SDL_GPUBufferBinding vbb = {.buffer = ge.vbuf};
+    SDL_BindGPUVertexBuffers(rp, 0, &vbb, 1);
+    return rp;
+}
+
+/* One batch, with pipeline `pipe`, into a picture `div` times smaller than the target
+ * (1: the target itself). *last_pipe and *prev: what the pass already has bound. */
+static void draw_batch(SDL_GPURenderPass *rp, SDL_GPUCommandBuffer *cb, const Batch *b, int pipe, int div,
+                       int *last_pipe, const Batch **prev)
+{
+    if (pipe != *last_pipe) {
+        SDL_BindGPUGraphicsPipeline(rp, ge.pipes[pipe].p);
+        *last_pipe = pipe;
+    }
+    const Batch *p = *prev;
+    if (!p || p->tex != b->tex || p->sampler != b->sampler) {
+        SDL_GPUTextureSamplerBinding tsb = {.texture = b->tex >= 0 ? ge.tex[b->tex].tex : white(),
+                                            .sampler = sampler(b->sampler)};
+        SDL_BindGPUFragmentSamplers(rp, 0, &tsb, 1);
+    }
+    if (!p || p->st_ref != b->st_ref)
+        SDL_SetGPUStencilReference(rp, b->st_ref);
+    if (!p || memcmp(&p->frag, &b->frag, sizeof b->frag))
+        SDL_PushGPUFragmentUniformData(cb, 0, &b->frag, sizeof b->frag);
+    *prev = b;
+    /* The scissor is in target pixels, a multiple of the scale, so of div too. */
+    SDL_Rect r = {b->sx / div, b->sy / div, b->sw / div, b->sh / div};
+    SDL_SetGPUScissor(rp, &r);
+    SDL_FColor c = {b->bc[0], b->bc[1], b->bc[2], b->bc[3]};
+    SDL_SetGPUBlendConstants(rp, c);
+    SDL_DrawGPUPrimitives(rp, (Uint32)b->count, 1, (Uint32)b->first, 0);
+}
+
+/* ---- See-through effects drawn smaller ----
+ * A battle's big see-through effects (the barrier's ef_wal00, ten copies at once next
+ * to the camera) cover the whole picture many times over: at 8x with 2x anti-aliasing
+ * that is ten times 33 million blended pixels a frame. A run of such primitives in a
+ * row (psp_gpu_ge_draw marks them) is drawn instead into a picture `div` times smaller
+ * (fx_div: by default the anti-aliasing's factor, so at the internal resolution the
+ * player picked), against the scene's depth shrunk to that size, then laid over the
+ * target in one pass. The smaller picture starts black with alpha 1: an additive
+ * primitive adds to its colour, an alpha-blended one blends its colour and multiplies
+ * its alpha by 1 - source alpha, so that alpha is how much of the scene still shows.
+ * Laid over: target = effects + target x alpha, the same sum (or the same chain of
+ * alpha blends, in the same order) as drawing them straight in. The target's own alpha
+ * (the PSP's stencil bits) isn't written by them. docs/DESIGN.md has the plan,
+ * docs/mod-features/effects-resolution.md the setting. */
+
+void psp_gpu_set_effects_resolution(int mode)
+{
+    SDL_SetAtomicInt(&ge.fx_mode, mode < 0 ? 0 : mode > 3 ? 3 : mode);
+}
+
+uint32_t psp_gpu_fx_runs(void) { return ge.fx_runs; }
+
+/* How many times smaller the effects picture is for target t (1: not drawn that way).
+ * Setting 1 = the anti-aliasing's factor, 2 = twice that, 3 = four times; lowered
+ * until it divides the target's scale. */
+static int fx_div(const GTarget *t)
+{
+    int mode = SDL_GetAtomicInt(&ge.fx_mode);
+    if (mode <= 0 || !depth_sampled())
+        return 1;
+    int d = t->aa << (mode - 1);
+    while (d > 1 && t->scale % d)
+        d--;
+    return d;
+}
+
+static bool fx_pipes(void)
+{
+    if (ge.fx_depth_pipe && ge.fx_over_pipe)
+        return true;
+    SDL_GPUShader *vs = shader(k_present_vert_spv, sizeof k_present_vert_spv, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0);
+    SDL_GPUShader *fd = shader(k_fx_depth_frag_spv, sizeof k_fx_depth_frag_spv, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    SDL_GPUShader *fo = shader(k_fx_over_frag_spv, sizeof k_fx_over_frag_spv, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1);
+    if (vs && fd && !ge.fx_depth_pipe) {
+        SDL_GPUGraphicsPipelineCreateInfo pi = {
+            .vertex_shader = vs,
+            .fragment_shader = fd,
+            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+            .depth_stencil_state = {.compare_op = SDL_GPU_COMPAREOP_ALWAYS, .enable_depth_test = true,
+                                    .enable_depth_write = true},
+            .target_info = {.num_color_targets = 0, .depth_stencil_format = ds_format(),
+                            .has_depth_stencil_target = true},
+        };
+        ge.fx_depth_pipe = SDL_CreateGPUGraphicsPipeline(g.dev, &pi);
+    }
+    if (vs && fo && !ge.fx_over_pipe) {
+        SDL_GPUColorTargetDescription ct = {
+            .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+            .blend_state = {
+                .enable_blend = true,
+                .src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+                .color_blend_op = SDL_GPU_BLENDOP_ADD,
+                .src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO,
+                .dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE,
+                .alpha_blend_op = SDL_GPU_BLENDOP_ADD,
+            },
+        };
+        SDL_GPUGraphicsPipelineCreateInfo pi = {
+            .vertex_shader = vs,
+            .fragment_shader = fo,
+            .primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+            .target_info = {.color_target_descriptions = &ct, .num_color_targets = 1},
+        };
+        ge.fx_over_pipe = SDL_CreateGPUGraphicsPipeline(g.dev, &pi);
+    }
+    if (vs) SDL_ReleaseGPUShader(g.dev, vs);
+    if (fd) SDL_ReleaseGPUShader(g.dev, fd);
+    if (fo) SDL_ReleaseGPUShader(g.dev, fo);
+    if (!ge.fx_depth_pipe || !ge.fx_over_pipe) {
+        SDL_Log("[gpu] the smaller effects picture is off (pipelines failed: %s)", SDL_GetError());
+        ge.depth_sampled = -1;
+        return false;
+    }
+    return true;
+}
+
+/* The smaller pictures for target t at w x h. */
+static bool fx_textures(GTarget *t, int w, int h)
+{
+    if (t->fx_color && t->fx_w == w && t->fx_h == h)
+        return true;
+    if (t->fx_color) SDL_ReleaseGPUTexture(g.dev, t->fx_color);
+    if (t->fx_depth) SDL_ReleaseGPUTexture(g.dev, t->fx_depth);
+    SDL_GPUTextureCreateInfo ti = {.type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                   .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+                                   .width = (Uint32)w, .height = (Uint32)h, .layer_count_or_depth = 1,
+                                   .num_levels = 1};
+    t->fx_color = SDL_CreateGPUTexture(g.dev, &ti);
+    ti.format = ds_format();
+    ti.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    t->fx_depth = SDL_CreateGPUTexture(g.dev, &ti);
+    t->fx_w = w;
+    t->fx_h = h;
+    if (t->fx_color && t->fx_depth)
+        return true;
+    if (t->fx_color) SDL_ReleaseGPUTexture(g.dev, t->fx_color);
+    if (t->fx_depth) SDL_ReleaseGPUTexture(g.dev, t->fx_depth);
+    t->fx_color = t->fx_depth = NULL;
+    t->fx_w = t->fx_h = 0;
+    return false;
+}
+
+/* Where the run of marked batches starting at i ends (the first one past it), if it is
+ * worth drawing smaller: its triangles cover their box at least twice over on average
+ * (ten copies of the barrier's wall), and the box isn't tiny. Otherwise i: drawn as
+ * usual (one spark costs less than the two extra passes). */
+static int fx_run_end(int i)
+{
+    GTarget *t = ge.b[i].t;
+    if (ge.b[i].fx_pipe < 0)
+        return i;
+    float area = 0, x0 = GT_W, y0 = GT_H, x1 = 0, y1 = 0;
+    int j = i;
+    for (; j < ge.nb && ge.b[j].t == t && ge.b[j].fx_pipe >= 0; j++) {
+        const Batch *b = &ge.b[j];
+        area += b->area;
+        x0 = SDL_min(x0, b->bx0), y0 = SDL_min(y0, b->by0), x1 = SDL_max(x1, b->bx1), y1 = SDL_max(y1, b->by1);
+    }
+    float box = x1 > x0 && y1 > y0 ? (x1 - x0) * (y1 - y0) : 0.0f;
+    if (box < 32.0f * 32.0f || area < 2.0f * box)
+        return i;
+    int d = fx_div(t);
+    if (d <= 1 || !fx_pipes())
+        return i;
+    int fs = t->scale / d;
+    if (!fx_textures(t, GT_W * fs, GT_H * fs))
+        return i;
+    return j;
+}
+
+/* Batches i..j-1 (one target's run, fx_run_end) drawn smaller and laid over the target. */
+static void fx_run(SDL_GPUCommandBuffer *cb, GTarget *t, int i, int j)
+{
+    int d = fx_div(t), fs = t->scale / d;
+    /* The run's box in 1x pixels, whole pixels. */
+    float fx0 = GT_W, fy0 = GT_H, fx1 = 0, fy1 = 0;
+    for (int k = i; k < j; k++) {
+        fx0 = SDL_min(fx0, ge.b[k].bx0), fy0 = SDL_min(fy0, ge.b[k].by0);
+        fx1 = SDL_max(fx1, ge.b[k].bx1), fy1 = SDL_max(fy1, ge.b[k].by1);
+    }
+    int x0 = (int)floorf(fx0), y0 = (int)floorf(fy0), x1 = (int)ceilf(fx1), y1 = (int)ceilf(fy1);
+    x0 = SDL_max(x0, 0), y0 = SDL_max(y0, 0), x1 = SDL_min(x1, GT_W), y1 = SDL_min(y1, GT_H);
+    int32_t n[4] = {d, 0, 0, 0};
+    /* 1: the scene's depth so far, shrunk (the middle sample of each d x d block). */
+    SDL_GPUDepthStencilTargetInfo dt = {.texture = t->fx_depth, .load_op = SDL_GPU_LOADOP_DONT_CARE,
+                                        .store_op = SDL_GPU_STOREOP_STORE,
+                                        .stencil_load_op = SDL_GPU_LOADOP_DONT_CARE,
+                                        .stencil_store_op = SDL_GPU_STOREOP_DONT_CARE};
+    SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, NULL, 0, &dt);
+    if (!rp)
+        return;
+    SDL_BindGPUGraphicsPipeline(rp, ge.fx_depth_pipe);
+    SDL_GPUTextureSamplerBinding sb = {.texture = t->depth, .sampler = g.nearest};
+    SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+    SDL_PushGPUFragmentUniformData(cb, 0, n, sizeof n);
+    SDL_Rect box = {x0 * fs, y0 * fs, (x1 - x0) * fs, (y1 - y0) * fs};
+    SDL_SetGPUScissor(rp, &box);
+    SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(rp);
+    /* 2: the run, into the smaller picture (black, alpha 1: all of the scene shows). */
+    SDL_GPUColorTargetInfo ct = {.texture = t->fx_color, .load_op = SDL_GPU_LOADOP_CLEAR,
+                                 .clear_color = {0.0f, 0.0f, 0.0f, 1.0f}, .store_op = SDL_GPU_STOREOP_STORE};
+    dt.load_op = SDL_GPU_LOADOP_LOAD;
+    dt.store_op = SDL_GPU_STOREOP_DONT_CARE;
+    rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
+    if (!rp)
+        return;
+    SDL_GPUBufferBinding vbb = {.buffer = ge.vbuf};
+    SDL_BindGPUVertexBuffers(rp, 0, &vbb, 1);
+    int last_pipe = -1;
+    const Batch *prev = NULL;
+    for (int k = i; k < j; k++)
+        draw_batch(rp, cb, &ge.b[k], ge.b[k].fx_pipe, d, &last_pipe, &prev);
+    SDL_EndGPURenderPass(rp);
+    /* 3: laid over the target: colour + target x alpha, the box only. */
+    SDL_GPUColorTargetInfo ot = {.texture = t->color, .load_op = SDL_GPU_LOADOP_LOAD,
+                                 .store_op = SDL_GPU_STOREOP_STORE};
+    rp = SDL_BeginGPURenderPass(cb, &ot, 1, NULL);
+    if (!rp)
+        return;
+    SDL_BindGPUGraphicsPipeline(rp, ge.fx_over_pipe);
+    sb.texture = t->fx_color;
+    SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
+    SDL_PushGPUFragmentUniformData(cb, 0, n, sizeof n);
+    box = (SDL_Rect){x0 * t->scale, y0 * t->scale, (x1 - x0) * t->scale, (y1 - y0) * t->scale};
+    SDL_SetGPUScissor(rp, &box);
+    SDL_DrawGPUPrimitives(rp, 3, 1, 0, 0);
+    SDL_EndGPURenderPass(rp);
+    ge.fx_runs++;
 }
 
 void psp_gpu_ge_flush(void)
@@ -1257,44 +1629,23 @@ void psp_gpu_ge_flush(void)
     SDL_PushGPUVertexUniformData(cb, 0, scale, sizeof scale);
     for (int i = 0; i < ge.nb;) {
         GTarget *t = ge.b[i].t;
-        SDL_GPUColorTargetInfo ct = {.texture = t->color, .load_op = SDL_GPU_LOADOP_LOAD,
-                                     .store_op = SDL_GPU_STOREOP_STORE};
-        SDL_GPUDepthStencilTargetInfo dt = {
-            .texture = t->depth,
-            .load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-            .store_op = SDL_GPU_STOREOP_STORE,
-            .clear_depth = 0.0f,
-            .stencil_load_op = t->fresh_depth ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
-            .stencil_store_op = SDL_GPU_STOREOP_STORE,
-            .clear_stencil = 0,
-        };
-        t->fresh_depth = false;
-        SDL_GPURenderPass *rp = SDL_BeginGPURenderPass(cb, &ct, 1, &dt);
-        SDL_GPUBufferBinding vbb = {.buffer = ge.vbuf};
-        SDL_BindGPUVertexBuffers(rp, 0, &vbb, 1);
+        SDL_GPURenderPass *rp = main_pass(cb, t);
         int last_pipe = -1;
         const Batch *prev = NULL;
-        for (; i < ge.nb && ge.b[i].t == t; i++) {
-            const Batch *b = &ge.b[i];
-            if (b->pipe != last_pipe) {
-                SDL_BindGPUGraphicsPipeline(rp, ge.pipes[b->pipe].p);
-                last_pipe = b->pipe;
+        while (i < ge.nb && ge.b[i].t == t) {
+            int j = fx_run_end(i);
+            if (j > i) {
+                /* A run of see-through primitives drawn smaller, then the pass goes on. */
+                SDL_EndGPURenderPass(rp);
+                fx_run(cb, t, i, j);
+                i = j;
+                rp = main_pass(cb, t);
+                last_pipe = -1;
+                prev = NULL;
+                continue;
             }
-            if (!prev || prev->tex != b->tex || prev->sampler != b->sampler) {
-                SDL_GPUTextureSamplerBinding tsb = {.texture = b->tex >= 0 ? ge.tex[b->tex].tex : white(),
-                                                    .sampler = sampler(b->sampler)};
-                SDL_BindGPUFragmentSamplers(rp, 0, &tsb, 1);
-            }
-            if (!prev || prev->st_ref != b->st_ref)
-                SDL_SetGPUStencilReference(rp, b->st_ref);
-            if (!prev || memcmp(&prev->frag, &b->frag, sizeof b->frag))
-                SDL_PushGPUFragmentUniformData(cb, 0, &b->frag, sizeof b->frag);
-            prev = b;
-            SDL_Rect r = {b->sx, b->sy, b->sw, b->sh};
-            SDL_SetGPUScissor(rp, &r);
-            SDL_FColor c = {b->bc[0], b->bc[1], b->bc[2], b->bc[3]};
-            SDL_SetGPUBlendConstants(rp, c);
-            SDL_DrawGPUPrimitives(rp, (Uint32)b->count, 1, (Uint32)b->first, 0);
+            draw_batch(rp, cb, &ge.b[i], ge.b[i].pipe, 1, &last_pipe, &prev);
+            i++;
         }
         SDL_EndGPURenderPass(rp);
     }
