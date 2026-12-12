@@ -6,7 +6,7 @@
  * FILES buffer); when saving, a "New Data" entry follows the files (type 1, while the
  * list has fewer than 0x400). Four rows show at a time, 0x33 apart, and scroll.
  * Choosing a file to save over asks first; New Data opens the keyboard on "NEWDATA"
- * (FUN_08a62160: "Enter data name.", up to 8 characters), and a name that's taken asks
+ * (FUN_08a62160: the name-entry title, up to 8 characters), and a name that's taken asks
  * to overwrite. The name rule is the game's help line: A-Z and 0-9, not starting with
  * ICON, PIC or SND. */
 #ifndef GAME_SAVE_FILES_H

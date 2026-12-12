@@ -1244,7 +1244,7 @@ static void open_tool(int tool)
         break;
     }
     case TOOL_GRID: g.grid = !g.grid; break;
-    case TOOL_DELETE: /* mode 9: "Delete image?" */
+    case TOOL_DELETE: /* mode 9: the delete-image question */
         ui_ask_open(&g.ask, hard_string(0xBA), yes_no(0x1F), yes_no(0x20), 1);
         push(E_DELETE);
         break;

@@ -3,6 +3,9 @@
 #include "pgchip.h"
 
 #include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include "gamedata.h"
 
 #include "okedb.h"
 
@@ -458,23 +461,23 @@ void pgchip_update(PgChipVm *vm, float dt, PgChipTarget *target, PgChipHistory *
     }
 }
 
-/* PGCHIP::GetCommandName (English names as shown in the game). */
+/* PGCHIP::GetCommandName (FUN_089fd570): the chip's name, read from the game's own
+ * table in EBOOT.elf (pointers at 0x08c85100, types 1-0x35), so the repo holds no copy of
+ * the game's text. Without a loaded EBOOT (tools, tests without the disc) it falls back to
+ * the chip's type number. */
+#define CHIP_NAME_TABLE 0x00481100u
+
 const char *pgchip_type_name(int type)
 {
-    static const char *const names[PGCHIP_TYPE_END] = {
-        "(none)", "NOP", "Halt", "Wait", "Call Sub-Program", "Input Counter",
-        "Control Counter", "Send Counter", "Receive Counter", "Button Input",
-        "Determine Remaining", "Assess Battle Area", "Scan for OKE", "Scan for Obstacles",
-        "Scan for Projectiles", "Status Assessment", "Action Assessment", "Random Branching",
-        "Assess Time", "Assess Target Loc.", "Assess Location From Target",
-        "Assess Target Mov.", "Assess Target Code", "Assess Target Lock-On Alert",
-        "Assess Target Weapon", "Assess Line of Fire", "Assess Counter", "Button Assignment",
-        "Assess Analog", "Halt Action", "Move", "Rotate", "Jump", "Quick Movement",
-        "Quick Rotation", "Attack", "Defense", "Special Move", "Select and Fire",
-        "Firing Direction", "Counter-Type Reticle", "Start Reticle", "Move Reticle",
-        "Shoot Reticle", "Set Flying Altitude", "Activate Option", "Lock-On",
-        "Auto-Rotate Targ.", "Change Sight Location", "Counter and Lock-On", "Cancel Lock-On",
-        "Change Camera View", "Alert", "Return",
-    };
-    return type >= 0 && type < PGCHIP_TYPE_END ? names[type] : "?";
+    if (type <= 0 || type >= PGCHIP_TYPE_END)
+        return type == 0 ? "(none)" : "?";
+    uint32_t p = gamedata_word(CHIP_NAME_TABLE + 4u * (uint32_t)type, 0);
+    if (p >= 0x08804000u)
+        p -= 0x08804000u;
+    const char *s = p ? gamedata_string(p) : NULL;
+    if (s && s[0])
+        return s;
+    static char fallback[PGCHIP_TYPE_END][12];
+    snprintf(fallback[type], sizeof fallback[type], "chip 0x%02X", type);
+    return fallback[type];
 }

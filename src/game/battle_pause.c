@@ -63,7 +63,7 @@ enum {
 /* Network Play (CNetBattlePauseInfoWnd, net_info_wnd.cpp: FUN_0896b588 / FUN_0896b644
  * show / FUN_0896b778 hide / FUN_0896bab0 draw). The battle HUD (FUN_08916a2c) shows it
  * at (0xF0, 0x70) while another player's frame has a flag: text 1 "Paused" for START,
- * 2 "Viewing the menu." for SELECT (the menu's wins); ids from the table at
+ * 2 menu-open notice for SELECT (the menu's wins); ids from the table at
  * 0x08c04fcc. */
 #define NET_MENU_MASK 0x107Fu /* FUN_0882c210 with CBattleScene +0xd4b60 (a network battle) */
 #define STR_NET_PAUSED 0x4D
@@ -261,7 +261,7 @@ static void open_menu(void)
         r->disabled = r->type == BMENU_NOTES || r->type == BMENU_REPLAY_CAMERA;
     }
     Row *cam = row_of(BMENU_CAMERA);
-    if (cam && m.manual) { /* "You can't change the camera mode while controlling an OKE." */
+    if (cam && m.manual) { /* no camera change while piloting message */
         cam->disabled = true;
         cam->choice = 1;
         if (m.cursor == (int)(cam - m.row) && m.rows > 1)

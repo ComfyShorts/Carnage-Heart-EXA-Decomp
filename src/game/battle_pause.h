@@ -88,7 +88,7 @@ void battle_pause_draw(void);  /* over the HUD */
 /* Network Play (after battle_pause_reset). START / SELECT only change the flags this
  * PC sends with its pad (battle_pause_net_flags); each stepped lockstep frame then
  * gives this PC's own flags back, which pause / open the menu, and the other players'
- * flags, which show "Paused" / "Viewing the menu." (CNetBattlePauseInfoWnd). */
+ * flags, which show "Paused" / menu-open notice (CNetBattlePauseInfoWnd). */
 void battle_pause_set_net(bool on);
 uint8_t battle_pause_net_flags(void);
 void battle_pause_net_frame(uint8_t own, uint8_t others);

@@ -25,7 +25,7 @@
  * (0x8C, 0x2D): From other OKE Card shows the card grid (+0xCD0, FUN_088ac96c), From
  * Save Data loads another save's cards in place of this one's for the grid
  * (CCarryInSaveData, FUN_088ab508 / FUN_088acc1c); a card's notes then replace these
- * after "Copy notes?" (FUN_088a9154 / FUN_088a93a8). Save Template File (the marking
+ * after the copy-notes question (FUN_088a9154 / FUN_088a93a8). Save Template File (the marking
  * menu's fourth item, FUN_088abe74) opens the template list at (0x8C, 0x54) and the
  * keyboard for the template's name (FUN_088a8b5c / FUN_088a8cdc). The templates are
  * in the shared block (savedata_note_template).
@@ -96,7 +96,7 @@ typedef enum {
     ST_PLACING,  /* state 4, +0xA0 1: the template follows the cursor */
     ST_COPY_MENU,/* state 4, +0xA0 2, +0xA4 -1: From other OKE Card / From Save Data */
     ST_PICK,     /* +0xA4 0 (another card) or 4 (a save's card): the card grid */
-    ST_PICK_ASK, /* +0xA4 1 / 5 "Copy notes?", 2 / 6 a notice */
+    ST_PICK_ASK, /* +0xA4 1 / 5 the copy-notes question, 2 / 6 a notice */
     ST_LOAD_KIND,/* +0xA4 3, the port's stand-in for the system's load list: Story or Battle */
     ST_LOAD_LIST,/* ... its files */
     ST_LOAD_READ,/* ... the file read */
@@ -137,7 +137,7 @@ static struct {
     UiPopup load_popup;      /* the port's Story / Battle Data choice */
     SaveFiles files;
     bool from_save;          /* the grid holds a save's cards (+0xA4 4..6) */
-    bool pick_copy;          /* ST_PICK_ASK: "Copy notes?" (else a notice) */
+    bool pick_copy;          /* ST_PICK_ASK: the copy-notes question (else a notice) */
     OkeCardGrid grid;        /* +0xCD0 */
     OkeDataBase *own_cards;  /* +0x3DA0: this save's cards while a save's are shown */
     int save_slot;           /* the template being saved to */
@@ -1402,8 +1402,8 @@ bool notes_title_hidden(void)
 /* The help window (+0x41C, set by the state's update): 0x128 / 0x12A on the list,
  * kept under the button keyboard; the menus' items (FUN_088a7c60 / FUN_088a7f18);
  * 0x130 on the template list, 0x12F saving to it; 0x129 moving or placing; 0x133 /
- * 0x134 on Copy from Card's rows (FUN_088a807c); 0x135 "Select an OKE Card." in the
- * grid's own help window (+0xBCC). PPSSPP shows 0x128 under "Delete all notes?". */
+ * 0x134 on Copy from Card's rows (FUN_088a807c); 0x135 pick-a-card help in the
+ * grid's own help window (+0xBCC). PPSSPP shows 0x128 under the delete-all-notes question. */
 const char *notes_help(void)
 {
     if (g.message)

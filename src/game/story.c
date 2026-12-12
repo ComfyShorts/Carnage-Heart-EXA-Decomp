@@ -37,8 +37,8 @@
 
 /* The message strings (FUN_088af824, the table at 0x08c7a6b0). */
 #define MSG_TABLE 0x004766B0u
-#define MSG_SAVE_PROGRESS 0x38 /* "Save your progress?" */
-#define MSG_SAVE_CLEARED 0x39  /* "Save cleared data?" */
+#define MSG_SAVE_PROGRESS 0x38 /* the save-progress question */
+#define MSG_SAVE_CLEARED 0x39  /* the save-cleared question */
 /* The question's Yes / No, as the entrance takes them (CDesignString 5,
  * CBattleTestString 32 at 0x08c6ad50). */
 #define NO_STRING_PTR (0x00466D50u + 4u * 32u)

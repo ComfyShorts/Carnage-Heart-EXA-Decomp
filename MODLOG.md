@@ -2,6 +2,45 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Audit clean-up: chip names from the EBOOT, game text out of comments, licence notes
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-ywr79s` (not merged)
+- **What changed:**
+  - `pgchip_type_name()` (`src/game/pgchip.c`) no longer keeps a copy of the game's 53 chip
+    names. It reads them from the game's own table in EBOOT.elf (pointers at `0x08c85100`,
+    file address `0x481100`), as Software Setup, Battle Mode and Matchmaking already do.
+    Without a loaded EBOOT it returns "chip 0xNN". `tools/okedb.py dump` does the same from
+    `orig/EBOOT.elf`.
+  - About 110 comments that quoted the game's messages word for word now describe them in
+    a few words instead (for example "the cancel-load question"). Short screen and menu
+    titles stay as names. No code or displayed text changed.
+  - `LICENSE`, `README.md` and `res/psp-buttons/README.md` name ENet (MIT) and say that the
+    PNG versions of the StrategyWiki button pictures in
+    `src/overlay/gen/psp_button_icons.h` stay under CC BY-SA 3.0; the generated header (and
+    `tools/build_button_icons.sh`, which writes it) now says so at the top.
+  - README: Obst. Dam. now breaks scenery (PRs 112-116), the old "no breakable obstacles"
+    line is gone.
+- **Why:** the public-sharing audit (AGENTS.md rule 2: don't copy the game's tables or
+  strings; licence notes incomplete; stale README line).
+- **Real or guess or not tested:**
+  - the table address and reading method: real (the same table `oke_soft.c` `chip_name()`
+    and `matchmake.c` read).
+  - the names read from the EBOOT are the same as the old copy: not tested (no disc in the
+    cloud). They are only used in the port's manual-OKE button hints (for chips other than
+    the move / fire ones) and in test logs.
+  - `okedb.py` reading: checked on a made-up ELF only; not tested on the real EBOOT.
+  - cloud Linux build: real, no warnings. ctest: 96 pass or skip; the 26 battle tests that
+    need the disc fail with "SKIP: game files not found" (they don't use the skip code; same
+    before this change). Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle with a
+  manual OKE whose Button Assignment leads to a chip that isn't a move or fire chip: the hint
+  shows that chip's name as before. Linux with the disc: `ctest --test-dir build/pc-m32`.
+- **Docs updated:** `LICENSE`, `README.md`, `res/psp-buttons/README.md`.
+- **Known gaps:** a few fallback strings shown on screen (for example the save screens' "same
+  name" question) are written in the code; they were left alone so nothing on screen
+  changes. Docs still name the chips (that is describing the program format).
+
 ## 2026-12-12: Remove official art from res/ (public repo audit)
 
 - **Date:** 2026-12-12

@@ -18,12 +18,12 @@
 
 #define STR_NEW_DATA 0x00420548u   /* "New Data" (0x08c857c8) */
 #define STR_DATE 0x0042055Cu       /* "     %02d:%02d %02d/%02d/%04d" (0x08c857d0) */
-#define STR_ENTER_NAME 0x004243F0u /* "Enter data name." (0x08c88cac -> 0x08c283f0) */
-#define STR_NAME_RULE 0x00436DC4u  /* "A - Z and 0 - 9 can be used for the data name..." */
+#define STR_ENTER_NAME 0x004243F0u /* the name-entry title (0x08c88cac -> 0x08c283f0) */
+#define STR_NAME_RULE 0x00436DC4u  /* the allowed-characters help */
 #define STR_NO_PTR (0x00466D50u + 4u * 32u) /* CBattleTestString 32, "No" */
 /* The transfer kinds' own texts (CSaveMngr types 5, 7, 8):
  *   - the messages, 0x19 pointers a type from 0x0048779C (Team, then Match, then
- *     Rating Result: 3 "loaded", 4 "saved", 7 "Overwrite ...?", 9 "... same name.
+ *     Rating Result: 3 "loaded", 4 "saved", 7 the overwrite question, 9 "... same name.
  *     Overwrite?", 13 "There's no ... in the recording media.", 19 "... is corrupt.");
  *   - the help lines (0x00484C18, 4 bytes an id): 2 / 3 Team, 9 / 0xA Match, 0x10
  *     Rating Result (save / load);

@@ -6,7 +6,7 @@
  * game port (or the next free one, so several copies can run on one PC) and says so
  * on the LAN port once a second (pcnet's LAN discovery). The others it hears are the
  * players it may send to, at most 5 as on the PSP. A sender picks one; the two PCs
- * connect; the receiver is asked "Receive %s's data?"; when it says yes both go on to
+ * connect; the receiver is asked the receive question (with %s); when it says yes both go on to
  * the exchange, where the sender sends one team at a time.
  *
  * The messages are the port's own (the PSP's are ad hoc matching and PTP packets);
@@ -30,23 +30,23 @@
 /* CNet's states as CNetModeMngr reads them (FUN_08968d18). */
 typedef enum SwapState {
     SWAP_OFF = -1,       /* closed, or left (-1 / 4: Wireless Connection ends) */
-    SWAP_CONNECTING = 1, /* "Connecting... Please wait." */
+    SWAP_CONNECTING = 1, /* connecting notice */
     SWAP_ROOM = 5,       /* in the matching room: pick a player */
-    SWAP_CHECKING = 6,   /* sender: "Checking data sent to %s..." */
-    SWAP_ASKED = 7,      /* receiver: "Receive %s's data?" */
+    SWAP_CHECKING = 6,   /* sender: checking notice (with %s) */
+    SWAP_ASKED = 7,      /* receiver: the receive question (with %s) */
     SWAP_REFUSED = 8,    /* sender: the request failed (swap_refusal) */
     SWAP_CANCELED = 10,  /* the sender took the request back (or gave up after 10 s) */
     SWAP_EXCHANGE = 15,  /* 0xF: the data link is up */
-    SWAP_ERROR = 18,     /* 0x12: "Communication error occurred." */
+    SWAP_ERROR = 18,     /* 0x12: communication-error notice */
 } SwapState;
 
 /* FUN_08968dfc's refusals, with the game's texts. */
 typedef enum SwapRefusal {
-    SWAP_REFUSE_DECLINED = 0,       /* "Receive request has been declined." */
-    SWAP_REFUSE_BUSY = 1,           /* "Communicating with other players..." */
-    SWAP_REFUSE_NOT_WAITING = 2,    /* "Request could not be sent. Players are not waiting..." */
-    SWAP_REFUSE_ERROR = 3,          /* "Communication error occurred. Unable to connect..." */
-    SWAP_REFUSE_NOT_REGISTERED = 4, /* "Sender is not registered in the receiver's matching room..." */
+    SWAP_REFUSE_DECLINED = 0,       /* request-declined notice */
+    SWAP_REFUSE_BUSY = 1,           /* busy notice */
+    SWAP_REFUSE_NOT_WAITING = 2,    /* players-not-waiting notice */
+    SWAP_REFUSE_ERROR = 3,          /* cannot-connect notice */
+    SWAP_REFUSE_NOT_REGISTERED = 4, /* sender-not-registered notice */
 } SwapRefusal;
 
 /* The exchange's packet types (CNetModeMngr's PACKET_TYPE_*). */

@@ -13,10 +13,10 @@
 
 /* CNetPlayString ids (docs/network-play.md 3.1) */
 enum {
-    S_HOST_ENDED = 0x06,    /* "Wireless play has ended. Return to Title Screen." */
-    S_DISCONNECTED = 0x0B,  /* "Communication has been disconnected. ..." */
-    S_ALL_GONE = 0x0D,      /* "Disconnected from all players. ..." */
-    S_PLAYER_GONE = 0xB1,   /* "Player %s is disconnected." */
+    S_HOST_ENDED = 0x06,    /* host-ended notice */
+    S_DISCONNECTED = 0x0B,  /* disconnected notice */
+    S_ALL_GONE = 0x0D,      /* everyone-gone notice */
+    S_PLAYER_GONE = 0xB1,   /* player-left notice (with %s) */
 };
 
 static struct {

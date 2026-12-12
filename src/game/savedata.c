@@ -39,12 +39,12 @@ SaveState g_save;
 #define STR_STORY_DATA 0x00437D58u
 #define STR_PLAYER_NAME_PTR 0x004879B0u
 #define STR_TEAM_FOLDER 0x00437D78u            /* "Team Data folder" (0x08c3bd78) */
-#define STR_TEAM_FOLDER_DETAIL_PTR 0x004879B8u /* "Team Cards for transfers are stored here." */
+#define STR_TEAM_FOLDER_DETAIL_PTR 0x004879B8u /* Team folder description */
 #define STR_MATCH_FOLDER 0x00437D8Cu            /* "Match Data folder" (0x08c3bd8c) */
-#define STR_MATCH_FOLDER_DETAIL_PTR 0x004879BCu /* "Match Cards are stored here." */
+#define STR_MATCH_FOLDER_DETAIL_PTR 0x004879BCu /* Match folder description */
 #define STR_RATE_FOLDER 0x00437DA0u             /* "Rating Result Data folder" (0x08c3bda0) */
-#define STR_RATE_FOLDER_DETAIL_PTR 0x004879C0u  /* "Rating Result Data is stored here." */
-#define STR_STORY_OPEN_PTR 0x004879ACu  /* "Story Mode: Not Completed" */
+#define STR_RATE_FOLDER_DETAIL_PTR 0x004879C0u  /* Rating folder description */
+#define STR_STORY_OPEN_PTR 0x004879ACu  /* story-not-completed line */
 #define STR_STORY_DONE_PTR 0x004879A8u
 #define STR_PLAY_TIME 0x00437ECCu       /* the play-time line, a format with three %d */
 #define ICON_PATHS 0x004818D4u          /* parts/icon/icon0_*.png by save type */
@@ -53,7 +53,7 @@ SaveState g_save;
 #define ARENA_RECORDS 0x0044DC10u
 #define ARENA_STRIDE 0x3C0u
 #define STR_REPLAY_FOLDER 0x00437DE4u        /* "Replay Data folder" */
-#define STR_REPLAY_FOLDER_DETAIL 0x004379ACu /* "Replay Data is stored here." */
+#define STR_REPLAY_FOLDER_DETAIL 0x004379ACu /* Replay folder description */
 #define TEAM_NAMES 0x00487A08u          /* "Team 01".. (PTR_s_Team_01_08c8ba08), 16 */
 #define TEAM_STRINGS 0x00487A60u        /* CTeamFormationString (FUN_08ac7d54), 0x4B */
 

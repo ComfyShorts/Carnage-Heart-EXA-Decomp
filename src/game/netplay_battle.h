@@ -63,7 +63,7 @@ const char *netplay_battle_take_notice(bool *ends);
 /* Whether a notice waits (not taken), and whether it ends Network Play. */
 bool netplay_battle_notice_pending(bool *ends);
 
-/* Host: "End network play and return to Title Screen?" was answered yes: the others
+/* Host: the end-network-play question was answered yes: the others
  * are told. */
 void netplay_battle_end_play(void);
 /* Network battles (PR 7a). Host: the battle to start, sent to everybody. Client: the

@@ -69,7 +69,7 @@
 /* card offsets */
 #define C_STATUS 0x000
 #define C_NAME 0x004
-#define C_NAME_MAX 12 /* help 0x85: "You can use up to 12 characters." */
+#define C_NAME_MAX 12 /* help 0x85: the 12-character limit help */
 #define C_ENTRIES 0x020
 #define C_ENTRY 0x024  /* 16 x 0x1C: +0 team, +0x14, +0x18 progress (-1) */
 #define C_ORDER 0x1E4  /* 16 words */
@@ -327,7 +327,7 @@ typedef enum {
     MM_FILES,    /* CMatchFileWnd: the MATCH / RATE folder's list */
     MM_FILES_IO, /* CMatchFileWnd states 3-6: the file being saved or loaded */
     /* Start Match: CMatchMakeProgressMngr (ctor FUN_089597cc), its modes 0/1 the chart
-     * or table with the next battle, 2 the ranking, 6 "Battle stopped." (4 and 5, the
+     * or table with the next battle, 2 the ranking, 6 battle-stopped notice (4 and 5, the
      * yes / no questions, are MM_ASK). */
     MM_PROGRESS,
     MM_RANKING,
@@ -452,7 +452,7 @@ static void refresh_items(void)
         if (installed)
             grey(&g.top, 4, true, 0xC3);
     }
-    if (s_net.on) { /* "Can't use during wireless play." (0xC2) */
+    if (s_net.on) { /* not-in-wireless-play message (0xC2) */
         grey(&g.top, 4, true, 0xC2);
         grey(&g.top, 5, true, 0xC2);
     }
@@ -1489,7 +1489,7 @@ void matchmake_battle_over(bool completed)
         progress_begin();
         return;
     }
-    g.mode = MM_STOPPED; /* begin(2): mode 6, "Battle stopped." */
+    g.mode = MM_STOPPED; /* begin(2): mode 6, battle-stopped notice */
 }
 
 /* Change Battle Card (FUN_08929d34): triangle held, the D-pad moves the next battle to
@@ -2734,8 +2734,8 @@ static const char *help_text(void)
 
 /* The title bands: Battle Mode's, then "Matchmaking" (string 2) and the screen's
  * title (FUN_08950754's ids), colour 4. */
-/* The save manager's help while it works: 0xB / 0xC "Saving / Loading Match Data...",
- * 0x12 "Saving Rating Result Data..." (0x00484C18). */
+/* The save manager's help while it works: 0xB / 0xC saving / loading notices,
+ * 0x12 saving-results notice (0x00484C18). */
 static const char *io_help(void)
 {
     uint32_t id = g.xfer_op == 2 ? 0x12 : g.xfer_op == 1 ? 0xB : 0xC;
