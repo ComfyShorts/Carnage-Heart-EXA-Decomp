@@ -255,6 +255,51 @@ the same screen, its own strings).
 - **Titles**: 0x03 "Recruit Team" on the menu, 0x41 on the list, 0x42 while waiting
   and transferring (`FUN_089c9c94`).
 
+### 3.3 The Member Recruitment room, traced (2026-12-12, for PR 5c)
+
+`CNetPlayRecruitMemberParentMngr` (the host; init `FUN_089b5430`, mode begin
+`FUN_089b0c18`, update `FUN_089b0e04`) and its child manager (the client; the same
+screen, its strings are the host's + 9).
+
+- **Windows**: a `CTopMenuWnd` with Register Member / Enter Registration (0x6E / 0x6F),
+  help 0x97 / 0x98 (client 0xA0 / 0xA1); the edit window (`FUN_089a0364`, 0xF2 x 0x7A
+  at (0xC6, 0x1E)) with two teams of three slots: `CNetPlayRecruitMemberOkeParentWnd`
+  (`FUN_089acf50`), 0x30 square, x = slot * 0x46 + 0x44, y = 5 for team 1 and 0x42
+  for team 0, and a formation grid each at (6, 0xC) / (6, 0x49). Team 1 is "Member
+  Recruitment Team A" (0x70), team 0 "Team B" (0x71). The players' window
+  (`FUN_089b7f04`) at y 0xA3: plates 0x9D x 0x17, three a row, bf_tra_cap{b,g,o,p,r,y}
+  (0x2B4-0x2B9, the "d" pictures 0x2BA-0x2BF once the player has entered,
+  `FUN_089b9ce0`), the name at (+0x16, +4) in game colour 9 (0 once entered), lamps
+  caplamp_r (0x2CC, Team A) / caplamp_b (0x2CD).
+- **Modes (host)**: 5 menu (`FUN_089b269c`: cross asks 0x72 "cancel"; Register Member
+  -> 6; Enter Registration asks 0x73 -> 0xD). 6 slots (`FUN_089b27b4`): circle on a
+  free slot or one's own -> 8; square on one's own asks 0x75 "Unregister member?";
+  triangle on one's own -> 7 (formation, while triangle is held); cross -> menu. 8 the
+  card list (`FUN_089b6230`): circle runs the register check `FUN_089ae70c`.
+  9 waiting (`FUN_089b29b4`): the host goes on to 10 / 11 (transfer) when everybody
+  has entered (`FUN_089ba8dc`); cross asks 0x74. 0xC-0xF questions, 0x10-0x12 notices.
+- **Register check** `FUN_089ae70c`, in this order: the player has entered (9);
+  another player's OKE is in the slot (0); a blank card (4); load state over 2, that
+  is 130 % or more (7); the team's body weight without this slot's old OKE plus the
+  new one over 3 (5); a manual OKE when `FUN_089a2114` counts one already (6); else
+  OK. Notices: 0 -> 0x88, 1 -> 0x89, 4 -> 0x8A, 5 -> 0x8B, 6 -> 0x8C, 7 -> 0x8D,
+  8 -> 0x8E, else 0x8F. Taking an OKE out (`FUN_089aeb9c`): entered 5, empty 0, not
+  one's own 2, else OK.
+- **Items** (`FUN_089b37c8`): Enter Registration starts greyed with 0xA8 (nobody else
+  in); after that it is usable, with help 0x98 when the player has an OKE in a slot,
+  else 0xAB (client 0xAE).
+- **Help** (≈ line 258100 of the export): the item's help on the menu; 0x99 on the
+  slots (0x9A once the player has an OKE in one), 0x9B moving, 0x9C on the card list;
+  waiting 0x5E (nobody else in), 0x9E, 0x60 when everybody has entered. Key guide
+  (`FUN_089b6694`): 0x91 over one's own slot, 0x90 over a slot that can be chosen,
+  0x92 while moving, 0x96 "Cancel Entering Registration." while waiting.
+
+Not traced, guessed in the port: where the cursor starts (Team A's first slot), the
+spot a new OKE takes (the team's first free one, as Register Member does), which
+manual OKEs `FUN_089a2114` counts (the player's own in that team), where the
+bf_tra_playket / playsel frames sit on a slot (measured from the pictures), and that
+the players' OKEs travel as plain card data to the host, who keeps the slots.
+
 ## 4. How battles stay in sync
 
 **Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
@@ -443,8 +488,9 @@ the internet).
   [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
 - PR 4 (the game's network layer: rooms, joining, messages, pad packets): merged, PR 122.
 - PR 5 (screens) is split in three: 5a the lobby (merged, PR 123, section 3.1), 5b
-  the Team Recruitment room (done on the branch, not committed yet:
-  `src/game/netplay_team_room.c`, section 3.2), 5c the Member Recruitment room.
+  the Team Recruitment room (merged, PR 124, section 3.2), 5c the Member Recruitment
+  room (done on the branch, not committed yet: `src/game/netplay_member_room.c`,
+  section 3.3).
 
 ### What still needs tracing (done inside the PR that needs it)
 

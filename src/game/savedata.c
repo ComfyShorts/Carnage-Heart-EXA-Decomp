@@ -457,6 +457,34 @@ void savedata_net_team_clear(int slot)
     memset(&g_net_cards[slot * TEAM_MEMBERS], 0, TEAM_MEMBERS * sizeof(OkeDataBase));
 }
 
+void savedata_net_team_make(int slot, const char *name)
+{
+    if (slot < 0 || slot >= NET_TEAMS)
+        return;
+    savedata_net_team_clear(slot);
+    uint8_t *t = g_net_teams[slot];
+    new_team_card(t);
+    put_word(t, 1);
+    snprintf((char *)t + 0x250, TEAM_NAME_MAX, "%s", name ? name : "");
+}
+
+void savedata_net_team_set_member(int slot, int m, const OkeDataBase *card, int spot)
+{
+    if (slot < 0 || slot >= NET_TEAMS || m < 0 || m >= TEAM_MEMBERS)
+        return;
+    uint8_t *f = g_net_teams[slot] + 0x290 + 0x30 * m;
+    OkeDataBase *c = &g_net_cards[slot * TEAM_MEMBERS + m];
+    if (card) {
+        memcpy(c, card, sizeof *c);
+        put_word(f + 0x20, (uint32_t)NET_CARD(slot, m));
+        put_word(f + 0x24, (uint32_t)(spot >= 0 && spot < 9 ? spot : 0));
+    } else {
+        memset(c, 0, sizeof *c);
+        put_word(f + 0x20, 0xFFFFFFFFu);
+        put_word(f + 0x24, 0xFFFFFFFFu);
+    }
+}
+
 const OkeDataBase *savedata_card(int card)
 {
     if (card >= 0 && card < SAVE_CARDS)

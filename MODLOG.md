@@ -2,6 +2,38 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the Member Recruitment room (Network Play plan, PR 5c)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/netplay_member_room.c/.h`: the game's Member Recruitment room
+    screen, run by the lobby while it is in a member room: the menu Register Member /
+    Enter Registration, Team A and Team B's three slots each, the OKE card list with
+    the game's register check and its refusals, taking an OKE out, moving it on the
+    team's formation grid (triangle held), every player's cursor in their colour, the
+    players' plates with team lamps, the questions, waiting and the start. All text is
+    the game's (EBOOT.elf).
+  - The host keeps the slots (clients send their OKE card; the host checks it and
+    sends everyone the room's state); every PC rebuilds the two teams in the unsaved
+    Network Play slots NET_TEAM(1) (Team A) / NET_TEAM(0) (Team B) with new helpers
+    `savedata_net_team_make` / `savedata_net_team_set_member`.
+  - `netplay_lobby.c` runs the room instead of the plate-only screen of PR 5a.
+  - After the start: the same port message as the team room (the host's battle menu
+    is PR 6).
+  - ctest team_rules: 11 new checks of the register rules (other player's slot, blank,
+    overloaded, team weight, second manual OKE, teams follow the slots).
+- **Why:** step 5c of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - items, greying, help lines, key guides, titles, slot and grid places, plates and
+    lamps, register check, refusals, questions: real (traced, docs/network-play.md 3.3);
+  - guesses: where the cursor starts, the spot a new OKE takes, which manual OKEs the
+    game counts, where the slot frames sit (measured from the pictures), the formation
+    grid's look (the team card's grid pictures), Team A / B labels and emblems not drawn;
+  - tested with two copies in the cloud (screenshots in the project files,
+    network-play/pr5c); Windows: **not tested**.
+
 ## 2026-12-12: the Team Recruitment room (Network Play plan, PR 5b)
 
 - **Date:** 2026-12-12
