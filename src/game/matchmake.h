@@ -23,6 +23,21 @@ int matchmake_update(float dt);
  * mode 6, "Battle stopped."). */
 void matchmake_battle_over(bool completed);
 
+/* Network Play (the host runs Matchmaking, the other PCs follow; only the room's two
+ * teams can be entered). begin / end keep the save's cards aside and put them back. */
+#include <stddef.h>
+void matchmake_net_begin(bool host);
+void matchmake_net_end(void);
+bool matchmake_net_on(void);
+/* Host: the screen (small, changes with the cursors) and the card block (big, changes
+ * when a card does) into out (at most max bytes); the size, 0 if too small. Client:
+ * applies them (the cards first), and steps the screen's fades. */
+size_t matchmake_net_fill(void *out, size_t max);
+size_t matchmake_net_fill_cards(void *out, size_t max);
+void matchmake_net_apply(const void *data, size_t size);
+void matchmake_net_apply_cards(const void *data, size_t size);
+void matchmake_net_tick(float dt);
+
 /* The whole screen: background, title bands, windows, help line. */
 void matchmake_draw(void);
 

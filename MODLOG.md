@@ -2,6 +2,59 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Matchmaking in Network Play: frozen battle + manual OKE rule fixes
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet, goes on PR 134)
+- **What changed:**
+  - `netplay_battle.c/.h`, `matchmake.c/.h`, `battle_menu.c`: Matchmaking's network block
+    split in two: the screen (0x0707) and the cards (new 0x0708). Each is sent only when
+    it changes, and the countdown goes out rounded up to whole seconds.
+  - `matchmake.c` (`check_entries`), `team_rules.c/.h` (`team_rules_card_port`,
+    `team_rules_net`): manual OKEs counted per controller port and per card, as the
+    game does (`FUN_08b88c20`); text 0x6D in Network Play.
+  - docs/team-rules.md updated.
+- **Why:** owner's Windows test: (1) after Start Match the battle froze (timer stuck,
+  nobody moved) when the countdown ran: the host re-sent the whole ~15 KB block every
+  frame because the countdown changed every frame, and the reliable queue held up the
+  pads; (2) the second PC couldn't bring a manual OKE ("There's a team that violates
+  the rules").
+- **Real or guess or not tested:**
+  - real (traced): per-port / per-card manual count and 0x6D;
+  - port's own: the split block and once-a-second countdown;
+  - tested: two cloud copies, countdown left to run out: battle starts and the timer
+    counts down on both. Manual OKEs over the network: not tested (the cloud test save
+    has none). Windows: not tested.
+
+## 2026-12-12: Matchmaking in Network Play (S3)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `matchmake.c/.h`: Network Play mode. The save's cards are kept aside while it lasts
+    (`matchmake_net_begin` / `_end`), the host's used with their entries cleared;
+    Select Team lists the room's two teams; Change Match Name / Transfer greyed with
+    0xC2; the host's screen state + card block (`matchmake_net_fill`) and a client's
+    side (`matchmake_net_apply`, `matchmake_net_tick`).
+  - `netplay_battle.c/.h`: message 0x0707 (Matchmaking's block, resent on a client's
+    ask).
+  - `battle_menu.c`: Matchmaking opens on every PC from the network Battle screen;
+    the host's match battles go out with PR 7a's start; a client's start from
+    Matchmaking is a match battle.
+  - Docs: network-play.md 3.6, matchmaking.md, mod-features/network-play-pc.md,
+    DESIGN, README.
+- **Why:** last part of the owner's "just do them all"; the owner chose "Room's 2
+  teams, like the Arena".
+- **Real or guess or not tested:**
+  - real (traced): Matchmaking's synchroniser like the other Battle screens, 0xC2
+    greying in wireless play;
+  - port's own: the block and its contents, room teams only, cards kept aside and
+    changes during Network Play not kept;
+  - tested: two game copies in the cloud: the client follows the host's screens
+    (cards, Rules, number box, Select Team, questions), a 2-team tournament battle
+    gave the same result and ratings on both, the Ranking and Finish? follow.
+    `ctest` 115 / 118 (the usual cloud-only three). Windows: **not tested**.
+
 ## 2026-12-12: Matchmaking's Start Match (offline)
 
 - **Date:** 2026-12-12

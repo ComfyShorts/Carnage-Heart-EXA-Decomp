@@ -1972,7 +1972,10 @@ Steps (each its own PR, tested in the cloud, Windows by the owner):
 Status: S1 and S2 done together in one PR (S1 alone changes nothing on screen):
 `match_schedule.c`, `match_progress.c`, the screens in `matchmake.c`; the trace is in
 docs/matchmaking.md "Start Match". Export Results still needs a rated card made outside
-the game (the card's ids); finishing a match in the port doesn't make one. S3 next.
+the game (the card's ids); finishing a match in the port doesn't make one.
+
+S3 done (2026-12-12): the owner chose "the room's 2 teams, like the Arena". See
+docs/network-play.md section 3.6 for how the host's cards and screen reach the others.
 
 ## Tests
 
