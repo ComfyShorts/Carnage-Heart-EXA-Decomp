@@ -42,9 +42,30 @@ void oke_view_turn(OkeViewTurn *t, int lx, int ly);
  * by `turn` (NULL: not turned). */
 void oke_view_frame(int body, float height, const OkeViewTurn *turn, OkeViewFrame *out);
 
-/* Reads the stick and turns the view, once a frame while the model is shown. */
+/* Reads the stick and turns the view, once a frame while the model is shown; also the
+ * port's mouse drag on the area oke_view_mouse_area registered (not in the game,
+ * docs/mod-features/mouse-oke-view.md). */
 void oke_view_input(void);
+/* One mouse drag step (pixels moved since the last frame) on a turn: the stick's
+ * directions, VIEW_MOUSE_TURN rad a pixel, kept in the stick's limits. */
+void oke_view_mouse_turn(OkeViewTurn *t, int dx, int dy);
+/* The port's mouse, from draw code: the screen rectangle where a left drag turns the
+ * view, registered under what's drawn later (menus keep their clicks). Until
+ * oke_view_mouse_area_end, oke_view_mouse_cover marks windows drawn over the model, so
+ * a press on a window doesn't turn it. */
+void oke_view_mouse_area(int x, int y, int w, int h);
+void oke_view_mouse_cover(int x, int y, int w, int h);
+void oke_view_mouse_area_end(void);
 void oke_view_reset_turn(void);
+/* The emblem editor's close-up turn (FUN_088ca56c, from the shared controls
+ * FUN_088c82d8): not added up like oke_view_input's, but set from where the stick is
+ * now, (stick - 0x80) x 100 / 128 (whole numbers) x 0.25 / 100 rad, so at most about
+ * 0.25 rad (14 degrees) each way, and back to the preset when the stick is let go. */
+void oke_view_emblem_turn(void);
+/* The same from a stick position the caller made (the port's mouse drag). */
+void oke_view_emblem_turn_stick(int lx, int ly);
+/* The same from given stick values (for the test). */
+void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch);
 
 /* Draws card's OKE in the view (the model is loaded on first use and kept while the
  * body and paint stay the same). */

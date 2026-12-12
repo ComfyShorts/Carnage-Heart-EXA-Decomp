@@ -58,7 +58,7 @@ not save the game) and **Close (F1)** on the right. Each tab has pages down the 
 | Pause the game while this menu is open | On: the game, its music and its clock stop until the menu closes. Off: the game runs on behind the menu (it still sees no buttons) | at once |
 | Background opacity | How dark the menu's background is (30-100 %) | at once |
 | Menu size | Makes the menu's text and buttons bigger or smaller (75-200 %). The menu also grows with the window | at once |
-| Open the settings folder | Opens the port's `data` folder (next to `chexa-pc.exe`), which holds `settings.ini`, `controls.ini` and the saves | - |
+| Open the settings folder | Opens the port's `data` folder (next to `CarnageHeartEXA-PC.exe`), which holds `settings.ini`, `controls.ini` and the saves | - |
 
 It also shows the versions of SDL and Dear ImGui, the renderer and where the settings
 were loaded from.
@@ -147,7 +147,8 @@ are in your save.
 ### Settings > Controls
 
 A table of every PSP button with its keyboard keys and gamepad inputs (from
-`controls.ini`, or the defaults). **Rebind them here:**
+`controls.ini`, or the defaults). The left column shows each PSP button as a picture
+(rest the mouse on it for its name; [controls-button-icons.md](controls-button-icons.md)). **Rebind them here:**
 
 1. Click (or press) a binding, for example **Z** next to *circle*, to change it, or the
    **+** after them to add another one (up to 4 keys and 4 gamepad inputs a button).
@@ -174,9 +175,9 @@ Below the table are the port's own keys (F1, F11, Escape). You can still edit
 
 | Setting | What it is | Default |
 |---|---|---|
-| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `chexa-pc.exe` if it holds `PSP_GAME`, else `C:\psp\chexa` (from `run.bat`) |
-| Saves | Where the game's saves go | `data\saves` next to `chexa-pc.exe` |
-| Decrypted EBOOT.elf | The file the menus' text is read from | `EBOOT.elf` beside `chexa-pc.exe`, else in the game files folder |
+| Game files | The extracted disc: the folder holding `PSP_GAME` | a folder named `disc` next to `CarnageHeartEXA-PC.exe` if it holds `PSP_GAME`, else `data\game` (the ISO setup's, [rom-setup.md](rom-setup.md)); none, then the setup window opens |
+| Saves | Where the game's saves go | `data\saves` next to `CarnageHeartEXA-PC.exe` |
+| Decrypted EBOOT.elf | The file the menus' text is read from | `EBOOT.elf` beside `CarnageHeartEXA-PC.exe`, else in the game files folder, else `data\game\EBOOT.elf` |
 
 Type a path or click **Browse...**; **Default** empties it (the port's default).
 "In use now" shows what this run uses. All three take effect at the **next start**.
@@ -185,12 +186,19 @@ Changing Saves doesn't move your old saves: copy them to the new folder yourself
 The port is portable ([portable-install.md](portable-install.md)): a folder you pick
 inside the port's folder is saved as a relative path (`disc`), one elsewhere on the
 same drive without its drive letter (`\psp\chexa`), so the paths still work when a USB
-drive gets another letter. Relative paths are read from `chexa-pc.exe`'s folder.
+drive gets another letter. Relative paths are read from `CarnageHeartEXA-PC.exe`'s folder.
 
 Which wins, from strongest to weakest: a command-line option (`--disc`, `--saves`,
 `--elf`, or the `CHEXA_DISC` environment variable for the disc), then this page,
-then `disc\` next to the exe, then the default. `run.bat` passes
-`--default-disc C:\psp\chexa`, which is only used when neither of those is there.
+then `disc\` next to the exe, then `data\game` (the ISO setup's), then `--default-disc DIR`
+if one was given.
+
+### Settings > Network
+
+Your player name, the two UDP ports (game 47100, finding games 47101) and a
+**connection check** that shows whether two PCs reach each other (Host, Find games on
+the local network, Connect by IP address). Everything is on its own page:
+[network-play-pc.md](network-play-pc.md).
 
 ### Port features > Features
 
@@ -215,7 +223,7 @@ single run.
 The menu saves `settings.ini` when you close it (and F11 saves at once). You can also
 edit it in a text editor while the game is closed:
 
-- `data\settings.ini` next to `chexa-pc.exe` (Linux: `data/settings.ini` next to
+- `data\settings.ini` next to `CarnageHeartEXA-PC.exe` (Linux: `data/settings.ini` next to
   `chexa-pc`). See [portable-install.md](portable-install.md); the old
   `%APPDATA%\chexa-pc` files are copied there once, on the first start.
 - Or the file named by the `CHEXA_SETTINGS` environment variable.
@@ -264,6 +272,13 @@ button_prompts = keyboard_mouse # keyboard_mouse, keyboard or psp: the buttons t
 opacity = 85 # percent, 30 to 100
 size = 100 # percent, 75 to 200
 pause = yes # the game stops while the menu is open
+
+[network]
+name = Player
+port = 47100 # UDP port for game traffic
+lan_port = 47101 # UDP port for finding games on the local network
+last_address = # the last address typed for Connect by IP address
+id = # this install's player id, made the first time (don't copy it to another PC)
 ```
 
 Lines that can't be read are skipped and the start-up log (`[settings]`) says which.
@@ -273,7 +288,7 @@ Delete the file to go back to every default.
 ## Options for testing
 
 - `--settings-menu PAGE` opens the menu at start on a page: `general`, `graphics`,
-  `audio`, `controls`, `folders` or `features`.
+  `effects`, `audio`, `controls`, `folders`, `network` or `features`.
 - `--window-shot N FILE` saves the whole window (menu included) as PNG at displayed
   frame N. `--shot` saves only the game's own picture, without the menu.
 

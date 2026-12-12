@@ -25,6 +25,8 @@ static int g_seg_count;
 /* The text segment ends at the data segment's start; a known string checks the file. */
 #define CHECK_ADDR 0x00444098u /* "font/gothic.tbl" */
 
+static void run_initializers(void);
+
 static uint32_t rd32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -85,6 +87,7 @@ bool gamedata_open(const char *path)
         return false;
     }
     SDL_Log("[gamedata] using %s for interface text", path);
+    run_initializers();
     return true;
 }
 
@@ -120,4 +123,85 @@ const char *design_string(int id, int allow_fallback)
     }
     uint32_t ptr = gamedata_word(DESIGN_STRING_TABLE + 4u * (uint32_t)id, 0);
     return ptr ? gamedata_string(ptr) : NULL;
+}
+
+/* ---- static initializers ----
+ * Some of the game's tables are only finished when the module starts: a C++ static
+ * constructor (listed in the module's constructor table) stores values the compiler
+ * didn't fold into the data, so the file holds placeholders (often 0) there. The
+ * port reads those tables straight from the file, so it runs the few constructors it
+ * needs once, here, on its copy. They are straight-line stores of constants
+ * (lui / ori / addiu / mtc1 then sw / swc1 up to jr ra); anything else stops the run
+ * and nothing is changed. Addresses need no relocation: the file's code and data
+ * use the same unrelocated addresses as the splat offsets. */
+static bool run_constant_stores(uint32_t func)
+{
+    enum { MAX_STORES = 1024 };
+    static uint32_t at[MAX_STORES], val[MAX_STORES];
+    uint32_t gpr[32] = {0}, fpr[32] = {0};
+    int n = 0;
+    bool last = false;
+    for (uint32_t pc = func; pc < func + 0x4000; pc += 4) {
+        const uint8_t *ip = map(pc, 4);
+        if (!ip)
+            return false;
+        uint32_t w = rd32(ip), op = w >> 26, rs = w >> 21 & 31, rt = w >> 16 & 31;
+        uint32_t imm = w & 0xFFFF, simm = (uint32_t)(int32_t)(int16_t)imm;
+        if (op == 0 && (w & 0x3F) == 8 && rs == 31) { /* jr ra: its delay slot, then done */
+            if (last)
+                return false;
+            last = true;
+            continue;
+        }
+        if (w == 0) { /* nop */
+            if (last)
+                break;
+            continue;
+        }
+        switch (op) {
+        case 0x0F: gpr[rt] = imm << 16; break;                       /* lui */
+        case 0x0D: gpr[rt] = gpr[rs] | imm; break;                   /* ori */
+        case 0x09: gpr[rt] = gpr[rs] + simm; break;                  /* addiu */
+        case 0x11:                                                   /* mtc1 */
+            if (rs != 4)
+                return false;
+            fpr[w >> 11 & 31] = gpr[rt];
+            break;
+        case 0x2B: case 0x39:                                        /* sw, swc1 */
+            if (n == MAX_STORES)
+                return false;
+            at[n] = gpr[rs] + simm;
+            val[n++] = op == 0x2B ? gpr[rt] : fpr[rt];
+            break;
+        default:
+            return false;
+        }
+        gpr[0] = 0;
+        if (last)
+            break;
+    }
+    if (!last)
+        return false;
+    for (int i = 0; i < n; i++)
+        if (!map(at[i], 4))
+            return false;
+    for (int i = 0; i < n; i++) {
+        uint8_t *p = (uint8_t *)map(at[i], 4);
+        p[0] = (uint8_t)val[i];
+        p[1] = (uint8_t)(val[i] >> 8);
+        p[2] = (uint8_t)(val[i] >> 16);
+        p[3] = (uint8_t)(val[i] >> 24);
+    }
+    return true;
+}
+
+static void run_initializers(void)
+{
+    /* FUN_08814920: the bullet table at 0x08c69c74 (0x34 a row): each row's spread
+     * cone (+0, +4, radians), turn rate (+0x20, radians a second), +0x24, and the
+     * fall (+0x30: 9.8 for every bullet but the launcher shells). */
+    static const uint32_t ctors[] = {0x00010920u};
+    for (size_t i = 0; i < sizeof ctors / sizeof ctors[0]; i++)
+        if (!run_constant_stores(ctors[i]))
+            SDL_Log("[gamedata] static initializer 0x%08X not run (unexpected code)", ctors[i] + 0x08804000u);
 }

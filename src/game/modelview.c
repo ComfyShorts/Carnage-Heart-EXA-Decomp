@@ -1,5 +1,6 @@
 /* See modelview.h. */
 #include "modelview.h"
+#include "paint_patterns.h"
 
 #include <math.h>
 #include <string.h>
@@ -16,8 +17,12 @@ const char *g_modelview_path;
 const char *g_modelview_textures;
 float g_modelview_angle;
 int g_modelview_oke = -1;
+int g_modelview_oke_paint = 0;
+int g_modelview_oke_wear = -1;
 int g_modelview_pose;
 int g_modelview_map = -1;
+bool g_modelview_land_seed_set;
+uint32_t g_modelview_land_seed;
 
 static struct {
     Gmo *model, *tex;
@@ -96,9 +101,13 @@ static void draw(void *ctx)
 void modelview_start(void)
 {
     if (g_modelview_map >= 0)
-        g_mv.land = terrain_load(g_modelview_map);
+        g_mv.land = terrain_load_seeded(g_modelview_map, g_modelview_land_seed_set ? &g_modelview_land_seed : NULL);
     if (g_modelview_oke >= 0) {
-        g_mv.oke = okemodel_load(g_modelview_oke, 0);
+        g_mv.oke = okemodel_load(g_modelview_oke, g_modelview_oke_paint);
+        if (g_modelview_oke_paint || g_modelview_oke_wear >= 0) { /* port test aid: a card-like look */
+            paint_wear(g_mv.oke, g_modelview_oke_wear, true);
+            okemodel_set_paint_colors(g_mv.oke, 0x00203A50u, 0x00402010u);
+        }
         float b[6] = {-3, 0, -3, 3, 8, 3};
         memcpy(g_mv.bounds, b, sizeof b);
         goto done;

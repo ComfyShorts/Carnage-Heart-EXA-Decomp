@@ -32,6 +32,7 @@
 #include "gmo.h"
 #include "heap.h"
 #include "okemodel.h"
+#include "paint_patterns.h"
 #include "packfile.h"
 #include "pad.h"
 #include "music.h"
@@ -42,6 +43,9 @@
 #include "psp_shim.h"
 #include "render.h"
 #include "terrain.h"
+#include "battle_hash.h"
+#include "netplay_battle.h"
+#include "netplay_lockstep.h"
 
 #define DEG (3.14159265f / 180.0f)
 
@@ -83,24 +87,37 @@ static void replay_menu_draw(void);
 #define OKE_HW_ACCENT_COLOR 0x24C /* its accent colour (FUN_089ed25c) */
 #define OKE_HW_EMBLEM_PAL 0x200   /* the emblem's 16-colour palette; pixels at +0 */
 #define OKE_HW_EMBLEM_SLOTS 0x254 /* which emblem slots show (FUN_08a6b288) */
-/* A scenery model's box (land/mapNN/mapNN_nature0M_n.bbx, "BBOX": the count at 0x10,
- * then 0x30 bytes a box from 0x40: centre f32 x 3 at +0, size f32 x 3 at +0x10, an int
- * at +0x20, 0 in the desert's, not read). The radar shows each one (FUN_088630a8). */
-#define SCENERY_BOXES 8
-typedef struct SceneryBox {
-    float c[3], size[3];
-} SceneryBox;
+/* A scenery model's boxes (land/mapNN/mapNN_nature0M_n.bbx intact, _d.bbx broken;
+ * "BBOX", CBoundingBoxObject FUN_08b05bb4: the count at 0x10, the boxes from the
+ * offset at 0x14, 0x30 bytes each: centre f32 x 3 at +0, full size f32 x 3 at +0x10,
+ * a turn about the vertical f32 at +0x20 (0 in every file); extra words, their count
+ * at 0x1c and offset at 0x20). SceneryBox is battle_sim.h's. The radar shows each
+ * intact box (FUN_088630a8). */
 
 static struct {
     int map;    /* the loaded land/mapNN, -1 none */
+    int land_map; /* the map g_scene.land was made for, -1 none */
+    bool land_seed_set; /* the land's generator seed, as the setup gave it */
+    uint32_t land_seed;
     Terrain *land;
     Gmo *sky;
     Gmo *distant[3]; /* the map's surroundings (a stadium, distant hills) */
     /* the generator's scenery models (CStageModel, FUN_08aaa3ac): nature00-02, then
      * a built map's build00-06 (TERRAIN_BUILD_MODEL on) */
     Gmo *nature[TERRAIN_MODELS];
-    SceneryBox nature_box[TERRAIN_MODELS][SCENERY_BOXES]; /* each model's _n.bbx boxes */
-    int nature_boxes[TERRAIN_MODELS];
+    /* each model's boxes by state (0 _n.bbx, 1 _d.bbx) and the files' first extra
+     * word (set: the object breaks without blowing up, FUN_08aac27c) */
+    SceneryBox nature_box[TERRAIN_MODELS][2][SCENERY_BOXES];
+    int nature_boxes[TERRAIN_MODELS][2];
+    bool nature_quiet[TERRAIN_MODELS][2];
+    int prop_scenery[MAX_SCENERY]; /* the land's prop i -> g_b.scenery index, -1 none */
+    /* the map's rubble models (CFragmentMgr's stage fragments, FUN_088f0f3c from
+     * CStageModel FUN_08aaa7ac: land/mapNN/mapNN_piece_s / _m / _l.gmo) */
+    Gmo *piece[3];
+    /* each rubble model's box for the Collision (CFragmentMgr FUN_088f0e00: half the
+     * size of the first box of land/mapNN/mapNN_piece_s / _m / _l_n.bbx, its centre
+     * left out; none: 0) */
+    float piece_half[3][3];
     OkeModel *body[MAX_OKES];
     float top[MAX_OKES]; /* the body's height (its highest hit box), for the marker */
     float cam_eye[3], cam_at[3], cam_up[3];
@@ -138,13 +155,95 @@ const char *battle_sky_path(int map)
     return path;
 }
 
+/* The land for the battle's map and seed (loaded before the simulation starts, as
+ * it needs the ground: flyers start over its highest point). */
+static void land_load(void)
+{
+    const BattleSetup *set = battle_setup();
+    int map = set->map;
+    if (g_scene.land && g_scene.land_map == map && g_scene.land_seed_set == set->land_seed_set &&
+        g_scene.land_seed == set->land_seed)
+        return;
+    terrain_free(g_scene.land);
+    g_scene.land = terrain_load_seeded(map, set->land_seed_set ? &set->land_seed : NULL);
+    g_scene.land_map = map;
+    g_scene.land_seed_set = set->land_seed_set;
+    g_scene.land_seed = set->land_seed;
+}
+
+/* One state's box file (CStageModel FUN_08aaadf0 / FUN_08aaae58: "_n" intact,
+ * "_d" broken) into out[], its first extra word into *quiet. */
+static void load_bbx(const char *path, SceneryBox *out, int *count, bool *quiet)
+{
+    *count = 0;
+    *quiet = false;
+    int32_t size = fileio_file_size(path);
+    uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
+    if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
+        int32_t n, off, nx, xoff;
+        memcpy(&n, b + 0x10, 4);
+        memcpy(&off, b + 0x14, 4);
+        memcpy(&nx, b + 0x1c, 4);
+        memcpy(&xoff, b + 0x20, 4);
+        for (int i = 0; i < n && i < SCENERY_BOXES && off >= 0x40 && off + 0x30 * (i + 1) <= size; i++) {
+            SceneryBox *x = &out[(*count)++];
+            memcpy(x->c, b + off + 0x30 * i, sizeof x->c);
+            memcpy(x->size, b + off + 0x30 * i + 0x10, sizeof x->size);
+            memcpy(&x->yaw, b + off + 0x30 * i + 0x20, sizeof x->yaw);
+        }
+        if (nx > 0 && xoff >= 0x40 && xoff + 4 <= size) {
+            int32_t w;
+            memcpy(&w, b + xoff, 4);
+            *quiet = w != 0;
+        }
+    }
+    SDL_free(b);
+}
+
+static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *out, int *count, bool *quiet)
+{
+    char path[64];
+    snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_%s.bbx", fm, fm, kind, m, state ? "d" : "n");
+    load_bbx(path, out, count, quiet);
+}
+
+/* CStageObjectMngr (FUN_08aad64c / FUN_08aadaec): one object per placed piece, in the
+ * land's order, at its cell's middle on the ground, turned as it's drawn. */
+static void scenery_start(void)
+{
+    int n = 0;
+    const TerrainProp *props = terrain_props(g_scene.land, &n);
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    g_b.n_scenery = 0;
+    for (int i = 0; i < MAX_SCENERY; i++)
+        g_scene.prop_scenery[i] = -1;
+    for (int i = 0; i < n && i < MAX_SCENERY; i++) {
+        const TerrainProp *pr = &props[i];
+        int k = pr->model;
+        const Gmo *g = k < TERRAIN_MODELS ? g_scene.nature[k] : NULL;
+        if (!g)
+            continue;
+        float fx = (pr->x - e[0]) / e[2] * FIELD, fy = (pr->z - e[1]) / e[3] * FIELD;
+        float h = terrain_height(g_scene.land, pr->x, pr->z);
+        g_scene.prop_scenery[i] = battle_scenery_add(
+            &g_b, fx, fy, h, 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, k, gmo_part_count(g) > 1,
+            g_scene.nature_box[k][0], g_scene.nature_boxes[k][0], g_scene.nature_quiet[k][0],
+            g_scene.nature_box[k][1], g_scene.nature_boxes[k][1], g_scene.nature_quiet[k][1]);
+    }
+    SDL_Log("[battle] scenery: %d objects", g_b.n_scenery);
+}
+
 static void scene_load(void)
 {
-    int map = battle_setup()->map;
-    if (!g_scene.land || g_scene.map != map) {
-        terrain_free(g_scene.land);
+    const BattleSetup *set = battle_setup();
+    int map = set->map;
+    /* The land is generated again when the battle's seed changes (CPresetStage gives
+     * most battles a new one), the map's models only when the map does. */
+    land_load();
+    if (g_scene.map != map) {
         gmo_free(g_scene.sky);
-        g_scene.land = terrain_load(map);
         const char *sky = battle_sky_path(map); /* the game's table: not every map has one */
         g_scene.sky = sky ? gmo_load(sky) : NULL;
         /* FUN_088c37fc loads the map's three distant models from FUN_088c3c68's table
@@ -163,26 +262,50 @@ static void scene_load(void)
         for (int k = 0; k < TERRAIN_MODELS; k++) {
             gmo_free(g_scene.nature[k]);
             g_scene.nature[k] = NULL;
-            g_scene.nature_boxes[k] = 0;
             char path[64];
             const char *kind = k < TERRAIN_BUILD_MODEL ? "nature" : "build";
             int m = k < TERRAIN_BUILD_MODEL ? k : k - TERRAIN_BUILD_MODEL;
             snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d.gmo", fm, fm, kind, m);
             if (fileio_file_size(path) > 0)
                 g_scene.nature[k] = gmo_load(path);
-            snprintf(path, sizeof path, "land/map%02d/map%02d_%s%02d_n.bbx", fm, fm, kind, m);
-            int32_t size = fileio_file_size(path);
-            uint8_t *b = size >= 0x40 ? SDL_malloc((size_t)size) : NULL;
-            if (b && fileio_read_file(path, b, size) == size && !memcmp(b, "BBOX", 4)) {
-                int32_t n;
-                memcpy(&n, b + 0x10, 4);
-                for (int i = 0; i < n && i < SCENERY_BOXES && 0x40 + 0x30 * (i + 1) <= size; i++) {
-                    SceneryBox *x = &g_scene.nature_box[k][g_scene.nature_boxes[k]++];
-                    memcpy(x->c, b + 0x40 + 0x30 * i, sizeof x->c);
-                    memcpy(x->size, b + 0x50 + 0x30 * i, sizeof x->size);
+            for (int st = 0; st < 2; st++)
+                load_boxes(fm, kind, m, st, g_scene.nature_box[k][st], &g_scene.nature_boxes[k][st],
+                           &g_scene.nature_quiet[k][st]);
+            /* CStageObject (FUN_08aab88c): a model with no intact boxes gets one box
+             * round the whole model (FUN_08aac9dc), and its broken state uses that too */
+            if (g_scene.nature[k] && g_scene.nature_boxes[k][0] < 1) {
+                float bd[6];
+                gmo_bounds(g_scene.nature[k], bd);
+                SceneryBox *x = &g_scene.nature_box[k][0][0];
+                for (int a = 0; a < 3; a++) {
+                    x->c[a] = (bd[a] + bd[3 + a]) * 0.5f;
+                    x->size[a] = bd[3 + a] - bd[a];
+                }
+                x->yaw = 0.0f;
+                g_scene.nature_boxes[k][0] = 1;
+                if (gmo_part_count(g_scene.nature[k]) > 1) {
+                    g_scene.nature_box[k][1][0] = *x;
+                    g_scene.nature_boxes[k][1] = 1;
                 }
             }
-            SDL_free(b);
+        }
+        static const char k_size[3] = {'s', 'm', 'l'};
+        for (int k = 0; k < 3; k++) {
+            gmo_free(g_scene.piece[k]);
+            g_scene.piece[k] = NULL;
+            char path[64];
+            snprintf(path, sizeof path, "land/map%02d/map%02d_piece_%c.gmo", fm, fm, k_size[k]);
+            if (fileio_file_size(path) > 0)
+                g_scene.piece[k] = gmo_load(path);
+            SceneryBox pb[SCENERY_BOXES];
+            int npb = 0;
+            bool quiet;
+            snprintf(path, sizeof path, "land/map%02d/map%02d_piece_%c_n.bbx", fm, fm, k_size[k]);
+            load_bbx(path, pb, &npb, &quiet);
+            for (int r = 0; r < 3; r++)
+                g_scene.piece_half[k][r] = npb > 0 ? fabsf(pb[0].size[r]) * 0.5f : 0.0f;
+            SDL_Log("[battle] rubble %c: %d box(es), half size %.2f %.2f %.2f", k_size[k], npb, g_scene.piece_half[k][0],
+                    g_scene.piece_half[k][1], g_scene.piece_half[k][2]);
         }
         g_scene.map = map;
     }
@@ -200,6 +323,11 @@ static void scene_load(void)
              * red. The polish level (+0x250) sets the painted materials' specular, as
              * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
+                /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md),
+                 * baked now if this session hasn't yet */
+                paint_wear(g_scene.body[i],
+                           paint_source_words(hw_word(rec, OKE_HW_BODY), (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS)),
+                           true);
                 okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
                                           (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
                 uint32_t emblem_pal[16];
@@ -247,6 +375,12 @@ static struct {
     bool result_panels;  /* the result screen (mode 2) has come up over the battle */
     bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
     UiMenu rmenu;
+    /* Network Play (PR 7a): a lockstep battle, its next frame, whether this PC waits
+     * for another's pad, and --fixed-step as it was before. */
+    bool net;
+    uint32_t net_frame;
+    bool net_waiting;
+    bool net_fixed_was;
 } g;
 
 /* The battle's setup: the replay's while one plays. */
@@ -262,6 +396,8 @@ static void enter(Screen s)
     g.t = 0.0f;
     if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
         battle_result_capture(&g_b, battle_setup());
+        if (!g.play)
+            battle_menu_battle_ended(&g_b);
         g.result_panels = false;
         if (!g.play) /* a new record: its frames are the director's (FUN_08a4c238) */
             replay_camera_edit_set_dirty(false);
@@ -294,6 +430,60 @@ static struct {
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
+static void debris_reset(uint32_t seed);
+
+/* Network Play (PR 7a). ControllerSetup4NetworkPlay (FUN_088656cc): each manual OKE
+ * reads its player's port; each PC's camera follows its own manual OKE if it has one.
+ * The battle steps by the lockstep (netplay_lockstep.h) at the fixed 1/30 s step. */
+static void net_battle_end(void)
+{
+    if (!g.net)
+        return;
+    netlock_end();
+    g.net = false;
+    g_battle_fixed_step = g.net_fixed_was;
+}
+
+/* A lockstep frame is over: the next one, and the port's desync check. */
+static void net_frame_done(void)
+{
+    g.net_frame++;
+    if (g.net_frame % NETLOCK_HASH_EVERY == 0) {
+        uint64_t h = battle_state_hash(&g_b);
+        netlock_hash_local(g.net_frame, h);
+        netplay_battle_send_hash(g.net_frame, h);
+    }
+}
+
+static void net_battle_setup(void)
+{
+    net_battle_end();
+    if (g.play || !battle_menu_is_net() || !netplay_battle_active())
+        return;
+    int me = netplay_battle_slot();
+    g_b.net_pads = true;
+    bool watching = false;
+    for (int i = 0; i < g_b.count; i++) {
+        Oke *o = &g_b.oke[i];
+        o->pad_port = (int8_t)(o->manual ? battle_menu_net_port(o->side, o->member) : -1);
+        if (o->manual)
+            SDL_Log("[battle] network: OKE %d (%s) reads port %d", i, g.label[i] ? g.label[i] : "?", o->pad_port);
+        if (o->manual && o->pad_port == me && !watching) {
+            g.watch = i;
+            watching = true;
+        }
+    }
+    unsigned ports = netplay_battle_slots();
+    int n = 0;
+    for (int p = 0; p < NETLOCK_PORTS; p++)
+        n += (ports >> p) & 1;
+    netlock_begin(me, ports, netlock_delay(n, false), netplay_battle_send_pad, NULL);
+    g.net = true;
+    g.net_frame = 0;
+    g.net_waiting = false;
+    g.net_fixed_was = g_battle_fixed_step;
+    g_battle_fixed_step = true; /* the same 1/30 s steps on every PC (PR 2) */
+}
 
 static bool start_battle(void)
 {
@@ -332,11 +522,27 @@ static bool start_battle(void)
         return false;
     g_b.time_limit = set->time_limit;
     g_b.map_size = set->map_size;
+    g_b.barricade = set->barricade;
     g_b.condition = set->condition; /* CBattleParam +0 and +0x18 (Test Program) */
     for (int d = 0; d < 4; d++)
         g_b.damage_off[d] = set->damage_off[d];
     g_b.gravity = terrain_gravity(set->map, 0.0f);
-    SDL_Log("[battle] map %02d gravity %.1f (CStageSetup)", set->map, g_b.gravity > 0.0f ? g_b.gravity : 117.6f);
+    g_b.radiation = terrain_radiation(set->map);
+    land_load();
+    g_b.land_top = g_scene.land ? terrain_max_height(g_scene.land) : 0.0f;
+    g_b.visibility_rate = terrain_visibility_rate(set->map, 12.0f);
+    /* CBattleScene's setup (FUN_0885f580): on a stage of gravity kind 2 the bullet
+     * manager's gravity scale (+0x91234, 1 from its constructor) becomes 15
+     * (0x08bca57c, FUN_088104d0). */
+    g_b.bullet_gravity = 1.0f;
+    if (terrain_gravity_kind(set->map) == 2) {
+        uint32_t w = gamedata_word(0x003C657Cu, 0x41700000u); /* 0x08bca57c */
+        memcpy(&g_b.bullet_gravity, &w, sizeof w);
+        if (!(g_b.bullet_gravity > 0.0f && g_b.bullet_gravity < 1000.0f))
+            g_b.bullet_gravity = 1.0f;
+    }
+    SDL_Log("[battle] map %02d gravity %.1f (CStageSetup), bullet gravity x%.0f", set->map,
+            g_b.gravity > 0.0f ? g_b.gravity : 117.6f, g_b.bullet_gravity);
     const BattleOke *lead = &set->oke[1][0];
     uint32_t seed = 0x12345678u;
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
@@ -347,6 +553,7 @@ static bool start_battle(void)
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
     battle_sim_start(&g_b, seed);
+    debris_reset(seed);
     if (g.play)
         SDL_Log("[replay] playing %d steps (%.1f s)%s", g.play->steps, g.play->end_time,
                 replay_build_matches(g.play) ? "" : "; made by another port build, it may play out differently");
@@ -357,12 +564,19 @@ static bool start_battle(void)
     /* FUN_088754d8: a battle that names its own track plays it (FUN_08b34e88);
      * Battle Mode's don't, so the battle list (FUN_0888dfb0) */
     music_battle();
-    g.watch = 0; /* your leader, or the OKE you control */
-    for (int i = 0; i < g_b.count; i++)
-        if (g_b.oke[i].manual && g_b.oke[i].side == 0) {
-            g.watch = i;
-            break;
-        }
+    /* your leader, or the OKE you control. Offline every manual OKE reads the one pad,
+     * and in a Matchmaking battle your team can be the away side (1): the first manual
+     * OKE of side 0, else of any side. */
+    g.watch = -1;
+    for (int pass = 0; pass < 2 && g.watch < 0; pass++)
+        for (int i = 0; i < g_b.count; i++)
+            if (g_b.oke[i].manual && (pass == 1 || g_b.oke[i].side == 0)) {
+                g.watch = i;
+                break;
+            }
+    if (g.watch < 0)
+        g.watch = 0;
+    net_battle_setup();
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
     chip_trail_attach();
@@ -372,9 +586,11 @@ static bool start_battle(void)
     g_lock.on = false;
     smoke_reset();
     battle_pause_reset(set->kind);
+    battle_pause_set_net(g.net);
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
+    scenery_start();
     battle_camera_reset(&g_cam, seed);
     g.stick_latch = 0;
     if (perf_t0)
@@ -423,6 +639,24 @@ static void world_pos(float sx, float sy, float out[3])
     out[1] = g_scene.land ? terrain_height(g_scene.land, out[0], out[2]) : 0.0f;
 }
 
+/* The stage's fog as CBattleScene's draw sets it (FUN_08864650), when the stage has
+ * fog: with f = 1 - (visibility - 50) / 450 (0 normally, 1 in the thickest Jamming
+ * Fog) the colour goes toward red 0, green 0x80, blue 0xff and the near distance
+ * toward -500 (near - (near + 500) x f); the far distance stays. */
+static void stage_fog(const TerrainFog *fog)
+{
+    float v = g_b.visibility > 0.0f ? g_b.visibility : 500.0f;
+    float f = 1.0f - (v - 50.0f) / 450.0f;
+    f = fminf(fmaxf(f, 0.0f), 1.0f);
+    uint32_t c = fog->color;
+    int r = (int)(c & 0xFF), gr = (int)(c >> 8 & 0xFF), bl = (int)(c >> 16 & 0xFF);
+    r += (int)((float)-r * f);
+    gr += (int)((float)(0x80 - gr) * f);
+    bl += (int)((float)(0xFF - bl) * f);
+    uint32_t col = (c & 0xFF000000u) | (uint32_t)bl << 16 | (uint32_t)gr << 8 | (uint32_t)r;
+    sceGuFog(fog->near - (fog->near + 500.0f) * f, fog->far, col);
+}
+
 /* Battle.ground: the terrain's height under field point x, y (world_pos's). */
 static float sim_ground(void *user, float x, float y)
 {
@@ -445,9 +679,21 @@ static bool part_had_armour(const Oke *o, int bone)
     return false;
 }
 
-static void draw_oke3d(int i)
+static Gmo *bullet_model(int m);
+
+/* Shield (option 9) running: the game tints the model 0xffffc0c0 (FUN_08851d30). */
+static bool oke_shielded(const Oke *o)
 {
-    const Oke *o = &g_b.oke[i];
+    for (int k = 0; k < o->option_slots; k++)
+        if (o->option_id[k] == 9 && o->option_left[k] > 0.0f)
+            return true;
+    return false;
+}
+
+/* The OKE's model matrix (GU_MODEL): its place, heading and the wreck/knock-down
+ * tilts (stand-ins). */
+static void oke_model_matrix(const Oke *o)
+{
     float p[3];
     world_pos(o->x, o->y, p);
     p[1] += o->motion.h; /* a leap (0x20e): height over the ground */
@@ -460,6 +706,379 @@ static void draw_oke3d(int i)
         sceGumRotateZ(1.4f);
     else if (o->down_left > 0.0f) /* stand-in for the knock-down ragdoll */
         sceGumRotateX(-1.2f);
+}
+
+/* ---- flying debris (CFragmentMgr, scene +0x6610) ----
+ * A part that breaks throws three pieces (ef_piece00-02, bullet models 57-59) from
+ * its bone (FUN_088412b0 -> FUN_088f04a8); a wreck, after its blast, flies apart into
+ * one fragment per bone drawn as that bone's "_b" part (FUN_088f13dc), each throwing
+ * two pieces as it goes and two more that hop off where it lands. Each piece flies
+ * under the stage's fragment gravity, spinning, until it meets the ground
+ * (FUN_088ef87c). Fragments (not the small pieces) also hit OKEs and the
+ * scenery (debris_collide). */
+#define MAX_DEBRIS 256 /* FRAGMENT_MAX */
+#define DEBRIS_PIECE0 0x39
+typedef struct Debris {
+    bool live, part; /* part: an OKE bone's or the stage's fragment (smokes, throws pieces on landing) */
+    int oke, bone, piece;
+    int stage; /* a stage fragment: the map's rubble model 0-2 (piece_s / m / l), else -1 */
+    float pos[3], vel[3], spin[3];
+    float rot[9]; /* column-major 3x3 */
+    /* the Collision's boxes (CFragmentObj +0x24.. / SetOkeBoundingBox FUN_088efddc):
+     * half sizes about the fragment's origin, and the damage it does to scenery (+0xb0) */
+    int n_box, damage;
+    float half[4][3];
+} Debris;
+static Debris g_debris[MAX_DEBRIS];
+static int g_debris_seen;   /* g_b.break_next handled */
+static uint32_t g_debris_rng;
+static bool g_oke_gone[MAX_OKES]; /* flew apart: no longer drawn whole */
+
+static float debris_rand(void) /* 0..1 */
+{
+    g_debris_rng = g_debris_rng * 1664525u + 1013904223u;
+    return (float)(g_debris_rng >> 8) / 16777216.0f;
+}
+
+/* FUN_088f125c: length l in a random direction (a random turn and a random pitch). */
+static void debris_dir(float l, float out[3])
+{
+    float a = debris_rand() * 6.2831855f, lat = debris_rand() * 3.1415927f - 1.5707964f;
+    out[0] = l * sinf(a) * cosf(lat);
+    out[1] = l * sinf(lat);
+    out[2] = l * cosf(a) * cosf(lat);
+}
+
+static Debris *debris_new(void)
+{
+    for (int i = 0; i < MAX_DEBRIS; i++)
+        if (!g_debris[i].live) {
+            memset(&g_debris[i], 0, sizeof g_debris[i]);
+            g_debris[i].live = true;
+            g_debris[i].rot[0] = g_debris[i].rot[4] = g_debris[i].rot[8] = 1.0f;
+            g_debris[i].stage = -1;
+            return &g_debris[i];
+        }
+    return NULL;
+}
+
+/* FUN_088f04a8: n pieces from pos with base velocity v; `hop` throws them across the
+ * ground at 10-25 and up at 35, otherwise 36-43 in any direction. */
+static void debris_pieces(int n, const float pos[3], const float v[3], bool hop)
+{
+    for (int k = 0; k < n; k++) {
+        Debris *d = debris_new();
+        if (!d)
+            return;
+        d->piece = DEBRIS_PIECE0 + (int)(debris_rand() * 3.0f) % 3;
+        d->oke = d->bone = -1;
+        debris_dir(12.566371f, d->spin);
+        if (hop) {
+            float a = debris_rand() * 6.2831855f, l = debris_rand() * 15.0f + 10.0f;
+            d->vel[0] = l * sinf(a);
+            d->vel[1] = 35.0f;
+            d->vel[2] = l * cosf(a);
+        } else {
+            debris_dir(debris_rand() * 7.0f + 36.0f, d->vel);
+        }
+        for (int c = 0; c < 3; c++) {
+            d->vel[c] += v[c];
+            d->pos[c] = pos[c] + d->vel[c] / 30.0f;
+        }
+    }
+}
+
+/* The bone's world matrix (the OKE's model matrix times its skeleton chain). */
+static bool oke_bone_world(int i, int bone, ScePspFMatrix4 *out)
+{
+    const Oke *o = &g_b.oke[i];
+    if (!g_scene.body[i] || !o->motion.skel_ok)
+        return false;
+    oke_model_matrix(o);
+    return okemodel_skel_bone_matrix(g_scene.body[i], o->motion.cur.root, (const float (*)[4])o->motion.cur.q,
+                                     OKE_BONES, bone, out);
+}
+
+static void debris_turn(float r[9], const float w[3], float dt);
+
+/* FUN_088f0b00: a stage fragment's box is its rubble model's and its damage the
+ * table at 0x08beb110 by type (30, 60, 90). */
+#define STAGE_FRAGMENT_DAMAGE 0x003E7110u
+static void debris_stage_box(Debris *d)
+{
+    d->n_box = 1;
+    memcpy(d->half[0], g_scene.piece_half[d->stage], sizeof d->half[0]);
+    d->damage = gamedata_available() ? (int)gamedata_word(STAGE_FRAGMENT_DAMAGE + 4u * (uint32_t)d->stage, 0)
+                                     : 30 * (d->stage + 1);
+}
+
+/* CFragmentMgr FUN_088f0408 -> FUN_088f18b4 for each box of the broken scenery
+ * object's state: the box is cut into cells (its size / 3.5 across, / 4 up, at least
+ * one each way), and each cell throws one stage fragment from its
+ * middle, moved up to 3 either way on each axis, at 50-80 in a random direction,
+ * turned up when it starts within 5 of the first cell's height going down. */
+static void debris_scenery(const BattleBreak *br)
+{
+    if (br->scenery < 0 || br->scenery >= g_b.n_scenery || br->state < 0 || br->state > 1)
+        return;
+    const Scenery *o = &g_b.scenery[br->scenery];
+    float base[3];
+    world_pos(o->x, o->y, base);
+    base[1] = o->ground;
+    for (int k = 0; k < o->n_box[br->state]; k++) {
+        const SceneryBox *bx = &o->box[br->state][k];
+        float a = o->turn + bx->yaw, c = cosf(a), sn = sinf(a);
+        /* the box's axes in the world (sceGumRotateY's turn) and its middle */
+        float ax[3] = {c, 0.0f, -sn}, az[3] = {sn, 0.0f, c};
+        float ot = cosf(o->turn), os = sinf(o->turn);
+        float mid[3] = {base[0] + ot * bx->c[0] + os * bx->c[2], base[1] + bx->c[1],
+                        base[2] - os * bx->c[0] + ot * bx->c[2]};
+        int nx = SDL_max(1, (int)(bx->size[0] / 3.5f)), ny = SDL_max(1, (int)(bx->size[1] * 0.25f)),
+            nz = SDL_max(1, (int)(bx->size[2] / 3.5f));
+        float cx = bx->size[0] / (float)nx, cy = bx->size[1] / (float)ny, cz = bx->size[2] / (float)nz;
+        float lx0 = -bx->size[0] * 0.5f + cx * 0.5f, ly0 = -bx->size[1] * 0.5f + cy * 0.5f,
+              lz0 = -bx->size[2] * 0.5f + cz * 0.5f;
+        float first_y = mid[1] + ly0;
+        for (int iy = 0; iy < ny; iy++)
+            for (int ix = 0; ix < nx; ix++)
+                for (int iz = 0; iz < nz; iz++) {
+                    Debris *d = debris_new();
+                    if (!d)
+                        return;
+                    float lx = lx0 + cx * (float)ix, ly = ly0 + cy * (float)iy, lz = lz0 + cz * (float)iz;
+                    /* FUN_088f0b00: a stage fragment of a random type (the map's
+                     * piece_s / _m / _l), turned at random, spinning at 4 pi, smoking
+                     * and throwing two pieces where it lands like an OKE's part */
+                    d->stage = (int)(debris_rand() * 3.0f) % 3;
+                    d->part = true;
+                    debris_stage_box(d);
+                    d->oke = d->bone = -1;
+                    float axis[3];
+                    debris_dir(debris_rand() * 6.2831855f, axis);
+                    debris_turn(d->rot, axis, 1.0f);
+                    for (int r = 0; r < 3; r++)
+                        d->pos[r] = mid[r] + ax[r] * lx + az[r] * lz + (r == 1 ? ly : 0.0f) +
+                                    debris_rand() * 6.0f - 3.0f;
+                    debris_dir(12.566371f, d->spin);
+                    debris_dir(debris_rand() * 30.0f + 50.0f, d->vel);
+                    if (d->pos[1] - first_y < 5.0f && d->vel[1] < 0.0f)
+                        d->vel[1] = -d->vel[1];
+                }
+    }
+}
+
+static void debris_break(const BattleBreak *br)
+{
+    if (br->oke < 0) {
+        debris_scenery(br);
+        return;
+    }
+    int i = br->oke;
+    if (i < 0 || i >= g_b.count)
+        return;
+    float push[3] = {br->dir[0] * 0.5f, br->dir[1] * 0.5f, br->dir[2] * 0.5f};
+    ScePspFMatrix4 m;
+    if (br->bone >= 0) {
+        if (oke_bone_world(i, br->bone, &m))
+            debris_pieces(3, &m.m[12], push, false);
+        return;
+    }
+    /* the wreck flies apart (FUN_088f13dc) */
+    const Oke *o = &g_b.oke[i];
+    int n = okemodel_bone_count(g_scene.body[i]);
+    float ground = 0.0f;
+    if (oke_bone_world(i, 0, &m))
+        ground = g_scene.land ? terrain_height(g_scene.land, m.m[12], m.m[14]) : 0.0f;
+    bool any = false;
+    for (int b = 0; b < n && b < 32; b++) {
+        if (!oke_bone_world(i, b, &m) || okemodel_bone_part(g_scene.body[i], b) < 0)
+            continue;
+        Debris *d = debris_new();
+        if (!d)
+            break;
+        any = true;
+        d->part = true;
+        d->oke = i;
+        d->bone = b;
+        d->piece = -1;
+        /* CreateOkeFragments (FUN_088f13dc): the body's hit boxes on this bone (up to
+         * 4) are its boxes, and it does 30 + their volume, at most 60, to scenery */
+        const OkeScripts *sc = o->motion.s;
+        float vol = 0.0f;
+        for (int k = 0; sc && k < sc->n_boxes && d->n_box < 4; k++)
+            if (sc->box[k].bone == b) {
+                for (int r = 0; r < 3; r++)
+                    d->half[d->n_box][r] = fabsf(sc->box[k].s[r]) * 0.5f;
+                vol += sc->box[k].s[0] * sc->box[k].s[1] * sc->box[k].s[2];
+                d->n_box++;
+            }
+        d->damage = (int)SDL_clamp(vol + 30.0f, 30.0f, 60.0f);
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                d->rot[c * 3 + r] = m.m[c * 4 + r];
+        memcpy(d->pos, &m.m[12], sizeof d->pos);
+        debris_dir(12.566371f, d->spin);
+        debris_dir(debris_rand() * 30.0f + 50.0f, d->vel);
+        if (d->pos[1] - ground < 5.0f && d->vel[1] < 0.0f)
+            d->vel[1] = -d->vel[1];
+        for (int c = 0; c < 3; c++)
+            d->vel[c] += push[c];
+        debris_pieces(2, d->pos, d->vel, false);
+    }
+    if (any)
+        g_oke_gone[i] = true;
+}
+
+/* Turns 3x3 rotation r by the angle |w| dt about the world axis w (r = R(w dt) r). */
+static void debris_turn(float r[9], const float w[3], float dt)
+{
+    float ax = w[0] * dt, ay = w[1] * dt, az = w[2] * dt, a = sqrtf(ax * ax + ay * ay + az * az);
+    if (a < 1e-6f)
+        return;
+    ax /= a, ay /= a, az /= a;
+    float c = cosf(a), sn = sinf(a), t = 1.0f - c;
+    float R[9] = {t * ax * ax + c,      t * ax * ay + sn * az, t * ax * az - sn * ay,
+                  t * ax * ay - sn * az, t * ay * ay + c,      t * ay * az + sn * ax,
+                  t * ax * az + sn * ay, t * ay * az - sn * ax, t * az * az + c};
+    float o[9];
+    for (int col = 0; col < 3; col++)
+        for (int row = 0; row < 3; row++)
+            o[col * 3 + row] = R[0 * 3 + row] * r[col * 3 + 0] + R[1 * 3 + row] * r[col * 3 + 1] +
+                               R[2 * 3 + row] * r[col * 3 + 2];
+    memcpy(r, o, sizeof o);
+}
+
+static void debris_fx(int effect, const float pos[3], const float dir[3])
+{
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
+    float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
+    BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
+}
+
+/* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
+ * hit goes to the OKE with effect 7 at the box's bone, battle_fragment_hit), then
+ * against the scenery: when one of its
+ * boxes, about its origin and turned with it, overlaps a standing object's box, the
+ * fragment ends as on landing (FUN_088f0764 -> FUN_088f00e0: two pieces hop off,
+ * where it is), effect 7 plays at it, and the object takes the fragment's damage
+ * (FUN_088ef7c0, FUN_08aac39c) and may break, as from a bullet. */
+static bool debris_collide(Debris *d)
+{
+    float e[4] = {-360, -360, 720, 720};
+    if (g_scene.land)
+        terrain_extent(g_scene.land, e);
+    float c[3] = {(d->pos[0] - e[0]) / e[2] * FIELD, d->pos[1], (d->pos[2] - e[1]) / e[3] * FIELD};
+    float ax[3][3];
+    for (int a = 0; a < 3; a++) {
+        const float *col = &d->rot[a * 3];
+        float l = sqrtf(col[0] * col[0] + col[1] * col[1] + col[2] * col[2]);
+        for (int r = 0; r < 3; r++)
+            ax[a][r] = l > 1e-6f ? col[r] / l : (float)(a == r);
+    }
+    /* the OKEs first (the Collision's order), then the scenery */
+    int oke = -1, box = -1;
+    for (int k = 0; k < d->n_box && oke < 0; k++)
+        oke = battle_oke_touch(&g_b, c, (const float (*)[3])ax, d->half[k], &box);
+    float v[3] = {d->vel[0], 0.0f, d->vel[2]}, zero[3] = {0.0f, 0.0f, 0.0f};
+    if (oke >= 0) {
+        float vel[3] = {d->vel[0] / e[2] * FIELD, d->vel[1], d->vel[2] / e[3] * FIELD};
+        battle_fragment_hit(&g_b, oke, box, d->damage, vel);
+        debris_pieces(2, d->pos, v, true);
+        return true;
+    }
+    int hit = -1;
+    for (int k = 0; k < d->n_box && hit < 0; k++)
+        hit = battle_scenery_touch(&g_b, c, (const float (*)[3])ax, d->half[k]);
+    if (hit < 0)
+        return false;
+    debris_pieces(2, d->pos, v, true);
+    debris_fx(7, d->pos, zero);
+    SDL_Log("[battle] fragment (OKE %d bone %d, stage %d) hits scenery %d for %d", d->oke, d->bone, d->stage, hit,
+            d->damage);
+    battle_scenery_strike(&g_b, hit, d->damage);
+    return true;
+}
+
+/* One step (FUN_088ef87c for each live fragment), after the simulation's. */
+static void debris_step(float dt)
+{
+    while (g_debris_seen < g_b.break_next) {
+        if (g_b.break_next - g_debris_seen <= MAX_BREAKS)
+            debris_break(&g_b.breaks[g_debris_seen % MAX_BREAKS]);
+        g_debris_seen++;
+    }
+    float g = terrain_fragment_gravity(battle_setup()->map, 58.8f);
+    for (int i = 0; i < MAX_DEBRIS; i++) {
+        Debris *d = &g_debris[i];
+        if (!d->live)
+            continue;
+        d->vel[1] -= g * dt;
+        for (int c = 0; c < 3; c++)
+            d->pos[c] += d->vel[c] * dt;
+        debris_turn(d->rot, d->spin, dt);
+        float ground = g_scene.land ? terrain_height(g_scene.land, d->pos[0], d->pos[2]) : 0.0f;
+        if (d->pos[1] <= ground) {
+            if (d->part) { /* FUN_088f00e0: two pieces hop off */
+                float at[3] = {d->pos[0], ground, d->pos[2]}, v[3] = {d->vel[0], 0.0f, d->vel[2]};
+                debris_pieces(2, at, v, true);
+            }
+            d->live = false;
+            continue;
+        }
+        if (d->part && d->n_box > 0 && debris_collide(d)) {
+            d->live = false;
+            continue;
+        }
+        if (d->part && (int)(debris_rand() * 256.0f) % 8 == 0) {
+            /* smoke 0x23 (scale 2) or 0x1e (scale 3): the scale isn't drawn */
+            float v[3] = {d->vel[0] * 0.1f, d->vel[1] * 0.1f, d->vel[2] * 0.1f};
+            debris_fx(debris_rand() < 0.5f ? 0x23 : 0x1e, d->pos, v);
+        }
+    }
+}
+
+static void debris_reset(uint32_t seed)
+{
+    memset(g_debris, 0, sizeof g_debris);
+    memset(g_oke_gone, 0, sizeof g_oke_gone);
+    g_debris_seen = 0;
+    g_debris_rng = seed * 2654435761u + 1u;
+}
+
+static void draw_debris3d(void)
+{
+    for (int i = 0; i < MAX_DEBRIS; i++) {
+        const Debris *d = &g_debris[i];
+        if (!d->live)
+            continue;
+        ScePspFMatrix4 m = {{d->rot[0], d->rot[1], d->rot[2], 0, d->rot[3], d->rot[4], d->rot[5], 0, d->rot[6],
+                             d->rot[7], d->rot[8], 0, d->pos[0], d->pos[1], d->pos[2], 1}};
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&m);
+        if (d->stage >= 0) {
+            if (g_scene.piece[d->stage])
+                gmo_draw(g_scene.piece[d->stage]);
+        } else if (d->part) {
+            okemodel_draw_bone_part(g_scene.body[d->oke], d->bone, true);
+        } else {
+            Gmo *gm = bullet_model(d->piece);
+            if (gm)
+                gmo_draw(gm);
+        }
+    }
+}
+
+static void draw_oke3d(int i)
+{
+    const Oke *o = &g_b.oke[i];
+    if (g_oke_gone[i])
+        return;
+    oke_model_matrix(o);
+    okemodel_set_tint(g_scene.body[i], oke_shielded(o) ? 0xFFFFC0C0u : 0xFFFFFFFFu);
     uint32_t broken = 0;
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))
@@ -560,6 +1179,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
         c->lock = o->locked && o->target >= 0 && o->target < BCAM_OKES ? o->target : -1;
         world_pos(o->x, o->y, c->pos);
+        c->pos[1] += o->motion.h; /* a leap or a flying body's height, as the model is drawn */
         float b0[3];
         if (o->motion.skel_ok && oke_skel_bone(o->motion.s, &o->motion.cur, 0, b0))
             c->pos[1] += b0[1];
@@ -707,7 +1327,7 @@ typedef struct ShotVertex {
 #define BULLET_MODELS 0x3d
 #define BULLET_MODEL_NAMES 0x00476498u /* 0x08c7a498 */
 #define BULLET_MODEL_ROWS 0x003C659Cu  /* 0x08bca59c */
-#define BULLET_ROWS 72
+#define BULLET_ROWS BATTLE_BULLET_ROWS /* 0-76: the dispensers' children 69-76 too */
 
 static Gmo *g_bullet_gmo[BULLET_MODELS];
 static bool g_bullet_tried[BULLET_MODELS];
@@ -736,11 +1356,11 @@ static Gmo *bullet_model(int m)
  * no model, which draw_shots3d then shows as a line. */
 static bool draw_bullet3d(const Shot *s)
 {
-    if (s->bullet < 0 || s->bullet >= BULLET_ROWS)
+    int ids[2];
+    if (s->bullet < 0 || battle_shot_models(s, ids) == 0)
         return false;
     uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
-    int head = (int)gamedata_word(row, BULLET_MODELS), tail = (int)gamedata_word(row + 4, BULLET_MODELS);
-    Gmo *mh = bullet_model(head), *mt = bullet_model(tail);
+    Gmo *mh = bullet_model(ids[0]), *mt = bullet_model(ids[1]);
     if (!mh && !mt)
         return false;
     float p[3];
@@ -787,6 +1407,42 @@ static bool draw_bullet3d(const Shot *s)
     return true;
 }
 
+/* CBattleDispenser's model (its row of 0x08bcb8dc +0 names a bullet model: the
+ * ground mines ef_wjd00-04, the aerial ones ef_wkd00-04; FUN_08815948 gets it
+ * through FUN_0889a1d4 and the update draws it with FUN_08b0c9a8 at the mine's
+ * matrix +0x60). The mine keeps the muzzle's turn from its launch; the port turns
+ * it to the launch direction across the ground, upright (the muzzle's pitch and
+ * roll aren't kept). Drawn as the bullets, lighting off. */
+#define DISPENSER_ROWS 0x003C78DCu /* 0x08bcb8dc, 0x34 each */
+#define DISPENSERS 10
+
+static bool draw_mine3d(const Shot *s)
+{
+    if (s->mine < 0 || s->mine >= DISPENSERS)
+        return false;
+    Gmo *g = bullet_model((int)gamedata_word(DISPENSER_ROWS + (uint32_t)s->mine * 0x34u, BULLET_MODELS));
+    if (!g)
+        return false;
+    float p[3];
+    world_pos(s->x, s->y, p);
+    p[1] = s->z;
+    float z[3] = {s->mine_dir[0], 0.0f, s->mine_dir[2]};
+    float zl = sqrtf(z[0] * z[0] + z[2] * z[2]);
+    if (zl < 1e-4f) {
+        z[0] = 0.0f;
+        z[2] = 1.0f;
+        zl = 1.0f;
+    }
+    z[0] /= zl;
+    z[2] /= zl;
+    float x[3] = {z[2], 0.0f, -z[0]}; /* up x z */
+    ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, 0, 1, 0, 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(&m);
+    gmo_draw(g);
+    return true;
+}
+
 /* CMissileSmokeMgr (0x100 smokes; update FUN_08961e9c / FUN_08961954, draw
  * FUN_08961f18 / FUN_08961ac4). A bullet whose row has a smoke width (+0x1c > 0, the
  * missiles and rockets) starts one at launch (FUN_08811940 -> FUN_08962040): width
@@ -808,7 +1464,7 @@ static bool draw_bullet3d(const Shot *s)
 typedef MissileSmoke Smoke;
 
 static Smoke g_smoke[SMOKE_MAX];
-static float g_smoke_shot_age[MAX_SHOTS]; /* each shot slot's age last update: a new shot restarts */
+static uint32_t g_smoke_shot_serial[MAX_SHOTS]; /* each shot slot's bullet last update: a new one restarts */
 static bool g_smoke_shot_has[MAX_SHOTS];
 
 static void smoke_reset(void)
@@ -837,13 +1493,13 @@ static void smoke_update(float dt)
 {
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot *s = &g_b.shots[i];
-        bool fresh = s->live && (!g_smoke_shot_has[i] || s->age < g_smoke_shot_age[i]);
+        bool fresh = s->live && (!g_smoke_shot_has[i] || s->serial != g_smoke_shot_serial[i]);
         if (!s->live || fresh)
             for (int k = 0; k < SMOKE_MAX; k++) /* the old bullet ended: its smoke goes on alone */
                 if (g_smoke[k].live && g_smoke[k].attached && g_smoke[k].shot == i)
                     g_smoke[k].attached = false;
         g_smoke_shot_has[i] = s->live;
-        g_smoke_shot_age[i] = s->age;
+        g_smoke_shot_serial[i] = s->serial;
         if (!s->live || s->mine >= 0 || s->melee || s->bullet < 0 || s->bullet >= BULLET_ROWS)
             continue;
         uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
@@ -933,6 +1589,8 @@ static void draw_shots3d(void)
     for (int i = 0; i < MAX_SHOTS; i++)
         if (g_b.shots[i].live && g_b.shots[i].mine < 0 && !g_b.shots[i].melee)
             draw_bullet3d(&g_b.shots[i]);
+        else if (g_b.shots[i].live && g_b.shots[i].mine >= 0)
+            draw_mine3d(&g_b.shots[i]);
     picture_set_blend(BLEND_ALPHA);
     ShotVertex *v = sceGuGetMemory(sizeof(ShotVertex) * MAX_SHOTS * 2);
     int n = 0;
@@ -940,12 +1598,9 @@ static void draw_shots3d(void)
         const Shot *s = &g_b.shots[i];
         if (!s->live)
             continue;
-        if (s->mine < 0 && !s->melee && s->bullet >= 0 && s->bullet < BULLET_ROWS) {
-            uint32_t row = BULLET_MODEL_ROWS + (uint32_t)s->bullet * 0x28u;
-            if (bullet_model((int)gamedata_word(row, BULLET_MODELS)) ||
-                bullet_model((int)gamedata_word(row + 4, BULLET_MODELS)))
-                continue; /* drawn as its model above */
-        }
+        int ids[2];
+        if (battle_shot_models(s, ids) > 0 && (bullet_model(ids[0]) || bullet_model(ids[1])))
+            continue; /* drawn as its model above (bullets 0-76, mines) */
         float a[3], b[3];
         world_pos(s->x, s->y, a);
         /* The trail: 0.05 s back along its flight, but never behind the muzzle. */
@@ -972,7 +1627,7 @@ static void draw_shots3d(void)
  * (FUN_08b11050). The type places it: 0 by the matrix it was played with (+z along
  * the muzzle or the bullet's flight), 1 upright at the point, 2 facing the camera
  * (the view's rotation, FUN_08b11198). Number 0x31 and up are the "fast billboard"
- * sprites (ef_fire5.gim, the flamethrowers): not drawn. Drawn lit with the lights
+ * sprites (ef_fire5.gim's fire: draw_billboards3d below). Drawn lit with the lights
  * off, so a material's colour is its ambient one (white global ambient), as the
  * missile smoke (FUN_08961f18): the effects animate that colour (0x85); assumed for
  * this manager, whose draw sets no lighting itself. */
@@ -1000,6 +1655,167 @@ static Gmo *fx_model(int id)
     return g_fx_gmo[id];
 }
 
+/* The "fast billboards" (CEffectMgr::Setup's second table, 0x08c7b38c: texture
+ * count and names, layer records, billboards; effects 0x31 and up, Play FUN_08b10ca8,
+ * draw FUN_08b108b8): each billboard has up to 4 layers, each a record (+0 texture,
+ * +4 key count, +8 keys) of keys of 8 words: time, offset x y z, width, height, turn
+ * (radians), colour (ABGR), blended linearly, colour byte by byte (FUN_08b06b84 /
+ * FUN_08b066e4). A layer is a unit square (-0.5..0.5, the vertices at 0x08c8bf7c)
+ * scaled by width and height, turned, moved by the offset, in the camera-facing
+ * frame at the effect's place (FUN_08b065f8), textured and added to the picture
+ * (FUN_08b10a08: blend src x alpha + dst, no depth writes). It lasts as long as its
+ * longest layer (FUN_08b10940). Effect 0x31 is ef_fire5.gim's fire: four flames
+ * rising and growing over 0.5 s, fading to black. */
+#define FX_BILLBOARDS 0x0047738Cu /* 0x08c7b38c */
+#define BB_LAYERS 4
+#define BB_KEYS 8
+
+typedef struct BbLayer {
+    int keys;
+    float k[BB_KEYS][7]; /* time, x, y, z, width, height, turn */
+    uint32_t color[BB_KEYS];
+    Picture *pic;
+} BbLayer;
+
+static BbLayer g_bb[4][BB_LAYERS];
+static bool g_bb_tried;
+
+static uint32_t bb_ptr(uint32_t p)
+{
+    return p >= 0x08804000u ? p - 0x08804000u : p;
+}
+
+static void bb_load(void)
+{
+    if (g_bb_tried)
+        return;
+    g_bb_tried = true;
+    uint32_t cfg = FX_BILLBOARDS;
+    int ntex = (int)gamedata_word(cfg, 0), nrec = (int)gamedata_word(cfg + 12, 0), nbb = (int)gamedata_word(cfg + 20, 0);
+    uint32_t names = bb_ptr(gamedata_word(cfg + 4, 0)), recs = bb_ptr(gamedata_word(cfg + 16, 0));
+    uint32_t bbs = bb_ptr(gamedata_word(cfg + 24, 0));
+    if (ntex <= 0 || ntex > 8 || nrec <= 0 || nrec > 64 || nbb <= 0)
+        return;
+    Picture *tex[8] = {0};
+    for (int i = 0; i < ntex; i++) {
+        const char *name = gamedata_string(bb_ptr(gamedata_word(names + 4u * (uint32_t)i, 0)));
+        if (name)
+            tex[i] = picture_load(name);
+        if (!tex[i])
+            SDL_Log("[battle] billboard texture %d (%s) not loaded", i, name ? name : "?");
+    }
+    for (int b = 0; b < nbb && b < 4; b++)
+        for (int l = 0; l < BB_LAYERS; l++) {
+            int r = (int)gamedata_word(bbs + 16u * (uint32_t)b + 4u * (uint32_t)l, 0xFFFFFFFFu);
+            if (r < 0 || r >= nrec)
+                break; /* FUN_08b10838: a negative record ends the layers */
+            uint32_t rec = recs + 12u * (uint32_t)r;
+            int t = (int)gamedata_word(rec, 0), nk = (int)gamedata_word(rec + 4, 0);
+            uint32_t keys = bb_ptr(gamedata_word(rec + 8, 0));
+            BbLayer *L = &g_bb[b][l];
+            L->pic = t >= 0 && t < ntex ? tex[t] : NULL;
+            L->keys = nk < 0 ? 0 : nk > BB_KEYS ? BB_KEYS : nk;
+            for (int k = 0; k < L->keys; k++) {
+                for (int w = 0; w < 7; w++)
+                    L->k[k][w] = ed_float(keys + 32u * (uint32_t)k + 4u * (uint32_t)w, 0.0f);
+                L->color[k] = gamedata_word(keys + 32u * (uint32_t)k + 28u, 0);
+            }
+        }
+}
+
+/* The billboard's length: its longest layer's last key. */
+static float bb_length(int b)
+{
+    float t = 0.0f;
+    for (int l = 0; l < BB_LAYERS; l++)
+        if (g_bb[b][l].keys > 0)
+            t = fmaxf(t, g_bb[b][l].k[g_bb[b][l].keys - 1][0]);
+    return t;
+}
+
+typedef struct BbVertex {
+    float u, v;
+    uint32_t color;
+    float x, y, z;
+} BbVertex;
+
+/* One billboard at `p` (world), camera right `cr`, up `cu`, `age` seconds in. */
+static void draw_billboard(int b, const float p[3], const float cr[3], const float cu[3], float age)
+{
+    for (int l = 0; l < BB_LAYERS; l++) {
+        const BbLayer *L = &g_bb[b][l];
+        if (L->keys <= 0 || !L->pic)
+            continue;
+        float k[7];
+        uint32_t col;
+        int j = 0;
+        while (j < L->keys && age > L->k[j][0])
+            j++;
+        if (j == 0 || j == L->keys) { /* before the first key or past the last: that key */
+            int e = j == 0 ? 0 : L->keys - 1;
+            memcpy(k, L->k[e], sizeof k);
+            col = L->color[e];
+        } else {
+            float a = (age - L->k[j - 1][0]) / (L->k[j][0] - L->k[j - 1][0]);
+            for (int w = 0; w < 7; w++)
+                k[w] = L->k[j - 1][w] * (1.0f - a) + L->k[j][w] * a;
+            col = 0;
+            for (int sh = 0; sh < 32; sh += 8) {
+                float c = (float)(L->color[j - 1] >> sh & 0xFF) * (1.0f - a) + (float)(L->color[j] >> sh & 0xFF) * a;
+                col |= (uint32_t)c << sh;
+            }
+        }
+        float c = cosf(k[6]), sn = sinf(k[6]);
+        static const float quad[4][4] = {{0, 0, -0.5f, 0.5f}, {0, 1, -0.5f, -0.5f}, {1, 0, 0.5f, 0.5f}, {1, 1, 0.5f, -0.5f}};
+        BbVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
+        if (!v)
+            return;
+        for (int q = 0; q < 4; q++) {
+            float qx = quad[q][2], qy = quad[q][3];
+            /* rows (c w, -s w) and (s h, c h), then the offset */
+            float lx = qx * c * k[4] + qy * sn * k[5] + k[1];
+            float ly = -qx * sn * k[4] + qy * c * k[5] + k[2];
+            v[q] = (BbVertex){quad[q][0], quad[q][1], col, p[0] + cr[0] * lx + cu[0] * ly, p[1] + cr[1] * lx + cu[1] * ly,
+                              p[2] + cr[2] * lx + cu[2] * ly};
+        }
+        picture_bind(L->pic);
+        sceGuTexScale(1.0f, 1.0f);
+        sceGuTexOffset(0.0f, 0.0f);
+        sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, 4, NULL, v);
+    }
+}
+
+static void draw_billboards3d(const float cr[3], const float cu[3])
+{
+    bb_load();
+    bool any = false;
+    for (int i = 0; i < MAX_FX; i++) {
+        const BattleFx *fx = &g_b.fx[i];
+        int b = fx->effect - FX_MODELS;
+        if (!fx->live || b < 0 || b >= 4 || fx->age > bb_length(b))
+            continue;
+        if (!any) {
+            sceGuDisable(GU_LIGHTING);
+            sceGuDisable(GU_CULL_FACE);
+            sceGuEnable(GU_TEXTURE_2D);
+            sceGuDepthMask(1);
+            picture_set_blend(BLEND_ADD);
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumUpdateMatrix();
+            any = true;
+        }
+        float p[3];
+        world_pos(fx->x, fx->y, p);
+        p[1] += fx->h;
+        draw_billboard(b, p, cr, cu, fx->age);
+    }
+    if (any) {
+        sceGuDepthMask(0);
+        picture_set_blend(BLEND_ALPHA);
+    }
+}
+
 static void draw_fx3d(void)
 {
     const float *e = g_scene.cam_eye, *at = g_scene.cam_at, *up = g_scene.cam_up;
@@ -1021,18 +1837,25 @@ static void draw_fx3d(void)
         sceGuDisable(GU_LIGHT0 + l);
     sceGuAmbient(0xFFFFFFFFu);
     sceGuDisable(GU_CULL_FACE);
+    /* CEffectMgr's set-up (FUN_08b0f91c) turns every effect model's fog off
+     * (FUN_08b09e78 property 2 = 0, as the sky's loader does). Fogged, the black of
+     * an additive effect's square (Jamming Fog's ef_jfg00, blend 0/6/1, all of its
+     * texture opaque) took the fog's colour and showed as a solid square. */
+    int fogged = sceGuGetStatus(GU_FOG);
+    sceGuDisable(GU_FOG);
     for (int i = 0; i < MAX_FX; i++) {
         const BattleFx *fx = &g_b.fx[i];
         if (!fx->live)
             continue;
         Gmo *g = fx_model(fx->effect);
         float age = fx->age;
-        if (!g || (!gmo_motion_loops(g) && age >= gmo_motion_length(g)))
+        if (!g || (!gmo_motion_loops(g) && age >= gmo_motion_length(g)) || (fx->life > 0.0f && age >= fx->life))
             continue;
         int type = (int)gamedata_word(FX_TABLE + 8u * (uint32_t)fx->effect + 4u, 0);
         float p[3];
-        world_pos(fx->x, fx->y, p);
-        p[1] += fx->h;
+        /* moved by its velocity (FUN_08b10fa0; no acceleration is given here) */
+        world_pos(fx->x + fx->vel[0] * age, fx->y + fx->vel[2] * age, p);
+        p[1] += fx->h + fx->vel[1] * age;
         float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, 1};
         if (type == 2) { /* the camera's right, up and back */
             memcpy(x, cr, sizeof x);
@@ -1061,13 +1884,18 @@ static void draw_fx3d(void)
                 y[2] = z[0] * x[1] - z[1] * x[0];
             }
         }
-        ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, y[0], y[1], y[2], 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+        float sc = fx->scale > 0.0f ? fx->scale : 1.0f;
+        ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
+                             z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
         gmo_set_motion_time(g, age);
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadMatrix(&m);
         gmo_draw(g);
     }
     sceGuDisable(GU_LIGHTING);
+    if (fogged) /* the billboards (0x31 on) are a separate list: left as they were */
+        sceGuEnable(GU_FOG);
+    draw_billboards3d(cr, cu);
     sceGuDepthMask(0);
     /* Back to the frame's state (render.c): blending on, with the alpha function.
      * Leaving it off drew every HUD picture after this without its alpha, so the
@@ -1085,12 +1913,17 @@ static void draw_scenery(void)
         const Gmo *g = g_scene.nature[props[i].model];
         if (!g)
             continue;
+        /* the object's state (CStageObject +0x64): gone ones aren't drawn */
+        int si = i < MAX_SCENERY ? g_scene.prop_scenery[i] : -1;
+        int state = si >= 0 && si < g_b.n_scenery ? g_b.scenery[si].state : 0;
+        if (state >= 2)
+            continue;
         ScePspFVector3 at = {props[i].x, terrain_height(g_scene.land, props[i].x, props[i].z), props[i].z};
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
         sceGumTranslate(&at);
         sceGumRotateY(6.2831855f - (float)props[i].turn * 3.1415927f * 0.125f);
-        gmo_draw(g);
+        gmo_draw_scenery(g, state);
     }
 }
 
@@ -1177,7 +2010,7 @@ static void draw_scene3d(void)
      * on after, FUN_08a9d854, so it stays on for the rest of the 3D scene). */
     const TerrainFog *fog = terrain_fog(g_scene.land);
     if (fog) {
-        sceGuFog(fog->near, fog->far, fog->color);
+        stage_fog(fog);
         sceGuEnable(GU_FOG);
     }
     for (int k = 0; k < 3; k++) /* with the stage's fog (FUN_088c3bb8 turns it on for them) */
@@ -1192,6 +2025,7 @@ static void draw_scene3d(void)
     oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
+    draw_debris3d();
     oke_lights_off();
     draw_shots3d();
     draw_smoke3d();
@@ -1240,7 +2074,7 @@ void battle_preview_draw(const float eye[3], const float at[3], const float up[3
     sceGuDepthFunc(7);
     const TerrainFog *fog = terrain_fog(g_scene.land);
     if (fog) {
-        sceGuFog(fog->near, fog->far, fog->color);
+        stage_fog(fog);
         sceGuEnable(GU_FOG);
     }
     for (int k = 0; k < 3; k++)
@@ -1992,13 +2826,15 @@ static void draw_status(const Oke *me)
  *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
  *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
  *     style 1, right-aligned at (+0x125, +0x14), colour 5.
+ *   - for a flying body (move type 4), its height "H:%dM" (FUN_0890073c) at
+ *     (+10, +0x14), the same style.
  * Not ported: the two bs_trnbrk marks (state +0xb6a0 at (+0xED, +0x10), +0xb118 at
- * (+0x11A, +1)) and the "H:%dM" height of flying OKEs (state 4), which the port's
- * simulation doesn't have. */
+ * (+0x11A, +1)). */
 #define ACTION_NAMES 0x0047B248u   /* 0x08c7f248 */
 #define ACTION_DEFEATED 0x0047B3CCu /* 0x08c7f3cc */
 #define ACTION_JOIN 0x003ED508u    /* 0x08bf1508 */
 #define ACTION_KMH 0x003ED514u     /* 0x08bf1514 */
+#define ACTION_HEIGHT 0x003ED50Cu  /* 0x08bf150c */
 
 static void draw_action(const Oke *me)
 {
@@ -2028,6 +2864,16 @@ static void draw_action(const Oke *me)
         int tw = 0, th = 0;
         text_measure(text, &st, &tw, &th);
         text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
+    }
+    if (me->hp > 0 && me->motion.move_type == 4) {
+        /* FUN_0890073c: a flying body's height (+0xb68c, the height it holds),
+         * "H:%dM" (0x08bf150c), rounded, at (+10, +0x14), left-aligned */
+        char fmt[16], s[16];
+        ed_string(ACTION_HEIGHT, fmt, sizeof fmt);
+        if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
+            snprintf(fmt, sizeof fmt, "H:%%dM");
+        snprintf(s, sizeof s, fmt, (int)(me->motion.altitude + 0.5f) % 1000);
+        hud_text_queue(s, w.x + 10, w.y + 0x14, 1, 0, 5);
     }
     if (me->hp > 0) {
         char fmt[16], s[16];
@@ -2350,11 +3196,12 @@ typedef struct HudTexVertex {
     float x, y, z;
 } HudTexVertex;
 
-/* The watched OKE's radar range: CBattleOke +0x9f8c, 500, doubled while an option
- * of type 7 runs (FUN_0883da98). */
+/* The watched OKE's radar range: CBattleOke +0x9f8c, the battle's visibility (500,
+ * down to 50 in a Jamming Fog, FUN_08820a14), doubled while an option of type 7 runs
+ * (FUN_0883da98). */
 static float radar_sensor(const Oke *me)
 {
-    float sensor = 500.0f;
+    float sensor = g_b.visibility > 0.0f ? g_b.visibility : 500.0f; /* a Jamming Fog shrinks it */
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (me->option_id[i] == 7 && me->option_left[i] > 0.0f)
             sensor *= 2.0f;
@@ -2650,8 +3497,8 @@ static void draw_radar_oke(const Oke *me)
     for (int i = 0; dot && i < n_props; i++) {
         const TerrainProp *pr = &props[i];
         float a = 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, c = cosf(a), sn = sinf(a);
-        for (int b = 0; b < g_scene.nature_boxes[pr->model]; b++) {
-            const SceneryBox *box = &g_scene.nature_box[pr->model][b];
+        for (int b = 0; b < g_scene.nature_boxes[pr->model][0]; b++) {
+            const SceneryBox *box = &g_scene.nature_box[pr->model][0][b];
             float hx = box->size[0] * 0.5f + 0.70710677f / scale, hz = box->size[2] * 0.5f + 0.70710677f / scale;
             static const float k_corner[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
             HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
@@ -3056,11 +3903,11 @@ static void draw_hud(void)
     draw_markers(me);
     draw_lock_on(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
-     * after where the gun aims; the gunsite mark while locked on, else the dot. The
-     * height is a stand-in (the sight's pitch isn't simulated). */
+     * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
+     * while locked on, else the dot. */
     float p[3], sx, sy;
     world_pos(me->mark_x, me->mark_y, p);
-    p[1] += 4.0f;
+    p[1] = me->mark_z;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
     if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
@@ -3122,6 +3969,15 @@ static void draw_battle(void)
     else if (!g_scene.cam_valid)
         camera_tick(0.0f, false, false); /* before the first update */
     draw_scene3d();
+    /* The battle-end dimming (FUN_088689c8 -> FUN_088632cc / FUN_0886356c): the
+     * stage's ambient and lights lose brightness (their Y, scaled by f x 0.8 + 0.2)
+     * from 1 s after the judge found the battle over. Stand-in: the 3D picture is
+     * darkened by the same factor under a black layer (the HUD stays). */
+    float fade = battle_end_fade(&g_b);
+    if (fade < 1.0f) {
+        uint32_t a = (uint32_t)((1.0f - (fade * 0.8f + 0.2f)) * 255.0f + 0.5f);
+        ui_fill(0, 0, 480, 272, a << 24);
+    }
     if (!replay_movie_hide_hud()) /* a movie conversion in Display Mode (0x7E Yes) */
         draw_hud();
     if (g.screen == SCR_BATTLE) {
@@ -3158,6 +4014,7 @@ static void mode_start(bool story, bool menu)
 {
     memset(&g, 0, sizeof g);
     g_scene.map = -1;
+    g_scene.land_map = -1;
     if (!font_init())
         SDL_Log("[battle] fonts unavailable");
     music_lists_build(); /* FUN_088d3d80: the BGM Player's lists for this mode */
@@ -3190,6 +4047,14 @@ void battle_mode_start_mission(int rec)
         g.exit_request = true;
 }
 void battle_mode_start_story(void) { mode_start(true, true); }
+
+/* Network Play (CNetPlayGameFlow mode 2, FUN_0897d308): the Battle screen alone, in
+ * Story or Battle play mode as the player's save is (battle_menu_start_net). */
+void battle_mode_start_net(bool story)
+{
+    mode_start(story, false);
+    battle_menu_start_net(story);
+}
 
 /* ---- replays ---- */
 
@@ -3246,6 +4111,7 @@ static void replay_play(float dt)
         g_b.pad_ly = st->ly;
         chip_trail_clear();
         battle_sim_step(&g_b, st->dt);
+        debris_step(st->dt);
         console_update();
         g.play_at++;
         ran++;
@@ -3356,6 +4222,7 @@ static void replay_menu_draw(void)
 /* FUN_0887b42c: the result screen closes, back to the menus. */
 static void leave_result(void)
 {
+    net_battle_end();
     if (g.titles_used) /* the menus draw their own bands again */
         menu_title_reset();
     g.titles_used = false;
@@ -3393,6 +4260,8 @@ int battle_mode_update(float dt)
             g.exit_request = true;
         else if (r == 2 && start_battle())
             enter(SCR_BATTLE);
+        else if (r == 2) /* the battle couldn't start: back to the screen that asked */
+            battle_menu_resume();
         else if (r == 3) { /* System Menu, Replay, Play Replay */
             g.play = replay_files_loaded();
             g.play_from_menu = true;
@@ -3425,8 +4294,26 @@ int battle_mode_update(float dt)
             }
             replay_movie_tick(dt);
         }
-        /* START pauses, SELECT opens the battle menu (battle_pause.c). */
-        int action = battle_pause_update(dt, g_b.oke[g.watch].manual);
+        if (g.net) { /* Network Play: the session runs; a desync or the host leaving stops it */
+            netplay_battle_update();
+            bool ends = false;
+            uint32_t at = 0;
+            bool desync = netlock_desync(&at);
+            if ((netplay_battle_notice_pending(&ends) && ends) || desync) {
+                SDL_Log("[battle] network battle stopped: %s", desync ? "desync" : "Network Play is over");
+                net_battle_end();
+                sound_bank_close(SE_BANK_BATTLE);
+                battle_menu_resume();
+                if (desync)
+                    battle_menu_net_battle_over("The battle went out of step between the PCs,\nso it was stopped.");
+                enter(SCR_MENU);
+                break;
+            }
+        }
+        /* START pauses, SELECT opens the battle menu (battle_pause.c). In a network
+         * battle they only ask, once the battle runs: the request travels with the pad
+         * and takes effect on the frame it is stamped for, on every PC. */
+        int action = g.net && g.t < START_BANNER ? BPAUSE_NONE : battle_pause_update(dt, g_b.oke[g.watch].manual);
         if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
             SDL_Log("[battle] restart");
             if (start_battle())
@@ -3458,7 +4345,7 @@ int battle_mode_update(float dt)
             switch_watch();
             camera_tick(dt, true, battle_pause_holds());
         }
-        if (battle_pause_holds()) {
+        if (battle_pause_holds() && !g.net) { /* a network battle's frames keep coming */
             g.t -= dt; /* the countdown (+0xd4b70) waits too */
             break;
         }
@@ -3479,25 +4366,68 @@ int battle_mode_update(float dt)
             }
             g_b.pad_buttons = pad_buttons();
             pad_stick(&g_b.pad_lx, &g_b.pad_ly);
+            uint32_t my_btn = g_b.pad_buttons;
+            uint8_t my_lx = g_b.pad_lx, my_ly = g_b.pad_ly;
+            if (g.net) { /* the local pad goes to the lockstep only: the state stays alike */
+                g_b.pad_buttons = 0;
+                g_b.pad_lx = g_b.pad_ly = 0x80;
+            }
             /* Battle Speed (display word 11): CBattleScene's update steps the battle
              * once, every 0.1 s (Slow) or 0.5 s (Frame), or as fast as it can with
-             * one frame drawn in 30 (Fast; here 30 steps, cut short after ~12 ms). */
+             * one frame drawn in 30 (Fast; here 30 steps, cut short after ~12 ms).
+             * A network battle is always Normal at the fixed step. */
             float step_dt;
-            int steps = battle_speed_steps(savedata_display_setting(BMENU_SPEED), dt, &g.speed_clock, &step_dt);
+            int steps = battle_speed_steps(g.net ? BSPEED_NORMAL : savedata_display_setting(BMENU_SPEED), dt,
+                                           &g.speed_clock, &step_dt);
             uint64_t t0 = SDL_GetTicksNS();
+            uint8_t my_flags = battle_pause_net_flags();
+            if (g.net && battle_pause_menu_open()) { /* the menu has the pad */
+                my_btn = 0;
+                my_lx = my_ly = 0x80;
+            }
+            if (g.net && steps == 0) /* keep our newest pad going out while nothing steps */
+                netlock_local(g.net_frame, my_btn, my_lx, my_ly, my_flags);
+            int stepped = 0;
             for (int i = 0; i < steps && g_b.result < 0; i++) {
                 if (i > 0 && SDL_GetTicksNS() - t0 > 12000000u)
                     break;
+                if (g.net) { /* CanProgress (FUN_088afc70): every live port's pad is here */
+                    netlock_local(g.net_frame, my_btn, my_lx, my_ly, my_flags);
+                    if (!netlock_ready(g.net_frame)) {
+                        if (!g.net_waiting)
+                            SDL_Log("[battle] network: waiting for the others' pads at frame %u", (unsigned)g.net_frame);
+                        g.net_waiting = true;
+                        g.speed_clock.acc = 0.0f; /* no catching up in a burst */
+                        break;
+                    }
+                    g.net_waiting = false;
+                    for (int p = 0; p < NETLOCK_PORTS; p++)
+                        netlock_pad(p, g.net_frame, &g_b.port_buttons[p], &g_b.port_lx[p], &g_b.port_ly[p]);
+                    /* The frame's flags (FUN_08864c64): this PC's own pause / menu
+                     * follow them; while any port has one, the frame passes without a
+                     * battle step (FUN_088afe58(.., 3)), alike on every PC. */
+                    uint8_t own = netlock_flags(netplay_battle_slot(), g.net_frame);
+                    uint8_t others = netlock_flags_others(g.net_frame);
+                    battle_pause_net_frame(own, others);
+                    if (own | others) {
+                        net_frame_done();
+                        continue;
+                    }
+                }
                 /* The game clears the chip history every battle update (FUN_089f3714),
                  * so the chip window shows the last step's chips, also while Slow or
                  * Frame waits. */
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                stepped++;
+                if (g.net)
+                    net_frame_done();
+                debris_step(step_dt);
                 replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
             }
-            if (steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
+            if (g.net ? stepped > 0 : steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
                 g_weapon_clock += dt;
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
@@ -3516,6 +4446,18 @@ int battle_mode_update(float dt)
         break;
     }
     case SCR_RESULT:
+        if (g.net) { /* the last pads keep going out until this PC leaves the result */
+            netplay_battle_update();
+            netlock_local(g.net_frame, 0, 0x80, 0x80, 0);
+            bool ends = false;
+            if (netplay_battle_notice_pending(&ends) && ends) {
+                net_battle_end();
+                sound_bank_close(SE_BANK_BATTLE);
+                battle_menu_resume();
+                enter(SCR_MENU);
+                break;
+            }
+        }
         camera_tick(dt, false, false);
         if (!g.result_panels) {
             if (g.t < RESULT_BANNER)
@@ -3557,6 +4499,12 @@ int battle_mode_update(float dt)
         if (!g.direct && replay_last() && pad_pressed(PSP_CTRL_TRIANGLE)) {
             sound_se(SE_DECIDE, 1.0f);
             replay_menu_open();
+            break;
+        }
+        /* FUN_0887d654: a Matchmaking battle's square switches the averages and the
+         * ratings (sound 0x10) */
+        if (pad_pressed(PSP_CTRL_SQUARE) && battle_result_toggle_rating()) {
+            sound_se(0x10, 1.0f);
             break;
         }
         if (pad_pressed(PSP_CTRL_CIRCLE)) {

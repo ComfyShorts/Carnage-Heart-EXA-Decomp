@@ -52,4 +52,4 @@
 - Repo: github.com/ComfyShorts/Carnage-Heart-EXA-Decomp
 - Game files: iso/CarnHeartEXA.iso, orig/, C:\psp\chexa. Reference emulator: PPSSPP v1.20.4 on Windows.
 - Language: C, CMake. SDL3, libavcodec (LGPL, dynamic). Controller: 8BitDo Pro 3.
-- No LICENSE file yet. (check: choose one.)
+- License: MIT for the project's own code (LICENSE, chosen 2026-12-11).

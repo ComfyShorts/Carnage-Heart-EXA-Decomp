@@ -9,8 +9,10 @@
 
 #include "gamedata.h"
 #include "gu.h"
+#include "mouse.h"
 #include "oke_script.h"
 #include "okemodel.h"
+#include "paint_patterns.h"
 #include "pad.h"
 
 #define VIEW_DIST_TABLE 0x0047ABB0u /* 0x08c7ebb0: a float per body type */
@@ -88,6 +90,56 @@ static struct {
     OkeViewTurn turn; /* kept across cards, as +0x18bf4 / +0x18bf8 are */
 } g_view = {NULL, -1, -1, 0, {0, 0}};
 
+/* The port's mouse (not in the game; docs/mod-features/mouse-oke-view.md). */
+#define VIEW_MOUSE_TURN 0.01f /* radians a pixel, as Snapshot's left drag */
+static struct {
+    int target;   /* the owner of the drag area's mouse target */
+    bool on;      /* oke_view_mouse_cover blocks (between area and area_end) */
+    bool held;    /* a drag was going on last frame */
+    int x, y;     /* where the pointer was then */
+} g_mouse;
+
+void oke_view_mouse_turn(OkeViewTurn *t, int dx, int dy)
+{
+    t->yaw += (float)dx * VIEW_MOUSE_TURN;
+    t->pitch = clampf(t->pitch + (float)dy * VIEW_MOUSE_TURN, VIEW_PITCH_MIN, VIEW_PITCH_MAX);
+    while (t->yaw < -VIEW_PI)
+        t->yaw += 2.0f * VIEW_PI;
+    while (t->yaw > VIEW_PI)
+        t->yaw -= 2.0f * VIEW_PI;
+}
+
+void oke_view_mouse_area(int x, int y, int w, int h)
+{
+    mouse_target_drag(&g_mouse.target, 0, x, y, w, h);
+    g_mouse.on = true;
+}
+
+void oke_view_mouse_cover(int x, int y, int w, int h)
+{
+    if (g_mouse.on)
+        mouse_block(x, y, w, h);
+}
+
+void oke_view_mouse_area_end(void)
+{
+    g_mouse.on = false;
+}
+
+static void mouse_input(void)
+{
+    int from, x, y;
+    if (!mouse_dragging(&g_mouse.target, &from) || !mouse_pos(&x, &y)) {
+        g_mouse.held = false;
+        return;
+    }
+    if (g_mouse.held)
+        oke_view_mouse_turn(&g_view.turn, x - g_mouse.x, y - g_mouse.y);
+    g_mouse.held = true;
+    g_mouse.x = x;
+    g_mouse.y = y;
+}
+
 void oke_view_input(void)
 {
     /* FUN_088fcaf4: only while a model is shown */
@@ -96,6 +148,31 @@ void oke_view_input(void)
     uint8_t lx, ly;
     pad_stick(&lx, &ly);
     oke_view_turn(&g_view.turn, lx, ly);
+    mouse_input();
+}
+
+void oke_view_emblem_turn_from(int lx, int ly, float *yaw, float *pitch)
+{
+    /* (v * 100 - 0x3200) / 128, C's division (towards zero, as the sra sequence), then
+     * as a double x 0.25 (0x083e31c0 + 0x08804000) / 100 (0x083e31c8 + ..) */
+    int x = (lx * 100 - 0x3200) / 128, y = (ly * 100 - 0x3200) / 128;
+    *yaw = (float)((double)x * 0.25 / 100.0);
+    *pitch = (float)((double)y * 0.25 / 100.0);
+}
+
+void oke_view_emblem_turn(void)
+{
+    if (!g_view.model)
+        return;
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    oke_view_emblem_turn_from(lx, ly, &g_view.turn.yaw, &g_view.turn.pitch); /* +0x18bf8 / +0x18bf4 */
+}
+
+void oke_view_emblem_turn_stick(int lx, int ly)
+{
+    if (g_view.model)
+        oke_view_emblem_turn_from(lx, ly, &g_view.turn.yaw, &g_view.turn.pitch);
 }
 
 void oke_view_reset_turn(void)
@@ -149,6 +226,9 @@ static bool prepare(const OkeDataBase *card)
      * accent colours (hardware +0x248 / +0x24C) recolour the paint's marked palette
      * entries (COkeObject::UpdatePaintColor); unpainted, those are the files'
      * placeholder red. Only redone when the colours change (the Colour editor). */
+    /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md), baked in
+     * the background the first time */
+    paint_wear(g_view.model, paint_source(card), false);
     okemodel_set_paint_colors(g_view.model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
     /* The card's emblem (hardware +0, palette +0x200) into the paint's EMBLEM01 and the
      * slots of +0x254 (FUN_0885b938 -> FUN_0885b478 -> FUN_08a6b050); without it the
@@ -354,6 +434,7 @@ bool oke_view_draw_snapshot(const OkeDataBase *card, int x, int y, int w, int h)
     g_snap_model = okemodel_load(body, paint);
     if (!g_snap_model)
         return false;
+    paint_wear(g_snap_model, paint_source(card), false); /* port: a borrowed pattern */
     okemodel_set_paint_colors(g_snap_model, (uint32_t)hw_word(card, 0x248), (uint32_t)hw_word(card, 0x24c));
     uint32_t emblem_pal[16];
     memcpy(emblem_pal, card->hardware + 0x200, sizeof emblem_pal);

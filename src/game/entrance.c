@@ -309,6 +309,7 @@ typedef struct EntranceMngr {
     int load_kind;      /* SAVE_STORY / SAVE_BATTLE, chosen in the kind menu */
     const char *load_msg;
     bool loaded;        /* the entrance ended on a loaded Story Data / Battle Data save */
+    bool network;       /* the load was for Network Play (title item 2) */
     bool naming;        /* phase 7: the player-name keyboard is open */
     bool named;         /* and ended with OK: player_name holds the name */
     char player_name[PLAYER_NAME_INPUT + 1];
@@ -408,11 +409,14 @@ static void phase_top_menu(EntranceMngr *m)
             mngr_open(m, PHASE_MODE_MENU, 0);
         } else if (m->top_menu.cursor == 1) {
             SDL_Log("[entrance] Continue chosen: the kinds of save");
+            m->network = false;
             mngr_open(m, PHASE_LOAD, 0);
-        } else if (!m->stop_warned) {
-            /* 2 Network Play: phase 6 with the network screens. */
-            SDL_Log("[entrance] Network Play chosen: isn't ported");
-            m->stop_warned = true;
+        } else {
+            /* 2 Network Play: the same load (phase 6), then CNetPlayFlow with the
+             * loaded save (FUN_088d5090's third branch; netplay_lobby.c). */
+            SDL_Log("[entrance] Network Play chosen: the kinds of save, then the lobby");
+            m->network = true;
+            mngr_open(m, PHASE_LOAD, 0);
         }
         return;
     }
@@ -705,6 +709,11 @@ int entrance_selection(void)
 bool entrance_loaded(void)
 {
     return g_mngr.loaded;
+}
+
+bool entrance_network(void)
+{
+    return g_mngr.loaded && g_mngr.network;
 }
 
 const char *entrance_player_name(void)

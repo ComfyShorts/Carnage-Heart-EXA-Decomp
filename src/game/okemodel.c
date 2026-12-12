@@ -14,6 +14,7 @@
 #include "gu.h"
 #include "heap.h"
 #include "oke_parts.h"
+#include "paint_patterns.h"
 
 #define MAX_POSES 512
 
@@ -35,6 +36,7 @@ typedef struct OkePose {
 struct OkeModel {
     Gmo *parts, *paint;
     int part_of[64]; /* intact part index -> model part */
+    int broken_of[64]; /* intact part index -> its "_b" twin's model part, -1 none */
     int n_intact;
     OkeBone bones[OKE_MAX_BONES];
     int n_bones;
@@ -46,6 +48,11 @@ struct OkeModel {
     bool painted;
     int polish; /* the polish last applied, or -1 */
     int oke_id;
+    int paint_no; /* the paint file loaded (0-3) */
+    /* port (paint_patterns.c): the body whose pattern this one wears (-1 its own),
+     * and the paint as loaded, to go back to */
+    int worn;
+    struct PaintSet *own_paint;
     /* COkeFile's weapon mounts: the WEAPON2 lines' bone per weapon slot (-1 none,
      * file +0x7F0, FUN_0885a470 -> COkeObject +0x5A4), and the !EQUIPMENT WEAPON
      * defaults (file +0x2C, FUN_0885aa80; 0x3C = none). */
@@ -207,6 +214,8 @@ OkeModel *okemodel_load(int oke_id, int paint)
     m->poses = SDL_calloc(MAX_POSES, sizeof *m->poses);
     m->polish = -1;
     m->oke_id = oke_id;
+    m->paint_no = paint;
+    m->worn = -1;
     for (int i = 0; i < OKE_WEAPON_MOUNTS; i++)
         m->weapon_bone[i] = -1;
     for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
@@ -228,6 +237,16 @@ OkeModel *okemodel_load(int oke_id, int paint)
         if (len < 2 || strcmp(n + len - 2, "_b"))
             m->part_of[m->n_intact++] = i;
     }
+    for (int k = 0; k < m->n_intact; k++) {
+        char twin[96];
+        snprintf(twin, sizeof twin, "%s_b", gmo_part_name(m->parts, m->part_of[k]));
+        m->broken_of[k] = -1;
+        for (int i = 0; i < gmo_part_count(m->parts); i++)
+            if (!SDL_strcasecmp(gmo_part_name(m->parts, i), twin)) {
+                m->broken_of[k] = i;
+                break;
+            }
+    }
     int32_t size;
     char *text = read_whole(txt, &size);
     if (text) {
@@ -237,8 +256,11 @@ OkeModel *okemodel_load(int oke_id, int paint)
     /* CBattleOkeSetupBody (FUN_0885b794): the file's default weapons go on the mounts
      * whenever the body is set up; the design viewer then puts the card's on. */
     okemodel_set_weapons(m, m->equipment);
-    SDL_Log("[okemodel] id %d (%s): %d parts, %d bones, %d poses, paint %s", oke_id, okemodel_type_name(oke_id),
-            m->n_intact, m->n_bones, m->n_poses, paint_path ? paint_path : "-");
+    int twins = 0;
+    for (int k = 0; k < m->n_intact; k++)
+        twins += m->broken_of[k] >= 0;
+    SDL_Log("[okemodel] id %d (%s): %d parts (%d with a broken twin), %d bones, %d poses, paint %s", oke_id,
+            okemodel_type_name(oke_id), m->n_intact, twins, m->n_bones, m->n_poses, paint_path ? paint_path : "-");
     return m;
 }
 
@@ -301,6 +323,11 @@ void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS])
         if (bone >= 0 && bone < m->n_bones && part >= 0)
             m->bones[bone].part = part;
     }
+}
+
+int okemodel_bone_count(const OkeModel *m)
+{
+    return m ? m->n_bones : 0;
 }
 
 int okemodel_bone_part(const OkeModel *m, int bone)
@@ -580,6 +607,7 @@ void okemodel_free(OkeModel *m)
 {
     if (!m)
         return;
+    paint_set_free(m->own_paint);
     gmo_free(m->parts);
     gmo_free(m->paint);
     SDL_free(m->poses);
@@ -623,22 +651,31 @@ static void bone_local(const OkeModel *m, const BoneTurns *t, int bone)
  * body > turret > arm > forearm > hand > gun used to run past it, so the push did
  * nothing and the later pop dropped the turret's place: Moonlight's right arm, its
  * Weapon 1 gun and its Weapon 3 launcher sat 0.64 too low (inside the dome). */
-static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chain, int depth, uint32_t hidden)
+/* The model part a bone draws: its intact part, or with `broken` its "_b" twin
+ * (COkeObject::SetBoneStatus FUN_08a6a7ac with 1 moves the bone's draw entries to
+ * the odd, broken one of each pair); -1 none. */
+static int bone_draw_part(const OkeModel *m, int bone, bool broken)
 {
-    if (bone < 32 && (hidden >> bone) & 1)
-        return;
-    chain[depth] = bone;
     const OkeBone *b = &m->bones[bone];
-    if (b->part >= 0 && b->part < m->n_intact) {
+    if (b->part < 0 || b->part >= m->n_intact)
+        return -1;
+    return broken ? m->broken_of[b->part] : m->part_of[b->part];
+}
+
+static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chain, int depth, uint32_t broken)
+{
+    chain[depth] = bone;
+    int part = bone_draw_part(m, bone, bone < 32 && ((broken >> bone) & 1));
+    if (part >= 0) {
         sceGumPushMatrix();
         for (int i = 0; i <= depth; i++)
             bone_local(m, t, chain[i]);
-        gmo_draw_part(m->parts, m->part_of[b->part]);
+        gmo_draw_part(m->parts, part);
         sceGumPopMatrix();
     }
     for (int i = 0; i < m->n_bones && depth + 1 < OKE_MAX_BONES; i++)
         if (m->bones[i].parent == bone && i != bone)
-            draw_bone(m, t, i, chain, depth + 1, hidden);
+            draw_bone(m, t, i, chain, depth + 1, broken);
 }
 
 static void draw_bones(const OkeModel *m, const BoneTurns *t, uint32_t hidden)
@@ -727,6 +764,50 @@ bool okemodel_bone_position(const OkeModel *m, int pose, int bone, float out[3])
     return true;
 }
 
+/* A bone's place in a blended skeleton, multiplied onto the current model matrix
+ * (as draw_bone builds it: the root's offset, then each bone of the chain). */
+bool okemodel_skel_bone_matrix(const OkeModel *m, const float root[3], const float (*q)[4], int n, int bone,
+                               ScePspFMatrix4 *out)
+{
+    if (!m || bone < 0 || bone >= m->n_bones)
+        return false;
+    int chain[OKE_MAX_BONES], depth = 0;
+    for (int k = bone; k >= 0 && depth < OKE_MAX_BONES; k = m->bones[k].parent) {
+        chain[depth++] = k;
+        if (m->bones[k].parent == k)
+            break;
+    }
+    BoneTurns t = {NULL, q, n};
+    sceGumMatrixMode(GU_MODEL);
+    sceGumPushMatrix();
+    ScePspFVector3 r = {root[0], root[1], root[2]};
+    sceGumTranslate(&r);
+    for (int i = depth - 1; i >= 0; i--)
+        bone_local(m, &t, chain[i]);
+    sceGumStoreMatrix(out);
+    sceGumPopMatrix();
+    return true;
+}
+
+bool okemodel_draw_bone_part(const OkeModel *m, int bone, bool broken)
+{
+    if (!m || bone < 0 || bone >= m->n_bones)
+        return false;
+    int part = bone_draw_part(m, bone, broken);
+    if (part < 0)
+        part = bone_draw_part(m, bone, false);
+    if (part < 0)
+        return false;
+    gmo_draw_part(m->parts, part);
+    return true;
+}
+
+void okemodel_set_tint(OkeModel *m, uint32_t abgr)
+{
+    if (m && m->parts)
+        gmo_set_tint(m->parts, abgr);
+}
+
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden)
 {
     if (!m)
@@ -737,4 +818,76 @@ void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)
     BoneTurns t = {NULL, q, n};
     draw_bones(m, &t, hidden);
     sceGumPopMatrix();
+}
+
+/* ---- port: what paint_patterns.c needs (wearing another body's pattern) ---- */
+
+int okemodel_paint_count(int oke_id)
+{
+    if (oke_id < 0 || oke_id > OKE_ID_MAX)
+        return 0;
+    return (int)gamedata_word(OKE_FILE_TABLE + (uint32_t)oke_id * 16 + 12, 0);
+}
+
+int okemodel_body(const OkeModel *m)
+{
+    return m ? m->oke_id : -1;
+}
+
+int okemodel_paint_no(const OkeModel *m)
+{
+    return m ? m->paint_no : 0;
+}
+
+Gmo *okemodel_paint_gmo(OkeModel *m)
+{
+    return m ? m->paint : NULL;
+}
+
+int okemodel_paint_texture_count(const OkeModel *m)
+{
+    return m && m->paint ? paint_textures(m) : 0;
+}
+
+int okemodel_paint_palette(const OkeModel *m, int texture, uint32_t **drawn, uint32_t **source, uint32_t **mask)
+{
+    return m && m->paint ? paint_palette(m, texture, drawn, source, mask) : 0;
+}
+
+bool okemodel_paint_texture_painted(const OkeModel *m, int texture)
+{
+    return m && m->paint && texture_painted(m, texture);
+}
+
+void okemodel_capture(const OkeModel *m, GmoCaptureFn fn, void *user)
+{
+    if (!m)
+        return;
+    /* the model matrix kept by hand, not pushed: CRender's stack is only 8 deep and
+     * this may run from inside a screen's drawing */
+    ScePspFMatrix4 keep;
+    gmo_set_capture(fn, user);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumStoreMatrix(&keep);
+    sceGumLoadIdentity();
+    okemodel_draw(m, 0);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(&keep);
+    gmo_set_capture(NULL, NULL);
+}
+
+void okemodel_repaint(OkeModel *m)
+{
+    if (m)
+        m->painted = false;
+}
+
+int *okemodel_worn(OkeModel *m)
+{
+    return m ? &m->worn : NULL;
+}
+
+struct PaintSet **okemodel_own_paint(OkeModel *m)
+{
+    return m ? &m->own_paint : NULL;
 }

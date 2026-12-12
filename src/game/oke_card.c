@@ -53,10 +53,14 @@ static Picture *g_parts[P_COUNT];
 /* A picture and an emblem per card, refilled from the card on every draw: the draws
  * of one frame read the pixels when the list runs, so cards can't share one. */
 #define REC_SLOTS 6 /* oke_card_draw_record's slots, after the cards' */
-static Picture *g_picture[ALL_CARDS + 1 + REC_SLOTS], *g_emblem[ALL_CARDS + 1 + REC_SLOTS];
+/* Slots: the cards and common cards, one shared, the records', Network Play's cards. */
+#define NET_SLOT0 (ALL_CARDS + 1 + REC_SLOTS)
+static Picture *g_picture[NET_SLOT0 + NET_TEAMS * TEAM_MEMBERS], *g_emblem[NET_SLOT0 + NET_TEAMS * TEAM_MEMBERS];
 
 static int pic_slot(int number)
 {
+    if (number >= NET_CARD(0, 0) && number < NET_CARD_END)
+        return NET_SLOT0 + number - NET_CARD(0, 0);
     return number >= 0 && number < ALL_CARDS ? number : ALL_CARDS;
 }
 
@@ -247,6 +251,13 @@ void oke_card_draw_picture(int number, int x, int y, int w, int h, uint32_t colo
         picture_draw_ex(p, x, y, 0, w, h, 0, 0, 0x30, 0x30, BLEND_ALPHA, color, 0, 0, 0, 0);
 }
 
+static bool g_net_numbers;
+
+void oke_card_set_net(bool net)
+{
+    g_net_numbers = net;
+}
+
 int oke_card_draw_numbered(int number, int x, int y, bool selected)
 {
     int h = oke_card_draw(number, x, y, selected);
@@ -254,9 +265,30 @@ int oke_card_draw_numbered(int number, int x, int y, bool selected)
     ns.zeros = true;
     ns.selected = true; /* drawn with the white pictures (FUN_088c4814 with 1) */
     /* the simulation OKEs follow the 32 cards in the Test Program's list: 33, 34 (the
-     * owner's PPSSPP shot of Select OKE to Test shows Target Drone as 33) */
+     * owner's PPSSPP shot of Select OKE to Test shows Target Drone as 33). In Network
+     * Play the game's list has its six network cards after the 32 (FUN_089e9618): they
+     * show 33-38, in the port the room's OKEs in order, and the simulation OKEs 39, 40
+     * (a guess from the list's order). */
     int shown = number >= SIM_CARD_FIRST ? SAVE_CARDS + number - SIM_CARD_FIRST + 1 : number + 1;
+    bool net_card = number >= NET_CARD(0, 0) && number < NET_CARD_END;
+    if (net_card) {
+        shown = SAVE_CARDS + 1;
+        for (int c = NET_CARD(0, 0); c < number; c++)
+            shown += savedata_net_card_owner(c) >= 0;
+    } else if (g_net_numbers && number >= SIM_CARD_FIRST && number < SIM_CARD_FIRST + SIM_CARDS) {
+        shown = SAVE_CARDS + 6 + number - SIM_CARD_FIRST + 1;
+    }
     numeric_draw(&ns, (float)shown, 0, 0, x + 3, y + 3, 1.0f);
+    if (net_card) { /* FUN_089e6a28: a network card's mark (bf_neticon) at (+0x18, +1) */
+        static Picture *mark;
+        static bool tried;
+        if (!tried) {
+            tried = true;
+            mark = picture_load("parts/bf/bf_neticon.gim");
+        }
+        if (mark)
+            picture_draw(mark, x + 0x18, y + 1, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    }
     return h;
 }
 

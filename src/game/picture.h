@@ -47,6 +47,11 @@ int picture_frames(const Picture *p);
  * count; NULL for other formats. */
 uint8_t *picture_image_bytes(Picture *p, int *bytes);
 uint32_t *picture_palette_entries(Picture *p, int frame, int *count);
+/* An index4 / index8 picture's palette index at x, y (frame 0, level 0), -1 for any
+ * other picture or outside it; and writing one (port: the paint pattern bake). */
+int picture_texel_index(Picture *p, int x, int y);
+void picture_set_texel_index(Picture *p, int x, int y, int index);
+int picture_levels(const Picture *p);
 
 /* FUN_08b57950: which frame (animation/sub-image) binding uses. */
 void picture_set_frame(Picture *p, int frame);

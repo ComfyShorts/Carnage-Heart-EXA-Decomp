@@ -638,9 +638,110 @@ void gmo_texture_scale(const Picture *pic, float *su, float *sv)
     *sv = h > 0 ? (float)h / (float)next_pow2(h) : 1.0f;
 }
 
+
+/* ---- capturing the triangles instead of drawing them (port: the paint bake) ---- */
+
+static GmoCaptureFn g_capture;
+static void *g_capture_user;
+
+void gmo_set_capture(GmoCaptureFn fn, void *user)
+{
+    g_capture = fn;
+    g_capture_user = user;
+}
+
+static int align_up(int v, int a)
+{
+    return (v + a - 1) & -a;
+}
+
+static float vcomp(const uint8_t *p, int fmt, int i, bool is_signed)
+{
+    switch (fmt) {
+    case 1: return is_signed ? ((const int8_t *)p)[i] / 127.0f : p[i] / 128.0f;
+    case 2: return is_signed ? ((const int16_t *)p)[i] / 32767.0f : ((const uint16_t *)p)[i] / 32768.0f;
+    case 3: { float f; memcpy(&f, p + 4 * i, 4); return f; }
+    default: return 0.0f;
+    }
+}
+
+/* A GE vertex (the layout the GE reads, vertex type bits): its texture coordinates
+ * and position, both as stored. */
+static void capture_vertex(uint32_t t, const uint8_t *base, int index, float uv[2], float pos[3])
+{
+    static const int sz[] = {0, 1, 2, 4}, csz[] = {0, 0, 0, 0, 2, 2, 2, 4};
+    int tc = t & 3, col = (t >> 2) & 7, nrm = (t >> 5) & 3, ps = (t >> 7) & 3, wgt = (t >> 9) & 3;
+    int wcount = ((t >> 14) & 7) + 1;
+    int off = 0, maxa = 1, tc_off = 0, pos_off = 0;
+    if (wgt) {
+        off = align_up(off, sz[wgt]) + sz[wgt] * wcount;
+        maxa = SDL_max(maxa, sz[wgt]);
+    }
+    if (tc) {
+        off = align_up(off, sz[tc]);
+        tc_off = off;
+        off += sz[tc] * 2;
+        maxa = SDL_max(maxa, sz[tc]);
+    }
+    if (col) {
+        off = align_up(off, csz[col]) + csz[col];
+        maxa = SDL_max(maxa, csz[col]);
+    }
+    if (nrm) {
+        off = align_up(off, sz[nrm]) + sz[nrm] * 3;
+        maxa = SDL_max(maxa, sz[nrm]);
+    }
+    off = align_up(off, sz[ps]);
+    pos_off = off;
+    off += sz[ps] * 3;
+    maxa = SDL_max(maxa, sz[ps]);
+    int size = align_up(off, maxa);
+    const uint8_t *v = base + (size_t)index * (size_t)size;
+    uv[0] = tc ? vcomp(v + tc_off, tc, 0, false) : 0.0f;
+    uv[1] = tc ? vcomp(v + tc_off, tc, 1, false) : 0.0f;
+    for (int i = 0; i < 3; i++)
+        pos[i] = vcomp(v + pos_off, ps, i, true);
+}
+
+static void capture_mesh(const Gmo *g, const Mesh *m)
+{
+    if (m->material < 0 || m->material >= g->n_materials || g->materials[m->material].hidden)
+        return;
+    int file = g->materials[m->material].file;
+    ScePspFMatrix4 mm;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumStoreMatrix(&mm);
+    const float *M = (const float *)&mm; /* column-major */
+    for (int di = 0; di < m->draws; di++) {
+        const Draw *d = &g->draws[m->first_draw + di];
+        if (d->arrays < 0 || d->arrays >= g->n_arrays || (d->prim != 3 && d->prim != 4))
+            continue;
+        const Arrays *a = &g->arrays[d->arrays];
+        for (int s = 0; s < d->count; s++) {
+            const uint8_t *ix = d->idx + (size_t)s * (size_t)d->n * 2;
+            float uv[3][2], p[3][3], w[3][3];
+            for (int k = 0; k + 2 < d->n; k += d->prim == 3 ? 3 : 1) {
+                int id[3] = {rd16(ix + 2 * k), rd16(ix + 2 * (k + 1)), rd16(ix + 2 * (k + 2))};
+                if (d->prim == 4 && (k & 1)) { int t = id[0]; id[0] = id[1]; id[1] = t; }
+                for (int j = 0; j < 3; j++) {
+                    capture_vertex(a->fmt, a->verts, id[j], uv[j], p[j]);
+                    for (int r = 0; r < 3; r++)
+                        w[j][r] = M[r] * p[j][0] + M[4 + r] * p[j][1] + M[8 + r] * p[j][2] + M[12 + r];
+                }
+                g_capture(g_capture_user, file, w, uv);
+            }
+        }
+    }
+}
+
 static void draw_part_now(const Gmo *g, int part)
 {
     const Part *pt = &g->parts[part];
+    if (g_capture) {
+        for (int mi = 0; mi < pt->meshes; mi++)
+            capture_mesh(g, &g->meshes[pt->first_mesh + mi]);
+        return;
+    }
     for (int mi = 0; mi < pt->meshes; mi++) {
         const Mesh *m = &g->meshes[pt->first_mesh + mi];
         uint32_t color = 0xFFFFFFFF;
@@ -778,6 +879,58 @@ static void draw_bone(const Gmo *g, int bone, int depth)
     sceGumPopMatrix();
 }
 
+static bool bone_draws_part(const Bone *b, int part)
+{
+    for (int i = 0; i < b->n_draw; i++)
+        if (b->part[i] == part)
+            return true;
+    return false;
+}
+
+/* draw_bone for gmo_draw_scenery: `hide` bones draw nothing (their children still
+ * do), `as` >= 0 replaces every part a bone draws. */
+static void draw_bone_as(const Gmo *g, int bone, int depth, int as, bool hide_not0)
+{
+    const Bone *b = &g->bones[bone];
+    sceGumPushMatrix();
+    if (b->has_matrix) {
+        sceGumMultMatrix((const ScePspFMatrix4 *)b->m);
+    } else if (b->has_trs) {
+        ScePspFMatrix4 m;
+        bone_trs_matrix(b, m.m);
+        sceGumMultMatrix(&m);
+    }
+    if (!(hide_not0 && !bone_draws_part(b, 0)))
+        for (int i = 0; i < b->n_draw; i++) {
+            int p = as >= 0 ? as : b->part[i];
+            if (b->part[i] >= 0 && p < g->n_parts)
+                gmo_draw_part(g, p);
+        }
+    for (int i = 0; i < g->n_bones && depth < 32; i++)
+        if (g->bones[i].parent == bone && i != bone)
+            draw_bone_as(g, i, depth + 1, as, hide_not0);
+    sceGumPopMatrix();
+}
+
+void gmo_draw_scenery(const Gmo *g, int state)
+{
+    if (!g)
+        return;
+    if (g->n_parts <= 1 || g->n_bones == 0) {
+        gmo_draw(g);
+        return;
+    }
+    int c[3] = {0, 0, 0};
+    for (int i = 0; i < g->n_bones; i++)
+        for (int k = 0; k < 3; k++)
+            c[k] += bone_draws_part(&g->bones[i], k);
+    bool all_to0 = c[0] < 1 && c[1] > 0, hide_not0 = c[0] >= 1 && c[1] > 0;
+    int as = state >= 1 ? 1 : all_to0 ? 0 : -1;
+    for (int i = 0; i < g->n_bones; i++)
+        if (g->bones[i].parent < 0)
+            draw_bone_as(g, i, 0, as, hide_not0);
+}
+
 int gmo_bone_draws(const Gmo *g, int bone)
 {
     return g && bone >= 0 && bone < g->n_bones ? g->bones[bone].n_draw : 0;
@@ -894,3 +1047,4 @@ bool gmo_bone_trs(const Gmo *g, int bone, float t[3], float r[4], float s[3])
     memcpy(s, b->s, sizeof b->s);
     return true;
 }
+

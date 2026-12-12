@@ -283,7 +283,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 |---|---|---|
 | Guns (straight bullets) | **Partial** | speed, damage, heat and fall-off from the bullet table; shots leave from the body's centre, not the muzzle; no aiming cone or turret limits |
 | Shotguns | **Partial** | pellet count is the game's; the spread is a stand-in |
-| Ballistic shots (grenades, napalm, some guns) | **Partial** | slow-down is the game's; **no gravity and no height**, so grenades fly flat |
+| Ballistic shots (grenades, napalm, some guns) | **Partial** | slow-down, gravity (`+0x30` x the stage's bullet gravity scale) and the launcher shells' lob onto the target are the game's (`FUN_08811940`, `FUN_088125e0`); hits on OKEs still use a vertical column, so a lob can hit an OKE it passes over; not compared with PPSSPP |
 | Missiles (dispenser launchers) | **Not sure** | launch speed comes from the dispenser table, but no homing or guidance code was found in `battle_sim.c`. Needs a check against the export |
 | Mines (land and aerial) | **Partial** | rolling and contact hit, aerial volleys; pop-up blast, height search and lifetime simplified |
 | Melee (attack segments) | **Handled** | swing segments against hit boxes; bodies without motion scripts use a stand-in |

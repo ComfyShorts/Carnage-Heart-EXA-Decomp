@@ -17,6 +17,7 @@
 #define GAME_BATTLE_MENU_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "menu_title.h"
 
@@ -44,6 +45,9 @@ typedef struct BattleSetup {
     /* Added after replay version 3 (replay.c reads setups without them as 0): */
     int condition;        /* CBattleParam +0: 0-3, see savedata_test_condition */
     bool damage_off[4];   /* CBattleParam +0x18's switches, off (0 Knock Down ... 3 Obst. Dam.) */
+    /* Added after the above (replay.c reads setups without them as 0, the file's seed): */
+    bool land_seed_set;   /* the land generator's seed is land_seed, not the map file's */
+    uint32_t land_seed;   /* CPresetStage::CreateLand (FUN_08a35844), see battle_menu.c */
 } BattleSetup;
 
 void battle_menu_start(void);
@@ -61,6 +65,14 @@ int battle_menu_player_team(void);
 /* Story Mode's briefing hub (CBriefingMngr, FUN_08892c1c): the same screens with the
  * hub's six items, Mission under Battle, and the scripts hidden on the screens. */
 void battle_menu_start_story(void);
+/* Network Play (netplay_battle.h): the Battle screen alone after a room, on every
+ * PC; the host drives it and the clients follow. battle_menu_update returns 0 when
+ * Network Play is over (back to the title). */
+void battle_menu_start_net(bool story);
+/* The battle has ended, as its result screen opens (CBattleSceneMngr FUN_088754d8):
+ * a Matchmaking battle's result goes into the match (FUN_0887b758). */
+struct Battle;
+void battle_menu_battle_ended(const struct Battle *b);
 /* After a battle: a won mission moves the story on (FUN_08818ff0). */
 void battle_menu_battle_over(int result);
 /* The hub has ended because the step is done (battle_menu_update returned 0). */
@@ -119,6 +131,12 @@ const BattleSetup *battle_menu_setup(void);
 
 /* After the battle: back to the screen it was started from. */
 void battle_menu_resume(void);
+/* Network Play (PR 7a): the Battle screen is a network one; the player port of the
+ * setup's OKE (side, member) for a manual OKE (-1 when not in Network Play); a network
+ * battle ended early: back on the Battle screen, `notice` shows (the session's). */
+bool battle_menu_is_net(void);
+int battle_menu_net_port(int side, int m);
+void battle_menu_net_battle_over(const char *notice);
 
 /* CBattleMissionDataBase's record count (49 at 0x08c6b110). */
 #define MISSION_COUNT 49

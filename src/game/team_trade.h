@@ -36,6 +36,19 @@ bool team_trade_install(const GameDataBase *from, int team);
 /* FUN_08ab7820: the player's team `team` as a CExportTeamData file. False when it
  * isn't the player's or has no member (FUN_08ac3444). */
 bool team_trade_export(int team, uint8_t out[TEAM_FILE_SIZE]);
+/* The same file of any team in use with a member (status 1, 2 or 3): what a player
+ * registers in a Network Play room (the game sends the team and its cards; the port
+ * sends this file). */
+bool team_trade_pack(int team, uint8_t out[TEAM_FILE_SIZE]);
+/* Network Play: checks a file like team_trade_import and puts it in NET_TEAM(slot)
+ * with its cards in NET_CARD(slot, ..), nothing saved. False if the file is bad. */
+bool team_trade_net_install(int slot, const uint8_t file[TEAM_FILE_SIZE]);
+
+/* CNetModeMngr::checkData (FUN_089d6f0c) on a received team file: 0 it can be
+ * installed, 1 no team card is free, 2 not enough OKE cards are free, 3 the data is bad
+ * (the port checks the file's sum where the game checks the packet type). */
+int team_trade_file_check(const uint8_t file[TEAM_FILE_SIZE]);
+
 /* FUN_08abba9c (type 5) and FUN_08ab7b54: checks a file's sum and its counts and
  * installs it (status 2); the team card it went to, or -1. */
 int team_trade_import(const uint8_t file[TEAM_FILE_SIZE]);

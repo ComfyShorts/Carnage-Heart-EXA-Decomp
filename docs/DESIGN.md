@@ -90,6 +90,30 @@ copy at run time:
   of copying them, `src/game/gamedata.c` opens your EBOOT and reads them by address
   (`gamedata_word`, `gamedata_string`). Without it, interface text is missing.
 
+### First-start setup from the player's ISO (2026-12-11)
+
+For a public release the player has no extracted folder, only an ISO.
+`src/platform/rom_setup.c` (docs/mod-features/rom-setup.md) covers that:
+
+- A small ISO 9660 reader (2048-byte sectors, plain directory records, names compared
+  without case and without `;1`) finds `PSP_GAME/PARAM.SFO`; its `DISC_ID` must be
+  `NPUH10188`, and `chexa.idx`, `common.dat`, `voice.dat` must be there.
+- `PSP_GAME` without `SYSDIR` is copied to `data/game.new/`, then (once the EBOOT is in
+  place too) renamed to `data/game/`. The old `data/game` is renamed away first and only
+  deleted after the swap, so a failed setup never leaves the player without files. A
+  `.extracted` marker lets a setup quit at step 2 resume there.
+- **The EBOOT can't come from the ISO**: the disc's `EBOOT.BIN` is encrypted (`~PSP`) and
+  its `BOOT.BIN` is all zeros. Decrypting it would mean shipping PSP decryption code and
+  keys (DRM, AGENTS.md rule 5), so the owner chose (2026-12-11) to ask for PPSSPP's dump
+  instead. It is accepted only if its size and SHA-256 match the one EBOOT the port's
+  addresses were taken from (a hash in the code, not game data).
+- The setup window is plain SDL_Renderer with `SDL_RenderDebugText`, opened before the
+  game's window, so it needs no game files and no ImGui. It runs only for an interactive
+  start (`--startup` without `--frames`) with no disc or no EBOOT found, or when asked
+  (`--iso`, `--eboot`, `--reset-iso`, the F1 button's marker file
+  `data/setup-game-files-again`). Disc search order: command line, settings.ini,
+  `disc/` beside the exe, `data/game/`, run.bat's default.
+
 ## Chip programs and the interpreter
 
 An OKE (the game's robot) is programmed with a grid of "chips". How a program is
@@ -1500,6 +1524,522 @@ Player's guide: `docs/mod-features/keyboard-mouse-prompts.md`.
 - **Setting**: `g_key_prompts` (0 keys + mouse, 1 keys, 2 PSP), from `settings.ini`
   `[port] button_prompts`, F1 > Port features (live) or `--button-prompts`.
 
+## The Emblem Library (a port feature, branch `claude/project-thread-vcg49v`, 2026-12-11)
+
+Owner's ask: save custom emblems and show them in the picker row under the OKE view.
+What the game already has: Sample (mode 0xB) shows the presets in that row, and
+triangle there is **Import Emblem** (mode 0xC, `FUN_088ce900`): the same row filled
+with 32 x 32 16-colour BMPs read from `ms0:/PICTURE/CHE/`. So the row and the
+"option" exist; the game just can't write the files, and the port had no memory stick
+folder by default, so the import row was empty.
+
+Plan (one PR):
+
+1. `src/game/emblemlib.c` (new): the folder (`ms0:/PICTURE/CHE/` through the `--ms`
+   mount, else `data/emblem-library/`), list `.bmp` files sorted by name, read (the
+   game's BMP parser moved here), write the next `emblem-NNNN.bmp`. Alpha: the
+   palette's spare byte, used only when the file carries the port's `CH` mark, so PSP
+   and paint-program files load as the game loads them.
+2. `oke_emblem.c`: the import row reads through emblemlib (still one file a frame);
+   square in both rows = Save Emblem, then the import row opens on the new file; the
+   guide line gets "#sSave Emblem" after the game's guide, a mouse target too; the help
+   window shows the result.
+3. Test `chexa-emblemlib-test` (ctest `emblem_library`), doc
+   `docs/mod-features/emblem-library.md`, MODLOG.
+
+Not done: names for saved emblems, delete inside the game.
+
+## Every OKE wearing every OKE's paint pattern (a port feature, branch `claude/project-thread-deaq45`, 2026-12-11)
+
+The owner asked for a mod option that lets any body wear another body's Paint
+Pattern 4 (patterns 5, 6, 7... on extra pages of the Design window). Step 1 was
+research; the feature was then built (below).
+
+**How the game picks the paint.** COkeFile's table (0x08c1a66c, 16 bytes per body:
+txt path, part.gmo path, paint list, paint count) gives every one of the 37 bodies
+(ids 0-0x24) its own four files, `battle/<body>/paint0.gmo` .. `paint3.gmo`
+(GetOkePatternFileName FUN_089f2c7c / count FUN_089f2d24; the file set to open is
+GetOkeFileSetName3's `<body>_<n>`, FUN_089f2dec / FUN_089f3064). So **all four
+patterns are per body**, not only pattern 4: patterns 1-3 only *look* shared
+because the artists drew them in the same style on every body.
+
+A paint file holds n textures (image + palette) and then n palette-only pictures
+(the original palette and the main / accent mask that UpdatePaintColor
+FUN_08a6c3f0 uses). `part.gmo` has no pictures of its own: its materials name
+pictures **by index** into the paint file (port: `gmo_use_textures_from`). Within
+one body all four paint files have the same pictures in the same order and sizes
+(checked for all 37 bodies: same count, same sizes in every slot), so the body's
+UVs fit all four. Between bodies the lists are different (count, names, sizes):
+e.g. body 1 has 40 textures starting `master.bmp 64x32`, body 0 has 95 starting
+`arm_00b.bmp 96x64`.
+
+**Can one body wear another's pattern?** Not by swapping the file. Tested in the
+cloud with a temporary override (body 1 with body 8's pattern 4, body 8 with body
+1's, body 16 with body 8's): the textures land on the wrong faces, wrong sizes,
+with black and grey patches and missing parts. Picture:
+`/mnt/project-files/paint-patterns/direct-swap-test-cloud.png` (project files, not
+the repo, since it shows game art). Each design (camo, shark face, lightning) is
+painted into one body's own texture layout, so it has no meaning on another
+body's UVs.
+
+What could work instead (not tested, all of them are new art made by the port,
+not the game's):
+- *Shape-matched bake*: scale both bodies to the same size, and for each texel of
+  the wearer's textures find the nearest point on the source body's surface and
+  copy the source pattern's texel there (palette index plus its main / accent
+  mask). Close shapes (biped to biped) might look plausible; very different
+  shapes (crab, hover, tank) will smear. Done once when the model loads.
+- *Projected motif*: treat the source pattern as a repeating motif and project
+  it on the wearer by object-space position (triplanar). Camo / stripes would
+  read fine; placed designs (shark face, lightning, numbers) would tile into
+  noise.
+
+**The save.** The pattern is the hardware block's word +0x244 (port `HW_PAINT`),
+32 bits, written as-is into the card. The game only asserts (debug build) that
+it is below the body's paint count; the retail code then reads the paint list
+with it, so a 4 or more on a real PSP / PPSSPP would read past the four
+pointers (likely a crash). The port already falls back to pattern 0 when the
+number is out of range (`okemodel_load`). Since the port writes PSP-format saves,
+the mod must **never put 4+ into +0x244**: +0x244 keeps a valid 0-3 and the
+borrowed pattern is kept somewhere the game never reads (a port side file in
+`data/`, or a verified-unused spare field; to be checked). With the option off,
+or the side file gone, the OKE shows its own +0x244 pattern.
+
+**Prototype (owner chose the shape-matched bake, 2026-12-11).** Written as
+`okemodel_bake_pattern` (okemodel.c) with a capture hook in gmo.c
+(`gmo_set_capture`: the triangles in model space, pose 0, instead of drawing) and
+indexed texel get / set in picture.c. Both bodies are squeezed into a unit box per
+axis; the source's painted textures are turned into points (one per texel, with the
+face normal); each painted texel of the wearer takes the nearest source point
+(a 40^3 grid, a small penalty for facing the other way) and its drawn colour, paint
+source colour and mask; the wearer's unpainted texels stay; each texture gets a new
+palette of the colours it uses, the rarest merged into their nearest (same mask
+first) until they fit 16 / 256. The game's own UpdatePaintColor then colours it.
+Cloud results (shots in `/mnt/project-files/paint-patterns/bake-prototype-*.png`):
+- never scrambled: the pattern always lands on the wearer's own painted areas;
+- stripes onto a similar body (body 12's onto body 9) read well;
+- camo (body 3's onto body 5) reads as camo but blotchier and with less accent;
+- a placed design on a very different body (body 14's big lightning onto body 4)
+  is mostly lost: a few blue streaks;
+- 1.3-6.5 s per bake in the cloud (several running at once), so the real feature
+  would bake once and keep the result (or bake in the background).
+
+**Built (owner said go, 2026-12-11).** `src/game/paint_patterns.c`:
+- *Save:* +0x244 always holds the wearer's own 0-3. The borrowed pattern is bits
+  16-23 of +0x254 (source body + 1). +0x254 is the emblem places word: the game
+  only tests bits 0-2 (FUN_089ed5b0, set by FUN_089ed580) and otherwise copies it
+  whole (FUN_089ed570 / FUN_089ed578, kept by the body change FUN_088d9f50), so a PSP
+  never sees the bits. Option off, a source equal to the wearer, or no such body:
+  the +0x244 pattern.
+- *List:* own 0-3, then every other body with four paint files in the Body list's
+  order (table 0x08be8a80): 4 + 36 for every body.
+- *Bake:* as the prototype, plus a k-d tree (the grid searched empty space) and
+  thinning to one point per 1/128 cube: 0.4-0.9 s in the cloud. Only painted texels
+  of the source are used; the wearer's own unpainted palette entries are merged last,
+  so metal and lights stay exactly. Runs on its own thread from copies (the
+  triangles are captured on the main thread without pushing the 8-deep model
+  matrix stack); results are cached per (body, paint file, source) for the session;
+  battles bake at once (wait). The model keeps its paint as loaded to go back to.
+- *Window:* `oke_custom.c` `update_design` / `draw_design_paged`, used only while
+  the list is longer than 4: box 0x26 wider, two-digit pages 0x18 apart, arrows
+  sd_saro0 / sd_saro1 (hard parts 0x75 / 0x76) where there's a page that way,
+  L / R a page, arrow clicks turn the page without deciding. The info window names
+  "Paint Pattern n", the help line the source body (EBOOT name).
+- *Test:* `chexa-paint-patterns-test` (ctest paint_patterns).
+
+**Status:** built on the branch, cloud tested; battle and Windows not tested.
+
+## Plan: Network Play between PCs (research done 2026-12-11, branch `claude/project-thread-7dbe8s`)
+
+The owner approved restoring the game's own Network Play between PCs (no server of
+ours, no accounts, data only to the other players). Full findings and the PR list:
+[network-play.md](network-play.md). Status: PR 1 (Transfer Match Data) done on the
+branch, not merged (2026-12-11). In short:
+
+- The game has three network parts: Network Play (`NET::` library + `CNetPlay*`
+  screens, group `NETPLAY`), an older 2-player wireless team swap (`CNet`, group
+  `LOBBY`) and file transfer (`.CHE` files).
+- Battles are **input lockstep**: each PSP runs the whole battle and only pads travel
+  (PDP port 1444, 3-5 frames of input delay, each packet repeats the last frames).
+  The port must therefore run battles with a fixed step and be deterministic; that is
+  checked offline first (PR 2) before any network code.
+- Because the port's screens are hand-written C, the PSP's `sceNetAdhoc*` imports are
+  not filled in. Instead: a game-independent transport (`src/platform/net/`, ENet),
+  the game's NET library rewritten on top of it (`src/game/net/`), then the screens
+  and the battle sync (`src/game/netplay_*.c`).
+- Playing against PPSSPP is not planned (the port's battle isn't the PSP's code, so
+  it would desync).
+
+## Plan: the team rule check (CBreachRegulation, branch `claude/project-thread-7dbe8s`, 2026-12-11)
+
+The owner chose to port the game's team rule check before Network Play PR 2, after
+PR 118 showed a team the game would never build (weight 6). The game has one checker,
+`CBreachRegulation::Check` (`FUN_08891fc8`), run on a team against a rule set
+(`CRegulationDataBase`, 0xE8 bytes, the same block a Match Card keeps). It answers
+four team breaches (unused team or blank member, too many OKEs, too heavy, more than
+one manual OKE) and seven per member (body, weapon, option, CPU, chip, overloaded,
+program/manual kind). Team Formation and the Test Program use a default rule set that
+allows every part, so there only the weight, the manual count, blank cards and
+overload can fail.
+
+Steps:
+
+1. `src/game/team_rules.c`: the check, the "repair" the game runs on a team when a
+   screen opens (`FUN_08890f04`: drop members that break a rule, extra manual OKEs,
+   then members from the third slot back until the weight fits), and Register
+   Member's answer codes (`FUN_08ac8144`: 0 OK, 6 too heavy, 7 a second manual, 8
+   overloaded, 9 blank card, 10 other). A ctest builds teams in memory and checks
+   each answer.
+2. `team_members.c` asks it before a card goes in and shows the game's message (Team
+   Formation strings 0x20 / 0x22-0x26, the Test Program's 0x26 / 0x28 / 0x29 /
+   0x2B-0x2E). Team Formation repairs all 16 teams when its team list opens
+   (`FUN_08ac0b3c`), the Test Program its two battle teams when it starts
+   (`FUN_08824084`), Register Member its team when it opens (`FUN_08ac7f7c`).
+3. Matchmaking: the entry check (`FUN_08b88c20`) against the card's own rules, its
+   messages (0x63-0x6E) on Select Team and the greyed match items.
+4. `match_export.c` uses the same weight helper.
+
+Status 2026-12-11: steps 1-4 done on the branch (not committed yet); details and what
+is left out in [team-rules.md](team-rules.md).
+
+## Plan: fixed-step, deterministic battles (Network Play PR 2, 2026-12-12)
+
+Lockstep (docs/network-play.md section 4) needs every PC to run a battle identically.
+Steps:
+
+1. Trace the PSP's step rate. Done: one step per frame of the frame's own length
+   (usually 1/30 s); in a network battle no step while a pad is missing.
+2. `battle_state_hash` (`src/game/battle_hash.c`): FNV-1a over everything
+   `battle_sim_step` changes, without pointers (they differ between processes).
+3. `--fixed-step` (`battle_pause.c`): Normal speed in 1/30 s steps, at most 4 per
+   drawn frame. Off by default; network battles will turn it on.
+4. `chexa-battle-lockstep-test`: a 3-on-3 battle with a scripted manual OKE, twice in
+   one process and once in a second process, hash compared every step; a different
+   pad must change the hash.
+
+Not covered yet (PR 7): what `battle.c` adds around the simulation (the map's ground
+height, scenery and debris it steps), which the network battle must run the same way.
+
+Status 2026-12-12: merged (PR 120). The owner ran the lockstep test on Windows: all
+passed, but the last hash differs from Linux's (Windows and Linux maths libraries
+round sine / cosine differently), so Windows-to-Linux play would drift. Windows-to-
+Windows is fine. Own maths functions would fix it (later, own PR).
+
+## Plan: the network transport and the F1 Network page (Network Play PR 3, 2026-12-12)
+
+The layer under the game's Network Play, independent of the game
+(docs/network-play.md section 7, step 1):
+
+1. `cmake/enet.cmake`: ENet 1.3.18 (MIT) downloaded per file from
+   raw.githubusercontent.com and checked by SHA-256, like Dear ImGui. Without it the
+   port builds without network support. Its licence goes into the Windows package.
+2. `src/platform/net/pcnet.c`: a host (UDP 47100, up to 5 others) or a client
+   (connect by address), a reliable and an unreliable channel, events by polling. A
+   connection code makes a host refuse other programs.
+3. LAN discovery in the same file: a host broadcasts a short announcement on UDP 47101
+   once a second (and to 127.0.0.1); listeners share the port and keep a list.
+4. `settings.ini` `[network]`: name, port, lan_port, last_address.
+5. F1 Settings > **Network** page, with a connection check (`net_check.c`): host / find
+   / connect, names and ping shown.
+6. `chexa-pcnet-test`: six processes on one PC (one host, five clients) find each other
+   and pass messages; the connection check between two processes.
+
+Status 2026-12-12: merged (PR 121). The owner connected two copies on Windows with
+the connection check.
+
+## Plan: the game's network layer (Network Play PR 4, 2026-12-12)
+
+What the PSP's `NET::` library and the `CNetPlayRecruit*` room objects do, rewritten
+on the transport (`src/game/net/netplay_net.c`). Traced (docs/network-play.md 2.5):
+
+- A room (`CNetPlayRecruitRoom`) has a kind (+0x18: 0 Team Recruitment = 1 other
+  player, 1 Member Recruitment = up to 5), a speed (+0x1C: 1 = High Speed; a PSP-1000
+  may only see 0), a state (+0x34: 0 being made, 1 recruiting, 2 closed), the host's
+  user record (+0x20), the members' user records (list at +0x24), the host's address
+  (+0x38) and a room number (+0x48). The hello note the host sends every 5 s holds
+  exactly these (`FUN_089b3f38` member room, `FUN_089ca1f0` team room).
+- Joining is the matching "select target"; the host answers yes, or "cancel" with a
+  reason. Reliable data goes over one PTP link per client (host in the middle); pads
+  go over PDP.
+
+The port's version:
+
+1. A **user** = a 6-byte id made once per install (stands in for the PSP's MAC, kept
+   in `settings.ini` `[network] id`) + the player name. Slot 0 is the host, 1-5 the
+   others in joining order.
+2. The **room note** goes in the LAN announcement (once a second; the PSP: every 5 s)
+   with the build id, so the room list can grey out rooms from another port build.
+3. **Join**: a client connects (from the list or by IP) and sends its user and build
+   id; the host accepts (gives a slot, sends the room to everyone) or refuses with a
+   reason: room full, closed, other speed, other build.
+4. **Messages**: typed, reliable or unreliable, to one slot or to all. The host passes
+   on what one client sends another (a star, like the PSP's PTP links; only the host
+   needs an open port for internet play).
+5. The **pad packet** of `controller4net.cpp` (frame, up to 11 history entries,
+   sender's port, entry count, alive mask) as a struct with pack / unpack; the
+   lockstep that uses it is PR 7. The PSP's 16-bit checksum isn't copied: the
+   transport checks every packet already.
+6. `chexa-netplay-net-test`: a host and clients in separate processes: list, join,
+   refusals, relayed messages, pads to everyone, a player leaving.
+
+The build id is the git commit plus the platform, made when CMake configures.
+
+Status 2026-12-12: merged (PR 122). The owner ran `chexa-netplay-net-test` on Windows:
+all passed.
+
+## Plan: the Network Play screens (Network Play PR 5, 2026-12-12)
+
+Traced so far (details in docs/network-play.md section 3):
+
+- Every text of these screens is in one table, `CNetPlayString` (`FUN_089d3574`,
+  ids 0-0xB8, pointer table 0x08c83578): titles, the lobby menu, the room list's help
+  and notes, the two rooms' texts and every error. The port reads it from EBOOT.elf.
+- `CNetPlayFlow` runs the whole thing: it makes `CNetPlayLobbyMngr` (the lobby), then
+  the room the player made or entered, then `CNetPlayGameFlow` /
+  `CNetPlayGameMatchingMngr` (connect for the battle).
+- Lobby modes (`CNetPlayLobbyMngr`, begin `FUN_08982xxx`, update `FUN_08982104`):
+  0/1 entrance (connect to the ad hoc network, start matching), 6 lobby menu (three
+  items: Enter Room, Recruit Team, Recruit Member, with help lines), 7 room list
+  (`CNetPlayRecruitLobbyWnd`: room panels 0xAE x 0x43 at x 0x84 + 0xAE*column,
+  y 0x1A + 0x43*row; team rooms and member rooms are two lists), 8/9 Normal Room /
+  High Speed Room choice for a new room, 10-14 confirms and notices, 2/3 leave the
+  lobby (cancel / go to the room).
+- The menu greys Recruit Team without a valid team (note 0x36), and both Recruit
+  items with a Story save (0x37 / 0x38). High Speed is greyed only on a PSP-1000: a
+  PC is never one, so the port always offers it.
+
+Split in three PRs, each ends in a working state:
+
+1. **PR 5a, the lobby**: Title > Network Play loads a save like the game, opens the
+   network (pcnet host or LAN listener, PR 4's layer), shows the lobby menu, the
+   Normal / High Speed choice, the room list from LAN announcements (plus "connect by
+   address" from the F1 Network page's last_address), the join confirms and every
+   refusal notice, and End Wireless Play. Making or entering a room shows a simple
+   "room" screen with the players (the real room screens are 5b / 5c). Test: two
+   copies in the cloud, one makes a room, the other sees it and enters; screenshots.
+2. **PR 5b, Team Recruitment room** (strings 0x41-0x6D): Register Team / Enter
+   Registration, choose a team, wait, both registered -> "Transferring data" (teams
+   sent to each other) -> hand over to the battle (PR 6/7).
+3. **PR 5c, Member Recruitment room** (0x6E-0xAE): Register Member (OKEs from your
+   cards, one manual OKE at most, the team rule check of PR 119), formation, Team A /
+   Team B, wait, transfer.
+
+Layouts are traced from the code; where the code doesn't say (colours, which panel
+part), the port guesses and says so until the owner's PPSSPP screenshots arrive.
+
+Status 2026-12-12: PR 5a merged (PR 123): `src/game/netplay_lobby.c`, Title > Network
+Play loads a save and opens the lobby (`entrance_network`, startup mode 5).
+
+PR 5b done on the branch (not committed yet): `src/game/netplay_team_room.c`, the
+Team Recruitment room (docs/network-play.md section 3.2), run by the lobby while it is
+in a team room. The players' registered teams travel as the Team Trade file
+(`team_trade_pack`, CExportTeamData) in a `TEAM_MSG_TEAM` message and are kept in the
+port's own Network Play team slots, `NET_TEAM(slot)` with cards `NET_CARD(slot, k)`
+(savedata.h, after the battle teams and common cards, never saved), so the ordinary
+team card drawer shows them and the battle (PR 6 / 7) can field them. Entering
+registration is `TEAM_MSG_ENTRY`; when both have entered the host sends
+`TEAM_MSG_START` and the client answers `TEAM_MSG_READY`. Since the host's battle menu
+is PR 6, the room then says so and goes back to its menu. Two copies in the cloud
+registered teams, entered, cancelled, left and reached the start. Merged as PR 124.
+
+PR 5c done on the branch (not committed yet): `src/game/netplay_member_room.c`, the
+Member Recruitment room (docs/network-play.md section 3.3). The host keeps the six
+slots: clients send `MEMBER_MSG_SET` (the OKE card) / `CLEAR` / `SPOT`, the host runs
+the game's register check (`member_room_check`, FUN_089ae70c), answers `RESULT` and
+sends everyone `MEMBER_MSG_STATE` (owners, spots, who has entered, the slots' cards).
+Every PC rebuilds the two teams in the Network Play slots NET_TEAM(1) (Team A) and
+NET_TEAM(0) (Team B), so the battle (PR 6 / 7) can field them. Entering registration
+and the start work as in the team room. Merged as PR 125.
+
+## Plan: the Battle screen in Network Play (Network Play PR 6, 2026-12-12)
+
+What the game does (docs/network-play.md section 3.4): once everybody in a room has
+entered, `CNetPlayGameFlow` opens the **ordinary Battle screen** (`CBattleSelectFlow`:
+Test Program, Battle Arena, Matchmaking; Mission instead of Matchmaking on a Story
+save) on every PC. The host drives it. A client's own buttons read as released, and
+every screen of the Battle flow has a UI synchroniser: when the host's screen changes
+mode, the change (where it is, the old and the new mode, a block of values) goes to
+the clients, whose screens make the same change. The Battle Arena's result dialog has
+a network text of its own, so network battles start from the Battle screen.
+
+The owner chose (2026-12-12) to follow the game here: the clients copy the host's
+screen changes, rather than receiving the host's buttons. That way two PCs whose
+saves differ (other maps owned, other cards) can't drift apart.
+
+How the port does it:
+
+- New `src/game/netplay_sync.c/.h`, the port's UI synchroniser. The host sends a
+  `SYNC` message whenever its Battle screen changes: the screen stack, the menu
+  cursor(s), the open question and the values the screen holds (map, size, time,
+  chosen teams), as the game sends its mode plus block. A client applies it to its
+  own `battle_menu.c` state. Messages carry a counter, so an old one is ignored. A
+  client that joins the flow late (or misses one) asks for the whole state again.
+- `battle_menu.c` gets a "network" mode: the host's screen calls `netplay_sync_send`
+  after its input; on a client, input to the Battle screens is ignored (as the
+  game's NetPlayChildController does) except the System Menu-like things the game
+  leaves to each player. The busy icon shows while a client waits for the host.
+- The room screens hand over to the Battle screen when everybody has entered (in
+  place of today's "isn't in the PC port yet" notice). Leaving the Battle screen goes
+  back to the room, as `CNetPlayGameFlow`'s end does (to be checked while tracing).
+
+Split, each its own PR, tested with copies in the cloud before asking the owner:
+
+1. **PR 6a**: the synchroniser, the hand-over from both rooms, the Battle screen's
+   own menu followed by the clients, leaving back to the room, the player
+   disconnected notice. Items whose screens aren't networked yet show a port notice.
+2. **PR 6b** (re-scoped 2026-12-12 after the trace, section 3.5 of
+   docs/network-play.md): the **Test Program** in Network Play. It is the screen
+   with the network rules (a manual OKE per player, cards owned by players, the
+   room's OKEs with the network mark in Select OKE to Test), while Battle Arena keeps
+   its CPU opponents. The host picks the room's OKEs for Enemy and Friend, the map,
+   time, damage and condition; the clients follow; "Start battle?" then shows a port
+   notice until PR 7. The save's battle teams and settings are kept aside while
+   Network Play runs and put back after.
+3. **PR 6c**: the Battle Arena followed the same way (owner chose Arena only; 2026-12-12):
+   the host's arena screens go in the same state block (opponent, list cursor, team,
+   team cursor); Select Team lists the two room teams (`net_arena_teams`; the game
+   also lists the host's 16, left out as in 6b); Start Battle Arena yes sends the
+   arena battle as PR 7a's start. Matchmaking waits for its matches to be ported
+   offline. Status: done on the branch, not committed yet; two copies in the cloud ran
+   an arena battle (Team 02 vs Olshguy) with the same result. Windows: not tested.
+
+Status 2026-12-12: PR 6a done on the branch (not committed yet). Two copies in the
+cloud went from a Team and a Member Recruitment room to the Battle screen; the
+client's menu followed the host's cursor, the port notice and the end question; the
+host ended Network Play and the client was told ("Wireless play has ended."); a client
+that quit gave the host "Disconnected from all players.". Windows: not tested.
+PR 6a merged (PR 126).
+
+Status of PR 6b (done on the branch, not committed yet): the port's state block (still
+`NetUi` in `battle_menu.c`, version 2) now carries the screen stack, every Test Program
+cursor, the settings, both battle teams, Register Member's state and the host's help
+line. On the host the Test Program runs as offline (`update_stack`); a client applies
+the block and draws. Select OKE to Test lists the room's OKEs and the simulation OKEs
+(`team_members_set_net`); the manual OKE rule counts per player
+(`team_rules_set_owner`); Start Test is refused with 0x57 for a player's second manual
+OKE. Two copies in the cloud followed each other through teams, map, map size, time,
+damage, condition, "Start battle?" and the notice. Windows: not tested.
+
+## Plan: network battles (Network Play PR 7, 2026-12-12)
+
+What the game does (docs/network-play.md section 4): every PSP runs the whole battle
+itself and only the pads travel (input lockstep, `controller4net.cpp`). Each player's
+manual OKE takes the network controller of that player's port
+(`CBattleScene::ControllerSetup4NetworkPlay`, `FUN_088656cc`): the user's manual card
+(`FUN_08980cd0`) finds its OKE; a manual OKE no user brought is the host's. A battle
+step runs only when every live port's pad for that frame is there (`FUN_088afc70`).
+
+How the port does it, split in two PRs:
+
+1. **PR 7a, the battle itself.**
+   - Start: the host's "Start battle?" yes builds the battle as offline and sends the
+     whole `BattleSetup` (the same build on every PC, checked when joining) in a new
+     message; every PC starts that battle. The room's OKEs are already on every PC.
+     Random parts (Select Randomly, the land seed) are chosen once, by the host.
+   - New `src/game/netplay_lockstep.c/.h`: the game's scheme with the PR 4 pad packet:
+     each PC stamps its pad for frame `f + delay` (delay 3, 4 or 5 by the number of
+     players, as `FUN_088af9c0`), sends the last `2 x delay + 1` entries unreliably
+     every step, and the battle steps only when every live port has the frame.
+   - `battle_sim`: a pad per port; a manual OKE reads its owner's port.
+   - `battle.c`: in a network battle, fixed 1/30 s steps (PR 2), Battle Speed and the
+     START pause / battle menu are off for now; each PC's camera follows its own manual
+     OKE if it has one.
+   - A desync check (the port's own, section 4): every 30 steps each PC sends
+     `battle_hash`; a mismatch ends the battle with a message.
+   - End: the result screen, then back to the Test Program on every PC; a player who
+     leaves stops getting input (their port is dropped); the host leaving ends Network
+     Play as on the Battle screen.
+2. **PR 7b**: the network battle's pause and battle menu, as the game does it
+   (docs/network-play.md 4.1): START / SELECT set a flag in this PC's pad entries
+   (`netlock_local`'s flags), the pause / menu follow this PC's own flag on the frame
+   it is stamped for, a frame where any port has a flag passes without a battle step
+   (so every PC stops on the same frame), the other players see "Paused" / "Viewing
+   the menu." (`CNetBattlePauseInfoWnd`, drawn in `battle_pause.c`), and the menu keeps
+   only the display rows (mask 0x107F). The traced time-out window belongs to the
+   return after the battle, not the battle, so it isn't part of 7b.
+
+Status of PR 7b (merged, PR 129): two copies in the cloud: the
+host's START paused both (the client showed "Paused"), START again went on; the
+client's SELECT opened its menu (7 rows) and the host showed "Viewing the menu.",
+cross closed it; no desync. ctest netplay_lockstep checks the flags. Windows: not
+tested.
+
+Status of PR 7a (merged, PR 128): `netplay_lockstep.c`, the
+battle's network branch in `battle.c` (`net_battle_setup`, the step loop waits on
+`netlock_ready`), `battle_sim` pads per port, START / SELECT off in a network battle.
+Two copies in the cloud fought the same 30 s Test Program battle with the same result
+and no desync; both went back to the Test Program; the last other player leaving
+mid-battle stopped it with "Disconnected from all players.". Manual OKEs over the
+network: not tested in the game (the test save has none). Windows: not tested.
+
+## Plan: Team Formation's Wireless Connection between PCs (Network Play PR 8, 2026-12-12)
+
+The game's old 2-player team swap (CNetModeMngr on `CNet` / `CNetPTP`, trace in
+[network-play.md](network-play.md) section 5.1), between PCs on one network.
+
+- `src/game/net/team_swap.c`: the matching room and the link, without screens. Each
+  PC on the screen hosts on the game port (or the next free one, so copies on one PC
+  can meet) and announces "CHXW" + a random session id + the name on the LAN port; the
+  others heard are the room (5 at most). The sender connects to the receiver and sends
+  a request; the receiver answers yes / no or refuses (busy, not in its room). Then
+  the exchange's packets keep the game's types (1 start, 2 leave, 3 data, 4 finished)
+  over the reliable channel. States are numbered as CNet's (1, 5, 6, 7, 8, 10, 0xF,
+  0x12) so the screen follows FUN_089d7f8c. Several can run in one process (the ctest).
+- `src/game/team_wireless.c`: the screens (matching room FUN_089d9d90, exchange
+  FUN_089da3a0 / FUN_089dab9c / FUN_089dc21c) and the dialogs, with the game's texts
+  read from the EBOOT; Team Formation's mode 0xD runs it and goes back to the Transfer
+  menu when it ends.
+- The data is the Team Trade Folder's team file (`team_trade_export`, checked by
+  `team_trade_file_check` as checkData FUN_089d6f0c, installed by
+  `team_trade_import`), so a team arrives exactly as an imported team file does.
+- `ui_ask` gains the no-button dialog (CDialogWnd type 2) for "Please wait" texts.
+- Test: `ctest -R team_swap` (three players in one process: room, decline, busy
+  refusal, a team-sized packet, finish, leave); two game copies in the cloud with
+  screenshots.
+
+## Plan: Matchmaking's Start Match (offline), then in Network Play (2026-12-12)
+
+Start Match is unported: "Start battle?" yes shows message 0x61. The game's pieces
+(trace notes: project file `network-play/matchmaking-start-match-notes.md`, to go
+into docs/matchmaking.md):
+
+- CMatchMakeFlow (FUN_08947a4c) runs CMatchMakeMngr (the menus, ported), then
+  CMatchMakeProgressMngr (FUN_089597cc), then each battle, then the progress screen
+  again, until the match is over.
+- CMatchMakeProgressMngr: the tournament tree (mode 0) or league table (mode 1) with
+  the next pairing ("%s vs. %s Starting the match..." 0xA4-0xA9) and a countdown
+  ("Battle will automatically start in %s seconds." 0xB0: 20 s, 5 s by an option);
+  circle starts now, cross asks "Stop the match?" (0x5A); when every battle is played,
+  "Completed ... Match." (0xAA-0xAC), the ranking window (mode 2) and "Finish?" (0x5B).
+- The schedule and the results: CBattleModeScene's matchmake part (DAT_08c8f138,
+  FUN_088399d4) with CLeagueGame (FUN_08929500) and CTournamentGame (FUN_08adaa74);
+  after each battle (battle kind 3, FUN_0887b758) MATCHMAKE::UpdateResult
+  (FUN_0895d4fc) records the result and sets up the next pairing; the teams' battle
+  counts and ratings change during the match on kept copies (FUN_08838f64 /
+  FUN_08839084, FUN_08839acc: rating +-(20 + sign x floor(|gap| x 0.05)) when the gap is 400 or less).
+
+Steps (each its own PR, tested in the cloud, Windows by the owner):
+
+1. **S1, the schedule**: CTournamentGame / CLeagueGame as plain C (pairings, results,
+   finished, ranking) with a ctest that plays whole tournaments and leagues of 2-16
+   teams with set results and checks the order against the traced code.
+2. **S2, Start Match offline**: the progress screens (tree / table with the next
+   pairing, countdown, Stop the match?, Completed, ranking, Finish?), each battle run
+   with the card's rules and maps as a CPU-vs-CPU battle (the Test Program's battle
+   path), UpdateResult, the card's progress words, and Export Results then working on
+   cards finished in the port.
+3. **S3, Matchmaking in Network Play**: the host runs it, the others follow (NetUi as
+   for the arena), the room's teams as entries (ExtTeamStart + 2), battles through
+   PR 7's lockstep.
+
+Status: S1 and S2 done together in one PR (S1 alone changes nothing on screen):
+`match_schedule.c`, `match_progress.c`, the screens in `matchmake.c`; the trace is in
+docs/matchmaking.md "Start Match". Export Results still needs a rated card made outside
+the game (the card's ids); finishing a match in the port doesn't make one.
+
+S3 done (2026-12-12): the owner chose "the room's 2 teams, like the Arena". See
+docs/network-play.md section 3.6 for how the host's cards and screen reach the others.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
@@ -1523,7 +2063,7 @@ Some examples: `io_disc` (the file layer), `gu_render` (renderer pixels),
   the PSP, so the game's data structures keep their layout. `tools/setup_pc_deps.sh`
   puts the 32-bit libraries in `.deps/` without root.
 - The Windows build is cross-compiled from Linux/WSL with MinGW-w64 by
-  `tools/build_windows.sh`, into `dist/chexa-pc-windows/` (the exe, the SDL3 and
+  `tools/build_windows.sh`, into `dist/CarnageHeartEXA/` (the exe, the SDL3 and
   FFmpeg DLLs, `run.bat`). See [windows.md](windows.md).
 - Wine runs the Windows build on Linux for quick checks, but it is not proof: Windows
   behaviour is confirmed only by the owner on real Windows.
@@ -1532,4 +2072,5 @@ Some examples: `io_disc` (the file layer), `gu_render` (renderer pixels),
 
 [startup.md](startup.md), [graphics.md](graphics.md), [screens.md](screens.md),
 [battle.md](battle.md), [story.md](story.md), [program-format.md](program-format.md),
-[controls.md](controls.md), [windows.md](windows.md), [imports.md](imports.md).
+[controls.md](controls.md), [windows.md](windows.md), [imports.md](imports.md),
+[network-play.md](network-play.md).

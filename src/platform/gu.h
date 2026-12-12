@@ -162,6 +162,7 @@ void sceGumMatrixMode(int mode);
 void sceGumLoadIdentity(void);
 void sceGumLoadMatrix(const ScePspFMatrix4 *m);
 void sceGumMultMatrix(const ScePspFMatrix4 *m);
+void sceGumStoreMatrix(ScePspFMatrix4 *m); /* the current mode's top matrix */
 void sceGumPushMatrix(void);
 /* The port's own: how many sceGumPushMatrix calls found their stack full and did
  * nothing (libgum gives no sign; the pop that follows then drops a matrix). */

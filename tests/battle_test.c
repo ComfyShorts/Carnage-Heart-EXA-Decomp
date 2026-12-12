@@ -35,6 +35,7 @@
  * Exits 77 (CTest "skipped") when the game files aren't there. Without the EBOOT
  * (--elf, default orig/EBOOT.elf) the chip speed and range scale use rough defaults. */
 #include <math.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -573,9 +574,13 @@ static int ground_shots_test(int verbose)
             battle_sim_step(&b, DT);
             for (int k = 0; k < MAX_SHOTS; k++) {
                 const Shot *s = &b.shots[k], *l = &last[k];
-                if (s->live && l->live && s->mine < 0 && !s->melee && s->age > l->age) {
-                    float want = l->z + l->vz * DT, ground = hills(NULL, s->x, s->y);
-                    bool ok = fabsf(s->z - want) < 1e-3f;
+                /* the same bullet, flying unsteered (turning and accelerating ones are
+                 * checked by --split) */
+                if (s->live && l->live && s->mine < 0 && !s->melee && s->serial == l->serial && s->turn == 0.0f && !s->deflected &&
+                    s->accel == 0.0f) {
+                    /* a ballistic bullet's vz takes its fall first (FUN_088125e0) */
+                    float want = l->z + s->vz * DT, ground = hills(NULL, s->x, s->y);
+                    bool ok = fabsf(s->z - want) < 1e-3f && fabsf(s->vz - (l->vz - s->fall * DT)) < 1e-3f;
                     straight += ok;
                     bent += !ok;
                     if (s->z < ground - 1e-3f) {
@@ -584,7 +589,7 @@ static int ground_shots_test(int verbose)
                             printf("FAIL bullet %d at %.1f under the ground at %.1f\n", s->bullet, s->z, ground);
                     }
                 }
-                if (s->live && !l->live && s->mine < 0 && !s->melee)
+                if (s->live && (!l->live || s->serial != l->serial) && s->mine < 0 && !s->melee)
                     shots++;
                 last[k] = *s;
             }
@@ -613,7 +618,7 @@ static int ground_shots_test(int verbose)
  * draw_bullet3d needs; the missile smoke's model 0x3c too. */
 static int bullet_models_test(int verbose)
 {
-    enum { MODELS = 0x3d, ROWS = 72 };
+    enum { MODELS = 0x3d, ROWS = BATTLE_BULLET_ROWS }; /* every bullet row, the dispensers' children too */
     static int loaded[MODELS]; /* 0 untried, 1 loaded, -1 failed */
     int bad = 0, used = 0;
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -798,8 +803,11 @@ static int lock_box_test(int verbose)
         const Oke *o = &b.oke[0];
         float lo[3], hi[3];
         oke_bounds(o, lo, hi);
+        /* flyers (movement type 4) hold 20 or more over the ground, hovers 1.5:
+         * the box's bottom is measured from that height */
+        float up = o->motion.h;
         bool ok = o->motion.skel_ok && lo[0] <= o->x && o->x <= hi[0] && lo[2] <= o->y && o->y <= hi[2] &&
-                  lo[1] > -5.0f && lo[1] < 10.0f && hi[1] - lo[1] > 2.0f && hi[1] - lo[1] < 80.0f &&
+                  lo[1] > up - 5.0f && lo[1] < up + 10.0f && hi[1] - lo[1] > 2.0f && hi[1] - lo[1] < 80.0f &&
                   hi[0] - lo[0] < 100.0f && hi[2] - lo[2] < 100.0f;
         if (verbose || !ok)
             printf("%s %-28s box x %6.1f..%6.1f  h %5.1f..%5.1f  y %6.1f..%6.1f (at %.1f, %.1f)\n", ok ? "  " : "FAIL",
@@ -1457,10 +1465,13 @@ static int rules_fight(int mine, int theirs, int condition, int off, int verbose
         memcpy(start_hp[i], b.oke[i].part_hp, sizeof start_hp[i]);
     int steps = 0, falls = 0, lost[2] = {0, 0}, bad = 0;
     bool leader_seen_down = false;
+    int steps_after_leader = 0;
     while (b.result < 0 && steps < 60 * 200) {
         bool l0 = battle_leader_alive(&b, 0), l1 = battle_leader_alive(&b, 1);
-        if (condition == 3 && (!l0 || !l1))
-            leader_seen_down = true; /* a step ran after a leader fell */
+        /* the judge finds the battle over when a leader falls (FUN_0881f860) and ends it
+         * 2 s later (+0xd4b8c > 2): more steps than that is a bug */
+        if (condition == 3 && (!l0 || !l1) && ++steps_after_leader > (int)(2.1f / DT))
+            leader_seen_down = true;
         battle_sim_step(&b, DT);
         steps++;
         for (int i = 0; i < b.count; i++) {
@@ -1484,7 +1495,7 @@ static int rules_fight(int mine, int theirs, int condition, int off, int verbose
     if (leader_seen_down)
         bad++;
     if (condition == 3 && b.result >= 0 && battle_leader_alive(&b, 0) && battle_leader_alive(&b, 1) &&
-        b.time < battle_time_limit(&b) - 0.5f && battle_team_alive(&b, 0) && battle_team_alive(&b, 1))
+        b.time < battle_time_limit(&b) - 0.5f && battle_team_standing(&b, 0) && battle_team_standing(&b, 1))
         bad++; /* stopped early with both leaders standing */
     static const char *k_res[3] = {"win", "lose", "draw"};
     if (verbose || bad)
@@ -1603,8 +1614,8 @@ static void fire_setup(Battle *b, int weapon, int ammo)
 static int live_shots(const Battle *b, int side)
 {
     int n = 0;
-    for (int i = 0; i < MAX_SHOTS; i++)
-        n += b->shots[i].live && b->shots[i].owner == side;
+    for (int i = 0; i < MAX_SHOTS; i++) /* the launcher's shells, not the bomblets they split into */
+        n += b->shots[i].live && b->shots[i].owner == side && b->shots[i].bullet >= 0x14 && b->shots[i].bullet <= 0x16;
     return n;
 }
 
@@ -1663,6 +1674,270 @@ static int launcher_test(int verbose)
             printf("%s Tungsten Shell, fire setting %d: first round at %.3f s, gun up at %.3f s\n", ok ? "  " : "FAIL",
                    setting, first, raise_at);
     }
+    return bad ? -1 : 1;
+}
+
+/* --shell-gravity: a launcher shell (Napalm Rain, bullet 0x14) lobs onto its target
+ * (FUN_08811940: base speed along the aim plus 0.5 x +0x30 x the flight time up) and
+ * falls by +0x30 a second (FUN_088125e0). On a stage of gravity kind 2 the bullet
+ * gravity scale (15) makes it fall 15 times faster, but the lob isn't scaled. */
+static int shell_flight(Battle *b, float scale, float *peak_rise, float *miss, int *bad_steps, float *fall)
+{
+    fire_setup(b, 21, 4);
+    b->bullet_gravity = scale;
+    Oke *o = &b->oke[0];
+    const Oke *e = &b->oke[1];
+    o->firing = 0;
+    o->burst_left = 4;
+    o->armed = false;
+    o->aiming = true;
+    o->aim_mode = 2;
+    oke_motion_start_weapon(&o->motion, 0x2a);
+    int k = -1;
+    float z0 = 0.0f, top = -1e9f;
+    Shot last = {0};
+    *bad_steps = 0;
+    *miss = 1e9f;
+    *fall = 0.0f;
+    for (int f = 0; f < 60 * 12; f++) {
+        battle_sim_step(b, DT);
+        if (k < 0) {
+            for (int i = 0; i < MAX_SHOTS; i++)
+                if (b->shots[i].live && b->shots[i].owner == 0 && b->shots[i].bullet == 0x14) {
+                    k = i;
+                    z0 = b->shots[i].z;
+                    *fall = b->shots[i].fall;
+                    break;
+                }
+            if (k >= 0)
+                last = b->shots[k];
+            continue;
+        }
+        const Shot *s = &b->shots[k];
+        if (!s->live || s->serial != last.serial) { /* (its bomblets may take its slot) */
+            /* where it ended: the last place seen, against the target's centre */
+            *miss = hypotf(last.x - e->x, last.y - e->y);
+            break;
+        }
+        if (fabsf(s->vz - (last.vz - s->fall * DT)) > 1e-3f)
+            (*bad_steps)++;
+        top = fmaxf(top, s->z);
+        last = *s;
+    }
+    *peak_rise = top - z0;
+    return k;
+}
+
+static int shell_gravity_test(int verbose)
+{
+    static Battle b;
+    int bad = 0, bad_steps;
+    float rise, miss, fall;
+    int k = shell_flight(&b, 1.0f, &rise, &miss, &bad_steps, &fall);
+    float dist = hypotf(b.oke[1].x - b.oke[0].x, b.oke[1].y - b.oke[0].y);
+    /* the shells leave turned off the aim by up to 8 degrees (their cone, FUN_08810cd8) */
+    float cone = dist * sinf(8.0f * 3.14159265f / 180.0f);
+    bool ok = k >= 0 && fall > 48.0f && fall < 50.0f && bad_steps == 0 && rise > 2.0f && miss < 12.0f + cone;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain shell, scale 1: fall %.1f/s^2, rises %.1f, ends %.1f from the target %.0f away, "
+               "%d bad steps\n",
+               ok ? "  " : "FAIL", fall, rise, miss, dist, bad_steps);
+    k = shell_flight(&b, 15.0f, &rise, &miss, &bad_steps, &fall);
+    ok = k >= 0 && fall > 700.0f && fall < 770.0f && bad_steps == 0 && miss > 12.0f + cone;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain shell, scale 15: fall %.1f/s^2, rises %.1f, ends %.1f from the target, %d bad steps\n",
+               ok ? "  " : "FAIL", fall, rise, miss, bad_steps);
+    return bad ? -1 : 1;
+}
+
+/* ---- Splitting bullets (--split) ----
+ * The bullet table at 0x08c69c74 is finished at start-up (FUN_08814920, run by
+ * gamedata.c): Odin's missile (weapon 44, bullet 43) turns at 2.618 rad/s and its
+ * children (bullet 66) leave in a cone of up to 90 degrees. The bullet update
+ * (FUN_088125e0) splits Odin's missile (FUN_08811580) once an OKE of its target's
+ * team is within 50 across the ground and 45 degrees of its heading, or after its
+ * split time (cut short of the ground along its flight, so about 50-80 out here):
+ * 10 children, each homing on the target. A Napalm Rain shell (bullet
+ * 0x14, split row word 6 = 1) splits where it meets the ground into 4 bomblets
+ * (bullet 52) thrown 75-85 degrees off the ground's up, and plays the fire
+ * billboard (effect 0x31) there; the bomblets play it too where they land. */
+static float angle_deg(const float a[3], const float c[3])
+{
+    float la = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]), lc = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+    if (la < 1e-6f || lc < 1e-6f)
+        return 0.0f;
+    float d = (a[0] * c[0] + a[1] * c[1] + a[2] * c[2]) / (la * lc);
+    return acosf(d > 1.0f ? 1.0f : d < -1.0f ? -1.0f : d) * 180.0f / 3.14159265f;
+}
+
+typedef struct SplitSeen {
+    int parents, children, child_hits_target, fire_fx;
+    float parent_dir[3], parent_at[3], target_dist, min_angle, max_angle;
+} SplitSeen;
+
+/* Fires `weapon` from OKE 0 at OKE 1 and watches the bullets `parent` and `child`
+ * for 8 seconds. For a child, the angle is measured off the parent's last flight
+ * (`off_up`: off straight up instead). */
+static void watch_split(Battle *b, int weapon, int ammo, int parent, int child, bool off_up, int mode, SplitSeen *w)
+{
+    fire_setup(b, weapon, ammo);
+    Oke *o = &b->oke[0];
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = !(weapon >= 21 && weapon <= 23);
+    o->aiming = true;
+    o->aim_mode = mode;
+    o->target = 1; /* a Search chip's find (+0x9f74): every shot takes it */
+    o->locked = true;
+    if (weapon >= 21 && weapon <= 23)
+        oke_motion_start_weapon(&o->motion, 0x2a);
+    memset(w, 0, sizeof *w);
+    w->min_angle = 1e9f;
+    static uint32_t seen[MAX_SHOTS];
+    memset(seen, 0, sizeof seen);
+    static Shot last[MAX_SHOTS];
+    memset(last, 0, sizeof last);
+    bool fx_seen[MAX_FX] = {0};
+    int hp0 = b->oke[1].hp;
+    for (int f = 0; f < 60 * 8; f++) {
+        battle_sim_step(b, DT);
+        for (int i = 0; i < MAX_SHOTS; i++) {
+            const Shot *s = &b->shots[i];
+            if (last[i].live && last[i].bullet == parent && (!s->live || s->serial != last[i].serial)) {
+                /* the parent ended: where and which way it was going */
+                w->parent_dir[0] = last[i].vx;
+                w->parent_dir[1] = last[i].vz;
+                w->parent_dir[2] = last[i].vy;
+                w->parent_at[0] = last[i].x;
+                w->parent_at[1] = last[i].z;
+                w->parent_at[2] = last[i].y;
+                w->target_dist = hypotf(last[i].x - b->oke[1].x, last[i].y - b->oke[1].y);
+            }
+            if (s->live && s->serial != seen[i]) {
+                seen[i] = s->serial;
+                if (s->bullet == parent)
+                    w->parents++;
+                if (s->bullet == child) {
+                    w->children++;
+                    float v[3] = {s->vx, s->vz, s->vy}, up[3] = {0.0f, 1.0f, 0.0f};
+                    float a = angle_deg(v, off_up ? up : w->parent_dir);
+                    w->min_angle = fminf(w->min_angle, a);
+                    w->max_angle = fmaxf(w->max_angle, a);
+                    w->child_hits_target += s->target == 1;
+                }
+            }
+            last[i] = *s;
+        }
+        for (int k = 0; k < MAX_FX; k++) {
+            const BattleFx *x = &b->fx[k];
+            if (x->live && !fx_seen[k] && x->effect == 0x31)
+                w->fire_fx++;
+            fx_seen[k] = x->live;
+        }
+    }
+    w->target_dist = w->parents ? w->target_dist : -1.0f;
+    (void)hp0;
+}
+
+static int split_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    uint32_t turn_bits = gamedata_word(0x00465C74u + 43u * 0x34u + 0x20u, 0);
+    float turn;
+    memcpy(&turn, &turn_bits, sizeof turn);
+    bool ok = turn > 2.61f && turn < 2.63f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s bullet table after FUN_08814920: Odin's missile turns %.3f rad/s\n", ok ? "  " : "FAIL", turn);
+
+    SplitSeen w;
+    watch_split(&b, 44, 1, 43, 66, false, 2, &w);
+    int hp_left = b.oke[1].hp;
+    ok = w.parents == 1 && w.children == 10 && w.child_hits_target == 10 && w.max_angle < 96.0f &&
+         w.target_dist > 0.0f && w.target_dist < 80.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Odin: %d missile, split %.1f from the target into %d children aimed at it %d times, "
+               "%.1f-%.1f degrees off its flight; target HP now %d\n",
+               ok ? "  " : "FAIL", w.parents, w.target_dist, w.children, w.child_hits_target, w.min_angle, w.max_angle,
+               hp_left);
+
+    /* the same with Shoot Reticle (sight mode 1): the missile still takes the
+     * searched target, so it splits near it rather than at a hill */
+    watch_split(&b, 44, 1, 43, 66, false, 1, &w);
+    ok = w.parents == 1 && w.children == 10 && w.child_hits_target == 10 && w.target_dist > 0.0f &&
+         w.target_dist < 80.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Odin by Shoot Reticle: split %.1f from the target, %d children, %d aimed at it\n", ok ? "  " : "FAIL",
+               w.target_dist, w.children, w.child_hits_target);
+
+    watch_split(&b, 21, 1, 0x14, 52, true, 2, &w);
+    ok = w.parents == 1 && w.children == 4 && w.min_angle > 74.0f && w.max_angle < 86.0f && w.fire_fx >= 5;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s Napalm Rain: %d shell, %d bomblets %.1f-%.1f degrees off up, %d fire billboards\n",
+               ok ? "  " : "FAIL", w.parents, w.children, w.min_angle, w.max_angle, w.fire_fx);
+    return bad ? -1 : 1;
+}
+
+/* ---- Uphill aim (--uphill) ----
+ * The gun sight (+0xb470) has a pitch as well as a yaw (FUN_0883baa4 takes both
+ * angles to the target's 3D point, FUN_0884a1c8 eases both, FUN_0884a4d8 puts the
+ * mark +0x70 along them), so a Shoot Reticle shot at a target up a slope rises to it. */
+static float g_slope_x0, g_slope_x1;
+static float slope_ground(void *user, float x, float y)
+{
+    (void)user;
+    (void)y;
+    float t = (x - g_slope_x0) / (g_slope_x1 - g_slope_x0);
+    return 60.0f * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
+}
+
+static int uphill_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 1, 50);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    /* the enemy 150 to the east, 60 higher */
+    e->x = o->x + 150.0f;
+    e->y = o->y;
+    o->heading = 90.0f;
+    g_slope_x0 = o->x + 20.0f;
+    g_slope_x1 = e->x - 20.0f;
+    b.ground = slope_ground;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 1;
+    for (int f = 0; f < 60; f++) /* let the sight settle, nothing fired */
+        battle_sim_step(&b, DT);
+    float pitch = o->sight_pitch, mz = o->mark_z;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    float rise = -1e9f;
+    for (int f = 0; f < 30 && rise == -1e9f; f++) {
+        battle_sim_step(&b, DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].owner == 0) {
+                float hs = hypotf(b.shots[i].vx, b.shots[i].vy);
+                rise = atan2f(b.shots[i].vz, hs) * 180.0f / 3.14159265f;
+                break;
+            }
+    }
+    /* from the OKE's ground point the target (60 up, 150 away) is about 22 degrees up */
+    bool ok = pitch > 20.0f && pitch < 40.0f && mz > 40.0f && rise > 15.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s uphill: sight pitch %.1f deg, mark at height %.1f, shot rising %.1f deg\n", ok ? "  " : "FAIL", pitch,
+               mz, rise);
     return bad ? -1 : 1;
 }
 
@@ -1730,12 +2005,18 @@ static int energy_test(int verbose)
         printf("%s out of energy: energy %.2f, script 0x%02x, moved %.2f in 2 s while asked to walk\n",
                ok ? "  " : "FAIL", o->energy, o->motion.script, moved);
 
+    /* CBattleScene FUN_088689c8: the battle is over at once, but it ends 2 s later
+     * (+0xd4b8c > 2, FUN_08864c64) */
     b.oke[1].energy = 0.0f;
     battle_sim_step(&b, DT);
-    ok = b.result >= 0;
+    int early = b.result;
+    float t0 = b.time;
+    while (b.result < 0 && b.time < t0 + 3.0f)
+        battle_sim_step(&b, DT);
+    ok = early < 0 && b.result >= 0 && b.time - t0 > 1.9f && b.time - t0 < 2.2f;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s both out of energy: result %d at %.1f s\n", ok ? "  " : "FAIL", b.result, b.time);
+        printf("%s both out of energy: result %d at %.1f s (2 s after, first step %d)\n", ok ? "  " : "FAIL", b.result, b.time, early);
 
     fire_setup(&b, 0, 0);
     o = &b.oke[0];
@@ -2004,6 +2285,42 @@ static int gun_aim_test(int verbose)
     if (verbose || !ok)
         printf("%s aiming ahead: weight %.2f, barrel %.1f..%.1f degrees off the target's direction\n",
                ok ? "  " : "FAIL", o->aim_w, best, worst_up);
+    /* weapon 2 (mount bone 16) sits on weapon 1's gun (bone 15) and can't turn
+     * itself: its WEAPON2 line's second number names bone 15, which the game aims
+     * (+0x9794), so the gun still points at the target and not up the raised arm */
+    int bone2 = sc->mount_bone[1];
+    if (bone2 >= 0 && sc->mount_aim[1] != bone2) {
+        static Battle b2;
+        memset(&b2, 0, sizeof b2);
+        load("preset/lecture/oke_l00_1.bin", &b2.oke[0].rec);
+        load("preset/lecture/oke_l03_1.bin", &b2.oke[1].rec);
+        int32_t w = 11, a = 10; /* Particle Explosive in weapon 2 */
+        memcpy(b2.oke[0].rec.hardware + 0x258 + 4, &w, sizeof w);
+        memcpy(b2.oke[0].rec.hardware + 0x26c + 4, &a, sizeof a);
+        b2.oke[1].side = 1;
+        b2.time_limit = 180.0f;
+        battle_sim_start(&b2, 1);
+        for (int i = 0; i < 2; i++)
+            b2.oke[i].vm.speed = 0;
+        Oke *o2 = &b2.oke[0];
+        float worst2 = 0.0f;
+        for (int f = 0; f < 60 * 3; f++) {
+            o2->readied = 1;
+            o2->base.ops->firing_direction(&o2->base, 2, 0, 1, 1, 1);
+            battle_sim_step(&b2, DT);
+            float fr[12];
+            if (f > 60 && oke_skel_frame(sc, &o2->motion.cur, bone2, fr))
+                worst2 = fmaxf(worst2, acosf(fminf(1.0f, fmaxf(-1.0f, fr[8]))) * 57.29578f);
+        }
+        ok = sc->mount_aim[1] == 15 && worst2 < 20.0f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s weapon 2 (aim bone %d): barrel at most %.1f degrees off the target's direction\n",
+                   ok ? "  " : "FAIL", sc->mount_aim[1], worst2);
+    } else {
+        bad++;
+        printf("FAIL: the Agrios' weapon 2 has no separate aim bone\n");
+    }
     /* put away: the aiming turns go off at once */
     o->readied = -1;
     o->aiming = false;
@@ -2016,12 +2333,1322 @@ static int gun_aim_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* ---- Aerial mines (--avalanche) ----
+ * Avalanche (weapon 54) launches dispenser 5, an aerial mine (+0x18 = 14,
+ * CBattleDispenser::Update FUN_088167a8): it flies out, climbs 30-50 over the
+ * muzzle and hovers; with a FLYING enemy (move type 4: the search FUN_088151f8 is
+ * called with 4) within 50 it takes the enemy's bone 0 height (at least 15 over
+ * the ground), and once the enemy stands within 35 and 8 of its height it fires 12
+ * of bullet 73 at it in one volley (effect 0x20), then ends (effect 0x22). Over a
+ * walking OKE it just hovers at its own height. */
+static float ground_at_test(const Battle *b, float x, float y)
+{
+    return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
+}
+
+static int avalanche_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    fire_setup(&b, 54, 1);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->heading = 90.0f;
+    e->x = o->x + 60.0f;
+    e->y = o->y;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 2;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    float top = -1e9f, start = 0.0f;
+    int mine = -1, children = 0, volley_fx = 0;
+    bool ended = false, seen_fx[MAX_FX] = {0};
+    static uint32_t seen[MAX_SHOTS];
+    memset(seen, 0, sizeof seen);
+    float hold_lo = 1e9f, hold_hi = -1e9f;
+    for (int f = 0; f < 60 * 16 && !ended; f++) {
+        if (f >= 60 * 8) { /* from 8 s the target flies, 15 over the ground */
+            e->motion.h = 15.0f;
+            e->motion.move_type = 4;
+        }
+        battle_sim_step(&b, DT);
+        if (mine >= 0 && f >= 60 * 6 && f < 60 * 8 && b.shots[mine].live) { /* held over a walker */
+            hold_lo = fminf(hold_lo, b.shots[mine].z - ground_at_test(&b, b.shots[mine].x, b.shots[mine].y));
+            hold_hi = fmaxf(hold_hi, b.shots[mine].z - ground_at_test(&b, b.shots[mine].x, b.shots[mine].y));
+        }
+        if (f == 60 * 8 - 1 && (children > 0 || ended))
+            break; /* it shot at the walker */
+        for (int i = 0; i < MAX_SHOTS; i++) {
+            const Shot *s = &b.shots[i];
+            if (s->live && s->serial != seen[i]) {
+                seen[i] = s->serial;
+                if (s->mine == 5 && mine < 0) {
+                    mine = i;
+                    start = s->z;
+                }
+                children += s->bullet == 73;
+            }
+        }
+        if (mine >= 0) {
+            if (b.shots[mine].live && b.shots[mine].mine == 5)
+                top = fmaxf(top, b.shots[mine].z - start);
+            else
+                ended = true;
+        }
+        for (int k = 0; k < MAX_FX; k++) {
+            if (b.fx[k].live && !seen_fx[k] && b.fx[k].effect == 0x20)
+                volley_fx++;
+            seen_fx[k] = b.fx[k].live;
+        }
+    }
+    bool ok = mine >= 0 && top > 25.0f && top < 60.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s launch: aerial mine %s, climbed %.1f over the muzzle\n", ok ? "  " : "FAIL",
+               mine >= 0 ? "out" : "never launched", top);
+    ok = hold_lo > 25.0f && hold_hi < 70.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s over the walking target: held %.1f-%.1f over the ground (its own height, bobbing)\n",
+               ok ? "  " : "FAIL", hold_lo, hold_hi);
+    ok = children == 12 && volley_fx == 1 && ended;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s target in the air: %d of bullet 73, %d volley effects, mine %s\n", ok ? "  " : "FAIL", children,
+               volley_fx, ended ? "ended" : "still up");
+    return bad ? -1 : 1;
+}
+
+/* ---- The weapon sweep (--weapon-sweep [--body N] [--weapon N], --weapon-list) ----
+ * Every weapon the game lets each body carry in each slot (the slot capacity table
+ * 0x08bd2fe0 as OKE Configuration's part list reads it, FUN_088d9b8c), fired once
+ * with the chips off at an enemy 50 units ahead that can't be destroyed. Each case
+ * checks what the battle shows and plays against the game's own tables:
+ *   MOUNT  the slot has a WEAPON2 mount (else the shot starts at the body's centre)
+ *   AIM    the mount's aim bone (WEAPON2's second number, FUN_088509bc +0x9794)
+ *          points within 20 degrees of the target once raised, where its PARTS2
+ *          limits let it turn at all
+ *   FIRE   a shot left (the weapon script's trigger, FUN_08848a68)
+ *   MUZZLE the shot starts at the mount's muzzle (FUN_08851d30), not elsewhere
+ *   COUNT  a round sends GetWeaponNum (0x08bd5a24) bullets, or one mine
+ *   SPLIT  a split sends its row's count of children (0x08c69408, FUN_08811580)
+ *   MODEL  every live bullet and mine has a model to draw (no coloured line)
+ *   FX     the muzzle flash (FUN_0884cc40), the hit (+0x0c), ground (+0x10), split
+ *          (row word 0) and blast (flag 0x20: 0x30 / 0x10) effects of 0x08bca59c play
+ *   NAN    no position or velocity goes NaN or infinite
+ *   STUCK  no bullet (mines aside) lives longer than 20 s
+ *   BLAST  a flag-0x20 bullet (FUN_08813fa4) that meets the ground within 20 units of
+ *          the enemy hurts it (the 30-unit area blast, FUN_0881f11c)
+ * A failure prints one line: body, slot, weapon, check and what was seen, so the
+ * output reads as a to-do list. --weapon-list prints the inventory the sweep works
+ * from, with the names read from your EBOOT. */
+#define SW_DT (1.0f / 30.0f)
+#define SW_AHEAD 50.0f
+enum { SW_MOUNT, SW_AIM, SW_FIRE, SW_MUZZLE, SW_COUNT, SW_SPLIT, SW_MODEL, SW_FX, SW_NAN, SW_STUCK, SW_BLAST, SW_CHECKS };
+static const char *const k_sw_check[SW_CHECKS] = {"MOUNT", "AIM", "FIRE", "MUZZLE", "COUNT",
+                                                  "SPLIT", "MODEL", "FX", "NAN", "STUCK", "BLAST"};
+
+/* from oke_parts.h (which defines OKE_OPTIONS as the 11 option parts, not slots) */
+const char *oke_weapon_name(int weapon);
+int body_weapons(int body);
+int weapon_type(int weapon);
+int slot_capacity(const OkeDataBase *card, int slot, int type);
+
+static int sw_word(uint32_t splat, int fallback) { return (int)gamedata_word(splat, (uint32_t)fallback); }
+#define SW_WEAPON(w, off) sw_word(0x003D1574u + (uint32_t)(w) * 20u + (off), -1)
+#define SW_SPLITW(b, k) sw_word(0x00465408u + (uint32_t)(b) * 0x1cu + 4u * (k), -1)
+#define SW_FXROW(b, off) sw_word(0x003C659Cu + (uint32_t)(b) * 0x28u + (off), -1)
+#define SW_FLAGS(b) sw_word(0x003C71A4u + (uint32_t)(b) * 0x14u + 8u, 0)
+#define SW_KIND(b) sw_word(0x003C71A4u + (uint32_t)(b) * 0x14u + 0x10u, 0)
+
+/* FUN_0884cc40's muzzle flash by weapon (the test's own reading of it). */
+static int sw_muzzle_fx(int weapon)
+{
+    int n = weapon - 1;
+    if (n < 0 || n >= 20)
+        return -1;
+    return n <= 2 ? 0 : n <= 5 ? n : n == 16 || n == 17 ? 2 : n >= 18 ? 6 : 1;
+}
+
+/* Bullet models load once (the renderer's own cache is in battle.c). */
+static int g_sw_model[BATTLE_BULLET_MODELS]; /* 0 untried, 1 loads, -1 doesn't */
+static bool sw_model_ok(int m)
+{
+    if (m < 0 || m >= BATTLE_BULLET_MODELS)
+        return false;
+    if (!g_sw_model[m]) {
+        uint32_t p = gamedata_word(0x00476498u + 4u * (uint32_t)m, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *name = p ? gamedata_string(p) : NULL;
+        Gmo *g = name ? gmo_load(name) : NULL;
+        g_sw_model[m] = g && gmo_part_count(g) > 0 ? 1 : -1;
+        gmo_free(g);
+    }
+    return g_sw_model[m] > 0;
+}
+
+typedef struct SweepCase {
+    int body, slot, weapon;
+    unsigned fail; /* bit per check */
+    char why[SW_CHECKS][96];
+} SweepCase;
+
+static void sw_fail(SweepCase *c, int check, const char *fmt, ...)
+{
+    if (c->fail & (1u << check))
+        return;
+    c->fail |= 1u << check;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(c->why[check], sizeof c->why[check], fmt, ap);
+    va_end(ap);
+}
+
+static bool sw_finite3(float a, float b, float c) { return isfinite(a) && isfinite(b) && isfinite(c); }
+
+/* The card: the lesson Agrios' record with body `body`, only `weapon` in `slot`, no
+ * options; the opponent the lesson drone. */
+static int g_sw_enemy_body = -1; /* the enemy's body, -1 the lesson record's own */
+static float g_sw_ahead = SW_AHEAD;
+
+static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo)
+{
+    memset(b, 0, sizeof *b);
+    load("preset/lecture/oke_l00_1.bin", &b->oke[0].rec);
+    load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec);
+    int32_t v = body, zero = 0;
+    memcpy(b->oke[0].rec.hardware + 0x240, &v, sizeof v);
+    for (int s = 0; s < 5; s++) {
+        memcpy(b->oke[0].rec.hardware + 0x258 + 4 * s, &zero, sizeof zero);
+        memcpy(b->oke[0].rec.hardware + 0x26c + 4 * s, &zero, sizeof zero);
+    }
+    for (int s = 0; s < 4; s++)
+        memcpy(b->oke[0].rec.hardware + 0x28c + 4 * s, &zero, sizeof zero);
+    v = weapon;
+    memcpy(b->oke[0].rec.hardware + 0x258 + 4 * slot, &v, sizeof v);
+    v = ammo;
+    memcpy(b->oke[0].rec.hardware + 0x26c + 4 * slot, &v, sizeof v);
+    if (g_sw_enemy_body >= 0) {
+        v = g_sw_enemy_body;
+        memcpy(b->oke[1].rec.hardware + 0x240, &v, sizeof v);
+    }
+    b->oke[1].side = 1;
+    b->time_limit = 600.0f;
+    battle_sim_start(b, 1);
+    for (int i = 0; i < 2; i++)
+        b->oke[i].vm.speed = 0; /* no chips: the test drives the fire control */
+    Oke *o = &b->oke[0], *e = &b->oke[1];
+    float h = o->heading * 0.017453292f;
+    e->x = o->x + sinf(h) * g_sw_ahead;
+    e->y = o->y - cosf(h) * g_sw_ahead;
+    e->heading = o->heading + 180.0f;
+    e->hp = e->hp_max = 1000000; /* it stays to be shot at */
+}
+
+/* Sonic Blaster (weapon 45, bullet 0x2c): each step its wave ends every missile
+ * (a bullet that accelerates) within 30 units, of either side (FUN_0881098c), and
+ * blows up every mine within 30 (FUN_08816138); a missile 60 away and a gun shot
+ * (no acceleration) 10 away are left alone. */
+static PgChipRange sw_range(void);
+
+/* Jamming Fog (weapon 46, bullet 0x2d): 2/3 s after it leaves the gun it lets 28
+ * ef_jfg00 puffs (effect 0x2c) go, flying out at 80 a second for 1 s; while it is
+ * out the visibility (every OKE's search range) drops 10 a frame to 50; once it is
+ * gone the visibility comes back by the stage's rate up to 500. */
+static int jamming_fog_test(int verbose)
+{
+    static Battle b;
+    g_sw_enemy_body = 25; /* a flyer: the shot climbs instead of meeting the ground first */
+    sw_setup(&b, 0, 1, 46, 10);
+    g_sw_enemy_body = -1;
+    Oke *o = &b.oke[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 1);
+    if (ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0) != 0) {
+        printf("FAIL fog: Select and Fire refused\n");
+        return -1;
+    }
+    int fails = 0, puffs = 0, opened = -1;
+    float low = 500.0f;
+    bool fast = true;
+    bool moved = false;
+    for (int f = 0; f < 300; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS && !moved; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 0x2d) {
+                /* the enemy steps back 250 so the fog opens before it gets there */
+                Oke *e = &b.oke[1];
+                float dx = e->x - o->x, dy = e->y - o->y, l = hypotf(dx, dy);
+                e->x += dx / l * 250.0f;
+                e->y += dy / l * 250.0f;
+                moved = true;
+            }
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 0x2d && b.shots[i].fog_open && opened < 0)
+                opened = f;
+        if (opened == f) {
+            for (int i = 0; i < MAX_FX; i++)
+                if (b.fx[i].live && b.fx[i].effect == 0x2c) {
+                    puffs++;
+                    float v = sqrtf(b.fx[i].vel[0] * b.fx[i].vel[0] + b.fx[i].vel[1] * b.fx[i].vel[1] +
+                                    b.fx[i].vel[2] * b.fx[i].vel[2]);
+                    fast = fast && fabsf(v - 80.0f) < 0.5f && b.fx[i].life == 1.0f;
+                }
+        }
+        low = fminf(low, b.visibility);
+    }
+    if (opened < 0) {
+        printf("FAIL fog: the Jamming Fog never let its cloud go\n");
+        return -1;
+    }
+    if (puffs != 28 || !fast) {
+        printf("FAIL fog: %d puffs (want 28 at 80 a second for 1 s)\n", puffs);
+        fails++;
+    }
+    if (low < 50.0f || low > 51.0f) { /* 50, plus the frame's way back after the bullets */
+        printf("FAIL fog: visibility went down to %.1f (want 50)\n", low);
+        fails++;
+    }
+    bool out = false;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        out = out || (b.shots[i].live && b.shots[i].bullet == 0x2d);
+    for (int f = 0; f < 60 * 30 && !out && b.visibility < 500.0f; f++)
+        battle_sim_step(&b, SW_DT);
+    if (!out && b.visibility != 500.0f) {
+        printf("FAIL fog: visibility back only to %.1f a minute after the fog\n", b.visibility);
+        fails++;
+    }
+    if (verbose && !fails)
+        printf("fog: opened at frame %d, %d puffs, visibility down to %.0f, then back to %.0f%s\n", opened, puffs, low,
+               b.visibility, out ? " (fog still out)" : "");
+    return fails ? -1 : 1;
+}
+
+/* The barricade (Collision FUN_08865a2c): an OKE pushed past the map's wall (map
+ * size / 2 from the middle) is put back, plays ef_wal00 (0x2e) on the wall; on a
+ * damaging barricade it plays ef_wal01 (0x2f) and loses 50 HP a frame. */
+static int walls_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int kind = 1; kind <= 2; kind++) {
+        sw_setup(&b, 0, 1, 1, 10);
+        b.barricade = kind;
+        b.map_size = 360.0f;
+        Oke *o = &b.oke[0];
+        float wall = FIELD * 0.5f + 180.0f;
+        o->x = wall + 20.0f;
+        int hp = o->hp, rings = 0;
+        for (int f = 0; f < 3; f++)
+            battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_FX; i++)
+            if (b.fx[i].live && b.fx[i].effect == (kind == 2 ? 0x2f : 0x2e) && fabsf(b.fx[i].x - wall) < 0.01f &&
+                b.fx[i].dir[0] < -0.5f)
+                rings++;
+        if (o->x > wall) {
+            printf("FAIL walls: barricade %d left the OKE at x %.1f, past the wall at %.1f\n", kind, o->x, wall);
+            fails++;
+        }
+        if (rings < 1) {
+            printf("FAIL walls: barricade %d played no wall effect\n", kind);
+            fails++;
+        }
+        int lost = hp - o->hp;
+        if (kind == 1 ? lost != 0 : lost < 50) {
+            printf("FAIL walls: barricade %d took %d HP\n", kind, lost);
+            fails++;
+        }
+        if (verbose)
+            printf("walls: barricade %d: OKE at %.1f (wall %.1f), %d wall effects, %d HP lost\n", kind, o->x, wall, rings,
+                   lost);
+    }
+    return fails ? -1 : 1;
+}
+
+/* Earthquake (weapon 47) and Polar Bear (48): their children (bullets 0x43 / 0x44)
+ * home on the ground mines (dispenser +0x18 = 13) / aerial mines (14) within 100 of
+ * where they split (FUN_08816218 / FUN_08816354, +0x1c0). A mine of each kind is
+ * put out ahead; the children must take it as their mine and the mine must end. */
+static void mh_end(void *user, const Shot *s, int why)
+{
+    (void)why;
+    if (s->mine >= 0 && s->serial == 70000u)
+        *(int *)user = 1;
+}
+
+static int mine_homing_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int w = 47; w <= 48; w++) {
+        g_sw_enemy_body = 25; /* a flyer: the shell climbs instead of meeting the ground first */
+        sw_setup(&b, 0, 1, w, 10);
+        g_sw_enemy_body = -1;
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        int gone = 0, homed = 0;
+        b.shot_end = mh_end;
+        b.shot_end_user = &gone;
+        /* the mine: an enemy one between the two, Caracalla (0, ground) or Avalanche (5, aerial) */
+        Shot *m = &b.shots[MAX_SHOTS - 1];
+        memset(m, 0, sizeof *m);
+        m->live = true;
+        m->owner = 0; /* its own side's: it leaves its shooter alone */
+        m->from = 0;
+        m->bullet = -1;
+        m->mine = w == 47 ? 0 : 5;
+        m->hover = w == 48;
+        m->rounds = 1;
+        m->cool = 100.0f;
+        m->target = -1;
+        m->split_at = m->falloff_after = m->fuse = 3.4e38f;
+        m->serial = 70000u;
+        m->x = (o->x + e->x) * 0.5f;
+        m->y = (o->y + e->y) * 0.5f;
+        m->z = w == 48 ? 25.0f : 0.5f;
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 1);
+        if (ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0) != 0) {
+            printf("FAIL mine homing: weapon %d refused\n", w);
+            fails++;
+            continue;
+        }
+        bool moved = false;
+        for (int f = 0; f < 300 && !gone; f++) {
+            battle_sim_step(&b, SW_DT);
+            for (int i = 0; i < MAX_SHOTS && !moved; i++)
+                if (b.shots[i].live && b.shots[i].bullet == w - 1) {
+                    /* the enemy steps back 250 so the shell splits on its time */
+                    float dx = e->x - o->x, dy = e->y - o->y, l = hypotf(dx, dy);
+                    e->x += dx / l * 250.0f;
+                    e->y += dy / l * 250.0f;
+                    moved = true;
+                }
+            for (int i = 0; i < MAX_SHOTS; i++)
+                if (b.shots[i].live && b.shots[i].home_mine == 70000u)
+                    homed++;
+        }
+        b.shot_end = NULL;
+        if (!homed || !gone) {
+            printf("FAIL mine homing: weapon %d: %d child-frames homed, mine %s\n", w, homed, gone ? "ended" : "still out");
+            fails++;
+        } else if (verbose)
+            printf("mine homing: weapon %d: children homed on the mine (%d child-frames), the mine ended\n", w, homed);
+    }
+    return fails ? -1 : 1;
+}
+
+/* Scenery (CStageObject): a 10 x 20 x 10 box stands half way to the enemy and the
+ * gun fires at it. (a) a hit takes the bullet's attack off its HP (1200: the volume,
+ * cut to 50-1200) and the shot ends on it; (b) at 1 HP, a hit blows it up (effect
+ * 0x2d, a scenery break for the rubble) and it's gone; (c) with a broken model and
+ * the file's quiet word it turns broken, full HP again, with no blow-up; (d) with
+ * Obst. Dam. off it keeps its HP; (e) a mine put into its box blows up. */
+static void sc_end(void *user, const Shot *s, int why)
+{
+    if (why == SHOT_END_SCENERY && s->mine < 0)
+        (*(int *)user)++;
+    if (why == SHOT_END_MINE && s->serial == 70001u)
+        (*(int *)user) += 1000;
+}
+
+static int scenery_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int c = 0; c < 5; c++) {
+        sw_setup(&b, 0, 1, 1, 10);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        SceneryBox box = {{0.0f, 5.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        float mx = (o->x + e->x) * 0.5f, my = (o->y + e->y) * 0.5f;
+        int i = battle_scenery_add(&b, mx, my, 0.0f, 0.3f, 0, c == 2, &box, 1, c == 2, &box, 1, false);
+        Scenery *sc = i >= 0 ? &b.scenery[i] : NULL;
+        if (!sc || sc->hp != 1200) {
+            printf("FAIL scenery: case %c: added %d with HP %d (want 1200)\n", 'a' + c, i, sc ? sc->hp : -1);
+            fails++;
+            continue;
+        }
+        if (c == 1 || c == 2)
+            sc->hp = 1;
+        if (c == 3)
+            b.damage_off[3] = true;
+        int ended = 0, blasts = 0, breaks = b.break_next;
+        b.shot_end = sc_end;
+        b.shot_end_user = &ended;
+        if (c == 4) {
+            Shot *m = &b.shots[MAX_SHOTS - 1];
+            memset(m, 0, sizeof *m);
+            m->live = true;
+            m->owner = 1;
+            m->from = 1;
+            m->bullet = -1;
+            m->mine = 0;
+            m->rounds = 1;
+            m->cool = 100.0f;
+            m->target = -1;
+            m->split_at = m->falloff_after = m->fuse = 3.4e38f;
+            m->serial = 70001u;
+            m->x = mx + 2.0f;
+            m->y = my;
+            m->z = 1.0f;
+            m->mstate = 3; /* landed */
+            for (int f = 0; f < 3 && ended < 1000; f++)
+                battle_sim_step(&b, SW_DT);
+        } else {
+            const PgChipTargetOps *ops = o->base.ops;
+            ops->start_reticle(&o->base, 1);
+            ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+            for (int f = 0; f < 120 && !ended; f++) {
+                battle_sim_step(&b, SW_DT);
+                for (int k = 0; k < MAX_FX; k++)
+                    if (b.fx[k].live && b.fx[k].effect == 0x2d && b.fx[k].h < 0.01f)
+                        blasts++;
+            }
+        }
+        b.shot_end = NULL;
+        b.damage_off[3] = false;
+        bool ok = true;
+        switch (c) {
+        case 0: ok = ended == 1 && sc->state == 0 && sc->hp < 1200 && sc->hp > 0; break;
+        case 1: ok = ended == 1 && sc->state == 2 && blasts > 0 && b.break_next == breaks + 1 &&
+                     b.breaks[breaks % MAX_BREAKS].scenery == i; break;
+        case 2: ok = ended == 1 && sc->state == 1 && sc->hp == 1200 && blasts == 0; break;
+        case 3: ok = ended == 1 && sc->state == 0 && sc->hp == 1200; break;
+        case 4: ok = ended >= 1000 && sc->state == 0; break;
+        }
+        if (!ok) {
+            printf("FAIL scenery: case %c: %d shots ended on it, state %d, HP %d, %d blasts, %d breaks\n", 'a' + c,
+                   ended, sc->state, sc->hp, blasts, b.break_next - breaks);
+            fails++;
+        } else if (verbose)
+            printf("scenery: case %c: state %d, HP %d, %d blast frames, %d breaks\n", 'a' + c, sc->state, sc->hp, blasts,
+                   b.break_next - breaks);
+    }
+    return fails ? -1 : 1;
+}
+
+/* Solid scenery: the lesson's Agrios (manual) with the drone sent far away and a
+ * 10 x 20 x 10 box `ahead` in front. (a) walking at it (up, 3 s) the body is pushed
+ * back and stops at the box: it never gets to the box's middle, and it ends up
+ * further back than it gets with no box; (b) circle with the box 8 ahead swings and
+ * the segment takes the body's attack off the box's HP, with sound 0x56 for each
+ * hit that doesn't break it; (c) see below. */
+static int scenery_block_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int c = 0; c < 3; c++) {
+        float ahead = c == 2 ? 8.0f : 25.0f;
+        if (!lesson_battle(&b, 300.0f))
+            return -1;
+        Oke *a = &b.oke[0];
+        float h = a->heading * 3.14159265f / 180.0f, fx = sinf(h), fy = -cosf(h);
+        float x0 = a->x, y0 = a->y;
+        SceneryBox box = {{0.0f, 10.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        int i = -1;
+        if (c != 1)
+            i = battle_scenery_add(&b, a->x + fx * ahead, a->y + fy * ahead, 0.0f,
+                                   0.0f, 0, false, &box, 1, false, &box, 1, false);
+        memset(g_se, 0, sizeof g_se);
+        b.sound = count_sound;
+        if (c < 2) {
+            float most = 0.0f;
+            b.pad_buttons = 0x10; /* up */
+            for (float t = 0; t < 3.0f; t += DT) {
+                battle_sim_step(&b, DT);
+                float f = (a->x - x0) * fx + (a->y - y0) * fy;
+                most = fmaxf(most, f);
+            }
+            b.pad_buttons = 0;
+            static float free_run;
+            if (c == 1) {
+                bool ok = free_run < most - 5.0f && free_run < ahead;
+                if (verbose || !ok)
+                    printf("%s scenery block: box %.0f ahead stops the walk at %.1f; with no box it gets to %.1f\n",
+                           ok ? "  " : "FAIL", ahead, free_run, most);
+                fails += !ok;
+            } else
+                free_run = most;
+            continue;
+        }
+        int hp0 = b.scenery[i].hp;
+        b.pad_buttons = 0x2000; /* circle */
+        for (float t = 0; t < 3.0f; t += DT) {
+            if (t > 0.1f)
+                b.pad_buttons = 0;
+            battle_sim_step(&b, DT);
+        }
+        const Scenery *sc = &b.scenery[i];
+        bool ok = (sc->hp < hp0 || sc->state > 0) && (g_se[0x56] > 0 || sc->state > 0);
+        if (verbose || !ok)
+            printf("%s scenery melee: box 8 ahead, HP %d -> %d, state %d, %d hit sounds\n", ok ? "  " : "FAIL", hp0, sc->hp,
+                   sc->state, g_se[0x56]);
+        fails += !ok;
+    }
+    /* (c) a flying fragment's box (battle.c's debris): one overlapping the box's top
+     * edge, turned 45 degrees, meets it; one beside it doesn't; 60 damage (an OKE's
+     * fragment at most) takes 60 HP off; at 1 HP it breaks (state 2, a break). */
+    {
+        memset(&b, 0, sizeof b);
+        SceneryBox box = {{0.0f, 10.0f, 0.0f}, {10.0f, 20.0f, 10.0f}, 0.0f};
+        int i = battle_scenery_add(&b, 300.0f, 300.0f, 5.0f, 0.0f, 0, false, &box, 1, false, &box, 1, false);
+        float k = 0.70710678f, ax[3][3] = {{k, k, 0.0f}, {-k, k, 0.0f}, {0.0f, 0.0f, 1.0f}}, h[3] = {1.5f, 1.5f, 1.5f};
+        float on[3] = {305.5f, 26.0f, 300.0f}, off[3] = {308.0f, 26.0f, 300.0f}, above[3] = {300.0f, 29.0f, 300.0f};
+        int t_on = battle_scenery_touch(&b, on, (const float (*)[3])ax, h);
+        int t_off = battle_scenery_touch(&b, off, (const float (*)[3])ax, h);
+        int t_up = battle_scenery_touch(&b, above, (const float (*)[3])ax, h);
+        int hp0 = b.scenery[i].hp;
+        bool broke1 = battle_scenery_strike(&b, i, 60);
+        int hp1 = b.scenery[i].hp;
+        b.scenery[i].hp = 1;
+        int br = b.break_next;
+        bool broke2 = battle_scenery_strike(&b, i, 60);
+        bool ok = t_on == i && t_off < 0 && t_up < 0 && !broke1 && hp1 == hp0 - 60 && broke2 && b.scenery[i].state == 2 &&
+                  b.break_next == br + 1;
+        if (verbose || !ok)
+            printf("%s scenery fragment: touch on %d, beside %d, above %d; HP %d -> %d (broke %d), then broke %d, state %d\n",
+                   ok ? "  " : "FAIL", t_on, t_off, t_up, hp0, hp1, broke1, broke2, b.scenery[i].state);
+        fails += !ok;
+    }
+    /* (d) a fragment's box at the drone's middle meets one of its hit boxes, and its
+     * hit (60) takes HP off; 30 units away it meets nothing; once the drone has
+     * blown up (wrecked) it's out of the Collision. */
+    {
+        if (!lesson_battle(&b, 20.0f))
+            return -1;
+        battle_sim_step(&b, DT);
+        Oke *d = &b.oke[1];
+        float ax[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, h[3] = {1.0f, 1.0f, 1.0f};
+        float lo[3], hi[3];
+        oke_bounds(d, lo, hi);
+        float at[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
+        float far[3] = {at[0] + 30.0f, at[1], at[2]};
+        int box = -1, hit = battle_oke_touch(&b, at, (const float (*)[3])ax, h, &box);
+        int miss = battle_oke_touch(&b, far, (const float (*)[3])ax, h, NULL);
+        int hp0 = d->hp;
+        float vel[3] = {10.0f, 0.0f, 0.0f};
+        if (hit == 1)
+            battle_fragment_hit(&b, 1, box, 60, vel);
+        int hp1 = d->hp;
+        d->wrecked = true;
+        int gone = battle_oke_touch(&b, at, (const float (*)[3])ax, h, NULL);
+        bool ok = hit == 1 && box >= 0 && miss < 0 && hp1 < hp0 && gone < 0;
+        if (verbose || !ok)
+            printf("%s fragment vs OKE: touch %d (box %d), 30 away %d, HP %d -> %d, wrecked %d\n", ok ? "  " : "FAIL",
+                   hit, box, miss, hp0, hp1, gone);
+        fails += !ok;
+    }
+    return fails ? -1 : 1;
+}
+
+/* The ground mines (weapons 49-53, dispensers 0-4, FUN_088167a8 +0x18 = 13) thrown
+ * at an enemy 20 ahead, a walker (the lesson record's body) and a flyer (body 25):
+ * they land; the pop-up (+0x20 = 1) jumps and fires; the roller (0) jumps at the
+ * walker and blows up on it; the gun (2) fires; the anti-air ones (+0x1c = 0) leave
+ * the walker alone and fire at the flyer. Every one that fires or touches hurts. */
+static void gm_shot_end(void *user, const Shot *s, int why)
+{
+    if (s->mine >= 0 && why == SHOT_END_MINE)
+        *(int *)user = 1;
+}
+
+static int ground_mines_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int target = 0; target < 2; target++)
+        for (int d = 0; d < 5; d++) {
+            int w = 49 + d;
+            g_sw_enemy_body = target ? 25 : -1;
+            g_sw_ahead = 20.0f;
+            sw_setup(&b, 0, 1, w, 1);
+            g_sw_enemy_body = -1;
+            g_sw_ahead = SW_AHEAD;
+            Oke *o = &b.oke[0], *e = &b.oke[1];
+            const PgChipTargetOps *ops = o->base.ops;
+            ops->start_reticle(&o->base, 1);
+            ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+            int hp0 = e->hp, landed = 0, jumped = 0, children = 0, mines = 0, fired = 0;
+            static uint8_t seen[1 << 16];
+            memset(seen, 0, sizeof seen);
+            b.shot_end = gm_shot_end;
+            b.shot_end_user = &fired;
+            for (int f = 0; f < 20 * 30; f++) {
+                battle_sim_step(&b, SW_DT);
+                for (int i = 0; i < MAX_SHOTS; i++) {
+                    const Shot *s = &b.shots[i];
+                    if (!s->live)
+                        continue;
+                    if (s->mine >= 0) {
+                        mines = 1;
+                        landed |= s->mstate == 1;
+                        jumped |= s->jumped;
+                    } else if (!seen[s->serial & 0xFFFF] && s->owner == 0) {
+                        children++;
+                        seen[s->serial & 0xFFFF] = 1;
+                    }
+                }
+            }
+            int mode = (int)gamedata_word(0x003C78DCu + (uint32_t)d * 0x34u + 0x20u, 0);
+            int search = (int)gamedata_word(0x003C78DCu + (uint32_t)d * 0x34u + 0x1cu, 0);
+            bool hurt = e->hp < hp0;
+            if (verbose)
+                printf("mine %d (weapon %d) vs %s: mode %d search %d landed %d jumped %d children %d hurt %d\n", d,
+                       w, target ? "flyer" : "walker", mode, search, landed, jumped, children, hurt);
+            const char *why = NULL;
+            /* search 1 looks -10 to 8 of the mine's height: not at a flyer */
+            bool want_hurt = search == 1 ? !target : target != 0;
+            landed |= fired; /* a mine that fires is down (it may fire and end in one frame) */
+            if (!mines)
+                why = "no mine left the gun";
+            else if (!landed)
+                why = "never came down to the ground";
+            else if (mode == 0 && !target && !jumped)
+                why = "the roller never jumped at the walker";
+            else if (mode == 1 && want_hurt && !jumped)
+                why = "the pop-up never popped";
+            else if (want_hurt && !hurt)
+                why = "did no harm";
+            else if (search == 0 && !target && (hurt || children))
+                why = "the anti-air mine fired at a walker";
+            if (why) {
+                printf("FAIL ground mine %d vs %s: %s\n", d, target ? "flyer" : "walker", why);
+                fails++;
+            }
+        }
+    return fails ? -1 : 1;
+}
+
+/* Missiles and decoys (FUN_088125e0 aim): a homing missile
+ * fired at an enemy 50 ahead (weapon 36, bullet 35: one that turns)
+ * - turns to a Flying Decoy (kind 0x12) that its target let go of, 25 to the side;
+ * - when its target (stepped 20 aside) runs Interference (option 1) turns only
+ *   every 0.2 s; without it, it turns every step. */
+static int missile_run(int mode, float *to_decoy, int *turns)
+{
+    static Battle b;
+    sw_setup(&b, 0, 1, 36, 10);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    if (mode == 2) {
+        e->option_id[0] = 1;
+        e->option_left[0] = 30.0f;
+    }
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 1);
+    ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+    Shot *m = NULL;
+    for (int f = 0; f < 300 && !m; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 35)
+                m = &b.shots[i];
+    }
+    if (!m)
+        return -1;
+    float dx = e->x - m->x, dy = e->y - m->y, l = hypotf(dx, dy);
+    float side[2] = {-dy / l, dx / l};
+    float decoy[3] = {m->x + dx / l * 15.0f + side[0] * 25.0f, m->y + dy / l * 15.0f + side[1] * 25.0f, m->z};
+    if (mode == 0 || mode == 2) { /* the target steps aside: a homing missile has to turn */
+        e->x += side[0] * 20.0f;
+        e->y += side[1] * 20.0f;
+    }
+    if (mode == 1)
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (!b.shots[i].live) {
+                Shot *d = &b.shots[i];
+                memset(d, 0, sizeof *d);
+                d->live = true;
+                d->owner = 1;
+                d->from = 1;
+                d->bullet = 48;
+                d->mine = -1;
+                d->target = -1;
+                d->split_at = d->fuse = d->falloff_after = 3.4e38f;
+                d->serial = 61000u;
+                d->x = decoy[0];
+                d->y = decoy[1];
+                d->z = decoy[2];
+                break;
+            }
+    float last[3] = {m->vx, m->vy, m->vz};
+    *turns = 0;
+    float best = 1e9f;
+    for (int f = 0; f < 30 && m->live && m->bullet == 35; f++) {
+        battle_sim_step(&b, SW_DT);
+        if (!m->live)
+            break;
+        float d = hypotf(m->x - decoy[0], m->y - decoy[1]);
+        best = fminf(best, d);
+        float c = (last[0] * m->vx + last[1] * m->vy + last[2] * m->vz) /
+                  (sqrtf(last[0] * last[0] + last[1] * last[1] + last[2] * last[2]) *
+                   sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz) + 1e-9f);
+        *turns += c < 0.99999f;
+        last[0] = m->vx;
+        last[1] = m->vy;
+        last[2] = m->vz;
+    }
+    *to_decoy = best;
+    return 1;
+}
+
+static int missiles_test(int verbose)
+{
+    float plain_d, decoy_d, jam_d, moved_d;
+    int plain_t, decoy_t, jam_t, moved_t, fails = 0;
+    if (missile_run(3, &plain_d, &plain_t) < 0 || missile_run(1, &decoy_d, &decoy_t) < 0 ||
+        missile_run(2, &jam_d, &jam_t) < 0 || missile_run(0, &moved_d, &moved_t) < 0) {
+        printf("FAIL missiles: no missile left the gun\n");
+        return -1;
+    }
+    if (verbose)
+        printf("missiles: closest to the decoy's place %.1f plain, %.1f with the decoy; steps that turned "
+               "%d plain, %d jammed\n",
+               plain_d, decoy_d, moved_t, jam_t);
+    if (!(decoy_d < plain_d - 5.0f)) {
+        printf("FAIL missiles: the decoy didn't draw the missile (%.1f vs %.1f)\n", decoy_d, plain_d);
+        fails++;
+    }
+    if (!(jam_t < moved_t && jam_t <= 6)) {
+        printf("FAIL missiles: under Interference it turned on %d steps (plain %d), the game every 0.2 s\n", jam_t,
+               moved_t);
+        fails++;
+    }
+    return fails ? -1 : 1;
+}
+
+/* Option parts in battle (FUN_08851d30, the hit handler, CBattleOke::Explosion):
+ * Self-Repair +1 HP a frame; Self-Cooling +10 cooling a frame; overheating costs
+ * 1-2 HP a frame; a spent Self-Destruct destroys its OKE and the wreck's blast
+ * (radius 50) hurts the OKE next to it; a Shield cuts a hit to 0.7; a Projectile
+ * Deflector bends shots at it. */
+static void opt_give(Oke *o, int id, float secs, int uses)
+{
+    o->option_slots = o->option_slots < 1 ? 1 : o->option_slots;
+    o->option_id[0] = id;
+    o->option_left[0] = secs;
+    o->option_uses[0] = uses;
+}
+
+static int options_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    /* Self-Repair */
+    sw_setup(&b, 0, 1, 1, 0);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->hp = o->hp_max - 200;
+    opt_give(o, 2, 1.0f, 0);
+    for (int f = 0; f < 30; f++)
+        battle_sim_step(&b, SW_DT);
+    int repaired = o->hp - (o->hp_max - 200);
+    if (verbose)
+        printf("options: Self-Repair gave %d HP in 1 s (30)\n", repaired);
+    if (repaired < 28 || repaired > 31) {
+        printf("FAIL options: Self-Repair gave %d HP in 1 s, the game 30\n", repaired);
+        fails++;
+    }
+    /* cooling with and without Self-Cooling */
+    int cooled[2];
+    for (int k = 0; k < 2; k++) {
+        sw_setup(&b, 0, 1, 1, 0);
+        o = &b.oke[0];
+        o->heat = o->heat_max / 2;
+        if (k)
+            opt_give(o, 3, 2.0f, 0);
+        for (int f = 0; f < 15; f++)
+            battle_sim_step(&b, SW_DT);
+        cooled[k] = o->heat_max / 2 - o->heat;
+    }
+    if (verbose)
+        printf("options: cooled %d in 0.5 s, %d with Self-Cooling (+150)\n", cooled[0], cooled[1]);
+    if (cooled[1] - cooled[0] < 140 || cooled[1] - cooled[0] > 160) {
+        printf("FAIL options: Self-Cooling added %d cooling in 15 frames, the game 150\n", cooled[1] - cooled[0]);
+        fails++;
+    }
+    /* overheating */
+    sw_setup(&b, 0, 1, 1, 0);
+    o = &b.oke[0];
+    o->heat = o->heat_max * 120 / 100;
+    int hp0 = o->hp;
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, SW_DT);
+    if (verbose)
+        printf("options: overheated, lost %d HP in 10 frames (2 a frame at 119%%+, then 1 as cooling lowers heat)\n", hp0 - o->hp);
+    if (hp0 - o->hp < 10 || hp0 - o->hp > 20) {
+        printf("FAIL options: overheated OKE lost %d HP in 10 frames, the game 10-20\n", hp0 - o->hp);
+        fails++;
+    }
+    /* Self-Destruct: runs 0.5 s, then the OKE is gone and its blast hurts its neighbour */
+    sw_setup(&b, 0, 1, 1, 0);
+    o = &b.oke[0];
+    e = &b.oke[1];
+    e->x = o->x + 10.0f;
+    e->y = o->y;
+    int ehp = e->hp;
+    opt_give(o, 4, 0.5f, 0);
+    for (int f = 0; f < 120 && !o->wrecked; f++)
+        battle_sim_step(&b, SW_DT);
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, SW_DT);
+    if (verbose)
+        printf("options: Self-Destruct: OKE hp %d wrecked %d, neighbour lost %d\n", o->hp, o->wrecked, ehp - e->hp);
+    if (o->hp != 0 || !o->wrecked || ehp - e->hp < 20) {
+        printf("FAIL options: Self-Destruct: hp %d, wrecked %d, neighbour lost %d (want 0, 1, 20+)\n", o->hp,
+               o->wrecked, ehp - e->hp);
+        fails++;
+    }
+    /* Shield: the same gun's first hit with and without it */
+    int dmg[2] = {0, 0};
+    for (int k = 0; k < 2; k++) {
+        sw_setup(&b, 0, 1, 1, 10);
+        o = &b.oke[0];
+        e = &b.oke[1];
+        e->hp = e->hp_max = 1000000;
+        if (k)
+            opt_give(e, 9, 30.0f, 0);
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 1);
+        ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+        for (int f = 0; f < 300 && e->hp == e->hp_max; f++)
+            battle_sim_step(&b, SW_DT);
+        dmg[k] = e->hp_max - e->hp;
+    }
+    if (verbose)
+        printf("options: first hit %d, %d with a Shield\n", dmg[0], dmg[1]);
+    if (!(dmg[0] > 0 && dmg[1] > 0 && dmg[1] < dmg[0]))
+        printf("FAIL options: Shield: first hit %d without, %d with\n", dmg[0], dmg[1]), fails++;
+    /* Projectile Deflector */
+    sw_setup(&b, 0, 1, 1, 10);
+    o = &b.oke[0];
+    e = &b.oke[1];
+    e->hp = e->hp_max = 1000000;
+    opt_give(e, 10, 30.0f, 0);
+    e->energy = e->energy_max = 1e6f;
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 1);
+    ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+    int bent = 0;
+    for (int f = 0; f < 300; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            bent += b.shots[i].live && b.shots[i].deflected;
+    }
+    if (verbose)
+        printf("options: Projectile Deflector bent shots on %d shot-steps\n", bent);
+    if (bent == 0)
+        printf("FAIL options: the Projectile Deflector bent nothing\n"), fails++;
+    return fails ? -1 : 1;
+}
+
+static int sonic_test(int verbose)
+{
+    static Battle b;
+    sw_setup(&b, 0, 1, 45, 10);
+    Oke *o = &b.oke[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 1);
+    if (ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0) != 0) {
+        printf("FAIL sonic: Select and Fire refused\n");
+        return -1;
+    }
+    const Shot *wave = NULL;
+    for (int f = 0; f < 300 && !wave; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].bullet == 0x2c)
+                wave = &b.shots[i];
+    }
+    if (!wave) {
+        printf("FAIL sonic: no wave left the gun\n");
+        return -1;
+    }
+    int slot[4], n = 0;
+    for (int i = 0; i < MAX_SHOTS && n < 4; i++)
+        if (!b.shots[i].live)
+            slot[n++] = i;
+    if (n < 4)
+        return -1;
+    float ux = wave->vx, uy = wave->vy, l = hypotf(ux, uy);
+    ux /= l;
+    uy /= l;
+    Shot *near = &b.shots[slot[0]], *mine = &b.shots[slot[1]], *far = &b.shots[slot[2]], *gun = &b.shots[slot[3]];
+    for (int k = 0; k < 4; k++) {
+        Shot *s = &b.shots[slot[k]];
+        memset(s, 0, sizeof *s);
+        s->live = true;
+        s->owner = 1;
+        s->from = 1;
+        s->bullet = 26; /* a missile */
+        s->mine = -1;
+        s->target = -1;
+        s->split_at = 3.4e38f;
+        s->falloff_after = 3.4e38f;
+        s->fuse = 3.4e38f;
+        s->serial = 60000u + (uint32_t)k;
+        float d = k == 2 ? 60.0f : 10.0f;
+        s->x = wave->x + ux * d;
+        s->y = wave->y + uy * d;
+        s->z = wave->z;
+    }
+    gun->bullet = 0;
+    mine->bullet = -1;
+    mine->mine = 0;
+    mine->rounds = 1;
+    mine->cool = 1.0f;
+    battle_sim_step(&b, SW_DT);
+    int fails = 0;
+    if (near->live) {
+        printf("FAIL sonic: an enemy missile 10 from the wave is still flying\n");
+        fails++;
+    }
+    if (mine->live) {
+        printf("FAIL sonic: a mine 10 from the wave did not blow up\n");
+        fails++;
+    }
+    if (!far->live) {
+        printf("FAIL sonic: a missile 60 from the wave ended\n");
+        fails++;
+    }
+    if (!gun->live) {
+        printf("FAIL sonic: a gun shot (no acceleration) 10 from the wave ended\n");
+        fails++;
+    }
+    /* FUN_088125e0: the wave leaves effect 0x30 every 16 units it flies. */
+    for (int f = 0; f < 15 && wave->live; f++)
+        battle_sim_step(&b, SW_DT);
+    int rings = 0;
+    for (int i = 0; i < MAX_FX; i++)
+        if (b.fx[i].live && b.fx[i].effect == 0x30 && fabsf(b.fx[i].dir[1]) < 0.5f &&
+            hypotf(b.fx[i].dir[0], b.fx[i].dir[2]) > 0.5f)
+            rings++;
+    float flown = wave->age * hypotf(wave->vx, wave->vy);
+    if (rings < 2 || rings > (int)(flown / 16.0f) + 2) {
+        printf("FAIL sonic: %d wave rings (effect 0x30) for %.0f units flown\n", rings, flown);
+        fails++;
+    } else if (verbose)
+        printf("sonic: %d wave rings (effect 0x30) for %.0f units flown\n", rings, flown);
+    if (verbose && !fails)
+        printf("sonic: wave cleared the missile and the mine within 30, left the gun shot and the far missile\n");
+    return fails ? -1 : 1;
+}
+
+/* The biggest Select and Fire range step: a full circle out to the field's edge. */
+static PgChipRange sw_range(void)
+{
+    int step = 0;
+    while (step < 63 && battle_range_distance(step + 1) > battle_range_distance(step))
+        step++;
+    PgChipRange r = {{0, 180, (uint8_t)step, 0}};
+    return r;
+}
+
+/* The angle between the aim bone's +z (the axis UpdateTurret turns towards the
+ * target) and the line from that bone to the target's bone 0, in the body's frame. */
+static float sw_aim_off(const Oke *o, const Oke *e, int bone)
+{
+    const OkeScripts *sc = o->motion.s, *es = e->motion.s;
+    float fr[12], tp[3] = {0.0f, 0.0f, 0.0f};
+    if (!sc || !oke_skel_frame(sc, &o->motion.cur, bone, fr))
+        return -1.0f;
+    if (es)
+        oke_skel_bone(es, &e->motion.cur, 0, tp);
+    float d = hypotf(e->x - o->x, e->y - o->y);
+    float to[3] = {-fr[9], tp[1] + e->motion.h - o->motion.h - fr[10], d - fr[11]};
+    float z[3] = {fr[6], fr[7], fr[8]};
+    return angle_deg(z, to);
+}
+
+/* What one case saw: shots by bullet row (and mines), how they ended, the first
+ * primary shot's start. Shots are noted when the scan finds them after a step or,
+ * for one that ends in the step it was made in, when it ends. */
+typedef struct SweepRun {
+    Battle *b;
+    const Oke *o;
+    int bullet, disp, fire_slot;
+    int born[BATTLE_BULLET_ROWS + 1], ended_oke[BATTLE_BULLET_ROWS], ended_ground[BATTLE_BULLET_ROWS];
+    int primaries;
+    float start_off, muzzle_reach, start_under;
+    int hp_before, blast_missed, blast_seen; /* the enemy's HP before the step */
+    uint8_t seen[1 << 16]; /* by serial */
+} SweepRun;
+static SweepRun g_sw;
+
+static void sw_birth(const Shot *s)
+{
+    SweepRun *r = &g_sw;
+    if (r->seen[s->serial & 0xFFFF])
+        return;
+    r->seen[s->serial & 0xFFFF] = 1;
+    if (s->mine >= 0)
+        r->born[BATTLE_BULLET_ROWS]++;
+    else if (s->bullet >= 0 && s->bullet < BATTLE_BULLET_ROWS)
+        r->born[s->bullet]++;
+    bool primary = r->disp != 10 ? s->mine == r->disp : s->bullet == r->bullet;
+    if (!primary || s->owner != 0 || r->primaries++ > 0)
+        return;
+    /* how far from the mount bone it started (the muzzle is the bone moved by the
+     * WEAPON2 offset, a multi-barrel mount stepping half its width and height):
+     * back along its flight to where it was put down */
+    const Oke *o = r->o;
+    const OkeScripts *sc = o->motion.s;
+    float bp[3], fp[2];
+    if (sc && r->fire_slot < OKE_MOUNTS && sc->mount_bone[r->fire_slot] >= 0 &&
+        oke_skel_bone(sc, &o->motion.cur, sc->mount_bone[r->fire_slot], bp)) {
+        oke_body_to_field(o->x, o->y, o->heading, bp, fp);
+        const Battle *b = r->b;
+        float gz = b->ground ? b->ground(b->ground_user, o->x, o->y) : 0.0f;
+        float d[3] = {s->x - s->vx * s->age - fp[0], s->z - s->vz * s->age - (bp[1] + o->motion.h + gz),
+                      s->y - s->vy * s->age - fp[1]};
+        r->start_off = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        float sx = s->x - s->vx * s->age, sy = s->y - s->vy * s->age;
+        r->start_under = (b->ground ? b->ground(b->ground_user, sx, sy) : 0.0f) - (s->z - s->vz * s->age);
+        const float *ofs = sc->mount_ofs[r->fire_slot], *sp = sc->mount_spread[r->fire_slot];
+        r->muzzle_reach = sqrtf(ofs[0] * ofs[0] + ofs[1] * ofs[1] + ofs[2] * ofs[2]) + 0.5f * (sp[0] + sp[1]) + 1.5f;
+    }
+}
+
+static void sw_shot_end(void *user, const Shot *s, int why)
+{
+    (void)user;
+    sw_birth(s);
+    if (s->mine >= 0 || s->bullet < 0 || s->bullet >= BATTLE_BULLET_ROWS)
+        return;
+    if (why == SHOT_END_OKE)
+        g_sw.ended_oke[s->bullet]++;
+    else if (why == SHOT_END_GROUND) {
+        g_sw.ended_ground[s->bullet]++;
+        const Battle *b = g_sw.b;
+        const Oke *e = &b->oke[1];
+        float gz = b->ground ? b->ground(b->ground_user, s->x, s->y) : 0.0f;
+        if ((SW_FLAGS(s->bullet) & 0x20) && SW_KIND(s->bullet) != 0x11 && e->hp > 0 &&
+            hypotf(e->x - s->x, e->y - s->y) < 20.0f && fabsf(s->z - gz) < 5.0f) {
+            g_sw.blast_seen++;
+            if (e->hp == g_sw.hp_before)
+                g_sw.blast_missed++;
+        }
+    }
+}
+
+static void sweep_case(SweepCase *c, PgChipRange range)
+{
+    static Battle b;
+    int w = c->weapon, slot = c->slot;
+    int bullet = SW_WEAPON(w, 8), disp = SW_WEAPON(w, 12);
+    bool launcher = SW_WEAPON(w, 4) == 9;
+    sw_setup(&b, c->body, slot, w, 10);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    const OkeScripts *sc = o->motion.s;
+    int fire_slot = slot;
+    if (launcher) /* the volley leaves from the pod's mount (slot 4; 5 on body 35) */
+        fire_slot = c->body == 0x23 ? 5 : 4;
+    if (!sc || fire_slot >= OKE_MOUNTS || sc->mount_bone[fire_slot] < 0) {
+        sw_fail(c, SW_MOUNT, "mount %d has no WEAPON2 bone", fire_slot + 1);
+        if (sc && fire_slot != slot && slot < OKE_MOUNTS && sc->mount_bone[slot] >= 0)
+            fire_slot = slot; /* the port then fires from the slot's own mount */
+    }
+    int aim = sc && slot < OKE_MOUNTS ? sc->mount_aim[slot] : -1;
+    bool can_aim = false;
+    if (sc && aim > 0 && aim < sc->n_bones)
+        for (int k = 0; k < 2; k++)
+            can_aim |= sc->lim[aim][0][k] != 0.0f || sc->lim[aim][1][k] != 0.0f;
+    SweepRun *r = &g_sw;
+    memset(r, 0, sizeof *r);
+    r->b = &b;
+    r->o = o;
+    r->bullet = bullet;
+    r->disp = disp;
+    r->fire_slot = fire_slot;
+    r->start_off = -1.0f;
+    b.shot_end = sw_shot_end;
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, slot);
+    int res = ops->select_fire(&o->base, range, slot + 1, 1, 0, 0);
+    if (res != 0)
+        sw_fail(c, SW_FIRE, "Select and Fire refused (0x%x)", res);
+    int pellets = sw_word(0x003D1A24u + (uint32_t)w * 20u, 1);
+    if (pellets < 1)
+        pellets = 1;
+    int fx_count[64] = {0};
+    float best_aim = 1e9f;
+    bool at_stop = false; /* the bone turned as far as its PARTS2 limits let it */
+    int fx_next = b.fx_next, quiet = 0;
+    for (int f = 0; f < (int)(40.0f / SW_DT); f++) {
+        r->hp_before = e->hp;
+        battle_sim_step(&b, SW_DT);
+        for (; fx_next < b.fx_next; fx_next++) {
+            const BattleFx *x = &b.fx[fx_next % MAX_FX];
+            if (x->effect >= 0 && x->effect < 64)
+                fx_count[x->effect]++;
+            if (!sw_finite3(x->x, x->h, x->y))
+                sw_fail(c, SW_NAN, "effect 0x%02x at a NaN point", x->effect);
+        }
+        if (can_aim && o->aim_w >= 0.99f && f * SW_DT < 8.0f && (o->firing == slot || o->readied == slot)) {
+            float a = sw_aim_off(o, e, aim);
+            if (a >= 0.0f)
+                best_aim = fminf(best_aim, a);
+            for (int k = 0; k < 2; k++)
+                at_stop |= fabsf(o->mount_turn[slot][k] - sc->lim[aim][0][k]) < 0.01f ||
+                           fabsf(o->mount_turn[slot][k] - sc->lim[aim][1][k]) < 0.01f;
+        }
+        int live = 0;
+        for (int i = 0; i < MAX_SHOTS; i++) {
+            const Shot *s = &b.shots[i];
+            if (!s->live)
+                continue;
+            live++;
+            sw_birth(s);
+            if (!sw_finite3(s->x, s->y, s->z) || !sw_finite3(s->vx, s->vy, s->vz))
+                sw_fail(c, SW_NAN, "bullet %d at a NaN point or speed", s->bullet);
+            int m[2];
+            if (battle_shot_models(s, m) == 0 || (!(m[0] >= 0 && sw_model_ok(m[0])) && !(m[1] >= 0 && sw_model_ok(m[1]))))
+                sw_fail(c, SW_MODEL, "%s %d has no model (drawn as a line)", s->mine >= 0 ? "mine" : "bullet",
+                        s->mine >= 0 ? s->mine : s->bullet);
+            if (s->mine < 0 && s->age > 20.0f)
+                sw_fail(c, SW_STUCK, "bullet %d still flying after %.0f s", s->bullet, s->age);
+        }
+        quiet = live == 0 && o->firing < 0 && o->pod_rounds <= 0 ? quiet + 1 : 0;
+        if (f * SW_DT > 4.0f && quiet > 15)
+            break;
+    }
+    if (r->primaries == 0) {
+        sw_fail(c, SW_FIRE, "nothing left the gun in 40 s");
+        return;
+    }
+    /* one round: GetWeaponNum bullets (a dispenser's one mine) */
+    int want = disp != 10 ? 1 : pellets;
+    if (r->primaries != want)
+        sw_fail(c, SW_COUNT, "%d %s for one round, the table says %d", r->primaries, disp != 10 ? "mines" : "bullets",
+                want);
+    if (r->start_off >= 0.0f && r->start_under > 0.05f)
+        sw_fail(c, SW_MUZZLE, "first shot starts %.1f under the ground (the body's height?)", r->start_under);
+    else if (r->start_off >= 0.0f && r->start_off > r->muzzle_reach)
+        sw_fail(c, SW_MUZZLE, "first shot %.1f from the mount bone (muzzle within %.1f)", r->start_off,
+                r->muzzle_reach);
+    if (can_aim && best_aim > 20.0f && !at_stop)
+        sw_fail(c, SW_AIM, best_aim > 1e8f ? "aim bone %d never raised" : "aim bone %d at best %.0f deg off the target",
+                aim, best_aim);
+    /* the effects the game plays for what happened */
+    int mz = sw_muzzle_fx(w);
+    if (mz >= 0 && fx_count[mz] == 0)
+        sw_fail(c, SW_FX, "no muzzle flash 0x%02x", mz);
+    if (disp != 10 && fx_count[0x22] == 0)
+        sw_fail(c, SW_FX, "no launch smoke 0x22 for the mine");
+    if (r->blast_missed > 0)
+        sw_fail(c, SW_BLAST, "%d of %d ground blasts next to the enemy did it no harm", r->blast_missed,
+                r->blast_seen);
+    for (int k = 0; k < BATTLE_BULLET_ROWS; k++) {
+        if (!r->born[k])
+            continue;
+        int child = SW_SPLITW(k, 2), n = SW_SPLITW(k, 3), sfx = SW_SPLITW(k, 0);
+        if (child >= 0 && child < BATTLE_BULLET_ROWS && child != k && n > 0 && r->born[child] > 0) {
+            if (r->born[child] % n != 0)
+                sw_fail(c, SW_SPLIT, "bullet %d split into %d of bullet %d, its row says %d each", k,
+                        r->born[child], child, n);
+            if (sfx >= 0 && sfx < 0x31 && fx_count[sfx] == 0)
+                sw_fail(c, SW_FX, "bullet %d split without its effect 0x%02x", k, sfx);
+        }
+        int gfx = SW_FXROW(k, 0x10), hfx = SW_FXROW(k, 0x0c);
+        if (r->ended_ground[k] > 0 && gfx >= 0 && gfx < 64 && fx_count[gfx] == 0)
+            sw_fail(c, SW_FX, "bullet %d met the ground without effect 0x%02x", k, gfx);
+        if (r->ended_ground[k] > 0 && (SW_FLAGS(k) & 0x20) && fx_count[0x10] == 0)
+            sw_fail(c, SW_FX, "bullet %d (flag 0x20) met the ground without blast 0x10", k);
+        if (r->ended_oke[k] > 0 && hfx >= 0 && hfx < 64 && fx_count[hfx] == 0)
+            sw_fail(c, SW_FX, "bullet %d hit without effect 0x%02x", k, hfx);
+        if (r->ended_oke[k] > 0 && (SW_FLAGS(k) & 0x20) && fx_count[0x30] == 0)
+            sw_fail(c, SW_FX, "bullet %d (flag 0x20) hit without blast 0x30", k);
+    }
+}
+
+static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
+{
+    static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL weapon-sweep: can't read the pack index\n");
+        return -1;
+    }
+    if (!gamedata_available()) {
+        printf("SKIP weapon-sweep: needs the EBOOT (--elf)\n");
+        exit(77);
+    }
+    static OkeDataBase card;
+    if (list) {
+        for (int w = 1; w < 60; w++) {
+            int bl = SW_WEAPON(w, 8), d = SW_WEAPON(w, 12);
+            printf("weapon %2d %-20s type %2d ability %2d category %2d %s %d", w, oke_weapon_name(w), SW_WEAPON(w, 0),
+                   SW_WEAPON(w, 4), SW_WEAPON(w, 16), d != 10 ? "dispenser" : "bullet", d != 10 ? d : bl);
+            if (d == 10 && bl >= 0 && bl < BATTLE_BULLET_ROWS)
+                printf(" models %d/%d hit fx %d ground fx %d split -> %d x %d", SW_FXROW(bl, 0), SW_FXROW(bl, 4),
+                       SW_FXROW(bl, 0xc), SW_FXROW(bl, 0x10), SW_SPLITW(bl, 2), SW_SPLITW(bl, 3));
+            printf("\n");
+        }
+        for (int body = 0; body < 37; body++) {
+            const OkeScripts *sc = oke_scripts_get(body);
+            int32_t v = body;
+            memcpy(card.hardware + 0x240, &v, sizeof v);
+            printf("body %2d %-5s %d slots, turret bone %d\n", body, okemodel_type_name(body), body_weapons(body),
+                   sc ? sc->turret : -1);
+            for (int s = 0; s < 5 && sc; s++) {
+                if (sc->mount_bone[s] < 0)
+                    continue;
+                printf("  mount %d bone %d aim %d types", s + 1, sc->mount_bone[s], sc->mount_aim[s]);
+                for (int t = 1; t < 22; t++)
+                    if (slot_capacity(&card, s, t) > 0)
+                        printf(" %d", t);
+                printf("\n");
+            }
+        }
+        return 1;
+    }
+    PgChipRange range = sw_range();
+    int cases = 0, failed = 0, per_check[SW_CHECKS] = {0}, blasts = 0;
+    for (int body = 0; body < 37; body++) {
+        if (only_body >= 0 && body != only_body)
+            continue;
+        int32_t v = body;
+        memcpy(card.hardware + 0x240, &v, sizeof v);
+        int slots = body_weapons(body);
+        for (int slot = 0; slot < slots && slot < 5; slot++)
+            for (int w = 1; w < 60; w++) {
+                if ((only_weapon >= 0 && w != only_weapon) || slot_capacity(&card, slot, weapon_type(w)) <= 0)
+                    continue;
+                static SweepCase c;
+                memset(&c, 0, sizeof c);
+                c.body = body;
+                c.slot = slot;
+                c.weapon = w;
+                sweep_case(&c, range);
+                blasts += g_sw.blast_seen;
+                cases++;
+                failed += c.fail != 0;
+                for (int k = 0; k < SW_CHECKS; k++)
+                    if (c.fail & (1u << k)) {
+                        per_check[k]++;
+                        printf("FAIL body %2d %-5s slot %d weapon %2d %-20s %-6s %s\n", body, okemodel_type_name(body),
+                               slot + 1, w, oke_weapon_name(w), k_sw_check[k], c.why[k]);
+                    }
+                if (verbose && !c.fail)
+                    printf("  ok body %2d slot %d weapon %2d %s\n", body, slot + 1, w, oke_weapon_name(w));
+            }
+    }
+    printf("weapon-sweep: %d cases, %d with failures:", cases, failed);
+    for (int k = 0; k < SW_CHECKS; k++)
+        printf(" %s %d", k_sw_check[k], per_check[k]);
+    printf(" (ground blasts checked: %d)\n", blasts);
+    return cases == 0 || failed ? -1 : 1;
+}
+
 int main(int argc, char **argv)
 {
     int dump_body = -1, dump_script = -1;
     const char *disc = getenv("CHEXA_DISC"), *elf = "orig/EBOOT.elf";
     const char *mine = "preset/oke_t01_1.bin", *theirs = "preset/arena/oke_b01_1.bin";
-    int all = 0, verbose = 0;
+    int all = 0, verbose = 0, sweep_body = -1, sweep_weapon = -1;
     if (!disc)
         disc = "/mnt/c/psp/chexa";
     for (int i = 1; i < argc; i++) {
@@ -2056,6 +3683,23 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--aim")) all = 24;
         else if (!strcmp(argv[i], "--walk-fire")) all = 25;
         else if (!strcmp(argv[i], "--gun-aim")) all = 26;
+        else if (!strcmp(argv[i], "--shell-gravity")) all = 27;
+        else if (!strcmp(argv[i], "--split")) all = 28;
+        else if (!strcmp(argv[i], "--uphill")) all = 29;
+        else if (!strcmp(argv[i], "--avalanche")) all = 30;
+        else if (!strcmp(argv[i], "--weapon-sweep")) all = 31;
+        else if (!strcmp(argv[i], "--sonic")) all = 33;
+        else if (!strcmp(argv[i], "--ground-mines")) all = 34;
+        else if (!strcmp(argv[i], "--missiles")) all = 35;
+        else if (!strcmp(argv[i], "--options")) all = 36;
+        else if (!strcmp(argv[i], "--jamming-fog")) all = 37;
+        else if (!strcmp(argv[i], "--walls")) all = 38;
+        else if (!strcmp(argv[i], "--mine-homing")) all = 39;
+        else if (!strcmp(argv[i], "--scenery")) all = 40;
+        else if (!strcmp(argv[i], "--scenery-block")) all = 41;
+        else if (!strcmp(argv[i], "--weapon-list")) all = 32;
+        else if (!strcmp(argv[i], "--body") && i + 1 < argc) sweep_body = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--weapon") && i + 1 < argc) sweep_weapon = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--debug-actions")) g_battle_debug_actions = true;
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--trace") && i + 1 < argc) g_trace = atoi(argv[++i]);
@@ -2116,6 +3760,21 @@ int main(int argc, char **argv)
                 : all == 24 ? aim_test(verbose)
                 : all == 25 ? walk_fire_test(verbose)
                 : all == 26 ? gun_aim_test(verbose)
+                : all == 27 ? shell_gravity_test(verbose)
+                : all == 28 ? split_test(verbose)
+                : all == 29 ? uphill_test(verbose)
+                : all == 30 ? avalanche_test(verbose)
+                : all == 31 ? weapon_sweep(verbose, sweep_body, sweep_weapon, false)
+                : all == 32 ? weapon_sweep(verbose, -1, -1, true)
+                : all == 33 ? sonic_test(verbose)
+                : all == 34 ? ground_mines_test(verbose)
+                : all == 35 ? missiles_test(verbose)
+                : all == 36 ? options_test(verbose)
+                : all == 37 ? jamming_fog_test(verbose)
+                : all == 38 ? walls_test(verbose)
+                : all == 39 ? mine_homing_test(verbose)
+                : all == 40 ? scenery_test(verbose)
+                : all == 41 ? scenery_block_test(verbose)
                             : bullet_models_test(verbose);
         fought += r > 0;
         failures += r < 0;

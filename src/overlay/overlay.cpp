@@ -15,13 +15,18 @@
 #include "imgui_impl_sdlrenderer3.h"
 
 #include "overlay.h"
+#include "gen/psp_button_icons.h" /* tools/build_button_icons.sh, from res/psp-buttons/ */
 
 extern "C" {
 #include "controls.h"
 #include "key_prompt.h"
 #include "gpu.h"
 #include "portable.h"
+#include "rom_setup.h"
 #include "settings.h"
+#include "pcnet.h"
+#include "net_check.h"
+extern bool paint_patterns_enabled; /* paint_patterns.c */
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
 void psp_controls_replace(const struct Controls *c);
@@ -37,6 +42,10 @@ bool g_ready, g_open, g_dirty;
 int g_tab, g_page[2];
 bool g_confirm_quit;
 
+/* Pictures of the PSP's buttons for the Controls page's left column, one per ControlId
+ * (docs/mod-features/controls-button-icons.md). NULL = draw the button's name instead. */
+SDL_Texture *g_button_icon[CTL_COUNT];
+
 /* The folder picker answers on another thread. */
 SDL_Mutex *g_pick_lock;
 char g_pick_path[SETTINGS_PATH_MAX];
@@ -49,7 +58,7 @@ unsigned g_fps_f0;
 float g_fps;
 
 const char *const k_tabs[] = {"Settings", "Port features"};
-const char *const k_pages0[] = {"General", "Graphics", "Picture effects", "Audio", "Controls", "Folders"};
+const char *const k_pages0[] = {"General", "Graphics", "Picture effects", "Audio", "Controls", "Folders", "Network"};
 const char *const k_pages1[] = {"Features"};
 
 /* Blue on near-black, like the reference ports' menus. */
@@ -774,6 +783,55 @@ bool capture_event(const SDL_Event *ev)
     return ev->type == SDL_EVENT_GAMEPAD_BUTTON_UP;
 }
 
+/* Reads the PNG pictures of the PSP buttons (gen/psp_button_icons.h) into textures.
+ * A picture that fails to load just leaves that row's name in words. */
+void load_button_icons(void)
+{
+    static_assert(sizeof k_psp_button_icons / sizeof k_psp_button_icons[0] == CTL_COUNT,
+                  "one button icon per ControlId");
+    int loaded = 0;
+    for (int id = 0; id < CTL_COUNT; id++) {
+        SDL_IOStream *io = SDL_IOFromConstMem(k_psp_button_icons[id].png, k_psp_button_icons[id].size);
+        SDL_Surface *s = io ? SDL_LoadPNG_IO(io, true) : NULL;
+        if (s) {
+            g_button_icon[id] = SDL_CreateTextureFromSurface(g_renderer, s);
+            SDL_DestroySurface(s);
+        }
+        if (g_button_icon[id]) {
+            SDL_SetTextureScaleMode(g_button_icon[id], SDL_SCALEMODE_LINEAR);
+            loaded++;
+        }
+    }
+    if (loaded != CTL_COUNT)
+        SDL_Log("[overlay] %d of %d PSP button icons loaded: %s", loaded, CTL_COUNT, SDL_GetError());
+}
+
+void free_button_icons(void)
+{
+    for (int id = 0; id < CTL_COUNT; id++) {
+        if (g_button_icon[id])
+            SDL_DestroyTexture(g_button_icon[id]);
+        g_button_icon[id] = NULL;
+    }
+}
+
+/* The Controls table's left cell: the PSP button's picture, as tall as a binding button,
+ * with its name when the mouse is over it. */
+void button_icon_cell(int id)
+{
+    SDL_Texture *t = g_button_icon[id];
+    float w, h;
+    if (!t || !SDL_GetTextureSize(t, &w, &h) || h <= 0.0f) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(controls_name((ControlId)id));
+        return;
+    }
+    float size = ImGui::GetFrameHeight();
+    ImGui::Image((ImTextureID)(intptr_t)t, ImVec2(size * w / h, size));
+    ImGui::SetItemTooltip("%s", controls_symbol((ControlId)id)[0] & 0x80 ? controls_name((ControlId)id)
+                                                                         : controls_symbol((ControlId)id));
+}
+
 void page_controls(void)
 {
     if (!g_controls_dirty && !g_cap)
@@ -792,8 +850,7 @@ void page_controls(void)
         for (int id = 0; id < CTL_COUNT; id++) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(controls_name((ControlId)id));
+            button_icon_cell(id);
             ImGui::TableNextColumn();
             bind_cell(id, false);
             ImGui::TableNextColumn();
@@ -885,18 +942,159 @@ void page_folders(void)
     ImGui::SeparatorText("Folders and files");
     ImGui::TextWrapped("Empty means the port's default. These take effect when you restart the game. A folder given "
                        "on the command line (--disc, --saves, --elf) wins over these for that run.");
-    ImGui::TextWrapped("The port is portable: a folder inside chexa-pc's folder is kept as a relative path "
-                       "(\"disc\"), one elsewhere on the same drive without its drive letter (\"\\psp\\chexa\"), "
+    ImGui::TextWrapped("The port is portable: a folder inside the port's folder is kept as a relative path "
+                       "(\"disc\"), one elsewhere on the same drive without its drive letter (\"\\Games\\MyDisc\"), "
                        "so it still works from a USB drive that gets another letter.");
     ImGui::Spacing();
     folder_row("Game files (the folder holding PSP_GAME)", g_settings.disc, g_host.disc_dir, false,
-               "Your extracted disc. When this is empty: a folder named disc beside chexa-pc.exe if it holds "
-               "PSP_GAME, else C:\\psp\\chexa (run.bat).");
+               "Your extracted disc. When this is empty: a folder named disc beside CarnageHeartEXA-PC.exe if it holds "
+               "PSP_GAME, else data\\game (the ISO setup's copy).");
     folder_row("Saves", g_settings.saves, g_host.saves_dir, false,
-               "Where the game's save files go. Default: data\\saves beside chexa-pc.exe. Moving it doesn't "
+               "Where the game's save files go. Default: data\\saves beside CarnageHeartEXA-PC.exe. Moving it doesn't "
                "copy your old saves: copy them yourself.");
     folder_row("Decrypted EBOOT.elf (the menus' text)", g_settings.elf, g_host.elf_path, true,
-               "Default: EBOOT.elf beside chexa-pc.exe, else in the game files folder.");
+               "Default: EBOOT.elf beside CarnageHeartEXA-PC.exe, else in the game files folder.");
+
+    ImGui::SeparatorText("Game files from your ISO");
+    ImGui::TextWrapped("The port's own setup copies the game files out of your ISO into data\\game and asks "
+                       "for the decrypted EBOOT that PPSSPP dumps (docs/mod-features/rom-setup.md).");
+    if (rom_setup_redo_requested()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.4f, 1.0f),
+                           "The setup window opens when you next start the game.");
+        if (ImGui::Button("Cancel the new setup"))
+            rom_setup_clear_redo();
+    } else if (ImGui::Button("Set up the game files again from an ISO")) {
+        rom_setup_request_redo();
+    }
+    next_start_note();
+    help_marker("Same as --reset-iso. At the next start the setup window asks for your ISO again (and the EBOOT, "
+                "unless the one already set up still checks out). The old copy in data\\game is kept until the "
+                "new one is complete. Saves and settings aren't touched.");
+}
+
+/* ---- network: Network Play between PCs (docs/mod-features/network-play-pc.md) ---- */
+
+bool port_field(const char *label, int *v, const char *help)
+{
+    ImGui::TextUnformatted(label);
+    help_marker(help);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::PushID(label);
+    int n = *v;
+    bool ch = ImGui::InputInt("##p", &n, 1, 100);
+    ImGui::PopID();
+    if (ch) {
+        n = n < 1024 ? 1024 : n > 65535 ? 65535 : n;
+        ch = n != *v;
+        *v = n;
+    }
+    return ch;
+}
+
+void page_network(void)
+{
+    net_check_update(); /* the connection check runs while this page is drawn */
+    if (!begin_columns())
+        return;
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("You");
+    ImGui::TextUnformatted("Player name");
+    help_marker("The name the other players see. The game's Network Play screens arrive in a later update of the "
+                "port; this page's settings are already saved and used by the connection check.");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##netname", g_settings.net_name, sizeof g_settings.net_name)) {
+        if (!g_settings.net_name[0])
+            snprintf(g_settings.net_name, sizeof g_settings.net_name, "Player");
+        changed();
+    }
+    static char s_local[PCNET_ADDRESS_MAX];
+    static bool s_local_done;
+    if (!s_local_done) {
+        pcnet_local_address(s_local, sizeof s_local);
+        s_local_done = true;
+    }
+    ImGui::Text("This PC's address on your network: %s", s_local[0] ? s_local : "(not found)");
+    help_marker("What a friend on the same network (or the same virtual LAN, such as ZeroTier or Radmin VPN) "
+                "types to connect to you. Over the internet they need your public address instead, and you need "
+                "to forward the game port on your router.");
+
+    ImGui::SeparatorText("Ports (UDP)");
+    if (port_field("Game port", &g_settings.net_port,
+                   "Where the host receives the players. To play over the internet, the host forwards this UDP "
+                   "port on the router to this PC. Default 47100."))
+        changed();
+    if (port_field("Finding games on the local network", &g_settings.net_lan_port,
+                   "Every PC that hosts or looks for games uses it; all players must use the same number. "
+                   "Default 47101."))
+        changed();
+    if (ImGui::Button("Default ports")) {
+        g_settings.net_port = PCNET_DEFAULT_PORT;
+        g_settings.net_lan_port = PCNET_DEFAULT_LAN_PORT;
+        changed();
+    }
+    ImGui::Spacing();
+    ImGui::TextWrapped("The first time the port uses the network, Windows Firewall asks: tick Private networks "
+                       "and click Allow access.");
+
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("Connection check");
+    if (!pcnet_available()) {
+        ImGui::TextWrapped("This build has no network support (ENet couldn't be downloaded when it was built).");
+        ImGui::EndTable();
+        return;
+    }
+    ImGui::TextWrapped("Checks that two PCs reach each other. One PC hosts; the others find it below or type its "
+                       "address. Keep this page open on every PC while checking.");
+    int state = net_check_state();
+    if (state == NET_CHECK_OFF) {
+        if (ImGui::Button("Host"))
+            net_check_host((uint16_t)g_settings.net_port, (uint16_t)g_settings.net_lan_port, g_settings.net_name);
+        ImGui::SameLine();
+        if (ImGui::Button("Find games on the local network"))
+            net_check_find((uint16_t)g_settings.net_lan_port);
+        ImGui::TextUnformatted("Connect by IP address");
+        help_marker("The host's address: on the same network, the one its Network page shows; over the internet, "
+                    "the host's public address (the host forwards the game port). Uses the game port above.");
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 6.0f);
+        if (ImGui::InputText("##netaddr", g_settings.net_last_address, sizeof g_settings.net_last_address))
+            changed();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!g_settings.net_last_address[0]);
+        if (ImGui::Button("Connect", ImVec2(-1, 0)))
+            net_check_connect(g_settings.net_last_address, (uint16_t)g_settings.net_port, g_settings.net_name);
+        ImGui::EndDisabled();
+    } else {
+        static const char *const k_states[] = {"", "Hosting", "Looking for games", "Connecting", "Connected"};
+        ImGui::Text("%s", k_states[state]);
+        ImGui::SameLine();
+        if (ImGui::Button("Stop"))
+            net_check_stop();
+    }
+    if (net_check_state() == NET_CHECK_FINDING) {
+        PcNetLanHost rooms[8];
+        int n = net_check_rooms(rooms, 8);
+        if (n == 0)
+            ImGui::TextDisabled("No games heard yet (a host announces itself once a second).");
+        for (int i = 0; i < n; i++) {
+            char label[PCNET_LAN_PAYLOAD + PCNET_ADDRESS_MAX + 32];
+            int len = (int)rooms[i].payload_size - 12; /* after "CHEXA-CHECK " */
+            SDL_snprintf(label, sizeof label, "%.*s  (%s)##room%d", len > 0 ? len : 0, (const char *)rooms[i].payload + 12,
+                     rooms[i].address, i);
+            if (ImGui::Button(label, ImVec2(-1, 0))) {
+                SDL_snprintf(g_settings.net_last_address, sizeof g_settings.net_last_address, "%s", rooms[i].address);
+                changed();
+                net_check_connect(rooms[i].address, rooms[i].port, g_settings.net_name);
+                break;
+            }
+        }
+    }
+    char status[1024];
+    net_check_status(status, sizeof status);
+    if (status[0]) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", status);
+    }
+    ImGui::EndTable();
 }
 
 /* ---- port features ---- */
@@ -932,6 +1130,14 @@ void page_features(void)
     next_start_note();
     help_marker("Same as --unlock-shop. On = Battle Mode owns everything the Shop sells (the extra maps, Customize "
                 "Music, Snapshot, both OKE bodies), for free. Off (default) = the game's own Shop.");
+    if (ImGui::Checkbox("All OKEs can use every unique paint pattern", &g_settings.all_paint_patterns)) {
+        paint_patterns_enabled = g_settings.all_paint_patterns; /* live */
+        changed();
+    }
+    help_marker("Takes effect at once. On = OKE Customization > Design pages through patterns 5, 6, 7...: every "
+                "other body's own Paint Pattern 4, copied onto this body by shape (made by the port, so some look "
+                "rough). Left / right or the arrows change the page. Off (default) = the game's patterns 1-4; an "
+                "OKE that wears a borrowed pattern shows its own again. See docs/mod-features/all-paint-patterns.md.");
     if (ImGui::Checkbox("Button hints for a manual OKE in battle", &g_settings.battle_hints))
         changed();
     next_start_note();
@@ -1055,6 +1261,7 @@ void draw_menu(void)
         case 3: page_audio(); break;
         case 4: page_controls(); break;
         case 5: page_folders(); break;
+        case 6: page_network(); break;
         }
     } else {
         page_features();
@@ -1088,6 +1295,7 @@ bool overlay_init(SDL_Window *window, SDL_Renderer *renderer, const OverlayHost 
         ImGui::DestroyContext();
         return false;
     }
+    load_button_icons();
     g_pick_lock = SDL_CreateMutex();
     g_ready = true;
     SDL_Log("[overlay] settings menu ready (Dear ImGui %s): F1 or the gamepad's START + SELECT opens it", IMGUI_VERSION);
@@ -1104,6 +1312,7 @@ void overlay_shutdown(void)
     if (g_controls_dirty)
         psp_controls_save();
     g_controls_dirty = false;
+    free_button_icons();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
@@ -1123,7 +1332,7 @@ bool overlay_open_page(const char *name)
 {
     static const struct { const char *name; int tab, page; } k[] = {
         {"general", 0, 0}, {"graphics", 0, 1}, {"effects", 0, 2}, {"audio", 0, 3}, {"controls", 0, 4},
-        {"folders", 0, 5},
+        {"folders", 0, 5}, {"network", 0, 6},
         {"features", 1, 0},
     };
     for (const auto &e : k)

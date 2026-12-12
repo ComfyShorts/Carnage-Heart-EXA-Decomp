@@ -6,9 +6,11 @@ small and most are for development, not for play. The options a player is most l
 to want have their own pages:
 
 - `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
+- `--fixed-step`: [fixed-battle-step.md](fixed-battle-step.md)
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
 - `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
   accepted and does nothing: the Shop is locked by default now)
+- `--all-paint-patterns`: [all-paint-patterns.md](all-paint-patterns.md)
 - `--scale N`: [window-and-scaling.md](window-and-scaling.md)
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)
@@ -19,9 +21,9 @@ the command line wins over `settings.ini` for that run.
 
 ## How to pass an option
 
-- **Windows:** `run.bat` already runs `chexa-pc.exe --default-disc C:\psp\chexa --startup` and
+- **Windows:** `run.bat` already runs `CarnageHeartEXA-PC.exe --startup` and
   passes on anything you add after it. Either add the option to the end of the
-  `chexa-pc.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
+  `CarnageHeartEXA-PC.exe` line in `run.bat` (open it in Notepad), or run it from PowerShell or
   Command Prompt in the game folder:
 
   ```
@@ -40,11 +42,14 @@ Type an unknown option and the game prints the full list and exits.
 | Option | What it does |
 |---|---|
 | `--disc DIR` | Where the extracted disc is (the folder holding `PSP_GAME`). Wins over the settings menu's Folders page |
-| `--default-disc DIR` | The disc folder to use only when neither `--disc`, `CHEXA_DISC` nor the settings menu names one. `run.bat` passes `C:\psp\chexa` |
+| `--iso FILE` | Sets up the game files from your ISO into `data/game` (the setup window), then starts the game; implies `--startup`. A bare file path (an ISO dropped onto `CarnageHeartEXA-PC.exe` or `run.bat`) does the same. See [rom-setup.md](rom-setup.md) |
+| `--eboot FILE` | The decrypted EBOOT (PPSSPP's dump) for that setup: checked and copied to `data/game/EBOOT.elf` |
+| `--reset-iso` | Runs the game files setup again (the old copy is kept until the new one is complete); implies `--startup` |
+| `--default-disc DIR` | The disc folder to use only when neither `--disc`, `CHEXA_DISC` nor the settings menu names one. For example `--default-disc C:\psp\chexa` |
 | `--startup` | Runs the game itself. Without it the program only opens an empty window (an old test mode). `run.bat` adds it |
 | `--saves DIR` | Where saves go. Default `data/saves` next to the executable ([portable-install.md](portable-install.md)) |
 | `--ms DIR` | A folder to act as the PSP's memory stick |
-| `--elf FILE` | Where your decrypted `EBOOT.elf` is. Without it the port tries `orig/EBOOT.elf`, then `EBOOT.elf` beside the program, then in the `--disc` folder |
+| `--elf FILE` | Where your decrypted `EBOOT.elf` is. Without it the port tries `orig/EBOOT.elf`, then `EBOOT.elf` beside the program, then in the `--disc` folder, then `data/game/EBOOT.elf` (the ISO setup's) |
 | `--skip-movie` | Leaves out the opening movie |
 | `--mute` | No sound |
 | `--audio-driver NAME` | Picks SDL's audio driver (for example `pulseaudio`, `dummy`) |
@@ -84,14 +89,17 @@ These let a test drive the game without anyone at the keyboard.
 | `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
 | `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
 | `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
-| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `controls`, `folders`, `features`) |
+| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `effects`, `audio`, `controls`, `folders`, `network`, `features`) |
 | `--window-shot N FILE` | Saves the whole window, the settings menu included, at displayed frame N (`--shot` saves only the game's picture) |
 
 ## Model viewer
 
 `--gmo FILE`, `--gmo-tex FILE`, `--oke N`, `--map N`, `--oke-pose N` and
 `--gmo-angle A` open a viewer for the game's 3D models and maps instead of the game.
-They are for checking the model code.
+They are for checking the model code. With `--oke N`, `--oke-paint P` shows paint
+file P (0-3) and `--oke-wear B` puts body B's Paint Pattern 4 on it
+([all-paint-patterns.md](all-paint-patterns.md)); either one also gives the paint
+example colours, so the pattern shows.
 
 ## Where it lives
 

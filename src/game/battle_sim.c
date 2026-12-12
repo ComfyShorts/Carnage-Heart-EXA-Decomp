@@ -117,6 +117,12 @@ static uint32_t rnd(Battle *b)
     return b->rng >> 8;
 }
 
+/* 0 .. 1 from rnd */
+static float sim_frand(Battle *b)
+{
+    return (float)(rnd(b) & 0xFFFFFFu) / 16777216.0f;
+}
+
 static float wrap180(float a)
 {
     while (a > 180.0f)
@@ -634,6 +640,34 @@ static void add_heat(Oke *o, int amount)
         o->heat = o->heat_max * 120 / 100;
 }
 
+static bool option_running(const Oke *o, int type);
+static void deflect_shots(Battle *b, int who, float x, float z, float y, float radius, float dt);
+static void add_break(Battle *b, const Oke *o, int bone, float dx, float dh, float dy);
+
+/* CBattleOke +0x9f8c, the search range: the battle's visibility (500 unless a
+ * Jamming Fog is out, FUN_08820a14), doubled each frame for each running Radar
+ * (option 7). */
+static float search_range(const Oke *o)
+{
+    float r = o->battle && o->battle->visibility > 0.0f ? o->battle->visibility : 500.0f;
+    for (int i = 0; i < o->option_slots; i++)
+        if (o->option_id[i] == 7 && o->option_left[i] > 0.0f)
+            r *= 2.0f;
+    return r;
+}
+
+/* FUN_0883d7f4: HP lost without a hit (overheating; the self-destruct). Below 0 the
+ * rest counts as overkill until the wreck's timer starts. */
+static void lose_hp(Oke *o, int amount)
+{
+    o->hp -= amount;
+    if (o->hp < 0) {
+        if (o->wreck_left < 0.0f && !o->wrecked)
+            o->overkill -= o->hp;
+        o->hp = 0;
+    }
+}
+
 /* A mine's volley (FUN_08811940 from CBattleDispenser::Update): `count` of the
  * child bullet from (x, y) at the target. */
 /* ---- sounds (the sim reports them; battle.c places them for the listener) ---- */
@@ -657,7 +691,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -671,14 +705,6 @@ static int muzzle_fx(int weapon)
     if (n < 0 || n >= 20)
         return -1;
     return n <= 2 ? 0 : n <= 5 ? n : n == 16 || n == 17 ? 2 : n >= 18 ? 6 : 1;
-}
-
-/* FUN_08811580's launch effect for a guided shot: word 0 of its row of 0x08c69408
- * (0x1c each; ef_smk00 for the missile launchers), 0x32 none. */
-static int launch_fx(int bullet)
-{
-    int e = bullet >= 0 && bullet < NO_BULLET ? word_at(0x00465408u + (uint32_t)bullet * 0x1c, 0x32) : 0x32;
-    return e == 0x32 ? -1 : e;
 }
 
 /* FUN_0881062c: a bullet that hits an OKE plays its row of 0x08bca59c's +0x0c
@@ -705,13 +731,6 @@ static int shot_se(int weapon)
     return -1;
 }
 
-/* The launch sound of a guided shot (FUN_08811580): word 0 of the sub-bullet rows
- * at 0x08c6940c (0x1c each), -1 for none. */
-static int launch_se(int bullet)
-{
-    return bullet >= 0 && bullet < NO_BULLET ? word_at(0x0046540Cu + (uint32_t)bullet * 0x1c, -1) : -1;
-}
-
 /* The impact sound (FUN_0881062c, from the shot's hit in FUN_08813fa4): the bullet's
  * row of 0x08bca5a8 (0x28 each), its +8. */
 static int impact_se(int bullet)
@@ -733,68 +752,927 @@ static int ground_se(int bullet)
     return bullet >= 0 && bullet < NO_BULLET ? word_at(0x003C65B4u + (uint32_t)bullet * 0x28, -1) : -1;
 }
 
-/* A child bullet from x, y at world height z, at tx, ty, tz over the ground there. */
-static void fire_child(Battle *b, int from, float x, float y, float z, float tx, float ty, float tz, int bullet)
+int battle_shot_models(const Shot *s, int out[2])
 {
-    if (bullet < 0 || bullet >= NO_BULLET)
-        return;
-    for (int i = 0; i < MAX_SHOTS; i++)
-        if (!b->shots[i].live) {
-            float d = fmaxf(hypotf(tx - x, ty - y), 1.0f);
-            tz += ground_at(b, tx, ty); /* the target's height over its ground, in the world */
-            float speed = float_at(0x00465C80u + (uint32_t)bullet * 0x34, 100.0f);
-            if (!(speed > 1.0f && speed < 10000.0f))
-                speed = 100.0f;
-            b->shots[i] = (Shot){true, b->oke[from].side, x, y, (tx - x) / d * speed, (ty - y) / d * speed,
-                                 0.0f, 0.0f, 0.0f, float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f),
-                                 bullet_stat(bullet, 0), bullet_stat(bullet, 1), bullet_stat(bullet, 2),
-                                 -1, 0, 0.0f, 0.0f, false, from, bullet, false, z, (tz - z) / (d / speed)};
-            return;
+    out[0] = out[1] = -1;
+    if (!s || !s->live || s->melee)
+        return 0;
+    int n = 0;
+    if (s->mine >= 0) {
+        if (s->mine < NO_DISPENSER) {
+            int m = word_at(0x003C78DCu + (uint32_t)s->mine * 0x34u, BATTLE_BULLET_MODELS);
+            if (m >= 0 && m < BATTLE_BULLET_MODELS)
+                out[n++] = m;
         }
+        return n;
+    }
+    if (s->bullet < 0 || s->bullet >= BATTLE_BULLET_ROWS)
+        return 0;
+    for (int k = 0; k < 2; k++) {
+        int m = word_at(0x003C659Cu + (uint32_t)s->bullet * 0x28u + 4u * (uint32_t)k, BATTLE_BULLET_MODELS);
+        out[k] = m >= 0 && m < BATTLE_BULLET_MODELS ? m : -1;
+        n += out[k] >= 0;
+    }
+    return n;
 }
 
-/* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). It moves by
- * its velocity each frame, damped x0.95. The search (FUN_088151f8) finds the
- * nearest enemy within +0x30 across the ground. With +0x20 = 0 the mine rolls at
- * it, 1.5 a frame-second of push; otherwise it fires +0x10 of its child bullet
- * (+0x0c) at it every 0.5 s, +0x14 times, then is spent. */
-static void mine_tick(Battle *b, Shot *s)
+/* ---- the bullet table's flight (0x08c69c74, 0x34 a row; FUN_08814920 finishes it
+ * at start-up, gamedata.c runs that) and the splitting bullets (0x08c69408) ---- */
+#define BULLET_PARAMS 0x00465C74u /* 0x08c69c74 */
+#define BULLET_SPLITS 0x00465408u /* 0x08c69408, 0x1c a row */
+#define NO_FLOAT 3.4e38f
+
+/* Row `bullet`'s float at +4 x `word` (0 cone min, 1 cone max, 2 max speed, 3 speed,
+ * 4 speed jitter, 5 acceleration, 6 drag, 7 fuse, 8 turn rate, 10 ballistic, 11
+ * attack fade, 12 fall). */
+static float bparam(int bullet, int word, float fallback)
 {
-    uint32_t row = 0x003C78DCu + (uint32_t)s->mine * 0x34;
-    Oke *e = NULL;
-    float dx = 0.0f, dy = 0.0f, d = 0.0f;
-    for (int i = 0; i < b->count; i++) { /* the nearest live enemy of its side */
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return float_at(BULLET_PARAMS + (uint32_t)bullet * 0x34 + (uint32_t)word * 4, fallback);
+}
+
+/* Its split row (0x08c69408): word 0 the split's effect (0x32 none), 1 its sound
+ * (-1 none), 2 the child bullet (77 none), 3 how many, 4 (float) the reach that sets
+ * it off (3.4e38 none), 5 (float) its time, 6 1 = splits where it meets the ground. */
+static int split_word(int bullet, int word, int fallback)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return word_at(BULLET_SPLITS + (uint32_t)bullet * 0x1c + (uint32_t)word * 4, fallback);
+}
+
+static float split_float(int bullet, int word, float fallback)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return fallback;
+    return float_at(BULLET_SPLITS + (uint32_t)bullet * 0x1c + (uint32_t)word * 4, fallback);
+}
+
+static float rand01(Battle *b)
+{
+    return (float)(rnd(b) & 0xFFFFFF) / 16777216.0f;
+}
+
+static float vlen3(const float v[3])
+{
+    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+/* FUN_08810cd8: the bullet's matrix turned about its flight by a random angle (-pi
+ * to pi), then tilted off it by the row's cone, min + rand x (max - min). `dir`
+ * (field x, height, y) is a unit vector. */
+static void cone_jitter(Battle *b, int bullet, float dir[3])
+{
+    float lo = bparam(bullet, 0, 0.0f), hi = bparam(bullet, 1, 0.0f);
+    if (!(hi > 0.0f && hi < 10.0f))
+        return;
+    float roll = ((float)(int32_t)(rnd(b) << 8) / 2147483648.0f) * 3.14159265f;
+    float tilt = lo + rand01(b) * (hi - lo);
+    /* two directions square to the flight */
+    float a[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(dir[1]) > 0.99f) {
+        a[0] = 1.0f;
+        a[1] = 0.0f;
+    }
+    float u[3] = {a[1] * dir[2] - a[2] * dir[1], a[2] * dir[0] - a[0] * dir[2], a[0] * dir[1] - a[1] * dir[0]};
+    float ul = vlen3(u);
+    for (int k = 0; k < 3; k++)
+        u[k] /= ul;
+    float w[3] = {dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]};
+    float c = cosf(tilt), sn = sinf(tilt);
+    for (int k = 0; k < 3; k++)
+        dir[k] = dir[k] * c + (u[k] * cosf(roll) + w[k] * sinf(roll)) * sn;
+}
+
+/* Where a bullet makes for: the target's bone 0, its height in the world
+ * (FUN_0881efcc; the height is the same guess the aim uses). */
+static bool target_point(const Battle *b, int target, float out[3])
+{
+    if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
+        return false;
+    const Oke *e = &b->oke[target];
+    out[0] = e->x;
+    out[1] = root_height(e) + e->motion.h + ground_at(b, e->x, e->y);
+    out[2] = e->y;
+    return true;
+}
+
+/* FUN_08811940's per-bullet setup after the velocity: the flight numbers, the fuse
+ * and the split time. `dir` is the flight (field x, height, y), `pos` the start. A
+ * splitting bullet (its split row's reach finite) splits after its split time
+ * (+0x14), at most the time to its target at its speed (FUN_0881f07c) + 0.1, and
+ * short of the ground along its flight at its top speed (FUN_08860f50: that
+ * distance / top speed - 0.267), never before 1/6 s. A turning bullet past 0x30
+ * starts up to half a second old (its fuse runs out sooner). */
+static void turn_towards_dir(float dir[3], const float to[3], float max);
+
+static void flight_setup(Battle *b, Shot *s, int bullet, int target, const float pos[3], const float dir[3])
+{
+    s->target = target;
+    s->accel = bparam(bullet, 5, 0.0f);
+    s->max_speed = bparam(bullet, 2, NO_FLOAT);
+    s->turn = bparam(bullet, 8, 0.0f);
+    s->fuse = bparam(bullet, 7, 0.0f);
+    if (!(s->accel > 0.0f && s->accel < 10000.0f))
+        s->accel = 0.0f;
+    if (!(s->turn > 0.0f && s->turn < 100.0f))
+        s->turn = 0.0f;
+    s->serial = ++b->shot_serial;
+    s->split_at = NO_FLOAT;
+    if (s->turn > 0.0f && bullet > 0x30)
+        s->age = rand01(b) * 0.5f;
+    float reach = split_float(bullet, 4, NO_FLOAT);
+    if (!(reach < NO_FLOAT)) {
+        /* No reach: FUN_08811940 keeps the row's split time as it is (+0x198 = row
+         * +0x14), and the update splits the bullet once its age passes it. Taken
+         * here only for rows with children (Earthquake's and Polar Bear's shells,
+         * 0.5 s): by the code the childless ones would end then too (the Sonic
+         * Blaster wave at 0.5 s, the Jamming Fog at 1.17 s), but owner's PPSSPP
+         * shots show the fog cutting the visibility far longer than that, so that
+         * reading is unsure and not applied to them. */
+        float t = split_float(bullet, 5, NO_FLOAT);
+        if (t > 0.0f && t < NO_FLOAT && split_word(bullet, 2, NO_BULLET) != NO_BULLET)
+            s->split_at = t;
+        return;
+    }
+    float t = split_float(bullet, 5, NO_FLOAT), tp[3];
+    float speed = bparam(bullet, 3, 100.0f);
+    if (target_point(b, target, tp) && speed > 0.0f) {
+        float d[3] = {tp[0] - pos[0], tp[1] - pos[1], tp[2] - pos[2]};
+        t = fminf(t, vlen3(d) / speed + 0.1f); /* FUN_0881f07c: a guess, the straight distance */
+    }
+    float top = s->max_speed;
+    if (top > 0.0f && top < NO_FLOAT && t < 1000.0f) {
+        float len = t * top;
+        for (float r = 1.0f; r <= len; r += 1.0f)
+            if (pos[1] + dir[1] * r < ground_at(b, pos[0] + dir[0] * r, pos[2] + dir[2] * r)) {
+                t = fminf(t, r / top - 0.26666668f);
+                break;
+            }
+    }
+    s->split_at = fmaxf(t, 1.0f / 6.0f);
+}
+
+/* FUN_08811940 for a bullet with no OKE behind it (a split's children, a mine's
+ * volley): from `pos` (field x, world height, y) along `dir`, its speed +0x0c +
+ * rand x +0x10, turned off `dir` by its cone, aimed at OKE `target` (-1 none).
+ * Returns the new shot or NULL when all are in flight. */
+static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float pos[3], const float dir_in[3],
+                          int target)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return NULL;
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        if (b->shots[i].live)
+            continue;
+        float dir[3] = {dir_in[0], dir_in[1], dir_in[2]};
+        float l = vlen3(dir);
+        if (l < 1e-6f) {
+            dir[0] = dir[2] = 0.0f;
+            dir[1] = 1.0f;
+        } else {
+            for (int k = 0; k < 3; k++)
+                dir[k] /= l;
+        }
+        float speed = bparam(bullet, 3, 100.0f);
+        if (!(speed >= 0.0f && speed < 10000.0f))
+            speed = 100.0f;
+        float jitter = bparam(bullet, 4, 0.0f);
+        if (jitter != 0.0f && jitter > -1000.0f && jitter < 1000.0f)
+            speed += rand01(b) * jitter;
+        cone_jitter(b, bullet, dir);
+        float gscale = b->bullet_gravity > 0.0f ? b->bullet_gravity : 1.0f;
+        float drag = 0.0f, min_speed = 0.0f, fall = 0.0f;
+        if (bparam(bullet, 10, NO_FLOAT) < NO_FLOAT || gscale > 1.0f) {
+            fall = bparam(bullet, 12, 0.0f) * gscale;
+            if (!(fall > 0.0f && fall < 100000.0f))
+                fall = 0.0f;
+            drag = bparam(bullet, 6, 0.0f);
+            if (!(drag > 0.0f && drag < 1000.0f))
+                drag = 0.0f;
+            min_speed = bparam(bullet, 3, 0.0f) * 0.5f;
+        }
+        Shot *s = &b->shots[i];
+        *s = (Shot){0};
+        s->live = true;
+        s->owner = side;
+        s->x = pos[0];
+        s->y = pos[2];
+        s->z = pos[1];
+        s->vx = dir[0] * speed;
+        s->vz = dir[1] * speed;
+        s->vy = dir[2] * speed;
+        s->drag = drag;
+        s->min_speed = min_speed;
+        s->fall = fall;
+        s->falloff_after = bparam(bullet, 11, NO_FLOAT);
+        s->attack = bullet_stat(bullet, 0);
+        s->heat = bullet_stat(bullet, 1);
+        s->flags = bullet_stat(bullet, 2);
+        s->mine = -1;
+        s->from = from;
+        s->bullet = bullet;
+        flight_setup(b, s, bullet, target, pos, dir);
+        return s;
+    }
+    return NULL;
+}
+
+/* A mine's child bullet from x, y at world height z, at OKE `target` (its bone 0).
+ * FUN_088167a8 aims it by the pitch and turn to that point; for child bullet 0x46
+ * the pitch is kept at least 45 degrees up (and at most straight up). */
+static void fire_child(Battle *b, int from, float x, float y, float z, int target, int bullet)
+{
+    float pos[3] = {x, z, y}, tp[3];
+    if (!target_point(b, target, tp))
+        return;
+    float dir[3] = {tp[0] - x, tp[1] - z, tp[2] - y};
+    if (bullet == 0x46) {
+        float hz = hypotf(dir[0], dir[2]);
+        if (dir[1] < hz) { /* under 45 degrees up: 45 up along the same turn */
+            dir[1] = hz > 0.0f ? hz : 1.0f;
+        }
+    }
+    spawn_bullet(b, from, b->oke[from].side, bullet, pos, dir, target);
+}
+
+/* A shot ends: its slot is free again (the bullet manager's state 2). */
+static void end_shot(Battle *b, Shot *s, int why)
+{
+    s->live = false;
+    if (b->shot_end)
+        b->shot_end(b->shot_end_user, s, why);
+}
+
+/* FUN_08813fa4: a bullet whose own row of 0x08bcb1a4 has flag 0x20 (+8) blasts the
+ * place where it hit an OKE or the ground, within 30 units (3D):
+ * - kind (+0x10) 0x11 (FUN_08816138): every mine of every side within 30 blows up
+ *   (state 2; FUN_08816014 plays its dispenser row's effect +4 and sound +8);
+ * - any other kind (FUN_0881f11c, 30, min 10, max 50): every live OKE but the
+ *   shooter (the bullet's +0x1b4 is the shooter's index, compared with the OKE's
+ *   own; so team-mates are hurt too) whose bone 0 (FUN_0883d5c0 +0x30) is within 30
+ *   gets a hit of max(10, (30 - d) / 30 x 50) damage, no heat, flags 0x20, through
+ *   its hit handler; the target it hit directly is not left out, so it takes both.
+ * Then effect 0x30 (on an OKE) or 0x10 (on the ground) plays with the hit's matrix,
+ * as well as the bullet's own hit effect. The blast hit record's box (word 4 = 0)
+ * is taken as "no part" (bone -1, class 0): guess. */
+static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, float hy);
+static void add_fx(Battle *b, int effect, float x, float h, float y);
+
+/* FUN_08816138(30): every mine of every side within 30 units (3D) of the point
+ * blows up (state 2); FUN_08816014 plays its dispenser row's sound (+8) and
+ * effect (+4) where it is. */
+static void blow_mines(Battle *b, float x, float y, float z, const Shot *except)
+{
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot *m = &b->shots[i];
+        if (!m->live || m->mine < 0 || m == except)
+            continue;
+        float dx = m->x - x, dy = m->y - y, dz = m->z - z;
+        if (sqrtf(dx * dx + dy * dy + dz * dz) >= 30.0f)
+            continue;
+        uint32_t d = 0x003C78DCu + (uint32_t)m->mine * 0x34;
+        emit(b, word_at(d + 8, -1), m->x, m->y);
+        add_fx(b, word_at(d + 4, -1), m->x, m->z - ground_at(b, m->x, m->y), m->y);
+        end_shot(b, m, SHOT_END_MINE);
+    }
+}
+
+/* FUN_0881f11c(radius, OKE manager, centre, who, min, max): every live OKE but
+ * `who` (an OKE index) whose bone 0 is within `radius` of the centre (3D) gets a
+ * hit of max(min, (radius - d) / radius x max) damage, no heat, flags 0x20,
+ * through its hit handler (no part: guess), pushed away from the centre. */
+static void area_hit(Battle *b, float x, float z, float y, float radius, int who, float lo, float hi)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        float tp[3];
+        if (i == who || !target_point(b, i, tp))
+            continue;
+        float dx = tp[0] - x, dz = tp[1] - z, dy = tp[2] - y;
+        float d = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (d >= radius)
+            continue;
+        Shot h = {0};
+        h.live = true;
+        h.owner = who >= 0 && who < b->count ? b->oke[who].side : -1;
+        h.from = who;
+        h.bullet = -1;
+        h.attack = (int)fmaxf(lo, (radius - d) / radius * hi);
+        h.heat = 0;
+        h.flags = 0x20;
+        h.falloff_after = 3.4e38f;
+        h.vx = dx;
+        h.vy = dy;
+        receive_hit(e, &h, -1, 0, tp[0], tp[2]);
+    }
+}
+
+static void bullet_blast(Battle *b, const Shot *s, float x, float z, float y, bool ground, const float dir[3])
+{
+    if (s->bullet < 0 || s->bullet >= NO_BULLET)
+        return;
+    uint32_t row = 0x003C71A4u + (uint32_t)s->bullet * 0x14;
+    if (!(word_at(row + 8, 0) & 0x20))
+        return;
+    if (word_at(row + 0x10, 0) == 0x11) {
+        blow_mines(b, x, y, z, s);
+    } else {
+        area_hit(b, x, z, y, 30.0f, s->from, 10.0f, 50.0f);
+    }
+    add_fx_dir(b, ground ? 0x10 : 0x30, x, ground ? 0.0f : z - ground_at(b, x, y), y, dir);
+}
+
+/* FUN_08811580: a bullet splits. Its children (row word 2, word 3 of them) leave
+ * from its place along its flight `dir`, each through FUN_08811940 (its own speed,
+ * cone and flight), aimed at its target; the split's effect plays with the
+ * bullet's matrix and its sound at its place; the bullet ends. */
+static void split_shot(Battle *b, Shot *s, const float dir[3])
+{
+    Shot p = *s; /* the children may take its slot */
+    end_shot(b, s, SHOT_END_SPLIT);
+    int child = split_word(p.bullet, 2, NO_BULLET), n = split_word(p.bullet, 3, 0);
+    float pos[3] = {p.x, p.z, p.y};
+    /* no child and kind 0x11 (bullet stats +0x10): the mines within 30 blow up */
+    if (child == NO_BULLET && p.bullet >= 0 && word_at(0x003C71A4u + (uint32_t)p.bullet * 0x14 + 0x10, 0) == 0x11)
+        blow_mines(b, p.x, p.y, p.z, NULL);
+    /* FUN_08811940 for children 0x43 / 0x44: the ground mines (dispenser +0x18 =
+     * 13; FUN_08816218) or the aerial ones (14; FUN_08816354) of either side within
+     * 100 of where they start, up to 8; child k homes on the (k mod count)th. */
+    uint32_t homes[8];
+    int n_homes = 0;
+    if (child == 0x43 || child == 0x44)
+        for (int i = 0; i < MAX_SHOTS && n_homes < 8; i++) {
+            const Shot *m = &b->shots[i];
+            if (!m->live || m->mine < 0 || m->mine >= NO_DISPENSER ||
+                word_at(0x003C78DCu + (uint32_t)m->mine * 0x34u + 0x18u, 0) != (child == 0x43 ? 13 : 14))
+                continue;
+            float d[3] = {m->x - p.x, m->z - p.z, m->y - p.y};
+            if (vlen3(d) < 100.0f)
+                homes[n_homes++] = m->serial;
+        }
+    if (child != NO_BULLET)
+        for (int k = 0; k < n && k < 64; k++) {
+            Shot *c = spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target);
+            if (c && n_homes > 0)
+                c->home_mine = homes[k % n_homes];
+        }
+    int fx = split_word(p.bullet, 0, 0x32);
+    if (fx != 0x32)
+        add_fx_dir(b, fx, p.x, p.z - ground_at(b, p.x, p.y), p.y, dir);
+    emit(b, split_word(p.bullet, 1, -1), p.x, p.y);
+}
+
+/* The bullet update's split test (FUN_088125e0) for a bullet whose split row has a
+ * reach, once it is over 1/6 s old: after its split time; or, for most, when an OKE
+ * of its target's team stands within the reach across the ground and within 45
+ * degrees of its heading (FUN_088206b4 -> FUN_0887e86c); bullets 10-12 instead
+ * turn straight at their target when it is within the reach and in front
+ * (FUN_0881efcc, under 90 degrees) and split. `dir` gets the direction to split
+ * along. */
+static bool split_due(Battle *b, const Shot *s, float dir[3])
+{
+    if (s->bullet < 0 || !(s->split_at < NO_FLOAT))
+        return false;
+    float reach = split_float(s->bullet, 4, NO_FLOAT);
+    if (!(reach < NO_FLOAT)) { /* no reach: only the time (bVar1 = +0x198 < age) */
+        float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
+        for (int k = 0; k < 3; k++)
+            dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
+        return s->age > s->split_at;
+    }
+    if (s->age <= 1.0f / 6.0f)
+        return false;
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
+    if (l < 1e-6f)
+        return s->age > s->split_at;
+    for (int k = 0; k < 3; k++)
+        dir[k] = v[k] / l;
+    if (s->age > s->split_at)
+        return true;
+    if (s->target < 0 || s->target >= b->count)
+        return false;
+    if (s->bullet >= 10 && s->bullet <= 12) {
+        float tp[3];
+        if (!target_point(b, s->target, tp))
+            return false;
+        float d[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y}, dl = vlen3(d);
+        if (dl >= reach || dl < 1e-4f || (d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2]) / dl <= 0.0f)
+            return false;
+        for (int k = 0; k < 3; k++)
+            dir[k] = d[k] / dl;
+        return true;
+    }
+    int team = b->oke[s->target].side;
+    float hl = hypotf(s->vx, s->vy);
+    for (int i = 0; i < b->count; i++) {
+        const Oke *e = &b->oke[i];
+        if (e->side != team || e->hp <= 0)
+            continue;
+        float dx = e->x - s->x, dy = e->y - s->y, d = hypotf(dx, dy);
+        if (d >= reach || hl < 1e-6f)
+            continue;
+        if (d < 1e-4f || (dx * s->vx + dy * s->vy) / (d * hl) > cosf(45.0f * DEG))
+            return true;
+    }
+    return false;
+}
+
+/* The move's own part for a flying bullet (FUN_088125e0): one that turns heads for
+ * its target's point by at most its turn rate (FUN_08b53a10 about the cross of its
+ * flight and the way there), keeping its speed; then it gains its acceleration
+ * along its flight up to its top speed. */
+static bool option_running(const Oke *o, int type);
+
+/* A bullet 0x43 / 0x44's mine, if it is still out (FUN_08815ec0 by its number). */
+static const Shot *home_mine_of(const Battle *b, const Shot *s)
+{
+    if (!s->home_mine)
+        return NULL;
+    for (int i = 0; i < MAX_SHOTS; i++)
+        if (b->shots[i].live && b->shots[i].mine >= 0 && b->shots[i].serial == s->home_mine)
+            return &b->shots[i];
+    return NULL;
+}
+
+/* FUN_088125e0's aim point for a turning bullet (bullet table +0x20 > 0):
+ * - bullet 0x30 (the Flying Decoy) aims 1 over itself: it climbs;
+ * - bullets 0x43 / 0x44 home on their mine (+0x1c0, FUN_08815ec0), while it is there;
+ * - the rest aim at their target's bone 0 (FUN_0881efcc). When the target runs
+ *   Interference (option 1: the OKE manager's flag +0x20 + index x 4, set from
+ *   FUN_0883dfec each frame), the bullet only aims every 0.2 s (+0x1ac), at the
+ *   target moved 15 along its own x and its own y axis, each way at random; in
+ *   between it doesn't turn. Then the nearest Flying Decoy (bullet stats kind
+ *   0x12) the target itself let go of under 1.8 s ago takes the aim instead
+ *   (FUN_088113f8). */
+static bool shot_aim(Battle *b, Shot *s, const float dir[3], float dt, float tp[3])
+{
+    if (s->bullet == 0x30) {
+        tp[0] = s->x;
+        tp[1] = s->z + 1.0f;
+        tp[2] = s->y;
+        return true;
+    }
+    if (s->bullet == 0x43 || s->bullet == 0x44) {
+        const Shot *m = home_mine_of(b, s);
+        if (!m)
+            return false;
+        tp[0] = m->x;
+        tp[1] = m->z;
+        tp[2] = m->y;
+        return true;
+    }
+    if (s->target < 0 || s->target >= b->count)
+        return false;
+    bool aim;
+    if (option_running(&b->oke[s->target], 1)) {
+        s->jam_left -= dt;
+        aim = s->jam_left <= 0.0f && target_point(b, s->target, tp);
+        if (s->jam_left <= 0.0f) {
+            if (aim) { /* the bullet's x axis (across, level) and y axis (its up) */
+                float rx = dir[2], rz = -dir[0], rl = hypotf(rx, rz);
+                float ax[3] = {rl > 1e-6f ? rx / rl : 1.0f, 0.0f, rl > 1e-6f ? rz / rl : 0.0f};
+                float ay[3] = {dir[1] * ax[2] - dir[2] * ax[1], dir[2] * ax[0] - dir[0] * ax[2],
+                               dir[0] * ax[1] - dir[1] * ax[0]};
+                float sx = (rnd(b) & 1) ? 15.0f : -15.0f, sy = (rnd(b) & 1) ? 15.0f : -15.0f;
+                for (int k = 0; k < 3; k++)
+                    tp[k] += ax[k] * sx + ay[k] * sy;
+            }
+            s->jam_left = 0.2f;
+        }
+    } else {
+        aim = target_point(b, s->target, tp);
+    }
+    if (!aim)
+        return false;
+    float best = 3.4e38f;
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const Shot *d = &b->shots[i];
+        if (!d->live || d->mine >= 0 || d->melee || d->bullet < 0 || d->bullet >= NO_BULLET || d->from != s->target ||
+            d->age >= 1.8f || word_at(0x003C71A4u + (uint32_t)d->bullet * 0x14 + 0x10, 0) != 0x12)
+            continue;
+        float dx = d->x - s->x, dy = d->y - s->y, dz = d->z - s->z, dd = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (dd < best) {
+            best = dd;
+            tp[0] = d->x;
+            tp[1] = d->z;
+            tp[2] = d->y;
+        }
+    }
+    return true;
+}
+
+static void steer_shot(Battle *b, Shot *s, float dt)
+{
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v), tp[3];
+    if (l < 1e-6f)
+        return;
+    float dir[3] = {v[0] / l, v[1] / l, v[2] / l};
+    if (s->turn > 0.0f && shot_aim(b, s, dir, dt, tp)) {
+        float to[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y};
+        turn_towards_dir(dir, to, s->turn * dt);
+    }
+    if (s->accel > 0.0f) {
+        for (int k = 0; k < 3; k++)
+            v[k] = dir[k] * l + dir[k] * s->accel * dt;
+        float nl = vlen3(v);
+        if (s->max_speed < NO_FLOAT && nl > s->max_speed)
+            for (int k = 0; k < 3; k++)
+                v[k] *= s->max_speed / nl;
+    } else {
+        for (int k = 0; k < 3; k++)
+            v[k] = dir[k] * l;
+    }
+    s->vx = v[0];
+    s->vz = v[1];
+    s->vy = v[2];
+}
+
+/* The ground's slope at x, y: its up direction (field x, height, y), as FUN_08860018
+ * reads the map's normal. */
+static void ground_normal(const Battle *b, float x, float y, float n[3])
+{
+    float hx = ground_at(b, x + 1.0f, y) - ground_at(b, x - 1.0f, y);
+    float hy = ground_at(b, x, y + 1.0f) - ground_at(b, x, y - 1.0f);
+    n[0] = -hx * 0.5f;
+    n[1] = 1.0f;
+    n[2] = -hy * 0.5f;
+    float l = vlen3(n);
+    for (int k = 0; k < 3; k++)
+        n[k] /= l;
+}
+
+static void add_fx(Battle *b, int effect, float x, float h, float y);
+static int scenery_near(const Battle *b, float x, float y, float z, float margin);
+
+/* The nearest live enemy of the mine's side across the ground within `reach`
+ * whose own point (CBattleOke +0x74: where it stands, its leap included; not its
+ * centre) is between `lo` and `hi` above the mine (FUN_088151f8). `kind` 5 takes
+ * any body; another value only bodies of that move type (FUN_0883d694, e.g. 4 the
+ * flyers). With `scaled` the low limit is lo x (distance / reach, kept to 0.3-1)
+ * (FUN_08815430). */
+static Oke *mine_search_k(Battle *b, const Shot *s, float reach, float lo, float hi, float *dist, int kind,
+                          bool scaled)
+{
+    Oke *best = NULL;
+    float d = 0.0f;
+    for (int i = 0; i < b->count; i++) {
         Oke *c = &b->oke[i];
+        if (c->side == s->owner || c->hp <= 0 || (kind != 5 && c->motion.move_type != kind))
+            continue;
         float cd = hypotf(c->x - s->x, c->y - s->y);
-        if (c->side != s->owner && c->hp > 0 && (!e || cd < d)) {
-            e = c;
+        if (cd > reach)
+            continue;
+        float k = scaled ? SDL_clamp(cd / reach, 0.3f, 1.0f) : 1.0f;
+        float dz = ground_at(b, c->x, c->y) + c->motion.h - s->z;
+        if (dz < lo * k || dz > hi)
+            continue;
+        if (!best || cd < d) {
+            best = c;
             d = cd;
         }
     }
-    if (e) {
-        dx = e->x - s->x;
-        dy = e->y - s->y;
-    }
-    bool found = e && d <= float_at(row + 0x30, 40.0f);
-    if (word_at(row + 0x20, 0) == 0) {
-        if (found && d > 0.0f) {
-            s->vx += dx / d * 1.5f;
-            s->vy += dy / d * 1.5f;
+    if (dist)
+        *dist = d;
+    return best;
+}
+
+static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float hi, float *dist)
+{
+    Oke *best = NULL;
+    float d = 0.0f;
+    for (int i = 0; i < b->count; i++) {
+        Oke *c = &b->oke[i];
+        if (c->side == s->owner || c->hp <= 0)
+            continue;
+        float cd = hypotf(c->x - s->x, c->y - s->y);
+        if (cd > reach)
+            continue;
+        float dz = ground_at(b, c->x, c->y) + c->motion.h - s->z;
+        if (dz < lo || dz > hi)
+            continue;
+        if (!best || cd < d) {
+            best = c;
+            d = cd;
         }
-    } else if (s->rounds > 0) {
-        s->cool = fmaxf(0.0f, s->cool - 1.0f / 30.0f);
-        if (found && s->cool == 0.0f) {
-            int n = word_at(row + 0x10, 1);
-            for (int k = 0; k < n && k < 8; k++)
-                fire_child(b, s->from, s->x, s->y, s->z, e->x, e->y, root_height(e) + e->motion.h,
-                           word_at(row + 0x0c, NO_BULLET));
-            s->cool = 0.5f;
-            if (--s->rounds == 0)
-                s->live = false;
+    }
+    if (dist)
+        *dist = d;
+    return best;
+}
+
+/* An aerial mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 14; Avalanche,
+ * Kraken, Wisp, Forest Fire, Valkyrie). Its velocity is in units a frame in the
+ * game; here a second (x30). Each frame it climbs or sinks towards its height
+ * (+0xd0: the muzzle's + 30 to 50, set at launch) by 1/30 a frame each frame, at
+ * most 0.5 a frame (15 a second), so it bobs about it; across the ground it slows
+ * x0.95 a frame. Once at its height it searches (+0x1c: 0 = a FLYING enemy (move
+ * type 4, the search's last argument) within 50 at any height, whose bone 0
+ * (FUN_0883d5c0, but at least 15 over its ground) becomes its height, then one
+ * within +0x30 that stands within 8 of its height;
+ * 1 = one within +0x30 standing more than 8 below it). As the code reads, an OKE
+ * walking on the ground is always 15 or more below such a mine, so Avalanche and
+ * Wisp only shoot at OKEs up in the air (their help text: "OKEs that get too
+ * close"; not checked against PPSSPP). +0x20 = 0 steers at the enemy across the
+ * ground (6.5 a frame each second); 2 fires +0x10 of bullet +0x0c at it every
+ * 0.5 s (effect 0x20, ef_fsp01), +0x14 volleys, then ends in a puff of smoke
+ * (effect 0x22). Touching an OKE blows it up (mine_contact). The low-gravity
+ * branch (FUN_0885fcd4 = 1, which lands it with FUN_088156c8) is not ported. */
+static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
+{
+    const float dt = 1.0f / 30.0f;
+    /* steer up or down towards the height, the climb capped at 0.5 a frame */
+    float steer = s->z > s->hover_z ? -1.0f : 1.0f;
+    s->vz = SDL_clamp(s->vz + steer * dt * 30.0f, -15.0f, 15.0f);
+    if (!s->hovering && s->hover_z <= s->z)
+        s->hovering = true;
+    Oke *e = NULL;
+    if (s->hovering) {
+        if (word_at(row + 0x1c, 0) == 0) {
+            /* FUN_088151f8(50, ..., 4): only flying bodies */
+            Oke *far = mine_search_k(b, s, 50.0f, -3.4e38f, 3.4e38f, NULL, 4, false);
+            float tp[3];
+            if (far && target_point(b, far->index, tp))
+                s->hover_z = fmaxf(tp[1], ground_at(b, far->x, far->y) + 15.0f);
+            e = mine_search(b, s, float_at(row + 0x30, 35.0f), -8.0f, 8.0f, NULL);
+        } else {
+            e = mine_search(b, s, float_at(row + 0x30, 35.0f), -3.4e38f, -8.0f, NULL);
+        }
+        s->cool = fmaxf(0.0f, s->cool - dt);
+    }
+    int mode = word_at(row + 0x20, 2);
+    if (mode == 0 && e) { /* steer at it: (0, 0, 6.5) turned to face it, x dt a frame */
+        float d = hypotf(e->x - s->x, e->y - s->y);
+        if (d > 0.0f) {
+            s->vx += (e->x - s->x) / d * 6.5f;
+            s->vy += (e->y - s->y) / d * 6.5f;
         }
     }
     s->vx *= 0.95f;
     s->vy *= 0.95f;
+    if (mode == 2 && e && s->rounds > 0 && s->cool == 0.0f) {
+        int n = word_at(row + 0x10, 1);
+        for (int k = 0; k < n && k < 32; k++)
+            fire_child(b, s->from, s->x, s->y, s->z, e->index, word_at(row + 0x0c, NO_BULLET));
+        s->cool = 0.5f;
+        add_fx(b, 0x20, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        if (--s->rounds == 0) {
+            add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+            end_shot(b, s, SHOT_END_MINE);
+        }
+    }
+}
+
+/* Does the mine at its place touch the ground (FUN_088156c8)? Then it sits on it.
+ * The game keeps the model's lowest point on the ground (its box +4); the port
+ * keeps the mine's point on it (guess: the models are small). */
+static bool mine_on_ground(Battle *b, Shot *s)
+{
+    float g = ground_at(b, s->x, s->y);
+    if (g < s->z)
+        return false;
+    s->z = g;
+    return true;
+}
+
+/* A ground mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 13). The game keeps
+ * its velocity in units a frame (here a second, x30) and adds 9.8 x the step of
+ * gravity to it each frame (so here 9.8 a frame).
+ * - Thrown (state 0): falls, x0.95 a frame, until it lands (then still, state 1).
+ * - Kicked by its owner (state 3, FUN_0881504c): there the velocity is a second's;
+ *   it slides, x0.95, until under 0.1, then sits (state 1; or falls, state 0, if it
+ *   isn't a roller).
+ * - Down (state 1): it searches by its +0x1c: 0 the nearest enemy within +0x30 at
+ *   least 12 above it (less near it, FUN_08815430: anti-air), 1 one within +0x30
+ *   standing -10 to 8 of its height (FUN_088151f8). Then by +0x20:
+ *   0 rolls: pushed 1.5 across the ground towards the target, x0.95, and within 12
+ *     of it jumps at it (0-2 a frame, 30 degrees up, effect 0x22); its contact
+ *     blows it up (mine_contact);
+ *   1 pops up: still until a target is found, then jumps 3 a frame 85 degrees up
+ *     (effect 0x22) and fires while falling faster than 0.8 a frame;
+ *   2 fires whenever it has a target.
+ *   Firing: +0x10 of child +0x0c at the target's bone 0, every 0.5 s (effect 0x20),
+ *   +0x14 volleys, then it ends (effect 0x22). Beyond 500 from the centre it ends.
+ * The push is taken flat across the ground (the game turns it into the ground's
+ * slope) and the roll's turning of the model isn't drawn: both simplified. */
+static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
+{
+    const float dt = 1.0f / 30.0f;
+    int mode = word_at(row + 0x20, 2);
+    if (s->mstate == 0) {
+        s->vz -= 9.8f;
+        s->x += s->vx * dt;
+        s->y += s->vy * dt;
+        s->z += s->vz * dt;
+        s->vx *= 0.95f;
+        s->vy *= 0.95f;
+        s->vz *= 0.95f;
+        if (mine_on_ground(b, s)) {
+            s->vx = s->vy = s->vz = 0.0f;
+            s->mstate = 1;
+        }
+    } else if (s->mstate == 3) {
+        s->vz -= 9.8f * dt;
+        s->x += s->vx * dt;
+        s->y += s->vy * dt;
+        s->z += s->vz * dt;
+        s->vx *= 0.95f;
+        s->vy *= 0.95f;
+        s->vz *= 0.95f;
+        if (fabsf(s->vx + s->vy) <= 0.1f) {
+            s->vx = s->vy = s->vz = 0.0f;
+            s->mstate = mode == 0 ? 1 : 0;
+        }
+        mine_on_ground(b, s);
+    }
+    if (s->mstate == 1) {
+        int how = word_at(row + 0x1c, 0);
+        float reach = float_at(row + 0x30, 35.0f);
+        Oke *e = how == 0   ? mine_search_k(b, s, reach, 12.0f, 3.4e38f, NULL, 5, true)
+                 : how == 1 ? mine_search_k(b, s, reach, -10.0f, 8.0f, NULL, 5, false)
+                            : NULL;
+        s->cool = fmaxf(0.0f, s->cool - dt);
+        float ux = 0.0f, uy = 0.0f, d = 0.0f;
+        if (e) {
+            d = hypotf(e->x - s->x, e->y - s->y);
+            if (d > 0.0f) {
+                ux = (e->x - s->x) / d;
+                uy = (e->y - s->y) / d;
+            }
+        }
+        bool fire = false, smoke = false;
+        if (mode == 0) {
+            if (!s->jumped) {
+                s->vx += s->push_x;
+                s->vy += s->push_y;
+                s->vx *= 0.95f;
+                s->vy *= 0.95f;
+                s->vz *= 0.95f;
+            }
+            s->vz -= 9.8f;
+            s->x += s->vx * dt;
+            s->y += s->vy * dt;
+            s->z += s->vz * dt;
+            if (mine_on_ground(b, s)) {
+                s->vz = 0.0f;
+                s->jumped = false;
+            }
+            s->push_x = s->push_y = 0.0f;
+            if (e && !s->jumped) {
+                if (d <= 12.0f) { /* the jump: (0, 0, rand x 2) a frame, 30 degrees up */
+                    float v = (float)(rnd(b) % 10000) / 10000.0f * 2.0f * 30.0f;
+                    s->vx = ux * v * 0.8660254f;
+                    s->vy = uy * v * 0.8660254f;
+                    s->vz = v * 0.5f;
+                    s->jumped = smoke = true;
+                }
+                s->push_x = ux * 1.5f;
+                s->push_y = uy * 1.5f;
+            }
+        } else if (mode == 1) {
+            s->vz -= 9.8f;
+            s->x += s->vx * dt;
+            s->y += s->vy * dt;
+            s->z += s->vz * dt;
+            bool down = mine_on_ground(b, s);
+            if (down)
+                s->vx = s->vy = s->vz = 0.0f;
+            if (s->jumped) {
+                if (down)
+                    s->jumped = false;
+                fire = e && s->jumped && s->vz < -0.8f * 30.0f;
+            } else if (e) { /* pop up: (0, 0, 3) a frame turned 85 degrees up at it */
+                s->vx = ux * 3.0f * 30.0f * 0.08715574f;
+                s->vy = uy * 3.0f * 30.0f * 0.08715574f;
+                s->vz = 3.0f * 30.0f * 0.9961947f;
+                s->jumped = smoke = true;
+            }
+        } else {
+            s->vz -= 9.8f;
+            s->x += s->vx * dt;
+            s->y += s->vy * dt;
+            s->z += s->vz * dt;
+            if (mine_on_ground(b, s))
+                s->vx = s->vy = s->vz = 0.0f;
+            fire = e != NULL;
+        }
+        if (smoke)
+            add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        if (fire && s->rounds > 0 && s->cool == 0.0f) {
+            int n = word_at(row + 0x10, 1);
+            for (int k = 0; k < n && k < 32; k++)
+                fire_child(b, s->from, s->x, s->y, s->z, e->index, word_at(row + 0x0c, NO_BULLET));
+            s->cool = 0.5f;
+            add_fx(b, 0x20, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+            if (--s->rounds == 0) {
+                add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+                end_shot(b, s, SHOT_END_MINE);
+                return;
+            }
+        }
+    }
+    if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f || fabsf(s->z) > 500.0f)
+        end_shot(b, s, SHOT_END_FIELD);
+}
+
+static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES]);
+
+/* CBattleScene::Collision (FUN_08865a2c), the OKE-mine pairs. The OKE that laid
+ * the mine (+0xc4, the OKE's index) is left out for its first 0.3 s (0x08bcb8d8).
+ * An OKE of the mine's team (+0xc8; FUN_0883d60c, the team the judge counts by)
+ * kicks it away once it is over 0.3 s old (FUN_0881504c: a ground mine that is
+ * down slides off at 10-15 a second, state 3; an aerial one gets 2.5-5); one of
+ * another team whose hit boxes (FUN_08849684, 32 of them) meet the mine's box takes
+ * a hit of the dispenser's +0x24 attack and +0x28 heat, flags 0x10, and the mine
+ * blows up (FUN_08816014: its sound +8 and effect +4). The mine's box is taken as a
+ * 1-unit ball and the pairs' first, broad test as the same box test (guess: the
+ * game uses its model's box). */
+static void mine_contact(Battle *b, Shot *s, uint32_t row)
+{
+    for (int i = 0; i < b->count && s->live; i++) {
+        Oke *e = &b->oke[i];
+        if (e->hp <= 0 || (i == s->from && s->age <= 0.3f))
+            continue;
+        if (hypotf(e->x - s->x, e->y - s->y) > 40.0f)
+            continue;
+        OkeObb box[OKE_BOXES];
+        int n = field_boxes(e, box), hit = -1;
+        float p[3] = {s->x, s->z - ground_at(b, e->x, e->y), s->y};
+        for (int k = 0; k < n && hit < 0; k++) {
+            bool in = true;
+            for (int a = 0; a < 3 && in; a++) {
+                float dd = 0.0f;
+                for (int r = 0; r < 3; r++)
+                    dd += (p[r] - box[k].c[r]) * box[k].ax[a][r];
+                in = fabsf(dd) <= box[k].h[a] + 1.0f;
+            }
+            if (in)
+                hit = k;
+        }
+        if (n == 0 && hypotf(e->x - s->x, e->y - s->y) < OKE_RADIUS && p[1] >= e->motion.h - 1.0f &&
+            p[1] <= e->motion.h + 10.0f)
+            hit = OKE_BOXES; /* no skeleton: a column stands in */
+        if (hit < 0)
+            continue;
+        if (e->side == s->owner) {
+            if (s->age > 0.3f && (s->hover || s->mstate == 1)) {
+                float dx = s->x - e->x, dy = s->y - e->y, l = hypotf(dx, dy);
+                if (l > 1e-6f) {
+                    float r = (float)(rnd(b) % 10000) / 10000.0f;
+                    float v = s->hover ? 2.5f + r * 2.5f : 10.0f + r * 5.0f;
+                    s->vx = dx / l * v;
+                    s->vy = dy / l * v;
+                    if (!s->hover) {
+                        s->vz = 0.0f;
+                        s->mstate = 3;
+                    }
+                }
+            }
+            continue;
+        }
+        Shot h = *s;
+        h.attack = word_at(row + 0x24, 0);
+        h.heat = word_at(row + 0x28, 0);
+        h.flags = 0x10;
+        h.age = 0.0f;
+        h.falloff_after = 3.4e38f;
+        h.melee = false;
+        int bone = hit < n && e->motion.s ? e->motion.s->box[hit].bone : -1, cls = 0;
+        if (bone >= 0 && e->motion.s)
+            cls = e->motion.s->box[hit].cls;
+        receive_hit(e, &h, bone >= 0 && bone < OKE_BONES ? bone : -1, cls, s->x, s->y);
+        emit(b, word_at(row + 8, -1), s->x, s->y);
+        add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        end_shot(b, s, SHOT_END_MINE);
+    }
+}
+
+/* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). For its first
+ * 0.15 s it trails smoke (effect 0x22 each frame). It moves by its velocity each
+ * frame, damped x0.95. An aerial mine: aerial_mine_tick. A ground mine: the search
+ * (FUN_088151f8) finds the nearest enemy within +0x30 across the ground. With +0x20
+ * = 0 the mine rolls at it, 1.5 a frame-second of push; otherwise it fires +0x10 of
+ * its child bullet (+0x0c) at it every 0.5 s, +0x14 times, then is spent. */
+static void mine_tick(Battle *b, Shot *s)
+{
+    uint32_t row = 0x003C78DCu + (uint32_t)s->mine * 0x34;
+    if (s->age < 0.15f)
+        add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+    if (s->hover)
+        aerial_mine_tick(b, s, row);
+    else
+        ground_mine_tick(b, s, row);
+    if (s->live)
+        mine_contact(b, s, row);
+    /* Collision (FUN_08865a2c): a mine whose box meets a standing scenery object's
+     * box blows up (+0xb0 = 2, FUN_08816014: its sound and effect); the object takes
+     * nothing. The mine's box is taken as a 1-unit ball (the game: its model's box). */
+    if (s->live && scenery_near(b, s->x, s->y, s->z, 1.0f) >= 0) {
+        emit(b, word_at(row + 8, -1), s->x, s->y);
+        add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        end_shot(b, s, SHOT_END_MINE);
+    }
 }
 
 static void to_field(const Oke *o, const float p[3], float out[3]);
@@ -827,6 +1705,31 @@ static void muzzle_point(const Oke *o, int slot, float out[3])
     out[2] = o->y;
 }
 
+/* FUN_08810edc's turn: unit vector `dir` (x, height, y) turns towards `to` by the
+ * angle between them, but at most `max` radians. */
+static void turn_towards_dir(float dir[3], const float to[3], float max)
+{
+    float n = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    if (n < 0.001f)
+        return;
+    float t[3] = {to[0] / n, to[1] / n, to[2] / n};
+    float c = SDL_clamp(dir[0] * t[0] + dir[1] * t[1] + dir[2] * t[2], -1.0f, 1.0f);
+    float a = acosf(c);
+    if (a < 0.001f)
+        return;
+    if (a <= max) {
+        memcpy(dir, t, sizeof t);
+        return;
+    }
+    /* rotate dir by `max` in the plane of dir and t */
+    float p[3] = {t[0] - c * dir[0], t[1] - c * dir[1], t[2] - c * dir[2]};
+    float pn = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+    if (pn < 0.0001f)
+        return;
+    for (int k = 0; k < 3; k++)
+        dir[k] = dir[k] * cosf(max) + p[k] / pn * sinf(max);
+}
+
 /* `tz`: the aim point's height over the ground there, or a negative value to fly
  * level (along the muzzle's height in the world, so rising ground can stop it). */
 static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed, int weapon, float spread_max,
@@ -855,13 +1758,18 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             float falloff = bullet >= 0 && bullet < NO_BULLET
                                 ? float_at(0x00465CA0u + (uint32_t)bullet * 0x34, 3.4e38f) /* +0x2c */
                                 : 3.4e38f;
-            /* +0x28 finite: a ballistic bullet (the bullet update, FUN_08812xxx,
-             * sets its flag from that alone). It slows by +0x18 a second down to
-             * half its base speed (+0xc) and falls by +0x30 x gravity (no height
-             * here), and homes by +0x24 (0 for every bullet). */
-            float drag = 0.0f, min_speed = 0.0f;
+            /* +0x28 finite: a ballistic bullet (the bullet update, FUN_088125e0,
+             * sets its flag from that alone; with the bullet gravity scale above 1
+             * FUN_08811940 makes every bullet ballistic at once). It slows by +0x18
+             * a second down to half its base speed (+0xc), falls by +0x30 x the
+             * scale a second (Shot.fall), and homes by +0x24 (0 for every bullet). */
+            float drag = 0.0f, min_speed = 0.0f, fall = 0.0f;
+            float gscale = b->bullet_gravity > 0.0f ? b->bullet_gravity : 1.0f;
             if (bullet >= 0 && bullet < NO_BULLET &&
-                float_at(0x00465C9Cu + (uint32_t)bullet * 0x34, 3.4e38f) < 3.4e38f) {
+                (float_at(0x00465C9Cu + (uint32_t)bullet * 0x34, 3.4e38f) < 3.4e38f || gscale > 1.0f)) {
+                fall = float_at(0x00465CA4u + (uint32_t)bullet * 0x34, 0.0f) * gscale; /* +0x30 */
+                if (!(fall > 0.0f && fall < 100000.0f))
+                    fall = 0.0f;
                 drag = float_at(0x00465C8Cu + (uint32_t)bullet * 0x34, 0.0f);
                 min_speed = float_at(0x00465C80u + (uint32_t)bullet * 0x34, 0.0f) * 0.5f;
                 if (!(drag > 0.0f && drag < 1000.0f))
@@ -871,9 +1779,58 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  (ux * s + uy * c) * speed, drag, min_speed, 0.0f, falloff,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
-                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f};
+                                 bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u};
+            if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
+                /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
+                 * leaves the muzzle at rest and drops */
+                b->shots[i].vx = b->shots[i].vy = 0.0f;
+                speed = 0.0f;
+            }
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
+            if (!(bullet >= 0x14 && bullet <= 0x16)) {
+                /* FUN_08811940: the bullet's matrix turned off the aim by its row's
+                 * cone (FUN_08810cd8; the shotgun shells 8-10 degrees) */
+                Shot *sh = &b->shots[i];
+                float v[3] = {sh->vx, sh->vz, sh->vy}, l = vlen3(v);
+                if (l > 1e-6f) {
+                    for (int k = 0; k < 3; k++)
+                        v[k] /= l;
+                    cone_jitter(b, bullet, v);
+                    sh->vx = v[0] * l;
+                    sh->vz = v[1] * l;
+                    sh->vy = v[2] * l;
+                }
+            }
+            if (bullet >= 0x14 && bullet <= 0x16) {
+                /* The launcher shells' lob (FUN_08811940, bullets 0x14-0x16): the
+                 * shell leaves at its base speed (+0xc, no jitter) along the muzzle
+                 * turned at most 30 degrees towards the target (FUN_08810edc), plus
+                 * 0.5 x +0x30 x the flight time (distance / speed) upwards, so the
+                 * fall (+0x30, unscaled here) brings it down on the target. With no
+                 * target the lift is half the speed. */
+                float v = float_at(0x00465C80u + (uint32_t)bullet * 0x34, speed);
+                float g = float_at(0x00465CA4u + (uint32_t)bullet * 0x34, 0.0f);
+                Shot *sh = &b->shots[i];
+                if (v > 0.0f && v < 10000.0f) {
+                    float lift = v * 0.5f;
+                    float hz = hypotf(sh->vx, sh->vy);
+                    float dir[3] = {hz > 0.0f ? sh->vx / hz : ux, 0.0f, hz > 0.0f ? sh->vy / hz : uy};
+                    if (tz >= 0.0f) {
+                        float t[3] = {tx - mz[0], tz + ground_at(b, tx, ty) - mz[1], ty - mz[2]};
+                        float dist = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+                        if (dist > 0.001f) {
+                            turn_towards_dir(dir, t, 30.0f * DEG);
+                            lift = 0.5f * g * (dist / v);
+                        }
+                    }
+                    cone_jitter(b, bullet, dir); /* the shells' 8 degrees (FUN_08810cd8) */
+                    sh->vx = dir[0] * v;
+                    sh->vz = dir[1] * v + lift;
+                    sh->vy = dir[2] * v;
+                }
+            }
             int disp = word_at(0x003D1580u + (uint32_t)weapon * 20, NO_DISPENSER);
             if (disp != NO_DISPENSER && disp >= 0 && disp < 32) {
                 /* CBattleDispenser's launch (FUN_08815948): a velocity of +0x2c x
@@ -884,21 +1841,45 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 Shot *m = &b->shots[i];
                 m->vx = ux * v;
                 m->vy = uy * v;
-                m->drag = m->min_speed = 0.0f;
+                m->drag = m->min_speed = m->fall = 0.0f;
                 m->mine = disp;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
-                /* Stand-in: a ground mine drops from the muzzle to the ground. */
-                m->vz = m->hover ? 0.0f : -30.0f;
+                /* A ground mine is thrown from the muzzle and falls (state 0,
+                 * ground_mine_tick); the muzzle's pitch is taken as level (guess:
+                 * the game throws along the muzzle's +z). An aerial one climbs to
+                 * the muzzle's height + 30 to 50 (FUN_08815948: +0xd0 = 30 + rand x
+                 * 20 over the muzzle) and holds there. */
+                m->vz = 0.0f;
+                m->mstate = 0;
+                m->jumped = false;
+                m->push_x = m->push_y = 0.0f;
+                m->hover_z = mz[1] + 30.0f + (float)(rnd(b) % 10000) / 10000.0f * 20.0f;
+                m->hovering = false;
+                m->mine_dir[0] = ux;
+                m->mine_dir[1] = 0.0f;
+                m->mine_dir[2] = uy;
+            }
+            {
+                Shot *sh = &b->shots[i];
+                float pos[3] = {mz[0], mz[1], mz[2]}, dir[3] = {sh->vx, sh->vz, sh->vy};
+                float l = vlen3(dir);
+                for (int k = 0; k < 3 && l > 1e-6f; k++)
+                    dir[k] /= l;
+                /* FUN_08851d30 hands FUN_08811940 the OKE's target (FUN_0883d560: the
+                 * fire chip's lock, +0x9f78, else the searched enemy, +0x9f74), whatever
+                 * chip fired; a launcher shot with Firing Direction (sight mode 3) or a
+                 * held sight (+0x18 > 0) gets none. */
+                int tgt = o->target >= 0 && o->target < b->count ? o->target : -1;
+                if (is_launcher(weapon) && (o->aim_mode == 3 || o->sight_hold > 0.0f))
+                    tgt = -1;
+                flight_setup(b, sh, bullet, tgt, pos, dir);
             }
             if (report) {
+                /* the report and the flash along the muzzle's aim (FUN_0884cc40) */
                 emit(b, shot_se(weapon), o->x, o->y);
-                emit(b, launch_se(bullet), o->x, o->y);
-                /* the flash along the muzzle's aim (FUN_0884cc40), the launch smoke
-                 * (FUN_08811580) */
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
                 add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
-                add_fx_dir(b, launch_fx(bullet), mz[0], fx_h, mz[2], dir);
             }
             o->shots_fired++;
             return;
@@ -985,6 +1966,7 @@ static int t_start_reticle(PgChipTarget *t, int which)
         o->aiming = false;
         o->aim_mode = 0;
         o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
+        o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
         o->mark_bonus = 0.0f;
         oke_motion_clear_weapon(&o->motion); /* FUN_0883b1d0 -> FUN_088434a8 */
         return 0;
@@ -1104,16 +2086,24 @@ static void sight_tick(Oke *o)
         float speed = 0.0f;
         if (o->aiming && o->aim_mode == 1 && o->gun_raise >= 1.0f && o->lead_ok)
             speed = weapon_speed(o->weapon[o->firing >= 0 ? o->firing : o->readied]);
-        float tx, ty;
+        float tx, ty, tp[3];
         aim_point(o, e, speed, &tx, &ty);
-        o->sight_dist = hypotf(tx - o->x, ty - o->y);
+        /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
+         * are taken from the OKE's own point, on the ground under its centre. */
+        float base = ground_at(o->battle, o->x, o->y);
+        float th = target_point(o->battle, e->index, tp) ? tp[1] : base;
+        float hd = hypotf(tx - o->x, ty - o->y);
+        o->sight_dist = hypotf(hd, th - base);
         if (o->sight_hold > 0.0f) {
             o->sight_hold -= 1.0f / 30.0f;
         } else {
             o->sight_goal_prev = o->sight_goal;
             o->sight_goal = wrap180(atan2f(tx - o->x, -(ty - o->y)) / DEG - o->heading);
+            o->pitch_goal_prev = o->pitch_goal;
+            o->pitch_goal = atan2f(th - base, hd) / DEG;
         }
     } else {
+        /* FUN_0883baa4 without a target: 200, the angles' goals left as they are */
         o->sight_hold = 0.0f;
         o->sight_dist = 200.0f;
     }
@@ -1145,12 +2135,36 @@ static void sight_tick(Oke *o)
     }
     o->sight_yaw = wrap180(o->sight_yaw);
 
+    /* FUN_0884a1c8's second half: the pitch eases the same way (the export reads the
+     * yaw's last step for the momentum test, likely a decompiler slip: the pitch's
+     * own +0x6c is used here) and FUN_0883b3e8 keeps it within +-89.5 degrees. */
+    float pgoal = o->pitch_goal;
+    if (tracking && o->sight_hold <= 0.0f)
+        pgoal += o->pitch_goal - o->pitch_goal_prev;
+    float pstep = SDL_clamp((pgoal - o->sight_pitch) * 0.5f, -limit, limit);
+    if (fabsf(pstep) < 0.0017453292f) {
+        o->sight_pitch = pgoal;
+        o->pitch_step = o->pitch_bonus = 0.0f;
+    } else {
+        if (o->pitch_step * pstep > 0.0f) {
+            o->pitch_bonus = o->pitch_bonus + 0.05f > 0.5f ? 0.5f : o->pitch_bonus + 0.05f;
+            pstep += (pgoal - o->sight_pitch) * o->pitch_bonus;
+        } else {
+            o->pitch_bonus = 0.0f;
+        }
+        o->sight_pitch += pstep;
+        o->pitch_step = pstep;
+    }
+    o->sight_pitch = SDL_clamp(o->sight_pitch, -89.5f, 89.5f);
+
     /* FUN_0884a4d8: the HUD mark follows the aim point at (0.5 + momentum) of the
      * way, at most 20 units a frame per axis (body table +0x54). */
-    float h = (o->heading + o->sight_yaw) * DEG;
-    float ax = o->x + sinf(h) * o->sight_dist, ay = o->y - cosf(h) * o->sight_dist;
-    float dx = ax - o->mark_x, dy = ay - o->mark_y, f;
-    if (hypotf(dx, dy) < 1.0f) {
+    float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
+    float hd = cosf(pv) * o->sight_dist;
+    float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
+    float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    float dx = ax - o->mark_x, dy = ay - o->mark_y, dz = az - o->mark_z, f;
+    if (sqrtf(dx * dx + dy * dy + dz * dz) < 1.0f) {
         o->mark_bonus = 0.0f;
         f = 0.5f;
     } else {
@@ -1160,8 +2174,10 @@ static void sight_tick(Oke *o)
     float ml = o->mark_speed > 0.0f ? o->mark_speed : 20.0f;
     dx *= f;
     dy *= f;
+    dz *= f;
     o->mark_x += dx > ml ? ml : dx < -ml ? -ml : dx;
     o->mark_y += dy > ml ? ml : dy < -ml ? -ml : dy;
+    o->mark_z += dz > ml ? ml : dz < -ml ? -ml : dz;
 }
 
 /* The wait between a weapon's shots, FUN_0884299c's +0xa31c (FUN_088426c0) times the
@@ -1247,8 +2263,10 @@ static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
         aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
         *tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
     } else if (o->aim_mode == 1) {
+        /* the mark in 3D, so a target up a hill is shot at upwards */
         *tx = o->mark_x;
         *ty = o->mark_y;
+        *tz = fmaxf(0.0f, o->mark_z - ground_at(o->battle, o->mark_x, o->mark_y));
     } else {
         float h = (o->heading + o->aim_angle) * DEG;
         *tx = o->x + sinf(h) * 100.0f;
@@ -1326,6 +2344,8 @@ static bool bone_under(const OkeScripts *s, int b, int top)
  * with the weight +0xb108 (FUN_08a6c0f0 / FUN_08a6b6dc / FUN_08a6c04c). The aim poses
  * leave the gun bones out (their FLAG lines), so without this a raised arm's gun
  * points where the arm does.
+ * The bone that turns is the mount's aim bone (WEAPON2's second number, +0x9794),
+ * not the mount bone itself: they differ where a mount hangs from another gun.
  * Port's choices: the origin is the mount bone's pivot (the game uses the slot's
  * +0x30 point, from the previous frame's muzzle), the yaw is measured once the pitch
  * is applied as the game does, the frames are this frame's skeleton before the
@@ -1369,7 +2389,9 @@ static void update_turret(Oke *o, float dt)
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
     for (int i = 0; i < OKE_MOUNTS && i < 6; i++) {
-        int bone = sc->mount_bone[i];
+        /* the mount's aim bone (WEAPON2's second number, +0x9794): the bone that
+         * turns, its limits and whether it hangs from the turret all go by it */
+        int bone = sc->mount_aim[i];
         if (bone <= 0 || bone >= sc->n_bones || (i != o->readied && i != o->firing))
             continue;
         float pf[12], pivot[3], v[3], pitch, yaw;
@@ -1433,7 +2455,7 @@ static void shoot(Oke *o, int slot, int id, int rounds)
     float tx, ty, tz;
     shot_target(o, speed, &tx, &ty, &tz);
     for (int p = 0; p < pellets * rounds; p++)
-        fire_at(o, slot, tx, ty, tz, speed, id, pellets > 1 ? 0.08f : 0.0f, p == 0); /* pellet spread: stand-in */
+        fire_at(o, slot, tx, ty, tz, speed, id, 0.0f, p == 0); /* the spread is the bullet's cone */
     /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960); a railgun
      * (type 8) spends 10 energy a shot (FUN_08856410 -> FUN_088414b8). */
     add_heat(o, word_at(0x003D1A30u + (uint32_t)id * 20, 0));
@@ -1639,10 +2661,30 @@ static int t_zero2(PgChipTarget *t, int a, int b) { (void)t; (void)a; (void)b; r
  * reads no buttons. */
 #define BUTTON_INPUT_MASK 0xFFFCFFF6u
 
+/* The pad a manual OKE reads: in Network Play its player port's. */
+static uint32_t oke_buttons(const Oke *o)
+{
+    const Battle *b = o->battle;
+    if (b->net_pads)
+        return o->pad_port >= 0 && o->pad_port < 6 ? b->port_buttons[o->pad_port] : 0;
+    return b->pad_buttons;
+}
+
+static int oke_stick(const Oke *o, int axis)
+{
+    const Battle *b = o->battle;
+    if (b->net_pads) {
+        if (o->pad_port < 0 || o->pad_port >= 6)
+            return 0x80;
+        return axis == 0 ? b->port_lx[o->pad_port] : b->port_ly[o->pad_port];
+    }
+    return axis == 0 ? b->pad_lx : b->pad_ly;
+}
+
 static int t_button_input(PgChipTarget *t, int wait, int *pressed)
 {
     Oke *o = O(t);
-    uint32_t now = o->manual ? o->battle->pad_buttons & BUTTON_INPUT_MASK : 0;
+    uint32_t now = o->manual ? oke_buttons(o) & BUTTON_INPUT_MASK : 0;
     if (!wait || now != o->btn_cur) { /* FUN_0883c9e0, FUN_0883c9c8 */
         o->btn_prev = o->btn_cur;
         o->btn_cur = now;
@@ -1700,7 +2742,7 @@ static int t_judge_analog(PgChipTarget *t, int axis, int threshold, int how)
     Oke *o = O(t);
     if (!o->manual)
         return 0;
-    int v = axis == 0 ? o->battle->pad_lx : o->battle->pad_ly;
+    int v = oke_stick(o, axis);
     return compare(v, threshold + 0x80, how);
 }
 
@@ -1816,11 +2858,11 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
         v = weapon_lost(o, slot) ? 0 : (int64_t)o->ammo[slot] * 100;
         break;
     }
-    case 0x24: v = 50000; break; /* +0x9f8c: 500 from the constructor; doubling not done */
+    case 0x24: v = (int64_t)(search_range(o) * 100.0f); break; /* +0x9f8c */
     case 0x25: v = 314; break;   /* pi, as the game writes it */
     case 0x26: v = (int64_t)chip_bits_of(o->btn_cur) * 100; break;
-    case 0x27: v = o->manual ? (int64_t)b->pad_lx * 100 - 0x3200 : 0; break;
-    case 0x28: v = o->manual ? (int64_t)b->pad_ly * 100 - 0x3200 : 0; break;
+    case 0x27: v = o->manual ? (int64_t)oke_stick(o, 0) * 100 - 0x3200 : 0; break;
+    case 0x28: v = o->manual ? (int64_t)oke_stick(o, 1) * 100 - 0x3200 : 0; break;
     case 0x29: v = (int64_t)(o->sight_yaw * 100.0f); break;
     case 0x2A: v = 0; break; /* the sight's elevation isn't simulated */
     case 0x2B: v = (int64_t)(o->readied + 1) * 100; break;
@@ -1875,7 +2917,8 @@ static int t_counter_lock_on(PgChipTarget *t, int which)
     if (n < 0 || n == o->index || n >= b->count)
         return 0xD;
     const Oke *e = &b->oke[n];
-    if (fabsf(e->x - o->x) > 500.0f || fabsf(e->y - o->y) > 500.0f)
+    float reach = search_range(o);
+    if (fabsf(e->x - o->x) > reach || fabsf(e->y - o->y) > reach)
         return 0xD;
     o->target = n;
     o->locked = true;
@@ -2425,6 +3468,44 @@ static const PgChipTargetOps k_oke_ops = {
     .alert = t_alert,
 };
 
+/* The body's movement type and flight (FUN_08820f98 when the OKE is made, then
+ * FUN_0884b... setup): movement type (body table word -4, FUN_089ee008) 2 hovers
+ * at 1.5 (+0xb68c = 1.5), 4 flies at its start height clamped to 20-100 and rounded
+ * up to tens (the port starts on the ground, so 20 unless the ground is higher);
+ * either is "flying" (+0xb688 = 1) unless the stage's gravity kind is 2
+ * (FUN_0885fcd4: the bullet gravity scale is above 1 there). The body table's
+ * +0x48 / +0x4c / +0x50 (FUN_089ed8f8 / _920 / _948) give k and the climb and sink
+ * caps (+0xb690 / +0xb694 / +0xb698). The OKE starts at that height and in the air
+ * (+0x74 = +0xb68c, +0xb6ac = 1 when it isn't 0). */
+static void flight_setup_oke(Oke *o, int body, float x, float y)
+{
+    OkeMotion *m = &o->motion;
+    uint32_t row = BODY_TABLE + (uint32_t)body * 0x68;
+    m->move_type = word_at(row - 4, 0);
+    m->alt_k = float_at(row + 0x48, 0.0f);
+    m->alt_up = float_at(row + 0x4c, 0.0f);
+    m->alt_down = float_at(row + 0x50, 0.0f);
+    float ground = ground_at(o->battle, x, y);
+    m->ground = ground;
+    m->altitude = 0.0f;
+    if (m->move_type == 2) {
+        m->altitude = 1.5f;
+    } else if (m->move_type == 4) {
+        /* FUN_08869a28 starts a flyer 10 over the land's highest point; the setup
+         * (FUN_08820d44) rounds that up to tens, 20 to 100, as its height. */
+        int a = (int)(o->battle->land_top + 10.0f);
+        a = a < 20 ? 20 : a > 100 ? 100 : a;
+        m->altitude = (float)((a + 9) / 10 * 10);
+    }
+    m->flying = (m->move_type == 2 || m->move_type == 4) && !(o->battle->bullet_gravity > 1.0f);
+    m->powered = true;
+    if (m->altitude > 0.0f && m->s) {
+        m->h = m->move_type == 4 ? fmaxf(m->altitude, ground + 15.0f) - ground : m->altitude;
+        m->airborne = true;
+        m->air_time = 0.0f;
+    }
+}
+
 static void oke_init(Oke *o, Battle *b, int side, float x, float y, float heading)
 {
     o->base.ops = &k_oke_ops;
@@ -2456,6 +3537,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->aim_speed = as > 0.0f && as < 360.0f ? as : 30.0f;
     o->mark_speed = ms > 0.0f && ms < 1000.0f ? ms : 20.0f;
     o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
+    o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
     o->sight_dist = 200.0f;
     o->readied = -1;
     o->aiming = false;
@@ -2477,9 +3559,11 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->sight_clock = o->mark_bonus = 0.0f;
     o->mark_x = x + sinf(heading * DEG) * 200.0f;
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
+    o->mark_z = ground_at(b, x, y);
     oke_motion_reset(&o->motion, oke_scripts_get(body));
     if (b->gravity > 0.0f) /* CBattleOke +0xb6b4 from the stage (FUN_0883eef8) */
         o->motion.gravity = b->gravity;
+    flight_setup_oke(o, body, x, y);
     /* FUN_089ed970 / FUN_089ed998: the body's turn during a walk, an int word read
      * as the turn command's value (FUN_08848844 converts it to float). */
     o->motion.walk_turn[0] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x3c, 0);
@@ -2623,6 +3707,31 @@ static void energy_frame(Oke *o)
     for (int i = 0; i < o->option_slots; i++)
         if (o->option_id[i] == 5 && o->option_left[i] > 0.0f)
             o->energy = fminf(o->energy + 2.0f, o->energy_max);
+    /* Self-Repair (option 2, FUN_08851d30's 30 Hz loop): +1 HP a frame, up to the
+     * body's HP (FUN_089ed5d4). */
+    for (int i = 0; i < o->option_slots; i++)
+        if (o->option_id[i] == 2 && o->option_left[i] > 0.0f && o->hp < o->hp_max)
+            o->hp++;
+    /* Cooling, each frame: the cooling part's value (0x08bd5ee0 + part x 0xc, the
+     * card's +0x280), +1 with armour type 4, +10 for each running Self-Cooling
+     * (option 3), and the stage's radiation (+0xb15c), off the heat, down to 0. */
+    {
+        int32_t part;
+        memcpy(&part, o->rec.hardware + 0x280, sizeof part);
+        int cool = part >= 0 && part < 64 ? word_at(0x003D1EE0u + (uint32_t)part * 0xc, 0) : 0;
+        if (o->armour_type == 4)
+            cool += 1;
+        for (int i = 0; i < o->option_slots; i++)
+            if (o->option_id[i] == 3 && o->option_left[i] > 0.0f)
+                cool += 10;
+        o->heat -= cool + o->battle->radiation;
+        if (o->heat < 0)
+            o->heat = 0;
+    }
+    /* Overheating (FUN_0884f... with the model's colour, then FUN_0883d7f4): over
+     * the heat limit (FUN_089ed718) 1 HP a frame, at 119% or more 2. */
+    if (o->heat > o->heat_max)
+        lose_hp(o, o->heat >= o->heat_max * 0x77 / 100 ? 2 : 1);
     /* The scripts playing (FUN_088410ac): the main script, the queued turn and the
      * weapon layer's script (FUN_0883eff4(o, 1)), each charged, so a walk with a
      * fire script on top costs both. A readied weapon (Start Reticle) holds its aiming
@@ -2648,12 +3757,25 @@ static void energy_frame(Oke *o)
     cost += o->motion.energy_used;
     o->motion.energy_used = 0.0f;
     spend_energy(o, cost);
+    /* FUN_08851d30's option loop: options 1 and 6-10 cost 0.5 energy (out of it,
+     * the option stops) and 2 heat; Self-Destruct (4) 200 heat; once a Self-Destruct
+     * has run out with no uses left, the OKE is destroyed (HP 0, FUN_08861d34). */
     for (int i = 0; i < o->option_slots; i++) {
         int id = o->option_id[i];
-        if (o->option_left[i] > 0.0f && (id == 1 || (id >= 6 && id <= 10))) {
-            spend_energy(o, 0.5f);
-            if (o->energy <= 0.0f)
-                o->option_left[i] = 0.0f;
+        if (o->option_left[i] > 0.0f) {
+            if (id == 1 || (id >= 6 && id <= 10)) {
+                spend_energy(o, 0.5f);
+                if (o->energy <= 0.0f) {
+                    o->option_left[i] = 0.0f;
+                    continue;
+                }
+                add_heat(o, 2);
+            } else if (id == 4) {
+                add_heat(o, 200);
+            }
+        } else if (id == 4 && o->option_uses[i] == 0 && o->hp > 0) {
+            SDL_Log("[battle] OKE %d self-destructs", o->index);
+            lose_hp(o, o->hp);
         }
     }
 }
@@ -2712,6 +3834,13 @@ static void oke_step(Oke *o, float dt)
     }
     for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
         energy_frame(o);
+    /* Projectile Deflector (option 10, FUN_08851d30): bullets within 22 of bone 0
+     * that fly at the OKE are bent away (FUN_08810af8). */
+    if (o->hp > 0 && option_running(o, 10)) {
+        float tp[3];
+        if (target_point(o->battle, o->index, tp))
+            deflect_shots(o->battle, o->index, tp[0], tp[1], tp[2], 22.0f, dt);
+    }
     if (o->energy <= 0.0f && o->hp > 0)
         out_of_energy(o);
     fire_step(o, dt);
@@ -2720,6 +3849,8 @@ static void oke_step(Oke *o, float dt)
     update_turret(o, dt);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
+        o->motion.ground = ground_at(o->battle, o->x, o->y);
+        o->motion.powered = o->energy > 0.0f;
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->scripted) {
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
@@ -2928,6 +4059,10 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     }
     add_heat(e, hf > 0.0f ? (int)hf : 0);
     float d = (float)attack;
+    /* Shield (option 9): x0.7 for each running one (FUN_0884... hit handler) */
+    for (int i = 0; i < e->option_slots; i++)
+        if (e->option_id[i] == 9 && e->option_left[i] > 0.0f)
+            d *= 0.7f;
     if (armoured && (((s->flags & 1) && e->armour_type == 1) || ((s->flags & 2) && e->armour_type == 3) ||
                      ((s->flags & 0x10) && e->armour_type == 2)))
         d *= 0.7f;
@@ -2950,6 +4085,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         e->part_hp[bone] -= dmg;
         if (e->part_hp[bone] <= 0) {
             e->part_hp[bone] = 0;
+            /* the hit record's +0x30 vector: taken as the shot's velocity (guess) */
+            add_break(e->battle, e, bone, s->vx, s->vz, s->vy);
             for (int w = 0; w < 5; w++)
                 if (e->firing == w && weapon_lost(e, w))
                     e->firing = -1;
@@ -3261,6 +4398,11 @@ static void contact_frame(Battle *b)
         }
 }
 
+static void add_break(Battle *b, const Oke *o, int bone, float dx, float dh, float dy)
+{
+    b->breaks[b->break_next++ % MAX_BREAKS] = (BattleBreak){o->index, bone, {dx, dh, dy}, -1, -1};
+}
+
 /* FUN_08842fa4: a random part that still has armour breaks off with effect 0x12 and
  * sound 0x2e at its bone. */
 static void part_burst(Battle *b, Oke *o)
@@ -3273,8 +4415,10 @@ static void part_burst(Battle *b, Oke *o)
     float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
     if (n) {
         int k = parts[rnd(b) % (uint32_t)n];
-        if (part_takes_damage(o, k))
+        if (part_takes_damage(o, k)) {
             o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
+            add_break(b, o, k, 0.0f, 0.0f, 0.0f);
+        }
         oke_skel_bone(s, &o->motion.cur, k, p);
     }
     to_field(o, p, w);
@@ -3282,17 +4426,73 @@ static void part_burst(Battle *b, Oke *o)
     add_fx(b, FX_PART_BURST, w[0], w[1], w[2]);
 }
 
-/* FUN_0884c24c's blast: effect 0x2d over the body and its wreck sound (body sound
- * table +0x10, FUN_089f2794). The crash option's blast damage isn't ported. */
+/* CBattleOke::Explosion (FUN_0884c24c), the wreck's end, with its wreck sound (body
+ * sound table +0x10, FUN_089f2794):
+ * - with n Self-Destruct parts fitted (option 4, running or not): effect 0x2d over
+ *   the body (scaled 1.5 f: not drawn scaled) and a blast (FUN_0881f11c) of radius
+ *   50 f, 20 f to 800 f damage, that spares only itself, f = 0x08bd28ec[n]
+ *   (1, 1.5, 2, 2.5 for 1-4);
+ * - without: up to 4 different bones at random each get effect 0x13 or 0x14 (at
+ *   random), up to 1 unit off at random (upwards). */
 static void final_blast(Battle *b, Oke *o)
 {
     SDL_Log("[battle] OKE %d blows up (overkill %d)", o->index, o->overkill);
     o->wrecked = true;
     o->wreck_left = 0.0f;
+    /* the parts fly apart after the blast (FUN_088f13dc), pushed by half the OKE's
+     * velocity (+0xb6e0) */
+    add_break(b, o, -1, o->vel_x, 0.0f, o->vel_y);
     float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
     to_field(o, p, w);
     emit(b, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 0x10, -1), w[0], w[2]);
-    add_fx(b, FX_BLAST, w[0], w[1], w[2]);
+    int crash = 0;
+    for (int i = 0; i < o->option_slots; i++)
+        crash += o->option_id[i] == 4;
+    if (crash > 4)
+        crash = 4;
+    if (crash > 0) {
+        uint32_t fw = gamedata_word(0x003CE8ECu + 4u * (uint32_t)crash, 0x3f800000u);
+        float f;
+        memcpy(&f, &fw, sizeof f);
+        if (!(f > 0.0f && f < 100.0f))
+            f = 1.0f;
+        add_fx(b, FX_BLAST, w[0], w[1], w[2]);
+        float tp[3];
+        if (o->motion.s && target_point(b, o->index, tp))
+            area_hit(b, tp[0], tp[1], tp[2], 50.0f * f, o->index, 20.0f * f, 800.0f * f);
+        else
+            area_hit(b, w[0], w[1] + ground_at(b, w[0], w[2]), w[2], 50.0f * f, o->index, 20.0f * f, 800.0f * f);
+        return;
+    }
+    const OkeScripts *s = o->motion.s;
+    int nb = s ? (s->n_bones < OKE_BONES ? s->n_bones : OKE_BONES) : 0;
+    int order[OKE_BONES];
+    for (int k = 0; k < nb; k++)
+        order[k] = k;
+    int n = nb < 4 ? nb : 4;
+    for (int k = 0; k < n; k++) { /* shuffle the first four */
+        int j = k + (int)(rnd(b) % (uint32_t)(nb - k)), tmp = order[k];
+        order[k] = order[j];
+        order[j] = tmp;
+    }
+    if (n == 0) { /* no skeleton: one at the body */
+        add_fx(b, 0x13 + (int)(rnd(b) & 1), w[0], w[1], w[2]);
+        return;
+    }
+    for (int k = 0; k < n; k++) {
+        float bp[3] = {0.0f, root_height(o), 0.0f}, bw[3];
+        oke_skel_bone(s, &o->motion.cur, order[k], bp);
+        float r[3] = {(float)((int32_t)rnd(b) / 2), (float)(rnd(b) & 0x7fffffff), (float)((int32_t)rnd(b) / 2)};
+        float l = vlen3(r), m = (float)(rnd(b) % 10000) / 10000.0f;
+        if (l < 1e-6f) {
+            r[1] = 1.0f;
+            l = 1.0f;
+        }
+        for (int c = 0; c < 3; c++)
+            bp[c] += r[c] / l * m;
+        to_field(o, bp, bw);
+        add_fx(b, 0x13 + (int)(rnd(b) & 1), bw[0], bw[1], bw[2]);
+    }
 }
 
 /* After an OKE is destroyed (FUN_08851d30): the overkill o (damage past 0 HP) sets
@@ -3320,14 +4520,567 @@ static void wreck_frame(Battle *b, Oke *o)
         part_burst(b, o);
 }
 
+
+/* ---- the stage's scenery (CStageObject, CStageObjectMngr at CBattleScene +0x6588) ---- */
+
+int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
+                       const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
+                       int n_broken, bool quiet_broken)
+{
+    if (!b || b->n_scenery >= MAX_SCENERY || n_intact < 1)
+        return -1;
+    Scenery *o = &b->scenery[b->n_scenery];
+    memset(o, 0, sizeof *o);
+    o->x = x;
+    o->y = y;
+    o->ground = ground;
+    o->turn = turn;
+    o->model = model;
+    o->breakable = breakable;
+    o->quiet[0] = quiet_intact;
+    o->quiet[1] = quiet_broken;
+    o->n_box[0] = SDL_min(n_intact, SCENERY_BOXES);
+    o->n_box[1] = broken ? SDL_clamp(n_broken, 0, SCENERY_BOXES) : 0;
+    memcpy(o->box[0], intact, (size_t)o->n_box[0] * sizeof *intact);
+    if (o->n_box[1])
+        memcpy(o->box[1], broken, (size_t)o->n_box[1] * sizeof *broken);
+    /* FUN_08aab080: the sum of the intact boxes' volumes (each cut to a whole
+     * number), at least 50 and at most 1200; the broken state starts full again. */
+    int hp = 0;
+    for (int k = 0; k < o->n_box[0]; k++)
+        hp += (int)(o->box[0][k].size[0] * o->box[0][k].size[1] * o->box[0][k].size[2]);
+    o->hp = o->hp_max = SDL_clamp(hp, 50, 1200);
+    return b->n_scenery++;
+}
+
+/* sceGumRotateY's turn by angle a of (x, z): x' = c x + s z, z' = -s x + c z; the
+ * inverse turns by -a. */
+static void turn_y(float a, float x, float z, float *ox, float *oz)
+{
+    float c = cosf(a), sn = sinf(a);
+    *ox = c * x + sn * z;
+    *oz = -sn * x + c * z;
+}
+
+/* Box k of the object's current state holds field point x, y at height z, widened
+ * by `margin`. The box's matrix is its own turn and centre, then the object's
+ * (the stage model's matrix: its place on the ground, turned). */
+static bool scenery_box_holds(const Scenery *o, int k, float x, float y, float z, float margin)
+{
+    const SceneryBox *bx = &o->box[o->state][k];
+    float lx, lz;
+    turn_y(-o->turn, x - o->x, y - o->y, &lx, &lz);
+    float px, pz, py = z - o->ground - bx->c[1];
+    turn_y(-bx->yaw, lx - bx->c[0], lz - bx->c[2], &px, &pz);
+    return fabsf(px) <= bx->size[0] * 0.5f + margin && fabsf(py) <= bx->size[1] * 0.5f + margin &&
+           fabsf(pz) <= bx->size[2] * 0.5f + margin;
+}
+
+/* The standing object (FUN_08aabe78: state 0, or 1 when it has a broken model;
+ * state 1 exists only then) with a box at the point, or -1. */
+static int scenery_near(const Battle *b, float x, float y, float z, float margin)
+{
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        if (o->state >= 2 || hypotf(x - o->x, y - o->y) > 60.0f)
+            continue;
+        for (int k = 0; k < o->n_box[o->state]; k++)
+            if (scenery_box_holds(o, k, x, y, z, margin))
+                return i;
+    }
+    return -1;
+}
+
+int battle_scenery_at(const Battle *b, float x, float y, float z)
+{
+    return b ? scenery_near(b, x, y, z, 0.0f) : -1;
+}
+
+/* Box k's middle in the field (x, height, y). */
+static void scenery_box_middle(const Scenery *o, int state, int k, float out[3])
+{
+    const SceneryBox *bx = &o->box[state][k];
+    float wx, wz;
+    turn_y(o->turn, bx->c[0], bx->c[2], &wx, &wz);
+    out[0] = o->x + wx;
+    out[1] = o->ground + bx->c[1];
+    out[2] = o->y + wz;
+}
+
+/* CStageObject::SetCondition (FUN_08aac0b8) to `n`: 1 makes a breakable object
+ * broken with its HP full again (and its broken part drawn, FUN_08aac784), any
+ * other object gone; 2 makes it gone. */
+static void scenery_set_state(Scenery *o, int n)
+{
+    if (n == 1 && o->breakable) {
+        o->state = 1;
+        o->hp = o->hp_max;
+    } else if (n >= 1) {
+        o->state = 2;
+        o->hp = 0;
+    }
+}
+
+/* CBattleScene::ExplodeStageObject (FUN_0886150c): at the middle of the object's
+ * boxes, put on the ground (FUN_0885ff0c), every OKE within 40 takes a blast of
+ * 40-180 (FUN_0881f11c, nobody spared), effect 0x2d and sound 0x33 play. */
+static void scenery_explode(Battle *b, const Scenery *o)
+{
+    int n = o->n_box[o->state];
+    if (n < 1)
+        return;
+    float c[3] = {0, 0, 0};
+    for (int k = 0; k < n; k++) {
+        float m[3];
+        scenery_box_middle(o, o->state, k, m);
+        for (int a = 0; a < 3; a++)
+            c[a] += m[a] / (float)n;
+    }
+    float g = ground_at(b, c[0], c[2]);
+    area_hit(b, c[0], g, c[2], 40.0f, -1, 40.0f, 180.0f);
+    add_fx(b, 0x2d, c[0], 0.0f, c[2]);
+    emit(b, 0x33, c[0], c[2]);
+}
+
+/* A hit of `damage` on object i (FUN_08aac39c with no condition change: the HP
+ * stops at 0; nothing when the Test Program's Obst. Dam. is off), then, as
+ * FUN_08813fa4 and the Collision's other hits go on: an object at 0 HP that still
+ * stands throws its rubble (FUN_088f0408, the renderer's), blows up when it's intact
+ * and its box file's first extra word is 0 (FUN_08aac27c), otherwise plays sound
+ * 0x34 (at `at`, or the object when NULL), and takes its next state (FUN_08aac240).
+ * True when it broke. */
+static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const float at[3])
+{
+    if (i < 0 || i >= b->n_scenery)
+        return false;
+    Scenery *o = &b->scenery[i];
+    if (o->state >= 2)
+        return false;
+    if (!b->damage_off[3]) {
+        o->hp -= damage;
+        if (o->hp < 1)
+            o->hp = 0;
+    }
+    if (o->hp >= 1)
+        return false;
+    b->breaks[b->break_next++ % MAX_BREAKS] =
+        (BattleBreak){-1, -1, {dir ? dir[0] : 0.0f, dir ? dir[1] : 0.0f, dir ? dir[2] : 0.0f}, i, o->state};
+    if (o->state == 0 && !o->quiet[0])
+        scenery_explode(b, o);
+    else
+        emit(b, 0x34, at ? at[0] : o->x, at ? at[2] : o->y);
+    scenery_set_state(o, o->state + 1);
+    return true;
+}
+
+/* Collision (FUN_08865a2c), first, when the map has a barricade: the walls stand
+ * map size / 2 either side of the middle (FUN_0885fca4). An OKE whose box (its
+ * middle +- 0.8 x its half width, FUN_0883f618) reaches past one is put back
+ * against it (FUN_0883f660), plays the wall's effect (0x2e, or 0x2f on a damaging
+ * barricade) on the wall at the OKE, facing in, and on a damaging barricade loses
+ * 50 HP (FUN_0883e2a4). Guesses: the box's half width is the port's OKE_RADIUS
+ * and the push puts the box's edge on the wall (FUN_0883f688's push isn't read). */
+static void wall_frame(Battle *b)
+{
+    if (b->barricade <= 0)
+        return;
+    float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+    float c = FIELD * 0.5f, r = OKE_RADIUS * 0.8f;
+    int effect = b->barricade == 2 ? 0x2f : 0x2e;
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        if (o->hp <= 0)
+            continue;
+        bool hit = false;
+        float h = o->motion.h;
+        if (o->x + r > c + half) {
+            o->x = c + half - r;
+            add_fx_dir(b, effect, c + half, h, o->y, (const float[3]){-1.0f, 0.0f, 0.0f});
+            hit = true;
+        } else if (o->x - r < c - half) {
+            o->x = c - half + r;
+            add_fx_dir(b, effect, c - half, h, o->y, (const float[3]){1.0f, 0.0f, 0.0f});
+            hit = true;
+        }
+        if (o->y + r > c + half) {
+            o->y = c + half - r;
+            add_fx_dir(b, effect, o->x, h, c + half, (const float[3]){0.0f, 0.0f, -1.0f});
+            hit = true;
+        } else if (o->y - r < c - half) {
+            o->y = c - half + r;
+            add_fx_dir(b, effect, o->x, h, c - half, (const float[3]){0.0f, 0.0f, 1.0f});
+            hit = true;
+        }
+        if (hit && b->barricade == 2)
+            lose_hp(o, 50);
+    }
+}
+
+/* Box k of object o's current state as a box in OKE e's field frame (x, height over
+ * the ground under e, y): its matrix is its turn and centre, then the object's
+ * (FUN_08aac00c's box, FUN_08b53338/FUN_08b532a8, times the model matrix). */
+static void scenery_obb_at(const Scenery *o, int k, float ground, OkeObb *out)
+{
+    const SceneryBox *bx = &o->box[o->state][k];
+    float m[3], a = o->turn + bx->yaw, c = cosf(a), sn = sinf(a);
+    scenery_box_middle(o, o->state, k, m);
+    out->c[0] = m[0];
+    out->c[1] = m[1] - ground;
+    out->c[2] = m[2];
+    const float ax[3][3] = {{c, 0.0f, -sn}, {0.0f, 1.0f, 0.0f}, {sn, 0.0f, c}};
+    memcpy(out->ax, ax, sizeof ax);
+    for (int r = 0; r < 3; r++)
+        out->h[r] = bx->size[r] * 0.5f;
+}
+
+static void scenery_obb(const Battle *b, const Scenery *o, int k, const Oke *e, OkeObb *out)
+{
+    scenery_obb_at(o, k, ground_at(b, e->x, e->y), out);
+}
+
+/* Collision (FUN_08865a2c), a flying fragment against the standing objects: the
+ * first object with a box that overlaps the fragment's box (FUN_08b0bec4), or -1. */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3])
+{
+    if (!b)
+        return -1;
+    OkeObb f;
+    memcpy(f.c, c, sizeof f.c);
+    memcpy(f.ax, ax, sizeof f.ax);
+    memcpy(f.h, h, sizeof f.h);
+    float reach = 60.0f + h[0] + h[1] + h[2];
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        if (o->state >= 2 || hypotf(c[0] - o->x, c[2] - o->y) > reach)
+            continue;
+        for (int k = 0; k < o->n_box[o->state]; k++) {
+            OkeObb box;
+            scenery_obb_at(o, k, 0.0f, &box);
+            if (oke_obb_overlap(&f, &box))
+                return i;
+        }
+    }
+    return -1;
+}
+
+bool battle_scenery_strike(Battle *b, int i, int damage)
+{
+    return b ? scenery_hit(b, i, damage, NULL, NULL) : false;
+}
+
+/* Collision (FUN_08865a2c), a flying fragment against the OKEs: an OKE is in the
+ * Collision's lists while it's updated (+0xb6a8, cleared by its final blast,
+ * FUN_0884c24c), so a wreck that has blown up is left out (also the one the fragment
+ * came from) and one at 0 HP that hasn't yet is not; any team. The first of its hit
+ * boxes (FUN_08849684, bone -1 skipped) that overlaps the fragment's box
+ * (FUN_08b0bec4) is the one hit. */
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box)
+{
+    if (!b)
+        return -1;
+    float reach = 40.0f + h[0] + h[1] + h[2];
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        if (e->wrecked || !e->motion.s || hypotf(c[0] - e->x, c[2] - e->y) > reach)
+            continue;
+        OkeObb f, mine[OKE_BOXES];
+        memcpy(f.c, c, sizeof f.c);
+        f.c[1] = c[1] - ground_at(b, e->x, e->y);
+        memcpy(f.ax, ax, sizeof f.ax);
+        memcpy(f.h, h, sizeof f.h);
+        int n = field_boxes(e, mine);
+        for (int k = 0; k < n; k++)
+            if (e->motion.s->box[k].bone >= 0 && oke_obb_overlap(&mine[k], &f)) {
+                if (box)
+                    *box = k;
+                return i;
+            }
+    }
+    return -1;
+}
+
+/* The fragment's hit on OKE i's box (the Collision's record: the fragment's damage
+ * (+0xb0) as the attack, no heat, no flags, the box, nobody's shot, at the box's
+ * bone, the fragment's velocity (+0x70) as the push; the hit handler (vtable +0x1c,
+ * receive_hit)), with effect 7 at the bone. */
+void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[3])
+{
+    if (!b || i < 0 || i >= b->count)
+        return;
+    Oke *e = &b->oke[i];
+    if (!e->motion.s || box < 0 || box >= e->motion.s->n_boxes)
+        return;
+    const OkeBox *bx = &e->motion.s->box[box];
+    float p[3] = {0.0f, root_height(e), 0.0f}, w[3];
+    oke_skel_bone(e->motion.s, &e->motion.cur, bx->bone, p);
+    to_field(e, p, w);
+    add_fx(b, FX_MELEE_HIT, w[0], w[1], w[2]);
+    Shot s = {0};
+    s.attack = damage;
+    s.falloff_after = 1e9f;
+    s.from = -1;
+    s.vx = vel[0];
+    s.vz = vel[1];
+    s.vy = vel[2];
+    int hp0 = e->hp;
+    receive_hit(e, &s, bx->bone, bx->cls, w[0], w[2]);
+    SDL_Log("[battle] a fragment hits OKE %d (box %d) for %d: HP %d -> %d", e->index, box, damage, hp0, e->hp);
+}
+
+/* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
+ * near it, for a body without bone physics (FUN_0883f7b0 != 2; the port has none):
+ * for each box of the object, when any hit box of the body overlaps it
+ * (FUN_08b0bec4), the body gets a push of 500 (FUN_0883f688 with 0) away from the
+ * box's middle in the ground plane into its one-step acceleration (+0xb040,
+ * FUN_0883f660), and the outward normal of the box's side face nearest the body's
+ * position (FUN_08b0b57c: +-x, +-z of the box, table 0x08c46850) added to its
+ * contact normal (+0xb060, FUN_0883f788). Runs after contact_frame, which clears the
+ * contact normal. */
+static void scenery_contact_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        OkeObb mine[OKE_BOXES];
+        int nm = -1;
+        for (int j = 0; j < b->n_scenery; j++) {
+            const Scenery *o = &b->scenery[j];
+            if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+                continue;
+            if (nm < 0)
+                nm = field_boxes(e, mine);
+            for (int k = 0; k < o->n_box[o->state]; k++) {
+                OkeObb box;
+                scenery_obb(b, o, k, e, &box);
+                bool touch = false;
+                for (int a = 0; a < nm && !touch; a++)
+                    touch = oke_obb_overlap(&mine[a], &box);
+                if (!touch)
+                    continue;
+                float dx = e->x - box.c[0], dy = e->y - box.c[2], d = hypotf(dx, dy);
+                if (d >= 1e-5f) {
+                    dx /= d;
+                    dy /= d;
+                }
+                e->push_x += dx * 500.0f;
+                e->push_y += dy * 500.0f;
+                /* the body's position in the box's frame, then the nearest of the
+                 * four side faces */
+                float rx = e->x - box.c[0], ry = e->y - box.c[2];
+                float px = rx * box.ax[0][0] + ry * box.ax[0][2], pz = rx * box.ax[2][0] + ry * box.ax[2][2];
+                float face[4] = {fabsf(box.h[0] - px), fabsf(-box.h[0] - px), fabsf(box.h[2] - pz),
+                                 fabsf(-box.h[2] - pz)};
+                int best = 0;
+                for (int f = 1; f < 4; f++)
+                    if (face[f] < face[best])
+                        best = f;
+                const float *axis = box.ax[best < 2 ? 0 : 2];
+                float sign = (best & 1) ? -1.0f : 1.0f;
+                e->motion.contact[0] += sign * axis[0];
+                e->motion.contact[1] += sign * axis[2];
+            }
+        }
+    }
+}
+
+/* Collision (FUN_08865a2c), each armed attack segment (+0x40 == 1) of each OKE
+ * against the boxes of each standing object near it (FUN_08b0afa0): the first box
+ * it meets takes the body's attack for the segment (FUN_0883f1ec, FUN_08aac39c).
+ * At 0 HP the object breaks as a bullet breaks it (rubble, then blast or sound 0x34
+ * at the segment, next state); otherwise sound 0x56 plays at the segment. Then the
+ * next segment. Every frame it overlaps is a hit, as with bodies. No team check:
+ * any OKE's swing hits. */
+static void scenery_melee_frame(Battle *b)
+{
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        for (int n = 0; n < OKE_ATTACKS; n++) {
+            if (!e->seg_on[n])
+                continue;
+            bool done = false;
+            for (int j = 0; j < b->n_scenery && !done; j++) {
+                const Scenery *o = &b->scenery[j];
+                if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+                    continue;
+                for (int k = 0; k < o->n_box[o->state]; k++) {
+                    OkeObb box;
+                    float at[3];
+                    scenery_obb(b, o, k, e, &box);
+                    if (!sweep_hits(e->seg_prev[n], e->seg[n], &box, at))
+                        continue;
+                    int attack = word_at(BODY_TABLE + (uint32_t)body_of(e) * 0x68 + 0x1c + 4u * (uint32_t)n, 0);
+                    /* the rubble's push: from the body to the box, 75 long
+                     * (FUN_088f18b4 doesn't use it) */
+                    float dir[3] = {box.c[0] - e->x, 0.0f, box.c[2] - e->y}, l = hypotf(dir[0], dir[2]);
+                    if (l >= 1e-4f)
+                        dir[0] *= 75.0f / l, dir[2] *= 75.0f / l;
+                    if (!scenery_hit(b, j, attack, dir, at))
+                        emit(b, SE_MELEE_HIT, at[0], at[2]);
+                    SDL_Log("[battle] OKE %d's attack segment %d hits scenery %d (box %d) for %d: HP %d, state %d",
+                            e->index, n, j, k, attack, b->scenery[j].hp, b->scenery[j].state);
+                    done = true; /* the next segment */
+                    break;
+                }
+            }
+        }
+    }
+}
+
 static void collision_frame(Battle *b)
 {
+    wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
     contact_frame(b);
+    scenery_contact_frame(b);
     melee_frame(b);
+    scenery_melee_frame(b);
     for (int i = 0; i < b->count; i++)
         wreck_frame(b, &b->oke[i]);
+}
+
+/* FUN_08810af8(radius, bullet manager, who, matrix): every bullet not shot by OKE
+ * `who` within `radius` of the point, flying within 60 degrees (0x3f860a92) of
+ * straight at it, is turned away by 0.0698 rad (4 degrees, 0x08cce2b4) about the
+ * axis between its flight and the way to the point (FUN_0881103c), keeping its
+ * speed; once a frame (here scaled to the step). */
+static void deflect_shots(Battle *b, int who, float x, float z, float y, float radius, float dt)
+{
+    for (int j = 0; j < MAX_SHOTS; j++) {
+        Shot *s = &b->shots[j];
+        if (!s->live || s->melee || s->mine >= 0 || s->from == who)
+            continue;
+        float to[3] = {x - s->x, z - s->z, y - s->y};
+        if (vlen3(to) >= radius)
+            continue;
+        float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
+        if (l < 1e-6f)
+            continue;
+        float dir[3] = {v[0] / l, v[1] / l, v[2] / l}, tl = vlen3(to);
+        if (tl < 1e-6f)
+            continue;
+        float c = (dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]) / tl;
+        if (acosf(SDL_clamp(c, -1.0f, 1.0f)) >= 1.0471976f)
+            continue;
+        /* turn away: towards the point by a negative angle */
+        float away[3] = {2.0f * dir[0] - to[0] / tl, 2.0f * dir[1] - to[1] / tl, 2.0f * dir[2] - to[2] / tl};
+        turn_towards_dir(dir, away, 0.0698132f * dt * 30.0f);
+        s->vx = dir[0] * l;
+        s->vz = dir[1] * l;
+        s->vy = dir[2] * l;
+        s->deflected = true;
+    }
+}
+
+/* FUN_088125e0 for a Jamming Fog (bullet 0x2d): once it is 2/3 s old it lets its
+ * cloud go, 28 ef_jfg00 puffs (effect 0x2c, camera-facing) at the bullet, each with
+ * a velocity of 80 along the bullet's flight turned about its x axis by -4..4
+ * degrees and about its y axis by -45, -30 .. +45 (four puffs each) plus -4..4,
+ * a life of 1 s (Play's first argument) and the bullet's matrix x 0.25 (a guess
+ * that it is a size: the matrix's diagonal is scaled). From then on every frame
+ * it is out the battle's visibility drops by 10, down to 50 (FUN_088614d0). */
+static void jamming_fog(Battle *b, Shot *s, float dt)
+{
+    if (s->bullet != 0x2d || s->melee || s->mine >= 0 || !s->live)
+        return;
+    if (!s->fog_open && s->age >= 2.0f / 3.0f) {
+        float z[3] = {s->vx, s->vz, s->vy}, l = vlen3(z);
+        if (l < 1e-6f) {
+            z[0] = 0.0f;
+            z[1] = 0.0f;
+            z[2] = 1.0f;
+        } else
+            for (int k = 0; k < 3; k++)
+                z[k] /= l;
+        /* the bullet's axes: x level across the flight, y its up */
+        float x[3] = {z[2], 0.0f, -z[0]}, xl = hypotf(x[0], x[2]);
+        if (xl < 1e-6f) {
+            x[0] = 1.0f;
+            x[2] = 0.0f;
+        } else {
+            x[0] /= xl;
+            x[2] /= xl;
+        }
+        float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
+        const float deg = 3.14159265f / 180.0f;
+        float h = s->z - ground_at(b, s->x, s->y);
+        for (int i = 0; i < 28; i++) {
+            float ax = (sim_frand(b) * 8.0f - 4.0f) * deg;
+            float ay = ((float)(i / 4) * 15.0f - 45.0f + sim_frand(b) * 8.0f - 4.0f) * deg;
+            /* (0, 0, 80) turned about y by ay, then about x by ax, in the bullet's axes */
+            float lx = sinf(ay), lz = cosf(ay);
+            float ly = -lz * sinf(ax);
+            lz *= cosf(ax);
+            float v[3];
+            for (int k = 0; k < 3; k++)
+                v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
+            BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f};
+        }
+        s->fog_open = true;
+    }
+    if (s->fog_open)
+        b->visibility = fmaxf(b->visibility - 10.0f * 30.0f * dt, 50.0f);
+}
+
+/* FUN_088125e0 after the move: a Sonic Blaster wave (bullet 0x2c) and a Flying
+ * Decoy (bullet 0x30) under 1.8 s old add the distance flown to +0x1a0; while that
+ * is over 0, effect 0x30 (wave, every 16) or 0x2b (decoy, every 2.5) plays at the
+ * bullet's matrix (its flight along +z), starting where the bullet now is and
+ * stepping that far along its +z each time. The wave's visible rings are these. */
+static void shot_trail(Battle *b, Shot *s, float step)
+{
+    if (s->melee || s->mine >= 0 || !(s->bullet == 0x2c || (s->bullet == 0x30 && s->age < 1.8f)))
+        return;
+    bool wave = s->bullet == 0x2c;
+    int effect = wave ? 0x30 : 0x2b;
+    float gap = wave ? 16.0f : 2.5f;
+    float dir[3] = {s->vx, s->vz, s->vy};
+    float l = vlen3(dir);
+    if (l > 1e-6f)
+        for (int k = 0; k < 3; k++)
+            dir[k] /= l;
+    float x = s->x, y = s->y, z = s->z;
+    for (s->trail += step; s->trail > 0.0f; s->trail -= gap) {
+        add_fx_dir(b, effect, x, z - ground_at(b, x, y), y, l > 1e-6f ? dir : NULL);
+        x += dir[0] * gap;
+        z += dir[1] * gap;
+        y += dir[2] * gap;
+    }
+}
+
+/* The bullet manager's update (FUN_088125e0), first, for every Sonic Blaster wave
+ * (bullet 0x2c) in flight:
+ * - FUN_08810af8(30): bullets not its shooter's within 30 that fly at it are bent
+ *   away (deflect_shots);
+ * - FUN_0881098c(30): every bullet of ANY team within 30 that accelerates (+0x14 of
+ *   0x08c69c74 over 0: the missiles), other waves aside, ends (state 2) with its
+ *   ground hit's effect and sound (FUN_0881086c) where it is;
+ * - FUN_08816138(30): every mine within 30 blows up. */
+static void sonic_waves(Battle *b, float dt)
+{
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot *w = &b->shots[i];
+        if (!w->live || w->mine >= 0 || w->melee || w->bullet != 0x2c)
+            continue;
+        deflect_shots(b, w->from, w->x, w->z, w->y, 30.0f, dt);
+        for (int j = 0; j < MAX_SHOTS; j++) {
+            Shot *s = &b->shots[j];
+            if (!s->live || s == w || s->melee)
+                continue;
+            float dx = s->x - w->x, dy = s->y - w->y, dz = s->z - w->z;
+            if (sqrtf(dx * dx + dy * dy + dz * dz) >= 30.0f)
+                continue;
+            if (s->mine >= 0) {
+                blow_mines(b, w->x, w->y, w->z, NULL);
+            } else if (s->bullet >= 0 && s->bullet < NO_BULLET && s->bullet != 0x2c &&
+                       float_at(0x00465C74u + (uint32_t)s->bullet * 0x34 + 0x14, 0.0f) > 0.0f) {
+                float dir[3] = {s->vx, s->vz, s->vy};
+                emit(b, ground_se(s->bullet), s->x, s->y);
+                add_fx_dir(b, ground_fx(s->bullet), s->x, s->z - ground_at(b, s->x, s->y), s->y, dir);
+                end_shot(b, s, SHOT_END_WAVE);
+            }
+        }
+    }
 }
 
 void battle_sim_step(Battle *b, float dt)
@@ -3349,25 +5102,79 @@ void battle_sim_step(Battle *b, float dt)
     for (int i = 0; i < MAX_FX; i++)
         if (b->fx[i].live && (b->fx[i].age += dt) > 4.0f) /* the longest effect is 2 s */
             b->fx[i].live = false;
+    sonic_waves(b, dt);
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live)
             continue;
-        if (s->mine >= 0)
+        if (s->mine >= 0) {
+            /* A mine runs at 30 Hz in mine_tick (its own move for a ground mine, its
+             * contact test for both); an aerial one moves here by its velocity. */
             for (s->clock += dt; s->clock >= 1.0f / 30.0f && s->live; s->clock -= 1.0f / 30.0f)
                 mine_tick(b, s);
-        if (!s->live)
+            if (!s->live)
+                continue;
+            if (s->hover) {
+                s->x += s->vx * dt;
+                s->y += s->vy * dt;
+                s->z += s->vz * dt;
+                if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
+                    fabsf(s->z) > 500.0f) {
+                    end_shot(b, s, SHOT_END_FIELD);
+                    continue;
+                }
+            }
+            s->age += dt;
             continue;
+        }
+        if (s->mine < 0 && !s->melee && s->bullet >= 0) {
+            /* FUN_088125e0 before the move: the split test (FUN_08811580 ends the
+             * bullet), the fuse of a turning bullet (past 0x30 it bursts with its
+             * hit effect, FUN_0881062c), then the steering and acceleration. */
+            float dir[3];
+            if (split_due(b, s, dir)) {
+                split_shot(b, s, dir);
+                continue;
+            }
+            /* bullet 0x44 within 30 of its mine splits there (FUN_088125e0 ->
+             * FUN_08811580) */
+            const Shot *hm = s->bullet == 0x44 ? home_mine_of(b, s) : NULL;
+            if (hm) {
+                float d[3] = {s->x - hm->x, s->z - hm->z, s->y - hm->y}, v[3] = {s->vx, s->vz, s->vy};
+                float l = vlen3(v);
+                if (vlen3(d) < 30.0f) {
+                    for (int k = 0; k < 3; k++)
+                        dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
+                    split_shot(b, s, dir);
+                    continue;
+                }
+            }
+            if (s->turn > 0.0f && s->fuse > 0.0f && s->age > s->fuse) {
+                if (s->bullet > 0x30) {
+                    float d[3] = {s->vx, s->vz, s->vy};
+                    add_fx_dir(b, impact_fx(s->bullet), s->x, s->z - ground_at(b, s->x, s->y), s->y, d);
+                    emit(b, impact_se(s->bullet), s->x, s->y);
+                }
+                end_shot(b, s, SHOT_END_FUSE);
+                continue;
+            }
+            steer_shot(b, s, dt);
+        }
         /* Sweep the step in half-unit samples so fast shots can't skip a box. A
          * bullet (not a mine) that goes below the ground there has hit the ground:
          * the game's collision tests its step against the map's triangles
          * (FUN_08813fa4 hit kind 3) and the nearest hit wins. */
+        /* A ballistic bullet's velocity takes its fall before it moves
+         * (FUN_088125e0: +0x30 x the scale x the step, down, then the move). */
+        if (s->fall > 0.0f)
+            s->vz -= s->fall * dt;
         float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
         float hx = s->x, hy = s->y, hz = s->z;
         bool ground = false;
+        int scen = -1; /* a scenery object's box it meets (the Collision's hit kind 2) */
         Oke *e = NULL; /* the first enemy of the shooter's side it meets */
-        for (int k = 1; k <= n && bone < 0 && !ground && !s->hover; k++) {
+        for (int k = 1; k <= n && bone < 0 && scen < 0 && !ground && !s->hover; k++) {
             hx = s->x + s->vx * dt * k / n;
             hy = s->y + s->vy * dt * k / n;
             hz = s->z + s->vz * dt * k / n;
@@ -3376,14 +5183,16 @@ void battle_sim_step(Battle *b, float dt)
                 if (e->side != s->owner && e->hp > 0)
                     bone = hit_box(e, hx, hy, &cls);
             }
-            if (bone < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
+            if (bone < 0 && s->mine < 0 && !s->melee)
+                scen = scenery_near(b, hx, hy, hz, 0.0f);
+            if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
                 ground = true;
         }
         s->x += s->vx * dt;
         s->y += s->vy * dt;
         s->z += s->vz * dt;
-        if (s->mine >= 0) /* a ground mine settles on the ground */
-            s->z = fmaxf(s->z, ground_at(b, s->x, s->y));
+        shot_trail(b, s, step);
+        jamming_fog(b, s, dt);
         s->age += dt;
         if (s->drag > 0.0f) {
             float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
@@ -3396,38 +5205,88 @@ void battle_sim_step(Battle *b, float dt)
             receive_hit(e, s, bone < OKE_BONES ? bone : -1, cls, hx, hy);
             emit(b, impact_se(s->bullet), hx, hy);
             float dir[3] = {s->vx, s->vz, s->vy};
-            add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
             if (s->from >= 0 && s->from < b->count)
                 b->oke[s->from].hits++;
-            s->live = false;
+            bullet_blast(b, s, hx, hz, hy, false, dir);
+            add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
+            end_shot(b, s, SHOT_END_OKE);
+            /* The next update (state 2, hit kind 1): a bullet with a split reach
+             * over 1/6 s old still lets its children go, from where it hit. */
+            if (s->bullet >= 0 && split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT && s->age > 1.0f / 6.0f &&
+                s->split_at < NO_FLOAT) {
+                float l = vlen3(dir);
+                for (int k = 0; k < 3 && l > 1e-6f; k++)
+                    dir[k] /= l;
+                s->x = hx;
+                s->y = hy;
+                s->z = hz;
+                split_shot(b, s, dir);
+            }
+        } else if (scen >= 0) {
+            /* FUN_08813fa4, hit kind 2: the blast of a flag-0x20 bullet, then the
+             * object takes the bullet's attack (the table's, before any fall-off:
+             * FUN_08aac39c) and may break, then FUN_0881074c plays the bullet's hit
+             * effect and sound (the same row as an OKE hit) where it struck. The
+             * bullet ends; a scenery hit never lets children go (FUN_088125e0 skips
+             * hit kind 2). */
+            float dir[3] = {s->vx, s->vz, s->vy};
+            bullet_blast(b, s, hx, hz, hy, false, dir);
+            if (s->bullet >= 0 && s->bullet < NO_BULLET)
+                scenery_hit(b, scen, word_at(0x003C71A4u + (uint32_t)s->bullet * 0x14, 0), dir, NULL);
+            emit(b, impact_se(s->bullet), hx, hy);
+            add_fx_dir(b, impact_fx(s->bullet), hx, hz - ground_at(b, hx, hy), hy, dir);
+            end_shot(b, s, SHOT_END_SCENERY);
         } else if (ground) {
             /* FUN_0881086c: the ground hit's sound and effect, with the bullet's
              * matrix (its flight along +z); the bullet ends (+0x190 = 2). */
-            emit(b, ground_se(s->bullet), hx, hy);
             float dir[3] = {s->vx, s->vz, s->vy};
+            bullet_blast(b, s, hx, hz, hy, true, dir);
+            emit(b, ground_se(s->bullet), hx, hy);
             add_fx_dir(b, ground_fx(s->bullet), hx, 0.0f, hy, dir);
-            s->live = false;
+            end_shot(b, s, SHOT_END_GROUND);
+            /* The next update (state 2, hit kind 3): a bullet whose split row says
+             * so (word 6 = 1: the launcher shells, the missiles' bomblets) turns
+             * to the ground's up (FUN_08860018, FUN_08810edc by pi) and splits;
+             * one with a reach (but not 10-12) over 1/6 s old splits along its
+             * flight. */
+            if (s->bullet >= 0) {
+                bool reach = split_float(s->bullet, 4, NO_FLOAT) < NO_FLOAT;
+                s->x = hx;
+                s->y = hy;
+                s->z = ground_at(b, hx, hy);
+                if (split_word(s->bullet, 6, 0) == 1) {
+                    float n[3];
+                    ground_normal(b, hx, hy, n);
+                    split_shot(b, s, n);
+                } else if (reach && !(s->bullet >= 10 && s->bullet <= 12) && s->age > 1.0f / 6.0f &&
+                           s->split_at < NO_FLOAT) {
+                    float l = vlen3(dir);
+                    for (int k = 0; k < 3 && l > 1e-6f; k++)
+                        dir[k] /= l;
+                    split_shot(b, s, dir);
+                }
+            }
         } else if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
                    fabsf(s->z) > 500.0f) {
             /* The game frees a bullet once it is 500 units from the centre on any
              * axis; there's no time limit (the fuse at +0x1c / +0x20 is off for
              * every bullet). */
-            s->live = false;
+            end_shot(b, s, SHOT_END_FIELD);
         }
     }
+    /* FUN_088689c8 after the bullets: the visibility comes back up to 500. */
+    b->visibility = fminf(b->visibility + b->visibility_rate * dt, 500.0f);
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].hp < 0)
             b->oke[i].hp = 0;
-    for (int i = 0; i < b->count; i++) { /* stand-in cooling */
-        Oke *o = &b->oke[i];
-        o->heat -= (int)ceilf(o->heat_max * COOLING * dt);
-        if (o->heat < 0)
-            o->heat = 0;
-    }
     /* The judge (CBattleScene FUN_088689c8): the battle is over once a team has no
-     * live OKE (FUN_0881f908), at the time limit, or, with Defeat Leader, once a
-     * leader is down (FUN_0881f860; the time it fell kept at +0xd4b94). The winner
-     * by CBattleParam's condition: battle_decide. */
+     * OKE left (FUN_0881f908: one that is still updated, +0xb6a8, which its final
+     * blast clears, so a wreck counts until it blows up), at the time limit, or,
+     * with Defeat Leader, once a leader has blown up (FUN_0881f860; the time kept at
+     * +0xd4b94). From then on +0xd4b8c counts the seconds while the battle goes on;
+     * the lights dim from 1 s (battle_end_fade) and the scene ends after 2 s
+     * (FUN_08864c64: +0xd4b8c > 2). The winner by CBattleParam's
+     * condition, at the end: battle_decide. */
     bool over = false;
     if (b->condition == 3)
         for (int side = 0; side < 2; side++)
@@ -3436,22 +5295,38 @@ void battle_sim_step(Battle *b, float dt)
                 if (b->leader_down[side] < 0.0f)
                     b->leader_down[side] = (float)(int)(b->time * 10.0f) / 10.0f;
             }
-    /* FUN_0881ed9c: every OKE still standing is out of energy. */
+    /* FUN_0881ed9c: every OKE still updated is out of energy. */
     bool powered = false;
     for (int i = 0; i < b->count; i++)
-        powered |= b->oke[i].hp > 0 && b->oke[i].energy > 0.0f;
+        powered |= !b->oke[i].wrecked && b->oke[i].energy > 0.0f;
     if (!powered)
         over = true;
-    int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
+    int alive0 = battle_team_standing(b, 0), alive1 = battle_team_standing(b, 1);
     if (over || alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b))
+        b->over_t += dt;
+    if (b->over_t > 2.0f)
         b->result = battle_decide(b);
+}
+
+int battle_team_standing(const Battle *b, int side)
+{
+    int n = 0;
+    for (int i = 0; i < b->count; i++)
+        n += b->oke[i].side == side && !b->oke[i].wrecked;
+    return n;
+}
+
+float battle_end_fade(const Battle *b)
+{
+    float f = b && b->over_t > 1.0f ? 1.0f - (b->over_t - 1.0f) : 1.0f;
+    return f < 0.0f ? 0.0f : f;
 }
 
 bool battle_leader_alive(const Battle *b, int side)
 {
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].side == side && b->oke[i].member == 0)
-            return b->oke[i].hp > 0;
+            return !b->oke[i].wrecked; /* FUN_0881f860: +0xb6a8 */
     return false; /* FUN_0881f860: a team without one counts as beaten */
 }
 
@@ -3524,7 +5399,11 @@ void battle_sim_start(Battle *b, uint32_t seed)
     b->tick = 0;
     b->rng = seed;
     b->result = -1;
+    b->visibility = 500.0f; /* FUN_08868e24 */
+    if (!(b->visibility_rate > 0.0f))
+        b->visibility_rate = 12.0f; /* the table's most common value, when the stage gave none */
     b->leader_down[0] = b->leader_down[1] = -1.0f;
+    b->over_t = 0.0f;
     if (b->condition < 0 || b->condition > 3)
         b->condition = 0;
     if (b->count <= 0) { /* the 1-on-1 form: oke[0] yours, oke[1] theirs */

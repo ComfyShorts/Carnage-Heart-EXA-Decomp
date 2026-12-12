@@ -1,6 +1,6 @@
 # Windows build (PC port)
 
-`chexa-pc.exe` is a native Windows program, cross-compiled from Linux or WSL with
+`CarnageHeartEXA-PC.exe` is a native Windows program, cross-compiled from Linux or WSL with
 MinGW-w64. It runs by double-click or from PowerShell, without WSL. The SDL3 and FFmpeg
 DLLs it needs ship in the same folder.
 
@@ -24,12 +24,20 @@ tools/build_windows.sh              # deps, build, package
    only the two decoders the port uses: H.264 for the opening movie and ATRAC3plus for
    the movie's sound and the music. This takes under a minute.
 3. **The port:** configures and builds with the `windows` CMake preset
-   (`cmake/toolchain-mingw.cmake`) into `build/win32/`. This builds `chexa-pc.exe` and
+   (`cmake/toolchain-mingw.cmake`) into `build/win32/`. This builds `CarnageHeartEXA-PC.exe` and
    the test programs.
-4. **The package:** fills `dist/chexa-pc-windows/` with:
-   - `chexa-pc.exe`, `SDL3.dll`, `avcodec-62.dll` and `avutil-60.dll`;
+4. **The package:** fills `dist/CarnageHeartEXA/` with:
+   - `CarnageHeartEXA-PC.exe`, `SDL3.dll`, `avcodec-62.dll` and `avutil-60.dll`;
    - `run.bat` and a short `README.txt`;
-   - `licenses/` (SDL's zlib licence, FFmpeg's LGPL, and how the DLLs were built).
+   - `licenses/` (SDL's zlib licence, FFmpeg's LGPL and how the DLLs were built, Dear
+     ImGui's MIT licence, the PSP button pictures' CC BY-SA credit, and the port's own MIT
+     `LICENSE` as `CarnageHeartEXA-PC-LICENSE.txt`).
+   - `icons/`: icons and art (`.ico` and `.png`) for shortcuts and launchers, from two
+     folders. `res/icons/` is in git and holds the fan-made logo icons (`CHexa1`,
+     `CHexa3`, `ch exa 2.png`). `icons/` at the top of the repository is in
+     `.gitignore` and holds Artdink's official art (box art, key art), which must not go
+     into the repository: put those files there yourself. A file in `icons/` wins over
+     one of the same name in `res/icons/`.
 
 Both downloads are checked against SHA-256 sums in the script. The FFmpeg tarball's sum
 was taken after checking its release signature (FFmpeg release key
@@ -38,19 +46,20 @@ was taken after checking its release signature (FFmpeg release key
 ### Copying it to Windows
 
 From WSL, `tools/deploy_windows.sh [DEST]` runs `tools/build_windows.sh` and copies
-`dist/chexa-pc-windows/` to `DEST` (default `/mnt/c/chexa-pc-windows`, which is
+`dist/CarnageHeartEXA/` to `DEST` (default `/mnt/c/chexa-pc-windows`, which is
 `C:\chexa-pc-windows`):
 
 - It copies with `rsync` and never deletes anything in `DEST`. Files there that aren't
   part of the package (`EBOOT.elf`, saves, config, anything else) are kept; the
-  package's own files (`chexa-pc.exe`, the DLLs, `run.bat`, `README.txt`,
-  `licenses/`) are replaced by the new build.
+  package's own files (`CarnageHeartEXA-PC.exe`, the DLLs, `run.bat`, `README.txt`,
+  `licenses/`, `icons/`) are replaced by the new build.
 - If `DEST` has no `EBOOT.elf`, it copies yours from `/mnt/c/psp/chexa` or `orig/`
   (never over an existing one), or prints where to put it. The EBOOT goes only to
   `DEST`, never into the repository.
 - It prints the files copied, the files kept, and `DEST` as a Windows path.
 
-Then double-click `run.bat` in that folder on Windows.
+Then double-click `CarnageHeartEXA-PC.exe` (or `run.bat`, which keeps a console with the
+log) in that folder on Windows.
 
 Options:
 - `--deps-only`: steps 1 and 2 only.
@@ -81,28 +90,35 @@ checks the exe's and DLLs' imports and warns if anything else turns up.
 
 ## Running
 
-Copy `dist/chexa-pc-windows/` anywhere on the Windows side, for example
-`C:\Games\chexa-pc`. Put the game's files in `C:\psp\chexa`: the folder holding
-`PSP_GAME`, as for the Linux build.
+Copy `dist/CarnageHeartEXA/` anywhere on the Windows side, for example
+`C:\Games\chexa-pc`. On the first start with no game files found, the port opens its
+setup window and asks for your ISO and PPSSPP's decrypted EBOOT dump
+([mod-features/rom-setup.md](mod-features/rom-setup.md)). Or put the game's files in
+`C:\psp\chexa`: the folder holding `PSP_GAME`, as for the Linux build.
 
-- **Double-click `run.bat`.** It runs `chexa-pc.exe --default-disc C:\psp\chexa --startup`
-  and passes on any extra arguments. If the program exits with an error, the window
-  stays open so you can read it. If your files are elsewhere, set the folder in the F1
-  settings menu (Settings > Folders > Game files; used from the next start) or edit the
-  path in `run.bat`.
+- **Double-click `CarnageHeartEXA-PC.exe`** (the program's name on Windows since
+  2026-12-11; the Linux build and the CMake target are still `chexa-pc`). With no
+  arguments it starts the game (`--startup`), or the setup window when no game files are
+  found. When nothing else shares its console (Explorer), it closes the console window and
+  writes the log to `data\log.txt` instead. For an extracted disc folder
+  elsewhere (like `C:\psp\chexa`), set F1 > Settings > Folders > Game files once.
+- **Or double-click `run.bat`.** It runs `CarnageHeartEXA-PC.exe --startup` with a console
+  window that shows the log, and passes on any extra arguments. If the program exits with
+  an error, the window stays open so you can read it. (Before 2026-12-11 it also passed
+  `--default-disc C:\psp\chexa`; that was taken out for the public release.)
 - **F1**, or **START + SELECT** together on a gamepad, opens the port's settings menu
   (see `docs/mod-features/settings-overlay.md`). Its settings go to
-  `data\settings.ini` next to `chexa-pc.exe`.
+  `data\settings.ini` next to `CarnageHeartEXA-PC.exe`.
 - **The port is portable** (`docs/mod-features/portable-install.md`): everything it
-  writes is in `data\` next to `chexa-pc.exe`, so the whole folder can be copied to a USB
+  writes is in `data\` next to `CarnageHeartEXA-PC.exe`, so the whole folder can be copied to a USB
   drive. The game files can travel with it in a folder named `disc` next to the exe.
 - **From PowerShell:**
 
   ```powershell
   cd C:\Games\chexa-pc
-  .\chexa-pc.exe --disc C:\psp\chexa --startup
-  .\chexa-pc.exe --controls        # the key and gamepad bindings
-  .\chexa-pc.exe --list-gamepads   # the controllers SDL sees
+  .\CarnageHeartEXA-PC.exe --disc C:\psp\chexa --startup
+  .\CarnageHeartEXA-PC.exe --controls        # the key and gamepad bindings
+  .\CarnageHeartEXA-PC.exe --list-gamepads   # the controllers SDL sees
   ```
 
 The exe is a console program, so its log appears in the console window, or in
@@ -112,17 +128,17 @@ PowerShell.
 
 - **`--disc`** takes Windows paths: `C:\psp\chexa`, `C:\psp\chexa\`, `C:/psp/chexa`, a
   relative path, or the `PSP_GAME\USRDIR` folder itself. Lookups are case-insensitive.
-- **Saves** go to `data\saves` next to `chexa-pc.exe`, one folder per save, unless you
+- **Saves** go to `data\saves` next to `CarnageHeartEXA-PC.exe`, one folder per save, unless you
   pass `--saves DIR` or set a folder in the settings menu. The folder is created on the
   first run. (Before 2026-12-05 they were in `%APPDATA%\chexa-pc\saves`; the first start
   of the new port copies them into `data\saves` and leaves the old folder alone.)
-- **`controls.ini`** is `data\controls.ini` next to `chexa-pc.exe` (`chexa-pc
+- **`controls.ini`** is `data\controls.ini` next to `CarnageHeartEXA-PC.exe` (`chexa-pc
   --write-controls` writes one to edit; see `docs/controls.md`). `CHEXA_CONTROLS` can
   name another file.
 - **The decrypted EBOOT** gives the menus their text (see `docs/screens.md`). Without
   `--elf FILE`, the port looks in three places, in order:
   1. `orig\EBOOT.elf` under the current folder;
-  2. `EBOOT.elf` next to `chexa-pc.exe`;
+  2. `EBOOT.elf` next to `CarnageHeartEXA-PC.exe`;
   3. `EBOOT.elf` in the `--disc` folder.
 
   Without it the game runs, but its menus have no text. Neither the game files nor the

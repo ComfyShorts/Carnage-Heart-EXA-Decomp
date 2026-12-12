@@ -41,6 +41,14 @@ void save_files_open(SaveFiles *f, SaveKind kind, bool saving);
 int save_files_update(SaveFiles *f, float dt);
 void save_files_draw(const SaveFiles *f);
 
+/* The file under the cursor while choosing (not New Data), else NULL. */
+const char *save_files_cursor_file(const SaveFiles *f);
+bool save_files_choosing(const SaveFiles *f);
+
+/* A transfer kind's CSaveMngr message `id` (0x0048779C's tables, see save_files.c),
+ * or `fallback` (the game saves, no EBOOT). */
+const char *save_files_message(SaveKind kind, int id, const char *fallback);
+
 /* Whether `name` (without ".CHE") is a name the game takes. */
 bool save_files_name_ok(const char *name);
 

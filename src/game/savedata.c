@@ -40,6 +40,10 @@ SaveState g_save;
 #define STR_PLAYER_NAME_PTR 0x004879B0u
 #define STR_TEAM_FOLDER 0x00437D78u            /* "Team Data folder" (0x08c3bd78) */
 #define STR_TEAM_FOLDER_DETAIL_PTR 0x004879B8u /* "Team Cards for transfers are stored here." */
+#define STR_MATCH_FOLDER 0x00437D8Cu            /* "Match Data folder" (0x08c3bd8c) */
+#define STR_MATCH_FOLDER_DETAIL_PTR 0x004879BCu /* "Match Cards are stored here." */
+#define STR_RATE_FOLDER 0x00437DA0u             /* "Rating Result Data folder" (0x08c3bda0) */
+#define STR_RATE_FOLDER_DETAIL_PTR 0x004879C0u  /* "Rating Result Data is stored here." */
 #define STR_STORY_OPEN_PTR 0x004879ACu  /* "Story Mode: Not Completed" */
 #define STR_STORY_DONE_PTR 0x004879A8u
 #define STR_PLAY_TIME 0x00437ECCu       /* the play-time line, a format with three %d */
@@ -432,10 +436,97 @@ static void load_sim_cards(void)
     pack_close(&pack);
 }
 
+static OkeDataBase g_net_cards[NET_TEAMS * TEAM_MEMBERS];
+static uint8_t g_net_teams[NET_TEAMS][TEAM_CARD_SIZE];
+static int8_t g_net_owner[NET_TEAMS * TEAM_MEMBERS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                                       -1, -1, -1, -1, -1, -1, -1, -1, -1};
+
+uint8_t *savedata_net_team(int slot)
+{
+    return slot >= 0 && slot < NET_TEAMS ? g_net_teams[slot] : NULL;
+}
+
+OkeDataBase *savedata_net_card(int slot, int k)
+{
+    return slot >= 0 && slot < NET_TEAMS && k >= 0 && k < TEAM_MEMBERS ? &g_net_cards[slot * TEAM_MEMBERS + k] : NULL;
+}
+
+void savedata_net_team_clear(int slot)
+{
+    if (slot < 0 || slot >= NET_TEAMS)
+        return;
+    memset(g_net_teams[slot], 0, TEAM_CARD_SIZE);
+    memset(&g_net_cards[slot * TEAM_MEMBERS], 0, TEAM_MEMBERS * sizeof(OkeDataBase));
+    memset(&g_net_owner[slot * TEAM_MEMBERS], -1, TEAM_MEMBERS);
+}
+
+void savedata_net_card_set_owner(int slot, int k, int player)
+{
+    if (slot >= 0 && slot < NET_TEAMS && k >= 0 && k < TEAM_MEMBERS)
+        g_net_owner[slot * TEAM_MEMBERS + k] = (int8_t)(player >= 0 ? player : -1);
+}
+
+int savedata_net_card_owner(int card)
+{
+    if (card < NET_CARD(0, 0) || card >= NET_CARD_END)
+        return -1;
+    int i = card - NET_CARD(0, 0);
+    return get_word(g_net_cards[i].header) != 0 ? g_net_owner[i] : -1;
+}
+
+/* The battle teams and CBattleParam with the Test Program's stage: 0x40C40 to the
+ * stage word's end, one block in the shared data. */
+#define TEST_KEEP_START BATTLE_PARAM
+#define TEST_KEEP_SIZE (TEST_STAGE + 4 - BATTLE_PARAM)
+
+void savedata_test_keep(bool restore)
+{
+    static uint8_t kept[TEST_KEEP_SIZE];
+    static bool have;
+    uint8_t *p = (uint8_t *)&g_save.db + TEST_KEEP_START;
+    if (!restore) {
+        memcpy(kept, p, sizeof kept);
+        have = true;
+    } else if (have) {
+        memcpy(p, kept, sizeof kept);
+        have = false;
+    }
+}
+
+void savedata_net_team_make(int slot, const char *name)
+{
+    if (slot < 0 || slot >= NET_TEAMS)
+        return;
+    savedata_net_team_clear(slot);
+    uint8_t *t = g_net_teams[slot];
+    new_team_card(t);
+    put_word(t, 1);
+    snprintf((char *)t + 0x250, TEAM_NAME_MAX, "%s", name ? name : "");
+}
+
+void savedata_net_team_set_member(int slot, int m, const OkeDataBase *card, int spot)
+{
+    if (slot < 0 || slot >= NET_TEAMS || m < 0 || m >= TEAM_MEMBERS)
+        return;
+    uint8_t *f = g_net_teams[slot] + 0x290 + 0x30 * m;
+    OkeDataBase *c = &g_net_cards[slot * TEAM_MEMBERS + m];
+    if (card) {
+        memcpy(c, card, sizeof *c);
+        put_word(f + 0x20, (uint32_t)NET_CARD(slot, m));
+        put_word(f + 0x24, (uint32_t)(spot >= 0 && spot < 9 ? spot : 0));
+    } else {
+        memset(c, 0, sizeof *c);
+        put_word(f + 0x20, 0xFFFFFFFFu);
+        put_word(f + 0x24, 0xFFFFFFFFu);
+    }
+}
+
 const OkeDataBase *savedata_card(int card)
 {
     if (card >= 0 && card < SAVE_CARDS)
         return &g_save.db.card[card];
+    if (card >= NET_CARD(0, 0) && card < NET_CARD_END)
+        return &g_net_cards[card - NET_CARD(0, 0)];
     if (card >= SIM_CARD_FIRST && card < SIM_CARD_FIRST + SIM_CARDS) {
         if (!g_sim_tried)
             load_sim_cards();
@@ -713,6 +804,7 @@ void savedata_test_repair(void)
         new_battle_param();
     for (int side = 0; side < 2; side++) {
         uint8_t *t = team_card(BATTLE_TEAM(side));
+        put_word(t, 1); /* normalizeDataBase (FUN_08824084): FUN_089eea20(team, 1) */
         for (int m = 0; m < 3; m++) {
             uint8_t *f = t + 0x290 + 0x30 * m;
             if (!memcmp(f, zero, 0x30)) {
@@ -932,6 +1024,8 @@ static uint8_t *team_card(int team)
         return g_save.db.team[team];
     if (team >= BATTLE_TEAM(0) && team <= BATTLE_TEAM(1))
         return (uint8_t *)&g_save.db + 0x40C80 + TEAM_CARD_SIZE * (team - BATTLE_TEAM(0));
+    if (team >= NET_TEAM(0) && team < NET_TEAM(NET_TEAMS))
+        return g_net_teams[team - NET_TEAM(0)];
     return NULL;
 }
 
@@ -947,7 +1041,7 @@ int savedata_team_member(int team, int m)
     if (!t || m < 0 || m >= TEAM_MEMBERS || get_word(t) == 0)
         return -1;
     int card = (int)get_word(t + 0x290 + 0x30 * m + 0x20);
-    if (team >= BATTLE_TEAM(0)) /* the battle teams also take the simulation OKEs */
+    if (team >= BATTLE_TEAM(0)) /* the battle and net teams also take other cards */
         return savedata_card(card) ? card : -1;
     return card >= 0 && card < SAVE_CARDS ? card : -1;
 }
@@ -1007,6 +1101,13 @@ int savedata_team_word(int team, int offset)
 {
     uint8_t *t = team_card(team);
     return t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE ? (int)get_word(t + offset) : 0;
+}
+
+void savedata_team_set_word(int team, int offset, int value)
+{
+    uint8_t *t = team_card(team);
+    if (t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE)
+        put_word(t + offset, (uint32_t)value);
 }
 
 const uint8_t *savedata_team_emblem(int team)
@@ -1167,9 +1268,11 @@ static bool g_util_busy;
 
 static uint8_t g_buf[BATTLE_SAVE_SIZE];
 _Static_assert(STORY_SAVE_SIZE <= BATTLE_SAVE_SIZE, "one buffer for both game saves");
-_Static_assert(TEAM_FILE_SIZE <= BATTLE_SAVE_SIZE, "and the team files");
+_Static_assert(TEAM_FILE_SIZE <= BATTLE_SAVE_SIZE && MATCH_FILE_SIZE <= BATTLE_SAVE_SIZE &&
+                   RATE_FILE_SIZE <= BATTLE_SAVE_SIZE,
+               "and the transfer files");
 static GameDataBase g_peek;              /* From Save Data's other save */
-static uint8_t g_team_file[TEAM_FILE_SIZE];
+static uint8_t g_xfer_file[MATCH_FILE_SIZE]; /* the largest transfer file */
 static uint8_t *g_replay_buf;            /* REPLAY_FILE_MAX bytes, made on first use */
 static size_t g_replay_size;
 
@@ -1221,7 +1324,12 @@ static const char *save_name(int type)
         snprintf(name, sizeof name, "REPLAY%d", n >= 0 && n < 10000 ? n : 0);
         return name;
     }
-    return type == SAVE_TYPE_BATTLE ? "B" : type == SAVE_TYPE_STORY ? "S" : type == SAVE_TEAM ? "TEAM" : "";
+    return type == SAVE_TYPE_BATTLE ? "B"
+           : type == SAVE_TYPE_STORY ? "S"
+           : type == SAVE_TEAM       ? "TEAM"
+           : type == SAVE_MATCH      ? "MATCH"
+           : type == SAVE_RATE       ? "RATE"
+                                     : "";
 }
 
 /* A game save's size (FUN_08ab8114 type 3, by kind) and its mode block. */
@@ -1229,7 +1337,16 @@ static SceSize game_save_size(SaveKind kind)
 {
     if (kind == SAVE_REPLAY)
         return (SceSize)g_replay_size;
-    return kind == SAVE_STORY ? STORY_SAVE_SIZE : kind == SAVE_TEAM ? TEAM_FILE_SIZE : BATTLE_SAVE_SIZE;
+    return kind == SAVE_STORY   ? STORY_SAVE_SIZE
+           : kind == SAVE_TEAM  ? TEAM_FILE_SIZE
+           : kind == SAVE_MATCH ? MATCH_FILE_SIZE
+           : kind == SAVE_RATE  ? RATE_FILE_SIZE
+                                : BATTLE_SAVE_SIZE;
+}
+
+bool savedata_is_transfer(SaveKind kind)
+{
+    return kind == SAVE_TEAM || kind == SAVE_MATCH || kind == SAVE_RATE;
 }
 static uint8_t *mode_block(SaveKind kind) { return kind == SAVE_STORY ? g_save.story : g_save.battle; }
 static size_t mode_block_size(SaveKind kind) { return kind == SAVE_STORY ? STORY_DATA_SIZE : BATTLE_DATA_SIZE; }
@@ -1239,6 +1356,8 @@ static const char *kind_label(SaveKind kind)
     return kind == SAVE_STORY    ? "Story Data"
            : kind == SAVE_TEAM   ? "Team Data"
            : kind == SAVE_REPLAY ? "Replay Data"
+           : kind == SAVE_MATCH  ? "Match Data"
+           : kind == SAVE_RATE   ? "Rating Result Data"
                                  : "Battle Data";
 }
 
@@ -1369,6 +1488,12 @@ static void sfo_strings(int type, char *title, size_t tn, char *detail, size_t d
     } else if (type == SAVE_TEAM) {
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_TEAM_FOLDER)));
         snprintf(detail, dn, "%s", or_empty(ptr_string(STR_TEAM_FOLDER_DETAIL_PTR)));
+    } else if (type == SAVE_MATCH) {
+        snprintf(title, tn, "%s", or_empty(gamedata_string(STR_MATCH_FOLDER)));
+        snprintf(detail, dn, "%s", or_empty(ptr_string(STR_MATCH_FOLDER_DETAIL_PTR)));
+    } else if (type == SAVE_RATE) {
+        snprintf(title, tn, "%s", or_empty(gamedata_string(STR_RATE_FOLDER)));
+        snprintf(detail, dn, "%s", or_empty(ptr_string(STR_RATE_FOLDER_DETAIL_PTR)));
     } else {
         snprintf(title, tn, "%s", or_empty(gamedata_string(STR_BATTLE_DATA)));
         /* "%s%s": "Player Name:" and the name at the battle block's start. */
@@ -1622,9 +1747,11 @@ static void call_game_write(void)
                    g_seq.file[0] ? (SceSize)g_replay_size : 0, !g_seq.exists, false);
         return;
     }
-    if (k == SAVE_TEAM) { /* FUN_08abb680 type 5: built by the caller */
-        memcpy(g_buf, g_team_file, TEAM_FILE_SIZE);
-        util_write((int)k, g_seq.file, g_buf, TEAM_FILE_SIZE, !g_seq.exists, false);
+    if (savedata_is_transfer(k)) { /* FUN_08abb680 types 5, 7, 8: built by the caller */
+        if (game_save_size(k) > sizeof g_xfer_file)
+            return;
+        memcpy(g_buf, g_xfer_file, game_save_size(k));
+        util_write((int)k, g_seq.file, g_buf, game_save_size(k), !g_seq.exists, false);
         return;
     }
     size_t v = strlen(SAVE_VERSION);
@@ -1780,12 +1907,23 @@ const GameDataBase *savedata_peeked(void)
 
 const uint8_t *savedata_team_file(void)
 {
-    return g_team_file;
+    return g_xfer_file;
 }
 
 void savedata_team_file_set(const uint8_t *data)
 {
-    memcpy(g_team_file, data, TEAM_FILE_SIZE);
+    savedata_transfer_file_set(SAVE_TEAM, data);
+}
+
+const uint8_t *savedata_transfer_file(void)
+{
+    return g_xfer_file;
+}
+
+void savedata_transfer_file_set(SaveKind kind, const uint8_t *data)
+{
+    if (savedata_is_transfer(kind) && game_save_size(kind) <= sizeof g_xfer_file)
+        memcpy(g_xfer_file, data, game_save_size(kind));
 }
 
 void savedata_save_start(SaveKind kind, const char *file)
@@ -1833,8 +1971,11 @@ static bool unpack_game(void)
                 (unsigned)game_save_size(k));
         return false;
     }
-    if (k == SAVE_TEAM) { /* checked and installed by the caller (FUN_08abba9c type 5) */
-        memcpy(g_team_file, g_buf, TEAM_FILE_SIZE);
+    if (savedata_is_transfer(k)) { /* checked and installed by the caller (FUN_08abba9c) */
+        size_t n = game_save_size(k);
+        if (n > sizeof g_xfer_file)
+            return false;
+        memcpy(g_xfer_file, g_buf, n);
         return true;
     }
     if (memcmp(g_buf, SAVE_VERSION, v)) /* FUN_08ab8604 compares, the game goes on anyway */
@@ -1859,7 +2000,7 @@ static int io_update(void)
         if (r != 0 || !unpack_game()) {
             g_seq.result = r ? r : -1;
             SDL_Log("[save] loading %s failed (0x%08X)", g_seq.file, (unsigned)r);
-        } else if (g_seq.peek || g_seq.save_kind == SAVE_TEAM || g_seq.save_kind == SAVE_REPLAY) {
+        } else if (g_seq.peek || savedata_is_transfer(g_seq.save_kind) || g_seq.save_kind == SAVE_REPLAY) {
             SDL_Log("[save] %s %s read", kind_label(g_seq.save_kind), g_seq.file);
         } else {
             int used = 0;

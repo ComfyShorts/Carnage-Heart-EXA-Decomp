@@ -21,7 +21,7 @@ should stay on the OKE card you saved (that follows from the code; **not tested*
 
 Start the game with `--unlock-all`:
 
-- **Windows:** add ` --unlock-all` to the end of the `chexa-pc.exe` line in `run.bat`,
+- **Windows:** add ` --unlock-all` to the end of the `CarnageHeartEXA-PC.exe` line in `run.bat`,
   or run `run.bat --unlock-all` from PowerShell or Command Prompt in the game folder.
 - **Linux / WSL:**
 

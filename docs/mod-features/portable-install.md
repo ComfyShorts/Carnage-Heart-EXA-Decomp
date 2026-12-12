@@ -1,30 +1,33 @@
 # Portable install (everything in one folder)
 
 **Not in the original game.** The PC port keeps everything it writes in a folder named
-`data` next to `chexa-pc.exe`, so the whole port is one folder you can copy anywhere,
+`data` next to `CarnageHeartEXA-PC.exe`, so the whole port is one folder you can copy anywhere,
 for example onto a USB drive, and play on another computer with your saves and
 settings.
 
 ## What goes where
 
 ```
-chexa-pc-windows\          (the folder tools/deploy_windows.sh fills; any name works)
-  chexa-pc.exe, the DLLs, run.bat, README.txt, licenses\
+CarnageHeartEXA\           (the release folder; tools/deploy_windows.sh fills C:\chexa-pc-windows; any name works)
+  CarnageHeartEXA-PC.exe, the DLLs, run.bat, README.txt, licenses\
   EBOOT.elf                (your decrypted EBOOT: the menus' text)
   data\
     settings.ini           (the F1 settings menu's settings)
     controls.ini           (only if you made one: chexa-pc --write-controls)
     saves\                 (the game's saves, one folder per save)
+    log.txt                (only when CarnageHeartEXA-PC.exe was double-clicked)
+    game\                  (only if you used the ISO setup: PSP_GAME\ and EBOOT.elf)
   disc\                    (optional: your game files, the folder holding PSP_GAME)
 ```
 
 - `data\` is made by the port on its first start. Nothing outside the port's folder is
   written.
 - The game files can stay where they are (`C:\psp\chexa`), or go in a folder named
-  **`disc`** next to `chexa-pc.exe` to travel with the port. The port looks for them in
+  **`disc`** next to `CarnageHeartEXA-PC.exe` to travel with the port. The port looks for them in
   this order: the folder set in the settings menu (F1 > Settings > Folders > Game
-  files), then `disc\` next to the exe if it holds `PSP_GAME`, then `C:\psp\chexa`
-  (from `run.bat`).
+  files), then `disc\` next to the exe if it holds `PSP_GAME`, then `data\game\` (made
+  by the first-start setup from your ISO, [rom-setup.md](rom-setup.md)). To use an
+  extracted folder such as `C:\psp\chexa`, pick it in F1 > Settings > Folders > Game files.
 
 ## How to use it
 
@@ -44,12 +47,12 @@ your folders still work:
 
 - A folder you pick in the settings menu that is **inside the port's folder** is saved
   as a relative path, for example `disc`.
-- A folder **elsewhere on the same drive** as `chexa-pc.exe` is saved without its drive
+- A folder **elsewhere on the same drive** as `CarnageHeartEXA-PC.exe` is saved without its drive
   letter, for example `\games\chexa`: it means "on the drive the port runs from".
 - A folder on **another drive** keeps its full path (`C:\psp\chexa`).
 
 You can type the same forms into `settings.ini` yourself. A relative path is always
-read from `chexa-pc.exe`'s folder, never from wherever the game was started.
+read from `CarnageHeartEXA-PC.exe`'s folder, never from wherever the game was started.
 
 ## Your data from before (one-time copy)
 

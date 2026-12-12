@@ -71,8 +71,20 @@ typedef struct SaveState {
  * SAVE_REPLAY is a Replay Data folder, ULJM05698REPLAY<n> ("REPLAY%d", the folder
  * number savedata_replay_folder()), with REPL<n>.CHE files: the port's own replays
  * (replay.h), of any size. */
-typedef enum { SAVE_STORY = 1, SAVE_BATTLE = 2, SAVE_REPLAY = 3, SAVE_TEAM = 5 } SaveKind;
+/* SAVE_MATCH and SAVE_RATE are Matchmaking's Transfer Match Data folders (CSaveMngr
+ * types 7 and 8, CMatchFileWnd): ULJM05698MATCH/<NAME>.CHE, one CExportMatchData each,
+ * and ULJM05698RATE/<NAME>.CHE, one CExportRatingData each (match_export.h). */
+typedef enum {
+    SAVE_STORY = 1,
+    SAVE_BATTLE = 2,
+    SAVE_REPLAY = 3,
+    SAVE_TEAM = 5,
+    SAVE_MATCH = 7,
+    SAVE_RATE = 8,
+} SaveKind;
 #define TEAM_FILE_SIZE 0x5FC0           /* FUN_08ab8114 type 5 */
+#define MATCH_FILE_SIZE 0x40FF8         /* type 7: header 0x148 + CExportMatchDataInfo 0x40EB0 */
+#define RATE_FILE_SIZE 0x1E0            /* type 8: header 0x28 + body 0x1B8 */
 
 extern SaveState g_save;
 
@@ -180,6 +192,35 @@ bool savedata_story_preset(void);
 #define TEAM_MEMBERS 3
 #define TEAM_NAME_MAX 0x19
 
+/* Network Play's teams (the port's own place for them, not saved): the team each
+ * player of a room registered, one per room slot, as NET_TEAM(slot), its OKE cards as
+ * NET_CARD(slot, 0..2). The game keeps them in the game-common block's teams from
+ * ExtTeamStart + ms_iNetPlayTeamStartOfs (values not traced); the port keeps them
+ * after the battle teams and the common cards so nothing saved can point at them. */
+#define NET_TEAMS 6
+#define NET_TEAM(slot) (BATTLE_TEAM(2) + (slot))
+#define NET_CARD(slot, k) (ALL_CARDS + (slot) * TEAM_MEMBERS + (k))
+#define NET_CARD_END NET_CARD(NET_TEAMS, 0)
+/* The slot's team card and its three OKE cards to fill (NULL out of range); the team's
+ * members point at NET_CARD(slot, k) or -1. */
+uint8_t *savedata_net_team(int slot);
+OkeDataBase *savedata_net_card(int slot, int k);
+/* Empties the slot's team and cards. */
+void savedata_net_team_clear(int slot);
+/* Makes the slot's team a new team card (status 1) named `name`, no members. */
+void savedata_net_team_make(int slot, const char *name);
+/* Member m of the slot's team: `card` copied to NET_CARD(slot, m) on formation spot
+ * `spot` (0-8), or NULL to empty it. */
+void savedata_net_team_set_member(int slot, int m, const OkeDataBase *card, int spot);
+/* The room player (slot) who brought NET_CARD(slot, k) (the game's user records +0x28
+ * list, FUN_089815fc), set by the rooms at the hand-over; -1 none or a blank card. */
+void savedata_net_card_set_owner(int slot, int k, int player);
+int savedata_net_card_owner(int card);
+/* Network Play's Test Program works on the save's battle teams and CBattleParam: they
+ * are kept (restore false) when it starts and put back (true) when it ends, so the
+ * save never points at the room's cards nor takes the host's settings. */
+void savedata_test_keep(bool restore);
+
 int savedata_team_status(int team);
 int savedata_team_member(int team, int m);
 int savedata_team_spot(int team, int m);
@@ -191,6 +232,8 @@ void savedata_team_owner(int team, char *out, size_t n);
 /* A word of the card: +0x330 the battles (FUN_08ad3494, "Battles No."), +0x334
  * (FUN_08ad34a4), +0x338 the rating (FUN_08ad34b4). */
 int savedata_team_word(int team, int offset);
+/* Sets such a word (Matchmaking's ReturnMatchTeam, FUN_08ad34bc / 349c / 34ac). */
+void savedata_team_set_word(int team, int offset, int value);
 uint8_t *savedata_team_emblem_edit(int team);
 /* The player's name: the Battle Mode block's first bytes (CCarnageHeart + 0x860F0,
  * FUN_0889ead8), set with a strcpy (FUN_089ee9f0). Typed on the keyboard, up to 12
@@ -398,6 +441,12 @@ void savedata_peek_start(SaveKind kind, const char *file);
 const GameDataBase *savedata_peeked(void);
 const uint8_t *savedata_team_file(void);
 void savedata_team_file_set(const uint8_t *data);
+/* The same for every transfer kind (SAVE_TEAM, SAVE_MATCH, SAVE_RATE): the bytes a
+ * save writes (the kind's size) and a load keeps. */
+const uint8_t *savedata_transfer_file(void);
+void savedata_transfer_file_set(SaveKind kind, const uint8_t *data);
+/* SAVE_TEAM, SAVE_MATCH or SAVE_RATE. */
+bool savedata_is_transfer(SaveKind kind);
 int savedata_io_update(void);
 
 /* Replay Data (CReplayFileWnd, CSaveMngr type 6). The folder number is the shared

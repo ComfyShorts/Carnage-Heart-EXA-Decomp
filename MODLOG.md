@@ -5,7 +5,7 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 ## 2026-12-12: GPU renderer: frame pacing and big see-through effects drawn smaller
 
 - **Date:** 2026-12-12
-- **Branch and commit:** `claude/project-thread-1lxx3n` (not committed yet)
+- **Branch and commit:** `claude/project-thread-1lxx3n` `775e093` (PR 136, not merged)
 - **What changed:** (1) The game thread now waits for the graphics card when it gets
   two frames behind (a fence per frame shown, `pace_frame` in `gpu.c`), and `--perf`
   shows that wait as "GPU wait". (2) Big see-through 3D effects (additive or
@@ -36,6 +36,1604 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 - **Known gaps:** the effects drawn smaller don't write the picture's alpha / stencil;
   whether the barrier glow alone was the whole cost on the owner's card is unknown
   until the GPU wait number comes back.
+
+
+## 2026-12-12: Camera follows your manual OKE on the away team
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** `battle.c` battle start: the watched OKE is the first manual OKE of
+  side 0, else the first manual OKE of any side, else OKE 0 (was side 0 only).
+- **Why:** owner's Windows test: in an offline Matchmaking battle their manual OKE was on
+  the away side, so the camera and HUD followed the other team's OKE while the pad drove
+  their own.
+- **Real or guess or not tested:** guess that the game follows the manual OKE on either
+  side (offline every manual OKE reads the one pad; not traced). Builds; not tested in
+  the cloud (the test save has no manual OKE); Windows: not tested.
+
+## 2026-12-12: Matchmaking Ranking matched to PPSSPP
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** `matchmake.c` draw_ranking: league W/L/D counts in colour 8 (dark
+  grey) with no leading zero, one pixel higher (traced `FUN_08a3f4cc`; added after the
+  owner's PPSSPP league shot); names and places dark grey 0x404040
+  (were white, unreadable on the light window); the chart/table no longer drawn behind
+  the Ranking. docs/matchmaking.md guesses list updated.
+- **Why:** owner's PPSSPP shot of the Ranking vs the port's.
+- **Real or guess or not tested:** colour measured from the PPSSPP shot (the trace said
+  white; the source of the dark colour is not traced). Cloud: offline tournament
+  Ranking shot. Windows: not tested.
+
+## 2026-12-12: Matchmaking in Network Play: frozen battle + manual OKE rule fixes
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet, goes on PR 134)
+- **What changed:**
+  - `netplay_battle.c/.h`, `matchmake.c/.h`, `battle_menu.c`: Matchmaking's network block
+    split in two: the screen (0x0707) and the cards (new 0x0708). Each is sent only when
+    it changes, and the countdown goes out rounded up to whole seconds.
+  - `matchmake.c` (`check_entries`), `team_rules.c/.h` (`team_rules_card_port`,
+    `team_rules_net`): manual OKEs counted per controller port and per card, as the
+    game does (`FUN_08b88c20`); text 0x6D in Network Play.
+  - docs/team-rules.md updated.
+- **Why:** owner's Windows test: (1) after Start Match the battle froze (timer stuck,
+  nobody moved) when the countdown ran: the host re-sent the whole ~15 KB block every
+  frame because the countdown changed every frame, and the reliable queue held up the
+  pads; (2) the second PC couldn't bring a manual OKE ("There's a team that violates
+  the rules").
+- **Real or guess or not tested:**
+  - real (traced): per-port / per-card manual count and 0x6D;
+  - port's own: the split block and once-a-second countdown;
+  - tested: two cloud copies, countdown left to run out: battle starts and the timer
+    counts down on both. Manual OKEs over the network: not tested (the cloud test save
+    has none). Windows: not tested.
+
+## 2026-12-12: Matchmaking in Network Play (S3)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `matchmake.c/.h`: Network Play mode. The save's cards are kept aside while it lasts
+    (`matchmake_net_begin` / `_end`), the host's used with their entries cleared;
+    Select Team lists the room's two teams; Change Match Name / Transfer greyed with
+    0xC2; the host's screen state + card block (`matchmake_net_fill`) and a client's
+    side (`matchmake_net_apply`, `matchmake_net_tick`).
+  - `netplay_battle.c/.h`: message 0x0707 (Matchmaking's block, resent on a client's
+    ask).
+  - `battle_menu.c`: Matchmaking opens on every PC from the network Battle screen;
+    the host's match battles go out with PR 7a's start; a client's start from
+    Matchmaking is a match battle.
+  - Docs: network-play.md 3.6, matchmaking.md, mod-features/network-play-pc.md,
+    DESIGN, README.
+- **Why:** last part of the owner's "just do them all"; the owner chose "Room's 2
+  teams, like the Arena".
+- **Real or guess or not tested:**
+  - real (traced): Matchmaking's synchroniser like the other Battle screens, 0xC2
+    greying in wireless play;
+  - port's own: the block and its contents, room teams only, cards kept aside and
+    changes during Network Play not kept;
+  - tested: two game copies in the cloud: the client follows the host's screens
+    (cards, Rules, number box, Select Team, questions), a 2-team tournament battle
+    gave the same result and ratings on both, the Ranking and Finish? follow.
+    `ctest` 115 / 118 (the usual cloud-only three). Windows: **not tested**.
+
+## 2026-12-12: Matchmaking's Start Match (offline)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `src/game/match_schedule.c/.h` (new): the battle order of tournaments and leagues
+    (CTournamentGame / CLeagueGame), the league table's cells and the ranking.
+  - `src/game/match_progress.c/.h` (new): the running match: kept team records, each
+    battle's teams, map and seed (Fixed Random Number Mode), results, the rating
+    (FUN_08839acc), Finish / Stop.
+  - `src/game/game_rng.h` (new): the game's MT19937, shared with startup.c.
+  - `matchmake.c/.h`: the progress screens (tournament tree / league table with results,
+    countdown, Change Battle Card, display modes, Ranking, Stop / Finish questions,
+    "Battle stopped."), in place of the 0x61 stand-in.
+  - `battle_menu.c`, `battle.c`, `battle_pause.h`: battle kind 3 (Matchmaking) built
+    from the card; the result goes back into the match; a battle quit from the battle
+    menu stops it.
+  - `battle_result.c/.h`: the result screen's Rating view (square) for kind 3.
+  - `savedata.c/.h`: `savedata_team_set_word`.
+  - `tests/match_schedule_test.c` + ctest `match_schedule` (orders, play-throughs,
+    table, ranking, rating).
+  - Docs: matchmaking.md "Start Match", DESIGN plan, README.
+- **Why:** the owner's "just do them all": Matchmaking's offline Start Match first, then
+  Matchmaking in Network Play.
+- **Real or guess or not tested:**
+  - real (traced): the flow, battle order, map / seed draw, rating, ranking scores and
+    sort, progress inputs, countdown, texts, key guides, league display modes, colours;
+  - guesses: the tree's winner lines, value places in league cells, which cells
+    Change Battle Card steps over, the Ranking's white text on a light window (traced
+    white, hard to read: needs a PPSSPP shot), the battle seed +0x6d0 (not ported);
+  - tested: `ctest -R match_schedule`; cloud game runs of a 3-team tournament (2 battles,
+    ratings 1020 / 980 then 1039 / 981, Ranking, Finish) and a 3-team half league.
+    Windows: **not tested**.
+
+## 2026-12-12: Team Formation's Wireless Connection between PCs (Network Play plan, PR 8)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - `src/game/net/team_swap.c` (new): the "matching room" and the link between two PCs
+    for the 2-player team swap (pcnet: host on the game port or the next free one, LAN
+    announcements, request / answer / refusals, the exchange's packets 1-4).
+  - `src/game/team_wireless.c` (new): CNetModeMngr's screens (the matching room, the
+    sender's and the receiver's exchange) and dialogs, with the game's texts.
+  - `team_menu.c`: Transfer Team Data > Wireless Connection opens it (mode 0xD) instead
+    of logging "isn't ported".
+  - `team_trade.c`: `team_trade_file_check` (checkData FUN_089d6f0c's 1 / 2 / 3).
+  - `ui.c`: dialogs without buttons (CDialogWnd type 2).
+  - `tests/team_swap_test.c` + ctest `team_swap`.
+  - Docs: network-play.md 5.1, DESIGN plan, mod-features/network-play-pc.md, README.
+- **Why:** PR 8 of the Network Play plan (owner: "just do them all").
+- **Real or guess or not tested:**
+  - real (traced): the screens' layout, texts, states, the packet types, sender /
+    receiver steps, the check, the install in the first free cards;
+  - port's own: the messages between PCs, the next-free-port rule, the team file
+    (header and sum) as the data, no progress window, the dock window not drawn
+    (place unknown), the default answer of "Receive %s's data?" on Yes (not traced);
+  - tested: `ctest -R team_swap`; two game copies in the cloud (a team sent and
+    installed as team 4, "Sender disconnected." on leaving). Windows: **not tested**.
+
+## 2026-12-12: F1 settings text boxes take letters again
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `84aaf16` (merged, PR 131)
+- **What changed:** `sdl_platform.c` `typing_update` no longer starts / stops SDL's
+  text input while the F1 settings menu is open. It used to stop it every pump (the
+  game wasn't asking for text then), which undid the settings menu's own start: its
+  text boxes (Network page name, address) took Backspace but no letters.
+- **Why:** the owner's bug report (2026-12-12, parked until now).
+- **Real or guess or not tested:** port bug, no game behaviour involved. Built in the
+  cloud; typing into the F1 boxes can't be driven there: **not tested** (Windows test
+  by the owner).
+
+## 2026-12-12: the Battle Arena in Network Play (Network Play plan, PR 6c)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `86b2863` (merged, PR 130)
+- **What changed:**
+  - `battle_menu.c`: in Network Play the host's Battle Arena item opens the arena
+    on every PC; NetUi v3 carries the arena's opponent, list cursor, chosen team,
+    team cursor and the host's opponent range; Select Team lists the two room teams
+    (`net_arena_teams`, numbered 17 / 18); "Start Battle Arena?" yes builds the arena
+    battle and sends it as PR 7a's start; a client starts it as an arena battle.
+  - `team_card.c`: `team_card_list_draw_teams` / `team_card_list_mouse_n` draw and
+    point at any list of team cards (the old calls are unchanged).
+- **Why:** PR 6c (owner chose Battle Arena only; Matchmaking waits for its matches to
+  be ported offline).
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 3.6): the arena keeps CPU opponents, its
+    Select Team adds the two network teams in Network Play;
+  - port choice: the host's 16 saved teams aren't listed (the other PCs don't have
+    them); each PC shows its own medals in the opponent list;
+  - tested with two copies in the cloud (arena screens followed, Team 02 vs Olshguy,
+    same result on both, no desync); Windows: **not tested**.
+
+## 2026-12-12: pause and battle menu in network battles (Network Play plan, PR 7b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `db64ee0` (merged, PR 129)
+- **What changed:**
+  - `netplay_lockstep`: each frame's entry carries the pause and menu flags
+    (`NETLOCK_FLAG_*`, the game's entry bytes +4 / +5); `netlock_flags`,
+    `netlock_flags_others`; the history check covers them.
+  - `battle_pause.c`: a network mode (`battle_pause_set_net`): START / SELECT (and
+    SELECT / cross in the menu) only set or clear this PC's flag; the pause and the
+    menu follow this PC's own flag as frames come back (`battle_pause_net_frame`); the
+    "Paused" / "Viewing the menu." window for other players' flags
+    (`CNetBattlePauseInfoWnd`, `bs_tsu_winall`); the menu's rows masked with 0x107F
+    (`battle_menu_row_mask_net`).
+  - `battle.c`: in a network battle START / SELECT work once the battle runs; a frame
+    where any port has a flag passes without a battle step; the local pause doesn't
+    stop the lockstep; the pad sent while the menu is open is released.
+  - ctest netplay_lockstep: +3 flag checks.
+- **Why:** step 7b of "Plan: network battles" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 4.1): the flags in the pad entries, freezing
+    on any port's flag, own flag opens / closes, the info window's texts, place, parts
+    and tweens, the network menu mask;
+  - guess: the info window's colour of the picture (white with the tween's alpha, as
+    the code reads); the menu's pad sent as released (the battle is frozen then
+    anyway);
+  - tested with two copies in the cloud (pause, menu, both info texts, no desync);
+    Windows: **not tested**.
+
+## 2026-12-12: network battles (Network Play plan, PR 7a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s`, `03c299c` (merged, PR 128)
+- **What changed:**
+  - New `src/game/net/netplay_lockstep.c/.h`: the game's input lockstep
+    (controller4net.cpp): pads stamped `delay` frames ahead (3 / 4 / 5 by players,
+    FUN_088af9c0), sent unreliably with the last 2 x delay + 1 frames (the PR 4
+    packet), a frame steps only when every live port has it (FUN_088afc70), histories
+    must agree (FUN_088b1808), dropped ports read as released; plus the port's desync
+    check (hashes every 30 frames).
+  - `netplay_battle.c`: messages START 0x0704 (the host's BattleSetup), PAD 0x0705
+    (unreliable; the port must be the sender's), HASH 0x0706; a player leaving drops
+    their port.
+  - `battle_menu.c`: the host's "Start battle?" yes builds the battle and sends it; a
+    client starts the host's; room OKEs keep their card number in the setup; the
+    player port of each manual OKE (`battle_menu_net_port`, FUN_088656cc); back from the
+    battle the host drives again.
+  - `battle_sim`: `net_pads` and a pad per port; a manual OKE reads its `pad_port`.
+  - `battle.c`: a network battle steps at the fixed 1/30 s by the lockstep, Normal
+    speed, START / SELECT off (7b), the local pad kept out of the state, the camera on
+    the PC's own manual OKE, a hash sent every 30 frames; a desync or the end of
+    Network Play stops it and goes back to the Battle screen with the notice.
+  - ctest netplay_lockstep (17 checks).
+- **Why:** step 7a of "Plan: network battles" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced): lockstep scheme, delay table, the manual OKE per player port and the
+    host's for an OKE nobody brought;
+  - port's own: the start message with the whole setup, the desync check, both PCs
+    showing the result from the Friend side;
+  - tested with two copies in the cloud: same 30 s battle and result on both, no
+    desync, back to the Test Program, a player quitting mid-battle; manual OKEs over
+    the network: **not tested in the game** (no manual OKE in the test save); Windows:
+    **not tested**.
+
+## 2026-12-12: the Test Program in Network Play (Network Play plan, PR 6b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Re-scoped PR 6b from Battle Arena to the Test Program after the trace
+    (docs/network-play.md 3.5): Battle Arena keeps its CPU opponents in Network Play;
+    the Test Program has the per-player rules.
+  - `battle_menu.c`: circle on Test Program in Network Play opens it. The host runs
+    it as offline (`update_stack`, split out of `battle_menu_update`); the state block
+    (`NetUi` version 2) carries the screen stack, all cursors, the settings, both
+    battle teams, Register Member's state and the host's help line; a client applies
+    it (`net_apply`) and draws. Start Test's yes shows a port notice until PR 7.
+    Network Play's questions now use their own dialog (`net_ask`). The popups and the
+    damage window open through small helpers shared by host and client.
+  - Select OKE to Test lists the room's OKEs and the simulation OKEs
+    (`team_members_set_net`); network cards show the network mark (bf_neticon) and
+    numbers 33-38, simulation OKEs 39 / 40 (`oke_card_set_net`).
+  - The manual OKE rule counts per player in Network Play (`team_rules_set_owner`,
+    FUN_088917c4): text 0x2A; Start Test refuses with 0x57 (FUN_08827008).
+  - `savedata.c`: owners of the room's OKEs (`savedata_net_card_set_owner`, set by
+    both rooms at the hand-over) and `savedata_test_keep` (the save's battle teams
+    and Test Program settings put aside during Network Play).
+  - `NETBATTLE_UI_MAX` 256 -> 512 bytes.
+  - ctest team_rules: 6 network rule checks.
+- **Why:** step 6b of "Plan: the Battle screen in Network Play" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced): the Test Program as the network setup screen, the network card
+    range and mark, the per-player manual OKE rules and their texts;
+  - port choices / guesses: only the room's OKEs are listed (the game also lists the
+    host's own cards; how they'd reach the others isn't traced), the simulation
+    OKEs' numbers 39 / 40, the sync block is the port's own;
+  - tested with two copies in the cloud (teams, map, map size, time, damage,
+    condition, Start Test question and notice); manual OKE rules tested by ctest only;
+    Windows: **not tested**.
+
+## 2026-12-12: the Battle screen after a room (Network Play plan, PR 6a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Both rooms now hand over when everybody has entered (no more "isn't in the PC
+    port yet" notice there): the lobby closes but keeps the session, and the start-up
+    loop opens the Battle screen in Network Play (`battle_mode_start_net`, phase 6).
+  - New `src/game/netplay_battle.c/.h`: the session after the room and the port's UI
+    synchroniser (host sends its screen's state block when it changes, message
+    0x0701; a client asks for it at once, 0x0703; the host's end, 0x0702) and the
+    game's notices when players leave (0xB1, 0x0B, 0x0D) or the host ends (0x06).
+  - `battle_menu.c`: `battle_menu_start_net` shows the Battle menu alone (each PC
+    with its own save's items, Story or Battle play mode). The host drives it; a
+    client's cursor and questions follow. circle on an item: a port notice (6b / 6c
+    network them); cross: "End network play and return to Title Screen?" (0x11).
+  - `pad_set_released` (pad.c): the game's NetPlayChildController: a client's buttons
+    read as released on the host's screens; its own notices take its buttons.
+  - ctest netplay_net: the client gets the host's newest state (a repeated one isn't
+    sent again) and the end.
+- **Why:** step 6a of "Plan: the Battle screen in Network Play" (docs/DESIGN.md); the
+  owner chose that clients follow the host's screen changes, as the game does.
+- **Real or guess or not tested:**
+  - real (traced, docs/network-play.md 3.4): the Battle screen after the room, the
+    client's buttons released, the host's changes followed, back to the title at the
+    end, the texts;
+  - guesses: that the Battle screen's cross asks 0x11 (the game asks it from the
+    battle menu), which of 0x05 / 0x06 the client sees, the root titles; the port's
+    state block is its own (the game sends a UI path, modes and 0x104 bytes);
+  - tested with two copies in the cloud (Team and Member rooms, screenshots in the
+    project files, network-play/pr6a); Windows: **not tested**.
+
+## 2026-12-12: the Member Recruitment room (Network Play plan, PR 5c)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/netplay_member_room.c/.h`: the game's Member Recruitment room
+    screen, run by the lobby while it is in a member room: the menu Register Member /
+    Enter Registration, Team A and Team B's three slots each, the OKE card list with
+    the game's register check and its refusals, taking an OKE out, moving it on the
+    team's formation grid (triangle held), every player's cursor in their colour, the
+    players' plates with team lamps, the questions, waiting and the start. All text is
+    the game's (EBOOT.elf).
+  - The host keeps the slots (clients send their OKE card; the host checks it and
+    sends everyone the room's state); every PC rebuilds the two teams in the unsaved
+    Network Play slots NET_TEAM(1) (Team A) / NET_TEAM(0) (Team B) with new helpers
+    `savedata_net_team_make` / `savedata_net_team_set_member`.
+  - `netplay_lobby.c` runs the room instead of the plate-only screen of PR 5a.
+  - After the start: the same port message as the team room (the host's battle menu
+    is PR 6).
+  - ctest team_rules: 11 new checks of the register rules (other player's slot, blank,
+    overloaded, team weight, second manual OKE, teams follow the slots).
+- **Why:** step 5c of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - items, greying, help lines, key guides, titles, slot and grid places, plates and
+    lamps, register check, refusals, questions: real (traced, docs/network-play.md 3.3);
+  - guesses: where the cursor starts, the spot a new OKE takes, which manual OKEs the
+    game counts, where the slot frames sit (measured from the pictures), the formation
+    grid's look (the team card's grid pictures), Team A / B labels and emblems not drawn;
+  - tested with two copies in the cloud (screenshots in the project files,
+    network-play/pr5c); Windows: **not tested**.
+
+## 2026-12-12: the Team Recruitment room (Network Play plan, PR 5b)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/netplay_team_room.c/.h`: the game's Team Recruitment room screen,
+    run by the lobby while it is in a team room: the menu Register Team / Enter
+    Registration (greyed until a team is registered), the team list with the team
+    rule check and its refusals, the host's and the client's team cards, the
+    registration questions, waiting with the game's help lines and key guide, and the
+    start once both players have entered. All text is the game's (EBOOT.elf).
+  - The teams travel as the Team Trade file (`team_trade_pack`, any team in use;
+    `team_trade_net_install` checks it). The other player's team is kept in new
+    unsaved slots `NET_TEAM(slot)` / `NET_CARD(slot, k)` (savedata.h), which the team
+    card, OKE card and emblem drawers now accept.
+  - After the start the game would open the host's battle menu (PR 6): for now a
+    port message says it isn't there yet and the room goes back to its menu.
+  - ctest netplay_net: a registered team reaches slot 1 with its card, a bad file is
+    refused, a cleared slot is empty, an unused team can't be registered.
+- **Why:** step 5b of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - items, greying, help lines and their red, key guide, titles, card places, team
+    list, rule check and refusals, questions: real (traced, docs/network-play.md 3.2);
+  - the rule set: the default one (everything allowed, 3 OKEs; the game's +0x70 isn't
+    traced); that each player sees the other's team as soon as it is registered, and
+    the message after the start: the port's;
+  - the key guide shows circle as the game's text does, but the game's code cancels
+    with cross (the cancel button, 0x4000), so the port does too;
+  - two copies in the cloud (Linux) registered, entered, cancelled, left and reached
+    the start; Windows **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Two copies on
+  Battle Data saves. First: Network Play > Recruit Team > Normal Room. Second: Enter
+  Room > the room > Yes. Each: Register Team > a team that passes the rules > circle.
+  Both cards should show both teams. Each: Enter Registration > Yes. Both should show
+  "Preparing to start game..." and then the port's message.
+- **Docs updated:** docs/mod-features/network-play-pc.md (the Team Recruitment
+  room), docs/network-play.md 3.2 + status, docs/DESIGN.md, README.
+
+## 2026-12-12: the Network Play lobby (Network Play plan, PR 5a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Title > **Network Play** now loads a save (as Continue does) and opens the game's
+    Network Play lobby instead of logging "isn't ported" (`entrance_network`, startup
+    mode 5).
+  - New `src/game/netplay_lobby.c/.h`: the start-up notices, the lobby menu (Enter
+    Room / Recruit Team / Recruit Member, greyed as the game greys them), the Normal /
+    High Speed Room choice, the room list (room plates with every player's name), the
+    join question and refusals, End Wireless Play, and a waiting room screen. All text
+    is the game's `CNetPlayString` table, read from EBOOT.elf.
+  - The port's own **Connect by Address** (triangle on the lobby menu): joins the
+    address typed last on the F1 Network page.
+  - Network layer: a player record now says whether the player loaded Battle Data (the
+    plate shows "Story Mode" / "Battle Mode"); a joining PC may enter either room speed
+    (`NET_SPEED_ANY`).
+- **Why:** step 5a of the Network Play plan (docs/DESIGN.md, "Plan: the Network Play
+  screens").
+- **Real or guess or not tested:**
+  - texts, menu items, greying rules, help lines, notices, join checks, plate pictures
+    and sizes: real (traced, docs/network-play.md 3.1);
+  - Team rooms on the left and Member rooms on the right, the cursor frame, the notice
+    button label, the room screen (only the plate and the wait text): guesses until a
+    PPSSPP screenshot;
+  - three copies in the cloud (Linux) made, listed, entered, left and closed rooms;
+    Windows **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`. Start two
+  copies (or two PCs). On both: Title > Network Play > load a Battle Data save. On the
+  first: Recruit Member > Normal Room. On the second: Enter Room (it lights up after a
+  second), pick the room, circle, Yes. Both should show the room card with both names.
+  Press cross on the first and answer Yes: the second should say "Member recruitment
+  has been disbanded."
+- **Docs updated:** docs/mod-features/network-play-pc.md (the lobby, Connect by
+  Address), docs/network-play.md 3.1 + status, docs/DESIGN.md, README.
+- **Known gaps:** registering teams / OKEs in the rooms (PR 5b / 5c), the host's battle
+  menu and network battles. A connection that never answers waits until cross.
+
+## 2026-12-12: the game's network layer (Network Play plan, PR 4)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/net/netplay_net.c/.h`: rooms (kind, speed, state, host and
+    members, room number), the lobby list, joining with refusals (full, closed, other
+    speed, other build), typed reliable / unreliable messages that the host passes
+    on, and the battle pad packet (frame + 11 history entries).
+  - Transport: `pcnet_drop_later`; hosts hold a few spare connections so a player too
+    many hears "full"; LAN payload up to 480 bytes.
+  - CMake writes `gen/chexa_build_id.h` (git commit + platform) for the build check.
+  - `settings.ini` `[network] id`: this install's player id.
+  - New test `chexa-netplay-net-test` (ctest `netplay_net`).
+  - docs/network-play.md: the room object and hello note, traced.
+- **Why:** step 4 of the Network Play plan: what the Network Play screens (PR 5) use.
+- **Real or guess or not tested:**
+  - room fields kind / speed / state / members: real (`FUN_089ba834`-`FUN_089ba8d4`,
+    `FUN_089b3f38`, `FUN_089ca1f0`); +0x38 = MAC and +0x48 = room id are guesses;
+  - byte layouts are the port's own (no PSP compatibility, by design);
+  - the test passes in the cloud on Linux; Windows **not tested** (no visible change
+    in the game yet).
+- **How to test:** `tools/build_windows.sh`, then run
+  `build\win32\chexa-netplay-net-test.exe` (copied next to `SDL3.dll`): it should
+  end with "all passed".
+
+## 2026-12-12: the network transport and the F1 Network page (Network Play plan, PR 3)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `cmake/enet.cmake`: ENet 1.3.18 (MIT) downloaded when configuring, checked by
+    SHA-256; `tools/build_windows.sh` copies its licence into `licenses/`.
+  - New `src/platform/net/pcnet.c/.h`: the transport (host / connect, reliable and
+    unreliable channels, LAN discovery, this PC's address).
+  - New `src/platform/net/net_check.c/.h` and the F1 **Settings > Network** page:
+    player name, ports, last address, and a connection check between PCs.
+  - `settings.ini` gets a `[network]` section; `--settings-menu network`.
+  - New test `chexa-pcnet-test` (ctests `pcnet_players`, `pcnet_check`); the settings
+    test checks the new section.
+  - Docs: `docs/mod-features/network-play-pc.md`, settings-overlay.md, README,
+    DESIGN.md, network-play.md.
+- **Why:** step 3 of the Network Play plan: the layer the game's Network Play will use.
+- **Real or guess or not tested:**
+  - nothing here comes from the game: it is the port's own replacement for the PSP's
+    ad hoc radio;
+  - six processes on one Linux PC: tested in the cloud (both tests pass);
+  - Windows, Windows Firewall, two real PCs, virtual LAN apps and the internet:
+    **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then F1 >
+  Settings > Network: Host in one copy, Find games or Connect to `127.0.0.1` in a
+  second copy (or on a second PC).
+
+## 2026-12-12: fixed-step, deterministic battles (Network Play plan, PR 2)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/battle_hash.c`: `battle_state_hash`, a fingerprint of a battle's
+    state for the coming lockstep.
+  - New `--fixed-step` (`battle_pause.c`): Normal-speed battles in 1/30 s steps, at
+    most 4 per drawn frame. Off by default. Doc:
+    `docs/mod-features/fixed-battle-step.md`.
+  - New test `chexa-battle-lockstep-test` (ctest `battle_lockstep`); fixed-step checks
+    added to `chexa-battle-speed-test`.
+  - docs/network-play.md: the PSP's battle step rate, traced.
+- **Why:** step 2 of the Network Play plan: battles must run identically on every PC.
+- **Real or guess or not tested:**
+  - the PSP's step rule (frame length, skipped step while a pad is missing): real
+    (`FUN_08864c64`, main loop);
+  - the simulation is deterministic at the fixed step (3600 steps, two processes): tested
+    in the cloud on Linux; the same exe on Windows is **not tested**;
+  - battle.c's map ground, scenery and debris aren't in the test yet (PR 7);
+  - a cloud game run with `--fixed-step` reached a mission battle that played normally.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle
+  with `CarnageHeartEXA-PC.exe --fixed-step`; it should play as usual.
+
+## 2026-12-11: the team rule check (CBreachRegulation)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/team_rules.c`: the game's team rule check (`FUN_08891fc8`), the
+    repair it runs on a team (`FUN_08890f04`) and Register Member's answers
+    (`FUN_08ac8144`).
+  - Register Member (Team Formation and the Test Program's Select OKE to Test) now
+    refuses a team over 3 spots (Hades 3, Nidhogg 2), a second manual OKE, an
+    overloaded OKE and blank cards, with the game's messages in a dialog; the Test
+    Program also refuses a manual OKE when the other team has one.
+  - Team Formation trims teams that break the rules when it opens and after a team is
+    installed or imported; the Test Program trims its two battle teams when it starts.
+    Each dropped member is logged (`[team] rules: ...`).
+  - Matchmaking checks the entered teams against the Match Card's own rules, greys View
+    Match Chart and Start Match, and Select Team shows why a team breaks them.
+  - New test `chexa-team-rules-test` (ctest `team_rules`, 29 checks, needs the EBOOT).
+- **Why:** owner's choice after PR 118: Export refused a team (weight 6) the game would
+  never let you build.
+- **Real or guess or not tested:**
+  - the checks, the trims, answer codes and message strings: real (Ghidra export);
+  - the dialog's "Close" button label: guess; Matchmaking's row mark: not drawn;
+  - checked in the cloud with the disc (Team Formation trim and weight dialog, Matchmaking
+    greying and help); Windows: builds (cross-compiled), **not tested** on real Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then see the
+  steps in docs/team-rules.md and the PR description.
+
+## 2026-12-11: Transfer Match Data (Network Play plan, PR 1)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - Matchmaking > Transfer Match Data now works: **Import**, **Export** and **Export
+    Results** open the save list of the `MATCH` / `RATE` folders
+    (`data/saves/ULJM05698MATCH/`, `ULJM05698RATE/`), with New Data, the keyboard on
+    `MATC<n>` / `RATE<n>`, overwrite questions and the game's own messages.
+  - New `src/game/match_export.c` (CExportMatchData / CExportRatingData: build, check,
+    install, delete), `src/game/blowfish.c` (the game's Blowfish; tables from the
+    EBOOT, keys from the pack), savedata kinds `SAVE_MATCH` / `SAVE_RATE`, kind-aware
+    texts in `save_files.c`.
+  - Deleting an installed Match Card also deletes its installed teams and OKE cards.
+  - New test `chexa-match-transfer-test` (ctest `match_transfer`).
+- **Why:** step 1 of the Network Play plan (offline file exchange first).
+- **Real or guess or not tested:**
+  - file layouts, checks, install, Blowfish (matches the standard test vector), key
+    files, message texts: real (Ghidra export + EBOOT; checked in the cloud with the
+    disc);
+  - count window showing the file's numbers added in, which teams/OKEs a delete frees,
+    what the rating file is for: guess (marked in docs/matchmaking.md);
+  - the CMatchCardWnd preview while importing and the game's message box: not ported
+    (messages go to the help line);
+  - Windows: builds (cross-compiled), **not tested** on real Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode >
+  Matchmaking: make a card with two teams, Transfer Match Data > Export > New Data >
+  START; then Import, choose the file: "Match Card loaded." and a new card (installed)
+  in Select Match Card. Linux: `ctest --test-dir build/pc-m32 -R match_transfer`.
+- **Docs updated:** `docs/matchmaking.md` ("Transfer Match Data"), `docs/network-play.md`
+  (status, where the files are), `README.md`.
+- **Known gaps:** CMatchCardWnd preview; the "create folder?" question (the port makes
+  the folder without asking, as for Battle Data); Export Results only works for rated
+  cards made outside the game.
+
+## 2026-12-11: Network Play research and plan (docs only)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** new `docs/network-play.md` (the game's network calls, screens,
+  battle sync, Transfer Data status, plan and PR list); `docs/DESIGN.md` "Plan: Network
+  Play between PCs". No code.
+- **Why:** owner's ask to restore Network Play and Transfer Data; plan before code.
+- **Real or guess or not tested:**
+  - network calls, classes, PDP port 1444, 0x38-byte input packet, lockstep: real
+    (Ghidra export + EBOOT strings);
+  - High Speed room = shorter input delay, hello note layout, team transfer format:
+    guess / not traced (marked in the doc);
+  - discovery / VPN advice: not tested.
+- **How to test:** nothing to run; read `docs/network-play.md`.
+- **Docs updated:** `docs/network-play.md` (new), `docs/DESIGN.md`.
+- **Known gaps:** see "What still needs tracing" in `docs/network-play.md`.
+
+## 2026-12-11: Every OKE can wear every body's Paint Pattern 4 (port option)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-deaq45` (not merged)
+- **What changed:**
+  - New option, off by default: F1 > Port features > **All OKEs can use every unique
+    paint pattern** (`settings.ini` `all_paint_patterns`, `--all-paint-patterns`).
+    On, OKE Customization > Design pages on past 1-4 to 5, 6, 7... (every other body's
+    Paint Pattern 4, in the Body list's order), four to a page, with ◄ ► arrows
+    (the emblem strip's pictures), L / R a page, mouse on the numbers and arrows. The
+    help line names the body the pattern came from.
+  - Each body's paint is drawn for its own texture layout, so a pattern is **copied by
+    shape** (a "bake"): each painted texel of the wearer takes the nearest painted
+    point of the source body, both squeezed into one box. Unpainted parts stay. Done in
+    the background, kept for the session; battles wait for it.
+  - The save: +0x244 always keeps the game's 0-3; the borrowed pattern goes in bits
+    16-23 of +0x254, which the game never reads. Option off = the own pattern.
+  - New: `paint_patterns.c`, ctest `paint_patterns`, `--oke-paint` / `--oke-wear` for
+    the model viewer, triangle capture in `gmo.c`, indexed texel get / set in
+    `picture.c`.
+- **Why:** owner's ask (pattern 4 is unique per body; wear any body's on any body).
+- **Real or guess or not tested:**
+  - every body has its own four paint files, materials pick pictures by index: real
+    (COkeFile table 0x08c1a66c, FUN_089f2c7c / FUN_089f2d24; checked on all 37 bodies);
+  - a straight file swap scrambles the textures: real (cloud shots);
+  - +0x254 bits 16-23 unused by the game: real (only FUN_089ed5b0 / FUN_089ed580 test
+    bits, FUN_089ed570 / FUN_089ed578 copy the word); not tried on a PSP;
+  - the bake, the pages, mouse and pad paging, the fallback: cloud tested (ctest
+    paint_patterns, cloud runs of the Design window);
+  - battle with a borrowed pattern: **not tested**; Windows: **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, F1 > Port features >
+  tick the option, then OKE Configuration > OKE Customization > Design: arrows show, right
+  past 4 gives 5 on page 2, the OKE changes after about a second, the help line names the
+  source body. Untick the option: the box is 1-4 again and the OKE shows its own pattern.
+- **Docs updated:** `docs/mod-features/all-paint-patterns.md` (new), mod-features README,
+  `command-line-options.md`, README, `docs/DESIGN.md`, `docs/screens.md`.
+- **Known gaps:** placed designs on very different shapes are mostly lost; results are
+  not kept between sessions.
+
+## 2026-12-11: Battle: the last OKE blows up before the battle ends
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The battle no longer ends the moment the last enemy reaches 0 HP. As in the game,
+    an OKE counts as standing until its wreck's final blast. Once a team has none left
+    (or every OKE is out of energy, the time is up, or a Defeat Leader leader has blown
+    up), the battle keeps running for 2 s: the wreck flies apart, after 1 s the stage
+    darkens, and at 2 s the result banner shows.
+  - The darkening is a black layer over the 3D view of the same strength as the game's
+    light dimming (light × (fade × 0.8 + 0.2)), not the game's own light change.
+- **Why:** owner: in PPSSPP the last OKE blows up, the screen fades, then the result.
+- **Real or guess or not tested:** real timing and rules (`FUN_088689c8`, `FUN_0881f908`,
+  `FUN_0881f860`, `FUN_0881ed9c`, `+0xd4b8c`, `FUN_08864c64`, `FUN_088632cc`); the black
+  layer is a stand-in. ctests battle_energy, battle_rules, battle_rules_fights updated;
+  47/47 battle tests pass in the cloud. Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, win a 1v1: the
+  enemy's wreck blows apart, the screen darkens for about a second, then the banner.
+- **Docs updated:** `docs/battle.md`.
+
+## 2026-12-11: Battle: flying fragments hit OKEs
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The big pieces of a destroyed OKE, and rock shards, now hit OKEs as in the game:
+    the piece vanishes (two small bits hop off), a small hit spark plays at the part it
+    hit, and the OKE takes a hit for the piece's damage (30-60 for OKE pieces, 30/60/90
+    for shards), through the normal hit handling (armour, part damage, flinch, push).
+  - Any team can be hit. An OKE that has already blown up isn't (so a wreck's pieces
+    never hit the wreck itself); one at 0 HP that hasn't blown up yet still is.
+- **Why:** owner asked for the last fragment gap.
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0884c818` / `+0xb6a8`,
+  `FUN_0884c24c`). Seen in a cloud battle with a test hack (not committed): four pieces
+  of a wreck 6 units away hit the player's OKE for 30-51. ctest battle_scenery_block (d).
+  Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy an enemy
+  right next to your OKE (or a team-mate): your OKE's HP drops a little more when the
+  wreck flies apart, with small sparks on it.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: flying fragments hit scenery
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The big pieces a destroyed OKE flies apart into, and the rock shards from broken
+    scenery, now hit rocks and buildings. On a hit the piece ends (two small bits hop
+    off), a hit spark (effect 7) plays, and the rock takes damage: 30 to 60 for an OKE
+    piece (30 + its boxes' volume), 30 / 60 / 90 for small / medium / large shards. A rock
+    can break from this like from a shot.
+  - The small bits never collide, as in the game.
+- **Why:** owner asked for the last scenery gap (wreck pieces not hitting scenery).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_088f13dc`, `FUN_088f0b00`,
+  `FUN_088f0e00`, `FUN_088ef670`, `FUN_088f0764`). Seen working in a cloud desert battle
+  with a test hack (not committed). ctest battle_scenery_block. Not tested on Windows or
+  against PPSSPP. Not ported: fragments hitting OKEs.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, destroy 3 or 4
+  enemies next to the same rock: pieces that touch the rock vanish (with a small hit
+  spark, often hidden in the explosion) instead of flying through it, the rock loses HP
+  (30-60 per piece) and a small desert rock breaks.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: OKEs bump into scenery, melee breaks it
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - OKEs can no longer walk through rocks and buildings: a body touching a scenery box
+    is pushed back out and its walk into the box stops, the same way two OKEs push apart.
+  - Melee swings damage scenery: each frame an armed attack segment overlaps a box, the
+    object loses the body's attack for that segment. It breaks at 0 HP like a shot one,
+    otherwise sound 0x56 plays. Any OKE's swing counts (no team check, as in the game).
+- **Why:** owner asked for solid, breakable scenery (part 2 of 2).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0883f688`, `FUN_08b0b57c`,
+  `FUN_0883f788`, `FUN_0883f1ec`, `FUN_08aac39c`). Not ported: the bone-physics body path
+  (`FUN_0883f7b0` = 2) and wreck fragments hitting scenery. ctest battle_scenery_block.
+  Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a desert
+  battle, walk the OKE into a rock (it stops), then melee it until it breaks.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: scenery can be shot and broken
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Rocks and buildings now have the game's collision boxes (`_n.bbx` intact, `_d.bbx`
+    broken) and HP (their volume, 50 to 1200).
+  - Bullets stop on them, play their hit effect and sound, and take their attack off
+    the HP (only when the Test Program's Obst. Dam. switch is on).
+  - At 0 HP an object throws rubble and either blows up (area damage to nearby OKEs,
+    40 to 180) or plays the break sound, then shows its broken model or disappears.
+  - Mines that touch a rock blow up.
+  - The rubble is the map's own rock-shard models (`mapNN_piece_s/m/l.gmo`), as in PPSSPP;
+    the first version threw the small generic pieces. Desert rocks have no broken model, so
+    they vanish when broken, which matches the game.
+  - Rocks with a broken model now show only the intact one; before, the port drew both
+    on top of each other.
+- **Why:** owner asked for shootable scenery (part 1 of 2; OKEs bumping into scenery is part 2).
+- **Real or guess or not tested:** real (`FUN_08aab88c`, `FUN_08aab080`, `FUN_08aac39c`,
+  `FUN_08813fa4`, `FUN_0886150c`, `FUN_088f18b4`, `FUN_08aac624`, `FUN_08aac784`).
+  Simplified: bullets test points every half unit along their step (the game tests the
+  segment), the mine is a 1-unit ball. ctest battle_scenery. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a battle on
+  a map with rocks (the desert) and shoot one: shots stop on it, and enough hits break
+  it into rubble.
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: Earthquake and Polar Bear shells split and hunt mines
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Earthquake and Polar Bear shells now split after half a second into 8 children,
+    as the game does. Before, they never split in the port (their split row has no
+    reach, and the port only split rows with a reach).
+  - The children fly at mines (either side) within 100 of the split, one mine each in
+    turn, and blow them up. Polar Bear children split again near their mine.
+- **Why:** batch audit gaps (owner asked to start them).
+- **Real or guess or not tested:** real (`FUN_08811940`, `FUN_08815ec0`, `FUN_08816218`,
+  `FUN_08816354`, `FUN_088125e0`). Unsure: rows with no child (Sonic Blaster wave,
+  Jamming Fog) would also end at their split time by the code; left as they were because
+  PPSSPP shows the fog lasting longer. ctest battle_mine_homing. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fit Earthquake or
+  Polar Bear, start a battle against an OKE with mines and fire near them: the shell
+  breaks into 8 and the pieces dive onto the mines.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle: barricade walls at the map edge
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Maps with a barricade now have walls at the map size's edge (for example 180 m from
+    the middle on a 360 m map). Before, OKEs could walk to the edge of the whole terrain.
+  - An OKE that walks into a wall is stopped, and the wall's effect plays where it touches.
+  - On a damaging barricade it plays the other wall effect, and the OKE loses 50 HP each
+    frame it touches the wall.
+- **Why:** batch audit gaps (owner asked to start them).
+- **Real or guess or not tested:** real (`FUN_08865a2c`, `FUN_0885ecd4`: CBattleParam `+0x10`,
+  `FUN_0883e2a4`). Guesses: the OKE's box half width (the port's `OKE_RADIUS`) and how far
+  it is pushed back. ctest battle_walls. Not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start a Test Program
+  battle with a small map (180 m) and a barricade, and drive into the edge: the OKE stops
+  and the wall lights up. With the damaging barricade, its HP drops while it touches.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Jamming Fog fix: no fog on effects, radar range follows visibility
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Model effects are drawn without the stage's fog, as the game sets them up. Before,
+    the fog puffs showed as large solid blue squares in a Jamming Fog.
+  - The radar's range (the "500M" under it, and which blips it shows) now follows the
+    visibility: it shrinks while a Jamming Fog is out, as in PPSSPP (375M, 162M, 91M).
+- **Why:** owner's Windows test and PPSSPP shots of Jamming Fog.
+- **Real or guess or not tested:** real (`FUN_08b0f91c` -> `FUN_08b09e78(model, 2, 0)`;
+  `FUN_08820a14`). All battle ctests pass. Not tested on Windows yet.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fire a Jamming Fog:
+  soft blue clouds, no squares; the radar's distance drops and recovers.
+- **Docs updated:** `docs/battle.md` (Fog).
+
+## 2026-12-11: Battle audit: Jamming Fog; families 4, 7, 8 re-read
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Jamming Fog now works. Two thirds of a second after it is fired it releases a cloud of 28
+    fog puffs that spread out in a fan. While it is out, every OKE's search range drops
+    to 50, and it recovers at the stage's rate afterwards.
+  - On maps with fog, the fog gets thicker and bluer while the Jamming Fog is out.
+  - Effects can now move (velocity), have a life time and a size (the renderer uses them).
+  - Families 4, 7, 8 re-read against the game code: no change needed; new gaps written
+    in `docs/battle-coverage.md` (arena wall effect, scenery hits).
+- **Why:** batch audit (owner asked to continue with families 4, 7, 8, 9); reading
+  `FUN_088125e0` showed the Jamming Fog branch was never ported.
+- **Real or guess or not tested:** real (`FUN_088125e0`, `FUN_088614d0`, `FUN_088689c8`,
+  `FUN_08820a14`, `FUN_08864650`, `FUN_08b10fa0`). Guess: the puffs' size 0.25. ctest
+  battle_jamming_fog (28 puffs, visibility 500 -> 50 -> 500); all battle ctests pass. Not
+  tested on Windows or against PPSSPP; no cloud screenshot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, fit a Jamming Fog,
+  fire it in a battle: a fog cloud spreads out after about half a second. On a map with
+  fog (for example a Frozen Planet map) the distance turns hazy blue.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit: Sonic Blaster wave rings, Flying Decoy trail
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** a Sonic Blaster wave now leaves its shockwave rings (effect 0x30,
+  `ef_snbwav`) every 16 units along its flight, and a Flying Decoy leaves its effect
+  (0x2b, `ef_dec00`) every 2.5 units for its first 1.8 s. Before, neither was played.
+- **Why:** owner's Windows test: the Sonic Blaster had no shockwave.
+- **Real or guess or not tested:** real (`FUN_088125e0`: distance flown kept in bullet
+  +0x1a0, effect played at the bullet's matrix and stepped along its +z). ctest
+  battle_sonic checks the rings (3 for 56 units flown). Not tested on Windows or against
+  PPSSPP; no cloud screenshot.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then fire a Sonic
+  Blaster in a battle: rings trail the wave.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit family 11: broken parts, flying debris, shield tint
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - A broken part is drawn as its damaged `_b` model and stays on the OKE (before, it and
+    everything attached below it vanished). Three small pieces fly off it.
+  - A destroyed OKE, after its blast, flies apart: every part flies off as its `_b`
+    model, spinning and smoking, throwing pieces, and two more pieces hop off where each
+    part lands.
+  - Debris falls at the stage's own fragment gravity.
+  - An OKE running a Shield is tinted blue-purple, as in PPSSPP.
+  - New port call `sceGumStoreMatrix` (a real libgum call the port lacked).
+- **Why:** batch audit (families 10 and 11); owner's PPSSPP shield shot.
+- **Real or guess or not tested:** real (`FUN_088412b0`, `FUN_08a6a7ac`, `FUN_088f04a8`,
+  `FUN_088f13dc`, `FUN_088ef87c`, `FUN_088f00e0`, `FUN_08ab15c8`). Guesses: the push the
+  pieces get from a hit is the shot's velocity; the OKE is no longer drawn whole once it
+  flew apart. The smoke's scale isn't drawn. Cloud run: 23 fragments for an Agrios wreck,
+  all 38 Agrios parts have a `_b` twin; all battle ctests pass. Not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then any battle:
+  shoot an arm off (it stays, damaged, and bits fly) and destroy an OKE (it breaks into
+  pieces that tumble to the ground). Run a Shield option: the OKE turns blue-purple.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit: flyers start 10 over the map's highest point
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** a flying OKE's height is now the map's highest point + 10, rounded
+  up to tens and kept within 20-100 (it used the ground under the OKE). The battle's land
+  is now loaded before the simulation starts, so the simulation knows the ground from the
+  first frame (it was loaded after, so the first battle started on flat ground).
+- **Why:** owner's PPSSPP shots: a Mockingbird shows H:30M on a flat Test Program map;
+  the port gave 20.
+- **Real or guess or not tested:** real (`FUN_08869a28` start point, `FUN_08820d44`
+  height, `FUN_08862ce4` highest point `+0xd4b84`). The land region scanned is the port's
+  drawn land (the game scans its land grid's cells): close, not checked. All battle ctests
+  pass in the cloud; not tested on Windows.
+  The battle camera now follows the OKE's height off the ground (a flyer's height or a
+  leap): it stayed at ground level, so a driven flyer was out of view above it.
+  The status window now shows a flying body's height, "H:%dM" (`FUN_0890073c`), as the
+  game does.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with a flying body on a flat map: the status window shows H:30M at its
+  left, as in PPSSPP.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 10: option parts, heat damage and the wreck blast
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Running options of part 1 or 6-10 add 2 heat a frame (they already cost 0.5 energy);
+    Self-Destruct adds 200.
+  - Self-Repair gives 1 HP a frame up to max.
+  - Cooling now follows the game: the cooling part's value a frame, +1 with armour type 4,
+    +10 per running Self-Cooling, plus the stage's radiation level (some stages heat OKEs).
+    The old stand-in (8% of the limit a second) is gone.
+  - Overheating costs 1 HP a frame, 2 at 119% or more.
+  - Self-Destruct destroys the OKE when its timer ends; its wreck blast scales with the
+    number of crash parts (radius 50 x factor, 20-800 damage to OKEs in range).
+  - Without crash parts a wreck bursts at up to 4 random bones (effects 0x13 / 0x14).
+  - Radar Enhancement doubles the search range (500 to 1000).
+  - Shield takes damage x 0.7. Projectile Deflector bends bullets near the OKE.
+- **Why:** batch audit; these options did nothing in the port.
+- **Real or guess or not tested:** real (`FUN_08851d30`, `FUN_0883d960`, `FUN_0883d7f4`,
+  `FUN_08861a10`, `FUN_0884c24c`, `FUN_0881f11c`, `FUN_08810af8`, `FUN_0881103c`,
+  `FUN_0884d284`). Not drawn: the shield tint and the heat orange tint. New ctest
+  `battle_options`; all battle ctests pass in the cloud; not tested on Windows or against
+  PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then give an OKE
+  Self-Destruct next to an enemy and run it: it blows up and hurts the enemy. An OKE that
+  keeps firing until the heat gauge is full now loses HP.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_options -V`.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md`.
+
+## 2026-12-11: Battle audit family 6: decoys lure missiles, Interference jams them
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - The Flying Decoy's own bullet climbs (it aims 1 over itself) instead of chasing an enemy.
+  - A turning missile whose target let go of a Flying Decoy less than 1.8 s ago turns to the
+    nearest such decoy instead.
+  - A turning missile whose target runs the Interference option aims only every 0.2 s, at
+    the target moved 15 units at random sideways and up or down; in between it flies straight.
+- **Why:** batch audit (the brief's "Odin wobble" `FUN_0881ed88` turned out to be this
+  Interference flag, read per target OKE).
+- **Real or guess or not tested:** real (`FUN_088125e0`, `FUN_088113f8`, `FUN_0881ed88`,
+  `FUN_0883dfec`); the missile's x and y axes are taken from its flight (level x): guess.
+  New ctest `battle_missiles`; all battle ctests pass in the cloud; not tested on Windows or
+  against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then fire a homing
+  missile weapon at an OKE that uses Flying Decoy or Interference: the missiles swerve to
+  the decoy, or zig-zag and often miss.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_missiles -V`.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 5: ground mines as the game runs them
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Ground mines (weapons 49-53) are thrown, fall and land, then act by their dispenser
+    row: the roller (Death Sphere) rolls at its target and jumps at it within 12 units; the
+    pop-up (Caracalla) jumps up and fires while it falls; the others fire from the ground.
+    Two of them only look for targets above them (anti-air) and leave walkers alone.
+  - Any mine, ground or aerial, blows up when it touches an OKE of another team, with the
+    dispenser's attack and heat; an OKE of its own team that touches it (its layer only
+    after 0.3 s) kicks it away.
+  - Aerial mines only come down to the height of FLYING enemies (the game's search takes
+    move type 4 only); over a walker they keep their own height.
+- **Why:** batch audit; the ground mines were a stand-in.
+- **Real or guess or not tested:**
+  - states, gravity, damping, searches, jump and pop speeds, firing, contact, kick: real
+    (`FUN_088167a8`, `FUN_08815948`, `FUN_088151f8`, `FUN_08815430`, `FUN_088156c8`,
+    `FUN_0881504c`, `FUN_08865a2c`).
+  - flat push, level throw, 1-unit mine box, no roll/tilt drawn: guesses / simplifications.
+  - all 38 battle ctests pass in the cloud (new `battle_ground_mines`, `battle_avalanche`
+    updated); not tested on Windows or against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle with
+  Death Sphere near an enemy walker: the ball rolls at it, hops at it and blows up on it.
+  Caracalla: it lands, pops up when an enemy comes near and fires on the way down.
+  Linux: `ctest --test-dir build/pc-m32 -R "battle_ground_mines|battle_avalanche" -V`.
+- **Docs updated:** `docs/battle-coverage.md`, `docs/battle.md` (hits row).
+
+## 2026-12-11: Battle audit family 3: area blasts, mine clearing, Sonic Blaster wave
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:**
+  - Bullets whose stats row has flag 0x20 (12 bullet types: launcher shells, some
+    missiles and bombs) now blast where they hit an OKE or the ground: every OKE of another
+    team whose bone 0 is within 30 units takes max(10, (30 - d) / 30 x 50) damage, and the
+    blast effect plays (0x30 on an OKE, 0x10 on the ground) as well as the bullet's own.
+    Only the shooter is left out, so team-mates within 30 are hurt too (the blast compares
+    the bullet's shooter index with each OKE's; real as read, the field's meaning is
+    deduced from the judge counting losses by the other field).
+  - Those of kind 0x11 instead blow up every mine within 30 (each with its dispenser's
+    effect and sound); so does a split with no child of that kind.
+  - A Sonic Blaster wave ends every missile (a bullet that accelerates) of either side
+    within 30 units, with its ground effect, and blows up mines within 30.
+- **Why:** batch audit: the sweep found 221 cases where these blasts were missing.
+- **Real or guess or not tested:**
+  - blast radius, damage, effects, kinds: real (`FUN_08813fa4`, `FUN_0881f11c`,
+    `FUN_08816138`, `FUN_08816014`, `FUN_0881098c`, `FUN_08811580`).
+  - the blast's hit has no body part (bone -1, class 0): guess (the record's box word is 0).
+  - the wave's bend of gun shots (`FUN_08810af8`): not ported.
+  - sweep 0 failures, all 37 battle ctests pass in the cloud; not tested on Windows or
+    against PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle where an
+  OKE fires a launcher at a walker: the shell's landing shows an extra blast ring and the
+  enemy loses HP even on a near miss. Linux: `ctest --test-dir build/pc-m32 -R "battle_weapon_sweep|battle_sonic" -V`.
+- **Docs updated:** `docs/battle-coverage.md` (new), `docs/battle.md` (effects row).
+- **Known gaps:** see `docs/battle-coverage.md`.
+
+## 2026-12-11: Battle audit family 2: the mines' child bullets get their models and smoke
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** the renderer knew bullet rows 0-71 only; rows 72-76 (the bullets mines
+  fire) were drawn as coloured lines with no smoke. It now knows all 77
+  (`BATTLE_BULLET_ROWS`), and `battle_shot_models` gives the renderer and the tests the
+  same models.
+- **Why:** the sweep's MODEL check.
+- **Real or guess or not tested:** real (row count from the bullet tables); cloud ctests pass;
+  not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, a battle with a mine
+  weapon (for example Avalanche): its shells are models, not lines.
+- **Docs updated:** `docs/battle.md` (bullets row).
+
+## 2026-12-11: Battle audit family 1: flying and hovering bodies hold their height
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** bodies of move type 4 (flyers) start at a height of 20-100 and hold it
+  (at least 15 over the ground), type 2 (hovers) float 1.5 over the ground, both with a
+  small bob, climb and fall limited by the body table; only while the stage's gravity kind
+  isn't 2 and the OKE has energy. Before, flyers stood on the ground and their guns fired
+  from under it.
+- **Why:** the sweep's MUZZLE check (129 cases: bodies 25, 27, 28, 29, 34).
+- **Real or guess or not tested:** real (`FUN_0883f7d0`, `FUN_0884df08`, `FUN_088431a4`,
+  body table `0x08c14d80`). The start height is the spawn point's height clamped to
+  20-100: real as read, but the port's spawn height may differ from the game's. Not tested
+  on Windows or against PPSSPP (asked for a screenshot in the PPSSPP list).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, a battle with a flying
+  body: it flies about 20 up and its shots leave the gun in the air.
+  Linux: `ctest --test-dir build/pc-m32 -R battle_weapon_sweep -V`.
+- **Docs updated:** `docs/battle.md` (motion notes).
+
+## 2026-12-11: Weapon sweep test (battle audit)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-b3jap1` (not merged)
+- **What changed:** new ctest `battle_weapon_sweep` (`chexa-battle-test --weapon-sweep`,
+  `--weapon-list` prints the inventory) that fires every weapon every body can carry in
+  every slot (1923 cases) and checks mounts, aim, firing, muzzles, counts, splits, models,
+  effects, NaN, stuck bullets and blasts. Shots now report how they end
+  (`Battle.shot_end`).
+- **Why:** owner's batch audit brief.
+- **Real or guess or not tested:** test only; skips without the disc.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_weapon_sweep -V` with the disc.
+- **Docs updated:** `docs/battle-coverage.md`.
+
+## 2026-12-11: Agrios weapon 2 aims its gun; aerial mines (Avalanche) fly and show their drone
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-5kh7lh` (not merged)
+- **What changed:**
+  - Gun aiming turns each mount's **aim bone**, the second number of its `WEAPON2` line
+    (`+0x9794` in `FUN_088509bc`), not the first. On the Agrios (body 31) weapon 2's mount
+    (bone 16) sits on weapon 1's gun (bone 15); the port turned bone 16, which can't turn, so
+    a readied or firing weapon 2 (for example Particle Explosive) left the gun pointing up
+    the raised arm. Now bone 15 is aimed and the gun points at the target.
+  - Aerial mines (Avalanche, Kraken, Wisp, Forest Fire, Valkyrie) follow the game's aerial
+    branch of `CBattleDispenser::Update` (`FUN_088167a8`): climb to the muzzle + 30-50, bob,
+    take an enemy's height, search by height, fire their volley (Avalanche: 12 shells) with
+    effect 0x20 and end with effect 0x22.
+  - Every mine is drawn as its dispenser model (`ef_wkd00`... the drone, `ef_wjd00`... the
+    land mines) instead of a coloured line; the first 0.15 s trails smoke (effect 0x22).
+- **Why:** owner's report with PC port shots: Particle Explosive lifted the gun into the air;
+  Avalanche only sent out blue lines.
+- **Real or guess or not tested:**
+  - aim bone = WEAPON2's second number: real (`FUN_088509bc` reads `+0x9794`, filled by
+    `FUN_08849608`); checked for every body with a probe: only body 31 slot 2 differs.
+  - that the owner's OKE is an Agrios: guess (it matches the shots and is the only body
+    where this goes wrong).
+  - aerial mine flight, searches, volley and effects: real (read from `FUN_088167a8` and
+    `FUN_08815948`); per-frame units converted to per second.
+  - Avalanche never fires at a walking OKE (it holds 15 over the ground and wants targets
+    within 8 of its height): real as the code reads, **not checked against PPSSPP**.
+  - the drone model's turn (launch direction, upright): guess (the game keeps the muzzle's
+    full turn).
+  - all 33 battle ctests pass in the cloud (new `battle_avalanche`, `battle_gun_aim` extended);
+    cloud screenshots show the drone hovering. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle with an
+  Agrios carrying Particle Explosive in weapon 2: Start Reticle / Shoot 2 keeps the gun level
+  at the target. An OKE with Avalanche: a small rotor drone flies out, climbs and hovers.
+  Linux: `ctest --test-dir build/pc-m32 -R "battle_avalanche|battle_gun_aim" -V`.
+- **Docs updated:** `docs/battle.md` (weapons row: aerial mines; hits row; gun aiming).
+- **Known gaps:** the aerial mines' low-gravity branch and contact test, Kraken's blast on
+  contact, the bullet 0x46 aim clamp; no PPSSPP comparison yet.
+
+## 2026-12-11: The program's own messages use its new name
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** user-facing text inside the exe no longer says "chexa-pc" or uses
+  `\psp\chexa`: the F1 Folders page's portable note (example now `\Games\MyDisc`), the
+  settings.ini comment, the log lines and `--controls` / `--list-gamepads` hints now say
+  CarnageHeartEXA-PC or "the port". Kept on purpose: the old `%APPDATA%\chexa-pc` folder the
+  one-time copy reads, and the replay files' build tag.
+- **Why:** owner's ask before the v0.1.0 release.
+- **Real or guess or not tested:** Linux build and settings / portable / rom_setup tests pass;
+  not tested on Windows.
+- **How to test:** F1 > Settings > Folders: the note names `\Games\MyDisc`.
+- **Docs updated:** none (docs keep `C:\psp\chexa` as a developer example).
+- **Known gaps:** none.
+
+## 2026-12-11: run.bat no longer names C:\psp\chexa
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** the package's `run.bat` runs `CarnageHeartEXA-PC.exe --startup %*` (no
+  `--default-disc C:\psp\chexa`), and neither it nor README.txt, the F1 Folders page's help
+  text or deploy_windows.sh's last line mentions that folder. Docs updated to the new search
+  order (settings, `disc\`, `data\game`, then `--default-disc` only when given).
+- **Why:** owner's ask before the public release: that path is the owner's own folder.
+- **Real or guess or not tested:** generated run.bat / README.txt checked in the cloud (printf
+  output); Linux build compiles; not tested on Windows. An install that relied on run.bat's
+  `C:\psp\chexa` now needs F1 > Settings > Folders > Game files set once (or the ISO setup).
+- **How to test:** `tools/build_windows.sh`, then `dist/CarnageHeartEXA/run.bat` and
+  `README.txt` have no `C:\psp\chexa`.
+- **Docs updated:** `docs/windows.md`, `docs/mod-features/command-line-options.md`,
+  `portable-install.md`, `rom-setup.md`, `settings-overlay.md`.
+- **Known gaps:** none.
+
+## 2026-12-11: MIT license for the project's code
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** `LICENSE` (MIT, "ComfyShorts and contributors"), with a note on what it
+  doesn't cover (the game, third-party libraries, the CC BY-SA button pictures, the logo
+  pictures). README's license section and AGENTS.md updated. The Windows package's
+  `licenses/` now also holds `CarnageHeartEXA-PC-LICENSE.txt`, and `licenses/README.txt`
+  credits the PSP button pictures (StrategyWiki contributors, CC BY-SA 3.0).
+- **Why:** needed before the first public release; the owner chose MIT (decision card).
+- **Real or guess or not tested:** license compatibility with SDL (zlib), Dear ImGui (MIT) and
+  FFmpeg (LGPL, separate DLLs): guess from the licenses' usual reading, not legal advice.
+  Package step: script checked with `bash -n` only (FFmpeg can't be fetched in the cloud).
+- **How to test:** `tools/build_windows.sh`, then `dist/CarnageHeartEXA/licenses/` has
+  `CarnageHeartEXA-PC-LICENSE.txt` and README.txt names the button pictures.
+- **Docs updated:** `README.md`, `AGENTS.md`, `docs/windows.md`.
+- **Known gaps:** none.
+
+## 2026-12-11: One-click start (double-click the exe) and the exe renamed CarnageHeartEXA-PC.exe
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** started with no arguments (a double-click), the program starts the game
+  (`--startup`); with no game files set up that opens the ISO setup window first, so the same
+  file sets up and then plays. When the console window is its own (Explorer), it is closed and
+  the log goes to `data\log.txt`. The Windows exe is now `CarnageHeartEXA-PC.exe` (CMake
+  `OUTPUT_NAME` on Windows; the target and the Linux build stay `chexa-pc`). The package's
+  README.txt leads with "Double-click CarnageHeartEXA-PC.exe". `deploy_windows.sh` points out
+  an old `chexa-pc.exe` in the destination (never deletes it).
+- **Why:** the owner tested PR 104 (setup worked on Windows from PowerShell) and wants the whole
+  process from one double-clickable program, under a new name.
+- **Real or guess or not tested:**
+  - PR 104's setup on real Windows with the owner's ISO: real (owner's test, 2026-12-11)
+  - no-argument start opens the setup window, then the game once set up: real in the cloud Linux
+    build; Windows build compiles as `CarnageHeartEXA-PC.exe`: real
+  - closing the console and `data\log.txt` on a double-click: not tested (Windows only)
+  - a console window may flash for a moment before it closes: guess, not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh /mnt/c/chexa-pc-setup-test2`,
+  delete `EBOOT.elf` there, double-click `CarnageHeartEXA-PC.exe`: setup window; after setup the
+  game; close it and double-click again: straight to the game; `data\log.txt` has the log.
+- **Docs updated:** `docs/windows.md`, `docs/mod-features/rom-setup.md`, `portable-install.md`,
+  every page that named `chexa-pc.exe`.
+- **Known gaps:** the exe has no icon of its own yet.
+- **Also (owner's ask):** the package / release folder is now `dist/CarnageHeartEXA/` (was
+  `dist/chexa-pc-windows/`); `deploy_windows.sh`'s default destination stays `C:\chexa-pc-windows`
+  so the owner's saves and settings there aren't left behind.
+
+## 2026-12-11: First-start game files setup from the player's ISO
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bfiani` (not merged)
+- **What changed:** when the game is started and no game files or no decrypted EBOOT are
+  found, a setup window opens before the game: step 1 asks for the player's ISO (file
+  picker, Enter, or drag and drop onto the window), checks it is Carnage Heart EXA
+  NPUH-10188 and copies `PSP_GAME` (without `SYSDIR`) into `data/game/`; step 2 asks for
+  the decrypted EBOOT that PPSSPP dumps, checks its size and SHA-256 and copies it to
+  `data/game/EBOOT.elf`. New options `--iso FILE` (or a bare path, e.g. an ISO dropped onto
+  the exe or run.bat), `--eboot FILE`, `--reset-iso`; F1 > Settings > Folders > "Set up the
+  game files again from an ISO". `data/game` is searched after `disc/` and before run.bat's
+  `C:\psp\chexa`. New code: `src/platform/rom_setup.c/.h` (ISO 9660 reader, PARAM.SFO,
+  hand-written SHA-256, setup window). The Windows package's README.txt explains it.
+- **Why:** the owner wants a public release that players set up from their own ISO, with no
+  game data in the zip.
+- **Real or guess or not tested:**
+  - the disc's EBOOT.BIN is encrypted (`~PSP`) and BOOT.BIN is all zeros, so the EBOOT can't
+    come from the ISO: real (checked on the owner's C:\psp\chexa). Owner chose the PPSSPP
+    dump over decryption code.
+  - setup from an ISO built with xorriso from the owner's files (PARAM.SFO, encrypted
+    EBOOT.BIN, chexa.idx, common.dat, voice.dat, one bgm) + the EBOOT, then the title screen:
+    real in the cloud Linux build; also resume at step 2, `--reset-iso` keeping the EBOOT,
+    wrong-file messages (window screenshots)
+  - the owner's real UMD ISO: not tested (it is in WSL, out of the cloud's reach)
+  - PPSSPP's dump being byte-identical to the owner's EBOOT.elf (so the hash check accepts
+    it): guess (decryption should be deterministic); not tested
+  - PPSSPP's dump file name `NPUH10188_EBOOT.BIN` and folder `PSP\SYSTEM\DUMP`: from PPSSPP's
+    current source; not checked against v1.20.4
+  - Windows build compiles (MinGW, no FFmpeg in the cloud): real; running on Windows (file
+    picker, drag and drop, folder rename): not tested
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh /mnt/c/chexa-pc-setup-test`,
+  then in `C:\chexa-pc-setup-test` delete `EBOOT.elf` and run `chexa-pc.exe --startup` from
+  PowerShell: the setup window should open; pick your ISO, then `C:\psp\chexa\EBOOT.elf`
+  (or your PPSSPP dump); the game should start. Cloud: `ctest --test-dir build/pc-m32 -R rom_setup`.
+- **Docs updated:** `docs/mod-features/rom-setup.md` (new), `docs/mod-features/README.md`,
+  `command-line-options.md`, `portable-install.md`, `settings-overlay.md`, `docs/DESIGN.md`
+  ("First-start setup from the player's ISO"), `docs/windows.md`, `README.md`.
+- **Known gaps:** plain .iso only (no .cso); only NPUH-10188; the setup window uses SDL's
+  small built-in font.
+
+## 2026-12-11: PSP button pictures in the F1 menu's Controls page
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-rhf50c` (not merged)
+- **What changed:** the Settings > Controls page's left (PSP) column shows a picture of each button
+  instead of its name (d-pad, ○ × △ □, L, R, START, SELECT, stick directions); the name shows when the
+  mouse rests on it. The owner's SVGs (from StrategyWiki) are in `res/psp-buttons/`;
+  `tools/build_button_icons.sh` turns them into PNGs inside `src/overlay/gen/psp_button_icons.h`
+  (committed), read at start-up with `SDL_LoadPNG_IO`. CMake now asks for SDL 3.4 (was 3.2).
+- **Why:** the owner asked for icons instead of words in that column.
+- **Real or guess or not tested:**
+  - all 16 pictures load and show in the cloud Linux build: real (new ctest `settings_controls_icons`
+    plus a window screenshot)
+  - Windows build compiles (MinGW, without FFmpeg): real; running on Windows: not tested
+  - icon license CC BY-SA 3.0: guess from StrategyWiki's site license; each file's page not checked
+    (the site blocked the cloud browser)
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, run the game, press F1, open
+  Settings > Controls: each row starts with the button's picture; hover one to see its name.
+- **Docs updated:** `docs/mod-features/controls-button-icons.md` (new), `docs/mod-features/README.md`,
+  `docs/mod-features/settings-overlay.md`, `README.md` credits, `res/psp-buttons/README.md`.
+- **Known gaps:** none known.
+
+## 2026-12-11: Odin splits near its target with any fire chip; shots aim up at higher targets
+
+- **What:** every shot now takes the OKE's target (the searched or locked enemy), not only Select and Fire's, so an Odin fired with Shoot Reticle splits near the enemy instead of flying on until it hits the ground. The gun sight now has a pitch as well as a yaw, and Shoot Reticle's shots fly at the sight's 3D mark, so they rise to an enemy up a slope; the HUD sight is drawn at that height.
+- **Why:** owner's Windows test of PR 102: Odin only split on hitting a hill, and shots at a higher enemy flew level.
+- **Game code:** `FUN_08851d30` passes `FUN_0883d560` (+0x9f78, else +0x9f74) to `FUN_08811940` for every fire mode; `FUN_0883baa4` / `FUN_0884a1c8` / `FUN_0884a4d8` / `FUN_0883b3e8` give the sight its pitch and 3D mark.
+- **Files:** `src/game/battle_sim.c`, `src/game/battle_sim.h`, `src/game/battle.c`, `tests/battle_test.c`, `CMakeLists.txt`, `docs/battle.md`.
+- **Tests:** `battle_split` (now also Odin by Shoot Reticle), new `battle_uphill`; all battle ctests pass in the cloud. Not tested on Windows, not compared with PPSSPP.
+- **Not changed:** Napalm Rain's fire lasts about half a second per bomblet, as its effect data says (not compared with PPSSPP).
+- **Commit:** `487022e`
+
+## 2026-12-11: Odin missiles split, Napalm Rain bursts into burning bomblets
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-nw52az`, `b069329` (not merged)
+- **What changed:**
+  - The bullet table at `0x08c69c74` is now finished the way the game finishes it at
+    start-up: a static constructor (`FUN_08814920`) writes each bullet's spread cone,
+    turn rate and fall. The port runs that constructor on its copy of the EBOOT
+    (`gamedata.c`, `run_initializers`); the values aren't copied into the repo.
+  - Bullets that split now split (`FUN_08811580`): Odin's missile releases 10 homing
+    sub-missiles near its target; the missile pods (Black Panther ... Ragnarok) and
+    Muramasa-type weapons split the same way; the explosives (weapons 11-13) burst
+    into pellets in front of the target.
+  - Napalm Rain's (and Cluster Hammer's) shells burst where they hit the ground into 4
+    bomblets thrown out sideways; each bomblet lands with the fire effect.
+  - Guided missiles turn towards their target, accelerate to their top speed and end
+    after their fuse (`FUN_088125e0`).
+  - The fire effect (effect 0x31, `ef_fire5.gim`, the game's "fast billboard") is now
+    drawn (`battle.c`, `draw_billboards3d`).
+  - Shotgun pellets and launcher shells spread by the game's cone (8-10 degrees)
+    instead of the port's stand-in spread.
+  - The smoke puff and sound that the port played when a missile was fired now play
+    where it splits, as the game does (`FUN_08811580` is the split, not the launch).
+  - Every ballistic bullet now falls at 9.8 (the constructor's value); before, only
+    the launcher shells fell.
+- **Why:** the owner's PPSSPP comparison: Odin's missiles splinter into sub-missiles
+  with their own trails, the port showed one explosion; Napalm Rain had no fire.
+- **Real or guess or not tested:**
+  - constructor values, split rows, split conditions, children's cone/speed/turn/fuse,
+    ground-flag split along the ground's up: **real** (code read in the Ghidra export
+    and the EBOOT's machine code).
+  - fire billboard keys, unit square, additive blend: **real** (`0x08c7b38c`,
+    `0x08c8bf7c`, `FUN_08b10a08`); which of sin/cos is which in the turn: **guess**
+    (only the spin direction would differ).
+  - "has a target" = Select and Fire's aim, time to target = straight distance /
+    speed, the ground cut from the port's terrain heights: **guess**.
+  - Odin split, children aimed at the target, Napalm Rain's 4 bomblets 75-85 degrees
+    off up and fires: tested by ctest `battle_split`; all 31 battle ctests pass in the
+    cloud. Seen on screen in a cloud battle (a debug hack, not committed, made OKE 0
+    fire Odin / Napalm Rain): `odin-split-cloud.png`, `napalm-fire-cloud.png` in the
+    project files.
+  - Napalm Rain's bomblets fly 50-140 units before landing (9.8 fall, 60-80 speed):
+    **not sure** this matches PPSSPP; it's what the table gives.
+  - **Not tested** on Windows, **not compared** with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with an OKE carrying Odin (and one with Napalm Rain) and a program
+  that uses Select and Fire on the enemy. Odin's missile should burst short of the
+  enemy into about 10 small missiles with smoke trails that curve in from different
+  sides; Napalm Rain's shells should leave fires where they land and throw out small
+  bomblets that start fires around them.
+- **Docs updated:** `docs/battle.md` (effects row, damage row, new "Splitting bullets"
+  row), `README.md`.
+- **Known gaps:** the guided missiles' wobble against some targets (`FUN_0881ed88`),
+  decoys (`FUN_088113f8`), Lightning Stunner's no-child burst (kind 0x11,
+  `FUN_08816138`), Mjolnir's homing (`+0x24`), the smoke stopping after a guided
+  missile's fuse (`FUN_08810024`).
+
+## 2026-12-11: icons/ folder in the Windows release
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-0npvqw` (not merged)
+- **What changed:** `tools/build_windows.sh` copies the repository's `icons/` folder into
+  `dist/chexa-pc-windows/icons/`, so `tools/deploy_windows.sh` puts it next to
+  `chexa-pc.exe` (`C:\chexa-pc-windows\icons`), together with the new `res/icons/`.
+  Owner's choice: the fan-made logo icons (CHexa1, CHexa3, `ch exa 2.png`) are in git in
+  `res/icons/`; Artdink's official art (boxart, CHEXA.png, CHexa2) stays in the
+  git-ignored `icons/` folder on the owner's PC.
+- **Why:** owner's ask (thread "Add icon folder to the portable release").
+- **Real or guess or not tested:**
+  - the copy step: cloud-tested with the packaging lines alone (both folders, only
+    res/icons/, neither), not a full Windows build. **Not tested** on Windows.
+- **How to test:** copy boxart.png, CHEXA.png, CHexa2.ico/.png into `icons/` in the repo, then
+  `tools/build_windows.sh && tools/deploy_windows.sh`; the build prints `== icons: ...`
+  and `C:\chexa-pc-windows\icons` holds the files.
+- **Docs updated:** `docs/windows.md` (package contents, deploy).
+- **Known gaps:** the exe has no embedded icon of its own (offered as an option).
+
+## 2026-12-11: Launcher shells and grenades fall under gravity
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-lkaodg`, `cc2e338` (not merged)
+- **What changed:**
+  - Ballistic bullets now fall: each step their vertical speed loses the bullet row's
+    `+0x30` x the stage's bullet gravity scale (`Shot.fall`, `battle_sim_step`).
+  - Launcher shells (Napalm Rain, Cluster Hammer, Lightning Stunner) lob: they leave at
+    the bullet's base speed, turned up to 30 degrees towards the target, with an
+    upward kick that brings them down on the target (`fire_at`). Without a target
+    (Shoot Reticle or Firing Direction) they get a fixed kick of half their speed.
+  - Mjolnir's bullet (speed 0, fall 196) now drops from the muzzle instead of flying
+    at the port's 100 fallback speed.
+  - On stages of gravity kind 2 (gravity 294) the bullet gravity scale is 15, as the
+    game sets it (`Battle.bullet_gravity`, `terrain_gravity_kind`).
+- **Why:** the shells flew in a straight line; the game arcs them (owner's gap list).
+- **Real or guess or not tested:**
+  - fall per step and the order (velocity first, then move): real (FUN_088125e0).
+  - lob formula (30 degree turn, speed `+0xc`, lift 0.5 x `+0x30` x distance / speed,
+    lift = speed / 2 with no target): real (FUN_08811940, FUN_08810edc, double
+    0x08bcb7f0 = 0.5 read from the EBOOT).
+  - scale 15 on gravity kind 2: real by the code (FUN_0885f580, FUN_0885fcd4,
+    FUN_08ab14cc), but it looks odd (shells barely travel there), so **not sure**
+    until someone sees a launcher on such a stage in PPSSPP.
+  - "has a target" = the port's Select and Fire aim: **guess** (the game asks
+    FUN_0883d560 for the target and drops it in reticle modes; mapped, not traced).
+  - muzzle direction before the 30 degree turn: stand-in (level towards the aim
+    point; the port has no muzzle matrix).
+  - Mjolnir drop: real by the table, **not tested** in a battle.
+  - ctest `battle_shell_gravity` passes (shell rises 23, lands 3 units from a target
+    240 away; scale 15 lands short); all 30 battle ctests pass in the cloud.
+  - **Not tested** on Windows, **not compared** with PPSSPP, not looked at on screen.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a Test
+  Program battle with an OKE carrying Napalm Rain (or Cluster Hammer / Lightning
+  Stunner) and a program that uses Select and Fire on the enemy. The shells should arc
+  up and come down on the enemy instead of flying in a straight line. With Shoot
+  Reticle they arc to a fixed distance (about 250 units on normal gravity).
+- **Docs updated:** `docs/battle.md` (new "Bullet gravity and the launcher lob" row,
+  launcher and hits rows), `docs/coverage.md`, `README.md`.
+- **Known gaps:** hits on OKEs are still found with a vertical column, so a lobbed
+  shell can hit an enemy it flies over; the game's target point is a body part
+  (FUN_0881efcc), the port uses bone 0's height; no PPSSPP comparison yet.
+
+## 2026-12-11: Turn the OKE in OKE Configuration with a mouse drag
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-bs4h5q`, `90710db` (not merged)
+- **What changed:** port feature (not in the game). In OKE Configuration (top menu,
+  Hardware, parts lists, sliders, Privacy Level, OKE Customization) a left-button drag on
+  the OKE in the background turns it like the stick / IJKL: drag right / left goes round,
+  down / up tilts, 0.01 rad a pixel (Snapshot's speed), same tilt limits, stays turned.
+  The drag area sits under the menus and windows, so their clicks are unchanged; the
+  windows over the model (card, weight, part info, parts list, part viewer, slider and
+  Customization windows) block it. New `mouse_target_drag` in `mouse.c`: while a drag
+  that began there is going on (and on the frame it ends), other items don't take
+  hover, so dragging across the menu column doesn't move the menu cursor.
+- **Why:** owner's ask (thread "Drag the OKE view with the mouse").
+- **Real or guess or not tested:**
+  - the turn it adds to is the game's own (+0x18bf4 / +0x18bf8, as the stick): real.
+  - the mouse speed and directions: port's choice (same as Snapshot's drag).
+  - cloud-tested (offscreen screenshots): top menu drag right turns it; drag from the
+    model over the menu leaves the cursor on Select OKE Card; a drag starting on the card
+    window does nothing; clicking Hardware still opens it and a vertical drag tilts;
+    Body parts list and OKE Customization drags turn it. ctest `oke_view` (mouse turn
+    lines) and `mouse_input` pass. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, OKE
+  Configuration: hold the left button on the OKE and drag; then click the menus.
+- **Docs updated:** `docs/mod-features/mouse-oke-view.md` (new), `docs/mod-features/README.md`,
+  `docs/mod-features/mouse-menus.md`, `README.md`.
+- **Known gaps:** no wheel zoom or right-drag move here (the game has neither on this
+  view; Snapshot keeps its own). Notes and Name OKE screens are left out.
+
+## 2026-12-11: Emblem Library: Delete in the Custom row
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `5889d4f` (not merged)
+- **What changed:** in the saved emblems' row (Custom / Import Emblem), L (Q key) or a
+  click on "Delete" in the guide line asks "Delete emblem-NNNN.bmp from the Emblem
+  Library?" (Yes / No, No first); Yes removes the file (`emblemlib_delete`, plain names
+  only) and the row is read again with the cursor kept. New mode `E_USER_DELETE`.
+- **Why:** owner asked for a way to remove saved emblems so the row doesn't clutter.
+- **Real or guess or not tested:** the port's own feature. Cloud-tested: three saves,
+  Delete with the key + Yes removed emblem-0003.bmp and the row showed two; a click on
+  the guide's Delete opened the question. ctest `emblem_library` covers delete and its
+  refusals. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Custom**, pick a saved emblem, press **Q** (or click "Delete"), choose Yes: it
+  disappears from the row and from `data\emblem-library\`.
+- **Docs updated:** `docs/mod-features/emblem-library.md`, README index row.
+- **Known gaps:** deleted files don't go to the Recycle Bin.
+
+## 2026-12-11: Emblems: the OKE close-up turns only a little and springs back
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `074b1fd` (not merged)
+- **What changed:** in the emblem editor (Placement and the other modes that turn the
+  view), the stick / IJKL no longer adds up an unlimited turn. As in the game
+  (`FUN_088ca56c`), the turn is set each frame from where the stick is: at most about
+  0.25 rad (14 degrees) each way, back to the place's close-up when let go. New
+  `oke_view_emblem_turn` in `src/game/oke_view.c`.
+  - Port feature, same PR: a left drag on the close-up turns it like the stick (40 px of
+    drag = the stick pushed fully, same limit, springs back on release; `view_turn` in
+    `oke_emblem.c`). Owner's ask. Cloud-tested (drag right / down and left / up, release).
+- **Why:** owner's report with PPSSPP shots: in PPSSPP the view goes straight to the
+  chosen place and turns only a little; in the port the turn had no limit and stayed,
+  so picking place 1 / 2 / 3 could show the wrong side.
+- **Real or guess or not tested:**
+  - the formula: real, read from the EBOOT's machine code (`FUN_088ca56c`: integer
+    (v x 100 - 0x3200) / 128, then x 0.25 / 100 as doubles from 0x083e31c0 / c8; stored
+    to +0x18bf8 / +0x18bf4). Which of the two double helpers multiplies and which divides
+    is inferred (the other way gives 400 rad, impossible).
+  - which modes turn: kept as the port had it (the game's per-mode table
+    `0x083e3570` was read too; it matches for Placement, the tools, drawing, samples).
+  - cloud-tested: Placement, stick held right = small turn, released = back to the
+    preset, places 1-3 each framed; ctest `oke_view` checks the formula.
+    **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems >
+  Placement: hold I/J/K/L (or the stick): the view leans a little and comes back when
+  you let go; left / right goes straight to each place.
+- **Docs updated:** `docs/screens.md` (Emblems row), `docs/mod-features/mouse-emblem-editor.md`
+  (drag the OKE view).
+- **Known gaps:** none known.
+
+## 2026-12-11: Emblems: Import a picture from the PC
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `a3b642e` (not merged)
+- **What changed:** a blue **Import** button under Custom (Pencil's button picture with
+  "Import"), or square on the tool column, opens SDL's file picker (PNG / BMP). The
+  picture is fitted to 32 x 32 (longer side to 32, shape kept, centred, area average)
+  and 16 colours (exact when it has few enough, else median cut; under-half-alpha
+  pixels -> entry 0 with alpha 0), put on the canvas as one Undo step (palette clamped
+  as the samples are) and saved to the Emblem Library. Guide line on the tools:
+  "#tCustom  #sImport". `emblemlib_from_rgba` / `emblemlib_import` in
+  `src/game/emblemlib.c`. `CHEXA_EMBLEM_PICK=FILE` skips the picker for test runs.
+- **Why:** owner asked for an image importer under Custom (mock-up 2026-12-11). Owner
+  first said emblems are 36 x 36; they are 32 x 32 (0x200 bytes at 4 bits, the canvas,
+  the game's BMP check), owner confirmed.
+- **Real or guess or not tested:**
+  - emblem size 32 x 32, 16 colours: real.
+  - resize / colour reduction: the port's own design.
+  - cloud-tested: a 200 x 120 PNG with a clear corner imported (centred, 16 colours,
+    saved as emblem-0001.bmp, row opened on it); ctest `emblem_library` covers exact
+    colours, clear pixels, fitting, 16 colours, a PNG file, a missing file.
+  - **Not tested:** the Windows file picker, full screen with the picker open,
+    Windows at all.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Import** (or press A on the tool column), pick a PNG. It appears on the canvas and
+  in the Custom row; the help names `emblem-NNNN.bmp`.
+- **Docs updated:** new `docs/mod-features/emblem-picture-import.md`, README index row,
+  `docs/mod-features/emblem-library.md`.
+- **Known gaps:** no JPG / GIF; no preview or crop before importing.
+
+## 2026-12-11: Emblem Library: Custom button
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `1ffdc74` (not merged)
+- **What changed:** a purple **Custom** button (Undo's button picture with "Custom" in
+  the port's font) at (0xDA, 0x1E), between the canvas and the picture at its size. A
+  click (in the tools or while drawing) or triangle on the tool column opens the saved
+  emblems' row (the Import Emblem row) directly. The small picture of the emblem at its
+  size is moved 6 px right (0xFB -> 0x101) so it no longer touches the button (owner's
+  ask; the game draws it at 0xFB). The tool column's guide line gets
+  "Custom Emblems" after the game's guide. With no saved emblems, the help says so.
+- **Why:** owner asked for a separate, easy-to-spot icon so the saved emblems don't need
+  the Sample list first (mock-up 2026-12-11).
+- **Real or guess or not tested:** the button and the key are the port's own design.
+  Cloud-tested: the key opens the empty row with the message, Save Emblem there, a
+  click on the button opens the row with the saved emblem. **Not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Emblems: click
+  **Custom** (or press S on the tool column). The saved emblems row opens under the OKE view.
+- **Docs updated:** `docs/mod-features/emblem-library.md`, README index row.
+- **Known gaps:** the button's text is small at 1x scale.
+
+## 2026-12-11: Emblem Library (save emblems, pick them from Import Emblem)
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-vcg49v`, `8017d38` (not merged)
+- **What changed:**
+  - Save Emblem (port feature): in the emblem editor's Sample row and Import Emblem
+    row, square (A key, or a click on "Save Emblem" in the guide line) writes the
+    picture as `emblem-NNNN.bmp` into the library folder; the Import Emblem row then
+    opens with the new emblem selected and the help window names the file.
+  - Import Emblem (the game's own, triangle in Sample) now reads `data/emblem-library/`
+    when no `--ms` memory stick folder is set; with `--ms DIR` it reads
+    `DIR/PICTURE/CHE/` as before. Files are read in name order.
+  - New `src/game/emblemlib.c` (folder, list, BMP read / write); the game's BMP parser
+    moved there from `oke_emblem.c`. The palette's alpha is kept in the port's own
+    files (palette spare byte + `CH` mark).
+- **Why:** owner asked to save custom emblems and see them in the row under the OKE view.
+  The row and the Import option were already native; the game can't write the files,
+  and the port had no memory stick folder by default, so the row was empty.
+- **Real or guess or not tested:**
+  - Import Emblem = native mode 0xC reading `ms0:/PICTURE/CHE/` BMPs: real (already
+    ported from `FUN_088ce900` / `FUN_088cc18c`, see `docs/screens.md`).
+  - Save Emblem, the data folder, name order, the alpha mark: the port's own design.
+  - cloud-tested: save with the key (two saves numbered 0001 / 0002), save with a mouse
+    click, a saved emblem picked from Import Emblem replaces the canvas, the file opens
+    as a normal 32 x 32 16-colour BMP; ctest `emblem_library` passes (round trip with
+    alpha, unmarked files solid, bad sizes refused, numbering, listing).
+  - **Not tested** on Windows, **not tested** with `--ms`, **not tested** in the team
+    emblem editor (same code path).
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then OKE
+  Configuration > Emblems. Draw something, pick **Sample**, press **A** (or click
+  "Save Emblem"): the row switches to your saved emblems with the new one framed and the
+  help says "Saved to the Emblem Library as emblem-0001.bmp". Check that
+  `data\emblem-library\emblem-0001.bmp` exists beside `chexa-pc.exe`. Pick a preset
+  (circle), open Sample again, press **S** (Import Emblem): your emblem is there; confirm
+  it and the canvas shows it again.
+- **Docs updated:** new `docs/mod-features/emblem-library.md`, README index row,
+  `docs/mod-features/mouse-emblem-editor.md`, `docs/screens.md` (Emblems row),
+  `docs/DESIGN.md` (Emblem Library section), `README.md` what-works line.
+- **Known gaps:** no names or in-game delete for saved emblems; 50 files at most (the
+  game's limit).
+
+## 2026-12-11: Battle maps: each battle's own land seed; ground height from the cell's triangle
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-2e409k`, `7209682` (not merged)
+- **What changed:**
+  - Each battle now gets its land generator seed the way the game gives it
+    (`CPresetStage::CreateLand`, `FUN_08a35844`): Test Program, the arena and every
+    selectable map take a **new random seed each battle**, so the rocks, hills and
+    (on built maps) buildings change from one battle to the next, as on PPSSPP. Story
+    battles take their stage's fixed seed from the game's table. Before, the port
+    always used the map file's seed, which no battle in the game uses.
+  - The seed is kept in the battle setup, so Restart and saved replays rebuild the
+    same land. Replays saved before this load with the file's seed (the land they were
+    recorded on).
+  - Ground height is now the plane of the cell's triangle under the point
+    (`FUN_08926d04`), not a blend of the cell's four corners. OKEs, shots hitting the
+    ground and the rocks use it.
+  - Debug viewer: `chexa-pc --map N --land-seed HEX` shows a map with a given seed.
+- **Why:** owner asked to make rock and building placement match PPSSPP.
+- **Real or guess or not tested:**
+  - the seed rule (table `0x08c21854`, modes 1 random / 2 fixed): real (export).
+  - the generator itself: real and **checked against the game's memory**: the owner's
+    PPSSPP save states of a Desert and a Mass Driver Test Program battle were unpacked;
+    with the seed found in them (`0x062AE4DF`, `0x9AF143BD`) the port ends with the
+    game's exact random generator state, all 20 desert rocks and the Mass Driver pieces
+    stand on the game's squares, and the 20 rock heights agree to 0.001 (they were up
+    to about 0.4 off with the old height blend).
+  - the random seed itself: the game draws it from its own system random numbers
+    (`FUN_08b0474c`), the port from `SDL_rand_bits()`; both differ every battle, so a
+    port battle and a PPSSPP battle won't show the same layout (by design of the game).
+  - "Select Randomly"'s map choice is still the port's (from the stages you own); the
+    game picks from its own list (`FUN_08a35a24`). Not changed.
+  - cloud tested: new tests `desert_seed`, `built_seed`; a cloud Test Program battle on
+    Desert logs `land seed 0x1F4F26AD (random)` and builds that land; full ctest only
+    the usual disc-file failures (io_disc, story_steps, music_decode, movie_skip).
+    **Not tested on Windows.**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Battle Mode
+  > Test Program > Map: Desert > Start Test. Note where the rocks are, End Battle and
+  start again: the rocks should be somewhere else (as on PPSSPP). Restart from the
+  battle menu should keep the same rocks. In the log: `[battle-menu] stage 6: land
+  seed 0x........ (random)`. Cloud: `ctest -R "seed|desert|built"`.
+- **Docs updated:** `docs/battle.md` ("Terrain": checked against the game, new "The
+  battle's seed" and "Ground height", "Built maps' pieces", "Scenery (rocks)"),
+  `README.md`.
+- **Known gaps:** rocks and buildings are still not obstacles; distant mountains
+  height not looked at; the table's last column (a header word, 1 on stages 3 and 17)
+  is not used by the port (what it does is not traced).
+
+## 2026-12-11: Chip grid: drag the mini-map's view frame, drop a chip onto a RETURN
+
+- **Date:** 2026-12-11
+- **Branch and commit:** `claude/project-thread-114e5g`, `45dbee1` (not merged)
+- **What changed:**
+  - Mini-map drag (port feature): in Software Setup's grid, press the left button inside
+    the mini-map's white frame and drag to scroll the grid; a press elsewhere on the
+    mini-map centres the frame there. The view stays put until the cursor moves or the
+    zoom changes, then follows the cursor again. The mini-map was a click blocker
+    before; now it is a mouse target in the grid's modes (`minimap_drag`,
+    `minimap_map`, `view_range` in `src/game/oke_soft.c`).
+  - Dragging a chip with the mouse onto a RETURN now moves it there (the RETURN is
+    replaced). Before, a drop onto a RETURN gave the error sound. Drops onto other
+    chips are still refused.
+- **Why:** owner asked for both (quicker scrolling of big grids; RETURN cells count as
+  empty and the Move command already overwrites them).
+- **Real or guess or not tested:**
+  - frame position from the view: real (same formula as the game's mini-map draw,
+    FUN_08a2dab8, already in `draw_minimap`); the drag itself is the port's.
+  - drag limits = the views the cursor alone can reach (follow_cursor's scroll box):
+    the port's choice.
+  - Move overwriting a RETURN: real (`pgchip_clip_paste` writes every chip of the
+    block over whatever is there, as the game's Move does); the mouse drop now uses
+    the same rule.
+  - cloud-tested on a 6 x 6 grid (test save card 1): frame drag at 100 %, click to
+    centre, 75 % zoom (x centred, y drags), cursor move returns the view, chip dropped
+    onto a RETURN made by moving its chip away. **Not tested** on the 15 x 15 grid
+    with sub areas, **not tested** on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, open Software
+  Setup > Edit Chips on a big grid. Drag the white frame on the mini-map (top right):
+  the grid scrolls with it and stays there after you let go. Click a corner of the
+  mini-map: the frame jumps there. Press an arrow key: the view goes back to the
+  cursor. Then drag any chip onto a RETURN cell: the chip lands there, the RETURN is
+  gone.
+- **Docs updated:** new `docs/mod-features/minimap-drag.md`, README index row,
+  `docs/mod-features/mouse-chip-grid.md` (RETURN drop, mini-map note).
+- **Known gaps:** keyboard / pad can't move the frame; with zoom out a side that fits
+  is centred and can't be dragged.
 
 ## 2026-12-07: OKEs walk and shoot at the same time (fire scripts on the weapon layer)
 

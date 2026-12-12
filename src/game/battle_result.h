@@ -17,6 +17,11 @@ struct BattleSetup;
 
 /* FUN_0887b06c: keeps each OKE's durability and the outcome as the battle ended. */
 void battle_result_capture(const struct Battle *b, const struct BattleSetup *setup);
+/* Matchmaking: the two sides' ratings before and after the battle (FUN_0887b758). */
+void battle_result_set_ratings(const int before[2], const int after[2]);
+/* Square on a Matchmaking battle's result (FUN_0887d654: +0x2b0 ^= 1): the
+ * ratings in place of the durability averages, or back. False when there are none. */
+bool battle_result_toggle_rating(void);
 /* Mode 2's entry: the window slides in from the left (1/12 s). */
 void battle_result_open(void);
 void battle_result_update(float dt);

@@ -25,7 +25,6 @@
 #define MELEE_RANGE 36.0f   /* stand-in for bodies without motion scripts */
 #define MELEE_DAMAGE 10     /* stand-in: % of max HP, for the same */
 #define DOWN_TIME 2.5f      /* stand-in: seconds a knocked-down OKE stays down */
-#define COOLING 0.08f       /* stand-in: share of max heat shed per second */
 #define TIME_LIMIT 120.0f   /* seconds */
 #define MAX_SHOTS 160
 #define TEAM_SIZE 3         /* CTeamDataBase: three CFormationDataBase entries */
@@ -70,6 +69,10 @@ typedef struct Oke {
      * and its momentum (+0x2c). Ticks at 30 Hz. */
     float sight_yaw, sight_goal, sight_goal_prev, sight_step, sight_bonus, sight_dist;
     float mark_x, mark_y, mark_bonus, sight_clock;
+    /* the sight's pitch (+0x54, degrees up), its target pitch now and last frame
+     * (+0x5c / +0x64), last step and momentum (+0x6c / +0x28); the mark's height in
+     * the world (+0x74) */
+    float sight_pitch, pitch_goal, pitch_goal_prev, pitch_step, pitch_bonus, mark_z;
     float aim_speed, mark_speed; /* degrees / units per frame */
     ActKind act;
     float act_left;    /* seconds */
@@ -133,6 +136,7 @@ typedef struct Oke {
      * has a manual chip (FUN_089ee26c) gets the pad (+0xb500). Button Input latches the
      * buttons into +0xb504: the previous and current state and whether it was read. */
     bool manual;
+    int8_t pad_port;   /* Network Play (net_pads): the player port whose pad it reads */
     uint32_t btn_prev, btn_cur;
     bool btn_valid;
     /* Melee (CBattleOke +0xa5c0, 0x50 a segment): each ATTACK segment's ends in the
@@ -177,6 +181,42 @@ typedef struct Shot {
      * starts at the muzzle (FUN_08851d30) and heads for the aim point's height. Hits
      * on OKEs are still found in the field plane. */
     float z, vz;
+    /* A ballistic bullet's fall (units/s^2): its +0x30 x the bullet gravity scale,
+     * taken off vz each step (FUN_088125e0). 0 for most bullets. */
+    float fall;
+    /* The flight the bullet table (0x08c69c74, finished by FUN_08814920) gives it:
+     * speed gained a second along its flight up to max_speed (+0x14, +0x8), the turn
+     * towards its target (+0x20, radians a second) and, for those that turn, the
+     * fuse (+0x1c seconds). `target` is the OKE it was aimed at, -1 none. */
+    float accel, max_speed, turn, fuse;
+    int target;
+    /* A bullet that splits (FUN_08811580, its row of 0x08c69408 names a child):
+     * when, in seconds of age (3.4e38 not by time). */
+    float split_at;
+    uint32_t serial; /* counts up for every new bullet (the renderer's smoke follows it) */
+    /* An aerial mine (CBattleDispenser, +0x18 = 14; FUN_088167a8): the height it
+     * climbs to and holds (+0xd0), whether it has got there (+0xb0 1), and the
+     * direction it was launched along (its model keeps the muzzle's turn). */
+    float hover_z;
+    bool hovering;
+    float mine_dir[3];
+    /* A ground mine (+0x18 = 13): its state (+0xb0: 0 thrown, 1 down, 3 kicked by its
+     * owner), whether it has jumped or popped up (+0xf0) and its push across the
+     * ground towards its target (+0xe0, units a frame each second). */
+    int mstate;
+    bool jumped;
+    float push_x, push_y;
+    /* A turning bullet whose target runs Interference (option 1): the time to its
+     * next jittered aim (+0x1ac). */
+    float jam_left;
+    bool deflected; /* bent by a Projectile Deflector or a Sonic Blaster wave */
+    /* Distance flown not yet covered by trail effects (bullet +0x1a0): a Sonic
+     * Blaster wave or a fresh Flying Decoy leaves effects along its path. */
+    float trail;
+    bool fog_open; /* a Jamming Fog that has let its cloud go (+0x190 = 1) */
+    /* Bullets 0x43 / 0x44 (Earthquake's and Polar Bear's children): the mine they
+     * home on (+0x1c0, here its Shot.serial; 0 none). */
+    uint32_t home_mine;
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -188,14 +228,69 @@ enum {
     FX_PART_BURST = 0x12, /* ef_exp00 (FUN_08842fa4) */
     FX_BLAST = 0x2d,      /* ef_exp03, the final blast (FUN_0884c24c) */
 };
-#define MAX_FX 64
+/* Why a shot ended, for Battle.shot_end. */
+enum {
+    SHOT_END_OKE = 1, /* hit an OKE (FUN_0881062c) */
+    SHOT_END_GROUND,  /* met the ground (FUN_0881086c) */
+    SHOT_END_SPLIT,   /* split into its children (FUN_08811580) */
+    SHOT_END_FUSE,    /* a turning bullet's fuse ran out (+0x1c) */
+    SHOT_END_FIELD,   /* 500 units from the centre */
+    SHOT_END_MINE,    /* a mine spent its volleys or went off */
+    SHOT_END_WAVE,    /* a Sonic Blaster wave (bullet 0x2c) swept it away */
+    SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
+};
+#define MAX_FX 128
 typedef struct BattleFx {
     bool live;
     int effect;    /* the game's effect number */
     float x, h, y; /* field point and height */
     float dir[3];  /* field x, height, y; all 0 when it has none */
     float age;
+    /* Play's velocity (effect +0x60, field x, height, y; moved each frame by
+     * FUN_08b10fa0), its life in seconds (Play's first argument, +0x50; 0 here means
+     * until its motion ends) and a size (0 means 1). */
+    float vel[3];
+    float life, scale;
 } BattleFx;
+
+/* A part that broke (FUN_088412b0: its "_b" twin is drawn from then on and three
+ * pieces fly off) or, with bone -1, a wreck flying apart into its parts
+ * (CFragmentMgr FUN_088f13dc at the end of CBattleOke::Explosion). For the renderer
+ * only; `dir` (field x, height, y) is the push the pieces get half of. */
+#define MAX_BREAKS 32
+typedef struct BattleBreak {
+    int oke, bone;
+    float dir[3];
+    /* A scenery object that broke (oke -1): its index and the state whose boxes
+     * throw the rubble (FUN_088f0408 -> FUN_088f18b4); -1 for an OKE's break. */
+    int scenery, state;
+} BattleBreak;
+
+/* The stage's scenery as solid, breakable objects (CStageObject, 0x7c bytes, in
+ * CStageObjectMngr at CBattleScene +0x6588: the nature list, then the built map's
+ * pieces). Each state has its own boxes (land/mapNN/..._n.bbx intact, _d.bbx broken:
+ * a centre and a full size in the model's space, turned by `yaw`). */
+#define MAX_SCENERY 256
+#define SCENERY_BOXES 8
+typedef struct SceneryBox {
+    float c[3], size[3]; /* model space: x, up, z */
+    float yaw;
+} SceneryBox;
+
+typedef struct Scenery {
+    float x, y;     /* field point */
+    float ground;   /* the ground's height there (the model's origin) */
+    float turn;     /* radians about the vertical, as sceGumRotateY takes it */
+    int model;      /* the renderer's model slot */
+    int state;      /* +0x64: 0 intact, 1 broken, 2 gone */
+    bool breakable; /* +0x68: the model has a broken part (FUN_08aac600) */
+    /* the box file's first extra word (FUN_08aac27c): set, the object breaks with
+     * sound 0x34; clear, it blows up (FUN_0886150c) */
+    bool quiet[2];
+    int hp, hp_max; /* +0x70 / +0x6c */
+    int n_box[2];
+    SceneryBox box[2][SCENERY_BOXES];
+} Scenery;
 
 typedef struct Battle {
     Oke oke[MAX_OKES];
@@ -204,9 +299,28 @@ typedef struct Battle {
     float time;
     float time_limit; /* seconds; 0 means TIME_LIMIT */
     float map_size;   /* metres, 180-540 (CBattleParam +4); 0 means 540 */
+    /* CBattleParam +0x10 (scene +0xd4bac): the barricade round the map, 0 none, 1 a
+     * wall (effect 0x2e ef_wal00 where an OKE meets it), 2 a damaging one (0x2f
+     * ef_wal01, 50 HP a frame). */
+    int barricade;
     float gravity;    /* the stage's (terrain_gravity); 0 means 117.6 */
+    /* CBattleBulletManager +0x91234: the scale of the bullets' gravity (+0x30); 1,
+     * or 0x08bca57c's value (15) on a stage of gravity kind 2; 0 means 1. Above 1 every
+     * bullet is ballistic from the start (FUN_08811940). */
+    float bullet_gravity;
+    /* CBattleScene +0xd4ba4: the stage's radiation cooling (terrain_radiation), taken
+     * off every OKE's heat each frame with its own cooling (FUN_0883ef08 +0xb15c). */
+    int radiation;
+    float land_top; /* CBattleScene +0xd4b84: the land's highest point (flyers start 10 over it) */
+    /* CBattleScene +0xd4b88, the visibility: 500 at the start (FUN_08868e24), every
+     * OKE's search range each frame (FUN_08820a14 -> +0x9f8c); an open Jamming Fog
+     * takes 10 off it a frame down to 50 (FUN_088614d0), and it comes back by
+     * visibility_rate a second up to 500 (FUN_088689c8). The fog's colour and near
+     * distance follow it (FUN_08864650, battle.c). */
+    float visibility, visibility_rate;
     int tick;
     uint32_t rng;
+    uint32_t shot_serial; /* the last Shot.serial handed out */
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */
     PgChipHistory *history[MAX_OKES]; /* optional: chip results per OKE, for tracing */
     /* optional: sound effect `se` (a row of the SE table) at field point x, y */
@@ -216,10 +330,19 @@ typedef struct Battle {
      * without it the ground is flat at 0 */
     float (*ground)(void *user, float x, float y);
     void *ground_user;
+    /* optional: told when a shot ends and why (SHOT_END_*), before its slot is reused
+     * (the weapon sweep test counts hits and ground hits by it) */
+    void (*shot_end)(void *user, const Shot *s, int why);
+    void *shot_end_user;
     /* The pad as the manual chips read it (FUN_08b0e36c): held PSP_CTRL_* buttons and
      * the stick without a dead zone (0x80 centred). Set before each step. */
     uint32_t pad_buttons;
     uint8_t pad_lx, pad_ly;
+    /* Network Play (CBattleScene::ControllerSetup4NetworkPlay FUN_088656cc): a pad
+     * per player port; with net_pads a manual OKE reads its pad_port's, not the above. */
+    bool net_pads;
+    uint32_t port_buttons[6];
+    uint8_t port_lx[6], port_ly[6];
     int manual_count; /* OKEs given the pad */
     float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
     BattleFx fx[MAX_FX];
@@ -240,7 +363,40 @@ typedef struct Battle {
     /* Defeat Leader: when each side's leader (member 0) was destroyed, in battle
      * seconds; -1 while it stands (CBattleScene +0xd4b94, FUN_0885fc20). */
     float leader_down[2];
+    /* CBattleScene +0xd4b8c: seconds the judge has found the battle over; the battle
+     * goes on (the last wreck blows up, the lights dim from 1 s) and ends after 2 s.
+     * Read it to dim the stage: battle_end_fade. */
+    float over_t;
+    BattleBreak breaks[MAX_BREAKS]; /* a ring: entry n % MAX_BREAKS */
+    int break_next;                 /* breaks so far */
+    /* The stage's scenery (battle.c fills it after battle_sim_start, by
+     * battle_scenery_add). Bullets and mines meet its boxes, and it breaks. */
+    Scenery scenery[MAX_SCENERY];
+    int n_scenery;
 } Battle;
+
+/* Adds a scenery object at field point x, y (ground height `ground`, turned `turn`
+ * radians), with its intact (state 0) and broken (state 1) boxes and the box files'
+ * first extra words. `breakable`: the model has a broken part. Its HP is the volume
+ * of the intact boxes, 50-1200 (FUN_08aab080). Returns its index or -1. */
+int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
+                       const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
+                       int n_broken, bool quiet_broken);
+/* The scenery object whose current boxes hold field point x, y at height z (absolute),
+ * or -1. Gone objects (state 2) have none. */
+int battle_scenery_at(const Battle *b, float x, float y, float z);
+/* The first standing object whose box overlaps the box at field point c (x, height,
+ * y; heights absolute) with unit axes ax (x, height, y each) and half sizes h, or -1:
+ * the Collision's test of a flying fragment (battle.c's debris). */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3]);
+/* A hit of `damage` on object i (FUN_08aac39c), breaking it at 0 HP as a bullet does
+ * (rubble, blast or sound 0x34, next state). True when it broke. */
+bool battle_scenery_strike(Battle *b, int i, int damage);
+/* The first OKE not yet blown up with a hit box that overlaps that box (same frame
+ * as battle_scenery_touch), its box in *box, or -1. */
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box);
+/* A flying fragment's hit of `damage` on OKE i's box `box`, moving at vel (x, height, y). */
+void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[3]);
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);
@@ -254,6 +410,12 @@ void battle_sim_start(Battle *b, uint32_t seed);
 
 /* Defeat Leader: the side's leader (member 0) stands. */
 bool battle_leader_alive(const Battle *b, int side);
+/* OKEs of a side the judge still counts (FUN_0881f908: updated, +0xb6a8; an OKE
+ * drops out at its final blast, not at 0 HP). */
+int battle_team_standing(const Battle *b, int side);
+/* The battle-end dimming (FUN_088689c8): 1, then from 1 s after the judge found the
+ * battle over down to 0 at 2 s; the stage's lights are scaled by f x 0.8 + 0.2. */
+float battle_end_fade(const Battle *b);
 /* The winner by b->condition: 0 you, 1 the enemy, 2 a draw. */
 int battle_decide(const Battle *b);
 /* A team's live OKEs (CBattleOkeMngr FUN_0881f908) and its durability: the members'
@@ -289,5 +451,14 @@ int oke_option_uses_max(int part);
  * frame: x, height over the ground, y. Without a skeleton: a 12-unit column as tall
  * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
 void oke_bounds(const Oke *o, float lo[3], float hi[3]);
+
+/* The bullet models (CBulletModelManager's 61, names at 0x08c7a498) the battle draws
+ * for a live shot: a bullet's head and second model from its row of 0x08bca59c
+ * (+0, +4; CBattleBulletManager's draw FUN_0881026c), a mine's from its dispenser
+ * row of 0x08bcb8dc (+0; CBattleDispenser FUN_08815948 / FUN_088167a8). Fills
+ * out[0..1] with -1 for none and returns how many it named. battle.c draws by it. */
+#define BATTLE_BULLET_ROWS 77   /* bullet rows 0-76; 77 means none */
+#define BATTLE_BULLET_MODELS 61 /* models 0-60; 61 (0x3d) means none */
+int battle_shot_models(const Shot *s, int out[2]);
 
 #endif

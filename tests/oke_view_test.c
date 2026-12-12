@@ -245,6 +245,27 @@ int main(int argc, char **argv)
     CHECK(fabsf(pa - 0.25f) < 1e-3f && fabsf(pb - 1.0207964f) < 1e-3f && a.x == 20 && a.w == 480,
           "framing: eye %.3f rad off level unturned, %.3f at the clamp; view x %d w %d (mode 1)", pa, pb, a.x, a.w);
 
+    /* the emblem editor's close-up turn (FUN_088ca56c): set from the stick, at most
+     * 0.25 rad, nothing when centred, the same every frame (not added up) */
+    float ey, ep;
+    oke_view_emblem_turn_from(0xFF, 0x80, &ey, &ep);
+    CHECK(fabsf(ey - 0.2475f) < 1e-5f && ep == 0.0f, "emblem turn, stick right: %.4f rad (99 x 0.25 / 100)", ey);
+    oke_view_emblem_turn_from(0x00, 0x00, &ey, &ep);
+    CHECK(fabsf(ey + 0.25f) < 1e-5f && fabsf(ep + 0.25f) < 1e-5f, "emblem turn, stick up-left: %.4f / %.4f", ey, ep);
+    oke_view_emblem_turn_from(0x80, 0x81, &ey, &ep);
+    CHECK(ey == 0.0f && ep == 0.0f, "emblem turn: centre and one step off are both 0 (C division)");
+
+    /* the port's mouse drag on the main view: the stick's directions, 0.01 rad a pixel,
+     * up and down kept in the stick's limits, round wrapped at +-pi */
+    OkeViewTurn mt = {0, 0};
+    oke_view_mouse_turn(&mt, 30, -20);
+    CHECK(fabsf(mt.yaw - 0.30f) < 1e-5f && fabsf(mt.pitch + 0.20f) < 1e-5f, "mouse turn: right 30 / up 20 px = %.3f / %.3f rad",
+          mt.yaw, mt.pitch);
+    oke_view_mouse_turn(&mt, 0, 1000);
+    CHECK(fabsf(mt.pitch - 1.5707964f) < 1e-5f, "mouse turn: a long drag down stops at the stick's limit (%.4f)", mt.pitch);
+    oke_view_mouse_turn(&mt, 400, 0);
+    CHECK(mt.yaw >= -3.1415927f && mt.yaw <= 3.1415927f, "mouse turn: round stays in +-pi (%.4f)", mt.yaw);
+
     CHECK(MTW_COLOR_OKE_DESIGN == 2 && MTW_COLOR_LECTURE == 1,
           "OKE Configuration's title colour is 2 (bf_ttl2), the lessons' 1 (bf_ttl1)");
 

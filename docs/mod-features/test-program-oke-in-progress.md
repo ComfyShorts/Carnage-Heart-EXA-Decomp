@@ -51,7 +51,7 @@ It is on already. To test the program you are writing:
 3. Untick **Start Test Program uses the OKE in progress**.
 4. Close the menu and **restart the game**.
 
-Or set it in `settings.ini` (in the `data` folder next to `chexa-pc.exe`):
+Or set it in `settings.ini` (in the `data` folder next to `CarnageHeartEXA-PC.exe`):
 
 ```
 [port]

@@ -18,18 +18,33 @@
 typedef struct Terrain Terrain;
 
 Terrain *terrain_load(int map);
+/* The same with the generator's seed in place of the parameter file's (block 0's
+ * first word), as CPresetStage::CreateLand (FUN_08a35844) sets it per battle; NULL
+ * keeps the file's. */
+Terrain *terrain_load_seeded(int map, const uint32_t *seed);
 /* The land/mapNN folder whose models and floor pictures map `map` uses: maps 12
  * and 13 borrow 02's and 09's, 17 and 23 borrow 16's; the rest use their own. */
 int terrain_files_map(int map);
 void terrain_free(Terrain *t);
 /* The stage's gravity for map `map` (117.6, 19.6 or 294), or `fallback`. */
 float terrain_gravity(int map, float fallback);
+/* The stage's gravity kind (0-2, CStageSetup row word 0, FUN_08ab146c), or -1. */
+int terrain_gravity_kind(int map);
+/* The stage's radiation cooling (CStageSetup +4 through 0x08c392d4, FUN_08ab1568):
+ * taken off an OKE's heat every frame on top of its cooling (may be negative). */
+int terrain_radiation(int map);
+/* The pull on flying debris (0x08c392e8 by gravity kind: 58.8 / 9.8 / 548.8). */
+float terrain_fragment_gravity(int map, float fallback);
+float terrain_visibility_rate(int map, float fallback);
 
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);
 
 /* Ground height at a world position (clamped to the field). */
 float terrain_height(const Terrain *t, float x, float z);
+
+/* The land's highest point (CBattleScene +0xd4b84): a flying OKE starts 10 over it. */
+float terrain_max_height(const Terrain *t);
 
 /* Draws the ground with the current view and projection. */
 void terrain_draw(const Terrain *t);

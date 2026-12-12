@@ -13,6 +13,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "gmo.h"
+
+#include "gu.h"
+
 #define OKE_ID_MAX 0x24
 #define OKE_MAX_BONES 24
 #define OKEMODEL_WEAPON_SLOTS 5
@@ -37,12 +41,23 @@ int okemodel_pose_count(const OkeModel *m);
  * point (feet on y = 0, facing +z). */
 void okemodel_draw(const OkeModel *m, int pose);
 
-/* The same, leaving out the bones set in `hidden` (bit per PARTS2 bone) and
- * everything attached below them: parts that have broken off. */
+/* The same, drawing the bones set in `hidden` (bit per PARTS2 bone: parts that have
+ * broken) as their "_b" twins, as the game does (FUN_088412b0 -> FUN_08a6a7ac); a
+ * bone without a twin draws nothing. Bones attached below stay. */
 void okemodel_draw_hiding(const OkeModel *m, int pose, uint32_t hidden);
 /* The same with a blended skeleton: the root's offset and each bone's rotation as a
  * quaternion (x, y, z, w) in PARTS2 order, as oke_script.c's OkeSkel holds them. */
 void okemodel_draw_skel(const OkeModel *m, const float root[3], const float (*q)[4], int n, uint32_t hidden);
+
+/* A bone's place in a blended skeleton, multiplied onto the current GU_MODEL matrix
+ * (which is left as it was); its part drawn alone at the current matrix (the "_b"
+ * twin with `broken`, else the intact part; false when the bone has none). */
+bool okemodel_skel_bone_matrix(const OkeModel *m, const float root[3], const float (*q)[4], int n, int bone,
+                               ScePspFMatrix4 *out);
+bool okemodel_draw_bone_part(const OkeModel *m, int bone, bool broken);
+/* The whole model's colour (gmo_set_tint), ABGR; 0xFFFFFFFF = none. */
+void okemodel_set_tint(OkeModel *m, uint32_t abgr);
+int okemodel_bone_count(const OkeModel *m);
 
 /* Where bone `bone` (PARTS2 order) sits in a pose, relative to the ground point
  * okemodel_draw draws from: the translation of its node's matrix. */
@@ -94,5 +109,24 @@ int okemodel_weapon_part(const OkeModel *m, int row, int col);
 int okemodel_bone_part(const OkeModel *m, int bone);
 int okemodel_weapon_bone(const OkeModel *m, int slot);
 const char *okemodel_part_name(const OkeModel *m, int part);
+
+/* ---- port: for paint_patterns.c (another body's pattern on this one) ---- */
+struct PaintSet;
+/* The body's paint files (COkeFile's count, FUN_089f2d24); 0 for no such body. */
+int okemodel_paint_count(int oke_id);
+int okemodel_body(const OkeModel *m);
+int okemodel_paint_no(const OkeModel *m);
+Gmo *okemodel_paint_gmo(OkeModel *m);
+int okemodel_paint_texture_count(const OkeModel *m);
+/* Texture i's palettes: as drawn, the paint's source colours, the main / accent mask;
+ * their entry count, 0 if the texture has none. */
+int okemodel_paint_palette(const OkeModel *m, int texture, uint32_t **drawn, uint32_t **source, uint32_t **mask);
+bool okemodel_paint_texture_painted(const OkeModel *m, int texture);
+/* Hands each triangle of pose 0 (model space) to fn instead of drawing. */
+void okemodel_capture(const OkeModel *m, GmoCaptureFn fn, void *user);
+/* The paint colours go on again at the next okemodel_set_paint_colors. */
+void okemodel_repaint(OkeModel *m);
+int *okemodel_worn(OkeModel *m);
+struct PaintSet **okemodel_own_paint(OkeModel *m);
 
 #endif
