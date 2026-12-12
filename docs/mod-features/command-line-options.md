@@ -89,7 +89,7 @@ These let a test drive the game without anyone at the keyboard.
 | `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
 | `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
 | `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
-| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `controls`, `folders`, `features`) |
+| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `effects`, `audio`, `controls`, `folders`, `network`, `features`) |
 | `--window-shot N FILE` | Saves the whole window, the settings menu included, at displayed frame N (`--shot` saves only the game's picture) |
 
 ## Model viewer

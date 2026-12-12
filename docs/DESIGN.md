@@ -1657,8 +1657,32 @@ Steps:
 Not covered yet (PR 7): what `battle.c` adds around the simulation (the map's ground
 height, scenery and debris it steps), which the network battle must run the same way.
 
-Status 2026-12-12: steps 1-4 done on the branch (not committed yet). The battle sim
-gave identical hashes for 3600 steps in both processes on the first try.
+Status 2026-12-12: merged (PR 120). The owner ran the lockstep test on Windows: all
+passed, but the last hash differs from Linux's (Windows and Linux maths libraries
+round sine / cosine differently), so Windows-to-Linux play would drift. Windows-to-
+Windows is fine. Own maths functions would fix it (later, own PR).
+
+## Plan: the network transport and the F1 Network page (Network Play PR 3, 2026-12-12)
+
+The layer under the game's Network Play, independent of the game
+(docs/network-play.md section 7, step 1):
+
+1. `cmake/enet.cmake`: ENet 1.3.18 (MIT) downloaded per file from
+   raw.githubusercontent.com and checked by SHA-256, like Dear ImGui. Without it the
+   port builds without network support. Its licence goes into the Windows package.
+2. `src/platform/net/pcnet.c`: a host (UDP 47100, up to 5 others) or a client
+   (connect by address), a reliable and an unreliable channel, events by polling. A
+   connection code makes a host refuse other programs.
+3. LAN discovery in the same file: a host broadcasts a short announcement on UDP 47101
+   once a second (and to 127.0.0.1); listeners share the port and keep a list.
+4. `settings.ini` `[network]`: name, port, lan_port, last_address.
+5. F1 Settings > **Network** page, with a connection check (`net_check.c`): host / find
+   / connect, names and ping shown.
+6. `chexa-pcnet-test`: six processes on one PC (one host, five clients) find each other
+   and pass messages; the connection check between two processes.
+
+Status 2026-12-12: done on the branch (not committed yet). Both tests pass in the cloud.
+Windows and two real PCs: not tested.
 
 ## Tests
 

@@ -58,7 +58,7 @@ testing is still limited, so treat "Works" as "works in those checks".
 | Matchmaking | Menus, Transfer Match Data (Import / Export / Export Results as `.CHE` files; not tested on Windows) | Its matches don't run yet. Entered teams are checked against the card's rules (2026-12-11, not tested on Windows). [docs/matchmaking.md](docs/matchmaking.md) |
 | Story Mode | In progress | 85 steps; the first lessons are the most tested. [docs/story.md](docs/story.md) |
 | GPU renderer (Vulkan) | Default (steps 1-6 done) | Draws menus, story and battles with internal resolution (up to 8x; 6x and 8x not tested on Windows yet), anti-aliasing, anisotropic filtering and the optional picture effects (not tested on Windows yet); the CPU skips drawing what the GPU draws; Software stays as an option and fallback (cloud tested; steps 5-6 not tested on Windows). [docs/mod-features/gpu-renderer.md](docs/mod-features/gpu-renderer.md) |
-| Network play | Not supported | The port is offline and single-player for now |
+| Network play | In progress | The connection layer and the F1 Network page's connection check are in (docs/mod-features/network-play-pc.md); the game's Network Play screens and battles are not yet |
 
 Flying and hovering robot bodies and most option parts don't have their battle effect yet.
 Energy (fuel) is now spent in battle (engine output and weight raise the cost; an OKE at

@@ -193,6 +193,13 @@ Which wins, from strongest to weakest: a command-line option (`--disc`, `--saves
 then `disc\` next to the exe, then `data\game` (the ISO setup's), then `--default-disc DIR`
 if one was given.
 
+### Settings > Network
+
+Your player name, the two UDP ports (game 47100, finding games 47101) and a
+**connection check** that shows whether two PCs reach each other (Host, Find games on
+the local network, Connect by IP address). Everything is on its own page:
+[network-play-pc.md](network-play-pc.md).
+
 ### Port features > Features
 
 At the top, **Button prompts** picks what the game's screens show for its buttons:
@@ -265,6 +272,12 @@ button_prompts = keyboard_mouse # keyboard_mouse, keyboard or psp: the buttons t
 opacity = 85 # percent, 30 to 100
 size = 100 # percent, 75 to 200
 pause = yes # the game stops while the menu is open
+
+[network]
+name = Player
+port = 47100 # UDP port for game traffic
+lan_port = 47101 # UDP port for finding games on the local network
+last_address = # the last address typed for Connect by IP address
 ```
 
 Lines that can't be read are skipped and the start-up log (`[settings]`) says which.
@@ -274,7 +287,7 @@ Delete the file to go back to every default.
 ## Options for testing
 
 - `--settings-menu PAGE` opens the menu at start on a page: `general`, `graphics`,
-  `audio`, `controls`, `folders` or `features`.
+  `effects`, `audio`, `controls`, `folders`, `network` or `features`.
 - `--window-shot N FILE` saves the whole window (menu included) as PNG at displayed
   frame N. `--shot` saves only the game's own picture, without the menu.
 

@@ -52,6 +52,11 @@
  *   opacity = 85
  *   size = 100
  *   pause = yes               # the game stops while the menu is open
+ *   [network]                 # Network Play between PCs (docs/mod-features/network-play-pc.md)
+ *   name = Player             # the name other players see
+ *   port = 47100              # UDP port for game traffic (the host forwards it for the internet)
+ *   lan_port = 47101          # UDP port for finding games on the local network
+ *   last_address =            # the last address typed for Connect by IP address
  *
  * Every default keeps the game as it is, except test_oke_in_progress (the owner asked
  * for it). A command-line option wins over the file for that run and is never written
@@ -64,6 +69,8 @@
 #include <stddef.h>
 
 #define SETTINGS_PATH_MAX 512
+#define SETTINGS_NET_NAME 33    /* 32 bytes of UTF-8 + the end */
+#define SETTINGS_NET_ADDRESS 64
 
 enum { FILTER_SHARP, FILTER_SMOOTH, FILTER_PIXELART, FILTER_COUNT };
 enum { FIT_KEEP_SHAPE, FIT_INTEGER, FIT_STRETCH, FIT_COUNT };
@@ -125,6 +132,11 @@ typedef struct Settings {
     int menu_opacity; /* 30..100 percent */
     int menu_size;    /* 75..200 percent */
     bool menu_pause;  /* the game stops while the menu is open */
+    /* [network]: Network Play between PCs (src/platform/net/pcnet.h) */
+    char net_name[SETTINGS_NET_NAME];
+    int net_port;      /* 1024..65535 */
+    int net_lan_port;  /* 1024..65535 */
+    char net_last_address[SETTINGS_NET_ADDRESS];
 } Settings;
 
 /* button_prompts: the PC keys and mouse (default, the owner's choice), the keys only,

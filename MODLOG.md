@@ -2,6 +2,33 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the network transport and the F1 Network page (Network Play plan, PR 3)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `cmake/enet.cmake`: ENet 1.3.18 (MIT) downloaded when configuring, checked by
+    SHA-256; `tools/build_windows.sh` copies its licence into `licenses/`.
+  - New `src/platform/net/pcnet.c/.h`: the transport (host / connect, reliable and
+    unreliable channels, LAN discovery, this PC's address).
+  - New `src/platform/net/net_check.c/.h` and the F1 **Settings > Network** page:
+    player name, ports, last address, and a connection check between PCs.
+  - `settings.ini` gets a `[network]` section; `--settings-menu network`.
+  - New test `chexa-pcnet-test` (ctests `pcnet_players`, `pcnet_check`); the settings
+    test checks the new section.
+  - Docs: `docs/mod-features/network-play-pc.md`, settings-overlay.md, README,
+    DESIGN.md, network-play.md.
+- **Why:** step 3 of the Network Play plan: the layer the game's Network Play will use.
+- **Real or guess or not tested:**
+  - nothing here comes from the game: it is the port's own replacement for the PSP's
+    ad hoc radio;
+  - six processes on one Linux PC: tested in the cloud (both tests pass);
+  - Windows, Windows Firewall, two real PCs, virtual LAN apps and the internet:
+    **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then F1 >
+  Settings > Network: Host in one copy, Find games or Connect to `127.0.0.1` in a
+  second copy (or on a second PC).
+
 ## 2026-12-12: fixed-step, deterministic battles (Network Play plan, PR 2)
 
 - **Date:** 2026-12-12

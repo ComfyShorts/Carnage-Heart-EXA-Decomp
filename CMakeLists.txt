@@ -27,6 +27,7 @@ find_package(SDL3 3.4 REQUIRED CONFIG) # 3.4: SDL_LoadPNG_IO (overlay button ico
 
 # Dear ImGui for the F1 settings overlay (downloaded into .deps/ on first configure).
 include(cmake/imgui.cmake)
+include(cmake/enet.cmake)
 # MinGW: the C and C++ runtimes go inside the exe, so Windows needs no libgcc or
 # libstdc++ DLL. Set here, not only in the toolchain file, because the toolchain's
 # linker flags reach a build folder only when it is configured for the first time.
@@ -40,10 +41,11 @@ else()
 endif()
 
 file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c")
-file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/platform/*.c")
+file(GLOB PLATFORM_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/platform/*.c"
+     "${CMAKE_SOURCE_DIR}/src/platform/net/*.c")
 
 function(chexa_target_setup target)
-  target_include_directories(${target} PRIVATE src/platform src/game src/overlay)
+  target_include_directories(${target} PRIVATE src/platform src/platform/net src/game src/overlay)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_compile_definitions(${target} PRIVATE PCPORT_M32=1)
@@ -63,6 +65,10 @@ chexa_target_setup(chexa_core)
 if(CHEXA_HAVE_OVERLAY)
   target_link_libraries(chexa_core PUBLIC chexa_imgui)
   target_compile_definitions(chexa_core PRIVATE CHEXA_HAVE_OVERLAY=1)
+endif()
+if(CHEXA_HAVE_ENET)
+  target_link_libraries(chexa_core PUBLIC chexa_enet)
+  target_compile_definitions(chexa_core PRIVATE CHEXA_HAVE_ENET=1)
 endif()
 if(TARGET SDL3::SDL3-static)
   target_link_libraries(chexa_core PUBLIC SDL3::SDL3-static)
@@ -157,6 +163,10 @@ target_link_libraries(chexa-match-transfer-test PRIVATE chexa_core)
 add_executable(chexa-battle-lockstep-test tests/battle_lockstep_test.c)
 chexa_target_setup(chexa-battle-lockstep-test)
 target_link_libraries(chexa-battle-lockstep-test PRIVATE chexa_core)
+
+add_executable(chexa-pcnet-test tests/pcnet_test.c)
+chexa_target_setup(chexa-pcnet-test)
+target_link_libraries(chexa-pcnet-test PRIVATE chexa_core)
 add_executable(chexa-team-rules-test tests/team_rules_test.c)
 chexa_target_setup(chexa-team-rules-test)
 target_link_libraries(chexa-team-rules-test PRIVATE chexa_core)
@@ -275,6 +285,10 @@ add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BIN
 add_test(NAME match_transfer COMMAND chexa-match-transfer-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/match
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_lockstep COMMAND chexa-battle-lockstep-test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME pcnet_players COMMAND chexa-pcnet-test --players 6)
+set_tests_properties(pcnet_players PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+add_test(NAME pcnet_check COMMAND chexa-pcnet-test --check --port 47190 --lan-port 47191)
+set_tests_properties(pcnet_check PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 set_tests_properties(battle_lockstep PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME team_rules COMMAND chexa-team-rules-test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(team_rules PROPERTIES SKIP_RETURN_CODE 77)

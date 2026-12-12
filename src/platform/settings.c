@@ -106,6 +106,10 @@ void settings_defaults(Settings *s)
     s->menu_opacity = 85;
     s->menu_size = 100;
     s->menu_pause = true;
+    snprintf(s->net_name, sizeof s->net_name, "Player");
+    s->net_port = 47100;     /* PCNET_DEFAULT_PORT */
+    s->net_lan_port = 47101; /* PCNET_DEFAULT_LAN_PORT */
+    s->net_last_address[0] = 0;
     s->test_oke_in_progress = true; /* the owner asked for it always; off = the game's */
     s->aspect = ASPECT_PSP;
     s->texture_filter = TEXFILTER_GAME;
@@ -158,7 +162,7 @@ static int find_name(const char *s, const char *const *names, int count)
     return -1;
 }
 
-enum { SEC_NONE, SEC_GRAPHICS, SEC_FOLDERS, SEC_PORT, SEC_MENU, SEC_AUDIO };
+enum { SEC_NONE, SEC_GRAPHICS, SEC_FOLDERS, SEC_PORT, SEC_MENU, SEC_AUDIO, SEC_NETWORK };
 
 int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
 {
@@ -203,6 +207,7 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                   : !SDL_strcasecmp(t, "port")    ? SEC_PORT
                   : !SDL_strcasecmp(t, "menu")    ? SEC_MENU
                   : !SDL_strcasecmp(t, "audio")   ? SEC_AUDIO
+                  : !SDL_strcasecmp(t, "network") ? SEC_NETWORK
                                                   : SEC_NONE;
             if (sec == SEC_NONE)
                 BAD("unknown section [%s]", t);
@@ -215,7 +220,8 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
         }
         *eq = 0;
         /* A comment after the value, except for folders: a path may hold " #". */
-        char *hash = sec == SEC_FOLDERS ? NULL : strstr(eq + 1, " #");
+        char *hash = sec == SEC_FOLDERS || (sec == SEC_NETWORK && !SDL_strcasecmp(trim(t), "name")) ? NULL
+                                                                                       : strstr(eq + 1, " #");
         if (hash)
             *hash = 0;
         char *key = trim(t), *v = trim(eq + 1);
@@ -345,6 +351,22 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
             } else
                 known = false;
             break;
+        case SEC_NETWORK:
+            if (!SDL_strcasecmp(key, "name")) {
+                ok = *v && strlen(v) < sizeof s->net_name;
+                if (ok)
+                    snprintf(s->net_name, sizeof s->net_name, "%s", v);
+            } else if (!SDL_strcasecmp(key, "port"))
+                ok = parse_int(v, 1024, 65535, &s->net_port);
+            else if (!SDL_strcasecmp(key, "lan_port"))
+                ok = parse_int(v, 1024, 65535, &s->net_lan_port);
+            else if (!SDL_strcasecmp(key, "last_address")) {
+                ok = strlen(v) < sizeof s->net_last_address;
+                if (ok)
+                    snprintf(s->net_last_address, sizeof s->net_last_address, "%s", v);
+            } else
+                known = false;
+            break;
         default:
             BAD("\"%s\" is outside a section", key);
             continue;
@@ -423,7 +445,14 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "[menu]\n"
         "opacity = %d # percent, 30 to 100\n"
         "size = %d # percent, 75 to 200\n"
-        "pause = %s # the game stops while the menu is open\n",
+        "pause = %s # the game stops while the menu is open\n"
+        "\n"
+        "[network]\n"
+        "# Network Play between PCs (docs/mod-features/network-play-pc.md).\n"
+        "name = %s\n"
+        "port = %d # UDP port for game traffic; the host forwards it on the router to play over the internet\n"
+        "lan_port = %d # UDP port for finding games on the local network\n"
+        "last_address = %s # the last address typed for Connect by IP address\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->gpu ? "gpu" : "software", s->raster_threads, s->window_scale, YN(s->show_fps),
         settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
@@ -432,7 +461,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         s->volume, s->music, s->effects, YN(s->mute), YN(s->mute_in_background),
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
         YN(s->unlock_shop), YN(s->all_paint_patterns), YN(s->battle_hints), YN(s->test_oke_in_progress),
-        settings_prompts_name(s->button_prompts), s->menu_opacity, s->menu_size, YN(s->menu_pause));
+        settings_prompts_name(s->button_prompts), s->menu_opacity, s->menu_size, YN(s->menu_pause),
+        s->net_name, s->net_port, s->net_lan_port, s->net_last_address);
 }
 
 const char *settings_config_path(void)

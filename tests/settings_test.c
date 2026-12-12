@@ -33,6 +33,7 @@ int main(void)
     CHECK(s.anisotropy == 1 && s.gpu);
     CHECK(s.volume == 100 && s.music == 100 && s.effects == 100 && !s.mute && !s.mute_in_background);
     CHECK(s.menu_pause && !s.audio_driver[0]);
+    CHECK(!strcmp(s.net_name, "Player") && s.net_port == 47100 && s.net_lan_port == 47101 && !s.net_last_address[0]);
     /* The picture effects and the new options: off, the picture as drawn. */
     CHECK(s.fps_corner == CORNER_TOP_LEFT && !s.brightness && s.contrast == 100 && s.gamma == 100);
     CHECK(s.saturation == 100 && !s.sharpen && !s.fxaa && !s.scanlines && !settings_post_active(&s));
@@ -82,7 +83,12 @@ int main(void)
                        "[menu]\n"
                        "opacity = 60\n"
                        "size = 150\r\n"
-                       "pause = no\n";
+                       "pause = no\n"
+                       "[network]\n"
+                       "name = Brother #1\n"
+                       "port = 50000\n"
+                       "lan_port = 50001 # comment\n"
+                       "last_address = 192.168.1.20\n";
     settings_defaults(&s);
     int bad = settings_parse(&s, text, err, sizeof err);
     CHECK(bad == 0);
@@ -95,6 +101,8 @@ int main(void)
     CHECK(!strcmp(s.saves, "D:\\my #1 saves")); /* " #" is kept in a path */
     CHECK(s.unlock_all && s.unlock_shop && s.battle_hints && !s.test_oke_in_progress);
     CHECK(s.menu_opacity == 60 && s.menu_size == 150 && !s.menu_pause);
+    CHECK(!strcmp(s.net_name, "Brother #1")); /* " #" is kept in a name */
+    CHECK(s.net_port == 50000 && s.net_lan_port == 50001 && !strcmp(s.net_last_address, "192.168.1.20"));
     CHECK(s.aspect == ASPECT_4_3 && s.texture_filter == TEXFILTER_LINEAR && s.trilinear && !s.dither);
     CHECK(s.anisotropy == 8); /* 12 rounds down to a power of two */
     CHECK(s.volume == 70 && s.music == 40 && s.effects == 0 && s.mute && s.mute_in_background);
@@ -136,7 +144,8 @@ int main(void)
         Settings t;
         settings_defaults(&t);
         CHECK(settings_parse(&t, "[graphics]\nresolution = 9\nantialiasing = 5\nbrightness = 51\n"
-                                 "gamma = 40\nfps_corner = middle\n", err, sizeof err) == 5);
+                                 "gamma = 40\nfps_corner = middle\n[network]\nport = 80\nname =\n", err, sizeof err) == 7);
+        CHECK(t.net_port == 47100 && !strcmp(t.net_name, "Player"));
         CHECK(t.resolution == 1 && t.antialiasing == 1 && !t.brightness && t.gamma == 100);
     }
     /* Reset graphics: every [graphics] setting back to its default, fullscreen kept,
@@ -156,6 +165,9 @@ int main(void)
         d.unlock_all = t.unlock_all, d.unlock_shop = t.unlock_shop, d.battle_hints = t.battle_hints;
         d.test_oke_in_progress = t.test_oke_in_progress;
         d.menu_opacity = t.menu_opacity, d.menu_size = t.menu_size, d.menu_pause = t.menu_pause;
+        memcpy(d.net_name, t.net_name, sizeof d.net_name);
+        memcpy(d.net_last_address, t.net_last_address, sizeof d.net_last_address);
+        d.net_port = t.net_port, d.net_lan_port = t.net_lan_port;
         CHECK(!memcmp(&t, &d, sizeof t));
     }
 
