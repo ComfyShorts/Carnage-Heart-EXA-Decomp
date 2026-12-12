@@ -19,7 +19,9 @@ Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
 - **Date:** 2026-12-12
 - **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
-- **What changed:** `matchmake.c` draw_ranking: names and places dark grey 0x404040
+- **What changed:** `matchmake.c` draw_ranking: league W/L/D counts in colour 8 (dark
+  grey) with no leading zero, one pixel higher (traced `FUN_08a3f4cc`; added after the
+  owner's PPSSPP league shot); names and places dark grey 0x404040
   (were white, unreadable on the light window); the chart/table no longer drawn behind
   the Ranking. docs/matchmaking.md guesses list updated.
 - **Why:** owner's PPSSPP shot of the Ranking vs the port's.

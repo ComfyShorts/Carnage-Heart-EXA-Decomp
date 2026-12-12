@@ -2623,11 +2623,16 @@ static void draw_ranking(void)
         int count[3] = {e->wins, e->losses, e->draws};
         for (int k = 0; k < 3; k++) {
             int ix = x + 0xC0 + k * 0x22;
+            /* FUN_08a3ef98: the mark at row + 2, the count (FUN_08a3f4cc) at row + 1 in
+             * colour 8 (FUN_08b168e0), two places 9 apart with the tens left out when 0 */
             ui_pic(ui_part(0x6C + k), ix, ry, 1.0f, false);
             int v = SDL_clamp(count[k], 0, 99);
             for (int d = 0; d < 2 && digits; d++) {
                 int digit = d == 0 ? v / 10 : v % 10;
-                picture_draw_rect(digits, ix + 0xD + d * 9, ry, 0, digit * 10, 0, 10, 10, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+                if (d == 0 && digit == 0)
+                    continue;
+                picture_draw_rect(digits, ix + 0xD + d * 9, ry - 1, 0, digit * 10, 0, 10, 10, BLEND_ALPHA,
+                                  ui_game_color(8, 255), 0, 0);
             }
         }
     }

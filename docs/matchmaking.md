@@ -185,7 +185,9 @@ up / down scroll a row (a press at an end wraps, `FUN_08a3ff28`).
   so the port draws 0x404040; where the dark colour comes from isn't traced. A short
   string after the place (PTR_DAT_08c85640) is set at run time and isn't drawn.
 - The chart or table is not drawn behind the Ranking (owner's PPSSPP shot).
-- The league W/L/D digits keep the digit pictures' own colours (not compared).
+- The league W/L/D counts (traced, `FUN_08a3ef98` / `FUN_08a3f4cc`): mark at row + 2,
+  count at row + 1 in colour 8 (dark grey), two places 9 apart, the tens left out when 0;
+  matches the owner's PPSSPP shot.
 - The land seed for maps whose land isn't made from a seed (map +8 == 2).
 
 ### Matchmaking in Network Play (port, 2026-12-12)
