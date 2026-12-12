@@ -136,6 +136,18 @@ void psp_platform_overlay_start(const char *disc, const char *saves, const char 
         overlay_init(g_window, g_renderer, &host);
 }
 
+/* Port: --window-pos X Y (docs/mod-features/window-position.md): where the window's
+ * top-left corner goes on the desktop, for example on another monitor. */
+static bool g_win_pos_set;
+static int g_win_x, g_win_y;
+
+void psp_platform_set_window_pos(int x, int y)
+{
+    g_win_pos_set = true;
+    g_win_x = x;
+    g_win_y = y;
+}
+
 bool psp_platform_init(const char *title, int scale)
 {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
@@ -182,6 +194,8 @@ bool psp_platform_init(const char *title, int scale)
         SDL_Quit();
         return false;
     }
+    if (g_win_pos_set && !SDL_SetWindowPosition(g_window, g_win_x, g_win_y))
+        SDL_Log("[platform] --window-pos %d %d: %s", g_win_x, g_win_y, SDL_GetError());
     psp_ge_set_gpu(psp_gpu_active());
     psp_platform_apply_display();
     SDL_Log("[platform] SDL %d.%d.%d, video driver %s, renderer %s, window %dx%d",

@@ -469,6 +469,11 @@ int main(int argc, char **argv)
             psp_perf_enable(true);
         else if (!strcmp(argv[i], "--battle-hints"))
             g_battle_hints = true;
+        else if (!strcmp(argv[i], "--window-pos") && i + 2 < argc) { /* port: window's top-left on the desktop */
+            psp_platform_set_window_pos((int)strtol(argv[i + 1], NULL, 0), (int)strtol(argv[i + 2], NULL, 0));
+            i += 2;
+        } else if (!strcmp(argv[i], "--fast")) /* port: no waiting for the 60 Hz tick */
+            psp_display_set_fast(true);
         else if (!strcmp(argv[i], "--fixed-step")) /* port: Normal-speed battles in 1/30 s steps */
             g_battle_fixed_step = true;
         else if (!strcmp(argv[i], "--button-prompts") && i + 1 < argc) {
