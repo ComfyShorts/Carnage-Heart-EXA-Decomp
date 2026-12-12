@@ -206,6 +206,13 @@ same simulation:
    the same results on Intel and AMD. Anything that reads the clock, threads or
    uninitialised memory inside `battle_sim_step` would break it: needs an audit and a
    test (two runs of the same inputs must give the same state hash every frame).
+   **Traced 2026-12-12 (PR 2):** the PSP doesn't use a fixed step either. Its main
+   loop gives every update the frame's length in vblanks / 60 (usually 2/60 s at 30
+   fps), and CBattleScene's update (`FUN_08864c64`) in a network battle skips the
+   step while `CanProgress` (`FUN_088afc70`) says a player's pad hasn't arrived, else
+   steps once with that frame length. The PSPs stay alike because they all run at 30
+   fps. The port's network battles use `--fixed-step`'s 1/30 s step
+   ([mod-features/fixed-battle-step.md](mod-features/fixed-battle-step.md)).
 4. The port adds a **per-second state hash** exchange (not in the game) to *detect* a
    desync and stop with a clear message, instead of two players silently watching
    different battles.
@@ -333,4 +340,4 @@ the internet).
 
 Hello note layout (PR 4), registration message layout and the team / OKE transfer
 format (PR 5), the UI synchroniser split (PR 6), what `FUN_08981270` reads and the
-time-out values (PR 7), the game's battle step rate (PR 2).
+time-out values (PR 7), the game's battle step rate (PR 2, done: see section 4).

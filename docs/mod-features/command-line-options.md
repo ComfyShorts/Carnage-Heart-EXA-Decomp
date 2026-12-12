@@ -6,6 +6,7 @@ small and most are for development, not for play. The options a player is most l
 to want have their own pages:
 
 - `--battle-hints`: [manual-oke-button-hints.md](manual-oke-button-hints.md)
+- `--fixed-step`: [fixed-battle-step.md](fixed-battle-step.md)
 - `--unlock-all`: [unlock-all.md](unlock-all.md)
 - `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
   accepted and does nothing: the Shop is locked by default now)

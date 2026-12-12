@@ -54,6 +54,16 @@ typedef struct BattleSpeedClock {
 
 int battle_speed_steps(int speed, float dt, BattleSpeedClock *clock, float *step_dt);
 
+/* Port: Normal speed in steps of BATTLE_FIXED_STEP instead of one step of the frame's
+ * length, so two PCs step a battle alike (Network Play, docs/network-play.md). The PSP
+ * steps once a frame with the frame's length, which is 1/30 s at its usual 30 fps
+ * (main loop: vblanks / 60; CBattleScene update FUN_08864c64). Up to
+ * BATTLE_FIXED_MAX steps an update; time beyond that is dropped (the battle slows
+ * rather than freezing the screen). Off by default; --fixed-step turns it on. */
+#define BATTLE_FIXED_STEP (1.0f / 30.0f)
+#define BATTLE_FIXED_MAX 4
+extern bool g_battle_fixed_step;
+
 /* The menu's rows (FUN_0882c210 then FUN_08835708): bit t is set when the kind's mask
  * and the save's battle menu limit for type t (CMenuLimitDataBase word 0x70 + t, not 0)
  * both allow it. Network play and replays, which narrow it further, aren't ported. */
