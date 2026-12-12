@@ -41,11 +41,36 @@ This part is the game's own screen, with its own texts (read from your EBOOT.elf
    the F1 Network page (Connect by IP address). Use it when the room doesn't show in
    the list, for example over the internet. **cross** stops a connection that doesn't
    answer.
-5. In a room you see the room's card with every player's name. **cross** asks whether
-   to leave (or, for the PC that made it, to close it: the others are told the room
-   was disbanded).
+5. In a **Member Recruitment** room you see the room's card with every player's name.
+   **cross** asks whether to leave (or, for the PC that made it, to close it: the
+   others are told the room was disbanded).
 
-What comes next (not there yet): registering teams and OKEs in the room, the host's
+## The Team Recruitment room
+
+A Team Recruitment room is for two players, each with a team of their own. Both see
+the same screen: the host's team card on top, the other player's below (the host
+sees the lower card once someone has come in).
+
+1. **Register Team**: your 16 teams, as on Select Team. **up / down** picks one,
+   **circle** registers it. The game's team rules apply: a team that is unused, too
+   heavy or has more than one manual OKE is refused ("Unedited team." /
+   "Selected team is unavailable."). The team you register is sent to the other
+   player and shows on your card on both screens. You can register another one
+   until you enter registration. **cross** goes back to the menu.
+2. **Enter Registration**: greyed until you have registered a team. Yes on
+   "Enter team recruitment registration?" and you wait for the other player
+   (the help at the bottom says what you are waiting for). **cross** while waiting
+   asks "Cancel registering team recruitment?"; Yes goes back to the menu.
+3. When both players have entered, the help says "Preparing to start game...". The
+   game would now go to the host's battle menu. **That is the next part of the PC
+   port and isn't there yet**: a message says so and both go back to the room's menu.
+4. **cross** on the menu leaves the room (the host closes it; the other player is
+   told the room was disbanded). When the other player leaves, their card empties.
+
+The team you register isn't changed or copied into your save: the other player's
+team is only kept while you are in the room.
+
+What comes next (not there yet): the Member Recruitment room's screen, the host's
 battle menu and the network battle itself.
 
 ## The F1 Network page

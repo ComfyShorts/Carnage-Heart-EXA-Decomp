@@ -10,10 +10,13 @@
  * refused when it joins by address.
  * Team room (ports 47210 / 47211): one client joins by address (with either speed,
  * as the lobby does); a second is refused because a Team Recruitment room takes 2
- * players. Also the lobby's room plate heights.
+ * players. Also the lobby's room plate heights, and a team registered in a Team
+ * Recruitment room going into the port's Network Play team slots.
  * Exits 77 when this build has no network support. */
 #include "netplay_net.h"
 #include "netplay_lobby.h"
+#include "savedata.h"
+#include "team_trade.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -358,6 +361,34 @@ int main(int argc, char **argv)
         CHECK(netplay_plate_height(NET_ROOM_TEAM) == 0x46 && netplay_plate_height(NET_ROOM_MEMBER) == 0x7A,
               "room plate heights: Team 0x%X, Member 0x%X", netplay_plate_height(NET_ROOM_TEAM),
               netplay_plate_height(NET_ROOM_MEMBER));
+
+        /* A registered team travels as a CExportTeamData file (team_trade_pack) and goes to
+         * NET_TEAM(slot) with its cards at NET_CARD(slot, ..) (team_trade_net_install). */
+        savedata_new_game();
+        OkeDataBase *c = savedata_card_edit(4);
+        memset(c, 0, sizeof *c);
+        c->header[0] = 1;
+        memcpy(c->header + 4, "Net OKE", 8);
+        savedata_team_create(2, "Net Team", "Owner");
+        savedata_team_set_member(2, 0, 4, 4);
+        savedata_team_set_member(2, 1, 4, 1);
+        static uint8_t f[TEAM_FILE_SIZE];
+        bool packed = team_trade_pack(2, f), installed = packed && team_trade_net_install(1, f);
+        char name[40] = "", card[40] = "";
+        savedata_team_name(NET_TEAM(1), name, sizeof name);
+        savedata_card_name(NET_CARD(1, 0), card, sizeof card);
+        CHECK(installed && !strcmp(name, "Net Team") && savedata_team_member(NET_TEAM(1), 0) == NET_CARD(1, 0) &&
+                  savedata_team_member(NET_TEAM(1), 1) == NET_CARD(1, 0) && savedata_team_member(NET_TEAM(1), 2) < 0 &&
+                  savedata_team_count(NET_TEAM(1)) == 2 && !strcmp(card, "Net OKE"),
+              "a registered team goes to Network Play's team slot 1 (\"%s\", member card \"%s\")", name, card);
+        f[0x40] ^= 0x55;
+        CHECK(!team_trade_net_install(2, f) && savedata_team_status(NET_TEAM(2)) == 0,
+              "a team file with a wrong sum is refused");
+        savedata_net_team_clear(1);
+        CHECK(savedata_team_status(NET_TEAM(1)) == 0 && savedata_team_count(NET_TEAM(1)) == 0 &&
+                  !savedata_card(NET_CARD(1, 0))->header[0],
+              "a cleared slot is empty");
+        CHECK(!team_trade_pack(5, f), "an unused team can't be registered");
     }
 
     /* Member room. */

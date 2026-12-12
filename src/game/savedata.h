@@ -192,6 +192,22 @@ bool savedata_story_preset(void);
 #define TEAM_MEMBERS 3
 #define TEAM_NAME_MAX 0x19
 
+/* Network Play's teams (the port's own place for them, not saved): the team each
+ * player of a room registered, one per room slot, as NET_TEAM(slot), its OKE cards as
+ * NET_CARD(slot, 0..2). The game keeps them in the game-common block's teams from
+ * ExtTeamStart + ms_iNetPlayTeamStartOfs (values not traced); the port keeps them
+ * after the battle teams and the common cards so nothing saved can point at them. */
+#define NET_TEAMS 6
+#define NET_TEAM(slot) (BATTLE_TEAM(2) + (slot))
+#define NET_CARD(slot, k) (ALL_CARDS + (slot) * TEAM_MEMBERS + (k))
+#define NET_CARD_END NET_CARD(NET_TEAMS, 0)
+/* The slot's team card and its three OKE cards to fill (NULL out of range); the team's
+ * members point at NET_CARD(slot, k) or -1. */
+uint8_t *savedata_net_team(int slot);
+OkeDataBase *savedata_net_card(int slot, int k);
+/* Empties the slot's team and cards. */
+void savedata_net_team_clear(int slot);
+
 int savedata_team_status(int team);
 int savedata_team_member(int team, int m);
 int savedata_team_spot(int team, int m);

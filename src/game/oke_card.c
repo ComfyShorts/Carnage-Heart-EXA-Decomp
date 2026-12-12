@@ -53,10 +53,14 @@ static Picture *g_parts[P_COUNT];
 /* A picture and an emblem per card, refilled from the card on every draw: the draws
  * of one frame read the pixels when the list runs, so cards can't share one. */
 #define REC_SLOTS 6 /* oke_card_draw_record's slots, after the cards' */
-static Picture *g_picture[ALL_CARDS + 1 + REC_SLOTS], *g_emblem[ALL_CARDS + 1 + REC_SLOTS];
+/* Slots: the cards and common cards, one shared, the records', Network Play's cards. */
+#define NET_SLOT0 (ALL_CARDS + 1 + REC_SLOTS)
+static Picture *g_picture[NET_SLOT0 + NET_TEAMS * TEAM_MEMBERS], *g_emblem[NET_SLOT0 + NET_TEAMS * TEAM_MEMBERS];
 
 static int pic_slot(int number)
 {
+    if (number >= NET_CARD(0, 0) && number < NET_CARD_END)
+        return NET_SLOT0 + number - NET_CARD(0, 0);
     return number >= 0 && number < ALL_CARDS ? number : ALL_CARDS;
 }
 
