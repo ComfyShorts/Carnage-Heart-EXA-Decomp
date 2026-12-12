@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-12: Official art left out of the Windows package (build scripts only)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-vzzyao` (not merged)
+- **What changed:** `tools/build_windows.sh` now fills the package's `icons/` folder from
+  `res/icons/` only (the fan-made logos). The local, git-ignored `icons/` folder (Artdink's
+  official art: box art, key art, and anything else you keep there) is no longer copied
+  into `dist/CarnageHeartEXA/`; the build prints a line saying it was left out.
+  `tools/deploy_windows.sh` copies that local folder into `DEST\icons\` after the package,
+  so your own install (`C:\chexa-pc-windows`) still has the art. Before this change a file
+  in the local `icons/` won over one of the same name in `res/icons/`; now `res/icons/` is
+  the only source for the package.
+- **Why:** for v0.1.0 and v0.2.0 the official art had to be removed from the release
+  folder by hand before zipping. Now `dist/CarnageHeartEXA/` can be zipped as it is.
+- **Real or guess or not tested:**
+  - package `icons/` holds only `res/icons/` files: real (checked in the cloud by running
+    the changed block against a scratch folder with a fake official-art file).
+  - deploy copies local `icons/` into `DEST/icons/`: real for the same scratch test; the
+    full `tools/build_windows.sh && tools/deploy_windows.sh` on WSL/Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then
+  `ls dist/CarnageHeartEXA/icons` shows only `CHexa1.ico CHexa1.png CHexa3.ico CHexa3.png`
+  and `ch exa 2.png`; `C:\chexa-pc-windows\icons` still has your official art too.
+- **Docs updated:** `docs/windows.md` (package and deploy sections).
+- **Known gaps:** none known. Files already in `C:\chexa-pc-windows\icons` are never deleted.
+
 ## 2026-12-12: Docs brought up to date with main (docs only)
 
 - **Date:** 2026-12-12

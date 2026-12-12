@@ -173,20 +173,20 @@ EOF
 cp "$ROOT/LICENSE" "$DIST/licenses/CarnageHeartEXA-PC-LICENSE.txt"
 printf '@echo off\r\nrem Starts the PC port with a console window that shows its log. Double-clicking\r\nrem CarnageHeartEXA-PC.exe does the same without the console (the log goes to data\\log.txt).\r\ncd /d "%%~dp0"\r\nCarnageHeartEXA-PC.exe --startup %%*\r\nif errorlevel 1 pause\r\n' > "$DIST/run.bat"
 printf 'Carnage Heart EXA PC port (Windows build)\r\n\r\nHOW TO PLAY\r\nDouble-click CarnageHeartEXA-PC.exe.\r\n\r\nThe first time, a setup window asks for two files made from your own copy of the game\r\n(nothing from the game is included here):\r\n  1. Your Carnage Heart EXA ISO (the North American UMD, NPUH-10188).\r\n  2. The decrypted EBOOT that PPSSPP writes when you turn on Settings > Tools >\r\n     Developer tools > "Dump decrypted EBOOT.BIN on game boot" and start the game once\r\n     (PSP\\SYSTEM\\DUMP in PPSSPP'"'"'s memstick folder, named like NPUH10188_EBOOT.BIN).\r\nClick Choose... or drag each file onto the window. The game then starts. From then on,\r\ndouble-clicking CarnageHeartEXA-PC.exe starts the game straight away.\r\n\r\nF1, or START + SELECT together on a gamepad, opens the port'"'"'s settings menu. To set up\r\nthe game files again: F1 > Settings > Folders > "Set up the game files again from an ISO".\r\n\r\nThis is a portable install: everything the port writes (settings, controls, saves, the\r\ngame files it copied, log.txt) goes into the data folder next to the exe. Copy the whole\r\nfolder to move it, for example onto a USB drive.\r\n\r\nrun.bat starts the game with a console window showing the log.\r\nCommand line: CarnageHeartEXA-PC.exe --iso FILE --eboot FILE, --reset-iso, --controls, --list-gamepads.\r\n' > "$DIST/README.txt"
-# Icons and art for the release folder (shortcuts, launchers), from two places:
-#   res/icons/  the fan-made logo icons, kept in git;
-#   icons/      a local folder git ignores, for Artdink's official art (box art,
-#               key art), which must not go into the repository.
-# Both land in the package's icons/ folder (a local file wins over one of the same name).
+# Icons for the release folder (shortcuts, launchers): only res/icons/, the fan-made logo
+# icons kept in git. The local, git-ignored icons/ folder (Artdink's official art: box art,
+# key art) is left out of the package on purpose, so a zip of dist/CarnageHeartEXA/ can be
+# shared as it is. tools/deploy_windows.sh copies that local art into your own install.
 mkdir -p "$DIST/icons"
-for src in "$ROOT/res/icons" "$ROOT/icons"; do
-  if [ -d "$src" ]; then cp -r "$src/." "$DIST/icons/"; fi
-done
+if [ -d "$ROOT/res/icons" ]; then cp -r "$ROOT/res/icons/." "$DIST/icons/"; fi
 if [ -n "$(ls -A "$DIST/icons")" ]; then
   echo "== icons: $(ls "$DIST/icons" | tr '\n' ' ')"
 else
   rmdir "$DIST/icons"
   echo "== icons: none"
+fi
+if [ -d "$ROOT/icons" ]; then
+  echo "== local icons/ (official art) left out of the package"
 fi
 (cd "$DIST" && ls -l)
 echo "== done: $DIST"
