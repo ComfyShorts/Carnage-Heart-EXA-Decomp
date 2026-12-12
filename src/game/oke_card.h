@@ -28,6 +28,8 @@ int oke_card_program_mark(int number);
 /* COkeCardNumber (FUN_089e6a28): the card, then its number + 1 in two white number
  * pictures at (+3, +3) (CDrawNumeric, 2 digits with leading zeros). */
 int oke_card_draw_numbered(int number, int x, int y, bool selected);
+/* Network Play's numbering (the simulation OKEs after the six network cards). */
+void oke_card_set_net(bool net);
 
 /* The card's OKE picture (48 x 48) drawn into w x h, as the team card draws its
  * members (FUN_08acbf3c); nothing for an unused card. */

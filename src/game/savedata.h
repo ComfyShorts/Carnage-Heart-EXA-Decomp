@@ -212,6 +212,14 @@ void savedata_net_team_make(int slot, const char *name);
 /* Member m of the slot's team: `card` copied to NET_CARD(slot, m) on formation spot
  * `spot` (0-8), or NULL to empty it. */
 void savedata_net_team_set_member(int slot, int m, const OkeDataBase *card, int spot);
+/* The room player (slot) who brought NET_CARD(slot, k) (the game's user records +0x28
+ * list, FUN_089815fc), set by the rooms at the hand-over; -1 none or a blank card. */
+void savedata_net_card_set_owner(int slot, int k, int player);
+int savedata_net_card_owner(int card);
+/* Network Play's Test Program works on the save's battle teams and CBattleParam: they
+ * are kept (restore false) when it starts and put back (true) when it ends, so the
+ * save never points at the room's cards nor takes the host's settings. */
+void savedata_test_keep(bool restore);
 
 int savedata_team_status(int team);
 int savedata_team_member(int team, int m);

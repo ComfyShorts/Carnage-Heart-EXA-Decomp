@@ -1824,18 +1824,32 @@ Split, each its own PR, tested with copies in the cloud before asking the owner:
 1. **PR 6a**: the synchroniser, the hand-over from both rooms, the Battle screen's
    own menu followed by the clients, leaving back to the room, the player
    disconnected notice. Items whose screens aren't networked yet show a port notice.
-2. **PR 6b**: Battle Arena in Network Play (what replaces the 100 CPU opponents and
-   how the room's teams are fielded: still to be traced in `CBattleArenaMngr`,
-   `FUN_0880cdf0` and its network branches), up to "Start Battle Arena?", which then
-   hands over to the network battle (PR 7).
-3. **PR 6c** (if the game allows them in Network Play): Test Program and
-   Matchmaking followed the same way.
+2. **PR 6b** (re-scoped 2026-12-12 after the trace, section 3.5 of
+   docs/network-play.md): the **Test Program** in Network Play. It is the screen
+   with the network rules (a manual OKE per player, cards owned by players, the
+   room's OKEs with the network mark in Select OKE to Test), while Battle Arena keeps
+   its CPU opponents. The host picks the room's OKEs for Enemy and Friend, the map,
+   time, damage and condition; the clients follow; "Start battle?" then shows a port
+   notice until PR 7. The save's battle teams and settings are kept aside while
+   Network Play runs and put back after.
+3. **PR 6c**: Battle Arena and Matchmaking followed the same way.
 
 Status 2026-12-12: PR 6a done on the branch (not committed yet). Two copies in the
 cloud went from a Team and a Member Recruitment room to the Battle screen; the
 client's menu followed the host's cursor, the port notice and the end question; the
 host ended Network Play and the client was told ("Wireless play has ended."); a client
 that quit gave the host "Disconnected from all players.". Windows: not tested.
+PR 6a merged (PR 126).
+
+Status of PR 6b (done on the branch, not committed yet): the port's state block (still
+`NetUi` in `battle_menu.c`, version 2) now carries the screen stack, every Test Program
+cursor, the settings, both battle teams, Register Member's state and the host's help
+line. On the host the Test Program runs as offline (`update_stack`); a client applies
+the block and draws. Select OKE to Test lists the room's OKEs and the simulation OKEs
+(`team_members_set_net`); the manual OKE rule counts per player
+(`team_rules_set_owner`); Start Test is refused with 0x57 for a player's second manual
+OKE. Two copies in the cloud followed each other through teams, map, map size, time,
+damage, condition, "Start battle?" and the notice. Windows: not tested.
 
 ## Tests
 

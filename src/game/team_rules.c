@@ -103,10 +103,32 @@ static bool members_ok(const int cards[3])
     return n > 0;
 }
 
-/* FUN_088916e0: two or more manual OKEs on cards in use. The other path
- * (FUN_088917c4, controller ports) is for Network Play. */
+static int (*g_owner)(int card);
+
+void team_rules_set_owner(int (*owner)(int card))
+{
+    g_owner = owner;
+}
+
+/* FUN_088916e0: two or more manual OKEs on cards in use. In Network Play the other
+ * path (FUN_088917c4): a manual OKE's card twice, or two manual OKEs of the same
+ * player (FUN_089815fc's user; a card no user brought is the host's, -1 none). */
 static bool two_manual(const int cards[3])
 {
+    if (g_owner) {
+        for (int m = 0; m < 3; m++) {
+            if (cards[m] < 0 || team_rules_card_status(cards[m]) == 0 || !team_rules_manual(cards[m]))
+                continue;
+            int who = g_owner(cards[m]);
+            for (int k = 0; k < m; k++) {
+                if (cards[k] < 0 || team_rules_card_status(cards[k]) == 0 || !team_rules_manual(cards[k]))
+                    continue;
+                if (cards[k] == cards[m] || (who >= 0 && g_owner(cards[k]) == who))
+                    return true;
+            }
+        }
+        return false;
+    }
     int n = 0;
     for (int m = 0; m < 3; m++)
         if (cards[m] >= 0 && team_rules_card_status(cards[m]) != 0 && team_rules_manual(cards[m]) && ++n > 1)
@@ -241,7 +263,14 @@ bool team_rules_repair(int team, const uint8_t *reg)
         int n = 0;
         for (int m = 0; m < 3; m++) {
             int c = savedata_team_member(team, m);
-            if (c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c) && ++n > 1)
+            if (g_owner) { /* Network Play: drop the later members until it passes */
+                int cards[3];
+                team_cards(team, cards);
+                for (int k = m + 1; k < 3; k++)
+                    cards[k] = -1;
+                if (two_manual(cards))
+                    drop(team, m, "a second manual OKE of the player's");
+            } else if (c >= 0 && team_rules_card_status(c) != 0 && team_rules_manual(c) && ++n > 1)
                 drop(team, m, "a second manual OKE");
         }
     }

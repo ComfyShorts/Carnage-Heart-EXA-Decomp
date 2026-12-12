@@ -47,6 +47,13 @@ static void make_card(int c, int body, int output, bool manual)
     }
 }
 
+static int g_owner_of_manual2 = 1;
+
+static int test_owner(int card)
+{
+    return card == MANUAL2 ? g_owner_of_manual2 : 0;
+}
+
 static void team(int t, int a, int b, int c)
 {
     savedata_team_create(t, "T", "Me");
@@ -167,6 +174,23 @@ int main(int argc, char **argv)
     CHECK(savedata_team_count(NET_TEAM(1)) == 2 && savedata_team_count(NET_TEAM(0)) == 1,
           "member room: the teams follow the slots (2 in Team A, 1 in Team B)");
     member_room_reset();
+
+    /* Network Play's Test Program (FUN_088917c4): the manual OKE rule counts per
+     * player. Owners: MANUAL and LIGHT player 0, MANUAL2 player 1. */
+    team_rules_set_owner(test_owner);
+    team(7, MANUAL, -1, -1);
+    CHECK(team_rules_register(7, 1, MANUAL2, NULL) == 0, "net: another player's manual OKE may join the team");
+    CHECK(team_rules_register(7, 1, MANUAL, NULL) == 7, "net: the same manual OKE twice gives code 7");
+    g_owner_of_manual2 = 0;
+    CHECK(team_rules_register(7, 1, MANUAL2, NULL) == 7, "net: a player's second manual OKE gives code 7");
+    team(8, MANUAL, LIGHT, MANUAL2);
+    CHECK(!team_rules_repair(8, NULL) && members(8, MANUAL, LIGHT, -1), "net: the player's second manual OKE is dropped");
+    g_owner_of_manual2 = 1;
+    team(9, MANUAL, LIGHT, MANUAL2);
+    CHECK(team_rules_repair(9, NULL) && members(9, MANUAL, LIGHT, MANUAL2), "net: two players' manual OKEs stay");
+    team_rules_set_owner(NULL);
+    team(10, MANUAL, -1, -1);
+    CHECK(team_rules_register(10, 1, MANUAL2, NULL) == 7, "offline again: a second manual OKE gives code 7");
 
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;

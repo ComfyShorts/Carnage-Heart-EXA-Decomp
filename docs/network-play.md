@@ -347,8 +347,7 @@ the players' OKEs travel as plain card data to the host, who keeps the slots.
   0x28 with a Battle save in Network Play), so network battles are fought from the
   Battle screen's own screens (Battle Arena at least).
 
-Not traced yet: how Battle Arena / Test Program field the room's teams in Network
-Play; the 0x104-byte block's contents per screen; whether the Battle screen's cross
+Not traced yet (Test Program: see 3.5): the 0x104-byte block's contents per screen; whether the Battle screen's cross
 asks 0x11 (the port does: guess); the host's Story-save path (`FUN_08ae0df0`).
 
 **In the port (PR 6a)**: `src/game/netplay_battle.c` runs the session after the room
@@ -356,6 +355,43 @@ asks 0x11 (the port does: guess); the host's Story-save path (`FUN_08ae0df0`).
 port's synchroniser: the host's Battle screen sends a small state block (the item
 under the cursor, the question or notice open, its button) whenever it changes; a
 client applies the newest one. `pad_set_released` is the NetPlayChildController.
+
+### 3.5 The Test Program in Network Play, traced (2026-12-12, for PR 6b)
+
+- **Battle Arena keeps its CPU opponents** in Network Play: its opponent list
+  (`FUN_0880ed88`) only looks at the play mode. The screen with network rules is the
+  **Test Program** (`CBattleTestMngr`), so that is where players' OKEs meet.
+- Its synchroniser (+0xC8, made in `FUN_08827698`): offline `FUN_089d5904`, host
+  `FUN_089d5a48`, client `FUN_089d59c0`, as the Battle screen's.
+- **Select OKE to Test's cards** (`COkeCardSelectMngr` init `FUN_089e9618`, called
+  from `beginModeMember` `FUN_08829970` with the network flag): the 32 cards, then 6
+  network cards, then the 2 simulation OKEs. A network card's number has the network
+  mark (`bf_neticon`, `COkeCardNumber` +0x118, drawn at (+0x18, +1) by
+  `FUN_089e6a28` for cards 32-37).
+- **Who owns a card**: `FUN_089815fc(users, card)` finds the user record whose card
+  list (+0x28 count, +0x2C cards) holds it; a card of the network range with no user
+  belongs to nobody; any other card is the own user's (`FUN_08981494`).
+- **Register Member's checks** (`FUN_0882ae04`): offline a manual OKE can't go in when
+  the other team has one (0x29); in Network Play only when the other team's manual
+  OKE is the same player's (0x2A). `CTeamMemberCardListWnd::regist`'s team check uses
+  the network path `FUN_088917c4`: a manual OKE's card twice, or two manual OKEs of one
+  player, is code 7 (text 0x2A in Network Play, 0x28 offline).
+- **Start Test's checks** (`FUN_088241fc`, the help of item 5): 0x51 / 0x50 invalid,
+  0x53 / 0x52 too heavy, 0x55 / 0x54 no OKEs, then `FUN_08827008`: offline more than
+  one manual OKE (0x56), in Network Play a manual OKE's card on both teams or two of
+  one player (0x57), then 0x59 / 0x58 no leader.
+
+Not traced: how the host's own 32 cards would reach the other PCs (probably with the
+battle's start, PR 7). The port lists only the room's OKEs and the simulation OKEs,
+which every PC has.
+
+**In the port (PR 6b)**: the host runs the Test Program as offline and sends the
+whole screen state (stack, cursors, settings, battle teams, Register Member, help
+line) in its block; a client applies it and draws (`net_apply` in `battle_menu.c`).
+The save's battle teams and Test Program settings are kept aside for Network Play
+(`savedata_test_keep`) and put back at its end. The room's OKEs get their owners at
+the hand-over (`savedata_net_card_set_owner`). "Start battle?" yes: a port notice
+until PR 7.
 
 ## 4. How battles stay in sync
 
@@ -550,7 +586,8 @@ the internet).
 - PR 6 (the Battle screen in Network Play, section 3.4) is split in three. 6a (done on
   the branch, not committed yet): the hand-over from both rooms, the Battle menu
   followed by the clients (`src/game/netplay_battle.c`, `battle_menu_start_net`), the
-  end question and the notices. 6b Battle Arena, 6c Test Program / Matchmaking.
+  end question and the notices: merged, PR 126. 6b the Test Program (section 3.5; done
+  on the branch, not committed yet), 6c Battle Arena / Matchmaking.
 
 ### What still needs tracing (done inside the PR that needs it)
 

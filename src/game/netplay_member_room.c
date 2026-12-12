@@ -652,6 +652,9 @@ static void update_cards(void)
 static void started(void)
 {
     SDL_Log("[netplay] member room: everybody entered, the game starts");
+    for (int t = 0; t < TEAMS; t++) /* each OKE is the player's who put it in */
+        for (int m = 0; m < SLOTS; m++)
+            savedata_net_card_set_owner(t, m, g.owner[t][m]);
     g.go = true;
 }
 

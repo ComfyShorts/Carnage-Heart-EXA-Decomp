@@ -438,6 +438,8 @@ static void load_sim_cards(void)
 
 static OkeDataBase g_net_cards[NET_TEAMS * TEAM_MEMBERS];
 static uint8_t g_net_teams[NET_TEAMS][TEAM_CARD_SIZE];
+static int8_t g_net_owner[NET_TEAMS * TEAM_MEMBERS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                                       -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
 uint8_t *savedata_net_team(int slot)
 {
@@ -455,6 +457,40 @@ void savedata_net_team_clear(int slot)
         return;
     memset(g_net_teams[slot], 0, TEAM_CARD_SIZE);
     memset(&g_net_cards[slot * TEAM_MEMBERS], 0, TEAM_MEMBERS * sizeof(OkeDataBase));
+    memset(&g_net_owner[slot * TEAM_MEMBERS], -1, TEAM_MEMBERS);
+}
+
+void savedata_net_card_set_owner(int slot, int k, int player)
+{
+    if (slot >= 0 && slot < NET_TEAMS && k >= 0 && k < TEAM_MEMBERS)
+        g_net_owner[slot * TEAM_MEMBERS + k] = (int8_t)(player >= 0 ? player : -1);
+}
+
+int savedata_net_card_owner(int card)
+{
+    if (card < NET_CARD(0, 0) || card >= NET_CARD_END)
+        return -1;
+    int i = card - NET_CARD(0, 0);
+    return get_word(g_net_cards[i].header) != 0 ? g_net_owner[i] : -1;
+}
+
+/* The battle teams and CBattleParam with the Test Program's stage: 0x40C40 to the
+ * stage word's end, one block in the shared data. */
+#define TEST_KEEP_START BATTLE_PARAM
+#define TEST_KEEP_SIZE (TEST_STAGE + 4 - BATTLE_PARAM)
+
+void savedata_test_keep(bool restore)
+{
+    static uint8_t kept[TEST_KEEP_SIZE];
+    static bool have;
+    uint8_t *p = (uint8_t *)&g_save.db + TEST_KEEP_START;
+    if (!restore) {
+        memcpy(kept, p, sizeof kept);
+        have = true;
+    } else if (have) {
+        memcpy(p, kept, sizeof kept);
+        have = false;
+    }
 }
 
 void savedata_net_team_make(int slot, const char *name)
