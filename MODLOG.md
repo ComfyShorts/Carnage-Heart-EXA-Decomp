@@ -2,6 +2,32 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: the game's network layer (Network Play plan, PR 4)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/net/netplay_net.c/.h`: rooms (kind, speed, state, host and
+    members, room number), the lobby list, joining with refusals (full, closed, other
+    speed, other build), typed reliable / unreliable messages that the host passes
+    on, and the battle pad packet (frame + 11 history entries).
+  - Transport: `pcnet_drop_later`; hosts hold a few spare connections so a player too
+    many hears "full"; LAN payload up to 480 bytes.
+  - CMake writes `gen/chexa_build_id.h` (git commit + platform) for the build check.
+  - `settings.ini` `[network] id`: this install's player id.
+  - New test `chexa-netplay-net-test` (ctest `netplay_net`).
+  - docs/network-play.md: the room object and hello note, traced.
+- **Why:** step 4 of the Network Play plan: what the Network Play screens (PR 5) use.
+- **Real or guess or not tested:**
+  - room fields kind / speed / state / members: real (`FUN_089ba834`-`FUN_089ba8d4`,
+    `FUN_089b3f38`, `FUN_089ca1f0`); +0x38 = MAC and +0x48 = room id are guesses;
+  - byte layouts are the port's own (no PSP compatibility, by design);
+  - the test passes in the cloud on Linux; Windows **not tested** (no visible change
+    in the game yet).
+- **How to test:** `tools/build_windows.sh`, then run
+  `build\win32\chexa-netplay-net-test.exe` (copied next to `SDL3.dll`): it should
+  end with "all passed".
+
 ## 2026-12-12: the network transport and the F1 Network page (Network Play plan, PR 3)
 
 - **Date:** 2026-12-12

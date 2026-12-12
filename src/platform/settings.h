@@ -57,6 +57,7 @@
  *   port = 47100              # UDP port for game traffic (the host forwards it for the internet)
  *   lan_port = 47101          # UDP port for finding games on the local network
  *   last_address =            # the last address typed for Connect by IP address
+ *   id =                      # this install's player id (12 hex digits), made the first time
  *
  * Every default keeps the game as it is, except test_oke_in_progress (the owner asked
  * for it). A command-line option wins over the file for that run and is never written
@@ -137,6 +138,7 @@ typedef struct Settings {
     int net_port;      /* 1024..65535 */
     int net_lan_port;  /* 1024..65535 */
     char net_last_address[SETTINGS_NET_ADDRESS];
+    char net_id[13];   /* 12 hex digits: this install's player id, made the first time */
 } Settings;
 
 /* button_prompts: the PC keys and mouse (default, the owner's choice), the keys only,

@@ -168,6 +168,7 @@ int main(void)
         memcpy(d.net_name, t.net_name, sizeof d.net_name);
         memcpy(d.net_last_address, t.net_last_address, sizeof d.net_last_address);
         d.net_port = t.net_port, d.net_lan_port = t.net_lan_port;
+        memcpy(d.net_id, t.net_id, sizeof d.net_id);
         CHECK(!memcmp(&t, &d, sizeof t));
     }
 

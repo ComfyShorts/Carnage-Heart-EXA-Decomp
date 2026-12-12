@@ -60,6 +60,18 @@ check only runs while the page is on screen.
   website shows it). The others type it under Connect by IP address. Find games
   doesn't work over the internet.
 
+## Your player id and the build check
+
+- `settings.ini` `[network] id` is a random 12-digit number the port makes the first
+  time you play online. It tells players with the same name apart (the PSP uses its
+  wireless MAC address for this). Don't copy it to another PC: two players with one id
+  would be mixed up. Delete the line to get a new one.
+- Every PC in a session must run **the same build of the port**. Battles only stay in
+  step when all PCs run exactly the same code. A room from another build shows as from
+  another version, and joining it is refused. The build id is the git commit plus
+  Windows or Linux, so a Windows PC and a Linux PC can't play together (their maths
+  libraries round slightly differently, see [fixed-battle-step.md](fixed-battle-step.md)).
+
 ## Problems
 
 - **Windows Firewall:** the first time the port hosts or looks for games, Windows asks

@@ -23,6 +23,7 @@ bool pcnet_poll(PcNet *net, PcNetEvent *ev, uint32_t timeout_ms) { return false;
 bool pcnet_send(PcNet *net, int peer, int channel, const void *data, size_t size) { return false; }
 void pcnet_flush(PcNet *net) {}
 void pcnet_drop(PcNet *net, int peer) {}
+void pcnet_drop_later(PcNet *net, int peer) {}
 bool pcnet_peer_connected(const PcNet *net, int peer) { return false; }
 int pcnet_peer_count(const PcNet *net) { return 0; }
 const char *pcnet_peer_address(const PcNet *net, int peer, char *buf, size_t size)
@@ -91,8 +92,8 @@ PcNet *pcnet_host(uint16_t port, int max_peers)
 {
     if (!init_enet())
         return NULL;
-    if (max_peers < 1 || max_peers > PCNET_MAX_PEERS)
-        max_peers = PCNET_MAX_PEERS;
+    if (max_peers < 1 || max_peers > PCNET_MAX_CONNECTIONS)
+        max_peers = PCNET_MAX_CONNECTIONS;
     ENetAddress addr = {0};
     addr.host = ENET_HOST_ANY;
     addr.port = port;
@@ -101,7 +102,7 @@ PcNet *pcnet_host(uint16_t port, int max_peers)
         FAIL("UDP port %u is in use (another program, or another copy of the game)", (unsigned)port);
         return NULL;
     }
-    SDL_Log("[net] hosting on UDP port %u for up to %d players", (unsigned)port, max_peers);
+    SDL_Log("[net] hosting on UDP port %u for up to %d connections", (unsigned)port, max_peers);
     return wrap(host, true);
 }
 
@@ -256,6 +257,13 @@ void pcnet_drop(PcNet *net, int peer)
         enet_peer_disconnect_now(pe, 0);
         pe->data = NULL;
     }
+}
+
+void pcnet_drop_later(PcNet *net, int peer)
+{
+    ENetPeer *pe = peer_at(net, peer);
+    if (pe && pe->state == ENET_PEER_STATE_CONNECTED)
+        enet_peer_disconnect_later(pe, 0);
 }
 
 bool pcnet_peer_connected(const PcNet *net, int peer)
