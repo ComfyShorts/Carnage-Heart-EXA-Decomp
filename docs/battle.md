@@ -37,8 +37,10 @@ build/pc-m32/chexa-battle-test --mine preset/arena/oke_b15_1.bin \
     --theirs preset/arena/oke_b04_1.bin --trace 40   # one battle, first 40 chips
 build/pc-m32/chexa-battle-test --arena -v            # all 2450 arena pairings
 build/pc-m32/chexa-battle-test --teams -v            # 3-on-3: arena teams 51-75 vs 76-100
-# a 3-on-3 arena battle with the test save's Team 01 (R switches the watched OKE)
-C="--press 70 down --press 90 circle --press 110 circle"   # Continue -> top menu
+# a 3-on-3 arena battle with the test save's Team 01 (R switches the watched OKE);
+# write the test save first:
+build/pc-m32/chexa-pc --disc DIR --saves orig/teamtest --make-test-save TESTDATA --frames 1
+C="--press 70 down --press 90 circle --press 100 down --press 110 circle --press 130 circle"   # Continue, Battle Data -> top menu
 build/pc-m32/chexa-pc --disc DIR --saves orig/teamtest --startup $C --press 190 circle \
     --press 210 down --press 230 circle --press 250 down --press 270 circle --press 300 circle \
     --press 320 down --press 340 circle --press 370 circle --shot 1400 orig/tm_battle1.png \

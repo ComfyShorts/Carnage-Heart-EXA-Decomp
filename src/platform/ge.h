@@ -98,6 +98,9 @@ bool psp_display_buffer(uint32_t *off, int *bufw, int *psm);
 /* The settings menu's pause: while on, sceDisplayWaitVblankStartCB waits and the
  * vertical blank count stands still. */
 void psp_display_set_paused(bool paused);
+/* --fast: the vertical blanks come as soon as the game waits for them, and the PSP
+ * clock counts them instead of real time (set before the game starts). */
+void psp_display_set_fast(bool fast);
 bool psp_display_paused(void);
 /* Save the first frame the GE drew into, once it is shown, as PNG. */
 void psp_display_request_screenshot(const char *path);

@@ -22,6 +22,11 @@ static SDL_AtomicInt g_paused;
 static uint64_t g_pause_from_ns, g_paused_ns; /* under g_lock */
 static char g_shot_path[512];
 static bool g_shot_done;
+/* Port: --fast (docs/mod-features/fast-forward.md). The PSP clock is a counter that
+ * moves one vertical blank each time the game waits for one, instead of real time, so
+ * frames run as fast as they can be drawn and the game sees the same timing. */
+static bool g_fast;
+static uint64_t g_fast_ns;
 
 static void init_once(void)
 {
@@ -33,6 +38,12 @@ static void init_once(void)
 static uint64_t clock_ns(void)
 {
     init_once();
+    if (g_fast) { /* under g_lock: 64-bit reads aren't atomic in the 32-bit build */
+        SDL_LockSpinlock(&g_lock);
+        uint64_t t = g_fast_ns;
+        SDL_UnlockSpinlock(&g_lock);
+        return t;
+    }
     uint64_t now = SDL_GetTicksNS();
     SDL_LockSpinlock(&g_lock);
     uint64_t paused = g_paused_ns + (SDL_GetAtomicInt(&g_paused) ? now - g_pause_from_ns : 0);
@@ -43,6 +54,11 @@ static uint64_t clock_ns(void)
 static uint32_t vcount(void)
 {
     return (uint32_t)(clock_ns() / VBLANK_NS);
+}
+
+void psp_display_set_fast(bool fast)
+{
+    g_fast = fast;
 }
 
 void psp_display_set_paused(bool paused)
@@ -313,7 +329,12 @@ int32_t sceDisplayWaitVblankStartCB(void)
     uint64_t now = clock_ns();
     uint64_t next = (now / VBLANK_NS + 1) * VBLANK_NS;
     psp_kernel_run_callbacks();
-    SDL_DelayPrecise(next - now);
+    if (g_fast) {
+        SDL_LockSpinlock(&g_lock);
+        g_fast_ns = next;
+        SDL_UnlockSpinlock(&g_lock);
+    } else
+        SDL_DelayPrecise(next - now);
     psp_kernel_run_callbacks();
     PSP_TRACE(0, NULL);
     return 0;
