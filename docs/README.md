@@ -33,6 +33,7 @@ function you need instead of reading them top to bottom.
 | [matchmaking.md](matchmaking.md) | The offline tournament and league organiser, and what the port shows for each screen |
 | [team-rules.md](team-rules.md) | The team rule check (weight, manual OKEs, overload, a Match Card's rules): what the game checks, where, and its messages |
 | [story.md](story.md) | Story Mode's 85 steps, and which parts are real and which are stand-ins |
+| [network-play.md](network-play.md) (**large**) | Network Play and Transfer Data: how the game's ad hoc play, rooms, input lockstep and the Wireless team swap work, and how the port carries them between PCs. How to use it: [mod-features/network-play-pc.md](mod-features/network-play-pc.md) |
 
 ## Progress
 

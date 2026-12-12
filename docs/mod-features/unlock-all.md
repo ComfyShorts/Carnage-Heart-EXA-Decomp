@@ -19,7 +19,12 @@ should stay on the OKE card you saved (that follows from the code; **not tested*
 
 ## How to use it
 
-Start the game with `--unlock-all`:
+Either way works:
+
+- **Settings menu:** press **F1** > **Port features** and tick **Unlock every chip and
+  part**. It is saved in `settings.ini` (`unlock_all = yes`) and takes effect at the
+  **next start** of the game.
+- **One run only:** start the game with `--unlock-all`:
 
 - **Windows:** add ` --unlock-all` to the end of the `CarnageHeartEXA-PC.exe` line in `run.bat`,
   or run `run.bat --unlock-all` from PowerShell or Command Prompt in the game folder.
@@ -29,19 +34,20 @@ Start the game with `--unlock-all`:
   build/pc-m32/chexa-pc --disc /path/to/disc --startup --unlock-all
   ```
 
-There's no button for it in the game.
+There's no button for it inside the game's own screens.
 
 ## Limits
 
 - It doesn't unlock menus, missions or Shop items, only the chip list and the parts
-  lists. (The Shop's Battle Mode items are given for free by default anyway: see
-  [shop-unlocked.md](shop-unlocked.md).)
+  lists. (The Shop is locked by default, as in the game; its own switch, **Unlock all Shop
+  items**, is described in [shop-unlocked.md](shop-unlocked.md).)
 - A Story Mode lesson can expect you to have only some chips; with everything open the
   lists look different from the lesson's pictures.
 
 ## Where it lives
 
-- Code: `src/game/savedata.c` (`savedata_unlock_all`, `savedata_chip_unlocked`),
+- Code: `src/overlay/overlay.cpp` (the F1 checkbox), `src/platform/settings.c`,
+  `src/game/savedata.c` (`savedata_unlock_all`, `savedata_chip_unlocked`),
   `src/game/oke_parts.c`, `src/pc/main.c`.
 - Tests: `story_steps` (chips), `oke_parts` (parts).
 - Notes: `docs/coverage.md`.

@@ -14,8 +14,8 @@ use yours.
 |---|---|---|
 | Chip grid zoom (100 / 75 / 50 / 33 % / Fit) | **SELECT** in Software Setup's grid: Right Shift, or the pad's Back / View (8BitDo: Select) | [chip-grid-zoom.md](chip-grid-zoom.md) |
 | Chip Grid Library: save whole chip programs with a name and a note, sorted by size (16c / 36c / 100c / 323c), and load them into any OKE | Software Setup > **Chip Grid Library**: SQUARE save, CIRCLE load, TRIANGLE rename / note / overwrite / delete, L / R size tabs; mouse and PC keyboard too | [chip-grid-library.md](chip-grid-library.md) |
-| Button hints for a manual OKE in battle | Start the game with `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
-| Network Play between PCs: the connection layer, F1 Network page (player name, ports), a connection check between PCs, and Connect by Address in the game's Network Play lobby | F1 > Settings > **Network**: Host / Find games on the local network / Connect by IP address; Title > Network Play lobby: **triangle** = Connect by Address | [network-play-pc.md](network-play-pc.md) |
+| Button hints for a manual OKE in battle | **Off by default.** F1 > Port features > **Button hints for a manual OKE in battle** (next start), or `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
+| Network Play between PCs: the game's own ad hoc play (lobby, rooms, Test Program, Battle Arena, battles, Matchmaking) and Team Formation's Wireless Connection, carried over UDP; the F1 Network page (player name, ports), a connection check, and Connect by Address in the lobby | F1 > Settings > **Network**: Host / Find games on the local network / Connect by IP address; Title > Network Play lobby: **triangle** = Connect by Address | [network-play-pc.md](network-play-pc.md) |
 | Fixed 1/30 s battle step (for Network Play; testing only) | Start the game with `--fixed-step` | [fixed-battle-step.md](fixed-battle-step.md) |
 | Keyboard and gamepad, rebinding, stick moves the d-pad, deadzone, Escape quits | `controls.ini`; `--controls`, `--write-controls`, `--list-gamepads` | [controls-and-rebinding.md](controls-and-rebinding.md) |
 | Keyboard and mouse button prompts: the screens show your PC keys (key caps) and mouse pictures instead of PSP buttons, in guide lines, help text, lessons, Notes and the Assign Button list | **On by default.** F1 > Port features > **Button prompts** (Keyboard and mouse / Keyboard only / PSP buttons); `settings.ini` `button_prompts`; `--button-prompts` | [keyboard-mouse-prompts.md](keyboard-mouse-prompts.md) |
@@ -41,7 +41,7 @@ use yours.
 | Game files setup from your own ISO on the first start: a window asks for the ISO (file picker or drag and drop), checks it is NPUH-10188, copies the files into `data\game`, then asks for the decrypted EBOOT that PPSSPP dumps | Start the game with no game files set up; **Choose ISO...** / **Enter** / drop the file; `--iso FILE`, `--eboot FILE`, `--reset-iso`; F1 > Settings > Folders > **Set up the game files again from an ISO** | [rom-setup.md](rom-setup.md) |
 | Portable install: settings, controls and saves in `data\` next to `CarnageHeartEXA-PC.exe` (USB drive), optional `disc\` folder | Nothing to press; copy the whole folder | [portable-install.md](portable-install.md) |
 | Resizable window, `--scale` | Drag the window's edges; `--scale N` | [window-and-scaling.md](window-and-scaling.md) |
-| Unlock every chip and part | Start the game with `--unlock-all` | [unlock-all.md](unlock-all.md) |
+| Unlock every chip and part | **Off by default.** F1 > Port features > **Unlock every chip and part** (next start), or `--unlock-all` | [unlock-all.md](unlock-all.md) |
 | Unlock all Shop items in Battle Mode (bodies 14 and 33, nine maps, Customize Music, Snapshot) | **Off by default.** F1 > Port features > **Unlock all Shop items**, or `--unlock-shop` | [shop-unlocked.md](shop-unlocked.md) |
 | Every OKE can wear every other body's unique Paint Pattern 4, as patterns 5, 6, 7... on extra pages of OKE Customization's Paint Pattern box (copied onto the body by shape) | **Off by default.** F1 > Port features > **All OKEs can use every unique paint pattern**; `settings.ini` `all_paint_patterns`; `--all-paint-patterns`. In the box: left / right, **L / R** (Q / W) or click the **◄ ►** arrows for the pages | [all-paint-patterns.md](all-paint-patterns.md) |
 | Start Test Program (Software Setup) always puts the OKE you are editing on the Friend team; the enemy, map and the rest still come from Battle > Test Program | **On by default.** F1 > Port features > **Start Test Program uses the OKE in progress** (untick for the game's own); `settings.ini` `test_oke_in_progress` | [test-program-oke-in-progress.md](test-program-oke-in-progress.md) |
@@ -50,7 +50,7 @@ use yours.
 | Installed Data left out of the System Menu (nothing to install on a PC) | Nothing to press: the item doesn't show | [no-installed-data-item.md](no-installed-data-item.md) |
 | Replay movies (.avi) go to a `VIDEO` folder in the data folder when no memory stick folder is mounted | Nothing to press; `--ms DIR` uses `DIR\VIDEO` as the PSP does | [movie-folder.md](movie-folder.md) |
 | Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
-| Testing and debugging options | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute` and more | [command-line-options.md](command-line-options.md) |
+| Testing and debugging options, including scripted key and mouse input for tests | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute`, `--press`, `--click` and more | [command-line-options.md](command-line-options.md) |
 
 ## Checked and found to be the game's own (no page here)
 
@@ -76,14 +76,13 @@ is in brackets.
 ## Asked about but not found
 
 - **Zooming out the OKE Configuration view** (the 3D OKE beside the menus): the port
-  adds no such zoom; nothing in the code on `main` (2026-12-04) does it. The only zoom
-  the port adds is the chip grid zoom in Software Setup (OKE Configuration → Software),
-  which may be the one meant.
-- The **game itself** does have a zoom for the OKE: a separate full-screen view mode of
-  OKE Configuration (CDesignMngr mode 8) where L / R zoom in and out, the stick turns
-  the OKE and the d-pad moves it. It is most likely the top menu's **Snapshot**. That
-  is **not ported yet**, and when it is, it will be the game's feature, not a mod
-  (`docs/screens.md`, "The OKE beside the menus"; that it is Snapshot is a guess).
+  adds no such zoom. The only zoom the port adds is the chip grid zoom in Software
+  Setup (OKE Configuration > Software), which may be the one meant.
+- The **game itself** has a zoom for the OKE: the top menu's **Snapshot** (CDesignMngr
+  mode 8), where **L / R** zoom, the stick turns the OKE and the d-pad moves
+  it. It is **ported** (2026-12-05, PR 50) and is the game's own feature, so it has no
+  page here (`docs/screens.md`, "Snapshot"). In Battle Mode it shows in the menu once
+  bought from the Shop, as in the game.
 
 ## Small differences from the game (not features)
 
@@ -100,6 +99,12 @@ are listed so they aren't mistaken for the game's behaviour:
   depended on the PSP's processor (`docs/battle.md`).
 - In the chip grid the game glides the cursor while the grid jumps; the port moves the
   cursor at once and eases the grid (`docs/screens.md`).
+- Network Play: a PC is never a slow PSP-1000, so the lobby always offers High Speed
+  rooms. After a room, the Test Program, Battle Arena and Matchmaking list only the
+  room's own teams and OKEs (the game also lists the host's own cards). See
+  [network-play-pc.md](network-play-pc.md).
+- A body that has no jump script still slides for 0.6 s on a JUMP chip (the port's
+  stand-in; every body with the script jumps as in the game, `docs/coverage.md`).
 
 Stand-ins for things not yet copied from the game (screens drawn in the port's own
 layout, chips that do nothing yet) are tracked in `docs/coverage.md`, `STATUS.md` and
