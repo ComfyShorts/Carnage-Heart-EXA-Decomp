@@ -2,6 +2,19 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Camera follows your manual OKE on the away team
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:** `battle.c` battle start: the watched OKE is the first manual OKE of
+  side 0, else the first manual OKE of any side, else OKE 0 (was side 0 only).
+- **Why:** owner's Windows test: in an offline Matchmaking battle their manual OKE was on
+  the away side, so the camera and HUD followed the other team's OKE while the pad drove
+  their own.
+- **Real or guess or not tested:** guess that the game follows the manual OKE on either
+  side (offline every manual OKE reads the one pad; not traced). Builds; not tested in
+  the cloud (the test save has no manual OKE); Windows: not tested.
+
 ## 2026-12-12: Matchmaking Ranking matched to PPSSPP
 
 - **Date:** 2026-12-12
