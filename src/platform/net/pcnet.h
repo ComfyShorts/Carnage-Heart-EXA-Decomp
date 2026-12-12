@@ -29,11 +29,14 @@
 #define PCNET_DEFAULT_LAN_PORT 47101
 /* The PSP's ad hoc group holds 6 players: the host and 5 others. */
 #define PCNET_MAX_PEERS 5
+/* Connections a host can hold at once: the players, plus room to answer a few more
+ * with "the room is full" instead of silence. Peer numbers go up to this. */
+#define PCNET_MAX_CONNECTIONS 8
 /* Payload limits: a reliable message is split by ENet when needed; an unreliable one
  * should fit one UDP datagram. */
 #define PCNET_MAX_MESSAGE (256 * 1024)
 #define PCNET_MAX_UNRELIABLE 1200
-#define PCNET_LAN_PAYLOAD 200
+#define PCNET_LAN_PAYLOAD 480
 #define PCNET_LAN_MAX_HOSTS 16
 #define PCNET_ADDRESS_MAX 64
 
@@ -48,7 +51,7 @@ typedef enum PcNetEventType {
 
 typedef struct PcNetEvent {
     PcNetEventType type;
-    int peer;            /* 0..PCNET_MAX_PEERS-1 (a client's host is peer 0) */
+    int peer;            /* 0..PCNET_MAX_CONNECTIONS-1 (a client's host is peer 0) */
     int channel;         /* PCNET_RELIABLE or PCNET_UNRELIABLE */
     const uint8_t *data; /* valid until the next pcnet_poll / pcnet_close */
     size_t size;
@@ -61,7 +64,8 @@ bool pcnet_available(void);
 /* Why the last call failed, for the log and the F1 page. */
 const char *pcnet_error(void);
 
-/* A host listening on `port` (all network cards). NULL if the port is taken. */
+/* A host listening on `port` (all network cards) for up to max_peers connections
+ * (1..PCNET_MAX_CONNECTIONS). NULL if the port is taken. */
 PcNet *pcnet_host(uint16_t port, int max_peers);
 /* A client (no listening port) that starts connecting to `address`:`port`. The
  * connection is made in pcnet_poll: a CONNECT event when it works, a DISCONNECT when it
@@ -76,7 +80,9 @@ bool pcnet_poll(PcNet *net, PcNetEvent *ev, uint32_t timeout_ms);
 bool pcnet_send(PcNet *net, int peer, int channel, const void *data, size_t size);
 /* Pushes queued packets out now (pcnet_poll also does). */
 void pcnet_flush(PcNet *net);
-void pcnet_drop(PcNet *net, int peer); /* disconnects one peer */
+void pcnet_drop(PcNet *net, int peer); /* disconnects one peer at once */
+/* Disconnects one peer once what was sent to it has arrived (a refusal, a goodbye). */
+void pcnet_drop_later(PcNet *net, int peer);
 bool pcnet_peer_connected(const PcNet *net, int peer);
 int pcnet_peer_count(const PcNet *net);
 /* "a.b.c.d:port" of a peer; "" when the slot is empty. */

@@ -278,6 +278,7 @@ name = Player
 port = 47100 # UDP port for game traffic
 lan_port = 47101 # UDP port for finding games on the local network
 last_address = # the last address typed for Connect by IP address
+id = # this install's player id, made the first time (don't copy it to another PC)
 ```
 
 Lines that can't be read are skipped and the start-up log (`[settings]`) says which.

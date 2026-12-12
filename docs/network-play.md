@@ -80,8 +80,29 @@ from `CNetPlayMessageMatchingHelloRecruitTeamNote` / `...RecruitMemberNote`
 (`CNetPlayRecruitLobbyWnd::receiveRecruitTeamMessage` / `receiveRecruitMemberMessage`,
 `CNetPlayRecruitRoomFactory::CreateTeamFromMessage` / `CreateMemberFromMessage`).
 Joining = `sceNetAdhocMatchingSelectTarget`; refusing / leaving =
-`CancelTarget(WithOpt)`, whose optional data carries a reason. **Not traced**: the
-byte layout of the hello notes.
+`CancelTarget(WithOpt)`, whose optional data carries a reason.
+
+**Traced 2026-12-12 (PR 4): what a room and its hello note hold.** The room object
+(`CNetPlayRecruitRoom`, getters `FUN_089ba834`-`FUN_089ba8d4`):
+
+| Offset | What | Evidence |
+|---|---|---|
+| +0x18 | kind: 0 Team Recruitment, 1 Member Recruitment | `FUN_089ba8a4`: other players allowed 1 / 5 |
+| +0x1C | 1 = High Speed room | `FUN_0898fb2c`: a PSP that can't do High Speed only accepts rooms with 0 |
+| +0x20 | the host's user record | copied into the note |
+| +0x24 | list of member user records (0x58 bytes each in the note) | |
+| +0x34 | state 0..2: 1 after the matching context is made (`FUN_089ba7cc(room, 1)`), 2 when a given player (6-byte MAC compare) is reached; joinable only in state 1 with a free slot (`FUN_0898fbf0`) | |
+| +0x38 | 8 bytes copied as one 64-bit value (**guess**: the host's MAC) | |
+| +0x48 | a number compared with the note's +0x70 to find the room again (**guess**: a room id) | |
+
+The hello note is that room serialised (`FUN_08986730` into a stream):
+`FUN_089b3f38` for a member room (0x230-byte note: kind-specific word, host record,
+state, the 8 bytes, the room number, member count, up to 6 member records) and
+`FUN_089ca1f0` for a team room (0xD0 bytes: the same with one member record). The
+port's own note carries the same fields in its own layout (`src/game/net/netplay_net.c`):
+PCs only talk to PCs, so the PSP's byte layout isn't needed. The lobby's messages for a
+room you can't enter (strings 0x26-0x29, 0x3A-0x3E of its table, chosen in the code
+around `FUN_0898fbf0`) are for PR 5.
 
 ### Reliable data: PTP
 
@@ -341,8 +362,10 @@ the internet).
 - PR 1 (Transfer Match Data): merged, PR 118.
 - PR 2 (fixed-step battles): merged, PR 120. Windows-to-Windows deterministic;
   Windows and Linux differ in the last bits of the maths library.
-- PR 3 (transport + F1 Network page): done on the branch, not committed yet. User guide:
+- PR 3 (transport + F1 Network page): merged, PR 121. User guide:
   [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
+- PR 4 (the game's network layer: rooms, joining, messages, pad packets): done on the
+  branch, not committed yet (`src/game/net/netplay_net.c`, ctest `netplay_net`).
 
 ### What still needs tracing (done inside the PR that needs it)
 

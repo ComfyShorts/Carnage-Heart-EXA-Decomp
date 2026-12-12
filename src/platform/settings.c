@@ -360,7 +360,11 @@ int settings_parse(Settings *s, const char *text, char *err, size_t err_size)
                 ok = parse_int(v, 1024, 65535, &s->net_port);
             else if (!SDL_strcasecmp(key, "lan_port"))
                 ok = parse_int(v, 1024, 65535, &s->net_lan_port);
-            else if (!SDL_strcasecmp(key, "last_address")) {
+            else if (!SDL_strcasecmp(key, "id")) {
+                ok = strlen(v) < sizeof s->net_id;
+                if (ok)
+                    snprintf(s->net_id, sizeof s->net_id, "%s", v);
+            } else if (!SDL_strcasecmp(key, "last_address")) {
                 ok = strlen(v) < sizeof s->net_last_address;
                 if (ok)
                     snprintf(s->net_last_address, sizeof s->net_last_address, "%s", v);
@@ -452,7 +456,8 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         "name = %s\n"
         "port = %d # UDP port for game traffic; the host forwards it on the router to play over the internet\n"
         "lan_port = %d # UDP port for finding games on the local network\n"
-        "last_address = %s # the last address typed for Connect by IP address\n",
+        "last_address = %s # the last address typed for Connect by IP address\n"
+        "id = %s # this install's player id, made the first time (don't copy it to another PC)\n",
         YN(s->fullscreen), settings_filter_name(s->filter), settings_fit_name(s->fit), YN(s->vsync),
         s->renderer[0] ? s->renderer : "auto", s->gpu ? "gpu" : "software", s->raster_threads, s->window_scale, YN(s->show_fps),
         settings_aspect_name(s->aspect), settings_texfilter_name(s->texture_filter), YN(s->trilinear), s->anisotropy, s->resolution, s->antialiasing, YN(s->dither),
@@ -462,7 +467,7 @@ size_t settings_write(const Settings *s, char *buf, size_t size)
         s->audio_driver[0] ? s->audio_driver : "auto", s->disc, s->saves, s->elf, YN(s->unlock_all),
         YN(s->unlock_shop), YN(s->all_paint_patterns), YN(s->battle_hints), YN(s->test_oke_in_progress),
         settings_prompts_name(s->button_prompts), s->menu_opacity, s->menu_size, YN(s->menu_pause),
-        s->net_name, s->net_port, s->net_lan_port, s->net_last_address);
+        s->net_name, s->net_port, s->net_lan_port, s->net_last_address, s->net_id);
 }
 
 const char *settings_config_path(void)

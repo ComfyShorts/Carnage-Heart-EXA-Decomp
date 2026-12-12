@@ -1681,8 +1681,49 @@ The layer under the game's Network Play, independent of the game
 6. `chexa-pcnet-test`: six processes on one PC (one host, five clients) find each other
    and pass messages; the connection check between two processes.
 
-Status 2026-12-12: done on the branch (not committed yet). Both tests pass in the cloud.
-Windows and two real PCs: not tested.
+Status 2026-12-12: merged (PR 121). The owner connected two copies on Windows with
+the connection check.
+
+## Plan: the game's network layer (Network Play PR 4, 2026-12-12)
+
+What the PSP's `NET::` library and the `CNetPlayRecruit*` room objects do, rewritten
+on the transport (`src/game/net/netplay_net.c`). Traced (docs/network-play.md 2.5):
+
+- A room (`CNetPlayRecruitRoom`) has a kind (+0x18: 0 Team Recruitment = 1 other
+  player, 1 Member Recruitment = up to 5), a speed (+0x1C: 1 = High Speed; a PSP-1000
+  may only see 0), a state (+0x34: 0 being made, 1 recruiting, 2 closed), the host's
+  user record (+0x20), the members' user records (list at +0x24), the host's address
+  (+0x38) and a room number (+0x48). The hello note the host sends every 5 s holds
+  exactly these (`FUN_089b3f38` member room, `FUN_089ca1f0` team room).
+- Joining is the matching "select target"; the host answers yes, or "cancel" with a
+  reason. Reliable data goes over one PTP link per client (host in the middle); pads
+  go over PDP.
+
+The port's version:
+
+1. A **user** = a 6-byte id made once per install (stands in for the PSP's MAC, kept
+   in `settings.ini` `[network] id`) + the player name. Slot 0 is the host, 1-5 the
+   others in joining order.
+2. The **room note** goes in the LAN announcement (once a second; the PSP: every 5 s)
+   with the build id, so the room list can grey out rooms from another port build.
+3. **Join**: a client connects (from the list or by IP) and sends its user and build
+   id; the host accepts (gives a slot, sends the room to everyone) or refuses with a
+   reason: room full, closed, other speed, other build.
+4. **Messages**: typed, reliable or unreliable, to one slot or to all. The host passes
+   on what one client sends another (a star, like the PSP's PTP links; only the host
+   needs an open port for internet play).
+5. The **pad packet** of `controller4net.cpp` (frame, up to 11 history entries,
+   sender's port, entry count, alive mask) as a struct with pack / unpack; the
+   lockstep that uses it is PR 7. The PSP's 16-bit checksum isn't copied: the
+   transport checks every packet already.
+6. `chexa-netplay-net-test`: a host and clients in separate processes: list, join,
+   refusals, relayed messages, pads to everyone, a player leaving.
+
+The build id is the git commit plus the platform, made when CMake configures.
+
+Status 2026-12-12: done on the branch (not committed yet). ctest `netplay_net` passes in
+the cloud (member room with 3 clients, relayed messages, pads, a player leaving, a High
+Speed player refused, a third player refused from a team room). Windows: not tested.
 
 ## Tests
 
