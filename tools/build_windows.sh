@@ -142,6 +142,8 @@ cp "$SDL_DIR/$TRIPLE/share/licenses/SDL3/LICENSE.txt" "$DIST/licenses/SDL3-LICEN
 cp "$FF_PREFIX/COPYING.LGPLv2.1" "$DIST/licenses/FFmpeg-COPYING.LGPLv2.1.txt"
 IMGUI_LICENSE=$(ls .deps/imgui-*/LICENSE.txt 2>/dev/null | tail -1 || true)
 [ -n "$IMGUI_LICENSE" ] && cp "$IMGUI_LICENSE" "$DIST/licenses/DearImGui-LICENSE.txt"
+ENET_LICENSE=$(ls .deps/enet-*/LICENSE 2>/dev/null | tail -1 || true)
+[ -n "$ENET_LICENSE" ] && cp "$ENET_LICENSE" "$DIST/licenses/ENet-LICENSE.txt"
 cat > "$DIST/licenses/README.txt" <<EOF
 SDL3.dll: SDL $SDL_VER (zlib licence, SDL3-LICENSE.txt), the official MinGW build from
 $SDL_URL
@@ -154,6 +156,10 @@ The DLLs can be replaced with other builds of the same FFmpeg major version.
 
 The F1 settings menu: Dear ImGui (MIT licence, DearImGui-LICENSE.txt), built into
 CarnageHeartEXA-PC.exe from https://github.com/ocornut/imgui (version in cmake/imgui.cmake).
+
+Network Play between PCs: ENet (MIT licence, ENet-LICENSE.txt, Copyright (c) 2002-2024
+Lee Salzman), built into CarnageHeartEXA-PC.exe from https://github.com/lsalzman/enet
+(version in cmake/enet.cmake).
 
 The PSP button pictures in the F1 menu's Controls page: StrategyWiki contributors,
 https://strategywiki.org/wiki/Category:PlayStation_Portable_controller_buttons

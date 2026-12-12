@@ -1,0 +1,109 @@
+# Network Play between PCs: the connection layer and the F1 Network page
+
+**Not in the original game in this form.** On the PSP, Network Play uses the PSP's own
+ad hoc wireless. The port replaces that radio link with UDP over your network or the
+internet, so PCs can play together. The game's own Network Play screens and battles
+come in later updates (the plan is in [../network-play.md](../network-play.md)). This
+page covers what is there now:
+
+- the connection layer that the game's Network Play will use;
+- the **Network** page in the F1 settings menu: your player name, the ports, the
+  address you typed last, and a **connection check** that shows two PCs can reach
+  each other.
+
+Nothing is sent anywhere except to the other players' PCs. There is no server, no
+account and no sign-in.
+
+## The F1 Network page
+
+Open the settings menu (**F1**, or **START + SELECT** on a gamepad), then
+**Settings > Network**.
+
+| Setting | What it does | Default |
+|---|---|---|
+| Player name | The name the other players see (up to 32 bytes) | `Player` |
+| This PC's address on your network | Read-only: what a friend on the same network types to reach you | |
+| Game port | The UDP port the host receives players on | 47100 |
+| Finding games on the local network | The UDP port hosts announce themselves on. All players must use the same number | 47101 |
+| Default ports | Puts both ports back to 47100 / 47101 | |
+
+They are saved in `settings.ini` under `[network]` (`name`, `port`, `lan_port`,
+`last_address`) when the menu closes.
+
+## The connection check
+
+It checks that two (up to six) PCs can reach each other, before the game's Network
+Play screens exist. **Keep the Network page open on every PC while checking**: the
+check only runs while the page is on screen.
+
+1. On the host PC: click **Host**. It says "waiting for players".
+2. On each other PC, either:
+   - click **Find games on the local network**. The host appears as a button with its
+     name and address. Click it; or
+   - type the host's address under **Connect by IP address** and click **Connect**.
+     The address is remembered for next time.
+3. When it works, both sides list each other with name, address and **ping**
+   (round-trip time in milliseconds). "no answer" after about 5 seconds means the
+   packets didn't get through. See "Problems" below.
+4. Click **Stop** to end it.
+
+## Playing on one network, or over the internet
+
+- **Same network (LAN):** use Find games, or type the address the host's Network page
+  shows.
+- **Virtual LAN apps** make PCs over the internet look like one network. ZeroTier and
+  Radmin VPN pass the "find games" broadcasts, so Find games should work. Tailscale
+  doesn't pass broadcasts: type the host's Tailscale address instead. **Not tested**:
+  all three.
+- **Plain internet:** the host forwards **UDP port 47100** (the game port) on the
+  router to the host PC, then tells the others their public address (a "what is my IP"
+  website shows it). The others type it under Connect by IP address. Find games
+  doesn't work over the internet.
+
+## Problems
+
+- **Windows Firewall:** the first time the port hosts or looks for games, Windows asks
+  whether to allow it. Tick **Private networks** and click **Allow access**. If you
+  clicked Cancel, allow `CarnageHeartEXA-PC.exe` in Windows Security > Firewall &
+  network protection > Allow an app through firewall.
+- **"UDP port 47100 is in use":** another program, or another copy of the game on this
+  PC, is hosting on that port. Close it, or pick another game port. Every player must
+  then use that port number.
+- **Find games shows nothing:** both PCs must use the same "finding games" port, be on
+  the same network, and have the firewall allowing the port. Connect by IP address
+  works even when broadcasts are blocked.
+- **Two copies on one PC:** one can host and the other connect to `127.0.0.1`. Find
+  games works on one PC too.
+
+## How it works (for the curious)
+
+- `src/platform/net/pcnet.c`: the transport, on [ENet](https://github.com/lsalzman/enet)
+  (MIT licence; `cmake/enet.cmake` downloads version 1.3.18 when the build is
+  configured, and its licence goes into `licenses/` in the Windows package). Two
+  channels: a reliable one (what the PSP sends over its PTP connections) and an
+  unreliable one (what it sends over PDP, the battle pads). A host takes up to 5
+  others, 6 players in all, like the PSP's ad hoc group. A client's connection carries
+  a code, so the host refuses anything that isn't this port.
+- LAN discovery: a host sends a short UDP broadcast on the "finding games" port once a
+  second, plus a copy to `127.0.0.1`. Listeners share that port, so several copies on
+  one PC can all listen.
+- "This PC's address" asks the system which address it would use to reach the
+  network. No packet is sent for that.
+- `src/platform/net/net_check.c`: the connection check.
+
+## Testing
+
+- `ctest -R pcnet` runs two tests:
+  - `pcnet_players` starts six processes (one host, five clients) that find each other
+    by LAN discovery and pass reliable and unreliable messages between them;
+  - `pcnet_check` runs the connection check between two processes.
+- Both pass in the cloud on Linux. On Windows, `chexa-pcnet-test.exe` (copied next to
+  `SDL3.dll`) does the same: **not tested** yet. Two real PCs: **not tested** yet.
+
+## Limits
+
+- The game's Network Play screens (Title > Network Play, rooms, teams) and network
+  battles aren't there yet. They come in later updates.
+- Connections aren't encrypted. They carry only game data (names, teams, button
+  presses) between the players' PCs.
+- IPv4 only, like ENet 1.3.

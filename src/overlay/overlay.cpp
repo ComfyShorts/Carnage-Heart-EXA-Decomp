@@ -24,6 +24,8 @@ extern "C" {
 #include "portable.h"
 #include "rom_setup.h"
 #include "settings.h"
+#include "pcnet.h"
+#include "net_check.h"
 extern bool paint_patterns_enabled; /* paint_patterns.c */
 const struct Controls *psp_controls(void);
 const char *psp_controls_status(void);
@@ -56,7 +58,7 @@ unsigned g_fps_f0;
 float g_fps;
 
 const char *const k_tabs[] = {"Settings", "Port features"};
-const char *const k_pages0[] = {"General", "Graphics", "Picture effects", "Audio", "Controls", "Folders"};
+const char *const k_pages0[] = {"General", "Graphics", "Picture effects", "Audio", "Controls", "Folders", "Network"};
 const char *const k_pages1[] = {"Features"};
 
 /* Blue on near-black, like the reference ports' menus. */
@@ -959,6 +961,131 @@ void page_folders(void)
                 "new one is complete. Saves and settings aren't touched.");
 }
 
+/* ---- network: Network Play between PCs (docs/mod-features/network-play-pc.md) ---- */
+
+bool port_field(const char *label, int *v, const char *help)
+{
+    ImGui::TextUnformatted(label);
+    help_marker(help);
+    ImGui::SetNextItemWidth(-1);
+    ImGui::PushID(label);
+    int n = *v;
+    bool ch = ImGui::InputInt("##p", &n, 1, 100);
+    ImGui::PopID();
+    if (ch) {
+        n = n < 1024 ? 1024 : n > 65535 ? 65535 : n;
+        ch = n != *v;
+        *v = n;
+    }
+    return ch;
+}
+
+void page_network(void)
+{
+    net_check_update(); /* the connection check runs while this page is drawn */
+    if (!begin_columns())
+        return;
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("You");
+    ImGui::TextUnformatted("Player name");
+    help_marker("The name the other players see. The game's Network Play screens arrive in a later update of the "
+                "port; this page's settings are already saved and used by the connection check.");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputText("##netname", g_settings.net_name, sizeof g_settings.net_name)) {
+        if (!g_settings.net_name[0])
+            snprintf(g_settings.net_name, sizeof g_settings.net_name, "Player");
+        changed();
+    }
+    static char s_local[PCNET_ADDRESS_MAX];
+    static bool s_local_done;
+    if (!s_local_done) {
+        pcnet_local_address(s_local, sizeof s_local);
+        s_local_done = true;
+    }
+    ImGui::Text("This PC's address on your network: %s", s_local[0] ? s_local : "(not found)");
+    help_marker("What a friend on the same network (or the same virtual LAN, such as ZeroTier or Radmin VPN) "
+                "types to connect to you. Over the internet they need your public address instead, and you need "
+                "to forward the game port on your router.");
+
+    ImGui::SeparatorText("Ports (UDP)");
+    if (port_field("Game port", &g_settings.net_port,
+                   "Where the host receives the players. To play over the internet, the host forwards this UDP "
+                   "port on the router to this PC. Default 47100."))
+        changed();
+    if (port_field("Finding games on the local network", &g_settings.net_lan_port,
+                   "Every PC that hosts or looks for games uses it; all players must use the same number. "
+                   "Default 47101."))
+        changed();
+    if (ImGui::Button("Default ports")) {
+        g_settings.net_port = PCNET_DEFAULT_PORT;
+        g_settings.net_lan_port = PCNET_DEFAULT_LAN_PORT;
+        changed();
+    }
+    ImGui::Spacing();
+    ImGui::TextWrapped("The first time the port uses the network, Windows Firewall asks: tick Private networks "
+                       "and click Allow access.");
+
+    ImGui::TableNextColumn();
+    ImGui::SeparatorText("Connection check");
+    if (!pcnet_available()) {
+        ImGui::TextWrapped("This build has no network support (ENet couldn't be downloaded when it was built).");
+        ImGui::EndTable();
+        return;
+    }
+    ImGui::TextWrapped("Checks that two PCs reach each other. One PC hosts; the others find it below or type its "
+                       "address. Keep this page open on every PC while checking.");
+    int state = net_check_state();
+    if (state == NET_CHECK_OFF) {
+        if (ImGui::Button("Host"))
+            net_check_host((uint16_t)g_settings.net_port, (uint16_t)g_settings.net_lan_port, g_settings.net_name);
+        ImGui::SameLine();
+        if (ImGui::Button("Find games on the local network"))
+            net_check_find((uint16_t)g_settings.net_lan_port);
+        ImGui::TextUnformatted("Connect by IP address");
+        help_marker("The host's address: on the same network, the one its Network page shows; over the internet, "
+                    "the host's public address (the host forwards the game port). Uses the game port above.");
+        ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 6.0f);
+        if (ImGui::InputText("##netaddr", g_settings.net_last_address, sizeof g_settings.net_last_address))
+            changed();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!g_settings.net_last_address[0]);
+        if (ImGui::Button("Connect", ImVec2(-1, 0)))
+            net_check_connect(g_settings.net_last_address, (uint16_t)g_settings.net_port, g_settings.net_name);
+        ImGui::EndDisabled();
+    } else {
+        static const char *const k_states[] = {"", "Hosting", "Looking for games", "Connecting", "Connected"};
+        ImGui::Text("%s", k_states[state]);
+        ImGui::SameLine();
+        if (ImGui::Button("Stop"))
+            net_check_stop();
+    }
+    if (net_check_state() == NET_CHECK_FINDING) {
+        PcNetLanHost rooms[8];
+        int n = net_check_rooms(rooms, 8);
+        if (n == 0)
+            ImGui::TextDisabled("No games heard yet (a host announces itself once a second).");
+        for (int i = 0; i < n; i++) {
+            char label[PCNET_LAN_PAYLOAD + PCNET_ADDRESS_MAX + 32];
+            int len = (int)rooms[i].payload_size - 12; /* after "CHEXA-CHECK " */
+            SDL_snprintf(label, sizeof label, "%.*s  (%s)##room%d", len > 0 ? len : 0, (const char *)rooms[i].payload + 12,
+                     rooms[i].address, i);
+            if (ImGui::Button(label, ImVec2(-1, 0))) {
+                SDL_snprintf(g_settings.net_last_address, sizeof g_settings.net_last_address, "%s", rooms[i].address);
+                changed();
+                net_check_connect(rooms[i].address, rooms[i].port, g_settings.net_name);
+                break;
+            }
+        }
+    }
+    char status[1024];
+    net_check_status(status, sizeof status);
+    if (status[0]) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("%s", status);
+    }
+    ImGui::EndTable();
+}
+
 /* ---- port features ---- */
 
 void page_features(void)
@@ -1123,6 +1250,7 @@ void draw_menu(void)
         case 3: page_audio(); break;
         case 4: page_controls(); break;
         case 5: page_folders(); break;
+        case 6: page_network(); break;
         }
     } else {
         page_features();
@@ -1193,7 +1321,7 @@ bool overlay_open_page(const char *name)
 {
     static const struct { const char *name; int tab, page; } k[] = {
         {"general", 0, 0}, {"graphics", 0, 1}, {"effects", 0, 2}, {"audio", 0, 3}, {"controls", 0, 4},
-        {"folders", 0, 5},
+        {"folders", 0, 5}, {"network", 0, 6},
         {"features", 1, 0},
     };
     for (const auto &e : k)

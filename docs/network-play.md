@@ -336,6 +336,14 @@ the internet).
 8. **Optional, later**: Team Formation's Wireless Connection (the old 2-player team
    swap), reusing PRs 3-4.
 
+### Status
+
+- PR 1 (Transfer Match Data): merged, PR 118.
+- PR 2 (fixed-step battles): merged, PR 120. Windows-to-Windows deterministic;
+  Windows and Linux differ in the last bits of the maths library.
+- PR 3 (transport + F1 Network page): done on the branch, not committed yet. User guide:
+  [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
+
 ### What still needs tracing (done inside the PR that needs it)
 
 Hello note layout (PR 4), registration message layout and the team / OKE transfer
