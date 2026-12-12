@@ -155,7 +155,7 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x20 | Jump | **Stand-in** | a fixed 0.6 s slide; no height, no jump script (`do_jump`) |
+| 0x20 | Jump | **Real** (mostly) | `FUN_08844808`: the direction picks the body's jump script (`0x08bd24c0`: 0-7, 8 on the spot -> scripts 0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF); its 0x20E lifts the body and gravity brings it down; the chip waits for the script (category 0x19). No new orders while off the ground unless the body hovers or flies (`FUN_088437d4`). A body without the script still gets the old 0.6 s slide (port's). Test `battle_jump`; not compared with PPSSPP yet |
 | 0x2F | Auto-Rotate to Target | **Stand-in** | turns at a fixed 180°/s instead of playing the turn script |
 
 ### Step 26: `tutorial_h`

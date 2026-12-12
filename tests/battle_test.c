@@ -514,10 +514,11 @@ static int muzzle_test(int verbose)
                 const Oke *o = &b.oke[s->from];
                 float sx = s->x - s->vx * s->age, sy = s->y - s->vy * s->age, sz = s->z - s->vz * s->age;
                 float off = hypotf(sx - o->x, sy - o->y);
-                bool ok = off > 0.3f && sz > 0.5f && sz < 40.0f;
+                /* a body in the air (a Jump chip's leap) shoots from that much higher */
+                bool ok = off > 0.3f && sz > 0.5f && sz < 40.0f + o->motion.h;
                 if (verbose || !ok)
-                    printf("%s %-28s shot from %5.2f off the centre, %5.2f up (body at %.1f, %.1f)\n",
-                           ok ? "  " : "FAIL", s->from ? t : a, off, sz, o->x, o->y);
+                    printf("%s %-28s shot from %5.2f off the centre, %5.2f up (body at %.1f, %.1f, %.1f in the air)\n",
+                           ok ? "  " : "FAIL", s->from ? t : a, off, sz, o->x, o->y, o->motion.h);
                 bad += !ok;
                 checked++;
             }
@@ -1435,6 +1436,91 @@ static int tank_speed_test(int verbose)
         printf("%s Bad Dream, Up held 4 s: load %d%%, top %d km/h, mean over the last 2 s %d km/h\n", ok ? "  " : "FAIL",
                a->motion.load, top, mean);
     return ok ? 1 : -1;
+}
+
+/* --jump: the Jump chip (CBattleOke FUN_08844808) plays the body's jump script for
+ * the direction (0x08bd24c0: 0-7, 8 on the spot -> scripts 0x13, 0x12, 0x10, 0x11,
+ * 0x15, 0x14, 0x17, 0x16, 0xF). The script's 0x20e lifts the body off the ground and
+ * gravity brings it back. Before the fix the port slid the OKE along the ground at
+ * 1.5 x its walking speed (the owner saw 270 km/h) without leaving it. One Jump chip
+ * at the start cell, waiting for it to finish, then Return; every body that has the
+ * script must leave the ground (over 2 units), land again, then finish the chip; a
+ * forward jump must carry it forward (over 10) and one on the spot leave it there
+ * (under 3). The top ground speed is printed, not checked: no PPSSPP number yet. */
+static bool jump_battle(Battle *b, int body, int dir)
+{
+    memset(b, 0, sizeof *b);
+    if (!load("preset/lecture/oke_l00_2.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec))
+        return false;
+    int32_t bd = body;
+    memcpy(b->oke[0].rec.hardware + 0x240, &bd, sizeof bd);
+    PgChipCommand *c = b->oke[0].rec.software.main;
+    memset(&c[0], 0, sizeof c[0]);
+    c[0].b[0] = 0xC0 | 0x20; /* live Jump */
+    c[0].b[1] = 0x44;        /* exits down (4) */
+    c[0].b[2] = (uint8_t)dir;
+    c[0].b[3] = 0;           /* wait for it to finish */
+    memset(&c[6], 0, sizeof c[6]);
+    c[6].b[0] = 0x80 | PGCHIP_RETURN;
+    c[6].b[1] = 0x40;
+    b->oke[0].rec.software.start[0] = 0;
+    b->oke[1].side = 1;
+    b->time_limit = 180.0f;
+    b->map_size = 1000.0f;
+    battle_sim_start(b, 1);
+    b->oke[1].x = b->oke[0].x + 300.0f; /* out of the way */
+    return true;
+}
+
+static int jump_test(int verbose)
+{
+    static const int k_script[9] = {0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF};
+    static Battle b;
+    int fails = 0, tried = 0;
+    for (int body = 0; body < 0x25; body++)
+        for (int dir = 2; dir <= 8; dir += 6) { /* forward, on the spot */
+            if (!jump_battle(&b, body, dir)) {
+                printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
+                return -1;
+            }
+            Oke *a = &b.oke[0];
+            if (!a->motion.s || a->motion.s->count[k_script[dir]] == 0)
+                continue;
+            tried++;
+            float top = 0.0f, x0 = a->x, y0 = a->y, t_air = -1.0f, t_land = -1.0f, fast = 0.0f, t_done = -1.0f;
+            float px = a->x, py = a->y;
+            bool played = false;
+            for (float t = 0; t < 4.0f && t_done < 0.0f; t += DT) {
+                battle_sim_step(&b, DT);
+                played |= a->motion.script == k_script[dir];
+                if (a->motion.h > top)
+                    top = a->motion.h;
+                float v = hypotf(a->x - px, a->y - py) / DT * 3.6f; /* along the ground, km/h */
+                px = a->x;
+                py = a->y;
+                if (t_land < 0.0f && v > fast)
+                    fast = v;
+                if (t_air < 0.0f && a->motion.airborne)
+                    t_air = t;
+                if (t_air >= 0.0f && t_land < 0.0f && !a->motion.airborne)
+                    t_land = t;
+                if (played && a->act == ACT_NONE)
+                    t_done = t; /* the chip's wait is over */
+            }
+            float moved = hypotf(a->x - x0, a->y - y0);
+            bool ok = played && t_air >= 0.0f && t_land > t_air && top > 2.0f && t_done >= t_land &&
+                      (dir == 8 ? moved < 3.0f : moved > 10.0f);
+            if (verbose || !ok)
+                printf("%s body %2d jump %d (script 0x%02X): up %.2f, in the air %.2f-%.2f s, chip done %.2f s, moved %.1f, "
+                       "top %.0f km/h along the ground\n",
+                       ok ? "  " : "FAIL", body, dir, k_script[dir], top, t_air, t_land, t_done, moved, fast);
+            fails += !ok;
+        }
+    if (!tried) {
+        printf("FAIL: no body has a jump script\n");
+        return -1;
+    }
+    return fails ? -1 : 1;
 }
 
 /* --rules: the Test Program's Damage Settings and Conditions (CBattleParam +0x18 /
@@ -3688,6 +3774,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--uphill")) all = 29;
         else if (!strcmp(argv[i], "--avalanche")) all = 30;
         else if (!strcmp(argv[i], "--weapon-sweep")) all = 31;
+        else if (!strcmp(argv[i], "--jump")) all = 42;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -3753,6 +3840,7 @@ int main(int argc, char **argv)
                 : all == 15 ? lock_box_test(verbose)
                 : all == 17 ? effects_test(verbose)
                 : all == 19 ? tank_speed_test(verbose)
+                : all == 42 ? jump_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

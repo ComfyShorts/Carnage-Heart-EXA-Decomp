@@ -2,6 +2,36 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: Edit Chips weapon list panel; Jump chip jumps
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-dr48al` (not merged)
+- **What changed:** (1) Edit Chips: picking a weapon number (Start Reticle, Shoot
+  Reticle and the other weapon choices) now shows the game's list of the OKE's fitted
+  weapons at the top right ("1 Tungsten Shell, 2 ..."), and the same kind of list for
+  option numbers, the body's attacks, Lock-On's OKE types and Weapon / Option
+  (`CInfoListWnd`, `oke_param.c`). (2) Battle: the Jump chip plays the body's jump
+  script, so the OKE leaves the ground and lands, instead of sliding along the floor at
+  270 km/h. New orders are refused while a walking body is in the air, as in the game.
+- **Why:** owner's report with PPSSPP / port screenshots (2026-12-12).
+- **Real or guess or not tested:**
+  - the panel's place, size, rows and text: real (`FUN_08a88ba4`, `FUN_08a8d130` and
+    friends, `CInfoListWnd` `FUN_0891820c` / `FUN_08917c80` / `FUN_08917e54`), checked on
+    a cloud shot of Start Reticle against the owner's PPSSPP shot. The Lock-On and
+    Weapon / Option panels and the page arrows: not tested (no shot).
+  - the jump script table `0x08bd24c0` and the refusal while airborne
+    (`FUN_088437d4`, body types 2 Hover / 4 Flying exempt): real.
+  - jump height and distance match PPSSPP: not tested (they come from the body's
+    scripts and the ported physics).
+  - nothing tested on Windows.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_jump|battle_muzzle"`
+  (needs the disc). In the game: Edit Chips, place Start Reticle, choose Weapon Number:
+  the weapon list appears at the top right. Story Mode JUMP lesson: the OKE jumps.
+- **Docs updated:** `docs/screens.md` (Value windows), `docs/battle.md` (Jump, orders
+  in the air), `docs/coverage.md` (0x20).
+- **Known gaps:** the panel's 1/12 s fade-in. A body without jump scripts still slides
+  (port's stand-in).
+
 ## 2026-12-12: GPU renderer: frame pacing and big see-through effects drawn smaller
 
 - **Date:** 2026-12-12
