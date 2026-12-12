@@ -33,6 +33,10 @@ int entrance_selection(void);
  * (selection 0) or Battle Data (selection 1), now in g_save; false for a new game. */
 bool entrance_loaded(void);
 
+/* True when that load was for Network Play (the title's third item): the caller opens
+ * the Network Play lobby with the save instead of its mode. */
+bool entrance_network(void);
+
 /* The name typed on a new Battle Mode game's keyboard (phase 7), or NULL. The caller
  * puts it in the new game's Battle Mode block (savedata_set_player_name). */
 const char *entrance_player_name(void);

@@ -8,10 +8,12 @@
  * (passed on by the host) and pad packets to everyone; then player 4 leaves and the
  * others must see it. A High Speed client must not see the room in its lobby and is
  * refused when it joins by address.
- * Team room (ports 47210 / 47211): one client joins by address; a second is refused
- * because a Team Recruitment room takes 2 players.
+ * Team room (ports 47210 / 47211): one client joins by address (with either speed,
+ * as the lobby does); a second is refused because a Team Recruitment room takes 2
+ * players. Also the lobby's room plate heights.
  * Exits 77 when this build has no network support. */
 #include "netplay_net.h"
+#include "netplay_lobby.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -230,7 +232,8 @@ static int team_host(void)
 static int team_client(bool second)
 {
     NetUser me = user(second ? "Second" : "First", second ? 2 : 1);
-    if (!netplay_join(&me, "127.0.0.1", g_port, 0, NET_SPEED_NORMAL))
+    /* The first joins as a PC does from the lobby: either speed (NET_SPEED_ANY). */
+    if (!netplay_join(&me, "127.0.0.1", g_port, 0, second ? NET_SPEED_NORMAL : NET_SPEED_ANY))
         return 2;
     int answer = -1;
     uint64_t t0 = SDL_GetTicks(), joined_at = 0;
@@ -329,6 +332,7 @@ int main(int argc, char **argv)
         r.user_count = NET_MAX_USERS;
         for (int i = 0; i < NET_MAX_USERS; i++) {
             r.users[i] = user("A name that is exactly 32 bytes!", i);
+            r.users[i].battle_save = (uint8_t)(i & 1);
             r.slot[i] = (uint8_t)i;
         }
         uint8_t b[PCNET_LAN_PAYLOAD];
@@ -350,6 +354,10 @@ int main(int argc, char **argv)
         CHECK(len == NET_PAD_PACKET_SIZE && netplay_pad_unpack(pb, len, &q) && !memcmp(&p, &q, sizeof p),
               "a pad packet with 11 history entries survives packing (%u bytes)", (unsigned)len);
         CHECK(netplay_build_id()[0] != 0, "build id: %s", netplay_build_id());
+        /* The lobby's room plates (FUN_0898dff0): 0x2C + the name rows (FUN_0898e4f8). */
+        CHECK(netplay_plate_height(NET_ROOM_TEAM) == 0x46 && netplay_plate_height(NET_ROOM_MEMBER) == 0x7A,
+              "room plate heights: Team 0x%X, Member 0x%X", netplay_plate_height(NET_ROOM_TEAM),
+              netplay_plate_height(NET_ROOM_MEMBER));
     }
 
     /* Member room. */

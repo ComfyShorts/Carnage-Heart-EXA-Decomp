@@ -36,10 +36,16 @@
 typedef struct NetUser {
     uint8_t id[NET_ID_SIZE];
     char name[NET_NAME_MAX];
+    /* The user record's +0x40 (FUN_089d0728): 1 when the player loaded Battle Data, 0
+     * Story Data. The room plate shows it (bf_tra_room a / c or b / d). */
+    uint8_t battle_save;
 } NetUser;
 
 enum { NET_ROOM_TEAM = 0, NET_ROOM_MEMBER = 1 };            /* room +0x18 */
 enum { NET_SPEED_NORMAL = 0, NET_SPEED_HIGH = 1 };          /* room +0x1C */
+/* A joining player who can enter either kind: the PSP only keeps a PSP-1000 out of
+ * High Speed rooms (FUN_0898fb2c), and a PC is never one. */
+#define NET_SPEED_ANY 0xFF
 enum { NET_STATE_MAKING = 0, NET_STATE_OPEN = 1, NET_STATE_CLOSED = 2 }; /* room +0x34 */
 
 typedef struct NetRoom {
@@ -94,7 +100,8 @@ const char *netplay_build_id(void);
  * made in state NET_STATE_OPEN. False if the port is taken (pcnet_error()). */
 bool netplay_host(const NetUser *me, int kind, int speed, uint16_t port, uint16_t lan_port);
 /* Starts a session as client: connects and asks to join. `room_number` 0 = whatever
- * room the host has (Connect by IP address); `speed` is ours (checked by the host). */
+ * room the host has (Connect by IP address); `speed` is ours (checked by the host;
+ * NET_SPEED_ANY enters either kind). */
 bool netplay_join(const NetUser *me, const char *address, uint16_t port, uint32_t room_number, int speed);
 /* Ends the session (tells the others). Safe to call when none is running. */
 void netplay_leave(void);
@@ -119,7 +126,7 @@ void netplay_lobby_close(void);
 int netplay_lobby_rooms(NetRoom *out, int max, int speed);
 
 /* This install's player: the [network] name and id from settings.ini (the id is made
- * and saved the first time). */
+ * and saved the first time). battle_save is left 0: the caller sets it. */
 void netplay_local_user(NetUser *out);
 
 /* Room note encoding (the LAN announcement's payload), exposed for the test. */

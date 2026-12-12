@@ -101,11 +101,13 @@ static void w_user(Writer *w, const NetUser *u)
 {
     w_bytes(w, u->id, NET_ID_SIZE);
     w_str(w, u->name, NET_NAME_MAX);
+    w_u8(w, u->battle_save);
 }
 static void r_user(Reader *r, NetUser *u)
 {
     r_bytes(r, u->id, NET_ID_SIZE);
     r_str(r, u->name, NET_NAME_MAX);
+    u->battle_save = r_u8(r) ? 1 : 0;
 }
 
 static uint32_t fnv32(const char *s)
@@ -347,7 +349,7 @@ static void host_join(int peer, const uint8_t *d, size_t n)
         reason = NET_REFUSE_BUILD;
     else if (want && want != g.room.number)
         reason = NET_REFUSE_ROOM;
-    else if (speed != g.room.speed)
+    else if (speed != NET_SPEED_ANY && speed != g.room.speed)
         reason = NET_REFUSE_SPEED;
     else if (g.room.state != NET_STATE_OPEN)
         reason = NET_REFUSE_CLOSED;
