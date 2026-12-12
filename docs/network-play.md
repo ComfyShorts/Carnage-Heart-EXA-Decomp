@@ -393,6 +393,28 @@ The save's battle teams and Test Program settings are kept aside for Network Pla
 the hand-over (`savedata_net_card_set_owner`). "Start battle?" yes: a port notice
 until PR 7.
 
+### 3.6 Battle Arena and Matchmaking in Network Play, traced (2026-12-12, for PR 6c)
+
+- `CBattleArenaMngr` (init `FUN_088088b4`) makes a UI synchroniser at +0x1214 like the
+  other screens; its opponent list stays the CPU opponents (`FUN_0880ed88`, section
+  3.5).
+- **Select Team** (`FUN_0880a51c`): the count is `FUN_088845c4`, 16, or 16 + 2 in
+  Network Play (`FUN_08886104` = `FUN_089d297c`); entry t is usable by
+  `FUN_08884608`: the save's teams below ExtTeamStart (0x10, `FUN_0889ec20`), and the
+  two network teams 0x10 / 0x11 while Network Play is on. So the host may pick its own
+  team or a room's team.
+- The win dialog (`FUN_0880acec`) uses arena text 0x28 instead of 0x27 with a Battle
+  save in Network Play: "... (What you earn in communication play won't be saved.)".
+- `CMatchMakeMngr` (init `FUN_08947a4c`) has its synchroniser at +0x12b4; a match
+  card's entries may be network teams (`CMatchMakeTeamDataBase` `FUN_08945dd0`,
+  `MATCHMAKE::UpdateResult` `FUN_0895d4fc` check team < ExtTeamStart + 2). Running
+  matches isn't ported offline, so Network Play Matchmaking waits.
+
+**In the port (PR 6c)**: the Battle Arena opens on every PC from the host's Battle
+screen; its state (opponent, list cursor, chosen team, team cursor, the host's
+opponent range) goes in the host's block; Select Team lists the two room teams;
+"Start Battle Arena?" yes starts the arena battle on every PC (PR 7a's start).
+
 ## 4. How battles stay in sync
 
 **Real** (from `controller4net.cpp`, `FUN_088af9c0` to `FUN_088b1db8`):
@@ -624,11 +646,13 @@ the internet).
   end question and the notices: merged, PR 126. 6b the Test Program (section 3.5):
   merged, PR 127. 6c Battle Arena / Matchmaking.
 
-- PR 7 (network battles) is split in two. 7a (done on the branch, not committed yet):
-  the host's setup to every PC, input lockstep (`src/game/net/netplay_lockstep.c`),
-  each manual OKE on its player's pad (`FUN_088656cc`), fixed steps, the port's desync
-  check, back to the Test Program: merged, PR 128. 7b (done on the branch, not
-  committed yet): the network battle's pause and battle menu (section 4.1).
+- PR 7 (network battles) is split in two. 7a: the host's setup to every PC, input
+  lockstep (`src/game/net/netplay_lockstep.c`), each manual OKE on its player's pad
+  (`FUN_088656cc`), fixed steps, the port's desync check, back to the Test Program:
+  merged, PR 128. 7b: the network battle's pause and battle menu (section 4.1):
+  merged, PR 129.
+- 6c (done on the branch, not committed yet): the Battle Arena in Network Play
+  (section 3.6). Matchmaking in Network Play waits for its matches offline.
 
 ### What still needs tracing (done inside the PR that needs it)
 

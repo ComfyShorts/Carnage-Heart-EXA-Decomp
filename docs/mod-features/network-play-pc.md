@@ -104,9 +104,9 @@ the game does. **The PC that made the room drives it**; the others follow what i
 does and their own buttons do nothing there.
 
 - On the host: **up / down** moves the cursor (the others' cursors move with it).
-  **circle** on **Test Program** opens it on every PC (see below). circle on the other
-  items: those screens aren't networked in the PC port yet, so a message says so (on
-  every PC). **cross** asks "End network play and return to Title Screen?"; Yes ends
+  **circle** on **Test Program** or **Battle Arena** opens it on every PC (see
+  below). circle on **Matchmaking**: not networked in the PC port yet, so a message
+  says so (on every PC). **cross** asks "End network play and return to Title Screen?"; Yes ends
   Network Play for everyone.
 - On the others: a message says the host ended Network Play ("Wireless play has
   ended."); **circle** closes it and goes back to the title.
@@ -115,6 +115,20 @@ does and their own buttons do nothing there.
   Network Play); if the host goes, the others see "Communication has been
   disconnected." and go back to the title. Those messages take each PC's own
   buttons.
+
+### The Battle Arena in Network Play
+
+As in the game, the Battle Arena keeps its **computer opponents**: the players' team
+fights the arena's opponent, and every PC runs the battle together.
+
+- The host uses Select Opponent, Select Team and Start Battle Arena with the usual
+  buttons; the other PCs show the same screens and cursors.
+- **Select Team** lists **the teams brought to the room** (numbered 17 and 18, after
+  the 16 saved teams). Your own saved teams aren't listed in Network Play (see
+  Limits).
+- A manual OKE in the team is driven by the player who brought it.
+- Medals and Victory Points aren't given after an arena battle in the PC port yet
+  (offline either); in the game, what you earn in Network Play isn't saved anyway.
 
 ### The Test Program in Network Play
 
@@ -163,7 +177,8 @@ them, as in the game ("input lockstep"). So the battle looks the same everywhere
   battle goes on. If the host is the only one left, or the host goes, Network Play
   ends as on the Battle screen.
 
-What comes next (not there yet): Battle Arena and Matchmaking in Network Play.
+What comes next (not there yet): Matchmaking in Network Play (it needs its matches
+ported offline first).
 
 ## The F1 Network page
 
@@ -273,8 +288,12 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- Battle Arena / Matchmaking in Network Play isn't there yet. It comes in a later
-  update.
+- Matchmaking in Network Play isn't there yet (its matches aren't ported offline
+  either).
+- The Battle Arena's Select Team lists only the room's teams. In the game the host's
+  16 saved teams are listed too; the PC port leaves them out because the other PCs
+  don't have them (same as the Test Program's cards).
+- In the arena's opponent list, each PC shows its own medals.
 - A network battle isn't saved as a replay that plays back correctly yet (the replay
   keeps one pad; manual OKEs would stand still in it).
 - Both PCs show the result from the Friend team's side ("you win" when Friend wins);

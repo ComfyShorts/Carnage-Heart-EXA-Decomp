@@ -287,10 +287,10 @@ void team_formation_draw(int team, int slot, int moving_spot, int x, int y)
  * it, the scroll bar at the screen's right. */
 static int g_list_owner; /* the port's mouse: the list's targets */
 
-bool team_card_list_mouse(int *cursor)
+bool team_card_list_mouse_n(int *cursor, int count)
 {
     int hit;
-    if ((mouse_click(&g_list_owner, &hit) || mouse_hover(&g_list_owner, &hit)) && hit >= 0 && hit < SAVE_TEAMS &&
+    if ((mouse_click(&g_list_owner, &hit) || mouse_hover(&g_list_owner, &hit)) && hit >= 0 && hit < count &&
         hit != *cursor) {
         *cursor = hit;
         return true;
@@ -298,18 +298,24 @@ bool team_card_list_mouse(int *cursor)
     return false;
 }
 
-void team_card_list_draw(int cursor, int scroll)
+bool team_card_list_mouse(int *cursor)
+{
+    return team_card_list_mouse_n(cursor, SAVE_TEAMS);
+}
+
+void team_card_list_draw_teams(const int *teams, int count, int first_number, int cursor, int scroll)
 {
     /* the teams out of view (FUN_08aceeb4, list mode 2: picture 0x33, camera
      * (-0.85, -0.95, 0.65), viewport at x + 0x61E, FUN_08ad1948) */
     static const UiCardStack stack = {0x33, TEAM_LIST_X, 0xE2, TEAM_LIST_PITCH, TEAM_LIST_ROWS, -0.85f, -0.95f, 0.65f,
                                       0x61E};
-    ui_card_stack_draw(&stack, SAVE_TEAMS, scroll);
+    ui_card_stack_draw(&stack, count, scroll);
     for (int r = 0; r <= TEAM_LIST_ROWS; r++) {
         int t = scroll + r;
-        if (t >= SAVE_TEAMS)
+        if (t >= count)
             break;
-        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_LIST_X, TEAM_LIST_Y + r * TEAM_LIST_PITCH, true);
+        team_card_draw(teams ? teams[t] : t, first_number + t, TEAM_CARD_TOP, TEAM_LIST_X,
+                       TEAM_LIST_Y + r * TEAM_LIST_PITCH, true);
         if (r < TEAM_LIST_ROWS) /* the port's mouse: the cards in view */
             mouse_target(&g_list_owner, t, TEAM_LIST_X - 1, TEAM_LIST_Y + r * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1,
                          TEAM_LIST_PITCH);
@@ -319,5 +325,10 @@ void team_card_list_draw(int cursor, int scroll)
      * picture is 0x70 high, taller than the row, so its height overlapped the next card) */
     ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1,
              TEAM_LIST_PITCH, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-    ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, SAVE_TEAMS, TEAM_LIST_ROWS, scroll);
+    ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, count, TEAM_LIST_ROWS, scroll);
+}
+
+void team_card_list_draw(int cursor, int scroll)
+{
+    team_card_list_draw_teams(NULL, SAVE_TEAMS, 1, cursor, scroll);
 }
