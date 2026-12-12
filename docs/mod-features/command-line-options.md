@@ -11,6 +11,7 @@ to want have their own pages:
 - `--unlock-shop`: [shop-unlocked.md](shop-unlocked.md) (`--shop-locked` is still
   accepted and does nothing: the Shop is locked by default now)
 - `--all-paint-patterns`: [all-paint-patterns.md](all-paint-patterns.md)
+- `--button-prompts keyboard_mouse|keyboard|psp`: [keyboard-mouse-prompts.md](keyboard-mouse-prompts.md)
 - `--scale N`: [window-and-scaling.md](window-and-scaling.md)
 - `--controls`, `--list-gamepads`, `--write-controls`:
   [controls-and-rebinding.md](controls-and-rebinding.md)
@@ -87,6 +88,12 @@ These let a test drive the game without anyone at the keyboard.
 | `--frames N` | Quits after N frames (for scripted runs) |
 | `--press N BUTTON` | Holds a PSP button for 4 frames from frame N (`circle`, `cross`, `square`, `triangle`, `up`, `down`, `left`, `right`, `start`, `select`, `l`, `r`) |
 | `--stick N F X Y` | Holds the analog stick at X, Y (0-255, 128 is the middle) for F frames from frame N |
+| `--hold N F BUTTON` | Holds a PSP button (same names as `--press`) for F frames from frame N |
+| `--type N TEXT` | Types TEXT on the PC keyboard at frame N, as if typed into the text keyboard ([keyboard-typing.md](keyboard-typing.md)) |
+| `--mouse N X Y` | Moves the mouse pointer to X, Y (in PSP pixels, 480 x 272) at frame N ([mouse-menus.md](mouse-menus.md)) |
+| `--click N X Y left\|right\|middle` | Clicks that mouse button at X, Y at frame N |
+| `--wheel N D` | Turns the mouse wheel D notches at frame N (up is positive) |
+| `--drag N X Y M X2 Y2` | Presses the left mouse button at X, Y on frame N and lets go at X2, Y2 on frame M; `--rdrag` uses the right button, `--mdrag` the middle ([mouse-chip-grid.md](mouse-chip-grid.md)) |
 | `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
 | `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
 | `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `effects`, `audio`, `controls`, `folders`, `network`, `features`) |
@@ -99,7 +106,9 @@ These let a test drive the game without anyone at the keyboard.
 They are for checking the model code. With `--oke N`, `--oke-paint P` shows paint
 file P (0-3) and `--oke-wear B` puts body B's Paint Pattern 4 on it
 ([all-paint-patterns.md](all-paint-patterns.md)); either one also gives the paint
-example colours, so the pattern shows.
+example colours, so the pattern shows. With `--map N`, `--land-seed HEX` builds the map's
+land with that seed (hexadecimal) instead of the file's own, to check one battle's
+layout ([battle.md](../battle.md), "The battle's seed").
 
 ## Where it lives
 

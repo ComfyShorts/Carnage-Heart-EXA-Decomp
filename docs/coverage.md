@@ -4,7 +4,9 @@ A checklist of every chip type and every robot part category the game defines, a
 far the PC port has got with each one. Written 2026-11-29 as a read-only audit of
 `main` at `a5c3aad`. No code was changed for it. Updated the same day for the counter
 chips (branch `claude/project-thread-r2vkex`) and for the late chips that did nothing
-(branch `claude/project-thread-7e9amh`).
+(branch `claude/project-thread-7e9amh`). The summary and the "In battle" parts rows were
+brought up to date on 2026-12-12 (docs-only pass after PR 140); the weapon families are
+tracked in more detail in [battle-coverage.md](battle-coverage.md).
 
 ## How to read this
 
@@ -39,9 +41,12 @@ them out of the repo. The port reads them from your EBOOT at run time.
   were added on `claude/project-thread-7e9amh` (see `docs/battle.md`, "The target
   judges and the other late chips"); none of it is compared with PPSSPP yet.
 - **Parts:** choosing, buying and fitting every part works on the menus. In battle,
-  the CPU, armour and most weapons have their real effect. Flying and hovering bodies,
-  the 11 option parts, fuel, engine output and the hardware's effect on speed are not
-  done.
+  the CPU, armour and most weapons have their real effect. Since 2026-12-07 / 12-11
+  (PRs 84, 87, 109): energy (fuel) is spent and recharged, engine output and weight
+  change the cost, the load (weight against payload) changes speed, flying and
+  hovering bodies hold their height, and most option parts work (see
+  [battle-coverage.md](battle-coverage.md), family 10). Set Flying Altitude, shields and
+  some options are still missing. None of it is compared with PPSSPP frame by frame.
 - Our testing so far covered the first lesson days (steps 2 to 10: buttons, Attack,
   flow, Rotate, Move). Every chip from those steps is handled except Wait, which is
   partial. From step 26 on, the lessons unlocked chips that did nothing; now only Set
@@ -267,15 +272,15 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 | Category | How many | Status | Evidence and gaps |
 |---|---|---|---|
-| **Bodies** (OKE types) | 37 (0x25) | **Partial** | Models, paint, hit boxes, part armour, max HP and heat limit are the game's. Walking bodies move by their motion scripts. **Flying and hovering bodies are not done** (hover height, altitude, vertical speed limits; `STATUS.md`). The body's ground speed is not changed by its weight or engine output (stand-in at 100%). Ground height and slopes are flat. Which of the 37 are flying or hovering types is not mapped yet |
+| **Bodies** (OKE types) | 37 (0x25) | **Partial** | Models, paint, hit boxes, part armour, max HP and heat limit are the game's. Walking bodies move by their motion scripts. Flying (move type 4) and hovering (type 2) bodies hold their height (start altitude, hover 1.5 and bob, climb / fall limits; PR 109, not compared with PPSSPP); Set Flying Altitude still does nothing. Speed follows the load percent (weight against payload, options, low HP; PR 84). Ground height follows the map's triangles (PR 94) |
 | **CPU** | 8 | **Handled** | chip speed per CPU (`0x08bd5f88`) and program size per CPU class; `pgchip_all_records` |
 | **Armour thickness** | 12 | **Handled** (untested in PPSSPP) | armour value in the damage formula and part armour (`FUN_0884d284`) |
 | **Additional armour** | 8 | **Partial** | the ×0.7 damage cut against the matching shot type and ×0.7 heat for type 4 are in; the other types' effects not checked |
 | **Weapons** | 60 (0x3C), 22 weapon types, 20 categories | **Partial** | see below |
-| **Options** | 11 | **Partial** | Activate Option counts uses and run time (and Target Movement 9 sees a running shield), but no option has its effect yet: shields (type 9) and the others do nothing. The crash option's blast is not ported. Effects found so far are listed in `docs/battle.md` |
-| **On-board energy (fuel)** | slider | **Not done** | fuel always reads 100%; the energy gauge shows full |
-| **Engine output** | slider | **Not done** in battle | only its weight and heat numbers on the menu |
-| **Heat** | from the body | **Partial** | heat builds from firing and hits; it cools at a stand-in 8% a second and has no effect when high |
+| **Options** | 11 | **Partial** | Activate Option counts uses and run time. Since PR 109: energy tank, acceleration, rapid fire, self-repair, self-cooling and Interference (missile jamming) have their effect, and running options cost energy and add heat. Shields (type 9) and the crash option's blast are not done. Details: [battle-coverage.md](battle-coverage.md), family 10. Not compared with PPSSPP |
+| **On-board energy (fuel)** | slider | **Handled** (PR 87) | spent per frame by the running scripts, turns, shots and options, recharged by the energy tank and armour type 7; an OKE at 0 stands still. The owner's Windows check of the drain rates matched PPSSPP. The fuel readings of Status Assessment and Input Counter (rows above) were not re-checked in this docs pass: `battle_sim.c` now reads the real energy in places, so those rows may be out of date |
+| **Engine output** | slider | **Partial** | changes the energy cost (`FUN_089ed528`, PR 87); its other effects in battle not checked |
+| **Heat** | from the body | **Partial** | heat builds from firing, hits and running options, capped at 120%; cooling each frame is the cooling part's value plus armour / option / stage terms, and over the limit the OKE loses 1 HP a frame (PR 109, [battle-coverage.md](battle-coverage.md) family 10). Not compared with PPSSPP |
 
 ### Weapons in more detail
 
@@ -295,9 +300,9 @@ It needs a small addition to `chexa-story-test`, like the chip one.
   that reads fuel, options, the action code or the sight's elevation through Input
   Counter still gets the wrong number, and positions / headings may be offset (see
   "Counters").
-- **Flying and hovering OKEs**, as yours or as enemies, will stay on the ground and
-  ignore Set Flying Altitude.
-- **Options** (shields and the like) can be switched on and used up, but do nothing.
+- **Flying and hovering OKEs** hold their height now (PR 109), but ignore Set Flying
+  Altitude.
+- **Options**: most work since PR 109; shields and the crash option's blast do nothing yet.
 - **Who wins** a battle against a later opponent says little about the real game
   until the items above are done. `docs/battle.md` already says this.
 
@@ -308,9 +313,11 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 2. ~~Counters~~ (done, see "Counters"; still to compare with PPSSPP).
 3. ~~The target judges (0x15 to 0x18) and Determine Remaining (0x0A).~~ (done; still to
    compare with PPSSPP)
-4. Map which bodies fly or hover, then flying bodies and Set Flying Altitude.
-5. The options' effects (Activate Option's bookkeeping is done).
-6. Fuel, engine output and the hardware's effect on speed.
+4. ~~Map which bodies fly or hover, then flying bodies~~ (done, PR 109); Set Flying
+   Altitude is still open.
+5. ~~The options' effects~~ (mostly done, PR 109; shields and the crash blast left).
+6. ~~Fuel, engine output and the hardware's effect on speed~~ (done, PRs 84 and 87;
+   still to compare with PPSSPP).
 7. Missile guidance (check first whether the game has any).
 
 Each of these is its own branch, plan first in `docs/DESIGN.md`, as `AGENTS.md` asks.

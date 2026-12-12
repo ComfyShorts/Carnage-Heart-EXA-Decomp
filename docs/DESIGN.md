@@ -34,12 +34,16 @@ comments and docs are "splat" addresses; Ghidra's are 0x08804000 higher.
 |---|---|
 | `src/game/` | The game, rewritten by hand: start-up, the screens and menus, Battle Mode, the battle itself, Story Mode, saves, sound and movie players. Each file says which game functions it follows. See [src/game/README.md](../src/game/README.md) |
 | `src/platform/` | The **PC platform layer**: the PSP's system calls ("imports") rewritten on SDL3, one file per subsystem (`files.c`, `kernel.c`, `threads.c`, `input.c`, `audio.c`, `gu.c`, `ge.c`, `display.c`, `savedata.c`, `video.c`, `atrac.c`, `sas.c`, ...) |
+| `src/game/net/` | The game's network layer rewritten on the transport below: rooms, joining, messages (`netplay_net.c`), the battle input lockstep (`netplay_lockstep.c`) and the Wireless team swap (`team_swap.c`). The Network Play screens are `src/game/netplay_*.c` |
+| `src/platform/net/` | The port's own network transport, independent of the game: a UDP host / client on ENet with LAN discovery (`pcnet.c`) and the F1 connection check (`net_check.c`). See [network-play.md](network-play.md) |
+| `src/platform/gpu.c`, `src/platform/shaders/` | The GPU renderer (Vulkan through SDL3's GPU API) that runs the same GE display lists on the graphics card; the default since 2026-12-06 |
+| `src/overlay/` | The F1 settings menu: C++ with Dear ImGui, not game code (`overlay.cpp`; `overlay_none.c` when built without Dear ImGui) |
 | `src/pc/main.c` | The program's entry point: command-line options, mounting the disc, opening the window, starting the game |
 | `tests/` | Test programs run by CTest (see "Tests" below) |
 | `tools/` | Python and shell helpers: the split, the import list, the pack format (`chexa_pack.py`), the dependency setup (`setup_pc_deps.sh`), the Windows build (`build_windows.sh`), screenshot diffs (`png_diff.py`) |
 | `docs/` | How each part works and what is still a stand-in |
 | `config/`, `include/`, `Makefile` | The split's configuration |
-| `CMakeLists.txt`, `CMakePresets.json`, `cmake/` | The port's build |
+| `CMakeLists.txt`, `CMakePresets.json`, `cmake/` | The port's build. `cmake/imgui.cmake` and `cmake/enet.cmake` download Dear ImGui and ENet when the build is configured; neither is kept in the repository |
 
 Never in the repo (gitignored): `iso/`, `orig/`, `asm/`, `assets/`, `build/`, `dist/`,
 `saves/`, `.venv/`, `.deps/`, `eboot.ld`.
@@ -63,6 +67,19 @@ arguments, in `src/platform/`, built on SDL3 and the host OS:
   `sdl_platform.c`). The renderer queues a list's shapes and draws them when the list
   stops, split into bands of rows over several CPU threads (same picture as one
   thread; `--raster-threads`). See [graphics.md](graphics.md), "Performance".
+  **Since 2026-12-06 the default is the GPU renderer** (`gpu.c`): it takes the same
+  display lists and draws them on the graphics card with Vulkan (through SDL3's GPU
+  API), which allows internal resolution up to 8x, anti-aliasing and the picture
+  effects. The software renderer stays as an option and as the exact reference
+  (`--software`, F1 > Graphics). See "Plan: a GPU renderer" below and
+  [mod-features/gpu-renderer.md](mod-features/gpu-renderer.md).
+- **Network** (`src/platform/net/`, `src/game/net/`): the PSP's ad hoc wireless calls
+  (`sceNet*`) stay logging stubs that nothing reaches. Instead the game's network
+  layer is rewritten by hand on a UDP transport (ENet), so PCs on a network can play
+  the game's Network Play and swap teams. Battles stay in step by sending only the
+  pad input each frame (input lockstep), which needs every PC to run the battle the
+  same way: battles in Network Play use a fixed 1/30 s step. See
+  [network-play.md](network-play.md).
 - **Input** (`input.c`, `controls.c`): keyboard and gamepads stand in for the PSP's
   buttons. See [controls.md](controls.md).
 - **Sound and video** (`audio.c`, `sas.c`, `atrac.c`, `video.c`): the PSP's audio
@@ -281,6 +298,17 @@ texture: a later step if the owner wants it.
 likely 45-75 ms (13-22 fps) on that machine: **not tested in a real battle** (no disc
 in the cloud). The owner's PC will differ. A GPU renderer would make the scale nearly
 free but is a rewrite of the whole GE back end: not planned unless the owner asks.
+(Later the owner asked for it: see the next section. The GPU renderer is the default now.)
+
+## About the "Plan" sections below
+
+Each "Plan" section was written before its work started, as AGENTS.md asks, and kept as
+the record of how that part was designed. **As of 2026-12-12 (main after PR 140) every
+plan below has been carried out and merged into main, and there are no open pull
+requests.** The branch named in a heading is where the work was done. Status lines
+inside a plan such as "done on the branch (not committed yet)" describe the moment they
+were written. Steps a plan lists as left, later or not done are still not done unless
+[README.md](../README.md) says otherwise.
 
 ## Plan: a GPU renderer (approved 2026-12-05; steps 1-6 done, GPU is the default)
 

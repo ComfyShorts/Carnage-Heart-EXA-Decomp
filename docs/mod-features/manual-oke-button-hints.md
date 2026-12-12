@@ -21,7 +21,12 @@ the hint joins them with `+` (for example `L+R`).
 
 ## How to use it
 
-It is **off by default**. Start the game with the `--battle-hints` option.
+It is **off by default**. Turn it on in either of two ways:
+
+- **Settings menu:** press **F1** > **Port features** and tick **Button hints for a
+  manual OKE in battle**. It is saved in `settings.ini` (`battle_hints = yes`) and takes
+  effect at the **next start** of the game.
+- **One run only:** start the game with the `--battle-hints` option.
 
 - **Windows:** open `run.bat` in Notepad and add ` --battle-hints` to the end of the
   `CarnageHeartEXA-PC.exe` line, or run it from PowerShell or Command Prompt in the game folder:

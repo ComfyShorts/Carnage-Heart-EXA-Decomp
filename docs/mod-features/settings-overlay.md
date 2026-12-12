@@ -96,6 +96,13 @@ how much graphics memory that takes (orange above 1 GB; red if the card couldn't
 it). Both off by default, both at once. See
 [internal-resolution.md](internal-resolution.md).
 
+**Big see-through effects** (GPU only, under Anti-aliasing): **Full size (as the
+rest)**, **Internal resolution** (default), **Half**, **Quarter**. Glows, smoke and blasts
+that cover the screen many times over (the barrier when an OKE pushes into it) are drawn
+at this size and laid over the picture, so 8x with anti-aliasing stays fast. It only
+changes anything while anti-aliasing is on. At once; `effects_resolution` in
+`settings.ini`. See [effects-resolution.md](effects-resolution.md).
+
 **Defaults** (bottom of the right-hand column): **Reset all graphics settings** puts
 every setting on this page (and the Picture effects page) back to the port's default:
 the PSP's look, GPU drawing, a 2x window. It asks first. Fullscreen stays as it is.
@@ -215,6 +222,7 @@ single run.
 |---|---|---|
 | Unlock every chip and part | `--unlock-all` | [unlock-all.md](unlock-all.md) |
 | Unlock all Shop items (off by default: the game's own Shop) | `--unlock-shop` | [shop-unlocked.md](shop-unlocked.md) |
+| All OKEs can use every unique paint pattern (off by default; takes effect **at once**) | `--all-paint-patterns` | [all-paint-patterns.md](all-paint-patterns.md) |
 | Button hints for a manual OKE in battle | `--battle-hints` | [manual-oke-button-hints.md](manual-oke-button-hints.md) |
 | Start Test Program uses the OKE in progress (**on** by default; untick for the game's own) | none (`settings.ini` only) | [test-program-oke-in-progress.md](test-program-oke-in-progress.md) |
 
@@ -243,9 +251,18 @@ aspect = psp # psp, 16:9, 16:10 or 4:3
 texture_filter = game # game, nearest or linear
 trilinear = no
 anisotropy = 1 # anisotropic filtering: 1 (off), 2, 4, 8 or 16 samples
-resolution = 1 # internal resolution: 1 = the PSP's 480 x 272, up to 4
-antialiasing = 1 # supersampling: 1 = off, 2 or 3
+resolution = 1 # internal resolution: 1 = the PSP's 480 x 272, up to 8 (software: 4)
+antialiasing = 1 # supersampling: 1 = off, 2, 3 or 4 (lowered to fit the limits)
+effects_resolution = auto # big see-through effects: full, auto (internal resolution), half or quarter
 dither = yes # the PSP's dithering, where the game turns it on
+fps_corner = top_left # top_left, top_right, bottom_left or bottom_right
+brightness = 0 # -50 to 50
+contrast = 100 # percent, 50 to 150
+gamma = 100 # percent, 50 to 200
+saturation = 100 # percent, 0 (grey) to 200
+sharpen = 0 # percent, 0 to 100
+fxaa = no # edge smoothing filter
+scanlines = 0 # percent, 0 to 100 (dark lines between the PSP's rows)
 
 [audio]
 volume = 100 # percent, 0 to 100
@@ -264,6 +281,7 @@ elf =
 [port]
 unlock_all = no
 unlock_shop = no # every Shop item owned in Battle Mode
+all_paint_patterns = no # every OKE can wear every OKE's unique Paint Pattern 4 (5, 6, 7...)
 battle_hints = no
 test_oke_in_progress = yes # Software Setup's Start Test Program uses the OKE being edited
 button_prompts = keyboard_mouse # keyboard_mouse, keyboard or psp: the buttons the game's screens show
@@ -304,6 +322,9 @@ Delete the file to go back to every default.
 ## Limits
 
 - The menu is the port's: the game's own screens are unchanged and know nothing of it.
+- Text boxes in the menu (the Network page's name and address) take typed letters
+  again since 2026-12-12 (PR 131; before, only Backspace worked). Fixed in the cloud;
+  the owner's Windows result isn't recorded.
 - Built without Dear ImGui (offline when first configured, or no C++ compiler), the
   port runs normally and F1 does nothing; `settings.ini` still works. The start-up log
   says `[overlay] built without Dear ImGui`.

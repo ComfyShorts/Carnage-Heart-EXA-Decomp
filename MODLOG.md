@@ -2,6 +2,61 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+The **Branch and commit** line of each entry shows the state when the entry was
+written, so many say "not merged" for work that was merged later. The merged pull
+requests on GitHub are the record of what reached `main`.
+
+## 2026-12-12: Docs brought up to date with main (docs only)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-6bh2qz` (not merged)
+- **What changed:**
+  - `README.md`: the "Current state" is now tables by area (menus, OKE Configuration,
+    chip editor, battle, Story Mode, Matchmaking, replays, Network Play, graphics /
+    settings / input), each line with its Windows status, plus a "Known gaps" list and
+    one "Build and run" section with the Windows one-liner
+    `tools/build_windows.sh && tools/deploy_windows.sh`. Corrected: the first-start ISO
+    setup and Transfer Match Data were tested by the owner on Windows; parts of Network
+    Play were too; a Windows PC and a Linux PC can't play each other. Added: JUMP chip,
+    weapon list panel, flying / hovering bodies, option parts, scenery, Customize Music,
+    Snapshot. The top banner is unchanged (owner's choice).
+  - `docs/mod-features/`: `unlock-all.md` and `manual-oke-button-hints.md` now give the
+    F1 > Port features checkboxes; `settings-overlay.md` gets the Big see-through effects
+    row, the paint-pattern checkbox in the Port features table, the current
+    `settings.ini` keys and a line on the F1 text-box fix;
+    `command-line-options.md` adds `--button-prompts`, `--land-seed` and the scripted
+    input flags (`--hold`, `--type`, `--mouse`, `--click`, `--wheel`, `--drag`,
+    `--rdrag`, `--mdrag`); the index fixes the Snapshot line (ported in PR 50), widens
+    the Network Play row and lists the port's Network Play choices and the JUMP slide
+    stand-in under "Small differences".
+  - `docs/DESIGN.md`: the repository table lists `src/overlay/`, `src/platform/net/`,
+    `src/game/net/` and the GPU renderer; the platform-layer overview describes the GPU
+    renderer (default) and the network layer; a note says every "Plan" section below has
+    been merged.
+  - `docs/coverage.md`: the summary and the in-battle parts rows (bodies, options,
+    energy, engine output, heat) follow PRs 84, 87 and 109.
+  - `docs/screens.md`: Customize Music is ported (the Shop table said it wasn't).
+  - `docs/README.md`: lists `network-play.md`.
+  - `STATUS.md`: a current-status section, a "Dead ends" table, and the old sections'
+    headings say where they were merged.
+  - This note at the top of `MODLOG.md`.
+- **Why:** the docs had fallen behind main (owner's request: someone opening the repo
+  should understand what it is, how far it has got and how to build it).
+- **Real or guess or not tested:**
+  - each Windows status: taken from project notes of the owner's reports; "Not reported"
+    where no result was written down (real as a record, not a new test).
+  - the F1 labels, `settings.ini` keys and command-line flags: checked against
+    `src/overlay/overlay.cpp`, `src/platform/settings.c` and `src/pc/main.c` on main
+    (real).
+  - every relative link in the `.md` files resolves (checked with a script; real).
+  - no code changed, so nothing to build or run.
+- **How to test:** read `README.md` on the branch's GitHub page and follow a few links;
+  nothing to build.
+- **Docs updated:** the files above.
+- **Known gaps:** `docs/coverage.md`'s chip rows for Status Assessment and Input Counter
+  (fuel readings) were not re-checked against the code. The many older "not merged"
+  Branch lines in this log are left as written.
+
 ## 2026-12-12: Audit clean-up: chip names from the EBOOT, game text out of comments, licence notes
 
 - **Date:** 2026-12-12

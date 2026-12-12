@@ -1,5 +1,33 @@
 # Status
 
+## Where things stand (2026-12-12, main after PR 140)
+
+All work is merged into `main`; there are no open pull requests or unmerged branches.
+What works, what doesn't and what is tested on Windows is in the tables in
+[README.md](README.md), "Current state". Every change, with what was tested, is in
+[MODLOG.md](MODLOG.md). The notes below this section are older working notes, kept as a
+record; their headings now say where each piece was merged.
+
+Big pieces since the older notes: the GPU renderer (default), the battle audit of every
+weapon family, breakable scenery, the Windows release v0.1.0 with first-start ISO setup,
+the public-repo audit, Network Play between PCs (PRs 118-135), Matchmaking's Start Match,
+and the JUMP chip with the Edit Chips weapon list (PR 138).
+
+## Dead ends (so nobody repeats them)
+
+Each was tried, didn't work, and is written up where linked.
+
+| What was tried | Why it failed | Written up in |
+|---|---|---|
+| Fixing Moonlight's sunken launcher in the game's bone and pose code | The bug was the port's 8-matrix model stack overflowing | "Moonlight's Weapon 3 launcher" below |
+| An epsilon on the pose waits so attacks last their exact frames | It changed the turn script and broke `battle_turn`; reverted | "Known problem" under "Far attack lunge" below |
+| Letting any body wear another body's paint by swapping the paint file | Each body's model picks its pictures by number, so the swap scrambles them; the port bakes the pattern instead | [docs/mod-features/all-paint-patterns.md](docs/mod-features/all-paint-patterns.md) |
+| Taking the EBOOT from the ISO in the first-start setup | The disc's `EBOOT.BIN` is encrypted and the port must not decrypt it (AGENTS.md rule 5); the setup asks for PPSSPP's dump instead | [docs/mod-features/rom-setup.md](docs/mod-features/rom-setup.md) |
+| Network Play between a Windows PC and a Linux PC | The two C maths libraries give slightly different results, so the lockstep battles drift apart (the test hashes differ). Windows with Windows passes | [docs/mod-features/network-play-pc.md](docs/mod-features/network-play-pc.md) |
+| Reading the High Altitude camera pitch from its table | The table is zero in the file; start-up code fills it, and Ghidra hides those stores. The port now runs them | [docs/battle.md](docs/battle.md), [MODLOG.md](MODLOG.md) 2026-12-06 |
+| Judging the 8x + anti-aliasing barrier fix from the first "still slow" report | That run used an old build; the new build showed no slowdown. Lesson: check the build date in the log before judging a fix | Here only; the fix and the owner's Windows result are in [docs/mod-features/effects-resolution.md](docs/mod-features/effects-resolution.md) |
+
+
 ## Moonlight's Weapon 3 launcher sat inside the dome (solved, 2026-12-05)
 
 Kept as a record of the dead end. The launcher box (`part-wb05` on bone 17) was drawn
@@ -10,7 +38,7 @@ ran past the 8-matrix model stack, so the pop after the failed push dropped the 
 place for every bone drawn after it. Found by printing the matrix each bone was drawn
 with. Fix and test: MODLOG 2026-12-05 "Deep bone chains on OKE models".
 
-## Parts screen numbers, units and body close-up: on a branch, not merged
+## Parts screen numbers, units and body close-up: merged (PR #9)
 
 Branch `claude/project-thread-c2m92k` (from main after PR #8). The parts lists draw
 their numbers with the game's digit pictures and units (kg, P, GJ, ...), and the Body
@@ -26,7 +54,7 @@ pictures and the body close-up".
 - Merged as PR #9. The weapon's shot count followed on `claude/weapon-shot-count`.
 - Left: the main OKE view's eye (same camera function, small difference).
 
-## Parts screen fixes from the owner's PPSSPP screenshots: on a branch, not merged
+## Parts screen fixes from the owner's PPSSPP screenshots: merged (PR #8)
 
 Branch `claude/part-view-fixes` (from main after PR #6). The five-piece windows (weight,
 specs, the part window) are striped and dark inside like PPSSPP instead of see-through;
@@ -56,7 +84,7 @@ every part a bone lists (18 part models drew half). Details in `MODLOG.md` and
 - **Not tested**: Windows; side by side with PPSSPP (turn direction, the Body list).
 - Owner's check: turns clockwise as in PPSSPP. The window's inside is fixed on `claude/part-view-fixes`.
 
-## System Menu and player name: on a branch, not merged
+## System Menu and player name: merged (PR #7)
 
 Branch `claude/project-thread-kobtfp`, `513ab73`. The System Menu is now the game's menu (Save
 Game, Change Player Name, Title Screen work; the other items aren't ported), and a new
@@ -69,9 +97,9 @@ Battle Mode game asks for the player's name. Details in `MODLOG.md` and
 - In the owner's Story Data (day 1) Change Player Name is hidden: its menu-limit word
   is 0 in the save. I believe that is the game's behaviour, but I haven't checked it in PPSSPP.
 
-## Lesson highlight boxes on the parts lists: on a branch, not merged
+## Lesson highlight boxes on the parts lists: merged (PR #3)
 
-Branch `claude/project-thread-oif4f0`, `2137de2` (pushed, not merged). The orange box in the lessons was right; the
+Branch `claude/project-thread-oif4f0`, `2137de2` (merged as PR #3). The orange box in the lessons was right; the
 parts list screen under it was the port's own layout. It now uses the game's windows
 (details in `MODLOG.md` and `docs/DESIGN.md`, "the parts list screen").
 
