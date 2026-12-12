@@ -221,7 +221,8 @@ static void card_label(int card, char *out, size_t n)
 static void setup_card(BattleSetup *s, int side, int m, int card, int spot)
 {
     BattleOke *o = &s->oke[side][m];
-    o->card = card < PLAYER_CARDS ? card : -1;
+    /* a saved card or (Network Play) a room's OKE by number; else a pack record */
+    o->card = card < PLAYER_CARDS || (card >= NET_CARD(0, 0) && card < NET_CARD_END) ? card : -1;
     const char *path = card_path(card);
     snprintf(o->path, sizeof o->path, "%s", path ? path : "");
     card_label(card, o->label, sizeof o->label);
@@ -345,6 +346,7 @@ static struct {
     bool net_notice_ends;   /* ... and Network Play is over when it closes */
     char net_text[160];
     bool net_over;          /* back to the title */
+    bool net_starting;      /* a network battle is being handed to battle.c */
     /* Story Mode: the hub (CBriefingMngr) instead of the Battle Mode top menu. */
     bool story;
     bool story_advance;     /* the step is done: back to CTutorialFlow */
@@ -778,16 +780,6 @@ static void net_open_ask(int ask, int item, int cursor)
     }
 }
 
-/* Start Test's yes (update_ask): the host shows the notice. */
-static void net_open_start_notice(void)
-{
-    if (!g.net_host)
-        return;
-    SDL_Log("[battle-menu] Network Play: Start Test chosen (the battle is PR 7's)");
-    g.net_ui.ask = NET_ASK_START;
-    net_open_ask(NET_ASK_START, -1, 0);
-}
-
 static void ask_fade(UiAsk *a, float dt)
 {
     if (a->open) {
@@ -899,7 +891,12 @@ static int update_net_host(float dt)
             net_open_ask(NET_ASK_END, -1, 1);
         }
     } else {
-        update_stack(dt); /* the Test Program's screens, as offline */
+        int r = update_stack(dt); /* the Test Program's screens, as offline */
+        if (r == 2 && g.net_starting) {
+            net_fill_ui();
+            netplay_battle_send_ui(&g.net_ui, sizeof g.net_ui);
+            return 2;
+        }
         for (int i = 0; i < g.depth - 1; i++) { /* only the top menu takes input */
             UiMenu *under = menu_of(g.stack[i]);
             if (under && under != menu_of(top()))
@@ -1031,6 +1028,16 @@ static int update_net_client(float dt)
     NetUi u;
     if (netplay_battle_take_ui(&u, sizeof u) && u.version == NET_UI_VERSION)
         net_apply(&u);
+    BattleSetup start;
+    if (netplay_battle_take_start(&start, sizeof start)) {
+        g.setup = start;
+        g.launched = LAUNCH_TEST;
+        if (top() == SCR_ASK) /* the question closes as on the host */
+            pop();
+        SDL_Log("[battle-menu] Network Play: the host's battle starts here");
+        g.net_starting = true;
+        return 2;
+    }
     fade_menus(dt);
     UiMenu *m = menu_of(top());
     if (m)
@@ -1204,6 +1211,38 @@ void battle_menu_resume(void)
     UiMenu *m = menu_of(top());
     if (m)
         ui_menu_open(m);
+    if (g.net) { /* back from a network battle: the host drives again */
+        pad_set_released(!g.net_host && !g.net_notice);
+        g.net_starting = false;
+    }
+}
+
+bool battle_menu_is_net(void)
+{
+    return g.net;
+}
+
+/* CBattleScene::ControllerSetup4NetworkPlay (FUN_088656cc): a manual OKE takes the
+ * port of the player who brought it; one nobody brought, the host's (port 0). */
+int battle_menu_net_port(int side, int m)
+{
+    if (!g.net || side < 0 || side > 1 || m < 0 || m >= g.setup.count[side])
+        return -1;
+    int card = g.setup.oke[side][m].card;
+    if (card < 0) /* a simulation OKE (by path): the host's */
+        return 0;
+    int owner = net_card_owner(card);
+    return owner >= 0 ? owner : 0;
+}
+
+void battle_menu_net_battle_over(const char *notice)
+{
+    if (!g.net || !notice)
+        return;
+    SDL_strlcpy(g.net_text, notice, sizeof g.net_text);
+    g.net_notice = true;
+    ui_ask_open(&g.net_ask, g.net_text, battle_yes_no(true), NULL, 0);
+    pad_set_released(false);
 }
 
 /* ---- building the battle (CBattleTestFlow::buildBattle FUN_08823774,
@@ -2451,9 +2490,14 @@ static int update_ask(float dt)
         g.back_to_title = true;
         return 1;
     }
-    if (g.net) { /* Network Play: the battle itself is PR 7's */
-        net_open_start_notice();
-        return 1;
+    if (g.net) { /* Network Play: the host's battle goes to every PC (PR 7a) */
+        if (!g.net_host)
+            return 1;
+        build_test_battle(-1);
+        netplay_battle_send_start(&g.setup, sizeof g.setup);
+        SDL_Log("[battle-menu] Network Play: the host starts the battle");
+        g.net_starting = true;
+        return 2;
     }
     if (g.ask_kind == ASK_ARENA)
         build_arena_battle();
@@ -2616,12 +2660,14 @@ int battle_menu_update(float dt)
         return 1;
     }
     if (g.net) {
-        update_net(dt);
+        int r = update_net(dt);
         if (g.back_to_title) {
             SDL_Log("[battle-menu] Network Play over: back to the title");
             return 0;
         }
-        return 1;
+        if (r == 2)
+            pad_set_released(false); /* in the battle every PC uses its own pad */
+        return r == 2 ? 2 : 1;
     }
     int r = update_stack(dt);
     if (g.story && top() != SCR_SCENE && top() != SCR_LESSON && lesson_take_day_done())

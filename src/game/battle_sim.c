@@ -2661,10 +2661,30 @@ static int t_zero2(PgChipTarget *t, int a, int b) { (void)t; (void)a; (void)b; r
  * reads no buttons. */
 #define BUTTON_INPUT_MASK 0xFFFCFFF6u
 
+/* The pad a manual OKE reads: in Network Play its player port's. */
+static uint32_t oke_buttons(const Oke *o)
+{
+    const Battle *b = o->battle;
+    if (b->net_pads)
+        return o->pad_port >= 0 && o->pad_port < 6 ? b->port_buttons[o->pad_port] : 0;
+    return b->pad_buttons;
+}
+
+static int oke_stick(const Oke *o, int axis)
+{
+    const Battle *b = o->battle;
+    if (b->net_pads) {
+        if (o->pad_port < 0 || o->pad_port >= 6)
+            return 0x80;
+        return axis == 0 ? b->port_lx[o->pad_port] : b->port_ly[o->pad_port];
+    }
+    return axis == 0 ? b->pad_lx : b->pad_ly;
+}
+
 static int t_button_input(PgChipTarget *t, int wait, int *pressed)
 {
     Oke *o = O(t);
-    uint32_t now = o->manual ? o->battle->pad_buttons & BUTTON_INPUT_MASK : 0;
+    uint32_t now = o->manual ? oke_buttons(o) & BUTTON_INPUT_MASK : 0;
     if (!wait || now != o->btn_cur) { /* FUN_0883c9e0, FUN_0883c9c8 */
         o->btn_prev = o->btn_cur;
         o->btn_cur = now;
@@ -2722,7 +2742,7 @@ static int t_judge_analog(PgChipTarget *t, int axis, int threshold, int how)
     Oke *o = O(t);
     if (!o->manual)
         return 0;
-    int v = axis == 0 ? o->battle->pad_lx : o->battle->pad_ly;
+    int v = oke_stick(o, axis);
     return compare(v, threshold + 0x80, how);
 }
 
@@ -2841,8 +2861,8 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 0x24: v = (int64_t)(search_range(o) * 100.0f); break; /* +0x9f8c */
     case 0x25: v = 314; break;   /* pi, as the game writes it */
     case 0x26: v = (int64_t)chip_bits_of(o->btn_cur) * 100; break;
-    case 0x27: v = o->manual ? (int64_t)b->pad_lx * 100 - 0x3200 : 0; break;
-    case 0x28: v = o->manual ? (int64_t)b->pad_ly * 100 - 0x3200 : 0; break;
+    case 0x27: v = o->manual ? (int64_t)oke_stick(o, 0) * 100 - 0x3200 : 0; break;
+    case 0x28: v = o->manual ? (int64_t)oke_stick(o, 1) * 100 - 0x3200 : 0; break;
     case 0x29: v = (int64_t)(o->sight_yaw * 100.0f); break;
     case 0x2A: v = 0; break; /* the sight's elevation isn't simulated */
     case 0x2B: v = (int64_t)(o->readied + 1) * 100; break;

@@ -136,6 +136,7 @@ typedef struct Oke {
      * has a manual chip (FUN_089ee26c) gets the pad (+0xb500). Button Input latches the
      * buttons into +0xb504: the previous and current state and whether it was read. */
     bool manual;
+    int8_t pad_port;   /* Network Play (net_pads): the player port whose pad it reads */
     uint32_t btn_prev, btn_cur;
     bool btn_valid;
     /* Melee (CBattleOke +0xa5c0, 0x50 a segment): each ATTACK segment's ends in the
@@ -337,6 +338,11 @@ typedef struct Battle {
      * the stick without a dead zone (0x80 centred). Set before each step. */
     uint32_t pad_buttons;
     uint8_t pad_lx, pad_ly;
+    /* Network Play (CBattleScene::ControllerSetup4NetworkPlay FUN_088656cc): a pad
+     * per player port; with net_pads a manual OKE reads its pad_port's, not the above. */
+    bool net_pads;
+    uint32_t port_buttons[6];
+    uint8_t port_lx[6], port_ly[6];
     int manual_count; /* OKEs given the pad */
     float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
     BattleFx fx[MAX_FX];

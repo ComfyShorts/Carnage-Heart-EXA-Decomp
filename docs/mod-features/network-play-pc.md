@@ -129,13 +129,36 @@ with the usual buttons; every other PC shows the same screens, cursors and messa
   OKEs are on both teams.
 - Map, Map Size, Barricade, Test Time, Damage Settings and Conditions work as offline;
   the maps listed are the host's.
-- **Start Test** asks "Start battle?". Yes shows "Battles in Network Play aren't in the
-  PC port yet." for now: the network battle is the next step.
+- **Start Test** asks "Start battle?". Yes starts the battle on every PC (see below).
 - Your save's Test Program teams and settings aren't changed: they are put aside while
   Network Play runs and come back when it ends.
 
-What comes next (not there yet): the network battle itself, then Battle Arena and
-Matchmaking in Network Play.
+### Network battles
+
+Every PC runs the whole battle itself and only the players' buttons travel between
+them, as in the game ("input lockstep"). So the battle looks the same everywhere.
+
+- A **manual OKE** (one using Button Input) is driven by the player who brought it to
+  the room, with that player's own controller or keyboard. A manual simulation OKE is
+  the host's. Program OKEs run their chips as always.
+- Each PC's camera follows its own manual OKE when it has one.
+- The battle always runs at Normal speed, in steps of 1/30 s (the
+  [fixed battle step](fixed-battle-step.md)). If one PC is slower, or a message is
+  late, the others wait for it, so a bad connection makes the battle pause briefly
+  rather than drift apart.
+- **START** and **SELECT** (pause and the battle menu) do nothing in a network battle
+  yet. They come in the next update.
+- After the result screen, each player presses **circle** and is back on the Test
+  Program, where the host can set up the next battle.
+- Port addition (not in the game): every second the PCs compare a fingerprint of the
+  battle. If they ever differ, the battle stops with "The battle went out of step
+  between the PCs, so it was stopped.". Please report it if you see that message.
+- If a player's game closes during the battle, their OKE stops getting input and the
+  battle goes on. If the host is the only one left, or the host goes, Network Play
+  ends as on the Battle screen.
+
+What comes next (not there yet): the network battle's pause and battle menu, then
+Battle Arena and Matchmaking in Network Play.
 
 ## The F1 Network page
 
@@ -245,8 +268,12 @@ check only runs while the page is on screen.
 
 ## Limits
 
-- Network battles, and Battle Arena / Matchmaking in Network Play, aren't there yet.
-  They come in later updates.
+- The network battle's pause and battle menu, and Battle Arena / Matchmaking in
+  Network Play, aren't there yet. They come in later updates.
+- A network battle isn't saved as a replay that plays back correctly yet (the replay
+  keeps one pad; manual OKEs would stand still in it).
+- Both PCs show the result from the Friend team's side ("you win" when Friend wins);
+  whose side each player sees in the game isn't traced.
 - In the Test Program, the game also lists the host's own saved OKE cards. The PC
   port lists only the OKEs brought to the room (and the simulation OKEs), because the
   other PCs don't have the host's cards. The numbers 33-40 the cards show there follow

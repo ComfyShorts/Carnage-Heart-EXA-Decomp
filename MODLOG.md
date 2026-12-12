@@ -2,6 +2,41 @@
 
 Each change gets an entry in the format of `MODLOG-template.md`, newest first.
 
+## 2026-12-12: network battles (Network Play plan, PR 7a)
+
+- **Date:** 2026-12-12
+- **Branch and commit:** `claude/project-thread-7dbe8s` (not committed yet)
+- **What changed:**
+  - New `src/game/net/netplay_lockstep.c/.h`: the game's input lockstep
+    (controller4net.cpp): pads stamped `delay` frames ahead (3 / 4 / 5 by players,
+    FUN_088af9c0), sent unreliably with the last 2 x delay + 1 frames (the PR 4
+    packet), a frame steps only when every live port has it (FUN_088afc70), histories
+    must agree (FUN_088b1808), dropped ports read as released; plus the port's desync
+    check (hashes every 30 frames).
+  - `netplay_battle.c`: messages START 0x0704 (the host's BattleSetup), PAD 0x0705
+    (unreliable; the port must be the sender's), HASH 0x0706; a player leaving drops
+    their port.
+  - `battle_menu.c`: the host's "Start battle?" yes builds the battle and sends it; a
+    client starts the host's; room OKEs keep their card number in the setup; the
+    player port of each manual OKE (`battle_menu_net_port`, FUN_088656cc); back from the
+    battle the host drives again.
+  - `battle_sim`: `net_pads` and a pad per port; a manual OKE reads its `pad_port`.
+  - `battle.c`: a network battle steps at the fixed 1/30 s by the lockstep, Normal
+    speed, START / SELECT off (7b), the local pad kept out of the state, the camera on
+    the PC's own manual OKE, a hash sent every 30 frames; a desync or the end of
+    Network Play stops it and goes back to the Battle screen with the notice.
+  - ctest netplay_lockstep (17 checks).
+- **Why:** step 7a of "Plan: network battles" (docs/DESIGN.md).
+- **Real or guess or not tested:**
+  - real (traced): lockstep scheme, delay table, the manual OKE per player port and the
+    host's for an OKE nobody brought;
+  - port's own: the start message with the whole setup, the desync check, both PCs
+    showing the result from the Friend side;
+  - tested with two copies in the cloud: same 30 s battle and result on both, no
+    desync, back to the Test Program, a player quitting mid-battle; manual OKEs over
+    the network: **not tested in the game** (no manual OKE in the test save); Windows:
+    **not tested**.
+
 ## 2026-12-12: the Test Program in Network Play (Network Play plan, PR 6b)
 
 - **Date:** 2026-12-12

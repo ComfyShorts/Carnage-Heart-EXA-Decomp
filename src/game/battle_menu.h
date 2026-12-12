@@ -127,6 +127,12 @@ const BattleSetup *battle_menu_setup(void);
 
 /* After the battle: back to the screen it was started from. */
 void battle_menu_resume(void);
+/* Network Play (PR 7a): the Battle screen is a network one; the player port of the
+ * setup's OKE (side, member) for a manual OKE (-1 when not in Network Play); a network
+ * battle ended early: back on the Battle screen, `notice` shows (the session's). */
+bool battle_menu_is_net(void);
+int battle_menu_net_port(int side, int m);
+void battle_menu_net_battle_over(const char *notice);
 
 /* CBattleMissionDataBase's record count (49 at 0x08c6b110). */
 #define MISSION_COUNT 49

@@ -43,6 +43,9 @@
 #include "psp_shim.h"
 #include "render.h"
 #include "terrain.h"
+#include "battle_hash.h"
+#include "netplay_battle.h"
+#include "netplay_lockstep.h"
 
 #define DEG (3.14159265f / 180.0f)
 
@@ -372,6 +375,12 @@ static struct {
     bool result_panels;  /* the result screen (mode 2) has come up over the battle */
     bool titles_used; /* the menu's title band was drawn: the stack is the battle's now */
     UiMenu rmenu;
+    /* Network Play (PR 7a): a lockstep battle, its next frame, whether this PC waits
+     * for another's pad, and --fixed-step as it was before. */
+    bool net;
+    uint32_t net_frame;
+    bool net_waiting;
+    bool net_fixed_was;
 } g;
 
 /* The battle's setup: the replay's while one plays. */
@@ -420,6 +429,48 @@ static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
 static void debris_reset(uint32_t seed);
+
+/* Network Play (PR 7a). ControllerSetup4NetworkPlay (FUN_088656cc): each manual OKE
+ * reads its player's port; each PC's camera follows its own manual OKE if it has one.
+ * The battle steps by the lockstep (netplay_lockstep.h) at the fixed 1/30 s step. */
+static void net_battle_end(void)
+{
+    if (!g.net)
+        return;
+    netlock_end();
+    g.net = false;
+    g_battle_fixed_step = g.net_fixed_was;
+}
+
+static void net_battle_setup(void)
+{
+    net_battle_end();
+    if (g.play || !battle_menu_is_net() || !netplay_battle_active())
+        return;
+    int me = netplay_battle_slot();
+    g_b.net_pads = true;
+    bool watching = false;
+    for (int i = 0; i < g_b.count; i++) {
+        Oke *o = &g_b.oke[i];
+        o->pad_port = (int8_t)(o->manual ? battle_menu_net_port(o->side, o->member) : -1);
+        if (o->manual)
+            SDL_Log("[battle] network: OKE %d (%s) reads port %d", i, g.label[i] ? g.label[i] : "?", o->pad_port);
+        if (o->manual && o->pad_port == me && !watching) {
+            g.watch = i;
+            watching = true;
+        }
+    }
+    unsigned ports = netplay_battle_slots();
+    int n = 0;
+    for (int p = 0; p < NETLOCK_PORTS; p++)
+        n += (ports >> p) & 1;
+    netlock_begin(me, ports, netlock_delay(n, false), netplay_battle_send_pad, NULL);
+    g.net = true;
+    g.net_frame = 0;
+    g.net_waiting = false;
+    g.net_fixed_was = g_battle_fixed_step;
+    g_battle_fixed_step = true; /* the same 1/30 s steps on every PC (PR 2) */
+}
 
 static bool start_battle(void)
 {
@@ -506,6 +557,7 @@ static bool start_battle(void)
             g.watch = i;
             break;
         }
+    net_battle_setup();
     build_hints(&g_b.oke[g.watch]);
     radar_reset();
     chip_trail_attach();
@@ -4150,6 +4202,7 @@ static void replay_menu_draw(void)
 /* FUN_0887b42c: the result screen closes, back to the menus. */
 static void leave_result(void)
 {
+    net_battle_end();
     if (g.titles_used) /* the menus draw their own bands again */
         menu_title_reset();
     g.titles_used = false;
@@ -4219,8 +4272,25 @@ int battle_mode_update(float dt)
             }
             replay_movie_tick(dt);
         }
-        /* START pauses, SELECT opens the battle menu (battle_pause.c). */
-        int action = battle_pause_update(dt, g_b.oke[g.watch].manual);
+        if (g.net) { /* Network Play: the session runs; a desync or the host leaving stops it */
+            netplay_battle_update();
+            bool ends = false;
+            uint32_t at = 0;
+            bool desync = netlock_desync(&at);
+            if ((netplay_battle_notice_pending(&ends) && ends) || desync) {
+                SDL_Log("[battle] network battle stopped: %s", desync ? "desync" : "Network Play is over");
+                net_battle_end();
+                sound_bank_close(SE_BANK_BATTLE);
+                battle_menu_resume();
+                if (desync)
+                    battle_menu_net_battle_over("The battle went out of step between the PCs,\nso it was stopped.");
+                enter(SCR_MENU);
+                break;
+            }
+        }
+        /* START pauses, SELECT opens the battle menu (battle_pause.c). Not yet in a
+         * network battle (PR 7b). */
+        int action = g.net ? BPAUSE_NONE : battle_pause_update(dt, g_b.oke[g.watch].manual);
         if (action == BPAUSE_RESTART) { /* "Restart battle?" yes (FUN_0885f9c4) */
             SDL_Log("[battle] restart");
             if (start_battle())
@@ -4273,21 +4343,52 @@ int battle_mode_update(float dt)
             }
             g_b.pad_buttons = pad_buttons();
             pad_stick(&g_b.pad_lx, &g_b.pad_ly);
+            uint32_t my_btn = g_b.pad_buttons;
+            uint8_t my_lx = g_b.pad_lx, my_ly = g_b.pad_ly;
+            if (g.net) { /* the local pad goes to the lockstep only: the state stays alike */
+                g_b.pad_buttons = 0;
+                g_b.pad_lx = g_b.pad_ly = 0x80;
+            }
             /* Battle Speed (display word 11): CBattleScene's update steps the battle
              * once, every 0.1 s (Slow) or 0.5 s (Frame), or as fast as it can with
-             * one frame drawn in 30 (Fast; here 30 steps, cut short after ~12 ms). */
+             * one frame drawn in 30 (Fast; here 30 steps, cut short after ~12 ms).
+             * A network battle is always Normal at the fixed step. */
             float step_dt;
-            int steps = battle_speed_steps(savedata_display_setting(BMENU_SPEED), dt, &g.speed_clock, &step_dt);
+            int steps = battle_speed_steps(g.net ? BSPEED_NORMAL : savedata_display_setting(BMENU_SPEED), dt,
+                                           &g.speed_clock, &step_dt);
             uint64_t t0 = SDL_GetTicksNS();
+            if (g.net && steps == 0) /* keep our newest pad going out while nothing steps */
+                netlock_local(g.net_frame, my_btn, my_lx, my_ly);
             for (int i = 0; i < steps && g_b.result < 0; i++) {
                 if (i > 0 && SDL_GetTicksNS() - t0 > 12000000u)
                     break;
+                if (g.net) { /* CanProgress (FUN_088afc70): every live port's pad is here */
+                    netlock_local(g.net_frame, my_btn, my_lx, my_ly);
+                    if (!netlock_ready(g.net_frame)) {
+                        if (!g.net_waiting)
+                            SDL_Log("[battle] network: waiting for the others' pads at frame %u", (unsigned)g.net_frame);
+                        g.net_waiting = true;
+                        g.speed_clock.acc = 0.0f; /* no catching up in a burst */
+                        break;
+                    }
+                    g.net_waiting = false;
+                    for (int p = 0; p < NETLOCK_PORTS; p++)
+                        netlock_pad(p, g.net_frame, &g_b.port_buttons[p], &g_b.port_lx[p], &g_b.port_ly[p]);
+                }
                 /* The game clears the chip history every battle update (FUN_089f3714),
                  * so the chip window shows the last step's chips, also while Slow or
                  * Frame waits. */
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                if (g.net) {
+                    g.net_frame++;
+                    if (g.net_frame % NETLOCK_HASH_EVERY == 0) { /* the port's desync check */
+                        uint64_t h = battle_state_hash(&g_b);
+                        netlock_hash_local(g.net_frame, h);
+                        netplay_battle_send_hash(g.net_frame, h);
+                    }
+                }
                 debris_step(step_dt);
                 replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
@@ -4311,6 +4412,18 @@ int battle_mode_update(float dt)
         break;
     }
     case SCR_RESULT:
+        if (g.net) { /* the last pads keep going out until this PC leaves the result */
+            netplay_battle_update();
+            netlock_local(g.net_frame, 0, 0x80, 0x80);
+            bool ends = false;
+            if (netplay_battle_notice_pending(&ends) && ends) {
+                net_battle_end();
+                sound_bank_close(SE_BANK_BATTLE);
+                battle_menu_resume();
+                enter(SCR_MENU);
+                break;
+            }
+        }
         camera_tick(dt, false, false);
         if (!g.result_panels) {
             if (g.t < RESULT_BANNER)
