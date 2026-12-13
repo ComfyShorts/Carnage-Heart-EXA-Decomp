@@ -107,6 +107,9 @@ static struct {
     /* The info window's open (FUN_089f44e4, each time the Hardware menu, mode 1, is
      * entered): its x from +w/2 to its place and its alpha 0 -> 1 over 1/12 s. */
     Tween hw_info_slide, hw_info_fade;
+    /* CEquipmentViewerWnd's open on each parts list (FUN_088f4bc4 -> FUN_088de768): from
+     * half its width to the right, fading in, over 1/12 s (DAT_08bc60e0). */
+    Tween part_view_slide, part_view_fade;
     int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
     int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
@@ -299,6 +302,8 @@ static void open_parts(int item)
     g.part_scroll = 0;
     g.ammo_open = false;
     g.mode = MODE_PARTS;
+    tween_start(&g.part_view_slide, (float)(PART_VIEW_SIZE / 2), 0.0f, 1.0f / 12.0f);
+    tween_start(&g.part_view_fade, 0.0f, 1.0f, 1.0f / 12.0f);
 }
 
 /* COkeCardSelectMngr's grid (oke_card.c, FUN_089eaa08). */
@@ -919,6 +924,8 @@ int oke_menu_update(float dt)
     g.hw_menu.active = g.mode == MODE_HARDWARE;
     tween_step(&g.hw_info_slide, dt);
     tween_step(&g.hw_info_fade, dt);
+    tween_step(&g.part_view_slide, dt);
+    tween_step(&g.part_view_fade, dt);
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
@@ -1635,9 +1642,13 @@ static void draw_parts(void)
     oke_parts_draw_specs(item, id, &preview, used, g.ammo_open ? g.ammo_value : -1);
     /* CEquipmentViewerWnd (FUN_088de520 at (0x1E0 - 0x80, 0x23), frame parts 0xD4-0xD8
      * from FUN_088de444) and the part turning inside it (part_view.c) */
-    ui_five_piece(0xD4, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    /* its open slide moves the frame and the model; the fade is drawn on the frame only
+     * (whether the game's alpha reaches the 3D model wasn't read), as in the Shop */
+    int vx = PART_VIEW_X + (int)lroundf(tween_value(&g.part_view_slide));
+    float va = g.part_view_fade.active ? tween_value(&g.part_view_fade) : 1.0f;
+    ui_five_piece_alpha(0xD4, vx, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE, va);
     oke_view_mouse_cover(PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE); /* port: mouse */
-    part_view_draw(PART_VIEW_X, PART_VIEW_Y, used ? card : NULL);
+    part_view_draw(vx, PART_VIEW_Y, used ? card : NULL);
     sceGuEnable(GU_BLEND);
     if (g.ammo_open)
         draw_ammo(x + l.list[2] + (g.part_count > PART_ROWS ? scroll_width() : 0),
