@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Parameter sub-menu panels and value windows fade and slide in
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-param-submenu` (not merged)
+- **What changed:** `src/game/oke_param.c` (Edit Chips > a chip's parameter sub-menu,
+  modes 0x13-0x15):
+  - opening the sub-menu fades the chip window (`CPgChipRefWnd`) and the value panel
+    (`CPgChipInfoWnd`) in over 1/6 s (`FUN_08a84270`);
+  - each value window (list, Assign Button's checklist, dial, the second dial after
+    "Value" / "Specify Altitude") comes in from half its width to the right and fades
+    in over 1/12 s (`FUN_08a8e358`, `FUN_08bb5014`, `FUN_08bb66f4`, `FUN_08a93f28`);
+  - the info list beside it fades in over 1/12 s (`FUN_08a88ba4`);
+  - a list's cursor slides to its row over 1/6 s, 1/60 s when it goes round
+    (`FUN_0893cd14` -> `FUN_0893e2ac`), its white text cut to the bar; a held up / down
+    now stops at the list's ends and a fresh press goes round (the port went round
+    when held too).
+  - `src/game/picture.c`: `draw_alpha_set` / `draw_alpha_apply`, one alpha for every
+    picture, text and fill drawn while it is set (a window's fade over all its pieces);
+    `src/game/ui.c`: `UiPopup.slide` / `cursor_at` for a sliding list cursor.
+  - `tests/value_window_test.c` checks the slide offsets, the cursor times (step, going
+    round, 2-row lists, mouse) and the alpha.
+- **Why:** README known gap 4 (Parameter sub-menu animations).
+- **Real or guess or not tested:** times and distances read from the code (real); the
+  ease is the game's time-value curve (1 + e^-4 - e^(-4t/T)) as for the other windows.
+  Not read: Assign Button's checklist cursor (jumps, goes round when held) and a long
+  list's scroll ease. Not compared with PPSSPP; not tested on Windows.
+
 ## 2026-12-13: Customize Music cursor bars slide, track list scrolls smoothly
 
 - **Date:** 2026-12-13

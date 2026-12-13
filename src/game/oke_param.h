@@ -30,6 +30,16 @@ void param_draw(void);
 /* The direction / elevation editors cover the whole screen: the grid isn't drawn. */
 bool param_full_screen(void);
 bool param_reference_shown(void);
+/* The reference and info panels' alpha: they fade in over 1/6 s when the sub-menu
+ * opens (FUN_08a84270). */
+float param_panel_alpha(void);
+/* A value window's x offset t seconds after it opens: from half its width w to 0
+ * over 1/12 s (CListWnd FUN_0893c5d0, CPopupMenu FUN_08a6df74, CNumListWnd
+ * FUN_089e1624). */
+int param_slide_offset(int w, float t);
+/* CListWnd's cursor move time from row old to sel, pressed up (dir -1), down (1) or
+ * pointed at with the port's mouse (0): 1/6 s, 1/60 s going round. */
+float param_cursor_move_time(int old, int sel, int dir);
 int param_reference_x(void);
 int param_reference_y(void);
 /* CNumListWnd's number box inside its 0x8C wide window (FUN_089e2b14): its left and

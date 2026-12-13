@@ -242,7 +242,7 @@ void text_draw(const char *s, const TextStyle *st, int x, int y, int z, int *out
         return;
     /* CFontMngr::BeginDraw: textures on, the style's colour. */
     sceGuEnable(GU_TEXTURE_2D);
-    sceGuColor(st->color);
+    sceGuColor(draw_alpha_apply(st->color));
     sceGuTexWrap(1, 1);
     layout(s, st, 1, x, y, z, out_w, out_h);
     sceGuTexWrap(0, 0);
@@ -253,7 +253,7 @@ void text_draw_clip(const char *s, const TextStyle *st, int x, int y, int z, int
     if (!s || !font_init())
         return;
     sceGuEnable(GU_TEXTURE_2D);
-    sceGuColor(st->color);
+    sceGuColor(draw_alpha_apply(st->color));
     sceGuTexWrap(1, 1);
     layout_clip(s, st, 1, x, y, z, w, h, NULL, NULL);
     sceGuTexWrap(0, 0);

@@ -397,13 +397,33 @@ void picture_set_blend(int mode)
     sceGuBlendFunc(k_blend[mode].op, k_blend[mode].src, k_blend[mode].dst, 0xFFFFFFFF, k_blend[mode].fixb);
 }
 
+static float g_draw_alpha = 1.0f;
+
+void draw_alpha_set(float alpha)
+{
+    g_draw_alpha = alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha;
+}
+
+float draw_alpha_get(void)
+{
+    return g_draw_alpha;
+}
+
+uint32_t draw_alpha_apply(uint32_t color)
+{
+    if (g_draw_alpha >= 1.0f)
+        return color;
+    uint32_t a = (uint32_t)((float)(color >> 24) * g_draw_alpha + 0.5f);
+    return (color & 0xFFFFFFu) | a << 24;
+}
+
 void picture_draw_ex(const Picture *p, int x, int y, int z, int dstw, int dsth, int u, int v, int srcw,
                      int srch, int blend, uint32_t color, int wrapu, int wrapv, int flip, int corner)
 {
     if (!p)
         return;
     sceGuEnable(GU_TEXTURE_2D);
-    sceGuColor(color);
+    sceGuColor(draw_alpha_apply(color));
     picture_bind(p);
     if (blend != BLEND_ALPHA)
         picture_set_blend(blend);
