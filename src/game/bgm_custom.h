@@ -28,6 +28,10 @@ int bgm_custom_pane(void);
 int bgm_custom_list(void);
 int bgm_custom_track(void);
 int bgm_custom_top(void);
+/* For tests: the cursor bar's y in its pane's frame (pane 0 the lists, 1 the tracks),
+ * sliding or placed, and the tracks' scroll offset (17 px to 0). */
+float bgm_custom_bar_y(int pane);
+float bgm_custom_scroll(void);
 bool bgm_custom_ticked(int row);
 
 #endif

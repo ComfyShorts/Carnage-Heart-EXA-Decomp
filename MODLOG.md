@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Customize Music cursor bars slide, track list scrolls smoothly
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-music-slides` (not merged)
+- **What changed:** `src/game/bgm_custom.c` (System Menu > Customize Music, input
+  `FUN_08888af8`):
+  - both cursor bars (lists `+0x294`, tracks `+0x3FC`) slide to their new row over
+    1/12 s (`FUN_088b3f40`);
+  - the track list's rows slide 17 px over 1/12 s when it scrolls (`+0x564`,
+    `DAT_08bdc54c`);
+  - a wrap places everything at once;
+  - the bars' colours cross-fade 8 <-> 9 over 1/18 s when the pane changes
+    (`FUN_088b40ac`). The tracks' bar is now colour 9 while the lists take input, as in
+    the game (the port drew it colour 8 always);
+  - the white text inside a bar is drawn through a scissor on it, like the game's
+    stencil.
+  - `bgm_custom_bar_y` / `bgm_custom_scroll` for the test; `tests/bgm_custom_test.c`
+    checks the bar mid-slide, at rest, a wrap, and the 17 px scroll.
+- **Why:** README known gap 4 (Customize Music cursor and list scroll slides).
+- **Real or guess or not tested:** times, distances and colours read from the code
+  (real). The tracks' clip rectangle is a guess. The bar's breathing (`+0x114`) isn't
+  ported (its use in the draw wasn't found). Not compared with PPSSPP; not tested on
+  Windows.
+- **How to test:** System Menu > Customize Music: move up and down (the bar glides),
+  open a list (the bars' colours swap smoothly), scroll the tracks past the 12th (the
+  list slides up).
+
 ## 2026-12-13: Shop viewer and map window slide in; body hidden while the list moves
 
 - **Date:** 2026-12-13

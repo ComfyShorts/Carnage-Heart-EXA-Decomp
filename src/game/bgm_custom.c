@@ -25,8 +25,10 @@
  *     Music".
  * The cursor bar is the game's colour 8 in the pane that takes input and colour 9 in
  * the other (FUN_088b40ac). The panes slide in 50 pixels over 1/12 s (DAT_08bdc558).
- * The port's: the cursor and the list jump between rows where the game slides them
- * 17 pixels (+0x564, DAT_08bdc54c), and the cursor bar doesn't breathe. */
+ * The cursor bars slide between rows and the tracks scroll 17 px as in the game
+ * (see the struct below). The bar's breathing (+0x114, switched on for the pane that
+ * takes input by FUN_088b4284) isn't ported: where its value reaches the bar's draw
+ * wasn't found. */
 #include "bgm_custom.h"
 
 #include <stdio.h>
@@ -36,6 +38,7 @@
 
 #include "font.h"
 #include "gamedata.h"
+#include "gu.h"
 #include "key_guide.h"
 #include "mouse.h"
 #include "music.h"
@@ -74,7 +77,39 @@ static struct {
     bool work[FLAGS]; /* +0x57C */
     bool closed;
     Tween left, right; /* +0x58, +0x70 */
+    /* FUN_08888af8: the cursor bars (+0x294 lists, +0x3FC tracks) slide to their new
+     * row over 1/12 s (FUN_088b3f40, the bar's +0x158); the tracks slide 17 px when
+     * the list scrolls (+0x564, DAT_08bdc54c); a wrap places everything at once. The
+     * bars' colours cross-fade between 8 and 9 over 1/18 s when the pane changes
+     * (FUN_088b40ac: the bar's time / 1.5). */
+    Tween list_bar, track_bar, scroll, colour;
+    bool wrapped;
 } g;
+
+#define BAR_TIME (1.0f / 12.0f)      /* the bar's +0x158 (FUN_088b3c6c) */
+#define SCROLL_TIME (1.0f / 12.0f)   /* DAT_08bdc54c */
+#define COLOUR_TIME (1.0f / 18.0f)   /* FUN_088b40ac: +0x158 / 1.5 */
+
+static float list_bar_y(void)
+{
+    return g.list_bar.active ? tween_value(&g.list_bar) : (float)(6 + g.list * 0x11);
+}
+
+static float track_bar_y(void)
+{
+    return g.track_bar.active ? tween_value(&g.track_bar) : (float)(6 + (g.track - g.top) * 0x10);
+}
+
+/* Colour 8 at 0, colour 9 at 1. */
+static uint32_t bar_colour(float t)
+{
+    uint32_t a = ui_game_color(8, 0xFF), b = ui_game_color(9, 0xFF), c = 0xFF000000u;
+    for (int sh = 0; sh < 24; sh += 8) {
+        float v = (float)((a >> sh) & 0xFF) + ((float)((b >> sh) & 0xFF) - (float)((a >> sh) & 0xFF)) * t;
+        c |= (uint32_t)SDL_lroundf(v) << sh;
+    }
+    return c;
+}
 
 void bgm_custom_reset(void)
 {
@@ -92,6 +127,8 @@ int bgm_custom_pane(void) { return g.pane; }
 int bgm_custom_list(void) { return g.list; }
 int bgm_custom_track(void) { return g.track; }
 int bgm_custom_top(void) { return g.top; }
+float bgm_custom_bar_y(int pane) { return pane == 0 ? list_bar_y() : track_bar_y(); }
+float bgm_custom_scroll(void) { return tween_value(&g.scroll); }
 bool bgm_custom_ticked(int row) { return row >= 0 && row < FLAGS && g.work[row]; }
 
 const char *bgm_custom_help(void)
@@ -161,13 +198,17 @@ static int update_lists(void)
     if (repeat(PSP_CTRL_UP)) {
         if (g.list > 0)
             g.list--;
-        else if (pressed(PSP_CTRL_UP))
+        else if (pressed(PSP_CTRL_UP)) {
             g.list = 2;
+            g.wrapped = true;
+        }
     } else if (repeat(PSP_CTRL_DOWN)) {
         if (g.list < 2)
             g.list++;
-        else if (pressed(PSP_CTRL_DOWN))
+        else if (pressed(PSP_CTRL_DOWN)) {
             g.list = 0;
+            g.wrapped = true;
+        }
     }
     return 0;
 }
@@ -204,6 +245,7 @@ static int update_tracks(void)
         } else if (pressed(PSP_CTRL_UP)) {
             g.top = SDL_max(n - ROWS, 0);
             g.track = n - 1;
+            g.wrapped = true;
         }
     } else if (repeat(PSP_CTRL_DOWN)) {
         if (g.track < n - 1) {
@@ -212,6 +254,7 @@ static int update_tracks(void)
                 g.top++;
         } else if (pressed(PSP_CTRL_DOWN)) {
             g.track = g.top = 0;
+            g.wrapped = true;
         }
     }
     return 0;
@@ -251,8 +294,28 @@ bool bgm_custom_step(float dt, uint32_t press, uint32_t rep)
     k_repeat = rep | press;
     tween_step(&g.left, dt);
     tween_step(&g.right, dt);
-    int list = g.list, track = g.track;
+    tween_step(&g.list_bar, dt);
+    tween_step(&g.track_bar, dt);
+    tween_step(&g.scroll, dt);
+    tween_step(&g.colour, dt);
+    int list = g.list, track = g.track, top = g.top, pane = g.pane;
+    float old_list_y = list_bar_y(), old_track_y = track_bar_y();
+    g.wrapped = false;
     int se = g.pane == 0 ? update_lists() : update_tracks();
+    if (g.wrapped) {
+        g.list_bar = g.track_bar = g.scroll = (Tween){0};
+    } else {
+        if (g.top != top)
+            tween_start(&g.scroll, g.top > top ? 17.0f : -17.0f, 0.0f, SCROLL_TIME);
+        if (g.list != list)
+            tween_start(&g.list_bar, old_list_y, (float)(6 + g.list * 0x11), BAR_TIME);
+        if (g.track != track || g.top != top)
+            tween_start(&g.track_bar, old_track_y, (float)(6 + (g.track - g.top) * 0x10), BAR_TIME);
+    }
+    if (g.pane != pane) {
+        float from = g.colour.active ? tween_value(&g.colour) : (float)pane;
+        tween_start(&g.colour, from, (float)g.pane, COLOUR_TIME);
+    }
     if (se)
         sound_se(se, 1.0f);
     else if (list != g.list || track != g.track)
@@ -296,17 +359,29 @@ static void draw_lists(void)
 {
     int x = LEFT_X + (int)SDL_lroundf(tween_value(&g.left)), y = LEFT_Y;
     ui_frame(ui_part(0x9D), x, y, LEFT_W, LEFT_H, 12, 1.0f);
-    ui_fill(x + 8, y + 6 + g.list * 0x11, 0xFD, 0xD, ui_game_color(g.pane == 0 ? 8 : 9, 0xFF));
+    float colour_t = g.colour.active ? tween_value(&g.colour) : (float)g.pane;
+    int bar = y + (int)SDL_lroundf(list_bar_y());
+    ui_fill(x + 8, bar, 0xFD, 0xD, bar_colour(colour_t));
     TextStyle dark = style(8), white = style(0);
     for (int l = 0; l < 3; l++) {
         bool on = l == g.list;
         int ry = y + 7 + l * 0x11;
         char buf[256];
         ui_pic(ui_part(0x4B + 2 * l + (on ? 1 : 0)), x + 0xE, ry, 1.0f, false);
-        ui_text(list_text(l, buf, sizeof buf), on ? &white : &dark, x + 0x5A, ry, 1.0f);
+        ui_text(list_text(l, buf, sizeof buf), &dark, x + 0x5A, ry, 1.0f);
         if (g.pane == 0)
             mouse_target(&g.list, l, x + 8, y + 6 + l * 0x11, 0xFD, 0x11); /* port: mouse */
     }
+    /* The white text: the game draws it through a stencil of the bar, the port
+     * through a scissor on it. */
+    sceGuScissor(x + 8, bar, 0xFD, 0xD);
+    sceGuEnable(GU_SCISSOR_TEST);
+    for (int l = 0; l < 3; l++) {
+        char buf[256];
+        ui_text(list_text(l, buf, sizeof buf), &white, x + 0x5A, y + 7 + l * 0x11, 1.0f);
+    }
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
 }
 
 static void draw_tracks(void)
@@ -315,17 +390,44 @@ static void draw_tracks(void)
     int n = music_track_count();
     ui_frame(ui_part(0x9D), x, y, RIGHT_W, RIGHT_H, 12, 1.0f);
     TextStyle dark = style(8), white = style(0);
-    for (int i = 0; i < ROWS && g.top + i < n; i++) {
-        int idx = g.top + i, row = music_track_row(idx), ry = y + 6 + i * 0x10;
-        bool cur = idx == g.track;
-        if (cur)
-            ui_fill(x + 8, ry, 0xAF, 0xD, ui_game_color(8, 0xFF));
-        else if (bgm_custom_ticked(row))
+    /* Rows -1 .. ROWS, moved by the scroll slide and clipped to the rows' area (the
+     * clip rectangle is the port's guess); the ticked tracks' bars (colour 10), then
+     * the sliding cursor bar, then the titles dark, and white through the bar. */
+    int shift = (int)SDL_lroundf(tween_value(&g.scroll));
+    int clip_y0 = y + 6, clip_y1 = y + 6 + ROWS * 0x10;
+    float colour_t = g.colour.active ? tween_value(&g.colour) : (float)g.pane;
+    int bar = y + (int)SDL_lroundf(track_bar_y());
+    sceGuScissor(x, clip_y0, RIGHT_W, clip_y1 - clip_y0);
+    sceGuEnable(GU_SCISSOR_TEST);
+    for (int i = -1; i <= ROWS && g.top + i < n; i++) {
+        int idx = g.top + i;
+        if (idx < 0)
+            continue;
+        int row = music_track_row(idx), ry = y + 6 + i * 0x10 + shift;
+        if (bgm_custom_ticked(row))
             ui_fill(x + 8, ry, 0xAF, 0xD, ui_game_color(10, 0xFF));
-        char buf[40];
-        ui_text(track_title(row, buf, sizeof buf), cur ? &white : &dark, x + 0x11, ry + 1, 1.0f);
-        mouse_target(&g.track, idx, x + 8, ry - 1, 0xAF, 0x10); /* port: mouse */
     }
+    ui_fill(x + 8, bar, 0xAF, 0xD, bar_colour(1.0f - colour_t));
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            int y0 = SDL_max(bar, clip_y0), y1 = SDL_min(bar + 0xD, clip_y1);
+            if (y1 <= y0)
+                break;
+            sceGuScissor(x + 8, y0, 0xAF, y1 - y0);
+        }
+        for (int i = -1; i <= ROWS && g.top + i < n; i++) {
+            int idx = g.top + i;
+            if (idx < 0)
+                continue;
+            int row = music_track_row(idx), ry = y + 6 + i * 0x10 + shift;
+            char buf[40];
+            ui_text(track_title(row, buf, sizeof buf), pass ? &white : &dark, x + 0x11, ry + 1, 1.0f);
+        }
+    }
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+    for (int i = 0; i < ROWS && g.top + i < n; i++)
+        mouse_target(&g.track, g.top + i, x + 8, y + 6 + i * 0x10 - 1, 0xAF, 0x10); /* port: mouse */
     ui_scroll_bar(x + RIGHT_W, y, RIGHT_H, n, ROWS, g.top);
 }
 
