@@ -112,6 +112,7 @@ against the real game frame by frame.
 | Weapons: shots from the muzzle, launchers' lob and gravity, missiles and homing, Odin / missile-pod split, Napalm Rain fire, mines, Jamming Fog, railgun ground shock | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
 | Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height (not tested on Windows); option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
 | Energy (fuel) spent and recharged; an OKE at 0 stands still | Works | Owner tested: drain rates checked against PPSSPP | [battle.md](docs/battle.md) |
+| OKE shadows (the game's soft spot on the ground under each OKE) | Works in the cloud | Not reported; not compared with PPSSPP | [battle.md](docs/battle.md) |
 | Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls | Works | Not reported | [battle.md](docs/battle.md) |
 | Breakable scenery (Obst. Dam.), OKEs bumping into it, flying debris | Works in the cloud | Not reported | [battle.md](docs/battle.md) |
 | HUD, lock-on reticle, camera modes, battle menu, pause, Battle Speed, the OKE leaning into its aim | Works | Not reported | [battle.md](docs/battle.md) |
@@ -170,7 +171,7 @@ How the game does it: [network-play.md](docs/network-play.md).
 - Most battle weapons and effects follow the game's code but are **not compared with
   PPSSPP** frame by frame. In battle an OKE shows its body's default weapon shapes, as the
   code reads (not checked against PPSSPP).
-- OKEs cast no shadow. The game's debug menu, the Snapshot top-menu guide line and some
+- The game's debug menu, the Snapshot top-menu guide line and some
   small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
 - A Windows PC with a Linux PC in Network Play is new and not tested on Windows yet

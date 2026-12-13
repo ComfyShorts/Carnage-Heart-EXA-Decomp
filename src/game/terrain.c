@@ -1892,6 +1892,27 @@ void terrain_extent(const Terrain *t, float out[4])
     out[3] = t->size_z;
 }
 
+void terrain_cells(const Terrain *t, int *cells_x, int *cells_z)
+{
+    *cells_x = t ? t->cells_x : 0;
+    *cells_z = t ? t->cells_z : 0;
+}
+
+bool terrain_cell_quad(const Terrain *t, int iu, int iv, float out[4][3])
+{
+    if (!t || !t->verts || iu < 0 || iv < 0 || iu >= t->cells_x || iv >= t->cells_z)
+        return false;
+    int w = t->cells_x + 1;
+    for (int k = 0; k < 4; k++) {
+        /* the same vertices terrain_draw uses (and cell_verts copies) */
+        const TVertex *g = &t->verts[(iv * w + iu + k % 2) * 2 + k / 2];
+        out[k][0] = g->x;
+        out[k][1] = g->y;
+        out[k][2] = g->z;
+    }
+    return true;
+}
+
 /* CBattleScene +0xd4b84 (FUN_08862ce4): the highest point of the land grid's cell
  * boxes, the top of any cell corner. */
 float terrain_max_height(const Terrain *t)

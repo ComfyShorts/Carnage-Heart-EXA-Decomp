@@ -40,6 +40,13 @@ float terrain_visibility_rate(int map, float fallback);
 /* Field extent in world units: min x, min z, size x, size z. */
 void terrain_extent(const Terrain *t, float out[4]);
 
+/* The land grid: cells across x and z (the field's extent is terrain_extent). */
+void terrain_cells(const Terrain *t, int *cells_x, int *cells_z);
+/* Cell (iu, iv)'s four corners in world units, in the order the land draws them as a
+ * triangle strip: (iu, iv), (iu + 1, iv), (iu, iv + 1), (iu + 1, iv + 1). False
+ * outside the grid. */
+bool terrain_cell_quad(const Terrain *t, int iu, int iv, float out[4][3]);
+
 /* Ground height at a world position (clamped to the field). */
 float terrain_height(const Terrain *t, float x, float z);
 

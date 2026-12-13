@@ -16,6 +16,7 @@
 #include "menu_title.h"
 #include "ui.h"
 #include "savedata.h"
+#include "shadow.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -1090,6 +1091,22 @@ static void draw_oke3d(int i)
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
 }
 
+/* Each OKE's CShadowObj (CBattleOke +0x9640): put in the scene's draw list with
+ * the OKE (FUN_0883d220) and taken out with it, following bone 0 (FUN_08a71338 with
+ * FUN_08a6ae3c(model, 0) each frame); see shadow.c. A wreck that has flown apart has
+ * none. */
+static void draw_shadows3d(void)
+{
+    if (!g_scene.land)
+        return;
+    for (int i = 0; i < g_b.count; i++) {
+        ScePspFMatrix4 m;
+        if (g_oke_gone[i] || !oke_bone_world(i, 0, &m))
+            continue;
+        shadow_draw(g_scene.land, battle_record_body(&g_b.oke[i].rec), &m);
+    }
+}
+
 /* The body's camera row (16 bytes by body id at 0x08c79118): +0 the look-at height
  * over bone 0, +4 the pitch, +8 the distance; +0xc is where the body starts fading as
  * the camera comes near (FUN_08863888). The RC view's zoom distances (0x08c79370) and
@@ -2022,6 +2039,7 @@ static void draw_scene3d(void)
         }
     terrain_draw(g_scene.land);
     draw_scenery();
+    draw_shadows3d();
     oke_lights_on();
     for (int i = 0; i < g_b.count; i++)
         draw_oke3d(i);
