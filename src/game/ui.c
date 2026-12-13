@@ -279,6 +279,17 @@ void ui_menu_open(UiMenu *m)
     m->active = true;
 }
 
+/* FUN_08ad6f98 */
+void ui_menu_open_page(UiMenu *m)
+{
+    Picture *button = m->count > 0 ? ui_part(m->item[0].button) : NULL;
+    float half = button ? (float)(picture_width(button) / 2) : 0.0f; /* +0xa4, FUN_08ad62b0 */
+    tween_start(&m->fade, 0.0f, 1.0f, UI_PAGE_TIME);
+    tween_start(&m->slide, -half, 0.0f, UI_PAGE_TIME);
+    m->pulse_t = 0.0f;
+    m->active = true;
+}
+
 void ui_menu_close(UiMenu *m)
 {
     tween_start(&m->fade, tween_value(&m->fade), 0.0f, UI_TWEEN_TIME);
