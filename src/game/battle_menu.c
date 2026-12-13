@@ -379,6 +379,14 @@ static struct {
         const char *val[9];
     } mis_rule[5];          /* CMissionRegulationWnd: OKEs, weapons, CPUs, chips, setup */
     int mis_rule_rows;
+    /* The mission's rule check (FUN_0881bb74 -> CTeamDataWnd FUN_08a41874 against the
+     * CRegulationDataBase FUN_08886d0c builds) and Start Mission's state
+     * (FUN_0881c25c): its help id, greyed, and the card's breach text (+0x118). */
+    uint8_t mis_reg[REG_SIZE];
+    TeamBreach mis_breach;
+    int mis_start_help;
+    bool mis_start_off;
+    char mis_breach_text[0x200];
     int mis_pic_cur, mis_pic_prev, mis_pic_n; /* the stage pictures (+0x5C) */
     float mis_pic_time, mis_pic_fade;
     /* The top menu's item picture (+0x3C, FUN_08a60530 / FUN_08a605f8 / FUN_08a6070c):
@@ -1646,6 +1654,144 @@ static void build_mission_menu(void)
             ui_menu_add(&g.mission, s_mission(id + 3), id, id + 0x2D, PART_BF_MENB4, PART_BF_MENL4);
 }
 
+static int mission_word(int rec, uint32_t off, int fallback);
+static const char *oke_kind_name(int kind);
+static const char *name_at(uint32_t table, int i);
+
+/* FUN_08886d0c on the CBattleSettingInfo FUN_08836ed4 fills from mission record
+ * `rec` (the setting's fields are the record's + 0x44): the body kinds (+0x138), the
+ * weapons (+0x1CC), the CPUs (+0x2C0) and chips 1-0x35 (+0x2E0) as the record has
+ * them, chip 0x35 always, programs always and Manual by +0x3B8, the OKEs a team may
+ * field by +0x2BC (1 when not above 0). Options keep the ctor's (FUN_08a40d10) "all". */
+static void mission_regulation(int rec, uint8_t reg[REG_SIZE])
+{
+    memset(reg, 0, REG_SIZE);
+    for (int i = 1; i <= 10; i++)
+        reg[REG_OPTION + i] = 1;
+    reg[REG_CHIP] = 1; /* chip 0 isn't written: the ctor's */
+    for (int i = 0; i < 0x25; i++)
+        reg[REG_BODY + i] = mission_word(rec, 0x138 + 4u * (uint32_t)i, 1) != 0;
+    for (int i = 0; i < 0x3C; i++)
+        reg[REG_WEAPON + i] = mission_word(rec, 0x1CC + 4u * (uint32_t)i, 1) != 0;
+    for (int i = 0; i < 8; i++)
+        reg[REG_CPU + i] = mission_word(rec, 0x2C0 + 4u * (uint32_t)i, 1) != 0;
+    for (int i = 1; i < 0x36; i++)
+        reg[REG_CHIP + i] = mission_word(rec, 0x2E0 + 4u * (uint32_t)i, 1) != 0;
+    reg[REG_CHIP + 0x35] = 1;
+    reg[REG_KIND] = 1;
+    reg[REG_KIND + 1] = mission_word(rec, 0x3B8, 1) != 0;
+    int okes = mission_word(rec, 0x2BC, 3);
+    if (okes < 1)
+        okes = 1;
+    uint32_t o = (uint32_t)SDL_min(okes, 3);
+    memcpy(reg + REG_OKES, &o, sizeof o);
+}
+
+/* FUN_08b7c5c0 / FUN_08b7c75c's test: Story Mode with the hub's item 2 (CBriefingMngr
+ * ids at 0x08bfe330, FUN_0893a9fc) not open yet, the early lessons where the OKE is
+ * the game's: their own lines 0x1D / 0x30. */
+static bool mission_oke_is_lesson(void)
+{
+    if (!g.story)
+        return false;
+    for (int i = 0; i < 6; i++)
+        if ((int)gamedata_word(STORY_ITEMS + 4u * (uint32_t)i, (uint32_t)i) == 2) {
+            int st = savedata_menu_limit(i);
+            return st != 1 && st != 2;
+        }
+    return false;
+}
+
+/* FUN_08b7c75c: the mission team card's text for what breaks the rules, in the
+ * order the game tests: the team (0x1C / 0x1D unused, 0x1E too many OKEs with the
+ * rule's number, 0x1F too heavy, 0x20 a second manual OKE), then each member: its
+ * kind (0x21), a weapon (0x22), its CPU (0x23), a chip (0x24), overloaded (0x25), its
+ * setup (0x26), with the member's number. An option breach has no line. */
+static void mission_breach_text(const TeamBreach *r, bool lesson, char *out, size_t n)
+{
+    out[0] = 0;
+    if (r->team[BREACH_UNUSED]) {
+        SDL_snprintf(out, n, "%s", s_mission(lesson ? 0x1D : 0x1C));
+        return;
+    }
+    if (r->team[BREACH_COUNT]) {
+        char num[4];
+        SDL_snprintf(num, sizeof num, "%d", r->okes);
+        SDL_snprintf(out, n, s_mission(0x1E), num);
+        return;
+    }
+    if (r->team[BREACH_WEIGHT]) {
+        SDL_snprintf(out, n, "%s", s_mission(0x1F));
+        return;
+    }
+    if (r->team[BREACH_MANUAL]) {
+        SDL_snprintf(out, n, "%s", s_mission(0x20));
+        return;
+    }
+    for (int m = 0; m < 3; m++) {
+        char num[4];
+        SDL_snprintf(num, sizeof num, "%d", m + 1);
+        const int *b = r->oke[m];
+        if (b[BREACH_BODY] >= 0)
+            SDL_snprintf(out, n, s_mission(0x21), num, oke_kind_name(b[BREACH_BODY]));
+        else if (b[BREACH_WEAPON] >= 0)
+            SDL_snprintf(out, n, s_mission(0x22), num, name_at(WEAPON_NAMES, b[BREACH_WEAPON]));
+        else if (b[BREACH_CPU] >= 0)
+            SDL_snprintf(out, n, s_mission(0x23), num, name_at(CPU_NAMES, b[BREACH_CPU]));
+        else if (b[BREACH_CHIP] >= 0)
+            SDL_snprintf(out, n, s_mission(0x24), num, name_at(CHIP_NAMES, b[BREACH_CHIP]));
+        else if (b[BREACH_LOAD] >= 0)
+            SDL_snprintf(out, n, s_mission(0x25), num);
+        else if (b[BREACH_KIND] >= 0)
+            SDL_snprintf(out, n, s_mission(0x26), num, name_at(SETUP_NAMES, b[BREACH_KIND]));
+        else
+            continue;
+        return;
+    }
+}
+
+/* FUN_0881bb74 (the card checked against the mission's rules) and FUN_0881c25c
+ * (Start Mission's state): no team, or one the player can't field (FUN_088846f0),
+ * greys Start Mission with help 0x2F (0x30 in the early lessons); a team that breaks
+ * the rules greys it with help 0x2E and the card's breach text on the help line;
+ * else it is on, help 0x2E. Circle on it greyed only beeps (FUN_0881b328). */
+static void mission_check(void)
+{
+    memset(&g.mis_breach, 0, sizeof g.mis_breach);
+    g.mis_breach_text[0] = 0;
+    bool lesson = mission_oke_is_lesson();
+    bool breach = false;
+    if (g.arena_team >= 0 && g.mis_rec >= 0) {
+        breach = !team_rules_check_team(&g.mis_breach, g.arena_team, g.mis_reg);
+        if (breach)
+            mission_breach_text(&g.mis_breach, lesson, g.mis_breach_text, sizeof g.mis_breach_text);
+    }
+    if (g.arena_team < 0 || (breach && g.mis_breach.team[BREACH_UNUSED])) {
+        g.mis_start_off = true;
+        g.mis_start_help = lesson ? 0x30 : 0x2F;
+    } else {
+        g.mis_start_off = breach;
+        g.mis_start_help = 0x2E;
+    }
+    for (int i = 0; i < g.mission.count; i++)
+        if (g.mission.item[i].id == 1) {
+            g.mission.item[i].disabled = g.mis_start_off;
+            g.mission.item[i].help = g.mis_start_help;
+        }
+    static char last[0x240];
+    char now[0x240];
+    SDL_snprintf(now, sizeof now, "team %d, Start Mission %s (help 0x%X)%s%s", g.arena_team + 1,
+                 g.mis_start_off ? "greyed" : "on", g.mis_start_help, g.mis_breach_text[0] ? ": " : "",
+                 g.mis_breach_text);
+    if (strcmp(now, last)) {
+        SDL_strlcpy(last, now, sizeof last);
+        for (char *c = now; *c; c++)
+            if (*c == '\n')
+                *c = ' ';
+        SDL_Log("[battle-menu] mission rules: %s", now);
+    }
+}
+
 static void open_mission(void)
 {
     /* The card shows the save's mission team (FUN_08884880 -> +0x40C04) when it is a
@@ -1655,7 +1801,10 @@ static void open_mission(void)
     g.arena_team = t >= 0 && savedata_team_status(t) == 1 ? t : -1;
     g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
     mission_screen_load(savedata_story_battle());
+    if (g.mis_rec >= 0)
+        mission_regulation(g.mis_rec, g.mis_reg);
     build_mission_menu();
+    mission_check();
     push(SCR_MISSION);
     ui_menu_open(&g.mission);
     play_field(FIELD_MISSION);
@@ -1664,7 +1813,10 @@ static void open_mission(void)
 static int update_mission(void)
 {
     UiMenu *m = &g.mission;
-    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) { /* FUN_0881b328 */
+    mission_check(); /* the team may have changed under Select Team */
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0 && m->item[m->cursor].disabled) {
+        sound_se(SE_ERROR, 1.0f); /* FUN_0881b328: a greyed item (FUN_0881cd48(0xF)) */
+    } else if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) { /* FUN_0881b328 */
         sound_se(SE_DECIDE, 1.0f);
         UiMenuItem *it = &m->item[m->cursor];
         if (it->is_new) {
@@ -1678,11 +1830,7 @@ static int update_mission(void)
             g.teams_for_mission = true;
             g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
             push(SCR_TEAMS);
-        } else if (g.arena_team < 0) {
-            g.message = s_mission(0x2F); /* no-team-selected message */
-        } else if (savedata_team_count(g.arena_team) == 0) {
-            g.message = s_mission(0x1C); /* team-not-ready message */
-        } else { /* mode 6 */
+        } else { /* mode 6 (Start Mission is greyed while it can't start, mission_check) */
             g.ask_kind = ASK_MISSION;
             ui_ask_open(&g.ask, s_mission(0x27), s_test(31), s_test(32), 0);
             push(SCR_ASK);
@@ -1693,6 +1841,18 @@ static int update_mission(void)
         ui_menu_open(&g.select);
     }
     return 1;
+}
+
+/* CHelpWnd's colour (FUN_088ffe94): red for Start Mission's 0x2F-0x31 and the
+ * breach text (FUN_0881e6f4). */
+static int help_kind(void)
+{
+    if (top() == SCR_MISSION && g.mission.count && !g.message) {
+        const UiMenuItem *it = &g.mission.item[g.mission.cursor];
+        if (it->id == 1 && ((it->help >= 0x2F && it->help <= 0x31) || (it->help == 0x2E && g.mis_breach_text[0])))
+            return UI_HELP_ERROR;
+    }
+    return UI_HELP_NORMAL;
 }
 
 /* ---- per-screen input ---- */
@@ -2988,7 +3148,15 @@ static const char *help_text(void)
     case SCR_TEST: return s_test(g.test.item[g.test.cursor].help);
     case SCR_FIELD: return s_test(g.field.item[g.field.cursor].help);
     case SCR_ARENA: return s_arena(g.arena.item[g.arena.cursor].help);
-    case SCR_MISSION: return g.mission.count ? s_mission(g.mission.item[g.mission.cursor].help) : NULL;
+    case SCR_MISSION: { /* FUN_0881e6f4's case 1: Start Mission on a team that breaks the
+                         * rules shows the card's breach text */
+        if (!g.mission.count)
+            return NULL;
+        const UiMenuItem *it = &g.mission.item[g.mission.cursor];
+        if (it->id == 1 && it->help == 0x2E && g.mis_breach_text[0])
+            return g.mis_breach_text;
+        return s_mission(it->help);
+    }
     case SCR_TEST_SIDE: return s_test(g.side_popup.help[g.side_popup.cursor]);
     case SCR_TEST_TEAM: return team_members_help();
     case SCR_TEST_DAMAGE: return s_test(0x47 + g.damage.row); /* FUN_08826828 mode 0xF */
@@ -3996,7 +4164,7 @@ void battle_menu_draw(void)
     else if (g.picking)
         save_files_draw(&g.files);
     else if (top() != SCR_SCENE) /* the scene draws its own guide */
-        ui_help_draw(help_text());
+        ui_help_draw_kind(help_text(), help_kind());
     if (g.replay_files) /* a movie conversion's closing message */
         replay_files_draw();
     sceGuEnable(GU_TEXTURE_2D);
