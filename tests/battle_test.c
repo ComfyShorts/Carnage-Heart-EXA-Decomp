@@ -1675,6 +1675,53 @@ static int altitude_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --stun: the stun (+0xb144, FUN_0883de64). Its time by the CPU (class 0 never,
+ * faster ones longer) and, in a battle, that a stunned OKE's chip program and fire
+ * control stop until it runs out (FUN_08840494 / FUN_0884a8d4). */
+static int stun_test(int verbose)
+{
+    int fails = 0;
+    /* (random % (rate x share / 100) + 5) / 30 x class factor */
+    struct { int cpu, rate; uint32_t r; float want; } k[] = {
+        {0, 100, 0, 0.0f},                       /* TP-16: class 0, factor 0 */
+        {7, 100, 0, 5.0f / 30.0f},               /* the fastest at the least */
+        {7, 100, 199, 204.0f / 30.0f},           /* share 200: range 200 */
+        {7, 40, 79, 84.0f / 30.0f},              /* rate 40: range 80 */
+        {1, 40, 1000, (float)(1000 % 30 + 5) / 30.0f * 0.4f}, /* 90 c/s: share 75, range 30, class 1 */
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        float t = battle_stun_time(k[i].cpu, k[i].rate, k[i].r);
+        bool ok = fabsf(t - k[i].want) < 1e-4f;
+        if (verbose || !ok)
+            printf("%s stun time cpu %d rate %d random %u: %.4f (want %.4f)\n", ok ? "  " : "FAIL", k[i].cpu,
+                   k[i].rate, k[i].r, t, k[i].want);
+        fails += !ok;
+    }
+    static Battle b;
+    if (!altitude_battle(&b, 1, 2, 60)) {
+        printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
+        return -1;
+    }
+    Oke *a = &b.oke[0];
+    for (float t = 0; t < 0.5f; t += DT)
+        battle_sim_step(&b, DT);
+    a->stun_left = 1.0f;
+    PgChipVm before = a->vm;
+    int fired = a->shots_fired;
+    for (float t = 0; t < 0.9f; t += DT)
+        battle_sim_step(&b, DT);
+    bool frozen = memcmp(&before, &a->vm, sizeof before) == 0 && a->shots_fired == fired && a->stun_left > 0.0f;
+    for (float t = 0; t < 0.5f; t += DT)
+        battle_sim_step(&b, DT);
+    bool runs = a->stun_left == 0.0f && memcmp(&before, &a->vm, sizeof before) != 0;
+    if (verbose || !frozen || !runs)
+        printf("%s stunned for 1 s: program %s while stunned, %s after\n", frozen && runs ? "  " : "FAIL",
+               frozen ? "held" : "RAN", runs ? "runs" : "STILL HELD");
+    fails += !frozen || !runs;
+    printf("stun: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* --rules: the Test Program's Damage Settings and Conditions (CBattleParam +0x18 /
  * +0) in team battles. With Knock Down off no OKE ever falls; with Weapon Dam. off the
  * parts on weapon mounts keep their HP, with Armor Dam. off every other part does;
@@ -3929,6 +3976,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--jump")) all = 42;
         else if (!strcmp(argv[i], "--altitude")) all = 43;
         else if (!strcmp(argv[i], "--shadow")) all = 44;
+        else if (!strcmp(argv[i], "--stun")) all = 45;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -3997,6 +4045,7 @@ int main(int argc, char **argv)
                 : all == 42 ? jump_test(verbose)
                 : all == 43 ? altitude_test(verbose)
                 : all == 44 ? shadow_test(verbose)
+                : all == 45 ? stun_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

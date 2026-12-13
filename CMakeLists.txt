@@ -404,6 +404,9 @@ set_tests_properties(battle_altitude PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_shadow COMMAND chexa-battle-test --shadow -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_shadow PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_stun COMMAND chexa-battle-test --stun -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_stun PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_fire_rate COMMAND chexa-battle-test --fire-rate -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME battle_launcher COMMAND chexa-battle-test --launcher -v
@@ -560,18 +563,19 @@ set_tests_properties(mission_screen PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=off
 # Software Setup > Copy from Card > From Save Data (CSoftDesignMngr modes 0x20-0x25):
 # two Battle Data saves, the second one's card 2 copied over card 1's program.
 set(CHEXA_COPY_SAVES ${CMAKE_CURRENT_BINARY_DIR}/test-saves/copy-card)
-add_test(NAME copy_card_saves COMMAND ${CMAKE_COMMAND} -E env SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
-         sh -c "rm -rf '${CHEXA_COPY_SAVES}' && $<TARGET_FILE:chexa-pc> --disc '${CHEXA_TEST_DISC}' --saves '${CHEXA_COPY_SAVES}' --make-test-save TESTDATA --frames 1 && $<TARGET_FILE:chexa-pc> --disc '${CHEXA_TEST_DISC}' --saves '${CHEXA_COPY_SAVES}' --make-test-save OTHER --frames 1")
-set_tests_properties(copy_card_saves PROPERTIES FIXTURES_SETUP copy_card_saves SKIP_RETURN_CODE 77)
-add_test(NAME copy_card_from_save COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie
-         --press 70 down --press 90 circle --press 130 down --press 160 circle --press 200 circle
-         --press 400 up --press 410 up --press 430 circle --press 480 down --press 490 down --press 520 circle
-         --press 600 down --press 610 down --press 620 down --press 630 down --press 640 down --press 650 down
-         --press 660 down --press 700 circle --press 740 down --press 760 circle --press 800 circle
-         --press 870 circle --press 960 down --press 1000 circle --press 1040 left --press 1060 circle
-         --frames 1100 --saves ${CHEXA_COPY_SAVES})
+set(CHEXA_COPY_PRESSES --press 70 down --press 90 circle --press 130 down --press 160 circle --press 200 circle
+    --press 400 up --press 410 up --press 430 circle --press 480 down --press 490 down --press 520 circle
+    --press 600 down --press 610 down --press 620 down --press 630 down --press 640 down --press 650 down
+    --press 660 down --press 700 circle --press 740 down --press 760 circle --press 800 circle
+    --press 870 circle --press 960 down --press 1000 circle --press 1040 left --press 1060 circle)
+string(REPLACE ";" " " CHEXA_COPY_PRESSES "${CHEXA_COPY_PRESSES}")
+# One shell line: no disc folder -> 77 (skipped); else make the two saves, then the run.
+add_test(NAME copy_card_from_save COMMAND sh -c
+         "[ -d '${CHEXA_TEST_DISC}' ] || exit 77; rm -rf '${CHEXA_COPY_SAVES}' && \
+$<TARGET_FILE:chexa-pc> --disc '${CHEXA_TEST_DISC}' --saves '${CHEXA_COPY_SAVES}' --make-test-save TESTDATA --frames 1 >/dev/null 2>&1 && \
+$<TARGET_FILE:chexa-pc> --disc '${CHEXA_TEST_DISC}' --saves '${CHEXA_COPY_SAVES}' --make-test-save OTHER --frames 1 >/dev/null 2>&1 && \
+$<TARGET_FILE:chexa-pc> --disc '${CHEXA_TEST_DISC}' --startup --skip-movie ${CHEXA_COPY_PRESSES} --frames 1100 --saves '${CHEXA_COPY_SAVES}' 2>&1")
 set_tests_properties(copy_card_from_save PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
-                     FIXTURES_REQUIRED copy_card_saves
                      PASS_REGULAR_EXPRESSION "Copy from Card: the cards of OTHER.CHE.*software copied from card 2 of OTHER.CHE"
                      SKIP_RETURN_CODE 77)
 # --map on its own: the terrain without a model, then the normal exit (it used to crash

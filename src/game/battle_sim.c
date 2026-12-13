@@ -992,6 +992,7 @@ static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float
         s->attack = bullet_stat(bullet, 0);
         s->heat = bullet_stat(bullet, 1);
         s->flags = bullet_stat(bullet, 2);
+        s->stun = bullet_stat(bullet, 3);
         s->mine = -1;
         s->from = from;
         s->bullet = bullet;
@@ -1802,7 +1803,8 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0};
+            b->shots[i].stun = weapon_stat(weapon, 3);
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -2516,7 +2518,7 @@ static void fire_step(Oke *o, float dt)
 {
     bool ready[5];
     weapon_cool_step(o, dt, ready);
-    if (o->firing < 0 || o->energy <= 0.0f)
+    if (o->firing < 0 || o->energy <= 0.0f || o->stun_left > 0.0f) /* FUN_0884a8d4: stunned */
         return;
     int w = o->firing;
     bool scripted = o->motion.s && o->motion.s->count[0x2a + w] > 0;
@@ -3635,6 +3637,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->firing = -1;
     setup_parts(o);
     int cpu = oke_cpu_part(&o->rec);
+    o->cpu_part = cpu;
     pgchip_setup(&o->vm, &o->rec, battle_chip_speed(cpu));
     SDL_Log("[battle] side %d: CPU part %d, %d chips/s, main program %dx%d", side, cpu, o->vm.speed,
             o->vm.prog[0].width, o->vm.prog[0].width);
@@ -3849,6 +3852,9 @@ static void oke_step(Oke *o, float dt)
         o->react_left -= dt;
     if (o->down_left > 0.0f)
         o->down_left -= dt;
+    /* FUN_08851d30: the stun runs out by the frame time */
+    if (o->stun_left > 0.0f && (o->stun_left -= dt) < 1e-5f)
+        o->stun_left = 0.0f;
     /* Running options count down by the frame time (FUN_08851d30, the option loop
      * after the 30 Hz frames: +0xa2b0 - dt); alerts the same way (a guess). */
     for (int i = 0; i < OKE_OPTIONS; i++)
@@ -3870,8 +3876,9 @@ static void oke_step(Oke *o, float dt)
     o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
         aim_hold(o);
-        sight_tick(o);
-        if (o->energy > 0.0f) /* FUN_08840be4 only runs with energy */
+        if (o->stun_left <= 0.0f) /* FUN_0884a8d4: no sight while stunned */
+            sight_tick(o);
+        if (o->energy > 0.0f && o->stun_left <= 0.0f) /* FUN_08840be4: energy, not stunned */
             home_tick(o);
     }
     for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
@@ -3898,7 +3905,8 @@ static void oke_step(Oke *o, float dt)
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
             o->obs_last_heading = o->heading;
             float done = o->act == ACT_MOVE ? hypotf(o->x - o->obs_x, o->y - o->obs_y) : o->obs_turned;
-            if (done >= o->obs_amount || !oke_motion_busy(&o->motion)) {
+            /* the observer doesn't run while stunned (FUN_08840494) */
+            if ((done >= o->obs_amount && o->stun_left <= 0.0f) || !oke_motion_busy(&o->motion)) {
                 oke_motion_stop(&o->motion);
                 o->scripted = false;
                 o->act = ACT_NONE;
@@ -4091,6 +4099,37 @@ static bool part_takes_damage(const Oke *o, int bone)
     return !o->battle->damage_off[weapon_part ? 1 : 2];
 }
 
+/* FUN_0883de64: stun OKE `o` hit on part `part` at `rate` (a bullet's +0xc, 100 for
+ * the melee case) unless it is stunned already or that part carries live type 5
+ * additional armour. The time is (random % (rate x speed share / 100) + 5) / 30 s x the
+ * CPU class's factor: the share is the CPU's chips per second x 200 / CPU 7's
+ * (FUN_0885671c, 0x08bd5f88), the factor 0, 0.4, 0.7 or 1 by class (FUN_0885676c,
+ * 0x08bd5fd0 by 0x08bd5f68), so a faster CPU stays stunned longer and class 0 not at
+ * all. The game would divide by zero on a zero range; the port then takes 0. */
+float battle_stun_time(int cpu, int rate, uint32_t random)
+{
+    if (cpu < 0 || cpu > 7)
+        return 0.0f;
+    int class = (int)gamedata_word(0x003D1F68u + 4u * (uint32_t)cpu, 0);
+    int speed7 = (int)gamedata_word(0x003D1F88u + 4u * 7u, 240);
+    int share = speed7 > 0 ? (int)gamedata_word(0x003D1F88u + 4u * (uint32_t)cpu, 0) * 200 / speed7 : 0;
+    float factor = class >= 0 && class < 4 ? float_at(0x003D1FD0u + 4u * (uint32_t)class, 0.0f) : 0.0f;
+    int range = rate * share / 100;
+    uint32_t r = range > 0 ? random % (uint32_t)range : 0;
+    return (float)(int)(r + 5) * 0.033333335f * factor;
+}
+
+static void stun(Oke *o, int part, int rate)
+{
+    if (o->stun_left > 0.0f)
+        return;
+    if (o->armour_type == 5 && part >= 0 && part < OKE_BONES && o->part_hp[part] > 0)
+        return;
+    o->stun_left += battle_stun_time(o->cpu_part, rate, rnd(o->battle));
+    if (o->stun_left > 0.0f)
+        SDL_Log("[battle] OKE %d stunned for %.2f s (rate %d)", o->index, o->stun_left, rate);
+}
+
 static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, float hy)
 {
     int attack = s->attack, heat = s->heat;
@@ -4132,6 +4171,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
             e->overkill -= e->hp;
         e->hp = 0;
     }
+    if (s->flags & 4) /* FUN_0884d284 after the heat: a stunning bullet */
+        stun(e, bone, s->stun);
     bool part_damage = bone >= 0 && part_takes_damage(e, bone);
     if (bone >= 0 && e->part_hp[bone] > 0 && part_damage) {
         e->part_hp[bone] -= dmg;
@@ -4382,7 +4423,13 @@ static void melee_frame(Battle *b)
                     s.vx = sinf(o->heading * DEG);
                     s.vy = -cosf(o->heading * DEG);
                     const OkeBox *bx = &e->motion.s->box[k];
+                    /* FUN_0883dfa0 / FUN_0883ddc0: type 6 armour on a part still on
+                     * stuns the attacker, on its segment's part (FUN_08849860) */
+                    bool shock = e->armour_type == 6 && bx->bone >= 0 && bx->bone < OKE_BONES &&
+                                 e->part_hp[bx->bone] > 0;
                     receive_hit(e, &s, bx->bone, bx->cls, at[0], at[2]);
+                    if (shock)
+                        stun(o, o->motion.s ? o->motion.s->attack_bone[n] : -1, 100);
                     o->hits++;
                     o->melee_hits++;
                     SDL_Log("[battle] OKE %d's attack segment %d hits OKE %d (box %d) for %d: HP %d", o->index, n,
@@ -5141,7 +5188,7 @@ void battle_sim_step(Battle *b, float dt)
     b->time += dt;
     uint64_t perf_t0 = PERF_BEGIN();
     for (int i = 0; i < b->count; i++)
-        if (b->oke[i].hp > 0)
+        if (b->oke[i].hp > 0 && b->oke[i].stun_left <= 0.0f) /* FUN_08840494: not while stunned */
             pgchip_update(&b->oke[i].vm, dt, &b->oke[i].base, b->history[i]);
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)

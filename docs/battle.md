@@ -193,7 +193,8 @@ without hit boxes keep the old circles.
 | Hit every frame a segment overlaps, first box only | **Real** (the loop in `FUN_08865a2c`) |
 | Melee damage, defence 0.4, knock-back along the attacker's facing | **Real** for the numbers. The knock-back direction is the attacker's facing, read from the record's `+0x50` vector of the attacker: assumed to be its forward axis |
 | Melee only against the other team | Guess: the game's pair list isn't read; shots don't hit friends in the port either |
-| Armour type 6 hurting the attacker's arm (`FUN_0883de48`), the swing's homing turn (`FUN_08840be4`), command 0x20E's dash | Not ported |
+| Armour type 6 stunning the attacker (`FUN_0883dfa0` / `FUN_0883ddc0` → `FUN_0883de48`) | **Real** (2026-12-13): a segment that hits a part still on of an OKE with type 6 additional armour stuns the attacker at rate 100, on the segment's part (see "Stun" below) |
+| Command 0x20E's dash | Not ported |
 | Wreck timing, bursts and blast; their sounds | **Real**. The 0.5 base is the value the decompiled code holds there; the crash option's blast damage isn't ported |
 | Swing, hit, burst and wreck sounds | **Real** numbers (0x44, 0x56, 0x2E, 0x49 for these bodies) |
 | The effects themselves | **Real** models: the melee hit (0x07 `ef_dm00`), each burst (0x12 `ef_exp00`) and the blast (0x2d `ef_exp03`) play the game's own effect models (see "Effects, explosions") |
@@ -637,6 +638,23 @@ doubles `+0x9f8c` (the 500 Counter and Lock-On and Input Counter 0x24 use); type
 scales something by 0.7 (one running) or 0.4 (two); type 6 takes 20 or 40 off and
 types 2-3 add 10 to a percentage (`FUN_088416dc`, which also uses the HP percentage);
 type 8 is in `FUN_08842760`.
+
+**Stun (CBattleOke `+0xb144`, `FUN_0883de64`; 2026-12-13).** A hit record with flag 4
+(bullets 6, 7 and 22, of weapons 7, 8 and 23; rate = the record's `+0xc`, bullet row word 3:
+40, 60, 100) stuns the OKE it hits after the heat (`FUN_0884d284`); type 6 additional
+armour stuns a melee attacker at rate 100 (above). Nothing happens if the OKE is stunned
+already, or if it has type 5 additional armour and the hit part is still on. The time is
+(random % (rate x share / 100) + 5) / 30 s x factor, with share = the CPU's chips per
+second x 200 / CPU 7's (`FUN_0885671c`, `0x08bd5f88`) and factor 0 / 0.4 / 0.7 / 1 by
+the CPU's class (`FUN_0885676c`, `0x08bd5fd0` by `0x08bd5f68`): a faster CPU stays
+stunned longer, a class 0 CPU (TP-16) never. It runs out by the frame time
+(`FUN_08851d30`). While it runs: the chip program and the move observer stop
+(`FUN_08840494` skips `CBattleOkePgChip::Update` `FUN_088573dc`), the fire control and
+the sight stop (`FUN_0884a8d4`), and the attack's homing turn (`FUN_08840be4`) and
+`FUN_088503e4` are skipped. Port: `stun`, `battle_stun_time` in `battle_sim.c`; test
+`battle_stun`. **Not ported:** a per-part timer in `FUN_08851d30` that the stun zeroes
+(its use wasn't read); nothing is drawn for a stunned OKE (whether the game shows
+anything wasn't found). Not compared with PPSSPP.
 
 **Alert (0x34, `FUN_08848474` -> `FUN_08900e1c`), state only.** The OKE's alert object
 (`+0xb56c`) gets display type b3 and sound type b2, each for b4 seconds; 5 turns that
