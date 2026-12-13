@@ -6,6 +6,8 @@
 
 #include <stdbool.h>
 
+#include "debug_sound.h"
+
 extern bool g_debug_menu; /* --debug-menu: start in the debug menu */
 
 enum {
@@ -33,6 +35,10 @@ const char *debug_menu_note(void);
 bool debug_menu_in_design(void);
 /* Steps with the given buttons pressed (for the test; no pad). */
 int debug_menu_step(float dt, unsigned pressed);
+/* The same with the three kinds of press (the sound tests use repeat and trigger). */
+int debug_menu_step_pad(float dt, const DebugPad *pad);
+/* Is a SOUND TEST tool open? */
+bool debug_menu_in_sound(void);
 
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest
  * bit on the left): row r of character c. */

@@ -60,6 +60,11 @@ enum { SOUND_CAT_MUSIC = 0, SOUND_CAT_VOICE = 1, SOUND_CAT_SE = 2, SOUND_CATS = 
 void sound_set_category_volume(int cat, float volume);
 float sound_category_volume(int cat);
 
+/* For the debug menu's SE TEST: the SE table's rows, row `id` (0x38 bytes, NULL out of
+ * range), and stop every effect (FUN_08b27a60). */
+int sound_se_count(void);
+const uint8_t *sound_se_row(int id);
+void sound_se_stop_all(void);
 /* Once a frame: the delayed effects (the table's random delays). */
 void sound_update(void);
 

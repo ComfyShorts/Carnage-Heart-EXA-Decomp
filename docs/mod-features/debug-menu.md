@@ -45,13 +45,37 @@ There are no sounds, as in the game.
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
 | BATTLE MODE | Opens the Battle Mode top menu with a Battle Mode game's set-up; leaving it (back to the title) comes back to the debug menu (by the code; not tried yet) |
-| SOUND TEST | Opens its sub-menu (BGM TEST, SE TEST, VOICE TEST); **not ported yet** |
+| SOUND TEST | Opens its sub-menu: BGM TEST, SE TEST and VOICE TEST work (see below) |
 | BRIEFING, BATTLE SCENE, OKE EDIT, DIALOG TEST, NET PLAY TEST | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Calls an empty function in the retail game, as far as read |
 
 An item that isn't ported shows "(not ported yet)" at the top right and stays on the
 menu. The tools come one at a time in later pull requests.
+
+## SOUND TEST
+
+The three tools list the game's music tracks (BGM, 54), sound effects (SE, 242) or
+scene voice files (VOICE, 29), 20 rows at a time, with the master volume at the top.
+The columns are the game's own: BGM shows each track's number, title, volume and file
+number; SE shows each effect's bank, program and settings; VOICE shows each file and its
+speaker's volume.
+
+| PSP button | Keyboard (defaults) | What it does |
+|---|---|---|
+| Up / Down (hold to repeat) | arrow keys | Move the `*`; the list scrolls at the ends. A fresh press at the first or last row jumps to the other end |
+| L / R (hold to repeat) | your L / R keys | 20 rows up / down |
+| Left / Right (hold to repeat) | arrow keys | Master volume -1 / +1 %. A fresh press at 0 or 100 wraps around |
+| Circle | your circle key | Play the chosen track, effect or voice |
+| Square | your square key | Stop (music and voices fade out in 0.2 s; SE stops every effect) |
+| Cross | your cross key | Volume back as it was, stop, back to the SOUND TEST list |
+
+Not ported: triangle in SE TEST (in the game it changes a setting of the playing
+effect; which one wasn't read), and select (the game reloads its tables; the port's are
+already loaded, so it only logs a line).
+
+The port's "master volume" is its music / effects / voice volume (the one System Menu >
+Sound Levels sets). Cross puts back the value from when the tool opened.
 
 ## Limits
 
