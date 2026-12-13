@@ -940,6 +940,11 @@ bool scene_start(const char *path, const char *id)
     return true;
 }
 
+bool scene_active(void)
+{
+    return w.active;
+}
+
 void scene_stop(void)
 {
     if (w.active && !s_headless)

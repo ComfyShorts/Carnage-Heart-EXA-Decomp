@@ -142,6 +142,8 @@ typedef struct UiMenuItem {
     int button, cursor; /* parts indices */
     bool disabled, is_new;
     const char *value; /* drawn right-aligned in the button, or NULL */
+    int guide;         /* the item's menu limit word + 1 for the lesson guide arrow
+                          (lesson_guide.h), 0 none */
 } UiMenuItem;
 
 typedef struct UiMenu {

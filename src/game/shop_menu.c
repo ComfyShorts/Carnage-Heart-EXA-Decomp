@@ -26,6 +26,7 @@
 #include "font.h"
 #include "gamedata.h"
 #include "gu.h"
+#include "lesson_guide.h"
 #include "numeric.h"
 #include "oke_menu.h"
 #include "oke_parts.h"
@@ -167,8 +168,12 @@ static int build_top_menu(void)
     int keep = g.top.cursor;
     ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int cat = 0; cat < CATEGORIES; cat++)
-        if (category_shown(cat))
-            ui_menu_add(&g.top, design_string(0xB0 + cat, 1), cat + 1, 0x118 + cat + 1, PART_BF_MENB5, PART_BF_MENL5);
+        if (category_shown(cat)) {
+            UiMenuItem *it =
+                ui_menu_add(&g.top, design_string(0xB0 + cat, 1), cat + 1, 0x118 + cat + 1, PART_BF_MENB5, PART_BF_MENL5);
+            if (it) /* FUN_0893b4a4: the lesson guide by FUN_0893c16c(6, cat) */
+                it->guide = LIMIT_SHOP + cat + 1;
+        }
     g.top.cursor = keep < g.top.count ? keep : g.top.count - 1;
     if (g.top.cursor < 0)
         g.top.cursor = 0;
@@ -601,6 +606,7 @@ void shop_menu_draw(void)
     tt[tn++] = (MenuTitle){nz(gamedata_string(S_SHOP)), MTW_COLOR_SHOP};
     if (g.mode != MODE_TOP && g.top.count > 0)
         tt[tn++] = (MenuTitle){g.top.item[g.top.cursor].text, MTW_COLOR_SHOP};
+    menu_title_guide(GUIDE_SCREEN_SHOP, 0); /* FUN_08a74058 */
     menu_title_draw(tt, tn);
     battle_menu_draw_vp(); /* CShopMngr +0x6E4, refreshed every frame (FUN_08a74058) */
     if (g.mode == MODE_TOP) {

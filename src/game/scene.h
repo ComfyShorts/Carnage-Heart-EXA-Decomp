@@ -30,6 +30,9 @@ void scene_draw(void);
 /* Frees the script and the pictures. */
 void scene_stop(void);
 
+/* Is a script window up (the game's +0x45D50, FUN_0889e234)? */
+bool scene_active(void);
+
 /* Runs the script to its end at once for its effects on the save (variables, the
  * mission, hidden scripts), drawing and playing nothing: --story-step uses it for the
  * scenes before the step it starts at. */

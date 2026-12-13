@@ -143,6 +143,7 @@ int savedata_story_step(void);
 void savedata_set_story_step(int step);
 int savedata_story_battle(void);
 void savedata_story_set_2b28(int v); /* FUN_0889d574 */
+int savedata_story_2b28(void);       /* FUN_0889d56c: the lesson guide's entry, -1 none */
 void savedata_set_story_battle(int mission);
 /* The lesson cards (CLectureCredit's 49 records): a state byte (bit 0 the lesson is
  * done) and an offered word (bit 0 the card is listed). */

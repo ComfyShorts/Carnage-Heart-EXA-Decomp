@@ -809,6 +809,7 @@ static void build_menu(void)
         if (!savedata_menu_limit(LIMIT_SOFTWARE + id))
             continue;
         ui_menu_add(&g.menu, sstr(0x12 + id), id, 0x231 + id, PART_BF_MENB2, PART_BF_MENL2);
+        g.menu.item[g.menu.count - 1].guide = LIMIT_SOFTWARE + id + 1; /* FUN_0893aca0: (3, id) */
         if (id == ITEM_EXAMPLE && !examples_listed()) { /* FUN_08a83778: none to list */
             g.menu.item[g.menu.count - 1].disabled = true;
             g.menu.item[g.menu.count - 1].help = 0x2A2;

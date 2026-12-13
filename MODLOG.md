@@ -6,6 +6,38 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Story Mode: the lessons' guide arrows
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-lesson-guide` (not merged)
+- **What changed:**
+  - `src/game/lesson_guide.c/.h` (new): the lesson's guide entry (`+0x2B28`, ops
+    0x2D / 0x2E), its (group, item) pair from the EBOOT's table at `0x08c815f8`, the
+    item check (`FUN_0893c16c`) and the screen check (`FUN_0895ea0c`).
+  - `src/game/ui.c/.h`: `UiMenuItem.guide`; menus draw the bobbing left arrow
+    (`bf_u_arr0`) beside the item the lesson leads to (`FUN_08897248`, `FUN_08899078`).
+  - `src/game/menu_title.c/.h`: `menu_title_guide`; the title bands show the circle
+    button and the U-turn arrow when the lesson's item is elsewhere (`FUN_089610ac`,
+    +0x57C), not while a script window is up.
+  - The menus set their items' words: the hub, OKE Configuration, Customize, Hardware,
+    Software, Team Formation, Battle, Test Program, its field menu, Battle Arena,
+    Mission, Matchmaking, Shop, System Menu. Their screens set the title check.
+  - `key_guide_draw_key` (one button), `savedata_story_2b28`, `scene_active`.
+  - `tests/lesson_guide_test.c`, ctest `lesson_guide`.
+  - Docs: story.md, screens.md, DESIGN.md plan.
+- **Why:** README known gap 4 ("lesson input lock"). The game locks nothing; the
+  old note was a misreading.
+- **Real or guess or not tested:** rules, places, pictures and the 0.4 s bob read from
+  the code; which manager's title check wins when two run in the same frame (OKE
+  Configuration with Hardware or Software open) is a guess (the sub-screen's). The
+  battle menu's guide (group 8) isn't drawn. Cloud shots with a temporary hack forcing
+  the entry: the arrow on the hub's OKE Configuration, on OKE Configuration's Hardware
+  and Hardware's CPU, and the mark on Battle's title. Not compared with PPSSPP; not
+  tested on Windows; not seen in a real lesson run.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Story Mode,
+  take a lesson that asks you to open a menu: an arrow bobs beside the item to choose,
+  and on a wrong screen the title band shows the circle button and a U-turn arrow.
+
 ## 2026-12-13: Docs: crash option blast and shields are already ported
 
 - **Date:** 2026-12-13

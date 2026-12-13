@@ -323,3 +323,20 @@ void key_guide_draw(const char *text, Picture *sheet, const TextStyle *st, int x
     }
     sceGuEnable(GU_BLEND);
 }
+
+/* FUN_0891d2f4 for one key at (x, y): the PSP picture from `sheet`, or the port's key
+ * cap when the prompts are the PC's. */
+void key_guide_draw_key(int key, Picture *sheet, int x, int y, float alpha)
+{
+    if (key < 0 || key >= KEY_TYPES)
+        return;
+    if (pc_key(key)) {
+        key_prompt_draw(key_prompt_menu(key), false, x, y, key_h(KEY_CIRCLE), alpha);
+    } else if (key == KEY_SELECT2) {
+        draw_key(sheet, rect_at(KEY_PAIR_A), x, y + 1, alpha);
+        draw_key(sheet, rect_at(KEY_PAIR_B), x + 0x12, y + 4, alpha);
+    } else {
+        draw_key(sheet, rect_at(KEY_RECTS + 4u * (uint32_t)key), x, y, alpha);
+    }
+    sceGuEnable(GU_BLEND);
+}

@@ -14,8 +14,10 @@
  *   the draw FUN_089610ac: oldest first, the band at (x, y) and its text at
  *     (x + 0x36, y + 3); at rest band i of n is at x = (n - 1 - i) * 14 - 30,
  *     y = -(n - 1 - i) * 3.
- * Not ported: the guide arrow and button picture beside the top band (u_arr0 and
- * cm_btn_p, shown when +0x57C is set by FUN_0895ed24). */
+ * The lesson guide's mark (+0x57C, set by FUN_0895ed24 from FUN_0895ea0c): while no
+ * script window is up (+0x45D50), the circle button (+0x598, cm_btn_p) at the newest
+ * band's (x + 0xDC, y + 0xD) and bf_u_arr0's U-turn at (x + 0xF0, y + 2 + bob), the
+ * bob easing 10 -> 0 over 0.4 s again and again (+0x580 .. +0x590). */
 #include "menu_title.h"
 
 #include <math.h>
@@ -24,8 +26,11 @@
 #include <SDL3/SDL.h>
 
 #include "font.h"
+#include "key_guide.h"
+#include "lesson_guide.h"
 #include "picture.h"
 #include "psp_shim.h"
+#include "scene.h"
 #include "ui.h"
 
 #define TEXT_MAX 0x51
@@ -224,6 +229,22 @@ int menu_title_shown(int i, int *x, int *y, int *colour, const char **text)
     return 1;
 }
 
+static struct {
+    uint32_t frame;
+    int screen, arg;
+    bool set;
+} s_guide;
+
+void menu_title_guide(int screen, int arg)
+{
+    s_guide.frame = psp_display_frame_count();
+    s_guide.screen = screen;
+    s_guide.arg = arg;
+    s_guide.set = true;
+}
+
+#define PART_CM_BTN_P 0xE0 /* parts/bf/cm_btn_p */
+
 void menu_title_draw(const MenuTitle *titles, int n)
 {
     /* the update runs once a frame, however many times a screen draws the bands */
@@ -243,5 +264,12 @@ void menu_title_draw(const MenuTitle *titles, int n)
         place(i, &x, &y);
         ui_pic(band(g.colour[i]), x, y, 1.0f, false);
         ui_text(g.text[i], &st, x + 0x36, y + 3, 1.0f);
+    }
+    if (g.count > 0 && s_guide.set && s_guide.frame == frame && !scene_active() &&
+        lesson_guide_back(s_guide.screen, s_guide.arg)) {
+        int x, y;
+        place(g.count - 1, &x, &y);
+        key_guide_draw_key(KEY_CIRCLE, ui_part(PART_CM_BTN_P), x + 0xDC, y + 0xD, 1.0f);
+        lesson_guide_arrow(true, x + 0xF0, y + 2 + lesson_guide_bob(10.0f, lesson_guide_time()), 1.0f);
     }
 }
