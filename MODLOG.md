@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: OKEs cast the game's shadow
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-shadows` (not merged)
+- **What changed:** every OKE in battle now has the game's shadow: a soft dark spot
+  (`shadow/kage00.gim` round, or `kage01.gim` rounded square for the long bodies) on
+  the ground under it, twice the body's shadow box, turned with the OKE and lying on
+  the land's cells so it follows the hills. New `src/game/shadow.c`, drawn from
+  `battle.c` after the land and scenery; `terrain.c` gives the cells' corners.
+- **Why:** README known gap ("OKEs cast no shadow").
+- **Real or guess or not tested:**
+  - pictures, per-body table (`0x08c8a120`), spot size and placement, cell choice,
+    projection and render states: real (Ghidra export, `FUN_08a711a8`,
+    `FUN_08a713cc`, `FUN_08a718e0`, `FUN_08a71828`).
+  - the blend (the game's draw keeps the scene's), fog restored after, and drawing
+    before the OKEs: guess.
+  - the look: checked only on a cloud screenshot (Mission 1, before / after); not
+    compared with PPSSPP; Windows not tested.
+- **How to test:** `ctest -R battle_shadow` (needs `CHEXA_DISC`). In the game, any
+  battle: a dark soft spot under each OKE, also under flying ones (on the ground).
+- **Docs updated:** `docs/battle.md` ("Shadows"), `docs/startup.md`, `README.md`.
+- **Known gaps:** not in the 3D previews that use `battle_preview_draw`; the land's
+  3 x 3 divided cells don't exist in the port, so the shadow uses the 2 x 2 cells.
+
 ## 2026-12-12: Official art left out of the Windows package (build scripts only)
 
 - **Date:** 2026-12-12

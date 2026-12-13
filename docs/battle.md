@@ -1113,6 +1113,44 @@ from battle.c `debris_collide`. Test `battle_scenery_block` (d); seen in a cloud
 player's OKE: four fragments hit it for 30-51). **Not ported yet**: the Scan for Obstacles chip, the `piece_*`
 boxes as scenery. Not tested on Windows or against PPSSPP.
 
+### Shadows
+
+Ported 2026-12-13 (`src/game/shadow.c`). The game doesn't cast the model's shadow:
+each OKE has a `CShadowObj` (`CBattleOke +0x9640`, ctor `FUN_08a71104`) that lays a
+soft dark picture on the ground under it.
+
+- **Pictures** (`CShadowMgr::LoadTexture`, `FUN_08a70f1c`): `shadow/kage00.gim` (round)
+  and `shadow/kage01.gim` (rounded square), 32 x 32, 4-bit, black with alpha up to
+  about 0x9F / 0xB1, transparent at the edges.
+- **Per body** (`CShadowObj::Setup`, `FUN_08a711a8`, table `0x08c8a120`, 0x1c a body):
+  the picture (word 0) and a box's min (+4) and max (+0x10) across and along the body.
+  The spot is twice the box, centred on the box's middle: size = 2 (max - min), offset
+  = (max - min) / 2 - max + size / 2. Long bodies use the square picture and a box
+  reaching further back.
+- **Each frame** the spot follows bone 0's world matrix (`FUN_08a71338` with
+  `FUN_08a6ae3c(model, 0)`, in the OKE's update). The OKE adds it to the scene's draw
+  list with its model (`FUN_0883d220`) and takes it out when it is removed.
+- **The draw** (`FUN_08a718e0`): the facing is bone 0's z axis across the ground (its y
+  axis when that is upright); `FUN_08a713cc` builds the unit square to world matrix
+  (scale by size, move by -offset, turn to the facing, move to bone 0) and its
+  inverse. The square's corners give the land cells it covers (truncated, kept to the
+  grid); each cell is drawn again (`FUN_08a7164c`: 2 x 2 vertices, or 3 x 3 where the
+  land grid divides the cell) with u, v from the inverse, so the picture lies on the
+  ground and follows the hills. States (`FUN_08a71828` / `FUN_08a718bc`): no depth
+  writes, dither, fog and lighting off, texture modulated with its alpha, clamped,
+  white, model matrix identity (world vertices, vertex type 0x983); depth writes and
+  dither back on after.
+
+The port draws the shadows after the land and scenery, before the OKEs, on the land's
+own cell vertices (`terrain_cell_quad`; the port's land has no 3 x 3 cells), with its
+normal alpha blend. **Guesses:** the blend (the game's draw leaves the scene's in
+place); fog put back on after (the game leaves it off; the next things drawn set
+their own); the draw order within the OKEs' layer. A flying OKE's shadow is the same
+size and darkness however high it flies, as the code reads. Not drawn in the other
+3D views that use `battle_preview_draw`. Test: `battle_shadow` (every body, two
+facings: size, middle, picture corners, cells). Cloud shot before / after: Mission 1.
+**Not compared with PPSSPP; not tested on Windows.**
+
 ### Fog
 
 The stage's parameter file has the fog at 0x130: on (u32), colour (ABGR), near and
