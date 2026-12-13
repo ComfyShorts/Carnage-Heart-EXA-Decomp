@@ -208,6 +208,10 @@ typedef struct UiPopup {
     int frame_part;
     uint32_t mark_color;
     int text_dx;
+    /* CListWnd's cursor (FUN_0893e2ac): when `slide` is set the bar sits at the shown
+     * row `cursor_at` (a fraction while it moves) and the white text is cut to it. */
+    bool slide;
+    float cursor_at;
 } UiPopup;
 
 void ui_popup_init(UiPopup *p, int x, int y, int w);

@@ -4212,8 +4212,11 @@ void soft_draw(void)
     case M_PARAM:
         if (param_full_screen())
             break; /* drawn above */
-        if (param_reference_shown())
+        if (param_reference_shown()) {
+            draw_alpha_set(param_panel_alpha());
             draw_param_ref();
+            draw_alpha_set(1.0f);
+        }
         param_draw();
         break;
     case M_RANGE_MENU:

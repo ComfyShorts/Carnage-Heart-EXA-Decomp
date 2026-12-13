@@ -182,6 +182,7 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr)
     ColorVertex *v = sceGuGetMemory(2 * (int)sizeof *v);
     if (!v)
         return;
+    abgr = draw_alpha_apply(abgr);
     v[0] = (ColorVertex){abgr, (int16_t)x, (int16_t)y, 0, 0};
     v[1] = (ColorVertex){abgr, (int16_t)(x + w), (int16_t)(y + h), 0, 0};
     sceGuDisable(GU_TEXTURE_2D);
@@ -763,10 +764,29 @@ void ui_popup_draw(const UiPopup *p)
          * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
          * PPSSPP shots (the list's own drawing isn't traced). */
         mouse_target(p, i, rx, ry, p->w - 12, POPUP_ROW + POPUP_GAP);
-        if (p->mark[i] || on)
+        if (p->slide) { /* the bar and its white text are drawn after the rows */
+            if (p->mark[i])
+                ui_fill(rx, ry, p->w - 12, POPUP_ROW, mark);
+            on = false;
+        } else if (p->mark[i] || on)
             ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
         ui_text(p->item[i], &st, rx + (p->text_dx ? p->text_dx : 7), ry + 1, 1.0f);
+    }
+    if (p->slide && p->cursor >= 0 && p->cursor < p->count) {
+        /* CListWnd's cursor window slides between rows (FUN_0893e2ac); the rows' text
+         * under it is drawn white (FUN_0893e7f0 draws the rows next to the cursor a
+         * second time through a mask, FUN_08b764a4(3)) */
+        int rx = p->x + 8, by = p->y + 2 + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
+        ui_fill(rx, by, p->w - 12, POPUP_ROW, 0xFF3F3F3F);
+        sceGuScissor(rx, by, p->w - 12, POPUP_ROW);
+        sceGuEnable(GU_SCISSOR_TEST);
+        TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
+        for (int r = 0; r < shown; r++)
+            ui_text(p->item[top + r], &st, rx + (p->text_dx ? p->text_dx : 7),
+                    p->y + 2 + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
+        sceGuScissor(0, 0, 480, 272);
+        sceGuDisable(GU_SCISSOR_TEST);
     }
     if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
         ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);

@@ -181,7 +181,25 @@ static struct {
     int hl_on;                        /* the item whose highlight is fading in, -1 none */
     int info_sub;                     /* the CInfoListWnd's sub-menu (+0x58), -1 none */
     int info_page;                    /* its page (+0xc4) */
+    /* The windows' fades and slides (the CWnd CTimeValue members):
+     *   open_fade: CPgChipRefWnd and CPgChipInfoWnd fade in over 1/6 s when the sub-menu
+     *     opens (FUN_08a84270: FUN_08a1377c / FUN_08a03550, DAT_08c1f388 / DAT_08c1da24);
+     *   win_slide / win_fade: a value window comes in from half its width to the right
+     *     (1 -> 0 of w / 2) and fades in, both over 1/12 s (FUN_08a8e358: CListWnd
+     *     FUN_0893c5d0 / FUN_0893c70c, DAT_08bfe660 / 664; CPopupMenu FUN_08bb66f4:
+     *     FUN_08a6df74 / FUN_08a6e0b0, DAT_08c2bed8 / dc; CNumListWnd FUN_089e1624 /
+     *     FUN_089e1760, DAT_08c13a10 / 14; mode 0x15 FUN_08a93f28 the same);
+     *   info_fade: the CInfoListWnd fades in over 1/12 s (FUN_08a88ba4: FUN_08917230,
+     *     DAT_08bf5938), also when the same list opens again;
+     *   cur_row: CListWnd's cursor slides to its row over 1/6 s, 1/60 s when it goes
+     *     round (FUN_0893cd14 -> FUN_0893e2ac, 0x3e2aaaab / 0x3c888889). */
+    Tween open_fade, win_slide, win_fade, info_fade, cur_row;
 } p;
+
+#define WINDOW_OPEN_TIME (1.0f / 12.0f)
+#define PANEL_FADE_TIME (1.0f / 6.0f)
+#define CURSOR_MOVE_TIME (1.0f / 6.0f)
+#define CURSOR_WRAP_TIME (1.0f / 60.0f)
 
 /* Value lists' popup (draw_list): static so the port's mouse finds its rows by its
  * address. */
@@ -388,6 +406,7 @@ static void info_open(int sub)
 {
     InfoRow rows[INFO_MAX];
     int per = 1;
+    tween_start(&p.info_fade, 0.0f, 1.0f, WINDOW_OPEN_TIME);
     if (sub == p.info_sub && sub >= 0)
         return; /* the same window again, at its page */
     p.info_sub = info_rows(sub, rows, &per) > 0 ? sub : -1;
@@ -425,8 +444,8 @@ static void info_update(void)
  * are the style's height or 0x14 if more, 2 apart (0x16 for this style: 8 / 0xE wide,
  * 0x10 high, colour 8, FUN_08b168e0). A row (FUN_08917e54): sd_wifrm, its number
  * (% 100) in sd_num3's 8 x 0xB digits at y + 4 (x + 5, or x + 1 and x + 8 for two),
- * the text at (0x16, (0x14 - 0x10) / 2 - 1). Not ported: the 1/12 s fade in
- * (FUN_08917230, alpha by 1 - e^(-4t/T)). */
+ * the text at (0x16, (0x14 - 0x10) / 2 - 1). It fades in over 1/12 s (FUN_08917230,
+ * p.info_fade, applied by param_draw). */
 static void draw_info_list(void)
 {
     int sub = info_shown();
@@ -546,6 +565,7 @@ void param_open(const PgChipCommand *chip, const SoftwareDataBase *sw, const Oke
     for (int i = 0; i < p.count; i++)
         ui_menu_add(&p.menu, sstr(label(p.subs[i])), p.subs[i], -1, PART_BF_MENB2, PART_BF_MENL2);
     ui_menu_open(&p.menu);
+    tween_start(&p.open_fade, 0.0f, 1.0f, PANEL_FADE_TIME);
     p.hl_on = -1;
     p.info_sub = -1;
     p.info_page = 0;
@@ -557,9 +577,17 @@ const PgChipCommand *param_chip(void)
     return &p.chip;
 }
 
+/* A value window opens: from half its width to the right, faded out. */
+static void window_open(void)
+{
+    tween_start(&p.win_slide, 1.0f, 0.0f, WINDOW_OPEN_TIME);
+    tween_start(&p.win_fade, 0.0f, 1.0f, WINDOW_OPEN_TIME);
+}
+
 static void open_list(int sub, int cur)
 {
     p.win = W_LIST;
+    window_open();
     p.sub = sub;
     info_open(sub);
     p.n = entry_count(sub);
@@ -569,11 +597,13 @@ static void open_list(int sub, int cur)
         p.usable[i] = entry_usable(sub, i);
     p.sel = cur >= 0 && cur < p.n ? cur : 0;
     p.top = p.sel >= LIST_SHOWN ? p.sel - LIST_SHOWN + 1 : 0;
+    tween_start(&p.cur_row, (float)(p.sel - p.top), (float)(p.sel - p.top), 0.0f);
 }
 
 static void open_dial(const Dial *d, int32_t v, int then_sub, int then_value)
 {
     p.win = W_DIAL;
+    window_open();
     p.dial = d;
     p.value = v < d->min ? d->min : v > d->max ? d->max : v;
     p.digit = 0;
@@ -616,6 +646,7 @@ static void choose(void)
         open_dial(d, get(sub) + d->shown, -1, 0);
     else if (sub == 0x3F) {
         p.win = W_CHECK;
+        window_open();
         p.n = 10;
         p.sel = 0;
         p.top = 0;
@@ -705,7 +736,7 @@ static void update_list(void)
         SDL_Log("[soft] alert sound %d (not played: the battle's alert sounds aren't ported)", p.sel + 1);
         return;
     }
-    int old = p.sel, hit;
+    int old = p.sel, hit, dir = 0;
     /* the port's mouse: point at a row; a click picks it (circle), or in Assign
      * Button's checklist ticks it (triangle) */
     if (p.win == W_CHECK && mouse_take(&g_list_pop, &hit) && hit < p.n) {
@@ -716,17 +747,37 @@ static void update_list(void)
     }
     if ((mouse_click(&g_list_pop, &hit) || mouse_hover(&g_list_pop, &hit)) && hit < p.n)
         p.sel = hit;
-    else if (pad_repeat(PSP_CTRL_UP))
-        p.sel = wrap_index(p.sel - 1, p.n);
-    else if (pad_repeat(PSP_CTRL_DOWN))
-        p.sel = wrap_index(p.sel + 1, p.n);
+    else if (pad_repeat(PSP_CTRL_UP)) {
+        /* CListWnd (FUN_0893cd14): held stops at the ends, a fresh press goes round;
+         * Assign Button's CPopupMenu (not read) goes round either way */
+        dir = -1;
+        if (p.sel > 0)
+            p.sel--;
+        else if (p.win == W_CHECK || pad_trigger(PSP_CTRL_UP))
+            p.sel = p.n - 1;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        dir = 1;
+        if (p.sel < p.n - 1)
+            p.sel++;
+        else if (p.win == W_CHECK || pad_trigger(PSP_CTRL_DOWN))
+            p.sel = 0;
+    }
     if (p.sel != old) {
         sound_se(SE_CURSOR, 1.0f);
         if (p.sel < p.top)
             p.top = p.sel;
         if (p.sel >= p.top + LIST_SHOWN)
             p.top = p.sel - LIST_SHOWN + 1;
+        tween_start(&p.cur_row, tween_value(&p.cur_row), (float)(p.sel - p.top),
+                    param_cursor_move_time(old, p.sel, dir));
     }
+}
+
+/* FUN_0893cd14: a step moves the cursor over 1/6 s, going round over 1/60 s. */
+float param_cursor_move_time(int old, int sel, int dir)
+{
+    bool wrapped = (dir > 0 && sel < old) || (dir < 0 && sel > old);
+    return wrapped ? CURSOR_WRAP_TIME : CURSOR_MOVE_TIME;
 }
 
 static int pow10i(int e)
@@ -872,6 +923,11 @@ ParamResult param_update(float dt)
     }
     for (int i = 0; i < p.count; i++)
         tween_step(&p.hl[i], dt);
+    tween_step(&p.open_fade, dt);
+    tween_step(&p.win_slide, dt);
+    tween_step(&p.win_fade, dt);
+    tween_step(&p.info_fade, dt);
+    tween_step(&p.cur_row, dt);
     switch (p.win) {
     case W_MENU:
         if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -1445,6 +1501,26 @@ static void value_window_place(int h, int *x, int *y)
  * the popup's colour 0xFFC79F83. The list scrolls with its bar (part 0x42). */
 #define LIST_ROWS LIST_SHOWN
 
+/* The value window's slide: its x moves from + w / 2 to + 0, rounded ((int)(value +
+ * 0.5) in the CListWnd update). */
+static int slide_offset(float s, int w)
+{
+    return (int)SDL_floorf(s * (float)(w / 2) + 0.5f);
+}
+
+static int window_slide(int w)
+{
+    return slide_offset(tween_value(&p.win_slide), w);
+}
+
+int param_slide_offset(int w, float t)
+{
+    Tween tw;
+    tween_start(&tw, 1.0f, 0.0f, WINDOW_OPEN_TIME);
+    tween_step(&tw, t);
+    return slide_offset(tween_value(&tw), w);
+}
+
 static void draw_list(void)
 {
     UiPopup *pop = &g_list_pop;
@@ -1460,6 +1536,7 @@ static void draw_list(void)
     int shown = p.n < LIST_ROWS ? p.n : LIST_ROWS;
     int x, y;
     value_window_place(15 * shown + 4, &x, &y);
+    x += window_slide(w);
     ui_popup_init(pop, x, y, w);
     pop->frame_part = VALUE_FRAME;
     pop->max_h = 15 * LIST_ROWS + 7; /* FUN_08a6e478 / FUN_0893ca64 under 0x83 */
@@ -1475,7 +1552,13 @@ static void draw_list(void)
     }
     pop->cursor = p.sel;
     pop->top = p.top;
+    if (!check) { /* CListWnd's cursor (Assign Button's CPopupMenu cursor isn't read) */
+        pop->slide = true;
+        pop->cursor_at = tween_value(&p.cur_row);
+    }
+    draw_alpha_set(tween_value(&p.win_fade));
     ui_popup_draw(pop);
+    draw_alpha_set(1.0f);
 }
 
 /* CNumListWnd (FUN_08a8c32c: Create FUN_089e10e0, draw FUN_089e1c20, layout
@@ -1520,6 +1603,8 @@ static void draw_dial(void)
     const int w = 0x8C, h = NUM_BOX_H + 0x1B;
     int x, y;
     value_window_place(h, &x, &y);
+    x += window_slide(w);
+    draw_alpha_set(tween_value(&p.win_fade));
     ui_popup_frame_part(VALUE_FRAME, x, y, w, h);
     int ndig = digits_of(d->max) > digits_of(d->min) ? digits_of(d->max) : digits_of(d->min);
     int uw = 0, uh = 0;
@@ -1564,6 +1649,7 @@ static void draw_dial(void)
      * down move, underlined when the number has more than one */
     if (ndig > 1)
         ui_fill(dx + (ndig - 1 - p.digit) * 10, by + NUM_BOX_H - 3, 10, 1, 0xFFFFFFFF);
+    draw_alpha_set(1.0f);
 }
 
 /* CSoftRangeWnd's value window (CInfoWnd: create FUN_08a9e18c / FUN_08a9e2d4, draw
@@ -1676,6 +1762,11 @@ bool param_full_screen(void)
     return p.win == W_ANGLE || p.win == W_RANGE;
 }
 
+float param_panel_alpha(void)
+{
+    return tween_value(&p.open_fade);
+}
+
 void param_draw(void)
 {
     if (p.win == W_ANGLE) { /* the whole screen (CSoftDirectionWnd / CSoftElevationWnd) */
@@ -1688,10 +1779,15 @@ void param_draw(void)
         draw_range_box();
         return;
     }
-    if (param_reference_shown())
+    if (param_reference_shown()) {
+        draw_alpha_set(param_panel_alpha());
         draw_info();
+        draw_alpha_set(1.0f);
+    }
     draw_menu();
+    draw_alpha_set(tween_value(&p.info_fade));
     draw_info_list();
+    draw_alpha_set(1.0f);
     switch (p.win) {
     case W_LIST:
     case W_CHECK: draw_list(); break;

@@ -1,10 +1,12 @@
 /* The Edit Chips value windows and the Yes/No dialog: their layout rules
- * (CNumListWnd FUN_089e2b14, CDialogWnd FUN_088c0ed0). No game files needed. */
+ * (CNumListWnd FUN_089e2b14, CDialogWnd FUN_088c0ed0), the value windows' slide-in,
+ * the list cursor's move times and the window alpha. No game files needed. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "oke_param.h"
+#include "picture.h"
 #include "ui.h"
 
 static int failures;
@@ -46,6 +48,27 @@ int main(int argc, char **argv)
     check("two lines h", dh, 32 + 16 + 0x18);
     ui_dialog_size(0x100, 0x50, 0x100, 16, 16, &dw, &dh);
     check("as wide as the picture", dw, 0x120);
+    /* the slide-in: half the width at the start, 0 from 1/12 s on, eased (most of the
+     * way in after half the time) */
+    check("slide start", param_slide_offset(0x8C, 0.0f), 0x46);
+    check("slide end", param_slide_offset(0x8C, 1.0f / 12.0f), 0);
+    check("slide after", param_slide_offset(0x8C, 0.5f), 0);
+    int mid = param_slide_offset(0x8C, 1.0f / 24.0f);
+    check("slide half way eased", mid > 0 && mid < 0x46 / 2, 1);
+    /* the cursor: 1/6 s a step, 1/60 s going round */
+    check("cursor step ms", (int)(param_cursor_move_time(2, 3, 1) * 1000.0f + 0.5f), 167);
+    check("cursor up ms", (int)(param_cursor_move_time(3, 2, -1) * 1000.0f + 0.5f), 167);
+    check("cursor round down ms", (int)(param_cursor_move_time(7, 0, 1) * 1000.0f + 0.5f), 17);
+    check("cursor round up ms", (int)(param_cursor_move_time(0, 7, -1) * 1000.0f + 0.5f), 17);
+    check("2 rows down a step", (int)(param_cursor_move_time(0, 1, 1) * 1000.0f + 0.5f), 167);
+    check("2 rows down round", (int)(param_cursor_move_time(1, 0, 1) * 1000.0f + 0.5f), 17);
+    check("mouse ms", (int)(param_cursor_move_time(0, 5, 0) * 1000.0f + 0.5f), 167);
+    /* the window alpha scales colours' alpha and nothing else, and 1 leaves them */
+    draw_alpha_set(0.5f);
+    check("alpha half", (int)(draw_alpha_apply(0xFF123456) >> 24), 0x80);
+    check("alpha keeps rgb", (int)(draw_alpha_apply(0xFF123456) & 0xFFFFFF), 0x123456);
+    draw_alpha_set(1.0f);
+    check("alpha one", (int)draw_alpha_apply(0x80ABCDEF) == (int)0x80ABCDEF, 1);
     if (verbose || failures)
         printf("%s (%d failures)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;

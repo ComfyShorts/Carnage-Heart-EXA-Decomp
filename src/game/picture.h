@@ -66,6 +66,14 @@ void picture_bind(const Picture *p);
 enum { BLEND_REPLACE, BLEND_ALPHA, BLEND_ADD, BLEND_SUB, BLEND_MIN, BLEND_MAX, BLEND_DIFF };
 void picture_set_blend(int mode);
 
+/* A window's alpha (CWnd's vt 0xa4 / its fade): multiplies the alpha of every
+ * picture, text (font.c) and ui_fill drawn until it is set back to 1. Used for the
+ * game's window fade-ins where a whole window of many pieces fades at once. */
+void draw_alpha_set(float alpha);
+float draw_alpha_get(void);
+/* `color` with its alpha scaled by the window alpha. */
+uint32_t draw_alpha_apply(uint32_t color);
+
 /* CPicture::Draw (FUN_08b08c78): the source rectangle (u, v, srcw, srch) to the
  * destination (x, y, dstw, dsth) at depth z, tinted by color (ABGR). wrapu/wrapv set
  * clamping for the draw; flip bit 0/1 mirror; corner as in sceGuSprite. */
