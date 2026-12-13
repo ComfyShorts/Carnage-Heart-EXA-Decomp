@@ -2,6 +2,7 @@
 #include "oke_script.h"
 
 #include <math.h>
+#include "dmath.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,7 +61,7 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         int parent, part;
         float p[3];
         float *l = s->n_bones < OKE_BONES ? &s->lim[s->n_bones][0][0] : NULL;
-        if (v && l && sscanf(v, "%d %d %f %f %f %f %f %f %f %f %f", &parent, &part, &p[0], &p[1], &p[2], &l[0], &l[1],
+        if (v && l && dm_sscanf(v, "%d %d %f %f %f %f %f %f %f %f %f", &parent, &part, &p[0], &p[1], &p[2], &l[0], &l[1],
                              &l[2], &l[3], &l[4], &l[5]) >= 5) {
             s->parent[s->n_bones] = parent;
             memcpy(s->pivot[s->n_bones], p, sizeof p);
@@ -69,19 +70,19 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
     } else if (section == 1 && !strcmp(key, "TURRET")) {
         char *v = strtok(NULL, "\r\n");
         if (v)
-            sscanf(v, "%d", &s->turret);
+            dm_sscanf(v, "%d", &s->turret);
     } else if (section == 1 && !strcmp(key, "BBOX2")) {
         char *v = strtok(NULL, "\r\n");
         OkeBox b;
         if (v && s->n_boxes < OKE_BOXES &&
-            sscanf(v, "%d %d %f %f %f %f %f %f", &b.bone, &b.cls, &b.c[0], &b.c[1], &b.c[2], &b.s[0], &b.s[1],
+            dm_sscanf(v, "%d %d %f %f %f %f %f %f", &b.bone, &b.cls, &b.c[0], &b.c[1], &b.c[2], &b.s[0], &b.s[1],
                    &b.s[2]) == 8)
             s->box[s->n_boxes++] = b;
     } else if (section == 1 && !strcmp(key, "WEAPON2")) {
         char *v = strtok(NULL, "\r\n");
         int bone, bone2 = -1;
         float f[6] = {0};
-        if (v && *mounts < OKE_MOUNTS && sscanf(v, "%d %d %f %f %f %f %f %f", &bone, &bone2, &f[0], &f[1], &f[2], &f[3],
+        if (v && *mounts < OKE_MOUNTS && dm_sscanf(v, "%d %d %f %f %f %f %f %f", &bone, &bone2, &f[0], &f[1], &f[2], &f[3],
                                                 &f[4], &f[5]) >= 1) {
             memcpy(s->mount_ofs[*mounts], f, 3 * sizeof(float));
             memcpy(s->mount_spread[*mounts], f + 3, 3 * sizeof(float));
@@ -95,7 +96,7 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         if (v && s->n_attacks < OKE_ATTACKS) {
             int i = s->n_attacks++;
             s->attack_bone[i] = -1;
-            if (sscanf(v, "%d %f %f %f %f %f %f", &bone, &p[0], &p[1], &p[2], &p[3], &p[4], &p[5]) == 7 && bone >= 0) {
+            if (dm_sscanf(v, "%d %f %f %f %f %f %f", &bone, &p[0], &p[1], &p[2], &p[3], &p[4], &p[5]) == 7 && bone >= 0) {
                 s->attack_bone[i] = bone;
                 memcpy(s->attack[i][0], p, 3 * sizeof(float));
                 memcpy(s->attack[i][1], p + 3, 3 * sizeof(float));
@@ -105,7 +106,7 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         char *v = strtok(NULL, "\r\n");
         int bone;
         float x, y, z;
-        if (v && sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0) {
+        if (v && dm_sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0) {
             if (y < s->ground)
                 s->ground = y;
             if (s->n_feet < 4) {
@@ -118,19 +119,19 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         char *v = strtok(NULL, "\r\n");
         float *r = s->pose_root[s->n_poses - 1];
         if (v)
-            sscanf(v, "%f %f %f", &r[0], &r[1], &r[2]);
+            dm_sscanf(v, "%f %f %f", &r[0], &r[1], &r[2]);
     } else if (section == 2 && s->n_poses > 0 && !strcmp(key, "ROTATE")) {
         char *v = strtok(NULL, "\r\n");
         if (v && *rot < OKE_BONES) {
             float *r = s->pose_rot[s->n_poses - 1][*rot];
-            sscanf(v, "%f %f %f", &r[0], &r[1], &r[2]);
+            dm_sscanf(v, "%f %f %f", &r[0], &r[1], &r[2]);
         }
         (*rot)++;
     } else if (section == 2 && s->n_poses > 0 && !strcmp(key, "FLAG")) {
         /* FUN_0885abf4 -> COkePose::SetInvalidateBone (FUN_08a6bb3c), bone by bone */
         char *v = strtok(NULL, "\r\n");
         int f = 0;
-        if (v && *flag < OKE_BONES && sscanf(v, "%d", &f) == 1 && f != 0)
+        if (v && *flag < OKE_BONES && dm_sscanf(v, "%d", &f) == 1 && f != 0)
             s->pose_skip[s->n_poses - 1] |= 1u << *flag;
         (*flag)++;
     }
@@ -541,7 +542,7 @@ static const OkeScripts *load(int body)
             continue;
         char *v = strtok(NULL, "\r\n");
         int c, m, val, fr;
-        if (!v || sscanf(v, "%d %d %d %d", &c, &m, &val, &fr) != 4)
+        if (!v || dm_sscanf(v, "%d %d %d %d", &c, &m, &val, &fr) != 4)
             continue;
         if (n == cap) {
             cap = cap ? cap * 2 : 1024;
