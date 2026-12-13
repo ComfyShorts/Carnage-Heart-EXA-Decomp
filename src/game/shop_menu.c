@@ -58,6 +58,7 @@
 #define LIST_MAX 0x3D
 #define ROWS 8
 #define ROW_PITCH 16
+#define SLIDE_TIME (1.0f / 12.0f) /* 0x3daaaaab in FUN_08a75ca4; the bar's +0x158; DAT_08bc60e0 */
 #define LIST_X 2      /* CShopSelectWnd (FUN_08a75148 from FUN_08a73798): (2, the title's */
 #define LIST_Y 0x18   /* bottom), 0xE0 x 0x8D (FUN_08a751fc) */
 #define LIST_W 0xE0
@@ -94,6 +95,13 @@ static struct {
     /* FUN_08a75ca4: the rows' slide after a scroll (+0x664, from +-16 to 0) and the
      * cursor bar's slide between rows (+0x29C, FUN_088b3f40), both over 1/12 s. */
     Tween list_slide, cursor_slide;
+    /* The windows beside the list slide in from the right while fading in, over 1/12 s
+     * (DAT_08bc60e0): the viewer from half its width when a part category opens
+     * (FUN_08a74510 -> FUN_088de768), the map window from 0x45 each time it appears
+     * (FUN_08a73208 -> FUN_0882f950). */
+    Tween view_slide, view_fade, map_slide, map_fade;
+    bool map_shown;
+    float moved_t; /* +0x67C: seconds since the cursor last moved (0.25 s timer) */
     bool bought; /* the message is a purchase's (the list is rebuilt on closing it) */
     char message[100];
     bool done;
@@ -204,7 +212,13 @@ static void open_list(int cat)
     g.cat = cat;
     g.cursor = g.scroll = 0;
     g.list_slide = g.cursor_slide = (Tween){0};
+    g.map_shown = false;
+    g.moved_t = 1.0f;
     build_list();
+    if (k_item[cat] >= 0) {
+        tween_start(&g.view_slide, (float)(PART_VIEW_SIZE / 2), 0.0f, SLIDE_TIME);
+        tween_start(&g.view_fade, 0.0f, 1.0f, SLIDE_TIME);
+    }
     g.mode = MODE_LIST;
     g.top.active = false;
     SDL_Log("[shop] %s: %d item(s) for sale", nz(design_string(0xB0 + cat, 1)), g.count);
@@ -274,8 +288,6 @@ static void buy(void)
     g.mode = MODE_MESSAGE;
 }
 
-#define SLIDE_TIME (1.0f / 12.0f) /* 0x3daaaaab in FUN_08a75ca4; the bar's +0x158 */
-
 /* The cursor bar's y in the window: where it is sliding, or its row's place. */
 static float cursor_bar_y(void)
 {
@@ -303,8 +315,10 @@ static void update_list(void)
         wrapped = g.cursor == g.count - 1 && pad_trigger(PSP_CTRL_DOWN);
         g.cursor = g.cursor < g.count - 1 ? g.cursor + 1 : wrapped ? 0 : g.cursor;
     }
-    if (g.cursor != old_cursor)
+    if (g.cursor != old_cursor) {
         sound_se(SE_CURSOR, 1.0f);
+        g.moved_t = 0.0f;
+    }
     if (g.cursor < g.scroll)
         g.scroll = g.cursor;
     if (g.cursor >= g.scroll + ROWS)
@@ -366,6 +380,11 @@ int shop_menu_update(float dt)
     ui_menu_update(&g.top, dt);
     tween_step(&g.list_slide, dt);
     tween_step(&g.cursor_slide, dt);
+    tween_step(&g.view_slide, dt);
+    tween_step(&g.view_fade, dt);
+    tween_step(&g.map_slide, dt);
+    tween_step(&g.map_fade, dt);
+    g.moved_t += dt;
     if (!g.done) {
         g.top.active = g.mode == MODE_TOP;
         switch (g.mode) {
@@ -380,6 +399,13 @@ int shop_menu_update(float dt)
         part_view_set(k_item[g.cat], g.ids[g.cursor], NULL);
         part_view_update(dt);
     }
+    /* FUN_08a73208: the map window shows for a map and slides in whenever it was hidden. */
+    bool map = !g.done && g.mode != MODE_TOP && g.count > 0 && g.cat == CAT_OTHER && other_type(g.ids[g.cursor]) == 2;
+    if (map && !g.map_shown) {
+        tween_start(&g.map_slide, 69.0f, 0.0f, SLIDE_TIME); /* 0x45 */
+        tween_start(&g.map_fade, 0.0f, 1.0f, SLIDE_TIME);
+    }
+    g.map_shown = map;
     if (g.done) {
         part_view_release();
         SDL_Log("[shop] back to the Battle Mode menu, %d Victory Points", savedata_money());
@@ -492,28 +518,42 @@ static void draw_detail(void)
     if (g.cat == CAT_OTHER) {
         if (other_type(id) != 2)
             return;
-        int x = 0x1E0 - MAP_WND, y = 0x23;
-        ui_five_piece(PART_VIEW_FRAME, x, y, MAP_WND, MAP_WND);
+        int x = 0x1E0 - MAP_WND + (int)lroundf(tween_value(&g.map_slide)), y = 0x23;
+        float a = tween_value(&g.map_fade);
+        if (!g.map_fade.active)
+            a = 1.0f;
+        ui_five_piece_alpha(PART_VIEW_FRAME, x, y, MAP_WND, MAP_WND, a);
         Picture *pv = ui_part((int)gamedata_word(T_STAGE_PART + 4u * (uint32_t)other_value(id), 0));
         if (pv)
             picture_draw(pv, x + (MAP_AREA - picture_width(pv)) / 2, y + (MAP_AREA - picture_height(pv)) / 2, 0,
-                         BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+                         BLEND_ALPHA, (uint32_t)(a * 255.0f) << 24 | 0xFFFFFF, 0, 0);
         return;
     }
     if (k_item[g.cat] < 0)
         return;
-    ui_five_piece(PART_VIEW_FRAME, PART_VIEW_X, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE);
+    /* The viewer's slide moves the frame and the model; the fade is drawn on the frame
+     * only (whether the game's alpha reaches the 3D model wasn't read). */
+    int vx = PART_VIEW_X + (int)lroundf(tween_value(&g.view_slide));
+    float va = g.view_fade.active ? tween_value(&g.view_fade) : 1.0f;
+    ui_five_piece_alpha(PART_VIEW_FRAME, vx, PART_VIEW_Y, PART_VIEW_SIZE, PART_VIEW_SIZE, va);
     OkeDataBase card;
     if (g.cat == 0) {
+        /* FUN_08a75008: the body isn't drawn while the list is moving (up or down held
+         * with room to move, or within 0.25 s of the last move, +0x67C / +0x688). */
+        bool moving = g.mode == MODE_LIST &&
+                      ((pad_held(PSP_CTRL_UP) && g.cursor > 0) ||
+                       (pad_held(PSP_CTRL_DOWN) && g.cursor < g.count - 1));
+        bool hide = moving || g.moved_t < 0.25f;
         /* The Shop's viewer is the design viewer's mode 5 (FUN_088de344(1) ->
          * FUN_088de5fc -> FUN_088fcab8(5)): framed as mode 4, but its card is a new
          * design of the body (FUN_088fcc14 -> FUN_089f3dd4), so the body shows the
          * default colours (dark and light grey), not the current card's. */
         memset(&card, 0, sizeof card);
         hw_new_design(&card, id);
-        part_view_draw(PART_VIEW_X, PART_VIEW_Y, &card);
+        if (!hide)
+            part_view_draw(vx, PART_VIEW_Y, &card);
     } else {
-        part_view_draw(PART_VIEW_X, PART_VIEW_Y, NULL);
+        part_view_draw(vx, PART_VIEW_Y, NULL);
     }
     sceGuEnable(GU_BLEND);
     blank_card(&card, g.cat == 0 ? id : 0);
