@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Shop item list scrolls and its cursor slides like the game's
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-shop-slides` (not merged)
+- **What changed:** `src/game/shop_menu.c`: the Shop's item list (`CShopSelectWnd`,
+  input `FUN_08a75ca4`, draw `FUN_08a7604c`). Moving past the shown rows scrolls one row
+  and the rows slide in from 16 px away; the cursor bar slides to its new row; both over
+  1/12 s on the time-value ease. A wrap (up on the first item, down on the last) places
+  everything at once, as in the game. The white text inside the bar is drawn through a
+  scissor on the bar, like the game's stencil, so it stays right while the bar moves.
+- **Why:** README known gap 4 (Shop: list and cursor slide).
+- **Real or guess or not tested:** times, distance and wrap rule read from the code
+  (real). The rows' clip rectangle is a guess (the rows' area). Not compared with PPSSPP;
+  not tested on Windows. Cloud frames show the bar sliding and the list scrolling.
+- **How to test:** Battle Mode > Shop > Other (11 maps for sale in a new game): press
+  down past the eighth row; the list moves up smoothly, and the cursor bar glides between
+  rows.
+
 ## 2026-12-13: Every menu opens with the game's slide and fade
 
 - **Date:** 2026-12-13
