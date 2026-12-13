@@ -45,12 +45,13 @@ them out of the repo. The port reads them from your EBOOT at run time.
   (PRs 84, 87, 109): energy (fuel) is spent and recharged, engine output and weight
   change the cost, the load (weight against payload) changes speed, flying and
   hovering bodies hold their height, and most option parts work (see
-  [battle-coverage.md](battle-coverage.md), family 10). Set Flying Altitude, shields and
-  some options are still missing. None of it is compared with PPSSPP frame by frame.
+  [battle-coverage.md](battle-coverage.md), family 10). Set Flying Altitude works
+  since 2026-12-13. None of it is compared with PPSSPP frame by frame.
 - Our testing so far covered the first lesson days (steps 2 to 10: buttons, Attack,
   flow, Rotate, Move). Every chip from those steps is handled except Wait, which is
-  partial. From step 26 on, the lessons unlocked chips that did nothing; now only Set
-  Flying Altitude (step 33) does nothing, and several are partial (see the tables).
+  partial. From step 26 on, the lessons unlocked chips that did nothing; since 2026-12-13
+  every chip does something (Set Flying Altitude, step 33, was the last), and several
+  are partial (see the tables).
 
 ## How the port gets chip behaviour
 
@@ -187,7 +188,7 @@ the order the lesson shows them.
 | 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
 | 0x26 | Select and Fire | **Partial** | `FUN_08845038`: weapon slot, shot count, lead; b6 split values partly read |
 | 0x27 | Firing Direction | **Partial** | `FUN_088452c8`; the angle conversion is a stand-in; pitch ignored |
-| 0x2C | Set Flying Altitude | **Not done** | `t_zero2`. Its function (slot +0x98) isn't in the Ghidra export, and flying bodies aren't simulated (see Parts) |
+| 0x2C | Set Flying Altitude | **Done** | `t_set_altitude`, read from the EBOOT's machine code (`0x08844e54`, not in the Ghidra export): a flying body's altitude +10, -10 or set, kept to 20-100; other bodies get 6. Test `battle_altitude`. Not compared with PPSSPP |
 | 0x34 | Alert | **Partial** (state only) | `FUN_08848474` / `FUN_08900e1c`: display and sound type and time kept on the OKE; nothing drawn or played yet; `late_chips` |
 
 ### Step 36: `tutorial_k`
@@ -272,7 +273,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 
 | Category | How many | Status | Evidence and gaps |
 |---|---|---|---|
-| **Bodies** (OKE types) | 37 (0x25) | **Partial** | Models, paint, hit boxes, part armour, max HP and heat limit are the game's. Walking bodies move by their motion scripts. Flying (move type 4) and hovering (type 2) bodies hold their height (start altitude, hover 1.5 and bob, climb / fall limits; PR 109, not compared with PPSSPP); Set Flying Altitude still does nothing. Speed follows the load percent (weight against payload, options, low HP; PR 84). Ground height follows the map's triangles (PR 94) |
+| **Bodies** (OKE types) | 37 (0x25) | **Partial** | Models, paint, hit boxes, part armour, max HP and heat limit are the game's. Walking bodies move by their motion scripts. Flying (move type 4) and hovering (type 2) bodies hold their height (start altitude, hover 1.5 and bob, climb / fall limits; PR 109, not compared with PPSSPP); Set Flying Altitude changes a flyer's height (2026-12-13). Speed follows the load percent (weight against payload, options, low HP; PR 84). Ground height follows the map's triangles (PR 94) |
 | **CPU** | 8 | **Handled** | chip speed per CPU (`0x08bd5f88`) and program size per CPU class; `pgchip_all_records` |
 | **Armour thickness** | 12 | **Handled** (untested in PPSSPP) | armour value in the damage formula and part armour (`FUN_0884d284`) |
 | **Additional armour** | 8 | **Partial** | the ×0.7 damage cut against the matching shot type and ×0.7 heat for type 4 are in; the other types' effects not checked |
