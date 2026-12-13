@@ -748,18 +748,18 @@ static void update_list(void)
     if ((mouse_click(&g_list_pop, &hit) || mouse_hover(&g_list_pop, &hit)) && hit < p.n)
         p.sel = hit;
     else if (pad_repeat(PSP_CTRL_UP)) {
-        /* CListWnd (FUN_0893cd14): held stops at the ends, a fresh press goes round;
-         * Assign Button's CPopupMenu (not read) goes round either way */
+        /* CListWnd (FUN_0893cd14) and Assign Button's CPopupMenu (FUN_08a700c0):
+         * held stops at the ends, a fresh press goes round */
         dir = -1;
         if (p.sel > 0)
             p.sel--;
-        else if (p.win == W_CHECK || pad_trigger(PSP_CTRL_UP))
+        else if (pad_trigger(PSP_CTRL_UP))
             p.sel = p.n - 1;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {
         dir = 1;
         if (p.sel < p.n - 1)
             p.sel++;
-        else if (p.win == W_CHECK || pad_trigger(PSP_CTRL_DOWN))
+        else if (pad_trigger(PSP_CTRL_DOWN))
             p.sel = 0;
     }
     if (p.sel != old) {
@@ -773,7 +773,8 @@ static void update_list(void)
     }
 }
 
-/* FUN_0893cd14: a step moves the cursor over 1/6 s, going round over 1/60 s. */
+/* FUN_0893cd14 (CListWnd) and FUN_08a700c0 -> FUN_08a6fa7c (Assign Button's
+ * CPopupMenu): a step moves the cursor over 1/6 s, going round over 1/60 s. */
 float param_cursor_move_time(int old, int sel, int dir)
 {
     bool wrapped = (dir > 0 && sel < old) || (dir < 0 && sel > old);
@@ -1552,10 +1553,10 @@ static void draw_list(void)
     }
     pop->cursor = p.sel;
     pop->top = p.top;
-    if (!check) { /* CListWnd's cursor (Assign Button's CPopupMenu cursor isn't read) */
-        pop->slide = true;
-        pop->cursor_at = tween_value(&p.cur_row);
-    }
+    /* the cursor slides (CListWnd FUN_0893e2ac; the checklist's CPopupMenu FUN_08a6fa7c,
+     * the same +0x48 / +0x4c / +0x54 move) */
+    pop->slide = true;
+    pop->cursor_at = tween_value(&p.cur_row);
     draw_alpha_set(tween_value(&p.win_fade));
     ui_popup_draw(pop);
     draw_alpha_set(1.0f);

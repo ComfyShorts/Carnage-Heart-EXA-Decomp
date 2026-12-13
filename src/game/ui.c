@@ -642,7 +642,21 @@ int ui_scroll_bar_width(void)
     return p ? picture_width(p) : 0x10;
 }
 
+/* The thumb's y offset in the bar (from the bar's top) for the shown rows' top row. */
+int ui_scroll_thumb_y(int h, int count, int shown, int top)
+{
+    int th = count > shown && count > 0 ? SDL_max(1, (h - 0xD) * shown / count) : h - 0xD;
+    return count > 0 && top + shown < count ? 5 + (h - 0xD) * top / count : h - th - 8;
+}
+
 void ui_scroll_bar(int x, int y, int h, int count, int shown, int top)
+{
+    ui_scroll_bar_at(x, y, h, count, shown, ui_scroll_thumb_y(h, count, shown, top));
+}
+
+/* The bar with its thumb at `thumb_y` from the bar's top: CCtrlScrollBarListAnim slides
+ * the thumb there (FUN_088b2b7c with 1 -> FUN_088b3f40) when its list scrolls a row. */
+void ui_scroll_bar_at(int x, int y, int h, int count, int shown, int thumb_y)
 {
     Picture *p = ui_part(0x42);
     int w = ui_scroll_bar_width();
@@ -653,8 +667,7 @@ void ui_scroll_bar(int x, int y, int h, int count, int shown, int top)
     }
     ui_fill(x + 4, y + 4, w - 0xB, h - 0xB, ui_game_color(8, 0xFF));
     int th = count > shown && count > 0 ? SDL_max(1, (h - 0xD) * shown / count) : h - 0xD;
-    int ty = count > 0 && top + shown < count ? y + 5 + (h - 0xD) * top / count : y + h - th - 8;
-    ui_fill(x + 5, ty, w - 0xD, th, ui_game_color(0, 0xFF));
+    ui_fill(x + 5, y + thumb_y, w - 0xD, th, ui_game_color(0, 0xFF));
 }
 
 

@@ -111,6 +111,8 @@ void ui_five_piece_alpha(int first, int x, int y, int w, int h, float alpha);
  * rows or pixels. */
 int ui_scroll_bar_width(void);
 void ui_scroll_bar(int x, int y, int h, int count, int shown, int top);
+int ui_scroll_thumb_y(int h, int count, int shown, int top);
+void ui_scroll_bar_at(int x, int y, int h, int count, int shown, int thumb_y);
 
 /* The stacks of the cards a carousel list doesn't show (FUN_08aceeb4 for the team
  * lists, FUN_08940eb4 for Select Match Card): see ui_card_stack_draw in ui.c. */

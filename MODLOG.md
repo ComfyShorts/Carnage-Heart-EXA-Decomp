@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Menus: OKE Config parts list slides, Assign Button checklist cursor
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-list-slides` (not merged)
+- **What changed:**
+  - `src/game/oke_menu.c`: the OKE Configuration parts lists (`FUN_088db208`) slide
+    their cursor bar (1/12 s, `FUN_088b3f40`), slide the rows in from 16 px when the
+    list scrolls a row, and slide the scroll bar's thumb (`FUN_088b2b7c`); a wrap jumps.
+    The name under the bar is white only where the bar covers it.
+  - `src/game/ui.c/.h`: `ui_scroll_thumb_y`, `ui_scroll_bar_at` (the bar with its thumb
+    at a given place).
+  - `src/game/oke_param.c`: Assign Button's checklist (`FUN_08a700c0`) slides its
+    cursor like the other lists (1/6 s, 1/60 s round) and, held, stops at the ends.
+  - `tests/value_window_test.c`: thumb place checks.
+- **Why:** README known gap 4 ("checklist cursor, long-list scroll").
+- **Real or guess or not tested:** times and rules read from the code; the rows' clip
+  area is a guess; the checklist tick's 1/12 s change and the Edit Chips value lists'
+  own scroll aren't ported (not read far enough). Cloud shots of the Body list show
+  the rows mid-slide. Not compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, OKE
+  Configuration > Hardware > Body: hold down past the 8th row: the rows, the bar and
+  the thumb glide instead of jumping. Edit Chips: a Button Input chip's Assign Button
+  checklist: the cursor glides; holding down stops at the last row.
+- **Docs updated:** `docs/screens.md`.
+
 ## 2026-12-13: Battle: aim at the target's part (Change Sight Location, BODYBONE)
 
 - **Date:** 2026-12-13
