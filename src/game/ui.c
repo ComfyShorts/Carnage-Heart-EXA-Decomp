@@ -269,23 +269,21 @@ UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int butto
     return it;
 }
 
-/* SetMenuStatus: the column fades in while sliding from 32 pixels to the left. The
- * distance is the port's; the time is the windows' usual 1/6 s. */
+/* The game's opens, both over 1/12 s on the time-value ease while fading 0 -> 1:
+ * CTopMenuWnd (FUN_08ad6f98) slides in from half its button picture's width to the
+ * left (+0xa4, set in FUN_08ad62b0); CTopMenuWndRoot (FUN_08ad9630) from 0x78 to the
+ * left. The port used to slide every menu 32 px over 1/6 s (a guess). */
 void ui_menu_open(UiMenu *m)
 {
-    tween_start(&m->fade, 0.0f, 1.0f, UI_TWEEN_TIME);
-    tween_start(&m->slide, -32.0f, 0.0f, UI_TWEEN_TIME);
-    m->pulse_t = 0.0f;
-    m->active = true;
-}
-
-/* FUN_08ad6f98 */
-void ui_menu_open_page(UiMenu *m)
-{
-    Picture *button = m->count > 0 ? ui_part(m->item[0].button) : NULL;
-    float half = button ? (float)(picture_width(button) / 2) : 0.0f; /* +0xa4, FUN_08ad62b0 */
-    tween_start(&m->fade, 0.0f, 1.0f, UI_PAGE_TIME);
-    tween_start(&m->slide, -half, 0.0f, UI_PAGE_TIME);
+    float from;
+    if (m->root) {
+        from = -120.0f;
+    } else {
+        Picture *button = m->count > 0 ? ui_part(m->item[0].button) : NULL;
+        from = button ? -(float)(picture_width(button) / 2) : 0.0f;
+    }
+    tween_start(&m->fade, 0.0f, 1.0f, UI_OPEN_TIME);
+    tween_start(&m->slide, from, 0.0f, UI_OPEN_TIME);
     m->pulse_t = 0.0f;
     m->active = true;
 }

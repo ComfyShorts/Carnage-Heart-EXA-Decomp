@@ -6,11 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Every menu opens with the game's slide and fade
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-menu-open` (not merged; built on
+  `claude/project-thread-s2fc7q-hardware-page`)
+- **What changed:** `src/game/ui.c/.h`: `ui_menu_open` now does the game's open instead of
+  the port's guess (32 px over 1/6 s). A `CTopMenuWnd` slides in from half its button
+  picture's width to the left (`FUN_08ad6f98`, `+0xa4` from `FUN_08ad62b0`); a root menu
+  (Battle Mode / Story Mode top menu) from 0x78 to the left (`FUN_08ad9630`). Both fade
+  0 -> 1 over 1/12 s. This reaches all of the port's `ui_menu_open` calls (about 75, in
+  battle_menu, oke_menu, oke_soft, oke_custom, oke_notes, oke_param, team_menu, shop_menu,
+  matchmake, the Network Play rooms, the Replay menu, entrance). `ui_menu_open_page` from
+  the Hardware page-turn PR is folded into it. `ui_menu_close` is unchanged.
+- **Why:** owner OK (2026-12-13) after the Hardware page-turn PR found that the game uses
+  one open animation for all these menus.
+- **Real or guess or not tested:** distances and times read from the code (real); the
+  game calls these opens from 27 + 2 places and opens the Hardware menu with them too
+  (`FUN_08ad8880`). Not checked one by one that the game re-opens each port menu at
+  the same moments the port does (for example on return from a sub-screen). The close is
+  still the port's. Not compared with PPSSPP. Cloud frames: Battle Mode top menu and OKE
+  Configuration menu slide in over about 5 frames.
+- **How to test:** open any menu screen (Battle Mode top menu, OKE Configuration, Team
+  Formation, Shop): the buttons come in quickly from the left while fading in.
+
 ## 2026-12-13: Hardware menu page turn slides like the game's
 
 - **Date:** 2026-12-13
 - **Branch and commit:** `claude/project-thread-s2fc7q-hardware-page` (not merged)
-- **What changed:** `src/game/ui.c/.h`: new `ui_menu_open_page`, the game's `CTopMenuWnd`
+- **What changed:** `src/game/ui.c/.h`: new `ui_menu_open_page` (folded into `ui_menu_open` by the next entry), the game's `CTopMenuWnd`
   open (`FUN_08ad6f98`): the buttons slide in from half the button picture's width to the
   left (`+0xa4`, `FUN_08ad62b0`) while fading 0 -> 1, both over 1/12 s. `src/game/oke_menu.c`:
   right / left on the Hardware menu (`FUN_08ad8ad4`) now opens the new page with it,
