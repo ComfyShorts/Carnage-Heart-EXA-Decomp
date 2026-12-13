@@ -17,6 +17,7 @@
 #include "debug_menu.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -48,6 +49,7 @@ typedef enum {
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
+    IT_PAD_TEST,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -69,7 +71,7 @@ static const Item k_system[] = {
     {S(0x08c3c5f8u), IT_NONE, NULL}, /* PRIM */
     {S(0x08c3c5f0u), IT_NONE, NULL}, /* SPRITE */
     {S(0x08c40ee0u), IT_NONE, NULL}, /* UTILITY (FUN_08ae269c) */
-    {S(0x08c3c5ecu), IT_NONE, NULL}, /* PAD */
+    {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
     {S(0x08c3c5e4u), IT_NONE, NULL}, /* FONT */
     {S(0x08c3c5dcu), IT_NONE, NULL}, /* CHIP */
     {S(0x08c3c5d4u), IT_NONE, NULL}, /* EFFECT */
@@ -117,6 +119,8 @@ static struct {
     int depth;
     bool design;           /* DESIGN's OKE Configuration is the child */
     bool sound;            /* a SOUND TEST tool is the child */
+    bool pad_test;         /* SYSTEM > PAD is the child */
+    DebugPad pad;          /* its buttons of this frame */
     bool node_added;
     const char *note;
 } g;
@@ -147,6 +151,60 @@ static void debug_print(int x, int y, const char *s)
         }
 }
 
+/* SYSTEM > PAD (FUN_08bbae58): five rows of the pad's state, each a label at x 0 and the
+ * name of each of 14 buttons at x 0x40 + 0x10 k when that state holds: held ("Push"),
+ * released this frame ("Up"), pressed this frame ("One"), the auto-repeat ("Repeat")
+ * and FUN_08b0eaf4 ("Delay"; the port's pad_trigger, which is a fresh press: what the
+ * game's means by "Delay" wasn't read). Cross (a fresh press) ends it. */
+static const uint32_t k_pad_label[5] = {S(0x08c3c6ecu), S(0x08c3c730u), S(0x08c3c734u), S(0x08c3c73cu),
+                                        S(0x08c3c744u)};
+static const struct {
+    uint32_t bit, name;
+} k_pad_buttons[14] = {
+    {0x1, S(0x08c3c6f4u)},     {0x8, S(0x08c3c6f8u)},     {0x10, S(0x08c3c6fcu)},    {0x20, S(0x08c3c700u)},
+    {0x40, S(0x08c3c704u)},    {0x80, S(0x08c3c708u)},    {0x100, S(0x08c3c70cu)},   {0x200, S(0x08c3c710u)},
+    {0x1000, S(0x08c3c714u)},  {0x2000, S(0x08c3c718u)},  {0x4000, S(0x08c3c71cu)},  {0x8000, S(0x08c3c720u)},
+    {0x10000, S(0x08c3c724u)}, {0x20000, S(0x08c3c728u)},
+};
+
+static unsigned pad_row_bits(int row)
+{
+    switch (row) {
+    case 0: return g.pad.held;
+    case 1: return g.pad.released;
+    case 2: return g.pad.pressed;
+    case 3: return g.pad.repeat;
+    default: return g.pad.trigger;
+    }
+}
+
+static void pad_test_draw(void)
+{
+    for (int row = 0; row < 5; row++) {
+        int y = 0x10 * row;
+        debug_print(0, y, gamedata_string(k_pad_label[row]));
+        unsigned bits = pad_row_bits(row);
+        for (int k = 0; k < 14; k++)
+            if (bits & k_pad_buttons[k].bit)
+                debug_print(0x40 + 0x10 * k, y, gamedata_string(k_pad_buttons[k].name));
+    }
+}
+
+static const char *pad_test_line(int row)
+{
+    static char line[96];
+    if (row < 0 || row > 4)
+        return NULL;
+    snprintf(line, sizeof line, "%s", gamedata_string(k_pad_label[row]));
+    unsigned bits = pad_row_bits(row);
+    for (int k = 0; k < 14; k++)
+        if (bits & k_pad_buttons[k].bit) {
+            size_t n = strlen(line);
+            snprintf(line + n, sizeof line - n, " %s", gamedata_string(k_pad_buttons[k].name));
+        }
+    return line;
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -169,6 +227,11 @@ static void draw(void *ctx)
         debug_sound_draw(debug_print);
         return;
     }
+    if (g.pad_test) {
+        ui_fill(0, 0, 480, 272, 0xFF000000);
+        pad_test_draw();
+        return;
+    }
     ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -189,6 +252,7 @@ void debug_menu_start(void)
     g.depth = 1;
     g.design = false;
     g.sound = false;
+    g.pad_test = false;
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -234,6 +298,14 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.pad_test) {
+        g.pad = *pad;
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): the end */
+            g.pad_test = false;
+            SDL_Log("[debug] PAD ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.sound) {
         if (!debug_sound_step(pad)) {
             g.sound = false;
@@ -268,6 +340,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             debug_sound_open((int)(it->kind - IT_SOUND_BGM));
             g.sound = true;
             break;
+        case IT_PAD_TEST:
+            memset(&g.pad, 0, sizeof g.pad);
+            g.pad_test = true;
+            break;
         case IT_BATTLE_MODE:
             battle_mode_setup();
             leave();
@@ -300,14 +376,18 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
 
 int debug_menu_step(float dt, unsigned pressed)
 {
-    DebugPad pad = {pressed, pressed, pressed};
+    DebugPad pad = {pressed, pressed, pressed, pressed, 0};
     return debug_menu_step_pad(dt, &pad);
 }
 
 int debug_menu_update(float dt)
 {
-    DebugPad pad = {0, 0, 0};
-    for (unsigned bit = 1; bit <= PSP_CTRL_SQUARE; bit <<= 1) {
+    DebugPad pad = {0, 0, 0, 0, 0};
+    for (unsigned bit = 1; bit <= 0x20000u; bit <<= 1) {
+        if (pad_held(bit))
+            pad.held |= bit;
+        if (pad_released(bit))
+            pad.released |= bit;
         if (pad_pressed(bit))
             pad.pressed |= bit;
         if (pad_repeat(bit))
@@ -324,3 +404,5 @@ int debug_menu_count(void) { return menu()->count; }
 const char *debug_menu_note(void) { return g.note ? g.note : ""; }
 bool debug_menu_in_design(void) { return g.design; }
 bool debug_menu_in_sound(void) { return g.sound; }
+bool debug_menu_in_pad_test(void) { return g.pad_test; }
+const char *debug_pad_line(int row) { return pad_test_line(row); }

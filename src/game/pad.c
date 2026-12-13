@@ -97,6 +97,11 @@ int pad_pressed(uint32_t mask)
     return (g_now & ~g_prev & mask) != 0;
 }
 
+int pad_released(uint32_t mask)
+{
+    return (g_prev & ~g_now & mask) != 0;
+}
+
 int pad_repeat(uint32_t mask)
 {
     return (g_repeat & mask) != 0;

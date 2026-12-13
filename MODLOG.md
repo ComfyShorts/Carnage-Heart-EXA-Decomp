@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Debug menu: SYSTEM > PAD (button tester)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-pad-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > PAD (`FUN_08bbd9ec`, update `FUN_08bbae58`): five
+    rows (labels and the 14 button names read from the EBOOT) showing held, released,
+    pressed, repeat and the fourth press kind; cross ends it.
+  - `src/game/pad.c/.h`: `pad_released` (`FUN_08b0e9d4`).
+  - `tests/debug_menu_test.c`: PAD rows.
+- **Why:** README known gap 4, debug menu step 3.
+- **Real or guess or not tested:**
+  - Layout, labels, rows, buttons: real. Row 5 ("Delay", `FUN_08b0eaf4`): the port's
+    `pad_trigger` (a fresh press) stands in; the game's meaning wasn't read.
+  - Cloud run: holding circle shows CI on the Push row. Not tested on Windows.
+- **How to test:** `CarnageHeartEXA-PC.exe --debug-menu`, SYSTEM > PAD, press buttons.
+- **Docs updated:** debug-menu.md, README, screens.md.
+- **Known gaps:** the other SYSTEM tools.
+
 ## 2026-12-13: Debug menu: SOUND TEST (BGM, SE, VOICE)
 
 - **Date:** 2026-12-13

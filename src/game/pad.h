@@ -18,6 +18,7 @@ void pad_stick(uint8_t *lx, uint8_t *ly);
 
 int pad_held(uint32_t mask);    /* FUN_08b0e974 */
 int pad_pressed(uint32_t mask); /* FUN_08b0ea34 */
+int pad_released(uint32_t mask); /* FUN_08b0e9d4 (the PAD test's "Up" row) */
 int pad_repeat(uint32_t mask);  /* FUN_08b0ea94 */
 int pad_trigger(uint32_t mask); /* FUN_08b0eaf4 */
 /* FUN_08b0eb54: d-pad keys pressed together (within 5 frames), reported once. */

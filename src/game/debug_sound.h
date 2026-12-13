@@ -13,6 +13,7 @@ enum { DEBUG_SOUND_BGM = 0, DEBUG_SOUND_SE = 1, DEBUG_SOUND_VOICE = 2 };
  * to wrap at the ends). */
 typedef struct DebugPad {
     unsigned pressed, repeat, trigger;
+    unsigned held, released; /* FUN_08b0e974 / FUN_08b0e9d4 (the PAD test) */
 } DebugPad;
 
 void debug_sound_open(int kind);

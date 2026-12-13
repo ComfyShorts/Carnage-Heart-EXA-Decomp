@@ -30,7 +30,7 @@ static int press(unsigned b) { return debug_menu_step(1.0f / 60.0f, b); }
 /* a held button's repeat (no first press) */
 static int hold(unsigned b)
 {
-    DebugPad p = {0, b, 0};
+    DebugPad p = {0, b, 0, 0, 0};
     return debug_menu_step_pad(1.0f / 60.0f, &p);
 }
 
@@ -131,6 +131,27 @@ int main(int argc, char **argv)
     check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "MODEL isn't ported: a note, still in SYSTEM");
     press(PSP_CTRL_DOWN);
     check(debug_menu_note()[0] == 0, "moving clears the note");
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_DOWN);
+    check(debug_menu_cursor() == 4 && !strcmp(debug_menu_name(4), "PAD"), "SYSTEM item 4 is PAD");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_pad_test(), "circle opens PAD");
+    {
+        DebugPad p = {PSP_CTRL_CIRCLE, PSP_CTRL_CIRCLE, PSP_CTRL_CIRCLE, PSP_CTRL_CIRCLE | PSP_CTRL_LTRIGGER,
+                      PSP_CTRL_UP};
+        debug_menu_step_pad(1.0f / 60.0f, &p);
+        if (verbose)
+            for (int r = 0; r < 5; r++)
+                printf("      %s\n", debug_pad_line(r));
+        check(strstr(debug_pad_line(0), "CI") && strstr(debug_pad_line(0), " L"), "Push: the held buttons (CI, L)");
+        check(strstr(debug_pad_line(1), "UP") && !strstr(debug_pad_line(1), "CI"), "Up: the released one (UP)");
+        check(strstr(debug_pad_line(2), "CI") != NULL, "One: the fresh press (CI)");
+        DebugPad none = {0, 0, 0, 0, 0};
+        debug_menu_step_pad(1.0f / 60.0f, &none);
+        check(!strstr(debug_pad_line(0), "CI"), "nothing held: Push row empty");
+    }
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_pad_test() && debug_menu_depth() == 2, "cross ends PAD, back on SYSTEM's list");
     press(PSP_CTRL_CROSS);
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 0, "cross goes back to the top menu, cursor kept");
 
