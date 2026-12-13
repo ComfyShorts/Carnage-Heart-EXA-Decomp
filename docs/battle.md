@@ -195,7 +195,7 @@ without hit boxes keep the old circles.
 | Melee only against the other team | Guess: the game's pair list isn't read; shots don't hit friends in the port either |
 | Armour type 6 stunning the attacker (`FUN_0883dfa0` / `FUN_0883ddc0` → `FUN_0883de48`) | **Real** (2026-12-13): a segment that hits a part still on of an OKE with type 6 additional armour stuns the attacker at rate 100, on the segment's part (see "Stun" below) |
 | Command 0x20E's dash | Not ported |
-| Wreck timing, bursts and blast; their sounds | **Real**. The 0.5 base is the value the decompiled code holds there; the crash option's blast damage isn't ported |
+| Wreck timing, bursts and blast; their sounds | **Real**. The 0.5 base is the value the decompiled code holds there. With Self-Destruct (crash) parts fitted the wreck's blast hurts every other OKE in reach (`FUN_0884c24c` -> `FUN_0881f11c`: radius 50 x f, 20 to 800 x f damage, f = 1, 1.5, 2, 2.5 for 1-4 parts at `0x08bd28ec`; ported in PR 109, test `battle_options`; not compared with PPSSPP) |
 | Swing, hit, burst and wreck sounds | **Real** numbers (0x44, 0x56, 0x2E, 0x49 for these bodies) |
 | The effects themselves | **Real** models: the melee hit (0x07 `ef_dm00`), each burst (0x12 `ef_exp00`) and the blast (0x2d `ef_exp03`) play the game's own effect models (see "Effects, explosions") |
 | The wreck's look | Stand-in: knocked over, broken parts hidden (no `_b` debris) |
