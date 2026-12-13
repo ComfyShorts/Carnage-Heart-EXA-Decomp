@@ -53,6 +53,8 @@
 #include "psp_shim.h"
 #include "replay.h"
 #include "replay_camera.h"
+#include "shadow.h"
+#include "terrain.h"
 
 #define DT (1.0f / 60.0f)
 
@@ -1520,6 +1522,75 @@ static int jump_test(int verbose)
         printf("FAIL: no body has a jump script\n");
         return -1;
     }
+    return fails ? -1 : 1;
+}
+
+/* --shadow: the OKE shadow spot (CShadowObj, FUN_08a711a8 / FUN_08a713cc /
+ * FUN_08a718e0). For every body, under a bone 0 at (10, 5, 20) facing +z and then
+ * turned a quarter: the spot is twice the body's box, centred on the box's middle
+ * (turned with the body), the picture's u, v run 0..1 across its corners, and the
+ * land cells picked on map 2 cover the spot. */
+static int shadow_test(int verbose)
+{
+    int fails = 0, n = 0;
+    Terrain *land = terrain_load(2);
+    for (int body = 0; body < 37; body++) {
+        ShadowBody sb;
+        if (!shadow_body(body, &sb)) {
+            printf("FAIL: shadow table not readable (body %d)\n", body);
+            return -1;
+        }
+        for (int turn = 0; turn < 2; turn++) {
+            /* column-major: x, y, z columns then the place */
+            ScePspFMatrix4 m = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 5, 20, 1}};
+            if (turn) { /* z axis along +x, x axis along -z */
+                m.m[0] = 0; m.m[2] = -1;
+                m.m[8] = 1; m.m[10] = 0;
+            }
+            ShadowSpot s;
+            bool ok = shadow_spot(body, &m, &s);
+            float cx = 0, cz = 0, w = 0, l = 0;
+            if (ok) {
+                for (int c = 0; c < 4; c++) {
+                    cx += s.corners[c][0] / 4;
+                    cz += s.corners[c][1] / 4;
+                }
+                w = hypotf(s.corners[1][0] - s.corners[0][0], s.corners[1][1] - s.corners[0][1]);
+                l = hypotf(s.corners[2][0] - s.corners[0][0], s.corners[2][1] - s.corners[0][1]);
+                /* the box's middle in the body's frame: across (x) and along (z) */
+                float mx = (sb.min[0] + sb.max[0]) / 2, mz = (sb.min[1] + sb.max[1]) / 2;
+                float wx = turn ? 10 + mz : 10 + mx, wz = turn ? 20 - mx : 20 + mz;
+                ok = fabsf(cx - wx) < 0.01f && fabsf(cz - wz) < 0.01f &&
+                     fabsf(w - 2 * (sb.max[0] - sb.min[0])) < 0.01f && fabsf(l - 2 * (sb.max[1] - sb.min[1])) < 0.01f;
+                static const float k_uv[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+                for (int c = 0; c < 4 && ok; c++) {
+                    float u = s.tex[0] * s.corners[c][0] + s.tex[1] * s.corners[c][1] + s.tex[2];
+                    float v = s.tex[3] * s.corners[c][0] + s.tex[4] * s.corners[c][1] + s.tex[5];
+                    ok = fabsf(u - k_uv[c][0]) < 0.001f && fabsf(v - k_uv[c][1]) < 0.001f;
+                }
+                if (ok && land) {
+                    int u0, u1, v0, v1, nx, nz;
+                    float e[4];
+                    shadow_cells(land, &s, &u0, &u1, &v0, &v1);
+                    terrain_extent(land, e);
+                    terrain_cells(land, &nx, &nz);
+                    for (int c = 0; c < 4 && ok; c++) {
+                        float fu = (s.corners[c][0] - e[0]) * nx / e[2], fv = (s.corners[c][1] - e[1]) * nz / e[3];
+                        ok = fu >= u0 && fu <= u1 && fv >= v0 && fv <= v1;
+                    }
+                }
+            }
+            if (verbose || !ok)
+                printf("%s body %2d turn %d: picture %d, spot middle %.2f %.2f, %.1f x %.1f\n", ok ? "  " : "FAIL", body,
+                       turn, sb.type, cx, cz, w, l);
+            fails += !ok;
+            n++;
+        }
+    }
+    if (!land)
+        printf("note: map 2's land didn't load, cells not checked\n");
+    terrain_free(land);
+    printf("shadow: %d spots, %d failures\n", n, fails);
     return fails ? -1 : 1;
 }
 
@@ -3857,6 +3928,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--weapon-sweep")) all = 31;
         else if (!strcmp(argv[i], "--jump")) all = 42;
         else if (!strcmp(argv[i], "--altitude")) all = 43;
+        else if (!strcmp(argv[i], "--shadow")) all = 44;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -3924,6 +3996,7 @@ int main(int argc, char **argv)
                 : all == 19 ? tank_speed_test(verbose)
                 : all == 42 ? jump_test(verbose)
                 : all == 43 ? altitude_test(verbose)
+                : all == 44 ? shadow_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

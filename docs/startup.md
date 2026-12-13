@@ -58,7 +58,7 @@ start-up; what each one is and where the port does its work:
 | `FUN_08b22210` | loads `common/simple.gmo` | not used yet |
 | `FUN_0889ea30` | the 0xD0690-byte game database | `savedata.c` (`g_save`) |
 | `FUN_0885c390` | a 0x24-byte singleton holding three default-heap blocks | not identified |
-| `FUN_08a70f1c` | `CShadowMgr`, loads `shadow/kage00.gim` | not ported: OKEs have no shadow |
+| `FUN_08a70f1c` | `CShadowMgr`, loads `shadow/kage00.gim` and `kage01.gim` | ported (`shadow.c`, see battle.md "Shadows") |
 | `FUN_089f2ecc` | a 0x178-byte scene file-set manager: sets opened per id, counted, closed with `CloseFileSet` | the port's screens open and close their sets themselves (battle.c, entrance.c) |
 | `FUN_08b14f70` .. `FUN_08b150f0` | `CFontMngr`, from the boot set's font | `font.c`, on first use (the font files are loose entries too) |
 | `FUN_08a35690` | `CPresetStage`: the list of stages for a random pick (0-24 but 13, those whose table word at `0x08c39138` is below 2) | "Select Randomly" picks among the available stages (`battle_menu.c`); no reader of the list was found in the export, so it isn't known to differ |
