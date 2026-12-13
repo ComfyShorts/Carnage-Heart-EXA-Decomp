@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Damage Settings cursor slides between rows
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-damage-slide` (not merged)
+- **What changed:** `src/game/damage_wnd.c/.h`: the cursor box of the Damage Settings
+  window (Test Program, and Matchmaking's copy) slides to the new row over 1/12 s like
+  the game's (`FUN_088b3f40`, slide time `+0x158` = 1/12 s set in `FUN_088b3c6c`).
+  `damage_wnd_update` now takes the frame time.
+- **Why:** README known gap 4 (small screen animations).
+- **Real or guess or not tested:**
+  - Slide target (8, 6 + 14 row, 0x42 x 0xE) and time: real (read from the code).
+  - The ease curve: a guess. It is the game's common time-value ease
+    (`1 + e^-4 - e^(-4 t / time)`, seen in `FUN_08805254` and others); this box's own
+    reader wasn't traced.
+  - Cloud shots frames 740-770 show the box sliding over about 5 frames (real):
+    `/mnt/project-files/readme-gaps/topmenu/damage-cursor-slide-frames-740-770-cloud.png`.
+  - Windows, PPSSPP comparison: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Battle Mode >
+  Battle > Test Program > Damage Settings, press up / down: the dark box glides to the
+  next row instead of jumping.
+
 ## 2026-12-13: Battle Mode top menu picture rises in
 
 - **Date:** 2026-12-13

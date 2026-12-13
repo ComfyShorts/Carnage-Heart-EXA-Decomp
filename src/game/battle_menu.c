@@ -2272,9 +2272,9 @@ static int update_test_side(void)
 
 /* Mode 0xF (FUN_08826468): circle keeps the four switches in CBattleParam
  * (FUN_0887e23c), cross drops them. */
-static int update_test_damage(void)
+static int update_test_damage(float dt)
 {
-    int r = damage_wnd_update(&g.damage);
+    int r = damage_wnd_update(&g.damage, dt);
     if (r == 1) {
         sound_se(SE_DECIDE, 1.0f);
         for (int d = 0; d < DAMAGE_ROWS; d++)
@@ -2768,7 +2768,7 @@ static int update_stack(float dt)
     case SCR_TEST: r = update_test(); break;
     case SCR_TEST_SIDE: r = update_test_side(); break;
     case SCR_TEST_TEAM: r = update_test_team(); break;
-    case SCR_TEST_DAMAGE: r = update_test_damage(); break;
+    case SCR_TEST_DAMAGE: r = update_test_damage(dt); break;
     case SCR_TEST_COND: r = update_test_cond(); break;
     case SCR_FIELD: r = update_field(); break;
     case SCR_FIELD_POPUP: r = update_field_popup(); break;

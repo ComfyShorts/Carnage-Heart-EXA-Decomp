@@ -11,19 +11,39 @@
 #define WND_W 0xA2
 #define WND_H 0x47
 #define ROW_H 0xE
+/* The cursor box's slide time (FUN_088b3c6c: +0x158 = 1/12 s). */
+#define SLIDE_TIME (1.0f / 12.0f)
+
+/* The cursor box's row now: FUN_088b3f40 starts a slide from where the box is drawn
+ * to the new row over SLIDE_TIME, on the game's time-value ease
+ * from + (to - from)(1 + e^-4 - e^(-4 t / time)) (the same ease as FUN_08805254;
+ * assumed for this box's y, whose own reader wasn't traced). */
+static float slide_row(const DamageWnd *w)
+{
+    float to = (float)w->row, t = w->slide_t;
+    if (t <= 0.0f)
+        return w->slide_from;
+    if (t >= SLIDE_TIME)
+        return to;
+    return w->slide_from + (to - w->slide_from) * (1.0f + expf(-4.0f) - expf(-4.0f * t / SLIDE_TIME));
+}
 
 void damage_wnd_open(DamageWnd *w, int x, int y, const bool on[DAMAGE_ROWS])
 {
     w->x = x;
     w->y = y;
     w->row = 0; /* FUN_088b55c4 */
+    w->slide_from = 0.0f;
+    w->slide_t = SLIDE_TIME; /* placed, not sliding */
     memcpy(w->on, on, sizeof w->on);
 }
 
 /* FUN_088b56a4: up / down move (a fresh press wraps), left / right switch the row,
  * circle keeps, cross drops; sound 9 when the cursor or a switch changes. */
-int damage_wnd_update(DamageWnd *w)
+int damage_wnd_update(DamageWnd *w, float dt)
 {
+    w->slide_t += dt;
+    float drawn = slide_row(w);
     int old = w->row, hit;
     bool old_v = w->on[w->row];
     /* port: point at a row to move to it, click On / Off to set it */
@@ -38,6 +58,10 @@ int damage_wnd_update(DamageWnd *w)
         w->row = w->row < DAMAGE_ROWS - 1 ? w->row + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : DAMAGE_ROWS - 1;
     else if (pad_pressed(PSP_CTRL_LEFT) || pad_pressed(PSP_CTRL_RIGHT))
         w->on[w->row] = !w->on[w->row];
+    if (old != w->row) { /* FUN_088b3f40(box, 8, 6 + 14 row, 0x42, 0xE) */
+        w->slide_from = drawn;
+        w->slide_t = 0.0f;
+    }
     if (old != w->row || old_v != w->on[old])
         sound_se(SE_CURSOR, 1.0f);
     if (pad_pressed(PSP_CTRL_CIRCLE))
@@ -56,7 +80,7 @@ void damage_wnd_draw(const DamageWnd *w, const char *const labels[DAMAGE_ROWS], 
     int x = w->x, y = w->y;
     ui_popup_frame(x, y, WND_W, WND_H);
     mouse_block(x, y, WND_W, WND_H);
-    ui_fill(x + 8, y + 6 + ROW_H * w->row, 0x42, ROW_H, 0xFF3F3F3F); /* measured in PPSSPP */
+    ui_fill(x + 8, y + 6 + (int)(ROW_H * slide_row(w)), 0x42, ROW_H, 0xFF3F3F3F); /* measured in PPSSPP */
     for (int d = 0; d < DAMAGE_ROWS; d++) {
         int ry = y + 7 + ROW_H * d;
         TextStyle lab = text_style(0, 6, 12, 12, 0, 4, d == w->row ? 0xFFFFFFFF : 0xFF404040, 0);
