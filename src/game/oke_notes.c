@@ -151,6 +151,11 @@ static struct {
     uint8_t key_text[TAG_SIZE + 1];
     int key_pos, key_cursor;
     Picture *key_pic[9], *key_icons, *list_icons, *row_left, *row_right;
+    /* the cursors' +0x114 breathing (FUN_0888f3d8 family): the notes cursor (+0x2B4,
+     * switched by FUN_088b4284 as the list takes input or not) and the lists' (+0xD4
+     * of each CCommentSelectWnd, started by its Create FUN_088a5770) */
+    UiBreath cursor_breath, sel_breath;
+    bool cursor_live;
 } g;
 
 static const char *dstr(int id)
@@ -228,6 +233,8 @@ void notes_open(int card, bool read_only)
     g.card = card;
     g.read_only = read_only;
     g.state = ST_LIST;
+    ui_breath_set(&g.cursor_breath, true); /* FUN_088aaa34: FUN_088b3cc0 starts it */
+    g.cursor_live = true;
     static const char *const k_keys[9] = {
         "parts/hard/cm_bf01.gim",  "parts/hard/cm_bf01l.gim", "parts/hard/cm_bf02.gim",
         "parts/hard/cm_bf02l.gim", "parts/hard/cm_bf03.gim",  "parts/hard/cm_bf03l.gim",
@@ -418,6 +425,7 @@ static void sel_open(int x, int y, int cursor)
     g.sel.x = x;
     g.sel.y = y;
     g.sel.cursor = cursor;
+    ui_breath_set(&g.sel_breath, true);
 }
 
 /* FUN_088a6edc: the templates' names, in colour 8 when saved and 9 when not. */
@@ -463,7 +471,7 @@ static void sel_draw(void)
         ui_frame(bg, g.sel.x, g.sel.y, SEL_W, h, 0xC, 1.0f);
     else
         ui_fill(g.sel.x, g.sel.y, SEL_W, h, 0xFFF0F0F0);
-    ui_fill(g.sel.x + 8, g.sel.y + 6 + g.sel.cursor * SEL_ROW, 0x7F, SEL_ROW, 0xFF3F3F3F);
+    ui_fill(g.sel.x + 8, g.sel.y + 6 + g.sel.cursor * SEL_ROW, 0x7F, SEL_ROW, ui_breath_bar(&g.sel_breath, 0xFF3F3F3F));
     for (int i = 0; i < g.sel.count; i++) {
         int c = i == g.sel.cursor ? 0 : g.sel.color[i];
         TextStyle st = text_style(0, 6, 12, 12, 0, 4, ui_game_color(c, 0xFF), 0);
@@ -1054,8 +1062,25 @@ static void update_save_name(void)
     back_to_list();
 }
 
+/* The notes cursor breathes while the list takes input, steady under the menus and
+ * the keyboard (FUN_088a84e0 / FUN_088abb58 -> FUN_088b4284). */
+static bool cursor_live(void)
+{
+    return g.state == ST_LIST || g.state == ST_SELECT || g.state == ST_MOVING || g.state == ST_PLACING;
+}
+
+static void cursor_live_check(void)
+{
+    if (cursor_live() != g.cursor_live) {
+        g.cursor_live = cursor_live();
+        ui_breath_set(&g.cursor_breath, g.cursor_live);
+    }
+}
+
 int notes_update(float dt)
 {
+    ui_breath_step(&g.cursor_breath, dt);
+    ui_breath_step(&g.sel_breath, dt);
     g.message = g.state == ST_MENU_SEL || g.state == ST_MENU_ALL ? g.message : NULL;
     switch (g.state) {
     case ST_LIST: update_list(); break;
@@ -1113,6 +1138,7 @@ int notes_update(float dt)
         break;
     }
     }
+    cursor_live_check();
     return g.closed ? 0 : 1;
 }
 
@@ -1334,14 +1360,14 @@ static void draw_list(void)
     }
     /* the cursor (+0x2B4, FUN_088ab724) on the cell: the tag (3, row - 2) tw - 6 wide,
      * the text (tw, row - 2) to 5 short of the window's right; rows + 4 high. It stays
-     * under the menus and the keyboard (still, FUN_088b4284(0): drawn steady). */
+     * under the menus and the keyboard (still, FUN_088b4284(0): drawn steady). The
+     * picture is tinted grey (0.5 + 0.5 v) by its breathing (FUN_088b4e84). */
     int y = row_top(g.row) - g.scroll, tw = tag_width(g.row);
-    bool live = g.state == ST_LIST || g.state == ST_SELECT || g.state == ST_MOVING || g.state == ST_PLACING;
-    float a = live ? ui_pulse(SDL_GetTicks() / 1000.0f) : 1.0f;
+    uint32_t tint = ui_breath_tint(&g.cursor_breath);
     if (g.col == 0)
-        ui_frame(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6, row_height(g.row) + 4, 6, a);
+        ui_frame_color(ui_part(PART_BF_CUR0), 3, y - 2, tw - 6, row_height(g.row) + 4, 6, tint);
     else
-        ui_frame(ui_part(PART_BF_CUR0), tw, y - 2, WIN_W - tw - 5, row_height(g.row) + 4, 6, a);
+        ui_frame_color(ui_part(PART_BF_CUR0), tw, y - 2, WIN_W - tw - 5, row_height(g.row) + 4, 6, tint);
     sceGuScissor(0, 0, 480, 272);
     sceGuDisable(GU_SCISSOR_TEST);
     /* the scroll bar (+0x32D0, FUN_088b28d0 at the window's right, 0xCA high), in pixels:

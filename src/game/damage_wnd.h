@@ -7,6 +7,8 @@
 
 #include <stdbool.h>
 
+#include "ui.h"
+
 #define DAMAGE_ROWS 4
 
 typedef struct DamageWnd {
@@ -16,6 +18,7 @@ typedef struct DamageWnd {
     /* The cursor box slides between rows (FUN_088b3f40, 1/12 s, the game's ease):
      * where the slide started and how long ago. */
     float slide_from, slide_t;
+    UiBreath breath; /* the box's +0x114: breathes from the open (FUN_088b53a4) */
 } DamageWnd;
 
 void damage_wnd_open(DamageWnd *w, int x, int y, const bool on[DAMAGE_ROWS]);
