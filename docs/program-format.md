@@ -462,7 +462,7 @@ missed it.
 | 0x2D | Activate Option | — | +0xB0 | b2 = option slot 0-3; 10 no uses left, 11 still running (confirmed, `FUN_08844f28`) |
 | 0x2E | Lock-On | — | +0x100 | 4 bytes at b2, b6 nibbles, b7 |
 | 0x2F | Auto-Rotate Targ. | — | +0x140 | 4 bytes at b2, b6 |
-| 0x30 | Change Sight Location | — | +0x148 | b2: stored as b2 - 1 at `+0x9f80` (confirmed, `FUN_088471f0`); its meaning isn't known |
+| 0x30 | Change Sight Location | — | +0x148 | b2: stored as b2 - 1 at `+0x9f80` (confirmed, `FUN_088471f0`): the target's weapon mount to aim at (`FUN_0883e2c4`; -1 the body) |
 | 0x31 | Counter and Lock-On | — | +0x170 | b2 |
 | 0x32 | Cancel Lock-On | — | +0x108 | — |
 | 0x33 | Change Camera View | — | +0x1A0 | b2 = camera mode 0-6, 7 the next one; b3 (confirmed, `FUN_08847dbc`) |

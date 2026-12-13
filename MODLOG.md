@@ -6,6 +6,39 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Battle: aim at the target's part (Change Sight Location, BODYBONE)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-target-part` (not merged)
+- **What changed:** `src/game/battle_sim.c`, `oke_script.c/.h`, `battle_sim.h`:
+  - the body file's `BODYBONE` line is read (`OkeScripts.body_bone`, CBattleOke
+    `+0x9700`): an OKE is aimed at the centre of that bone's hit boxes (`FUN_0883e2c4`
+    via `FUN_0883d5e8`) instead of bone 0;
+  - Change Sight Location's value (`+0x9f80`) now picks the target's weapon mount: its
+    bone's boxes while a weapon is fitted there and the part has HP, else the body;
+  - it is used by the gun sight, the gun's aim height, the launcher lob, and every
+    bullet carries it (`Shot.target_part`, game `+0x1ac`, handed to split children)
+    for its homing and split time;
+  - new ctest `battle_aim_part`; `battle_shell_gravity` now measures where the shell
+    comes down through the aim point's height (the point is higher than bone 0 was).
+- **Why:** README known gap 4, battle item "Selecting a target part (weapon mounts)".
+- **Real or guess or not tested:**
+  - real: the rules (read from `FUN_0883e2c4`, `FUN_0883dd78`, `FUN_08849564`, the body
+    file writer naming `+8` BODYBONE, and `+0x9f80` as the weapon loop's part);
+  - kept at bone 0 on purpose (the game uses `FUN_0883d5c0` there): blasts, mine
+    child bullets, Projectile Deflector; Assess Line of Fire not changed;
+  - the Lightning Stunner check now hits 21 of 60 shells (13 before), as the shells
+    come down at body height;
+  - not compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle
+  where your OKE's program uses Change Sight Location (W1) on a locked target: the
+  reticle shows `W1` and shots go for that weapon; break it and they go for the body.
+  `chexa-battle-test --aim-part -v`.
+- **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/program-format.md`,
+  `docs/DESIGN.md`.
+- **Known gaps:** the game's own lead in `FUN_0883e2c4` (target velocity x distance /
+  speed) is still the port's `aim_point` stand-in for x/y.
+
 ## 2026-12-13: Battle: the stun status (Stunner bullets, type 6 armour)
 
 - **Date:** 2026-12-13

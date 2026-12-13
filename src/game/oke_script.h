@@ -69,6 +69,8 @@ typedef struct OkeScripts {
      * gun aiming (UpdateTurret) keeps a weapon mount's and the turret's turn in them. */
     float lim[OKE_BONES][2][3];
     int turret; /* the TURRET line's bone (CBattleOkeSetupBody +4, CBattleOke +0x96fc), -1 none */
+    int body_bone; /* the BODYBONE line's bone (CBattleOkeSetupBody +8, CBattleOke +0x9700): where
+                    * an OKE is aimed at (FUN_0883e2c4), -1 none */
     int n_boxes;
     OkeBox box[OKE_BOXES];
     int mount_bone[OKE_MOUNTS];

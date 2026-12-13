@@ -2003,10 +2003,16 @@ static int shell_flight(Battle *b, float scale, float *peak_rise, float *miss, i
         }
         const Shot *s = &b->shots[k];
         if (!s->live || s->serial != last.serial) { /* (its bomblets may take its slot) */
-            /* where it ended: the last place seen, against the target's centre */
-            *miss = hypotf(last.x - e->x, last.y - e->y);
+            /* where it ended: the last place seen, against the target's centre, unless
+             * it came down through the aim point's height (the target's BODYBONE
+             * boxes, FUN_0883e2c4) on the way: then where it did */
+            if (*miss > 1e8f)
+                *miss = hypotf(last.x - e->x, last.y - e->y);
             break;
         }
+        float tp[3];
+        if (*miss > 1e8f && s->vz < 0.0f && battle_aim_point(b, 1, -1, tp) && last.z >= tp[1] && s->z < tp[1])
+            *miss = hypotf(s->x - e->x, s->y - e->y);
         if (fabsf(s->vz - (last.vz - s->fall * DT)) > 1e-3f)
             (*bad_steps)++;
         top = fmaxf(top, s->z);
@@ -2028,7 +2034,7 @@ static int shell_gravity_test(int verbose)
     bool ok = k >= 0 && fall > 48.0f && fall < 50.0f && bad_steps == 0 && rise > 2.0f && miss < 12.0f + cone;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s Napalm Rain shell, scale 1: fall %.1f/s^2, rises %.1f, ends %.1f from the target %.0f away, "
+        printf("%s Napalm Rain shell, scale 1: fall %.1f/s^2, rises %.1f, comes down %.1f from the target %.0f away, "
                "%d bad steps\n",
                ok ? "  " : "FAIL", fall, rise, miss, dist, bad_steps);
     k = shell_flight(&b, 15.0f, &rise, &miss, &bad_steps, &fall);
@@ -3892,6 +3898,81 @@ static int stunner_test(int verbose)
     return ok ? 0 : 1;
 }
 
+/* --aim-part: where an OKE is aimed at (FUN_0883e2c4). Without a sight location the
+ * centre of the target's BODYBONE bone's boxes; with Change Sight Location's part
+ * (+0x9f80) the boxes of that weapon mount's bone while a weapon is fitted there and
+ * the part has HP, else the body again. A fired bullet carries the part (+0x1ac). */
+static int aim_part_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    sw_setup(&b, 1, 0, 23, 10);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    battle_sim_step(&b, SW_DT);
+    const OkeScripts *sc = e->motion.s;
+    if (!sc || sc->body_bone < 0) {
+        printf("FAIL aim part: the target body %d has no BODYBONE line\n", sc ? sc->body : -1);
+        return -1;
+    }
+    float body[3], p[3];
+    if (!battle_aim_point(&b, 1, -1, body)) {
+        printf("FAIL aim part: no aim point on the target\n");
+        return -1;
+    }
+    int part = -1;
+    for (int k = 0; k < 5 && part < 0; k++)
+        if (e->weapon[k] != 0 && sc->mount_bone[k] >= 0 && sc->mount_bone[k] != sc->body_bone &&
+            e->part_hp[sc->mount_bone[k]] > 0)
+            part = k;
+    if (part < 0) {
+        printf("FAIL aim part: the target has no weapon mount apart from its body bone\n");
+        return -1;
+    }
+    battle_aim_point(&b, 1, part, p);
+    float d = sqrtf((p[0] - body[0]) * (p[0] - body[0]) + (p[1] - body[1]) * (p[1] - body[1]) +
+                    (p[2] - body[2]) * (p[2] - body[2]));
+    bool moved = d > 0.5f;
+    if (verbose || !moved)
+        printf("%s body %d: BODYBONE %d at (%.1f %.1f %.1f), W%d (bone %d) at (%.1f %.1f %.1f), %.1f apart\n",
+               moved ? "  " : "FAIL", sc->body, sc->body_bone, body[0], body[1], body[2], part + 1,
+               sc->mount_bone[part], p[0], p[1], p[2], d);
+    fails += !moved;
+    int keep = e->part_hp[sc->mount_bone[part]];
+    e->part_hp[sc->mount_bone[part]] = 0;
+    battle_aim_point(&b, 1, part, p);
+    bool broken = p[0] == body[0] && p[1] == body[1] && p[2] == body[2];
+    e->part_hp[sc->mount_bone[part]] = keep;
+    int w = e->weapon[part];
+    e->weapon[part] = 0;
+    battle_aim_point(&b, 1, part, p);
+    bool empty = p[0] == body[0] && p[1] == body[1] && p[2] == body[2];
+    e->weapon[part] = w;
+    if (verbose || !broken || !empty)
+        printf("%s W%d broken -> %s, no weapon -> %s\n", broken && empty ? "  " : "FAIL", part + 1,
+               broken ? "body" : "STILL THE PART", empty ? "body" : "STILL THE PART");
+    fails += !broken + !empty;
+    /* a shot fired with the sight on that part carries it */
+    o->sight_part = part;
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 0);
+    ops->select_fire(&o->base, sw_range(), 1, 1, 0, 0);
+    int carried = -2;
+    for (int f = 0; f < (int)(6.0f / SW_DT) && carried == -2; f++) {
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].mine < 0 && !b.shots[i].melee) {
+                carried = b.shots[i].target_part;
+                break;
+            }
+    }
+    if (verbose || carried != part)
+        printf("%s shot fired with sight location W%d carries part %d\n", carried == part ? "  " : "FAIL", part + 1,
+               carried);
+    fails += carried != part;
+    printf("aim-part: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -4021,6 +4102,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--altitude")) all = 43;
         else if (!strcmp(argv[i], "--shadow")) all = 44;
         else if (!strcmp(argv[i], "--stun")) all = 45;
+        else if (!strcmp(argv[i], "--aim-part")) all = 46;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4090,6 +4172,7 @@ int main(int argc, char **argv)
                 : all == 43 ? altitude_test(verbose)
                 : all == 44 ? shadow_test(verbose)
                 : all == 45 ? stun_test(verbose)
+                : all == 46 ? aim_part_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

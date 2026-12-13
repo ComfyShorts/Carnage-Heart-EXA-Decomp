@@ -880,6 +880,59 @@ static bool target_point(const Battle *b, int target, float out[3])
     return true;
 }
 
+static void to_field(const Oke *o, const float p[3], float out[3]);
+
+/* FUN_0883d5e8: the centre of a bone's hit boxes, in the world (the mean of the
+ * centres of the BBOX2 boxes on that bone, as FUN_08843... refreshes them each frame
+ * at +0xa0a0). False when the bone has no box. */
+static bool bone_box_centre(const Battle *b, const Oke *e, int bone, float out[3])
+{
+    const OkeScripts *sc = e->motion.s;
+    if (!sc || !e->motion.skel_ok || bone < 0)
+        return false;
+    OkeObb box[OKE_BOXES];
+    int n = oke_skel_boxes(sc, &e->motion.cur, box), k = 0;
+    float c[3] = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < n; i++)
+        if (sc->box[i].bone == bone) {
+            for (int j = 0; j < 3; j++)
+                c[j] += box[i].c[j];
+            k++;
+        }
+    if (k == 0)
+        return false;
+    for (int j = 0; j < 3; j++)
+        c[j] /= (float)k;
+    to_field(e, c, out);
+    out[1] += ground_at(b, e->x, e->y);
+    return true;
+}
+
+/* FUN_0881efcc -> FUN_0883e2c4 (no lead): where OKE `target` is aimed at. Its
+ * BODYBONE bone's boxes (+0x9700); with `part` (a sight location, +0x9f80: weapon
+ * mount 0-4) the boxes of that mount's bone (+0x9790 + part x 0x30) instead, when a
+ * weapon is fitted there (+0xa300 + part x 0x80) and that part still has HP
+ * (FUN_0883dd78). Without boxes: the bone-0 point above. */
+static bool aim_target_point(const Battle *b, int target, int part, float out[3])
+{
+    if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
+        return false;
+    const Oke *e = &b->oke[target];
+    const OkeScripts *sc = e->motion.s;
+    int bone = sc ? sc->body_bone : -1;
+    if (sc && part >= 0 && part < 5 && part < OKE_MOUNTS && sc->mount_bone[part] >= 0 &&
+        sc->mount_bone[part] < OKE_BONES && e->weapon[part] != 0 && e->part_hp[sc->mount_bone[part]] > 0)
+        bone = sc->mount_bone[part];
+    if (bone_box_centre(b, e, bone, out))
+        return true;
+    return target_point(b, target, out);
+}
+
+bool battle_aim_point(const Battle *b, int target, int part, float out[3])
+{
+    return aim_target_point(b, target, part, out);
+}
+
 /* FUN_08811940's per-bullet setup after the velocity: the flight numbers, the fuse
  * and the split time. `dir` is the flight (field x, height, y), `pos` the start. A
  * splitting bullet (its split row's reach finite) splits after its split time
@@ -920,7 +973,7 @@ static void flight_setup(Battle *b, Shot *s, int bullet, int target, const float
     }
     float t = split_float(bullet, 5, NO_FLOAT), tp[3];
     float speed = bparam(bullet, 3, 100.0f);
-    if (target_point(b, target, tp) && speed > 0.0f) {
+    if (aim_target_point(b, target, s->target_part, tp) && speed > 0.0f) {
         float d[3] = {tp[0] - pos[0], tp[1] - pos[1], tp[2] - pos[2]};
         t = fminf(t, vlen3(d) / speed + 0.1f); /* FUN_0881f07c: a guess, the straight distance */
     }
@@ -941,7 +994,7 @@ static void flight_setup(Battle *b, Shot *s, int bullet, int target, const float
  * rand x +0x10, turned off `dir` by its cone, aimed at OKE `target` (-1 none).
  * Returns the new shot or NULL when all are in flight. */
 static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float pos[3], const float dir_in[3],
-                          int target)
+                          int target, int part)
 {
     if (bullet < 0 || bullet >= NO_BULLET)
         return NULL;
@@ -996,6 +1049,7 @@ static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float
         s->mine = -1;
         s->from = from;
         s->bullet = bullet;
+        s->target_part = part;
         flight_setup(b, s, bullet, target, pos, dir);
         return s;
     }
@@ -1017,7 +1071,7 @@ static void fire_child(Battle *b, int from, float x, float y, float z, int targe
             dir[1] = hz > 0.0f ? hz : 1.0f;
         }
     }
-    spawn_bullet(b, from, b->oke[from].side, bullet, pos, dir, target);
+    spawn_bullet(b, from, b->oke[from].side, bullet, pos, dir, target, -1);
 }
 
 /* A shot ends: its slot is free again (the bullet manager's state 2). */
@@ -1137,7 +1191,8 @@ static void split_shot(Battle *b, Shot *s, const float dir[3])
         }
     if (child != NO_BULLET)
         for (int k = 0; k < n && k < 64; k++) {
-            Shot *c = spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target);
+            /* FUN_08811580 hands the children its target and part (+0x1a8 / +0x1ac) */
+            Shot *c = spawn_bullet(b, p.from, p.owner, child, pos, dir, p.target, p.target_part);
             if (c && n_homes > 0)
                 c->home_mine = homes[k % n_homes];
         }
@@ -1178,7 +1233,7 @@ static bool split_due(Battle *b, const Shot *s, float dir[3])
         return false;
     if (s->bullet >= 10 && s->bullet <= 12) {
         float tp[3];
-        if (!target_point(b, s->target, tp))
+        if (!aim_target_point(b, s->target, s->target_part, tp))
             return false;
         float d[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y}, dl = vlen3(d);
         if (dl >= reach || dl < 1e-4f || (d[0] * dir[0] + d[1] * dir[1] + d[2] * dir[2]) / dl <= 0.0f)
@@ -1251,7 +1306,7 @@ static bool shot_aim(Battle *b, Shot *s, const float dir[3], float dt, float tp[
     bool aim;
     if (option_running(&b->oke[s->target], 1)) {
         s->jam_left -= dt;
-        aim = s->jam_left <= 0.0f && target_point(b, s->target, tp);
+        aim = s->jam_left <= 0.0f && aim_target_point(b, s->target, s->target_part, tp);
         if (s->jam_left <= 0.0f) {
             if (aim) { /* the bullet's x axis (across, level) and y axis (its up) */
                 float rx = dir[2], rz = -dir[0], rl = hypotf(rx, rz);
@@ -1265,7 +1320,7 @@ static bool shot_aim(Battle *b, Shot *s, const float dir[3], float dt, float tp[
             s->jam_left = 0.2f;
         }
     } else {
-        aim = target_point(b, s->target, tp);
+        aim = aim_target_point(b, s->target, s->target_part, tp);
     }
     if (!aim)
         return false;
@@ -1803,7 +1858,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1};
             b->shots[i].stun = weapon_stat(weapon, 3);
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
@@ -1849,7 +1904,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                      * state's +0x18 is above 0 (not known what sets it). */
                     float tp[3];
                     Oke *en = tz >= 0.0f ? ENEMY(o) : NULL;
-                    if (en && target_point(b, (int)(en - b->oke), tp)) {
+                    if (en && aim_target_point(b, (int)(en - b->oke), o->sight_part, tp)) {
                         float t[3] = {tp[0] - mz[0], tp[1] - mz[1], tp[2] - mz[2]};
                         float dist = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
                         if (dist > 0.001f) {
@@ -1905,6 +1960,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 int tgt = o->target >= 0 && o->target < b->count ? o->target : -1;
                 if (is_launcher(weapon) && (o->aim_mode == 3 || o->sight_hold > 0.0f))
                     tgt = -1;
+                sh->target_part = o->sight_part; /* +0x9f80 (FUN_08851d30: the 7th argument) */
                 flight_setup(b, sh, bullet, tgt, pos, dir);
             }
             if (report) {
@@ -2123,7 +2179,7 @@ static void sight_tick(Oke *o)
         /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
          * are taken from the OKE's own point, on the ground under its centre. */
         float base = ground_at(o->battle, o->x, o->y);
-        float th = target_point(o->battle, e->index, tp) ? tp[1] : base;
+        float th = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] : base;
         float hd = hypotf(tx - o->x, ty - o->y);
         o->sight_dist = hypotf(hd, th - base);
         if (o->sight_hold > 0.0f) {
@@ -2293,7 +2349,10 @@ static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
     *tz = -1.0f;
     if (o->aim_mode == 2) {
         aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
-        *tz = root_height(e) + e->motion.h; /* its bone 0 (a guess for the aim height) */
+        /* the height of its aim point (FUN_0883e2c4: BODYBONE, or the sight location) */
+        float tp[3];
+        *tz = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] - ground_at(o->battle, e->x, e->y)
+                                                                    : root_height(e) + e->motion.h;
     } else if (o->aim_mode == 1) {
         /* the mark in 3D, so a target up a hill is shot at upwards */
         *tx = o->mark_x;
@@ -3289,8 +3348,10 @@ static int t_judge_line_of_fire(PgChipTarget *t, int what)
 }
 
 /* Change Sight Location (FUN_088471f0): with a lock, +0x9f80 = b2 - 1; otherwise
- * refused (0xC). What the value picks on the target (FUN_0881efcc) isn't in the
- * export, so the port's aim doesn't change yet. */
+ * refused (0xC). It is the part of the target the OKE aims at (FUN_0883e2c4, see
+ * aim_target_point): -1 the body, 0-4 the weapon on that mount while it is fitted and
+ * its part still has HP. The sight, the gun's aim height, the launcher lob and the
+ * bullets' homing (+0x1ac) take it. */
 static int t_sight_location(PgChipTarget *t, int b2)
 {
     Oke *o = O(t);

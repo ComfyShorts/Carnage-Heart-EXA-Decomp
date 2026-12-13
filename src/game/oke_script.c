@@ -71,6 +71,10 @@ static void body_line(OkeScripts *s, int section, const char *key, int *rot, int
         char *v = strtok(NULL, "\r\n");
         if (v)
             dm_sscanf(v, "%d", &s->turret);
+    } else if (section == 1 && !strcmp(key, "BODYBONE")) {
+        char *v = strtok(NULL, "\r\n");
+        if (v)
+            dm_sscanf(v, "%d", &s->body_bone);
     } else if (section == 1 && !strcmp(key, "BBOX2")) {
         char *v = strtok(NULL, "\r\n");
         OkeBox b;
@@ -517,6 +521,7 @@ static const OkeScripts *load(int body)
     for (int i = 0; i < OKE_MOUNTS; i++)
         s->mount_bone[i] = s->mount_aim[i] = -1;
     s->turret = -1;
+    s->body_bone = -1;
     int cap = 0, n = 0, script = -1, section = 0, rot = 0, flag = 0, mounts = 0;
     for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         if (line[0] == '!') {

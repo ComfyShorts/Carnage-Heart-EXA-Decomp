@@ -619,11 +619,27 @@ The aim point's function (`FUN_0881efcc`) has no body in the export: the port ai
 the target's bone 0, or 200 ahead along the sight without a lock, and starts from bone
 0 when no weapon is readied (all **guesses**).
 
-**Change Sight Location (0x30, `FUN_088471f0`), partly.** With a lock, stores b2 - 1
-at `+0x9f80` (-1 at the start); without one it's refused with 0xC. `FUN_0883d598`
-passes the value to the aim point (`FUN_0881efcc`) while no Attack target is set. Its
-body is missing, so what 0, 1 and 2 aim at isn't known and the port's aim doesn't
-change yet.
+**Change Sight Location (0x30, `FUN_088471f0`) and the aim point (2026-12-13).** With
+a lock, stores b2 - 1 at `+0x9f80` (-1 at the start); without one it's refused with 0xC.
+The value is a weapon mount of the **target** (the reticle's `W1`-`W3`; -1 `BODY`).
+Where an OKE is aimed at is `FUN_0881efcc` -> `FUN_0883e2c4(lead, OKE, out, part, ...)`:
+the centre of the boxes of its BODYBONE bone (the body file's `BODYBONE` line,
+CBattleOkeSetupBody `+8` -> CBattleOke `+0x9700`, `FUN_08849564`); with a part 0-4 the
+boxes of that mount's bone (`+0x9790 + part x 0x30`) instead, when a weapon is fitted
+there (`+0xa300 + part x 0x80` not 0) and the part still has HP (`FUN_0883dd78`). A
+bone's box centre (`FUN_0883d5e8`, `+0xa0a0 + bone x 0x10`) is the mean of the centres
+of the BBOX2 boxes on that bone, refreshed each frame. The part comes from `+0x9f80`
+for the sight (`FUN_0883baa4`, via `FUN_0883d588`), the weapon loop's shots
+(`FUN_08851d30`: the 7th argument of `FUN_08811940`, read as `+0x9f80`) and so the
+launcher lob, and every bullet keeps it (`+0x1ac`, handed on to split children,
+`FUN_08811580`) for its homing (`FUN_088125e0`) and split time (`FUN_0881f07c`);
+`FUN_08841a30` (Assess Line of Fire and others) passes it only while no Select and
+Fire target is set (`FUN_0883d598`). Port: `aim_target_point` in `battle_sim.c`
+(public `battle_aim_point`), `Shot.target_part`, `OkeScripts.body_bone`; the gun's
+aim height and the sight's pitch take the point's height. Before this the port aimed
+at bone 0's point for every OKE. Not changed: blasts (`FUN_0881f11c` measures to bone 0,
+`FUN_0883d5c0`), mines' child bullets and the Projectile Deflector keep bone 0; Assess
+Line of Fire still aims at bone 0. Test: `battle_aim_part`. Not compared with PPSSPP.
 
 **Activate Option (0x2D, `FUN_08844f28`), partly.** Option slot b2: 10 with no uses
 left, 11 while it still runs; otherwise a use is spent and its timer (`+0xa2b0`) gains
@@ -784,7 +800,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Radar contents | **Real** (mostly) | See "Battle HUD" at the end: the round OKE radar replaces the old `bs_radm2` dots |
 | Lock-on and gun sight | **Real** (mostly) | Lock-On (`FUN_088464b0`) locks a target found in range and otherwise keeps the old lock; only Cancel Lock-On clears it (`FUN_088465dc`). `CBattleOkeGunSightController` (`+0xb470`) at 30 Hz: the tracker (`FUN_0883baa4`) gives the locked target's yaw, pitch and 3D distance from the OKE's own point (the port takes the ground under its centre; 200 without a lock, the sight then holds its last angles, straight ahead at first); the sight turns half the remaining angle a frame, the yaw and the pitch alike (pitch kept within ±89.5°), at most 30° (body table `+0x50`), with up to 50% extra while it keeps turning one way, aiming one frame ahead (`FUN_0884a1c8`, `FUN_0883b300`, `FUN_0883b214`). The HUD mark (`+0x70`, a 3D point along the yaw and pitch at that distance, `FUN_0883b3e8`) eases after the aim point at (0.5 + momentum) of the way, at most 20 a frame per axis (`+0x54`, `FUN_0884a4d8`); Shoot Reticle's shots fly at it, so they rise to a target up a slope (test `battle_uphill`): `gunsite` while locked, `gundot` otherwise |
 | Reticle chips and lead | **Real** (mostly) | Start Reticle (`FUN_0883be40`) readies weapon 1-5 (8: broken off, 9: empty slot), 5 puts it away and resets the sight, 6 readies the next usable one. "Current weapon" in the fire chips means the readied one; with none they fail with 0x11. Move Reticle (`FUN_0883c0d4`) sets the sight's goal yaw (0.01°, ±180, relative with b2 = 1) and holds the tracker off for 2 s; it is ignored while firing in mode 2 or 3. Shoot Reticle (`FUN_08848288`) fires at the sight's HUD point (mode 1), Select and Fire at the target itself (mode 2), Firing Direction along its angle (mode 3) (`FUN_0883c298`). The gun rises while the fire control aims, at 2 × body `+0x38` / 100 per second, and drops at once otherwise (`FUN_088509bc`). Once fully raised, with the chip's spread setting 0, 1 or 4 (table `0x08cce2c0` is 0 there), the shot leads: target + its velocity × distance / bullet speed, one pass (`FUN_0883e2c4`). In mode 1 the lead goes into the sight, in mode 2 into the shot. The fire control stays aiming until the weapon is put away |
-| Pitch, muzzle cone, part targeting | Stand-in | the sight's pitch is simulated (see Lock-on and gun sight); Move Reticle's pitch (b3) still isn't. Shots leave from the body's centre, not the muzzle (`+0x30` of the slot), and aren't limited to the weapon's aiming cone (`DAT_08cce2d8`, `FUN_08810edc`) or its turret limits. Selecting a target part (weapon mounts) isn't ported. The spread values themselves (table `0x08cce2c0`) aren't applied as scatter |
+| Pitch, muzzle cone, part targeting | Stand-in | the sight's pitch is simulated (see Lock-on and gun sight); Move Reticle's pitch (b3) still isn't. Shots leave from the body's centre, not the muzzle (`+0x30` of the slot), and aren't limited to the weapon's aiming cone (`DAT_08cce2d8`, `FUN_08810edc`) or its turret limits. Selecting a target part (weapon mounts) is ported (see Change Sight Location, 2026-12-13). The spread values themselves (table `0x08cce2c0`) aren't applied as scatter |
 | Names | Stand-in | plain text where the game has its top windows: the watched OKE's name, the other team's name, its OKEs left and durability. The timer, start signal and badges are the game's (see "Manual control") |
 | Parts the player owns | **Real** | the save's parts stock (`+0x47BBC`, 2 = owned): OKE Configuration offers only owned parts, the Shop sells the rest for Victory Points (`+0x48394`); a new Battle Mode game owns all but two bodies (`FUN_08918d5c`) |
 | Victory Points from battles | Missing | the game adds them after battles (`FUN_0889d308`, called from `FUN_08808f98` and `FUN_0881da8c`); the port doesn't yet, so the money only comes from the save |
