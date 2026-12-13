@@ -134,10 +134,15 @@ void ui_pic(Picture *p, int x, int y, float alpha, bool additive)
 
 void ui_frame(Picture *p, int x, int y, int w, int h, int b, float alpha)
 {
-    if (!p || alpha <= 0.0f)
+    if (alpha > 0.0f)
+        ui_frame_color(p, x, y, w, h, b, alpha_white(alpha));
+}
+
+void ui_frame_color(Picture *p, int x, int y, int w, int h, int b, uint32_t c)
+{
+    if (!p || (c >> 24) == 0)
         return;
     int pw = picture_width(p), ph = picture_height(p);
-    uint32_t c = alpha_white(alpha);
     int sx[3] = {0, b, pw - b}, sw[3] = {b, pw - 2 * b, b};
     int sy[3] = {0, b, ph - b}, sh[3] = {b, ph - 2 * b, b};
     int dx[3] = {x, x + b, x + w - b}, dw[3] = {b, w - 2 * b, b};
@@ -292,6 +297,19 @@ void ui_breath_step(UiBreath *b, float dt)
         breath_phase(b, 2, 0.0f, 1.0f);
     else
         breath_phase(b, 1, 1.0f, 0.0f);
+}
+
+uint32_t ui_breath_bar(const UiBreath *b, uint32_t color)
+{
+    return (uint32_t)(int)((float)(color >> 24) * ui_breath_value(b)) << 24 | (color & 0xFFFFFFu);
+}
+
+uint32_t ui_breath_tint(const UiBreath *b)
+{
+    float v = ui_breath_value(b);
+    /* (v - (+0x160 - (1 - v) / 2)) x 255, +0x160 always 0 (FUN_088b3c6c) */
+    uint32_t g = (uint32_t)(int)((v + (1.0f - v) * 0.5f) * 255.0f);
+    return 0xFF000000u | g << 16 | g << 8 | g;
 }
 
 float ui_breath_value(const UiBreath *b)

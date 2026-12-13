@@ -6,6 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Cursor breathing on Damage Settings, Battle Arena and Notes
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-cursor-breath` (not merged)
+- **What changed:**
+  - `src/game/ui.c/.h`: `ui_frame_color`, `ui_breath_bar` (a bar's alpha times the
+    breathing) and `ui_breath_tint` (a picture cursor tinted grey 0.5 + 0.5 v), both as
+    `FUN_088b4e84` draws a CCursorWnd.
+  - Damage Settings (Test Program and Matchmaking, `+0xA0`, started by `FUN_088b53a4`),
+    Battle Arena's Select Opponent list (`+0x298`, `FUN_0880eb90`; its measured grey
+    0x6D6D6D is now colour 8 at the breathing alpha), Notes' cursor (`+0x2B4`,
+    `FUN_088aaa34`, steady under menus and the keyboard) and its template / Copy from
+    Card lists (`+0xD4`, `FUN_088a5770`) now breathe as the game's. Notes' cursor
+    pulsed with the port's older 0.3 .. 1 sine before.
+  - `tests/cursor_breath_test.c`, ctest `cursor_breath`.
+- **Why:** README known gap 4, follow-up to the Customize Music breathing (PR 168).
+- **Real or guess or not tested:**
+  - which cursors breathe: real (every `FUN_088b3cc0` / `FUN_088b4284` caller in the
+    export); the bar and tint formulas: real (`FUN_088b4e84`).
+  - Cloud run: the Damage Settings bar pixel goes 57 -> 115 grey and back. Arena and
+    Notes not shot. Not compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`; Test Program >
+  Damage Settings: the dark cursor box pulses lighter and back.
+- **Docs updated:** screens.md (Battle Arena, Damage Settings, Notes).
+- **Known gaps:** another CCursorWnd (`+0x980`, picture 0xB6, in an object made by the
+  OKE Configuration and Team Formation managers, `FUN_088cc604`) also breathes; which
+  screen it is wasn't pinned down, so not ported. The port's other cursors still use
+  the older `ui_pulse` (other classes, not read).
+
 ## 2026-12-13: Docs: the battle menu has no lesson guide in the game
 
 - **Date:** 2026-12-13

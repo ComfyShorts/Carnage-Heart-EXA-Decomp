@@ -324,6 +324,7 @@ static struct {
     int opponent;           /* the chosen opponent (FUN_088852cc), 0-99 */
     int opp_ids[ARENA_COUNT], opp_count; /* CBattleArenaSelectWnd's list (FUN_0880ed88) */
     int opp_row, opp_top;   /* its cursor row (+0x8C) and first row (+0x90) */
+    UiBreath opp_breath;    /* the cursor bar's +0x114 (CBattleArenaSelectWnd +0x298) */
     /* The opponent's pictures (CBattleArenaMngr +0x64, see arena_pics_update). */
     int pic_set, pic_for;
     Picture *pic[3];
@@ -2708,6 +2709,7 @@ static int update_arena(void)
                 g.opp_top = n - 12, g.opp_row = at - (n - 12);
             else
                 g.opp_top = at, g.opp_row = 0;
+            ui_breath_set(&g.opp_breath, true); /* FUN_0880eb90: FUN_088b3cc0 starts it */
             push(SCR_OPPONENTS);
             break;
         }
@@ -2817,6 +2819,7 @@ static int opp_under_cursor(void)
 
 static int update_opponents(void)
 {
+    ui_breath_step(&g.opp_breath, 1.0f / 60.0f);
     int old = g.opp_top + g.opp_row, n = g.opp_count, hit;
     if ((mouse_click(&g.opp_row, &hit) || mouse_hover(&g.opp_row, &hit)) && g.opp_top + hit < n) {
         g.opp_row = hit; /* the port's mouse: a row in view */
@@ -3854,7 +3857,8 @@ static void draw_mission_screen(bool all)
  * (0, +6, 0xB4, 0xBF); the cursor (a CCtrl cursor, +0x298) a 0xA8 x 0xC bar at
  * (+8, row) with the name on it in colour 0 (stencil passes); the row of the opponent
  * already chosen, when the cursor isn't on it, a bar of colour 10 (0xBFBFBF); the
- * cursor's own grey isn't traced: 0x6D6D6D is measured on PPSSPP; the medal won (parts 0xF3 bronze, 0xF2 silver, 0xF1
+ * cursor is the CCursorWnd's colour 8 (0x3F3F3F, FUN_088b3c6c) at a breathing alpha
+ * (0.7 .. 1, FUN_088b4e84; PPSSPP's measured 0x6D6D6D is colour 8 at about 0.75); the medal won (parts 0xF3 bronze, 0xF2 silver, 0xF1
  * gold) at (+0xA0, row - 1); the scroll bar (part 0x42) at (+0xB4, 0), 0xCD high,
  * when there are 13 or more. Its slides (1/12 s) aren't ported. */
 #define OPP_X 2
@@ -3890,7 +3894,7 @@ static void draw_opponent_list(void)
         bool cur = r == g.opp_row;
         mouse_target(&g.opp_row, r, x + 8, ry - 2, 0xA8, 16); /* the port's mouse */
         if (cur)
-            ui_fill(x + 8, ry, 0xA8, 0xC, 0xFF6D6D6D);
+            ui_fill(x + 8, ry, 0xA8, 0xC, ui_breath_bar(&g.opp_breath, ui_game_color(8, 0xFF)));
         else if (id == g.opponent)
             ui_fill(x + 8, ry, 0xA8, 0xC, ui_game_color(10, 0xFF));
         const char *name = arena_name(id);

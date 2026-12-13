@@ -87,6 +87,8 @@ void ui_pic(Picture *p, int x, int y, float alpha, bool additive);
 
 /* A picture stretched to w x h as a nine-slice with `border` pixels kept. */
 void ui_frame(Picture *p, int x, int y, int w, int h, int border, float alpha);
+/* The same with a colour (ARGB) instead of white at an alpha. */
+void ui_frame_color(Picture *p, int x, int y, int w, int h, int border, uint32_t color);
 /* CWnd's frame with its own borders (FUN_08ae2b28): left, top, right and bottom kept
  * from the picture's edges, the middle stretched. */
 void ui_frame4(Picture *p, int x, int y, int w, int h, int l, int t, int r, int b);
@@ -144,6 +146,11 @@ void ui_breath_start(UiBreath *b);           /* FUN_0888f474 */
 void ui_breath_set(UiBreath *b, bool on);    /* FUN_088b4284 */
 void ui_breath_step(UiBreath *b, float dt);  /* FUN_0888fc48 */
 float ui_breath_value(const UiBreath *b);    /* FUN_0888f870 */
+/* A bar's colour (ARGB) with its alpha times the breathing (FUN_088b4e84, no picture). */
+uint32_t ui_breath_bar(const UiBreath *b, uint32_t color);
+/* A picture cursor's colour (FUN_088b4e84 with a picture: grey (0.5 + 0.5 v) at full
+ * alpha, so 0.85 .. 1 while breathing). */
+uint32_t ui_breath_tint(const UiBreath *b);
 
 /* ---- CTopMenuWnd ---- */
 

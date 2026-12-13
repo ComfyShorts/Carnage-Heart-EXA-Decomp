@@ -276,6 +276,10 @@ add_executable(chexa-story-cards-test tests/story_cards_test.c)
 chexa_target_setup(chexa-story-cards-test)
 target_link_libraries(chexa-story-cards-test PRIVATE chexa_core)
 
+add_executable(chexa-cursor-breath-test tests/cursor_breath_test.c)
+chexa_target_setup(chexa-cursor-breath-test)
+target_link_libraries(chexa-cursor-breath-test PRIVATE chexa_core)
+
 add_executable(chexa-lesson-guide-test tests/lesson_guide_test.c)
 chexa_target_setup(chexa-lesson-guide-test)
 target_link_libraries(chexa-lesson-guide-test PRIVATE chexa_core)
@@ -479,6 +483,7 @@ add_test(NAME lesson_guide COMMAND chexa-lesson-guide-test -v WORKING_DIRECTORY 
 set_tests_properties(lesson_guide PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME story_cards COMMAND chexa-story-cards-test -v WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(story_cards PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME cursor_breath COMMAND chexa-cursor-breath-test -v WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME key_guide COMMAND chexa-key-guide-test -v)
 add_test(NAME value_window COMMAND chexa-value-window-test -v)
 add_test(NAME card_stack COMMAND chexa-card-stack-test -v)

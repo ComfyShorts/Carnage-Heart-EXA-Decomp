@@ -1,0 +1,106 @@
+/* chexa-cursor-breath-test [-v]
+ *
+ * The game's cursor breathing (a CCursorWnd's +0x114, FUN_0888f3d8 family) as
+ * ui_breath_*: off or idle 1; once started (FUN_0888f474) a rise from 0.3 to 1, then a
+ * loop of a 0.3 s fall and a 0.3 s rise between 0 and 1, read as min(1, v + 0.7); a bar
+ * scales its alpha by it, a picture is tinted grey (0.5 + 0.5 v). Also the Damage
+ * Settings box, which starts breathing when it opens. Needs no disc. */
+#include <stdio.h>
+#include <string.h>
+
+#include "damage_wnd.h"
+#include "ui.h"
+
+static int fails;
+static bool verbose;
+
+static void check(bool ok, const char *what, float v)
+{
+    if (!ok) {
+        printf("FAIL %s (%.4f)\n", what, v);
+        fails++;
+    } else if (verbose) {
+        printf("ok    %s (%.4f)\n", what, v);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "-v"))
+            verbose = true;
+
+    UiBreath b = {0};
+    check(ui_breath_value(&b) == 1.0f, "idle is 1", ui_breath_value(&b));
+    ui_breath_set(&b, true);
+    check(ui_breath_value(&b) == 1.0f, "the start (0.3 + 0.7) is 1", ui_breath_value(&b));
+    float lo = 2.0f, hi = 0.0f, t_lo = 0.0f;
+    int first_dip = -1;
+    for (int i = 1; i <= 120; i++) { /* 2 s at 60 fps */
+        ui_breath_step(&b, 1.0f / 60.0f);
+        float v = ui_breath_value(&b);
+        if (v < 1.0f && first_dip < 0)
+            first_dip = i;
+        if (v < lo)
+            lo = v, t_lo = (float)i / 60.0f;
+        hi = v > hi ? v : hi;
+    }
+    check(lo > 0.699f && lo < 0.71f, "the lowest is 0.7", lo);
+    check(hi == 1.0f, "the highest is 1", hi);
+    check(first_dip >= 19 && first_dip <= 26, "it starts to dim after the 0.3 s rise and ~0.09 s of the fall",
+          (float)first_dip);
+    check(t_lo > 0.5f && t_lo < 2.0f, "the low is reached", t_lo);
+
+    /* the period: two lows 0.6 s apart */
+    UiBreath c = {0};
+    ui_breath_set(&c, true);
+    int lows[4], n = 0;
+    float prev = 1.0f, prev2 = 1.0f;
+    for (int i = 1; i <= 240 && n < 4; i++) {
+        ui_breath_step(&c, 1.0f / 60.0f);
+        float v = ui_breath_value(&c);
+        if (prev < prev2 && prev <= v && prev < 0.75f)
+            lows[n++] = i - 1;
+        prev2 = prev, prev = v;
+    }
+    check(n >= 2 && lows[1] - lows[0] >= 35 && lows[1] - lows[0] <= 37, "one loop is 0.6 s (36 frames)",
+          n >= 2 ? (float)(lows[1] - lows[0]) : -1.0f);
+
+    ui_breath_set(&c, false);
+    check(ui_breath_value(&c) == 1.0f, "off is 1", ui_breath_value(&c));
+    ui_breath_step(&c, 0.2f);
+    check(ui_breath_value(&c) == 1.0f, "and stays 1", ui_breath_value(&c));
+    check(ui_breath_bar(&c, 0xFF3F3F3F) == 0xFF3F3F3F, "a steady bar keeps its colour", 0);
+    check(ui_breath_tint(&c) == 0xFFFFFFFF, "a steady picture is white", 0);
+
+    /* the low: bar alpha 0.7 of 0xFF, picture grey 0.85 */
+    UiBreath d = {0};
+    ui_breath_set(&d, true);
+    float best = 2.0f;
+    uint32_t bar = 0, tint = 0;
+    for (int i = 0; i < 60; i++) {
+        ui_breath_step(&d, 1.0f / 60.0f);
+        if (ui_breath_value(&d) < best)
+            best = ui_breath_value(&d), bar = ui_breath_bar(&d, 0xFF3F3F3F), tint = ui_breath_tint(&d);
+    }
+    check((bar >> 24) >= 0xB2 && (bar >> 24) <= 0xB4 && (bar & 0xFFFFFF) == 0x3F3F3F, "the bar dims to alpha 0xB2",
+          (float)(bar >> 24));
+    check((tint & 0xFF) >= 0xD8 && (tint & 0xFF) <= 0xDA && (tint >> 24) == 0xFF, "the picture greys to 0xD9",
+          (float)(tint & 0xFF));
+
+    /* Damage Settings: FUN_088b53a4 starts its box breathing on open */
+    DamageWnd w;
+    memset(&w, 0, sizeof w);
+    bool on[DAMAGE_ROWS] = {true, true, true, true};
+    damage_wnd_open(&w, 0, 0, on);
+    float dlo = 2.0f;
+    for (int i = 0; i < 60; i++) {
+        ui_breath_step(&w.breath, 1.0f / 60.0f);
+        float v = ui_breath_value(&w.breath);
+        dlo = v < dlo ? v : dlo;
+    }
+    check(dlo < 0.71f, "the Damage Settings box breathes", dlo);
+
+    printf("cursor_breath: %d failure(s)\n", fails);
+    return fails ? 1 : 0;
+}

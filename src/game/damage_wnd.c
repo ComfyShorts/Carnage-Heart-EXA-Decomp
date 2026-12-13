@@ -36,6 +36,7 @@ void damage_wnd_open(DamageWnd *w, int x, int y, const bool on[DAMAGE_ROWS])
     w->slide_from = 0.0f;
     w->slide_t = SLIDE_TIME; /* placed, not sliding */
     memcpy(w->on, on, sizeof w->on);
+    ui_breath_set(&w->breath, true); /* FUN_088b53a4: FUN_088b3cc0 starts it */
 }
 
 /* FUN_088b56a4: up / down move (a fresh press wraps), left / right switch the row,
@@ -43,6 +44,7 @@ void damage_wnd_open(DamageWnd *w, int x, int y, const bool on[DAMAGE_ROWS])
 int damage_wnd_update(DamageWnd *w, float dt)
 {
     w->slide_t += dt;
+    ui_breath_step(&w->breath, dt);
     float drawn = slide_row(w);
     int old = w->row, hit;
     bool old_v = w->on[w->row];
@@ -80,7 +82,8 @@ void damage_wnd_draw(const DamageWnd *w, const char *const labels[DAMAGE_ROWS], 
     int x = w->x, y = w->y;
     ui_popup_frame(x, y, WND_W, WND_H);
     mouse_block(x, y, WND_W, WND_H);
-    ui_fill(x + 8, y + 6 + (int)(ROW_H * slide_row(w)), 0x42, ROW_H, 0xFF3F3F3F); /* measured in PPSSPP */
+    ui_fill(x + 8, y + 6 + (int)(ROW_H * slide_row(w)), 0x42, ROW_H,
+            ui_breath_bar(&w->breath, 0xFF3F3F3F)); /* colour 8 (FUN_088b3c6c), its alpha breathing */
     for (int d = 0; d < DAMAGE_ROWS; d++) {
         int ry = y + 7 + ROW_H * d;
         TextStyle lab = text_style(0, 6, 12, 12, 0, 4, d == w->row ? 0xFFFFFFFF : 0xFF404040, 0);
