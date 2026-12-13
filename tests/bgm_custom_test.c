@@ -154,6 +154,33 @@ int main(int argc, char **argv)
     CHECK(ticked_rows(1) == 1 && savedata_bgm_enabled(1, last) && !savedata_bgm_enabled(1, 17),
           "one ticked (row 17) with the cursor on row %d keeps row %d", last, last);
 
+    /* The slides (FUN_08888af8): the bar moves to its row over 1/12 s, the tracks
+     * scroll 17 px, a wrap places everything at once. */
+    CHECK(bgm_custom_pane() == 0 && bgm_custom_list() == 1, "back on list 1");
+    press(PSP_CTRL_DOWN);
+    bgm_custom_step(1.0f / 30.0f, 0, 0);
+    float mid = bgm_custom_bar_y(0);
+    CHECK(mid > 6 + 0x11 && mid < 6 + 2 * 0x11, "the list bar is between rows 1 and 2 (%.1f)", mid);
+    bgm_custom_step(0.2f, 0, 0);
+    CHECK(bgm_custom_bar_y(0) == 6 + 2 * 0x11, "and then on row 2 (%.1f)", bgm_custom_bar_y(0));
+    press(PSP_CTRL_DOWN); /* wraps to list 0 */
+    CHECK(bgm_custom_list() == 0 && bgm_custom_bar_y(0) == 6, "a wrap places the bar at once (%.1f)",
+          bgm_custom_bar_y(0));
+    press(PSP_CTRL_CIRCLE);
+    while (bgm_custom_track() > 0)
+        press(PSP_CTRL_UP);
+    for (int i = 0; i < 11; i++)
+        press(PSP_CTRL_DOWN);
+    bgm_custom_step(0.2f, 0, 0);
+    CHECK(bgm_custom_top() == 0 && bgm_custom_bar_y(1) == 6 + 11 * 0x10, "track bar on the 12th row (top %d, %.1f)",
+          bgm_custom_top(), bgm_custom_bar_y(1));
+    press(PSP_CTRL_DOWN);
+    CHECK(bgm_custom_top() == 1 && bgm_custom_scroll() == 17.0f, "a scroll starts 17 px down (%.1f)",
+          bgm_custom_scroll());
+    bgm_custom_step(0.2f, 0, 0);
+    CHECK(bgm_custom_scroll() == 0.0f, "and slides to 0");
+    press(PSP_CTRL_CROSS);
+
     /* Cross on the lists closes the window. */
     CHECK(!bgm_custom_step(0.0f, PSP_CTRL_CROSS, 0), "cross closes");
     music_shutdown();
