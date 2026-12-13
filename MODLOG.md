@@ -6,6 +6,20 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Snapshot window "fade-in" gap: the game has none (docs only)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-snapshot-fade` (not merged)
+- **What changed:** `docs/screens.md` Snapshot row: the "window's fade-in isn't ported" note
+  is replaced by what the code shows. The Snapshot window (`+0x6ee0`) is created with a
+  fixed alpha and no parent (`FUN_08a76f08`, `FUN_08ae27a8`), its activate
+  (`FUN_08ae34fc`) only marks it active, and nothing starts a fade on it. The port's
+  full-alpha drawing already matches.
+- **Why:** README known gap 4 listed this fade as missing.
+- **Real or guess or not tested:** read from the code and the EBOOT's vtable at
+  `0x08c9c890` (real). Not compared with PPSSPP.
+- **How to test:** nothing to test (docs only).
+
 ## 2026-12-13: Damage Settings cursor slides between rows
 
 - **Date:** 2026-12-13
