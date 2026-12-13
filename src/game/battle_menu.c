@@ -381,6 +381,12 @@ static struct {
     int mis_rule_rows;
     int mis_pic_cur, mis_pic_prev, mis_pic_n; /* the stage pictures (+0x5C) */
     float mis_pic_time, mis_pic_fade;
+    /* The top menu's item picture (+0x3C, FUN_08a60530 / FUN_08a605f8 / FUN_08a6070c):
+     * which item it shows, how long since it started rising, and whether the menu
+     * was on top last step (it starts again each time the menu comes back on top). */
+    int mode_pic_id;
+    float mode_pic_t;
+    bool mode_pic_on_top;
 } g;
 
 static ScreenId top(void)
@@ -2708,9 +2714,40 @@ static int update_ask(float dt)
     return 2;
 }
 
+/* The top menu's picture of the item under the cursor rises in (FUN_08a60530, from
+ * FUN_08838468 when the menu comes on top and FUN_08838604 when the item changes):
+ * over 0.25 s its height factor goes 0.9 -> 1 (it's drawn (1 - factor) x its height
+ * lower) and its alpha 0.2 -> 1, both on the game's ease
+ * start + (end - start) (1 + e^-k - e^(-k t / 0.25)), k = 8 for the height
+ * (FUN_08a6070c) and 4 for the alpha (FUN_08805254). */
+static float mode_pic_ease(float t, float from, float to, float k)
+{
+    const float len = 0.25f;
+    if (t <= 0.0f)
+        return from;
+    if (t >= len)
+        return to;
+    return from + (to - from) * (1.0f + expf(-k) - expf(-k * t / len));
+}
+
+static void mode_pic_update(float dt)
+{
+    bool on_top = top() == SCR_MODE;
+    if (on_top) {
+        int id = g.mode.count > 0 ? g.mode.item[g.mode.cursor].id : -1;
+        if (!g.mode_pic_on_top || id != g.mode_pic_id) {
+            g.mode_pic_id = id;
+            g.mode_pic_t = 0.0f;
+        }
+        g.mode_pic_t += dt; /* FUN_08a605f8 runs before the draw */
+    }
+    g.mode_pic_on_top = on_top;
+}
+
 /* The screen on top takes its step; every menu on the stack fades. */
 static int update_stack(float dt)
 {
+    mode_pic_update(dt);
     for (int i = 0; i < g.depth; i++) {
         UiMenu *m = menu_of(g.stack[i]);
         if (m)
@@ -3802,10 +3839,14 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_MODE: {
         /* The picture of the item under the cursor, bf_ttl(id + 1)_pic (FUN_08a609e8),
          * at (0x1D6 - its 0x120 width, 10) (FUN_08a604e8 from FUN_08838aa0 and
-         * FUN_08894c60). Its rise from 1/10 lower over 0.25 s isn't ported. */
+         * FUN_08894c60), rising in (mode_pic_update). */
         int id = g.mode.item[g.mode.cursor].id;
-        if (is_top)
-            ui_pic(ui_part(PART_BF_TTL1_PIC + id), 0x1D6 - 0x120, 10, 1.0f, false);
+        Picture *pic = ui_part(PART_BF_TTL1_PIC + id);
+        if (is_top && pic) {
+            float rise = mode_pic_ease(g.mode_pic_t, 0.9f, 1.0f, 8.0f);
+            float alpha = mode_pic_ease(g.mode_pic_t, 0.2f, 1.0f, 4.0f);
+            ui_pic(pic, 0x1D6 - 0x120, 10 + (int)((float)picture_height(pic) * (1.0f - rise)), alpha, false);
+        }
         ui_menu_draw(&g.mode);
         break;
     }

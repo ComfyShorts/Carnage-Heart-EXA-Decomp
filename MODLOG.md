@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Battle Mode top menu picture rises in
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-topmenu` (not merged)
+- **What changed:** `src/game/battle_menu.c`: the picture of the item under the
+  cursor on the Battle Mode top menu (and the Story Mode hub, same screen) now rises in
+  like the game's (`FUN_08a60530`, `FUN_08a6070c`, `FUN_08805254`): each time the menu
+  comes on top or the item changes, over 0.25 s it moves up from 1/10 of its height
+  lower and fades from 0.2 to full, on the game's exponential ease.
+- **Why:** README known gap 4 (small screen animations).
+- **Real or guess or not tested:**
+  - Timings, start values and ease: real (read from the code).
+  - Cloud shots frames 380-460 show it rising and fading in (real):
+    `/mnt/project-files/readme-gaps/topmenu/`.
+  - Restarting it when the menu comes back on top after a sub-screen: read from
+    `FUN_08838468` (state 1 entry), not compared with PPSSPP.
+  - "Back to the title?" on cross: not ported. The game's top menu code reads only
+    circle, so the game may ignore cross there; the port's cross goes back to the title.
+    Not checked against PPSSPP.
+  - Windows: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, start Battle
+  Mode, move the cursor up and down on the top menu: the big picture top right slides
+  up a little and fades in each time.
+
 ## 2026-12-13: Own maths functions, so Windows and Linux battles stay in step
 
 - **Date:** 2026-12-13
