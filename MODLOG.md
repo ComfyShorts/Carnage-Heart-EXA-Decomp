@@ -6,6 +6,46 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Battle: the stun status (Stunner bullets, type 6 armour)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-battle-anim` (not merged)
+- **What changed:** `src/game/battle_sim.c`: the game's stun (CBattleOke `+0xb144`,
+  `FUN_0883de64`), which the port didn't have:
+  - bullets with flag 4 (6, 7, 22: weapons 7, 8, 23) stun the OKE they hit, at the
+    bullet's rate (40 / 60 / 100); type 6 additional armour stuns a melee attacker
+    (rate 100) when the hit part is still on; type 5 armour on the hit part protects;
+  - the time depends on the stunned OKE's CPU (a faster CPU longer, TP-16 never);
+  - while stunned the OKE's chip program, move observer, sight and firing stop, and the
+    attack's homing turn is skipped;
+  - log line `OKE n stunned for t s (rate r)`; new ctest `battle_stun`.
+  - `copy_card_from_save` (PR 161) now skips without the disc instead of failing, as
+    one shell line instead of a fixture.
+- **Why:** README known gap 4, battle items ("Armour type 6 hurting the attacker"),
+  which turned out to be this missing status; owner chose to port it as one PR.
+- **Real or guess or not tested:**
+  - the rules and numbers: real (read from the code, tables from the EBOOT);
+  - which port functions match the skipped game functions: the program, the observer,
+    the sight, the trigger and the homing turn are clear; `FUN_088503e4` has no port
+    counterpart; a per-part timer the stun zeroes isn't ported;
+  - weapon sweep: weapons 7 and 8 stun their target (33 cases each); weapon 23 (the
+    Lightning Stunner, a launcher) didn't in the sweep because the sweep fires one
+    volley at a small target 50 ahead and the shells' 8 degree cone lands them just
+    beside it. Traced (owner asked): its shells only stun on a direct hit (bullet 0x16
+    has no blast flag 0x20, so a ground hit does nothing, `FUN_08813fa4`). The lob aims
+    at the shooter's target OKE (`FUN_08811940` -> `FUN_0881efcc` with `FUN_0883d560`:
+    +0x9f78, else +0x9f74), not at the reticle's mark: the port now does that too (no
+    target in Firing Direction). New check in `battle_stun`: 20 shells each at 50 /
+    100 / 150 ahead hit 13 times and stun 12 times (the same before the aim change:
+    there the mark sits on the target);
+  - not compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle
+  where an OKE with a Stunner-type gun (weapons 7 / 8) hits one with a fast CPU: the
+  target should stand still briefly after hits; the Lightning Stunner (weapon 23)
+  stuns when a shell lands on the body. `chexa-battle-test --stun -v`.
+- **Docs updated:** `docs/battle.md` ("Stun", the melee table).
+- **Known gaps:** nothing is drawn for a stunned OKE (not found in the code).
+
 ## 2026-12-13: Software Setup Copy from Card: From Save Data
 
 - **Date:** 2026-12-13

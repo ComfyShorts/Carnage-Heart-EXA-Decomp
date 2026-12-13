@@ -60,6 +60,11 @@ typedef struct Oke {
     int armour;        /* armour value of the part at hardware +0x280 (FUN_088568c4) */
     int stagger;       /* body table +0x30 (FUN_089ed8a8): the hit size that staggers */
     int part_hp[OKE_BONES]; /* per-bone armour, +0xa010; 0 = broken off */
+    /* Stun (+0xb144, FUN_0883de64): seconds left. While it runs the chip program and
+     * the move observer stop (FUN_08840494), the fire control and the sight
+     * (FUN_0884a8d4) and the attack's homing turn (FUN_08840be4). */
+    float stun_left;
+    int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
     float down_left;   /* knocked down (state +0xb6ac = 2) */
     float push_x, push_y, push_spin; /* this frame's knock-back (+0xb040 / +0xb050) */
@@ -217,6 +222,7 @@ typedef struct Shot {
     /* Bullets 0x43 / 0x44 (Earthquake's and Polar Bear's children): the mine they
      * home on (+0x1c0, here its Shot.serial; 0 none). */
     uint32_t home_mine;
+    int stun; /* the hit record's +0xc (bullet row word 3): the stun rate with flag 4 */
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -432,6 +438,8 @@ void battle_sim_step(Battle *b, float dt);
 /* The per-CPU chip speed (FUN_08856704) and PGCHIP::CRange step -> distance
  * (FUN_089fc37c), both from tables read out of the EBOOT at run time. */
 int battle_chip_speed(int cpu_part);
+/* The stun time for a CPU part at a rate and a random number (FUN_0883de64). */
+float battle_stun_time(int cpu, int rate, uint32_t random);
 int battle_range_distance(int step);
 
 /* For the HUD (CIndicatorAction, CIndicatorWeapon):
