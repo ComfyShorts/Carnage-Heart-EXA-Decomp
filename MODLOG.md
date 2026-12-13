@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Shop viewer and map window slide in; body hidden while the list moves
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-shop-windows` (not merged)
+- **What changed:** `src/game/shop_menu.c`:
+  - opening a part category slides the viewer in from half its width (64 px) to the
+    right while its frame fades in (`FUN_08a74510` -> `FUN_088de768`);
+  - in Other, the map window slides in from 0x45 to the right and fades in each time it
+    appears (`FUN_08a73208` -> `FUN_0882f950`);
+  - both over 1/12 s (`DAT_08bc60e0`);
+  - in Body, the body model isn't drawn while the list moves: up or down held with room
+    to move, or within 0.25 s of the last move (`FUN_08a75008`, `+0x67C`). The frame
+    stays (`FUN_088de34c` only switches the model).
+- **Why:** README known gap 4 (Shop windows' slide-in, body view while scrolling).
+- **Real or guess or not tested:** distances, times and the hide rule read from the code
+  (real). The viewer's fade is drawn on the frame only; whether the game's alpha reaches
+  the 3D model wasn't read, so the model is at full alpha while sliding. Not compared with
+  PPSSPP; not tested on Windows. Cloud frames show all three.
+- **How to test:** Battle Mode > Shop > Body: the viewer slides in from the right; press
+  down: the body disappears for a quarter second, then shows the new body. Shop > Other:
+  the map picture slides in from the right.
+
 ## 2026-12-13: Shop item list scrolls and its cursor slides like the game's
 
 - **Date:** 2026-12-13
