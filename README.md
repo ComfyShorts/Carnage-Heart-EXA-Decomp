@@ -120,7 +120,7 @@ against the real game frame by frame.
 
 | Feature | State | Windows | Details |
 |---|---|---|---|
-| Story Mode's 85 steps, lessons, Mission screen | In progress: the first lessons are the most tested | Not reported | [story.md](docs/story.md) |
+| Story Mode's 85 steps, lessons, Mission screen | Works in the cloud: every step starts, every mission is won and moves the story on, the ending plays (scripted run, 2026-12-13); later lessons not played to the end | Not reported | [story.md](docs/story.md) |
 
 ### Matchmaking
 
@@ -175,7 +175,8 @@ How the game does it: [network-play.md](docs/network-play.md).
   small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
 - A Windows PC and a Linux PC can't play Network Play together (see above).
-- Story Mode: later steps are less tested than the first lessons.
+- Story Mode: the later lessons (days 7-13) haven't been played to the end, and the
+  missions were only won by a forced result (see [story.md](docs/story.md), part 6).
 
 The running notes are in [STATUS.md](STATUS.md) (including the dead ends) and every change
 is in [MODLOG.md](MODLOG.md).
