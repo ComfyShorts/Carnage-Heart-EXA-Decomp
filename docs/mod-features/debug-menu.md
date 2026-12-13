@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **PAD works** (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -69,6 +69,18 @@ state is true:
 
 **Cross** (a fresh press) goes back to the SYSTEM list. Use it to check your keyboard or
 pad mapping: the names are the PSP buttons the port sees.
+
+## SYSTEM > UTILITY
+
+A sub-menu of the PSP's system dialogs:
+
+- **OSK** opens the text keyboard on "CarnageHeart" (12 characters at most). Type with
+  the pad or the PC keyboard; **Start** (or Enter) accepts, **cross** (or Escape)
+  cancels, and either goes back to the list. What you accept is kept: the next OSK starts
+  from it (until the game closes). The game's keyboard has a Japanese title; the port's
+  keyboard draws English letters only, so it shows none.
+- **MSGDIALOG** (an error message, then a yes / no message) isn't ported: the port has
+  no stand-in for the PSP's message dialog yet.
 
 ## SOUND TEST
 

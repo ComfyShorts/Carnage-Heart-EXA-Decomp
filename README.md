@@ -172,7 +172,7 @@ How the game does it: [network-play.md](docs/network-play.md).
   PPSSPP** frame by frame. In battle an OKE shows its body's default weapon shapes, as the
   code reads (not checked against PPSSPP).
 - The game's debug menu opens with `--debug-menu`, but most of its tools (SYSTEM, LAND,
-  BRIEFING and others) aren't ported yet (SOUND TEST and SYSTEM > PAD are)
+  BRIEFING and others) aren't ported yet (SOUND TEST, SYSTEM > PAD and UTILITY > OSK are)
   ([debug-menu.md](docs/mod-features/debug-menu.md)). The Snapshot top-menu guide line and
   some small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).

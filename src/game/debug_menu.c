@@ -25,6 +25,7 @@
 #include "debug_sound.h"
 #include "gamedata.h"
 #include "oke_menu.h"
+#include "osk.h"
 #include "pad.h"
 #include "psp_shim.h"
 #include "render.h"
@@ -50,6 +51,7 @@ typedef enum {
     IT_SOUND_SE,
     IT_SOUND_VOICE,
     IT_PAD_TEST,
+    IT_OSK,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -65,12 +67,18 @@ struct Menu {
 
 #define S(a) ((a) - 0x08804000u)
 
+/* UTILITY (FUN_08ae25bc): the PSP's system dialogs */
+static const Item k_utility[] = {
+    {S(0x08c40ed4u), IT_NONE, NULL}, /* MSGDIALOG (FUN_08bc06dc, update FUN_08bc0428) */
+    {S(0x08c40ed0u), IT_OSK, NULL},  /* OSK (FUN_08bc0780, update FUN_08bc05a8) */
+};
+static const Menu k_utility_menu = {k_utility, 2};
 /* FUN_08abc7d8 */
 static const Item k_system[] = {
     {S(0x08c3c600u), IT_NONE, NULL}, /* MODEL */
     {S(0x08c3c5f8u), IT_NONE, NULL}, /* PRIM */
     {S(0x08c3c5f0u), IT_NONE, NULL}, /* SPRITE */
-    {S(0x08c40ee0u), IT_NONE, NULL}, /* UTILITY (FUN_08ae269c) */
+    {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
     {S(0x08c3c5e4u), IT_NONE, NULL}, /* FONT */
     {S(0x08c3c5dcu), IT_NONE, NULL}, /* CHIP */
@@ -120,6 +128,8 @@ static struct {
     bool design;           /* DESIGN's OKE Configuration is the child */
     bool sound;            /* a SOUND TEST tool is the child */
     bool pad_test;         /* SYSTEM > PAD is the child */
+    bool osk;              /* UTILITY > OSK is the child */
+    char osk_text[0xD];    /* its text (DAT_08cd2080), kept between opens */
     DebugPad pad;          /* its buttons of this frame */
     bool node_added;
     const char *note;
@@ -232,6 +242,11 @@ static void draw(void *ctx)
         pad_test_draw();
         return;
     }
+    if (g.osk) {
+        ui_fill(0, 0, 480, 272, 0xFF000000);
+        osk_draw();
+        return;
+    }
     ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -253,6 +268,7 @@ void debug_menu_start(void)
     g.design = false;
     g.sound = false;
     g.pad_test = false;
+    g.osk = false;
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -298,6 +314,16 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.osk) {
+        int r = osk_update();
+        if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
+            snprintf(g.osk_text, sizeof g.osk_text, "%s", osk_text());
+        if (r != OSK_RUNNING) {
+            g.osk = false;
+            SDL_Log("[debug] OSK ended (\"%s\"): back to the menu", g.osk_text);
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.pad_test) {
         g.pad = *pad;
         if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): the end */
@@ -339,6 +365,15 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         case IT_SOUND_VOICE:
             debug_sound_open((int)(it->kind - IT_SOUND_BGM));
             g.sound = true;
+            break;
+        case IT_OSK:
+            /* FUN_08bc05a8: the text starts as "CarnageHeart" (0x08c8bbd0) once, then
+             * keeps what was typed; the limit is 12. The title (0x08c40ee8) is Japanese
+             * and the port's keyboard draws ASCII only, so it shows none. */
+            if (!g.osk_text[0])
+                snprintf(g.osk_text, sizeof g.osk_text, "%s", gamedata_string(S(0x08c8bbd0u)));
+            osk_open("", g.osk_text, 0xC);
+            g.osk = true;
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -405,4 +440,5 @@ const char *debug_menu_note(void) { return g.note ? g.note : ""; }
 bool debug_menu_in_design(void) { return g.design; }
 bool debug_menu_in_sound(void) { return g.sound; }
 bool debug_menu_in_pad_test(void) { return g.pad_test; }
+bool debug_menu_in_osk(void) { return g.osk; }
 const char *debug_pad_line(int row) { return pad_test_line(row); }
