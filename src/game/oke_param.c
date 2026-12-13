@@ -840,9 +840,9 @@ static void update_dial(void)
 }
 
 /* FUN_08a9fa58 (the rules in pgchip_range_edit): circle keeps it (FUN_08a87fc8). */
-static void update_range(void)
+static void update_range(float dt)
 {
-    soft_angle_input();
+    soft_angle_input(dt);
     if (pad_pressed(PSP_CTRL_CROSS)) {
         back_to_menu(SE_CANCEL);
         return;
@@ -867,10 +867,10 @@ static void update_range(void)
         sound_se(0x10, 1.0f);
 }
 
-static void update_angle(void)
+static void update_angle(float dt)
 {
     if (!p.elevation)
-        soft_angle_input();
+        soft_angle_input(dt);
     if (pad_pressed(PSP_CTRL_CROSS)) {
         back_to_menu(SE_CANCEL);
         return;
@@ -957,8 +957,8 @@ ParamResult param_update(float dt)
     case W_LIST:
     case W_CHECK: info_update(); update_list(); break;
     case W_DIAL: info_update(); update_dial(); break;
-    case W_RANGE: update_range(); break;
-    case W_ANGLE: update_angle(); break;
+    case W_RANGE: update_range(dt); break;
+    case W_ANGLE: update_angle(dt); break;
     case W_WARN: /* FUN_08a7fc04 */
         if (pad_pressed(PSP_CTRL_CIRCLE | PSP_CTRL_CROSS))
             back_to_menu(SE_CANCEL);

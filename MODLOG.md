@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Stick camera eases like the game's in the direction and range views
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-angle-camera` (not merged)
+- **What changed:** `src/game/soft_angle.c` (Software Setup > Edit Chips > Specify Range
+  and the Direction editors): the stick camera is now the game's `CAnalogRotator`
+  (`FUN_08b04840` / `FUN_08b048f8` / `FUN_08b04ce4` / `FUN_08b050ec`):
+  - the stick byte becomes a level: nothing within 64 of the centre (half the throw),
+    then 1..63 out to the edge (the port used a 20% dead zone and a straight scale);
+  - the turn speed is 0.0212 (round) / 0.0159 (up and down) rad x level / 63 a frame;
+  - when the level changes, the speed eases from the speed it has now to the new one
+    over 1/6 s (half-sine), so the camera starts and stops smoothly.
+  - `soft_angle_input` takes the frame time; the test `value_window` checks the stick
+    levels and the ease.
+  - docs/screens.md: the Direction row wrongly said the stick wasn't ported at all.
+- **Why:** README known gap 4 (direction / elevation camera ease).
+- **Real or guess or not tested:**
+  - the rotator, its numbers and the ease: real (read from the code);
+  - that the byte read by `FUN_08b0ebb4` / `FUN_08b0ebfc` is the raw stick: guess from
+    the call chain, not compared with PPSSPP;
+  - cloud run: full tilt turns the range view, a half tilt (180) doesn't. Not tested on
+    Windows or with a real stick.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then Software
+  Setup > Edit Chips > a Lock-On chip > Specify Range: tilt the stick (or IJKL).
+- **Docs updated:** `docs/screens.md` (Range editor, Direction / elevation rows).
+- **Known gaps:** the elevation view has no stick camera in the game either.
+
 ## 2026-12-13: Mission screen checks the team against the mission's rules
 
 - **Date:** 2026-12-13

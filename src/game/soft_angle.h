@@ -14,8 +14,22 @@
 
 /* Opens the view (the camera back at its start: FUN_08a9941c / FUN_08a9b1b0). */
 void soft_angle_open(bool elevation);
-/* The stick turns the direction view's camera (FUN_08a9974c); call once a frame. */
-void soft_angle_input(void);
+/* The stick turns the direction view's camera (FUN_08a9974c); call once a frame
+ * with the frame's time. */
+void soft_angle_input(float dt);
+/* CAnalogRotator, one axis (FUN_08b04840 / FUN_08b048f8 / FUN_08b04ce4): the stick
+ * level -63..63 sets a speed of max * level / 63 a frame, reached over `time` with a
+ * half-sine ease. Exposed for the tests. */
+typedef struct {
+    float max, time;
+    int level;
+    float from, to, t;
+    bool running;
+} SoftRotator;
+int soft_stick_level(int raw);
+void soft_rotator_init(SoftRotator *r, float max, float time);
+void soft_rotator_step(SoftRotator *r, float dt, int level);
+float soft_rotator_speed(const SoftRotator *r);
 /* Draws the view of `centideg` (hundredths of a degree), with `card`'s OKE in the
  * direction view, and the value window ("Direct." / "Elevat."); `tenths` shows one
  * decimal (a step of 10). */

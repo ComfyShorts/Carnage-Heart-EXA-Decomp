@@ -18,6 +18,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <SDL3/SDL.h>
 
@@ -44,6 +45,7 @@ static struct {
     Gmo *model[M_COUNT];
     bool tried[M_COUNT];
     float pitch, yaw; /* the direction view's camera (+0x204 / +0x208) */
+    SoftRotator rot_x, rot_y; /* CAnalogRotator: round / up and down */
     /* the range view (CSoftRangeWnd::CRangeWnd): the scale level shown, the one
      * before it and the change's progress (1/3 s, +0x2E04.. / +0x2E1C..) */
     int level, old_level, kind;
@@ -68,23 +70,75 @@ void soft_angle_open(bool elevation)
     (void)elevation;
     g.pitch = -0.5235988f; /* 0xbf060a92 */
     g.yaw = -0.7853982f;   /* 0xbf490fdb */
+    soft_rotator_init(&g.rot_x, 0.0212f, 1.0f / 6.0f); /* 0x3cadd6f2 */
+    soft_rotator_init(&g.rot_y, 0.0159f, 1.0f / 6.0f); /* 0x3c826136 */
 }
 
-/* CAnalogRotator (FUN_08b04840 / FUN_08b048f8): the stick's tilt, 0.0212 rad a frame
- * round and 0.0159 rad up and down at full tilt; the pitch stops at +-90 degrees,
- * the yaw wraps. The game eases the speed over 1/6 s (not ported). */
-void soft_angle_input(void)
+/* CAnalogRotator's stick reading (FUN_08b050ec): the raw byte 0..255 (128 = centre)
+ * gives 0 inside 64 either side of the centre, then -63..-1 / 1..63 out to the ends. */
+int soft_stick_level(int raw)
+{
+    if (raw < 0x80)
+        return raw - 0x7F < -0x40 ? raw - 0x3F : 0;
+    if (raw < 0x81)
+        return 0;
+    return raw - 0x80 > 0x40 ? raw - 0xC0 : 0;
+}
+
+void soft_rotator_init(SoftRotator *r, float max, float time)
+{
+    memset(r, 0, sizeof *r);
+    r->max = max;
+    r->time = time < 1.0f / 60.0f ? 1.0f / 60.0f : time; /* FUN_08b04840 */
+}
+
+/* The speed now (FUN_08b04ce4 / FUN_08b05034): while the change runs, a half-sine
+ * ease from the old speed to the new one; else the level's own speed. */
+float soft_rotator_speed(const SoftRotator *r)
+{
+    if (!r->running || r->t >= r->time) {
+        if (r->level == 0)
+            return 0.0f;
+        return r->level == 63 ? r->max : r->level == -63 ? -r->max : (float)r->level * r->max / 63.0f;
+    }
+    if (r->from == r->to || !(r->t > 0.0f))
+        return r->from;
+    float e = sinf(r->t / r->time * 3.1415927f - 1.5707964f);
+    return (e + 1.0f) * 0.5f * (r->to - r->from) + r->from;
+}
+
+/* FUN_08b048f8 for one axis: the running change moves on by dt, then a new stick
+ * level starts a fresh change from the speed now (old level's speed when none runs). */
+void soft_rotator_step(SoftRotator *r, float dt, int level)
+{
+    if (r->running && r->t < r->time)
+        r->t += dt;
+    if (level == r->level)
+        return;
+    if (!r->running || r->t >= r->time)
+        r->from = r->max * (float)r->level / 63.0f;
+    else
+        r->from = soft_rotator_speed(r);
+    r->to = r->max * (float)level / 63.0f;
+    r->t = 0.0f;
+    r->running = true;
+    r->level = level;
+}
+
+/* CAnalogRotator (FUN_08b04840 / FUN_08b048f8, made by FUN_08a9941c and the range
+ * view's FUN_08a9d730 with 0.0212 / 0.0159 rad and DAT_08c45e38 = 1/6 s): the stick
+ * turns the camera 0.0212 rad a frame round and 0.0159 rad up and down at full tilt,
+ * the speed easing over 1/6 s whenever the tilt changes; the pitch stops at +-90
+ * degrees, the yaw wraps (FUN_08a9974c / FUN_08a9ef78). */
+void soft_angle_input(float dt)
 {
     uint8_t lx, ly;
     pad_stick(&lx, &ly);
-    float dx = ((float)lx - 128.0f) / 127.0f, dy = ((float)ly - 128.0f) / 127.0f;
-    if (fabsf(dx) < 0.2f)
-        dx = 0.0f;
-    if (fabsf(dy) < 0.2f)
-        dy = 0.0f;
-    float pitch = g.pitch + dy * 0.0159f;
+    soft_rotator_step(&g.rot_x, dt, soft_stick_level(lx));
+    soft_rotator_step(&g.rot_y, dt, soft_stick_level(ly));
+    float pitch = g.pitch + soft_rotator_speed(&g.rot_y);
     g.pitch = pitch > PI_F / 2 ? PI_F / 2 : pitch < -PI_F / 2 ? -PI_F / 2 : pitch;
-    float yaw = g.yaw + dx * 0.0212f;
+    float yaw = g.yaw + soft_rotator_speed(&g.rot_x);
     if (yaw < -PI_F)
         yaw += 2.0f * PI_F;
     else if (yaw > PI_F)

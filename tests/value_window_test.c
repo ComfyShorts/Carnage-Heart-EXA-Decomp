@@ -1,12 +1,14 @@
 /* The Edit Chips value windows and the Yes/No dialog: their layout rules
  * (CNumListWnd FUN_089e2b14, CDialogWnd FUN_088c0ed0), the value windows' slide-in,
- * the list cursor's move times and the window alpha. No game files needed. */
+ * the list cursor's move times, the window alpha and the direction / range views'
+ * stick camera (CAnalogRotator). No game files needed. */
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "oke_param.h"
 #include "picture.h"
+#include "soft_angle.h"
 #include "ui.h"
 
 static int failures;
@@ -69,6 +71,40 @@ int main(int argc, char **argv)
     check("alpha keeps rgb", (int)(draw_alpha_apply(0xFF123456) & 0xFFFFFF), 0x123456);
     draw_alpha_set(1.0f);
     check("alpha one", (int)draw_alpha_apply(0x80ABCDEF) == (int)0x80ABCDEF, 1);
+    /* the stick (FUN_08b050ec): 64 either side of the centre is still, then 1..63 */
+    check("stick centre", soft_stick_level(128), 0);
+    check("stick half left", soft_stick_level(63), 0);
+    check("stick past half left", soft_stick_level(62), -1);
+    check("stick full left", soft_stick_level(0), -63);
+    check("stick half right", soft_stick_level(192), 0);
+    check("stick past half right", soft_stick_level(193), 1);
+    check("stick full right", soft_stick_level(255), 63);
+    /* CAnalogRotator: full tilt from rest reaches 0.0212 a frame after 1/6 s, half way
+     * (half-sine) at 1/12 s, and the first frame still turns at the old speed */
+    SoftRotator r;
+    soft_rotator_init(&r, 0.0212f, 1.0f / 6.0f);
+    soft_rotator_step(&r, 1.0f / 60.0f, 63);
+    check("rot first frame", (int)(soft_rotator_speed(&r) * 1e6f), 0);
+    for (int i = 0; i < 5; i++)
+        soft_rotator_step(&r, 1.0f / 60.0f, 63);
+    check("rot half way", (int)(soft_rotator_speed(&r) * 1e5f + 0.5f), 1060);
+    for (int i = 0; i < 5; i++)
+        soft_rotator_step(&r, 1.0f / 60.0f, 63);
+    check("rot full", (int)(soft_rotator_speed(&r) * 1e5f + 0.5f), 2120);
+    /* letting go mid-change eases back from the speed it had reached: the frame first
+     * moves the change on (to 0.1 s, 65% of the way), then starts the new one */
+    soft_rotator_init(&r, 0.0212f, 1.0f / 6.0f);
+    soft_rotator_step(&r, 1.0f / 60.0f, 63);
+    for (int i = 0; i < 5; i++)
+        soft_rotator_step(&r, 1.0f / 60.0f, 63);
+    soft_rotator_step(&r, 1.0f / 60.0f, 0);
+    check("rot release from now", (int)(soft_rotator_speed(&r) * 1e5f + 0.5f), 1388);
+    for (int i = 0; i < 10; i++)
+        soft_rotator_step(&r, 1.0f / 60.0f, 0);
+    check("rot stops", (int)(soft_rotator_speed(&r) * 1e6f), 0);
+    /* the time is never under a frame (FUN_08b04840) */
+    soft_rotator_init(&r, 1.0f, 0.0f);
+    check("rot min time us", (int)(r.time * 1e6f + 0.5f), 16667);
     if (verbose || failures)
         printf("%s (%d failures)\n", failures ? "FAILED" : "OK", failures);
     return failures ? 1 : 0;
