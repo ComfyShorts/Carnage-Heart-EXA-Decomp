@@ -105,6 +105,7 @@ uint32_t ui_game_color(int index, int alpha);
 /* A window of five CDesignPicture parts from `first` (0xCA, 0xCF or 0xD4): top edge,
  * stripes, bottom edge (FUN_08ab2d60's pictures). */
 void ui_five_piece(int first, int x, int y, int w, int h);
+void ui_five_piece_alpha(int first, int x, int y, int w, int h, float alpha);
 /* The game's list scroll bar (part 0x42) at (x, y), h tall; count / shown / top in
  * rows or pixels. */
 int ui_scroll_bar_width(void);
