@@ -110,9 +110,9 @@ against the real game frame by frame.
 | Walking, turning, attack lunge, move speed | Works | Lunge: owner tested vs PPSSPP | [battle.md](docs/battle.md) |
 | JUMP chip (the body's jump script; no new orders while in the air) | Works | Owner tested: "about the same" as PPSSPP | [coverage.md](docs/coverage.md) |
 | Weapons: shots from the muzzle, launchers' lob and gravity, missiles and homing, Odin / missile-pod split, Napalm Rain fire, mines, Jamming Fog, railgun ground shock | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
-| Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height (not tested on Windows); option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
+| Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height; option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Set Flying Altitude: owner tested on Windows, H:60M the same as PPSSPP (PR 144). The rest: not reported | [battle-coverage.md](docs/battle-coverage.md) |
 | Energy (fuel) spent and recharged; an OKE at 0 stands still | Works | Owner tested: drain rates checked against PPSSPP | [battle.md](docs/battle.md) |
-| OKE shadows (the game's soft spot on the ground under each OKE) | Works in the cloud | Not reported; not compared with PPSSPP | [battle.md](docs/battle.md) |
+| OKE shadows (the game's soft spot on the ground under each OKE) | Works | Owner saw them on Windows (PR 145); the PPSSPP shot (grass map) was too dark to compare size and strength | [battle.md](docs/battle.md) |
 | Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls | Works | Not reported | [battle.md](docs/battle.md) |
 | Breakable scenery (Obst. Dam.), OKEs bumping into it, flying debris | Works in the cloud | Not reported | [battle.md](docs/battle.md) |
 | HUD, lock-on reticle, camera modes, battle menu, pause, Battle Speed, the OKE leaning into its aim | Works | Not reported | [battle.md](docs/battle.md) |
@@ -121,7 +121,7 @@ against the real game frame by frame.
 
 | Feature | State | Windows | Details |
 |---|---|---|---|
-| Story Mode's 85 steps, lessons, Mission screen | In progress: the first lessons are the most tested | Not reported | [story.md](docs/story.md) |
+| Story Mode's 85 steps, lessons, Mission screen | Works in the cloud: every step starts, every mission is won and moves the story on, the ending plays (scripted run, 2026-12-13); later lessons not played to the end | Not reported | [story.md](docs/story.md) |
 
 ### Matchmaking
 
@@ -176,7 +176,8 @@ How the game does it: [network-play.md](docs/network-play.md).
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
 - A Windows PC with a Linux PC in Network Play is new and not tested on Windows yet
   (see above).
-- Story Mode: later steps are less tested than the first lessons.
+- Story Mode: the later lessons (days 7-13) haven't been played to the end, and the
+  missions were only won by a forced result (see [story.md](docs/story.md), part 6).
 
 The running notes are in [STATUS.md](STATUS.md) (including the dead ends) and every change
 is in [MODLOG.md](MODLOG.md).

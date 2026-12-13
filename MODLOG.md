@@ -95,6 +95,26 @@ requests on GitHub are the record of what reached `main`.
 - **Known gaps:** not in the 3D previews that use `battle_preview_draw`; the land's
   3 x 3 divided cells don't exist in the port, so the shadow uses the 2 x 2 cells.
 
+## 2026-12-13: Story Mode later steps run in the cloud (docs only)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-story` (not merged)
+- **What changed:** no code. `docs/story.md` gains part 6, the results of a scripted
+  cloud run through the later steps, and the mission route used; its Mission row now
+  describes the real Mission screen (PR 88). README's Story Mode row and known gap say
+  exactly what was and wasn't checked.
+- **Why:** README known gap "later steps are less tested than the first lessons".
+- **Real or guess or not tested:**
+  - all 85 steps start; all 11 missions reach the battle and, won by
+    `--battle-result win`, move the story on; the ending plays and Story Data is saved;
+    lesson days 7-13 open their Lesson screens and start the first lesson: real (cloud
+    run, logs and screenshots).
+  - later lessons played to the end, real (unforced) mission battles, music: not tested.
+  - Windows: not tested.
+- **How to test:** the mission route in `docs/story.md` part 6.
+- **Docs updated:** `docs/story.md`, `README.md`.
+- **Known gaps:** listed in `docs/story.md` part 6.
+
 ## 2026-12-12: Official art left out of the Windows package (build scripts only)
 
 - **Date:** 2026-12-12

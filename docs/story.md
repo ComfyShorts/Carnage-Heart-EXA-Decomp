@@ -281,7 +281,7 @@ Ported in `src/game/story.c` (the flow), `src/game/storydb.c` (the step list) an
 | OKE Configuration, Team Formation, Shop | The screens Battle Mode uses, on the story's cards, teams and stock | As in Battle Mode |
 | Battle | Test Program, Mission, Battle Arena, Matchmaking (strings `0x08c79410`); Mission is enabled while the save has a mission | Battle Arena offers all opponents, as in Battle Mode |
 | Battle's menu | Built each time Battle is opened, as `CBattleSelectFlow` is created anew (`setupTopMenu` `FUN_088838f8`): Mission is greyed, with help 0x15, while the mission word (`+0x2B2C`, `FUN_0889d708`) is below 0 (`FUN_08882d20`). On day 1 the word is set only inside a lesson, by the script that sends the player to Mission: `tutorial03b` (mission 0, played on Battle), `tutorial04d` (1) and `tutorial05c` (2), both played on OKE Configuration; each lesson's `_succeed` script sets it back to -1. `chexa-story-test --trace-day1` prints the word after each of day 1's scripts. An item is listed only when its menu word (`0x35` + item: Test Program, Mission, Battle Arena, Matchmaking; `FUN_0895e6e4`) is 1, or 2 with the "new" mark, which choosing it clears (`FUN_0893bb9c`); Story Mode never lists Matchmaking, Battle Mode never Mission. A new story starts with all four off; day 1's opening script `tutorial01a` turns on Mission's alone | The game's lesson highlight on an item (`FUN_0893c16c`, the table at `0x08c815f8`) isn't drawn |
-| Mission | The briefing hidden on menu 0x34 plays over the menu with the scene player (`adv/missionNN.chs`), once; then the 16 team cards; then "Start battle?" | The game's mission screen (`CBattleMissionMngr`: its own team window at (0xBE, 0x10) and layout) is the port's team list |
+| Mission | The game's mission screen (`CBattleMissionMngr`, PR 88): the briefing hidden on menu 0x34 plays over it (`adv/missionNN.chs`), once; Select Team / Start Mission, the team card, the mission's conditions, enemies and map, then "Start battle?" | The team rule checks, the lesson input lock and the windows' slide-ins aren't ported (see screens.md, "Mission") |
 | The mission battle | `buildBattle` from the record of `0x08c6b110`: stage `+0`, enemy count `+8`, designs `+0xC + 0x40 n` (`preset/mission/oke_mNN_n.bin`), spots `+0xCC + 4 n`, time limit `+0x114`; the chosen team on its spots; the battle and chip interpreter Battle Mode runs | The robots' side of the battle is Battle Mode's stand-in simulation (battle.md) |
 | After the battle | A win on a mission's stage (0x40-0x4A) on a step that isn't a lesson's ends the hub, and the story goes on; a loss or draw goes back to the Battle menu | |
 | System Menu | Its hidden script (menu 0x46) plays first; then `CSystemMngr`'s menu, the items the story's menu limits switch on (see screens.md "System Menu"): Save Game (the file list), Change Player Name, Title Screen | Load Game, Sound Levels, Backlight, Installed Data and the others |
@@ -361,4 +361,35 @@ build/pc-m32/chexa-pc --disc DIR --startup --skip-movie $C --press 150 circle --
     --press 300 circle --press 350 circle --shot 395 orig/shots/story/02_save_prompt.png --frames 400
 build/pc-m32/chexa-pc --disc DIR --startup --story-step 1 --press 130 circle --press 200 circle \
     --shot 260 orig/shots/story/11_scene_talk.png --frames 265   # a page with a speaker
+```
+
+### 6. The later steps: cloud run (2026-12-13)
+
+Every step and every mission was run in the cloud with scripted presses (CPU
+renderer, no music: `sound/` wasn't staged). What was checked, and what wasn't:
+
+| Check | Result |
+|---|---|
+| Each of the 85 steps starts with `--story-step N` (chapter picture, scene or briefing) | All 85 start |
+| Each mission step (48, 53, 57, 59, 64, 69, 71, 75, 77, 81, 83): Mission screen, Select Team, Start Mission, Yes, the battle, a win (`--battle-result win`), then the story goes on | All 11 reach the battle and go on to the next steps; 83 goes on to 84 |
+| Step 84 to the end: the last scene, the ending, "Save cleared data?" | The ending plays and Story Data is saved |
+| Lesson days 7-13 (briefing steps 22, 26, 29, 33, 36, 40, 44): the hub, the Lesson card screen and the day's first lesson starting | All open; 25 to 49 cards listed; the first lesson's script starts |
+| Playing a later lesson's tasks to the end (the scripts that wait on other screens) | **Not checked**: needs a route per lesson |
+| Winning or losing a mission battle for real (not forced) | **Not checked** |
+
+Found on the way (not story bugs): maps 14, 15, 21 and 24 ask for floor pictures
+`b03`, `b04`, `c03` and `c04` that the disc doesn't have (a log line only; the same
+happens in Battle Mode). On days 12 and 13 the hub's Battle item is greyed while the
+cursor starts on it (not compared with PPSSPP).
+
+The mission route, with `--auto-scenes` (the briefing script skips itself), for any
+mission step N:
+
+```sh
+P="--press 90 circle --press 130 down --press 160 circle"            # Battle, Mission
+P="$P --press 260 circle --press 320 circle"                          # Select Team, team 01
+P="$P --press 380 down --press 420 circle --press 500 circle"         # Start Mission, Yes
+for f in $(seq 1000 100 2200); do P="$P --press $f circle"; done      # result, scenes
+build/pc-m32/chexa-pc --disc DIR --startup --skip-movie --story-step N --auto-scenes \
+    --battle-result win $P --frames 2400        # the log shows "[story] step N+1"
 ```
