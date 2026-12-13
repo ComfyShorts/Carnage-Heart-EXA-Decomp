@@ -6,6 +6,42 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Own maths functions, so Windows and Linux battles stay in step
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-netmath` (not merged)
+- **What changed:** new `src/game/dmath.c` / `dmath.h`: the port's own `sin cos tan
+  atan atan2 asin acos exp log log10 log2 pow hypot` (double and float), worked out in
+  double with only `+ - * /` and `sqrt`, then rounded once. `src/game/dmath_force.h` is
+  force-included into every C file of `chexa_core` (CMakeLists.txt), so the usual names
+  go to these with no game file changed. `-ffp-contract=off` on every target (no fused
+  multiply-add). The game's text files (OKE scripts in `oke_script.c`, model files in
+  `okemodel.c`) are read with the own `dm_sscanf` (`%d %f %Ns`) instead of `sscanf`.
+  The Network Play build id is now only the git commit (no `-windows` / `-Linux`).
+  New test `chexa-dmath-test` (ctest `dmath_accuracy`).
+- **Why:** README known gap: a Windows PC and a Linux PC could not play Network Play
+  together. The owner's lockstep run gave a different battle hash on Windows than on
+  Linux because the two C maths libraries round the last bit differently.
+- **Real or guess or not tested:**
+  - Every function is within one float step of the C library over 400 000 inputs each
+    (real, cloud). Where they differ by one step, my result equals the double-precision
+    reference and the 32-bit glibc `sinf`/`logf` don't (real, cloud check): the 32-bit
+    Linux library is the less exact one.
+  - The test's fingerprint `9100f18c0195e674` is the same built 32-bit and 64-bit, at
+    -O0/-O2/-O3 and with -march=haswell (real, cloud). The Windows (MinGW) fingerprint:
+    **not tested** (Wine crashes in the cloud container). Every game C file compiles
+    with the MinGW compiler and the force-include (real, syntax check only).
+  - All battle, map, terrain and seed ctests still pass on Linux (real). The lockstep
+    hash on Linux changed from `12bf318a6a47efa3` to `fe9aaf70a8d690ff` (same 2598
+    steps, same 617 shots), because the 32-bit glibc results were the ones a step off.
+  - Windows and Linux giving the same lockstep hash: **not tested**.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, copy
+  `build/win32/chexa-dmath-test.exe` and `build/win32/chexa-battle-lockstep-test.exe`
+  to `C:\chexa-pc-windows`, then in that folder run `chexa-dmath-test.exe` (must end
+  `fingerprint 9100f18c0195e674` and `all passed`) and
+  `chexa-battle-lockstep-test.exe --disc C:\psp\chexa --elf EBOOT.elf` (the last hash
+  must be `fe9aaf70a8d690ff`, the Linux one).
+
 ## 2026-12-12: Official art left out of the Windows package (build scripts only)
 
 - **Date:** 2026-12-12

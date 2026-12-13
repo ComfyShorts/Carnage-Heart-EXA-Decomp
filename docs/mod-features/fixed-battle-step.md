@@ -39,3 +39,11 @@ Network Play needs it.
   scripted manual OKE runs at the fixed step three times (twice in one process, once
   in another process). The battle's state fingerprint (`battle_state_hash`) must match
   after every one of its 3600 steps.
+- `chexa-dmath-test` (ctest `dmath_accuracy`): the port's own maths functions
+  (`src/game/dmath.c`: sine, cosine, tangent, the arc functions, exp, log, pow, hypot
+  and the number reader for the game's text files). Every C file of the game and the
+  PSP layer calls these instead of the C library's, so a Windows build and a Linux
+  build of the same commit compute the same battle. The test compares them with the C
+  library (never more than one float step apart) and prints a `fingerprint` of all
+  results, which must be the same on every PC. In the cloud it is the same built 32-bit
+  and 64-bit, at -O0, -O2 and -O3.

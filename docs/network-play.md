@@ -706,7 +706,8 @@ the internet).
 
 - PR 1 (Transfer Match Data): merged, PR 118.
 - PR 2 (fixed-step battles): merged, PR 120. Windows-to-Windows deterministic;
-  Windows and Linux differ in the last bits of the maths library.
+  Windows and Linux differed in the last bits of the maths library; the port now
+  has its own maths functions (src/game/dmath.c, README known gap, 2026-12-13).
 - PR 3 (transport + F1 Network page): merged, PR 121. User guide:
   [mod-features/network-play-pc.md](mod-features/network-play-pc.md).
 - PR 4 (the game's network layer: rooms, joining, messages, pad packets): merged, PR 122.
