@@ -1678,6 +1678,8 @@ static int altitude_test(int verbose)
 /* --stun: the stun (+0xb144, FUN_0883de64). Its time by the CPU (class 0 never,
  * faster ones longer) and, in a battle, that a stunned OKE's chip program and fire
  * control stop until it runs out (FUN_08840494 / FUN_0884a8d4). */
+static int stunner_test(int verbose);
+
 static int stun_test(int verbose)
 {
     int fails = 0;
@@ -1718,6 +1720,7 @@ static int stun_test(int verbose)
         printf("%s stunned for 1 s: program %s while stunned, %s after\n", frozen && runs ? "  " : "FAIL",
                frozen ? "held" : "RAN", runs ? "runs" : "STILL HELD");
     fails += !frozen || !runs;
+    fails += stunner_test(verbose);
     printf("stun: %d failures\n", fails);
     return fails ? -1 : 1;
 }
@@ -3846,6 +3849,47 @@ static void sweep_case(SweepCase *c, PgChipRange range)
         if (r->ended_oke[k] > 0 && (SW_FLAGS(k) & 0x20) && fx_count[0x30] == 0)
             sw_fail(c, SW_FX, "bullet %d (flag 0x20) hit without blast 0x30", k);
     }
+}
+
+/* The Lightning Stunner (weapon 23, bullet 0x16: flag 4, rate 100) lobs its shells
+ * onto the target OKE (FUN_08811940 -> FUN_0881efcc) and a shell that lands on the
+ * body stuns it. Fired at a standing OKE 50, 100 and 150 ahead from body 1's pod, a
+ * volley a range: at least one shell of all of them must hit and stun (the shells'
+ * 8 degree cone lets some land beside the body, as in the game). */
+static int stunner_test(int verbose)
+{
+    static Battle b;
+    static const float k_ahead[] = {50.0f, 100.0f, 150.0f};
+    int hits = 0, stuns = 0, fired = 0;
+    for (size_t k = 0; k < sizeof k_ahead / sizeof k_ahead[0]; k++) {
+        g_sw_ahead = k_ahead[k];
+        sw_setup(&b, 1, 0, 23, 40);
+        g_sw_ahead = SW_AHEAD;
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 0);
+        int h = 0, st = 0;
+        bool was = false;
+        for (int f = 0; f < (int)(20.0f / SW_DT); f++) {
+            if (o->firing < 0 && o->pod_rounds <= 0 && f % 15 == 0)
+                ops->select_fire(&o->base, sw_range(), 1, 1, 0, 0);
+            int hp = e->hp;
+            battle_sim_step(&b, SW_DT);
+            h += e->hp < hp;
+            bool now = e->stun_left > 0.0f;
+            st += now && !was;
+            was = now;
+        }
+        if (verbose)
+            printf("  stunner at %3.0f: %d shells, %d hits, %d stuns\n", k_ahead[k], o->shots_fired, h, st);
+        hits += h;
+        stuns += st;
+        fired += o->shots_fired;
+    }
+    bool ok = fired > 0 && hits > 0 && stuns > 0;
+    if (verbose || !ok)
+        printf("%s Lightning Stunner: %d shells, %d hits, %d stuns\n", ok ? "  " : "FAIL", fired, hits, stuns);
+    return ok ? 0 : 1;
 }
 
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)

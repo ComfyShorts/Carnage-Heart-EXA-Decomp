@@ -1841,8 +1841,16 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                     float lift = v * 0.5f;
                     float hz = hypotf(sh->vx, sh->vy);
                     float dir[3] = {hz > 0.0f ? sh->vx / hz : ux, 0.0f, hz > 0.0f ? sh->vy / hz : uy};
-                    if (tz >= 0.0f) {
-                        float t[3] = {tx - mz[0], tz + ground_at(b, tx, ty) - mz[1], ty - mz[2]};
+                    /* The point is the target OKE's (FUN_0881efcc on the shooter's
+                     * target +0x9f78, else +0x9f74: FUN_0883d560), not the reticle's
+                     * mark, so a shell aimed by Select and Fire comes down on the body
+                     * and can hit it. Firing Direction (state 3 mode 3) has none
+                     * (tz < 0 here). The game also drops the target while the aim
+                     * state's +0x18 is above 0 (not known what sets it). */
+                    float tp[3];
+                    Oke *en = tz >= 0.0f ? ENEMY(o) : NULL;
+                    if (en && target_point(b, (int)(en - b->oke), tp)) {
+                        float t[3] = {tp[0] - mz[0], tp[1] - mz[1], tp[2] - mz[2]};
                         float dist = sqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
                         if (dist > 0.001f) {
                             turn_towards_dir(dir, t, 30.0f * DEG);

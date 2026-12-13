@@ -28,12 +28,21 @@ requests on GitHub are the record of what reached `main`.
   - which port functions match the skipped game functions: the program, the observer,
     the sight, the trigger and the homing turn are clear; `FUN_088503e4` has no port
     counterpart; a per-part timer the stun zeroes isn't ported;
-  - weapon sweep: weapons 7 and 8 stun their target (33 cases each); weapon 23 never
-    stunned in the sweep (not looked into);
+  - weapon sweep: weapons 7 and 8 stun their target (33 cases each); weapon 23 (the
+    Lightning Stunner, a launcher) didn't in the sweep because the sweep fires one
+    volley at a small target 50 ahead and the shells' 8 degree cone lands them just
+    beside it. Traced (owner asked): its shells only stun on a direct hit (bullet 0x16
+    has no blast flag 0x20, so a ground hit does nothing, `FUN_08813fa4`). The lob aims
+    at the shooter's target OKE (`FUN_08811940` -> `FUN_0881efcc` with `FUN_0883d560`:
+    +0x9f78, else +0x9f74), not at the reticle's mark: the port now does that too (no
+    target in Firing Direction). New check in `battle_stun`: 20 shells each at 50 /
+    100 / 150 ahead hit 13 times and stun 12 times (the same before the aim change:
+    there the mark sits on the target);
   - not compared with PPSSPP; not tested on Windows.
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then a battle
   where an OKE with a Stunner-type gun (weapons 7 / 8) hits one with a fast CPU: the
-  target should stand still briefly after hits. `chexa-battle-test --stun -v`.
+  target should stand still briefly after hits; the Lightning Stunner (weapon 23)
+  stuns when a shell lands on the body. `chexa-battle-test --stun -v`.
 - **Docs updated:** `docs/battle.md` ("Stun", the melee table).
 - **Known gaps:** nothing is drawn for a stunned OKE (not found in the code).
 
