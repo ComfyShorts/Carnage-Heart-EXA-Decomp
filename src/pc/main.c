@@ -81,6 +81,8 @@
  *   --story-step N    with --startup: start Story Mode on step N (0-84) of a new game,
  *                     85 for the ending
  *                     (the scenes and lessons before it are applied to the save)
+ *   --debug-menu      start in the game's debug menu (CDebugMenu; implies --startup;
+ *                     docs/mod-features/debug-menu.md)
  *   --battle-result R for scripted runs: every battle ends 1 s in, as R (win, lose, draw)
  *   --auto-scenes     for scripted runs: the story's scripts skip through on their own
  *   --elf FILE        the decrypted EBOOT, for interface text (default orig/EBOOT.elf,
@@ -111,6 +113,7 @@
 #include "gpu.h"
 #include "startup.h"
 #include "modelview.h"
+#include "debug_menu.h"
 #include "story.h"
 #include "battle.h"
 #include "battle_pause.h"
@@ -577,6 +580,10 @@ int main(int argc, char **argv)
             g_story_step = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--auto-scenes"))
             g_scene_auto = 1;
+        else if (!strcmp(argv[i], "--debug-menu")) {
+            g_debug_menu = true;
+            startup = 1;
+        }
         else if (!strcmp(argv[i], "--battle-result") && i + 1 < argc) {
             const char *r = argv[++i];
             g_battle_forced_result = !strcmp(r, "win") ? 0 : !strcmp(r, "lose") ? 1 : !strcmp(r, "draw") ? 2 : -1;
@@ -618,7 +625,7 @@ int main(int argc, char **argv)
                                                                                        : "orig/first_frame.png");
         else {
             fprintf(stderr,
-                    "usage: %s [ISO] [--iso FILE] [--eboot FILE] [--reset-iso] [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--fixed-step] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
+                    "usage: %s [ISO] [--iso FILE] [--eboot FILE] [--reset-iso] [--disc DIR] [--default-disc DIR] [--ms DIR] [--saves DIR] [--make-test-save [NAME]] [--mute] [--unlock-all] [--unlock-shop] [--audio-driver NAME] [--tone] [--skip-movie] [--mission N] [--story-step N] [--debug-menu] [--battle-result R] [--auto-scenes] [--perf] [--raster-threads N] [--gpu-both] [--software] [--battle-hints] [--fixed-step] [--button-prompts MODE] [--debug-actions] [--startup] [--trace] [--frames N] [--scale N] "
                     "[--gu-trace N] [--ge-trace] [--screenshot [FILE]] [--shot N FILE] [--press N BUTTON] [--type N TEXT] [--mouse N X Y] [--click N X Y BUTTON] [--hold N FRAMES BUTTON] [--drag|--rdrag|--mdrag N X Y M X2 Y2] [--wheel N D] [--stick N F X Y] "
                     "[--elf FILE] [--settings-menu PAGE] [--window-shot N FILE] [--gmo FILE] [--controls] [--list-gamepads] [--write-controls] [--call-all-stubs]\n",
                     argv[0]);

@@ -171,8 +171,10 @@ How the game does it: [network-play.md](docs/network-play.md).
 - Most battle weapons and effects follow the game's code but are **not compared with
   PPSSPP** frame by frame. In battle an OKE shows its body's default weapon shapes, as the
   code reads (not checked against PPSSPP).
-- The game's debug menu, the Snapshot top-menu guide line and some
-  small screen animations aren't ported. Per-screen gaps are listed at the end of each
+- The game's debug menu opens with `--debug-menu`, but most of its tools (SYSTEM, LAND,
+  SOUND TEST, BRIEFING and others) aren't ported yet
+  ([debug-menu.md](docs/mod-features/debug-menu.md)). The Snapshot top-menu guide line and
+  some small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
 - A Windows PC with a Linux PC in Network Play is new and not tested on Windows yet
   (see above).

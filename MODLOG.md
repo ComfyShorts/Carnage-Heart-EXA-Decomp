@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: The game's debug menu (--debug-menu): the menu tree
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-debug-menu` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c/.h`: the game's `CDebugMenu` (`FUN_088b8434` ..
+    `FUN_088b861c`): the top menu (13 items) and the SYSTEM / LAND / SOUND TEST
+    sub-menus, names and the 8 x 8 debug font read from the EBOOT; ENTRANCE, DESIGN
+    (OKE Configuration) and BATTLE MODE run; the other items show "(not ported yet)".
+  - `src/game/startup.c`: main loop states for the menu and Battle Mode run from it.
+  - `src/pc/main.c`: `--debug-menu` (implies `--startup`).
+  - `tests/debug_menu_test.c`, ctest `debug_menu`.
+  - Docs: `docs/mod-features/debug-menu.md` (new), mod-features README,
+    command-line-options.md, screens.md, README known gaps, DESIGN.md plan.
+- **Why:** README known gap 4 (owner chose "menu first, then tools one by one").
+- **Real or guess or not tested:**
+  - Menu layout, font, buttons, item list: real (read from the export and the EBOOT).
+  - The root test's save seed isn't ported (a new game stands in): a gap.
+  - Cloud run: menu, SOUND TEST sub-menu, DESIGN and BATTLE MODE shown. Not tested on
+    Windows. Not compared with PPSSPP.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then
+  `CarnageHeartEXA-PC.exe --debug-menu`.
+- **Docs updated:** see above.
+- **Known gaps:** every tool except ENTRANCE / DESIGN / BATTLE MODE.
+
 ## 2026-12-13: Cursor breathing on Damage Settings, Battle Arena and Notes
 
 - **Date:** 2026-12-13

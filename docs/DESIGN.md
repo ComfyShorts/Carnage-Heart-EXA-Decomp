@@ -2136,6 +2136,22 @@ it locks nothing: it is a guide.
 4. The battle menu (group 8) needs nothing: the game stores its guide flags but never reads
    them (`FUN_0893a850` has no caller in the battle code; checked 2026-12-13).
 
+## Plan: the game's debug menu (README known gap 4, 2026-12-13)
+
+The root screen (`FUN_088f1d98`) runs the game flow (`FUN_088d2d30`); when that ends it
+runs the root test (`FUN_08a60ac8`), which seeds the save and returns a `CDebugMenu`.
+The retail game never gets there, so the port opens it with `--debug-menu`.
+
+1. `debug_menu.c` holds the tree: the top menu's 13 items and the SYSTEM, LAND and SOUND
+   TEST sub-menus, each name an EBOOT address read at run time. It draws as
+   `FUN_088b861c`: black, the game's 8 x 8 debug font (`FUN_08b78250`), names at
+   (0x30, 0x10 + 0x14 i), `*` at x 0x10. Up / down wrap, circle opens, cross goes back.
+2. `startup.c`'s main loop gets a debug-menu state: ENTRANCE hands over to the normal
+   entrance, BATTLE MODE to `battle_mode_start` and back, DESIGN runs OKE Configuration
+   inside the menu.
+3. Later pull requests, one per tool: the sound tests, BRIEFING, BATTLE SCENE, OKE EDIT,
+   DIALOG TEST, NET PLAY TEST, the SYSTEM and LAND tools, and the root test's save seed.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

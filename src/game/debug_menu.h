@@ -1,0 +1,41 @@
+/* The game's debug menu (CDebugMenu, FUN_088b8434 .. FUN_088b861c), built by the root
+ * test (FUN_08a60ac8) that the root screen (FUN_088f1d98) opens when its game flow
+ * ends. The port opens it with --debug-menu (docs/mod-features/debug-menu.md). */
+#ifndef GAME_DEBUG_MENU_H
+#define GAME_DEBUG_MENU_H
+
+#include <stdbool.h>
+
+extern bool g_debug_menu; /* --debug-menu: start in the debug menu */
+
+enum {
+    DEBUG_MENU_RUNNING = 1,
+    DEBUG_MENU_LEAVE = 0,       /* cross on the top menu: the root screen's game flow */
+    DEBUG_MENU_ENTRANCE = 2,    /* ENTRANCE: the game flow (FUN_088d2d30) */
+    DEBUG_MENU_BATTLE_MODE = 3, /* BATTLE_MODE: CBattleModeFlow (FUN_088372a0) */
+};
+
+void debug_menu_start(void);
+/* One step; a DEBUG_MENU_* value. After DEBUG_MENU_BATTLE_MODE the caller runs Battle
+ * Mode and calls debug_menu_resume when it ends. */
+int debug_menu_update(float dt);
+void debug_menu_resume(void);
+
+/* For the test: the menu's depth (1 = top), its cursor, its item count, and the name
+ * of item i of the open menu (read from the EBOOT). */
+int debug_menu_depth(void);
+int debug_menu_cursor(void);
+int debug_menu_count(void);
+const char *debug_menu_name(int i);
+/* The port's line for an item it doesn't run yet (empty when none is shown). */
+const char *debug_menu_note(void);
+/* Is OKE Configuration (DESIGN) open? */
+bool debug_menu_in_design(void);
+/* Steps with the given buttons pressed (for the test; no pad). */
+int debug_menu_step(float dt, unsigned pressed);
+
+/* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest
+ * bit on the left): row r of character c. */
+unsigned debug_font_row(int c, int r);
+
+#endif

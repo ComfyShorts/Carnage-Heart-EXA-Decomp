@@ -52,6 +52,7 @@ use yours.
 | Installed Data left out of the System Menu (nothing to install on a PC) | Nothing to press: the item doesn't show | [no-installed-data-item.md](no-installed-data-item.md) |
 | Replay movies (.avi) go to a `VIDEO` folder in the data folder when no memory stick folder is mounted | Nothing to press; `--ms DIR` uses `DIR\VIDEO` as the PSP does | [movie-folder.md](movie-folder.md) |
 | Drawing on several CPU threads (faster battles, same picture) | On by default; `--raster-threads N` sets the count, `--raster-threads 1` turns it off | [raster-threads.md](raster-threads.md) |
+| The game's own debug menu (developer tools left in the code), opened on purpose | Start the game with `--debug-menu`; up / down, circle opens, cross goes back | [debug-menu.md](debug-menu.md) |
 | Testing and debugging options, including scripted key and mouse input for tests | `--mission`, `--story-step`, `--perf`, `--skip-movie`, `--mute`, `--press`, `--click` and more | [command-line-options.md](command-line-options.md) |
 
 ## Checked and found to be the game's own (no page here)
