@@ -13,6 +13,7 @@
 #include "key_prompt.h"
 #include "lesson_guide.h"
 #include "pad.h"
+#include "scene.h"
 #include "sound.h"
 #include "psp_imports.h"
 #include "psp_shim.h"
@@ -240,6 +241,67 @@ float ui_pulse(float t)
 {
     float s = sinf(t * 2.0f * (float)M_PI / 1.2f - (float)M_PI / 2.0f);
     return 0.3f + 0.7f * (s + 1.0f) * 0.5f;
+}
+
+#define BREATH_BASE 0.7f  /* +8, FUN_0888f454 */
+#define BREATH_TIME 0.3f  /* 0x3e99999a */
+
+static void breath_phase(UiBreath *b, int phase, float from, float to)
+{
+    b->phase = phase;
+    b->from = from;
+    b->to = to;
+    b->t = 0.0f;
+    b->time = BREATH_TIME;
+}
+
+void ui_breath_start(UiBreath *b)
+{
+    breath_phase(b, 2, 1.0f - BREATH_BASE, 1.0f);
+}
+
+void ui_breath_set(UiBreath *b, bool on)
+{
+    b->off = !on;
+    if (on)
+        ui_breath_start(b);
+}
+
+/* The current phase's value: the fall eases as (1 + e^-4 - e^(-4 t / T)) (FUN_08b48408
+ * is exp), the rise as (sin(pi t / T - pi / 2) + 1) / 2 (FUN_08b47828). */
+static float breath_raw(const UiBreath *b)
+{
+    if (b->from == b->to || b->t <= 0.0f)
+        return b->from;
+    if (b->t >= b->time)
+        return b->to;
+    float k = b->phase == 1
+                  ? 1.0f + expf(-4.0f) - expf(-4.0f * b->t / b->time)
+                  : (sinf(b->t / b->time * (float)M_PI - (float)M_PI / 2.0f) + 1.0f) * 0.5f;
+    return b->from + (b->to - b->from) * k;
+}
+
+void ui_breath_step(UiBreath *b, float dt)
+{
+    if (b->phase == 0 || b->t >= b->time)
+        return;
+    b->t += dt;
+    if (breath_raw(b) != b->to)
+        return;
+    if (b->phase == 1)
+        breath_phase(b, 2, 0.0f, 1.0f);
+    else
+        breath_phase(b, 1, 1.0f, 0.0f);
+}
+
+float ui_breath_value(const UiBreath *b)
+{
+    /* FUN_0888f870 also gives 1 on a flag of FUN_08bc2d40, an empty function in this
+     * build (taken as never set). */
+    if (b->off || b->phase == 0 || b->t >= b->time || scene_active())
+        return 1.0f;
+    float v = breath_raw(b) + BREATH_BASE;
+    return v > 1.0f ? 1.0f : v;
 }
 
 /* ---- CTopMenuWnd ---- */

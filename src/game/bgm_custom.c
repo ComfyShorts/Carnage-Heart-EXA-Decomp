@@ -26,9 +26,9 @@
  * The cursor bar is the game's colour 8 in the pane that takes input and colour 9 in
  * the other (FUN_088b40ac). The panes slide in 50 pixels over 1/12 s (DAT_08bdc558).
  * The cursor bars slide between rows and the tracks scroll 17 px as in the game
- * (see the struct below). The bar's breathing (+0x114, switched on for the pane that
- * takes input by FUN_088b4284) isn't ported: where its value reaches the bar's draw
- * wasn't found. */
+ * (see the struct below). The bar of the pane that takes input breathes: its alpha is
+ * times the bar's +0x114 value (FUN_088b4e84 -> FUN_0888f870), switched on for that
+ * pane and off for the other by FUN_088b4284 (ui_breath_*). */
 #include "bgm_custom.h"
 
 #include <stdio.h>
@@ -83,6 +83,7 @@ static struct {
      * bars' colours cross-fade between 8 and 9 over 1/18 s when the pane changes
      * (FUN_088b40ac: the bar's time / 1.5). */
     Tween list_bar, track_bar, scroll, colour;
+    UiBreath list_breath, track_breath; /* the bars' +0x114 */
     bool wrapped;
 } g;
 
@@ -100,10 +101,11 @@ static float track_bar_y(void)
     return g.track_bar.active ? tween_value(&g.track_bar) : (float)(6 + (g.track - g.top) * 0x10);
 }
 
-/* Colour 8 at 0, colour 9 at 1. */
-static uint32_t bar_colour(float t)
+/* Colour 8 at 0, colour 9 at 1, its alpha times the breathing (FUN_088b4e84). */
+static uint32_t bar_colour(float t, const UiBreath *breath)
 {
-    uint32_t a = ui_game_color(8, 0xFF), b = ui_game_color(9, 0xFF), c = 0xFF000000u;
+    uint32_t a = ui_game_color(8, 0xFF), b = ui_game_color(9, 0xFF);
+    uint32_t c = (uint32_t)(int)(255.0f * ui_breath_value(breath)) << 24;
     for (int sh = 0; sh < 24; sh += 8) {
         float v = (float)((a >> sh) & 0xFF) + ((float)((b >> sh) & 0xFF) - (float)((a >> sh) & 0xFF)) * t;
         c |= (uint32_t)SDL_lroundf(v) << sh;
@@ -120,6 +122,10 @@ void bgm_custom_open(void)
 {
     g.pane = 0;
     g.closed = false;
+    /* FUN_0888816c: both bars get their picture (FUN_088b3cc0 starts the breathing),
+     * then the lists' is switched on and the tracks' off. */
+    ui_breath_set(&g.list_breath, true);
+    ui_breath_set(&g.track_breath, false);
     tween_start(&g.left, SLIDE, 0.0f, SLIDE_TIME);
 }
 
@@ -128,6 +134,7 @@ int bgm_custom_list(void) { return g.list; }
 int bgm_custom_track(void) { return g.track; }
 int bgm_custom_top(void) { return g.top; }
 float bgm_custom_bar_y(int pane) { return pane == 0 ? list_bar_y() : track_bar_y(); }
+float bgm_custom_bar_alpha(int pane) { return ui_breath_value(pane == 0 ? &g.list_breath : &g.track_breath); }
 float bgm_custom_scroll(void) { return tween_value(&g.scroll); }
 bool bgm_custom_ticked(int row) { return row >= 0 && row < FLAGS && g.work[row]; }
 
@@ -298,6 +305,8 @@ bool bgm_custom_step(float dt, uint32_t press, uint32_t rep)
     tween_step(&g.track_bar, dt);
     tween_step(&g.scroll, dt);
     tween_step(&g.colour, dt);
+    ui_breath_step(&g.list_breath, dt); /* FUN_088b4314 on +0x294 / +0x3FC */
+    ui_breath_step(&g.track_breath, dt);
     int list = g.list, track = g.track, top = g.top, pane = g.pane;
     float old_list_y = list_bar_y(), old_track_y = track_bar_y();
     g.wrapped = false;
@@ -313,6 +322,8 @@ bool bgm_custom_step(float dt, uint32_t press, uint32_t rep)
             tween_start(&g.track_bar, old_track_y, (float)(6 + (g.track - g.top) * 0x10), BAR_TIME);
     }
     if (g.pane != pane) {
+        ui_breath_set(&g.list_breath, g.pane == 0);
+        ui_breath_set(&g.track_breath, g.pane == 1);
         float from = g.colour.active ? tween_value(&g.colour) : (float)pane;
         tween_start(&g.colour, from, (float)g.pane, COLOUR_TIME);
     }
@@ -361,7 +372,7 @@ static void draw_lists(void)
     ui_frame(ui_part(0x9D), x, y, LEFT_W, LEFT_H, 12, 1.0f);
     float colour_t = g.colour.active ? tween_value(&g.colour) : (float)g.pane;
     int bar = y + (int)SDL_lroundf(list_bar_y());
-    ui_fill(x + 8, bar, 0xFD, 0xD, bar_colour(colour_t));
+    ui_fill(x + 8, bar, 0xFD, 0xD, bar_colour(colour_t, &g.list_breath));
     TextStyle dark = style(8), white = style(0);
     for (int l = 0; l < 3; l++) {
         bool on = l == g.list;
@@ -407,7 +418,7 @@ static void draw_tracks(void)
         if (bgm_custom_ticked(row))
             ui_fill(x + 8, ry, 0xAF, 0xD, ui_game_color(10, 0xFF));
     }
-    ui_fill(x + 8, bar, 0xAF, 0xD, bar_colour(1.0f - colour_t));
+    ui_fill(x + 8, bar, 0xAF, 0xD, bar_colour(1.0f - colour_t, &g.track_breath));
     for (int pass = 0; pass < 2; pass++) {
         if (pass == 1) {
             int y0 = SDL_max(bar, clip_y0), y1 = SDL_min(bar + 0xD, clip_y1);
