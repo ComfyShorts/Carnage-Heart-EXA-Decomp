@@ -47,6 +47,28 @@ requests on GitHub are the record of what reached `main`.
   frame, sliding in, settled by about 5 frames).
 - **How to test:** OKE Configuration > Hardware, press right then left: the other page
   slides in from the left over about 1/12 s while fading in.
+## 2026-12-13: Hardware info window slides and fades in
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-hardware-anim` (not merged)
+- **What changed:** `src/game/oke_menu.c`: the info window on the Hardware menu (the
+  part's stats, right side) now opens like the game's (`FUN_089f44e4`). Each time the
+  Hardware menu is entered (from OKE Configuration, or back from a parts list or
+  slider), it slides in from half its width to the right and fades in over 1/12 s.
+  `src/game/ui.c/.h`: `ui_five_piece_alpha` (the stripe window with an alpha).
+- **Why:** README known gap 4 (small screen animations).
+- **Real or guess or not tested:**
+  - Start x, alpha 0 -> 1 and 1/12 s: real (the code and the EBOOT's constants at
+    `0x08bc60d8`-`e0`). The constants are read from the file before the start-up
+    constructors run; they look like plain constants, but that is not checked.
+  - Ease: the game's time-value ease (k = 4), as the port's other tweens.
+  - Cloud shots frames 519-530: `/mnt/project-files/readme-gaps/topmenu/hardware-info-open-frames-519-530-cloud.png` (real).
+  - Not done: the page slide between Hardware pages (`FUN_08ad6f98`); the port still
+    uses its own menu open slide there.
+  - Windows, PPSSPP comparison: not tested.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, OKE Configuration
+  > Hardware on a card in use: the info window on the right slides in from the right and
+  fades in (very quick, 5 frames). Open Body and back out with cross: it does it again.
 
 ## 2026-12-13: Snapshot window "fade-in" gap: the game has none (docs only)
 
