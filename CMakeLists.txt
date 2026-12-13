@@ -44,9 +44,10 @@ file(GLOB GAME_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/game/*.c"
      "${CMAKE_SOURCE_DIR}/src/game/net/*.c")
 
 # The build id Network Play compares (src/game/net/netplay_net.c): two PCs only stay in
-# step running the same code, so a room refuses another build. The git commit and the
-# platform, written to a header when CMake configures (and again after each commit or
-# checkout, which touch .git/logs/HEAD).
+# step running the same code, so a room refuses another build. The git commit, written
+# to a header when CMake configures (and again after each commit or checkout, which
+# touch .git/logs/HEAD). No platform: the battle maths is the port's own (dmath.c), so
+# Windows and Linux builds of one commit compute the same battle.
 set(CHEXA_BUILD_ID "unknown")
 find_package(Git QUIET)
 if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
@@ -59,11 +60,6 @@ if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/.git/logs/HEAD")
   endif()
 endif()
-if(WIN32)
-  string(APPEND CHEXA_BUILD_ID "-windows")
-else()
-  string(APPEND CHEXA_BUILD_ID "-${CMAKE_SYSTEM_NAME}")
-endif()
 file(WRITE "${CMAKE_BINARY_DIR}/gen/chexa_build_id.h.new"
      "/* Made by CMakeLists.txt: the build id Network Play compares. */\n#define CHEXA_BUILD_ID \"${CHEXA_BUILD_ID}\"\n")
 file(COPY_FILE "${CMAKE_BINARY_DIR}/gen/chexa_build_id.h.new" "${CMAKE_BINARY_DIR}/gen/chexa_build_id.h" ONLY_IF_DIFFERENT)
@@ -75,6 +71,9 @@ function(chexa_target_setup target)
   target_include_directories(${target} PRIVATE src/platform src/platform/net src/game src/game/net src/overlay
                              ${CMAKE_BINARY_DIR}/gen)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  # No fused multiply-add, even where a compiler or CPU flag would allow it: a*b+c must
+  # round twice on every PC (docs/DESIGN.md, "the same battle maths").
+  target_compile_options(${target} PRIVATE -ffp-contract=off)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_compile_definitions(${target} PRIVATE PCPORT_M32=1)
     # i386 code defaults to x87 floating point, where every float-to-int conversion
@@ -90,6 +89,10 @@ endfunction()
 # PSP shim + decompiled game code, shared by the game and the tests.
 add_library(chexa_core STATIC ${PLATFORM_SOURCES} ${GAME_SOURCES} ${OVERLAY_SOURCES})
 chexa_target_setup(chexa_core)
+# Every C file of the game and the PSP layer calls the port's own maths functions
+# (src/game/dmath.c), the same bits on Windows and Linux, for Network Play.
+target_compile_options(chexa_core PRIVATE
+                       "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${CMAKE_SOURCE_DIR}/src/game/dmath_force.h>")
 if(CHEXA_HAVE_OVERLAY)
   target_link_libraries(chexa_core PUBLIC chexa_imgui)
   target_compile_definitions(chexa_core PRIVATE CHEXA_HAVE_OVERLAY=1)
@@ -188,6 +191,9 @@ target_link_libraries(chexa-savedata-test PRIVATE chexa_core)
 add_executable(chexa-match-transfer-test tests/match_transfer_test.c)
 chexa_target_setup(chexa-match-transfer-test)
 target_link_libraries(chexa-match-transfer-test PRIVATE chexa_core)
+add_executable(chexa-dmath-test tests/dmath_test.c)
+chexa_target_setup(chexa-dmath-test)
+target_link_libraries(chexa-dmath-test PRIVATE chexa_core m)
 add_executable(chexa-battle-lockstep-test tests/battle_lockstep_test.c)
 chexa_target_setup(chexa-battle-lockstep-test)
 target_link_libraries(chexa-battle-lockstep-test PRIVATE chexa_core)
@@ -325,6 +331,7 @@ add_test(NAME gu_render_scaled COMMAND chexa-gu-test --threads 4 --scale 2)
 add_test(NAME savedata_roundtrip COMMAND chexa-savedata-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/unit)
 add_test(NAME match_transfer COMMAND chexa-match-transfer-test ${CMAKE_CURRENT_BINARY_DIR}/test-saves/match
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME dmath_accuracy COMMAND chexa-dmath-test)
 add_test(NAME battle_lockstep COMMAND chexa-battle-lockstep-test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME pcnet_players COMMAND chexa-pcnet-test --players 6)
 set_tests_properties(pcnet_players PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)

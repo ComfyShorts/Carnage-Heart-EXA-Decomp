@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include "dmath.h"
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -129,37 +130,37 @@ static void parse_description(OkeModel *m, char *text, int32_t size)
         if (section == 1 && !strcmp(s, "PARTS2") && m->n_bones < OKE_MAX_BONES) {
             char *v = next_line(&l);
             OkeBone *b = &m->bones[m->n_bones];
-            if (v && sscanf(v, "%d %d %f %f %f", &b->parent, &b->part, &b->pivot[0], &b->pivot[1],
+            if (v && dm_sscanf(v, "%d %d %f %f %f", &b->parent, &b->part, &b->pivot[0], &b->pivot[1],
                             &b->pivot[2]) == 5)
                 m->n_bones++;
         } else if (section == 3 && !strcmp(s, "WEAPON")) {
             /* FUN_0885aa80: up to five "WEAPON" / number pairs */
             char *v = next_line(&l);
             int w;
-            if (v && sscanf(v, "%d", &w) == 1 && n_equip < OKEMODEL_WEAPON_SLOTS)
+            if (v && dm_sscanf(v, "%d", &w) == 1 && n_equip < OKEMODEL_WEAPON_SLOTS)
                 m->equipment[n_equip] = w;
             n_equip++;
         } else if (section == 1 && !strcmp(s, "WEAPON2")) {
             /* FUN_0885cea0: "%d %d %f %f %f %f %f %f", the first number the slot's bone */
             char *v = next_line(&l);
             int bone, part;
-            if (v && sscanf(v, "%d %d", &bone, &part) == 2 && m->n_weapon2 < OKE_WEAPON_MOUNTS)
+            if (v && dm_sscanf(v, "%d %d", &bone, &part) == 2 && m->n_weapon2 < OKE_WEAPON_MOUNTS)
                 m->weapon_bone[m->n_weapon2] = bone;
             m->n_weapon2++;
         } else if (section == 1 && !strcmp(s, "EARTH")) {
             char *v = next_line(&l);
             int bone;
             float x, y, z;
-            if (v && sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0 && y < m->ground)
+            if (v && dm_sscanf(v, "%d %f %f %f", &bone, &x, &y, &z) == 4 && bone >= 0 && y < m->ground)
                 m->ground = y;
         } else if (pose && !strcmp(s, "TRANSLATE")) {
             char *v = next_line(&l);
             if (v)
-                sscanf(v, "%f %f %f", &pose->root[0], &pose->root[1], &pose->root[2]);
+                dm_sscanf(v, "%f %f %f", &pose->root[0], &pose->root[1], &pose->root[2]);
         } else if (pose && !strcmp(s, "ROTATE")) {
             char *v = next_line(&l);
             if (v && rot < OKE_MAX_BONES)
-                sscanf(v, "%f %f %f", &pose->rot[rot][0], &pose->rot[rot][1], &pose->rot[rot][2]);
+                dm_sscanf(v, "%f %f %f", &pose->rot[rot][0], &pose->rot[rot][1], &pose->rot[rot][2]);
             rot++;
         }
     }
