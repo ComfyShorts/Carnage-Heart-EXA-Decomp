@@ -2674,7 +2674,27 @@ static int t_auto_rotate(PgChipTarget *t, PgChipRange r, int b6)
     return 0;
 }
 
-static int t_zero2(PgChipTarget *t, int a, int b) { (void)t; (void)a; (void)b; return 0; }
+/* Set Flying Altitude (chip 0x2C, slot +0x98). Ghidra never made this a function, so
+ * it was read from the EBOOT's machine code at 0x08844e54. Only a flying body
+ * (movement type 4, CBattleOke +0xb6b0) takes it; any other body gets 6 and nothing
+ * changes (a hovering body, type 2, too). Mode b3 2 sets the flying altitude
+ * (+0xb68c) to b2; mode 0 raises it by 10 and any other mode lowers it by 10, kept to
+ * 20..100. It is done at once (0): the flight step (FUN_0884df08) reads the altitude
+ * every frame and climbs or sinks to it at the body's own limits. */
+static int t_set_altitude(PgChipTarget *t, int mode, int value)
+{
+    OkeMotion *m = &O(t)->motion;
+    if (m->move_type != 4)
+        return 6;
+    if (mode == 2) {
+        m->altitude = (float)value; /* not clamped here, as in the game (the editor offers 20-100) */
+        return 0;
+    }
+    float a = m->altitude + (mode == 0 ? 10.0f : -10.0f);
+    m->altitude = a < 20.0f ? 20.0f : a < 100.0f ? a : 100.0f;
+    return 0;
+}
+
 /* ---- the manual chips ---- */
 
 /* Button Input (FUN_08848044): the pad's buttons without SELECT, START, HOME and HOLD
@@ -3449,7 +3469,7 @@ static const PgChipTargetOps k_oke_ops = {
     .attack = t_attack,
     .defense = t_defense,
     .special_move = t_special_move,
-    .set_altitude = t_zero2, /* its function isn't in the export; no flying bodies yet */
+    .set_altitude = t_set_altitude,
     .select_fire = t_select_fire,
     .firing_direction = t_firing_direction,
     .activate_option = t_activate_option,

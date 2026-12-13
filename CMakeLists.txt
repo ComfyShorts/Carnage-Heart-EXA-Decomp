@@ -398,6 +398,9 @@ add_test(NAME battle_tank_speed COMMAND chexa-battle-test --tank-speed -v
 add_test(NAME battle_jump COMMAND chexa-battle-test --jump -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_jump PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_altitude COMMAND chexa-battle-test --altitude -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_altitude PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_shadow COMMAND chexa-battle-test --shadow -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_shadow PROPERTIES SKIP_RETURN_CODE 77)

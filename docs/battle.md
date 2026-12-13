@@ -653,9 +653,23 @@ degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or t
 body's). View 1 with zoom 2 is the plain chase again. Views 5 and 6 (`FUN_0883fb3c`,
 `FUN_0886c178`) aren't ported and keep the chase.
 
-**Set Flying Altitude (0x2C), not done.** Its slot (+0x98) points at a function Ghidra
-didn't define, so its code isn't in the export. Flying bodies aren't simulated either.
-Reading it needs the splat disassembly in `asm/` (only on the owner's WSL).
+**Set Flying Altitude (0x2C), ported 2026-12-13.** Its slot (+0x98) points at a
+function Ghidra didn't define, so it was read from the EBOOT's machine code at
+`0x08844e54` (the slot's entry in the chip target's vtable at `0x08C8F4FC`; capstone,
+see `docs/program-format.md`). It is called with (b3, b2) and does this:
+
+- If the OKE's movement type (`+0xb6b0`) isn't 4 (a flying body), nothing changes and
+  it returns 6. Hovering bodies (type 2) are refused too.
+- Mode 2 sets the flying altitude (`+0xb68c`) to b2. Mode 0 adds 10, any other mode
+  takes 10 away, and the result is kept to 20..100.
+- It returns 0 at once, so the chip never waits.
+
+The flight step (`FUN_0884df08`) reads the altitude every frame, so a flying body then
+climbs or sinks to it at its own limits (see "Flying and hovering" in
+`docs/battle-coverage.md`, family 1). A program that runs the chip again every frame
+keeps adding (or taking) 10 each time, as in the game. Port: `t_set_altitude` in
+`battle_sim.c`. Test: `battle_altitude` (every body, each mode: flyers reach the new
+height, the others keep theirs). Not compared with PPSSPP; not tested on Windows.
 
 ### The audit: what the battle has and what is a stand-in
 
