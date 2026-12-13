@@ -110,9 +110,9 @@ against the real game frame by frame.
 | Walking, turning, attack lunge, move speed | Works | Lunge: owner tested vs PPSSPP | [battle.md](docs/battle.md) |
 | JUMP chip (the body's jump script; no new orders while in the air) | Works | Owner tested: "about the same" as PPSSPP | [coverage.md](docs/coverage.md) |
 | Weapons: shots from the muzzle, launchers' lob and gravity, missiles and homing, Odin / missile-pod split, Napalm Rain fire, mines, Jamming Fog, railgun ground shock | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
-| Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height (not tested on Windows); option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
+| Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height; option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Set Flying Altitude: owner tested on Windows, H:60M the same as PPSSPP (PR 144). The rest: not reported | [battle-coverage.md](docs/battle-coverage.md) |
 | Energy (fuel) spent and recharged; an OKE at 0 stands still | Works | Owner tested: drain rates checked against PPSSPP | [battle.md](docs/battle.md) |
-| OKE shadows (the game's soft spot on the ground under each OKE) | Works in the cloud | Not reported; not compared with PPSSPP | [battle.md](docs/battle.md) |
+| OKE shadows (the game's soft spot on the ground under each OKE) | Works | Owner saw them on Windows (PR 145); the PPSSPP shot (grass map) was too dark to compare size and strength | [battle.md](docs/battle.md) |
 | Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls | Works | Not reported | [battle.md](docs/battle.md) |
 | Breakable scenery (Obst. Dam.), OKEs bumping into it, flying debris | Works in the cloud | Not reported | [battle.md](docs/battle.md) |
 | HUD, lock-on reticle, camera modes, battle menu, pause, Battle Speed, the OKE leaning into its aim | Works | Not reported | [battle.md](docs/battle.md) |
