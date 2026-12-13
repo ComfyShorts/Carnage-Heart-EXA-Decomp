@@ -110,6 +110,11 @@ static struct {
     /* CEquipmentViewerWnd's open on each parts list (FUN_088f4bc4 -> FUN_088de768): from
      * half its width to the right, fading in, over 1/12 s (DAT_08bc60e0). */
     Tween part_view_slide, part_view_fade;
+    /* The parts list's moves (FUN_088db208), each over 1/12 s: the rows from 16 px
+     * away when it scrolls a row (+0x8B8), the cursor bar to its row (+0x374,
+     * FUN_088b3f40), the scroll bar's thumb to its place (FUN_088b2a00 / FUN_088b2a30
+     * -> FUN_088b2b7c -> FUN_088b3f40); a wrap places all of them at once. */
+    Tween part_list_slide, part_cursor_slide, part_thumb_slide;
     int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
     int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
@@ -287,6 +292,11 @@ static const char *hw_item_help(int item)
     }
 }
 
+/* Rows shown: 8 fit the list's 0x8D (8 + 8 x 16 + the frame); the scroll bar shows
+ * from 9 parts (FUN_088b28d0). PPSSPP shows 8 (the owner's screenshot); the port drew
+ * a 9th over the specs window. */
+#define PART_ROWS 8
+
 static void open_parts(int item)
 {
     const OkeDataBase *card = savedata_card(current());
@@ -300,6 +310,9 @@ static void open_parts(int item)
         if (g.parts[i] == now)
             g.part_cursor = i;
     g.part_scroll = 0;
+    if (g.part_cursor >= PART_ROWS)
+        g.part_scroll = g.part_cursor - PART_ROWS + 1;
+    g.part_list_slide = g.part_cursor_slide = g.part_thumb_slide = (Tween){0};
     g.ammo_open = false;
     g.mode = MODE_PARTS;
     tween_start(&g.part_view_slide, (float)(PART_VIEW_SIZE / 2), 0.0f, 1.0f / 12.0f);
@@ -787,10 +800,6 @@ static void update_hardware(void)
     }
 }
 
-/* Rows shown: 8 fit the list's 0x8D (8 + 8 x 16 + the frame); the scroll bar shows
- * from 9 parts (FUN_088b28d0). PPSSPP shows 8 (the owner's screenshot); the port drew
- * a 9th over the specs window. */
-#define PART_ROWS 8
 
 /* The weapon lists' circle (FUN_088db208): a weapon other than "None" opens the Ammo
  * Amount prompt instead of fitting it. Its CNumSupport (FUN_089e306c) runs from 0 to
@@ -857,6 +866,28 @@ static void update_ammo(void)
     }
 }
 
+/* The cursor bar's y in the list (from its top): where it is sliding, or its row's. */
+static float part_bar_y(void)
+{
+    if (g.part_cursor_slide.active)
+        return tween_value(&g.part_cursor_slide);
+    return (float)((g.part_cursor - g.part_scroll) * 16 + 8);
+}
+
+static int part_list_h(void)
+{
+    OkePartsLayout l;
+    oke_parts_layout(&l);
+    return l.list[3];
+}
+
+static float part_thumb_y(void)
+{
+    if (g.part_thumb_slide.active)
+        return tween_value(&g.part_thumb_slide);
+    return (float)ui_scroll_thumb_y(part_list_h(), g.part_count, PART_ROWS, g.part_scroll);
+}
+
 static void update_parts(void)
 {
     if (g.part_count <= 0) {
@@ -868,19 +899,37 @@ static void update_parts(void)
         update_ammo();
         return;
     }
-    int old_cursor = g.part_cursor, hit;
-    if ((mouse_click(&g.part_cursor, &hit) || mouse_hover(&g.part_cursor, &hit)) && hit < g.part_count)
+    int old_cursor = g.part_cursor, old_scroll = g.part_scroll, hit;
+    float old_bar = part_bar_y(), old_thumb = part_thumb_y();
+    bool slide = true; /* FUN_088db208's bVar2: false after a wrap (and, port, the mouse) */
+    if ((mouse_click(&g.part_cursor, &hit) || mouse_hover(&g.part_cursor, &hit)) && hit < g.part_count) {
         g.part_cursor = hit; /* port: mouse */
-    else if (pad_repeat(PSP_CTRL_UP))
+        slide = false;
+    } else if (pad_repeat(PSP_CTRL_UP)) {
+        slide = g.part_cursor > 0;
         g.part_cursor = g.part_cursor > 0 ? g.part_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? g.part_count - 1 : 0;
-    else if (pad_repeat(PSP_CTRL_DOWN))
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        slide = g.part_cursor < g.part_count - 1;
         g.part_cursor = g.part_cursor < g.part_count - 1 ? g.part_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.part_cursor;
+    }
     if (g.part_cursor != old_cursor)
         sound_se(SE_CURSOR, 1.0f);
     if (g.part_cursor < g.part_scroll)
         g.part_scroll = g.part_cursor;
     if (g.part_cursor >= g.part_scroll + PART_ROWS)
         g.part_scroll = g.part_cursor - PART_ROWS + 1;
+    if (!slide) {
+        if (g.part_cursor != old_cursor)
+            g.part_list_slide = g.part_cursor_slide = g.part_thumb_slide = (Tween){0};
+    } else {
+        if (g.part_scroll != old_scroll) {
+            tween_start(&g.part_list_slide, g.part_scroll > old_scroll ? 16.0f : -16.0f, 0.0f, 1.0f / 12.0f);
+            tween_start(&g.part_thumb_slide, old_thumb,
+                        (float)ui_scroll_thumb_y(part_list_h(), g.part_count, PART_ROWS, g.part_scroll), 1.0f / 12.0f);
+        }
+        if (g.part_cursor != old_cursor)
+            tween_start(&g.part_cursor_slide, old_bar, (float)((g.part_cursor - g.part_scroll) * 16 + 8), 1.0f / 12.0f);
+    }
     int item = g.hw_items[g.hw_cursor], id = g.parts[g.part_cursor];
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         sound_se(SE_DECIDE, 1.0f);
@@ -926,6 +975,9 @@ int oke_menu_update(float dt)
     tween_step(&g.hw_info_fade, dt);
     tween_step(&g.part_view_slide, dt);
     tween_step(&g.part_view_fade, dt);
+    tween_step(&g.part_list_slide, dt);
+    tween_step(&g.part_cursor_slide, dt);
+    tween_step(&g.part_thumb_slide, dt);
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
@@ -1501,11 +1553,11 @@ static int scroll_width(void)
  * the frame (as wide as the picture), a well in colour 8 at (+4, +4) (w - 0xB) x
  * (h - 0xB), and the thumb, a white bar (w - 0xD) wide at x + 5: (h - 0xD) x rows /
  * count high (at least 1), at y + 5 + (h - 0xD) x top / count, or at the bottom
- * (h - its height - 8) once the last row shows (FUN_088b2b7c). The game slides the
- * thumb (FUN_088b3f40); the port's jumps. */
+ * (h - its height - 8) once the last row shows (FUN_088b2b7c). A one-row scroll
+ * slides the thumb there in 1/12 s (FUN_088b3f40). */
 static void draw_scroll_bar(int x, int y, int h)
 {
-    ui_scroll_bar(x, y, h, g.part_count, PART_ROWS, g.part_scroll);
+    ui_scroll_bar_at(x, y, h, g.part_count, PART_ROWS, (int)lroundf(part_thumb_y()));
 }
 
 /* The Ammo Amount prompt, CNumListWnd (Create FUN_089e10e0 from FUN_088d91a0, layout
@@ -1595,8 +1647,9 @@ static void draw_ammo(int x, int y)
  *  - Inside it (stencil LESS 0): the name in colour 0, white (+0x7C0, FUN_088da2c0).
  *  - Names at +0xB, or at +0x1E after the part's icon at (+0xB, +6 + 16 r) (none for
  *    id 0 of the additional armour, weapons and options).
- * The game slides its cursor from row to row in 1/12 s (+0x158); the port's jumps,
- * so the text is either all white or all coloured. */
+ * The cursor slides from row to row in 1/12 s (FUN_088b3f40) and the rows slide in
+ * from 16 px away when the list scrolls (FUN_088db208), so a name can be part white
+ * (the port cuts it with a scissor on the bar where the game uses the stencil). */
 static void draw_parts(void)
 {
     OkePartsLayout l;
@@ -1609,23 +1662,45 @@ static void draw_parts(void)
     oke_view_mouse_cover(x, y, l.list[2], l.list[3]); /* port: mouse */
     int now = used ? hw_item_part(card, item) : -1;
     bool icons = item != HWI_BODY && item != HWI_CPU;
-    for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count; r++) {
-        int i = g.part_scroll + r, ry = y + 8 + r * 16, id = g.parts[i];
-        bool cur = i == g.part_cursor;
-        if (cur)
-            ui_fill(x + 8, ry, 0x98, 0xC, game_color(8, 0xFF));
-        else if (id == now)
-            ui_fill(x + 8, ry, 0x98, 0xC, game_color(10, 0xFF));
-        TextStyle st = *dark();
-        st.color = cur ? game_color(0, 0xFF) : part_state_color(g.part_state[i]);
-        int u, v;
-        bool icon = icons && part_icon(item, id, &u, &v);
-        ui_text(nz(part_name(item, id)), &st, x + (icon ? 0x1E : 0xB), ry, 1.0f);
-        if (icon)
-            draw_part_icon(item, id, x + 0xB, ry - 2);
-        if (!g.ammo_open)
-            mouse_target(&g.part_cursor, i, x + 8, ry - 2, 0x98, 16); /* port: mouse */
+    /* rows -1 .. 8 moved by the scroll slide, clipped to the rows' area (a guess, as
+     * in the Shop); names in their colours, then white again through the bar */
+    int shift = (int)lroundf(tween_value(&g.part_list_slide));
+    int bar = (int)lroundf(part_bar_y());
+    int clip_y0 = y + 6, clip_y1 = y + 8 + PART_ROWS * 16 - 2;
+    sceGuScissor(x, clip_y0, l.list[2], clip_y1 - clip_y0);
+    sceGuEnable(GU_SCISSOR_TEST);
+    for (int r = -1; r <= PART_ROWS && g.part_scroll + r < g.part_count; r++) {
+        int i = g.part_scroll + r;
+        if (i < 0 || g.parts[i] != now || i == g.part_cursor)
+            continue;
+        ui_fill(x + 8, y + 8 + r * 16 + shift, 0x98, 0xC, game_color(10, 0xFF));
     }
+    ui_fill(x + 8, y + bar, 0x98, 0xC, game_color(8, 0xFF));
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            int y0 = SDL_max(y + bar, clip_y0), y1 = SDL_min(y + bar + 0xC, clip_y1);
+            if (y1 <= y0)
+                break;
+            sceGuScissor(x + 8, y0, 0x98, y1 - y0);
+        }
+        for (int r = -1; r <= PART_ROWS && g.part_scroll + r < g.part_count; r++) {
+            int i = g.part_scroll + r;
+            if (i < 0)
+                continue;
+            int ry = y + 8 + r * 16 + shift, id = g.parts[i];
+            TextStyle st = *dark();
+            st.color = pass ? game_color(0, 0xFF) : part_state_color(g.part_state[i]);
+            int u, v;
+            bool icon = icons && part_icon(item, id, &u, &v);
+            ui_text(nz(part_name(item, id)), &st, x + (icon ? 0x1E : 0xB), ry, 1.0f);
+            if (icon && pass == 0)
+                draw_part_icon(item, id, x + 0xB, ry - 2);
+        }
+    }
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
+    for (int r = 0; r < PART_ROWS && g.part_scroll + r < g.part_count && !g.ammo_open; r++)
+        mouse_target(&g.part_cursor, g.part_scroll + r, x + 8, y + 8 + r * 16 - 2, 0x98, 16); /* port: mouse */
     if (g.part_count > PART_ROWS)
         draw_scroll_bar(x + l.list[2], y, l.list[3]);
     if (g.part_count <= 0)

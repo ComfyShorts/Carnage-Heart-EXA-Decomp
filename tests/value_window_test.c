@@ -57,6 +57,11 @@ int main(int argc, char **argv)
     check("slide after", param_slide_offset(0x8C, 0.5f), 0);
     int mid = param_slide_offset(0x8C, 1.0f / 24.0f);
     check("slide half way eased", mid > 0 && mid < 0x46 / 2, 1);
+    /* CCtrlScrollBarListAnim's thumb (FUN_088b2b7c): 5 + (h - 0xD) x top / count from
+     * the bar's top, at the bottom (h - its height - 8) once the last row shows */
+    check("thumb at the top", ui_scroll_thumb_y(0x8D, 37, 8, 0), 5);
+    check("thumb a row down", ui_scroll_thumb_y(0x8D, 37, 8, 1), 5 + (0x8D - 0xD) / 37);
+    check("thumb at the end", ui_scroll_thumb_y(0x8D, 37, 8, 29), 0x8D - (0x8D - 0xD) * 8 / 37 - 8);
     /* the cursor: 1/6 s a step, 1/60 s going round */
     check("cursor step ms", (int)(param_cursor_move_time(2, 3, 1) * 1000.0f + 0.5f), 167);
     check("cursor up ms", (int)(param_cursor_move_time(3, 2, -1) * 1000.0f + 0.5f), 167);
