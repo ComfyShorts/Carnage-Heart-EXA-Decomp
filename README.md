@@ -151,7 +151,7 @@ How the game does it: [network-play.md](docs/network-play.md).
 | Matchmaking over the network (the room's two teams) | Works in the cloud | Owner tested; a freeze found there was fixed, the retest wasn't reported | |
 | Team Formation > Wireless Connection (send a team to another PC) | Works in the cloud | Not reported | |
 | Fixed-step battles give the same result on every PC | Works | Owner tested: Windows with Windows passes | [fixed-battle-step.md](docs/mod-features/fixed-battle-step.md) |
-| A Windows PC playing a Linux PC | **Doesn't work**: their maths libraries differ, so the battles drift apart | | [network-play-pc.md](docs/mod-features/network-play-pc.md) |
+| A Windows PC playing a Linux PC (same commit) | Should work: the battle maths is now the port's own, the same bits on both (checked across compilers in the cloud, not on Windows) | **Not tested**: the Windows lockstep hash must equal Linux's | [network-play-pc.md](docs/mod-features/network-play-pc.md) |
 
 ### Graphics, sound, settings (F1) and input
 
@@ -174,7 +174,8 @@ How the game does it: [network-play.md](docs/network-play.md).
 - OKEs cast no shadow. The game's debug menu, the Snapshot top-menu guide line and some
   small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
-- A Windows PC and a Linux PC can't play Network Play together (see above).
+- A Windows PC with a Linux PC in Network Play is new and not tested on Windows yet
+  (see above).
 - Story Mode: the later lessons (days 7-13) haven't been played to the end, and the
   missions were only won by a forced result (see [story.md](docs/story.md), part 6).
 

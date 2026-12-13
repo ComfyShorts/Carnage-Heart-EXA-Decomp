@@ -1810,7 +1810,8 @@ The port's version:
 6. `chexa-netplay-net-test`: a host and clients in separate processes: list, join,
    refusals, relayed messages, pads to everyone, a player leaving.
 
-The build id is the git commit plus the platform, made when CMake configures.
+The build id is the git commit, made when CMake configures. (It carried the platform
+too until the port had its own maths functions, see "the same battle maths" below.)
 
 Status 2026-12-12: merged (PR 122). The owner ran `chexa-netplay-net-test` on Windows:
 all passed.
@@ -2067,6 +2068,55 @@ the game (the card's ids); finishing a match in the port doesn't make one.
 
 S3 done (2026-12-12): the owner chose "the room's 2 teams, like the Arena". See
 docs/network-play.md section 3.6 for how the host's cards and screen reach the others.
+
+## Plan: the same battle maths on Windows and Linux (README known gap, 2026-12-13)
+
+**The problem.** A network battle only stays in step when every PC computes the same
+numbers bit for bit. The owner's lockstep run gave hash `14577d4a90c1e2a2` on Windows and
+`46b55ecdae6bc392` on Linux for the same 120 s battle. Both builds use SSE2 (no x87
+extra precision), so plain `+ - * /` and `sqrt` already agree: IEEE 754 makes those
+exact-rounded everywhere. The difference is the C maths library. `sinf`, `cosf`,
+`atan2f`, `expf`, `logf`, `powf` and friends come from glibc on Linux and from the
+MinGW/Microsoft runtime on Windows, and the two round the last bit differently now and
+then. One different bit in one angle is enough for the battles to drift apart. That is
+why the build id carries the platform today: a Windows PC refuses a Linux PC's room.
+
+**The fix.**
+1. `src/game/dmath.c`: the port's own versions of the maths functions the game code
+   calls (`sinf cosf tanf asinf acosf atanf atan2f expf logf log10f log2f powf hypotf`
+   and the double ones it uses). Each is worked out in `double` with only `+ - * /`,
+   `sqrt` and exact power-of-two scaling, then rounded to `float`. The same source code
+   compiled by the same compiler family (GCC on Linux, MinGW-GCC for Windows) gives the
+   same bits. Range reduction by pi/2 in three pieces, short series (sin, cos, atan,
+   exp, log) on the reduced range. In `double` the error is far below one `float` step,
+   so the results are the correctly rounded ones nearly always, which is what glibc
+   gives today: Linux behaviour should not change in practice (the map and battle
+   tests check this).
+2. `src/game/dmath_force.h`, force-included (`-include`) into every C file of the game
+   and the PSP layer, maps the names (`sinf(x)` to `dm_sinf(x)` and so on). No game
+   file changes, and code added later is covered too.
+3. `-ffp-contract=off`: no fused multiply-add, even if a compiler or CPU flag would
+   allow it.
+4. The game's text files (OKE scripts, model `.txt`) are read with `sscanf("%f")`.
+   The runtimes may round a decimal differently, so those reads use the port's own
+   `dm_sscanf` (only `%d`, `%f`, spaces), which turns a decimal into a `float` the
+   same way everywhere.
+5. Test `dmath_accuracy`: compares every function with the C library over many inputs
+   and fails if any result is more than one float step away; prints how many differ.
+   Plus all battle/map ctests, and the lockstep hash printed by
+   `chexa-battle-lockstep-test`.
+6. Only when the owner's Windows hash equals the Linux hash: drop the platform from
+   the build id, so Windows and Linux PCs can share a room.
+
+Not in scope: SDL's own `SDL_sinf` etc. (only used by menus and sound), the GPU shaders
+(drawing only).
+
+Status 2026-12-13: done on branch `claude/project-thread-s2fc7q-netmath`. Every function
+is within one float step of the C library; where they differ, dmath matches the
+double-precision reference and the 32-bit glibc `sinf`/`logf` don't. The test
+fingerprint is the same across 32/64-bit and optimisation levels. The Linux lockstep hash
+moved from `12bf318a6a47efa3` to `fe9aaf70a8d690ff` (same steps and shots). Windows
+hash: not tested yet; merge only when it equals Linux's.
 
 ## Tests
 
