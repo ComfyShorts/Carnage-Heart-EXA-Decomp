@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **the tools aren't ported yet** |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **PAD works** (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -52,6 +52,23 @@ There are no sounds, as in the game.
 
 An item that isn't ported shows "(not ported yet)" at the top right and stays on the
 menu. The tools come one at a time in later pull requests.
+
+## SYSTEM > PAD
+
+A button tester. Five rows, each with a label on the left; a button's short name
+(SE, ST, UP, RI, DO, LE, L, R, TR, CI, CR, SQ, IN, HO) shows on a row while that row's
+state is true:
+
+| Row | Shows a button when |
+|---|---|
+| Push | it is held down |
+| Up | it was let go this frame |
+| One | it was pressed this frame |
+| Repeat | the auto-repeat fires (the first press, then again while held) |
+| Delay | the game's fourth kind of press; the port shows a fresh press here (what the game means by it wasn't read) |
+
+**Cross** (a fresh press) goes back to the SYSTEM list. Use it to check your keyboard or
+pad mapping: the names are the PSP buttons the port sees.
 
 ## SOUND TEST
 

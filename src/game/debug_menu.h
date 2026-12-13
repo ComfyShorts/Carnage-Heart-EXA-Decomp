@@ -39,6 +39,10 @@ int debug_menu_step(float dt, unsigned pressed);
 int debug_menu_step_pad(float dt, const DebugPad *pad);
 /* Is a SOUND TEST tool open? */
 bool debug_menu_in_sound(void);
+/* SYSTEM > PAD: open?, and row `row` (0 Push .. 4 Delay) as text: the row's label, then
+ * the names of the buttons it shows this frame, space-separated (for the test). */
+bool debug_menu_in_pad_test(void);
+const char *debug_pad_line(int row);
 
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest
  * bit on the left): row r of character c. */
