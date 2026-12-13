@@ -106,11 +106,11 @@ against the real game frame by frame.
 | Feature | State | Windows | Details |
 |---|---|---|---|
 | The chip interpreter (all 53 chip types) | Works | Not reported | [program-format.md](docs/program-format.md), [coverage.md](docs/coverage.md) |
-| What the chips make the robot do | Partial: most chips follow the game's code; some are partial or stand-ins; Set Flying Altitude does nothing | | [coverage.md](docs/coverage.md) |
+| What the chips make the robot do | Partial: most chips follow the game's code; some are partial or stand-ins | | [coverage.md](docs/coverage.md) |
 | Walking, turning, attack lunge, move speed | Works | Lunge: owner tested vs PPSSPP | [battle.md](docs/battle.md) |
 | JUMP chip (the body's jump script; no new orders while in the air) | Works | Owner tested: "about the same" as PPSSPP | [coverage.md](docs/coverage.md) |
 | Weapons: shots from the muzzle, launchers' lob and gravity, missiles and homing, Odin / missile-pod split, Napalm Rain fire, mines, Jamming Fog, railgun ground shock | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
-| Flying and hovering bodies hold their height; option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
+| Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height (not tested on Windows); option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |
 | Energy (fuel) spent and recharged; an OKE at 0 stands still | Works | Owner tested: drain rates checked against PPSSPP | [battle.md](docs/battle.md) |
 | Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls | Works | Not reported | [battle.md](docs/battle.md) |
 | Breakable scenery (Obst. Dam.), OKEs bumping into it, flying debris | Works in the cloud | Not reported | [battle.md](docs/battle.md) |
@@ -167,7 +167,6 @@ How the game does it: [network-play.md](docs/network-play.md).
 
 ### Known gaps
 
-- Set Flying Altitude (chip 0x2C) does nothing: its code isn't in the Ghidra export.
 - Most battle weapons and effects follow the game's code but are **not compared with
   PPSSPP** frame by frame. In battle an OKE shows its body's default weapon shapes, as the
   code reads (not checked against PPSSPP).

@@ -458,7 +458,7 @@ missed it.
 | 0x29 | Start Reticle | — | +0x1C0 | b2 |
 | 0x2A | Move Reticle | — | +0x1C8 | b2, 16-bit at b4, 16-bit at b6 |
 | 0x2B | Shoot Reticle | `CBattleOke::SetPgChipCommandGunSightShoot` (confirmed) | +0x1D0 | b2, b3, b4 (multi-tick unless b5 set) |
-| 0x2C | Set Flying Altitude | — | +0x98 | b3, b2 (the function isn't in the export) |
+| 0x2C | Set Flying Altitude | — | +0x98 | b3 = mode (0 +10, 1 -10, 2 set), b2 = altitude 20-100; only a flying body (type 4) takes it, others get 6 (`0x08844e54`, not in the export: read from the machine code) |
 | 0x2D | Activate Option | — | +0xB0 | b2 = option slot 0-3; 10 no uses left, 11 still running (confirmed, `FUN_08844f28`) |
 | 0x2E | Lock-On | — | +0x100 | 4 bytes at b2, b6 nibbles, b7 |
 | 0x2F | Auto-Rotate Targ. | — | +0x140 | 4 bytes at b2, b6 |
