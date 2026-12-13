@@ -223,6 +223,7 @@ typedef struct Shot {
      * home on (+0x1c0, here its Shot.serial; 0 none). */
     uint32_t home_mine;
     int stun; /* the hit record's +0xc (bullet row word 3): the stun rate with flag 4 */
+    int target_part; /* +0x1ac: the shooter's sight location (+0x9f80) on `target`, -1 the body */
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -440,6 +441,11 @@ void battle_sim_step(Battle *b, float dt);
 int battle_chip_speed(int cpu_part);
 /* The stun time for a CPU part at a rate and a random number (FUN_0883de64). */
 float battle_stun_time(int cpu, int rate, uint32_t random);
+
+/* Where OKE `target` is aimed at (FUN_0883e2c4): its BODYBONE bone's hit boxes, or with
+ * `part` 0-4 (a sight location) that weapon mount's while a weapon is fitted and the part
+ * has HP. World x, height, y. False when there is no such live OKE. */
+bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
 int battle_range_distance(int step);
 
 /* For the HUD (CIndicatorAction, CIndicatorWeapon):

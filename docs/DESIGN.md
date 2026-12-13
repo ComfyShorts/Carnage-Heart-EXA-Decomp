@@ -863,7 +863,8 @@ does, read from the Ghidra export (`CBattleOke`'s `CPgChipTarget` slots):
   stage's obstacle models, 3 any of them.
 - **Change Sight Location** (0x30, `FUN_088471f0`): needs a lock; stores b2 - 1 at
   `+0x9f80`, which the aim point (`FUN_08841a30` -> `FUN_0881efcc`) uses while no
-  Attack target is set. `FUN_0881efcc` has no body in the export.
+  Attack target is set. Its meaning was found 2026-12-13: the target's weapon mount to
+  aim at (`FUN_0881efcc` -> `FUN_0883e2c4`; see `docs/battle.md`).
 - **Activate Option** (0x2D, `FUN_08844f28`): option slot b2. 10 when no uses are left,
   11 while it still runs; otherwise one use is spent and its timer gains the option
   table's frames / 30 s (`0x08bd600c`). Uses start from `0x08bd5fe0` for each of the

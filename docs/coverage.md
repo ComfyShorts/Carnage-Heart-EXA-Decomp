@@ -210,7 +210,7 @@ the order the lesson shows them.
 | 0x16 | Assess Target Code | **Handled** (untested in PPSSPP) | `FUN_08846de8`: body id, or body class for 0x25 and up; `late_chips` |
 | 0x17 | Assess Target Lock-On Alert | **Handled** (untested in PPSSPP) | `FUN_08846ed0` / `FUN_0881f400`: how many OKEs lock on to it; `late_chips` |
 | 0x18 | Assess Target Weapon | **Handled** (untested in PPSSPP) | `FUN_08846f34`: the weapon's EQUIPMENT_ABILITY from the EBOOT; the cloud test can only check the fallback 0; `late_chips` |
-| 0x30 | Change Sight Location | **Partial** | `FUN_088471f0`: the value is stored (0xC without a lock); what it aims at (`FUN_0881efcc`) isn't in the export, so aiming doesn't change; `late_chips` |
+| 0x30 | Change Sight Location | **Real** | `FUN_088471f0`: the value (0xC without a lock) is the target's weapon mount to aim at (`FUN_0883e2c4`): the sight, the gun's aim height, launcher shells and the bullets' homing take that part's boxes while a weapon is fitted and the part has HP, else the BODYBONE's; `late_chips`, `battle_aim_part` |
 
 ### Step 44: `tutorial_m`
 
