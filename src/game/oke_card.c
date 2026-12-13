@@ -269,7 +269,8 @@ int oke_card_draw_numbered(int number, int x, int y, bool selected)
      * Play the game's list has its six network cards after the 32 (FUN_089e9618): they
      * show 33-38, in the port the room's OKEs in order, and the simulation OKEs 39, 40
      * (a guess from the list's order). */
-    int shown = number >= SIM_CARD_FIRST ? SAVE_CARDS + number - SIM_CARD_FIRST + 1 : number + 1;
+    /* Story Mode numbers them after its own cards (FUN_08b7d018, FUN_08ac9fd4) */
+    int shown = number >= SIM_CARD_FIRST ? savedata_cards_shown() + number - SIM_CARD_FIRST + 1 : number + 1;
     bool net_card = number >= NET_CARD(0, 0) && number < NET_CARD_END;
     if (net_card) {
         shown = SAVE_CARDS + 1;

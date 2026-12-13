@@ -6,6 +6,36 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Story Mode: its own OKE card and team counts, the Shop's card items
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-story-cards` (not merged)
+- **What changed:**
+  - `src/game/savedata.c/.h`: the story's most OKE cards (`+0x2B74`) and teams
+    (`+0x2B78`), and `savedata_cards_shown` / `savedata_teams_shown` (Story Mode: those
+    counts; Battle Mode: 32 / 16).
+  - `src/game/shop_menu.c`: Other items of types 0 / 1 add their value to those counts
+    (`FUN_08a721a8`).
+  - `src/game/scene.c`: when a lesson switches on Select OKE Card with the count at 2, it
+    becomes 8 (`FUN_088e15e0`).
+  - Card grids (Select OKE Card, Notes and Software's Copy from Card, Team Formation's
+    members and the sim card numbers) and team lists (Team Formation, Battle Arena's Select
+    Team, Mission) use the counts; the two team numbers after Story's last get the network
+    mark `bf_neticon` (`FUN_08acc45c`).
+  - `tests/story_cards_test.c`, ctest `story_cards`.
+- **Why:** README known gap 4 ("Shop: Story Mode card items, types 0 / 1").
+- **Real or guess or not tested:**
+  - counts, the 2 -> 8 rule and the Shop item values: real (read from the code and the
+    EBOOT's item table); ctest `story_cards` passes.
+  - Story step 48 cloud run: Select OKE Card has 8 cards (13 downs wrap back to card 04).
+  - Not compared with PPSSPP; not tested on Windows. The `bf_neticon` place is a guess
+    beside the number.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, load a Story save,
+  OKE Configuration > Select OKE Card: only the story's cards (8 after the first lessons).
+- **Docs updated:** screens.md (Shop Other items, Notes), story.md (story block table).
+- **Known gaps:** a story saved by the port before this change that bought card items
+  doesn't get them back; team trades and the network lists still count 32 / 16.
+
 ## 2026-12-13: Story Mode: the lessons' guide arrows
 
 - **Date:** 2026-12-13

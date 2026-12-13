@@ -164,7 +164,7 @@ void team_menu_open(void)
     g.mode = MODE_TOP;
     ui_menu_open(&g.top);
     int sel = team_menu_selected();
-    g.team_cursor = sel >= 0 ? sel : 0;
+    g.team_cursor = sel >= 0 && sel < savedata_teams_shown() ? sel : 0;
     SDL_Log("[team] Team Formation (CTeamFormationMngr)");
 }
 
@@ -406,9 +406,10 @@ static void update_install(void)
 {
     int old = g.pick_cursor;
     if (pad_repeat(PSP_CTRL_UP))
-        g.pick_cursor = g.pick_cursor > 0 ? g.pick_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_TEAMS - 1 : 0;
+        g.pick_cursor = g.pick_cursor > 0 ? g.pick_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? savedata_teams_shown() - 1 : 0;
     else if (pad_repeat(PSP_CTRL_DOWN))
-        g.pick_cursor = g.pick_cursor < SAVE_TEAMS - 1 ? g.pick_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.pick_cursor;
+        g.pick_cursor =
+            g.pick_cursor < savedata_teams_shown() - 1 ? g.pick_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.pick_cursor;
     if (g.pick_cursor != old) {
         sound_se(SE_CURSOR, 1.0f);
         g.message = NULL;
@@ -631,10 +632,11 @@ static void update_teams(void)
     if (team_card_list_mouse(&g.team_cursor)) { /* the port's mouse */
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_UP)) {
-        g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? SAVE_TEAMS - 1 : 0;
+        g.team_cursor = g.team_cursor > 0 ? g.team_cursor - 1 : pad_trigger(PSP_CTRL_UP) ? savedata_teams_shown() - 1 : 0;
         g.message = NULL;
     } else if (pad_repeat(PSP_CTRL_DOWN)) {
-        g.team_cursor = g.team_cursor < SAVE_TEAMS - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
+        g.team_cursor =
+            g.team_cursor < savedata_teams_shown() - 1 ? g.team_cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.team_cursor;
         g.message = NULL;
     }
     if (g.team_cursor != old_cursor)
@@ -848,7 +850,7 @@ void team_menu_draw(void)
         ui_menu_draw(&g.sub);
         draw_dock(200, 24);
         if (g.mode == MODE_INSTALL)
-            draw_list(200, 80, 226, TEAM_ROWS_PICK, g.pick_scroll, SAVE_TEAMS, g.pick_cursor, peek_label,
+            draw_list(200, 80, 226, TEAM_ROWS_PICK, g.pick_scroll, savedata_teams_shown(), g.pick_cursor, peek_label,
                       team_string(0x41));
         else if (g.mode == MODE_FROM_SAVE || g.mode == MODE_IMPORT)
             ui_menu_draw(&g.files);

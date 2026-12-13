@@ -61,7 +61,8 @@ static int cell_card(int cell)
 {
     if (g.net_count > 0)
         return cell >= 0 && cell < g.net_count ? g.net_cards[cell] : -1;
-    return cell >= SAVE_CARDS ? SIM_CARD_FIRST + cell - SAVE_CARDS : cell;
+    int own = savedata_cards_shown(); /* Story Mode: its own cards (FUN_089e9618) */
+    return cell >= own ? SIM_CARD_FIRST + cell - own : cell;
 }
 
 static int card_cell(int card)
@@ -72,7 +73,7 @@ static int card_cell(int card)
                 return i;
         return 0;
     }
-    return card >= SIM_CARD_FIRST ? SAVE_CARDS + card - SIM_CARD_FIRST : card;
+    return card >= SIM_CARD_FIRST ? savedata_cards_shown() + card - SIM_CARD_FIRST : card;
 }
 
 static bool card_in_use(int card)
@@ -238,12 +239,12 @@ static int update_members(void)
             g.grid.count = g.net_count;
         } else {
             if (card < 0)
-                for (int i = 0; i < SAVE_CARDS; i++)
+                for (int i = 0; i < savedata_cards_shown(); i++)
                     if (savedata_card_used(i)) {
                         cursor = i;
                         break;
                     }
-            g.grid.count = SAVE_CARDS + (g.battle ? SIM_CARDS : 0);
+            g.grid.count = savedata_cards_shown() + (g.battle ? SIM_CARDS : 0);
         }
         oke_card_grid_set(&g.grid, card_cell(cursor));
         g.mode = TM_CARDS;

@@ -339,6 +339,33 @@ int savedata_story_step(void) { return (int)get_word(g_save.story + STORY_STEP);
 void savedata_set_story_step(int step) { put_word(g_save.story + STORY_STEP, (uint32_t)step); }
 void savedata_story_set_2b28(int v) { put_word(g_save.story + STORY_2B28, (uint32_t)v); }
 int savedata_story_2b28(void) { return (int)get_word(g_save.story + STORY_2B28); } /* FUN_0889d56c */
+/* FUN_0889d638 / FUN_0889d640, FUN_0889d6a0 / FUN_0889d6a8 */
+int savedata_story_max_cards(void) { return (int)get_word(g_save.story + STORY_MAX_OKE); }
+void savedata_set_story_max_cards(int n) { put_word(g_save.story + STORY_MAX_OKE, (uint32_t)n); }
+int savedata_story_max_teams(void) { return (int)get_word(g_save.story + STORY_MAX_TEAM); }
+void savedata_set_story_max_teams(int n) { put_word(g_save.story + STORY_MAX_TEAM, (uint32_t)n); }
+
+/* Story Mode (play mode 1) uses only its first cards and teams; the counts are kept
+ * to 1..32 / 1..16 here so a bad save can't break the lists. */
+int savedata_cards_shown(void)
+{
+    if (savedata_play_mode() != 1)
+        return SAVE_CARDS;
+    /* The port's repair for stories saved before it kept this count: a lesson that
+     * opened Select OKE Card (menu word 6) made 2 into 8 (FUN_088e15e0). */
+    if (savedata_story_max_cards() == 2 && savedata_menu_limit(LIMIT_DESIGN) != 0)
+        savedata_set_story_max_cards(8);
+    int n = savedata_story_max_cards();
+    return n < 1 ? 1 : n > SAVE_CARDS ? SAVE_CARDS : n;
+}
+
+int savedata_teams_shown(void)
+{
+    if (savedata_play_mode() != 1)
+        return SAVE_TEAMS;
+    int n = savedata_story_max_teams();
+    return n < 1 ? 1 : n > SAVE_TEAMS ? SAVE_TEAMS : n;
+}
 int savedata_story_battle(void) { return (int)get_word(g_save.story + STORY_BATTLE); }
 void savedata_set_story_battle(int mission) { put_word(g_save.story + STORY_BATTLE, (uint32_t)mission); }
 

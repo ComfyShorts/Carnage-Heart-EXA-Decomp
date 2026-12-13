@@ -258,10 +258,15 @@ void shop_apply_other(int id)
         }
         SDL_Log("[shop] menu item 0x%X switched on", value);
         break;
+    case 0: /* more OKE cards for Story Mode (+0x2B74, FUN_0889d640) */
+        savedata_set_story_max_cards(savedata_story_max_cards() + value);
+        SDL_Log("[shop] Story Mode OKE cards: %d", savedata_story_max_cards());
+        break;
+    case 1: /* more teams for Story Mode (+0x2B78, FUN_0889d6a8) */
+        savedata_set_story_max_teams(savedata_story_max_teams() + value);
+        SDL_Log("[shop] Story Mode teams: %d", savedata_story_max_teams());
+        break;
     default:
-        /* 0 / 1: more OKE or team cards, in the Story Mode block (FUN_0889eac8 +
-         * 0x2B74 / 0x2B78), which isn't ported. Battle Mode never sells these. */
-        SDL_Log("[shop] Other item %d (type %d) isn't ported", id, type);
         break;
     }
 }
