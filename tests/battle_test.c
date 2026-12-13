@@ -1523,6 +1523,87 @@ static int jump_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --altitude: Set Flying Altitude (chip 0x2C, read from the EBOOT's machine code at
+ * 0x08844e54). A program of the chip alone, run again every frame through Return:
+ * mode 0 raises the flying altitude by 10 each run up to 100, mode 1 lowers it to
+ * 20, mode 2 sets it to the chip's value. A flying body (movement type 4) climbs or
+ * sinks to it; a walker or a hovering body refuses (6) and keeps its altitude. */
+static bool altitude_battle(Battle *b, int body, int mode, int value)
+{
+    memset(b, 0, sizeof *b);
+    if (!load("preset/lecture/oke_l00_2.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec))
+        return false;
+    int32_t bd = body;
+    memcpy(b->oke[0].rec.hardware + 0x240, &bd, sizeof bd);
+    PgChipCommand *c = b->oke[0].rec.software.main;
+    memset(&c[0], 0, sizeof c[0]);
+    c[0].b[0] = 0xC0 | 0x2C; /* live Set Flying Altitude */
+    c[0].b[1] = 0x44;        /* exits down (4) */
+    c[0].b[2] = (uint8_t)value;
+    c[0].b[3] = (uint8_t)mode;
+    memset(&c[6], 0, sizeof c[6]);
+    c[6].b[0] = 0x80 | PGCHIP_RETURN;
+    c[6].b[1] = 0x40;
+    b->oke[0].rec.software.start[0] = 0;
+    b->oke[1].side = 1;
+    b->time_limit = 180.0f;
+    b->map_size = 1000.0f;
+    battle_sim_start(b, 1);
+    b->oke[1].x = b->oke[0].x + 300.0f; /* out of the way */
+    return true;
+}
+
+static int altitude_test(int verbose)
+{
+    static Battle b;
+    static const struct { int mode, value; float want; } k_case[] = {
+        {0, 0, 100.0f}, {1, 0, 20.0f}, {2, 60, 60.0f}, {2, 30, 30.0f},
+    };
+    int fails = 0, flyers = 0, others = 0;
+    for (int body = 0; body < 0x25; body++)
+        for (size_t k = 0; k < sizeof k_case / sizeof k_case[0]; k++) {
+            if (!altitude_battle(&b, body, k_case[k].mode, k_case[k].value)) {
+                printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
+                return -1;
+            }
+            Oke *a = &b.oke[0];
+            int type = a->motion.move_type;
+            float start = a->motion.altitude, h0 = a->motion.h;
+            float lo = 1e9f, hi = -1e9f;
+            for (float t = 0; t < 16.0f; t += DT) {
+                battle_sim_step(&b, DT);
+                if (t > 12.0f) {
+                    lo = fminf(lo, a->motion.h);
+                    hi = fmaxf(hi, a->motion.h);
+                }
+            }
+            float alt = a->motion.altitude, h = a->motion.h;
+            bool ok;
+            if (type == 4) {
+                /* the ground is flat at 0 here, so the height is the world height.
+                 * After 12 s it swings round the altitude (by up to 2.5 at 100 with
+                 * the port's flight step; not compared with PPSSPP): its middle must
+                 * be within 2 of it and the swing under 8 */
+                ok = alt == k_case[k].want && fabsf((lo + hi) * 0.5f - alt) < 2.0f && hi - lo < 8.0f;
+                flyers += k == 0;
+            } else {
+                ok = alt == start && fabsf(h - h0) < 3.0f;
+                others += k == 0;
+            }
+            if (verbose || !ok)
+                printf("%s body %2d (type %d) mode %d value %3d: altitude %.0f -> %.0f, height %.1f -> %.1f "
+                       "(last 4 s %.1f..%.1f)\n",
+                       ok ? "  " : "FAIL", body, type, k_case[k].mode, k_case[k].value, start, alt, h0, h, lo, hi);
+            fails += !ok;
+        }
+    printf("altitude: %d flying bodies, %d others, %d failures\n", flyers, others, fails);
+    if (!flyers) {
+        printf("FAIL: no flying body found\n");
+        return -1;
+    }
+    return fails ? -1 : 1;
+}
+
 /* --rules: the Test Program's Damage Settings and Conditions (CBattleParam +0x18 /
  * +0) in team battles. With Knock Down off no OKE ever falls; with Weapon Dam. off the
  * parts on weapon mounts keep their HP, with Armor Dam. off every other part does;
@@ -3775,6 +3856,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--avalanche")) all = 30;
         else if (!strcmp(argv[i], "--weapon-sweep")) all = 31;
         else if (!strcmp(argv[i], "--jump")) all = 42;
+        else if (!strcmp(argv[i], "--altitude")) all = 43;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -3841,6 +3923,7 @@ int main(int argc, char **argv)
                 : all == 17 ? effects_test(verbose)
                 : all == 19 ? tank_speed_test(verbose)
                 : all == 42 ? jump_test(verbose)
+                : all == 43 ? altitude_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

@@ -42,6 +42,35 @@ requests on GitHub are the record of what reached `main`.
   `chexa-battle-lockstep-test.exe --disc C:\psp\chexa --elf EBOOT.elf` (the last hash
   must be `fe9aaf70a8d690ff`, the Linux one).
 
+## 2026-12-13: Set Flying Altitude chip works (read from the EBOOT's machine code)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q` (not merged)
+- **What changed:** the Set Flying Altitude chip (0x2C) now changes a flying OKE's
+  height. Before, it did nothing. Mode "up" adds 10 to the flying altitude, "down" takes
+  10 away (kept to 20-100), and a number sets it. Only flying bodies (movement type 4)
+  take it; walkers, tanks and hovering bodies refuse it (result 6) and nothing changes.
+  The chip is done at once (it never waits). The flying OKE then climbs or sinks to the
+  new height at its own climb and sink speed, which the port already had.
+- **Why:** README known gap. The chip's function isn't in the Ghidra export, so it was
+  read from the EBOOT's machine code (`0x08844e54`, the +0x98 slot of the chip target's
+  vtable at `0x08C8F4FC`).
+- **Real or guess or not tested:**
+  - the chip's rules (type 4 only, result 6, +10 / -10 / set, 20-100, no wait): real
+    (machine code).
+  - the flyer reaching the new height: real in the cloud (`battle_altitude`: every
+    body, every mode); how fast and how much it swings: the port's existing flight step,
+    not compared with PPSSPP.
+  - Windows: not tested.
+- **How to test:** `ctest -R battle_altitude` (needs `CHEXA_DISC`). On Windows, see the
+  pull request's steps: a card with a flying body and the chip in its program climbs in
+  Test Program.
+- **Docs updated:** `docs/battle.md` (the chip's paragraph; the stale "flying bodies
+  aren't simulated" line removed), `docs/program-format.md`, `docs/coverage.md`,
+  `docs/battle-coverage.md`, `README.md`.
+- **Known gaps:** a flyer swings by up to about 2.5 units round 100 before settling,
+  as the port's flight step does; not checked against PPSSPP.
+
 ## 2026-12-13: Story Mode later steps run in the cloud (docs only)
 
 - **Date:** 2026-12-13
