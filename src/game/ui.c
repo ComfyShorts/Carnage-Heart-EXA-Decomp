@@ -11,6 +11,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_prompt.h"
+#include "lesson_guide.h"
 #include "pad.h"
 #include "sound.h"
 #include "psp_imports.h"
@@ -266,7 +267,7 @@ UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int butto
     if (m->count >= UI_MENU_MAX)
         return NULL;
     UiMenuItem *it = &m->item[m->count++];
-    *it = (UiMenuItem){text, id, help, button, cursor, false, false, NULL};
+    *it = (UiMenuItem){text, id, help, button, cursor, false, false, NULL, 0};
     return it;
 }
 
@@ -394,6 +395,18 @@ void ui_menu_draw(const UiMenu *m)
                 mouse_target(m, i, x0, m->y + i * m->pitch, 0x9C, 0x19);
             if (m->item[i].is_new)
                 ui_pic(ui_part(PART_BF_NEW00), x0 + 160 - 28, m->y + i * m->pitch - 4, alpha, false);
+            if (m->item[i].guide && lesson_guide_word(m->item[i].guide - 1)) {
+                /* FUN_08899078: the guide arrow at (+0xa0 + bob, -0xf), pushed right
+                 * as the selected button grows */
+                int gx = x0 + 0xa0 + lesson_guide_bob(15.0f, lesson_guide_time());
+                if (i == m->cursor && m->active) {
+                    float t = m->pulse_t, g = 2.0f;
+                    if (t < UI_SELECT_TIME)
+                        g = 2.0f * (1.0f + expf(-4.0f) - expf(-4.0f * t / UI_SELECT_TIME));
+                    gx += (int)(g * 156.0f / 25.0f * 2.0f);
+                }
+                lesson_guide_arrow(false, gx, m->y + i * m->pitch - 0xF, alpha);
+            }
         }
         sceGuEnable(GU_DITHER);
         return;
@@ -438,6 +451,14 @@ void ui_menu_draw(const UiMenu *m)
             }
             if (it->is_new)
                 ui_pic(ui_part(PART_BF_NEW00), x0 + bw - 28, y - 4, alpha, false);
+            if (it->guide && lesson_guide_word(it->guide - 1)) {
+                /* FUN_08897248: the guide arrow at (+0x83 + bob, -0x12), pushed right
+                 * as the selected button grows */
+                int gx = x0 + 0x83 + lesson_guide_bob(15.0f, lesson_guide_time());
+                if (selected)
+                    gx += (int)(grow * 144.0f / 20.0f * 2.0f);
+                lesson_guide_arrow(false, gx, y - 0x12, alpha);
+            }
         }
     sceGuEnable(GU_DITHER);
 }

@@ -19,6 +19,7 @@
 #include "damage_wnd.h"
 #include "key_guide.h"
 #include "lesson.h"
+#include "lesson_guide.h"
 #include "mouse.h"
 #include "pad.h"
 #include "sound.h"
@@ -468,6 +469,7 @@ static void build_story_menu(void)
             continue;
         ui_menu_add(&g.mode, s_mode(id + 4), id, id + 10, PART_BF_SCMB1 + id, PART_BF_SCML1 + id);
         g.mode.item[g.mode.count - 1].is_new = state == 2;
+        g.mode.item[g.mode.count - 1].guide = i + 1; /* FUN_0893a9fc: FUN_0893c16c(0, i) */
     }
     g.mode.cursor = 0;
     for (int i = 0; i < g.mode.count; i++)
@@ -496,6 +498,7 @@ static void build_select_menu(void)
         ui_menu_add(&g.select, s_select(id + 3), id, k_help[id], PART_BF_MENB4, PART_BF_MENL4);
         UiMenuItem *it = &g.select.item[g.select.count - 1];
         it->is_new = state == 2;
+        it->guide = SELECT_LIMIT + id + 1; /* FUN_0893adf0: FUN_0893c16c(5, id) */
         if (id == 1 && (savedata_story_battle() < 0 || savedata_story_battle() >= MISSION_COUNT)) {
             it->disabled = true;
             it->help = 0x15;
@@ -534,8 +537,11 @@ int battle_menu_select_state(int id)
 static void build_test_menu(void)
 {
     top_menu(&g.test, 0);
-    for (int id = 0; id < 6; id++)
-        ui_menu_add(&g.test, s_test(id + 3), id, id + 0x39, PART_BF_MENB4, PART_BF_MENL4);
+    for (int id = 0; id < 6; id++) {
+        UiMenuItem *it = ui_menu_add(&g.test, s_test(id + 3), id, id + 0x39, PART_BF_MENB4, PART_BF_MENL4);
+        if (it) /* FUN_0893ae98: the lesson guide by FUN_0893c16c(5, 4 + id) */
+            it->guide = SELECT_LIMIT + 4 + id + 1;
+    }
     ui_popup_init(&g.side_popup, 0x8C, 0x19 + 2, 0x50);
     ui_popup_add(&g.side_popup, s_test(9), 0x3F);
     ui_popup_add(&g.side_popup, s_test(10), 0x40);
@@ -545,8 +551,11 @@ static void build_test_menu(void)
 static void build_field_menu(void)
 {
     top_menu(&g.field, 0);
-    for (int i = 0; i < 3; i++)
-        ui_menu_add(&g.field, s_test(11 + i), i, 0x44 + i, PART_BF_MENB4, PART_BF_MENL4);
+    for (int i = 0; i < 3; i++) {
+        UiMenuItem *it = ui_menu_add(&g.field, s_test(11 + i), i, 0x44 + i, PART_BF_MENB4, PART_BF_MENL4);
+        if (it) /* FUN_0893af44: FUN_0893c16c(5, 10 + i) */
+            it->guide = SELECT_LIMIT + 10 + i + 1;
+    }
 }
 
 /* CBattleArenaMngr::setupTopMenu (FUN_0880d424): Select Opponent, Select Team, Start
@@ -554,8 +563,11 @@ static void build_field_menu(void)
 static void build_arena_menu(void)
 {
     top_menu(&g.arena, 0);
-    for (int i = 0; i < 3; i++)
-        ui_menu_add(&g.arena, s_arena(3 + i), i, 0x2D + i, PART_BF_MENB4, PART_BF_MENL4);
+    for (int i = 0; i < 3; i++) {
+        UiMenuItem *it = ui_menu_add(&g.arena, s_arena(3 + i), i, 0x2D + i, PART_BF_MENB4, PART_BF_MENL4);
+        if (it) /* FUN_0893b09c: FUN_0893c16c(5, 15 + i) */
+            it->guide = SELECT_LIMIT + 15 + i + 1;
+    }
 }
 
 /* The test teams' members (the save's battle teams, BATTLE_TEAM): card or -1. */
@@ -1648,6 +1660,7 @@ static void build_mission_menu(void)
             continue;
         ui_menu_add(&g.mission, s_mission(id + 3), id, id + 0x2D, PART_BF_MENB4, PART_BF_MENL4);
         g.mission.item[g.mission.count - 1].is_new = state == 2;
+        g.mission.item[g.mission.count - 1].guide = MISSION_LIMIT + i + 1; /* FUN_0893aff0 */
     }
     if (g.mission.count == 0) /* "not exist enable top menu": the port lists both */
         for (int id = 0; id < 2; id++)
@@ -1989,8 +2002,10 @@ static void build_system_menu(void)
         if (!state || id == SYS_BACKLIGHT || id == SYS_INSTALLED_DATA)
             continue;
         UiMenuItem *it = ui_menu_add(&g.sys, design_string(0xA7 + id, 1), id, 0xB8 + id, PART_BF_MENB4, PART_BF_MENL4);
-        if (it)
+        if (it) {
             it->is_new = state == 2;
+            it->guide = SYS_LIMIT + id + 1; /* FUN_0893b54c: FUN_0893c16c(7, id) */
+        }
     }
 }
 
@@ -3110,6 +3125,24 @@ int battle_menu_update(float dt)
  * CBattleArenaMngr's own: colour 4, the fist band,
  * popping back when the title is already in the stack); the System Menu pushes
  * "System" with colour 6 (CSystemMngr FUN_08abaa14). */
+/* The managers' FUN_0895ea0c screens (the lesson guide's "go back" mark): each sets
+ * its own every frame it runs, whatever its sub-screen. */
+static int guide_screen(void)
+{
+    int screen = GUIDE_SCREEN_HUB;
+    for (int i = 0; i < g.depth; i++)
+        switch (g.stack[i]) {
+        case SCR_MODE: screen = GUIDE_SCREEN_HUB; break;            /* FUN_088938d4 */
+        case SCR_SELECT: screen = GUIDE_SCREEN_BATTLE; break;       /* FUN_08882c34 */
+        case SCR_TEST: screen = GUIDE_SCREEN_TEST; break;           /* FUN_0882b32c */
+        case SCR_ARENA: screen = GUIDE_SCREEN_ARENA; break;         /* FUN_0880b888 */
+        case SCR_MISSION: screen = GUIDE_SCREEN_MISSION; break;     /* FUN_0881ba4c */
+        case SCR_SYSTEM: screen = GUIDE_SCREEN_SYSTEM; break;       /* FUN_08ab4c20 */
+        default: break;
+        }
+    return screen;
+}
+
 int battle_menu_titles(MenuTitle *out, int max)
 {
     int n = 0;
@@ -4157,6 +4190,7 @@ void battle_menu_draw(void)
         ui_ask_draw(&g.net_ask);
     if (top() != SCR_SCENE) {
         MenuTitle titles[MENU_TITLE_MAX];
+        menu_title_guide(guide_screen(), 0);
         menu_title_draw(titles, battle_menu_titles(titles, MENU_TITLE_MAX));
     }
     if (g.naming)

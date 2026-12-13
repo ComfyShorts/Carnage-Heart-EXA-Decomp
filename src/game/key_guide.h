@@ -68,4 +68,8 @@ int key_guide_width(const char *text, const TextStyle *st);
 /* Draws the guide from `sheet` (cm_btn_p). */
 void key_guide_draw(const char *text, Picture *sheet, const TextStyle *st, int x, int y, float alpha);
 
+/* One key alone at (x, y) (FUN_0891d2f4), as the port's key cap when the prompts are
+ * the PC's. */
+void key_guide_draw_key(int key, Picture *sheet, int x, int y, float alpha);
+
 #endif

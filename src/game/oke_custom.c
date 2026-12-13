@@ -102,8 +102,11 @@ static void build_menu(void)
     int keep = g.menu.cursor;
     ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 8, *dark());
     for (int i = 0; i < SUB_COUNT; i++)
-        if (savedata_menu_limit(LIMIT_DESIGN + 9 + i))
-            ui_menu_add(&g.menu, dstr(0x106 + i), i, 0x10A + i, PART_BF_MENB2, PART_BF_MENL2);
+        if (savedata_menu_limit(LIMIT_DESIGN + 9 + i)) {
+            UiMenuItem *it = ui_menu_add(&g.menu, dstr(0x106 + i), i, 0x10A + i, PART_BF_MENB2, PART_BF_MENL2);
+            if (it) /* FUN_0893ab4c: FUN_0893c16c(1, 9 + i) */
+                it->guide = LIMIT_DESIGN + 9 + i + 1;
+        }
     if (keep < g.menu.count)
         g.menu.cursor = keep;
 }

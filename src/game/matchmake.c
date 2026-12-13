@@ -28,6 +28,7 @@
 #include "gamedata.h"
 #include "gu.h"
 #include "key_guide.h"
+#include "lesson_guide.h"
 #include "match_export.h"
 #include "match_progress.h"
 #include "menu_title.h"
@@ -403,8 +404,10 @@ static void build(UiMenu *m, int word, int count, int text, int help)
         if (state != 1 && state != 2)
             continue;
         UiMenuItem *it = ui_menu_add(m, S(text + id), id, help + id, PART_BF_MENB4, PART_BF_MENL4);
-        if (it)
+        if (it) {
             it->is_new = state == 2;
+            it->guide = word + id + 1; /* the lesson guide (FUN_0893c16c(5, ..)) */
+        }
     }
 }
 
@@ -2870,6 +2873,7 @@ void matchmake_draw(void)
     if (g.mode == MM_ASK)
         ui_ask_draw(&g.ask);
     MenuTitle tt[MENU_TITLE_MAX];
+    menu_title_guide(GUIDE_SCREEN_MATCHMAKING, 0); /* FUN_0895030c */
     menu_title_draw(tt, titles(tt));
     const char *guide = key_guide();
     if (guide && !g.naming) {

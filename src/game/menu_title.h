@@ -33,6 +33,11 @@ void menu_title_update(const MenuTitle *titles, int n, int frames);
 /* Band i of those shown (0 the oldest): 0 past the last. */
 int menu_title_shown(int i, int *x, int *y, int *colour, const char **text);
 
+/* The lesson guide's "go back" mark for this frame's bands: `screen` and `arg` as
+ * lesson_guide_back takes them (FUN_0895ea0c -> +0x57C). Call before menu_title_draw;
+ * a frame without a call shows no mark. */
+void menu_title_guide(int screen, int arg);
+
 /* Forget the displayed stack (FUN_0895f188), e.g. when a screen closes. */
 void menu_title_reset(void);
 

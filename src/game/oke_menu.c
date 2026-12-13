@@ -17,6 +17,7 @@
  * keyboard osk.c), Notes (oke_notes.c) and Privacy Level (CSecretLevelWnd, here);
  * the card itself is COkeCard (oke_card.c); Snapshot (CDesignMngr mode 8, here). */
 #include "oke_menu.h"
+#include "lesson_guide.h"
 #include "music.h"
 
 #include <stdio.h>
@@ -204,6 +205,8 @@ static void build_top_menu(void)
         UiMenuItem *it = ui_menu_add(&g.top, dstr(id + 0x18), id, id + 0x23, PART_BF_MENB2, PART_BF_MENL2);
         if (it && installed(card) && id != ITEM_NOTES)
             it->disabled = true;
+        if (it) /* FUN_0893aaa4: the lesson guide by FUN_0893c16c(1, id) */
+            it->guide = LIMIT_DESIGN + id + 1;
     }
     if (keep < g.top.count)
         g.top.cursor = keep;
@@ -269,6 +272,8 @@ static void build_hw_items(void)
         UiMenuItem *it = ui_menu_add(&g.hw_menu, hard_string(0xCF + item), item, 0, PART_BF_MENB2, PART_BF_MENL2);
         if (it && !hw_item_enabled(item))
             it->disabled = true;
+        if (it) /* FUN_0893abf8: the lesson guide by FUN_0893c16c(2, item) */
+            it->guide = 0x13 + item + 1;
     }
     g.hw_menu.cursor = g.hw_cursor;
     g.hw_menu.fade = fade;
@@ -1803,6 +1808,22 @@ static void draw_title(void)
     }
     for (int i = 0; i < 2 && sub[i] && n < MENU_TITLE_MAX; i++)
         t[n++] = (MenuTitle){sub[i], MTW_COLOR_OKE_DESIGN};
+    /* The lesson guide's "go back" mark: each manager sets its own screen every frame
+     * (CDesignMngr FUN_088bc9fc: 6 in modes 2-6, else 2; Select OKE Card FUN_089e746c;
+     * CHardDesignMngr FUN_088f55d4 with the category in focus, -1 on the categories;
+     * CSoftDesignMngr FUN_08a85cd4; the emblem editor FUN_088c778c). */
+    switch (g.mode) {
+    case MODE_CARDS: case MODE_COPY: case MODE_ASK: menu_title_guide(GUIDE_SCREEN_CARD, 0); break;
+    case MODE_HARDWARE: menu_title_guide(GUIDE_SCREEN_HARDWARE, -1); break;
+    case MODE_PARTS:
+        menu_title_guide(GUIDE_SCREEN_HARDWARE, g.hw_count ? g.hw_items[g.hw_cursor] : -1);
+        break;
+    case MODE_SLIDER: menu_title_guide(GUIDE_SCREEN_HARDWARE, g.slider_item); break;
+    case MODE_SOFTWARE: menu_title_guide(GUIDE_SCREEN_SOFTWARE, 0); break;
+    case MODE_CUSTOM: menu_title_guide(GUIDE_SCREEN_CUSTOMIZE, 0); break;
+    case MODE_EMBLEM: menu_title_guide(GUIDE_SCREEN_EMBLEM, 0); break;
+    default: menu_title_guide(GUIDE_SCREEN_OKE_CONFIG, 0); break;
+    }
     menu_title_draw(t, n);
 }
 

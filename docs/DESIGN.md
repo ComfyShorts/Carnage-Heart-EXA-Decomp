@@ -2119,6 +2119,22 @@ fingerprint is the same across 32/64-bit and optimisation levels. The Linux lock
 moved from `12bf318a6a47efa3` to `fe9aaf70a8d690ff` (same steps and shots). Windows
 hash: not tested yet; merge only when it equals Linux's.
 
+## Plan: the lessons' guide marks (README known gap 4, 2026-12-13)
+
+The old notes called the story data's `+0x2B28` an "input lock". Reading its users shows
+it locks nothing: it is a guide.
+
+1. `lesson_guide.c` reads the entry (op 0x2D / 0x2E), its (group, item) pair from the
+   EBOOT's table, and answers the game's two questions: does this menu item carry the
+   arrow (`FUN_0893c16c`), and does this screen show the "go back" mark
+   (`FUN_0895ea0c`)?
+2. `UiMenuItem.guide` holds the item's menu limit word (+1). `ui_menu_draw` draws the
+   arrow where the game's buttons do (CBtnWnd at (+0x83, -0x12), the root buttons at
+   (+0xA0, -0xF)), bobbing 15 px to 0 every 0.4 s.
+3. Each screen calls `menu_title_guide(screen, arg)` before its title bands; the bands
+   then draw the circle button and the U-turn arrow beside the newest band.
+4. Not done: the battle menu (group 8), whose rows aren't CTopMenuWnds.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

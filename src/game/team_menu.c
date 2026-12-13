@@ -30,6 +30,7 @@
 
 #include "battle_menu.h"
 #include "key_guide.h"
+#include "lesson_guide.h"
 #include "oke_card.h"
 #include "oke_snapshot.h"
 #include "picture.h"
@@ -138,8 +139,11 @@ int team_menu_selected(void)
 static void build_top_menu(void)
 {
     ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
-    for (int id = 0; id < 5; id++)
-        ui_menu_add(&g.top, team_string(id + 4), id, id + 0x33, PART_BF_MENB3, PART_BF_MENL3);
+    for (int id = 0; id < 5; id++) {
+        UiMenuItem *it = ui_menu_add(&g.top, team_string(id + 4), id, id + 0x33, PART_BF_MENB3, PART_BF_MENL3);
+        if (it) /* FUN_0893ad48: the lesson guide by FUN_0893c16c(4, id) */
+            it->guide = 0x30 + id + 1;
+    }
 }
 
 /* FUN_08ac0b3c: the 16 teams are checked against the default rules and a team that
@@ -838,6 +842,7 @@ void team_menu_draw(void)
         tt[tn++] = (MenuTitle){team_string(8), MTW_COLOR_TEAM};
     if (g.mode == MODE_FROM_SAVE || g.mode == MODE_INSTALL)
         tt[tn++] = (MenuTitle){team_string(0xC), MTW_COLOR_TEAM};
+    menu_title_guide(GUIDE_SCREEN_TEAM, 0); /* FUN_08ac3a2c */
     menu_title_draw(tt, tn);
     if (transfer_mode()) {
         ui_menu_draw(&g.sub);
