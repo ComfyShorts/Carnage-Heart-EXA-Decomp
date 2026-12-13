@@ -215,7 +215,7 @@ bytes (`FUN_0889eac8`; constructor `FUN_0889d3a0`):
 | +0x2B28 | the value ops 0x2D / 0x2E set (-1 in a new game) |
 | +0x2B2C | the current battle mission (a record, 0-48; -1 none) |
 | +0x2B34 | the briefing script path |
-| +0x2B74 / +0x2B78 | the most OKE / team cards (2-32 / 4-16) |
+| +0x2B74 / +0x2B78 | the most OKE / team cards (2-32 / 4-16); a new story 2 / 4, 8 cards once a lesson opens Select OKE Card (`FUN_088e15e0`), the Shop's Other items add 6 cards / 4 teams; the port's card grids and team lists show this many in Story Mode (2026-12-13) |
 | +0x2B7C | |
 
 It is saved as **Story Data**, kind `S` (`CSystemMngr::GetSaveSize` `FUN_08ab8114`):

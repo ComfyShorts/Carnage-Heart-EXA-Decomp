@@ -512,12 +512,12 @@ static void cards_restore(void)
     g.own_cards = NULL;
 }
 
-/* The grid (FUN_089ecc90(0)): from the first card; every saved card is in it (the
- * game counts a Story Mode's cards, FUN_089e7020: not ported). */
+/* The grid (FUN_089ecc90(0)): from the first card; Story Mode shows only its own
+ * cards (FUN_089e7020). */
 static void open_pick(bool from_save)
 {
     g.from_save = from_save;
-    g.grid.count = SAVE_CARDS;
+    g.grid.count = savedata_cards_shown();
     oke_card_grid_set(&g.grid, 0);
     g.state = ST_PICK;
 }

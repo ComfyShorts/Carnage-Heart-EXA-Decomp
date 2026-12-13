@@ -336,8 +336,8 @@ static void enter_item(int id)
     case ITEM_SELECT_CARD: /* FUN_089e6ba8 */
         g.mode = MODE_CARDS;
         g.card_cursor = card;
-        g_grid.count = SAVE_CARDS;
-        oke_card_grid_set(&g_grid, card);
+        g_grid.count = savedata_cards_shown(); /* Story Mode: its own (FUN_089e7020) */
+        oke_card_grid_set(&g_grid, card < g_grid.count ? card : 0);
         battle_menu_field(0x1F, 0); /* Story Mode: a lesson's script (FUN_089e76a8) */
         break;
     case ITEM_HARDWARE: /* CHardDesignFlow */
@@ -527,7 +527,7 @@ static void update_top(void)
 
 static void move_card_cursor(void)
 {
-    g_grid.count = SAVE_CARDS;
+    g_grid.count = savedata_cards_shown();
     if (oke_card_grid_move(&g_grid))
         g.message = NULL;
     g.card_cursor = g_grid.cursor;

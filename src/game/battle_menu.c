@@ -1811,7 +1811,8 @@ static void open_mission(void)
      * team the player has (FUN_08884608); without Select Team on the menu (the
      * lessons' missions) Start Mission fights with it. */
     int t = savedata_mission_team();
-    g.arena_team = t >= 0 && savedata_team_status(t) == 1 ? t : -1;
+    /* FUN_08884608: in Story Mode only its own teams count */
+    g.arena_team = t >= 0 && t < savedata_teams_shown() && savedata_team_status(t) == 1 ? t : -1;
     g.team_cursor = g.arena_team >= 0 ? g.arena_team : 0;
     mission_screen_load(savedata_story_battle());
     if (g.mis_rec >= 0)
@@ -2722,7 +2723,9 @@ static int update_arena(void)
                 break;
             }
             g.team_cursor = g.arena_team >= 0 ? g.arena_team : SDL_max(team_menu_selected(), 0);
-            g.team_scroll = SDL_clamp(g.team_cursor, 0, SAVE_TEAMS - TEAM_LIST_ROWS);
+            if (g.team_cursor >= savedata_teams_shown())
+                g.team_cursor = 0;
+            g.team_scroll = SDL_clamp(g.team_cursor, 0, SDL_max(savedata_teams_shown() - TEAM_LIST_ROWS, 0));
             push(SCR_TEAMS);
             break;
         default:
@@ -2761,7 +2764,7 @@ static int update_teams(void)
 {
     int list[NET_ARENA_TEAMS];
     const int *teams = g.net ? list : NULL;
-    int count = g.net ? net_arena_teams(list) : SAVE_TEAMS;
+    int count = g.net ? net_arena_teams(list) : savedata_teams_shown(); /* Story Mode: its own */
     int old_cursor = g.team_cursor;
     if (team_card_list_mouse_n(&g.team_cursor, count)) { /* the port's mouse */
         g.message = NULL;

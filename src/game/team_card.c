@@ -26,6 +26,7 @@
 #define PART_MARKS 0x38     /* bm_cnm01..: the members' marks on the grid, 3 more selected */
 #define PART_INSTALLED 0x70 /* bf_thanyu */
 #define PART_DIGITS 0xDF    /* bf_num_l: the team's number */
+#define PART_NETICON 0x2B3  /* bf_neticon: a network team's mark */
 #define PART_GRID 0xE7      /* bf_fmfr */
 #define PART_GRID_FACE 0xE8 /* bf_fmfr_muki */
 
@@ -186,6 +187,10 @@ int team_card_draw(int team, int number, int type, int x, int y, bool lit)
     }
     if (number > 0) /* the arena's card with no team chosen has none (guess, FUN_08ad25cc) */
         draw_number(number, x, y);
+    /* FUN_08acc45c: the two numbers after the player's teams (16, or Story Mode's
+     * count) are the network teams': bf_neticon at (+0x28 + 0x16, +3 - 2) */
+    if (number > savedata_teams_shown() && number <= savedata_teams_shown() + 2)
+        whole(PART_NETICON, x + L_NUMBER_X + 0x16, y + L_NUMBER_Y - 2, BLEND_ALPHA);
     int h = team_card_height(type);
     if (team < 0 || savedata_team_status(team) == 0) /* the adapter's "empty" (0x64) */
         return h;
@@ -300,7 +305,7 @@ bool team_card_list_mouse_n(int *cursor, int count)
 
 bool team_card_list_mouse(int *cursor)
 {
-    return team_card_list_mouse_n(cursor, SAVE_TEAMS);
+    return team_card_list_mouse_n(cursor, savedata_teams_shown()); /* Story Mode: its own */
 }
 
 void team_card_list_draw_teams(const int *teams, int count, int first_number, int cursor, int scroll)
@@ -330,5 +335,5 @@ void team_card_list_draw_teams(const int *teams, int count, int first_number, in
 
 void team_card_list_draw(int cursor, int scroll)
 {
-    team_card_list_draw_teams(NULL, SAVE_TEAMS, 1, cursor, scroll);
+    team_card_list_draw_teams(NULL, savedata_teams_shown(), 1, cursor, scroll); /* FUN_08ac536c +0x850 */
 }

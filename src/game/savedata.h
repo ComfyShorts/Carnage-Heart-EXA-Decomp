@@ -144,6 +144,15 @@ void savedata_set_story_step(int step);
 int savedata_story_battle(void);
 void savedata_story_set_2b28(int v); /* FUN_0889d574 */
 int savedata_story_2b28(void);       /* FUN_0889d56c: the lesson guide's entry, -1 none */
+/* Story Mode's usable OKE cards (+0x2B74, 2 on a new story) and teams (+0x2B78, 4):
+ * the Shop's card items (Other types 0 / 1) add to them. */
+int savedata_story_max_cards(void);
+void savedata_set_story_max_cards(int n);
+int savedata_story_max_teams(void);
+void savedata_set_story_max_teams(int n);
+/* The cards and teams the lists show: Story Mode's counts above, else all 32 / 16. */
+int savedata_cards_shown(void);
+int savedata_teams_shown(void);
 void savedata_set_story_battle(int mission);
 /* The lesson cards (CLectureCredit's 49 records): a state byte (bit 0 the lesson is
  * done) and an offered word (bit 0 the card is listed). */

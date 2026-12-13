@@ -435,6 +435,10 @@ static void var_limit(int op, int index, int value)
         savedata_set_menu_limit(word, value);
     else if (op == 6)
         savedata_set_menu_limit(word, savedata_menu_limit(word) | value);
+    /* FUN_088e15e0: opening OKE Configuration's Select OKE Card while Story Mode
+     * still has its first two cards gives it eight */
+    if ((op == 5 || op == 6) && group == 1 && item == 0 && savedata_story_max_cards() == 2)
+        savedata_set_story_max_cards(8);
 }
 
 /* FUN_088e4b24: the script's own ten variables. */
