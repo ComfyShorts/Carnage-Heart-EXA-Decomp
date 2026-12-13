@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Mission screen checks the team against the mission's rules
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-mission-slides` (not merged)
+- **What changed:** `src/game/battle_menu.c` (Story Mode > Battle > Mission):
+  - the mission's rule set (`CRegulationDataBase`) is built from its record as
+    `FUN_08886d0c` does, and the mission team is checked with `team_rules_check_team`
+    (`FUN_0881bb74`);
+  - Start Mission is greyed (`FUN_0881c25c`) with help 0x2F / 0x30 when no usable team
+    is selected, and with the game's breach line (`FUN_08b7c75c`, strings 0x1C-0x26)
+    when the team breaks a rule; those help lines are red; circle on it only beeps. The
+    port's old pop-up messages (0x2F, 0x1C) on Start Mission are gone.
+  - a log line `mission rules: team N, Start Mission on/greyed (help 0x..)[: text]`;
+    the `mission_screen` ctest now expects "Start Mission on (help 0x2E)".
+  - The Mission windows have no slide-in in the game (`FUN_0881da8c` only shows them;
+    the menu's open is the one animation, already ported): docs corrected.
+- **Why:** README known gap 4 (Mission screen slide-ins and rule checks).
+- **Real or guess or not tested:** read from the code (real). The breach path was seen
+  only with a temporary local hack (mission 39 given record 18's rules), since the
+  missions with rules are lessons the cloud run doesn't reach. Not compared with
+  PPSSPP; not tested on Windows.
+
 ## 2026-12-13: Parameter sub-menu panels and value windows fade and slide in
 
 - **Date:** 2026-12-13
