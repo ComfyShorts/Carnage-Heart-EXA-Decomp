@@ -104,6 +104,9 @@ static struct {
     UiAsk ask;
     int hw_items[HWI_COUNT], hw_count, hw_cursor; /* the shown page's items */
     UiMenu hw_menu;  /* CTopMenuWndEx's page (FUN_08ad7cd4) */
+    /* The info window's open (FUN_089f44e4, each time the Hardware menu, mode 1, is
+     * entered): its x from +w/2 to its place and its alpha 0 -> 1 over 1/12 s. */
+    Tween hw_info_slide, hw_info_fade;
     int hw_page;     /* +0x84: 0 the parts, 1 the energy settings and options */
     int parts[PART_LIST_MAX], part_count, part_cursor, part_scroll;
     int part_state[PART_LIST_MAX]; /* +0x6CC's colours, as weight states */
@@ -117,6 +120,8 @@ static struct {
     const char *message;
     bool closing;
 } g;
+
+static void hw_info_open(void);
 
 static const char *dstr(int id)
 {
@@ -314,6 +319,7 @@ static void enter_item(int id)
         break;
     case ITEM_HARDWARE: /* CHardDesignFlow */
         g.mode = MODE_HARDWARE;
+        hw_info_open();
         g.hw_cursor = 0;
         g.hw_page = 0;
         build_hw_items();
@@ -670,6 +676,7 @@ static void update_slider(void)
         SDL_Log("[oke] card %d: %s = %d%% (weight %d / %d)", current() + 1, nz(hard_string(0xCF + g.slider_item)),
                 g.slider_value, oke_weight(card), oke_payload(card));
         g.mode = MODE_HARDWARE;
+        hw_info_open();
     }
 }
 
@@ -838,6 +845,7 @@ static void update_ammo(void)
         build_hw_items();
         build_top_menu();
         g.mode = MODE_HARDWARE;
+        hw_info_open();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.ammo_open = false;
@@ -848,6 +856,7 @@ static void update_parts(void)
 {
     if (g.part_count <= 0) {
         g.mode = MODE_HARDWARE;
+        hw_info_open();
         return;
     }
     if (g.ammo_open) {
@@ -888,9 +897,11 @@ static void update_parts(void)
         build_hw_items();
         build_top_menu();
         g.mode = MODE_HARDWARE;
+        hw_info_open();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.mode = MODE_HARDWARE;
+        hw_info_open();
     }
 }
 
@@ -906,6 +917,8 @@ int oke_menu_update(float dt)
     g.top.active = g.mode == MODE_TOP;
     ui_menu_update(&g.hw_menu, dt);
     g.hw_menu.active = g.mode == MODE_HARDWARE;
+    tween_step(&g.hw_info_slide, dt);
+    tween_step(&g.hw_info_fade, dt);
     /* Lesson 3's script tells the player the analog stick turns the camera here: the
      * design viewer's mode-1 update (FUN_088fd20c) turns the view every frame the
      * model is shown, whatever menu has the cursor. */
@@ -1143,15 +1156,21 @@ static void spec_text(int row, int col, int label, const char *value)
 
 /* CEquipmentIcon's draw (FUN_088d88a4): the plate (bf part 0x9F), then the part's
  * 16 x 16 cell of the icon sheet (bf part 7) at the same corner, in white. */
-static void draw_part_icon(int item, int id, int x, int y)
+static void draw_part_icon_alpha(int item, int id, int x, int y, float alpha)
 {
     int u, v;
     Picture *plate = ui_part(PART_ICON_PLATE), *sheet = ui_part(PART_ICON_SHEET);
     if (!part_icon(item, id, &u, &v) || !sheet)
         return;
+    uint32_t colour = (uint32_t)(alpha * 255.0f + 0.5f) << 24 | 0xFFFFFF;
     if (plate)
-        picture_draw(plate, x, y, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-    picture_draw_rect(sheet, x, y, 0, u, v, 16, 16, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+        picture_draw(plate, x, y, 0, BLEND_ALPHA, colour, 0, 0);
+    picture_draw_rect(sheet, x, y, 0, u, v, 16, 16, BLEND_ALPHA, colour, 0, 0);
+}
+
+static void draw_part_icon(int item, int id, int x, int y)
+{
+    draw_part_icon_alpha(item, id, x, y, 1.0f);
 }
 
 /* The specs window's cells by kind. `preview` is the card with the part on. `ammo` is
@@ -1282,6 +1301,16 @@ static void draw_hw_arrow(void)
  * hidden for an empty additional armour, weapon or option slot (FUN_089f45c4). */
 #define HW_INFO_X 300
 #define HW_INFO_W 0xB4
+static float s_hw_info_alpha = 1.0f; /* the open's alpha while draw_hw_info runs */
+
+/* FUN_089f44e4 (from the Hardware menu's entry, FUN_088f6748 both ways): the info
+ * window slides in from half its width to the right and fades in, over 1/12 s
+ * (DAT_08bc60e0) with alpha 0 -> 1 (DAT_08bc60d8 / dc), on the time-value ease. */
+static void hw_info_open(void)
+{
+    tween_start(&g.hw_info_slide, HW_INFO_W / 2, 0.0f, 1.0f / 12.0f);
+    tween_start(&g.hw_info_fade, 0.0f, 1.0f, 1.0f / 12.0f);
+}
 static int hw_info_height(int item)
 {
     switch (item) {
@@ -1308,17 +1337,17 @@ static void hw_info_title(const char *name, int icon_item, int id, int x, int y)
 {
     TextStyle st = text_style(0, 7, 14, 14, 0, 4, 0xFF3F3F3F, 0);
     if (icon_item >= 0) {
-        draw_part_icon(icon_item, id, x + 6, y + 10);
-        ui_text(nz(name), &st, x + 0x18, y + 10, 1.0f);
+        draw_part_icon_alpha(icon_item, id, x + 6, y + 10, s_hw_info_alpha);
+        ui_text(nz(name), &st, x + 0x18, y + 10, s_hw_info_alpha);
     } else {
-        ui_text(nz(name), &st, x + 6, y + 10, 1.0f);
+        ui_text(nz(name), &st, x + 6, y + 10, s_hw_info_alpha);
     }
 }
 
 /* FUN_089f58fc: row r's label at (+6, +0x22 + 16 r). */
 static void hw_info_row_label(int row, int label, int x, int y)
 {
-    ui_text(nz(dstr(label)), hw_info_label(), x + 6, y + 0x22 + 0x10 * row, 1.0f);
+    ui_text(nz(dstr(label)), hw_info_label(), x + 6, y + 0x22 + 0x10 * row, s_hw_info_alpha);
 }
 
 /* FUN_089f5e54: the label, and the number (FUN_088c4814: +0xBC, or +0x12C with 3
@@ -1327,7 +1356,7 @@ static void hw_info_number2(int row, int label, int value, int second, int unit,
 {
     hw_info_row_label(row, label, x, y);
     NumericStyle st = unit == 0xC ? numeric_style(3, 1) : numeric_style(5, 0);
-    numeric_draw(&st, (float)value, second, unit, x + HW_INFO_W * 11 / 20, y + 0x22 + 0x10 * row, 1.0f);
+    numeric_draw(&st, (float)value, second, unit, x + HW_INFO_W * 11 / 20, y + 0x22 + 0x10 * row, s_hw_info_alpha);
 }
 
 static void hw_info_number(int row, int label, int value, int unit, int x, int y)
@@ -1342,13 +1371,13 @@ static void hw_info_text(int row, int label, const char *text, int x, int y)
 {
     int ry = y + 0x22 + 0x10 * row;
     if (label < 0) {
-        ui_text(nz(text), hw_info_label(), x + 6, ry, 1.0f);
+        ui_text(nz(text), hw_info_label(), x + 6, ry, s_hw_info_alpha);
         return;
     }
     hw_info_row_label(row, label, x, y);
     TextStyle st = text_style(0, 6, 12, 12, 0, 4, 0xFFA08160, 0);
     int off = 0x32 - 6 * (int)strlen(nz(text));
-    ui_text(nz(text), &st, x + HW_INFO_W * 11 / 20 + off, ry, 1.0f);
+    ui_text(nz(text), &st, x + HW_INFO_W * 11 / 20 + off, ry, s_hw_info_alpha);
 }
 
 static void draw_hw_info(int item)
@@ -1363,8 +1392,9 @@ static void draw_hw_info(int item)
         return;
     OkePartsLayout l;
     oke_parts_layout(&l);
-    int x = HW_INFO_X, y = l.weight[1] + l.weight[3] + 3;
-    ui_five_piece(0xCF, x, y, HW_INFO_W, hw_info_height(item));
+    int x = HW_INFO_X + (int)tween_value(&g.hw_info_slide), y = l.weight[1] + l.weight[3] + 3;
+    s_hw_info_alpha = g.hw_info_fade.active ? tween_value(&g.hw_info_fade) : 1.0f;
+    ui_five_piece_alpha(0xCF, x, y, HW_INFO_W, hw_info_height(item), s_hw_info_alpha);
     oke_view_mouse_cover(x, y, HW_INFO_W, hw_info_height(item)); /* port: mouse */
     switch (item) {
     case HWI_BODY: /* FUN_089f4850 */

@@ -602,27 +602,34 @@ void ui_ask_draw(const UiAsk *a)
  * y + 9 + 4 i for each stripe, center 1 at y + 9 + 4 n, the bottom picture 2 below that;
  * every picture at its own full height, cut in three across (16 px, the middle
  * stretched to w - 32, 16 px). Center 2 isn't drawn. */
-static void stripe_row(Picture *p, int x, int y, int w)
+static void stripe_row(Picture *p, int x, int y, int w, uint32_t colour)
 {
     int pw = picture_width(p), ph = picture_height(p);
-    picture_draw_ex(p, x, y, 0, 0x10, ph, 0, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    picture_draw_ex(p, x + 0x10, y, 0, w - 0x20, ph, 0x10, 0, pw - 0x20, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    picture_draw_ex(p, x + w - 0x10, y, 0, 0x10, ph, pw - 0x10, 0, 0x10, ph, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, x, y, 0, 0x10, ph, 0, 0, 0x10, ph, BLEND_ALPHA, colour, 0, 0, 0, 0);
+    picture_draw_ex(p, x + 0x10, y, 0, w - 0x20, ph, 0x10, 0, pw - 0x20, ph, BLEND_ALPHA, colour, 0, 0, 0, 0);
+    picture_draw_ex(p, x + w - 0x10, y, 0, 0x10, ph, pw - 0x10, 0, 0x10, ph, BLEND_ALPHA, colour, 0, 0, 0, 0);
 }
 
 void ui_five_piece(int first, int x, int y, int w, int h)
 {
+    ui_five_piece_alpha(first, x, y, w, h, 1.0f);
+}
+
+void ui_five_piece_alpha(int first, int x, int y, int w, int h, float alpha)
+{
     Picture *top = ui_part(first), *c1 = ui_part(first + 1), *center = ui_part(first + 3), *bot = ui_part(first + 4);
+    uint32_t a = (uint32_t)(SDL_clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
     if (!top || !c1 || !center || !bot) {
-        ui_fill(x, y, w, h, 0xC0F0F0F0);
+        ui_fill(x, y, w, h, (uint32_t)(0xC0 * a / 255) << 24 | 0xF0F0F0);
         return;
     }
+    uint32_t colour = a << 24 | 0xFFFFFF;
     int rest = h - 9 - 0xC - 2, n = rest / 4 + (rest % 4 > 0);
-    stripe_row(top, x, y, w);
+    stripe_row(top, x, y, w, colour);
     for (int i = 0; i < n; i++)
-        stripe_row(center, x, y + 9 + 4 * i, w);
-    stripe_row(c1, x, y + 9 + 4 * n, w);
-    stripe_row(bot, x, y + 9 + 4 * n + 2, w);
+        stripe_row(center, x, y + 9 + 4 * i, w, colour);
+    stripe_row(c1, x, y + 9 + 4 * n, w, colour);
+    stripe_row(bot, x, y + 9 + 4 * n + 2, w, colour);
 }
 
 /* CCtrlScrollBarList / ...Anim (FUN_088b2f00, the thumb FUN_088b2b7c): part 0x42's
