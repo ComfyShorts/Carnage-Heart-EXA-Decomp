@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Customize Music: the cursor bar breathes
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-music-breath` (not merged)
+- **What changed:**
+  - `src/game/ui.c/.h`: `UiBreath` (`ui_breath_start / set / step / value`), the game's
+    breathing pair of time values at a cursor bar's `+0x114` (`FUN_0888f3d8` family:
+    `FUN_0888f474`, `FUN_0888fc48`, `FUN_0888f870`).
+  - `src/game/bgm_custom.c`: the bar of the pane taking input breathes, the other is
+    steady (`FUN_088b4284` on open and on each pane change); the bar's alpha is times the
+    value (`FUN_088b4e84`). `bgm_custom_bar_alpha` for the test.
+  - `tests/bgm_custom_test.c`: the tracks' bar breathes 0.7 .. 1, the lists' stays 1,
+    and they swap on cross.
+- **Why:** README known gap 4 (Customize Music breathing).
+- **Real or guess or not tested:**
+  - loop times, eases and the 0.7 base: real (read from the code).
+  - `FUN_0888f870` also returns 1 on a flag from `FUN_08bc2d40`, an empty function in
+    this build: taken as never set (guess).
+  - Cloud run: the bar's pixel goes 57 -> 115 grey and back every 36 frames. Not
+    compared with PPSSPP; not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Battle Mode save,
+  System Menu > Customize Music: the dark cursor bar gently pulses lighter and back.
+- **Docs updated:** screens.md (Customize Music lists row).
+- **Known gaps:** other cursor bars of the same class (`CCursorWnd`, e.g. the parts list
+  `+0x2B4`, Damage Settings) also breathe by the code; the port's other menus still use
+  the older `ui_pulse` approximation.
+
 ## 2026-12-13: Story Mode: its own OKE card and team counts, the Shop's card items
 
 - **Date:** 2026-12-13

@@ -131,6 +131,20 @@ int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, i
 /* The cursor's breathing highlight (FUN_0888f870, simplified): 0.3 .. 1. */
 float ui_pulse(float t);
 
+/* The game's breathing (the CTimeValue pair at a CCursorWnd's +0x114: FUN_0888f3d8
+ * family). While on it loops: a fall from 1 to 0 over 0.3 s on the e^-4 ease, then a
+ * rise from 0 to 1 over 0.3 s on a half sine; its value is min(1, that + base 0.7).
+ * Off (FUN_0888fc3c), idle, or while a script window is up it is 1. */
+typedef struct UiBreath {
+    bool off;   /* state 1 */
+    int phase;  /* 0 idle, 1 falling (+0xC..), 2 rising (+0x24..) */
+    float from, to, t, time;
+} UiBreath;
+void ui_breath_start(UiBreath *b);           /* FUN_0888f474 */
+void ui_breath_set(UiBreath *b, bool on);    /* FUN_088b4284 */
+void ui_breath_step(UiBreath *b, float dt);  /* FUN_0888fc48 */
+float ui_breath_value(const UiBreath *b);    /* FUN_0888f870 */
+
 /* ---- CTopMenuWnd ---- */
 
 #define UI_MENU_MAX 12

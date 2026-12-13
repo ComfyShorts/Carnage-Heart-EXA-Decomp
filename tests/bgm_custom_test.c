@@ -181,6 +181,25 @@ int main(int argc, char **argv)
     CHECK(bgm_custom_scroll() == 0.0f, "and slides to 0");
     press(PSP_CTRL_CROSS);
 
+    /* The breathing (FUN_088b4284 / FUN_0888f870): the bar of the pane taking input
+     * loops between alpha 0.7 and 1 every 0.6 s, the other stays at 1. */
+    press(PSP_CTRL_CIRCLE);
+    float lo = 2.0f, hi = 0.0f, other = 1.0f;
+    for (int i = 0; i < 72; i++) { /* 1.2 s */
+        bgm_custom_step(1.0f / 60.0f, 0, 0);
+        float a = bgm_custom_bar_alpha(1);
+        lo = a < lo ? a : lo;
+        hi = a > hi ? a : hi;
+        other = bgm_custom_bar_alpha(0) < other ? bgm_custom_bar_alpha(0) : other;
+    }
+    CHECK(lo > 0.69f && lo < 0.72f && hi == 1.0f, "the tracks' bar breathes %.3f .. %.3f", lo, hi);
+    CHECK(other == 1.0f, "the lists' bar doesn't (%.3f)", other);
+    press(PSP_CTRL_CROSS);
+    for (int i = 0; i < 27; i++) /* 0.45 s */
+        bgm_custom_step(1.0f / 60.0f, 0, 0);
+    CHECK(bgm_custom_bar_alpha(1) == 1.0f && bgm_custom_bar_alpha(0) < 1.0f,
+          "back on the lists their bar breathes (%.3f) and the tracks' stops", bgm_custom_bar_alpha(0));
+
     /* Cross on the lists closes the window. */
     CHECK(!bgm_custom_step(0.0f, PSP_CTRL_CROSS, 0), "cross closes");
     music_shutdown();
