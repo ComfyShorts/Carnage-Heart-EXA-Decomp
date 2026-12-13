@@ -76,6 +76,7 @@ Type an unknown option and the game prints the full list and exits.
 | `--gpu-both` | With the GPU renderer: the CPU keeps drawing every frame as well (as before step 5), to compare. See [gpu-renderer.md](gpu-renderer.md) |
 | `--software` | Draw with the CPU (the software renderer) for this run, even though settings.ini picks the GPU renderer; the setting isn't changed. See [gpu-renderer.md](gpu-renderer.md) |
 | `--raster-threads N` | How many CPU threads draw the picture (default: all, at most 8; `1` is the old one-thread drawing). See [raster-threads.md](raster-threads.md) |
+| `--debug-menu` | Starts in the game's debug menu instead of the title (see [debug-menu.md](debug-menu.md)) |
 | `--debug-actions` | In battle, logs each frame: which chip ran, the action it started, the motion script, position (see `docs/battle.md`) |
 | `--trace` | Logs every PSP system call the game makes (very long) |
 | `--gu-trace N`, `--ge-trace` | Log the graphics commands |

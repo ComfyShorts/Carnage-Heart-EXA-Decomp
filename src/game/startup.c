@@ -27,6 +27,7 @@
 #include "entrance.h"
 #include "netplay_lobby.h"
 #include "netplay_battle.h"
+#include "debug_menu.h"
 #include "modelview.h"
 #include "pad.h"
 #include "shop_menu.h"
@@ -417,6 +418,9 @@ static void main_loop(void)
     } else if (g_story_step >= 0) {
         story_start_at(g_story_step);
         entrance_running = 4;
+    } else if (g_debug_menu) { /* the port's --debug-menu: the root test's CDebugMenu */
+        debug_menu_start();
+        entrance_running = 7;
     } else {
         entrance_start();
     }
@@ -434,8 +438,23 @@ static void main_loop(void)
         sound_update();
         float dt = (float)step * (1.0f / 60.0f);
         int lobby_r = 1;
+        int dbg;
         if (entrance_running == 3)
             modelview_update(dt);
+        else if (entrance_running == 7 && (dbg = debug_menu_update(dt)) != DEBUG_MENU_RUNNING) {
+            if (dbg == DEBUG_MENU_BATTLE_MODE) { /* CBattleModeFlow, then back to the menu */
+                battle_mode_start();
+                entrance_running = 8;
+            } else { /* ENTRANCE, or cross: the game flow (FUN_088d2d30) */
+                SDL_Log("[startup] debug menu: into the game flow");
+                entrance_start();
+                entrance_running = 1;
+            }
+        } else if (entrance_running == 8 && !battle_mode_update(dt)) {
+            SDL_Log("[startup] BATTLE MODE ended: back to the debug menu");
+            debug_menu_resume();
+            entrance_running = 7;
+        }
         else if (entrance_running == 1 && !entrance_update(dt)) {
             if (entrance_network()) { /* Network Play with the loaded save */
                 netplay_lobby_start(entrance_selection() == 1 ? SAVE_BATTLE : SAVE_STORY);
