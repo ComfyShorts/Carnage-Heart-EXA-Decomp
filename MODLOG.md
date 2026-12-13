@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Docs: the battle menu has no lesson guide in the game
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-battle-guide` (not merged)
+- **What changed:** docs only (story.md lesson guide row, DESIGN.md plan step 4).
+- **Why:** README known gap 4 listed the battle menu's guide arrows (group 8) as not
+  ported. The game builds the guide flags for that group (`FUN_0893b5f4`,
+  `FUN_0893b69c` -> `FUN_0893a860`) but only the menus outside battle read them
+  (`FUN_0893a850`'s callers); the battle menu (`FUN_08835708`), `FUN_0882c210` and
+  `FUN_0887bffc` read only the limits.
+- **Real or guess or not tested:** real (every caller of `FUN_0893a850` listed from the
+  export); not compared with PPSSPP.
+- **How to test:** nothing to run.
+- **Docs updated:** story.md, DESIGN.md.
+- **Known gaps:** none for this item.
+
 ## 2026-12-13: Customize Music: the cursor bar breathes
 
 - **Date:** 2026-12-13

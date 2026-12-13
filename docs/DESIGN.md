@@ -2133,7 +2133,8 @@ it locks nothing: it is a guide.
    (+0xA0, -0xF)), bobbing 15 px to 0 every 0.4 s.
 3. Each screen calls `menu_title_guide(screen, arg)` before its title bands; the bands
    then draw the circle button and the U-turn arrow beside the newest band.
-4. Not done: the battle menu (group 8), whose rows aren't CTopMenuWnds.
+4. The battle menu (group 8) needs nothing: the game stores its guide flags but never reads
+   them (`FUN_0893a850` has no caller in the battle code; checked 2026-12-13).
 
 ## Tests
 
