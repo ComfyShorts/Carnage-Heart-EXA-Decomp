@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Software Setup Copy from Card: From Save Data
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-copy-save` (not merged)
+- **What changed:** `src/game/oke_soft.c` (Software Setup > Copy from Card):
+  - Copy from Card first opens the game's small list of the two ways (mode 0x20):
+    "From Another OKE Card" (the old card list) and "From Save Data" (CSoftString 0x21,
+    help 0x244 / 0x245);
+  - From Save Data picks a Story or Battle Data file (the port's two plain menus, as
+    Notes' Copy from Card), lists that save's 32 cards (title 0x21) and copies the chosen
+    card's program over this card's after the same question (0x182 / 0x183); this save's
+    cards are kept aside while the other's are shown and put back afterwards;
+  - cross on a card list goes back to the two ways with the "Software Setup" title;
+  - status 4+ cards are refused as private, as `FUN_08a81fe8` does;
+  - new ctests `copy_card_saves` + `copy_card_from_save`.
+- **Why:** README known gap 4 (Copy from Card "another save file" not ported).
+- **Real or guess or not tested:**
+  - the modes, strings and rules: real (read from `FUN_08a83b64` and its cases);
+  - the menu's place and width follow Example Solution's list (same frame part 0x99
+    and placement call `FUN_08a9578c`): not compared with PPSSPP;
+  - cloud run: menu, kind, files, other save's cards, question, copy and the back path
+    all seen (shots). Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, Software
+  Setup > Copy from Card > From Save Data > Battle Data > a save > a card > Yes.
+- **Docs updated:** `docs/screens.md` (Copy from Card row).
+- **Known gaps:** refusals show on the help line, not the game's dialog (as before).
+
 ## 2026-12-13: OKE Config parts lists: the part viewer slides in
 
 - **Date:** 2026-12-13

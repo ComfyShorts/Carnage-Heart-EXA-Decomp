@@ -46,6 +46,7 @@
 #include "pgchip_edit.h"
 #include "picture.h"
 #include "psp_shim.h"
+#include "save_files.h"
 #include "savedata.h"
 #include "soft_example.h"
 #include "sound.h"
@@ -168,7 +169,11 @@ typedef enum {
     M_START,      /* mode 0xF: Move Start Location */
     M_DEFORM,     /* mode 0xD: square held, Pull / Drag (CPgChipWnd mode 6) */
     M_ASK,        /* a Yes / No question */
-    M_CARDS,      /* Copy from Card: the card list */
+    M_COPY_MENU,  /* mode 0x20: Copy from Card's two ways (CSoftString 0x20 / 0x21) */
+    M_CARDS,      /* modes 0x21 / 0x24: the card list, this save's or another's */
+    M_LOAD_KIND,  /* mode 0x23: the port's stand-in for the system's load list: the kind */
+    M_LOAD_LIST,  /* ... its files */
+    M_LOAD_READ,  /* ... the file read */
     M_COUNTERS,   /* Change Counter Name: which counter */
     M_OSK,        /* ... and the keyboard */
     M_MACRO_SAVE, /* modes 0x1D / 0x1E: the macro to save to */
@@ -226,6 +231,12 @@ static struct {
     UiPopup examples;
     int example_of[EXAMPLE_MAX];
     int example; /* the answer being asked about (modes 0x28-0x2A) */
+    /* Copy from Card (modes 0x20-0x26): its menu, the save file chosen and this save's
+     * cards kept aside while another save's are listed (CDataCarryInBackup +0x774) */
+    UiPopup copy_menu, load_popup;
+    SaveFiles files;
+    bool from_save;
+    OkeDataBase *own_cards;
 } g;
 
 /* ---- the areas' layout (CPgChipWnd::Create) ---- */
@@ -862,18 +873,21 @@ static void title_push(const char *t)
  * (0x16); 0x13 the parameters and 0x1A the exits the chip's title (FUN_08a8a284),
  * the range / direction / elevation editors 0x25 / 0x26 / 0x27 over it;
  * 0x1D / 0x1E saving a macro 0x14 / 0x12; the card list "From Another OKE Card"
- * (0x20). The questions, counters and keyboards push nothing. */
+ * (0x20) or another save's (0x21). The questions, counters and keyboards push nothing. */
 static void title_for_mode(void)
 {
     const PgChipCommand *c;
     switch (g.mode) {
     case M_MENU: case M_MACROS: title_push(sstr(8)); break;
+    /* the card lists' cross sets "Software Setup" (8) as it goes back to mode 0x20
+     * (FUN_08a7eed0 / FUN_08a7f154); mode 0x23 sets it too (FUN_08a7c3ac) */
+    case M_COPY_MENU: case M_LOAD_KIND: case M_LOAD_LIST: case M_LOAD_READ: title_push(sstr(8)); break;
     case M_EDIT: case M_PICK: case M_SELECT: case M_DEFORM: title_push(sstr(0x12)); break;
     case M_RANGE: title_push(sstr(0x14)); break;
     case M_RANGE_MENU: case M_MACRO_SAVE: title_push(sstr(g.range_from_pick ? 0x12 : 0x14)); break;
     case M_PASTE: title_push(sstr(g.macro_paste ? 0x18 : g.moving ? 0x1C : 0x1D)); break;
     case M_START: title_push(sstr(0x16)); break;
-    case M_CARDS: title_push(sstr(0x20)); break;
+    case M_CARDS: title_push(sstr(g.from_save ? 0x21 : 0x20)); break;
     case M_LIBRARY: title_push(chiplib_screen_title()); break;
     case M_PARAM:
         if (g.param_from_list && g.list_count > 0) {
@@ -2060,6 +2074,128 @@ static bool card_private(int card)
     return v == 1;
 }
 
+/* FUN_088b6124 / FUN_088b6774 (CDataCarryInBackup): while another save's cards are
+ * listed (mode 0x24) they stand in this save's place, this save's kept aside; they go
+ * back when the list closes. */
+static void cards_swap_in(const GameDataBase *other)
+{
+    if (!g.own_cards)
+        g.own_cards = SDL_malloc(sizeof g_save.db.card);
+    if (!g.own_cards)
+        return;
+    memcpy(g.own_cards, g_save.db.card, sizeof g_save.db.card);
+    memcpy(g_save.db.card, other->card, sizeof g_save.db.card);
+    g.from_save = true;
+}
+
+static void cards_restore(void)
+{
+    g.from_save = false;
+    if (!g.own_cards)
+        return;
+    memcpy(g_save.db.card, g.own_cards, sizeof g_save.db.card);
+    SDL_free(g.own_cards);
+    g.own_cards = NULL;
+}
+
+/* Mode 0x20 (FUN_08a7c200 / FUN_08a89a44): a list of CSoftString 0x20 "From Another OKE
+ * Card" and 0x21 (another save file), help 0x244 + row, on the frame of part 0x99 beside
+ * the menu, at least 0x8C wide. */
+static void open_copy_menu(void)
+{
+    UiPopup *p = &g.copy_menu;
+    int w = 0x8C;
+    TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
+    for (int i = 0; i < 2; i++) {
+        int tw = ui_text_width(sstr(0x20 + i), &st) + 0x17;
+        if (tw > w)
+            w = tw;
+    }
+    Picture *b = ui_part(PART_BF_MENL2);
+    int bw = b ? picture_width(b) : 127;
+    int x = bw + (int)((float)bw / 20.0f * 2.0f) - 1;
+    int y = g.menu.y + g.menu.cursor * g.menu.pitch - 2;
+    ui_popup_init(p, x, y, w);
+    p->frame_part = 0x99;
+    p->text_dx = 5;
+    for (int i = 0; i < 2; i++)
+        ui_popup_add(p, sstr(0x20 + i), -1);
+    p->cursor = 0;
+    g.mode = M_COPY_MENU;
+}
+
+/* The list of this save's cards from the card being edited (mode 0x21, FUN_08a7c270,
+ * FUN_08a81d3c(0)) or another save's from the first (mode 0x24, FUN_08a7c498). */
+static void open_card_list(void)
+{
+    g.card_cursor = g.from_save ? 0 : g.card;
+    g.message = NULL;
+    g.mode = M_CARDS;
+}
+
+static void update_copy_menu(void)
+{
+    int r = ui_popup_update(&g.copy_menu);
+    if (r == -2) {
+        sound_se(SE_CANCEL, 1.0f);
+        g.mode = M_MENU;
+        return;
+    }
+    if (r < 0)
+        return;
+    sound_se(SE_DECIDE, 1.0f);
+    if (r == 0) {
+        open_card_list();
+        return;
+    }
+    /* mode 0x23: CSaveMngr's load list (FUN_088b6cb0); the port asks for the kind, then
+     * lists that kind's files, as Load Game and Notes' Copy from Card do */
+    ui_popup_init(&g.load_popup, g.copy_menu.x + g.copy_menu.w, g.copy_menu.y + 15, 0x6E);
+    ui_popup_add(&g.load_popup, gamedata_string(0x00437D58u), -1); /* "Story Data" */
+    ui_popup_add(&g.load_popup, gamedata_string(0x00437D64u), -1); /* "Battle Data" */
+    g.load_popup.cursor = 1;
+    g.mode = M_LOAD_KIND;
+}
+
+/* Mode 0x23 to 0x24 (FUN_08a86448): the file read, its cards listed; a failed read
+ * goes back to the menu of the two ways. */
+static void update_load(float dt)
+{
+    if (g.mode == M_LOAD_KIND) {
+        int r = ui_popup_update(&g.load_popup);
+        if (r >= 0) {
+            sound_se(SE_DECIDE, 1.0f);
+            save_files_open(&g.files, r == 0 ? SAVE_STORY : SAVE_BATTLE, false);
+            g.mode = M_LOAD_LIST;
+        } else if (r == -2) {
+            sound_se(SE_CANCEL, 1.0f);
+            g.mode = M_COPY_MENU;
+        }
+        return;
+    }
+    if (g.mode == M_LOAD_LIST) {
+        int r = save_files_update(&g.files, dt);
+        if (r == SAVE_FILES_CANCEL) {
+            g.mode = M_LOAD_KIND;
+        } else if (r == SAVE_FILES_CHOSEN) {
+            savedata_peek_start(g.files.kind, g.files.chosen);
+            g.mode = M_LOAD_READ;
+        }
+        return;
+    }
+    if (savedata_io_update())
+        return;
+    if (savedata_result() != 0 || !savedata_peeked()) {
+        SDL_Log("[soft] Copy from Card: couldn't read %s", g.files.chosen);
+        sound_se(SE_ERROR, 1.0f);
+        g.mode = M_COPY_MENU;
+        return;
+    }
+    cards_swap_in(savedata_peeked());
+    SDL_Log("[soft] Copy from Card: the cards of %s", g.files.chosen);
+    open_card_list();
+}
+
 static void update_cards(void)
 {
     int old = g.card_cursor, hit;
@@ -2076,18 +2212,19 @@ static void update_cards(void)
     if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.message = NULL;
-        g.mode = M_MENU;
+        cards_restore();
+        g.mode = M_COPY_MENU;
         return;
     }
     if (!pad_pressed(PSP_CTRL_CIRCLE))
         return;
     int c = g.card_cursor;
     int st = savedata_card_status(c);
-    if (c == g.card) {
+    if (!g.from_save && c == g.card) {
         g.message = sstr(0x186);
     } else if (!savedata_card_used(c)) {
         g.message = sstr(0x184);
-    } else if ((st == 2 || st == 3) && card_private(c)) {
+    } else if (st >= 4 || ((st == 2 || st == 3) && card_private(c))) {
         g.message = sstr(0x185);
     } else {
         SoftwareDataBase test = g.sw;
@@ -2385,8 +2522,7 @@ static void update_menu(void)
         g.mode = M_COUNTERS;
         break;
     case ITEM_COPY:
-        g.card_cursor = g.card;
-        g.mode = M_CARDS;
+        open_copy_menu();
         break;
     case ITEM_DELETE_ALL:
         g.ask_kind = ASK_DELETE_ALL;
@@ -2465,7 +2601,9 @@ static void update_ask(float dt)
             SDL_Log("[soft] Delete All");
         } else {
             pgchip_copy_software(&g.sw, &savedata_card(g.card_cursor)->software);
-            SDL_Log("[soft] software copied from card %d", g.card_cursor + 1);
+            SDL_Log("[soft] software copied from card %d%s%s", g.card_cursor + 1, g.from_save ? " of " : "",
+                    g.from_save ? g.files.chosen : "");
+            cards_restore(); /* mode 0x25's yes puts this save's cards back */
         }
         sound_se(SE_DECIDE, 1.0f);
     } else {
@@ -2503,6 +2641,8 @@ int soft_update(float dt)
     case M_PASTE: update_paste(); break;
     case M_START: update_start(); break;
     case M_ASK: update_ask(dt); break;
+    case M_COPY_MENU: update_copy_menu(); break;
+    case M_LOAD_KIND: case M_LOAD_LIST: case M_LOAD_READ: update_load(dt); break;
     case M_CARDS: update_cards(); break;
     case M_COUNTERS: update_counters(); break;
     case M_OSK: update_osk(); break;
@@ -4236,6 +4376,19 @@ void soft_draw(void)
     case M_CARDS:
         draw_cards();
         break;
+    case M_COPY_MENU:
+        ui_menu_draw(&g.menu);
+        ui_popup_draw(&g.copy_menu);
+        break;
+    case M_LOAD_KIND:
+        ui_menu_draw(&g.menu);
+        ui_popup_draw(&g.copy_menu);
+        ui_popup_draw(&g.load_popup);
+        break;
+    case M_LOAD_LIST:
+    case M_LOAD_READ:
+        save_files_draw(&g.files);
+        break;
     case M_COUNTERS:
     case M_OSK:
         draw_counters();
@@ -4321,6 +4474,7 @@ const char *soft_help(void)
         return sstr((g.range_from_pick ? 0x240 : 0x23C) + g.range_cursor);
     case M_PASTE: return sstr(0x24B);
     case M_START: return sstr(0x235);
+    case M_COPY_MENU: case M_LOAD_KIND: return sstr(0x244 + g.copy_menu.cursor);
     case M_CARDS: return sstr(0x246);
     case M_COUNTERS: case M_OSK: return sstr(0x236);
     case M_MACRO_SAVE: case M_MACRO_NAME: return sstr(0x243);
