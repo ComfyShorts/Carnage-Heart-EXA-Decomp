@@ -278,7 +278,7 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 | **Armour thickness** | 12 | **Handled** (untested in PPSSPP) | armour value in the damage formula and part armour (`FUN_0884d284`) |
 | **Additional armour** | 8 | **Partial** | the ×0.7 damage cut against the matching shot type and ×0.7 heat for type 4 are in; the other types' effects not checked |
 | **Weapons** | 60 (0x3C), 22 weapon types, 20 categories | **Partial** | see below |
-| **Options** | 11 | **Partial** | Activate Option counts uses and run time. Since PR 109: energy tank, acceleration, rapid fire, self-repair, self-cooling and Interference (missile jamming) have their effect, and running options cost energy and add heat. Shields (type 9) and the crash option's blast are not done. Details: [battle-coverage.md](battle-coverage.md), family 10. Not compared with PPSSPP |
+| **Options** | 11 | **Partial** | Activate Option counts uses and run time. Since PR 109: energy tank, acceleration, rapid fire, self-repair, self-cooling and Interference (missile jamming) have their effect, and running options cost energy and add heat. Shields (type 9, damage x 0.7 each) and the Self-Destruct (crash) option's wreck blast (radius 50 x f, 20-800 x f damage, f from the number fitted) work too (PR 109; checked by `battle_options`). Details: [battle-coverage.md](battle-coverage.md), family 10. Not compared with PPSSPP |
 | **On-board energy (fuel)** | slider | **Handled** (PR 87) | spent per frame by the running scripts, turns, shots and options, recharged by the energy tank and armour type 7; an OKE at 0 stands still. The owner's Windows check of the drain rates matched PPSSPP. The fuel readings of Status Assessment and Input Counter (rows above) were not re-checked in this docs pass: `battle_sim.c` now reads the real energy in places, so those rows may be out of date |
 | **Engine output** | slider | **Partial** | changes the energy cost (`FUN_089ed528`, PR 87); its other effects in battle not checked |
 | **Heat** | from the body | **Partial** | heat builds from firing, hits and running options, capped at 120%; cooling each frame is the cooling part's value plus armour / option / stage terms, and over the limit the OKE loses 1 HP a frame (PR 109, [battle-coverage.md](battle-coverage.md) family 10). Not compared with PPSSPP |
@@ -301,9 +301,10 @@ It needs a small addition to `chexa-story-test`, like the chip one.
   that reads fuel, options, the action code or the sight's elevation through Input
   Counter still gets the wrong number, and positions / headings may be offset (see
   "Counters").
-- **Flying and hovering OKEs** hold their height now (PR 109), but ignore Set Flying
-  Altitude.
-- **Options**: most work since PR 109; shields and the crash option's blast do nothing yet.
+- **Flying and hovering OKEs** hold their height now (PR 109) and follow Set Flying
+  Altitude (PR 144).
+- **Options**: work since PR 109, shields and the crash option's blast included; the
+  70-100 % heat tint is missing and none is compared with PPSSPP.
 - **Who wins** a battle against a later opponent says little about the real game
   until the items above are done. `docs/battle.md` already says this.
 
@@ -315,8 +316,8 @@ It needs a small addition to `chexa-story-test`, like the chip one.
 3. ~~The target judges (0x15 to 0x18) and Determine Remaining (0x0A).~~ (done; still to
    compare with PPSSPP)
 4. ~~Map which bodies fly or hover, then flying bodies~~ (done, PR 109); Set Flying
-   Altitude is still open.
-5. ~~The options' effects~~ (mostly done, PR 109; shields and the crash blast left).
+   Altitude done in PR 144.
+5. ~~The options' effects~~ (done, PR 109, shields and the crash blast included; the heat tint is left).
 6. ~~Fuel, engine output and the hardware's effect on speed~~ (done, PRs 84 and 87;
    still to compare with PPSSPP).
 7. Missile guidance (check first whether the game has any).

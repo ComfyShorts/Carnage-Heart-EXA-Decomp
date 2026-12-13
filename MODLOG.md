@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Docs: crash option blast and shields are already ported
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-crash-docs` (not merged)
+- **What changed:**
+  - `docs/battle.md` (wreck row) and `docs/coverage.md` (Options row, the gaps list and
+    the suggested order) said the crash option's blast damage and the shields weren't
+    ported, and that flyers ignore Set Flying Altitude. All three are in the code:
+    `final_blast` in `battle_sim.c` (PR 109, `FUN_0884c24c` -> `FUN_0881f11c`), the
+    shield's x 0.7 (PR 109) and `t_set_altitude` (PR 144). Docs only, no code change.
+- **Why:** README known gap 4 ("crash option's blast damage") turned out to be stale.
+- **Real or guess or not tested:** `chexa-battle-test --options -v` run on Linux
+  2026-12-13: Self-Destruct wrecks its OKE and the neighbour loses 599 HP; a Shield
+  turns a 70 hit into 49; 0 failures. Not compared with PPSSPP.
+- **How to test:** nothing to build; read the two docs.
+
 ## 2026-12-13: Menus: OKE Config parts list slides, Assign Button checklist cursor
 
 - **Date:** 2026-12-13
