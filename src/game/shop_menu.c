@@ -91,6 +91,9 @@ static struct {
     UiMenu top;
     int cat; /* the category open, 0-7 */
     int ids[LIST_MAX], count, cursor, scroll;
+    /* FUN_08a75ca4: the rows' slide after a scroll (+0x664, from +-16 to 0) and the
+     * cursor bar's slide between rows (+0x29C, FUN_088b3f40), both over 1/12 s. */
+    Tween list_slide, cursor_slide;
     bool bought; /* the message is a purchase's (the list is rebuilt on closing it) */
     char message[100];
     bool done;
@@ -200,6 +203,7 @@ static void open_list(int cat)
 {
     g.cat = cat;
     g.cursor = g.scroll = 0;
+    g.list_slide = g.cursor_slide = (Tween){0};
     build_list();
     g.mode = MODE_LIST;
     g.top.active = false;
@@ -270,24 +274,49 @@ static void buy(void)
     g.mode = MODE_MESSAGE;
 }
 
+#define SLIDE_TIME (1.0f / 12.0f) /* 0x3daaaaab in FUN_08a75ca4; the bar's +0x158 */
+
+/* The cursor bar's y in the window: where it is sliding, or its row's place. */
+static float cursor_bar_y(void)
+{
+    if (g.cursor_slide.active)
+        return tween_value(&g.cursor_slide);
+    return (float)((g.cursor - g.scroll) * ROW_PITCH + 8);
+}
+
 static void update_list(void)
 {
     if (g.count <= 0) {
         back_to_top();
         return;
     }
-    /* FUN_08a75ca4: up and down with repeat, wrapping on a fresh press. */
-    int old_cursor = g.cursor;
-    if (pad_repeat(PSP_CTRL_UP))
-        g.cursor = g.cursor > 0 ? g.cursor - 1 : pad_trigger(PSP_CTRL_UP) ? g.count - 1 : 0;
-    else if (pad_repeat(PSP_CTRL_DOWN))
-        g.cursor = g.cursor < g.count - 1 ? g.cursor + 1 : pad_trigger(PSP_CTRL_DOWN) ? 0 : g.cursor;
+    /* FUN_08a75ca4: up and down with repeat, wrapping on a fresh press. A step past
+     * the shown rows scrolls the list one row and slides the rows in from 16 px
+     * away; a wrap places everything at once. */
+    int old_cursor = g.cursor, old_scroll = g.scroll;
+    float old_bar = cursor_bar_y();
+    bool wrapped = false;
+    if (pad_repeat(PSP_CTRL_UP)) {
+        wrapped = g.cursor == 0 && pad_trigger(PSP_CTRL_UP);
+        g.cursor = g.cursor > 0 ? g.cursor - 1 : wrapped ? g.count - 1 : 0;
+    } else if (pad_repeat(PSP_CTRL_DOWN)) {
+        wrapped = g.cursor == g.count - 1 && pad_trigger(PSP_CTRL_DOWN);
+        g.cursor = g.cursor < g.count - 1 ? g.cursor + 1 : wrapped ? 0 : g.cursor;
+    }
     if (g.cursor != old_cursor)
         sound_se(SE_CURSOR, 1.0f);
     if (g.cursor < g.scroll)
         g.scroll = g.cursor;
     if (g.cursor >= g.scroll + ROWS)
         g.scroll = g.cursor - ROWS + 1;
+    if (wrapped) {
+        g.list_slide = g.cursor_slide = (Tween){0};
+    } else {
+        if (g.scroll != old_scroll)
+            tween_start(&g.list_slide, g.scroll > old_scroll ? 16.0f : -16.0f, 0.0f, SLIDE_TIME);
+        if (g.cursor != old_cursor)
+            tween_start(&g.cursor_slide, old_bar, (float)((g.cursor - g.scroll) * ROW_PITCH + 8), SLIDE_TIME);
+    }
     if (pad_pressed(PSP_CTRL_CIRCLE)) {
         buy();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -315,6 +344,7 @@ static void update_message(void)
         g.cursor = g.count - 1;
     if (g.scroll > 0 && g.scroll + ROWS > g.count)
         g.scroll = SDL_max(0, g.count - ROWS);
+    g.list_slide = g.cursor_slide = (Tween){0};
 }
 
 static void update_top(void)
@@ -334,6 +364,8 @@ static void update_top(void)
 int shop_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
+    tween_step(&g.list_slide, dt);
+    tween_step(&g.cursor_slide, dt);
     if (!g.done) {
         g.top.active = g.mode == MODE_TOP;
         switch (g.mode) {
@@ -379,7 +411,7 @@ static const TextStyle *dark(void)
  * pin down; PPSSPP (the owner's shots, Body and Other) shows it 0xB past the window's
  * left edge, as on OKE Configuration's lists, so the port uses 0xB. Nothing in the
  * draw greys the items the player can't afford (PPSSPP at 0 P draws them all alike).
- * The game slides the list and the cursor between rows; the port's jump. */
+ * The list's scroll and the cursor's move slide over 1/12 s as in the game. */
 static void draw_list(void)
 {
     const int x = LIST_X, y = LIST_Y;
@@ -387,15 +419,37 @@ static void draw_list(void)
     TextStyle dark = text_style(0, 6, 12, 12, 0, 4, ui_game_color(8, 0xFF), 0);
     TextStyle white = text_style(0, 6, 12, 12, 0, 4, ui_game_color(0, 0xFF), 0);
     NumericStyle num = numeric_style(4, 0);
-    for (int r = 0; r < ROWS && g.scroll + r < g.count; r++) {
-        int i = g.scroll + r, id = g.ids[i], ry = y + 8 + r * ROW_PITCH;
-        bool cur = i == g.cursor && g.mode != MODE_TOP;
-        if (cur)
-            ui_fill(x + 8, ry, 0xD4, 0xC, ui_game_color(8, 0xFF));
-        ui_text(nz(item_name(g.cat, id)), cur ? &white : &dark, x + 0xB, ry, 1.0f);
-        num.selected = cur;
-        numeric_draw(&num, (float)price(g.cat, id), 0, NUM_UNIT_P, x + 0xA4, ry, 1.0f);
+    /* The game draws rows -1 .. 8 moved by the scroll slide, the names and prices
+     * dark, then again white through the stencil of the (sliding) cursor bar. The
+     * port clips the rows to the rows' area (a guess: the game's clip rectangle
+     * wasn't read) and uses a scissor on the bar for the stencil. */
+    int shift = (int)lroundf(tween_value(&g.list_slide));
+    int bar = (int)lroundf(cursor_bar_y());
+    bool show_bar = g.mode != MODE_TOP;
+    int clip_y0 = y + 8, clip_y1 = y + 8 + ROWS * ROW_PITCH - 4;
+    sceGuScissor(x, clip_y0, LIST_W, clip_y1 - clip_y0);
+    sceGuEnable(GU_SCISSOR_TEST);
+    if (show_bar)
+        ui_fill(x + 8, y + bar, 0xD4, 0xC, ui_game_color(8, 0xFF));
+    for (int pass = 0; pass < (show_bar ? 2 : 1); pass++) {
+        if (pass == 1) {
+            int y0 = SDL_max(y + bar, clip_y0), y1 = SDL_min(y + bar + 0xC, clip_y1);
+            if (y1 <= y0)
+                break;
+            sceGuScissor(x + 8, y0, 0xD4, y1 - y0);
+        }
+        num.selected = pass == 1;
+        for (int r = -1; r <= ROWS && g.scroll + r < g.count; r++) {
+            int i = g.scroll + r;
+            if (i < 0)
+                continue;
+            int id = g.ids[i], ry = y + 8 + r * ROW_PITCH + shift;
+            ui_text(nz(item_name(g.cat, id)), pass ? &white : &dark, x + 0xB, ry, 1.0f);
+            numeric_draw(&num, (float)price(g.cat, id), 0, NUM_UNIT_P, x + 0xA4, ry, 1.0f);
+        }
     }
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
     if (g.count > ROWS)
         ui_scroll_bar(x + LIST_W, y, LIST_H, g.count, ROWS, g.scroll);
 }
