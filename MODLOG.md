@@ -6,6 +6,36 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Debug menu: SOUND TEST (BGM, SE, VOICE)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-sound-test` (not merged)
+- **What changed:**
+  - `src/game/debug_sound.c/.h` (new): the three SOUND TEST tools (BGM `FUN_08bb7960`,
+    SE `FUN_08bb6824`, VOICE `FUN_08bb83b8`): 20-row lists of the BGM table, SE table and
+    the 29 voice files (pointer table `0x08c8b63c`), master volume line, header and rows
+    with the game's format strings read from the EBOOT (each checked for its
+    conversions first); up / down / L / R / left / right with repeat and first-press
+    wrap; circle plays, square stops, cross restores the volume and returns.
+  - `src/game/sound.c/.h`: `sound_se_count`, `sound_se_row`, `sound_se_stop_all`
+    (`FUN_08b27a60`).
+  - `src/game/debug_menu.c/.h`: the three items run the tools; `debug_menu_step_pad`
+    passes pressed / repeat / trigger.
+  - `tests/debug_menu_test.c`: the tools' cursor, paging, volume wrap and texts.
+- **Why:** README known gap 4, debug menu step 2.
+- **Real or guess or not tested:**
+  - Layout, columns, buttons: real (the three updates). The vtables were found by
+    applying the EBOOT's relocations (the `lui 0` + `addiu` pairs point into the second
+    segment, base `0x49bdf8`).
+  - The master volume is the port's category volume (the game's is CSoundDriver's own,
+    `+0x4194`): a stand-in. SE triangle and select reload: not ported.
+  - Cloud run: all three lists drawn, SE 1 played (muted run). Music and voice files
+    aren't in the cloud copy, so they weren't heard. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`;
+  `CarnageHeartEXA-PC.exe --debug-menu`, SOUND TEST > BGM TEST, circle on a track.
+- **Docs updated:** debug-menu.md (SOUND TEST section), README, screens.md.
+- **Known gaps:** the other debug tools.
+
 ## 2026-12-13: The game's debug menu (--debug-menu): the menu tree
 
 - **Date:** 2026-12-13

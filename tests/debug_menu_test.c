@@ -11,6 +11,7 @@
 #include "debug_menu.h"
 #include "gamedata.h"
 #include "psp_shim.h"
+#include "sound.h"
 
 static int fails;
 static bool verbose;
@@ -26,6 +27,73 @@ static void check(bool ok, const char *what)
 }
 
 static int press(unsigned b) { return debug_menu_step(1.0f / 60.0f, b); }
+/* a held button's repeat (no first press) */
+static int hold(unsigned b)
+{
+    DebugPad p = {0, b, 0};
+    return debug_menu_step_pad(1.0f / 60.0f, &p);
+}
+
+/* BGM, SE and VOICE TEST, from SOUND TEST's list with the cursor on BGM TEST */
+static void sound_tests(void)
+{
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_sound() && debug_sound_count() == 0x36 && debug_sound_id() == 1,
+          "BGM TEST: 0x36 rows, the cursor on id 1");
+    hold(PSP_CTRL_UP);
+    check(debug_sound_id() == 1, "a held up at the top stays");
+    press(PSP_CTRL_UP);
+    check(debug_sound_top() == 0x36 - 20 && debug_sound_row() == 19 && debug_sound_id() == 0x36,
+          "a first up at the top wraps to the last id");
+    press(PSP_CTRL_DOWN);
+    check(debug_sound_id() == 1, "a first down at the bottom wraps to id 1");
+    press(PSP_CTRL_RTRIGGER);
+    check(debug_sound_top() == 20 && debug_sound_id() == 21, "R: 20 rows on");
+    press(PSP_CTRL_RTRIGGER);
+    check(debug_sound_top() == 0x36 - 20 && debug_sound_row() == 19, "R past the end: the last page, last row");
+    press(PSP_CTRL_LTRIGGER);
+    press(PSP_CTRL_LTRIGGER);
+    check(debug_sound_top() == 0 && debug_sound_row() == 0, "L to the start: first row");
+
+    sound_set_category_volume(SOUND_CAT_MUSIC, 0.5f);
+    float before = debug_sound_volume();
+    hold(PSP_CTRL_RIGHT);
+    check(debug_sound_volume() > before + 0.009f && debug_sound_volume() < before + 0.011f, "right: +0.01");
+    sound_set_category_volume(SOUND_CAT_MUSIC, 1.0f);
+    hold(PSP_CTRL_RIGHT);
+    check(debug_sound_volume() == 1.0f, "a held right at 1 stays");
+    press(PSP_CTRL_RIGHT);
+    check(debug_sound_volume() == 0.0f, "a first right at 1 wraps to 0");
+    press(PSP_CTRL_LEFT);
+    check(debug_sound_volume() == 1.0f, "a first left at 0 wraps to 1");
+    sound_set_category_volume(SOUND_CAT_MUSIC, 0.3f);
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_sound() && sound_category_volume(SOUND_CAT_MUSIC) == 1.0f,
+          "cross: back to the list, the volume as it was on open");
+    check(debug_menu_depth() == 2 && debug_menu_cursor() == 0, "on BGM TEST again");
+
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_sound() && debug_sound_count() == 0xF2 && debug_sound_id() == 1, "SE TEST: 0xF2 rows");
+    hold(0);
+    if (verbose)
+        printf("      %s\n      %s\n", debug_sound_line(0), debug_sound_line(1));
+    check(strstr(debug_sound_line(0), "100") != NULL, "SE: the volume line reads 100");
+    press(PSP_CTRL_CROSS);
+
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_sound() && debug_sound_count() == 0x1D && debug_sound_id() == 0,
+          "VOICE TEST: 0x1D files, from id 0");
+    hold(0);
+    if (verbose)
+        for (int i = 1; i < 4; i++)
+            printf("      %s\n", debug_sound_line(i));
+    check(strstr(debug_sound_line(2), "voice/") != NULL, "VOICE: row 0 names a voice file");
+    check(strstr(debug_sound_line(21), "19") != NULL, "VOICE: the last row on screen is id 19");
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_sound(), "VOICE: cross ends it");
+}
 
 int main(int argc, char **argv)
 {
@@ -76,6 +144,8 @@ int main(int argc, char **argv)
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 2 && debug_menu_count() == 3 && strstr(debug_menu_name(0), "BGM"),
           "SOUND TEST: BGM, SE, VOICE");
+    sound_tests();
+    check(debug_menu_depth() == 2 && debug_menu_cursor() == 2, "back on SOUND TEST's list after the tools");
     press(PSP_CTRL_CROSS);
 
     for (int i = 0; i < 7; i++)

@@ -432,6 +432,24 @@ int sound_se_3d(int id, float volume, const float pos[3])
     return sound_se_pan(id, SDL_min(volume, 1.0f), across > 1e-3f ? x / across : 0.0f);
 }
 
+int sound_se_count(void) { return g.init ? g.rows : 0; }
+
+const uint8_t *sound_se_row(int id)
+{
+    return g.init && g.table && id >= 0 && id < g.rows ? g.table + SE_ROW * id : NULL;
+}
+
+/* FUN_08b27a60: every effect playing (and waiting) stops. */
+void sound_se_stop_all(void)
+{
+    if (!g.init)
+        return;
+    for (int i = 0; i < DELAYED_MAX; i++)
+        g.delayed[i].frames = 0;
+    for (int v = 0; v < VOICES; v++)
+        __sceSasSetKeyOff(g.core, v);
+}
+
 void sound_update(void)
 {
     if (!g.init)

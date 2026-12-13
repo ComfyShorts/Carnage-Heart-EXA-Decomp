@@ -12,8 +12,8 @@
  *
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
- * set-up, then CBattleModeFlow). The other tools aren't ported yet: circle on them
- * shows the port's note under the list instead. */
+ * set-up, then CBattleModeFlow) and the SOUND TEST tools (debug_sound.c). The other tools aren't ported yet: circle on them
+ * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
 #include <stddef.h>
@@ -21,6 +21,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "debug_sound.h"
 #include "gamedata.h"
 #include "oke_menu.h"
 #include "pad.h"
@@ -44,6 +45,9 @@ typedef enum {
     IT_ENTRANCE,
     IT_DESIGN,
     IT_BATTLE_MODE,
+    IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
+    IT_SOUND_SE,
+    IT_SOUND_VOICE,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -80,9 +84,9 @@ static const Item k_land[] = {
 };
 /* FUN_08aa2d5c */
 static const Item k_sound[] = {
-    {S(0x08c3787cu), IT_NONE, NULL}, /* BGM TEST */
-    {S(0x08c37874u), IT_NONE, NULL}, /* SE TEST */
-    {S(0x08c37868u), IT_NONE, NULL}, /* VOICE TEST */
+    {S(0x08c3787cu), IT_SOUND_BGM, NULL},   /* BGM TEST (FUN_08bb8e50) */
+    {S(0x08c37874u), IT_SOUND_SE, NULL},    /* SE TEST (FUN_08bb8d90) */
+    {S(0x08c37868u), IT_SOUND_VOICE, NULL}, /* VOICE TEST (FUN_08bb8f0c) */
 };
 static const Menu k_system_menu = {k_system, 11};
 static const Menu k_land_menu = {k_land, 2};
@@ -112,6 +116,7 @@ static struct {
     int cursor[MAX_DEPTH]; /* +0x24 of each */
     int depth;
     bool design;           /* DESIGN's OKE Configuration is the child */
+    bool sound;            /* a SOUND TEST tool is the child */
     bool node_added;
     const char *note;
 } g;
@@ -159,6 +164,11 @@ static void draw(void *ctx)
         oke_menu_draw();
         return;
     }
+    if (g.sound) {
+        ui_fill(0, 0, 480, 272, 0xFF000000);
+        debug_sound_draw(debug_print);
+        return;
+    }
     ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -178,6 +188,7 @@ void debug_menu_start(void)
     g.menu[0] = &k_root_menu;
     g.depth = 1;
     g.design = false;
+    g.sound = false;
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -209,8 +220,9 @@ static void battle_mode_setup(void)
     savedata_battle_mode_new();
 }
 
-int debug_menu_step(float dt, unsigned pressed)
+int debug_menu_step_pad(float dt, const DebugPad *pad)
 {
+    unsigned pressed = pad->pressed;
     if (g.design) {
         int k = oke_menu_update(dt);
         if (k == 2) { /* Start Test Program: the debug menu has no test battle */
@@ -219,6 +231,13 @@ int debug_menu_step(float dt, unsigned pressed)
         } else if (k == 0) {
             g.design = false;
             SDL_Log("[debug] DESIGN ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
+    if (g.sound) {
+        if (!debug_sound_step(pad)) {
+            g.sound = false;
+            SDL_Log("[debug] the sound test ended: back to the menu");
         }
         return DEBUG_MENU_RUNNING;
     }
@@ -242,6 +261,12 @@ int debug_menu_step(float dt, unsigned pressed)
             battle_mode_setup();
             oke_menu_open();
             g.design = true;
+            break;
+        case IT_SOUND_BGM:
+        case IT_SOUND_SE:
+        case IT_SOUND_VOICE:
+            debug_sound_open((int)(it->kind - IT_SOUND_BGM));
+            g.sound = true;
             break;
         case IT_BATTLE_MODE:
             battle_mode_setup();
@@ -273,14 +298,24 @@ int debug_menu_step(float dt, unsigned pressed)
     return DEBUG_MENU_RUNNING;
 }
 
+int debug_menu_step(float dt, unsigned pressed)
+{
+    DebugPad pad = {pressed, pressed, pressed};
+    return debug_menu_step_pad(dt, &pad);
+}
+
 int debug_menu_update(float dt)
 {
-    unsigned pressed = 0;
-    static const unsigned k_keys[] = {PSP_CTRL_CIRCLE, PSP_CTRL_UP, PSP_CTRL_DOWN, PSP_CTRL_CROSS};
-    for (size_t i = 0; i < sizeof k_keys / sizeof k_keys[0]; i++)
-        if (pad_pressed(k_keys[i]))
-            pressed |= k_keys[i];
-    return debug_menu_step(dt, pressed);
+    DebugPad pad = {0, 0, 0};
+    for (unsigned bit = 1; bit <= PSP_CTRL_SQUARE; bit <<= 1) {
+        if (pad_pressed(bit))
+            pad.pressed |= bit;
+        if (pad_repeat(bit))
+            pad.repeat |= bit;
+        if (pad_trigger(bit))
+            pad.trigger |= bit;
+    }
+    return debug_menu_step_pad(dt, &pad);
 }
 
 int debug_menu_depth(void) { return g.depth; }
@@ -288,3 +323,4 @@ int debug_menu_cursor(void) { return g.cursor[g.depth - 1]; }
 int debug_menu_count(void) { return menu()->count; }
 const char *debug_menu_note(void) { return g.note ? g.note : ""; }
 bool debug_menu_in_design(void) { return g.design; }
+bool debug_menu_in_sound(void) { return g.sound; }
