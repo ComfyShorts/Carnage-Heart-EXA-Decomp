@@ -6,6 +6,26 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: OKE Config parts lists: the part viewer slides in
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-parts-slide` (not merged)
+- **What changed:** `src/game/oke_menu.c`: when a parts list opens in OKE
+  Configuration > Hardware (Body, CPU, armour, weapons, options), the part viewer at
+  the top right slides in from half its width to the right while its frame fades in,
+  over 1/12 s, as the Shop's viewer does since PR 155.
+- **Why:** README known gap 4 (the parts lists' viewer slide, noted in PR 155).
+- **Real or guess or not tested:**
+  - the slide: real (`FUN_088f4bc4`, called by each list's open, places the viewer at
+    0x1E0 - width and runs `FUN_088de768`: +w/2 to 0 and alpha 0 to 1, 1/12 s);
+  - the 3D model isn't faded: not read (same as the Shop);
+  - cloud shots: 3 frames after opening the CPU list the viewer is offset right and
+    faint, at 1 s it is in place. Not tested on Windows.
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, OKE
+  Configuration > Hardware > CPU (or any part): the viewer slides in.
+- **Docs updated:** `docs/screens.md` (The parts lists row).
+- **Known gaps:** none new.
+
 ## 2026-12-13: Stick camera eases like the game's in the direction and range views
 
 - **Date:** 2026-12-13
