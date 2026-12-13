@@ -780,11 +780,13 @@ void ui_popup_draw(const UiPopup *p)
         int rx = p->x + 8, by = p->y + 2 + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
         ui_fill(rx, by, p->w - 12, POPUP_ROW, 0xFF3F3F3F);
         sceGuScissor(rx, by, p->w - 12, POPUP_ROW);
+        sceGuEnable(GU_SCISSOR_TEST);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
         for (int r = 0; r < shown; r++)
             ui_text(p->item[top + r], &st, rx + (p->text_dx ? p->text_dx : 7),
                     p->y + 2 + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
         sceGuScissor(0, 0, 480, 272);
+        sceGuDisable(GU_SCISSOR_TEST);
     }
     if (scrolls) /* its own framed bar right of the window, as PPSSPP shows it */
         ui_scroll_bar(p->x + p->w, p->y, h, p->count, shown, top);
