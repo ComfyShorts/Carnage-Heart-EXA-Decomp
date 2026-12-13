@@ -1079,9 +1079,9 @@ static void update_number(void)
 }
 
 /* CDamageSettingWnd (damage_wnd.c): circle keeps the switches, cross drops them. */
-static void update_damage(void)
+static void update_damage(float dt)
 {
-    int r = damage_wnd_update(&g.damage);
+    int r = damage_wnd_update(&g.damage, dt);
     if (r == 1) {
         sound_se(SE_DECIDE, 1.0f);
         for (int d = 0; d < DAMAGE_ROWS; d++)
@@ -1611,7 +1611,7 @@ int matchmake_update(float dt)
     case MM_NUMBER: update_number(); break;
     case MM_FIELD: update_field(); break;
     case MM_STAGES: update_stages(); break;
-    case MM_DAMAGE: update_damage(); break;
+    case MM_DAMAGE: update_damage(dt); break;
     case MM_TEAMS: update_teams(); break;
     case MM_CHART: update_chart(); break;
     case MM_NAME: update_name(); break;
