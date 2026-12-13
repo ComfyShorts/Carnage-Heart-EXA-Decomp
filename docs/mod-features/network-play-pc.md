@@ -288,9 +288,11 @@ check only runs while the page is on screen.
   would be mixed up. Delete the line to get a new one.
 - Every PC in a session must run **the same build of the port**. Battles only stay in
   step when all PCs run exactly the same code. A room from another build shows as from
-  another version, and joining it is refused. The build id is the git commit plus
-  Windows or Linux, so a Windows PC and a Linux PC can't play together (their maths
-  libraries round slightly differently, see [fixed-battle-step.md](fixed-battle-step.md)).
+  another version, and joining it is refused. The build id is the git commit. A
+  Windows PC and a Linux PC built from the same commit can play together: the battle
+  maths (sine, cosine, angles, powers) is the port's own and gives the same bits on
+  both, see [fixed-battle-step.md](fixed-battle-step.md). (Before this, each system's
+  maths library rounded slightly differently and the battles drifted apart.)
 
 ## Problems
 
