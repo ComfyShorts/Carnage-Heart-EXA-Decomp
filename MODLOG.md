@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Hardware menu page turn slides like the game's
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-hardware-page` (not merged)
+- **What changed:** `src/game/ui.c/.h`: new `ui_menu_open_page`, the game's `CTopMenuWnd`
+  open (`FUN_08ad6f98`): the buttons slide in from half the button picture's width to the
+  left (`+0xa4`, `FUN_08ad62b0`) while fading 0 -> 1, both over 1/12 s. `src/game/oke_menu.c`:
+  right / left on the Hardware menu (`FUN_08ad8ad4`) now opens the new page with it,
+  instead of the port's general open slide (32 px over 1/6 s).
+- **Why:** README known gap 4 listed the Hardware page slide as not ported.
+- **Real or guess or not tested:** slide distance, time and fade read from the code (real).
+  The ease is the time-value ease the port already uses (assumed same as `FUN_08ad7248`).
+  What happens to the old page during the turn isn't read (the port hides it at once). Not
+  compared with PPSSPP. Checked on cloud frames 600-606 (new page invisible on the press
+  frame, sliding in, settled by about 5 frames).
+- **How to test:** OKE Configuration > Hardware, press right then left: the other page
+  slides in from the left over about 1/12 s while fading in.
+
 ## 2026-12-13: Snapshot window "fade-in" gap: the game has none (docs only)
 
 - **Date:** 2026-12-13

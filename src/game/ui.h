@@ -69,6 +69,7 @@ typedef struct Tween {
 } Tween;
 
 #define UI_TWEEN_TIME (1.0f / 6.0f) /* DAT_08be7bc4 */
+#define UI_PAGE_TIME (1.0f / 12.0f) /* 0x3daaaaab in FUN_08ad6f98 */
 
 void tween_start(Tween *tw, float from, float to, float duration);
 float tween_value(const Tween *tw);
@@ -161,6 +162,10 @@ void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle styl
 void ui_menu_init_root(UiMenu *m, int x, int y);
 UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int button, int cursor);
 void ui_menu_open(UiMenu *m);
+/* CTopMenuWnd's own open (FUN_08ad6f98): the buttons slide in from half the button
+ * picture's width to the left while fading 0 -> 1, both over 1/12 s on the time-value
+ * ease. Used where the game calls it (the Hardware menu's page turn). */
+void ui_menu_open_page(UiMenu *m);
 void ui_menu_close(UiMenu *m);
 void ui_menu_update(UiMenu *m, float dt);
 /* Up and down: hold repeats, a fresh press past either end wraps. Returns true when

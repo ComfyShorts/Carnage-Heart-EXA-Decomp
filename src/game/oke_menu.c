@@ -740,7 +740,7 @@ static void update_hardware(void)
         hw_page_count(1) > 0) {
         g.hw_page ^= 1;
         build_hw_items();
-        ui_menu_open(&g.hw_menu);
+        ui_menu_open_page(&g.hw_menu); /* FUN_08ad8ad4 opens the new page with FUN_08ad6f98 */
         sound_se(SE_CURSOR, 1.0f);
         g.message = NULL;
     }
