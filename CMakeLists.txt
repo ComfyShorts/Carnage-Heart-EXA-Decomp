@@ -569,6 +569,17 @@ if(NOT CHEXA_TEST_DISC)
 endif()
 add_test(NAME startup_path COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --frames 30
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/startup)
+# --settings-menu with the game running: the menu's pause (on by default) must not stop the
+# game's frames, or --frames and --window-shot are never reached and the run hangs.
+if(CHEXA_HAVE_OVERLAY)
+  add_test(NAME settings_overlay_startup COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie
+           --settings-menu general --window-shot 60 ${CMAKE_CURRENT_BINARY_DIR}/settings-overlay-startup.png
+           --frames 90 --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/settings-startup)
+  set_tests_properties(settings_overlay_startup PROPERTIES
+                       ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy;CHEXA_SETTINGS=${CMAKE_CURRENT_BINARY_DIR}/settings-overlay-startup.ini"
+                       PASS_REGULAR_EXPRESSION "doesn't pause the game.*window \\(frame [0-9]+\\) saved.*the game called sceKernelExitGame"
+                       SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
 # The opening movie plays until circle stops it, as on the PSP.
 add_test(NAME movie_skip COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --press 40 circle --frames 80
          --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/movie)
