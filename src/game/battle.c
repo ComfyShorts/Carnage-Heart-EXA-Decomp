@@ -957,7 +957,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
 }
 
 /* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its

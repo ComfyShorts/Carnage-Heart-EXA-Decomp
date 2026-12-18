@@ -1448,7 +1448,11 @@ static int tank_speed_test(int verbose)
  * at the start cell, waiting for it to finish, then Return; every body that has the
  * script must leave the ground (over 2 units), land again, then finish the chip; a
  * forward jump must carry it forward (over 10) and one on the spot leave it there
- * (under 3). The top ground speed is printed, not checked: no PPSSPP number yet. */
+ * (under 3). The top ground speed is printed, not checked: no PPSSPP number yet.
+ * Landing (2026-12-18, FUN_0884df08 +0xb198 -> FUN_08851d30): touching down after
+ * over 0.1 s in the air plays the body's landing sound (0x08c83f40 + body x 0x20)
+ * once and its dust (0x08bd1c00 by body, 0x26-0x28) at the OKE, on the ground,
+ * moving with it while it plays. */
 static bool jump_battle(Battle *b, int body, int dir)
 {
     memset(b, 0, sizeof *b);
@@ -1492,6 +1496,12 @@ static int jump_test(int verbose)
             float top = 0.0f, x0 = a->x, y0 = a->y, t_air = -1.0f, t_land = -1.0f, fast = 0.0f, t_done = -1.0f;
             float px = a->x, py = a->y;
             bool played = false;
+            int want_fx = (int)gamedata_word(0x003CDC00u + 4u * (uint32_t)body, 0xFFFFFFFFu);
+            int want_se = (int)gamedata_word(0x0047FF40u + 0x20u * (uint32_t)body, 0xFFFFFFFFu);
+            memset(g_se, 0, sizeof g_se);
+            b.sound = count_sound;
+            int dust = -1;
+            bool dust_follows = true;
             for (float t = 0; t < 4.0f && t_done < 0.0f; t += DT) {
                 battle_sim_step(&b, DT);
                 played |= a->motion.script == k_script[dir];
@@ -1506,16 +1516,26 @@ static int jump_test(int verbose)
                     t_air = t;
                 if (t_air >= 0.0f && t_land < 0.0f && !a->motion.airborne)
                     t_land = t;
+                if (dust < 0)
+                    for (int i = 0; i < MAX_FX; i++)
+                        if (b.fx[i].live && b.fx[i].follow == 1)
+                            dust = i;
+                if (dust >= 0 && b.fx[dust].live && b.fx[dust].follow == 1 &&
+                    (b.fx[dust].effect != want_fx || b.fx[dust].h != 0.0f || b.fx[dust].x != a->x || b.fx[dust].y != a->y))
+                    dust_follows = false;
                 if (played && a->act == ACT_NONE)
                     t_done = t; /* the chip's wait is over */
             }
             float moved = hypotf(a->x - x0, a->y - y0);
+            int landed_se = want_se >= 0 && want_se < 256 ? g_se[want_se] : -1;
             bool ok = played && t_air >= 0.0f && t_land > t_air && top > 2.0f && t_done >= t_land &&
-                      (dir == 8 ? moved < 3.0f : moved > 10.0f);
+                      (dir == 8 ? moved < 3.0f : moved > 10.0f) && dust >= 0 && dust_follows &&
+                      want_fx >= 0x26 && want_fx <= 0x28 && landed_se >= 1;
             if (verbose || !ok)
                 printf("%s body %2d jump %d (script 0x%02X): up %.2f, in the air %.2f-%.2f s, chip done %.2f s, moved %.1f, "
-                       "top %.0f km/h along the ground\n",
-                       ok ? "  " : "FAIL", body, dir, k_script[dir], top, t_air, t_land, t_done, moved, fast);
+                       "top %.0f km/h along the ground, dust 0x%02X %s, landing sound 0x%02X x%d\n",
+                       ok ? "  " : "FAIL", body, dir, k_script[dir], top, t_air, t_land, t_done, moved, fast,
+                       dust >= 0 ? b.fx[dust].effect : -1, dust_follows ? "on the OKE" : "OFF the OKE", want_se, landed_se);
             fails += !ok;
         }
     if (!tried) {

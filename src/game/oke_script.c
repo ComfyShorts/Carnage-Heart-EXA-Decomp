@@ -1110,6 +1110,8 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
             m->h = 0.0f;
             if (m->airborne) {
                 m->airborne = false;
+                if (m->air_time > 0.1f)
+                    m->landed = true;
                 if (m->vz < 0.0f)
                     m->vz = 0.0f; /* not seen in the export: the port's choice */
             }

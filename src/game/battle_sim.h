@@ -64,6 +64,7 @@ typedef struct Oke {
      * the move observer stop (FUN_08840494), the fire control and the sight
      * (FUN_0884a8d4) and the attack's homing turn (FUN_08840be4). */
     float stun_left;
+    int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
     float down_left;   /* knocked down (state +0xb6ac = 2) */
@@ -258,6 +259,9 @@ typedef struct BattleFx {
      * until its motion ends) and a size (0 means 1). */
     float vel[3];
     float life, scale;
+    /* The OKE it follows, + 1 (0: none): the landing dust is moved to the OKE's
+     * place each frame while it plays (FUN_08851d30 -> FUN_08b10514). */
+    int follow;
 } BattleFx;
 
 /* A part that broke (FUN_088412b0: its "_b" twin is drawn from then on and three
