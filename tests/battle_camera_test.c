@@ -56,6 +56,10 @@ static void put(BattleCamWorld *w, int i, int team, float x, float z, float head
     o->pos[0] = x;
     o->pos[1] = (w->ground ? w->ground(NULL, x, z) : 0.0f) + 4.0f;
     o->pos[2] = z;
+    o->updated = true;
+    o->place[0] = x; /* the place is on the ground; bone 0 is 4 above it */
+    o->place[1] = o->pos[1] - 4.0f;
+    o->place[2] = z;
     float h = heading_deg * 0.017453292f;
     o->fwd[0] = sinf(h);
     o->fwd[2] = -cosf(h);
@@ -373,7 +377,7 @@ static void test_rc(void)
         bool in0 = bcam_project(e, at6, up, w.oke[0].pos, &sx0, &sy0);
         bool in1 = bcam_project(e, at6, up, w.oke[1].pos, &sx1, &sy1);
         CHECK(c.rc_view == 6 && c.look_at && fabsf(c.dist - want) < 0.5f && fabsf(c.at[2] - -50.0f) < 0.5f &&
-                  fabsf(c.at[1] - (4.0f + 2.0f)) < 0.5f && fabsf(e[2] - c.at[2]) < 1.0f && fabsf(e[0]) > want * 0.9f,
+                  fabsf(c.at[1] - (0.0f + 2.0f)) < 0.5f && fabsf(e[2] - c.at[2]) < 1.0f && fabsf(e[0]) > want * 0.9f,
               "RC: view 6 frames the OKE and its lock from the side (dist %.2f, want %.2f, at %.2f %.2f %.2f, "
               "eye %.2f %.2f %.2f)", c.dist, want, c.at[0], c.at[1], c.at[2], e[0], e[1], e[2]);
         CHECK(in0 && in1 && sx0 > 0 && sx0 < 480 && sx1 > 0 && sx1 < 480,
@@ -404,6 +408,11 @@ static void test_rc(void)
               "RC: view 5 looks at the sight's point past the OKE (eye %.2f %.2f %.2f, at %.2f %.2f %.2f)", e[0], e[1],
               e[2], at5[0], at5[1], at5[2]);
     }
+    w.oke[0].updated = false; /* blown up: the chase even with the sight on */
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(!c.look_at, "RC: view 5 needs the OKE still updated (+0xb6a8)");
+    w.oke[0].updated = true;
     w.oke[0].sight = false; /* no sight: the chase */
     for (int i = 0; i < 120; i++)
         battle_camera_rc_update(&c, &w, DT);

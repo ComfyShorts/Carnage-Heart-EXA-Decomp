@@ -1212,14 +1212,18 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         float a = (o->heading + o->sight_yaw) * DEG;
         c->aim[0] = sinf(a);
         c->aim[2] = -cosf(a);
-        /* the sight's aim point (FUN_0883b3e8): its yaw and pitch at its distance from
-         * the OKE's place (the port's: the ground under it plus the leap) */
+        c->updated = !o->wrecked;
+        /* the place (+0x60 = +0x70): x, the ground under it plus a leap or flight, z */
+        world_pos(o->x, o->y, c->place);
+        c->place[1] += o->motion.h;
+        /* the sight's aim point (FUN_0883b3e8): the OKE's matrix turned by the sight's
+         * yaw (+0x50) and pitch (+0x54); its +0x50 row x the distance (+0x1c) + the
+         * place. The port's OKE matrix is its heading alone. */
         c->sight = o->readied >= 0;
         float pv = o->sight_pitch * DEG, hd = cosf(pv) * o->sight_dist;
-        world_pos(o->x, o->y, c->sight_pt);
-        float base_h = c->sight_pt[1] + o->motion.h;
-        world_pos(o->x + sinf(a) * hd, o->y - cosf(a) * hd, c->sight_pt);
-        c->sight_pt[1] = base_h + sinf(pv) * o->sight_dist;
+        c->sight_pt[0] = c->place[0] + sinf(a) * hd;
+        c->sight_pt[1] = c->place[1] + sinf(pv) * o->sight_dist;
+        c->sight_pt[2] = c->place[2] - cosf(a) * hd;
     }
     w->watch = g.watch < BCAM_OKES ? g.watch : 0;
     w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;

@@ -688,25 +688,30 @@ in `Battle.camera_*`, and battle.c hands it to the RC view (used when you drive 
 when the driven OKE made it: views 0-4 turn the orbit (0x08c7937c: 180, 0, 90, 270
 degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or the
 body's). View 1 with zoom 2 is the plain chase again. Ported 2026-12-18:
-- **View 5** (`FUN_0886ffe8` with `FUN_0883fb3c`): while the OKE is alive and its gun
-  sight is on (a weapon readied, sight `+0x10` != -1, `FUN_0883c530`), the view looks
-  from the eye at the sight's aim point (`FUN_0883b3e8`: the sight's yaw and pitch at
-  its distance). The point eases there at 12 a second; the eye stands the distance from
+- **View 5** (`FUN_0886ffe8` with `FUN_0883fb3c`): while the OKE is still updated
+  (`+0xb6a8`, `FUN_0883e1ac`: until its wreck's final blast) and its gun sight is on (a
+  weapon readied, sight `+0x10` != -1, `FUN_0883c530`), the view looks from the eye at
+  the sight's aim point (`FUN_0883b3e8`: the OKE's matrix turned by the sight's yaw and
+  pitch, its `+0x50` row × the sight's distance `+0x1c`, plus the OKE's place `+0x60`). The point eases there at 12 a second; the eye stands the distance from
   bone 0 + the look height on the far side from the point (yaw of bone 0 - point across
   the ground + 5°, the body's pitch). Without a sight it is the chase with the look-at
   point snapped to bone 0.
-- **View 6** (`FUN_0886bf94` on the chip, `FUN_0886c178` each frame): the OKE and the
-  OKE it has locked on (without a lock a point 100 ahead) both in the picture. The
+- **View 6** (`FUN_0886bf94` on the chip, `FUN_0886c178` each frame): the OKE's place
+  (`+0x60`, which `FUN_0883d4bc` copies from its position `+0x70`) and the place of the
+  OKE it has locked on (`+0x9f74`; without a lock a point 100 ahead along its facing)
+  both in the picture. The
   view looks at their middle raised by the look height, from across the line between
   them (its yaw + 3π/2, the body's pitch), at |b − a| × the zoom's factor (`0x08bd7f0c`:
   2, 1.6, 1.2) / 2 / (tan 15° × 480/272), at least 40. The distance eases at 12 a
   second; the point and the angles take the game's own form, new = goal + (old − goal)
   × 12 dt.
 - Both views build a look-at matrix with up +y (`FUN_0886d5f4`, `+0x64` = 0 or view 6).
-  The port's choices: the game's two points are each OKE's `+0x60` point, the port's
-  bone 0; the sight's aim point starts from the ground under the OKE plus its leap.
-  Test: `battle_camera`. Not compared with PPSSPP, no cloud shot (the RC view needs a
-  driven OKE).
+  Their lift off the ground (`FUN_0886a7c8` / `FUN_0886a9d8`) turns the near plane by
+  the view angles `+0x70`, which these views don't write, so it uses the chase's last
+  angles, as in the game.
+- Port limit (not new here): the port's OKE matrix is its heading only (no tilt), so
+  the sight's point uses the heading. Test: `battle_camera`. Not compared with PPSSPP,
+  no cloud shot (the RC view needs a driven OKE).
 
 **Set Flying Altitude (0x2C), ported 2026-12-13.** Its slot (+0x98) points at a
 function Ghidra didn't define, so it was read from the EBOOT's machine code at

@@ -933,17 +933,17 @@ static void rc_start(BattleCamera *c, const BattleCamWorld *w)
     memcpy(c->smooth, c->goal_rot, sizeof c->smooth);
 }
 
-/* View 6's two points (FUN_0886bf94 / FUN_0886c178): the OKE and the one it has
- * locked on, or without a lock a point 100 ahead along its facing (+0x50). The game
- * takes each OKE's +0x60 point; the port has bone 0 (`pos`). */
+/* View 6's two points (FUN_0886bf94 / FUN_0886c178): the OKE's place (+0x60) and
+ * the place of the one it has locked on (+0x9f74, FUN_0883d540), or without a lock a
+ * point 100 ahead along its facing (+0x50). */
 static bool pair_points(const BattleCamWorld *w, const BattleCamOke *o, float a[3], float b[3])
 {
     if (!o)
         return false;
-    memcpy(a, o->pos, 3 * sizeof *a);
+    memcpy(a, o->place, 3 * sizeof *a);
     const BattleCamOke *t = oke(w, o->lock);
     for (int i = 0; i < 3; i++)
-        b[i] = t ? t->pos[i] : a[i] + o->fwd[i] * 100.0f;
+        b[i] = t ? t->place[i] : a[i] + o->fwd[i] * 100.0f;
     return true;
 }
 
@@ -1000,15 +1000,11 @@ void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, i
  * here is the lock (+0x9f74, FUN_0883d540), not the enemy Attack picked (+0x9f78,
  * FUN_0883d550, which the battle menu's camera modes use): a far attack without a
  * lock leaves the view level. */
-/* The look-at views end with the angles of the line from the eye to the point, kept
- * in `rot` for the port's other users of the view, and the lift off the ground. */
+/* The look-at views end with FUN_0886ffe8's lift off the ground (FUN_0886a7c8 /
+ * FUN_0886a9d8). It turns the near plane by the view's angles (+0x70), which these
+ * views don't write: the angles stay as the chase last left them. */
 static void look_at_end(BattleCamera *c, const BattleCamWorld *w)
 {
-    float v[3];
-    sub(c->eye, c->at, v);
-    c->rot[0] = pitch_of(v);
-    c->rot[1] = yaw_of(v);
-    c->rot[2] = 0.0f;
     float push = ground_push(w, c->eye, c->rot);
     if (push > 0.0f)
         c->eye[1] += push;
@@ -1083,7 +1079,7 @@ void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
         return;
     }
     if (c->rc_view == 5) {
-        if (o->alive && o->sight) {
+        if (o->updated && o->sight) {
             rc_view5(c, w, o, k);
             return;
         }

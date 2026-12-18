@@ -22,9 +22,12 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** battle gaps from battle.md, item 3.
 - **Real or guess or not tested:**
   - Rules and numbers: real (Ghidra export; the aspect is CCameraPerspective's +0x144
-    read from the vtable's +0x14 getter at `0x08b087fc`).
-  - Guesses: the two points are bone 0 (the game uses each OKE's +0x60 point); the
-    sight's aim point starts from the ground under the OKE plus its leap.
+    read from the vtable's +0x14 getter at `0x08b087fc`; FUN_08b482a4 is atan2f(y, x)).
+  - Second pass (owner: no guesses): view 6 frames each OKE's place (+0x60 = +0x70,
+    FUN_0883d4bc), not bone 0; view 5 tests +0xb6a8 (until the final blast), not "HP
+    left"; the sight point is the place + the sight's direction x distance
+    (FUN_0883b3e8); the ground lift uses the stale +0x70 angles as the game does.
+  - Port limit: the OKE matrix is its heading only (no tilt), as everywhere in the port.
   - No cloud shot (needs a driven OKE). Not tested on Windows, not compared with PPSSPP.
 - **How to test:** `ctest -R battle_camera -V` (lines "RC: view 5/6"). In game: drive
   an OKE with the pad whose program runs Change Camera View 5 (with a weapon readied)

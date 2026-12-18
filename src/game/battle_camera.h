@@ -45,6 +45,12 @@ typedef struct BattleCamOke {
      * sight's yaw and pitch at its distance from the OKE (FUN_0883b3e8). */
     bool sight;
     float sight_pt[3];
+    /* FUN_0883e1ac's +0xb6a8 itself: set until the wreck's final blast (the port's
+     * !wrecked; `alive` above also needs HP left). View 5 reads it. */
+    bool updated;
+    /* The OKE's place (+0x60, copied from +0x70 by FUN_0883d4bc): its x, its height
+     * (the ground under it plus a leap or flight) and z. View 6 frames these. */
+    float place[3];
 } BattleCamOke;
 
 typedef struct BattleCamWorld {
