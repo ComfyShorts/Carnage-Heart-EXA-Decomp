@@ -487,6 +487,8 @@ static int body_of(const Oke *o)
     return body >= 0 && body < 64 ? body : 0;
 }
 
+#define LANDING_DUST 0x003CDC00u /* 0x08bd1c00: effect by body, 0x26-0x28 (ef_dst00-02) */
+
 /* Bone 0's height in the body's current pose (FUN_0883d5c0 + 0x34). */
 static float root_height(const Oke *o)
 {
@@ -713,9 +715,35 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
+}
+
+/* Touching down after a leap (FUN_0884df08 sets +0xb198 after more than 0.1 s in
+ * the air; FUN_08851d30 acts on it the same frame): the body's landing sound
+ * (FUN_089f2868: the body sound table's word at 0x08c83f40, +0x14 on the row the
+ * swing reads) and its dust (0x08bd1c00 by body: 0x26 ef_dst00, 0x27 ef_dst01 or
+ * 0x28 ef_dst02; 0x25 = no card -> 0x27), played at the OKE's matrix with its
+ * height put on the ground under it (FUN_08840018) and moved with the OKE every
+ * frame while it plays (FUN_08b10514). A new landing's dust takes over the handle;
+ * the old one stays where it is. */
+static void landing(Oke *o)
+{
+    Battle *b = o->battle;
+    o->motion.landed = false;
+    int body = body_of(o);
+    emit(b, word_at(BODY_SOUNDS + (uint32_t)body * 0x20 + 0x14, -1), o->x, o->y);
+    if (o->dust_fx > 0 && b->fx[o->dust_fx - 1].follow == o->index + 1)
+        b->fx[o->dust_fx - 1].follow = 0;
+    o->dust_fx = 0;
+    int effect = word_at(LANDING_DUST + 4u * (uint32_t)(body <= 0x25 ? body : 0x25), -1);
+    if (effect < 0)
+        return;
+    int slot = b->fx_next % MAX_FX;
+    add_fx_dir(b, effect, o->x, 0.0f, o->y, NULL);
+    b->fx[slot].follow = o->index + 1;
+    o->dust_fx = slot + 1;
 }
 
 /* FUN_0884cc40's muzzle flash by weapon id: weapons 1-3 effect 0 (ef_mzl00), 4-6
@@ -3970,6 +3998,8 @@ static void oke_step(Oke *o, float dt)
         o->motion.ground = ground_at(o->battle, o->x, o->y);
         o->motion.powered = o->energy > 0.0f;
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
+        if (o->motion.landed)
+            landing(o);
         if (o->scripted) {
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
             o->obs_last_heading = o->heading;
@@ -5182,7 +5212,7 @@ static void jamming_fog(Battle *b, Shot *s, float dt)
             for (int k = 0; k < 3; k++)
                 v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
             BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f};
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0};
         }
         s->fog_open = true;
     }
@@ -5267,9 +5297,15 @@ void battle_sim_step(Battle *b, float dt)
             debug_frame(b, &b->oke[i]);
     for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
         collision_frame(b);
-    for (int i = 0; i < MAX_FX; i++)
-        if (b->fx[i].live && (b->fx[i].age += dt) > 4.0f) /* the longest effect is 2 s */
-            b->fx[i].live = false;
+    for (int i = 0; i < MAX_FX; i++) {
+        BattleFx *f = &b->fx[i];
+        if (f->live && (f->age += dt) > 4.0f) /* the longest effect is 2 s */
+            f->live = false;
+        if (f->live && f->follow > 0 && f->follow <= b->count) { /* the landing dust */
+            f->x = b->oke[f->follow - 1].x;
+            f->y = b->oke[f->follow - 1].y;
+        }
+    }
     sonic_waves(b, dt);
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];

@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-18: Battle: landing dust and landing sound
+
+- **Date:** 2026-12-18
+- **Branch and commit:** `claude/project-thread-s2fc7q-dust` (not merged)
+- **What changed:**
+  - `src/game/oke_script.c/.h`: `OkeMotion.landed` (the game's `+0xb198`), set when
+    the body touches down after more than 0.1 s in the air (`FUN_0884df08`).
+  - `src/game/battle_sim.c/.h`: `landing()` plays the body's landing sound (body sound
+    table word at `0x08c83f40`, `FUN_089f2868`) and its dust effect (`0x08bd1c00` by
+    body: 0x26-0x28, `ef_dst00`-`02`) on the ground under the OKE, and the dust follows
+    the OKE while it plays (`FUN_08851d30` -> `FUN_08b10514`; `BattleFx.follow`).
+  - `tests/battle_test.c`: `battle_jump` also checks the dust (right effect, on the
+    ground, on the OKE every frame) and one landing sound per landing.
+- **Why:** battle gaps from battle.md, item 2 ("dust (0x26-0x28)" was listed as not ported).
+- **Real or guess or not tested:**
+  - Trigger, 0.1 s rule, tables, follow: real (Ghidra export). The game's flyer
+    touch-down goes through the same flag; the port's flyers weren't checked.
+  - Cloud shot (temporary hack making every OKE hop, not committed): a faint pale ring
+    round the feet. Not compared with PPSSPP. Not tested on Windows.
+- **How to test:** `ctest -R battle_jump -V`; in a battle, an OKE with a Jump chip or
+  Attack Far kicks up dust where it lands.
+- **Docs updated:** battle.md.
+- **Known gaps:** thrusters (0x24/0x25) still not ported.
+
 ## 2026-12-18: Docs: battle.md's stale "0x20E dash" row
 
 - **Date:** 2026-12-18
