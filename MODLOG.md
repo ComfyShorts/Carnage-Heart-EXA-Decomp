@@ -9,7 +9,7 @@ requests on GitHub are the record of what reached `main`.
 ## 2026-12-18: Scripted F1 runs no longer hang; the [ge] reserve warning says what's in the way
 
 - **Date:** 2026-12-18
-- **Branch and commit:** `claude/project-thread-9ov54r` (not merged)
+- **Branch and commit:** `claude/project-thread-9ov54r`, `cfd9879` (not merged)
 - **What changed:**
   - `src/pc/main.c`, `src/platform/sdl_platform.c`, `psp_shim.h`: `--settings-menu PAGE`
     no longer lets the menu pause the game in that run (`psp_platform_menu_pause_off`).
@@ -27,8 +27,10 @@ requests on GitHub are the record of what reached `main`.
   before `main()` starts, which points at Windows' per-run random memory layout (ASLR). What
   sits there is unknown; the new log lines will say.
 - **Real or guess or not tested:**
-  - hang cause: real (code reading; the cloud test below hung-or-passed as described)
-  - `settings_overlay_startup` passes in the cloud with the disc: see the PR
+  - hang cause: real (cloud, Linux, with the disc: `settings_overlay_startup` timed out
+    after 120 s with "game paused (settings menu open)" without the fix, passed in 1.6 s with it)
+  - cloud CTest with the disc: 130 of 133 pass; io_disc, music_decode, movie_skip fail
+    because sound/ and movie/ weren't staged (known)
   - the warning's cause being ASLR: guess (it's the first line of `main()`, and it comes and goes)
   - the new log lines: compiled with MinGW, **not tested** on Windows
 - **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then in
