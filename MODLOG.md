@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-18: Docs: battle.md's stale "0x20E dash" row
+
+- **Date:** 2026-12-18
+- **Branch and commit:** `claude/project-thread-s2fc7q-dash` (not merged)
+- **What changed:**
+  - `docs/battle.md`: the melee table's "Command 0x20E's dash: Not ported" row now says
+    it is ported. `oke_script.c` already runs 0x20E (`FUN_08849084`, channel 4 along
+    the body's up row, `OkeMotion.lift`) with gravity while airborne; Attack Far's
+    lunge and the Jump chip use it. The row was older than that work.
+- **Why:** battle gaps from battle.md, item 1 (owner's choice 2026-12-18).
+- **Real or guess or not tested:** docs only. ctests `battle_lunge` and `battle_jump`
+  pass in the cloud on current main (Far leap 2.68 high, 0.40 s in the air). Not
+  compared with PPSSPP.
+- **How to test:** nothing to run (docs only).
+- **Docs updated:** battle.md.
+- **Known gaps:** none new.
+
 ## 2026-12-18: Debug menu: DIALOG TEST
 
 - **Date:** 2026-12-18
