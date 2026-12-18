@@ -933,16 +933,58 @@ static void rc_start(BattleCamera *c, const BattleCamWorld *w)
     memcpy(c->smooth, c->goal_rot, sizeof c->smooth);
 }
 
+/* View 6's two points (FUN_0886bf94 / FUN_0886c178): the OKE and the one it has
+ * locked on, or without a lock a point 100 ahead along its facing (+0x50). The game
+ * takes each OKE's +0x60 point; the port has bone 0 (`pos`). */
+static bool pair_points(const BattleCamWorld *w, const BattleCamOke *o, float a[3], float b[3])
+{
+    if (!o)
+        return false;
+    memcpy(a, o->pos, 3 * sizeof *a);
+    const BattleCamOke *t = oke(w, o->lock);
+    for (int i = 0; i < 3; i++)
+        b[i] = t ? t->pos[i] : a[i] + o->fwd[i] * 100.0f;
+    return true;
+}
+
+/* View 6's angles: the body's pitch (0x08c79118 +4) and the yaw across the line from
+ * the OKE to the other point, a quarter turn round (atan2 + 3 pi / 2). */
+static void pair_angles(const BattleCamOke *o, const float a[3], const float b[3], float rot[3])
+{
+    float d[3];
+    sub(b, a, d);
+    rot[0] = o->pitch;
+    rot[1] = atan2f(d[0], d[2]) + 3.0f * HALF_PI;
+    rot[2] = 0.0f;
+}
+
+/* InitPair (FUN_0886bf94), after InitViewRC: the look-at point is raised by the body's
+ * look height once more and the view's angles start at the pair's. */
+static void pair_start(BattleCamera *c, const BattleCamWorld *w)
+{
+    const BattleCamOke *o = oke(w, w->watch);
+    float a[3], b[3];
+    if (!pair_points(w, o, a, b))
+        return;
+    c->at[1] += o->look;
+    pair_angles(o, a, b, c->pair_rot);
+}
+
 void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, int zoom)
 {
     if (view < 0 || view > 6 || zoom < 0 || zoom > 2 || !c->rc_ready)
         return;
     if (view == c->rc_view && zoom == c->rc_zoom)
         return;
-    if (view == 6)
-        return; /* FUN_0886bf94's view isn't ported */
-    if (!(c->rc_view < 5 && c->rc_view == view))
+    /* InitViewRC unless the view stays (0-4 the same, or 6 to 6) */
+    if (!((c->rc_view < 5 && c->rc_view == view) || (c->rc_view == 6 && view == 6)))
         rc_start(c, w);
+    if (view == 6) {
+        c->rc_view = 6;
+        c->rc_zoom = zoom;
+        pair_start(c, w);
+        return;
+    }
     const BattleCamOke *o = oke(w, w->watch);
     c->base[1] = w->rc_turn[view] * DEG;
     if (view == 4)
@@ -958,6 +1000,72 @@ void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, i
  * here is the lock (+0x9f74, FUN_0883d540), not the enemy Attack picked (+0x9f78,
  * FUN_0883d550, which the battle menu's camera modes use): a far attack without a
  * lock leaves the view level. */
+/* The look-at views end with the angles of the line from the eye to the point, kept
+ * in `rot` for the port's other users of the view, and the lift off the ground. */
+static void look_at_end(BattleCamera *c, const BattleCamWorld *w)
+{
+    float v[3];
+    sub(c->eye, c->at, v);
+    c->rot[0] = pitch_of(v);
+    c->rot[1] = yaw_of(v);
+    c->rot[2] = 0.0f;
+    float push = ground_push(w, c->eye, c->rot);
+    if (push > 0.0f)
+        c->eye[1] += push;
+}
+
+/* FUN_0886ffe8's view 5 with the gun sight on (FUN_0883fb3c with the OKE alive): the
+ * look-at point eases to the sight's aim point at 12 a second, the distance as the
+ * chase does, and the eye stands that far from bone 0 + the look height, on the far
+ * side from the aim point: the yaw of (bone 0 - point) across the ground + 5 degrees,
+ * the body's pitch. The view looks from the eye at the point. */
+static void rc_view5(BattleCamera *c, const BattleCamWorld *w, const BattleCamOke *o, float k)
+{
+    memcpy(c->goal_at, o->sight_pt, sizeof c->goal_at);
+    lerp(c->at, c->goal_at, k);
+    c->dist = c->goal_dist + (c->dist - c->goal_dist) * k;
+    float v[3];
+    sub(c->at, o->pos, v);
+    v[1] = 0.0f;
+    float n = len(v);
+    float yaw = n > 1e-6f ? atan2f(-v[0] / n, -v[2] / n) : 0.0f;
+    float r[3] = {o->pitch, yaw + 5.0f * DEG, 0.0f};
+    float base[3] = {o->pos[0], o->pos[1] + c->height, o->pos[2]};
+    orbit(base, r, c->dist, c->eye);
+    c->look_at = true;
+    look_at_end(c, w);
+}
+
+/* FUN_0886c178 (view 6): the middle of the two points (raised by the look height) and
+ * a distance that keeps both in the picture: |b - a| x the zoom's factor / 2 over
+ * tan(fov / 2) x the aspect (FUN_0886c5dc; the near distance cancels), at least 40.
+ * The distance eases at 12 a second; the look-at point and the angles are set the
+ * way the game writes them: new = goal + (old - goal) x 12 dt. The eye orbits the
+ * point by those angles (FUN_0886ffe8). */
+static void rc_view6(BattleCamera *c, const BattleCamWorld *w, const BattleCamOke *o, float k)
+{
+    float a[3], b[3], mid[3], d[3], goal[3];
+    pair_points(w, o, a, b);
+    sub(b, a, d);
+    int z = c->rc_zoom >= 0 && c->rc_zoom < 3 ? c->rc_zoom : 0;
+    float fit = len(d) * w->rc_fit[z] * 0.5f / (tanf(BCAM_FOV_DEG * DEG * 0.5f) * BCAM_ASPECT);
+    if (fit < 40.0f)
+        fit = 40.0f;
+    for (int i = 0; i < 3; i++)
+        mid[i] = (a[i] + b[i]) * 0.5f;
+    mid[1] += o->look;
+    pair_angles(o, a, b, goal);
+    c->dist += (fit - c->dist) * k;
+    float da[3] = {wrap(c->pair_rot[0] - goal[0]), wrap(c->pair_rot[1] - goal[1]), c->pair_rot[2] - goal[2]};
+    for (int i = 0; i < 3; i++) {
+        c->pair_rot[i] = goal[i] + da[i] * k;
+        c->at[i] = mid[i] + (c->at[i] - mid[i]) * k;
+    }
+    orbit(c->at, c->pair_rot, c->dist, c->eye);
+    c->look_at = true;
+    look_at_end(c, w);
+}
+
 void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
 {
     if (!c->rc_ready) {
@@ -965,10 +1073,25 @@ void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt)
         c->rc_ready = true;
     }
     const BattleCamOke *o = oke(w, c->subject);
+    c->look_at = false;
     if (!o)
         return;
     c->partner = o->lock >= 0 && oke(w, o->lock) ? o->lock : -1;
     float k = dt * 12.0f;
+    if (c->rc_view == 6) {
+        rc_view6(c, w, o, k);
+        return;
+    }
+    if (c->rc_view == 5) {
+        if (o->alive && o->sight) {
+            rc_view5(c, w, o, k);
+            return;
+        }
+        /* no sight: the look-at point snaps to bone 0 + the look height (+0x64 = 1)
+         * and the chase goes on */
+        memcpy(c->at, o->pos, sizeof c->at);
+        c->at[1] += c->height;
+    }
     memcpy(c->goal_at, o->pos, sizeof c->goal_at);
     c->goal_at[1] += c->height;
     c->goal_rot[0] = wrap(c->base[0]);
@@ -1615,6 +1738,7 @@ void battle_camera_update(BattleCamera *c, const BattleCamWorld *w, int mode, fl
 {
     if (mode < BCAM_ACTIVE || mode > BCAM_MANUAL)
         mode = BCAM_ACTIVE;
+    c->look_at = false;
     if (mode != c->mode) {
         int prev = c->mode;
         c->mode = mode;
@@ -1641,6 +1765,14 @@ void battle_camera_update(BattleCamera *c, const BattleCamWorld *w, int mode, fl
 
 void battle_camera_view(const BattleCamera *c, float eye[3], float at[3], float up[3])
 {
+    if (c->look_at) { /* FUN_0886d5f4: a look-at matrix from the eye to the point, up +y */
+        for (int i = 0; i < 3; i++) {
+            eye[i] = c->eye[i];
+            at[i] = c->at[i];
+            up[i] = i == 1 ? 1.0f : 0.0f;
+        }
+        return;
+    }
     float r[3] = {c->rot[0] + c->view_off[0], c->rot[1] + c->view_off[1], c->rot[2]};
     float back[3] = {0.0f, 0.0f, 1.0f}, top[3] = {0.0f, 1.0f, 0.0f}, b[3];
     rotate(r, back, b);

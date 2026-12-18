@@ -350,6 +350,65 @@ static void test_rc(void)
         battle_camera_rc_update(&c, &w, DT);
     CHECK(fabsf(c.rot[0] - -0.15f) < 0.01f, "RC: the lock gone, the view eases back (pitch %.3f)", c.rot[0]);
 
+    /* Change Camera View 6 (FUN_0886bf94 / FUN_0886c178): the OKE and its lock both in
+     * the picture, the eye across the line between them, looking at the middle. */
+    battle_camera_forget();
+    put(&w, 0, 0, 0, 0, 0);
+    put(&w, 1, 1, 0, -100, 180);
+    w.oke[0].lock = 1;
+    w.rc_fit[0] = 2.0f;
+    w.rc_fit[1] = 1.6f;
+    w.rc_fit[2] = 1.2f;
+    battle_camera_reset(&c, 7);
+    battle_camera_rc_update(&c, &w, DT);
+    battle_camera_rc_chip(&c, &w, 6, 1);
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    {
+        /* 100 apart x 1.6 / 2 / (tan 15 x 480 / 272) */
+        float want = 100.0f * 1.6f * 0.5f / (tanf(15.0f * 0.017453292f) * (480.0f / 272.0f));
+        float e[3], at6[3], up[3];
+        battle_camera_view(&c, e, at6, up);
+        float sx0, sy0, sx1, sy1;
+        bool in0 = bcam_project(e, at6, up, w.oke[0].pos, &sx0, &sy0);
+        bool in1 = bcam_project(e, at6, up, w.oke[1].pos, &sx1, &sy1);
+        CHECK(c.rc_view == 6 && c.look_at && fabsf(c.dist - want) < 0.5f && fabsf(c.at[2] - -50.0f) < 0.5f &&
+                  fabsf(c.at[1] - (4.0f + 2.0f)) < 0.5f && fabsf(e[2] - c.at[2]) < 1.0f && fabsf(e[0]) > want * 0.9f,
+              "RC: view 6 frames the OKE and its lock from the side (dist %.2f, want %.2f, at %.2f %.2f %.2f, "
+              "eye %.2f %.2f %.2f)", c.dist, want, c.at[0], c.at[1], c.at[2], e[0], e[1], e[2]);
+        CHECK(in0 && in1 && sx0 > 0 && sx0 < 480 && sx1 > 0 && sx1 < 480,
+              "RC: view 6 has both OKEs on screen (x %.0f and %.0f)", sx0, sx1);
+    }
+    w.oke[0].lock = -1; /* no lock: a point 100 ahead; far 300 apart would be 40+ */
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(fabsf(c.at[2] - -50.0f) < 0.5f, "RC: view 6 without a lock frames 100 ahead (at z %.2f)", c.at[2]);
+
+    /* View 5 (FUN_0886ffe8 with FUN_0883fb3c): with the gun sight on, the view looks at
+     * the sight's aim point from behind bone 0, on the far side from the point. */
+    battle_camera_rc_chip(&c, &w, 5, 1);
+    w.oke[0].sight = true;
+    w.oke[0].sight_pt[0] = 30.0f;
+    w.oke[0].sight_pt[1] = 4.0f;
+    w.oke[0].sight_pt[2] = -40.0f;
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    {
+        float e[3], at5[3], up[3];
+        battle_camera_view(&c, e, at5, up);
+        float to_pt[3] = {30.0f - e[0], 0.0f, -40.0f - e[2]}, to_oke[3] = {-e[0], 0.0f, -e[2]};
+        float cosang = (to_pt[0] * to_oke[0] + to_pt[2] * to_oke[2]) /
+                       (sqrtf(to_pt[0] * to_pt[0] + to_pt[2] * to_pt[2]) * sqrtf(to_oke[0] * to_oke[0] + to_oke[2] * to_oke[2]));
+        CHECK(c.rc_view == 5 && c.look_at && dist3(at5, w.oke[0].sight_pt) < 0.5f && e[0] < 0.0f && e[2] > 0.0f &&
+                  cosang > 0.95f,
+              "RC: view 5 looks at the sight's point past the OKE (eye %.2f %.2f %.2f, at %.2f %.2f %.2f)", e[0], e[1],
+              e[2], at5[0], at5[1], at5[2]);
+    }
+    w.oke[0].sight = false; /* no sight: the chase */
+    for (int i = 0; i < 120; i++)
+        battle_camera_rc_update(&c, &w, DT);
+    CHECK(!c.look_at && fabsf(c.at[1] - 6.0f) < 0.5f, "RC: view 5 without a sight is the chase (at y %.2f)", c.at[1]);
+
     float eye[3] = {0, 10, 10}, at[3] = {0, 10, 0};
     battle_camera_pull_back(eye, at, BCAM_NEAR);
     CHECK(fabsf(eye[2] - 15.0f) < 1e-4f && fabsf(at[2] - 5.0f) < 1e-4f && fabsf(eye[1] - 10.0f) < 1e-4f,
