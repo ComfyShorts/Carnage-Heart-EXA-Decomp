@@ -6,6 +6,41 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-18: Scripted F1 runs no longer hang; the [ge] reserve warning says what's in the way
+
+- **Date:** 2026-12-18
+- **Branch and commit:** `claude/project-thread-9ov54r`, `cfd9879` (not merged)
+- **What changed:**
+  - `src/pc/main.c`, `src/platform/sdl_platform.c`, `psp_shim.h`: `--settings-menu PAGE`
+    no longer lets the menu pause the game in that run (`psp_platform_menu_pause_off`).
+    `settings.ini` is unchanged, and opening F1 by hand still pauses as before.
+  - `src/platform/ge.c`: when the VRAM address window `0x04000000-0x041FFFFF` can't be
+    reserved on Windows, each memory block in it is logged (`[ge]   0x...-0x... committed,
+    private (heap, stack or VirtualAlloc), ...`, or the DLL / file name).
+  - `CMakeLists.txt`: CTest `settings_overlay_startup` (`--startup --settings-menu general
+    --window-shot 60 --frames 90`; skips without the disc).
+- **Why:** the Windows smoke tests' F1 shot hung, on main too. Cause: with `--startup`,
+  `--frames` and `--window-shot` count the game's frames, and the menu's "Pause the game
+  while this menu is open" (on by default) stops the game's vertical blanks
+  (`sceDisplayWaitVblankStartCB`), so the game never draws a frame and the count stays at 0.
+  The `[ge] can't reserve` warning comes and goes between runs: the range is already taken
+  before `main()` starts, which points at Windows' per-run random memory layout (ASLR). What
+  sits there is unknown; the new log lines will say.
+- **Real or guess or not tested:**
+  - hang cause: real (cloud, Linux, with the disc: `settings_overlay_startup` timed out
+    after 120 s with "game paused (settings menu open)" without the fix, passed in 1.6 s with it)
+  - cloud CTest with the disc: 130 of 133 pass; io_disc, music_decode, movie_skip fail
+    because sound/ and movie/ weren't staged (known)
+  - the warning's cause being ASLR: guess (it's the first line of `main()`, and it comes and goes)
+  - the new log lines: compiled with MinGW, **not tested** on Windows
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then in
+  `C:\chexa-pc-windows`: `.\CarnageHeartEXA-PC.exe --startup --skip-movie --settings-menu general
+  --window-shot 60 f1.png --frames 90`. It should exit by itself after about 1.5 s and save
+  `f1.png` with the menu over the title. If `[ge] warning: can't reserve` ever appears, the
+  lines under it name what holds the range.
+- **Docs updated:** `docs/mod-features/settings-overlay.md`, `docs/mod-features/command-line-options.md`.
+- **Known gaps:** the warning is only explained, not fixed; a fix waits for what the log shows.
+
 ## 2026-12-18: Battle: landing dust and landing sound
 
 - **Date:** 2026-12-18

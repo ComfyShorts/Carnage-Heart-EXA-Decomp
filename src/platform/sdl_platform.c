@@ -91,6 +91,9 @@ void psp_platform_apply_display(void)
 
 static void overlay_quit(void) { g_quit_requested = true; }
 
+static bool g_menu_pause_off; /* --settings-menu: see psp_platform_menu_pause_off */
+void psp_platform_menu_pause_off(void) { g_menu_pause_off = true; }
+
 /* --window-shot: the whole window as shown (the overlay included), unlike --shot,
  * which saves the game's own frame buffer. */
 #define MAX_WINDOW_SHOTS 16
@@ -406,7 +409,7 @@ bool psp_platform_pump(void)
         psp_ctrl_release_all();
     psp_ctrl_set_blocked(overlay_is_open());
     /* "Pause the game while this menu is open": no vertical blanks, no sound. */
-    bool pause = overlay_is_open() && g_settings.menu_pause;
+    bool pause = overlay_is_open() && g_settings.menu_pause && !g_menu_pause_off;
     if (pause != psp_display_paused()) {
         psp_display_set_paused(pause);
         psp_audio_set_paused(pause);
