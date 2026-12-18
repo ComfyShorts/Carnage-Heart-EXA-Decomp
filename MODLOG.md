@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-13: Debug menu: SYSTEM > UTILITY (OSK)
+
+- **Date:** 2026-12-13
+- **Branch and commit:** `claude/project-thread-s2fc7q-utility-osk` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > UTILITY is now its sub-menu (`FUN_08ae25bc`:
+    MSGDIALOG, OSK). OSK (`FUN_08bc05a8`) opens the port's text keyboard on
+    "CarnageHeart" (read from the EBOOT, `0x08c8bbd0`), limit 12, and keeps the
+    accepted text for the next open as the game's static buffer does.
+  - `tests/debug_menu_test.c`: UTILITY list, OSK open / OK / kept text / cancel.
+- **Why:** README known gap 4, debug menu step 4.
+- **Real or guess or not tested:**
+  - Items, start text, limit, keep-on-OK: real. Title: the game's is Shift-JIS and the
+    port's keyboard is ASCII, so none is shown (a port difference).
+  - MSGDIALOG not ported (`FUN_08bc0428`: error dialog 0x80110301, then message 0x79
+    with options 0x10, again while the answer is 1): the port has no message dialog.
+  - Cloud shot of the keyboard. Not tested on Windows.
+- **How to test:** `CarnageHeartEXA-PC.exe --debug-menu`, SYSTEM > UTILITY > OSK.
+- **Docs updated:** debug-menu.md, README, screens.md.
+- **Known gaps:** MSGDIALOG, the other SYSTEM tools.
+
 ## 2026-12-13: Debug menu: SYSTEM > PAD (button tester)
 
 - **Date:** 2026-12-13

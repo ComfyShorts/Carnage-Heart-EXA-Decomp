@@ -10,6 +10,7 @@
 
 #include "debug_menu.h"
 #include "gamedata.h"
+#include "osk.h"
 #include "psp_shim.h"
 #include "sound.h"
 
@@ -131,8 +132,27 @@ int main(int argc, char **argv)
     check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "MODEL isn't ported: a note, still in SYSTEM");
     press(PSP_CTRL_DOWN);
     check(debug_menu_note()[0] == 0, "moving clears the note");
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 2; i++)
         press(PSP_CTRL_DOWN);
+    check(debug_menu_cursor() == 3, "cursor on UTILITY");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),
+          "UTILITY: MSGDIALOG, OSK");
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_osk() && osk_active() && !strcmp(osk_text(), "CarnageHeart"),
+          "OSK opens the keyboard on \"CarnageHeart\"");
+    /* typed on the PC keyboard: two Backspaces, "AB", Enter (OK) */
+    psp_text_push("\b\bAB\r");
+    press(0);
+    check(!debug_menu_in_osk() && debug_menu_depth() == 3, "OK closes it: back on UTILITY's list");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_osk() && !strcmp(osk_text(), "CarnageHeaAB"), "opened again: the text typed is kept");
+    psp_text_push("\x1b");
+    press(0);
+    check(!debug_menu_in_osk(), "Escape cancels it");
+    press(PSP_CTRL_CROSS);
+    press(PSP_CTRL_DOWN);
     check(debug_menu_cursor() == 4 && !strcmp(debug_menu_name(4), "PAD"), "SYSTEM item 4 is PAD");
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_in_pad_test(), "circle opens PAD");
