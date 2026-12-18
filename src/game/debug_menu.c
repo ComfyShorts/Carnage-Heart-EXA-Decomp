@@ -52,6 +52,7 @@ typedef enum {
     IT_SOUND_VOICE,
     IT_PAD_TEST,
     IT_OSK,
+    IT_DIALOG_TEST,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -113,7 +114,7 @@ static const Item k_root[] = {
     {S(0x08c27628u), IT_NONE, NULL},              /* ADV TEST */
     {S(0x08c27634u), IT_BATTLE_MODE, NULL},       /* BATTLE MODE */
     {S(0x08c37888u), IT_SUB, &k_sound_menu},      /* SOUND TEST (FUN_08aa2e60) */
-    {S(0x08c27640u), IT_NONE, NULL},              /* DIALOG TEST */
+    {S(0x08c27640u), IT_DIALOG_TEST, NULL},       /* DIALOG TEST (FUN_08bb4d34) */
     {S(0x08c2764cu), IT_NONE, NULL},              /* ADV DEBUG FLAG */
     {S(0x08c2765cu), IT_NONE, NULL},              /* NET PLAY TEST */
 };
@@ -130,6 +131,8 @@ static struct {
     bool pad_test;         /* SYSTEM > PAD is the child */
     bool osk;              /* UTILITY > OSK is the child */
     char osk_text[0xD];    /* its text (DAT_08cd2080), kept between opens */
+    bool dialog_test;      /* DIALOG TEST is the child */
+    UiAsk dialog;          /* its CDialogWnd */
     DebugPad pad;          /* its buttons of this frame */
     bool node_added;
     const char *note;
@@ -215,6 +218,40 @@ static const char *pad_test_line(int row)
     return line;
 }
 
+/* DIALOG TEST (FUN_088b896c; its screen FUN_088b8b38, window +0x1180: ctor FUN_088b8c7c,
+ * update FUN_088b8e74, draw FUN_088b8f1c). The screen clears to 0x800000 (a dark
+ * blue, FUN_08b7694c) and prints "No.%d:%d:%d" (0x08be2f68) of +0x24 - 1, +0x28 and
+ * +0x20 at (0x14, 4); nothing read changes those from 0, so it reads "No.-1:0:0".
+ * Circle opens a CDialogWnd (FUN_088c0ba0 with no text, type 1: one OK button) on the
+ * window stack; the dialog runs as the game's other dialogs. Cross ends the test. */
+static const char *dialog_test_title(void)
+{
+    static char line[48];
+    const char *f = gamedata_string(S(0x08be2f68u));
+    int n = 0;
+    for (const char *p = f; *p; p++)
+        if (*p == '%')
+            n += p[1] == 'd' ? 1 : 100;
+    if (n == 3)
+        snprintf(line, sizeof line, f, 0 - 1, 0, 0);
+    else
+        line[0] = 0;
+    return line;
+}
+
+static void dialog_test_open(void)
+{
+    ui_ask_open(&g.dialog, "", "OK", NULL, 0);
+    SDL_Log("[debug] DIALOG TEST: the dialog (CDialogWnd type 1, no text)");
+}
+
+static void dialog_test_draw(void)
+{
+    ui_fill(0, 0, 480, 272, 0xFF800000); /* clear colour 0x800000 (ABGR) */
+    debug_print(0x14, 4, dialog_test_title());
+    ui_ask_draw(&g.dialog);
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -247,6 +284,10 @@ static void draw(void *ctx)
         osk_draw();
         return;
     }
+    if (g.dialog_test) {
+        dialog_test_draw();
+        return;
+    }
     ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -269,6 +310,7 @@ void debug_menu_start(void)
     g.sound = false;
     g.pad_test = false;
     g.osk = false;
+    g.dialog_test = false;
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -311,6 +353,20 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         } else if (k == 0) {
             g.design = false;
             SDL_Log("[debug] DESIGN ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
+    if (g.dialog_test) {
+        /* FUN_088b8e74: circle empties the window stack and opens the dialog again
+         * (FUN_088b8f9c), the stack runs, cross ends the test (+0x2C = 1) */
+        if (pad->pressed & PSP_CTRL_CIRCLE)
+            dialog_test_open();
+        else if (g.dialog.open)
+            ui_ask_update(&g.dialog, dt);
+        if (pad->pressed & PSP_CTRL_CROSS) {
+            g.dialog.open = false;
+            g.dialog_test = false;
+            SDL_Log("[debug] DIALOG TEST ended: back to the menu");
         }
         return DEBUG_MENU_RUNNING;
     }
@@ -365,6 +421,11 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         case IT_SOUND_VOICE:
             debug_sound_open((int)(it->kind - IT_SOUND_BGM));
             g.sound = true;
+            break;
+        case IT_DIALOG_TEST:
+            /* FUN_088b8a78: the screen is registered; the dialog waits for circle */
+            memset(&g.dialog, 0, sizeof g.dialog);
+            g.dialog_test = true;
             break;
         case IT_OSK:
             /* FUN_08bc05a8: the text starts as "CarnageHeart" (0x08c8bbd0) once, then
@@ -441,4 +502,7 @@ bool debug_menu_in_design(void) { return g.design; }
 bool debug_menu_in_sound(void) { return g.sound; }
 bool debug_menu_in_pad_test(void) { return g.pad_test; }
 bool debug_menu_in_osk(void) { return g.osk; }
+bool debug_menu_in_dialog_test(void) { return g.dialog_test; }
+bool debug_menu_dialog_open(void) { return g.dialog_test && g.dialog.open; }
+const char *debug_menu_dialog_title(void) { return dialog_test_title(); }
 const char *debug_pad_line(int row) { return pad_test_line(row); }

@@ -44,6 +44,10 @@ bool debug_menu_in_sound(void);
 bool debug_menu_in_pad_test(void);
 /* SYSTEM > UTILITY > OSK: the keyboard open? */
 bool debug_menu_in_osk(void);
+/* DIALOG TEST: open?, its dialog shown?, its "No" line. */
+bool debug_menu_in_dialog_test(void);
+bool debug_menu_dialog_open(void);
+const char *debug_menu_dialog_title(void);
 const char *debug_pad_line(int row);
 
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest

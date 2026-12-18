@@ -46,7 +46,8 @@ There are no sounds, as in the game.
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
 | BATTLE MODE | Opens the Battle Mode top menu with a Battle Mode game's set-up; leaving it (back to the title) comes back to the debug menu (by the code; not tried yet) |
 | SOUND TEST | Opens its sub-menu: BGM TEST, SE TEST and VOICE TEST work (see below) |
-| BRIEFING, BATTLE SCENE, OKE EDIT, DIALOG TEST, NET PLAY TEST | **Not ported yet** |
+| DIALOG TEST | Works (see below) |
+| BRIEFING, BATTLE SCENE, OKE EDIT, NET PLAY TEST | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Calls an empty function in the retail game, as far as read |
 
@@ -81,6 +82,13 @@ A sub-menu of the PSP's system dialogs:
   keyboard draws English letters only, so it shows none.
 - **MSGDIALOG** (an error message, then a yes / no message) isn't ported: the port has
   no stand-in for the PSP's message dialog yet.
+
+## DIALOG TEST
+
+A dark blue screen with the line "No.-1:0:0" at the top left (the game prints three
+numbers there that nothing in the code read changes, so they stay at -1, 0, 0).
+**Circle** opens the game's dialog box with no text and one button (Close); circle
+again closes it and opens it again, as the game does. **Cross** goes back to the menu.
 
 ## SOUND TEST
 

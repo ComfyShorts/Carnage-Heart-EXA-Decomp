@@ -6,6 +6,26 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-18: Debug menu: DIALOG TEST
+
+- **Date:** 2026-12-18
+- **Branch and commit:** `claude/project-thread-s2fc7q-dialog-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: DIALOG TEST (`FUN_08bb4d34` -> `FUN_088b896c`; window
+    `FUN_088b8c7c`, update `FUN_088b8e74` (not in the export, read from the EBOOT),
+    draw `FUN_088b8f1c`): clear colour 0x800000, "No.%d:%d:%d" (read from the EBOOT)
+    at (0x14, 4), circle opens a CDialogWnd (no text, type 1) with `ui_ask`, cross ends.
+  - `tests/debug_menu_test.c`: DIALOG TEST open / line / circle / cross.
+- **Why:** README known gap 4, debug menu step 5.
+- **Real or guess or not tested:**
+  - Buttons, dialog type, clear colour, line: real. The three numbers are 0 in the ctor
+    and nothing read writes them (they may be written by code not read): shown as
+    -1, 0, 0. The dialog's slide-in isn't ported (only its fade, as everywhere).
+  - Cloud shot. Not tested on Windows. Not compared with PPSSPP.
+- **How to test:** `CarnageHeartEXA-PC.exe --debug-menu`, DIALOG TEST, circle, cross.
+- **Docs updated:** debug-menu.md, README, screens.md.
+- **Known gaps:** BRIEFING, BATTLE SCENE, OKE EDIT, NET PLAY TEST and most SYSTEM tools.
+
 ## 2026-12-13: Debug menu: SYSTEM > UTILITY (OSK)
 
 - **Date:** 2026-12-13

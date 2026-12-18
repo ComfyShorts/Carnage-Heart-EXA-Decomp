@@ -195,6 +195,22 @@ int main(int argc, char **argv)
     check(press(PSP_CTRL_CIRCLE) == DEBUG_MENU_ENTRANCE, "ENTRANCE starts the game flow");
 
     debug_menu_start();
+    for (int i = 0; i < 10; i++)
+        press(PSP_CTRL_DOWN);
+    check(strstr(debug_menu_name(10), "DIALOG") != NULL, "item 10 is DIALOG TEST");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_dialog_test() && !debug_menu_dialog_open(), "DIALOG TEST opens without a dialog");
+    check(!strcmp(debug_menu_dialog_title(), "No.-1:0:0"), "its line reads \"No.-1:0:0\"");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_dialog_open(), "circle opens the dialog");
+    for (int i = 0; i < 30; i++) /* the fade-in */
+        press(0);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_dialog_open(), "circle again opens it again");
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_dialog_test() && debug_menu_depth() == 1 && debug_menu_cursor() == 10,
+          "cross ends it: back on the menu");
+    debug_menu_start();
     for (int i = 0; i < 8; i++)
         press(PSP_CTRL_DOWN);
     check(press(PSP_CTRL_CIRCLE) == DEBUG_MENU_BATTLE_MODE, "BATTLE MODE starts Battle Mode");
