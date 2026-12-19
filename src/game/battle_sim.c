@@ -659,31 +659,79 @@ static void auto_turn_order(Oke *o, int deg)
     observe(o, ACT_TURN, deg > 0 ? deg : -deg, 45.0f);
 }
 
+/* FUN_088418f8: the weapon the sight holds (+0x14 - 0x2f, FUN_0883c448; slot 0 when it
+ * holds none) still has rounds to fire: its slot record has ammunition (+0x44) and
+ * rounds asked for (+0x48) or loaded (+0x4c) (FUN_0883a4d8). The port keeps one firing
+ * slot (o->firing) with its rounds in burst_left, so that slot must be the one. */
+static bool fire_rounds_left(const Oke *o)
+{
+    int s = o->readied >= 0 && o->readied < 5 ? o->readied : 0;
+    return o->firing == s && o->burst_left > 0 && o->ammo[s] > 0;
+}
+
+/* FUN_08841980: may the body turn for the weapon? Always for a body without a turret
+ * (+0x96fc, the body file's TURRET line; 0 when it has none). With a turret only while
+ * the weapon layer plays a fire script 0x2a-0x2e (FUN_0884cee8 category 4), the sight
+ * isn't held (+0x18, Move Reticle's 2 s) and the sight's weapon is a launcher (ability
+ * 9, FUN_08842950). */
+static bool body_turns_to_fire(const Oke *o)
+{
+    if (!o->motion.s || o->motion.s->turret <= 0)
+        return true;
+    int ws = o->motion.wscript, s = o->readied >= 0 && o->readied < 5 ? o->readied : 0;
+    return ws >= 0x2a && ws <= 0x2e && o->sight_hold <= 0.0f && is_launcher(o->weapon[s]);
+}
+
 /* CBattleOke's turn to its target (FUN_088503e4), each 30 Hz frame with energy and not
- * stunned, before the attack homing. Only Auto Rotate's running mode (+0xb118) is
- * ported here: while the target (FUN_0883d560) is outside the cone (FUN_088206b4 ->
- * FUN_0887e86c: under 4096 across the ground and less than half the width off the
- * body's facing turned by the cone's direction), the body turns so that direction
- * meets it. The angle a to it (FUN_0887e610) scales the speed, 20 (+0xb12c) x
- * min(1, |2a| / pi). During a move (category 1: scripts 1-4, 7-10, 0x18-0x1f) with
- * no turn queued (+0xb59c = -1) it is the turning push for one frame (vtable +0x1fc
- * right / +0x1f4 left, 1/30 s); standing (script 0, nothing queued) the turn script
- * starts with the observer on |a| whole degrees (FUN_088447a4), and a turn it started
- * (+0xb11c) is renewed the same way each frame. Once the target is inside, or the
- * mode is off, a turn it started stops (SetScript 0). */
+ * stunned, before the attack homing; only with a target (FUN_0883d560).
+ *   - Auto Rotate's running mode (+0xb118): the target outside the cone (FUN_088206b4 ->
+ *     FUN_0887e86c: in play, under 4096 across the ground and less than half the width
+ *     off the body's facing turned by the cone's direction) asks for a turn at 20
+ *     (+0xb12c) towards it.
+ *   - Firing (FUN_088418f8) when the body may turn for it (FUN_08841980) asks for a
+ *     turn too, whatever Auto Rotate says: at body table +0x38 x 0.2 (FUN_089ed880),
+ *     with the cone's direction 0, and always as a turning push.
+ *   - Firing Direction (fire control state 3, mode 3, FUN_0883c488) cancels the turn
+ *     unless FUN_08841980 allows it, and the angle is then measured to its direction
+ *     (+0x40, FUN_0883c3f8) instead of the target.
+ * The angle a scales the speed by min(1, |2a| / pi). The turn is a one-frame turning
+ * push (vtable +0x1fc right / +0x1f4 left, 1/30 s) when firing or during a move
+ * (category 1: scripts 1-4, 7-10, 0x18-0x1f) with no turn queued or playing (category
+ * 0x16); standing (script 0, nothing queued) the turn script starts with the observer
+ * on |a| whole degrees (FUN_088447a4), and a turn it started (+0xb11c) is renewed the
+ * same way each frame. With no turn asked for and the mode on, a turn it started
+ * stops (SetScript 0); with the mode off it stops too.
+ * Port's choice: the angle to the target is to its place; the game measures to its
+ * aim point (+0xaf60, FUN_08841a30 -> FUN_0881efcc), not read. */
 static void auto_rotate_tick(Oke *o)
 {
     Oke *e = current_target(o);
-    if (e && o->auto_rot) {
-        float a = wrap180(bearing(o, e->x, e->y) - o->auto_dir);
-        /* FUN_088206b4 counts the target only while it is in play (FUN_0883e1ac) */
-        bool inside = !e->wrecked && hypotf(e->x - o->x, e->y - o->y) < 4096.0f && fabsf(a) < o->auto_half;
-        if (!inside) {
+    if (e) {
+        bool turn = false, firing = false;
+        float dir = 0.0f, speed = 0.0f;
+        if (o->auto_rot) {
+            dir = o->auto_dir;
+            speed = 20.0f;
+            float a = wrap180(bearing(o, e->x, e->y) - dir);
+            /* FUN_088206b4 counts the target only while it is in play (FUN_0883e1ac) */
+            turn = !(!e->wrecked && hypotf(e->x - o->x, e->y - o->y) < 4096.0f && fabsf(a) < o->auto_half);
+        }
+        if (fire_rounds_left(o) && body_turns_to_fire(o)) {
+            uint32_t row = BODY_TABLE + (uint32_t)body_of(o) * 0x68;
+            turn = firing = true;
+            dir = 0.0f;
+            speed = (float)word_at(row + 0x38, 160) * 0.2f;
+        }
+        bool fire_dir = o->aiming && o->aim_mode == 3;
+        if (fire_dir && !body_turns_to_fire(o))
+            turn = false;
+        if (turn) {
+            float a = fire_dir ? wrap180(o->aim_angle - o->heading - dir) : wrap180(bearing(o, e->x, e->y) - dir);
             float k = fabsf(a) / 90.0f; /* |2a| / pi with a in degrees */
-            float speed = 20.0f * (k > 1.0f ? 1.0f : k);
+            speed *= k > 1.0f ? 1.0f : k;
             int ms = o->motion.script;
             bool moving = o->motion.s && ((ms >= 1 && ms <= 4) || (ms >= 7 && ms <= 10) || (ms >= 0x18 && ms <= 0x1f));
-            if (moving && o->motion.turn_queue == -1) {
+            if (firing || (moving && o->motion.turn_queue == -1)) {
                 oke_motion_walk_turn(&o->motion, a > 0.0f, speed, 1.0f / 30.0f);
                 return;
             }
@@ -693,7 +741,7 @@ static void auto_rotate_tick(Oke *o)
                 if (deg != 0)
                     auto_turn_order(o, deg);
             }
-        } else if (o->auto_turning && turn_playing(o)) {
+        } else if (o->auto_rot && o->auto_turning && turn_playing(o)) {
             oke_motion_stop(&o->motion);
             o->scripted = false;
             o->act = ACT_NONE;
@@ -2347,7 +2395,10 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
         aim_as(o, 3, 0);
         set_fire_setting(o, 0);
     }
-    o->aim_angle = (float)b3 * 2.0f; /* stand-in for FUN_089fc4d4 */
+    /* FUN_08841ab8 turns the body's matrix by the chip's angles once, here: the
+     * direction (+0x40) then stays put in the world while the body turns. b3 x 2 as
+     * the yaw is a stand-in for FUN_089fc4d4. */
+    o->aim_angle = wrap180(o->heading + (float)b3 * 2.0f);
     return res;
 }
 
@@ -2567,7 +2618,7 @@ static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
         *ty = o->mark_y;
         *tz = fmaxf(0.0f, o->mark_z - ground_at(o->battle, o->mark_x, o->mark_y));
     } else {
-        float h = (o->heading + o->aim_angle) * DEG;
+        float h = o->aim_angle * DEG;
         *tx = o->x + sinf(h) * 100.0f;
         *ty = o->y - cosf(h) * 100.0f;
     }

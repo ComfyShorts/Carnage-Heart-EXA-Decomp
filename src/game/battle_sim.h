@@ -137,7 +137,7 @@ typedef struct Oke {
     bool aiming;
     int aim_mode;
     bool lead_ok;      /* the fire chip's spread setting is 0 (+0xa318 == 0) */
-    float aim_angle;   /* Firing Direction: degrees from the heading */
+    float aim_angle;   /* Firing Direction: world heading of its direction, degrees */
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
     float raised_t;    /* +0xaf7c: seconds the gun has been fully raised */
     /* The gun aiming (CBattleOke::UpdateTurret, FUN_088509bc): the weight of the

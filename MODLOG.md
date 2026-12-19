@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: The body turns to its target while it fires (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-fire-turn` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `auto_rotate_tick` follows all of
+  `FUN_088503e4`: firing (`fire_rounds_left`, `FUN_088418f8`) on a body that may
+  turn for it (`body_turns_to_fire`, `FUN_08841980`) turns it to the target by a
+  turning push at body table `+0x38` x 0.2; Firing Direction cancels the turn unless
+  `FUN_08841980` allows it and is then measured to its direction. Firing
+  Direction's direction is now fixed in the world at the chip (`FUN_08841ab8`), not
+  turned with the body. New ctest `battle_fire_turn`. `docs/battle.md`: Auto
+  Rotate row.
+- **Why:** the last unported branch of the game's turn-to-target function (gap 2
+  follow-up after PR 201).
+- **Real or guess or not tested:** read from the game's code. Most bodies have a
+  TURRET line, so in the game only their launchers turn them; turret-less bodies
+  (25, 27, 28 checked) turn for any weapon. Not tested on Windows, not compared with
+  PPSSPP. Port mapping: the port has one firing slot, so the sight's slot must be
+  that one. The angle is to the target's place (the game's aim point `+0xaf60` not
+  read).
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: A new body script ends the old script's pushes (gap 2)
 
 - **Date:** 2026-12-19

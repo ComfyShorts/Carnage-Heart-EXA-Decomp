@@ -5161,6 +5161,60 @@ static int walk_speed_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Turning to the target while firing (--fire-turn) ----
+ * FUN_088503e4: while the weapon the sight holds (slot 0 when none) has rounds to fire
+ * (FUN_088418f8) and the body may turn for it (FUN_08841980: no TURRET line, or a
+ * turret firing a launcher), the body turns towards the target by a one-frame turning
+ * push at body table +0x38 x 0.2 x min(1, |2a| / pi), with or without Auto Rotate. */
+static int fire_turn_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    /* Bodies 25, 27 and 28 have no TURRET line; Ferdiad (31) has one (bone 1), as
+     * do most bodies. Weapon 1 is a gun, 23 (Lightning Stunner) a launcher. */
+    static const struct {
+        const char *name;
+        int body, weapon, ammo;
+        int readied; /* Start Reticle's slot (1-5), 0 none */
+        int fire;    /* Select and Fire's slot (1-5) */
+        bool turns;
+    } k[] = {
+        {"no turret (27), gun readied and fired", 27, 1, 200, 2, 2, true},
+        {"no turret (27), nothing readied, slot 2 fired (the sight's slot 1 has no rounds)", 27, 1, 200, 0, 2, false},
+        {"no turret (27), nothing readied, slot 1 fired (the sight's slot)", 27, 1, 200, 0, 1, true},
+        {"turret (31), gun readied and fired", 31, 1, 200, 1, 1, false},
+        {"turret (31), launcher readied and fired", 31, 23, 20, 1, 1, true},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        sw_setup(&b, k[i].body, k[i].fire - 1, k[i].weapon, k[i].ammo);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        kt_place(&b, 1, 80.0f, 80.0f);
+        float ex = e->x, ey = e->y, h0 = o->heading;
+        o->locked = true;
+        o->target = 1;
+        if (k[i].readied)
+            ops->start_reticle(&o->base, k[i].readied - 1);
+        int res = ops->select_fire(&o->base, sw_range(), k[i].fire, 60, 0, 0);
+        float most = 0.0f;
+        for (int f = 0; f < 90; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            float t = remainderf(o->heading - h0, 360.0f);
+            if (fabsf(t) > fabsf(most))
+                most = t;
+        }
+        float off = remainderf(atan2f(ex - o->x, -(ey - o->y)) / 0.017453292f - o->heading, 360.0f);
+        bool ok = res == 0 && (k[i].turns ? most > 30.0f && fabsf(off) < 10.0f : fabsf(most) < 0.5f);
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s %s: chip %d, turned %.1f degrees at most, target %.1f off the facing at 1.5 s (want %s)\n",
+                   ok ? "  " : "FAIL", k[i].name, res, most, off, k[i].turns ? "turned to it" : "no turn");
+    }
+    printf("fire-turn: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5303,6 +5357,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
         else if (!strcmp(argv[i], "--turn-speed")) all = 58;
         else if (!strcmp(argv[i], "--walk-speed")) all = 59;
+        else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5386,6 +5441,7 @@ int main(int argc, char **argv)
                 : all == 57 ? auto_rotate_test(verbose)
                 : all == 58 ? turn_speed_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
+                : all == 60 ? fire_turn_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
