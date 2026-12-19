@@ -6,6 +6,21 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: melee double damage logged as a known difference (gap 2, docs only)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-melee-rate` (not merged)
+- **What changed:** `docs/battle.md`: a new row "Melee damage per swing vs PPSSPP".
+- **Why:** the PR 199 Windows test showed a port swing doing 804 P where PPSSPP did
+  402 P. Traced: not the step rate (the port's collision already runs at 30 Hz, as
+  the game's); the game's hit handler keeps no per-swing record either. The game's
+  knock-down ragdoll throws the body out of the swing; the port's stand-in tilt
+  leaves it there, so later frames of the swing hit again.
+- **Real or guess or not tested:** the reading is real; the hit count comes from a
+  scratch run (victim HP raised to 20000: 5 hits in one swing at 0.350 to 0.783 s,
+  the first knocking it down). No code changed.
+- **Test:** none (docs only).
+
 ## 2026-12-19: melee swings hit team-mates (gap 2, melee friendly fire)
 
 - **Date:** 2026-12-19
