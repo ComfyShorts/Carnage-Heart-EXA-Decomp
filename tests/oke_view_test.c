@@ -16,6 +16,8 @@
 #include <SDL3/SDL.h>
 
 #include "fileio.h"
+#include "gmo.h"
+#include "ge.h"
 #include "gu.h"
 #include "gamedata.h"
 #include "heap.h"
@@ -411,6 +413,63 @@ int main(int argc, char **argv)
         CHECK(drawn == OKE_ID_MAX + 1 && gum_push_misses() == misses,
               "model drawing keeps to the 8-matrix stack: %d bodies, %d pushes with the stack full", drawn,
               gum_push_misses() - misses);
+    }
+
+    /* Back faces are culled (CRender FUN_08b20770 turns GU_CULL_FACE on, front faces
+     * counter-clockwise): the Agrios' two one-sided plates on top of its torso (the
+     * part-dh meshes drawn with paint texture dh06) show from the front, and from
+     * behind only a thin edge, as in PPSSPP. Only those materials are drawn, lighting
+     * off, the camera 16 units in front and then behind. Before the fix (culling off)
+     * this gave 330 pixels from the front and 369 from behind; with it, 330 and 28. */
+    {
+        static _Alignas(64) uint32_t list[0x40000];
+        static ScePspFMatrix4 stack[16];
+        OkeModel *o = okemodel_load(31, 0);
+        Gmo *parts = okemodel_parts_gmo(o), *paint = okemodel_paint_gmo(o);
+        int image = paint ? gmo_find_picture(paint, "dh06") : -1, kept = 0;
+        for (int mi = 0; parts && mi < gmo_material_count(parts); mi++) {
+            bool keep = image >= 0 && gmo_material_file(parts, mi) == image;
+            gmo_set_material_hidden(parts, mi, !keep);
+            kept += keep;
+        }
+        int lit[2] = {0, 0};
+        for (int side = 0; side < 2 && kept > 0; side++) {
+            sceGuInit();
+            sceGumSetMatrixStack(stack, 4, 4, 8, 0);
+            sceGuStart(GU_DIRECT, list, sizeof list);
+            sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+            sceGuOffset(2048 - 240, 2048 - 136);
+            sceGuViewport(2048, 2048, 480, 272);
+            sceGuDisable(GU_DEPTH_TEST);
+            sceGuDisable(GU_LIGHTING);
+            sceGuDisable(GU_BLEND);
+            sceGuDisable(GU_ALPHA_TEST);
+            sceGuDisable(GU_CULL_FACE); /* as the port's screens leave it */
+            sceGuTexFunc(0, 1);
+            sceGuClearColor(0xFF000000);
+            sceGuClear(GU_COLOR_BUFFER_BIT | GU_FAST_CLEAR_BIT);
+            sceGumMatrixMode(GU_PROJECTION);
+            sceGumLoadIdentity();
+            sceGumPerspective(40.0f, 480.0f / 272.0f, 0.5f, 100.0f);
+            sceGumMatrixMode(GU_VIEW);
+            sceGumLoadIdentity();
+            ScePspFVector3 eye = {0.0f, 9.0f, side == 0 ? 16.0f : -16.0f}, at = {0.0f, 5.0f, 0.0f}, up = {0, 1, 0};
+            sceGumLookAt(&eye, &at, &up);
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            okemodel_draw(o, 0);
+            sceGuFinish();
+            sceGuSync(0, 0);
+            const uint32_t *v = (const uint32_t *)psp_ge_vram();
+            for (int y = 0; y < 272; y++)
+                for (int x = 0; x < 480; x++)
+                    lit[side] += v[y * 512 + x] != 0xFF000000u;
+        }
+        CHECK(kept > 0 && lit[0] > 100 && lit[1] * 5 < lit[0],
+              "Agrios dh06 plates (%d material(s)): %d pixels from the front, %d from behind (under a fifth: back "
+              "faces culled)",
+              kept, lit[0], lit[1]);
+        okemodel_free(o);
     }
 
     return failures ? 1 : 0;

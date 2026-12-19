@@ -121,6 +121,8 @@ int okemodel_paint_count(int oke_id);
 int okemodel_body(const OkeModel *m);
 int okemodel_paint_no(const OkeModel *m);
 Gmo *okemodel_paint_gmo(OkeModel *m);
+/* For tests: the body model (part.gmo). */
+Gmo *okemodel_parts_gmo(OkeModel *m);
 int okemodel_paint_texture_count(const OkeModel *m);
 /* Texture i's palettes: as drawn, the paint's source colours, the main / accent mask;
  * their entry count, 0 if the texture has none. */

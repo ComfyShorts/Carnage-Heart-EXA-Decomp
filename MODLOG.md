@@ -6,6 +6,38 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: OKE bodies are drawn with back faces culled (gap 2, Agrios yellow blocks)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-cull` (not merged)
+- **What changed:** `src/game/okemodel.c` `draw_bones()` turns back-face culling on
+  (counter-clockwise front faces) while it draws an OKE body, then puts the old state
+  back. Every screen that draws OKEs goes through it (battle, OKE Configuration,
+  Snapshot, part viewer, Software angle views, model viewer). `okemodel_parts_gmo()`
+  added for the test. `tests/oke_view_test.c`: new check "Agrios dh06 plates".
+- **Why:** the Windows and PPSSPP shots of PR 187 showed two yellow blocks behind the
+  Agrios' head and small clear pieces at the ends of its shoulder wings, on every
+  loadout and on main. They are one-sided plates in the body model (`part-dh`,
+  material `dh06`). The game draws with culling on (the frame's reset state
+  `FUN_08b20770`: `sceGuEnable(CULL_FACE)`, `sceGuFrontFace(1)`), so from behind they
+  vanish; the port drew OKEs with culling off.
+- **Real or guess or not tested:**
+  - the game's reset state and the GMO runtime's state bits (`FUN_08b64170`): real, read.
+  - the blocks are material 64 (`dh06`): real (hiding that one material in the port
+    removed exactly the blocks).
+  - the test fails without the fix (369 pixels from behind) and passes with it (28): real.
+  - a cloud battle shot from behind shows only the plates' thin edge, like PPSSPP: real
+    (cloud, low resolution).
+  - the clear wing-end pieces going away: **not checked** in the cloud (too small at
+    that resolution); expected from the same cause.
+  - Windows and PPSSPP comparison: **not tested** yet.
+- **How to test:** `ctest -R oke_view`. In the game: a battle with an Agrios seen from
+  behind; the two blocks behind the head and the clear wing-end pieces should be gone,
+  as in PPSSPP.
+- **Docs updated:** `docs/graphics.md` "OKE bodies: back faces culled".
+- **Known gaps:** a material's own culling state (render state 3) isn't read; flying
+  broken pieces are still drawn without culling.
+
 ## 2026-12-19: Battle: OKEs carry their card's weapon shapes (gap 2, 2.13)
 
 - **Date:** 2026-12-19
