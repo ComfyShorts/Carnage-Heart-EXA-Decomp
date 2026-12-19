@@ -5211,6 +5211,46 @@ static int fire_turn_test(int verbose)
             printf("%s %s: chip %d, turned %.1f degrees at most, target %.1f off the facing at 1.5 s (want %s)\n",
                    ok ? "  " : "FAIL", k[i].name, res, most, off, k[i].turns ? "turned to it" : "no turn");
     }
+    /* FUN_088509bc: while the launcher's fire script plays, no mount is aimed, so the
+     * script's own pose holds it: Ferdiad's points straight up (PPSSPP, 2026-12-19);
+     * the port used to aim it level at the target. Measured: the launcher mount's
+     * aim bone's +z (the barrel) in the world, its upward part at its highest. */
+    {
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        kt_place(&b, 1, 120.0f, 0.0f);
+        float ex = e->x, ey = e->y;
+        o->locked = true;
+        o->target = 1;
+        ops->start_reticle(&o->base, 0);
+        for (int f = 0; f < 30; f++) { /* the gun comes up, aimed */
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+        }
+        const OkeScripts *sc = o->motion.s;
+        int bone = sc ? sc->mount_aim[0] : -1;
+        float pf[12], before = -2.0f, up = -2.0f;
+        if (bone > 0 && oke_skel_frame(sc, &o->motion.cur, bone, pf))
+            before = pf[7];
+        int res = ops->select_fire(&o->base, sw_range(), 1, 3, 0, 0);
+        bool played = false;
+        for (int f = 0; f < 90; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            played |= o->motion.wscript == 0x2a;
+            if (bone > 0 && o->motion.wscript == 0x2a && oke_skel_frame(sc, &o->motion.cur, bone, pf) && pf[7] > up)
+                up = pf[7];
+        }
+        if (getenv("FT_POSE"))
+            printf("pose: bone %d, before %.3f, highest while firing %.3f\n", bone, before, up);
+        bool ok = res == 0 && played && up > 0.9f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Ferdiad's launcher while its fire script plays: barrel's upward part %.2f at most (aimed before: "
+                   "%.2f; want over 0.9, straight up)\n",
+                   ok ? "  " : "FAIL", up, before);
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }
