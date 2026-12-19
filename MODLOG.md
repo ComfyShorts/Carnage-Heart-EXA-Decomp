@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: battle HUD HIT / DAMAGE list (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-damage-list` (not merged; built
+  on `claude/project-thread-s2fc7q-weapon-name`)
+- **What changed:** `src/game/battle_sim.c/.h`: `Battle.dmg_log`, the scene's damage
+  history of one step (`log_damage` at every HP loss: shell and melee hits with the
+  shooter, `lose_hp` without one), cleared at the start of `battle_sim_step`. New
+  `src/game/battle_damage_list.c/.h` (`CIndicatorDamageConsole` lines);
+  `src/game/battle.c` updates it with the program log and draws it in window 8
+  (`draw_damage_list`); the HUD text queue holds 96 lines (was 48). Tests:
+  `hud_radar` 9 new checks, new ctest `battle_damage_log`.
+- **Why:** the PPSSPP shots of gap 2 show a list at the top right, green "HIT nn P"
+  for hits dealt and red "DAMAGE nn P" for hits taken; the port showed nothing.
+- **Real or guess or not tested:**
+  - update `FUN_08902674`, draw `FUN_08902940`, the line rules (`FUN_08902b70`,
+    `FUN_08902cb0`), the ring (`FUN_08b7ee4c`), the history (`FUN_0883d7f4`,
+    `FUN_089ecf80`, cleared by `FUN_088689c8`): real, read. Texts, format, colours
+    read from the EBOOT at run time.
+  - the hit's attacker = `Shot.from`: the game passes the hit record's +0x14; that it
+    is the shooter is inferred (PPSSPP shows HIT on the shooter's list).
+  - the text queue size 96: port choice (the game's queue size not read).
+  - layout vs PPSSPP: matched with made-up hits (temporary hack, removed). A real
+    battle's list: **not tested** on screen (the cloud test battles don't fire),
+    **not compared with PPSSPP**. Windows: **not tested**.
+
 ## 2026-12-19: battle HUD weapon name box (gap 2)
 
 - **Date:** 2026-12-19

@@ -6,6 +6,7 @@
 #include "battle_pause.h"
 #include "battle_warning.h"
 #include "battle_weapon_name.h"
+#include "battle_damage_list.h"
 #include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
@@ -431,6 +432,7 @@ static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
 static WeaponName g_wname; /* CIndicatorWeaponName (see draw_weapon_name) */
+static DamageList g_dlist; /* CIndicatorDamageConsole (see draw_damage_list) */
 static BattleWarning g_warn; /* CIndicatorWarning */
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
 static struct {
@@ -600,6 +602,7 @@ static bool start_battle(void)
     console_reset();
     g_weapon_clock = 0.0f;
     weapon_name_reset(&g_wname);
+    damage_list_reset(&g_dlist);
     battle_warning_reset(&g_warn);
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
@@ -2828,7 +2831,7 @@ typedef struct HudText {
     uint8_t style, align, color;
 } HudText;
 
-static HudText g_hud_text[48];
+static HudText g_hud_text[96]; /* port: room for every window's lines */
 static int g_hud_texts;
 
 /* FUN_08903234: queue a string. */
@@ -3332,6 +3335,40 @@ static void draw_console(const Oke *me)
         if (l->command != PGCHIP_RETURN)
             hud_text_queue(ed_string_at(CONSOLE_RESULTS, l->result, s, sizeof s), w.x + 0x43, y, 2, 0, color);
         hud_text_queue(ed_string_at(CONSOLE_COMMANDS, l->command, s, sizeof s), w.x + 0x42, y, 2, 1, color);
+    }
+}
+
+/* CIndicatorDamageConsole's draw (FUN_08902940; battle_damage_list.c keeps the
+ * lines), in window 8: the watched OKE's lines, oldest first, queued for the font
+ * like the program log. */
+#define DLIST_LABELS 0x0047B458u /* 0x08c7f458: "HIT", "DAMAGE" */
+#define DLIST_SUFFIX 0x0047B460u /* 0x08c7f460: " P" */
+#define DLIST_FMT 0x003EDF68u    /* 0x08bf1f68: "%d%s" */
+#define DLIST_COLORS 0x003EDD00u /* 0x08bf1d00: HUD colour by category */
+
+static void draw_damage_list(const Oke *me)
+{
+    int i = me->index;
+    if (i < 0 || i >= DLIST_OKES)
+        return;
+    /* FUN_08902e3c: the two labels share a 16-character buffer */
+    char label[2][17], fmt[16], suffix[16], s[16];
+    ed_string_at(DLIST_LABELS, 0, label[0], sizeof label[0]);
+    ed_string_at(DLIST_LABELS, 1, label[1], 17 - strlen(label[0]));
+    ed_string_at(DLIST_SUFFIX, 0, suffix, sizeof suffix);
+    ed_string(DLIST_FMT, fmt, sizeof fmt);
+    if (strcmp(fmt, "%d%s"))
+        snprintf(fmt, sizeof fmt, "%%d%%s");
+    HudRect w = hud_window(WND_DAMAGE);
+    int y = w.y + 1;
+    for (int pos = g_dlist.begin[i]; pos < g_dlist.end[i]; pos++, y += 8 - 1) {
+        const DamageLine *l = &g_dlist.line[i][pos % DLIST_LINES];
+        if (!l->used || l->category < 0 || l->category > 1)
+            continue;
+        int color = (int)gamedata_word(DLIST_COLORS + 4u * (uint32_t)l->category, 0);
+        hud_text_queue(label[l->category], w.x + 0x10, y, 2, 0, color);
+        snprintf(s, 7, fmt, l->value, suffix); /* FUN_08902dc0: 7 bytes, 6 characters */
+        hud_text_queue(s, w.x + 0x48, y, 1, 0, color);
     }
 }
 
@@ -4268,6 +4305,8 @@ static void draw_hud(void)
         draw_chip_area(me, shown[WND_CHIPS_C3] ? WND_CHIPS_C3 : WND_CHIPS);
     if (console)
         draw_console(me);
+    if (shown[WND_DAMAGE])
+        draw_damage_list(me);
     if (shown[WND_WEAPON]) {
         draw_weapons(me);
         draw_weapon_name(me);
@@ -4452,6 +4491,7 @@ static void replay_play(float dt)
         battle_sim_step(&g_b, st->dt);
         debris_step(st->dt);
         console_update();
+        damage_list_update(&g_dlist, g_b.dmg_log, g_b.n_dmg_log, st->dt); /* FUN_08902674 */
         g.play_at++;
         ran++;
     }
@@ -4768,6 +4808,7 @@ int battle_mode_update(float dt)
                 debris_step(step_dt);
                 replay_record_second(&g_b);
                 console_update(); /* FUN_08915348 -> FUN_08908070, each battle update */
+                damage_list_update(&g_dlist, g_b.dmg_log, g_b.n_dmg_log, step_dt); /* FUN_08902674 */
             }
             if (g.net ? stepped > 0 : steps > 0) { /* FUN_0891312c: the weapon window's 0.5 s blink clock */
                 g_weapon_clock += dt;

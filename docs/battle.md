@@ -1337,7 +1337,7 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: the effect library plays the muzzle flashes, hit sparks, part bursts
   and blasts with the game's models (see "Effects, explosions"), and bullets' ground hits; dust,
   thrusters and the flamethrower billboards aren't ported.
-- **HUD**: the other indicator windows (damage console, counter channel, alerts), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **HUD**: the other indicator windows (counter channel, alerts), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts, bullets' ground hits and the music play ("Battle sounds"); the movement
@@ -1417,6 +1417,21 @@ screen. See "Music" in `docs/screens.md`.
   (e^-4 + 1) - e^(-4t/d); a new watched OKE takes its slot without that. **Real**
   (read). The rest place matched the PPSSPP shots (cloud shot, "W1 Argon Beam Gun");
   the swap and the red name are covered by `hud_radar` only, **not compared with
+  PPSSPP**.
+- **HIT / DAMAGE list** (`CIndicatorDamageConsole`, ported 2026-12-19,
+  `battle_damage_list.c`), in window 8. Each battle update (`FUN_08915348` ->
+  `FUN_08902674`) sums the scene's damage history (`COkeDamageHistory`, `Battle.dmg_log`:
+  every `FUN_0883d7f4` call of that update, cleared at its start by `FUN_088689c8`) per
+  OKE: dealt = HIT, lost = DAMAGE (losses without an attacker, such as overheating,
+  the wall or the self-destruct, are DAMAGE too). Within 1/3 s of the OKE's last line
+  a sum of the same category adds to it (at most 9999); otherwise a new line, HIT
+  first; 9 lines a ring. Draw `FUN_08902940`: the watched OKE's lines, oldest first,
+  from (x + 0x10, y + 1), 7 apart, label (`0x08c7f458`) in style 2, amount ("%d%s",
+  " P", 6 characters) at x + 0x48 in style 1, HUD colour `0x08bf1d00[category]`
+  (green, red). **Real** (read). The attacker of a shell's hit is the hit record's
+  +0x14, taken as the port's `Shot.from` (the shooter; matches PPSSPP showing HIT for
+  hits dealt). Layout checked in a cloud battle with made-up hits (a temporary hack,
+  removed) against PPSSPP sheet 2.3a; a real battle's list: **not compared with
   PPSSPP**.
 - **Program log** (`CIndicatorPgChipConsole`, `FUN_08908244`), in window 7: the last
   9 chips each OKE ran, from the chip history at each battle update, command

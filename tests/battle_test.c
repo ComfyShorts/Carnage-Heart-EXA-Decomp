@@ -4265,6 +4265,50 @@ static int stunner_test(int verbose)
     return ok ? 0 : 1;
 }
 
+/* --damage-log: the scene's damage history (COkeDamageHistory, FUN_0883d7f4 ->
+ * FUN_089ecf80), which the HUD's HIT / DAMAGE list sums: each step's list holds only
+ * that step's losses, a shell's hit is recorded with the shooter as the attacker and
+ * its amount is the HP the target lost; overheating is recorded without an attacker. */
+static int damage_log_test(int verbose)
+{
+    static Battle b;
+    g_sw_ahead = 50.0f;
+    sw_setup(&b, 1, 0, 23, 40);
+    g_sw_ahead = SW_AHEAD;
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 0);
+    int hits = 0, bad = 0;
+    for (int f = 0; f < (int)(20.0f / SW_DT); f++) {
+        if (o->firing < 0 && o->pod_rounds <= 0 && f % 15 == 0)
+            ops->select_fire(&o->base, sw_range(), 1, 1, 0, 0);
+        int hp = e->hp;
+        battle_sim_step(&b, SW_DT);
+        int sum = 0;
+        for (int k = 0; k < b.n_dmg_log; k++) {
+            const BattleDamage *d = &b.dmg_log[k];
+            if (d->victim == 1 && d->attacker == 0)
+                sum += d->amount;
+            else if (d->victim != 1 || d->attacker != -1)
+                bad++;
+        }
+        if (e->hp > 0 && sum != hp - e->hp)
+            bad++;
+        hits += sum > 0;
+    }
+    /* overheating (FUN_0884fa9c): 1 a step, no attacker */
+    int n0 = 0;
+    e->heat = e->heat_max * 2; /* (the step cools it first) */
+    battle_sim_step(&b, SW_DT);
+    for (int k = 0; k < b.n_dmg_log; k++)
+        n0 += b.dmg_log[k].victim == 1 && b.dmg_log[k].attacker == -1 && b.dmg_log[k].amount >= 1;
+    bool ok = hits > 0 && bad == 0 && n0 == 1;
+    if (verbose || !ok)
+        printf("%s damage log: %d steps with hits by OKE 0, %d wrong entries, overheat entries %d\n", ok ? "  " : "FAIL",
+               hits, bad, n0);
+    return ok ? 1 : -1;
+}
+
 /* --aim-part: where an OKE is aimed at (FUN_0883e2c4). Without a sight location the
  * centre of the target's BODYBONE bone's boxes; with Change Sight Location's part
  * (+0x9f80) the boxes of that weapon mount's bone while a weapon is fitted there and
@@ -4473,6 +4517,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--aim-part")) all = 46;
         else if (!strcmp(argv[i], "--empty-event")) all = 49;
         else if (!strcmp(argv[i], "--burning")) all = 47;
+        else if (!strcmp(argv[i], "--damage-log")) all = 50;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4546,6 +4591,7 @@ int main(int argc, char **argv)
                 : all == 49 ? empty_event_test(verbose)
                 : all == 48 ? muzzle_light_test(verbose)
                 : all == 47 ? burning_test(verbose)
+                : all == 50 ? damage_log_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

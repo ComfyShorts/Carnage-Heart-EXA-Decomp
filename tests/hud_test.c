@@ -11,6 +11,9 @@
  *   - CIndicatorWeaponName's swap (battle_weapon_name.c, FUN_08914470 / FUN_0891464c):
  *     no swap on the first OKE or a new OKE, the old name sliding down and out while
  *     the new one slides in over the swap's length, the rest place y 156.
+ *   - CIndicatorDamageConsole's lines (battle_damage_list.c, FUN_08902674): HIT for
+ *     the attacker, DAMAGE for the OKE hit, added to the last line within 1/3 s,
+ *     at most 9999, 9 lines a ring.
  *
  *   chexa-hud-test [--elf EBOOT.elf] [-v] */
 #include <math.h>
@@ -20,6 +23,7 @@
 #include "battle.h"
 #include "battle_warning.h"
 #include "battle_weapon_name.h"
+#include "battle_damage_list.h"
 #include "gamedata.h"
 
 static int failures, verbose;
@@ -179,6 +183,66 @@ static void weapon_name_checks(void)
     CHECK(n == 0, "slot 4 without a mount: nothing");
 }
 
+static void damage_list_checks(void)
+{
+    static DamageList d;
+    const float dt = 1.0f / 30.0f;
+    damage_list_reset(&d);
+    /* OKE 0 hits OKE 1 for 92: a HIT line on 0, a DAMAGE line on 1 */
+    BattleDamage hit = {1, 0, 92};
+    damage_list_update(&d, &hit, 1, dt);
+    CHECK(d.end[0] - d.begin[0] == 1 && d.line[0][0].used && d.line[0][0].category == 0 && d.line[0][0].value == 92,
+          "OKE 0 hit OKE 1 for 92: HIT 92 on OKE 0");
+    CHECK(d.end[1] - d.begin[1] == 1 && d.line[1][0].category == 1 && d.line[1][0].value == 92,
+          "and DAMAGE 92 on OKE 1");
+    /* 9 updates later (0.3 s, still within 1/3 s): adds to the same lines */
+    for (int i = 0; i < 8; i++)
+        damage_list_update(&d, NULL, 0, dt);
+    BattleDamage hit2 = {1, 0, 64};
+    damage_list_update(&d, &hit2, 1, dt);
+    CHECK(d.end[0] - d.begin[0] == 1 && d.line[0][0].value == 156, "a second hit 0.3 s later: HIT 156, one line");
+    /* 11 quiet updates (0.367 s): the next hit makes a new line */
+    for (int i = 0; i < 11; i++)
+        damage_list_update(&d, NULL, 0, dt);
+    damage_list_update(&d, &hit2, 1, dt);
+    CHECK(d.end[0] - d.begin[0] == 2 && d.line[0][1].value == 64, "after 0.367 s quiet: a new line HIT 64");
+    /* a hit taken right after a hit dealt: a new DAMAGE line (another category) */
+    BattleDamage taken = {0, 1, 30};
+    damage_list_update(&d, &taken, 1, dt);
+    CHECK(d.end[0] - d.begin[0] == 3 && d.line[0][2].category == 1 && d.line[0][2].value == 30,
+          "a hit taken next update: a new DAMAGE 30 line");
+    /* a loss without an attacker (overheating): DAMAGE only */
+    BattleDamage heat = {2, -1, 1};
+    damage_list_update(&d, &heat, 1, dt);
+    CHECK(d.end[2] - d.begin[2] == 1 && d.line[2][0].category == 1, "overheating on OKE 2: DAMAGE 1, no HIT anywhere");
+    /* both in one update: HIT first, then DAMAGE */
+    damage_list_reset(&d);
+    BattleDamage both[2] = {{3, 4, 10}, {4, 3, 20}};
+    damage_list_update(&d, both, 2, dt);
+    CHECK(d.end[4] - d.begin[4] == 2 && d.line[4][0].category == 0 && d.line[4][0].value == 10 &&
+              d.line[4][1].category == 1 && d.line[4][1].value == 20,
+          "dealt 10 and took 20 in one update: HIT 10 then DAMAGE 20");
+    /* 9999 at most: the rest is a new line */
+    damage_list_reset(&d);
+    BattleDamage big = {1, 0, 9990};
+    damage_list_update(&d, &big, 1, dt);
+    BattleDamage more = {1, 0, 20};
+    damage_list_update(&d, &more, 1, dt);
+    CHECK(d.end[0] - d.begin[0] == 2 && d.line[0][0].value == 9999 && d.line[0][1].value == 11,
+          "9990 + 20: 9999 and a new line of 11");
+    /* the ring keeps the last 9 */
+    damage_list_reset(&d);
+    for (int i = 0; i < 12; i++) {
+        BattleDamage h = {1, 0, i + 1};
+        damage_list_update(&d, &h, 1, dt);
+        for (int k = 0; k < 11; k++)
+            damage_list_update(&d, NULL, 0, dt);
+    }
+    CHECK(d.end[0] - d.begin[0] == 9 && d.line[0][d.begin[0] % DLIST_LINES].value == 4 &&
+              d.line[0][(d.end[0] - 1) % DLIST_LINES].value == 12,
+          "12 lines: the last 9 kept (4 .. 12)");
+}
+
 int main(int argc, char **argv)
 {
     const char *elf = NULL;
@@ -209,6 +273,7 @@ int main(int argc, char **argv)
 
     warning_checks();
     weapon_name_checks();
+    damage_list_checks();
 
     /* the model's heat colour (FUN_08851d30): white below 70%, orange (255, 128, 0)
      * at 100% and over, the shield's 0xffffc0c0 over both */
