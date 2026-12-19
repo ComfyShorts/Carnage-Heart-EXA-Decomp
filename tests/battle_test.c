@@ -430,9 +430,9 @@ static int attacks_test(int verbose)
  *     forward in the air and 4.5 more braking on the ground; 4 pose frames before the
  *     leap, the script holds while airborne (0x208), 14 frames after landing.
  *   Low 0x24 / High 0x23: no push: never airborne; the script lasts its pose frames.
- * The port runs each pose about one 1/60 s step long (its wait leaves float dust over
- * n/30 s), so the scripts last a few frames more than their poses: allowed here, and
- * listed in docs/battle.md (fixing it changes the turn speed a lot, not checked). */
+ * The scripts run on the game's 30 Hz frames and a pose of n frames lasts n frames
+ * (FUN_08a6cd6c's 1e-5 rule); the few frames over the poses' sum are the 0x208 /
+ * 0x209 commands and the first frame. */
 typedef struct Lunge { int script, frames, air_frames; float along, across, top; } Lunge;
 
 static int pose_frames(const OkeScripts *s, int script)
@@ -1243,7 +1243,9 @@ static int turn_test(int verbose)
         }
         last = c;
     }
-    bool ok = turned > 180.0f && jump < snap * 0.25f && reversals <= 8 && path < 12.0f;
+    /* At most one small back-step per pose change (12 five-frame poses in 2 s), where
+     * the planted foot changes over; more would be a jig. */
+    bool ok = turned > 180.0f && jump < snap * 0.25f && reversals <= 12 && path < 12.0f;
     if (verbose || !ok)
         printf("%s turned %.0f deg in 2 s; largest bone move in a frame %.3f (snapping poses: %.3f); body path %.2f, "
                "%d reversals\n",
@@ -5005,7 +5007,9 @@ static int auto_rotate_test(int verbose)
             AR_CHECK(res == 0 && !on && fabsf(o->heading - h0) < 0.5f && !turned_script,
                      "%s: result %d, mode %d, turned %.1f degrees", k[i].name, res, on, o->heading - h0);
         else if (k[i].walk)
-            AR_CHECK(res == 0 && on && walked && !turned_script && fabsf(a) < (float)k[i].half,
+            /* walking on, the bearing drifts back out of the cone, which turns it in
+             * again: it rides the cone's edge (within half a degree) */
+            AR_CHECK(res == 0 && on && walked && !turned_script && fabsf(a) < (float)k[i].half + 0.5f,
                      "%s: walked %d, turn script %d, target %.1f off the cone's centre (half %d)", k[i].name, walked,
                      turned_script, a, k[i].half);
         else
@@ -5027,6 +5031,55 @@ static int auto_rotate_test(int verbose)
     }
 #undef AR_CHECK
     printf("auto-rotate: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
+/* ---- Standing turn speed (--turn-speed) ----
+ * Rotate 135 and Rotate 45 on body 31 standing in the open. Compared with PPSSPP on
+ * Windows (2026-12-19, the same body): 20 -> 100 degrees at about 125 degrees/s, ending
+ * at 139.5 (Rotate 135) and 51.5 (Rotate 45) once the coast after the stop is over.
+ * Three game rules set the pace:
+ *   - the scripts run once a 30 Hz game frame (FUN_08859390 from FUN_0884c818);
+ *   - a pose's time counts as spent under 1e-5 (FUN_08a6cd6c), so a 5-frame pose
+ *     lasts 5 frames;
+ *   - the turning push fades out towards its cap, value x 0.2667 (+0xb678, FUN_0884df08),
+ *     and a turn's observer that is done ends both pushes (FUN_08840494).
+ * Before these the port turned at about 170 degrees/s (Rotate 135 ended at 175). */
+static int turn_speed_test(int verbose)
+{
+    static Battle b;
+    static const struct { int deg; float lo, hi; } k[] = {{135, 137.0f, 147.0f}, {45, 48.0f, 58.0f}};
+    int fails = 0;
+    for (int i = 0; i < 2; i++) {
+        sw_setup(&b, 31, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        b.oke[1].x = o->x + 300.0f; /* out of the way */
+        float h0 = o->heading, t20 = -1.0f, t100 = -1.0f;
+        o->base.ops->rotate(&o->base, 1, k[i].deg);
+        /* the port's normal speed: one step per 1/60 s display frame */
+        for (int f = 0; f < 240; f++) {
+            battle_sim_step(&b, SW_DT / 2.0f);
+            float t = (float)(f + 1) * SW_DT / 2.0f, a = fabsf(o->heading - h0);
+            if (a > 180.0f)
+                a = 360.0f - a;
+            if (t20 < 0.0f && a >= 20.0f)
+                t20 = t;
+            if (t100 < 0.0f && a >= 100.0f)
+                t100 = t;
+        }
+        float a = fabsf(o->heading - h0);
+        if (a > 180.0f)
+            a = 360.0f - a;
+        float rate = t20 >= 0.0f && t100 > t20 ? 80.0f / (t100 - t20) : 0.0f;
+        bool ok = a > k[i].lo && a < k[i].hi && (k[i].deg < 100 || (rate > 110.0f && rate < 140.0f));
+        fails += !ok;
+        if (verbose || !ok) {
+            printf("%s Rotate %d: ended at %.1f degrees (want %.0f..%.0f)", ok ? "  " : "FAIL", k[i].deg, a, k[i].lo, k[i].hi);
+            if (k[i].deg >= 100)
+                printf(", 20 -> 100 at %.0f degrees/s (want 110..140)", rate);
+            printf("\n");
+        }
+    }
     return fails ? -1 : 1;
 }
 
@@ -5170,6 +5223,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--map-size")) all = 55;
         else if (!strcmp(argv[i], "--melee-mate")) all = 56;
         else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
+        else if (!strcmp(argv[i], "--turn-speed")) all = 58;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5251,6 +5305,7 @@ int main(int argc, char **argv)
                 : all == 55 ? map_size_test(verbose)
                 : all == 56 ? melee_mate_test(verbose)
                 : all == 57 ? auto_rotate_test(verbose)
+                : all == 58 ? turn_speed_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)

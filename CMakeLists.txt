@@ -444,6 +444,9 @@ set_tests_properties(battle_melee_mate PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_auto_rotate COMMAND chexa-battle-test --auto-rotate -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_auto_rotate PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_turn_speed COMMAND chexa-battle-test --turn-speed -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_turn_speed PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_keep_target COMMAND chexa-battle-test --keep-target -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_keep_target PROPERTIES SKIP_RETURN_CODE 77)

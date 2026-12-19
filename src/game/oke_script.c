@@ -688,8 +688,11 @@ static float by_load(const OkeMotion *m, float v, int mod, float k)
 void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t)
 {
     int ch = right ? 1 : 0;
-    if (t != 0.0f)
+    if (t != 0.0f) {
         m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
+        /* +0xb678 = v x 0x08cce2cc (0x3e888889, set at start-up by FUN_08855f0c) */
+        m->spin_cap = 0.26666668f * fabsf(v) / DEG;
+    }
     m->spin_t[ch] = t;
     m->energy_used += fabsf(v) / SPIN_SCALE * 0.6f * t;
 }
@@ -744,9 +747,13 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
     float h = heading * DEG;
     float fwd[2] = {sinf(h), -cosf(h)}, right[2] = {cosf(h), sinf(h)};
     if (*wait > 0.0f) {
+        /* FUN_08a6cd6c: the pose's time left goes down by the frame's step and
+         * counts as spent under 1e-5 (stored as 0), which FUN_0884922c tests: a
+         * pose of n frames lasts n frames, not one more for the float dust. */
         *wait -= dt;
-        if (*wait > 0.0f)
+        if (*wait >= 1e-5f)
             return;
+        *wait = 0.0f;
         (*pcp)++;
     }
     for (int guard = 0; (*pcp) < count && guard < 64; guard++) {
@@ -772,14 +779,9 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
             break;
         }
         case 0x204: case 0x205: {
-            int ch = c->cmd - 0x204;
-            float v = by_load(m, c->value * SPIN_SCALE, c->mod, 0.4f);
-            if (t != 0.0f)
-                /* FUN_088484f8 / FUN_088485cc: 0x204 spins about +y (counter-clockwise
-                 * from above, a left turn), 0x205 about -y */
-                m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
-            m->spin_t[ch] = t;
-            m->energy_used += fabsf(v) / SPIN_SCALE * 0.6f * t;
+            /* FUN_088484f8 / FUN_088485cc: 0x204 spins about +y (counter-clockwise
+             * from above, a left turn), 0x205 about -y */
+            oke_motion_walk_turn(m, c->cmd == 0x205, by_load(m, c->value * SPIN_SCALE, c->mod, 0.4f), t);
             (*pcp)++;
             break;
         }
@@ -1020,8 +1022,15 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
 
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
 {
-    run_script(m, dt, *heading, 0);
-    run_script(m, dt, *heading, 1);
+    /* CBattleOkeAction::Update (FUN_08859390) runs once a game frame with the frame's
+     * step, 1/30 s at the game's 30 fps (FUN_0884c818), before the physics: a pose's
+     * time is spent in whole 30 Hz frames, so a script plays at the game's pace.
+     * Stepped at the display's 1/60 s the poses ended up to half a frame sooner and
+     * the turn script turned about a third faster than in PPSSPP (gap 2). */
+    for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
+        run_script(m, 1.0f / 30.0f, *heading, 0);
+        run_script(m, 1.0f / 30.0f, *heading, 1);
+    }
     /* FUN_0884df08, in 1/60 s steps. */
     for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
         float st = left < 1.0f / 60.0f ? left : 1.0f / 60.0f;
@@ -1040,9 +1049,19 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
                 if (m->push_t[i] < 1e-5f)
                     m->push_t[i] = 0.0f;
             }
+        /* FUN_0884df08: while the body doesn't already spin against either push
+         * (spin . push >= 0 for both), each push is scaled by (cap - |spin|) / cap,
+         * 0 at or over the cap (+0xb678): a turn script's spin levels off below it. */
+        float spin_k = 1.0f;
+        bool along = true;
+        for (int i = 0; i < 2; i++)
+            if (m->spin_t[i] > 0.0f && m->omega * m->spin[i] < 0.0f)
+                along = false;
+        if (along && m->omega != 0.0f && m->spin_cap != 0.0f)
+            spin_k = fmaxf(0.0f, m->spin_cap - fabsf(m->omega)) / m->spin_cap;
         for (int i = 0; i < 2; i++)
             if (m->spin_t[i] > 0.0f) {
-                alpha += m->spin[i];
+                alpha += m->spin[i] * spin_k;
                 pushed = true;
                 m->spin_t[i] -= st;
                 if (m->spin_t[i] < 1e-5f)

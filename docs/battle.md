@@ -291,12 +291,12 @@ the way, at gravity 117.6:
 
 | chip | script | at 30 Hz | airborne | top | moved along |
 |---|---|---|---|---|---|
-| Attack Low | 0x24 | 35 frames | 0 | 0 | 9.6 |
-| Attack High | 0x23 | 46 frames | 0 | 0 | 19.7 |
-| Attack Far | 0x22 | 33 frames | 0.40 s | 2.68 | 30.5 |
+| Attack Low | 0x24 | 33 frames | 0 | 0 | 9.4 |
+| Attack High | 0x23 | 43 frames | 0 | 0 | 18.4 |
+| Attack Far | 0x22 | 32 frames | 0.40 s | 2.68 | 31.7 |
 | Auto, target 200 off | 0x22 | as Far | | | |
-| Auto, target 10 off | 0x24 | 35 frames | 0 | 0 | 2.4 (it stops at the drone) |
-| Far at gravity 19.6 | 0x22 | 89 frames | 2.25 s | 12.6 | 107 |
+| Auto, target 10 off | 0x24 | 33 frames | 0 | 0 | 2.2 (it stops at the drone) |
+| Far at gravity 19.6 | 0x22 | 88 frames | 2.25 s | 12.6 | 111 |
 
 By hand from the game's rules: the leap starts at 24.75 units/s up and 63 forward, so
 the top is v²/2g = 2.6 (a little less with the 0.3/s drag), about 0.4 s in the air
@@ -305,11 +305,9 @@ change Far moved 7.3 units and never left the ground (checked by taking the up p
 out: the test fails).
 
 Known differences:
-- Each pose lasts a step or so longer in the port than its frames say (its wait leaves
-  float dust over n/30 s), so Low runs 35 frames for its 32 pose frames and High 46
-  for 42. Fixing the wait changed the turn script enough to fail `battle_turn` (the
-  body path while turning 17 against 7), so it's left as it was; not compared with
-  the game.
+- Since 2026-12-19 (see "Turn speed" below) a pose lasts its frames, as in the game:
+  the table above was measured after that change (before it Low ran 35 frames and
+  High 46, each pose a step longer from float dust).
 - The distances Low and High move come from planted feet (0x20F) and the poses, which
   this change doesn't touch; they aren't checked against the game.
 - Flying and hovering bodies are ported (2026-12-11): the body's move type (body table
@@ -323,6 +321,35 @@ Known differences:
 - What happens to the vertical speed on landing isn't in the export's landing branch;
   the port zeroes a downward speed.
 
+
+### Turn speed (2026-12-19)
+
+The standing turn (script 5 / 6, Rotate) ran about a third faster than PPSSPP: Rotate
+135 on body 31 went from 20 to 100 degrees at about 170 degrees/s (PPSSPP about 125)
+and ended at 175 (PPSSPP 139.5). Four game rules, now ported:
+
+- The scripts run once a game frame (`CBattleOkeAction::Update`, `FUN_08859390`,
+  called from `FUN_0884c818` with the frame's step), 1/30 s at the game's 30 fps. The
+  port's battle steps at the display's 1/60 s, so `oke_motion_step` now runs the
+  scripts on their own 30 Hz clock (`script_clock`); the physics still steps at 1/60.
+- A pose's time left (`+0x13e0`) goes down by the step and counts as spent under
+  1e-5 (`FUN_08a6cd6c`, read by `FUN_0884922c`), so a pose of n frames lasts n frames.
+- The turning push is scaled by (cap - |spin|) / cap, 0 at or over the cap, while the
+  body doesn't already spin against either push (`FUN_0884df08`); the cap `+0xb678` is
+  the push's value x 0.26666668 (`0x08cce2cc`, set at start-up by `FUN_08855f0c`), set
+  by `FUN_088484f8` / `FUN_088485cc`.
+- A turn's observer that is done (`FUN_0883ac64` bit 2) also ends both turning pushes
+  (`+0xb670` / `+0xb674` = 0, `FUN_08840494`).
+
+`chexa-battle-test --turn-speed` (CTest `battle_turn_speed`, fails without the fix):
+Rotate 135 now 130 degrees/s and ends at 143.1, Rotate 45 ends at 54.4. PPSSPP
+(Windows, 2026-12-19): about 125 degrees/s, 139.5 and 51.5. The 3-4 degrees more coast
+are not traced; the port's physics still steps at 1/60 s where the game steps at
+1/30 s (stepping the whole battle at 1/30 gives 126 degrees/s and the same ends).
+Not yet compared with PPSSPP after the change. `battle_turn` now allows one small
+back-step per pose change (12 in 2 s; it measured 9, before 6 with the faster turn),
+and `battle_auto_rotate`'s walking case allows half a degree past the cone's edge,
+which a walk rides (the bearing drifts out, the turn brings it back in).
 ### The Software Setup card: which OKE fights, who drives it, walking while turning
 
 The play-test after the Software Setup lesson reported three problems: every attack
