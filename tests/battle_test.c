@@ -5212,9 +5212,13 @@ static int fire_turn_test(int verbose)
                    ok ? "  " : "FAIL", k[i].name, res, most, off, k[i].turns ? "turned to it" : "no turn");
     }
     /* FUN_088509bc: while the launcher's fire script plays, no mount is aimed, so the
-     * script's own pose holds it: Ferdiad's points straight up (PPSSPP, 2026-12-19);
-     * the port used to aim it level at the target. Measured: the launcher mount's
-     * aim bone's +z (the barrel) in the world, its upward part at its highest. */
+     * launcher's bone (left out of the weapon poses) shows the body layer's: Ferdiad's
+     * points straight up (PPSSPP, 2026-12-19); the port used to aim it level. The idle
+     * script plays from the start (FUN_08859200) and restarts its 6-frame pose 0 every
+     * frame from the skeleton as it stands, so the launcher eases up from where the aim
+     * left it, over about 0.4 s (PPSSPP 0.4-0.5 s), instead of snapping up at once.
+     * Measured: the launcher mount's aim bone's +z (the barrel) in the world, its
+     * upward part on the fire script's first frame and at its highest. */
     {
         sw_setup(&b, 31, 0, 23, 20);
         Oke *o = &b.oke[0], *e = &b.oke[1];
@@ -5230,26 +5234,25 @@ static int fire_turn_test(int verbose)
         }
         const OkeScripts *sc = o->motion.s;
         int bone = sc ? sc->mount_aim[0] : -1;
-        float pf[12], before = -2.0f, up = -2.0f;
+        float pf[12], before = -2.0f, first = -2.0f, up = -2.0f;
         if (bone > 0 && oke_skel_frame(sc, &o->motion.cur, bone, pf))
             before = pf[7];
         int res = ops->select_fire(&o->base, sw_range(), 1, 3, 0, 0);
-        bool played = false;
         for (int f = 0; f < 90; f++) {
             battle_sim_step(&b, SW_DT);
             e->x = ex, e->y = ey;
-            played |= o->motion.wscript == 0x2a;
-            if (bone > 0 && o->motion.wscript == 0x2a && oke_skel_frame(sc, &o->motion.cur, bone, pf) && pf[7] > up)
-                up = pf[7];
+            if (bone > 0 && o->motion.wscript == 0x2a && oke_skel_frame(sc, &o->motion.cur, bone, pf)) {
+                if (first < -1.0f)
+                    first = pf[7];
+                up = fmaxf(up, pf[7]);
+            }
         }
-        if (getenv("FT_POSE"))
-            printf("pose: bone %d, before %.3f, highest while firing %.3f\n", bone, before, up);
-        bool ok = res == 0 && played && up > 0.9f;
+        bool ok = res == 0 && first > -1.0f && first < 0.5f && up > 0.85f;
         fails += !ok;
         if (verbose || !ok)
-            printf("%s Ferdiad's launcher while its fire script plays: barrel's upward part %.2f at most (aimed before: "
-                   "%.2f; want over 0.9, straight up)\n",
-                   ok ? "  " : "FAIL", up, before);
+            printf("%s Ferdiad's launcher while its fire script plays: barrel's upward part %.2f aimed, %.2f on the "
+                   "script's first frame, %.2f at most (want under 0.5, then over 0.85: easing up)\n",
+                   ok ? "  " : "FAIL", before, first, up);
     }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;

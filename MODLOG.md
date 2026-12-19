@@ -6,6 +6,26 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: The idle script plays from the battle's start; action label (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-volley-gap` (not merged)
+- **What changed:** `src/game/oke_script.c` `oke_motion_reset`: the body script
+  starts as 0 (idle), not -1, as `CBattleOkeAction`'s constructor (`FUN_08859200`)
+  does. `src/game/battle.c` `draw_action`: the action names follow `FUN_0883f0b4`
+  (body script, queued turn `+0xb59c`, weapon layer's Shoot 1-5 script).
+  `tests/battle_test.c`: the `battle_fire_turn` launcher case checks the launcher
+  eases up after the aim. `docs/battle.md`: "Script end" and the Action HUD row.
+- **Why:** PR 207's Windows test: between launcher volleys PPSSPP raises the launcher
+  over 0.4-0.5 s and its label goes back to "Still"; the port snapped it up in about
+  0.1 s and kept "Still+Shoot 1".
+- **Real or guess or not tested:** both read from the game's code. Cloud: the barrel
+  is at 0.23 up on the volley's first frame, 0.89 later (before: 0.94 at once). Not
+  tested on Windows, not compared with PPSSPP after the change. The idle script
+  running from the start also changes how a standing OKE's turns settle (body 27's
+  fire turn peaked at 48.3 instead of 53.7; PPSSPP 47.5, one run).
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: Launchers keep their fire pose while they fire (gap 2)
 
 - **Date:** 2026-12-19
