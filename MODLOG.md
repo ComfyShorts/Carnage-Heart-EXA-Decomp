@@ -45,6 +45,29 @@ requests on GitHub are the record of what reached `main`.
 - **Known gaps:** as the code reads, a broken weapon shows "WPN n NoAMO" (the game
   registers it as kind 0) and only launchers report running out; both kept as the
   game does, not compared with PPSSPP.
+## 2026-12-19: Battle: a mine's launch smoke at half size, 1.5 s (gap 2, 2.6/2.7)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-smoke` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `mine_smoke()`: the smoke a mine trails for its first 0.15 s
+    (effect 0x22, `ef_smk00`) is played with a life of 1.5 s and size 0.5.
+  - `battle_sim.h`: `MINE_SMOKE_FX`, `MINE_SMOKE_LIFE`, `MINE_SMOKE_SCALE`.
+  - `tests/battle_test.c` `ground_mines_test`: each mine plays 5 half-size launch puffs
+    with a 1.5 s life. The jump and pop-up smoke (also 0x22) stays full size.
+- **Why:** in the gap 2 shots the port's mine and Avalanche launches made a large white
+  glare where PPSSPP shows thin puffs. `CBattleDispenser::Update` (`FUN_088167a8`) plays
+  this smoke with `FUN_08b0fe5c(1.5, ..., 0x22, matrix, ..., 1)`. The matrix is the mine's
+  own (`+0x60`) with its three diagonal entries halved, and the last argument is 1. For a
+  camera-facing effect (type 2), that flag makes the draw (`FUN_08b11198`, `+0x4a & 1`)
+  size the camera's axes by the matrix's row lengths. A dispenser's matrix starts as the
+  identity (`FUN_08815948`) and only turns while a ground mine rolls, so the smoke is
+  half size. The port played it at full size with no life limit.
+- **Tested:** `battle_ground_mines` and all battle/hud ctests pass in the cloud. The
+  cloud shots of a Valkyrie launch are too small to judge. Not tested on Windows and not
+  compared with PPSSPP. Not done: a mine already rolling within its first 0.15 s would
+  be a little larger in the game, because the port doesn't keep the roll.
+
 ## 2026-12-19: Battle: hot OKEs turn orange (gap 2, 2.12)
 
 - **Date:** 2026-12-19

@@ -258,6 +258,10 @@ enum {
     SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
 };
 #define MAX_FX 128
+/* A mine's launch smoke (FUN_088167a8): effect 0x22, 1.5 s life, half size. */
+#define MINE_SMOKE_FX 0x22
+#define MINE_SMOKE_LIFE 1.5f
+#define MINE_SMOKE_SCALE 0.5f
 typedef struct BattleFx {
     bool live;
     int effect;    /* the game's effect number */
