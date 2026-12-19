@@ -4493,6 +4493,88 @@ static int hit_box(const Oke *e, float x, float y, int *cls)
     return e->motion.s->box[i].bone;
 }
 
+/* FUN_08b0ad60: the segment p0 -> p1 against box `o` (slab test in the box's own
+ * frame, t from 0 to 1, a direction part under 1e-5 counts as parallel): the t where
+ * the segment enters the box (0 when it starts inside), -1 when it misses. */
+static float segment_box(const OkeObb *o, const float p0[3], const float p1[3])
+{
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int a = 0; a < 3; a++) {
+        float at = 0.0f, d = 0.0f;
+        for (int r = 0; r < 3; r++) {
+            at += (p0[r] - o->c[r]) * o->ax[a][r];
+            d += (p1[r] - p0[r]) * o->ax[a][r];
+        }
+        if (fabsf(d) < 1e-5f) {
+            if (at < -o->h[a] || at > o->h[a])
+                return -1.0f;
+            continue;
+        }
+        float ta = (-o->h[a] - at) / d, tb = (o->h[a] - at) / d;
+        if (tb < ta) {
+            float x = ta;
+            ta = tb;
+            tb = x;
+        }
+        if (ta > t0)
+            t0 = ta;
+        if (tb < t1)
+            t1 = tb;
+        if (t1 < t0)
+            return -1.0f;
+    }
+    return t0;
+}
+
+/* Every OKE's hit boxes once for this step's bullets (field_boxes; 0 without a
+ * skeleton, where hit_box stands in). */
+typedef struct ShotTargets {
+    OkeObb box[MAX_OKES][OKE_BOXES];
+    int n[MAX_OKES];
+    float ground[MAX_OKES];
+} ShotTargets;
+
+/* CBattleScene::Collision (FUN_08865a2c), the bullet-OKE pairs: the bullet's step,
+ * from where it was (node +0x00, copied before the move in FUN_088125e0) to where it
+ * is (+0x10), against each of the OKE's 32 boxes (FUN_08849684, bone -1 left out;
+ * half sizes = the box's size x 0.5), the nearest entry wins (+0xdc). Only the OKE
+ * that fired it (+0x1a4) is left out, and only while the bullet is 0.3 s old or less
+ * (DAT_08bca558, the age after this step's move): there is no team test, so a
+ * team-mate (and later the shooter) can be hit. Height is taken over the ground
+ * under the OKE, as its boxes are. Returns the OKE's index and fills the box and the
+ * step's t, or -1. */
+static int shot_box_hit(const Battle *b, const ShotTargets *tg, const Shot *s, const float p0[3],
+                        const float p1[3], float age, int *box, float *t_out)
+{
+    int who = -1;
+    float best = 2.0f;
+    for (int m = 0; m < b->count; m++) {
+        const Oke *e = &b->oke[m];
+        if (e->hp <= 0 || tg->n[m] == 0 || (m == s->from && age <= 0.3f))
+            continue;
+        /* broad test: the boxes lie within 40 of the OKE across the field */
+        float sx = p1[0] - p0[0], sy = p1[2] - p0[2], l2 = sx * sx + sy * sy;
+        float u = l2 > 1e-9f ? ((e->x - p0[0]) * sx + (e->y - p0[2]) * sy) / l2 : 0.0f;
+        u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+        if (hypotf(p0[0] + sx * u - e->x, p0[2] + sy * u - e->y) > 40.0f)
+            continue;
+        float a[3] = {p0[0], p0[1] - tg->ground[m], p0[2]}, c[3] = {p1[0], p1[1] - tg->ground[m], p1[2]};
+        for (int k = 0; k < tg->n[m]; k++) {
+            int bone = e->motion.s->box[k].bone;
+            if (bone < 0 || bone >= OKE_BONES)
+                continue;
+            float t = segment_box(&tg->box[m][k], a, c);
+            if (t >= 0.0f && t < best) {
+                best = t;
+                who = m;
+                *box = k;
+            }
+        }
+    }
+    *t_out = best;
+    return who;
+}
+
 /* ---- CBattleScene::Collision (FUN_08865a2c), once a 30 Hz frame ---- */
 
 static void add_fx(Battle *b, int effect, float x, float h, float y)
@@ -5498,6 +5580,11 @@ void battle_sim_step(Battle *b, float dt)
         }
     }
     sonic_waves(b, dt);
+    static ShotTargets tg; /* rebuilt here every step */
+    for (int m = 0; m < b->count; m++) {
+        tg.n[m] = b->oke[m].hp > 0 ? field_boxes(&b->oke[m], tg.box[m]) : 0;
+        tg.ground[m] = ground_at(b, b->oke[m].x, b->oke[m].y);
+    }
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live)
@@ -5571,14 +5658,38 @@ void battle_sim_step(Battle *b, float dt)
         float hx = s->x, hy = s->y, hz = s->z;
         bool ground = false;
         int scen = -1; /* a scenery object's box it meets (the Collision's hit kind 2) */
-        Oke *e = NULL; /* the first enemy of the shooter's side it meets */
+        Oke *e = NULL; /* the OKE it meets */
+        /* The OKEs with boxes: the step's segment against them (shot_box_hit), the
+         * nearest box at its own t; the samples below then only stand in for the
+         * ground and scenery (the game's hit kinds 2 and 3, which compete on t too:
+         * here an OKE hit wins within its half-unit sample). */
+        float p0[3] = {s->x, s->z, s->y}, p1[3] = {s->x + s->vx * dt, s->z + s->vz * dt, s->y + s->vy * dt};
+        int obox = -1, ohit = -1, ok_at = n + 1;
+        float ot = 2.0f;
+        if (!s->hover)
+            ohit = shot_box_hit(b, &tg, s, p0, p1, s->age + dt, &obox, &ot);
+        if (ohit >= 0) {
+            ok_at = (int)ceilf(ot * (float)n);
+            if (ok_at < 1)
+                ok_at = 1;
+        }
         for (int k = 1; k <= n && bone < 0 && scen < 0 && !ground && !s->hover; k++) {
             hx = s->x + s->vx * dt * k / n;
             hy = s->y + s->vy * dt * k / n;
             hz = s->z + s->vz * dt * k / n;
+            if (k >= ok_at) {
+                e = &b->oke[ohit];
+                bone = e->motion.s->box[obox].bone;
+                cls = e->motion.s->box[obox].cls;
+                hx = p0[0] + (p1[0] - p0[0]) * ot;
+                hz = p0[1] + (p1[1] - p0[1]) * ot;
+                hy = p0[2] + (p1[2] - p0[2]) * ot;
+                break;
+            }
+            /* OKEs without a skeleton: the old footprint test (hit_box) */
             for (int m = 0; m < b->count && bone < 0; m++) {
                 e = &b->oke[m];
-                if (e->side != s->owner && e->hp > 0)
+                if (tg.n[m] == 0 && e->hp > 0 && !(m == s->from && s->age + dt <= 0.3f))
                     bone = hit_box(e, hx, hy, &cls);
             }
             if (bone < 0 && s->mine < 0 && !s->melee)

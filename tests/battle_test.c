@@ -4453,6 +4453,138 @@ static int aim_part_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --bullet-boxes: a bullet meets an OKE where its step (old -> new position) enters
+ * one of the OKE's 3D hit boxes (CBattleScene::Collision FUN_08865a2c, FUN_08b0ad60),
+ * not anywhere over its footprint; only the shooter is left out, for the bullet's
+ * first 0.3 s, so a team-mate's bullet hits. Then Avalanche (weapon 54) against a
+ * flyer (body 27, Mockingbird) 80 ahead: how many bomblets hit (printed only: the
+ * PPSSPP side is compared on Windows). */
+static uint32_t g_bb_serial;
+static int g_bb_why, g_bb_bomblet_hits;
+static void bb_end(void *user, const Shot *s, int why)
+{
+    (void)user;
+    if (s->serial == g_bb_serial)
+        g_bb_why = why;
+    if (s->bullet == 73 && why == SHOT_END_OKE)
+        g_bb_bomblet_hits++;
+}
+
+/* One bullet `ahead` before OKE 1 at `height` over its ground, flying through it
+ * along the line from OKE 0; returns how it ended (0 = still flying after 1 s). */
+static int bb_shot(Battle *b, int owner, int from, float age, float height, float ahead)
+{
+    Oke *o = &b->oke[0], *e = &b->oke[1];
+    float dx = e->x - o->x, dy = e->y - o->y, l = hypotf(dx, dy);
+    dx /= l;
+    dy /= l;
+    Shot *s = NULL;
+    for (int i = 0; i < MAX_SHOTS && !s; i++)
+        if (!b->shots[i].live)
+            s = &b->shots[i];
+    if (!s)
+        return -1;
+    memset(s, 0, sizeof *s);
+    s->live = true;
+    s->owner = owner;
+    s->from = from;
+    s->bullet = 0;
+    s->mine = -1;
+    s->target = -1;
+    s->attack = 1;
+    s->split_at = 3.4e38f;
+    s->falloff_after = 3.4e38f;
+    s->fuse = 3.4e38f;
+    s->age = age;
+    s->serial = g_bb_serial = 70000u + (uint32_t)(b->tick & 0xFFFF);
+    s->x = e->x - dx * ahead;
+    s->y = e->y - dy * ahead;
+    s->z = ground_at_test(b, e->x, e->y) + height;
+    s->vx = dx * 150.0f;
+    s->vy = dy * 150.0f;
+    g_bb_why = 0;
+    for (int f = 0; f < 30 && s->live; f++)
+        battle_sim_step(b, SW_DT);
+    if (s->live)
+        s->live = false;
+    return g_bb_why;
+}
+
+static int bullet_boxes_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    sw_setup(&b, 1, 0, 0, 0);
+    b.shot_end = bb_end;
+    battle_sim_step(&b, SW_DT);
+    Oke *e = &b.oke[1];
+    float lo[3], hi[3];
+    oke_bounds(e, lo, hi);
+    if (!e->motion.skel_ok || hi[1] - lo[1] < 2.0f) {
+        printf("FAIL bullet boxes: the target has no hit boxes\n");
+        return -1;
+    }
+    float mid = (lo[1] + hi[1]) * 0.5f;
+    struct {
+        const char *what;
+        int owner, from;
+        float age, height, ahead;
+        bool hit;
+    } k_case[] = {
+        {"enemy bullet through the body", 0, 0, 1.0f, mid, 15.0f, true},
+        {"enemy bullet 5 over the top box", 0, 0, 1.0f, hi[1] + 5.0f, 15.0f, false},
+        {"enemy bullet 30 over the top box", 0, 0, 1.0f, hi[1] + 30.0f, 15.0f, false},
+        {"team-mate's bullet through the body", 1, 0, 1.0f, mid, 15.0f, true},
+        {"its own bullet, 0.3 s old or less", 1, 1, 0.0f, mid, 15.0f, false},
+        {"its own bullet, 1 s old", 1, 1, 1.0f, mid, 15.0f, true},
+    };
+    for (size_t c = 0; c < sizeof k_case / sizeof k_case[0]; c++) {
+        int why = bb_shot(&b, k_case[c].owner, k_case[c].from, k_case[c].age, k_case[c].height, k_case[c].ahead);
+        bool ok = (why == SHOT_END_OKE) == k_case[c].hit;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s %-38s (height %5.1f, boxes %.1f..%.1f): %s\n", ok ? "  " : "FAIL", k_case[c].what,
+                   k_case[c].height, lo[1], hi[1], why == SHOT_END_OKE ? "hit" : "missed");
+    }
+    /* Avalanche against a flyer 80 ahead */
+    g_sw_enemy_body = 27;
+    g_sw_ahead = 80.0f;
+    sw_setup(&b, 1, 0, 54, 1);
+    g_sw_ahead = SW_AHEAD;
+    g_sw_enemy_body = -1;
+    b.shot_end = bb_end;
+    g_bb_bomblet_hits = 0;
+    Oke *o = &b.oke[0];
+    e = &b.oke[1];
+    const PgChipTargetOps *ops = o->base.ops;
+    ops->start_reticle(&o->base, 0);
+    int bomblets = 0, dmg = 0;
+    static uint32_t seen[MAX_SHOTS];
+    memset(seen, 0, sizeof seen);
+    for (int f = 0; f < (int)(15.0f / SW_DT); f++) {
+        if (o->firing < 0 && f % 15 == 0 && bomblets == 0)
+            ops->select_fire(&o->base, sw_range(), 1, 1, 0, 0);
+        battle_sim_step(&b, SW_DT);
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].serial != seen[i]) {
+                seen[i] = b.shots[i].serial;
+                bomblets += b.shots[i].bullet == 73;
+            }
+        for (int k = 0; k < b.n_dmg_log; k++)
+            if (b.dmg_log[k].victim == 1 && b.dmg_log[k].attacker == 0)
+                dmg += b.dmg_log[k].amount;
+    }
+    printf("   Avalanche vs flyer (body %d, %.0f over the ground, 80 ahead): %d bomblets, %d hit it, %d damage "
+           "(not compared with PPSSPP here)\n",
+           e->motion.s ? e->motion.s->body : -1, e->motion.h, bomblets, g_bb_bomblet_hits, dmg);
+    bool ok = bomblets > 0;
+    fails += !ok;
+    if (!ok)
+        printf("FAIL bullet boxes: Avalanche let no bomblets go\n");
+    printf("bullet-boxes: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -4588,6 +4720,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--burning")) all = 47;
         else if (!strcmp(argv[i], "--damage-log")) all = 50;
         else if (!strcmp(argv[i], "--fire-frames")) all = 51;
+        else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4663,6 +4796,7 @@ int main(int argc, char **argv)
                 : all == 47 ? burning_test(verbose)
                 : all == 50 ? damage_log_test(verbose)
                 : all == 51 ? fire_frames_test(verbose)
+                : all == 52 ? bullet_boxes_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

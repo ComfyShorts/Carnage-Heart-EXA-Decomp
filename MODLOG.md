@@ -6,6 +6,42 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: bullets hit OKEs by their 3D boxes (gap 2, Avalanche vs flyer)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-bullet-boxes` (not merged)
+- **What changed:** `src/game/battle_sim.c`: the bullet loop tests each step's
+  segment (old position to new) against every OKE's hit boxes in 3D
+  (`segment_box`, `shot_box_hit`, boxes cached once a step in `ShotTargets`), the
+  nearest box wins; only the shooter is left out, while the bullet is 0.3 s old or
+  less. OKEs without a skeleton keep the old footprint test (`hit_box`). New ctest
+  `battle_bullet_boxes`. `docs/battle.md`: hit box and several-enemies rows.
+- **Why:** gap 2 (parked Avalanche item): in the port Avalanche bomblets destroyed
+  the stadium flyer in about 8.7 s; in PPSSPP it survived 15 s. The port's
+  `hit_box()` used `oke_body_box_at()`, which ignores height, so any bullet over or
+  under an OKE's footprint hit it. The game (`CBattleScene::Collision`
+  `FUN_08865a2c`) tests the bullet's step, from the position copied before the move
+  (node +0x00, `FUN_088125e0`) to the new one (+0x10), against each of the 32 boxes
+  (`FUN_08849684`, bone -1 skipped, half size = size x 0.5) with a slab test
+  (`FUN_08b0ad60`: t 0..1, entry t, 0 when it starts inside) and keeps the nearest
+  (+0xdc). The pairs come from an AABB tree (`FUN_08b0cc18` / `FUN_08b0cd68`) with
+  no team test, and the only skip is the shooter (+0x1a4) while the age (+0x194,
+  after this frame's move) is 0.3 s or less (`DAT_08bca558`); the hit handler
+  `FUN_0884d284` has no team test either.
+- **Real or guess or not tested:**
+  - the segment, boxes, nearest entry and shooter rule: real, read.
+  - **friendly fire**: real, read; this is a behaviour change: a team-mate's bullet
+    now hurts (blasts already did). Melee segments still skip team-mates in the port
+    (the game skips only the attacker): not changed here.
+  - ground and scenery are still found in half-unit samples of the step; an OKE box
+    wins within its sample (the game compares exact t for all three): small guess.
+  - the 40-unit broad test across the field is the port's (the game's AABB tree only
+    speeds it up).
+  - the test fails without the fix (4 of 6 cases) and passes with it. In the cloud,
+    Avalanche at a flyer (body 27, 80 ahead) now lands 1 of 12 bomblets (57 damage)
+    instead of 5 (295): **not compared with PPSSPP** yet. That it also explains the
+    Tungsten hits at 240 m: likely, **not checked**. Windows: **not tested**.
+
 ## 2026-12-19: weapon waits and shots on the game's 30 Hz frames (gap 2, heat)
 
 - **Date:** 2026-12-19
