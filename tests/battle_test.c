@@ -5254,6 +5254,58 @@ static int fire_turn_test(int verbose)
                    "script's first frame, %.2f at most (want under 0.5, then over 0.85: easing up)\n",
                    ok ? "  " : "FAIL", before, first, up);
     }
+    /* The game's frame (FUN_0883e8a8 then FUN_0883eb2c then FUN_0884c818 for every OKE):
+     * the turn (FUN_088503e4) runs before the chips and the scripts, so it starts the
+     * frame after the fire chip's, and the launcher's 0x20b loads the volley inside the
+     * script run (FUN_0885910c -> FUN_08848a68), so the next frame's turn finds no rounds.
+     * The turning push (1/30 s, still on after a 60 Hz step only on a game frame's step)
+     * must run from the frame after the fire script's first to the 0x20b's frame (PPSSPP,
+     * 2026-12-19: 12 frames for Ferdiad; the port pushed 14 and turned 6 degrees past). */
+    {
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        kt_place(&b, 1, 80.0f, 80.0f);
+        float ex = e->x, ey = e->y;
+        o->locked = true;
+        o->target = 1;
+        ops->start_reticle(&o->base, 0);
+        for (int f = 0; f < 36; f++) {
+            battle_sim_step(&b, 1.0f / 60.0f);
+            e->x = ex, e->y = ey;
+        }
+        const OkeScripts *sc = o->motion.s;
+        int at = -1; /* the fire script's 0x20b 1 */
+        for (int c = 0; sc && c < sc->count[0x2a]; c++)
+            if (sc->cmds[sc->first[0x2a] + c].cmd == 0x20b && sc->cmds[sc->first[0x2a] + c].value == 1)
+                at = c;
+        int res = ops->shoot_reticle(&o->base, 1, 0, 3, 0);
+        int first_run = -1, passed = -1, loaded = -1, push_first = -1, push_last = -1, pushes = 0, ammo = o->ammo[0];
+        for (int f = 0; f < 60; f++) {
+            battle_sim_step(&b, 1.0f / 60.0f);
+            e->x = ex, e->y = ey;
+            if (first_run < 0 && o->motion.wscript == 0x2a && o->motion.wwait > 0.0f)
+                first_run = f;
+            if (passed < 0 && o->motion.wscript == 0x2a && at >= 0 && o->motion.wpc > at)
+                passed = f;
+            if (loaded < 0 && o->ammo[0] < ammo)
+                loaded = f;
+            if (o->motion.spin_t[0] > 0.0f || o->motion.spin_t[1] > 0.0f) {
+                if (push_first < 0)
+                    push_first = f;
+                push_last = f;
+                pushes++;
+            }
+        }
+        bool ok = res == 0 && at >= 0 && first_run >= 0 && passed > first_run && loaded == passed &&
+                  push_first == first_run + 2 && push_last == passed && pushes == (passed - first_run) / 2;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Ferdiad's launcher volley: script's first frame at step %d, its 0x20b at %d, rounds loaded at %d, "
+                   "turning push steps %d-%d (%d frames; want %d-%d, %d frames)\n",
+                   ok ? "  " : "FAIL", first_run, passed, loaded, push_first, push_last, pushes, first_run + 2, passed,
+                   (passed - first_run) / 2);
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }

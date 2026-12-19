@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: The fire turn stops when the launcher loads (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-launcher-turn` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `auto_rotate_tick` reads the fire
+  state as the last 30 Hz frame left it (`fire_turn_latch`, new
+  `Oke.fire_turn_rounds` / `fire_turn_volley`), and a launcher's `0x20b` loads the
+  volley right after the script ran (`launcher_load`), not in the next frame's
+  `fire_step`. `tests/battle_test.c`: `battle_fire_turn` checks the turning push
+  runs from the frame after the fire script's first to the `0x20b`'s frame.
+  `docs/battle.md`: "Frame order" in the Auto Rotate row.
+- **Why:** frame-by-frame Windows measurement (PPSSPP vs port, Ferdiad, Lightning
+  Stunner, target 45 degrees right): PPSSPP pushes 12 frames and stops at 45.26;
+  the port pushed 14 frames and swung to 51.5. The game runs the turn
+  (`FUN_0884fa9c` -> `FUN_088503e4`) before the chips (`FUN_08840494`) and the
+  scripts (`FUN_0884c818`), and `0x20b` calls `FUN_08848a68` from the script
+  (`FUN_088597e8` -> `FUN_0885910c`).
+- **Real or guess or not tested:** frame order and load read from the game's code.
+  Cloud: push steps 3-13 = 6 frames for a 6-frame script (main: 1-15, 8 frames).
+  Turret-less bodies' gun turns also start one frame later now (same rule). Not
+  tested on Windows, not compared with PPSSPP after the change. The smaller braking
+  difference the measurement showed (spin falls to 0.62 a frame in the port, 0.58 in
+  PPSSPP) is not changed.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: The idle script plays from the battle's start; action label (gap 2)
 
 - **Date:** 2026-12-19
