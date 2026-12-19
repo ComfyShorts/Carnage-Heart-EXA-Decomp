@@ -17,6 +17,9 @@ static char g_title[128];
 static SDL_Renderer *g_renderer;
 static SDL_Texture *g_screen;
 static bool g_quit_requested; /* the overlay's Quit button */
+/* --fast: vsync on for the run (see psp_platform_force_vsync). */
+static bool g_force_vsync;
+void psp_platform_force_vsync(void) { g_force_vsync = true; }
 static bool g_focused = true;  /* the window has the keyboard (for "mute in the background") */
 static int g_logical_w = PSP_SCREEN_W, g_logical_h = PSP_SCREEN_H; /* the aspect setting's shape */
 
@@ -75,13 +78,15 @@ void psp_platform_apply_display(void)
                   : g_settings.aspect == ASPECT_4_3   ? (PSP_SCREEN_H * 4 + 1) / 3
                                                       : PSP_SCREEN_W;
     SDL_SetRenderLogicalPresentation(g_renderer, g_logical_w, g_logical_h, fit);
-    SDL_SetRenderVSync(g_renderer, g_settings.vsync ? 1 : 0);
+    bool vsync = g_settings.vsync || g_force_vsync;
+    SDL_SetRenderVSync(g_renderer, vsync ? 1 : 0);
     if (g_screen)
         SDL_SetTextureScaleMode(g_screen, filter_mode());
     SDL_Log("[platform] display: %s, filter %s, fit %s, aspect %s, vsync %s; internal resolution %dx, "
             "anti-aliasing %dx; textures %s%s, anisotropic %dx, dithering %s; effects %s, scanlines %d%%",
             g_settings.fullscreen ? "fullscreen" : "window", settings_filter_name(g_settings.filter),
-            settings_fit_name(g_settings.fit), settings_aspect_name(g_settings.aspect), g_settings.vsync ? "on" : "off",
+            settings_fit_name(g_settings.fit), settings_aspect_name(g_settings.aspect),
+            vsync ? (g_settings.vsync ? "on" : "on (--fast)") : "off",
             res, aa,
             settings_texfilter_name(g_settings.texture_filter), g_settings.trilinear ? " + trilinear" : "",
             g_settings.anisotropy, g_settings.dither ? "as the PSP" : "off",
