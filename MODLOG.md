@@ -6,6 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Standing turn speed matches the game (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-turn-speed` (not merged)
+- **What changed:** `src/game/oke_script.c`: `oke_motion_step` runs the motion
+  scripts on a 30 Hz clock (new `OkeMotion.script_clock`); a pose's wait counts as
+  spent under 1e-5; the turning push fades out towards its cap (new
+  `OkeMotion.spin_cap`), and the script commands 0x204 / 0x205 now go through
+  `oke_motion_walk_turn`. `src/game/battle_sim.c`: a turn's observer that is done
+  also ends both turning pushes. New ctest `battle_turn_speed`; `battle_turn` and
+  `battle_auto_rotate` limits adjusted (below); `docs/battle.md`: new "Turn speed"
+  section, lunge table re-measured.
+- **Why:** PR 201's Windows test showed the standing turn about a third faster than
+  PPSSPP (Rotate 135: 170 vs 125 degrees/s, ends 175 vs 139.5). Traced:
+  `FUN_08859390` once a 30 Hz frame from `FUN_0884c818`; `FUN_08a6cd6c` 1e-5 rule;
+  `FUN_0884df08` push x (cap - |spin|) / cap with cap `+0xb678` = value x
+  `0x08cce2cc` (0.26666668, `FUN_08855f0c`); `FUN_08840494` zeroes `+0xb670/+0xb674`
+  when the turn observer is done.
+- **Real or guess or not tested:** the rules are real. Port now: 130 degrees/s, ends
+  143.1 (Rotate 135) and 54.4 (Rotate 45); PPSSPP 125, 139.5, 51.5. The 3-4 degrees
+  more coast are not traced (the port's physics still steps at 1/60 s). Not compared
+  with PPSSPP after the change; not tested on Windows. Every script now runs at the
+  game's pace, so walks, swings and fire poses change timing too: the battle ctests
+  pass, but those weren't compared with PPSSPP either. Test limits changed:
+  `battle_turn` allows 12 small back-steps in 2 s (one per pose change; 9 measured),
+  `battle_auto_rotate`'s walking case allows half a degree past the cone's edge.
+- **How to test:** `./build/pc-m32/chexa-battle-test --turn-speed -v --disc <disc>`
+  prints both turns; in a battle, Rotate 135 should take about as long as in PPSSPP.
+
 ## 2026-12-19: Auto Rotate's running turn (gap 2)
 
 - **Date:** 2026-12-19

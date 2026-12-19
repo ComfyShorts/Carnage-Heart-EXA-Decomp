@@ -164,6 +164,7 @@ typedef struct OkeMotion {
     const OkeScripts *s;
     int script, pc;      /* -1: none */
     float wait;          /* seconds left on a pose command */
+    float script_clock;  /* the scripts' 30 Hz frames (oke_motion_step) */
     int pose;            /* the last pose command (POSE index in TYPE.txt) */
     int trigger[5];      /* 0x20b "fire weapon n" commands not yet taken */
     int trigger_rounds[5]; /* the last such command's frames: > 0 sets the rounds (FUN_08848a68) */
@@ -178,6 +179,7 @@ typedef struct OkeMotion {
     float push_t[6];
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
+    float spin_cap;      /* +0xb678: the turning push fades out towards this spin, degrees/s */
     float vx, vy, omega; /* units/s, degrees/s */
     /* Height above the battle's (flat) ground and vertical speed, up positive. */
     float h, vz;

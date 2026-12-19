@@ -4302,6 +4302,10 @@ static void oke_step(Oke *o, float dt)
             /* the observer doesn't run while stunned (FUN_08840494) */
             if ((done >= o->obs_amount && o->stun_left <= 0.0f) || !oke_motion_busy(&o->motion)) {
                 oke_motion_stop(&o->motion);
+                /* FUN_08840494: a turn's observer that is done (FUN_0883ac64 bit 2) also
+                 * ends both turning pushes at once (+0xb670 / +0xb674 = 0) */
+                if (o->act == ACT_TURN && done >= o->obs_amount)
+                    o->motion.spin_t[0] = o->motion.spin_t[1] = 0.0f;
                 o->scripted = false;
                 o->act = ACT_NONE;
             }
