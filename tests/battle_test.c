@@ -45,6 +45,7 @@
 #include "battle_sim.h"
 #include "gamedata.h"
 #include "fileio.h"
+#include "fx_light.h"
 #include "gmo.h"
 #include "okemodel.h"
 #include "heap.h"
@@ -783,6 +784,95 @@ static int effects_test(int verbose)
     }
     printf("effects: %d models bad, %d muzzle flashes, %d hits, %d odd numbers\n", bad, muzzle, hits, odd);
     return bad || odd || muzzle < 10 || hits < 10 ? -1 : 1;
+}
+
+/* --muzzle-light: a gun's muzzle flash also plays a fading white light on the
+ * shooter's own model (FUN_0884cc40 -> CEffectLightUser::Play FUN_08b1837c on
+ * CBattleOke +0xf0). 1. the light list (fx_light.c): 8 at most, the oldest drawn
+ * first, two drawn, faded by the time left over the life each update and taken off
+ * once out of time; 2. in arena battles every muzzle flash (effects 0-6) is marked
+ * for its shooter and nothing else is; 3. the flash models' lengths (the lights'
+ * lives, FUN_08b10420). */
+static int muzzle_light_test(int verbose)
+{
+    int bad = 0;
+    FxLightUser u;
+    fx_light_clear(&u);
+    const float d[3] = {0.0f, 0.0f, 1.0f};
+    int played = 0;
+    for (int i = 0; i < 9; i++)
+        played += fx_light_play(&u, 1.0f + (float)i, 1, 0, 6, d, 0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    bool ok = played == 8 && u.count == 8 && !fx_light_play(&u, 0.0f, 1, 0, 6, d, 0, 0, 0) &&
+              fx_light_drawn(&u, 0) == &u.light[0] && fx_light_drawn(&u, 1) == &u.light[1] && !fx_light_drawn(&u, 2) &&
+              u.light[0].life == 1.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s light list: %d of 9 played, %d kept, drawn: the two oldest\n", ok ? "  " : "FAIL", played, u.count);
+    /* one light of 1 s at 1/4 s steps: drawn at 1, 3/4, 1/2, 1/4, then gone */
+    fx_light_clear(&u);
+    fx_light_play(&u, 1.0f, 1, 0, 6, d, 0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    static const uint32_t want[4] = {0xFFFFFFFFu, 0xFFBFBFBFu, 0xFF7F7F7Fu, 0xFF3F3F3Fu};
+    for (int f = 0; f < 5; f++) {
+        fx_light_update(&u, 0.25f);
+        const FxLight *l = fx_light_drawn(&u, 0);
+        ok = f < 4 ? l && l->color[0] == 0xFF000000u && l->color[1] == want[f] && l->color[2] == want[f] : !l;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s update %d: %s %08X %08X %08X\n", ok ? "  " : "FAIL", f + 1, l ? "drawn" : "gone",
+                   l ? l->color[0] : 0, l ? l->color[1] : 0, l ? l->color[2] : 0);
+    }
+    /* 2. the flashes in battle */
+    static Battle b;
+    int marked = 0, wrong = 0;
+    for (int i = 1; i <= 50 && marked < 20; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
+            int fired[2] = {b.oke[0].shots_fired, b.oke[1].shots_fired}, from = b.fx_next;
+            battle_sim_step(&b, DT);
+            for (int k = from; k < b.fx_next; k++) {
+                const BattleFx *f = &b.fx[k % MAX_FX];
+                int o = f->light_oke - 1;
+                if (o < 0)
+                    continue;
+                marked++;
+                if (o > 1 || f->effect < 0 || f->effect > 6 || b.oke[o].shots_fired == fired[o])
+                    wrong++;
+            }
+        }
+    }
+    ok = marked >= 20 && wrong == 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s battles: %d flashes light their shooter, %d wrong\n", ok ? "  " : "FAIL", marked, wrong);
+    /* 3. the flash models' lengths */
+    static uint8_t heap_mem[8 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL muzzle light: can't read the pack index\n");
+        return -1;
+    }
+    for (int id = 0; id <= 6; id++) {
+        uint32_t p = gamedata_word(0x00477204u + 8u * (uint32_t)id, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *name = p ? gamedata_string(p) : NULL;
+        Gmo *g = name ? gmo_load(name) : NULL;
+        float len = g ? gmo_motion_length(g) : 0.0f;
+        ok = len > 0.0f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s flash 0x%02X %-14s: light %.3f s\n", ok ? "  " : "FAIL", id, name ? name : "?", len);
+        gmo_free(g);
+    }
+    printf("muzzle light: %d failures\n", bad);
+    return bad ? -1 : 1;
 }
 
 /* --lock-box: the box the lock-on reticle frames (CBattleOke +0xb164, FUN_0883f7e0:
@@ -1927,6 +2017,44 @@ static int live_shots(const Battle *b, int side)
     return n;
 }
 
+/* --empty-event: a gun that shoots its last round reports its slot empty once
+ * (FUN_08851d30 -> FUN_0883cd50 after FUN_0883a448's out flag), which the warning HUD
+ * shows as "WPN n NoAMO"; a launcher reports when its last rounds are loaded. */
+static int empty_event_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    const int weapons[2] = {1, 21}, ammo[2] = {3, 4};
+    for (int k = 0; k < 2; k++) {
+        fire_setup(&b, weapons[k], ammo[k]);
+        Oke *o = &b.oke[0];
+        o->firing = 0;
+        o->burst_left = 10;
+        o->armed = weapons[k] != 21;
+        o->aiming = true;
+        o->aim_mode = 2;
+        o->target = 1;
+        o->locked = true;
+        if (weapons[k] == 21)
+            oke_motion_start_weapon(&o->motion, 0x2a);
+        int before_out = -1;
+        for (int f = 0; f < 60 * 8; f++) {
+            battle_sim_step(&b, DT);
+            if (o->ammo[0] > 0 && o->ev_empty[0] != 0 && before_out < 0)
+                before_out = f;
+        }
+        bool ok = o->ammo[0] == 0 && o->ev_empty[0] == 1 && before_out < 0;
+        for (int i = 1; i < 5; i++)
+            ok = ok && o->ev_empty[i] == 0;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s weapon %d with %d rounds: %d left, slot 1 reported empty %d time(s)%s\n", ok ? "  " : "FAIL",
+                   weapons[k], ammo[k], o->ammo[0], o->ev_empty[0], before_out >= 0 ? " (before running out)" : "");
+    }
+    printf("empty event: %d failures\n", bad);
+    return bad ? -1 : 1;
+}
+
 static int launcher_test(int verbose)
 {
     static Battle b;
@@ -2939,11 +3067,108 @@ static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo)
     e->hp = e->hp_max = 1000000; /* it stays to be shot at */
 }
 
+/* Burning (FUN_0884d284 flag 8, FUN_08851d30): a hit by a flag-8 bullet sets the
+ * target's burn time to the bullet's word 3 / 30 s (Napalm Rain's shell 120 = 4 s,
+ * its bomblets and Black Panther's 80 = 2.67 s); while it burns it takes 12 heat a
+ * 30 Hz frame (6 with armour type 4) and a flame (effect 0x21) every 0.1 s. */
+static PgChipRange sw_range(void);
+
+static int burning_test(int verbose)
+{
+    static Battle b, c;
+    int fails = 0;
+    /* 1. the clock, the heat and the flames, against the same battle not burning */
+    for (int armour = 0; armour < 2; armour++) {
+        sw_setup(&b, 0, 1, 1, 0);
+        sw_setup(&c, 0, 1, 1, 0);
+        Oke *e = &b.oke[1], *ce = &c.oke[1];
+        if (armour)
+            e->armour_type = ce->armour_type = 4;
+        e->burn_left = 1.0f;
+        /* half heat on both, so cooling never stops at 0 and only the burning differs */
+        e->heat = ce->heat = e->heat_max / 2;
+        int flames = 0, heat0 = e->heat;
+        float last = 0.0f, gap_min = 1.0f, gap_max = 0.0f;
+        for (int f = 0; f < 45; f++) {
+            int fx0 = b.fx_next;
+            battle_sim_step(&b, SW_DT);
+            battle_sim_step(&c, SW_DT);
+            for (int k = fx0; k < b.fx_next; k++)
+                if (b.fx[k % MAX_FX].effect == BURN_FX) {
+                    float t = (float)(f + 1) * SW_DT;
+                    if (flames) {
+                        gap_min = fminf(gap_min, t - last);
+                        gap_max = fmaxf(gap_max, t - last);
+                    }
+                    last = t;
+                    flames++;
+                }
+        }
+        int extra = (e->heat - heat0) - (ce->heat - heat0);
+        int want = 30 * (armour ? 6 : 12);
+        /* 1 s at 30 Hz: 30 frames burning; a flame at once and then every 4th frame
+         * (0.1 s run down by 1/30 three times leaves 1e-8, under 1e-5) */
+        bool ok = e->burn_left == 0.0f && extra == want && flames >= 8 && flames <= 11 && gap_min > 0.09f &&
+                  gap_max < 0.14f;
+        if (verbose || !ok)
+            printf("%s burning 1 s, armour type %d: %d extra heat (want %d), %d flames %.3f-%.3f s apart, %.3f s "
+                   "left\n",
+                   ok ? "  " : "FAIL", armour ? 4 : 0, extra, want, flames, gap_min, gap_max, e->burn_left);
+        fails += !ok;
+    }
+    /* 2. Black Panther (weapon 27) sets it from its bullets' hits (bullet 56: flags 8,
+     * word 3 80 = 2.667 s) */
+    {
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        g_sw_ahead = 60.0f;
+        sw_setup(&b, 0, 1, 27, 3);
+        g_sw_ahead = SW_AHEAD;
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 1);
+        ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+        float set[8];
+        int n = 0;
+        for (int f = 0; f < 20 * 30; f++) {
+            float before = e->burn_left;
+            battle_sim_step(&b, SW_DT);
+            if (e->burn_left > before + 1e-4f && n < 8)
+                set[n++] = e->burn_left; /* set after this step's burning frame */
+        }
+        bool ok = n > 0;
+        for (int i = 0; i < n; i++)
+            ok = ok && fabsf(set[i] - 80.0f / 30.0f) < 1e-3f;
+        if (verbose || !ok) {
+            printf("%s Black Panther: %d burn starts:", ok ? "  " : "FAIL", n);
+            for (int i = 0; i < n; i++)
+                printf(" %.3f", set[i]);
+            printf(" s\n");
+        }
+        fails += !ok;
+    }
+    /* 3. Napalm Rain's shell (bullet 0x14) and bomblets (0x34) take the same path: their
+     * rows (0x08bcb1a4, 0x14 a row) carry flag 8 and word 3 120 / 80 (4 s / 2.667 s).
+     * A real Napalm hit isn't checked here: in this test's set-up the shell lands short
+     * and the bomblets scatter past the target. */
+    {
+        const int rows[2] = {0x14, 0x34}, want3[2] = {120, 80};
+        for (int i = 0; i < 2; i++) {
+            uint32_t r = 0x003C71A4u + (uint32_t)rows[i] * 0x14;
+            int flags = (int)gamedata_word(r + 8, 0), w3 = (int)gamedata_word(r + 12, 0);
+            bool ok = (flags & 8) && w3 == want3[i];
+            if (verbose || !ok)
+                printf("%s Napalm Rain bullet 0x%x: flags 0x%x, word 3 %d (burns %.3f s)\n", ok ? "  " : "FAIL",
+                       rows[i], flags, w3, w3 / 30.0f);
+            fails += !ok;
+        }
+    }
+    printf("burning: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* Sonic Blaster (weapon 45, bullet 0x2c): each step its wave ends every missile
  * (a bullet that accelerates) within 30 units, of either side (FUN_0881098c), and
  * blows up every mine within 30 (FUN_08816138); a missile 60 away and a gun shot
  * (no acceleration) 10 away are left alone. */
-static PgChipRange sw_range(void);
 
 /* Jamming Fog (weapon 46, bullet 0x2d): 2/3 s after it leaves the gun it lets 28
  * ef_jfg00 puffs (effect 0x2c) go, flying out at 80 a second for 1 s; while it is
@@ -3390,12 +3615,27 @@ static int ground_mines_test(int verbose)
             ops->start_reticle(&o->base, 1);
             ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
             int hp0 = e->hp, landed = 0, jumped = 0, children = 0, mines = 0, fired = 0;
+            /* launch smoke (FUN_088167a8): 0x22 each 30 Hz frame of a mine's first 0.15 s
+             * (5 frames), life 1.5, half size; the jump / pop-up smoke (0x22 too,
+             * FUN_088167a8's other Play calls) stays full size with no life limit */
+            int smoke = 0, smoke_bad = 0;
+
             static uint8_t seen[1 << 16];
             memset(seen, 0, sizeof seen);
             b.shot_end = gm_shot_end;
             b.shot_end_user = &fired;
             for (int f = 0; f < 20 * 30; f++) {
+                int fx0 = b.fx_next;
                 battle_sim_step(&b, SW_DT);
+                for (int k = fx0; k < b.fx_next; k++) { /* the effects played this step */
+                    const BattleFx *fx = &b.fx[k % MAX_FX];
+                    if (fx->effect != MINE_SMOKE_FX)
+                        continue;
+                    if (fx->scale == MINE_SMOKE_SCALE && fx->life == MINE_SMOKE_LIFE)
+                        smoke++;
+                    else if (fx->scale != 0.0f || fx->life != 0.0f)
+                        smoke_bad++;
+                }
                 for (int i = 0; i < MAX_SHOTS; i++) {
                     const Shot *s = &b.shots[i];
                     if (!s->live)
@@ -3432,6 +3672,10 @@ static int ground_mines_test(int verbose)
                 why = "did no harm";
             else if (search == 0 && !target && (hurt || children))
                 why = "the anti-air mine fired at a walker";
+            else if (smoke == 0 || smoke % 5 || smoke_bad)
+                why = "launch smoke not 5 half-size puffs with a 1.5 s life a mine";
+            if (verbose)
+                printf("  launch smoke: %d half-size puffs, %d sized wrong\n", smoke, smoke_bad);
             if (why) {
                 printf("FAIL ground mine %d vs %s: %s\n", d, target ? "flyer" : "walker", why);
                 fails++;
@@ -4225,7 +4469,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--altitude")) all = 43;
         else if (!strcmp(argv[i], "--shadow")) all = 44;
         else if (!strcmp(argv[i], "--stun")) all = 45;
+        else if (!strcmp(argv[i], "--muzzle-light")) all = 48;
         else if (!strcmp(argv[i], "--aim-part")) all = 46;
+        else if (!strcmp(argv[i], "--empty-event")) all = 49;
+        else if (!strcmp(argv[i], "--burning")) all = 47;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4296,6 +4543,9 @@ int main(int argc, char **argv)
                 : all == 44 ? shadow_test(verbose)
                 : all == 45 ? stun_test(verbose)
                 : all == 46 ? aim_part_test(verbose)
+                : all == 49 ? empty_event_test(verbose)
+                : all == 48 ? muzzle_light_test(verbose)
+                : all == 47 ? burning_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

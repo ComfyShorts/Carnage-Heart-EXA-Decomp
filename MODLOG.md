@@ -30,6 +30,136 @@ requests on GitHub are the record of what reached `main`.
   card's shapes (WA02, WB06, WD02, WC05) where main used the defaults (WA01, WB07, WD02,
   WC03). Not tested on Windows and not compared with PPSSPP after the fix.
 
+## 2026-12-19: Battle HUD: "WPN n NoAMO" also when a gun runs out (PR 186 fix)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-warnings` (not merged)
+- **What changed:** `battle_sim.c` `fire_step`: a slot whose last round is shot raises its
+  empty event (`FUN_08851d30`: `FUN_0883a448` sets the out flag when `+0x44` reaches 0,
+  then `FUN_0883cd50` unless `FUN_08842950` says it is a launcher's extra slot 4/5).
+  `battle_warning` test checks it. battle.md corrected.
+- **Why:** the owner's Windows test: PPSSPP shows "WPN 3 NoAMO" when Hornet (slot 3) runs
+  out and "WPN 1 NoAMO" for Tungsten; the PR showed nothing (only launchers reported).
+- **Tested:** see the PR. The red weapon name of an empty slot (CIndicatorWeaponName) is
+  part of the weapon name window, not ported yet (next gap 2 item).
+
+## 2026-12-19: Battle HUD: the warning messages (OVER HEAT and the others, gap 2, 2.12)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-warnings` (not merged)
+- **What changed:**
+  - New `src/game/battle_warning.c/.h`: `CIndicatorWarning` (update `FUN_08911930`,
+    draw `FUN_08911b4c`). Eternal warnings (OUT OF FIELD, OVER HEAT, ENERGY EMPTY,
+    DAMAGE LIMIT, `bs_jtxt0`) while their condition holds; short warnings from the
+    OKE's event record ("WPN n NoAMO", "SHLD DMG", `bs_mtxt0`); their sounds (SE
+    20-26); hidden by the battle menu's Abnormal Status Warning.
+  - `src/game/battle_sim.c/.h`: the event record as counts (`Oke.ev_empty`,
+    `ev_broken`, `ev_shield`): a launcher slot emptied in `load_pod`, a part broken
+    (`report_part_break`, `FUN_088412b0`); `Oke.out_time` (`+0xb130`).
+  - `src/game/battle.c`: draws the watched OKE's lists after the markers, updates
+    them with the weapon window's clock.
+  - `tests/hud_test.c`: 11 warning checks.
+- **Why:** gap 2 row 2.12: PPSSPP shows a red OVER HEAT over the legs at 100% heat;
+  the port had none of `CIndicatorWarning`.
+- **Tested:** `chexa-hud-test` passes. Cloud shots with the heat forced over 100% and
+  forced reports (temporary hack, removed) show OVER HEAT where PPSSPP draws it and the
+  short list at the right (`/mnt/project-files/readme-gaps/warnings/`). Not tested on
+  Windows; the sounds aren't heard in the cloud.
+- **Docs updated:** battle.md (Battle HUD "Warnings", battle menu "Not ported").
+- **Known gaps:** as the code reads, a broken weapon shows "WPN n NoAMO" (the game
+  registers it as kind 0) and only launchers report running out; both kept as the
+  game does, not compared with PPSSPP.
+
+## 2026-12-19: Battle: a gun's muzzle flash lights the shooter's model (gap 2, 2.2b)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-muzzle-light` (not merged)
+- **What changed:**
+  - New `src/game/fx_light.c/.h`: CEffectLightUser (Play `FUN_08b1837c`, Update
+    `FUN_08b185d0`, colours `FUN_08b186d0`): up to 8 timed lights, faded by the time left,
+    the first two drawn.
+  - `battle_sim.c`: the muzzle flash's effect is marked with its shooter
+    (`BattleFx.light_oke`, renderer only).
+  - `battle.c`: `oke_light_update` plays a white directional light for the flash model's
+    length on the shooter's model and fades it each frame; `oke_light_push` turns the
+    first two on in GE lights 2 and 3 around that OKE's model (`FUN_08a6a074`).
+  - `tests/battle_test.c` `--muzzle-light`, ctest `battle_muzzle_light`. Docs: battle.md
+    "Effects", battle-coverage row 7.
+- **Why:** gap 2 row 2.2b: the 185 mm Shell's flash looked bigger and brighter in PPSSPP.
+  The flash model is the same (`ef_mzl02` for weapons 17-18, checked against the jump table
+  of `FUN_0884cc40`); the light that goes with it was missing. Whether it explains all of
+  the difference in the shots is not known (it lasts 3 frames).
+- **Tested:** `battle_muzzle_light` passes (list rules, fading, 38 flashes in arena battles
+  marked for their shooter, lengths 0.067-0.167 s); all 52 battle/hud/replay ctests pass.
+  A cloud run of mission 43 plays the lights (temporary log, removed). Not tested on
+  Windows. Not compared with PPSSPP.
+
+## 2026-12-19: Battle: Napalm Rain and Black Panther set the target burning (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-burning` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `receive_hit`: a hit with flag 8 sets `Oke.burn_left`
+    (`+0xb13c`) to the bullet's word 3 / 30 s, after the heat and the stun
+    (`FUN_0884d284`). New `burn_frame`, called first in `collision_frame` each 30 Hz
+    frame: while burning, 12 heat (6 with armour type 4), the time runs down by 1/30,
+    and every 0.1 s (`+0xb140`) a flame `ef_fir01` (0x21) plays at a random bone
+    (`FUN_08851d30`, 0x08852344-0x08852420).
+  - `src/game/battle_sim.h`: `burn_left`, `burn_fx`, `BURN_FX`.
+  - `tests/battle_test.c` `--burning`, ctest `battle_burning`.
+  - `docs/battle.md` "Burning", `docs/battle-coverage.md` row 3.
+- **Why:** gap 2 shots: after Napalm Rain or Black Panther hits, the target in PPSSPP
+  kept burning (flames on the body, heat still rising); the port had no burning at all.
+- **Tested:** `battle_burning` passes (1 s burn = 360 extra heat, 180 with armour type 4,
+  10 flames 0.1 s apart; Black Panther's hit sets 2.667 s; Napalm's rows carry flag 8 and
+  120/80). All 51 battle/hud ctests pass in the cloud. Not verified: bone count source,
+  burning on a wreck. Not tested on Windows. Not compared with PPSSPP.
+
+## 2026-12-19: Battle: a mine's launch smoke at half size, 1.5 s (gap 2, 2.6/2.7)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-smoke` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `mine_smoke()`: the smoke a mine trails for its first 0.15 s
+    (effect 0x22, `ef_smk00`) is played with a life of 1.5 s and size 0.5.
+  - `battle_sim.h`: `MINE_SMOKE_FX`, `MINE_SMOKE_LIFE`, `MINE_SMOKE_SCALE`.
+  - `tests/battle_test.c` `ground_mines_test`: each mine plays 5 half-size launch puffs
+    with a 1.5 s life. The jump and pop-up smoke (also 0x22) stays full size.
+- **Why:** in the gap 2 shots the port's mine and Avalanche launches made a large white
+  glare where PPSSPP shows thin puffs. `CBattleDispenser::Update` (`FUN_088167a8`) plays
+  this smoke with `FUN_08b0fe5c(1.5, ..., 0x22, matrix, ..., 1)`. The matrix is the mine's
+  own (`+0x60`) with its three diagonal entries halved, and the last argument is 1. For a
+  camera-facing effect (type 2), that flag makes the draw (`FUN_08b11198`, `+0x4a & 1`)
+  size the camera's axes by the matrix's row lengths. A dispenser's matrix starts as the
+  identity (`FUN_08815948`) and only turns while a ground mine rolls, so the smoke is
+  half size. The port played it at full size with no life limit.
+- **Tested:** `battle_ground_mines` and all battle/hud ctests pass in the cloud. The
+  cloud shots of a Valkyrie launch are too small to judge. Not tested on Windows and not
+  compared with PPSSPP. Not done: a mine already rolling within its first 0.15 s would
+  be a little larger in the game, because the port doesn't keep the roll.
+
+## 2026-12-19: Battle: hot OKEs turn orange (gap 2, 2.12)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-heat-glow` (not merged)
+- **What changed:**
+  - `src/game/battle.c`: new `battle_oke_tint()`. Each frame the game sets the OKE
+    model's colour (`FUN_08851d30` → `FUN_08a6aa2c` → every material's colour): white,
+    and from 70% heat (`FUN_0883d8e0`, heat / limit) a mix towards orange, t = (ratio -
+    0.7) / 0.3 up to 1: red 255, green 255 - 127 t, blue 255 (1 - t); a running Shield
+    sets 0xffffc0c0 over it. The port only had the shield colour.
+  - `tests/hud_test.c`: 7 checks of the colour.
+- **Why:** gap 2 row 2.12: PPSSPP tints the OKE from about 75% heat to solid orange at
+  100%; the port had no tint.
+- **Tested:** `hud_radar` passes. Cloud shots with the heat forced (temporary hack,
+  removed) to 0, 85% and 100% show the Test Program target's white bands turning orange
+  (`/mnt/project-files/readme-gaps/heat-glow/`). Not tested on Windows; not compared with
+  PPSSPP after the fix.
+- **Docs updated:** battle.md (heat and shield lines).
+- **Known gaps:** the red "OVER HEAT" text (HUD `CIndicatorWarning`, also behind the
+  HIT / DAMAGE list) is not ported yet. The port's heat reached 100% sooner than
+  PPSSPP's in the 2.12 shots (30.5 s against 34.9 s); not traced yet.
+
 ## 2026-12-19: Battle: the barricade pushes OKEs back instead of pinning them (gap 2, 2.7b)
 
 - **Date:** 2026-12-19

@@ -64,6 +64,9 @@ typedef struct Oke {
      * the move observer stop (FUN_08840494), the fire control and the sight
      * (FUN_0884a8d4) and the attack's homing turn (FUN_08840be4). */
     float stun_left;
+    /* Burning (+0xb13c, set by a hit with flag 8, FUN_0884d284: the bullet's word 3 /
+     * 30 seconds) and the time to its next flame (+0xb140); see burn_frame. */
+    float burn_left, burn_fx;
     int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
@@ -98,6 +101,16 @@ typedef struct Oke {
      * (-1 off) and the seconds each still runs. battle.c doesn't show them yet. */
     int alert_display, alert_sound;
     float alert_display_left, alert_sound_left;
+    /* COkeEventRecord (+0xb554), what CIndicatorWarning shows (battle_warning.c),
+     * kept as counts of reports: per weapon slot "rounds ran out" (SetWeaponEmpty
+     * FUN_0883cd50) and "mount's part broke" (SetWeaponBroken FUN_0883cdb4), and a
+     * part without a weapon breaking (FUN_0883ce18). The game keeps flags (1 new,
+     * 2 taken) that the HUD takes; the port's HUD remembers the counts it has seen
+     * instead, so the battle state doesn't depend on the drawing. */
+    int ev_empty[5], ev_broken[5], ev_shield;
+    /* +0xb130: seconds bone 0 has stood past map size / 2 on a map without a
+     * barricade (FUN_08851d30), 0 inside; > 0 is OUT OF FIELD (FUN_0883e214). */
+    float out_time;
     int shots_fired, hits;
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;
@@ -248,6 +261,12 @@ enum {
     SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
 };
 #define MAX_FX 128
+/* A burning OKE's flames (FUN_08851d30): effect 0x21 (ef_fir01) every 0.1 s. */
+#define BURN_FX 0x21
+/* A mine's launch smoke (FUN_088167a8): effect 0x22, 1.5 s life, half size. */
+#define MINE_SMOKE_FX 0x22
+#define MINE_SMOKE_LIFE 1.5f
+#define MINE_SMOKE_SCALE 0.5f
 typedef struct BattleFx {
     bool live;
     int effect;    /* the game's effect number */
@@ -262,6 +281,10 @@ typedef struct BattleFx {
     /* The OKE it follows, + 1 (0: none): the landing dust is moved to the OKE's
      * place each frame while it plays (FUN_08851d30 -> FUN_08b10514). */
     int follow;
+    /* The OKE (+ 1; 0 none) whose model also gets the effect's light: a gun's muzzle
+     * flash (FUN_0884cc40 -> CEffectLightUser::Play on the shooter's +0xf0). For the
+     * renderer only (battle.c oke_light_update). */
+    int light_oke;
 } BattleFx;
 
 /* A part that broke (FUN_088412b0: its "_b" twin is drawn from then on and three

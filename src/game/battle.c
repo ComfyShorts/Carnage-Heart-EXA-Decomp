@@ -4,6 +4,7 @@
 #include "missile_smoke.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_warning.h"
 #include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
@@ -28,6 +29,7 @@
 
 #include "fileio.h"
 #include "font.h"
+#include "fx_light.h"
 #include "gamedata.h"
 #include "gu.h"
 #include "gmo.h"
@@ -427,6 +429,7 @@ static void radar_reset(void);
 static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
+static BattleWarning g_warn; /* CIndicatorWarning */
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
 static struct {
     int watched, target; /* marker +0x18 and +0x28: what Update saw last */
@@ -594,6 +597,7 @@ static bool start_battle(void)
     chip_trail_attach();
     console_reset();
     g_weapon_clock = 0.0f;
+    battle_warning_reset(&g_warn);
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
     smoke_reset();
@@ -692,6 +696,32 @@ static bool part_had_armour(const Oke *o, int bone)
 }
 
 static Gmo *bullet_model(int m);
+
+/* The model's colour each frame (CBattleOke::UpdateGameAfter, FUN_08851d30, through
+ * FUN_08a6aa2c on +0xa0 -> FUN_08b0a330: every material's colour +0x2c): first white
+ * (0xffffffff); at 70% heat or more (FUN_0883d8e0: heat / limit) t = (ratio - 0.7) / 0.3,
+ * at most 1, mixes white towards orange: red 255, green 255 (1 - t) + 128 t, blue
+ * 255 (1 - t), each cut to a whole number; then a running Shield (option 9) sets
+ * 0xffffc0c0 over it. */
+uint32_t battle_oke_tint(float heat_ratio, bool shielded)
+{
+    uint32_t c = 0xFFFFFFFFu;
+    if (heat_ratio >= 0.7f) {
+        float t = (heat_ratio - 0.7f) / 0.3f;
+        if (t < 0.0f)
+            t = 0.0f;
+        else if (t > 1.0f)
+            t = 1.0f;
+        float u = 1.0f - t;
+        uint32_t r = (uint32_t)(int)(u * 255.0f + t * 255.0f) & 0xFF;
+        uint32_t g = (uint32_t)(int)(u * 255.0f + t * 128.0f) & 0xFF;
+        uint32_t bl = (uint32_t)(int)(u * 255.0f + t * 0.0f) & 0xFF;
+        c = 0xFF000000u | bl << 16 | g << 8 | r;
+    }
+    if (shielded)
+        c = 0xFFFFC0C0u;
+    return c;
+}
 
 /* Shield (option 9) running: the game tints the model 0xffffc0c0 (FUN_08851d30). */
 static bool oke_shielded(const Oke *o)
@@ -975,7 +1005,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
 }
 
 /* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
@@ -1060,8 +1090,69 @@ static void debris_step(float dt)
     }
 }
 
+/* Each OKE model's effect lights (CEffectLightUser at CBattleOke +0xf0, which is
+ * its model's +0x50: the model is at +0xa0). A gun's muzzle flash (FUN_0884cc40)
+ * plays a directional light on the shooter's own model: CLight defaults
+ * (FUN_08b17cf4: type 0, diffuse and specular, ambient black), diffuse and specular
+ * white (FUN_08b17ccc / FUN_08b17cd4 with -1), its direction the muzzle matrix's
+ * third row (the flash's z; here the flash's direction, normalised), for the flash
+ * effect's length (FUN_08b10420), fading by the time left (mode 1). The model's
+ * update (FUN_08a6a030 -> FUN_08b185d0) fades them each frame; its draw turns the
+ * first two on in GE lights 2 and 3 (FUN_08a6a074: PushLight with {2, 3}). */
+static FxLightUser g_oke_light[MAX_OKES];
+static int g_oke_light_seen; /* g_b.fx_next up to which the effects were looked at */
+
+static Gmo *fx_model(int id);
+
+static void oke_light_update(float dt)
+{
+    int from = g_oke_light_seen;
+    if (g_b.fx_next - from > MAX_FX)
+        from = g_b.fx_next - MAX_FX;
+    for (int k = from; k < g_b.fx_next; k++) {
+        const BattleFx *fx = &g_b.fx[k % MAX_FX];
+        int o = fx->light_oke - 1;
+        if (o < 0 || o >= g_b.count || o >= MAX_OKES)
+            continue;
+        Gmo *g = fx_model(fx->effect);
+        float life = g ? gmo_motion_length(g) : 0.0f;
+        float d[3] = {fx->dir[0], fx->dir[1], fx->dir[2]};
+        float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl > 1e-4f)
+            for (int i = 0; i < 3; i++)
+                d[i] /= dl;
+        fx_light_play(&g_oke_light[o], life, 1, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, d, 0xFF000000u, 0xFFFFFFFFu,
+                      0xFFFFFFFFu);
+    }
+    g_oke_light_seen = g_b.fx_next;
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++)
+        fx_light_update(&g_oke_light[i], dt);
+}
+
+/* PushLight / PopLight around OKE i's model. */
+static void oke_light_push(int i, bool on)
+{
+    for (int l = 0; l < FX_LIGHTS_DRAWN; l++) {
+        const FxLight *fl = i >= 0 && i < MAX_OKES ? fx_light_drawn(&g_oke_light[i], l) : NULL;
+        if (!fl)
+            break;
+        if (!on) {
+            sceGuDisable(GU_LIGHT2 + l);
+            continue;
+        }
+        ScePspFVector3 v = {fl->pos[0], fl->pos[1], fl->pos[2]};
+        sceGuEnable(GU_LIGHT2 + l);
+        sceGuLight(2 + l, fl->type, fl->components, &v);
+        sceGuLightColor(2 + l, GU_AMBIENT, fl->color[0]);
+        sceGuLightColor(2 + l, GU_DIFFUSE, fl->color[1]);
+        sceGuLightColor(2 + l, GU_SPECULAR, fl->color[2]);
+    }
+}
+
 static void debris_reset(uint32_t seed)
 {
+    memset(g_oke_light, 0, sizeof g_oke_light);
+    g_oke_light_seen = 0;
     memset(g_debris, 0, sizeof g_debris);
     memset(g_oke_gone, 0, sizeof g_oke_gone);
     g_debris_seen = 0;
@@ -1097,16 +1188,19 @@ static void draw_oke3d(int i)
     if (g_oke_gone[i])
         return;
     oke_model_matrix(o);
-    okemodel_set_tint(g_scene.body[i], oke_shielded(o) ? 0xFFFFC0C0u : 0xFFFFFFFFu);
+    float heat_ratio = o->heat_max > 0 ? (float)o->heat / (float)o->heat_max : 0.0f;
+    okemodel_set_tint(g_scene.body[i], battle_oke_tint(heat_ratio, oke_shielded(o)));
     uint32_t broken = 0;
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))
             broken |= 1u << b;
+    oke_light_push(i, true);
     if (o->motion.skel_ok) /* the pose blend (COkeMotion::Animate) */
         okemodel_draw_skel(g_scene.body[i], o->motion.cur.root, (const float (*)[4])o->motion.cur.q, OKE_BONES,
                            broken);
     else
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
+    oke_light_push(i, false);
 }
 
 /* Each OKE's CShadowObj (CBattleOke +0x9640): put in the scene's draw list with
@@ -4014,6 +4108,56 @@ static void draw_lock_on(const Oke *me)
     }
 }
 
+/* CIndicatorWarning (battle_warning.c): updated with the weapon window's clock,
+ * drawn after the markers (FUN_08916788). */
+
+static void warning_sound(int se)
+{
+    sound_se(se, 1.0f); /* CSound::SEPlay at 1.0 (FUN_08b36b6c) */
+}
+
+static bool warning_off(void)
+{
+    return savedata_display_setting(6) == 1; /* Abnormal Status Warning (FUN_0889c4bc) */
+}
+
+static void warning_update(float dt)
+{
+    battle_warning_update(&g_warn, &g_b, g.watch, warning_off(), dt, warning_sound);
+}
+
+/* FUN_08911e60 / FUN_08912058: the watched OKE's lists, oldest first, upwards: the
+ * short ones as bs_mtxt0 rows (64 x 12) at x 416 from y 142, 14 apart; the eternal
+ * ones as bs_jtxt0 rows (160 x 10) at x 160 from y 205, 12 apart, only OUT OF FIELD
+ * once the OKE has blown up (+0xb6a8). White with the warning's alpha. */
+static uint32_t warning_alpha(float a)
+{
+    float v = a * 255.0f;
+    uint32_t n = v > 0.0f ? (uint32_t)v : 0u;
+    return (n < 0xFF ? n : 0xFFu) << 24 | 0xFFFFFFu;
+}
+
+static void draw_warnings(const Oke *me)
+{
+    int k = me->index;
+    if (warning_off() || k < 0 || k >= WARN_OKES)
+        return;
+    Picture *m = g_warn.n_short[k] ? pic("parts/bs/bs_mtxt0.gim") : NULL;
+    for (int i = 0, y = 0x8e; m && i < g_warn.n_short[k]; i++, y -= 0xe) {
+        const WarnShort *s = &g_warn.shorts[k][i];
+        picture_draw_rect(m, 0x1a0, y, 0, 0, battle_warning_short_row(s) * 12, 0x40, 12, BLEND_ALPHA,
+                          warning_alpha(s->alpha), 0, 0);
+    }
+    Picture *j = g_warn.n_eternal[k] ? pic("parts/bs/bs_jtxt0.gim") : NULL;
+    for (int i = 0, y = 0xcd; j && i < g_warn.n_eternal[k]; i++) {
+        const WarnEternal *e = &g_warn.eternal[k][i];
+        if (me->wrecked && e->type != 0)
+            continue;
+        picture_draw_rect(j, 0xa0, y, 0, 0, e->type * 10, 0xa0, 10, BLEND_ALPHA, warning_alpha(e->alpha), 0, 0);
+        y -= 0xc;
+    }
+}
+
 /* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
  * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
  * then each indicator whose window shows, the time last. */
@@ -4027,6 +4171,7 @@ static void draw_hud(void)
     hud_windows(me, shown, &radar_mode);
     draw_markers(me);
     draw_lock_on(me);
+    draw_warnings(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
      * while locked on, else the dot. */
@@ -4246,7 +4391,9 @@ static void replay_play(float dt)
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
         lock_update(dt);
+        warning_update(dt);
         smoke_update(dt);
+        oke_light_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
         uint32_t h = replay_hash(&g_b);
@@ -4557,7 +4704,9 @@ int battle_mode_update(float dt)
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
                 lock_update(dt);
+                warning_update(dt);
                 smoke_update(dt);
+                oke_light_update(dt);
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};

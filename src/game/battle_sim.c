@@ -715,7 +715,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -1793,16 +1793,33 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
 }
 
 /* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). For its first
- * 0.15 s it trails smoke (effect 0x22 each frame). It moves by its velocity each
+ * 0.15 s it trails smoke (effect 0x22 each frame, mine_smoke). It moves by its velocity each
  * frame, damped x0.95. An aerial mine: aerial_mine_tick. A ground mine: the search
  * (FUN_088151f8) finds the nearest enemy within +0x30 across the ground. With +0x20
  * = 0 the mine rolls at it, 1.5 a frame-second of push; otherwise it fires +0x10 of
  * its child bullet (+0x0c) at it every 0.5 s, +0x14 times, then is spent. */
+/* The launch smoke (FUN_088167a8 while +0xbc < 0.15): Play (FUN_08b0fe5c) with a
+ * life of 1.5 s (first argument 0x3fc00000) and the mine's matrix (+0x60) with its
+ * three diagonal entries halved, flag 1 (last argument). Effect 0x22 (ef_smk00) is
+ * type 2, camera facing; with flag 1 its draw (FUN_08b11198, +0x4a & 1) sizes the
+ * camera's axes by the lengths of that matrix's rows (FUN_08b52e30). A dispenser's
+ * matrix starts as the identity (FUN_08815948) and only turns while a ground mine
+ * rolls (states 1 and 3), so the smoke is drawn at half size. The port doesn't keep
+ * the roll: a mine already rolling within its first 0.15 s would be drawn a little
+ * larger in the game (between 0.5 and 1 on each axis). */
+static void mine_smoke(Battle *b, const Shot *s)
+{
+    int slot = b->fx_next % MAX_FX;
+    add_fx(b, MINE_SMOKE_FX, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+    b->fx[slot].life = MINE_SMOKE_LIFE;
+    b->fx[slot].scale = MINE_SMOKE_SCALE;
+}
+
 static void mine_tick(Battle *b, Shot *s)
 {
     uint32_t row = 0x003C78DCu + (uint32_t)s->mine * 0x34;
     if (s->age < 0.15f)
-        add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+        mine_smoke(b, s);
     if (s->hover)
         aerial_mine_tick(b, s, row);
     else
@@ -2034,6 +2051,10 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 emit(b, shot_se(weapon), o->x, o->y);
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
                 add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
+                /* and, with an effect, a white light on the shooter's own model for the
+                 * effect's length (FUN_0884cc40 -> FUN_08b1837c on +0xf0) */
+                if (muzzle_fx(weapon) >= 0)
+                    b->fx[(b->fx_next - 1) % MAX_FX].light_oke = o->index + 1;
             }
             o->shots_fired++;
             return;
@@ -2631,6 +2652,8 @@ static void load_pod(Oke *o, int w)
     if (n <= 0)
         return;
     o->ammo[w] -= n;
+    if (o->ammo[w] < 1 && w >= 0 && w < 5) /* FUN_08848a68: SetWeaponEmpty (FUN_0883cd50) */
+        o->ev_empty[w]++;
     o->burst_left -= n;
     o->pod_slot = body_of(o) == 0x23 ? 5 : 4;
     o->pod_rounds += n;
@@ -2694,6 +2717,11 @@ static void fire_step(Oke *o, float dt)
     if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0 && may_fire(o, w)) {
         shoot(o, w, o->weapon[w], 1);
         o->ammo[w]--;
+        /* FUN_08851d30 after FUN_0883a448: the slot ran out (its +0x44 down to 0) ->
+         * SetWeaponEmpty (FUN_0883cd50), unless it is the launchers' extra slot
+         * (FUN_08842950: ability 9, slot 4 or 5) */
+        if (o->ammo[w] < 1 && w >= 0 && w < 5)
+            o->ev_empty[w]++;
         o->burst_left--;
         o->weapon_cool[w] = shot_interval(o, w);
     }
@@ -3760,6 +3788,10 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     setup_options(o);
     o->sight_part = -1; /* +0x9f80 = -1 at the start */
     o->alert_display = o->alert_sound = -1;
+    memset(o->ev_empty, 0, sizeof o->ev_empty);
+    memset(o->ev_broken, 0, sizeof o->ev_broken);
+    o->ev_shield = 0;
+    o->out_time = 0.0f;
     o->alert_display_left = o->alert_sound_left = 0.0f;
     o->home_t = 0.0f;
     o->attack_target = -1;
@@ -3995,6 +4027,22 @@ static void oke_step(Oke *o, float dt)
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (o->option_left[i] > 0.0f)
             o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
+    /* FUN_08851d30: bone 0 past map size / 2 on either axis counts +0xb130 up by
+     * the frame time on a map without a barricade (FUN_0885fcc4 0); inside, 0. */
+    {
+        const Battle *b = o->battle;
+        float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+        float c = FIELD * 0.5f, p[3] = {0.0f, root_height(o), 0.0f}, at[3];
+        if (o->motion.s && o->motion.skel_ok)
+            oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
+        to_field(o, p, at);
+        if (at[0] > c + half || at[0] < c - half || at[2] > c + half || at[2] < c - half) {
+            if (b->barricade == 0)
+                o->out_time += dt;
+        } else {
+            o->out_time = 0.0f;
+        }
+    }
     if (o->alert_display_left > 0.0f && (o->alert_display_left -= dt) <= 0.0f)
         o->alert_display = -1;
     if (o->alert_sound_left > 0.0f && (o->alert_sound_left -= dt) <= 0.0f)
@@ -4267,6 +4315,30 @@ static void stun(Oke *o, int part, int rate)
         SDL_Log("[battle] OKE %d stunned for %.2f s (rate %d)", o->index, o->stun_left, rate);
 }
 
+/* FUN_088412b0 when a part's armour reaches 0: the first weapon mount (+0x9790) on
+ * that part whose slot holds a weapon (+0xa300), slots 4 and 5 only when it isn't a
+ * launcher (FUN_08842950), is reported broken (SetWeaponBroken FUN_0883cdb4);
+ * without one the part is reported on its own (FUN_0883ce18, the SHLD DMG row). The
+ * game would write a slot 5 report over that flag (it checks < 5 only in a log): the
+ * port does the same. */
+static void report_part_break(Oke *o, int bone)
+{
+    const OkeScripts *sc = o->motion.s;
+    for (int m = 0; sc && m < OKE_MOUNTS; m++) {
+        if (sc->mount_bone[m] != bone)
+            continue;
+        int id = m < 5 ? o->weapon[m] : (o->pod_slot == 5 ? o->pod_weapon : 0);
+        if (id == 0 || (m >= 4 && is_launcher(id)))
+            continue;
+        if (m < 5)
+            o->ev_broken[m]++;
+        else
+            o->ev_shield++;
+        return;
+    }
+    o->ev_shield++;
+}
+
 static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, float hy)
 {
     int attack = s->attack, heat = s->heat;
@@ -4310,11 +4382,14 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     }
     if (s->flags & 4) /* FUN_0884d284 after the heat: a stunning bullet */
         stun(e, bone, s->stun);
+    if (s->flags & 8) /* then a burning one (Napalm, Black Panther): +0xb13c = word 3 / 30 */
+        e->burn_left = (float)s->stun * 0.033333335f;
     bool part_damage = bone >= 0 && part_takes_damage(e, bone);
     if (bone >= 0 && e->part_hp[bone] > 0 && part_damage) {
         e->part_hp[bone] -= dmg;
         if (e->part_hp[bone] <= 0) {
             e->part_hp[bone] = 0;
+            report_part_break(e, bone);
             /* the hit record's +0x30 vector: taken as the shot's velocity (guess) */
             add_break(e->battle, e, bone, s->vx, s->vz, s->vy);
             for (int w = 0; w < 5; w++)
@@ -4653,6 +4728,7 @@ static void part_burst(Battle *b, Oke *o)
         int k = parts[rnd(b) % (uint32_t)n];
         if (part_takes_damage(o, k)) {
             o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
+            report_part_break(o, k);
             add_break(b, o, k, 0.0f, 0.0f, 0.0f);
         }
         oke_skel_bone(s, &o->motion.cur, k, p);
@@ -5188,8 +5264,38 @@ static void scenery_melee_frame(Battle *b)
     }
 }
 
+/* Burning (CBattleOke::UpdateGameAfter, FUN_08851d30, once a game frame, after the
+ * cooling): while +0xb13c is above 0 the OKE takes 12 heat a frame (6 with armour
+ * type 4, card +0x284; FUN_0883d960, capped at 120%), the time runs down by the
+ * frame's step (cut to 0 below 1e-5), and each time its flame clock (+0xb140) runs
+ * out effect 0x21 (ef_fir01, camera facing) plays at a random bone of the model
+ * (the global random % the model's bone count, FUN_08a6ae3c) and the clock starts
+ * again at 0.1 s. The game's frame is a 30 Hz step at normal speed, as here. */
+static void burn_frame(Battle *b, Oke *o)
+{
+    if (o->burn_left <= 0.0f)
+        return;
+    const float dt = 1.0f / 30.0f;
+    add_heat(o, o->armour_type == 4 ? 6 : 12);
+    o->burn_left -= dt;
+    if (o->burn_left < 1e-5f)
+        o->burn_left = 0.0f;
+    o->burn_fx -= dt;
+    if (o->burn_fx >= 1e-5f)
+        return;
+    int bones = o->motion.s ? o->motion.s->n_bones : 0;
+    uint32_t r = rnd(b);
+    float p[3];
+    bone_point(o, bones > 0 ? (int)(r % (uint32_t)bones) : -1, p);
+    float world = ground_at(b, o->x, o->y) + p[1]; /* bone_point: over the ground under the OKE */
+    add_fx(b, BURN_FX, p[0], world - ground_at(b, p[0], p[2]), p[2]);
+    o->burn_fx = 0.1f;
+}
+
 static void collision_frame(Battle *b)
 {
+    for (int i = 0; i < b->count; i++)
+        burn_frame(b, &b->oke[i]);
     wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
@@ -5277,7 +5383,7 @@ static void jamming_fog(Battle *b, Shot *s, float dt)
             for (int k = 0; k < 3; k++)
                 v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
             BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0};
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0, 0};
         }
         s->fog_open = true;
     }
