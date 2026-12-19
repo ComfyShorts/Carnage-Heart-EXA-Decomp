@@ -2866,21 +2866,6 @@ static void fire_pod(Oke *o, int w)
     o->pod_rounds = 0;
 }
 
-/* Script command 0x20b on a launcher's slot loads the volley at once (FUN_088597e8 ->
- * FUN_0885910c -> FUN_08848a68), inside the frame's script run, so the next frame's
- * turn (FUN_088503e4) already finds the sight's slot record cleared. fire_step, which
- * runs before the scripts, used to load it a frame late and the body kept its fire
- * turn a frame longer (gap 2: Ferdiad's launcher turned 14 frames, PPSSPP 12). */
-static void launcher_load(Oke *o)
-{
-    int w = o->firing;
-    if (w < 0 || w >= 4 || !is_launcher(o->weapon[w]) || o->energy <= 0.0f || o->stun_left > 0.0f ||
-        !o->motion.s || o->motion.s->count[0x2a + w] <= 0)
-        return;
-    for (; o->motion.trigger[w] > 0; o->motion.trigger[w]--)
-        load_pod(o, w);
-}
-
 static void fire_step(Oke *o, float dt)
 {
     bool ready[5];
@@ -4369,16 +4354,6 @@ static void oke_step(Oke *o, float dt)
     }
     if (o->energy <= 0.0f && o->hp > 0)
         out_of_energy(o);
-    /* The weapon waits and shots run on the game's 30 Hz battle frames (CBattleScene's
-     * update steps by the frame's own dt, 2/60 at the game's 30 fps; FUN_0883a3e8 lets a
-     * slot shoot only when its wait was already 0 as the frame began). Stepped at the
-     * display's 1/60 s the wait ran out half a frame sooner, so every gun fired a few
-     * percent faster than in PPSSPP (gap 2, 2.12: about 3 rounds more in 20 s). */
-    bool frame_end = false;
-    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f) {
-        fire_step(o, 1.0f / 30.0f);
-        frame_end = true;
-    }
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
     update_turret(o, dt);
@@ -4387,7 +4362,6 @@ static void oke_step(Oke *o, float dt)
         o->motion.ground = ground_at(o->battle, o->x, o->y);
         o->motion.powered = o->energy > 0.0f;
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
-        launcher_load(o);
         if (o->motion.landed)
             landing(o);
         if (o->scripted) {
@@ -4419,6 +4393,22 @@ static void oke_step(Oke *o, float dt)
     if (o->y < OKE_RADIUS) o->y = OKE_RADIUS;
     if (o->x > FIELD - OKE_RADIUS) o->x = FIELD - OKE_RADIUS;
     if (o->y > FIELD - OKE_RADIUS) o->y = FIELD - OKE_RADIUS;
+    /* The weapon waits and shots run on the game's 30 Hz battle frames (CBattleScene's
+     * update steps by the frame's own dt, 2/60 at the game's 30 fps; FUN_0883a3e8 lets a
+     * slot shoot only when its wait was already 0 as the frame began). Stepped at the
+     * display's 1/60 s the wait ran out half a frame sooner, so every gun fired a few
+     * percent faster than in PPSSPP (gap 2, 2.12: about 3 rounds more in 20 s).
+     * They run after the frame's scripts and physics, as FUN_08851d30 comes after
+     * FUN_08859390 and FUN_088407a0 in FUN_0884c818: a 0x20b arms the weapon (or loads
+     * or fires the launcher's volley) in its own frame, and a 0x208 1 sees the rounds
+     * as the last frame's shots left them, so it holds its pose through the frame of
+     * the last shot (gap 2: body 27's fire script ended a frame early, 35 frames
+     * against PPSSPP's 36). */
+    bool frame_end = false;
+    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f) {
+        fire_step(o, 1.0f / 30.0f);
+        frame_end = true;
+    }
     if (frame_end)
         fire_turn_latch(o);
 }

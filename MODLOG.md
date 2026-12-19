@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Shots run after the scripts in each frame (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-shot-order` (not merged)
+- **What changed:** `src/game/battle_sim.c` `oke_step`: the 30 Hz `fire_step` loop
+  moved after `oke_motion_step` (scripts + physics); `launcher_load` (PR 209) is gone,
+  `fire_step` now loads in the same frame. `tests/battle_test.c`:
+  `battle_fire_turn` checks body 27's gun arms on its `0x20b`'s frame and its fire
+  script ends one frame after the last shot. `docs/battle.md`.
+- **Why:** PR 210's Windows test: body 27's first fire script lasted 35 frames, PPSSPP
+  36, so later volleys drifted ahead (70 against 75). In the game's frame
+  (`FUN_0884c818`) the shots (`FUN_08851d30`) come after the script run
+  (`FUN_08859390`) and the physics (`FUN_088407a0`): the `0x208 1` closing a fire
+  script (`FUN_0883a4d8` on the slot record) still sees the last round loaded in the
+  frame it's shot. The port shot first, so the script ended in the last shot's frame.
+- **Real or guess or not tested:** order read from the game's code. Cloud: armed at
+  step 20 (main 22), last shot 92, script ends 94 (main 92); full ctest passes (3
+  cloud-only failures). Also: a gun is armed and a launcher's `0x20b 0` volley fires
+  in the command's own frame (one frame sooner than before). Not tested on Windows,
+  not compared with PPSSPP. Battles and replays play out differently again.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: Chips run on the game's 30 Hz frames (gap 2)
 
 - **Date:** 2026-12-19
