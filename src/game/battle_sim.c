@@ -458,6 +458,8 @@ static int do_jump(PgChipTarget *t, int dir)
     if (o->motion.s && o->motion.s->count[script] > 0) {
         if (o->motion.script == 5 || o->motion.script == 6)
             o->motion.turn_queue = o->motion.script;
+        else if (o->auto_rot) /* not turning: Auto Rotate's running mode drops the queued turn */
+            o->motion.turn_queue = -1;
         set_script(o, script);
         observe(o, ACT_JUMP, 0, 1e9f);
         return 0;
@@ -636,6 +638,76 @@ static void home_tick(Oke *o)
     float a = bearing(o, e->x, e->y);
     o->heading += a > most ? most : a < -most ? -most : a;
     o->home_t += 1.0f / 30.0f;
+}
+
+/* The turn scripts 5 / 6 are playing (FUN_0884cee8 category 0x18). */
+static bool turn_playing(const Oke *o)
+{
+    return o->motion.s && (o->motion.script == 5 || o->motion.script == 6);
+}
+
+/* FUN_088447a4 for Auto Rotate (called only standing or while its own turn plays):
+ * FUN_088446fc starts the turn script towards the side of `deg` (port sense: above
+ * 0 right, script 5) unless FUN_08843b74 refuses (refuses_orders), and then
+ * FUN_08843514 points the observer (+0xb430) at |deg| - 0.5. */
+static void auto_turn_order(Oke *o, int deg)
+{
+    if (refuses_orders(o))
+        return;
+    o->auto_turning = true; /* +0xb11c */
+    set_script(o, deg > 0 ? 5 : 6);
+    observe(o, ACT_TURN, deg > 0 ? deg : -deg, 45.0f);
+}
+
+/* CBattleOke's turn to its target (FUN_088503e4), each 30 Hz frame with energy and not
+ * stunned, before the attack homing. Only Auto Rotate's running mode (+0xb118) is
+ * ported here: while the target (FUN_0883d560) is outside the cone (FUN_088206b4 ->
+ * FUN_0887e86c: under 4096 across the ground and less than half the width off the
+ * body's facing turned by the cone's direction), the body turns so that direction
+ * meets it. The angle a to it (FUN_0887e610) scales the speed, 20 (+0xb12c) x
+ * min(1, |2a| / pi). During a move (category 1: scripts 1-4, 7-10, 0x18-0x1f) with
+ * no turn queued (+0xb59c = -1) it is the turning push for one frame (vtable +0x1fc
+ * right / +0x1f4 left, 1/30 s); standing (script 0, nothing queued) the turn script
+ * starts with the observer on |a| whole degrees (FUN_088447a4), and a turn it started
+ * (+0xb11c) is renewed the same way each frame. Once the target is inside, or the
+ * mode is off, a turn it started stops (SetScript 0). */
+static void auto_rotate_tick(Oke *o)
+{
+    Oke *e = current_target(o);
+    if (e && o->auto_rot) {
+        float a = wrap180(bearing(o, e->x, e->y) - o->auto_dir);
+        /* FUN_088206b4 counts the target only while it is in play (FUN_0883e1ac) */
+        bool inside = !e->wrecked && hypotf(e->x - o->x, e->y - o->y) < 4096.0f && fabsf(a) < o->auto_half;
+        if (!inside) {
+            float k = fabsf(a) / 90.0f; /* |2a| / pi with a in degrees */
+            float speed = 20.0f * (k > 1.0f ? 1.0f : k);
+            int ms = o->motion.script;
+            bool moving = o->motion.s && ((ms >= 1 && ms <= 4) || (ms >= 7 && ms <= 10) || (ms >= 0x18 && ms <= 0x1f));
+            if (moving && o->motion.turn_queue == -1) {
+                oke_motion_walk_turn(&o->motion, a > 0.0f, speed, 1.0f / 30.0f);
+                return;
+            }
+            int deg = (int)a;
+            /* standing: the idle script 0 (the port's -1 before any script has played) */
+            if ((o->motion.s && ms <= 0 && o->motion.turn_queue == -1) || (o->auto_turning && turn_playing(o))) {
+                if (deg != 0)
+                    auto_turn_order(o, deg);
+            }
+        } else if (o->auto_turning && turn_playing(o)) {
+            oke_motion_stop(&o->motion);
+            o->scripted = false;
+            o->act = ACT_NONE;
+            o->auto_turning = false;
+        }
+    }
+    if (!o->auto_rot && o->auto_turning && turn_playing(o)) {
+        oke_motion_stop(&o->motion);
+        o->scripted = false;
+        o->act = ACT_NONE;
+        o->auto_turning = false;
+    }
+    if (o->auto_turning && !turn_playing(o))
+        o->auto_turning = false;
 }
 
 static int word_at(uint32_t splat, int fallback)
@@ -2900,8 +2972,11 @@ static int t_lock_on(PgChipTarget *t, PgChipRange r, int team, int kind, int how
 /* FUN_088465dc: the lock goes (+0x9f74 = -1). */
 static int t_cancel_lock_on(PgChipTarget *t)
 {
+    if (!lock_of(O(t))) /* FUN_08843708: refused (12) without a lock */
+        return 0xC;
     O(t)->locked = false;
     O(t)->target = -1;
+    O(t)->auto_rot = false; /* +0xb118 */
     return 0;
 }
 
@@ -2919,19 +2994,22 @@ static int t_judge_location_from_target(PgChipTarget *t, PgChipRange r, int b6)
     return e && in_range(e, r, o->x, o->y);
 }
 
-/* Auto Rotate (FUN_08847064) searches nothing: the game's turn (FUN_088503e4, +0xb118)
- * follows the target (FUN_0883d560) while it is inside the range. The port's one-off
- * turn (a stand-in for that running mode) turns to the target when it is inside. */
+/* Auto Rotate (FUN_08847064): refused (12) without a lock (+0x9f74, FUN_08843708).
+ * Otherwise it turns the running mode off (+0xb118 = 0) and, when b6 is 1, on again
+ * with the range's cone: b3 x 2 degrees wide (+0xb124) round the direction b5 x 2
+ * degrees (+0xb128; FUN_089fc4d4 doubles). The range's distances aren't used. The
+ * turning itself is auto_rotate_tick, every frame. */
 static int t_auto_rotate(PgChipTarget *t, PgChipRange r, int b6)
 {
-    (void)b6;
-    Oke *o = O(t), *e = current_target(o);
-    if (!e || e->hp <= 0 || !in_range(o, r, e->x, e->y))
-        return 2;
-    float turn = bearing(o, e->x, e->y);
-    o->turn_rate = turn >= 0 ? TURN_SPEED : -TURN_SPEED;
-    o->vx = o->vy = 0.0f;
-    start_action(o, ACT_TURN, fabsf(turn) / TURN_SPEED);
+    Oke *o = O(t);
+    if (!lock_of(o))
+        return 0xC;
+    o->auto_rot = false;
+    if (b6 == 1) {
+        o->auto_rot = true;
+        o->auto_half = (float)(r.b[1] * 2) * 0.5f;
+        o->auto_dir = wrap180((float)(r.b[3] * 2));
+    }
     return 0;
 }
 
@@ -3885,6 +3963,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     memset(o->counters, 0, sizeof o->counters);
     setup_options(o);
     o->sight_part = -1; /* +0x9f80 = -1 at the start */
+    o->auto_rot = o->auto_turning = false; /* +0xb118 = 0 at the start */
     o->alert_display = o->alert_sound = -1;
     memset(o->ev_empty, 0, sizeof o->ev_empty);
     memset(o->ev_broken, 0, sizeof o->ev_broken);
@@ -4122,6 +4201,7 @@ static void drop_lost_targets(Oke *o)
     if (o->target >= 0 && target_gone(o, o->target)) {
         o->target = -1;
         o->locked = false;
+        o->auto_rot = false; /* +0xb118 goes with the lock */
     }
     if (o->attack_target >= 0 && target_gone(o, o->attack_target))
         o->attack_target = -1;
@@ -4182,8 +4262,10 @@ static void oke_step(Oke *o, float dt)
         aim_hold(o);
         if (o->stun_left <= 0.0f) /* FUN_0884a8d4: no sight while stunned */
             sight_tick(o);
-        if (o->energy > 0.0f && o->stun_left <= 0.0f) /* FUN_08840be4: energy, not stunned */
+        if (o->energy > 0.0f && o->stun_left <= 0.0f) { /* FUN_088503e4 + FUN_08840be4: energy, not stunned */
+            auto_rotate_tick(o);
             home_tick(o);
+        }
     }
     for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
         energy_frame(o);
