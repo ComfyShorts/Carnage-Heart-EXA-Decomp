@@ -292,6 +292,16 @@ typedef struct BattleFx {
  * (CFragmentMgr FUN_088f13dc at the end of CBattleOke::Explosion). For the renderer
  * only; `dir` (field x, height, y) is the push the pieces get half of. */
 #define MAX_BREAKS 32
+/* COkeDamageHistory (the scene's, FUN_089ececc): every HP loss of one battle update,
+ * as FUN_0883d7f4 adds it (FUN_089ecf80): the OKE that lost it (+0, the OKE's index
+ * +0x9f70), the attacker (+4: the hit record's +0x14, -1 for losses without one:
+ * overheating, the wall, the self-destruct) and the amount (+8). Cleared at the start
+ * of each update (FUN_088689c8 -> FUN_089ecf34); at most 256. The HUD's HIT / DAMAGE
+ * list reads it (battle_damage_list.c). */
+#define MAX_DAMAGE_LOG 256
+typedef struct BattleDamage {
+    int victim, attacker, amount;
+} BattleDamage;
 typedef struct BattleBreak {
     int oke, bone;
     float dir[3];
@@ -414,6 +424,8 @@ typedef struct Battle {
      * battle_scenery_add). Bullets and mines meet its boxes, and it breaks. */
     Scenery scenery[MAX_SCENERY];
     int n_scenery;
+    BattleDamage dmg_log[MAX_DAMAGE_LOG]; /* this step's HP losses */
+    int n_dmg_log;
 } Battle;
 
 /* Adds a scenery object at field point x, y (ground height `ground`, turned `turn`

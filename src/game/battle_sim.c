@@ -99,6 +99,7 @@ static Oke *target_of(Oke *o)
 #define ENEMY(o) target_of(o)
 
 static void setup_parts(Oke *o);
+static void log_damage(Oke *o, int attacker, int amount);
 static bool weapon_lost(const Oke *o, int slot);
 static bool reacting(const Oke *o);
 static void aim_hold(Oke *o);
@@ -544,6 +545,7 @@ static int do_attack(PgChipTarget *t, int kind)
     start_action(o, ACT_ATTACK, 0.5f);
     if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e->x, e->y)) < 60.0f &&
         e->defend_left <= 0.0f) {
+        log_damage(e, o->index, e->hp_max * MELEE_DAMAGE / 100);
         e->hp -= e->hp_max * MELEE_DAMAGE / 100;
         o->hits++;
     }
@@ -680,10 +682,20 @@ static float search_range(const Oke *o)
     return r;
 }
 
+/* FUN_0883d7f4's record in the scene's damage history (FUN_089ecf80; the OKE's
+ * +0xb738 is 1 all through a battle). */
+static void log_damage(Oke *o, int attacker, int amount)
+{
+    Battle *b = o->battle;
+    if (b && b->n_dmg_log < MAX_DAMAGE_LOG)
+        b->dmg_log[b->n_dmg_log++] = (BattleDamage){o->index, attacker, amount};
+}
+
 /* FUN_0883d7f4: HP lost without a hit (overheating; the self-destruct). Below 0 the
  * rest counts as overkill until the wreck's timer starts. */
 static void lose_hp(Oke *o, int amount)
 {
+    log_damage(o, -1, amount);
     o->hp -= amount;
     if (o->hp < 0) {
         if (o->wreck_left < 0.0f && !o->wrecked)
@@ -4374,6 +4386,7 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     if (d <= 1.0f)
         d = 1.0f;
     int dmg = (int)d;
+    log_damage(e, s->from, dmg); /* attacker: the hit record's +0x14 (FUN_0884d284) */
     e->hp -= dmg; /* FUN_0883d7f4: below 0, the rest adds to +0xa090 until the wreck starts */
     if (e->hp < 0) {
         if (e->wreck_left < 0.0f && !e->wrecked)
@@ -5456,6 +5469,7 @@ void battle_sim_step(Battle *b, float dt)
 {
     b->tick++;
     b->time += dt;
+    b->n_dmg_log = 0; /* FUN_088689c8 -> FUN_089ecf34 */
     uint64_t perf_t0 = PERF_BEGIN();
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].hp > 0 && b->oke[i].stun_left <= 0.0f) /* FUN_08840494: not while stunned */
