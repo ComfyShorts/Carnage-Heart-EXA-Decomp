@@ -3018,43 +3018,71 @@ static int jamming_fog_test(int verbose)
     return fails ? -1 : 1;
 }
 
-/* The barricade (Collision FUN_08865a2c): an OKE pushed past the map's wall (map
- * size / 2 from the middle) is put back, plays ef_wal00 (0x2e) on the wall; on a
- * damaging barricade it plays ef_wal01 (0x2f) and loses 50 HP a frame. */
+/* The barricade (Collision FUN_08865a2c): an OKE whose box reaches past the map's
+ * wall (map size / 2 from the middle) is pushed back in (FUN_0883f688: 600, plus
+ * 900 x its outward move a frame), never put back by its position; it plays
+ * ef_wal00 (0x2e) on the wall, or on a damaging barricade ef_wal01 (0x2f) and loses
+ * 50 HP. An OKE driven out at 30 units/s must turn round, leave the wall within a
+ * second, and the wall's effect must stop. */
 static int walls_test(int verbose)
 {
     static Battle b;
     int fails = 0;
-    for (int kind = 1; kind <= 2; kind++) {
-        sw_setup(&b, 0, 1, 1, 10);
+    if (fabsf(battle_wall_push(0.0f) - 600.0f) > 0.01f || fabsf(battle_wall_push(0.5f) - 600.0f) > 0.01f ||
+        fabsf(battle_wall_push(-1.0f) - 1500.0f) > 0.1f) {
+        printf("FAIL walls: push %.1f / %.1f / %.1f, want 600 / 600 / 1500\n", battle_wall_push(0.0f),
+               battle_wall_push(0.5f), battle_wall_push(-1.0f));
+        fails++;
+    }
+    for (int run = 0; run < 4; run++) {
+        int kind = 1 + (run & 1), body = run < 2 ? 0 : 27; /* a walker, then a flyer (Mockingbird) */
+        sw_setup(&b, body, 1, 1, 10);
         b.barricade = kind;
         b.map_size = 360.0f;
         Oke *o = &b.oke[0];
         float wall = FIELD * 0.5f + 180.0f;
-        o->x = wall + 20.0f;
-        int hp = o->hp, rings = 0;
-        for (int f = 0; f < 3; f++)
+        int effect = kind == 2 ? 0x2f : 0x2e;
+        o->x = wall - 1.0f;
+        o->motion.vx = 30.0f;
+        int hp = o->hp, first = -1, last = -1;
+        float far_x = o->x;
+        for (int f = 0; f < 90; f++) {
+            float before[MAX_FX];
+            for (int i = 0; i < MAX_FX; i++)
+                before[i] = b.fx[i].live && b.fx[i].effect == effect ? b.fx[i].age : -1.0f;
             battle_sim_step(&b, SW_DT);
-        for (int i = 0; i < MAX_FX; i++)
-            if (b.fx[i].live && b.fx[i].effect == (kind == 2 ? 0x2f : 0x2e) && fabsf(b.fx[i].x - wall) < 0.01f &&
-                b.fx[i].dir[0] < -0.5f)
-                rings++;
-        if (o->x > wall) {
-            printf("FAIL walls: barricade %d left the OKE at x %.1f, past the wall at %.1f\n", kind, o->x, wall);
+            for (int i = 0; i < MAX_FX; i++)
+                if (b.fx[i].live && b.fx[i].effect == effect && fabsf(b.fx[i].x - wall) < 0.01f &&
+                    b.fx[i].dir[0] < -0.5f && (before[i] < 0.0f || b.fx[i].age < before[i])) {
+                    if (first < 0)
+                        first = f;
+                    last = f;
+                }
+            if (o->x > far_x)
+                far_x = o->x;
+        }
+        float lo[3], hi[3];
+        oke_bounds(o, lo, hi);
+        float reach = (lo[0] + hi[0]) * 0.5f + (hi[0] - lo[0]) * 0.4f;
+        if (first < 0) {
+            printf("FAIL walls: body %d, barricade %d played no wall effect\n", body, kind);
             fails++;
         }
-        if (rings < 1) {
-            printf("FAIL walls: barricade %d played no wall effect\n", kind);
+        if (last >= 30 || reach >= wall) {
+            printf("FAIL walls: body %d, barricade %d still at the wall: last effect frame %d, box to %.1f (wall %.1f), "
+                   "vx %.1f\n", body, kind, last, reach, wall, o->motion.vx);
             fails++;
         }
-        int lost = hp - o->hp;
-        if (kind == 1 ? lost != 0 : lost < 50) {
-            printf("FAIL walls: barricade %d took %d HP\n", kind, lost);
+        int lost = hp - o->hp, hits = 0;
+        for (int f = first; first >= 0 && f <= last; f++)
+            hits++;
+        if (kind == 1 ? lost != 0 : (lost < 50 || lost > 50 * hits)) {
+            printf("FAIL walls: body %d, barricade %d took %d HP\n", body, kind, lost);
             fails++;
         }
         if (verbose)
-            printf("walls: barricade %d: OKE at %.1f (wall %.1f), %d wall effects, %d HP lost\n", kind, o->x, wall, rings,
-                   lost);
+            printf("walls: body %d, barricade %d: effect frames %d-%d, out to %.1f (wall %.1f), now box to %.1f, "
+                   "vx %.1f, %d HP lost\n", body, kind, first, last, far_x, wall, reach, o->motion.vx, lost);
     }
     return fails ? -1 : 1;
 }

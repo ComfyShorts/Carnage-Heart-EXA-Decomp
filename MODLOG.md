@@ -33,6 +33,34 @@ requests on GitHub are the record of what reached `main`.
   registers it as kind 0) and only launchers report running out; both kept as the
   game does, not compared with PPSSPP.
 
+## 2026-12-19: Battle: the barricade pushes OKEs back instead of pinning them (gap 2, 2.7b)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-flyer-glow` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `wall_frame`: follows Collision (`FUN_08865a2c`). The box is
+    the one round the OKE's hit boxes (`+0xb164`, `oke_bounds`), its middle +- 0.8 x its
+    half size. A wall it reaches pushes it back in by `FUN_0883f688(oke, n, 1)`: 600,
+    plus 30 x 30 x the outward part of this frame's move (`+0xb030`, the move a 30 Hz
+    frame), into the knock-back (`+0xb040`, `FUN_0883f660`), like the contact push of
+    500. The position is no longer clamped. The effect (0x2e, 0x2f on a damaging
+    barricade) plays at bone 0 moved onto the wall. Only OKEs that haven't blown up
+    (`+0xb6a8`) are tested. New `battle_wall_push()`.
+  - `tests/battle_test.c` `walls_test`: the push values, and a walker and a flyer
+    driven out at 30 units/s must leave the wall within a second and the effect must stop.
+- **Why:** in the gap 2 shots (row 2.7b) an Avalanche hit knocked a flyer into the
+  stadium wall; in PPSSPP the wall flashed briefly and the flyer flew back (123 m to
+  79 m), in the port it stayed in a turquoise bubble (0x2e) to the end of the battle.
+  The port's old code clamped the position each frame (a guess), so a flyer with no
+  ground brake stayed against the wall and replayed the effect every frame.
+- **Tested:** `battle_walls` passes; with the old `wall_frame` it fails for the flyer
+  (effect on all 90 frames). All battle ctests pass in the cloud. Not tested on
+  Windows; not compared with PPSSPP after the fix.
+- **Docs updated:** battle.md (map row, new barricade row), battle-coverage.md, DESIGN.md.
+- **Known gaps:** `+0xaf10` = 1 (`FUN_0883e290`) is set by the game but its reader isn't
+  found; the ground step `+0xb5c0` is taken as 0; a knocked-down body is pushed the
+  plain way (the game pushes its ragdoll, which the port doesn't have).
+
 ## 2026-12-19: Battle: aerial mines on heavy-gravity stages (kind 2), and mine pieces
 
 - **Date:** 2026-12-19

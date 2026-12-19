@@ -4957,42 +4957,69 @@ static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const 
     return true;
 }
 
-/* Collision (FUN_08865a2c), first, when the map has a barricade: the walls stand
- * map size / 2 either side of the middle (FUN_0885fca4). An OKE whose box (its
- * middle +- 0.8 x its half width, FUN_0883f618) reaches past one is put back
- * against it (FUN_0883f660), plays the wall's effect (0x2e, or 0x2f on a damaging
- * barricade) on the wall at the OKE, facing in, and on a damaging barricade loses
- * 50 HP (FUN_0883e2a4). Guesses: the box's half width is the port's OKE_RADIUS
- * and the push puts the box's edge on the wall (FUN_0883f688's push isn't read). */
+/* Collision (FUN_08865a2c), first, when the map has a barricade (FUN_0885fcc4): the
+ * walls stand map size / 2 either side of the middle (FUN_0885fca4). Every OKE that
+ * hasn't blown up yet (+0xb6a8, cleared by the final blast) is tested by the box
+ * round its hit boxes (+0xb164, FUN_0883f618): its middle +- 0.8 x its half size
+ * against each wall, x first (+ wall, else - wall), then y the same way. A wall it
+ * reaches pushes it back in by FUN_0883f688(oke, n, 1) along the inward normal n:
+ * 600, plus 30 x 30 x the outward part of this frame's move (the smaller of
+ * n . +0xb030, the move, and n . +0xb5c0, the ground step; only a negative one
+ * counts), so the push stops the body going out and turns it round. The push goes
+ * to +0xb040 (FUN_0883f660), the same knock-back as a contact (500); the position is
+ * never put back. Each wall reached plays the wall's effect (0x2e, or 0x2f on a
+ * damaging barricade) facing in, at bone 0 (FUN_0883d5c0 +0x30) moved onto the wall,
+ * and on a damaging barricade the OKE loses 50 HP (FUN_0883e2a4) once a frame.
+ * Not ported: +0xaf10 = 1 (FUN_0883e290; its reader isn't found), the ground step
+ * +0xb5c0 (the port has none: taken as 0), and a knocked-down body (+0xb6ac 2) is
+ * pushed through its ragdoll (FUN_08a38ae0 / FUN_08a38a04) in the game, which the
+ * port doesn't have: it gets the plain push. */
+float battle_wall_push(float move_in)
+{
+    float d = move_in < 0.0f ? move_in : 0.0f; /* min(n . +0xb5c0 = 0, n . +0xb030) */
+    return 600.0f - d * 29.999998f * 29.999998f;
+}
+
 static void wall_frame(Battle *b)
 {
     if (b->barricade <= 0)
         return;
     float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
-    float c = FIELD * 0.5f, r = OKE_RADIUS * 0.8f;
+    float c = FIELD * 0.5f;
     int effect = b->barricade == 2 ? 0x2f : 0x2e;
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
-        if (o->hp <= 0)
+        if (o->wrecked)
             continue;
+        float lo[3], hi[3];
+        oke_bounds(o, lo, hi);
+        float hx = (hi[0] - lo[0]) * 0.5f, hy = (hi[2] - lo[2]) * 0.5f;
+        float mx = lo[0] + hx, my = lo[2] + hy;
+        hx *= 0.8f;
+        hy *= 0.8f;
+        /* this frame's move, per 30 Hz frame (+0xb030) */
+        float vx = o->motion.vx / 30.0f, vy = o->motion.vy / 30.0f;
+        float p[3] = {0.0f, root_height(o), 0.0f}, at[3];
+        if (o->motion.s && o->motion.skel_ok)
+            oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
+        to_field(o, p, at);
         bool hit = false;
-        float h = o->motion.h;
-        if (o->x + r > c + half) {
-            o->x = c + half - r;
-            add_fx_dir(b, effect, c + half, h, o->y, (const float[3]){-1.0f, 0.0f, 0.0f});
+        if (mx + hx > c + half) {
+            o->push_x -= battle_wall_push(-vx);
+            add_fx_dir(b, effect, c + half, at[1], at[2], (const float[3]){-1.0f, 0.0f, 0.0f});
             hit = true;
-        } else if (o->x - r < c - half) {
-            o->x = c - half + r;
-            add_fx_dir(b, effect, c - half, h, o->y, (const float[3]){1.0f, 0.0f, 0.0f});
+        } else if (mx - hx < c - half) {
+            o->push_x += battle_wall_push(vx);
+            add_fx_dir(b, effect, c - half, at[1], at[2], (const float[3]){1.0f, 0.0f, 0.0f});
             hit = true;
         }
-        if (o->y + r > c + half) {
-            o->y = c + half - r;
-            add_fx_dir(b, effect, o->x, h, c + half, (const float[3]){0.0f, 0.0f, -1.0f});
+        if (my + hy > c + half) {
+            o->push_y -= battle_wall_push(-vy);
+            add_fx_dir(b, effect, at[0], at[1], c + half, (const float[3]){0.0f, 0.0f, -1.0f});
             hit = true;
-        } else if (o->y - r < c - half) {
-            o->y = c - half + r;
-            add_fx_dir(b, effect, o->x, h, c - half, (const float[3]){0.0f, 0.0f, 1.0f});
+        } else if (my - hy < c - half) {
+            o->push_y += battle_wall_push(vy);
+            add_fx_dir(b, effect, at[0], at[1], c - half, (const float[3]){0.0f, 0.0f, 1.0f});
             hit = true;
         }
         if (hit && b->barricade == 2)
