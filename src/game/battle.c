@@ -28,6 +28,7 @@
 
 #include "fileio.h"
 #include "font.h"
+#include "fx_light.h"
 #include "gamedata.h"
 #include "gu.h"
 #include "gmo.h"
@@ -996,7 +997,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
 }
 
 /* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
@@ -1081,8 +1082,69 @@ static void debris_step(float dt)
     }
 }
 
+/* Each OKE model's effect lights (CEffectLightUser at CBattleOke +0xf0, which is
+ * its model's +0x50: the model is at +0xa0). A gun's muzzle flash (FUN_0884cc40)
+ * plays a directional light on the shooter's own model: CLight defaults
+ * (FUN_08b17cf4: type 0, diffuse and specular, ambient black), diffuse and specular
+ * white (FUN_08b17ccc / FUN_08b17cd4 with -1), its direction the muzzle matrix's
+ * third row (the flash's z; here the flash's direction, normalised), for the flash
+ * effect's length (FUN_08b10420), fading by the time left (mode 1). The model's
+ * update (FUN_08a6a030 -> FUN_08b185d0) fades them each frame; its draw turns the
+ * first two on in GE lights 2 and 3 (FUN_08a6a074: PushLight with {2, 3}). */
+static FxLightUser g_oke_light[MAX_OKES];
+static int g_oke_light_seen; /* g_b.fx_next up to which the effects were looked at */
+
+static Gmo *fx_model(int id);
+
+static void oke_light_update(float dt)
+{
+    int from = g_oke_light_seen;
+    if (g_b.fx_next - from > MAX_FX)
+        from = g_b.fx_next - MAX_FX;
+    for (int k = from; k < g_b.fx_next; k++) {
+        const BattleFx *fx = &g_b.fx[k % MAX_FX];
+        int o = fx->light_oke - 1;
+        if (o < 0 || o >= g_b.count || o >= MAX_OKES)
+            continue;
+        Gmo *g = fx_model(fx->effect);
+        float life = g ? gmo_motion_length(g) : 0.0f;
+        float d[3] = {fx->dir[0], fx->dir[1], fx->dir[2]};
+        float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl > 1e-4f)
+            for (int i = 0; i < 3; i++)
+                d[i] /= dl;
+        fx_light_play(&g_oke_light[o], life, 1, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, d, 0xFF000000u, 0xFFFFFFFFu,
+                      0xFFFFFFFFu);
+    }
+    g_oke_light_seen = g_b.fx_next;
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++)
+        fx_light_update(&g_oke_light[i], dt);
+}
+
+/* PushLight / PopLight around OKE i's model. */
+static void oke_light_push(int i, bool on)
+{
+    for (int l = 0; l < FX_LIGHTS_DRAWN; l++) {
+        const FxLight *fl = i >= 0 && i < MAX_OKES ? fx_light_drawn(&g_oke_light[i], l) : NULL;
+        if (!fl)
+            break;
+        if (!on) {
+            sceGuDisable(GU_LIGHT2 + l);
+            continue;
+        }
+        ScePspFVector3 v = {fl->pos[0], fl->pos[1], fl->pos[2]};
+        sceGuEnable(GU_LIGHT2 + l);
+        sceGuLight(2 + l, fl->type, fl->components, &v);
+        sceGuLightColor(2 + l, GU_AMBIENT, fl->color[0]);
+        sceGuLightColor(2 + l, GU_DIFFUSE, fl->color[1]);
+        sceGuLightColor(2 + l, GU_SPECULAR, fl->color[2]);
+    }
+}
+
 static void debris_reset(uint32_t seed)
 {
+    memset(g_oke_light, 0, sizeof g_oke_light);
+    g_oke_light_seen = 0;
     memset(g_debris, 0, sizeof g_debris);
     memset(g_oke_gone, 0, sizeof g_oke_gone);
     g_debris_seen = 0;
@@ -1124,11 +1186,13 @@ static void draw_oke3d(int i)
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))
             broken |= 1u << b;
+    oke_light_push(i, true);
     if (o->motion.skel_ok) /* the pose blend (COkeMotion::Animate) */
         okemodel_draw_skel(g_scene.body[i], o->motion.cur.root, (const float (*)[4])o->motion.cur.q, OKE_BONES,
                            broken);
     else
         okemodel_draw_hiding(g_scene.body[i], o->motion.pose, broken);
+    oke_light_push(i, false);
 }
 
 /* Each OKE's CShadowObj (CBattleOke +0x9640): put in the scene's draw list with
@@ -4269,6 +4333,7 @@ static void replay_play(float dt)
             g_weapon_clock -= 0.5f;
         lock_update(dt);
         smoke_update(dt);
+        oke_light_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
         uint32_t h = replay_hash(&g_b);
@@ -4580,6 +4645,7 @@ int battle_mode_update(float dt)
                     g_weapon_clock -= 0.5f;
                 lock_update(dt);
                 smoke_update(dt);
+                oke_light_update(dt);
             }
             if (g_b.result >= 0) {
                 static const char *k_res[3] = {"you win", "you lose", "draw"};

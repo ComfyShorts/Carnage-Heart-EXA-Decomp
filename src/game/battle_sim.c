@@ -715,7 +715,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -2051,6 +2051,10 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 emit(b, shot_se(weapon), o->x, o->y);
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
                 add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
+                /* and, with an effect, a white light on the shooter's own model for the
+                 * effect's length (FUN_0884cc40 -> FUN_08b1837c on +0xf0) */
+                if (muzzle_fx(weapon) >= 0)
+                    b->fx[(b->fx_next - 1) % MAX_FX].light_oke = o->index + 1;
             }
             o->shots_fired++;
             return;
@@ -5326,7 +5330,7 @@ static void jamming_fog(Battle *b, Shot *s, float dt)
             for (int k = 0; k < 3; k++)
                 v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
             BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0};
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0, 0};
         }
         s->fog_open = true;
     }

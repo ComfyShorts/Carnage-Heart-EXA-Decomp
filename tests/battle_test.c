@@ -45,6 +45,7 @@
 #include "battle_sim.h"
 #include "gamedata.h"
 #include "fileio.h"
+#include "fx_light.h"
 #include "gmo.h"
 #include "okemodel.h"
 #include "heap.h"
@@ -783,6 +784,95 @@ static int effects_test(int verbose)
     }
     printf("effects: %d models bad, %d muzzle flashes, %d hits, %d odd numbers\n", bad, muzzle, hits, odd);
     return bad || odd || muzzle < 10 || hits < 10 ? -1 : 1;
+}
+
+/* --muzzle-light: a gun's muzzle flash also plays a fading white light on the
+ * shooter's own model (FUN_0884cc40 -> CEffectLightUser::Play FUN_08b1837c on
+ * CBattleOke +0xf0). 1. the light list (fx_light.c): 8 at most, the oldest drawn
+ * first, two drawn, faded by the time left over the life each update and taken off
+ * once out of time; 2. in arena battles every muzzle flash (effects 0-6) is marked
+ * for its shooter and nothing else is; 3. the flash models' lengths (the lights'
+ * lives, FUN_08b10420). */
+static int muzzle_light_test(int verbose)
+{
+    int bad = 0;
+    FxLightUser u;
+    fx_light_clear(&u);
+    const float d[3] = {0.0f, 0.0f, 1.0f};
+    int played = 0;
+    for (int i = 0; i < 9; i++)
+        played += fx_light_play(&u, 1.0f + (float)i, 1, 0, 6, d, 0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    bool ok = played == 8 && u.count == 8 && !fx_light_play(&u, 0.0f, 1, 0, 6, d, 0, 0, 0) &&
+              fx_light_drawn(&u, 0) == &u.light[0] && fx_light_drawn(&u, 1) == &u.light[1] && !fx_light_drawn(&u, 2) &&
+              u.light[0].life == 1.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s light list: %d of 9 played, %d kept, drawn: the two oldest\n", ok ? "  " : "FAIL", played, u.count);
+    /* one light of 1 s at 1/4 s steps: drawn at 1, 3/4, 1/2, 1/4, then gone */
+    fx_light_clear(&u);
+    fx_light_play(&u, 1.0f, 1, 0, 6, d, 0xFF000000u, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    static const uint32_t want[4] = {0xFFFFFFFFu, 0xFFBFBFBFu, 0xFF7F7F7Fu, 0xFF3F3F3Fu};
+    for (int f = 0; f < 5; f++) {
+        fx_light_update(&u, 0.25f);
+        const FxLight *l = fx_light_drawn(&u, 0);
+        ok = f < 4 ? l && l->color[0] == 0xFF000000u && l->color[1] == want[f] && l->color[2] == want[f] : !l;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s update %d: %s %08X %08X %08X\n", ok ? "  " : "FAIL", f + 1, l ? "drawn" : "gone",
+                   l ? l->color[0] : 0, l ? l->color[1] : 0, l ? l->color[2] : 0);
+    }
+    /* 2. the flashes in battle */
+    static Battle b;
+    int marked = 0, wrong = 0;
+    for (int i = 1; i <= 50 && marked < 20; i++) {
+        char a[48], t[48];
+        snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
+        snprintf(t, sizeof t, "preset/arena/oke_b%02d_1.bin", i % 50 + 1);
+        memset(&b, 0, sizeof b);
+        if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
+            continue;
+        battle_sim_start(&b, 1);
+        for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
+            int fired[2] = {b.oke[0].shots_fired, b.oke[1].shots_fired}, from = b.fx_next;
+            battle_sim_step(&b, DT);
+            for (int k = from; k < b.fx_next; k++) {
+                const BattleFx *f = &b.fx[k % MAX_FX];
+                int o = f->light_oke - 1;
+                if (o < 0)
+                    continue;
+                marked++;
+                if (o > 1 || f->effect < 0 || f->effect > 6 || b.oke[o].shots_fired == fired[o])
+                    wrong++;
+            }
+        }
+    }
+    ok = marked >= 20 && wrong == 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s battles: %d flashes light their shooter, %d wrong\n", ok ? "  " : "FAIL", marked, wrong);
+    /* 3. the flash models' lengths */
+    static uint8_t heap_mem[8 << 20];
+    heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+    fileio_init();
+    if (!packindex_read("chexa.idx")) {
+        printf("FAIL muzzle light: can't read the pack index\n");
+        return -1;
+    }
+    for (int id = 0; id <= 6; id++) {
+        uint32_t p = gamedata_word(0x00477204u + 8u * (uint32_t)id, 0);
+        if (p >= 0x08804000u)
+            p -= 0x08804000u;
+        const char *name = p ? gamedata_string(p) : NULL;
+        Gmo *g = name ? gmo_load(name) : NULL;
+        float len = g ? gmo_motion_length(g) : 0.0f;
+        ok = len > 0.0f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s flash 0x%02X %-14s: light %.3f s\n", ok ? "  " : "FAIL", id, name ? name : "?", len);
+        gmo_free(g);
+    }
+    printf("muzzle light: %d failures\n", bad);
+    return bad ? -1 : 1;
 }
 
 /* --lock-box: the box the lock-on reticle frames (CBattleOke +0xb164, FUN_0883f7e0:
@@ -4341,6 +4431,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--altitude")) all = 43;
         else if (!strcmp(argv[i], "--shadow")) all = 44;
         else if (!strcmp(argv[i], "--stun")) all = 45;
+        else if (!strcmp(argv[i], "--muzzle-light")) all = 48;
         else if (!strcmp(argv[i], "--aim-part")) all = 46;
         else if (!strcmp(argv[i], "--burning")) all = 47;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
@@ -4413,6 +4504,7 @@ int main(int argc, char **argv)
                 : all == 44 ? shadow_test(verbose)
                 : all == 45 ? stun_test(verbose)
                 : all == 46 ? aim_part_test(verbose)
+                : all == 48 ? muzzle_light_test(verbose)
                 : all == 47 ? burning_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)

@@ -271,6 +271,10 @@ typedef struct BattleFx {
     /* The OKE it follows, + 1 (0: none): the landing dust is moved to the OKE's
      * place each frame while it plays (FUN_08851d30 -> FUN_08b10514). */
     int follow;
+    /* The OKE (+ 1; 0 none) whose model also gets the effect's light: a gun's muzzle
+     * flash (FUN_0884cc40 -> CEffectLightUser::Play on the shooter's +0xf0). For the
+     * renderer only (battle.c oke_light_update). */
+    int light_oke;
 } BattleFx;
 
 /* A part that broke (FUN_088412b0: its "_b" twin is drawn from then on and three

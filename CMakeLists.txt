@@ -423,6 +423,9 @@ set_tests_properties(battle_shadow PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_stun COMMAND chexa-battle-test --stun -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_stun PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_muzzle_light COMMAND chexa-battle-test --muzzle-light -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_muzzle_light PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_burning COMMAND chexa-battle-test --burning -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_burning PROPERTIES SKIP_RETURN_CODE 77)
