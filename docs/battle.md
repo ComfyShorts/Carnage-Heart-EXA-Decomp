@@ -1337,8 +1337,7 @@ screen. See "Music" in `docs/screens.md`.
 - **Effects**: the effect library plays the muzzle flashes, hit sparks, part bursts
   and blasts with the game's models (see "Effects, explosions"), and bullets' ground hits; dust,
   thrusters and the flamethrower billboards aren't ported.
-- **HUD**: the other indicator windows (damage console, counter channel, alerts,
-  the weapon name pop-up `FUN_0891464c`), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **HUD**: the other indicator windows (damage console, counter channel, alerts), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts, bullets' ground hits and the music play ("Battle sounds"); the movement
@@ -1406,6 +1405,19 @@ screen. See "Music" in `docs/screens.md`.
   row 14 high: the ammunition bar (alpha 0x4D, `bs_wepguage`), the `bs_icon0` icon
   (`FUN_08914174`; the readied weapon blinks on a 0.5 s clock) and the count in
   style 0; options in the right column. **Real.**
+- **Weapon name** (`CIndicatorWeaponName`, ported 2026-12-19, `battle_weapon_name.c`),
+  drawn right after the weapons under window 3's switch (`FUN_0891464c` ->
+  `FUN_08914b30`): the readied slot's name (`FUN_0884372c`: none without a mount) in
+  font style (0, 5, 10, 10) at (360 - width + 0x73, y + 6), on `bs_wind01` at
+  (360 - width + 0x62, y), with "W" and the slot's digit from `bs_font0`
+  (u/v words `0x08bf51bc`, `0x08bf51c4` + slot x 8). White, red `0x7474FF` while the
+  slot's rounds are 0. When the readied slot changes (update `FUN_08914470`, with the
+  weapon window's update) the old name fades and slides down 156 -> 164 while the new
+  one fades in and slides 148 -> 156 over `DAT_08bf51b8` s (0.15), eased
+  (e^-4 + 1) - e^(-4t/d); a new watched OKE takes its slot without that. **Real**
+  (read). The rest place matched the PPSSPP shots (cloud shot, "W1 Argon Beam Gun");
+  the swap and the red name are covered by `hud_radar` only, **not compared with
+  PPSSPP**.
 - **Program log** (`CIndicatorPgChipConsole`, `FUN_08908244`), in window 7: the last
   9 chips each OKE ran, from the chip history at each battle update, command
   (`0x08c7f488`) right-aligned at +0x42 and result (`0x08c7f560`) at +0x43 in font

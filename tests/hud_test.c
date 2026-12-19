@@ -8,13 +8,18 @@
  *     (FUN_0885fd78); the watched OKE itself, unless it's the pad OKE, with bs_mark3.
  *   - CIndicatorWarning's lists and sounds
  *     (battle_warning.c).
+ *   - CIndicatorWeaponName's swap (battle_weapon_name.c, FUN_08914470 / FUN_0891464c):
+ *     no swap on the first OKE or a new OKE, the old name sliding down and out while
+ *     the new one slides in over the swap's length, the rest place y 156.
  *
  *   chexa-hud-test [--elf EBOOT.elf] [-v] */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "battle.h"
 #include "battle_warning.h"
+#include "battle_weapon_name.h"
 #include "gamedata.h"
 
 static int failures, verbose;
@@ -122,6 +127,58 @@ static void warning_checks(void)
     CHECK(n_sounds == 0 && w.n_eternal[0] == 4, "warnings off: listed but silent");
 }
 
+static void weapon_name_checks(void)
+{
+    WeaponName w;
+    WeaponNameRow r[2];
+    const float dur = 0.15f, dt = 1.0f / 30.0f;
+    const unsigned mounts = 0x7; /* slots 0-2 have mounts */
+    weapon_name_reset(&w);
+    /* the first update takes the slot without a swap: one row at rest */
+    weapon_name_update(&w, 0, 1, mounts, dur, dt);
+    int n = weapon_name_rows(&w, 1, mounts, r);
+    CHECK(n == 1 && r[0].slot == 1 && r[0].alpha == 1.0f && r[0].y == 156, "first OKE: slot 1 at rest, y 156 alpha 1");
+    /* Start Reticle readies slot 2: the swap starts at v 0 */
+    weapon_name_update(&w, 0, 2, mounts, dur, dt);
+    n = weapon_name_rows(&w, 2, mounts, r);
+    CHECK(n == 2 && r[0].slot == 1 && r[0].alpha == 1.0f && r[0].y == 156 && r[1].slot == 2 && r[1].alpha == 0.0f &&
+              r[1].y == 148,
+          "swap start: old slot 1 at 156 alpha 1, new slot 2 at 148 alpha 0");
+    /* one update later: t = 1/30, v = e^-4 + 1 - e^(-4 t / 0.15) */
+    weapon_name_update(&w, 0, 2, mounts, dur, dt);
+    float v = expf(-4.0f) + 1.0f - expf(-4.0f * dt / dur);
+    n = weapon_name_rows(&w, 2, mounts, r);
+    CHECK(n == 2 && fabsf(r[1].alpha - v) < 1e-6f && r[1].y == (int)(v * 8.0f + 148.0f) &&
+              fabsf(r[0].alpha - (1.0f - v)) < 1e-6f && r[0].y == (int)(v * 8.0f + 156.0f),
+          "swap at 1/30 s: v %.3f, new y %d, old y %d", v, n == 2 ? r[1].y : -1, n == 2 ? r[0].y : -1);
+    /* past the length: v 1 (new at 156, old gone to alpha 0 at 164), then the next update ends it */
+    for (int i = 0; i < 4; i++)
+        weapon_name_update(&w, 0, 2, mounts, dur, dt);
+    n = weapon_name_rows(&w, 2, mounts, r);
+    CHECK(n == 2 && r[1].alpha == 1.0f && r[1].y == 156 && r[0].alpha == 0.0f && r[0].y == 164,
+          "swap at 0.167 s: new at 156, old at 164 alpha 0");
+    weapon_name_update(&w, 0, 2, mounts, dur, dt);
+    n = weapon_name_rows(&w, 2, mounts, r);
+    CHECK(n == 1 && r[0].slot == 2 && r[0].y == 156 && r[0].alpha == 1.0f, "after the swap: only slot 2, at rest");
+    /* no slot readied: the old name fades, nothing new */
+    weapon_name_update(&w, 0, -1, mounts, dur, dt);
+    n = weapon_name_rows(&w, -1, mounts, r);
+    CHECK(n == 1 && r[0].slot == 2 && r[0].alpha == 1.0f, "slot 2 -> none: only the old name, fading from 1");
+    /* from none to slot 0: no old name (the old slot was -1) */
+    for (int i = 0; i < 6; i++)
+        weapon_name_update(&w, 0, -1, mounts, dur, dt);
+    weapon_name_update(&w, 0, 0, mounts, dur, dt);
+    n = weapon_name_rows(&w, 0, mounts, r);
+    CHECK(n == 1 && r[0].slot == 0 && r[0].alpha == 0.0f && r[0].y == 148, "none -> slot 0: only the new name, at 148");
+    /* watching another OKE: its slot is taken without a swap */
+    weapon_name_update(&w, 3, 1, mounts, dur, dt);
+    n = weapon_name_rows(&w, 1, mounts, r);
+    CHECK(n == 1 && r[0].slot == 1 && r[0].alpha == 1.0f && r[0].y == 156, "new OKE watched: slot 1 at rest, no swap");
+    /* a readied slot without a mount draws nothing (the game would pass a NULL name) */
+    n = weapon_name_rows(&w, 4, mounts, r);
+    CHECK(n == 0, "slot 4 without a mount: nothing");
+}
+
 int main(int argc, char **argv)
 {
     const char *elf = NULL;
@@ -151,6 +208,7 @@ int main(int argc, char **argv)
     CHECK(battle_radar_pick_level(0, 500.0f, 3) == 2, "setting 2 = 3 fixes level 2");
 
     warning_checks();
+    weapon_name_checks();
 
     /* the model's heat colour (FUN_08851d30): white below 70%, orange (255, 128, 0)
      * at 100% and over, the shield's 0xffffc0c0 over both */

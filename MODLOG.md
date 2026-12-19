@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: battle HUD weapon name box (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-weapon-name` (not merged)
+- **What changed:** new `src/game/battle_weapon_name.c/.h` (`CIndicatorWeaponName`:
+  update, swap clock, rows); `src/game/battle.c` updates it with the weapon window and
+  draws it right after the weapon window (`draw_weapon_name`). `tests/hud_test.c`: 9
+  new checks. `docs/battle.md`: the HUD list.
+- **Why:** the PPSSPP shots of gap 2 show the readied weapon's name ("W1 Argon Beam
+  Gun") above the ammunition box; the port drew nothing there.
+- **Real or guess or not tested:**
+  - update `FUN_08914470`, draw `FUN_0891464c`, `FUN_08914b30`, the places, colours,
+    swap length and easing: real, read; numbers and u/v read from the EBOOT at run time.
+  - a readied slot without a mount draws nothing: port choice (the game would pass a
+    NULL name to its own assert); not seen in a battle.
+  - rest place and look vs PPSSPP: matched (cloud battle shot next to the gap 2 sheet 2.3a).
+  - the swap animation and the red name in a real battle: **not tested** on screen
+    (unit test only), **not compared with PPSSPP**. Windows: **not tested**.
+
 ## 2026-12-19: OKE bodies are drawn with back faces culled (gap 2, Agrios yellow blocks)
 
 - **Date:** 2026-12-19
