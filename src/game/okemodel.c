@@ -60,6 +60,8 @@ struct OkeModel {
     int weapon_bone[OKE_WEAPON_MOUNTS];
     int equipment[OKEMODEL_WEAPON_SLOTS];
     int n_weapon2;
+    /* each slot's mount part as the PARTS2 lines give it, before any weapon goes on */
+    int mount_part[OKEMODEL_WEAPON_SLOTS];
 };
 
 static const char *table_string(int oke_id, int field)
@@ -256,6 +258,10 @@ OkeModel *okemodel_load(int oke_id, int paint)
     }
     /* CBattleOkeSetupBody (FUN_0885b794): the file's default weapons go on the mounts
      * whenever the body is set up; the design viewer then puts the card's on. */
+    for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+        int bone = m->weapon_bone[slot];
+        m->mount_part[slot] = bone >= 0 && bone < m->n_bones ? m->bones[bone].part : -1;
+    }
     okemodel_set_weapons(m, m->equipment);
     int twins = 0;
     for (int k = 0; k < m->n_intact; k++)
@@ -324,6 +330,22 @@ void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS])
         if (bone >= 0 && bone < m->n_bones && part >= 0)
             m->bones[bone].part = part;
     }
+}
+
+void okemodel_set_battle_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS])
+{
+    if (!m || !weapons)
+        return;
+    /* CBattleOkeSetupBody: FUN_0885b938 overwrites the body file's weapon list
+     * (+0x2C) with the card's (hardware +0x258, FUN_089ed2dc) before FUN_0885b794
+     * puts it on the new model, so the file's defaults never reach a battle OKE: a
+     * mount whose slot is empty keeps the part its PARTS2 line gives it. */
+    for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+        int bone = m->weapon_bone[slot];
+        if (bone >= 0 && bone < m->n_bones)
+            m->bones[bone].part = m->mount_part[slot];
+    }
+    okemodel_set_weapons(m, weapons);
 }
 
 int okemodel_bone_count(const OkeModel *m)

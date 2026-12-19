@@ -325,6 +325,52 @@ int main(int argc, char **argv)
               bodies, shapes, missing, wrong, kept_bad);
     }
 
+    /* A battle OKE's mounts (FUN_0885b938 then FUN_0885b794): only the card's weapons
+     * go on, never the body file's !EQUIPMENT defaults. With every slot empty each
+     * mount keeps its PARTS2 part. Body 16 (tri) is the one body whose defaults differ
+     * from its PARTS2 parts (part-WA02/WB05/WC02 against the defaults' WA01/WB01/WC01),
+     * so its empty mounts must not show the defaults; a card weapon still goes on. */
+    {
+        OkeModel *o = okemodel_load(16, 0);
+        int none[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+        char defs[3][24] = {{0}}, owns[3][24] = {{0}};
+        int put_ok = 0, put_n = 0;
+        if (o) {
+            for (int slot = 0; slot < 3; slot++)
+                SDL_strlcpy(defs[slot], okemodel_part_name(o, okemodel_bone_part(o, okemodel_weapon_bone(o, slot))),
+                            sizeof defs[slot]);
+            okemodel_set_battle_weapons(o, none);
+            for (int slot = 0; slot < 3; slot++)
+                SDL_strlcpy(owns[slot], okemodel_part_name(o, okemodel_bone_part(o, okemodel_weapon_bone(o, slot))),
+                            sizeof owns[slot]);
+            for (int slot = 0; slot < 3; slot++)
+                for (int w = 0; w < 0x3C; w++) {
+                    int row, col;
+                    if (!okemodel_weapon_shape(16, slot, w, &row, &col) || okemodel_weapon_part(o, row, col) < 0)
+                        continue;
+                    int ws[OKEMODEL_WEAPON_SLOTS] = {0x3C, 0x3C, 0x3C, 0x3C, 0x3C};
+                    ws[slot] = w;
+                    okemodel_set_battle_weapons(o, ws);
+                    put_n++;
+                    put_ok += okemodel_bone_part(o, okemodel_weapon_bone(o, slot)) == okemodel_weapon_part(o, row, col);
+                    /* the other two mounts stay on their PARTS2 parts */
+                    for (int k = 0; k < 3; k++)
+                        if (k != slot && SDL_strcasecmp(okemodel_part_name(o, okemodel_bone_part(
+                                                            o, okemodel_weapon_bone(o, k))), owns[k]))
+                            put_ok--;
+                }
+            okemodel_free(o);
+        }
+        const char *const *def = (const char *const[]){defs[0], defs[1], defs[2]};
+        const char *const *own = (const char *const[]){owns[0], owns[1], owns[2]};
+        CHECK(o && !SDL_strcasecmp(def[0], "part-WA01") && !SDL_strcasecmp(def[1], "part-WB01") &&
+                  !SDL_strcasecmp(def[2], "part-WC01") && !SDL_strcasecmp(own[0], "part-WA02") &&
+                  !SDL_strcasecmp(own[1], "part-WB05") && !SDL_strcasecmp(own[2], "part-WC02") && put_n > 0 &&
+                  put_ok == put_n,
+              "battle mounts (body 16): defaults %s %s %s, empty slots show %s %s %s, %d/%d card weapons put on", def[0],
+              def[1], def[2], own[0], own[1], own[2], put_ok, put_n);
+    }
+
     /* Drawing every body (pose 0, and a motion's skeleton) never runs past the model
      * matrix stack. CRender gives libgum 8 model matrices (render.c); drawing a bone
      * chain one push per level ran out on deep chains (Moonlight's turret > arm >

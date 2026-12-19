@@ -324,6 +324,11 @@ static void scene_load(void)
              * red. The polish level (+0x250) sets the painted materials' specular, as
              * in the design viewer (FUN_08859da8). */
             if (g_scene.body[i]) {
+                /* FUN_0885b794: the card's weapons (hardware +0x258) on the mounts */
+                int weapons[OKEMODEL_WEAPON_SLOTS];
+                for (int w = 0; w < OKEMODEL_WEAPON_SLOTS; w++)
+                    weapons[w] = hw_word(rec, 0x258 + 4 * w);
+                okemodel_set_battle_weapons(g_scene.body[i], weapons);
                 /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md),
                  * baked now if this session hasn't yet */
                 paint_wear(g_scene.body[i],
