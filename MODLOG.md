@@ -35,6 +35,34 @@ requests on GitHub are the record of what reached `main`.
 - **Docs updated:** battle.md.
 - **Known gaps:** the RC view's 3-second switch-off.
 
+## 2026-12-19: --fast turns vsync on (scripted runs could hang in the graphics driver)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-9ov54r-fast-vsync` (not merged)
+- **What changed:** `--fast` now turns vsync on for that run (`psp_platform_force_vsync`,
+  `src/platform/sdl_platform.c`, `src/pc/main.c`). `settings.ini` is unchanged; the
+  display log line says `vsync on (--fast)`.
+- **Why:** scripted `--fast` runs on Windows sometimes never quit. On the owner's PC
+  (NVIDIA, driver 621.47, GPU renderer, vsync off in settings) the window thread was
+  stuck in `SDL_RenderPresent` -> `SDL_WaitAndAcquireGPUSwapchainTexture` ->
+  `vkAcquireNextImageKHR` (SDL waits with no time limit), so it never counted frame N or
+  asked the game to quit. The game thread kept drawing (~500 frames a second).
+- **Real or guess or not tested:**
+  - where it hangs: real (thread samples of 8 hung runs on Windows)
+  - vsync on avoids it: real as measured (8 of 160 hangs with vsync off, 0 of 140 on,
+    runs taking turns; same build and driver)
+  - why the driver never answers: unknown. OBS's Vulkan capture layer ruled out (2 of 18
+    hangs with it disabled)
+  - normal play (no `--fast`) with vsync off: 0 of 20 title runs hung; too few to rule it out
+  - the change itself: real (cloud: `--fast` with `vsync = no` logs `vsync on (--fast)`,
+    settings.ini still says no); on Windows **not tested**
+- **How to test:** `tools/build_windows.sh && tools/deploy_windows.sh`, then
+  `.\CarnageHeartEXA-PC.exe --startup --skip-movie --fast --shot 300 t.png --frames 320`
+  a few dozen times: every run should end in about 3 s, and the log says `vsync on (--fast)`.
+- **Docs updated:** `docs/mod-features/fast-forward.md`.
+- **Known gaps:** the port still waits forever if the driver never hands over a picture
+  (possible in play too, not seen); a time limit there would be a separate change.
+
 ## 2026-12-18: Scripted F1 runs no longer hang; the [ge] reserve warning says what's in the way
 
 - **Date:** 2026-12-18

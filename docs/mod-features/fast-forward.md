@@ -21,8 +21,8 @@ from [../battle.md](../battle.md) (1540 frames) took 27.3 s without `--fast` and
 with it. Its screenshots at frames 365, 450 and 1400 were identical to the last pixel
 with and without `--fast`.
 
-It works with both renderers, and it doesn't change the window, the vsync setting or
-`settings.ini`.
+It works with both renderers. It turns **vsync on** for that run (see below), but it
+doesn't change `settings.ini` or the window.
 
 ## How to use it
 
@@ -46,6 +46,14 @@ for play.
   calls (`sceKernelGetSystemTime`) and the date. The game's frame timing only uses the
   vertical blank count, which `--fast` does speed up.
 - **Not for Network Play.** Two PCs need the real clock to keep in step.
+- **Vsync is always on with `--fast`** (since 2026-12-19; the start-up log says
+  `vsync on (--fast)`). With vsync off, `--fast` runs on the owner's PC (NVIDIA, driver
+  621.47, GPU renderer) sometimes never ended: the window thread waited forever inside
+  the driver for the next picture to draw into (`vkAcquireNextImageKHR`, called by
+  `SDL_RenderPresent`). That happened in 8 of 160 runs with vsync off and 0 of 140 with
+  it on. Even the runs that finished saw frame N up to about 500 frames late, because
+  the window fell behind; with vsync on they stop within 2 frames. A run costs about half
+  a second more. Why the driver never answers is not known.
 
 Code: `psp_display_set_fast` and `sceDisplayWaitVblankStartCB` in
 `src/platform/display.c`; the option in `src/pc/main.c`.

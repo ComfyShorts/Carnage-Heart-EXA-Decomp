@@ -172,6 +172,10 @@ void psp_platform_window_shot_at(uint32_t frame, const char *path); /* --window-
 /* --settings-menu: the menu doesn't pause the game this run (settings.ini is unchanged),
  * so scripted runs that count the game's frames (--frames, --window-shot) still end. */
 void psp_platform_menu_pause_off(void);
+/* --fast: vsync on for this run (settings.ini unchanged). With vsync off, --fast runs
+ * could hang in the graphics driver (vkAcquireNextImageKHR never returned, NVIDIA,
+ * 8 of 160 runs; 0 of 140 with vsync on). */
+void psp_platform_force_vsync(void);
 void psp_platform_set_window_pos(int x, int y); /* --window-pos, before psp_platform_init */ /* g_settings' fullscreen, filter, fit, vsync */
 /* Starts the F1 settings overlay, with what this run uses (shown on its pages). */
 void psp_platform_overlay_start(const char *disc, const char *saves, const char *elf, int raster_threads);
