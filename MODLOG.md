@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Launchers keep their fire pose while they fire (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-launcher-pose` (not merged)
+- **What changed:** `src/game/battle_sim.c` `update_turret`: no mount is aimed while
+  the weapon layer plays a fire script 0x2a-0x2e and the sight's weapon is a
+  launcher (`FUN_088509bc`: category 4 + `FUN_08842950` clears the slot's aim
+  flag). `tests/battle_test.c`: `battle_fire_turn` checks Ferdiad's launcher barrel
+  points up while firing. `docs/battle.md`: Gun aiming paragraph.
+- **Why:** PR 206's Windows test: in PPSSPP Ferdiad holds the launcher straight up
+  while it fires; the port kept aiming it level at the target.
+- **Real or guess or not tested:** read from the game's code. Cloud: barrel's
+  upward part 0.94 while firing (main -0.02). Not tested on Windows, not compared
+  with PPSSPP after the change. Found, not changed: the game aims only the sight's
+  slot (plus type-6 / `+0xb120` cases); the port also aims the firing slot.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: The body turns to its target while it fires (gap 2)
 
 - **Date:** 2026-12-19

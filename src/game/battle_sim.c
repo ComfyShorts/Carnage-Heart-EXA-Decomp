@@ -2696,12 +2696,14 @@ static bool bone_under(const OkeScripts *s, int b, int top)
  * points where the arm does.
  * The bone that turns is the mount's aim bone (WEAPON2's second number, +0x9794),
  * not the mount bone itself: they differ where a mount hangs from another gun.
+ * The game aims only the sight's slot (FUN_0883c4a4) and those cases; the port also
+ * aims the firing slot (a port choice, not changed).
  * Port's choices: the origin is the mount bone's pivot (the game uses the slot's
  * +0x30 point, from the previous frame's muzzle), the yaw is measured once the pitch
  * is applied as the game does, the frames are this frame's skeleton before the
  * motion step (the game reads the model's matrices from the last draw); the
- * launcher and lock-on cases of the slot test (FUN_0883a4d8 type 6, +0xb120) and the
- * sight's snap flag (FUN_0883c9a8) aren't modelled. */
+ * lock-on cases of the slot test (FUN_0885669c type 6 with FUN_0883a4d8, +0xb120) and
+ * the sight's snap flag (FUN_0883c9a8) aren't modelled. */
 static void update_turret(Oke *o, float dt)
 {
     OkeMotion *m = &o->motion;
@@ -2738,7 +2740,14 @@ static void update_turret(Oke *o, float dt)
     float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
-    for (int i = 0; i < OKE_MOUNTS && i < 6; i++) {
+    /* FUN_088509bc: while the weapon layer plays a fire script 0x2a-0x2e (FUN_0884cee8
+     * category 4) and the sight's weapon (slot 0 when it holds none, FUN_0883c448) is a
+     * launcher (ability 9, FUN_08842950), no mount is aimed: the fire script's own pose
+     * holds the launcher (Ferdiad's points it straight up), and the body turns to the
+     * target instead (FUN_08841980). */
+    int ws = m->wscript, sight = o->readied >= 0 && o->readied < 5 ? o->readied : 0;
+    bool volley = ws >= 0x2a && ws <= 0x2e && is_launcher(o->weapon[sight]);
+    for (int i = 0; i < OKE_MOUNTS && i < 6 && !volley; i++) {
         /* the mount's aim bone (WEAPON2's second number, +0x9794): the bone that
          * turns, its limits and whether it hangs from the turret all go by it */
         int bone = sc->mount_aim[i];
