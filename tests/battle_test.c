@@ -428,11 +428,13 @@ static int attacks_test(int verbose)
  *     (24.75 and 63 units/s); in the air gravity 117.6 and no brake, only the 0.3/s
  *     drag: top about 2.6 (v^2 / 2g, less the drag), airborne about 0.4 s, about 24
  *     forward in the air and 4.5 more braking on the ground; 4 pose frames before the
- *     leap, the script holds while airborne (0x208), 14 frames after landing.
+ *     leap, the script holds while airborne (0x208), 8 frames after landing (its
+ *     last pose 0, 6 frames, isn't played: FUN_08858bb4).
  *   Low 0x24 / High 0x23: no push: never airborne; the script lasts its pose frames.
  * The scripts run on the game's 30 Hz frames and a pose of n frames lasts n frames
- * (FUN_08a6cd6c's 1e-5 rule); the few frames over the poses' sum are the 0x208 /
- * 0x209 commands and the first frame. */
+ * (FUN_08a6cd6c's 1e-5 rule); the last pose 0 isn't played (FUN_08858bb4 hands over
+ * to the idle script); the few frames over the poses' sum are the 0x208 hold and the
+ * first frame. */
 typedef struct Lunge { int script, frames, air_frames; float along, across, top; } Lunge;
 
 static int pose_frames(const OkeScripts *s, int script)
@@ -440,7 +442,8 @@ static int pose_frames(const OkeScripts *s, int script)
     int n = 0;
     for (int k = 0; k < s->count[script]; k++) {
         const OkeScriptCmd *c = &s->cmds[s->first[script] + k];
-        if (c->cmd < 0x200)
+        /* a last pose 0 isn't played: the idle script takes over (FUN_08858bb4) */
+        if (c->cmd < 0x200 && !(k == s->count[script] - 1 && c->cmd == 0))
             n += c->frames;
     }
     return n;
@@ -938,7 +941,7 @@ static int lunge_test(int verbose)
             ok = ok && r.top > 12.0f && r.top < 16.0f && air > 2.0f && air < 2.6f;
         } else if (r.script == 0x22) {
             ok = ok && r.top > 2.1f && r.top < 2.8f && air > 0.33f && air < 0.47f && r.along > 25.0f && r.along < 34.0f &&
-                 fabsf(r.across) < 1.0f && f30 >= 27 && f30 <= 36;
+                 fabsf(r.across) < 1.0f && f30 >= 21 && f30 <= 30;
         } else if (ran) {
             int want = pose_frames(s, r.script);
             ok = ok && r.top == 0.0f && r.air_frames == 0 && f30 >= want && f30 <= want + 5;
@@ -1075,7 +1078,8 @@ static ScriptWants script_wants(const OkeScripts *s, int script)
             w.fwd += (c[i].cmd == 0x200 ? 1 : c[i].cmd == 0x201 ? -1 : 0) * c[i].value * c[i].frames;
         } else if (c[i].cmd == 0x209)
             w.loops = true;
-        else if (c[i].cmd < 0x200)
+        else if (c[i].cmd < 0x200 && !(i == s->count[script] - 1 && c[i].cmd == 0))
+            /* a last pose 0 isn't played: the idle script takes over (FUN_08858bb4) */
             w.seconds += c[i].frames / 30.0f;
     }
     return w;

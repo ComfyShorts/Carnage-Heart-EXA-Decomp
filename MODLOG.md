@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Scripts hand over at their last stance pose (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-motion-pace` (not merged)
+- **What changed:** `src/game/oke_script.c`: `oke_motion_step` starts the idle script
+  0 over once the body script is done by the game's rule (`script_done`: past the
+  last command, or at the last command when it is pose 0). `tests/battle_test.c`:
+  `battle_lunge` and `battle_chip_attacks` leave a last pose 0 out of the pose sum;
+  Far's frame range is 21-30 (was 27-36). `docs/battle.md`: "Script end" section,
+  lunge table re-measured.
+- **Why:** PR 202's Windows test: Attack Low showed 0.87 s in the port, 0.69 s in
+  PPSSPP. Traced: `FUN_08859390` -> `FUN_08858bb4` (done at a last pose 0) ->
+  `FUN_088595f4` (idle script, counter 0, `FUN_08858b2c`). Every body script ends on a
+  6-frame pose 0, so each ran 0.2 s long.
+- **Real or guess or not tested:** the rule is real. Port Attack Low on body 31: 0.73 s
+  (PPSSPP 0.69 on Windows, measured before this change from the HUD). Not tested on
+  Windows, not compared with PPSSPP after the change. Turn numbers unchanged (the
+  turn ends by its observer first). Walking speed (5 % slow) and the long Auto Rotate
+  coast are not changed and not traced.
+- **How to test:** `./build/pc-m32/chexa-battle-test --lunge -v --disc <disc>`; in a
+  battle, the HUD shows "Attack Low" for about as long as in PPSSPP.
+
 ## 2026-12-19: Standing turn speed matches the game (gap 2)
 
 - **Date:** 2026-12-19

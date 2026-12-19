@@ -291,12 +291,12 @@ the way, at gravity 117.6:
 
 | chip | script | at 30 Hz | airborne | top | moved along |
 |---|---|---|---|---|---|
-| Attack Low | 0x24 | 33 frames | 0 | 0 | 9.4 |
-| Attack High | 0x23 | 43 frames | 0 | 0 | 18.4 |
-| Attack Far | 0x22 | 32 frames | 0.40 s | 2.68 | 31.7 |
+| Attack Low | 0x24 | 27 frames | 0 | 0 | 10.1 |
+| Attack High | 0x23 | 37 frames | 0 | 0 | 17.6 |
+| Attack Far | 0x22 | 26 frames | 0.40 s | 2.68 | 31.7 |
 | Auto, target 200 off | 0x22 | as Far | | | |
-| Auto, target 10 off | 0x24 | 33 frames | 0 | 0 | 2.2 (it stops at the drone) |
-| Far at gravity 19.6 | 0x22 | 88 frames | 2.25 s | 12.6 | 111 |
+| Auto, target 10 off | 0x24 | 27 frames | 0 | 0 | 2.9 (it stops at the drone) |
+| Far at gravity 19.6 | 0x22 | 82 frames | 2.25 s | 12.6 | 111 |
 
 By hand from the game's rules: the leap starts at 24.75 units/s up and 63 forward, so
 the top is v²/2g = 2.6 (a little less with the 0.3/s drag), about 0.4 s in the air
@@ -305,9 +305,9 @@ change Far moved 7.3 units and never left the ground (checked by taking the up p
 out: the test fails).
 
 Known differences:
-- Since 2026-12-19 (see "Turn speed" below) a pose lasts its frames, as in the game:
-  the table above was measured after that change (before it Low ran 35 frames and
-  High 46, each pose a step longer from float dust).
+- Since 2026-12-19 (see "Turn speed" below) a pose lasts its frames, as in the game,
+  and a script's last pose 0 isn't played (see "Script end" below): the table above
+  was measured after both changes (before them Low ran 35 frames and High 46).
 - The distances Low and High move come from planted feet (0x20F) and the poses, which
   this change doesn't touch; they aren't checked against the game.
 - Flying and hovering bodies are ported (2026-12-11): the body's move type (body table
@@ -321,6 +321,22 @@ Known differences:
 - What happens to the vertical speed on landing isn't in the export's landing branch;
   the port zeroes a downward speed.
 
+
+### Script end (2026-12-19)
+
+Every body script on body 31 (and the others checked) ends on pose 0, the stance, for
+6 frames. The game doesn't play it: after each frame's script step, `FUN_08859390` asks
+`FUN_08858bb4` whether the body script is done, which is true past the last command
+**or at the last command when that is pose 0**, and then starts the idle script 0 over
+(`FUN_088595f4` -> `FUN_08858b2c`: counter 0). So that pose 0 starts its blend and the
+script hands over in the same frame; the idle script (pose 0 alone) is "done" every
+frame and so restarts its blend every frame. The port played the 6 frames out, so every
+swing, step and turn script ran 0.2 s long; the battle HUD's action name (the script's)
+showed Attack Low for 0.87 s on Windows where PPSSPP showed 0.69 s. Now 0.73 s on body
+31 in the cloud (22 frames). Ported in `oke_motion_step` (`script_done`). Not yet
+compared with PPSSPP after the change. Walking isn't changed by it (the walk loop
+never reaches its end while the Move runs); its 5 % gap is left (the planted-foot
+step, `FUN_0884f434`, is not fully read).
 
 ### Turn speed (2026-12-19)
 
