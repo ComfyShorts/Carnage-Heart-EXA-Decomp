@@ -1468,6 +1468,27 @@ static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float h
     return best;
 }
 
+/* Does the mine at its place touch the ground (FUN_088156c8)? Then it sits on it.
+ * The game keeps the model's lowest point on the ground (its box +4); the port
+ * keeps the mine's point on it (guess: the models are small). */
+static bool mine_on_ground(Battle *b, Shot *s)
+{
+    float g = ground_at(b, s->x, s->y);
+    if (g < s->z)
+        return false;
+    s->z = g;
+    return true;
+}
+
+/* FUN_088f04a8(fragments, 2, the mine's place, no velocity, dispenser +0x18 == 13):
+ * a mine that ends by landing or by spending its volleys throws 2 pieces, a ground
+ * mine's across the ground (drawn by battle.c's debris). */
+static void mine_pieces(Battle *b, const Shot *s, uint32_t row)
+{
+    BattleBreak br = {-1, -1, {0.0f, 0.0f, 0.0f}, -2, -1, 2, word_at(row + 0x18, 0) == 13, {s->x, s->z, s->y}};
+    b->breaks[b->break_next++ % MAX_BREAKS] = br;
+}
+
 /* An aerial mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 14; Avalanche,
  * Kraken, Wisp, Forest Fire, Valkyrie). Its velocity is in units a frame in the
  * game; here a second (x30). Each frame it climbs or sinks towards its height
@@ -1483,14 +1504,41 @@ static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float h
  * close"; not checked against PPSSPP). +0x20 = 0 steers at the enemy across the
  * ground (6.5 a frame each second); 2 fires +0x10 of bullet +0x0c at it every
  * 0.5 s (effect 0x20, ef_fsp01), +0x14 volleys, then ends in a puff of smoke
- * (effect 0x22). Touching an OKE blows it up (mine_contact). The low-gravity
- * branch (FUN_0885fcd4 = 1, which lands it with FUN_088156c8) is not ported. */
+ * (effect 0x22). Touching an OKE blows it up (mine_contact).
+ * On a stage of gravity kind 2 (FUN_0885fcd4 = 1) the climb is replaced: each frame
+ * its velocity gains dt x +0xe0, which launch set to (0, 1, 0) and only the other
+ * branch turns, and the frame's gravity (0, -9.8 dt, 0); it moves by it at once (no
+ * 0.5 cap), and when it meets the ground (FUN_088156c8) it blows up there
+ * (FUN_08816014: its sound +8 and effect +4), throws 2 pieces (FUN_088f04a8, not
+ * across the ground: dispenser +0x18 isn't 13) and ends (+0xb0 = 2). Otherwise the
+ * rest (x0.95 across, the search, the volleys) goes on as on any stage. */
+static bool aerial_mine_heavy_gravity(Battle *b, Shot *s, uint32_t row)
+{
+    const float dt = 1.0f / 30.0f;
+    s->vz += (1.0f - 9.8f) * dt * 30.0f; /* the velocity is a frame's in the game: x30 */
+    s->x += s->vx * dt;
+    s->y += s->vy * dt;
+    s->z += s->vz * dt;
+    if (!mine_on_ground(b, s))
+        return false;
+    emit(b, word_at(row + 8, -1), s->x, s->y);
+    add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+    mine_pieces(b, s, row);
+    end_shot(b, s, SHOT_END_MINE);
+    return true;
+}
+
 static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
 {
     const float dt = 1.0f / 30.0f;
-    /* steer up or down towards the height, the climb capped at 0.5 a frame */
-    float steer = s->z > s->hover_z ? -1.0f : 1.0f;
-    s->vz = SDL_clamp(s->vz + steer * dt * 30.0f, -15.0f, 15.0f);
+    if (b->gravity_kind2) {
+        if (aerial_mine_heavy_gravity(b, s, row))
+            return;
+    } else {
+        /* steer up or down towards the height, the climb capped at 0.5 a frame */
+        float steer = s->z > s->hover_z ? -1.0f : 1.0f;
+        s->vz = SDL_clamp(s->vz + steer * dt * 30.0f, -15.0f, 15.0f);
+    }
     if (!s->hovering && s->hover_z <= s->z)
         s->hovering = true;
     Oke *e = NULL;
@@ -1525,21 +1573,10 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
         add_fx(b, 0x20, s->x, s->z - ground_at(b, s->x, s->y), s->y);
         if (--s->rounds == 0) {
             add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+            mine_pieces(b, s, row);
             end_shot(b, s, SHOT_END_MINE);
         }
     }
-}
-
-/* Does the mine at its place touch the ground (FUN_088156c8)? Then it sits on it.
- * The game keeps the model's lowest point on the ground (its box +4); the port
- * keeps the mine's point on it (guess: the models are small). */
-static bool mine_on_ground(Battle *b, Shot *s)
-{
-    float g = ground_at(b, s->x, s->y);
-    if (g < s->z)
-        return false;
-    s->z = g;
-    return true;
 }
 
 /* A ground mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 13). The game keeps
@@ -1673,6 +1710,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             add_fx(b, 0x20, s->x, s->z - ground_at(b, s->x, s->y), s->y);
             if (--s->rounds == 0) {
                 add_fx(b, 0x22, s->x, s->z - ground_at(b, s->x, s->y), s->y);
+                mine_pieces(b, s, row);
                 end_shot(b, s, SHOT_END_MINE);
                 return;
             }
@@ -4598,7 +4636,7 @@ static void contact_frame(Battle *b)
 
 static void add_break(Battle *b, const Oke *o, int bone, float dx, float dh, float dy)
 {
-    b->breaks[b->break_next++ % MAX_BREAKS] = (BattleBreak){o->index, bone, {dx, dh, dy}, -1, -1};
+    b->breaks[b->break_next++ % MAX_BREAKS] = (BattleBreak){o->index, bone, {dx, dh, dy}, -1, -1, 0, 0, {0.0f, 0.0f, 0.0f}};
 }
 
 /* FUN_08842fa4: a random part that still has armour breaks off with effect 0x12 and
@@ -4862,7 +4900,7 @@ static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const 
     if (o->hp >= 1)
         return false;
     b->breaks[b->break_next++ % MAX_BREAKS] =
-        (BattleBreak){-1, -1, {dir ? dir[0] : 0.0f, dir ? dir[1] : 0.0f, dir ? dir[2] : 0.0f}, i, o->state};
+        (BattleBreak){-1, -1, {dir ? dir[0] : 0.0f, dir ? dir[1] : 0.0f, dir ? dir[2] : 0.0f}, i, o->state, 0, 0, {0.0f, 0.0f, 0.0f}};
     if (o->state == 0 && !o->quiet[0])
         scenery_explode(b, o);
     else
@@ -5312,16 +5350,19 @@ void battle_sim_step(Battle *b, float dt)
         if (!s->live)
             continue;
         if (s->mine >= 0) {
-            /* A mine runs at 30 Hz in mine_tick (its own move for a ground mine, its
-             * contact test for both); an aerial one moves here by its velocity. */
+            /* A mine runs at 30 Hz in mine_tick (its own move for a ground mine and
+             * for an aerial one on a gravity-kind-2 stage, the contact test for all);
+             * another aerial one moves here by its velocity. */
             for (s->clock += dt; s->clock >= 1.0f / 30.0f && s->live; s->clock -= 1.0f / 30.0f)
                 mine_tick(b, s);
             if (!s->live)
                 continue;
             if (s->hover) {
-                s->x += s->vx * dt;
-                s->y += s->vy * dt;
-                s->z += s->vz * dt;
+                if (!b->gravity_kind2) {
+                    s->x += s->vx * dt;
+                    s->y += s->vy * dt;
+                    s->z += s->vz * dt;
+                }
                 if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
                     fabsf(s->z) > 500.0f) {
                     end_shot(b, s, SHOT_END_FIELD);

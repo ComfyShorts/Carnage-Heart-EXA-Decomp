@@ -275,6 +275,12 @@ typedef struct BattleBreak {
     /* A scenery object that broke (oke -1): its index and the state whose boxes
      * throw the rubble (FUN_088f0408 -> FUN_088f18b4); -1 for an OKE's break. */
     int scenery, state;
+    /* A mine's pieces (oke -1, scenery -2; FUN_088f04a8 from CBattleDispenser::Update):
+     * `pieces` of them at the field point `at` (x, height, y), with no velocity of
+     * their own; `hop` throws them across the ground (the call's last argument). */
+    int pieces;
+    int hop; /* int, not bool: no padding in the hashed Battle */
+    float at[3];
 } BattleBreak;
 
 /* The stage's scenery as solid, breakable objects (CStageObject, 0x7c bytes, in
@@ -319,6 +325,7 @@ typedef struct Battle {
      * or 0x08bca57c's value (15) on a stage of gravity kind 2; 0 means 1. Above 1 every
      * bullet is ballistic from the start (FUN_08811940). */
     float bullet_gravity;
+    bool gravity_kind2; /* the stage's CStageSetup gravity kind is 2 (FUN_0885fcd4) */
     /* CBattleScene +0xd4ba4: the stage's radiation cooling (terrain_radiation), taken
      * off every OKE's heat each frame with its own cooling (FUN_0883ef08 +0xb15c). */
     int radiation;
