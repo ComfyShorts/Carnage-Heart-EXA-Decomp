@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: aerial mines on gravity-kind-2 stages, and mine pieces
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-gravity` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c`: an aerial mine on a stage of gravity kind 2
+    (`FUN_0885fcd4`) follows the game's other branch of `CBattleDispenser::Update`
+    (`FUN_088167a8`): (1 − 9.8) × dt a frame of upward speed, moved in its 30 Hz frame,
+    and on touching the ground (`FUN_088156c8`) its sound and effect
+    (`FUN_08816014`), 2 pieces (`FUN_088f04a8`) and the end. A mine that spends its
+    volleys now throws its 2 pieces too (ground mines across the ground).
+  - `src/game/battle_sim.h`: `Battle.gravity_kind2`; `BattleBreak` gets a mine-pieces kind
+    (`scenery` −2, `pieces`, `hop`, `at`). `src/game/battle.c`: sets the flag and draws
+    those pieces with the existing debris.
+  - `tests/battle_test.c` (`battle_avalanche`): spent-mine pieces, and a gravity-kind-2
+    run (lands and ends within 0.15 s, 1 blast effect, 1 sound, 2 pieces).
+- **Why:** battle.md / battle-coverage.md listed the low-gravity branch as missing.
+- **Tested:** 55 battle/HUD/replay/camera/net ctests pass. Not tested on Windows; not
+  compared with PPSSPP.
+- **Docs updated:** battle.md, battle-coverage.md.
+- **Known gaps:** the landing test uses the mine's point, not its model's lowest point.
+
 ## 2026-12-19: Battle: bs_mark3 over the watched OKE, and who gets a badge
 
 - **Date:** 2026-12-19

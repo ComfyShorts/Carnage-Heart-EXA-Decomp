@@ -2660,6 +2660,74 @@ static float ground_at_test(const Battle *b, float x, float y)
     return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
 }
 
+/* On a stage of gravity kind 2 (FUN_0885fcd4) the aerial mine doesn't climb: each
+ * frame it gains (1 - 9.8) / 30 a frame of upward speed, moves, and blows up where
+ * it meets the ground (its effect +4 and sound +8, 2 pieces, ended). */
+static int log_sound_count;
+static void avalanche_sound(void *user, int se, float x, float y)
+{
+    (void)user, (void)x, (void)y;
+    if (se == (int)gamedata_word(0x003C78DCu + 5u * 0x34u + 8u, 0xFFFFFFFFu))
+        log_sound_count++;
+}
+
+static int avalanche_low_gravity(int verbose)
+{
+    static Battle b;
+    fire_setup(&b, 54, 1);
+    b.gravity_kind2 = true;
+    b.sound = avalanche_sound;
+    log_sound_count = 0;
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->heading = 90.0f;
+    e->x = o->x + 60.0f;
+    e->y = o->y;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 2;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    int mine = -1, frames = 0, blast_fx = 0, effect = (int)gamedata_word(0x003C78DCu + 5u * 0x34u + 4u, 0xFFFFFFFFu);
+    float start = 0.0f, top = -1e9f, last_h = 0.0f;
+    bool ended = false, seen_fx[MAX_FX] = {0};
+    int breaks0 = b.break_next;
+    for (int f = 0; f < 60 * 8 && !ended; f++) {
+        battle_sim_step(&b, DT);
+        for (int i = 0; i < MAX_SHOTS && mine < 0; i++)
+            if (b.shots[i].live && b.shots[i].mine == 5) {
+                mine = i;
+                start = b.shots[i].z;
+            }
+        if (mine >= 0) {
+            const Shot *m = &b.shots[mine];
+            if (m->live && m->mine == 5) {
+                top = fmaxf(top, m->z - start);
+                last_h = m->z - ground_at_test(&b, m->x, m->y);
+                frames++;
+            } else
+                ended = true;
+        }
+        for (int k = 0; k < MAX_FX; k++) {
+            if (b.fx[k].live && !seen_fx[k] && b.fx[k].effect == effect)
+                blast_fx++;
+            seen_fx[k] = b.fx[k].live;
+        }
+    }
+    const BattleBreak *last = b.break_next > breaks0 ? &b.breaks[(b.break_next - 1) % MAX_BREAKS] : NULL;
+    bool ok = mine >= 0 && ended && top < 25.0f && frames < 60 * 4 && blast_fx == 1 && log_sound_count == 1 &&
+              last && last->scenery == -2 && last->pieces == 2 && last->hop == 0;
+    if (verbose || !ok)
+        printf("%s gravity kind 2: mine %s after %.2f s, rose %.1f (no 30-50 climb), last %.1f over the ground, "
+               "%d blast effects (0x%X), %d blast sounds, %s\n",
+               ok ? "  " : "FAIL", ended ? "landed and ended" : "still up", frames / 60.0f, top, last_h, blast_fx,
+               effect, log_sound_count, last && last->scenery == -2 ? "2 pieces" : "no pieces");
+    return !ok;
+}
+
 static int avalanche_test(int verbose)
 {
     static Battle b;
@@ -2734,6 +2802,13 @@ static int avalanche_test(int verbose)
     if (verbose || !ok)
         printf("%s target in the air: %d of bullet 73, %d volley effects, mine %s\n", ok ? "  " : "FAIL", children,
                volley_fx, ended ? "ended" : "still up");
+    /* the spent mine throws 2 pieces, not across the ground (+0x18 = 14, not 13) */
+    const BattleBreak *last = b.break_next > 0 ? &b.breaks[(b.break_next - 1) % MAX_BREAKS] : NULL;
+    ok = last && last->oke == -1 && last->scenery == -2 && last->pieces == 2 && last->hop == 0;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s spent: %s\n", ok ? "  " : "FAIL", ok ? "2 pieces thrown (FUN_088f04a8, no hop)" : "no pieces");
+    bad += avalanche_low_gravity(verbose);
     return bad ? -1 : 1;
 }
 

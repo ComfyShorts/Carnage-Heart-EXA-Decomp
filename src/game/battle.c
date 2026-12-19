@@ -538,7 +538,8 @@ static bool start_battle(void)
      * manager's gravity scale (+0x91234, 1 from its constructor) becomes 15
      * (0x08bca57c, FUN_088104d0). */
     g_b.bullet_gravity = 1.0f;
-    if (terrain_gravity_kind(set->map) == 2) {
+    g_b.gravity_kind2 = terrain_gravity_kind(set->map) == 2;
+    if (g_b.gravity_kind2) {
         uint32_t w = gamedata_word(0x003C657Cu, 0x41700000u); /* 0x08bca57c */
         memcpy(&g_b.bullet_gravity, &w, sizeof w);
         if (!(g_b.bullet_gravity > 0.0f && g_b.bullet_gravity < 1000.0f))
@@ -875,6 +876,13 @@ static void debris_scenery(const BattleBreak *br)
 
 static void debris_break(const BattleBreak *br)
 {
+    if (br->oke < 0 && br->scenery == -2) { /* a mine's pieces */
+        float p[3], v[3] = {0.0f, 0.0f, 0.0f};
+        world_pos(br->at[0], br->at[2], p);
+        p[1] = br->at[1];
+        debris_pieces(br->pieces, p, v, br->hop);
+        return;
+    }
     if (br->oke < 0) {
         debris_scenery(br);
         return;
