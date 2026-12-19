@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: Napalm Rain and Black Panther set the target burning (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-burning` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `receive_hit`: a hit with flag 8 sets `Oke.burn_left`
+    (`+0xb13c`) to the bullet's word 3 / 30 s, after the heat and the stun
+    (`FUN_0884d284`). New `burn_frame`, called first in `collision_frame` each 30 Hz
+    frame: while burning, 12 heat (6 with armour type 4), the time runs down by 1/30,
+    and every 0.1 s (`+0xb140`) a flame `ef_fir01` (0x21) plays at a random bone
+    (`FUN_08851d30`, 0x08852344-0x08852420).
+  - `src/game/battle_sim.h`: `burn_left`, `burn_fx`, `BURN_FX`.
+  - `tests/battle_test.c` `--burning`, ctest `battle_burning`.
+  - `docs/battle.md` "Burning", `docs/battle-coverage.md` row 3.
+- **Why:** gap 2 shots: after Napalm Rain or Black Panther hits, the target in PPSSPP
+  kept burning (flames on the body, heat still rising); the port had no burning at all.
+- **Tested:** `battle_burning` passes (1 s burn = 360 extra heat, 180 with armour type 4,
+  10 flames 0.1 s apart; Black Panther's hit sets 2.667 s; Napalm's rows carry flag 8 and
+  120/80). All 51 battle/hud ctests pass in the cloud. Not verified: bone count source,
+  burning on a wreck. Not tested on Windows. Not compared with PPSSPP.
+
 ## 2026-12-19: Battle: a mine's launch smoke at half size, 1.5 s (gap 2, 2.6/2.7)
 
 - **Date:** 2026-12-19

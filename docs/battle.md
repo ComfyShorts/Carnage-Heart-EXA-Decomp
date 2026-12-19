@@ -676,6 +676,23 @@ hit, 12 stun. **Not ported:** a per-part timer in `FUN_08851d30` that the stun z
 (its use wasn't read); nothing is drawn for a stunned OKE (whether the game shows
 anything wasn't found). Not compared with PPSSPP.
 
+**Burning (CBattleOke `+0xb13c` / `+0xb140`; 2026-12-19, gap 2).** A hit record with flag 8
+(Napalm Rain's shell, bullet 0x14, word 3 120; its bomblets 0x34 and Black Panther's
+children 0x38, word 3 80; the other flag-8 rows are 8, 9, 0x17, 0x36, 0x39, 0x3b, 0x3c,
+0x3e, 0x3f and 0x4b) sets the
+target's burn time to word 3 x 0.033333335 s, after the heat and the stun
+(`FUN_0884d284`); a new hit restarts it. Each 30 Hz frame, after the cooling, while it is
+above 0 (`FUN_08851d30`, 0x08852344-0x08852420): 12 heat (6 with armour type 4, the
+card's `+0x284`) through `FUN_0883d960` (capped at 120 %), the time drops by 1/30, and
+when the flame timer `+0xb140` has run out a flame `ef_fir01` (0x21, no velocity, flag 0)
+plays at a random bone (`FUN_08a6ae3c(model, rand % bones)`) and the timer is set to 0.1 s.
+Port: `burn_frame` in `battle_sim.c`, called first in `collision_frame`; test
+`battle_burning` (the heat and flames of 1 s, Black Panther's hits, Napalm's bullet rows).
+**Not verified:** the port counts bones from the motion file, the game from the model
+(`FUN_08a6a8f8`); it burns on after the OKE is wrecked, as the code appears to; the
+flame's acceleration argument is ignored as for the other effects. A real Napalm Rain hit
+isn't in the test (the shell lands short in its set-up). Not compared with PPSSPP.
+
 **Alert (0x34, `FUN_08848474` -> `FUN_08900e1c`), state only.** The OKE's alert object
 (`+0xb56c`) gets display type b3 and sound type b2, each for b4 seconds; 5 turns that
 one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out, a

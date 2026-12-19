@@ -64,6 +64,9 @@ typedef struct Oke {
      * the move observer stop (FUN_08840494), the fire control and the sight
      * (FUN_0884a8d4) and the attack's homing turn (FUN_08840be4). */
     float stun_left;
+    /* Burning (+0xb13c, set by a hit with flag 8, FUN_0884d284: the bullet's word 3 /
+     * 30 seconds) and the time to its next flame (+0xb140); see burn_frame. */
+    float burn_left, burn_fx;
     int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
@@ -248,6 +251,8 @@ enum {
     SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
 };
 #define MAX_FX 128
+/* A burning OKE's flames (FUN_08851d30): effect 0x21 (ef_fir01) every 0.1 s. */
+#define BURN_FX 0x21
 /* A mine's launch smoke (FUN_088167a8): effect 0x22, 1.5 s life, half size. */
 #define MINE_SMOKE_FX 0x22
 #define MINE_SMOKE_LIFE 1.5f
