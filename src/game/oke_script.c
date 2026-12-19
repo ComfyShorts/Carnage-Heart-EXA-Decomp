@@ -596,6 +596,25 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     }
 }
 
+/* FUN_08849334 (CBattleOke vtable +0x1ec with 1), which SetScript runs for a body
+ * script (FUN_0883ed94 -> FUN_0884321c) before the new script starts: every push
+ * (+0xb630, six channels), both turning pushes (+0xb670 / +0xb674), the planted feet
+ * (+0xb5a8), the 0x206 brake (+0xb67c / +0xb680) and the armed ATTACK segments
+ * (+0xa604) end at once. So a script the body leaves takes none of its pushes along:
+ * a turn stopped part way coasts only on the spin it has. Not ported from the same
+ * function: +0x20 / +0x24 and, for scripts 0x27-0x29, the six records at +0xa308. */
+static void end_pushes(OkeMotion *m)
+{
+    for (int i = 0; i < 6; i++)
+        m->push_t[i] = 0.0f;
+    m->spin_t[0] = m->spin_t[1] = 0.0f;
+    for (int i = 0; i < 4; i++)
+        m->foot_t[i] = 0.0f;
+    m->brake = m->brake_t = 0.0f;
+    for (int i = 0; i < OKE_ATTACKS; i++)
+        m->attack_t[i] = 0.0f;
+}
+
 void oke_motion_start(OkeMotion *m, int script)
 {
     if (!m->s || script < 0 || script >= OKE_SCRIPTS)
@@ -603,6 +622,7 @@ void oke_motion_start(OkeMotion *m, int script)
     /* SetScript keeps a running script (FUN_0884321c returns early for the same id). */
     if (m->script == script)
         return;
+    end_pushes(m);
     m->script = script;
     m->pc = 0;
     m->wait = 0.0f;
@@ -615,6 +635,7 @@ void oke_motion_start(OkeMotion *m, int script)
 void oke_motion_stop(OkeMotion *m)
 {
     if (m->script > 0) {
+        end_pushes(m); /* SetScript 0 (FUN_0883ed94 -> FUN_0884321c) */
         m->script = 0;
         m->pc = 0;
         m->wait = 0.0f;

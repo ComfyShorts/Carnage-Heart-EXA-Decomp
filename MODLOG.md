@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: A new body script ends the old script's pushes (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-auto-rotate-stop` (not merged)
+- **What changed:** `src/game/oke_script.c`: `end_pushes()` runs when the body
+  script changes (`oke_motion_start`) and when it stops (`oke_motion_stop`): pushes,
+  turning pushes, planted feet, brake and armed attack segments end, as
+  `FUN_08849334` does from SetScript. `tests/battle_test.c`: `battle_auto_rotate`
+  has a "stopped mid-push" case. `docs/battle.md`: Auto Rotate row.
+- **Why:** Windows comparison of Auto Rotate (cone 15 round straight back, target
+  45 degrees right): PPSSPP ended at 126.5 degrees, the port at 146. Its log showed
+  the turn script stopping right after its push started again, and the push still
+  turning the body for 10 more frames. In the game SetScript
+  (`FUN_0883ed94` -> `FUN_0884321c`) calls vtable `+0x1ec` with 1 (`FUN_08849334`)
+  after the same-script check, which zeroes those timers.
+- **Real or guess or not tested:** the rule is read from the game's code. In the
+  cloud the case went from 147.7 to 133.9 degrees (stop at 127.2). Not tested on
+  Windows, not compared with PPSSPP after the change. Not ported from the same
+  function: `+0x20` / `+0x24` and the scripts 0x27-0x29 records at `+0xa308`.
+- **How to test:** `./build/pc-m32/chexa-battle-test --auto-rotate -v --disc <disc>`.
+
 ## 2026-12-19: Walking speed: lifted foot no longer stays planted (gap 2)
 
 - **Date:** 2026-12-19
