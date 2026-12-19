@@ -5306,6 +5306,53 @@ static int fire_turn_test(int verbose)
                    ok ? "  " : "FAIL", first_run, passed, loaded, push_first, push_last, pushes, first_run + 2, passed,
                    (passed - first_run) / 2);
     }
+    /* The shots (FUN_08851d30) come after the scripts in the game's frame
+     * (FUN_0884c818): the 0x20b arms the gun in its own frame, and the closing 0x208 1
+     * still finds the last round loaded in the frame it is shot, so the fire script
+     * ends the frame after the last shot (PPSSPP, body 27: 36 frames; the port ended
+     * it in the last shot's frame, 35). Body 27, a gun, 6 rounds, at 1/60 s steps. */
+    {
+        sw_setup(&b, 27, 1, 1, 200);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        kt_place(&b, 1, 80.0f, 80.0f);
+        float ex = e->x, ey = e->y;
+        o->locked = true;
+        o->target = 1;
+        ops->start_reticle(&o->base, 1);
+        for (int f = 0; f < 37; f++) {
+            battle_sim_step(&b, 1.0f / 60.0f);
+            e->x = ex, e->y = ey;
+        }
+        const OkeScripts *sc = o->motion.s;
+        int at = -1; /* the fire script's 0x20b */
+        for (int c = 0; sc && c < sc->count[0x2b]; c++)
+            if (sc->cmds[sc->first[0x2b] + c].cmd == 0x20b)
+                at = c;
+        int res = ops->shoot_reticle(&o->base, 2, 0, 6, 0);
+        int passed = -1, armed = -1, last_shot = -1, ended = -1, ammo = o->ammo[1];
+        for (int f = 0; f < 160 && ended < 0; f++) {
+            battle_sim_step(&b, 1.0f / 60.0f);
+            e->x = ex, e->y = ey;
+            if (passed < 0 && o->motion.wscript == 0x2b && at >= 0 && o->motion.wpc > at)
+                passed = f;
+            if (armed < 0 && o->armed && o->motion.wscript == 0x2b)
+                armed = f;
+            if (o->ammo[1] < ammo) {
+                ammo = o->ammo[1];
+                last_shot = f;
+            }
+            if (last_shot >= 0 && o->motion.wscript != 0x2b)
+                ended = f;
+        }
+        bool ok = res == 0 && passed >= 0 && armed == passed && last_shot >= 0 && ended == last_shot + 2 &&
+                  o->ammo[1] == 194;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body 27's gun: 0x20b at step %d, armed at %d, last of %d rounds at %d, fire script ended at %d "
+                   "(want armed at the 0x20b, the end one frame (2 steps) after the last shot)\n",
+                   ok ? "  " : "FAIL", passed, armed, 200 - o->ammo[1], last_shot, ended);
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }
