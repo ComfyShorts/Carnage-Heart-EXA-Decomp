@@ -356,6 +356,7 @@ static struct {
     bool node_added;
     bool exit_request;
     int watch;        /* the OKE the camera and the HUD follow (Battle.oke index) */
+    int pad_oke;      /* CBattleScene's pad OKE (FUN_0885fd78's pick, before the alive test), -1 for none */
     const char *label[MAX_OKES];
     bool direct;      /* --mission: straight into one battle */
     BattleSpeedClock speed_clock;
@@ -463,6 +464,7 @@ static void net_battle_setup(void)
         return;
     int me = netplay_battle_slot();
     g_b.net_pads = true;
+    g.pad_oke = -1; /* ControllerSetup4NetworkPlay sets +0xd4bd8 = -1, then this PC's OKE */
     bool watching = false;
     for (int i = 0; i < g_b.count; i++) {
         Oke *o = &g_b.oke[i];
@@ -470,7 +472,7 @@ static void net_battle_setup(void)
         if (o->manual)
             SDL_Log("[battle] network: OKE %d (%s) reads port %d", i, g.label[i] ? g.label[i] : "?", o->pad_port);
         if (o->manual && o->pad_port == me && !watching) {
-            g.watch = i;
+            g.watch = g.pad_oke = i; /* +0xd4bd8, FUN_0885fdc4 */
             watching = true;
         }
     }
@@ -575,6 +577,9 @@ static bool start_battle(void)
                 g.watch = i;
                 break;
             }
+    /* ControllerSet (FUN_0885f244) marks the pad OKE (+0xd4c68 = 0) only for a live
+     * battle; a replay's controllers (+0x6c8) get 1, so FUN_0885fe38 finds none. */
+    g.pad_oke = g.play ? -1 : g.watch;
     if (g.watch < 0)
         g.watch = 0;
     net_battle_setup();
@@ -2483,28 +2488,48 @@ static void draw_start_signal(void)
         picture_draw(banner, 176, 32, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
 }
 
-/* CIndicatorMarker (FUN_089048b0; draw FUN_089056a0): a badge over every other OKE
- * on screen, 1.5 above its position. Team colours are bs_mark1's palettes (1 for an
+/* CIndicatorMarker (FUN_089048b0; draw FUN_089056a0): a badge over the OKEs on
+ * screen, 1.5 above their position. Team colours are bs_mark1's palettes (1 for an
  * even team, FUN_0890552c; red for the opponent, blue for yours), each with a
  * one-pixel black shadow (FUN_08904cd0: 13 x 15 at -7, -23), and the member's number
  * from bs_font0 (FUN_08904e68: 7 x 5 at -4, -18, cut at u = 0x08bf2c2c[member],
- * v = 10). The watched OKE's lock target is drawn last with bs_mark0. The marker's
- * range check (the watched OKE's +0x9f8c) and the ring at the target's feet aren't
- * ported. */
+ * v = 10). The marker's OKE is the scene's current OKE (SetBattleOke FUN_08915500 <-
+ * GetCurrentOke +0xd4b9c), the port's watched one. Two passes, the opponents then the
+ * marker's team: all badges, then all numbers. Both leave out the watched OKE's lock
+ * target (+0x24 = +0x9f74, drawn last with bs_mark0) and the scene's pad OKE
+ * (FUN_0885fd78: offline the first OKE given the pad, FUN_0885fe38; in Network Play
+ * this PC's, FUN_0885fdc4; either only while it isn't wrecked, +0xb6a8). So the
+ * watched OKE has a badge of its own unless the player drives it, and over it the
+ * team pass draws bs_mark3 (bs part 0x1d, FUN_08904d9c: 28 x 4 at -14, -13, shadow
+ * at +1, +1) between its badges and its numbers: the entry whose OKE index is the
+ * watched OKE's own (vtable +0x14 = FUN_0883d530, +0x9f70). The marker's range check
+ * (the watched OKE's +0x9f8c) and the ring at the target's feet aren't ported. */
 #define MARKER_DIGIT_U 0x003EEC2Cu /* 0x08bf2c2c */
 
-static void draw_marker(const Oke *o, Picture *badge)
+/* The badge's anchor on screen (FUN_08905550 / FUN_08905574 cut the far and the off
+ * screen ones; the port keeps its own screen box). */
+static bool marker_at(const Oke *o, int *x, int *y)
 {
     float p[3], sx, sy;
     world_pos(o->x, o->y, p);
     p[1] += o->motion.h + g_scene.top[o->index] + 1.5f;
-    if (!badge || !project(p, &sx, &sy) || sx < -16 || sx > 496 || sy < 0 || sy > 300)
-        return;
-    int x = (int)sx, y = (int)sy;
+    if (!project(p, &sx, &sy) || sx < -16 || sx > 496 || sy < 0 || sy > 300)
+        return false;
+    *x = (int)sx;
+    *y = (int)sy;
+    return true;
+}
+
+static void marker_badge(const Oke *o, Picture *badge, int x, int y)
+{
     picture_set_palette(badge, (o->side & 1) == 0);
     picture_draw_ex(badge, x - 6, y - 22, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFF000000, 0, 0, 0, 0);
     picture_draw_ex(badge, x - 7, y - 23, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
     picture_set_palette(badge, -1);
+}
+
+static void marker_number(const Oke *o, int x, int y)
+{
     Picture *font = pic("parts/bs/bs_font0.gim");
     int m = SDL_clamp(o->member, 0, 2);
     int u = (int16_t)ed_short(MARKER_DIGIT_U + 2u * (uint32_t)m, (int16_t)(8 + 8 * m));
@@ -2512,18 +2537,54 @@ static void draw_marker(const Oke *o, Picture *badge)
         picture_draw_ex(font, x - 4, y - 18, 0, 7, 5, u, 10, 7, 5, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
 }
 
+/* The scene's pad OKE as FUN_0885fd78 returns it: -1 once it's wrecked. */
+static int marker_pad_oke(void)
+{
+    if (g.pad_oke < 0 || g.pad_oke >= g_b.count || g_b.oke[g.pad_oke].wrecked)
+        return -1;
+    return g.pad_oke;
+}
+
 static void draw_markers(const Oke *me)
 {
     Picture *badge = pic("parts/bs/bs_mark1.gim"), *locked = pic("parts/bs/bs_mark0.gim");
     const Oke *target = me->target >= 0 && me->target < g_b.count && me->locked ? &g_b.oke[me->target] : NULL;
-    for (int pass = 0; pass < 2; pass++) /* the opponents first, then team-mates */
-        for (int i = 0; i < g_b.count; i++) {
-            const Oke *o = &g_b.oke[i];
-            if (i != g.watch && o != target && o->hp > 0 && (o->side == me->side) == (pass == 1))
-                draw_marker(o, badge);
+    int pad = marker_pad_oke(), side[MAX_OKES];
+    bool shown[MAX_OKES];
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++) {
+        side[i] = g_b.oke[i].side;
+        shown[i] = g_b.oke[i].hp > 0;
+    }
+    for (int pass = 0; pass < 2; pass++) { /* the opponents first, then team-mates */
+        int pick[MAX_OKES], list[MAX_OKES], xs[MAX_OKES], ys[MAX_OKES], n = 0, self = -1, me_at;
+        int count = battle_marker_pick(g_b.count, side, shown, g.watch, target ? me->target : -1, pad, pass,
+                                       pick, &me_at);
+        for (int k = 0; k < count; k++)
+            if (marker_at(&g_b.oke[pick[k]], &xs[n], &ys[n])) {
+                if (k == me_at)
+                    self = n;
+                list[n++] = pick[k];
+            }
+        if (!badge)
+            continue;
+        for (int k = 0; k < n; k++)
+            marker_badge(&g_b.oke[list[k]], badge, xs[k], ys[k]);
+        Picture *mark = self >= 0 ? pic("parts/bs/bs_mark3.gim") : NULL;
+        if (mark) {
+            int x = xs[self], y = ys[self];
+            picture_set_palette(mark, (me->side & 1) == 0);
+            picture_draw_ex(mark, x - 13, y - 12, 0, 28, 4, 0, 0, 28, 4, BLEND_ALPHA, 0xFF000000, 0, 0, 0, 0);
+            picture_draw_ex(mark, x - 14, y - 13, 0, 28, 4, 0, 0, 28, 4, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+            picture_set_palette(mark, -1);
         }
-    if (target && target->hp > 0)
-        draw_marker(target, locked);
+        for (int k = 0; k < n; k++)
+            marker_number(&g_b.oke[list[k]], xs[k], ys[k]);
+    }
+    int x, y;
+    if (target && target->hp > 0 && locked && marker_at(target, &x, &y)) {
+        marker_badge(target, locked, x, y);
+        marker_number(target, x, y);
+    }
 }
 
 /* On-screen button hints for a manual OKE (the port's; the game has none): what each
@@ -3411,6 +3472,24 @@ static float oke_radar_update(const Oke *me)
         ease_to(&g_oke_radar.range, SDL_min(oke_radar_level(level, 0), sensor), T);
     }
     return SDL_max(ease_value(&g_oke_radar.range, T), 10.0f);
+}
+
+int battle_marker_pick(int count, const int *side, const bool *shown, int watched, int target, int pad,
+                       int pass, int *list, int *self)
+{
+    int n = 0;
+    *self = -1;
+    if (watched < 0 || watched >= count)
+        return 0;
+    for (int i = 0; i < count && n < MAX_OKES; i++) {
+        /* +8 (team) against the marker's +0x1c; +4 (OKE index) against +0x24 and the pad OKE */
+        if (!shown[i] || (side[i] == side[watched]) != (pass == 1) || i == target || i == pad)
+            continue;
+        if (i == watched)
+            *self = n;
+        list[n++] = i;
+    }
+    return n;
 }
 
 int battle_radar_pick_level(int level, float d, int fixed)

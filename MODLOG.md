@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: bs_mark3 over the watched OKE, and who gets a badge
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-mate-mark` (not merged)
+- **What changed:**
+  - `src/game/battle.c`: the badges over the OKEs (`CIndicatorMarker`, `FUN_089056a0`)
+    leave out the scene's pad OKE (`FUN_0885fd78`: the OKE the player drives, none in a
+    replay, while it isn't wrecked) instead of always the watched OKE. So the watched
+    OKE has its own badge unless the player drives it, and `bs_mark3` (bs part 0x1d) is
+    drawn over that badge. Each pass draws all badges, then the mark, then all numbers,
+    as the game does. New `g.pad_oke`, `battle_marker_pick()`.
+  - `tests/hud_test.c`: 7 checks of `battle_marker_pick`.
+- **Why:** battle.md listed `bs_mark3` as "not ported, which team-mate isn't traced".
+  Traced: it marks the watched OKE itself (the entry whose index is its `+0x9f70`).
+- **Tested:** `hud_radar` passes; 51 battle/HUD/replay/camera ctests pass. Cloud shots:
+  a CPU Test Program battle shows the blue "1" badge with the two-winged `bs_mark3`
+  under it over our Agrios; a pad-driven one shows no badge over it.
+  Not tested on Windows; not compared with PPSSPP.
+- **Docs updated:** battle.md (badges and lock-on rows).
+- **Known gaps:** the marker's range limit and the ring at the target's feet.
+
 ## 2026-12-18: Battle: Change Camera View views 5 and 6
 
 - **Date:** 2026-12-18
