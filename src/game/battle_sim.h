@@ -55,6 +55,7 @@ typedef struct Oke {
      * FUN_088414b8 (see battle_sim.c, "Energy"). At 0 the OKE stands still. */
     float energy, energy_max;
     float energy_clock;  /* the 30 Hz energy frames */
+    float fire_clock;    /* the 30 Hz frames of the weapon waits and shots (fire_step) */
     float regen_clock;   /* +0xb134: Regeneration Armor's second */
     int armour_type;   /* hardware +0x284 (FUN_089ed424) */
     int armour;        /* armour value of the part at hardware +0x280 (FUN_088568c4) */
