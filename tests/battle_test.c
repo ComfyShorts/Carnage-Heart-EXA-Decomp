@@ -3390,12 +3390,27 @@ static int ground_mines_test(int verbose)
             ops->start_reticle(&o->base, 1);
             ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
             int hp0 = e->hp, landed = 0, jumped = 0, children = 0, mines = 0, fired = 0;
+            /* launch smoke (FUN_088167a8): 0x22 each 30 Hz frame of a mine's first 0.15 s
+             * (5 frames), life 1.5, half size; the jump / pop-up smoke (0x22 too,
+             * FUN_088167a8's other Play calls) stays full size with no life limit */
+            int smoke = 0, smoke_bad = 0;
+
             static uint8_t seen[1 << 16];
             memset(seen, 0, sizeof seen);
             b.shot_end = gm_shot_end;
             b.shot_end_user = &fired;
             for (int f = 0; f < 20 * 30; f++) {
+                int fx0 = b.fx_next;
                 battle_sim_step(&b, SW_DT);
+                for (int k = fx0; k < b.fx_next; k++) { /* the effects played this step */
+                    const BattleFx *fx = &b.fx[k % MAX_FX];
+                    if (fx->effect != MINE_SMOKE_FX)
+                        continue;
+                    if (fx->scale == MINE_SMOKE_SCALE && fx->life == MINE_SMOKE_LIFE)
+                        smoke++;
+                    else if (fx->scale != 0.0f || fx->life != 0.0f)
+                        smoke_bad++;
+                }
                 for (int i = 0; i < MAX_SHOTS; i++) {
                     const Shot *s = &b.shots[i];
                     if (!s->live)
@@ -3432,6 +3447,10 @@ static int ground_mines_test(int verbose)
                 why = "did no harm";
             else if (search == 0 && !target && (hurt || children))
                 why = "the anti-air mine fired at a walker";
+            else if (smoke == 0 || smoke % 5 || smoke_bad)
+                why = "launch smoke not 5 half-size puffs with a 1.5 s life a mine";
+            if (verbose)
+                printf("  launch smoke: %d half-size puffs, %d sized wrong\n", smoke, smoke_bad);
             if (why) {
                 printf("FAIL ground mine %d vs %s: %s\n", d, target ? "flyer" : "walker", why);
                 fails++;
