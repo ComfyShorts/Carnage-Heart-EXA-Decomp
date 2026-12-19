@@ -6,6 +6,42 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: the lock and the fire target kept apart (gap 2, three enemies)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-keep-target` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `lock_of()` (+0x9f74) and
+  `current_target()` (`FUN_0883d560`: +0x9f78, else the lock); `enemy_in_range()`
+  no longer writes the target. Lock On writes the lock; Select and Fire writes
+  `attack_target` (+0x9f78) on success; Attack picks for every kind, preferring the
+  lock inside its 50-unit / 90-degree range, and writes only `attack_target`; Scan
+  for OKE writes nothing; Auto Rotate turns to the current target when it is in
+  range instead of searching; Cancel Lock On clears the target too; the target place
+  judges and the gun sight read the lock; shots get the current target.
+  `drop_lost_targets()` drops either target when that OKE is wrecked or over 1.5 x
+  the search range away. New ctest `battle_keep_target`. `docs/battle.md`: several
+  enemies row.
+- **Why:** gap 2, row 2.12 with three enemies: PPSSPP kept one target until it died,
+  the port switched every few seconds. In the port every search chip (Scan for OKE,
+  Select and Fire, Auto Rotate, Attack) moved the one target. In the game only Lock On
+  (`FUN_088464b0`) and Counter Lock On (`FUN_088475a0`) write +0x9f74 (the only other
+  writes clear it: `FUN_088465dc`, `FUN_08840db4`, the battle reset); Select and Fire
+  (`FUN_08845038`) and Attack (`FUN_08844a88`, after `FUN_088424c0`) write +0x9f78;
+  Scan for OKE (`FUN_08854694`) and Auto Rotate (`FUN_08847064`, only sets +0xb118 and
+  its angles) write neither. `FUN_08840db4` drops both past 1.5 x +0x9f8c (2D,
+  `FUN_0881ee54`, infinite when +0xb6a8 is 0).
+- **Real or guess or not tested:**
+  - who writes and clears the two targets, the 1.5 x drop, Attack's lock preference,
+    which chips read the lock (`FUN_08846638`, `FUN_088468f8`, `FUN_0883baa4` via
+    `FUN_0883d540`) and which the current target: real, read.
+  - still stand-ins: the nearest-enemy fallback when there is no target; Lock On and
+    Scan for OKE ignore the chip's team, kind and nearest / farthest / angle choice
+    (`FUN_0881f9ec` / `FUN_0881fb68` / `FUN_0881fd00`); Auto Rotate is still a one-off
+    turn, not the game's running turn (`FUN_088503e4`).
+  - which chip made the port switch in the 2.12 run is **not known** (the test save's
+    program was not looked at); that this fixes it is **not compared with PPSSPP**.
+    Windows: **not tested**.
+
 ## 2026-12-19: bullets hit OKEs by their 3D boxes (gap 2, Avalanche vs flyer)
 
 - **Date:** 2026-12-19

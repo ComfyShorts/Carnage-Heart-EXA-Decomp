@@ -4585,6 +4585,93 @@ static int bullet_boxes_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --keep-target: the lock (+0x9f74) is set only by Lock On (FUN_088464b0); Scan for
+ * OKE leaves it, Select and Fire (FUN_08845038) and Attack (FUN_08844a88) set the
+ * fire / attack target (+0x9f78) instead, Attack prefers the lock while it is inside
+ * its 50-unit, 90-degree range (FUN_088424c0), the judges of the target's place read
+ * the lock (FUN_08846638), Cancel Lock On clears it (FUN_088465dc), and both are
+ * dropped past 1.5 x the search range (FUN_08840db4). Three enemies: A 60 ahead, B 40
+ * behind (the nearest), C 200 ahead. */
+static void kt_place(Battle *b, int who, float ahead, float right)
+{
+    Oke *o = &b->oke[0], *e = &b->oke[who];
+    float h = o->heading * 0.017453292f;
+    e->x = o->x + sinf(h) * ahead + cosf(h) * right;
+    e->y = o->y - cosf(h) * ahead + sinf(h) * right;
+}
+
+static int keep_target_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    sw_setup(&b, 1, 0, 1, 200);
+    /* two more enemies, copies of the first */
+    b.oke[2] = b.oke[1];
+    b.oke[3] = b.oke[1];
+    b.oke[2].index = 2;
+    b.oke[3].index = 3;
+    b.count = 4;
+    kt_place(&b, 1, 60.0f, 0.0f);   /* A */
+    kt_place(&b, 2, -40.0f, 0.0f);  /* B */
+    kt_place(&b, 3, 200.0f, 10.0f); /* C */
+    Oke *o = &b.oke[0];
+    const PgChipTargetOps *ops = o->base.ops;
+    PgChipRange all = sw_range(), front = all, back = all;
+    front.b[1] = 45; /* 45 degrees either side of straight ahead */
+    back.b[1] = 45;
+    back.b[3] = 90; /* centred behind (b3 x 2 degrees) */
+#define KT_CHECK(cond, ...)                                                                                         \
+    do {                                                                                                              \
+        bool ok_ = (cond);                                                                                            \
+        fails += !ok_;                                                                                                \
+        if (verbose || !ok_) {                                                                                        \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                                       \
+            printf(__VA_ARGS__);                                                                                      \
+            printf("\n");                                                                                             \
+        }                                                                                                             \
+    } while (0)
+    ops->lock_on(&o->base, front, 0, 0, 0);
+    KT_CHECK(o->locked && o->target == 1, "Lock On ahead locks A (lock %d, locked %d)", o->target, o->locked);
+    int seen = ops->scan_oke(&o->base, all, 0, 0, 0, 0);
+    KT_CHECK(seen == 1 && o->target == 1, "Scan for OKE finds an enemy (%d) and the lock stays on A (%d)", seen,
+             o->target);
+    KT_CHECK(ops->judge_target_location(&o->base, front) == 1 && ops->judge_target_location(&o->base, back) == 0,
+             "the target's place is judged by the lock, A ahead");
+    int res = ops->select_fire(&o->base, all, 1, 1, 0, 0);
+    KT_CHECK(res == 0 && o->attack_target == 2 && o->target == 1,
+             "Select and Fire (%d) aims at the nearest, B (fire target %d), the lock stays on A (%d)", res,
+             o->attack_target, o->target);
+    KT_CHECK(ops->judge_target_location(&o->base, back) == 0, "the place judge still reads the lock (A), not B");
+    for (int f = 0; f < 4; f++)
+        battle_sim_step(&b, SW_DT);
+    kt_place(&b, 2, -800.0f, 0.0f);
+    battle_sim_step(&b, SW_DT);
+    KT_CHECK(o->attack_target == -1 && o->target == 1, "B past 1.5 x 500 drops the fire target (%d), not the lock (%d)",
+             o->attack_target, o->target);
+    kt_place(&b, 1, 800.0f, 0.0f);
+    battle_sim_step(&b, SW_DT);
+    KT_CHECK(o->target == -1 && !o->locked, "A past 750 drops the lock (%d)", o->target);
+    kt_place(&b, 1, 60.0f, 0.0f);
+    ops->lock_on(&o->base, front, 0, 0, 0);
+    ops->cancel_lock_on(&o->base);
+    KT_CHECK(o->target == -1 && !o->locked, "Cancel Lock On clears the lock (%d)", o->target);
+    /* Attack: the lock wins inside 50 units / 90 degrees over a nearer enemy */
+    kt_place(&b, 1, 30.0f, 0.0f);
+    kt_place(&b, 2, 10.0f, 15.0f);
+    kt_place(&b, 3, 400.0f, 0.0f);
+    ops->lock_on(&o->base, front, 0, 0, 0);
+    int lock = o->target;
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, SW_DT);
+    o->firing = -1;
+    res = ops->attack(&o->base, 3);
+    KT_CHECK(lock == 1 && res == 0 && o->attack_target == 1 && o->target == 1,
+             "Attack (%d) picks the lock %d over a nearer enemy (attack target %d)", res, lock, o->attack_target);
+#undef KT_CHECK
+    printf("keep-target: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -4721,6 +4808,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--damage-log")) all = 50;
         else if (!strcmp(argv[i], "--fire-frames")) all = 51;
         else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
+        else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4797,6 +4885,7 @@ int main(int argc, char **argv)
                 : all == 50 ? damage_log_test(verbose)
                 : all == 51 ? fire_frames_test(verbose)
                 : all == 52 ? bullet_boxes_test(verbose)
+                : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)
