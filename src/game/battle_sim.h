@@ -125,6 +125,12 @@ typedef struct Oke {
     int firing;        /* weapon slot being fired, -1 none */
     bool armed;        /* the weapon script pulled the trigger */
     int burst_left;
+    /* The fire turn's record state (FUN_088418f8, and FUN_08841980's script and weapon
+     * part) as the last 30 Hz frame left it: the game's sight frame (FUN_0884fa9c,
+     * with FUN_088503e4) runs before that frame's chips and scripts, so it sees what
+     * they did one frame later. fire_turn_rounds = rounds left in the sight's slot,
+     * fire_turn_volley = a launcher's fire script on the weapon layer. */
+    bool fire_turn_rounds, fire_turn_volley;
     /* Each weapon slot's wait before it can shoot again (slot +0x54, FUN_0883a3e8 /
      * FUN_0883a448), and the fire chip's setting that scales it (+0x6c, the table
      * at 0x08bd1800). The wait runs down whether or not the slot is firing. */
