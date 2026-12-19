@@ -1512,7 +1512,7 @@ static void mine_pieces(Battle *b, const Shot *s, uint32_t row)
  * (FUN_08816014: its sound +8 and effect +4), throws 2 pieces (FUN_088f04a8, not
  * across the ground: dispenser +0x18 isn't 13) and ends (+0xb0 = 2). Otherwise the
  * rest (x0.95 across, the search, the volleys) goes on as on any stage. */
-static bool aerial_mine_low_gravity(Battle *b, Shot *s, uint32_t row)
+static bool aerial_mine_heavy_gravity(Battle *b, Shot *s, uint32_t row)
 {
     const float dt = 1.0f / 30.0f;
     s->vz += (1.0f - 9.8f) * dt * 30.0f; /* the velocity is a frame's in the game: x30 */
@@ -1532,7 +1532,7 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
 {
     const float dt = 1.0f / 30.0f;
     if (b->gravity_kind2) {
-        if (aerial_mine_low_gravity(b, s, row))
+        if (aerial_mine_heavy_gravity(b, s, row))
             return;
     } else {
         /* steer up or down towards the height, the climb capped at 0.5 a frame */

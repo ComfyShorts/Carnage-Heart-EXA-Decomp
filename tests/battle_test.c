@@ -2671,7 +2671,7 @@ static void avalanche_sound(void *user, int se, float x, float y)
         log_sound_count++;
 }
 
-static int avalanche_low_gravity(int verbose)
+static int avalanche_heavy_gravity(int verbose)
 {
     static Battle b;
     fire_setup(&b, 54, 1);
@@ -2808,7 +2808,7 @@ static int avalanche_test(int verbose)
     bad += !ok;
     if (verbose || !ok)
         printf("%s spent: %s\n", ok ? "  " : "FAIL", ok ? "2 pieces thrown (FUN_088f04a8, no hop)" : "no pieces");
-    bad += avalanche_low_gravity(verbose);
+    bad += avalanche_heavy_gravity(verbose);
     return bad ? -1 : 1;
 }
 
