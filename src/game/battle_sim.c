@@ -2837,13 +2837,49 @@ static int t_judge_time(PgChipTarget *t, int secs, int b4, int b5)
     return b4 ? time < (float)secs : time >= (float)secs;
 }
 
-static int t_lock_on(PgChipTarget *t, PgChipRange r, int a, int b, int c)
+/* The OKE search of the Lock On chip (FUN_08841bd8 / FUN_08841ed0 / FUN_088421c8 ->
+ * FUN_0881f9ec / FUN_0881fb68 / FUN_0881fd00). Candidates: every other OKE still in
+ * play (+0xb6a8: not wrecked) not of team `skip_side` (-1: none skipped), of `kind`
+ * (FUN_0882098c: 5 any, 6 any but flying, else that movement type, FUN_0883d694),
+ * inside the range and nearer than the search range (+0x9f8c, FUN_0887e86c). `how`
+ * 0 takes the nearest, 1 the farthest, 2 the one least off the OKE's facing
+ * (|FUN_0887e610|, from a start of 10 radians, so any). */
+static Oke *search_oke(Oke *o, PgChipRange r, int skip_side, int kind, int how)
 {
-    (void)a; (void)b; (void)c;
+    Battle *b = o->battle;
+    Oke *best = NULL;
+    float bv = 0.0f, reach = search_range(o);
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        if (e == o || e->wrecked || (skip_side >= 0 && e->side == skip_side))
+            continue;
+        if (!(kind == 5 || (kind == 6 && e->motion.move_type != 4) || e->motion.move_type == kind))
+            continue;
+        float d = hypotf(e->x - o->x, e->y - o->y);
+        if (d >= reach || !in_range(o, r, e->x, e->y))
+            continue;
+        float v = how == 1 ? -d : how == 2 ? fabsf(bearing(o, e->x, e->y)) : d;
+        if (!best || v < bv) {
+            best = e;
+            bv = v;
+        }
+    }
+    return best;
+}
+
+/* Lock On (FUN_088464b0): b6's high nibble is the team (0 the other team, 1 its own,
+ * 2 any), b7 the kind with 5 and 6 swapped (so the chip's 5 is "not flying" and 6
+ * "any"), b6's low nibble how to pick (0 nearest, 1 farthest, 2 least off its
+ * facing). A find becomes the lock; otherwise the old lock stays. Always accepted. */
+static int t_lock_on(PgChipTarget *t, PgChipRange r, int team, int kind, int how)
+{
     Oke *o = O(t);
-    /* FUN_088464b0: a target found in range becomes the lock; otherwise the old
-     * lock stays. Always accepted. */
-    Oke *e = enemy_in_range(o, r);
+    int skip = team == 1 ? 1 - o->side : team == 2 ? -1 : o->side;
+    if (kind == 5)
+        kind = 6;
+    else if (kind == 6)
+        kind = 5;
+    Oke *e = how <= 2 ? search_oke(o, r, skip, kind, how) : NULL;
     if (e) {
         o->target = e->index;
         o->locked = true;

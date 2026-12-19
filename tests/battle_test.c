@@ -4630,8 +4630,30 @@ static int keep_target_test(int verbose)
             printf("\n");                                                                                             \
         }                                                                                                             \
     } while (0)
-    ops->lock_on(&o->base, front, 0, 0, 0);
+    ops->lock_on(&o->base, front, 0, 6, 0);
     KT_CHECK(o->locked && o->target == 1, "Lock On ahead locks A (lock %d, locked %d)", o->target, o->locked);
+    /* the 2.12 program's Lock On: 90 degrees wide, out to step 0x6e, b6 = 02, b7 = 06
+     * (the other team, any kind, the one least off the facing): A straight ahead at
+     * 60 wins over D 30 ahead and 25 to the side, though D is nearer */
+    {
+        Oke keep = b.oke[3];
+        kt_place(&b, 3, 30.0f, 25.0f);
+        PgChipRange prog = {{0x00, 0x2d, 0x6e, 0x00}};
+        ops->cancel_lock_on(&o->base);
+        ops->lock_on(&o->base, prog, 0, 6, 2);
+        int by_angle = o->target;
+        ops->lock_on(&o->base, prog, 0, 6, 0);
+        int nearest = o->target;
+        ops->lock_on(&o->base, prog, 0, 6, 1);
+        int farthest = o->target;
+        ops->lock_on(&o->base, prog, 1, 6, 0);
+        int own = o->target;
+        b.oke[3] = keep;
+        KT_CHECK(by_angle == 1 && nearest == 3 && farthest == 1 && own == farthest,
+                 "Lock On picks by angle A (%d), nearest D (%d), farthest A (%d); own team finds none, the lock stays (%d)",
+                 by_angle, nearest, farthest, own);
+        ops->lock_on(&o->base, front, 0, 6, 0);
+    }
     int seen = ops->scan_oke(&o->base, all, 0, 0, 0, 0);
     KT_CHECK(seen == 1 && o->target == 1, "Scan for OKE finds an enemy (%d) and the lock stays on A (%d)", seen,
              o->target);
@@ -4652,14 +4674,14 @@ static int keep_target_test(int verbose)
     battle_sim_step(&b, SW_DT);
     KT_CHECK(o->target == -1 && !o->locked, "A past 750 drops the lock (%d)", o->target);
     kt_place(&b, 1, 60.0f, 0.0f);
-    ops->lock_on(&o->base, front, 0, 0, 0);
+    ops->lock_on(&o->base, front, 0, 6, 0);
     ops->cancel_lock_on(&o->base);
     KT_CHECK(o->target == -1 && !o->locked, "Cancel Lock On clears the lock (%d)", o->target);
     /* Attack: the lock wins inside 50 units / 90 degrees over a nearer enemy */
     kt_place(&b, 1, 30.0f, 0.0f);
     kt_place(&b, 2, 10.0f, 15.0f);
     kt_place(&b, 3, 400.0f, 0.0f);
-    ops->lock_on(&o->base, front, 0, 0, 0);
+    ops->lock_on(&o->base, front, 0, 6, 0);
     int lock = o->target;
     for (int f = 0; f < 60; f++)
         battle_sim_step(&b, SW_DT);

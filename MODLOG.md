@@ -34,13 +34,19 @@ requests on GitHub are the record of what reached `main`.
   - who writes and clears the two targets, the 1.5 x drop, Attack's lock preference,
     which chips read the lock (`FUN_08846638`, `FUN_088468f8`, `FUN_0883baa4` via
     `FUN_0883d540`) and which the current target: real, read.
-  - still stand-ins: the nearest-enemy fallback when there is no target; Lock On and
-    Scan for OKE ignore the chip's team, kind and nearest / farthest / angle choice
-    (`FUN_0881f9ec` / `FUN_0881fb68` / `FUN_0881fd00`); Auto Rotate is still a one-off
+  - second commit, after the Windows run showed the switching was still there: the
+    2.12 program only uses Lock-On (params 00 2d 6e 00 02 06) with Start / Shoot
+    Reticle. Lock On (`FUN_088464b0`) now uses its options: b6 high nibble the team
+    (0 other, 1 own, 2 any), b7 the kind (5 and 6 swapped; `FUN_0882098c`: 5 any, 6
+    not flying, else that movement type), b6 low nibble 0 nearest / 1 farthest / 2
+    least off the facing (`FUN_0881f9ec` / `FUN_0881fb68` / `FUN_0881fd00`), only OKEs
+    in play and nearer than the search range (`FUN_0887e86c`). That program asks for
+    "least off the facing", which is why PPSSPP stayed on the enemy straight ahead
+    while another was nearer. Real, read.
+  - still stand-ins: the nearest-enemy fallback when there is no target; Scan for
+    OKE ignores its team, kind and range options; Auto Rotate is still a one-off
     turn, not the game's running turn (`FUN_088503e4`).
-  - which chip made the port switch in the 2.12 run is **not known** (the test save's
-    program was not looked at); that this fixes it is **not compared with PPSSPP**.
-    Windows: **not tested**.
+  - **not compared with PPSSPP** after the second commit. Windows: **not tested**.
 
 ## 2026-12-19: bullets hit OKEs by their 3D boxes (gap 2, Avalanche vs flyer)
 
