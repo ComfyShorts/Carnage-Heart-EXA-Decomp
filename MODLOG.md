@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: The gun drops between bursts; sight before chips (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-gun-drop` (not merged)
+- **What changed:** `src/game/battle_sim.c`: new `fire_control_frame` (the fire
+  control leaves state 3, `aiming`, the frame after its fire script ends, with the
+  game's mode 2 / 3 handling) and `sight_reset` (`FUN_0883b1d0`, shared with Start
+  Reticle 5); the gun raise moved into the 30 Hz sight frame; the sight part of the
+  frame (`oke_sight_step`: lock check, fire control, sight, turn, homing, gun raise)
+  now runs for every OKE before the chips, as in the game, so PR 209's
+  `fire_turn_latch` is gone. `g_battle_chip_hook` (tests only) lets a test act in the
+  chip phase. `tests/battle_test.c`: `battle_fire_turn` checks the gun drops the
+  frame after the fire script ends and rises 0.048 a frame for 21 frames (body 27);
+  tests that set the fire state by hand now start the fire script as a chip does.
+  `docs/battle.md`.
+- **Why:** PR 211's Windows test: PPSSPP's gun raise (`+0xb10c`) drops to 0 one frame
+  after the aim script starts and climbs back over 21 frames, so body 27's second
+  burst fires at row 59; the port kept it at 1 and fired at 55. `FUN_088509bc` zeroes
+  it outside fire state 3; `FUN_0884a8d4` ends state 3 once `FUN_0884421c` says the
+  fire is finished.
+- **Real or guess or not tested:** read from the game's code. Cloud: drop at the
+  frame after the script's end, 21 frames up, burst 1 unchanged from PR 211; full
+  ctest passes (3 cloud-only failures). Every chip's effect now reaches the sight a
+  frame later (game order): Start Reticle, Lock On, Move Reticle, Firing Direction.
+  Not tested on Windows, not compared with PPSSPP. Battles and replays change again.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: Shots run after the scripts in each frame (gap 2)
 
 - **Date:** 2026-12-19
