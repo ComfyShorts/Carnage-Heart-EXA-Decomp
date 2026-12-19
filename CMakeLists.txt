@@ -432,6 +432,9 @@ set_tests_properties(battle_fire_frames PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_bullet_boxes COMMAND chexa-battle-test --bullet-boxes -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_bullet_boxes PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_hit_reactions COMMAND chexa-battle-test --hit-reactions -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_hit_reactions PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_empty_event COMMAND chexa-battle-test --empty-event -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_empty_event PROPERTIES SKIP_RETURN_CODE 77)

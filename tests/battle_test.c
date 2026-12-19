@@ -4585,6 +4585,185 @@ static int bullet_boxes_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --hit-reactions: what a hit does to the target after its damage (FUN_0884d284).
+ * 1. A flinching hit starts the flinch again even while one plays (SetScript ->
+ *    FUN_0884321c restarts the reaction scripts 0x57-0x60), so hit after hit keeps the
+ *    target staggering.
+ * 2. The flinch's side, by the game's own rule: f = yaw(shot) - yaw(body), yaw =
+ *    atan2(x, z) with the field's (x, y) as the game's (x, z); |f| > 135 0x57, < 45
+ *    0x58, f <= 45 0x5a, else 0x59.
+ * 3. The knock-back turns 30 degrees towards the line from the hit point to the
+ *    body's centre when that line is more than 30 degrees off the shot (FUN_08842a94).
+ * 4. No flinch while a script's lift runs (+0xb640, 0x20e).
+ * Knock Down is off for the test, so a big hit flinches instead of falling. */
+static float g_hr_hit[2];
+static int g_hr_why;
+static void hr_end(void *user, const Shot *s, int why)
+{
+    (void)user;
+    (void)s;
+    g_hr_why = why;
+}
+
+/* One bullet of `attack` flying along field direction `deg` (0 = -y, 90 = +x, the
+ * port's heading) through a point `lateral` to the right of OKE 1's centre, at the
+ * height of its boxes' middle. Returns how it ended. */
+static int hr_shot(Battle *b, float deg, float lateral, int attack, float height)
+{
+    Oke *e = &b->oke[1];
+    float d[2] = {sinf(deg * 0.017453292f), -cosf(deg * 0.017453292f)}, r[2] = {-d[1], d[0]};
+    Shot *s = NULL;
+    for (int i = 0; i < MAX_SHOTS && !s; i++)
+        if (!b->shots[i].live)
+            s = &b->shots[i];
+    if (!s)
+        return -1;
+    memset(s, 0, sizeof *s);
+    s->live = true;
+    s->owner = 0;
+    s->from = 0;
+    s->bullet = 0;
+    s->mine = -1;
+    s->target = -1;
+    s->attack = attack;
+    s->split_at = 3.4e38f;
+    s->falloff_after = 3.4e38f;
+    s->fuse = 3.4e38f;
+    s->age = 1.0f;
+    s->x = e->x + r[0] * lateral - d[0] * 12.0f;
+    s->y = e->y + r[1] * lateral - d[1] * 12.0f;
+    s->z = ground_at_test(b, e->x, e->y) + height;
+    s->vx = d[0] * 150.0f;
+    s->vy = d[1] * 150.0f;
+    g_hr_why = 0;
+    for (int f = 0; f < 10 && s->live && g_hr_why == 0; f++) {
+        int fx0 = b->fx_next;
+        battle_sim_step(b, SW_DT);
+        /* the hit point: the impact effect, the last one the hit adds */
+        if (g_hr_why == SHOT_END_OKE && b->fx_next != fx0) {
+            const BattleFx *fx = &b->fx[(b->fx_next + MAX_FX - 1) % MAX_FX];
+            g_hr_hit[0] = fx->x;
+            g_hr_hit[1] = fx->y;
+        }
+    }
+    s->live = false;
+    return g_hr_why;
+}
+
+static void hr_setup(Battle *b)
+{
+    sw_setup(b, 1, 0, 0, 0);
+    b->shot_end = hr_end;
+    b->damage_off[0] = true; /* Knock Down off: big hits flinch */
+    b->oke[0].x -= 200.0f;   /* the shooter well out of the way */
+    battle_sim_step(b, SW_DT);
+}
+
+static int hit_reactions_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    hr_setup(&b);
+    Oke *e = &b.oke[1];
+    float lo[3], hi[3];
+    oke_bounds(e, lo, hi);
+    float mid = (lo[1] + hi[1]) * 0.5f;
+    /* 1. restart */
+    {
+        int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        float full = e->react_left;
+        for (int f = 0; f < 6; f++)
+            battle_sim_step(&b, SW_DT);
+        float before = e->react_left;
+        int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        float after = e->react_left;
+        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && full > 0.0f && before < full - 0.1f &&
+                  after > before + 0.1f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s a second big hit 0.2 s into the flinch starts it again: %.2f s left before, %.2f after "
+                   "(%.2f when it began)\n",
+                   ok ? "  " : "FAIL", before, after, full);
+    }
+    /* 2. the side, shots from eight directions round the body */
+    for (int k = 0; k < 8; k++) {
+        hr_setup(&b);
+        e = &b.oke[1];
+        float deg = e->heading + 22.5f + 45.0f * (float)k;
+        float sv = sinf(deg * 0.017453292f), sz = -cosf(deg * 0.017453292f);
+        float bv = sinf(e->heading * 0.017453292f), bz = -cosf(e->heading * 0.017453292f);
+        float f = (atan2f(sv, sz) - atan2f(bv, bz)) / 0.017453292f;
+        while (f > 180.0f)
+            f -= 360.0f;
+        while (f < -180.0f)
+            f += 360.0f;
+        int want = fabsf(f) > 135.0f ? 0x57 : fabsf(f) < 45.0f ? 0x58 : f <= 45.0f ? 0x5a : 0x59;
+        int why = hr_shot(&b, deg, 0.0f, 3000, mid);
+        int got = e->motion.script;
+        bool ok = why == SHOT_END_OKE && got == want;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s shot travelling %5.1f off the body's facing (game f %6.1f): script 0x%x (want 0x%x)\n",
+                   ok ? "  " : "FAIL", 22.5f + 45.0f * (float)k, f, got, want);
+    }
+    /* 3. the knock-back's turn, a hit off to either side of the centre */
+    int turned = 0;
+    for (int k = 0; k < 4; k++) {
+        hr_setup(&b);
+        e = &b.oke[1];
+        /* 0.9 off the centre the line to it is about 37 degrees off the shot, 0.6
+         * about 27 (the push then goes along that line) */
+        static const float k_lat[4] = {0.9f, -0.9f, 0.6f, -0.9f};
+        float deg = e->heading + (k < 3 ? 180.0f : 90.0f);
+        float lat = k_lat[k];
+        int why = hr_shot(&b, deg, lat, 3000, mid);
+        float dx = sinf(deg * 0.017453292f), dy = -cosf(deg * 0.017453292f);
+        float ox = e->x - g_hr_hit[0], oy = e->y - g_hr_hit[1], ol = hypotf(ox, oy);
+        float px = e->push_x, py = e->push_y, pl = hypotf(px, py);
+        if (why != SHOT_END_OKE || ol < 1e-3f || pl < 1e-3f) {
+            printf("FAIL knock-back case %d: no hit or no push (why %d, push %.1f)\n", k, why, pl);
+            fails++;
+            continue;
+        }
+        ox /= ol;
+        oy /= ol;
+        px /= pl;
+        py /= pl;
+        float off = acosf(fminf(1.0f, dx * ox + dy * oy)) / 0.017453292f;
+        float side_o = dx * oy - dy * ox, side_p = dx * py - dy * px;
+        float turn = acosf(fminf(1.0f, dx * px + dy * py)) / 0.017453292f;
+        bool ok;
+        if (off > 30.0f) {
+            turned++;
+            ok = side_o * side_p > 0.0f && fabsf(turn - 30.0f) < 1.0f;
+        } else {
+            ok = fabsf(px - ox) < 1e-3f && fabsf(py - oy) < 1e-3f;
+        }
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s hit %.1f to the %s, centre line %.1f off the shot: push turned %.1f towards %s\n", ok ? "  " : "FAIL",
+                   fabsf(lat), lat > 0 ? "right" : "left", off, turn, side_o * side_p > 0.0f ? "it" : "the other side");
+    }
+    if (turned == 0) {
+        printf("FAIL knock-back: no case had the centre line more than 30 degrees off the shot\n");
+        fails++;
+    }
+    /* 4. a lift running: no flinch */
+    {
+        hr_setup(&b);
+        e = &b.oke[1];
+        e->motion.push_t[4] = 1.0f;
+        int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        bool ok = why == SHOT_END_OKE && e->react_left <= 0.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s a big hit while a lift (0x20e) runs: %s\n", ok ? "  " : "FAIL",
+                   e->react_left > 0.0f ? "flinched" : "no flinch");
+    }
+    printf("hit-reactions: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -4721,6 +4900,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--damage-log")) all = 50;
         else if (!strcmp(argv[i], "--fire-frames")) all = 51;
         else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
+        else if (!strcmp(argv[i], "--hit-reactions")) all = 54;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4797,6 +4977,7 @@ int main(int argc, char **argv)
                 : all == 50 ? damage_log_test(verbose)
                 : all == 51 ? fire_frames_test(verbose)
                 : all == 52 ? bullet_boxes_test(verbose)
+                : all == 54 ? hit_reactions_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)
