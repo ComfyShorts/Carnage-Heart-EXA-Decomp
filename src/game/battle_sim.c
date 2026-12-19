@@ -4828,11 +4828,15 @@ static bool sweep_hits(const float prev[2][3], const float now[2][3], const OkeO
     return false;
 }
 
-/* Each armed segment of each OKE against the other team's live OKEs' boxes: the
- * first box it meets takes a hit record of the body's attack for that segment (body
- * table +0x1c + 4n, CBattleOke::GetAttack FUN_0883f1ec), no heat, flagged as melee,
- * pushed along the attacker's facing; sound 0x56 at the point. Every frame it
- * overlaps is a hit, as in the game. */
+/* Each armed segment of each OKE against every other live OKE's boxes, team-mates
+ * too: the game pairs the attack segments' bounds (scene +0x84) with the bodies'
+ * bounds (scene +0x58) in its AABB tree (FUN_08b0cc18 -> FUN_08b0cd68, bounds only)
+ * and skips a pair only when both are the same OKE (FUN_08865a2c, +0x18 index);
+ * there is no team check, as with bullets. The first box it meets takes a hit
+ * record of the body's attack for that segment (body table +0x1c + 4n,
+ * CBattleOke::GetAttack FUN_0883f1ec), no heat, flagged as melee, pushed along the
+ * attacker's facing; sound 0x56 at the point. Every frame it overlaps is a hit, as
+ * in the game. */
 static void melee_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
@@ -4844,7 +4848,7 @@ static void melee_frame(Battle *b)
                 continue;
             for (int j = 0; j < b->count; j++) {
                 Oke *e = &b->oke[j];
-                if (j == i || e->side == o->side || e->hp <= 0)
+                if (j == i || e->hp <= 0)
                     continue;
                 OkeObb boxes[OKE_BOXES];
                 int nb = field_boxes(e, boxes);
