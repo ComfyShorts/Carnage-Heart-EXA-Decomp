@@ -2055,6 +2055,75 @@ static int empty_event_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* --fire-frames: the wait between a gun's shots runs on the game's 30 Hz battle
+ * frames (FUN_0883a3e8 at each update of 2/60 s: a slot may shoot only when its wait
+ * was already 0 as the frame began). Stepped at 1/60 s, as the port's display runs,
+ * every gap must still be the game's: (frames until the wait reaches 0, + 1) / 30. */
+static float game_gap(float wait)
+{
+    int n = 0;
+    while (wait != 0.0f) {
+        wait -= 1.0f / 30.0f;
+        if (wait < 1e-5f)
+            wait = 0.0f;
+        n++;
+    }
+    return (float)(n + 1) / 30.0f;
+}
+
+static int fire_frames_test(int verbose)
+{
+    static Battle b;
+    const int weapons[] = {1, 2, 3, 6, 9};
+    int bad = 0, checked = 0;
+    for (size_t k = 0; k < sizeof weapons / sizeof weapons[0]; k++) {
+        fire_setup(&b, weapons[k], 200);
+        Oke *o = &b.oke[0];
+        o->firing = 0;
+        o->burst_left = 1000;
+        o->armed = true;
+        o->aiming = true;
+        o->aim_mode = 2;
+        o->target = 1;
+        o->locked = true;
+        o->fire_setting = 1; /* no gun-raised gate (FUN_0884114c) */
+        int ammo = o->ammo[0], shots = 0;
+        float last = -1.0f, least = 1e9f, most = 0.0f;
+        for (int f = 0; f < 60 * 10; f++) {
+            battle_sim_step(&b, DT);
+            if (o->ammo[0] < ammo) {
+                if (last >= 0.0f) {
+                    least = fminf(least, b.time - last);
+                    most = fmaxf(most, b.time - last);
+                }
+                last = b.time;
+                shots++;
+            }
+            ammo = o->ammo[0];
+        }
+        if (shots < 3)
+            continue;
+        checked++;
+        float frames = (float)gamedata_word(0x003D1A34u + (uint32_t)weapons[k] * 20, 0);
+        float rate = (float)gamedata_word(0x00410D84u + 1u * 0x68 + 0x2c, 100) / 100.0f;
+        float set = 0.8f;
+        uint32_t w = gamedata_word(0x003CD800u + 4u, 0);
+        memcpy(&set, &w, sizeof set);
+        float g = game_gap(frames * (1.0f / 30.0f) * rate * set);
+        bool ok = fabsf(least - g) < 0.002f && fabsf(most - g) < 0.002f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s weapon %d (%2.0f frames, body x%.2f, setting x%.2f): %d shots, gaps %.4f..%.4f s, game %.4f s\n",
+                   ok ? "  " : "FAIL", weapons[k], frames, rate, set, shots, least, most, g);
+    }
+    if (checked < 3) {
+        printf("FAIL fire frames: only %d weapons fired\n", checked);
+        return -1;
+    }
+    printf("fire frames: %d weapons, %d failures\n", checked, bad);
+    return bad ? -1 : 1;
+}
+
 static int launcher_test(int verbose)
 {
     static Battle b;
@@ -4518,6 +4587,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--empty-event")) all = 49;
         else if (!strcmp(argv[i], "--burning")) all = 47;
         else if (!strcmp(argv[i], "--damage-log")) all = 50;
+        else if (!strcmp(argv[i], "--fire-frames")) all = 51;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
         else if (!strcmp(argv[i], "--missiles")) all = 35;
@@ -4592,6 +4662,7 @@ int main(int argc, char **argv)
                 : all == 48 ? muzzle_light_test(verbose)
                 : all == 47 ? burning_test(verbose)
                 : all == 50 ? damage_log_test(verbose)
+                : all == 51 ? fire_frames_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
                 : all == 22 ? launcher_test(verbose)

@@ -3771,7 +3771,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->energy = o->energy_max = (float)oke_energy_amount(&o->rec);
     if (o->energy_max <= 0.0f) /* every body has some; 0 only without the EBOOT's tables */
         o->energy = o->energy_max = 3000.0f;
-    o->energy_clock = o->regen_clock = 0.0f;
+    o->energy_clock = o->regen_clock = o->fire_clock = 0.0f;
     o->last_x = x;
     o->last_y = y;
     o->vel_x = o->vel_y = 0.0f;
@@ -4087,7 +4087,13 @@ static void oke_step(Oke *o, float dt)
     }
     if (o->energy <= 0.0f && o->hp > 0)
         out_of_energy(o);
-    fire_step(o, dt);
+    /* The weapon waits and shots run on the game's 30 Hz battle frames (CBattleScene's
+     * update steps by the frame's own dt, 2/60 at the game's 30 fps; FUN_0883a3e8 lets a
+     * slot shoot only when its wait was already 0 as the frame began). Stepped at the
+     * display's 1/60 s the wait ran out half a frame sooner, so every gun fired a few
+     * percent faster than in PPSSPP (gap 2, 2.12: about 3 rounds more in 20 s). */
+    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f)
+        fire_step(o, 1.0f / 30.0f);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
     update_turret(o, dt);

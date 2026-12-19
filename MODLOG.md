@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: weapon waits and shots on the game's 30 Hz frames (gap 2, heat)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-fire-frames` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `fire_step()` (the weapon slots' waits
+  `FUN_0883a3e8` and shots `FUN_0883a448`) runs on a 1/30 s clock (`Oke.fire_clock`)
+  instead of once per sim step. New ctest `battle_fire_frames`. `docs/battle.md`:
+  time between shots row.
+- **Why:** gap 2 row 2.12: the port's heat reached 100% at 30.5 s against 34.9 s in
+  PPSSPP. The heat code matches the game exactly (heat per shot `FUN_08856304` via
+  `FUN_0883d960`, cooling each 1/30 s in `FUN_08851d30`, the 120 % cap, the limit
+  `FUN_089ed718`); measured in the shots, heat rose at the same speed per shot and
+  per second on both, but the port had fired about 3 rounds more by 20 s. The game
+  steps the battle at 30 fps (dt 2/60) and a slot may shoot only when its wait was 0
+  as the frame began; the port stepped at the display's 1/60 s, so the wait ran out
+  half a frame sooner each shot.
+- **Real or guess or not tested:**
+  - the wait rule and the game's 2/60 battle step: real, read (earlier PRs 84 and 120).
+  - the test fails without the fix (4-frame guns 0.133 s gaps, game 0.167 s) and
+    passes with it: real.
+  - that this closes the 2.12 heat gap: **not compared with PPSSPP** yet. The
+    0.1-0.2 s earlier first shot seen in gap 2 may have other causes too (not traced).
+  - fire_step now sees new fire orders up to 1/60 s later (at the next 30 Hz frame),
+    as the game does. Windows: **not tested**.
+
 ## 2026-12-19: battle HUD HIT / DAMAGE list (gap 2)
 
 - **Date:** 2026-12-19
