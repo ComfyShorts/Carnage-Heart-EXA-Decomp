@@ -6,6 +6,46 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: hit reactions: a flinch starts again on each hit, sides un-mirrored (gap 2, side hits)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-flinch-restart` (not merged)
+- **What changed:** `src/game/battle_sim.c` `receive_hit`: a flinching hit starts
+  the flinch again even while one plays; no flinch off the ground or while a
+  script's lift (0x20e) runs, unless the body hovers; no flinch while knocked down;
+  the flinch's left/right scripts and the knock-back's 30-degree turn are no longer
+  mirrored. New ctest `battle_hit_reactions`. `docs/battle.md`: the hit reaction
+  row, and two stale clauses in "what's still approximate" (3D boxes, Damage
+  Settings).
+- **Why:** after PR 195 the Windows test (one Ferdiad off to the side, Tungsten)
+  showed the same first hits in PPSSPP and the port (1, 3, 3, 3, 1 P), but in
+  PPSSPP the target then staggers and every later shell hits hard while it is
+  pushed back; in the port it took one big hit and went back to 3 P. In the game's
+  hit handler (`FUN_0884d284`) the flinch is `FUN_088436d0` -> `SetScript`
+  (`FUN_0883ed94`), and `FUN_0884321c` starts 0x57-0x60 again even when the same
+  script is playing; the port skipped a flinch while one played, so a hit during
+  the stagger (when the aim point has dropped with the pose and the shell meets the
+  body) didn't keep it going. The gate the game does have: `bVar11` is cleared
+  when the move type (`+0xb6b0`) isn't 2 and `+0xb6ac` != 0 or `+0xb640` > 0
+  (`+0xb640` is set by `FUN_08849084`, the 0x20e lift). The side: f = yaw(hit record
+  `+0x30`) - yaw(body z row `+0x50`), yaw = `FUN_0887e4b4` = atan2f(x, z); the
+  port's field (x, y) is the game's (x, z) and its heading is 180 - yaw, so the
+  port's angle is -f, which the old code didn't take into account. The knock-back
+  (`FUN_08842a94`) takes 0.5 when (shot x (centre - hit)).y > 0 (vcrsp.t), which in
+  the port's axes is uy ox - ux oy; the port had the opposite sign, so the push
+  turned away from the centre line.
+- **Real or guess or not tested:**
+  - the restart, the gate and both sides: real, read. The test fails on main in all
+    four parts (9 failures) and passes with the fix.
+  - whether this closes the Windows side-hit gap: **not tested**. The first stagger
+    is still a 1-in-20 roll per small hit in both (Mersenne Twister in the game, the
+    port's own generator), so it can come earlier or later than in PPSSPP.
+  - not ported (read, left for later): off the ground a big hit always knocks down
+    unless the body hovers or flies; a flyer (move type 4) is knocked down by every
+    hit; a knocked-down body's ragdoll is pushed on each hit (`FUN_08843ce8`).
+- **Test:** `cd build/pc-m32 && CHEXA_DISC=<disc> ctest -R battle_hit_reactions`
+  (or `chexa-battle-test --hit-reactions -v`). Full ctest: all pass but the three
+  known environment failures (io_disc, story_steps, music_decode).
 ## 2026-12-19: the lock and the fire target kept apart (gap 2, three enemies)
 
 - **Date:** 2026-12-19

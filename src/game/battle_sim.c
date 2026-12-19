@@ -4528,6 +4528,14 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     if (b->damage_off[0]) /* Knock Down off (CBattleParam +0x18, FUN_08851d30): no fall */
         knock = false;
     bool flinch = big || rnd(b) % 20 == 0;
+    /* No flinch off the ground (+0xb6ac) or while a script's lift runs (+0xb640, set
+     * by 0x20e: push_t[4]), unless the body hovers (+0xb6b0 2). A knocked-down body
+     * (+0xb6ac 2) takes the knock-down branch in the game, which pushes its ragdoll
+     * (FUN_08843ce8): the port has no ragdoll and leaves it lying. */
+    if (e->motion.move_type != 2 && (e->motion.airborne || e->motion.push_t[4] > 0.0f))
+        flinch = false;
+    if (e->down_left > 0.0f)
+        flinch = false;
     float len = hypotf(s->vx, s->vy);
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
     if (knock) {
@@ -4538,23 +4546,30 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         e->motion.vy += s->vy * 0.1f;
         return;
     }
-    if (flinch && e->react_left <= 0.0f) {
-        /* Shot direction against facing: from the front 0x57, from behind 0x58, the
-         * sides 0x59 / 0x5a (mirror unchecked). */
+    if (flinch) {
+        /* FUN_088436d0 -> SetScript, which starts a hit reaction (0x57-0x60) again even
+         * while the same one plays (FUN_0884321c): each flinching hit restarts it.
+         * The side: f = the shot's yaw - the body's yaw, yaw = atan2(x, z) of the hit
+         * record's +0x30 vector and of the body's z row (+0x50). Over 135 degrees 0x57
+         * (from the front), under 45 0x58 (from behind), then f <= 45 (so negative)
+         * 0x5a, else 0x59. The port's heading is the game's yaw turned round (yaw =
+         * 180 - heading), so f = -a. */
         float a = wrap180(atan2f(ux, -uy) / DEG - e->heading);
-        int dir = fabsf(a) > 135.0f ? 0 : fabsf(a) < 45.0f ? 1 : a <= 45.0f ? 3 : 2;
+        int dir = fabsf(a) > 135.0f ? 0 : fabsf(a) < 45.0f ? 1 : -a <= 45.0f ? 3 : 2;
         react(e, 0x57 + dir, 0.3f);
     }
-    /* Knock-back (FUN_08842a94): along the shot, turned up to 30 degrees towards the
-     * side that was hit, d / 3t x 2500 for one physics step; plus a spin from the
-     * hit point's lever arm, capped at 100. */
+    /* Knock-back (FUN_08842a94): along the shot, turned 30 degrees towards the line
+     * from the hit point to the body's centre when that line is more than 30 degrees
+     * off the shot (the side by the y of shot x line: 0.5 when it's above 0), d / 3t x
+     * 2500 for one physics step; plus a spin from the hit point's lever arm, capped
+     * at 100. The field's (x, y) is the game's (x, z), so that y is uy ox - ux oy. */
     float ox = e->x - hx, oy = e->y - hy, ol = hypotf(ox, oy);
     float px = ux, py = uy;
     if (ol > 1e-4f) {
         ox /= ol;
         oy /= ol;
         if (ux * ox + uy * oy < 0.866025f) {
-            float side = ux * oy - uy * ox > 0.0f ? 0.5f : -0.5f;
+            float side = uy * ox - ux * oy > 0.0f ? 0.5f : -0.5f;
             px = ux * 0.866025f + uy * side;
             py = uy * 0.866025f - ux * side;
         } else {
