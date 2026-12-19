@@ -4310,6 +4310,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     }
     if (s->flags & 4) /* FUN_0884d284 after the heat: a stunning bullet */
         stun(e, bone, s->stun);
+    if (s->flags & 8) /* then a burning one (Napalm, Black Panther): +0xb13c = word 3 / 30 */
+        e->burn_left = (float)s->stun * 0.033333335f;
     bool part_damage = bone >= 0 && part_takes_damage(e, bone);
     if (bone >= 0 && e->part_hp[bone] > 0 && part_damage) {
         e->part_hp[bone] -= dmg;
@@ -5188,8 +5190,38 @@ static void scenery_melee_frame(Battle *b)
     }
 }
 
+/* Burning (CBattleOke::UpdateGameAfter, FUN_08851d30, once a game frame, after the
+ * cooling): while +0xb13c is above 0 the OKE takes 12 heat a frame (6 with armour
+ * type 4, card +0x284; FUN_0883d960, capped at 120%), the time runs down by the
+ * frame's step (cut to 0 below 1e-5), and each time its flame clock (+0xb140) runs
+ * out effect 0x21 (ef_fir01, camera facing) plays at a random bone of the model
+ * (the global random % the model's bone count, FUN_08a6ae3c) and the clock starts
+ * again at 0.1 s. The game's frame is a 30 Hz step at normal speed, as here. */
+static void burn_frame(Battle *b, Oke *o)
+{
+    if (o->burn_left <= 0.0f)
+        return;
+    const float dt = 1.0f / 30.0f;
+    add_heat(o, o->armour_type == 4 ? 6 : 12);
+    o->burn_left -= dt;
+    if (o->burn_left < 1e-5f)
+        o->burn_left = 0.0f;
+    o->burn_fx -= dt;
+    if (o->burn_fx >= 1e-5f)
+        return;
+    int bones = o->motion.s ? o->motion.s->n_bones : 0;
+    uint32_t r = rnd(b);
+    float p[3];
+    bone_point(o, bones > 0 ? (int)(r % (uint32_t)bones) : -1, p);
+    float world = ground_at(b, o->x, o->y) + p[1]; /* bone_point: over the ground under the OKE */
+    add_fx(b, BURN_FX, p[0], world - ground_at(b, p[0], p[2]), p[2]);
+    o->burn_fx = 0.1f;
+}
+
 static void collision_frame(Battle *b)
 {
+    for (int i = 0; i < b->count; i++)
+        burn_frame(b, &b->oke[i]);
     wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
