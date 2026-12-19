@@ -45,6 +45,52 @@ requests on GitHub are the record of what reached `main`.
 - **Known gaps:** as the code reads, a broken weapon shows "WPN n NoAMO" (the game
   registers it as kind 0) and only launchers report running out; both kept as the
   game does, not compared with PPSSPP.
+
+## 2026-12-19: Battle: a gun's muzzle flash lights the shooter's model (gap 2, 2.2b)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-muzzle-light` (not merged)
+- **What changed:**
+  - New `src/game/fx_light.c/.h`: CEffectLightUser (Play `FUN_08b1837c`, Update
+    `FUN_08b185d0`, colours `FUN_08b186d0`): up to 8 timed lights, faded by the time left,
+    the first two drawn.
+  - `battle_sim.c`: the muzzle flash's effect is marked with its shooter
+    (`BattleFx.light_oke`, renderer only).
+  - `battle.c`: `oke_light_update` plays a white directional light for the flash model's
+    length on the shooter's model and fades it each frame; `oke_light_push` turns the
+    first two on in GE lights 2 and 3 around that OKE's model (`FUN_08a6a074`).
+  - `tests/battle_test.c` `--muzzle-light`, ctest `battle_muzzle_light`. Docs: battle.md
+    "Effects", battle-coverage row 7.
+- **Why:** gap 2 row 2.2b: the 185 mm Shell's flash looked bigger and brighter in PPSSPP.
+  The flash model is the same (`ef_mzl02` for weapons 17-18, checked against the jump table
+  of `FUN_0884cc40`); the light that goes with it was missing. Whether it explains all of
+  the difference in the shots is not known (it lasts 3 frames).
+- **Tested:** `battle_muzzle_light` passes (list rules, fading, 38 flashes in arena battles
+  marked for their shooter, lengths 0.067-0.167 s); all 52 battle/hud/replay ctests pass.
+  A cloud run of mission 43 plays the lights (temporary log, removed). Not tested on
+  Windows. Not compared with PPSSPP.
+
+## 2026-12-19: Battle: Napalm Rain and Black Panther set the target burning (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-burning` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `receive_hit`: a hit with flag 8 sets `Oke.burn_left`
+    (`+0xb13c`) to the bullet's word 3 / 30 s, after the heat and the stun
+    (`FUN_0884d284`). New `burn_frame`, called first in `collision_frame` each 30 Hz
+    frame: while burning, 12 heat (6 with armour type 4), the time runs down by 1/30,
+    and every 0.1 s (`+0xb140`) a flame `ef_fir01` (0x21) plays at a random bone
+    (`FUN_08851d30`, 0x08852344-0x08852420).
+  - `src/game/battle_sim.h`: `burn_left`, `burn_fx`, `BURN_FX`.
+  - `tests/battle_test.c` `--burning`, ctest `battle_burning`.
+  - `docs/battle.md` "Burning", `docs/battle-coverage.md` row 3.
+- **Why:** gap 2 shots: after Napalm Rain or Black Panther hits, the target in PPSSPP
+  kept burning (flames on the body, heat still rising); the port had no burning at all.
+- **Tested:** `battle_burning` passes (1 s burn = 360 extra heat, 180 with armour type 4,
+  10 flames 0.1 s apart; Black Panther's hit sets 2.667 s; Napalm's rows carry flag 8 and
+  120/80). All 51 battle/hud ctests pass in the cloud. Not verified: bone count source,
+  burning on a wreck. Not tested on Windows. Not compared with PPSSPP.
+
 ## 2026-12-19: Battle: a mine's launch smoke at half size, 1.5 s (gap 2, 2.6/2.7)
 
 - **Date:** 2026-12-19
