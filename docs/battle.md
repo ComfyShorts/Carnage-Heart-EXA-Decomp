@@ -687,8 +687,31 @@ The game ignores it unless the camera follows this OKE. The port keeps the last 
 in `Battle.camera_*`, and battle.c hands it to the RC view (used when you drive an OKE)
 when the driven OKE made it: views 0-4 turn the orbit (0x08c7937c: 180, 0, 90, 270
 degrees, 4 from above) and the zoom sets the distance (0x08c79370: 100, 50, or the
-body's). View 1 with zoom 2 is the plain chase again. Views 5 and 6 (`FUN_0883fb3c`,
-`FUN_0886c178`) aren't ported and keep the chase.
+body's). View 1 with zoom 2 is the plain chase again. Ported 2026-12-18:
+- **View 5** (`FUN_0886ffe8` with `FUN_0883fb3c`): while the OKE is still updated
+  (`+0xb6a8`, `FUN_0883e1ac`: until its wreck's final blast) and its gun sight is on (a
+  weapon readied, sight `+0x10` != -1, `FUN_0883c530`), the view looks from the eye at
+  the sight's aim point (`FUN_0883b3e8`: the OKE's matrix turned by the sight's yaw and
+  pitch, its `+0x50` row × the sight's distance `+0x1c`, plus the OKE's place `+0x60`). The point eases there at 12 a second; the eye stands the distance from
+  bone 0 + the look height on the far side from the point (yaw of bone 0 - point across
+  the ground + 5°, the body's pitch). Without a sight it is the chase with the look-at
+  point snapped to bone 0.
+- **View 6** (`FUN_0886bf94` on the chip, `FUN_0886c178` each frame): the OKE's place
+  (`+0x60`, which `FUN_0883d4bc` copies from its position `+0x70`) and the place of the
+  OKE it has locked on (`+0x9f74`; without a lock a point 100 ahead along its facing)
+  both in the picture. The
+  view looks at their middle raised by the look height, from across the line between
+  them (its yaw + 3π/2, the body's pitch), at |b − a| × the zoom's factor (`0x08bd7f0c`:
+  2, 1.6, 1.2) / 2 / (tan 15° × 480/272), at least 40. The distance eases at 12 a
+  second; the point and the angles take the game's own form, new = goal + (old − goal)
+  × 12 dt.
+- Both views build a look-at matrix with up +y (`FUN_0886d5f4`, `+0x64` = 0 or view 6).
+  Their lift off the ground (`FUN_0886a7c8` / `FUN_0886a9d8`) turns the near plane by
+  the view angles `+0x70`, which these views don't write, so it uses the chase's last
+  angles, as in the game.
+- Port limit (not new here): the port's OKE matrix is its heading only (no tilt), so
+  the sight's point uses the heading. Test: `battle_camera`. Not compared with PPSSPP,
+  no cloud shot (the RC view needs a driven OKE).
 
 **Set Flying Altitude (0x2C), ported 2026-12-13.** Its slot (+0x98) points at a
 function Ghidra didn't define, so it was read from the EBOOT's machine code at
@@ -726,7 +749,7 @@ low camera behind Agrios in a stadium.
 | Walking on the feet | **Real** (mostly) | Bodies like Agrios walk without pushes: command 0x20F n plants foot n-1 (the `EARTH` points, `+0xb5a8` timers via `FUN_088591d0`) and the body moves so the planted feet stay put (`FUN_0884f434`). Each frame the port reads the feet from the blended skeleton and moves the body by the change in their offset from the centre, the heading included (see "Mission 1") |
 | Turn: a turn asked for while walking | Missing | `FUN_088445b0` queues it at `+0xb59c` instead of starting it; the port starts it |
 | Input Counter's pad sources | **Real** | Sources 0x26 (latched buttons as the chip's 10 bits), 0x27 / 0x28 (stick - 128, manual OKE only); see "Counters" |
-| Change Camera View | **Real** (views 0-4) | `FUN_08847dbc` / `FUN_0886a4b8`: turns and zooms the RC view; views 5 and 6 aren't ported (see "The target judges and the other late chips") |
+| Change Camera View | **Real** (views 0-6) | `FUN_08847dbc` / `FUN_0886a4b8`: turns and zooms the RC view; view 5 looks at the gun sight's point, view 6 frames the OKE and its lock (see "The target judges and the other late chips") |
 | BATTLE START | **Real** | `CIndicatorStartSignal` (`FUN_0890f1d4` / `FUN_0890f2f4` / `FUN_0890f650`): the 1.2 s countdown (`CBattleScene +0xd4b70`, `FUN_0885fc94`) with the shrinking pie at (240.5, 77.5) inside `bs_start_t` at (229, 66), `bs_start` at (176, 32); then sound 10, and over 0.3 s (`0x08bf4344`) the banner grows to 17 times its size (`0x08bf4334`, sine ease) and fades (1 + e^-4 - e^(-4t/T)). The port showed `bs_start` for 1.5 s |
 | Timer | **Real** | `CIndicatorTime` (`FUN_08911080`, `FUN_089113e8`): tenths left, `bs_tnum0` cells from `0x08bf47a8`, the dot, the tenths, `bs_sec0`'s "S", centred in window 0. The port printed whole seconds as text |
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported |
@@ -1825,8 +1848,7 @@ filled 54 % of the width in the port, 41 % in PPSSPP). Port:
 - The RC view's tilt is the body table's pitch (+4), stored by the game's start-up
   code (`0x088744b4`, -7 to -12 degrees), which matches the ~9° PPSSPP shows. Until
   2026-12-06 the port read 0 from the EBOOT's data and used a 10° stand-in.
-- The RC view's views 5 and 6 (`FUN_0883fb3c`, `FUN_0886c178`) and the RC view's
-  3-second switch-off when no OKE is driven any more aren't ported.
+- The RC view's 3-second switch-off when no OKE is driven any more isn't ported.
 - "In action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions 0x57-0x60) is
   taken from the port's state: firing, attacking or flinching.
 - The fly-by's lift over a hill between the eye and the OKE (`FUN_08860f50`,

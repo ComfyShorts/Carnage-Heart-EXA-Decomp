@@ -40,6 +40,17 @@ typedef struct BattleCamOke {
     /* the body's row of 0x08c79118: +0 look height, +4 pitch, +8 distance */
     float look, pitch, dist;
     float aim[3]; /* the turret's facing (FUN_0886d024's angle on +0x50), for the replay camera */
+    /* The gun sight (CBattleOkeGunSightController +0xb470): on while a weapon is
+     * readied (+0x10 != -1, FUN_0883c530), and its aim point in the world: the
+     * sight's yaw and pitch at its distance from the OKE (FUN_0883b3e8). */
+    bool sight;
+    float sight_pt[3];
+    /* FUN_0883e1ac's +0xb6a8 itself: set until the wreck's final blast (the port's
+     * !wrecked; `alive` above also needs HP left). View 5 reads it. */
+    bool updated;
+    /* The OKE's place (+0x60, copied from +0x70 by FUN_0883d4bc): its x, its height
+     * (the ground under it plus a leap or flight) and z. View 6 frames these. */
+    float place[3];
 } BattleCamOke;
 
 typedef struct BattleCamWorld {
@@ -55,6 +66,8 @@ typedef struct BattleCamWorld {
      * (0x08c79370, by the Change Camera View chip's zoom 0-2) and the view turns in
      * degrees (0x08c7937c, by its view 0-6). */
     float rc_dist[3], rc_turn[7];
+    /* View 6's framing factor by zoom 0-2 (0x08bd7f0c: 2, 1.6, 1.2). */
+    float rc_fit[3];
     /* A replay with its camera frames (CBattleSceneCamera +0x60, FUN_0886a348(1)):
      * Active runs the frames (FUN_0886aefc). `second` is the battle second the camera
      * reads (int(time) + 1, 0 in the countdown); `frame` the frame word covering it
@@ -129,6 +142,10 @@ typedef struct BattleCamera {
     int rc_view;       /* +0x48: the camera chip's view, -1 the plain chase */
     int rc_zoom;       /* +0x4c */
     float aim[3];      /* +0x100: the turn towards the target */
+    float pair_rot[3]; /* +0xe0: view 6's eased orbit angles */
+    /* The view looks from `eye` at `at` (FUN_0886d5f4: view 5 with a sight, +0x64 = 0,
+     * and view 6) instead of along `rot`. */
+    bool look_at;
     BattleReplayCam rp; /* +0x1c0 */
 } BattleCamera;
 
@@ -141,8 +158,7 @@ void battle_camera_view(const BattleCamera *c, float eye[3], float at[3], float 
  * pad (FUN_0886d5f4 with +0x68 set): InitViewRC (FUN_0886fbf4) the first time, then
  * FUN_0886ffe8. The watched OKE is the driven one. */
 void battle_camera_rc_update(BattleCamera *c, const BattleCamWorld *w, float dt);
-/* The Change Camera View chip's request (FUN_0886a4b8) for views 0-5, zoom 0-2. View 6
- * (and view 5's own update) aren't ported: they keep the chase. */
+/* The Change Camera View chip's request (FUN_0886a4b8) for views 0-6, zoom 0-2. */
 void battle_camera_rc_chip(BattleCamera *c, const BattleCamWorld *w, int view, int zoom);
 /* The view's eye moved back along its line of sight by `near`: the battle's camera
  * update (FUN_0886d5f4's tail) takes the camera's near distance off the view matrix's

@@ -1114,6 +1114,7 @@ static void draw_shadows3d(void)
 #define CAMERA_TABLE 0x00475118u
 #define CAMERA_RC_DIST 0x00475370u
 #define CAMERA_RC_TURN 0x0047537Cu
+#define CAMERA_RC_FIT 0x003D3F0Cu /* 0x08bd7f0c: view 6's framing factor by zoom */
 
 static float ed_float(uint32_t addr, float fallback);
 
@@ -1211,6 +1212,18 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         float a = (o->heading + o->sight_yaw) * DEG;
         c->aim[0] = sinf(a);
         c->aim[2] = -cosf(a);
+        c->updated = !o->wrecked;
+        /* the place (+0x60 = +0x70): x, the ground under it plus a leap or flight, z */
+        world_pos(o->x, o->y, c->place);
+        c->place[1] += o->motion.h;
+        /* the sight's aim point (FUN_0883b3e8): the OKE's matrix turned by the sight's
+         * yaw (+0x50) and pitch (+0x54); its +0x50 row x the distance (+0x1c) + the
+         * place. The port's OKE matrix is its heading alone. */
+        c->sight = o->readied >= 0;
+        float pv = o->sight_pitch * DEG, hd = cosf(pv) * o->sight_dist;
+        c->sight_pt[0] = c->place[0] + sinf(a) * hd;
+        c->sight_pt[1] = c->place[1] + sinf(pv) * o->sight_dist;
+        c->sight_pt[2] = c->place[2] - cosf(a) * hd;
     }
     w->watch = g.watch < BCAM_OKES ? g.watch : 0;
     w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;
@@ -1236,6 +1249,8 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         w->rc_dist[i] = ed_float(CAMERA_RC_DIST + 4u * (uint32_t)i, 0.0f);
     for (int i = 0; i < 7; i++)
         w->rc_turn[i] = ed_float(CAMERA_RC_TURN + 4u * (uint32_t)i, 0.0f);
+    for (int i = 0; i < 3; i++)
+        w->rc_fit[i] = ed_float(CAMERA_RC_FIT + 4u * (uint32_t)i, 2.0f);
 }
 
 /* One camera update; the view goes to the 3D scene and the sound listener. */

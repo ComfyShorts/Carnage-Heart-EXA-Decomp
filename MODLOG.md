@@ -6,6 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-18: Battle: Change Camera View views 5 and 6
+
+- **Date:** 2026-12-18
+- **Branch and commit:** `claude/project-thread-s2fc7q-camera-views` (not merged)
+- **What changed:**
+  - `src/game/battle_camera.c/.h`: the RC view's view 5 (looks at the gun sight's aim
+    point from behind the OKE while a weapon is readied, `FUN_0886ffe8` /
+    `FUN_0883fb3c`) and view 6 (frames the OKE and its lock, `FUN_0886bf94` /
+    `FUN_0886c178` / `FUN_0886c5dc`); a look-at view (`BattleCamera.look_at`,
+    `FUN_0886d5f4`).
+  - `src/game/battle.c`: the sight's state and aim point per OKE, view 6's zoom factors
+    read from the EBOOT (`0x08bd7f0c`).
+  - `tests/battle_camera_test.c`: views 5 and 6.
+- **Why:** battle gaps from battle.md, item 3.
+- **Real or guess or not tested:**
+  - Rules and numbers: real (Ghidra export; the aspect is CCameraPerspective's +0x144
+    read from the vtable's +0x14 getter at `0x08b087fc`; FUN_08b482a4 is atan2f(y, x)).
+  - Second pass (owner: no guesses): view 6 frames each OKE's place (+0x60 = +0x70,
+    FUN_0883d4bc), not bone 0; view 5 tests +0xb6a8 (until the final blast), not "HP
+    left"; the sight point is the place + the sight's direction x distance
+    (FUN_0883b3e8); the ground lift uses the stale +0x70 angles as the game does.
+  - Port limit: the OKE matrix is its heading only (no tilt), as everywhere in the port.
+  - No cloud shot (needs a driven OKE). Not tested on Windows, not compared with PPSSPP.
+- **How to test:** `ctest -R battle_camera -V` (lines "RC: view 5/6"). In game: drive
+  an OKE with the pad whose program runs Change Camera View 5 (with a weapon readied)
+  or 6 (with a lock).
+- **Docs updated:** battle.md.
+- **Known gaps:** the RC view's 3-second switch-off.
+
 ## 2026-12-18: Scripted F1 runs no longer hang; the [ge] reserve warning says what's in the way
 
 - **Date:** 2026-12-18
