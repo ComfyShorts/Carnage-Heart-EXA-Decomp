@@ -435,6 +435,9 @@ set_tests_properties(battle_bullet_boxes PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_hit_reactions COMMAND chexa-battle-test --hit-reactions -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_hit_reactions PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_map_size COMMAND chexa-battle-test --map-size -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_map_size PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_keep_target COMMAND chexa-battle-test --keep-target -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_keep_target PROPERTIES SKIP_RETURN_CODE 77)

@@ -4873,6 +4873,38 @@ static int keep_target_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --map-size: the formation spots scale with the map size (CBattleParam +4) / 540
+ * (FUN_08869a28), and the battle takes the size with no range check: two OKEs on
+ * the default middle spots stand 240 apart at 540, 80 at 180 and 400 at 900 (an
+ * edited save's size; PPSSPP put the enemy at 400 m with it). */
+static int map_size_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    static const float k_size[4] = {180.0f, 360.0f, 540.0f, 900.0f};
+    for (int k = 0; k < 4; k++) {
+        memset(&b, 0, sizeof b);
+        load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec);
+        load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
+        b.oke[1].side = 1;
+        b.map_size = k_size[k];
+        battle_sim_start(&b, 1);
+        float d = hypotf(b.oke[0].x - b.oke[1].x, b.oke[0].y - b.oke[1].y);
+        float want = 240.0f * k_size[k] / 540.0f;
+        bool ok = fabsf(d - want) < 0.5f && fabsf(battle_map_size(&b) - k_size[k]) < 1e-3f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s map size %.0f: the teams stand %.1f apart (want %.1f)\n", ok ? "  " : "FAIL", k_size[k], d, want);
+    }
+    memset(&b, 0, sizeof b);
+    bool ok = battle_map_size(&b) == 540.0f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s an unset size counts as %.0f\n", ok ? "  " : "FAIL", battle_map_size(&b));
+    printf("map-size: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5010,6 +5042,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fire-frames")) all = 51;
         else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
         else if (!strcmp(argv[i], "--hit-reactions")) all = 54;
+        else if (!strcmp(argv[i], "--map-size")) all = 55;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5088,6 +5121,7 @@ int main(int argc, char **argv)
                 : all == 51 ? fire_frames_test(verbose)
                 : all == 52 ? bullet_boxes_test(verbose)
                 : all == 54 ? hit_reactions_test(verbose)
+                : all == 55 ? map_size_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)

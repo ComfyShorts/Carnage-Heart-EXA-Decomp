@@ -3555,7 +3555,7 @@ static void draw_radar_map(const Oke *me)
         picture_draw(frame, w.x + 3, w.y + 5, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     /* the field's edge */
     sceGuScissor(w.x + 4, w.y + 6, 78, 78);
-    float half = (g_b.map_size >= 180.0f && g_b.map_size <= 540.0f ? g_b.map_size : 540.0f) * 0.5f;
+    float half = battle_map_size(&g_b) * 0.5f;
     float t = ed_float(RADAR_EDGE + 4u * (uint32_t)g_radar.level, g_radar.level < 2 ? 1.0f : 0.5f);
     int l = (int)(RX(-half) - t), r = (int)(RX(half) + t), tp = (int)(RY(-half) - t), bt = (int)(RY(half) + t);
     int th = SDL_max(1, (int)(2 * t + 0.5f));
@@ -3768,7 +3768,7 @@ static void draw_radar_oke(const Oke *me)
     sceGuStencilOp(0, 0, 0);
 
     /* the field's edges */
-    float half = (g_b.map_size >= 180.0f && g_b.map_size <= 540.0f ? g_b.map_size : 540.0f) * 0.5f;
+    float half = battle_map_size(&g_b) * 0.5f;
     float t = ed_float(OKE_RADAR_EDGE + 4u * (uint32_t)level, level < 2 ? 1.0f : 0.5f);
     float near = range * 1.1f, mid = FIELD * 0.5f;
     float px = me->x - mid, py = me->y - mid;

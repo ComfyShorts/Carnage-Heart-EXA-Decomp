@@ -1471,7 +1471,11 @@ static void build_test_battle(int own)
     s->stage = stage;
     resolve_stage(s);
     s->time_limit = (float)savedata_test_time();
-    s->map_size = stage_size(stage, map_size_index());
+    /* CBattleTestFlow (FUN_08823774) copies the whole CBattleParam, size included, so
+     * a size the menu can't offer (an edited save's 900) reaches the battle as it is. */
+    int saved_size = savedata_test_map_size();
+    s->map_size = saved_size == 180 || saved_size == 360 || saved_size == 540 ? stage_size(stage, map_size_index())
+                                                                               : (float)saved_size;
     s->barricade = savedata_test_barricade();
     s->condition = savedata_test_condition();
     for (int d = 0; d < DAMAGE_ROWS; d++)

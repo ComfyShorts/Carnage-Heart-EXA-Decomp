@@ -138,6 +138,16 @@ static bool refuses_orders(const Oke *o);
             return 0x10; \
     } while (0)
 
+/* The map size (CBattleParam +4, FUN_0887e2f0; the scene keeps a copy at +0xd4b7c,
+ * FUN_0885ecd4): used as it is, with no range check. The menus only offer 180, 360 and
+ * 540 (FUN_0887e2b8 refuses anything outside 180-540), but a size already in the
+ * save is taken as it stands, so an edited save's 900 puts the teams 400 apart as
+ * in PPSSPP. Only an unset (0 or less) size falls back to 540. */
+float battle_map_size(const Battle *b)
+{
+    return b->map_size > 0.0f && b->map_size < 100000.0f ? b->map_size : 540.0f;
+}
+
 static uint32_t rnd(Battle *b)
 {
     b->rng = b->rng * 1103515245u + 12345u;
@@ -4142,7 +4152,7 @@ static void oke_step(Oke *o, float dt)
      * the frame time on a map without a barricade (FUN_0885fcc4 0); inside, 0. */
     {
         const Battle *b = o->battle;
-        float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+        float half = battle_map_size(b) * 0.5f;
         float c = FIELD * 0.5f, p[3] = {0.0f, root_height(o), 0.0f}, at[3];
         if (o->motion.s && o->motion.skel_ok)
             oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
@@ -5227,7 +5237,7 @@ static void wall_frame(Battle *b)
 {
     if (b->barricade <= 0)
         return;
-    float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+    float half = battle_map_size(b) * 0.5f;
     float c = FIELD * 0.5f;
     int effect = b->barricade == 2 ? 0x2f : 0x2e;
     for (int i = 0; i < b->count; i++) {
@@ -6039,12 +6049,13 @@ void battle_sim_start(Battle *b, uint32_t seed)
     if (b->count > MAX_OKES)
         b->count = MAX_OKES;
     /* CBattleScene's placement (FUN_08869a28): each member stands on its formation
-     * spot, a point of the 3 x 3 grid at 0x08bd7d10 scaled by the map size / 540.
+     * spot, a point of the 3 x 3 grid at 0x08bd7d10 scaled by the map size
+     * (CBattleParam +4, FUN_0887e2f0) / 540.
      * The game's team 0 (the enemy) keeps the point and faces +z; team 1 (yours)
      * takes it mirrored (-x, -z) and turned round. A member without a spot takes the
      * free ones in the order at 0x08c3e228 (FUN_08ac8eec): the middle of the second
      * row, then its right and left. */
-    float scale = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) / 540.0f;
+    float scale = battle_map_size(b) / 540.0f;
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
         int spot = o->spot;
