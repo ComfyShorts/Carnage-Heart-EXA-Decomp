@@ -5021,6 +5021,37 @@ static int auto_rotate_test(int verbose)
                      "%s: turn script %d, stopped %d, target %.1f off the cone's centre (half %d)", k[i].name,
                      turned_script, still, a, k[i].half);
     }
+    /* A turn that Auto Rotate stops in the middle of a turning push (SetScript 0 ->
+     * FUN_0884321c -> FUN_08849334) ends that push: the body coasts only on the spin
+     * it has. Body 31, cone 15 either side of straight back, target 80 ahead and 70
+     * right: the stop lands on the turn script's push right after it wraps (pc 2),
+     * the timing seen on Windows. Before the fix the push played out and the body
+     * turned about 20 degrees past the stop (147.7 in all); now about 7 (133.9). */
+    sw_setup(&b, 31, 1, 1, 0);
+    {
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 80.0f, 70.0f);
+        float ex = e->x, ey = e->y, h0 = o->heading, at_stop = -1.0f, push_left = -1.0f;
+        o->locked = true;
+        o->target = 1;
+        PgChipRange r = {{0, 15, 0, 90}};
+        o->base.ops->auto_rotate(&o->base, r, 1);
+        bool was_turning = false;
+        for (int f = 0; f < 180; f++) {
+            battle_sim_step(&b, SW_DT / 2);
+            e->x = ex, e->y = ey;
+            bool turning = o->motion.script == 5 || o->motion.script == 6;
+            if (was_turning && !turning && at_stop < 0.0f) {
+                at_stop = fabsf(remainderf(o->heading - h0, 360.0f));
+                push_left = o->motion.spin_t[0] + o->motion.spin_t[1];
+            }
+            was_turning |= turning;
+        }
+        float end = fabsf(remainderf(o->heading - h0, 360.0f));
+        AR_CHECK(at_stop > 0.0f && push_left == 0.0f && end - at_stop < 10.0f,
+                 "stopped mid-push: stop at %.1f degrees, push time left %.3f s, ends at %.1f (coast %.1f, want under 10)",
+                 at_stop, push_left, end, end - at_stop);
+    }
     /* Cancel Lock On turns the mode off; again with no lock it's refused (12) */
     sw_setup(&b, 0, 1, 1, 0);
     {
