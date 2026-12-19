@@ -621,6 +621,13 @@ void oke_motion_stop(OkeMotion *m)
     }
 }
 
+/* FUN_08858bb4 on the body script */
+static bool script_done(const OkeMotion *m)
+{
+    int n = m->s->count[m->script];
+    return m->pc >= n || (m->pc == n - 1 && m->s->cmds[m->s->first[m->script] + m->pc].cmd == 0);
+}
+
 bool oke_motion_busy(const OkeMotion *m)
 {
     return m->s && m->script > 0 && m->pc < m->s->count[m->script];
@@ -1030,6 +1037,17 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
         run_script(m, 1.0f / 30.0f, *heading, 0);
         run_script(m, 1.0f / 30.0f, *heading, 1);
+        /* FUN_08859390: once the body script is done (FUN_08858bb4: past its last
+         * command, or at its last one when that is pose 0, the stance every body
+         * script ends on) the idle script 0 starts over (FUN_088595f4 -> FUN_08858b2c:
+         * counter 0). So that last pose 0 starts its blend and the script hands over
+         * at once instead of playing it out, and the idle script (pose 0 alone)
+         * restarts its blend every frame. */
+        if (m->s && m->script >= 0 && script_done(m)) {
+            m->script = 0;
+            m->pc = 0;
+            m->wait = 0.0f;
+        }
     }
     /* FUN_0884df08, in 1/60 s steps. */
     for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
