@@ -6,6 +6,46 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle HUD: "WPN n NoAMO" also when a gun runs out (PR 186 fix)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-warnings` (not merged)
+- **What changed:** `battle_sim.c` `fire_step`: a slot whose last round is shot raises its
+  empty event (`FUN_08851d30`: `FUN_0883a448` sets the out flag when `+0x44` reaches 0,
+  then `FUN_0883cd50` unless `FUN_08842950` says it is a launcher's extra slot 4/5).
+  `battle_warning` test checks it. battle.md corrected.
+- **Why:** the owner's Windows test: PPSSPP shows "WPN 3 NoAMO" when Hornet (slot 3) runs
+  out and "WPN 1 NoAMO" for Tungsten; the PR showed nothing (only launchers reported).
+- **Tested:** see the PR. The red weapon name of an empty slot (CIndicatorWeaponName) is
+  part of the weapon name window, not ported yet (next gap 2 item).
+
+## 2026-12-19: Battle HUD: the warning messages (OVER HEAT and the others, gap 2, 2.12)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-warnings` (not merged)
+- **What changed:**
+  - New `src/game/battle_warning.c/.h`: `CIndicatorWarning` (update `FUN_08911930`,
+    draw `FUN_08911b4c`). Eternal warnings (OUT OF FIELD, OVER HEAT, ENERGY EMPTY,
+    DAMAGE LIMIT, `bs_jtxt0`) while their condition holds; short warnings from the
+    OKE's event record ("WPN n NoAMO", "SHLD DMG", `bs_mtxt0`); their sounds (SE
+    20-26); hidden by the battle menu's Abnormal Status Warning.
+  - `src/game/battle_sim.c/.h`: the event record as counts (`Oke.ev_empty`,
+    `ev_broken`, `ev_shield`): a launcher slot emptied in `load_pod`, a part broken
+    (`report_part_break`, `FUN_088412b0`); `Oke.out_time` (`+0xb130`).
+  - `src/game/battle.c`: draws the watched OKE's lists after the markers, updates
+    them with the weapon window's clock.
+  - `tests/hud_test.c`: 11 warning checks.
+- **Why:** gap 2 row 2.12: PPSSPP shows a red OVER HEAT over the legs at 100% heat;
+  the port had none of `CIndicatorWarning`.
+- **Tested:** `chexa-hud-test` passes. Cloud shots with the heat forced over 100% and
+  forced reports (temporary hack, removed) show OVER HEAT where PPSSPP draws it and the
+  short list at the right (`/mnt/project-files/readme-gaps/warnings/`). Not tested on
+  Windows; the sounds aren't heard in the cloud.
+- **Docs updated:** battle.md (Battle HUD "Warnings", battle menu "Not ported").
+- **Known gaps:** as the code reads, a broken weapon shows "WPN n NoAMO" (the game
+  registers it as kind 0) and only launchers report running out; both kept as the
+  game does, not compared with PPSSPP.
+
 ## 2026-12-19: Battle: a gun's muzzle flash lights the shooter's model (gap 2, 2.2b)
 
 - **Date:** 2026-12-19

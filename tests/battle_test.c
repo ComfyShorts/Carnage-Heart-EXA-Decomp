@@ -2017,6 +2017,44 @@ static int live_shots(const Battle *b, int side)
     return n;
 }
 
+/* --empty-event: a gun that shoots its last round reports its slot empty once
+ * (FUN_08851d30 -> FUN_0883cd50 after FUN_0883a448's out flag), which the warning HUD
+ * shows as "WPN n NoAMO"; a launcher reports when its last rounds are loaded. */
+static int empty_event_test(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    const int weapons[2] = {1, 21}, ammo[2] = {3, 4};
+    for (int k = 0; k < 2; k++) {
+        fire_setup(&b, weapons[k], ammo[k]);
+        Oke *o = &b.oke[0];
+        o->firing = 0;
+        o->burst_left = 10;
+        o->armed = weapons[k] != 21;
+        o->aiming = true;
+        o->aim_mode = 2;
+        o->target = 1;
+        o->locked = true;
+        if (weapons[k] == 21)
+            oke_motion_start_weapon(&o->motion, 0x2a);
+        int before_out = -1;
+        for (int f = 0; f < 60 * 8; f++) {
+            battle_sim_step(&b, DT);
+            if (o->ammo[0] > 0 && o->ev_empty[0] != 0 && before_out < 0)
+                before_out = f;
+        }
+        bool ok = o->ammo[0] == 0 && o->ev_empty[0] == 1 && before_out < 0;
+        for (int i = 1; i < 5; i++)
+            ok = ok && o->ev_empty[i] == 0;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s weapon %d with %d rounds: %d left, slot 1 reported empty %d time(s)%s\n", ok ? "  " : "FAIL",
+                   weapons[k], ammo[k], o->ammo[0], o->ev_empty[0], before_out >= 0 ? " (before running out)" : "");
+    }
+    printf("empty event: %d failures\n", bad);
+    return bad ? -1 : 1;
+}
+
 static int launcher_test(int verbose)
 {
     static Battle b;
@@ -4433,6 +4471,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--stun")) all = 45;
         else if (!strcmp(argv[i], "--muzzle-light")) all = 48;
         else if (!strcmp(argv[i], "--aim-part")) all = 46;
+        else if (!strcmp(argv[i], "--empty-event")) all = 49;
         else if (!strcmp(argv[i], "--burning")) all = 47;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -4504,6 +4543,7 @@ int main(int argc, char **argv)
                 : all == 44 ? shadow_test(verbose)
                 : all == 45 ? stun_test(verbose)
                 : all == 46 ? aim_part_test(verbose)
+                : all == 49 ? empty_event_test(verbose)
                 : all == 48 ? muzzle_light_test(verbose)
                 : all == 47 ? burning_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)

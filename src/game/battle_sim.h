@@ -101,6 +101,16 @@ typedef struct Oke {
      * (-1 off) and the seconds each still runs. battle.c doesn't show them yet. */
     int alert_display, alert_sound;
     float alert_display_left, alert_sound_left;
+    /* COkeEventRecord (+0xb554), what CIndicatorWarning shows (battle_warning.c),
+     * kept as counts of reports: per weapon slot "rounds ran out" (SetWeaponEmpty
+     * FUN_0883cd50) and "mount's part broke" (SetWeaponBroken FUN_0883cdb4), and a
+     * part without a weapon breaking (FUN_0883ce18). The game keeps flags (1 new,
+     * 2 taken) that the HUD takes; the port's HUD remembers the counts it has seen
+     * instead, so the battle state doesn't depend on the drawing. */
+    int ev_empty[5], ev_broken[5], ev_shield;
+    /* +0xb130: seconds bone 0 has stood past map size / 2 on a map without a
+     * barricade (FUN_08851d30), 0 inside; > 0 is OUT OF FIELD (FUN_0883e214). */
+    float out_time;
     int shots_fired, hits;
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;

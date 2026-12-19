@@ -2652,6 +2652,8 @@ static void load_pod(Oke *o, int w)
     if (n <= 0)
         return;
     o->ammo[w] -= n;
+    if (o->ammo[w] < 1 && w >= 0 && w < 5) /* FUN_08848a68: SetWeaponEmpty (FUN_0883cd50) */
+        o->ev_empty[w]++;
     o->burst_left -= n;
     o->pod_slot = body_of(o) == 0x23 ? 5 : 4;
     o->pod_rounds += n;
@@ -2715,6 +2717,11 @@ static void fire_step(Oke *o, float dt)
     if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0 && may_fire(o, w)) {
         shoot(o, w, o->weapon[w], 1);
         o->ammo[w]--;
+        /* FUN_08851d30 after FUN_0883a448: the slot ran out (its +0x44 down to 0) ->
+         * SetWeaponEmpty (FUN_0883cd50), unless it is the launchers' extra slot
+         * (FUN_08842950: ability 9, slot 4 or 5) */
+        if (o->ammo[w] < 1 && w >= 0 && w < 5)
+            o->ev_empty[w]++;
         o->burst_left--;
         o->weapon_cool[w] = shot_interval(o, w);
     }
@@ -3781,6 +3788,10 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     setup_options(o);
     o->sight_part = -1; /* +0x9f80 = -1 at the start */
     o->alert_display = o->alert_sound = -1;
+    memset(o->ev_empty, 0, sizeof o->ev_empty);
+    memset(o->ev_broken, 0, sizeof o->ev_broken);
+    o->ev_shield = 0;
+    o->out_time = 0.0f;
     o->alert_display_left = o->alert_sound_left = 0.0f;
     o->home_t = 0.0f;
     o->attack_target = -1;
@@ -4016,6 +4027,22 @@ static void oke_step(Oke *o, float dt)
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (o->option_left[i] > 0.0f)
             o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
+    /* FUN_08851d30: bone 0 past map size / 2 on either axis counts +0xb130 up by
+     * the frame time on a map without a barricade (FUN_0885fcc4 0); inside, 0. */
+    {
+        const Battle *b = o->battle;
+        float half = (b->map_size >= 180.0f && b->map_size <= 540.0f ? b->map_size : 540.0f) * 0.5f;
+        float c = FIELD * 0.5f, p[3] = {0.0f, root_height(o), 0.0f}, at[3];
+        if (o->motion.s && o->motion.skel_ok)
+            oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
+        to_field(o, p, at);
+        if (at[0] > c + half || at[0] < c - half || at[2] > c + half || at[2] < c - half) {
+            if (b->barricade == 0)
+                o->out_time += dt;
+        } else {
+            o->out_time = 0.0f;
+        }
+    }
     if (o->alert_display_left > 0.0f && (o->alert_display_left -= dt) <= 0.0f)
         o->alert_display = -1;
     if (o->alert_sound_left > 0.0f && (o->alert_sound_left -= dt) <= 0.0f)
@@ -4288,6 +4315,30 @@ static void stun(Oke *o, int part, int rate)
         SDL_Log("[battle] OKE %d stunned for %.2f s (rate %d)", o->index, o->stun_left, rate);
 }
 
+/* FUN_088412b0 when a part's armour reaches 0: the first weapon mount (+0x9790) on
+ * that part whose slot holds a weapon (+0xa300), slots 4 and 5 only when it isn't a
+ * launcher (FUN_08842950), is reported broken (SetWeaponBroken FUN_0883cdb4);
+ * without one the part is reported on its own (FUN_0883ce18, the SHLD DMG row). The
+ * game would write a slot 5 report over that flag (it checks < 5 only in a log): the
+ * port does the same. */
+static void report_part_break(Oke *o, int bone)
+{
+    const OkeScripts *sc = o->motion.s;
+    for (int m = 0; sc && m < OKE_MOUNTS; m++) {
+        if (sc->mount_bone[m] != bone)
+            continue;
+        int id = m < 5 ? o->weapon[m] : (o->pod_slot == 5 ? o->pod_weapon : 0);
+        if (id == 0 || (m >= 4 && is_launcher(id)))
+            continue;
+        if (m < 5)
+            o->ev_broken[m]++;
+        else
+            o->ev_shield++;
+        return;
+    }
+    o->ev_shield++;
+}
+
 static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, float hy)
 {
     int attack = s->attack, heat = s->heat;
@@ -4338,6 +4389,7 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         e->part_hp[bone] -= dmg;
         if (e->part_hp[bone] <= 0) {
             e->part_hp[bone] = 0;
+            report_part_break(e, bone);
             /* the hit record's +0x30 vector: taken as the shot's velocity (guess) */
             add_break(e->battle, e, bone, s->vx, s->vz, s->vy);
             for (int w = 0; w < 5; w++)
@@ -4676,6 +4728,7 @@ static void part_burst(Battle *b, Oke *o)
         int k = parts[rnd(b) % (uint32_t)n];
         if (part_takes_damage(o, k)) {
             o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
+            report_part_break(o, k);
             add_break(b, o, k, 0.0f, 0.0f, 0.0f);
         }
         oke_skel_bone(s, &o->motion.cur, k, p);
