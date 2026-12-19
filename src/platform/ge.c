@@ -43,6 +43,10 @@
 #include <SDL3/SDL.h>
 #ifdef _WIN32
 #include <windows.h>
+#ifndef PSAPI_VERSION
+#define PSAPI_VERSION 2 /* GetMappedFileNameA from kernel32 (K32...), no psapi.dll */
+#endif
+#include <psapi.h>
 #endif
 #ifdef __SSE2__
 #include <emmintrin.h>
@@ -73,6 +77,26 @@ bool psp_ge_reserve_vram_window(void)
     if (!VirtualAlloc((void *)0x04000000, PSP_EDRAM_SIZE, MEM_RESERVE, PAGE_NOACCESS)) {
         SDL_Log("[ge] warning: can't reserve 0x04000000-0x041FFFFF (in use), so host memory there "
                 "would be read as VRAM");
+        /* What holds it: Windows lays memory out at random each run (ASLR), so this comes and
+         * goes. Each block in the window: its state, kind, and for a DLL or file its name. */
+        uintptr_t a = 0x04000000u, end = a + PSP_EDRAM_SIZE;
+        while (a < end) {
+            MEMORY_BASIC_INFORMATION mbi;
+            if (!VirtualQuery((void *)a, &mbi, sizeof mbi) || !mbi.RegionSize)
+                break;
+            const char *state = mbi.State == MEM_FREE ? "free" : mbi.State == MEM_RESERVE ? "reserved" : "committed";
+            const char *type = mbi.State == MEM_FREE ? "-" : mbi.Type == MEM_IMAGE ? "image (exe/DLL)"
+                             : mbi.Type == MEM_MAPPED ? "mapped file" : "private (heap, stack or VirtualAlloc)";
+            char name[MAX_PATH] = "";
+            if (mbi.State != MEM_FREE && mbi.Type == MEM_IMAGE)
+                GetModuleFileNameA((HMODULE)mbi.AllocationBase, name, sizeof name);
+            else if (mbi.State != MEM_FREE && mbi.Type == MEM_MAPPED)
+                GetMappedFileNameA(GetCurrentProcess(), (void *)a, name, sizeof name);
+            SDL_Log("[ge]   0x%08x-0x%08x %s, %s, allocation at 0x%08x%s%s", (unsigned)(uintptr_t)mbi.BaseAddress,
+                    (unsigned)((uintptr_t)mbi.BaseAddress + mbi.RegionSize - 1), state, type,
+                    (unsigned)(uintptr_t)mbi.AllocationBase, name[0] ? ", " : "", name);
+            a = (uintptr_t)mbi.BaseAddress + mbi.RegionSize;
+        }
         return false;
     }
 #endif

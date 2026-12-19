@@ -307,6 +307,9 @@ Delete the file to go back to every default.
 
 - `--settings-menu PAGE` opens the menu at start on a page: `general`, `graphics`,
   `effects`, `audio`, `controls`, `folders`, `network` or `features`.
+  In that run the menu doesn't pause the game, even with "Pause the game while this
+  menu is open" on, so `--frames` and `--window-shot` (which count the game's frames
+  with `--startup`) are still reached. `settings.ini` isn't changed.
 - `--window-shot N FILE` saves the whole window (menu included) as PNG at displayed
   frame N. `--shot` saves only the game's own picture, without the menu.
 

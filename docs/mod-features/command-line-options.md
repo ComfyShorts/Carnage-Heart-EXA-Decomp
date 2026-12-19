@@ -101,7 +101,7 @@ These let a test drive the game without anyone at the keyboard.
 | `--drag N X Y M X2 Y2` | Presses the left mouse button at X, Y on frame N and lets go at X2, Y2 on frame M; `--rdrag` uses the right button, `--mdrag` the middle ([mouse-chip-grid.md](mouse-chip-grid.md)) |
 | `--shot N FILE` | Saves a screenshot at frame N (up to 64 of them). Screenshots show game art: keep them in the gitignored `orig/` folder |
 | `--screenshot [FILE]` | Saves the first frame (default `orig/first_frame.png`) |
-| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `effects`, `audio`, `controls`, `folders`, `network`, `features`) |
+| `--settings-menu PAGE` | Opens the F1 settings menu at start on a page (`general`, `graphics`, `effects`, `audio`, `controls`, `folders`, `network`, `features`). In that run the menu doesn't pause the game, so `--frames` and `--window-shot` still end the run |
 | `--window-shot N FILE` | Saves the whole window, the settings menu included, at displayed frame N (`--shot` saves only the game's picture) |
 
 ## Model viewer

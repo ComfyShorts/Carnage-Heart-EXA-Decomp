@@ -724,9 +724,16 @@ int main(int argc, char **argv)
     psp_audio_open(); /* logs the audio driver and device */
     psp_ge_set_raster_threads(raster_threads);
     psp_platform_overlay_start(disc, psp_savedata_root(), g_game_elf_path, psp_ge_raster_threads());
-    if (settings_page && !overlay_open_page(settings_page))
-        SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, effects, audio, controls, folders, features), "
-                "or the port was built without the overlay", settings_page);
+    if (settings_page) {
+        /* A testing option: the menu's pause would stop the game's frames, so --frames and
+         * --window-shot (which count them with --startup) would never be reached. */
+        psp_platform_menu_pause_off();
+        if (!overlay_open_page(settings_page))
+            SDL_Log("[pc] --settings-menu %s: no such page (general, graphics, effects, audio, controls, folders, network, features), "
+                    "or the port was built without the overlay", settings_page);
+        else
+            SDL_Log("[pc] --settings-menu: the menu doesn't pause the game in this run (settings.ini unchanged)");
+    }
     if (tone)
         return play_tone();
 
