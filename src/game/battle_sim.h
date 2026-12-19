@@ -477,6 +477,11 @@ int oke_option_uses_max(int part);
  * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
 void oke_bounds(const Oke *o, float lo[3], float hi[3]);
 
+/* The barricade's push back in (FUN_0883f688 with 1): 600, plus 30 x 30 x the
+ * OKE's move this 30 Hz frame along the wall's inward normal when that is outward
+ * (negative). The port's wall_frame adds it to the knock-back. */
+float battle_wall_push(float move_in);
+
 /* The bullet models (CBulletModelManager's 61, names at 0x08c7a498) the battle draws
  * for a live shot: a bullet's head and second model from its row of 0x08bca59c
  * (+0, +4; CBattleBulletManager's draw FUN_0881026c), a mine's from its dispenser

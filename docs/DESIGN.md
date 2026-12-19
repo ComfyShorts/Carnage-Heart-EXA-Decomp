@@ -646,7 +646,7 @@ cloud on lavapipe (Vulkan on the CPU): **not tested on a real GPU**.
 "Not Responding", with the GPU renderer at 8x internal resolution + 2x anti-aliasing
 (7680 x 4352). At 4x without anti-aliasing it stays at 60 fps (owner's test). The
 game is right to draw what it draws: the battle adds the wall effect 0x2e (`ef_wal00`)
-every frame while the OKE pushes (`FUN_08865a2c`, `wall_frame` in battle_sim.c), each
+every frame the OKE's box reaches the wall (`FUN_08865a2c`, `wall_frame` in battle_sim.c; since 2026-12-19 the wall pushes it back off, as the game does), each
 lasts 0.333 s, so about 10 copies are drawn at once close to the camera, each covering
 most of the screen. That is about 10 x 33 million see-through pixels a frame: GPU fill
 rate, not game logic.
