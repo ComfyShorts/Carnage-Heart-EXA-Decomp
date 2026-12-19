@@ -691,6 +691,32 @@ static bool part_had_armour(const Oke *o, int bone)
 
 static Gmo *bullet_model(int m);
 
+/* The model's colour each frame (CBattleOke::UpdateGameAfter, FUN_08851d30, through
+ * FUN_08a6aa2c on +0xa0 -> FUN_08b0a330: every material's colour +0x2c): first white
+ * (0xffffffff); at 70% heat or more (FUN_0883d8e0: heat / limit) t = (ratio - 0.7) / 0.3,
+ * at most 1, mixes white towards orange: red 255, green 255 (1 - t) + 128 t, blue
+ * 255 (1 - t), each cut to a whole number; then a running Shield (option 9) sets
+ * 0xffffc0c0 over it. */
+uint32_t battle_oke_tint(float heat_ratio, bool shielded)
+{
+    uint32_t c = 0xFFFFFFFFu;
+    if (heat_ratio >= 0.7f) {
+        float t = (heat_ratio - 0.7f) / 0.3f;
+        if (t < 0.0f)
+            t = 0.0f;
+        else if (t > 1.0f)
+            t = 1.0f;
+        float u = 1.0f - t;
+        uint32_t r = (uint32_t)(int)(u * 255.0f + t * 255.0f) & 0xFF;
+        uint32_t g = (uint32_t)(int)(u * 255.0f + t * 128.0f) & 0xFF;
+        uint32_t bl = (uint32_t)(int)(u * 255.0f + t * 0.0f) & 0xFF;
+        c = 0xFF000000u | bl << 16 | g << 8 | r;
+    }
+    if (shielded)
+        c = 0xFFFFC0C0u;
+    return c;
+}
+
 /* Shield (option 9) running: the game tints the model 0xffffc0c0 (FUN_08851d30). */
 static bool oke_shielded(const Oke *o)
 {
@@ -1095,7 +1121,8 @@ static void draw_oke3d(int i)
     if (g_oke_gone[i])
         return;
     oke_model_matrix(o);
-    okemodel_set_tint(g_scene.body[i], oke_shielded(o) ? 0xFFFFC0C0u : 0xFFFFFFFFu);
+    float heat_ratio = o->heat_max > 0 ? (float)o->heat / (float)o->heat_max : 0.0f;
+    okemodel_set_tint(g_scene.body[i], battle_oke_tint(heat_ratio, oke_shielded(o)));
     uint32_t broken = 0;
     for (int b = 0; b < OKE_BONES && b < 32; b++)
         if (o->motion.s && b < o->motion.s->n_bones && o->part_hp[b] <= 0 && part_had_armour(o, b))

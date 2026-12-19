@@ -152,6 +152,16 @@ int main(int argc, char **argv)
 
     warning_checks();
 
+    /* the model's heat colour (FUN_08851d30): white below 70%, orange (255, 128, 0)
+     * at 100% and over, the shield's 0xffffc0c0 over both */
+    CHECK(battle_oke_tint(0.0f, false) == 0xFFFFFFFFu, "heat 0 percent: white");
+    CHECK(battle_oke_tint(0.69f, false) == 0xFFFFFFFFu, "heat 69 percent: white");
+    CHECK(battle_oke_tint(0.7f, false) == 0xFFFFFFFFu, "heat 70 percent: still white (t 0)");
+    CHECK(battle_oke_tint(0.85f, false) == 0xFF7FBFFFu, "heat 85 percent: half way (R 255, G 191, B 127)");
+    CHECK(battle_oke_tint(1.0f, false) == 0xFF0080FFu, "heat 100 percent: orange (R 255, G 128, B 0)");
+    CHECK(battle_oke_tint(1.2f, false) == 0xFF0080FFu, "heat 120 percent: stays orange");
+    CHECK(battle_oke_tint(1.0f, true) == 0xFFFFC0C0u, "shield over heat: 0xffffc0c0");
+
     {
         /* 2 v 2: OKEs 0, 1 on side 0, OKEs 2, 3 on side 1 */
         int side[4] = {0, 0, 1, 1}, list[8], self, n;
