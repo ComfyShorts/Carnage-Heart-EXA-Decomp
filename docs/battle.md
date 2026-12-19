@@ -335,8 +335,27 @@ swing, step and turn script ran 0.2 s long; the battle HUD's action name (the sc
 showed Attack Low for 0.87 s on Windows where PPSSPP showed 0.69 s. Now 0.73 s on body
 31 in the cloud (22 frames). Ported in `oke_motion_step` (`script_done`). Not yet
 compared with PPSSPP after the change. Walking isn't changed by it (the walk loop
-never reaches its end while the Move runs); its 5 % gap is left (the planted-foot
-step, `FUN_0884f434`, is not fully read).
+never reaches its end while the Move runs); see "Walking speed" below for its gap.
+
+### Walking speed (2026-12-19)
+
+Body 31 walked at 21.5 units/s in the port and 22.5-22.9 in PPSSPP (Windows, HUD
+distance). The walk cycle was the same, 16 frames in both, but the port's HUD speed
+fell to 42 km/h (35 backward) once every 8 frames, where PPSSPP stayed between 80 and
+88. Cause: `FUN_0884f434` counts a planted foot's time (`+0xb5a8`) as spent under 1e-5
+(stored as 0); the port only clamped it at 0, so after n steps of 1/60 s a little float
+dust was left and the foot that had just been lifted stayed planted one step more. The
+mean of the two feet, one moving against the other, nearly stopped the body for that
+step. Now the port uses the 1e-5 rule. `chexa-battle-test --walk-speed` (CTest
+`battle_walk_speed`, fails without the fix: 21.4 units/s, slowest frame 37 km/h): 22.65
+forward and 22.71 back, slowest 1/30 s frame 72 km/h. Not yet compared with PPSSPP
+after the change; the port's frame-to-frame speed still swings more (72 to 90 km/h
+per frame) than PPSSPP's HUD showed (80 to 88), not traced.
+
+The game's foot move (`FUN_088405fc`: foot points before the skeleton step, `+0xb0b0`,
+minus after, `+0xb070`) is the pose change at the body's last placement; the port's
+`walk_step` also counts the step's heading change (the body swings round a planted foot
+while it turns). Not changed; it doesn't matter for a straight walk.
 
 ### Turn speed (2026-12-19)
 

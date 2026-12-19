@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Walking speed: lifted foot no longer stays planted (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-walk-speed` (not merged)
+- **What changed:** `src/game/oke_script.c`: planted-foot timers count as spent
+  under 1e-5, as in the game. New ctest `battle_walk_speed`. `docs/battle.md`:
+  "Walking speed" section.
+- **Why:** Windows measurement: same 16-frame walk cycle as PPSSPP, but the port's
+  HUD speed dropped to 42 km/h once every 8 frames (PPSSPP never under 80) and it
+  walked 21.5 units/s against 22.5-22.9. Traced: `FUN_0884f434` timer rule; the port's
+  float dust kept the lifted foot planted one more 1/60 s step, and the mean of both
+  feet nearly stopped the body.
+- **Real or guess or not tested:** the rule is real. Port now 22.65 / 22.71 units/s
+  (forward / back), slowest frame 72 km/h. Not tested on Windows, not compared with
+  PPSSPP after the change. The port's speed still swings more from frame to frame
+  than PPSSPP's HUD (not traced). Found, not changed: the port's foot walk also
+  counts the heading change, the game's doesn't (`FUN_088405fc`).
+- **How to test:** `./build/pc-m32/chexa-battle-test --walk-speed -v --disc <disc>`.
+
 ## 2026-12-19: Scripts hand over at their last stance pose (gap 2)
 
 - **Date:** 2026-12-19
