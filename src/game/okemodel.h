@@ -100,6 +100,10 @@ int okemodel_emblem_clear(const OkeModel *m);
  * and the slot's WEAPON2 bone draws that part ("part-WA01".."part-WE10"). Empty slots
  * leave the mount as it was. okemodel_load puts the file's default weapons on. */
 void okemodel_set_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS]);
+/* A battle OKE's mounts (CBattleOkeSetupBody, FUN_0885b938 then FUN_0885b794): the
+ * card's weapons go on a model that never had the file's defaults, so an empty slot
+ * shows the part its PARTS2 line gives the mount bone. */
+void okemodel_set_battle_weapons(OkeModel *m, const int weapons[OKEMODEL_WEAPON_SLOTS]);
 /* The table's mount row and shape column for a weapon in a slot of a body; false
  * when it has none. */
 bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col);

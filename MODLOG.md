@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: OKEs carry their card's weapon shapes (gap 2, 2.13)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-empty-mounts` (not merged)
+- **What changed:**
+  - `src/game/okemodel.c` / `.h`: `okemodel_set_battle_weapons()`. It puts each mount
+    back on the part its `PARTS2` line gives it (kept at load), then the card's weapons
+    on (`okemodel_set_weapons`, `FUN_0885a8bc`).
+  - `src/game/battle.c`: each battle OKE's model gets its card's five weapons (hardware
+    `+0x258`) after loading.
+  - `tests/oke_view_test.c`: "battle mounts" check on body 16. That is the one body whose
+    file defaults (WA01/WB01/WC01) differ from its `PARTS2` parts (WA02/WB05/WC02).
+    Empty slots must show the `PARTS2` parts, and each of the 62 card weapon shapes
+    must go on without moving the other mounts.
+- **Why:** in the gap 2 shots, the port's OKE showed housings that PPSSPP's didn't
+  (left shoulder, behind the head). The port drew the body file's `!EQUIPMENT` default
+  weapons in battle. That came from a reading that `FUN_0885bfd0` only calls
+  `FUN_0885b794`, but it calls `FUN_0885b938` first, which overwrites the file's weapon
+  list (`+0x2C`) with the card's (`FUN_089ed2dc`, hardware `+0x258`). So a battle OKE
+  shows its card's weapons.
+- **Tested:** `oke_view` passes. A cloud Test Program run logs the Agrios' mounts as the
+  card's shapes (WA02, WB06, WD02, WC05) where main used the defaults (WA01, WB07, WD02,
+  WC03). Not tested on Windows and not compared with PPSSPP after the fix.
+
 ## 2026-12-19: Battle HUD: "WPN n NoAMO" also when a gun runs out (PR 186 fix)
 
 - **Date:** 2026-12-19
