@@ -200,6 +200,13 @@ It lives inside `CBattleOke` at byte offset `+0x1EF0` (built in what looks like 
 | 0x78 | call-stack depth (`m_iCurrentStack`, asserted `< ms_iStackMax`, 10) |
 | 0x7C | saved `CProgram` stack, 10 × 0x24 |
 
+**When it runs.** `CBattleOkePgChip::Update` (`FUN_088573dc`) is called once a game frame
+with the frame's step (`FUN_0883eb2c` -> `FUN_08840494`, 1/30 s at the game's 30 fps):
+after every OKE's sight and turn (`FUN_0883e8a8`) and before every OKE's scripts, physics
+and shots (`FUN_0884c818`). It adds speed x step to the accumulator and runs the whole
+chips. The port runs it on the same 30 Hz frames (`battle_sim_step`, `Oke.chip_clock`,
+since 2026-12-19; before, every 60 Hz display step). Test `battle_chip_frames`.
+
 ### `CBattleOkePgChip::CProgram` (0x24 bytes)
 
 | Offset | Contents | Confidence |

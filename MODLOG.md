@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Chips run on the game's 30 Hz frames (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-chip-frames` (not merged)
+- **What changed:** `src/game/battle_sim.c` `battle_sim_step`: each OKE's chip
+  program runs once a 30 Hz frame with a 1/30 s step (`Oke.chip_clock`, in step with
+  the sight, script and shot clocks), not every 60 Hz step with 1/60 s.
+  `tests/battle_test.c` + `CMakeLists.txt`: new `battle_chip_frames`.
+  `docs/program-format.md`, `docs/battle.md`.
+- **Why:** PR 209's Windows test: the launcher's fire turn ran the right 12 frames
+  but started one frame after PPSSPP's. The game calls `CBattleOkePgChip::Update`
+  (`FUN_088573dc`) once a frame with the frame's step (`FUN_0883eb2c` ->
+  `FUN_08840494`), so a chip never acts between frames; in the port a chip on the
+  in-between 60 Hz step started the fire script and the turn half a frame early.
+- **Real or guess or not tested:** call order and step read from the game's code.
+  That this is the whole one-frame difference is not proven: not tested on Windows,
+  not compared with PPSSPP. Every chip now acts on frame steps, so all chip timing
+  moves by up to half a frame; the cloud ctest suite passes (apart from the 3
+  cloud-only failures). Lockstep hashes change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --chip-frames -v --disc <disc>`.
+
 ## 2026-12-19: The fire turn stops when the launcher loads (gap 2)
 
 - **Date:** 2026-12-19
