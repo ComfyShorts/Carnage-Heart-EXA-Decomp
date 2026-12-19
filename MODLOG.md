@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: hot OKEs turn orange (gap 2, 2.12)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-heat-glow` (not merged)
+- **What changed:**
+  - `src/game/battle.c`: new `battle_oke_tint()`. Each frame the game sets the OKE
+    model's colour (`FUN_08851d30` → `FUN_08a6aa2c` → every material's colour): white,
+    and from 70% heat (`FUN_0883d8e0`, heat / limit) a mix towards orange, t = (ratio -
+    0.7) / 0.3 up to 1: red 255, green 255 - 127 t, blue 255 (1 - t); a running Shield
+    sets 0xffffc0c0 over it. The port only had the shield colour.
+  - `tests/hud_test.c`: 7 checks of the colour.
+- **Why:** gap 2 row 2.12: PPSSPP tints the OKE from about 75% heat to solid orange at
+  100%; the port had no tint.
+- **Tested:** `hud_radar` passes. Cloud shots with the heat forced (temporary hack,
+  removed) to 0, 85% and 100% show the Test Program target's white bands turning orange
+  (`/mnt/project-files/readme-gaps/heat-glow/`). Not tested on Windows; not compared with
+  PPSSPP after the fix.
+- **Docs updated:** battle.md (heat and shield lines).
+- **Known gaps:** the red "OVER HEAT" text (HUD `CIndicatorWarning`, also behind the
+  HIT / DAMAGE list) is not ported yet. The port's heat reached 100% sooner than
+  PPSSPP's in the 2.12 shots (30.5 s against 34.9 s); not traced yet.
+
 ## 2026-12-19: Battle: aerial mines on heavy-gravity stages (kind 2), and mine pieces
 
 - **Date:** 2026-12-19
