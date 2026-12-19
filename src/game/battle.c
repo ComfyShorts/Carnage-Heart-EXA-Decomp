@@ -3027,8 +3027,8 @@ static void draw_status(const Oke *me)
 /* CIndicatorAction (create FUN_089000d8, draw FUN_08900240), in window 2's frame:
  *   - the OKE's actions (FUN_089005f8): "Defeated" (0x08c7f3cc) once it's down,
  *     otherwise the names (table 0x08c7f248, 97 entries) of its body motion
- *     (FUN_0883eff4 channel 0; 0x5B while knocked down), its second action (+0xb59c)
- *     and its weapon motion when that is Shoot 1-5 (0x2A-0x2E), joined by the
+ *     (FUN_0883eff4 channel 0; 0x5B while knocked down), its queued turn (+0xb59c)
+ *     and its weapon script when that is Shoot 1-5 (0x2A-0x2E), joined by the
  *     separator at 0x08bf1508 (FUN_0883f0b4); centred on x 0xF3 at y - 3, in font 0
  *     6 / 12 x 12 when shorter than 0x17 bytes, else 6 / 9 x 12, white;
  *   - while alive, the speed "%dKM" (0x08bf1514; FUN_0883e244 x 3.6, rounded) in font
@@ -3050,11 +3050,22 @@ static void draw_action(const Oke *me)
     if (me->hp <= 0) {
         ed_string_at(ACTION_DEFEATED, 0, text, sizeof text);
     } else {
-        int act[2], n = 0;
-        int body = me->down_left > 0.0f ? 0x5B : me->motion.script >= 0 ? me->motion.script : 0;
-        act[n++] = body;
-        if (me->firing >= 0 && me->firing < 5 && body != 0x2A + me->firing)
-            act[n++] = 0x2A + me->firing;
+        /* FUN_0883f0b4: the body motion, the queued turn (+0xb59c) in its place when the
+         * body is idle or after it, then the weapon layer's script while it is a fire
+         * script 0x2A-0x2E (so "Shoot" goes between volleys, while the aim script
+         * holds the gun). */
+        int act[3], n = 0;
+        bool down = me->down_left > 0.0f;
+        act[n++] = down ? 0x5B : me->motion.script >= 0 ? me->motion.script : 0;
+        if (me->motion.turn_queue != -1) {
+            if (act[0] == 0)
+                act[0] = me->motion.turn_queue;
+            else
+                act[n++] = me->motion.turn_queue;
+        }
+        int ws = down ? 0x5B : me->motion.wscript;
+        if (ws >= 0x2A && ws <= 0x2E)
+            act[n++] = ws;
         char join[8];
         ed_string(ACTION_JOIN, join, sizeof join);
         for (int i = 0; i < n; i++) {

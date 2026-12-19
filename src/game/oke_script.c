@@ -584,7 +584,12 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
 {
     memset(m, 0, sizeof *m);
     m->s = s;
-    m->script = -1;
+    /* CBattleOkeAction's constructor (FUN_08859200) sets the body script to 0 and the
+     * weapon script to -1, so the idle script plays from the start: its one pose
+     * command (pose 0) is done at once (FUN_08858bb4) and starts over every frame,
+     * each time from the skeleton as it stands (gap 2: a launcher's bone, left out of
+     * the weapon poses, eases back up after a volley instead of snapping). */
+    m->script = s ? 0 : -1;
     m->turn_queue = -1;
     m->wscript = -1;
     m->gravity = GRAVITY;

@@ -337,6 +337,17 @@ showed Attack Low for 0.87 s on Windows where PPSSPP showed 0.69 s. Now 0.73 s o
 compared with PPSSPP after the change. Walking isn't changed by it (the walk loop
 never reaches its end while the Move runs); see "Walking speed" below for its gap.
 
+**The idle script from the start** (2026-12-19). `CBattleOkeAction`'s constructor
+(`FUN_08859200`) sets the body script to 0 and the weapon script to -1, so the idle
+script plays from the battle's first frame. The port used to start with no body script
+(-1) until something played one, so an OKE that only stood and fired never ran it. That
+matters for bones the weapon poses leave out (FLAG), such as Ferdiad's launcher (bone
+15): they show the body layer, and the idle script's pose 0 blends them every frame
+from the skeleton as it stands (6 frames, started over each frame). After the aim
+(which turns the launcher level) a launcher volley now eases it back up over about
+0.4 s, as PPSSPP does (0.4-0.5 s), instead of snapping up at once (test
+`battle_fire_turn`).
+
 ### Walking speed (2026-12-19)
 
 Body 31 walked at 21.5 units/s in the port and 22.5-22.9 in PPSSPP (Windows, HUD
@@ -1462,9 +1473,12 @@ screen. See "Music" in `docs/screens.md`.
 - **Action** (`CIndicatorAction`, `FUN_08900240`): the action names (table
   `0x08c7f248`, "Defeated" once down) centred on x 0xF3 just above window 2, and the
   speed "%dKM" right-aligned at (+0x125, +0x14). **Real**, except which action is
-  shown: the port uses the body's motion script number (the game's index into the same
-  table) and Shoot 1-5 while a weapon fires (**guess** for the second action
-  `+0xb59c`, not shown). Not ported: the two `bs_trnbrk` marks and the flying height.
+  shown: as `FUN_0883f0b4`, the body's motion script number (the game's index into the
+  same table; 0x5B while knocked down), the queued turn (`+0xb59c`) in its place when
+  that is 0 (idle) or after it, then the weapon layer's script while it is Shoot 1-5
+  (0x2A-0x2E). Before 2026-12-19 the port showed Shoot while a weapon fired and never
+  the queued turn, so between launcher volleys (the aim script holding the gun) it
+  kept "Shoot 1" where PPSSPP shows the body motion alone. Not ported: the two `bs_trnbrk` marks and the flying height.
 - **Weapons** (`CIndicatorWeapon`, `FUN_0891315c`), in window 3: per weapon slot a
   row 14 high: the ammunition bar (alpha 0x4D, `bs_wepguage`), the `bs_icon0` icon
   (`FUN_08914174`; the readied weapon blinks on a 0.5 s clock) and the count in
