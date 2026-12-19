@@ -857,10 +857,12 @@ void savedata_set_test_stage(int stage)
         put_word((uint8_t *)&g_save.db + TEST_STAGE, (uint32_t)stage);
 }
 
+/* CBattleParam +4 as the save holds it: the battle takes it with no range check
+ * (FUN_0887e2f0), only the setter refuses sizes outside 180-540 (FUN_0887e2b8). */
 int savedata_test_map_size(void)
 {
     float f = get_float(battle_param() + 4);
-    return f >= 180.0f && f <= 540.0f ? (int)f : 540;
+    return f > 0.0f && f < 100000.0f ? (int)f : 540;
 }
 
 void savedata_set_test_map_size(int metres)

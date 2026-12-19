@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: map size used as the save holds it (gap 2, "Test size 900")
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-map-size` (not merged)
+- **What changed:** `battle_map_size()` in `src/game/battle_sim.c` (the size with no
+  range check, 540 only when unset) replaces the 180-540 clamps in the placement,
+  the out-of-field clock, the barricade and the radar (`battle.c`);
+  `savedata_test_map_size()` returns the saved size as it is; the Test Program
+  passes a size the menu can't offer straight to the battle (180 / 360 / 540 still
+  go through the stage's forced size as before). New ctest `battle_map_size`.
+  `docs/battle.md`: the spawn row, and the parked wide-angle side-hit difference.
+- **Why:** gap 2 noted that with an edited save's map size of 900, PPSSPP put the
+  enemy 400 m away and the port 240 m. The game's Test flow (`FUN_08823774`) copies
+  the whole `CBattleParam`, and the placement (`FUN_08869a28`) scales the spots by
+  `FUN_0887e2f0` (+4) / 540 with no check; only the menu's setter `FUN_0887e2b8`
+  refuses sizes outside 180-540. 240 x 900 / 540 = 400.
+- **Real or guess or not tested:** the reading is real. Only reachable with an edited
+  save. The test checks 180 / 360 / 540 / 900 (80 / 160 / 240 / 400 apart); on main
+  900 gave 240. Not run on Windows; not compared with PPSSPP beyond the gap 2 note.
+- **Test:** `ctest -R battle_map_size` (or `chexa-battle-test --map-size -v`).
+
 ## 2026-12-19: hit reactions: a flinch starts again on each hit, sides un-mirrored (gap 2, side hits)
 
 - **Date:** 2026-12-19

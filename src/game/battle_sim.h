@@ -482,6 +482,7 @@ float battle_time_limit(const Battle *b);
 
 /* One step of dt seconds. Sets b->result once the battle is over. */
 void battle_sim_step(Battle *b, float dt);
+float battle_map_size(const Battle *b); /* CBattleParam +4, as it stands (540 if unset) */
 
 /* The per-CPU chip speed (FUN_08856704) and PGCHIP::CRange step -> distance
  * (FUN_089fc37c), both from tables read out of the EBOOT at run time. */
