@@ -47,6 +47,15 @@ extern bool g_battle_hints;
  * 80, 160, 320 and 640 m (0x08bf4100). */
 int battle_radar_pick_level(int level, float d, int fixed);
 
+/* CIndicatorMarker's draw (FUN_089056a0): the OKEs pass 0 (the watched OKE's
+ * opponents) or pass 1 (its team) badges, in index order, before the screen test.
+ * side[i] is each OKE's team, shown[i] whether it's on the radar's list (alive);
+ * target is the watched OKE's lock target (-1 none), pad the scene's pad OKE
+ * (FUN_0885fd78, -1 none). Returns the count; *self is the slot of the watched OKE
+ * in list (it gets bs_mark3), or -1. */
+int battle_marker_pick(int count, const int *side, const bool *shown, int watched, int target, int pad,
+                       int pass, int *list, int *self);
+
 /* One main-loop step. Returns 0 when the player backs out to the title. */
 int battle_mode_update(float dt);
 

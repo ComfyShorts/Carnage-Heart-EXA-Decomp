@@ -3,6 +3,9 @@
  *     level table at 0x08bf4100 ({range, low, high}: 80 0 80, 160 70 160, 320 140 320,
  *     640 280 inf). Without the EBOOT the port's fallback copy of those numbers is
  *     used; with --elf the game's own table is read.
+ *   - which OKEs the marker badges (CIndicatorMarker draw FUN_089056a0): opponents,
+ *     then the watched OKE's team, without its lock target and the scene's pad OKE
+ *     (FUN_0885fd78); the watched OKE itself, unless it's the pad OKE, with bs_mark3.
  *
  *   chexa-hud-test [--elf EBOOT.elf] [-v] */
 #include <stdio.h>
@@ -52,6 +55,32 @@ int main(int argc, char **argv)
     CHECK(battle_radar_pick_level(-1, 500.0f, 1) == 0, "setting 2 = 1 fixes level 0");
     CHECK(battle_radar_pick_level(0, 500.0f, 3) == 2, "setting 2 = 3 fixes level 2");
 
+    {
+        /* 2 v 2: OKEs 0, 1 on side 0, OKEs 2, 3 on side 1 */
+        int side[4] = {0, 0, 1, 1}, list[8], self, n;
+        bool shown[4] = {true, true, true, true};
+        /* a CPU battle (no pad OKE) watching OKE 0, locked on 2 */
+        n = battle_marker_pick(4, side, shown, 0, 2, -1, 0, list, &self);
+        CHECK(n == 1 && list[0] == 3 && self == -1, "opponents: OKE 3 only (2 is the lock target)");
+        n = battle_marker_pick(4, side, shown, 0, 2, -1, 1, list, &self);
+        CHECK(n == 2 && list[0] == 0 && list[1] == 1 && self == 0,
+              "team: the watched OKE 0 and OKE 1, bs_mark3 on OKE 0");
+        /* the player drives OKE 0 and watches it */
+        n = battle_marker_pick(4, side, shown, 0, -1, 0, 1, list, &self);
+        CHECK(n == 1 && list[0] == 1 && self == -1, "pad OKE watched: no badge, no bs_mark3 on it");
+        /* the player drives OKE 0 and watches team-mate 1 */
+        n = battle_marker_pick(4, side, shown, 1, -1, 0, 1, list, &self);
+        CHECK(n == 1 && list[0] == 1 && self == 0, "watching mate 1: its badge with bs_mark3, none on pad OKE 0");
+        /* watching an opponent: its team is the marker's team */
+        n = battle_marker_pick(4, side, shown, 2, -1, 0, 0, list, &self);
+        CHECK(n == 1 && list[0] == 1 && self == -1, "watching OKE 2: the other side minus pad OKE 0 = OKE 1");
+        n = battle_marker_pick(4, side, shown, 2, -1, 0, 1, list, &self);
+        CHECK(n == 2 && list[0] == 2 && list[1] == 3 && self == 0, "watching OKE 2: its team, bs_mark3 on 2");
+        /* a wrecked OKE isn't on the list */
+        shown[1] = false;
+        n = battle_marker_pick(4, side, shown, 0, -1, -1, 1, list, &self);
+        CHECK(n == 1 && list[0] == 0 && self == 0, "OKE 1 gone: only the watched OKE 0");
+    }
     printf(failures ? "FAILED\n" : "OK\n");
     return failures ? 1 : 0;
 }
