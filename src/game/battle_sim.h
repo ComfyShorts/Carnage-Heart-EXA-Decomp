@@ -79,6 +79,7 @@ typedef struct Oke {
      * and its momentum (+0x2c). Ticks at 30 Hz. */
     float sight_yaw, sight_goal, sight_goal_prev, sight_step, sight_bonus, sight_dist;
     float mark_x, mark_y, mark_bonus, sight_clock;
+    float chip_clock; /* the chips' 30 Hz frames (FUN_0883eb2c -> FUN_08840494, battle_sim_step) */
     /* the sight's pitch (+0x54, degrees up), its target pitch now and last frame
      * (+0x5c / +0x64), last step and momentum (+0x6c / +0x28); the mark's height in
      * the world (+0x74) */

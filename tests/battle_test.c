@@ -5310,6 +5310,48 @@ static int fire_turn_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* The chips run once a 30 Hz game frame (FUN_0883eb2c -> FUN_08840494 -> FUN_088573dc
+ * with the frame's step), on the frames the sight, scripts and shots run; between
+ * them, on the display's other 60 Hz step, the program doesn't move. The lesson OKEs'
+ * own programs, stepped at 1/60 s for 4 s. */
+static int chip_frames_test(int verbose)
+{
+    static Battle b;
+    memset(&b, 0, sizeof b);
+    load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec);
+    load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
+    b.oke[1].side = 1;
+    b.time_limit = 600.0f;
+    battle_sim_start(&b, 1);
+    int fails = 0, frames = 0, moved = 0, between = 0;
+    for (int f = 0; f < 240; f++) {
+        float before[2];
+        for (int i = 0; i < 2; i++)
+            before[i] = b.oke[i].vm.accum + (float)b.oke[i].vm.prog[b.oke[i].vm.current].current * 4096.0f +
+                        (float)b.oke[i].vm.current * 1048576.0f;
+        float sight = b.oke[0].sight_clock;
+        battle_sim_step(&b, 1.0f / 60.0f);
+        bool frame = b.oke[0].sight_clock < sight; /* the 30 Hz frame came round this step */
+        frames += frame;
+        for (int i = 0; i < 2; i++) {
+            float now = b.oke[i].vm.accum + (float)b.oke[i].vm.prog[b.oke[i].vm.current].current * 4096.0f +
+                        (float)b.oke[i].vm.current * 1048576.0f;
+            if (now != before[i]) {
+                moved++;
+                between += !frame;
+            }
+        }
+    }
+    bool ok = b.oke[0].vm.speed > 0 && frames == 120 && moved > 0 && between == 0;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s chips: speed %d, %d game frames in 240 steps, the programs moved %d times, %d of them between frames "
+               "(want 120 frames, none between)\n",
+               ok ? "  " : "FAIL", (int)b.oke[0].vm.speed, frames, moved, between);
+    printf("chip-frames: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5453,6 +5495,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--turn-speed")) all = 58;
         else if (!strcmp(argv[i], "--walk-speed")) all = 59;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
+        else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5536,6 +5579,7 @@ int main(int argc, char **argv)
                 : all == 57 ? auto_rotate_test(verbose)
                 : all == 58 ? turn_speed_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
+                : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)

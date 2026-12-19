@@ -4030,7 +4030,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->last_x = x;
     o->last_y = y;
     o->vel_x = o->vel_y = 0.0f;
-    o->sight_clock = o->mark_bonus = 0.0f;
+    o->sight_clock = o->chip_clock = o->mark_bonus = 0.0f;
     o->mark_x = x + sinf(heading * DEG) * 200.0f;
     o->mark_y = y - cosf(heading * DEG) * 200.0f;
     o->mark_z = ground_at(b, x, y);
@@ -5870,9 +5870,17 @@ void battle_sim_step(Battle *b, float dt)
     b->time += dt;
     b->n_dmg_log = 0; /* FUN_088689c8 -> FUN_089ecf34 */
     uint64_t perf_t0 = PERF_BEGIN();
-    for (int i = 0; i < b->count; i++)
-        if (b->oke[i].hp > 0 && b->oke[i].stun_left <= 0.0f) /* FUN_08840494: not while stunned */
-            pgchip_update(&b->oke[i].vm, dt, &b->oke[i].base, b->history[i]);
+    /* The chips run once a game frame with the frame's step (FUN_0883eb2c ->
+     * FUN_08840494 -> CBattleOkePgChip::Update FUN_088573dc, 1/30 s at 30 fps), on the
+     * same 30 Hz frames as the sight, the scripts and the shots. Run every 60 Hz step
+     * a chip could act half a frame early, and a fire chip's turn started a frame
+     * sooner than in PPSSPP (gap 2, after PR 209). */
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f)
+            if (o->hp > 0 && o->stun_left <= 0.0f) /* FUN_08840494: not while stunned */
+                pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
+    }
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)
         oke_step(&b->oke[i], dt);
