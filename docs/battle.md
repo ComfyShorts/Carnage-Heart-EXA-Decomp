@@ -1405,8 +1405,11 @@ screen. See "Music" in `docs/screens.md`.
     up only OUT OF FIELD shows.
   - Short ones from the OKE's event record (`+0xb554`), as `bs_mtxt0` rows (64 x 12)
     at x 416 from y 142, 14 apart, at most 5: shown 0.25 s, hidden 0.15 s, shown 1.5 s,
-    faded out in 0.25 s. A launcher slot that runs out of rounds (`FUN_08848a68`, the
-    only place the game reports it) gives "WPN n NoAMO". A broken part reports the
+    faded out in 0.25 s. A slot that runs out of rounds gives "WPN n NoAMO": a gun
+    when its last round is shot (`FUN_08851d30` after `FUN_0883a448` sets its out flag;
+    not for the launchers' extra slot, `FUN_08842950`), a launcher when its last rounds
+    are loaded (`FUN_08848a68`). (Corrected 2026-12-19 after the Windows test: the
+    first version only reported the launchers.) A broken part reports the
     first weapon mounted on it (`FUN_088412b0`), which the game also registers as kind
     0, so it shows "WPN n NoAMO" too (the "WPN n DMG" rows are never used: as the code
     reads); a broken part without a weapon gives "SHLD DMG".

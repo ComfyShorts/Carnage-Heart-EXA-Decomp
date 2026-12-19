@@ -6,6 +6,19 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle HUD: "WPN n NoAMO" also when a gun runs out (PR 186 fix)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-warnings` (not merged)
+- **What changed:** `battle_sim.c` `fire_step`: a slot whose last round is shot raises its
+  empty event (`FUN_08851d30`: `FUN_0883a448` sets the out flag when `+0x44` reaches 0,
+  then `FUN_0883cd50` unless `FUN_08842950` says it is a launcher's extra slot 4/5).
+  `battle_warning` test checks it. battle.md corrected.
+- **Why:** the owner's Windows test: PPSSPP shows "WPN 3 NoAMO" when Hornet (slot 3) runs
+  out and "WPN 1 NoAMO" for Tungsten; the PR showed nothing (only launchers reported).
+- **Tested:** see the PR. The red weapon name of an empty slot (CIndicatorWeaponName) is
+  part of the weapon name window, not ported yet (next gap 2 item).
+
 ## 2026-12-19: Battle HUD: the warning messages (OVER HEAT and the others, gap 2, 2.12)
 
 - **Date:** 2026-12-19

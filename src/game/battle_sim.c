@@ -2696,6 +2696,11 @@ static void fire_step(Oke *o, float dt)
     if (ready[w] && o->burst_left > 0 && o->ammo[w] > 0 && may_fire(o, w)) {
         shoot(o, w, o->weapon[w], 1);
         o->ammo[w]--;
+        /* FUN_08851d30 after FUN_0883a448: the slot ran out (its +0x44 down to 0) ->
+         * SetWeaponEmpty (FUN_0883cd50), unless it is the launchers' extra slot
+         * (FUN_08842950: ability 9, slot 4 or 5) */
+        if (o->ammo[w] < 1 && w >= 0 && w < 5)
+            o->ev_empty[w]++;
         o->burst_left--;
         o->weapon_cool[w] = shot_interval(o, w);
     }
