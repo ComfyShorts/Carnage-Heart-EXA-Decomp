@@ -16,6 +16,7 @@
 #define GAME_BATTLE_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Starts at the Battle Mode top menu. Registers its own render node. */
 void battle_mode_start(void);
@@ -55,6 +56,11 @@ int battle_radar_pick_level(int level, float d, int fixed);
  * in list (it gets bs_mark3), or -1. */
 int battle_marker_pick(int count, const int *side, const bool *shown, int watched, int target, int pad,
                        int pass, int *list, int *self);
+
+/* The OKE model's colour, ABGR (FUN_08851d30): white, mixed towards orange
+ * (255, 128, 0) from 70% heat (heat / limit) to 100%, or 0xffffc0c0 while a Shield
+ * runs. */
+uint32_t battle_oke_tint(float heat_ratio, bool shielded);
 
 /* One main-loop step. Returns 0 when the player backs out to the title. */
 int battle_mode_update(float dt);

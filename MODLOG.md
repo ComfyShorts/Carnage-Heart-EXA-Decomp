@@ -27,6 +27,51 @@ requests on GitHub are the record of what reached `main`.
   120/80). All 51 battle/hud ctests pass in the cloud. Not verified: bone count source,
   burning on a wreck. Not tested on Windows. Not compared with PPSSPP.
 
+## 2026-12-19: Battle: a mine's launch smoke at half size, 1.5 s (gap 2, 2.6/2.7)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-smoke` (not merged)
+- **What changed:**
+  - `src/game/battle_sim.c` `mine_smoke()`: the smoke a mine trails for its first 0.15 s
+    (effect 0x22, `ef_smk00`) is played with a life of 1.5 s and size 0.5.
+  - `battle_sim.h`: `MINE_SMOKE_FX`, `MINE_SMOKE_LIFE`, `MINE_SMOKE_SCALE`.
+  - `tests/battle_test.c` `ground_mines_test`: each mine plays 5 half-size launch puffs
+    with a 1.5 s life. The jump and pop-up smoke (also 0x22) stays full size.
+- **Why:** in the gap 2 shots the port's mine and Avalanche launches made a large white
+  glare where PPSSPP shows thin puffs. `CBattleDispenser::Update` (`FUN_088167a8`) plays
+  this smoke with `FUN_08b0fe5c(1.5, ..., 0x22, matrix, ..., 1)`. The matrix is the mine's
+  own (`+0x60`) with its three diagonal entries halved, and the last argument is 1. For a
+  camera-facing effect (type 2), that flag makes the draw (`FUN_08b11198`, `+0x4a & 1`)
+  size the camera's axes by the matrix's row lengths. A dispenser's matrix starts as the
+  identity (`FUN_08815948`) and only turns while a ground mine rolls, so the smoke is
+  half size. The port played it at full size with no life limit.
+- **Tested:** `battle_ground_mines` and all battle/hud ctests pass in the cloud. The
+  cloud shots of a Valkyrie launch are too small to judge. Not tested on Windows and not
+  compared with PPSSPP. Not done: a mine already rolling within its first 0.15 s would
+  be a little larger in the game, because the port doesn't keep the roll.
+
+## 2026-12-19: Battle: hot OKEs turn orange (gap 2, 2.12)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-heat-glow` (not merged)
+- **What changed:**
+  - `src/game/battle.c`: new `battle_oke_tint()`. Each frame the game sets the OKE
+    model's colour (`FUN_08851d30` → `FUN_08a6aa2c` → every material's colour): white,
+    and from 70% heat (`FUN_0883d8e0`, heat / limit) a mix towards orange, t = (ratio -
+    0.7) / 0.3 up to 1: red 255, green 255 - 127 t, blue 255 (1 - t); a running Shield
+    sets 0xffffc0c0 over it. The port only had the shield colour.
+  - `tests/hud_test.c`: 7 checks of the colour.
+- **Why:** gap 2 row 2.12: PPSSPP tints the OKE from about 75% heat to solid orange at
+  100%; the port had no tint.
+- **Tested:** `hud_radar` passes. Cloud shots with the heat forced (temporary hack,
+  removed) to 0, 85% and 100% show the Test Program target's white bands turning orange
+  (`/mnt/project-files/readme-gaps/heat-glow/`). Not tested on Windows; not compared with
+  PPSSPP after the fix.
+- **Docs updated:** battle.md (heat and shield lines).
+- **Known gaps:** the red "OVER HEAT" text (HUD `CIndicatorWarning`, also behind the
+  HIT / DAMAGE list) is not ported yet. The port's heat reached 100% sooner than
+  PPSSPP's in the 2.12 shots (30.5 s against 34.9 s); not traced yet.
+
 ## 2026-12-19: Battle: the barricade pushes OKEs back instead of pinning them (gap 2, 2.7b)
 
 - **Date:** 2026-12-19
