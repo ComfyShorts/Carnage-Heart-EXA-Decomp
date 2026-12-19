@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: melee swings hit team-mates (gap 2, melee friendly fire)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-melee-ff` (not merged)
+- **What changed:** `melee_frame` in `src/game/battle_sim.c` no longer skips OKEs of
+  the attacker's team; it still skips the attacker itself and OKEs at 0 HP (as the
+  bullet test does). New ctest `battle_melee_mate`. `docs/battle.md`: the melee
+  team row and the targets row.
+- **Why:** gap 2 found that bullets and melee in the game have no team test (bullets
+  ported in PR 195). `CBattleScene::Collision` (`FUN_08865a2c`) takes its melee pairs
+  from an AABB tree of attack-segment bounds (scene `+0x84`, filled by
+  `FUN_0883f9a0`) against body bounds (scene `+0x58`, `FUN_0883f7e0`); the pair
+  maker `FUN_08b0cd68` tests bounds only, and the loop skips a pair only when both
+  are the same OKE (`+0x18`).
+- **Real or guess or not tested:** the reading is real. Keeping the 0 HP skip
+  follows the port's bullet test; whether a wreck's body bounds stay in the tree
+  was not traced. The test: the lesson Agrios
+  swings at the drone 10 ahead after the drone joins its team, and hits it (0 hits
+  on main). Not run on Windows; not compared with PPSSPP.
+- **Test:** `ctest -R battle_melee_mate` (or `chexa-battle-test --melee-mate -v`).
+
 ## 2026-12-19: map size used as the save holds it (gap 2, "Test size 900")
 
 - **Date:** 2026-12-19

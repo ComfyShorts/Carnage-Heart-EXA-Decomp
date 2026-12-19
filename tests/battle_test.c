@@ -4905,6 +4905,35 @@ static int map_size_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --melee-mate: a swing hits a team-mate in its way. The game pairs attack
+ * segments with every body in its AABB tree and skips only the attacker itself
+ * (FUN_08865a2c), so the lesson Agrios's swing (circle, drone 10 ahead) still hits
+ * the drone after the drone joins the Agrios's team at the swing's start. */
+static int melee_mate_test(int verbose)
+{
+    static Battle b;
+    if (!lesson_battle(&b, 10.0f))
+        return -1;
+    Oke *a = &b.oke[0], *d = &b.oke[1];
+    int hp0 = d->hp, script = -1;
+    b.pad_buttons = 0x2000; /* circle */
+    for (float t = 0; t < 2.0f; t += DT) {
+        if (t > 0.1f)
+            b.pad_buttons = 0;
+        battle_sim_step(&b, DT);
+        if (a->motion.script >= 0x22 && a->motion.script <= 0x24 && script < 0) {
+            script = a->motion.script;
+            d->side = a->side; /* now a team-mate */
+        }
+    }
+    bool ok = script == 0x24 && d->side == a->side && a->melee_hits > 0 && d->hp < hp0;
+    if (verbose || !ok)
+        printf("%s team-mate 10 ahead: script 0x%02x, %d hits, HP %d -> %d\n", ok ? "  " : "FAIL", script,
+               a->melee_hits, hp0, d->hp);
+    printf("melee-mate: %d failures\n", !ok);
+    return ok ? 1 : -1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5043,6 +5072,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
         else if (!strcmp(argv[i], "--hit-reactions")) all = 54;
         else if (!strcmp(argv[i], "--map-size")) all = 55;
+        else if (!strcmp(argv[i], "--melee-mate")) all = 56;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5122,6 +5152,7 @@ int main(int argc, char **argv)
                 : all == 52 ? bullet_boxes_test(verbose)
                 : all == 54 ? hit_reactions_test(verbose)
                 : all == 55 ? map_size_test(verbose)
+                : all == 56 ? melee_mate_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)
