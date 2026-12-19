@@ -5087,6 +5087,49 @@ static int turn_speed_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Walking speed (--walk-speed) ----
+ * Body 31 walks on its feet alone (script 1: four 5-frame poses, each planting a foot
+ * with 0x20F; load 80 makes them 4 frames). The game moves the body by the planted
+ * feet (FUN_0884f434) and counts a foot's time as spent under 1e-5. Measured on
+ * Windows (2026-12-19, Ferdiad = body 31): PPSSPP 22.5-22.9 units/s by the HUD
+ * distance, no frame under 80 km/h on the HUD; the port 21.5, dipping to 42 km/h once
+ * every 8 frames, where the foot just lifted stayed planted one more step (float dust)
+ * and the mean of the two feet nearly stopped the body. Forward and back, 2-4 s. */
+static int walk_speed_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int dir = 2; dir <= 3; dir++) {
+        sw_setup(&b, 31, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        b.oke[1].x = o->x + 300.0f; /* out of the way */
+        o->base.ops->move(&o->base, dir, 2000);
+        /* the last 2 s; the slowest 1/30 s frame (two display steps), as the HUD's
+         * speed would show it */
+        float x0 = 0.0f, y0 = 0.0f, fx = 0.0f, fy = 0.0f, low = 1e9f;
+        for (int f = 0; f < 4 * 60; f++) {
+            if (f == 2 * 60) {
+                x0 = o->x;
+                y0 = o->y;
+            }
+            if (f % 2 == 0) {
+                fx = o->x;
+                fy = o->y;
+            }
+            battle_sim_step(&b, SW_DT / 2.0f);
+            if (f >= 2 * 60 && f % 2 == 1)
+                low = fminf(low, hypotf(o->x - fx, o->y - fy) * 30.0f * 3.6f);
+        }
+        float speed = hypotf(o->x - x0, o->y - y0) / 2.0f;
+        bool ok = speed > 22.0f && speed < 23.2f && low > 60.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s walk %s: %.2f units/s (want 22.0..23.2), slowest frame %.0f km/h (want over 60)\n", ok ? "  " : "FAIL",
+                   dir == 2 ? "forward" : "back", speed, low);
+    }
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5228,6 +5271,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--melee-mate")) all = 56;
         else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
         else if (!strcmp(argv[i], "--turn-speed")) all = 58;
+        else if (!strcmp(argv[i], "--walk-speed")) all = 59;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5310,6 +5354,7 @@ int main(int argc, char **argv)
                 : all == 56 ? melee_mate_test(verbose)
                 : all == 57 ? auto_rotate_test(verbose)
                 : all == 58 ? turn_speed_test(verbose)
+                : all == 59 ? walk_speed_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)

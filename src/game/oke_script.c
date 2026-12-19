@@ -1171,9 +1171,17 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         blend_step(m, st);
         ext_step(m);
         walk_step(m, x, y, *heading);
+        /* FUN_0884f434: a planted foot's time goes down by the step and counts as
+         * spent under 1e-5 (stored as 0). Without that rule the float dust of n
+         * steps kept the foot that had just been lifted planted one step more, and
+         * the mean with the new foot nearly stopped the body once a step (gap 2:
+         * the HUD speed fell to 42 km/h every 8 frames). */
         for (int i = 0; i < 4; i++)
-            if (m->foot_t[i] > 0.0f)
-                m->foot_t[i] = fmaxf(0.0f, m->foot_t[i] - st);
+            if (m->foot_t[i] > 0.0f) {
+                m->foot_t[i] -= st;
+                if (m->foot_t[i] < 1e-5f)
+                    m->foot_t[i] = 0.0f;
+            }
     }
     while (*heading > 180.0f)
         *heading -= 360.0f;
