@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Battle: a gun's muzzle flash lights the shooter's model (gap 2, 2.2b)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-muzzle-light` (not merged)
+- **What changed:**
+  - New `src/game/fx_light.c/.h`: CEffectLightUser (Play `FUN_08b1837c`, Update
+    `FUN_08b185d0`, colours `FUN_08b186d0`): up to 8 timed lights, faded by the time left,
+    the first two drawn.
+  - `battle_sim.c`: the muzzle flash's effect is marked with its shooter
+    (`BattleFx.light_oke`, renderer only).
+  - `battle.c`: `oke_light_update` plays a white directional light for the flash model's
+    length on the shooter's model and fades it each frame; `oke_light_push` turns the
+    first two on in GE lights 2 and 3 around that OKE's model (`FUN_08a6a074`).
+  - `tests/battle_test.c` `--muzzle-light`, ctest `battle_muzzle_light`. Docs: battle.md
+    "Effects", battle-coverage row 7.
+- **Why:** gap 2 row 2.2b: the 185 mm Shell's flash looked bigger and brighter in PPSSPP.
+  The flash model is the same (`ef_mzl02` for weapons 17-18, checked against the jump table
+  of `FUN_0884cc40`); the light that goes with it was missing. Whether it explains all of
+  the difference in the shots is not known (it lasts 3 frames).
+- **Tested:** `battle_muzzle_light` passes (list rules, fading, 38 flashes in arena battles
+  marked for their shooter, lengths 0.067-0.167 s); all 52 battle/hud/replay ctests pass.
+  A cloud run of mission 43 plays the lights (temporary log, removed). Not tested on
+  Windows. Not compared with PPSSPP.
+
 ## 2026-12-19: Battle: the barricade pushes OKEs back instead of pinning them (gap 2, 2.7b)
 
 - **Date:** 2026-12-19
