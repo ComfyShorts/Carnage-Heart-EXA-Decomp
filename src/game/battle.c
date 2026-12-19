@@ -5,6 +5,7 @@
 #include "battle_menu.h"
 #include "battle_pause.h"
 #include "battle_warning.h"
+#include "battle_weapon_name.h"
 #include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
@@ -429,6 +430,7 @@ static void radar_reset(void);
 static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
+static WeaponName g_wname; /* CIndicatorWeaponName (see draw_weapon_name) */
 static BattleWarning g_warn; /* CIndicatorWarning */
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
 static struct {
@@ -597,6 +599,7 @@ static bool start_battle(void)
     chip_trail_attach();
     console_reset();
     g_weapon_clock = 0.0f;
+    weapon_name_reset(&g_wname);
     battle_warning_reset(&g_warn);
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
@@ -3195,6 +3198,70 @@ static void draw_weapons(const Oke *me)
     }
 }
 
+/* CIndicatorWeaponName (battle_weapon_name.c): the readied weapon's name above the
+ * weapon window, drawn right after it (FUN_08916788 calls FUN_0891464c after
+ * FUN_0891315c, both under window 3's switch). The box and the name are drawn at once;
+ * the weapon window's numbers wait in the font queue and come after (FUN_08903708). */
+#define WNAME_TIME 0x003F11B8u    /* 0x08bf51b8: the swap's seconds (0.15) */
+#define WNAME_W_UV 0x003F11BCu    /* 0x08bf51bc: "W" in bs_font0 (u, v) */
+#define WNAME_SLOT_UV 0x003F11C4u /* 0x08bf51c4: the slot digits, 8 bytes a slot */
+
+const char *oke_weapon_name(int weapon); /* oke_parts.h (FUN_088d8c0c) */
+
+/* A bit per slot with a weapon mount (+0x9790 + slot x 0x30 != -1). */
+static unsigned weapon_mounts(const Oke *o)
+{
+    const OkeScripts *s = o->motion.s;
+    unsigned m = 0;
+    for (int i = 0; s && i < 5 && i < OKE_MOUNTS; i++)
+        if (s->mount_bone[i] >= 0)
+            m |= 1u << i;
+    return m;
+}
+
+static void weapon_name_tick(float dt)
+{
+    const Oke *me = &g_b.oke[g.watch];
+    weapon_name_update(&g_wname, g.watch, me->readied, weapon_mounts(me), ed_float(WNAME_TIME, 0.0f), dt);
+}
+
+/* FUN_08914b30 */
+static void draw_weapon_name_row(const Oke *me, const WeaponNameRow *r)
+{
+    if (r->slot < 0 || r->slot > 4)
+        return;
+    const char *name = oke_weapon_name(me->weapon[r->slot]);
+    if (!name)
+        return;
+    uint32_t a = (uint32_t)(int)(r->alpha * 255.0f) << 24;
+    uint32_t white = a | 0xFFFFFFu;
+    TextStyle st = text_style(0, 5, 10, 10, 0, 0, hud_color(5), 0);
+    int w = 0, h = 0;
+    text_measure(name, &st, &w, &h);
+    int x = 360 - w;
+    Picture *box = pic("parts/bs/bs_wind01.gim"), *font = pic("parts/bs/bs_font0.gim");
+    if (box)
+        picture_draw(box, x + 0x62, r->y, 0, BLEND_ALPHA, white, 0, 0);
+    st.color = me->ammo[r->slot] == 0 ? (a | 0x7474FFu) : white;
+    text_draw(name, &st, x + 0x73, r->y + 6, 0, NULL, NULL);
+    if (font) {
+        uint32_t d = WNAME_SLOT_UV + 8u * (uint32_t)r->slot;
+        int wu = (int)gamedata_word(WNAME_W_UV, 0), wv = (int)gamedata_word(WNAME_W_UV + 4, 0);
+        int du = (int)gamedata_word(d, 0), dv = (int)gamedata_word(d + 4, 0);
+        picture_draw_rect(font, x + 99, r->y + 12, 0, wu, wv, 8, 8, BLEND_ALPHA, white, 0, 0);
+        picture_draw_rect(font, x + 0x6b, r->y + 12, 0, du, dv, 8, 8, BLEND_ALPHA, white, 0, 0);
+    }
+}
+
+/* FUN_0891464c */
+static void draw_weapon_name(const Oke *me)
+{
+    WeaponNameRow rows[2];
+    int n = weapon_name_rows(&g_wname, me->readied, weapon_mounts(me), rows);
+    for (int i = 0; i < n; i++)
+        draw_weapon_name_row(me, &rows[i]);
+}
+
 /* CIndicatorPgChipConsole (create FUN_08907d08, update FUN_08908070, draw
  * FUN_08908244), in window 7: the last 9 chips each OKE ran (a ring per OKE,
  * FUN_08b7f100), oldest at the top, the watched OKE's shown. At each battle update
@@ -4201,8 +4268,10 @@ static void draw_hud(void)
         draw_chip_area(me, shown[WND_CHIPS_C3] ? WND_CHIPS_C3 : WND_CHIPS);
     if (console)
         draw_console(me);
-    if (shown[WND_WEAPON])
+    if (shown[WND_WEAPON]) {
         draw_weapons(me);
+        draw_weapon_name(me);
+    }
     if (shown[WND_STATUS]) {
         draw_status(me);
         draw_action(me);
@@ -4391,6 +4460,7 @@ static void replay_play(float dt)
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
         lock_update(dt);
+        weapon_name_tick(dt); /* FUN_08914470, with FUN_0891312c */
         warning_update(dt);
         smoke_update(dt);
         oke_light_update(dt);
@@ -4704,6 +4774,7 @@ int battle_mode_update(float dt)
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
                 lock_update(dt);
+                weapon_name_tick(dt); /* FUN_08914470, with FUN_0891312c */
                 warning_update(dt);
                 smoke_update(dt);
                 oke_light_update(dt);
