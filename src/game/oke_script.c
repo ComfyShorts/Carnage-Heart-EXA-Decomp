@@ -681,6 +681,19 @@ static float by_load(const OkeMotion *m, float v, int mod, float k)
     return v + (v * (100.0f / (float)m->load) - v) * k;
 }
 
+/* CBattleOke's turning push (vtable +0x1fc FUN_088485cc right, +0x1f4 FUN_088484f8
+ * left; the script commands 0x205 / 0x204 call them with value x 0x08cce2d0): `v` in
+ * the game's units for the time `t` (a time of 0 keeps the push and only sets the
+ * time), and its energy, |v| / 0x08cce2d0 x 0.6 x t (FUN_088414b8). */
+void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t)
+{
+    int ch = right ? 1 : 0;
+    if (t != 0.0f)
+        m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
+    m->spin_t[ch] = t;
+    m->energy_used += fabsf(v) / SPIN_SCALE * 0.6f * t;
+}
+
 /* FUN_08848844, at each pose command: the turn queued at +0xb59c (Rotate during a
  * walk, or a turn a Move interrupted).
  *   - The idle script plays (FUN_0884cee8 category 0): the turn script starts
@@ -707,11 +720,7 @@ static bool queued_turn(OkeMotion *m, float t)
         m->turn_queue = -1;
         return false;
     }
-    int ch = q == 5 ? 1 : 0;
-    if (t != 0.0f)
-        m->spin[ch] = (ch ? 1.0f : -1.0f) * m->walk_turn[second] * SPIN_SCALE / DEG;
-    m->spin_t[ch] = t;
-    m->energy_used += fabsf(m->walk_turn[second]) * 0.6f * t;
+    oke_motion_walk_turn(m, q == 5, m->walk_turn[second] * SPIN_SCALE, t);
     return false;
 }
 

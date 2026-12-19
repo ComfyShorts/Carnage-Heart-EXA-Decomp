@@ -4934,6 +4934,102 @@ static int melee_mate_test(int verbose)
     return ok ? 1 : -1;
 }
 
+/* --auto-rotate: Auto Rotate's running mode (FUN_08847064 / FUN_088503e4). Refused (12)
+ * without a lock; with one and b6 = 1 the body turns, standing, by its turn script
+ * until the target is inside the cone (b3 x 2 wide round b5 x 2 degrees), then the
+ * script stops; b6 = 0 turns the mode off; during a walk the turn is the turning push
+ * and the walk goes on; Cancel Lock On turns the mode off. The target is held still. */
+static float ar_bearing(const Oke *o, const Oke *e)
+{
+    float h = atan2f(e->x - o->x, -(e->y - o->y)) / 0.017453292f - o->heading;
+    while (h > 180.0f) h -= 360.0f;
+    while (h < -180.0f) h += 360.0f;
+    return h;
+}
+
+static int auto_rotate_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+#define AR_CHECK(cond, ...)                                                                                         \
+    do {                                                                                                              \
+        bool ok_ = (cond);                                                                                            \
+        fails += !ok_;                                                                                                \
+        if (verbose || !ok_) {                                                                                        \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                                       \
+            printf(__VA_ARGS__);                                                                                      \
+            printf("\n");                                                                                             \
+        }                                                                                                             \
+    } while (0)
+    static const struct {
+        const char *name;
+        float ahead, right; /* where the target stands */
+        int half, dir2;     /* b3, b5 */
+        int b6;
+        bool walk;
+    } k[] = {
+        {"standing, target 90 right, cone 15 ahead", 0.0f, 80.0f, 15, 0, 1, false},
+        {"standing, target 90 left, cone 15 ahead", 0.0f, -80.0f, 15, 0, 1, false},
+        {"standing, target ahead, cone 15 round 90 right", 80.0f, 0.0f, 15, 45, 1, false},
+        {"mode off (b6 0), target 90 right", 0.0f, 80.0f, 15, 0, 0, false},
+        {"walking forward, target 90 right, cone 15 ahead", 0.0f, 80.0f, 15, 0, 1, true},
+    };
+    for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+        sw_setup(&b, 0, 1, 1, 0);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        kt_place(&b, 1, k[i].ahead, k[i].right);
+        float ex = e->x, ey = e->y, h0 = o->heading;
+        PgChipRange r = {{0, (uint8_t)k[i].half, 0, (uint8_t)k[i].dir2}};
+        if (i == 0) {
+            int res = ops->auto_rotate(&o->base, r, 1);
+            AR_CHECK(res == 0xC && !o->auto_rot, "no lock: refused (%d), mode %d", res, o->auto_rot);
+        }
+        o->locked = true;
+        o->target = 1;
+        int res = ops->auto_rotate(&o->base, r, k[i].b6);
+        bool on = o->auto_rot, turned_script = false, walked = false;
+        if (k[i].walk)
+            ops->move(&o->base, 0, 400);
+        for (int f = 0; f < 120; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            turned_script |= o->motion.script == 5 || o->motion.script == 6;
+            walked |= o->motion.script >= 1 && o->motion.script <= 4;
+        }
+        float a = ar_bearing(o, e) - (float)(k[i].dir2 * 2);
+        while (a > 180.0f) a -= 360.0f;
+        while (a < -180.0f) a += 360.0f;
+        bool still = o->motion.script != 5 && o->motion.script != 6 && !o->auto_turning;
+        if (k[i].b6 != 1)
+            AR_CHECK(res == 0 && !on && fabsf(o->heading - h0) < 0.5f && !turned_script,
+                     "%s: result %d, mode %d, turned %.1f degrees", k[i].name, res, on, o->heading - h0);
+        else if (k[i].walk)
+            AR_CHECK(res == 0 && on && walked && !turned_script && fabsf(a) < (float)k[i].half,
+                     "%s: walked %d, turn script %d, target %.1f off the cone's centre (half %d)", k[i].name, walked,
+                     turned_script, a, k[i].half);
+        else
+            AR_CHECK(res == 0 && on && turned_script && still && fabsf(a) < (float)k[i].half,
+                     "%s: turn script %d, stopped %d, target %.1f off the cone's centre (half %d)", k[i].name,
+                     turned_script, still, a, k[i].half);
+    }
+    /* Cancel Lock On turns the mode off; again with no lock it's refused (12) */
+    sw_setup(&b, 0, 1, 1, 0);
+    {
+        Oke *o = &b.oke[0];
+        const PgChipTargetOps *ops = o->base.ops;
+        o->locked = true;
+        o->target = 1;
+        PgChipRange r = {{0, 15, 0, 0}};
+        ops->auto_rotate(&o->base, r, 1);
+        int c1 = ops->cancel_lock_on(&o->base), c2 = ops->cancel_lock_on(&o->base);
+        AR_CHECK(c1 == 0 && c2 == 0xC && !o->auto_rot, "Cancel Lock On: %d then %d, mode %d", c1, c2, o->auto_rot);
+    }
+#undef AR_CHECK
+    printf("auto-rotate: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 static int weapon_sweep(int verbose, int only_body, int only_weapon, bool list)
 {
     static uint8_t heap_mem[8 << 20]; /* the model loader's heap and file index, as oke_view_test */
@@ -5073,6 +5169,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--hit-reactions")) all = 54;
         else if (!strcmp(argv[i], "--map-size")) all = 55;
         else if (!strcmp(argv[i], "--melee-mate")) all = 56;
+        else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
         else if (!strcmp(argv[i], "--sonic")) all = 33;
         else if (!strcmp(argv[i], "--ground-mines")) all = 34;
@@ -5153,6 +5250,7 @@ int main(int argc, char **argv)
                 : all == 54 ? hit_reactions_test(verbose)
                 : all == 55 ? map_size_test(verbose)
                 : all == 56 ? melee_mate_test(verbose)
+                : all == 57 ? auto_rotate_test(verbose)
                 : all == 53 ? keep_target_test(verbose)
                 : all == 20 ? fire_rate_test(verbose)
                 : all == 21 ? ground_shots_test(verbose)

@@ -171,6 +171,11 @@ typedef struct Oke {
     bool wrecked;
     int melee_hits;
     float home_t;      /* +0xb110: seconds the attack has been turning to its target */
+    /* Auto Rotate's running mode (FUN_08847064 / FUN_088503e4): on (+0xb118), its cone's
+     * half width and direction in degrees (+0xb124 / +0xb128, port heading sense), and
+     * whether it started the turn script that is playing (+0xb11c). */
+    bool auto_rot, auto_turning;
+    float auto_half, auto_dir;
     int attack_target; /* +0x9f78: the enemy Attack picked, -1 none */
     /* --debug-actions: the action chips run this frame, and what was last printed */
     char dbg[192];

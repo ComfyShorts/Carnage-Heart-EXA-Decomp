@@ -267,6 +267,7 @@ bool oke_motion_busy(const OkeMotion *m);        /* a non-idle script is running
 void oke_motion_start_weapon(OkeMotion *m, int script);
 /* FUN_088434a8: the weapon layer stops (+4 = -1) and goes off (+0x1468 = 1). */
 void oke_motion_clear_weapon(OkeMotion *m);
+void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t);
 /* Bone b's frame (3x3 rotation, column-major, then the position) in the body frame
  * for skeleton k. False without that bone. */
 bool oke_skel_frame(const OkeScripts *s, const OkeSkel *k, int b, float out[12]);

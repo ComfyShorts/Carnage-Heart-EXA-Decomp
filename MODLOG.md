@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-19: Auto Rotate's running turn (gap 2)
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-auto-rotate` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `t_auto_rotate` now sets the game's
+  running mode (on / off, cone width and direction) instead of a one-off turn, and is
+  refused (12) without a lock; new `auto_rotate_tick` (with `auto_turn_order`) runs
+  each 30 Hz frame before the attack homing; Cancel Lock On is refused (12) without
+  a lock and, like a lost lock, turns the mode off; a Jump in the mode drops a
+  queued turn. `oke_script.c`: `oke_motion_walk_turn` (the turning push, shared with
+  the queued turn). New Oke fields `auto_rot`, `auto_turning`, `auto_half`,
+  `auto_dir`. New ctest `battle_auto_rotate`. `docs/battle.md`: new Auto Rotate row.
+- **Why:** gap 2 listed Auto Rotate as a stand-in. Traced: chip `FUN_08847064`
+  (`FUN_08843708` lock check, `+0xb118/+0xb124/+0xb128`), per-frame
+  `FUN_088503e4` (cone `FUN_088206b4` -> `FUN_0887e86c`, speed `+0xb12c` = 20 x
+  min(1, |2a|/pi), turning push `FUN_088484f8`/`FUN_088485cc`, turn order
+  `FUN_088447a4` -> `FUN_088446fc` + `FUN_08843514`), lock drops `FUN_08840db4` and
+  `FUN_088465dc`, Jump `FUN_08844808`.
+- **Real or guess or not tested:** the rules above are real. Port choices: the
+  angle is measured to the target's place (the game uses `+0xaf60`, from
+  `FUN_08841a30`, not read); the port's idle script before any has played (-1)
+  counts as the idle script 0. Not ported: the turn while a weapon fires and the
+  Firing Direction case of the same function, and the mode's status check
+  (`FUN_08846040` case 0xf). Not run on Windows; not compared with PPSSPP.
+- **Test:** `ctest -R battle_auto_rotate` (or `chexa-battle-test --auto-rotate -v`).
+
 ## 2026-12-19: melee double damage logged as a known difference (gap 2, docs only)
 
 - **Date:** 2026-12-19
