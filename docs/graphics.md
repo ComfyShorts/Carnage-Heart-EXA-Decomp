@@ -148,6 +148,26 @@ own. `gum_push_misses()` (port-only) counts pushes that found the stack full;
 `gmo.c`'s own bone drawing (GMO files with bones) still pushes per level (not checked
 for depth).
 
+### OKE bodies: back faces culled (2026-12-19)
+
+The game draws every model with the frame's reset state still in force: back-face
+culling on, counter-clockwise front faces (`FUN_08b20770` above). The GMO runtime
+(`FUN_08b64170`) changes a state only for a material that sets it itself (render state
+3 is culling, 5 the depth write, 8 the front face; it sends them as GE commands 0x1D,
+0xE7 and 0x9B). The port's screens turned culling off for all their 3D, so one-sided
+pieces of an OKE showed from behind too. On the Agrios (body 31) that drew two yellow
+plates behind the head (the `part-dh` meshes with paint texture `dh06`) and small
+clear pieces at the ends of the shoulder wings, which PPSSPP never shows.
+`okemodel.c` `draw_bones()` now turns culling on around the body and puts the old
+state back. **Real** (the reset state and the GMO runtime's state bits were read; a
+cloud battle shot from behind now shows only the plates' thin top edge, like the
+PPSSPP shot). Test: `oke_view` ("Agrios dh06 plates": 330 pixels from the front, 28
+from behind; 369 from behind without culling). Of 14 bodies drawn front-on in OKE
+Configuration, 11 look the same either way; bodies 23, 25 and 36 lose a few pixels of
+inner faces. **Not ported:** a material's own render state 3 (none seen on the bodies
+checked); flying broken pieces (`okemodel_draw_bone_part`) are still drawn with
+culling off (the game's state for them wasn't read).
+
 ### GMO motion: the battle effects (2026-12-06)
 
 The effect models (`effect/ef_*.gmo`) animate with the GMO's own motion. `gmo.c` reads

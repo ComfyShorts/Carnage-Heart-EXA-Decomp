@@ -701,12 +701,27 @@ static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chai
             draw_bone(m, t, i, chain, depth + 1, broken);
 }
 
+/* The game draws OKE bodies with back faces culled: the render state every packet
+ * starts from (CRender FUN_08b20770, render.c reset_state) turns GU_CULL_FACE on with
+ * counter-clockwise front faces, and the GMO runtime (FUN_08b64170) changes culling
+ * only for a material with its own render state 3. So one-sided pieces show from the
+ * front only: the Agrios (body 31) has two such plates on top of its torso (part-dh,
+ * material dh06), which PPSSPP never shows from behind (nor the small clear pieces
+ * a Windows run saw at the ends of its shoulder wings, likely the same cause). The
+ * port's screens turn culling off for their 3D, so it is turned on here around the
+ * body and put back after. Not ported: a material's own render state 3 (none seen on
+ * the OKE bodies checked). */
 static void draw_bones(const OkeModel *m, const BoneTurns *t, uint32_t hidden)
 {
     int chain[OKE_MAX_BONES];
+    int was_cull = sceGuGetStatus(GU_CULL_FACE);
+    sceGuEnable(GU_CULL_FACE);
+    sceGuFrontFace(1); /* GU_CCW, as reset_state */
     for (int i = 0; i < m->n_bones; i++)
         if (m->bones[i].parent < 0)
             draw_bone(m, t, i, chain, 0, hidden);
+    if (!was_cull)
+        sceGuDisable(GU_CULL_FACE);
 }
 
 void okemodel_draw(const OkeModel *m, int pose)
@@ -865,6 +880,11 @@ int okemodel_paint_no(const OkeModel *m)
 Gmo *okemodel_paint_gmo(OkeModel *m)
 {
     return m ? m->paint : NULL;
+}
+
+Gmo *okemodel_parts_gmo(OkeModel *m)
+{
+    return m ? m->parts : NULL;
 }
 
 int okemodel_paint_texture_count(const OkeModel *m)
