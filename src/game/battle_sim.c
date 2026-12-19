@@ -66,9 +66,14 @@ int battle_range_distance(int step)
 
 #define O(t) ((Oke *)(t))
 
-/* Which enemy a chip means. CBattleOke keeps the target its search chips found
- * (FUN_08841bd8); the port keeps the last one found or locked, else takes the
- * nearest live enemy. With one OKE a side that is always the other one. */
+/* Which enemy a chip means. CBattleOke keeps two: the lock (+0x9f74), set only by
+ * Lock On (FUN_088464b0) and Counter Lock On (FUN_088475a0), and the fire / attack
+ * target (+0x9f78), set by Select and Fire (FUN_08845038) and Attack
+ * (FUN_08844a88). "The target" (FUN_0883d560) is +0x9f78 when set, else +0x9f74.
+ * Scan for OKE and Auto Rotate find enemies but change neither. Both are dropped
+ * when the OKE is out of play or over 1.5 x the search range away (FUN_08840db4).
+ * Without either the port still takes the nearest live enemy (a stand-in: the game
+ * would have none). With one OKE a side that is always the other one. */
 static Oke *nearest_enemy(const Oke *o, bool live)
 {
     Battle *b = o->battle;
@@ -87,11 +92,27 @@ static Oke *nearest_enemy(const Oke *o, bool live)
     return best;
 }
 
-static Oke *target_of(Oke *o)
+/* The lock (+0x9f74, FUN_0883d540): the target, or NULL when there is none. */
+static Oke *lock_of(Oke *o)
 {
     Battle *b = o->battle;
-    if (o->target >= 0 && o->target < b->count && b->oke[o->target].hp > 0)
-        return &b->oke[o->target];
+    return o->locked && o->target >= 0 && o->target < b->count ? &b->oke[o->target] : NULL;
+}
+
+/* FUN_0883d560: the fire / attack target (+0x9f78) when set, else the lock. */
+static Oke *current_target(Oke *o)
+{
+    Battle *b = o->battle;
+    if (o->attack_target >= 0 && o->attack_target < b->count)
+        return &b->oke[o->attack_target];
+    return lock_of(o);
+}
+
+static Oke *target_of(Oke *o)
+{
+    Oke *c = current_target(o);
+    if (c && c->hp > 0)
+        return c;
     Oke *e = nearest_enemy(o, true);
     return e ? e : nearest_enemy(o, false);
 }
@@ -181,8 +202,8 @@ static bool in_range(const Oke *o, PgChipRange r, float px, float py)
     return half >= 180.0f || fabsf(wrap180(bearing(o, px, py) - dir)) <= half;
 }
 
-/* The nearest live enemy inside a chip's range, which becomes the OKE's target;
- * NULL when none is. */
+/* The nearest live enemy inside a chip's range (FUN_08841bd8 -> FUN_0881f9ec);
+ * NULL when none is. It changes no target: the caller decides. */
 static Oke *enemy_in_range(Oke *o, PgChipRange r)
 {
     Battle *b = o->battle;
@@ -198,8 +219,6 @@ static Oke *enemy_in_range(Oke *o, PgChipRange r)
             bd = d;
         }
     }
-    if (best)
-        o->target = best->index;
     return best;
 }
 
@@ -499,32 +518,39 @@ static float root_height(const Oke *o)
     return p[1];
 }
 
-/* CBattleOke::Attack (FUN_08844a88): kind 0 plays script 0x24, 1 0x23, 2 0x22. Kind
- * 3 picks: the nearest enemy within 50 units and 90 degrees either side
- * (FUN_088424c0 with that CRange) that is closer than the body's reach (body table
- * +0x60, FUN_089eda60) and less than 90 degrees off gets 0x24, or 0x23 when it
- * stands higher (bone 0); otherwise 0x22, the lunge. The swing's ATTACK segments do
- * the damage (melee_frame). */
+/* CBattleOke::Attack (FUN_08844a88): kind 0 plays script 0x24, 1 0x23, 2 0x22. First,
+ * whatever the kind, FUN_088424c0 with a CRange of 50 units and 90 degrees either
+ * side picks the enemy: the lock (+0x9f74) while it is inside, else the nearest
+ * enemy inside. Kind 3 then plays 0x24 when that one is closer than the body's reach
+ * (body table +0x60, FUN_089eda60) and less than 90 degrees off, or 0x23 when it
+ * stands higher (bone 0); otherwise 0x22, the lunge. Once the swing starts the pick
+ * (or none) becomes the attack target (+0x9f78); the lock is left alone. The swing's
+ * ATTACK segments do the damage (melee_frame). */
 static int do_attack(PgChipTarget *t, int kind)
 {
     REFUSE_IF_REACTING(t);
     Oke *o = O(t), *e = ENEMY(o);
     if (o->motion.s) {
         int script = kind == 0 ? 0x24 : kind == 1 ? 0x23 : 0x22;
-        Oke *pick = NULL;
-        if (kind >= 3) {
-            Battle *b = o->battle;
-            float best = 0.0f;
-            for (int i = 0; i < b->count; i++) {
-                Oke *c = &b->oke[i];
-                float d = hypotf(c->x - o->x, c->y - o->y);
-                if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c->x, c->y)) > 90.0f)
-                    continue;
-                if (!pick || d < best) {
-                    pick = c;
-                    best = d;
-                }
+        Oke *pick = NULL, *lk = lock_of(o);
+        Battle *b = o->battle;
+        float best = 0.0f;
+        if (lk && lk->hp > 0 && hypotf(lk->x - o->x, lk->y - o->y) <= 50.0f &&
+            fabsf(bearing(o, lk->x, lk->y)) <= 90.0f) {
+            pick = lk;
+            best = hypotf(lk->x - o->x, lk->y - o->y);
+        }
+        for (int i = 0; i < b->count && !(pick && pick == lk); i++) {
+            Oke *c = &b->oke[i];
+            float d = hypotf(c->x - o->x, c->y - o->y);
+            if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c->x, c->y)) > 90.0f)
+                continue;
+            if (!pick || d < best) {
+                pick = c;
+                best = d;
             }
+        }
+        if (kind >= 3) {
             float reach = float_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x60, 25.0f);
             if (pick) {
                 float dh = root_height(o) - root_height(pick);
@@ -535,7 +561,6 @@ static int do_attack(PgChipTarget *t, int kind)
         if (o->motion.s->count[script] > 0) {
             set_script(o, script);
             observe(o, ACT_ATTACK, 0, 1e9f);
-            o->target = pick ? pick->index : o->target;
             o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
             o->home_t = 0.0f;
             return 0;
@@ -2052,7 +2077,8 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                  * fire chip's lock, +0x9f78, else the searched enemy, +0x9f74), whatever
                  * chip fired; a launcher shot with Firing Direction (sight mode 3) or a
                  * held sight (+0x18 > 0) gets none. */
-                int tgt = o->target >= 0 && o->target < b->count ? o->target : -1;
+                Oke *cur = current_target(o);
+                int tgt = cur ? cur->index : -1;
                 if (is_launcher(weapon) && (o->aim_mode == 3 || o->sight_hold > 0.0f))
                     tgt = -1;
                 sh->target_part = o->sight_part; /* +0x9f80 (FUN_08851d30: the 7th argument) */
@@ -2225,6 +2251,7 @@ static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, in
     if (res == 0) { /* FUN_0883bfd0 */
         aim_as(o, 2, c);
         set_fire_setting(o, c);
+        o->attack_target = e->index; /* +0x9f78; the lock stays */
     }
     return res;
 }
@@ -2262,7 +2289,7 @@ static void aim_point(const Oke *o, const Oke *e, float speed, float *tx, float 
  * turning the same way; FUN_0883b300 / FUN_0883b214 keep it within a turn. */
 static void sight_tick(Oke *o)
 {
-    Oke *e = ENEMY(o);
+    Oke *e = lock_of(o) ? lock_of(o) : ENEMY(o); /* FUN_0883baa4 reads the lock (FUN_0883d540) */
     o->vel_x = (o->x - o->last_x) * 30.0f;
     o->vel_y = (o->y - o->last_y) * 30.0f;
     o->last_x = o->x;
@@ -2810,37 +2837,86 @@ static int t_judge_time(PgChipTarget *t, int secs, int b4, int b5)
     return b4 ? time < (float)secs : time >= (float)secs;
 }
 
-static int t_lock_on(PgChipTarget *t, PgChipRange r, int a, int b, int c)
+/* The OKE search of the Lock On chip (FUN_08841bd8 / FUN_08841ed0 / FUN_088421c8 ->
+ * FUN_0881f9ec / FUN_0881fb68 / FUN_0881fd00). Candidates: every other OKE still in
+ * play (+0xb6a8: not wrecked) not of team `skip_side` (-1: none skipped), of `kind`
+ * (FUN_0882098c: 5 any, 6 any but flying, else that movement type, FUN_0883d694),
+ * inside the range and nearer than the search range (+0x9f8c, FUN_0887e86c). `how`
+ * 0 takes the nearest, 1 the farthest, 2 the one least off the OKE's facing
+ * (|FUN_0887e610|, from a start of 10 radians, so any). */
+static Oke *search_oke(Oke *o, PgChipRange r, int skip_side, int kind, int how)
 {
-    (void)a; (void)b; (void)c;
+    Battle *b = o->battle;
+    Oke *best = NULL;
+    float bv = 0.0f, reach = search_range(o);
+    for (int i = 0; i < b->count; i++) {
+        Oke *e = &b->oke[i];
+        if (e == o || e->wrecked || (skip_side >= 0 && e->side == skip_side))
+            continue;
+        if (!(kind == 5 || (kind == 6 && e->motion.move_type != 4) || e->motion.move_type == kind))
+            continue;
+        float d = hypotf(e->x - o->x, e->y - o->y);
+        if (d >= reach || !in_range(o, r, e->x, e->y))
+            continue;
+        float v = how == 1 ? -d : how == 2 ? fabsf(bearing(o, e->x, e->y)) : d;
+        if (!best || v < bv) {
+            best = e;
+            bv = v;
+        }
+    }
+    return best;
+}
+
+/* Lock On (FUN_088464b0): b6's high nibble is the team (0 the other team, 1 its own,
+ * 2 any), b7 the kind with 5 and 6 swapped (so the chip's 5 is "not flying" and 6
+ * "any"), b6's low nibble how to pick (0 nearest, 1 farthest, 2 least off its
+ * facing). A find becomes the lock; otherwise the old lock stays. Always accepted. */
+static int t_lock_on(PgChipTarget *t, PgChipRange r, int team, int kind, int how)
+{
     Oke *o = O(t);
-    /* FUN_088464b0: a target found in range becomes the lock; otherwise the old
-     * lock stays. Always accepted. */
-    if (enemy_in_range(o, r))
+    int skip = team == 1 ? 1 - o->side : team == 2 ? -1 : o->side;
+    if (kind == 5)
+        kind = 6;
+    else if (kind == 6)
+        kind = 5;
+    Oke *e = how <= 2 ? search_oke(o, r, skip, kind, how) : NULL;
+    if (e) {
+        o->target = e->index;
         o->locked = true;
+    }
     return 0;
 }
 
-static int t_cancel_lock_on(PgChipTarget *t) { O(t)->locked = false; return 0; }
+/* FUN_088465dc: the lock goes (+0x9f74 = -1). */
+static int t_cancel_lock_on(PgChipTarget *t)
+{
+    O(t)->locked = false;
+    O(t)->target = -1;
+    return 0;
+}
 
+/* FUN_08846638 / FUN_088468f8 test the lock (+0x9f74), not the fire target. */
 static int t_judge_target_location(PgChipTarget *t, PgChipRange r)
 {
-    Oke *o = O(t), *e = ENEMY(o);
-    return o->locked && in_range(o, r, e->x, e->y);
+    Oke *o = O(t), *e = lock_of(o);
+    return e && in_range(o, r, e->x, e->y);
 }
 
 static int t_judge_location_from_target(PgChipTarget *t, PgChipRange r, int b6)
 {
     (void)b6;
-    Oke *o = O(t), *e = ENEMY(o);
-    return o->locked && in_range(e, r, o->x, o->y);
+    Oke *o = O(t), *e = lock_of(o);
+    return e && in_range(e, r, o->x, o->y);
 }
 
+/* Auto Rotate (FUN_08847064) searches nothing: the game's turn (FUN_088503e4, +0xb118)
+ * follows the target (FUN_0883d560) while it is inside the range. The port's one-off
+ * turn (a stand-in for that running mode) turns to the target when it is inside. */
 static int t_auto_rotate(PgChipTarget *t, PgChipRange r, int b6)
 {
     (void)b6;
-    Oke *o = O(t), *e = enemy_in_range(o, r);
-    if (!e)
+    Oke *o = O(t), *e = current_target(o);
+    if (!e || e->hp <= 0 || !in_range(o, r, e->x, e->y))
         return 2;
     float turn = bearing(o, e->x, e->y);
     o->turn_rate = turn >= 0 ? TURN_SPEED : -TURN_SPEED;
@@ -4019,8 +4095,31 @@ static void out_of_energy(Oke *o)
     o->pod_rounds = 0;
 }
 
+/* FUN_08840db4, every frame: the lock (+0x9f74) and the fire / attack target
+ * (+0x9f78) are dropped when that OKE is out of play (+0xb6a8 = 0, wrecked) or more
+ * than 1.5 x the search range (+0x9f8c) away across the field (FUN_0881ee54). */
+static bool target_gone(const Oke *o, int who)
+{
+    const Battle *b = o->battle;
+    if (who < 0 || who >= b->count)
+        return true;
+    const Oke *e = &b->oke[who];
+    return e->wrecked || hypotf(e->x - o->x, e->y - o->y) > search_range(o) * 1.5f;
+}
+
+static void drop_lost_targets(Oke *o)
+{
+    if (o->target >= 0 && target_gone(o, o->target)) {
+        o->target = -1;
+        o->locked = false;
+    }
+    if (o->attack_target >= 0 && target_gone(o, o->attack_target))
+        o->attack_target = -1;
+}
+
 static void oke_step(Oke *o, float dt)
 {
+    drop_lost_targets(o);
     if (o->halt_left > 0.0f)
         o->halt_left -= dt;
     if (o->fire_left > 0.0f)
