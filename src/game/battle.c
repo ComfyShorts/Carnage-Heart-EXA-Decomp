@@ -4,6 +4,7 @@
 #include "missile_smoke.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_warning.h"
 #include "battle_result.h"
 #include "battle_camera.h"
 #include "replay.h"
@@ -422,6 +423,7 @@ static void radar_reset(void);
 static void smoke_reset(void);
 static void console_reset(void);
 static float g_weapon_clock;
+static BattleWarning g_warn; /* CIndicatorWarning */
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
 static struct {
     int watched, target; /* marker +0x18 and +0x28: what Update saw last */
@@ -589,6 +591,7 @@ static bool start_battle(void)
     chip_trail_attach();
     console_reset();
     g_weapon_clock = 0.0f;
+    battle_warning_reset(&g_warn);
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
     smoke_reset();
@@ -4009,6 +4012,56 @@ static void draw_lock_on(const Oke *me)
     }
 }
 
+/* CIndicatorWarning (battle_warning.c): updated with the weapon window's clock,
+ * drawn after the markers (FUN_08916788). */
+
+static void warning_sound(int se)
+{
+    sound_se(se, 1.0f); /* CSound::SEPlay at 1.0 (FUN_08b36b6c) */
+}
+
+static bool warning_off(void)
+{
+    return savedata_display_setting(6) == 1; /* Abnormal Status Warning (FUN_0889c4bc) */
+}
+
+static void warning_update(float dt)
+{
+    battle_warning_update(&g_warn, &g_b, g.watch, warning_off(), dt, warning_sound);
+}
+
+/* FUN_08911e60 / FUN_08912058: the watched OKE's lists, oldest first, upwards: the
+ * short ones as bs_mtxt0 rows (64 x 12) at x 416 from y 142, 14 apart; the eternal
+ * ones as bs_jtxt0 rows (160 x 10) at x 160 from y 205, 12 apart, only OUT OF FIELD
+ * once the OKE has blown up (+0xb6a8). White with the warning's alpha. */
+static uint32_t warning_alpha(float a)
+{
+    float v = a * 255.0f;
+    uint32_t n = v > 0.0f ? (uint32_t)v : 0u;
+    return (n < 0xFF ? n : 0xFFu) << 24 | 0xFFFFFFu;
+}
+
+static void draw_warnings(const Oke *me)
+{
+    int k = me->index;
+    if (warning_off() || k < 0 || k >= WARN_OKES)
+        return;
+    Picture *m = g_warn.n_short[k] ? pic("parts/bs/bs_mtxt0.gim") : NULL;
+    for (int i = 0, y = 0x8e; m && i < g_warn.n_short[k]; i++, y -= 0xe) {
+        const WarnShort *s = &g_warn.shorts[k][i];
+        picture_draw_rect(m, 0x1a0, y, 0, 0, battle_warning_short_row(s) * 12, 0x40, 12, BLEND_ALPHA,
+                          warning_alpha(s->alpha), 0, 0);
+    }
+    Picture *j = g_warn.n_eternal[k] ? pic("parts/bs/bs_jtxt0.gim") : NULL;
+    for (int i = 0, y = 0xcd; j && i < g_warn.n_eternal[k]; i++) {
+        const WarnEternal *e = &g_warn.eternal[k][i];
+        if (me->wrecked && e->type != 0)
+            continue;
+        picture_draw_rect(j, 0xa0, y, 0, 0, e->type * 10, 0xa0, 10, BLEND_ALPHA, warning_alpha(e->alpha), 0, 0);
+        y -= 0xc;
+    }
+}
+
 /* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
  * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
  * then each indicator whose window shows, the time last. */
@@ -4022,6 +4075,7 @@ static void draw_hud(void)
     hud_windows(me, shown, &radar_mode);
     draw_markers(me);
     draw_lock_on(me);
+    draw_warnings(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
      * while locked on, else the dot. */
@@ -4241,6 +4295,7 @@ static void replay_play(float dt)
         if (g_weapon_clock >= 0.5f)
             g_weapon_clock -= 0.5f;
         lock_update(dt);
+        warning_update(dt);
         smoke_update(dt);
     }
     if (g_b.result >= 0 || g.play_at >= r->steps) {
@@ -4552,6 +4607,7 @@ int battle_mode_update(float dt)
                 if (g_weapon_clock >= 0.5f)
                     g_weapon_clock -= 0.5f;
                 lock_update(dt);
+                warning_update(dt);
                 smoke_update(dt);
             }
             if (g_b.result >= 0) {

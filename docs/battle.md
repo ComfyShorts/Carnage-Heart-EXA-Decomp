@@ -1395,6 +1395,27 @@ screen. See "Music" in `docs/screens.md`.
   **Real.**
 - **Font styles 1 and 2** (`CIndicatorFont`): cells of their own width
   (`0x08bf2460`, `0x08bf2560`), queued and drawn after the windows (`FUN_08903708`).
+- **Warnings** (`CIndicatorWarning`, ported 2026-12-19, `battle_warning.c`): the
+  watched OKE's warning messages, drawn after the markers.
+  - Eternal ones while a condition holds, as `bs_jtxt0` rows (160 x 10) at x 160 from
+    y 205, 12 apart: OUT OF FIELD (bone 0 past map size / 2 on a map without a
+    barricade, `+0xb130`), OVER HEAT (heat over 100%), ENERGY EMPTY (under 5%),
+    DAMAGE LIMIT (HP under 20%). They pulse on a 1.5 s loop. Once the OKE has blown
+    up only OUT OF FIELD shows.
+  - Short ones from the OKE's event record (`+0xb554`), as `bs_mtxt0` rows (64 x 12)
+    at x 416 from y 142, 14 apart, at most 5: shown 0.25 s, hidden 0.15 s, shown 1.5 s,
+    faded out in 0.25 s. A launcher slot that runs out of rounds (`FUN_08848a68`, the
+    only place the game reports it) gives "WPN n NoAMO". A broken part reports the
+    first weapon mounted on it (`FUN_088412b0`), which the game also registers as kind
+    0, so it shows "WPN n NoAMO" too (the "WPN n DMG" rows are never used: as the code
+    reads); a broken part without a weapon gives "SHLD DMG".
+  - Sounds for the watched OKE: SE 20-22 when a short one starts (0.2 s apart), and SE
+    23 heat / 24 energy / 25 HP / 26 out of field for the last true condition (1.5 s
+    apart).
+  - The battle menu's Abnormal Status Warning (display word 6) at 1 hides them and
+    stops the sounds.
+  - Test: `chexa-hud-test`. Cloud shots with the heat forced over 100% show OVER HEAT
+    where the owner's PPSSPP shot has it. Not tested on Windows.
 - Checked: cloud screenshots of a Test Program battle on the desert against the
   owner's PPSSPP shot (positions of every part above match within a pixel or two).
   Not tested on Windows.
@@ -1443,7 +1464,7 @@ In short:
   replay"): what it does in a replay isn't traced, so the row stays greyed. The replay
   camera itself is ported (see "The replay camera").
 - The OKE notes window: the row is shown greyed.
-- Lock-on warning sound, abnormal status warning, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (see the
+- Lock-on warning sound, damage log and the counter window: the choices are saved, but those HUD parts aren't drawn (Abnormal Status Warning works since 2026-12-19) (see the
   table above).
 - After End Battle / Quit, the port goes back to the menus without a result. What the
   game records then isn't traced.
