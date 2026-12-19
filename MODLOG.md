@@ -27,6 +27,18 @@ requests on GitHub are the record of what reached `main`.
 - **Docs updated:** battle.md (badges and lock-on rows).
 - **Known gaps:** the marker's range limit and the ring at the target's feet.
 
+## 2026-12-19: Docs: knock-down contact (state 2) needs the ragdoll
+
+- **Date:** 2026-12-19
+- **Branch and commit:** `claude/project-thread-s2fc7q-knockdown` (not merged)
+- **What changed:** `docs/battle.md`'s contact row now says what the game's knock-down
+  contact branch does (`FUN_088628f0` with `+0xb6ac` = 2): it acts on the body's
+  `CRagdoll`, not on the OKE. No code: the port has no ragdoll, only the 2.5 s tilt.
+- **Why:** the README / battle.md gap list named this branch as unported; tracing it
+  showed it can't be ported without porting `CRagdoll` first.
+- **Tested:** nothing to test (docs only).
+- **Known gaps:** `CRagdoll` itself (about 4,000 lines, `0x08a37xxx`-`0x08a3e4xx`).
+
 ## 2026-12-18: Battle: Change Camera View views 5 and 6
 
 - **Date:** 2026-12-18
