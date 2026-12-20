@@ -747,7 +747,7 @@ degrees away (`FUN_088509bc` aims at the sight's `+0x40`) and moved every later 
 A trial with the fix matched PPSSPP's shot 3 aim (43.43 degrees), hit places and
 pushes. With a lead (`FUN_0883e2c4` with a speed) the flight time is the 3D distance
 from the slot's muzzle (`+0x30`) to that point / speed, and the led point stays above
-the ground (`FUN_08840018`); the port leads by the target's ground velocity only.
+the ground (`FUN_08840018`). The velocity (`+0xaf80`, `FUN_0883f648`) is set at the end of `FUN_08851d30`: the place (`+0x70`) goes into a ring of 10 (`+0xaf90`, index `+0xb0f0`, zeros at the start) and the 9 steps between them are summed / 9 x 30 x the factor of the main script (`0x08bd1a28` by `FUN_0883eff4`, 0x5b while knocked down: 1 walking, 0.3-0.5 in the hit reactions, 0.1 or 0 in others). Port: `lead_velocity_frame`, `Oke.lead_v` (since 2026-12-20; before, the last frame's move x 30, which led a target sliding after a hit too far: shot 5 of the body 27 recording left 0.43 degrees off PPSSPP's).
 Before this the port aimed
 at bone 0's point for every OKE. Not changed: blasts (`FUN_0881f11c` measures to bone 0,
 `FUN_0883d5c0`), mines' child bullets and the Projectile Deflector keep bone 0; Assess
