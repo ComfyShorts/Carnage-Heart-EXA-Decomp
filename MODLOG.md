@@ -34,6 +34,34 @@ requests on GitHub are the record of what reached `main`.
   one fire setting per OKE (the game keeps one per slot). Old replays will play out
   differently.
 
+## 2026-12-20: Spin and velocity brakes under a turning push, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-spin-brake` (not merged)
+- **What changed:** `src/game/oke_script.c` `physics_step`: the ground brake (0.4 x 30
+  a second) is now two brakes, as in `FUN_0884df08`: one on the velocity, one on the
+  spin. A push of the six stops both. A turning push stops them only while the body
+  doesn't spin against it: then the spin's brake, and the velocity's too unless the
+  body is a walker (`+0xb6b0` 0 or 1). Turning against the spin keeps both. Before,
+  any turning push stopped both. `tests/battle_test.c`: `battle_fire_turn` checks one
+  frame of both cases (fails without the fix). `docs/battle.md`.
+- **Why:** gap 2, body 27's fire turn (0.89 degrees off PPSSPP). While reading
+  `FUN_0884df08` for it: PPSSPP's frame-by-frame Ferdiad launcher turn
+  (`fire_turn_frames_ppsspp.csv`, 2026-12-19) shows the spin falling 3.36 -> 1.92 ->
+  1.04 -> 0.50 deg/s a frame once the fire turn pushes against it past the target;
+  the port coasted and ended 0.9 degrees further round.
+- **Real or guess or not tested:** read from the game's code. Cloud: only the fire-turn
+  launcher case changes among the battle tests (most turn 62.6 -> 49.6 degrees, 0.9 ->
+  0.0 off the target at 1.5 s); Rotate, Auto Rotate, walk and lunge tests unchanged.
+  Full ctest passes except the 3 known cloud failures. Not tested on Windows, not
+  compared with PPSSPP after the change. Body 27 is a flyer, in the air, where neither
+  brake works, so this doesn't explain its 0.89 degrees (Windows recording asked for).
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`; in
+  a battle, Ferdiad's launcher fire turn should stop on its target as in PPSSPP.
+- **Docs updated:** `docs/battle.md` (Walking and turning row)
+- **Known gaps:** the slope scaling of both brakes for move type 3 (`FUN_0884df08`
+  start, the velocity `+0xb6e0` against the matrix row) isn't ported.
+
 ## 2026-12-20: A Move ends by the path walked, as in the game (gap 2)
 
 - **Date:** 2026-12-20
