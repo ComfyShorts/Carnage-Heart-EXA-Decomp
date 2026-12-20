@@ -507,6 +507,7 @@ float battle_stun_time(int cpu, int rate, uint32_t random);
 /* Where OKE `target` is aimed at (FUN_0883e2c4): its BODYBONE bone's hit boxes, or with
  * `part` 0-4 (a sight location) that weapon mount's while a weapon is fitted and the part
  * has HP. World x, height, y. False when there is no such live OKE. */
+bool battle_bone_place(const Oke *e, int bone, float out[3]);
 bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
 /* The HUD gun sight (CIndicatorMarker FUN_089063f0 via FUN_0883c5a4): false while no
  * weapon is asked for. sight: the sight's own point (FUN_0883b3e8: the OKE's place, the
