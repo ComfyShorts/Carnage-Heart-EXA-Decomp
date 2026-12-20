@@ -762,7 +762,7 @@ static void oke_model_matrix(const Oke *o)
     sceGumRotateY(3.14159265f - o->heading * DEG);
     if (o->hp <= 0) /* stand-in for the wreck: knocked over */
         sceGumRotateZ(1.4f);
-    else if (o->down_left > 0.0f) /* stand-in for the knock-down ragdoll */
+    else if (o->down_left > 0.0f && !o->rag_on) /* stand-in where the ragdoll isn't used yet */
         sceGumRotateX(-1.2f);
 }
 

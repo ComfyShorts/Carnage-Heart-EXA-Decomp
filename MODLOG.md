@@ -6,6 +6,38 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-down ragdoll, part 1: flyers are thrown and hover (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-ragdoll` (not merged)
+- **What changed:** new `src/game/ragdoll.c` / `ragdoll.h`: the game's `CRagdoll`
+  set-up (parts, masses, inertia, locked axes), start (throw 70-100 by damage, x 1.5
+  one time in 8, 720 degrees a second spin), free-flight step (forces, RK4 body step,
+  caps, damping, flyer lift and upright pull, joint drive) and rest (yaw and get-up
+  script). `src/game/battle_sim.c`: a flyer's knock-down now starts the ragdoll
+  (`rag_begin`), the ragdoll steps once a 30 Hz frame while down (`rag_frame`), and the
+  OKE stands up the frame after it settles (`rag_end`, `FUN_0883e8a8`). `battle.c`:
+  the stand-in tilt is skipped while the ragdoll runs. `tests/battle_test.c`: new
+  `battle_ragdoll`.
+- **Why:** in PPSSPP a knocked-down flyer is thrown, sinks and is down 15-30 frames;
+  the port kept it level for 2.5 s, so the Avalanche volleys and the 185 mm chest-plate
+  hits came out differently. Owner chose a four-part port (2026-12-20).
+- **Real or guess or not tested:** read from the machine code. The root bone's place,
+  the height after a flyer stands up and the random numbers are unverified (see
+  `docs/battle.md`). Not tested on Windows, not compared with PPSSPP. Cloud: all tests
+  pass except the known cloud-only failures (io_disc, story_steps, music_decode,
+  movie_skip).
+- **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (new "Knock-down ragdoll" section, hits rows)
+- **Fix after the first Windows test:** the start now reads every part's place from
+  the skeleton bone again (`FUN_08a3ba3c` reads bone `+0x30` into `+0x2a0`); the first
+  build kept the root's world place from the last fall, so every repeat knock-down
+  threw the flyer 429-1441 units in one frame. `battle_ragdoll` now knocks the same
+  flyer down twice (504 units in a frame without the fix, 3.3 with it).
+- **Known gaps:** flyers only. Ground contacts (part 2), hits on a downed body and
+  landing damage (part 3) and OKE contacts (part 4) aren't ported; walkers and hovers
+  keep the 2.5 s stand-in.
+
 ## 2026-12-20: Every hit knocks a flyer down, as in the game (gap 2)
 
 - **Date:** 2026-12-20

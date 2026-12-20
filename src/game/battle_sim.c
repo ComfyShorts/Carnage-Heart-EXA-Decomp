@@ -23,6 +23,7 @@ int add_armor_weight(const OkeDataBase *card, int add_armor);
 int weapon_weight(int weapon, int ammo);
 int option_weight(int option);
 int cpu_weight(int cpu);
+int oke_weight(const OkeDataBase *card);
 int32_t hw_get(const OkeDataBase *card, int off);
 
 #define DEG (3.14159265f / 180.0f)
@@ -4428,6 +4429,11 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     if (b->gravity > 0.0f) /* CBattleOke +0xb6b4 from the stage (FUN_0883eef8) */
         o->motion.gravity = b->gravity;
     flight_setup_oke(o, body, x, y);
+    /* FUN_0883d088 -> CRagdoll::Setup (FUN_08a3a5fc): the stage's gravity, the card's
+     * weight (FUN_089edebc), the movement type and the body */
+    o->rag_on = false;
+    o->rag_ok = ragdoll_setup(&o->rag, o->motion.s, o->motion.gravity, (float)oke_weight(&o->rec),
+                              o->motion.move_type, body);
     /* FUN_089ed970 / FUN_089ed998: the body's turn during a walk, an int word read
      * as the turn command's value (FUN_08848844 converts it to float). */
     o->motion.walk_turn[0] = (float)word_at(BODY_TABLE + (uint32_t)body * 0x68 + 0x3c, 0);
@@ -4723,6 +4729,8 @@ static void oke_sight_step(Oke *o, float dt)
     o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
 }
 
+static void rag_frame(Oke *o, float dt);
+
 static void oke_step(Oke *o, float dt)
 {
     if (o->halt_left > 0.0f)
@@ -4782,7 +4790,9 @@ static void oke_step(Oke *o, float dt)
         out_of_energy(o);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
-    if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
+    if (o->rag_on) {
+        rag_frame(o, dt); /* FUN_088407a0 while down (+0xb6ac == 2): FUN_08840998 */
+    } else if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
         o->motion.ground = ground_at(o->battle, o->x, o->y);
         o->motion.powered = o->energy > 0.0f;
@@ -4991,6 +5001,122 @@ static void aim_hold(Oke *o)
 }
 
 /* FUN_08843c90 / FUN_08843ce8: flinch scripts by side, knock-down script 0x5b. */
+/* FUN_08842a94: the knock-back direction across the ground. Along the shot (ux, uy),
+ * turned 30 degrees towards the line from the hit point to the body when that line
+ * is more than 30 degrees off the shot (the side by the y of shot x line: 0.5 when
+ * it's above 0), else along that line. The field's (x, y) is the game's (x, z), so
+ * that y is uy ox - ux oy. */
+static void knock_dir(const Oke *e, float ux, float uy, float hx, float hy, float *px, float *py)
+{
+    float ox = e->x - hx, oy = e->y - hy, ol = hypotf(ox, oy);
+    *px = ux;
+    *py = uy;
+    if (ol > 1e-4f) {
+        ox /= ol;
+        oy /= ol;
+        if (ux * ox + uy * oy < 0.866025f) {
+            float side = uy * ox - ux * oy > 0.0f ? 0.5f : -0.5f;
+            *px = ux * 0.866025f + uy * side;
+            *py = uy * 0.866025f - ux * side;
+        } else {
+            *px = ox;
+            *py = oy;
+        }
+    }
+}
+
+static uint32_t rag_rand(void *user) { return rnd((Battle *)user); }
+
+/* While the ragdoll runs (FUN_08840998 after each step): the body's place is the
+ * ragdoll's root bone, its velocity the ragdoll's, its pose the ragdoll's. The
+ * port draws and tests a body by its place, heading and skeleton, so the heading is
+ * set to 180 (the body frame then lines up with the world: x, height, y) and the
+ * root offset cancels the root bone's own offset, which puts bone 0 on the place. */
+static void rag_apply(Oke *o)
+{
+    const Ragdoll *r = &o->rag;
+    const OkeScripts *sc = o->motion.s;
+    o->x = r->place[0];
+    o->y = r->place[2];
+    float g = ground_at(o->battle, o->x, o->y);
+    o->motion.ground = g;
+    o->motion.h = r->place[1] - g;
+    o->heading = 180.0f;
+    o->motion.vx = r->vel[0];
+    o->motion.vy = r->vel[2];
+    o->motion.vz = r->vel[1];
+    OkeSkel k = r->pose;
+    for (int i = 0; i < 3; i++)
+        k.root[i] = sc ? -sc->pivot[0][i] : 0.0f;
+    o->motion.cur = k;
+}
+
+/* FUN_08843ce8 for a body not yet down: two random numbers for a spin the start
+ * then overwrites (+0x30), and CRagdoll::Start with the flight altitude (+0xb68c),
+ * the heavier fall, the damage, the knock-back direction, the body's place and turn
+ * (its heading as the game's yaw = 180 - heading) and its pose. */
+static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
+{
+    Battle *b = e->battle;
+    (void)rnd(b);
+    (void)rnd(b);
+    float yaw = (180.0f - e->heading) * DEG;
+    float q[4] = {0.0f, sinf(yaw * 0.5f), 0.0f, cosf(yaw * 0.5f)};
+    float place[3] = {e->x, ground_at(b, e->x, e->y) + e->motion.h, e->y};
+    float dir[3] = {px, 0.0f, py};
+    ragdoll_start(&e->rag, e->motion.altitude, fall, dmg, dir, place, q, &e->motion.cur, rag_rand, b);
+    e->rag_on = true;
+    e->down_left = 1.0f; /* kept above 0 while the ragdoll runs: the body counts as down */
+    e->motion.omega = 0.0f;
+    e->push_x = e->push_y = e->push_spin = 0.0f;
+    rag_apply(e);
+}
+
+/* CBattleOke::UpdatePhysics while down (FUN_088407a0 -> FUN_08840998): the ragdoll
+ * steps once a game frame, on the frames the scripts would have run. Until its ground
+ * contacts are ported (FUN_08a3cbf4's corners), a body that sinks under the ground is
+ * held at it (a stand-in). */
+static void rag_frame(Oke *o, float dt)
+{
+    Ragdoll *r = &o->rag;
+    OkeMotion *m = &o->motion;
+    for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
+        ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0);
+        float g = ground_at(o->battle, r->b.pos[0], r->b.pos[2]);
+        if (r->b.pos[1] < g) {
+            r->b.pos[1] = r->place[1] = g;
+            if (r->b.vel[1] < 0.0f)
+                r->b.vel[1] = r->vel[1] = 0.0f;
+        }
+        m->frames++;
+    }
+    rag_apply(o);
+    o->down_left = 1.0f;
+    o->push_x = o->push_y = o->push_spin = 0.0f;
+}
+
+static void react(Oke *o, int script, float fallback);
+
+/* FUN_0883e8a8, the frame after the ragdoll settled: up again (+0xb6ac = 0), with
+ * the ragdoll's velocity, no spin, facing the way it settled (R +0x10), and the
+ * stand-up script it picked. A body that doesn't fly is put on the ground
+ * (FUN_08840018); a flyer stays where it is. */
+static void rag_end(Oke *o)
+{
+    float q[4];
+    int sc = ragdoll_getup(&o->rag, q);
+    rag_apply(o);
+    o->rag_on = false;
+    o->down_left = 0.0f;
+    float yaw = 2.0f * atan2f(q[1], q[3]);
+    o->heading = wrap180(180.0f - yaw / DEG);
+    if (o->motion.move_type != 4)
+        o->motion.h = 0.0f;
+    o->motion.omega = 0.0f;
+    o->motion.airborne = false;
+    react(o, sc, 0.0f);
+}
+
 static void react(Oke *o, int script, float fallback)
 {
     o->firing = -1;
@@ -5158,7 +5284,7 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
      * body off the ground that neither hovers (+0xb6b0 2) nor flies (4); any hit knocks
      * a flyer (+0xb6b0 4) down. A small hit flinches 1 in 20. Then, unless the hit is
      * huge, one more draw (1 in 8) picks the heavier fall (FUN_08843ce8's third
-     * argument, not used by the port's stand-in). Before 2026-12-20 the port had no
+     * argument, which the ragdoll takes). Before 2026-12-20 the port had no
      * flyer or airborne rule: Windows (Avalanche on body 25) had PPSSPP's flyer knocked
      * down by all 40 hits, the port's by 10 of 59. */
     bool knock, flinch = big;
@@ -5171,8 +5297,9 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         if (rnd(b) % 20 == 0)
             flinch = true;
     }
-    if (!(big && huge))
-        (void)rnd(b);
+    bool fall = big && huge;
+    if (!fall)
+        fall = (rnd(b) & 7) == 0;
     if (mt == 4)
         knock = true;
     /* The game also knocks an already knocked-down body (+0xb6ac 2), which pushes its
@@ -5197,6 +5324,14 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
     if (knock) {
         react(e, 0x5b, DOWN_TIME);
+        if (e->rag_ok && mt == 4) {
+            /* FUN_08843ce8: the ragdoll, thrown along the knock-back (flyers only so
+             * far: the others still need the ragdoll's ground contacts) */
+            float px, py;
+            knock_dir(e, ux, uy, hx, hy, &px, &py);
+            rag_begin(e, px, py, dmg, fall);
+            return;
+        }
         e->down_left = DOWN_TIME;
         /* The ragdoll starts with the shot's velocity; the body slides with it. */
         e->motion.vx += s->vx * 0.1f;
@@ -5220,20 +5355,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
      * off the shot (the side by the y of shot x line: 0.5 when it's above 0), d / 3t x
      * 2500 for one physics step, d the damage before it was rounded down; plus a spin
      * (below). The field's (x, y) is the game's (x, z), so that y is uy ox - ux oy. */
-    float ox = e->x - hx, oy = e->y - hy, ol = hypotf(ox, oy);
-    float px = ux, py = uy;
-    if (ol > 1e-4f) {
-        ox /= ol;
-        oy /= ol;
-        if (ux * ox + uy * oy < 0.866025f) {
-            float side = uy * ox - ux * oy > 0.0f ? 0.5f : -0.5f;
-            px = ux * 0.866025f + uy * side;
-            py = uy * 0.866025f - ux * side;
-        } else {
-            px = ox;
-            py = oy;
-        }
-    }
+    float px, py;
+    knock_dir(e, ux, uy, hx, hy, &px, &py);
     float f = push_d / (float)(3 * t);
     e->push_x += px * f * 2500.0f;
     e->push_y += py * f * 2500.0f;
@@ -6577,6 +6700,13 @@ void battle_sim_step(Battle *b, float dt)
      * the end of the previous frame, FUN_08851d30); run inside each OKE's own sight
      * step, an OKE aiming at a higher-numbered one led with a value a frame old
      * (Windows, PR 228: 0.09 degrees of mount yaw). */
+    /* FUN_0883e8a8, first in each OKE's frame: a ragdoll that settled on the last
+     * frame ends (up again) before the sight and the chips run. */
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        if (o->rag_on && ragdoll_settled(&o->rag) && o->motion.script_clock + dt >= 1.0f / 30.0f - 1e-6f)
+            rag_end(o);
+    }
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
         for (float c = o->sight_clock + dt; c >= 1.0f / 30.0f; c -= 1.0f / 30.0f)

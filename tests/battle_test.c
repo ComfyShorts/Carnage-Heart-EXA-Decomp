@@ -4922,6 +4922,198 @@ static int hit_reactions_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --ragdoll: the knock-down ragdoll (CRagdoll at CBattleOke +0x20e0), part 1: the
+ * set-up (FUN_08a39074, FUN_08a3ba3c), the throw (FUN_08a3b6d4) and the free flight
+ * of a flyer (FUN_08a3c378). Numbers from the machine code, not compared with
+ * PPSSPP:
+ * 1. Each part's mass is its boxes' share of the card's weight by volume, so the
+ *    parts with boxes add up to the weight; the first axis with both turn limits 0
+ *    (Y, else X, else Z) is locked (flags 8 / 0x20 / 0x10).
+ * 2. The throw speed is 70 at damage 30 to 100 at 200 (clamped), x 1.5 when the
+ *    random number & 7 is 0, along the knock-back direction; the spin 720 degrees a
+ *    second about a random axis.
+ * 3. A flyer's ragdoll hovers and ends after 0.5 s (1 s when it falls: 0.5 s, then
+ *    hover mode for 0.5 s more), standing up with script 0x60.
+ * 4. In a battle a flyer's knock-down runs the ragdoll and stands up after it; a
+ *    walker still uses the stand-in (its ground contacts aren't ported yet). */
+static uint32_t g_rag_seq[8];
+static int g_rag_n;
+static uint32_t rag_test_rand(void *user)
+{
+    (void)user;
+    return g_rag_seq[g_rag_n++ & 7];
+}
+
+static int ragdoll_test(int verbose)
+{
+    int fails = 0, bodies = 0;
+    static Ragdoll r;
+    /* 1. every body */
+    for (int body = 0; body < 0x25; body++) {
+        const OkeScripts *s = oke_scripts_get(body);
+        if (!s)
+            continue;
+        if (!ragdoll_setup(&r, s, 9.8f, 2000.0f, 1, body)) {
+            printf("FAIL body %d: no ragdoll\n", body);
+            fails++;
+            continue;
+        }
+        bodies++;
+        float sum = 0.0f;
+        int bad_flags = 0;
+        for (int i = 0; i < r.n_parts; i++) {
+            const RagPart *p = &r.part[i];
+            sum += p->r.mass;
+            uint32_t want = 0;
+            if (s->lim[i][0][1] == 0.0f && s->lim[i][1][1] == 0.0f)
+                want = 8;
+            else if (s->lim[i][0][0] == 0.0f && s->lim[i][1][0] == 0.0f)
+                want = 0x20;
+            else if (s->lim[i][0][2] == 0.0f && s->lim[i][1][2] == 0.0f)
+                want = 0x10;
+            bad_flags += (p->flags & 0x38) != want;
+        }
+        bool ok = fabsf(sum - 2000.0f) < 0.5f && bad_flags == 0;
+        fails += !ok;
+        if ((verbose && body == 25) || !ok)
+            printf("%s body %2d: %d parts, %d boxes, part masses add up to %.2f (want 2000), %d lock flags wrong\n",
+                   ok ? "  " : "FAIL", body, r.n_parts, r.n_boxes, sum, bad_flags);
+    }
+    const OkeScripts *s25 = oke_scripts_get(25);
+    if (!s25) {
+        printf("FAIL: no scripts for body 25\n");
+        return -1;
+    }
+    /* 2. the throw */
+    static const struct { int dmg; uint32_t r0; float want; } k_throw[] = {
+        {10, 1, 70.0f}, {30, 1, 70.0f}, {115, 1, 85.0f}, {200, 1, 100.0f}, {500, 1, 100.0f}, {30, 8, 105.0f},
+        {200, 16, 150.0f},
+    };
+    float place[3] = {500.0f, 30.0f, 500.0f}, q[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    float dir[3] = {0.6f, 0.0f, 0.8f};
+    OkeSkel pose;
+    oke_skel_pose(s25, -1, &pose);
+    for (size_t k = 0; k < sizeof k_throw / sizeof k_throw[0]; k++) {
+        ragdoll_setup(&r, s25, 9.8f, 2000.0f, 4, 25);
+        g_rag_n = 0;
+        g_rag_seq[0] = k_throw[k].r0;
+        g_rag_seq[1] = 0x4000; /* a quarter turn */
+        g_rag_seq[2] = 0x1234;
+        ragdoll_start(&r, 30.0f, false, k_throw[k].dmg, dir, place, q, &pose, rag_test_rand, NULL);
+        float v = sqrtf(r.b.vel[0] * r.b.vel[0] + r.b.vel[1] * r.b.vel[1] + r.b.vel[2] * r.b.vel[2]);
+        float w = sqrtf(r.b.spin[0] * r.b.spin[0] + r.b.spin[1] * r.b.spin[1] + r.b.spin[2] * r.b.spin[2]);
+        bool along = fabsf(r.b.vel[0] - v * dir[0]) < 1e-3f && fabsf(r.b.vel[2] - v * dir[2]) < 1e-3f &&
+                     fabsf(r.b.vel[1]) < 1e-6f;
+        bool ok = fabsf(v - k_throw[k].want) < 1e-3f && along && fabsf(w - 720.0f * 0.017453292f) < 1e-3f &&
+                  g_rag_n == 3;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s damage %3d, random & 7 = %u: thrown at %.3f (want %.0f) %s, spin %.2f deg/s (want 720), "
+                   "%d random numbers (want 3)\n",
+                   ok ? "  " : "FAIL", k_throw[k].dmg, k_throw[k].r0 & 7, v, k_throw[k].want,
+                   along ? "along the push" : "NOT along the push", w / 0.017453292f, g_rag_n);
+    }
+    /* 3. free flight of a flyer */
+    for (int fall = 0; fall < 2; fall++) {
+        ragdoll_setup(&r, s25, 9.8f, 2000.0f, 4, 25);
+        g_rag_n = 0;
+        g_rag_seq[0] = 1;
+        ragdoll_start(&r, 30.0f, fall != 0, 30, dir, place, q, &pose, rag_test_rand, NULL);
+        int steps = 0;
+        float lo = 1e9f, hi = -1e9f;
+        while (!ragdoll_settled(&r) && steps < 300) {
+            ragdoll_step(&r, 1.0f / 30.0f, true);
+            steps++;
+            lo = fminf(lo, r.place[1]);
+            hi = fmaxf(hi, r.place[1]);
+        }
+        float qn = sqrtf(r.q[0] * r.q[0] + r.q[1] * r.q[1] + r.q[2] * r.q[2] + r.q[3] * r.q[3]);
+        int want_lo = fall ? 30 : 15;
+        bool upright = fabsf(r.q[0]) < 1e-5f && fabsf(r.q[2]) < 1e-5f && fabsf(qn - 1.0f) < 1e-4f;
+        bool ok = steps >= want_lo && steps <= want_lo + 1 && ragdoll_getup(&r, NULL) == 0x60 && upright &&
+                  isfinite(lo) && isfinite(hi);
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s flyer %s: ends after %d frames (want %d-%d), stands up with 0x%x (want 0x60), facing %s, "
+                   "root height %.2f..%.2f (started at 30)\n",
+                   ok ? "  " : "FAIL", fall ? "falling" : "hovering", steps, want_lo, want_lo + 1,
+                   ragdoll_getup(&r, NULL), upright ? "a yaw only" : "NOT a yaw only", lo, hi);
+    }
+    /* 4. in a battle */
+    static Battle b;
+    for (int k = 0; k < 2; k++) {
+        g_sw_enemy_body = k == 0 ? 25 : -1;
+        sw_setup(&b, 1, 0, 0, 0);
+        g_sw_enemy_body = -1;
+        b.shot_end = hr_end;
+        b.oke[0].x -= 200.0f;
+        for (int f = 0; f < 240; f++) /* 8 s: the flyer is up at its altitude */
+            battle_sim_step(&b, SW_DT);
+        Oke *e = &b.oke[1];
+        float lo[3], hi[3];
+        oke_bounds(e, lo, hi);
+        float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        bool rag = e->rag_on, falling = (e->rag.flags & 0x200) != 0;
+        int frames = 0;
+        while (e->rag_on && frames < 600) {
+            battle_sim_step(&b, SW_DT);
+            frames++;
+        }
+        bool ok;
+        if (k == 0) {
+            /* the hit is seen a frame after the shot moves; the ragdoll ends on the
+             * frame after it settles (FUN_0883e8a8) */
+            ok = why == SHOT_END_OKE && rag && !e->rag_on && e->motion.script == 0x60 && e->down_left <= 0.0f &&
+                 frames > 0 && frames * SW_DT < (falling ? 1.2f : 0.7f);
+            /* a second knock-down of the same flyer, 2 s after it stood up: no frame
+             * may move it farther than the fastest throw allows (150 x 1.5 / 30 = 7.5,
+             * plus a margin). Windows, PR 230 first build: the root place carried over
+             * from the first fall threw it 429-1441 units in one frame. */
+            for (int f = 0; f < 60; f++)
+                battle_sim_step(&b, SW_DT);
+            oke_bounds(e, lo, hi);
+            mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+            float px = e->x, py = e->y, pz = e->motion.h, jump = 0.0f;
+            int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+            bool rag2 = e->rag_on;
+            int frames2 = 0;
+            for (;;) {
+                float d = sqrtf((e->x - px) * (e->x - px) + (e->y - py) * (e->y - py) +
+                                (e->motion.h - pz) * (e->motion.h - pz));
+                jump = fmaxf(jump, d);
+                px = e->x;
+                py = e->y;
+                pz = e->motion.h;
+                if (!e->rag_on || frames2 >= 600)
+                    break;
+                battle_sim_step(&b, SW_DT);
+                frames2++;
+            }
+            bool ok2 = why2 == SHOT_END_OKE && rag2 && !e->rag_on && jump < 12.0f;
+            if (verbose || !ok2)
+                printf("%s same flyer knocked down again: %s, up after %.2f s, biggest move in one frame %.1f "
+                       "(want under 12)\n",
+                       ok2 ? "  " : "FAIL", rag2 ? "ragdoll" : "NO ragdoll", frames2 * SW_DT, jump);
+            fails += !ok2;
+            if (verbose || !ok)
+                printf("%s flyer (body 25) hit by 3000: %s, %s, up again %.2f s later (want under %.1f) with "
+                       "script 0x%x (want 0x60), height %.1f, place (%.1f, %.1f)\n",
+                       ok ? "  " : "FAIL", rag ? "ragdoll" : "NO ragdoll", falling ? "falling" : "hovering",
+                       frames * SW_DT, falling ? 1.2f : 0.7f,
+                       e->motion.script, e->motion.h, e->x, e->y);
+        } else {
+            ok = why == SHOT_END_OKE && !rag && e->down_left > 0.0f;
+            if (verbose || !ok)
+                printf("%s walker (move type %d) hit by 3000: %s, down %.2f s (stand-in)\n", ok ? "  " : "FAIL",
+                       e->motion.move_type, rag ? "ragdoll (want the stand-in)" : "stand-in", e->down_left);
+        }
+        fails += !ok;
+    }
+    printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
+    return fails || bodies == 0 ? -1 : 1;
+}
+
 /* --keep-target: the lock (+0x9f74) is set only by Lock On (FUN_088464b0); Scan for
  * OKE leaves it, Select and Fire (FUN_08845038) and Attack (FUN_08844a88) set the
  * fire / attack target (+0x9f78) instead, Attack prefers the lock while it is inside
@@ -6233,6 +6425,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fire-frames")) all = 51;
         else if (!strcmp(argv[i], "--bullet-boxes")) all = 52;
         else if (!strcmp(argv[i], "--hit-reactions")) all = 54;
+        else if (!strcmp(argv[i], "--ragdoll")) all = 64;
         else if (!strcmp(argv[i], "--map-size")) all = 55;
         else if (!strcmp(argv[i], "--melee-mate")) all = 56;
         else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
@@ -6319,6 +6512,7 @@ int main(int argc, char **argv)
                 : all == 51 ? fire_frames_test(verbose)
                 : all == 52 ? bullet_boxes_test(verbose)
                 : all == 54 ? hit_reactions_test(verbose)
+                : all == 64 ? ragdoll_test(verbose)
                 : all == 55 ? map_size_test(verbose)
                 : all == 56 ? melee_mate_test(verbose)
                 : all == 57 ? auto_rotate_test(verbose)
