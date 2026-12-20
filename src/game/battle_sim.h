@@ -161,6 +161,12 @@ typedef struct Oke {
     int pod_slot, pod_rounds, pod_weapon;
     float sight_hold;  /* +0x18: seconds Move Reticle holds off the tracker */
     float last_x, last_y, vel_x, vel_y; /* for the target's velocity (FUN_0883f648) */
+    /* +0xaf90: the place (+0x70) at the end of each of the last 10 game frames (x,
+     * height, y; index +0xb0f0), and the velocity the lead uses (+0xaf80,
+     * FUN_0883f648), averaged over them (FUN_08851d30's end) */
+    float place_ring[10][3];
+    int ring_i;
+    float lead_v[3];
     /* Manual control (CBattleScene::ControllerSet FUN_0885f244): an OKE whose program
      * has a manual chip (FUN_089ee26c) gets the pad (+0xb500). Button Input latches the
      * buttons into +0xb504: the previous and current state and whether it was read. */
@@ -509,6 +515,8 @@ float battle_stun_time(int cpu, int rate, uint32_t random);
  * `part` 0-4 (a sight location) that weapon mount's while a weapon is fitted and the part
  * has HP. World x, height, y. False when there is no such live OKE. */
 bool battle_bone_place(const Oke *e, int bone, float out[3]);
+/* Test accessor: one game frame of the lead's averaged velocity (Oke.lead_v). */
+void battle_lead_velocity_frame(Oke *o);
 bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
 /* The HUD gun sight (CIndicatorMarker FUN_089063f0 via FUN_0883c5a4): false while no
  * weapon is asked for. sight: the sight's own point (FUN_0883b3e8: the OKE's place, the

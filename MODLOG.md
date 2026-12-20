@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: The lead uses the target's averaged velocity (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-lead-speed` (not merged)
+- **What changed:** `src/game/battle_sim.c` `lead_velocity_frame`: each game frame an
+  OKE's place goes into a ring of 10, and its lead velocity (`Oke.lead_v`, game
+  `+0xaf80`) is the last 9 steps / 9 x 30 x its main script's factor (table
+  `0x08bd1a28`, 0x5b while knocked down). `aim_point` leads by it in 3D. `tests/battle_test.c`:
+  `battle_fire_turn` checks the velocity for a walk, a hit reaction and a knocked-down body.
+- **Why:** Windows recording (body 27, PR 227): shot 5 left 0.43 degrees off PPSSPP's;
+  the port led by the last frame's move x 30. A trial of the average (factor 1) brought
+  it to 0.07 degrees but still led too far; the factor (0.3-0.5 while a hit reaction
+  plays, 0.1 knocked down) was read for this change from the machine code at the end of
+  `FUN_08851d30` (0x08854468 onwards).
+- **Real or guess or not tested:** read from the game's code. The order is a port
+  choice: the game stores the place at the end of each frame, the port at the start of
+  the next frame's sight part (same place). Not tested on Windows, not compared with
+  PPSSPP. Cloud: the new checks pass (the field is new, so they can't run on main); all
+  battle tests pass.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (aim point section)
+- **Known gaps:** `Oke.vel_x/vel_y` (the speed shown in km/h, the parts' push) are
+  unchanged.
+
 ## 2026-12-20: The sight aims at the target's body boxes, not its place (gap 2)
 
 - **Date:** 2026-12-20

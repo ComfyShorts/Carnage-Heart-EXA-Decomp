@@ -5993,6 +5993,37 @@ static int fire_turn_test(int verbose)
                    "0.01 off the point, the place apart)\n",
                    ok ? "  " : "FAIL", off_pt, off_place);
     }
+    /* The lead's velocity (+0xaf80, the end of FUN_08851d30): the place's last 9
+     * frame steps (a ring of 10 that starts as zeros) / 9 x 30 x the main script's
+     * factor (0x08bd1a28; FUN_0883eff4, 0x5b while knocked down). A body moving 1 unit
+     * a frame: 30 a second walking (script 1, factor 1), 12 in a hit reaction (0x18,
+     * 0.4), 3 knocked down (0.1); the first frame jumps from the zeros. Before
+     * 2026-12-20 the port led by the last frame's move x 30 alone. */
+    {
+        static const struct { int script; bool down; float want; } c[] = {{1, false, 30.0f}, {0x18, false, 12.0f}, {1, true, 3.0f}};
+        for (size_t n = 0; n < sizeof c / sizeof c[0]; n++) {
+            memset(&b, 0, sizeof b);
+            Oke *o = &b.oke[0];
+            o->battle = &b;
+            o->motion.script = c[n].script;
+            o->down_left = c[n].down ? 1.0f : 0.0f;
+            o->x = 100.0f;
+            battle_lead_velocity_frame(o);
+            float first = o->lead_v[0];
+            for (int f = 0; f < 12; f++) {
+                o->x += 1.0f;
+                battle_lead_velocity_frame(o);
+            }
+            float k = c[n].want / 30.0f;
+            bool ok = fabsf(o->lead_v[0] - c[n].want) < 1e-3f && fabsf(o->lead_v[2]) < 1e-6f &&
+                      fabsf(first - 100.0f / 9.0f * 30.0f * k) < 1e-2f;
+            fails += !ok;
+            if (verbose || !ok)
+                printf("%s lead velocity, script 0x%x%s: %.3f a second (want %.3f), first frame %.2f (want %.2f)\n",
+                       ok ? "  " : "FAIL", c[n].script, c[n].down ? " knocked down" : "", o->lead_v[0], c[n].want,
+                       first, 100.0f / 9.0f * 30.0f * k);
+        }
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }

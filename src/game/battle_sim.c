@@ -2688,6 +2688,38 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     return res;
 }
 
+/* The end of CBattleOke::UpdateGameAfter (FUN_08851d30): the OKE's place (+0x70: x,
+ * its ground and leap or flight height, y) goes into a ring of 10 (+0xaf90, index
+ * +0xb0f0, zeros at the start), and the velocity the lead uses (+0xaf80, read by
+ * FUN_0883f648) is the 9 steps between them summed / 9 x 30 x the factor of its main
+ * script (0x08bd1a28, indexed by FUN_0883eff4: 0x5b while knocked down): 1 walking,
+ * 0.3-0.5 in the hit reactions (0x0f-0x24), 0.1 or 0 in others. Before 2026-12-20
+ * the port led by the last frame's move x 30 (a Windows recording, body 27: shot 5
+ * left 0.43 degrees off PPSSPP's while the target slid after a hit). The port runs it
+ * at the start of each game frame's sight part, which sees the place as the last
+ * frame left it, as the game's sight does. */
+static void lead_velocity_frame(Oke *o)
+{
+    float *slot = o->place_ring[o->ring_i];
+    slot[0] = o->x;
+    slot[1] = place_height(o);
+    slot[2] = o->y;
+    o->ring_i = (o->ring_i + 1) % 10;
+    int sc = o->down_left > 0.0f ? 0x5b : o->motion.script;
+    float k = sc >= 0 && sc < 0x61 ? float_at(0x003CDA28u + (uint32_t)sc * 4, 1.0f) : 1.0f;
+    if (!(k >= 0.0f && k < 100.0f))
+        k = 1.0f;
+    for (int c = 0; c < 3; c++) {
+        float sum = 0.0f;
+        /* the game sums the steps one by one (FUN_08851d30) */
+        for (int i = 0, j = o->ring_i; i < 9; i++, j = (j + 1) % 10)
+            sum += o->place_ring[(j + 1) % 10][c] - o->place_ring[j][c];
+        o->lead_v[c] = sum * (1.0f / 9.0f) * (k * 30.0f);
+    }
+}
+
+void battle_lead_velocity_frame(Oke *o) { lead_velocity_frame(o); }
+
 /* FUN_0881efcc -> FUN_0883e2c4: the point the sight aims at, in the world (x,
  * height, y): the centre of the target's BODYBONE boxes, or of its sight location's
  * mount (aim_target_point), x and y as well as the height. Before 2026-12-20 the port
@@ -2696,7 +2728,7 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
  * and moved the first hit. With a bullet speed the point moves on by the target's
  * velocity (FUN_0883f648) over the flight time, the 3D distance from slot `slot`'s
  * muzzle (+0x30) / speed (one pass), and stays above the ground there
- * (FUN_08840018). The port keeps only the target's ground velocity. */
+ * (FUN_08840018). The velocity is the averaged one (lead_velocity_frame). */
 static void aim_point(const Oke *o, const Oke *e, int slot, float speed, float out[3])
 {
     Battle *b = o->battle;
@@ -2711,8 +2743,9 @@ static void aim_point(const Oke *o, const Oke *e, int slot, float speed, float o
         mz[1] += ground_at(b, o->x, o->y);
         float t = sqrtf((out[0] - mz[0]) * (out[0] - mz[0]) + (out[1] - mz[1]) * (out[1] - mz[1]) +
                         (out[2] - mz[2]) * (out[2] - mz[2])) / speed;
-        out[0] += e->vel_x * t;
-        out[2] += e->vel_y * t;
+        out[0] += e->lead_v[0] * t;
+        out[1] += e->lead_v[1] * t;
+        out[2] += e->lead_v[2] * t;
         out[1] = fmaxf(out[1], ground_at(b, out[0], out[2]));
     }
 }
@@ -4666,6 +4699,7 @@ static void oke_sight_step(Oke *o, float dt)
 {
     drop_lost_targets(o);
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
+        lead_velocity_frame(o);
         /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
          * fire state as the last frame left them, so the mounts (FUN_088509bc, later
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
