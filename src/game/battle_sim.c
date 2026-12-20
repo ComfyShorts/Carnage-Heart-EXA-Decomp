@@ -2306,6 +2306,15 @@ static void aim_as(Oke *o, int mode, int spread)
 
 /* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
  * sight back to straight ahead (FUN_0883ada0), the weapon layer dropped (FUN_088434a8). */
+/* The height of the OKE's place (+0x60, FUN_0883b3e8 / FUN_0881efcc measure the sight
+ * from it): the ground under its centre plus its leap or flight height. PPSSPP
+ * (Windows, 2026-12-20): the sight's point sits at a flyer's altitude (body 25 at 17.4,
+ * 27 at 21.9), not on the ground. */
+static float place_height(const Oke *o)
+{
+    return ground_at(o->battle, o->x, o->y) + o->motion.h;
+}
+
 /* FUN_0883c5a4 (for CIndicatorMarker's draw, FUN_089063f0): 0 while no weapon is
  * asked for (+0x10, FUN_0883c530). Bit 0: the sight's own point, FUN_0883b3e8 with the
  * sight's angles (+0x50, the pitch +0x54) at its distance (+0x1c) from the OKE's place
@@ -2329,7 +2338,7 @@ bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3])
     float hd = cosf(pv) * o->sight_dist;
     sight[0] = o->x + sinf(h) * hd;
     float g = ground_at(o->battle, o->x, o->y);
-    sight[1] = g + sinf(pv) * o->sight_dist;
+    sight[1] = place_height(o) + sinf(pv) * o->sight_dist;
     sight[2] = o->y - cosf(h) * hd;
     int ws = o->motion.wscript, slot = o->readied;
     const OkeScripts *sc = o->motion.s;
@@ -2559,8 +2568,9 @@ static void sight_tick(Oke *o)
         float tx, ty, tp[3];
         aim_point(o, e, speed, &tx, &ty);
         /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
-         * are taken from the OKE's own point, on the ground under its centre. */
-        float base = ground_at(o->battle, o->x, o->y);
+         * are taken from the OKE's own point (+0x60): the ground under its centre,
+         * raised by its leap or flight height (a flyer's, PPSSPP 2026-12-20). */
+        float base = place_height(o);
         float th = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] : base;
         float hd = hypotf(tx - o->x, ty - o->y);
         o->sight_dist = hypotf(hd, th - base);
@@ -2632,7 +2642,7 @@ static void sight_tick(Oke *o)
     float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
     float hd = cosf(pv) * o->sight_dist;
     float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
-    float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    float az = place_height(o) + sinf(pv) * o->sight_dist;
     /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
      * frame, FUN_0883ae20) the mark jumps to the point (PPSSPP: from the world's
      * origin to 200 ahead on Start Reticle's first sight frame) */

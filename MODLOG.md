@@ -28,6 +28,16 @@ requests on GitHub are the record of what reached `main`.
 - **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`;
   in a battle, ready a weapon and watch the sight: a red dot rises with the gun and
   settles in the cross.
+- **Follow-up (same PR, Windows result 2026-12-20):** on Ferdiad the cross matches
+  PPSSPP (y 80 vs 79.5) and the dot settles in it (8 pixels off on frame 1 only, not
+  traced); kind 2 puts the dot above, kind 3 below, as guessed. On flyers the port drew
+  the cross at ground level (body 25: y 119 vs PPSSPP 73; body 27: 118 vs 74), because
+  the sight was measured from the ground; PPSSPP's sight point sits at the flyer's
+  height (17.4 / 21.9). Now the sight point, the tracker and the mark's aim height
+  start from new `place_height` (ground under the centre + `motion.h`, the OKE's place
+  `+0x60`). Test: `battle_fire_turn` flyer 27 (sight and mark within 0.5 of its height;
+  fails without the fix). Not tested on Windows yet. The port's flight height itself
+  (19.7 for body 27) was not compared with PPSSPP here.
 
 ## 2026-12-20: The sight's mark starts at the world's origin; the turret aims from its own bone (gap 2)
 
