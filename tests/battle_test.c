@@ -947,6 +947,14 @@ static int lunge_test(int verbose)
         } else if (ran) {
             int want = pose_frames(s, r.script);
             ok = ok && r.top == 0.0f && r.air_frames == 0 && f30 >= want && f30 <= want + 5;
+            /* FUN_0884f434 counts a planted foot by its height before the step's pose
+             * change (under the ground + 0.3), not against the lowest foot: Attack
+             * High's swinging foot dips under the planted one, so the port dropped
+             * the planted foot and came up about 10% short (PPSSPP, Windows
+             * 2026-12-20: High 21.02, port 19.11; Low 10.57 / 10.39). Here High went
+             * 18.57 -> 20.86, Low 10.03 -> 10.19. */
+            if (r.script == 0x23)
+                ok = ok && r.along > 20.0f && r.along < 22.0f;
         }
         if (verbose || !ok)
             printf("%s %-11s target %5.1f ahead: script 0x%02X, %d frames at 30 Hz (%.2f s), airborne %.2f s, top %.2f, moved %.2f "

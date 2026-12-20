@@ -1002,8 +1002,9 @@ static void ext_step(OkeMotion *m)
     }
 }
 
-/* FUN_0884f434: each planted foot (its 0x20f timer running and within 0.3 of the
- * ground, here the lowest foot) stays where it is in the field, so the body moves
+/* FUN_0884f434: each planted foot (its 0x20f timer running, its height before the
+ * step's pose change (+0xb0b0, FUN_0883e664) under the ground + 0.3, and moved by at
+ * least 1e-5) stays where it is in the field, so the body moves
  * by the opposite of their mean move, the turn included. Translation only. The
  * move is measured as each foot's offset from the body's centre (pose and heading),
  * so pushes and knock-backs that moved the body this step aren't undone. While the
@@ -1014,20 +1015,22 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
     const OkeScripts *s = m->s;
     if (!m->skel_ok || s->n_feet == 0)
         return;
-    float frame[OKE_BONES][12], f[4][3], w[4][2], low = 1e9f;
+    float frame[OKE_BONES][12], f[4][3], w[4][2];
     skel_frames(s, &m->cur, frame);
-    for (int i = 0; i < s->n_feet; i++) {
+    for (int i = 0; i < s->n_feet; i++)
         foot_at(s, frame, i, f[i]);
-        if (f[i][1] < low)
-            low = f[i][1];
-    }
     if (m->foot_w_ok) {
         float dx = 0.0f, dy = 0.0f;
         int n = 0;
         for (int i = 0; i < s->n_feet; i++) {
-            if (m->foot_t[i] <= 0.0f || f[i][1] > low + 0.3f)
+            /* the foot's height before this step's pose change (+0xb0b0), not the
+             * lowest foot now: within 0.3 of the ground under the body */
+            if (m->foot_t[i] <= 0.0f || m->h + m->foot_y[i] >= 0.3f)
                 continue;
             oke_body_to_field(0.0f, 0.0f, heading, f[i], w[i]);
+            float mx = w[i][0] - m->foot_w[i][0], my = w[i][1] - m->foot_w[i][1], mz = f[i][1] - m->foot_y[i];
+            if (sqrtf(mx * mx + my * my + mz * mz) < 1e-5f) /* a foot that didn't move isn't counted */
+                continue;
             dx += w[i][0] - m->foot_w[i][0];
             dy += w[i][1] - m->foot_w[i][1];
             n++;
@@ -1048,8 +1051,10 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
             *y += my;
         }
     }
-    for (int i = 0; i < s->n_feet; i++)
+    for (int i = 0; i < s->n_feet; i++) {
         oke_body_to_field(0.0f, 0.0f, heading, f[i], m->foot_w[i]);
+        m->foot_y[i] = f[i][1];
+    }
     m->foot_w_ok = true;
 }
 

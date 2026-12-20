@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Planted feet counted by their own height, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-attack-high` (not merged)
+- **What changed:** `src/game/oke_script.c` `walk_step`: a planted foot counts when
+  its height before the step's pose change is under the ground + 0.3 and it moved at
+  least 1e-5 (`FUN_0884f434`, `+0xb0b0` from `FUN_0883e664`), not when it is within
+  0.3 of the lowest foot now (a port stand-in). New `OkeMotion.foot_y`.
+  `tests/battle_test.c`: `battle_lunge` checks Attack High's distance (20-22; 18.57
+  before, fails without the fix). `docs/battle.md`.
+- **Why:** PR 219's Windows run: Attack High moved 19.11 in the port, 21.02 in
+  PPSSPP. Its swinging foot dips under the planted one, so the port dropped the
+  planted foot on those frames.
+- **Real or guess or not tested:** read from the game's code. Cloud: High 18.57 ->
+  20.86 (about +12%; the Windows gap was +10%), Low 10.03 -> 10.19 (Windows gap +1.7%,
+  got +1.6%), Far 30.51 -> 30.25 (PPSSPP's Far is longer; its leap, not traced). Walk
+  speed unchanged (22.68). Full ctest passes except the 3 known cloud failures. Not
+  tested on Windows, not compared with PPSSPP after the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --lunge -v --disc <disc>`; in a
+  battle, Attack High should carry the OKE about as far as in PPSSPP.
+
 ## 2026-12-20: Flyers start low and climb; the body physics steps at 30 Hz (gap 2)
 
 - **Date:** 2026-12-20
