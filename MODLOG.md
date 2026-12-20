@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-back size and spin as the game works them out (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-knock-push` (not merged)
+- **What changed:** `src/game/battle_sim.c` `receive_hit`: the knock-back and spin use
+  the damage before it's rounded down; the spin's arm starts at bone 0's place (not the
+  body's place), the shot's direction is normalised in 3D, and the 100 cap applies to
+  the whole cross product before only its upright part is kept (`FUN_0884d284`).
+  New test accessor `battle_bone_place`. `tests/battle_test.c`: `battle_hit_reactions`
+  case 5 (a climbing shot).
+- **Why:** Windows frame-by-frame recording (knock_ppsspp.csv / knock_port.csv): the
+  port's pushes were 0.6% too small (58 against 58.36) and its spins about 1% too big.
+  The knock direction itself matched the game; body 27's 6-7 degree gap comes from where
+  the shots land (random spread), not from this code.
+- **Real or guess or not tested:** read from the game's code; the size gaps were measured
+  on Windows. Cloud: the new case fails on main (push 2249.00, spin -100) and passes now
+  (2249.20, -90.90). Not tested on Windows, not compared with PPSSPP after the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --hit-reactions -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (hit reactions row)
+- **Known gaps:** the port finds bullet hits up to one 60 Hz step later than the game's
+  30 Hz frame (hits 2 and 3 in that recording); not traced yet.
+
 ## 2026-12-20: A turn to the target aims at its aim point, as in the game (gap 2)
 
 - **Date:** 2026-12-20

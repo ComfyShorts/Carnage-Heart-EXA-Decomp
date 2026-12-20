@@ -4678,11 +4678,15 @@ static int bullet_boxes_test(int verbose)
  * Knock Down is off for the test, so a big hit flinches instead of falling. */
 static float g_hr_hit[2];
 static int g_hr_why;
+static float g_hr_vz;     /* the shot's climb, units a second (0: level) */
+static float g_hr_v[3];   /* the shot's velocity when it ended */
 static void hr_end(void *user, const Shot *s, int why)
 {
     (void)user;
-    (void)s;
     g_hr_why = why;
+    g_hr_v[0] = s->vx;
+    g_hr_v[1] = s->vz;
+    g_hr_v[2] = s->vy;
 }
 
 /* One bullet of `attack` flying along field direction `deg` (0 = -y, 90 = +x, the
@@ -4712,9 +4716,10 @@ static int hr_shot(Battle *b, float deg, float lateral, int attack, float height
     s->age = 1.0f;
     s->x = e->x + r[0] * lateral - d[0] * 12.0f;
     s->y = e->y + r[1] * lateral - d[1] * 12.0f;
-    s->z = ground_at_test(b, e->x, e->y) + height;
+    s->z = ground_at_test(b, e->x, e->y) + height - g_hr_vz * 12.0f / 150.0f;
     s->vx = d[0] * 150.0f;
     s->vy = d[1] * 150.0f;
+    s->vz = g_hr_vz;
     g_hr_why = 0;
     for (int f = 0; f < 10 && s->live && g_hr_why == 0; f++) {
         int fx0 = b->fx_next;
@@ -4827,6 +4832,40 @@ static int hit_reactions_test(int verbose)
     if (turned == 0) {
         printf("FAIL knock-back: no case had the centre line more than 30 degrees off the shot\n");
         fails++;
+    }
+    /* 5. the knock-back takes the damage before it's rounded down, and the spin
+     * (FUN_0884d284) is (hit - bone 0) / 3 across the ground crossed with the shot's
+     * direction normalised in 3D x f, scaled to at most 100, upright part kept
+     * (PPSSPP, body 27 at Ferdiad: the port's spins were 1% too big, the cosine of
+     * the shot's pitch, and its pushes 0.6% too small, 58 for 58.36). */
+    {
+        hr_setup(&b);
+        e = &b.oke[1];
+        g_hr_vz = 150.0f * tanf(10.0f * 0.017453292f);
+        int hp0 = e->hp;
+        int why = hr_shot(&b, e->heading + 180.0f, 0.5f, 2345, mid);
+        g_hr_vz = 0.0f;
+        float b0[3];
+        bool have = battle_bone_place(e, 0, b0);
+        int t = e->stagger > 0 ? e->stagger : 40;
+        float pl = hypotf(e->push_x, e->push_y), f = pl / 2500.0f, d = f * 3.0f * (float)t;
+        int dmg = hp0 - e->hp;
+        float l3 = sqrtf(g_hr_v[0] * g_hr_v[0] + g_hr_v[1] * g_hr_v[1] + g_hr_v[2] * g_hr_v[2]);
+        float want = 0.0f;
+        if (have && l3 > 0.0f) {
+            float ax = (g_hr_hit[0] - b0[0]) / 3.0f, az = (g_hr_hit[1] - b0[2]) / 3.0f;
+            float vx = g_hr_v[0] / l3 * f, vh = g_hr_v[1] / l3 * f, vy = g_hr_v[2] / l3 * f;
+            float cx = -az * vh, cy = az * vx - ax * vy, cz = ax * vh, cl = sqrtf(cx * cx + cy * cy + cz * cz);
+            float k = cl * 100.0f > 100.0f ? 100.0f : cl * 100.0f;
+            want = cl > 0.001f ? -cy * k / cl : 0.0f;
+        }
+        bool ok = why == SHOT_END_OKE && have && dmg > 0 && d > (float)dmg + 0.01f && d < (float)dmg + 1.0f &&
+                  fabsf(g_hr_v[1]) > 10.0f && fabsf(e->push_spin - want) < 1e-3f && fabsf(want) > 0.01f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s climbing shot (end %d): damage %d, push as %.2f (want the unrounded damage, between %d and %d), spin "
+                   "%.4f (want %.4f, from bone 0 and the 3D direction)\n",
+                   ok ? "  " : "FAIL", why, dmg, d, dmg, dmg + 1, e->push_spin, want);
     }
     /* 4. a lift running: no flinch */
     {

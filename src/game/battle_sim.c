@@ -1147,6 +1147,17 @@ static bool aim_target_point(const Battle *b, int target, int part, float out[3]
     return target_point(b, target, out);
 }
 
+/* Test accessor: bone `bone`'s place in the field (x, height over the ground under
+ * the OKE, y), from the current skeleton. */
+bool battle_bone_place(const Oke *e, int bone, float out[3])
+{
+    float fr[12];
+    if (!e->motion.s || !e->motion.skel_ok || !oke_skel_frame(e->motion.s, &e->motion.cur, bone, fr))
+        return false;
+    to_field(e, &fr[9], out);
+    return true;
+}
+
 bool battle_aim_point(const Battle *b, int target, int part, float out[3])
 {
     return aim_target_point(b, target, part, out);
@@ -5056,6 +5067,7 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     if (d <= 1.0f)
         d = 1.0f;
     int dmg = (int)d;
+    float push_d = d; /* the knock-back and spin take it before the rounding (FUN_0884d284) */
     log_damage(e, s->from, dmg); /* attacker: the hit record's +0x14 (FUN_0884d284) */
     e->hp -= dmg; /* FUN_0883d7f4: below 0, the rest adds to +0xa090 until the wreck starts */
     if (e->hp < 0) {
@@ -5126,8 +5138,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     /* Knock-back (FUN_08842a94): along the shot, turned 30 degrees towards the line
      * from the hit point to the body's centre when that line is more than 30 degrees
      * off the shot (the side by the y of shot x line: 0.5 when it's above 0), d / 3t x
-     * 2500 for one physics step; plus a spin from the hit point's lever arm, capped
-     * at 100. The field's (x, y) is the game's (x, z), so that y is uy ox - ux oy. */
+     * 2500 for one physics step, d the damage before it was rounded down; plus a spin
+     * (below). The field's (x, y) is the game's (x, z), so that y is uy ox - ux oy. */
     float ox = e->x - hx, oy = e->y - hy, ol = hypotf(ox, oy);
     float px = ux, py = uy;
     if (ol > 1e-4f) {
@@ -5142,14 +5154,37 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
             py = oy;
         }
     }
-    float f = (float)dmg / (float)(3 * t);
+    float f = push_d / (float)(3 * t);
     e->push_x += px * f * 2500.0f;
     e->push_y += py * f * 2500.0f;
-    float lever = ((hx - e->x) * uy - (hy - e->y) * ux) / 3.0f * f;
-    float spin = lever * 100.0f;
-    if (spin > 100.0f) spin = 100.0f;
-    if (spin < -100.0f) spin = -100.0f;
-    e->push_spin += spin;
+    /* The spin (FUN_0884d284, before FUN_08842a94): a = (hit point - bone 0's place) / 3
+     * across the ground (its height 0), b = the shot's direction normalised in 3D x f;
+     * a x b scaled to at most 100 in length (x 100), and only its upright part kept
+     * (FUN_0883f760). Before 2026-12-20 the port took the arm from the body's place, the
+     * direction across the ground only and capped the upright part alone: PPSSPP's spin
+     * pushes were about 1% smaller (the cosine of the shot's pitch). */
+    float bx = e->x, by = e->y;
+    if (e->motion.s && e->motion.skel_ok) {
+        float fr[12], w[3];
+        if (oke_skel_frame(e->motion.s, &e->motion.cur, 0, fr)) {
+            to_field(e, &fr[9], w);
+            bx = w[0];
+            by = w[2];
+        }
+    }
+    float l3 = sqrtf(s->vx * s->vx + s->vy * s->vy + s->vz * s->vz);
+    if (l3 > 0.0f) {
+        float ax = (hx - bx) / 3.0f, az = (hy - by) / 3.0f;
+        float vx = s->vx / l3 * f, vh = s->vz / l3 * f, vy = s->vy / l3 * f;
+        /* game (x, y, z) = field (x, height, y); a = (ax, 0, az), b = (vx, vh, vy) */
+        float cx = -az * vh, cy = az * vx - ax * vy, cz = ax * vh;
+        float cl = sqrtf(cx * cx + cy * cy + cz * cz);
+        if (cl > 0.001f) {
+            float k = cl * 100.0f > 100.0f ? 100.0f : cl * 100.0f;
+            /* the port's heading turns the other way round (yaw = 180 - heading) */
+            e->push_spin += -cy * k / cl;
+        }
+    }
 }
 
 /* Where a shot at (x, y) meets the target's boxes, in the body frame (x left, z
