@@ -18,6 +18,12 @@ bool gamedata_available(void);
 /* A 32-bit word at a splat address, or `fallback` without the ELF. */
 uint32_t gamedata_word(uint32_t addr, uint32_t fallback);
 
+/* Runs the game's start-up constructor at splat address `func` (straight-line
+ * constant stores) for a table of `count` words at splat address `table` that the
+ * file holds no bytes for (.bss), into `out` (entries it doesn't store are left as
+ * they are). False without the ELF or if the code isn't what's expected. */
+bool gamedata_ctor_words(uint32_t func, uint32_t table, uint32_t count, uint32_t *out);
+
 /* The NUL-terminated string at a splat address, or NULL. */
 const char *gamedata_string(uint32_t addr);
 

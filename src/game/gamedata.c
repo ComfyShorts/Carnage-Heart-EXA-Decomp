@@ -134,22 +134,26 @@ const char *design_string(int id, int allow_fallback)
  * (lui / ori / addiu / mtc1 then sw / swc1 up to jr ra); anything else stops the run
  * and nothing is changed. Addresses need no relocation: the file's code and data
  * use the same unrelocated addresses as the splat offsets. */
-static bool run_constant_stores(uint32_t func)
+enum { MAX_STORES = 1024 };
+static uint32_t g_store_at[MAX_STORES], g_store_val[MAX_STORES];
+
+/* Decodes such a constructor into g_store_at / g_store_val (store address as the
+ * code computes it, before any relocation); the count, or -1 for unexpected code. */
+static int decode_constant_stores(uint32_t func)
 {
-    enum { MAX_STORES = 1024 };
-    static uint32_t at[MAX_STORES], val[MAX_STORES];
+    uint32_t *at = g_store_at, *val = g_store_val;
     uint32_t gpr[32] = {0}, fpr[32] = {0};
     int n = 0;
     bool last = false;
     for (uint32_t pc = func; pc < func + 0x4000; pc += 4) {
         const uint8_t *ip = map(pc, 4);
         if (!ip)
-            return false;
+            return -1;
         uint32_t w = rd32(ip), op = w >> 26, rs = w >> 21 & 31, rt = w >> 16 & 31;
         uint32_t imm = w & 0xFFFF, simm = (uint32_t)(int32_t)(int16_t)imm;
         if (op == 0 && (w & 0x3F) == 8 && rs == 31) { /* jr ra: its delay slot, then done */
             if (last)
-                return false;
+                return -1;
             last = true;
             continue;
         }
@@ -164,23 +168,30 @@ static bool run_constant_stores(uint32_t func)
         case 0x09: gpr[rt] = gpr[rs] + simm; break;                  /* addiu */
         case 0x11:                                                   /* mtc1 */
             if (rs != 4)
-                return false;
+                return -1;
             fpr[w >> 11 & 31] = gpr[rt];
             break;
         case 0x2B: case 0x39:                                        /* sw, swc1 */
             if (n == MAX_STORES)
-                return false;
+                return -1;
             at[n] = gpr[rs] + simm;
             val[n++] = op == 0x2B ? gpr[rt] : fpr[rt];
             break;
         default:
-            return false;
+            return -1;
         }
         gpr[0] = 0;
         if (last)
             break;
     }
-    if (!last)
+    return last ? n : -1;
+}
+
+static bool run_constant_stores(uint32_t func)
+{
+    int n = decode_constant_stores(func);
+    const uint32_t *at = g_store_at, *val = g_store_val;
+    if (n < 0)
         return false;
     for (int i = 0; i < n; i++)
         if (!map(at[i], 4))
@@ -192,6 +203,28 @@ static bool run_constant_stores(uint32_t func)
         p[2] = (uint8_t)(val[i] >> 16);
         p[3] = (uint8_t)(val[i] >> 24);
     }
+    return true;
+}
+
+/* A constructor that fills a table the file has no bytes for (the module's .bss):
+ * its stores address it relative to segment 1 (the HI16 / LO16 relocations of a
+ * `lui 3; addiu -0x1b20` pair carry segment 1's base, so the splat address is that
+ * base + the code's value). Every store must land in the table. */
+#define SEGMENT1_BASE 0x0049BDF8u
+bool gamedata_ctor_words(uint32_t func, uint32_t table, uint32_t count, uint32_t *out)
+{
+    if (!g_elf)
+        return false;
+    int n = decode_constant_stores(func);
+    if (n < 0)
+        return false;
+    for (int i = 0; i < n; i++) {
+        uint32_t a = g_store_at[i] + SEGMENT1_BASE;
+        if (a < table || a - table >= 4u * count || (a - table) % 4u)
+            return false;
+    }
+    for (int i = 0; i < n; i++)
+        out[(g_store_at[i] + SEGMENT1_BASE - table) / 4u] = g_store_val[i];
     return true;
 }
 

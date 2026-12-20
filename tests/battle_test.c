@@ -2474,7 +2474,15 @@ static int uphill_test(int verbose)
 {
     static Battle b;
     int bad = 0;
+    /* Ferdiad (31): its gun's mount (bone 15) pitches -60..80 degrees; a gun shot
+     * leaves along its mount (FUN_08851d30), so only a mount that aims can shoot up */
     fire_setup(&b, 1, 50);
+    {
+        int32_t body = 31;
+        memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
+        battle_sim_start(&b, 1);
+        b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
+    }
     Oke *o = &b.oke[0], *e = &b.oke[1];
     /* the enemy 150 to the east, 60 higher */
     e->x = o->x + 150.0f;
@@ -2485,22 +2493,18 @@ static int uphill_test(int verbose)
     b.ground = slope_ground;
     o->target = 1;
     o->locked = true;
-    o->readied = 0;
+    /* Start Reticle: the mounts come up and aim at the mark (FUN_088509bc); a gun's
+     * shot leaves along its mount (FUN_08851d30), so the barrel must point up */
+    o->base.ops->start_reticle(&o->base, 0);
     o->aiming = true;
     o->aim_mode = 1;
     for (int f = 0; f < 60; f++) /* let the sight settle, nothing fired */
         battle_sim_step(&b, DT);
     float pitch = o->sight_pitch, mz = o->mark_z;
-    o->aiming = true; /* the fire chip (the settle ended state 3: no fire script played) */
-    o->aim_mode = 1;
-    test_fire_script(o, 0);
-    o->firing = 0;
-    o->burst_left = 1;
-    o->armed = true;
-    o->gun_raise = 1.0f;
-    test_fire_script(o, 0);
+    /* Shoot Reticle, fire setting 2 (no spread), one round */
+    int res = o->base.ops->shoot_reticle(&o->base, 0, 2, 1, 0);
     float rise = -1e9f;
-    for (int f = 0; f < 30 && rise == -1e9f; f++) {
+    for (int f = 0; f < 90 && rise == -1e9f; f++) {
         battle_sim_step(&b, DT);
         for (int i = 0; i < MAX_SHOTS; i++)
             if (b.shots[i].live && b.shots[i].owner == 0) {
@@ -2510,11 +2514,11 @@ static int uphill_test(int verbose)
             }
     }
     /* from the OKE's ground point the target (60 up, 150 away) is about 22 degrees up */
-    bool ok = pitch > 20.0f && pitch < 40.0f && mz > 40.0f && rise > 15.0f;
+    bool ok = res == 0 && pitch > 20.0f && pitch < 40.0f && mz > 40.0f && rise > 15.0f;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s uphill: sight pitch %.1f deg, mark at height %.1f, shot rising %.1f deg\n", ok ? "  " : "FAIL", pitch,
-               mz, rise);
+        printf("%s uphill: chip %d, sight pitch %.1f deg, mark at height %.1f, shot rising %.1f deg\n", ok ? "  " : "FAIL",
+               res, pitch, mz, rise);
     return bad ? -1 : 1;
 }
 
@@ -5188,6 +5192,93 @@ static int turn_speed_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- A gun's shot leaves along its mount (--gun-mount) ----
+ * FUN_08851d30: a gun's bullet (not a launcher's) starts along the mount's matrix by
+ * the mount kind (0x08bd4fac), is turned towards the sight's point by at most the
+ * body's angle for that mount (0x08cce2d8, filled at start-up by FUN_0885691c: 0 for
+ * most, 10 degrees for body 27's slot 3), then tilted at random by the fire setting's
+ * spread (0x08cce2c0 by FUN_08855f0c: 0.4 and 2.4 degrees for settings 0 and 1, none
+ * for 2); only setting 2 leads. Before 2026-12-20 the port aimed every bullet at the
+ * point: PPSSPP (Windows, 2026-12-20) hit with 3 of body 27's 9 gun rounds, the
+ * port with all 9. */
+static int gun_mount_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    /* body 27's gun in slot 2 (index 1): turned by 0, so two points give one line */
+    {
+        sw_setup(&b, 27, 1, 1, 200);
+        Oke *o = &b.oke[0];
+        for (int f = 0; f < 10; f++)
+            battle_sim_step(&b, SW_DT);
+        o->fire_setting = 2;
+        float h = o->heading * 0.017453292f, d1[3], d2[3];
+        bool ok1 = battle_gun_shot_dir(o, 1, o->x + sinf(h) * 100.0f, o->y - cosf(h) * 100.0f, 0.0f, d1);
+        bool ok2 = battle_gun_shot_dir(o, 1, o->x + cosf(h) * 100.0f, o->y + sinf(h) * 100.0f, 0.0f, d2);
+        float a = ok1 && ok2 ? angle_deg(d1, d2) : -1.0f;
+        bool ok = ok1 && ok2 && a < 0.01f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body 27 slot 2 gun: shots towards points ahead and to the side part by %.3f degrees (want 0)\n",
+                   ok ? "  " : "FAIL", a);
+    }
+    /* body 27's slot 3 (index 2, kind 3: straight down): turned by at most 10 degrees */
+    {
+        sw_setup(&b, 27, 2, 1, 200);
+        Oke *o = &b.oke[0];
+        for (int f = 0; f < 10; f++)
+            battle_sim_step(&b, SW_DT);
+        o->fire_setting = 2;
+        float h = o->heading * 0.017453292f, down[3] = {0.0f, -1.0f, 0.0f}, far[3], near[3];
+        bool ok1 = battle_gun_shot_dir(o, 2, o->x + sinf(h) * 300.0f, o->y - cosf(h) * 300.0f, 0.0f, far);
+        /* the point under the body's centre: the bay is about 1.7 behind it and 12 up,
+         * about 8 degrees off straight down, so the shot goes right at it */
+        bool ok2 = battle_gun_shot_dir(o, 2, o->x, o->y, 0.0f, near);
+        float a1 = ok1 ? angle_deg(far, down) : -1.0f, a2 = ok2 ? angle_deg(near, down) : -1.0f;
+        bool ok = ok1 && ok2 && fabsf(a1 - 10.0f) < 0.01f && a2 > 1.0f && a2 < 9.9f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body 27 slot 3 (down, up to 10 degrees): a far point ahead %.2f degrees off straight down (want "
+                   "10), the point under its centre %.2f (want under 10)\n",
+                   ok ? "  " : "FAIL", a1, a2);
+    }
+    /* the fire settings' spread, and which leads */
+    {
+        sw_setup(&b, 27, 1, 1, 200);
+        Oke *o = &b.oke[0];
+        for (int f = 0; f < 10; f++)
+            battle_sim_step(&b, SW_DT);
+        float h = o->heading * 0.017453292f, tx = o->x + sinf(h) * 100.0f, ty = o->y - cosf(h) * 100.0f;
+        float base[3], most[3] = {0.0f, 0.0f, 0.0f};
+        o->fire_setting = 2;
+        battle_gun_shot_dir(o, 1, tx, ty, 0.0f, base);
+        for (int k = 0; k < 2; k++) {
+            o->fire_setting = k;
+            for (int n = 0; n < 200; n++) {
+                float d[3];
+                battle_gun_shot_dir(o, 1, tx, ty, 0.0f, d);
+                most[k] = fmaxf(most[k], angle_deg(d, base));
+            }
+        }
+        o->locked = true;
+        o->target = 1;
+        o->base.ops->start_reticle(&o->base, 1);
+        bool lead[3];
+        for (int k = 0; k < 3; k++) {
+            o->base.ops->shoot_reticle(&o->base, 0, k, 1, 0);
+            lead[k] = o->lead_ok;
+        }
+        bool ok = most[0] > 0.2f && most[0] <= 0.401f && most[1] > 1.5f && most[1] <= 2.401f && !lead[0] && !lead[1] &&
+                  lead[2];
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s fire settings: spread up to %.2f / %.2f degrees (want 0.4 / 2.4 for settings 0 / 1), lead %d %d %d"
+                   " (want only setting 2)\n",
+                   ok ? "  " : "FAIL", most[0], most[1], lead[0], lead[1], lead[2]);
+    }
+    return fails ? -1 : 1;
+}
+
 /* ---- Walking speed (--walk-speed) ----
  * Body 31 walks on its feet alone (script 1: four 5-frame poses, each planting a foot
  * with 0x20F; load 80 makes them 4 frames). The game moves the body by the planted
@@ -5993,6 +6084,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--auto-rotate")) all = 57;
         else if (!strcmp(argv[i], "--turn-speed")) all = 58;
         else if (!strcmp(argv[i], "--walk-speed")) all = 59;
+        else if (!strcmp(argv[i], "--gun-mount")) all = 63;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -6077,6 +6169,7 @@ int main(int argc, char **argv)
                 : all == 56 ? melee_mate_test(verbose)
                 : all == 57 ? auto_rotate_test(verbose)
                 : all == 58 ? turn_speed_test(verbose)
+                : all == 63 ? gun_mount_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

@@ -2076,6 +2076,132 @@ static void turn_towards_dir(float dir[3], const float to[3], float max)
         dir[k] = dir[k] * cosf(max) + p[k] / pn * sinf(max);
 }
 
+/* Two tables the game fills at start-up (constructors in the module's list, run by
+ * gamedata_ctor_words from the user's EBOOT; the file has no bytes for them):
+ *   - 0x08cce2c0 (FUN_08855f0c): the spread of each fire setting (Shoot Reticle's b3,
+ *     Select and Fire's c; FUN_0884299c stores it at the slot's +0x18): 0.4 and 2.4
+ *     degrees for settings 0 and 1, none for 2. Only a slot with none leads its
+ *     target (the sight point, export ~40057: +0x18 == 0).
+ *   - 0x08cce2d8 (FUN_0885691c, FUN_08856674): for each body (5 words, one a mount)
+ *     the most a shot may be turned from its mount towards the sight's point: 0 for
+ *     most, 10, 20 or 45 degrees for some. */
+#define SHOT_BODIES 37
+static float g_fire_spread[3];
+static float g_shot_turn[SHOT_BODIES * 5];
+static bool g_shot_tables_ok;
+
+static void shot_tables(void)
+{
+    static bool tried;
+    if (tried)
+        return;
+    tried = true;
+    uint32_t sp[4] = {0}, tu[SHOT_BODIES * 5] = {0};
+    if (!gamedata_ctor_words(0x00051F0Cu, 0x004CA2C0u, 4, sp) ||
+        !gamedata_ctor_words(0x0005291Cu, 0x004CA2D8u, SHOT_BODIES * 5, tu)) {
+        SDL_Log("[battle] the shot tables' start-up code wasn't read: shots aim straight at their point");
+        return;
+    }
+    for (int i = 0; i < 3; i++)
+        memcpy(&g_fire_spread[i], &sp[i], 4);
+    for (int i = 0; i < SHOT_BODIES * 5; i++)
+        memcpy(&g_shot_turn[i], &tu[i], 4);
+    g_shot_tables_ok = true;
+}
+
+static float fire_setting_spread(int k)
+{
+    shot_tables();
+    return g_shot_tables_ok && k >= 0 && k < 3 ? g_fire_spread[k] : 0.0f;
+}
+
+/* FUN_08810cd8 with the cone 0 .. `hi` radians: `dir` (unit, field x, height, y)
+ * turned off its line by min + rand x (max - min) about a random roll. */
+static void cone_turn(Battle *b, float lo, float hi, float dir[3])
+{
+    float roll = ((float)(int32_t)(rnd(b) << 8) / 2147483648.0f) * 3.14159265f;
+    float tilt = lo + rand01(b) * (hi - lo);
+    float a[3] = {0.0f, 1.0f, 0.0f};
+    if (fabsf(dir[1]) > 0.99f) {
+        a[0] = 1.0f;
+        a[1] = 0.0f;
+    }
+    float u[3] = {a[1] * dir[2] - a[2] * dir[1], a[2] * dir[0] - a[0] * dir[2], a[0] * dir[1] - a[1] * dir[0]};
+    float ul = vlen3(u);
+    for (int k = 0; k < 3; k++)
+        u[k] /= ul;
+    float w[3] = {dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]};
+    float c = cosf(tilt), sn = sinf(tilt);
+    for (int k = 0; k < 3; k++)
+        dir[k] = dir[k] * c + (u[k] * cosf(roll) + w[k] * sinf(roll)) * sn;
+}
+
+/* A gun's shot (CBattleOke::UpdateGameAfter, FUN_08851d30, a weapon that isn't a
+ * launcher): it leaves along the mount, not at the target. The muzzle's matrix (the
+ * mount bone, FUN_08a6ae3c) points it: by the mount kind (table 0x08bd4fac,
+ * FUN_0885669c) along the bone's z axis (4 and 6), its x axis (0, -x for 1), its y
+ * axis (2, -y for 3), or turned half round about y (5: -z) (FUN_08810edc by FLT_MAX
+ * onto that axis). Then it turns towards the sight's point (+0x40, FUN_0883c3f8;
+ * Firing Direction's is a direction) by at most the body's angle for the mount
+ * (0x08cce2d8, mostly 0), and the fire setting's spread (+0x18) tilts it at random.
+ * False without the skeleton or tables: the caller aims at the point then. */
+static bool gun_shot_dir(Oke *o, int slot, const float mz[3], float tx, float ty, float tz, float dir[3])
+{
+    shot_tables();
+    const OkeScripts *sc = o->motion.s;
+    int body = body_of(o);
+    if (!g_shot_tables_ok || !sc || !o->motion.skel_ok || slot < 0 || slot > 4 || sc->mount_bone[slot] <= 0 ||
+        sc->mount_bone[slot] >= sc->n_bones || body < 0 || body >= SHOT_BODIES)
+        return false;
+    float f[12];
+    if (!oke_skel_frame(sc, &o->motion.cur, sc->mount_bone[slot], f))
+        return false;
+    int kind = word_at(0x003D0FACu + (uint32_t)body * 0x14 + (uint32_t)slot * 4, 6);
+    float dm[3];
+    switch (kind) {
+    case 0: dm[0] = f[0], dm[1] = f[1], dm[2] = f[2]; break;
+    case 1: dm[0] = -f[0], dm[1] = -f[1], dm[2] = -f[2]; break;
+    case 2: dm[0] = f[3], dm[1] = f[4], dm[2] = f[5]; break;
+    case 3: dm[0] = -f[3], dm[1] = -f[4], dm[2] = -f[5]; break;
+    case 5: dm[0] = -f[6], dm[1] = -f[7], dm[2] = -f[8]; break;
+    default: dm[0] = f[6], dm[1] = f[7], dm[2] = f[8]; break;
+    }
+    float zero[3] = {0.0f, 0.0f, 0.0f}, a[3], c[3];
+    to_field(o, zero, a);
+    to_field(o, dm, c);
+    for (int i = 0; i < 3; i++)
+        dir[i] = c[i] - a[i];
+    float l = vlen3(dir);
+    if (l < 1e-6f)
+        return false;
+    for (int i = 0; i < 3; i++)
+        dir[i] /= l;
+    float limit = g_shot_turn[body * 5 + slot];
+    if (limit > 0.0f) {
+        float t[3];
+        if (o->aiming && o->aim_mode == 3) {
+            t[0] = tx - o->x, t[1] = 0.0f, t[2] = ty - o->y;
+        } else {
+            t[0] = tx - mz[0];
+            t[1] = (tz >= 0.0f ? tz + ground_at(o->battle, tx, ty) : mz[1]) - mz[1];
+            t[2] = ty - mz[2];
+        }
+        turn_towards_dir(dir, t, limit);
+    }
+    float spread = fire_setting_spread(o->fire_setting);
+    if (spread > 0.0f)
+        cone_turn(o->battle, 0.0f, spread, dir);
+    return true;
+}
+
+bool battle_gun_shot_dir(Oke *o, int slot, float tx, float ty, float tz, float dir[3])
+{
+    float mz[3];
+    muzzle_point(o, slot, mz);
+    mz[1] += ground_at(o->battle, o->x, o->y);
+    return slot >= 0 && slot < 5 && !is_launcher(o->weapon[slot]) && gun_shot_dir(o, slot, mz, tx, ty, tz, dir);
+}
+
 /* `tz`: the aim point's height over the ground there, or a negative value to fly
  * level (along the muzzle's height in the world, so rising ground can stop it). */
 static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed, int weapon, float spread_max,
@@ -2136,6 +2262,12 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             }
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
+            float gd[3];
+            if (speed > 0.0f && !is_launcher(weapon) && gun_shot_dir(o, slot, mz, tx, ty, tz, gd)) {
+                b->shots[i].vx = gd[0] * speed;
+                b->shots[i].vz = gd[1] * speed;
+                b->shots[i].vy = gd[2] * speed;
+            }
             if (!(bullet >= 0x14 && bullet <= 0x16)) {
                 /* FUN_08811940: the bullet's matrix turned off the aim by its row's
                  * cone (FUN_08810cd8; the shotgun shells 8-10 degrees) */
@@ -2299,13 +2431,15 @@ static int start_fire(Oke *o, int slot, int count)
 }
 
 /* FUN_0883bf74 / _bfd0 / _c034: the fire control goes to state 3 in that mode.
- * `spread` indexes the per-shot table at 0x08cce2c0 (filled at start-up: entries
- * 0, 1 and 4 are 0); only a 0 entry lets the shot lead (FUN_0884299c). */
+ * `spread` indexes the per-shot table at 0x08cce2c0 (FUN_0884299c; filled at start-up
+ * by FUN_08855f0c: 0.4 and 2.4 degrees for settings 0 and 1, 0 for 2); only a 0 entry
+ * lets the shot lead. Before 2026-12-20 the port read the table as the file holds it
+ * and took settings 0, 1 and 4 as leading. */
 static void aim_as(Oke *o, int mode, int spread)
 {
     o->aiming = true;
     o->aim_mode = mode;
-    o->lead_ok = spread == 0 || spread == 1 || spread == 4;
+    o->lead_ok = fire_setting_spread(spread) == 0.0f;
 }
 
 /* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
@@ -2900,6 +3034,11 @@ static void update_turret(Oke *o, float dt)
     /* the target in the body frame (x left, y up, z forward) */
     float h = o->heading * DEG, dx = tx - o->x, dy = ty - o->y;
     float target[3] = {-(dx * cosf(h) + dy * sinf(h)), 0.0f, dx * sinf(h) - dy * cosf(h)};
+    /* tz is the point's height over the ground there; the body frame stands on the
+     * ground under the OKE (its height h above it), so the ground between the two
+     * counts (the game aims in the world). Before 2026-12-20 the port left it out:
+     * on a slope the mounts aimed as if the target stood on the OKE's own ground. */
+    float tz_up = tz >= 0.0f ? tz + ground_at(o->battle, tx, ty) - ground_at(o->battle, o->x, o->y) : tz;
     float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
@@ -2925,7 +3064,7 @@ static void update_turret(Oke *o, float dt)
             for (int r = 0; r < 3; r++)
                 pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] +
                            pf[6 + r] * sc->pivot[bone][2] + pf[9 + r];
-        target[1] = tz >= 0.0f ? tz - m->h : pivot[1];
+        target[1] = tz >= 0.0f ? tz_up - m->h : pivot[1];
         float local[12];
         memcpy(local, pf, sizeof local);
         memcpy(&local[9], pivot, sizeof pivot);
@@ -2992,7 +3131,7 @@ static void update_turret(Oke *o, float dt)
             float mz[3];
             if (ml[0][1] == 0.0f && ml[1][1] == 0.0f && muzzle_model(o, top, mz))
                 memcpy(&pf[9], mz, sizeof mz);
-            target[1] = tz >= 0.0f ? tz - m->h : pf[10];
+            target[1] = tz >= 0.0f ? tz_up - m->h : pf[10];
             to_local(pf, target, v);
             aim_angles(v, &pitch, &yaw);
             const float(*lim)[3] = sc->lim[tb];

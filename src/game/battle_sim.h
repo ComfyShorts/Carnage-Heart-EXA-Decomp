@@ -514,6 +514,11 @@ bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
  * the second mark where the held weapon's muzzle points at that distance (not for a
  * launcher). */
 bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3]);
+/* Tests only: the direction (field x, height, y; unit) a gun in `slot` would shoot
+ * now towards the point (tx, ty, height tz over the ground there), as fire_at takes
+ * it (FUN_08851d30: the mount's axis, turned by at most the body's angle, then the
+ * fire setting's spread). False where the port aims at the point instead. */
+bool battle_gun_shot_dir(Oke *o, int slot, float tx, float ty, float tz, float dir[3]);
 int battle_range_distance(int step);
 
 /* For the HUD (CIndicatorAction, CIndicatorWeapon):
