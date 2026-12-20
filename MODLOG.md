@@ -36,6 +36,16 @@ requests on GitHub are the record of what reached `main`.
 - **How to test:** `./build/pc-m32/chexa-battle-test --altitude -v --disc <disc>`; in a
   battle with a flyer (body 25 or 27) watch it rise from low at the start, overshoot
   and settle.
+- **Follow-up (same PR, Windows result 2026-12-20):** hover, hovering body 17 and the
+  turns matched PPSSPP, but the player's OKE shook on screen: the bodies moved 30 times
+  a second while the camera still eased every display frame (Rotate 135: sideways
+  direction changes on 52 of 58 frames, main 4). `src/game/battle.c` `camera_due`: a
+  display frame where the battle stepped but the watched body didn't move passes
+  without a camera step, and the next takes both frames' time; the menu camera modes'
+  update (`camera_tick`) now runs after the battle step, in `draw_battle`, with the
+  presses kept until it runs. While the battle doesn't step the camera steps every
+  display frame. Cloud log (temporary hack, removed): the eye moves on 100 of 199
+  frames, the same frames as the body. Not tested on Windows.
 
 ## 2026-12-20: HUD gun sight at the sight's own point, with the weapon's second mark (gap 2)
 

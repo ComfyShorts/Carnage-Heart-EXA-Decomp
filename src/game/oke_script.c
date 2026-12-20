@@ -1221,6 +1221,7 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
             m->wait = 0.0f;
         }
         physics_step(m, 1.0f / 30.0f, x, y, heading);
+        m->frames++;
     }
     while (*heading > 180.0f)
         *heading -= 360.0f;

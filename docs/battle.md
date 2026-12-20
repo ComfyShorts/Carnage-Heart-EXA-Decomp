@@ -1957,6 +1957,15 @@ The battle menu's Camera Mode (display word 0) picks one of three views of
 is `battle_camera.c`; battle.c fills in the OKEs and the pad and draws from its eye and
 angles.
 
+The game updates the camera once a 30 Hz frame, after the bodies. The port's battle
+steps every display frame (1/60 s) but the bodies move only on the steps where a 30 Hz
+frame passes (since 2026-12-20, see "Script end"), so the camera (every mode, and the
+RC view) steps on those frames too and takes the time since its last step
+(`camera_due` in battle.c); while the battle doesn't step (paused, before the start,
+the slow Battle Speeds) it steps every display frame. Eased every display frame, it
+closed in on a body that stood still between its steps and the player's OKE shook on
+screen (Windows, 2026-12-20).
+
 | Mode | Buttons | What it does |
 |---|---|---|
 | Active (0, `FUN_0886db78`) | d-pad: turn the view up to 60° off the shot; circle: cut now | TV-style cuts, 3 s each (+0 to 2 s when the OKE in it is firing or being hit), never the same shot twice in a row |

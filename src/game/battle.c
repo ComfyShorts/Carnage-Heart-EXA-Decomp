@@ -130,6 +130,10 @@ static struct {
 } g_scene;
 
 static BattleCamera g_cam; /* the menu's camera modes (battle_camera.c) */
+static float g_cam_dt;                  /* camera_due: time since the camera's last step */
+static int g_cam_tick;                  /* the battle step at the camera's last step */
+static uint32_t g_cam_frames;           /* the watched body's 30 Hz frame then */
+static struct { bool on, pad_on, paused; float dt; uint32_t pressed; } g_cam_req; /* camera_tick's request */
 
 static int hw_word(const OkeDataBase *rec, int off)
 {
@@ -614,6 +618,12 @@ static bool start_battle(void)
     scene_load();
     scenery_start();
     battle_camera_reset(&g_cam, seed);
+    g_cam_dt = 0.0f;
+    g_cam_tick = g_b.tick;
+    g_cam_frames = 0;
+    g_cam_req.on = false;
+    g_cam_req.dt = 0.0f;
+    g_cam_req.pressed = 0;
     g.stick_latch = 0;
     if (perf_t0)
         SDL_Log("[perf] battle loaded in %.1f ms (field and models %.1f ms)",
@@ -1371,13 +1381,62 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         w->rc_fit[i] = ed_float(CAMERA_RC_FIT + 4u * (uint32_t)i, 2.0f);
 }
 
+/* The camera steps with the bodies. The game updates both once a 30 Hz frame; the
+ * port's battle steps every display frame (1/60 s) and the bodies move only on the
+ * steps where a 30 Hz frame passes (oke_motion_step). A camera eased every display
+ * frame closed in on a body that stood still between its steps, so the player's OKE
+ * shook back and forth on screen (Windows, 2026-12-20: Rotate 135 sideways direction
+ * changes 52 of 58 frames, main 4). So a display frame where the battle stepped but
+ * the watched body didn't move passes without a camera step, and the next step takes
+ * the time of both. While the battle doesn't step (paused, before the start, the
+ * slower Battle Speeds between steps) the camera steps every display frame. */
+
+static bool camera_due(float *dt)
+{
+    g_cam_dt += *dt;
+    int i = g.watch >= 0 && g.watch < g_b.count ? g.watch : 0;
+    const OkeMotion *m = &g_b.oke[i].motion;
+    bool stepped = g_b.tick != g_cam_tick;
+    if (stepped && m->s && m->frames == g_cam_frames)
+        return false;
+    *dt = g_cam_dt;
+    g_cam_dt = 0.0f;
+    g_cam_tick = g_b.tick;
+    g_cam_frames = m->frames;
+    return true;
+}
+
+/* camera_tick's request, run once the battle has stepped (camera_run, from
+ * draw_battle), so the camera follows the bodies' new places in the same frame. */
+
 /* One camera update; the view goes to the 3D scene and the sound listener. */
 static void camera_tick(float dt, bool pad_on, bool paused)
 {
     if (!cam_modes_on())
         return;
+    g_cam_req.on = true;
+    g_cam_req.dt += dt;
+    if (pad_on) { /* presses wait for the camera's next step */
+        uint32_t held = pad_buttons();
+        for (uint32_t bit = 1; bit; bit <<= 1)
+            if ((held & bit) && pad_pressed(bit))
+                g_cam_req.pressed |= bit;
+    }
+    g_cam_req.pad_on = pad_on;
+    g_cam_req.paused = paused;
+}
+
+static void camera_tick_now(float dt, bool pad_on, bool paused)
+{
+    if (!cam_modes_on())
+        return;
+    if (!camera_due(&dt))
+        return;
     BattleCamWorld w;
     cam_world(&w, pad_on, paused);
+    if (pad_on)
+        w.pressed = g_cam_req.pressed;
+    g_cam_req.pressed = 0;
     int mode0 = g_cam.mode;
     uint32_t frame0 = g_cam.rp.word;
     battle_camera_update(&g_cam, &w, cam_mode(), dt);
@@ -1404,7 +1463,8 @@ static void update_camera(float dt)
             battle_camera_rc_chip(&g_cam, &w, g_b.camera_mode, g_b.camera_b3);
         g_b.camera_from = -1;
     }
-    battle_camera_rc_update(&g_cam, &w, dt);
+    if (camera_due(&dt))
+        battle_camera_rc_update(&g_cam, &w, dt);
     battle_camera_view(&g_cam, g_scene.cam_eye, g_scene.cam_at, g_scene.cam_up);
     battle_camera_pull_back(g_scene.cam_eye, g_scene.cam_at, BCAM_NEAR);
     g_scene.cam_valid = true;
@@ -4370,10 +4430,16 @@ static void draw_battle(void)
             ui_ask_draw(&g.ask);
         return;
     }
-    if (!cam_modes_on())
+    if (!cam_modes_on()) {
         update_camera(g.screen == SCR_BATTLE && g.t >= START_BANNER ? 1.0f / 60.0f : 0.0f);
-    else if (!g_scene.cam_valid)
-        camera_tick(0.0f, false, false); /* before the first update */
+    } else if (g_cam_req.on) {
+        g_cam_req.on = false;
+        float dt = g_cam_req.dt;
+        g_cam_req.dt = 0.0f;
+        camera_tick_now(dt, g_cam_req.pad_on, g_cam_req.paused);
+    } else if (!g_scene.cam_valid) {
+        camera_tick_now(0.0f, false, false); /* before the first update */
+    }
     draw_scene3d();
     /* The battle-end dimming (FUN_088689c8 -> FUN_088632cc / FUN_0886356c): the
      * stage's ambient and lights lose brightness (their Y, scaled by f x 0.8 + 0.2)
