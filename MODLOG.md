@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Aerial drones move before they damp (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-drone-damp` (not merged)
+- **What changed:** `aerial_mine_tick` in `src/game/battle_sim.c` moves the aerial
+  mine by its velocity inside its 30 Hz frame, then damps the push across the ground
+  (x0.95), then checks the height and searches, as `FUN_088167a8` does. Before, the
+  damping came first and the move happened afterwards in `shots_frame`. Test
+  `battle_avalanche` "glide" (velocity x 20 frames; old order x 19).
+- **Why:** Windows (PR 236 run): every port drone rested exactly 0.95 of PPSSPP's
+  distance from the launch (42.9 vs 45.1 and 33.0 vs 34.7 units), so the volleys
+  started from the wrong places.
+- **Real or guess or not tested:** read from the export. Not tested on Windows, not
+  compared with PPSSPP. Mines now move in 30 Hz steps (as ground mines already did).
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --avalanche -v`
+  (the "glide" line says 20.00 frames' worth).
+- **Docs updated:** `docs/battle.md` (aerial mines)
+- **Known gaps:** a launch whose muzzle points up rests where its pitch sends it; one
+  PPSSPP shot (run av1, drone 1) rested 6 units further out than the port's, which
+  this doesn't explain (pose at the moment of the shot, not traced).
+
 ## 2026-12-20: Mines and drones launched along the muzzle in 3D (gap 2)
 
 - **Date:** 2026-12-20
