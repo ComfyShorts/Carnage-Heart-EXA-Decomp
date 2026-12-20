@@ -27,8 +27,15 @@ requests on GitHub are the record of what reached `main`.
   battle tests pass.
 - **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
 - **Docs updated:** `docs/battle.md` (aim point section)
+- **Order fix (second commit):** the velocity is refreshed for every OKE before any
+  OKE's sight runs. At first it ran inside each OKE's own sight step, so OKE 0 led OKE 1
+  with a value a frame old. Windows (PR 228 as first pushed): shot 5 yaw 41.16 against
+  PPSSPP's 41.24; a trial of this order gave 41.25 / 41.24, the sight point within 0.03
+  in frames 60-74 and the mount yaw within 0.010 degrees. The game's +0xaf80 matched
+  the port's lead_v within 0.06 a second (factors 1 and 0.1 seen; 0.3-0.5 and 0 not
+  seen in PPSSPP).
 - **Known gaps:** `Oke.vel_x/vel_y` (the speed shown in km/h, the parts' push) are
-  unchanged.
+  unchanged. No cloud test checks the order between OKEs.
 
 ## 2026-12-20: The sight aims at the target's body boxes, not its place (gap 2)
 

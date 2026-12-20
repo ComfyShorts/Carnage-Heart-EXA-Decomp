@@ -2696,8 +2696,8 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
  * 0.3-0.5 in the hit reactions (0x0f-0x24), 0.1 or 0 in others. Before 2026-12-20
  * the port led by the last frame's move x 30 (a Windows recording, body 27: shot 5
  * left 0.43 degrees off PPSSPP's while the target slid after a hit). The port runs it
- * at the start of each game frame's sight part, which sees the place as the last
- * frame left it, as the game's sight does. */
+ * for every OKE before any sight of the frame (battle_sim_step), which sees the place
+ * as the last frame left it, as the game's sight does. */
 static void lead_velocity_frame(Oke *o)
 {
     float *slot = o->place_ring[o->ring_i];
@@ -4699,7 +4699,6 @@ static void oke_sight_step(Oke *o, float dt)
 {
     drop_lost_targets(o);
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
-        lead_velocity_frame(o);
         /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
          * fire state as the last frame left them, so the mounts (FUN_088509bc, later
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
@@ -6545,6 +6544,15 @@ void battle_sim_step(Battle *b, float dt)
      * same 30 Hz frames as the sight, the scripts and the shots. Run every 60 Hz step
      * a chip could act half a frame early, and a fire chip's turn started a frame
      * sooner than in PPSSPP (gap 2, after PR 209). */
+    /* Every OKE's lead velocity is final before any sight runs (the game sets it at
+     * the end of the previous frame, FUN_08851d30); run inside each OKE's own sight
+     * step, an OKE aiming at a higher-numbered one led with a value a frame old
+     * (Windows, PR 228: 0.09 degrees of mount yaw). */
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        for (float c = o->sight_clock + dt; c >= 1.0f / 30.0f; c -= 1.0f / 30.0f)
+            lead_velocity_frame(o);
+    }
     for (int i = 0; i < b->count; i++)
         oke_sight_step(&b->oke[i], dt);
     for (int i = 0; i < b->count; i++) {
