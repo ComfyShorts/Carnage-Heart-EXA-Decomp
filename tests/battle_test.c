@@ -5296,6 +5296,54 @@ static int ragdoll_test(int verbose)
                    "(PPSSPP, Windows: about 4-7 a fall; not compared one by one)\n",
                    ok ? "  " : "FAIL", events, worst, total);
     }
+    /* 9. an OKE standing on a downed body (FUN_08865a2c -> FUN_088628f0): the body's
+     * ragdoll is pushed away from the OKE's point (FUN_08a38ae0: flag 0x100, +0x6520),
+     * gets no plain push or contact normal, and the standing OKE still gets its push of
+     * 500 away from the body */
+    {
+        sw_setup(&b, 1, 0, 0, 0);
+        b.shot_end = hr_end;
+        b.oke[0].x -= 200.0f;
+        for (int f = 0; f < 60; f++)
+            battle_sim_step(&b, SW_DT);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        float lo[3], hi[3];
+        oke_bounds(e, lo, hi);
+        float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+        int why = 0;
+        for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
+            why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+        battle_sim_step(&b, SW_DT);
+        int touched = 0, away = 0, plain = 0, pushed = 0, frames = 0;
+        float gap0 = 0.0f, gap = 0.0f;
+        while (e->rag_on && frames < 20) {
+            o->x = e->rag.b.comw[0] - 4.0f; /* the OKE stands over the body */
+            o->y = e->rag.b.comw[2];
+            o->motion.vx = o->motion.vy = 0.0f;
+            if (frames == 0)
+                gap0 = hypotf(e->rag.b.comw[0] - o->x, e->rag.b.comw[2] - o->y);
+            battle_sim_step(&b, SW_DT);
+            frames++;
+            if (!e->rag_on)
+                break;
+            if (e->rag.flags & 0x100) {
+                touched++;
+                float dx = e->rag.b.comw[0] - o->x, dz = e->rag.b.comw[2] - o->y;
+                away += e->rag.push[0] * dx + e->rag.push[2] * dz > 0.0f;
+                plain += e->motion.contact[0] != 0.0f || e->motion.contact[1] != 0.0f;
+                pushed += o->push_x * (o->x - e->x) + o->push_y * (o->y - e->y) > 0.0f &&
+                          fabsf(hypotf(o->push_x, o->push_y) - 500.0f) < 1.0f;
+            }
+            gap = hypotf(e->rag.b.comw[0] - o->x, e->rag.b.comw[2] - o->y);
+        }
+        bool ok = why == SHOT_END_OKE && touched > 0 && away == touched && plain == 0 && pushed == touched;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s OKE over a downed body: touching %d of %d frames, ragdoll pushed away %d, plain contact %d "
+                   "(want 0), OKE pushed 500 away %d, gap %.1f -> %.1f\n",
+                   ok ? "  " : "FAIL", touched, frames, away, plain, pushed, gap0, gap);
+    }
     printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
     return fails || bodies == 0 ? -1 : 1;
 }

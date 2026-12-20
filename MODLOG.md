@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-down ragdoll, part 4: OKE contacts with a downed body (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-ragdoll-contacts` (not merged)
+- **What changed:** `src/game/battle_sim.c` `contact_frame` follows `FUN_08865a2c` /
+  `FUN_088628f0`: a body that is down (`+0xb6ac` 2) gets no plain push, contact normal
+  or random number; its ragdoll is pushed away from the other OKE (`FUN_08a38ae0`) and,
+  when the two close in, takes an impact at the first OKE's touching box centre facing
+  the other way (`FUN_08a38a04`). Also from the same code: boxes without a bone are
+  left out of the touch test, and the on-top fallback direction is the relative
+  velocity with the game's sign. `tests/battle_test.c` `battle_ragdoll` case 9.
+- **Why:** owner's four-part ragdoll plan (part 4).
+- **Real or guess or not tested:** read from the export (`FUN_088628f0`, its caller,
+  `FUN_08b0bec4`, `FUN_08a38ae0`, `FUN_08a38a04`). Not tested on Windows, not compared
+  with PPSSPP. Case 9 fails without the change (no push on the downed body).
+- **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` ("Knock-down ragdoll", contact and barricade rows)
+- **Known gaps:** scenery contacts with a downed body (traced, not ported); `+0xaf10`.
+
 ## 2026-12-20: Knock-down ragdoll, part 3: hits on a downed body, landing damage (gap 2)
 
 - **Date:** 2026-12-20
