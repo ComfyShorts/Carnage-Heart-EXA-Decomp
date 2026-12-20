@@ -5325,6 +5325,37 @@ static int fire_turn_test(int verbose)
                    "frame %d (want 3)\n",
                    ok ? "  " : "FAIL", parted);
     }
+    /* FUN_0883ada0: the sight's mark starts at the world's origin (the field's middle,
+     * height 0) and FUN_0884a8d4 moves it only once a weapon is asked for, so the
+     * mounts aim at the origin on the frame after Start Reticle (FUN_0883c298 copies
+     * the mark before the sight moves it). And FUN_088509bc's turret reads its yaw
+     * from its parent bone, not the launcher's muzzle (Ferdiad's launcher has yaw
+     * limits): with Start Reticle alone PPSSPP settles at mount yaw 0.59, torso 0.00
+     * (2026-12-20). */
+    {
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y;
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        float m0[3] = {o->mark_x, o->mark_y, o->mark_z}, p1[3] = {0}, p2[3] = {0};
+        chip_next_frame(ready_slot1);
+        for (int f = 0; f < 24; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            if (f == 1) memcpy(p1, o->sight_pt, sizeof p1);
+            if (f == 3) memcpy(p2, o->sight_pt, sizeof p2);
+        }
+        float c = FIELD * 0.5f, yaw = o->mount_turn[0][1] * 57.29578f, torso = o->turret_turn * 57.29578f;
+        bool ok = m0[0] == c && m0[1] == c && m0[2] == 0.0f && p1[0] == c && p1[1] == c && p1[2] == 0.0f &&
+                  (p2[0] != c || p2[1] != c) && fabsf(yaw - 0.59f) < 0.1f && fabsf(torso) < 0.05f;
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s Ferdiad's sight mark before any weapon (%.1f, %.1f, %.1f), point on Start Reticle's next frame "
+                   "(%.1f, %.1f, %.1f), two frames on (%.1f, %.1f) (want the origin %.0f, %.0f, 0, then moving); settled "
+                   "mount yaw %.2f, torso %.2f (PPSSPP 0.59, 0.00)\n",
+                   ok ? "  " : "FAIL", m0[0], m0[1], m0[2], p1[0], p1[1], p1[2], p2[0], p2[1], c, c, yaw, torso);
+    }
     /* FUN_088509bc / FUN_0887f078: the mount's pitch is measured from the muzzle after
      * un-turning the direction about the model's up axis, and the aim script start sets
      * the sight's snap flag (+8). PPSSPP (2026-12-20, Ferdiad, Lightning Stunner, Start

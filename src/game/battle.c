@@ -4289,12 +4289,14 @@ static void draw_hud(void)
     draw_warnings(me);
     /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
      * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
-     * while locked on, else the dot. */
+     * while locked on, else the dot. Only while a weapon is asked for (+0x10,
+     * FUN_0883c5a4 -> FUN_0883c530 returns 0 otherwise, and CIndicatorMarker's draw
+     * FUN_089063f0 then draws no sight). */
     float p[3], sx, sy;
     world_pos(me->mark_x, me->mark_y, p);
     p[1] = me->mark_z;
     Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
-    if (sight && me->hp > 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
+    if (sight && me->hp > 0 && me->readied >= 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
         picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
                      0xFFFFFFFF, 0, 0);
         /* FUN_089053e4: by the sight, the shots the firing weapon still has to send
