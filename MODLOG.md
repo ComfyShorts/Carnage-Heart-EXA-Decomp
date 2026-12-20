@@ -16,17 +16,23 @@ requests on GitHub are the record of what reached `main`.
   `+0x10`); the turret's yaw is read from its parent bone, the mount's muzzle only
   when that mount has both yaw limits 0 (`local_7c`); the pitch is turned to the
   slot's `+0x74` yaw (new `muzzle_yaw`, `FUN_08851d30`), not to 0.
+  On the frame a new aim script starts (the snap flag) the mark jumps to the aim
+  point instead of easing (`FUN_0884a4d8`).
   `src/game/battle.c`: the HUD gun sight shows only while a weapon is readied
   (`FUN_0883c5a4`). `tests/battle_test.c`: `battle_fire_turn` checks the mark and the
-  point on the frame after Start Reticle and the settled launcher yaw / torso.
+  point on the frame after Start Reticle and the settled launcher yaw / torso, and
+  frames 1-11 with the origin 45 degrees right against PPSSPP.
   `docs/battle.md`.
 - **Why:** PR 216's Windows run: with Start Reticle alone PPSSPP settles at launcher
   yaw 0.59, torso 0.00, the port at 0.00 / 0.59; on frame 1 PPSSPP's launcher yaw goes
   to its 30 degree limit and the torso turns 3.6 degrees away, then back.
 - **Real or guess or not tested:** read from the game's code. Cloud: settled yaw
-  0.59, torso 0.00 (main 0.00 / 0.59). The frame-1 numbers depend on where the OKE
-  stands relative to the world's origin: in the cloud test the origin is straight
-  ahead, so frame 1 barely changed (pitch -19.7, yaw 4.9); not compared with PPSSPP.
+  0.59, torso 0.00 (main 0.00 / 0.59). Windows (first commit, without the jump):
+  frame 1 = PPSSPP (yaw 30.0, torso -3.6; Ferdiad at world -40, 40, the origin 45
+  degrees right) but the 45 degree swing worse, as PPSSPP's mark jumps to 200 ahead;
+  with the jump, a cloud test at that place: torso within 0.22 of PPSSPP over frames
+  1-11, launcher yaw within 3.5 (PPSSPP's mark steps +20 / +20 on frame 2, the port's
+  +20 / +8.4: not traced). The jump is not tested on Windows.
   `+0x14` is taken as "readied or firing" (the port keeps no separate copy). Full
   ctest passes except the 3 known cloud failures. Not tested on Windows. Found, not
   changed: the HUD draws the sight at the sight's own point (`FUN_0883b3e8`), not at

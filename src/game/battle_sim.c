@@ -2576,6 +2576,13 @@ static void sight_tick(Oke *o)
     float hd = cosf(pv) * o->sight_dist;
     float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
     float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
+     * frame, FUN_0883ae20) the mark jumps to the point (PPSSPP: from the world's
+     * origin to 200 ahead on Start Reticle's first sight frame) */
+    if (o->aim_snap) {
+        o->mark_x = ax, o->mark_y = ay, o->mark_z = az;
+        return;
+    }
     float dx = ax - o->mark_x, dy = ay - o->mark_y, dz = az - o->mark_z, f;
     if (sqrtf(dx * dx + dy * dy + dz * dz) < 1.0f) {
         o->mark_bonus = 0.0f;
