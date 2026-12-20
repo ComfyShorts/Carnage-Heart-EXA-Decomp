@@ -2288,7 +2288,9 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
             float gd[3];
+            bool gd_ok = false;
             if (speed > 0.0f && !is_launcher(weapon) && gun_shot_dir(o, slot, mz, tx, ty, tz, gd)) {
+                gd_ok = true;
                 b->shots[i].vx = gd[0] * speed;
                 b->shots[i].vz = gd[1] * speed;
                 b->shots[i].vy = gd[2] * speed;
@@ -2351,26 +2353,42 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 uint32_t e = 0x003C78DCu + (uint32_t)disp * 0x34;
                 float v = float_at(e + 0x2c, 2.5f) * 30.0f;
                 Shot *m = &b->shots[i];
-                m->vx = ux * v;
-                m->vy = uy * v;
+                /* FUN_08851d30 hands the launch the same muzzle matrix as a gun's shot
+                 * (gun_shot_dir: the mount's axis, turned towards the sight by the
+                 * body's limit, the fire setting's spread), and FUN_08815948 throws
+                 * the mine along its third row (+0x20) in 3D, so the launcher's aim
+                 * pitch sends it up or down and the mines of a volley spread. Without
+                 * the skeleton: level, at the target. */
+                float md[3] = {ux, 0.0f, uy};
+                if (gd_ok)
+                    memcpy(md, gd, sizeof md); /* the one matrix, its spread drawn once */
+                else if (!gun_shot_dir(o, slot, mz, tx, ty, tz, md)) {
+                    md[0] = ux;
+                    md[1] = 0.0f;
+                    md[2] = uy;
+                }
+                m->vx = md[0] * v;
+                m->vy = md[2] * v;
                 m->drag = m->min_speed = m->fall = 0.0f;
                 m->mine = disp;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
                 /* A ground mine is thrown from the muzzle and falls (state 0,
-                 * ground_mine_tick); the muzzle's pitch is taken as level (guess:
-                 * the game throws along the muzzle's +z). An aerial one climbs to
-                 * the muzzle's height + 30 to 50 (FUN_08815948: +0xd0 = 30 + rand x
-                 * 20 over the muzzle) and holds there. */
-                m->vz = 0.0f;
+                 * ground_mine_tick). An aerial one climbs to the muzzle's height + 30
+                 * to 50 (FUN_08815948: +0xd0 = 30 + rand x 20 over the muzzle) and
+                 * holds there; its climb caps the upward speed at 0.5 a frame. */
+                m->vz = md[1] * v;
                 m->mstate = 0;
                 m->jumped = false;
                 m->push_x = m->push_y = 0.0f;
                 m->hover_z = mz[1] + 30.0f + (float)(rnd(b) % 10000) / 10000.0f * 20.0f;
                 m->hovering = false;
-                m->mine_dir[0] = ux;
-                m->mine_dir[1] = 0.0f;
-                m->mine_dir[2] = uy;
+                {
+                    float hz = hypotf(md[0], md[2]);
+                    m->mine_dir[0] = hz > 1e-6f ? md[0] / hz : ux;
+                    m->mine_dir[1] = 0.0f;
+                    m->mine_dir[2] = hz > 1e-6f ? md[2] / hz : uy;
+                }
             }
             {
                 Shot *sh = &b->shots[i];
