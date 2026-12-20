@@ -126,6 +126,8 @@ bool ragdoll_settled(const Ragdoll *r);
 
 /* FUN_08a38ae0: push the body away from a point (across the ground) next step. */
 void ragdoll_push_from(Ragdoll *r, const float from[3], bool start);
+/* FUN_08a38800: a hit on a downed body at `at` (world) along `dir` (unit). */
+void ragdoll_hit(Ragdoll *r, const float at[3], int damage, const float dir[3]);
 /* FUN_08a38a04: an impact at a point against a surface facing n (unit). */
 void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3]);
 

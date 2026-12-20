@@ -5193,6 +5193,109 @@ static int ragdoll_test(int verbose)
                    "after %.2f s\n",
                    ok ? "  " : "FAIL", k == 0 ? "+x" : "+y", rag ? "ragdoll" : "NO ragdoll", far, frames * SW_DT);
     }
+    /* 7. a hit on a body that is down (FUN_08a38800): the whole body's velocity
+     * changes by (70 + 30 f (1 - w)) x 0.5 along the push, f = (damage - 30) / 170,
+     * w = (mass - 1800) / 36400; the down timer starts again and a flyer falls */
+    static const struct { int dmg; float mass, want; } k_hit[] = {
+        {30, 1000.0f, 35.0f}, {200, 1000.0f, 50.0f}, {115, 1000.0f, 42.5f}, {200, 19999.0f, 42.5f},
+        {200, 50000.0f, 35.0f},
+    };
+    for (size_t k = 0; k < sizeof k_hit / sizeof k_hit[0]; k++) {
+        ragdoll_setup(&r, s25, 9.8f, k_hit[k].mass, 4, 25);
+        g_rag_n = 0;
+        g_rag_seq[0] = 1;
+        ragdoll_start(&r, 30.0f, false, 30, dir, place, q, &pose, rag_test_rand, NULL);
+        for (int f = 0; f < 5; f++)
+            ragdoll_step(&r, 1.0f / 30.0f, true, NULL);
+        float v0[3] = {r.b.vel[0], r.b.vel[1], r.b.vel[2]};
+        float push[3] = {0.0f, 0.0f, -1.0f};
+        ragdoll_hit(&r, r.b.comw, k_hit[k].dmg, push);
+        float dv[3] = {r.b.vel[0] - v0[0], r.b.vel[1] - v0[1], r.b.vel[2] - v0[2]};
+        bool ok = fabsf(dv[2] + k_hit[k].want) < 1e-3f && fabsf(dv[0]) < 1e-4f && fabsf(dv[1]) < 1e-4f &&
+                  r.down_t == 0.0f && (r.flags & 0x200) && !(r.flags & 0x20);
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s downed flyer (mass %.0f) hit for %d: velocity changes by %.3f (want %.1f) along the push, down "
+                   "timer %.2f, %s\n",
+                   ok ? "  " : "FAIL", k_hit[k].mass, k_hit[k].dmg, -dv[2], k_hit[k].want, r.down_t,
+                   (r.flags & 0x200) ? "falling" : "NOT falling");
+    }
+    /* 8. in a battle: a second big hit on the downed flyer pushes it again (not ignored),
+     * and a ground body loses the landing levels off its HP (FUN_08840998 ->
+     * FUN_0883d7f4: 1-5 a step, by the biggest impulse / mass, 20-50) */
+    {
+        g_sw_enemy_body = 25;
+        sw_setup(&b, 1, 0, 0, 0);
+        g_sw_enemy_body = -1;
+        b.shot_end = hr_end;
+        b.oke[0].x -= 200.0f;
+        for (int f = 0; f < 240; f++)
+            battle_sim_step(&b, SW_DT);
+        Oke *e = &b.oke[1];
+        float lo[3], hi[3];
+        oke_bounds(e, lo, hi);
+        float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        for (int f = 0; f < 3; f++)
+            battle_sim_step(&b, SW_DT);
+        float t0 = e->rag.down_t, vx0 = e->rag.b.vel[0], vz0 = e->rag.b.vel[2];
+        oke_bounds(e, lo, hi);
+        mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        /* the body flies off at about 90: shoot it head-on, against its motion */
+        float against = atan2f(-vx0, vz0) / 0.017453292f;
+        int why2 = 0;
+        static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+        for (int t = 0; t < 4 && why2 != SHOT_END_OKE && e->rag_on; t++)
+            why2 = hr_shot(&b, against, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+        float dv = hypotf(e->rag.b.vel[0] - vx0, e->rag.b.vel[2] - vz0);
+        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && e->rag_on && e->rag.down_t < t0 && dv > 20.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s downed flyer hit again: %s, velocity across the ground changed by %.1f (a push of 35-50), "
+                   "down timer %.2f -> %.2f (starts again)\n",
+                   ok ? "  " : "FAIL", e->rag_on ? "still down" : "NOT down", dv, t0, e->rag.down_t);
+    }
+    {
+        int total = 0, events = 0, worst = 0, levels_ok = 1, hp_ok = 1;
+        for (int body = 0; body < 0x25; body++) {
+            if (!oke_scripts_get(body) || body == 25 || body == 26 || body == 27 || body == 28 || body == 29 ||
+                body == 34)
+                continue;
+            g_sw_enemy_body = body;
+            sw_setup(&b, 1, 0, 0, 0);
+            g_sw_enemy_body = -1;
+            b.shot_end = hr_end;
+            b.oke[0].x -= 200.0f;
+            for (int f = 0; f < 60; f++)
+                battle_sim_step(&b, SW_DT);
+            Oke *e = &b.oke[1];
+            float lo[3], hi[3];
+            oke_bounds(e, lo, hi);
+            float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+            static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+            int why = 0;
+            for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
+                why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+            int hp = e->hp;
+            for (int f = 0; f < 300 && e->rag_on; f++) {
+                battle_sim_step(&b, SW_DT);
+                int lv = e->rag.land_level;
+                if (lv > 0) {
+                    events++;
+                    levels_ok &= lv <= 5;
+                    worst = lv > worst ? lv : worst;
+                }
+            }
+            total += hp - e->hp;
+            hp_ok &= hp - e->hp >= 0;
+        }
+        bool ok = levels_ok && hp_ok && events > 0 && total >= events;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s ground bodies' falls: %d landing steps, highest level %d, %d HP lost to landings in all "
+                   "(PPSSPP, Windows: about 4-7 a fall; not compared one by one)\n",
+                   ok ? "  " : "FAIL", events, worst, total);
+    }
     printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
     return fails || bodies == 0 ? -1 : 1;
 }

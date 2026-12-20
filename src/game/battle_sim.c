@@ -5095,6 +5095,10 @@ static void rag_frame(Oke *o, float dt)
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
         RagGround g = {rag_ground, o->battle};
         ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0, &g);
+        /* FUN_08840998: the landing level (0-5, FUN_08a38760) comes off the HP as it
+         * is (FUN_0883d7f4 with part -1) */
+        if (r->land_level > 0)
+            lose_hp(o, r->land_level);
         m->frames++;
     }
     rag_apply(o);
@@ -5309,9 +5313,9 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         fall = (rnd(b) & 7) == 0;
     if (mt == 4)
         knock = true;
-    /* The game also knocks an already knocked-down body (+0xb6ac 2), which pushes its
-     * ragdoll; the port has none, so that body is left lying (below). */
-    if (knock && e->down_left > 0.0f)
+    /* An already knocked-down body (+0xb6ac 2) is knocked again: its ragdoll is pushed
+     * (below). The stand-in (a body without a ragdoll) is left lying. */
+    if (knock && e->down_left > 0.0f && !e->rag_on)
         knock = false;
     if (knock && b->damage_off[0]) {
         /* Knock Down off (CBattleParam +0x18, FUN_0887e260): no fall; it flinches
@@ -5321,14 +5325,28 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     }
     /* No flinch off the ground (+0xb6ac) or while a script's lift runs (+0xb640, set
      * by 0x20e: push_t[4]), unless the body hovers (+0xb6b0 2). A knocked-down body
-     * (+0xb6ac 2) takes the knock-down branch in the game, which pushes its ragdoll
-     * (FUN_08843ce8): the port has no ragdoll and leaves it lying. */
+     * (+0xb6ac 2) doesn't flinch here (the port's rule; for a downed hover the game's
+     * flinch path wasn't traced). */
     if (e->motion.move_type != 2 && (e->motion.airborne || e->motion.push_t[4] > 0.0f))
         flinch = false;
     if (e->down_left > 0.0f)
         flinch = false;
     float len = hypotf(s->vx, s->vy);
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
+    if (knock && e->rag_on) {
+        /* FUN_08843ce8 on a body that is down: no new script or random numbers; its
+         * ragdoll takes a push along the knock-back at the hit bone's place
+         * (FUN_08a6ae3c on the model, the box's bone; bone 0 without one) */
+        float px, py, at[3], p[3] = {0.0f, 0.0f, 0.0f};
+        knock_dir(e, ux, uy, hx, hy, &px, &py);
+        int hb = bone >= 0 && e->motion.s && bone < e->motion.s->n_bones ? bone : 0;
+        if (e->motion.s && e->motion.skel_ok)
+            oke_skel_bone(e->motion.s, &e->motion.cur, hb, p);
+        to_field(e, p, at);
+        float w[3] = {at[0], at[1] + ground_at(b, e->x, e->y), at[2]}, dir[3] = {px, 0.0f, py};
+        ragdoll_hit(&e->rag, w, dmg, dir);
+        return;
+    }
     if (knock) {
         react(e, 0x5b, DOWN_TIME);
         if (e->rag_ok) {

@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-down ragdoll, part 3: hits on a downed body, landing damage (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-ragdoll-hits` (not merged)
+- **What changed:** `src/game/ragdoll.c` `ragdoll_hit` (`FUN_08a38800`): an impulse of
+  (70 + 30 f (1 - w)) x m x 0.5 along the knock-back at the hit bone, the down timer
+  restarted, the mode set again as a fall. `battle_sim.c` `receive_hit`: a knock on a
+  body that is down (`FUN_08843ce8`, `+0xb6ac` 2) calls it instead of being ignored;
+  `rag_frame` takes each step's landing level (1-5) off the HP (`FUN_08840998` ->
+  `FUN_0883d7f4`). `tests/battle_test.c` `battle_ragdoll` cases 7-8.
+- **Why:** owner's four-part ragdoll plan. Windows (PR 230/231): PPSSPP pushes a
+  downed flyer on every hit (top speed 98-235) and takes about 4-7 HP a fall.
+- **Real or guess or not tested:** read from the machine code. Not tested on Windows,
+  not compared with PPSSPP. Cloud: all tests pass except the known cloud-only failures.
+- **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` ("Knock-down ragdoll", hits row)
+- **Known gaps:** OKE contacts with a downed body (part 4); `FUN_08861d34` and
+  `FUN_0883e290` (not read).
+
 ## 2026-12-20: Knock-down ragdoll, part 2: ground contacts, every body uses it (gap 2)
 
 - **Date:** 2026-12-20
