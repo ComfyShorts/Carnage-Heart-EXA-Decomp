@@ -6,6 +6,34 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Guns fire along the barrel, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-gun-mount` (not merged)
+- **What changed:** `src/game/battle_sim.c`: a gun's shot (not a launcher's) leaves
+  along its mount bone by the mount kind (table `0x08bd4fac`), turned towards the
+  sight's point by at most the body's angle for that mount (`0x08cce2d8`, mostly 0),
+  then tilted by the fire setting's spread (`0x08cce2c0`: 0.4 / 2.4 / 0 degrees)
+  (`FUN_08851d30`, `FUN_08810edc`, `FUN_08810cd8`). Lead now follows that table (only
+  setting 2 leads). The mounts' aim counts the ground between the OKE and an uphill
+  point (`update_turret`). `src/game/gamedata.c`: `gamedata_ctor_words` runs a
+  start-up constructor's constant stores from the user's EBOOT into a buffer (the two
+  tables have no bytes in the file). `tests/battle_test.c`: new `battle_gun_mount`;
+  `battle_uphill` now uses Ferdiad and a real Shoot Reticle.
+- **Why:** PPSSPP recording, body 27 firing while it turns: 3 of 9 shots hit, the
+  port 9 of 9, because the port aimed every bullet at the target.
+- **Real or guess or not tested:** read from the game's code (tables from its
+  constructors). Cloud: body 27's slot 2 shot stays 10.00 degrees off a far point
+  (its limit), slot 1 doesn't turn at all; settings spread at most 0.40 / 2.38 degrees.
+  Full ctest passes except the 3 known cloud failures. Not tested on Windows, not
+  compared with PPSSPP after the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --gun-mount -v --disc <disc>`;
+  rerun the body 27 fire-while-turning recording: hits should drop towards PPSSPP's 3 of 9.
+- **Docs updated:** `docs/battle.md` (weapons, reticle and lead, lock-on rows)
+- **Known gaps:** launchers (OKE matrix and 45 degrees) and mine dispensers unchanged;
+  one fire setting per OKE (the game keeps one per slot). Old replays will play out
+  differently.
+
 ## 2026-12-20: A Move ends by the path walked, as in the game (gap 2)
 
 - **Date:** 2026-12-20
