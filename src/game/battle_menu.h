@@ -48,6 +48,9 @@ typedef struct BattleSetup {
     /* Added after the above (replay.c reads setups without them as 0, the file's seed): */
     bool land_seed_set;   /* the land generator's seed is land_seed, not the map file's */
     uint32_t land_seed;   /* CPresetStage::CreateLand (FUN_08a35844), see battle_menu.c */
+    /* Added after the land seed (replay.c reads setups without it as 0): */
+    bool battle_seed_set; /* the battle's random numbers start from battle_seed */
+    uint32_t battle_seed; /* CBattleParam +0x6d0, see battle_menu.c resolve_stage */
 } BattleSetup;
 
 void battle_menu_start(void);

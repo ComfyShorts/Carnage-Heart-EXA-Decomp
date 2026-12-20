@@ -229,6 +229,9 @@ void replay_clear(void)
 /* Replays saved before BattleSetup had the land seed: theirs reads as the map file's
  * seed, the land the port built then. */
 #define OLD_SETUP_SIZE2 ((uint32_t)offsetof(BattleSetup, land_seed_set))
+/* Replays saved before BattleSetup had the battle seed (the replay keeps the seed it
+ * played with on its own, so nothing changes for them). */
+#define OLD_SETUP_SIZE3 ((uint32_t)offsetof(BattleSetup, battle_seed_set))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
 static void put32(uint8_t **p, uint32_t v)
@@ -343,7 +346,8 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     r->build[47] = 0;
     p += 48;
     uint32_t setup_size = get32(&p);
-    if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE && setup_size != OLD_SETUP_SIZE2)
+    if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE && setup_size != OLD_SETUP_SIZE2 &&
+        setup_size != OLD_SETUP_SIZE3)
         return false;
     size_t header = HEADER_BASE + setup_size;
     uint32_t count = get32(&p);
@@ -356,6 +360,7 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     if (count < 2 || count > MAX_OKES || steps > (1u << 24) ||
         size != header + OKE_SIZE * count + 12u * (size_t)steps + (version >= 2u ? extra_size((int)count) : 0u))
         return false;
+    memset(&r->setup, 0, sizeof r->setup);
     memcpy(&r->setup, p, setup_size);
     p += setup_size;
     r->count = (int)count;

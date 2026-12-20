@@ -116,6 +116,26 @@ static void old_replay(void)
               back->setup.condition == 0 && !back->setup.damage_off[0],
           "a replay saved before the rules loads, with the default rules");
     replay_free(back);
+    /* and as builds before the battle seed (the setup ends at the land seed): it loads
+     * with no battle seed (the replay keeps the seed it played with on its own) */
+    r->setup.land_seed_set = true;
+    r->setup.land_seed = 0x1234u;
+    r->setup.battle_seed_set = true;
+    r->setup.battle_seed = 0x5678u;
+    replay_to_file(r, buf);
+    old_setup = offsetof(BattleSetup, battle_seed_set);
+    cut = sizeof(BattleSetup) - old_setup;
+    memcpy(old, buf, at + old_setup);
+    memcpy(old + at + old_setup, buf + at + sizeof(BattleSetup), n - at - sizeof(BattleSetup));
+    sz = (uint32_t)old_setup;
+    memcpy(old + 16 + 4 + 48, &sz, 4);
+    CHECK(replay_from_file(back, old, n - cut) && back->setup.land_seed_set && back->setup.land_seed == 0x1234u &&
+              !back->setup.battle_seed_set && back->setup.battle_seed == 0u,
+          "a replay saved before the battle seed loads, land seed kept, no battle seed");
+    replay_free(back);
+    CHECK(replay_from_file(back, buf, n) && back->setup.battle_seed_set && back->setup.battle_seed == 0x5678u,
+          "a replay of this build keeps its battle seed");
+    replay_free(back);
     free(buf);
     free(old);
     free(r);

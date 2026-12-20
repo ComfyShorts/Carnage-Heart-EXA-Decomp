@@ -2192,6 +2192,18 @@ Unverified points:
   brings the flyer back to its altitude.
 - The random numbers are the port's own generator, not the game's, so which hits
   throw farther or fall can't match PPSSPP hit by hit.
+- **Battle seed** (2026-12-20): every flow that starts a battle gives it a new seed
+  from the clock (`FUN_08b04698` -> CBattleParam `+0x6d0`, `FUN_0887e46c`), and the
+  battle seeds its random numbers with it (`DAT_08ccd830`, `FUN_0885ecd4`). Before
+  this the port took a seed made from the enemy leader's name and the map, so every
+  battle with the same opponent and map rolled the same dice. Windows (PR 232): the
+  port's one-hit flyer falls were the heavier fall (1.0 s, 31 frames) in 12 of 16,
+  the same throw repeating, where PPSSPP's were 15 frames in 3 of 4 (1 in 8 expected). The timer
+  code itself matches the game (`FUN_08a38c48`, `FUN_08a38800`, the rest test in
+  `FUN_08a3c378`, the 1-in-8 pick in `FUN_0884d284`; body 25's stagger value is 20).
+  The port now draws a new seed in `resolve_stage` (`battle_menu.c`) and keeps it in
+  the setup, so a restart, a replay and a network battle's other PCs roll the same
+  numbers (the game's restart wasn't traced). Not compared with PPSSPP since.
 - Off the map's edge the port's ground keeps the edge height where the game's is 0.
 - The port's older ground-slope helper (`ground_normal` in `battle_sim.c`, used by
   mines and bullets) is a finite-difference stand-in; the ragdoll uses the exact

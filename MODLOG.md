@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: A new random battle seed each battle (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-battle-seed` (not merged)
+- **What changed:** `BattleSetup` gains `battle_seed_set` / `battle_seed` (CBattleParam
+  `+0x6d0`); `resolve_stage` draws it (`SDL_rand_bits`) for every battle the menus set
+  up, and `battle.c` seeds the battle's random numbers with it. `replay.c` loads
+  replays saved before the field (their setup ends at the land seed).
+  `tests/battle_rules_test.c` covers both replay sizes.
+- **Why:** Windows (PR 232) had the port's downed flyers stay down 31 frames where
+  PPSSPP's took 15-24. The ragdoll's timer code matches the game; the port's seed came
+  from the enemy leader's name and the map, so the same 1-in-8 "heavier fall" came up
+  in 12 of 16 one-hit falls (PPSSPP: 1 of 4). The game seeds each battle from the clock (`FUN_08b04698`,
+  `FUN_0887e46c`, `FUN_0885ecd4`).
+- **Real or guess or not tested:** read from the export. Cloud: two runs of the same
+  story battle logged different seeds. Not tested on Windows, not compared with PPSSPP.
+  The game's Restart wasn't traced (the port keeps the seed for a restart).
+- **How to test:** `./build/pc-m32/chexa-battle-rules-test -v`; in the game the log
+  shows `[battle-menu] battle seed 0x...`, different each battle.
+- **Docs updated:** `docs/battle.md` ("Knock-down ragdoll", unverified points)
+- **Known gaps:** scripted Windows comparisons no longer repeat the same dice run to
+  run (compare by statistics).
+
 ## 2026-12-20: Knock-down ragdoll: scenery contacts with a downed body (gap 2)
 
 - **Date:** 2026-12-20
