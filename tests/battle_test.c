@@ -5341,6 +5341,23 @@ static int fire_turn_test(int verbose)
                    "turning push steps %d-%d (%d frames; want %d-%d, %d frames)\n",
                    ok ? "  " : "FAIL", first_run, passed, loaded, push_first, push_last, pushes, first_run + 2, passed,
                    (passed - first_run) / 2);
+        /* FUN_0883c298: once the fire is over (state 2, mode 0) the sight's point
+         * (+0x40), which the mounts and the turret aim at (FUN_088509bc), is the mark
+         * (+0x70), on the target. The port aimed at the Firing Direction angle when
+         * the launcher's slot still had rounds loaded (Ferdiad's volley fires none),
+         * and the torso turned away from the target (Windows, PR 212). */
+        for (int f = 0; f < 120; f++) {
+            battle_sim_step(&b, 1.0f / 60.0f);
+            e->x = ex, e->y = ey;
+        }
+        float bearing = remainderf(atan2f(ex - o->x, -(ey - o->y)) / 0.017453292f - o->heading, 360.0f);
+        float turned = -o->turret_turn / 0.017453292f;
+        bool ok2 = !o->aiming && o->motion.wscript == 0x2f && fabsf(bearing) > 10.0f && fabsf(turned - bearing) < 3.0f;
+        fails += !ok2;
+        if (verbose || !ok2)
+            printf("%s Ferdiad after the volley (aim script %#x, aiming %d): torso turned %.1f degrees, target %.1f "
+                   "off the facing (want the torso on the target)\n",
+                   ok2 ? "  " : "FAIL", o->motion.wscript, o->aiming, turned, bearing);
     }
     /* The shots (FUN_08851d30) come after the scripts in the game's frame
      * (FUN_0884c818): the 0x20b arms the gun in its own frame, and the closing 0x208 1

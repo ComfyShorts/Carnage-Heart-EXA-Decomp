@@ -2638,20 +2638,22 @@ static bool may_fire(const Oke *o, int w)
 
 static void spend_energy(Oke *o, float amount);
 
-/* FUN_0883c298 picks the point the shot flies at (+0x40): Select and Fire aims at
- * the target itself, leading it once the gun is fully raised; Shoot Reticle at the
- * sight's mark (+0x70); Firing Direction along its angle. */
+/* FUN_0883c298 picks the point the shot flies at and the mounts aim at (+0x40):
+ * in fire state 3 with Select and Fire (mode 2, FUN_0883c508) the target itself,
+ * leading it once the gun is fully raised; with Firing Direction (mode 3) the point
+ * stays (the port: along its angle); otherwise (Shoot Reticle, a weapon only
+ * readied, or the fire over: state 2, mode 0) the sight's mark (+0x70). */
 static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
 {
     const Oke *e = ENEMY(o);
     *tz = -1.0f;
-    if (o->aim_mode == 2) {
+    if (o->aiming && o->aim_mode == 2) {
         aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
         /* the height of its aim point (FUN_0883e2c4: BODYBONE, or the sight location) */
         float tp[3];
         *tz = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] - ground_at(o->battle, e->x, e->y)
                                                                     : root_height(e) + e->motion.h;
-    } else if (o->aim_mode == 1) {
+    } else if (!o->aiming || o->aim_mode != 3) {
         /* the mark in 3D, so a target up a hill is shot at upwards */
         *tx = o->mark_x;
         *ty = o->mark_y;
@@ -2765,14 +2767,8 @@ static void update_turret(Oke *o, float dt)
     }
     o->aim_w = fminf(1.0f, o->aim_w + rate);
     float tx, ty, tz;
-    if (o->aiming || o->firing >= 0) {
-        shot_target(o, 0.0f, &tx, &ty, &tz);
-    } else { /* readied only: along the sight (FUN_0883c3f8 gives a direction) */
-        float a = (o->heading + o->sight_yaw) * DEG;
-        tx = o->x + sinf(a) * 100.0f;
-        ty = o->y - cosf(a) * 100.0f;
-        tz = -1.0f;
-    }
+    /* the sight's point (+0x40, FUN_0883c3f8), as FUN_0883c298 keeps it */
+    shot_target(o, 0.0f, &tx, &ty, &tz);
     /* the target in the body frame (x left, y up, z forward) */
     float h = o->heading * DEG, dx = tx - o->x, dy = ty - o->y;
     float target[3] = {-(dx * cosf(h) + dy * sinf(h)), 0.0f, dx * sinf(h) - dy * cosf(h)};

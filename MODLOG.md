@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: The torso stays on the target after a launcher volley (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-volley-torso` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `shot_target` follows `FUN_0883c298`:
+  the target only while aiming (fire state 3) with Select and Fire, the Firing
+  Direction angle only while aiming in mode 3, otherwise the sight's mark.
+  `update_turret` now always aims at that point (the old "readied only" level
+  direction along the sight is gone). `tests/battle_test.c`: `battle_fire_turn`
+  checks Ferdiad's torso faces the target 2 s after its launcher volley.
+  `docs/battle.md`.
+- **Why:** Windows found a regression from PR 212: after Ferdiad's launcher volley
+  its torso twisted away and the arm swung across its front. The volley fires no
+  shells, so the launcher slot keeps `firing` set; with `aiming` now cleared after
+  the fire script, `shot_target` fell through to the stale Firing Direction angle.
+  The game's point (`+0x40`) is the mark in that state.
+- **Real or guess or not tested:** read from the game's code. Cloud: torso 21.1
+  degrees with the target 22.1 off the facing (without the fix -24.1); full ctest
+  passes except the 3 known cloud failures. Not tested on Windows, not compared
+  with PPSSPP.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-19: The gun drops between bursts; sight before chips (gap 2)
 
 - **Date:** 2026-12-19
