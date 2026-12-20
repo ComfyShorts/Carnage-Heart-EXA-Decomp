@@ -4896,6 +4896,28 @@ static int hit_reactions_test(int verbose)
             printf("%s a big hit while a lift (0x20e) runs: %s\n", ok ? "  " : "FAIL",
                    e->react_left > 0.0f ? "flinched" : "no flinch");
     }
+    /* 6. a flyer (+0xb6b0 4, body 25) is knocked down by every hit, even a small one
+     * (FUN_0884d284); with Knock Down off it neither falls nor flinches. PPSSPP
+     * (Windows, Avalanche on body 25): all 40 hits on a flyer that wasn't down put it
+     * down; the port's before 2026-12-20 only 10 of 59. */
+    for (int off = 0; off < 2; off++) {
+        g_sw_enemy_body = 25;
+        hr_setup(&b);
+        g_sw_enemy_body = -1;
+        b.damage_off[0] = off != 0;
+        e = &b.oke[1];
+        oke_bounds(e, lo, hi);
+        float fmid = (lo[1] + hi[1]) * 0.5f; /* the bounds stand at its flight height */
+        int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 20, fmid);
+        int mt = e->motion.move_type;
+        bool ok = why == SHOT_END_OKE && mt == 4 &&
+                  (off ? e->down_left <= 0.0f && e->motion.script != 0x57 : e->down_left > 0.0f);
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s a small hit on a flyer (move type %d)%s: %s (script 0x%x, %.2f s down; hit %d)\n",
+                   ok ? "  " : "FAIL", mt, off ? " with Knock Down off" : "",
+                   e->down_left > 0.0f ? "knocked down" : "not knocked down", e->motion.script, e->down_left, why);
+    }
     printf("hit-reactions: %d failures\n", fails);
     return fails ? -1 : 1;
 }
@@ -5970,6 +5992,10 @@ static int fire_turn_test(int verbose)
         for (int f = 0; f < 240; f++) {
             battle_sim_step(&b, SW_DT);
             e->x = ex, e->y = ey;
+            /* the shots end before they reach it, so no hit reaction moves its boxes
+             * (which shot flinches it is down to the random draws) */
+            for (int i = 0; i < MAX_SHOTS; i++)
+                b.shots[i].live = false;
         }
         float tp[3] = {0.0f, 0.0f, 0.0f};
         bool have = battle_aim_point(&b, 1, -1, tp);
