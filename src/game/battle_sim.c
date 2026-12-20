@@ -6271,45 +6271,9 @@ static void sonic_waves(Battle *b, float dt)
     }
 }
 
-void battle_sim_step(Battle *b, float dt)
+/* One game frame of the bullets and mines (see battle_sim_step). */
+static void shots_frame(Battle *b, float dt)
 {
-    b->tick++;
-    b->time += dt;
-    b->n_dmg_log = 0; /* FUN_088689c8 -> FUN_089ecf34 */
-    uint64_t perf_t0 = PERF_BEGIN();
-    /* The chips run once a game frame with the frame's step (FUN_0883eb2c ->
-     * FUN_08840494 -> CBattleOkePgChip::Update FUN_088573dc, 1/30 s at 30 fps), on the
-     * same 30 Hz frames as the sight, the scripts and the shots. Run every 60 Hz step
-     * a chip could act half a frame early, and a fire chip's turn started a frame
-     * sooner than in PPSSPP (gap 2, after PR 209). */
-    for (int i = 0; i < b->count; i++)
-        oke_sight_step(&b->oke[i], dt);
-    for (int i = 0; i < b->count; i++) {
-        Oke *o = &b->oke[i];
-        for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f) {
-            if (g_battle_chip_hook)
-                g_battle_chip_hook(b, i);
-            if (o->hp > 0 && o->stun_left <= 0.0f) /* FUN_08840494: not while stunned */
-                pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
-        }
-    }
-    psp_perf_end(PERF_CHIPS, perf_t0);
-    for (int i = 0; i < b->count; i++)
-        oke_step(&b->oke[i], dt);
-    if (g_battle_debug_actions)
-        for (int i = 0; i < b->count; i++)
-            debug_frame(b, &b->oke[i]);
-    for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
-        collision_frame(b);
-    for (int i = 0; i < MAX_FX; i++) {
-        BattleFx *f = &b->fx[i];
-        if (f->live && (f->age += dt) > 4.0f) /* the longest effect is 2 s */
-            f->live = false;
-        if (f->live && f->follow > 0 && f->follow <= b->count) { /* the landing dust */
-            f->x = b->oke[f->follow - 1].x;
-            f->y = b->oke[f->follow - 1].y;
-        }
-    }
     sonic_waves(b, dt);
     static ShotTargets tg; /* rebuilt here every step */
     for (int m = 0; m < b->count; m++) {
@@ -6384,6 +6348,15 @@ void battle_sim_step(Battle *b, float dt)
          * (FUN_088125e0: +0x30 x the scale x the step, down, then the move). */
         if (s->fall > 0.0f)
             s->vz -= s->fall * dt;
+        /* ... and its slowing (+0x18 a second, down to its least speed), also before
+         * the move (FUN_088125e0; the port slowed it after the move before 2026-12-20). */
+        if (s->drag > 0.0f) {
+            float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
+            if (v > 0.0f && nv < v) {
+                s->vx *= nv / v;
+                s->vy *= nv / v;
+            }
+        }
         float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
         float hx = s->x, hy = s->y, hz = s->z;
@@ -6434,13 +6407,6 @@ void battle_sim_step(Battle *b, float dt)
         shot_trail(b, s, step);
         jamming_fog(b, s, dt);
         s->age += dt;
-        if (s->drag > 0.0f) {
-            float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
-            if (v > 0.0f && nv < v) {
-                s->vx *= nv / v;
-                s->vy *= nv / v;
-            }
-        }
         if (bone >= 0) {
             receive_hit(e, s, bone < OKE_BONES ? bone : -1, cls, hx, hy);
             emit(b, impact_se(s->bullet), hx, hy);
@@ -6514,6 +6480,55 @@ void battle_sim_step(Battle *b, float dt)
             end_shot(b, s, SHOT_END_FIELD);
         }
     }
+}
+
+void battle_sim_step(Battle *b, float dt)
+{
+    b->tick++;
+    b->time += dt;
+    b->n_dmg_log = 0; /* FUN_088689c8 -> FUN_089ecf34 */
+    uint64_t perf_t0 = PERF_BEGIN();
+    /* The chips run once a game frame with the frame's step (FUN_0883eb2c ->
+     * FUN_08840494 -> CBattleOkePgChip::Update FUN_088573dc, 1/30 s at 30 fps), on the
+     * same 30 Hz frames as the sight, the scripts and the shots. Run every 60 Hz step
+     * a chip could act half a frame early, and a fire chip's turn started a frame
+     * sooner than in PPSSPP (gap 2, after PR 209). */
+    for (int i = 0; i < b->count; i++)
+        oke_sight_step(&b->oke[i], dt);
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f) {
+            if (g_battle_chip_hook)
+                g_battle_chip_hook(b, i);
+            if (o->hp > 0 && o->stun_left <= 0.0f) /* FUN_08840494: not while stunned */
+                pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
+        }
+    }
+    psp_perf_end(PERF_CHIPS, perf_t0);
+    for (int i = 0; i < b->count; i++)
+        oke_step(&b->oke[i], dt);
+    if (g_battle_debug_actions)
+        for (int i = 0; i < b->count; i++)
+            debug_frame(b, &b->oke[i]);
+    for (b->collide_clock += dt; b->collide_clock >= 1.0f / 30.0f; b->collide_clock -= 1.0f / 30.0f)
+        collision_frame(b);
+    for (int i = 0; i < MAX_FX; i++) {
+        BattleFx *f = &b->fx[i];
+        if (f->live && (f->age += dt) > 4.0f) /* the longest effect is 2 s */
+            f->live = false;
+        if (f->live && f->follow > 0 && f->follow <= b->count) { /* the landing dust */
+            f->x = b->oke[f->follow - 1].x;
+            f->y = b->oke[f->follow - 1].y;
+        }
+    }
+    /* The bullets (FUN_088125e0, then FUN_08865a2c's bullet tests) run once a game
+     * frame with its whole step, after the OKEs (FUN_088689c8: FUN_08820a14, the
+     * dispensers, then the bullets), so a shot fired in a frame moves a full 1/30 s
+     * in it. Before 2026-12-20 the port moved them every 60 Hz step: a new shot (fired
+     * on the frame's second step) moved only 1/60 s in its first frame and stayed
+     * 4.6 units behind PPSSPP's (Windows, body 27), so some hits came a step late. */
+    for (b->shot_clock += dt; b->shot_clock >= 1.0f / 30.0f; b->shot_clock -= 1.0f / 30.0f)
+        shots_frame(b, 1.0f / 30.0f);
     /* FUN_088689c8 after the bullets: the visibility comes back up to 500. */
     b->visibility = fminf(b->visibility + b->visibility_rate * dt, 500.0f);
     for (int i = 0; i < b->count; i++)

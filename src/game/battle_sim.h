@@ -411,6 +411,7 @@ typedef struct Battle {
     uint8_t port_lx[6], port_ly[6];
     int manual_count; /* OKEs given the pad */
     float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
+    float shot_clock;    /* the bullets run once a 30 Hz frame (FUN_088125e0) */
     BattleFx fx[MAX_FX];
     int fx_next;
     /* The OKE manager's counter channels (+0x38 + team * 0x20): 8 a side, written by
