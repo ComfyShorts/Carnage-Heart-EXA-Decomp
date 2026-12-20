@@ -179,6 +179,7 @@ typedef struct OkeMotion {
     float push_t[6];
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
+    uint8_t step_pushes; /* test aid: push channels 0-5 (bits 0-5) and spins (6, 7) that ran in the last physics step */
     float spin_cap;      /* +0xb678: the turning push fades out towards this spin, degrees/s */
     float vx, vy, omega; /* units/s, degrees/s */
     /* Height above the battle's (flat) ground and vertical speed, up positive. */

@@ -6,6 +6,37 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Flyers start low and climb; the body physics steps at 30 Hz (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-hover` (not merged)
+- **What changed:** `src/game/battle_sim.c` `flight_setup_oke`: k and the climb and
+  sink caps read from the body table's `+0x44` / `+0x48` / `+0x4c` (getters
+  `FUN_089ed8f8` / `_920` / `_948` at `0x08c14dc8..dd0`; the port read one word late);
+  a flyer starts 10 over the land's highest point (`FUN_08869a28`), still and not in
+  the air (`FUN_0884b7ec` sets `+0xb6ac` before the altitude), a hover on the ground.
+  `src/game/oke_script.c`: the physics (`FUN_0884df08`) runs once per 30 Hz frame with
+  1/30 s right after the scripts (`FUN_0884c818`), not in 1/60 s steps on every
+  display frame; new test aid `OkeMotion.step_pushes`. `tests/battle_test.c`:
+  `battle_altitude` checks the climb against PPSSPP at 6 frames for bodies 25 and 27;
+  `battle_lunge` top bound 2.8 -> 3.0 (30 Hz steps give 2.88); `battle_chip_attacks`
+  and `battle_fire_turn` read pushes from the push vectors / `step_pushes` (a 1-frame
+  push is now spent inside the frame). `docs/battle.md`.
+- **Why:** Windows measurement (PPSSPP vs port, 2026-12-20): PPSSPP's flyers start at
+  10.53 on the ground state and climb to ~25 before settling near 20; the port's
+  started at 20 in the air, with the wrong k and caps. A script outside the game
+  with the right constants matched PPSSPP on all 301 frames only at 30 steps a second.
+- **Real or guess or not tested:** read from the game's code and measured in PPSSPP.
+  Cloud: climb within 0.01 of PPSSPP at frames 10-300; Rotate 135 126 degrees/s
+  (PPSSPP 123-125, before 130), Rotate 45 ends 51.8 (PPSSPP 51.5, before 54.4);
+  walk speed unchanged (22.7). Full ctest passes except the 3 known cloud failures.
+  Bodies (and the camera following them) now move 30 times a second, as on the PSP:
+  not looked at on Windows. Hovering bodies not compared with PPSSPP. Lockstep hashes
+  and old replays change. Not tested on Windows.
+- **How to test:** `./build/pc-m32/chexa-battle-test --altitude -v --disc <disc>`; in a
+  battle with a flyer (body 25 or 27) watch it rise from low at the start, overshoot
+  and settle.
+
 ## 2026-12-20: HUD gun sight at the sight's own point, with the weapon's second mark (gap 2)
 
 - **Date:** 2026-12-20

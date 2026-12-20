@@ -426,7 +426,9 @@ static int attacks_test(int verbose)
  * out by hand (docs/battle.md, "The attack lunge"):
  *   Far 0x22: 0x20e pushes 11 x 67.5 up and 0x200 28 x 67.5 forward for 1/30 s
  *     (24.75 and 63 units/s); in the air gravity 117.6 and no brake, only the 0.3/s
- *     drag: top about 2.6 (v^2 / 2g, less the drag), airborne about 0.4 s, about 24
+ *     drag: top about 2.9 in the game's 1/30 s physics steps (2.88: the push frame,
+ *     with no gravity yet, then gravity a frame; v^2 / 2g less the drag is 2.6;
+ *     not compared with PPSSPP), airborne about 0.4 s, about 24
  *     forward in the air and 4.5 more braking on the ground; 4 pose frames before the
  *     leap, the script holds while airborne (0x208), 8 frames after landing (its
  *     last pose 0, 6 frames, isn't played: FUN_08858bb4).
@@ -940,7 +942,7 @@ static int lunge_test(int verbose)
             /* v^2 / 2g = 15.6 less the drag; about 2 v / g = 2.5 s up and down */
             ok = ok && r.top > 12.0f && r.top < 16.0f && air > 2.0f && air < 2.6f;
         } else if (r.script == 0x22) {
-            ok = ok && r.top > 2.1f && r.top < 2.8f && air > 0.33f && air < 0.47f && r.along > 25.0f && r.along < 34.0f &&
+            ok = ok && r.top > 2.1f && r.top < 3.0f && air > 0.33f && air < 0.47f && r.along > 25.0f && r.along < 34.0f &&
                  fabsf(r.across) < 1.0f && f30 >= 21 && f30 <= 30;
         } else if (ran) {
             int want = pose_frames(s, r.script);
@@ -1115,7 +1117,7 @@ static ChipRun run_chip(int kind, float ahead, uint32_t pad)
                 for (int n = 0; n < OKE_ATTACKS; n++)
                     r.segs |= (a->motion.attack_t[n] > 0.0f) << n;
                 for (int ch = 0; ch < 4; ch++)
-                    r.pushes |= (a->motion.push_t[ch] > 0.0f) << ch;
+                    r.pushes |= (a->motion.push[ch][0] != 0.0f || a->motion.push[ch][1] != 0.0f) << ch;
             } else {
                 done = true;
                 float dx = a->x - x0, dy = a->y - y0;
@@ -1715,9 +1717,10 @@ static int shadow_test(int verbose)
  * mode 0 raises the flying altitude by 10 each run up to 100, mode 1 lowers it to
  * 20, mode 2 sets it to the chip's value. A flying body (movement type 4) climbs or
  * sinks to it; a walker or a hovering body refuses (6) and keeps its altitude. */
-static bool altitude_battle(Battle *b, int body, int mode, int value)
+static bool altitude_battle(Battle *b, int body, int mode, int value, float land_top)
 {
     memset(b, 0, sizeof *b);
+    b->land_top = land_top;
     if (!load("preset/lecture/oke_l00_2.bin", &b->oke[0].rec) || !load("preset/lecture/oke_l03_1.bin", &b->oke[1].rec))
         return false;
     int32_t bd = body;
@@ -1749,7 +1752,7 @@ static int altitude_test(int verbose)
     int fails = 0, flyers = 0, others = 0;
     for (int body = 0; body < 0x25; body++)
         for (size_t k = 0; k < sizeof k_case / sizeof k_case[0]; k++) {
-            if (!altitude_battle(&b, body, k_case[k].mode, k_case[k].value)) {
+            if (!altitude_battle(&b, body, k_case[k].mode, k_case[k].value, 0.0f)) {
                 printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
                 return -1;
             }
@@ -1783,6 +1786,41 @@ static int altitude_test(int verbose)
                        ok ? "  " : "FAIL", body, type, k_case[k].mode, k_case[k].value, start, alt, h0, h, lo, hi);
             fails += !ok;
         }
+    /* The start (FUN_08869a28 / FUN_08820d44 / FUN_0884b7ec): a flyer starts 10 over
+     * the land's highest point, still and not in the air, and climbs to its altitude
+     * with the body table's k and caps (FUN_089ed8f8 / _920 / _948), overshooting,
+     * one physics step a 30 Hz frame (FUN_0884c818 -> FUN_088407a0). PPSSPP (Windows,
+     * 2026-12-20, stage 2, land top 0.533, empty program): world height at 30 Hz
+     * frames 10, 40, 60, 90, 150 and 300. */
+    static const struct { int body; float y[6]; } k_climb[] = {
+        {25, {13.152f, 25.390f, 19.138f, 18.418f, 18.351f, 19.488f}},
+        {27, {12.968f, 23.295f, 22.742f, 18.680f, 20.760f, 19.883f}},
+    };
+    static const int k_frame[6] = {10, 40, 60, 90, 150, 300};
+    for (size_t k = 0; k < 2; k++) {
+        if (!altitude_battle(&b, k_climb[k].body, 2, 20, 0.53333f))
+            return -1;
+        Oke *a = &b.oke[0];
+        float h0 = a->motion.h, y[6] = {0}, worst = 0.0f;
+        bool was_air = a->motion.airborne;
+        for (int f = 1, n = 0; f <= 300; f++) {
+            battle_sim_step(&b, DT);
+            battle_sim_step(&b, DT);
+            if (f == k_frame[n]) {
+                y[n] = a->motion.ground + a->motion.h;
+                worst = fmaxf(worst, fabsf(y[n] - k_climb[k].y[n]));
+                n++;
+            }
+        }
+        bool ok = !was_air && fabsf(h0 - 10.53333f) < 0.001f && worst < 0.05f;
+        if (verbose || !ok)
+            printf("%s body %d climb: starts at %.3f (want 10.533) %s; frames 10/40/60/90/150/300 at %.3f %.3f %.3f %.3f "
+                   "%.3f %.3f, PPSSPP %.3f %.3f %.3f %.3f %.3f %.3f (worst gap %.3f, want under 0.05)\n",
+                   ok ? "  " : "FAIL", k_climb[k].body, h0, was_air ? "in the air (want not)" : "not in the air",
+                   y[0], y[1], y[2], y[3], y[4], y[5], k_climb[k].y[0], k_climb[k].y[1], k_climb[k].y[2],
+                   k_climb[k].y[3], k_climb[k].y[4], k_climb[k].y[5], worst);
+        fails += !ok;
+    }
     printf("altitude: %d flying bodies, %d others, %d failures\n", flyers, others, fails);
     if (!flyers) {
         printf("FAIL: no flying body found\n");
@@ -1816,7 +1854,7 @@ static int stun_test(int verbose)
         fails += !ok;
     }
     static Battle b;
-    if (!altitude_battle(&b, 1, 2, 60)) {
+    if (!altitude_battle(&b, 1, 2, 60, 0.0f)) {
         printf("FAIL: the story's card 2 or the lesson drone isn't in the pack\n");
         return -1;
     }
@@ -5546,7 +5584,7 @@ static int fire_turn_test(int verbose)
                 passed = f;
             if (loaded < 0 && o->ammo[0] < ammo)
                 loaded = f;
-            if (o->motion.spin_t[0] > 0.0f || o->motion.spin_t[1] > 0.0f) {
+            if (o->motion.step_pushes & 0xC0) {
                 if (push_first < 0)
                     push_first = f;
                 push_last = f;

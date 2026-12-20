@@ -316,8 +316,19 @@ Known differences:
   (`FUN_0885fcd4`) and it has energy. Each frame `FUN_0884df08` pushes the height
   towards the target (+ a small sine bob; a flyer keeps at least 15 over the ground)
   by gravity x a ratio clamped to 1.2, and clamps the climb and fall to the body
-  table's `+0x4c` / `+0x50` (`oke_motion_step`, `flight_setup_oke`). Not tested on
-  Windows or against PPSSPP. 0x208 value 1 (wait for the weapons) is ported. The camera stays on the ground point during a leap.
+  table's caps (`oke_motion_step`, `flight_setup_oke`). k and the caps are the body
+  table's `0x08c14dc8` / `dcc` / `dd0` (`FUN_089ed8f8` / `_920` / `_948`), `+0x44` /
+  `+0x48` / `+0x4c` of the port's row (which starts at `0x08c14d84`); before
+  2026-12-20 the port read one word late (body 25: k 20, caps 20 / 30 instead of 16,
+  20 / 20). A flyer starts 10 over the land's highest point (`FUN_08869a28`), still and
+  not in the air (`+0xb6ac` = 0: `FUN_0884b7ec` sets it before the altitude is set),
+  and climbs to its altitude, overshooting; a hovering body starts on the ground.
+  Before 2026-12-20 the port started both at their height and in the air. PPSSPP
+  (Windows, 2026-12-20, stage 2, empty program): body 25 from 10.53 to 25.39 at 1.33 s,
+  then about 18.4, settling near 20; body 27 to 23.8 at 1.6 s. The port matches
+  within 0.01 at frames 10, 40, 60, 90, 150 and 300 (test `battle_altitude`) since the
+  physics steps once a 30 Hz frame (see "Script end"); in 1/60 s steps it was up to 1.3
+  off. Hovering bodies not compared with PPSSPP. 0x208 value 1 (wait for the weapons) is ported. The camera stays on the ground point during a leap.
 - What happens to the vertical speed on landing isn't in the export's landing branch;
   the port zeroes a downward speed.
 
@@ -377,7 +388,11 @@ and ended at 175 (PPSSPP 139.5). Four game rules, now ported:
 - The scripts run once a game frame (`CBattleOkeAction::Update`, `FUN_08859390`,
   called from `FUN_0884c818` with the frame's step), 1/30 s at the game's 30 fps. The
   port's battle steps at the display's 1/60 s, so `oke_motion_step` now runs the
-  scripts on their own 30 Hz clock (`script_clock`); the physics still steps at 1/60.
+  scripts on their own 30 Hz clock (`script_clock`). Since 2026-12-20 the physics
+  (`FUN_088407a0` -> `FUN_0884df08`) steps there too, once a frame with 1/30 s, right
+  after the scripts, as in `FUN_0884c818`: the bodies move 30 times a second, as on
+  the PSP (it was 1/60 s steps on every display frame; found with the flyer climb,
+  see "Flying and hovering").
 - A pose's time left (`+0x13e0`) goes down by the step and counts as spent under
   1e-5 (`FUN_08a6cd6c`, read by `FUN_0884922c`), so a pose of n frames lasts n frames.
 - The turning push is scaled by (cap - |spin|) / cap, 0 at or over the cap, while the
@@ -390,8 +405,9 @@ and ended at 175 (PPSSPP 139.5). Four game rules, now ported:
 `chexa-battle-test --turn-speed` (CTest `battle_turn_speed`, fails without the fix):
 Rotate 135 now 130 degrees/s and ends at 143.1, Rotate 45 ends at 54.4. PPSSPP
 (Windows, 2026-12-19): about 125 degrees/s, 139.5 and 51.5. The 3-4 degrees more coast
-are not traced; the port's physics still steps at 1/60 s where the game steps at
-1/30 s (stepping the whole battle at 1/30 gives 126 degrees/s and the same ends).
+are not traced; the port's physics stepped at 1/60 s where the game steps at
+1/30 s. Since the physics steps at 1/30 (2026-12-20): 126 degrees/s, Rotate 135 ends
+at 142.6 and Rotate 45 at 51.8 (cloud test; not yet compared with PPSSPP).
 Not yet compared with PPSSPP after the change. `battle_turn` now allows one small
 back-step per pose change (12 in 2 s; it measured 9, before 6 with the faster turn),
 and `battle_auto_rotate`'s walking case allows half a degree past the cone's edge,

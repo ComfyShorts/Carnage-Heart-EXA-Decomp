@@ -1053,13 +1053,159 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
     m->foot_w_ok = true;
 }
 
+/* FUN_0884df08 (from FUN_088407a0, once a game frame from FUN_0884c818, after the
+ * action scripts): one step of the frame's time, 1/30 s at 30 fps. PPSSPP (Windows,
+ * 2026-12-20): a flyer's climb from its start matches the game frame by frame only
+ * when the step is 1/30 (within 0.01); in the port's old 1/60 s steps it was up to
+ * 1.3 off. m->step_pushes keeps which channels ran in the step, for the tests. */
+static void physics_step(OkeMotion *m, float st, float *x, float *y, float *heading)
+{
+    m->step_pushes = 0;
+    float ax = 0, ay = 0, az = 0, alpha = 0;
+    bool pushed = false;
+    for (int i = 0; i < 6; i++)
+        if (m->push_t[i] > 0.0f) {
+            if (i == 4) {
+                az += m->lift;
+            } else {
+                ax += m->push[i][0];
+                ay += m->push[i][1];
+            }
+            pushed = true;
+            m->step_pushes |= (uint8_t)(1u << i);
+            m->push_t[i] -= st;
+            if (m->push_t[i] < 1e-5f)
+                m->push_t[i] = 0.0f;
+        }
+    /* FUN_0884df08: while the body doesn't already spin against either push
+     * (spin . push >= 0 for both), each push is scaled by (cap - |spin|) / cap,
+     * 0 at or over the cap (+0xb678): a turn script's spin levels off below it. */
+    float spin_k = 1.0f;
+    bool along = true;
+    for (int i = 0; i < 2; i++)
+        if (m->spin_t[i] > 0.0f && m->omega * m->spin[i] < 0.0f)
+            along = false;
+    if (along && m->omega != 0.0f && m->spin_cap != 0.0f)
+        spin_k = fmaxf(0.0f, m->spin_cap - fabsf(m->omega)) / m->spin_cap;
+    for (int i = 0; i < 2; i++)
+        if (m->spin_t[i] > 0.0f) {
+            alpha += m->spin[i] * spin_k;
+            pushed = true;
+            m->step_pushes |= (uint8_t)(0x40u << i);
+            m->spin_t[i] -= st;
+            if (m->spin_t[i] < 1e-5f)
+                m->spin_t[i] = 0.0f;
+        }
+    /* gravity: added and taken away on the ground, taken away in the air */
+    if (m->airborne)
+        az -= m->gravity;
+    /* A hovering or flying body (FUN_088431a4: altitude > 0, energy left, +0xb688)
+     * holds its height: the target bobs by a sine of the time in the air (0.3 s,
+     * 0.05 for a hover, 0.2 for a flyer), and the push is gravity x the gap
+     * the next step would leave, over k, clamped to +-1.2 (0x08bd2908 /
+     * 0x08bd2910). At the target it just cancels gravity. */
+    if (m->flying && m->powered && m->altitude > 0.0f && m->alt_k > 0.0f) {
+        float target;
+        if (m->move_type == 4) {
+            float world = fmaxf(m->altitude, m->ground + 15.0f);
+            target = world - m->ground + sinf(m->air_time / 0.3f) * 0.2f;
+        } else {
+            target = m->altitude + sinf(m->air_time / 0.3f) * 0.05f;
+        }
+        float ratio = (target + m->alt_k - (m->h + m->vz * st)) / m->alt_k;
+        ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
+        az += m->gravity * ratio;
+    }
+    /* the brake (0.4 x 30) works only on the ground and with no push active;
+     * a 0x206 brake b while it runs adds to it: brake + (1 - brake) x b
+     * (FUN_0884df08, +0xb67c / +0xb680) */
+    float brake = !pushed && !m->airborne ? GROUND_BRAKE : 0.0f;
+    if (m->brake_t > 0.0f) {
+        brake += (1.0f - brake) * m->brake;
+        m->brake_t -= st;
+        if (m->brake_t < 1e-5f)
+            m->brake_t = 0.0f;
+    }
+    if (brake > 0.0f) {
+        float k30 = BRAKE_RATE * brake;
+        ax -= k30 * m->vx;
+        ay -= k30 * m->vy;
+        az -= k30 * m->vz;
+        alpha -= k30 * m->omega;
+    }
+    m->vx += ax * st;
+    m->vy += ay * st;
+    m->vz += az * st;
+    float k = expf(-DRAG * st);
+    m->vx *= k;
+    m->vy *= k;
+    m->vz *= k;
+    /* with energy left the climb and the sink are capped by the body's +0xb694 /
+     * +0xb698 (3.4e38 for the walkers) */
+    if (m->powered && m->alt_up > 0.0f && m->alt_down > 0.0f)
+        m->vz = m->vz > m->alt_up ? m->alt_up : m->vz < -m->alt_down ? -m->alt_down : m->vz;
+    m->omega += alpha * st;
+    m->omega *= expf(-SPIN_DRAG * st);
+    /* +0xb060: moving into another body loses up to 80% of that part of the
+     * velocity (all 80% from 30 units/s, less below). */
+    float cl = hypotf(m->contact[0], m->contact[1]);
+    if (cl > 1e-4f) {
+        float nx = m->contact[0] / cl, ny = m->contact[1] / cl, vn = m->vx * nx + m->vy * ny;
+        if (vn < 0.0f) {
+            float r = vn / -30.0f, f = r >= 1.0f ? 0.8f : r * 0.8f;
+            m->vx -= f * vn * nx;
+            m->vy -= f * vn * ny;
+        }
+    }
+    *x += m->vx * st;
+    *y += m->vy * st;
+    m->h += m->vz * st;
+    /* The ground test after the move: the ground within 0.3 below keeps the body
+     * on it (moved onto it); a grounded body without it becomes airborne, an
+     * airborne one with it lands. */
+    if (m->h <= GROUND_SNAP) {
+        m->h = 0.0f;
+        if (m->airborne) {
+            m->airborne = false;
+            if (m->air_time > 0.1f)
+                m->landed = true;
+            if (m->vz < 0.0f)
+                m->vz = 0.0f; /* not seen in the export: the port's choice */
+        }
+    } else if (!m->airborne) {
+        m->airborne = true;
+        m->air_time = 0.0f;
+    }
+    if (m->airborne)
+        m->air_time += st;
+    *heading += m->omega * st;
+    blend_step(m, st);
+    ext_step(m);
+    walk_step(m, x, y, *heading);
+    /* FUN_0884f434: a planted foot's time goes down by the step and counts as
+     * spent under 1e-5 (stored as 0). Without that rule the float dust of n
+     * steps kept the foot that had just been lifted planted one step more, and
+     * the mean with the new foot nearly stopped the body once a step (gap 2:
+     * the HUD speed fell to 42 km/h every 8 frames). */
+    for (int i = 0; i < 4; i++)
+        if (m->foot_t[i] > 0.0f) {
+            m->foot_t[i] -= st;
+            if (m->foot_t[i] < 1e-5f)
+                m->foot_t[i] = 0.0f;
+        }
+}
+
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
 {
     /* CBattleOkeAction::Update (FUN_08859390) runs once a game frame with the frame's
      * step, 1/30 s at the game's 30 fps (FUN_0884c818), before the physics: a pose's
      * time is spent in whole 30 Hz frames, so a script plays at the game's pace.
      * Stepped at the display's 1/60 s the poses ended up to half a frame sooner and
-     * the turn script turned about a third faster than in PPSSPP (gap 2). */
+     * the turn script turned about a third faster than in PPSSPP (gap 2). The
+     * physics (FUN_088407a0 -> FUN_0884df08) follows in the same frame with the same
+     * step, so the body, its pose blend and its feet move 30 times a second, as on
+     * the PSP (since 2026-12-20; before, in 1/60 s steps on every display frame). */
+    m->step_pushes = 0;
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
         run_script(m, 1.0f / 30.0f, *heading, 0);
         run_script(m, 1.0f / 30.0f, *heading, 1);
@@ -1074,140 +1220,7 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
             m->pc = 0;
             m->wait = 0.0f;
         }
-    }
-    /* FUN_0884df08, in 1/60 s steps. */
-    for (float left = dt; left > 1e-6f; left -= 1.0f / 60.0f) {
-        float st = left < 1.0f / 60.0f ? left : 1.0f / 60.0f;
-        float ax = 0, ay = 0, az = 0, alpha = 0;
-        bool pushed = false;
-        for (int i = 0; i < 6; i++)
-            if (m->push_t[i] > 0.0f) {
-                if (i == 4) {
-                    az += m->lift;
-                } else {
-                    ax += m->push[i][0];
-                    ay += m->push[i][1];
-                }
-                pushed = true;
-                m->push_t[i] -= st;
-                if (m->push_t[i] < 1e-5f)
-                    m->push_t[i] = 0.0f;
-            }
-        /* FUN_0884df08: while the body doesn't already spin against either push
-         * (spin . push >= 0 for both), each push is scaled by (cap - |spin|) / cap,
-         * 0 at or over the cap (+0xb678): a turn script's spin levels off below it. */
-        float spin_k = 1.0f;
-        bool along = true;
-        for (int i = 0; i < 2; i++)
-            if (m->spin_t[i] > 0.0f && m->omega * m->spin[i] < 0.0f)
-                along = false;
-        if (along && m->omega != 0.0f && m->spin_cap != 0.0f)
-            spin_k = fmaxf(0.0f, m->spin_cap - fabsf(m->omega)) / m->spin_cap;
-        for (int i = 0; i < 2; i++)
-            if (m->spin_t[i] > 0.0f) {
-                alpha += m->spin[i] * spin_k;
-                pushed = true;
-                m->spin_t[i] -= st;
-                if (m->spin_t[i] < 1e-5f)
-                    m->spin_t[i] = 0.0f;
-            }
-        /* gravity: added and taken away on the ground, taken away in the air */
-        if (m->airborne)
-            az -= m->gravity;
-        /* A hovering or flying body (FUN_088431a4: altitude > 0, energy left, +0xb688)
-         * holds its height: the target bobs by a sine of the time in the air (0.3 s,
-         * 0.05 for a hover, 0.2 for a flyer), and the push is gravity x the gap
-         * the next step would leave, over k, clamped to +-1.2 (0x08bd2908 /
-         * 0x08bd2910). At the target it just cancels gravity. */
-        if (m->flying && m->powered && m->altitude > 0.0f && m->alt_k > 0.0f) {
-            float target;
-            if (m->move_type == 4) {
-                float world = fmaxf(m->altitude, m->ground + 15.0f);
-                target = world - m->ground + sinf(m->air_time / 0.3f) * 0.2f;
-            } else {
-                target = m->altitude + sinf(m->air_time / 0.3f) * 0.05f;
-            }
-            float ratio = (target + m->alt_k - (m->h + m->vz * st)) / m->alt_k;
-            ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
-            az += m->gravity * ratio;
-        }
-        /* the brake (0.4 x 30) works only on the ground and with no push active;
-         * a 0x206 brake b while it runs adds to it: brake + (1 - brake) x b
-         * (FUN_0884df08, +0xb67c / +0xb680) */
-        float brake = !pushed && !m->airborne ? GROUND_BRAKE : 0.0f;
-        if (m->brake_t > 0.0f) {
-            brake += (1.0f - brake) * m->brake;
-            m->brake_t -= st;
-            if (m->brake_t < 1e-5f)
-                m->brake_t = 0.0f;
-        }
-        if (brake > 0.0f) {
-            float k30 = BRAKE_RATE * brake;
-            ax -= k30 * m->vx;
-            ay -= k30 * m->vy;
-            az -= k30 * m->vz;
-            alpha -= k30 * m->omega;
-        }
-        m->vx += ax * st;
-        m->vy += ay * st;
-        m->vz += az * st;
-        float k = expf(-DRAG * st);
-        m->vx *= k;
-        m->vy *= k;
-        m->vz *= k;
-        /* with energy left the climb and the sink are capped by the body's +0xb694 /
-         * +0xb698 (3.4e38 for the walkers) */
-        if (m->powered && m->alt_up > 0.0f && m->alt_down > 0.0f)
-            m->vz = m->vz > m->alt_up ? m->alt_up : m->vz < -m->alt_down ? -m->alt_down : m->vz;
-        m->omega += alpha * st;
-        m->omega *= expf(-SPIN_DRAG * st);
-        /* +0xb060: moving into another body loses up to 80% of that part of the
-         * velocity (all 80% from 30 units/s, less below). */
-        float cl = hypotf(m->contact[0], m->contact[1]);
-        if (cl > 1e-4f) {
-            float nx = m->contact[0] / cl, ny = m->contact[1] / cl, vn = m->vx * nx + m->vy * ny;
-            if (vn < 0.0f) {
-                float r = vn / -30.0f, f = r >= 1.0f ? 0.8f : r * 0.8f;
-                m->vx -= f * vn * nx;
-                m->vy -= f * vn * ny;
-            }
-        }
-        *x += m->vx * st;
-        *y += m->vy * st;
-        m->h += m->vz * st;
-        /* The ground test after the move: the ground within 0.3 below keeps the body
-         * on it (moved onto it); a grounded body without it becomes airborne, an
-         * airborne one with it lands. */
-        if (m->h <= GROUND_SNAP) {
-            m->h = 0.0f;
-            if (m->airborne) {
-                m->airborne = false;
-                if (m->air_time > 0.1f)
-                    m->landed = true;
-                if (m->vz < 0.0f)
-                    m->vz = 0.0f; /* not seen in the export: the port's choice */
-            }
-        } else if (!m->airborne) {
-            m->airborne = true;
-            m->air_time = 0.0f;
-        }
-        if (m->airborne)
-            m->air_time += st;
-        *heading += m->omega * st;
-        blend_step(m, st);
-        ext_step(m);
-        walk_step(m, x, y, *heading);
-        /* FUN_0884f434: a planted foot's time goes down by the step and counts as
-         * spent under 1e-5 (stored as 0). Without that rule the float dust of n
-         * steps kept the foot that had just been lifted planted one step more, and
-         * the mean with the new foot nearly stopped the body once a step (gap 2:
-         * the HUD speed fell to 42 km/h every 8 frames). */
-        for (int i = 0; i < 4; i++)
-            if (m->foot_t[i] > 0.0f) {
-                m->foot_t[i] -= st;
-                if (m->foot_t[i] < 1e-5f)
-                    m->foot_t[i] = 0.0f;
-            }
+        physics_step(m, 1.0f / 30.0f, x, y, heading);
     }
     while (*heading > 180.0f)
         *heading -= 360.0f;
