@@ -388,6 +388,8 @@ static void set_script(Oke *o, int script)
     oke_motion_start(&o->motion, script);
 }
 
+static float place_height(const Oke *o);
+
 static void observe(Oke *o, ActKind k, int amount, float fallback)
 {
     o->scripted = true;
@@ -396,6 +398,8 @@ static void observe(Oke *o, ActKind k, int amount, float fallback)
     o->obs_amount = (amount > 0 ? (float)amount : fallback) - 0.5f;
     o->obs_x = o->x;
     o->obs_y = o->y;
+    o->obs_h = place_height(o);
+    o->obs_moved = 0.0f;
     o->obs_turned = 0.0f;
     o->obs_last_heading = o->heading;
 }
@@ -4572,15 +4576,35 @@ static void oke_step(Oke *o, float dt)
         if (o->motion.landed)
             landing(o);
         if (o->scripted) {
+            /* CBattleOkeObserver (FUN_08840494 -> FUN_0883ac64), after the frame's
+             * physics: it doesn't run while stunned. A Move's (FUN_0883a768) adds the
+             * straight 3D step from the place it saw last, height included, so the
+             * walk's sway and bob count and a walker stops short of the amount in a
+             * straight line (PPSSPP, Windows 2026-12-20: Move 150 forward ends after
+             * 6.40 s for Ferdiad, 4.67 s for body 1); it is also done after a step of
+             * over 500 (FUN_089fd7d0). The port adds up once per display frame, the
+             * game once per 30 Hz frame: the same while one physics step runs a frame. */
+            /* (a turn's game observer measures against the heading it saw last, so
+             * turning while stunned still counts: the port keeps adding it) */
             o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
             o->obs_last_heading = o->heading;
-            float done = o->act == ACT_MOVE ? hypotf(o->x - o->obs_x, o->y - o->obs_y) : o->obs_turned;
-            /* the observer doesn't run while stunned (FUN_08840494) */
-            if ((done >= o->obs_amount && o->stun_left <= 0.0f) || !oke_motion_busy(&o->motion)) {
+            bool done_now = false;
+            if (o->stun_left <= 0.0f) {
+                float ph = place_height(o);
+                float dx = o->x - o->obs_x, dy = o->y - o->obs_y, dh = ph - o->obs_h;
+                float leg = sqrtf(dx * dx + dy * dy + dh * dh);
+                o->obs_moved += leg;
+                o->obs_x = o->x;
+                o->obs_y = o->y;
+                o->obs_h = ph;
+                float done = o->act == ACT_MOVE ? o->obs_moved : o->obs_turned;
+                done_now = done >= o->obs_amount || (o->act == ACT_MOVE && leg > 500.0f);
+            }
+            if (done_now || !oke_motion_busy(&o->motion)) {
                 oke_motion_stop(&o->motion);
                 /* FUN_08840494: a turn's observer that is done (FUN_0883ac64 bit 2) also
                  * ends both turning pushes at once (+0xb670 / +0xb674 = 0) */
-                if (o->act == ACT_TURN && done >= o->obs_amount)
+                if (o->act == ACT_TURN && done_now)
                     o->motion.spin_t[0] = o->motion.spin_t[1] = 0.0f;
                 o->scripted = false;
                 o->act = ACT_NONE;

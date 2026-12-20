@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: A Move ends by the path walked, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-move-length` (not merged)
+- **What changed:** `src/game/battle_sim.c`: a Move's observer adds up the straight
+  3D step (height included) from the place it saw last, once per frame, and ends at
+  the amount - 0.5 or after one step over 500 (`FUN_0883a768`); it no longer measures
+  the straight line from the start. While stunned it doesn't count (`FUN_08840494`).
+  New `Oke.obs_h`, `Oke.obs_moved`. `tests/battle_test.c`: `battle_walk_speed` checks
+  Move 150's length for four bodies against PPSSPP. `docs/battle.md`.
+- **Why:** PR 220's Windows run: a Move lasted longer in the port than in PPSSPP
+  (Ferdiad 6.63 s against 6.40 s) and went ~150 units where PPSSPP went 141-149. The
+  walk sways and bobs, so the path is longer than the straight line.
+- **Real or guess or not tested:** read from the game's code. Cloud, Move 150 forward:
+  Ferdiad 6.63 -> 6.43 s (PPSSPP 6.40), body 1 4.97 -> 4.67 (4.67), body 14 2.63 ->
+  2.57 (2.53), body 32 3.40 -> 3.37 (3.37); 145 / 141 / 146 / 148.5 units in a line.
+  Ferdiad and body 14 are still one frame longer (not traced). Full ctest passes except
+  the 3 known cloud failures. Not tested on Windows, not compared with PPSSPP after the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --walk-speed -v --disc <disc>`;
+  in a battle, Move 150 should end about where and when PPSSPP's does.
+- **Docs updated:** `docs/battle.md` (Walking and turning row)
+- **Known gaps:** a turn's observer is still the port's angle sum (the game's
+  `FUN_0883a878` measures in 45 degree pieces; Rotate already matches PPSSPP). When a
+  display frame runs two physics steps (faster Battle Speeds, slow frames), the port
+  adds them as one straight step (game behaviour at those speeds not read).
+
 ## 2026-12-20: Planted feet counted by their own height, as in the game (gap 2)
 
 - **Date:** 2026-12-20
