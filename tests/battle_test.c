@@ -5344,6 +5344,53 @@ static int ragdoll_test(int verbose)
                    "(want 0), OKE pushed 500 away %d, gap %.1f -> %.1f\n",
                    ok ? "  " : "FAIL", touched, frames, away, plain, pushed, gap0, gap);
     }
+    /* 10. a body knocked down towards a block of scenery (FUN_08865a2c's downed
+     * branch -> FUN_08b0b3a4 / FUN_08a38a04 / FUN_08a38ae0): it stops at the block
+     * instead of flying through it. The same throw with no block shows how far it
+     * would go. */
+    {
+        float far[2] = {0.0f, 0.0f}, face = 0.0f;
+        int hits[2] = {0, 0};
+        bool thrown[2] = {false, false};
+        for (int k = 0; k < 2; k++) {
+            sw_setup(&b, 1, 0, 0, 0);
+            b.shot_end = hr_end;
+            Oke *o = &b.oke[0], *e = &b.oke[1];
+            float c = FIELD * 0.5f;
+            o->x = c - 60.0f;
+            o->y = c;
+            e->x = c;
+            e->y = c;
+            for (int f = 0; f < 30; f++)
+                battle_sim_step(&b, SW_DT);
+            float bx = e->x + 22.0f;
+            face = bx - 5.0f;
+            if (k == 1) {
+                SceneryBox blk = {{0.0f, 20.0f, 0.0f}, {10.0f, 40.0f, 80.0f}, 0.0f};
+                battle_scenery_add(&b, bx, e->y, ground_at_test(&b, bx, e->y), 0.0f, 0, false, &blk, 1, false, &blk, 1,
+                                   false);
+            }
+            float lo[3], hi[3];
+            oke_bounds(e, lo, hi);
+            float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+            static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+            int why = 0;
+            for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
+                why = hr_shot(&b, 90.0f, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+            thrown[k] = why == SHOT_END_OKE && e->rag_on;
+            for (int f = 0; f < 300 && e->rag_on; f++) {
+                battle_sim_step(&b, SW_DT);
+                far[k] = fmaxf(far[k], e->rag.b.comw[0] - face);
+                hits[k] += (e->rag.flags & 0x100) != 0;
+            }
+        }
+        bool ok = thrown[0] && thrown[1] && far[0] > 5.0f && far[1] < 5.0f && hits[1] > 0 && hits[0] == 0;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s thrown at a block of scenery: centre of mass at most %.1f past its near face (it is 10 thick; "
+                   "want under 5), %.1f with no block; pushed by it on %d frames\n",
+                   ok ? "  " : "FAIL", far[1], far[0], hits[1]);
+    }
     printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
     return fails || bodies == 0 ? -1 : 1;
 }

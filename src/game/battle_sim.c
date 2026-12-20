@@ -6292,8 +6292,92 @@ void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[
     SDL_Log("[battle] a fragment hits OKE %d (box %d) for %d: HP %d -> %d", e->index, box, damage, hp0, e->hp);
 }
 
+/* The downed body's branch of the same pass (FUN_0883f7b0 == 2), for one box of an
+ * object: for each hit box of the body (a slot with a bone) its eight corners (in
+ * the order of FUN_08b0acbc) are taken into the object box's frame; a corner inside
+ * the box (FUN_08b0b1b0, edges included) marks a touch, and the first one inside
+ * picks the face nearest it among the faces the box moved towards this step
+ * (FUN_08b0b24c: the move is the model box's centre minus the ragdoll's box centre
+ * from before the step, CRagdoll +0x4b40); that face's outward normal (0x08c8d0a0:
+ * -x, +x, -y, +y, -z, +z, turned with the box) gives the ragdoll an impact at the
+ * model box's centre (FUN_08a38a04), unless the ragdoll's box centre was inside the
+ * object box (FUN_08b0b3a4 then answers 0). Every body box is tested. When any corner
+ * touched, the ragdoll is pushed away from the object box's centre (FUN_08a38ae0 with
+ * 0: only while a push time of 2/15 s or more is left). */
+static void scenery_downed(Battle *b, Oke *e, const Scenery *o, int k, const OkeObb *mine, int nm)
+{
+    OkeObb box;
+    scenery_obb_at(o, k, 0.0f, &box);
+    float g = ground_at(b, e->x, e->y);
+    bool any = false;
+    for (int a = 0; a < nm && a < e->rag.n_boxes; a++) {
+        if (e->motion.s->box[a].bone < 0)
+            continue;
+        const OkeObb *m = &mine[a];
+        float c[3] = {m->c[0], m->c[1] + g, m->c[2]};
+        float lc[3], lr[3], rel[3], rr[3];
+        for (int r = 0; r < 3; r++) {
+            rel[r] = c[r] - box.c[r];
+            rr[r] = e->rag.box[a].cw[r] - box.c[r];
+        }
+        for (int r = 0; r < 3; r++) {
+            lc[r] = rel[0] * box.ax[r][0] + rel[1] * box.ax[r][1] + rel[2] * box.ax[r][2];
+            lr[r] = rr[0] * box.ax[r][0] + rr[1] * box.ax[r][1] + rr[2] * box.ax[r][2];
+        }
+        float move[3] = {lc[0] - lr[0], lc[1] - lr[1], lc[2] - lr[2]};
+        /* FUN_08b0acbc: x min/max alternating; y max for the first four; z max, max,
+         * min, min, min, min, max, max */
+        static const signed char k_corner[8][3] = {{-1, 1, 1}, {1, 1, 1}, {-1, 1, -1}, {1, 1, -1},
+                                                   {-1, -1, -1}, {1, -1, -1}, {-1, -1, 1}, {1, -1, 1}};
+        int face = -1;
+        bool touched = false;
+        for (int q = 0; q < 8; q++) {
+            float p[3], lp[3];
+            for (int r = 0; r < 3; r++)
+                p[r] = rel[r] + k_corner[q][0] * m->h[0] * m->ax[0][r] + k_corner[q][1] * m->h[1] * m->ax[1][r] +
+                       k_corner[q][2] * m->h[2] * m->ax[2][r];
+            for (int r = 0; r < 3; r++)
+                lp[r] = p[0] * box.ax[r][0] + p[1] * box.ax[r][1] + p[2] * box.ax[r][2];
+            bool in = true;
+            for (int r = 0; r < 3 && in; r++)
+                in = lp[r] - -box.h[r] >= 0.0f && box.h[r] - lp[r] >= 0.0f;
+            if (!in)
+                continue;
+            touched = true;
+            if (face >= 0)
+                continue;
+            /* FUN_08b0b24c: distances to the min x, max x, min y, max y, min z, max z
+             * faces; a face counts when the move goes towards it */
+            float dist[6] = {lp[0] + box.h[0], box.h[0] - lp[0], lp[1] + box.h[1],
+                             box.h[1] - lp[1], lp[2] + box.h[2], box.h[2] - lp[2]};
+            float best = 3.4028235e+38f;
+            for (int f = 0; f < 6; f++) {
+                float mv = move[f / 2];
+                bool on = (f & 1) ? mv < 0.0f : mv > 0.0f;
+                if (on && fabsf(dist[f]) < best) {
+                    best = fabsf(dist[f]);
+                    face = f;
+                }
+            }
+        }
+        any |= touched;
+        bool inside = true;
+        for (int r = 0; r < 3 && inside; r++)
+            inside = lr[r] - -box.h[r] >= 0.0f && box.h[r] - lr[r] >= 0.0f;
+        if (face >= 0 && !inside) {
+            float sgn = (face & 1) ? 1.0f : -1.0f, n[3];
+            for (int r = 0; r < 3; r++)
+                n[r] = sgn * box.ax[face / 2][r];
+            ragdoll_hit_plane(&e->rag, c, n);
+        }
+    }
+    if (any)
+        ragdoll_push_from(&e->rag, box.c, false);
+}
+
 /* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
- * near it, for a body without bone physics (FUN_0883f7b0 != 2; the port has none):
+ * near it. A knocked-down body (FUN_0883f7b0 == 2) takes scenery_downed for each
+ * box of the object. Any other body:
  * for each box of the object, when any hit box of the body overlaps it
  * (FUN_08b0bec4), the body gets a push of 500 (FUN_0883f688 with 0) away from the
  * box's middle in the ground plane into its one-step acceleration (+0xb040,
@@ -6314,6 +6398,10 @@ static void scenery_contact_frame(Battle *b)
             if (nm < 0)
                 nm = field_boxes(e, mine);
             for (int k = 0; k < o->n_box[o->state]; k++) {
+                if (e->rag_on) {
+                    scenery_downed(b, e, o, k, mine, nm);
+                    continue;
+                }
                 OkeObb box;
                 scenery_obb(b, o, k, e, &box);
                 bool touch = false;
