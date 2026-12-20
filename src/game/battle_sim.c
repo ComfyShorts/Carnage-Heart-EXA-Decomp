@@ -2306,6 +2306,72 @@ static void aim_as(Oke *o, int mode, int spread)
 
 /* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
  * sight back to straight ahead (FUN_0883ada0), the weapon layer dropped (FUN_088434a8). */
+/* The height of the OKE's place (+0x60, FUN_0883b3e8 / FUN_0881efcc measure the sight
+ * from it): the ground under its centre plus its leap or flight height. PPSSPP
+ * (Windows, 2026-12-20): the sight's point sits at a flyer's altitude (body 25 at 17.4,
+ * 27 at 21.9), not on the ground. */
+static float place_height(const Oke *o)
+{
+    return ground_at(o->battle, o->x, o->y) + o->motion.h;
+}
+
+/* FUN_0883c5a4 (for CIndicatorMarker's draw, FUN_089063f0): 0 while no weapon is
+ * asked for (+0x10, FUN_0883c530). Bit 0: the sight's own point, FUN_0883b3e8 with the
+ * sight's angles (+0x50, the pitch +0x54) at its distance (+0x1c) from the OKE's place
+ * (+0x60; the port takes the ground under its centre, as for the mark), not the eased
+ * mark. Bit 1, while the sight holds an aim script (+0x14, FUN_0883ae00: the port takes
+ * the weapon layer playing an aim or fire script, 0x2a-0x33) for a weapon that isn't a
+ * launcher (FUN_08842950): the slot's muzzle (+0x30) plus a direction times the
+ * muzzle's distance to that point. The direction is the muzzle bone's z axis (+0x20)
+ * for mount kind 6 (table 0x08bd4fac, FUN_0885669c, 5 words a body); kinds 0-5
+ * (FUN_0883b73c) turn the OKE's own forward axis instead: 0 by -90 degrees about its up
+ * axis, 1 by +90, 2 by -90 about its side axis, 3 by +90, 4 not at all, 5 by 180. The
+ * port reads 2 as up and 3 as down (the flyers 25 and 27 have kind 3 on their slot 3
+ * bomb bays), 0 as right and 1 as left (only bodies 37 and 38, kind 1): the rotation's
+ * sense is inferred, not read from the VFPU code. */
+bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3])
+{
+    *dot_on = false;
+    if (o->readied < 0 || o->hp <= 0)
+        return false;
+    float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
+    float hd = cosf(pv) * o->sight_dist;
+    sight[0] = o->x + sinf(h) * hd;
+    float g = ground_at(o->battle, o->x, o->y);
+    sight[1] = place_height(o) + sinf(pv) * o->sight_dist;
+    sight[2] = o->y - cosf(h) * hd;
+    int ws = o->motion.wscript, slot = o->readied;
+    const OkeScripts *sc = o->motion.s;
+    if (ws < 0x2a || ws > 0x33 || slot > 4 || is_launcher(o->weapon[slot]) || !sc || !o->motion.skel_ok ||
+        sc->mount_bone[slot] <= 0 || sc->mount_bone[slot] >= sc->n_bones)
+        return true;
+    float mz[3], dm[3], f[12];
+    int kind = word_at(0x003D0FACu + (uint32_t)body_of(o) * 0x14 + (uint32_t)slot * 4, 6);
+    if (kind == 6) {
+        if (!oke_skel_frame(sc, &o->motion.cur, sc->mount_bone[slot], f))
+            return true;
+        dm[0] = f[6], dm[1] = f[7], dm[2] = f[8];
+    } else {
+        static const float k[6][3] = {{-1, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+        if (kind < 0 || kind > 5)
+            return true;
+        dm[0] = k[kind][0], dm[1] = k[kind][1], dm[2] = k[kind][2];
+    }
+    float zero[3] = {0.0f, 0.0f, 0.0f}, a[3], c[3], dir[3];
+    to_field(o, zero, a);
+    to_field(o, dm, c);
+    for (int i = 0; i < 3; i++)
+        dir[i] = c[i] - a[i];
+    muzzle_point(o, slot, mz);
+    mz[1] += g; /* the model's heights are over the ground under the OKE */
+    float dx = sight[0] - mz[0], dy = sight[1] - mz[1], dz = sight[2] - mz[2];
+    float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+    for (int i = 0; i < 3; i++)
+        dot[i] = mz[i] + dir[i] * dist;
+    *dot_on = true;
+    return true;
+}
+
 /* FUN_0883ada0 (the sight's constructor FUN_0883bdec and its reset FUN_0883b1d0):
  * the mark (+0x70) goes to (0, 0, 0), the world's origin: the middle of the field
  * at height 0. The mounts aim at it on the frame a weapon is readied (FUN_0883c298
@@ -2502,8 +2568,9 @@ static void sight_tick(Oke *o)
         float tx, ty, tp[3];
         aim_point(o, e, speed, &tx, &ty);
         /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
-         * are taken from the OKE's own point, on the ground under its centre. */
-        float base = ground_at(o->battle, o->x, o->y);
+         * are taken from the OKE's own point (+0x60): the ground under its centre,
+         * raised by its leap or flight height (a flyer's, PPSSPP 2026-12-20). */
+        float base = place_height(o);
         float th = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] : base;
         float hd = hypotf(tx - o->x, ty - o->y);
         o->sight_dist = hypotf(hd, th - base);
@@ -2575,7 +2642,7 @@ static void sight_tick(Oke *o)
     float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
     float hd = cosf(pv) * o->sight_dist;
     float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
-    float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    float az = place_height(o) + sinf(pv) * o->sight_dist;
     /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
      * frame, FUN_0883ae20) the mark jumps to the point (PPSSPP: from the world's
      * origin to 200 ahead on Start Reticle's first sight frame) */

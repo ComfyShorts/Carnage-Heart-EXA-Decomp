@@ -2636,7 +2636,7 @@ static bool marker_at(const Oke *o, int *x, int *y)
 static void marker_badge(const Oke *o, Picture *badge, int x, int y)
 {
     picture_set_palette(badge, (o->side & 1) == 0);
-    picture_draw_ex(badge, x - 6, y - 22, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFF000000, 0, 0, 0, 0);
+    picture_draw_ex(badge, x - 6, y - 22, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFF000000, 1, 1, 0, 0);
     picture_draw_ex(badge, x - 7, y - 23, 0, 13, 15, 0, 0, 13, 15, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
     picture_set_palette(badge, -1);
 }
@@ -2686,7 +2686,7 @@ static void draw_markers(const Oke *me)
         if (mark) {
             int x = xs[self], y = ys[self];
             picture_set_palette(mark, (me->side & 1) == 0);
-            picture_draw_ex(mark, x - 13, y - 12, 0, 28, 4, 0, 0, 28, 4, BLEND_ALPHA, 0xFF000000, 0, 0, 0, 0);
+            picture_draw_ex(mark, x - 13, y - 12, 0, 28, 4, 0, 0, 28, 4, BLEND_ALPHA, 0xFF000000, 1, 1, 0, 0);
             picture_draw_ex(mark, x - 14, y - 13, 0, 28, 4, 0, 0, 28, 4, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
             picture_set_palette(mark, -1);
         }
@@ -4287,25 +4287,40 @@ static void draw_hud(void)
     draw_markers(me);
     draw_lock_on(me);
     draw_warnings(me);
-    /* The gun sight: CBattleOkeGunSightController's HUD point (+0x70), which eases
-     * after where the gun aims (in 3D, with the sight's pitch); the gunsite mark
-     * while locked on, else the dot. Only while a weapon is asked for (+0x10,
-     * FUN_0883c5a4 -> FUN_0883c530 returns 0 otherwise, and CIndicatorMarker's draw
-     * FUN_089063f0 then draws no sight). */
-    float p[3], sx, sy;
-    world_pos(me->mark_x, me->mark_y, p);
-    p[1] = me->mark_z;
-    Picture *sight = pic(me->locked ? "parts/bs/gunsite.gim" : "parts/bs/gundot.gim");
-    if (sight && me->hp > 0 && me->readied >= 0 && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
-        picture_draw(sight, (int)sx - picture_width(sight) / 2, (int)sy - picture_height(sight) / 2, 0, BLEND_ALPHA,
-                     0xFFFFFFFF, 0, 0);
-        /* FUN_089053e4: by the sight, the shots the firing weapon still has to send
-         * (FUN_0883fe6c: the first slot with shots queued, +0x48 + +0x4c), font style
-         * 1 in indicator colour 0x13, at x + 12. */
-        if (me->firing >= 0 && me->burst_left > 0 && me->ammo[me->firing] > 0) {
-            char n[12];
-            snprintf(n, sizeof n, "%d", me->burst_left);
-            hud_text_queue(n, (int)sx + 12, (int)sy, 1, 0, 0x13);
+    /* The gun sight (CIndicatorMarker's draw FUN_089063f0, FUN_0883c5a4): only while a
+     * weapon is asked for. At the sight's own point (FUN_0883b3e8), gunsite (bs part
+     * 0x24) as an 18 x 16 sprite of its top-left 18 x 18 (FUN_0890521c: x - 9 .. x + 9,
+     * y - 8 .. y + 8), first in black one pixel right and down, then white; by it the
+     * shots still to go. Then gundot (0x25) the same size, added to the screen
+     * (FUN_089052e4: blend src alpha + fixed white), where the held weapon's muzzle
+     * points. Before 2026-12-20 the port drew one mark at the eased point +0x70, gunsite
+     * while locked and gundot otherwise. */
+    float sp[3], dp[3], sx, sy;
+    bool dot_on;
+    if (battle_gun_sight(me, sp, &dot_on, dp)) {
+        Picture *site = pic("parts/bs/gunsite.gim"), *dot = pic("parts/bs/gundot.gim");
+        float p[3];
+        world_pos(sp[0], sp[2], p);
+        p[1] = sp[1];
+        if (site && project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272) {
+            int x = (int)sx - 9, y = (int)sy - 8;
+            picture_draw_ex(site, x + 1, y + 1, 0, 18, 16, 0, 0, 18, 18, BLEND_ALPHA, 0xFF000000, 1, 1, 0, 0);
+            picture_draw_ex(site, x, y, 0, 18, 16, 0, 0, 18, 18, BLEND_ALPHA, 0xFFFFFFFF, 1, 1, 0, 0);
+            /* FUN_089053e4: by the sight, the shots the firing weapon still has to send
+             * (FUN_0883fe6c: the first slot with shots queued, +0x48 + +0x4c), font style
+             * 1 in indicator colour 0x13, at x + 12. */
+            if (me->firing >= 0 && me->burst_left > 0 && me->ammo[me->firing] > 0) {
+                char n[12];
+                snprintf(n, sizeof n, "%d", me->burst_left);
+                hud_text_queue(n, (int)sx + 12, (int)sy, 1, 0, 0x13);
+            }
+        }
+        if (dot_on && dot) {
+            world_pos(dp[0], dp[2], p);
+            p[1] = dp[1];
+            if (project(p, &sx, &sy) && sx > 0 && sx < 480 && sy > 0 && sy < 272)
+                picture_draw_ex(dot, (int)sx - 9, (int)sy - 8, 0, 18, 16, 0, 0, 18, 18, BLEND_ADD, 0xFFFFFFFF, 1, 1,
+                                0, 0);
         }
     }
     hud_text_flush(); /* the marker's own CIndicatorFont (FUN_08903708 at its draw's end) */

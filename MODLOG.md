@@ -6,6 +6,39 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: HUD gun sight at the sight's own point, with the weapon's second mark (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-gun-sight` (not merged)
+- **What changed:** `src/game/battle_sim.c` / `.h`: new `battle_gun_sight`
+  (`FUN_0883c5a4`): the sight's own point (`FUN_0883b3e8`) and the second mark where
+  the held weapon's muzzle points (slot `+0x20` / mount kind table `0x08bd4fac`,
+  `FUN_0883b73c`). `src/game/battle.c`: the HUD draws `gunsite` there (black copy one
+  pixel down-right, then white, 18 x 16) and `gundot` added to the screen at the second
+  mark (`FUN_089063f0`, `FUN_0890521c`, `FUN_089052e4`), instead of one mark at the
+  eased point (`gunsite` locked, `gundot` not). `tests/battle_test.c`:
+  `battle_fire_turn` checks shown / hidden, 200 ahead, second mark on for a gun and
+  off for a launcher. `docs/battle.md`.
+- **Why:** found while tracing PR 217: the game's HUD sight isn't the eased mark.
+- **Real or guess or not tested:** read from the game's code. Guess: the sense of the
+  kind 0-3 turns (2 up, 3 down) and the stand-in for `+0x14` (weapon layer playing
+  0x2a-0x33). Cloud screenshots (temporary hack readying a weapon in mission 0): the
+  sight with its shadow and the dot in it. Full ctest passes except the 3 known cloud
+  failures. Not tested on Windows, not compared with PPSSPP.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`;
+  in a battle, ready a weapon and watch the sight: a red dot rises with the gun and
+  settles in the cross.
+- **Follow-up (same PR, Windows result 2026-12-20):** on Ferdiad the cross matches
+  PPSSPP (y 80 vs 79.5) and the dot settles in it (8 pixels off on frame 1 only, not
+  traced); kind 2 puts the dot above, kind 3 below, as guessed. On flyers the port drew
+  the cross at ground level (body 25: y 119 vs PPSSPP 73; body 27: 118 vs 74), because
+  the sight was measured from the ground; PPSSPP's sight point sits at the flyer's
+  height (17.4 / 21.9). Now the sight point, the tracker and the mark's aim height
+  start from new `place_height` (ground under the centre + `motion.h`, the OKE's place
+  `+0x60`). Test: `battle_fire_turn` flyer 27 (sight and mark within 0.5 of its height;
+  fails without the fix). Not tested on Windows yet. The port's flight height itself
+  (19.7 for body 27) was not compared with PPSSPP here.
+
 ## 2026-12-20: The sight's mark starts at the world's origin; the turret aims from its own bone (gap 2)
 
 - **Date:** 2026-12-20

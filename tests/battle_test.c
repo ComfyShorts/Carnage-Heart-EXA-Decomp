@@ -5363,6 +5363,51 @@ static int fire_turn_test(int verbose)
                    "(want under 0.5)\n",
                    ok ? "  " : "FAIL", mark1[0], mark1[1], o->x, o->y - 200.0f, worst_yaw, worst_torso);
     }
+    /* FUN_0883c5a4: the HUD gun sight shows only once a weapon is asked for, at the
+     * sight's own point; its second mark (where the held weapon's muzzle points)
+     * only for a weapon that isn't a launcher. Ferdiad, gun (weapon 1) and Lightning
+     * Stunner (23), sight straight ahead: once the arm is up the gun's mark sits on
+     * the sight's point. */
+    for (int k = 0; k < 2; k++) {
+        int wpn = k ? 23 : 1;
+        sw_setup(&b, 31, 0, wpn, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y, sp[3], dp[3];
+        bool dot = false;
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        bool before = battle_gun_sight(o, sp, &dot, dp);
+        chip_next_frame(ready_slot1);
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        bool after = battle_gun_sight(o, sp, &dot, dp);
+        float gap = dot ? hypotf(hypotf(dp[0] - sp[0], dp[1] - sp[1]), dp[2] - sp[2]) : -1.0f;
+        float ahead = hypotf(sp[0] - o->x, sp[2] - o->y);
+        bool ok = !before && after && fabsf(ahead - 200.0f) < 1.0f && (k ? !dot : (dot && gap < 6.0f));
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s HUD gun sight, Ferdiad with weapon %d: before Start Reticle %s, after %s, %.1f ahead (want "
+                   "200), second mark %s (gap to the sight %.1f; want %s)\n",
+                   ok ? "  " : "FAIL", wpn, before ? "shown" : "hidden", after ? "shown" : "hidden", ahead,
+                   dot ? "on" : "off", gap, k ? "off for a launcher" : "on, within 6");
+    }
+    /* The sight's point is measured from the OKE's place, a flyer's altitude included
+     * (PPSSPP: body 27's sight at 21.9 high, the port's on the ground before). */
+    {
+        sw_setup(&b, 27, 0, 1, 200);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y, sp[3], dp[3];
+        bool dot = false;
+        for (int f = 0; f < 60; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        chip_next_frame(ready_slot1);
+        for (int f = 0; f < 4; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        bool shown = battle_gun_sight(o, sp, &dot, dp);
+        bool ok = shown && o->motion.h > 5.0f && fabsf(sp[1] - o->motion.h) < 0.5f && fabsf(o->mark_z - o->motion.h) < 0.5f;
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s flyer 27: HUD sight at height %.2f, mark %.2f, the flyer at %.2f (want the flyer's height)\n",
+                   ok ? "  " : "FAIL", sp[1], o->mark_z, o->motion.h);
+    }
     /* FUN_0883ada0: the sight's mark starts at the world's origin (the field's middle,
      * height 0) and FUN_0884a8d4 moves it only once a weapon is asked for, so the
      * mounts aim at the origin on the frame after Start Reticle (FUN_0883c298 copies
