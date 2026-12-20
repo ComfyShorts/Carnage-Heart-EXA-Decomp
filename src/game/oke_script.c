@@ -1010,22 +1010,23 @@ static void ext_step(OkeMotion *m)
  * so pushes and knock-backs that moved the body this step aren't undone. While the
  * body touches another, the step's part towards it is dropped (the +0xb060 check in
  * FUN_0884f434). The game's slope tilt and its 55.6 units/s cap aren't applied. */
-static void walk_step(OkeMotion *m, float *x, float *y, float heading)
+static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_old)
 {
     const OkeScripts *s = m->s;
     if (!m->skel_ok || s->n_feet == 0)
-        return;
+        return 0.0f;
+    float lift = 0.0f;
     float frame[OKE_BONES][12], f[4][3], w[4][2];
     skel_frames(s, &m->cur, frame);
     for (int i = 0; i < s->n_feet; i++)
         foot_at(s, frame, i, f[i]);
     if (m->foot_w_ok) {
-        float dx = 0.0f, dy = 0.0f;
+        float dx = 0.0f, dy = 0.0f, dz = 0.0f;
         int n = 0;
         for (int i = 0; i < s->n_feet; i++) {
             /* the foot's height before this step's pose change (+0xb0b0), not the
              * lowest foot now: within 0.3 of the ground under the body */
-            if (m->foot_t[i] <= 0.0f || m->h + m->foot_y[i] >= 0.3f)
+            if (m->foot_t[i] <= 0.0f || h_old + m->foot_y[i] >= 0.3f)
                 continue;
             oke_body_to_field(0.0f, 0.0f, heading, f[i], w[i]);
             float mx = w[i][0] - m->foot_w[i][0], my = w[i][1] - m->foot_w[i][1], mz = f[i][1] - m->foot_y[i];
@@ -1033,6 +1034,9 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
                 continue;
             dx += w[i][0] - m->foot_w[i][0];
             dy += w[i][1] - m->foot_w[i][1];
+            dz += mz;
+            if (-f[i][1] > lift) /* +0xb0f4: the place's height over the foot */
+                lift = -f[i][1];
             n++;
         }
         if (n) {
@@ -1049,6 +1053,7 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
             }
             *x += mx;
             *y += my;
+            m->h -= dz / (float)n;
         }
     }
     for (int i = 0; i < s->n_feet; i++) {
@@ -1056,6 +1061,7 @@ static void walk_step(OkeMotion *m, float *x, float *y, float heading)
         m->foot_y[i] = f[i][1];
     }
     m->foot_w_ok = true;
+    return lift;
 }
 
 /* FUN_0884df08 (from FUN_088407a0, once a game frame from FUN_0884c818, after the
@@ -1162,14 +1168,23 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             m->vy -= f * vn * ny;
         }
     }
+    float h_old = m->h;
     *x += m->vx * st;
     *y += m->vy * st;
     m->h += m->vz * st;
-    /* The ground test after the move: the ground within 0.3 below keeps the body
-     * on it (moved onto it); a grounded body without it becomes airborne, an
-     * airborne one with it lands. */
-    if (m->h <= GROUND_SNAP) {
-        m->h = 0.0f;
+    *heading += m->omega * st;
+    blend_step(m, st);
+    ext_step(m);
+    /* FUN_0884f434 before the ground test: the planted feet move the body (up and
+     * down too), and the deepest of them under the body's place (+0xb104) is how
+     * high the place stands over the ground when it touches. */
+    float lift = walk_step(m, x, y, *heading, h_old);
+    /* The ground test after the move: the body touches when its place less that
+     * depth is within 0.3 of the ground, and then stands at that height (the
+     * planted foot on the ground; 0 without planted feet); a grounded body without
+     * it becomes airborne, an airborne one with it lands. */
+    if (m->h - lift <= GROUND_SNAP) {
+        m->h = lift;
         if (m->airborne) {
             m->airborne = false;
             if (m->air_time > 0.1f)
@@ -1183,10 +1198,6 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
     }
     if (m->airborne)
         m->air_time += st;
-    *heading += m->omega * st;
-    blend_step(m, st);
-    ext_step(m);
-    walk_step(m, x, y, *heading);
     /* FUN_0884f434: a planted foot's time goes down by the step and counts as
      * spent under 1e-5 (stored as 0). Without that rule the float dust of n
      * steps kept the foot that had just been lifted planted one step more, and
