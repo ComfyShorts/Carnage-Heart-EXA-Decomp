@@ -680,21 +680,13 @@ static bool volley_playing(const Oke *o)
 
 /* FUN_08841980: may the body turn for the weapon? Always for a body without a turret
  * (+0x96fc, the body file's TURRET line; 0 when it has none). With a turret only while
- * a launcher's fire script plays (volley_playing, as the last frame left it) and the
- * sight isn't held (+0x18, Move Reticle's 2 s). */
+ * a launcher's fire script plays (volley_playing) and the sight isn't held (+0x18,
+ * Move Reticle's 2 s). */
 static bool body_turns_to_fire(const Oke *o)
 {
     if (!o->motion.s || o->motion.s->turret <= 0)
         return true;
-    return o->fire_turn_volley && o->sight_hold <= 0.0f;
-}
-
-/* The end of a game frame's chips, scripts and shots (FUN_08840494, FUN_0884c818):
- * what the next frame's FUN_088503e4 will read of them. */
-static void fire_turn_latch(Oke *o)
-{
-    o->fire_turn_rounds = fire_rounds_left(o);
-    o->fire_turn_volley = volley_playing(o);
+    return volley_playing(o) && o->sight_hold <= 0.0f;
 }
 
 /* CBattleOke's turn to its target (FUN_088503e4), each 30 Hz frame with energy and not
@@ -731,7 +723,7 @@ static void auto_rotate_tick(Oke *o)
             /* FUN_088206b4 counts the target only while it is in play (FUN_0883e1ac) */
             turn = !(!e->wrecked && hypotf(e->x - o->x, e->y - o->y) < 4096.0f && fabsf(a) < o->auto_half);
         }
-        if (o->fire_turn_rounds && body_turns_to_fire(o)) {
+        if (fire_rounds_left(o) && body_turns_to_fire(o)) {
             uint32_t row = BODY_TABLE + (uint32_t)body_of(o) * 0x68;
             turn = firing = true;
             dir = 0.0f;
@@ -2305,6 +2297,44 @@ static void aim_as(Oke *o, int mode, int spread)
     o->lead_ok = spread == 0 || spread == 1 || spread == 4;
 }
 
+/* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
+ * sight back to straight ahead (FUN_0883ada0), the weapon layer dropped (FUN_088434a8). */
+static void sight_reset(Oke *o)
+{
+    o->readied = -1;
+    o->aiming = false;
+    o->aim_mode = 0;
+    o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
+    o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
+    o->mark_bonus = 0.0f;
+    oke_motion_clear_weapon(&o->motion);
+}
+
+/* The fire control's frame (FUN_0884a8d4), state 3 (a fire chip's): once the fire is
+ * finished (CBattleOke vtable 0x08c8f1ac +0x44, FUN_0884421c: the state isn't 1 and
+ * the weapon layer plays no fire script 0x2a-0x2e, FUN_0884cee8 category 4) the state
+ * goes to 2 and the mode to 0; after Select and Fire or Firing Direction (mode 2 / 3)
+ * the weapon layer is dropped and the state goes to 0 (FUN_088434a8), or, with no
+ * weapon readied (+0x10 = -1, FUN_0883c530), the whole sight is reset (FUN_0883b1d0).
+ * The port's `aiming` is state 3, so it ends here: the gun drops (FUN_088509bc: +0xb10c
+ * = 0 outside state 3) and comes up again with the next fire chip (gap 2: body 27's
+ * second burst fired 4 frames before PPSSPP's, the port's gun staying up). */
+static void fire_control_frame(Oke *o)
+{
+    int ws = o->motion.wscript;
+    if (!o->aiming || (ws >= 0x2a && ws <= 0x2e))
+        return;
+    int mode = o->aim_mode;
+    o->aiming = false;
+    o->aim_mode = 0;
+    if (mode == 2 || mode == 3) {
+        if (o->readied < 0)
+            sight_reset(o);
+        else
+            oke_motion_clear_weapon(&o->motion);
+    }
+}
+
 /* Start Reticle (FUN_088481b0 -> FUN_0883be40): 0-4 readies that weapon (8 if it
  * has broken off, 9 if the slot is empty, FUN_08843bf8), 5 puts it away and resets
  * the sight (FUN_0883b1d0), 6 readies the next usable one after the current
@@ -2320,13 +2350,7 @@ static int t_start_reticle(PgChipTarget *t, int which)
         which = i < 5 ? i : 5;
     }
     if (which == 5 || which < 0 || which > 4) {
-        o->readied = -1;
-        o->aiming = false;
-        o->aim_mode = 0;
-        o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
-        o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
-        o->mark_bonus = 0.0f;
-        oke_motion_clear_weapon(&o->motion); /* FUN_0883b1d0 -> FUN_088434a8 */
+        sight_reset(o);
         return 0;
     }
     if (reacting(o))
@@ -3401,6 +3425,7 @@ static int t_counter_reticle(PgChipTarget *t, int rel, int dir, int elev)
 /* ---- --debug-actions ---- */
 
 bool g_battle_debug_actions;
+void (*g_battle_chip_hook)(struct Battle *b, int oke);
 
 /* ---- the target judges, options, line of fire, sight, alert and camera ----
  * Written from CBattleOke's CPgChipTarget slots in the Ghidra export; see
@@ -4011,7 +4036,6 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     if (o->energy_max <= 0.0f) /* every body has some; 0 only without the EBOOT's tables */
         o->energy = o->energy_max = 3000.0f;
     o->energy_clock = o->regen_clock = o->fire_clock = 0.0f;
-    o->fire_turn_rounds = o->fire_turn_volley = false;
     o->last_x = x;
     o->last_y = y;
     o->vel_x = o->vel_y = 0.0f;
@@ -4283,9 +4307,36 @@ static void drop_lost_targets(Oke *o)
         o->attack_target = -1;
 }
 
-static void oke_step(Oke *o, float dt)
+/* The sight's part of the game's frame (FUN_0883e8a8 -> FUN_0884fa9c), run for every
+ * OKE before any chips (FUN_0883eb2c -> FUN_08840494) and before the scripts, physics
+ * and shots (FUN_0884c818): the lock check (FUN_08840db4), the fire control
+ * (FUN_0884a8d4), the turn to the target (FUN_088503e4), the attack homing
+ * (FUN_08840be4) and the gun's raise (FUN_088509bc). So what a chip does reaches them
+ * the next frame (gap 2: the gun came up a frame early, and the fire turn began a
+ * frame early before PR 209's latch). */
+static void oke_sight_step(Oke *o, float dt)
 {
     drop_lost_targets(o);
+    for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
+        aim_hold(o);
+        if (o->stun_left <= 0.0f) { /* FUN_0884a8d4: no sight while stunned */
+            fire_control_frame(o);
+            sight_tick(o);
+        }
+        if (o->energy > 0.0f && o->stun_left <= 0.0f) { /* FUN_088503e4 + FUN_08840be4: energy, not stunned */
+            auto_rotate_tick(o);
+            home_tick(o);
+        }
+        /* FUN_088509bc, after them in the same frame: the gun rises by the frame's
+         * step x 2 x body +0x38 / 100 while the fire control is in state 3 and drops
+         * to 0 at once otherwise. */
+        o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + o->raise_rate / 30.0f) : 0.0f;
+    }
+    o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
+}
+
+static void oke_step(Oke *o, float dt)
+{
     if (o->halt_left > 0.0f)
         o->halt_left -= dt;
     if (o->fire_left > 0.0f)
@@ -4330,19 +4381,6 @@ static void oke_step(Oke *o, float dt)
     o->motion.vy += o->push_y / 30.0f;
     o->motion.omega += o->push_spin / 30.0f / DEG;
     o->push_x = o->push_y = o->push_spin = 0.0f;
-    /* FUN_088509bc: the gun rises while the fire control aims and drops at once
-     * otherwise. */
-    o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + dt * o->raise_rate) : 0.0f;
-    o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
-    for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
-        aim_hold(o);
-        if (o->stun_left <= 0.0f) /* FUN_0884a8d4: no sight while stunned */
-            sight_tick(o);
-        if (o->energy > 0.0f && o->stun_left <= 0.0f) { /* FUN_088503e4 + FUN_08840be4: energy, not stunned */
-            auto_rotate_tick(o);
-            home_tick(o);
-        }
-    }
     for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
         energy_frame(o);
     /* Projectile Deflector (option 10, FUN_08851d30): bullets within 22 of bone 0
@@ -4404,13 +4442,8 @@ static void oke_step(Oke *o, float dt)
      * as the last frame's shots left them, so it holds its pose through the frame of
      * the last shot (gap 2: body 27's fire script ended a frame early, 35 frames
      * against PPSSPP's 36). */
-    bool frame_end = false;
-    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f) {
+    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f)
         fire_step(o, 1.0f / 30.0f);
-        frame_end = true;
-    }
-    if (frame_end)
-        fire_turn_latch(o);
 }
 
 static int percent(int v, int max) /* FUN_0883fc04 */
@@ -5865,11 +5898,16 @@ void battle_sim_step(Battle *b, float dt)
      * same 30 Hz frames as the sight, the scripts and the shots. Run every 60 Hz step
      * a chip could act half a frame early, and a fire chip's turn started a frame
      * sooner than in PPSSPP (gap 2, after PR 209). */
+    for (int i = 0; i < b->count; i++)
+        oke_sight_step(&b->oke[i], dt);
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
-        for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f)
+        for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f) {
+            if (g_battle_chip_hook)
+                g_battle_chip_hook(b, i);
             if (o->hp > 0 && o->stun_left <= 0.0f) /* FUN_08840494: not while stunned */
                 pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
+        }
     }
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)
