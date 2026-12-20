@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: The mounts follow the sight one frame late, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-sight-point` (not merged)
+- **What changed:** `src/game/battle_sim.c` / `.h`: new `Oke.sight_pt`, the sight's
+  point (`+0x40`) taken by `shot_target` at the start of each 30 Hz sight frame,
+  before `fire_control_frame` and `sight_tick` (`FUN_0883c298` before `FUN_0884a8d4`);
+  `update_turret` aims the mounts and turret at it instead of a point taken after the
+  sight moved. `tests/battle_test.c`: `battle_fire_turn` checks that after a Move
+  Reticle on the frame after Start Reticle the mounts part from Start Reticle alone
+  at frame 3. `docs/battle.md`.
+- **Why:** PR 214's Windows test, frame by frame: PPSSPP's mounts with Start Reticle
+  then Move Reticle matched Start Reticle alone through frame 2; the port's parted at
+  frame 2. `FUN_0884fa9c` calls `FUN_0883c298` (point = mark `+0x70`) before
+  `FUN_0884a8d4` moves the mark, so the point is a frame old.
+- **Real or guess or not tested:** read from the game's code. Cloud: parts at frame
+  3 (without the fix 2). Full ctest passes except the 3 known cloud failures. Not
+  tested on Windows, not compared with PPSSPP since the change. Not changed: the lead
+  the game adds to that point (slot `+0x58` unread), shots still aim at the point at
+  the shot, and the mid-swing pitch lag (cause not traced).
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-20: The aim builds up a frame later, at 30 Hz, as in the game (gap 2)
 
 - **Date:** 2026-12-20

@@ -5202,6 +5202,7 @@ static void chip_next_frame(int (*fn)(Oke *o))
 }
 static int shoot_launcher_3(Oke *o) { return o->base.ops->shoot_reticle(&o->base, 1, 0, 3, 0); }
 static int ready_slot1(Oke *o) { return o->base.ops->start_reticle(&o->base, 0); }
+static int move_right45(Oke *o) { return o->base.ops->move_reticle(&o->base, 0, 4500, 0); }
 static int shoot_slot2_6(Oke *o) { return o->base.ops->shoot_reticle(&o->base, 2, 0, 6, 0); }
 
 static int fire_turn_test(int verbose)
@@ -5284,6 +5285,45 @@ static int fire_turn_test(int verbose)
             printf("%s Ferdiad readies its launcher: aim weight %.3f %.3f %.3f at the end of frames 0-2 (want 0, 0.12, "
                    "0.24), launcher pitch settled at frame %d (want 10)\n",
                    ok ? "  " : "FAIL", w[0], w[1], w[2], done);
+    }
+    /* FUN_0883c298 sets the sight's point (+0x40) before the fire control and the
+     * sight move (FUN_0884a8d4), from the mark as the last frame left it, and the
+     * mounts aim at that point (FUN_088509bc), so they follow a Move Reticle one frame
+     * after the mark does. PPSSPP (Windows, 2026-12-20, Ferdiad readying Lightning
+     * Stunner, then Move Reticle 45 degrees right on the next frame): the mounts
+     * are the same as with Start Reticle alone up to frame 2 and part at frame 3;
+     * the port parted at frame 2. */
+    {
+        float pitch[2][6], yaw[2][6];
+        for (int run = 0; run < 2; run++) {
+            sw_setup(&b, 31, 0, 23, 20);
+            Oke *o = &b.oke[0], *e = &b.oke[1];
+            kt_place(&b, 1, 85.0f, 85.0f);
+            float ex = e->x, ey = e->y;
+            for (int f = 0; f < 40; f++) {
+                battle_sim_step(&b, SW_DT);
+                e->x = ex, e->y = ey;
+            }
+            chip_next_frame(ready_slot1);
+            for (int f = 0; f < 6; f++) {
+                battle_sim_step(&b, SW_DT);
+                e->x = ex, e->y = ey;
+                if (f == 0 && run == 1)
+                    chip_next_frame(move_right45);
+                pitch[run][f] = o->mount_turn[0][0];
+                yaw[run][f] = o->mount_turn[0][1];
+            }
+        }
+        int parted = -1;
+        for (int f = 0; f < 6 && parted < 0; f++)
+            if (fabsf(pitch[0][f] - pitch[1][f]) > 1e-4f || fabsf(yaw[0][f] - yaw[1][f]) > 1e-4f)
+                parted = f;
+        bool ok = g_chip_res == 0 && parted == 3;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Ferdiad's launcher after a Move Reticle on the next frame: parts from Start Reticle alone at "
+                   "frame %d (want 3)\n",
+                   ok ? "  " : "FAIL", parted);
     }
     /* FUN_088509bc: while the launcher's fire script plays, no mount is aimed, so the
      * launcher's bone (left out of the weapon poses) shows the body layer's: Ferdiad's
