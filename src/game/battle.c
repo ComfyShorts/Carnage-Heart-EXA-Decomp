@@ -448,6 +448,7 @@ static struct {
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
+static void sim_ground_normal(void *user, float x, float y, float n[3]);
 static void debris_reset(uint32_t seed);
 
 /* Network Play (PR 7a). ControllerSetup4NetworkPlay (FUN_088656cc): each manual OKE
@@ -572,6 +573,7 @@ static bool start_battle(void)
         seed = g.play->seed;
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
+    g_b.ground_normal = sim_ground_normal;
     battle_sim_start(&g_b, seed);
     debris_reset(seed);
     if (g.play)
@@ -690,6 +692,29 @@ static void stage_fog(const TerrainFog *fog)
 }
 
 /* Battle.ground: the terrain's height under field point x, y (world_pos's). */
+/* The terrain's up direction at a field point, its slopes scaled from the terrain's
+ * extent to the field's 720 units (world_pos). */
+static void sim_ground_normal(void *user, float x, float y, float n[3])
+{
+    (void)user;
+    n[0] = 0.0f;
+    n[1] = 1.0f;
+    n[2] = 0.0f;
+    if (!g_scene.land)
+        return;
+    float e[4], p[3], w[3];
+    terrain_extent(g_scene.land, e);
+    world_pos(x, y, p);
+    terrain_normal(g_scene.land, p[0], p[2], w);
+    if (!(w[1] > 0.0f))
+        return;
+    float dx = -w[0] / w[1] * e[2] / FIELD, dz = -w[2] / w[1] * e[3] / FIELD;
+    float l = sqrtf(dx * dx + 1.0f + dz * dz);
+    n[0] = -dx / l;
+    n[1] = 1.0f / l;
+    n[2] = -dz / l;
+}
+
 static float sim_ground(void *user, float x, float y)
 {
     (void)user;

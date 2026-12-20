@@ -5022,7 +5022,7 @@ static int ragdoll_test(int verbose)
         int steps = 0;
         float lo = 1e9f, hi = -1e9f;
         while (!ragdoll_settled(&r) && steps < 300) {
-            ragdoll_step(&r, 1.0f / 30.0f, true);
+            ragdoll_step(&r, 1.0f / 30.0f, true, NULL);
             steps++;
             lo = fminf(lo, r.place[1]);
             hi = fmaxf(hi, r.place[1]);
@@ -5103,12 +5103,55 @@ static int ragdoll_test(int verbose)
                        frames * SW_DT, falling ? 1.2f : 0.7f,
                        e->motion.script, e->motion.h, e->x, e->y);
         } else {
-            ok = why == SHOT_END_OKE && !rag && e->down_left > 0.0f;
+            ok = why == SHOT_END_OKE && rag && !e->rag_on && e->motion.h == 0.0f && frames > 0 && frames < 90;
             if (verbose || !ok)
-                printf("%s walker (move type %d) hit by 3000: %s, down %.2f s (stand-in)\n", ok ? "  " : "FAIL",
-                       e->motion.move_type, rag ? "ragdoll (want the stand-in)" : "stand-in", e->down_left);
+                printf("%s ground body (move type %d) hit by 3000: %s, up again %.2f s later with 0x%x, height %.2f "
+                       "(want 0: put on the ground)\n",
+                       ok ? "  " : "FAIL", e->motion.move_type, rag ? "ragdoll" : "NO ragdoll", frames * SW_DT,
+                       e->motion.script, e->motion.h);
         }
         fails += !ok;
+    }
+    /* 5. every body knocked down on flat ground: it comes to rest and stands up, its
+     * numbers stay finite and it doesn't sink into the ground */
+    for (int body = 0; body < 0x25; body++) {
+        if (!oke_scripts_get(body))
+            continue;
+        g_sw_enemy_body = body;
+        sw_setup(&b, 1, 0, 0, 0);
+        g_sw_enemy_body = -1;
+        b.shot_end = hr_end;
+        b.oke[0].x -= 200.0f;
+        for (int f = 0; f < 240; f++)
+            battle_sim_step(&b, SW_DT);
+        Oke *e = &b.oke[1];
+        float lo[3], hi[3];
+        oke_bounds(e, lo, hi);
+        float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        float x0 = e->x, y0 = e->y;
+        /* some bodies have a gap at their middle: try a little higher and lower */
+        int why = 0;
+        static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+        for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
+            why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+        bool rag = e->rag_on;
+        int frames = 0;
+        float low = 1e9f, top = -1e9f;
+        bool finite = true;
+        while (e->rag_on && frames < 300) {
+            battle_sim_step(&b, SW_DT);
+            frames++;
+            low = fminf(low, e->rag.b.pos[1]);
+            top = fmaxf(top, e->rag.b.pos[1]);
+            finite &= isfinite(e->rag.b.pos[0]) && isfinite(e->rag.b.pos[1]) && isfinite(e->rag.b.pos[2]);
+        }
+        float moved = hypotf(e->x - x0, e->y - y0);
+        bool ok = why == SHOT_END_OKE && rag && !e->rag_on && finite && low > -3.0f && moved < 120.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body %2d (move type %d, shot end %d): %s, up after %.2f s with 0x%x, root %.1f..%.1f, moved %.1f\n",
+                   ok ? "  " : "FAIL", body, e->motion.move_type, why, rag ? "ragdoll" : "NO ragdoll", frames * SW_DT,
+                   e->motion.script, low, top, moved);
     }
     printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
     return fails || bodies == 0 ? -1 : 1;
@@ -5210,6 +5253,9 @@ static int keep_target_test(int verbose)
     kt_place(&b, 1, 30.0f, 0.0f);
     kt_place(&b, 2, 10.0f, 15.0f);
     kt_place(&b, 3, 400.0f, 0.0f);
+    /* the gun hits A meanwhile: with Knock Down on its ragdoll would throw it out of
+     * the 50 units (since the walkers' ragdoll, 2026-12-20); this case is about the pick */
+    b.damage_off[0] = true;
     ops->lock_on(&o->base, front, 0, 6, 0);
     int lock = o->target;
     for (int f = 0; f < 60; f++)

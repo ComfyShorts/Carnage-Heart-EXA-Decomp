@@ -408,6 +408,9 @@ typedef struct Battle {
      * without it the ground is flat at 0 */
     float (*ground)(void *user, float x, float y);
     void *ground_user;
+    /* optional: the ground's up direction there (field x, height, field y; unit
+     * length; FUN_08860018), with ground_user; without it straight up */
+    void (*ground_normal)(void *user, float x, float y, float n[3]);
     /* optional: told when a shot ends and why (SHOT_END_*), before its slot is reused
      * (the weapon sweep test counts hits and ground hits by it) */
     void (*shot_end)(void *user, const Shot *s, int why);

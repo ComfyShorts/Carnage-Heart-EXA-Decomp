@@ -5072,22 +5072,29 @@ static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
     rag_apply(e);
 }
 
+/* The ground for the ragdoll's corners (world x, height, z = field x, height, y). */
+static float rag_ground(void *user, float x, float z, float n[3])
+{
+    const Battle *b = user;
+    if (n) {
+        n[0] = n[2] = 0.0f;
+        n[1] = 1.0f;
+        if (b->ground_normal)
+            b->ground_normal(b->ground_user, x, z, n);
+    }
+    return ground_at(b, x, z);
+}
+
 /* CBattleOke::UpdatePhysics while down (FUN_088407a0 -> FUN_08840998): the ragdoll
- * steps once a game frame, on the frames the scripts would have run. Until its ground
- * contacts are ported (FUN_08a3cbf4's corners), a body that sinks under the ground is
- * held at it (a stand-in). */
+ * steps once a game frame, on the frames the scripts would have run, its box corners
+ * meeting the map's ground. */
 static void rag_frame(Oke *o, float dt)
 {
     Ragdoll *r = &o->rag;
     OkeMotion *m = &o->motion;
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
-        ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0);
-        float g = ground_at(o->battle, r->b.pos[0], r->b.pos[2]);
-        if (r->b.pos[1] < g) {
-            r->b.pos[1] = r->place[1] = g;
-            if (r->b.vel[1] < 0.0f)
-                r->b.vel[1] = r->vel[1] = 0.0f;
-        }
+        RagGround g = {rag_ground, o->battle};
+        ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0, &g);
         m->frames++;
     }
     rag_apply(o);
@@ -5324,9 +5331,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
     if (knock) {
         react(e, 0x5b, DOWN_TIME);
-        if (e->rag_ok && mt == 4) {
-            /* FUN_08843ce8: the ragdoll, thrown along the knock-back (flyers only so
-             * far: the others still need the ragdoll's ground contacts) */
+        if (e->rag_ok) {
+            /* FUN_08843ce8: the ragdoll, thrown along the knock-back */
             float px, py;
             knock_dir(e, ux, uy, hx, hy, &px, &py);
             rag_begin(e, px, py, dmg, fall);

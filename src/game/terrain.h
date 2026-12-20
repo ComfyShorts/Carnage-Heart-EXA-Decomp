@@ -49,6 +49,8 @@ bool terrain_cell_quad(const Terrain *t, int iu, int iv, float out[4][3]);
 
 /* Ground height at a world position (clamped to the field). */
 float terrain_height(const Terrain *t, float x, float z);
+/* The ground's up direction there (unit length; FUN_08860018). */
+void terrain_normal(const Terrain *t, float x, float z, float n[3]);
 
 /* The land's highest point (CBattleScene +0xd4b84): a flying OKE starts 10 over it. */
 float terrain_max_height(const Terrain *t);

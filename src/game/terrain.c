@@ -1943,6 +1943,33 @@ float terrain_height(const Terrain *t, float x, float z)
     return h11 + (h01 - h11) * (1.0f - a) + (h10 - h11) * (1.0f - b);
 }
 
+/* The ground's up direction at x, z (FUN_08860018 -> FUN_08926c38): the normal of the
+ * same cell triangle terrain_height uses (the grid keeps each triangle's plane). */
+void terrain_normal(const Terrain *t, float x, float z, float n[3])
+{
+    float cw = t->size_x / (float)t->cells_x, cd = t->size_z / (float)t->cells_z;
+    float fu = (x - t->min_x) * (float)t->cells_x / t->size_x;
+    float fv = (z - t->min_z) * (float)t->cells_z / t->size_z;
+    fu = SDL_clamp(fu, 0.0f, (float)t->cells_x - 0.001f);
+    fv = SDL_clamp(fv, 0.0f, (float)t->cells_z - 0.001f);
+    int iu = (int)fu, iv = (int)fv;
+    float a = fu - (float)iu, b = fv - (float)iv;
+    int u = t->off_x + iu, v = t->off_z + iv;
+    float h00 = cell_h(t, u, v), h10 = cell_h(t, u + 1, v), h01 = cell_h(t, u, v + 1), h11 = cell_h(t, u + 1, v + 1);
+    float dx, dz; /* the plane's slope along x and z */
+    if (a + b < 1.0f) {
+        dx = (h10 - h00) / cw;
+        dz = (h01 - h00) / cd;
+    } else {
+        dx = (h11 - h01) / cw;
+        dz = (h11 - h10) / cd;
+    }
+    float l = sqrtf(dx * dx + 1.0f + dz * dz);
+    n[0] = -dx / l;
+    n[1] = 1.0f / l;
+    n[2] = -dz / l;
+}
+
 /* CLand's draw (FUN_08927090): pass 0 cell by cell in its tile, then the two blend
  * passes over it with the corners' alpha. The game groups the cells by tile; the
  * order inside a pass doesn't change the picture. */
