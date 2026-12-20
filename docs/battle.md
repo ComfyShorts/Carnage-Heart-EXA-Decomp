@@ -2216,3 +2216,12 @@ thrown 36-77 units, none sinks). Windows (PR 230): a flyer's first falls matched
 PPSSPP (16 vs 15 frames down, thrown 32.8 vs 32.8; falling 31 vs 30 frames, 56.0 vs
 54.6). **The ground contacts (part 2) are not tested on Windows and not compared with
 PPSSPP.**
+
+Low gravity (map 07, gravity 19.6), Windows 2026-12-20, port at main after PR 237
+against PPSSPP 1.20.4, same knock-down test on stage 7: long floats are the game's
+own behaviour, not a port fault. PPSSPP's longest downs were 198 and 151 frames, the
+port's longest 144. The median time down was 31 frames in PPSSPP and 43 in the port
+(not traced). The wall bounce (speed out / speed in, median) was 0.52 in PPSSPP and
+0.37 in the port, the same weak bounce as at normal gravity (0.47 / 0.32), which is
+still open. The hits differ run to run (own random numbers, different OKEs), so
+this compares behaviour, not single falls.

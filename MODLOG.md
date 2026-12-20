@@ -6,6 +6,21 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Low-gravity floats checked against PPSSPP (gap 2, docs only)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-lowg-docs` (not merged)
+- **What changed:** `docs/battle.md` ("Knock-down ragdoll") records the Windows
+  comparison on map 07 (gravity 19.6). No code change.
+- **Why:** knocked-down walkers floated for a long time on stage 7 and looked like a
+  port bug. PPSSPP floats too, longer (198 and 151 frames against the port's 144).
+- **Real or guess or not tested:** measured on Windows (port and PPSSPP). The median
+  time down (31 PPSSPP / 43 port) and the wall bounce (0.52 / 0.37) still differ;
+  not traced.
+- **How to test:** nothing to run (docs only).
+- **Docs updated:** `docs/battle.md`
+- **Known gaps:** the weak wall bounce (also at normal gravity, 0.47 / 0.32).
+
 ## 2026-12-20: Aerial drones move before they damp (gap 2)
 
 - **Date:** 2026-12-20
