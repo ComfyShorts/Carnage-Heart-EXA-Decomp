@@ -2754,12 +2754,17 @@ static int walk_fire_test(int verbose)
         battle_sim_step(&b, DT);
 
     /* walking only: energy a second */
-    float e0 = o->energy;
+    float e0 = o->energy, wx0 = o->x, wy0 = o->y;
     for (int f = 0; f < 60 * 2; f++) {
         ops->move(&o->base, 2, 0);
         battle_sim_step(&b, DT);
+        if (f == 59) {
+            wx0 = o->x;
+            wy0 = o->y;
+        }
     }
     float walk_cost = (e0 - o->energy) / 2.0f;
+    float walk_speed = hypotf(o->x - wx0, o->y - wy0); /* the second second, units/s */
 
     /* walk, then fire: the walk keeps playing, the fire script plays on top */
     float x0 = o->x, y0 = o->y;
@@ -2781,8 +2786,9 @@ static int walk_fire_test(int verbose)
     bool ok = fire_res == 0 && walk_frames > frames * 9 / 10 && fire_frames > 0 && fired >= 3 && moved > 10.0f;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s walk + fire: walk script on %d of %d frames, fire script on %d, %d rounds, moved %.1f\n",
-               ok ? "  " : "FAIL", walk_frames, frames, fire_frames, fired, moved);
+        printf("%s walk + fire: walk script on %d of %d frames, fire script on %d, %d rounds, moved %.1f (%.1f a second; "
+               "walking alone %.1f)\n",
+               ok ? "  " : "FAIL", walk_frames, frames, fire_frames, fired, moved, moved / 3.0f, walk_speed);
     ok = both_cost > walk_cost * 1.2f;
     bad += !ok;
     if (verbose || !ok)
