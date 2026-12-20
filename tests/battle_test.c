@@ -5896,6 +5896,36 @@ static int fire_turn_test(int verbose)
                    "deg/s; forward speed %.2f / %.2f (want braked from 10)\n",
                    ok ? "  " : "FAIL", got[0][0], want_along, got[1][0], want_against, got[0][1], got[1][1]);
     }
+    /* FUN_088503e4 measures the turn to the target's aim point (+0xaf60, refreshed by
+     * FUN_0884fa9c through FUN_08841a30: the centre of its BODYBONE boxes), not to its
+     * place. PPSSPP, body 27 firing at a target 56.6 away: every push 0.0146 rad/s^2 over
+     * 0.16 x the angle to the place (0.09 degrees). The body settles facing the point. */
+    {
+        g_sw_enemy_body = 1; /* its body bone's boxes sit 0.1 units off its place */
+        sw_setup(&b, 27, 0, 1, 200);
+        g_sw_enemy_body = -1;
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 40.0f, 40.0f);
+        e->heading = o->heading + 90.0f; /* side on: its body bone sits off its place */
+        float ex = e->x, ey = e->y;
+        o->locked = true;
+        o->target = 1;
+        int res = o->base.ops->select_fire(&o->base, sw_range(), 1, 60, 0, 0);
+        for (int f = 0; f < 240; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+        }
+        float tp[3] = {0.0f, 0.0f, 0.0f};
+        bool have = battle_aim_point(&b, 1, -1, tp);
+        float to_pt = remainderf(atan2f(tp[0] - o->x, -(tp[2] - o->y)) / 0.017453292f - o->heading, 360.0f);
+        float to_place = remainderf(atan2f(ex - o->x, -(ey - o->y)) / 0.017453292f - o->heading, 360.0f);
+        bool ok = res == 0 && have && fabsf(to_pt) < 0.03f && fabsf(to_place) > 0.05f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body 27 settles on the target's aim point: %.3f degrees off it, %.3f off its place (want under "
+                   "0.03 off the point, the place apart)\n",
+                   ok ? "  " : "FAIL", to_pt, to_place);
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }
