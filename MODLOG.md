@@ -6,6 +6,37 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Mines and drones launched along the muzzle in 3D (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-launch` (not merged)
+- **What changed:** `fire_at` in `src/game/battle_sim.c` throws a dispenser's mine
+  (ground mines and aerial drones such as Avalanche) along the shot's muzzle direction
+  in 3D (`gun_shot_dir`, the same one a gun's bullet gets, its spread drawn once),
+  instead of level at the target. The mine's turn (`mine_dir`) is that direction's
+  part across the ground. Without the skeleton it stays level, as before.
+  `tests/battle_test.c` (`--avalanche`) adds "launch along the muzzle": 5 bodies fired
+  through the chips, each mine's first velocity checked against its muzzle. The weapon
+  sweep's muzzle check allows a ground mine that lands in its first frame (body 24's
+  slot 3 mount throws it down from 1.3 over the ground) one frame's throw from the
+  muzzle, as a stopped mine can't be traced back along its velocity.
+- **Why:** PPSSPP's Avalanche drones leave at different pitches and rest at different
+  heights (y about -10, -4 and 1.5 in the Windows run), so they fire at different times.
+  The port's all left level with the same speed, rested within a unit of each other
+  and fired together. `FUN_08851d30` passes the gun's muzzle matrix (`local_470`) to
+  the launch `FUN_08815948`, which multiplies its third row (`+0x20`) by the
+  dispenser's speed (`+0x2c`).
+- **Real or guess or not tested:** read from the export. Not tested on Windows, not
+  compared with PPSSPP. The check runs with fire setting 2 (no spread). Some bodies'
+  Avalanche mounts point back and down (bodies 7, 9, 13, 16, 21, 24 in slot 2): the
+  drones now leave backwards, as the game's code reads; that follows the port's
+  mount bone matrix, which wasn't compared with the game's for these slots.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --avalanche -v`
+  (the 5 "launch along the muzzle" lines; without the fix all say FAIL).
+- **Docs updated:** `docs/battle.md` (mine dispensers, aerial mines),
+  `docs/battle-coverage.md` (ground mine "throw is level" removed)
+- **Known gaps:** PPSSPP comparison of the volley timing still to do.
+
 ## 2026-12-20: A new random battle seed each battle (gap 2)
 
 - **Date:** 2026-12-20

@@ -3021,6 +3021,64 @@ static int avalanche_heavy_gravity(int verbose)
     return !ok;
 }
 
+
+/* The launch (FUN_08851d30 -> FUN_08815948): the mine leaves along the third row of
+ * the same muzzle matrix a gun's shot gets (the mount's axis, turned towards the
+ * sight by the body's limit, the fire setting's spread), in 3D, at the dispenser's
+ * speed (+0x2c, 2.5 a frame). So each body's mount sends it its own way (some
+ * forwards and level, some up, some back and down), and the drones of a volley rest
+ * in different places. Fired by the chips (Start Reticle, Select and Fire) from the
+ * Avalanche's own slot, fire setting 2 (no spread); the first frame it is seen it has
+ * had one aerial frame: across x0.95, up +1 a frame's worth, clamped to 0.5 a frame. */
+static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo);
+static PgChipRange sw_range(void);
+
+static int avalanche_launch_dir(int verbose)
+{
+    static Battle b;
+    static const int cases[][2] = {{1, 2}, {7, 2}, {17, 2}, {28, 2}, {33, 3}};
+    int bad = 0, pitched = 0;
+    for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
+        int body = cases[k][0], slot = cases[k][1];
+        sw_setup(&b, body, slot, 54, 1);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        float hd = o->heading * 0.017453292f;
+        e->x = o->x + sinf(hd) * 30.0f;
+        e->y = o->y - cosf(hd) * 30.0f;
+        o->fire_setting = 2;
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, slot);
+        int res = ops->select_fire(&o->base, sw_range(), slot + 1, 1, 0, 0);
+        float d[3] = {0}, got[3] = {0};
+        bool have_d = false, seen = false;
+        for (int f = 0; f < 300 && !seen && res == 0; f++) {
+            have_d = battle_gun_shot_dir(o, slot, e->x, e->y, 0.0f, d);
+            battle_sim_step(&b, DT);
+            for (int i = 0; i < MAX_SHOTS && !seen; i++)
+                if (b.shots[i].live && b.shots[i].mine == 5) {
+                    got[0] = b.shots[i].vx, got[1] = b.shots[i].vz, got[2] = b.shots[i].vy;
+                    seen = true;
+                }
+        }
+        float v = 75.0f;
+        float want[3] = {d[0] * v * 0.95f, fminf(15.0f, fmaxf(-15.0f, d[1] * v + 1.0f)), d[2] * v * 0.95f};
+        bool ok = res == 0 && seen && have_d;
+        for (int i = 0; i < 3; i++)
+            ok &= fabsf(got[i] - want[i]) < 2.0f;
+        pitched += ok && fabsf(d[1]) > 0.2f;
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s launch along the muzzle, body %d slot %d: velocity %.1f %.1f %.1f (x, up, y), muzzle wants "
+                   "%.1f %.1f %.1f\n",
+                   ok ? "  " : "FAIL", body, slot, got[0], got[1], got[2], want[0], want[1], want[2]);
+    }
+    if (pitched < 3) { /* the case list must hold launches that aren't level */
+        printf("FAIL launch along the muzzle: only %d pitched launches checked\n", pitched);
+        bad++;
+    }
+    return bad;
+}
+
 static int avalanche_test(int verbose)
 {
     static Battle b;
@@ -3103,6 +3161,7 @@ static int avalanche_test(int verbose)
     if (verbose || !ok)
         printf("%s spent: %s\n", ok ? "  " : "FAIL", ok ? "2 pieces thrown (FUN_088f04a8, no hop)" : "no pieces");
     bad += avalanche_heavy_gravity(verbose);
+    bad += avalanche_launch_dir(verbose);
     return bad ? -1 : 1;
 }
 
@@ -4235,6 +4294,15 @@ static void sw_birth(const Shot *s)
         r->start_under = (b->ground ? b->ground(b->ground_user, sx, sy) : 0.0f) - (s->z - s->vz * s->age);
         const float *ofs = sc->mount_ofs[r->fire_slot], *sp = sc->mount_spread[r->fire_slot];
         r->muzzle_reach = sqrtf(ofs[0] * ofs[0] + ofs[1] * ofs[1] + ofs[2] * ofs[2]) + 0.5f * (sp[0] + sp[1]) + 1.5f;
+        if (s->mine >= 0 && !s->hover && s->mstate != 0) {
+            /* a ground mine thrown down along a low mount lands in its first frame:
+             * stopped there, it can't be traced back, so it must lie within one
+             * frame's throw (the dispenser's +0x2c a frame) of the muzzle */
+            uint32_t bits = gamedata_word(0x003C78DCu + (uint32_t)s->mine * 0x34u + 0x2cu, 0);
+            float per_frame;
+            memcpy(&per_frame, &bits, sizeof per_frame);
+            r->muzzle_reach += per_frame * s->age * 30.0f;
+        }
     }
 }
 
