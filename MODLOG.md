@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-down ragdoll: scenery contacts with a downed body (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-ragdoll-scenery` (not merged)
+- **What changed:** `src/game/battle_sim.c` `scenery_downed`, called from
+  `scenery_contact_frame` for a body that is down: the game's downed branch of
+  `FUN_08865a2c` (corners of each hit box in the object box's frame, `FUN_08b0b3a4` /
+  `FUN_08b0b1b0` / `FUN_08b0b24c`, impact `FUN_08a38a04`, push `FUN_08a38ae0` with 0).
+  `tests/battle_test.c` `battle_ragdoll` case 10.
+- **Why:** downed bodies flew through scenery (left open after part 4).
+- **Real or guess or not tested:** read from the export; the face normals from the
+  EBOOT (`0x08c8d0a0`). Not tested on Windows, not compared with PPSSPP. Case 10 fails
+  without the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` ("Knock-down ragdoll")
+- **Known gaps:** `+0xaf10` (`FUN_0883e290`, reader not found).
+
 ## 2026-12-20: Knock-down ragdoll, part 4: OKE contacts with a downed body (gap 2)
 
 - **Date:** 2026-12-20
