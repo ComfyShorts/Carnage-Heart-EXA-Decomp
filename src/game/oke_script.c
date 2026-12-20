@@ -1098,10 +1098,11 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             along = false;
     if (along && m->omega != 0.0f && m->spin_cap != 0.0f)
         spin_k = fmaxf(0.0f, m->spin_cap - fabsf(m->omega)) / m->spin_cap;
+    bool spun = false;
     for (int i = 0; i < 2; i++)
         if (m->spin_t[i] > 0.0f) {
             alpha += m->spin[i] * spin_k;
-            pushed = true;
+            spun = true;
             m->step_pushes |= (uint8_t)(0x40u << i);
             m->spin_t[i] -= st;
             if (m->spin_t[i] < 1e-5f)
@@ -1127,12 +1128,22 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
         az += m->gravity * ratio;
     }
-    /* the brake (0.4 x 30) works only on the ground and with no push active;
-     * a 0x206 brake b while it runs adds to it: brake + (1 - brake) x b
-     * (FUN_0884df08, +0xb67c / +0xb680) */
+    /* The brakes (0.4 x 30) work only on the ground (FUN_0884df08): one on the
+     * velocity, one on the spin. A push of the six stops both. A turning push stops
+     * them only while the body doesn't spin against it (spin . push >= 0 for both):
+     * then the spin's brake, and the velocity's too unless the body is a walker
+     * (+0xb6b0 0 or 1). Turning against the spin keeps both. A 0x206 brake b while it
+     * runs adds to each: brake + (1 - brake) x b (+0xb67c / +0xb680). */
     float brake = !pushed && !m->airborne ? GROUND_BRAKE : 0.0f;
+    float spin_brake = brake;
+    if (spun && along) {
+        spin_brake = 0.0f;
+        if (m->move_type != 0 && m->move_type != 1)
+            brake = 0.0f;
+    }
     if (m->brake_t > 0.0f) {
         brake += (1.0f - brake) * m->brake;
+        spin_brake += (1.0f - spin_brake) * m->brake;
         m->brake_t -= st;
         if (m->brake_t < 1e-5f)
             m->brake_t = 0.0f;
@@ -1142,8 +1153,9 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         ax -= k30 * m->vx;
         ay -= k30 * m->vy;
         az -= k30 * m->vz;
-        alpha -= k30 * m->omega;
     }
+    if (spin_brake > 0.0f)
+        alpha -= BRAKE_RATE * spin_brake * m->omega;
     m->vx += ax * st;
     m->vy += ay * st;
     m->vz += az * st;
