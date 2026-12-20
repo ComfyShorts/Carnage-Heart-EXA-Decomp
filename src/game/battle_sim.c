@@ -1738,10 +1738,20 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
         if (aerial_mine_heavy_gravity(b, s, row))
             return;
     } else {
-        /* steer up or down towards the height, the climb capped at 0.5 a frame */
+        /* steer up or down towards the height, the climb capped at 0.5 a frame,
+         * then move by the velocity: FUN_088167a8 moves the mine before it damps
+         * the push across the ground (x0.95 below), so the launch's full speed
+         * carries it the first frame */
         float steer = s->z > s->hover_z ? -1.0f : 1.0f;
         s->vz = SDL_clamp(s->vz + steer * dt * 30.0f, -15.0f, 15.0f);
+        s->x += s->vx * dt;
+        s->y += s->vy * dt;
+        s->z += s->vz * dt;
     }
+    /* damped after the move and before the search (whose steering, mode 0, is
+     * added to the velocity for the next frame's move) */
+    s->vx *= 0.95f;
+    s->vy *= 0.95f;
     if (!s->hovering && s->hover_z <= s->z)
         s->hovering = true;
     Oke *e = NULL;
@@ -1766,8 +1776,6 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
             s->vy += (e->y - s->y) / d * 6.5f;
         }
     }
-    s->vx *= 0.95f;
-    s->vy *= 0.95f;
     if (mode == 2 && e && s->rounds > 0 && s->cool == 0.0f) {
         int n = word_at(row + 0x10, 1);
         for (int k = 0; k < n && k < 32; k++)
@@ -6698,19 +6706,12 @@ static void shots_frame(Battle *b, float dt)
         if (!s->live)
             continue;
         if (s->mine >= 0) {
-            /* A mine runs at 30 Hz in mine_tick (its own move for a ground mine and
-             * for an aerial one on a gravity-kind-2 stage, the contact test for all);
-             * another aerial one moves here by its velocity. */
+            /* A mine runs and moves at 30 Hz in mine_tick (with the contact test). */
             for (s->clock += dt; s->clock >= 1.0f / 30.0f && s->live; s->clock -= 1.0f / 30.0f)
                 mine_tick(b, s);
             if (!s->live)
                 continue;
             if (s->hover) {
-                if (!b->gravity_kind2) {
-                    s->x += s->vx * dt;
-                    s->y += s->vy * dt;
-                    s->z += s->vz * dt;
-                }
                 if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
                     fabsf(s->z) > 500.0f) {
                     end_shot(b, s, SHOT_END_FIELD);

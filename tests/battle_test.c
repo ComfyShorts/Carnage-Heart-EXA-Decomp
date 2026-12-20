@@ -3079,6 +3079,51 @@ static int avalanche_launch_dir(int verbose)
     return bad;
 }
 
+/* The glide out (FUN_088167a8, +0x18 = 14): each frame the mine moves by its
+ * velocity and only then damps the push across the ground x0.95, so from any frame
+ * on it still glides velocity x 20 frames (1 + 0.95 + 0.95^2 + ...). Damping before
+ * the move (the port until 2026-12-20) left x19, 5% short (Windows: drones rested 2
+ * units short of PPSSPP's, 42.9 against 45.1). */
+static int avalanche_glide(int verbose)
+{
+    static Battle b;
+    fire_setup(&b, 54, 1);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->heading = 90.0f;
+    e->x = o->x + 200.0f; /* out of its reach: nothing steers it */
+    e->y = o->y;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 2;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    test_fire_script(o, 0);
+    int mine = -1;
+    float x0 = 0.0f, y0 = 0.0f, v1 = 0.0f;
+    for (int f = 0; f < 60 * 6; f++) {
+        battle_sim_step(&b, DT);
+        for (int i = 0; i < MAX_SHOTS && mine < 0; i++)
+            if (b.shots[i].live && b.shots[i].mine == 5) {
+                mine = i;
+                x0 = b.shots[i].x, y0 = b.shots[i].y;
+                v1 = hypotf(b.shots[i].vx, b.shots[i].vy) / 30.0f; /* a frame's */
+            }
+    }
+    const Shot *m = mine >= 0 ? &b.shots[mine] : NULL;
+    float glide = m && m->live ? hypotf(m->x - x0, m->y - y0) : 0.0f;
+    float frames = v1 > 0.0f ? glide / v1 : 0.0f;
+    bool ok = m && m->live && v1 > 1.0f && fabsf(frames - 20.0f) < 0.3f;
+    if (verbose || !ok)
+        printf("%s glide: %.1f units after its first frame at %.2f a frame = %.2f frames' worth (want 20, "
+               "move then damp)\n",
+               ok ? "  " : "FAIL", glide, v1, frames);
+    return !ok;
+}
+
 static int avalanche_test(int verbose)
 {
     static Battle b;
@@ -3162,6 +3207,7 @@ static int avalanche_test(int verbose)
         printf("%s spent: %s\n", ok ? "  " : "FAIL", ok ? "2 pieces thrown (FUN_088f04a8, no hop)" : "no pieces");
     bad += avalanche_heavy_gravity(verbose);
     bad += avalanche_launch_dir(verbose);
+    bad += avalanche_glide(verbose);
     return bad ? -1 : 1;
 }
 
