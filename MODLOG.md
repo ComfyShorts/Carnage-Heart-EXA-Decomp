@@ -29,6 +29,11 @@ requests on GitHub are the record of what reached `main`.
   movie_skip).
 - **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
 - **Docs updated:** `docs/battle.md` (new "Knock-down ragdoll" section, hits rows)
+- **Fix after the first Windows test:** the start now reads every part's place from
+  the skeleton bone again (`FUN_08a3ba3c` reads bone `+0x30` into `+0x2a0`); the first
+  build kept the root's world place from the last fall, so every repeat knock-down
+  threw the flyer 429-1441 units in one frame. `battle_ragdoll` now knocks the same
+  flyer down twice (504 units in a frame without the fix, 3.3 with it).
 - **Known gaps:** flyers only. Ground contacts (part 2), hits on a downed body and
   landing damage (part 3) and OKE contacts (part 4) aren't ported; walkers and hovers
   keep the 2.5 s stand-in.

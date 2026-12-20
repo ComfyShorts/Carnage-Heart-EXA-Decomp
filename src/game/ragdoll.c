@@ -481,6 +481,7 @@ bool ragdoll_setup(Ragdoll *r, const OkeScripts *s, float gravity, float mass, i
         RagPart *p = &r->part[i];
         p->parent = s->parent[i];
         v3_copy(p->t, s->pivot[i]);
+        v3_copy(p->pivot, s->pivot[i]);
         q_ident(p->q);
         v3_copy(p->lmin, s->lim[i][0]);
         v3_copy(p->lmax, s->lim[i][1]);
@@ -683,6 +684,9 @@ static void import_pose(Ragdoll *r, const OkeSkel *pose)
     r->pose = *pose;
     for (int i = 0; i < r->n_parts; i++) {
         RagPart *p = &r->part[i];
+        /* FUN_08a3ba3c reads every part's place from the skeleton bone again: the
+         * root's was turned into the world place by the last fall */
+        v3_copy(p->t, p->pivot);
         memcpy(p->q, pose->q[i], sizeof p->q);
         if (p->flags & 0x38)
             limit_quat(p->q, p->lmin, p->lmax, p->flags);

@@ -44,6 +44,7 @@ typedef struct RagPart {
                       * 8 Y can't turn, 0x10 Z can't, 0x20 X can't (both limits 0) */
     int n_box, box[4]; /* +0x4c0 / +0x4b0 */
     float t[3];      /* +0x2a0: place in the parent's frame (the root: in the world) */
+    float pivot[3];  /* the skeleton bone's own place (+0x30, FUN_08a6ae18), which the start reads into t again */
     float q[4];      /* +0x2b0: turn in the parent's frame */
     float lmin[3], lmax[3]; /* +0x2c0 / +0x2cc: the bone's turn limits (PARTS2) */
     float jw[3];     /* +0x2e0: the joint's turn speeds about x, y, z */

@@ -5066,6 +5066,36 @@ static int ragdoll_test(int verbose)
              * frame after it settles (FUN_0883e8a8) */
             ok = why == SHOT_END_OKE && rag && !e->rag_on && e->motion.script == 0x60 && e->down_left <= 0.0f &&
                  frames > 0 && frames * SW_DT < (falling ? 1.2f : 0.7f);
+            /* a second knock-down of the same flyer, 2 s after it stood up: no frame
+             * may move it farther than the fastest throw allows (150 x 1.5 / 30 = 7.5,
+             * plus a margin). Windows, PR 230 first build: the root place carried over
+             * from the first fall threw it 429-1441 units in one frame. */
+            for (int f = 0; f < 60; f++)
+                battle_sim_step(&b, SW_DT);
+            oke_bounds(e, lo, hi);
+            mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+            float px = e->x, py = e->y, pz = e->motion.h, jump = 0.0f;
+            int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+            bool rag2 = e->rag_on;
+            int frames2 = 0;
+            for (;;) {
+                float d = sqrtf((e->x - px) * (e->x - px) + (e->y - py) * (e->y - py) +
+                                (e->motion.h - pz) * (e->motion.h - pz));
+                jump = fmaxf(jump, d);
+                px = e->x;
+                py = e->y;
+                pz = e->motion.h;
+                if (!e->rag_on || frames2 >= 600)
+                    break;
+                battle_sim_step(&b, SW_DT);
+                frames2++;
+            }
+            bool ok2 = why2 == SHOT_END_OKE && rag2 && !e->rag_on && jump < 12.0f;
+            if (verbose || !ok2)
+                printf("%s same flyer knocked down again: %s, up after %.2f s, biggest move in one frame %.1f "
+                       "(want under 12)\n",
+                       ok2 ? "  " : "FAIL", rag2 ? "ragdoll" : "NO ragdoll", frames2 * SW_DT, jump);
+            fails += !ok2;
             if (verbose || !ok)
                 printf("%s flyer (body 25) hit by 3000: %s, %s, up again %.2f s later (want under %.1f) with "
                        "script 0x%x (want 0x60), height %.1f, place (%.1f, %.1f)\n",
