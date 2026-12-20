@@ -712,13 +712,26 @@ static bool body_turns_to_fire(const Oke *o)
  * on |a| whole degrees (FUN_088447a4), and a turn it started (+0xb11c) is renewed the
  * same way each frame. With no turn asked for and the mode on, a turn it started
  * stops (SetScript 0); with the mode off it stops too.
- * Port's choice: the angle to the target is to its place; the game measures to its
- * aim point (+0xaf60, FUN_08841a30 -> FUN_0881efcc), not read. */
+ * The angle is to the target's aim point (+0xaf60), which FUN_0884fa9c refreshes just
+ * before (FUN_08841a30 -> FUN_0881efcc -> FUN_0883e2c4, no lead: its shooter argument
+ * is 0): the centre of the target's BODYBONE boxes, or of the sight location's mount
+ * (+0x9f80, only while no fire target +0x9f78 is set, FUN_0883d598). Before
+ * 2026-12-20 the port measured to the target's place (PPSSPP, body 27 firing 56 away:
+ * every push 0.0146 rad/s^2 above the port's, as if the target stood 0.09 deg further
+ * round). Auto Rotate's cone test still uses the target's place (FUN_088206b4 passes
+ * its +0x70 to FUN_0887e86c). */
+static bool aim_target_point(const Battle *b, int target, int part, float out[3]);
+
 static void auto_rotate_tick(Oke *o)
 {
     Oke *e = current_target(o);
     if (e) {
         bool turn = false, firing = false;
+        float tp[3], px = e->x, py = e->y;
+        if (aim_target_point(o->battle, e->index, o->attack_target < 0 ? o->sight_part : -1, tp)) {
+            px = tp[0];
+            py = tp[2];
+        }
         float dir = 0.0f, speed = 0.0f;
         if (o->auto_rot) {
             dir = o->auto_dir;
@@ -737,7 +750,7 @@ static void auto_rotate_tick(Oke *o)
         if (fire_dir && !body_turns_to_fire(o))
             turn = false;
         if (turn) {
-            float a = fire_dir ? wrap180(o->aim_angle - o->heading - dir) : wrap180(bearing(o, e->x, e->y) - dir);
+            float a = fire_dir ? wrap180(o->aim_angle - o->heading - dir) : wrap180(bearing(o, px, py) - dir);
             float k = fabsf(a) / 90.0f; /* |2a| / pi with a in degrees */
             speed *= k > 1.0f ? 1.0f : k;
             int ms = o->motion.script;

@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: A turn to the target aims at its aim point, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-turn-point` (not merged)
+- **What changed:** `src/game/battle_sim.c` `auto_rotate_tick`: the turn while firing
+  and Auto Rotate's turn measure the angle to the target's aim point (`+0xaf60`: the
+  centre of its BODYBONE boxes, or of the sight location's mount while no fire target
+  is set), as `FUN_088503e4` does, not to its place. `tests/battle_test.c`:
+  `battle_fire_turn` checks that body 27 settles on a side-on target's aim point.
+- **Why:** PPSSPP's body 27 pushes were all 0.0146 rad/s^2 (0.091 degrees of angle)
+  above the port's, and Ferdiad's launcher turn ended 0.09 degrees past the target in
+  PPSSPP and on it in the port.
+- **Real or guess or not tested:** read from the game's code (`FUN_0884fa9c` ->
+  `FUN_08841a30`, shooter argument 0 in the machine code, so no lead). Cloud: a body 1
+  target side on sits 0.10 degrees off its place; body 27 settles 0.000 off its aim
+  point (main: 0.103 off). Not tested on Windows, not compared with PPSSPP after the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (Auto Rotate row)
+- **Known gaps:** body 27's turn rests 1.2 degrees from PPSSPP's after hits; whether
+  this change explains it isn't known until the Windows rerun.
+
 ## 2026-12-20: Guns fire along the barrel, as in the game (gap 2)
 
 - **Date:** 2026-12-20
