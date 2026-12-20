@@ -2243,3 +2243,14 @@ bone 0 to the centre of mass matches too (body 1 about 0.5, body 17 about 1.8). 
 not traced: walkers about 0.03-0.05 lower and body 17 about 0.07 higher (small sets);
 PPSSPP's push lasted 1-4 frames after a body 1 hit and 2-15 for body 17, the port's
 push length wasn't logged on Windows.
+
+Time down of a walker, body 11 (Windows 2026-12-20, stage 2, map 180, PPSSPP memory
+read once a 30 Hz frame): a first small set made PPSSPP look like 17-21 frames every
+time against the port's 18-41. A larger set (33 PPSSPP falls) shows the same spread
+in the game: 16-25 frames mostly, then 31, 47, 48, 48. A walker can only stand up
+while sunk (flag 0x80, a corner more than 0.1 under the ground, `FUN_08a3cbf4`); in
+PPSSPP every fall that was sunk when the down time reached 0.5 s stood up within
+16-21 frames, and every longer fall was not sunk then (also without a wall). The
+port (20 falls, main bc59a2e): 17-27 frames, one 47, sunk at 0.5 s in about half
+(PPSSPP 12 of 33). Matching behaviour, no change; the settle code
+(`FUN_08a3c378`, `FUN_08a38c48`) matches the port.

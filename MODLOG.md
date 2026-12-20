@@ -6,6 +6,20 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Body 11 time down checked against PPSSPP (gap 2, docs only)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-body11-docs` (not merged)
+- **What changed:** `docs/battle.md` ("Knock-down ragdoll") records that body 11's
+  long downs happen in PPSSPP too. No code change.
+- **Why:** an early small set made PPSSPP look like 17-21 frames every time; 33
+  PPSSPP falls show 16-48 frames, the long ones when the body isn't sunk at 0.5 s,
+  as in the port.
+- **Real or guess or not tested:** measured on Windows (PPSSPP memory, port logs).
+- **How to test:** nothing to run (docs only).
+- **Docs updated:** `docs/battle.md`
+- **Known gaps:** none found for this item.
+
 ## 2026-12-20: Wall bounce of downed bodies checked against PPSSPP (gap 2, docs only)
 
 - **Date:** 2026-12-20
