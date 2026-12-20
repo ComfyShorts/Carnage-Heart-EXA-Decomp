@@ -739,7 +739,16 @@ launcher lob, and every bullet keeps it (`+0x1ac`, handed on to split children,
 `FUN_08841a30` (Assess Line of Fire and others) passes it only while no Select and
 Fire target is set (`FUN_0883d598`). Port: `aim_target_point` in `battle_sim.c`
 (public `battle_aim_point`), `Shot.target_part`, `OkeScripts.body_bone`; the gun's
-aim height and the sight's pitch take the point's height. Before this the port aimed
+aim height and the sight's pitch take the point's height. Since 2026-12-20 the sight
+and Select and Fire take its x and y too (`aim_point`, as `FUN_0883e2c4` gives all
+three): the port had used the target's place for those, and a Windows recording
+(body 27) put its sight point 0.255 off PPSSPP's, which turned the gun mount 0.089
+degrees away (`FUN_088509bc` aims at the sight's `+0x40`) and moved every later hit.
+A trial with the fix matched PPSSPP's shot 3 aim (43.43 degrees), hit places and
+pushes. With a lead (`FUN_0883e2c4` with a speed) the flight time is the 3D distance
+from the slot's muzzle (`+0x30`) to that point / speed, and the led point stays above
+the ground (`FUN_08840018`); the port leads by the target's ground velocity only.
+Before this the port aimed
 at bone 0's point for every OKE. Not changed: blasts (`FUN_0881f11c` measures to bone 0,
 `FUN_0883d5c0`), mines' child bullets and the Projectile Deflector keep bone 0; Assess
 Line of Fire still aims at bone 0. Test: `battle_aim_part`. Not compared with PPSSPP.

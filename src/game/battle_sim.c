@@ -2688,16 +2688,32 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     return res;
 }
 
-/* FUN_0883e2c4: where to aim at the target, its body; with a bullet speed, moved
- * on by the target's velocity over the flight time (one pass, no iteration). */
-static void aim_point(const Oke *o, const Oke *e, float speed, float *tx, float *ty)
+/* FUN_0881efcc -> FUN_0883e2c4: the point the sight aims at, in the world (x,
+ * height, y): the centre of the target's BODYBONE boxes, or of its sight location's
+ * mount (aim_target_point), x and y as well as the height. Before 2026-12-20 the port
+ * took x and y from the target's place: a Windows recording (body 27, frame 34) had
+ * the sight point 0.255 off PPSSPP's, which turned the gun mount 0.089 degrees away
+ * and moved the first hit. With a bullet speed the point moves on by the target's
+ * velocity (FUN_0883f648) over the flight time, the 3D distance from slot `slot`'s
+ * muzzle (+0x30) / speed (one pass), and stays above the ground there
+ * (FUN_08840018). The port keeps only the target's ground velocity. */
+static void aim_point(const Oke *o, const Oke *e, int slot, float speed, float out[3])
 {
-    *tx = e->x;
-    *ty = e->y;
+    Battle *b = o->battle;
+    if (!aim_target_point(b, e->index, o->sight_part, out)) {
+        out[0] = e->x;
+        out[1] = root_height(e) + e->motion.h + ground_at(b, e->x, e->y);
+        out[2] = e->y;
+    }
     if (speed > 0.0f) {
-        float t = hypotf(*tx - o->x, *ty - o->y) / speed;
-        *tx += e->vel_x * t;
-        *ty += e->vel_y * t;
+        float mz[3];
+        muzzle_point(o, slot >= 0 && slot < 5 ? slot : 0, mz);
+        mz[1] += ground_at(b, o->x, o->y);
+        float t = sqrtf((out[0] - mz[0]) * (out[0] - mz[0]) + (out[1] - mz[1]) * (out[1] - mz[1]) +
+                        (out[2] - mz[2]) * (out[2] - mz[2])) / speed;
+        out[0] += e->vel_x * t;
+        out[2] += e->vel_y * t;
+        out[1] = fmaxf(out[1], ground_at(b, out[0], out[2]));
     }
 }
 
@@ -2727,13 +2743,13 @@ static void sight_tick(Oke *o)
         float speed = 0.0f;
         if (o->aiming && o->aim_mode == 1 && o->gun_raise >= 1.0f && o->lead_ok)
             speed = weapon_speed(o->weapon[o->firing >= 0 ? o->firing : o->readied]);
-        float tx, ty, tp[3];
-        aim_point(o, e, speed, &tx, &ty);
+        float tp[3];
+        aim_point(o, e, o->firing >= 0 ? o->firing : o->readied, speed, tp);
         /* FUN_0881efcc's point is in 3D: the angles (FUN_0887f530) and the distance
          * are taken from the OKE's own point (+0x60): the ground under its centre,
          * raised by its leap or flight height (a flyer's, PPSSPP 2026-12-20). */
+        float tx = tp[0], ty = tp[2], th = tp[1];
         float base = place_height(o);
-        float th = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] : base;
         float hd = hypotf(tx - o->x, ty - o->y);
         o->sight_dist = hypotf(hd, th - base);
         if (o->sight_hold > 0.0f) {
@@ -2906,16 +2922,18 @@ static void spend_energy(Oke *o, float amount);
  * leading it once the gun is fully raised; with Firing Direction (mode 3) the point
  * stays (the port: along its angle); otherwise (Shoot Reticle, a weapon only
  * readied, or the fire over: state 2, mode 0) the sight's mark (+0x70). */
-static void shot_target(Oke *o, float speed, float *tx, float *ty, float *tz)
+static void shot_target(Oke *o, int slot, float speed, float *tx, float *ty, float *tz)
 {
     const Oke *e = ENEMY(o);
     *tz = -1.0f;
     if (o->aiming && o->aim_mode == 2) {
-        aim_point(o, e, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tx, ty);
-        /* the height of its aim point (FUN_0883e2c4: BODYBONE, or the sight location) */
+        /* the target's aim point (FUN_0883e2c4: BODYBONE, or the sight location), all
+         * three coordinates; tz is its height over the ground under it */
         float tp[3];
-        *tz = aim_target_point(o->battle, e->index, o->sight_part, tp) ? tp[1] - ground_at(o->battle, e->x, e->y)
-                                                                    : root_height(e) + e->motion.h;
+        aim_point(o, e, slot, o->gun_raise >= 1.0f && o->lead_ok ? speed : 0.0f, tp);
+        *tx = tp[0];
+        *ty = tp[2];
+        *tz = tp[1] - ground_at(o->battle, tp[0], tp[2]);
     } else if (!o->aiming || o->aim_mode != 3) {
         /* the mark in 3D, so a target up a hill is shot at upwards */
         *tx = o->mark_x;
@@ -3176,7 +3194,7 @@ static void shoot(Oke *o, int slot, int id, int rounds)
     if (pellets < 1 || pellets > 16)
         pellets = 1;
     float tx, ty, tz;
-    shot_target(o, speed, &tx, &ty, &tz);
+    shot_target(o, slot, speed, &tx, &ty, &tz);
     for (int p = 0; p < pellets * rounds; p++)
         fire_at(o, slot, tx, ty, tz, speed, id, 0.0f, p == 0); /* the spread is the bullet's cone */
     /* GetWeaponShotCalorie (0x08bd5a30) heats the shooter (FUN_0883d960); a railgun
@@ -4653,7 +4671,7 @@ static void oke_sight_step(Oke *o, float dt)
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
          * holds what +0x70 had a frame earlier). The game leads the target here when
          * the gun is up and the slot's +0x58 is 0 (unread); the mounts don't lead. */
-        shot_target(o, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
+        shot_target(o, -1, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
         aim_hold(o);
         if (o->stun_left <= 0.0f) { /* FUN_0884a8d4: no sight while stunned */
             fire_control_frame(o);

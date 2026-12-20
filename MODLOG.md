@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: The sight aims at the target's body boxes, not its place (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-sight-boxes` (not merged)
+- **What changed:** `src/game/battle_sim.c` `aim_point` now gives the target's aim
+  point in all three coordinates (the centre of its BODYBONE boxes, or of its sight
+  location's mount, `FUN_0883e2c4`); `sight_tick` and `shot_target` (Select and Fire)
+  use it for x and y as well as the height. With a lead, the flight time is the 3D
+  distance from the firing slot's muzzle / speed, and the point stays above the ground.
+  `tests/battle_test.c`: `battle_fire_turn` checks body 27's sight point.
+- **Why:** Windows recording of body 27's gun mounts (body27_turret_ppsspp.csv /
+  body27_turret_port.csv): `FUN_088509bc` matched PPSSPP, but the sight point it aims at
+  was 0.255 off (the target's place, not its box centre), so shot 3 left 0.089 degrees
+  off and every later hit landed elsewhere.
+- **Real or guess or not tested:** read from the game's code. A Windows trial of the same
+  change (x and y only) matched PPSSPP: shot 3's yaw 43.43, hits on frames 46/70/108,
+  shot 9 missing, pushes 47.1/12.2/26.0 (PPSSPP 47.4/12.2/26.0), resting heading 39.995
+  (PPSSPP 40.005). The lead part (3D distance from the muzzle) wasn't in that trial: not
+  tested on Windows. Cloud: the new check fails on main (0.101 off) and passes now; all
+  battle tests pass.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (aim point section)
+- **Known gaps:** the lead uses the target's ground velocity only (no climb or fall).
+  Shot 5 in that recording still leaves 0.42 degrees off PPSSPP's while the target
+  reacts to a hit (sight point up to 1.4 off, frames 63-71); not traced.
+
 ## 2026-12-20: Bullets move once a game frame, as in the game (gap 2)
 
 - **Date:** 2026-12-20

@@ -5981,6 +5981,17 @@ static int fire_turn_test(int verbose)
             printf("%s body 27 settles on the target's aim point: %.3f degrees off it, %.3f off its place (want under "
                    "0.03 off the point, the place apart)\n",
                    ok ? "  " : "FAIL", to_pt, to_place);
+        /* and the sight's point (+0x40, FUN_0883c298 -> FUN_0881efcc -> FUN_0883e2c4),
+         * which the mounts and the shots aim at, is that same point in x and y, not
+         * the target's place (the port's before 2026-12-20: 0.255 off PPSSPP's) */
+        float off_pt = hypotf(o->sight_pt[0] - tp[0], o->sight_pt[1] - tp[2]);
+        float off_place = hypotf(o->sight_pt[0] - ex, o->sight_pt[1] - ey);
+        ok = have && off_pt < 0.01f && off_place > 0.05f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s body 27's sight point is the target's aim point: %.3f off it, %.3f off its place (want under "
+                   "0.01 off the point, the place apart)\n",
+                   ok ? "  " : "FAIL", off_pt, off_place);
     }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
