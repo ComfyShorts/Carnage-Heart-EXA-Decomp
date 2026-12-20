@@ -46,6 +46,17 @@ requests on GitHub are the record of what reached `main`.
   presses kept until it runs. While the battle doesn't step the camera steps every
   display frame. Cloud log (temporary hack, removed): the eye moves on 100 of 199
   frames, the same frames as the body. Not tested on Windows.
+- **Second follow-up (Windows 2026-12-20, a5b24ea):** the shake was gone (Rotate 135
+  0 of 58 direction changes, Tracking 0 of 58), but a pause that began on a held frame
+  froze the camera for the whole pause and it jumped 53-59 units on resume:
+  `camera_due` didn't note the battle step it held for, so every paused frame looked
+  like a step without a move. Now it notes it; while the battle stands still the
+  camera keeps its own 30 Hz frames (camera buttons the same speed paused or not); a
+  step takes at most 0.1 s; buttons held on a held frame count on the next step (a
+  one-frame tap was lost every second time). Cloud log (temporary, removed): pausing
+  on either frame, the camera keeps easing in the pause and steps at most 0.12 on
+  resume. Not tested on Windows. Camera buttons now turn about 60% as fast as
+  before (30 steps a second instead of 60; not compared with PPSSPP).
 
 ## 2026-12-20: HUD gun sight at the sight's own point, with the weapon's second mark (gap 2)
 

@@ -133,7 +133,7 @@ static BattleCamera g_cam; /* the menu's camera modes (battle_camera.c) */
 static float g_cam_dt;                  /* camera_due: time since the camera's last step */
 static int g_cam_tick;                  /* the battle step at the camera's last step */
 static uint32_t g_cam_frames;           /* the watched body's 30 Hz frame then */
-static struct { bool on, pad_on, paused; float dt; uint32_t pressed; } g_cam_req; /* camera_tick's request */
+static struct { bool on, pad_on, paused; float dt; uint32_t pressed, held; } g_cam_req; /* camera_tick's request */
 
 static int hw_word(const OkeDataBase *rec, int off)
 {
@@ -623,7 +623,7 @@ static bool start_battle(void)
     g_cam_frames = 0;
     g_cam_req.on = false;
     g_cam_req.dt = 0.0f;
-    g_cam_req.pressed = 0;
+    g_cam_req.pressed = g_cam_req.held = 0;
     g.stick_latch = 0;
     if (perf_t0)
         SDL_Log("[perf] battle loaded in %.1f ms (field and models %.1f ms)",
@@ -1393,15 +1393,23 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
 
 static bool camera_due(float *dt)
 {
+    if (*dt <= 0.0f) /* no time passes (before the first update): place it */
+        return true;
     g_cam_dt += *dt;
     int i = g.watch >= 0 && g.watch < g_b.count ? g.watch : 0;
     const OkeMotion *m = &g_b.oke[i].motion;
     bool stepped = g_b.tick != g_cam_tick;
-    if (stepped && m->s && m->frames == g_cam_frames)
-        return false;
-    *dt = g_cam_dt;
-    g_cam_dt = 0.0f;
     g_cam_tick = g_b.tick;
+    bool due;
+    if (stepped && m->s)
+        due = m->frames != g_cam_frames;
+    else /* the battle stands still: the camera keeps its own 30 Hz frames */
+        due = g_cam_dt >= 1.0f / 30.0f - 1e-6f;
+    if (!due)
+        return false;
+    /* at most a few frames at once: a long gap would ease past the goal */
+    *dt = g_cam_dt < 0.1f ? g_cam_dt : 0.1f;
+    g_cam_dt = 0.0f;
     g_cam_frames = m->frames;
     return true;
 }
@@ -1416,8 +1424,9 @@ static void camera_tick(float dt, bool pad_on, bool paused)
         return;
     g_cam_req.on = true;
     g_cam_req.dt += dt;
-    if (pad_on) { /* presses wait for the camera's next step */
+    if (pad_on) { /* presses and taps wait for the camera's next step */
         uint32_t held = pad_buttons();
+        g_cam_req.held |= held;
         for (uint32_t bit = 1; bit; bit <<= 1)
             if ((held & bit) && pad_pressed(bit))
                 g_cam_req.pressed |= bit;
@@ -1434,9 +1443,11 @@ static void camera_tick_now(float dt, bool pad_on, bool paused)
         return;
     BattleCamWorld w;
     cam_world(&w, pad_on, paused);
-    if (pad_on)
+    if (pad_on) {
         w.pressed = g_cam_req.pressed;
-    g_cam_req.pressed = 0;
+        w.held |= g_cam_req.held;
+    }
+    g_cam_req.pressed = g_cam_req.held = 0;
     int mode0 = g_cam.mode;
     uint32_t frame0 = g_cam.rp.word;
     battle_camera_update(&g_cam, &w, cam_mode(), dt);

@@ -1961,8 +1961,10 @@ The game updates the camera once a 30 Hz frame, after the bodies. The port's bat
 steps every display frame (1/60 s) but the bodies move only on the steps where a 30 Hz
 frame passes (since 2026-12-20, see "Script end"), so the camera (every mode, and the
 RC view) steps on those frames too and takes the time since its last step
-(`camera_due` in battle.c); while the battle doesn't step (paused, before the start,
-the slow Battle Speeds) it steps every display frame. Eased every display frame, it
+(`camera_due` in battle.c, at most 0.1 s at once); while the battle doesn't step
+(paused, before the start, the slow Battle Speeds) it keeps its own 30 Hz frames, so
+the camera buttons move it at the same rate paused or not. Buttons held or pressed on
+a display frame without a camera step count on the next one. Eased every display frame, it
 closed in on a body that stood still between its steps and the player's OKE shook on
 screen (Windows, 2026-12-20).
 
