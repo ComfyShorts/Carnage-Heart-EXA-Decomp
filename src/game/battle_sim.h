@@ -506,6 +506,12 @@ float battle_stun_time(int cpu, int rate, uint32_t random);
  * `part` 0-4 (a sight location) that weapon mount's while a weapon is fitted and the part
  * has HP. World x, height, y. False when there is no such live OKE. */
 bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
+/* The HUD gun sight (CIndicatorMarker FUN_089063f0 via FUN_0883c5a4): false while no
+ * weapon is asked for. sight: the sight's own point (FUN_0883b3e8: the OKE's place, the
+ * sight's yaw and pitch, its distance), as field x, height (as ground_at), field y; *dot_on and dot:
+ * the second mark where the held weapon's muzzle points at that distance (not for a
+ * launcher). */
+bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3]);
 int battle_range_distance(int step);
 
 /* For the HUD (CIndicatorAction, CIndicatorWeapon):
