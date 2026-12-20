@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Wall bounce of downed bodies checked against PPSSPP (gap 2, docs only)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-wall-bounce` (not merged)
+- **What changed:** `docs/battle.md` ("Knock-down ragdoll") records why the port's
+  wall bounce looked weak (0.32-0.37 against 0.47-0.52) and the corrected numbers.
+  No code change.
+- **Why:** a PPSSPP memory dump showed its speeds were read after the next ragdoll
+  step (which holds one frame of the wall push); the port's were read before it.
+  Read at the same point the port keeps nearly PPSSPP's speed.
+- **Real or guess or not tested:** measured on Windows (port and PPSSPP) and in the
+  cloud; the wall code was compared with the export step by step.
+- **How to test:** nothing to run (docs only).
+- **Docs updated:** `docs/battle.md`
+- **Known gaps:** walkers 0.03-0.05 lower, hovering body 17 about 0.07 higher (small
+  sets, not traced); the port's push length not compared.
+
 ## 2026-12-20: Low-gravity floats checked against PPSSPP (gap 2, docs only)
 
 - **Date:** 2026-12-20

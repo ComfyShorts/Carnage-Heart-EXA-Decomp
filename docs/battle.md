@@ -2221,7 +2221,25 @@ Low gravity (map 07, gravity 19.6), Windows 2026-12-20, port at main after PR 23
 against PPSSPP 1.20.4, same knock-down test on stage 7: long floats are the game's
 own behaviour, not a port fault. PPSSPP's longest downs were 198 and 151 frames, the
 port's longest 144. The median time down was 31 frames in PPSSPP and 43 in the port
-(not traced). The wall bounce (speed out / speed in, median) was 0.52 in PPSSPP and
-0.37 in the port, the same weak bounce as at normal gravity (0.47 / 0.32), which is
-still open. The hits differ run to run (own random numbers, different OKEs), so
-this compares behaviour, not single falls.
+(not traced). The wall bounce first looked weaker in the port (0.52 / 0.37); see
+"Wall bounce measured" below: it was the read point, and read at the same point
+stage 7 matches (body 1 0.49 / 0.51, body 11 0.53 / 0.53, body 31 0.49 / 0.48). The
+hits differ run to run (own random numbers, different OKEs), so this compares
+behaviour, not single falls.
+
+Wall bounce measured (Windows 2026-12-20, port main bc59a2e, PPSSPP 1.20.4, stage 2
+map 180 with barricade, bodies thrown into a wall): the port first seemed to keep
+only about 0.32-0.37 of the speed into the wall where PPSSPP kept 0.47-0.52. A
+frame-by-frame PPSSPP memory dump of 13 hits showed the game's numbers were read at
+the start of Collision (`FUN_08865a2c`), after the next ragdoll step, which already
+holds one frame of the wall push (300 per unit of mass, push time 0.1667); the
+port's were read right after the bounce, before that push (the push flag showed the
+one-frame shift on every hit). Read one frame later, the port's medians are (PPSSPP
+/ port): body 1 0.51 / 0.48, 11 0.53 / 0.51, 15 0.30 / 0.26, 17 (hovering) 0.18 /
+0.25, 22 0.49 / 0.45, 31 0.48 / 0.44, 36 0.51 / 0.47 (4-15 hits per body). The game's
+wall code (`FUN_08865a2c` downed branch, `FUN_08a38ae0`, `FUN_08a38a04`,
+`FUN_08a39334`) was compared step by step with the port and matches; the arm from
+bone 0 to the centre of mass matches too (body 1 about 0.5, body 17 about 1.8). Left,
+not traced: walkers about 0.03-0.05 lower and body 17 about 0.07 higher (small sets);
+PPSSPP's push lasted 1-4 frames after a body 1 hit and 2-15 for body 17, the port's
+push length wasn't logged on Windows.
