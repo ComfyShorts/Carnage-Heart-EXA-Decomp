@@ -5325,6 +5325,75 @@ static int fire_turn_test(int verbose)
                    "frame %d (want 3)\n",
                    ok ? "  " : "FAIL", parted);
     }
+    /* The same with the world's origin 45 degrees to the right, as in PPSSPP's Test
+     * Program (Ferdiad at world -40, 40 facing -z; Windows, 2026-12-20): on Start
+     * Reticle's next frame the mounts aim at the origin (launcher yaw to its 30 degree
+     * limit, torso 3.6 degrees right), and the mark then jumps to 200 ahead
+     * (FUN_0884a4d8 with the snap flag) instead of easing out from the origin. With a
+     * Move Reticle 45 degrees right on the frame after, PPSSPP reads these launcher
+     * yaws and torso turns at frames 1-11. */
+    {
+        static const float want_yaw[11] = {30.0f, 18.4f, 9.2f, -0.3f, -11.9f, -19.0f, -23.3f, -25.5f, -22.9f, -20.6f, -17.7f};
+        static const float want_torso[11] = {-3.6f, -1.8f, -4.1f, -7.7f, -11.3f, -14.9f, -18.5f, -22.1f, -25.7f, -29.3f, -32.9f};
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        o->x = o->last_x = FIELD * 0.5f - 40.0f;
+        o->y = o->last_y = FIELD * 0.5f + 40.0f;
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y;
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        chip_next_frame(ready_slot1);
+        float worst_yaw = 0.0f, worst_torso = 0.0f, mark1[2] = {0};
+        for (int f = 0; f < 12; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            if (f == 0) chip_next_frame(move_right45);
+            if (f == 1) mark1[0] = o->mark_x, mark1[1] = o->mark_y;
+            if (f >= 1) {
+                worst_yaw = fmaxf(worst_yaw, fabsf(o->mount_turn[0][1] * 57.29578f - want_yaw[f - 1]));
+                worst_torso = fmaxf(worst_torso, fabsf(o->turret_turn * 57.29578f - want_torso[f - 1]));
+            }
+        }
+        bool ok = worst_yaw < 4.0f && worst_torso < 0.5f && fabsf(mark1[0] - o->x) < 0.01f &&
+                  fabsf(mark1[1] - (o->y - 200.0f)) < 0.01f;
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s Ferdiad with the origin 45 degrees right: mark on the first sight frame (%.1f, %.1f) (want 200 "
+                   "ahead, %.1f, %.1f); frames 1-11 launcher yaw at most %.1f from PPSSPP (want under 4), torso %.2f "
+                   "(want under 0.5)\n",
+                   ok ? "  " : "FAIL", mark1[0], mark1[1], o->x, o->y - 200.0f, worst_yaw, worst_torso);
+    }
+    /* FUN_0883ada0: the sight's mark starts at the world's origin (the field's middle,
+     * height 0) and FUN_0884a8d4 moves it only once a weapon is asked for, so the
+     * mounts aim at the origin on the frame after Start Reticle (FUN_0883c298 copies
+     * the mark before the sight moves it). And FUN_088509bc's turret reads its yaw
+     * from its parent bone, not the launcher's muzzle (Ferdiad's launcher has yaw
+     * limits): with Start Reticle alone PPSSPP settles at mount yaw 0.59, torso 0.00
+     * (2026-12-20). */
+    {
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y;
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        float m0[3] = {o->mark_x, o->mark_y, o->mark_z}, p1[3] = {0}, p2[3] = {0};
+        chip_next_frame(ready_slot1);
+        for (int f = 0; f < 24; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            if (f == 1) memcpy(p1, o->sight_pt, sizeof p1);
+            if (f == 3) memcpy(p2, o->sight_pt, sizeof p2);
+        }
+        float c = FIELD * 0.5f, yaw = o->mount_turn[0][1] * 57.29578f, torso = o->turret_turn * 57.29578f;
+        bool ok = m0[0] == c && m0[1] == c && m0[2] == 0.0f && p1[0] == c && p1[1] == c && p1[2] == 0.0f &&
+                  (p2[0] != c || p2[1] != c) && fabsf(yaw - 0.59f) < 0.1f && fabsf(torso) < 0.05f;
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s Ferdiad's sight mark before any weapon (%.1f, %.1f, %.1f), point on Start Reticle's next frame "
+                   "(%.1f, %.1f, %.1f), two frames on (%.1f, %.1f) (want the origin %.0f, %.0f, 0, then moving); settled "
+                   "mount yaw %.2f, torso %.2f (PPSSPP 0.59, 0.00)\n",
+                   ok ? "  " : "FAIL", m0[0], m0[1], m0[2], p1[0], p1[1], p1[2], p2[0], p2[1], c, c, yaw, torso);
+    }
     /* FUN_088509bc / FUN_0887f078: the mount's pitch is measured from the muzzle after
      * un-turning the direction about the model's up axis, and the aim script start sets
      * the sight's snap flag (+8). PPSSPP (2026-12-20, Ferdiad, Lightning Stunner, Start

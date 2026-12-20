@@ -2306,6 +2306,17 @@ static void aim_as(Oke *o, int mode, int spread)
 
 /* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
  * sight back to straight ahead (FUN_0883ada0), the weapon layer dropped (FUN_088434a8). */
+/* FUN_0883ada0 (the sight's constructor FUN_0883bdec and its reset FUN_0883b1d0):
+ * the mark (+0x70) goes to (0, 0, 0), the world's origin: the middle of the field
+ * at height 0. The mounts aim at it on the frame a weapon is readied (FUN_0883c298
+ * takes the point before the sight first moves the mark; PPSSPP: Ferdiad's launcher
+ * yaw goes to its 30 degree limit and the torso turns 3.6 degrees away on that frame). */
+static void sight_mark_clear(Oke *o)
+{
+    o->mark_x = o->mark_y = FIELD * 0.5f;
+    o->mark_z = 0.0f;
+}
+
 static void sight_reset(Oke *o)
 {
     o->readied = -1;
@@ -2314,6 +2325,7 @@ static void sight_reset(Oke *o)
     o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
     o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
     o->mark_bonus = 0.0f;
+    sight_mark_clear(o);
     oke_motion_clear_weapon(&o->motion);
 }
 
@@ -2473,6 +2485,14 @@ static void sight_tick(Oke *o)
     o->vel_y = (o->y - o->last_y) * 30.0f;
     o->last_x = o->x;
     o->last_y = o->y;
+    /* FUN_0884a8d4: the tracker, the sight's turn (FUN_0884a1c8) and the mark
+     * (FUN_0884a4d8) run only while the sight holds an aim script (+0x14,
+     * FUN_0883ae00) or a weapon is asked for (+0x10, FUN_0883c530); +0x14 is set by
+     * Start Reticle's aim script or a fire chip's slot (FUN_0883af30), which the
+     * port has as `readied` / `firing`. Until then the mark stays where the sight
+     * left it (the world's origin at first, FUN_0883bdec / FUN_0883ada0). */
+    if (o->readied < 0 && o->firing < 0)
+        return;
     bool tracking = o->locked && e->hp > 0;
     if (tracking) {
         /* Shoot Reticle with the gun fully raised leads the target. */
@@ -2556,6 +2576,13 @@ static void sight_tick(Oke *o)
     float hd = cosf(pv) * o->sight_dist;
     float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
     float az = ground_at(o->battle, o->x, o->y) + sinf(pv) * o->sight_dist;
+    /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
+     * frame, FUN_0883ae20) the mark jumps to the point (PPSSPP: from the world's
+     * origin to 200 ahead on Start Reticle's first sight frame) */
+    if (o->aim_snap) {
+        o->mark_x = ax, o->mark_y = ay, o->mark_z = az;
+        return;
+    }
     float dx = ax - o->mark_x, dy = ay - o->mark_y, dz = az - o->mark_z, f;
     if (sqrtf(dx * dx + dy * dy + dz * dz) < 1.0f) {
         o->mark_bonus = 0.0f;
@@ -2755,6 +2782,25 @@ static bool bone_under(const OkeScripts *s, int b, int top)
 /* Runs once a 30 Hz frame in the sight part of the frame (oke_sight_step), as
  * FUN_088509bc closes FUN_0884fa9c: before the chips, so a Start Reticle's weight
  * starts to rise the next frame (PPSSPP, 2026-12-20). */
+/* A slot's +0x74 (FUN_08851d30 at 0x088525d0, each frame): the yaw of the muzzle
+ * bone's (WEAPON2's first number, +0x9790) z axis in its parent bone's frame
+ * (FUN_0887e66c: atan2 x, z; 0 when the axis is nearly straight up or down,
+ * FUN_0887e4b4). FUN_088509bc passes it to FUN_0887f078 as the yaw to turn the aim
+ * direction to before reading the pitch. 0 without a skeleton or muzzle bone. */
+static float muzzle_yaw(const OkeScripts *sc, const OkeSkel *k, int slot)
+{
+    int b = slot >= 0 && slot < OKE_MOUNTS ? sc->mount_bone[slot] : -1;
+    float bf[12], pf[12], l[3];
+    if (b <= 0 || b >= sc->n_bones || !oke_skel_frame(sc, k, b, bf) || !oke_skel_frame(sc, k, sc->parent[b], pf))
+        return 0.0f;
+    for (int c = 0; c < 3; c++)
+        l[c] = pf[c * 3 + 0] * bf[6] + pf[c * 3 + 1] * bf[7] + pf[c * 3 + 2] * bf[8];
+    float len = sqrtf(l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+    if (fabsf(len - fabsf(l[1])) <= 1e-5f)
+        return 0.0f;
+    return atan2f(l[0], l[2]);
+}
+
 static void update_turret(Oke *o, float dt)
 {
     OkeMotion *m = &o->motion;
@@ -2814,13 +2860,15 @@ static void update_turret(Oke *o, float dt)
         memcpy(&local[9], pivot, sizeof pivot);
         to_local(local, target, v);
         /* FUN_0887f078: the yaw is read in the parent bone's frame (FUN_0887e66c:
-         * atan2 x, z), then the direction is turned back by it about the MODEL's up
-         * axis (FUN_08b53338) and the pitch read in the bone's frame again
-         * (FUN_0887e76c: -atan2 y, z) */
+         * atan2 x, z), then the direction is turned about the MODEL's up axis by
+         * (slot +0x74 - that yaw) (FUN_08b53338) and the pitch read in the bone's
+         * frame again (FUN_0887e76c: -atan2 y, z) */
         yaw = atan2f(v[0], v[2]);
         {
             float d[3] = {target[0] - pivot[0], target[1] - pivot[1], target[2] - pivot[2]};
-            float c0 = cosf(-yaw), s0 = sinf(-yaw);
+            /* turned to the slot's +0x74 yaw (the first argument), not to 0 */
+            float t0 = muzzle_yaw(sc, &m->cur, i) - yaw;
+            float c0 = cosf(t0), s0 = sinf(t0);
             float dr[3] = {d[0] * c0 + d[2] * s0, d[1], -d[0] * s0 + d[2] * c0}, w[3];
             float zero[12];
             memcpy(zero, local, sizeof zero);
@@ -2865,10 +2913,15 @@ static void update_turret(Oke *o, float dt)
     if (top >= 0 && tb > 0 && tb < sc->n_bones) {
         float pf[12], v[3], pitch, yaw;
         if (oke_skel_frame(sc, &m->cur, sc->parent[tb], pf)) {
+            /* FUN_088509bc after the mount loop: the yaw is read from the turret's
+             * parent bone (FUN_08a6ae60, FUN_0887e610); only when the mount that
+             * hangs from it has both yaw limits 0 (local_7c) does the mount's +0x30
+             * point (its muzzle) stand in for that bone's place */
+            const float(*ml)[3] = sc->lim[sc->mount_aim[top]];
             float mz[3];
-            oke_skel_bone(sc, &m->cur, sc->mount_bone[top], mz);
-            memcpy(&pf[9], mz, sizeof mz);
-            target[1] = mz[1];
+            if (ml[0][1] == 0.0f && ml[1][1] == 0.0f && muzzle_model(o, top, mz))
+                memcpy(&pf[9], mz, sizeof mz);
+            target[1] = tz >= 0.0f ? tz - m->h : pf[10];
             to_local(pf, target, v);
             aim_angles(v, &pitch, &yaw);
             const float(*lim)[3] = sc->lim[tb];
@@ -4078,9 +4131,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->last_y = y;
     o->vel_x = o->vel_y = 0.0f;
     o->sight_clock = o->chip_clock = o->mark_bonus = 0.0f;
-    o->mark_x = x + sinf(heading * DEG) * 200.0f;
-    o->mark_y = y - cosf(heading * DEG) * 200.0f;
-    o->mark_z = ground_at(b, x, y);
+    sight_mark_clear(o);
     oke_motion_reset(&o->motion, oke_scripts_get(body));
     if (b->gravity > 0.0f) /* CBattleOke +0xb6b4 from the stage (FUN_0883eef8) */
         o->motion.gravity = b->gravity;
