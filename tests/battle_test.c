@@ -5771,6 +5771,40 @@ static int fire_turn_test(int verbose)
                    "(want armed at the 0x20b, the end one frame (2 steps) after the last shot)\n",
                    ok ? "  " : "FAIL", passed, armed, 200 - o->ammo[1], last_shot, ended);
     }
+    /* FUN_0884df08's two brakes (0.4 x 30 a second on the ground): a turning push
+     * stops the spin's brake only while the body doesn't spin against it, and a
+     * walker (+0xb6b0 0 or 1) keeps its velocity's brake. PPSSPP (Windows,
+     * 2026-12-19, Ferdiad's launcher turn): with the turning push now against the
+     * spin past the target, the spin fell 3.36 -> 1.92 -> 1.04 deg/s a frame, as the
+     * brake does; the port let it coast and turned 0.9 past. One frame from 100
+     * deg/s (and 10 units/s forward), push 5 deg/s/s for 1/30 s. */
+    {
+        float got[2][2];
+        for (int against = 0; against < 2; against++) {
+            sw_setup(&b, 31, 0, 1, 200);
+            Oke *o = &b.oke[0], *e = &b.oke[1];
+            e->x = o->x + 300.0f;
+            for (int f = 0; f < 40; f++)
+                battle_sim_step(&b, SW_DT);
+            o->motion.omega = 100.0f;
+            o->motion.vx = 10.0f;
+            o->motion.vy = 0.0f;
+            oke_motion_walk_turn(&o->motion, !against, 5.0f * 0.017453292f, SW_DT);
+            battle_sim_step(&b, SW_DT);
+            got[against][0] = o->motion.omega;
+            got[against][1] = o->motion.vx;
+        }
+        float drag = expf(-1.0f / 30.0f), k = (0.26666668f * 5.0f - 100.0f) < 0.0f ? 0.0f : 1.0f;
+        float want_along = (100.0f + 5.0f * k / 30.0f) * drag;
+        float want_against = (100.0f + (-5.0f - 12.0f * 100.0f) / 30.0f) * drag;
+        bool ok = fabsf(got[0][0] - want_along) < 0.05f && fabsf(got[1][0] - want_against) < 0.05f &&
+                  got[0][1] < 9.0f && got[1][1] < 9.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Ferdiad's brakes under a turning push: spin %.2f along (want %.2f), %.2f against (want %.2f) "
+                   "deg/s; forward speed %.2f / %.2f (want braked from 10)\n",
+                   ok ? "  " : "FAIL", got[0][0], want_along, got[1][0], want_against, got[0][1], got[1][1]);
+    }
     printf("fire-turn: %d failures\n", fails);
     return fails ? -1 : 1;
 }
