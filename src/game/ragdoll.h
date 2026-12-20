@@ -112,10 +112,22 @@ void ragdoll_start(Ragdoll *r, float altitude, bool fall, int damage, const floa
 /* FUN_08a38be0: one step of `dt` (the game's frame, 1/30 s). `powered`: energy is
  * left (FUN_0883da1c > 0), which the flyer's hover needs. The ground isn't handled
  * yet (FUN_08a3cbf4's corner contacts): see docs/battle.md. */
-void ragdoll_step(Ragdoll *r, float dt, bool powered);
+/* The ground for the corners' contacts: its height at world x, z and, with n, its
+ * up direction there (FUN_0885ff0c / FUN_08860018). */
+typedef struct RagGround {
+    float (*height)(void *user, float x, float z, float n[3]);
+    void *user;
+} RagGround;
+
+void ragdoll_step(Ragdoll *r, float dt, bool powered, const RagGround *g);
 
 /* FUN_08a38690: settled (the running flag is off). */
 bool ragdoll_settled(const Ragdoll *r);
+
+/* FUN_08a38ae0: push the body away from a point (across the ground) next step. */
+void ragdoll_push_from(Ragdoll *r, const float from[3], bool start);
+/* FUN_08a38a04: an impact at a point against a surface facing n (unit). */
+void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3]);
 
 /* The script to stand up with and the facing (R +0x10) once settled
  * (FUN_08a38724). */

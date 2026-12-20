@@ -30,6 +30,11 @@
 #define RAG_SETTLE_SPEED 12.0f  /* 0x08cd1c48 */
 #define RAG_SETTLE_SPIN 1.2f    /* 0x08cd1c4c */
 #define RAG_TIMER 0.5f          /* 0x08cd1c54 */
+#define RAG_FRICTION 0.7f       /* 0x08cd1c44 */
+#define RAG_RESTITUTION 0.4f    /* 0x08cd1c50 */
+#define RAG_HOLD_SPRING 100000.0f /* 0x08c855e8 */
+#define RAG_HOLD_DAMP 0.0f      /* 0x08c855ec */
+#define RAG_REST_BAND 0.0f      /* 0x08c85638 */
 
 /* ---- vectors, quaternions, matrices (the game's VFPU helpers) ---- */
 
@@ -231,6 +236,13 @@ static void m3_trans(float *o, const float *a) /* FUN_08b52fdc */
         for (int i = 0; i < 3; i++)
             r[c * 3 + i] = a[i * 3 + c];
     memcpy(o, r, sizeof r);
+}
+static void m3_vec(float *o, const float *m, const float *v) /* FUN_08b52eb4 */
+{
+    float r[3];
+    for (int i = 0; i < 3; i++)
+        r[i] = m[0 + i] * v[0] + m[3 + i] * v[1] + m[6 + i] * v[2];
+    v3_copy(o, r);
 }
 static void m3_diag_inv(float *o, const float *a) /* FUN_08b53030 on the diagonal inertias it gets */
 {
@@ -803,12 +815,79 @@ void ragdoll_start(Ragdoll *r, float altitude, bool fall, int damage, const floa
 
 /* ---- the step ---- */
 
-/* FUN_08a3cbf4 without the ground: each part's own forces. The children's torque
- * (x 0.1), gravity on the part, its torque about the joint and its pull along the
- * arm; both kept in the part's frame for the joint step. */
-static void part_forces(Ragdoll *r, float dt)
+/* A box corner against the ground (FUN_08a391a8): when the ground at the corner is
+ * above it, the contact on the whole body `b`: the corner, its arm from the body's
+ * centre of mass and the ground's up direction; `depth` how far it is under. */
+typedef struct RagContact {
+    float p[3], n[3], arm[3];
+} RagContact;
+
+static bool ground_contact(const RagGround *g, const RagRigid *b, const float c[3], RagContact *k, float *depth)
 {
-    (void)dt;
+    float h = g->height(g->user, c[0], c[2], NULL);
+    if (h <= c[1]) {
+        *depth = 0.0f;
+        return false;
+    }
+    v3_copy(k->p, c);
+    v3_sub(k->arm, c, b->comw);
+    float n[3];
+    g->height(g->user, c[0], c[2], n);
+    v3_norm(k->n, n);
+    *depth = h - c[1];
+    return true;
+}
+
+/* CRagdoll::ResolveImpactCol (FUN_08a39334): the body's point at the contact moving
+ * into the ground gets an impulse j = -(1 + 0.4) vn / (1/m + n . ((Iw^-1 (r x n)) x r))
+ * along the up direction, plus 0.7 j of friction against its sliding; the body's
+ * velocity and spin take it at once. Returns j (0: moving out), the impulse in J. */
+static float resolve_impact(Ragdoll *r, RagRigid *b, const RagContact *k, float J[3])
+{
+    v3_set(J, 0.0f, 0.0f, 0.0f);
+    float w[3], v[3], t[3];
+    v3_copy(w, b->spin); /* + the extra spin, 0 here */
+    v3_cross(t, w, k->arm);
+    v3_add(v, b->vel, t);
+    float vn = v3_dot(v, k->n);
+    if (!(vn < -RAG_REST_BAND))
+        return 0.0f;
+    v3_cross(t, k->arm, k->n);
+    m3_vec(t, b->Iwinv, t);
+    v3_cross(t, t, k->arm);
+    float kk = v3_dot(k->n, t);
+    float j = -((RAG_RESTITUTION + 1.0f) * vn) / (1.0f / b->mass + kk);
+    float slide[3];
+    v3_scale(J, j, k->n);
+    v3_scale(t, vn, k->n);
+    v3_sub(slide, v, t);
+    v3_norm(slide, slide);
+    v3_scale(t, -(RAG_FRICTION * j), slide);
+    v3_add(J, J, t);
+    v3_scale(t, 1.0f / b->mass, J);
+    v3_add(b->vel, b->vel, t);
+    v3_cross(t, k->arm, J);
+    m3_vec(t, b->Iwinv, t);
+    v3_add(b->spin, b->spin, t);
+    if (r->impact < j)
+        r->impact = j;
+    return j;
+}
+
+/* FUN_08a3cbf4: each part's force and torque. Its children's torque (x 0.1); each of
+ * its boxes' eight corners under the ground pushes the whole body out (the impulse
+ * above) and passes the part m_part / (m dt) x that impulse as a force, at the arm
+ * from the corner to the part's place (the game's order: place - corner); gravity
+ * pulls the part only while none of its corners touch, and a part that touches without
+ * an impulse is held up by 100000 x depth x dt^2 x its mass (the 0 damping of
+ * 0x08c855ec drops the speed term). The force along the arm and the torque are kept
+ * in the part's frame for the joints. A body deeper than 0.1 is lifted by the rest
+ * and counts as sunk (flag 0x80); any impulse sets contacts (2) and starts the down
+ * timer (8). */
+static void part_forces(Ragdoll *r, float dt, const RagGround *g)
+{
+    RagRigid *b = &r->b;
+    int hits_all = 0;
     r->depth = 0.0f;
     for (int i = 0; i < r->n_parts; i++) {
         RagPart *p = &r->part[i];
@@ -816,28 +895,80 @@ static void part_forces(Ragdoll *r, float dt)
         p->flags &= ~2u;
         rigid_clear_forces(&p->r);
         float wpos[3] = {p->r.m[12], p->r.m[13], p->r.m[14]};
-        float comw[3], t[3];
+        float comw[3], t[3], jw[3];
         m_point(comw, p->r.m, p->r.com);
+        m_dir(jw, p->r.m, p->jvec);
         m_dir(t, p->r.m, p->tsum);
         v3_scale(t, RAG_CHILD_TORQUE, t);
         v3_add(p->r.torque, p->r.torque, t);
-        /* the corners' ground contacts (FUN_08a391a8 / FUN_08a39334) go here: not
-         * ported yet, so no corner touches and gravity always pulls the part */
-        float g[3] = {0.0f, -(r->gravity * p->r.mass), 0.0f};
+        float deepest = 0.0f;
+        int touching = 0, hits = 0;
+        for (int bi = 0; bi < p->n_box; bi++) {
+            const RagBox *bx = &r->box[p->box[bi]];
+            for (int c = 0; c < 8; c++) {
+                float cw[3], depth;
+                RagContact k;
+                m_point(cw, p->r.m, bx->corner[c]);
+                if (!g || !ground_contact(g, b, cw, &k, &depth))
+                    continue;
+                if (deepest <= depth)
+                    deepest = depth;
+                touching++;
+                float J[3];
+                float j = resolve_impact(r, b, &k, J);
+                if (!(0.0f < j))
+                    continue;
+                hits_all++;
+                hits++;
+                if (RAG_IMPACT_LO < j / r->mass)
+                    r->flags |= 0x400;
+                float f[3], arm[3], n[3];
+                v3_scale(f, p->r.mass / (r->mass * dt), J);
+                v3_add(p->r.force, p->r.force, f);
+                v3_sub(arm, wpos, k.p);
+                v3_cross(t, arm, f);
+                v3_add(p->r.torque, p->r.torque, t);
+                v3_norm(n, arm);
+                v3_scale(t, v3_dot(n, f), n);
+                v3_add(along, along, t);
+                p->flags |= 2;
+            }
+        }
+        float gf[3] = {0.0f, -(r->gravity * p->r.mass), 0.0f};
+        if (touching > 0)
+            gf[1] = 0.0f;
         float arm[3], n[3], c[3];
         v3_sub(arm, comw, wpos);
-        v3_cross(c, arm, g);
+        if (0.0f < deepest && hits == 0) {
+            float a[3];
+            v3_add(a, b->spin, jw);
+            v3_cross(a, a, arm);
+            v3_add(a, a, b->vel);
+            gf[1] += p->r.mass * (RAG_HOLD_SPRING * deepest * dt * dt - a[1] * RAG_HOLD_DAMP * dt);
+        }
+        v3_cross(c, arm, gf);
         v3_add(p->r.torque, p->r.torque, c);
-        v3_add(p->r.force, p->r.force, g);
+        v3_add(p->r.force, p->r.force, gf);
         v3_norm(n, arm);
-        v3_scale(c, v3_dot(n, g), n);
+        v3_scale(c, v3_dot(n, gf), n);
         v3_add(along, along, c);
+        if (deepest <= r->depth)
+            deepest = r->depth;
+        r->depth = deepest;
         m_dir_t(p->flocal, p->r.m, along);
         m_dir_t(p->tlocal, p->r.m, p->r.torque);
     }
-    r->flags &= ~0x80u; /* sunk under 0.1: never without contacts */
-    r->flags &= ~2u;
-    rigid_derive(&r->b);
+    if (0.1f < r->depth) {
+        b->pos[1] += r->depth - 0.1f;
+        r->flags |= 0x80;
+    } else {
+        r->flags &= ~0x80u;
+    }
+    if (hits_all < 1)
+        r->flags &= ~2u;
+    else
+        r->flags |= 0x0au;
+    rigid_derive(b);
 }
 
 /* FUN_08a3c78c: the whole body's force and torque. */
@@ -1138,7 +1269,7 @@ static void settle(Ragdoll *r)
 }
 
 /* FUN_08a3c378: the sub-steps, then the settle test and the landing level. */
-static void step_run(Ragdoll *r, float dt, bool powered)
+static void step_run(Ragdoll *r, float dt, bool powered, const RagGround *g)
 {
     r->land_level = 0;
     r->flags &= ~0x800u;
@@ -1150,7 +1281,7 @@ static void step_run(Ragdoll *r, float dt, bool powered)
             r->down_t += h;
         part_matrices(r);
         box_centres(r);
-        part_forces(r, h);
+        part_forces(r, h, g);
         body_forces(r, h, powered);
         body_integrate(r, h);
         RagPart *root = &r->part[0];
@@ -1201,11 +1332,50 @@ static void step_run(Ragdoll *r, float dt, bool powered)
     r->impact = 0.0f;
 }
 
-void ragdoll_step(Ragdoll *r, float dt, bool powered)
+/* FUN_08a38ae0: once the ragdoll has stepped (flag 0x40), a push away from `from`:
+ * the direction across the ground from that point to the body's centre of mass
+ * (+0x63e0; straight +x when the point is under it) adds to this step's pushes
+ * (+0x6520, m x 300 each in the next step), the push flag 0x100 is set and its time
+ * (+0x6514) raised to 2/15 s when `start` (else nothing while it is under 2/15). */
+void ragdoll_push_from(Ragdoll *r, const float from[3], bool start)
+{
+    if (!(r->flags & 0x40))
+        return;
+    r->flags |= 0x100;
+    if (r->t6514 < 0.13333334f) {
+        if (!start)
+            return;
+        r->t6514 = 0.13333334f;
+    }
+    float d[3];
+    v3_sub(d, r->b.comw, from);
+    if (fabsf(d[0]) < 0.0001f && fabsf(d[2]) < 0.0001f)
+        d[0] = 1.0f;
+    v3_norm(d, d);
+    d[1] = 0.0f;
+    v3_add(r->push, r->push, d);
+}
+
+/* FUN_08a38a04: once the ragdoll has stepped, an impact at `at` against a surface
+ * facing `n`: the same impulse as a ground corner (0.4 bounce, 0.7 friction) on the
+ * whole body. */
+void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3])
+{
+    if (!(r->flags & 0x40))
+        return;
+    RagContact k;
+    v3_copy(k.p, at);
+    v3_copy(k.n, n);
+    v3_sub(k.arm, at, r->b.comw);
+    float J[3];
+    resolve_impact(r, &r->b, &k, J);
+}
+
+void ragdoll_step(Ragdoll *r, float dt, bool powered, const RagGround *g)
 {
     r->flags &= ~0x440u;
     if (r->state == 3)
-        step_run(r, dt, powered);
+        step_run(r, dt, powered, g);
     pose_from_parts(r);
 }
 

@@ -5072,22 +5072,29 @@ static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
     rag_apply(e);
 }
 
+/* The ground for the ragdoll's corners (world x, height, z = field x, height, y). */
+static float rag_ground(void *user, float x, float z, float n[3])
+{
+    const Battle *b = user;
+    if (n) {
+        n[0] = n[2] = 0.0f;
+        n[1] = 1.0f;
+        if (b->ground_normal)
+            b->ground_normal(b->ground_user, x, z, n);
+    }
+    return ground_at(b, x, z);
+}
+
 /* CBattleOke::UpdatePhysics while down (FUN_088407a0 -> FUN_08840998): the ragdoll
- * steps once a game frame, on the frames the scripts would have run. Until its ground
- * contacts are ported (FUN_08a3cbf4's corners), a body that sinks under the ground is
- * held at it (a stand-in). */
+ * steps once a game frame, on the frames the scripts would have run, its box corners
+ * meeting the map's ground. */
 static void rag_frame(Oke *o, float dt)
 {
     Ragdoll *r = &o->rag;
     OkeMotion *m = &o->motion;
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
-        ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0);
-        float g = ground_at(o->battle, r->b.pos[0], r->b.pos[2]);
-        if (r->b.pos[1] < g) {
-            r->b.pos[1] = r->place[1] = g;
-            if (r->b.vel[1] < 0.0f)
-                r->b.vel[1] = r->vel[1] = 0.0f;
-        }
+        RagGround g = {rag_ground, o->battle};
+        ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0, &g);
         m->frames++;
     }
     rag_apply(o);
@@ -5324,9 +5331,8 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     float ux = len > 0.0f ? s->vx / len : 0.0f, uy = len > 0.0f ? s->vy / len : 0.0f;
     if (knock) {
         react(e, 0x5b, DOWN_TIME);
-        if (e->rag_ok && mt == 4) {
-            /* FUN_08843ce8: the ragdoll, thrown along the knock-back (flyers only so
-             * far: the others still need the ragdoll's ground contacts) */
+        if (e->rag_ok) {
+            /* FUN_08843ce8: the ragdoll, thrown along the knock-back */
             float px, py;
             knock_dir(e, ux, uy, hx, hy, &px, &py);
             rag_begin(e, px, py, dmg, fall);
@@ -6021,9 +6027,9 @@ static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const 
  * damaging barricade) facing in, at bone 0 (FUN_0883d5c0 +0x30) moved onto the wall,
  * and on a damaging barricade the OKE loses 50 HP (FUN_0883e2a4) once a frame.
  * Not ported: +0xaf10 = 1 (FUN_0883e290; its reader isn't found), the ground step
- * +0xb5c0 (the port has none: taken as 0), and a knocked-down body (+0xb6ac 2) is
- * pushed through its ragdoll (FUN_08a38ae0 / FUN_08a38a04) in the game, which the
- * port doesn't have: it gets the plain push. */
+ * +0xb5c0 (the port has none: taken as 0). A knocked-down body (+0xb6ac 2) gets no
+ * plain push: its ragdoll is pushed and bounced instead (FUN_08a38ae0 /
+ * FUN_08a38a04, see the code below). */
 float battle_wall_push(float move_in)
 {
     float d = move_in < 0.0f ? move_in : 0.0f; /* min(n . +0xb5c0 = 0, n . +0xb030) */
@@ -6053,24 +6059,54 @@ static void wall_frame(Battle *b)
         if (o->motion.s && o->motion.skel_ok)
             oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
         to_field(o, p, at);
-        bool hit = false;
+        bool hit = false, wall_x = false, wall_y = false, out_x = false, out_y = false;
+        float nx = 0.0f, ny = 0.0f; /* the walls' inward normals */
         if (mx + hx > c + half) {
+            nx = -1.0f;
             o->push_x -= battle_wall_push(-vx);
             add_fx_dir(b, effect, c + half, at[1], at[2], (const float[3]){-1.0f, 0.0f, 0.0f});
-            hit = true;
+            hit = wall_x = true;
+            out_x = vx > 0.0f;
         } else if (mx - hx < c - half) {
+            nx = 1.0f;
             o->push_x += battle_wall_push(vx);
             add_fx_dir(b, effect, c - half, at[1], at[2], (const float[3]){1.0f, 0.0f, 0.0f});
-            hit = true;
+            hit = wall_x = true;
+            out_x = vx < 0.0f;
         }
         if (my + hy > c + half) {
+            ny = -1.0f;
             o->push_y -= battle_wall_push(-vy);
             add_fx_dir(b, effect, at[0], at[1], c + half, (const float[3]){0.0f, 0.0f, -1.0f});
-            hit = true;
+            hit = wall_y = true;
+            out_y = vy > 0.0f;
         } else if (my - hy < c - half) {
+            ny = 1.0f;
             o->push_y += battle_wall_push(vy);
             add_fx_dir(b, effect, at[0], at[1], c - half, (const float[3]){0.0f, 0.0f, 1.0f});
-            hit = true;
+            hit = wall_y = true;
+            out_y = vy < 0.0f;
+        }
+        if (hit && o->rag_on) {
+            /* a knocked-down body (+0xb6ac 2): no plain push; its ragdoll is pushed
+             * from bone 0's place moved out through each wall (FUN_08a38ae0, the shift
+             * of the first wall kept for the second), and when it moves outward it
+             * bounces off the wall (FUN_08a38a04 at bone 0 with the inward normal) */
+            Ragdoll *r = &o->rag;
+            float bone0[3] = {r->place[0], r->place[1], r->place[2]}, from[3] = {bone0[0], bone0[1], bone0[2]};
+            o->push_x = o->push_y = 0.0f;
+            if (wall_x) {
+                from[0] -= nx;
+                ragdoll_push_from(r, from, true);
+            }
+            if (wall_y) {
+                from[2] -= ny;
+                ragdoll_push_from(r, from, true);
+            }
+            if (out_x)
+                ragdoll_hit_plane(r, bone0, (const float[3]){nx, 0.0f, 0.0f});
+            if (out_y)
+                ragdoll_hit_plane(r, bone0, (const float[3]){0.0f, 0.0f, ny});
         }
         if (hit && b->barricade == 2)
             lose_hp(o, 50);

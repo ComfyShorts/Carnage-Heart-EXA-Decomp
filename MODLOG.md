@@ -6,6 +6,37 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Knock-down ragdoll, part 2: ground contacts, every body uses it (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-ragdoll-ground` (not merged)
+- **What changed:** `src/game/ragdoll.c`: the box corners meet the ground
+  (`FUN_08a3cbf4` with `FUN_08a391a8` / `FUN_08a39334`): impulses with 0.4 bounce and
+  0.7 friction on the whole body, the part forces and torques they give, no gravity on
+  a touching part, the 100000 x depth x dt^2 hold, the lift above 0.1 deep, the sunk /
+  contact / down-timer / hard-hit flags. `ragdoll_step` takes the ground.
+  `src/game/terrain.c` `terrain_normal` (the cell triangle's plane, `FUN_08860018`),
+  `battle.c` passes it as `Battle.ground_normal`. `battle_sim.c`: every body's
+  knock-down now runs the ragdoll (the 2.5 s stand-in stays only for a body without a
+  skeleton), and the stand-in ground clamp is gone. `tests/battle_test.c`:
+  `battle_ragdoll` knocks down a ground body and every body on flat ground;
+  `battle_keep_target`'s Attack case turns Knock Down off (A was hit and its ragdoll
+  threw it out of the 50 units the case is about).
+- **Why:** owner's four-part ragdoll plan; walkers and hovers kept a 2.5 s tilt.
+- **Real or guess or not tested:** read from the machine code. Not tested on Windows,
+  not compared with PPSSPP. Cloud: all 37 bodies come to rest and stand up in
+  0.57-1.03 s; all tests pass except the known cloud-only failures.
+- **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` ("Knock-down ragdoll", hit and contact rows)
+- **Fix after the first Windows test:** PPSSPP bounced downed bodies off the
+  barricade, the port let them fly out (176.5 from the middle against 90.6). Now the
+  barricade wall code (`FUN_08865a2c`) pushes a downed body's ragdoll
+  (`FUN_08a38ae0`) and bounces it off the wall when it moves outward (`FUN_08a38a04`,
+  the same impulse as the ground). `battle_ragdoll` case 6: 88.0 with it, 108.1
+  without.
+- **Known gaps:** hits on a downed body and landing damage (part 3), OKE contacts
+  (part 4).
+
 ## 2026-12-20: Knock-down ragdoll, part 1: flyers are thrown and hover (gap 2)
 
 - **Date:** 2026-12-20
