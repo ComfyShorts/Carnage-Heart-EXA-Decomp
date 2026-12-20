@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Every hit knocks a flyer down, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-flyer-knock` (not merged)
+- **What changed:** `src/game/battle_sim.c` `receive_hit`: the knock-down choice follows
+  `FUN_0884d284`. Any hit knocks a flyer (move type 4) down; a big hit always knocks
+  down a body off the ground that neither hovers nor flies. The game's extra random draw
+  for the heavier fall is made (unused by the stand-in). With Knock Down off, a hit that
+  would knock down flinches instead, unless the body is a flyer or off the ground and
+  not hovering. `tests/battle_test.c`: `battle_hit_reactions` case 6 (a small hit on
+  body 25, with and without Knock Down off); `battle_fire_turn`'s aim-point case now
+  ends the shots before they hit, so a random flinch can't move the target's boxes.
+- **Why:** Windows recording of the Avalanche against the still flyer (body 25):
+  per-hit damage and bomblet counts matched PPSSPP, but PPSSPP's flyer was knocked down
+  by all 40 hits that found it standing (the port's 10 of 59). Staying level, the port's
+  flyer let waiting drones fire together (4.07 volleys by 15 s against 1.80), so the
+  damage came sooner.
+- **Real or guess or not tested:** read from the game's code. Not tested on Windows,
+  not compared with PPSSPP. Cloud: case 6 fails on main and passes now; all battle tests
+  pass.
+- **How to test:** `./build/pc-m32/chexa-battle-test --hit-reactions -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (hit reactions row)
+- **Known gaps:** the fall itself is still the port's 2.5 s stand-in. In PPSSPP the
+  ragdoll throws the flyer 8-70 units, its height swings about 13 over 2 s and it is
+  down 15-30 frames; the port keeps it level. That is the parked ragdoll item, and may
+  leave the volley timing different.
+
 ## 2026-12-20: The lead uses the target's averaged velocity (gap 2)
 
 - **Date:** 2026-12-20

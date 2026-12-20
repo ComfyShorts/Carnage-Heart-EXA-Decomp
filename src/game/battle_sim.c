@@ -5152,10 +5152,39 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
         t *= 2;
     bool big = dmg > t, huge = dmg > 3 * t;
     Battle *b = e->battle;
-    bool knock = big && ((rnd(b) & 7) == 0 || huge);
-    if (b->damage_off[0]) /* Knock Down off (CBattleParam +0x18, FUN_08851d30): no fall */
+    int mt = e->motion.move_type; /* +0xb6b0 */
+    bool up = e->motion.airborne || e->down_left > 0.0f; /* +0xb6ac != 0 */
+    /* FUN_0884d284: a big hit knocks down 1 in 8, or always when huge, or always on a
+     * body off the ground that neither hovers (+0xb6b0 2) nor flies (4); any hit knocks
+     * a flyer (+0xb6b0 4) down. A small hit flinches 1 in 20. Then, unless the hit is
+     * huge, one more draw (1 in 8) picks the heavier fall (FUN_08843ce8's third
+     * argument, not used by the port's stand-in). Before 2026-12-20 the port had no
+     * flyer or airborne rule: Windows (Avalanche on body 25) had PPSSPP's flyer knocked
+     * down by all 40 hits, the port's by 10 of 59. */
+    bool knock, flinch = big;
+    if (big) {
+        knock = (rnd(b) & 7) == 0 || huge;
+        if (mt != 2 && mt != 4 && up)
+            knock = true;
+    } else {
         knock = false;
-    bool flinch = big || rnd(b) % 20 == 0;
+        if (rnd(b) % 20 == 0)
+            flinch = true;
+    }
+    if (!(big && huge))
+        (void)rnd(b);
+    if (mt == 4)
+        knock = true;
+    /* The game also knocks an already knocked-down body (+0xb6ac 2), which pushes its
+     * ragdoll; the port has none, so that body is left lying (below). */
+    if (knock && e->down_left > 0.0f)
+        knock = false;
+    if (knock && b->damage_off[0]) {
+        /* Knock Down off (CBattleParam +0x18, FUN_0887e260): no fall; it flinches
+         * instead, unless off the ground (and not hovering) or a flyer */
+        knock = false;
+        flinch = !((up && mt != 2) || mt == 4);
+    }
     /* No flinch off the ground (+0xb6ac) or while a script's lift runs (+0xb640, set
      * by 0x20e: push_t[4]), unless the body hovers (+0xb6b0 2). A knocked-down body
      * (+0xb6ac 2) takes the knock-down branch in the game, which pushes its ragdoll
