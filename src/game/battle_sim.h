@@ -16,6 +16,7 @@
 #include "okedb.h"
 #include "pgchip.h"
 #include "pgcounter.h"
+#include "ragdoll.h"
 
 #define FIELD 720.0f        /* square arena = the terrain's 720 x 720 world units */
 #define OKE_RADIUS 12.0f
@@ -197,6 +198,11 @@ typedef struct Oke {
     int dbg_len, dbg_script, dbg_pc, dbg_queue, dbg_segs;
     int dbg_attack; /* the attack script being traced, -1 none */
     float dbg_attack_x, dbg_attack_y, dbg_attack_heading, dbg_attack_top, dbg_attack_t0;
+    /* The knock-down ragdoll (CRagdoll at +0x20e0, ragdoll.c): rag_ok once it is set
+     * up (FUN_08a3a5fc), rag_on while it throws the body (+0xb6ac = 2). Only flyers
+     * (movement type 4) use it so far; the others keep the stand-in fall. */
+    bool rag_ok, rag_on;
+    Ragdoll rag;
 } Oke;
 
 typedef struct Shot {
