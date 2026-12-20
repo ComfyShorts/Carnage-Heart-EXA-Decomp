@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: The aim builds up a frame later, at 30 Hz, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-arm-raise` (not merged)
+- **What changed:** `src/game/battle_sim.c`: `update_turret` (`FUN_088509bc`) now
+  runs once a 30 Hz frame at the end of `oke_sight_step`, before the chips, instead
+  of after them in every 60 Hz `oke_step`. `tests/battle_test.c`: `battle_fire_turn`
+  checks Ferdiad's aim weight (0, 0.12, 0.24 at the end of frames 0-2 after Start
+  Reticle) and that the launcher's pitch settles at frame 10; `battle_gun_aim`'s
+  put-away check now steps one game frame (two 1/60 s steps). `docs/battle.md`.
+- **Why:** Windows, frame by frame against PPSSPP: when a weapon is readied the
+  port's launcher reached its aim 2-3 frames early. Its aim weight rose in the chip's
+  own frame (PPSSPP: the next frame) and its mounts stepped every 60 Hz step, half a
+  frame ahead.
+- **Real or guess or not tested:** frame order read from the game's code
+  (`FUN_0884fa9c` ends with `FUN_088509bc`). Cloud: weight 0 / 0.12 / 0.24, pitch done
+  at frame 10 (PPSSPP 10, before 8 on Windows); torso with the target 45 degrees
+  right done at frame 13 (PPSSPP 15). Full ctest passes except the 3 known cloud
+  failures. Not tested on Windows, not compared with PPSSPP since the change. Left:
+  first mount steps and torso frames 2-3 differ by a few degrees; aim script start
+  frame (see docs/battle.md).
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-20: The torso stays on the target after a launcher volley (gap 2)
 
 - **Date:** 2026-12-20
