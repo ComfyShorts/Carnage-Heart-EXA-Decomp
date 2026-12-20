@@ -5259,6 +5259,28 @@ static int walk_speed_test(int verbose)
             printf("%s walk body %d: %.2f units/s (PPSSPP %.2f), height %.2f..%.2f\n", ok ? "  " : "FAIL", k_walk[k].body,
                    speed, k_walk[k].want, hl, hh);
     }
+    /* CBattleOkeObserver (FUN_0883a768): a Move ends when the 3D path its place took
+     * (sway and bob included) reaches the amount - 0.5, so it stops short of the
+     * amount in a straight line. PPSSPP (Windows, 2026-12-20), Move 150 forward: Ferdiad
+     * 6.40 s, body 1 4.67 s, body 14 2.53 s, body 32 3.37 s, 141-149 units. Before, the
+     * port measured the straight line: 6.63 / 4.97 / 2.63 / 3.40 s, all ~150 units. */
+    static const struct { int body; float want; } k_move[] = {{31, 6.40f}, {1, 4.67f}, {14, 2.53f}, {32, 3.37f}};
+    for (size_t k = 0; k < 4; k++) {
+        sw_setup(&b, k_move[k].body, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        b.oke[1].x = o->x + 300.0f;
+        o->base.ops->move(&o->base, 2, 150);
+        float x0 = o->x, y0 = o->y;
+        int f;
+        for (f = 0; f < 20 * 60 && o->act != ACT_NONE; f++)
+            battle_sim_step(&b, SW_DT / 2.0f);
+        float t = (float)f / 60.0f, d = hypotf(o->x - x0, o->y - y0);
+        bool ok = fabsf(t - k_move[k].want) < 0.05f && d > 140.0f && d < 149.5f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s move 150 body %d: %.3f s (PPSSPP %.2f), %.2f units in a line\n", ok ? "  " : "FAIL", k_move[k].body,
+                   t, k_move[k].want, d);
+    }
     return fails ? -1 : 1;
 }
 

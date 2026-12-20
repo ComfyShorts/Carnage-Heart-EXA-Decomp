@@ -124,7 +124,9 @@ typedef struct Oke {
     OkeMotion motion;
     bool scripted;     /* the current ACT_MOVE / ACT_TURN runs a motion script */
     float obs_amount;  /* CBattleOkeObserver: distance or angle to cover */
-    float obs_x, obs_y, obs_turned, obs_last_heading;
+    /* a Move's observer adds up the 3D path its place takes, once per frame (+0xb434
+     * total, +0xb440 last place); a turn's adds up the angle */
+    float obs_x, obs_y, obs_h, obs_moved, obs_turned, obs_last_heading;
     /* Weapons: the hardware block's five slots (+0x258 ids, +0x26c ammo,
      * CHardwareDataBase FUN_089ed2dc / FUN_089ed3a8), as CBattleOke copies them into
      * its weapon slots at +0xa2c0 (0x80 bytes each). */
