@@ -18,6 +18,7 @@
 #define RAG_SPIN_MAX 1440.0f    /* 0x08c855d0, degrees a second */
 #define RAG_THROW_MIN 70.0f     /* 0x08c855d4 */
 #define RAG_THROW_MAX 100.0f    /* 0x08c855d8 */
+#define RAG_HIT_SHARE 50        /* 0x08c855dc (an int, percent of the mass) */
 #define RAG_IMPACT_LO 20.0f     /* 0x08c855e0 */
 #define RAG_IMPACT_HI 50.0f     /* 0x08c855e4 */
 #define RAG_CHILD_TORQUE 0.1f   /* 0x08c855f0 */
@@ -1369,6 +1370,36 @@ void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3])
     v3_sub(k.arm, at, r->b.comw);
     float J[3];
     resolve_impact(r, &r->b, &k, J);
+}
+
+/* FUN_08a38800: a hit on a body that is down. Once the ragdoll has stepped, an
+ * impulse of (70 + 30 x f x (1 - w)) x m x 0.5 along `dir`, f = (damage - 30) / 170
+ * and w = (m - 1800) / 36400 each kept to 0-1 (m the ragdoll's mass, the card's
+ * weight), at `at`: the whole body's velocity and spin take it, the down timer starts
+ * again (+0x6508 = 0) and the mode is set again as a fall (FUN_08a38c48(1, 0): a flyer
+ * stops hovering, the timer halves but never below what is left). */
+void ragdoll_hit(Ragdoll *r, const float at[3], int damage, const float dir[3])
+{
+    if (!(r->flags & 0x40))
+        return;
+    float arm[3];
+    v3_sub(arm, at, r->b.comw);
+    float f = (float)(damage - 30) / 170.0f;
+    f = f < 1.0f ? (f < 0.0f ? 0.0f : f) : 1.0f;
+    float w = (r->mass - 1800.0f) / 36400.0f;
+    w = w < 1.0f ? (w < 0.0f ? 0.0f : w) : 1.0f;
+    float j = ((RAG_THROW_MAX - RAG_THROW_MIN) * f * (1.0f - w) + RAG_THROW_MIN) * r->mass * ((float)RAG_HIT_SHARE / 100.0f);
+    if (j <= 0.0f)
+        return;
+    float J[3], t[3];
+    v3_scale(J, j, dir);
+    v3_scale(t, 1.0f / r->mass, J);
+    v3_add(r->b.vel, r->b.vel, t);
+    v3_cross(t, arm, J);
+    m3_vec(t, r->b.Iwinv, t);
+    v3_add(r->b.spin, r->b.spin, t);
+    r->down_t = 0.0f;
+    set_mode(r, true, false);
 }
 
 void ragdoll_step(Ragdoll *r, float dt, bool powered, const RagGround *g)
