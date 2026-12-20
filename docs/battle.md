@@ -2197,8 +2197,8 @@ Unverified points:
   battle seeds its random numbers with it (`DAT_08ccd830`, `FUN_0885ecd4`). Before
   this the port took a seed made from the enemy leader's name and the map, so every
   battle with the same opponent and map rolled the same dice. Windows (PR 232): the
-  port's one-hit flyer falls were the heavier fall (1.0 s, 31 frames) in almost every
-  run, the same throw repeating, where PPSSPP's were 15 frames in 4 of 5. The timer
+  port's one-hit flyer falls were the heavier fall (1.0 s, 31 frames) in 12 of 16,
+  the same throw repeating, where PPSSPP's were 15 frames in 3 of 4 (1 in 8 expected). The timer
   code itself matches the game (`FUN_08a38c48`, `FUN_08a38800`, the rest test in
   `FUN_08a3c378`, the 1-in-8 pick in `FUN_0884d284`; body 25's stagger value is 20).
   The port now draws a new seed in `resolve_stage` (`battle_menu.c`) and keeps it in

@@ -18,7 +18,7 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** Windows (PR 232) had the port's downed flyers stay down 31 frames where
   PPSSPP's took 15-24. The ragdoll's timer code matches the game; the port's seed came
   from the enemy leader's name and the map, so the same 1-in-8 "heavier fall" came up
-  in almost every run. The game seeds each battle from the clock (`FUN_08b04698`,
+  in 12 of 16 one-hit falls (PPSSPP: 1 of 4). The game seeds each battle from the clock (`FUN_08b04698`,
   `FUN_0887e46c`, `FUN_0885ecd4`).
 - **Real or guess or not tested:** read from the export. Cloud: two runs of the same
   story battle logged different seeds. Not tested on Windows, not compared with PPSSPP.
