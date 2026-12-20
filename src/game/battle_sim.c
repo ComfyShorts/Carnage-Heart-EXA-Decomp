@@ -2770,8 +2770,9 @@ static void update_turret(Oke *o, float dt)
     }
     o->aim_w = fminf(1.0f, o->aim_w + rate);
     float tx, ty, tz;
-    /* the sight's point (+0x40, FUN_0883c3f8), as FUN_0883c298 keeps it */
-    shot_target(o, 0.0f, &tx, &ty, &tz);
+    /* the sight's point (+0x40, FUN_0883c3f8), as FUN_0883c298 set it at the start
+     * of this frame's sight part */
+    tx = o->sight_pt[0], ty = o->sight_pt[1], tz = o->sight_pt[2];
     /* the target in the body frame (x left, y up, z forward) */
     float h = o->heading * DEG, dx = tx - o->x, dy = ty - o->y;
     float target[3] = {-(dx * cosf(h) + dy * sinf(h)), 0.0f, dx * sinf(h) - dy * cosf(h)};
@@ -4317,6 +4318,12 @@ static void oke_sight_step(Oke *o, float dt)
 {
     drop_lost_targets(o);
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
+        /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
+         * fire state as the last frame left them, so the mounts (FUN_088509bc, later
+         * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
+         * holds what +0x70 had a frame earlier). The game leads the target here when
+         * the gun is up and the slot's +0x58 is 0 (unread); the mounts don't lead. */
+        shot_target(o, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
         aim_hold(o);
         if (o->stun_left <= 0.0f) { /* FUN_0884a8d4: no sight while stunned */
             fire_control_frame(o);
