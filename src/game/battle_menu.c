@@ -1439,6 +1439,16 @@ static void resolve_stage(BattleSetup *s)
     if (s->land_seed_set)
         SDL_Log("[battle-menu] stage %d: land seed 0x%08X (%s)", s->stage, (unsigned)s->land_seed,
                 mode == 1 ? "random" : "the stage's");
+    /* The battle's own seed (CBattleParam +0x6d0, FUN_0887e46c): every flow that
+     * starts a battle sets it from the clock-based seed FUN_08b04698 (Battle Arena
+     * FUN_088098e0, FUN_08819478, FUN_08823774, the Test Program's FUN_088754d8 ...),
+     * and the battle seeds its random numbers (DAT_08ccd830, the knock-downs' and
+     * flinches' dice) with it (FUN_0885ecd4). So no two battles roll the same. The
+     * setup keeps it, so a restart, a replay and the other PCs of a network battle
+     * roll the same numbers (the game's restart wasn't traced). */
+    s->battle_seed_set = true;
+    s->battle_seed = (uint32_t)SDL_rand_bits();
+    SDL_Log("[battle-menu] battle seed 0x%08X", (unsigned)s->battle_seed);
 }
 
 /* `own`: the OKE in progress from Software Setup (the port's option), -1 none. When it
@@ -1538,7 +1548,7 @@ static void build_arena_battle(void)
  * the map and the land's seed handed to CPresetStage::CreateLand (FUN_08a35844).
  * The seed replaces the file's where the stage takes a seed (+8 == 1, every Select
  * Map stage); a stage with its own (+8 == 2) keeps it (guess: CreateLand's use of its
- * argument isn't traced). The battle's own seed at +0x6d0 has no port counterpart. */
+ * argument isn't traced). The battle's own seed (+0x6d0) is a new random one, as for every battle (resolve_stage). */
 static void build_match_battle(const MatchBattle *mb)
 {
     BattleSetup *s = &g.setup;

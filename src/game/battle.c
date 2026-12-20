@@ -569,6 +569,8 @@ static bool start_battle(void)
     for (const char *c = lead->path[0] ? lead->path : lead->label; *c; c++)
         seed = seed * 31u + (uint8_t)*c;
     seed ^= (uint32_t)set->map;
+    if (set->battle_seed_set) /* CBattleParam +0x6d0 -> DAT_08ccd830 (FUN_0885ecd4) */
+        seed = set->battle_seed;
     if (g.play)
         seed = g.play->seed;
     g_b.sound = battle_sound;
