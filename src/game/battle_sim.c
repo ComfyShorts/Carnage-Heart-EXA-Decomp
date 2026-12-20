@@ -2741,10 +2741,13 @@ static bool bone_under(const OkeScripts *s, int b, int top)
  * aims the firing slot (a port choice, not changed).
  * Port's choices: the origin is the mount bone's pivot (the game uses the slot's
  * +0x30 point, from the previous frame's muzzle), the yaw is measured once the pitch
- * is applied as the game does, the frames are this frame's skeleton before the
- * motion step (the game reads the model's matrices from the last draw); the
+ * is applied as the game does, the frames are the skeleton as the last frame left
+ * it (the game reads the model's matrices from the last draw); the
  * lock-on cases of the slot test (FUN_0885669c type 6 with FUN_0883a4d8, +0xb120) and
  * the sight's snap flag (FUN_0883c9a8) aren't modelled. */
+/* Runs once a 30 Hz frame in the sight part of the frame (oke_sight_step), as
+ * FUN_088509bc closes FUN_0884fa9c: before the chips, so a Start Reticle's weight
+ * starts to rise the next frame (PPSSPP, 2026-12-20). */
 static void update_turret(Oke *o, float dt)
 {
     OkeMotion *m = &o->motion;
@@ -4327,6 +4330,7 @@ static void oke_sight_step(Oke *o, float dt)
          * step x 2 x body +0x38 / 100 while the fire control is in state 3 and drops
          * to 0 at once otherwise. */
         o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + o->raise_rate / 30.0f) : 0.0f;
+        update_turret(o, 1.0f / 30.0f);
     }
     o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
 }
@@ -4390,7 +4394,6 @@ static void oke_step(Oke *o, float dt)
         out_of_energy(o);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
         emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
-    update_turret(o, dt);
     if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
         o->motion.ground = ground_at(o->battle, o->x, o->y);

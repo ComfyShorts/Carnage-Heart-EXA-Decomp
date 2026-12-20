@@ -2850,10 +2850,12 @@ static int gun_aim_test(int verbose)
         bad++;
         printf("FAIL: the Agrios' weapon 2 has no separate aim bone\n");
     }
-    /* put away: the aiming turns go off at once */
+    /* put away: the aiming turns go off at the next game frame (FUN_088509bc runs
+     * once a 30 Hz frame, in the sight part: two 1/60 s steps) */
     o->readied = -1;
     o->aiming = false;
     o->firing = -1;
+    battle_sim_step(&b, DT);
     battle_sim_step(&b, DT);
     ok = o->motion.ext_w[bone] == 0.0f;
     bad += !ok;
@@ -5199,6 +5201,7 @@ static void chip_next_frame(int (*fn)(Oke *o))
     g_battle_chip_hook = chip_once;
 }
 static int shoot_launcher_3(Oke *o) { return o->base.ops->shoot_reticle(&o->base, 1, 0, 3, 0); }
+static int ready_slot1(Oke *o) { return o->base.ops->start_reticle(&o->base, 0); }
 static int shoot_slot2_6(Oke *o) { return o->base.ops->shoot_reticle(&o->base, 2, 0, 6, 0); }
 
 static int fire_turn_test(int verbose)
@@ -5245,6 +5248,42 @@ static int fire_turn_test(int verbose)
         if (verbose || !ok)
             printf("%s %s: chip %d, turned %.1f degrees at most, target %.1f off the facing at 1.5 s (want %s)\n",
                    ok ? "  " : "FAIL", k[i].name, res, most, off, k[i].turns ? "turned to it" : "no turn");
+    }
+    /* FUN_088509bc runs in the sight part of the game's frame (FUN_0884fa9c), before
+     * the chips, once a 30 Hz frame: Start Reticle's aim weight (+0xb108) starts to
+     * rise the frame after the chip's and the mounts step a whole frame at a time.
+     * PPSSPP, Ferdiad, Lightning Stunner, Start Reticle alone (2026-12-20): weight 0,
+     * 0.12, 0.24 at the end of frames 0-2, the launcher's pitch within 0.2 degrees of
+     * its end at frame 10; the port raised it in the chip's own frame and was done
+     * at 8. */
+    {
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 0.0f, 120.0f);
+        float ex = e->x, ey = e->y;
+        for (int f = 0; f < 40; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+        }
+        chip_next_frame(ready_slot1);
+        float w[3] = {-1.0f, -1.0f, -1.0f}, pitch[24];
+        for (int f = 0; f < 24; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            if (f < 3)
+                w[f] = o->aim_w;
+            pitch[f] = o->mount_turn[0][0];
+        }
+        int done = -1;
+        for (int f = 23; f >= 0 && fabsf(pitch[f] - pitch[23]) < 0.2f * 0.017453292f; f--)
+            done = f;
+        bool ok = g_chip_res == 0 && fabsf(w[0]) < 1e-4f && fabsf(w[1] - 0.12f) < 1e-4f &&
+                  fabsf(w[2] - 0.24f) < 1e-4f && done == 10;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Ferdiad readies its launcher: aim weight %.3f %.3f %.3f at the end of frames 0-2 (want 0, 0.12, "
+                   "0.24), launcher pitch settled at frame %d (want 10)\n",
+                   ok ? "  " : "FAIL", w[0], w[1], w[2], done);
     }
     /* FUN_088509bc: while the launcher's fire script plays, no mount is aimed, so the
      * launcher's bone (left out of the weapon poses) shows the body layer's: Ferdiad's
