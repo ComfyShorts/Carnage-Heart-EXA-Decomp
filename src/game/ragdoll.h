@@ -124,6 +124,11 @@ void ragdoll_step(Ragdoll *r, float dt, bool powered, const RagGround *g);
 /* FUN_08a38690: settled (the running flag is off). */
 bool ragdoll_settled(const Ragdoll *r);
 
+/* FUN_08a38ae0: push the body away from a point (across the ground) next step. */
+void ragdoll_push_from(Ragdoll *r, const float from[3], bool start);
+/* FUN_08a38a04: an impact at a point against a surface facing n (unit). */
+void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3]);
+
 /* The script to stand up with and the facing (R +0x10) once settled
  * (FUN_08a38724). */
 int ragdoll_getup(const Ragdoll *r, float q[4]);

@@ -2120,6 +2120,16 @@ What parts 1 and 2 port, read from the machine code:
   impulse sets the contact flag (2) and starts the down timer (flag 8). An impulse
   over 20 per unit of mass marks a hard hit (0x400), and the biggest impulse is kept
   for the landing level (used by part 3).
+- **Barricade walls** (`FUN_08865a2c` for a knocked-down body, `+0xb6ac` 2): no plain
+  push. For each wall it reaches, its ragdoll is pushed away from bone 0's place moved
+  1 out through that wall (`FUN_08a38ae0`: the direction across the ground to the
+  body's centre of mass, m x 300 in the next step, push time raised to 2/15 s; the
+  first wall's shift is kept for the second), and when its frame's move goes outward
+  it bounces off the wall: the ground's impulse (0.4 bounce, 0.7 friction) at bone 0
+  with the wall's inward normal (`FUN_08a38a04`). Windows (PR 231, before this):
+  PPSSPP kept every downed body's root within 90.6 of the middle of a 180 map; the
+  port let them fly out to 176.5. Test: `battle_ragdoll` case 6 (cloud: 88.0 with the
+  bounce, 108.1 without it). Not compared with PPSSPP since the change.
 - **Rest for ground bodies**: checked only while sunk (flag 0x80); it rests when its
   speed is under 12 and its spin under 1.2, or when 0.5 s have passed since the first
   contact. It faces the way its back or front points and stands up with 0x5f (face
@@ -2147,9 +2157,7 @@ Unverified points:
   throw farther or fall can't match PPSSPP hit by hit.
 - A body hit again while down is left alone (the game pushes its ragdoll: part 3).
 - No landing damage yet (part 3), and other OKEs don't push a downed body (part 4).
-- The ragdoll's place isn't kept inside the arena (the game's code for this wasn't
-  found yet), and off the map's edge the port's ground keeps the edge height where the
-  game's is 0.
+- Off the map's edge the port's ground keeps the edge height where the game's is 0.
 - The port's older ground-slope helper (`ground_normal` in `battle_sim.c`, used by
   mines and bullets) is a finite-difference stand-in; the ragdoll uses the exact
   triangle normal (`terrain_normal`).

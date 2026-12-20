@@ -28,8 +28,14 @@ requests on GitHub are the record of what reached `main`.
   0.57-1.03 s; all tests pass except the known cloud-only failures.
 - **How to test:** `./build/pc-m32/chexa-battle-test --ragdoll -v --disc <disc>`.
 - **Docs updated:** `docs/battle.md` ("Knock-down ragdoll", hit and contact rows)
+- **Fix after the first Windows test:** PPSSPP bounced downed bodies off the
+  barricade, the port let them fly out (176.5 from the middle against 90.6). Now the
+  barricade wall code (`FUN_08865a2c`) pushes a downed body's ragdoll
+  (`FUN_08a38ae0`) and bounces it off the wall when it moves outward (`FUN_08a38a04`,
+  the same impulse as the ground). `battle_ragdoll` case 6: 88.0 with it, 108.1
+  without.
 - **Known gaps:** hits on a downed body and landing damage (part 3), OKE contacts
-  (part 4); the ragdoll isn't kept inside the arena.
+  (part 4).
 
 ## 2026-12-20: Knock-down ragdoll, part 1: flyers are thrown and hover (gap 2)
 

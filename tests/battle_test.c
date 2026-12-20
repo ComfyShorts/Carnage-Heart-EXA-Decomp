@@ -5153,6 +5153,46 @@ static int ragdoll_test(int verbose)
                    ok ? "  " : "FAIL", body, e->motion.move_type, why, rag ? "ragdoll" : "NO ragdoll", frames * SW_DT,
                    e->motion.script, low, top, moved);
     }
+    /* 6. a knocked-down body thrown at the barricade (map 180, walls 90 either side of
+     * the middle) bounces off it (FUN_08865a2c -> FUN_08a38ae0 / FUN_08a38a04). PPSSPP
+     * (Windows, PR 231): no downed body's root past 90.6 from the middle; the port
+     * without the bounce reached 176.5. */
+    for (int k = 0; k < 2; k++) {
+        sw_setup(&b, 1, 0, 0, 0);
+        b.shot_end = hr_end;
+        b.map_size = 180.0f;
+        b.barricade = 1;
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        float c = FIELD * 0.5f;
+        o->x = c;
+        o->y = c;
+        e->x = c + (k == 0 ? 70.0f : 0.0f);
+        e->y = c + (k == 0 ? 0.0f : 70.0f);
+        for (int f = 0; f < 30; f++)
+            battle_sim_step(&b, SW_DT);
+        float lo[3], hi[3];
+        oke_bounds(e, lo, hi);
+        float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        float deg = k == 0 ? 90.0f : 180.0f; /* towards +x, towards +y */
+        int why = 0;
+        static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
+        for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
+            why = hr_shot(&b, deg, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
+        bool rag = e->rag_on;
+        float far = 0.0f;
+        int frames = 0;
+        while (e->rag_on && frames < 300) {
+            battle_sim_step(&b, SW_DT);
+            frames++;
+            far = fmaxf(far, fmaxf(fabsf(e->rag.place[0] - c), fabsf(e->rag.place[2] - c)));
+        }
+        bool ok = why == SHOT_END_OKE && rag && !e->rag_on && far < 100.0f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s thrown at the %s wall: %s, root at most %.1f from the middle (wall 90, want under 100), up "
+                   "after %.2f s\n",
+                   ok ? "  " : "FAIL", k == 0 ? "+x" : "+y", rag ? "ragdoll" : "NO ragdoll", far, frames * SW_DT);
+    }
     printf("ragdoll: %d bodies, %d failures\n", bodies, fails);
     return fails || bodies == 0 ? -1 : 1;
 }

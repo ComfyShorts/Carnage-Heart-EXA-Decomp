@@ -1332,6 +1332,45 @@ static void step_run(Ragdoll *r, float dt, bool powered, const RagGround *g)
     r->impact = 0.0f;
 }
 
+/* FUN_08a38ae0: once the ragdoll has stepped (flag 0x40), a push away from `from`:
+ * the direction across the ground from that point to the body's centre of mass
+ * (+0x63e0; straight +x when the point is under it) adds to this step's pushes
+ * (+0x6520, m x 300 each in the next step), the push flag 0x100 is set and its time
+ * (+0x6514) raised to 2/15 s when `start` (else nothing while it is under 2/15). */
+void ragdoll_push_from(Ragdoll *r, const float from[3], bool start)
+{
+    if (!(r->flags & 0x40))
+        return;
+    r->flags |= 0x100;
+    if (r->t6514 < 0.13333334f) {
+        if (!start)
+            return;
+        r->t6514 = 0.13333334f;
+    }
+    float d[3];
+    v3_sub(d, r->b.comw, from);
+    if (fabsf(d[0]) < 0.0001f && fabsf(d[2]) < 0.0001f)
+        d[0] = 1.0f;
+    v3_norm(d, d);
+    d[1] = 0.0f;
+    v3_add(r->push, r->push, d);
+}
+
+/* FUN_08a38a04: once the ragdoll has stepped, an impact at `at` against a surface
+ * facing `n`: the same impulse as a ground corner (0.4 bounce, 0.7 friction) on the
+ * whole body. */
+void ragdoll_hit_plane(Ragdoll *r, const float at[3], const float n[3])
+{
+    if (!(r->flags & 0x40))
+        return;
+    RagContact k;
+    v3_copy(k.p, at);
+    v3_copy(k.n, n);
+    v3_sub(k.arm, at, r->b.comw);
+    float J[3];
+    resolve_impact(r, &r->b, &k, J);
+}
+
 void ragdoll_step(Ragdoll *r, float dt, bool powered, const RagGround *g)
 {
     r->flags &= ~0x440u;
