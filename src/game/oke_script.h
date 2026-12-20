@@ -216,6 +216,7 @@ typedef struct OkeMotion {
      * the field plane. */
     float foot_t[4];
     float foot_w[4][2];
+    float foot_y[4];      /* each foot's height in the body's frame after the last step */
     bool foot_w_ok;
     float attack_t[OKE_ATTACKS]; /* 0x20a: seconds each segment stays armed (+0xa604) */
     int swings;                  /* 0x20a commands not yet heard (the swing sound) */

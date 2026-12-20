@@ -946,7 +946,17 @@ static int lunge_test(int verbose)
                  fabsf(r.across) < 1.0f && f30 >= 21 && f30 <= 30;
         } else if (ran) {
             int want = pose_frames(s, r.script);
-            ok = ok && r.top == 0.0f && r.air_frames == 0 && f30 >= want && f30 <= want + 5;
+            /* never airborne; the body stands as high as its deepest planted foot
+             * (+0xb104, up to 0.9 here; not compared with PPSSPP) */
+            ok = ok && r.top < 1.5f && r.air_frames == 0 && f30 >= want && f30 <= want + 5;
+            /* FUN_0884f434 counts a planted foot by its height before the step's pose
+             * change (under the ground + 0.3), not against the lowest foot: Attack
+             * High's swinging foot dips under the planted one, so the port dropped
+             * the planted foot and came up about 10% short (PPSSPP, Windows
+             * 2026-12-20: High 21.02, port 19.11; Low 10.57 / 10.39). Here High went
+             * 18.57 -> 20.86, Low 10.03 -> 10.19. */
+            if (r.script == 0x23)
+                ok = ok && r.along > 20.0f && r.along < 22.0f;
         }
         if (verbose || !ok)
             printf("%s %-11s target %5.1f ahead: script 0x%02X, %d frames at 30 Hz (%.2f s), airborne %.2f s, top %.2f, moved %.2f "
@@ -2746,12 +2756,17 @@ static int walk_fire_test(int verbose)
         battle_sim_step(&b, DT);
 
     /* walking only: energy a second */
-    float e0 = o->energy;
+    float e0 = o->energy, wx0 = o->x, wy0 = o->y;
     for (int f = 0; f < 60 * 2; f++) {
         ops->move(&o->base, 2, 0);
         battle_sim_step(&b, DT);
+        if (f == 59) {
+            wx0 = o->x;
+            wy0 = o->y;
+        }
     }
     float walk_cost = (e0 - o->energy) / 2.0f;
+    float walk_speed = hypotf(o->x - wx0, o->y - wy0); /* the second second, units/s */
 
     /* walk, then fire: the walk keeps playing, the fire script plays on top */
     float x0 = o->x, y0 = o->y;
@@ -2773,8 +2788,9 @@ static int walk_fire_test(int verbose)
     bool ok = fire_res == 0 && walk_frames > frames * 9 / 10 && fire_frames > 0 && fired >= 3 && moved > 10.0f;
     bad += !ok;
     if (verbose || !ok)
-        printf("%s walk + fire: walk script on %d of %d frames, fire script on %d, %d rounds, moved %.1f\n",
-               ok ? "  " : "FAIL", walk_frames, frames, fire_frames, fired, moved);
+        printf("%s walk + fire: walk script on %d of %d frames, fire script on %d, %d rounds, moved %.1f (%.1f a second; "
+               "walking alone %.1f)\n",
+               ok ? "  " : "FAIL", walk_frames, frames, fire_frames, fired, moved, moved / 3.0f, walk_speed);
     ok = both_cost > walk_cost * 1.2f;
     bad += !ok;
     if (verbose || !ok)
@@ -5211,6 +5227,37 @@ static int walk_speed_test(int verbose)
         if (verbose || !ok)
             printf("%s walk %s: %.2f units/s (want 22.0..23.2), slowest frame %.0f km/h (want over 60)\n", ok ? "  " : "FAIL",
                    dir == 2 ? "forward" : "back", speed, low);
+    }
+    /* FUN_0884f434 / FUN_0884df08: the planted feet move the body up and down too, and
+     * a touching body stands as high as its deepest planted foot is under its place
+     * (+0xb104). PPSSPP (Windows, 2026-12-20), steady forward walk: body 1 30.59,
+     * body 14 57.89 (its height swinging by 0.32 a step), body 32 44.99 units/s. Before,
+     * the port kept walkers at height 0 and counted feet against the lowest foot:
+     * 24.89 / 57.85 / 44.19 (main), 30.56 / 51.80 / 43.78 with the foot rule alone. */
+    static const struct { int body; float want; } k_walk[] = {{1, 30.59f}, {14, 57.89f}, {32, 44.99f}};
+    for (size_t k = 0; k < 3; k++) {
+        sw_setup(&b, k_walk[k].body, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        b.oke[1].x = o->x + 300.0f;
+        o->base.ops->move(&o->base, 2, 2000);
+        float x0 = 0.0f, y0 = 0.0f, hl = 1e9f, hh = -1e9f;
+        for (int f = 0; f < 3 * 60; f++) {
+            if (f == 60) {
+                x0 = o->x;
+                y0 = o->y;
+            }
+            battle_sim_step(&b, SW_DT / 2.0f);
+            if (f >= 60) {
+                hl = fminf(hl, o->motion.h);
+                hh = fmaxf(hh, o->motion.h);
+            }
+        }
+        float speed = hypotf(o->x - x0, o->y - y0) / 2.0f;
+        bool ok = fabsf(speed - k_walk[k].want) < 0.3f && (k_walk[k].body != 14 || fabsf(hh - hl - 0.32f) < 0.05f);
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s walk body %d: %.2f units/s (PPSSPP %.2f), height %.2f..%.2f\n", ok ? "  " : "FAIL", k_walk[k].body,
+                   speed, k_walk[k].want, hl, hh);
     }
     return fails ? -1 : 1;
 }

@@ -201,7 +201,7 @@ without hit boxes keep the old circles.
 | The effects themselves | **Real** models: the melee hit (0x07 `ef_dm00`), each burst (0x12 `ef_exp00`) and the blast (0x2d `ef_exp03`) play the game's own effect models (see "Effects, explosions") |
 | The wreck's look | Stand-in: knocked over, broken parts hidden (no `_b` debris) |
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
-| Foot walk | **Real** rule; the lowest foot stands in for the ground height, and the slope tilt and the 55.6 units/s cap aren't applied |
+| Foot walk | **Real** rule (`FUN_0884f434`): a foot counts while its 0x20F time runs, its height before the step's pose change (`+0xb0b0`) is under the ground + 0.3 and it moved at least 1e-5; the counted feet move the body up and down too, and a touching body stands as high as its deepest counted foot is under its place (`+0xb104`, the ground test in `FUN_0884df08`), so walkers bob; the slope tilt and the 55.6 units/s cap aren't applied. Before 2026-12-20 the port tested the foot against the lowest foot now, which dropped Attack High's planted foot (see below) |
 | Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights). The knock-down branch (`FUN_088628f0` when `+0xb6ac` = 2, read by `FUN_0883f7b0`) isn't ported because it needs the ragdoll: instead of pushing the OKE it acts on the knocked-down body's `CRagdoll` (`+0x20e0`), and only while that ragdoll runs (flag `0x40` at `+0x64ec`): `FUN_08a38ae0` sets flag `0x100`, raises `+0x6514` to 2/15 if it is lower, and adds the direction from the other OKE's `+0x70` point to the ragdoll's `+0x63e0` (normalized, then its height zeroed) to `+0x6520`; then, when the two vectors the collision passes (`FUN_08865a2c`) point against each other, `FUN_08a38a04` calls `CRagdoll::ResolveImpactCol...` (`FUN_08a39334`) for ragdoll body 0. The port has no `CRagdoll` (about 4,000 lines, `0x08a37xxx`-`0x08a3e4xx`), only a 2.5 s tilt, so there's nothing for this branch to act on (traced 2026-12-19) |
 | Barricade walls: box x 0.8, push 600 + 900 x outward move, effect 0x2e / 0x2f at bone 0, 50 HP on a damaging one | **Real** (`FUN_08865a2c`, `FUN_0883f688`, fixed 2026-12-19): the OKE is pushed back in, never pinned. Not ported: `+0xaf10` = 1 (`FUN_0883e290`, its reader isn't found), the ground step `+0xb5c0` (0 in the port), the ragdoll push of a knocked-down body (the port pushes it the plain way). Not compared with PPSSPP after the fix |
 | Camera fields, 12/s easing | **Real**. The menu's camera modes and the RC view are ported (see "Battle camera modes"); a 10° tilt is left in the RC view as a stand-in |
@@ -308,8 +308,20 @@ Known differences:
 - Since 2026-12-19 (see "Turn speed" below) a pose lasts its frames, as in the game,
   and a script's last pose 0 isn't played (see "Script end" below): the table above
   was measured after both changes (before them Low ran 35 frames and High 46).
-- The distances Low and High move come from planted feet (0x20F) and the poses, which
-  this change doesn't touch; they aren't checked against the game.
+- The distances Low and High move come from planted feet (0x20F) and the poses. Before
+  2026-12-20 the port counted a planted foot only within 0.3 of the lowest foot now;
+  the game (`FUN_0884f434`) tests the foot's own height before the step against the
+  ground + 0.3. Attack High's swinging foot dips under the planted one, so the port
+  dropped it and came up short. PPSSPP (Windows, 2026-12-20, Ferdiad): High 21.02,
+  Low 10.57, Far 34.89; port before 19.11, 10.39, 33.27. Cloud test (`battle_lunge`)
+  after the fix: High 18.57 -> 20.86, Low 10.03 -> 10.19, Far 30.51 -> 30.25. Windows
+  (2026-12-20): Low 10.57 and High 21.01 = PPSSPP (path within 0.01); Far 32.94 =
+  PPSSPP's 2nd and 3rd presses (its 1st went 1.95 further, not traced). The foot rule
+  alone made bodies 14 and 32 walk slower than PPSSPP: the game also moves the body
+  up and down with the feet and stands it on its deepest planted foot. With that too
+  (cloud): body 1 30.56 (PPSSPP 30.59), 14 57.85 (57.89, steps 2.12 / 1.81 / 2.14 /
+  1.65 = PPSSPP, height swing 0.33 / 0.32), 32 45.07 (44.99), Ferdiad 22.68
+  (22.69); test `battle_walk_speed`.
 - Flying and hovering bodies are ported (2026-12-11): the body's move type (body table
   -4, `FUN_089ee008`) 2 hovers 1.5 over the ground, 4 flies at its start height (20-100,
   rounded up to 10; `FUN_0883f7d0`), while the stage's gravity kind isn't 2
