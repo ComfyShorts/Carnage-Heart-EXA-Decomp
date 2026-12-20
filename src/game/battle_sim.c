@@ -4109,40 +4109,47 @@ static const PgChipTargetOps k_oke_ops = {
     .alert = t_alert,
 };
 
-/* The body's movement type and flight (FUN_08820f98 when the OKE is made, then
- * FUN_0884b... setup): movement type (body table word -4, FUN_089ee008) 2 hovers
- * at 1.5 (+0xb68c = 1.5), 4 flies at its start height clamped to 20-100 and rounded
- * up to tens (the port starts on the ground, so 20 unless the ground is higher);
- * either is "flying" (+0xb688 = 1) unless the stage's gravity kind is 2
- * (FUN_0885fcd4: the bullet gravity scale is above 1 there). The body table's
- * +0x48 / +0x4c / +0x50 (FUN_089ed8f8 / _920 / _948) give k and the climb and sink
- * caps (+0xb690 / +0xb694 / +0xb698). The OKE starts at that height and in the air
- * (+0x74 = +0xb68c, +0xb6ac = 1 when it isn't 0). */
+/* The body's movement type and flight (FUN_08820d44 when the OKE is made, with
+ * FUN_0884b7ec inside FUN_0883d088): movement type (body table word -4,
+ * FUN_089ee008) 2 hovers at 1.5 (+0xb68c = 1.5), 4 flies at its start height clamped
+ * to 20-100 and rounded up to tens; either is "flying" (+0xb688 = 1) unless the
+ * stage's gravity kind is 2 (FUN_0885fcd4: the bullet gravity scale is above 1
+ * there). k and the climb and sink caps (+0xb690 / +0xb694 / +0xb698) are the body
+ * table's 0x08c14dc8 / dcc / dd0 (FUN_089ed8f8 / _920 / _948): +0x44 / +0x48 / +0x4c
+ * of the port's row, which starts at 0x08c14d84 (before 2026-12-20 the port read
+ * +0x48 / +0x4c / +0x50, one word late: body 25 got k 20, caps 20 / 30 instead of
+ * 16, 20 / 20). Where it starts (FUN_08869a28): a flyer 10 over the land's highest
+ * point (scene +0x4b84), everything else on the ground. It starts still and NOT in
+ * the air (+0xb6ac = 0): FUN_0884b7ec sets +0xb6ac from +0xb68c before the
+ * altitude is set, so a flyer climbs from there and overshoots (PPSSPP, Windows,
+ * 2026-12-20: body 25 from 10.53 to 25.4 at 1.3 s, then settles near 20), and a
+ * hover rises from the ground. */
 static void flight_setup_oke(Oke *o, int body, float x, float y)
 {
     OkeMotion *m = &o->motion;
     uint32_t row = BODY_TABLE + (uint32_t)body * 0x68;
     m->move_type = word_at(row - 4, 0);
-    m->alt_k = float_at(row + 0x48, 0.0f);
-    m->alt_up = float_at(row + 0x4c, 0.0f);
-    m->alt_down = float_at(row + 0x50, 0.0f);
+    m->alt_k = float_at(row + 0x44, 0.0f);
+    m->alt_up = float_at(row + 0x48, 0.0f);
+    m->alt_down = float_at(row + 0x4c, 0.0f);
     float ground = ground_at(o->battle, x, y);
     m->ground = ground;
     m->altitude = 0.0f;
+    float start = ground;
     if (m->move_type == 2) {
         m->altitude = 1.5f;
     } else if (m->move_type == 4) {
-        /* FUN_08869a28 starts a flyer 10 over the land's highest point; the setup
-         * (FUN_08820d44) rounds that up to tens, 20 to 100, as its height. */
-        int a = (int)(o->battle->land_top + 10.0f);
+        start = o->battle->land_top + 10.0f;
+        int a = (int)start;
         a = a < 20 ? 20 : a > 100 ? 100 : a;
         m->altitude = (float)((a + 9) / 10 * 10);
     }
     m->flying = (m->move_type == 2 || m->move_type == 4) && !(o->battle->bullet_gravity > 1.0f);
     m->powered = true;
-    if (m->altitude > 0.0f && m->s) {
-        m->h = m->move_type == 4 ? fmaxf(m->altitude, ground + 15.0f) - ground : m->altitude;
-        m->airborne = true;
+    if (m->s) {
+        m->h = start > ground ? start - ground : 0.0f;
+        m->vz = 0.0f;
+        m->airborne = false;
         m->air_time = 0.0f;
     }
 }

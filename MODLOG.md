@@ -6,6 +6,58 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Flyers start low and climb; the body physics steps at 30 Hz (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-hover` (not merged)
+- **What changed:** `src/game/battle_sim.c` `flight_setup_oke`: k and the climb and
+  sink caps read from the body table's `+0x44` / `+0x48` / `+0x4c` (getters
+  `FUN_089ed8f8` / `_920` / `_948` at `0x08c14dc8..dd0`; the port read one word late);
+  a flyer starts 10 over the land's highest point (`FUN_08869a28`), still and not in
+  the air (`FUN_0884b7ec` sets `+0xb6ac` before the altitude), a hover on the ground.
+  `src/game/oke_script.c`: the physics (`FUN_0884df08`) runs once per 30 Hz frame with
+  1/30 s right after the scripts (`FUN_0884c818`), not in 1/60 s steps on every
+  display frame; new test aid `OkeMotion.step_pushes`. `tests/battle_test.c`:
+  `battle_altitude` checks the climb against PPSSPP at 6 frames for bodies 25 and 27;
+  `battle_lunge` top bound 2.8 -> 3.0 (30 Hz steps give 2.88); `battle_chip_attacks`
+  and `battle_fire_turn` read pushes from the push vectors / `step_pushes` (a 1-frame
+  push is now spent inside the frame). `docs/battle.md`.
+- **Why:** Windows measurement (PPSSPP vs port, 2026-12-20): PPSSPP's flyers start at
+  10.53 on the ground state and climb to ~25 before settling near 20; the port's
+  started at 20 in the air, with the wrong k and caps. A script outside the game
+  with the right constants matched PPSSPP on all 301 frames only at 30 steps a second.
+- **Real or guess or not tested:** read from the game's code and measured in PPSSPP.
+  Cloud: climb within 0.01 of PPSSPP at frames 10-300; Rotate 135 126 degrees/s
+  (PPSSPP 123-125, before 130), Rotate 45 ends 51.8 (PPSSPP 51.5, before 54.4);
+  walk speed unchanged (22.7). Full ctest passes except the 3 known cloud failures.
+  Bodies (and the camera following them) now move 30 times a second, as on the PSP:
+  not looked at on Windows. Hovering bodies not compared with PPSSPP. Lockstep hashes
+  and old replays change. Not tested on Windows.
+- **How to test:** `./build/pc-m32/chexa-battle-test --altitude -v --disc <disc>`; in a
+  battle with a flyer (body 25 or 27) watch it rise from low at the start, overshoot
+  and settle.
+- **Follow-up (same PR, Windows result 2026-12-20):** hover, hovering body 17 and the
+  turns matched PPSSPP, but the player's OKE shook on screen: the bodies moved 30 times
+  a second while the camera still eased every display frame (Rotate 135: sideways
+  direction changes on 52 of 58 frames, main 4). `src/game/battle.c` `camera_due`: a
+  display frame where the battle stepped but the watched body didn't move passes
+  without a camera step, and the next takes both frames' time; the menu camera modes'
+  update (`camera_tick`) now runs after the battle step, in `draw_battle`, with the
+  presses kept until it runs. While the battle doesn't step the camera steps every
+  display frame. Cloud log (temporary hack, removed): the eye moves on 100 of 199
+  frames, the same frames as the body. Not tested on Windows.
+- **Second follow-up (Windows 2026-12-20, a5b24ea):** the shake was gone (Rotate 135
+  0 of 58 direction changes, Tracking 0 of 58), but a pause that began on a held frame
+  froze the camera for the whole pause and it jumped 53-59 units on resume:
+  `camera_due` didn't note the battle step it held for, so every paused frame looked
+  like a step without a move. Now it notes it; while the battle stands still the
+  camera keeps its own 30 Hz frames (camera buttons the same speed paused or not); a
+  step takes at most 0.1 s; buttons held on a held frame count on the next step (a
+  one-frame tap was lost every second time). Cloud log (temporary, removed): pausing
+  on either frame, the camera keeps easing in the pause and steps at most 0.12 on
+  resume. Not tested on Windows. Camera buttons now turn about 60% as fast as
+  before (30 steps a second instead of 60; not compared with PPSSPP).
+
 ## 2026-12-20: HUD gun sight at the sight's own point, with the weapon's second mark (gap 2)
 
 - **Date:** 2026-12-20
