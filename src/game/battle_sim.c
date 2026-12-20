@@ -5701,12 +5701,22 @@ static void melee_frame(Battle *b)
     }
 }
 
-/* Two bodies touch when a hit box of one overlaps a hit box of the other
- * (FUN_08b0bec4). Each then gets a push of 500 away from the other in the ground
- * plane, turned by a random 0-5 degrees, into its one-step acceleration (+0xb040),
- * and the direction into its contact normal (+0xb060), which takes the velocity
- * towards the other away (FUN_088628f0, FUN_0883f688 with 0). Bodies without boxes
- * keep the old 12-unit circles. */
+/* CBattleScene::Collision (FUN_08865a2c), OKE pairs: two bodies touch when a hit box
+ * of one overlaps a hit box of the other (FUN_08b0bec4; boxes without a bone are
+ * left out, FUN_08849684 slots with bone -1). The search stops at the first pair, the
+ * first body's box outer; that box's centre is the contact point. With d = first's
+ * point (+0x70) - second's and dv = first's velocity - second's (a downed body's is
+ * its ragdoll's, +0xb6e0, else +0xb030), FUN_088628f0 runs for the first body with
+ * (d, dv) and then for the second with (-d, -dv):
+ * - a body standing gets a push of 500 (FUN_0883f688 with 0) along d across the
+ *   ground (dv's, unnormalized if that is 0 too, when d is 0), turned by a random
+ *   0-5 degrees, into its one-step acceleration (+0xb040), and d into its contact
+ *   normal (+0xb060), which takes the velocity towards the other away;
+ * - a body that is down (+0xb6ac == 2) pushes its ragdoll away from the other's point
+ *   (FUN_08a38ae0 with 1) and, when d and dv point against each other, gives it an
+ *   impact at the contact point against a surface facing d in 3D (-dv when d is 0;
+ *   FUN_08a38a04). It draws no random number.
+ * Bodies without boxes keep the old 12-unit circles. */
 static void contact_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++)
@@ -5727,24 +5737,64 @@ static void contact_frame(Battle *b)
             }
             if (d > 60.0f)
                 continue;
-            bool touch = false;
-            for (int a = 0; a < np && !touch; a++)
-                for (int c = 0; c < nq && !touch; c++)
-                    touch = oke_obb_overlap(&bp[a], &bq[c]);
-            if (!touch)
+            int touch = -1;
+            for (int a = 0; a < np && touch < 0; a++) {
+                if (p->motion.s->box[a].bone < 0)
+                    continue;
+                for (int c = 0; c < nq && touch < 0; c++)
+                    if (q->motion.s->box[c].bone >= 0 && oke_obb_overlap(&bp[a], &bq[c]))
+                        touch = a;
+            }
+            if (touch < 0)
                 continue;
-            float nx, ny;
-            if (d > 1e-5f) {
-                nx = dx / d;
-                ny = dy / d;
-            } else { /* on top of each other: against the relative velocity */
-                float rx = q->motion.vx - p->motion.vx, ry = q->motion.vy - p->motion.vy, r = hypotf(rx, ry);
-                nx = r > 1e-5f ? rx / r : 1.0f;
-                ny = r > 1e-5f ? ry / r : 0.0f;
+            float pp[3] = {p->x, ground_at(b, p->x, p->y) + p->motion.h, p->y};
+            float pq[3] = {q->x, ground_at(b, q->x, q->y) + q->motion.h, q->y};
+            float vp[3] = {p->motion.vx, p->motion.vz, p->motion.vy};
+            float vq[3] = {q->motion.vx, q->motion.vz, q->motion.vy};
+            if (p->rag_on)
+                memcpy(vp, p->rag.vel, sizeof vp);
+            if (q->rag_on)
+                memcpy(vq, q->rag.vel, sizeof vq);
+            float at[3] = {bp[touch].c[0], bp[touch].c[1] + ground_at(b, p->x, p->y), bp[touch].c[2]};
+            float d3[3], dv[3];
+            for (int k = 0; k < 3; k++) {
+                d3[k] = pp[k] - pq[k];
+                dv[k] = vp[k] - vq[k];
             }
             for (int side = 0; side < 2; side++) {
                 Oke *o = side ? q : p;
-                float sx = side ? -nx : nx, sy = side ? -ny : ny;
+                const float *other = side ? pp : pq;
+                float s = side ? -1.0f : 1.0f, sd[3], sv[3];
+                for (int k = 0; k < 3; k++) {
+                    sd[k] = s * d3[k];
+                    sv[k] = s * dv[k];
+                }
+                if (o->rag_on) {
+                    ragdoll_push_from(&o->rag, other, true);
+                    if (sd[0] * sv[0] + sd[1] * sv[1] + sd[2] * sv[2] < 0.0f) {
+                        float n[3], l = sqrtf(sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2]);
+                        const float *src = sd;
+                        float neg[3] = {-sv[0], -sv[1], -sv[2]};
+                        if (l < 1e-5f) {
+                            src = neg;
+                            l = sqrtf(neg[0] * neg[0] + neg[1] * neg[1] + neg[2] * neg[2]);
+                        }
+                        for (int k = 0; k < 3; k++)
+                            n[k] = l < 1e-5f ? src[k] : src[k] / l;
+                        ragdoll_hit_plane(&o->rag, at, n);
+                    }
+                    continue;
+                }
+                float sx = sd[0], sy = sd[2], l = hypotf(sx, sy);
+                if (l < 1e-5f) { /* on top of each other: along the relative velocity */
+                    sx = sv[0];
+                    sy = sv[2];
+                    l = hypotf(sx, sy);
+                }
+                if (l >= 1e-5f) {
+                    sx /= l;
+                    sy /= l;
+                }
                 float a = (float)(rnd(b) & 0x7FFFFF) / 8388607.0f * 5.0f * DEG; /* FUN_08b047c0 x 5 deg */
                 float px = sx * cosf(a) + sy * sinf(a), py = sy * cosf(a) - sx * sinf(a);
                 o->push_x += px * 500.0f;
