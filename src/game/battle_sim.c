@@ -2020,20 +2020,27 @@ static void to_field(const Oke *o, const float p[3], float out[3]);
  * (+0xa304): odd counts -x, even +x by half the width (+0x97b0), 0-1 +y, 2-3 -y by
  * half the height (+0x97b4). Without a skeleton or mount: the body's centre at
  * bone 0's height. */
-static void muzzle_point(const Oke *o, int slot, float out[3])
+/* The same point in the model's frame (no field placement); false without one. */
+static bool muzzle_model(const Oke *o, int slot, float q[3])
 {
     const OkeScripts *sc = o->motion.s;
-    if (sc && o->motion.skel_ok && slot >= 0 && slot < OKE_MOUNTS && sc->mount_bone[slot] >= 0) {
-        float p[3] = {sc->mount_ofs[slot][0], sc->mount_ofs[slot][1], sc->mount_ofs[slot][2]}, q[3];
-        if (word_at(0x003D1290u + (uint32_t)body_of(o) * 0x14 + (uint32_t)slot * 4, 1) == 0) {
-            int n = slot == o->pod_slot && o->pod_rounds > 0 ? o->pod_rounds % 4 : slot < 5 ? o->ammo[slot] % 4 : 0;
-            p[0] += (n & 1) ? -sc->mount_spread[slot][0] * 0.5f : sc->mount_spread[slot][0] * 0.5f;
-            p[1] += n < 2 ? sc->mount_spread[slot][1] * 0.5f : -sc->mount_spread[slot][1] * 0.5f;
-        }
-        if (oke_skel_point(sc, &o->motion.cur, sc->mount_bone[slot], p, q)) {
-            to_field(o, q, out);
-            return;
-        }
+    if (!sc || !o->motion.skel_ok || slot < 0 || slot >= OKE_MOUNTS || sc->mount_bone[slot] < 0)
+        return false;
+    float p[3] = {sc->mount_ofs[slot][0], sc->mount_ofs[slot][1], sc->mount_ofs[slot][2]};
+    if (word_at(0x003D1290u + (uint32_t)body_of(o) * 0x14 + (uint32_t)slot * 4, 1) == 0) {
+        int n = slot == o->pod_slot && o->pod_rounds > 0 ? o->pod_rounds % 4 : slot < 5 ? o->ammo[slot] % 4 : 0;
+        p[0] += (n & 1) ? -sc->mount_spread[slot][0] * 0.5f : sc->mount_spread[slot][0] * 0.5f;
+        p[1] += n < 2 ? sc->mount_spread[slot][1] * 0.5f : -sc->mount_spread[slot][1] * 0.5f;
+    }
+    return oke_skel_point(sc, &o->motion.cur, sc->mount_bone[slot], p, q);
+}
+
+static void muzzle_point(const Oke *o, int slot, float out[3])
+{
+    float q[3];
+    if (muzzle_model(o, slot, q)) {
+        to_field(o, q, out);
+        return;
     }
     out[0] = o->x;
     out[1] = root_height(o) + o->motion.h;
@@ -2795,17 +2802,42 @@ static void update_turret(Oke *o, float dt)
         float pf[12], pivot[3], v[3], pitch, yaw;
         if (!oke_skel_frame(sc, &m->cur, sc->parent[bone], pf))
             continue;
-        for (int r = 0; r < 3; r++)
-            pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] + pf[6 + r] * sc->pivot[bone][2] +
-                       pf[9 + r];
+        /* the origin is the slot's +0x30 point, the muzzle as the last frame left it
+         * (FUN_08851d30); the bone's pivot only without one */
+        if (!muzzle_model(o, i, pivot))
+            for (int r = 0; r < 3; r++)
+                pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] +
+                           pf[6 + r] * sc->pivot[bone][2] + pf[9 + r];
         target[1] = tz >= 0.0f ? tz - m->h : pivot[1];
         float local[12];
         memcpy(local, pf, sizeof local);
         memcpy(&local[9], pivot, sizeof pivot);
         to_local(local, target, v);
-        aim_angles(v, &pitch, &yaw);
+        /* FUN_0887f078: the yaw is read in the parent bone's frame (FUN_0887e66c:
+         * atan2 x, z), then the direction is turned back by it about the MODEL's up
+         * axis (FUN_08b53338) and the pitch read in the bone's frame again
+         * (FUN_0887e76c: -atan2 y, z) */
+        yaw = atan2f(v[0], v[2]);
+        {
+            float d[3] = {target[0] - pivot[0], target[1] - pivot[1], target[2] - pivot[2]};
+            float c0 = cosf(-yaw), s0 = sinf(-yaw);
+            float dr[3] = {d[0] * c0 + d[2] * s0, d[1], -d[0] * s0 + d[2] * c0}, w[3];
+            float zero[12];
+            memcpy(zero, local, sizeof zero);
+            zero[9] = zero[10] = zero[11] = 0.0f;
+            to_local(zero, dr, w);
+            pitch = -atan2f(w[1], w[2]);
+        }
         const float(*lim)[3] = sc->lim[bone];
-        float p = turn_towards(o->mount_turn[i][0], clampf(pitch, lim[0][0], lim[1][0]), near, step * 4.0f, dt);
+        /* the sight's snap flag (+0x8, FUN_0883c9a8: read and cleared by the first
+         * mount aimed), set when the sight starts an aim script (FUN_0883ae20): the
+         * mount takes its goal at once instead of easing to it */
+        bool snap = o->aim_snap;
+        o->aim_snap = false;
+        if (pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
+            pitch = -pitch;
+        pitch = clampf(pitch, lim[0][0], lim[1][0]);
+        float p = snap ? pitch : turn_towards(o->mount_turn[i][0], pitch, near, step * 4.0f, dt);
         o->mount_turn[i][0] = p = clampf(p, lim[0][0], lim[1][0]);
         /* the yaw again in the frame turned by the pitch (the second FUN_0887f078) */
         float qx[4], qy[4], q[4];
@@ -2813,7 +2845,13 @@ static void update_turret(Oke *o, float dt)
         float c = cosf(p), s = sinf(p);
         float v2[3] = {v[0], c * v[1] + s * v[2], -s * v[1] + c * v[2]};
         yaw = atan2f(v2[0], v2[2]);
-        float y = turn_towards(o->mount_turn[i][1], clampf(yaw, lim[0][1], lim[1][1]), near, step * 4.0f, dt);
+        /* a yaw on or past either limit goes to 179.9 degrees, so the clamp puts it
+         * on the upper limit, whichever side it left by (a bone with both yaw limits
+         * 0 has no yaw) */
+        if (!(lim[0][1] == 0.0f && lim[1][1] == 0.0f) && (yaw <= lim[0][1] || yaw >= lim[1][1]))
+            yaw = 3.1398473f;
+        yaw = clampf(yaw, lim[0][1], lim[1][1]);
+        float y = snap ? yaw : turn_towards(o->mount_turn[i][1], yaw, near, step * 4.0f, dt);
         o->mount_turn[i][1] = y = clampf(y, lim[0][1], lim[1][1]);
         quat_axis(y, 1, qy);
         quat_mul(qx, qy, q);
@@ -4582,6 +4620,10 @@ static void aim_hold(Oke *o)
     int ws = o->motion.wscript;
     if (ws >= 0x2a && ws <= 0x2e && !oke_motion_weapon_done(&o->motion))
         return;
+    /* FUN_0883ae20: a new aim script (not the one the sight holds) sets the snap
+     * flag (+0x8) the mounts read (FUN_088509bc) */
+    if (ws != 0x2f + w)
+        o->aim_snap = true;
     oke_motion_start_weapon(&o->motion, 0x2f + w);
 }
 

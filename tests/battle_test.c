@@ -5325,6 +5325,34 @@ static int fire_turn_test(int verbose)
                    "frame %d (want 3)\n",
                    ok ? "  " : "FAIL", parted);
     }
+    /* FUN_088509bc / FUN_0887f078: the mount's pitch is measured from the muzzle after
+     * un-turning the direction about the model's up axis, and the aim script start sets
+     * the sight's snap flag (+8). PPSSPP (2026-12-20, Ferdiad, Lightning Stunner, Start
+     * Reticle then Move Reticle 45 deg right) reads 50.6, 60.6, 65.3, 67.4 deg at frames
+     * 6-9 of the arm raise; the port read ~11 deg lower before. */
+    {
+        static const float want[4] = {50.6f, 60.6f, 65.3f, 67.4f};
+        sw_setup(&b, 31, 0, 23, 20);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        kt_place(&b, 1, 85.0f, 85.0f);
+        float ex = e->x, ey = e->y;
+        for (int f = 0; f < 40; f++) { battle_sim_step(&b, SW_DT); e->x = ex, e->y = ey; }
+        chip_next_frame(ready_slot1);
+        float got[4] = {0};
+        for (int f = 0; f < 10; f++) {
+            battle_sim_step(&b, SW_DT);
+            e->x = ex, e->y = ey;
+            if (f == 0) chip_next_frame(move_right45);
+            if (f >= 6) got[f - 6] = o->mount_turn[0][0] * 57.29578f;
+        }
+        int ok = 1;
+        for (int i = 0; i < 4; i++) if (fabsf(got[i] - want[i]) > 3.0f) ok = 0;
+        if (!ok) fails++;
+        if (verbose || !ok)
+            printf("%s Ferdiad's launcher pitch while the arm rises, frames 6-9 %.1f %.1f %.1f %.1f (PPSSPP %.1f %.1f %.1f %.1f, "
+                   "within 3)\n", ok ? "  " : "FAIL", got[0], got[1], got[2], got[3],
+                   want[0], want[1], want[2], want[3]);
+    }
     /* FUN_088509bc: while the launcher's fire script plays, no mount is aimed, so the
      * launcher's bone (left out of the weapon poses) shows the body layer's: Ferdiad's
      * points straight up (PPSSPP, 2026-12-19); the port used to aim it level. The idle

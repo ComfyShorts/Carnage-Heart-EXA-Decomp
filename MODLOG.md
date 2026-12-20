@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Mount aim from the muzzle, with the game's snap and limit rules (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-mount-snap` (not merged)
+- **What changed:** `src/game/battle_sim.c` / `.h`: `update_turret`'s mount aim
+  (`FUN_088509bc` / `FUN_0887f078`) now measures from the slot's muzzle (new
+  `muzzle_model`, also used by `muzzle_point`) and takes the pitch after turning the
+  direction back about the model's up axis; a pitch below -100 deg is flipped; a yaw
+  goal outside the limits goes to the upper limit; new `Oke.aim_snap` (sight `+8`),
+  set when `aim_hold` starts a different aim script (`FUN_0883ae20`), makes the next
+  aimed mount jump to its goal (`FUN_0883c9a8`). `tests/battle_test.c`:
+  `battle_fire_turn` checks the launcher's pitch at frames 6-9 of the arm raise
+  against PPSSPP's. `docs/battle.md`.
+- **Why:** PR 215's Windows run: with Start Reticle then Move Reticle 45 deg right
+  PPSSPP's launcher pitch read 50.6, 60.6, 65.3, 67.4 at frames 6-9; the port's
+  50.3, 55.5, 57.4, 60.0.
+- **Real or guess or not tested:** rules read from the game's code. Guesses: slot
+  `+0x74` = 0 and the sign of the un-turn (`FUN_08b53338`). Cloud: 48.7, 61.0, 66.7,
+  69.3 (within 3 deg; fails without the fix). Still different: frame 1 (PPSSPP yaw 30,
+  pitch -16.6; port 4.0, -20.3), the settled pitch after the Move Reticle (port 71.5,
+  PPSSPP 69.3) and the torso's first steps. Full ctest passes except the 3 known
+  cloud failures. Not tested on Windows, not compared with PPSSPP since the change.
+- **How to test:** `./build/pc-m32/chexa-battle-test --fire-turn -v --disc <disc>`.
+
 ## 2026-12-20: The mounts follow the sight one frame late, as in the game (gap 2)
 
 - **Date:** 2026-12-20
