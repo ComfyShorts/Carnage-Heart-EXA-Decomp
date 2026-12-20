@@ -516,8 +516,19 @@ static int muzzle_test(int verbose)
                     seen[k] = false;
                     continue;
                 }
-                if (seen[k] || s->mine >= 0 || s->melee || s->from < 0 || s->age > DT * 1.5f)
+                /* a fired shot has moved one game frame (1/30 s) in its first one; a
+                 * split's children start where the split happened (age 0) */
+                if (seen[k] || s->mine >= 0 || s->melee || s->from < 0 || s->age <= 0.0f ||
+                    s->age > 1.0f / 30.0f + 1e-4f)
                     continue;
+                /* the game moves a new bullet a whole game frame in the frame it is fired
+                 * (FUN_088125e0 runs after the OKE manager); before 2026-12-20 the port moved
+                 * it only 1/60 s and it flew 4.6 units behind PPSSPP's */
+                bool full_frame = fabsf(s->age - 1.0f / 30.0f) < 1e-5f;
+                if (!full_frame) {
+                    printf("FAIL shot from %s first seen at age %.4f s (want 1/30)\n", s->from ? t : a, s->age);
+                    bad++;
+                }
                 seen[k] = true;
                 const Oke *o = &b.oke[s->from];
                 float sx = s->x - s->vx * s->age, sy = s->y - s->vy * s->age, sz = s->z - s->vz * s->age;
@@ -587,9 +598,13 @@ static int ground_shots_test(int verbose)
                  * checked by --split) */
                 if (s->live && l->live && s->mine < 0 && !s->melee && s->serial == l->serial && s->turn == 0.0f && !s->deflected &&
                     s->accel == 0.0f) {
-                    /* a ballistic bullet's vz takes its fall first (FUN_088125e0) */
-                    float want = l->z + s->vz * DT, ground = hills(NULL, s->x, s->y);
-                    bool ok = fabsf(s->z - want) < 1e-3f && fabsf(s->vz - (l->vz - s->fall * DT)) < 1e-3f;
+                    /* a ballistic bullet's vz takes its fall first (FUN_088125e0); the
+                     * bullets move once a game frame (1/30 s), so on the other 60 Hz
+                     * step they stay put */
+                    float fd = s->age - l->age;
+                    float want = l->z + s->vz * fd, ground = hills(NULL, s->x, s->y);
+                    bool ok = fabsf(s->z - want) < 1e-3f && fabsf(s->vz - (l->vz - s->fall * fd)) < 1e-3f &&
+                              (fd < 1e-6f || fabsf(fd - 1.0f / 30.0f) < 1e-5f);
                     straight += ok;
                     bent += !ok;
                     if (s->z < ground - 1e-3f) {
@@ -2293,7 +2308,9 @@ static int shell_flight(Battle *b, float scale, float *peak_rise, float *miss, i
         float tp[3];
         if (*miss > 1e8f && s->vz < 0.0f && battle_aim_point(b, 1, -1, tp) && last.z >= tp[1] && s->z < tp[1])
             *miss = hypotf(s->x - e->x, s->y - e->y);
-        if (fabsf(s->vz - (last.vz - s->fall * DT)) > 1e-3f)
+        /* once a game frame (1/30 s); still on the other 60 Hz step */
+        float fd = s->age - last.age;
+        if (fabsf(s->vz - (last.vz - s->fall * fd)) > 1e-3f || (fd > 1e-6f && fabsf(fd - 1.0f / 30.0f) > 1e-5f))
             (*bad_steps)++;
         top = fmaxf(top, s->z);
         last = *s;

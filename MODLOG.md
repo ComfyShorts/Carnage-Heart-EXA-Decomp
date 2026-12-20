@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: Bullets move once a game frame, as in the game (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-shot-frames` (not merged)
+- **What changed:** `src/game/battle_sim.c`: the bullet and mine loop is now
+  `shots_frame`, run once per 30 Hz game frame with a 1/30 s step (`Battle.shot_clock`),
+  after the OKEs have fired (`FUN_088689c8` order). A bullet's slowing (`+0x18` a second)
+  now comes before its move, like its fall (`FUN_088125e0`). `tests/battle_test.c`:
+  `battle_muzzle` checks that each new shot is first seen 1/30 s old; `battle_ground_shots`
+  and `battle_shell_gravity` allow steps where the bullets don't move.
+- **Why:** Windows recording of each bullet's flight (bullets_ppsspp.csv /
+  bullets_port.csv, body 27): the port moved a new shot only 1/60 s in its first frame,
+  so it stayed 4.4-4.6 units behind PPSSPP's and some hits came a 60 Hz step late.
+- **Real or guess or not tested:** frame order and drag order read from the game's code.
+  A Windows trial build with 30 Hz bullets hit on frames 46, 70 and 108, the same as
+  PPSSPP, but its 9th shot also hit where PPSSPP's (and main's) missed; not traced.
+  Cloud: `battle_muzzle` fails on main (26 of 26 shots 1/60 s old) and passes now; all
+  battle tests pass. Not tested on Windows with this commit, not compared with PPSSPP.
+- **How to test:** `./build/pc-m32/chexa-battle-test --muzzle -v --disc <disc>`.
+- **Docs updated:** `docs/battle.md` (bullets row)
+- **Known gaps:** old replays play differently (shots land up to a step sooner). Shot 3's
+  aim in that recording was 0.09 degrees off PPSSPP's (43.343 against 43.432); not traced.
+
 ## 2026-12-20: Knock-back size and spin as the game works them out (gap 2)
 
 - **Date:** 2026-12-20
