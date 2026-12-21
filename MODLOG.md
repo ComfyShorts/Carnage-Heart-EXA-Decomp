@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-20: A mine's volley moves in the frame it is shot (gap 2)
+
+- **Date:** 2026-12-20
+- **Branch and commit:** `claude/project-thread-s2fc7q-dispenser-order` (not merged)
+- **What changed:** `shots_frame` in `src/game/battle_sim.c` runs every mine (its
+  30 Hz `mine_tick`, which shoots the volleys) first and the bullets after, as the
+  game's scene frame runs the dispensers (`FUN_08815c54`) before the bullet manager
+  (`FUN_088125e0`). Before, one loop ran the table in slot order, so a volley's
+  children that landed in slots below the mine didn't move until the next frame.
+  Test `battle_avalanche` "volley from the last slot" (12 children, 0 left unmoved;
+  without the fix all 12 wait).
+- **Why:** Windows (main bc59a2e, Avalanche on the body 25 flyer, 36 battles): the
+  later bomblets on a downed flyer came 2+ frames after the first in 17 of 44 port
+  falls against 1 of 16 in PPSSPP; each later hit restarts the fall, so multi-hit
+  falls ran about 1.5 frames longer. The down timer rules themselves match the game.
+- **Real or guess or not tested:** order read from the export (the scene frame calls
+  `FUN_08815c54` then `FUN_088125e0`). Not tested on Windows, not compared with PPSSPP.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --avalanche -v`
+- **Docs updated:** `docs/battle.md` (aerial mines)
+- **Known gaps:** children made by a bullet's split during the bullet pass still
+  depend on slot order (the game's bullet list order wasn't traced).
+
 ## 2026-12-20: Body 11 time down checked against PPSSPP (gap 2, docs only)
 
 - **Date:** 2026-12-20
