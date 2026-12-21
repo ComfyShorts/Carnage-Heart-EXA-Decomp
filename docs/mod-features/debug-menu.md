@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -53,6 +53,14 @@ There are no sounds, as in the game.
 
 An item that isn't ported shows "(not ported yet)" at the top right and stays on the
 menu. The tools come one at a time in later pull requests.
+
+## SYSTEM > MODEL
+
+A model viewer for the developers. It reads a list of model files from `model.txt`,
+which isn't on the game disc, so in the game (and the port) it shows only an **empty dark
+blue screen**. **Cross** (a fresh press) goes back to the SYSTEM list. The d-pad would turn
+a loaded model; with nothing loaded it does nothing. The list and the viewer that a
+`model.txt` would open aren't ported (no disc has the file to test them with).
 
 ## SYSTEM > PAD
 
