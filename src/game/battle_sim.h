@@ -87,6 +87,12 @@ typedef struct Oke {
     float sight_pt[3]; /* the sight's point (+0x40) as FUN_0883c298 set it at the frame's start; [2] < 0: on the ground */
     bool aim_snap;     /* the sight's snap flag (+0x8): the next aimed mount takes its goal at once */
     int sight_script;  /* the aim script the sight holds (+0x14: 0x2f + slot, -1 none) */
+    /* the sight's held pitch (+0x4 flag, +0x20 pitch): set by the mount loop
+     * (FUN_088509bc) while the mount's pitch to the sight's point sits on one of its
+     * limits; the mark then keeps that pitch (FUN_0884a4d8). The second mark (+0x80)
+     * always follows the sight's own angles. */
+    bool pitch_held;
+    float held_pitch, mark2[3]; /* mark2: field x, height, field y */
     float chip_clock; /* the chips' 30 Hz frames (FUN_0883eb2c -> FUN_08840494, battle_sim_step) */
     /* the sight's pitch (+0x54, degrees up), its target pitch now and last frame
      * (+0x5c / +0x64), last step and momentum (+0x6c / +0x28); the mark's height in

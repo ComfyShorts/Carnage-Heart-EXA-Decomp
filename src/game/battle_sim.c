@@ -2584,6 +2584,9 @@ static void sight_mark_clear(Oke *o)
 {
     o->mark_x = o->mark_y = FIELD * 0.5f;
     o->mark_z = 0.0f;
+    /* FUN_0883ada0 zeroes the second mark (+0x80) with the first */
+    o->mark2[0] = o->mark2[2] = FIELD * 0.5f;
+    o->mark2[1] = 0.0f;
 }
 
 static void sight_reset(Oke *o)
@@ -2898,20 +2901,37 @@ static void sight_tick(Oke *o)
     o->sight_pitch = SDL_clamp(o->sight_pitch, -89.5f, 89.5f);
 
     /* FUN_0884a4d8: the HUD mark follows the aim point at (0.5 + momentum) of the
-     * way, at most 20 units a frame per axis (body table +0x54). */
-    float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
-    float hd = cosf(pv) * o->sight_dist;
-    float ax = o->x + sinf(h) * hd, ay = o->y - cosf(h) * hd;
-    float az = place_height(o) + sinf(pv) * o->sight_dist;
+     * way, at most 20 units a frame per axis (body table +0x54). While the sight's
+     * pitch is held (+0x4, set by the mount loop when the mount can't pitch to the
+     * point) the mark's point keeps the held pitch (+0x20), else +0x20 takes the
+     * sight's pitch; the second mark (+0x80) follows the point at the sight's own
+     * angles the same way (FUN_0883b3e8 for both). PPSSPP (Windows, 2026-12-21,
+     * Avalanche at a flyer from bodies 7 and 16, whose backward mounts can't pitch to
+     * it): once the gun was up and the lead lifted the point, the mark ran away along
+     * the held pitch, 20 a frame across the ground, while the port's climbed
+     * straight up; body 16's launch then turned up instead of down. */
+    if (!o->pitch_held)
+        o->held_pitch = o->sight_pitch;
+    float h = (o->heading + o->sight_yaw) * DEG;
+    float pt[2][3];
+    for (int k = 0; k < 2; k++) {
+        float pv = (k == 0 ? o->held_pitch : o->sight_pitch) * DEG;
+        float hd = cosf(pv) * o->sight_dist;
+        pt[k][0] = o->x + sinf(h) * hd;
+        pt[k][1] = o->y - cosf(h) * hd;
+        pt[k][2] = place_height(o) + sinf(pv) * o->sight_dist;
+    }
     /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
-     * frame, FUN_0883ae20) the mark jumps to the point (PPSSPP: from the world's
+     * frame, FUN_0883ae20) the marks jump to their points (PPSSPP: from the world's
      * origin to 200 ahead on Start Reticle's first sight frame) */
     if (o->aim_snap) {
-        o->mark_x = ax, o->mark_y = ay, o->mark_z = az;
+        o->mark_x = pt[0][0], o->mark_y = pt[0][1], o->mark_z = pt[0][2];
+        o->mark2[0] = pt[1][0], o->mark2[2] = pt[1][1], o->mark2[1] = pt[1][2];
         return;
     }
-    float dx = ax - o->mark_x, dy = ay - o->mark_y, dz = az - o->mark_z, f;
-    if (sqrtf(dx * dx + dy * dy + dz * dz) < 1.0f) {
+    float d[3] = {pt[0][0] - o->mark_x, pt[0][1] - o->mark_y, pt[0][2] - o->mark_z};
+    float d2[3] = {pt[1][0] - o->mark2[0], pt[1][1] - o->mark2[2], pt[1][2] - o->mark2[1]}, f;
+    if (sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) < 1.0f) {
         o->mark_bonus = 0.0f;
         f = 0.5f;
     } else {
@@ -2919,12 +2939,16 @@ static void sight_tick(Oke *o)
         f = o->mark_bonus + 0.5f;
     }
     float ml = o->mark_speed > 0.0f ? o->mark_speed : 20.0f;
-    dx *= f;
-    dy *= f;
-    dz *= f;
-    o->mark_x += dx > ml ? ml : dx < -ml ? -ml : dx;
-    o->mark_y += dy > ml ? ml : dy < -ml ? -ml : dy;
-    o->mark_z += dz > ml ? ml : dz < -ml ? -ml : dz;
+    for (int k = 0; k < 3; k++) {
+        d[k] = SDL_clamp(d[k] * f, -ml, ml);
+        d2[k] = SDL_clamp(d2[k] * (o->mark_bonus + 0.5f), -ml, ml);
+    }
+    o->mark_x += d[0];
+    o->mark_y += d[1];
+    o->mark_z += d[2];
+    o->mark2[0] += d2[0];
+    o->mark2[2] += d2[1];
+    o->mark2[1] += d2[2];
 }
 
 /* The wait between a weapon's shots, FUN_0884299c's +0xa31c (FUN_088426c0) times the
@@ -3130,6 +3154,25 @@ static float muzzle_yaw(const OkeScripts *sc, const OkeSkel *k, int slot)
     return atan2f(l[0], l[2]);
 }
 
+/* FUN_0887f078's pitch: the direction from the pivot to `target` (body frame), with
+ * its yaw in the parent bone's frame `local` (FUN_0887e66c: atan2 x, z) turned about
+ * the MODEL's up axis to the slot's +0x74 yaw `myaw` (FUN_08b53338), then read in the
+ * bone's frame again (FUN_0887e76c: -atan2 y, z). */
+static float mount_pitch_to(const float local[12], const float pivot[3], const float target[3], float myaw)
+{
+    float v[3];
+    to_local(local, target, v);
+    float d[3] = {target[0] - pivot[0], target[1] - pivot[1], target[2] - pivot[2]};
+    float t0 = myaw - atan2f(v[0], v[2]);
+    float c0 = cosf(t0), s0 = sinf(t0);
+    float dr[3] = {d[0] * c0 + d[2] * s0, d[1], -d[0] * s0 + d[2] * c0}, w[3];
+    float zero[12];
+    memcpy(zero, local, sizeof zero);
+    zero[9] = zero[10] = zero[11] = 0.0f;
+    to_local(zero, dr, w);
+    return -atan2f(w[1], w[2]);
+}
+
 static void update_turret(Oke *o, float dt)
 {
     OkeMotion *m = &o->motion;
@@ -3198,26 +3241,34 @@ static void update_turret(Oke *o, float dt)
          * (slot +0x74 - that yaw) (FUN_08b53338) and the pitch read in the bone's
          * frame again (FUN_0887e76c: -atan2 y, z) */
         yaw = atan2f(v[0], v[2]);
-        {
-            float d[3] = {target[0] - pivot[0], target[1] - pivot[1], target[2] - pivot[2]};
-            /* turned to the slot's +0x74 yaw (the first argument), not to 0 */
-            float t0 = muzzle_yaw(sc, &m->cur, i) - yaw;
-            float c0 = cosf(t0), s0 = sinf(t0);
-            float dr[3] = {d[0] * c0 + d[2] * s0, d[1], -d[0] * s0 + d[2] * c0}, w[3];
-            float zero[12];
-            memcpy(zero, local, sizeof zero);
-            zero[9] = zero[10] = zero[11] = 0.0f;
-            to_local(zero, dr, w);
-            pitch = -atan2f(w[1], w[2]);
-        }
+        float myaw = muzzle_yaw(sc, &m->cur, i);
+        pitch = mount_pitch_to(local, pivot, target, myaw);
         const float(*lim)[3] = sc->lim[bone];
+        if (pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
+            pitch = -pitch;
+        /* FUN_088509bc (FUN_0883c9a0): with a point to aim at (FUN_0883c3f8 = 1, not
+         * Firing Direction's direction) a pitch to it on one of the mount's limits
+         * holds the sight's pitch (+0x4 = 1), unless the pitch to the second mark
+         * (+0x80, the sight's own angles; this one not flipped) is off both limits */
+        if (o->aiming && o->aim_mode == 3) {
+            o->pitch_held = false;
+        } else {
+            float pc = clampf(pitch, lim[0][0], lim[1][0]);
+            if (pc == lim[0][0] || pc == lim[1][0]) {
+                float mdx = o->mark2[0] - o->x, mdy = o->mark2[2] - o->y;
+                float t2[3] = {-(mdx * cosf(h) + mdy * sinf(h)),
+                               o->mark2[1] - ground_at(o->battle, o->x, o->y) - m->h, mdx * sinf(h) - mdy * cosf(h)};
+                float p2 = clampf(mount_pitch_to(local, pivot, t2, myaw), lim[0][0], lim[1][0]);
+                o->pitch_held = p2 == lim[0][0] || p2 == lim[1][0];
+            } else {
+                o->pitch_held = false;
+            }
+        }
         /* the sight's snap flag (+0x8, FUN_0883c9a8: read and cleared by the first
          * mount aimed), set when the sight starts an aim script (FUN_0883ae20): the
          * mount takes its goal at once instead of easing to it */
         bool snap = o->aim_snap;
         o->aim_snap = false;
-        if (pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
-            pitch = -pitch;
         pitch = clampf(pitch, lim[0][0], lim[1][0]);
         float p = snap ? pitch : turn_towards(o->mount_turn[i][0], pitch, near, step * 4.0f, dt);
         o->mount_turn[i][0] = p = clampf(p, lim[0][0], lim[1][0]);
@@ -4456,6 +4507,8 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->sight_dist = 200.0f;
     o->readied = -1;
     o->sight_script = -1;
+    o->pitch_held = false; /* FUN_0883bdec: +0x4 = 0 */
+    o->held_pitch = 0.0f;
     o->aiming = false;
     o->aim_mode = 0;
     o->lead_ok = false;

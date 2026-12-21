@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: The sight's mark keeps its pitch when the mount can't reach the point (gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-held-pitch` (not merged)
+- **What changed:** `src/game/battle_sim.c`: the sight's held pitch (`+0x4` flag,
+  `+0x20` pitch) and second mark (`+0x80`). `update_turret` sets `Oke.pitch_held`
+  when an aimed mount's pitch to the sight's point is on one of its limits, unless
+  its pitch to the second mark is off both (`FUN_088509bc` → `FUN_0883c9a0`); cleared
+  for Firing Direction. `sight_tick` eases the mark after the point at the held
+  pitch while it is set (else `held_pitch` follows the sight's pitch), and the second
+  mark after the point at the sight's own angles (`FUN_0884a4d8`). New helper
+  `mount_pitch_to` (the `FUN_0887f078` pitch, shared). Test `battle_uphill` "held
+  sight pitch" (body 7 slot 2: mark tops at 28 when the target jumps to 90 high;
+  without the held flag 94).
+- **Why:** gap 2 item 9, Windows recording (`backmount_sight_*.csv`): on bodies 7
+  and 16 (Avalanche in the backward slot 2) PPSSPP's mark ran away along the
+  ground once the lead lifted the point, while the port's climbed straight up, so
+  body 16's drone launch (turned 45° towards that point) went up in the port and
+  down in PPSSPP. Bodies 9, 13, 21 and 24 already matched PPSSPP's launches.
+- **Real or guess or not tested:** read from the export. Not tested on Windows, not
+  compared with PPSSPP yet.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --uphill -v`
+- **Docs updated:** `docs/battle.md` (lock-on and gun sight)
+- **Known gaps:** the game sets the flag in the mount loop of every mount it aims;
+  the port aims only the readied and firing slots (as before).
+
 ## 2026-12-21: A fire chip naming its weapon puts the sight's mark straight on the target (gap 2)
 
 - **Date:** 2026-12-21
