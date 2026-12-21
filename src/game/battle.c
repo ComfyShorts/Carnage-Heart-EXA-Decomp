@@ -244,7 +244,9 @@ static void scenery_start(void)
     SDL_Log("[battle] scenery: %d objects", g_b.n_scenery);
 }
 
-static void scene_load(void)
+/* The land and the map's models (sky, distant, rubble, scenery and their boxes):
+ * before the OKEs are placed, which keep clear of the scenery (FUN_08869a28). */
+static void scene_load_map(void)
 {
     const BattleSetup *set = battle_setup();
     int map = set->map;
@@ -318,6 +320,11 @@ static void scene_load(void)
         }
         g_scene.map = map;
     }
+}
+
+static void scene_load(void)
+{
+    scene_load_map();
     for (int i = 0; i < MAX_OKES; i++) {
         okemodel_free(g_scene.body[i]);
         g_scene.body[i] = NULL;
@@ -576,6 +583,10 @@ static bool start_battle(void)
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
     g_b.ground_normal = sim_ground_normal;
+    /* CBattleScene makes the stage objects (FUN_0886936c) before it places the OKEs
+     * (FUN_08869a28), which keep 16 clear of them */
+    scene_load_map();
+    scenery_start();
     battle_sim_start(&g_b, seed);
     debris_reset(seed);
     if (g.play)
@@ -620,7 +631,6 @@ static bool start_battle(void)
     g.speed_clock = (BattleSpeedClock){0};
     uint64_t perf_t1 = PERF_BEGIN();
     scene_load();
-    scenery_start();
     battle_camera_reset(&g_cam, seed);
     g_cam_dt = 0.0f;
     g_cam_tick = g_b.tick;
