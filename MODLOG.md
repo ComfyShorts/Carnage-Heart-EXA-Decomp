@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: The sight's pitch takes no extra while the yaw stands still (gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-middle-drone` (not merged)
+- **What changed:** `sight_tick` in `src/game/battle_sim.c`: the pitch's momentum
+  extra (up to 50% of the gap) now applies only when this frame's YAW step has the
+  pitch step's sign, as `FUN_0884a1c8` reads `+0x68` (the yaw's step) for the pitch
+  too. The port had taken that for a decompiler slip and used the pitch's own step.
+  Test `battle_uphill` "sight pitch without yaw turn" (5 steps, each exactly half the
+  gap or the 30 degree limit; without the fix 4 of 5 carry an extra).
+- **Why:** gap 2 item 7. Windows (Avalanche on body 31, manual triangle held, at the
+  body 25 flyer straight ahead): PPSSPP's sight pitch went 15.25 -> 45.25 (the limit)
+  -> 57.91 -> 63.49, exactly half the gap with no extra; the port's overshot under the
+  Shoot Reticle lead, so its mark ran up and back towards the shooter and the
+  Avalanche mount turned up sooner. The first drone of each run then launched 0.77-0.85
+  of the way up against PPSSPP's 0.39-0.78, and rested further forward (the "middle
+  drone").
+- **Real or guess or not tested:** read from the export and matched to PPSSPP's
+  recorded pitch steps. Not tested on Windows, not compared with PPSSPP after the fix.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --uphill -v`
+- **Docs updated:** `docs/battle.md` (lock-on and gun sight)
+- **Known gaps:** the port's weapon script started 6 frames later than PPSSPP's in
+  the Windows runs; most likely the test's press timing, not proven.
+
 ## 2026-12-20: A mine's volley moves in the frame it is shot (gap 2)
 
 - **Date:** 2026-12-20
