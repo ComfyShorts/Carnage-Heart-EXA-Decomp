@@ -6701,26 +6701,33 @@ static void shots_frame(Battle *b, float dt)
         tg.n[m] = b->oke[m].hp > 0 ? field_boxes(&b->oke[m], tg.box[m]) : 0;
         tg.ground[m] = ground_at(b, b->oke[m].x, b->oke[m].y);
     }
+    /* CBattleScene's frame updates the dispensers (the mines, FUN_08815c54) before the
+     * bullet manager (FUN_088125e0), so every bullet a mine's volley shoots this frame
+     * also moves this frame. The port keeps both in one table: the mines run first,
+     * then the bullets (before 2026-12-20 one loop ran them in slot order, so a volley's
+     * children in slots below the mine waited a frame). */
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
+        if (!s->live || s->mine < 0)
+            continue;
+        /* A mine runs and moves at 30 Hz in mine_tick (with the contact test). */
+        for (s->clock += dt; s->clock >= 1.0f / 30.0f && s->live; s->clock -= 1.0f / 30.0f)
+            mine_tick(b, s);
         if (!s->live)
             continue;
-        if (s->mine >= 0) {
-            /* A mine runs and moves at 30 Hz in mine_tick (with the contact test). */
-            for (s->clock += dt; s->clock >= 1.0f / 30.0f && s->live; s->clock -= 1.0f / 30.0f)
-                mine_tick(b, s);
-            if (!s->live)
+        if (s->hover) {
+            if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
+                fabsf(s->z) > 500.0f) {
+                end_shot(b, s, SHOT_END_FIELD);
                 continue;
-            if (s->hover) {
-                if (fabsf(s->x - FIELD * 0.5f) > 500.0f || fabsf(s->y - FIELD * 0.5f) > 500.0f ||
-                    fabsf(s->z) > 500.0f) {
-                    end_shot(b, s, SHOT_END_FIELD);
-                    continue;
-                }
             }
-            s->age += dt;
-            continue;
         }
+        s->age += dt;
+    }
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot *s = &b->shots[i];
+        if (!s->live || s->mine >= 0)
+            continue;
         if (s->mine < 0 && !s->melee && s->bullet >= 0) {
             /* FUN_088125e0 before the move: the split test (FUN_08811580 ends the
              * bullet), the fuse of a turning bullet (past 0x30 it bursts with its

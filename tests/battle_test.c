@@ -3084,6 +3084,68 @@ static int avalanche_launch_dir(int verbose)
  * on it still glides velocity x 20 frames (1 + 0.95 + 0.95^2 + ...). Damping before
  * the move (the port until 2026-12-20) left x19, 5% short (Windows: drones rested 2
  * units short of PPSSPP's, 42.9 against 45.1). */
+/* The scene's frame runs the dispensers (FUN_08815c54) before the bullets
+ * (FUN_088125e0): a volley's bullets move in the frame they are shot, whatever their
+ * slot. The mine is put in the last slot so every child lands in a lower one. */
+static int avalanche_volley_moves(int verbose)
+{
+    static Battle b;
+    fire_setup(&b, 54, 1);
+    Oke *o = &b.oke[0], *e = &b.oke[1];
+    o->heading = 90.0f;
+    e->x = o->x + 60.0f;
+    e->y = o->y;
+    o->target = 1;
+    o->locked = true;
+    o->readied = 0;
+    o->aiming = true;
+    o->aim_mode = 2;
+    o->firing = 0;
+    o->burst_left = 1;
+    o->armed = true;
+    o->gun_raise = 1.0f;
+    test_fire_script(o, 0);
+    bool moved_mine = false;
+    int seen = 0, still = 0;
+    float near = 1e9f;
+    static uint32_t known[MAX_SHOTS];
+    memset(known, 0, sizeof known);
+    for (int f = 0; f < 60 * 16 && seen == 0; f++) {
+        e->motion.h = 20.0f;
+        e->motion.move_type = 4;
+        float mx = 0.0f, my = 0.0f, mz = 0.0f;
+        for (int i = 0; i < MAX_SHOTS; i++)
+            if (b.shots[i].live && b.shots[i].mine == 5) {
+                if (!moved_mine && i != MAX_SHOTS - 1) {
+                    b.shots[MAX_SHOTS - 1] = b.shots[i];
+                    b.shots[i].live = false;
+                    moved_mine = true;
+                }
+                const Shot *m = &b.shots[moved_mine ? MAX_SHOTS - 1 : i];
+                mx = m->x, my = m->y, mz = m->z;
+                break;
+            }
+        for (int i = 0; i < MAX_SHOTS; i++)
+            known[i] = b.shots[i].live ? b.shots[i].serial : 0;
+        battle_sim_step(&b, DT);
+        for (int i = 0; i < MAX_SHOTS - 1; i++) {
+            const Shot *s = &b.shots[i];
+            if (!s->live || s->bullet != 73 || s->serial == known[i])
+                continue;
+            seen++;
+            float d = sqrtf((s->x - mx) * (s->x - mx) + (s->y - my) * (s->y - my) + (s->z - mz) * (s->z - mz));
+            near = fminf(near, d);
+            still += d < 1.0f;
+        }
+    }
+    bool ok = moved_mine && seen == 12 && still == 0;
+    if (verbose || !ok)
+        printf("%s volley from the last slot: %d of bullet 73 in lower slots, %d not moved in their first frame, "
+               "nearest %.1f from the mine (want 12, 0, about 6)\n",
+               ok ? "  " : "FAIL", seen, still, near);
+    return !ok;
+}
+
 static int avalanche_glide(int verbose)
 {
     static Battle b;
@@ -3208,6 +3270,7 @@ static int avalanche_test(int verbose)
     bad += avalanche_heavy_gravity(verbose);
     bad += avalanche_launch_dir(verbose);
     bad += avalanche_glide(verbose);
+    bad += avalanche_volley_moves(verbose);
     return bad ? -1 : 1;
 }
 
