@@ -2486,8 +2486,22 @@ static int start_fire(Oke *o, int slot, int count)
  * by FUN_08855f0c: 0.4 and 2.4 degrees for settings 0 and 1, 0 for 2); only a 0 entry
  * lets the shot lead. Before 2026-12-20 the port read the table as the file holds it
  * and took settings 0, 1 and 4 as leading. */
-static void aim_as(Oke *o, int mode, int spread)
+static void aim_as(Oke *o, int mode, int spread, int which)
 {
+    /* the chip's own weapon (1-5; 0 = the readied one) goes to the sight (FUN_0883af30):
+     * a script the sight doesn't hold yet sets +0x14 and the snap flag (+0x8), so the
+     * next sight frame puts the mark straight on its point (FUN_0884a4d8) and the
+     * mounts take their goal at once (FUN_088509bc). With none held, the sight takes
+     * the readied weapon's (+0x14 = +0x10), without a snap. PPSSPP (Windows,
+     * 2026-12-21: a pad-held Shoot Reticle with Avalanche, weapon 3): the mark sits on
+     * the flyer from the first sight frame; before, the port's mark eased in from
+     * where the sight had left it (20 a frame per axis, about 5 frames). */
+    if (which >= 1 && which <= 5 && o->sight_script != 0x2f + which - 1) {
+        o->sight_script = 0x2f + which - 1;
+        o->aim_snap = true;
+    }
+    if (o->sight_script == -1 && o->readied >= 0)
+        o->sight_script = 0x2f + o->readied;
     o->aiming = true;
     o->aim_mode = mode;
     o->lead_ok = fire_setting_spread(spread) == 0.0f;
@@ -2575,6 +2589,7 @@ static void sight_mark_clear(Oke *o)
 static void sight_reset(Oke *o)
 {
     o->readied = -1;
+    o->sight_script = -1; /* FUN_0883bdec */
     o->aiming = false;
     o->aim_mode = 0;
     o->sight_yaw = o->sight_goal = o->sight_goal_prev = o->sight_step = o->sight_bonus = 0.0f;
@@ -2678,7 +2693,7 @@ static int t_shoot_reticle(PgChipTarget *t, int which, int spread, int count, in
         return 0x11;
     int res = start_fire(o, which, count);
     if (res == 0) {
-        aim_as(o, 1, spread);
+        aim_as(o, 1, spread, which);
         set_fire_setting(o, spread);
     }
     return res;
@@ -2692,7 +2707,7 @@ static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, in
         return 0xd; /* no target (FUN_08841bd8 == -1) */
     int res = start_fire(o, a, b);
     if (res == 0) { /* FUN_0883bfd0 */
-        aim_as(o, 2, c);
+        aim_as(o, 2, c, a);
         set_fire_setting(o, c);
         o->attack_target = e->index; /* +0x9f78; the lock stays */
     }
@@ -2705,7 +2720,7 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     Oke *o = O(t);
     int res = start_fire(o, b4, b5);
     if (res == 0) {
-        aim_as(o, 3, 0);
+        aim_as(o, 3, 0, b4);
         set_fire_setting(o, 0);
     }
     /* FUN_08841ab8 turns the body's matrix by the chip's angles once, here: the
@@ -4440,6 +4455,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->sight_pitch = o->pitch_goal = o->pitch_goal_prev = o->pitch_step = o->pitch_bonus = 0.0f;
     o->sight_dist = 200.0f;
     o->readied = -1;
+    o->sight_script = -1;
     o->aiming = false;
     o->aim_mode = 0;
     o->lead_ok = false;
@@ -4744,6 +4760,10 @@ static void oke_sight_step(Oke *o, float dt)
          * holds what +0x70 had a frame earlier). The game leads the target here when
          * the gun is up and the slot's +0x58 is 0 (unread); the mounts don't lead. */
         shot_target(o, -1, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
+        /* FUN_0884a8d4 first: with no aim or fire script in the weapon layer
+         * (category 0x1a) the sight holds none (+0x14 = -1) */
+        if (!action_category(o, 0x1a))
+            o->sight_script = -1;
         aim_hold(o);
         if (o->stun_left <= 0.0f) { /* FUN_0884a8d4: no sight while stunned */
             fire_control_frame(o);
@@ -5026,10 +5046,12 @@ static void aim_hold(Oke *o)
     int ws = o->motion.wscript;
     if (ws >= 0x2a && ws <= 0x2e && !oke_motion_weapon_done(&o->motion))
         return;
-    /* FUN_0883ae20: a new aim script (not the one the sight holds) sets the snap
-     * flag (+0x8) the mounts read (FUN_088509bc) */
-    if (ws != 0x2f + w)
+    /* FUN_0883ae20: a new aim script (not the one the sight holds, +0x14) sets the
+     * snap flag (+0x8) the mounts and the mark read (FUN_088509bc, FUN_0884a4d8) */
+    if (o->sight_script != 0x2f + w) {
         o->aim_snap = true;
+        o->sight_script = 0x2f + w;
+    }
     oke_motion_start_weapon(&o->motion, 0x2f + w);
 }
 

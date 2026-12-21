@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: A fire chip naming its weapon puts the sight's mark straight on the target (gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-sight-start` (not merged)
+- **What changed:** `src/game/battle_sim.c`: new `Oke.sight_script`, the aim script
+  the sight holds (`+0x14`). Shoot Reticle, Select and Fire and Firing Direction with
+  weapon 1-5 set it and the snap flag when it differs (`FUN_0883bf74` / `_bfd0` /
+  `_c034` → `FUN_0883af30`); with weapon 0 it takes the readied weapon's without a
+  snap. It is cleared each sight frame the weapon layer plays no aim or fire script
+  (`FUN_0884a8d4`), and `aim_hold` now snaps on it (`FUN_0883ae20`) instead of on the
+  weapon layer's script. Test `battle_uphill` "fire chip snap" (mark on the target on
+  its first move; without the fix 164 away).
+- **Why:** Windows, PR 242 run (Avalanche on body 31, pad-held Shoot Reticle at the
+  body 25 flyer): PPSSPP's mark sits on the flyer from the first sight frame, the
+  port's slid in from 20 off over about 5 frames, so the mount's first frames differed.
+- **Real or guess or not tested:** read from the export. Not tested on Windows, not
+  compared with PPSSPP.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --uphill -v`
+- **Docs updated:** `docs/battle.md` (lock-on and gun sight)
+- **Known gaps:** the port's fire-in-progress stand-in (`firing`) counts as an aim
+  or fire script for the clearing test.
+
 ## 2026-12-21: The sight's pitch takes no extra while the yaw stands still (gap 2)
 
 - **Date:** 2026-12-21
