@@ -7202,9 +7202,30 @@ void battle_sim_start(Battle *b, uint32_t seed)
      * The game's team 0 (the enemy) keeps the point and faces +z; team 1 (yours)
      * takes it mirrored (-x, -z) and turned round. A member without a spot takes the
      * free ones in the order at 0x08c3e228 (FUN_08ac8eec): the middle of the second
-     * row, then its right and left. */
+     * row, then its right and left.
+     * The game places your team (its team 1) first, then the enemy, each in member
+     * order, and moves a place that is under 16 from a scenery object (CStageObjectMngr
+     * +0x6588, the matrix's x and z) or an OKE already placed, first scenery then the
+     * OKEs in the order they were made, until none is: 16 further back from the middle
+     * while it is less than half the map size - 32 from the middle line, else 16 to
+     * the game's +x. The scenery must be added before this (battle.c). */
     float scale = battle_map_size(b) / 540.0f;
-    for (int i = 0; i < b->count; i++) {
+    int order[MAX_OKES], n_order = 0;
+    for (int side = 0; side < 2; side++)
+        for (int m = 0; m < MAX_OKES; m++)
+            for (int i = 0; i < b->count; i++)
+                if (b->oke[i].side == side && b->oke[i].member == m)
+                    order[n_order++] = i;
+    for (int i = 0; i < b->count; i++) { /* anything left over (not expected) */
+        bool seen = false;
+        for (int k = 0; k < n_order; k++)
+            seen |= order[k] == i;
+        if (!seen)
+            order[n_order++] = i;
+    }
+    float placed[MAX_OKES][2];
+    for (int n = 0; n < n_order; n++) {
+        int i = order[n];
         Oke *o = &b->oke[i];
         int spot = o->spot;
         if (spot < 0 || spot >= FORMATION_SPOTS)
@@ -7214,13 +7235,42 @@ void battle_sim_start(Battle *b, uint32_t seed)
         static const float k_grid[3] = {60.0f, 0.0f, -60.0f};
         uint32_t at = 0x003D3D10u + (uint32_t)spot * 16;
         float fx = float_at(at, k_grid[spot % 3]) * scale;
+        float fy = float_at(at + 4, 0.0f) * scale;
         float fz = float_at(at + 8, -60.0f * (float)(spot / 3 + 1)) * scale;
+        /* the game's place: the enemy keeps the point, yours takes it mirrored; the
+         * port's field point is the middle plus the game's x and z */
+        float back = o->side == 0 ? 1.0f : -1.0f;
+        float gx = o->side == 0 ? -fx : fx, gz = o->side == 0 ? -fz : fz;
+        float edge = battle_map_size(b) * 0.5f - 32.0f;
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (int k = 0; k < b->n_scenery + n; k++) {
+                float ox, oz;
+                if (k < b->n_scenery) {
+                    ox = b->scenery[k].x - FIELD * 0.5f;
+                    oz = b->scenery[k].y - FIELD * 0.5f;
+                } else {
+                    ox = placed[k - b->n_scenery][0];
+                    oz = placed[k - b->n_scenery][1];
+                }
+                float dx = ox - gx, dz = oz - gz;
+                if (sqrtf(dx * dx + fy * fy + dz * dz) < 16.0f) {
+                    if (fabsf(gz) < edge)
+                        gz += back * 16.0f;
+                    else
+                        gx += 16.0f;
+                    moved = true;
+                }
+            }
+        }
+        placed[n][0] = gx;
+        placed[n][1] = gz;
         o->index = i;
         o->target = -1;
         if (o->side == 0)
-            oke_init(o, b, 0, FIELD * 0.5f - fx, FIELD * 0.5f - fz, 0.0f);
+            oke_init(o, b, 0, FIELD * 0.5f + gx, FIELD * 0.5f + gz, 0.0f);
         else
-            oke_init(o, b, 1, FIELD * 0.5f + fx, FIELD * 0.5f + fz, 180.0f);
+            oke_init(o, b, 1, FIELD * 0.5f + gx, FIELD * 0.5f + gz, 180.0f);
     }
     /* CBattleScene::ControllerSet (FUN_0885f244), local play: every OKE whose program
      * has a manual chip gets the pad, on either team. The game asserts there's at most

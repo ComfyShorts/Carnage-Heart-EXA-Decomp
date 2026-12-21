@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: OKEs start 16 clear of scenery and each other (gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-start-apart` (not merged)
+- **What changed:** `src/game/battle_sim.c` placement (`FUN_08869a28`): your team
+  first, then the enemy, member order; a place under 16 from a scenery object or an
+  OKE placed before moves 16 back from the middle (under half the size - 32 from the
+  middle line) else 16 to the game's +x, until clear. `src/game/battle.c`: new
+  `scene_load_map` (land and map models) and `scenery_start` run before
+  `battle_sim_start`, as the game makes its stage objects (`FUN_0886936c`) before
+  placing. Test `battle_map_size` (two small-arena cases + a scenery case).
+- **Why:** gap 2 item 12: Windows recording (`radar_mate_*.csv`): on arenas of size
+  90 and 126 PPSSPP's mate on spot 1 started behind the leader (16, 26) / (0, 46); the
+  port put it at (0, 10) / (0, 14), between the leader and the enemy, so the radar
+  showed it in front. The radar itself was right on both.
+- **Real or guess or not tested:** read from the export; the test reproduces
+  PPSSPP's places exactly. Not tested on Windows yet.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --map-size -v`
+- **Docs updated:** `docs/battle.md` (teams and spawn positions)
+- **Known gaps:** the port's scenery is the nature list only; the built map's pieces
+  the game also lists aren't checked.
+
 ## 2026-12-21: A body in the air keeps its world height over uneven ground (gap 2)
 
 - **Date:** 2026-12-21

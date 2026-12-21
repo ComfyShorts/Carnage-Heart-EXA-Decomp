@@ -5922,6 +5922,55 @@ static int map_size_test(int verbose)
     fails += !ok;
     if (verbose || !ok)
         printf("%s an unset size counts as %.0f\n", ok ? "  " : "FAIL", battle_map_size(&b));
+    /* FUN_08869a28: a place under 16 from scenery or an OKE placed before moves 16
+     * back from the middle while under half the size - 32 from the middle line, else
+     * 16 to the game's +x. PPSSPP (Windows, 2026-12-21, Ferdiad at spot 4, a mate
+     * at spot 1, the enemy at spot 1; game x, z): size 90 mate (16, 26), size 126
+     * mate (0, 46); the port had the mate at (0, 10) / (0, 14), between the player
+     * and the enemy. Port field point = 360 + game x, 360 + game z. */
+    static const struct { float size, mx, mz, px, pz, ex, ez; } k_apart[2] = {
+        {90.0f, 16.0f, 26.0f, 0.0f, 20.0f, 0.0f, -10.0f},
+        {126.0f, 0.0f, 46.0f, 0.0f, 28.0f, 0.0f, -14.0f},
+    };
+    for (int k = 0; k < 2; k++) {
+        memset(&b, 0, sizeof b);
+        load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec);
+        load("preset/lecture/oke_l00_1.bin", &b.oke[1].rec);
+        load("preset/lecture/oke_l03_1.bin", &b.oke[2].rec);
+        b.count = 3;
+        b.oke[0].side = 0, b.oke[0].member = 0, b.oke[0].spot = 4;
+        b.oke[1].side = 0, b.oke[1].member = 1, b.oke[1].spot = 1;
+        b.oke[2].side = 1, b.oke[2].member = 0, b.oke[2].spot = 1;
+        b.map_size = k_apart[k].size;
+        battle_sim_start(&b, 1);
+        float h = FIELD * 0.5f;
+        const Oke *p = &b.oke[0], *m = &b.oke[1], *e = &b.oke[2];
+        ok = fabsf(p->x - h - k_apart[k].px) < 0.01f && fabsf(p->y - h - k_apart[k].pz) < 0.01f &&
+             fabsf(m->x - h - k_apart[k].mx) < 0.01f && fabsf(m->y - h - k_apart[k].mz) < 0.01f &&
+             fabsf(e->x - h - k_apart[k].ex) < 0.01f && fabsf(e->y - h - k_apart[k].ez) < 0.01f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s size %.0f, a mate on spot 1: player (%.1f, %.1f), mate (%.1f, %.1f), enemy (%.1f, %.1f); PPSSPP mate (%.0f, %.0f)\n",
+                   ok ? "  " : "FAIL", k_apart[k].size, p->x - h, p->y - h, m->x - h, m->y - h, e->x - h, e->y - h,
+                   k_apart[k].mx, k_apart[k].mz);
+    }
+    /* scenery comes first: an object on the player's spot (size 540: game z 120)
+     * moves it to 136; the enemy's spot is clear */
+    memset(&b, 0, sizeof b);
+    load("preset/lecture/oke_l00_1.bin", &b.oke[0].rec);
+    load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
+    b.count = 2;
+    b.oke[0].spot = 4;
+    b.oke[1].side = 1;
+    b.oke[1].spot = 4;
+    SceneryBox box = {{0.0f, 2.0f, 0.0f}, {4.0f, 4.0f, 4.0f}, 0.0f};
+    battle_scenery_add(&b, FIELD * 0.5f, FIELD * 0.5f + 120.0f, 0.0f, 0.0f, 0, false, &box, 1, false, NULL, 0, false);
+    battle_sim_start(&b, 1);
+    ok = fabsf(b.oke[0].y - FIELD * 0.5f - 136.0f) < 0.01f && fabsf(b.oke[1].y - FIELD * 0.5f + 120.0f) < 0.01f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s scenery on the player's spot: player at game z %.1f (want 136), enemy %.1f (want -120)\n",
+               ok ? "  " : "FAIL", b.oke[0].y - FIELD * 0.5f, b.oke[1].y - FIELD * 0.5f);
     printf("map-size: %d failures\n", fails);
     return fails ? -1 : 1;
 }
