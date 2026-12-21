@@ -6,6 +6,21 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: README known gaps refreshed (docs)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-readme-gaps` (not merged)
+- **What changed:** `README.md` Known gaps: the battle line no longer says OKEs show
+  their body's default weapons (PR 187: battle uses the card's weapons) and says what
+  was compared with PPSSPP in gap 2; the "Snapshot guide line" is named as what it is
+  (OKE Configuration's top-menu key guide, "Rotate Camera", `FUN_088be348`, see
+  `docs/screens.md`).
+- **Why:** stale lines found at the end of gap 2.
+- **Real or guess or not tested:** docs only.
+- **How to test:** nothing to run.
+- **Docs updated:** `README.md`
+- **Known gaps:** none.
+
 ## 2026-12-21: OKEs start 16 clear of scenery and each other (gap 2)
 
 - **Date:** 2026-12-21
