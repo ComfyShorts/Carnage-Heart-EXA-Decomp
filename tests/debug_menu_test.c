@@ -128,12 +128,21 @@ int main(int argc, char **argv)
 
     check(press(PSP_CTRL_CIRCLE) == DEBUG_MENU_RUNNING && debug_menu_depth() == 2, "circle on SYSTEM opens it");
     check(debug_menu_count() == 11 && !strcmp(debug_menu_name(0), "MODEL"), "SYSTEM: 11 tools, MODEL first");
+    /* MODEL: the owner's disc has no model.txt, so the empty viewer, until cross */
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "MODEL isn't ported: a note, still in SYSTEM");
+    check(debug_menu_in_model() && debug_menu_note()[0] == 0, "MODEL opens its viewer (no note)");
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_model() && debug_menu_cursor() == 0, "the d-pad and circle don't leave the viewer");
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_model() && debug_menu_depth() == 2 && debug_menu_cursor() == 0,
+          "cross ends MODEL, back on SYSTEM's list");
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "PRIM isn't ported: a note, still in SYSTEM");
     press(PSP_CTRL_DOWN);
     check(debug_menu_note()[0] == 0, "moving clears the note");
-    for (int i = 0; i < 2; i++)
-        press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_DOWN);
     check(debug_menu_cursor() == 3, "cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),
