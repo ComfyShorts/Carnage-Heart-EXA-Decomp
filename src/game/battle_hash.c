@@ -40,6 +40,8 @@ static uint64_t oke(uint64_t h, const Oke *o)
     h = RANGE(h, o, Oke, x, motion);
     OkeMotion m = o->motion;
     m.s = NULL;
+    m.ground_fn = NULL;
+    m.ground_ctx = NULL;
     h = mix(h, &m, sizeof m);
     h = mix(h, (const uint8_t *)o + offsetof(Oke, motion) + sizeof(OkeMotion),
             sizeof(Oke) - offsetof(Oke, motion) - sizeof(OkeMotion));

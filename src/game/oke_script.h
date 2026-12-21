@@ -183,7 +183,7 @@ typedef struct OkeMotion {
     uint8_t step_pushes; /* test aid: push channels 0-5 (bits 0-5) and spins (6, 7) that ran in the last physics step */
     float spin_cap;      /* +0xb678: the turning push fades out towards this spin, degrees/s */
     float vx, vy, omega; /* units/s, degrees/s */
-    /* Height above the battle's (flat) ground and vertical speed, up positive. */
+    /* Height above the ground under the body and vertical speed, up positive. */
     float h, vz;
     bool airborne;   /* +0xb6ac = 1 */
     float air_time;  /* +0xb69c: seconds since it left the ground */
@@ -204,6 +204,13 @@ typedef struct OkeMotion {
     int move_type;
     bool flying, powered;
     float altitude, alt_k, alt_up, alt_down, ground;
+    /* The ground's world height at a field point (the battle sets it; NULL: flat).
+     * The game keeps the body's height in the world (+0x74) and tests it against
+     * the ground under where the step ends (FUN_0884df08, FUN_08840018), so `h`
+     * (over the ground) is moved by the ground's change under the body each step:
+     * a body leaving a ledge falls the extra height. */
+    float (*ground_fn)(const void *ctx, float x, float y);
+    const void *ground_ctx;
     /* The pose blend: from the skeleton as it stood when the pose command came
      * (FUN_08a6c240 copies it) to pose `pose`, linearly over the command's time,
      * plus value 1-4's sine overshoot (FUN_088486e0: +0.2, +0.4, -0.2, -0.4). */

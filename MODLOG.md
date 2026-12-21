@@ -6,6 +6,26 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: A body in the air keeps its world height over uneven ground (gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-ledge-leap` (not merged)
+- **What changed:** `src/game/oke_script.c`: after each physics step's move and
+  foot step, `physics_step` reads the ground under the new place
+  (`OkeMotion.ground_fn`, set by `battle_sim.c` to the battle's ground) and takes its
+  change off `h`, so the body's world height stays as the game keeps it (`+0x74`,
+  `FUN_0884df08`, ground from `FUN_08840018`). `battle_hash.c` skips the two new
+  pointers. Test `battle_lunge` "ledge leap".
+- **Why:** gap 2 item 10, Windows recording (`attack_far_*.csv`): PPSSPP's first
+  Attack Far took off 0.117 above the ground it landed on and landed one game frame
+  later and 1.955 further; the port's leap was the same on any ground.
+- **Real or guess or not tested:** read from the export. Cloud test only. Not tested
+  on Windows, not compared with PPSSPP yet.
+- **How to test:** `CHEXA_DISC=... ./build/pc-m32/chexa-battle-test --lunge -v`
+- **Docs updated:** `docs/battle.md` (the attack lunge)
+- **Known gaps:** pushes from contacts and walls (outside the step) still keep the
+  height over the ground; not traced in the game.
+
 ## 2026-12-21: The sight's mark keeps its pitch when the mount can't reach the point (gap 2)
 
 - **Date:** 2026-12-21

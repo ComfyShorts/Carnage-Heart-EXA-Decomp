@@ -282,9 +282,23 @@ bytes), whose first word picks 117.6, 19.6 or 294 (`0x08c392c8`, `FUN_08ab1508`)
 each OKE (`FUN_0883eef8`). On the owner's disc map 07 has 19.6, maps 10 and 13 have
 294, and the others 117.6 (`terrain_gravity`, read from the files at run time).
 
-The port now does all of the rows above (`oke_motion_step`, `run_script`). The battle
-ground stays flat in the simulation, so "ground" is height 0; the model, its marker
-and its blades are drawn and tested at that height plus the leap's.
+The port now does all of the rows above (`oke_motion_step`, `run_script`). The model,
+its marker and its blades are drawn and tested at the ground's height plus the
+leap's.
+
+**World height over uneven ground** (2026-12-21). `FUN_0884df08` keeps the body's
+height in the world (`+0x74`) and, after the step's move and the feet's step, tests
+it against the ground under the place where the step ended (`FUN_08840018`). The port
+keeps the height over the ground (`OkeMotion.h`), so each physics step now takes the
+ground's change under the body off it (`OkeMotion.ground_fn`): a leap that takes off
+higher than the ground it comes down on falls further. PPSSPP (Windows recording
+`attack_far_ppsspp.csv`, Ferdiad Attack Far): the first press took off 0.117 above the
+ground it landed on (0.267) and landed one game frame later (+16 not +15) and 1.955
+further; later presses on level ground matched the port frame for frame. The port
+before kept the leap the same on any ground. Test `battle_lunge` "ledge leap": off a
+0.133 step under the leap the port now lands one game frame later and 1.85 further; a
+step passed on the ground before take-off changes nothing. Pushes from contacts and
+walls, done outside the step, still keep the height over the ground (not traced).
 
 `chexa-battle-test --lunge` (CTest `battle_lunge`), the lesson Agrios with nothing in
 the way, at gravity 117.6:
