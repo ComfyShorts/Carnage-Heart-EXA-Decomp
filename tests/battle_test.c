@@ -2487,6 +2487,58 @@ static float slope_ground(void *user, float x, float y)
     return 60.0f * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t);
 }
 
+/* FUN_088509bc / FUN_0884a4d8: a mount that can't pitch to the sight's point (its
+ * pitch on a limit) holds the sight's pitch (+0x4, +0x20), and the mark keeps that
+ * pitch at the sight's distance while the sight itself turns on. PPSSPP (Windows,
+ * 2026-12-21, Avalanche at a flyer from bodies 7 and 16, whose slot 2 points
+ * backwards): when the point rose, the mark ran out along the held pitch (body 16:
+ * up 16.4 -> 25.5 while it went 50 further away in 4 frames); the port's climbed
+ * straight up. Body 31's slot 2 faces forwards and follows the sight (until the
+ * point passes its own pitch limit). */
+static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo);
+static int held_pitch_case(int verbose)
+{
+    static Battle b;
+    int bad = 0;
+    for (int body = 7; body != 0; body = body == 7 ? 31 : 0) {
+        sw_setup(&b, body, 2, 54, 12);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        float hd = o->heading * 0.017453292f;
+        e->x = o->x + sinf(hd) * 80.0f;
+        e->y = o->y - cosf(hd) * 80.0f;
+        o->target = 1;
+        o->locked = true;
+        int r1 = o->base.ops->start_reticle(&o->base, 2);
+        int r2 = o->base.ops->shoot_reticle(&o->base, 3, 2, 1, 0);
+        bool held_low = false;
+        for (int f = 0; f < 60 * 2; f++) {
+            e->motion.h = 15.0f;
+            battle_sim_step(&b, DT);
+        }
+        held_low = o->pitch_held;
+        float p_low = o->sight_pitch, hp = o->held_pitch;
+        float top = -1e9f;
+        for (int f = 0; f < 60; f++) {
+            e->motion.h = 90.0f; /* the point jumps up */
+            battle_sim_step(&b, DT);
+            top = fmaxf(top, o->mark_z);
+        }
+        bool ok;
+        if (body == 7)
+            ok = r1 == 0 && r2 == 0 && held_low && o->pitch_held && fabsf(o->held_pitch - hp) < 1e-4f &&
+                 o->sight_pitch > hp + 20.0f && top < 40.0f;
+        else
+            ok = r1 == 0 && r2 == 0 && !held_low && top > 60.0f; /* up to its own limit, then held too */
+        bad += !ok;
+        if (verbose || !ok)
+            printf("%s held sight pitch, body %d slot 2: held %s then %s, sight pitch %.1f -> %.1f, held %.1f, mark's top "
+                   "%.1f (target raised to 90)\n",
+                   ok ? "  " : "FAIL", body, held_low ? "yes" : "no", o->pitch_held ? "yes" : "no", p_low,
+                   o->sight_pitch, o->held_pitch, top);
+    }
+    return bad;
+}
+
 static int uphill_test(int verbose)
 {
     static Battle b;
@@ -2620,6 +2672,7 @@ static int uphill_test(int verbose)
     if (verbose || !ok)
         printf("%s fire chip snap: mark %.1f from the target on its first move (started %.1f away)\n", ok ? "  " : "FAIL", off,
                hypotf(mx0 - e->x, my0 - e->y));
+    bad += held_pitch_case(verbose);
     return bad ? -1 : 1;
 }
 
