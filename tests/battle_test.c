@@ -936,8 +936,81 @@ static int lock_box_test(int verbose)
     return bad ? -1 : 1;
 }
 
+/* FUN_0884df08 keeps the body's height in the world (+0x74) and tests it against
+ * the ground under where the step ends (FUN_08840018), so a leap that takes off
+ * above the ground it lands on falls further. PPSSPP (Windows, 2026-12-21, Ferdiad
+ * Attack Far): the first press took off 0.117 higher than the ground it came down
+ * on (0.267) and landed one game frame later (+16 not +15) and 1.955 further on;
+ * the port kept the height over the ground under it, so its leap was the same on
+ * any ground. Here the start is a 0.4 high step of radius r round the start point
+ * and 0.267 elsewhere. */
+static float g_ledge_x, g_ledge_y, g_ledge_r;
+static float ledge_ground(void *user, float x, float y)
+{
+    (void)user;
+    return hypotf(x - g_ledge_x, y - g_ledge_y) < g_ledge_r ? 0.4f : 0.267f;
+}
+
+static bool ledge_leap(float r, int *land, float *along)
+{
+    static Battle b;
+    g_attack_kind = 2;
+    bool loaded = lesson_battle(&b, 200.0f);
+    g_attack_kind = -1;
+    if (!loaded)
+        return false;
+    Oke *a = &b.oke[0];
+    g_ledge_x = a->x;
+    g_ledge_y = a->y;
+    g_ledge_r = r;
+    b.ground = ledge_ground;
+    step(&b, 0, 0.5f);
+    float x0 = a->x, y0 = a->y, h = a->heading * 3.14159265f / 180.0f;
+    int start = -1;
+    bool flew = false;
+    *land = -1;
+    b.pad_buttons = 0x2000;
+    for (int f = 0; f * DT < 3.0f; f++) {
+        if (f * DT > 0.1f)
+            b.pad_buttons = 0;
+        battle_sim_step(&b, DT);
+        if (start < 0 && a->motion.script == 0x22)
+            start = f;
+        flew |= a->motion.airborne;
+        if (flew && !a->motion.airborne && *land < 0)
+            *land = f - start;
+    }
+    *along = (a->x - x0) * sinf(h) - (a->y - y0) * cosf(h);
+    return start >= 0 && *land > 0;
+}
+
+static int ledge_leap_test(int verbose)
+{
+    int flat_land, step_land, under_land;
+    float flat_along, step_along, under_along;
+    /* r 0: flat 0.267; r 10: the drop is under the leap (it takes off about 3.6 on);
+     * r 1: the drop is passed on the ground before it takes off */
+    if (!ledge_leap(0.0f, &flat_land, &flat_along) || !ledge_leap(10.0f, &step_land, &step_along) ||
+        !ledge_leap(1.0f, &under_land, &under_along)) {
+        printf("FAIL ledge leap: no leap\n");
+        return -1;
+    }
+    float frame = 30.0f * DT; /* game frames per test step */
+    float later = (float)(step_land - flat_land) * frame;
+    bool ok = fabsf(later - 1.0f) < 0.01f && step_along - flat_along > 1.5f && step_along - flat_along < 2.2f &&
+              under_land == flat_land && fabsf(under_along - flat_along) < 0.01f;
+    if (verbose || !ok)
+        printf("%s ledge leap: flat lands after %.0f game frames, moved %.3f; off a 0.133 step %+.0f frames, %+.3f "
+               "further; step passed on the ground %+.0f frames, %+.3f\n",
+               ok ? "  " : "FAIL", flat_land * frame, flat_along, later, step_along - flat_along,
+               (float)(under_land - flat_land) * frame, under_along - flat_along);
+    return ok ? 1 : -1;
+}
+
 static int lunge_test(int verbose)
 {
+    if (ledge_leap_test(verbose) < 0)
+        return -1;
     const OkeScripts *s = oke_scripts_get(31);
     if (!s)
         return -1;

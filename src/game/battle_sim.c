@@ -894,6 +894,11 @@ static float ground_at(const Battle *b, float x, float y)
     return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
 }
 
+static float motion_ground(const void *ctx, float x, float y)
+{
+    return ground_at((const Battle *)ctx, x, y);
+}
+
 static void emit(Battle *b, int se, float x, float y)
 {
     if (b->sound && se >= 0)
@@ -4901,6 +4906,8 @@ static void oke_step(Oke *o, float dt)
     } else if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
         o->motion.ground = ground_at(o->battle, o->x, o->y);
+        o->motion.ground_fn = motion_ground;
+        o->motion.ground_ctx = o->battle;
         o->motion.powered = o->energy > 0.0f;
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->motion.landed)

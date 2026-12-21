@@ -1191,6 +1191,14 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * down too), and the deepest of them under the body's place (+0xb104) is how
      * high the place stands over the ground when it touches. */
     float lift = walk_step(m, x, y, *heading, h_old);
+    /* FUN_0884df08 measures the ground (FUN_08840018) under the place after the
+     * move and the feet's step and keeps the world height (+0x74): the port's
+     * height over the ground takes the ground's change. */
+    if (m->ground_fn) {
+        float g = m->ground_fn(m->ground_ctx, *x, *y);
+        m->h -= g - m->ground;
+        m->ground = g;
+    }
     /* The ground test after the move: the body touches when its place less that
      * depth is within 0.3 of the ground, and then stands at that height (the
      * planted foot on the ground; 0 without planted feet); a grounded body without
