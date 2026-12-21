@@ -2536,6 +2536,56 @@ static int uphill_test(int verbose)
     if (verbose || !ok)
         printf("%s uphill: chip %d, sight pitch %.1f deg, mark at height %.1f, shot rising %.1f deg\n", ok ? "  " : "FAIL",
                res, pitch, mz, rise);
+
+    /* FUN_0884a1c8: the sight's pitch gains its momentum extra only while the YAW's
+     * step of the same frame (+0x68) has the pitch step's sign; with the target
+     * straight ahead the yaw doesn't turn, so each pitch step is exactly half the gap
+     * to the goal (one frame ahead), at most the limit. PPSSPP (Avalanche at a
+     * flyer, 2026-12-21): 15.25 -> 45.25 (the 30 limit) -> 57.91 -> 63.49, no extra. */
+    fire_setup(&b, 1, 50);
+    {
+        int32_t body = 31;
+        memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
+        battle_sim_start(&b, 1);
+        b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
+    }
+    e->x = o->x + 40.0f;
+    e->y = o->y;
+    o->heading = 90.0f;
+    g_slope_x0 = 1e9f; /* flat: slope_ground gives 0 before x0 */
+    g_slope_x1 = 2e9f;
+    b.ground = slope_ground;
+    o->target = 1;
+    o->locked = true;
+    o->base.ops->start_reticle(&o->base, 0);
+    o->aiming = true;
+    o->aim_mode = 1;
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    /* the target's ground jumps 60 up, 40 away: a climb past the 30 degree limit */
+    g_slope_x0 = e->x - 10.0f;
+    g_slope_x1 = e->x - 9.0f;
+    int ticks = 0, wrong = 0;
+    float first = 0.0f, worst = 0.0f, limit = o->aim_speed > 0.0f ? o->aim_speed : 30.0f;
+    for (int f = 0; f < 20 && ticks < 5; f++) {
+        float p0 = o->sight_pitch;
+        battle_sim_step(&b, DT);
+        if (o->sight_pitch == p0)
+            continue;
+        float half = (2.0f * o->pitch_goal - o->pitch_goal_prev - p0) * 0.5f;
+        float want = p0 + (half > limit ? limit : half < -limit ? -limit : half);
+        float d = fabsf(o->sight_pitch - want);
+        if (ticks == 0)
+            first = o->sight_pitch - p0;
+        worst = d > worst ? d : worst;
+        wrong += d > 1e-3f || o->sight_step != 0.0f;
+        ticks++;
+    }
+    ok = ticks == 5 && wrong == 0 && first > 5.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s sight pitch without yaw turn: %d steps, %d with an extra (worst %.3f deg off half the gap), first %.2f deg (limit %.0f)\n",
+               ok ? "  " : "FAIL", ticks, wrong, worst, first, limit);
     return bad ? -1 : 1;
 }
 

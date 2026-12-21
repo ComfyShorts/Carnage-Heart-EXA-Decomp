@@ -2853,9 +2853,16 @@ static void sight_tick(Oke *o)
     }
     o->sight_yaw = wrap180(o->sight_yaw);
 
-    /* FUN_0884a1c8's second half: the pitch eases the same way (the export reads the
-     * yaw's last step for the momentum test, likely a decompiler slip: the pitch's
-     * own +0x6c is used here) and FUN_0883b3e8 keeps it within +-89.5 degrees. */
+    /* FUN_0884a1c8's second half: the pitch eases the same way, but its momentum test
+     * multiplies by the YAW's step of this frame (+0x68, just written above), not the
+     * pitch's own (+0x6c, stored but never read): the pitch gains the extra only while
+     * the yaw turns the same way. PPSSPP (Windows, Avalanche at a flyer straight
+     * ahead, yaw step 0): the pitch's first step under the lead is exactly the 30
+     * degree limit and the next ones exactly half the gap. Until 2026-12-21 the port
+     * read the pitch's own step (taking the export for a slip), so its pitch overshot
+     * by up to half the gap on top of the limit, the mark ran up and back towards the
+     * shooter and the mount aimed higher sooner. FUN_0883b3e8 keeps the pitch within
+     * +-89.5 degrees. */
     float pgoal = o->pitch_goal;
     if (tracking && o->sight_hold <= 0.0f)
         pgoal += o->pitch_goal - o->pitch_goal_prev;
@@ -2864,7 +2871,7 @@ static void sight_tick(Oke *o)
         o->sight_pitch = pgoal;
         o->pitch_step = o->pitch_bonus = 0.0f;
     } else {
-        if (o->pitch_step * pstep > 0.0f) {
+        if (o->sight_step * pstep > 0.0f) {
             o->pitch_bonus = o->pitch_bonus + 0.05f > 0.5f ? 0.5f : o->pitch_bonus + 0.05f;
             pstep += (pgoal - o->sight_pitch) * o->pitch_bonus;
         } else {
