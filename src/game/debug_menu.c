@@ -12,7 +12,8 @@
  *
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
- * set-up, then CBattleModeFlow) and the SOUND TEST tools (debug_sound.c). The other tools aren't ported yet: circle on them
+ * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
+ * screen) and UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -23,6 +24,7 @@
 #include <SDL3/SDL.h>
 
 #include "debug_sound.h"
+#include "fileio.h"
 #include "gamedata.h"
 #include "oke_menu.h"
 #include "osk.h"
@@ -53,6 +55,7 @@ typedef enum {
     IT_PAD_TEST,
     IT_OSK,
     IT_DIALOG_TEST,
+    IT_MODEL,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -76,7 +79,7 @@ static const Item k_utility[] = {
 static const Menu k_utility_menu = {k_utility, 2};
 /* FUN_08abc7d8 */
 static const Item k_system[] = {
-    {S(0x08c3c600u), IT_NONE, NULL}, /* MODEL */
+    {S(0x08c3c600u), IT_MODEL, NULL}, /* MODEL (FUN_08bbd6a4, update FUN_08bb9248) */
     {S(0x08c3c5f8u), IT_NONE, NULL}, /* PRIM */
     {S(0x08c3c5f0u), IT_NONE, NULL}, /* SPRITE */
     {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
@@ -133,6 +136,8 @@ static struct {
     char osk_text[0xD];    /* its text (DAT_08cd2080), kept between opens */
     bool dialog_test;      /* DIALOG TEST is the child */
     UiAsk dialog;          /* its CDialogWnd */
+    bool model;            /* SYSTEM > MODEL is the child */
+    bool model_list;       /* its list (model.txt was found): not ported */
     DebugPad pad;          /* its buttons of this frame */
     bool node_added;
     const char *note;
@@ -252,6 +257,29 @@ static void dialog_test_draw(void)
     ui_ask_draw(&g.dialog);
 }
 
+/* SYSTEM > MODEL (ctor FUN_08bbd6a4, update FUN_08bb9248, vtables at splat 0x49bdf8 +
+ * 0x2530 / 0x2560). On its first frame it sets up a camera and a light, clears the
+ * screen to 0x800000 (FUN_08b2027c) and reads "model.txt" (0x08c3c674) as a list of
+ * lines (CStrRead FUN_08b0f2a8: 0 lines when the file isn't there, FUN_08b12a60 < 0).
+ * With lines it shows them as a list (state 1: names at (0x30, 0x10 + 0x18 i), "*" at
+ * x 0x10, up / down, circle loads that model); without, it goes straight to the
+ * viewer (state 3), which turns the model with the d-pad (cross held: right / left
+ * about the third axis) and ends on a fresh cross (state 2). The owner's disc has no
+ * model.txt (not in the pack), so the game shows an empty dark blue screen until
+ * cross; the port does the same. The list and the model viewer aren't ported. */
+static void model_test_open(void)
+{
+    g.model = true;
+    g.model_list = fileio_file_size(gamedata_string(S(0x08c3c674u))) >= 0;
+    SDL_Log("[debug] MODEL: %s", g.model_list ? "model.txt found: its list isn't ported (empty viewer)"
+                                              : "no model.txt: the empty viewer, as the game");
+}
+
+static void model_test_draw(void)
+{
+    ui_fill(0, 0, 480, 272, 0xFF800000); /* the clear colour 0x800000 (ABGR) */
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -288,6 +316,10 @@ static void draw(void *ctx)
         dialog_test_draw();
         return;
     }
+    if (g.model) {
+        model_test_draw();
+        return;
+    }
     ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -311,6 +343,7 @@ void debug_menu_start(void)
     g.pad_test = false;
     g.osk = false;
     g.dialog_test = false;
+    g.model = false;
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -367,6 +400,13 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             g.dialog.open = false;
             g.dialog_test = false;
             SDL_Log("[debug] DIALOG TEST ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
+    if (g.model) {
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 2, the end */
+            g.model = false;
+            SDL_Log("[debug] MODEL ended: back to the menu");
         }
         return DEBUG_MENU_RUNNING;
     }
@@ -436,6 +476,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             osk_open("", g.osk_text, 0xC);
             g.osk = true;
             break;
+        case IT_MODEL:
+            model_test_open();
+            break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
             g.pad_test = true;
@@ -503,6 +546,7 @@ bool debug_menu_in_sound(void) { return g.sound; }
 bool debug_menu_in_pad_test(void) { return g.pad_test; }
 bool debug_menu_in_osk(void) { return g.osk; }
 bool debug_menu_in_dialog_test(void) { return g.dialog_test; }
+bool debug_menu_in_model(void) { return g.model; }
 bool debug_menu_dialog_open(void) { return g.dialog_test && g.dialog.open; }
 const char *debug_menu_dialog_title(void) { return dialog_test_title(); }
 const char *debug_pad_line(int row) { return pad_test_line(row); }
