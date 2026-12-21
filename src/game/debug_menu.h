@@ -48,6 +48,8 @@ bool debug_menu_in_osk(void);
 bool debug_menu_in_dialog_test(void);
 bool debug_menu_dialog_open(void);
 const char *debug_menu_dialog_title(void);
+/* SYSTEM > MODEL: open? */
+bool debug_menu_in_model(void);
 const char *debug_pad_line(int row);
 
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest

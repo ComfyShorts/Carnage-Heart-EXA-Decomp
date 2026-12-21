@@ -22,6 +22,25 @@ requests on GitHub are the record of what reached `main`.
 - **Docs updated:** `docs/battle.md`
 - **Known gaps:** none.
 
+## 2026-12-21: Debug menu SYSTEM > MODEL
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-model-test` (not merged)
+- **What changed:** `src/game/debug_menu.c`: SYSTEM > MODEL (ctor `FUN_08bbd6a4`,
+  update `FUN_08bb9248`; its vtables at splat 0x49bdf8 + 0x2530 / 0x2560, found by the
+  ctor's relocations). It reads `model.txt` (`CStrRead` `FUN_08b0f2a8`); the disc has no
+  such file, so the game goes straight to its viewer with no model: a screen cleared to
+  0x800000 that cross (a fresh press) ends. The port does the same and logs whether the
+  file was found. Test `debug_menu` (opens, d-pad/circle stay, cross back); docs page.
+- **Why:** the owner asked for the debug-menu tools one at a time.
+- **Real or guess or not tested:** read from the export; `model.txt` is not in the
+  disc's pack (checked with `tools/chexa_pack.py list`). Cloud run with the disc: dark
+  blue screen, cross back. Not tested on Windows yet.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, circle on MODEL,
+  cross to go back.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** the list and the model viewer a `model.txt` would open aren't ported.
+
 ## 2026-12-21: OKEs start 16 clear of scenery and each other (gap 2)
 
 - **Date:** 2026-12-21
