@@ -6,6 +6,40 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: Debug menu SYSTEM > PRIM, Bezier patches in the GE
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-prim-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > PRIM (ctor `FUN_08bbd78c`, update `FUN_08bb9f0c`):
+    `common/simple.gmo` models 0-3 (cube, pyramid, Bezier sphere, wire box) at x -4, 0, 4,
+    8, unlit, patch division 4 x 4 (`FUN_08b2233c`); a 16 x 16 grid of unit white lines
+    (`FUN_08b21bfc`); a camera 16 back (`FUN_08b0efe8`) that the stick turns by the
+    frame's time about x (vertical) and y (horizontal) past 0xA0 / below 0x60 after the
+    menus' dead zone (`FUN_08b0eeb4`, `FUN_08b1ed50`); 30-degree field, near 1, far 1000.
+    Cross ends it.
+  - The clear colour: MODEL sets 0x800000 (`FUN_08b2027c`) and nothing sets it back, so
+    the menu and later tools are now drawn on dark blue after MODEL, as the game.
+  - `src/game/gmo.c`: `gmo_load_model` (one model block of a multi-model file,
+    `FUN_08b09d54`'s index) and the `0x806A` patch draw (`sceGuDrawBezier`).
+  - `src/platform/ge.c`: `BEZIER` patches (`do_bezier`: cubic, `PSUB` steps, `PPRIM`
+    kind); `prim_begin` split out of `do_prim`. `src/platform/gu.c`: `sceGuDrawBezier`.
+  - Tests: `gu` (a patch's curved edge), `debug_menu` (PRIM opens, 4 shapes with the
+    disc, stick turns and dead zone, cross back; MODEL's clear colour kept).
+- **Why:** the owner asked for the debug-menu tools one at a time.
+- **Real or guess or not tested:** read from the export and the EBOOT (stick axes from
+  the pad object's vtable to `0x...3188` Lx / `3189` Ly, written from
+  `sceCtrlReadBuffer`). Not read: the two model flags cleared after loading
+  (`FUN_08b09e78`), the pass's cull state (port: none). Lit Bezier patches blend lit
+  control colours (a simplification; PRIM draws unlit). Cloud run: shapes, grid, stick
+  turns, cross back. Not tested on Windows yet; not compared with PPSSPP (no way into
+  the debug menu in the retail game).
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down, circle on
+  PRIM; I / J / K / L turn the view; cross goes back. `ctest -R "gu|debug_menu"`.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/graphics.md`,
+  `docs/controls.md`, `README.md`
+- **Known gaps:** spline patches still unsupported.
+
 ## 2026-12-21: Debug menu SYSTEM > MODEL
 
 - **Date:** 2026-12-21

@@ -19,6 +19,9 @@ typedef struct Gmo Gmo;
 
 /* Loads a model through ReadFile (file sets, then loose pack files). */
 Gmo *gmo_load(const char *path);
+/* Only model block `model` (0 = the first) of a file that holds several (common/
+ * simple.gmo's five shapes, FUN_08b09d54's index); NULL when there is no such block. */
+Gmo *gmo_load_model(const char *path, int model);
 void gmo_free(Gmo *g);
 
 /* Uses another model's embedded textures for this one's materials (the OKE body

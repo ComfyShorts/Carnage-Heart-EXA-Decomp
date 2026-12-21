@@ -125,8 +125,15 @@ stage's own ambient and lights from the map's parameter file (see `docs/battle.m
 unlit: not traced whether the game lights them. Check: `chexa-gu-test` (lit squares
 facing and facing away from a light).
 
-Not yet (each logs once when met): skinning and morphing, Bezier and
-spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
+Bezier patches (`BEZIER`, `do_bezier` in `ge.c`; the debug menu's PRIM sphere, a GMO
+`0x806A` draw) are cut into triangles: each 4 x 4 block of control points is one cubic
+patch, cut into the `PSUB` steps along u and v, drawn as triangles, lines or points as
+`PPRIM` says. The control points are transformed first and then blended (the same
+positions, since the transform is linear), so a lit patch is shaded from its control
+points' normals: a simplification, not compared with a PSP. Check: `chexa-gu-test`
+(a patch's curved edge lies inside its control polygon).
+
+Not yet (each logs once when met): skinning and morphing, spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
 dithering, texture projection and environment mapping.
 
 `chexa-gu-test` draws through the port's libgu and checks pixels.

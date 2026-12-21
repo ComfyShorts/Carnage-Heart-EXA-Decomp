@@ -883,6 +883,18 @@ void sceGuDrawArray(int prim, int vtype, int count, const void *indices, const v
     emit(0x04, (uint32_t)(prim << 16 | count));
 }
 
+void sceGuDrawBezier(int vtype, int ucount, int vcount, const void *indices, const void *vertices)
+{
+    trace("sceGuDrawBezier(0x%06X, %d, %d, %p, %p)", vtype, ucount, vcount, indices, vertices);
+    if (vtype)
+        emit(0x12, (uint32_t)vtype);
+    if (indices)
+        emit_addr(0x02, indices);
+    if (vertices)
+        emit_addr(0x01, vertices);
+    emit(0x05, (uint32_t)((vcount & 0xFF) << 8 | (ucount & 0xFF)));
+}
+
 void sceGuSetMatrix(int type, const ScePspFMatrix4 *m)
 {
     trace("sceGuSetMatrix(%d, ...)", type);

@@ -145,6 +145,9 @@ void sceGuClearStencil(unsigned int stencil);
 void sceGuClear(int flags);
 
 void sceGuDrawArray(int prim, int vtype, int count, const void *indices, const void *vertices);
+/* A Bezier patch grid of ucount x vcount control vertices (cut by sceGuPatchDivision,
+ * drawn as the PPRIM register says: triangles by default). */
+void sceGuDrawBezier(int vtype, int ucount, int vcount, const void *indices, const void *vertices);
 void sceGuSetMatrix(int type, const ScePspFMatrix4 *m);
 
 /* Two calls in the game's libgu that aren't in the public SDK: a textured sprite with

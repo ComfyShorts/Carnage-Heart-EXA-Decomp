@@ -1,6 +1,6 @@
 /* Checks the GE software renderer through the libgu replacement: clears, flat and
  * textured sprites, a Gouraud triangle, a CLUT texture, alpha blending, the depth
- * test, a transformed (3D) triangle, mipmap levels picked by texel step, and drawing
+ * test, a transformed (3D) triangle, a Bezier patch, mipmap levels picked by texel step, and drawing
  * into a buffer that is then read as a texture. Pixels are read back from video memory.
  *   chexa-gu-test [--threads N] [--scale N] [--png FILE]
  *     --threads N   rasterize on N threads (the queued path; default 1, drawn at once)
@@ -379,6 +379,55 @@ int main(int argc, char **argv)
           "lighting: ambient 0x40 + specular 0x80 facing the light, 0x40 facing away, the same "
           "non-separate (got %08X, %08X, %08X)",
           px(288, 262), px(360, 262), px(432, 262));
+
+    /* A Bezier patch (sceGuDrawBezier, the debug menu's PRIM shapes), drawn off screen
+     * into a 128-wide buffer at 0x1D0000: a 4 x 4 grid over pixels x 20..60, y 10..50
+     * (orthographic, so screen x = (X + 1) * 240, y = (1 - Y) * 136), cut 4 x 4, with
+     * the left column's two middle control points pulled to x 0. The left edge is
+     * then the cubic 20 (w0 + w3): x 5 at the middle (y 30), not the control
+     * polygon's 0. */
+    {
+        const uint32_t *pb = (const uint32_t *)(psp_ge_vram() + 0x1D0000);
+        sceGuStart(GU_DIRECT, g_list, sizeof g_list);
+        sceGuDrawBuffer(GU_PSM_8888, 0x1D0000, 128);
+        sceGuScissor(0, 0, 128, 64);
+        sceGuEnable(GU_SCISSOR_TEST);
+        sceGuClearColor(0xFF000000);
+        sceGuClear(GU_COLOR_BUFFER_BIT);
+        sceGuDisable(GU_DEPTH_TEST);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGumMatrixMode(GU_PROJECTION);
+        sceGumLoadIdentity();
+        sceGumOrtho(-1, 1, -1, 1, -1, 1);
+        sceGumMatrixMode(GU_VIEW);
+        sceGumLoadIdentity();
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumUpdateMatrix();
+        typedef struct { float x, y, z; } P3;
+        P3 *cp = sceGuGetMemory(16 * sizeof *cp);
+        for (int j = 0; j < 4; j++)
+            for (int i = 0; i < 4; i++) {
+                float sx = 20.0f + 40.0f * (float)i / 3.0f, sy = 10.0f + 40.0f * (float)j / 3.0f;
+                if (i == 0 && (j == 1 || j == 2))
+                    sx = 0.0f;
+                cp[j * 4 + i] = (P3){sx / 240.0f - 1.0f, 1.0f - sy / 136.0f, 0.0f};
+            }
+        sceGuColor(0xFF00FF00);
+        sceGuPatchDivision(4, 4);
+        sceGuDrawBezier(GU_VERTEX_32BITF, 4, 4, NULL, cp);
+        sceGuDisable(GU_SCISSOR_TEST);
+        sceGuScissor(0, 0, 480, 272);
+        sceGuDrawBuffer(GU_PSM_8888, 0, 512);
+        sceGuFinish();
+        sceGuSync(0, 0);
+        uint32_t in = pb[30 * 128 + 40] & 0xFFFFFF, edge = pb[30 * 128 + 8] & 0xFFFFFF;
+        uint32_t hull = pb[30 * 128 + 2] & 0xFFFFFF, right = pb[30 * 128 + 64] & 0xFFFFFF;
+        CHECK(in == 0x00FF00 && edge == 0x00FF00 && hull == 0 && right == 0,
+              "Bezier patch: filled inside and to the curve (x 8), empty at x 2 (inside the control "
+              "polygon, outside the curve) and right of it (got %06X %06X %06X %06X)",
+              in, edge, hull, right);
+    }
 
     /* The settings menu's picture options (psp_ge_set_enhancements), drawn off screen
      * into a buffer at 0x170000 (8888) and one at 0x180000 (5551, 16-bit). */
