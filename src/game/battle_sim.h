@@ -86,6 +86,7 @@ typedef struct Oke {
     float mark_x, mark_y, mark_bonus, sight_clock;
     float sight_pt[3]; /* the sight's point (+0x40) as FUN_0883c298 set it at the frame's start; [2] < 0: on the ground */
     bool aim_snap;     /* the sight's snap flag (+0x8): the next aimed mount takes its goal at once */
+    int sight_script;  /* the aim script the sight holds (+0x14: 0x2f + slot, -1 none) */
     float chip_clock; /* the chips' 30 Hz frames (FUN_0883eb2c -> FUN_08840494, battle_sim_step) */
     /* the sight's pitch (+0x54, degrees up), its target pitch now and last frame
      * (+0x5c / +0x64), last step and momentum (+0x6c / +0x28); the mark's height in

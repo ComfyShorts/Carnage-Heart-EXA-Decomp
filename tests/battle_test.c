@@ -2586,6 +2586,40 @@ static int uphill_test(int verbose)
     if (verbose || !ok)
         printf("%s sight pitch without yaw turn: %d steps, %d with an extra (worst %.3f deg off half the gap), first %.2f deg (limit %.0f)\n",
                ok ? "  " : "FAIL", ticks, wrong, worst, first, limit);
+
+    /* FUN_0883bf74 -> FUN_0883af30: Shoot Reticle naming a weapon the sight doesn't
+     * hold sets the snap flag, so on the first sight frame the mark lands on the
+     * target (FUN_0884a4d8) instead of easing in 20 a frame per axis. PPSSPP
+     * (Windows, 2026-12-21, pad-held Shoot Reticle with Avalanche): the mark sits on
+     * the flyer from the first frame. */
+    fire_setup(&b, 1, 50);
+    {
+        int32_t body = 31;
+        memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
+        battle_sim_start(&b, 1);
+        b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
+    }
+    e->x = o->x + 150.0f;
+    e->y = o->y;
+    o->heading = 90.0f;
+    g_slope_x0 = 1e9f;
+    g_slope_x1 = 2e9f;
+    o->target = 1;
+    o->locked = true;
+    float mx0 = o->mark_x, my0 = o->mark_y;
+    int res2 = o->base.ops->start_reticle(&o->base, 0);
+    int res3 = o->base.ops->shoot_reticle(&o->base, 1, 2, 1, 0);
+    float off = -1.0f;
+    for (int f = 0; f < 8 && off < 0.0f; f++) {
+        battle_sim_step(&b, DT);
+        if (o->mark_x != mx0 || o->mark_y != my0)
+            off = hypotf(o->mark_x - e->x, o->mark_y - e->y);
+    }
+    ok = res2 == 0 && res3 == 0 && off >= 0.0f && off < 3.0f && hypotf(mx0 - e->x, my0 - e->y) > 40.0f;
+    bad += !ok;
+    if (verbose || !ok)
+        printf("%s fire chip snap: mark %.1f from the target on its first move (started %.1f away)\n", ok ? "  " : "FAIL", off,
+               hypotf(mx0 - e->x, my0 - e->y));
     return bad ? -1 : 1;
 }
 
