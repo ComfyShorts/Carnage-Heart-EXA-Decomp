@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-24: Debug menu SYSTEM > SPRITE
+
+- **Date:** 2026-12-24
+- **Branch and commit:** `claude/project-thread-s2fc7q-sprite-test` (not merged)
+- **What changed:** `src/game/debug_menu.c`: SYSTEM > SPRITE (ctor `FUN_08bbd880`,
+  update `FUN_08bb9ba4`): `title/logo_a.gim` as two CSpriteObjects (`FUN_08b210d4`):
+  at (16, 16) z 16 drawn at half size, and at (0, 0) z 18, colour 0x80FFFFFF, the
+  picture's middle half (from w / 4, h / 4) drawn at full size; the sprite list draws
+  by z, smaller first (`FUN_08b20ddc`), each with sceGuSpriteMode + sceGuDrawSprite
+  (`FUN_08b212d8`, `FUN_08b776b0`). Clear colour 0x800000 (kept, as MODEL's). Cross
+  ends it. Test `debug_menu` (opens, loads the picture with the disc, d-pad/circle
+  stay, cross back; the not-ported note check moved to FONT).
+- **Why:** the owner asked for the debug-menu tools one at a time.
+- **Real or guess or not tested:** read from the export and the EBOOT's machine code
+  (vtables by the ctor's relocations, the sprite list's z sort from the disassembly).
+  Not read: the blend state (port: CPicture's default, alpha). Cloud run: both logos
+  as described, cross back. Not tested on Windows yet; not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down twice,
+  circle on SPRITE, cross to go back.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** none known.
+
 ## 2026-12-21: Debug menu SYSTEM > PRIM, Bezier patches in the GE
 
 - **Date:** 2026-12-21

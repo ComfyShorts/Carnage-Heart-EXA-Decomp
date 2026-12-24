@@ -13,7 +13,7 @@
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
  * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
- * screen), SYSTEM > PRIM (its shapes and grid) and UTILITY > OSK. The other tools aren't ported yet: circle on them
+ * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE and UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -31,6 +31,7 @@
 #include "oke_menu.h"
 #include "osk.h"
 #include "pad.h"
+#include "picture.h"
 #include "psp_shim.h"
 #include "render.h"
 #include "savedata.h"
@@ -59,6 +60,7 @@ typedef enum {
     IT_DIALOG_TEST,
     IT_MODEL,
     IT_PRIM,
+    IT_SPRITE,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -84,7 +86,7 @@ static const Menu k_utility_menu = {k_utility, 2};
 static const Item k_system[] = {
     {S(0x08c3c600u), IT_MODEL, NULL}, /* MODEL (FUN_08bbd6a4, update FUN_08bb9248) */
     {S(0x08c3c5f8u), IT_PRIM, NULL},  /* PRIM (FUN_08bbd78c, update FUN_08bb9f0c) */
-    {S(0x08c3c5f0u), IT_NONE, NULL}, /* SPRITE */
+    {S(0x08c3c5f0u), IT_SPRITE, NULL}, /* SPRITE (FUN_08bbd880, update FUN_08bb9ba4) */
     {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
     {S(0x08c3c5e4u), IT_NONE, NULL}, /* FONT */
@@ -144,6 +146,8 @@ static struct {
     bool prim;             /* SYSTEM > PRIM is the child */
     Gmo *prim_shape[4];    /* its shapes: common/simple.gmo's models 0-3 */
     float prim_rot[2];     /* its camera's turn about x and y (CCamera +0x10, +0x14) */
+    bool sprite;           /* SYSTEM > SPRITE is the child */
+    Picture *sprite_pic;   /* its picture (+0x1240): title/logo_a.gim */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -419,6 +423,51 @@ static void prim_test_draw(void)
     sceGumUpdateMatrix();
 }
 
+/* SYSTEM > SPRITE (ctor FUN_08bbd880, update FUN_08bb9ba4, its vtables at splat
+ * 0x49bdf8 + 0x2570 / 0x25a0). The ctor reads "title/logo_a.gim" (0x08c3c684) into a
+ * picture named "logo_a" (FUN_08b1fa24) at +0x1240. State 0 sets up two CSpriteObjects
+ * (ctor FUN_08b210d4: position 0, colour 0xFFFFFFFF, no picture) with that picture;
+ * FUN_08b2116c sets each one's source size (+0x28 / +0x2c) and drawn size (+0x30 /
+ * +0x34) to the picture's and its source corner (+0x38 / +0x3c) to 0:
+ *   - +0x11a0: at (16, 16), z 16, drawn at half the size (FUN_08b211f8 / FUN_08b21248);
+ *   - +0x11f0: at (0, 0), z 18, colour 0x80FFFFFF, its source the middle half of the
+ *     picture (size w / 2 x h / 2 from (w / 4, h / 4), FUN_08b212a8 .. FUN_08b212a0)
+ *     drawn at the full size.
+ * Both go into a sprite list (FUN_08b20d04 / FUN_08b20fb4) whose draw (FUN_08b20ddc)
+ * sorts them by z, smaller first, and draws each (FUN_08b212d8: texturing on with its
+ * picture, its colour, sceGuSpriteMode + sceGuDrawSprite of the source rectangle to
+ * the drawn size, no flip or turn). The clear colour is set to 0x800000 (kept after,
+ * as MODEL's). A fresh cross ends it (state 2 -> 1). Not read: the blend state the
+ * sprites are drawn with (the port: CPicture's default, alpha). */
+#define SPRITE_FILE S(0x08c3c684u) /* "title/logo_a.gim" */
+
+static void sprite_test_open(void)
+{
+    g.sprite = true;
+    g.clear = 0x800000; /* FUN_08b2027c */
+    g.sprite_pic = picture_load(gamedata_string(SPRITE_FILE));
+    SDL_Log("[debug] SPRITE: %s %s", gamedata_string(SPRITE_FILE), g.sprite_pic ? "loaded" : "not found");
+}
+
+static void sprite_test_close(void)
+{
+    picture_release(g.sprite_pic);
+    g.sprite_pic = NULL;
+    g.sprite = false;
+}
+
+static void sprite_test_draw(void)
+{
+    fill_clear();
+    Picture *p = g.sprite_pic;
+    if (!p)
+        return;
+    int w = picture_width(p), h = picture_height(p);
+    /* z 16 first, then z 18 over it */
+    picture_draw_ex(p, 16, 16, 16, w / 2, h / 2, 0, 0, w, h, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
+    picture_draw_ex(p, 0, 0, 18, w, h, w / 2 / 2, h / 2 / 2, w / 2, h / 2, BLEND_ALPHA, 0x80FFFFFF, 0, 0, 0, 0);
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -463,6 +512,10 @@ static void draw(void *ctx)
         prim_test_draw();
         return;
     }
+    if (g.sprite) {
+        sprite_test_draw();
+        return;
+    }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -488,6 +541,7 @@ void debug_menu_start(void)
     g.dialog_test = false;
     g.model = false;
     prim_test_close();
+    sprite_test_close();
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
@@ -563,6 +617,13 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.sprite) {
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 2 -> 1, the end */
+            sprite_test_close();
+            SDL_Log("[debug] SPRITE ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -634,6 +695,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_PRIM:
             prim_test_open();
+            break;
+        case IT_SPRITE:
+            sprite_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -720,6 +784,8 @@ bool debug_menu_in_osk(void) { return g.osk; }
 bool debug_menu_in_dialog_test(void) { return g.dialog_test; }
 bool debug_menu_in_model(void) { return g.model; }
 bool debug_menu_in_prim(void) { return g.prim; }
+bool debug_menu_in_sprite(void) { return g.sprite; }
+bool debug_menu_sprite_loaded(void) { return g.sprite_pic != NULL; }
 int debug_menu_prim_shapes(void)
 {
     int n = 0;

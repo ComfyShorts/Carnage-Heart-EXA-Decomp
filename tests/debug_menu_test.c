@@ -179,10 +179,28 @@ int main(int argc, char **argv)
     check(!debug_menu_in_prim() && debug_menu_prim_shapes() == 0 && debug_menu_depth() == 2 &&
               debug_menu_cursor() == 1,
           "cross ends PRIM (shapes freed), back on SYSTEM's list");
+    /* SPRITE: title/logo_a.gim drawn twice, until cross */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "SPRITE isn't ported: a note, still in SYSTEM");
+    check(debug_menu_in_sprite() && debug_menu_note()[0] == 0 && debug_menu_clear_color() == 0x800000,
+          "SPRITE opens (no note), the clear colour 0x800000");
+    if (have_disc)
+        check(debug_menu_sprite_loaded(), "SPRITE loads title/logo_a.gim");
     press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_sprite(), "the d-pad and circle don't leave SPRITE");
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_sprite() && !debug_menu_sprite_loaded() && debug_menu_depth() == 2 &&
+              debug_menu_cursor() == 2,
+          "cross ends SPRITE (picture released), back on SYSTEM's list");
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 5,
+          "FONT isn't ported: a note, still in SYSTEM");
+    press(PSP_CTRL_UP);
+    press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),
