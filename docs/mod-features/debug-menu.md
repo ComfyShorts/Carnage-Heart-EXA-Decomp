@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -63,7 +63,7 @@ a loaded model; with nothing loaded it does nothing. The list and the viewer tha
 `model.txt` would open aren't ported (no disc has the file to test them with).
 
 MODEL also sets the screen's clear colour to that dark blue, and nothing in the game sets
-it back, so after MODEL (or SPRITE) the debug menu itself and the other tools are drawn
+it back, so after MODEL (or SPRITE or FONT) the debug menu itself and the other tools are drawn
 on dark blue until you restart. That is the game's behaviour, kept on purpose.
 
 ## SYSTEM > PRIM
@@ -95,6 +95,43 @@ A 2D sprite test for the developers, on a dark blue screen: the ARTDINK logo
 logo's full size from the top-left corner. Nothing moves. **Cross** (a fresh press) goes
 back to the SYSTEM list. Not compared with PPSSPP: the retail game has no way into its
 debug menu.
+
+## SYSTEM > FONT
+
+A text test for the developers, on a dark blue screen: the game's font draws a block of
+Japanese text (the screen's own instructions, written into the game for its developers),
+then a row of half-width katakana, two rows of digits and a few kanji. Each button
+changes one thing; every press takes effect at once.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Turn the text a quarter counterclockwise (4 directions) | **Circle** | **Z** or **Return** |
+| Wrap the text inside the screen, on / off | **Triangle** | **S** |
+| More space between characters and lines (0-16, then back to 0) | **Square** | **A** |
+| Bigger characters (+2, from 8 to 72, then back to 9) | **R** | **W** |
+| Next colour (white, red, green, blue, near black) | **L** | **Q** |
+| Everything back to the start | **SELECT** | **Right Shift** |
+| Freeze the text as it is now / unfreeze | **START** | **Space** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+(Keys as bound by default; rebinding in the F1 Controls page changes them.)
+
+- **The four directions:** left to right from the top left (the start); bottom to top
+  from the bottom left, characters turned; upside down, right to left from the bottom
+  right; top to bottom from the top right, characters turned the other way.
+- **Wrap** keeps the text inside the screen: a character that would pass the edge starts
+  the next line, and the text stops where a next line wouldn't fit. Without it, long
+  lines run off the screen. A Japanese comma or full stop may hang past the edge, as the
+  game allows.
+- **Freeze** (START) records the text's drawing once and then repeats that recording, so
+  later changes don't show until START is pressed again.
+- The instructions also say left / right change the font, but the game's own code only
+  ever moves the font number toward 0, so left / right do nothing; the port does the
+  same.
+- Two of the half-width katakana (ｶ and ｸ) draw as other symbols (they look like € and
+  §); that is what the font sheet on the disc holds at those places, as far as the port
+  reads it (the lookup is the game's, `FUN_08b14ef8` and `FUN_08b15ba0`).
+  Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD
 

@@ -13,7 +13,7 @@
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
  * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
- * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE and UTILITY > OSK. The other tools aren't ported yet: circle on them
+ * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE, SYSTEM > FONT and UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -25,9 +25,11 @@
 
 #include "debug_sound.h"
 #include "fileio.h"
+#include "font.h"
 #include "gamedata.h"
 #include "gmo.h"
 #include "gu.h"
+#include "heap.h"
 #include "oke_menu.h"
 #include "osk.h"
 #include "pad.h"
@@ -61,6 +63,7 @@ typedef enum {
     IT_MODEL,
     IT_PRIM,
     IT_SPRITE,
+    IT_FONT,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -89,7 +92,7 @@ static const Item k_system[] = {
     {S(0x08c3c5f0u), IT_SPRITE, NULL}, /* SPRITE (FUN_08bbd880, update FUN_08bb9ba4) */
     {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
-    {S(0x08c3c5e4u), IT_NONE, NULL}, /* FONT */
+    {S(0x08c3c5e4u), IT_FONT, NULL}, /* FONT (FUN_08bbda90, update FUN_08bbccd4) */
     {S(0x08c3c5dcu), IT_NONE, NULL}, /* CHIP */
     {S(0x08c3c5d4u), IT_NONE, NULL}, /* EFFECT */
     {S(0x08c3c5c8u), IT_NONE, NULL}, /* OKE VIEW */
@@ -148,6 +151,15 @@ static struct {
     float prim_rot[2];     /* its camera's turn about x and y (CCamera +0x10, +0x14) */
     bool sprite;           /* SYSTEM > SPRITE is the child */
     Picture *sprite_pic;   /* its picture (+0x1240): title/logo_a.gim */
+    bool font;             /* SYSTEM > FONT is the child */
+    int font_turn;         /* +0x11e0: the layout direction, 0-3 (circle) */
+    int font_clip;         /* +0x11e4: ClipDraw in the screen's box (triangle) */
+    int font_space;        /* +0x11e8: spacing after characters and lines, 0-16 (square) */
+    int font_size;         /* +0x11ec: the characters' size, 8-72 (R) */
+    int font_color;        /* +0x11f0: the colour, 0-4 (L) */
+    int font_id;           /* +0x81204: the font (left / right never move it from 0) */
+    bool font_cached;      /* +0x81200: the text is drawn from its recorded list */
+    void *font_list;       /* +0x1200: that list, 0x80000 bytes */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -468,6 +480,140 @@ static void sprite_test_draw(void)
     picture_draw_ex(p, 0, 0, 18, w, h, w / 2 / 2, h / 2 / 2, w / 2, h / 2, BLEND_ALPHA, 0x80FFFFFF, 0, 0, 0, 0);
 }
 
+/* SYSTEM > FONT (ctor FUN_08bbda90, update FUN_08bbccd4, its vtables at splat 0x49bdf8 +
+ * 0x2710 / 0x2740; the text object at +0x11c0: vtable 0x26b0, draw FUN_08bbc97c). The
+ * ctor sets the settings below to 0 (size 16) and makes an FSTRING::CStyle at +0x81208
+ * (FUN_08b15df0: font 0, spacing 0, colour 0xFFFFFFFF, mode 0). State 0 puts the text
+ * object in a sprite list drawn by a CCamera pass and sets the clear colour to
+ * 0xFF800000 (dark blue; kept after, as MODEL's); state 2 reads fresh presses
+ * (FUN_08b0ea34) each frame:
+ *   - cross: the end (state 1);
+ *   - circle: the direction + 1, of 4;  triangle: ClipDraw on / off;
+ *   - square: the spacing + 1, of 17;   R: the size (s - 6) % 65 + 8 (+2, 8 to 72);
+ *   - L: the colour + 1, of 5;
+ *   - select: all back to the start (size 16), the list dropped;
+ *   - start: with no list, the text's draw is recorded into a call list (sceGuStart(1,
+ *     +0x1200, 0x80000) .. sceGuFinish) that is then drawn instead (sceGuCallList), so
+ *     later changes don't show; with one, back to drawing live;
+ *   - left / right: the font, but each only moves it toward 0 (left: n - 1 if above 0,
+ *     else 0; right: n + 1 if below 0, else 0), so it stays 0.
+ * The draw sets the style each frame: font, single-byte width size / 2, double-byte
+ * width and height size, both spacings the square setting, the colour (0 white,
+ * 1 0xFF4040FF, 2 0xFF40FF40, 3 0xFFFF4040, 4 0xFF101010) and the direction as the mode;
+ * then it draws the text at 0x08c3c74c (the screen's Japanese instructions, then
+ * half-width katakana and digits) from the corner the direction starts in, z -2048:
+ * with FSTRING::Draw (FUN_08b161d0) or, clipped, ClipDraw (FUN_08b164c4) in the
+ * screen's box (480 x 272, or 272 x 480 turned). */
+#define FONT_TEXT S(0x08c3c74cu)
+#define FONT_LIST_SIZE 0x80000
+
+static void font_test_reset(void)
+{
+    g.font_turn = g.font_clip = g.font_space = g.font_color = 0;
+    g.font_size = 0x10;
+    g.font_cached = false;
+    g.font_id = 0;
+}
+
+static void font_test_open(void)
+{
+    g.font = true;
+    font_test_reset();
+    g.font_list = heap_alloc(&g_default_heap, FONT_LIST_SIZE, 0x40, "FONT list", 0);
+    g.clear = 0xFF800000u; /* FUN_08b2027c */
+    SDL_Log("[debug] FONT: the text at 0x08c3c74c, %d bytes", (int)strlen(gamedata_string(FONT_TEXT)));
+}
+
+static void font_test_close(void)
+{
+    if (g.font_list)
+        heap_free(&g_default_heap, g.font_list);
+    g.font_list = NULL;
+    g.font_cached = false;
+    g.font = false;
+}
+
+static TextStyle font_test_style(void)
+{
+    static const uint32_t color[5] = {0xFFFFFFFFu, 0xFF4040FFu, 0xFF40FF40u, 0xFFFF4040u, 0xFF101010u};
+    int c = g.font_color >= 0 && g.font_color < 5 ? g.font_color : 0;
+    return text_style(g.font_id, g.font_size / 2, g.font_size, g.font_size, g.font_space, g.font_space, color[c],
+                      g.font_turn >= 0 && g.font_turn <= 3 ? g.font_turn : 0);
+}
+
+/* FUN_08bbc97c's text: the corner it starts in and the box, by the direction */
+static void font_test_place(int *x, int *y, int *w, int *h)
+{
+    switch (g.font_turn) {
+    case 1: *x = 0; *y = 0x110; *w = 0x110; *h = 0x1E0; break;
+    case 2: *x = 0x1E0; *y = 0x110; *w = 0x1E0; *h = 0x110; break;
+    case 3: *x = 0x1E0; *y = 0; *w = 0x110; *h = 0x1E0; break;
+    default: *x = 0; *y = 0; *w = 0x1E0; *h = 0x110; break;
+    }
+}
+
+static void font_test_text(void)
+{
+    TextStyle st = font_test_style();
+    int x, y, w, h;
+    font_test_place(&x, &y, &w, &h);
+    const char *s = gamedata_string(FONT_TEXT);
+    if (g.font_clip == 1)
+        text_draw_clip(s, &st, x, y, -0x800, w, h);
+    else
+        text_draw(s, &st, x, y, -0x800, NULL, NULL);
+}
+
+/* START (FUN_08bbccd4 with 8): record the text's draw, or drop the recording */
+static void font_test_cache(void)
+{
+    if (g.font_cached) {
+        g.font_cached = false;
+        return;
+    }
+    if (!g.font_list || sceGuStart(GU_CALL, g.font_list, FONT_LIST_SIZE) < 0) {
+        SDL_Log("[debug] FONT: can't record the display list (no GU or no memory)");
+        return;
+    }
+    font_test_text();
+    sceGuFinish();
+    g.font_cached = true;
+    SDL_Log("[debug] FONT: display list recorded");
+}
+
+static void font_test_step(unsigned pressed)
+{
+    if (pressed & PSP_CTRL_CROSS) /* 0x4000: state 1, the end */
+        return;
+    if (pressed & PSP_CTRL_CIRCLE)
+        g.font_turn = (g.font_turn + 1) % 4;
+    if (pressed & PSP_CTRL_TRIANGLE)
+        g.font_clip = (g.font_clip + 1) % 2;
+    if (pressed & PSP_CTRL_SQUARE)
+        g.font_space = (g.font_space + 1) % 0x11;
+    if (pressed & PSP_CTRL_RTRIGGER)
+        g.font_size = (g.font_size - 6) % 0x41 + 8;
+    if (pressed & PSP_CTRL_LTRIGGER)
+        g.font_color = (g.font_color + 1) % 5;
+    if (pressed & PSP_CTRL_SELECT)
+        font_test_reset();
+    if (pressed & PSP_CTRL_START)
+        font_test_cache();
+    if (pressed & PSP_CTRL_LEFT)
+        g.font_id = g.font_id > 0 ? g.font_id - 1 : 0;
+    if (pressed & PSP_CTRL_RIGHT)
+        g.font_id = g.font_id < 0 ? g.font_id + 1 : 0;
+}
+
+static void font_test_draw(void)
+{
+    fill_clear();
+    if (g.font_cached)
+        sceGuCallList(g.font_list);
+    else
+        font_test_text();
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -516,6 +662,10 @@ static void draw(void *ctx)
         sprite_test_draw();
         return;
     }
+    if (g.font) {
+        font_test_draw();
+        return;
+    }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -542,6 +692,7 @@ void debug_menu_start(void)
     g.model = false;
     prim_test_close();
     sprite_test_close();
+    font_test_close();
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
@@ -624,6 +775,14 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.font) {
+        font_test_step(pad->pressed);
+        if (pad->pressed & PSP_CTRL_CROSS) {
+            font_test_close();
+            SDL_Log("[debug] FONT ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -698,6 +857,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_SPRITE:
             sprite_test_open();
+            break;
+        case IT_FONT:
+            font_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -786,6 +948,17 @@ bool debug_menu_in_model(void) { return g.model; }
 bool debug_menu_in_prim(void) { return g.prim; }
 bool debug_menu_in_sprite(void) { return g.sprite; }
 bool debug_menu_sprite_loaded(void) { return g.sprite_pic != NULL; }
+bool debug_menu_in_font(void) { return g.font; }
+void debug_menu_font_state(int out[7])
+{
+    out[0] = g.font_turn;
+    out[1] = g.font_clip;
+    out[2] = g.font_space;
+    out[3] = g.font_size;
+    out[4] = g.font_color;
+    out[5] = g.font_id;
+    out[6] = g.font_cached;
+}
 int debug_menu_prim_shapes(void)
 {
     int n = 0;

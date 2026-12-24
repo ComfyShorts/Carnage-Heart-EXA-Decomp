@@ -193,12 +193,72 @@ int main(int argc, char **argv)
     check(!debug_menu_in_sprite() && !debug_menu_sprite_loaded() && debug_menu_depth() == 2 &&
               debug_menu_cursor() == 2,
           "cross ends SPRITE (picture released), back on SYSTEM's list");
+    /* FONT: the text's settings by fresh presses, until cross */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 5,
-          "FONT isn't ported: a note, still in SYSTEM");
+    {
+        int f[7];
+        debug_menu_font_state(f);
+        check(debug_menu_in_font() && debug_menu_note()[0] == 0 && debug_menu_clear_color() == 0xFF800000u,
+              "FONT opens (no note), the clear colour 0xFF800000");
+        check(f[0] == 0 && f[1] == 0 && f[2] == 0 && f[3] == 16 && f[4] == 0 && f[5] == 0 && f[6] == 0,
+              "FONT starts: direction 0, no clip, spacing 0, size 16, white, font 0, no list");
+        for (int i = 0; i < 5; i++)
+            press(PSP_CTRL_CIRCLE);
+        debug_menu_font_state(f);
+        check(f[0] == 1, "circle turns the direction, of 4 (5 presses: 1)");
+        press(PSP_CTRL_TRIANGLE);
+        debug_menu_font_state(f);
+        check(f[1] == 1, "triangle turns the clip on");
+        press(PSP_CTRL_TRIANGLE);
+        debug_menu_font_state(f);
+        check(f[1] == 0, "and off");
+        for (int i = 0; i < 18; i++)
+            press(PSP_CTRL_SQUARE);
+        debug_menu_font_state(f);
+        check(f[2] == 1, "square adds to the spacing, of 17 (18 presses: 1)");
+        int sizes[34], ok = 1;
+        for (int i = 0; i < 34; i++) {
+            press(PSP_CTRL_RTRIGGER);
+            debug_menu_font_state(f);
+            sizes[i] = f[3];
+        }
+        /* (s - 6) % 65 + 8: 18, 20 .. 72, then 9, 11 .. */
+        for (int i = 0; i < 28; i++)
+            ok &= sizes[i] == 18 + 2 * i;
+        ok &= sizes[28] == 9 && sizes[29] == 11 && sizes[33] == 19;
+        check(ok, "R: size + 2 up to 72, then 9 (the game's (s - 6) % 65 + 8)");
+        for (int i = 0; i < 7; i++)
+            press(PSP_CTRL_LTRIGGER);
+        debug_menu_font_state(f);
+        check(f[4] == 2, "L turns the colour, of 5 (7 presses: 2)");
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_RIGHT);
+        debug_menu_font_state(f);
+        check(f[5] == 0, "left / right leave the font at 0 (as the game's update)");
+        press(PSP_CTRL_START);
+        debug_menu_font_state(f);
+        check(f[6] == 0 && debug_menu_in_font(), "start without the GU records nothing (the game run records)");
+        press(PSP_CTRL_SELECT);
+        debug_menu_font_state(f);
+        check(f[0] == 0 && f[1] == 0 && f[2] == 0 && f[3] == 16 && f[4] == 0 && f[5] == 0 && f[6] == 0,
+              "select puts everything back");
+        press(PSP_CTRL_UP);
+        press(PSP_CTRL_DOWN);
+        check(debug_menu_in_font(), "up / down don't leave FONT");
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_font() && debug_menu_depth() == 2 && debug_menu_cursor() == 5,
+              "cross ends FONT, back on SYSTEM's list");
+        check(debug_menu_clear_color() == 0xFF800000u, "the clear colour stays dark blue after FONT");
+    }
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 6,
+          "CHIP isn't ported: a note, still in SYSTEM");
+    press(PSP_CTRL_UP);
     press(PSP_CTRL_UP);
     press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
