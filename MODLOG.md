@@ -6,6 +6,46 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-24: Debug menu SYSTEM > FONT, text in four directions
+
+- **Date:** 2026-12-24
+- **Branch and commit:** `claude/project-thread-s2fc7q-font-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > FONT (ctor `FUN_08bbda90`, update `FUN_08bbccd4`,
+    draw `FUN_08bbc97c`): the text at `0x08c3c74c` (read from the EBOOT at run time) in
+    the CStyle the settings make (size s: widths s / 2 and s, height s; spacing; colour;
+    the direction as the mode), from the corner the direction starts in, with Draw or
+    ClipDraw in the screen's box. Fresh presses: circle direction (of 4), triangle clip,
+    square spacing (of 17), R size ((s - 6) % 65 + 8), L colour (of 5), select reset,
+    start records the draw into a call list (sceGuStart(1) .. sceGuFinish, drawn with
+    sceGuCallList) or drops it, left / right only move the font toward 0 (so it stays
+    0), cross ends. Clear colour 0xFF800000.
+  - `src/game/font.c`: Draw and ClipDraw rewritten from the game's walks for all four
+    layout modes (the jump tables at `0x08c8d148`-`0x08c8d1f4`): pen and line steps,
+    the clip checks, the clip box's turn and its "too small" / "0 is no limit" rules
+    (`FUN_08b16fac`), characters drawn as quarter-turned sprites (corner = mode), CR LF
+    as one new line (`FUN_08b17168`), 、 and 。 allowed to hang past the edge in
+    ClipDraw (`FUN_08b1710c`), a character that doesn't fit tried again on the next line,
+    and no sprite for a single-byte map entry of 0 (the space; `FUN_08b156a8`). New
+    `text_layout` (boxes without drawing) for tests. `text_measure` keeps the port's
+    mode-0 measure (now with CR LF as one line).
+  - Tests: new `font_layout` (the four directions, CR LF, tabs, wrapping, the end of
+    the box, the hanging full stop, the box limits, clip in modes 1-3); `debug_menu`
+    (FONT's settings, reset, cross back; the not-ported note check moved to CHIP).
+- **Why:** the owner asked for the debug-menu tools one at a time.
+- **Real or guess or not tested:** read from the export and the EBOOT's machine code
+  (the mode jump tables and the char draws from the disassembly). Cloud runs: the four
+  directions, clip on, red and bigger text, START freezes the picture (pixel-identical
+  after R / L presses) and unfreezes, select resets, cross back. Other text screens
+  (OKE Configuration with its help line, the hardware menu, the story's chapter page)
+  are pixel-identical to main. Not tested on Windows yet; not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down five times,
+  circle on FONT, then the buttons in `docs/mod-features/debug-menu.md`.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/screens.md`, `README.md`
+- **Known gaps:** the game's Draw out sizes leave out the last spacing; the port's
+  don't (unchanged, not compared). Two half-width katakana (ｶ, ｸ) show as € and §: the
+  font sheet's glyphs at those places, as read.
+
 ## 2026-12-24: Debug menu SYSTEM > SPRITE
 
 - **Date:** 2026-12-24

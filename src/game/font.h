@@ -7,6 +7,7 @@
 #ifndef GAME_FONT_H
 #define GAME_FONT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* stStyle, 8 words (CStyle::FromStruct, FUN_08b15ee0 fills one). */
@@ -18,7 +19,9 @@ typedef struct TextStyle {
     int space_x;   /* +0x10 extra space after each character */
     int space_y;   /* +0x14 extra space after each line */
     uint32_t color;/* +0x18 ABGR */
-    int mode;      /* +0x1C layout mode; only 0 (left to right) is written */
+    int mode;      /* +0x1C layout direction: 0 left to right (lines down), 1 bottom to
+                    * top (lines right), 2 right to left (lines up), 3 top to bottom
+                    * (lines left); 1-3 turn each character with it */
 } TextStyle;
 
 /* FUN_08b15ee0 */
@@ -41,5 +44,14 @@ void text_draw(const char *s, const TextStyle *st, int x, int y, int z, int *out
 /* FSTRING::ClipDraw (FUN_08b164c4): Draw inside a w x h box, a new line wherever the
  * next character would pass the right edge; nothing past the bottom. */
 void text_draw_clip(const char *s, const TextStyle *st, int x, int y, int z, int w, int h);
+
+/* Where Draw (clip false) or ClipDraw (clip true, box w x h) would put each character
+ * that has a glyph or not: its sprite's box on screen and its turn (sceGuSprite's
+ * corner, the mode). Draws nothing and needs no font. Returns how many characters there
+ * were; at most max boxes are written. */
+typedef struct TextBox {
+    int x, y, w, h, corner;
+} TextBox;
+int text_layout(const char *s, const TextStyle *st, int x, int y, bool clip, int w, int h, TextBox *boxes, int max);
 
 #endif

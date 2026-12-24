@@ -58,6 +58,10 @@ void debug_menu_prim_turn(float out[2]);
 /* SYSTEM > SPRITE: open?, its picture (title/logo_a.gim) loaded? */
 bool debug_menu_in_sprite(void);
 bool debug_menu_sprite_loaded(void);
+/* SYSTEM > FONT: open, and its settings: direction, clip, spacing, size, colour, font,
+ * recorded list (0/1) */
+bool debug_menu_in_font(void);
+void debug_menu_font_state(int out[7]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);
