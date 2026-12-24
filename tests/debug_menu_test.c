@@ -1,21 +1,26 @@
-/* chexa-debug-menu-test [--elf FILE] [-v]
+/* chexa-debug-menu-test [--elf FILE] [--disc DIR] [-v]
  *
  * The game's debug menu (CDebugMenu, FUN_088b861c) as --debug-menu opens it: the top
  * menu's 13 items and the SYSTEM / LAND / SOUND TEST sub-menus with names read from the
  * EBOOT, up and down wrap, circle opens a sub-menu and cross goes back, cross on the top
  * menu leaves, an item the port doesn't run shows a note, and the 8 x 8 debug font
- * (lowest bit on the left). Needs the EBOOT (orig/EBOOT.elf); exits 77 without it. */
+ * (lowest bit on the left). Needs the EBOOT (orig/EBOOT.elf); exits 77 without it. With
+ * the disc (--disc or CHEXA_DISC) it also checks that PRIM loads its four shapes. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "debug_menu.h"
+#include "fileio.h"
 #include "gamedata.h"
+#include "heap.h"
 #include "osk.h"
 #include "psp_shim.h"
 #include "sound.h"
 
 static int fails;
 static bool verbose;
+static bool have_disc;
 
 static void check(bool ok, const char *what)
 {
@@ -98,10 +103,12 @@ static void sound_tests(void)
 
 int main(int argc, char **argv)
 {
-    const char *elf = "orig/EBOOT.elf";
+    const char *elf = "orig/EBOOT.elf", *disc = getenv("CHEXA_DISC");
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--elf") && i + 1 < argc)
             elf = argv[++i];
+        else if (!strcmp(argv[i], "--disc") && i + 1 < argc)
+            disc = argv[++i];
         else if (!strcmp(argv[i], "-v"))
             verbose = true;
     }
@@ -109,6 +116,14 @@ int main(int argc, char **argv)
         printf("skip  no EBOOT at %s\n", elf);
         return 77;
     }
+    if (disc && psp_io_mount_disc(disc)) {
+        static uint8_t heap_mem[8 << 20];
+        heap_init(&g_default_heap, heap_mem, sizeof heap_mem, "default heap");
+        fileio_init();
+        have_disc = packindex_read("chexa.idx");
+    }
+    if (!have_disc)
+        printf("skip  no disc (--disc / CHEXA_DISC): PRIM's shapes aren't checked\n");
     debug_menu_start();
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 0, "starts on the top menu, first item");
     check(debug_menu_count() == 13, "the top menu has 13 items");
@@ -134,16 +149,41 @@ int main(int argc, char **argv)
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_in_model() && debug_menu_cursor() == 0, "the d-pad and circle don't leave the viewer");
+    check(debug_menu_clear_color() == 0x800000, "MODEL sets the clear colour 0x800000");
     press(PSP_CTRL_CROSS);
     check(!debug_menu_in_model() && debug_menu_depth() == 2 && debug_menu_cursor() == 0,
           "cross ends MODEL, back on SYSTEM's list");
+    check(debug_menu_clear_color() == 0x800000, "the clear colour stays dark blue after MODEL (as the game)");
+    /* PRIM: four shapes from common/simple.gmo, the camera turned by the stick */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "PRIM isn't ported: a note, still in SYSTEM");
+    check(debug_menu_in_prim() && debug_menu_note()[0] == 0, "PRIM opens (no note)");
+    if (have_disc)
+        check(debug_menu_prim_shapes() == 4, "PRIM loads its 4 shapes (common/simple.gmo models 0-3)");
+    float turn[2];
+    debug_menu_set_stick(0x80, 0xFF); /* stick down */
+    debug_menu_step(0.5f, 0);
+    debug_menu_prim_turn(turn);
+    check(turn[0] > 0.499f && turn[0] < 0.501f && turn[1] == 0.0f, "stick down adds the frame's time to the x turn");
+    debug_menu_set_stick(0x80, 0xB0); /* 0x30 off centre: the dead zone */
+    debug_menu_step(0.5f, 0);
+    debug_menu_prim_turn(turn);
+    check(turn[0] > 0.499f && turn[0] < 0.501f, "0x30 off centre is inside the dead zone: no turn");
+    debug_menu_set_stick(0x00, 0x00); /* left and up */
+    debug_menu_step(0.25f, 0);
+    debug_menu_prim_turn(turn);
+    check(turn[0] > 0.249f && turn[0] < 0.251f && turn[1] < -0.249f && turn[1] > -0.251f,
+          "stick up takes from the x turn, left from the y turn");
+    debug_menu_set_stick(0x80, 0x80);
+    press(PSP_CTRL_CROSS);
+    check(!debug_menu_in_prim() && debug_menu_prim_shapes() == 0 && debug_menu_depth() == 2 &&
+              debug_menu_cursor() == 1,
+          "cross ends PRIM (shapes freed), back on SYSTEM's list");
     press(PSP_CTRL_DOWN);
-    check(debug_menu_note()[0] == 0, "moving clears the note");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2, "SPRITE isn't ported: a note, still in SYSTEM");
     press(PSP_CTRL_DOWN);
-    check(debug_menu_cursor() == 3, "cursor on UTILITY");
+    check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),
           "UTILITY: MSGDIALOG, OSK");

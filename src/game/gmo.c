@@ -35,7 +35,9 @@ typedef struct Arrays {
 typedef struct Draw {
     int arrays; /* global index */
     int prim, n, count;
-    const uint8_t *idx; /* n * count u16 indices */
+    const uint8_t *idx; /* n * count u16 indices (a patch: ucount * vcount) */
+    bool patch;         /* 0x806A: a Bezier patch grid of ucount x vcount */
+    int ucount, vcount;
 } Draw;
 
 typedef struct Mesh {
@@ -138,6 +140,7 @@ typedef struct Ctx {
     int part_arrays_base; /* global index of the current part's first arrays */
     int cur_mesh, cur_material, cur_bone;
     const char *path;
+    int want_model, models_seen; /* gmo_load_model: only that model block (-1 all) */
 } Ctx;
 
 static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type);
@@ -345,8 +348,23 @@ static void value(Ctx *c, int type, const uint8_t *v, uint32_t len, int parent_t
         if (parent_type != 6 || len < 16)
             break;
         Draw d = {c->part_arrays_base + (int)(rd32(v) & 0xFFF), (int)rd32(v + 4), (int)rd32(v + 8),
-                  (int)rd32(v + 12), v + 16};
+                  (int)rd32(v + 12), v + 16, false, 0, 0};
         if ((uint32_t)(d.n * d.count * 2) + 16 > len)
+            break;
+        PUSH(g->draws, g->n_draws, d);
+        g->meshes[c->cur_mesh].draws++;
+        break;
+    }
+    case 0x806A: { /* mesh: draw a Bezier patch (arrays ref, a word the GMO runtime
+                    * doesn't send, ucount, vcount, then the control points' indices);
+                    * the runtime copies the points by index and sends BEZIER with the
+                    * two counts (FUN_08b67d90's draw list, the 0x6A case) */
+        if (parent_type != 6 || len < 16)
+            break;
+        Draw d = {c->part_arrays_base + (int)(rd32(v) & 0xFFF), 0, 0, 1, v + 16, true, (int)rd32(v + 8),
+                  (int)rd32(v + 12)};
+        if (d.ucount < 4 || d.vcount < 4 || d.ucount > 64 || d.vcount > 64 ||
+            (uint32_t)(d.ucount * d.vcount * 2) + 16 > len)
             break;
         PUSH(g->draws, g->n_draws, d);
         g->meshes[c->cur_mesh].draws++;
@@ -406,6 +424,10 @@ static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type)
         uint32_t size = rd32(p + 4);
         if (size < 8 || p + size > end)
             return;
+        if (type == 3 && c->want_model >= 0 && c->models_seen++ != c->want_model) {
+            p += size; /* another model block */
+            continue;
+        }
         if (type & 0x8000)
             value(c, type, p + 8, size - 8, parent_type);
         else if (type >= 2 && type <= 0x0C)
@@ -414,7 +436,19 @@ static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type)
     }
 }
 
+static Gmo *load(const char *path, int model);
+
 Gmo *gmo_load(const char *path)
+{
+    return load(path, -1);
+}
+
+Gmo *gmo_load_model(const char *path, int model)
+{
+    return model < 0 ? NULL : load(path, model);
+}
+
+static Gmo *load(const char *path, int model)
 {
     if (!path)
         return NULL;
@@ -431,8 +465,13 @@ Gmo *gmo_load(const char *path)
         gmo_free(g);
         return NULL;
     }
-    Ctx c = {g, 0, -1, -1, -1, path};
+    Ctx c = {g, 0, -1, -1, -1, path, model, 0};
     parse(&c, g->data + 16, g->data + size, 0);
+    if (model >= 0 && c.models_seen <= model) {
+        SDL_Log("[gmo] %s has no model %d", path, model);
+        gmo_free(g);
+        return NULL;
+    }
     SDL_Log("[gmo] %s: %d bones, %d parts, %d meshes, %d arrays, %d materials, %d images", path, g->n_bones,
             g->n_parts, g->n_meshes, g->n_arrays, g->n_materials, g->n_files);
     return g;
@@ -714,7 +753,7 @@ static void capture_mesh(const Gmo *g, const Mesh *m)
     const float *M = (const float *)&mm; /* column-major */
     for (int di = 0; di < m->draws; di++) {
         const Draw *d = &g->draws[m->first_draw + di];
-        if (d->arrays < 0 || d->arrays >= g->n_arrays || (d->prim != 3 && d->prim != 4))
+        if (d->arrays < 0 || d->arrays >= g->n_arrays || d->patch || (d->prim != 3 && d->prim != 4))
             continue;
         const Arrays *a = &g->arrays[d->arrays];
         for (int s = 0; s < d->count; s++) {
@@ -795,8 +834,11 @@ static void draw_part_now(const Gmo *g, int part)
                 continue;
             const Arrays *a = &g->arrays[d->arrays];
             int vtype = (int)(a->fmt & 0x007FFFFF);
-            for (int s = 0; s < d->count; s++)
-                sceGuDrawArray(d->prim, vtype, d->n, d->idx + (size_t)s * (size_t)d->n * 2, a->verts);
+            if (d->patch) /* the patch division is the caller's (sceGuPatchDivision) */
+                sceGuDrawBezier(vtype, d->ucount, d->vcount, d->idx, a->verts);
+            else
+                for (int s = 0; s < d->count; s++)
+                    sceGuDrawArray(d->prim, vtype, d->n, d->idx + (size_t)s * (size_t)d->n * 2, a->verts);
         }
         if (mat && mat->blend)
             material_blend_off(was_blend, was_mask);

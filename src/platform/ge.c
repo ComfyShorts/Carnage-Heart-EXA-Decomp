@@ -25,8 +25,10 @@
  * separate-specular mode (LMODE 1) the specular sum is a second colour, interpolated
  * and added after texturing (before fog); otherwise it joins the primary colour.
  *
- * Not yet: skinning and morphing (the first position is used), Bezier
- * and spline patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
+ * Bezier patches are cut into triangles (do_bezier).
+ *
+ * Not yet: skinning and morphing (the first position is used), spline
+ * patches, DXT textures, a CLUT per mipmap level, color test, logic ops,
  * texture projection/environment mapping. Each logs once when met.
  *
  * Internal resolution (the settings menu, off by default): see "internal resolution"
@@ -122,7 +124,7 @@ enum {
     CMD_RET = 0x0B, CMD_END = 0x0C, CMD_SIGNAL = 0x0E, CMD_FINISH = 0x0F, CMD_BASE = 0x10,
     CMD_VTYPE = 0x12, CMD_OFFSETADDR = 0x13, CMD_ORIGIN = 0x14, CMD_LTE = 0x17, CMD_BCE = 0x1D,
     CMD_TME = 0x1E, CMD_FGE = 0x1F, CMD_DTE = 0x20, CMD_ABE = 0x21, CMD_ATE = 0x22, CMD_ZTE = 0x23,
-    CMD_STE = 0x24, CMD_CTE = 0x27, CMD_LOE = 0x28, CMD_WMS = 0x3A, CMD_WORLD = 0x3B,
+    CMD_STE = 0x24, CMD_CTE = 0x27, CMD_LOE = 0x28, CMD_PSUB = 0x36, CMD_PPRIM = 0x37, CMD_WMS = 0x3A, CMD_WORLD = 0x3B,
     CMD_VMS = 0x3C, CMD_VIEW = 0x3D, CMD_PMS = 0x3E, CMD_PROJ = 0x3F, CMD_TMS = 0x40,
     CMD_TMATRIX = 0x41, CMD_SX = 0x42, CMD_SY = 0x43, CMD_SZ = 0x44, CMD_TX = 0x45, CMD_TY = 0x46,
     CMD_TZ = 0x47, CMD_SU = 0x48, CMD_SV = 0x49, CMD_TU = 0x4A, CMD_TV = 0x4B, CMD_OFFSETX = 0x4C,
@@ -2756,6 +2758,37 @@ static void clip_triangle(const Target *t, Vtx *in, Clip *cin, bool gouraud)
     }
 }
 
+/* The set-up every drawn primitive shares (do_prim, do_bezier): the target from the
+ * registers, the counters, the high-resolution shadow and the GPU renderer. False:
+ * nothing to draw into. */
+static bool prim_begin(Target *t, Target *hi, GpuState *gs, bool through)
+{
+    if (!target(t, through))
+        return false;
+    g_ge.prims++;
+    g_rq.cur[0] = g_rq.cur[1] = -1; /* a new target: queued with this primitive's first job */
+    g_rq.direct = false;
+    count_prim_into(arg(CMD_FBP) & (PSP_EDRAM_SIZE - 1));
+    if (shadow_target(t, hi))
+        t->hi = hi;
+    if (g_gpu_on) {
+        /* A draw into a texture the GPU keeps: hashed again at its next use. */
+        gpu_tex_written((uintptr_t)t->fb, (uintptr_t)t->fb + (size_t)t->fbw * (size_t)(t->by1 + 1) * (t->psm == 3 ? 4 : 2));
+        /* Step 5: what this primitive reads, and where the software GE draws, must
+         * hold the GPU's picture when the buffer was GPU-only. */
+        uintptr_t tlo, thi;
+        if (t->tex && tex_range(&t->tx, &tlo, &thi) && tlo >= (uintptr_t)g_vram && tlo < (uintptr_t)g_vram + PSP_EDRAM_SIZE)
+            psp_gpu_ge_sync_vram((uint32_t)(tlo - (uintptr_t)g_vram), (uint32_t)(thi - tlo));
+        if (gpu_begin(t, gs, &t->gpu_only))
+            t->gpu = gs;
+        if (!t->gpu_only && t->fb >= g_vram && t->fb < g_vram + PSP_EDRAM_SIZE)
+            psp_gpu_ge_sync_vram((uint32_t)(t->fb - g_vram), (uint32_t)((size_t)t->fbw * (size_t)(t->by1 + 1) * (t->psm == 3 ? 4 : 2)));
+        if (t->gpu_only)
+            t->hi = NULL;
+    }
+    return true;
+}
+
 static void do_prim(uint32_t data)
 {
     int type = (data >> 16) & 7, count = data & 0xFFFF;
@@ -2768,36 +2801,13 @@ static void do_prim(uint32_t data)
         unsupported("logic ops");
     if (g_ge.reg[CMD_CTE] & 1)
         unsupported("color test");
-    Target t;
-    if (!target(&t, f.through) || count == 0)
+    Target t, hi;
+    GpuState gs;
+    if (count == 0 || !prim_begin(&t, &hi, &gs, f.through))
         goto advance;
     const uint8_t *vbase = psp_ge_ptr(g_ge.vaddr);
     const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;
     bool gouraud = (g_ge.reg[CMD_SHADE] & 1) || t.clear;
-    g_ge.prims++;
-    g_rq.cur[0] = g_rq.cur[1] = -1; /* a new target: queued with this primitive's first job */
-    g_rq.direct = false;
-    count_prim_into(arg(CMD_FBP) & (PSP_EDRAM_SIZE - 1));
-    Target hi;
-    if (shadow_target(&t, &hi))
-        t.hi = &hi;
-    GpuState gs;
-    if (g_gpu_on) {
-        /* A draw into a texture the GPU keeps: hashed again at its next use. */
-        gpu_tex_written((uintptr_t)t.fb, (uintptr_t)t.fb + (size_t)t.fbw * (size_t)(t.by1 + 1) * (t.psm == 3 ? 4 : 2));
-        /* Step 5: what this primitive reads, and where the software GE draws, must
-         * hold the GPU's picture when the buffer was GPU-only. */
-        uintptr_t tlo, thi;
-        if (t.tex && tex_range(&t.tx, &tlo, &thi) && tlo >= (uintptr_t)g_vram && tlo < (uintptr_t)g_vram + PSP_EDRAM_SIZE)
-            psp_gpu_ge_sync_vram((uint32_t)(tlo - (uintptr_t)g_vram), (uint32_t)(thi - tlo));
-        if (gpu_begin(&t, &gs, &t.gpu_only))
-            t.gpu = &gs;
-        if (!t.gpu_only && t.fb >= g_vram && t.fb < g_vram + PSP_EDRAM_SIZE)
-            psp_gpu_ge_sync_vram((uint32_t)(t.fb - g_vram), (uint32_t)((size_t)t.fbw * (size_t)(t.by1 + 1) * (t.psm == 3 ? 4 : 2)));
-        if (t.gpu_only)
-            t.hi = NULL;
-    }
-
     Vtx win[3];
     Clip cwin[3];
     int have = 0, emitted = 0;
@@ -2880,6 +2890,153 @@ static void do_prim(uint32_t data)
         }
         }
     }
+advance:
+    if (f.idx)
+        g_ge.iaddr += (uint32_t)count * (f.idx == 1 ? 1 : f.idx == 2 ? 2 : 4);
+    else
+        g_ge.vaddr += (uint32_t)count * f.size * f.morph;
+}
+
+/* A Bezier patch (BEZIER, sceGuDrawBezier): a grid of ucount x vcount control
+ * vertices, u along a row, read as do_prim reads vertices (indexed or not). Each
+ * 4 x 4 block that starts at a multiple of 3 is one cubic patch; PSUB gives how
+ * many steps each patch is cut into along u (bits 0-7) and v (bits 8-15), and
+ * PPRIM (bits 0-1) whether the cells are drawn as triangles (0), lines (1) or
+ * points (2). The port blends the control vertices after their transform (a
+ * linear map, so the positions come out as if blended first), and so blends their
+ * lit colours too: lit patches are shaded from the control points' normals, a
+ * simplification (not compared with a PSP). No texture coordinates in the vertices:
+ * the patch's own (u, v), 0..1 across the whole grid. */
+static void bezier_weights(float t, float w[4])
+{
+    float s = 1.0f - t;
+    w[0] = s * s * s;
+    w[1] = 3.0f * t * s * s;
+    w[2] = 3.0f * t * t * s;
+    w[3] = t * t * t;
+}
+
+static void do_bezier(uint32_t data)
+{
+    int ucount = (int)(data & 0xFF), vcount = (int)((data >> 8) & 0xFF);
+    int udiv = (int)(arg(CMD_PSUB) & 0xFF), vdiv = (int)((arg(CMD_PSUB) >> 8) & 0xFF);
+    int pprim = (int)(arg(CMD_PPRIM) & 3);
+    VFmt f = vfmt(arg(CMD_VTYPE));
+    int count = ucount * vcount;
+    if (f.wgt)
+        unsupported("vertex skinning (weights ignored)");
+    if (f.morph > 1)
+        unsupported("vertex morphing (first set used)");
+    if (f.through)
+        unsupported("Bezier patches in through mode");
+    Target t, hi;
+    GpuState gs;
+    if (f.through || ucount < 4 || vcount < 4 || udiv < 1 || vdiv < 1 || count > 64 * 64 ||
+        !prim_begin(&t, &hi, &gs, false))
+        goto advance;
+    const uint8_t *vbase = psp_ge_ptr(g_ge.vaddr);
+    const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;
+    bool gouraud = (g_ge.reg[CMD_SHADE] & 1) || t.clear;
+    Vtx *cv = SDL_malloc((size_t)count * sizeof *cv);
+    Clip *cc = SDL_malloc((size_t)count * sizeof *cc);
+    Vtx *gv = SDL_malloc((size_t)(udiv + 1) * (size_t)(vdiv + 1) * sizeof *gv);
+    Clip *gc = SDL_malloc((size_t)(udiv + 1) * (size_t)(vdiv + 1) * sizeof *gc);
+    if (!cv || !cc || !gv || !gc)
+        goto done;
+    for (int i = 0; i < count; i++) {
+        int index = i;
+        if (f.idx == 1) index = ibase[i];
+        else if (f.idx == 2) index = ((const uint16_t *)ibase)[i];
+        else if (f.idx == 3) index = (int)((const uint32_t *)ibase)[i];
+        cc[i] = (Clip){0, 0, 0, 1};
+        decode_vertex(&f, vbase + (size_t)index * f.size * f.morph, &cv[i], &cc[i]);
+    }
+    int pu_n = (ucount - 1) / 3, pv_n = (vcount - 1) / 3;
+    for (int pv = 0; pv < pv_n; pv++) {
+        for (int pu = 0; pu < pu_n; pu++) {
+            /* the patch's points: (udiv + 1) x (vdiv + 1) */
+            for (int b = 0; b <= vdiv; b++) {
+                float wv[4];
+                bezier_weights((float)b / (float)vdiv, wv);
+                for (int a = 0; a <= udiv; a++) {
+                    float wu[4];
+                    bezier_weights((float)a / (float)udiv, wu);
+                    Vtx v;
+                    Clip c = {0, 0, 0, 0};
+                    memset(&v, 0, sizeof v);
+                    for (int j = 0; j < 4; j++) {
+                        for (int i = 0; i < 4; i++) {
+                            int k = (pv * 3 + j) * ucount + pu * 3 + i;
+                            float w = wu[i] * wv[j];
+                            const Vtx *s = &cv[k];
+                            v.u += w * s->u;
+                            v.v += w * s->v;
+                            for (int n = 0; n < 4; n++)
+                                v.c[n] += w * s->c[n];
+                            v.fog += w * s->fog;
+                            for (int n = 0; n < 3; n++)
+                                v.s[n] += w * s->s[n];
+                            c.x += w * cc[k].x;
+                            c.y += w * cc[k].y;
+                            c.z += w * cc[k].z;
+                            c.w += w * cc[k].w;
+                        }
+                    }
+                    if (!f.tc) {
+                        v.u = ((float)(pu * udiv + a) / (float)(pu_n * udiv)) * f24(arg(CMD_SU)) + f24(arg(CMD_TU));
+                        v.v = ((float)(pv * vdiv + b) / (float)(pv_n * vdiv)) * f24(arg(CMD_SV)) + f24(arg(CMD_TV));
+                    }
+                    gv[b * (udiv + 1) + a] = v;
+                    gc[b * (udiv + 1) + a] = c;
+                }
+            }
+            for (int b = 0; b <= vdiv; b++) {
+                for (int a = 0; a <= udiv; a++) {
+                    int k00 = b * (udiv + 1) + a;
+                    if (pprim == 2) { /* points */
+                        Vtx v = gv[k00];
+                        if (gc[k00].w <= 1e-6f)
+                            continue;
+                        project(&v, &gc[k00]);
+                        emit(&t, JOB_POINT, &v, NULL, NULL, v.y, v.y);
+                        continue;
+                    }
+                    if (pprim == 1) { /* lines: each point to the next along u and v */
+                        for (int e = 0; e < 2; e++) {
+                            if ((e == 0 && a == udiv) || (e == 1 && b == vdiv))
+                                continue;
+                            int k1 = e == 0 ? k00 + 1 : k00 + udiv + 1;
+                            if (gc[k00].w <= 1e-6f || gc[k1].w <= 1e-6f)
+                                continue;
+                            Vtx p0 = gv[k00], p1 = gv[k1];
+                            project(&p0, &gc[k00]);
+                            project(&p1, &gc[k1]);
+                            emit(&t, JOB_LINE, &p0, &p1, NULL, fminf(p0.y, p1.y), fmaxf(p0.y, p1.y));
+                        }
+                        continue;
+                    }
+                    if (a == udiv || b == vdiv)
+                        continue;
+                    int k10 = k00 + 1, k01 = k00 + udiv + 1, k11 = k01 + 1;
+                    Vtx tri[3];
+                    Clip ctri[3];
+                    tri[0] = gv[k00]; ctri[0] = gc[k00];
+                    tri[1] = gv[k10]; ctri[1] = gc[k10];
+                    tri[2] = gv[k01]; ctri[2] = gc[k01];
+                    clip_triangle(&t, tri, ctri, gouraud);
+                    tri[0] = gv[k10]; ctri[0] = gc[k10];
+                    tri[1] = gv[k11]; ctri[1] = gc[k11];
+                    tri[2] = gv[k01]; ctri[2] = gc[k01];
+                    clip_triangle(&t, tri, ctri, gouraud);
+                }
+            }
+        }
+    }
+done:
+    SDL_free(cv);
+    SDL_free(cc);
+    SDL_free(gv);
+    SDL_free(gc);
 advance:
     if (f.idx)
         g_ge.iaddr += (uint32_t)count * (f.idx == 1 ? 1 : f.idx == 2 ? 2 : 4);
@@ -2994,7 +3151,8 @@ static void run_list_queued(GeList *l)
         case CMD_VADDR: g_ge.vaddr = list_target(a); break;
         case CMD_IADDR: g_ge.iaddr = list_target(a); break;
         case CMD_PRIM: g_ge.reg[cmd] = op; do_prim(a); break;
-        case CMD_BEZIER: case CMD_SPLINE: unsupported("Bezier/spline patches"); break;
+        case CMD_BEZIER: do_bezier(a); break;
+        case CMD_SPLINE: unsupported("spline patches"); break;
         case CMD_JUMP: l->pc = list_target(a) & ~3u; break;
         case CMD_BJUMP: break; /* bounding boxes always pass */
         case CMD_CALL:

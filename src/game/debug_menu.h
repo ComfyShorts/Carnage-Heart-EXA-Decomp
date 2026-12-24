@@ -5,6 +5,7 @@
 #define GAME_DEBUG_MENU_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "debug_sound.h"
 
@@ -50,6 +51,15 @@ bool debug_menu_dialog_open(void);
 const char *debug_menu_dialog_title(void);
 /* SYSTEM > MODEL: open? */
 bool debug_menu_in_model(void);
+/* SYSTEM > PRIM: open?, its shapes loaded (of 4), its camera's x and y turn. */
+bool debug_menu_in_prim(void);
+int debug_menu_prim_shapes(void);
+void debug_menu_prim_turn(float out[2]);
+/* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
+ * pad's. */
+void debug_menu_set_stick(uint8_t lx, uint8_t ly);
+/* The screen's clear colour (CRender +0x4F8; 0 = black, no colour clear). */
+uint32_t debug_menu_clear_color(void);
 const char *debug_pad_line(int row);
 
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest

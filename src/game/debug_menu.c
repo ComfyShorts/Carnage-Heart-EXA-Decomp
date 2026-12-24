@@ -13,7 +13,7 @@
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
  * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
- * screen) and UTILITY > OSK. The other tools aren't ported yet: circle on them
+ * screen), SYSTEM > PRIM (its shapes and grid) and UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -26,6 +26,8 @@
 #include "debug_sound.h"
 #include "fileio.h"
 #include "gamedata.h"
+#include "gmo.h"
+#include "gu.h"
 #include "oke_menu.h"
 #include "osk.h"
 #include "pad.h"
@@ -56,6 +58,7 @@ typedef enum {
     IT_OSK,
     IT_DIALOG_TEST,
     IT_MODEL,
+    IT_PRIM,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -80,7 +83,7 @@ static const Menu k_utility_menu = {k_utility, 2};
 /* FUN_08abc7d8 */
 static const Item k_system[] = {
     {S(0x08c3c600u), IT_MODEL, NULL}, /* MODEL (FUN_08bbd6a4, update FUN_08bb9248) */
-    {S(0x08c3c5f8u), IT_NONE, NULL}, /* PRIM */
+    {S(0x08c3c5f8u), IT_PRIM, NULL},  /* PRIM (FUN_08bbd78c, update FUN_08bb9f0c) */
     {S(0x08c3c5f0u), IT_NONE, NULL}, /* SPRITE */
     {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
@@ -138,6 +141,14 @@ static struct {
     UiAsk dialog;          /* its CDialogWnd */
     bool model;            /* SYSTEM > MODEL is the child */
     bool model_list;       /* its list (model.txt was found): not ported */
+    bool prim;             /* SYSTEM > PRIM is the child */
+    Gmo *prim_shape[4];    /* its shapes: common/simple.gmo's models 0-3 */
+    float prim_rot[2];     /* its camera's turn about x and y (CCamera +0x10, +0x14) */
+    uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
+    /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
+     * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
+     * debug menu and its later tools are drawn on dark blue after MODEL. */
+    uint32_t clear;
     DebugPad pad;          /* its buttons of this frame */
     bool node_added;
     const char *note;
@@ -270,14 +281,142 @@ static void dialog_test_draw(void)
 static void model_test_open(void)
 {
     g.model = true;
+    g.clear = 0x800000; /* FUN_08b2027c: kept after MODEL ends */
     g.model_list = fileio_file_size(gamedata_string(S(0x08c3c674u))) >= 0;
     SDL_Log("[debug] MODEL: %s", g.model_list ? "model.txt found: its list isn't ported (empty viewer)"
                                               : "no model.txt: the empty viewer, as the game");
 }
 
+/* The screen as CRender clears it: its colour (ABGR), or black for 0 (no colour clear:
+ * the port shows black, as for the root screen). */
+static void fill_clear(void)
+{
+    ui_fill(0, 0, 480, 272, 0xFF000000u | (g.clear & 0xFFFFFFu));
+}
+
 static void model_test_draw(void)
 {
-    ui_fill(0, 0, 480, 272, 0xFF800000); /* the clear colour 0x800000 (ABGR) */
+    fill_clear();
+}
+
+/* SYSTEM > PRIM (ctor FUN_08bbd78c, update FUN_08bb9f0c, its vtables at splat 0x49bdf8 +
+ * 0x25b0 / 0x25e0). State 0 builds a scene: a CCamera pass (FUN_08b08708: 30-degree
+ * field, near 1, far 1000) whose matrix the camera at +0x5480 writes each frame, an
+ * ambient 0xFF404040 and a directional light (unused: every object turns lighting off),
+ * four CPrimitive objects (FUN_08b222fc) showing common/simple.gmo's models 0-3
+ * (FUN_08b223ac; the file's five models are loaded at start-up by FUN_08b22210) at x
+ * -4, 0, 4 and 8, and a grid object (FUN_08b21bac: 16 x 16, white). The scene is drawn
+ * until a fresh cross (state 2 -> 1, the end). It doesn't set the clear colour.
+ *
+ * The camera (FUN_08b0efe8, update FUN_08b0f0b4): position (0, 0, -16), turn (0, 0, 0),
+ * scale 1. Each frame FUN_08b0eeb4 turns it by the frame's time (radians a second)
+ * with the stick read after the menus' dead zone (FUN_08b1ed50: within 64 of the
+ * centre reads 0x80): the vertical stick above 0xA0 adds to the x turn and below 0x60
+ * takes from it; the horizontal stick does the same to the y turn. Its matrix
+ * (FUN_08b0f1c4) is the scale, then the x, y and z turns (FUN_08b78948: x first), then
+ * the position as the translation; the pass uses it as the view, as part_view.c does
+ * (-16 back is the CCamera's own default, FUN_08b0811c).
+ *
+ * A CPrimitive's draw (FUN_08b2233c): patch division 4 x 4 (FUN_08b75fec), lighting,
+ * texturing and fog off, the model with the object's matrix. The grid's draw
+ * (FUN_08b21bfc): lighting, fog and texturing off, then for each of 16 x 16 cells at
+ * (i - 8, 0, j - 8) two white lines of length 1 through the cell's point, along x
+ * (0x08c8d3c0) and along z (0x08c8d3a0): unit squares from -8.5 to 7.5.
+ *
+ * Not read: what the two model flags cleared after loading do (FUN_08b09e78 bits 1 and
+ * 2 of CGmo +0x2e); the culling and depth state the pass draws with (the port: no
+ * culling, depth test on, as part_view.c). */
+#define PRIM_FILE S(0x08c4959cu) /* "common/simple.gmo" */
+#define PRIM_CAM_BACK 16.0f      /* 0xc1800000 */
+
+static void prim_test_open(void)
+{
+    g.prim = true;
+    g.prim_rot[0] = g.prim_rot[1] = 0.0f;
+    int loaded = 0;
+    for (int i = 0; i < 4; i++) {
+        g.prim_shape[i] = gmo_load_model(gamedata_string(PRIM_FILE), i);
+        loaded += g.prim_shape[i] != NULL;
+    }
+    SDL_Log("[debug] PRIM: %d of 4 shapes from %s", loaded, gamedata_string(PRIM_FILE));
+}
+
+static void prim_test_close(void)
+{
+    for (int i = 0; i < 4; i++) {
+        gmo_free(g.prim_shape[i]);
+        g.prim_shape[i] = NULL;
+    }
+    g.prim = false;
+}
+
+/* FUN_08b0eeb4 */
+static void prim_test_turn(float dt)
+{
+    if (g.stick_ly > 0xA0)
+        g.prim_rot[0] += dt;
+    else if (g.stick_ly < 0x60)
+        g.prim_rot[0] -= dt;
+    if (g.stick_lx < 0x60)
+        g.prim_rot[1] -= dt;
+    else if (g.stick_lx > 0xA0)
+        g.prim_rot[1] += dt;
+}
+
+static void prim_test_draw(void)
+{
+    fill_clear();
+    sceGuViewport(2048, 2048, 480, 272);
+    sceGumMatrixMode(GU_PROJECTION);
+    sceGumLoadIdentity();
+    sceGumPerspective(30.0f, 480.0f / 272.0f, 1.0f, 1000.0f); /* 0x3f05f92d rad, 0x3fe1e1e2 */
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    ScePspFVector3 back = {0.0f, 0.0f, -PRIM_CAM_BACK};
+    sceGumTranslate(&back);
+    sceGumRotateY(g.prim_rot[1]); /* gum order: the x turn reaches a vertex first */
+    sceGumRotateX(g.prim_rot[0]);
+    sceGuDisable(GU_CULL_FACE);
+    sceGuEnable(GU_DEPTH_TEST);
+    sceGuDepthMask(0);
+    sceGuDepthFunc(7);
+    sceGuClear(GU_DEPTH_BUFFER_BIT);
+    sceGuShadeModel(1);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDisable(GU_FOG);
+    sceGuPatchDivision(4, 4);
+    for (int i = 0; i < 4; i++) {
+        if (!g.prim_shape[i])
+            continue;
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        ScePspFVector3 at = {-4.0f + 4.0f * (float)i, 0.0f, 0.0f};
+        sceGumTranslate(&at);
+        gmo_draw(g.prim_shape[i]);
+    }
+    /* the grid */
+    float *line = sceGuGetMemory(2 * 2 * 3 * sizeof(float));
+    const float xz[12] = {-0.5f, 0, 0, 0.5f, 0, 0, 0, 0, -0.5f, 0, 0, 0.5f};
+    memcpy(line, xz, sizeof xz);
+    sceGuColor(0xFFFFFFFF);
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++) {
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            ScePspFVector3 at = {(float)(i - 8), 0.0f, (float)(j - 8)};
+            sceGumTranslate(&at);
+            sceGumUpdateMatrix();
+            sceGuDrawArray(GU_LINES, GU_VERTEX_32BITF, 2, NULL, line);
+            sceGuDrawArray(GU_LINES, GU_VERTEX_32BITF, 2, NULL, line + 6);
+        }
+    sceGuDisable(GU_DEPTH_TEST);
+    sceGuEnable(GU_CULL_FACE);
+    sceGumMatrixMode(GU_VIEW);
+    sceGumLoadIdentity();
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
 }
 
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
@@ -320,7 +459,11 @@ static void draw(void *ctx)
         model_test_draw();
         return;
     }
-    ui_fill(0, 0, 480, 272, 0xFF000000); /* the root screen's black clear */
+    if (g.prim) {
+        prim_test_draw();
+        return;
+    }
+    fill_clear(); /* the root screen's clear colour (black until MODEL) */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
         int y = ROW_Y0 + ROW_DY * i;
@@ -344,6 +487,8 @@ void debug_menu_start(void)
     g.osk = false;
     g.dialog_test = false;
     g.model = false;
+    prim_test_close();
+    g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
      * ported: a new game stands in */
@@ -407,6 +552,14 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 2, the end */
             g.model = false;
             SDL_Log("[debug] MODEL ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
+    if (g.prim) {
+        prim_test_turn(dt);
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 2 -> 1, the end */
+            prim_test_close();
+            SDL_Log("[debug] PRIM ended: back to the menu");
         }
         return DEBUG_MENU_RUNNING;
     }
@@ -479,6 +632,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         case IT_MODEL:
             model_test_open();
             break;
+        case IT_PRIM:
+            prim_test_open();
+            break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
             g.pad_test = true;
@@ -519,8 +675,24 @@ int debug_menu_step(float dt, unsigned pressed)
     return debug_menu_step_pad(dt, &pad);
 }
 
+/* FUN_08b1ed50's dead zone: within 64 of the centre reads as centred (0x80). */
+static uint8_t stick_dead_zone(uint8_t v)
+{
+    int d = v >= 0x80 ? v - 0x80 : 0x80 - v;
+    return d < 0x40 ? 0x80 : v;
+}
+
+void debug_menu_set_stick(uint8_t lx, uint8_t ly)
+{
+    g.stick_lx = stick_dead_zone(lx);
+    g.stick_ly = stick_dead_zone(ly);
+}
+
 int debug_menu_update(float dt)
 {
+    uint8_t lx, ly;
+    pad_stick(&lx, &ly);
+    debug_menu_set_stick(lx, ly);
     DebugPad pad = {0, 0, 0, 0, 0};
     for (unsigned bit = 1; bit <= 0x20000u; bit <<= 1) {
         if (pad_held(bit))
@@ -547,6 +719,16 @@ bool debug_menu_in_pad_test(void) { return g.pad_test; }
 bool debug_menu_in_osk(void) { return g.osk; }
 bool debug_menu_in_dialog_test(void) { return g.dialog_test; }
 bool debug_menu_in_model(void) { return g.model; }
+bool debug_menu_in_prim(void) { return g.prim; }
+int debug_menu_prim_shapes(void)
+{
+    int n = 0;
+    for (int i = 0; i < 4; i++)
+        n += g.prim_shape[i] != NULL;
+    return n;
+}
+void debug_menu_prim_turn(float out[2]) { out[0] = g.prim_rot[0]; out[1] = g.prim_rot[1]; }
+uint32_t debug_menu_clear_color(void) { return g.clear; }
 bool debug_menu_dialog_open(void) { return g.dialog_test && g.dialog.open; }
 const char *debug_menu_dialog_title(void) { return dialog_test_title(); }
 const char *debug_pad_line(int row) { return pad_test_line(row); }

@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -61,6 +61,31 @@ which isn't on the game disc, so in the game (and the port) it shows only an **e
 blue screen**. **Cross** (a fresh press) goes back to the SYSTEM list. The d-pad would turn
 a loaded model; with nothing loaded it does nothing. The list and the viewer that a
 `model.txt` would open aren't ported (no disc has the file to test them with).
+
+MODEL also sets the screen's clear colour to that dark blue, and nothing in the game sets
+it back, so after MODEL the debug menu itself (and PRIM) is drawn on dark blue until you
+restart. That is the game's behaviour, kept on purpose.
+
+## SYSTEM > PRIM
+
+A primitive test for the developers: four plain white shapes in a row (a cube, a
+pyramid, a sphere and a wire box, the game's `common/simple.gmo`) on a 16 x 16 white
+line grid, seen by a camera 16 units back. At first the camera looks straight along the
+grid, so the grid is a single line and the wire box is half off the right edge.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Tilt the view (turn about the x axis) | Left stick up / down | **I / K** |
+| Turn the view (about the y axis) | Left stick left / right | **J / L** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+(Keys as bound by default; rebinding in the F1 Controls page changes them.)
+
+The stick must be pushed more than halfway (the game's dead zone); the view turns at one
+radian a second for as long as you hold it. The game turns lighting off for the shapes
+and the grid, so they show as flat silhouettes in their material colour (white). The
+sphere is made of curved (Bezier) patches, which the port's renderer draws from this
+version on. Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD
 
