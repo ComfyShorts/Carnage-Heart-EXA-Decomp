@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-21: The red light (script command 0x20C) is unused (docs, gap 2)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-red-light` (not merged)
+- **What changed:** `docs/battle.md` (effects row): `FUN_08848c40` traced to body
+  script command 0x20C (red directional light for n seconds, sine fade); no body
+  script on the disc uses 0x20C, 0x20D or 0x210 (scan of bodies 0-36, a temporary
+  probe not committed). No code change.
+- **Why:** gap 2 item 13, "red muzzle light": found only by reading the code in
+  the PR 190 work, not seen in PPSSPP.
+- **Real or guess or not tested:** read from the export and the EBOOT's machine
+  code; the scan read the port's parsed scripts.
+- **How to test:** nothing to run.
+- **Docs updated:** `docs/battle.md`
+- **Known gaps:** none.
+
 ## 2026-12-21: Debug menu SYSTEM > MODEL
 
 - **Date:** 2026-12-21
