@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -63,8 +63,8 @@ a loaded model; with nothing loaded it does nothing. The list and the viewer tha
 `model.txt` would open aren't ported (no disc has the file to test them with).
 
 MODEL also sets the screen's clear colour to that dark blue, and nothing in the game sets
-it back, so after MODEL the debug menu itself (and PRIM) is drawn on dark blue until you
-restart. That is the game's behaviour, kept on purpose.
+it back, so after MODEL (or SPRITE) the debug menu itself and the other tools are drawn
+on dark blue until you restart. That is the game's behaviour, kept on purpose.
 
 ## SYSTEM > PRIM
 
@@ -86,6 +86,15 @@ radian a second for as long as you hold it. The game turns lighting off for the 
 and the grid, so they show as flat silhouettes in their material colour (white). The
 sphere is made of curved (Bezier) patches, which the port's renderer draws from this
 version on. Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## SYSTEM > SPRITE
+
+A 2D sprite test for the developers, on a dark blue screen: the ARTDINK logo
+(`title/logo_a.gim`) drawn twice. A small copy at half size sits near the top left, at
+(16, 16). Over it, a half-transparent copy of the middle of the logo is stretched to the
+logo's full size from the top-left corner. Nothing moves. **Cross** (a fresh press) goes
+back to the SYSTEM list. Not compared with PPSSPP: the retail game has no way into its
+debug menu.
 
 ## SYSTEM > PAD
 

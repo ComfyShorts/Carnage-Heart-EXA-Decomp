@@ -55,6 +55,9 @@ bool debug_menu_in_model(void);
 bool debug_menu_in_prim(void);
 int debug_menu_prim_shapes(void);
 void debug_menu_prim_turn(float out[2]);
+/* SYSTEM > SPRITE: open?, its picture (title/logo_a.gim) loaded? */
+bool debug_menu_in_sprite(void);
+bool debug_menu_sprite_loaded(void);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);
