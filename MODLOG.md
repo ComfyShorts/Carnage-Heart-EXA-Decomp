@@ -40,6 +40,20 @@ requests on GitHub are the record of what reached `main`.
   `docs/controls.md`, `README.md`
 - **Known gaps:** spline patches still unsupported.
 
+## 2026-12-21: README known gaps refreshed (docs)
+
+- **Date:** 2026-12-21
+- **Branch and commit:** `claude/project-thread-s2fc7q-readme-gaps` (not merged)
+- **What changed:** `README.md` Known gaps: the battle line no longer says OKEs show
+  their body's default weapons (PR 187: battle uses the card's weapons) and says what
+  was compared with PPSSPP in gap 2; the "Snapshot guide line" is named as what it is
+  (OKE Configuration's top-menu key guide, "Rotate Camera", `FUN_088be348`, see
+  `docs/screens.md`).
+- **Why:** stale lines found at the end of gap 2.
+- **Real or guess or not tested:** docs only.
+- **How to test:** nothing to run.
+- **Docs updated:** `README.md`
+
 ## 2026-12-21: The red light (script command 0x20C) is unused (docs, gap 2)
 
 - **Date:** 2026-12-21
