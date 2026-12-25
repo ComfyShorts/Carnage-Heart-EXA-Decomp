@@ -65,6 +65,10 @@ void debug_menu_font_state(int out[7]);
 /* SYSTEM > CHIP: open, its chip's 8 bytes and whether its cursor is on */
 bool debug_menu_in_chip(void);
 void debug_menu_chip_state(uint8_t out[8], bool *cursor);
+/* SYSTEM > EFFECT: the effect number (+0x8404), the effects playing, and where the
+ * next one plays (the matrix's translation). */
+bool debug_menu_in_effect(void);
+void debug_menu_effect_state(int *id, int *count, float at[3]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);

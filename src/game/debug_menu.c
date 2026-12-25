@@ -13,7 +13,8 @@
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
  * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
- * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE, SYSTEM > FONT, SYSTEM > CHIP and UTILITY > OSK. The other tools aren't ported yet: circle on them
+ * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE, SYSTEM > FONT, SYSTEM > CHIP, SYSTEM > EFFECT and
+ * UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -23,6 +24,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "battle.h"
 #include "debug_sound.h"
 #include "fileio.h"
 #include "font.h"
@@ -67,6 +69,7 @@ typedef enum {
     IT_SPRITE,
     IT_FONT,
     IT_CHIP,
+    IT_EFFECT,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -97,7 +100,7 @@ static const Item k_system[] = {
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
     {S(0x08c3c5e4u), IT_FONT, NULL}, /* FONT (FUN_08bbda90, update FUN_08bbccd4) */
     {S(0x08c3c5dcu), IT_CHIP, NULL}, /* CHIP (FUN_08bbdc04, update FUN_08bbd294) */
-    {S(0x08c3c5d4u), IT_NONE, NULL}, /* EFFECT */
+    {S(0x08c3c5d4u), IT_EFFECT, NULL}, /* EFFECT (FUN_08bbddac, update FUN_08bba528) */
     {S(0x08c3c5c8u), IT_NONE, NULL}, /* OKE VIEW */
     {S(0x08c3c5a0u), IT_NONE, NULL}, /* GIM IMAGE VIEWER */
     {S(0x08c3c598u), IT_NONE, NULL}, /* ADHOC */
@@ -166,6 +169,13 @@ static struct {
     bool chip;             /* SYSTEM > CHIP is the child */
     PgChipCommand chip_cmd; /* +0x1200: its chip */
     bool chip_cursor;      /* +0x1224: its cursor shown (circle) */
+    bool effect;           /* SYSTEM > EFFECT is the child */
+    int fx_id;             /* +0x8404: the effect to play (L / R) */
+    float fx_at[3];        /* +0x8440: where it plays (the matrix +0x8410's translation) */
+    float fx_rot[2];       /* its camera's turn (CCamera +0x8450 +0x10, +0x14) */
+    FreeFx fx[0x200];      /* the CEffectMgr's (+0x5350) effects, in play order */
+    int fx_count;          /* +0x5350 +0x68 */
+    int fx_shown_id, fx_shown_num; /* the line printed by this frame's update */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -372,20 +382,24 @@ static void prim_test_close(void)
     g.prim = false;
 }
 
-/* FUN_08b0eeb4 */
-static void prim_test_turn(float dt)
+/* FUN_08b0eeb4: the debug camera's turn by the stick */
+static void debug_cam_turn(float rot[2], float dt)
 {
     if (g.stick_ly > 0xA0)
-        g.prim_rot[0] += dt;
+        rot[0] += dt;
     else if (g.stick_ly < 0x60)
-        g.prim_rot[0] -= dt;
+        rot[0] -= dt;
     if (g.stick_lx < 0x60)
-        g.prim_rot[1] -= dt;
+        rot[1] -= dt;
     else if (g.stick_lx > 0xA0)
-        g.prim_rot[1] += dt;
+        rot[1] += dt;
 }
 
-static void prim_test_draw(void)
+static void prim_test_turn(float dt) { debug_cam_turn(g.prim_rot, dt); }
+
+/* The CCamera pass with the debug camera's view (FUN_08b0f1c4), and the state the
+ * port draws its scene with (see PRIM above). */
+static void debug_cam_begin(const float rot[2])
 {
     fill_clear();
     sceGuViewport(2048, 2048, 480, 272);
@@ -396,8 +410,8 @@ static void prim_test_draw(void)
     sceGumLoadIdentity();
     ScePspFVector3 back = {0.0f, 0.0f, -PRIM_CAM_BACK};
     sceGumTranslate(&back);
-    sceGumRotateY(g.prim_rot[1]); /* gum order: the x turn reaches a vertex first */
-    sceGumRotateX(g.prim_rot[0]);
+    sceGumRotateY(rot[1]); /* gum order: the x turn reaches a vertex first */
+    sceGumRotateX(rot[0]);
     sceGuDisable(GU_CULL_FACE);
     sceGuEnable(GU_DEPTH_TEST);
     sceGuDepthMask(0);
@@ -407,18 +421,17 @@ static void prim_test_draw(void)
     sceGuDisable(GU_LIGHTING);
     sceGuDisable(GU_TEXTURE_2D);
     sceGuDisable(GU_FOG);
-    sceGuPatchDivision(4, 4);
-    for (int i = 0; i < 4; i++) {
-        if (!g.prim_shape[i])
-            continue;
-        sceGumMatrixMode(GU_MODEL);
-        sceGumLoadIdentity();
-        ScePspFVector3 at = {-4.0f + 4.0f * (float)i, 0.0f, 0.0f};
-        sceGumTranslate(&at);
-        gmo_draw(g.prim_shape[i]);
-    }
-    /* the grid */
+}
+
+/* The grid object (FUN_08b21bfc, see PRIM above). */
+static void debug_grid_draw(void)
+{
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_TEXTURE_2D);
     float *line = sceGuGetMemory(2 * 2 * 3 * sizeof(float));
+    if (!line)
+        return;
     const float xz[12] = {-0.5f, 0, 0, 0.5f, 0, 0, 0, 0, -0.5f, 0, 0, 0.5f};
     memcpy(line, xz, sizeof xz);
     sceGuColor(0xFFFFFFFF);
@@ -432,6 +445,10 @@ static void prim_test_draw(void)
             sceGuDrawArray(GU_LINES, GU_VERTEX_32BITF, 2, NULL, line);
             sceGuDrawArray(GU_LINES, GU_VERTEX_32BITF, 2, NULL, line + 6);
         }
+}
+
+static void debug_cam_end(void)
+{
     sceGuDisable(GU_DEPTH_TEST);
     sceGuEnable(GU_CULL_FACE);
     sceGumMatrixMode(GU_VIEW);
@@ -439,6 +456,23 @@ static void prim_test_draw(void)
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
+}
+
+static void prim_test_draw(void)
+{
+    debug_cam_begin(g.prim_rot);
+    sceGuPatchDivision(4, 4);
+    for (int i = 0; i < 4; i++) {
+        if (!g.prim_shape[i])
+            continue;
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        ScePspFVector3 at = {-4.0f + 4.0f * (float)i, 0.0f, 0.0f};
+        sceGumTranslate(&at);
+        gmo_draw(g.prim_shape[i]);
+    }
+    debug_grid_draw();
+    debug_cam_end();
 }
 
 /* SYSTEM > SPRITE (ctor FUN_08bbd880, update FUN_08bb9ba4, its vtables at splat
@@ -688,6 +722,162 @@ static void chip_test_draw(void)
     /* the cursor: sd_crsl0 at its own size, 0 x 0 with no picture: nothing */
 }
 
+/* SYSTEM > EFFECT (ctor FUN_08bbddac, update FUN_08bba528, release FUN_08bba458). The
+ * ctor sets CRender +0x4E8 / +0x4EC to 2 / 2 (30 frames a second; the release sets 1 /
+ * 2 back) and builds, as PRIM, a CCamera pass with the debug camera (+0x8450,
+ * FUN_08b0efe8: (0, 0, -16), turned by the stick), an ambient (0xFF404040) and a
+ * directional light (FUN_08b17cf4), the grid (+0x52a0), an axis object (+0x5300,
+ * FUN_08b21b08) and a CEffectMgr (+0x5350) set up with the battle's 49 model effects
+ * and its billboards (FUN_08b0f91c with FUN_088c5108 / FUN_088c5114 / FUN_088c511c,
+ * as the battle's FUN_0885f580). The effect number (+0x8404) starts at 0, the
+ * effect's matrix (+0x8410) is the identity (0x08c4f880).
+ *
+ * Each frame (state 2):
+ *   - "EFFECT %d NUM %d" (0x08c3c6d8: the number, the effects playing, +0x68) is
+ *     printed at (16, 16) (FUN_08b78250, white; FUN_08bc2d40's flag 4, never set in
+ *     this build, would hide it);
+ *   - held up / down move the matrix's y by + / - the frame's time; held up or down
+ *     with cross held move z by - / + instead of x, otherwise held right / left move
+ *     x by + / -. Cross is also the end (below), so z only moves on the frame cross
+ *     goes down;
+ *   - the axis object takes the matrix: three lines of length 1 from its point, x red,
+ *     y blue, z green (0x08c8d340; FUN_08b21b44: fog, lighting and texturing off);
+ *   - L / R (fresh presses) step the number down / up through the 49 model effects
+ *     (FUN_08b10728, the billboards after them aren't reachable), wrapping;
+ *   - circle (with the pad's repeat, FUN_08b0ea94) plays the effect with the matrix
+ *     (CEffectMgr::Play FUN_08b0fe5c: life FLT_MAX (0x08c46e60), priority 0, no
+ *     speed or acceleration (0x08c46e40 / 0x08c46e50: 0, 0, 0, 1), flags 0); a full
+ *     manager (0x200 effects) plays nothing;
+ *   - triangle (fresh) stops every effect (FUN_08b106d4);
+ *   - cross (fresh) ends the tool (state 1).
+ * The manager (FUN_08b0fca8) then ages each effect by the frame's time and drops the
+ * ones whose motion has ended (FUN_08b11050: a motion that doesn't repeat, at its
+ * length; with the endless life nothing else ends one). The scene draws the grid, the
+ * axis object, then the effects (oldest first). The clear colour isn't set.
+ *
+ * The port: runs at the port's 60 frames a second (as its battles: the game's 30 isn't
+ * forced), and draws the effects with the battle's effect drawing (battle.c: lit with
+ * the lights off and a white ambient, an assumption there); the scene's ambient
+ * 0xFF404040 and its light are not used for them. Not compared with PPSSPP (the debug
+ * menu can't be reached there). */
+#define FX_TEXT S(0x08c3c6d8u) /* "EFFECT %d NUM %d" */
+#define FX_MAX 0x200           /* the manager's list (FUN_08b0f6c0) */
+
+static void effect_test_open(void)
+{
+    g.effect = true;
+    g.fx_id = 0;
+    g.fx_at[0] = g.fx_at[1] = g.fx_at[2] = 0.0f;
+    g.fx_rot[0] = g.fx_rot[1] = 0.0f;
+    g.fx_count = 0;
+    g.fx_shown_id = g.fx_shown_num = 0;
+    int loaded = 0;
+    for (int i = 0; i < battle_fx_model_count(); i++)
+        loaded += battle_fx_model_loaded(i);
+    SDL_Log("[debug] EFFECT: %d of %d effect models loaded", loaded, battle_fx_model_count());
+}
+
+/* FUN_08b0fe5c with the tool's arguments */
+static void effect_test_play(void)
+{
+    if (g.fx_count >= FX_MAX)
+        return;
+    FreeFx *f = &g.fx[g.fx_count++];
+    f->effect = g.fx_id;
+    memcpy(f->pos, g.fx_at, sizeof f->pos);
+    f->age = 0.0f;
+}
+
+static void effect_test_step(float dt, const DebugPad *pad)
+{
+    g.fx_shown_id = g.fx_id;
+    g.fx_shown_num = g.fx_count;
+    unsigned held = pad->held;
+    if (held & PSP_CTRL_UP)
+        g.fx_at[1] += dt;
+    else if (held & PSP_CTRL_DOWN)
+        g.fx_at[1] -= dt;
+    if ((held & PSP_CTRL_UP) && (held & PSP_CTRL_CROSS))
+        g.fx_at[2] -= dt;
+    else if ((held & PSP_CTRL_DOWN) && (held & PSP_CTRL_CROSS))
+        g.fx_at[2] += dt;
+    else if (held & PSP_CTRL_RIGHT)
+        g.fx_at[0] += dt;
+    else if (held & PSP_CTRL_LEFT)
+        g.fx_at[0] -= dt;
+    int n = battle_fx_model_count();
+    if (pad->pressed & PSP_CTRL_LTRIGGER) {
+        if (--g.fx_id < 0)
+            g.fx_id = n - 1;
+    } else if (pad->pressed & PSP_CTRL_RTRIGGER) {
+        if (++g.fx_id >= n)
+            g.fx_id = 0;
+    }
+    if (pad->repeat & PSP_CTRL_CIRCLE)
+        effect_test_play();
+    if (pad->pressed & PSP_CTRL_TRIANGLE)
+        g.fx_count = 0;
+    debug_cam_turn(g.fx_rot, dt);
+    /* FUN_08b0fca8: age, then drop the ended ones, keeping the order */
+    int k = 0;
+    for (int i = 0; i < g.fx_count; i++) {
+        g.fx[i].age += dt;
+        if (!battle_fx_model_done(g.fx[i].effect, g.fx[i].age))
+            g.fx[k++] = g.fx[i];
+    }
+    g.fx_count = k;
+}
+
+/* The game's format, used only when it holds two %d and nothing else to convert. */
+static void effect_test_line(char *out, size_t size)
+{
+    const char *f = gamedata_string(FX_TEXT);
+    int d = 0;
+    bool ok = f != NULL;
+    for (const char *c = f; ok && *c; c++)
+        if (*c == '%') {
+            if (c[1] == 'd')
+                d++, c++;
+            else
+                ok = false;
+        }
+    if (ok && d == 2)
+        snprintf(out, size, f, g.fx_shown_id, g.fx_shown_num);
+    else
+        snprintf(out, size, "%d %d", g.fx_shown_id, g.fx_shown_num);
+}
+
+static void effect_test_draw(void)
+{
+    debug_cam_begin(g.fx_rot);
+    debug_grid_draw();
+    /* the axis object (FUN_08b21b44) */
+    typedef struct {
+        uint32_t c;
+        float x, y, z;
+    } AxisVertex;
+    AxisVertex *v = sceGuGetMemory(6 * (int)sizeof *v);
+    if (v) {
+        static const AxisVertex k_axes[6] = {{0xFF0000FFu, 0, 0, 0}, {0xFF0000FFu, 1, 0, 0}, {0xFFFF0000u, 0, 0, 0},
+                                             {0xFFFF0000u, 0, 1, 0}, {0xFF00FF00u, 0, 0, 0}, {0xFF00FF00u, 0, 0, 1}};
+        memcpy(v, k_axes, sizeof k_axes);
+        sceGuDisable(GU_FOG);
+        sceGuDisable(GU_LIGHTING);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        ScePspFVector3 at = {g.fx_at[0], g.fx_at[1], g.fx_at[2]};
+        sceGumTranslate(&at);
+        sceGumUpdateMatrix();
+        sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF, 6, NULL, v);
+    }
+    battle_fx_draw_free(g.fx, g.fx_count);
+    debug_cam_end();
+    char line[64];
+    effect_test_line(line, sizeof line);
+    debug_print(0x10, 0x10, line);
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -744,6 +934,10 @@ static void draw(void *ctx)
         chip_test_draw();
         return;
     }
+    if (g.effect) {
+        effect_test_draw();
+        return;
+    }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -772,6 +966,7 @@ void debug_menu_start(void)
     sprite_test_close();
     font_test_close();
     g.chip = false;
+    g.effect = false;
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
@@ -871,6 +1066,15 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.effect) {
+        effect_test_step(dt, pad);
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 1, the end */
+            g.effect = false;
+            g.fx_count = 0;
+            SDL_Log("[debug] EFFECT ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -951,6 +1155,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_CHIP:
             chip_test_open();
+            break;
+        case IT_EFFECT:
+            effect_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -1041,6 +1248,13 @@ bool debug_menu_in_sprite(void) { return g.sprite; }
 bool debug_menu_sprite_loaded(void) { return g.sprite_pic != NULL; }
 bool debug_menu_in_font(void) { return g.font; }
 bool debug_menu_in_chip(void) { return g.chip; }
+bool debug_menu_in_effect(void) { return g.effect; }
+void debug_menu_effect_state(int *id, int *count, float at[3])
+{
+    *id = g.fx_id;
+    *count = g.fx_count;
+    memcpy(at, g.fx_at, 3 * sizeof(float));
+}
 void debug_menu_chip_state(uint8_t out[8], bool *cursor)
 {
     memcpy(out, g.chip_cmd.b, 8);

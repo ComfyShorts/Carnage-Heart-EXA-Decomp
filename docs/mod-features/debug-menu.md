@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -161,6 +161,45 @@ elsewhere on the disc, and this tool doesn't look there.
 - Owner's choice (2026-12-25): show what the disc really gives, not the Edit Chips
   pictures. Read from the game's code; not compared with PPSSPP (the retail game has no
   way into its debug menu).
+
+## SYSTEM > EFFECT
+
+A player for the battle's 49 model effects (muzzle flashes, hits, explosions, smoke,
+dust and so on, the game's `effect/ef_*.gmo` files), on the same 16 x 16 line grid and
+camera as PRIM. A small axis marker shows where the next effect plays: a red line along
+x, a blue one up (y) and a green one along z, each 1 unit long. The top left reads
+`EFFECT n NUM m`: the effect picked (0 to 48) and how many are playing.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Previous / next effect (0 to 48, round) | **L / R** | **Q / W** |
+| Play the effect at the marker (repeats while held) | **Circle** | **Z** or **Return** |
+| Stop every effect | **Triangle** | **S** |
+| Move the marker up / down (y) | **Up / Down** held | **Up / Down arrows** |
+| Move the marker right / left (x) | **Right / Left** held | **Right / Left arrows** |
+| Tilt / turn the view | Left stick | **I / K**, **J / L** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+(Keys as bound by default; rebinding in the F1 Controls page changes them.)
+
+- The marker moves 1 unit a second. The game also moves it along z while Up or Down is
+  held together with Cross, but Cross also ends the tool, so in practice that never
+  happens; the port keeps that as it is.
+- An effect whose animation doesn't repeat disappears when it ends; one that repeats
+  plays until Triangle. Up to 512 play at once (the game's limit); more presses do
+  nothing.
+- The view starts edge-on to the grid, as in PRIM; tilt it with the stick to see the
+  grid.
+- The billboard effects (the battle's fire, number 49 and up) can't be picked: the game
+  stops at 48 here.
+- Differences from the game, kept on purpose or not known:
+  - The game runs this tool at 30 frames a second; the port keeps its 60 (as in its
+    battles). Effects play at the same speed either way, only smoother.
+  - The effects are drawn exactly as the port's battle draws them (lit with all lights
+    off and a white ambient). The game's scene here has a dim grey ambient (0x404040)
+    and one light; whether the game's effect drawing uses them wasn't read, so the
+    effects may be brighter here than in the game.
+  - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD
 
