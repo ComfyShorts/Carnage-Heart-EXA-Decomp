@@ -427,6 +427,13 @@ void savedata_battle_mode_new(void);
  * (FUN_08918de0), the first 14 maps (FUN_0882f680), Story Mode's step 0x55 (one past
  * the last, FUN_0889d4a0) and 32 OKE cards (FUN_0889d640). */
 void savedata_debug_briefing_new(void);
+/* A word of the system data block (CCarnageHeart + 0x3AE00, FUN_0889ea98), by byte
+ * offset; 0 out of range. +0x10 (FUN_0889c178 / FUN_0889c170) and +0x18 (FUN_0889c180 /
+ * FUN_0889c188) are written by ADV DEBUG FLAG; their meaning is unknown: the only readers
+ * in the export copy them between saves (FUN_08a640b8: keep the larger +0x10, +0x18 once
+ * 1 stays 1) or raise +0x10 to a story value (+0x83220 + 0x340) when system data is saved. */
+uint32_t savedata_system_word(int off);
+void savedata_set_system_word(int off, uint32_t value);
 
 /* ---- the sequences ---- */
 

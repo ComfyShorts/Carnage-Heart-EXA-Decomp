@@ -2192,6 +2192,14 @@ FUN_0882f680, story step 0x55, 32 cards) and runs a CBriefingMngr. The port adds
 `savedata_debug_briefing_new` and a `DEBUG_MENU_BRIEFING` result; `startup.c` runs the
 port's briefing hub (`battle_mode_start_story`) in the debug menu's Battle Mode state.
 
+## Plan: the debug menu's ADV DEBUG FLAG (2026-12-25)
+
+ADV DEBUG FLAG (0x08bb4dc0 creates a 0x1C object, ctor FUN_0880437c, update FUN_08804c4c;
+neither is in the Ghidra export) shows three switch words (globals 0x08c518c0/c4/c8) and
+writes system data +0x10 / +0x18 from the first one. The port keeps the words as statics
+in `debug_menu.c` (no other reader exists in the EBOOT) and writes the system data with
+the new `savedata_set_system_word`. Test: `debug_menu`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

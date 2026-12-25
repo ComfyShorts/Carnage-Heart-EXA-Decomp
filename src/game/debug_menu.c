@@ -63,6 +63,7 @@ typedef enum {
     IT_DESIGN,
     IT_BATTLE_MODE,
     IT_BRIEFING,
+    IT_ADV_FLAG,
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
@@ -141,7 +142,7 @@ static const Item k_root[] = {
     {S(0x08c27634u), IT_BATTLE_MODE, NULL},       /* BATTLE MODE */
     {S(0x08c37888u), IT_SUB, &k_sound_menu},      /* SOUND TEST (FUN_08aa2e60) */
     {S(0x08c27640u), IT_DIALOG_TEST, NULL},       /* DIALOG TEST (FUN_08bb4d34) */
-    {S(0x08c2764cu), IT_NONE, NULL},              /* ADV DEBUG FLAG */
+    {S(0x08c2764cu), IT_ADV_FLAG, NULL},          /* ADV DEBUG FLAG (0x08bb4dc0) */
     {S(0x08c2765cu), IT_NONE, NULL},              /* NET PLAY TEST */
 };
 static const Menu k_root_menu = {k_root, 13};
@@ -204,6 +205,9 @@ static struct {
     int md_result;         /* buttonPressed (+0x250): 1 yes, 2 no, 3 back */
     int md_shown;          /* dialogs shown (port counter) */
     char md_text[0x200];   /* the message (+0x4c) */
+    bool adv_flag;         /* ADV DEBUG FLAG is the child */
+    int af_state;          /* its +0x14: 0 first frame, 1 running, 2 end */
+    int af_cursor;         /* its +0x18: the row, 0-2 */
     bool adhoc;            /* SYSTEM > ADHOC is the child */
     int ah_ctl;            /* its NET::CAdhocctl's state (+0x198 +0x20): 1 out, 7 dialog, 3 / 2 in */
     float ah_dialog_t;     /* seconds the connect dialog (stand-in) has been up, -1 closed */
@@ -1536,6 +1540,84 @@ static void msgdlg_draw(void)
     debug_print(40 + (g.md_cursor ? 80 : 0), 168, "*");
 }
 
+/* ADV DEBUG FLAG (0x08bb4dc0: a 0x1C object, ctor FUN_0880437c, update FUN_08804c4c;
+ * neither is in the Ghidra export, read from the machine code). Three rows in the debug
+ * font, "*" at (10, 0x20 + 10 row):
+ *   (0x14, 0x20) "TUTORIAL COMPLETE      [%s] " with NORMAL / COMPLETE / INITIALIZE
+ *                (0x08bc5e40 / 48 / 54) by the word at 0x08c518c0;
+ *   (0x14, 0x2A) "TUTORIAL MUST VICTORY  [%s] " ON / OFF by the word at 0x08c518c4;
+ *   (0x14, 0x34) "SCENARIO MUST VICTORY  [%s] " ON / OFF by the word at 0x08c518c8.
+ * With the pad's repeat (FUN_08b0ea94): up / down move the row (wrapping), circle on row
+ * 0 steps the word 0 -> 1 -> 2 -> 0, and on reaching 1 sets the system data's words +0x10
+ * to 0xB and +0x18 to 1 (FUN_0889c170 / FUN_0889c188), on 2 to -1 and 0 (what the game
+ * uses those two words for is unknown, see savedata_system_word);
+ * on rows 1 / 2 it flips the word. Cross (a fresh press, FUN_08b0ea34) ends. The
+ * three words keep their values between opens (they're globals, 0 at start); nothing
+ * else in the EBOOT reads them (a search of the machine code finds only this tool), so
+ * only row 0's system data change does anything. */
+static int g_adv_flag[3]; /* 0x08c518c0, 0x08c518c4, 0x08c518c8 */
+
+static void adv_flag_step(const DebugPad *pad)
+{
+    if (g.af_state <= 0) {
+        g.af_state = 1;
+        return;
+    }
+    if (g.af_state >= 2) { /* FUN_08b0d2fc: done */
+        g.adv_flag = false;
+        SDL_Log("[debug] ADV DEBUG FLAG ended: back to the menu");
+        return;
+    }
+    unsigned rep = pad->repeat;
+    if (rep & PSP_CTRL_UP) {
+        if (--g.af_cursor < 0)
+            g.af_cursor = 2;
+    } else if (rep & PSP_CTRL_DOWN) {
+        if (++g.af_cursor >= 3)
+            g.af_cursor = 0;
+    } else if (rep & PSP_CTRL_CIRCLE) {
+        if (g.af_cursor == 0) {
+            if (++g_adv_flag[0] >= 3)
+                g_adv_flag[0] = 0;
+            if (g_adv_flag[0] == 1) {
+                savedata_set_system_word(0x10, 0xB);
+                savedata_set_system_word(0x18, 1);
+            } else if (g_adv_flag[0] == 2) {
+                savedata_set_system_word(0x10, 0xFFFFFFFFu);
+                savedata_set_system_word(0x18, 0);
+            }
+            SDL_Log("[debug] ADV DEBUG FLAG: tutorial %d (system data +0x10 = %d, +0x18 = %d)", g_adv_flag[0],
+                    (int)savedata_system_word(0x10), (int)savedata_system_word(0x18));
+        } else {
+            g_adv_flag[g.af_cursor] ^= 1;
+            SDL_Log("[debug] ADV DEBUG FLAG: row %d = %d", g.af_cursor, g_adv_flag[g.af_cursor]);
+        }
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.af_state = 2;
+    }
+}
+
+static void adv_flag_draw(void)
+{
+    fill_clear();
+    if (g.af_state != 1)
+        return;
+    static const uint32_t k_kind[3] = {S(0x08bc5e40u), S(0x08bc5e48u), S(0x08bc5e54u)};
+    char line[64];
+    debug_print(10, 0x20 + 10 * g.af_cursor, gamedata_string(S(0x08bc5de4u)) ? gamedata_string(S(0x08bc5de4u)) : "*");
+    const char *f0 = gamedata_string(S(0x08bc5e60u)), *f1 = gamedata_string(S(0x08bc5e80u)),
+               *f2 = gamedata_string(S(0x08bc5ea8u)), *on = gamedata_string(S(0x08bc5ea0u)),
+               *off = gamedata_string(S(0x08bc5ea4u)), *kind = gamedata_string(k_kind[g_adv_flag[0]]);
+    if (!f0 || !f1 || !f2 || !on || !off || !kind)
+        return;
+    snprintf(line, sizeof line, f0, kind);
+    debug_print(0x14, 0x20, line);
+    snprintf(line, sizeof line, f1, g_adv_flag[1] ? on : off);
+    debug_print(0x14, 0x2A, line);
+    snprintf(line, sizeof line, f2, g_adv_flag[2] ? on : off);
+    debug_print(0x14, 0x34, line);
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -1565,6 +1647,10 @@ static void draw(void *ctx)
     }
     if (g.msgdlg) {
         msgdlg_draw();
+        return;
+    }
+    if (g.adv_flag) {
+        adv_flag_draw();
         return;
     }
     if (g.osk) {
@@ -1718,6 +1804,7 @@ void debug_menu_start(void)
     g.pad_test = false;
     g.osk = false;
     g.msgdlg = false;
+    g.adv_flag = false;
     g.dialog_test = false;
     g.model = false;
     prim_test_close();
@@ -1860,6 +1947,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         msgdlg_step(pad);
         return DEBUG_MENU_RUNNING;
     }
+    if (g.adv_flag) {
+        adv_flag_step(pad);
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -1919,6 +2010,12 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_MSGDIALOG:
             msgdlg_open();
+            break;
+        case IT_ADV_FLAG:
+            g.adv_flag = true;
+            g.af_state = 0;
+            g.af_cursor = 0; /* FUN_0880437c: +0x18 = 0 */
+            SDL_Log("[debug] ADV DEBUG FLAG: three debug switches");
             break;
         case IT_OSK:
             /* FUN_08bc05a8: the text starts as "CarnageHeart" (0x08c8bbd0) once, then
@@ -2072,6 +2169,13 @@ void debug_menu_gim_state(int out[7])
 uint32_t debug_menu_clear(void) { return g.clear; }
 bool debug_menu_in_adhoc(void) { return g.adhoc; }
 bool debug_menu_in_msgdialog(void) { return g.msgdlg; }
+bool debug_menu_in_adv_flag(void) { return g.adv_flag; }
+int debug_menu_adv_flag(int out[3])
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = g_adv_flag[i];
+    return g.af_cursor;
+}
 int debug_menu_msgdialog(int *cursor, int *shown, const char **text)
 {
     if (cursor)
