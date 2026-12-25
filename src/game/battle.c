@@ -2074,6 +2074,79 @@ static void draw_billboards3d(const float cr[3], const float cu[3])
     }
 }
 
+/* One effect model with its axes x, y, z (world), size `sc` at `p`, `age` seconds into
+ * its motion. */
+static void fx_put(Gmo *g, const float x[3], const float y[3], const float z[3], float sc, const float p[3],
+                   float age)
+{
+    ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
+                         z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
+    gmo_set_motion_time(g, age);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(&m);
+    gmo_draw(g);
+}
+
+/* The lighting state the effects are drawn with (see CEffectMgr above): lit, the four
+ * lights off, a white global ambient, no culling, no fog. Returns whether fog was on. */
+static int fx_state_begin(void)
+{
+    sceGuEnable(GU_LIGHTING);
+    for (int l = 0; l < 4; l++)
+        sceGuDisable(GU_LIGHT0 + l);
+    sceGuAmbient(0xFFFFFFFFu);
+    sceGuDisable(GU_CULL_FACE);
+    /* CEffectMgr's set-up (FUN_08b0f91c) turns every effect model's fog off
+     * (FUN_08b09e78 property 2 = 0, as the sky's loader does). Fogged, the black of
+     * an additive effect's square (Jamming Fog's ef_jfg00, blend 0/6/1, all of its
+     * texture opaque) took the fog's colour and showed as a solid square. */
+    int fogged = sceGuGetStatus(GU_FOG);
+    sceGuDisable(GU_FOG);
+    return fogged;
+}
+
+int battle_fx_model_count(void) { return FX_MODELS; }
+
+bool battle_fx_model_loaded(int effect) { return fx_model(effect) != NULL; }
+
+bool battle_fx_model_done(int effect, float age)
+{
+    Gmo *g = fx_model(effect);
+    /* FUN_08b11050 (life FLT_MAX): a motion that doesn't repeat ends at its length; an
+     * effect with no motion, or one that repeats, plays until it's stopped */
+    return g && gmo_has_motion(g) && !gmo_motion_loops(g) && age >= gmo_motion_length(g);
+}
+
+void battle_fx_draw_free(const FreeFx *fx, int n)
+{
+    /* the camera's axes in the world: the view's rotation, inverted (transposed), as
+     * CEffectMgr's draw does for type 2 (FUN_08b0fd5c: the view matrix inverted, its
+     * translation cleared) */
+    ScePspFMatrix4 v;
+    sceGumMatrixMode(GU_VIEW);
+    sceGumStoreMatrix(&v);
+    const float cr[3] = {v.m[0], v.m[4], v.m[8]}, cu[3] = {v.m[1], v.m[5], v.m[9]};
+    const float back[3] = {v.m[2], v.m[6], v.m[10]};
+    int fogged = fx_state_begin();
+    for (int i = 0; i < n; i++) {
+        Gmo *g = fx_model(fx[i].effect);
+        if (!g)
+            continue;
+        static const float ix[3] = {1, 0, 0}, iy[3] = {0, 1, 0}, iz[3] = {0, 0, 1};
+        /* type 2 faces the camera; types 0 and 1 take the matrix Play was given (no
+         * turn here: the identity, FUN_08b11198) */
+        if (gamedata_word(FX_TABLE + 8u * (uint32_t)fx[i].effect + 4u, 0) == 2)
+            fx_put(g, cr, cu, back, 1.0f, fx[i].pos, fx[i].age);
+        else
+            fx_put(g, ix, iy, iz, 1.0f, fx[i].pos, fx[i].age);
+    }
+    sceGuDisable(GU_LIGHTING);
+    if (fogged)
+        sceGuEnable(GU_FOG);
+    sceGuDepthMask(0);
+    picture_set_blend(BLEND_ALPHA);
+}
+
 static void draw_fx3d(void)
 {
     const float *e = g_scene.cam_eye, *at = g_scene.cam_at, *up = g_scene.cam_up;
@@ -2090,17 +2163,7 @@ static void draw_fx3d(void)
     for (int i = 0; i < 3; i++)
         cr[i] /= cl;
     float cu[3] = {cr[1] * f[2] - cr[2] * f[1], cr[2] * f[0] - cr[0] * f[2], cr[0] * f[1] - cr[1] * f[0]};
-    sceGuEnable(GU_LIGHTING);
-    for (int l = 0; l < 4; l++)
-        sceGuDisable(GU_LIGHT0 + l);
-    sceGuAmbient(0xFFFFFFFFu);
-    sceGuDisable(GU_CULL_FACE);
-    /* CEffectMgr's set-up (FUN_08b0f91c) turns every effect model's fog off
-     * (FUN_08b09e78 property 2 = 0, as the sky's loader does). Fogged, the black of
-     * an additive effect's square (Jamming Fog's ef_jfg00, blend 0/6/1, all of its
-     * texture opaque) took the fog's colour and showed as a solid square. */
-    int fogged = sceGuGetStatus(GU_FOG);
-    sceGuDisable(GU_FOG);
+    int fogged = fx_state_begin();
     for (int i = 0; i < MAX_FX; i++) {
         const BattleFx *fx = &g_b.fx[i];
         if (!fx->live)
@@ -2142,13 +2205,7 @@ static void draw_fx3d(void)
                 y[2] = z[0] * x[1] - z[1] * x[0];
             }
         }
-        float sc = fx->scale > 0.0f ? fx->scale : 1.0f;
-        ScePspFMatrix4 m = {{x[0] * sc, x[1] * sc, x[2] * sc, 0, y[0] * sc, y[1] * sc, y[2] * sc, 0, z[0] * sc,
-                             z[1] * sc, z[2] * sc, 0, p[0], p[1], p[2], 1}};
-        gmo_set_motion_time(g, age);
-        sceGumMatrixMode(GU_MODEL);
-        sceGumLoadMatrix(&m);
-        gmo_draw(g);
+        fx_put(g, x, y, z, fx->scale > 0.0f ? fx->scale : 1.0f, p, age);
     }
     sceGuDisable(GU_LIGHTING);
     if (fogged) /* the billboards (0x31 on) are a separate list: left as they were */

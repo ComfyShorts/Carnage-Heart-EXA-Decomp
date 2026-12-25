@@ -299,14 +299,73 @@ int main(int argc, char **argv)
         check(!debug_menu_in_chip() && debug_menu_depth() == 2 && debug_menu_cursor() == 6,
               "cross ends CHIP, back on SYSTEM's list");
     }
+    /* EFFECT: L / R pick one of the 49 model effects, circle plays it at the axis
+     * object's point, the pad moves that point, triangle stops them all, cross ends */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 7,
-          "EFFECT isn't ported: a note, still in SYSTEM");
-    press(PSP_CTRL_UP);
-    press(PSP_CTRL_UP);
-    press(PSP_CTRL_UP);
-    press(PSP_CTRL_UP);
+    {
+        int id, n;
+        float at[3];
+        debug_menu_effect_state(&id, &n, at);
+        check(debug_menu_in_effect() && debug_menu_note()[0] == 0 && id == 0 && n == 0 && at[0] == 0.0f &&
+                  at[1] == 0.0f && at[2] == 0.0f,
+              "EFFECT opens (no note): effect 0, none playing, the point at 0, 0, 0");
+        press(PSP_CTRL_LTRIGGER);
+        debug_menu_effect_state(&id, &n, at);
+        check(id == 48, "L from effect 0 goes round to 48 (49 model effects)");
+        press(PSP_CTRL_RTRIGGER);
+        press(PSP_CTRL_RTRIGGER);
+        debug_menu_effect_state(&id, &n, at);
+        check(id == 1, "R from 48 goes round to 0, then 1");
+        press(PSP_CTRL_CIRCLE);
+        debug_menu_effect_state(&id, &n, at);
+        check(n == 1, "circle plays one");
+        if (have_disc) {
+            /* ef_mzl01: a motion that doesn't repeat; it's dropped when it ends */
+            int f = 0;
+            for (; f < 600 && n; f++) {
+                press(0);
+                debug_menu_effect_state(&id, &n, at);
+            }
+            check(n == 0 && f > 1, "the effect ends with its motion and is dropped");
+        }
+        DebugPad right = {.held = PSP_CTRL_RIGHT};
+        for (int i = 0; i < 60; i++)
+            debug_menu_step_pad(1.0f / 60.0f, &right);
+        DebugPad up = {.held = PSP_CTRL_UP};
+        for (int i = 0; i < 30; i++)
+            debug_menu_step_pad(1.0f / 60.0f, &up);
+        debug_menu_effect_state(&id, &n, at);
+        check(at[0] > 0.99f && at[0] < 1.01f && at[1] > 0.49f && at[1] < 0.51f && at[2] == 0.0f,
+              "held right moves x by the time (1 s: 1), held up y (0.5 s: 0.5)");
+        DebugPad up_cross = {.held = PSP_CTRL_UP | PSP_CTRL_CROSS | PSP_CTRL_RIGHT};
+        DebugPad down_left = {.held = PSP_CTRL_DOWN | PSP_CTRL_LEFT};
+        for (int i = 0; i < 30; i++)
+            debug_menu_step_pad(1.0f / 60.0f, &up_cross);
+        for (int i = 0; i < 30; i++)
+            debug_menu_step_pad(1.0f / 60.0f, &down_left);
+        debug_menu_effect_state(&id, &n, at);
+        check(debug_menu_in_effect() && at[0] > 0.49f && at[0] < 0.51f && at[1] > 0.49f && at[1] < 0.51f &&
+                  at[2] < -0.49f && at[2] > -0.51f,
+              "held up + cross moves z (-) instead of x; held down + left moves y and x back");
+        DebugPad play = {.repeat = PSP_CTRL_CIRCLE};
+        for (int i = 0; i < 0x210; i++)
+            debug_menu_step_pad(0.0f, &play);
+        debug_menu_effect_state(&id, &n, at);
+        check(n == 0x200, "circle's repeat plays one a frame; the manager holds 0x200 at most");
+        press(PSP_CTRL_TRIANGLE);
+        debug_menu_effect_state(&id, &n, at);
+        check(n == 0 && debug_menu_in_effect(), "triangle stops them all");
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_effect() && debug_menu_depth() == 2 && debug_menu_cursor() == 7,
+              "cross ends EFFECT, back on SYSTEM's list");
+    }
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 8,
+          "OKE VIEW isn't ported: a note, still in SYSTEM");
+    for (int i = 0; i < 5; i++)
+        press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),

@@ -83,6 +83,21 @@ float battle_body_cam_pitch(int body);
 struct OkeDataBase;
 int battle_record_body(const struct OkeDataBase *rec);
 
+/* CEffectMgr's model effects outside a battle (the debug menu's SYSTEM > EFFECT): the
+ * count (0x31, FUN_088c5114), whether effect `effect`'s model loaded, whether one
+ * played `age` seconds ago has ended (FUN_08b11050 with an endless life), and a draw
+ * of `n` of them into the current view (each at `pos` with no turn, a camera-facing
+ * one turned to the view), with the battle's effect drawing state. */
+typedef struct FreeFx {
+    int effect;
+    float pos[3];
+    float age;
+} FreeFx;
+int battle_fx_model_count(void);
+bool battle_fx_model_loaded(int effect);
+bool battle_fx_model_done(int effect, float age);
+void battle_fx_draw_free(const FreeFx *fx, int n);
+
 /* FUN_088a0438: the sky model of map 0-24 from the game's table (0x08c7a598), or NULL
  * for a map that has none (02, 04, 05, 08-14, 24); 17 and 23 use map 16's. Without the
  * EBOOT, "land/mapNN/mapNN_sky.gmo" for the maps that have their own. */

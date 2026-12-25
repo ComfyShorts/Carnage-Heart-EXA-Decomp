@@ -6,6 +6,42 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu SYSTEM > EFFECT
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-effect-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > EFFECT (ctor `FUN_08bbddac`, update
+    `FUN_08bba528`): PRIM's debug camera and grid (now shared helpers), the axis object
+    (`FUN_08b21b44`: x red, y blue, z green from `0x08c8d340`) at the effect's point, and
+    a CEffectMgr list (`FUN_08b0fe5c` Play with life FLT_MAX, no speed, priority 0; at
+    most 0x200). L / R (fresh) pick 0-48 round (`FUN_08b10728`), circle (repeat) plays,
+    triangle (fresh, `FUN_08b106d4`) stops all, held d-pad moves the point by the
+    frame's time (up / down y; up / down + cross z; else right / left x), cross ends.
+    Ended effects dropped as `FUN_08b11050`. "EFFECT %d NUM %d" read from the EBOOT
+    (`0x08c3c6d8`) at (16, 16).
+  - `src/game/battle.c` / `battle.h`: the effect model drawing split into `fx_put` and
+    `fx_state_begin` (same calls as before), plus `battle_fx_model_count`,
+    `battle_fx_model_loaded`, `battle_fx_model_done` and `battle_fx_draw_free` for
+    effects outside a battle.
+  - Test `debug_menu`: EFFECT's start, L / R wrap, play, (disc) the effect ends with its
+    motion, held movement incl. up + cross, the 0x200 limit, triangle, cross back. The
+    not-ported note check moved to OKE VIEW.
+- **Why:** the owner asked for the debug-menu tools one at a time ("next").
+- **Real or guess or not tested:** read from the export and machine code. The game's
+  30 fps for this tool (CRender +0x4E8 = 2) isn't forced: the port stays at 60 as in
+  its battles. The effects use the battle's drawing state (white ambient, lights off),
+  an assumption already in battle.c; the scene's 0xFF404040 ambient and light are not
+  applied (whether the game's effect draw uses them wasn't read). Cloud run: effects 0,
+  1, 16 and 18 play at the marker, NUM counts, the marker moves with held right, the
+  stick tilts the view; PRIM's picture is byte-identical before / after the camera and
+  grid were shared. Not tested on Windows yet; not compared with PPSSPP (no way into the
+  debug menu there).
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down seven
+  times, circle on EFFECT, then the buttons in `docs/mod-features/debug-menu.md`.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** see the lighting and frame-rate notes above.
+
 ## 2026-12-25: Debug menu SYSTEM > CHIP
 
 - **Date:** 2026-12-25
