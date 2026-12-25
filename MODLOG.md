@@ -6,6 +6,21 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: The land's shading and faded edge
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-land-shading`, on top of
+  `claude/project-thread-s2fc7q-slope-colour` (not merged)
+- **What changed:** `src/game/terrain.c`: valleys are darker (`make_shade`), and on maps
+  with a painted ground the land's outer edge fades out. New test `land_shading`.
+- **Why:** found while porting STAGE GENERATE. The port drew the land without either.
+- **Real or guess or not tested:** read from the export (FUN_08aa5014, FUN_0891f014,
+  FUN_089262c4, FUN_0892783c). Cloud pictures before and after checked: the change is
+  small, the darkest valley of the desert is at 60 %. Scenery places and battle rules
+  don't change. Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `--map 6` shows the whole desert: soft edges, darker valleys.
+- **Docs updated:** `docs/battle.md`, `docs/mod-features/debug-menu.md`
+
 ## 2026-12-25: Ground coloured by slope on maps 16-19, 22 and 23
 
 - **Date:** 2026-12-25

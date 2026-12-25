@@ -466,6 +466,7 @@ struct Terrain {
     int map;
     int size, off_x, off_z, cells_x, cells_z;
     uint8_t *h;
+    uint8_t *shade; /* make_shade: each grid point's grey */
     float min_x, min_z, size_x, size_z, height;
     TerrainLights lights;
     TerrainFog fog;
@@ -674,37 +675,71 @@ static bool random_walk(int w, int h, int sx, int sy, int dist, int count, uint8
 }
 
 /* CStageGenerator's scenery, for maps whose block 0 byte 0x1F is 0 (FUN_08aa53cc,
- * after FUN_08aa5014). FUN_08aa5014 builds a shadow map (CastShadow, then
- * GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion) that nothing here
- * uses, but its smoothing draws random numbers, so the same passes run on a blank
- * map to keep the sequence. Then a random walk on a (cells x 2) square grid from its
+ * after FUN_08aa5014, make_shade). A random walk on a (cells x 2) square grid from its
  * middle, block 9 (file 0xE0) bytes 0 and 1 the distance and count; every marked
  * cell (row by row) gets ((random % 3) + 1) << 4 | (random & 15) (FUN_08aacebc): the
  * model, nature00..02, and a turn of 2 pi - turn x pi / 8 about the vertical. The
  * stage model's set-up (FUN_08aad64c) stands each at its cell's middle on the ground
  * (FUN_08926d04). The other painter's maps (byte 0x1F = 1) place pieces instead
  * (FUN_08aa77f8, not ported). */
-/* FUN_08aa5014, the shadow map nothing in the port uses: only its GlobalSmoothing
- * passes (block 8 byte 3) draw random numbers, so they run on a blank map to keep the
- * sequence in step. It runs between the painter and the scenery on both kinds of map. */
-static bool shadow_randoms(const Terrain *t, const uint8_t *p)
+/* CastShadow (FUN_0891f014): how much lower a grid point is than the points on both
+ * sides of it, along the two axes (b8[0] = 0) or also the two diagonals (table
+ * 0x08bf6ec0; the grid wraps). Per direction the two height differences are added; one
+ * side that isn't higher makes it 0. The biggest sum darkens the point from 255 down
+ * to b8[1], which it reaches at b8[2]. */
+static void cast_shadow(int n, const uint8_t *b8, const uint8_t *h, uint8_t *out)
+{
+    static const int k_side[4][2] = {{1, 0}, {0, 1}, {1, 1}, {1, -1}};
+    int low = b8[1], diff = b8[2], dirs = b8[0] ? 4 : 2;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            int at = h[y * n + x], best = 0;
+            for (int k = 0; k < dirs; k++) {
+                int dx = k_side[k][0], dy = k_side[k][1];
+                int a = h[(y - dy + n) % n * n + (x - dx + n) % n] - at;
+                int b = h[(y + dy + n) % n * n + (x + dx) % n] - at;
+                if (a > 0 && b > 0)
+                    best = SDL_max(best, a + b);
+            }
+            out[y * n + x] = (uint8_t)(best == 0 ? 255 : best >= diff ? low : low + (255 - low) * (diff - best) / diff);
+        }
+}
+
+/* FUN_08aa5014, the land's shadow map: CastShadow, GlobalSmoothing (block 8 byte 3
+ * passes, which draws random numbers) and ThermalErosion (bytes 4 and 5). It runs between
+ * the painter and the scenery on both kinds of map. */
+static bool make_shade(Terrain *t, const uint8_t *p)
 {
     const uint8_t *b8 = p + 0xD0;
     int n = t->size;
-    if (b8[3]) {
-        uint8_t *blank = SDL_calloc(2, (size_t)(n * n));
-        if (!blank)
-            return false;
-        pass_smoothing(n, n, b8[3], blank + n * n, blank);
-        SDL_free(blank);
+    uint8_t *no_edge = SDL_calloc(1, (size_t)(n * n));
+    t->shade = SDL_calloc(1, (size_t)(n * n));
+    if (!no_edge || !t->shade) {
+        SDL_free(no_edge);
+        return false;
     }
+    cast_shadow(n, b8, t->h, t->shade);
+    if (b8[3])
+        pass_smoothing(n, n, b8[3], no_edge, t->shade);
+    if (b8[5])
+        pass_thermal(n, n, b8[4], b8[5], no_edge, t->shade);
+    SDL_free(no_edge);
+    int lo = 255, hi = 0, sum = 0;
+    for (int z = 0; z < t->cells_z; z++)
+        for (int x = 0; x < t->cells_x; x++) {
+            int v = t->shade[(t->off_z + z) * n + t->off_x + x];
+            lo = SDL_min(lo, v);
+            hi = SDL_max(hi, v);
+            sum += v;
+        }
+    SDL_Log("[terrain] map %02d shading: %d..%d, mean %d", t->map, lo, hi, sum / (t->cells_x * t->cells_z));
     return true;
 }
 
 static void place_props(Terrain *t, const uint8_t *p)
 {
     const uint8_t *b9 = p + 0xE0;
-    if (!shadow_randoms(t, p))
+    if (!make_shade(t, p))
         return;
     int g = t->cells_x * 2, dist = b9[0], count = b9[1];
     if (g < 1 || dist < 1 || count < 1)
@@ -1594,7 +1629,7 @@ static uint8_t *paint_built(Terrain *t, const uint8_t *p, const uint8_t *edge)
     }
     SDL_Log("[terrain] map %02d built tiles: %d clusters (biggest %d cells), %d road cells", t->map, count,
             count ? cl[0].count : 0, roads);
-    if (shadow_randoms(t, p))
+    if (make_shade(t, p))
         place_pieces(t, p, cmap, road, cl, count);
     SDL_free(cmap);
     SDL_free(corner);
@@ -1673,9 +1708,14 @@ static float cell_h(const Terrain *t, int u, int v)
 
 /* The game draws the land with the GE's lighting on (FUN_08927090: vertices with
  * normals, the stage's ambient and lights). Lit here per vertex the same way: ambient +
- * diffuse x max(N.L, 0) per light, with white vertex colours and materials. The game's
- * vertex colours are the CastShadow map as grey (FUN_08aa5014, set by FUN_089262c4),
- * which the port doesn't make yet. */
+ * diffuse x max(N.L, 0) per light, both times the vertex colour (the game's only
+ * sceGuColorMaterial is ambient and diffuse). That colour is the shadow map's grey
+ * (make_shade, set by FUN_089262c4), except on the last row and column, which its loops
+ * leave white. A painted land's outermost points have alpha 0 (the end of FUN_0892783c),
+ * so its edge fades out; a built one's don't (FUN_08926f54).
+ * The game's grid has twice the points; the ones between are the averages along the
+ * cell's sides and its (1, 0) - (0, 1) diagonal, so a cell's two triangles here have the
+ * same places and greys. Its normals are of the finer grid, the port's are not. */
 static uint32_t light_vertex(const Terrain *t, int u, int v)
 {
     float dx = t->size_x / (float)t->cells_x, dz = t->size_z / (float)t->cells_z;
@@ -1696,9 +1736,12 @@ static uint32_t light_vertex(const Terrain *t, int u, int v)
         for (int ch = 0; ch < 3; ch++)
             rgb[ch] += lam * (float)((t->lights.diffuse[l] >> (8 * ch)) & 0xFF);
     }
-    uint32_t c = 0xFF000000u;
+    int x = u - t->off_x, z = v - t->off_z;
+    float grey = t->shade && x < t->cells_x && z < t->cells_z ? (float)t->shade[v * t->size + u] / 255.0f : 1.0f;
+    bool faded = t->tile && !t->built && (x == 0 || z == 0 || x == t->cells_x || z == t->cells_z);
+    uint32_t c = faded ? 0 : 0xFF000000u;
     for (int ch = 0; ch < 3; ch++)
-        c |= (uint32_t)clampi((int)rgb[ch], 0, 255) << (8 * ch);
+        c |= (uint32_t)clampi((int)(rgb[ch] * grey), 0, 255) << (8 * ch);
     return c;
 }
 
@@ -1963,6 +2006,7 @@ void terrain_free(Terrain *t)
     SDL_free(t->pass);
     SDL_free(t->corner_alpha);
     SDL_free(t->h);
+    SDL_free(t->shade);
     if (t->verts)
         heap_free(&g_default_heap, t->verts);
     SDL_free(t);
