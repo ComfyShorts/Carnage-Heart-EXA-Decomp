@@ -394,10 +394,31 @@ int main(int argc, char **argv)
         check(!debug_menu_in_effect() && debug_menu_depth() == 2 && debug_menu_cursor() == 7,
               "cross ends EFFECT, back on SYSTEM's list");
     }
+    /* OKE VIEW: card 1's OKE (the root test's body 4) standing on the grid, the
+     * camera turned by the stick, cross ends */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 8,
-          "OKE VIEW isn't ported: a note, still in SYSTEM");
+    {
+        float turn[2];
+        debug_menu_oke_view_turn(turn);
+        check(debug_menu_in_oke_view() && debug_menu_note()[0] == 0 && turn[0] == 0.0f && turn[1] == 0.0f,
+              "OKE VIEW opens (no note), the camera unturned");
+        if (have_disc)
+            check(debug_menu_oke_view_body() == 4, "OKE VIEW loads card 1's model (body 4)");
+        debug_menu_set_stick(0xFF, 0x80); /* stick right */
+        for (int i = 0; i < 30; i++)
+            press(0);
+        debug_menu_set_stick(0x80, 0x80);
+        debug_menu_oke_view_turn(turn);
+        check(turn[0] == 0.0f && turn[1] > 0.499f && turn[1] < 0.501f, "stick right adds the frame's time to the y turn");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_TRIANGLE);
+        check(debug_menu_in_oke_view(), "circle and triangle don't leave OKE VIEW");
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_oke_view() && debug_menu_oke_view_body() == -1 && debug_menu_depth() == 2 &&
+                  debug_menu_cursor() == 8,
+              "cross ends OKE VIEW, back on SYSTEM's list");
+    }
     for (int i = 0; i < 5; i++)
         press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");

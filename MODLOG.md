@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu SYSTEM > OKE VIEW
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-view` (on top of PR 255; not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: OKE VIEW (ctor `FUN_08bbdf90`, update `FUN_08bbac00`):
+    card 0's model at the origin in pose 0 on the debug grid, debug camera (stick), ambient
+    0xFF404040 (`FUN_08b17ba4`) and a directional light at (-5, 10, 5) (`FUN_08b17cf4`),
+    cross ends.
+  - `src/game/battle.c`: the per-OKE model set-up of `scene_load` moved into
+    `battle_oke_model_load` (same steps, also used by OKE VIEW).
+  - Test `debug_menu`: OKE VIEW opens with body 4 (with the disc), stick turn, cross ends.
+- **Why:** the owner chose the faithful two-PR port of SYSTEM > OKE VIEW; this is part 2.
+- **Real or guess or not tested:** read from the export and the ctor's machine code.
+  `FUN_0885bfd0` clears the OKE's in-battle word (+0xb738) and physics word (+0xb73c),
+  so the chips (`FUN_0883eb2c`), energy, weapons and movement don't run: only the idle
+  script (pose 0). The earlier plan said the program would run; that was wrong. Not
+  read: the scene's cull/depth state (PRIM's used). Cloud run: the OKE's legs at the
+  grid line, stick tilts the view. Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down 8 times,
+  circle: card 1's OKE (AYA-00) on the grid; stick turns; cross goes back.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** see "not read" above.
+
 ## 2026-12-25: Debug menu: the root test's save (cards, teams, player name)
 
 - **Date:** 2026-12-25

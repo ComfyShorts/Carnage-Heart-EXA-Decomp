@@ -172,7 +172,7 @@ How the game does it: [network-play.md](docs/network-play.md).
   PPSSPP frame by frame on the owner's PC (December 2026, see [battle.md](docs/battle.md)),
   but many weapons' effects and sounds were only checked by eye or not at all.
 - The game's debug menu opens with `--debug-menu`, but most of its tools (SYSTEM, LAND,
-  BRIEFING and others) aren't ported yet (SOUND TEST, DIALOG TEST, SYSTEM > MODEL, SYSTEM > PRIM, SYSTEM > SPRITE, SYSTEM > FONT, SYSTEM > CHIP, SYSTEM > EFFECT, SYSTEM > PAD and UTILITY > OSK are)
+  BRIEFING and others) aren't ported yet (SOUND TEST, DIALOG TEST, SYSTEM > MODEL, SYSTEM > PRIM, SYSTEM > SPRITE, SYSTEM > FONT, SYSTEM > CHIP, SYSTEM > EFFECT, SYSTEM > OKE VIEW, SYSTEM > PAD and UTILITY > OSK are)
   ([debug-menu.md](docs/mod-features/debug-menu.md)). OKE Configuration's top-menu key guide
   ("Rotate Camera") and some small screen animations aren't ported. Per-screen gaps are listed at the end of each
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
