@@ -15,6 +15,7 @@
 #define DEG (3.14159265f / 180.0f)
 
 #define OKE_FILE_TABLE 0x0041666Cu /* COkeFile: {txt, gmo, paints, count} per body */
+#define SCRIPT_TYPES 0x003D293Cu   /* the layer each script plays in (0x08bd693c) */
 #define OKE_ID_MAX 0x24
 
 #define PUSH_SCALE 67.5f         /* 0x08bd6930 */
@@ -821,7 +822,15 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
     int count = m->s->count[*script];
     float h = heading * DEG;
     float fwd[2] = {sinf(h), -cosf(h)}, right[2] = {cosf(h), sinf(h)};
-    if (*wait > 0.0f) {
+    if (m->solo && *wait > 0.0f) {
+        /* FUN_0884922c by the letter: the blend itself says when the pose is over. A
+         * weapon layer switched off doesn't blend, so its script waits. */
+        bool weapon = m->pose_type[layer] == 1 || m->pose_type[layer] == 3;
+        if ((weapon ? m->wblend_left : m->blend_left) != 0.0f)
+            return;
+        *wait = 0.0f;
+        (*pcp)++;
+    } else if (*wait > 0.0f) {
         /* FUN_08a6cd6c: the pose's time left goes down by the frame's step and
          * counts as spent under 1e-5 (stored as 0), which FUN_0884922c tests: a
          * pose of n frames lasts n frames, not one more for the float dust. */
@@ -935,7 +944,7 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
             return;
         case 0x210: /* the script's type (+0x188): 1 and 3 play poses in the weapon layer */
             if (m->solo)
-                m->pose_type = c->value;
+                m->pose_type[layer] = c->value;
             (*pcp)++;
             break;
         default:
@@ -943,7 +952,9 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
                 /* A pose of 0 frames has no blend (FUN_08a6cd6c: s stays 0) and no wait
                  * (FUN_0884922c), so the body stays as it is and the next command runs in
                  * the same frame. The battle's code below waits a frame for one instead. */
-                if (m->pose_type == 1 || m->pose_type == 3) {
+                if (m->walk_cap > 0)
+                    m->walk_cap--;
+                if (m->pose_type[layer] == 1 || m->pose_type[layer] == 3) {
                     m->wfrom = m->cur;
                     m->wpose = c->cmd;
                     m->wblend_total = m->wblend_left = t;
@@ -998,6 +1009,12 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
             (*pcp)++; /* 0x207/0x20c/0x20d: not modelled */
             break;
         }
+    }
+    if (m->solo) {
+        /* a script of type 3 switches the weapon layer off at its end (FUN_088436ec) */
+        if (*pcp >= count && m->pose_type[layer] == 3)
+            m->wlayer = false;
+        return;
     }
     /* FUN_08859390: a finished fire script (0x2a-0x2e) on the weapon layer hands over
      * to its aim script (0x2f-0x33), which holds the gun up. */
@@ -1126,11 +1143,22 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
                     my -= d * ny;
                 }
             }
+            float mz = -dz / (float)n;
+            if (m->solo && m->walk_cap > 0) {
+                /* over 55.55555 m/s (200 km/h, at 30 frames a second). The battle's port
+                 * doesn't have this. */
+                float v = sqrtf(mx * mx + my * my + mz * mz) * 30.0f;
+                if (v > 55.55555f) {
+                    mx *= 55.55555f / v;
+                    my *= 55.55555f / v;
+                    mz *= 55.55555f / v;
+                }
+            }
             *x += mx;
             *y += my;
-            m->h -= dz / (float)n;
+            m->h += mz;
             m->walk[0] = mx;
-            m->walk[1] = -dz / (float)n;
+            m->walk[1] = mz;
             m->walk[2] = my;
         }
     }
@@ -1398,7 +1426,7 @@ void oke_motion_list_start(OkeMotion *m, int loops)
     m->trigger_pod = 0;
     /* FUN_08858c30: a script that starts with 0x210 has its type from the start */
     const OkeScriptCmd *c = m->s->count[0] > 0 ? &m->s->cmds[m->s->first[0]] : NULL;
-    m->pose_type = c && c->cmd == 0x210 ? c->value : 0;
+    m->pose_type[0] = c && c->cmd == 0x210 ? c->value : 0;
 }
 
 void oke_motion_list_stop(OkeMotion *m, float altitude)
@@ -1431,4 +1459,93 @@ void oke_motion_list_physics(OkeMotion *m, float dt, bool physics, float *x, flo
 void oke_motion_list_run(OkeMotion *m, float dt, float heading)
 {
     run_script(m, dt, heading, 0);
+}
+
+/* ---- OKE EDIT's MOTION_TEST ---- */
+
+/* FUN_08858c30: a script's type is its first command's when that is 0x210, else the
+ * table's (0x08bd693c). The table has 0x61 numbers; the game reads on past it for the
+ * scripts after those, and so does this: what it finds there is no type for most of
+ * them, so they don't play. */
+static int script_type(const OkeMotion *m, int script)
+{
+    const OkeScriptCmd *c = &m->s->cmds[m->s->first[script]];
+    return c->cmd == 0x210 ? c->value : (int)gamedata_word(SCRIPT_TYPES + 4u * (uint32_t)script, 0);
+}
+
+static void body_script(OkeMotion *m, int script, int type)
+{
+    m->script = script;
+    m->pc = 0;
+    m->wait = 0.0f;
+    m->pose_type[0] = type;
+}
+
+static void layer_script(OkeMotion *m, int script, int type)
+{
+    m->wscript = script;
+    m->wpc = 0;
+    m->wwait = 0.0f;
+    m->wdone = false;
+    m->pose_type[1] = type;
+}
+
+void oke_motion_set_script(OkeMotion *m, int script)
+{
+    /* The game stops with an assert on a script without commands. */
+    if (!m->s || script < 0 || script >= OKE_SCRIPTS || m->s->count[script] <= 0)
+        return;
+    int type = script_type(m, script);
+    if (type == 1 || type == 3) { /* FUN_088433cc */
+        if (m->wscript == script && !m->wdone)
+            return;
+        if (type != 3)
+            for (int i = 0; i < OKE_ATTACKS; i++) /* FUN_088494a4 */
+                m->attack_t[i] = 0.0f;
+        layer_script(m, script, type);
+        return;
+    }
+    if (type != 0 && type != 2)
+        return;
+    if (type == 2) {
+        m->wscript = -1;
+        m->wdone = false;
+        m->wlayer = false;
+        m->turn_queue = -1;
+    }
+    /* FUN_0884321c: the running script goes on, but for the reactions to a hit */
+    if (m->script == script && !(script >= 0x57 && script <= 0x60))
+        return;
+    end_pushes(m);
+    m->loop_count = m->loop_key = 0;
+    body_script(m, script, type);
+    m->walk_cap = 2;
+    /* FUN_0884cee8 category 3: these scripts, or a shot, slow the turn. The battle's
+     * port doesn't have this. */
+    int top = m->wscript >= 0 ? m->wscript : script;
+    if ((script >= 0xf && script <= 0x17) || (top >= 0x2a && top <= 0x2e))
+        m->omega *= 0.4f;
+}
+
+/* FUN_08858bb4 */
+static bool script_over(const OkeMotion *m, int script, int pc)
+{
+    int n = m->s->count[script];
+    return pc >= n || (pc == n - 1 && m->s->cmds[m->s->first[script] + pc].cmd == 0);
+}
+
+void oke_motion_action(OkeMotion *m, float dt, float heading)
+{
+    if (!m->s || m->script < 0 || dt <= 0.0f)
+        return;
+    run_script(m, dt, heading, 0);
+    run_script(m, dt, heading, 1);
+    if (script_over(m, m->script, m->pc) && m->s->count[0] > 0)
+        body_script(m, 0, script_type(m, 0));
+    if (m->wscript >= 0 && script_over(m, m->wscript, m->wpc)) {
+        int next = m->wscript + 5;
+        if (m->wscript >= 0x2a && m->wscript <= 0x2e && m->s->count[next] > 0)
+            layer_script(m, next, script_type(m, next));
+        m->wdone = true;
+    }
 }

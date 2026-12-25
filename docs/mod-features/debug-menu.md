@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE, ASSEMBLY and MOTION work (see below). ACTION and MOTION_TEST aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE, ASSEMBLY, MOTION and MOTION_TEST work (see below). ACTION isn't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -421,8 +421,7 @@ two columns, with `PATTERN n` (the paint pattern) at the top.
 - **Cross** or **select** leave LOAD without loading.
 
 The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
-tool. ASSEMBLY, MOTION, LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
-`(NOT PORTED YET)` at the top right.
+tool. All but ACTION work; ACTION shows `(NOT PORTED YET)` at the top right.
 
 Each of COLOR, EQUIPMENT and EXT lists its values with a `*` on the chosen row. **Up /
 down** move the `*` (wrapping) and **left / right** change the value; holding them
@@ -439,8 +438,8 @@ repeats. They do nothing in the camera mode.
   odd circle is the game's own code, not a port bug.
 - **EXT**: WEIGHT (50-200, steps of 10), A, B and C (0-99, steps of 10), GRAVITY (A,
   B or C), ALTITUDE (0-100) and FORM (2LEG, 4LEG, HOVER, TANK, FLY). Nothing changes on
-  screen here: MOTION's S PLAY moves the OKE by them (ACTION and MOTION_TEST will too,
-  but aren't ported yet). They stay as set until you leave OKE EDIT, also across loads. **Cross**
+  screen here: MOTION's S PLAY and MOTION_TEST move the OKE by them (ACTION
+  will too, but isn't ported yet). They stay as set until you leave OKE EDIT, also across loads. **Cross**
   or **select** go back; circle does nothing here.
 
 **ASSEMBLY** edits the loaded OKE's skeleton: its bones (each bone draws one part of
@@ -578,6 +577,27 @@ sweeps. EXT's values change the movement.
 - Not ported: the sounds of footsteps, attacks and SE commands, EFFECT's light, and the
   WEAPON and EVENT commands (they do nothing here).
 - Not certain: when an OKE of FORM FLY counts as landed. Not compared with PPSSPP.
+
+**MOTION_TEST** plays the OKE's scripts together, as a battle does: a walk with a shot
+over it, an attack that ends the walk, and so on. It has five script numbers, BASE and
+1st to 4th. A script MOTION's S ENTER has changed plays as changed.
+
+| Buttons | What it does |
+|---------|--------------|
+| **Up / down** (before playing) | Pick a row |
+| **Left / right** (before playing) | Change its script number, 1 to 256 (1 is the idle script) |
+| **Circle** | Plays BASE. A LOOP command without a count of its own goes back 10 times |
+| **Up, right, down, left** (while playing) | Start the 1st, 2nd, 3rd or 4th script |
+| **L** (while playing) | OVERRIDE off: takes the weapon script's pose off the body |
+| **Square** (while playing) | Stops and puts the OKE back in the middle, so the numbers can be changed again |
+| **Cross** or **select** | Back to GLOBAL |
+
+- The camera follows the OKE. OVERRIDE 1 means a weapon script (43 to 52) is laid over
+  the body's script. To see it with OT2: BASE 2 (a walk), 1st 43 (a shot), 2nd 36 (an
+  attack).
+- A number without a script does nothing. The game stops with an error there.
+- Not ported: the sounds, as in S PLAY. No bullet flies: the editor's OKE has no
+  weapons to fire. Not compared with PPSSPP.
 
 **WRITE** asks, in Japanese, "Save the current state. This overwrites the saved data.
 OK?" (it starts on Yes). Yes writes the OKE's whole text file: the paint COLOR kept,

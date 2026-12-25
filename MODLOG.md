@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 5c (MOTION_TEST)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-5c` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c`: MOTION_TEST, five scripts played over one another, the
+    camera following the OKE.
+  - `src/game/oke_script.c`: `oke_motion_set_script` and `oke_motion_action`, the game's
+    SetScript and script update by the letter, for the editor only (`solo`). A script of
+    type 3 now switches the weapon layer off at its end in S PLAY too.
+  - `tests/debug_menu_test.c`: MOTION_TEST's numbers, its walk against the battle's
+    player, a shot over the walk, OVERRIDE off, the attack, the reset, and S PLAY after.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08bb3384, FUN_08bb3298,
+  FUN_0883ed94, FUN_0884321c, FUN_088433cc, FUN_088595f4, FUN_08859390, FUN_08859508).
+  Cloud screenshots checked, the lockstep hash equals main's. Not ported: the sounds.
+  Not tested on Windows yet. Not compared with PPSSPP.
+- **Found, not changed:** two more differences in the battle's port. Starting scripts
+  0xF-0x17, or a script during a shot, cuts the turning speed to 0.4 in the game
+  (FUN_0884321c), and the walk is kept under 200 km/h for a script's first two poses
+  (+0xB684).
+- **How to test:** OKE EDIT, load OT2, MOTION_TEST: BASE 2, 1st 43, circle, then up: the
+  OKE walks and raises its gun.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 5b (MOTION's S PLAY)
 
 - **Date:** 2026-12-25
