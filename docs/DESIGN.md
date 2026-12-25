@@ -2310,6 +2310,29 @@ there; MOTION puts its work pose there every frame. Nothing sets the weights bac
 before the next LOAD (or S PLAY), so the OKE keeps the last such pose after the tool
 ends. Until step 5a the port drew pose 0 in ASSEMBLY, which was wrong.
 
+## Plan: the debug menu's LAND (2026-12-25)
+
+Two tools, one pull request each. Both were read in full in the export before the port
+of the first one started; the second gets its own plan section when its turn comes.
+
+1. STAGE GENERATE (`src/game/debug_stagegen.c`): the editor for the numbers that the
+   battle's land generator (`terrain.c`) takes. **Done.**
+   - The numbers are the 0x140 bytes of a `land/param` file, so the generator got a way
+     in with bytes from memory (`terrain_load_params`) and a way to take only the
+     lights and the fog again (`terrain_relight`). The pages change those bytes; the
+     game does the same.
+   - The scene (sky, distant models, land, stage objects) uses the battle's own drawing
+     and the battle's tables, so the tool and a battle show the same land for the same
+     file. The test compares the two.
+   - The Yes / No box that OKE EDIT had is now shared (`debug_ask.c`).
+   - Each of the 16 pages is one function that reads the pad and writes its lines, as in
+     the game.
+2. STAGE OBJECT EDIT (FUN_08af154c): not started.
+
+Reading the tool showed two gaps in the battle's own land, left alone here because they
+change battles (each gets its own pull request): see
+[battle.md](battle.md), "Known land gaps".
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

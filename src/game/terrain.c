@@ -464,6 +464,7 @@ typedef struct TVertex {
 
 struct Terrain {
     int map;
+    bool tool; /* made by terrain_load_params (STAGE GENERATE), not for a battle */
     int size, off_x, off_z, cells_x, cells_z;
     uint8_t *h;
     float min_x, min_z, size_x, size_z, height;
@@ -511,6 +512,22 @@ static uint32_t rd32(const uint8_t *p)
 static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p);
 static uint8_t *paint_built(Terrain *t, const uint8_t *p, const uint8_t *edge);
 static void place_props(Terrain *t, const uint8_t *p);
+
+/* The parameter file's ambient, lights and fog (0xF0 on). */
+static void read_lights(Terrain *t, const uint8_t *p)
+{
+    t->lights.ambient = rd32(p + 0xF0);
+    for (int l = 0; l < 2; l++) {
+        t->lights.on[l] = rd32(p + 0x100 + 4 * l) != 0;
+        t->lights.diffuse[l] = rd32(p + 0x108 + 4 * l);
+        for (int k = 0; k < 3; k++)
+            t->lights.dir[l][k] = rdf(p + 0x110 + 0x10 * l + 4 * k);
+    }
+    t->fog.on = rd32(p + 0x130) != 0;
+    t->fog.color = rd32(p + 0x134);
+    t->fog.near = rdf(p + 0x138);
+    t->fog.far = rdf(p + 0x13C);
+}
 
 /* CStageGenerator, FUN_08aa610c. */
 static bool generate(Terrain *t, const uint8_t *p, const uint32_t *seed)
@@ -590,20 +607,10 @@ static bool generate(Terrain *t, const uint8_t *p, const uint32_t *seed)
     t->size_x = rdf(b0 + 16);
     t->height = rdf(b0 + 20);
     t->size_z = rdf(b0 + 24);
-    t->lights.ambient = rd32(p + 0xF0);
-    for (int l = 0; l < 2; l++) {
-        t->lights.on[l] = rd32(p + 0x100 + 4 * l) != 0;
-        t->lights.diffuse[l] = rd32(p + 0x108 + 4 * l);
-        for (int k = 0; k < 3; k++)
-            t->lights.dir[l][k] = rdf(p + 0x110 + 0x10 * l + 4 * k);
-    }
+    read_lights(t, p);
     SDL_Log("[terrain] map %02d lights: ambient 0x%08X, light 0 %s 0x%08X, light 1 %s 0x%08X", t->map,
             (unsigned)t->lights.ambient, t->lights.on[0] ? "on" : "off", (unsigned)t->lights.diffuse[0],
             t->lights.on[1] ? "on" : "off", (unsigned)t->lights.diffuse[1]);
-    t->fog.on = rd32(p + 0x130) != 0;
-    t->fog.color = rd32(p + 0x134);
-    t->fog.near = rdf(p + 0x138);
-    t->fog.far = rdf(p + 0x13C);
     SDL_Log("[terrain] map %02d fog: %s, colour 0x%08X, %.0f..%.0f", t->map, t->fog.on ? "on" : "off",
             (unsigned)t->fog.color, t->fog.near, t->fog.far);
     /* FUN_08aa49b4: byte 0x1F = 0 paints with FUN_08aa69d0 and scatters rocks; 1 is a
@@ -742,9 +749,32 @@ const TerrainProp *terrain_props(const Terrain *t, int *count)
     return t ? t->props : NULL;
 }
 
+/* FUN_0891eb80: each inner point's biggest height difference to its left, upper, right
+ * and lower neighbour (table 0x08bf6da8), times 8 and cut to a byte; the outermost
+ * points copy the one inside. */
+static uint8_t *slope_map(const uint8_t *h, int n)
+{
+    uint8_t *d = n > 2 ? SDL_calloc(1, (size_t)(n * n)) : NULL;
+    if (!d)
+        return NULL;
+    for (int y = 1; y < n - 1; y++)
+        for (int x = 1; x < n - 1; x++) {
+            int i = y * n + x, best = 0;
+            const int nb[4] = {i - 1, i - n, i + 1, i + n};
+            for (int k = 0; k < 4; k++)
+                best = SDL_max(best, SDL_abs(h[i] - h[nb[k]]));
+            d[i] = (uint8_t)(best << 3);
+        }
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++)
+            d[y * n + x] = d[clampi(y, 1, n - 2) * n + clampi(x, 1, n - 2)];
+    return d;
+}
+
 /* CStageGenerator's tile painter (FUN_08aa69d0), for maps whose block 0 byte 0x1F
  * is 0. Block 7 (file 0xC0): b7[0] picks the source (0 the heights, else the slope
- * map of FUN_0891eb80, which the maps checked don't use and isn't ported), b7[1..3]
+ * map of FUN_0891eb80: maps 16-19, 22 and 23; so far only for STAGE GENERATE, a
+ * battle's land there is still drawn with one picture and no variants), b7[1..3]
  * set the bands. Over the used grid (cells + 1 points from the clip corner) the mean,
  * low and high of the source (FUN_0891ed68, mean rounded); the middle moves from the
  * mean towards the low (b7[2] < 0x80) or the high by (0x80 - b7[2]) / 0x7F of the way;
@@ -756,14 +786,20 @@ static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p)
 {
     const uint8_t *b7 = p + 0xC0;
     int n = t->size;
-    if (b7[0]) {
-        SDL_Log("[terrain] map %02d: tile bands from the slope map aren't ported", t->map);
-        return NULL;
-    }
     const uint8_t *src = t->h;
+    uint8_t *slope = NULL;
     int w = t->cells_x + 1, hgt = t->cells_z + 1;
     if (t->off_x + w > n || t->off_z + hgt > n)
         return NULL;
+    if (b7[0]) {
+        if (!t->tool) {
+            SDL_Log("[terrain] map %02d: tile bands from the slope map aren't used in battles yet", t->map);
+            return NULL;
+        }
+        src = slope = slope_map(t->h, n);
+        if (!slope)
+            return NULL;
+    }
     int lo = 0xFF, hi = 0, sum = 0;
     for (int y = t->off_z; y < t->off_z + hgt; y++)
         for (int x = t->off_x; x < t->off_x + w; x++) {
@@ -783,14 +819,17 @@ static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p)
     band[1] = (uint8_t)((int8_t)(mean + adj) + (int8_t)(((hi - mid) * (0xFF - b7[3])) / 0xFF));
     band[2] = 0xFF;
     uint8_t *tile = SDL_calloc(1, (size_t)(n * n));
-    if (!tile)
+    if (!tile) {
+        SDL_free(slope);
         return NULL;
+    }
     for (int i = 0; i < n * n; i++)
         for (int k = 0; k < 3; k++)
             if (src[i] <= band[k]) {
                 tile[i] = (uint8_t)(k << 4);
                 break;
             }
+    SDL_free(slope);
     for (int i = 0; i < n * n; i++)
         tile[i] |= (uint8_t)(rnd() % 5);
     SDL_Log("[terrain] map %02d tiles: mean %d, low %d, high %d, bands %d / %d", t->map, mean, lo, hi, band[0],
@@ -1639,6 +1678,48 @@ static float cell_h(const Terrain *t, int u, int v)
     return t->h[v * t->size + u] * t->height / 255.0f;
 }
 
+/* The game draws the land with the GE's lighting on (FUN_08927090: vertices with
+ * normals, the stage's ambient and lights). Lit here per vertex the same way: ambient +
+ * diffuse x max(N.L, 0) per light, with white vertex colours and materials. The game's
+ * vertex colours are the CastShadow map as grey (FUN_08aa5014, set by FUN_089262c4),
+ * which the port doesn't make yet. */
+static uint32_t light_vertex(const Terrain *t, int u, int v)
+{
+    float dx = t->size_x / (float)t->cells_x, dz = t->size_z / (float)t->cells_z;
+    float nx = (cell_h(t, u - 1, v) - cell_h(t, u + 1, v)) / (2 * dx);
+    float nz = (cell_h(t, u, v - 1) - cell_h(t, u, v + 1)) / (2 * dz);
+    float nl = sqrtf(nx * nx + 1 + nz * nz);
+    float rgb[3];
+    for (int ch = 0; ch < 3; ch++)
+        rgb[ch] = (float)((t->lights.ambient >> (8 * ch)) & 0xFF);
+    for (int l = 0; l < 2; l++) {
+        if (!t->lights.on[l])
+            continue;
+        const float *d = t->lights.dir[l];
+        float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl < 1e-6f)
+            continue;
+        float lam = SDL_max((nx * d[0] + d[1] + nz * d[2]) / (nl * dl), 0.0f);
+        for (int ch = 0; ch < 3; ch++)
+            rgb[ch] += lam * (float)((t->lights.diffuse[l] >> (8 * ch)) & 0xFF);
+    }
+    uint32_t c = 0xFF000000u;
+    for (int ch = 0; ch < 3; ch++)
+        c |= (uint32_t)clampi((int)rgb[ch], 0, 255) << (8 * ch);
+    return c;
+}
+
+/* Vertex k (0, 1) of point i of strip `row` in t->verts, and corner k of cell (x, z) */
+static TVertex *strip_vertex(const Terrain *t, int row, int i, int k)
+{
+    return &t->verts[(row * (t->cells_x + 1) + i) * 2 + k];
+}
+
+static const TVertex *cell_corner(const Terrain *t, int x, int z, int k)
+{
+    return strip_vertex(t, z, x + k % 2, k / 2);
+}
+
 static void build_mesh(Terrain *t)
 {
     int w = t->cells_x + 1;
@@ -1651,33 +1732,8 @@ static void build_mesh(Terrain *t)
         for (int i = 0; i < w; i++)
             for (int k = 0; k < 2; k++) {
                 int u = t->off_x + i, v = t->off_z + row + k;
-                TVertex *o = &t->verts[(row * w + i) * 2 + k];
-                /* The game draws the land with the GE's lighting on (FUN_08927090:
-                 * vertices with normals, the stage's ambient and lights). Lit once
-                 * here per vertex the same way: ambient + diffuse x max(N.L, 0) per
-                 * light, which assumes white land vertex colours and white materials
-                 * (not traced: the land's vertex colours and the material state at
-                 * its draw are unread). */
-                float nx = (cell_h(t, u - 1, v) - cell_h(t, u + 1, v)) / (2 * dx);
-                float nz = (cell_h(t, u, v - 1) - cell_h(t, u, v + 1)) / (2 * dz);
-                float nl = sqrtf(nx * nx + 1 + nz * nz);
-                float rgb[3];
-                for (int ch = 0; ch < 3; ch++)
-                    rgb[ch] = (float)((t->lights.ambient >> (8 * ch)) & 0xFF);
-                for (int l = 0; l < 2; l++) {
-                    if (!t->lights.on[l])
-                        continue;
-                    const float *d = t->lights.dir[l];
-                    float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-                    if (dl < 1e-6f)
-                        continue;
-                    float lam = SDL_max((nx * d[0] + d[1] + nz * d[2]) / (nl * dl), 0.0f);
-                    for (int ch = 0; ch < 3; ch++)
-                        rgb[ch] += lam * (float)((t->lights.diffuse[l] >> (8 * ch)) & 0xFF);
-                }
-                o->color = 0xFF000000u;
-                for (int ch = 0; ch < 3; ch++)
-                    o->color |= (uint32_t)clampi((int)rgb[ch], 0, 255) << (8 * ch);
+                TVertex *o = strip_vertex(t, row, i, k);
+                o->color = light_vertex(t, u, v);
                 o->u = (float)i;
                 o->v = (float)(row + k);
                 o->x = t->min_x + (float)i * dx;
@@ -1696,7 +1752,7 @@ static void build_mesh(Terrain *t)
     for (int z = 0; z < t->cells_z; z++)
         for (int x = 0; x < t->cells_x; x++)
             for (int k = 0; k < 4; k++) {
-                const TVertex *g = &t->verts[(z * w + x + k % 2) * 2 + k / 2];
+                const TVertex *g = cell_corner(t, x, z, k);
                 TVertex *o = &t->cell_verts[(z * t->cells_x + x) * 4 + k];
                 *o = *g;
                 o->u = (float)(k % 2);
@@ -1722,26 +1778,15 @@ int terrain_files_map(int map)
     return map;
 }
 
-Terrain *terrain_load(int map)
-{
-    return terrain_load_seeded(map, NULL);
-}
-
-Terrain *terrain_load_seeded(int map, const uint32_t *seed)
+/* The land of parameter block p with map `map`'s pictures. */
+static Terrain *build(int map, const uint8_t *p, const uint32_t *seed, bool tool)
 {
     char path[64];
-    SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
-    uint8_t p[0x140];
-    if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
-        memcmp(p, "CHLG", 4)) {
-        SDL_Log("[terrain] %s: missing or not a CHLG file", path);
-        return NULL;
-    }
     Terrain *t = SDL_calloc(1, sizeof *t);
+    if (!t)
+        return NULL;
     t->map = map;
-    if (seed)
-        SDL_Log("[terrain] map %02d: the battle's seed 0x%08X (the file's 0x%08X)", map, (unsigned)*seed,
-                (unsigned)rd32(p + 0x40));
+    t->tool = tool;
     if (!generate(t, p, seed)) {
         terrain_free(t);
         return NULL;
@@ -1775,6 +1820,53 @@ Terrain *terrain_load_seeded(int map, const uint32_t *seed)
     return t;
 }
 
+Terrain *terrain_load(int map)
+{
+    return terrain_load_seeded(map, NULL);
+}
+
+Terrain *terrain_load_seeded(int map, const uint32_t *seed)
+{
+    char path[64];
+    SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
+    uint8_t p[TERRAIN_PARAMS];
+    if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
+        memcmp(p, "CHLG", 4)) {
+        SDL_Log("[terrain] %s: missing or not a CHLG file", path);
+        return NULL;
+    }
+    if (seed)
+        SDL_Log("[terrain] map %02d: the battle's seed 0x%08X (the file's 0x%08X)", map, (unsigned)*seed,
+                (unsigned)rd32(p + 0x40));
+    return build(map, p, seed, false);
+}
+
+Terrain *terrain_load_params(int map, const uint8_t p[TERRAIN_PARAMS])
+{
+    /* the game takes any block; these would divide by zero below */
+    if (memcmp(p, "CHLG", 4) || p[0x5C] < 1 || p[0x5D] < 1 || !(rdf(p + 0x50) > 0.0f) || !(rdf(p + 0x58) > 0.0f)) {
+        SDL_Log("[terrain] map %02d: not a usable parameter block", map);
+        return NULL;
+    }
+    return build(map, p, NULL, true);
+}
+
+void terrain_relight(Terrain *t, const uint8_t p[TERRAIN_PARAMS])
+{
+    if (!t || !t->verts)
+        return;
+    read_lights(t, p);
+    for (int row = 0; row < t->cells_z; row++)
+        for (int i = 0; i <= t->cells_x; i++)
+            for (int k = 0; k < 2; k++)
+                strip_vertex(t, row, i, k)->color = light_vertex(t, t->off_x + i, t->off_z + row + k);
+    if (t->cell_verts)
+        for (int z = 0; z < t->cells_z; z++)
+            for (int x = 0; x < t->cells_x; x++)
+                for (int k = 0; k < 4; k++)
+                    t->cell_verts[(z * t->cells_x + x) * 4 + k].color = cell_corner(t, x, z, k)->color;
+}
+
 /* CBattleScene's gravity (FUN_0885ecd4 -> FUN_088619e0): the CHLG file's word +8 is a
  * CStageSetup row (0x08c39138, 16 bytes), whose first word picks one of three
  * gravities (0x08c392c8, FUN_08ab1508: kinds 0-2). */
@@ -1785,7 +1877,7 @@ int terrain_gravity_kind(int map)
 {
     char path[64];
     SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
-    uint8_t p[0x140]; /* read as terrain_load does (a short read isn't allowed) */
+    uint8_t p[TERRAIN_PARAMS]; /* read as terrain_load does (a short read isn't allowed) */
     if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
         memcmp(p, "CHLG", 4))
         return -1;
@@ -1801,7 +1893,7 @@ int terrain_radiation(int map)
 {
     char path[64];
     SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
-    uint8_t p[0x140];
+    uint8_t p[TERRAIN_PARAMS];
     if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
         memcmp(p, "CHLG", 4))
         return 0;
@@ -1824,7 +1916,7 @@ float terrain_visibility_rate(int map, float fallback)
 {
     char path[64];
     SDL_snprintf(path, sizeof path, "land/param/map%02d_a.mpp", map);
-    uint8_t p[0x140];
+    uint8_t p[TERRAIN_PARAMS];
     if (fileio_file_size(path) < (int32_t)sizeof p || fileio_read_file(path, p, sizeof p) < (int32_t)sizeof p ||
         memcmp(p, "CHLG", 4))
         return fallback;
@@ -1902,10 +1994,9 @@ bool terrain_cell_quad(const Terrain *t, int iu, int iv, float out[4][3])
 {
     if (!t || !t->verts || iu < 0 || iv < 0 || iu >= t->cells_x || iv >= t->cells_z)
         return false;
-    int w = t->cells_x + 1;
     for (int k = 0; k < 4; k++) {
         /* the same vertices terrain_draw uses (and cell_verts copies) */
-        const TVertex *g = &t->verts[(iv * w + iu + k % 2) * 2 + k / 2];
+        const TVertex *g = cell_corner(t, iu, iv, k);
         out[k][0] = g->x;
         out[k][1] = g->y;
         out[k][2] = g->z;

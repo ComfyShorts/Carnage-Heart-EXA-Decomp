@@ -81,6 +81,8 @@
  * the body). Not compared with PPSSPP (the debug menu can't be reached there). */
 #include "debug_okeedit.h"
 
+#include "debug_ask.h"
+
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdio.h>
@@ -330,9 +332,7 @@ static struct {
     uint32_t ext_skip;
     bool ext_on;
     /* the question box */
-    bool q_up;
-    int q_cursor, q_result;
-    const char *q_text;
+    DebugAsk q;
     /* COkeEdit */
     bool cam;           /* +0xD6124 */
     float target[3];    /* +0xD6130 */
@@ -381,30 +381,8 @@ static int pattern_count(int body)
     return n > 0 ? n : 1;
 }
 
-static void ask(const char *text, int start_no)
-{
-    g.q_up = true;
-    g.q_text = text;
-    g.q_cursor = start_no;
-    g.q_result = 0;
-}
-
-/* The question box: circle picks, cross is back (3), left / right move. Returns 0
- * while it is up, else the button: 1 Yes, 2 No, 3 back. */
-static int ask_step(const DebugPad *pad)
-{
-    if (!g.q_up)
-        return g.q_result;
-    if (pad->pressed & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT))
-        g.q_cursor ^= 1;
-    if (pad->pressed & PSP_CTRL_CIRCLE)
-        g.q_result = g.q_cursor ? 2 : 1;
-    else if (pad->pressed & PSP_CTRL_CROSS)
-        g.q_result = 3;
-    if (g.q_result)
-        g.q_up = false;
-    return 0;
-}
+static void ask(const char *text, int start_no) { debug_ask(&g.q, text, start_no); }
+static int ask_step(const DebugPad *pad) { return debug_ask_step(&g.q, pad); }
 
 static void model_free(void)
 {
@@ -842,21 +820,6 @@ void okeedit_set_write_dir(const char *dir)
     snprintf(g_write_dir, sizeof g_write_dir, "%s", dir ? dir : "");
 }
 
-/* Makes each folder of `path` (up to its last separator) that isn't there yet. */
-static void make_folders(const char *path)
-{
-    char buf[1100];
-    snprintf(buf, sizeof buf, "%s", path);
-    for (char *c = buf + 1; *c; c++)
-        if (*c == '/' || *c == '\\') {
-            char keep = *c;
-            *c = 0;
-            if (!SDL_GetPathInfo(buf, NULL))
-                SDL_CreateDirectory(buf);
-            *c = keep;
-        }
-}
-
 /* WRITE's Yes (FUN_089ef198 mode 0xC): FUN_0885baa4 on the OKE data, to "host0:" and
  * the body's file name (COkeFile, FUN_089f2bc4: okeedit/<body>.txt). host0: is the
  * developers' PC; a retail PSP has none. The port writes the file in its data folder
@@ -880,7 +843,7 @@ static void write_oke(void)
     char *text = name[0] ? oke_data_write(d, &len) : NULL;
     bool ok = false;
     if (text) {
-        make_folders(path);
+        debug_make_folders(path);
         SDL_IOStream *f = SDL_IOFromFile(path, "wb");
         if (f) {
             ok = SDL_WriteIO(f, text, len) == len;
@@ -3005,40 +2968,6 @@ static void oe_text_draw(void (*print)(int x, int y, const char *s))
     }
 }
 
-static void ask_draw(void (*print)(int x, int y, const char *s))
-{
-    if (!g.q_up)
-        return;
-    ui_fill(24, 80, 432, 112, 0xFF303030u);
-    ui_fill(24, 80, 432, 1, 0xFFFFFFFFu);
-    ui_fill(24, 191, 432, 1, 0xFFFFFFFFu);
-    char line[64];
-    int y = 96;
-    const char *c = g.q_text ? g.q_text : "";
-    bool wide = false;
-    for (const unsigned char *u = (const unsigned char *)c; *u; u++)
-        wide |= *u >= 0x80;
-    if (wide) {
-        /* WRITE's question is Japanese (Shift-JIS), which the debug font can't show:
-         * the game's own font draws it (lines 18 apart). */
-        TextStyle st = text_style_native(0, 0, 2, 0xFFFFFFFFu, 0);
-        text_draw(c, &st, 40, 92, 0, NULL, NULL);
-        c = "";
-    }
-    while (*c && y < 152) {
-        size_t n = strcspn(c, "\n");
-        if (n > 50)
-            n = 50;
-        snprintf(line, sizeof line, "%.*s", (int)n, c);
-        print(40, y, line);
-        y += 12;
-        c += n;
-        if (*c == '\n')
-            c++;
-    }
-    print(40, 168, g.q_cursor ? "  YES  [NO]" : " [YES]  NO");
-}
-
 /* The grid (FUN_08b21bfc) in the object's colour */
 static void grid_draw(uint32_t color)
 {
@@ -3498,7 +3427,7 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     oe_text_draw(print);
-    ask_draw(print);
+    debug_ask_draw(&g.q, print);
 }
 
 /* ---- for the test ---- */
@@ -3531,8 +3460,8 @@ bool okeedit_camera_mode(float target[3], float rot[3], float *dst)
 bool okeedit_asking(int *cursor)
 {
     if (cursor)
-        *cursor = g.q_cursor;
-    return g.q_up;
+        *cursor = g.q.cursor;
+    return g.q.up;
 }
 uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5])
 {

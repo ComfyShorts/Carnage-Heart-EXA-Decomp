@@ -21,6 +21,9 @@
 #include "psp_shim.h"
 #include "savedata.h"
 #include "debug_okeedit.h"
+#include "debug_stagegen.h"
+#include "game_rng.h"
+#include "terrain.h"
 #include "oke_data.h"
 #include "oke_script.h"
 #include <SDL3/SDL.h>
@@ -587,6 +590,428 @@ static void sound_tests(void)
     check(!debug_menu_in_sound(), "VOICE: cross ends it");
 }
 
+/* ---- LAND > STAGE GENERATE (FUN_08ae704c) ---- */
+
+static float sg_f(int off)
+{
+    float f;
+    memcpy(&f, stagegen_params(NULL, NULL) + off, 4);
+    return f;
+}
+static uint32_t sg_w(int off)
+{
+    uint32_t w;
+    memcpy(&w, stagegen_params(NULL, NULL) + off, 4);
+    return w;
+}
+static int sg_b(int off) { return stagegen_params(NULL, NULL)[off]; }
+static bool sg_has(const char *text)
+{
+    for (int i = 0; stagegen_line(i, NULL, NULL, NULL); i++)
+        if (!strcmp(stagegen_line(i, NULL, NULL, NULL), text))
+            return true;
+    return false;
+}
+static uint32_t sg_color(const char *start)
+{
+    uint32_t c = 0;
+    for (int i = 0; stagegen_line(i, NULL, NULL, &c); i++)
+        if (!strncmp(stagegen_line(i, NULL, NULL, NULL), start, strlen(start)))
+            return c;
+    return 1;
+}
+/* from the list: page `page`, on its row `at` */
+static void sg_page(int page, int at)
+{
+    int c;
+    for (stagegen_mode(NULL, &c); c != page; stagegen_mode(NULL, &c))
+        hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    while (at-- > 0)
+        hold(PSP_CTRL_DOWN);
+}
+static void sg_stage(int stage)
+{
+    sg_page(0, 1);
+    while ((int)sg_w(8) != stage)
+        press(PSP_CTRL_RIGHT);
+}
+
+/* a change of one byte or word by left / right, alone and with square held */
+static void sg_step(unsigned dir, bool big) { padx(0, dir, big ? PSP_CTRL_SQUARE : 0); }
+
+static void stage_generate_tests(void)
+{
+    const unsigned Lft = PSP_CTRL_LEFT, Rgt = PSP_CTRL_RIGHT;
+    int page, cur, idx, count;
+    game_rng_seed(game_rng_system(), 1234);
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(stagegen_is_open() && stagegen_mode(NULL, NULL) == 0, "STAGE GENERATE opens (mode 0)");
+    press(0);
+    press(0);
+    stagegen_params(&idx, &count);
+    check(stagegen_mode(&page, &cur) == 1 && page == -1 && cur == 0 && idx == 0 && count == 1, "then its menu, one set of values");
+    int x, y;
+    check(sg_has("     Generate Parameter Select      (00 / 01)") && sg_has("> Generate Execute") && stagegen_line(16, &x, &y, NULL) &&
+              x == 8 && y == 0x88 && !stagegen_line(17, NULL, NULL, NULL),
+          "the header and 16 pages, 8 apart");
+    if (!stagegen_line(0, NULL, NULL, NULL) || verbose)
+        for (int i = 0; stagegen_line(i, NULL, NULL, NULL); i++)
+            printf("      [%s]\n", stagegen_line(i, NULL, NULL, NULL));
+    check(!memcmp(stagegen_params(NULL, NULL), "CHLG", 4) && sg_w(8) == 0 && sg_w(0x0C) == 0x38 && sg_w(0x10) == 0x100 &&
+              sg_w(0x14) == 0x40 && sg_f(0x54) == 102.0f && sg_f(0x60) == 1.0f && sg_b(0x5F) == 0 && sg_b(0xB0) == 1,
+          "stage 0's first values");
+    hold(PSP_CTRL_UP);
+    stagegen_mode(NULL, &cur);
+    check(cur == 15, "up wraps to the 16th page");
+    hold(PSP_CTRL_DOWN);
+
+    /* page 0: the stage, reset */
+    sg_page(0, 1);
+    press(0);
+    check(stagegen_mode(&page, &cur) == 1 && page == 0 && cur == 1, "Generate Execute's page, on Stage");
+    press(Lft);
+    check(sg_w(8) == 11, "Stage left from 0 is 11 (the game's own wrap)");
+    for (int i = 0; i < 14; i++)
+        press(Rgt);
+    check(sg_w(8) == 0, "and right past 24 is 0");
+    press(Rgt);
+    press(Rgt);
+    hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(sg_w(8) == 2 && sg_w(0x40) == 0x400 && sg_f(0x60) == 0.2f && sg_b(0x5F) == 1 && sg_b(0xB0) == 0x22 && sg_b(0xB1) == 4,
+          "Reset Parameter on stage 2: the built maps' values");
+    press(PSP_CTRL_CROSS);
+    check(stagegen_mode(&page, &cur) == 1 && page == -1 && cur == 0, "cross: the list, on the page's name");
+
+    /* the pages' numbers */
+    sg_page(1, 0);
+    sg_step(Rgt, true);
+    sg_step(Lft, false);
+    check(sg_w(0x40) == 0x400 + 99, "Set Base: the seed by 1, or 100 with square");
+    press(PSP_CTRL_CIRCLE);
+    check(sg_w(0x40) != 0x400 + 99, "circle: a random seed");
+    hold(PSP_CTRL_DOWN);
+    for (int i = 0; i < 11; i++)
+        sg_step(Rgt, true);
+    check(sg_f(0x54) == 204.0f, "the height stops at 204");
+    for (int i = 0; i < 21; i++)
+        sg_step(Lft, true);
+    check(sg_f(0x54) == 1.0f, "and at 1");
+    hold(PSP_CTRL_DOWN);
+    sg_step(Lft, false);
+    check(sg_b(0x5E) == 0x3F, "Coerce Connect by 1");
+    hold(PSP_CTRL_DOWN);
+    press(Rgt);
+    check(sg_b(0x5F) == 0 && sg_has("> Set Base"), "Stage Form: ARTIFACT to NATURE");
+    press(PSP_CTRL_CROSS);
+
+    sg_page(2, 0);
+    sg_step(Lft, true);
+    check(sg_f(0x60) == 0.2f, "Midpoint: the coefficient stops at 0.2");
+    for (int i = 0; i < 20; i++)
+        sg_step(Rgt, true);
+    check(sg_f(0x60) == 2.0f, "and at 2");
+    hold(PSP_CTRL_DOWN);
+    hold(PSP_CTRL_DOWN);
+    sg_step(Rgt, false);
+    check(sg_b(0x65) == 0x80, "a corner is locked while the corners are random");
+    hold(PSP_CTRL_UP);
+    press(Lft);
+    hold(PSP_CTRL_DOWN);
+    sg_step(Rgt, true);
+    check(sg_b(0x64) == 0 && sg_b(0x65) == 0x8A, "and moves once they aren't");
+    for (int i = 0; i < 4; i++)
+        hold(PSP_CTRL_DOWN);
+    for (int i = 0; i < 20; i++)
+        sg_step(Lft, false);
+    check((int8_t)sg_b(0x69) == -16, "Combine stops at -16");
+    press(PSP_CTRL_CROSS);
+
+    sg_page(3, 0);
+    sg_step(Lft, false);
+    check(sg_b(0x70) == 7, "Voronoi's points");
+    sg_step(Lft, true);
+    check(sg_b(0x70) == 0x20, "7 - 10 wraps as a byte and stops at 32");
+    press(PSP_CTRL_CROSS);
+
+    sg_page(5, 0);
+    for (int i = 0; i < 9; i++)
+        sg_step(Lft, false);
+    check(sg_b(0x90) == 1, "Hydraulic's Diff Max down to 1");
+    sg_step(Lft, false);
+    check(sg_b(0x90) == 255, "then 255, never 0");
+    sg_step(Rgt, false);
+    check(sg_b(0x90) == 1, "and up again: 1");
+    press(PSP_CTRL_CROSS);
+
+    sg_page(7, 1);
+    for (int i = 0; i < 9; i++)
+        sg_step(Rgt, false);
+    check(sg_b(0xB1) == 8, "Aliasing's stretch stops at 8");
+    press(PSP_CTRL_CROSS);
+
+    sg_page(10, 0);
+    for (int i = 0; i < 6; i++)
+        sg_step(Rgt, true);
+    check(sg_b(0xE0) == 48, "Object Set: the distance stops at twice the cells");
+    hold(PSP_CTRL_DOWN);
+    hold(PSP_CTRL_DOWN);
+    sg_step(Rgt, true);
+    check(sg_b(0xE2) == 10, "the wall count is locked on a NATURE stage");
+    press(PSP_CTRL_CROSS);
+
+    /* the land, against the battle's own generator with the disc's values */
+    if (!have_disc) {
+        printf("note  STAGE GENERATE's land not checked (no disc)\n");
+        press(PSP_CTRL_START);
+        press(0);
+        press(0);
+        press(Lft);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        press(0);
+        check(!stagegen_is_open(), "ends");
+        return;
+    }
+    static const int k_stage[4] = {0, 2, 5, 15};
+    for (int i = 0; i < 4; i++) {
+        char what[96];
+        sg_stage(k_stage[i]);
+        press(PSP_CTRL_CROSS);
+        sg_page(15, 2);
+        press(PSP_CTRL_CIRCLE);
+        int c = -1;
+        press(0);
+        bool asked = stagegen_asking(&c);
+        press(Lft);
+        press(PSP_CTRL_CIRCLE);
+        for (int k = 0; k < 3; k++)
+            press(0);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        press(0);
+        Terrain *t = terrain_load(k_stage[i]);
+        int n1 = 0, n2 = 0, p1 = 0, p2 = 0;
+        const uint8_t *h1 = terrain_heights(stagegen_land(), &n1), *h2 = terrain_heights(t, &n2);
+        terrain_props(stagegen_land(), &p1);
+        terrain_props(t, &p2);
+        snprintf(what, sizeof what, "Load stage %d from the disc: asks on No, and the battle's own land (%d objects)", k_stage[i], p1);
+        check(asked && c == 1 && t && n1 == n2 && h1 && !memcmp(h1, h2, (size_t)(n1 * n1)) && p1 == p2 &&
+                  stagegen_mode(&page, &cur) == 1 && page == -1,
+              what);
+        terrain_free(t);
+    }
+    stagegen_params(&idx, &count);
+    check(idx == 4 && count == 5, "each generation is a new set");
+    press(PSP_CTRL_LTRIGGER);
+    press(PSP_CTRL_LTRIGGER);
+    stagegen_params(&idx, &count);
+    check(idx == 2 && count == 5 && sg_w(8) == 5, "L goes back over them");
+    press(PSP_CTRL_RTRIGGER);
+    stagegen_params(&idx, NULL);
+    check(idx == 3, "R goes on");
+    press(PSP_CTRL_TRIANGLE);
+    stagegen_params(&idx, &count);
+    check(idx == 4 && count == 5, "triangle: a random seed and a new set after this one");
+    for (int i = 0; i < 40; i++)
+        press(PSP_CTRL_TRIANGLE);
+    stagegen_params(&idx, &count);
+    check(idx == 31 && count == 32, "the history holds 32");
+    for (int i = 0; i < 40; i++)
+        press(PSP_CTRL_LTRIGGER);
+    stagegen_params(&idx, NULL);
+    check(idx == 0, "L stops at the oldest");
+    for (int i = 0; i < 40; i++)
+        press(PSP_CTRL_RTRIGGER);
+    stagegen_params(&idx, NULL);
+    check(idx == 31, "R at the newest");
+
+    /* the colour code's slope map */
+    sg_stage(0);
+    hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE); /* reset */
+    press(PSP_CTRL_CROSS);
+    sg_page(8, 0);
+    press(Rgt);
+    check(sg_b(0xC0) == 1, "Colour Code: GRADIENT");
+    press(PSP_CTRL_CROSS);
+    press(PSP_CTRL_TRIANGLE);
+    check(stagegen_land() != NULL, "a land painted by its slopes");
+
+    /* ambient, light and fog change the land there is */
+    sg_page(11, 0);
+    sg_step(Rgt, true);
+    check(terrain_lights(stagegen_land())->ambient == 0xFF40404Au, "Ambient changes the land's light at once");
+    press(PSP_CTRL_CROSS);
+    sg_page(12, 5);
+    press(0);
+    check(sg_has("> Rotation     135.000000"), "Light: (-5, 10, 5) is a turn of 135 degrees");
+    sg_step(Lft, true);
+    check(fabsf(sg_f(0x110) - cosf(125 * 0.017453292f) * cosf(atan2f(10, sqrtf(50)))) < 1e-4f, "left with square: 125");
+    hold(PSP_CTRL_DOWN);
+    for (int i = 0; i < 8; i++)
+        sg_step(Rgt, true);
+    check(fabsf(sg_f(0x114) - sinf(89 * 0.017453292f)) < 1e-4f, "the elevation stops at 89");
+    sg_step(Lft, false);
+    press(0);
+    check(fabsf(asinf(sg_f(0x114)) * 57.29578f - 87.9f) < 0.05f, "left takes 1.1, the game's own number");
+    for (int i = 0; i < 6; i++)
+        hold(PSP_CTRL_UP);
+    sg_step(Rgt, false); /* light 1, off */
+    hold(PSP_CTRL_DOWN);
+    hold(PSP_CTRL_DOWN);
+    press(0);
+    sg_step(Lft, false);
+    check(sg_w(0x10C) == 0xFFFFFFFFu && sg_color("> Color Red") == 0x808080u, "light 1 is off: its colour is grey and locked");
+    press(PSP_CTRL_CROSS);
+    sg_page(13, 0);
+    sg_step(Rgt, false);
+    check(!terrain_fog(stagegen_land()), "Fog off");
+    sg_step(Rgt, false);
+    for (int i = 0; i < 4; i++)
+        hold(PSP_CTRL_DOWN);
+    sg_step(Rgt, true);
+    check(terrain_fog(stagegen_land()) && terrain_fog(stagegen_land())->near == 110.0f, "on again, from 110");
+    press(PSP_CTRL_CROSS);
+
+    /* the debug objects and the camera */
+    float at[3], pos[3], turn[2], e[4], old[3];
+    sg_page(14, 0);
+    check(!stagegen_object(0, at), "no debug objects yet");
+    press(PSP_CTRL_CIRCLE);
+    terrain_extent(stagegen_land(), e);
+    bool in = true;
+    for (int k = 0; k < 6; k++)
+        in = in && stagegen_object(k, at) && at[0] >= e[0] && at[0] <= e[0] + e[2] && at[2] >= e[1] && at[2] <= e[1] + e[3] &&
+             fabsf(at[1] - terrain_height(stagegen_land(), at[0], at[2]) - 2.0f) < 1e-4f;
+    check(in, "six debug objects on the land, 2 above it");
+    stagegen_object(0, old);
+    press(PSP_CTRL_SELECT);
+    padx(0, 0, PSP_CTRL_TRIANGLE);
+    stagegen_camera(pos, turn);
+    check(stagegen_mode(NULL, NULL) == 2 && fabsf(pos[2] + 0.1f) < 1e-6f && pos[0] == 0.0f && !stagegen_line(0, NULL, NULL, NULL),
+          "select: the camera, without text; triangle goes 0.1 forward");
+    stagegen_object(0, at);
+    check(fabsf(at[0] - old[0] - 0.2f) < 1e-3f && fabsf(at[2] - old[2] - 0.3f) < 1e-3f, "and the objects walk");
+    padx(0, 0, PSP_CTRL_TRIANGLE);
+    float z = pos[2];
+    stagegen_camera(pos, turn);
+    check(fabsf(z - pos[2] - (0.1f + 2.3f * 0.04f)) < 1e-5f, "faster while it is held");
+    padx(0, 0, 0);
+    padx(0, 0, PSP_CTRL_LEFT);
+    stagegen_camera(pos, turn);
+    check(fabsf(turn[1] - 0.0017453292f) < 1e-6f, "left turns left");
+    press(PSP_CTRL_SELECT);
+    check(stagegen_mode(&page, &cur) == 1 && page == -1 && cur == 0, "select: the menu");
+    sg_page(14, 1);
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_SELECT);
+    padx(0, 0, PSP_CTRL_SQUARE);
+    stagegen_camera(pos, turn);
+    stagegen_object(0, at);
+    check(pos[0] == at[0] && pos[2] == at[2] && pos[1] > at[1] && pos[1] < at[1] + 0.2f, "locked: the camera follows object 1, square raises it");
+    press(PSP_CTRL_SELECT);
+    sg_page(14, 0);
+    press(PSP_CTRL_CIRCLE);
+    check(!stagegen_object(0, at), "circle again takes the objects away");
+    press(PSP_CTRL_CROSS);
+
+    /* save and load, in a folder of the test's */
+    char dir[256], file[300];
+    snprintf(dir, sizeof dir, "stagegen-test-%d", (int)(SDL_GetTicksNS() % 1000000));
+    snprintf(file, sizeof file, "%s/land/param/map00_b.mpp", dir);
+    stagegen_set_write_dir(dir);
+    uint8_t saved[TERRAIN_PARAMS];
+    sg_page(15, 0);
+    press(Rgt);
+    check(sg_has("> Type [B]"), "Type B");
+    hold(PSP_CTRL_DOWN);
+    hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    check(stagegen_mode(NULL, &cur) == 4 && cur == 3 && stagegen_asking(NULL), "Load without a file: a message");
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    sg_page(15, 1);
+    press(PSP_CTRL_CIRCLE);
+    for (int i = 0; i < 2; i++)
+        press(0);
+    memcpy(saved, stagegen_params(NULL, NULL), sizeof saved);
+    size_t len = 0;
+    uint8_t *f = SDL_LoadFile(file, &len);
+    check(f && len == TERRAIN_PARAMS && !memcmp(f, saved, len), "Save writes the 0x140 bytes to land/param/map00_b.mpp");
+    SDL_free(f);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    sg_page(1, 0);
+    sg_step(Rgt, true);
+    press(PSP_CTRL_CROSS);
+    sg_page(15, 1);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    check(stagegen_mode(NULL, &cur) == 3 && cur == 1 && stagegen_asking(&cur) && cur == 1, "Save again asks, on No");
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    sg_page(15, 2);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(Lft);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    check(!memcmp(stagegen_params(NULL, NULL), saved, sizeof saved), "No kept the file; Load brings its values back");
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    stagegen_set_write_dir(NULL);
+    remove(file);
+    snprintf(file, sizeof file, "%s/land/param", dir);
+    SDL_RemovePath(file);
+    snprintf(file, sizeof file, "%s/land", dir);
+    SDL_RemovePath(file);
+    SDL_RemovePath(dir);
+
+    /* every stage generates */
+    int made = 0;
+    for (int s = 0; s < 25; s++) {
+        sg_stage(s);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_UP);
+        hold(PSP_CTRL_UP);
+        stagegen_params(NULL, NULL);
+        const Terrain *was = stagegen_land();
+        press(PSP_CTRL_CIRCLE);
+        int n = 0;
+        terrain_props(stagegen_land(), &n);
+        made += stagegen_land() && (stagegen_land() != was || s == 0) && n > 0;
+        press(PSP_CTRL_CROSS);
+    }
+    check(made == 25, "all 25 stages generate from their first values");
+    if (made != 25)
+        printf("      %d of 25\n", made);
+
+    press(PSP_CTRL_START);
+    press(0);
+    check(stagegen_mode(NULL, NULL) == 5 && stagegen_asking(&cur) && cur == 1, "start asks to finish, on No");
+    press(PSP_CTRL_CROSS);
+    press(0);
+    check(stagegen_mode(NULL, NULL) == 1, "cross: back to the menu");
+    press(PSP_CTRL_START);
+    press(0);
+    press(Lft);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    press(0);
+    check(!stagegen_is_open() && debug_menu_depth() == 2 && debug_menu_cursor() == 1, "Yes: back on LAND's menu");
+    press(PSP_CTRL_UP);
+}
+
 int main(int argc, char **argv)
 {
     const char *elf = "orig/EBOOT.elf", *disc = getenv("CHEXA_DISC");
@@ -1139,6 +1564,7 @@ int main(int argc, char **argv)
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 2 && debug_menu_count() == 2, "LAND: 2 tools");
+    stage_generate_tests();
     press(PSP_CTRL_CROSS);
     for (int i = 0; i < 8; i++)
         press(PSP_CTRL_DOWN);
