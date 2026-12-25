@@ -42,7 +42,7 @@ static uint64_t oke(uint64_t h, const Oke *o)
     m.s = NULL;
     m.ground_fn = NULL;
     m.ground_ctx = NULL;
-    /* not walk, solo and pose_type at its end: OKE EDIT's, a battle never reads them */
+    /* not what follows from walk on: OKE EDIT's, a battle never reads them */
     h = mix(h, &m, offsetof(OkeMotion, walk));
     h = mix(h, (const uint8_t *)o + offsetof(Oke, motion) + sizeof(OkeMotion),
             sizeof(Oke) - offsetof(Oke, motion) - sizeof(OkeMotion));

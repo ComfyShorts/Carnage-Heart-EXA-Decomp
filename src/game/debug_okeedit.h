@@ -57,6 +57,8 @@ const OkeMotion *okeedit_play(float place[4], int *speed, int *loop, int *mode);
  * whether an ATTACK segment's swept area shows. */
 int okeedit_trail(int foot, int *planted, float last[3]);
 bool okeedit_swing(int attack);
+/* MOTION_TEST: whether it plays, its row and five script numbers, and the camera's target */
+bool okeedit_mtest(int *row, int no[5], float target[3]);
 /* The vertical blanks a frame it wants: 2 in S PLAY, otherwise 1. */
 int okeedit_interval(void);
 /* The last file WRITE wrote ("" none yet). */

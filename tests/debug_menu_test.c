@@ -420,6 +420,112 @@ static void play_tests(void)
     check(okeedit_mode() == 1, "MOTION ends");
 }
 
+/* OKE EDIT's MOTION_TEST (FUN_08bb3384), after play_tests: OT2 on the GLOBAL menu with
+ * the cursor on MOTION. Its scripts: 1 the walk, 0x23 an attack, 0x2a a shot with its aim
+ * script 0x2f (these two on the weapon layer). */
+static void mtest_tests(void)
+{
+    int row, no[5];
+    float at[4], eye[3];
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_UP);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+
+    bool on = okeedit_mtest(&row, no, eye);
+    check(okeedit_mode() == 13 && !on && row == 0 && !no[0] && !no[4] && okeedit_interval() == 2,
+          "MOTION_TEST opens on BASE, five times script 1, 30 frames a second");
+    press(PSP_CTRL_UP);
+    press(PSP_CTRL_LEFT);
+    okeedit_mtest(&row, no, eye);
+    check(row == 0 && no[0] == 255, "up stops at the first row; left from script 1 gives 256");
+    press(PSP_CTRL_RIGHT);
+    press(PSP_CTRL_RIGHT); /* BASE: the walk */
+    press(PSP_CTRL_DOWN);
+    for (int i = 0; i < 0x2a; i++)
+        press(PSP_CTRL_RIGHT);
+    press(PSP_CTRL_DOWN);
+    for (int i = 0; i < 0x23; i++)
+        press(PSP_CTRL_RIGHT);
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_LEFT); /* 3rd: 256, which OT2 doesn't have */
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_DOWN);
+    okeedit_mtest(&row, no, eye);
+    check(row == 4 && no[0] == 1 && no[1] == 0x2a && no[2] == 0x23 && no[3] == 255 && no[4] == 0,
+          "the numbers as set; down stops at the last row");
+    const OkeMotion *m = okeedit_play(at, NULL, NULL, NULL);
+    play(PSP_CTRL_UP, 0, 1);
+    check(m->wscript == -1 && okeedit_mode() == 13, "nothing plays before circle");
+    play(0, 0, 10);
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    on = okeedit_mtest(&row, no, eye);
+    check(on && m->script == 1 && m->loop_count == 10, "circle starts BASE, its loop 10 times");
+    play(0, 0, 40);
+    okeedit_play(at, NULL, NULL, NULL);
+    okeedit_mtest(&row, no, eye);
+    check(at[2] > 3.0f && eye[0] == at[0] && eye[2] == at[2], "the OKE walks and the camera follows it");
+    /* the same by the battle's player */
+    OkeMotion b;
+    float bx = 0, by = 0, bh = 180.0f;
+    oke_motion_reset(&b, oke_scripts_get(0));
+    for (int i = 0; i < 10; i++)
+        oke_motion_step(&b, 1.0f / 30.0f, &bx, &by, &bh);
+    oke_motion_start(&b, 1);
+    b.loop_count = 10;
+    for (int i = 0; i < 40; i++)
+        oke_motion_step(&b, 1.0f / 30.0f, &bx, &by, &bh);
+    printf("      MOTION_TEST walked %.3f, the battle's player %.3f in 40 frames\n", at[2], by);
+    check(fabsf(by - at[2]) < 0.05f * by, "as far as the battle's player, within 5%");
+    /* the shot over the walk */
+    play(PSP_CTRL_UP, 0, 1);
+    check(m->wscript == 0x2a && m->script == 1, "up: the 1st script on the weapon layer, the walk goes on");
+    play(0, 0, 1);
+    check(m->wlayer, "OVERRIDE 1");
+    int n = 0;
+    for (; n < 200 && m->wscript == 0x2a; n++)
+        play(0, 0, 1);
+    printf("      the shot handed over to 0x%x after %d frames\n", m->wscript, n);
+    check(m->wscript == 0x2f && m->script == 1, "the shot hands over to its aim script");
+    play(PSP_CTRL_LTRIGGER, PSP_CTRL_LTRIGGER, 1);
+    check(!m->wlayer && m->script == 1, "L: OVERRIDE 0");
+    play(PSP_CTRL_DOWN, 0, 1);
+    check(m->script == 1, "a script the OKE doesn't have changes nothing");
+    /* the attack takes the whole body */
+    play(PSP_CTRL_UP, 0, 3);
+    check(m->wscript == 0x2a && m->wlayer, "the shot again");
+    play(PSP_CTRL_RIGHT, 0, 1);
+    check(m->script == 0x23 && m->wscript == -1 && !m->wlayer, "right: the attack ends the walk and the weapon layer");
+    int swung = 0;
+    for (n = 0; n < 200 && m->script == 0x23; n++) {
+        play(0, 0, 1);
+        swung += okeedit_swing(0);
+    }
+    check(m->script == 0 && swung == 10, "its area shows 10 frames, then the idle script");
+    play(PSP_CTRL_SQUARE, 0, 1);
+    okeedit_play(at, NULL, NULL, NULL);
+    on = okeedit_mtest(&row, no, eye);
+    check(!on && at[0] == 0.0f && at[1] == 0.0f && at[2] == 0.0f, "square: stopped, back at the origin");
+    play(0, 0, 5);
+    okeedit_play(at, NULL, NULL, NULL);
+    check(at[2] == 0.0f && at[1] == 0.0f, "it stays there");
+    play(PSP_CTRL_CROSS, 0, 1);
+    check(okeedit_mode() == 1 && okeedit_interval() == 1, "cross: back to GLOBAL, 60 frames a second");
+    /* S PLAY afterwards is as before */
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    play_load(1);
+    motion_item(0x1A);
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    play(0, 0, 20);
+    okeedit_play(at, NULL, NULL, NULL);
+    check(at[2] > 1.0f && m->script == 0 && m->wscript == -1, "S PLAY still plays its list");
+    play(PSP_CTRL_CROSS, 0, 1);
+    press(PSP_CTRL_CROSS);
+}
+
 /* BGM, SE and VOICE TEST, from SOUND TEST's list with the cursor on BGM TEST */
 static void sound_tests(void)
 {
@@ -1751,6 +1857,7 @@ int main(int argc, char **argv)
         press(0);
         check(okeedit_body(NULL) == -1 && okeedit_mode() == 8, "opened again: nothing loaded, in LOAD");
         play_tests();
+    mtest_tests();
         debug_menu_start();
     }
 

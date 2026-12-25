@@ -278,11 +278,15 @@ typedef struct OkeMotion {
     /* From here on OKE EDIT's only: battle_hash.c leaves these out.
      * The walk's move of the last step (+0xb5c0): field x, up, field y. */
     float walk[3];
-    /* OKE EDIT's S PLAY (oke_motion_list_*): one script played on its own, without
-     * CBattleOkeAction. The commands then run by the letter where the battle's port
-     * takes a short cut, see run_script. pose_type is the script's type (+0x188). */
+    /* OKE EDIT's S PLAY (oke_motion_list_*) and MOTION_TEST (oke_motion_set_script,
+     * oke_motion_action): the commands run by the letter where the battle's port takes a
+     * short cut, see run_script. pose_type is the body's and the layer's script's type
+     * (+0x188); wdone CBattleOkeAction +0xC; walk_cap +0xB684, the poses for which the
+     * walk is kept under 200 km/h. */
     bool solo;
-    int pose_type;
+    int pose_type[2];
+    bool wdone;
+    int walk_cap;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
@@ -318,5 +322,11 @@ void oke_motion_list_start(OkeMotion *m, int loops);
 void oke_motion_list_stop(OkeMotion *m, float altitude);
 void oke_motion_list_physics(OkeMotion *m, float dt, bool physics, float *x, float *y, float *heading);
 void oke_motion_list_run(OkeMotion *m, float dt, float heading);
+/* OKE EDIT's MOTION_TEST: CBattleOkeAction by the letter, on a motion that
+ * oke_motion_list_reset made. _set_script: SetScript (FUN_0883ed94), which picks the
+ * body or the weapon layer by the script's type. _action: one frame's turn of both
+ * scripts (FUN_08859390), before that frame's _physics. */
+void oke_motion_set_script(OkeMotion *m, int script);
+void oke_motion_action(OkeMotion *m, float dt, float heading);
 
 #endif

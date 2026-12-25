@@ -2257,7 +2257,8 @@ Pull requests, one per step, each tested on Windows:
      (FUN_08849924) and the ATTACK trails (FUN_08849dc0). Done, without its sounds.
      It reuses the battle's player (`oke_script.c`) behind a `solo` switch, so battles
      run the code they ran before.
-   - 5c. MOTION_TEST (FUN_08bb3384): five scripts, played over one another.
+   - 5c. MOTION_TEST (FUN_08bb3384): five scripts, played over one another as a battle
+     does it (CBattleOkeAction, FUN_0883ed94 and FUN_08859390). Done, without its sounds.
 6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
 
 ### Step 4 in detail: ASSEMBLY (2026-12-25)
