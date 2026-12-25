@@ -1264,10 +1264,8 @@ their `_d.bbx` boxes, the map number aliases of `FUN_08aab1fc` (12 -> 2, 13 -> 9
 For maps whose block 0 byte 0x1F is 0, the generator's last step (`FUN_08aa53cc`)
 scatters the scenery:
 
-- First `FUN_08aa5014` builds a shadow map nothing in the port uses (CastShadow, then
-  GlobalSmoothing for block 8 byte 3 passes, then ThermalErosion), but the smoothing
-  draws random numbers, so the port runs the same passes on a blank map to keep the
-  MT19937 sequence in step.
+- First `FUN_08aa5014` builds the land's shading (see "Land shading"); its smoothing
+  draws random numbers.
 - `LANDGEN::RandomWalk` (`FUN_0892137c`) on a (cells x 2) square grid (48 x 48 on the
   desert), from its middle, wrapping at the edges: block 9 (file 0xE0) byte 0 is the
   distance (10), byte 1 the count (20). At most count x (int)(log10(count) + 1.5)
@@ -1371,6 +1369,28 @@ size and darkness however high it flies, as the code reads. Not drawn in the oth
 facings: size, middle, picture corners, cells). Cloud shot before / after: Mission 1.
 **Not compared with PPSSPP; not tested on Windows.**
 
+### Land shading
+
+`FUN_08aa5014` makes one grey for each grid point from block 8 (file 0xD0), port
+`make_shade`:
+
+- `LANDGEN::CastShadow` (`FUN_0891f014`): byte 0 picks two directions (0: x and z) or four
+  (also the diagonals; only the desert, map 06). If the points on both sides of a point are
+  higher, their two height differences are added. The biggest sum makes the point darker,
+  from 255 down to byte 1, which it reaches at a sum of byte 2. The grid wraps.
+- `GlobalSmoothing`, byte 3 passes, then `ThermalErosion`, threshold byte 4, byte 5 passes.
+
+So valleys are darker, and flat ground stays white. `FUN_089262c4` puts the grey on the
+vertices. Its loops stop one short, so the last row and column stay white.
+
+On painted maps (block 0 byte 0x1F is 0) the end of `FUN_0892783c` gives the land's
+outermost points alpha 0, so its edge fades out over one cell. Built maps have no fade.
+
+Since 2026-12-25, test `land_shading`. Read from the export; not compared with PPSSPP. The
+game's mesh has twice the points each way (`FUN_08b84364` fills in the ones between). Their
+places and greys are the ones the port's two triangles a cell give anyway, but the
+normals, and so the light, are the finer mesh's in the game.
+
 ### Known land gaps
 
 Found on 2026-12-25 while reading STAGE GENERATE; read from the export, not compared with
@@ -1379,9 +1399,8 @@ PPSSPP, and not changed yet because each fix changes battles:
 - **Slope colouring: done** (2026-12-25, see "Ground tiles"). Maps 16, 17, 18, 19, 22 and
   23 were drawn with one repeated ground picture, and the painter's random numbers were
   skipped, so their scenery stood elsewhere than in the game.
-- **Shading (Cast Shadow).** The game gives each land vertex the grey of the shadow map
-  that `FUN_08aa5014` builds (`FUN_0891f014`, block 8, file 0xD0; put on the vertices by
-  `FUN_089262c4`). The port keeps the random numbers in step but draws the land white.
+- **Shading (Cast Shadow): done** (2026-12-25, see "Land shading"). The port drew the
+  land without it.
 - **TIM2 pictures' alpha: done** (2026-12-25, `tim2_picture` in `gmo.c`, test `gmo_tim2`).
   The runtime scales a TIM2 colour table's alpha by 255 / 128, at most 255
   (`FUN_08b5a658`). The port took it as it is, so 128 (solid) was drawn half see-through
@@ -1430,7 +1449,8 @@ light 1 on too.
 The port (`terrain_lights`, `oke_lights_on` in `battle.c`) does the same for the OKEs.
 The land's draw (`FUN_08927090`) also turns GE lighting on, with vertices that carry
 normals and colours; the port lights its ground once per vertex with the same formula,
-assuming white vertex colours and materials (not read). Not ported: the OKE fade's
+times the vertex colour ("Land shading"): the game sets `sceGuColorMaterial` once, to
+ambient and diffuse (3, at start-up). Not ported: the OKE fade's
 ambient alpha (`+0x5c8`, `FUN_08a6a074`), the battle-end dimming itself (`FUN_088632cc` /
 `FUN_0886356c`, light and ambient scaled by fade × 0.8 + 0.2: the port draws a black layer
 of the same strength over the 3D view instead, see "End of the battle"), and whether the scenery,

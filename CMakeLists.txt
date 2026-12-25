@@ -707,6 +707,13 @@ add_test(NAME slope_tiles COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup -
 set_tests_properties(slope_tiles PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 22 tiles: mean 84, low 0, high 248, bands 64 / 124.*map 22 scenery: first at \\(-82.5, -337.5\\), height 12.549.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
+# The land's shading (FUN_08aa5014) on the desert, the one map with all four
+# directions. Pinned to the port's numbers.
+add_test(NAME land_shading COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6 --frames 20
+         --saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves/map)
+set_tests_properties(land_shading PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                     PASS_REGULAR_EXPRESSION "map 06 shading: 154\\.\\.255, mean 224.*the game called sceKernelExitGame"
+                     SKIP_RETURN_CODE 77)
 # The desert's scenery (FUN_08aa53cc's random walk): 20 pieces, as the parameter
 # file asks; where they land is the port's, not checked against the game.
 add_test(NAME desert_scenery COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --skip-movie --map 6 --frames 20

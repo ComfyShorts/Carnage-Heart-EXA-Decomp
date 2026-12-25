@@ -776,7 +776,7 @@ The keyboard keys are the ones you use for these PSP buttons in the game (F1, Co
 | Set Voronoi Diagram | Number of points, how strongly it counts |
 | Set Global Smoothing, Hydraulic Erosion, Thermal Erosion, Aliasing | The passes that smooth and wear down the hills |
 | Set Color Code | Whether the ground picture follows the height or the slope, and its limits |
-| Set Cast Shadow | The land's shadow numbers. They are kept and saved, but **you won't see a change**: the port doesn't draw this shading yet (see Limits below) |
+| Set Cast Shadow | How dark the valleys get. Generate the land again to see a change |
 | Set Object Set | How many stage objects, and how far apart |
 | Set Ambient, Light, Fog | The colours, the two lights and the fog. These change the land at once |
 | Set Debug Object | Six walkers that wander over the land (a test model from the disc); lock the camera onto the first; show the stage objects broken |
@@ -789,7 +789,6 @@ nothing you save here changes a battle.** To undo a save, delete the file.
 
 Limits:
 
-- Set Cast Shadow has no visible effect yet, in the tool or in battles.
 - It wasn't read whether the game lights the walkers; the port does.
 - Not compared with PPSSPP.
 
