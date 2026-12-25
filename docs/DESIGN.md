@@ -2251,6 +2251,37 @@ Pull requests, one per step, each tested on Windows:
 5. MOTION and MOTION_TEST (poses and scripts).
 6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
 
+### Step 4 in detail: ASSEMBLY (2026-12-25)
+
+ASSEMBLY (a 0x1850 object, ctor FUN_08ba55c8, update FUN_08bad150 then FUN_08baa3f8)
+edits the OKE drawn itself: its bones (COkeObject) and the CBattleOke's lists. Every
+frame it shows `BONE`, `BONE N`, `PRIM N`, `TURRET`, `BODY` at the top; with R held,
+up / down pick the bone (the axis markers follow it) and left / right switch that
+bone's broken look. Its menu (FUN_08ba9c40, 16 names at 0x08c83e24) is ADD, PART,
+LINK, POS, BIND, BBOX, TURRET, BODY, WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY, BROKEN,
+SCALE, DEL. Select or cross leave ASSEMBLY and copy the edited bones and lists back
+into the OKE data (FUN_0885b670), so WRITE then saves them. There is no cancel.
+
+The port keeps the edits in the OKE data (`oke_data.c`) at once, and after each change
+the OKE drawn takes the data's bones (`okemodel_set_bones`) and its skeleton is made
+again from the data's text (`oke_scripts_from_text`), instead of editing the drawn
+model in place. This gives the same result because the game's model holds the data's
+bones from LOAD on, ASSEMBLY can't be left without the copy-back, and nothing reads the
+data while it runs. The one place they differ, a weapon's mount bone (the model draws
+the weapon's part there and the copy-back saves that part), is copied from the model
+into the data when ASSEMBLY starts. What shows on screen and what WRITE saves are the
+same as the game's; only the inside differs.
+
+Pull requests:
+- 4a. The frame: the top line, bone picking, the broken switch, the menu, leaving
+  (back into the OKE data), and the bone tools ADD, PART, LINK, POS, TURRET, BODY,
+  BROKEN, DEL (with its question). Done in the fourth pull request (step 4a); the
+  other items say "(NOT PORTED YET)" under the menu.
+- 4b. The lists with their 3D markers: BIND (FUN_08ba784c, the arcs), BBOX (mode 6,
+  editor FUN_08ba8464), TIPTOE (mode 7, FUN_08ba6450), WEAPON (mode 8, FUN_08ba6a38),
+  ATTACK (mode 9, FUN_08ba5b40).
+- 4c. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12, its question 0x13).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

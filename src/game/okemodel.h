@@ -110,6 +110,11 @@ bool okemodel_weapon_shape(int body, int slot, int weapon, int *row, int *col);
 /* For tests: the intact part named by the table at 0x08c8a038 for (row, col), -1
  * when the model has none; a bone's part; a slot's mount bone; a part's name. */
 int okemodel_weapon_part(const OkeModel *m, int row, int col);
+/* OKE EDIT's ASSEMBLY: the PARTS2 bones replaced (parent, intact part, offset), as
+ * COkeObject's bones are edited in place (at most OKE_MAX_BONES). */
+void okemodel_set_bones(OkeModel *m, int n, const int *parent, const int *part, const float (*pivot)[3]);
+/* All the model's parts (intact and broken). */
+int okemodel_model_parts(const OkeModel *m);
 int okemodel_bone_part(const OkeModel *m, int bone);
 int okemodel_weapon_bone(const OkeModel *m, int slot);
 const char *okemodel_part_name(const OkeModel *m, int part);

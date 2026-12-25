@@ -111,6 +111,10 @@ int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centr
  * file or the EBOOT's file table isn't available (the battle then falls back to the
  * old stand-in movement). */
 const OkeScripts *oke_scripts_get(int body);
+/* The same parsed from a body file's text (for OKE EDIT, which edits it): a new copy,
+ * not cached; free it with oke_scripts_free. */
+OkeScripts *oke_scripts_from_text(int body, const char *text);
+void oke_scripts_free(OkeScripts *s);
 
 /* The body file (COkeFile's text, okeedit/<body>.txt) as read from the disc, NUL
  * ended; SDL_free it. NULL if it can't be read. */

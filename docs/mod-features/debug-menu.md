@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END) and COLOR, EQUIPMENT, EXT and WRITE work (see below). ASSEMBLY, MOTION, ACTION and MOTION_TEST aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE and the first part of ASSEMBLY work (see below). The rest of ASSEMBLY, MOTION, ACTION and MOTION_TEST aren't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -406,9 +406,9 @@ only, unless the game's save is written later.
 ## OKE EDIT
 
 The developers' OKE editor. It edits the same body files the game plays from (one per
-OKE type on the disc), so it works with the retail data. Its frame and the COLOR,
-EQUIPMENT, EXT and WRITE tools are ported; the other tools come in later pull requests
-(the plan is in `docs/DESIGN.md`).
+OKE type on the disc), so it works with the retail data. Its frame, the COLOR,
+EQUIPMENT, EXT and WRITE tools and the first part of ASSEMBLY are ported; the rest come
+in later pull requests (the plan is in `docs/DESIGN.md`).
 
 It opens in **LOAD**: the 37 OKE types by their short file names (OT2, NEG, JE ...) in
 two columns, with `PATTERN n` (the paint pattern) at the top.
@@ -421,7 +421,7 @@ two columns, with `PATTERN n` (the paint pattern) at the top.
 - **Cross** or **select** leave LOAD without loading.
 
 The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
-tool. LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
+tool. ASSEMBLY, LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
 `(NOT PORTED YET)` at the top right.
 
 Each of COLOR, EQUIPMENT and EXT lists its values with a `*` on the chosen row. **Up /
@@ -443,9 +443,43 @@ repeats. They do nothing in the camera mode.
   ported yet. They stay as set until you leave OKE EDIT, also across loads. **Cross**
   or **select** go back; circle does nothing here.
 
+**ASSEMBLY** edits the loaded OKE's skeleton: its bones (each bone draws one part of
+the OKE's model, hangs from a parent bone at an offset) and the bone lists the battle
+uses. The top line shows `BONE` (the chosen bone, which the axis markers sit on),
+`BONE N` (how many bones), `PRIM N` (always 0: the game's own counter returns 0),
+`TURRET` and `BODY` (the bones the OKE turns to aim and is aimed at). In the camera
+mode ASSEMBLY shows nothing and reads no buttons.
+
+- **R + up / down** pick the bone (wrapping). **R + left / right** switch the chosen
+  bone between its whole and its broken look (the look isn't saved).
+- Its menu lists 16 tools. **Up / down** (without R) move the `*`; **circle** runs the
+  tool. **Cross** or **select** leave ASSEMBLY and keep everything you changed, ready
+  for WRITE. There is no way to leave without keeping the changes (the game has none).
+- **ADD**: a new bone at the end (no parent, part 0, offset 0) with a hit box of size 2,
+  chosen at once, and opens PART for it.
+- **PART** (`PART n`): **left / right** step the part the bone draws (it is drawn whole
+  again). **Circle** goes back to the menu.
+- **LINK** (`PARENT n`): **left / right** step the bone's parent (-1 is none). Three
+  coloured lines (red x, blue y, green z) mark the parent bone. **Circle** goes back.
+- **POS**: the bone's offset from its parent in cm. **Left / right** move x, **up /
+  down** move y, **cross + up / down** move z, by 1 cm (10 cm with **L** held); holding
+  repeats. **Circle** goes back.
+- **TURRET** / **BODY**: the chosen bone becomes the turret bone / the body bone.
+- **BROKEN**: each bone gets the whole or the broken look at random.
+- **DEL**: asks, in Japanese, "Delete the part added last. The part's data will be lost.
+  OK?"
+  (it starts on No). Yes removes the last bone and its hit boxes; bones hung from it
+  move to its parent. It needs at least two bones.
+- BIND, BBOX, WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
+  requests: they show `(NOT PORTED YET)` under the menu.
+- Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
+  wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.
+
 **WRITE** asks, in Japanese, "Save the current state. This overwrites the saved data.
 OK?" (it starts on Yes). Yes writes the OKE's whole text file: the paint COLOR kept,
-the weapons EQUIPMENT kept, and the body, poses and scripts as loaded.
+the weapons EQUIPMENT kept, ASSEMBLY's bones and lists, and the poses and scripts as
+loaded. After ASSEMBLY a bone that holds a weapon is written with the weapon's part,
+as the game does.
 
 - **Where it goes (a port choice):** the game writes to `host0:`, the developers' PC,
   which a retail PSP doesn't have. The port writes the file into its own data folder
