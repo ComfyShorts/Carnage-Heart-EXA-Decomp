@@ -501,18 +501,10 @@ int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centr
     return -1;
 }
 
-static const OkeScripts *load(int body)
+/* Parses a body file's text (changed) into new scripts; `path` names it in the log
+ * (NULL: no log line). */
+static OkeScripts *parse_text(int body, const char *path, char *text)
 {
-    uint32_t p = gamedata_word(OKE_FILE_TABLE + (uint32_t)body * 16, 0);
-    const char *path = p ? gamedata_string(p) : NULL;
-    if (!path)
-        return NULL;
-    long size;
-    char *text = read_text(path, &size);
-    if (!text) {
-        SDL_Log("[motion] %s not found", path);
-        return NULL;
-    }
     OkeScripts *s = SDL_calloc(1, sizeof *s);
     s->body = body;
     s->pose_root = SDL_calloc(MAX_POSES, sizeof *s->pose_root);
@@ -556,7 +548,6 @@ static const OkeScripts *load(int body)
         s->cmds[n++] = (OkeScriptCmd){(int16_t)c, (int16_t)m, (uint16_t)val, (uint16_t)fr};
         s->count[script]++;
     }
-    SDL_free(text);
     /* Poses without their own data (the short "!POSE END" entries) reuse the first,
      * as okemodel.c draws them. */
     for (int i = 1; i < s->n_poses; i++)
@@ -564,9 +555,48 @@ static const OkeScripts *load(int body)
             memcpy(s->pose_root[i], s->pose_root[0], sizeof s->pose_root[0]);
             memcpy(s->pose_rot[i], s->pose_rot[0], sizeof s->pose_rot[0]);
         }
-    SDL_Log("[motion] %s: %d scripts, %d commands, %d bones, %d boxes, %d poses", path, script + 1, n,
-            s->n_bones, s->n_boxes, s->n_poses);
+    if (path) /* not for OKE EDIT's edited copies, made on each change */
+        SDL_Log("[motion] %s: %d scripts, %d commands, %d bones, %d boxes, %d poses", path, script + 1, n,
+                s->n_bones, s->n_boxes, s->n_poses);
     return s;
+}
+
+static const OkeScripts *load(int body)
+{
+    uint32_t p = gamedata_word(OKE_FILE_TABLE + (uint32_t)body * 16, 0);
+    const char *path = p ? gamedata_string(p) : NULL;
+    if (!path)
+        return NULL;
+    long size;
+    char *text = read_text(path, &size);
+    if (!text) {
+        SDL_Log("[motion] %s not found", path);
+        return NULL;
+    }
+    OkeScripts *s = parse_text(body, path, text);
+    SDL_free(text);
+    return s;
+}
+
+OkeScripts *oke_scripts_from_text(int body, const char *text)
+{
+    char *copy = text ? SDL_strdup(text) : NULL;
+    if (!copy)
+        return NULL;
+    OkeScripts *s = parse_text(body, NULL, copy);
+    SDL_free(copy);
+    return s;
+}
+
+void oke_scripts_free(OkeScripts *s)
+{
+    if (!s)
+        return;
+    SDL_free(s->cmds);
+    SDL_free(s->pose_root);
+    SDL_free(s->pose_rot);
+    SDL_free(s->pose_skip);
+    SDL_free(s);
 }
 
 char *oke_file_text(int body, long *size)

@@ -1,5 +1,5 @@
 /* The debug menu's OKE EDIT (0x08bb44c0): the GLOBAL menu, LOAD, COLOR, EQUIPMENT,
- * EXT, WRITE, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
+ * EXT, WRITE, ASSEMBLY's first part, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
 #ifndef GAME_DEBUG_OKEEDIT_H
 #define GAME_DEBUG_OKEEDIT_H
 
@@ -33,6 +33,12 @@ uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5]);
 int okeedit_child_cursor(void);
 void okeedit_child_values(int color[7], int weapons[5]);
 void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form);
+/* ASSEMBLY: its mode (+0x14), menu cursor and bone (returned); the bones drawn broken
+ * (bit a bone); the OKE data it edits (NULL closed); the bones drawn now. */
+int okeedit_assembly(int *mode, int *cursor);
+uint32_t okeedit_broken(void);
+const struct OkeData *okeedit_data(void);
+int okeedit_drawn_bones(void);
 /* The last file WRITE wrote ("" none yet). */
 const char *okeedit_written(void);
 

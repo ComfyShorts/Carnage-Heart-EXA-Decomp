@@ -1,6 +1,7 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
- * this file is its frame, the first step of docs/DESIGN.md's "Plan: the debug menu's
- * OKE EDIT". See docs/mod-features/debug-menu.md for how to use it.
+ * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
+ * EDIT": steps 1-3 and ASSEMBLY's first part, 4a). See docs/mod-features/debug-menu.md
+ * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
  * (FUN_089ef0f8: 0xD67A0 bytes, ctor FUN_089f1c84) that it makes and that is deleted
@@ -37,6 +38,8 @@
  * !EQUIPMENT here), sets its body and pattern and builds the OKE drawn (FUN_0885b794),
  * then LOAD ends; No or back returns to the list. A fresh select or cross ends LOAD
  * without loading. In the camera mode LOAD draws nothing and reads no buttons.
+ *
+ * ASSEMBLY (GLOBAL case 0, step 4a): see the block above assembly_open.
  *
  * COLOR, EQUIPMENT and EXT (the second step): see color_step, equip_step, ext_step.
  * Each draws "*" at (0, 0x10 + 10 row) and its rows at x 0x10.
@@ -108,6 +111,20 @@
 #define OE_STR_WEAPON S(0x08c181bcu) /* "WEAPON %d" */
 #define OE_STR_CHAR S(0x08c18218u)   /* "%s %c" */
 #define OE_STR_STR S(0x08c18244u)    /* "%s %s" */
+/* ASSEMBLY */
+#define OE_ASM_NAMES S(0x08c83e24u)   /* ADD .. DEL, 16 pointers */
+#define OE_STR_BONE S(0x08c187f4u)    /* "BONE %2d" */
+#define OE_STR_BONE_N S(0x08c18800u)  /* "BONE N %2d" */
+#define OE_STR_PRIM_N S(0x08c1880cu)  /* "PRIM N %3d" */
+#define OE_STR_TURRET S(0x08c18818u)  /* "TURRET%2d" */
+#define OE_STR_BODY S(0x08c18824u)    /* "BODY %2d" */
+#define OE_STR_PART S(0x08c18490u)    /* "PART %d" */
+#define OE_STR_PARENT S(0x08c18484u)  /* "PARENT %d" */
+#define OE_STR_POS_X S(0x08c182dcu)   /* "    LR POS X %4d cm" */
+#define OE_STR_POS_Y S(0x08c182f0u)
+#define OE_STR_POS_Z S(0x08c18304u)
+#define OE_STR_DEL_ASK S(0x08c18514u) /* Shift-JIS: delete the last part added? */
+#define OE_LINK_LINES S(0x08c8d340u)  /* LINK's marker: 6 vertices (colour, x, y, z) */
 /* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
 static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
                                           S(0x08c18190u), S(0x08c1819cu), S(0x08c181a8u)};
@@ -125,10 +142,15 @@ static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e
 #define OE_STEP_TURN 0.7853982f /* L + d-pad: pi / 4 */
 #define OE_STEP_MOVE 5.0f       /* L + d-pad: 5 (0x08c18ee8, a double) */
 
-enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
+enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
        M_WRITE_ASK = 12 };
-enum { ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
+enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
+/* ASSEMBLY's modes (+0x14) ported so far, and its menu's items */
+enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_DEL_ASK = 0x11 };
+enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
+       AS_DEL = 15 };
+#define AS_ITEMS 16
 
 static struct {
     bool open;
@@ -144,6 +166,9 @@ static struct {
     int ch_state, ch_cursor;
     int ch_color[7];
     int ch_weapons[OKEMODEL_WEAPON_SLOTS];
+    /* ASSEMBLY (0x1850 object): its mode (+0x14), menu cursor (+0x24), bone (+0x28),
+     * the mode its last frame drew, and an item that isn't ported yet */
+    int as_mode, as_cursor, as_bone, as_drawn, as_not_ported;
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -167,6 +192,8 @@ static struct {
     char written[1100]; /* the last file WRITE made, for the test */
     OkeModel *model;
     const OkeScripts *sc;
+    OkeScripts *sc_own; /* the skeleton made from the edited OKE data (ASSEMBLY) */
+    uint32_t broken;    /* the bones drawn broken (COkeObject's bone status), bit a bone */
     Gmo *axis[3]; /* red, green, blue */
 } g;
 
@@ -221,6 +248,9 @@ static void model_free(void)
     okemodel_free(g.model);
     g.model = NULL;
     g.sc = NULL;
+    oke_scripts_free(g.sc_own);
+    g.sc_own = NULL;
+    g.broken = 0;
     g.body = -1;
 }
 
@@ -592,6 +622,443 @@ static void write_oke(void)
     SDL_Log("[debug] OKE EDIT: WRITE %s %s (%zu bytes)", ok ? "wrote" : "couldn't write", path, len);
 }
 
+/* ---- ASSEMBLY (GLOBAL case 0): the first part, docs/DESIGN.md step 4a ----
+ *
+ * The game's ASSEMBLY (a 0x1850 object, ctor FUN_08ba55c8) edits the OKE drawn: the
+ * COkeObject's bones (FUN_0883e63c) and the CBattleOke's lists (the boxes, turret and
+ * body bone). It starts on the bone the axis marks (COkeEdit's +0x84) and copies the
+ * OKE data's !BODY into its own (+0x930). Each frame (FUN_08bad150), unless the camera
+ * mode is on (then it does nothing): the top line "BONE %2d" (its bone) at (0x50, 0),
+ * "BONE N %2d" (the bone count) at (0xA0, 0), "PRIM N %3d" at (0x100, 0) (FUN_08a6adfc
+ * -> FUN_08b0a394 sums FUN_08b0961c over the bones, which returns 0: always 0),
+ * "TURRET%2d" (+0x96FC) at (0x158, 0) and "BODY %2d" (+0x9700) at (0x1A8, 0). With
+ * bones and R held, a fresh up adds 1 to the bone (wrapping to 0 at the count), else a
+ * fresh down takes 1 (wrapping to the last); then a fresh right or left switches that
+ * bone's broken look (FUN_08a6a6ec / FUN_08a6a7ac: the bone draws the odd, broken
+ * part of its pair). Its bone goes to the axis (+0x18 -> +0x84), then FUN_08baa3f8
+ * runs the mode:
+ *   0  -> 1.
+ *   1  the menu (FUN_08ba9c40): the 16 names (0x08c83e24) at (0x10, 0x20 + 10 i), "*"
+ *      at (0, ...) on the cursor's. Without R held, down / up (the pad's repeat) move
+ *      it, wrapping. A fresh circle runs the item (assembly_item); else a fresh select
+ *      or cross ends ASSEMBLY, copying the bones (part, parent, offset, the motion's
+ *      turn limits) and the lists into its !BODY and that into the OKE data
+ *      (FUN_0885b670), so WRITE then saves them. There is no way out without that.
+ *   2  PART: "PART %d" (the bone's part, FUN_08a6ac10) at (0, 0x20); a fresh right
+ *      without R adds 1 while below the model's pairs - 1 (FUN_08a6ab78), else a fresh
+ *      left without R takes 1 while above 0; the new part is drawn whole
+ *      (FUN_08a6ac8c). A fresh circle -> 1.
+ *   3  LINK (FUN_08ba98ec): "PARENT %d" at (0, 0x20); a fresh right without R adds 1
+ *      to the bone's parent while below the count - 1, else a fresh left without R
+ *      takes 1 while above -1 (no parent). The marker (+0x60, three lines: red x,
+ *      blue y, green z, at 0x08c8d340) sits on the parent bone (clamped to 0 .. the
+ *      count - 1), scaled by 5. A fresh circle takes the marker away -> 1.
+ *   4  POS (FUN_08ba91ac): the bone's offset from its parent in cm (x 100, rounded
+ *      half away from 0) at (0, 0x20 / 0x28 / 0x30). The pad's repeat, without R:
+ *      up / down with cross held move z, else up / down move y and right / left x,
+ *      by 0.01 (0.1 with L held). A fresh circle -> 1.
+ *   0x11 DEL's question: Yes frees the boxes of the last bone (FUN_0884982c /
+ *      FUN_088497e8 / FUN_088497c4) and removes it (FUN_08a6a698 -> FUN_08b0a104:
+ *      its children take its parent; the bone moves to the new last if it was on it).
+ *      Then -> 1.
+ * The rest (5-0x10, 0x12, 0x13) are the next steps.
+ *
+ * The port keeps the edits in the OKE data at once, not at the end: the game's model
+ * holds the same bones as the data from LOAD on (FUN_0885b794 builds it from the
+ * data), ASSEMBLY can't be left without copying them back, and nothing reads the data
+ * while it runs. Only a weapon's mount bone differs: the model draws the weapon's part
+ * there, and the game's copy-back puts that part in the data, so ASSEMBLY's start
+ * copies the model's parts into the data. After each change the OKE drawn takes the
+ * data's bones (okemodel_set_bones) and its skeleton is made again from the data's
+ * text (oke_scripts_from_text). */
+
+static int as_count(void) { return g.data ? g.data->b.n_parts : 0; }
+static bool as_bone_ok(int b) { return b >= 0 && b < as_count(); }
+
+/* The OKE drawn follows the OKE data's bones */
+static void as_sync(void)
+{
+    if (!g.model || !g.data)
+        return;
+    int n = as_count(), parent[OKE_DATA_PARTS], part[OKE_DATA_PARTS];
+    float pivot[OKE_DATA_PARTS][3];
+    for (int i = 0; i < n; i++) {
+        parent[i] = g.data->b.parts[i].parent;
+        part[i] = g.data->b.parts[i].part;
+        memcpy(pivot[i], g.data->b.parts[i].v, sizeof pivot[i]);
+    }
+    okemodel_set_bones(g.model, n, parent, part, (const float (*)[3])pivot);
+    size_t len = 0;
+    char *text = oke_data_write(g.data, &len);
+    OkeScripts *sc = text ? oke_scripts_from_text(g.body, text) : NULL;
+    SDL_free(text);
+    if (sc) {
+        oke_scripts_free(g.sc_own);
+        g.sc_own = sc;
+        g.sc = sc;
+    }
+}
+
+static void assembly_open(void)
+{
+    g.mode = M_ASSEMBLY;
+    g.as_mode = AS_START;
+    g.as_cursor = 0;
+    g.as_bone = g.bone;
+    g.as_drawn = -1;
+    g.as_not_ported = 0;
+    if (g.model)
+        for (int i = 0; i < as_count() && i < okemodel_bone_count(g.model); i++) {
+            int part = okemodel_bone_part(g.model, i);
+            if (part >= 0)
+                g.data->b.parts[i].part = part;
+        }
+}
+
+static void set_broken(int bone, bool on)
+{
+    if (bone < 0 || bone >= 32)
+        return;
+    g.broken = on ? g.broken | 1u << bone : g.broken & ~(1u << bone);
+}
+
+/* FUN_08bad150's bone picking, with R held */
+static void assembly_pick(const DebugPad *pad)
+{
+    int n = as_count();
+    if (n == 0 || !(pad->held & PSP_CTRL_RTRIGGER))
+        return;
+    if (pad->pressed & PSP_CTRL_UP) {
+        if (++g.as_bone == n)
+            g.as_bone = 0;
+    } else if ((pad->pressed & PSP_CTRL_DOWN) && --g.as_bone < 0) {
+        g.as_bone = n - 1;
+    }
+    if ((pad->pressed & (PSP_CTRL_RIGHT | PSP_CTRL_LEFT)) && as_bone_ok(g.as_bone))
+        set_broken(g.as_bone, !((g.broken >> g.as_bone) & 1));
+}
+
+/* FUN_0884971c: the box into the first free slot (-1 when there is none) */
+static int box_add(int bone)
+{
+    for (int i = 0; i < OKE_DATA_BOXES; i++)
+        if (g.data->b.box[i].a == -1) {
+            /* FUN_08a6c314's box: no part (b 0), at 0, sizes 2 */
+            g.data->b.box[i].a = bone;
+            g.data->b.box[i].b = 0;
+            for (int k = 0; k < 6; k++)
+                g.data->b.box[i].v[k] = k < 3 ? 0.0f : 2.0f;
+            return i;
+        }
+    return -1;
+}
+
+/* FUN_0884982c: the boxes on a bone */
+static int box_count(int bone)
+{
+    int n = 0;
+    for (int i = 0; i < OKE_DATA_BOXES; i++)
+        n += g.data->b.box[i].a == bone;
+    return n;
+}
+
+/* FUN_088497e8: the k-th box on a bone, else the last one on it (-1 none) */
+static int box_nth(int bone, int k)
+{
+    int last = -1, seen = 0;
+    for (int i = 0; i < OKE_DATA_BOXES; i++)
+        if (g.data->b.box[i].a == bone) {
+            if (seen == k)
+                return i;
+            seen++;
+            last = i;
+        }
+    return last;
+}
+
+/* DEL's Yes */
+static void assembly_delete(void)
+{
+    int n = as_count(), last = n - 1;
+    int boxes = box_count(last);
+    for (int k = 0; k < boxes; k++) {
+        int i = box_nth(last, k);
+        if (i >= 0)
+            g.data->b.box[i].a = -1; /* FUN_088497c4 */
+    }
+    /* FUN_08b0a104 on the last bone: its children take its parent, then every parent
+     * at or past it comes down by one */
+    int up = g.data->b.parts[last].parent;
+    for (int i = 0; i < last; i++)
+        if (g.data->b.parts[i].parent == last)
+            g.data->b.parts[i].parent = up;
+    for (int i = 0; i < last; i++)
+        if (g.data->b.parts[i].parent >= last)
+            g.data->b.parts[i].parent--;
+    g.data->b.n_parts = last;
+    set_broken(last, false);
+    if (g.as_bone == last)
+        g.as_bone = last - 1;
+    as_sync();
+    SDL_Log("[debug] OKE EDIT: ASSEMBLY DEL removed bone %d (%d boxes)", last, boxes);
+}
+
+/* The menu's circle (FUN_08ba9c40's switch) */
+static void assembly_item(void)
+{
+    int n = as_count();
+    switch (g.as_cursor) {
+    case AS_ADD: {
+        /* FUN_08a6a564(model, part 0, parent -1, no offset): the port gives the new
+         * bone offset 0 (the game leaves the bone's offset as it finds it: not read).
+         * The port's model holds at most OKE_MAX_BONES bones. */
+        if (n >= OKE_MAX_BONES || n >= OKE_DATA_PARTS) {
+            SDL_Log("[debug] OKE EDIT: ASSEMBLY ADD: the port holds at most %d bones", OKE_MAX_BONES);
+            break;
+        }
+        g.data->b.parts[n].parent = -1;
+        g.data->b.parts[n].part = 0;
+        for (int k = 0; k < 3; k++)
+            g.data->b.parts[n].v[k] = 0.0f;
+        g.data->b.n_parts = n + 1;
+        set_broken(n, false);
+        g.as_bone = n;
+        int box = box_add(n);
+        as_sync();
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY ADD bone %d (box %d)", n, box);
+        g.as_mode = AS_PART;
+        break;
+    }
+    case AS_PART_ITEM:
+        if (n > 0)
+            g.as_mode = AS_PART;
+        break;
+    case AS_LINK_ITEM:
+        g.as_mode = AS_LINK; /* the marker goes on the draw list */
+        break;
+    case AS_POS_ITEM:
+        if (n > 0)
+            g.as_mode = AS_POS;
+        break;
+    case AS_TURRET:
+        g.data->b.turret = g.as_bone; /* FUN_08849544 */
+        as_sync();
+        break;
+    case AS_BODY:
+        g.data->b.body_bone = g.as_bone; /* FUN_08849564 */
+        as_sync();
+        break;
+    case AS_BROKEN:
+        /* each bone broken or whole at random (FUN_08b0474c & 1; the port's own
+         * random numbers) */
+        for (int i = 0; i < n; i++)
+            set_broken(i, SDL_rand_bits() & 1);
+        break;
+    case AS_DEL:
+        if (n > 1) {
+            ask(str(OE_STR_DEL_ASK), 1); /* options 0x110: starts on No */
+            g.as_mode = AS_DEL_ASK;
+        }
+        break;
+    default:
+        g.as_not_ported = 1;
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY %s isn't ported yet", ptr_str(OE_ASM_NAMES, g.as_cursor, 4));
+        break;
+    }
+}
+
+/* FUN_08ba9c40 */
+static void assembly_menu(const DebugPad *pad)
+{
+    bool r = pad->held & PSP_CTRL_RTRIGGER;
+    int was = g.as_cursor;
+    if ((pad->repeat & PSP_CTRL_DOWN) && !r) {
+        if (++g.as_cursor == AS_ITEMS)
+            g.as_cursor = 0;
+    } else if ((pad->repeat & PSP_CTRL_UP) && !r) {
+        if (--g.as_cursor < 0)
+            g.as_cursor = AS_ITEMS - 1;
+    }
+    if (g.as_cursor != was)
+        g.as_not_ported = 0;
+    if (g.as_cursor != was)
+        return; /* the game returns after moving */
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        assembly_item();
+    } else if (pad->pressed & (PSP_CTRL_SELECT | PSP_CTRL_CROSS)) {
+        g.mode = M_MENU; /* the copy-back: the port's data already holds the edits */
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY ended: %d bones, turret %d, body %d", as_count(), g.data->b.turret,
+                g.data->b.body_bone);
+    }
+}
+
+static void assembly_part(const DebugPad *pad)
+{
+    bool r = pad->held & PSP_CTRL_RTRIGGER;
+    int *part = as_bone_ok(g.as_bone) ? &g.data->b.parts[g.as_bone].part : NULL;
+    /* FUN_08a6ab78: the model's parts / 2. The port numbers a body's parts by the
+     * ones without "_b" (okemodel.c); on every body but 34 (abi) that is the same
+     * count (abi: 48 parts, 25 without "_b", 23 of them with a twin). */
+    int pairs = okemodel_model_parts(g.model) / 2;
+    if (part && (pad->pressed & PSP_CTRL_RIGHT) && !r) {
+        if (*part < pairs - 1) {
+            ++*part;
+            set_broken(g.as_bone, false);
+            as_sync();
+        }
+    } else if (part && (pad->pressed & PSP_CTRL_LEFT) && !r && *part > 0) {
+        --*part;
+        set_broken(g.as_bone, false);
+        as_sync();
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_MENU;
+}
+
+static void assembly_link(const DebugPad *pad)
+{
+    bool r = pad->held & PSP_CTRL_RTRIGGER;
+    int *parent = as_bone_ok(g.as_bone) ? &g.data->b.parts[g.as_bone].parent : NULL;
+    if (parent && (pad->pressed & PSP_CTRL_RIGHT) && !r) {
+        if (*parent < as_count() - 1) {
+            ++*parent;
+            as_sync();
+        }
+    } else if (parent && (pad->pressed & PSP_CTRL_LEFT) && !r && *parent > -1) {
+        --*parent;
+        as_sync();
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_MENU; /* the marker leaves the draw list */
+}
+
+static void assembly_pos(const DebugPad *pad)
+{
+    if (!as_bone_ok(g.as_bone)) {
+        if (pad->pressed & PSP_CTRL_CIRCLE)
+            g.as_mode = AS_MENU;
+        return;
+    }
+    float *v = g.data->b.parts[g.as_bone].v; /* x, y, z */
+    float step = (pad->held & PSP_CTRL_LTRIGGER) ? 0.1f : 0.01f;
+    bool free_r = !(pad->held & PSP_CTRL_RTRIGGER), cross = pad->held & PSP_CTRL_CROSS;
+    unsigned rep = pad->repeat;
+    bool moved = true;
+    if ((rep & PSP_CTRL_UP) && cross && free_r)
+        v[2] += step;
+    else if ((rep & PSP_CTRL_DOWN) && cross && free_r)
+        v[2] -= step;
+    else if ((rep & PSP_CTRL_UP) && free_r)
+        v[1] += step;
+    else if ((rep & PSP_CTRL_DOWN) && free_r)
+        v[1] -= step;
+    else if ((rep & PSP_CTRL_RIGHT) && free_r)
+        v[0] += step;
+    else if ((rep & PSP_CTRL_LEFT) && free_r)
+        v[0] -= step;
+    else
+        moved = false;
+    if (moved)
+        as_sync(); /* the game writes the offset back every frame (FUN_08a6ae90) */
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_MENU;
+}
+
+static void assembly_step(const DebugPad *pad)
+{
+    if (g.cam)
+        return;
+    assembly_pick(pad);
+    g.bone = g.as_bone; /* the axis follows (+0x18 -> +0x84) */
+    g.as_drawn = g.as_mode;
+    switch (g.as_mode) {
+    case AS_START:
+        g.as_mode = AS_MENU;
+        break;
+    case AS_MENU:
+        assembly_menu(pad);
+        break;
+    case AS_PART:
+        assembly_part(pad);
+        break;
+    case AS_LINK:
+        assembly_link(pad);
+        break;
+    case AS_POS:
+        assembly_pos(pad);
+        break;
+    case AS_DEL_ASK: {
+        int res = ask_step(pad);
+        if (res) {
+            if (res == 1)
+                assembly_delete();
+            g.as_mode = AS_MENU;
+        }
+        break;
+    }
+    default:
+        g.as_mode = AS_MENU;
+        break;
+    }
+}
+
+/* FUN_08ba91ac's cm: x 100, rounded half away from 0 */
+static int as_cm(float v)
+{
+    float f = v * 100.0f;
+    return (int)(f >= 0.0f ? f + 0.5f : f - 0.5f);
+}
+
+static void assembly_draw(void (*print)(int x, int y, const char *s))
+{
+    if (g.cam)
+        return;
+    char line[96];
+    snprintf(line, sizeof line, str(OE_STR_BONE), g.as_bone);
+    print(0x50, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_BONE_N), as_count());
+    print(0xA0, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_PRIM_N), 0);
+    print(0x100, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_TURRET), g.data->b.turret);
+    print(0x158, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_BODY), g.data->b.body_bone);
+    print(0x1A8, 0, line);
+    bool ok = as_bone_ok(g.as_bone);
+    switch (g.as_drawn) {
+    case AS_MENU:
+        for (int i = 0; i < AS_ITEMS; i++) {
+            if (i == g.as_cursor)
+                print(0, 0x20 + 10 * i, str(OE_STR_STAR));
+            print(0x10, 0x20 + 10 * i, ptr_str(OE_ASM_NAMES, i, 4));
+        }
+        if (g.as_not_ported)
+            print(0x10, 0x20 + 10 * AS_ITEMS + 8, "(NOT PORTED YET)");
+        break;
+    case AS_PART:
+        snprintf(line, sizeof line, str(OE_STR_PART), ok ? g.data->b.parts[g.as_bone].part : -1);
+        print(0, 0x20, line);
+        break;
+    case AS_LINK:
+        snprintf(line, sizeof line, str(OE_STR_PARENT), ok ? g.data->b.parts[g.as_bone].parent : -1);
+        print(0, 0x20, line);
+        break;
+    case AS_POS:
+        if (ok) {
+            const float *v = g.data->b.parts[g.as_bone].v;
+            snprintf(line, sizeof line, str(OE_STR_POS_X), as_cm(v[0]));
+            print(0, 0x20, line);
+            snprintf(line, sizeof line, str(OE_STR_POS_Y), as_cm(v[1]));
+            print(0, 0x28, line);
+            snprintf(line, sizeof line, str(OE_STR_POS_Z), as_cm(v[2]));
+            print(0, 0x30, line);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 /* FUN_089f114c */
 static void menu_step(const DebugPad *pad)
 {
@@ -609,7 +1076,9 @@ static void menu_step(const DebugPad *pad)
         g.not_ported = 0;
     if (!(pad->pressed & PSP_CTRL_CIRCLE))
         return;
-    if (g.cursor == ITEM_LOAD) {
+    if (g.cursor == ITEM_ASSEMBLY) {
+        assembly_open();
+    } else if (g.cursor == ITEM_LOAD) {
         load_open();
     } else if (g.cursor == ITEM_WRITE) {
         ask(str(OE_STR_WRITE_ASK), 0); /* options 0x10: starts on Yes */
@@ -760,7 +1229,9 @@ bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick
         for (int i = 0; i < 3; i++)
             g.rot[i] = wrap_angle(g.rot[i]);
     }
-    if (g.mode == M_LOAD)
+    if (g.mode == M_ASSEMBLY)
+        assembly_step(pad);
+    else if (g.mode == M_LOAD)
         load_step(pad);
     else if (g.mode == M_COLOR)
         color_step(pad);
@@ -790,6 +1261,8 @@ static void oe_text_draw(void (*print)(int x, int y, const char *s))
          * their own cases and draw no name */
         print(0, 0, ptr_str(OE_NAMES, g.cursor, 4));
     }
+    if (g.mode == M_ASSEMBLY)
+        assembly_draw(print);
     if (g.mode == M_LOAD && !g.cam && g.ld_state == 1) {
         int i = 0;
         for (int col = 0; col < 2 && i < OE_BODIES; col++)
@@ -966,6 +1439,47 @@ static void axes_draw(const OkeSkel *k)
     }
 }
 
+/* LINK's marker (+0x60, FUN_08b21b08; its draw FUN_08b21b44): fog, lighting and
+ * texture off, the shape's matrix (the parent bone's, clamped to 0 .. the count - 1,
+ * scaled by 5: FUN_08ba98ec), and the three coloured lines at 0x08c8d340. */
+static void link_marker_draw(const OkeSkel *k)
+{
+    int n = okemodel_bone_count(g.model);
+    if (n <= 0 || !as_bone_ok(g.as_bone))
+        return;
+    int parent = g.data->b.parts[g.as_bone].parent;
+    int b = parent >= n - 1 ? n - 1 : parent;
+    if (b < 0)
+        b = 0;
+    ScePspFMatrix4 m;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    if (!okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, b, &m))
+        return;
+    struct { uint32_t color; float x, y, z; } *v = sceGuGetMemory(6 * 16);
+    if (!v)
+        return;
+    for (int i = 0; i < 6; i++) {
+        uint32_t w[4];
+        for (int j = 0; j < 4; j++)
+            w[j] = gamedata_word(OE_LINK_LINES + (uint32_t)(16 * i + 4 * j), 0);
+        v[i].color = w[0];
+        memcpy(&v[i].x, &w[1], 4);
+        memcpy(&v[i].y, &w[2], 4);
+        memcpy(&v[i].z, &w[3], 4);
+    }
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGumLoadMatrix(&m);
+    ScePspFVector3 five = {5.0f, 5.0f, 5.0f};
+    sceGumScale(&five);
+    sceGumUpdateMatrix();
+    sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF, 6, NULL, v);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+}
+
 void okeedit_draw(void (*print)(int x, int y, const char *s))
 {
     if (!g.open)
@@ -1002,7 +1516,10 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
         sceGuLightColor(0, GU_SPECULAR, 0xFFFFFFFFu);
         sceGuTexFunc(0, 1);
         sceGuTexFilter(1, 1);
-        okemodel_draw_skel(g.model, k.root, (const float (*)[4])k.q, OKE_BONES, 0);
+        if (g.mode == M_ASSEMBLY && g.as_mode == AS_LINK)
+            link_marker_draw(&k); /* draw list layer 0, before the OKE */
+        sceGuEnable(GU_LIGHTING);
+        okemodel_draw_skel(g.model, k.root, (const float (*)[4])k.q, OKE_BONES, g.broken);
         axes_draw(&k);
     }
     sceGuBlendFunc(0, 2, 3, 0, 0);
@@ -1081,3 +1598,14 @@ void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form)
         *form = g.form;
 }
 const char *okeedit_written(void) { return g.written; }
+int okeedit_assembly(int *mode, int *cursor)
+{
+    if (mode)
+        *mode = g.as_mode;
+    if (cursor)
+        *cursor = g.as_cursor;
+    return g.as_bone;
+}
+uint32_t okeedit_broken(void) { return g.broken; }
+const OkeData *okeedit_data(void) { return g.data; }
+int okeedit_drawn_bones(void) { return g.sc ? g.sc->n_bones : 0; }

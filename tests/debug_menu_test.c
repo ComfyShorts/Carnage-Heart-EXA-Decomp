@@ -20,6 +20,7 @@
 #include "psp_shim.h"
 #include "savedata.h"
 #include "debug_okeedit.h"
+#include "oke_data.h"
 #include "oke_script.h"
 #include <SDL3/SDL.h>
 #include "sound.h"
@@ -39,6 +40,12 @@ static void check(bool ok, const char *what)
 }
 
 static int press(unsigned b) { return debug_menu_step(1.0f / 60.0f, b); }
+/* pressed, repeat and held given apart */
+static int padx(unsigned pressed, unsigned repeat, unsigned held)
+{
+    DebugPad p = {pressed, repeat, 0, held, 0};
+    return debug_menu_step_pad(1.0f / 60.0f, &p);
+}
 /* a held button's repeat (no first press) */
 static int hold(unsigned b)
 {
@@ -979,6 +986,127 @@ int main(int argc, char **argv)
             const char *wb = wt ? strstr(wt, "!BODY\n") : NULL, *db = disc_text ? strstr(disc_text, "!BODY\n") : NULL;
             check(wb && db && !strcmp(wb, db), "from !BODY on, the same text as the disc's ot2.txt");
             SDL_free(disc_text);
+            SDL_free(wt);
+            if (wp[0])
+                remove(wp);
+        }
+        okeedit_set_write_dir(NULL);
+        press(PSP_CTRL_UP); /* back to LOAD (3) */
+        /* ASSEMBLY (GLOBAL 0): bone picking, PART, LINK, POS, TURRET, BODY, ADD, DEL,
+         * then leaving keeps the edits in the OKE data, which WRITE saves */
+        for (int i = 0; i < 3; i++)
+            press(PSP_CTRL_UP);
+        press(PSP_CTRL_CIRCLE);
+        int am = -1, ac = -1;
+        const OkeData *od = okeedit_data();
+        check(okeedit_mode() == 4 && okeedit_assembly(&am, &ac) == 0 && am == 1 && ac == 0 && od->b.n_parts == 18 &&
+                  od->b.turret == 1 && od->b.body_bone == 1,
+              "ASSEMBLY opens (mode 4) and its mode 0 -> the menu; bone 0; OT2: 18 bones, turret 1, body 1");
+        press(0);
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        check(okeedit_assembly(NULL, &ac) == 1 && ac == 0, "R + up: bone 1 (the menu doesn't move)");
+        padx(PSP_CTRL_DOWN, PSP_CTRL_DOWN, PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN);
+        padx(PSP_CTRL_DOWN, PSP_CTRL_DOWN, PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN);
+        check(okeedit_assembly(NULL, NULL) == 17, "R + down past bone 0 wraps to the last (17)");
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        check(okeedit_assembly(NULL, NULL) == 0, "R + up past the last wraps to 0");
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        padx(PSP_CTRL_RIGHT, PSP_CTRL_RIGHT, PSP_CTRL_RTRIGGER | PSP_CTRL_RIGHT);
+        check(okeedit_assembly(NULL, NULL) == 2 && okeedit_broken() == 1u << 2, "R + right: bone 2 drawn broken");
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_assembly(&am, &ac) == 2 && ac == 1 && am == 2, "down, circle: PART (mode 2)");
+        press(PSP_CTRL_RIGHT);
+        check(od->b.parts[2].part == 5 && okeedit_broken() == 0, "right: part 4 -> 5, drawn whole again");
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_LEFT);
+        padx(PSP_CTRL_LEFT, PSP_CTRL_LEFT, PSP_CTRL_RTRIGGER | PSP_CTRL_LEFT);
+        check(od->b.parts[2].part == 3, "left twice: 3 (not with R held)");
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, &ac);
+        check(am == 3 && ac == 2, "circle back, down, circle: LINK (mode 3)");
+        press(PSP_CTRL_RIGHT);
+        check(od->b.parts[2].parent == 1, "right: parent 0 -> 1");
+        for (int i = 0; i < 3; i++)
+            press(PSP_CTRL_LEFT);
+        check(od->b.parts[2].parent == -1, "left: down to -1 (no parent), not past it");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 4, "POS (mode 4)");
+        padx(0, PSP_CTRL_UP, PSP_CTRL_UP);
+        padx(0, PSP_CTRL_RIGHT, PSP_CTRL_LTRIGGER | PSP_CTRL_RIGHT);
+        padx(0, PSP_CTRL_UP, PSP_CTRL_CROSS | PSP_CTRL_UP);
+        padx(0, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        const float *pv = od->b.parts[2].v;
+        check(pv[0] == -0.7f + 0.1f && pv[1] == -0.7f + 0.01f && pv[2] == -0.25f + 0.01f,
+              "up: y + 0.01; L + right: x + 0.1; cross + up: z + 0.01; nothing with R");
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 3; i++)
+            hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(od->b.turret == 2 && od->b.body_bone == 2 && okeedit_assembly(&am, &ac) == 2 && am == 1 && ac == 7,
+              "TURRET and BODY: bone 2, still in the menu");
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "WEAPON (not ported yet): stays in the menu");
+        press(PSP_CTRL_START);
+        hold(PSP_CTRL_DOWN);
+        okeedit_assembly(NULL, &ac);
+        check(ac == 8, "the camera mode: ASSEMBLY reads no buttons");
+        press(PSP_CTRL_START);
+        for (int i = 0; i < 8; i++)
+            hold(PSP_CTRL_UP);
+        press(PSP_CTRL_CIRCLE);
+        check(od->b.n_parts == 19 && okeedit_assembly(&am, NULL) == 18 && am == 2 && od->b.parts[18].parent == -1 &&
+                  od->b.parts[18].part == 0 && od->b.box[20].a == 18 && od->b.box[20].v[3] == 2.0f &&
+                  okeedit_drawn_bones() == 19,
+              "ADD: bone 18 (no parent, part 0), a box in the first free slot, PART, the skeleton follows");
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_UP);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_asking(&qc) && qc == 1, "DEL asks (starts on No)");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(okeedit_assembly(&am, NULL) == 18 && am == 1 && od->b.n_parts == 19, "No: nothing removed");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(od->b.n_parts == 18 && od->b.box[20].a == -1 && okeedit_assembly(&am, NULL) == 17 && am == 1 &&
+                  okeedit_drawn_bones() == 18,
+              "Yes: the last bone and its box removed, the bone moves to 17");
+        press(PSP_CTRL_CROSS);
+        check(okeedit_mode() == 1 && okeedit_cursor() == 0, "cross: ASSEMBLY ends, back to GLOBAL");
+        okeedit_set_write_dir(wdir);
+        for (int i = 0; i < 4; i++)
+            press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        wp = okeedit_written();
+        {
+            size_t wl = 0;
+            char *wt = wp[0] ? SDL_LoadFile(wp, &wl) : NULL;
+            check(wt && strstr(wt, "!BODY\nTURRET\n2\nBODYBONE\n2\n"), "WRITE saves ASSEMBLY's turret and body");
+            const char *p2 = wt ? strstr(wt, "PARTS2\n0 3 ") : NULL;
+            if (p2)
+                printf("      %.80s\n", p2 + 7);
+            static const char want2[] = "PARTS2\n0 3 -0.600000 -0.690000 -0.240000 -0.523598";
+            check(p2 && !strncmp(p2, want2, sizeof want2 - 1),
+                  "and bone 2's part, parent and offset");
+            int n = 0;
+            for (const char *c = wt; c && (c = strstr(c, "PARTS2\n")); c++)
+                n++;
+            check(n == 18, "and 18 bones");
             SDL_free(wt);
             if (wp[0])
                 remove(wp);

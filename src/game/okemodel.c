@@ -353,6 +353,33 @@ int okemodel_bone_count(const OkeModel *m)
     return m ? m->n_bones : 0;
 }
 
+void okemodel_set_bones(OkeModel *m, int n, const int *parent, const int *part, const float (*pivot)[3])
+{
+    if (!m)
+        return;
+    if (n < 0)
+        n = 0;
+    if (n > OKE_MAX_BONES)
+        n = OKE_MAX_BONES;
+    m->n_bones = n;
+    for (int i = 0; i < n; i++) {
+        m->bones[i].parent = parent[i];
+        m->bones[i].part = part[i];
+        memcpy(m->bones[i].pivot, pivot[i], sizeof m->bones[i].pivot);
+    }
+    /* as a load of these PARTS2 lines would set them */
+    for (int slot = 0; slot < OKEMODEL_WEAPON_SLOTS; slot++) {
+        int bone = m->weapon_bone[slot];
+        m->mount_part[slot] = bone >= 0 && bone < m->n_bones ? m->bones[bone].part : -1;
+    }
+}
+
+
+int okemodel_model_parts(const OkeModel *m)
+{
+    return m && m->parts ? gmo_part_count(m->parts) : 0;
+}
+
 int okemodel_bone_part(const OkeModel *m, int bone)
 {
     return m && bone >= 0 && bone < m->n_bones ? m->bones[bone].part : -1;

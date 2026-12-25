@@ -6,6 +6,39 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 4a (ASSEMBLY's first part)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-4` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c/.h`: ASSEMBLY (GLOBAL 0): the top line (BONE, BONE N,
+    PRIM N, TURRET, BODY), R + up / down bone picking, R + left / right broken look,
+    the 16-item menu, leaving with select / cross, and ADD, PART, LINK (with its
+    three-line marker), POS, TURRET, BODY, BROKEN and DEL (with its Shift-JIS
+    question). The other eight items say `(NOT PORTED YET)`. The edits go into the
+    OKE data at once, so WRITE saves them.
+  - `src/game/okemodel.c/.h`: `okemodel_set_bones` (ASSEMBLY's bones on the drawn
+    OKE) and `okemodel_model_parts`.
+  - `src/game/oke_script.c/.h`: `oke_scripts_from_text` / `oke_scripts_free` (the
+    skeleton made from the edited data's text).
+  - `tests/debug_menu_test.c`: 24 ASSEMBLY checks, ending with WRITE's file.
+  - `docs/DESIGN.md`: the ASSEMBLY plan (4a, 4b, 4c).
+- **Why:** the owner's "next" (OKE EDIT step 4, ASSEMBLY, split in three PRs).
+- **Real or guess or not tested:** read from the export and the machine code
+  (FUN_08bad150, FUN_08ba9c40, FUN_08baa3f8 modes 0-4 and 0x11, FUN_08ba98ec,
+  FUN_08ba91ac, FUN_08b21b44 for the marker). Not read: the offset a new bone gets in
+  the game (the port uses 0) and the game's bone limit (the port's is 24). PRIM N is
+  always 0 because the game's counter returns 0. Body 34 (abi) has two parts without
+  a broken twin, so the port's part numbers there may not match the game's (not
+  checked). Cloud screenshots checked; not tested on Windows yet. Not compared with
+  PPSSPP (the debug menu can't be reached there).
+- **How to test:** `chexa-pc --startup --debug-menu`, down 6 times, circle (OKE EDIT),
+  circle, circle (loads OT2), up 3 times, circle (ASSEMBLY). Hold R and press up twice
+  (BONE 2), R + right (the hip draws broken). Down, circle (PART), right: the part
+  changes. Circle, down, circle (LINK), right: `PARENT 1` and three coloured lines.
+  Cross leaves; WRITE then saves `data/okeedit/ot2.txt` with the changes.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 3 (WRITE)
 
 - **Date:** 2026-12-25
