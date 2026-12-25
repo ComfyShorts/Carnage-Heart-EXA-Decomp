@@ -46,6 +46,7 @@
 #include "ui.h"
 #include "adhoc_lan.h"
 #include "okemodel.h"
+#include "debug_okeedit.h"
 
 bool g_debug_menu;
 
@@ -65,6 +66,7 @@ typedef enum {
     IT_BRIEFING,
     IT_ADV_FLAG,
     IT_NET_PLAY,
+    IT_OKE_EDIT,
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
@@ -138,7 +140,7 @@ static const Item k_root[] = {
     {S(0x08c2760cu), IT_BRIEFING, NULL},          /* BRIEFING (0x08bb47e0) */
     {S(0x08c27604u), IT_DESIGN, NULL},            /* DESIGN */
     {S(0x08c27618u), IT_NONE, NULL},              /* BATTLE SCENE */
-    {S(0x08c275e0u), IT_NONE, NULL},              /* OKE EDIT */
+    {S(0x08c275e0u), IT_OKE_EDIT, NULL},          /* OKE EDIT (0x08bb44c0, debug_okeedit.c) */
     {S(0x08c27628u), IT_NONE, NULL},              /* ADV TEST */
     {S(0x08c27634u), IT_BATTLE_MODE, NULL},       /* BATTLE MODE */
     {S(0x08c37888u), IT_SUB, &k_sound_menu},      /* SOUND TEST (FUN_08aa2e60) */
@@ -1654,6 +1656,11 @@ static void draw(void *ctx)
         adv_flag_draw();
         return;
     }
+    if (okeedit_is_open()) {
+        fill_clear();
+        okeedit_draw(debug_print);
+        return;
+    }
     if (g.osk) {
         ui_fill(0, 0, 480, 272, 0xFF000000);
         osk_draw();
@@ -1806,6 +1813,7 @@ void debug_menu_start(void)
     g.osk = false;
     g.msgdlg = false;
     g.adv_flag = false;
+    okeedit_close();
     g.dialog_test = false;
     g.model = false;
     prim_test_close();
@@ -1952,6 +1960,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         adv_flag_step(pad);
         return DEBUG_MENU_RUNNING;
     }
+    if (okeedit_is_open()) {
+        okeedit_step(dt, pad, g.stick_lx, g.stick_ly);
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -2011,6 +2023,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_MSGDIALOG:
             msgdlg_open();
+            break;
+        case IT_OKE_EDIT:
+            okeedit_open();
             break;
         case IT_ADV_FLAG:
             g.adv_flag = true;

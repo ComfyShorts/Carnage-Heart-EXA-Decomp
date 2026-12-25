@@ -6,6 +6,33 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 1 (the frame)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-1` (not merged)
+- **What changed:**
+  - `docs/DESIGN.md`: "Plan: the debug menu's OKE EDIT", six steps.
+  - `src/game/debug_okeedit.c/.h` (new): the editor object (FUN_089eedac / FUN_089ef198)
+    and COkeEdit's view: the GLOBAL menu (FUN_089f114c), LOAD (FUN_08ba3dd0), the END
+    question, the camera (START, stick, d-pad with square / cross / circle, L steps),
+    the OKE in pose 0 with the file's colours, polish and weapons, the axis models on
+    the bone, the green grid.
+  - `src/game/oke_script.c/.h`: `oke_file_setup` reads a body file's !PAINTCOLOR and
+    !EQUIPMENT (FUN_0885a010 / FUN_0885aa80).
+  - `src/game/debug_menu.c`: OKE EDIT opens it.
+  - Test `debug_menu`: LOAD's moves and patterns, the question, the loaded colours, the
+    camera's moves, steps and angle wrap, END.
+- **Why:** the owner's "next" (OKE EDIT in several PRs, owner's choice).
+- **Real or guess or not tested:** read from the export and the EBOOT. Port choices: the
+  PSP message dialogs are plain boxes; the items not ported say so. Not read (marked in
+  the code): the order of the object's and the child's updates in a frame, the axis
+  models' draw state, where the game puts a root bone's axis (the port: at the pose's
+  root offset). Cloud run: LOAD, the question, OT2 loaded with its file colours, the
+  camera mode and END work. Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 6 times, circle (OKE EDIT),
+  circle, circle (loads OT2), start (camera mode).
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu NET PLAY TEST
 
 - **Date:** 2026-12-25

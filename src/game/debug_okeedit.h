@@ -1,0 +1,29 @@
+/* The debug menu's OKE EDIT (0x08bb44c0), its frame: the GLOBAL menu, LOAD, the view
+ * and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
+#ifndef GAME_DEBUG_OKEEDIT_H
+#define GAME_DEBUG_OKEEDIT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "debug_sound.h" /* DebugPad */
+
+void okeedit_open(void);
+/* One frame, with the stick after the menus' dead zone; false once it has ended. */
+bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick_ly);
+void okeedit_draw(void (*print)(int x, int y, const char *s));
+void okeedit_close(void);
+
+/* For the test: open?, the object's mode (+0x14; -1 closed), the GLOBAL cursor, LOAD's
+ * cursor and pattern, the OKE loaded (-1 none) and its pattern, the camera mode and its
+ * values, the question box (and its cursor: 0 Yes, 1 No), the loaded colours. */
+bool okeedit_is_open(void);
+int okeedit_mode(void);
+int okeedit_cursor(void);
+int okeedit_load_cursor(int *pattern);
+int okeedit_body(int *pattern);
+bool okeedit_camera_mode(float target[3], float rot[3], float *dst);
+bool okeedit_asking(int *cursor);
+uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5]);
+
+#endif

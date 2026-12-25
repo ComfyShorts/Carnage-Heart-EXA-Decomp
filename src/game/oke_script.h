@@ -112,6 +112,18 @@ int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centr
  * old stand-in movement). */
 const OkeScripts *oke_scripts_get(int body);
 
+/* The body file's !PAINTCOLOR (MAINCOLOR / ACCENTCOLOR "%08X", SPECULAR "%d",
+ * FUN_0885a010) and !EQUIPMENT (WEAPON "%d", the first five, FUN_0885aa80), as
+ * CBattleOkeSetupBody reads them (FUN_0885bd14). False when the file isn't there. */
+typedef struct OkeFileSetup {
+    bool has_paint;
+    uint32_t main, accent;
+    int specular;
+    int n_weapons;
+    int weapons[5];
+} OkeFileSetup;
+bool oke_file_setup(int body, OkeFileSetup *out);
+
 /* How tall the body stands in its first pose: its highest hit box corner over the
  * ground. */
 float oke_body_height(const OkeScripts *s);

@@ -49,7 +49,8 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| BATTLE SCENE, OKE EDIT | **Not ported yet** |
+| OKE EDIT | The developers' OKE editor. Its frame works: the GLOBAL menu, LOAD, the view with its camera, END (see below). Its tools (ASSEMBLY, MOTION, ACTION, WRITE, COLOR, EQUIPMENT, EXT, MOTION_TEST) aren't ported yet |
+| BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
 
@@ -401,6 +402,48 @@ port, they do nothing beyond showing their value. The system data words change i
 only, unless the game's save is written later.
 
 - Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## OKE EDIT
+
+The developers' OKE editor. It edits the same body files the game plays from (one per
+OKE type on the disc), so it works with the retail data. Only its frame is ported so
+far; the editing tools come in later pull requests (the plan is in `docs/DESIGN.md`).
+
+It opens in **LOAD**: the 37 OKE types by their short file names (OT2, NEG, JE ...) in
+two columns, with `PATTERN n` (the paint pattern) at the top.
+- **Up / down** move the `*`, **left / right** change column (where the other column
+  has that row), and each move sets the pattern back to 0.
+- **L / R** step the paint pattern.
+- **Circle** asks "Load OKE. Progress that is not saved will be lost. OK?". Yes loads
+  the OKE with the paint colours, polish and weapons its file gives, and goes to the
+  GLOBAL menu. No goes back to the list.
+- **Cross** or **select** leave LOAD without loading.
+
+The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
+tool. LOAD and END work; the others show `(NOT PORTED YET)` at the top right.
+**END** asks "Finish Editor. Progress that is not saved will be lost. OK?" (it starts
+on No); Yes goes back to the debug menu. The next time you open OKE EDIT it starts
+afresh, with nothing loaded.
+
+The view: the loaded OKE standing in its first pose on a green grid, with three
+see-through axis markers on its root bone. Before the first load only the grid shows.
+The camera starts level with the ground, 16 metres in front of the OKE, so the top of
+a tall OKE is cut off until you move it.
+
+- **The stick** turns the camera at any time.
+- **Start** switches the camera mode on and off. In the camera mode the tools stop,
+  the camera's values show at the top, and:
+  - the **d-pad** turns the camera (up / down tilt, left / right go round);
+  - **square + d-pad** moves the point it looks at left / right and up / down;
+  - **cross + up / down** moves that point forward / back;
+  - **circle + up / down** moves the camera nearer / further;
+  - with **L** held (and not R) each press moves in steps instead: 5 metres, or an
+    eighth of a turn.
+
+The dialogs are the PSP's own in the game; the port draws them as plain boxes in the
+debug font (left / right choose, circle picks, cross is No). Not ported here: the
+battle sound set the game loads when the editor opens (nothing in the frame plays a
+sound). Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## NET PLAY TEST
 
