@@ -116,8 +116,25 @@ static const char *chip_help(int type)
     return pgchip_valid_type(type) ? sstr(0x257 + type) : sstr(0x24A);
 }
 
+/* soft_draw_chip_blank's pictures: none found, so every one binds the game's texture
+ * for a missing picture (FUN_08b581c4 with no picture: a call to the list at 0x08c8e0c4,
+ * which points the texture at its own first word, 0xFFFFFFFF, size 1 x 1): white. */
+static bool g_blank_pics;
+static Picture *blank_pic(void)
+{
+    static Picture *p;
+    if (!p) {
+        uint8_t px[16 * 16] = {0};
+        uint32_t pal[256] = {0xFFFFFFFFu};
+        p = picture_from_pixels("(no picture)", 5, 16, 16, px, pal);
+    }
+    return p;
+}
+
 static Picture *soft_pic(int i)
 {
+    if (g_blank_pics)
+        return blank_pic();
     static Picture *cache[0x32];
     static bool tried[0x32];
     if (i < 0 || i >= 0x32)
@@ -136,6 +153,8 @@ static Picture *soft_pic(int i)
 
 static Picture *arrow_pic(void)
 {
+    if (g_blank_pics)
+        return blank_pic();
     static Picture *p;
     static bool tried;
     if (!tried) {
@@ -3694,6 +3713,32 @@ static void draw_arrow(const PgChipCommand *c, int dir, bool branch, float x, fl
     Sprite s = {rd16(a) + (faded ? 0x100 : 0), rd16(a + 2) + (branch ? 0x80 : 0), rd8(a + 4), rd8(a + 5)};
     int dx = (int16_t)rd16(a + 6), dy = (int16_t)rd16(a + 8);
     draw_sprite(arrow_pic(), s, x + dx, y + dy, 0xFFFFFFFF);
+}
+
+/* FUN_08a0be68 (the debug menu's SYSTEM > CHIP, FUN_08bbd124): the tile (FUN_08a0c008
+ * mode 0), the face (FUN_08a13430), the exit's and the branch's arrows (FUN_08a0c1d0 /
+ * FUN_08a0c37c -> FUN_08a13468 mode 0) and, when FUN_089fd378 says so (not a chip type,
+ * or bit 6 or 7 clear on anything but a Return), sd_qest0 as a 0x40 x 0x40 sprite at the
+ * chip's corner (FUN_08a0c718). The pictures it is given (parts/test/sd_chip0, sd_cicn0,
+ * sd_qest0, sd_cara0) aren't on the disc, so all are drawn blank (g_blank_pics). Blank,
+ * the tile's row (faded or not) and the arrows' look change only which texels are
+ * read, so mode 0 and this editor's own drawing agree. */
+void soft_draw_chip_blank(const PgChipCommand *c, int x, int y)
+{
+    bool keep = g_px, keep_blank = g_blank_pics;
+    g_px = true;
+    g_blank_pics = true;
+    int t = pgchip_type(c);
+    draw_tile(c, (float)x, (float)y);
+    if (pgchip_valid_type(t)) {
+        draw_arrow(c, pgchip_exit_dir(c), false, (float)x, (float)y, false);
+        draw_arrow(c, pgchip_branch_dir(c), true, (float)x, (float)y, false);
+    }
+    if (!pgchip_valid_type(t) || ((!(c->b[0] & 0x40) || !(c->b[0] & 0x80)) && t != PGCHIP_RETURN)) {
+        draw_sprite(blank_pic(), (Sprite){0, 0, 0x40, 0x40}, (float)x, (float)y, 0xFFFFFFFF);
+    }
+    g_blank_pics = keep_blank;
+    g_px = keep;
 }
 
 /* CAreaWnd's floor (FUN_08a2c7d4): sd_soct0-3 (CSoftPicture 0x15-0x18) tiled on the
