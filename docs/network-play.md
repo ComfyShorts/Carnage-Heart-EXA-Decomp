@@ -616,6 +616,12 @@ teams, Match Cards and replays:
 To give a Match Card to a friend: Export it, send them the `.CHE` file, they put it in
 their own `ULJM05698MATCH/` folder (make it if it isn't there) and Import it.
 
+The debug menu's SYSTEM > ADHOC test (2026-12-25) doesn't use this stack: it has its
+own small stand-in, `src/platform/net/adhoc_lan.c` (a named group of copies of the port
+on UDP port 47102, PDP datagrams by port, matching hellos), because the test calls the
+library's lowest layer (PDP sockets) directly. See
+[debug-menu.md](mod-features/debug-menu.md#system--adhoc).
+
 ## 7. Plan
 
 ### The approach, and where I disagree with the suggested one

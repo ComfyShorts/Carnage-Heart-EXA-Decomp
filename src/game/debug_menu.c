@@ -44,6 +44,7 @@
 #include "render.h"
 #include "savedata.h"
 #include "ui.h"
+#include "adhoc_lan.h"
 #include "okemodel.h"
 
 bool g_debug_menu;
@@ -75,6 +76,7 @@ typedef enum {
     IT_EFFECT,
     IT_OKE_VIEW,
     IT_GIM,
+    IT_ADHOC,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -108,7 +110,7 @@ static const Item k_system[] = {
     {S(0x08c3c5d4u), IT_EFFECT, NULL}, /* EFFECT (FUN_08bbddac, update FUN_08bba528) */
     {S(0x08c3c5c8u), IT_OKE_VIEW, NULL}, /* OKE VIEW (FUN_08bbdf90, update FUN_08bbac00) */
     {S(0x08c3c5a0u), IT_GIM, NULL}, /* GIM IMAGE VIEWER (FUN_08bbe7f0, update FUN_08bbe15c) */
-    {S(0x08c3c598u), IT_NONE, NULL}, /* ADHOC */
+    {S(0x08c3c598u), IT_ADHOC, NULL}, /* ADHOC (FUN_08bbef30, update FUN_08bbe9f8) */
 };
 /* FUN_08ae6ed8 */
 static const Item k_land[] = {
@@ -193,6 +195,14 @@ static struct {
     int gim_w, gim_h;      /* the sprite's drawn size (+0x1db0 / +0x1db4) */
     int gim_shown_id;      /* the id printed by this frame's update */
     Picture *gim_pic;      /* +0x1dd0: the picture (released on a change, as the game) */
+    bool adhoc;            /* SYSTEM > ADHOC is the child */
+    int ah_ctl;            /* its NET::CAdhocctl's state (+0x198 +0x20): 1 out, 7 dialog, 3 / 2 in */
+    float ah_dialog_t;     /* seconds the connect dialog (stand-in) has been up, -1 closed */
+    AdhocLan *ah_lan;      /* the group on the home network while in it */
+    int ah_pdp;            /* +0x354: -1 no PDP socket, 1 open, 2 deleted (the id is kept) */
+    int ah_match;          /* the first matching context's state: 1 off, 2 host, 3 client */
+    int ah_sent, ah_recv, ah_hellos; /* datagrams sent, read and hellos heard (port counters) */
+    char ah_error[96];     /* why joining failed (the stand-in dialog shows it) */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -1130,6 +1140,249 @@ static void gim_test_draw(void)
     debug_print(0, 0, line);
 }
 
+/* SYSTEM > ADHOC (ctor FUN_08bbef30, update FUN_08bbe9f8; it draws nothing, so the
+ * screen is the clear colour). A developers' test of the PSP's ad hoc wireless
+ * library (NET::, the one Network Play uses): the ctor starts the network core
+ * (+0x70, product "NPUH10188"), ad hoc control (+0x150), the matching core (+0x160),
+ * a NET::CAdhocctl (+0x198, state at +0x20), two matching contexts (+0x304 / +0x32c)
+ * and sets the PDP socket id (+0x354) to -1.
+ *
+ * While the PSP's system dialog is up (the utility manager's busy flag, FUN_08b24030)
+ * the update does nothing else. Otherwise, each frame (state 2):
+ *   - CAdhocctl out of a group (state 1): cross (fresh) ends the tool; circle (fresh)
+ *     connects to the group "TEST00" (0x08c3ca9c) with timeout 60 (FUN_08b0219c:
+ *     state 9, which opens the PSP's network dialog, sceUtilityNetconf action 2,
+ *     FUN_08b0325c, state 7). The ad hoc "connected" event sets state 3, and 2 once the
+ *     dialog has closed (FUN_08b03094); a dialog that ends without it goes back to 1.
+ *   - In the group (state 2): cross (fresh) disconnects (FUN_08b02310: state 8,
+ *     sceNetAdhocctlDisconnect, then 1) and deletes the PDP socket
+ *     (sceNetAdhocPdpDelete) but keeps its id, so it's never made again.
+ *   - In the group with no socket: sceNetAdhocPdpCreate on this PSP's address, port
+ *     0x10.
+ *   - select (fresh): +0x18 takes the clock's time (FUN_08b23a98; not read further).
+ *   - With a socket id: triangle (fresh) sends "0123456789" (10 bytes, 0x08c3caa4) to
+ *     every member (FF:FF:FF:FF:FF:FF) on PDP port 0x10; else square (fresh) reads one
+ *     datagram of at most 5 bytes into a 16-byte buffer. Results are only checked, not
+ *     shown.
+ *   - R (fresh): the first context starts matching as host (FUN_08af9e94: matching
+ *     port 1, 4 members, hello "Hellow World" with its 0, the attribute block
+ *     0x08c43740: hello every 1000 ms) when it's stopped and the CAdhocctl is in a group
+ *     (FUN_08afa478), or stops when it runs as host (FUN_08afa084); nothing else this
+ *     frame.
+ *   - L (fresh): both contexts start as clients on matching port 1 (FUN_08afa13c) on
+ *     the same terms, or both stop when the first runs as client (FUN_08afa2e4).
+ *     Neither side picks a partner, so the hellos are only heard.
+ *
+ * The port (the owner lifted the offline rule for this tool, 2026-12-25): the group
+ * is the copies of the port on the home network that joined "TEST00"
+ * (platform/net/adhoc_lan.c: UDP broadcast, each copy's own random id for the PSP's
+ * address). The PSP's network dialog is a firmware screen, not the game's: the port
+ * shows a plain box of its own while connecting (1 s, then in the group; cross
+ * cancels), see docs/mod-features/debug-menu.md. What is sent and read goes to the
+ * log (port lines "[adhoc]"), as the game shows nothing. Not read: what the PSP's
+ * dialog shows and how long it stays; whether the second client context's start on
+ * the same port succeeds on a PSP (the port runs one listener). Not compared with
+ * PPSSPP (the debug menu can't be reached there). */
+#define AH_GROUP S(0x08c3ca9cu)  /* "TEST00" */
+#define AH_DATA S(0x08c3caa4u)   /* "0123456789" */
+#define AH_HELLO S(0x08c3cab0u)  /* "Hellow World" */
+#define AH_PDP_PORT 0x10
+#define AH_MATCH_PORT 1
+#define AH_HELLO_MS 1000u        /* 0x08c43740 +4 */
+#define AH_DIALOG_S 1.0f         /* port: the stand-in dialog's time */
+
+static void ah_id_text(const uint8_t *id, char *out, size_t n)
+{
+    if (id)
+        snprintf(out, n, "%02x:%02x:%02x:%02x:%02x:%02x", id[0], id[1], id[2], id[3], id[4], id[5]);
+    else
+        snprintf(out, n, "-");
+}
+
+static void adhoc_test_leave(void)
+{
+    adhoc_lan_leave(g.ah_lan);
+    g.ah_lan = NULL;
+    if (g.ah_match != 1)
+        g.ah_match = 1; /* the group is gone; the port's contexts stop with it */
+}
+
+static void adhoc_test_open(void)
+{
+    g.adhoc = true;
+    g.ah_ctl = 1;
+    g.ah_dialog_t = -1.0f;
+    g.ah_lan = NULL;
+    g.ah_pdp = -1;
+    g.ah_match = 1;
+    g.ah_sent = g.ah_recv = g.ah_hellos = 0;
+    g.ah_error[0] = 0;
+    SDL_Log("[debug] ADHOC: the ad hoc test (circle joins \"%s\" on the home network, cross ends)",
+            gamedata_string(AH_GROUP) ? gamedata_string(AH_GROUP) : "?");
+}
+
+static void adhoc_test_close(void)
+{
+    adhoc_test_leave();
+    g.adhoc = false;
+}
+
+static void adhoc_test_net(void)
+{
+    if (!g.ah_lan)
+        return;
+    adhoc_lan_update(g.ah_lan);
+    uint8_t from[6], buf[ADHOC_LAN_MAX_DATA];
+    size_t n = sizeof buf - 1;
+    while (adhoc_lan_hello_recv(g.ah_lan, from, buf, &n)) {
+        buf[n] = 0;
+        char id[24];
+        ah_id_text(from, id, sizeof id);
+        if (g.ah_hellos++ % 30 == 0) /* the first, then one in 30 */
+            SDL_Log("[adhoc] hello %d from %s: \"%.*s\"", g.ah_hellos, id, (int)strnlen((char *)buf, n), buf);
+        n = sizeof buf - 1;
+    }
+}
+
+static void adhoc_test_step(float dt, const DebugPad *pad)
+{
+    adhoc_test_net();
+    unsigned fresh = pad->pressed;
+    /* the PSP's network dialog (port stand-in) holds the update while it's up */
+    if (g.ah_dialog_t >= 0.0f) {
+        if (g.ah_ctl == 7 && !g.ah_lan && g.ah_error[0]) { /* failed: shown until a button */
+            if (fresh & (PSP_CTRL_CIRCLE | PSP_CTRL_CROSS)) {
+                g.ah_dialog_t = -1.0f;
+                g.ah_ctl = 1; /* FUN_08b0315c -> 5 -> 1 */
+            }
+            return;
+        }
+        if (fresh & PSP_CTRL_CROSS) { /* cancelled: FUN_08b0315c -> 4 -> 1 */
+            adhoc_test_leave();
+            g.ah_dialog_t = -1.0f;
+            g.ah_ctl = 1;
+            SDL_Log("[adhoc] connecting cancelled");
+            return;
+        }
+        g.ah_dialog_t += dt;
+        if (g.ah_dialog_t >= AH_DIALOG_S - 0.001f) { /* 60 steps of 1/60 add up to a hair under 1 */
+            const char *group = gamedata_string(AH_GROUP);
+            g.ah_lan = adhoc_lan_join(group ? group : "TEST00", ADHOC_LAN_PORT);
+            if (!g.ah_lan) {
+                snprintf(g.ah_error, sizeof g.ah_error, "%s", adhoc_lan_error());
+                SDL_Log("[adhoc] can't join the group: %s", g.ah_error);
+                return;
+            }
+            char id[24];
+            ah_id_text(adhoc_lan_id(g.ah_lan), id, sizeof id);
+            SDL_Log("[adhoc] in the group \"%s\" as %s (UDP port %d)", group ? group : "TEST00", id, ADHOC_LAN_PORT);
+            g.ah_ctl = 3;          /* the connect event (FUN_08b03364 event 1) */
+            g.ah_dialog_t = -1.0f; /* the dialog closes */
+        }
+        return;
+    }
+    if (g.ah_ctl == 3)
+        g.ah_ctl = 2; /* FUN_08b03094: the dialog is gone */
+    if (g.ah_ctl == 1) {
+        if (fresh & PSP_CTRL_CROSS) {
+            adhoc_test_close(); /* state 1, the end */
+            SDL_Log("[debug] ADHOC ended: back to the menu");
+            return;
+        }
+        if (fresh & PSP_CTRL_CIRCLE) { /* FUN_08b0219c("TEST00", 60): state 9 -> the dialog */
+            g.ah_ctl = 7;
+            g.ah_dialog_t = 0.0f;
+            g.ah_error[0] = 0;
+            SDL_Log("[adhoc] connecting to the group (the PSP's network dialog, port stand-in)");
+            return;
+        }
+    } else if (g.ah_ctl == 2 && (fresh & PSP_CTRL_CROSS)) { /* states 8 -> 6 -> 1 */
+        adhoc_test_leave();
+        g.ah_ctl = 1;
+        if (g.ah_pdp == 1) {
+            g.ah_pdp = 2; /* sceNetAdhocPdpDelete; +0x354 keeps the id */
+        }
+        SDL_Log("[adhoc] left the group");
+    }
+    if (g.ah_ctl == 2 && g.ah_pdp < 0 && adhoc_lan_pdp_bind(g.ah_lan, AH_PDP_PORT)) {
+        g.ah_pdp = 1; /* sceNetAdhocPdpCreate(own address, 0x10, 0xc, 0) */
+        SDL_Log("[adhoc] PDP socket on port %d", AH_PDP_PORT);
+    }
+    if (g.ah_pdp >= 0) {
+        bool ok = g.ah_pdp == 1 && g.ah_lan;
+        if (fresh & PSP_CTRL_TRIANGLE) {
+            static const uint8_t k_all[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+            const char *d = gamedata_string(AH_DATA);
+            ok = ok && d && adhoc_lan_pdp_send(g.ah_lan, AH_PDP_PORT, k_all, AH_PDP_PORT, d, 10);
+            g.ah_sent += ok;
+            SDL_Log("[adhoc] PDP send of \"%.10s\" to everyone: %s", d ? d : "", ok ? "sent" : "failed (no socket)");
+        } else if (fresh & PSP_CTRL_SQUARE) {
+            uint8_t buf[16] = {0}, from[6];
+            uint16_t port = 0;
+            size_t n = 5;
+            ok = ok && adhoc_lan_pdp_recv(g.ah_lan, AH_PDP_PORT, from, &port, buf, &n);
+            if (ok) {
+                char id[24];
+                ah_id_text(from, id, sizeof id);
+                g.ah_recv++;
+                SDL_Log("[adhoc] PDP read %d bytes from %s port %d: \"%.*s\"", (int)n, id, port, (int)n, buf);
+            } else {
+                SDL_Log("[adhoc] PDP read: %s", g.ah_pdp == 1 ? "nothing waiting" : "failed (no socket)");
+            }
+        }
+    }
+    if (fresh & PSP_CTRL_RTRIGGER) {
+        if (g.ah_match == 1 && g.ah_ctl == 2) {
+            const char *h = gamedata_string(AH_HELLO);
+            if (h) {
+                adhoc_lan_hello(g.ah_lan, AH_MATCH_PORT, h, strlen(h) + 1, AH_HELLO_MS);
+                g.ah_match = 2;
+                SDL_Log("[adhoc] matching as host on port %d, hello \"%s\" every %u ms", AH_MATCH_PORT, h, AH_HELLO_MS);
+            }
+        } else if (g.ah_match == 2) {
+            adhoc_lan_hello(g.ah_lan, 0, NULL, 0, 0);
+            g.ah_match = 1;
+            SDL_Log("[adhoc] matching host stopped");
+        }
+        return;
+    }
+    if (fresh & PSP_CTRL_LTRIGGER) {
+        if (g.ah_match == 1 && g.ah_ctl == 2) {
+            adhoc_lan_hello_listen(g.ah_lan, AH_MATCH_PORT);
+            g.ah_match = 3;
+            SDL_Log("[adhoc] matching as client on port %d (listening for hellos)", AH_MATCH_PORT);
+        } else if (g.ah_match == 3) {
+            adhoc_lan_hello_listen(g.ah_lan, 0);
+            g.ah_match = 1;
+            SDL_Log("[adhoc] matching clients stopped");
+        }
+    }
+}
+
+/* The port's stand-in for the PSP's network dialog: a plain box in the debug font. */
+static void adhoc_test_draw(void)
+{
+    fill_clear();
+    if (g.ah_dialog_t < 0.0f)
+        return;
+    ui_fill(40, 96, 400, 80, 0xFF303030u);
+    ui_fill(40, 96, 400, 1, 0xFFFFFFFFu);
+    ui_fill(40, 175, 400, 1, 0xFFFFFFFFu);
+    char line[128];
+    const char *group = gamedata_string(AH_GROUP);
+    if (g.ah_error[0]) {
+        debug_print(56, 112, "CAN'T CONNECT:");
+        snprintf(line, sizeof line, "%.40s", g.ah_error);
+        debug_print(56, 128, line);
+        debug_print(56, 152, "O / X: CLOSE");
+    } else {
+        snprintf(line, sizeof line, "CONNECTING TO %s ...", group ? group : "TEST00");
+        debug_print(56, 112, line);
+        debug_print(56, 128, "(HOME NETWORK, PC STAND-IN)");
+        debug_print(56, 152, "X: CANCEL");
+    }
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -1196,6 +1449,10 @@ static void draw(void *ctx)
     }
     if (g.gim) {
         gim_test_draw();
+        return;
+    }
+    if (g.adhoc) {
+        adhoc_test_draw();
         return;
     }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
@@ -1312,6 +1569,7 @@ void debug_menu_start(void)
     g.effect = false;
     oke_view_test_close();
     gim_test_close();
+    adhoc_test_close();
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the save as the root test leaves it: a new game (the port starts the debug menu
@@ -1430,6 +1688,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.adhoc) {
+        adhoc_test_step(dt, pad);
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.gim) {
         gim_test_step(pad);
         if (!g.gim)
@@ -1525,6 +1787,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_GIM:
             gim_test_open();
+            break;
+        case IT_ADHOC:
+            adhoc_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -1629,6 +1894,17 @@ void debug_menu_gim_state(int out[7])
     out[6] = (int)(g.gim_scale * 10.0f + 0.5f);
 }
 uint32_t debug_menu_clear(void) { return g.clear; }
+bool debug_menu_in_adhoc(void) { return g.adhoc; }
+void debug_menu_adhoc_state(int out[7])
+{
+    out[0] = g.ah_ctl;
+    out[1] = g.ah_dialog_t >= 0.0f;
+    out[2] = g.ah_pdp;
+    out[3] = g.ah_match;
+    out[4] = g.ah_sent;
+    out[5] = g.ah_recv;
+    out[6] = g.ah_hellos;
+}
 int debug_menu_oke_view_body(void) { return g.oke_view && g.ov_model ? g.ov_body : -1; }
 void debug_menu_oke_view_turn(float out[2]) { out[0] = g.ov_rot[0]; out[1] = g.ov_rot[1]; }
 void debug_menu_effect_state(int *id, int *count, float at[3])

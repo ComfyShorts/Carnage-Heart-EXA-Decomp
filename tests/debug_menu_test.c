@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "debug_menu.h"
+#include "adhoc_lan.h"
 #include "fileio.h"
 #include "gamedata.h"
 #include "heap.h"
@@ -484,7 +485,89 @@ int main(int argc, char **argv)
                   debug_menu_clear() == 0xFF7F7F7Fu,
               "cross ends it, back on SYSTEM's list; the clear colour stays");
     }
-    for (int i = 0; i < 6; i++)
+    /* ADHOC: circle connects to "TEST00" (the port's stand-in dialog, 1 s, then the
+     * group on the home network), a PDP socket on port 0x10, triangle sends, square
+     * reads, R host / L client matching, cross leaves (the socket's id is kept, so
+     * sends fail after), cross again ends */
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    {
+        int v[7];
+        debug_menu_adhoc_state(v);
+        check(debug_menu_in_adhoc() && debug_menu_note()[0] == 0 && v[0] == 1 && !v[1] && v[2] == -1 && v[3] == 1,
+              "ADHOC opens (no note): out of a group, no dialog, no socket, matching off");
+        press(PSP_CTRL_TRIANGLE);
+        press(PSP_CTRL_RTRIGGER);
+        debug_menu_adhoc_state(v);
+        check(v[4] == 0 && v[3] == 1, "out of a group triangle and R do nothing");
+        press(0);
+        press(PSP_CTRL_CIRCLE);
+        debug_menu_adhoc_state(v);
+        check(v[0] == 7 && v[1], "circle: connecting, the dialog is up");
+        press(PSP_CTRL_CROSS);
+        debug_menu_adhoc_state(v);
+        check(debug_menu_in_adhoc() && v[0] == 1 && !v[1], "cross on the dialog cancels; still in ADHOC");
+        press(0);
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 59; i++)
+            press(0);
+        debug_menu_adhoc_state(v);
+        check(v[0] == 7 && v[1], "the dialog is still up after 59 frames");
+        AdhocLan *probe = adhoc_lan_join("probe", ADHOC_LAN_PORT); /* can this build join? */
+        bool lan = probe != NULL;
+        adhoc_lan_leave(probe);
+        press(0);
+        debug_menu_adhoc_state(v);
+        check(lan ? v[0] == 3 : v[0] == 7, lan ? "after 1 s (60 frames) the group is joined" : "no network here: joining fails");
+        if (lan) {
+            check(!v[1], "after 1 s: in the group (connected), the dialog closed");
+            press(0);
+            debug_menu_adhoc_state(v);
+            check(v[0] == 2 && v[2] == 1, "next frame: state 2 and the PDP socket made");
+            press(PSP_CTRL_TRIANGLE);
+            debug_menu_adhoc_state(v);
+            check(v[4] == 1, "triangle sends to everyone");
+            press(PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE);
+            debug_menu_adhoc_state(v);
+            check(v[4] == 2 && v[5] == 0, "triangle and square together: only triangle (send) runs");
+            press(0);
+            press(PSP_CTRL_SQUARE);
+            debug_menu_adhoc_state(v);
+            check(v[5] == 0, "square: nothing waiting (a member doesn't get its own)");
+            press(PSP_CTRL_RTRIGGER);
+            debug_menu_adhoc_state(v);
+            check(v[3] == 2, "R: host");
+            press(PSP_CTRL_LTRIGGER);
+            debug_menu_adhoc_state(v);
+            check(v[3] == 2, "L does nothing while host");
+            press(PSP_CTRL_RTRIGGER);
+            debug_menu_adhoc_state(v);
+            check(v[3] == 1, "R again stops the host");
+            press(PSP_CTRL_LTRIGGER);
+            debug_menu_adhoc_state(v);
+            check(v[3] == 3, "L: clients");
+            press(0);
+            press(PSP_CTRL_LTRIGGER);
+            debug_menu_adhoc_state(v);
+            check(v[3] == 1, "L again stops the clients");
+            press(PSP_CTRL_CROSS);
+            debug_menu_adhoc_state(v);
+            check(debug_menu_in_adhoc() && v[0] == 1 && v[2] == 2, "cross leaves the group; the socket is deleted");
+            press(PSP_CTRL_TRIANGLE);
+            debug_menu_adhoc_state(v);
+            check(v[4] == 2, "triangle after leaving: the kept id fails, nothing sent");
+        } else {
+            check(v[0] == 7 && v[1], "can't join here (no network): the dialog says so");
+            press(PSP_CTRL_CROSS);
+            debug_menu_adhoc_state(v);
+            check(v[0] == 1 && !v[1], "cross closes it");
+        }
+        press(0);
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_adhoc() && debug_menu_depth() == 2 && debug_menu_cursor() == 10,
+              "cross ends ADHOC, back on SYSTEM's list");
+    }
+    for (int i = 0; i < 7; i++)
         press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);
