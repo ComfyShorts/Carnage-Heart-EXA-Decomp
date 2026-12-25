@@ -573,6 +573,49 @@ int main(int argc, char **argv)
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 3 && debug_menu_count() == 2 && !strcmp(debug_menu_name(1), "OSK"),
           "UTILITY: MSGDIALOG, OSK");
+    /* MSGDIALOG: the error dialog, then the yes / no question (system message 0x79);
+     * yes starts over, no or back ends */
+    press(PSP_CTRL_CIRCLE);
+    {
+        int cur = -1, shown = 0;
+        const char *text = NULL;
+        check(debug_menu_in_msgdialog() && debug_menu_msgdialog(NULL, NULL, NULL) == 0, "MSGDIALOG opens");
+        press(0);
+        check(debug_menu_msgdialog(NULL, &shown, NULL) == 1 && shown == 1, "next frame: the error dialog");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        check(debug_menu_msgdialog(NULL, NULL, NULL) == 0, "circle closes it");
+        press(0);
+        check(debug_menu_msgdialog(&cur, &shown, &text) == 2 && cur == 0 && shown == 2, "then the question, on Yes");
+        if (have_disc)
+            check(text && !strncmp(text, "Failed to load the Installed Data.\n", 35) && strstr(text, "UMD\xc2\xae."),
+                  "its text is system message 0x79, #R made the registered sign");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        press(0);
+        check(debug_menu_msgdialog(NULL, &shown, NULL) == 1 && shown == 3, "yes: the error dialog again");
+        press(PSP_CTRL_CROSS);
+        press(0);
+        press(PSP_CTRL_RIGHT);
+        debug_menu_msgdialog(&cur, NULL, NULL);
+        check(cur == 1, "right: No");
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        check(debug_menu_in_msgdialog() && debug_menu_msgdialog(NULL, NULL, NULL) == 0, "no closes the question");
+        press(0);
+        press(0);
+        check(!debug_menu_in_msgdialog() && debug_menu_depth() == 3 && debug_menu_cursor() == 0,
+              "then it ends: back on UTILITY's list");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        press(PSP_CTRL_CROSS);
+        press(0);
+        press(0);
+        check(!debug_menu_in_msgdialog(), "back (cross) on the question ends it too");
+    }
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_in_osk() && osk_active() && !strcmp(osk_text(), "CarnageHeart"),

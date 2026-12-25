@@ -2176,6 +2176,14 @@ where the buttons really send between copies of the port on the home network.
 3. Tests: `adhoc_lan` (three members in one process) and `debug_menu` (the buttons).
    Windows: two copies on one PC, and if possible two PCs.
 
+## Plan: the debug menu's MSGDIALOG test (2026-12-25)
+
+UTILITY > MSGDIALOG (`FUN_08bc06dc`, update `FUN_08bc0428`) drives the game's utility
+dialog manager: an error dialog (0x80110301), then a Yes / No message dialog with
+system message 0x79 (table 0x08c8b784, read from the EBOOT); Yes repeats, anything else
+ends. The PSP's message dialog is firmware, so `debug_menu.c` draws a plain box of its
+own for each (documented as non-native), following the same states. Test: `debug_menu`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

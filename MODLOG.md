@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu UTILITY > MSGDIALOG
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-msgdialog` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: UTILITY > MSGDIALOG (ctor `FUN_08bc06dc`, update
+    `FUN_08bc0428`): state 0 error dialog 0x80110301, 2 Yes / No dialog (options 0x10)
+    with system message 0x79 (table 0x08c8b784, `#T` / `#R` from 0x08c8b9c4 / 0x08c8b9c8
+    as `FUN_08abbee8`), 3 button 1 (Yes) -> 0, else end. Port-made boxes stand in for the
+    PSP's message dialog: circle picks, cross is back (result 3), left / right move.
+  - Test `debug_menu`: the states, Yes repeats, No and back end, the text.
+- **Why:** the owner's "next" (debug menu tools one at a time).
+- **Real or guess or not tested:** the states, error code, options and text are read
+  from the export and the EBOOT. The dialogs' look is a port stand-in (firmware). Cloud
+  run: error, question, Yes repeats, No ends. Not tested on Windows yet. Not compared
+  with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down 3 times,
+  circle (UTILITY), circle (MSGDIALOG).
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+- **Known gaps:** the firmware's text for the error; the PSP's enter-button setting.
+
 ## 2026-12-25: Debug menu SYSTEM > ADHOC over the home network
 
 - **Date:** 2026-12-25
