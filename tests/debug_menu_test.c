@@ -1084,6 +1084,48 @@ int main(int argc, char **argv)
         check(od->b.n_parts == 18 && od->b.box[20].a == -1 && okeedit_assembly(&am, NULL) == 17 && am == 1 &&
                   okeedit_drawn_bones() == 18,
               "Yes: the last bone and its box removed, the bone moves to 17");
+        /* BIND (mode 5) on bone 2: its turn limits */
+        for (int i = 0; i < 3; i++)
+            padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        for (int i = 0; i < 5; i++)
+            hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        const float *lim = od->b.parts[2].v + 3;
+        check(okeedit_assembly(&am, &ac) == 2 && ac == 4 && am == 5 && lim[0] == -0.523598f,
+              "BIND on bone 2 (mode 5): X MIN -30 degrees");
+        press(PSP_CTRL_RIGHT);
+        float want = -0.523598f + 0.017453292f;
+        check(lim[0] == want, "right: X MIN + 1 degree");
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_LEFT);
+        want = want - 0.017453292f;
+        want = want - 0.017453292f;
+        check(lim[0] == want, "left twice: - 2 degrees");
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_RIGHT);
+        check(lim[1] == 0.0f && lim[4] == 0.0f, "Y MIN can't pass Y MAX (0)");
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_SQUARE);
+        check(lim[4] == 3.1415927f, "square on Y MAX: 180 degrees");
+        press(PSP_CTRL_TRIANGLE);
+        check(lim[4] == 0.0f, "triangle: 0");
+        for (int i = 0; i < 5; i++)
+            press(PSP_CTRL_UP);
+        padx(PSP_CTRL_CIRCLE | PSP_CTRL_RIGHT, PSP_CTRL_RIGHT, PSP_CTRL_CIRCLE | PSP_CTRL_RIGHT);
+        okeedit_assembly(&am, NULL);
+        check(am == 1 && lim[0] == want, "up to X MIN, then circle with right: the change is dropped, back to the menu");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CROSS);
+        check(okeedit_asking(&qc) && qc == 1 && okeedit_assembly(&am, NULL) == 2 && am == 0x13,
+              "BIND again, cross: asks for 45 degrees everywhere (mode 0x13, on No)");
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        okeedit_assembly(&am, NULL);
+        check(am == 5 && od->b.parts[0].v[3] == -0.7853982f && od->b.parts[17].v[8] == 0.7853982f && lim[0] == -0.7853982f,
+              "Yes: every bone -45 .. 45 degrees, back in BIND");
+        press(PSP_CTRL_CIRCLE);
         press(PSP_CTRL_CROSS);
         check(okeedit_mode() == 1 && okeedit_cursor() == 0, "cross: ASSEMBLY ends, back to GLOBAL");
         okeedit_set_write_dir(wdir);
@@ -1100,7 +1142,7 @@ int main(int argc, char **argv)
             const char *p2 = wt ? strstr(wt, "PARTS2\n0 3 ") : NULL;
             if (p2)
                 printf("      %.80s\n", p2 + 7);
-            static const char want2[] = "PARTS2\n0 3 -0.600000 -0.690000 -0.240000 -0.523598";
+            static const char want2[] = "PARTS2\n0 3 -0.600000 -0.690000 -0.240000 -0.785398";
             check(p2 && !strncmp(p2, want2, sizeof want2 - 1),
                   "and bone 2's part, parent and offset");
             int n = 0;

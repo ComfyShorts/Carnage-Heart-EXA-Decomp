@@ -47,6 +47,7 @@ uint32_t gmo_material_specular(const Gmo *g, int material);
 /* The whole model's colour, multiplied into each material's (CGmo +0x40,
  * FUN_08b61f98); white by default. */
 void gmo_set_tint(Gmo *g, uint32_t abgr);
+uint32_t gmo_tint(const Gmo *g); /* 0xFFFFFFFF when none */
 uint32_t gmo_material_color(const Gmo *g, int material);
 /* The model's embedded image files (its 0x0A chunks), in file order. */
 int gmo_picture_count(const Gmo *g);

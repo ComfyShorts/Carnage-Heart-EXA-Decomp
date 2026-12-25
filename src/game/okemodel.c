@@ -41,6 +41,8 @@ struct OkeModel {
     int n_intact;
     OkeBone bones[OKE_MAX_BONES];
     int n_bones;
+    /* COkeObject::SetBoneColor (FUN_08a6a914): a bone's colour, ABGR, 0 = none */
+    uint32_t bone_color[OKE_MAX_BONES];
     OkePose *poses;
     int n_poses;
     float ground; /* lowest EARTH point below the root */
@@ -374,6 +376,18 @@ void okemodel_set_bones(OkeModel *m, int n, const int *parent, const int *part, 
     }
 }
 
+
+void okemodel_set_bone_color(OkeModel *m, int bone, uint32_t abgr)
+{
+    if (!m)
+        return;
+    if (bone < 0) { /* FUN_08a6aa2c: every bone */
+        for (int i = 0; i < OKE_MAX_BONES; i++)
+            m->bone_color[i] = abgr == 0xFFFFFFFFu ? 0 : abgr;
+    } else if (bone < OKE_MAX_BONES) {
+        m->bone_color[bone] = abgr == 0xFFFFFFFFu ? 0 : abgr;
+    }
+}
 
 int okemodel_model_parts(const OkeModel *m)
 {
@@ -720,7 +734,14 @@ static void draw_bone(const OkeModel *m, const BoneTurns *t, int bone, int *chai
         sceGumPushMatrix();
         for (int i = 0; i <= depth; i++)
             bone_local(m, t, chain[i]);
+        uint32_t color = m->bone_color[bone], was = 0;
+        if (color) { /* drawn as the model's colour (gmo tint) for this part */
+            was = gmo_tint(m->parts);
+            gmo_set_tint(m->parts, color);
+        }
         gmo_draw_part(m->parts, part);
+        if (color)
+            gmo_set_tint(m->parts, was);
         sceGumPopMatrix();
     }
     for (int i = 0; i < m->n_bones && depth + 1 < OKE_MAX_BONES; i++)

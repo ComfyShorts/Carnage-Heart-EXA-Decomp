@@ -125,6 +125,10 @@
 #define OE_STR_POS_Z S(0x08c18304u)
 #define OE_STR_DEL_ASK S(0x08c18514u) /* Shift-JIS: delete the last part added? */
 #define OE_LINK_LINES S(0x08c8d340u)  /* LINK's marker: 6 vertices (colour, x, y, z) */
+#define OE_BIND_NAMES S(0x08c18354u)  /* "BIND X MIN" .. "BIND Z MAX", 12 bytes apart */
+#define OE_STR_BIND_KEYS S(0x08c1839cu) /* "CIRCLE_RETURN", "TRIANGLE_0", "SQUARE_180", "CROSS_ALL_45", 16 apart */
+#define OE_STR_BIND_ROW S(0x08c183dcu) /* "%s %4d dec" */
+#define OE_STR_BIND_ASK S(0x08c183e8u) /* Shift-JIS: every part's turn limits to 45 degrees? */
 /* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
 static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
                                           S(0x08c18190u), S(0x08c1819cu), S(0x08c181a8u)};
@@ -147,8 +151,9 @@ enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_LOAD
 enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
 /* ASSEMBLY's modes (+0x14) ported so far, and its menu's items */
-enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_DEL_ASK = 0x11 };
-enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
+enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_DEL_ASK = 0x11,
+       AS_BIND_ASK = 0x13 };
+enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
        AS_DEL = 15 };
 #define AS_ITEMS 16
 
@@ -169,6 +174,7 @@ static struct {
     /* ASSEMBLY (0x1850 object): its mode (+0x14), menu cursor (+0x24), bone (+0x28),
      * the mode its last frame drew, and an item that isn't ported yet */
     int as_mode, as_cursor, as_bone, as_drawn, as_not_ported;
+    int as_bind_row; /* BIND's row (+0x38): X MIN, X MAX, Y MIN, Y MAX, Z MIN, Z MAX */
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -661,7 +667,9 @@ static void write_oke(void)
  *      FUN_088497e8 / FUN_088497c4) and removes it (FUN_08a6a698 -> FUN_08b0a104:
  *      its children take its parent; the bone moves to the new last if it was on it).
  *      Then -> 1.
- * The rest (5-0x10, 0x12, 0x13) are the next steps.
+ *   5  BIND (step 4b): see assembly_bind; 0x13 its question.
+ * The rest (6-0x10, 0x12) are the next steps. In ASSEMBLY the editor's own update
+ * (FUN_089ef198) draws the axis's bone red (FUN_08a6a914), the others white.
  *
  * The port keeps the edits in the OKE data at once, not at the end: the game's model
  * holds the same bones as the data from LOAD on (FUN_0885b794 builds it from the
@@ -704,6 +712,7 @@ static void assembly_open(void)
     g.mode = M_ASSEMBLY;
     g.as_mode = AS_START;
     g.as_cursor = 0;
+    g.as_bind_row = 0;
     g.as_bone = g.bone;
     g.as_drawn = -1;
     g.as_not_ported = 0;
@@ -840,6 +849,10 @@ static void assembly_item(void)
         if (n > 0)
             g.as_mode = AS_POS;
         break;
+    case AS_BIND_ITEM:
+        if (n > 0)
+            g.as_mode = AS_BIND; /* the three arcs go on the draw list */
+        break;
     case AS_TURRET:
         g.data->b.turret = g.as_bone; /* FUN_08849544 */
         as_sync();
@@ -964,6 +977,90 @@ static void assembly_pos(const DebugPad *pad)
         g.as_mode = AS_MENU;
 }
 
+/* BIND (mode 5, FUN_08ba784c): the bone's turn limits (the motion's, FUN_08a6c1bc;
+ * the PARTS2 line's last six numbers), as rows X MIN, X MAX, Y MIN, Y MAX, Z MIN,
+ * Z MAX. Without R: a fresh down / up moves the row (+0x38, 0..5, no wrap); the pad's
+ * repeat on right / left adds / takes a degree (0.017453292), within -pi..pi, a MIN
+ * kept at or below its MAX and a MAX at or above its MIN; else a fresh triangle sets
+ * it to 0 and a fresh square to -pi (MIN) or pi (MAX). Then a fresh circle ends BIND
+ * (the arcs leave the draw list) -> 1; else a fresh cross asks, with more than one
+ * bone, whether to set every bone's limits to 45 degrees (mode 0x13); else the
+ * limits are kept (FUN_08a6c158) and the arcs follow them. So a change made in the
+ * frame of a circle or cross is dropped, as in the game. */
+static void assembly_bind(const DebugPad *pad)
+{
+    if (!as_bone_ok(g.as_bone)) {
+        if (pad->pressed & PSP_CTRL_CIRCLE)
+            g.as_mode = AS_MENU;
+        return;
+    }
+    float *lim = &g.data->b.parts[g.as_bone].v[3]; /* min x y z, max x y z */
+    float val[6] = {lim[0], lim[3], lim[1], lim[4], lim[2], lim[5]};
+    bool free_r = !(pad->held & PSP_CTRL_RTRIGGER);
+    int r = g.as_bind_row;
+    if ((pad->pressed & PSP_CTRL_DOWN) && free_r) {
+        if (g.as_bind_row < 5)
+            g.as_bind_row++;
+    } else if ((pad->pressed & PSP_CTRL_UP) && free_r && g.as_bind_row > 0) {
+        g.as_bind_row--;
+    }
+    r = g.as_bind_row;
+    const float pi = 3.1415927f;
+    if ((pad->repeat & PSP_CTRL_RIGHT) && free_r) {
+        val[r] += 0.017453292f;
+        if (val[r] > pi)
+            val[r] = pi;
+        if (!(r & 1) && val[r] > val[r + 1])
+            val[r] = val[r + 1];
+    } else if ((pad->repeat & PSP_CTRL_LEFT) && free_r) {
+        val[r] -= 0.017453292f;
+        if (val[r] < -pi)
+            val[r] = -pi;
+        if ((r & 1) && val[r] < val[r - 1])
+            val[r] = val[r - 1];
+    } else if (pad->pressed & PSP_CTRL_TRIANGLE) {
+        val[r] = 0.0f;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        val[r] = (r & 1) ? pi : -pi;
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.as_mode = AS_MENU;
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        if (as_count() > 1) {
+            ask(str(OE_STR_BIND_ASK), 1); /* options 0x110: starts on No */
+            g.as_mode = AS_BIND_ASK;
+        }
+    } else {
+        float was[6];
+        memcpy(was, lim, sizeof was);
+        lim[0] = val[0];
+        lim[3] = val[1];
+        lim[1] = val[2];
+        lim[4] = val[3];
+        lim[2] = val[4];
+        lim[5] = val[5];
+        if (memcmp(was, lim, sizeof was))
+            as_sync();
+    }
+}
+
+/* Mode 0x13, BIND's question: Yes sets every bone's limits to -pi/4 .. pi/4; then
+ * back to BIND either way */
+static void assembly_bind_ask(const DebugPad *pad)
+{
+    int res = ask_step(pad);
+    if (!res)
+        return;
+    if (res == 1) {
+        for (int i = 0; i < as_count(); i++)
+            for (int k = 0; k < 6; k++)
+                g.data->b.parts[i].v[3 + k] = k < 3 ? -0.7853982f : 0.7853982f;
+        as_sync();
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY BIND: every bone's limits set to 45 degrees");
+    }
+    g.as_mode = AS_BIND;
+}
+
 static void assembly_step(const DebugPad *pad)
 {
     if (g.cam)
@@ -986,6 +1083,12 @@ static void assembly_step(const DebugPad *pad)
         break;
     case AS_POS:
         assembly_pos(pad);
+        break;
+    case AS_BIND:
+        assembly_bind(pad);
+        break;
+    case AS_BIND_ASK:
+        assembly_bind_ask(pad);
         break;
     case AS_DEL_ASK: {
         int res = ask_step(pad);
@@ -1042,6 +1145,23 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
     case AS_LINK:
         snprintf(line, sizeof line, str(OE_STR_PARENT), ok ? g.data->b.parts[g.as_bone].parent : -1);
         print(0, 0x20, line);
+        break;
+    case AS_BIND:
+        for (int i = 0; i < 4; i++)
+            print(0, 0x10 + 10 * i, str(OE_STR_BIND_KEYS + (uint32_t)(16 * i)));
+        if (ok) {
+            const float *lim = &g.data->b.parts[g.as_bone].v[3];
+            const float val[6] = {lim[0], lim[3], lim[1], lim[4], lim[2], lim[5]};
+            for (int i = 0; i < 6; i++) {
+                int y = 0x38 + 10 * i;
+                if (i == g.as_bind_row)
+                    print(0, y, str(OE_STR_STAR));
+                float d = val[i] * 57.295776f;
+                snprintf(line, sizeof line, str(OE_STR_BIND_ROW), str(OE_BIND_NAMES + (uint32_t)(12 * i)),
+                         (int)(d >= 0.0f ? d + 0.5f : d - 0.5f));
+                print(0x10, y, line);
+            }
+        }
         break;
     case AS_POS:
         if (ok) {
@@ -1480,6 +1600,74 @@ static void link_marker_draw(const OkeSkel *k)
     sceGumUpdateMatrix();
 }
 
+/* An arc (FUN_08b22710, its draw FUN_08b22774): a fan from the centre through 33
+ * points (sin a, 0, cos a), a from the smaller of its two angles (+0x54, +0x58) on
+ * in 32 steps of their difference, in its colour (+0x50), with fog, lighting,
+ * texture and culling off (culling back on after). */
+static void arc_draw(const ScePspFMatrix4 *m, float start, float end, uint32_t color)
+{
+    float span = fabsf(end - start), a = end < start ? end : start;
+    float *v = sceGuGetMemory(34 * 3 * sizeof(float));
+    if (!v)
+        return;
+    v[0] = v[1] = v[2] = 0.0f;
+    for (int i = 1; i < 34; i++) {
+        v[3 * i] = sinf(a);
+        v[3 * i + 1] = 0.0f;
+        v[3 * i + 2] = cosf(a);
+        a = wrap_angle(span * 0.03125f + a);
+    }
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuDisable(GU_CULL_FACE);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(m);
+    sceGumUpdateMatrix();
+    sceGuColor(color);
+    sceGuDrawArray(GU_TRIANGLE_FAN, GU_VERTEX_32BITF, 34, NULL, v);
+    sceGuEnable(GU_CULL_FACE);
+}
+
+/* BIND's three arcs (+0x110 Y green, +0x170 X red, +0x1D0 Z blue), from the bone's
+ * limits, each at the bone's offset in its parent's world matrix, turned (X: -pi/2
+ * about z, Z: pi/2 about x) and scaled by 5 (FUN_08ba784c). For a bone without a
+ * parent the port starts from the pose's root, as the axis models do. */
+static void bind_arcs_draw(const OkeSkel *k)
+{
+    int n = okemodel_bone_count(g.model);
+    if (!as_bone_ok(g.as_bone) || g.as_bone >= n)
+        return;
+    int parent = g.data->b.parts[g.as_bone].parent;
+    ScePspFMatrix4 base;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    if (parent < 0 || parent >= n ||
+        !okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, parent, &base)) {
+        ScePspFVector3 r = {k->root[0], k->root[1], k->root[2]};
+        sceGumTranslate(&r);
+        sceGumStoreMatrix(&base);
+    }
+    const float *v = g.data->b.parts[g.as_bone].v; /* offset, min x y z, max x y z */
+    static const uint32_t colors[3] = {0xFF00FF00u, 0xFF0000FFu, 0xFFFF0000u};
+    static const int axis[3] = {1, 0, 2};
+    ScePspFVector3 piv = {v[0], v[1], v[2]}, five = {5.0f, 5.0f, 5.0f};
+    for (int i = 0; i < 3; i++) {
+        ScePspFMatrix4 m;
+        sceGumLoadMatrix(&base);
+        sceGumTranslate(&piv);
+        if (i == 1)
+            sceGumRotateZ(-1.5707964f);
+        else if (i == 2)
+            sceGumRotateX(1.5707964f);
+        sceGumScale(&five);
+        sceGumStoreMatrix(&m);
+        arc_draw(&m, v[3 + axis[i]], v[6 + axis[i]], colors[i]);
+    }
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+}
+
 void okeedit_draw(void (*print)(int x, int y, const char *s))
 {
     if (!g.open)
@@ -1518,6 +1706,13 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
         sceGuTexFilter(1, 1);
         if (g.mode == M_ASSEMBLY && g.as_mode == AS_LINK)
             link_marker_draw(&k); /* draw list layer 0, before the OKE */
+        if (g.mode == M_ASSEMBLY && (g.as_mode == AS_BIND || g.as_mode == AS_BIND_ASK))
+            bind_arcs_draw(&k);
+        /* FUN_089ef198, with bones: every bone white (FUN_08a6aa2c), and in ASSEMBLY
+         * the axis's bone red (FUN_08a6a914 with 0xFF0000FF) */
+        okemodel_set_bone_color(g.model, -1, 0xFFFFFFFFu);
+        if (g.mode == M_ASSEMBLY && g.bone >= 0 && g.bone < okemodel_bone_count(g.model))
+            okemodel_set_bone_color(g.model, g.bone, 0xFF0000FFu);
         sceGuEnable(GU_LIGHTING);
         okemodel_draw_skel(g.model, k.root, (const float (*)[4])k.q, OKE_BONES, g.broken);
         axes_draw(&k);

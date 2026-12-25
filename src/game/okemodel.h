@@ -113,6 +113,9 @@ int okemodel_weapon_part(const OkeModel *m, int row, int col);
 /* OKE EDIT's ASSEMBLY: the PARTS2 bones replaced (parent, intact part, offset), as
  * COkeObject's bones are edited in place (at most OKE_MAX_BONES). */
 void okemodel_set_bones(OkeModel *m, int n, const int *parent, const int *part, const float (*pivot)[3]);
+/* COkeObject::SetBoneColor (FUN_08a6a914; bone -1: every bone, FUN_08a6aa2c): the
+ * bone's parts are drawn in that colour (0xFFFFFFFF: as they are). */
+void okemodel_set_bone_color(OkeModel *m, int bone, uint32_t abgr);
 /* All the model's parts (intact and broken). */
 int okemodel_model_parts(const OkeModel *m);
 int okemodel_bone_part(const OkeModel *m, int bone);

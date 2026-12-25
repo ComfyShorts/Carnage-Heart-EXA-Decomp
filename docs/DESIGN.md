@@ -2277,10 +2277,17 @@ Pull requests:
   (back into the OKE data), and the bone tools ADD, PART, LINK, POS, TURRET, BODY,
   BROKEN, DEL (with its question). Done in the fourth pull request (step 4a); the
   other items say "(NOT PORTED YET)" under the menu.
-- 4b. The lists with their 3D markers: BIND (FUN_08ba784c, the arcs), BBOX (mode 6,
-  editor FUN_08ba8464), TIPTOE (mode 7, FUN_08ba6450), WEAPON (mode 8, FUN_08ba6a38),
-  ATTACK (mode 9, FUN_08ba5b40).
-- 4c. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12, its question 0x13).
+- 4b. BIND (FUN_08ba784c: the turn limits, the three arcs, and its "all 45 degrees"
+  question, mode 0x13), and the chosen bone drawn red, which 4a missed (FUN_089ef198
+  colours every bone white, then in ASSEMBLY the axis's bone red). Not ported: BIND's
+  turn of the bone on screen. BIND writes a pose with only that bone turned into the
+  OKE's motion (FUN_08a6c04c, COkeMotion +0x230). The editor runs the OKE's own
+  updates every frame (FUN_0883e8a8 / FUN_0883eb2c / FUN_0884c818, with the idle
+  script's pose 0), and how they treat +0x230 wasn't traced to the end. So whether the
+  turn shows, and which pose the OKE is left in afterwards, is open.
+- 4c. The lists with their 3D markers: BBOX (mode 6, editor FUN_08ba8464), TIPTOE
+  (mode 7, FUN_08ba6450), WEAPON (mode 8, FUN_08ba6a38), ATTACK (mode 9, FUN_08ba5b40).
+- 4d. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12).
 
 ## Tests
 

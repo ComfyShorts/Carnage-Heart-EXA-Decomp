@@ -447,8 +447,8 @@ repeats. They do nothing in the camera mode.
 the OKE's model, hangs from a parent bone at an offset) and the bone lists the battle
 uses. The top line shows `BONE` (the chosen bone, which the axis markers sit on),
 `BONE N` (how many bones), `PRIM N` (always 0: the game's own counter returns 0),
-`TURRET` and `BODY` (the bones the OKE turns to aim and is aimed at). In the camera
-mode ASSEMBLY shows nothing and reads no buttons.
+`TURRET` and `BODY` (the bones the OKE turns to aim and is aimed at). The chosen bone
+is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
 
 - **R + up / down** pick the bone (wrapping). **R + left / right** switch the chosen
   bone between its whole and its broken look (the look isn't saved).
@@ -464,13 +464,23 @@ mode ASSEMBLY shows nothing and reads no buttons.
 - **POS**: the bone's offset from its parent in cm. **Left / right** move x, **up /
   down** move y, **cross + up / down** move z, by 1 cm (10 cm with **L** held); holding
   repeats. **Circle** goes back.
+- **BIND**: the bone's turn limits in degrees, as six rows (X MIN, X MAX, Y MIN, Y MAX,
+  Z MIN, Z MAX), with three coloured fans on the bone showing them (red x, green y,
+  blue z). **Up / down** pick the row, **left / right** change it by a degree (holding
+  repeats; a MIN can't go above its MAX, nor a MAX below its MIN), **triangle** sets
+  it to 0 and **square** to -180 (MIN) or 180 (MAX). **Cross** asks, in Japanese, "Set
+  every part's limits to 45 degrees. The current limits will be lost. OK?" (it starts
+  on No): Yes sets -45 .. 45 on every bone. **Circle** goes back to the menu. A change
+  made in the same frame as circle or cross is dropped, as in the game. Not ported:
+  the game also turns the bone on screen to the row's angle; how the editor's OKE
+  shows that wasn't fully read (see `docs/DESIGN.md`, step 4b).
 - **TURRET** / **BODY**: the chosen bone becomes the turret bone / the body bone.
 - **BROKEN**: each bone gets the whole or the broken look at random.
 - **DEL**: asks, in Japanese, "Delete the part added last. The part's data will be lost.
   OK?"
   (it starts on No). Yes removes the last bone and its hit boxes; bones hung from it
   move to its parent. It needs at least two bones.
-- BIND, BBOX, WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
+- BBOX, WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
   requests: they show `(NOT PORTED YET)` under the menu.
 - Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
   wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.
