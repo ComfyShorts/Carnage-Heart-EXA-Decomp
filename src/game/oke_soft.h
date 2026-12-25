@@ -34,6 +34,10 @@ int soft_titles(MenuTitle *out, int max);
 /* One chip (tile and face) at screen pixel (x, y), full size, as the chip list draws
  * it; `face` false draws the tile alone (for tests comparing the two). */
 void soft_draw_chip_px(const PgChipCommand *c, int x, int y, bool face);
+/* FUN_08a0be68: a chip as SYSTEM > CHIP draws it (tile, face, both arrows, the "?" mark)
+ * at pixel (x, y), every picture as the game's white stand-in for one it couldn't find
+ * (SYSTEM > CHIP's parts/test/ pictures aren't on the disc). */
+void soft_draw_chip_blank(const PgChipCommand *c, int x, int y);
 
 /* For tests. The main glyph of a chip's face (an index into sd_cicn0's glyph table
  * at 0x08c1df90), or -1 for none. */

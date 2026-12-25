@@ -254,10 +254,56 @@ int main(int argc, char **argv)
               "cross ends FONT, back on SYSTEM's list");
         check(debug_menu_clear_color() == 0xFF800000u, "the clear colour stays dark blue after FONT");
     }
+    /* CHIP: one chip, its type, directions and bit 6 by fresh presses, until cross */
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
-    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 6,
-          "CHIP isn't ported: a note, still in SYSTEM");
+    {
+        uint8_t b[8];
+        bool cur;
+        debug_menu_chip_state(b, &cur);
+        check(debug_menu_in_chip() && debug_menu_note()[0] == 0 && debug_menu_clear_color() == 0xFF800000u,
+              "CHIP opens (no note), the clear colour 0xFF800000");
+        check((b[0] & 0x3F) == 1 && (b[0] & 0xC0) == 0xC0 && b[1] == 0x40 && !cur,
+              "CHIP starts: type 1, bits 6 and 7 set, exit 0, branch 4, cursor off");
+        if (have_disc)
+            check(fileio_file_size("parts/test/sd_chip0.gim") < 0 && fileio_file_size("parts/test/sd_crsl0.gim") < 0 &&
+                      fileio_file_size("parts/soft/sd_chip0.gim") > 0,
+                  "CHIP's parts/test/ pictures aren't on the disc (Edit Chips' parts/soft/ ones are)");
+        press(PSP_CTRL_LEFT);
+        debug_menu_chip_state(b, &cur);
+        check((b[0] & 0x3F) == 0x35 && (b[0] & 0xC0) == 0xC0 && b[1] == 0x40, "left from type 1 goes round to 0x35, bits kept");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_RIGHT);
+        debug_menu_chip_state(b, &cur);
+        check((b[0] & 0x3F) == 2 && b[2] == 1, "right from 0x35 goes round to 1, then 2 (its parameter set: 1)");
+        for (int i = 0; i < 9; i++)
+            press(PSP_CTRL_LTRIGGER);
+        for (int i = 0; i < 3; i++)
+            press(PSP_CTRL_RTRIGGER);
+        debug_menu_chip_state(b, &cur);
+        check((b[1] & 0xF) == 1 && (b[1] >> 4) == 7, "L turns the exit (9 presses: 1), R the branch (4 + 3: 7)");
+        press(PSP_CTRL_RIGHT);
+        debug_menu_chip_state(b, &cur);
+        check((b[0] & 0x3F) == 3 && b[1] == 0x71, "a new type keeps the directions");
+        press(PSP_CTRL_TRIANGLE);
+        debug_menu_chip_state(b, &cur);
+        check((b[0] & 0xC0) == 0x80, "triangle clears bit 6");
+        press(PSP_CTRL_TRIANGLE);
+        press(PSP_CTRL_CIRCLE);
+        debug_menu_chip_state(b, &cur);
+        check((b[0] & 0xC0) == 0xC0 && cur, "triangle again sets it; circle turns the cursor on");
+        press(PSP_CTRL_UP);
+        press(PSP_CTRL_DOWN);
+        check(debug_menu_in_chip(), "up / down don't leave CHIP");
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_chip() && debug_menu_depth() == 2 && debug_menu_cursor() == 6,
+              "cross ends CHIP, back on SYSTEM's list");
+    }
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_note()[0] != 0 && debug_menu_depth() == 2 && debug_menu_cursor() == 7,
+          "EFFECT isn't ported: a note, still in SYSTEM");
+    press(PSP_CTRL_UP);
     press(PSP_CTRL_UP);
     press(PSP_CTRL_UP);
     press(PSP_CTRL_UP);

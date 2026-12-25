@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -63,7 +63,7 @@ a loaded model; with nothing loaded it does nothing. The list and the viewer tha
 `model.txt` would open aren't ported (no disc has the file to test them with).
 
 MODEL also sets the screen's clear colour to that dark blue, and nothing in the game sets
-it back, so after MODEL (or SPRITE or FONT) the debug menu itself and the other tools are drawn
+it back, so after MODEL (or SPRITE, FONT or CHIP) the debug menu itself and the other tools are drawn
 on dark blue until you restart. That is the game's behaviour, kept on purpose.
 
 ## SYSTEM > PRIM
@@ -132,6 +132,35 @@ changes one thing; every press takes effect at once.
   §); that is what the font sheet on the disc holds at those places, as far as the port
   reads it (the lookup is the game's, `FUN_08b14ef8` and `FUN_08b15ba0`).
   Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## SYSTEM > CHIP
+
+A test of one program chip, on a dark blue screen. The game draws the chip with five
+pictures from a `parts/test/` folder that **isn't on the retail disc**. When a picture is
+missing, the game binds a built-in 1 x 1 white texture instead. So, in the game and in
+the port, the chip shows as **plain white blocks**: a 64 x 64 square at (208, 104), with
+white bars where its arrows go. The real chip pictures (the ones Edit Chips uses) are
+elsewhere on the disc, and this tool doesn't look there.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Previous / next chip type (1 to 0x35, round) | **Left / Right** | **Left / Right arrows** |
+| Turn the exit arrow (8 directions) | **L** | **Q** |
+| Turn the branch arrow (8 directions) | **R** | **W** |
+| Switch the chip's "connected" flag (bit 6) | **Triangle** | **S** |
+| Cursor on / off | **Circle** | **Z** or **Return** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+(Keys as bound by default; rebinding in the F1 Controls page changes them.)
+
+- A chip type with no branch shows no branch bar; the Return type (0x35) shows no bars.
+- Turning the flag off makes the game draw its "?" mark, which is also a white 64 x 64
+  block in the same place, so nothing visible changes.
+- The cursor is drawn at its picture's size, which is 0 with no picture, so it never
+  shows.
+- Owner's choice (2026-12-25): show what the disc really gives, not the Edit Chips
+  pictures. Read from the game's code; not compared with PPSSPP (the retail game has no
+  way into its debug menu).
 
 ## SYSTEM > PAD
 

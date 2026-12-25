@@ -6,6 +6,36 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu SYSTEM > CHIP
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-chip-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: SYSTEM > CHIP (ctor `FUN_08bbdc04`, update `FUN_08bbd294`,
+    draw `FUN_08bbd124`): one chip (type 1, exit 0, branch 4, bits 6 and 7 set). Fresh
+    presses: left / right type -1 / +1 round 1-0x35 (`FUN_089fcda0`: parameters reset,
+    directions and bits 6 / 7 kept), L / R exit / branch direction +1 of 8, triangle
+    bit 6, circle the cursor, cross ends. Clear colour 0xFF800000.
+  - `src/game/oke_soft.c`: `soft_draw_chip_blank` (`FUN_08a0be68`: tile, face, both
+    arrows, the "?" mark when `FUN_089fd378` says so), every picture drawn as the game's
+    stand-in for a missing picture: `FUN_08b581c4` with no picture calls the list at
+    `0x08c8e0c4`, a 1 x 1 white texture.
+  - Test `debug_menu`: CHIP's start state, type wrap, parameters, directions, bit 6,
+    cursor, cross back; with the disc, `parts/test/` absent (and `parts/soft/` present).
+    The not-ported note check moved to EFFECT.
+- **Why:** the owner asked for the debug-menu tools one at a time; the owner chose the
+  faithful white blocks over the Edit Chips pictures.
+- **Real or guess or not tested:** read from the export and machine code. The pictures
+  are looked up by short name (`FUN_08ae33c0`, "sd_chip0.gim") or loaded from
+  `parts/test/`, which the pack doesn't have; Edit Chips registers its pictures by whole
+  path (`FUN_08a9d0b4`), so the lookup finds none (no short-name registration of these
+  names was found). Cloud run: a white 64 x 64 square with the exit bar, L / R / left
+  change the bars, cross back. Not tested on Windows yet; not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down six times,
+  circle on CHIP, then the buttons in `docs/mod-features/debug-menu.md`.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** none known.
+
 ## 2026-12-24: Debug menu SYSTEM > FONT, text in four directions
 
 - **Date:** 2026-12-24

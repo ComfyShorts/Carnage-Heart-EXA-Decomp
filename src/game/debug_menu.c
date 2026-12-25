@@ -13,7 +13,7 @@
  * Items the port runs: ENTRANCE (the game flow, as at boot), DESIGN (a new Battle Mode
  * game's save set-up, then CDesignFlow: OKE Configuration), BATTLE MODE (the same
  * set-up, then CBattleModeFlow) the SOUND TEST tools (debug_sound.c), DIALOG TEST, SYSTEM > PAD, SYSTEM > MODEL (its empty
- * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE, SYSTEM > FONT and UTILITY > OSK. The other tools aren't ported yet: circle on them
+ * screen), SYSTEM > PRIM (its shapes and grid), SYSTEM > SPRITE, SYSTEM > FONT, SYSTEM > CHIP and UTILITY > OSK. The other tools aren't ported yet: circle on them
  * shows the port's note at the top right instead. */
 #include "debug_menu.h"
 
@@ -31,8 +31,10 @@
 #include "gu.h"
 #include "heap.h"
 #include "oke_menu.h"
+#include "oke_soft.h"
 #include "osk.h"
 #include "pad.h"
+#include "pgchip_edit.h"
 #include "picture.h"
 #include "psp_shim.h"
 #include "render.h"
@@ -64,6 +66,7 @@ typedef enum {
     IT_PRIM,
     IT_SPRITE,
     IT_FONT,
+    IT_CHIP,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -93,7 +96,7 @@ static const Item k_system[] = {
     {S(0x08c40ee0u), IT_SUB, &k_utility_menu}, /* UTILITY (FUN_08ae269c) */
     {S(0x08c3c5ecu), IT_PAD_TEST, NULL}, /* PAD (FUN_08bbd9ec, update FUN_08bbae58) */
     {S(0x08c3c5e4u), IT_FONT, NULL}, /* FONT (FUN_08bbda90, update FUN_08bbccd4) */
-    {S(0x08c3c5dcu), IT_NONE, NULL}, /* CHIP */
+    {S(0x08c3c5dcu), IT_CHIP, NULL}, /* CHIP (FUN_08bbdc04, update FUN_08bbd294) */
     {S(0x08c3c5d4u), IT_NONE, NULL}, /* EFFECT */
     {S(0x08c3c5c8u), IT_NONE, NULL}, /* OKE VIEW */
     {S(0x08c3c5a0u), IT_NONE, NULL}, /* GIM IMAGE VIEWER */
@@ -160,6 +163,9 @@ static struct {
     int font_id;           /* +0x81204: the font (left / right never move it from 0) */
     bool font_cached;      /* +0x81200: the text is drawn from its recorded list */
     void *font_list;       /* +0x1200: that list, 0x80000 bytes */
+    bool chip;             /* SYSTEM > CHIP is the child */
+    PgChipCommand chip_cmd; /* +0x1200: its chip */
+    bool chip_cursor;      /* +0x1224: its cursor shown (circle) */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -614,6 +620,74 @@ static void font_test_draw(void)
         font_test_text();
 }
 
+/* SYSTEM > CHIP (ctor FUN_08bbdc04, update FUN_08bbd294, its vtables at splat 0x49bdf8 +
+ * 0x28c0 / 0x28f0; the chip object at +0x11a0: vtable 0x2750, draw FUN_08bbd124). The
+ * ctor makes a chip at +0x1200 (FUN_089fcd38, then FUN_089fcd54 with type 1: exit 0,
+ * branch 4, the type's parameters) with bits 6 and 7 set, the cursor off (+0x1224), and
+ * looks up five pictures by name (FUN_08ae3358 -> FUN_08ae33c0): parts/test/sd_chip0,
+ * sd_cicn0, sd_qest0, sd_cara0 and sd_crsl0 (0x08c3ca1c .. 0x08c3ca7c), as "sd_chip0.gim"
+ * and so on, or loaded from those paths. The folder isn't on the disc and nothing
+ * registers those short names (Edit Chips' pictures go by their whole parts/soft/ paths,
+ * FUN_08a9d0b4), so all five are none. State 0 sets the clear colour 0xFF800000 (kept);
+ * state 2 reads fresh presses each frame:
+ *   - cross: the end (state 1);
+ *   - left / right: the chip type - 1 / + 1, 1 to 0x35 round (FUN_089fcda0: the type,
+ *     its parameters zeroed and set again, bit 7 cleared), bits 6 and 7 kept;
+ *   - L / R: the exit's / the branch's direction + 1, of 8;
+ *   - triangle: bit 6 on / off;   circle: the cursor on / off.
+ * The draw: the chip at (0xd0, 0x68) with FUN_08a0be68 (oke_soft.c), then with the cursor
+ * on sd_crsl0 there (FUN_08a0c654 -> FUN_08b08afc). With no pictures the chip's sprites
+ * all bind the game's white stand-in, so the chip shows as white blocks; the cursor,
+ * drawn at its picture's size (FUN_08b57b9c: 0 with none), shows nothing. */
+#define CHIP_X 0xD0
+#define CHIP_Y 0x68
+
+static void chip_test_open(void)
+{
+    g.chip = true;
+    pgchip_default(&g.chip_cmd, 1);
+    g.chip_cmd.b[0] |= 0x40 | 0x80;
+    g.chip_cursor = false;
+    g.clear = 0xFF800000u; /* FUN_08b2027c */
+    SDL_Log("[debug] CHIP: parts/test/ isn't on the disc: the chip is drawn with no pictures (white), as the game");
+}
+
+/* FUN_089fcda0 with the update's bits 6 and 7 put back */
+static void chip_test_set_type(int type)
+{
+    PgChipCommand *c = &g.chip_cmd;
+    uint8_t keep0 = c->b[0] & 0xC0, keep1 = c->b[1];
+    pgchip_default(c, type); /* type, bytes 2-7 zeroed, the type's parameters */
+    c->b[0] = (uint8_t)((c->b[0] & 0x3F) | keep0);
+    c->b[1] = keep1;
+}
+
+static void chip_test_step(unsigned pressed)
+{
+    PgChipCommand *c = &g.chip_cmd;
+    int t = pgchip_type(c);
+    if (pressed & PSP_CTRL_LEFT)
+        chip_test_set_type(t == 1 ? 0x35 : t - 1);
+    t = pgchip_type(c);
+    if (pressed & PSP_CTRL_RIGHT)
+        chip_test_set_type(t == 0x35 ? 1 : t + 1);
+    if (pressed & PSP_CTRL_LTRIGGER)
+        c->b[1] = (uint8_t)((c->b[1] & 0xF0) | (((c->b[1] & 0xF) + 1) & 7));
+    if (pressed & PSP_CTRL_RTRIGGER)
+        c->b[1] = (uint8_t)((c->b[1] & 0xF) | ((((c->b[1] & 0xF0) >> 4) + 1) & 7) << 4);
+    if (pressed & PSP_CTRL_TRIANGLE)
+        c->b[0] ^= 0x40;
+    if (pressed & PSP_CTRL_CIRCLE)
+        g.chip_cursor = !g.chip_cursor;
+}
+
+static void chip_test_draw(void)
+{
+    fill_clear();
+    soft_draw_chip_blank(&g.chip_cmd, CHIP_X, CHIP_Y);
+    /* the cursor: sd_crsl0 at its own size, 0 x 0 with no picture: nothing */
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -666,6 +740,10 @@ static void draw(void *ctx)
         font_test_draw();
         return;
     }
+    if (g.chip) {
+        chip_test_draw();
+        return;
+    }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
     const Menu *m = menu();
     for (int i = 0; i < m->count; i++) {
@@ -693,6 +771,7 @@ void debug_menu_start(void)
     prim_test_close();
     sprite_test_close();
     font_test_close();
+    g.chip = false;
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
@@ -783,6 +862,15 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.chip) {
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 1, the end */
+            g.chip = false;
+            SDL_Log("[debug] CHIP ended: back to the menu");
+        } else {
+            chip_test_step(pad->pressed);
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -860,6 +948,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_FONT:
             font_test_open();
+            break;
+        case IT_CHIP:
+            chip_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -949,6 +1040,12 @@ bool debug_menu_in_prim(void) { return g.prim; }
 bool debug_menu_in_sprite(void) { return g.sprite; }
 bool debug_menu_sprite_loaded(void) { return g.sprite_pic != NULL; }
 bool debug_menu_in_font(void) { return g.font; }
+bool debug_menu_in_chip(void) { return g.chip; }
+void debug_menu_chip_state(uint8_t out[8], bool *cursor)
+{
+    memcpy(out, g.chip_cmd.b, 8);
+    *cursor = g.chip_cursor;
+}
 void debug_menu_font_state(int out[7])
 {
     out[0] = g.font_turn;
