@@ -2254,7 +2254,9 @@ Pull requests, one per step, each tested on Windows:
    - 5b. MOTION's S PLAY (mode 3, FUN_08badc20): runs the list on the OKE with the
      battle's own script and movement code, with speed, loop and step. With it the
      debug marks the editor turns on: 20 past places of each TIPTOE point
-     (FUN_08849924) and the ATTACK trails (FUN_08849dc0).
+     (FUN_08849924) and the ATTACK trails (FUN_08849dc0). Done, without its sounds.
+     It reuses the battle's player (`oke_script.c`) behind a `solo` switch, so battles
+     run the code they ran before.
    - 5c. MOTION_TEST (FUN_08bb3384): five scripts, played over one another.
 6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
 

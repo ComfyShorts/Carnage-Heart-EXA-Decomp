@@ -1,6 +1,6 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
  * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
- * EDIT": steps 1-4 and MOTION but for S PLAY). See docs/mod-features/debug-menu.md
+ * EDIT": steps 1-4, 5a and 5b). See docs/mod-features/debug-menu.md
  * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
@@ -70,8 +70,8 @@
  * Port choices, not the game's: the PSP's message dialog is drawn as a plain box in the
  * debug font (as UTILITY > MSGDIALOG's); the GLOBAL items that aren't ported yet say
  * "(NOT PORTED YET)"; WRITE's file goes to the port's data folder (write_oke); EXT's
- * values are only kept (the CBattleOke they set isn't
- * ported here: ACTION and MOTION_TEST will read them). Not read: the order of the object's and the child's updates in a
+ * values are only kept, for S PLAY's movement
+ * (oke_frame; ACTION and MOTION_TEST aren't ported yet). Not read: the order of the object's and the child's updates in a
  * frame (the port: the object first), the draw state of the axis models, and how the
  * game places a root bone's axis (the port: at the pose's root offset, where it draws
  * the body). Not compared with PPSSPP (the debug menu can't be reached there). */
@@ -163,6 +163,16 @@
 #define OE_STR_P_DEL_USED S(0x08c18c40u) /* Shift-JIS: a script uses the pose; delete it still? */
 #define OE_STR_P_DEL S(0x08c18ca4u)      /* Shift-JIS: delete the chosen pose? */
 #define OE_STR_S_DEL S(0x08c18cd8u)      /* Shift-JIS: delete the chosen script? */
+/* MOTION's S PLAY */
+#define OE_STR_O_MODE S(0x08c189d0u) /* "O MODE %s" */
+#define OE_STR_PHYSICS S(0x08c18950u)
+#define OE_STR_MOTION S(0x08c18074u)
+#define OE_STR_P_MODE S(0x08c189dcu) /* "P MODE %s" */
+#define OE_STR_STAND S(0x08c18958u)
+#define OE_STR_FLY S(0x08c18240u)
+#define OE_STR_SPEED S(0x08c189e8u) /* "SPEED %2d" */
+#define OE_STR_LOOP S(0x08c189f4u)  /* "LOOP %2d" */
+#define OE_GRAVITY S(0x08c392c8u)   /* the three gravities (FUN_08ab1508) */
 #define OE_MARK_FILE S(0x08c19070u)      /* the model MARK shows */
 static const uint32_t k_attr_name[5] = {S(0x08c18d2cu), S(0x08c18d34u), S(0x08c18d3cu), S(0x08c18d44u), S(0x08c18d4cu)};
 static const uint32_t k_pose_row[6] = {S(0x08c18a24u), S(0x08c18a3cu), S(0x08c18a54u),
@@ -170,6 +180,11 @@ static const uint32_t k_pose_row[6] = {S(0x08c18a24u), S(0x08c18a3cu), S(0x08c18
 static const uint32_t k_tiptoe_y[4] = {S(0x08c18aa8u), S(0x08c18abcu), S(0x08c18ad0u), S(0x08c18ae4u)};
 static const uint32_t k_mark_row[3] = {S(0x08c1883cu), S(0x08c18854u), S(0x08c1886cu)}; /* "%2.1f" */
 /* ATTACK's rows (start x, y, z, end x, y, z) and WEAPON's size rows */
+/* S PLAY's twelve values, POS X .. WVL Z, and its eight lines of help */
+static const uint32_t k_play_row[12] = {S(0x08c18890u), S(0x08c188a0u), S(0x08c188b0u), S(0x08c188c0u), S(0x08c188d0u), S(0x08c188e0u),
+                                        S(0x08c188f0u), S(0x08c18900u), S(0x08c18910u), S(0x08c18920u), S(0x08c18930u), S(0x08c18940u)};
+static const uint32_t k_play_help[8] = {S(0x08c18960u), S(0x08c1896cu), S(0x08c1897cu), S(0x08c1898cu),
+                                        S(0x08c1899cu), S(0x08c189a8u), S(0x08c189b4u), S(0x08c189c0u)};
 static const uint32_t k_attack_row[6] = {S(0x08c1824cu), S(0x08c18264u), S(0x08c1827cu),
                                          S(0x08c18294u), S(0x08c182acu), S(0x08c182c4u)};
 static const uint32_t k_weapon_scl[3] = {S(0x08c18318u), S(0x08c1832cu), S(0x08c18340u)};
@@ -198,6 +213,7 @@ static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e
 #define OE_ROWS 0x13
 #define OE_PI 3.1415927f
 #define OE_STEP_TURN 0.7853982f /* L + d-pad: pi / 4 */
+#define OE_PLAY_TURN 12.566371f /* S PLAY's turn: 4 pi (0x41490fdb) */
 #define OE_STEP_MOVE 5.0f       /* L + d-pad: 5 (0x08c18ee8, a double) */
 
 enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_MOTION = 6, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
@@ -256,6 +272,7 @@ static struct {
         int mode, drawn, table; /* table: 0 the poses' numbers, 1 the scripts' (L and R held) */
         int pose_top, pose_row, script_top, script_row;
         int item, cmd, bone, mix, flag, saved_bone;
+        int wait; /* S PLAY: frames since the last one that moved (+0x34) */
         OkeDataPose mix_from;
     } mo;
     /* COkeEdit's part of it: the chosen pose and script (+0xD6104, +0xD6108), MARK's size
@@ -265,9 +282,29 @@ static struct {
     OkeDataPose work;
     int16_t list[OKE_DATA_COMMANDS][4];
     int n_list;
-    /* The pose drawn: the script's (pose 0 as loaded), and COkeMotion's ext pose over it
+    /* The OKE as the CBattleOke it is (FUN_0884c818): its motion plays S PLAY's copy of the
+     * command list as script 0 of `play`, which has the rest from g.sc. x, y are the place
+     * on the ground (the game's x and z); a heading of 180 faces +z. The matrix it is
+     * drawn with (+0x30) follows the place only when the physics have run. */
+    OkeMotion om;
+    OkeScripts play;
+    OkeScriptCmd play_cmds[OKE_DATA_COMMANDS];
+    int n_play;
+    float x, y, heading;
+    struct { float x, h, y, heading; } at;
+    bool physics;  /* CBattleOke +0xB73C */
+    float factor;  /* +0xD6120: 1 or 0, times the frame's time */
+    float frame_dt, moved_dt; /* the frame's time, and x the factor as the OKE took it */
+    int interval;  /* the render's vertical blanks a frame */
+    int sp_speed, sp_loop, sp_mode; /* +0xD610C, +0xD6110, +0xD6114 */
+    /* Its trails: the TIPTOE places' last 20 (CBattleOke +0xB740, FUN_08849924) and the
+     * ATTACK segments' ends now and a frame ago (+0xA5C0, FUN_0883a5ac) */
+    struct { float v[3]; uint32_t color; } foot[OKE_DATA_EARTHS * 20];
+    int foot_at;
+    struct { float now[2][3], was[2][3]; bool armed; } swing[OKE_DATA_ATTACKS];
+    /* The pose drawn: the motion's (pose 0 as loaded), and COkeMotion's ext pose over it
      * once a tool has set it (until the next LOAD) with the bones it leaves alone */
-    OkeSkel base_skel, ext_skel;
+    OkeSkel ext_skel;
     uint32_t ext_skip;
     bool ext_on;
     /* the question box */
@@ -356,6 +393,22 @@ static void model_free(void)
     g.sc_own = NULL;
     g.broken = 0;
     g.body = -1;
+    g.om.s = NULL;
+}
+
+/* S PLAY's script set again from g.sc, which an edit has made anew */
+static void play_sync(void)
+{
+    if (!g.sc) {
+        g.om.s = NULL;
+        return;
+    }
+    g.play = *g.sc;
+    g.play.cmds = g.play_cmds;
+    memset(g.play.first, 0, sizeof g.play.first);
+    memset(g.play.count, 0, sizeof g.play.count);
+    g.play.count[0] = g.n_play;
+    g.om.s = &g.play;
 }
 
 /* A pose as a skeleton (FUN_0885abf4): its place, and its first n_bones bones' angles;
@@ -373,10 +426,10 @@ static void pose_skel(const OkeDataPose *p, OkeSkel *k)
 
 /* COkeMotion's "ext pose" (+0x230) at weight 1 (FUN_08a6c04c, FUN_08a6c090): the pose
  * laid over the script's. NULL for a pose without any turn. */
+static const OkeDataPose k_rest;
 static void ext_pose(const OkeDataPose *p)
 {
-    static const OkeDataPose rest;
-    pose_skel(p ? p : &rest, &g.ext_skel);
+    pose_skel(p ? p : &k_rest, &g.ext_skel);
     g.ext_skip = 0;
     for (int b = 0; p && b < p->n_bones && b < OKE_DATA_POSE_BONES; b++)
         if (p->flag[b])
@@ -385,10 +438,13 @@ static void ext_pose(const OkeDataPose *p)
 }
 
 /* The skeleton drawn (FUN_08a6b8ac): the ext pose where it is on, but its flagged bones
- * keep the script's pose, which is the OKE's pose 0. */
+ * keep the motion's pose: the OKE's pose 0, or where S PLAY left it. */
 static void drawn_skel(OkeSkel *k)
 {
-    *k = g.base_skel;
+    if (g.om.s)
+        *k = g.om.cur;
+    else
+        pose_skel(&k_rest, k);
     if (!g.ext_on)
         return;
     memcpy(k->root, g.ext_skel.root, sizeof k->root);
@@ -427,7 +483,12 @@ static void load_oke(int body, int pattern)
     g.sc = oke_scripts_get(body);
     g.model = okemodel_load(body, pattern);
     /* COkeMotion::Start (FUN_08a6bddc): pose 0, the ext pose's weights 0 */
-    oke_skel_pose(g.sc, 0, &g.base_skel);
+    g.n_play = 0;
+    play_sync();
+    float h = g.om.h;
+    if (g.om.s)
+        oke_motion_list_reset(&g.om, &g.play);
+    g.om.h = h;
     g.ext_on = false;
     if (g.model) {
         okemodel_set_battle_weapons(g.model, g.weapons);
@@ -470,6 +531,10 @@ void okeedit_open(void)
     g.gravity = 0;
     g.form = 0;
     g.altitude = 0.0f;
+    g.heading = g.at.heading = 180.0f;
+    g.factor = 1.0f;
+    g.interval = 1;
+    g.sp_speed = 1;
     g.data = SDL_malloc(sizeof *g.data);
     if (!g.data) {
         g.open = false;
@@ -860,6 +925,7 @@ static void as_sync(void)
         oke_scripts_free(g.sc_own);
         g.sc_own = sc;
         g.sc = sc;
+        play_sync();
     }
 }
 
@@ -1812,6 +1878,10 @@ static void motion_open(void)
     g.mo.script_row = g.script_at;
     g.mo.bone = g.bone;
     g.mo.drawn = -1;
+    g.n_play = 0; /* the child's copy of the list (+0x4C) starts empty */
+    g.om.pc = 0;
+    g.om.wait = 0.0f;
+    play_sync();
 }
 
 /* R held without L: up / down (the pad's repeat) pick the bone, a fresh left or right
@@ -1911,8 +1981,7 @@ static void motion_item(void)
         break;
     case MO_ENTER_ITEM:
         g.data->pose[g.pose_at] = g.work;
-        if (g.pose_at == 0)
-            pose_skel(&g.work, &g.base_skel); /* the script's pose 0 is the new one */
+        as_sync(); /* the motion reads the poses */
         break;
     case MO_PLAY_ITEM:
         g.work = g.data->pose[g.pose_at];
@@ -1947,8 +2016,9 @@ static void motion_item(void)
         }
         break;
     case MO_S_PLAY_ITEM:
-        g.not_ported = 1;
-        SDL_Log("[debug] OKE EDIT: MOTION's S PLAY isn't ported yet");
+        g.mo.mode = MO_PLAY;
+        g.interval = 2;
+        g.physics = true;
         break;
     case MO_S_ENTER_ITEM: /* an empty list isn't kept */
         if (g.n_list) {
@@ -2172,6 +2242,143 @@ static void motion_mark(const DebugPad *pad)
         g.mark[i] = g.mark[i] < 0.1f ? 0.1f : g.mark[i] < 10.0f ? g.mark[i] : 10.0f;
 }
 
+/* FUN_0883ebb8: the OKE back at the origin and still, EXT's altitude up and falling.
+ * It is drawn at the origin until the physics run. */
+static void play_reset(void)
+{
+    oke_motion_list_stop(&g.om, g.altitude);
+    g.x = g.y = 0.0f;
+    g.heading = 180.0f;
+    memset(&g.at, 0, sizeof g.at);
+    g.at.heading = 180.0f;
+}
+
+/* A place in the body's frame, in the world by the matrix the OKE is drawn with */
+static void at_world(const float p[3], float out[3])
+{
+    float f[2];
+    oke_body_to_field(g.at.x, g.at.y, g.at.heading, p, f);
+    out[0] = f[0];
+    out[1] = g.at.h + p[1];
+    out[2] = f[1];
+}
+
+/* S PLAY (mode 3, FUN_08badc20): the command list played on the OKE, at 30 frames a
+ * second. Circle copies the list and plays it from the top; L + left / right the speed
+ * (a step every 1, 2, 4 .. 32 frames, or by L + circle at 0), L + up / down the loop
+ * count (0-16) a 0x209 of 0 frames takes, L + triangle with or without the physics; left
+ * / right held turn the OKE; square puts it back; cross too, and ends S PLAY. */
+static void motion_play(const DebugPad *pad)
+{
+    static const int frames[7] = {0, 1, 2, 4, 8, 16, 32};
+    bool l = pad->held & PSP_CTRL_LTRIGGER;
+    unsigned fresh = pad->pressed;
+    if ((fresh & PSP_CTRL_CIRCLE) && !l) {
+        g.n_play = g.n_list;
+        for (int i = 0; i < g.n_list; i++) {
+            const int16_t *c = g.list[i];
+            g.play_cmds[i] = (OkeScriptCmd){c[0], c[1], (uint16_t)c[2], (uint16_t)c[3]};
+        }
+        play_sync();
+        oke_motion_list_start(&g.om, g.sp_loop);
+    } else if ((fresh & PSP_CTRL_LEFT) && l) {
+        g.sp_speed--;
+    } else if ((fresh & PSP_CTRL_RIGHT) && l) {
+        g.sp_speed++;
+    } else if (pad->held & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+        oke_motion_walk_turn(&g.om, !(pad->held & PSP_CTRL_LEFT), OE_PLAY_TURN, g.frame_dt);
+    } else if ((fresh & PSP_CTRL_UP) && l) {
+        g.sp_loop++;
+    } else if ((fresh & PSP_CTRL_DOWN) && l) {
+        g.sp_loop--;
+    } else if ((fresh & PSP_CTRL_TRIANGLE) && l) {
+        g.sp_mode ^= 1;
+    } else if ((fresh & PSP_CTRL_SQUARE) && !l) {
+        play_reset();
+    }
+    g.physics = g.sp_mode != 1;
+    g.sp_speed = g.sp_speed < 0 ? 0 : g.sp_speed > 6 ? 6 : g.sp_speed;
+    g.sp_loop = g.sp_loop < 0 ? 0 : g.sp_loop > 16 ? 16 : g.sp_loop;
+    g.factor = 0.0f;
+    if (g.sp_speed == 0) {
+        if ((fresh & PSP_CTRL_CIRCLE) && l)
+            g.factor = 1.0f;
+    } else if (++g.mo.wait >= frames[g.sp_speed]) {
+        g.factor = 1.0f;
+        g.mo.wait = 0;
+    }
+    if (fresh & PSP_CTRL_CROSS) {
+        play_reset();
+        g.interval = 1;
+        g.physics = false;
+        g.factor = 1.0f;
+        g.mo.mode = MO_MENU;
+    }
+    oke_motion_list_run(&g.om, g.moved_dt, g.heading);
+    g.mo.cmd = g.om.pc < g.n_play - 1 ? g.om.pc : g.n_play - 1; /* the list's star follows */
+    if (g.mo.cmd < 0)
+        g.mo.cmd = 0;
+}
+
+/* The OKE's own frame (FUN_0884c818 with the time x the factor, from FUN_089ef198, before
+ * the tool's): the pose blend, the physics where they are on, then the trails. */
+static void oke_frame(float dt)
+{
+    g.frame_dt = dt;
+    g.moved_dt = dt * g.factor;
+    if (g.moved_dt == 0.0f || !g.om.s)
+        return;
+    OkeMotion *m = &g.om;
+    /* EXT's values; the rest is as CBattleOke's constructor sets it (FUN_0884aaf8) */
+    m->load = g.ext[0];
+    for (int i = 1; i < 4; i++)
+        m->mod_add[i] = g.ext[i];
+    uint32_t w = gamedata_word(OE_GRAVITY + 4u * (uint32_t)g.gravity, 0);
+    if (w)
+        memcpy(&m->gravity, &w, sizeof w);
+    m->move_type = g.form;
+    m->altitude = g.altitude;
+    m->flying = m->powered = true; /* +0xB688 = 1; no card, so the energy reads full */
+    m->alt_k = 4.0f;
+    m->alt_up = m->alt_down = 3.4028235e38f;
+    oke_motion_list_physics(m, g.moved_dt, g.physics, &g.x, &g.y, &g.heading);
+    if (g.physics) {
+        g.at.x = g.x;
+        g.at.h = m->h;
+        g.at.y = g.y;
+        g.at.heading = g.heading;
+    }
+    OkeSkel k;
+    drawn_skel(&k);
+    for (int i = 0; i < OKE_DATA_ATTACKS; i++) {
+        float p[3];
+        g.swing[i].armed = false;
+        int bone = g.data->b.attack[i].id;
+        if (bone == -1)
+            continue;
+        memcpy(g.swing[i].was, g.swing[i].now, sizeof g.swing[i].was);
+        for (int e = 0; e < 2; e++)
+            if (oke_skel_point(g.sc, &k, bone, g.data->b.attack[i].v + 3 * e, p))
+                at_world(p, g.swing[i].now[e]);
+        g.swing[i].armed = m->attack_t[i] != 0.0f;
+        m->attack_t[i] -= g.moved_dt;
+        if (m->attack_t[i] < 1e-5f)
+            m->attack_t[i] = 0.0f;
+    }
+    for (int i = 0; i < OKE_DATA_EARTHS; i++) {
+        float p[3];
+        int bone = g.data->b.earth[i].id;
+        if (bone == -1) {
+            for (int j = 0; j < 20; j++)
+                g.foot[20 * i + j].color = 0;
+        } else if (oke_skel_point(g.sc, &k, bone, g.data->b.earth[i].v, p)) {
+            at_world(p, g.foot[20 * i + g.foot_at].v);
+            g.foot[20 * i + g.foot_at].color = m->foot_t[i] != 0.0f ? 0xFF0000FFu : 0xFFFFFFFFu;
+        }
+    }
+    g.foot_at = (g.foot_at + 1) % 20;
+}
+
 static void motion_step(const DebugPad *pad)
 {
     if (g.cam || !g.data)
@@ -2189,6 +2396,9 @@ static void motion_step(const DebugPad *pad)
         break;
     case MO_ATTR:
         motion_attr(pad);
+        break;
+    case MO_PLAY:
+        motion_play(pad);
         break;
     case MO_EDIT:
         motion_edit(pad);
@@ -2208,6 +2418,8 @@ static void motion_step(const DebugPad *pad)
             motion_delete_script();
         else if (res == 1)
             memset(&g.data->pose[g.pose_at], 0, sizeof g.data->pose[0]);
+        if (res == 1)
+            as_sync();
         g.mo.mode = MO_MENU;
         break;
     case MO_MARK:
@@ -2218,6 +2430,8 @@ static void motion_step(const DebugPad *pad)
     }
     g.bone = g.mo.bone; /* the axis follows (+0x18 -> +0x84) */
     ext_pose(&g.work);
+    if (g.mo.drawn == MO_PLAY)
+        g.ext_on = false; /* its weights 0 (FUN_08a6c090): the motion's pose shows */
 }
 
 /* The 4 x 8 table of numbers from `top` (FUN_08ba37cc, FUN_08ba3ab8): the ones with
@@ -2282,6 +2496,26 @@ static void motion_draw(void (*print)(int x, int y, const char *s))
             print(0x10, 0x10 + 8 * i, ptr_str(OE_MOTION_NAMES, i, 4));
         }
         motion_table(print, g.mo.table);
+    } else if (mode == MO_PLAY) {
+        static const int frames[7] = {0, 1, 2, 4, 8, 16, 32};
+        const OkeMotion *m = &g.om;
+        /* the place in cm, the speed and the turn a frame, the walk's own move */
+        float dt = g.frame_dt, v[12] = {g.at.x * 100, g.at.h * 100, g.at.y * 100, m->vx * 100 * dt, m->vz * 100 * dt, m->vy * 100 * dt,
+                                        0, -m->omega * dt, 0, m->walk[0] * 100, m->walk[1] * 100, m->walk[2] * 100};
+        for (int i = 0; i < 12; i++) {
+            snprintf(line, sizeof line, str(k_play_row[i]), (int)(v[i] >= 0.0f ? v[i] + 0.5f : v[i] - 0.5f));
+            print(0x160, 0xAC + 8 * i, line);
+        }
+        for (int i = 0; i < 8; i++)
+            print(0, 0xCC + 8 * i, str(k_play_help[i]));
+        snprintf(line, sizeof line, str(OE_STR_O_MODE), str(g.sp_mode ? OE_STR_MOTION : OE_STR_PHYSICS));
+        print(0x80, 0xCC, line);
+        snprintf(line, sizeof line, str(OE_STR_P_MODE), str(m->airborne ? OE_STR_FLY : OE_STR_STAND));
+        print(0x80, 0xD4, line);
+        snprintf(line, sizeof line, str(OE_STR_SPEED), frames[g.sp_speed]);
+        print(0x80, 0xDC, line);
+        snprintf(line, sizeof line, str(OE_STR_LOOP), g.sp_loop);
+        print(0x80, 0xE4, line);
     } else if (mode == MO_ATTR) {
         int a = g.list[g.mo.cmd][1];
         print(0, 0x20, str(k_attr_name[a >= 0 && a < 5 ? a : 4]));
@@ -2480,6 +2714,7 @@ bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick
         for (int i = 0; i < 3; i++)
             g.rot[i] = wrap_angle(g.rot[i]);
     }
+    oke_frame(dt);
     if (g.mode == M_ASSEMBLY)
         assembly_step(pad);
     else if (g.mode == M_MOTION)
@@ -2626,6 +2861,54 @@ static void grid_draw(uint32_t color)
         }
 }
 
+/* The OKE's matrix (CBattleOke +0x30) as the model matrix */
+static void place_matrix(void)
+{
+    ScePspFVector3 at = {g.at.x, g.at.h, g.at.y};
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumTranslate(&at);
+    sceGumRotateY((180.0f - g.at.heading) * (OE_PI / 180.0f));
+}
+
+/* The trails, on layer 0 as the editor's constructor puts them on its draw list
+ * (FUN_0883d294, FUN_0883d408): a point at each of the TIPTOE places' last 20 places
+ * (FUN_08b225c0), white, red where the foot was planted; and for each ATTACK segment,
+ * while a 0x20a arms it, the area it swept in the last frame, white, half see-through at
+ * the segment to nothing where it was (FUN_08b22a34). */
+static void trails_draw(void)
+{
+    struct Vert { uint32_t color; float v[3]; };
+    int n = 0;
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+    struct Vert *v = sceGuGetMemory((int)(SDL_arraysize(g.foot) * sizeof *v));
+    if (!v)
+        return;
+    for (size_t i = 0; i < SDL_arraysize(g.foot); i++)
+        if (g.foot[i].color) {
+            v[n].color = g.foot[i].color;
+            memcpy(v[n++].v, g.foot[i].v, sizeof v[0].v);
+        }
+    if (n)
+        sceGuDrawArray(GU_POINTS, GU_COLOR_8888 | GU_VERTEX_32BITF, n, NULL, v);
+    for (int i = 0; i < OKE_DATA_ATTACKS; i++) {
+        static const int order[8] = {0, 1, 2, 3, 1, 0, 3, 2}; /* front, then back */
+        if (!g.swing[i].armed || !(v = sceGuGetMemory(8 * sizeof *v)))
+            continue;
+        for (int j = 0; j < 8; j++) {
+            int c = order[j];
+            v[j].color = c < 2 ? 0x80FFFFFFu : 0x00FFFFFFu;
+            memcpy(v[j].v, c < 2 ? g.swing[i].now[c] : g.swing[i].was[c - 2], sizeof v[0].v);
+        }
+        sceGuDrawArray(GU_TRIANGLE_STRIP, GU_COLOR_8888 | GU_VERTEX_32BITF, 8, NULL, v);
+    }
+}
+
 /* The camera's look-at (FUN_089ef198 at 0x089f0894) as the GU_VIEW matrix */
 static void camera_view(void)
 {
@@ -2659,8 +2942,7 @@ static void axes_draw(const OkeSkel *k)
     g.bone = b;
     int parent = b < OKE_BONES ? g.sc->parent[b] : -1;
     ScePspFMatrix4 pw;
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
+    place_matrix();
     if (parent >= 0 && parent != b &&
         okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, parent, &pw)) {
         sceGumLoadMatrix(&pw);
@@ -2814,8 +3096,7 @@ static void bind_arcs_draw(const OkeSkel *k)
 
 static bool bone_matrix(const OkeSkel *k, int bone, ScePspFMatrix4 *m)
 {
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
+    place_matrix();
     return bone >= 0 && bone < okemodel_bone_count(g.model) &&
            okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, bone, m);
 }
@@ -2963,6 +3244,7 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
         sceGuLightColor(0, GU_SPECULAR, 0xFFFFFFFFu);
         sceGuTexFunc(0, 1);
         sceGuTexFilter(1, 1);
+        trails_draw();
         if (g.mode == M_ASSEMBLY && g.as_mode == AS_LINK)
             link_marker_draw(&k); /* draw list layer 0, before the OKE */
         if (g.mode == M_ASSEMBLY && (g.as_mode == AS_BIND || g.as_mode == AS_BIND_ASK))
@@ -2992,6 +3274,7 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
                 okemodel_set_bone_color(g.model, g.bone, 0xFF0000FFu);
         }
         sceGuEnable(GU_LIGHTING);
+        place_matrix();
         okemodel_draw_skel(g.model, k.root, (const float (*)[4])k.q, OKE_BONES, g.broken);
         axes_draw(&k);
         if (g.mode == M_MOTION && g.mo.mode == MO_MARK && g.mark_shape) {
@@ -3114,6 +3397,35 @@ int okeedit_motion(int *item, int *pose, int *script, int *cmd, int *count)
 }
 const OkeDataPose *okeedit_work(void) { return &g.work; }
 const int16_t *okeedit_command(int i) { return g.list[i]; }
+const OkeMotion *okeedit_play(float place[4], int *speed, int *loop, int *mode)
+{
+    if (place) {
+        place[0] = g.at.x;
+        place[1] = g.at.h;
+        place[2] = g.at.y;
+        place[3] = g.at.heading;
+    }
+    if (speed)
+        *speed = g.sp_speed;
+    if (loop)
+        *loop = g.sp_loop;
+    if (mode)
+        *mode = g.sp_mode;
+    return &g.om;
+}
+int okeedit_interval(void) { return g.open ? g.interval : 1; }
+int okeedit_trail(int foot, int *planted, float last[3])
+{
+    int n = 0;
+    *planted = 0;
+    for (int i = 20 * foot; i < 20 * foot + 20; i++) {
+        n += g.foot[i].color != 0;
+        *planted += g.foot[i].color == 0xFF0000FFu;
+    }
+    memcpy(last, g.foot[20 * foot + (g.foot_at + 19) % 20].v, 3 * sizeof(float));
+    return n;
+}
+bool okeedit_swing(int attack) { return g.swing[attack].armed; }
 const float *okeedit_mark(void) { return g.mark; }
 void okeedit_skel(OkeSkel *k) { drawn_skel(k); }
 int okeedit_drawn_bones(void) { return g.sc ? g.sc->n_bones : 0; }

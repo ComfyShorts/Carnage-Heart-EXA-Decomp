@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE, ASSEMBLY and MOTION (but for its S PLAY) work (see below). ACTION and MOTION_TEST aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE, ASSEMBLY and MOTION work (see below). ACTION and MOTION_TEST aren't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -439,8 +439,8 @@ repeats. They do nothing in the camera mode.
   odd circle is the game's own code, not a port bug.
 - **EXT**: WEIGHT (50-200, steps of 10), A, B and C (0-99, steps of 10), GRAVITY (A,
   B or C), ALTITUDE (0-100) and FORM (2LEG, 4LEG, HOVER, TANK, FLY). Nothing changes on
-  screen: these values are for the editor's ACTION and MOTION_TEST tools, which aren't
-  ported yet. They stay as set until you leave OKE EDIT, also across loads. **Cross**
+  screen here: MOTION's S PLAY moves the OKE by them (ACTION and MOTION_TEST will too,
+  but aren't ported yet). They stay as set until you leave OKE EDIT, also across loads. **Cross**
   or **select** go back; circle does nothing here.
 
 **ASSEMBLY** edits the loaded OKE's skeleton: its bones (each bone draws one part of
@@ -552,10 +552,32 @@ the OKE.
 | LOOP to S TYPE | Put that command into the list, before the chosen place |
 | ATTR | Left / right change the chosen command's attribute: WEIGHT, ATTR A, B, C or NO (its colour in the list). Cross goes back |
 | DELETE | Takes the chosen command out of the list |
-| S PLAY | **Not ported yet** |
+| S PLAY | Plays the command list on the OKE (see **S PLAY** below) |
 | S ENTER / S LOAD | Keep the list as the chosen script / take the chosen script as the list. An empty list isn't kept |
 | S DEL | Empties the chosen script and clears the poses only it uses, after a question in Japanese (on No) |
 | MARK | Stands a see-through model at the middle of the grid and sets its size (0.1 to 10): left / right X, up / down Y, **cross** + up / down Z (its text says left / right, as in the game). Circle goes back and takes it away |
+
+**S PLAY** runs the command list on the OKE at 30 frames a second, with the battle's
+movement: the OKE walks, jumps and attacks over the grid. Its speeds and place are on
+the right (cm, cm a frame, degrees). White points trail each TIPTOE place (red while a
+command marks that foot as planted), and an ATTACK command shows the area its line
+sweeps. EXT's values change the movement.
+
+| Buttons | What it does |
+|---------|--------------|
+| **Circle** | Plays the list from the top |
+| **Square** | Stops and puts the OKE back in the middle |
+| **Cross** | Puts it back and returns to MOTION's menu |
+| **Left / right** (held) | Turn the OKE |
+| **L** + left / right | SPEED: 1 is normal, 2, 4, 8, 16 and 32 are that many times slower, 0 stands still |
+| **L** + circle | One step, with SPEED 0 |
+| **L** + up / down | LOOP, 0 to 16: how many times a LOOP command without a count of its own goes back (0 = it doesn't) |
+| **L** + triangle | MODE: with the physics, or the poses alone in place |
+
+- The camera doesn't follow the OKE. Press **start** and move it (see the camera mode).
+- Not ported: the sounds of footsteps, attacks and SE commands, EFFECT's light, and the
+  WEAPON and EVENT commands (they do nothing here).
+- Not certain: when an OKE of FORM FLY counts as landed. Not compared with PPSSPP.
 
 **WRITE** asks, in Japanese, "Save the current state. This overwrites the saved data.
 OK?" (it starts on Yes). Yes writes the OKE's whole text file: the paint COLOR kept,

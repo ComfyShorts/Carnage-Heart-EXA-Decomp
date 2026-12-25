@@ -50,6 +50,15 @@ const struct OkeDataPose *okeedit_work(void);
 const int16_t *okeedit_command(int i);
 const float *okeedit_mark(void);
 void okeedit_skel(OkeSkel *k);
+/* S PLAY: the motion; where the OKE is drawn (x, y, z, heading: 180 faces +z), the speed
+ * (0-6), the loop count, the mode (0 PHYSICS, 1 MOTION). */
+const OkeMotion *okeedit_play(float place[4], int *speed, int *loop, int *mode);
+/* A TIPTOE place's trail: its points, the planted ones among them, the newest's place;
+ * whether an ATTACK segment's swept area shows. */
+int okeedit_trail(int foot, int *planted, float last[3]);
+bool okeedit_swing(int attack);
+/* The vertical blanks a frame it wants: 2 in S PLAY, otherwise 1. */
+int okeedit_interval(void);
 /* The last file WRITE wrote ("" none yet). */
 const char *okeedit_written(void);
 

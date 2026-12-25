@@ -831,7 +831,9 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
         *wait = 0.0f;
         (*pcp)++;
     }
-    for (int guard = 0; (*pcp) < count && guard < 64; guard++) {
+    /* The game has no such limit; an S PLAY list may loop 998 times in one frame. */
+    int most = m->solo ? 100000 : 64;
+    for (int guard = 0; (*pcp) < count && guard < most; guard++) {
         const OkeScriptCmd *c = &base[(*pcp)];
         float t = seconds(m, c);
         switch (c->cmd) {
@@ -931,7 +933,35 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
             break;
         case 0x211: /* holds */
             return;
+        case 0x210: /* the script's type (+0x188): 1 and 3 play poses in the weapon layer */
+            if (m->solo)
+                m->pose_type = c->value;
+            (*pcp)++;
+            break;
         default:
+            if (c->cmd < 0x200 && m->solo) {
+                /* A pose of 0 frames has no blend (FUN_08a6cd6c: s stays 0) and no wait
+                 * (FUN_0884922c), so the body stays as it is and the next command runs in
+                 * the same frame. The battle's code below waits a frame for one instead. */
+                if (m->pose_type == 1 || m->pose_type == 3) {
+                    m->wfrom = m->cur;
+                    m->wpose = c->cmd;
+                    m->wblend_total = m->wblend_left = t;
+                    m->wblend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
+                    m->wlayer = true;
+                } else {
+                    m->from = m->cur;
+                    m->pose = c->cmd;
+                    m->blend_total = m->blend_left = t;
+                    m->blend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
+                }
+                if (t > 0.0f) {
+                    *wait = t;
+                    return;
+                }
+                (*pcp)++;
+                break;
+            }
             if (c->cmd < 0x200 && layer) {
                 /* FUN_088486e0 with layer 1 -> FUN_08a6c240: the layer starts from the
                  * skeleton as it stands (both layers included) and goes on (+0x1468 = 0).
@@ -965,7 +995,7 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
                 *wait = t > 0.0f ? t : 1.0f / 30.0f;
                 return;
             }
-            (*pcp)++; /* 0x207/0x20c-0x20e/0x210: not modelled */
+            (*pcp)++; /* 0x207/0x20c/0x20d: not modelled */
             break;
         }
     }
@@ -990,7 +1020,9 @@ static void blend_step(OkeMotion *m, float st)
     OkeSkel to;
     oke_skel_pose(m->s, m->pose, &to);
     uint32_t skip = pose_skip(m->s, m->pose);
-    if (m->blend_left <= 0.0f || m->blend_total <= 0.0f) {
+    if (m->solo && m->blend_total <= 0.0f) {
+        m->cur = m->from; /* a pose of 0 frames: no blend */
+    } else if (m->blend_left <= 0.0f || m->blend_total <= 0.0f) {
         skel_blend(&m->from, &to, 1.0f, skip, &m->cur);
     } else {
         m->blend_left -= st;
@@ -1055,6 +1087,7 @@ static void ext_step(OkeMotion *m)
 static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_old)
 {
     const OkeScripts *s = m->s;
+    m->walk[0] = m->walk[1] = m->walk[2] = 0.0f;
     if (!m->skel_ok || s->n_feet == 0)
         return 0.0f;
     float lift = 0.0f;
@@ -1096,6 +1129,9 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
             *x += mx;
             *y += my;
             m->h -= dz / (float)n;
+            m->walk[0] = mx;
+            m->walk[1] = -dz / (float)n;
+            m->walk[2] = my;
         }
     }
     for (int i = 0; i < s->n_feet; i++) {
@@ -1104,6 +1140,23 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
     }
     m->foot_w_ok = true;
     return lift;
+}
+
+/* FUN_088405fc's first half: where the feet are before the step's pose change
+ * (+0xb0b0), for walk_step to measure from. The battle keeps the last step's instead,
+ * which counts the body's turn too. */
+static void feet_note(OkeMotion *m, float heading)
+{
+    if (!m->skel_ok || m->s->n_feet == 0)
+        return;
+    float frame[OKE_BONES][12], f[3];
+    skel_frames(m->s, &m->cur, frame);
+    for (int i = 0; i < m->s->n_feet; i++) {
+        foot_at(m->s, frame, i, f);
+        oke_body_to_field(0.0f, 0.0f, heading, f, m->foot_w[i]);
+        m->foot_y[i] = f[1];
+    }
+    m->foot_w_ok = true;
 }
 
 /* FUN_0884df08 (from FUN_088407a0, once a game frame from FUN_0884c818, after the
@@ -1165,6 +1218,8 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             target = world - m->ground + sinf(m->air_time / 0.3f) * 0.2f;
         } else {
             target = m->altitude + sinf(m->air_time / 0.3f) * 0.05f;
+            if (m->solo && m->move_type != 2) /* EXT's altitude on a walker or tank: no bob */
+                target = m->altitude - m->ground;
         }
         float ratio = (target + m->alt_k - (m->h + m->vz * st)) / m->alt_k;
         ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
@@ -1176,7 +1231,16 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * then the spin's brake, and the velocity's too unless the body is a walker
      * (+0xb6b0 0 or 1). Turning against the spin keeps both. A 0x206 brake b while it
      * runs adds to each: brake + (1 - brake) x b (+0xb67c / +0xb680). */
-    float brake = !pushed && !m->airborne ? GROUND_BRAKE : 0.0f;
+    float ground_brake = GROUND_BRAKE;
+    if (m->solo && m->move_type == 3) {
+        /* A tank rolls: along its facing only 0.07 of the brake is left, all of it from
+         * 60 degrees off. The battle's port doesn't have this (found with S PLAY). */
+        float v = sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz);
+        float along_v = v > 0.0f ? fabsf(m->vx * sinf(*heading * DEG) - m->vy * cosf(*heading * DEG)) / v : 0.0f;
+        float off = (1.0f - along_v) * 2.0f;
+        ground_brake *= (off > 1.0f ? 1.0f : off) * 0.93f + 0.07f;
+    }
+    float brake = !pushed && !m->airborne ? ground_brake : 0.0f;
     float spin_brake = brake;
     if (spun && along) {
         spin_brake = 0.0f;
@@ -1222,7 +1286,9 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             m->vy -= f * vn * ny;
         }
     }
-    float h_old = m->h;
+    float h_old = m->h, facing = *heading;
+    if (m->solo)
+        feet_note(m, facing);
     *x += m->vx * st;
     *y += m->vy * st;
     m->h += m->vz * st;
@@ -1232,7 +1298,7 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
     /* FUN_0884f434 before the ground test: the planted feet move the body (up and
      * down too), and the deepest of them under the body's place (+0xb104) is how
      * high the place stands over the ground when it touches. */
-    float lift = walk_step(m, x, y, *heading, h_old);
+    float lift = walk_step(m, x, y, m->solo ? facing : *heading, h_old);
     /* FUN_0884df08 measures the ground (FUN_08840018) under the place after the
      * move and the feet's step and keeps the world height (+0x74): the port's
      * height over the ground takes the ground's change. */
@@ -1305,4 +1371,64 @@ void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading)
         *heading -= 360.0f;
     while (*heading < -180.0f)
         *heading += 360.0f;
+}
+
+/* ---- OKE EDIT's S PLAY ---- */
+
+void oke_motion_list_reset(OkeMotion *m, const OkeScripts *s)
+{
+    oke_motion_reset(m, s);
+    m->solo = true;
+    m->blend_total = 1.0f; /* COkeMotion::Start (FUN_08a6bddc): pose 0, blending from itself */
+    m->pc = s ? s->count[0] : 0;
+    m->airborne = true; /* +0xb6ac = 1 (CBattleOke's constructor) */
+}
+
+void oke_motion_list_start(OkeMotion *m, int loops)
+{
+    if (!m->s)
+        return;
+    end_pushes(m);
+    m->script = 0;
+    m->pc = 0;
+    m->wait = 0.0f;
+    m->loop_count = loops;
+    m->loop_key = 0; /* +0x24 (FUN_08849334) */
+    memset(m->trigger, 0, sizeof m->trigger);
+    m->trigger_pod = 0;
+    /* FUN_08858c30: a script that starts with 0x210 has its type from the start */
+    const OkeScriptCmd *c = m->s->count[0] > 0 ? &m->s->cmds[m->s->first[0]] : NULL;
+    m->pose_type = c && c->cmd == 0x210 ? c->value : 0;
+}
+
+void oke_motion_list_stop(OkeMotion *m, float altitude)
+{
+    end_pushes(m);
+    m->loop_count = m->loop_key = 0;
+    m->vx = m->vy = m->vz = m->omega = 0.0f;
+    m->walk[0] = m->walk[1] = m->walk[2] = 0.0f;
+    m->h = altitude;
+    m->airborne = true;
+    m->wlayer = false; /* FUN_08a6c300 */
+}
+
+void oke_motion_list_physics(OkeMotion *m, float dt, bool physics, float *x, float *y, float *heading)
+{
+    if (!m->s || dt <= 0.0f)
+        return;
+    if (physics) {
+        physics_step(m, dt, x, y, heading);
+    } else {
+        blend_step(m, dt);
+        ext_step(m);
+    }
+    while (*heading > 180.0f)
+        *heading -= 360.0f;
+    while (*heading < -180.0f)
+        *heading += 360.0f;
+}
+
+void oke_motion_list_run(OkeMotion *m, float dt, float heading)
+{
+    run_script(m, dt, heading, 0);
 }

@@ -58,5 +58,7 @@ void render_end_frame(Render *r);
 
 /* FUN_08b20568: vertical blanks per frame (the main loop's time step). */
 int render_interval(const Render *r);
+/* FUN_08b20560: the minimum vertical blanks a frame (1: 60 frames a second, 2: 30). */
+void render_set_interval(Render *r, int interval);
 
 #endif

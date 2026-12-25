@@ -275,6 +275,13 @@ typedef struct OkeMotion {
      * sets it every frame to point the weapon mounts and the turret at the target. */
     float ext_w[OKE_BONES];
     float ext_q[OKE_BONES][4];
+    /* The walk's move of the last step (+0xb5c0): field x, up, field y. */
+    float walk[3];
+    /* OKE EDIT's S PLAY (oke_motion_list_*): one script played on its own, without
+     * CBattleOkeAction. The commands then run by the letter where the battle's port
+     * takes a short cut, see run_script. pose_type is the script's type (+0x188). */
+    bool solo;
+    int pose_type;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
@@ -298,5 +305,17 @@ bool oke_motion_weapon_done(const OkeMotion *m);
 
 /* One frame: the script runs until it waits, then the physics moves x, y, heading. */
 void oke_motion_step(OkeMotion *m, float dt, float *x, float *y, float *heading);
+
+/* OKE EDIT's S PLAY: the motion plays s's script 0 and nothing else (no idle script).
+ * _reset: at rest in pose 0, no script running (its pc at the end). _start: script 0
+ * from the top (FUN_08858b2c, FUN_088484a8), `loops` for +0x20. _stop: FUN_0883ebb8,
+ * all but the place and heading, `altitude` up. _physics: one frame of dt of the pose
+ * blend (FUN_088405fc) and, with `physics`, FUN_088407a0. _run: the script's turn
+ * (FUN_088597e8), after it; dt is the time _physics just took (0: none). */
+void oke_motion_list_reset(OkeMotion *m, const OkeScripts *s);
+void oke_motion_list_start(OkeMotion *m, int loops);
+void oke_motion_list_stop(OkeMotion *m, float altitude);
+void oke_motion_list_physics(OkeMotion *m, float dt, bool physics, float *x, float *y, float *heading);
+void oke_motion_list_run(OkeMotion *m, float dt, float heading);
 
 #endif
