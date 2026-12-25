@@ -152,7 +152,10 @@ static void parse(Ctx *c, const uint8_t *p, const uint8_t *end, int parent_type)
  * u32 total, CLUT and image sizes, u16 header size, u16 colours, u8 format, mipmaps,
  * CLUT type, image type, u16 width, height; then the pixels, then the CLUT. Only
  * what these files use is read: 4- or 8-bit indexes (types 4 / 5), one level, a
- * 32-bit CLUT (type 3, R G B A with A 0-255) in order. */
+ * 32-bit CLUT (type 3, R G B A). The CLUT's alpha runs to 0x80 = opaque, as on the PS2:
+ * the runtime makes it a * 255 / 128, at most 255 (FUN_08b5a658), and puts a
+ * 256-colour CLUT back in order unless its type has bit 7 (FUN_08b5a888: in each group
+ * of 32 the second and third 8 change places). */
 static Picture *tim2_picture(const char *name, const uint8_t *d, int32_t size, const uint8_t *end)
 {
     if (size < 16 + 48 || d + size > end)
@@ -166,6 +169,16 @@ static Picture *tim2_picture(const char *name, const uint8_t *d, int32_t size, c
         return NULL;
     uint32_t pal[256] = {0};
     memcpy(pal, h + hs + img, 4u * colours);
+    for (int i = 0; i < colours; i++) {
+        uint32_t a = (pal[i] >> 24) * 255u >> 7;
+        pal[i] = (pal[i] & 0xFFFFFFu) | (a < 255u ? a : 255u) << 24;
+    }
+    if (colours == 256 && !(clut_type & 0x80))
+        for (int i = 8; i < 256; i += (i & 7) == 7 ? 25 : 1) {
+            uint32_t t = pal[i];
+            pal[i] = pal[i + 8];
+            pal[i + 8] = t;
+        }
     return picture_from_pixels(name, type, w, ht, h + hs, pal);
 }
 

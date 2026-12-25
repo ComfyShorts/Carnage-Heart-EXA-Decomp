@@ -790,9 +790,6 @@ nothing you save here changes a battle.** To undo a save, delete the file.
 Limits:
 
 - Set Cast Shadow has no visible effect yet, in the tool or in battles.
-- The walkers have holes: the port leaves out most of their pictures (their see-through
-  value is stored on the PS2's scale, where 128 is solid). Fixing it changes some battle
-  scenery too, so it comes in its own pull request.
 - It wasn't read whether the game lights the walkers; the port does.
 - Not compared with PPSSPP.
 
