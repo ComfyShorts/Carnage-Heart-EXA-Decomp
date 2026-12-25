@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Solid pictures in some models were half see-through
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-tim2-alpha` (not merged)
+- **What changed:** `src/game/gmo.c`: a TIM2 picture's alpha goes from the PS2's scale
+  (128 = solid) to the PSP's (255 = solid). New test `gmo_tim2` checks six models from
+  the disc.
+- **Why:** found while porting STAGE GENERATE. A tower on map 8, rubble on map 9, some
+  tree parts on map 19 and six effect models use such pictures. They were drawn half see-through.
+- **Real or guess or not tested:** read from the export (FUN_08b5a658, FUN_08b5a888).
+  Cloud pictures before and after checked: the tower no longer shows its back wall
+  through the front. The lockstep hash is the same. Not tested on Windows yet. Not
+  compared with PPSSPP.
+- **How to test:** `--gmo land/map08/map08_build02.gmo` shows the tower;
+  `--mission 43` is a battle on map 19 (trees).
+- **Docs updated:** `docs/battle.md`, `docs/mod-features/debug-menu.md`
+
 ## 2026-12-25: Debug menu LAND > STAGE OBJECT EDIT
 
 - **Date:** 2026-12-25
