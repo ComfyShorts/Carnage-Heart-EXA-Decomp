@@ -48,6 +48,7 @@
 #include "okemodel.h"
 #include "debug_okeedit.h"
 #include "debug_stagegen.h"
+#include "debug_stageobj.h"
 
 bool g_debug_menu;
 
@@ -69,6 +70,7 @@ typedef enum {
     IT_NET_PLAY,
     IT_OKE_EDIT,
     IT_STAGE_GENERATE,
+    IT_STAGE_OBJECT,
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
@@ -122,7 +124,7 @@ static const Item k_system[] = {
 };
 /* FUN_08ae6ed8 */
 static const Item k_land[] = {
-    {S(0x08c426d8u), IT_NONE, NULL}, /* STAGE OBJECT EDIT (FUN_08af15d8) */
+    {S(0x08c426d8u), IT_STAGE_OBJECT, NULL}, /* STAGE OBJECT EDIT (FUN_08af15d8, debug_stageobj.c) */
     {S(0x08c413ccu), IT_STAGE_GENERATE, NULL}, /* STAGE GENERATE (FUN_08ae70d8, debug_stagegen.c) */
 };
 /* FUN_08aa2d5c */
@@ -1670,6 +1672,10 @@ static void draw(void *ctx)
         stagegen_draw(debug_print, debug_print_color);
         return;
     }
+    if (stageobj_is_open()) {
+        stageobj_draw();
+        return;
+    }
     if (g.osk) {
         ui_fill(0, 0, 480, 272, 0xFF000000);
         osk_draw();
@@ -1824,6 +1830,7 @@ void debug_menu_start(void)
     g.adv_flag = false;
     okeedit_close();
     stagegen_close();
+    stageobj_close();
     g.dialog_test = false;
     g.model = false;
     prim_test_close();
@@ -1978,6 +1985,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         stagegen_step(dt, pad);
         return DEBUG_MENU_RUNNING;
     }
+    if (stageobj_is_open()) {
+        stageobj_step(dt, pad, g.stick_lx, g.stick_ly);
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -2043,6 +2054,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_STAGE_GENERATE:
             stagegen_open();
+            break;
+        case IT_STAGE_OBJECT:
+            stageobj_open();
             break;
         case IT_ADV_FLAG:
             g.adv_flag = true;
