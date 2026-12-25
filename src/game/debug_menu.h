@@ -103,5 +103,7 @@ const char *debug_pad_line(int row);
 /* The 8 x 8 debug font (FUN_08b78250's glyphs at 0x08c50e78, a byte a row, the lowest
  * bit on the left): row r of character c. */
 unsigned debug_font_row(int c, int r);
+/* The game's debug print (FUN_08b78250) in a colour. */
+void debug_print_color(int x, int y, uint32_t color, const char *s);
 
 #endif

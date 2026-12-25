@@ -210,6 +210,15 @@ static void quat_mat(const float q[4], float m[12])
     m[9] = m[10] = m[11] = 0.0f;
 }
 
+void oke_skel_angles(const float a[3], float q[4]) /* Y, then X, then Z, as okemodel_draw turns */
+{
+    float m[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, r[12];
+    mat_rot(1, a[1], r); mat_mul(m, r, m);
+    mat_rot(0, a[0], r); mat_mul(m, r, m);
+    mat_rot(2, a[2], r); mat_mul(m, r, m);
+    mat_quat(m, q);
+}
+
 void oke_skel_pose(const OkeScripts *s, int pose, OkeSkel *out)
 {
     memset(out, 0, sizeof *out);
@@ -222,14 +231,8 @@ void oke_skel_pose(const OkeScripts *s, int pose, OkeSkel *out)
         return;
     }
     memcpy(out->root, s->pose_root[pose], sizeof out->root);
-    for (int b = 0; b < s->n_bones; b++) { /* Y, then X, then Z, as okemodel_draw turns */
-        const float *a = s->pose_rot[pose][b];
-        float m[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, r[12];
-        mat_rot(1, a[1], r); mat_mul(m, r, m);
-        mat_rot(0, a[0], r); mat_mul(m, r, m);
-        mat_rot(2, a[2], r); mat_mul(m, r, m);
-        mat_quat(m, out->q[b]);
-    }
+    for (int b = 0; b < s->n_bones; b++)
+        oke_skel_angles(s->pose_rot[pose][b], out->q[b]);
 }
 
 static uint32_t pose_skip(const OkeScripts *s, int pose)

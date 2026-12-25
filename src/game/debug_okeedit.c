@@ -1,6 +1,6 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
  * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
- * EDIT": steps 1-3 and ASSEMBLY). See docs/mod-features/debug-menu.md
+ * EDIT": steps 1-4 and MOTION but for S PLAY). See docs/mod-features/debug-menu.md
  * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
@@ -39,7 +39,8 @@
  * then LOAD ends; No or back returns to the list. A fresh select or cross ends LOAD
  * without loading. In the camera mode LOAD draws nothing and reads no buttons.
  *
- * ASSEMBLY (GLOBAL case 0, step 4a): see the block above assembly_open.
+ * ASSEMBLY (GLOBAL case 0, step 4a): see the block above assembly_open. MOTION (case 1,
+ * step 5): see the one above motion_open.
  *
  * COLOR, EQUIPMENT and EXT (the second step): see color_step, equip_step, ext_step.
  * Each draws "*" at (0, 0x10 + 10 row) and its rows at x 0x10.
@@ -50,7 +51,7 @@
  *
  * The view: COkeEdit's scene (as SYSTEM > OKE VIEW's: ambient 0xFF404040, the light at
  * (-5, 10, 5)) holds the OKE (a CBattleOke out of battle: it stands in pose 0, see OKE
- * VIEW in debug_menu.c), the three axis models (common/axis_b/g/r.gmo, colour
+ * VIEW in debug_menu.c, until ASSEMBLY or MOTION lays a pose over it, see ext_pose), the three axis models (common/axis_b/g/r.gmo, colour
  * 0x80FFFFFF) and the grid (16 x 16, colour 0x8000FF00, half see-through green), drawn
  * in that order (draw list layers 1, 2, 4). The camera (FUN_089ef198 at 0x089f0894):
  * a matrix of the target (+0xD6130), the x, y, z turns (+0xD6140, x first) and the
@@ -62,7 +63,7 @@
  * The axis models sit on the bone +0x84 (clamped to the model's bones), only while the
  * OKE has bones: at the bone's offset from its parent (FUN_08a6aed8) in the parent's
  * world matrix (FUN_08a6ae3c), turned by MOTION's angles for that bone (COkeEdit
- * +0xD6190, x / y / z; 0 until MOTION is ported) and scaled by 5: blue y, x, z, then a
+ * +0xD6190, x / y / z) and scaled by 5: blue y, x, z, then a
  * y turn of -pi/2; green y, then a z turn of +pi/2; red y, x. Before the first load
  * there is no OKE, so only the grid shows.
  *
@@ -81,6 +82,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "debug_menu.h"
 #include "font.h"
 #include "gamedata.h"
 #include "gmo.h"
@@ -144,6 +146,29 @@
 #define OE_STR_ATTACK S(0x08c18628u)
 #define OE_STR_WEAPON_ALL S(0x08c185acu) /* "WEAPON 1:%2d,%2d 2:.." */
 #define OE_STR_WEAPON_MOVE S(0x08c185f0u) /* "TRIANGLE SET MOVE BONE" */
+/* MOTION */
+#define OE_CMD_NAMES S(0x08c83e64u)    /* the commands 0x200-0x210's short names */
+#define OE_MOTION_NAMES S(0x08c83ea8u) /* EDIT .. MARK, 31 pointers */
+#define OE_STR_NUM3 S(0x08c18108u)     /* "%3d" */
+#define OE_STR_POSE S(0x08c1810cu)
+#define OE_STR_SCRIPT S(0x08c18114u)
+#define OE_STR_POSE_N S(0x08c18b44u)   /* "POSE %3d" */
+#define OE_STR_SCRIPT_N S(0x08c18b50u) /* "SCRIPT %3d" */
+#define OE_STR_MIX S(0x08c18a1cu)      /* "MIX %d" */
+#define OE_STR_FLAG S(0x08c18a00u)
+#define OE_STR_LR_EDIT S(0x08c18d50u)
+#define OE_STR_X_RETURN S(0x08c18d58u)
+#define OE_STR_MARK S(0x08c18830u)
+#define OE_STR_O_RETURN S(0x08c18884u)
+#define OE_STR_P_DEL_USED S(0x08c18c40u) /* Shift-JIS: a script uses the pose; delete it still? */
+#define OE_STR_P_DEL S(0x08c18ca4u)      /* Shift-JIS: delete the chosen pose? */
+#define OE_STR_S_DEL S(0x08c18cd8u)      /* Shift-JIS: delete the chosen script? */
+#define OE_MARK_FILE S(0x08c19070u)      /* the model MARK shows */
+static const uint32_t k_attr_name[5] = {S(0x08c18d2cu), S(0x08c18d34u), S(0x08c18d3cu), S(0x08c18d44u), S(0x08c18d4cu)};
+static const uint32_t k_pose_row[6] = {S(0x08c18a24u), S(0x08c18a3cu), S(0x08c18a54u),
+                                       S(0x08c18a6cu), S(0x08c18a80u), S(0x08c18a94u)};
+static const uint32_t k_tiptoe_y[4] = {S(0x08c18aa8u), S(0x08c18abcu), S(0x08c18ad0u), S(0x08c18ae4u)};
+static const uint32_t k_mark_row[3] = {S(0x08c1883cu), S(0x08c18854u), S(0x08c1886cu)}; /* "%2.1f" */
 /* ATTACK's rows (start x, y, z, end x, y, z) and WEAPON's size rows */
 static const uint32_t k_attack_row[6] = {S(0x08c1824cu), S(0x08c18264u), S(0x08c1827cu),
                                          S(0x08c18294u), S(0x08c182acu), S(0x08c182c4u)};
@@ -175,9 +200,9 @@ static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e
 #define OE_STEP_TURN 0.7853982f /* L + d-pad: pi / 4 */
 #define OE_STEP_MOVE 5.0f       /* L + d-pad: 5 (0x08c18ee8, a double) */
 
-enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
+enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_MOTION = 6, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
        M_WRITE_ASK = 12 };
-enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
+enum { ITEM_ASSEMBLY = 0, ITEM_MOTION = 1, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
 /* ASSEMBLY's modes (+0x14) and its menu's items */
 enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_BBOX = 6,
@@ -190,6 +215,13 @@ enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_
        AS_CENTER_ITEM = 11, AS_SYMMETRY_ITEM = 12, AS_BROKEN = 13, AS_SCALE_ITEM = 14,
        AS_DEL = 15 };
 #define AS_ITEMS 16
+/* MOTION's modes (+0x14) and its menu's items; items 7-0x17 put a command in the list */
+enum { MO_START = 0, MO_MENU = 1, MO_ATTR = 2, MO_PLAY = 3, MO_EDIT = 4, MO_MIX = 5, MO_FLAG = 6, MO_S_DEL_ASK = 7,
+       MO_P_DEL_ASK = 8, MO_MARK = 9 };
+enum { MO_EDIT_ITEM = 0, MO_ENTER_ITEM = 1, MO_PLAY_ITEM = 2, MO_REVERSE_ITEM = 3, MO_MIX_ITEM = 4, MO_FLAG_ITEM = 5,
+       MO_P_DEL_ITEM = 6, MO_ATTR_ITEM = 0x18, MO_DELETE_ITEM = 0x19, MO_S_PLAY_ITEM = 0x1A, MO_S_ENTER_ITEM = 0x1B,
+       MO_S_LOAD_ITEM = 0x1C, MO_S_DEL_ITEM = 0x1D, MO_MARK_ITEM = 0x1E };
+#define MO_ITEMS 31
 
 static struct {
     bool open;
@@ -216,6 +248,28 @@ static struct {
     /* ATTACK's four line objects (+0x770): their matrix and ends are only set while the
      * entry has a bone, so a deleted entry's line stays where it was */
     struct { ScePspFMatrix4 m; float v[6]; bool set; } as_line[OKE_DATA_ATTACKS];
+    /* MOTION (0x420 object): its mode (+0x14) and the one its last frame drew, the pose's
+     * and script's table (first number and row, +0x1C-0x28), the menu's item (+0x2C), the
+     * list's place (+0x30), the bone (+0x38), MIX's share and start (+0x3C, +0x1E0), B
+     * FLAG's place and the bone before it (+0x44, +0x48) */
+    struct {
+        int mode, drawn, table; /* table: 0 the poses' numbers, 1 the scripts' (L and R held) */
+        int pose_top, pose_row, script_top, script_row;
+        int item, cmd, bone, mix, flag, saved_bone;
+        OkeDataPose mix_from;
+    } mo;
+    /* COkeEdit's part of it: the chosen pose and script (+0xD6104, +0xD6108), MARK's size
+     * (+0xD6160), the work pose (+0xD6170), the command list (+0xD63B0) */
+    int pose_at, script_at;
+    float mark[3];
+    OkeDataPose work;
+    int16_t list[OKE_DATA_COMMANDS][4];
+    int n_list;
+    /* The pose drawn: the script's (pose 0 as loaded), and COkeMotion's ext pose over it
+     * once a tool has set it (until the next LOAD) with the bones it leaves alone */
+    OkeSkel base_skel, ext_skel;
+    uint32_t ext_skip;
+    bool ext_on;
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -244,6 +298,7 @@ static struct {
     Gmo *axis[3]; /* red, green, blue */
     Gmo *box_shape;   /* common/simple.gmo's model 3 (FUN_08b223ac(.., 3)): a wire cube */
     Gmo *point_shape; /* its model 4 */
+    Gmo *mark_shape;  /* MARK's model (+0xD60A0) */
 } g;
 
 static const char *str(uint32_t a)
@@ -303,6 +358,45 @@ static void model_free(void)
     g.body = -1;
 }
 
+/* A pose as a skeleton (FUN_0885abf4): its place, and its first n_bones bones' angles;
+ * the other bones aren't turned. */
+static void pose_skel(const OkeDataPose *p, OkeSkel *k)
+{
+    memset(k, 0, sizeof *k);
+    memcpy(k->root, p->translate, sizeof k->root);
+    for (int b = 0; b < OKE_BONES; b++) {
+        k->q[b][3] = 1.0f;
+        if (b < p->n_bones && b < OKE_DATA_POSE_BONES)
+            oke_skel_angles(p->rotate[b], k->q[b]);
+    }
+}
+
+/* COkeMotion's "ext pose" (+0x230) at weight 1 (FUN_08a6c04c, FUN_08a6c090): the pose
+ * laid over the script's. NULL for a pose without any turn. */
+static void ext_pose(const OkeDataPose *p)
+{
+    static const OkeDataPose rest;
+    pose_skel(p ? p : &rest, &g.ext_skel);
+    g.ext_skip = 0;
+    for (int b = 0; p && b < p->n_bones && b < OKE_DATA_POSE_BONES; b++)
+        if (p->flag[b])
+            g.ext_skip |= 1u << b;
+    g.ext_on = true;
+}
+
+/* The skeleton drawn (FUN_08a6b8ac): the ext pose where it is on, but its flagged bones
+ * keep the script's pose, which is the OKE's pose 0. */
+static void drawn_skel(OkeSkel *k)
+{
+    *k = g.base_skel;
+    if (!g.ext_on)
+        return;
+    memcpy(k->root, g.ext_skel.root, sizeof k->root);
+    for (int b = 0; b < OKE_BONES; b++)
+        if (!(g.ext_skip >> b & 1))
+            memcpy(k->q[b], g.ext_skel.q[b], sizeof k->q[b]);
+}
+
 /* LOAD's Yes: the defaults, then the file (FUN_0885bd14, oke_data.c), the body and
  * pattern, and the OKE drawn (FUN_0885b794).
  *
@@ -332,6 +426,9 @@ static void load_oke(int body, int pattern)
     g.pattern = pattern;
     g.sc = oke_scripts_get(body);
     g.model = okemodel_load(body, pattern);
+    /* COkeMotion::Start (FUN_08a6bddc): pose 0, the ext pose's weights 0 */
+    oke_skel_pose(g.sc, 0, &g.base_skel);
+    g.ext_on = false;
     if (g.model) {
         okemodel_set_battle_weapons(g.model, g.weapons);
         okemodel_set_paint_colors(g.model, g.main, g.accent);
@@ -354,6 +451,8 @@ void okeedit_close(void)
     g.box_shape = NULL;
     gmo_free(g.point_shape);
     g.point_shape = NULL;
+    gmo_free(g.mark_shape);
+    g.mark_shape = NULL;
     g.open = false;
 }
 
@@ -389,6 +488,10 @@ void okeedit_open(void)
             gmo_set_tint(g.axis[i], 0x80FFFFFFu);
     g.box_shape = gmo_load_model(str(OE_SIMPLE_FILE), 3);
     g.point_shape = gmo_load_model(str(OE_SIMPLE_FILE), 4);
+    g.mark_shape = gmo_load(str(OE_MARK_FILE));
+    if (g.mark_shape)
+        gmo_set_tint(g.mark_shape, 0x80FFFFFFu);
+    g.mark[0] = g.mark[1] = g.mark[2] = 1.0f;
     if (!g.box_shape || !g.point_shape)
         SDL_Log("[debug] OKE EDIT: ASSEMBLY's marker shapes are missing");
     SDL_Log("[debug] OKE EDIT: the editor (axis models %s)", g.axis[0] && g.axis[1] && g.axis[2] ? "loaded" : "missing");
@@ -763,6 +866,7 @@ static void as_sync(void)
 static void assembly_open(void)
 {
     g.mode = M_ASSEMBLY;
+    ext_pose(NULL); /* its ctor (FUN_08ba55c8): the OKE without any turn, at the origin */
     g.as_mode = AS_START;
     g.as_cursor = 0;
     g.as_bind_row = 0;
@@ -1099,6 +1203,7 @@ static void assembly_bind(const DebugPad *pad)
         val[r] = (r & 1) ? pi : -pi;
     }
     if (pad->pressed & PSP_CTRL_CIRCLE) {
+        ext_pose(NULL);
         g.as_mode = AS_MENU;
     } else if (pad->pressed & PSP_CTRL_CROSS) {
         if (as_count() > 1) {
@@ -1116,6 +1221,13 @@ static void assembly_bind(const DebugPad *pad)
         lim[5] = val[5];
         if (memcmp(was, lim, sizeof was))
             as_sync();
+        /* the bone turned to the chosen limit, unless that is half a turn */
+        static OkeDataPose turned;
+        memset(&turned, 0, sizeof turned);
+        turned.n_bones = OKE_DATA_POSE_BONES;
+        if (fabsf(val[r]) < pi)
+            turned.rotate[g.as_bone][r / 2] = val[r];
+        ext_pose(&turned);
     }
 }
 
@@ -1666,6 +1778,558 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
     }
 }
 
+static float wrap_angle(float a)
+{
+    if (a < -OE_PI) {
+        a -= (float)(int)(a * 0.15915494f) * 6.2831855f;
+        if (a < -OE_PI)
+            a += 6.2831855f;
+    } else if (a > OE_PI) {
+        a -= (float)(int)(a * 0.15915494f) * 6.2831855f;
+        if (a > OE_PI)
+            a -= 6.2831855f;
+    }
+    return a;
+}
+
+static bool bone_matrix(const OkeSkel *k, int bone, ScePspFMatrix4 *m);
+
+/* ---- MOTION ----
+ *
+ * The pose and script editor (0x420 object, opened by GLOBAL's case 1, update
+ * FUN_08bb0c30). COkeEdit keeps what it works on: the work pose (+0xD6170), the chosen
+ * pose and script (+0xD6104, +0xD6108) and the command list (+0xD63B0, 0x30 places). */
+
+static int wrap_index(int i, int n) { return (i % n + n) % n; }
+
+static void motion_open(void)
+{
+    g.mode = M_MOTION;
+    memset(&g.mo, 0, sizeof g.mo);
+    g.mo.pose_top = g.pose_at - g.pose_at % 8;
+    g.mo.pose_row = g.pose_at;
+    g.mo.script_top = g.script_at - g.script_at % 8;
+    g.mo.script_row = g.script_at;
+    g.mo.bone = g.bone;
+    g.mo.drawn = -1;
+}
+
+/* R held without L: up / down (the pad's repeat) pick the bone, a fresh left or right
+ * switches its broken look. */
+static void motion_bone(const DebugPad *pad)
+{
+    int n = as_count();
+    if (n == 0 || !(pad->held & PSP_CTRL_RTRIGGER) || (pad->held & PSP_CTRL_LTRIGGER))
+        return;
+    if (pad->repeat & PSP_CTRL_UP) {
+        if (++g.mo.bone == n)
+            g.mo.bone = 0;
+    } else if ((pad->repeat & PSP_CTRL_DOWN) && --g.mo.bone < 0) {
+        g.mo.bone = n - 1;
+    }
+    if ((pad->pressed & (PSP_CTRL_RIGHT | PSP_CTRL_LEFT)) && as_bone_ok(g.mo.bone))
+        set_broken(g.mo.bone, !((g.broken >> g.mo.bone) & 1));
+}
+
+/* The pose's and the script's number table: right / left one on, down / up eight. The
+ * row isn't wrapped, only what is picked with it; the table's first number follows. */
+static void motion_number(const DebugPad *pad, int *row, int *top, int *at, int n)
+{
+    if (pad->repeat & PSP_CTRL_RIGHT)
+        ++*row;
+    else if (pad->repeat & PSP_CTRL_LEFT)
+        --*row;
+    else if (pad->repeat & PSP_CTRL_DOWN)
+        *row += 8;
+    else if (pad->repeat & PSP_CTRL_UP)
+        *row -= 8;
+    if (*row < *top)
+        *top -= 8;
+    else if (*top + 0x20 <= *row)
+        *top += 8;
+    *at = wrap_index(*row, n);
+}
+
+/* FUN_08bb07a8: a new command {number, attribute 4, 0, 0} before the chosen place, or
+ * at the end when the end is chosen; nothing when the list is full. */
+static void motion_insert(int cmd)
+{
+    if (g.n_list >= OKE_DATA_COMMANDS)
+        return;
+    int at = g.mo.cmd < g.n_list ? g.mo.cmd : g.n_list;
+    memmove(g.list[at + 1], g.list[at], (size_t)(g.n_list - at) * sizeof g.list[0]);
+    g.list[at][0] = (int16_t)cmd;
+    g.list[at][1] = 4;
+    g.list[at][2] = g.list[at][3] = 0;
+    g.n_list++;
+}
+
+/* Whether a script other than `but` has a command for this pose */
+static bool pose_used(int pose, int but)
+{
+    for (int i = 0; i < OKE_DATA_SCRIPTS; i++)
+        if (i != but)
+            for (int c = 0; c < g.data->script[i].n && c < OKE_DATA_COMMANDS; c++)
+                if (g.data->script[i].cmd[c][0] == pose)
+                    return true;
+    return false;
+}
+
+/* REVERSE: the work pose mirrored. Each CENTER bone's Y and Z angles change sign, and
+ * each SYMMETRY pair swaps its angles with Y and Z's signs changed. */
+static void motion_reverse(void)
+{
+    const OkeDataBody *b = &g.data->b;
+    for (int i = 0; i < OKE_DATA_CENTERS; i++) {
+        int c = b->center[i];
+        if (c < 0 || c >= OKE_DATA_POSE_BONES)
+            continue;
+        g.work.rotate[c][1] = -g.work.rotate[c][1];
+        g.work.rotate[c][2] = -g.work.rotate[c][2];
+    }
+    for (int i = 0; i < OKE_DATA_SYMMETRY; i++) {
+        int l = b->symmetry[i][0], r = b->symmetry[i][1];
+        if (l < 0 || r < 0 || l >= OKE_DATA_POSE_BONES || r >= OKE_DATA_POSE_BONES)
+            continue;
+        const float *a = g.work.rotate[l], *c = g.work.rotate[r];
+        float was_l[3] = {a[0], -a[1], -a[2]}, was_r[3] = {c[0], -c[1], -c[2]};
+        memcpy(g.work.rotate[l], was_r, sizeof was_r);
+        memcpy(g.work.rotate[r], was_l, sizeof was_l);
+    }
+}
+
+/* The menu's circle: 31 items */
+static void motion_item(void)
+{
+    /* items 7-0x17's commands */
+    static const int16_t cmds[17] = {0x209, 0x208, 0x200, 0x201, 0x202, 0x203, 0x204, 0x205, 0x20E,
+                                     0x206, 0x20F, 0x20B, 0x20A, 0x20C, 0x20D, 0x207, 0x210};
+    OkeDataScript *script = &g.data->script[g.script_at];
+    switch (g.mo.item) {
+    case MO_EDIT_ITEM:
+        g.mo.mode = MO_EDIT;
+        break;
+    case MO_ENTER_ITEM:
+        g.data->pose[g.pose_at] = g.work;
+        if (g.pose_at == 0)
+            pose_skel(&g.work, &g.base_skel); /* the script's pose 0 is the new one */
+        break;
+    case MO_PLAY_ITEM:
+        g.work = g.data->pose[g.pose_at];
+        break;
+    case MO_REVERSE_ITEM:
+        motion_reverse();
+        break;
+    case MO_MIX_ITEM:
+        g.mo.mix_from = g.work;
+        g.mo.mode = MO_MIX;
+        break;
+    case MO_FLAG_ITEM:
+        g.mo.mode = MO_FLAG;
+        g.mo.saved_bone = g.mo.bone;
+        break;
+    case MO_P_DEL_ITEM: /* both questions start on No (options 0x110) */
+        ask(str(pose_used(g.pose_at, -1) ? OE_STR_P_DEL_USED : OE_STR_P_DEL), 1);
+        g.mo.mode = MO_P_DEL_ASK;
+        break;
+    case MO_ATTR_ITEM:
+        if (g.n_list && g.mo.cmd != g.n_list)
+            g.mo.mode = MO_ATTR;
+        break;
+    case MO_DELETE_ITEM:
+        if (g.mo.cmd < g.n_list) {
+            memmove(g.list[g.mo.cmd], g.list[g.mo.cmd + 1], (size_t)(g.n_list - g.mo.cmd - 1) * sizeof g.list[0]);
+            g.n_list--;
+            if (g.mo.cmd > g.n_list - 1)
+                g.mo.cmd = g.n_list - 1;
+            if (g.mo.cmd < 0)
+                g.mo.cmd = 0;
+        }
+        break;
+    case MO_S_PLAY_ITEM:
+        g.not_ported = 1;
+        SDL_Log("[debug] OKE EDIT: MOTION's S PLAY isn't ported yet");
+        break;
+    case MO_S_ENTER_ITEM: /* an empty list isn't kept */
+        if (g.n_list) {
+            memcpy(script->cmd, g.list, (size_t)g.n_list * sizeof g.list[0]);
+            script->n = g.n_list;
+        }
+        break;
+    case MO_S_LOAD_ITEM:
+        g.n_list = script->n;
+        memcpy(g.list, script->cmd, (size_t)g.n_list * sizeof g.list[0]);
+        break;
+    case MO_S_DEL_ITEM:
+        ask(str(OE_STR_S_DEL), 1);
+        g.mo.mode = MO_S_DEL_ASK;
+        break;
+    case MO_MARK_ITEM:
+        g.mo.mode = MO_MARK;
+        break;
+    default:
+        motion_insert(cmds[g.mo.item - 7]);
+        break;
+    }
+}
+
+/* Mode 1. L held: the pose's table, where circle puts the pose in the command list; L and
+ * R: the script's; neither: the menu (up / down), the list's place (left / right), and
+ * with triangle or square held the chosen command's two numbers (0-998). A fresh select
+ * or cross ends MOTION. */
+static void motion_menu(const DebugPad *pad)
+{
+    bool l = pad->held & PSP_CTRL_LTRIGGER, r = pad->held & PSP_CTRL_RTRIGGER;
+    if (l && !r)
+        motion_number(pad, &g.mo.pose_row, &g.mo.pose_top, &g.pose_at, OKE_DATA_POSES);
+    if (l && r)
+        motion_number(pad, &g.mo.script_row, &g.mo.script_top, &g.script_at, OKE_DATA_SCRIPTS);
+    if (!l && !r) {
+        int was = g.mo.item;
+        if (pad->repeat & PSP_CTRL_DOWN) {
+            if (++g.mo.item == MO_ITEMS)
+                g.mo.item = 0;
+        } else if ((pad->repeat & PSP_CTRL_UP) && --g.mo.item < 0) {
+            g.mo.item = MO_ITEMS - 1;
+        }
+        if (g.mo.item != was)
+            g.not_ported = 0;
+        bool tri = pad->held & PSP_CTRL_TRIANGLE, sq = pad->held & PSP_CTRL_SQUARE;
+        if (!tri && !sq) {
+            if (pad->repeat & PSP_CTRL_LEFT) {
+                if (--g.mo.cmd < 0)
+                    g.mo.cmd = g.n_list;
+                if (g.mo.cmd == OKE_DATA_COMMANDS)
+                    g.mo.cmd = g.n_list - 1;
+            } else if (pad->repeat & PSP_CTRL_RIGHT) {
+                if (++g.mo.cmd == OKE_DATA_COMMANDS || g.mo.cmd > g.n_list)
+                    g.mo.cmd = 0;
+            }
+        } else if (g.mo.cmd < g.n_list) {
+            int16_t *v = &g.list[g.mo.cmd][tri ? 2 : 3];
+            if (pad->repeat & PSP_CTRL_RIGHT) {
+                if (*v < 0x3E6)
+                    ++*v;
+            } else if ((pad->repeat & PSP_CTRL_LEFT) && *v != 0) {
+                --*v;
+            }
+        }
+        if (pad->pressed & PSP_CTRL_CIRCLE)
+            motion_item();
+    } else if (l && !r && (pad->pressed & PSP_CTRL_CIRCLE)) {
+        motion_insert(g.pose_at);
+    }
+    if (pad->pressed & (PSP_CTRL_SELECT | PSP_CTRL_CROSS)) {
+        g.not_ported = 0;
+        g.mode = M_MENU;
+    }
+}
+
+/* EDIT (mode 4, FUN_08bafe38 / FUN_08baf1d0), without R: up / down turn the bone's X,
+ * left / right its Y, with cross held its Z, by 1 degree; with square held they move the
+ * pose's Z and X, with triangle (up / down) its Y, by 1 cm. L: 10 degrees, from the
+ * nearest whole 10, or 10 cm. A fresh circle goes back to the menu. */
+static void motion_edit(const DebugPad *pad)
+{
+    float *at = g.work.translate, *turn = g.work.rotate[g.mo.bone & (OKE_DATA_POSE_BONES - 1)];
+    unsigned d = pad->held & PSP_CTRL_RTRIGGER ? 0 : pad->repeat;
+    bool big = pad->held & PSP_CTRL_LTRIGGER;
+    if (!(pad->held & (PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE))) {
+        float *v = NULL, sign = 1.0f;
+        if (d & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+            v = &turn[0];
+            sign = d & PSP_CTRL_UP ? -1.0f : 1.0f;
+        } else if ((d & (PSP_CTRL_RIGHT | PSP_CTRL_LEFT)) && (pad->held & PSP_CTRL_CROSS)) {
+            v = &turn[2];
+            sign = d & PSP_CTRL_RIGHT ? 1.0f : -1.0f;
+        } else if (d & (PSP_CTRL_RIGHT | PSP_CTRL_LEFT)) {
+            v = &turn[1];
+            sign = d & PSP_CTRL_RIGHT ? -1.0f : 1.0f;
+        }
+        if (v && big)
+            *v = snap(*v, 0.17453292f) + sign * 0.17453292f;
+        else if (v)
+            *v += sign * 0.017453292f;
+    } else {
+        bool tri = pad->held & PSP_CTRL_TRIANGLE, sq = pad->held & PSP_CTRL_SQUARE;
+        float by = big ? 0.1f : 0.01f;
+        if (sq && (d & (PSP_CTRL_UP | PSP_CTRL_DOWN)))
+            at[2] += d & PSP_CTRL_UP ? -by : by;
+        else if (tri && (d & (PSP_CTRL_UP | PSP_CTRL_DOWN)))
+            at[1] += d & PSP_CTRL_UP ? by : -by;
+        else if (sq && (d & (PSP_CTRL_RIGHT | PSP_CTRL_LEFT)))
+            at[0] += d & PSP_CTRL_RIGHT ? by : -by;
+    }
+    for (int i = 0; i < 3; i++)
+        turn[i] = wrap_angle(turn[i]);
+    g.work.n_bones = as_count();
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.mo.mode = MO_MENU;
+}
+
+/* MIX (mode 5): the work pose between what it was and the chosen pose, 0-100 %. The
+ * share is kept until MOTION ends. A fresh circle goes back, keeping the mix. */
+static void motion_mix(const DebugPad *pad)
+{
+    if (!(pad->held & PSP_CTRL_RTRIGGER)) {
+        if (pad->repeat & PSP_CTRL_RIGHT) {
+            if (g.mo.mix < 100)
+                g.mo.mix++;
+        } else if ((pad->repeat & PSP_CTRL_LEFT) && g.mo.mix > 0) {
+            g.mo.mix--;
+        }
+    }
+    const OkeDataPose *from = &g.mo.mix_from, *to = &g.data->pose[g.pose_at];
+    float f = (float)g.mo.mix / 100.0f, rest = 1.0f - f;
+    for (int i = 0; i < 3; i++)
+        g.work.translate[i] = from->translate[i] * rest + to->translate[i] * f;
+    for (int b = 0; b < OKE_DATA_POSE_BONES; b++)
+        for (int i = 0; i < 3; i++)
+            g.work.rotate[b][i] = from->rotate[b][i] * rest + to->rotate[b][i] * f;
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.mo.mode = MO_MENU;
+}
+
+/* B FLAG (mode 6, FUN_08baee14): the d-pad picks one of the bones in the table (one or
+ * eight on, staying inside), circle switches its flag, cross goes back to the menu with
+ * the bone chosen before. */
+static void motion_flag(const DebugPad *pad)
+{
+    int n = as_count(), was = g.mo.flag;
+    if (n > OKE_DATA_POSE_BONES)
+        n = OKE_DATA_POSE_BONES;
+    if (pad->repeat & PSP_CTRL_LEFT)
+        g.mo.flag--;
+    if (pad->repeat & PSP_CTRL_RIGHT)
+        g.mo.flag++;
+    if (pad->repeat & PSP_CTRL_UP)
+        g.mo.flag -= 8;
+    if (pad->repeat & PSP_CTRL_DOWN)
+        g.mo.flag += 8;
+    if (g.mo.flag < 0 || g.mo.flag >= n)
+        g.mo.flag = was;
+    g.mo.bone = g.mo.flag;
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.work.flag[g.mo.flag] = !g.work.flag[g.mo.flag];
+    if (pad->pressed & PSP_CTRL_CROSS) {
+        g.mo.bone = g.mo.saved_bone;
+        g.mo.mode = MO_MENU;
+    }
+}
+
+/* ATTR (mode 2): a fresh left / right without R changes the chosen command's attribute,
+ * 0-4 round and round; cross goes back. */
+static void motion_attr(const DebugPad *pad)
+{
+    bool r = pad->held & PSP_CTRL_RTRIGGER;
+    int16_t *v = &g.list[g.mo.cmd][1];
+    if ((pad->pressed & PSP_CTRL_RIGHT) && !r) {
+        if (++*v > 4)
+            *v = 0;
+    } else if ((pad->pressed & PSP_CTRL_LEFT) && !r) {
+        if (--*v < 0)
+            *v = 4;
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.mo.mode = MO_MENU;
+    }
+}
+
+/* S DEL's Yes: each pose of the script that no other script uses is cleared, then the
+ * script is emptied. */
+static void motion_delete_script(void)
+{
+    OkeDataScript *s = &g.data->script[g.script_at];
+    for (int c = 0; c < s->n && c < OKE_DATA_COMMANDS; c++) {
+        int pose = s->cmd[c][0];
+        if (pose >= 0 && pose < OKE_DATA_POSES && !pose_used(pose, g.script_at))
+            memset(&g.data->pose[pose], 0, sizeof g.data->pose[pose]);
+    }
+    s->n = 0;
+}
+
+/* MARK (mode 9, FUN_08bad510): the size of a model stood at the origin, by 0.1 within
+ * 0.1-10: left / right X, up / down Y, with cross held up / down Z (its text says left /
+ * right). Circle goes back and takes the model away; the size stays. */
+static void motion_mark(const DebugPad *pad)
+{
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.mo.mode = MO_MENU;
+    } else if (pad->held & PSP_CTRL_CROSS) {
+        if (pad->repeat & PSP_CTRL_UP)
+            g.mark[2] += 0.1f;
+        else if (pad->repeat & PSP_CTRL_DOWN)
+            g.mark[2] -= 0.1f;
+    } else if (pad->repeat & PSP_CTRL_LEFT) {
+        g.mark[0] -= 0.1f;
+    } else if (pad->repeat & PSP_CTRL_RIGHT) {
+        g.mark[0] += 0.1f;
+    } else if (pad->repeat & PSP_CTRL_UP) {
+        g.mark[1] += 0.1f;
+    } else if (pad->repeat & PSP_CTRL_DOWN) {
+        g.mark[1] -= 0.1f;
+    }
+    for (int i = 0; i < 3; i++)
+        g.mark[i] = g.mark[i] < 0.1f ? 0.1f : g.mark[i] < 10.0f ? g.mark[i] : 10.0f;
+}
+
+static void motion_step(const DebugPad *pad)
+{
+    if (g.cam || !g.data)
+        return;
+    motion_bone(pad);
+    g.mo.drawn = g.mo.mode;
+    g.mo.table = (pad->held & PSP_CTRL_LTRIGGER) && (pad->held & PSP_CTRL_RTRIGGER);
+    int res;
+    switch (g.mo.mode) {
+    case MO_START:
+        g.mo.mode = MO_MENU;
+        break;
+    case MO_MENU:
+        motion_menu(pad);
+        break;
+    case MO_ATTR:
+        motion_attr(pad);
+        break;
+    case MO_EDIT:
+        motion_edit(pad);
+        break;
+    case MO_MIX:
+        motion_mix(pad);
+        break;
+    case MO_FLAG:
+        motion_flag(pad);
+        break;
+    case MO_S_DEL_ASK:
+    case MO_P_DEL_ASK:
+        res = ask_step(pad);
+        if (!res)
+            break;
+        if (res == 1 && g.mo.mode == MO_S_DEL_ASK)
+            motion_delete_script();
+        else if (res == 1)
+            memset(&g.data->pose[g.pose_at], 0, sizeof g.data->pose[0]);
+        g.mo.mode = MO_MENU;
+        break;
+    case MO_MARK:
+        motion_mark(pad);
+        break;
+    default:
+        break;
+    }
+    g.bone = g.mo.bone; /* the axis follows (+0x18 -> +0x84) */
+    ext_pose(&g.work);
+}
+
+/* The 4 x 8 table of numbers from `top` (FUN_08ba37cc, FUN_08ba3ab8): the ones with
+ * something in them green */
+static void motion_table(void (*print)(int x, int y, const char *s), bool scripts)
+{
+    char line[64];
+    int n = scripts ? OKE_DATA_SCRIPTS : OKE_DATA_POSES, at = scripts ? g.script_at : g.pose_at;
+    int i = wrap_index(scripts ? g.mo.script_top : g.mo.pose_top, n);
+    print(0x60, 0xD8, str(scripts ? OE_STR_SCRIPT : OE_STR_POSE));
+    for (int c = 0; c < 32; c++, i = (i + 1) % n) {
+        int x = 0x58 + 0x28 * (c % 8), y = 0xE8 + 10 * (c / 8);
+        if (i == at)
+            print(x, y, str(OE_STR_STAR));
+        bool full = scripts ? g.data->script[i].n != 0 : g.data->pose[i].n_bones != 0;
+        snprintf(line, sizeof line, str(OE_STR_NUM3), i + 1);
+        debug_print_color(x + 8, y, full ? 0xFF00FF00u : 0xFFFFFFFFu, line);
+    }
+}
+
+static void motion_draw(void (*print)(int x, int y, const char *s))
+{
+    char line[96];
+    int mode = g.mo.drawn;
+    if (g.cam || !g.data)
+        return;
+    if (mode != MO_EDIT) {
+        /* the command list: 12 a row, each its number (a pose, or a command's short
+         * name) over its two values, in its attribute's colour */
+        static const uint32_t colors[5] = {0xFFFF0000u, 0xFF00FF00u, 0xFF00FFFFu, 0xFF0000FFu, 0xFFFFFFFFu};
+        for (int i = 0; i <= g.n_list; i++) {
+            int x = 0x48 + 0x1E * (i % 12), y = 0x10 + 0x20 * (i / 12);
+            if (i == g.mo.cmd)
+                print(x, y, str(OE_STR_STAR));
+            if (i == g.n_list)
+                break;
+            const int16_t *c = g.list[i];
+            uint32_t color = colors[c[1] >= 0 && c[1] < 5 ? c[1] : 4];
+            if (c[0] < 0x200)
+                snprintf(line, sizeof line, str(OE_STR_NUM3), c[0] + 1);
+            else
+                snprintf(line, sizeof line, "%s", c[0] <= 0x210 ? ptr_str(OE_CMD_NAMES, c[0] - 0x200, 4) : "");
+            debug_print_color(x, y, color, line);
+            snprintf(line, sizeof line, str(OE_STR_NUM3), c[2]);
+            debug_print_color(x, y + 10, color, line);
+            snprintf(line, sizeof line, str(OE_STR_NUM3), c[3]);
+            debug_print_color(x, y + 20, color, line);
+        }
+    }
+    snprintf(line, sizeof line, str(OE_STR_POSE_N), g.pose_at + 1);
+    print(0x40, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_SCRIPT_N), g.script_at + 1);
+    print(0x90, 0, line);
+    snprintf(line, sizeof line, str(OE_STR_BONE), g.mo.bone);
+    print(0xF0, 0, line);
+    if (g.not_ported)
+        print(480 - 8 * 17, 0, "(NOT PORTED YET)");
+    if (mode == MO_MENU) {
+        for (int i = 0; i < MO_ITEMS; i++) {
+            if (i == g.mo.item)
+                print(0, 0x10 + 8 * i, str(OE_STR_STAR));
+            print(0x10, 0x10 + 8 * i, ptr_str(OE_MOTION_NAMES, i, 4));
+        }
+        motion_table(print, g.mo.table);
+    } else if (mode == MO_ATTR) {
+        int a = g.list[g.mo.cmd][1];
+        print(0, 0x20, str(k_attr_name[a >= 0 && a < 5 ? a : 4]));
+        print(0, 0x30, str(OE_STR_LR_EDIT));
+        print(0, 0x38, str(OE_STR_X_RETURN));
+    } else if (mode == MO_EDIT) {
+        const float *turn = g.work.rotate[g.bone & (OKE_DATA_POSE_BONES - 1)];
+        OkeSkel k;
+        drawn_skel(&k);
+        for (int i = 0; i < 3; i++) {
+            float deg = turn[i] * 57.295776f;
+            snprintf(line, sizeof line, str(k_pose_row[i]), (int)(deg >= 0.0f ? deg + 0.5f : deg - 0.5f));
+            print(0, 0x10 + 8 * i, line);
+            snprintf(line, sizeof line, str(k_pose_row[3 + i]), as_cm(g.work.translate[i]));
+            print(0, 0x28 + 8 * i, line);
+        }
+        /* each TIPTOE place's height on the OKE as it stands; 0 without a bone */
+        for (int i = 0; i < OKE_DATA_EARTHS; i++) {
+            ScePspFMatrix4 m;
+            const float *v = g.data->b.earth[i].v;
+            float y = 0.0f;
+            if (g.model && bone_matrix(&k, g.data->b.earth[i].id, &m))
+                y = m.m[1] * v[0] + m.m[5] * v[1] + m.m[9] * v[2] + m.m[13];
+            snprintf(line, sizeof line, str(k_tiptoe_y[i]), as_cm(y));
+            print(0x140, 0x10 + 8 * i, line);
+        }
+    } else if (mode == MO_MIX) {
+        snprintf(line, sizeof line, str(OE_STR_MIX), g.mo.mix);
+        print(0x10, 0x10, line);
+    } else if (mode == MO_FLAG) {
+        print(0x60, 0xD8, str(OE_STR_FLAG));
+        for (int b = 0; b < as_count() && b < OKE_DATA_POSE_BONES; b++) {
+            int x = 0x58 + 0x28 * (b % 8), y = 0xE8 + 10 * (b / 8);
+            if (b == g.mo.flag)
+                print(x, y, str(OE_STR_STAR));
+            snprintf(line, sizeof line, str(OE_STR_NUM3), b);
+            debug_print_color(x + 8, y, g.work.flag[b] ? 0xFF808080u : 0xFF00FF00u, line);
+        }
+    } else if (mode == MO_MARK) {
+        print(0x20, 0x18, str(OE_STR_MARK));
+        for (int i = 0; i < 3; i++) {
+            snprintf(line, sizeof line, str(k_mark_row[i]), g.mark[i]);
+            print(0, 0x20 + 8 * i, line);
+        }
+        print(0, 0x38, str(OE_STR_O_RETURN));
+    }
+}
+
 /* FUN_089f114c */
 static void menu_step(const DebugPad *pad)
 {
@@ -1685,6 +2349,8 @@ static void menu_step(const DebugPad *pad)
         return;
     if (g.cursor == ITEM_ASSEMBLY) {
         assembly_open();
+    } else if (g.cursor == ITEM_MOTION) {
+        motion_open();
     } else if (g.cursor == ITEM_LOAD) {
         load_open();
     } else if (g.cursor == ITEM_WRITE) {
@@ -1703,20 +2369,6 @@ static void menu_step(const DebugPad *pad)
         g.not_ported = 1;
         SDL_Log("[debug] OKE EDIT: %s isn't ported yet", ptr_str(OE_NAMES, g.cursor, 4));
     }
-}
-
-static float wrap_angle(float a)
-{
-    if (a < -OE_PI) {
-        a -= (float)(int)(a * 0.15915494f) * 6.2831855f;
-        if (a < -OE_PI)
-            a += 6.2831855f;
-    } else if (a > OE_PI) {
-        a -= (float)(int)(a * 0.15915494f) * 6.2831855f;
-        if (a > OE_PI)
-            a -= 6.2831855f;
-    }
-    return a;
 }
 
 /* FUN_089ef198's camera mode. Held buttons with the d-pad held: circle moves the
@@ -1830,6 +2482,8 @@ bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick
     }
     if (g.mode == M_ASSEMBLY)
         assembly_step(pad);
+    else if (g.mode == M_MOTION)
+        motion_step(pad);
     else if (g.mode == M_LOAD)
         load_step(pad);
     else if (g.mode == M_COLOR)
@@ -1862,6 +2516,8 @@ static void oe_text_draw(void (*print)(int x, int y, const char *s))
     }
     if (g.mode == M_ASSEMBLY)
         assembly_draw(print);
+    if (g.mode == M_MOTION)
+        motion_draw(print);
     if (g.mode == M_LOAD && !g.cam && g.ld_state == 1) {
         int i = 0;
         for (int col = 0; col < 2 && i < OE_BODIES; col++)
@@ -2015,7 +2671,9 @@ static void axes_draw(const OkeSkel *k)
     sceGumStoreMatrix(&pw);
     const float *pv = b < OKE_BONES ? g.sc->pivot[b] : (const float[3]){0, 0, 0};
     ScePspFVector3 piv = {pv[0], pv[1], pv[2]}, five = {5.0f, 5.0f, 5.0f};
-    const float ax = 0.0f, ay = 0.0f, az = 0.0f; /* MOTION's angles (+0xD6190), not ported */
+    /* MOTION's work pose's angles of the bone (+0xD6190), whichever tool is open */
+    const float *turn = g.work.rotate[b < OKE_DATA_POSE_BONES ? b : 0];
+    const float ax = turn[0], ay = turn[1], az = turn[2];
     sceGuBlendFunc(0, 2, 3, 0, 0);
     for (int i = 2; i >= 0; i--) { /* blue, green, red: the draw list's order */
         if (!g.axis[i])
@@ -2287,7 +2945,7 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
     OkeSkel k;
     memset(&k, 0, sizeof k);
     if (g.model && g.sc) {
-        oke_skel_pose(g.sc, 0, &k);
+        drawn_skel(&k);
         sceGumMatrixMode(GU_MODEL);
         sceGumLoadIdentity();
         sceGumUpdateMatrix();
@@ -2326,9 +2984,24 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
         okemodel_set_bone_color(g.model, -1, 0xFFFFFFFFu);
         if (g.mode == M_ASSEMBLY && g.bone >= 0 && g.bone < okemodel_bone_count(g.model))
             okemodel_set_bone_color(g.model, g.bone, 0xFF0000FFu);
+        if (g.mode == M_MOTION) { /* B FLAG: the flagged bones grey; always its bone red */
+            for (int b = 0; g.mo.mode == MO_FLAG && b < okemodel_bone_count(g.model) && b < OKE_DATA_POSE_BONES; b++)
+                if (g.work.flag[b])
+                    okemodel_set_bone_color(g.model, b, 0xA0A0A0A0u);
+            if (g.bone >= 0 && g.bone < okemodel_bone_count(g.model))
+                okemodel_set_bone_color(g.model, g.bone, 0xFF0000FFu);
+        }
         sceGuEnable(GU_LIGHTING);
         okemodel_draw_skel(g.model, k.root, (const float (*)[4])k.q, OKE_BONES, g.broken);
         axes_draw(&k);
+        if (g.mode == M_MOTION && g.mo.mode == MO_MARK && g.mark_shape) {
+            ScePspFVector3 size = {g.mark[0], g.mark[1], g.mark[2]};
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadIdentity();
+            sceGumScale(&size);
+            sceGumUpdateMatrix();
+            gmo_draw(g.mark_shape);
+        }
     }
     sceGuBlendFunc(0, 2, 3, 0, 0);
     grid_draw(0x8000FF00u);
@@ -2425,4 +3098,22 @@ int okeedit_list(int *tiptoe, int *attack)
     return g.as_weapon;
 }
 const OkeData *okeedit_data(void) { return g.data; }
+int okeedit_motion(int *item, int *pose, int *script, int *cmd, int *count)
+{
+    if (item)
+        *item = g.mo.item;
+    if (pose)
+        *pose = g.pose_at;
+    if (script)
+        *script = g.script_at;
+    if (cmd)
+        *cmd = g.mo.cmd;
+    if (count)
+        *count = g.n_list;
+    return g.mo.mode;
+}
+const OkeDataPose *okeedit_work(void) { return &g.work; }
+const int16_t *okeedit_command(int i) { return g.list[i]; }
+const float *okeedit_mark(void) { return g.mark; }
+void okeedit_skel(OkeSkel *k) { drawn_skel(k); }
 int okeedit_drawn_bones(void) { return g.sc ? g.sc->n_bones : 0; }

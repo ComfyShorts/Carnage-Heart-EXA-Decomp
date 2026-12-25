@@ -54,6 +54,226 @@ static int hold(unsigned b)
     return debug_menu_step_pad(1.0f / 60.0f, &p);
 }
 
+/* a menu item of MOTION's, chosen from the one it is on, then circle */
+static void motion_item(int item)
+{
+    int at;
+    for (okeedit_motion(&at, NULL, NULL, NULL, NULL); at != item; okeedit_motion(&at, NULL, NULL, NULL, NULL))
+        hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+}
+static int motion_mode(void) { return okeedit_motion(NULL, NULL, NULL, NULL, NULL); }
+
+/* OKE EDIT's MOTION (FUN_08bb0c30), from the GLOBAL menu on WRITE (4) and back there */
+static void motion_tests(void)
+{
+    const unsigned L = PSP_CTRL_LTRIGGER, R = PSP_CTRL_RTRIGGER;
+    const OkeData *od = okeedit_data();
+    const OkeDataPose *w = okeedit_work();
+    int item, pose, script, cmd, n;
+    OkeSkel k;
+    okeedit_skel(&k);
+    check(k.root[1] == 0.0f && k.q[0][3] == 1.0f && k.q[5][3] == 1.0f,
+          "after ASSEMBLY the OKE stands without any turn, at the origin");
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_UP);
+    press(PSP_CTRL_CIRCLE);
+    check(okeedit_mode() == 6 && okeedit_motion(&item, &pose, &script, &cmd, &n) == 1 && item == 0 && pose == 0 && script == 0 && cmd == 0 && n == 0,
+          "MOTION opens (GLOBAL's mode 6): EDIT, pose 1, script 1, an empty list");
+    hold(PSP_CTRL_UP);
+    okeedit_motion(&item, NULL, NULL, NULL, NULL);
+    check(item == 30, "up wraps to the last of 31 items");
+    motion_item(2);
+    okeedit_skel(&k);
+    check(w->n_bones == od->pose[0].n_bones && w->n_bones > 0 && !memcmp(w->rotate, od->pose[0].rotate, sizeof w->rotate) &&
+              k.root[1] == od->pose[0].translate[1],
+          "PLAY: the work pose is pose 1 and the OKE stands in it");
+    /* the numbers: L the pose, L + R the script */
+    padx(0, PSP_CTRL_LEFT, L);
+    okeedit_motion(NULL, &pose, NULL, NULL, NULL);
+    check(pose == 511, "L + left from pose 1: pose 512");
+    padx(0, PSP_CTRL_RIGHT, L);
+    padx(0, PSP_CTRL_DOWN, L);
+    padx(0, PSP_CTRL_RIGHT, L);
+    okeedit_motion(NULL, &pose, NULL, NULL, NULL);
+    check(pose == 9, "L + right, down, right: pose 10");
+    padx(0, PSP_CTRL_UP, L | R);
+    okeedit_motion(&item, &pose, &script, NULL, NULL);
+    check(script == 248 && pose == 9 && item == 2, "L + R + up from script 1: script 249; the pose and the menu stay");
+    padx(0, PSP_CTRL_DOWN, L | R);
+    /* EDIT, on the bone an X turn moves */
+    motion_item(0);
+    int bone = -1;
+    OkeDataPose was = *w;
+    hold(PSP_CTRL_DOWN);
+    for (int i = 0; i < w->n_bones; i++)
+        if (fabsf(w->rotate[i][0] - was.rotate[i][0]) > 0.01f)
+            bone = i;
+    check(bone >= 0, "EDIT turns one bone");
+    if (bone < 0)
+        return;
+    int first = bone;
+    padx(0, PSP_CTRL_UP, R);
+    was = *w;
+    hold(PSP_CTRL_DOWN);
+    hold(PSP_CTRL_RIGHT);
+    padx(0, PSP_CTRL_RIGHT, PSP_CTRL_CROSS);
+    bone = (first + 1) % w->n_bones;
+    check(motion_mode() == 4 && fabsf(w->rotate[bone][0] - was.rotate[bone][0] - 0.0174533f) < 1e-5f &&
+              fabsf(w->rotate[bone][1] - was.rotate[bone][1] + 0.0174533f) < 1e-5f &&
+              fabsf(w->rotate[bone][2] - was.rotate[bone][2] - 0.0174533f) < 1e-5f,
+          "R + up: the next bone; down turns X by +1 degree, right Y by -1, cross + right Z by +1");
+    padx(0, PSP_CTRL_DOWN, L);
+    float tens = w->rotate[bone][0] / 0.17453292f;
+    check(fabsf(tens - roundf(tens)) < 1e-4f && tens != 0.0f, "L + down: X on a whole 10 degrees");
+    padx(0, PSP_CTRL_RIGHT, PSP_CTRL_SQUARE);
+    padx(0, PSP_CTRL_UP, PSP_CTRL_TRIANGLE);
+    padx(0, PSP_CTRL_DOWN, PSP_CTRL_SQUARE | L);
+    check(fabsf(w->translate[0] - was.translate[0] - 0.01f) < 1e-5f && fabsf(w->translate[1] - was.translate[1] - 0.01f) < 1e-5f &&
+              fabsf(w->translate[2] - was.translate[2] - 0.1f) < 1e-5f,
+          "square + right: X + 1 cm, triangle + up: Y + 1 cm, L + square + down: Z + 10 cm");
+    press(PSP_CTRL_CROSS);
+    check(motion_mode() == 4, "cross alone doesn't leave EDIT");
+    press(PSP_CTRL_CIRCLE);
+    motion_item(1);
+    check(motion_mode() == 1 && !memcmp(&od->pose[9], w, sizeof *w), "circle does; ENTER: pose 10 is the work pose");
+    for (int i = 0; i < 9; i++)
+        padx(0, PSP_CTRL_LEFT, L);
+    motion_item(4);
+    float from = w->rotate[bone][0], to = od->pose[0].rotate[bone][0];
+    for (int i = 0; i < 50; i++)
+        hold(PSP_CTRL_RIGHT);
+    check(motion_mode() == 5 && from != to && fabsf(w->rotate[bone][0] - (from + to) / 2) < 1e-5f, "MIX 50: halfway to pose 1");
+    for (int i = 0; i < 60; i++)
+        hold(PSP_CTRL_RIGHT);
+    check(fabsf(w->rotate[bone][0] - to) < 1e-5f && fabsf(w->translate[1] - od->pose[0].translate[1]) < 1e-5f,
+          "it stops at 100: pose 1");
+    press(PSP_CTRL_CIRCLE);
+    /* REVERSE against the same made here from the body's lines */
+    OkeDataPose want = was = *w;
+    for (int i = 0; i < 24; i++) {
+        int c = od->b.center[i];
+        if (c != -1)
+            for (int j = 1; j < 3; j++)
+                want.rotate[c][j] = -want.rotate[c][j];
+    }
+    int pairs = 0;
+    for (int i = 0; i < 8; i++) {
+        int a = od->b.symmetry[i][0], b = od->b.symmetry[i][1];
+        if (a == -1 || b == -1)
+            continue;
+        pairs++;
+        for (int j = 0; j < 3; j++) {
+            float t = want.rotate[a][j], s = j ? -1.0f : 1.0f;
+            want.rotate[a][j] = s * want.rotate[b][j];
+            want.rotate[b][j] = s * t;
+        }
+    }
+    motion_item(3);
+    int same = 1, moved = 0;
+    for (int b = 0; b < 32; b++)
+        for (int j = 0; j < 3; j++) {
+            same &= w->rotate[b][j] == want.rotate[b][j];
+            moved |= w->rotate[b][j] != was.rotate[b][j];
+        }
+    check(same && moved && pairs > 0, "REVERSE: the CENTER bones and SYMMETRY pairs mirrored");
+    /* B FLAG: a flagged bone keeps the script's pose */
+    motion_item(5);
+    hold(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    check(motion_mode() == 6 && w->flag[8] && !w->flag[0], "B FLAG: down to bone 8, circle flags it");
+    OkeSkel kf;
+    okeedit_skel(&kf);
+    float q8[4];
+    oke_skel_angles(od->pose[0].rotate[8], q8);
+    check(!memcmp(kf.q[8], q8, sizeof q8), "a flagged bone is drawn as in pose 1");
+    hold(PSP_CTRL_LEFT);
+    hold(PSP_CTRL_UP);
+    hold(PSP_CTRL_RIGHT);
+    press(PSP_CTRL_CIRCLE);
+    check(!w->flag[8], "left, up (stays inside), right, circle: not flagged");
+    press(PSP_CTRL_CROSS);
+    /* the command list */
+    padx(PSP_CTRL_CIRCLE, 0, L);
+    okeedit_motion(NULL, NULL, NULL, &cmd, &n);
+    check(n == 1 && cmd == 0 && okeedit_command(0)[0] == 0 && okeedit_command(0)[1] == 4, "L + circle: pose 1 in the list, attribute NO");
+    motion_item(9); /* FRONT */
+    hold(PSP_CTRL_RIGHT);
+    hold(PSP_CTRL_RIGHT);
+    motion_item(8); /* WAIT at the end */
+    okeedit_motion(NULL, NULL, NULL, &cmd, &n);
+    check(n == 3 && cmd == 2 && okeedit_command(0)[0] == 0x200 && okeedit_command(1)[0] == 0 && okeedit_command(2)[0] == 0x208,
+          "FRONT goes before the chosen place, WAIT at the end");
+    padx(0, PSP_CTRL_RIGHT, PSP_CTRL_TRIANGLE);
+    padx(0, PSP_CTRL_RIGHT, PSP_CTRL_TRIANGLE);
+    padx(0, PSP_CTRL_LEFT, PSP_CTRL_TRIANGLE);
+    padx(0, PSP_CTRL_LEFT, PSP_CTRL_SQUARE);
+    padx(0, PSP_CTRL_RIGHT, PSP_CTRL_SQUARE);
+    check(okeedit_command(2)[2] == 1 && okeedit_command(2)[3] == 1, "triangle / square + left / right: its two numbers, not below 0");
+    motion_item(0x18);
+    press(PSP_CTRL_RIGHT);
+    check(motion_mode() == 2 && okeedit_command(2)[1] == 0, "ATTR: right from NO wraps to WEIGHT");
+    press(PSP_CTRL_CROSS);
+    /* S ENTER into an empty script, S LOAD, DELETE, S DEL */
+    okeedit_motion(NULL, NULL, &script, NULL, NULL);
+    while (od->script[script].n) {
+        padx(0, PSP_CTRL_LEFT, L | R);
+        okeedit_motion(NULL, NULL, &script, NULL, NULL);
+    }
+    motion_item(0x1B);
+    check(od->script[script].n == 3 && !memcmp(od->script[script].cmd, okeedit_command(0), 3 * 4 * sizeof(int16_t)),
+          "S ENTER: the script is the list");
+    for (int i = 0; i < 3; i++)
+        motion_item(0x19);
+    okeedit_motion(NULL, NULL, NULL, &cmd, &n);
+    check(n == 0 && cmd == 0, "DELETE three times: an empty list");
+    motion_item(0x1B);
+    check(od->script[script].n == 3, "S ENTER with an empty list keeps the script");
+    motion_item(0x1C);
+    okeedit_motion(NULL, NULL, NULL, NULL, &n);
+    check(n == 3 && okeedit_command(2)[0] == 0x208, "S LOAD: the list is the script");
+    /* a pose only this script uses goes with it; pose 1 stays */
+    int spare = 511, qc = 0;
+    while (od->pose[spare].n_bones)
+        spare--;
+    for (okeedit_motion(NULL, &pose, NULL, NULL, NULL); pose != spare; okeedit_motion(NULL, &pose, NULL, NULL, NULL))
+        padx(0, PSP_CTRL_LEFT, L);
+    motion_item(1);
+    padx(PSP_CTRL_CIRCLE, 0, L);
+    motion_item(0x1B);
+    motion_item(0x1D);
+    check(od->pose[spare].n_bones > 0 && okeedit_asking(&qc) && qc == 1, "S DEL asks, on No");
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    check(od->script[script].n == 4 && motion_mode() == 1, "No: the script stays");
+    motion_item(0x1D);
+    press(PSP_CTRL_LEFT);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    check(od->script[script].n == 0 && od->pose[spare].n_bones == 0 && od->pose[0].n_bones > 0,
+          "Yes: the script is empty, its own pose gone, pose 1 (used elsewhere) stays");
+    motion_item(1);
+    motion_item(6);
+    press(PSP_CTRL_LEFT);
+    press(PSP_CTRL_CIRCLE);
+    check(od->pose[spare].n_bones > 0, "P DEL asks");
+    press(0);
+    check(od->pose[spare].n_bones == 0, "Yes: the pose is cleared");
+    motion_item(0x1E);
+    hold(PSP_CTRL_RIGHT);
+    for (int i = 0; i < 12; i++)
+        hold(PSP_CTRL_DOWN);
+    padx(0, PSP_CTRL_UP, PSP_CTRL_CROSS);
+    const float *m = okeedit_mark();
+    check(motion_mode() == 9 && fabsf(m[0] - 1.1f) < 1e-5f && m[1] == 0.1f && fabsf(m[2] - 1.1f) < 1e-5f,
+          "MARK: X 1.1, Y stops at 0.1, cross + up Z 1.1");
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_CROSS);
+    check(okeedit_mode() == 1 && okeedit_cursor() == 1, "cross: MOTION ends, back to GLOBAL");
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_DOWN);
+}
+
 /* BGM, SE and VOICE TEST, from SOUND TEST's list with the cursor on BGM TEST */
 static void sound_tests(void)
 {
@@ -1105,6 +1325,14 @@ int main(int argc, char **argv)
         want = want - 0.017453292f;
         want = want - 0.017453292f;
         check(lim[0] == want, "left twice: - 2 degrees");
+        {
+            OkeSkel bk;
+            float a[3] = {want, 0.0f, 0.0f}, q[4];
+            oke_skel_angles(a, q);
+            okeedit_skel(&bk);
+            check(!memcmp(bk.q[2], q, sizeof q) && bk.q[1][3] == 1.0f && bk.q[3][3] == 1.0f,
+                  "bone 2 stands turned to that limit, the others not turned");
+        }
         press(PSP_CTRL_DOWN);
         press(PSP_CTRL_DOWN);
         press(PSP_CTRL_RIGHT);
@@ -1112,6 +1340,11 @@ int main(int argc, char **argv)
         press(PSP_CTRL_DOWN);
         press(PSP_CTRL_SQUARE);
         check(lim[4] == 3.1415927f, "square on Y MAX: 180 degrees");
+        {
+            OkeSkel bk;
+            okeedit_skel(&bk);
+            check(bk.q[2][3] == 1.0f, "at 180 degrees the bone isn't turned");
+        }
         press(PSP_CTRL_TRIANGLE);
         check(lim[4] == 0.0f, "triangle: 0");
         for (int i = 0; i < 5; i++)
@@ -1351,6 +1584,7 @@ int main(int argc, char **argv)
                 remove(wp);
         }
         okeedit_set_write_dir(NULL);
+        motion_tests();
         press(PSP_CTRL_UP); /* back to LOAD (3) */
         /* END */
         for (int i = 0; i < 6; i++)

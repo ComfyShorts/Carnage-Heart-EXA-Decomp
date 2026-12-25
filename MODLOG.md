@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 5a (MOTION's pose and script editing)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-5a` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c`: MOTION but for S PLAY (30 of its 31 items). Fixed:
+    ASSEMBLY drew the OKE in pose 0; the game draws it without any turn, at the origin,
+    and BIND's bone turned to the chosen limit.
+  - `src/game/debug_menu.c`: the debug print takes a colour (`debug_print_color`).
+  - `src/game/oke_script.c`: the angles-to-quaternion step is its own function
+    (`oke_skel_angles`), the same sums as before.
+  - `tests/debug_menu_test.c`: new checks for MOTION and the pose drawn.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08bb0c30, FUN_08bafe38,
+  FUN_08baf1d0, FUN_08baee14, FUN_08bad510, FUN_08bb07a8, FUN_08ba37cc, FUN_08ba3ab8,
+  FUN_08a6b8ac, FUN_08a6bddc). Cloud screenshots checked. Not tested on Windows yet. Not
+  compared with PPSSPP.
+- **How to test:** OKE EDIT, load OT2, MOTION: PLAY, then EDIT and hold down: the
+  chosen bone turns.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 4e (ASSEMBLY's CENTER, SYMMETRY, SCALE)
 
 - **Date:** 2026-12-25
