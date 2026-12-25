@@ -22,6 +22,7 @@
 #include "savedata.h"
 #include "debug_okeedit.h"
 #include "debug_stagegen.h"
+#include "debug_stageobj.h"
 #include "game_rng.h"
 #include "terrain.h"
 #include "oke_data.h"
@@ -598,6 +599,374 @@ static float sg_f(int off)
     memcpy(&f, stagegen_params(NULL, NULL) + off, 4);
     return f;
 }
+/* STAGE OBJECT EDIT (FUN_08af154c), from LAND's list on its first item and back there */
+static bool soe_is(int mode, int cursor)
+{
+    int c, m = stageobj_mode(&c);
+    if (m == mode && c == cursor)
+        return true;
+    printf("      window %d row %d, not %d row %d\n", m, c, mode, cursor);
+    return false;
+}
+static bool near_to(float a, float b) { return fabsf(a - b) < 1e-4f; }
+static void soe_row(int row)
+{
+    int c;
+    for (stageobj_mode(&c); c != row; stageobj_mode(&c))
+        hold(c < row ? PSP_CTRL_DOWN : PSP_CTRL_UP);
+}
+/* from the file menu's Load row: the stage list's row, the model, Yes */
+static void soe_load(int stage_row, int model)
+{
+    press(PSP_CTRL_CIRCLE);
+    soe_row(stage_row);
+    press(PSP_CTRL_CIRCLE);
+    soe_row(model);
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_LEFT);
+    press(PSP_CTRL_CIRCLE);
+}
+static uint8_t *disc_file(const char *name, size_t *n)
+{
+    int32_t size = fileio_file_size(name);
+    uint8_t *d = size > 0 ? SDL_malloc((size_t)size) : NULL;
+    if (d && fileio_read_file(name, d, size) != size) {
+        SDL_free(d);
+        d = NULL;
+    }
+    *n = d ? (size_t)size : 0;
+    return d;
+}
+/* a saved box file against the disc's, without the 12 unused bytes of each box */
+static bool soe_same(const char *dir, const char *name)
+{
+    char path[400];
+    size_t a = 0, b = 0;
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    uint8_t *mine = SDL_LoadFile(path, &a), *disc = disc_file(name, &b);
+    bool same = mine && disc && a == b && a >= 0x50;
+    for (size_t at = 0x40; same && at + 0x30 <= a; at += 0x30) {
+        memset(mine + at + 0x24, 0, 12);
+        memset(disc + at + 0x24, 0, 12);
+    }
+    same = same && !memcmp(mine, disc, a);
+    SDL_free(mine);
+    SDL_free(disc);
+    SDL_RemovePath(path);
+    return same;
+}
+
+static void stage_object_tests(void)
+{
+    const unsigned L = PSP_CTRL_LTRIGGER, T = PSP_CTRL_TRIANGLE;
+    int n, sel, type, model;
+    float at[3], turn[2], dist;
+    press(PSP_CTRL_CIRCLE);
+    check(stageobj_is_open(), "STAGE OBJECT EDIT opens");
+    press(0);
+    check(stageobj_mode(NULL) == SOE_EDIT && stageobj_loaded(&model) == -1 && model == -1 && stageobj_state(&n, &sel, NULL) == -1,
+          "on the editing view, nothing loaded");
+    press(PSP_CTRL_SQUARE);
+    check(stageobj_mode(NULL) == SOE_EDIT, "square does nothing without a stage object");
+
+    /* the camera */
+    stageobj_camera(at, turn, &dist);
+    check(at[1] == 5.0f && near_to(turn[0], -0.2617994f) && near_to(turn[1], 0.3926991f) && dist == 36.0f, "the camera's first place");
+    press(PSP_CTRL_CROSS);
+    check(soe_is(SOE_SYSTEM, 0), "cross: the system menu");
+    hold(PSP_CTRL_UP);
+    check(soe_is(SOE_SYSTEM, 0), "a held up stops at the first row");
+    { /* a fresh press wraps: the pad's trigger */
+        DebugPad p = {PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_UP, 0};
+        debug_menu_step_pad(1.0f / 60.0f, &p);
+        check(soe_is(SOE_SYSTEM, 3), "a fresh up goes to the last");
+    }
+    soe_row(0);
+    press(PSP_CTRL_CIRCLE);
+    check(stageobj_mode(NULL) == SOE_CAMERA, "Camera");
+    for (int i = 0; i < 60; i++)
+        padx(0, 0, PSP_CTRL_UP | PSP_CTRL_LEFT);
+    stageobj_camera(at, turn, &dist);
+    check(fabsf(at[1] - 13.0f) < 1e-3f && fabsf(dist - 28.0f) < 1e-3f, "a second of up and left: 8 higher, 8 nearer");
+    for (int i = 0; i < 300; i++)
+        padx(0, 0, PSP_CTRL_LEFT);
+    stageobj_camera(at, turn, &dist);
+    check(dist == 2.0f, "never nearer than 2");
+    debug_menu_set_stick(0xFF, 0xFF);
+    for (int i = 0; i < 200; i++)
+        press(0);
+    debug_menu_set_stick(0x80, 0x80);
+    stageobj_camera(at, turn, &dist);
+    check(near_to(turn[0], 1.5707964f) && turn[1] >= -3.1415928f && turn[1] <= 3.1415928f, "the stick turns it, up to straight down or up");
+    press(PSP_CTRL_CROSS);
+    check(soe_is(SOE_SYSTEM, 0), "cross: back on the system menu");
+
+    /* what is shown: circle sets a part from its mark, triangle changes the mark */
+    soe_row(2);
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_SHOW, 0) && stageobj_shown(0) && stageobj_shown(1) && stageobj_shown(2) && stageobj_shown(3), "Show: all four parts on");
+    press(PSP_CTRL_CIRCLE);
+    check(!stageobj_shown(0) && stageobj_shown(1), "circle hides the plane");
+    press(PSP_CTRL_CIRCLE);
+    check(!stageobj_shown(0), "circle again: still hidden, the mark didn't change (the game's own way)");
+    press(PSP_CTRL_TRIANGLE);
+    press(PSP_CTRL_CIRCLE);
+    check(stageobj_shown(0), "triangle, then circle: shown");
+    press(PSP_CTRL_CROSS);
+
+    /* the save question without anything to save */
+    soe_row(1);
+    press(PSP_CTRL_CIRCLE);
+    soe_row(1);
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_SAVE, 1), "Save asks, on No");
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_SAVE, 1), "circle on No does nothing (the game's own way)");
+    press(PSP_CTRL_LEFT);
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_SAVE, 0), "Yes with nothing loaded: it stays");
+    press(PSP_CTRL_CROSS);
+    check(soe_is(SOE_FILE, 1), "cross: the file menu");
+    soe_row(0);
+
+    if (!have_disc) {
+        printf("note  STAGE OBJECT EDIT's files not checked (no disc)\n");
+    } else {
+        char dir[256], path[400];
+        snprintf(dir, sizeof dir, "stageobj-test-%d", (int)(SDL_GetTicksNS() % 1000000));
+        stageobj_set_write_dir(dir);
+
+        /* every stage and model */
+        int loaded = 0, missing = 0, wrong = 0, broken = 0;
+        press(PSP_CTRL_CIRCLE);
+        for (int r = 0; r < 21; r++) {
+            soe_row(r);
+            press(PSP_CTRL_CIRCLE);
+            int models = stageobj_mode(NULL) == SOE_BUILD ? 10 : 6;
+            for (int m = 0; m < models; m++) {
+                soe_row(m);
+                press(PSP_CTRL_CIRCLE);
+                press(PSP_CTRL_LEFT);
+                press(PSP_CTRL_CIRCLE);
+                if (stageobj_mode(NULL) != SOE_FILE) {
+                    missing++;
+                    continue;
+                }
+                loaded++;
+                int s = stageobj_loaded(&model);
+                broken += stageobj_state(&n, &sel, &type) != 0;
+                wrong += model != m || n > 3 || sel != (n ? 0 : -1) || type < 0 || type > 1;
+                for (int i = 0; i < n; i++) {
+                    const StageObjBox *b = stageobj_box(i);
+                    wrong += !(b->size[0] > 0 && b->size[1] > 0 && b->size[2] > 0 && b->yaw == 0.0f);
+                }
+                press(PSP_CTRL_CIRCLE);
+                press(PSP_CTRL_CIRCLE); /* the list opens on the stage and the model again */
+                int c;
+                stageobj_mode(&c);
+                wrong += c != m || s < 0;
+            }
+            press(PSP_CTRL_CROSS);
+        }
+        printf("      %d models loaded, %d not on the disc\n", loaded, missing);
+        check(loaded > 100 && wrong == 0 && broken == 0, "every stage's models load whole, with their boxes");
+        press(PSP_CTRL_CROSS);
+        check(soe_is(SOE_FILE, 0), "back on the file menu");
+
+        /* saved as they are, the files are the disc's */
+        soe_load(2, 0);
+        check(soe_is(SOE_FILE, 0) && stageobj_loaded(&model) == 2 && model == 0 && stageobj_state(&n, &sel, &type) == 0 && n == 1 && sel == 0,
+              "stage 2's first model: one box, selected; back on the file menu");
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        check(soe_is(SOE_FILE, 1), "Save, Yes: back on the file menu");
+        check(soe_same(dir, "land/map02/map02_build00_n.bbx") && soe_same(dir, "land/map02/map02_build00_d.bbx"),
+              "both files are the disc's, byte for byte (but for the unused ones)");
+
+        /* editing */
+        press(PSP_CTRL_CROSS);
+        press(PSP_CTRL_CROSS);
+        check(stageobj_mode(NULL) == SOE_EDIT, "cross twice: the editing view");
+        StageObjBox was = *stageobj_box(0);
+        const StageObjBox *b = stageobj_box(0);
+        hold(PSP_CTRL_RIGHT);
+        hold(PSP_CTRL_UP);
+        check(near_to(b->c[0], was.c[0] + 0.05f) && near_to(b->c[2], was.c[2] - 0.05f), "right and up move the box 5 cm in x and -z");
+        padx(0, PSP_CTRL_UP, T);
+        padx(0, PSP_CTRL_LEFT, T);
+        check(near_to(b->c[1], was.c[1] + 0.05f) && near_to(b->yaw, -2 * 0.017453292f), "with triangle: 5 cm up, 2 degrees round");
+        padx(0, PSP_CTRL_RIGHT, L);
+        padx(0, PSP_CTRL_DOWN, L);
+        padx(0, PSP_CTRL_UP, L | T);
+        check(near_to(b->size[0], was.size[0] + 0.05f) && near_to(b->size[2], was.size[2] - 0.05f) && near_to(b->size[1], was.size[1] + 0.05f),
+              "with L the width and the depth, with L and triangle the height");
+        for (int i = 0; i < 1000; i++)
+            padx(0, PSP_CTRL_DOWN, L | T);
+        check(b->size[1] == 0.0f, "a size stops at 0");
+
+        /* add, choose, delete */
+        press(PSP_CTRL_SQUARE);
+        check(soe_is(SOE_EDIT_MENU, 0), "square: the edit menu");
+        press(PSP_CTRL_CIRCLE);
+        check(stageobj_mode(NULL) == SOE_EDIT_MENU, "no other state for a model without a broken form");
+        soe_row(2);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        stageobj_state(&n, &sel, NULL);
+        b = stageobj_box(0);
+        check(stageobj_mode(NULL) == SOE_EDIT && n == 2 && sel == 0 && b->size[0] == 4.0f && b->size[1] == 4.0f && b->c[1] == 0.0f &&
+                  stageobj_box(1)->size[1] == 0.0f,
+              "Add, default size: a 4 m box before the selected one, and selected");
+        press(PSP_CTRL_RTRIGGER);
+        stageobj_state(&n, &sel, NULL);
+        check(sel == 1, "R: the next box");
+        press(PSP_CTRL_RTRIGGER);
+        stageobj_state(&n, &sel, NULL);
+        check(sel == 0, "and round to the first");
+        for (int i = 0; i < 20; i++) {
+            press(PSP_CTRL_SQUARE);
+            soe_row(2);
+            press(PSP_CTRL_CIRCLE);
+            soe_row(1);
+            press(PSP_CTRL_CIRCLE);
+        }
+        stageobj_state(&n, &sel, NULL);
+        b = stageobj_box(0);
+        check(n == 16 && near_to(fmodf(b->size[1] * 100 + 0.01f, 5.0f), 0.01f) && b->size[1] > 10.0f, "Add, model size: up to 16 boxes");
+        for (int i = 0; i < 15; i++) {
+            press(PSP_CTRL_SQUARE);
+            soe_row(3);
+            press(PSP_CTRL_CIRCLE);
+        }
+        stageobj_state(&n, &sel, NULL);
+        check(n == 1 && sel == 0 && stageobj_box(0)->size[1] == 0.0f, "Delete takes the selected one; the last is the oldest");
+        press(PSP_CTRL_SQUARE);
+        soe_row(3);
+        press(PSP_CTRL_CIRCLE);
+        stageobj_state(&n, &sel, NULL);
+        check(n == 0 && sel == -1 && stageobj_mode(NULL) == SOE_EDIT, "none left");
+        press(PSP_CTRL_RTRIGGER);
+        press(PSP_CTRL_SQUARE);
+        soe_row(2);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        stageobj_state(&n, &sel, NULL);
+        check(n == 1 && sel == 0, "a first box again");
+
+        /* the destroy type, then save the change and load it back */
+        stageobj_state(NULL, NULL, &type);
+        press(PSP_CTRL_SQUARE);
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        check(soe_is(SOE_TYPE, type), "the destroy type, on the file's own");
+        soe_row(1 - type);
+        press(PSP_CTRL_CIRCLE);
+        int type2;
+        stageobj_state(NULL, NULL, &type2);
+        check(type2 == 1 - type && stageobj_mode(NULL) == SOE_TYPE, "circle sets the other one");
+        press(PSP_CTRL_CROSS);
+        press(PSP_CTRL_CROSS);
+        hold(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CROSS);
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        soe_row(0);
+        soe_load(0, 0);
+        soe_load(2, 0);
+        stageobj_state(&n, &sel, &type);
+        b = stageobj_box(0);
+        check(n == 1 && type == type2 && near_to(b->c[0], 0.05f) && b->size[0] == 4.0f, "the saved file is loaded in place of the disc's");
+        const char *k_mine[2] = {"land/map02/map02_build00_n.bbx", "land/map02/map02_build00_d.bbx"};
+        for (int i = 0; i < 2; i++) {
+            snprintf(path, sizeof path, "%s/%s", dir, k_mine[i]);
+            SDL_RemovePath(path);
+        }
+
+        /* a model with a broken form: its three states */
+        bool found = false;
+        for (int m = 0; m < 7 && !found; m++) {
+            soe_load(4, m);
+            if (stageobj_mode(NULL) != SOE_FILE) { /* no such model */
+                while (stageobj_mode(NULL) != SOE_FILE)
+                    press(PSP_CTRL_CROSS);
+                continue;
+            }
+            press(PSP_CTRL_CROSS);
+            press(PSP_CTRL_CROSS);
+            press(PSP_CTRL_SQUARE);
+            press(PSP_CTRL_CIRCLE);
+            found = stageobj_mode(NULL) == SOE_STATE;
+            if (!found) {
+                press(PSP_CTRL_CROSS);
+                press(PSP_CTRL_CROSS);
+                soe_row(1);
+                press(PSP_CTRL_CIRCLE);
+            }
+        }
+        check(found && soe_is(SOE_STATE, 0), "stage 4 has a model with a broken form");
+        if (found) {
+            hold(PSP_CTRL_DOWN);
+            press(PSP_CTRL_CIRCLE);
+            check(stageobj_state(NULL, NULL, NULL) == 1, "Broken");
+            hold(PSP_CTRL_DOWN);
+            press(PSP_CTRL_CIRCLE);
+            check(stageobj_state(&n, &sel, NULL) == 2 && n == 0 && sel == -1, "Gone: no boxes");
+            press(PSP_CTRL_CROSS);
+            press(PSP_CTRL_CIRCLE);
+            check(soe_is(SOE_STATE, 2), "the list opens on the state");
+            press(PSP_CTRL_CROSS);
+        }
+        press(PSP_CTRL_CROSS);
+
+        /* a piece of rubble has one file only */
+        press(PSP_CTRL_CROSS);
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        soe_load(2, 7);
+        check(stageobj_box(0)->c[0] == 0.0f && near_to(stageobj_box(0)->c[1], -0.05f),
+              "a load rounds a centre below 0 one step up: -5 and -10 cm become 0 and -5 (the game's own way)");
+        soe_load(0, 3);
+        stageobj_loaded(&model);
+        soe_row(1);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        SDL_PathInfo info;
+        snprintf(path, sizeof path, "%s/land/map00/map00_piece_s_d.bbx", dir);
+        check(model == 3 && soe_same(dir, "land/map00/map00_piece_s_n.bbx") && !SDL_GetPathInfo(path, &info), "a piece saves one file, the disc's");
+        stageobj_set_write_dir(NULL);
+        for (int i = 0; i < 3; i += 2) {
+            snprintf(path, sizeof path, "%s/land/map%02d", dir, i);
+            SDL_RemovePath(path);
+        }
+        snprintf(path, sizeof path, "%s/land", dir);
+        SDL_RemovePath(path);
+        SDL_RemovePath(dir);
+        check(!SDL_GetPathInfo(dir, &info), "nothing else was written");
+    }
+
+    press(PSP_CTRL_CROSS);
+    soe_row(3);
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_FINISH, 1), "Finish asks, on No");
+    press(PSP_CTRL_CIRCLE);
+    check(soe_is(SOE_SYSTEM, 3), "No: the system menu");
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_LEFT);
+    press(PSP_CTRL_CIRCLE);
+    check(stageobj_is_open(), "Yes: two more frames");
+    press(0);
+    press(0);
+    press(0);
+    check(!stageobj_is_open() && debug_menu_depth() == 2 && debug_menu_cursor() == 0, "and back on LAND's list");
+}
+
 static uint32_t sg_w(int off)
 {
     uint32_t w;
@@ -775,6 +1144,9 @@ static void stage_generate_tests(void)
         check(!stagegen_is_open(), "ends");
         return;
     }
+    char dir[256]; /* the test's own save folder, so a file saved by hand isn't loaded */
+    snprintf(dir, sizeof dir, "stagegen-test-%d", (int)(SDL_GetTicksNS() % 1000000));
+    stagegen_set_write_dir(dir);
     static const int k_stage[4] = {0, 2, 5, 15};
     for (int i = 0; i < 4; i++) {
         char what[96];
@@ -919,10 +1291,8 @@ static void stage_generate_tests(void)
     press(PSP_CTRL_CROSS);
 
     /* save and load, in a folder of the test's */
-    char dir[256], file[300];
-    snprintf(dir, sizeof dir, "stagegen-test-%d", (int)(SDL_GetTicksNS() % 1000000));
+    char file[300];
     snprintf(file, sizeof file, "%s/land/param/map00_b.mpp", dir);
-    stagegen_set_write_dir(dir);
     uint8_t saved[TERRAIN_PARAMS];
     sg_page(15, 0);
     press(Rgt);
@@ -1564,6 +1934,7 @@ int main(int argc, char **argv)
     press(PSP_CTRL_DOWN);
     press(PSP_CTRL_CIRCLE);
     check(debug_menu_depth() == 2 && debug_menu_count() == 2, "LAND: 2 tools");
+    stage_object_tests();
     stage_generate_tests();
     press(PSP_CTRL_CROSS);
     for (int i = 0; i < 8; i++)
