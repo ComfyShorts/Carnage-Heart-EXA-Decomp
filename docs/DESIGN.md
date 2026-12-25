@@ -2248,7 +2248,14 @@ Pull requests, one per step, each tested on Windows:
    goes to `data/okeedit/<name>.txt`, and the debug-menu page documents it. Steps 4
    and 5 edit the same OKE data.
 4. ASSEMBLY (bones and parts), in more than one PR if it is large.
-5. MOTION and MOTION_TEST (poses and scripts).
+5. MOTION and MOTION_TEST (poses and scripts), in three pull requests:
+   - 5a. MOTION's editing: poses, the command list, scripts, MARK (FUN_08bb0c30, modes
+     0-2 and 4-9), and the pose the OKE is drawn in (see "The pose drawn" below). Done.
+   - 5b. MOTION's S PLAY (mode 3, FUN_08badc20): runs the list on the OKE with the
+     battle's own script and movement code, with speed, loop and step. With it the
+     debug marks the editor turns on: 20 past places of each TIPTOE point
+     (FUN_08849924) and the ATTACK trails (FUN_08849dc0).
+   - 5c. MOTION_TEST (FUN_08bb3384): five scripts, played over one another.
 6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
 
 ### Step 4 in detail: ASSEMBLY (2026-12-25)
@@ -2279,12 +2286,8 @@ Pull requests:
   other items say "(NOT PORTED YET)" under the menu.
 - 4b. BIND (FUN_08ba784c: the turn limits, the three arcs, and its "all 45 degrees"
   question, mode 0x13), and the chosen bone drawn red, which 4a missed (FUN_089ef198
-  colours every bone white, then in ASSEMBLY the axis's bone red). Not ported: BIND's
-  turn of the bone on screen. BIND writes a pose with only that bone turned into the
-  OKE's motion (FUN_08a6c04c, COkeMotion +0x230). The editor runs the OKE's own
-  updates every frame (FUN_0883e8a8 / FUN_0883eb2c / FUN_0884c818, with the idle
-  script's pose 0), and how they treat +0x230 wasn't traced to the end. So whether the
-  turn shows, and which pose the OKE is left in afterwards, is open.
+  colours every bone white, then in ASSEMBLY the axis's bone red). BIND's turn of the
+  bone on screen came with step 5a.
 - 4c. BBOX: the list (mode 6, which also shows every hit box, FUN_0883d348 /
   FUN_0884a000) and the box editor (mode 0xD, FUN_08ba8464). Boxes are common/
   simple.gmo's model 3, a wire cube, in the bone's world matrix moved to the box's
@@ -2293,7 +2296,16 @@ Pull requests:
   (list mode 7, editor 0xE FUN_08ba6450), WEAPON (8, 0xF FUN_08ba6a38), ATTACK (9,
   0x10 FUN_08ba5b40).
 - 4e. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12). Done: ASSEMBLY is
-  complete, except BIND's turn of the bone on screen (4b).
+  complete.
+
+The pose drawn (traced in step 5a): COkeMotion's update (FUN_08a6cd6c) ends with
+FUN_08a6b8ac, which lays the "ext pose" (+0x230) over the script's pose by a weight a
+bone (+0x13E8), leaving out flagged bones. LOAD starts the motion with pose 0 and the
+weights at 0 (FUN_0885b794 -> FUN_08a6bddc). ASSEMBLY's ctor (FUN_08ba55c8) sets a pose
+without any turn at the origin and the weights to 1; BIND puts its one turned bone
+there; MOTION puts its work pose there every frame. Nothing sets the weights back
+before the next LOAD (or S PLAY), so the OKE keeps the last such pose after the tool
+ends. Until step 5a the port drew pose 0 in ASSEMBLY, which was wrong.
 
 ## Tests
 

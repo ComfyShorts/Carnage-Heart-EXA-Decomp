@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE and the first part of ASSEMBLY work (see below). The rest of ASSEMBLY, MOTION, ACTION and MOTION_TEST aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END), COLOR, EQUIPMENT, EXT, WRITE, ASSEMBLY and MOTION (but for its S PLAY) work (see below). ACTION and MOTION_TEST aren't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -421,7 +421,7 @@ two columns, with `PATTERN n` (the paint pattern) at the top.
 - **Cross** or **select** leave LOAD without loading.
 
 The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
-tool. ASSEMBLY, LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
+tool. ASSEMBLY, MOTION, LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
 `(NOT PORTED YET)` at the top right.
 
 Each of COLOR, EQUIPMENT and EXT lists its values with a `*` on the chosen row. **Up /
@@ -471,9 +471,8 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
   it to 0 and **square** to -180 (MIN) or 180 (MAX). **Cross** asks, in Japanese, "Set
   every part's limits to 45 degrees. The current limits will be lost. OK?" (it starts
   on No): Yes sets -45 .. 45 on every bone. **Circle** goes back to the menu. A change
-  made in the same frame as circle or cross is dropped, as in the game. Not ported:
-  the game also turns the bone on screen to the row's angle; how the editor's OKE
-  shows that wasn't fully read (see `docs/DESIGN.md`, step 4b).
+  made in the same frame as circle or cross is dropped, as in the game. The bone stands
+  turned to the chosen row's angle on screen (not at 180 degrees).
 - **TURRET** / **BODY**: the chosen bone becomes the turret bone / the body bone.
 - **BROKEN**: each bone gets the whole or the broken look at random.
 - **DEL**: asks, in Japanese, "Delete the part added last. The part's data will be lost.
@@ -523,10 +522,45 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
 - Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
   wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.
 
+ASSEMBLY shows the OKE without any turn of its bones and with its root bone on the grid,
+so its legs are under the grid. It stays that way until MOTION or the next LOAD.
+
+**MOTION** edits the OKE's 512 poses and 256 scripts (a script is a list of commands: a
+pose to go to, a push, a shot and so on). The top line shows the chosen pose, script and
+bone, and the command list being worked on runs to the right of the menu. You edit a
+*work pose* and that *list*; ENTER and S ENTER put them into the OKE, and WRITE saves
+the OKE.
+
+- **Up / down** pick a menu item, **circle** does it, **cross** or **select** leave.
+- **L + d-pad** picks a pose, **L + R + d-pad** a script (left / right one, up / down
+  eight). A green number has something in it.
+- **R + up / down** pick the bone (drawn red), **R + left / right** switch its broken
+  look.
+- **Left / right** pick a place in the list. With **triangle** or **square** held they
+  change that command's first or second number (0 to 998).
+- **L + circle** puts the chosen pose into the list.
+
+| Item | What it does |
+|------|--------------|
+| EDIT | Turns the bone and moves the pose: up / down X, left / right Y, **cross** + left / right Z (1 degree); **square** + left / right X, **triangle** + up / down Y, **square** + up / down Z (1 cm). With **L** 10 degrees or 10 cm. It also shows how high each TIPTOE place is. **Circle** goes back (cross alone doesn't) |
+| ENTER | Keeps the work pose as the chosen pose |
+| PLAY | Takes the chosen pose as the work pose |
+| REVERSE | Mirrors the work pose, by ASSEMBLY's CENTER and SYMMETRY lists |
+| MIX | Left / right mix the chosen pose into the work pose, 0 to 100 %. Circle goes back and keeps the mix |
+| B FLAG | The d-pad picks a bone, circle flags it (grey): a flagged bone is left out of the pose. Cross goes back |
+| P DEL | Clears the chosen pose, after a question in Japanese (on No). The question is a longer one when a script uses the pose |
+| LOOP to S TYPE | Put that command into the list, before the chosen place |
+| ATTR | Left / right change the chosen command's attribute: WEIGHT, ATTR A, B, C or NO (its colour in the list). Cross goes back |
+| DELETE | Takes the chosen command out of the list |
+| S PLAY | **Not ported yet** |
+| S ENTER / S LOAD | Keep the list as the chosen script / take the chosen script as the list. An empty list isn't kept |
+| S DEL | Empties the chosen script and clears the poses only it uses, after a question in Japanese (on No) |
+| MARK | Stands a see-through model at the middle of the grid and sets its size (0.1 to 10): left / right X, up / down Y, **cross** + up / down Z (its text says left / right, as in the game). Circle goes back and takes it away |
+
 **WRITE** asks, in Japanese, "Save the current state. This overwrites the saved data.
 OK?" (it starts on Yes). Yes writes the OKE's whole text file: the paint COLOR kept,
-the weapons EQUIPMENT kept, ASSEMBLY's bones and lists, and the poses and scripts as
-loaded. After ASSEMBLY a bone that holds a weapon is written with the weapon's part,
+the weapons EQUIPMENT kept, ASSEMBLY's bones and lists, and MOTION's poses and
+scripts. After ASSEMBLY a bone that holds a weapon is written with the weapon's part,
 as the game does.
 
 - **Where it goes (a port choice):** the game writes to `host0:`, the developers' PC,

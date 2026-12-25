@@ -237,8 +237,8 @@ unsigned debug_font_row(int c, int r)
     return (gamedata_word(a & ~3u, 0) >> (8 * (a & 3))) & 0xFFu;
 }
 
-/* FUN_08b78250 with colour 0xFFFFFFFF: the glyphs' set bits, a pixel each. */
-static void debug_print(int x, int y, const char *s)
+/* FUN_08b78250: the glyphs' set bits, a pixel each. */
+void debug_print_color(int x, int y, uint32_t color, const char *s)
 {
     for (; s && *s; s++, x += 8)
         for (int r = 0; r < 8; r++) {
@@ -249,11 +249,13 @@ static void debug_print(int x, int y, const char *s)
                 int run = 1;
                 while (b + run < 8 && (bits >> (b + run) & 1))
                     run++;
-                ui_fill(x + b, y + r, run, 1, 0xFFFFFFFF);
+                ui_fill(x + b, y + r, run, 1, color);
                 b += run - 1;
             }
         }
 }
+
+static void debug_print(int x, int y, const char *s) { debug_print_color(x, y, 0xFFFFFFFFu, s); }
 
 /* SYSTEM > PAD (FUN_08bbae58): five rows of the pad's state, each a label at x 0 and the
  * name of each of 14 buttons at x 0x40 + 0x10 k when that state holds: held ("Push"),

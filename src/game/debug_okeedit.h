@@ -1,5 +1,5 @@
 /* The debug menu's OKE EDIT (0x08bb44c0): the GLOBAL menu, LOAD, COLOR, EQUIPMENT,
- * EXT, WRITE, ASSEMBLY's first part, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
+ * EXT, WRITE, ASSEMBLY, MOTION, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
 #ifndef GAME_DEBUG_OKEEDIT_H
 #define GAME_DEBUG_OKEEDIT_H
 
@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "debug_sound.h" /* DebugPad */
+#include "oke_script.h"   /* OkeSkel */
 
 void okeedit_open(void);
 /* One frame, with the stick after the menus' dead zone; false once it has ended. */
@@ -41,6 +42,14 @@ int okeedit_box(void); /* BBOX's index */
 int okeedit_list(int *tiptoe, int *attack); /* WEAPON's chosen line; TIPTOE's, ATTACK's */
 const struct OkeData *okeedit_data(void);
 int okeedit_drawn_bones(void);
+/* MOTION: its mode (returned), menu item, chosen pose and script (from 0), the command
+ * list's place and length; the work pose; a command of the list; MARK's size; the
+ * skeleton drawn. */
+int okeedit_motion(int *item, int *pose, int *script, int *cmd, int *count);
+const struct OkeDataPose *okeedit_work(void);
+const int16_t *okeedit_command(int i);
+const float *okeedit_mark(void);
+void okeedit_skel(OkeSkel *k);
 /* The last file WRITE wrote ("" none yet). */
 const char *okeedit_written(void);
 

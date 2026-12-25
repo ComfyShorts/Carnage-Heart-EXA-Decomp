@@ -137,6 +137,8 @@ typedef struct OkeSkel {
     float q[OKE_BONES][4];
 } OkeSkel;
 
+/* A bone's three angles (radians) as a quaternion: Y, then X, then Z (FUN_08b08fe8). */
+void oke_skel_angles(const float a[3], float q[4]);
 /* `pose` of the body's !POSE list as a skeleton (the rest pose for -1). */
 void oke_skel_pose(const OkeScripts *s, int pose, OkeSkel *out);
 
