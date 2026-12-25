@@ -38,6 +38,9 @@
  * then LOAD ends; No or back returns to the list. A fresh select or cross ends LOAD
  * without loading. In the camera mode LOAD draws nothing and reads no buttons.
  *
+ * COLOR, EQUIPMENT and EXT (the second step): see color_step, equip_step, ext_step.
+ * Each draws "*" at (0, 0x10 + 10 row) and its rows at x 0x10.
+ *
  * The view: COkeEdit's scene (as SYSTEM > OKE VIEW's: ambient 0xFF404040, the light at
  * (-5, 10, 5)) holds the OKE (a CBattleOke out of battle: it stands in pose 0, see OKE
  * VIEW in debug_menu.c), the three axis models (common/axis_b/g/r.gmo, colour
@@ -58,7 +61,8 @@
  *
  * Port choices, not the game's: the PSP's message dialog is drawn as a plain box in the
  * debug font (as UTILITY > MSGDIALOG's); the GLOBAL items that aren't ported yet say
- * "(NOT PORTED YET)". Not read: the order of the object's and the child's updates in a
+ * "(NOT PORTED YET)"; EXT's values are only kept (the CBattleOke they set isn't
+ * ported here: ACTION and MOTION_TEST will read them). Not read: the order of the object's and the child's updates in a
  * frame (the port: the object first), the draw state of the axis models, and how the
  * game places a root bone's axis (the port: at the pose's root offset, where it draws
  * the body). Not compared with PPSSPP (the debug menu can't be reached there). */
@@ -91,6 +95,17 @@
 #define OE_AXIS_R S(0x08c19034u)
 #define OE_AXIS_G S(0x08c19048u)
 #define OE_AXIS_B S(0x08c1905cu)
+#define OE_STR_INT S(0x08c181b4u)    /* "%s %d" */
+#define OE_STR_WEAPON S(0x08c181bcu) /* "WEAPON %d" */
+#define OE_STR_CHAR S(0x08c18218u)   /* "%s %c" */
+#define OE_STR_STR S(0x08c18244u)    /* "%s %s" */
+/* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
+static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
+                                          S(0x08c18190u), S(0x08c1819cu), S(0x08c181a8u)};
+static const uint32_t k_ext_label[7] = {S(0x08c181c8u), S(0x08c181d4u), S(0x08c181e0u), S(0x08c181ecu),
+                                        S(0x08c181f8u), S(0x08c18204u), S(0x08c18210u)};
+static const uint32_t k_form_name[5] = {S(0x08c18220u), S(0x08c18228u), S(0x08c18230u), S(0x08c18238u),
+                                        S(0x08c18240u)};
 static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e88u),
                                       S(0x08c18ea0u), S(0x08c18eb8u), S(0x08c18ed0u)};
 
@@ -101,8 +116,9 @@ static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e
 #define OE_STEP_TURN 0.7853982f /* L + d-pad: pi / 4 */
 #define OE_STEP_MOVE 5.0f       /* L + d-pad: 5 (0x08c18ee8, a double) */
 
-enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_LOAD = 8 };
-enum { ITEM_LOAD = 3, ITEM_END = 9 };
+enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11 };
+enum { ITEM_LOAD = 3, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
+#define OE_NO_WEAPON 0x3C
 
 static struct {
     bool open;
@@ -112,6 +128,12 @@ static struct {
     int not_ported;
     /* LOAD */
     int ld_state, ld_cursor, ld_pattern;
+    /* COLOR / EQUIPMENT / EXT: the child's state (+0x14) and cursor (+0x1C); COLOR's
+     * seven values (+0x20: main R, G, B, accent R, G, B, specular), EQUIPMENT's five
+     * weapons (+0x24) */
+    int ch_state, ch_cursor;
+    int ch_color[7];
+    int ch_weapons[OKEMODEL_WEAPON_SLOTS];
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -125,6 +147,12 @@ static struct {
     uint32_t main, accent;
     int specular;
     int weapons[OKEMODEL_WEAPON_SLOTS];
+    /* EXT's values: the CBattleOke's +0x10 (weight, A, B, C), the gravity kind
+     * (COkeEdit +0xD6118, A..C), the flight altitude (CBattleOke +0xB68C) and the form
+     * (+0xD611C: 2LEG, 4LEG, HOVER, TANK, FLY) */
+    int ext[4];
+    int gravity, form;
+    float altitude;
     OkeModel *model;
     const OkeScripts *sc;
     Gmo *axis[3]; /* red, green, blue */
@@ -238,6 +266,10 @@ void okeedit_open(void)
     /* FUN_089f1c84 */
     g.rot[1] = OE_PI;
     g.dst = -16.0f;
+    g.ext[0] = 100; /* FUN_08858aa4: weight 100, A / B / C 0 */
+    g.gravity = 0;
+    g.form = 0;
+    g.altitude = 0.0f;
     g.axis[0] = gmo_load(str(OE_AXIS_R));
     g.axis[1] = gmo_load(str(OE_AXIS_G));
     g.axis[2] = gmo_load(str(OE_AXIS_B));
@@ -310,6 +342,170 @@ static void load_step(const DebugPad *pad)
     }
 }
 
+/* FUN_08859da8 on the OKE drawn: the paint and polish */
+static void paint_model(uint32_t main, uint32_t accent, int specular)
+{
+    if (!g.model)
+        return;
+    okemodel_set_paint_colors(g.model, main, accent);
+    okemodel_set_polish(g.model, specular);
+}
+
+static uint32_t pack_color(const int *c)
+{
+    return 0xFF000000u | (uint32_t)c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16;
+}
+
+/* GLOBAL's COLOR, EQUIPMENT and EXT (cases 5-7): each child starts in state 0 and
+ * copies what it edits; COLOR from the OKE data's paint (the low three bytes of each
+ * colour and the specular), EQUIPMENT from its five weapons. */
+static void child_open(int mode)
+{
+    g.mode = mode;
+    g.ch_state = 0;
+    g.ch_cursor = 0;
+    if (mode == M_COLOR) {
+        for (int i = 0; i < 3; i++) {
+            g.ch_color[i] = (int)(g.main >> (8 * i) & 0xFF);
+            g.ch_color[3 + i] = (int)(g.accent >> (8 * i) & 0xFF);
+        }
+        g.ch_color[6] = g.specular;
+    } else if (mode == M_EQUIP) {
+        memcpy(g.ch_weapons, g.weapons, sizeof g.weapons);
+    }
+}
+
+/* The three children's shared start: nothing in the camera mode, and state 0 only
+ * moves to 1 (nothing drawn or read that frame). Then up / down (the pad's repeat)
+ * move the cursor through `rows`, wrapping. Returns false when the frame stops. */
+static bool child_begin(const DebugPad *pad, int rows)
+{
+    if (g.cam)
+        return false;
+    if (g.ch_state <= 0) {
+        g.ch_state = 1;
+        return false;
+    }
+    if (pad->repeat & PSP_CTRL_UP) {
+        if (--g.ch_cursor < 0)
+            g.ch_cursor = rows - 1;
+    } else if (pad->repeat & PSP_CTRL_DOWN) {
+        if (++g.ch_cursor > rows - 1)
+            g.ch_cursor = 0;
+    }
+    return true;
+}
+
+/* COLOR (0x3C object, update FUN_08ba434c): left / right (the pad's repeat, left
+ * first) take or add 1, the colours within 0..100 and the specular within 0..4, and
+ * repaint the OKE drawn. A fresh circle keeps the values (FUN_0885b6b4: into the OKE
+ * data's paint); a fresh select or cross puts the data's paint back on the OKE drawn.
+ * Both end COLOR. */
+static void color_step(const DebugPad *pad)
+{
+    if (!child_begin(pad, 7))
+        return;
+    int *v = &g.ch_color[g.ch_cursor];
+    int top = g.ch_cursor == 6 ? 4 : 100;
+    bool changed = false;
+    if (pad->repeat & PSP_CTRL_LEFT) {
+        *v = *v - 1 < 0 ? 0 : *v - 1;
+        changed = true;
+    } else if (pad->repeat & PSP_CTRL_RIGHT) {
+        *v = *v + 1 > top ? top : *v + 1;
+        changed = true;
+    }
+    if (changed)
+        paint_model(pack_color(&g.ch_color[0]), pack_color(&g.ch_color[3]), g.ch_color[6]);
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.main = pack_color(&g.ch_color[0]);
+        g.accent = pack_color(&g.ch_color[3]);
+        g.specular = g.ch_color[6];
+        g.mode = M_MENU;
+        SDL_Log("[debug] OKE EDIT: COLOR kept %08X / %08X, specular %d", (unsigned)g.main, (unsigned)g.accent, g.specular);
+    } else if (pad->pressed & (PSP_CTRL_SELECT | PSP_CTRL_CROSS)) {
+        paint_model(g.main, g.accent, g.specular);
+        g.mode = M_MENU;
+        SDL_Log("[debug] OKE EDIT: COLOR closed, the paint put back");
+    }
+}
+
+/* EQUIPMENT (0x38 object, update FUN_08ba48cc): left / right (the pad's repeat) take
+ * or add 1 to the cursor's weapon, kept within 0..0x3B (so an empty slot, 0x3C, gets
+ * 0x3B either way), and put the five on the OKE drawn (FUN_0885a8bc). A fresh circle
+ * just ends EQUIPMENT: the OKE drawn keeps the weapons but the OKE data doesn't get
+ * them. A fresh select or cross copies them into the data (FUN_0885b75c), puts the
+ * data's weapons on the OKE drawn and ends. (Read in the machine code at 0x08ba4bf8:
+ * circle goes straight to the end.) */
+static void equip_step(const DebugPad *pad)
+{
+    if (!child_begin(pad, OKEMODEL_WEAPON_SLOTS))
+        return;
+    int *v = &g.ch_weapons[g.ch_cursor];
+    bool changed = false;
+    if (pad->repeat & PSP_CTRL_LEFT) {
+        *v = *v - 1 < 0 ? 0 : *v - 1;
+        changed = true;
+    } else if (pad->repeat & PSP_CTRL_RIGHT) {
+        *v = *v + 1 > OE_NO_WEAPON - 1 ? OE_NO_WEAPON - 1 : *v + 1;
+        changed = true;
+    }
+    if (changed && g.model)
+        okemodel_set_battle_weapons(g.model, g.ch_weapons);
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.mode = M_MENU;
+        SDL_Log("[debug] OKE EDIT: EQUIPMENT closed (the OKE data keeps its weapons)");
+    } else if (pad->pressed & (PSP_CTRL_SELECT | PSP_CTRL_CROSS)) {
+        memcpy(g.weapons, g.ch_weapons, sizeof g.weapons);
+        if (g.model)
+            okemodel_set_battle_weapons(g.model, g.weapons);
+        g.mode = M_MENU;
+        SDL_Log("[debug] OKE EDIT: EQUIPMENT kept %d %d %d %d %d", g.weapons[0], g.weapons[1], g.weapons[2], g.weapons[3],
+                g.weapons[4]);
+    }
+}
+
+/* EXT (0x20 object, update FUN_08ba4d54) edits COkeEdit's values in place: left /
+ * right (the pad's repeat) take or add 10 to WEIGHT (50..200) or A / B / C (0..99), 1
+ * to the gravity kind (0..2, the CBattleOke's gravity from FUN_08ab1508), the
+ * altitude (0..100) and the form (0..4, FUN_0883f7d0). A fresh select or cross ends
+ * EXT; it has no circle. */
+static void ext_step(const DebugPad *pad)
+{
+    if (!child_begin(pad, 7))
+        return;
+    int d = (pad->repeat & PSP_CTRL_LEFT) ? -1 : (pad->repeat & PSP_CTRL_RIGHT) ? 1 : 0;
+    if (d) {
+        switch (g.ch_cursor) {
+        case 4:
+            g.gravity += d;
+            g.gravity = g.gravity < 0 ? 0 : g.gravity > 2 ? 2 : g.gravity;
+            break;
+        case 5: {
+            int a = (int)g.altitude + d;
+            g.altitude = (float)(a < 0 ? 0 : a > 100 ? 100 : a);
+            break;
+        }
+        case 6:
+            g.form += d;
+            g.form = g.form < 0 ? 0 : g.form > 4 ? 4 : g.form;
+            break;
+        default: {
+            int *v = &g.ext[g.ch_cursor];
+            int lo = g.ch_cursor == 0 ? 50 : 0, hi = g.ch_cursor == 0 ? 200 : 99;
+            *v += 10 * d;
+            *v = *v < lo ? lo : *v > hi ? hi : *v;
+            break;
+        }
+        }
+    }
+    if (pad->pressed & (PSP_CTRL_SELECT | PSP_CTRL_CROSS)) {
+        g.mode = M_MENU;
+        SDL_Log("[debug] OKE EDIT: EXT closed (weight %d, A %d, B %d, C %d, gravity %c, altitude %d, form %d)", g.ext[0],
+                g.ext[1], g.ext[2], g.ext[3], 'A' + g.gravity, (int)g.altitude, g.form);
+    }
+}
+
 /* FUN_089f114c */
 static void menu_step(const DebugPad *pad)
 {
@@ -329,6 +525,12 @@ static void menu_step(const DebugPad *pad)
         return;
     if (g.cursor == ITEM_LOAD) {
         load_open();
+    } else if (g.cursor == ITEM_COLOR) {
+        child_open(M_COLOR);
+    } else if (g.cursor == ITEM_EQUIP) {
+        child_open(M_EQUIP);
+    } else if (g.cursor == ITEM_EXT) {
+        child_open(M_EXT);
     } else if (g.cursor == ITEM_END) {
         ask(str(OE_STR_END_ASK), 1); /* options 0x110: starts on No */
         g.mode = M_END_ASK;
@@ -462,6 +664,12 @@ bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick
     }
     if (g.mode == M_LOAD)
         load_step(pad);
+    else if (g.mode == M_COLOR)
+        color_step(pad);
+    else if (g.mode == M_EQUIP)
+        equip_step(pad);
+    else if (g.mode == M_EXT)
+        ext_step(pad);
     return true;
 }
 
@@ -493,6 +701,30 @@ static void oe_text_draw(void (*print)(int x, int y, const char *s))
             }
         snprintf(line, sizeof line, str(OE_STR_PATTERN), g.ld_pattern);
         print(0x50, 0, line);
+    }
+    if ((g.mode == M_COLOR || g.mode == M_EQUIP || g.mode == M_EXT) && !g.cam && g.ch_state == 1) {
+        int rows = g.mode == M_EQUIP ? OKEMODEL_WEAPON_SLOTS : 7;
+        for (int i = 0; i < rows; i++) {
+            int y = 0x10 + 10 * i;
+            if (i == g.ch_cursor)
+                print(0, y, str(OE_STR_STAR));
+            if (g.mode == M_COLOR) {
+                snprintf(line, sizeof line, str(OE_STR_INT), str(k_color_label[i]), g.ch_color[i]);
+            } else if (g.mode == M_EQUIP) {
+                if (g.ch_weapons[i] == OE_NO_WEAPON)
+                    continue; /* an empty slot has no row, only the cursor */
+                snprintf(line, sizeof line, str(OE_STR_WEAPON), g.ch_weapons[i]);
+            } else if (i == 4) {
+                snprintf(line, sizeof line, str(OE_STR_CHAR), str(k_ext_label[i]), 'A' + g.gravity);
+            } else if (i == 5) {
+                snprintf(line, sizeof line, str(OE_STR_INT), str(k_ext_label[i]), (int)g.altitude);
+            } else if (i == 6) {
+                snprintf(line, sizeof line, str(OE_STR_STR), str(k_ext_label[i]), str(k_form_name[g.form]));
+            } else {
+                snprintf(line, sizeof line, str(OE_STR_INT), str(k_ext_label[i]), g.ext[i]);
+            }
+            print(0x10, y, line);
+        }
     }
     if (g.cam) {
         static const int xs[6] = {0x40, 0x40, 0x40, 0x100, 0x100, 0x100};
@@ -718,4 +950,23 @@ uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5])
     if (weapons)
         memcpy(weapons, g.weapons, sizeof g.weapons);
     return g.main;
+}
+int okeedit_child_cursor(void) { return g.ch_cursor; }
+void okeedit_child_values(int color[7], int weapons[5])
+{
+    if (color)
+        memcpy(color, g.ch_color, sizeof g.ch_color);
+    if (weapons)
+        memcpy(weapons, g.ch_weapons, sizeof g.ch_weapons);
+}
+void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form)
+{
+    if (ext)
+        memcpy(ext, g.ext, sizeof g.ext);
+    if (gravity)
+        *gravity = g.gravity;
+    if (altitude)
+        *altitude = (int)g.altitude;
+    if (form)
+        *form = g.form;
 }

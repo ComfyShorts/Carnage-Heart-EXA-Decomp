@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame works: the GLOBAL menu, LOAD, the view with its camera, END (see below). Its tools (ASSEMBLY, MOTION, ACTION, WRITE, COLOR, EQUIPMENT, EXT, MOTION_TEST) aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END) and COLOR, EQUIPMENT and EXT work (see below). ASSEMBLY, MOTION, ACTION, WRITE and MOTION_TEST aren't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -406,8 +406,9 @@ only, unless the game's save is written later.
 ## OKE EDIT
 
 The developers' OKE editor. It edits the same body files the game plays from (one per
-OKE type on the disc), so it works with the retail data. Only its frame is ported so
-far; the editing tools come in later pull requests (the plan is in `docs/DESIGN.md`).
+OKE type on the disc), so it works with the retail data. Its frame and the COLOR,
+EQUIPMENT and EXT tools are ported; the other tools come in later pull requests (the
+plan is in `docs/DESIGN.md`).
 
 It opens in **LOAD**: the 37 OKE types by their short file names (OT2, NEG, JE ...) in
 two columns, with `PATTERN n` (the paint pattern) at the top.
@@ -420,7 +421,27 @@ two columns, with `PATTERN n` (the paint pattern) at the top.
 - **Cross** or **select** leave LOAD without loading.
 
 The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
-tool. LOAD and END work; the others show `(NOT PORTED YET)` at the top right.
+tool. LOAD, COLOR, EQUIPMENT, EXT and END work; the others show `(NOT PORTED YET)` at
+the top right.
+
+Each of COLOR, EQUIPMENT and EXT lists its values with a `*` on the chosen row. **Up /
+down** move the `*` (wrapping) and **left / right** change the value; holding them
+repeats. They do nothing in the camera mode.
+
+- **COLOR**: the main and accent colours (R, G, B each 0-100) and SPECULAR (the polish,
+  0-4) of the loaded OKE, which is repainted as you change them. **Circle** keeps the
+  new paint; **cross** or **select** put the old paint back. Both go back to GLOBAL.
+- **EQUIPMENT**: the five weapon slots as `WEAPON n` (the weapon's number, 0-59; an
+  empty slot has no text, only the `*`). The OKE drawn shows the weapons as you change
+  them; a step down or up from an empty slot gives weapon 59. **Cross** or **select**
+  keep the weapons. **Circle** also goes back, but the editor's copy of the OKE keeps
+  its old weapons (the drawn OKE still shows the new ones until the next load). This
+  odd circle is the game's own code, not a port bug.
+- **EXT**: WEIGHT (50-200, steps of 10), A, B and C (0-99, steps of 10), GRAVITY (A,
+  B or C), ALTITUDE (0-100) and FORM (2LEG, 4LEG, HOVER, TANK, FLY). Nothing changes on
+  screen: these values are for the editor's ACTION and MOTION_TEST tools, which aren't
+  ported yet. They stay as set until you leave OKE EDIT, also across loads. **Cross**
+  or **select** go back; circle does nothing here.
 **END** asks "Finish Editor. Progress that is not saved will be lost. OK?" (it starts
 on No); Yes goes back to the debug menu. The next time you open OKE EDIT it starts
 afresh, with nothing loaded.

@@ -1,5 +1,5 @@
-/* The debug menu's OKE EDIT (0x08bb44c0), its frame: the GLOBAL menu, LOAD, the view
- * and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
+/* The debug menu's OKE EDIT (0x08bb44c0): the GLOBAL menu, LOAD, COLOR, EQUIPMENT,
+ * EXT, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
 #ifndef GAME_DEBUG_OKEEDIT_H
 #define GAME_DEBUG_OKEEDIT_H
 
@@ -25,5 +25,10 @@ int okeedit_body(int *pattern);
 bool okeedit_camera_mode(float target[3], float rot[3], float *dst);
 bool okeedit_asking(int *cursor);
 uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5]);
+/* COLOR / EQUIPMENT / EXT: the child's cursor, COLOR's and EQUIPMENT's working values,
+ * and EXT's values (weight, A, B, C; gravity kind 0-2; altitude; form 0-4). */
+int okeedit_child_cursor(void);
+void okeedit_child_values(int color[7], int weapons[5]);
+void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form);
 
 #endif
