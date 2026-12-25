@@ -97,6 +97,9 @@ int battle_fx_model_count(void);
 bool battle_fx_model_loaded(int effect);
 bool battle_fx_model_done(int effect, float age);
 void battle_fx_draw_free(const FreeFx *fx, int n);
+/* The model of card rec as a battle sets it up (paint, weapons, emblem, polish);
+ * NULL when it didn't load. Free it with okemodel_free. */
+struct OkeModel *battle_oke_model_load(const struct OkeDataBase *rec);
 
 /* FUN_088a0438: the sky model of map 0-24 from the game's table (0x08c7a598), or NULL
  * for a map that has none (02, 04, 05, 08-14, 24); 17 and 23 use map 16's. Without the

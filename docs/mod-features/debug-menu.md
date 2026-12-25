@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -199,6 +199,29 @@ x, a blue one up (y) and a green one along z, each 1 unit long. The top left rea
     off and a white ambient). The game's scene here has a dim grey ambient (0x404040)
     and one light; whether the game's effect drawing uses them wasn't read, so the
     effects may be brighter here than in the game.
+  - Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## SYSTEM > OKE VIEW
+
+OKE card 1's OKE standing in the middle of the same 16 x 16 line grid, with the same
+camera as PRIM. With the debug menu's own save that's the test card AYA-00 (body 4, its
+default parts). The OKE is set up as a battle sets it up (its paint, colours, weapons,
+emblem and polish), lit by a dim grey ambient and one white light from above, left and
+in front.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Tilt / turn the view | Left stick | **I / K**, **J / L** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+- The OKE doesn't move and doesn't run its program: the game turns both off when it
+  builds this OKE. It stands in its default pose (pose 0), as a battle OKE does before
+  its first move.
+- The camera starts 16 units in front at ground height, so you see the OKE's legs and
+  the grid edge-on; tilt with the stick to see more.
+- No card 1 (an empty card): only the grid.
+- Differences from the game, kept on purpose or not known:
+  - The scene's culling and depth settings weren't read; the port uses PRIM's.
   - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD

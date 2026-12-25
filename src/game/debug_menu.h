@@ -69,6 +69,11 @@ void debug_menu_chip_state(uint8_t out[8], bool *cursor);
  * next one plays (the matrix's translation). */
 bool debug_menu_in_effect(void);
 void debug_menu_effect_state(int *id, int *count, float at[3]);
+/* SYSTEM > OKE VIEW: open, the body of the card it shows (-1: no model), and its
+ * camera's turn about x and y. */
+bool debug_menu_in_oke_view(void);
+int debug_menu_oke_view_body(void);
+void debug_menu_oke_view_turn(float out[2]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);

@@ -34,6 +34,7 @@
 #include "heap.h"
 #include "oke_menu.h"
 #include "oke_parts.h"
+#include "oke_script.h"
 #include "oke_soft.h"
 #include "osk.h"
 #include "pad.h"
@@ -43,6 +44,7 @@
 #include "render.h"
 #include "savedata.h"
 #include "ui.h"
+#include "okemodel.h"
 
 bool g_debug_menu;
 
@@ -71,6 +73,7 @@ typedef enum {
     IT_FONT,
     IT_CHIP,
     IT_EFFECT,
+    IT_OKE_VIEW,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -102,7 +105,7 @@ static const Item k_system[] = {
     {S(0x08c3c5e4u), IT_FONT, NULL}, /* FONT (FUN_08bbda90, update FUN_08bbccd4) */
     {S(0x08c3c5dcu), IT_CHIP, NULL}, /* CHIP (FUN_08bbdc04, update FUN_08bbd294) */
     {S(0x08c3c5d4u), IT_EFFECT, NULL}, /* EFFECT (FUN_08bbddac, update FUN_08bba528) */
-    {S(0x08c3c5c8u), IT_NONE, NULL}, /* OKE VIEW */
+    {S(0x08c3c5c8u), IT_OKE_VIEW, NULL}, /* OKE VIEW (FUN_08bbdf90, update FUN_08bbac00) */
     {S(0x08c3c5a0u), IT_NONE, NULL}, /* GIM IMAGE VIEWER */
     {S(0x08c3c598u), IT_NONE, NULL}, /* ADHOC */
 };
@@ -177,6 +180,10 @@ static struct {
     FreeFx fx[0x200];      /* the CEffectMgr's (+0x5350) effects, in play order */
     int fx_count;          /* +0x5350 +0x68 */
     int fx_shown_id, fx_shown_num; /* the line printed by this frame's update */
+    bool oke_view;         /* SYSTEM > OKE VIEW is the child */
+    OkeModel *ov_model;    /* its CBattleOke's (+0x5300) model: card 0's */
+    int ov_body;           /* that card's body, -1 for none */
+    float ov_rot[2];       /* its camera's turn (CCamera +0x13850 +0x10, +0x14) */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -879,6 +886,92 @@ static void effect_test_draw(void)
     debug_print(0x10, 0x10, line);
 }
 
+/* SYSTEM > OKE VIEW (ctor FUN_08bbdf90, update FUN_08bbac00, its vtables at splat
+ * 0x49bdf8 + 0x2630 / 0x2660). The ctor builds a scene (+0x20) with a draw list
+ * (+0x170), an ambient (+0x5264, FUN_08b17ba4: 0xFF404040), a directional light
+ * (+0x5270, FUN_08b17cf4: at (-5, 10, 5), ambient black, diffuse and specular white),
+ * the grid (+0x52a0), a CBattleOke (+0x5300, FUN_0884aaf8) and the debug camera
+ * (+0x13850, FUN_08b0efe8: (0, 0, -16), turned by the stick, as PRIM's).
+ *
+ * State 0 puts the light, the ambient and the grid in the scene, then makes the
+ * CBattleOke from OKE card 0 (FUN_0889cac0(db, 0) -> FUN_0885bfd0: the battle's
+ * CBattleOkeSetupBody, so the card's paint, weapons, emblem and polish) and puts its
+ * model in the draw list (FUN_0883d170 with 1). FUN_0885bfd0 then clears the OKE's
+ * "in battle" word (+0xb738, FUN_0883e888) and its physics word (+0xb73c,
+ * FUN_0883e898). Its matrix stays the constructor's identity (+0x30, 0x08c4f880) and
+ * its height 0 (+0x70).
+ *
+ * Each frame (state 2): the camera, then the OKE's three updates (FUN_0883e8a8,
+ * FUN_0883eb2c, FUN_0884c818). With +0xb738 clear the chips don't run (FUN_0883eb2c
+ * skips FUN_08840494), nor the energy and heat (FUN_0884fa9c), nor the weapons and
+ * tint (FUN_08851d30); with +0xb73c clear nothing moves it (FUN_088407a0). What runs
+ * is the action player (FUN_08859390) on the idle script 0, whose one command is pose
+ * 0, and the model's bones. So the OKE stands in pose 0 at the grid's middle and
+ * doesn't run its program. A fresh cross ends it (state 1). The OKE's shadow (+0xb71c)
+ * is off; its callback object (+0xe4d0, FUN_08b22994) has no callback, so it draws
+ * nothing. There's no text.
+ *
+ * The port: the card's model from battle_oke_model_load, drawn with pose 0's
+ * skeleton (oke_skel_pose, as oke_motion_reset starts a battle OKE). The light
+ * vector is given to the GE as the light's position, as the oke_view.c light. Not
+ * read: the scene's culling and depth state (the port: PRIM's). Not compared with
+ * PPSSPP (the debug menu can't be reached there). */
+#define OV_AMBIENT 0xFF404040u /* FUN_08b17ba4 */
+
+static void oke_view_test_close(void)
+{
+    okemodel_free(g.ov_model);
+    g.ov_model = NULL;
+    g.ov_body = -1;
+    g.oke_view = false;
+}
+
+static void oke_view_test_open(void)
+{
+    oke_view_test_close();
+    g.oke_view = true;
+    g.ov_rot[0] = g.ov_rot[1] = 0.0f;
+    const OkeDataBase *card = savedata_card(0);
+    if (card && savedata_card_used(0)) {
+        g.ov_body = hw_get(card, HW_BODY);
+        g.ov_model = battle_oke_model_load(card);
+    }
+    SDL_Log("[debug] OKE VIEW: card 1, body %d, model %s", g.ov_body, g.ov_model ? "loaded" : "not loaded");
+}
+
+static void oke_view_test_draw(void)
+{
+    debug_cam_begin(g.ov_rot);
+    debug_grid_draw();
+    const OkeScripts *sc = g.ov_body >= 0 ? oke_scripts_get(g.ov_body) : NULL;
+    if (g.ov_model && sc) {
+        OkeSkel k;
+        oke_skel_pose(sc, 0, &k);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadIdentity();
+        sceGumUpdateMatrix();
+        ScePspFVector3 light = {-5.0f, 10.0f, 5.0f}; /* FUN_08b17cf4 +0x20 */
+        sceGuEnable(GU_LIGHTING);
+        sceGuEnable(GU_LIGHT0);
+        sceGuDisable(GU_LIGHT1);
+        sceGuDisable(GU_LIGHT2);
+        sceGuDisable(GU_LIGHT3);
+        sceGuAmbient(OV_AMBIENT);
+        sceGuColorMaterial(0);
+        sceGuLight(0, GU_DIRECTIONAL, GU_DIFFUSE_AND_SPECULAR, &light); /* FUN_08b17bd4: type 0, 6 */
+        sceGuLightColor(0, GU_AMBIENT, 0xFF000000u);
+        sceGuLightColor(0, GU_DIFFUSE, 0xFFFFFFFFu);
+        sceGuLightColor(0, GU_SPECULAR, 0xFFFFFFFFu);
+        sceGuTexFunc(0, 1);
+        sceGuTexFilter(1, 1);
+        okemodel_draw_skel(g.ov_model, k.root, (const float (*)[4])k.q, OKE_BONES, 0);
+        sceGuDisable(GU_LIGHT0);
+        sceGuDisable(GU_LIGHTING);
+        sceGuLightMode(0);
+    }
+    debug_cam_end();
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -937,6 +1030,10 @@ static void draw(void *ctx)
     }
     if (g.effect) {
         effect_test_draw();
+        return;
+    }
+    if (g.oke_view) {
+        oke_view_test_draw();
         return;
     }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
@@ -1051,6 +1148,7 @@ void debug_menu_start(void)
     font_test_close();
     g.chip = false;
     g.effect = false;
+    oke_view_test_close();
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the save as the root test leaves it: a new game (the port starts the debug menu
@@ -1161,6 +1259,14 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.oke_view) {
+        debug_cam_turn(g.ov_rot, dt); /* FUN_08b0f0b4 */
+        if (pad->pressed & PSP_CTRL_CROSS) { /* FUN_08b0ea34(0x4000): state 1, the end */
+            oke_view_test_close();
+            SDL_Log("[debug] OKE VIEW ended: back to the menu");
+        }
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -1244,6 +1350,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_EFFECT:
             effect_test_open();
+            break;
+        case IT_OKE_VIEW:
+            oke_view_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -1335,6 +1444,9 @@ bool debug_menu_sprite_loaded(void) { return g.sprite_pic != NULL; }
 bool debug_menu_in_font(void) { return g.font; }
 bool debug_menu_in_chip(void) { return g.chip; }
 bool debug_menu_in_effect(void) { return g.effect; }
+bool debug_menu_in_oke_view(void) { return g.oke_view; }
+int debug_menu_oke_view_body(void) { return g.oke_view && g.ov_model ? g.ov_body : -1; }
+void debug_menu_oke_view_turn(float out[2]) { out[0] = g.ov_rot[0]; out[1] = g.ov_rot[1]; }
 void debug_menu_effect_state(int *id, int *count, float at[3])
 {
     *id = g.fx_id;

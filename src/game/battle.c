@@ -322,6 +322,37 @@ static void scene_load_map(void)
     }
 }
 
+/* CBattleOkeSetupBody for one card (FUN_0885bfd0 -> FUN_0885b938 / FUN_0885b794): the
+ * body's model with the card's paint, weapons, emblem and polish. NULL when the model
+ * didn't load. Also used by the debug menu's OKE VIEW (debug_menu.c). */
+OkeModel *battle_oke_model_load(const OkeDataBase *rec)
+{
+    OkeModel *m = okemodel_load(hw_word(rec, OKE_HW_BODY), hw_word(rec, OKE_HW_PAINT));
+    /* CBattleOkeSetupBody::SetupPaint (FUN_0885a678 -> FUN_08a6a378, FUN_08859da8):
+     * each OKE's own main and accent colours (hardware +0x248 / +0x24C) recolour
+     * the paint's marked palette entries, and its emblem (hardware +0, palette
+     * +0x200, slots +0x254) goes on the body, as the design viewer does
+     * (oke_view.c). Without this every OKE showed the paint files' placeholder
+     * red. The polish level (+0x250) sets the painted materials' specular, as
+     * in the design viewer (FUN_08859da8). */
+    if (!m)
+        return NULL;
+    /* FUN_0885b794: the card's weapons (hardware +0x258) on the mounts */
+    int weapons[OKEMODEL_WEAPON_SLOTS];
+    for (int w = 0; w < OKEMODEL_WEAPON_SLOTS; w++)
+        weapons[w] = hw_word(rec, 0x258 + 4 * w);
+    okemodel_set_battle_weapons(m, weapons);
+    /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md),
+     * baked now if this session hasn't yet */
+    paint_wear(m, paint_source_words(hw_word(rec, OKE_HW_BODY), (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS)), true);
+    okemodel_set_paint_colors(m, (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR), (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
+    uint32_t emblem_pal[16];
+    memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
+    okemodel_set_emblem(m, rec->hardware, emblem_pal, (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
+    okemodel_set_polish(m, hw_word(rec, 0x250));
+    return m;
+}
+
 static void scene_load(void)
 {
     scene_load_map();
@@ -330,34 +361,9 @@ static void scene_load(void)
         g_scene.body[i] = NULL;
         if (i < g_b.count) {
             const OkeDataBase *rec = &g_b.oke[i].rec;
-            g_scene.body[i] = okemodel_load(hw_word(rec, OKE_HW_BODY), hw_word(rec, OKE_HW_PAINT));
-            /* CBattleOkeSetupBody::SetupPaint (FUN_0885a678 -> FUN_08a6a378, FUN_08859da8):
-             * each OKE's own main and accent colours (hardware +0x248 / +0x24C) recolour
-             * the paint's marked palette entries, and its emblem (hardware +0, palette
-             * +0x200, slots +0x254) goes on the body, as the design viewer does
-             * (oke_view.c). Without this every OKE showed the paint files' placeholder
-             * red. The polish level (+0x250) sets the painted materials' specular, as
-             * in the design viewer (FUN_08859da8). */
-            if (g_scene.body[i]) {
-                /* FUN_0885b794: the card's weapons (hardware +0x258) on the mounts */
-                int weapons[OKEMODEL_WEAPON_SLOTS];
-                for (int w = 0; w < OKEMODEL_WEAPON_SLOTS; w++)
-                    weapons[w] = hw_word(rec, 0x258 + 4 * w);
-                okemodel_set_battle_weapons(g_scene.body[i], weapons);
-                /* port: a borrowed Paint Pattern (docs/mod-features/all-paint-patterns.md),
-                 * baked now if this session hasn't yet */
-                paint_wear(g_scene.body[i],
-                           paint_source_words(hw_word(rec, OKE_HW_BODY), (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS)),
-                           true);
-                okemodel_set_paint_colors(g_scene.body[i], (uint32_t)hw_word(rec, OKE_HW_MAIN_COLOR),
-                                          (uint32_t)hw_word(rec, OKE_HW_ACCENT_COLOR));
-                uint32_t emblem_pal[16];
-                memcpy(emblem_pal, rec->hardware + OKE_HW_EMBLEM_PAL, sizeof emblem_pal);
-                okemodel_set_emblem(g_scene.body[i], rec->hardware, emblem_pal,
-                                    (uint32_t)hw_word(rec, OKE_HW_EMBLEM_SLOTS));
-                okemodel_set_polish(g_scene.body[i], hw_word(rec, 0x250));
+            g_scene.body[i] = battle_oke_model_load(rec);
+            if (g_scene.body[i])
                 SDL_Log("[battle] OKE %d: polish level %d", i, hw_word(rec, 0x250) + 1);
-            }
         }
     }
     for (int i = 0; i < g_b.count; i++)
