@@ -2285,9 +2285,14 @@ Pull requests:
   updates every frame (FUN_0883e8a8 / FUN_0883eb2c / FUN_0884c818, with the idle
   script's pose 0), and how they treat +0x230 wasn't traced to the end. So whether the
   turn shows, and which pose the OKE is left in afterwards, is open.
-- 4c. The lists with their 3D markers: BBOX (mode 6, editor FUN_08ba8464), TIPTOE
-  (mode 7, FUN_08ba6450), WEAPON (mode 8, FUN_08ba6a38), ATTACK (mode 9, FUN_08ba5b40).
-- 4d. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12).
+- 4c. BBOX: the list (mode 6, which also shows every hit box, FUN_0883d348 /
+  FUN_0884a000) and the box editor (mode 0xD, FUN_08ba8464). Boxes are common/
+  simple.gmo's model 3, a wire cube, in the bone's world matrix moved to the box's
+  place and scaled by its size.
+- 4d. The other lists with their 3D markers, split from 4c to keep it small: TIPTOE
+  (list mode 7, editor 0xE FUN_08ba6450), WEAPON (8, 0xF FUN_08ba6a38), ATTACK (9,
+  0x10 FUN_08ba5b40).
+- 4e. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12).
 
 ## Tests
 
