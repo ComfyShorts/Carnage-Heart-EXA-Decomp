@@ -16,5 +16,7 @@ typedef struct GameRng {
 void game_rng_seed(GameRng *r, uint32_t seed);
 /* FUN_08b469c0: the next number. */
 uint32_t game_rng_next(GameRng *r);
+/* The system's own generator (DAT_08ca4f4c); FUN_08b0474c draws from it. */
+GameRng *game_rng_system(void);
 
 #endif

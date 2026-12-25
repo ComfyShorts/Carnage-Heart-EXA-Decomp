@@ -164,6 +164,14 @@ const char *battle_sky_path(int map)
     return path;
 }
 
+const char *battle_distant_path(int map, int k)
+{
+    if (map < 0 || map >= SKY_MAPS || k < 0 || k > 2)
+        return NULL;
+    uint32_t p = gamedata_word(DISTANT_TABLE + 12u * (uint32_t)map + 4u * (uint32_t)k, 0);
+    return p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
+}
+
 /* The land for the battle's map and seed (loaded before the simulation starts, as
  * it needs the ground: flyers start over its highest point). */
 static void land_load(void)
@@ -262,8 +270,7 @@ static void scene_load_map(void)
         for (int k = 0; k < 3; k++) {
             gmo_free(g_scene.distant[k]);
             g_scene.distant[k] = NULL;
-            uint32_t p = map >= 0 && map < SKY_MAPS ? gamedata_word(DISTANT_TABLE + 12u * (uint32_t)map + 4u * (uint32_t)k, 0) : 0;
-            const char *path = p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
+            const char *path = battle_distant_path(map, k);
             if (path)
                 g_scene.distant[k] = gmo_load(path);
         }

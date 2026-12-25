@@ -96,6 +96,8 @@ static void *game_memalign(uint32_t align, uint32_t size)
 
 static GameRng g_rng;
 
+GameRng *game_rng_system(void) { return &g_rng; }
+
 /* FUN_08b469c0. Returns the tempered current word, then regenerates it, so each word
  * is replaced right after it is used. */
 uint32_t game_rng_next(GameRng *r)

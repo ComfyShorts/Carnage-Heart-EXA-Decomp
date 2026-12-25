@@ -41,7 +41,7 @@ There are no sounds, as in the game.
 | Item | In the port |
 |---|---|
 | SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER**, **ADHOC** and **UTILITY** (OSK, MSGDIALOG) work (see below), the others aren't ported yet |
-| LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
+| LAND | Opens its sub-menu: **STAGE GENERATE** works (see below), STAGE OBJECT EDIT isn't ported yet |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
 | BATTLE MODE | Opens the Battle Mode top menu with a Battle Mode game's set-up; leaving it (back to the title) comes back to the debug menu (by the code; not tried yet) |
@@ -665,6 +665,70 @@ A dark blue screen with the line "No.-1:0:0" at the top left (the game prints th
 numbers there that nothing in the code read changes, so they stay at -1, 0, 0).
 **Circle** opens the game's dialog box with no text and one button (Close); circle
 again closes it and opens it again, as the game does. **Cross** goes back to the menu.
+
+## LAND > STAGE GENERATE
+
+The developers' editor for the battle maps' land. It makes a land from a set of numbers
+(size of the hills, smoothing, colours, objects, lights, fog) and shows it with the
+map's sky. The numbers are the same ones that the disc's `land/param` files hold.
+
+The screen starts black: open Generate Execute and press circle to make the first land.
+
+**The list and the pages**
+
+| PSP button | What it does |
+|---|---|
+| Up / Down (hold to repeat) | Move the `>` |
+| Circle | Open the page; on a page, do the row's action |
+| Left / Right | Change the row's value (most rows repeat while held) |
+| Square (held) with Left / Right | Bigger steps on most rows (10; 100 for the random seed; 0.1 for Roughness) |
+| Cross | Close the page |
+| Triangle | A new random seed, and make the land again |
+| L / R | Go back / forward through the last sets of numbers (up to 32). The land on screen stays until you generate again |
+| Select | The camera |
+| Start | With no page open: ask whether to finish |
+
+The keyboard keys are the ones you use for these PSP buttons in the game (F1, Controls).
+
+**The camera** (select goes back to the list)
+
+| PSP button | What it does |
+|---|---|
+| Up / Down / Left / Right | Turn the view |
+| Triangle / Circle | Forward / back |
+| L / R | Left / right |
+| Square / Cross | Up / down |
+| Start | Ask whether to finish |
+
+**The pages**
+
+| Page | What it changes |
+|---|---|
+| Generate Execute | Make the land; choose the stage (left / right); put back the stage's default numbers |
+| Set Base | Random seed (circle: a random one), height, wall, nature or built form |
+| Set Midpoint Displacement | Roughness, the four corners (random or fixed), how strongly it counts |
+| Set Voronoi Diagram | Number of points, how strongly it counts |
+| Set Global Smoothing, Hydraulic Erosion, Thermal Erosion, Aliasing | The passes that smooth and wear down the hills |
+| Set Color Code | Whether the ground picture follows the height or the slope, and its limits |
+| Set Cast Shadow | The land's shadow numbers. They are kept and saved, but **you won't see a change**: the port doesn't draw this shading yet (see Limits below) |
+| Set Object Set | How many stage objects, and how far apart |
+| Set Ambient, Light, Fog | The colours, the two lights and the fog. These change the land at once |
+| Set Debug Object | Six walkers that wander over the land (a test model from the disc); lock the camera onto the first; show the stage objects broken |
+| Save Load | Type A to D, Save, Load |
+
+Save writes `land/param/mapNN_x.mpp` into the port's data folder (NN is the stage, x the
+type a to d). The game itself writes to the disc, which a retail PSP can't do. Load takes
+the data folder's file first, then the disc's. **Battles only read the disc's files, so
+nothing you save here changes a battle.** To undo a save, delete the file.
+
+Limits:
+
+- Set Cast Shadow has no visible effect yet, in the tool or in battles.
+- The walkers have holes: the port leaves out most of their pictures (their see-through
+  value is stored on the PS2's scale, where 128 is solid). Fixing it changes some battle
+  scenery too, so it comes in its own pull request.
+- It wasn't read whether the game lights the walkers; the port does.
+- Not compared with PPSSPP.
 
 ## SOUND TEST
 

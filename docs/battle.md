@@ -1141,7 +1141,8 @@ Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
 (maps with 1 use `FUN_08aa6ee0`, see "Built maps' floor" below):
 
 - Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
-  `FUN_0891eb80` for other values is **not ported**; no map checked uses it).
+  `FUN_0891eb80` for other values is ported for the debug menu's STAGE GENERATE only:
+  battles still skip the painter then, see "Known land gaps").
 - Over the used grid points the mean (rounded), low and high (`FUN_0891ed68`). The
   middle moves from the mean towards the low when byte 2 is under 0x80 (by
   (0x80 - byte 2) / 0x7F of the way), else towards the high.
@@ -1368,6 +1369,23 @@ size and darkness however high it flies, as the code reads. Not drawn in the oth
 3D views that use `battle_preview_draw`. Test: `battle_shadow` (every body, two
 facings: size, middle, picture corners, cells). Cloud shot before / after: Mission 1.
 **Not compared with PPSSPP; not tested on Windows.**
+
+### Known land gaps
+
+Found on 2026-12-25 while reading STAGE GENERATE; read from the export, not compared with
+PPSSPP, and not changed yet because each fix changes battles:
+
+- **Slope colouring.** Maps 16, 17, 18, 19, 22 and 23 have a value other than 0 in block 7
+  byte 0 (file 0xC0). The game paints them by the slope map; the port's battles skip the
+  painter, so the ground there is one repeated picture. The painter's random % 5 draws
+  are skipped too, so the scenery after it stands elsewhere than in the game.
+- **Shading (Cast Shadow).** The game gives each land vertex the grey of the shadow map
+  that `FUN_08aa5014` builds (`FUN_0891f014`, block 8, file 0xD0; put on the vertices by
+  `FUN_089262c4`). The port keeps the random numbers in step but draws the land white.
+- **TIM2 pictures' alpha.** The runtime scales a TIM2 colour table's alpha by 255 / 128
+  (`FUN_08b5a658`); the port takes it as it is, so 128 (solid) fails the 0x96 alpha test.
+  On the disc: `map08_build02`, `map09_piece_s/m/l`, `map19_nature00-02`, six effect
+  models, some menu models and STAGE GENERATE's walker.
 
 ### Fog
 
