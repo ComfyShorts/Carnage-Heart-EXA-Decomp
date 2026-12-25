@@ -62,6 +62,7 @@ typedef enum {
     IT_ENTRANCE,
     IT_DESIGN,
     IT_BATTLE_MODE,
+    IT_BRIEFING,
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
@@ -132,7 +133,7 @@ static const Item k_root[] = {
     {S(0x08c3c608u), IT_SUB, &k_system_menu},     /* SYSTEM (FUN_08abca0c) */
     {S(0x08c412e8u), IT_SUB, &k_land_menu},       /* LAND (FUN_08ae7000) */
     {S(0x08c275ecu), IT_ENTRANCE, NULL},          /* ENTRANCE */
-    {S(0x08c2760cu), IT_NONE, NULL},              /* BRIEFING */
+    {S(0x08c2760cu), IT_BRIEFING, NULL},          /* BRIEFING (0x08bb47e0) */
     {S(0x08c27604u), IT_DESIGN, NULL},            /* DESIGN */
     {S(0x08c27618u), IT_NONE, NULL},              /* BATTLE SCENE */
     {S(0x08c275e0u), IT_NONE, NULL},              /* OKE EDIT */
@@ -1963,6 +1964,17 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             battle_mode_setup();
             leave();
             return DEBUG_MENU_BATTLE_MODE;
+        case IT_BRIEFING:
+            /* 0x08bb47e0: Story Mode (FUN_0889dc38(1)), the set-up below, then a
+             * CBriefingMngr (FUN_088926d0) as the child. The game also clears the
+             * briefing's title stack (FUN_0895f188), makes a "briefing" memory area
+             * (FUN_08b14be4) and sets words the port doesn't keep (+0x3ae10 / +0x3ae18 /
+             * +0x83560 = 0xB, 1, 0xB, as DESIGN does, and three flags of the play-mode
+             * object to 0). */
+            savedata_debug_briefing_new();
+            SDL_Log("[debug] BRIEFING: Story Mode at step 0x55, every item owned, the briefing");
+            leave();
+            return DEBUG_MENU_BRIEFING;
         default:
             g.note = "(not ported yet)";
             SDL_Log("[debug] %s isn't ported", debug_menu_name(*cur));

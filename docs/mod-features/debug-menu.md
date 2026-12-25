@@ -47,7 +47,8 @@ There are no sounds, as in the game.
 | BATTLE MODE | Opens the Battle Mode top menu with a Battle Mode game's set-up; leaving it (back to the title) comes back to the debug menu (by the code; not tried yet) |
 | SOUND TEST | Opens its sub-menu: BGM TEST, SE TEST and VOICE TEST work (see below) |
 | DIALOG TEST | Works (see below) |
-| BRIEFING, BATTLE SCENE, OKE EDIT, NET PLAY TEST | **Not ported yet** |
+| BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
+| BATTLE SCENE, OKE EDIT, NET PLAY TEST | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Calls an empty function in the retail game, as far as read |
 
@@ -222,6 +223,28 @@ in front.
 - No card 1 (an empty card): only the grid.
 - Differences from the game, kept on purpose or not known:
   - The scene's culling and depth settings weren't read; the port uses PRIM's.
+  - Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## BRIEFING
+
+Opens the Story Mode hub (Lesson, OKE Configuration, Team Formation, Battle, Shop,
+System Menu) with a made-up save, as the game's code sets it:
+
+- Story step 85, one past the last step, so there is no lesson or mission to play:
+  Battle > Mission is greyed and the Lesson list is empty.
+- Every menu item is switched on with the "NEW" mark, except a few the game leaves off.
+- Everything in the Shop is owned except three "Other" items, which are for sale; the
+  first 14 maps; 32 OKE cards.
+
+It is the normal hub, with the normal buttons. In Story Mode the hub only ends when a
+story step is done, and at step 85 there is none, so it doesn't come back to the debug
+menu: close the port to leave. The save changes are only in memory unless you save
+from the System Menu (don't, if you care about that save slot).
+
+- Differences from the game, kept on purpose or not known:
+  - The game also sets three words the port doesn't keep (the same ones DESIGN sets),
+    clears the hub's title stack and makes a memory area for the briefing. None of them
+    changes what you see in the port.
   - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > GIM IMAGE VIEWER

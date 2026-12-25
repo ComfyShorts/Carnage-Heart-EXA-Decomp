@@ -16,6 +16,7 @@ enum {
     DEBUG_MENU_LEAVE = 0,       /* cross on the top menu: the root screen's game flow */
     DEBUG_MENU_ENTRANCE = 2,    /* ENTRANCE: the game flow (FUN_088d2d30) */
     DEBUG_MENU_BATTLE_MODE = 3, /* BATTLE_MODE: CBattleModeFlow (FUN_088372a0) */
+    DEBUG_MENU_BRIEFING = 4,    /* BRIEFING: CBriefingMngr (FUN_088926d0) */
 };
 
 void debug_menu_start(void);
