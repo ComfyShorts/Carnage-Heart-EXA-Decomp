@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Battle movement: tanks roll, turn cut, walk cap, 0-frame poses
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-battle-move` (not merged)
+- **What changed:** `src/game/oke_script.c`: battles use four movement rules that only
+  OKE EDIT's preview had. Tanks roll on instead of stopping dead, a jump or a new move
+  during a shot slows the turn, a walk's first two poses stay under 200 km/h, and guns
+  at fire setting 1 shoot one frame sooner. New test `battle_move_rules`. The
+  `battle_keep_target` test puts its Target Drone back before the attack: the drone now
+  rolls out of range when it is hit.
+- **Why:** found while porting OKE EDIT's S PLAY and MOTION_TEST.
+- **Real or guess or not tested:** read from the export (FUN_0884df08, FUN_0884321c,
+  FUN_0884f434, FUN_08a6cd6c); the tank's brake also in the machine code. Battles go
+  differently, so the lockstep hash is new: 37b30c86e4363c32. Not tested on Windows yet.
+  Not compared with PPSSPP. Replays saved before this can go differently.
+- **How to test:** a Test Program with Bad Dream (body 20): drive forward, let go. It
+  rolls on for about 18 units.
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-25: The land's shading and faded edge
 
 - **Date:** 2026-12-25

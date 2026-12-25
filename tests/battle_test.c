@@ -5782,6 +5782,126 @@ static int ragdoll_test(int verbose)
     return fails || bodies == 0 ? -1 : 1;
 }
 
+/* --move-rules: four rules of the body's movement that only OKE EDIT's preview had until
+ * 2026-12-25. Read from the export, not compared with PPSSPP. */
+static int move_rules_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    const float st = 1.0f / 30.0f;
+#define MR_CHECK(cond, ...)                                                                                         \
+    do {                                                                                                              \
+        bool ok_ = (cond);                                                                                            \
+        fails += !ok_;                                                                                                \
+        if (verbose || !ok_) {                                                                                        \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                                       \
+            printf(__VA_ARGS__);                                                                                      \
+            printf("\n");                                                                                             \
+        }                                                                                                             \
+    } while (0)
+    /* 1. The ground brake of a rolling body (type 3, FUN_0884df08): 0.4 x (0.07 + 0.93 x
+     * min(1, 2 (1 - |facing . velocity|))). Speed 30 at an angle to the facing, one step;
+     * a walker (body 1) brakes the same in every direction. */
+    static const struct { int body; float angle, share; } k_roll[] = {
+        {20, 0.0f, 0.07f}, {20, 180.0f, 0.07f}, {20, 90.0f, 1.0f}, {20, 30.0f, 0.3192f}, {30, 0.0f, 0.07f}, {1, 0.0f, 1.0f}};
+    for (size_t k = 0; k < sizeof k_roll / sizeof *k_roll; k++) {
+        sw_setup(&b, k_roll[k].body, 1, 1, 0);
+        OkeMotion m = b.oke[0].motion;
+        m.ground_fn = NULL;
+        m.airborne = false;
+        m.h = m.vz = 0.0f;
+        m.wait = 1.0f; /* holds the idle script, whose own 0x206 brake would add to it */
+        m.brake_t = 0.0f;
+        float x = 0.0f, y = 0.0f, h = 40.0f, a = (h + k_roll[k].angle) * 0.017453292f;
+        m.vx = sinf(a) * 30.0f;
+        m.vy = -cosf(a) * 30.0f;
+        m.omega = 50.0f;
+        oke_motion_step(&m, st, &x, &y, &h);
+        float brake = 0.4f * 29.999998f * k_roll[k].share * st;
+        float want = 30.0f * (1.0f - brake) * expf(-0.3f * st), turn = 50.0f * (1.0f - brake) * expf(-1.0f * st);
+        float got = hypotf(m.vx, m.vy);
+        MR_CHECK(fabsf(got - want) < 0.01f && fabsf(m.omega - turn) < 0.02f,
+                 "body %d, moving %.0f degrees off its facing: 30 -> %.2f (want %.2f), turn 50 -> %.2f (want %.2f)", k_roll[k].body,
+                 k_roll[k].angle, got, want, m.omega, turn);
+    }
+    /* 2. SetScript (FUN_0884321c): a jump, or any new body script during a fire script,
+     * cuts the turn to 0.4; the script that is playing already changes nothing. */
+    sw_setup(&b, 1, 1, 1, 0);
+    OkeMotion m = b.oke[0].motion;
+    m.omega = 100.0f;
+    oke_motion_start(&m, 1);
+    float walk = m.omega;
+    oke_motion_start(&m, 0xf);
+    float jump = m.omega;
+    oke_motion_start(&m, 0xf);
+    float again = m.omega;
+    m.omega = 100.0f;
+    oke_motion_start_weapon(&m, 0x2a);
+    oke_motion_start(&m, 2);
+    float fire = m.omega;
+    oke_motion_stop(&m);
+    float stop = m.omega;
+    MR_CHECK(walk == 100.0f && fabsf(jump - 40.0f) < 0.001f && again == jump && fabsf(fire - 40.0f) < 0.001f &&
+                 fabsf(stop - 16.0f) < 0.001f,
+             "turn 100: a walk keeps %.0f, a jump %.0f, the same jump again %.0f; while firing a walk %.0f, then a stop %.0f",
+             walk, jump, again, fire, stop);
+    /* 3. The planted feet move the body at most 55.55555 / 30 a frame during a script's
+     * first two poses (FUN_0884f434, +0xb684). Every walk of every walker, at load 50. */
+    int over = 0, held = 0, walks = 0;
+    float top = 0.0f;
+    for (int body = 0; body <= OKE_ID_MAX; body++) {
+        const OkeScripts *s = oke_scripts_get(body);
+        if (!s || s->n_feet == 0)
+            continue;
+        for (int script = 1; script <= 10; script++) {
+            if (script == 5 || script == 6 || s->count[script] == 0)
+                continue;
+            oke_motion_reset(&m, s);
+            m.load = 50;
+            float x = 0.0f, y = 0.0f, h = 0.0f;
+            for (int f = 0; f < 10; f++)
+                oke_motion_step(&m, st, &x, &y, &h);
+            oke_motion_start(&m, script);
+            walks++;
+            for (int f = 0; f < 40 && m.script == script; f++) {
+                oke_motion_step(&m, st, &x, &y, &h);
+                float v = sqrtf(m.walk[0] * m.walk[0] + m.walk[1] * m.walk[1] + m.walk[2] * m.walk[2]) * 30.0f;
+                if (m.walk_cap > 0) {
+                    over += v > 55.56f;
+                    held += v > 55.55f && v <= 55.56f;
+                } else {
+                    top = fmaxf(top, v);
+                }
+            }
+        }
+    }
+    MR_CHECK(over == 0 && walks > 0, "walk cap: %d walks, %d frames over it, held on %d frames; top speed after it %.1f units/s",
+             walks, over, held, top);
+    /* 4. A pose of 0 frames (the fire scripts' aiming pose at fire setting 1) takes no
+     * frame: the trigger comes in the frame the pose before it ends, at +2 (setting 0)
+     * two frames later (one frame until 2026-12-25). */
+    const OkeScripts *s4 = oke_scripts_get(4);
+    int before = s4->cmds[s4->first[0x2a]].frames;
+    int at[2] = {-1, -1};
+    for (int k = 0; k < 2; k++) {
+        oke_motion_reset(&m, s4);
+        m.mod_add[1] = k ? 2 : 0;
+        oke_motion_start_weapon(&m, 0x2a);
+        float x = 0.0f, y = 0.0f, h = 0.0f;
+        for (int f = 0; f < 20 && at[k] < 0; f++) {
+            oke_motion_step(&m, st, &x, &y, &h);
+            if (m.trigger[0])
+                at[k] = f;
+        }
+    }
+    MR_CHECK(at[0] == before && at[1] == before + 2,
+             "fire script 0x2a of body 4 (first pose %d frames): trigger on frame %d at setting 1, %d at setting 0", before, at[0],
+             at[1]);
+#undef MR_CHECK
+    printf("move-rules: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* --keep-target: the lock (+0x9f74) is set only by Lock On (FUN_088464b0); Scan for
  * OKE leaves it, Select and Fire (FUN_08845038) and Attack (FUN_08844a88) set the
  * fire / attack target (+0x9f78) instead, Attack prefers the lock while it is inside
@@ -5886,6 +6006,8 @@ static int keep_target_test(int verbose)
     for (int f = 0; f < 60; f++)
         battle_sim_step(&b, SW_DT);
     o->firing = -1;
+    /* A is a Target Drone, which rolls: one hit sends it back out of the 50 units */
+    kt_place(&b, 1, 30.0f, 0.0f);
     res = ops->attack(&o->base, 3);
     KT_CHECK(lock == 1 && res == 0 && o->attack_target == 1 && o->target == 1,
              "Attack (%d) picks the lock %d over a nearer enemy (attack target %d)", res, lock, o->attack_target);
@@ -7121,6 +7243,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--effects")) all = 17;
         else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--tank-speed")) all = 19;
+        else if (!strcmp(argv[i], "--move-rules")) all = 65;
         else if (!strcmp(argv[i], "--fire-rate")) all = 20;
         else if (!strcmp(argv[i], "--ground-shots")) all = 21;
         else if (!strcmp(argv[i], "--launcher")) all = 22;
@@ -7247,6 +7370,7 @@ int main(int argc, char **argv)
                 : all == 22 ? launcher_test(verbose)
                 : all == 23 ? energy_test(verbose)
                 : all == 24 ? aim_test(verbose)
+                : all == 65 ? move_rules_test(verbose)
                 : all == 25 ? walk_fire_test(verbose)
                 : all == 26 ? gun_aim_test(verbose)
                 : all == 27 ? shell_gravity_test(verbose)
