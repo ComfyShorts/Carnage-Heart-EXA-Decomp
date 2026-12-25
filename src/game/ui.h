@@ -58,6 +58,9 @@ enum {
 
 /* The texture for a parts index, loaded on first use; NULL if it can't be. */
 Picture *ui_part(int index);
+/* Interface picture `index` loaded on its own (not kept in the cache): release it with
+ * picture_release. NULL without a name or file. */
+Picture *ui_part_load(int index);
 
 /* ---- tweens ----
  * An eased move from `from` to `to` over `duration` seconds:

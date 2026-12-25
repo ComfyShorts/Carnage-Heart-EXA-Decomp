@@ -419,7 +419,72 @@ int main(int argc, char **argv)
                   debug_menu_cursor() == 8,
               "cross ends OKE VIEW, back on SYSTEM's list");
     }
-    for (int i = 0; i < 5; i++)
+    /* GIM IMAGE VIEWER: interface picture 0x86 on white; L / R pick, circle / triangle
+     * size, square the clear colour, the d-pad moves, select resets, cross ends */
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    {
+        int v[7];
+        debug_menu_gim_state(v);
+        check(debug_menu_in_gim() && debug_menu_note()[0] == 0 && v[0] == 0x86 && v[1] == 0 && v[2] == 0 &&
+                  v[3] == 0 && v[6] == 10 && debug_menu_clear() == 0xFFFFFFFFu,
+              "GIM IMAGE VIEWER opens (no note) on picture 0x86 at 0, 0, size x1, white");
+        int w0 = v[4], h0 = v[5];
+        if (have_disc)
+            check(w0 > 0 && h0 > 0, "picture 0x86 loads (its size is the drawn size)");
+        press(PSP_CTRL_CIRCLE);
+        debug_menu_gim_state(v);
+        check(v[6] == 11 && v[4] == (int)((float)w0 * 1.1f) && v[5] == (int)((float)h0 * 1.1f),
+              "circle: size x1.1, cut to whole pixels");
+        for (int i = 0; i < 30; i++)
+            press(PSP_CTRL_CIRCLE), press(0);
+        debug_menu_gim_state(v);
+        check(v[6] == 30, "circle stops at x3");
+        for (int i = 0; i < 40; i++)
+            press(PSP_CTRL_TRIANGLE), press(0);
+        debug_menu_gim_state(v);
+        check(v[6] == 3, "triangle stops at x0.3");
+        press(PSP_CTRL_SQUARE);
+        check(debug_menu_clear() == 0xFF7F7F7Fu, "square: grey");
+        for (int i = 0; i < 5; i++)
+            press(PSP_CTRL_SQUARE), press(0);
+        check(debug_menu_clear() == 0xFFFFFFFFu, "square goes round the 6 colours back to white");
+        press(PSP_CTRL_RTRIGGER);
+        debug_menu_gim_state(v);
+        check(v[0] == 0x87 && v[6] == 3, "R: the next picture, the factor kept");
+        for (int i = 0; i < 0x88; i++)
+            press(PSP_CTRL_LTRIGGER), press(0);
+        debug_menu_gim_state(v);
+        check(v[0] == 0, "L stops at 0");
+        press(PSP_CTRL_RTRIGGER);
+        press(0);
+        press(PSP_CTRL_LTRIGGER);
+        press(0);
+        for (int i = 0; i < 0x2F1; i++)
+            press(PSP_CTRL_RTRIGGER), press(0);
+        debug_menu_gim_state(v);
+        check(v[0] == 0x2F1, "R up to 0x2F1");
+        press(PSP_CTRL_RTRIGGER);
+        debug_menu_gim_state(v);
+        check(v[0] == 0, "R after 0x2F1 goes back to 0");
+        for (int i = 0; i < 5; i++)
+            press(PSP_CTRL_RIGHT | PSP_CTRL_DOWN);
+        for (int i = 0; i < 2; i++)
+            press(PSP_CTRL_UP);
+        debug_menu_gim_state(v);
+        check(v[2] == 5 && v[3] == 3, "held right / down / up move 1 a frame");
+        press(PSP_CTRL_SQUARE);
+        press(PSP_CTRL_SELECT);
+        debug_menu_gim_state(v);
+        check(v[1] == 0 && v[2] == 0 && v[3] == 0 && v[6] == 10 && debug_menu_clear() == 0xFFFFFFFFu,
+              "select: back to 0, 0, x1, white");
+        press(PSP_CTRL_SQUARE);
+        press(PSP_CTRL_CROSS);
+        check(!debug_menu_in_gim() && debug_menu_depth() == 2 && debug_menu_cursor() == 9 &&
+                  debug_menu_clear() == 0xFF7F7F7Fu,
+              "cross ends it, back on SYSTEM's list; the clear colour stays");
+    }
+    for (int i = 0; i < 6; i++)
         press(PSP_CTRL_UP);
     check(debug_menu_note()[0] == 0 && debug_menu_cursor() == 3, "moving clears the note; cursor on UTILITY");
     press(PSP_CTRL_CIRCLE);

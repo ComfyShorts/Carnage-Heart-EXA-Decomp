@@ -49,6 +49,26 @@ static const char *part_name(int index)
     return NULL;
 }
 
+/* The file of interface picture `index` (FUN_088879ac: a name with no slash is in
+ * "parts/bf/"); false without a name. */
+static bool part_path(int index, char *path, size_t n)
+{
+    const char *name = index >= 0 && index < PART_COUNT ? part_name(index) : NULL;
+    if (!name)
+        return false;
+    if (strchr(name, '/'))
+        snprintf(path, n, "%s.gim", name);
+    else
+        snprintf(path, n, "parts/bf/%s.gim", name);
+    return true;
+}
+
+Picture *ui_part_load(int index)
+{
+    char path[96];
+    return part_path(index, path, sizeof path) ? picture_load(path) : NULL;
+}
+
 Picture *ui_part(int index)
 {
     if (index < 0 || index >= PART_COUNT || g_parts_failed[index])
@@ -62,10 +82,7 @@ Picture *ui_part(int index)
         return NULL;
     }
     char path[96];
-    if (strchr(name, '/'))
-        snprintf(path, sizeof path, "%s.gim", name);
-    else
-        snprintf(path, sizeof path, "parts/bf/%s.gim", name);
+    part_path(index, path, sizeof path);
     g_parts[index] = picture_load(path);
     if (!g_parts[index])
         g_parts_failed[index] = true;

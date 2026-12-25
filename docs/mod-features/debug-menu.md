@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -222,6 +222,39 @@ in front.
 - No card 1 (an empty card): only the grid.
 - Differences from the game, kept on purpose or not known:
   - The scene's culling and depth settings weren't read; the port uses PRIM's.
+  - Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## SYSTEM > GIM IMAGE VIEWER
+
+A viewer for the game's 754 interface pictures (the window frames, buttons, icons and
+backgrounds of `parts/`), one at a time in the top left corner, on a white screen. The
+top left reads `ID : n`, the picture's number (0 to 753). It opens on picture 134.
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Previous / next picture (stops at 0; after 753 back to 0) | **L / R** | **Q / W** |
+| Bigger / smaller (x0.1 a press, from x0.3 to x3) | **Circle / Triangle** | **Z** or **Return** / **S** |
+| Next background colour (white, grey, black, red, green, blue) | **Square** | **A** |
+| Move the picture (1 pixel a frame) | **D-pad** held | **Arrow keys** |
+| Back to the start (place, size, white) | **SELECT** | **Right Shift** |
+| Back to the SYSTEM list | **Cross** (a fresh press) | **X** or **Backspace** |
+
+(Keys as bound by default; rebinding in the F1 Controls page changes them.)
+
+- The `ID` line is in white, so on the white start colour you can't read it: press
+  Square for grey or black. It shows the number from the frame before (the game prints
+  it before reading the buttons).
+- L / R show the new picture at its own size, but the size factor is kept: the next
+  Circle or Triangle goes on from where it was.
+- The background colour stays after you leave, so the debug menu's white letters can
+  be on white too. Square in the viewer or another tool that sets a colour (MODEL,
+  SPRITE, FONT) changes it. The game does the same.
+- A number with no picture on the disc shows nothing.
+- Differences from the game, kept on purpose or not known:
+  - The blend the picture is drawn with wasn't read; the port uses SPRITE's (normal
+    see-through).
+  - The port runs the menu at 60 frames a second; the game's speed here wasn't read,
+    so moving with the d-pad may be faster or slower than in the game.
   - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD

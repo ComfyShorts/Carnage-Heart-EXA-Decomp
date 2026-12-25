@@ -74,6 +74,11 @@ void debug_menu_effect_state(int *id, int *count, float at[3]);
 bool debug_menu_in_oke_view(void);
 int debug_menu_oke_view_body(void);
 void debug_menu_oke_view_turn(float out[2]);
+/* SYSTEM > GIM IMAGE VIEWER: open, and its id, clear colour's place, x, y, drawn width
+ * and height, and size factor x 10; the screen's clear colour (CRender's, ABGR). */
+bool debug_menu_in_gim(void);
+void debug_menu_gim_state(int out[7]);
+uint32_t debug_menu_clear(void);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);

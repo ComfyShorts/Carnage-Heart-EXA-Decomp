@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu SYSTEM > GIM IMAGE VIEWER
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-gim-viewer` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: GIM IMAGE VIEWER (ctor `FUN_08bbe7f0`, update
+    `FUN_08bbe15c`): interface picture `id` (start 0x86) as a sprite at (x, y), "ID : %d"
+    (0x08c3ca94) at (0, 0); circle / triangle size factor +/- 0.1 (0.3-3); square the clear
+    colour (6); L / R the picture (0 floor, 0x2F1 wraps to 0, size reset, factor kept);
+    held d-pad moves 1 a frame; select resets; cross ends; clear colour white at start and
+    kept after.
+  - `src/game/ui.c`: `ui_part_load` (a picture of the parts table, loaded on its own and
+    released by the caller), so stepping through 754 pictures doesn't fill the cache.
+  - Test `debug_menu`: the viewer's buttons and limits.
+- **Why:** the owner's "next" (debug menu tools one at a time).
+- **Real or guess or not tested:** read from the export. Not read: blend state, frame
+  rate. Cloud run: picture 0x86 on white, grey after square, R steps, cross back to the
+  list (on grey). Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, circle on SYSTEM, down 9 times,
+  circle; square for grey, R / L to step, circle / triangle to size.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `README.md`
+- **Known gaps:** see "not read" above.
+
 ## 2026-12-25: Debug menu SYSTEM > OKE VIEW
 
 - **Date:** 2026-12-25

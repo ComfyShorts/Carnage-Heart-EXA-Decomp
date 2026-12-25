@@ -74,6 +74,7 @@ typedef enum {
     IT_CHIP,
     IT_EFFECT,
     IT_OKE_VIEW,
+    IT_GIM,
 } ItemKind;
 
 typedef struct Menu Menu;
@@ -106,7 +107,7 @@ static const Item k_system[] = {
     {S(0x08c3c5dcu), IT_CHIP, NULL}, /* CHIP (FUN_08bbdc04, update FUN_08bbd294) */
     {S(0x08c3c5d4u), IT_EFFECT, NULL}, /* EFFECT (FUN_08bbddac, update FUN_08bba528) */
     {S(0x08c3c5c8u), IT_OKE_VIEW, NULL}, /* OKE VIEW (FUN_08bbdf90, update FUN_08bbac00) */
-    {S(0x08c3c5a0u), IT_NONE, NULL}, /* GIM IMAGE VIEWER */
+    {S(0x08c3c5a0u), IT_GIM, NULL}, /* GIM IMAGE VIEWER (FUN_08bbe7f0, update FUN_08bbe15c) */
     {S(0x08c3c598u), IT_NONE, NULL}, /* ADHOC */
 };
 /* FUN_08ae6ed8 */
@@ -184,6 +185,14 @@ static struct {
     OkeModel *ov_model;    /* its CBattleOke's (+0x5300) model: card 0's */
     int ov_body;           /* that card's body, -1 for none */
     float ov_rot[2];       /* its camera's turn (CCamera +0x13850 +0x10, +0x14) */
+    bool gim;              /* SYSTEM > GIM IMAGE VIEWER is the child */
+    int gim_id;            /* +0xbe8: the interface picture shown (0-0x2F1) */
+    int gim_color;         /* +0xbec: the clear colour's place in its list of 6 */
+    int gim_x, gim_y;      /* +0xbf0 / +0xbf4: the sprite's corner (+0x1d80 / +0x1d84) */
+    float gim_scale;       /* +0xbfc: circle / triangle's size factor */
+    int gim_w, gim_h;      /* the sprite's drawn size (+0x1db0 / +0x1db4) */
+    int gim_shown_id;      /* the id printed by this frame's update */
+    Picture *gim_pic;      /* +0x1dd0: the picture (released on a change, as the game) */
     uint8_t stick_lx, stick_ly; /* the stick, after the menus' dead zone */
     /* The screen's clear colour (CRender +0x4F8, FUN_08b2027c): the root screen sets 0
      * (black, no colour clear), MODEL sets 0x800000 and nothing sets it back, so the
@@ -972,6 +981,155 @@ static void oke_view_test_draw(void)
     debug_cam_end();
 }
 
+static void gim_test_load(void)
+{
+    picture_release(g.gim_pic); /* FUN_08b1faac */
+    g.gim_pic = ui_part_load(g.gim_id);
+}
+
+static void gim_test_close(void)
+{
+    picture_release(g.gim_pic);
+    g.gim_pic = NULL;
+    g.gim = false;
+}
+
+/* SYSTEM > GIM IMAGE VIEWER (ctor FUN_08bbe7f0, update FUN_08bbe15c). The ctor makes
+ * its own parts cache (+0x18, FUN_0888763c: the game's 0x2F2 interface pictures named
+ * by the table at 0x08c79468, the port's ui_part), a CCamera pass (+0xc00), a sprite
+ * list (+0xd50) and a CSpriteObject (+0x1d80), sets the id to 0x86, the colour, x, y
+ * and z to 0 and the size factor to 1, and loads picture 0x86 (FUN_088878e4).
+ *
+ * State 0 gives the sprite the picture (FUN_08b21164 + FUN_08b2116c: its source and
+ * drawn size the picture's, FUN_08b57b9c / FUN_08b57bec), puts it at (x, y), in the
+ * list and the list in the pass, and sets the clear colour to 0xFFFFFFFF (white).
+ * Each frame (state 2):
+ *   - "ID : %d" (0x08c3ca94, the id) at (0, 0) in the debug font, before the buttons
+ *     are read (so it shows the id of the frame before);
+ *   - circle / triangle (fresh): the factor + / - 0.1, held between 0.3 and 3, and the
+ *     drawn size becomes the picture's size x the factor, cut to whole pixels;
+ *   - square (fresh): the next clear colour of white, 0xFF7F7F7F, black, red, green,
+ *     blue (ABGR 0xFF0000FF, 0xFF00FF00, 0xFFFF0000), round;
+ *   - cross (fresh): the end (state 1); nothing puts the clear colour back;
+ *   - L (fresh): id - 1, not below 0; R (fresh): id + 1, after 0x2F1 back to 0. Either
+ *     frees the old picture, loads the new one and gives it to the sprite at its own
+ *     size (FUN_08b2116c), the factor kept;
+ *   - held up / down: y - / + 1 a frame; held left / right: x - / + 1 a frame;
+ *   - start is read and nothing done;
+ *   - select (fresh): colour 0, x and y 0, factor 1, the picture's own size, white.
+ * The sprite is drawn as SPRITE's (FUN_08b212d8, colour 0xFFFFFFFF). A name with no
+ * file shows nothing. Not read: the blend state (the port: alpha, as SPRITE). The
+ * port runs it at 60 frames a second, as the rest of the debug menu. Not compared
+ * with PPSSPP (the debug menu can't be reached there). */
+#define GIM_TEXT S(0x08c3ca94u) /* "ID : %d" */
+#define GIM_FIRST 0x86
+
+static const uint32_t k_gim_clear[6] = {0xFFFFFFFFu, 0xFF7F7F7Fu, 0xFF000000u, 0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u};
+
+static void gim_test_size(float factor)
+{
+    Picture *p = g.gim_pic;
+    g.gim_w = p ? (int)((float)picture_width(p) * factor) : 0;
+    g.gim_h = p ? (int)((float)picture_height(p) * factor) : 0;
+}
+
+static void gim_test_open(void)
+{
+    g.gim = true;
+    g.gim_id = GIM_FIRST;
+    g.gim_color = 0;
+    g.gim_x = g.gim_y = 0;
+    g.gim_scale = 1.0f;
+    g.gim_shown_id = g.gim_id;
+    gim_test_load();
+    gim_test_size(1.0f);
+    g.clear = 0xFFFFFFFFu; /* FUN_08b2027c */
+    SDL_Log("[debug] GIM IMAGE VIEWER: picture 0x%X %s", g.gim_id, g.gim_pic ? "loaded" : "not found");
+}
+
+static void gim_test_step(const DebugPad *pad)
+{
+    g.gim_shown_id = g.gim_id;
+    unsigned fresh = pad->pressed, held = pad->held;
+    if (fresh & PSP_CTRL_CIRCLE) {
+        g.gim_scale += 0.1f;
+        if (g.gim_scale > 3.0f)
+            g.gim_scale = 3.0f;
+        gim_test_size(g.gim_scale);
+    }
+    if (fresh & PSP_CTRL_TRIANGLE) {
+        g.gim_scale -= 0.1f;
+        if (g.gim_scale < 0.3f)
+            g.gim_scale = 0.3f;
+        gim_test_size(g.gim_scale);
+    }
+    if (fresh & PSP_CTRL_SQUARE) {
+        if (++g.gim_color > 5)
+            g.gim_color = 0;
+        g.clear = k_gim_clear[g.gim_color];
+    }
+    bool end = (fresh & PSP_CTRL_CROSS) != 0; /* state 1, the end; the clear colour stays */
+    if (fresh & PSP_CTRL_LTRIGGER) {
+        g.gim_id = g.gim_id - 1 < 0 ? 0 : g.gim_id - 1;
+        gim_test_load();
+        gim_test_size(1.0f);
+    }
+    if (fresh & PSP_CTRL_RTRIGGER) {
+        if (++g.gim_id > PART_COUNT - 1)
+            g.gim_id = 0;
+        gim_test_load();
+        gim_test_size(1.0f);
+    }
+    if (held & PSP_CTRL_UP)
+        g.gim_y--;
+    if (held & PSP_CTRL_DOWN)
+        g.gim_y++;
+    if (held & PSP_CTRL_LEFT)
+        g.gim_x--;
+    if (held & PSP_CTRL_RIGHT)
+        g.gim_x++;
+    if (fresh & PSP_CTRL_SELECT) {
+        g.gim_color = 0;
+        g.gim_x = g.gim_y = 0;
+        g.gim_scale = 1.0f;
+        gim_test_size(1.0f);
+        g.clear = 0xFFFFFFFFu;
+    }
+    if (end)
+        gim_test_close();
+}
+
+/* The game's format, used only when it holds one %d and nothing else to convert. */
+static void gim_test_line(char *out, size_t size)
+{
+    const char *f = gamedata_string(GIM_TEXT);
+    int d = 0;
+    bool ok = f != NULL;
+    for (const char *c = f; ok && *c; c++)
+        if (*c == '%') {
+            if (c[1] == 'd')
+                d++, c++;
+            else
+                ok = false;
+        }
+    if (ok && d == 1)
+        snprintf(out, size, f, g.gim_shown_id);
+    else
+        snprintf(out, size, "%d", g.gim_shown_id);
+}
+
+static void gim_test_draw(void)
+{
+    fill_clear();
+    Picture *p = g.gim_pic;
+    if (p && g.gim_w > 0 && g.gim_h > 0)
+        picture_draw_ex(p, g.gim_x, g.gim_y, 0, g.gim_w, g.gim_h, 0, 0, picture_width(p), picture_height(p), BLEND_ALPHA,
+                        0xFFFFFFFF, 0, 0, 0, 0);
+    char line[32];
+    gim_test_line(line, sizeof line);
+    debug_print(0, 0, line);
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -1034,6 +1192,10 @@ static void draw(void *ctx)
     }
     if (g.oke_view) {
         oke_view_test_draw();
+        return;
+    }
+    if (g.gim) {
+        gim_test_draw();
         return;
     }
     fill_clear(); /* the root screen's clear colour (black until MODEL) */
@@ -1149,6 +1311,7 @@ void debug_menu_start(void)
     g.chip = false;
     g.effect = false;
     oke_view_test_close();
+    gim_test_close();
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
     /* the save as the root test leaves it: a new game (the port starts the debug menu
@@ -1267,6 +1430,12 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
         }
         return DEBUG_MENU_RUNNING;
     }
+    if (g.gim) {
+        gim_test_step(pad);
+        if (!g.gim)
+            SDL_Log("[debug] GIM IMAGE VIEWER ended: back to the menu");
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -1353,6 +1522,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             break;
         case IT_OKE_VIEW:
             oke_view_test_open();
+            break;
+        case IT_GIM:
+            gim_test_open();
             break;
         case IT_PAD_TEST:
             memset(&g.pad, 0, sizeof g.pad);
@@ -1445,6 +1617,18 @@ bool debug_menu_in_font(void) { return g.font; }
 bool debug_menu_in_chip(void) { return g.chip; }
 bool debug_menu_in_effect(void) { return g.effect; }
 bool debug_menu_in_oke_view(void) { return g.oke_view; }
+bool debug_menu_in_gim(void) { return g.gim; }
+void debug_menu_gim_state(int out[7])
+{
+    out[0] = g.gim_id;
+    out[1] = g.gim_color;
+    out[2] = g.gim_x;
+    out[3] = g.gim_y;
+    out[4] = g.gim_w;
+    out[5] = g.gim_h;
+    out[6] = (int)(g.gim_scale * 10.0f + 0.5f);
+}
+uint32_t debug_menu_clear(void) { return g.clear; }
 int debug_menu_oke_view_body(void) { return g.oke_view && g.ov_model ? g.ov_body : -1; }
 void debug_menu_oke_view_turn(float out[2]) { out[0] = g.ov_rot[0]; out[1] = g.ov_rot[1]; }
 void debug_menu_effect_state(int *id, int *count, float at[3])
