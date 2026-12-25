@@ -17,6 +17,9 @@ requests on GitHub are the record of what reached `main`.
   - `src/game/oke_script.c`: the battle's player can run a list on its own
     (`oke_motion_list_*`). What the editor does differently is behind `solo`, so the
     battle's sums are meant to be unchanged.
+  - `src/game/battle_hash.c`: leaves out the three fields this step adds to the motion.
+    With them in, the lockstep hash differed from main's although the battle was the
+    same; without them it is equal (8e046fbb5d74e177).
   - `src/game/render.c`: `render_set_interval`, the game's frames per screen refresh (S
     PLAY runs at 30 a second).
   - `tests/debug_menu_test.c`: S PLAY's walk against the battle's player, turn, loop,

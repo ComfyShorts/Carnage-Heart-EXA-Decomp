@@ -275,7 +275,8 @@ typedef struct OkeMotion {
      * sets it every frame to point the weapon mounts and the turret at the target. */
     float ext_w[OKE_BONES];
     float ext_q[OKE_BONES][4];
-    /* The walk's move of the last step (+0xb5c0): field x, up, field y. */
+    /* From here on OKE EDIT's only: battle_hash.c leaves these out.
+     * The walk's move of the last step (+0xb5c0): field x, up, field y. */
     float walk[3];
     /* OKE EDIT's S PLAY (oke_motion_list_*): one script played on its own, without
      * CBattleOkeAction. The commands then run by the letter where the battle's port
