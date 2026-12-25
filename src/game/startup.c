@@ -445,13 +445,16 @@ static void main_loop(void)
             if (dbg == DEBUG_MENU_BATTLE_MODE) { /* CBattleModeFlow, then back to the menu */
                 battle_mode_start();
                 entrance_running = 8;
+            } else if (dbg == DEBUG_MENU_BRIEFING) { /* CBriefingMngr, then back */
+                battle_mode_start_story();
+                entrance_running = 8;
             } else { /* ENTRANCE, or cross: the game flow (FUN_088d2d30) */
                 SDL_Log("[startup] debug menu: into the game flow");
                 entrance_start();
                 entrance_running = 1;
             }
         } else if (entrance_running == 8 && !battle_mode_update(dt)) {
-            SDL_Log("[startup] BATTLE MODE ended: back to the debug menu");
+            SDL_Log("[startup] BATTLE MODE / BRIEFING ended: back to the debug menu");
             debug_menu_resume();
             entrance_running = 7;
         }

@@ -1044,6 +1044,34 @@ void savedata_battle_mode_new(void)
         savedata_set_map_state(st, 1);
 }
 
+void savedata_debug_briefing_new(void)
+{
+    /* FUN_0895df38: FUN_0895dcd4 clears, then the same groups as FUN_0895de04 at 2,
+     * with its own words left off. */
+    static const struct { uint8_t from, count; } k_on[] = {
+        {0x00, 6}, {0x06, 0xD}, {0x13, 0xF}, {0x22, 0xE}, {0x30, 5}, {0x35, 0x2A}, {0x5F, 8}, {0x67, 9}, {0x70, 0x13},
+    };
+    for (int w = 0; w < LIMIT_WORDS; w++)
+        savedata_set_menu_limit(w, 0);
+    for (unsigned i = 0; i < sizeof k_on / sizeof k_on[0]; i++)
+        for (int w = k_on[i].from; w < k_on[i].from + k_on[i].count; w++)
+            savedata_set_menu_limit(w, 2);
+    static const uint8_t k_off[] = {0x0B, 0x34, 0x38, 0x3C, 0x3D, 0x6A, 0x6D, 0x6E};
+    for (unsigned i = 0; i < sizeof k_off; i++)
+        savedata_set_menu_limit(k_off[i], 0);
+    /* FUN_08918de0: FUN_08918bcc clears, FUN_08919594 owns everything (with its four
+     * "none" entries), then the Other items 4, 5 and 6 (+0x308..+0x310) go on sale. */
+    stock_set_all(2);
+    stock_keep_none();
+    for (int id = 4; id <= 6; id++)
+        put_word(stock_word(STOCK_OTHER, id), 1);
+    /* FUN_0882f680: the first 14 maps. */
+    for (int st = 0; st < 14; st++)
+        savedata_set_map_state(st, 1);
+    put_word(g_save.story + STORY_STEP, 0x55);  /* FUN_0889d4a0 */
+    put_word(g_save.story + STORY_MAX_OKE, 0x20); /* FUN_0889d640 */
+}
+
 /* ---- team cards ---- */
 
 #define EMBLEM_PALETTE 0x0047FDB8u /* DAT_08c83db8, 16 words (FUN_089ed05c) */

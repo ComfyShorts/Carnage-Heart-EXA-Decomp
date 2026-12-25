@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu BRIEFING
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-briefing` (not merged)
+- **What changed:**
+  - `src/game/savedata.c`: `savedata_debug_briefing_new` (0x08bb47e0's set-up): menu words
+    at 2 with 0x0B, 0x34, 0x38, 0x3C, 0x3D, 0x6A, 0x6D, 0x6E off (FUN_0895df38); all stock
+    owned, Other items 4-6 for sale (FUN_08918de0); maps 0-13 (FUN_0882f680); story step
+    0x55 (FUN_0889d4a0); 32 OKE cards (FUN_0889d640).
+  - `src/game/debug_menu.c`, `startup.c`: BRIEFING returns `DEBUG_MENU_BRIEFING`; the main
+    loop runs the Story Mode hub (`battle_mode_start_story`) and comes back to the menu if
+    it ends.
+  - Test `debug_menu`: the set-up words.
+- **Why:** the owner's "next" (smaller debug tools first, LAND last; owner's choice).
+- **Real or guess or not tested:** the set-up is read from the machine code (the function
+  isn't in the Ghidra export). Three words DESIGN also sets, the title stack clear and
+  the "briefing" memory area aren't kept (no port state for them). Cloud run: the hub
+  opens with every item "NEW", Battle has Test Program, Mission (greyed), Battle Arena.
+  Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 3 times, circle.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+- **Known gaps:** at step 0x55 the hub never ends (as the code reads), so there is no way
+  back to the debug menu.
+
 ## 2026-12-25: Debug menu UTILITY > MSGDIALOG
 
 - **Date:** 2026-12-25

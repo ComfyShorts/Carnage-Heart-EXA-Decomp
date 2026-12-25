@@ -695,6 +695,24 @@ int main(int argc, char **argv)
     debug_menu_resume();
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 8, "back from Battle Mode on the same item");
     check(press(PSP_CTRL_CROSS) == DEBUG_MENU_LEAVE, "cross on the top menu leaves");
+    /* BRIEFING (0x08bb47e0): the save set up for Story Mode at step 0x55 with
+     * everything owned, then the briefing hub */
+    debug_menu_start();
+    for (int i = 0; i < 3; i++)
+        press(PSP_CTRL_DOWN);
+    check(press(PSP_CTRL_CIRCLE) == DEBUG_MENU_BRIEFING, "BRIEFING starts the briefing");
+    check(savedata_story_step() == 0x55 && savedata_story_max_cards() == 0x20, "story step 0x55, 32 OKE cards");
+    check(savedata_menu_limit(0) == 2 && savedata_menu_limit(0x35) == 2 && savedata_menu_limit(0x0B) == 0 &&
+              savedata_menu_limit(0x34) == 0 && savedata_menu_limit(0x6E) == 0 && savedata_menu_limit(0x2A) == 2 &&
+              savedata_menu_limit(0x82) == 2,
+          "menu words at 2 but 0x0B, 0x34, 0x38, 0x3C, 0x3D, 0x6A, 0x6D, 0x6E (FUN_0895df38)");
+    check(savedata_stock(STOCK_BODY, 14) == 2 && savedata_stock(STOCK_OTHER, 3) == 2 &&
+              savedata_stock(STOCK_OTHER, 4) == 1 && savedata_stock(STOCK_OTHER, 6) == 1 &&
+              savedata_stock(STOCK_OTHER, 7) == 2,
+          "everything owned but the Other items 4-6, for sale (FUN_08918de0)");
+    check(savedata_map_state(13) == 1, "the first 14 maps (FUN_0882f680)");
+    debug_menu_resume();
+    check(debug_menu_depth() == 1 && debug_menu_cursor() == 3, "back from the briefing on the same item");
 
     /* 'F': a top bar of five pixels, read with the lowest bit on the left */
     check(debug_font_row('F', 0) != 0, "the font has an F");

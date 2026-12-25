@@ -422,6 +422,11 @@ bool savedata_stage_available(int stage);
  * stock (FUN_08918d5c: everything owned but bodies 14 and 33 and the Other items
  * 0x14-0x1E, which are for sale) and the first 14 maps (FUN_0882f65c). */
 void savedata_battle_mode_new(void);
+/* The debug menu's BRIEFING set-up (0x08bb47e0): every menu word at 2 but a few
+ * (FUN_0895df38), everything owned but the Other items 4-6, which are for sale
+ * (FUN_08918de0), the first 14 maps (FUN_0882f680), Story Mode's step 0x55 (one past
+ * the last, FUN_0889d4a0) and 32 OKE cards (FUN_0889d640). */
+void savedata_debug_briefing_new(void);
 
 /* ---- the sequences ---- */
 

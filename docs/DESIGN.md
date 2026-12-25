@@ -2184,6 +2184,14 @@ system message 0x79 (table 0x08c8b784, read from the EBOOT); Yes repeats, anythi
 ends. The PSP's message dialog is firmware, so `debug_menu.c` draws a plain box of its
 own for each (documented as non-native), following the same states. Test: `debug_menu`.
 
+## Plan: the debug menu's BRIEFING (2026-12-25)
+
+BRIEFING (0x08bb47e0, not in the Ghidra export: read from the machine code) sets the save
+up like DESIGN with Story Mode values (menu words FUN_0895df38, stock FUN_08918de0, maps
+FUN_0882f680, story step 0x55, 32 cards) and runs a CBriefingMngr. The port adds
+`savedata_debug_briefing_new` and a `DEBUG_MENU_BRIEFING` result; `startup.c` runs the
+port's briefing hub (`battle_mode_start_story`) in the debug menu's Battle Mode state.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
