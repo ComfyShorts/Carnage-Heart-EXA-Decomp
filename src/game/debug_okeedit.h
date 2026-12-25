@@ -38,6 +38,7 @@ void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form);
 int okeedit_assembly(int *mode, int *cursor);
 uint32_t okeedit_broken(void);
 int okeedit_box(void); /* BBOX's index */
+int okeedit_list(int *tiptoe, int *attack); /* WEAPON's chosen line; TIPTOE's, ATTACK's */
 const struct OkeData *okeedit_data(void);
 int okeedit_drawn_bones(void);
 /* The last file WRITE wrote ("" none yet). */

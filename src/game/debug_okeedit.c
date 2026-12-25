@@ -1,6 +1,6 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
  * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
- * EDIT": steps 1-3 and ASSEMBLY's 4a-4c). See docs/mod-features/debug-menu.md
+ * EDIT": steps 1-3 and ASSEMBLY's 4a-4d). See docs/mod-features/debug-menu.md
  * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
@@ -138,6 +138,16 @@
 #define OE_STR_SCL_Y S(0x08c18448u)
 #define OE_STR_SCL_Z S(0x08c1845cu)
 #define OE_STR_HARD S(0x08c18470u)       /* "HARD %d" */
+#define OE_STR_TIPTOE_ALL S(0x08c18634u) /* "TIPTOE 1:%2d 2:%2d .." */
+#define OE_STR_TIPTOE S(0x08c18654u)     /* "TIPTOE %d" */
+#define OE_STR_ATTACK_ALL S(0x08c18608u)
+#define OE_STR_ATTACK S(0x08c18628u)
+#define OE_STR_WEAPON_ALL S(0x08c185acu) /* "WEAPON 1:%2d,%2d 2:.." */
+#define OE_STR_WEAPON_MOVE S(0x08c185f0u) /* "TRIANGLE SET MOVE BONE" */
+/* ATTACK's rows (start x, y, z, end x, y, z) and WEAPON's size rows */
+static const uint32_t k_attack_row[6] = {S(0x08c1824cu), S(0x08c18264u), S(0x08c1827cu),
+                                         S(0x08c18294u), S(0x08c182acu), S(0x08c182c4u)};
+static const uint32_t k_weapon_scl[3] = {S(0x08c18318u), S(0x08c1832cu), S(0x08c18340u)};
 #define OE_SIMPLE_FILE S(0x08c4959cu)    /* "common/simple.gmo" */
 /* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
 static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
@@ -162,9 +172,11 @@ enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQ
 #define OE_NO_WEAPON 0x3C
 /* ASSEMBLY's modes (+0x14) ported so far, and its menu's items */
 enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_BBOX = 6,
-       AS_BBOX_EDIT = 0xD, AS_DEL_ASK = 0x11,
+       AS_TIPTOE = 7, AS_WEAPON = 8, AS_ATTACK = 9, AS_BBOX_EDIT = 0xD, AS_TIPTOE_EDIT = 0xE,
+       AS_WEAPON_EDIT = 0xF, AS_ATTACK_EDIT = 0x10, AS_DEL_ASK = 0x11,
        AS_BIND_ASK = 0x13 };
-enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_BBOX_ITEM = 5, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
+enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_BBOX_ITEM = 5, AS_TURRET = 6, AS_BODY = 7,
+       AS_WEAPON_ITEM = 8, AS_ATTACK_ITEM = 9, AS_TIPTOE_ITEM = 10, AS_BROKEN = 13,
        AS_DEL = 15 };
 #define AS_ITEMS 16
 
@@ -187,6 +199,10 @@ static struct {
     int as_mode, as_cursor, as_bone, as_drawn, as_not_ported;
     int as_bind_row; /* BIND's row (+0x38): X MIN, X MAX, Y MIN, Y MAX, Z MIN, Z MAX */
     int as_box;      /* BBOX's index among the bone's boxes (+0x2C) */
+    int as_weapon, as_tiptoe, as_attack; /* the lists' chosen line (+0x3C, +0x40, +0x44) */
+    /* ATTACK's four line objects (+0x770): their matrix and ends are only set while the
+     * entry has a bone, so a deleted entry's line stays where it was */
+    struct { ScePspFMatrix4 m; float v[6]; bool set; } as_line[OKE_DATA_ATTACKS];
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -213,7 +229,8 @@ static struct {
     OkeScripts *sc_own; /* the skeleton made from the edited OKE data (ASSEMBLY) */
     uint32_t broken;    /* the bones drawn broken (COkeObject's bone status), bit a bone */
     Gmo *axis[3]; /* red, green, blue */
-    Gmo *box_shape; /* common/simple.gmo's model 3 (FUN_08b223ac(.., 3)) */
+    Gmo *box_shape;   /* common/simple.gmo's model 3 (FUN_08b223ac(.., 3)): a wire cube */
+    Gmo *point_shape; /* its model 4 */
 } g;
 
 static const char *str(uint32_t a)
@@ -322,6 +339,8 @@ void okeedit_close(void)
     }
     gmo_free(g.box_shape);
     g.box_shape = NULL;
+    gmo_free(g.point_shape);
+    g.point_shape = NULL;
     g.open = false;
 }
 
@@ -356,8 +375,9 @@ void okeedit_open(void)
         if (g.axis[i])
             gmo_set_tint(g.axis[i], 0x80FFFFFFu);
     g.box_shape = gmo_load_model(str(OE_SIMPLE_FILE), 3);
-    if (!g.box_shape)
-        SDL_Log("[debug] OKE EDIT: BBOX's shape is missing");
+    g.point_shape = gmo_load_model(str(OE_SIMPLE_FILE), 4);
+    if (!g.box_shape || !g.point_shape)
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY's marker shapes are missing");
     SDL_Log("[debug] OKE EDIT: the editor (axis models %s)", g.axis[0] && g.axis[1] && g.axis[2] ? "loaded" : "missing");
 }
 
@@ -687,7 +707,8 @@ static void write_oke(void)
  *      Then -> 1.
  *   5  BIND (step 4b): see assembly_bind; 0x13 its question.
  *   6  BBOX (step 4c): see assembly_bbox; 0xD its editor.
- * The rest (7-0xC, 0xE-0x10, 0x12) are the next steps. In ASSEMBLY the editor's own update
+ *   7 / 8 / 9  TIPTOE, WEAPON, ATTACK (step 4d); 0xE / 0xF / 0x10 their editors.
+ * The rest (0xA-0xC, 0x12) are the next steps. In ASSEMBLY the editor's own update
  * (FUN_089ef198) draws the axis's bone red (FUN_08a6a914), the others white.
  *
  * The port keeps the edits in the OKE data at once, not at the end: the game's model
@@ -733,6 +754,8 @@ static void assembly_open(void)
     g.as_cursor = 0;
     g.as_bind_row = 0;
     g.as_box = 0;
+    g.as_weapon = g.as_tiptoe = g.as_attack = 0;
+    memset(g.as_line, 0, sizeof g.as_line);
     g.as_bone = g.bone;
     g.as_drawn = -1;
     g.as_not_ported = 0;
@@ -876,6 +899,15 @@ static void assembly_item(void)
     case AS_BBOX_ITEM:
         if (n > 0)
             g.as_mode = AS_BBOX;
+        break;
+    case AS_WEAPON_ITEM: /* these three also open without bones */
+        g.as_mode = AS_WEAPON;
+        break;
+    case AS_ATTACK_ITEM:
+        g.as_mode = AS_ATTACK;
+        break;
+    case AS_TIPTOE_ITEM:
+        g.as_mode = AS_TIPTOE;
         break;
     case AS_TURRET:
         g.data->b.turret = g.as_bone; /* FUN_08849544 */
@@ -1127,44 +1159,150 @@ static void assembly_bbox(const DebugPad *pad)
     }
 }
 
-/* Mode 0xD (FUN_08ba8464): one box's place, or with L held its size, by 0.05 with the
- * pad's repeat (without R): right / left x, up / down y, with cross held up takes from
- * z and down adds to it (the other way round from POS). A fresh square steps "hard"
- * 0, 1, 2. Sizes stay at 0 or more. The box is written back every frame, then a fresh
+/* The editors' moving of a point or size, by 0.05 with the pad's repeat, without R:
+ * right / left x, up / down y, with cross held up takes from z and down adds to it
+ * (the other way round from POS). */
+static bool edit_xyz(const DebugPad *pad, float v[3])
+{
+    bool cross = pad->held & PSP_CTRL_CROSS;
+    unsigned rep = (pad->held & PSP_CTRL_RTRIGGER) ? 0 : pad->repeat;
+    if ((rep & PSP_CTRL_UP) && cross)
+        v[2] -= 0.05f;
+    else if ((rep & PSP_CTRL_DOWN) && cross)
+        v[2] += 0.05f;
+    else if (rep & PSP_CTRL_UP)
+        v[1] += 0.05f;
+    else if (rep & PSP_CTRL_DOWN)
+        v[1] -= 0.05f;
+    else if (rep & PSP_CTRL_RIGHT)
+        v[0] += 0.05f;
+    else if (rep & PSP_CTRL_LEFT)
+        v[0] -= 0.05f;
+    else
+        return false;
+    return true;
+}
+
+/* Sizes stay at 0 or more. */
+static bool clamp_size(float v[3])
+{
+    bool changed = false;
+    for (int k = 0; k < 3; k++)
+        if (v[k] < 0.0f) {
+            v[k] = 0.0f;
+            changed = true;
+        }
+    return changed;
+}
+
+/* Mode 0xD (FUN_08ba8464): one box's place, or with L held its size (edit_xyz). A
+ * fresh square steps "hard" 0, 1, 2. The box is written back every frame, then a fresh
  * circle ends the editor (its markers leave the draw list) -> 1, the menu, not BBOX. */
 static void assembly_bbox_edit(const DebugPad *pad)
 {
     int i = box_nth(g.as_bone, g.as_box);
     if (i >= 0) {
-        float *v = &g.data->b.box[i].v[(pad->held & PSP_CTRL_LTRIGGER) ? 3 : 0];
-        bool cross = pad->held & PSP_CTRL_CROSS, changed = true;
-        unsigned rep = (pad->held & PSP_CTRL_RTRIGGER) ? 0 : pad->repeat;
-        if ((rep & PSP_CTRL_UP) && cross)
-            v[2] -= 0.05f;
-        else if ((rep & PSP_CTRL_DOWN) && cross)
-            v[2] += 0.05f;
-        else if (rep & PSP_CTRL_UP)
-            v[1] += 0.05f;
-        else if (rep & PSP_CTRL_DOWN)
-            v[1] -= 0.05f;
-        else if (rep & PSP_CTRL_RIGHT)
-            v[0] += 0.05f;
-        else if (rep & PSP_CTRL_LEFT)
-            v[0] -= 0.05f;
-        else
-            changed = false;
+        float *v = g.data->b.box[i].v;
+        bool changed = edit_xyz(pad, (pad->held & PSP_CTRL_LTRIGGER) ? v + 3 : v);
         if (pad->pressed & PSP_CTRL_SQUARE) {
             g.data->b.box[i].b = (g.data->b.box[i].b + 1) % 3;
             changed = true;
         }
-        for (int k = 3; k < 6; k++)
-            if (g.data->b.box[i].v[k] < 0.0f) {
-                g.data->b.box[i].v[k] = 0.0f;
-                changed = true;
-            }
+        changed |= clamp_size(v + 3);
         if (changed)
             as_sync();
     }
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_MENU;
+}
+
+/* The lists' choice: a fresh right / left without R, 0 .. n - 1, no wrap */
+static void list_pick(const DebugPad *pad, int *at, int n)
+{
+    if (pad->held & PSP_CTRL_RTRIGGER)
+        return;
+    if (pad->pressed & PSP_CTRL_RIGHT) {
+        if (*at < n - 1)
+            ++*at;
+    } else if ((pad->pressed & PSP_CTRL_LEFT) && *at > 0) {
+        --*at;
+    }
+}
+
+/* TIPTOE (mode 7), the four EARTH lines: circle edits (mode 0xE, FUN_08ba6450), else
+ * square clears the line's bone (-1, its place kept), else cross ends -> 1. */
+static void assembly_tiptoe(const DebugPad *pad)
+{
+    list_pick(pad, &g.as_tiptoe, OKE_DATA_EARTHS);
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.as_mode = AS_TIPTOE_EDIT;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        g.data->b.earth[g.as_tiptoe].id = -1;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
+/* ATTACK (mode 9), the four ATTACK lines: as TIPTOE, its editor is mode 0x10
+ * (FUN_08ba5b40). */
+static void assembly_attack(const DebugPad *pad)
+{
+    list_pick(pad, &g.as_attack, OKE_DATA_ATTACKS);
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        g.as_mode = AS_ATTACK_EDIT;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        g.data->b.attack[g.as_attack].id = -1;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
+/* WEAPON (mode 8), the six WEAPON2 lines: circle edits (mode 0xF, FUN_08ba6a38), and
+ * after it, in the same frame, triangle makes the chosen bone the line's second bone
+ * ("move bone"), else square clears both bones, else cross ends -> 1. */
+static void assembly_weapon(const DebugPad *pad)
+{
+    list_pick(pad, &g.as_weapon, OKE_DATA_WEAPON2);
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_WEAPON_EDIT;
+    if (pad->pressed & PSP_CTRL_TRIANGLE) {
+        g.data->b.weapon2[g.as_weapon].b = g.as_bone;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        g.data->b.weapon2[g.as_weapon].a = g.data->b.weapon2[g.as_weapon].b = -1;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
+/* The three editors. Every frame each puts its line on the chosen bone (WEAPON: both of
+ * its bones), so only opening one already moves the line there; then a fresh circle
+ * ends it -> 1, the menu, not the list. L held edits the second three numbers: ATTACK's
+ * end point, WEAPON's size (0 or more); TIPTOE has only the place, with or without L. */
+static void assembly_list_edit(const DebugPad *pad)
+{
+    bool l = pad->held & PSP_CTRL_LTRIGGER, changed;
+    if (g.as_mode == AS_TIPTOE_EDIT) {
+        changed = edit_xyz(pad, g.data->b.earth[g.as_tiptoe].v);
+        changed |= g.data->b.earth[g.as_tiptoe].id != g.as_bone;
+        g.data->b.earth[g.as_tiptoe].id = g.as_bone;
+    } else if (g.as_mode == AS_ATTACK_EDIT) {
+        float *v = g.data->b.attack[g.as_attack].v;
+        changed = edit_xyz(pad, l ? v + 3 : v);
+        changed |= g.data->b.attack[g.as_attack].id != g.as_bone;
+        g.data->b.attack[g.as_attack].id = g.as_bone;
+    } else {
+        float *v = g.data->b.weapon2[g.as_weapon].v;
+        changed = edit_xyz(pad, l ? v + 3 : v);
+        changed |= clamp_size(v + 3);
+        changed |= g.data->b.weapon2[g.as_weapon].a != g.as_bone || g.data->b.weapon2[g.as_weapon].b != g.as_bone;
+        g.data->b.weapon2[g.as_weapon].a = g.data->b.weapon2[g.as_weapon].b = g.as_bone;
+    }
+    if (changed)
+        as_sync();
     if (pad->pressed & PSP_CTRL_CIRCLE)
         g.as_mode = AS_MENU;
 }
@@ -1203,6 +1341,20 @@ static void assembly_step(const DebugPad *pad)
         break;
     case AS_BBOX_EDIT:
         assembly_bbox_edit(pad);
+        break;
+    case AS_TIPTOE:
+        assembly_tiptoe(pad);
+        break;
+    case AS_WEAPON:
+        assembly_weapon(pad);
+        break;
+    case AS_ATTACK:
+        assembly_attack(pad);
+        break;
+    case AS_TIPTOE_EDIT:
+    case AS_WEAPON_EDIT:
+    case AS_ATTACK_EDIT:
+        assembly_list_edit(pad);
         break;
     case AS_DEL_ASK: {
         int res = ask_step(pad);
@@ -1285,6 +1437,48 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
         print(0, 0x40, str(OE_STR_SQUARE_DELETE));
         print(0, 0x48, str(OE_STR_CROSS_RETURN));
         break;
+    case AS_TIPTOE:
+    case AS_ATTACK: {
+        bool tip = g.as_drawn == AS_TIPTOE;
+        int id[4];
+        for (int i = 0; i < 4; i++)
+            id[i] = tip ? g.data->b.earth[i].id : g.data->b.attack[i].id;
+        snprintf(line, sizeof line, str(tip ? OE_STR_TIPTOE_ALL : OE_STR_ATTACK_ALL), id[0], id[1], id[2], id[3]);
+        print(0, 10, line);
+        snprintf(line, sizeof line, str(tip ? OE_STR_TIPTOE : OE_STR_ATTACK), (tip ? g.as_tiptoe : g.as_attack) + 1);
+        print(0, 0x20, line);
+        print(0, 0x30, str(OE_STR_CIRCLE_EDIT));
+        print(0, 0x38, str(OE_STR_SQUARE_DELETE));
+        print(0, 0x40, str(OE_STR_CROSS_RETURN));
+        break;
+    }
+    case AS_WEAPON:
+        snprintf(line, sizeof line, str(OE_STR_WEAPON_ALL), g.data->b.weapon2[0].a, g.data->b.weapon2[0].b,
+                 g.data->b.weapon2[1].a, g.data->b.weapon2[1].b, g.data->b.weapon2[2].a, g.data->b.weapon2[2].b,
+                 g.data->b.weapon2[3].a, g.data->b.weapon2[3].b, g.data->b.weapon2[4].a, g.data->b.weapon2[4].b,
+                 g.data->b.weapon2[5].a, g.data->b.weapon2[5].b);
+        print(0, 10, line);
+        snprintf(line, sizeof line, str(OE_STR_WEAPON), g.as_weapon + 1);
+        print(0, 0x20, line);
+        print(0, 0x30, str(OE_STR_CIRCLE_EDIT));
+        print(0, 0x38, str(OE_STR_SQUARE_DELETE));
+        print(0, 0x40, str(OE_STR_WEAPON_MOVE));
+        print(0, 0x50, str(OE_STR_CROSS_RETURN));
+        break;
+    case AS_TIPTOE_EDIT:
+    case AS_WEAPON_EDIT:
+    case AS_ATTACK_EDIT: {
+        static const uint32_t pos[3] = {OE_STR_POS_X, OE_STR_POS_Y, OE_STR_POS_Z};
+        const float *v = g.as_drawn == AS_TIPTOE_EDIT   ? g.data->b.earth[g.as_tiptoe].v
+                         : g.as_drawn == AS_WEAPON_EDIT ? g.data->b.weapon2[g.as_weapon].v
+                                                        : g.data->b.attack[g.as_attack].v;
+        for (int i = 0; i < (g.as_drawn == AS_TIPTOE_EDIT ? 3 : 6); i++) {
+            uint32_t fmt = g.as_drawn == AS_ATTACK_EDIT ? k_attack_row[i] : i < 3 ? pos[i] : k_weapon_scl[i - 3];
+            snprintf(line, sizeof line, str(fmt), as_cm(v[i]));
+            print(0, 0x20 + 8 * i, line);
+        }
+        break;
+    }
     case AS_BBOX_EDIT: {
         int b = box_nth(g.as_bone, g.as_box);
         if (b < 0)
@@ -1811,40 +2005,117 @@ static void bind_arcs_draw(const OkeSkel *k)
     sceGumUpdateMatrix();
 }
 
-/* A hit box (a CPrimitive with common/simple.gmo's model 3, its draw FUN_08b2233c:
- * patch division 4 x 4, lighting, texture and fog off): the bone's world matrix, moved
- * to the box's place and scaled by its size, in the colour of its "hard" number (blue,
+static bool bone_matrix(const OkeSkel *k, int bone, ScePspFMatrix4 *m)
+{
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    return bone >= 0 && bone < okemodel_bone_count(g.model) &&
+           okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, bone, m);
+}
+
+/* The three coloured lines at a place on a bone */
+static void lines_at(const OkeSkel *k, int bone, const float at[3])
+{
+    ScePspFMatrix4 m;
+    if (!bone_matrix(k, bone, &m))
+        return;
+    ScePspFVector3 t = {at[0], at[1], at[2]};
+    sceGumLoadMatrix(&m);
+    sceGumTranslate(&t);
+    sceGumStoreMatrix(&m);
+    link_lines_draw(&m);
+}
+
+/* A CPrimitive with one of common/simple.gmo's models (its draw FUN_08b2233c: nothing
+ * for the colour 0, else patch division 4 x 4, lighting, texture and fog off): the
+ * bone's world matrix moved to `at` and, when given, scaled by `size`. */
+static void shape_draw(const OkeSkel *k, Gmo *shape, int bone, const float at[3], const float *size, uint32_t color)
+{
+    ScePspFMatrix4 m;
+    if (!shape || !color || !bone_matrix(k, bone, &m))
+        return;
+    ScePspFVector3 t = {at[0], at[1], at[2]};
+    sceGumLoadMatrix(&m);
+    sceGumTranslate(&t);
+    if (size) {
+        ScePspFVector3 s = {size[0], size[1], size[2]};
+        sceGumScale(&s);
+    }
+    sceGumUpdateMatrix();
+    sceGuDisable(GU_FOG);
+    sceGuDisable(GU_LIGHTING);
+    sceGuDisable(GU_TEXTURE_2D);
+    sceGuPatchDivision(4, 4);
+    gmo_set_tint(shape, color);
+    gmo_draw(shape);
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+}
+
+/* A hit box: a CPrimitive with model 3, moved to the box's place and scaled by its
+ * size, in the colour of its "hard" number (blue,
  * green, yellow). The game reads past its three colours for another number (none on
  * the disc); the port draws nothing then. */
 static void box_draw(const OkeSkel *k, int i, bool marker)
 {
     static const uint32_t colors[3] = {0xFFFF0000u, 0xFF00FF00u, 0xFF00FFFFu};
     const float *v = g.data->b.box[i].v;
-    int bone = g.data->b.box[i].a, hard = g.data->b.box[i].b;
-    ScePspFMatrix4 m;
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
-    if (bone < 0 || bone >= okemodel_bone_count(g.model) ||
-        !okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, bone, &m))
-        return;
-    ScePspFVector3 at = {v[0], v[1], v[2]}, size = {v[3], v[4], v[5]};
-    sceGumLoadMatrix(&m);
-    sceGumTranslate(&at);
-    if (marker) {
-        sceGumStoreMatrix(&m);
-        link_lines_draw(&m);
-        sceGumLoadMatrix(&m);
-    }
-    if (g.box_shape && hard >= 0 && hard < 3) {
-        sceGumScale(&size);
-        sceGumUpdateMatrix();
+    int hard = g.data->b.box[i].b;
+    if (marker)
+        lines_at(k, g.data->b.box[i].a, v);
+    shape_draw(k, g.box_shape, g.data->b.box[i].a, v, v + 3, hard >= 0 && hard < 3 ? colors[hard] : 0);
+}
+
+/* TIPTOE's, WEAPON's and ATTACK's markers (the end of FUN_08baa3f8), while their list or
+ * editor is up: the chosen line's white, the others' 0xFF808080; none for a line without
+ * a bone. TIPTOE: model 4 at each place. WEAPON, the first five lines only: a box of the
+ * line's size, or model 4 when the size is 0. ATTACK: a line from the start to the end in
+ * the bone's matrix. The editors of TIPTOE and WEAPON also show the three coloured lines
+ * at the place. The game's marker objects stay on its draw list in every mode, with the
+ * colour 0 when they aren't shown: the shapes skip that colour, and ATTACK's lines are
+ * then drawn see-through (blending is always on), so the port draws nothing. */
+static void list_markers_draw(const OkeSkel *k)
+{
+    const OkeDataBody *b = &g.data->b;
+    const uint32_t on = 0xFFFFFFFFu, off = 0xFF808080u;
+    int mode = g.as_mode;
+    if (mode == AS_TIPTOE || mode == AS_TIPTOE_EDIT)
+        for (int i = 0; i < OKE_DATA_EARTHS; i++)
+            shape_draw(k, g.point_shape, b->earth[i].id, b->earth[i].v, NULL, i == g.as_tiptoe ? on : off);
+    if (mode == AS_WEAPON || mode == AS_WEAPON_EDIT)
+        for (int i = 0; i < 5; i++) {
+            const float *v = b->weapon2[i].v;
+            bool point = sqrtf(v[3] * v[3] + v[4] * v[4] + v[5] * v[5]) == 0.0f;
+            shape_draw(k, point ? g.point_shape : g.box_shape, b->weapon2[i].a, v, point ? NULL : v + 3,
+                       i == g.as_weapon ? on : off);
+        }
+    for (int i = 0; i < OKE_DATA_ATTACKS; i++) {
+        ScePspFMatrix4 m;
+        if (bone_matrix(k, b->attack[i].id, &m)) {
+            g.as_line[i].m = m;
+            memcpy(g.as_line[i].v, b->attack[i].v, sizeof g.as_line[i].v);
+            g.as_line[i].set = true;
+        }
+        if (!g.as_line[i].set || (mode != AS_ATTACK && mode != AS_ATTACK_EDIT))
+            continue;
+        float *v = sceGuGetMemory(6 * sizeof(float));
+        if (!v)
+            break;
+        memcpy(v, g.as_line[i].v, 6 * sizeof(float));
         sceGuDisable(GU_FOG);
         sceGuDisable(GU_LIGHTING);
         sceGuDisable(GU_TEXTURE_2D);
-        sceGuPatchDivision(4, 4);
-        gmo_set_tint(g.box_shape, colors[hard]);
-        gmo_draw(g.box_shape);
+        sceGumMatrixMode(GU_MODEL);
+        sceGumLoadMatrix(&g.as_line[i].m);
+        sceGumUpdateMatrix();
+        sceGuColor(i == g.as_attack ? on : off);
+        sceGuDrawArray(GU_LINES, GU_VERTEX_32BITF, 2, NULL, v);
     }
+    if (mode == AS_TIPTOE_EDIT)
+        lines_at(k, b->earth[g.as_tiptoe].id, b->earth[g.as_tiptoe].v);
+    else if (mode == AS_WEAPON_EDIT)
+        lines_at(k, b->weapon2[g.as_weapon].a, b->weapon2[g.as_weapon].v);
+    sceGumMatrixMode(GU_MODEL);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
 }
@@ -1889,6 +2160,8 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
             link_marker_draw(&k); /* draw list layer 0, before the OKE */
         if (g.mode == M_ASSEMBLY && (g.as_mode == AS_BIND || g.as_mode == AS_BIND_ASK))
             bind_arcs_draw(&k);
+        if (g.mode == M_ASSEMBLY)
+            list_markers_draw(&k);
         if (g.mode == M_ASSEMBLY && g.as_mode == AS_BBOX) {
             /* every box of the OKE (FUN_0883d348(.., 1), FUN_0884a000) */
             for (int i = 0; i < OKE_DATA_BOXES; i++)
@@ -1994,5 +2267,13 @@ int okeedit_assembly(int *mode, int *cursor)
 }
 uint32_t okeedit_broken(void) { return g.broken; }
 int okeedit_box(void) { return g.as_box; }
+int okeedit_list(int *tiptoe, int *attack)
+{
+    if (tiptoe)
+        *tiptoe = g.as_tiptoe;
+    if (attack)
+        *attack = g.as_attack;
+    return g.as_weapon;
+}
 const OkeData *okeedit_data(void) { return g.data; }
 int okeedit_drawn_bones(void) { return g.sc ? g.sc->n_bones : 0; }

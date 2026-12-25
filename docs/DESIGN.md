@@ -2289,7 +2289,7 @@ Pull requests:
   FUN_0884a000) and the box editor (mode 0xD, FUN_08ba8464). Boxes are common/
   simple.gmo's model 3, a wire cube, in the bone's world matrix moved to the box's
   place and scaled by its size.
-- 4d. The other lists with their 3D markers, split from 4c to keep it small: TIPTOE
+- 4d. The other lists with their 3D markers (done; split from 4c to keep it small): TIPTOE
   (list mode 7, editor 0xE FUN_08ba6450), WEAPON (8, 0xF FUN_08ba6a38), ATTACK (9,
   0x10 FUN_08ba5b40).
 - 4e. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12).
