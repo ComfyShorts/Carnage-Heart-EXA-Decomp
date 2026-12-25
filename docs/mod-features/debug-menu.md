@@ -507,8 +507,19 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
   - Editing moves the place by 5 cm with the same buttons as BBOX. With **L** held they
     change WEAPON's size (never below 0) or ATTACK's end point. **Circle** goes back to
     ASSEMBLY's menu.
-- CENTER, SYMMETRY and SCALE come in the next pull
-  requests: they show `(NOT PORTED YET)` under the menu.
+- **CENTER**: 24 bones, listed at the top (-1 is none). **Left / right** pick one of the
+  24 places (holding repeats), **circle** puts the chosen bone in it and goes back to the
+  menu, **square** clears it, **cross** goes back.
+- **SYMMETRY**: 8 pairs of bones, left and right. **Left / right** pick a pair, **circle**
+  puts the chosen bone in as the left one; then pick the other bone with **R + up /
+  down** and press **circle** again for the right one, which goes back to the menu.
+  **Square** clears the pair, **cross** goes one step back.
+- **SCALE**: **left / right** change the factor by 0.01 (holding repeats), **circle**
+  multiplies the bones' offsets, the hit boxes, the WEAPON, ATTACK and TIPTOE places
+  (each kept to a whole cm) and the poses' places by it, and puts the factor back to 1.
+  The parts themselves keep their size, so they move apart or together. There is no
+  undo: load the OKE again. **Cross** goes back.
+- What the battle does with CENTER and SYMMETRY wasn't read for this tool.
 - Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
   wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.
 

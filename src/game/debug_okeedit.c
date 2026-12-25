@@ -1,6 +1,6 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
  * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
- * EDIT": steps 1-3 and ASSEMBLY's 4a-4d). See docs/mod-features/debug-menu.md
+ * EDIT": steps 1-3 and ASSEMBLY). See docs/mod-features/debug-menu.md
  * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
@@ -148,6 +148,15 @@
 static const uint32_t k_attack_row[6] = {S(0x08c1824cu), S(0x08c18264u), S(0x08c1827cu),
                                          S(0x08c18294u), S(0x08c182acu), S(0x08c182c4u)};
 static const uint32_t k_weapon_scl[3] = {S(0x08c18318u), S(0x08c1832cu), S(0x08c18340u)};
+static const uint32_t k_center_row[3] = {S(0x08c18660u), S(0x08c186a0u), S(0x08c186e0u)};
+static const uint32_t k_symmetry_row[2] = {S(0x08c1872cu), S(0x08c18760u)};
+#define OE_STR_CENTER S(0x08c18720u)     /* "CENTER %d" */
+#define OE_STR_SYMMETRY S(0x08c18794u)   /* "SYMMETRY %d" */
+#define OE_STR_SELECT_L S(0x08c187a0u)
+#define OE_STR_SELECT_R S(0x08c187b4u)
+#define OE_STR_SCALE S(0x08c187c8u)      /* "LR SCALE %f" */
+#define OE_STR_UPDATE S(0x08c187d4u)
+#define OE_STR_SCALE_RETURN S(0x08c187e4u)
 #define OE_SIMPLE_FILE S(0x08c4959cu)    /* "common/simple.gmo" */
 /* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
 static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
@@ -170,13 +179,15 @@ enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_LOAD
        M_WRITE_ASK = 12 };
 enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
-/* ASSEMBLY's modes (+0x14) ported so far, and its menu's items */
+/* ASSEMBLY's modes (+0x14) and its menu's items */
 enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_BBOX = 6,
-       AS_TIPTOE = 7, AS_WEAPON = 8, AS_ATTACK = 9, AS_BBOX_EDIT = 0xD, AS_TIPTOE_EDIT = 0xE,
+       AS_TIPTOE = 7, AS_WEAPON = 8, AS_ATTACK = 9,
+       AS_CENTER = 10, AS_SYMMETRY = 0xB, AS_SYMMETRY_R = 0xC, AS_SCALE = 0x12, AS_BBOX_EDIT = 0xD, AS_TIPTOE_EDIT = 0xE,
        AS_WEAPON_EDIT = 0xF, AS_ATTACK_EDIT = 0x10, AS_DEL_ASK = 0x11,
        AS_BIND_ASK = 0x13 };
 enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_BBOX_ITEM = 5, AS_TURRET = 6, AS_BODY = 7,
-       AS_WEAPON_ITEM = 8, AS_ATTACK_ITEM = 9, AS_TIPTOE_ITEM = 10, AS_BROKEN = 13,
+       AS_WEAPON_ITEM = 8, AS_ATTACK_ITEM = 9, AS_TIPTOE_ITEM = 10,
+       AS_CENTER_ITEM = 11, AS_SYMMETRY_ITEM = 12, AS_BROKEN = 13, AS_SCALE_ITEM = 14,
        AS_DEL = 15 };
 #define AS_ITEMS 16
 
@@ -195,11 +206,13 @@ static struct {
     int ch_color[7];
     int ch_weapons[OKEMODEL_WEAPON_SLOTS];
     /* ASSEMBLY (0x1850 object): its mode (+0x14), menu cursor (+0x24), bone (+0x28),
-     * the mode its last frame drew, and an item that isn't ported yet */
-    int as_mode, as_cursor, as_bone, as_drawn, as_not_ported;
+     * the mode its last frame drew */
+    int as_mode, as_cursor, as_bone, as_drawn;
     int as_bind_row; /* BIND's row (+0x38): X MIN, X MAX, Y MIN, Y MAX, Z MIN, Z MAX */
     int as_box;      /* BBOX's index among the bone's boxes (+0x2C) */
     int as_weapon, as_tiptoe, as_attack; /* the lists' chosen line (+0x3C, +0x40, +0x44) */
+    int as_center, as_symmetry; /* CENTER's and SYMMETRY's chosen line (+0x48, +0x4C) */
+    float as_scale;             /* SCALE's factor (+0x50) */
     /* ATTACK's four line objects (+0x770): their matrix and ends are only set while the
      * entry has a bone, so a deleted entry's line stays where it was */
     struct { ScePspFMatrix4 m; float v[6]; bool set; } as_line[OKE_DATA_ATTACKS];
@@ -708,7 +721,7 @@ static void write_oke(void)
  *   5  BIND (step 4b): see assembly_bind; 0x13 its question.
  *   6  BBOX (step 4c): see assembly_bbox; 0xD its editor.
  *   7 / 8 / 9  TIPTOE, WEAPON, ATTACK (step 4d); 0xE / 0xF / 0x10 their editors.
- * The rest (0xA-0xC, 0x12) are the next steps. In ASSEMBLY the editor's own update
+ *   0xA CENTER, 0xB / 0xC SYMMETRY, 0x12 SCALE (step 4e). In ASSEMBLY the editor's own update
  * (FUN_089ef198) draws the axis's bone red (FUN_08a6a914), the others white.
  *
  * The port keeps the edits in the OKE data at once, not at the end: the game's model
@@ -755,10 +768,11 @@ static void assembly_open(void)
     g.as_bind_row = 0;
     g.as_box = 0;
     g.as_weapon = g.as_tiptoe = g.as_attack = 0;
+    g.as_center = g.as_symmetry = 0;
+    g.as_scale = 1.0f;
     memset(g.as_line, 0, sizeof g.as_line);
     g.as_bone = g.bone;
     g.as_drawn = -1;
-    g.as_not_ported = 0;
     if (g.model)
         for (int i = 0; i < as_count() && i < okemodel_bone_count(g.model); i++) {
             int part = okemodel_bone_part(g.model, i);
@@ -900,7 +914,7 @@ static void assembly_item(void)
         if (n > 0)
             g.as_mode = AS_BBOX;
         break;
-    case AS_WEAPON_ITEM: /* these three also open without bones */
+    case AS_WEAPON_ITEM: /* this and the next five also open without bones */
         g.as_mode = AS_WEAPON;
         break;
     case AS_ATTACK_ITEM:
@@ -908,6 +922,15 @@ static void assembly_item(void)
         break;
     case AS_TIPTOE_ITEM:
         g.as_mode = AS_TIPTOE;
+        break;
+    case AS_CENTER_ITEM:
+        g.as_mode = AS_CENTER;
+        break;
+    case AS_SYMMETRY_ITEM:
+        g.as_mode = AS_SYMMETRY;
+        break;
+    case AS_SCALE_ITEM:
+        g.as_mode = AS_SCALE;
         break;
     case AS_TURRET:
         g.data->b.turret = g.as_bone; /* FUN_08849544 */
@@ -930,8 +953,6 @@ static void assembly_item(void)
         }
         break;
     default:
-        g.as_not_ported = 1;
-        SDL_Log("[debug] OKE EDIT: ASSEMBLY %s isn't ported yet", ptr_str(OE_ASM_NAMES, g.as_cursor, 4));
         break;
     }
 }
@@ -948,8 +969,6 @@ static void assembly_menu(const DebugPad *pad)
         if (--g.as_cursor < 0)
             g.as_cursor = AS_ITEMS - 1;
     }
-    if (g.as_cursor != was)
-        g.as_not_ported = 0;
     if (g.as_cursor != was)
         return; /* the game returns after moving */
     if (pad->pressed & PSP_CTRL_CIRCLE) {
@@ -1229,6 +1248,104 @@ static void list_pick(const DebugPad *pad, int *at, int n)
     }
 }
 
+/* FUN_089eecb4: the multiple of `step` nearest to v, the outer one when halfway */
+static float snap(float v, float step)
+{
+    float base = (float)((double)v - fmod((double)v, (double)step));
+    float next = base + (v < 0.0f ? -step : step);
+    return fabsf(v - base) < fabsf(v - next) ? base : next;
+}
+
+/* CENTER (mode 10): the 24 CENTER lines. The pad's repeat on right / left picks one (no
+ * wrap, not with R); circle puts the chosen bone in it and ends CENTER -> 1, else square
+ * clears it (-1), else cross ends. */
+static void assembly_center(const DebugPad *pad)
+{
+    DebugPad p = *pad;
+    p.pressed = pad->repeat;
+    list_pick(&p, &g.as_center, OKE_DATA_CENTERS);
+    int *c = &g.data->b.center[g.as_center];
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        *c = g.as_bone;
+        as_sync();
+        g.as_mode = AS_MENU;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        *c = -1;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
+/* SYMMETRY (modes 0xB, 0xC): the 8 SYMMETRY lines, a left and a right bone each. Mode 0xB
+ * picks the line as CENTER does; circle puts the chosen bone in as the left one -> 0xC,
+ * where circle puts it in as the right one -> 1. Square clears both (in either mode);
+ * cross ends 0xB -> 1 and goes back from 0xC to 0xB, the left bone kept. */
+static void assembly_symmetry(const DebugPad *pad)
+{
+    bool right = g.as_mode == AS_SYMMETRY_R;
+    if (!right) {
+        DebugPad p = *pad;
+        p.pressed = pad->repeat;
+        list_pick(&p, &g.as_symmetry, OKE_DATA_SYMMETRY);
+    }
+    int *lr = g.data->b.symmetry[g.as_symmetry];
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        lr[right] = g.as_bone;
+        as_sync();
+        g.as_mode = right ? AS_MENU : AS_SYMMETRY_R;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        lr[0] = lr[1] = -1;
+        as_sync();
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = right ? AS_SYMMETRY : AS_MENU;
+    }
+}
+
+static void scale_snap(float *v, int n, float by)
+{
+    for (int i = 0; i < n; i++)
+        v[i] = snap(v[i] * by, 0.01f);
+}
+
+/* SCALE (mode 0x12): the pad's repeat on right / left (without R) changes the factor by
+ * 0.01, without limits; circle multiplies by it every bone's offset, every ATTACK,
+ * EARTH, WEAPON2 and BBOX2 line's numbers (each kept to a whole 0.01, FUN_089eecb4) and
+ * the 512 poses' places (as they come), and puts the factor back to 1, still in SCALE;
+ * else cross ends -> 1. The factor is kept between visits (+0x50). The model's parts
+ * aren't scaled: only where they sit. */
+static void assembly_scale(const DebugPad *pad)
+{
+    if (!(pad->held & PSP_CTRL_RTRIGGER)) {
+        if (pad->repeat & PSP_CTRL_RIGHT)
+            g.as_scale += 0.01f;
+        else if (pad->repeat & PSP_CTRL_LEFT)
+            g.as_scale -= 0.01f;
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        OkeDataBody *b = &g.data->b;
+        float by = g.as_scale;
+        for (int i = 0; i < as_count(); i++)
+            scale_snap(b->parts[i].v, 3, by);
+        for (int i = 0; i < OKE_DATA_ATTACKS; i++)
+            scale_snap(b->attack[i].v, 6, by);
+        for (int i = 0; i < OKE_DATA_EARTHS; i++)
+            scale_snap(b->earth[i].v, 3, by);
+        for (int i = 0; i < OKE_DATA_WEAPON2; i++)
+            scale_snap(b->weapon2[i].v, 6, by);
+        for (int i = 0; i < OKE_DATA_BOXES; i++)
+            scale_snap(b->box[i].v, 6, by);
+        for (int i = 0; i < OKE_DATA_POSES; i++)
+            for (int k = 0; k < 3; k++)
+                g.data->pose[i].translate[k] *= by;
+        as_sync();
+        SDL_Log("[debug] OKE EDIT: ASSEMBLY SCALE by %f", (double)by);
+        g.as_scale = 1.0f;
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
 /* TIPTOE (mode 7), the four EARTH lines: circle edits (mode 0xE, FUN_08ba6450), else
  * square clears the line's bone (-1, its place kept), else cross ends -> 1. */
 static void assembly_tiptoe(const DebugPad *pad)
@@ -1356,6 +1473,16 @@ static void assembly_step(const DebugPad *pad)
     case AS_ATTACK_EDIT:
         assembly_list_edit(pad);
         break;
+    case AS_CENTER:
+        assembly_center(pad);
+        break;
+    case AS_SYMMETRY:
+    case AS_SYMMETRY_R:
+        assembly_symmetry(pad);
+        break;
+    case AS_SCALE:
+        assembly_scale(pad);
+        break;
     case AS_DEL_ASK: {
         int res = ask_step(pad);
         if (res) {
@@ -1401,8 +1528,6 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
                 print(0, 0x20 + 10 * i, str(OE_STR_STAR));
             print(0x10, 0x20 + 10 * i, ptr_str(OE_ASM_NAMES, i, 4));
         }
-        if (g.as_not_ported)
-            print(0x10, 0x20 + 10 * AS_ITEMS + 8, "(NOT PORTED YET)");
         break;
     case AS_PART:
         snprintf(line, sizeof line, str(OE_STR_PART), ok ? g.data->b.parts[g.as_bone].part : -1);
@@ -1436,6 +1561,38 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
         print(0, 0x38, str(OE_STR_TRIANGLE_ADD));
         print(0, 0x40, str(OE_STR_SQUARE_DELETE));
         print(0, 0x48, str(OE_STR_CROSS_RETURN));
+        break;
+    case AS_CENTER:
+        for (int i = 0; i < 3; i++) {
+            const int *c = g.data->b.center + 8 * i;
+            snprintf(line, sizeof line, str(k_center_row[i]), c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+            print(0, 0x14 + 10 * i, line);
+        }
+        snprintf(line, sizeof line, str(OE_STR_CENTER), g.as_center + 1);
+        print(0, 0x34, line);
+        print(0, 0x44, str(OE_STR_CIRCLE_EDIT));
+        print(0, 0x4C, str(OE_STR_SQUARE_DELETE));
+        print(0, 0x54, str(OE_STR_CROSS_RETURN));
+        break;
+    case AS_SYMMETRY:
+    case AS_SYMMETRY_R:
+        for (int i = 0; i < 2; i++) {
+            const int (*c)[2] = (const int (*)[2])g.data->b.symmetry + 4 * i;
+            snprintf(line, sizeof line, str(k_symmetry_row[i]), c[0][0], c[0][1], c[1][0], c[1][1], c[2][0], c[2][1],
+                     c[3][0], c[3][1]);
+            print(0, 10 + 10 * i, line);
+        }
+        snprintf(line, sizeof line, str(OE_STR_SYMMETRY), g.as_symmetry + 1);
+        print(0, 0x20, line);
+        print(0, 0x30, str(g.as_drawn == AS_SYMMETRY ? OE_STR_SELECT_L : OE_STR_SELECT_R));
+        print(0, 0x38, str(OE_STR_SQUARE_DELETE));
+        print(0, 0x40, str(OE_STR_CROSS_RETURN));
+        break;
+    case AS_SCALE:
+        snprintf(line, sizeof line, str(OE_STR_SCALE), (double)g.as_scale);
+        print(0, 10, line);
+        print(0, 0x14, str(OE_STR_UPDATE));
+        print(0, 0x1E, str(OE_STR_SCALE_RETURN));
         break;
     case AS_TIPTOE:
     case AS_ATTACK: {
@@ -1546,14 +1703,6 @@ static void menu_step(const DebugPad *pad)
         g.not_ported = 1;
         SDL_Log("[debug] OKE EDIT: %s isn't ported yet", ptr_str(OE_NAMES, g.cursor, 4));
     }
-}
-
-/* FUN_089eecb4: the multiple of `step` nearest to v */
-static float snap(float v, float step)
-{
-    float base = (float)((double)v - fmod((double)v, (double)step));
-    float next = base + (v < 0.0f ? -step : step);
-    return fabsf(v - next) < fabsf(v - base) ? next : base;
 }
 
 static float wrap_angle(float a)
