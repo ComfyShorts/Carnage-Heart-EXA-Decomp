@@ -492,7 +492,22 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
     lowers z, the other way round from POS, as in the game. **Square** steps HARD
     0, 1, 2. **Circle** goes back to ASSEMBLY's menu (not to the BBOX list, as in the
     game). What HARD does in battle wasn't read for this tool.
-- WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
+- **WEAPON**, **ATTACK** and **TIPTOE**: three short lists of places on bones, which the
+  battle reads from the OKE's file: 6 weapon mounts (its WEAPON2 lines), 4 attack lines
+  (ATTACK) and 4 foot points (EARTH). The second line of the screen shows the bones of
+  all of them (-1 is none; WEAPON has two bones each). **Left / right** pick one (no
+  wrap), **circle** edits it, **square** clears its bone at once, without asking,
+  **cross** goes back to the menu. In WEAPON, **triangle** makes the chosen bone the
+  second bone ("move bone").
+  - Markers show where they are: the picked one white, the others grey. TIPTOE and
+    WEAPON show a small three-line cross (WEAPON a wire box instead when it has a size;
+    the sixth weapon has no marker, as in the game), ATTACK a line from start to end.
+  - **Opening an editor puts the entry on the chosen bone at once** (both bones in
+    WEAPON), as in the game, so pick the bone first with R + up / down.
+  - Editing moves the place by 5 cm with the same buttons as BBOX. With **L** held they
+    change WEAPON's size (never below 0) or ATTACK's end point. **Circle** goes back to
+    ASSEMBLY's menu.
+- CENTER, SYMMETRY and SCALE come in the next pull
   requests: they show `(NOT PORTED YET)` under the menu.
 - Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
   wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.

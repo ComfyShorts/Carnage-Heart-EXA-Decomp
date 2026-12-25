@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 4d (ASSEMBLY's TIPTOE, WEAPON, ATTACK)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-4d` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c/.h`: the three lists (modes 7, 8, 9), their editors
+    (0xE, 0xF, 0x10) and their markers. BBOX's moving, clamping and drawing became
+    shared functions.
+  - `tests/debug_menu_test.c`: 16 new checks, and the "WEAPON isn't ported" check is
+    now "WEAPON opens".
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08baa3f8 modes 7-9 and its
+  end, FUN_08ba6450, FUN_08ba6a38, FUN_08ba5b40, FUN_08b224b0). The game keeps its
+  marker objects on the draw list in every mode with colour 0; the ATTACK lines are
+  then drawn with alpha 0, and blending is on from start-up (FUN_08b764a4(4)), so the
+  port doesn't draw them. A cleared ATTACK entry keeps its last line on screen, as in
+  the game. Cloud screenshots checked; a WEAPON entry with a size (wire box) wasn't
+  looked at. Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** OKE EDIT, load OT2, ASSEMBLY, then WEAPON, ATTACK or TIPTOE in the
+  menu: the markers show on the OKE; circle edits the picked one on the red bone.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 4c (ASSEMBLY's BBOX)
 
 - **Date:** 2026-12-25

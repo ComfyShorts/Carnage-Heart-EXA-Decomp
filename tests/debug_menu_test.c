@@ -1057,7 +1057,10 @@ int main(int argc, char **argv)
         hold(PSP_CTRL_DOWN);
         press(PSP_CTRL_CIRCLE);
         okeedit_assembly(&am, NULL);
-        check(am == 1, "WEAPON (not ported yet): stays in the menu");
+        check(am == 8, "WEAPON (mode 8)");
+        press(PSP_CTRL_CROSS);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "cross: back to the menu");
         press(PSP_CTRL_START);
         hold(PSP_CTRL_DOWN);
         okeedit_assembly(NULL, &ac);
@@ -1184,6 +1187,77 @@ int main(int argc, char **argv)
         press(PSP_CTRL_CROSS);
         okeedit_assembly(&am, NULL);
         check(am == 1, "cross: back to ASSEMBLY's menu");
+        /* WEAPON (mode 8, editor 0xF), still on bone 2 */
+        int wl, tl, al;
+        for (int i = 0; i < 3; i++)
+            hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_RIGHT);
+        okeedit_assembly(&am, &ac);
+        check(am == 8 && ac == 8 && okeedit_list(NULL, NULL) == 1, "WEAPON: left at 1 stays, right: line 2");
+        press(PSP_CTRL_TRIANGLE);
+        check(od->b.weapon2[1].a == 17 && od->b.weapon2[1].b == 2, "triangle: bone 2 is line 2's move bone");
+        press(PSP_CTRL_SQUARE);
+        check(od->b.weapon2[1].a == -1 && od->b.weapon2[1].b == -1, "square: both bones cleared");
+        for (int i = 0; i < 6; i++)
+            press(PSP_CTRL_RIGHT);
+        wl = okeedit_list(NULL, NULL);
+        check(wl == 5, "right stops at line 6");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        okeedit_assembly(&am, NULL);
+        check(am == 0xF && od->b.weapon2[5].a == 2 && od->b.weapon2[5].b == 2, "circle: the editor (0xF) puts line 6 on bone 2");
+        const float *wpv = od->b.weapon2[5].v;
+        float w0 = wpv[0], w3 = wpv[3];
+        hold(PSP_CTRL_LEFT);
+        padx(0, PSP_CTRL_RIGHT, PSP_CTRL_RIGHT | PSP_CTRL_LTRIGGER);
+        check(wpv[0] == w0 - 0.05f && wpv[3] == w3 + 0.05f, "left: x - 5 cm; L + right: size x + 5 cm");
+        padx(0, PSP_CTRL_LEFT, PSP_CTRL_LEFT | PSP_CTRL_LTRIGGER);
+        padx(0, PSP_CTRL_LEFT, PSP_CTRL_LEFT | PSP_CTRL_LTRIGGER);
+        check(wpv[3] == 0.0f, "a size stops at 0");
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "circle: back to ASSEMBLY's menu");
+        /* ATTACK (mode 9, editor 0x10) */
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 4; i++)
+            press(PSP_CTRL_RIGHT);
+        okeedit_list(NULL, &al);
+        check(al == 3 && od->b.attack[3].id == -1, "ATTACK: right stops at line 4 (no bone)");
+        press(PSP_CTRL_CIRCLE);
+        const float *tv = od->b.attack[3].v;
+        hold(PSP_CTRL_UP);
+        padx(0, PSP_CTRL_UP, PSP_CTRL_UP | PSP_CTRL_CROSS | PSP_CTRL_LTRIGGER);
+        okeedit_assembly(&am, NULL);
+        check(am == 0x10 && od->b.attack[3].id == 2 && tv[1] == 0.05f && tv[5] == -0.05f,
+              "circle: the editor (0x10) puts it on bone 2; up: start y + 5 cm; L + cross + up: end z - 5 cm");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 3; i++)
+            press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_SQUARE);
+        check(od->b.attack[0].id == -1 && od->b.attack[3].id == 2, "back in the list, square on line 1: cleared");
+        press(PSP_CTRL_CROSS);
+        /* TIPTOE (mode 7, editor 0xE) */
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, &ac);
+        check(am == 7 && ac == 10 && od->b.earth[0].id == 5 && od->b.earth[1].id == 9, "TIPTOE (mode 7): bones 5 and 9");
+        press(PSP_CTRL_SQUARE);
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        const float *tpv = od->b.earth[1].v;
+        float e2 = tpv[2];
+        padx(0, PSP_CTRL_DOWN, PSP_CTRL_DOWN | PSP_CTRL_CROSS | PSP_CTRL_LTRIGGER);
+        okeedit_list(&tl, NULL);
+        okeedit_assembly(&am, NULL);
+        check(tl == 1 && am == 0xE && od->b.earth[0].id == -1 && od->b.earth[1].id == 2 && tpv[2] == e2 + 0.05f,
+              "square clears line 1; line 2's editor (0xE): on bone 2, cross + down: z + 5 cm, with L too");
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "circle: back to ASSEMBLY's menu");
         press(PSP_CTRL_CROSS);
         check(okeedit_mode() == 1 && okeedit_cursor() == 0, "cross: ASSEMBLY ends, back to GLOBAL");
         okeedit_set_write_dir(wdir);
@@ -1209,6 +1283,10 @@ int main(int argc, char **argv)
             check(n == 18, "and 18 bones");
             check(wt && strstr(wt, "BBOX2\n2 1 0.050000 0.050000 -0.050000 1.950000 0.050000 2.050000\n"),
                   "and the edited box");
+            check(wt && strstr(wt, "EARTH\n-1 ") && strstr(wt, "EARTH\n2 ") &&
+                      strstr(wt, "WEAPON2\n-1 -1 ") && strstr(wt, "WEAPON2\n2 2 ") &&
+                      strstr(wt, "ATTACK\n2 0.000000 0.050000 0.000000 0.000000 0.000000 -0.050000\n"),
+                  "and the edited TIPTOE, WEAPON and ATTACK lines");
             SDL_free(wt);
             if (wp[0])
                 remove(wp);
