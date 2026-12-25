@@ -6,6 +6,7 @@
  * menu leaves, an item the port doesn't run shows a note, and the 8 x 8 debug font
  * (lowest bit on the left). Needs the EBOOT (orig/EBOOT.elf); exits 77 without it. With
  * the disc (--disc or CHEXA_DISC) it also checks that PRIM loads its four shapes. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1258,6 +1259,63 @@ int main(int argc, char **argv)
         press(PSP_CTRL_CIRCLE);
         okeedit_assembly(&am, NULL);
         check(am == 1, "circle: back to ASSEMBLY's menu");
+        /* CENTER (mode 10), SYMMETRY (0xB, 0xC), SCALE (0x12) */
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 30; i++)
+            hold(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, &ac);
+        check(am == 1 && ac == 11 && od->b.center[23] == 2, "CENTER: right stops at 24, circle: bone 2, back to the menu");
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_LEFT);
+        int c22 = od->b.center[22];
+        press(PSP_CTRL_CROSS);
+        press(PSP_CTRL_CIRCLE);
+        hold(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_SQUARE);
+        okeedit_assembly(&am, NULL);
+        check(am == 10 && od->b.center[23] == -1 && od->b.center[22] == c22, "square: 24 cleared, 23 as it was");
+        press(PSP_CTRL_CROSS);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        for (int i = 0; i < 9; i++)
+            hold(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 0xC && od->b.symmetry[7][0] == 2, "SYMMETRY: right stops at 8, circle: bone 2 is its left (0xC)");
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        press(PSP_CTRL_CROSS);
+        okeedit_assembly(&am, NULL);
+        check(am == 0xB && od->b.symmetry[7][0] == 2, "cross: back to 0xB, the left kept");
+        padx(PSP_CTRL_DOWN, PSP_CTRL_DOWN, PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        padx(PSP_CTRL_UP, PSP_CTRL_UP, PSP_CTRL_RTRIGGER | PSP_CTRL_UP);
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 1 && od->b.symmetry[7][0] == 2 && od->b.symmetry[7][1] == 3, "again, then bone 3 as its right: 2 and 3");
+        padx(PSP_CTRL_DOWN, PSP_CTRL_DOWN, PSP_CTRL_RTRIGGER | PSP_CTRL_DOWN);
+        hold(PSP_CTRL_DOWN);
+        hold(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        float p2x = od->b.parts[2].v[0], bx = od->b.box[20].v[3], ty = od->pose[0].translate[1];
+        for (int i = 0; i < 10; i++)
+            hold(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        float by = 1.0f;
+        for (int i = 0; i < 10; i++)
+            by += 0.01f;
+        okeedit_assembly(&am, NULL);
+        printf("      x %f -> %f, box %f -> %f, pose y %f -> %f\n", p2x, od->b.parts[2].v[0], bx, od->b.box[20].v[3], ty,
+               od->pose[0].translate[1]);
+        check(am == 0x12 && fabsf(od->b.parts[2].v[0] - -0.66f) < 1e-5f && fabsf(od->b.box[20].v[3] - 2.15f) < 1e-5f &&
+                  od->pose[0].translate[1] == ty * by,
+              "SCALE 1.1: bone 2's x and the box to a whole cm, pose 0's place times 1.1; still in SCALE");
+        press(PSP_CTRL_CIRCLE);
+        check(fabsf(od->b.parts[2].v[0] - -0.66f) < 1e-5f && od->pose[0].translate[1] == ty * by, "again: the factor is back at 1");
+        press(PSP_CTRL_CROSS);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "cross: back to ASSEMBLY's menu");
         press(PSP_CTRL_CROSS);
         check(okeedit_mode() == 1 && okeedit_cursor() == 0, "cross: ASSEMBLY ends, back to GLOBAL");
         okeedit_set_write_dir(wdir);
@@ -1274,19 +1332,20 @@ int main(int argc, char **argv)
             const char *p2 = wt ? strstr(wt, "PARTS2\n0 3 ") : NULL;
             if (p2)
                 printf("      %.80s\n", p2 + 7);
-            static const char want2[] = "PARTS2\n0 3 -0.600000 -0.690000 -0.240000 -0.785398";
+            static const char want2[] = "PARTS2\n0 3 -0.660000 -0.760000 -0.260000 -0.785398";
             check(p2 && !strncmp(p2, want2, sizeof want2 - 1),
                   "and bone 2's part, parent and offset");
             int n = 0;
             for (const char *c = wt; c && (c = strstr(c, "PARTS2\n")); c++)
                 n++;
             check(n == 18, "and 18 bones");
-            check(wt && strstr(wt, "BBOX2\n2 1 0.050000 0.050000 -0.050000 1.950000 0.050000 2.050000\n"),
+            check(wt && strstr(wt, "BBOX2\n2 1 0.060000 0.060000 -0.060000 2.150000 0.060000 2.250000\n"),
                   "and the edited box");
             check(wt && strstr(wt, "EARTH\n-1 ") && strstr(wt, "EARTH\n2 ") &&
                       strstr(wt, "WEAPON2\n-1 -1 ") && strstr(wt, "WEAPON2\n2 2 ") &&
-                      strstr(wt, "ATTACK\n2 0.000000 0.050000 0.000000 0.000000 0.000000 -0.050000\n"),
+                      strstr(wt, "ATTACK\n2 0.000000 0.060000 0.000000 0.000000 0.000000 -0.060000\n"),
                   "and the edited TIPTOE, WEAPON and ATTACK lines");
+            check(wt && strstr(wt, "SYMMETRY\n2 3\n"), "and the SYMMETRY pair");
             SDL_free(wt);
             if (wp[0])
                 remove(wp);

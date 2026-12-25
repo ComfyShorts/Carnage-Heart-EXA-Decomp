@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 4e (ASSEMBLY's CENTER, SYMMETRY, SCALE)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-4e` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c`: CENTER (mode 10), SYMMETRY (0xB, 0xC) and SCALE (0x12):
+    all 16 of ASSEMBLY's tools are ported now. Rounding to a step (FUN_089eecb4, also
+    used by the camera) took the inner value when exactly halfway; the game takes the
+    outer one, fixed.
+  - `tests/debug_menu_test.c`: 9 new checks; WRITE's expected numbers are the scaled
+    ones, worked out separately in Python.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08baa3f8 modes 10-0xC and
+  0x12, FUN_089eecb4). Cloud screenshots checked. Not tested on Windows yet. Not
+  compared with PPSSPP.
+- **How to test:** OKE EDIT, load OT2, ASSEMBLY, SCALE: hold right to 1.15, circle: the
+  OKE's parts move apart and the factor is back at 1.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 4d (ASSEMBLY's TIPTOE, WEAPON, ATTACK)
 
 - **Date:** 2026-12-25

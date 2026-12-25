@@ -2292,7 +2292,8 @@ Pull requests:
 - 4d. The other lists with their 3D markers (done; split from 4c to keep it small): TIPTOE
   (list mode 7, editor 0xE FUN_08ba6450), WEAPON (8, 0xF FUN_08ba6a38), ATTACK (9,
   0x10 FUN_08ba5b40).
-- 4e. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12).
+- 4e. CENTER (mode 10), SYMMETRY (modes 11 / 12), SCALE (mode 0x12). Done: ASSEMBLY is
+  complete, except BIND's turn of the bone on screen (4b).
 
 ## Tests
 
