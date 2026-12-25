@@ -83,6 +83,10 @@ uint32_t debug_menu_clear(void);
  * stand-in dialog up, the PDP socket (-1 none, 1 open, 2 deleted), the first matching
  * context (1 off, 2 host, 3 client), datagrams sent, read, and hellos heard. */
 bool debug_menu_in_adhoc(void);
+/* UTILITY > MSGDIALOG: open, and the dialog up (0 none, 1 the error, 2 the yes / no
+ * question), its cursor (0 Yes), dialogs shown so far, the question's text. */
+bool debug_menu_in_msgdialog(void);
+int debug_menu_msgdialog(int *cursor, int *shown, const char **text);
 void debug_menu_adhoc_state(int out[7]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */

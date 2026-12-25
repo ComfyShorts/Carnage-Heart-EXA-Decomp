@@ -67,6 +67,7 @@ typedef enum {
     IT_SOUND_VOICE,
     IT_PAD_TEST,
     IT_OSK,
+    IT_MSGDIALOG,
     IT_DIALOG_TEST,
     IT_MODEL,
     IT_PRIM,
@@ -94,7 +95,7 @@ struct Menu {
 
 /* UTILITY (FUN_08ae25bc): the PSP's system dialogs */
 static const Item k_utility[] = {
-    {S(0x08c40ed4u), IT_NONE, NULL}, /* MSGDIALOG (FUN_08bc06dc, update FUN_08bc0428) */
+    {S(0x08c40ed4u), IT_MSGDIALOG, NULL}, /* MSGDIALOG (FUN_08bc06dc, update FUN_08bc0428) */
     {S(0x08c40ed0u), IT_OSK, NULL},  /* OSK (FUN_08bc0780, update FUN_08bc05a8) */
 };
 static const Menu k_utility_menu = {k_utility, 2};
@@ -195,6 +196,13 @@ static struct {
     int gim_w, gim_h;      /* the sprite's drawn size (+0x1db0 / +0x1db4) */
     int gim_shown_id;      /* the id printed by this frame's update */
     Picture *gim_pic;      /* +0x1dd0: the picture (released on a change, as the game) */
+    bool msgdlg;           /* UTILITY > MSGDIALOG is the child */
+    int md_state;          /* its +0x14: 0 open the error, 2 then the question, 3 wait, 1 end */
+    int md_kind;           /* the PSP's message dialog (port stand-in): 0 closed, 1 error, 2 yes / no */
+    int md_cursor;         /* 0 Yes, 1 No */
+    int md_result;         /* buttonPressed (+0x250): 1 yes, 2 no, 3 back */
+    int md_shown;          /* dialogs shown (port counter) */
+    char md_text[0x200];   /* the message (+0x4c) */
     bool adhoc;            /* SYSTEM > ADHOC is the child */
     int ah_ctl;            /* its NET::CAdhocctl's state (+0x198 +0x20): 1 out, 7 dialog, 3 / 2 in */
     float ah_dialog_t;     /* seconds the connect dialog (stand-in) has been up, -1 closed */
@@ -1383,6 +1391,150 @@ static void adhoc_test_draw(void)
     }
 }
 
+/* UTILITY > MSGDIALOG (ctor FUN_08bc06dc, update FUN_08bc0428): a test of the game's
+ * utility dialog manager (FUN_08b24038) with the PSP's message dialog
+ * (sceUtilityMsgDialog). Its state (+0x14):
+ *   0: an error dialog (FUN_08b23b3c: mode 0, error 0x80110301, "no memory stick" on
+ *      load) -> 2.
+ *   2: once the manager isn't busy (FUN_08b24030): a message dialog (FUN_08b23b98: mode
+ *      1, options 0x10 = Yes / No buttons) with system message 0x79 (FUN_08abbee8:
+ *      table 0x08c8b784, "#T" / "#R" become the strings at 0x08c8b9c4 / 0x08c8b9c8, a
+ *      trademark and a registered sign) -> 3.
+ *   3: once it's closed: the button pressed (+0x250) is Yes (1) -> 0, the error again;
+ *      anything else -> 1, the end (FUN_08b0d2fc).
+ * The tool draws nothing; the dialogs are the PSP's (firmware), not the game's, so the
+ * port draws a plain box of its own for each: the error shows only its number (the
+ * firmware's wording for it isn't in the game), the question the game's text. Circle
+ * picks, cross is back, left / right move between Yes and No (default Yes, the option
+ * 0x100 that starts on No isn't set). The trademark signs show as (TM) / (R) in the
+ * debug font. See docs/mod-features/debug-menu.md. */
+#define MD_ERROR 0x80110301u
+#define MD_TEXT_ID 0x79
+#define MD_TABLE S(0x08c8b784u)
+#define MD_TM S(0x08c8b9c4u)
+#define MD_R S(0x08c8b9c8u)
+
+/* FUN_08abbee8(id, 0) without its Shift-JIS and printf handling (system message 0x79 has
+ * neither). */
+static void md_message(int id, char *out, size_t n)
+{
+    out[0] = 0;
+    uint32_t p = gamedata_word(MD_TABLE + 4u * (uint32_t)id, 0);
+    const char *src = p ? gamedata_string(p >= 0x08804000u ? p - 0x08804000u : p) : NULL;
+    if (!src)
+        return;
+    size_t o = 0;
+    for (const char *c = src; *c && o + 1 < n; c++) {
+        if (c[0] == '#' && (c[1] == 'T' || c[1] == 'R')) {
+            const char *sign = gamedata_string(c[1] == 'T' ? MD_TM : MD_R);
+            o += (size_t)snprintf(out + o, n - o, "%s", sign ? sign : "");
+            c++;
+            if (o >= n)
+                o = n - 1;
+            continue;
+        }
+        out[o++] = *c;
+    }
+    out[o] = 0;
+}
+
+static void msgdlg_open(void)
+{
+    g.msgdlg = true;
+    g.md_state = 0;
+    g.md_kind = 0;
+    g.md_result = 0;
+    g.md_shown = 0;
+    SDL_Log("[debug] MSGDIALOG: the error dialog, then the question (yes repeats, no ends)");
+}
+
+static void msgdlg_step(const DebugPad *pad)
+{
+    unsigned fresh = pad->pressed;
+    if (g.md_kind) { /* the manager is busy while the dialog is up */
+        if (g.md_kind == 2 && (fresh & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)))
+            g.md_cursor ^= 1;
+        int r = 0;
+        if (fresh & PSP_CTRL_CIRCLE)
+            r = g.md_kind == 2 && g.md_cursor ? 2 : 1;
+        else if (fresh & PSP_CTRL_CROSS)
+            r = 3;
+        if (r) {
+            g.md_result = r;
+            SDL_Log("[debug] MSGDIALOG: %s dialog closed (%s)", g.md_kind == 1 ? "the error" : "the question",
+                    r == 1 ? "yes / OK" : r == 2 ? "no" : "back");
+            g.md_kind = 0;
+        }
+        return;
+    }
+    switch (g.md_state) {
+    case 0:
+        g.md_kind = 1;
+        g.md_result = 0;
+        g.md_shown++;
+        g.md_state = 2;
+        break;
+    case 2:
+        md_message(MD_TEXT_ID, g.md_text, sizeof g.md_text);
+        g.md_kind = 2;
+        g.md_cursor = 0;
+        g.md_result = 0;
+        g.md_shown++;
+        g.md_state = 3;
+        break;
+    case 3:
+        g.md_state = g.md_result != 1;
+        break;
+    default:
+        g.msgdlg = false;
+        SDL_Log("[debug] MSGDIALOG ended: back to the menu");
+        break;
+    }
+}
+
+/* The port's stand-in for the PSP's message dialog: a plain box in the debug font. */
+static void msgdlg_draw(void)
+{
+    ui_fill(0, 0, 480, 272, 0xFF000000u);
+    if (!g.md_kind)
+        return;
+    ui_fill(24, 80, 432, 112, 0xFF303030u);
+    ui_fill(24, 80, 432, 1, 0xFFFFFFFFu);
+    ui_fill(24, 191, 432, 1, 0xFFFFFFFFu);
+    char line[64];
+    if (g.md_kind == 1) {
+        snprintf(line, sizeof line, "ERROR %08X", MD_ERROR);
+        debug_print(40, 96, line);
+        debug_print(40, 112, "(PSP SYSTEM MESSAGE, PC STAND-IN)");
+        debug_print(40, 168, "O: OK");
+        return;
+    }
+    int y = 96;
+    const char *c = g.md_text;
+    while (*c && y < 152) {
+        size_t o = 0;
+        while (*c && *c != '\n' && o + 5 < sizeof line && o < 50) {
+            const unsigned char u = (unsigned char)*c;
+            if (u == 0xE2 && (unsigned char)c[1] == 0x84 && (unsigned char)c[2] == 0xA2) { /* trademark */
+                memcpy(line + o, "(TM)", 4), o += 4, c += 3;
+            } else if (u == 0xC2 && (unsigned char)c[1] == 0xAE) { /* registered */
+                memcpy(line + o, "(R)", 3), o += 3, c += 2;
+            } else {
+                line[o++] = u < 0x80 ? *c : '?';
+                c++;
+            }
+        }
+        line[o] = 0;
+        debug_print(40, y, line);
+        y += 16;
+        if (*c == '\n')
+            c++;
+    }
+    debug_print(40 + 16, 168, "YES");
+    debug_print(40 + 96, 168, "NO");
+    debug_print(40 + (g.md_cursor ? 80 : 0), 168, "*");
+}
+
 static const Menu *menu(void) { return g.menu[g.depth - 1]; }
 
 const char *debug_menu_name(int i)
@@ -1408,6 +1560,10 @@ static void draw(void *ctx)
     if (g.pad_test) {
         ui_fill(0, 0, 480, 272, 0xFF000000);
         pad_test_draw();
+        return;
+    }
+    if (g.msgdlg) {
+        msgdlg_draw();
         return;
     }
     if (g.osk) {
@@ -1560,6 +1716,7 @@ void debug_menu_start(void)
     g.sound = false;
     g.pad_test = false;
     g.osk = false;
+    g.msgdlg = false;
     g.dialog_test = false;
     g.model = false;
     prim_test_close();
@@ -1698,6 +1855,10 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             SDL_Log("[debug] GIM IMAGE VIEWER ended: back to the menu");
         return DEBUG_MENU_RUNNING;
     }
+    if (g.msgdlg) {
+        msgdlg_step(pad);
+        return DEBUG_MENU_RUNNING;
+    }
     if (g.osk) {
         int r = osk_update();
         if (r == OSK_OK) /* status 2: FUN_08b25730 copies the text back */
@@ -1754,6 +1915,9 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             /* FUN_088b8a78: the screen is registered; the dialog waits for circle */
             memset(&g.dialog, 0, sizeof g.dialog);
             g.dialog_test = true;
+            break;
+        case IT_MSGDIALOG:
+            msgdlg_open();
             break;
         case IT_OSK:
             /* FUN_08bc05a8: the text starts as "CarnageHeart" (0x08c8bbd0) once, then
@@ -1895,6 +2059,17 @@ void debug_menu_gim_state(int out[7])
 }
 uint32_t debug_menu_clear(void) { return g.clear; }
 bool debug_menu_in_adhoc(void) { return g.adhoc; }
+bool debug_menu_in_msgdialog(void) { return g.msgdlg; }
+int debug_menu_msgdialog(int *cursor, int *shown, const char **text)
+{
+    if (cursor)
+        *cursor = g.md_cursor;
+    if (shown)
+        *shown = g.md_shown;
+    if (text)
+        *text = g.md_text;
+    return g.md_kind;
+}
 void debug_menu_adhoc_state(int out[7])
 {
     out[0] = g.ah_ctl;

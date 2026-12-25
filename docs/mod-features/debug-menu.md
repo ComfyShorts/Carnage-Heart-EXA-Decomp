@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER**, **ADHOC** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER**, **ADHOC** and **UTILITY** (OSK, MSGDIALOG) work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -329,8 +329,26 @@ A sub-menu of the PSP's system dialogs:
   cancels, and either goes back to the list. What you accept is kept: the next OSK starts
   from it (until the game closes). The game's keyboard has a Japanese title; the port's
   keyboard draws English letters only, so it shows none.
-- **MSGDIALOG** (an error message, then a yes / no message) isn't ported: the port has
-  no stand-in for the PSP's message dialog yet.
+- **MSGDIALOG** shows an error message, then a yes / no question, over and over:
+  1. "ERROR 80110301" (the PSP's code for "no Memory Stick" when loading). **Circle**
+     or **cross** closes it.
+  2. The game's system message "Failed to load the Installed Data. Loading from
+     UMD(R)." with **YES** and **NO**. **Left / right** move between them (it starts
+     on YES), **circle** picks, **cross** is back.
+  3. YES starts again at step 1. NO or back goes back to the list.
+
+  | What | Pad | Keyboard (default mapping) |
+  |---|---|---|
+  | Close the error / pick YES or NO | **Circle** | **Z** or **Return** |
+  | Close the error / back (same as NO) | **Cross** | **X** or **Backspace** |
+  | Move between YES and NO | **Left / Right** | **Left / Right arrow** |
+
+  Both boxes are **the port's own**: on a PSP these are the system's message dialogs,
+  drawn by the firmware, not by the game. So the look is made up, the error box shows
+  only the code (the firmware's wording for it isn't in the game), and the game's
+  registered sign shows as "(R)" in the debug font. Circle as "pick" follows the port's
+  other stand-ins (the PSP uses the system's enter-button setting). Not compared with
+  PPSSPP: the retail game has no way into its debug menu.
 
 ## DIALOG TEST
 
