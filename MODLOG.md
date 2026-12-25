@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 4c (ASSEMBLY's BBOX)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-4c` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c/.h`: ASSEMBLY's BBOX: the list (mode 6) with every hit
+    box drawn, and the box editor (mode 0xD: place, size, HARD). LINK's line marker is
+    now a shared function, because the box editor uses it too.
+  - `tests/debug_menu_test.c`: 17 new checks (16 on BBOX, 1 on WRITE's file).
+  - `docs/DESIGN.md`: step 4c is BBOX alone; TIPTOE, WEAPON and ATTACK are 4d, and
+    CENTER, SYMMETRY and SCALE are 4e.
+- **Why:** the owner's "next" (step 4c).
+- **Real or guess or not tested:** read from the export (FUN_08baa3f8 modes 6 and 0xD,
+  FUN_08ba8464, FUN_0883d348, FUN_0884a000, FUN_08b2233c); the 0.05 step and the
+  z direction checked in the machine code. Port choices: on a bone without a box
+  (none on the disc) circle and square do nothing, where the game reads and writes
+  outside its list; a HARD number outside 0..2 (none on the disc) draws no box; the
+  editor's markers follow the box in the frame it opens. Cloud screenshots checked;
+  not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** OKE EDIT, load OT2, ASSEMBLY, menu down 5 times, circle: wire boxes
+  around the OKE's parts. Circle again: the chosen box alone, moved with the d-pad.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 4b (ASSEMBLY's BIND, the red bone)
 
 - **Date:** 2026-12-25

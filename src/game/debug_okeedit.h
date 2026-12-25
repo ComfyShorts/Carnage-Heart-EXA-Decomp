@@ -37,6 +37,7 @@ void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form);
  * (bit a bone); the OKE data it edits (NULL closed); the bones drawn now. */
 int okeedit_assembly(int *mode, int *cursor);
 uint32_t okeedit_broken(void);
+int okeedit_box(void); /* BBOX's index */
 const struct OkeData *okeedit_data(void);
 int okeedit_drawn_bones(void);
 /* The last file WRITE wrote ("" none yet). */

@@ -1126,6 +1126,64 @@ int main(int argc, char **argv)
         check(am == 5 && od->b.parts[0].v[3] == -0.7853982f && od->b.parts[17].v[8] == 0.7853982f && lim[0] == -0.7853982f,
               "Yes: every bone -45 .. 45 degrees, back in BIND");
         press(PSP_CTRL_CIRCLE);
+        /* BBOX (mode 6) on bone 2, and its editor (mode 0xD) */
+        int boxes = 0, first = -1;
+        for (int i = 0; i < OKE_DATA_BOXES; i++)
+            if (od->b.box[i].a == 2) {
+                boxes++;
+                if (first < 0)
+                    first = i;
+            }
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_assembly(&am, &ac) == 2 && ac == 5 && am == 6 && boxes == 1 && okeedit_box() == 0,
+              "BBOX (mode 6): bone 2 has one box");
+        press(PSP_CTRL_RIGHT);
+        check(okeedit_box() == 0, "right: stays on the only box");
+        press(PSP_CTRL_SQUARE);
+        check(od->b.box[first].a == 2, "square: the only box isn't deleted");
+        press(PSP_CTRL_TRIANGLE);
+        check(od->b.box[20].a == 2 && od->b.box[20].b == 0 && od->b.box[20].v[0] == 0.0f && od->b.box[20].v[5] == 2.0f &&
+                  okeedit_box() == 1,
+              "triangle: a box of size 2 in the first free slot, index 1");
+        padx(PSP_CTRL_LEFT, PSP_CTRL_LEFT, PSP_CTRL_LEFT | PSP_CTRL_RTRIGGER);
+        check(okeedit_box() == 1, "left with R held: the index stays");
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, NULL);
+        check(am == 0xD, "circle: the box editor (mode 0xD)");
+        const float *bv = od->b.box[20].v;
+        hold(PSP_CTRL_RIGHT);
+        hold(PSP_CTRL_UP);
+        check(bv[0] == 0.05f && bv[1] == 0.05f, "right / up: x and y + 5 cm");
+        padx(0, PSP_CTRL_UP, PSP_CTRL_UP | PSP_CTRL_CROSS);
+        check(bv[2] == -0.05f && bv[1] == 0.05f, "cross + up: z - 5 cm");
+        padx(0, PSP_CTRL_DOWN, PSP_CTRL_DOWN | PSP_CTRL_CROSS | PSP_CTRL_LTRIGGER);
+        padx(0, PSP_CTRL_LEFT, PSP_CTRL_LEFT | PSP_CTRL_LTRIGGER);
+        check(bv[5] == 2.0f + 0.05f && bv[3] == 2.0f - 0.05f && bv[0] == 0.05f, "with L: the size (z + 5, x - 5 cm)");
+        for (int i = 0; i < 45; i++)
+            padx(0, PSP_CTRL_DOWN, PSP_CTRL_DOWN | PSP_CTRL_LTRIGGER);
+        check(bv[4] == 0.0f, "a size stops at 0");
+        padx(0, PSP_CTRL_UP, PSP_CTRL_UP | PSP_CTRL_LTRIGGER);
+        padx(0, PSP_CTRL_RIGHT, PSP_CTRL_RIGHT | PSP_CTRL_RTRIGGER);
+        check(bv[4] == 0.05f && bv[0] == 0.05f, "with R: no change");
+        press(PSP_CTRL_SQUARE);
+        press(PSP_CTRL_SQUARE);
+        check(od->b.box[20].b == 2, "square twice: HARD 2");
+        press(PSP_CTRL_SQUARE);
+        press(PSP_CTRL_SQUARE);
+        check(od->b.box[20].b == 1, "and it wraps after 2");
+        press(PSP_CTRL_CIRCLE);
+        okeedit_assembly(&am, &ac);
+        check(am == 1 && ac == 5, "circle: back to ASSEMBLY's menu");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_SQUARE);
+        press(0);
+        check(od->b.box[first].a == -1 && od->b.box[20].a == 2 && okeedit_box() == 0,
+              "BBOX again, left, square: the first box deleted, the new one is index 0");
+        press(PSP_CTRL_CROSS);
+        okeedit_assembly(&am, NULL);
+        check(am == 1, "cross: back to ASSEMBLY's menu");
         press(PSP_CTRL_CROSS);
         check(okeedit_mode() == 1 && okeedit_cursor() == 0, "cross: ASSEMBLY ends, back to GLOBAL");
         okeedit_set_write_dir(wdir);
@@ -1149,6 +1207,8 @@ int main(int argc, char **argv)
             for (const char *c = wt; c && (c = strstr(c, "PARTS2\n")); c++)
                 n++;
             check(n == 18, "and 18 bones");
+            check(wt && strstr(wt, "BBOX2\n2 1 0.050000 0.050000 -0.050000 1.950000 0.050000 2.050000\n"),
+                  "and the edited box");
             SDL_free(wt);
             if (wp[0])
                 remove(wp);

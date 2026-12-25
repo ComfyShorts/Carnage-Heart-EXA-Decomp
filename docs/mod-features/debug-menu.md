@@ -480,7 +480,19 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
   OK?"
   (it starts on No). Yes removes the last bone and its hit boxes; bones hung from it
   move to its parent. It needs at least two bones.
-- BBOX, WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
+- **BBOX** (`BBOX INDEX n`): the hit boxes. While the list is up, every hit box of the
+  OKE is drawn as a wire box, coloured by its HARD number (0 blue, 1 green, 2 yellow).
+  **Left / right** pick one of the chosen bone's boxes (no wrap), **circle** edits it,
+  **triangle** adds a box of size 2 m on the bone, **square** deletes the box at once,
+  without asking (a bone's only box can't be deleted), **cross** goes back to the menu.
+  An OKE holds at most 32 boxes.
+  - Editing shows the box and three coloured lines at its centre. **Left / right** move
+    it on x, **up / down** on y, **cross + up / down** on z, by 5 cm; with **L** held
+    the same buttons change its size (never below 0). Holding repeats. Here cross + up
+    lowers z, the other way round from POS, as in the game. **Square** steps HARD
+    0, 1, 2. **Circle** goes back to ASSEMBLY's menu (not to the BBOX list, as in the
+    game). What HARD does in battle wasn't read for this tool.
+- WEAPON, ATTACK, TIPTOE, CENTER, SYMMETRY and SCALE come in the next pull
   requests: they show `(NOT PORTED YET)` under the menu.
 - Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
   wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.

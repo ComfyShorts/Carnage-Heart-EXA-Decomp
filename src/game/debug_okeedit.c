@@ -1,6 +1,6 @@
 /* The debug menu's OKE EDIT (0x08bb44c0), the developers' OKE editor (okeedit.cpp):
  * its frame and the tools ported so far (docs/DESIGN.md's "Plan: the debug menu's OKE
- * EDIT": steps 1-3 and ASSEMBLY's first part, 4a). See docs/mod-features/debug-menu.md
+ * EDIT": steps 1-3 and ASSEMBLY's 4a-4c). See docs/mod-features/debug-menu.md
  * for how to use it.
  *
  * The game: a 0xD0 object (FUN_089eedac, update FUN_089ef198) and a singleton COkeEdit
@@ -129,6 +129,16 @@
 #define OE_STR_BIND_KEYS S(0x08c1839cu) /* "CIRCLE_RETURN", "TRIANGLE_0", "SQUARE_180", "CROSS_ALL_45", 16 apart */
 #define OE_STR_BIND_ROW S(0x08c183dcu) /* "%s %4d dec" */
 #define OE_STR_BIND_ASK S(0x08c183e8u) /* Shift-JIS: every part's turn limits to 45 degrees? */
+#define OE_STR_BBOX_INDEX S(0x08c1855cu) /* "BBOX INDEX %d" */
+#define OE_STR_CIRCLE_EDIT S(0x08c1856cu)
+#define OE_STR_TRIANGLE_ADD S(0x08c1857cu)
+#define OE_STR_SQUARE_DELETE S(0x08c1858cu)
+#define OE_STR_CROSS_RETURN S(0x08c1859cu)
+#define OE_STR_SCL_X S(0x08c18434u)
+#define OE_STR_SCL_Y S(0x08c18448u)
+#define OE_STR_SCL_Z S(0x08c1845cu)
+#define OE_STR_HARD S(0x08c18470u)       /* "HARD %d" */
+#define OE_SIMPLE_FILE S(0x08c4959cu)    /* "common/simple.gmo" */
 /* COLOR's labels (MAIN R .. SPECULAR), EXT's (WEIGHT .. FORM), the five forms */
 static const uint32_t k_color_label[7] = {S(0x08c18160u), S(0x08c1816cu), S(0x08c18178u), S(0x08c18184u),
                                           S(0x08c18190u), S(0x08c1819cu), S(0x08c181a8u)};
@@ -151,9 +161,10 @@ enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_ASSEMBLY = 4, M_LOAD
 enum { ITEM_ASSEMBLY = 0, ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
 /* ASSEMBLY's modes (+0x14) ported so far, and its menu's items */
-enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_DEL_ASK = 0x11,
+enum { AS_START = 0, AS_MENU = 1, AS_PART = 2, AS_LINK = 3, AS_POS = 4, AS_BIND = 5, AS_BBOX = 6,
+       AS_BBOX_EDIT = 0xD, AS_DEL_ASK = 0x11,
        AS_BIND_ASK = 0x13 };
-enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
+enum { AS_ADD = 0, AS_PART_ITEM = 1, AS_LINK_ITEM = 2, AS_POS_ITEM = 3, AS_BIND_ITEM = 4, AS_BBOX_ITEM = 5, AS_TURRET = 6, AS_BODY = 7, AS_BROKEN = 13,
        AS_DEL = 15 };
 #define AS_ITEMS 16
 
@@ -175,6 +186,7 @@ static struct {
      * the mode its last frame drew, and an item that isn't ported yet */
     int as_mode, as_cursor, as_bone, as_drawn, as_not_ported;
     int as_bind_row; /* BIND's row (+0x38): X MIN, X MAX, Y MIN, Y MAX, Z MIN, Z MAX */
+    int as_box;      /* BBOX's index among the bone's boxes (+0x2C) */
     /* the question box */
     bool q_up;
     int q_cursor, q_result;
@@ -201,6 +213,7 @@ static struct {
     OkeScripts *sc_own; /* the skeleton made from the edited OKE data (ASSEMBLY) */
     uint32_t broken;    /* the bones drawn broken (COkeObject's bone status), bit a bone */
     Gmo *axis[3]; /* red, green, blue */
+    Gmo *box_shape; /* common/simple.gmo's model 3 (FUN_08b223ac(.., 3)) */
 } g;
 
 static const char *str(uint32_t a)
@@ -307,6 +320,8 @@ void okeedit_close(void)
         gmo_free(g.axis[i]);
         g.axis[i] = NULL;
     }
+    gmo_free(g.box_shape);
+    g.box_shape = NULL;
     g.open = false;
 }
 
@@ -340,6 +355,9 @@ void okeedit_open(void)
     for (int i = 0; i < 3; i++)
         if (g.axis[i])
             gmo_set_tint(g.axis[i], 0x80FFFFFFu);
+    g.box_shape = gmo_load_model(str(OE_SIMPLE_FILE), 3);
+    if (!g.box_shape)
+        SDL_Log("[debug] OKE EDIT: BBOX's shape is missing");
     SDL_Log("[debug] OKE EDIT: the editor (axis models %s)", g.axis[0] && g.axis[1] && g.axis[2] ? "loaded" : "missing");
 }
 
@@ -668,7 +686,8 @@ static void write_oke(void)
  *      its children take its parent; the bone moves to the new last if it was on it).
  *      Then -> 1.
  *   5  BIND (step 4b): see assembly_bind; 0x13 its question.
- * The rest (6-0x10, 0x12) are the next steps. In ASSEMBLY the editor's own update
+ *   6  BBOX (step 4c): see assembly_bbox; 0xD its editor.
+ * The rest (7-0xC, 0xE-0x10, 0x12) are the next steps. In ASSEMBLY the editor's own update
  * (FUN_089ef198) draws the axis's bone red (FUN_08a6a914), the others white.
  *
  * The port keeps the edits in the OKE data at once, not at the end: the game's model
@@ -713,6 +732,7 @@ static void assembly_open(void)
     g.as_mode = AS_START;
     g.as_cursor = 0;
     g.as_bind_row = 0;
+    g.as_box = 0;
     g.as_bone = g.bone;
     g.as_drawn = -1;
     g.as_not_ported = 0;
@@ -852,6 +872,10 @@ static void assembly_item(void)
     case AS_BIND_ITEM:
         if (n > 0)
             g.as_mode = AS_BIND; /* the three arcs go on the draw list */
+        break;
+    case AS_BBOX_ITEM:
+        if (n > 0)
+            g.as_mode = AS_BBOX;
         break;
     case AS_TURRET:
         g.data->b.turret = g.as_bone; /* FUN_08849544 */
@@ -1061,6 +1085,90 @@ static void assembly_bind_ask(const DebugPad *pad)
     g.as_mode = AS_BIND;
 }
 
+/* BBOX (mode 6, in FUN_08baa3f8): the hit boxes on the bone, one at a time. The index
+ * is kept inside the bone's count; fresh right / left (without R) step it, no wrap.
+ * Then the first of these pressed: circle edits the box (mode 0xD, its two markers go
+ * on the draw list), triangle adds a box (FUN_08a6c314's: at 0, sizes 2, hard 0) and
+ * steps the index, square deletes this one unless it is the bone's only box, cross
+ * ends it -> 1.
+ * A bone without any box (none on the disc; only a data file changed by hand, or 0x20
+ * boxes used up before ADD): the game then reads and writes before its box list; the
+ * port's circle and square do nothing there. */
+static void assembly_bbox(const DebugPad *pad)
+{
+    bool free_r = !(pad->held & PSP_CTRL_RTRIGGER);
+    int n = box_count(g.as_bone);
+    if (g.as_box > n - 1)
+        g.as_box = n - 1;
+    if (g.as_box < 0)
+        g.as_box = 0;
+    if ((pad->pressed & PSP_CTRL_RIGHT) && free_r) {
+        if (g.as_box < n - 1)
+            g.as_box++;
+    } else if ((pad->pressed & PSP_CTRL_LEFT) && free_r && g.as_box > 0) {
+        g.as_box--;
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE) {
+        if (n > 0)
+            g.as_mode = AS_BBOX_EDIT;
+    } else if (pad->pressed & PSP_CTRL_TRIANGLE) {
+        if (box_add(g.as_bone) < 0)
+            SDL_Log("[debug] OKE EDIT: ASSEMBLY BBOX: all %d boxes are used", OKE_DATA_BOXES);
+        else
+            as_sync();
+        g.as_box++;
+    } else if (pad->pressed & PSP_CTRL_SQUARE) {
+        if (n > 1) {
+            g.data->b.box[box_nth(g.as_bone, g.as_box)].a = -1; /* FUN_088497c4 */
+            as_sync();
+        }
+    } else if (pad->pressed & PSP_CTRL_CROSS) {
+        g.as_mode = AS_MENU;
+    }
+}
+
+/* Mode 0xD (FUN_08ba8464): one box's place, or with L held its size, by 0.05 with the
+ * pad's repeat (without R): right / left x, up / down y, with cross held up takes from
+ * z and down adds to it (the other way round from POS). A fresh square steps "hard"
+ * 0, 1, 2. Sizes stay at 0 or more. The box is written back every frame, then a fresh
+ * circle ends the editor (its markers leave the draw list) -> 1, the menu, not BBOX. */
+static void assembly_bbox_edit(const DebugPad *pad)
+{
+    int i = box_nth(g.as_bone, g.as_box);
+    if (i >= 0) {
+        float *v = &g.data->b.box[i].v[(pad->held & PSP_CTRL_LTRIGGER) ? 3 : 0];
+        bool cross = pad->held & PSP_CTRL_CROSS, changed = true;
+        unsigned rep = (pad->held & PSP_CTRL_RTRIGGER) ? 0 : pad->repeat;
+        if ((rep & PSP_CTRL_UP) && cross)
+            v[2] -= 0.05f;
+        else if ((rep & PSP_CTRL_DOWN) && cross)
+            v[2] += 0.05f;
+        else if (rep & PSP_CTRL_UP)
+            v[1] += 0.05f;
+        else if (rep & PSP_CTRL_DOWN)
+            v[1] -= 0.05f;
+        else if (rep & PSP_CTRL_RIGHT)
+            v[0] += 0.05f;
+        else if (rep & PSP_CTRL_LEFT)
+            v[0] -= 0.05f;
+        else
+            changed = false;
+        if (pad->pressed & PSP_CTRL_SQUARE) {
+            g.data->b.box[i].b = (g.data->b.box[i].b + 1) % 3;
+            changed = true;
+        }
+        for (int k = 3; k < 6; k++)
+            if (g.data->b.box[i].v[k] < 0.0f) {
+                g.data->b.box[i].v[k] = 0.0f;
+                changed = true;
+            }
+        if (changed)
+            as_sync();
+    }
+    if (pad->pressed & PSP_CTRL_CIRCLE)
+        g.as_mode = AS_MENU;
+}
+
 static void assembly_step(const DebugPad *pad)
 {
     if (g.cam)
@@ -1089,6 +1197,12 @@ static void assembly_step(const DebugPad *pad)
         break;
     case AS_BIND_ASK:
         assembly_bind_ask(pad);
+        break;
+    case AS_BBOX:
+        assembly_bbox(pad);
+        break;
+    case AS_BBOX_EDIT:
+        assembly_bbox_edit(pad);
         break;
     case AS_DEL_ASK: {
         int res = ask_step(pad);
@@ -1163,6 +1277,28 @@ static void assembly_draw(void (*print)(int x, int y, const char *s))
             }
         }
         break;
+    case AS_BBOX:
+        snprintf(line, sizeof line, str(OE_STR_BBOX_INDEX), g.as_box);
+        print(0, 0x20, line);
+        print(0, 0x30, str(OE_STR_CIRCLE_EDIT));
+        print(0, 0x38, str(OE_STR_TRIANGLE_ADD));
+        print(0, 0x40, str(OE_STR_SQUARE_DELETE));
+        print(0, 0x48, str(OE_STR_CROSS_RETURN));
+        break;
+    case AS_BBOX_EDIT: {
+        int b = box_nth(g.as_bone, g.as_box);
+        if (b < 0)
+            break;
+        static const uint32_t row[6] = {OE_STR_POS_X, OE_STR_POS_Y, OE_STR_POS_Z,
+                                        OE_STR_SCL_X, OE_STR_SCL_Y, OE_STR_SCL_Z};
+        for (int i = 0; i < 6; i++) {
+            snprintf(line, sizeof line, str(row[i]), as_cm(g.data->b.box[b].v[i]));
+            print(0, 0x20 + 8 * i, line);
+        }
+        snprintf(line, sizeof line, str(OE_STR_HARD), g.data->b.box[b].b);
+        print(0, 0x50, line);
+        break;
+    }
     case AS_POS:
         if (ok) {
             const float *v = g.data->b.parts[g.as_bone].v;
@@ -1559,23 +1695,11 @@ static void axes_draw(const OkeSkel *k)
     }
 }
 
-/* LINK's marker (+0x60, FUN_08b21b08; its draw FUN_08b21b44): fog, lighting and
- * texture off, the shape's matrix (the parent bone's, clamped to 0 .. the count - 1,
- * scaled by 5: FUN_08ba98ec), and the three coloured lines at 0x08c8d340. */
-static void link_marker_draw(const OkeSkel *k)
+/* The marker at +0x60 (FUN_08b21b08; its draw FUN_08b21b44): fog, lighting and
+ * texture off, and the three coloured lines at 0x08c8d340 with its matrix, which its
+ * users scale by 5. */
+static void link_lines_draw(const ScePspFMatrix4 *m)
 {
-    int n = okemodel_bone_count(g.model);
-    if (n <= 0 || !as_bone_ok(g.as_bone))
-        return;
-    int parent = g.data->b.parts[g.as_bone].parent;
-    int b = parent >= n - 1 ? n - 1 : parent;
-    if (b < 0)
-        b = 0;
-    ScePspFMatrix4 m;
-    sceGumMatrixMode(GU_MODEL);
-    sceGumLoadIdentity();
-    if (!okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, b, &m))
-        return;
     struct { uint32_t color; float x, y, z; } *v = sceGuGetMemory(6 * 16);
     if (!v)
         return;
@@ -1591,13 +1715,32 @@ static void link_marker_draw(const OkeSkel *k)
     sceGuDisable(GU_FOG);
     sceGuDisable(GU_LIGHTING);
     sceGuDisable(GU_TEXTURE_2D);
-    sceGumLoadMatrix(&m);
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadMatrix(m);
     ScePspFVector3 five = {5.0f, 5.0f, 5.0f};
     sceGumScale(&five);
     sceGumUpdateMatrix();
     sceGuDrawArray(GU_LINES, GU_COLOR_8888 | GU_VERTEX_32BITF, 6, NULL, v);
     sceGumLoadIdentity();
     sceGumUpdateMatrix();
+}
+
+/* LINK's use of it (FUN_08ba98ec): on the parent bone, clamped to 0 .. the count - 1 */
+static void link_marker_draw(const OkeSkel *k)
+{
+    int n = okemodel_bone_count(g.model);
+    if (n <= 0 || !as_bone_ok(g.as_bone))
+        return;
+    int parent = g.data->b.parts[g.as_bone].parent;
+    int b = parent >= n - 1 ? n - 1 : parent;
+    if (b < 0)
+        b = 0;
+    ScePspFMatrix4 m;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    if (!okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, b, &m))
+        return;
+    link_lines_draw(&m);
 }
 
 /* An arc (FUN_08b22710, its draw FUN_08b22774): a fan from the centre through 33
@@ -1668,6 +1811,44 @@ static void bind_arcs_draw(const OkeSkel *k)
     sceGumUpdateMatrix();
 }
 
+/* A hit box (a CPrimitive with common/simple.gmo's model 3, its draw FUN_08b2233c:
+ * patch division 4 x 4, lighting, texture and fog off): the bone's world matrix, moved
+ * to the box's place and scaled by its size, in the colour of its "hard" number (blue,
+ * green, yellow). The game reads past its three colours for another number (none on
+ * the disc); the port draws nothing then. */
+static void box_draw(const OkeSkel *k, int i, bool marker)
+{
+    static const uint32_t colors[3] = {0xFFFF0000u, 0xFF00FF00u, 0xFF00FFFFu};
+    const float *v = g.data->b.box[i].v;
+    int bone = g.data->b.box[i].a, hard = g.data->b.box[i].b;
+    ScePspFMatrix4 m;
+    sceGumMatrixMode(GU_MODEL);
+    sceGumLoadIdentity();
+    if (bone < 0 || bone >= okemodel_bone_count(g.model) ||
+        !okemodel_skel_bone_matrix(g.model, k->root, (const float (*)[4])k->q, OKE_BONES, bone, &m))
+        return;
+    ScePspFVector3 at = {v[0], v[1], v[2]}, size = {v[3], v[4], v[5]};
+    sceGumLoadMatrix(&m);
+    sceGumTranslate(&at);
+    if (marker) {
+        sceGumStoreMatrix(&m);
+        link_lines_draw(&m);
+        sceGumLoadMatrix(&m);
+    }
+    if (g.box_shape && hard >= 0 && hard < 3) {
+        sceGumScale(&size);
+        sceGumUpdateMatrix();
+        sceGuDisable(GU_FOG);
+        sceGuDisable(GU_LIGHTING);
+        sceGuDisable(GU_TEXTURE_2D);
+        sceGuPatchDivision(4, 4);
+        gmo_set_tint(g.box_shape, colors[hard]);
+        gmo_draw(g.box_shape);
+    }
+    sceGumLoadIdentity();
+    sceGumUpdateMatrix();
+}
+
 void okeedit_draw(void (*print)(int x, int y, const char *s))
 {
     if (!g.open)
@@ -1708,6 +1889,16 @@ void okeedit_draw(void (*print)(int x, int y, const char *s))
             link_marker_draw(&k); /* draw list layer 0, before the OKE */
         if (g.mode == M_ASSEMBLY && (g.as_mode == AS_BIND || g.as_mode == AS_BIND_ASK))
             bind_arcs_draw(&k);
+        if (g.mode == M_ASSEMBLY && g.as_mode == AS_BBOX) {
+            /* every box of the OKE (FUN_0883d348(.., 1), FUN_0884a000) */
+            for (int i = 0; i < OKE_DATA_BOXES; i++)
+                if (g.data->b.box[i].a != -1)
+                    box_draw(&k, i, false);
+        } else if (g.mode == M_ASSEMBLY && g.as_mode == AS_BBOX_EDIT) {
+            int i = box_nth(g.as_bone, g.as_box);
+            if (i >= 0)
+                box_draw(&k, i, true);
+        }
         /* FUN_089ef198, with bones: every bone white (FUN_08a6aa2c), and in ASSEMBLY
          * the axis's bone red (FUN_08a6a914 with 0xFF0000FF) */
         okemodel_set_bone_color(g.model, -1, 0xFFFFFFFFu);
@@ -1802,5 +1993,6 @@ int okeedit_assembly(int *mode, int *cursor)
     return g.as_bone;
 }
 uint32_t okeedit_broken(void) { return g.broken; }
+int okeedit_box(void) { return g.as_box; }
 const OkeData *okeedit_data(void) { return g.data; }
 int okeedit_drawn_bones(void) { return g.sc ? g.sc->n_bones : 0; }
