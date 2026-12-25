@@ -13,6 +13,9 @@
 /* CTeamFormationMngr::Initialize (FUN_08ac536c) and the top menu. */
 void team_menu_open(void);
 
+/* The top menu's items again, after a lesson script switched some on. */
+void team_menu_refresh(void);
+
 /* One step: 1 while the screen runs, 0 once the player backs out. */
 int team_menu_update(float dt);
 

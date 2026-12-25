@@ -822,13 +822,14 @@ static int examples_listed(void)
 
 static void build_menu(void)
 {
-    int keep = g.menu.cursor;
+    UiMenu old = g.menu;
     ui_menu_init(&g.menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int id = 0; id < ITEMS; id++) {
         if (!savedata_menu_limit(LIMIT_SOFTWARE + id))
             continue;
         ui_menu_add(&g.menu, sstr(0x12 + id), id, 0x231 + id, PART_BF_MENB2, PART_BF_MENL2);
         g.menu.item[g.menu.count - 1].guide = LIMIT_SOFTWARE + id + 1; /* FUN_0893aca0: (3, id) */
+        g.menu.item[g.menu.count - 1].is_new = savedata_menu_limit(LIMIT_SOFTWARE + id) == 2; /* FUN_08a79edc */
         if (id == ITEM_EXAMPLE && !examples_listed()) { /* FUN_08a83778: none to list */
             g.menu.item[g.menu.count - 1].disabled = true;
             g.menu.item[g.menu.count - 1].help = 0x2A2;
@@ -840,9 +841,10 @@ static void build_menu(void)
     ui_menu_add(&g.menu, chiplib_screen_title(), ITEM_LIBRARY, -1, PART_BF_MENB2, PART_BF_MENL2);
     if (g.menu.count > 10)
         g.menu.pitch = 18;
-    if (keep < g.menu.count)
-        g.menu.cursor = keep;
+    ui_menu_keep(&g.menu, &old);
 }
+
+void soft_refresh(void) { build_menu(); }
 
 /* Mode 0x11's menu: a CTopMenuWnd like the editor's own (parts 8 / 9 at (0, the title
  * band + 4), items 0x18 - 5 apart) holding Move, Copy, Delete and Save Macro
@@ -2440,8 +2442,7 @@ static void update_examples(void)
  * words at +0x280-0x288 (the CPU's at +0x288), options, +0x29C / +0x2A0, the 0xD00 from
  * +0x2B0 (the card picture among them); the colour block reset to colour 1), or
  * FUN_08a86dfc (that and the notes, +0x1A40). The card's name and the hardware before
- * +0x240 stay. The lesson script the game can play after it (mode 0x35) isn't
- * ported. */
+ * +0x240 stay. */
 static void paste_example(void)
 {
     const SoftExample *e = soft_example_get(g.example);
@@ -2595,8 +2596,13 @@ static void update_ask(float dt)
         return;
     if (g.ask_kind == ASK_EXAMPLE) { /* FUN_08a7f660 / 7b0 / 91c: back to the menu */
         if (r == 1) {
+            const SoftExample *e = soft_example_get(g.example);
             paste_example();
             sound_se(SE_DECIDE, 1.0f);
+            /* mode 0x35: the lesson's word on its sample (menu 0x5A), when the sample
+             * pasted is the lesson being taken's own */
+            if (e && e->lecture == savedata_lesson_current())
+                battle_menu_field(0x5A, 0);
         } else {
             sound_se(SE_CANCEL, 1.0f);
         }

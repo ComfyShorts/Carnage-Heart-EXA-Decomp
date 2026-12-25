@@ -24,6 +24,13 @@ bool lesson_listed(int card);
 /* The card whose record carries this lesson number (+0; card + 2 throughout the
  * table), -1 none. Not the same as lesson_card_of's slot table. */
 int lesson_card_numbered(int number);
+/* A won battle of the lesson being taken pays its Victory Points: the lesson has a
+ * battle (card +0xC) and isn't done yet. */
+bool lesson_battle_pays(void);
+/* FUN_08807ce8: how far Story Mode's Battle Arena is open. 8 once the Battle menu lists
+ * it, and 2 more for each done lesson with a battle from the 27th card on; an opponent
+ * shows when its number at 0x08bc91b8 isn't above this. */
+int lesson_arena_level(void);
 /* FUN_08934164 as CLectureSampleAnswers uses it: the card's example solution can be
  * listed (the card is done, or its lesson is the one being taken). */
 bool lesson_answer_open(int card);

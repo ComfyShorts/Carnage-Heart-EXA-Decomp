@@ -19,6 +19,7 @@
 #include "psp_shim.h"
 #include "battle.h"
 #include "battle_camera.h"
+#include "battle_menu.h"
 #include "gmo.h"
 #include "okedb.h"
 #include "replay_camera.h"
@@ -709,6 +710,7 @@ bool replay_camera_edit_update(float dt)
         if (g.fade_t >= FADE_IN) {
             g.state = ST_EDIT;
             g.fade = 1.0f;
+            battle_menu_field(0x50, 0); /* FUN_08a4be90: a lesson's script, once it is open */
         }
         break;
     case ST_EDIT:

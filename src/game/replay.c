@@ -232,6 +232,8 @@ void replay_clear(void)
 /* Replays saved before BattleSetup had the battle seed (the replay keeps the seed it
  * played with on its own, so nothing changes for them). */
 #define OLD_SETUP_SIZE3 ((uint32_t)offsetof(BattleSetup, battle_seed_set))
+/* Replays saved before BattleSetup had the enemies' return. */
+#define OLD_SETUP_SIZE4 ((uint32_t)offsetof(BattleSetup, enemies_return))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
 static void put32(uint8_t **p, uint32_t v)
@@ -347,7 +349,7 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     p += 48;
     uint32_t setup_size = get32(&p);
     if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE && setup_size != OLD_SETUP_SIZE2 &&
-        setup_size != OLD_SETUP_SIZE3)
+        setup_size != OLD_SETUP_SIZE3 && setup_size != OLD_SETUP_SIZE4)
         return false;
     size_t header = HEADER_BASE + setup_size;
     uint32_t count = get32(&p);

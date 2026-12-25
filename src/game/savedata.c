@@ -302,6 +302,7 @@ void savedata_set_chip_page_cursor(int page, int index)
 #define STORY_LESSONS 0x34
 #define STORY_LESSON_MODE 0x018C
 #define STORY_BRIEF_LESSON 0x0190
+#define STORY_FAIL_SHOWN 0x0194
 #define STORY_FIELD 0x0198
 #define STORY_2B28 0x2B28
 #define STORY_BATTLE 0x2B2C
@@ -396,6 +397,8 @@ void savedata_set_story_briefed(bool seen) { put_word(g_save.story + 0x2B7C, see
 /* FUN_0889d534 / FUN_0889d53c, FUN_0889d544 / FUN_0889d54c */
 int savedata_lesson_mode(void) { return (int)get_word(g_save.story + STORY_LESSON_MODE); }
 void savedata_set_lesson_mode(int mode) { put_word(g_save.story + STORY_LESSON_MODE, (uint32_t)mode); }
+bool savedata_lesson_fail_shown(void) { return get_word(g_save.story + STORY_FAIL_SHOWN) != 0; }
+void savedata_set_lesson_fail_shown(bool shown) { put_word(g_save.story + STORY_FAIL_SHOWN, shown ? 1u : 0u); }
 int savedata_lesson_current(void) { return (int)get_word(g_save.story + STORY_BRIEF_LESSON); }
 void savedata_set_lesson_current(int lesson) { put_word(g_save.story + STORY_BRIEF_LESSON, (uint32_t)lesson); }
 
@@ -950,6 +953,14 @@ int savedata_arena_result(int opponent)
     return (int)get_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * opponent);
 }
 
+bool savedata_set_arena_result(int opponent, int medal)
+{
+    if (opponent < 0 || opponent >= 100 || medal < 0 || medal > 3 || savedata_arena_result(opponent) >= medal)
+        return false;
+    put_word(db_bytes() + RECORD_BASE + REC_ARENA + 4 + 4 * opponent, (uint32_t)medal);
+    return true;
+}
+
 void savedata_spend_money(int amount)
 {
     int v = savedata_money() - amount;
@@ -959,6 +970,18 @@ void savedata_spend_money(int amount)
 int savedata_menu_limit(int word)
 {
     return word >= 0 && word < LIMIT_WORDS ? (int)get_word(db_bytes() + LIMIT_BASE + 4 * word) : 0;
+}
+
+bool savedata_menu_on(int word)
+{
+    int state = savedata_menu_limit(word);
+    return state == 1 || state == 2;
+}
+
+void savedata_menu_seen(int word)
+{
+    if (savedata_menu_limit(word) == 2)
+        savedata_set_menu_limit(word, 1);
 }
 
 void savedata_set_menu_limit(int word, int value)
@@ -1170,6 +1193,13 @@ int savedata_team_word(int team, int offset)
 {
     uint8_t *t = team_card(team);
     return t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE ? (int)get_word(t + offset) : 0;
+}
+
+void savedata_team_word_add(int team, int offset)
+{
+    uint8_t *t = team_card(team);
+    if (t && offset >= 0 && offset + 4 <= TEAM_CARD_SIZE)
+        put_word(t + offset, get_word(t + offset) + 1u);
 }
 
 void savedata_team_set_word(int team, int offset, int value)
@@ -2186,6 +2216,52 @@ bool savedata_story_preset(void)
     battle_team_member(0, 0, SAVE_CARDS + 6, 4);
     battle_team_member(1, 0, 1, 4);
     return ok;
+}
+
+/* ---- --story-oke ---- */
+
+const char *g_story_oke[TEAM_MEMBERS];
+int g_story_okes;
+
+void savedata_story_test_team(void)
+{
+    if (!g_story_okes || strstr(g_story_oke[0], "NN"))
+        return;
+    Pack pack;
+    if (pack_open(&pack, "disc0:/PSP_GAME/USRDIR") < 0)
+        return;
+    static const int k_spots[TEAM_MEMBERS] = {4, 3, 5};
+    for (int m = 0; m < TEAM_MEMBERS; m++) {
+        int card = m + 1; /* card 2, the lessons' own, and the next ones */
+        if (m < g_story_okes && read_preset(&pack, g_story_oke[m], &g_save.db.card[card])) {
+            savedata_team_set_member(0, m, card, k_spots[m]);
+            SDL_Log("[save] --story-oke: %s is card %d, member %d of team 1", g_story_oke[m], card + 1, m + 1);
+        } else {
+            if (m < g_story_okes)
+                SDL_Log("[save] --story-oke: %s isn't a design in the pack", g_story_oke[m]);
+            savedata_team_set_card(0, m, -1);
+        }
+    }
+    pack_close(&pack);
+}
+
+void savedata_story_test_lesson(int lesson)
+{
+    const char *at = g_story_okes ? strstr(g_story_oke[0], "NN") : NULL;
+    Pack pack;
+    if (!at || lesson < 1 || lesson > 99 || pack_open(&pack, "disc0:/PSP_GAME/USRDIR") < 0)
+        return;
+    char path[128];
+    snprintf(path, sizeof path, "%.*s%02d%s", (int)(at - g_story_oke[0]), g_story_oke[0], lesson, at + 2);
+    OkeDataBase design;
+    if (read_preset(&pack, path, &design)) { /* on card 2, the lessons' own, alone in team 1 */
+        g_save.db.card[1] = design;
+        for (int m = 0; m < TEAM_MEMBERS; m++)
+            savedata_team_set_card(0, m, -1);
+        savedata_team_set_member(0, 0, 1, 4);
+        SDL_Log("[save] --story-oke: %s is card 2 for lesson %d", path, lesson);
+    }
+    pack_close(&pack);
 }
 
 /* ---- the test save ---- */

@@ -134,17 +134,29 @@ int team_menu_selected(void)
     return g_selected >= 0 && g_selected < SAVE_TEAMS && savedata_team_status(g_selected) != 0 ? g_selected : -1;
 }
 
+#define LIMIT_TEAM 0x30 /* the menu limits' group 4 (FUN_0893ad48) */
+
 /* setupTopMenu (FUN_08ac58f0): the five items, text id + 4, help id + 0x33, on
- * CTopMenuWnd parts 10 / 0xB / 0x85 (bf_menb3, bf_menl3, bf_new00), below the title. */
+ * CTopMenuWnd parts 10 / 0xB / 0x85 (bf_menb3, bf_menl3, bf_new00), below the title. An
+ * item is listed when its menu word is 1, or 2 with the "new" mark. Story Mode opens with Select Team and Register Member; lesson 42 adds
+ * Enter Team Name and Emblems, and no lesson script adds Transfer Team Data. */
 static void build_top_menu(void)
 {
+    UiMenu old = g.top;
     ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int id = 0; id < 5; id++) {
+        if (!savedata_menu_on(LIMIT_TEAM + id))
+            continue;
         UiMenuItem *it = ui_menu_add(&g.top, team_string(id + 4), id, id + 0x33, PART_BF_MENB3, PART_BF_MENL3);
         if (it) /* FUN_0893ad48: the lesson guide by FUN_0893c16c(4, id) */
-            it->guide = 0x30 + id + 1;
+            it->guide = LIMIT_TEAM + id + 1;
+        if (it)
+            it->is_new = savedata_menu_limit(LIMIT_TEAM + id) == 2;
     }
+    ui_menu_keep(&g.top, &old);
 }
+
+void team_menu_refresh(void) { build_top_menu(); }
 
 /* FUN_08ac0b3c: the 16 teams are checked against the default rules and a team that
  * breaks them is trimmed (FUN_08890f04), when the menu opens and after a team comes
@@ -575,8 +587,10 @@ static void update_export(void)
 
 static void update_top(void)
 {
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    if (pad_pressed(PSP_CTRL_CIRCLE) && g.top.count > 0) {
         sound_se(SE_DECIDE, 1.0f);
+        savedata_menu_seen(LIMIT_TEAM + ui_menu_id(&g.top)); /* FUN_0893bae4 */
+        g.top.item[g.top.cursor].is_new = false;
         switch (ui_menu_id(&g.top)) {
         case 0: /* -> mode 4 */
             g.mode = MODE_TEAMS;

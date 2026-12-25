@@ -6992,11 +6992,15 @@ static void shots_frame(Battle *b, float dt)
     }
 }
 
+static void enemies_return_frame(Battle *b, float dt);
+
 void battle_sim_step(Battle *b, float dt)
 {
     b->tick++;
     b->time += dt;
     b->n_dmg_log = 0; /* FUN_088689c8 -> FUN_089ecf34 */
+    if (b->enemies_return)
+        enemies_return_frame(b, dt);
     uint64_t perf_t0 = PERF_BEGIN();
     /* The chips run once a game frame with the frame's step (FUN_0883eb2c ->
      * FUN_08840494 -> CBattleOkePgChip::Update FUN_088573dc, 1/30 s at 30 fps), on the
@@ -7083,6 +7087,8 @@ void battle_sim_step(Battle *b, float dt)
     if (!powered)
         over = true;
     int alive0 = battle_team_standing(b, 0), alive1 = battle_team_standing(b, 1);
+    if (b->enemies_return) /* the judge skips the team that comes back (FUN_0881ed80) */
+        alive1 = 1;
     if (over || alive0 == 0 || alive1 == 0 || b->time >= battle_time_limit(b))
         b->over_t += dt;
     if (b->over_t > 2.0f)
@@ -7095,6 +7101,57 @@ int battle_team_standing(const Battle *b, int side)
     for (int i = 0; i < b->count; i++)
         n += b->oke[i].side == side && !b->oke[i].wrecked;
     return n;
+}
+
+/* The enemies' return (the first part of FUN_08820a14, before the OKEs update; the
+ * enemy is the game's team 1 there, FUN_0881ed80). While one is out of play the wait
+ * runs down (to 0 at once when all are); then the first one out comes back
+ * (FUN_0881eb60) and the wait is 30 s again (FUN_0887e288 from FUN_08819478). It
+ * comes back 150 from the middle on both axes, in the first quarter of the field
+ * without an OKE of yours (FUN_0881f49c: a destroyed one still counts by its last
+ * place), as new (FUN_0884b7ec), and keeps the way it faced. The game's third quarter
+ * is never counted (FUN_0881f49c: x <= 0 and z <= 0 is the first one's test), so the
+ * fourth is never used. */
+#define ENEMY_RETURN_TIME 30.0f
+static void enemies_return_frame(Battle *b, float dt)
+{
+    int first = -1, standing = 0;
+    for (int i = b->count - 1; i >= 0; i--)
+        if (b->oke[i].side == 1) {
+            if (b->oke[i].wrecked)
+                first = i;
+            else
+                standing++;
+        }
+    if (first < 0)
+        return;
+    if (standing == 0)
+        b->enemy_wait = 0.0f;
+    b->enemy_wait -= dt;
+    if (b->enemy_wait >= 1e-05f)
+        return;
+    bool in[2] = {false, false};
+    for (int i = 0; i < b->count; i++)
+        if (b->oke[i].side == 0) {
+            float gx = b->oke[i].x - FIELD * 0.5f, gz = b->oke[i].y - FIELD * 0.5f;
+            if (gx <= 0.0f && gz <= 0.0f)
+                in[0] = true;
+            else if (gx > 0.0f && gz < 0.0f)
+                in[1] = true;
+        }
+    float gx = in[0] && !in[1] ? 150.0f : -150.0f, gz = in[0] && in[1] ? 150.0f : -150.0f;
+    Oke *o = &b->oke[first];
+    Oke old = *o;
+    memset(o, 0, sizeof *o);
+    o->rec = old.rec;
+    o->index = old.index;
+    o->member = old.member;
+    o->spot = old.spot;
+    o->manual = old.manual;
+    o->target = -1;
+    oke_init(o, b, 1, FIELD * 0.5f + gx, FIELD * 0.5f + gz, old.heading);
+    b->enemy_wait = ENEMY_RETURN_TIME;
+    SDL_Log("[battle] OKE %d comes back at %.0f, %.0f (%.1f s)", first, gx, gz, b->time);
 }
 
 float battle_end_fade(const Battle *b)
@@ -7112,11 +7169,20 @@ bool battle_leader_alive(const Battle *b, int side)
 }
 
 /* The decision (FUN_08874ec0, by the condition: FUN_0889dfa0 / e054 / e07c / e0c4):
- * 0 you win, 1 you lose, 2 a draw. A team with no OKE left loses under every
- * condition. */
+ * 0 you win, 1 you lose, 2 a draw. Under 0-3 a team with no OKE left loses. The
+ * game's team 0 is the enemy (FUN_08819478), so its 0 and 1 are the other way round.
+ * 4-6 test one team only: 4 and 5 (FUN_0889dfcc / dfec) are won with the enemy at 0 %
+ * and lost otherwise, also when the time runs out (5 is a draw with both at 0), 6
+ * (FUN_0889e034) is won while your team has any durability left. */
 int battle_decide(const Battle *b)
 {
     int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
+    if (b->condition == 4)
+        return alive1 == 0 ? 0 : 1;
+    if (b->condition == 5)
+        return alive0 == 0 && alive1 == 0 ? 2 : alive1 == 0 ? 0 : 1;
+    if (b->condition == 6)
+        return alive0 > 0 ? 0 : 1;
     if (alive0 == 0 && alive1 > 0)
         return 1;
     if (alive1 == 0 && alive0 > 0)
@@ -7185,7 +7251,8 @@ void battle_sim_start(Battle *b, uint32_t seed)
         b->visibility_rate = 12.0f; /* the table's most common value, when the stage gave none */
     b->leader_down[0] = b->leader_down[1] = -1.0f;
     b->over_t = 0.0f;
-    if (b->condition < 0 || b->condition > 3)
+    b->enemy_wait = ENEMY_RETURN_TIME;
+    if (b->condition < 0 || b->condition > 6)
         b->condition = 0;
     if (b->count <= 0) { /* the 1-on-1 form: oke[0] yours, oke[1] theirs */
         b->count = 2;

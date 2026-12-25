@@ -235,6 +235,20 @@ void psp_display_request_screenshot_at(uint32_t frame, const char *path)
     }
 }
 
+/* port: --shots-only: the GE draws only the frames just before a --shot (and the shot's
+ * own), so long scripted runs aren't held up by pictures nobody sees. */
+bool g_psp_shots_only;
+
+bool psp_display_draw_wanted(void)
+{
+    if (!g_psp_shots_only)
+        return true;
+    for (int i = 0; i < g_shot_count; i++)
+        if (g_shots[i].frame >= g_frames && g_shots[i].frame - g_frames <= 8)
+            return true;
+    return false;
+}
+
 static void save_png(void *top, int bufw, int psm, const char *path, const char *what)
 {
     SDL_Surface *s = SDL_CreateSurface(PSP_SCREEN_W, PSP_SCREEN_H, SDL_PIXELFORMAT_ABGR8888);

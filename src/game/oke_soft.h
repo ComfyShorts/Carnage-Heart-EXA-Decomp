@@ -9,6 +9,7 @@
 #include "menu_title.h"
 
 void soft_open(int card);
+void soft_refresh(void); /* the menu's items again */
 /* 1 while open, 0 once it has written the program back into the card and closed,
  * SOFT_TEST once after Start Test Program's Yes (the program written back; the editor
  * stays open: the caller runs the test battle, then calls soft_resume). */

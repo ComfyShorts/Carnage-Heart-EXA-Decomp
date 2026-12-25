@@ -167,6 +167,9 @@ void savedata_set_story_briefed(bool seen);
 int savedata_lesson_mode(void);
 void savedata_set_lesson_mode(int mode);
 int savedata_lesson_current(void);
+/* +0x194 (FUN_0889d554 / FUN_0889d55c): this lesson's _fail script has played. */
+bool savedata_lesson_fail_shown(void);
+void savedata_set_lesson_fail_shown(bool shown);
 void savedata_set_lesson_current(int lesson);
 /* The briefing's script file (FUN_0889d584), "" none. */
 const char *savedata_story_script(void);
@@ -191,6 +194,14 @@ void savedata_story_new(void);
  * (read from the pack), and the two battle teams' first members. False when a file
  * is missing. */
 bool savedata_story_preset(void);
+/* port, for tests: --story-oke PATH (up to three): designs from the disc's pack
+ * (preset/...) put on cards 2 to 4 and into team 1, after --mission's preset or the
+ * scenes --story-step applies. */
+extern const char *g_story_oke[3];
+extern int g_story_okes;
+/* With NN in the path, the lesson's own design each time the Mission screen opens. */
+void savedata_story_test_lesson(int lesson);
+void savedata_story_test_team(void);
 
 /* ---- the team cards (CTeamDataBase, 0x340 bytes; FUN_0889cb10) ----
  *   +0x000 status: 0 unused, 1 the player's, 2 / 3 installed from others (FUN_089eea18)
@@ -242,6 +253,8 @@ void savedata_team_owner(int team, char *out, size_t n);
 /* A word of the card: +0x330 the battles (FUN_08ad3494, "Battles No."), +0x334
  * (FUN_08ad34a4), +0x338 the rating (FUN_08ad34b4). */
 int savedata_team_word(int team, int offset);
+/* One more in such a word (FUN_08ad349c / FUN_08ad34ac after a battle). */
+void savedata_team_word_add(int team, int offset);
 /* Sets such a word (Matchmaking's ReturnMatchTeam, FUN_08ad34bc / 349c / 34ac). */
 void savedata_team_set_word(int team, int offset, int value);
 uint8_t *savedata_team_emblem_edit(int team);
@@ -325,6 +338,8 @@ int savedata_arena_result_count(int result);
 /* FUN_088214a8: the medal won against arena opponent 0-99 (0 none, 1 bronze, 2 silver,
  * 3 gold). */
 int savedata_arena_result(int opponent);
+/* FUN_08821378: keeps the better of the two; true when `medal` is the new best. */
+bool savedata_set_arena_result(int opponent, int medal);
 
 /* The Test Program's settings, CBattleParam at +0x40C40 (reset FUN_0887e190, a new
  * game then sets the time to 120, FUN_0889c51c) and the stage at +0x41300
@@ -364,6 +379,10 @@ int savedata_mission_team(void);
 void savedata_set_mission_team(int team);
 int savedata_menu_limit(int word);
 void savedata_set_menu_limit(int word, int value);
+/* The item is listed (1, or 2 with the "new" mark). */
+bool savedata_menu_on(int word);
+/* The item was chosen: 2 ("new") becomes 1 (FUN_0893b748 .. FUN_0893c0b4). */
+void savedata_menu_seen(int word);
 /* The 12 words at +0x40C08 of the shared block (FUN_0889c420 clears them, word 11 = 1).
  * CIndicatorWnd reads words 1, 3, 4, 7-10 as the battle HUD's display settings
  * (FUN_08916cb8, getters FUN_0889c46c..FUN_0889c4fc). */

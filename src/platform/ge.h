@@ -106,5 +106,8 @@ bool psp_display_paused(void);
 void psp_display_request_screenshot(const char *path);
 /* Save the frame shown as display frame number `frame` (counted from 1). */
 void psp_display_request_screenshot_at(uint32_t frame, const char *path);
+/* --shots-only: skip the drawing of every frame but those a --shot saves (and 8 before). */
+extern bool g_psp_shots_only;
+bool psp_display_draw_wanted(void);
 
 #endif

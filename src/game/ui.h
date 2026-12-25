@@ -193,6 +193,9 @@ UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int butto
 /* The game's menu open: see ui.c (FUN_08ad6f98, root FUN_08ad9630). */
 void ui_menu_open(UiMenu *m);
 void ui_menu_close(UiMenu *m);
+/* A menu built again while it is up (an item was added): the cursor stays on the same
+ * item, and the slide, fade and input state go on. */
+void ui_menu_keep(UiMenu *m, const UiMenu *old);
 void ui_menu_update(UiMenu *m, float dt);
 /* Up and down: hold repeats, a fresh press past either end wraps. Returns true when
  * the cursor moved (the game plays sound 9). */

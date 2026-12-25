@@ -444,11 +444,18 @@ typedef struct Battle {
      * battle camera in battle.c has only its pursue view, so nothing reads it yet. */
     int camera_mode, camera_b3, camera_from;
     /* CBattleParam's rules (0 = the game's defaults): the condition (+0, FUN_0887e210:
-     * 0 Durability Left %, 1 Remaining OKEs, 2 OKEs & Durability, 3 Defeat Leader)
+     * 0 Durability Left %, 1 Remaining OKEs, 2 OKEs & Durability, 3 Defeat Leader,
+     * 4 Destroy Enemy OKEs (lessons, missions, the arena), 5 the same with a draw when
+     * both teams are gone, 6 Ally Survival)
      * and the damage switches turned off (+0x18 + 4 i, FUN_0887e260: 0 Knock Down,
      * 1 Weapon Dam., 2 Armor Dam., 3 Obst. Dam.). */
     int condition;
     bool damage_off[4];
+    /* CBattleParam +0x14 = 1 (FUN_08819478, the Ally Survival missions): a destroyed
+     * enemy comes back, one every 30 s, or at once when none is left; enemy_wait is
+     * the time to the next one (FUN_08820a14, the OKE manager's +0x8c). */
+    bool enemies_return;
+    float enemy_wait;
     /* Defeat Leader: when each side's leader (member 0) was destroyed, in battle
      * seconds; -1 while it stands (CBattleScene +0xd4b94, FUN_0885fc20). */
     float leader_down[2];

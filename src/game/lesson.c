@@ -34,7 +34,7 @@
 /* A record: +0 the lesson number, +4 its title, +8 the bits a done card has, +0xC a
  * battle, +0x10 the state byte (filled in when read), +0x14 the script file, +0x18 the
  * first script, +0x1C the last, +0x20 the file set. */
-enum { C_NUMBER = 0x0, C_TITLE = 0x4, C_REQUIRED = 0x8, C_FILE = 0x14, C_FIRST = 0x18, C_LAST = 0x1C };
+enum { C_NUMBER = 0x0, C_TITLE = 0x4, C_REQUIRED = 0x8, C_BATTLE = 0xC, C_FILE = 0x14, C_FIRST = 0x18, C_LAST = 0x1C };
 
 /* The parts (CLectureCard::Initialize FUN_08933744, CLectureMngr::Initialize). */
 enum {
@@ -99,6 +99,25 @@ int lesson_card_numbered(int number)
         if ((int)credit_word(c, C_NUMBER) == number)
             return c;
     return -1;
+}
+
+bool lesson_battle_pays(void)
+{
+    /* FUN_0881da8c, FUN_08934024: the card of the lesson being taken */
+    int card = lesson_card_numbered(savedata_lesson_current());
+    return card >= 0 && credit_word(card, C_BATTLE) != 0 &&
+           (credit_word(card, C_REQUIRED) & (uint32_t)savedata_lesson_state(card)) == 0;
+}
+
+int lesson_arena_level(void)
+{
+    if (savedata_menu_limit(0x35 + 2) == 0)
+        return 0;
+    int level = 8;
+    for (int c = 0x1A; c <= 0x30; c++)
+        if (credit_word(c, C_BATTLE) != 0 && (credit_word(c, C_REQUIRED) & (uint32_t)savedata_lesson_state(c)) != 0)
+            level += 2;
+    return level;
 }
 
 bool lesson_answer_open(int card)
@@ -204,6 +223,7 @@ static void lesson_clear(void)
 {
     savedata_set_lesson_mode(0);
     savedata_set_lesson_current(-1);
+    savedata_set_lesson_fail_shown(false);
     int step = savedata_story_step();
     if (!storydb_lecture_part(step)) {
         savedata_set_story_battle(savedata_story_saved_battle());
@@ -309,6 +329,7 @@ static void start_card(void)
         savedata_set_story_saved_battle(savedata_story_battle());
     savedata_set_story_battle(-1);
     savedata_set_story_script(file);
+    savedata_set_lesson_fail_shown(false);
     savedata_set_lesson_current((int)credit_word(card, C_NUMBER));
     savedata_story_field_reset();
     m.state = LS_SCRIPT;

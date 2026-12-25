@@ -564,6 +564,7 @@ static bool start_battle(void)
     g_b.map_size = set->map_size;
     g_b.barricade = set->barricade;
     g_b.condition = set->condition; /* CBattleParam +0 and +0x18 (Test Program) */
+    g_b.enemies_return = set->enemies_return;
     for (int d = 0; d < 4; d++)
         g_b.damage_off[d] = set->damage_off[d];
     g_b.gravity = terrain_gravity(set->map, 0.0f);
@@ -1126,6 +1127,9 @@ static void debris_step(float dt)
             debris_break(&g_b.breaks[g_debris_seen % MAX_BREAKS]);
         g_debris_seen++;
     }
+    for (int i = 0; i < g_b.count; i++) /* an enemy that came back (Ally Survival) is whole again */
+        if (!g_b.oke[i].wrecked)
+            g_oke_gone[i] = false;
     float g = terrain_fragment_gravity(battle_setup()->map, 58.8f);
     for (int i = 0; i < MAX_DEBRIS; i++) {
         Debris *d = &g_debris[i];
@@ -4798,6 +4802,7 @@ static void replay_menu_draw(void)
     }
     if (g.editing_camera) { /* the editor covers the screen (window at 0,0) */
         replay_camera_edit_draw();
+        battle_menu_field_draw();
         return;
     }
     MenuTitle t = {design_string(0xDD, 1), 4};
@@ -5073,6 +5078,8 @@ int battle_mode_update(float dt)
             break;
         }
         if (g.editing_camera) { /* FUN_0887abcc: back to the Replay Menu */
+            if (battle_menu_field_update(dt)) /* a lesson's script over it (FUN_08a4be90) */
+                break;
             if (replay_camera_edit_update(dt))
                 break;
             g.editing_camera = false;
