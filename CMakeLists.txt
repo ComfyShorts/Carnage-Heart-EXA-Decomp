@@ -247,6 +247,10 @@ add_executable(chexa-part-view-test tests/part_view_test.c)
 chexa_target_setup(chexa-part-view-test)
 target_link_libraries(chexa-part-view-test PRIVATE chexa_core)
 
+add_executable(chexa-gmo-tim2-test tests/gmo_tim2_test.c)
+chexa_target_setup(chexa-gmo-tim2-test)
+target_link_libraries(chexa-gmo-tim2-test PRIVATE chexa_core)
+
 add_executable(chexa-hud-test tests/hud_test.c)
 chexa_target_setup(chexa-hud-test)
 target_link_libraries(chexa-hud-test PRIVATE chexa_core)
@@ -538,6 +542,8 @@ add_test(NAME oke_view COMMAND chexa-oke-view-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME part_view COMMAND chexa-part-view-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME gmo_tim2 COMMAND chexa-gmo-tim2-test -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME chip_faces COMMAND chexa-chip-face-test -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME soft_zoom COMMAND chexa-soft-zoom-test -v)
@@ -765,7 +771,7 @@ add_test(NAME frozen_fog COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startup --
 set_tests_properties(frozen_fog PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "map 03 fog: on, colour 0xFFDCDCD2, -1000\\.\\.2500.*the game called sceKernelExitGame"
                      SKIP_RETURN_CODE 77)
-set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_weapon_sweep battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view chip_faces scene_files story_steps sound_effects music_decode bgm_custom movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(io_disc pgchip_one_record pgchip_all_records battle_presets battle_weapon_sweep battle_teams battle_replay battle_manual battle_melee battle_turn battle_contact battle_attacks battle_circle battle_move_turn battle_chip_attacks battle_lunge oke_parts oke_view part_view gmo_tim2 chip_faces scene_files story_steps sound_effects music_decode bgm_custom movie_decode startup_path movie_skip map_view PROPERTIES SKIP_RETURN_CODE 77)
 
 # SDL loads libX11 and friends at runtime with dlopen. With the user-local sysroot those
 # are 32-bit libraries under .deps, so bake their directory into the binary. DT_RPATH (not
@@ -775,7 +781,7 @@ if(PCPORT_I386_LIBDIR)
   # path; audio.c loads it from here first (see psp_audio_preload_pulse).
   target_compile_definitions(chexa_core PRIVATE PCPORT_I386_LIBDIR="${PCPORT_I386_LIBDIR}")
   foreach(exe chexa-pc chexa-pgchip-test chexa-io-test chexa-gu-test chexa-battle-test chexa-savedata-test chexa-match-transfer-test chexa-sound-test chexa-movie-test chexa-story-test chexa-scene-files-test chexa-oke-parts-test chexa-paint-patterns-test chexa-controls-test chexa-settings-test chexa-portable-test chexa-overlay-input-test chexa-chip-face-test chexa-hud-test chexa-battle-speed-test chexa-battle-camera-test chexa-soft-zoom-test chexa-menu-title-test chexa-key-guide-test chexa-value-window-test
-          chexa-oke-view-test chexa-part-view-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test
+          chexa-oke-view-test chexa-part-view-test chexa-gmo-tim2-test chexa-counter-test chexa-chip-judge-test chexa-chip-edit-test
           chexa-bgm-custom-test)
     set_target_properties(${exe} PROPERTIES BUILD_RPATH "${PCPORT_I386_LIBDIR}")
     target_link_options(${exe} PRIVATE "-Wl,--disable-new-dtags")

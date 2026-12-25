@@ -1401,10 +1401,14 @@ PPSSPP, and not changed yet because each fix changes battles:
   skipped, so their scenery stood elsewhere than in the game.
 - **Shading (Cast Shadow): done** (2026-12-25, see "Land shading"). The port drew the
   land without it.
-- **TIM2 pictures' alpha.** The runtime scales a TIM2 colour table's alpha by 255 / 128
-  (`FUN_08b5a658`); the port takes it as it is, so 128 (solid) fails the 0x96 alpha test.
-  On the disc: `map08_build02`, `map09_piece_s/m/l`, `map19_nature00-02`, six effect
-  models, some menu models and STAGE GENERATE's walker.
+- **TIM2 pictures' alpha: done** (2026-12-25, `tim2_picture` in `gmo.c`, test `gmo_tim2`).
+  The runtime scales a TIM2 colour table's alpha by 255 / 128, at most 255
+  (`FUN_08b5a658`). The port took it as it is, so 128 (solid) was drawn half see-through
+  in battles, and failed the 0x96 alpha test in STAGE GENERATE. On the disc:
+  `map08_build02`, `map09_piece_s/m/l`, parts of `map19_nature00-02`, six effect models
+  (now stronger), some menu models and STAGE GENERATE's walker. The runtime also puts a
+  256-colour table back in order (`FUN_08b5a888`); no model on the disc has one, so that
+  part is ported but never used.
 
 ### Fog
 
