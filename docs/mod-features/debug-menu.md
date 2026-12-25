@@ -40,7 +40,7 @@ There are no sounds, as in the game.
 
 | Item | In the port |
 |---|---|
-| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER** and **UTILITY > OSK** work (see below), the others aren't ported yet |
+| SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER**, **ADHOC** and **UTILITY > OSK** work (see below), the others aren't ported yet |
 | LAND | Opens its sub-menu (STAGE OBJECT EDIT, STAGE GENERATE); **not ported yet** |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
@@ -255,6 +255,52 @@ top left reads `ID : n`, the picture's number (0 to 753). It opens on picture 13
     see-through).
   - The port runs the menu at 60 frames a second; the game's speed here wasn't read,
     so moving with the d-pad may be faster or slower than in the game.
+  - Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## SYSTEM > ADHOC
+
+The developers' test of the PSP's ad hoc wireless library (the one Network Play uses).
+On the PSP it talks to other PSPs nearby; in the port it talks to other copies of the
+port on your home network (or on the same PC). The game shows nothing on this screen,
+so the screen stays plain and the port writes what happens to the log (lines starting
+`[adhoc]`, in the console or `data/log.txt`).
+
+| What | Pad | Keyboard (default mapping) |
+|---|---|---|
+| Join the group "TEST00" (when not in it) | **Circle** | **Z** or **Return** |
+| Leave the group (when in it) / back to the SYSTEM list (when not) | **Cross** | **X** or **Backspace** |
+| Send "0123456789" to everyone in the group | **Triangle** | **S** |
+| Read one waiting message (its first 5 letters) | **Square** | **A** |
+| Start / stop sending the hello "Hellow World" every second (host) | **R** | **W** |
+| Start / stop listening for hellos (client) | **L** | **Q** |
+
+To try it, start two copies of the port with `--debug-menu` (on one PC or on two PCs on
+the same network), open SYSTEM > ADHOC in both, press Circle in both, then Triangle in
+one and Square in the other: the second copy's log shows
+`[adhoc] PDP read 5 bytes from ... "01234"`. R in one and L in the other shows the
+hellos arriving (the first, then one in 30).
+
+- Joining shows a box "CONNECTING TO TEST00 ..." for a second. This box is **the port's
+  own**: the PSP shows its system network dialog here, which isn't part of the game.
+  Cross in the box cancels. If the port can't open its network socket, the box says why;
+  Circle or Cross closes it.
+- After you leave the group the game deletes its message socket but keeps the old
+  number, so it never makes a new one: Triangle and Square fail until you leave ADHOC and
+  open it again. The port does the same (the log says "failed (no socket)").
+- Nothing picks a partner: the hellos are only heard, no connection is made.
+- Windows may ask whether to let the port use the network the first time; allow it for
+  private networks. The port uses UDP port 47102. Two copies on one PC work even if the
+  prompt isn't answered; between two PCs the copies probably need to be allowed.
+- Tested on Windows with two copies on one PC (2026-12-25). Two PCs: **not tested**.
+- Differences from the game, kept on purpose or not known:
+  - The PSP's network dialog and how long it stays weren't read (firmware): the port's
+    box and its 1 second are made up.
+  - The members are copies of the port, found by UDP broadcast, not PSPs. Each copy makes
+    up its own 6-byte address each time it joins.
+  - The game starts two client contexts on the same matching port with L; the port has
+    one listener. Whether the second start succeeds on a PSP wasn't checked.
+  - When the port leaves the group, its matching stops too; what the PSP's matching does
+    after leaving wasn't read.
   - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## SYSTEM > PAD

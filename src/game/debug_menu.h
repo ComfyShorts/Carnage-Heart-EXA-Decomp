@@ -79,6 +79,11 @@ void debug_menu_oke_view_turn(float out[2]);
 bool debug_menu_in_gim(void);
 void debug_menu_gim_state(int out[7]);
 uint32_t debug_menu_clear(void);
+/* SYSTEM > ADHOC: open, and its CAdhocctl state (1 out, 7 connecting, 3 / 2 in), the
+ * stand-in dialog up, the PDP socket (-1 none, 1 open, 2 deleted), the first matching
+ * context (1 off, 2 host, 3 client), datagrams sent, read, and hellos heard. */
+bool debug_menu_in_adhoc(void);
+void debug_menu_adhoc_state(int out[7]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the
  * pad's. */
 void debug_menu_set_stick(uint8_t lx, uint8_t ly);

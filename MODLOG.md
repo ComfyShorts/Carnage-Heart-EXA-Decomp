@@ -6,6 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu SYSTEM > ADHOC over the home network
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-adhoc` (not merged)
+- **What changed:**
+  - `src/platform/net/adhoc_lan.c/.h` (new): a stand-in for PSP ad hoc between copies
+    of the port: a group by name on UDP port 47102 (broadcast + 127.0.0.1, shared port),
+    presence, PDP datagrams by port to one member or everyone, matching hellos.
+  - `src/game/debug_menu.c`: SYSTEM > ADHOC (ctor `FUN_08bbef30`, update `FUN_08bbe9f8`):
+    the CAdhocctl states, circle joins "TEST00" (0x08c3ca9c) through a port-made dialog
+    (1 s, cross cancels), PDP socket port 0x10 made once in the group and deleted on
+    leaving with its id kept, triangle sends "0123456789" (0x08c3caa4) to everyone,
+    square reads up to 5 bytes, R host hello "Hellow World" (0x08c3cab0) every 1000 ms,
+    L client listen, cross leaves / ends. `[adhoc]` log lines for each step.
+  - Tests `adhoc_lan` (new, three members in one process) and `debug_menu` (the buttons).
+- **Why:** the owner's "next"; the owner lifted the offline-only rule for this tool and
+  chose the home-network version.
+- **Real or guess or not tested:** the state machine and button rules are read from
+  the export and the EBOOT. The PSP's network dialog (firmware) is a port stand-in: look
+  and 1 s are made up. Cloud: two copies on one Linux machine joined, the second read
+  "01234" from the first and heard its hello. Not tested on Windows yet. Not compared
+  with PPSSPP.
+- **How to test:** two copies of `chexa-pc --startup --debug-menu`, circle on SYSTEM,
+  down 10 times, circle; circle in both, triangle in one, square in the other.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`,
+  `docs/network-play.md`, `README.md`
+- **Known gaps:** what the PSP's dialog shows; the second client context's start; the
+  matching state after leaving.
+
 ## 2026-12-25: Debug menu SYSTEM > GIM IMAGE VIEWER
 
 - **Date:** 2026-12-25

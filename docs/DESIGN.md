@@ -2152,6 +2152,30 @@ The retail game never gets there, so the port opens it with `--debug-menu`.
 3. Later pull requests, one per tool: the sound tests, BRIEFING, BATTLE SCENE, OKE EDIT,
    DIALOG TEST, NET PLAY TEST, the SYSTEM and LAND tools, and the root test's save seed.
 
+## Plan: the debug menu's ADHOC test over the home network (2026-12-25)
+
+SYSTEM > ADHOC (`FUN_08bbef30`, update `FUN_08bbe9f8`) tests the PSP's ad hoc wireless
+library. The owner lifted the offline-only rule for this tool and chose the version
+where the buttons really send between copies of the port on the home network.
+
+1. `platform/net/adhoc_lan.c` is a small stand-in for PSP ad hoc: the copies of the port
+   that joined the same group name. One UDP port (47102) is shared by every copy on a
+   PC (address reuse); each datagram goes to the LAN broadcast address and to
+   127.0.0.1, with a 36-byte header ("CHXA", kind, group, sender id and port, receiver
+   id and port, a number to drop repeats). Each member has 6 random bytes as its "MAC".
+   Presence every second, a member is gone after 3 s. PDP: datagrams to a port, to one
+   member or to everyone (FF x 6). Matching hellos: a host repeats its hello every
+   interval to listening clients. Built only with ENet (the network build); without it
+   joining fails with a reason.
+2. `debug_menu.c` runs the tool's state machine as read: the CAdhocctl states (1 out,
+   9 / 7 connecting through the PSP's network dialog, 3 / 2 in the group, 8 / 6 leaving),
+   the PDP socket on port 0x10 (made once in the group, deleted on leaving with its id
+   kept, so later sends fail as on the PSP), triangle send, square read, R host and L
+   client matching. The PSP's network dialog is firmware, so the port draws its own box
+   for 1 s (cross cancels). Every send, read and hello goes to the log.
+3. Tests: `adhoc_lan` (three members in one process) and `debug_menu` (the buttons).
+   Windows: two copies on one PC, and if possible two PCs.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
