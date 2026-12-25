@@ -714,6 +714,51 @@ int main(int argc, char **argv)
     debug_menu_resume();
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 3, "back from the briefing on the same item");
 
+    /* ADV DEBUG FLAG (0x08bb4dc0): three switches; row 0 also writes the system data's
+     * words +0x10 and +0x18 (meaning unknown) */
+    debug_menu_start();
+    for (int i = 0; i < 11; i++)
+        press(PSP_CTRL_DOWN);
+    int fl[3];
+    savedata_set_system_word(0x10, 0xFFFFFFFFu);
+    savedata_set_system_word(0x18, 0);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_in_adv_flag() && debug_menu_adv_flag(fl) == 0 && !fl[0] && !fl[1] && !fl[2],
+          "ADV DEBUG FLAG opens on row 0, all off");
+    press(0); /* state 0 -> 1 */
+    press(PSP_CTRL_UP);
+    check(debug_menu_adv_flag(fl) == 2, "up from row 0 wraps to row 2");
+    hold(PSP_CTRL_DOWN);
+    check(debug_menu_adv_flag(fl) == 0, "down (the pad's repeat) wraps back to row 0");
+    hold(PSP_CTRL_CIRCLE);
+    debug_menu_adv_flag(fl);
+    check(fl[0] == 1 && savedata_system_word(0x10) == 0xB && savedata_system_word(0x18) == 1,
+          "circle: COMPLETE, lesson 0xB and flag 1 (FUN_0889c170 / FUN_0889c188)");
+    press(PSP_CTRL_CIRCLE);
+    debug_menu_adv_flag(fl);
+    check(fl[0] == 2 && savedata_system_word(0x10) == 0xFFFFFFFFu && savedata_system_word(0x18) == 0,
+          "circle: INITIALIZE, lesson -1 and flag 0");
+    press(PSP_CTRL_CIRCLE);
+    debug_menu_adv_flag(fl);
+    check(fl[0] == 0 && savedata_system_word(0x10) == 0xFFFFFFFFu, "circle: back to NORMAL, system data unchanged");
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_DOWN);
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_adv_flag(fl) == 2 && fl[1] == 1 && fl[2] == 0, "circle flips rows 1 and 2");
+    hold(PSP_CTRL_CROSS);
+    check(debug_menu_in_adv_flag(), "cross needs a fresh press (FUN_08b0ea34)");
+    press(PSP_CTRL_CROSS);
+    press(0);
+    check(!debug_menu_in_adv_flag() && debug_menu_depth() == 1 && debug_menu_cursor() == 11,
+          "cross, then the end: back on the menu");
+    press(PSP_CTRL_CIRCLE);
+    check(debug_menu_adv_flag(fl) == 0 && fl[1] == 1, "opened again: row 0, the switches kept");
+    press(0);
+    press(PSP_CTRL_CROSS);
+    press(0);
+
     /* 'F': a top bar of five pixels, read with the lowest bit on the left */
     check(debug_font_row('F', 0) != 0, "the font has an F");
     unsigned r0 = debug_font_row('F', 0), r3 = debug_font_row('F', 3);

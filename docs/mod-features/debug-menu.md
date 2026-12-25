@@ -50,7 +50,7 @@ There are no sounds, as in the game.
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | BATTLE SCENE, OKE EDIT, NET PLAY TEST | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
-| ADV DEBUG FLAG | Calls an empty function in the retail game, as far as read |
+| ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
 
 An item that isn't ported shows "(not ported yet)" at the top right and stays on the
 menu. The tools come one at a time in later pull requests.
@@ -372,6 +372,34 @@ A sub-menu of the PSP's system dialogs:
   registered sign shows as "(R)" in the debug font. Circle as "pick" follows the port's
   other stand-ins (the PSP uses the system's enter-button setting). Not compared with
   PPSSPP: the retail game has no way into its debug menu.
+
+## ADV DEBUG FLAG
+
+Three lines in the small debug font on a black screen, with a `*` in front of the
+chosen one:
+
+    TUTORIAL COMPLETE      [NORMAL]
+    TUTORIAL MUST VICTORY  [OFF]
+    SCENARIO MUST VICTORY  [OFF]
+
+- **Up / down** (they repeat when held) move the `*`, wrapping round.
+- **Circle** (repeats too):
+  - on the first line steps NORMAL, COMPLETE, INITIALIZE and back to NORMAL. COMPLETE
+    also sets two words of the save's system data to 11 and 1, and INITIALIZE sets them
+    to -1 and 0 (the game's own code, read from the machine code). What the game uses
+    those two words for is **unknown**: the only code found that reads them copies them
+    from one save to another or raises the first one when system data is saved. Nothing
+    you see changes.
+  - on the other two lines switches ON / OFF.
+- **Cross** (a fresh press) goes back to the menu.
+
+The three switches keep their values until the port closes, as in the game (they start
+at NORMAL / OFF / OFF). Nothing else in the game's code reads them (a search of the
+machine code for their addresses finds only this tool), so in the retail game, and in the
+port, they do nothing beyond showing their value. The system data words change in memory
+only, unless the game's save is written later.
+
+- Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## DIALOG TEST
 

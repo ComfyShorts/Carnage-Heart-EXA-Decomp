@@ -6,6 +6,28 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu ADV DEBUG FLAG
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-adv-flag` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: ADV DEBUG FLAG (0x08bb4dc0, update FUN_08804c4c): three rows
+    (TUTORIAL COMPLETE NORMAL/COMPLETE/INITIALIZE, TUTORIAL MUST VICTORY, SCENARIO MUST
+    VICTORY ON/OFF), up/down/circle with the pad's repeat, cross (fresh) ends. Row 0 sets
+    system data +0x10/+0x18 to 0xB/1 (COMPLETE) or -1/0 (INITIALIZE).
+  - `src/game/savedata.c`: `savedata_system_word` / `savedata_set_system_word`.
+  - Test `debug_menu`: rows, wraps, the system data words, fresh-press cross, kept values.
+- **Why:** the owner's choice "Small ones first, OKE EDIT last".
+- **Real or guess or not tested:** read from the machine code (the functions aren't in the
+  Ghidra export). A search of the EBOOT's code for loads and stores of the three words
+  finds only this tool, so they have no effect in the game. The meaning of system data
+  +0x10/+0x18 is unknown. Cloud run shows the three lines; not tested on Windows yet. Not
+  compared with PPSSPP.
+- **Failure recorded:** the debug menu page said this item "calls an empty function"
+  (PR 171). Wrong: the `jal 0x37c` target is relative and is the tool's own constructor.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 11 times, circle.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu BRIEFING
 
 - **Date:** 2026-12-25

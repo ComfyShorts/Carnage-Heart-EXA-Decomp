@@ -87,6 +87,9 @@ bool debug_menu_in_adhoc(void);
 /* UTILITY > MSGDIALOG: open, and the dialog up (0 none, 1 the error, 2 the yes / no
  * question), its cursor (0 Yes), dialogs shown so far, the question's text. */
 bool debug_menu_in_msgdialog(void);
+/* ADV DEBUG FLAG: open; its row (returned) and the three switch words. */
+bool debug_menu_in_adv_flag(void);
+int debug_menu_adv_flag(int out[3]);
 int debug_menu_msgdialog(int *cursor, int *shown, const char **text);
 void debug_menu_adhoc_state(int out[7]);
 /* The stick (raw 0..255, 0x80 centred) the next steps see; debug_menu_update reads the

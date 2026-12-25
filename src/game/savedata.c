@@ -1044,6 +1044,17 @@ void savedata_battle_mode_new(void)
         savedata_set_map_state(st, 1);
 }
 
+uint32_t savedata_system_word(int off)
+{
+    return off >= 0 && off + 4 <= SYSTEM_DATA_SIZE && !(off & 3) ? get_word(g_save.system + off) : 0;
+}
+
+void savedata_set_system_word(int off, uint32_t value)
+{
+    if (off >= 0 && off + 4 <= SYSTEM_DATA_SIZE && !(off & 3))
+        put_word(g_save.system + off, value);
+}
+
 void savedata_debug_briefing_new(void)
 {
     /* FUN_0895df38: FUN_0895dcd4 clears, then the same groups as FUN_0895de04 at 2,
