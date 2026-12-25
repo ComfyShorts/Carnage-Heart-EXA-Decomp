@@ -22,6 +22,13 @@ Terrain *terrain_load(int map);
  * first word), as CPresetStage::CreateLand (FUN_08a35844) sets it per battle; NULL
  * keeps the file's. */
 Terrain *terrain_load_seeded(int map, const uint32_t *seed);
+/* The land of a parameter block (the bytes of a land/param file) held in memory, with
+ * map `map`'s pictures: the debug menu's STAGE GENERATE. NULL for a block without the
+ * file's magic or without a field. */
+#define TERRAIN_PARAMS 0x140
+Terrain *terrain_load_params(int map, const uint8_t p[TERRAIN_PARAMS]);
+/* Takes the ambient, lights and fog again from a parameter block; the land stays. */
+void terrain_relight(Terrain *t, const uint8_t p[TERRAIN_PARAMS]);
 /* The land/mapNN folder whose models and floor pictures map `map` uses: maps 12
  * and 13 borrow 02's and 09's, 17 and 23 borrow 16's; the rest use their own. */
 int terrain_files_map(int map);

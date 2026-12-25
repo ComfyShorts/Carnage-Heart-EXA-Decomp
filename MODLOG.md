@@ -6,6 +6,42 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu LAND > STAGE GENERATE
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-stage-generate` (not merged)
+- **What changed:**
+  - `src/game/debug_stagegen.c` (new): the tool, its 16 pages, 32 sets of numbers,
+    camera, debug objects, save and load (into the port's data folder).
+  - `src/game/debug_ask.c` (new): the debug tools' Yes / No box, taken out of
+    `debug_okeedit.c`, which now uses it.
+  - `src/game/terrain.c`: a land from numbers in memory (`terrain_load_params`), lights
+    and fog taken again (`terrain_relight`), and the slope colouring (FUN_0891eb80), for
+    this tool only. Battles keep their old land.
+  - `src/game/battle.c`: `battle_distant_path`, so the tool shares the battle's table.
+  - `tests/debug_menu_test.c`: about 60 checks, among them the tool's land equal to the
+    battle's for stages 0, 2, 5 and 15, and every one of the 25 stages made once.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08ae704c and its modes,
+  addresses in the file). The port's own choices are listed at the top of
+  `debug_stagegen.c`. Cloud screenshots checked, the lockstep hash equals main's. Not
+  tested on Windows yet. Not compared with PPSSPP.
+- **Found, not changed (each needs its own pull request, because it changes battles):**
+  - Maps 16, 17, 18, 19, 22 and 23 colour the ground by its slope in the game. The
+    port's battles skip that, so the ground is one repeated picture there, and the rocks
+    stand elsewhere because the random numbers it draws are missing.
+  - The land's shading (Cast Shadow) isn't drawn in battles.
+  - TIM2 pictures in models keep the PS2's alpha (128 = solid), so the port's alpha test
+    can drop solid parts. On the disc: this tool's walker, some scenery of maps 8, 9 and
+    19, six effect files and some menu models.
+- **Dead end worth knowing:** the walker looked like loose blocks, and I first suspected
+  the model loader. Its bones and parts were right; it was the pictures' alpha, and in
+  one screenshot a hill stood in front of it.
+- **How to test:** `--debug-menu`, LAND, STAGE GENERATE, Generate Execute, circle: a land
+  with bushes appears. Select, then the d-pad and triangle: you fly over it.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `docs/battle.md`,
+  `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 5c (MOTION_TEST)
 
 - **Date:** 2026-12-25

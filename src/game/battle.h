@@ -105,5 +105,7 @@ struct OkeModel *battle_oke_model_load(const struct OkeDataBase *rec);
  * for a map that has none (02, 04, 05, 08-14, 24); 17 and 23 use map 16's. Without the
  * EBOOT, "land/mapNN/mapNN_sky.gmo" for the maps that have their own. */
 const char *battle_sky_path(int map);
+/* FUN_088c3c68: map 0-24's distant model k (0-2) from the game's table, or NULL. */
+const char *battle_distant_path(int map, int k);
 
 #endif
