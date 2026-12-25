@@ -1140,9 +1140,10 @@ Each grid point gets a tile byte, layer << 4 | variant (the generator's map at
 `+0x34`). For maps whose block 0 byte 0x1F is 0 the painter is `FUN_08aa69d0`
 (maps with 1 use `FUN_08aa6ee0`, see "Built maps' floor" below):
 
-- Block 7 (file 0xC0) byte 0 picks the source: 0 the heights (the slope map of
-  `FUN_0891eb80` for other values is ported for the debug menu's STAGE GENERATE only:
-  battles still skip the painter then, see "Known land gaps").
+- Block 7 (file 0xC0) byte 0 picks the source: 0 the heights, other values the
+  slope map of `FUN_0891eb80` (maps 16-19, 22 and 23; in battles since 2026-12-25, test
+  `slope_tiles`): each point's biggest height difference to its four neighbours x 8, cut
+  to a byte, so a difference of 32 or more starts again from 0, as in the game.
 - Over the used grid points the mean (rounded), low and high (`FUN_0891ed68`). The
   middle moves from the mean towards the low when byte 2 is under 0x80 (by
   (0x80 - byte 2) / 0x7F of the way), else towards the high.
@@ -1375,10 +1376,9 @@ facings: size, middle, picture corners, cells). Cloud shot before / after: Missi
 Found on 2026-12-25 while reading STAGE GENERATE; read from the export, not compared with
 PPSSPP, and not changed yet because each fix changes battles:
 
-- **Slope colouring.** Maps 16, 17, 18, 19, 22 and 23 have a value other than 0 in block 7
-  byte 0 (file 0xC0). The game paints them by the slope map; the port's battles skip the
-  painter, so the ground there is one repeated picture. The painter's random % 5 draws
-  are skipped too, so the scenery after it stands elsewhere than in the game.
+- **Slope colouring: done** (2026-12-25, see "Ground tiles"). Maps 16, 17, 18, 19, 22 and
+  23 were drawn with one repeated ground picture, and the painter's random numbers were
+  skipped, so their scenery stood elsewhere than in the game.
 - **Shading (Cast Shadow).** The game gives each land vertex the grey of the shadow map
   that `FUN_08aa5014` builds (`FUN_0891f014`, block 8, file 0xD0; put on the vertices by
   `FUN_089262c4`). The port keeps the random numbers in step but draws the land white.

@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Ground coloured by slope on maps 16-19, 22 and 23
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-slope-colour` (not merged)
+- **What changed:** `src/game/terrain.c`: battles use the slope map painter that STAGE
+  GENERATE already used. New test `slope_tiles`.
+- **Why:** found while porting STAGE GENERATE. Six maps had one repeated ground picture.
+  The painter also draws random numbers, so **the trees and rocks on these maps now stand
+  in other places**, which should be the game's.
+- **Real or guess or not tested:** read from the export (FUN_08aa69d0, FUN_0891eb80).
+  Cloud pictures before and after checked. Not tested on Windows yet. Not compared with
+  PPSSPP, so the new places are not confirmed.
+- **How to test:** `--mission 40` (map 16), `--mission 43` (map 19), `--mission 46`
+  (map 22): the ground shows patches of different pictures.
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-25: Debug menu LAND > STAGE OBJECT EDIT
 
 - **Date:** 2026-12-25
