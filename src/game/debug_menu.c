@@ -64,6 +64,7 @@ typedef enum {
     IT_BATTLE_MODE,
     IT_BRIEFING,
     IT_ADV_FLAG,
+    IT_NET_PLAY,
     IT_SOUND_BGM, /* the SOUND TEST tools, in DEBUG_SOUND_* order */
     IT_SOUND_SE,
     IT_SOUND_VOICE,
@@ -143,7 +144,7 @@ static const Item k_root[] = {
     {S(0x08c37888u), IT_SUB, &k_sound_menu},      /* SOUND TEST (FUN_08aa2e60) */
     {S(0x08c27640u), IT_DIALOG_TEST, NULL},       /* DIALOG TEST (FUN_08bb4d34) */
     {S(0x08c2764cu), IT_ADV_FLAG, NULL},          /* ADV DEBUG FLAG (0x08bb4dc0) */
-    {S(0x08c2765cu), IT_NONE, NULL},              /* NET PLAY TEST */
+    {S(0x08c2765cu), IT_NET_PLAY, NULL},          /* NET PLAY TEST (0x08bb4e4c) */
 };
 static const Menu k_root_menu = {k_root, 13};
 
@@ -2061,6 +2062,16 @@ int debug_menu_step_pad(float dt, const DebugPad *pad)
             battle_mode_setup();
             leave();
             return DEBUG_MENU_BATTLE_MODE;
+        case IT_NET_PLAY:
+            /* 0x08bb4e4c: DESIGN's set-up (0x08bb460c, the same calls: Battle Mode
+             * play mode 2, the menu words, stock, maps...), then a CNetPlayFlow
+             * (FUN_0897b778, the title's Network Play) as the child. The flow ends
+             * itself at its mode 0xB (FUN_0897b8ac -> FUN_08b0d2fc), and the menu
+             * comes back. */
+            battle_mode_setup();
+            SDL_Log("[debug] NET PLAY TEST: Battle Mode set-up, then Network Play's lobby");
+            leave();
+            return DEBUG_MENU_NET_PLAY;
         case IT_BRIEFING:
             /* 0x08bb47e0: Story Mode (FUN_0889dc38(1)), the set-up below, then a
              * CBriefingMngr (FUN_088926d0) as the child. The game also clears the

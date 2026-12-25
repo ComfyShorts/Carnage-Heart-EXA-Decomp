@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu NET PLAY TEST
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-net-play-test` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c/.h`: NET PLAY TEST does DESIGN's Battle Mode set-up and
+    returns the new `DEBUG_MENU_NET_PLAY`.
+  - `src/game/startup.c`: runs Network Play's lobby with the Battle save; when the lobby
+    or a net battle ends, it goes back to the debug menu (`net_from_debug`), not the title.
+  - Test `debug_menu`: the result and the return to the same item.
+- **Why:** the owner's "next" (small debug tools first).
+- **Real or guess or not tested:** 0x08bb4e4c and CNetPlayFlow's end (mode 0xB,
+  FUN_0897b8ac -> FUN_08b0d2fc) read from the machine code and the export. Cloud run: the
+  lobby opens, cross + Yes comes back to the debug menu, and it opens again. A room or
+  battle between two PCs from here: not tested. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 12 times, circle.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu ADV DEBUG FLAG
 
 - **Date:** 2026-12-25

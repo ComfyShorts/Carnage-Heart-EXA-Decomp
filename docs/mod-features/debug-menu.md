@@ -48,7 +48,8 @@ There are no sounds, as in the game.
 | SOUND TEST | Opens its sub-menu: BGM TEST, SE TEST and VOICE TEST work (see below) |
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
-| BATTLE SCENE, OKE EDIT, NET PLAY TEST | **Not ported yet** |
+| NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
+| BATTLE SCENE, OKE EDIT | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
 
@@ -399,6 +400,22 @@ machine code for their addresses finds only this tool), so in the retail game, a
 port, they do nothing beyond showing their value. The system data words change in memory
 only, unless the game's save is written later.
 
+- Not compared with PPSSPP: the retail game has no way into its debug menu.
+
+## NET PLAY TEST
+
+Sets the save up as DESIGN and BATTLE MODE do (a Battle Mode game with the debug menu's
+test teams), then opens **Network Play's lobby**, the same screen as Network Play on the
+title (Enter Room, Recruit Team, Recruit Member; select = Connect by Address). It is the
+port's normal Network Play between PCs (see `docs/network-play.md`), so it listens on
+the home network like that screen does.
+
+Leaving Network Play (cross, then Yes on "End wireless play?", or the end of a session)
+comes back to the debug menu on NET PLAY TEST, because in the game the flow just ends
+(its mode 0xB) and the debug menu takes over again.
+
+- Not tested: a room or a battle between two PCs started from here. It is the same code
+  as Network Play from the title, with the Battle save the set-up makes.
 - Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## DIALOG TEST

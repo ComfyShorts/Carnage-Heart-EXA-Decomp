@@ -759,6 +759,16 @@ int main(int argc, char **argv)
     press(PSP_CTRL_CROSS);
     press(0);
 
+    /* NET PLAY TEST (0x08bb4e4c): DESIGN's Battle Mode set-up, then Network Play's
+     * lobby (run by the caller); it comes back on the same item */
+    debug_menu_start();
+    for (int i = 0; i < 12; i++)
+        press(PSP_CTRL_DOWN);
+    check(press(PSP_CTRL_CIRCLE) == DEBUG_MENU_NET_PLAY, "NET PLAY TEST starts Network Play");
+    debug_menu_resume();
+    check(debug_menu_depth() == 1 && debug_menu_cursor() == 12, "back from Network Play on the same item");
+    press(PSP_CTRL_CROSS);
+
     /* 'F': a top bar of five pixels, read with the lowest bit on the left */
     check(debug_font_row('F', 0) != 0, "the font has an F");
     unsigned r0 = debug_font_row('F', 0), r3 = debug_font_row('F', 3);
