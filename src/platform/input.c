@@ -317,7 +317,7 @@ bool psp_help_hint(char *buf, size_t size)
 
 /* ---- scripted presses ---- */
 
-#define MAX_SCRIPT 256 /* --press entries (typing a name on the keyboard takes many) */
+#define MAX_SCRIPT 4096 /* --press entries (a whole day of lessons takes hundreds) */
 static struct { uint32_t frame, frames, buttons; } g_script[MAX_SCRIPT];
 static int g_script_count;
 

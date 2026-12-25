@@ -43,7 +43,7 @@ typedef struct BattleSetup {
     bool arena;           /* from the Battle Arena (else the Test Program) */
     int kind;             /* CBattleParam +0x6c4 (BKIND_* in battle_pause.h): the battle menu's rows */
     /* Added after replay version 3 (replay.c reads setups without them as 0): */
-    int condition;        /* CBattleParam +0: 0-3, see savedata_test_condition */
+    int condition;        /* CBattleParam +0: 0-6, see battle_decide */
     bool damage_off[4];   /* CBattleParam +0x18's switches, off (0 Knock Down ... 3 Obst. Dam.) */
     /* Added after the above (replay.c reads setups without them as 0, the file's seed): */
     bool land_seed_set;   /* the land generator's seed is land_seed, not the map file's */
@@ -51,6 +51,8 @@ typedef struct BattleSetup {
     /* Added after the land seed (replay.c reads setups without it as 0): */
     bool battle_seed_set; /* the battle's random numbers start from battle_seed */
     uint32_t battle_seed; /* CBattleParam +0x6d0, see battle_menu.c resolve_stage */
+    /* Added after the battle seed (replay.c reads setups without it as 0): */
+    bool enemies_return;  /* CBattleParam +0x14 = 1: the Ally Survival missions */
 } BattleSetup;
 
 void battle_menu_start(void);
@@ -86,6 +88,10 @@ bool battle_menu_is_story(void);
  * 0x1F / 0x20 number them, and key) plays over it once, as the screen opens. False
  * when there's none. */
 bool battle_menu_field(int menu, int key);
+/* The same script over a screen battle_menu_update doesn't run (the result screen's
+ * replay camera editor): a step, true while it plays, and its picture. */
+bool battle_menu_field_update(float dt);
+void battle_menu_field_draw(void);
 
 /* One step. Returns 1 while the menus run, 2 when a battle should start
  * (battle_menu_setup() has it), 3 when the System Menu's Play Replay read a replay to

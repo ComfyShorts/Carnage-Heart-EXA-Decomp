@@ -1,6 +1,8 @@
-/* The Test Program's rules (no disc needed):
+/* The battle rules (no disc needed):
  *   - Conditions: the winner by CBattleParam +0 (battle_decide, FUN_08874ec0) and
- *     Defeat Leader's leader check (battle_leader_alive, FUN_0881f860);
+ *     Defeat Leader's leader check (battle_leader_alive, FUN_0881f860); the lessons',
+ *     missions' and arena's conditions 4-6 and the Ally Survival enemies' return;
+ *   - the arena's medals and the team's battles in the save;
  *   - the save keeps the condition and the four damage switches (CBattleParam +0 /
  *     +0x18), all on in a new game;
  *   - a replay saved before BattleSetup had them still loads (they read as 0).
@@ -76,6 +78,84 @@ static void conditions(void)
     CHECK(battle_decide(&b) == 1, "a wiped-out team loses under any condition");
 }
 
+/* Conditions 4-6 (FUN_0889dfcc / dfec / e034): the lessons', missions' and arena's
+ * "Destroy Enemy OKEs", its version with a draw, and "Ally Survival". */
+static void one_team_conditions(void)
+{
+    static Battle b;
+    teams(&b, 3, (int[]){100, 100, 100}, 3, (int[]){0, 0, 1});
+    b.condition = 4;
+    CHECK(battle_decide(&b) == 1, "Destroy Enemy OKEs: one enemy left at time out -> lost, however well you stand");
+    b.condition = 6;
+    CHECK(battle_decide(&b) == 0, "Ally Survival: you still stand -> won");
+    teams(&b, 1, (int[]){1}, 1, (int[]){0});
+    b.condition = 4;
+    CHECK(battle_decide(&b) == 0, "Destroy Enemy OKEs: every enemy down -> won");
+    teams(&b, 1, (int[]){0}, 1, (int[]){0});
+    b.condition = 4;
+    CHECK(battle_decide(&b) == 0, "Destroy Enemy OKEs: both down -> won");
+    b.condition = 5;
+    CHECK(battle_decide(&b) == 2, "condition 5: both down -> draw");
+    b.condition = 6;
+    CHECK(battle_decide(&b) == 1, "Ally Survival: both down -> lost");
+}
+
+/* The Ally Survival missions' enemies (FUN_08820a14, FUN_0881eb60). */
+static void enemies_return(void)
+{
+    static Battle b;
+    memset(&b, 0, sizeof b);
+    b.count = 4;
+    for (int i = 0; i < 4; i++) {
+        b.oke[i].side = i > 0;
+        b.oke[i].member = i > 0 ? i - 1 : 0;
+        b.oke[i].spot = -1;
+    }
+    b.time_limit = 300.0f;
+    b.condition = 6;
+    b.enemies_return = true;
+    battle_sim_start(&b, 1);
+    const float dt = 1.0f / 30.0f;
+    b.oke[2].hp = 0, b.oke[2].wrecked = true;
+    float mid = FIELD * 0.5f;
+    b.oke[0].x = mid - 10.0f, b.oke[0].y = mid - 10.0f; /* in the first quarter */
+    int n = 0;
+    while (b.oke[2].wrecked && n < 2000)
+        battle_sim_step(&b, dt), n++;
+    CHECK(n >= 899 && n <= 902, "one enemy down: back after 30 s (%d frames)", n);
+    CHECK(b.oke[2].hp == b.oke[2].hp_max && b.oke[2].hp > 0 && b.oke[2].side == 1 && b.oke[2].member == 1,
+          "it is whole again, in its own place in the team");
+    CHECK(b.oke[2].x > mid + 100.0f && b.oke[2].y < mid - 100.0f, "in the quarter without you (%.0f, %.0f)",
+          b.oke[2].x - mid, b.oke[2].y - mid);
+    for (int i = 1; i < 4; i++)
+        b.oke[i].hp = 0, b.oke[i].wrecked = true;
+    battle_sim_step(&b, dt);
+    CHECK(!b.oke[1].wrecked && b.oke[2].wrecked && b.oke[3].wrecked, "all down: the first is back at once, alone");
+    for (int i = 0; i < 120; i++)
+        battle_sim_step(&b, dt);
+    CHECK(b.result < 0, "and the battle goes on");
+    b.oke[0].hp = 0, b.oke[0].wrecked = true;
+    for (n = 0; b.result < 0 && n < 200; n++)
+        battle_sim_step(&b, dt);
+    CHECK(b.result == 1, "your team down: lost");
+}
+
+/* The medals and team counts the battles leave (FUN_08808f98, FUN_08818ff0). */
+static void records(void)
+{
+    savedata_new_game();
+    bool better = savedata_set_arena_result(3, 1);
+    CHECK(better && savedata_arena_result(3) == 1, "arena: bronze kept");
+    better = savedata_set_arena_result(3, 3);
+    CHECK(better && savedata_arena_result(3) == 3, "arena: gold over bronze");
+    better = savedata_set_arena_result(3, 2);
+    CHECK(!better && savedata_arena_result(3) == 3, "arena: silver after gold changes nothing");
+    int was = savedata_team_word(0, 0x330);
+    savedata_team_word_add(0, 0x330);
+    CHECK(savedata_team_word(0, 0x330) == was + 1, "a team's battle counted");
+    CHECK(!savedata_lesson_fail_shown(), "new game: no lesson lost yet");
+}
+
 static void save_values(void)
 {
     savedata_new_game();
@@ -133,6 +213,18 @@ static void old_replay(void)
               !back->setup.battle_seed_set && back->setup.battle_seed == 0u,
           "a replay saved before the battle seed loads, land seed kept, no battle seed");
     replay_free(back);
+    /* and as builds before the enemies' return */
+    r->setup.enemies_return = true;
+    replay_to_file(r, buf);
+    old_setup = offsetof(BattleSetup, enemies_return);
+    cut = sizeof(BattleSetup) - old_setup;
+    memcpy(old, buf, at + old_setup);
+    memcpy(old + at + old_setup, buf + at + sizeof(BattleSetup), n - at - sizeof(BattleSetup));
+    sz = (uint32_t)old_setup;
+    memcpy(old + 16 + 4 + 48, &sz, 4);
+    CHECK(replay_from_file(back, old, n - cut) && back->setup.battle_seed == 0x5678u && !back->setup.enemies_return,
+          "a replay saved before the enemies' return loads");
+    replay_free(back);
     CHECK(replay_from_file(back, buf, n) && back->setup.battle_seed_set && back->setup.battle_seed == 0x5678u,
           "a replay of this build keeps its battle seed");
     replay_free(back);
@@ -148,6 +240,9 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "-v"))
             verbose = 1;
     conditions();
+    one_team_conditions();
+    enemies_return();
+    records();
     save_values();
     old_replay();
     printf("%s (%d failure%s)\n", failures ? "FAILED" : "passed", failures, failures == 1 ? "" : "s");

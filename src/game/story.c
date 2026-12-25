@@ -421,6 +421,7 @@ void story_start_at(int step)
     if (applied)
         SDL_Log("[story] the %d scenes before step %d applied (mission %d)", applied, step,
                 savedata_story_battle());
+    savedata_story_test_team();
     g.started = true;
     if (step > STORY_STEP_LAST) { /* past the last step: the ending */
         savedata_set_story_step(STORY_STEP_LAST);

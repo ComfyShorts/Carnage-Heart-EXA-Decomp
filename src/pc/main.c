@@ -497,6 +497,8 @@ int main(int argc, char **argv)
             psp_audio_set_driver(argv[++i]);
         else if (!strcmp(argv[i], "--frames") && i + 1 < argc)
             frames = strtol(argv[++i], NULL, 0);
+        else if (!strcmp(argv[i], "--shots-only")) /* port: draw only the frames --shot saves */
+            g_psp_shots_only = true;
         else if (!strcmp(argv[i], "--shot") && i + 2 < argc) {
             uint32_t n = (uint32_t)strtoul(argv[i + 1], NULL, 0);
             psp_display_request_screenshot_at(n, argv[i + 2]);
@@ -580,6 +582,11 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--story-step") && i + 1 < argc)
             g_story_step = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--story-oke") && i + 1 < argc) { /* port: a disc design for team 1 */
+            if (g_story_okes < (int)(sizeof g_story_oke / sizeof g_story_oke[0]))
+                g_story_oke[g_story_okes++] = argv[i + 1];
+            i++;
+        }
         else if (!strcmp(argv[i], "--auto-scenes"))
             g_scene_auto = 1;
         else if (!strcmp(argv[i], "--debug-menu")) {

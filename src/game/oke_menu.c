@@ -196,7 +196,7 @@ static const TextStyle *small(void)
  * until the Shop sells it. */
 static void build_top_menu(void)
 {
-    int keep = g.top.cursor;
+    UiMenu old = g.top;
     ui_menu_init(&g.top, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     int card = current();
     for (int id = 0; id < ITEM_COUNT; id++) {
@@ -207,9 +207,10 @@ static void build_top_menu(void)
             it->disabled = true;
         if (it) /* FUN_0893aaa4: the lesson guide by FUN_0893c16c(1, id) */
             it->guide = LIMIT_DESIGN + id + 1;
+        if (it) /* FUN_088bd3c8 */
+            it->is_new = savedata_menu_limit(LIMIT_DESIGN + id) == 2;
     }
-    if (keep < g.top.count)
-        g.top.cursor = keep;
+    ui_menu_keep(&g.top, &old);
 }
 
 void oke_menu_open(void)
@@ -241,12 +242,21 @@ static bool hw_on_page(int item, int page)
     return (item >= HWI_ENERGY) == (page == 1);
 }
 
+#define LIMIT_HARDWARE 0x13 /* the menu limits' group 2 (FUN_0893abf8) */
+
+/* FUN_088f9694: a category is listed when its menu word is on and the body has it.
+ * Story Mode starts with the CPU only and the lessons add the rest. */
+static bool hw_item_listed(const OkeDataBase *card, int item)
+{
+    return hw_item_shown(card, item) && savedata_menu_limit(LIMIT_HARDWARE + item) != 0;
+}
+
 static int hw_page_count(int page)
 {
     const OkeDataBase *card = savedata_card(current());
     int n = 0;
     for (int i = 0; i < HWI_COUNT; i++)
-        n += hw_item_shown(card, i) && hw_on_page(i, page);
+        n += hw_item_listed(card, i) && hw_on_page(i, page);
     return n;
 }
 
@@ -259,7 +269,7 @@ static void build_hw_items(void)
         g.hw_page = 0;
     g.hw_count = 0;
     for (int i = 0; i < HWI_COUNT; i++)
-        if (hw_item_shown(card, i) && hw_on_page(i, g.hw_page))
+        if (hw_item_listed(card, i) && hw_on_page(i, g.hw_page))
             g.hw_items[g.hw_count++] = i;
     if (g.hw_cursor >= g.hw_count)
         g.hw_cursor = g.hw_count > 0 ? g.hw_count - 1 : 0;
@@ -273,13 +283,45 @@ static void build_hw_items(void)
         if (it && !hw_item_enabled(item))
             it->disabled = true;
         if (it) /* FUN_0893abf8: the lesson guide by FUN_0893c16c(2, item) */
-            it->guide = 0x13 + item + 1;
+            it->guide = LIMIT_HARDWARE + item + 1;
+        if (it) /* FUN_088f52b0 */
+            it->is_new = savedata_menu_limit(LIMIT_HARDWARE + item) == 2;
     }
     g.hw_menu.cursor = g.hw_cursor;
     g.hw_menu.fade = fade;
     g.hw_menu.slide = slide;
     g.hw_menu.active = active;
     g.hw_menu.pulse_t = pulse;
+}
+
+/* The page's items again, the cursor on the same one. */
+static void refresh_hw_items(void)
+{
+    int item = g.hw_cursor < g.hw_count ? g.hw_items[g.hw_cursor] : -1;
+    build_hw_items();
+    for (int r = 0; r < g.hw_count; r++)
+        if (g.hw_items[r] == item)
+            g.hw_menu.cursor = g.hw_cursor = r;
+}
+
+/* FUN_088f6748: the Hardware menu, from the top menu or back from a list or a gauge.
+ * A lesson's script hidden on it (key 0) plays each time: lesson 49 hides its last part
+ * there while the Energy gauge is open. */
+static void show_hardware(void)
+{
+    g.mode = MODE_HARDWARE;
+    hw_info_open();
+    refresh_hw_items();
+    battle_menu_field(0x20, 0);
+}
+
+void oke_menu_refresh(void)
+{
+    build_top_menu();
+    if (g.mode == MODE_HARDWARE)
+        refresh_hw_items();
+    if (g.mode == MODE_SOFTWARE)
+        soft_refresh();
 }
 
 /* The help line of each category: CHardString 2 Body, 3 CPU, 0xF3 / 0xF4 armour,
@@ -341,13 +383,11 @@ static void enter_item(int id)
         battle_menu_field(0x1F, 0); /* Story Mode: a lesson's script (FUN_089e76a8) */
         break;
     case ITEM_HARDWARE: /* CHardDesignFlow */
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
         g.hw_cursor = 0;
         g.hw_page = 0;
         build_hw_items();
         ui_menu_open(&g.hw_menu);
-        battle_menu_field(0x20, 0); /* FUN_088f6748 */
+        show_hardware();
         break;
     case ITEM_SOFTWARE: /* CSoftDesignFlow; string 0x2E until the hardware is set */
         if (!savedata_card_used(card)) {
@@ -516,8 +556,11 @@ static void update_top(void)
         UiMenuItem *it = &g.top.item[g.top.cursor];
         if (it->disabled)
             g.message = dstr(0x6F);
-        else
+        else {
+            savedata_menu_seen(LIMIT_DESIGN + it->id); /* FUN_0893b800 */
+            it->is_new = false;
             enter_item(it->id);
+        }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.closing = true;
@@ -698,8 +741,7 @@ static void update_slider(void)
     if (done) {
         SDL_Log("[oke] card %d: %s = %d%% (weight %d / %d)", current() + 1, nz(hard_string(0xCF + g.slider_item)),
                 g.slider_value, oke_weight(card), oke_payload(card));
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
+        show_hardware();
     }
 }
 
@@ -781,13 +823,18 @@ static void update_hardware(void)
             g.message = hard_string(0xF6); /* needs-a-body message */
             return;
         }
+        savedata_menu_seen(LIMIT_HARDWARE + item); /* FUN_0893b974 */
+        g.hw_menu.item[g.hw_cursor].is_new = false;
         if (item == HWI_ENERGY || item == HWI_OUTPUT) {
             open_slider(item);
+            /* FUN_088f715c / FUN_088f744c: the tuning gauges' lesson scripts (keys 10 and
+             * 11). Lesson 49 hides its next step on each, so it can't end without them. */
+            battle_menu_field(0x20, item == HWI_ENERGY ? 10 : 11);
             return;
         }
         open_parts(item);
         g.message = NULL;
-        /* FUN_088f6ac0 / FUN_088f6e14 / FUN_088f715c: the CPU, armour and weapon lists'
+        /* FUN_088f6ac0 / FUN_088f6e14 / FUN_088f8c80: the CPU, armour and weapon lists'
          * lesson scripts (keys 2, 3, 4). */
         if (item == HWI_CPU)
             battle_menu_field(0x20, 2);
@@ -861,10 +908,8 @@ static void update_ammo(void)
         SDL_Log("[oke] card %d: %s = %s, %d rounds (weight %d / %d)", c + 1, nz(hard_string(0xCF + item)),
                 nz(part_name(item, id)), g.ammo_value, oke_weight(card), oke_payload(card));
         g.ammo_open = false;
-        build_hw_items();
         build_top_menu();
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
+        show_hardware();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         g.ammo_open = false;
@@ -896,8 +941,7 @@ static float part_thumb_y(void)
 static void update_parts(void)
 {
     if (g.part_count <= 0) {
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
+        show_hardware();
         return;
     }
     if (g.ammo_open) {
@@ -953,14 +997,11 @@ static void update_parts(void)
         }
         SDL_Log("[oke] card %d: %s = %s (weight %d / %d)", c + 1, nz(hard_string(0xCF + item)), nz(part_name(item, id)),
                 oke_weight(card), oke_payload(card));
-        build_hw_items();
         build_top_menu();
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
+        show_hardware();
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
-        g.mode = MODE_HARDWARE;
-        hw_info_open();
+        show_hardware();
     }
 }
 
@@ -988,6 +1029,7 @@ int oke_menu_update(float dt)
      * model is shown, whatever menu has the cursor. */
     if (g.mode != MODE_SOFTWARE && g.mode != MODE_NOTES && g.mode != MODE_EMBLEM && g.mode != MODE_SNAPSHOT)
         oke_view_input();
+    int before = g.mode;
     switch (g.mode) {
     case MODE_TOP: update_top(); break;
     case MODE_CARDS: update_cards(); break;
@@ -1038,6 +1080,10 @@ int oke_menu_update(float dt)
             g.mode = MODE_TOP;
         break;
     }
+    /* FUN_088be348: a lesson's script hidden on this menu plays on coming back to it too
+     * (lesson 4 hides one here while Software Setup is open) */
+    if (g.mode == MODE_TOP && before != MODE_TOP)
+        battle_menu_field(0x1E, 0);
     if (g.closing) {
         SDL_Log("[oke] back to the Battle Mode menu");
         return 0;

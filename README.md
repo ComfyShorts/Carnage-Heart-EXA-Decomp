@@ -178,8 +178,9 @@ How the game does it: [network-play.md](docs/network-play.md).
   table in [screens.md](docs/screens.md) and [battle.md](docs/battle.md).
 - A Windows PC with a Linux PC in Network Play is new and not tested on Windows yet
   (see above).
-- Story Mode: the later lessons (days 7-13) haven't been played to the end, and the
-  missions were only won by a forced result (see [story.md](docs/story.md), part 6).
+- Story Mode was played through with scripts: every lesson day and mission goes on to the
+  next chapter. Nobody has played the later lessons by hand yet, and the new win rules
+  and Victory Points aren't compared with PPSSPP (see [story.md](docs/story.md), part 7).
 
 The running notes are in [STATUS.md](STATUS.md) (including the dead ends) and every change
 is in [MODLOG.md](MODLOG.md).

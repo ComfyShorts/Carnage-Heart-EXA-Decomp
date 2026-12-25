@@ -2803,7 +2803,7 @@ static void do_prim(uint32_t data)
         unsupported("color test");
     Target t, hi;
     GpuState gs;
-    if (count == 0 || !prim_begin(&t, &hi, &gs, f.through))
+    if (count == 0 || !psp_display_draw_wanted() || !prim_begin(&t, &hi, &gs, f.through))
         goto advance;
     const uint8_t *vbase = psp_ge_ptr(g_ge.vaddr);
     const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;
@@ -2932,7 +2932,7 @@ static void do_bezier(uint32_t data)
     Target t, hi;
     GpuState gs;
     if (f.through || ucount < 4 || vcount < 4 || udiv < 1 || vdiv < 1 || count > 64 * 64 ||
-        !prim_begin(&t, &hi, &gs, false))
+        !psp_display_draw_wanted() || !prim_begin(&t, &hi, &gs, false))
         goto advance;
     const uint8_t *vbase = psp_ge_ptr(g_ge.vaddr);
     const uint8_t *ibase = f.idx ? psp_ge_ptr(g_ge.iaddr) : NULL;

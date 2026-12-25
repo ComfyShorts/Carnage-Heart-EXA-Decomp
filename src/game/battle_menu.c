@@ -369,6 +369,10 @@ static struct {
     int soft_card;          /* Start Test Program's OKE in progress (port option), -1 none */
     int launched;           /* LAUNCH_*: the flow that built the battle, for its record */
     int match_team;         /* Matchmaking: the home team (battle side 0), a team card */
+    int okes_left;          /* yours still standing at the battle's end (FUN_0889df04) */
+    UiAsk reward;           /* the points dialog after a won battle, then music and script */
+    char reward_text[256];
+    bool after_field;       /* a second loss: the script hidden on Mission instead */
     char after_file[0x41], after_id[0x41]; /* its _succeed / _fail script, to play */
     bool overlay;           /* a hidden script plays over a screen drawn on its own */
     /* The mission screen (CBattleMissionMngr, see open_mission). */
@@ -462,6 +466,7 @@ static void build_mode_menu(void)
  * (group 0, FUN_0895e2fc) is 1, and with the "new" mark when it is 2. */
 static void build_story_menu(void)
 {
+    UiMenu old = g.mode;
     ui_menu_init_root(&g.mode, -8, 0x18 * 2); /* as Battle Mode's (FUN_08894664) */
     for (int i = 0; i < 6; i++) {
         int id = (int)gamedata_word(STORY_ITEMS + 4u * (uint32_t)i, (uint32_t)i);
@@ -476,6 +481,16 @@ static void build_story_menu(void)
     for (int i = 0; i < g.mode.count; i++)
         if (g.mode.item[i].id == 3)
             g.mode.cursor = i; /* Battle */
+    ui_menu_keep(&g.mode, &old);
+}
+
+/* Back on the hub or the Battle Mode menu. A lesson can add an item on any screen
+ * (lesson 27 adds the Shop from the Battle Arena), so Story Mode's is built again. */
+static void open_mode_menu(void)
+{
+    if (g.story)
+        build_story_menu();
+    ui_menu_open(&g.mode);
 }
 
 /* CBattleSelectMngr::setupTopMenu (FUN_088838f8): items 0-3 (Test Program, Mission,
@@ -485,9 +500,13 @@ static void build_story_menu(void)
  * Matchmaking, Battle Mode Mission. Mission is greyed, with help 0x15, while the
  * mission word is below 0 (FUN_08882d20). */
 #define SELECT_LIMIT 0x35
+#define TEST_LIMIT (SELECT_LIMIT + 4)   /* FUN_0893ae98 */
+#define FIELD_LIMIT (SELECT_LIMIT + 10) /* FUN_0893af44 */
+#define ARENA_LIMIT (SELECT_LIMIT + 15) /* FUN_0893b09c */
 
 static void build_select_menu(void)
 {
+    UiMenu old = g.select;
     top_menu(&g.select, 0);
     static const int k_help[4] = {0x10, 0x11, 0x12, 0x14};
     for (int id = 0; id < 4; id++) {
@@ -507,6 +526,17 @@ static void build_select_menu(void)
     }
     if (g.select.count == 0) /* the game reports "not exist enable top menu" */
         SDL_Log("[battle-menu] Battle: no item's menu word is on");
+    ui_menu_keep(&g.select, &old);
+}
+
+/* Battle's menu again after one of its screens: a lesson's script hidden on it plays
+ * then too (FUN_0888252c; lesson 8 hides one while the Test Program is open). */
+static void back_to_select(void)
+{
+    if (g.story)
+        build_select_menu();
+    ui_menu_open(&g.select);
+    battle_menu_field(0x32, 0);
 }
 
 /* The hub's Battle item and Battle Mode's (eTOP_MENU_TYPE 2): CBattleSelectFlow is
@@ -516,10 +546,7 @@ static void build_select_menu(void)
  * set it from OKE Configuration: tutorial04d, tutorial05c) left Mission greyed. */
 void battle_menu_open_select(void)
 {
-    int cursor = g.select.cursor;
     build_select_menu();
-    if (cursor >= 0 && cursor < g.select.count)
-        g.select.cursor = cursor;
     push(SCR_SELECT);
     ui_menu_open(&g.select);
     battle_menu_field(0x32, 0);
@@ -533,16 +560,41 @@ int battle_menu_select_state(int id)
     return -1;
 }
 
+/* In Network Play every PC must list the same items, whatever its own save has open. */
+static bool menu_listed(int word) { return g.net || savedata_menu_on(word); }
+
+/* An item of Battle's menus: its menu word's guide arrow and "new" mark. */
+static void limit_marks(UiMenuItem *it, int word)
+{
+    if (!it)
+        return;
+    it->guide = word + 1;
+    it->is_new = !g.net && savedata_menu_limit(word) == 2;
+}
+
+/* The chosen item isn't new any more (FUN_0893bc54, FUN_0893bdcc). */
+static void limit_seen(UiMenu *m, int word)
+{
+    if (g.net)
+        return;
+    savedata_menu_seen(word);
+    m->item[m->cursor].is_new = false;
+}
+
 /* CBattleTestMngr::setupTopMenu (FUN_08828db8): Select OKE to Test, Map, Test Time,
- * Damage Settings, Conditions, Start Test; text id + 3, help id + 0x39. */
+ * Damage Settings, Conditions, Start Test; text id + 3, help id + 0x39. The menu words
+ * (FUN_0893ae98) leave out Damage Settings and Conditions in Story Mode. */
 static void build_test_menu(void)
 {
+    UiMenu old = g.test;
     top_menu(&g.test, 0);
     for (int id = 0; id < 6; id++) {
+        if (!menu_listed(TEST_LIMIT + id))
+            continue;
         UiMenuItem *it = ui_menu_add(&g.test, s_test(id + 3), id, id + 0x39, PART_BF_MENB4, PART_BF_MENL4);
-        if (it) /* FUN_0893ae98: the lesson guide by FUN_0893c16c(5, 4 + id) */
-            it->guide = SELECT_LIMIT + 4 + id + 1;
+        limit_marks(it, TEST_LIMIT + id);
     }
+    ui_menu_keep(&g.test, &old);
     ui_popup_init(&g.side_popup, 0x8C, 0x19 + 2, 0x50);
     ui_popup_add(&g.side_popup, s_test(9), 0x3F);
     ui_popup_add(&g.side_popup, s_test(10), 0x40);
@@ -551,24 +603,90 @@ static void build_test_menu(void)
 /* setupFieldMenu (FUN_088291cc): Select Map, Map Size, Barricade; help 0x44-0x46. */
 static void build_field_menu(void)
 {
+    UiMenu old = g.field;
     top_menu(&g.field, 0);
     for (int i = 0; i < 3; i++) {
+        if (!menu_listed(FIELD_LIMIT + i))
+            continue;
         UiMenuItem *it = ui_menu_add(&g.field, s_test(11 + i), i, 0x44 + i, PART_BF_MENB4, PART_BF_MENL4);
-        if (it) /* FUN_0893af44: FUN_0893c16c(5, 10 + i) */
-            it->guide = SELECT_LIMIT + 10 + i + 1;
+        limit_marks(it, FIELD_LIMIT + i);
     }
+    ui_menu_keep(&g.field, &old);
 }
 
 /* CBattleArenaMngr::setupTopMenu (FUN_0880d424): Select Opponent, Select Team, Start
- * Battle Arena; help 0x2D-0x2F. */
+ * Battle Arena; help 0x2D-0x2F. Story Mode has no Select Team before lesson 42
+ * (FUN_0893b09c). */
 static void build_arena_menu(void)
 {
+    UiMenu old = g.arena;
     top_menu(&g.arena, 0);
     for (int i = 0; i < 3; i++) {
+        if (!menu_listed(ARENA_LIMIT + i))
+            continue;
         UiMenuItem *it = ui_menu_add(&g.arena, s_arena(3 + i), i, 0x2D + i, PART_BF_MENB4, PART_BF_MENL4);
-        if (it) /* FUN_0893b09c: FUN_0893c16c(5, 15 + i) */
-            it->guide = SELECT_LIMIT + 15 + i + 1;
+        limit_marks(it, ARENA_LIMIT + i);
     }
+    ui_menu_keep(&g.arena, &old);
+}
+
+#define ARENA_LEVELS 0x003C51B8u /* 0x08bc91b8: each Story Mode opponent's level (FUN_08808060) */
+
+/* FUN_0880ed88: Story Mode lists those of the first 50 opponents (S01-S50) that the
+ * lessons have opened (lesson_arena_level), Battle Mode the other 50 (B01-B50). */
+static void build_opponents(void)
+{
+    g.opp_count = 0;
+    int level = g.story ? lesson_arena_level() : 0;
+    for (int i = g.story ? 0 : 50; i < (g.story ? 50 : ARENA_COUNT); i++)
+        if (!g.story || (int)gamedata_word(ARENA_LEVELS + 4u * (uint32_t)i, 0) <= level)
+            g.opp_ids[g.opp_count++] = i;
+}
+
+static bool mission_oke_is_lesson(void);
+
+/* FUN_088846f0 / FUN_0889ce9c: the team exists and has members, all on cards in use. */
+static bool team_can_fight(int team)
+{
+    if (team < 0 || team >= savedata_teams_shown() || savedata_team_status(team) != 1)
+        return false;
+    for (int m = 0; m < TEAM_MEMBERS; m++) {
+        int card = savedata_team_member(team, m);
+        if (card >= 0 && !savedata_card_used(card))
+            return false;
+    }
+    return savedata_team_count(team) > 0;
+}
+
+/* FUN_0880c0d8: Start Battle Arena is greyed, with help 0x30 (0x31 in the early
+ * lessons), while the team can't be fielded (FUN_088846f0). Not done: the game also
+ * greys it, with help 0x2F, for a team that breaks the opponent's rules (FUN_088911ac). */
+static void arena_check(void)
+{
+    if (g.net)
+        return; /* Network Play answers on the button (update_arena) */
+    bool off = !team_can_fight(g.arena_team);
+    for (int i = 0; i < g.arena.count; i++)
+        if (g.arena.item[i].id == 2) {
+            g.arena.item[i].disabled = off;
+            g.arena.item[i].help = !off ? 0x2F : mission_oke_is_lesson() ? 0x31 : 0x30;
+        }
+}
+
+/* CBattleArenaMngr (FUN_0880cdf0): the menu and the opponents as the save has them now,
+ * and the team of the last visit or else the first (FUN_0880a51c). */
+static void open_arena(void)
+{
+    build_arena_menu();
+    if (!g.net) {
+        build_opponents();
+        if (g.arena_team < 0 || g.arena_team >= savedata_teams_shown())
+            g.arena_team = 0;
+    }
+    arena_check();
+    push(SCR_ARENA);
+    ui_menu_open(&g.arena);
+    battle_menu_field(0x35, 0);
 }
 
 /* The test teams' members (the save's battle teams, BATTLE_TEAM): card or -1. */
@@ -631,6 +749,8 @@ static void refresh_values(void)
 }
 
 static bool play_field(int field);
+static void build_mission_menu(void);
+static void mission_check(void);
 static bool stage_ok(int stage);
 static int stage_index(int stage);
 
@@ -664,10 +784,7 @@ static void menu_start(bool story, bool net)
     build_field_menu();
     build_arena_menu();
     g.arena_team = -1;
-    /* FUN_0880ed88: Story Mode lists the first 50 opponents (S01-S50), Battle Mode
-     * the other 50 (B01-B50); FUN_0880cdf0 starts on the first of them. */
-    for (int i = story ? 0 : 50; i < (story ? 50 : ARENA_COUNT); i++)
-        g.opp_ids[g.opp_count++] = i;
+    build_opponents(); /* FUN_0880cdf0 starts on the first of them */
     g.opponent = story ? 0 : 50;
     g.pic_set = g.pic_for = -1;
     refresh_values();
@@ -933,8 +1050,7 @@ static int update_net_host(float dt)
         if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
             UiMenuItem *it = &m->item[m->cursor];
             if (it->disabled) {
-                sound_se(SE_ERROR, 1.0f);
-                g.message = s_mode(0x16);
+                sound_se(SE_ERROR, 1.0f); /* only the sound (FUN_088829a0): the item's help stays */
             } else if (it->id == 0) { /* the Test Program (CBattleTestFlow) */
                 sound_se(SE_DECIDE, 1.0f);
                 normalize_test();
@@ -944,9 +1060,7 @@ static int update_net_host(float dt)
                 SDL_Log("[battle-menu] Network Play: the host opens the Test Program");
             } else if (it->id == 2) { /* CBattleArenaFlow: the CPU opponents, the room's teams */
                 sound_se(SE_DECIDE, 1.0f);
-                push(SCR_ARENA);
-                ui_menu_open(&g.arena);
-                battle_menu_field(0x35, 0);
+                open_arena();
                 SDL_Log("[battle-menu] Network Play: the host opens the Battle Arena");
             } else if (it->id == 3) { /* CMatchMakeFlow: the room's teams (S3) */
                 sound_se(SE_DECIDE, 1.0f);
@@ -1006,6 +1120,7 @@ static void net_enter(ScreenId s, const NetUi *u)
                     u->screen_ask_cursor);
         break;
     case SCR_ARENA:
+        arena_check();
         ui_menu_open(&g.arena);
         battle_menu_field(0x35, 0);
         break;
@@ -1224,6 +1339,7 @@ static const char *record_string(int rec, uint32_t off)
  * MATCHMAKE::UpdateResult for the result screen. */
 void battle_menu_battle_ended(const Battle *b)
 {
+    g.okes_left = b ? battle_team_alive(b, 0) : 0;
     if (g.launched != LAUNCH_MATCH || !b)
         return;
     MatchBattleResult r;
@@ -1248,33 +1364,121 @@ void battle_menu_battle_ended(const Battle *b)
     battle_result_set_ratings(r.rating_before, r.rating_after);
 }
 
+/* A game string with one %s and one %d, in that order (either may be missing), filled
+ * without handing the disc's text to printf. */
+static void fill_string(char *out, size_t cap, const char *fmt, const char *str, int number)
+{
+    size_t n = 0;
+    out[0] = 0;
+    while (fmt && *fmt && n + 1 < cap) {
+        if (fmt[0] == '%' && (fmt[1] == 's' || fmt[1] == 'd')) {
+            char num[16];
+            SDL_snprintf(num, sizeof num, "%d", number);
+            SDL_strlcpy(out + n, fmt[1] == 's' ? str ? str : "" : num, cap - n);
+            n += strlen(out + n);
+            fmt += 2;
+        } else {
+            out[n++] = *fmt++;
+            out[n] = 0;
+        }
+    }
+}
+
+/* The dialog with one button (CDialogWnd type 1), opened by battle_menu_resume. */
+#define TEAM_BATTLES 0x330 /* CTeamDataBase's battles and wins */
+#define TEAM_WINS 0x334
+
+/* CBattleArenaFlow's result (FUN_08808f98): a won battle gives gold with the whole
+ * team standing, silver with one OKE lost and bronze with two, and a third of the
+ * opponent's Victory Points for each step above the medal had before. The dialog
+ * (FUN_0880da38, FUN_0880acec) shows the medal and the points; nothing when the medal
+ * isn't better. */
+static void arena_reward(int result)
+{
+    savedata_team_word_add(g.arena_team, TEAM_BATTLES);
+    if (result != 0 || g.okes_left <= 0)
+        return;
+    savedata_team_word_add(g.arena_team, TEAM_WINS);
+    int lost = g.setup.count[0] - g.okes_left;
+    int medal = lost == 2 ? 1 : lost == 1 ? 2 : lost == 0 ? 3 : 0;
+    int steps = medal - savedata_arena_result(g.opponent);
+    if (medal == 0 || steps <= 0)
+        return;
+    int points = arena_points(g.opponent) / 3 * steps;
+    savedata_add_money(points);
+    savedata_set_arena_result(g.opponent, medal);
+    fill_string(g.reward_text, sizeof g.reward_text, s_arena(0x27), s_arena(0x2C - medal), points);
+    SDL_Log("[battle-menu] Battle Arena won: medal %d, %d Victory Points (now %d)", medal, points, savedata_money());
+}
+
+/* The hub's Shop item is on (FUN_0893a9fc's group 0, FUN_0893a7a0 with item 4). */
+static int mission_word(int rec, uint32_t off, int fallback);
+static bool hub_shop_on(void)
+{
+    for (int i = 0; i < 6; i++)
+        if (gamedata_word(STORY_ITEMS + 4u * (uint32_t)i, (uint32_t)i) == 4)
+            return savedata_menu_limit(i) != 0;
+    return false;
+}
+
+/* FUN_0881da8c, as the mission screen opens after a won battle: a lesson not done yet
+ * pays its record's Victory Points (+0x3CC, FUN_088873b8), and once the hub has the
+ * Shop a dialog says so (FUN_0881b174). The story's missions have none. */
+static void lesson_reward(int rec)
+{
+    if (rec < 0 || rec >= MISSION_COUNT || !lesson_battle_pays())
+        return;
+    int points = mission_word(rec, 0x3CC, 0);
+    savedata_add_money(points);
+    SDL_Log("[battle-menu] lesson battle won: %d Victory Points (now %d)", points, savedata_money());
+    if (points > 0 && hub_shop_on())
+        fill_string(g.reward_text, sizeof g.reward_text, s_mission(0x2B), NULL, points);
+}
+
 void battle_menu_battle_over(int result)
 {
+    g.reward_text[0] = 0;
+    g.after_field = false;
     /* The battle records each flow adds one to after its battle, whatever the result:
      * CBattleTestFlow (FUN_088234f8), CBattleArenaFlow (FUN_08808f98), CBattleMissionFlow
-     * (FUN_08818ff0). The arena's result and Victory Points (the rest of FUN_08808f98)
-     * aren't ported. */
+     * (FUN_08818ff0). In Network Play the arena pays nothing here: the game's own
+     * dialog says those points aren't saved (arena string 0x28). */
     if (g.launched == LAUNCH_TEST)
         savedata_record_add(REC_TEST_RUNS);
-    else if (g.launched == LAUNCH_ARENA)
+    else if (g.launched == LAUNCH_ARENA) {
         savedata_record_add(REC_ARENA);
-    else if (g.launched == LAUNCH_MISSION)
+        if (!g.net)
+            arena_reward(result);
+    } else if (g.launched == LAUNCH_MISSION) {
         savedata_record_add(REC_MISSIONS);
+        savedata_team_word_add(g.arena_team, TEAM_BATTLES); /* FUN_08818ff0 */
+        if (result == 0)
+            savedata_team_word_add(g.arena_team, TEAM_WINS);
+    }
     else if (g.launched == LAUNCH_MATCH) { /* CMatchMakeFlow mode 5 (FUN_08947f38), then mode 7 */
         savedata_record_add(REC_BATTLES);
         g.launched = LAUNCH_NONE;
         matchmake_battle_over(true);
         return;
     }
+    bool mission = g.launched == LAUNCH_MISSION;
     g.launched = LAUNCH_NONE;
-    if (!g.story)
+    if (!g.story || !mission)
         return;
     /* The record's script for a win (+0x3BC file, +0x3C0 name) or else (+0x3C4,
      * +0x3C8): the lesson battles' tutorialNN_succeed / _fail (FUN_08886e9c ..
-     * FUN_088871a8 into the battle's settings), played on the way back. */
+     * FUN_088871a8 into the battle's settings), played on the way back. The _fail one
+     * only the first time in a lesson (FUN_0889d554); after that the script hidden on
+     * the mission screen, if there is one (FUN_0881da8c). */
     int rec = g.mission_rec;
     g.after_file[0] = g.after_id[0] = 0;
-    if (rec >= 0 && rec < MISSION_COUNT) {
+    if (result == 0)
+        lesson_reward(rec);
+    else if (savedata_lesson_fail_shown())
+        g.after_field = true;
+    else
+        savedata_set_lesson_fail_shown(true);
+    if (rec >= 0 && rec < MISSION_COUNT && !g.after_field) {
         const char *file = record_string(rec, result == 0 ? 0x3BC : 0x3C4);
         const char *id = record_string(rec, result == 0 ? 0x3C0 : 0x3C8);
         if (file && id && *file && *id) {
@@ -1335,6 +1539,51 @@ bool battle_menu_field(int menu, int key)
     return true;
 }
 
+/* The script may have set the mission or switched menu items on (lesson 49 adds Energy to the open Hardware
+ * menu, lesson 42 Enter Team Name to Team Formation). */
+static void refresh_limits(void)
+{
+    if (!g.story)
+        return;
+    switch (top()) {
+    case SCR_MODE: build_story_menu(); break;
+    case SCR_MISSION: {
+        UiMenu old = g.mission;
+        build_mission_menu();
+        ui_menu_keep(&g.mission, &old);
+        mission_check();
+        break;
+    }
+    case SCR_TEST: build_test_menu(); break;
+    case SCR_ARENA:
+        build_arena_menu();
+        arena_check();
+        break;
+    case SCR_SELECT: build_select_menu(); break;
+    case SCR_TEAMFORM: team_menu_refresh(); break;
+    case SCR_OKECONFIG: oke_menu_refresh(); break;
+    default: break;
+    }
+}
+
+bool battle_menu_field_update(float dt)
+{
+    if (!g.overlay)
+        return false;
+    if (!scene_update(dt)) {
+        scene_stop();
+        g.overlay = false;
+        refresh_limits();
+    }
+    return true;
+}
+
+void battle_menu_field_draw(void)
+{
+    if (g.overlay)
+        scene_draw();
+}
+
 const BattleSetup *battle_menu_setup(void)
 {
     return &g.setup;
@@ -1348,6 +1597,18 @@ void battle_menu_movie_message(int status)
     g.replay_files = true;
 }
 
+static void after_battle_script(void)
+{
+    if (g.after_id[0]) {
+        if (scene_start(g.after_file, g.after_id))
+            push(SCR_SCENE);
+        g.after_file[0] = g.after_id[0] = 0;
+    } else if (g.after_field) {
+        play_field(FIELD_MISSION);
+    }
+    g.after_field = false;
+}
+
 void battle_menu_resume(void)
 {
     if (g.launched == LAUNCH_MATCH) { /* ended from the battle menu: no result (FUN_0889dedc set) */
@@ -1355,13 +1616,15 @@ void battle_menu_resume(void)
         g.launched = LAUNCH_NONE;
         matchmake_battle_over(false);
     }
-    music_menu();
-    g.message = NULL;
-    if (g.after_id[0]) {
-        if (scene_start(g.after_file, g.after_id))
-            push(SCR_SCENE);
-        g.after_file[0] = g.after_id[0] = 0;
+    if (g.reward_text[0]) { /* the music starts when it closes (FUN_0881b9c0, FUN_0880b720) */
+        music_stop();
+        sound_se(4, 1.0f);
+        ui_ask_open(&g.reward, g.reward_text, battle_yes_no(true), NULL, 0);
+    } else {
+        music_menu();
+        after_battle_script();
     }
+    g.message = NULL;
     if (g.story) { /* Mission's state */
         int cursor = g.select.cursor;
         build_select_menu();
@@ -1534,6 +1797,7 @@ static void build_arena_battle(void)
     float t = arena_float(g.opponent, 0x114); /* -> CBattleParam +8 (FUN_0887e2f8: 30-300) */
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 30.0f;
     s->map_size = stage_size(s->stage, 2);
+    s->condition = arena_condition(g.opponent); /* +0x11C (FUN_0887e1f4): 4 in every record */
     s->barricade = arena_barricade(g.opponent); /* +0x120 -> CBattleParam (FUN_0887e378) */
     s->arena = true;
     s->kind = BKIND_ARENA; /* FUN_088098e0 */
@@ -1590,7 +1854,10 @@ static void build_mission_record(int rec);
 
 static void build_mission_battle(void)
 {
-    build_mission_record(savedata_story_battle());
+    /* After a won lesson the script may have ended it (no mission, -1) with the screen
+     * still open: the game fights the record it holds again (FUN_08885148; kind 7). */
+    int rec = savedata_story_battle();
+    build_mission_record(rec >= 0 && rec < MISSION_COUNT ? rec : g.mis_rec);
 }
 
 void battle_menu_direct_mission(int rec)
@@ -1639,7 +1906,9 @@ static void build_mission_record(int rec)
     memcpy(&t, &tw, sizeof t);
     s->time_limit = t >= 30.0f && t <= 300.0f ? t : 300.0f;
     s->map_size = stage_size(s->stage, 2);
-    s->barricade = 1;
+    s->condition = SDL_clamp((int)gamedata_word(base + 0x11C, 4), 0, 6); /* FUN_0887e1f4 */
+    s->barricade = SDL_clamp((int)gamedata_word(base + 0x120, 1), 0, 2);
+    s->enemies_return = gamedata_word(base + 0x124, 0) == 1; /* with FUN_0887e288's 30 s */
     s->arena = true;
     /* CBattleMissionFlow sets kind 6 (FUN_08819478), whose menu has Quit. The owner's
      * PPSSPP screenshot of a Story Mode battle shows Restart and End Battle, kind 1's
@@ -1822,6 +2091,7 @@ static void mission_check(void)
 
 static void open_mission(void)
 {
+    savedata_story_test_lesson(savedata_lesson_current()); /* the test option --story-oke */
     /* The card shows the save's mission team (FUN_08884880 -> +0x40C04) when it is a
      * team the player has (FUN_08884608); without Select Team on the menu (the
      * lessons' missions) Start Mission fights with it. */
@@ -1867,7 +2137,7 @@ static int update_mission(void)
     } else if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 7 */
         sound_se(SE_CANCEL, 1.0f);
         pop();
-        ui_menu_open(&g.select);
+        back_to_select();
     }
     return 1;
 }
@@ -1952,18 +2222,18 @@ static int update_select(void)
         switch (ui_menu_id(m)) {
         case 0: /* CBattleTestFlow */
             normalize_test();
+            build_test_menu();
+            build_field_menu();
             push(SCR_TEST);
             ui_menu_open(&g.test);
             battle_menu_field(0x33, 0);
             break;
         case 2: /* CBattleArenaFlow */
-            push(SCR_ARENA);
-            ui_menu_open(&g.arena);
-            battle_menu_field(0x35, 0);
+            open_arena();
             break;
         case 1: /* CBattleMissionFlow (FUN_08880bc4 kind 4) */
-            if (m->item[m->cursor].disabled)
-                g.message = s_mode(0x16);
+            if (m->item[m->cursor].disabled) /* only a sound (FUN_088829a0): the item's help stays */
+                sound_se(SE_ERROR, 1.0f);
             else
                 open_mission();
             break;
@@ -1975,7 +2245,7 @@ static int update_select(void)
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
-        ui_menu_open(&g.mode);
+        open_mode_menu();
     }
     return 1;
 }
@@ -2291,7 +2561,7 @@ static int update_system(void)
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
-        ui_menu_open(&g.mode);
+        open_mode_menu();
     }
     return 1;
 }
@@ -2373,8 +2643,9 @@ static const char *net_test_refusal(void);
 static int update_test(void)
 {
     UiMenu *m = &g.test;
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
         sound_se(SE_DECIDE, 1.0f);
+        limit_seen(m, TEST_LIMIT + ui_menu_id(m));
         switch (ui_menu_id(m)) {
         case 0: /* FUN_08824970: the Enemy / Friend popup */
             open_side_popup();
@@ -2418,7 +2689,7 @@ static int update_test(void)
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
-        ui_menu_open(&g.select);
+        back_to_select();
     }
     return 1;
 }
@@ -2709,8 +2980,11 @@ static int update_arena(void)
 {
     UiMenu *m = &g.arena;
     arena_pics_update(1.0f / 60.0f);
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
+    if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0 && m->item[m->cursor].disabled) {
+        sound_se(SE_ERROR, 1.0f); /* FUN_0880e414: only the sound */
+    } else if (pad_pressed(PSP_CTRL_CIRCLE) && m->count > 0) {
         sound_se(SE_DECIDE, 1.0f);
+        limit_seen(m, ARENA_LIMIT + ui_menu_id(m));
         switch (ui_menu_id(m)) {
         case 0: { /* FUN_0880f1c8: the list opens on the chosen opponent */
             int at = 0, n = g.opp_count;
@@ -2755,7 +3029,7 @@ static int update_arena(void)
         sound_se(SE_CANCEL, 1.0f);
         arena_pics_close();
         pop();
-        ui_menu_open(&g.select);
+        back_to_select();
     }
     return 1;
 }
@@ -2810,6 +3084,7 @@ static int update_teams(void)
             if (g.teams_for_mission) /* FUN_088847f8: the save's mission team */
                 savedata_set_mission_team(g.team_cursor);
             g.teams_for_mission = false; /* the mission's: back to its menu (FUN_0881b478) */
+            arena_check();
             pop();
         }
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -2984,7 +3259,7 @@ static int update_stack(float dt)
     case SCR_TEAMFORM:
         if (!team_menu_update(dt)) {
             pop();
-            ui_menu_open(&g.mode);
+            open_mode_menu();
         }
         break;
     case SCR_OKECONFIG: {
@@ -2997,14 +3272,14 @@ static int update_stack(float dt)
         }
         if (!k) {
             pop();
-            ui_menu_open(&g.mode);
+            open_mode_menu();
         }
         break;
     }
     case SCR_SHOP:
         if (!shop_menu_update(dt)) {
             pop();
-            ui_menu_open(&g.mode);
+            open_mode_menu();
         }
         break;
     case SCR_MATCHMAKE: {
@@ -3023,19 +3298,14 @@ static int update_stack(float dt)
             matchmake_battle_over(false); /* FUN_08949e6c failed: mode 5 goes on as stopped */
         } else if (!r) {
             pop();
-            ui_menu_open(&g.select);
+            back_to_select();
         }
         break;
     }
     case SCR_LESSON:
         if (!lesson_screen_update(dt)) {
             pop();
-            int id = ui_menu_id(&g.mode);
-            build_story_menu(); /* the lessons add items */
-            for (int i = 0; i < g.mode.count; i++)
-                if (g.mode.item[i].id == id)
-                    g.mode.cursor = i;
-            ui_menu_open(&g.mode);
+            open_mode_menu(); /* the lessons add items */
         }
         break;
     case SCR_SCENE:
@@ -3046,6 +3316,7 @@ static int update_stack(float dt)
                 g.scene_then_save = false;
                 open_system_menu();
             }
+            refresh_limits();
         }
         break;
     }
@@ -3094,17 +3365,23 @@ int battle_menu_update(float dt)
         }
         return 1;
     }
-    if (g.overlay) { /* a screen's hidden script (battle_menu_field) takes the input */
-        if (!scene_update(dt)) {
-            scene_stop();
-            g.overlay = false;
-            if (g.story && top() == SCR_SELECT) { /* the script may have set the mission */
-                int cursor = g.select.cursor;
-                build_select_menu();
-                g.select.cursor = cursor;
-                ui_menu_open(&g.select);
-            }
+    if (g.reward.open) { /* the points dialog: circle or cross closes it */
+        fade_menus(dt);
+        if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
+            g.reward.open = false;
+            sound_se(SE_CANCEL, 1.0f);
+        } else {
+            ui_ask_update(&g.reward, dt);
         }
+        if (!g.reward.open) {
+            g.reward_text[0] = 0;
+            music_menu();
+            after_battle_script();
+        }
+        return 1;
+    }
+    if (g.overlay) { /* a screen's hidden script (battle_menu_field) takes the input */
+        battle_menu_field_update(dt);
         return 1;
     }
     if (g.net) {
@@ -4209,6 +4486,8 @@ void battle_menu_draw(void)
         draw_screen(g.stack[i], i == g.depth - 1);
     if (g.net && g.net_ask.open) /* Network Play's question or notice over the menu */
         ui_ask_draw(&g.net_ask);
+    if (g.reward.open)
+        ui_ask_draw(&g.reward);
     if (top() != SCR_SCENE) {
         MenuTitle titles[MENU_TITLE_MAX];
         menu_title_guide(guide_screen(), 0);

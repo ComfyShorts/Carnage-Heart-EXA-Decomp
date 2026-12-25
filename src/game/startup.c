@@ -416,6 +416,7 @@ static void main_loop(void)
     } else if (g_battle_mission >= 0) {
         savedata_new_game();
         savedata_story_preset();
+        savedata_story_test_team();
         battle_mode_start_mission(g_battle_mission);
         entrance_running = 2;
     } else if (g_story_step >= 0) {

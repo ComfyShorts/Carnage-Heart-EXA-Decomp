@@ -372,6 +372,20 @@ UiMenuItem *ui_menu_add(UiMenu *m, const char *text, int id, int help, int butto
  * CTopMenuWnd (FUN_08ad6f98) slides in from half its button picture's width to the
  * left (+0xa4, set in FUN_08ad62b0); CTopMenuWndRoot (FUN_08ad9630) from 0x78 to the
  * left. The port used to slide every menu 32 px over 1/6 s (a guess). */
+void ui_menu_keep(UiMenu *m, const UiMenu *old)
+{
+    if (old->count <= 0)
+        return;
+    int id = old->item[old->cursor].id;
+    for (int i = 0; i < m->count; i++)
+        if (m->item[i].id == id)
+            m->cursor = i;
+    m->fade = old->fade;
+    m->slide = old->slide;
+    m->active = old->active;
+    m->pulse_t = old->pulse_t;
+}
+
 void ui_menu_open(UiMenu *m)
 {
     float from;

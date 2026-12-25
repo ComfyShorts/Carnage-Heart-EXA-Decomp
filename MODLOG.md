@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Story Mode played through
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-story-play` (not merged)
+- **What changed:** Story Mode's lessons 27 and 49 no longer get stuck; scripts hidden on
+  OKE Configuration, Hardware and Battle play when you come back to them; menus list only
+  what the lessons have opened; lessons and the Battle Arena pay Victory Points and
+  medals; "Destroy Enemy OKEs" and "Ally Survival" decide battles as the game does, with
+  enemies coming back; the arena opens its opponents lesson by lesson. Test options
+  `--story-oke` and `--shots-only`. New tests `story_day_2` to `story_day_44`, more in
+  `battle_rules`.
+- **Why:** the later days had never been played to the end.
+- **Real or guess or not tested:** read from the export (functions in `docs/story.md`,
+  part 7, and `docs/battle.md`). Windows (40718c9): lesson days 2, 22, 36 and 44, the
+  menus, an arena battle and a full Ally Survival mission pass. Not compared with PPSSPP.
+  Lesson 9's script in the replay camera editor: not tested. Lesson 48's example OKE
+  loses its battle, cause not found. An arena battle in Battle Mode is now lost when the
+  time runs out with an enemy standing.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "story_day|battle_rules"`. By hand:
+  Story Mode from the start; after lesson 27's arena visit the Shop shows on the menu.
+- **Docs updated:** `docs/story.md`, `docs/battle.md`, `docs/DESIGN.md`, `README.md`,
+  `docs/mod-features/command-line-options.md`
+
 ## 2026-12-25: Battle movement: tanks roll, turn cut, walk cap, 0-frame poses
 
 - **Date:** 2026-12-25
