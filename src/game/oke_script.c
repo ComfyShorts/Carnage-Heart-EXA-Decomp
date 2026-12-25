@@ -569,44 +569,13 @@ static const OkeScripts *load(int body)
     return s;
 }
 
-bool oke_file_setup(int body, OkeFileSetup *out)
+char *oke_file_text(int body, long *size)
 {
-    memset(out, 0, sizeof *out);
     if (body < 0 || body > OKE_ID_MAX)
-        return false;
+        return NULL;
     uint32_t p = gamedata_word(OKE_FILE_TABLE + (uint32_t)body * 16, 0);
     const char *path = p ? gamedata_string(p) : NULL;
-    long size;
-    char *text = path ? read_text(path, &size) : NULL;
-    if (!text)
-        return false;
-    int section = 0;
-    char *save = NULL;
-    for (char *line = SDL_strtok_r(text, "\r\n", &save); line; line = SDL_strtok_r(NULL, "\r\n", &save)) {
-        if (line[0] == '!') {
-            section = !strcmp(line, "!PAINTCOLOR") ? 1 : !strcmp(line, "!EQUIPMENT") ? 2 : 0;
-            if (section == 1)
-                out->has_paint = true;
-            continue;
-        }
-        if (!strcmp(line, "END")) {
-            section = 0;
-            continue;
-        }
-        char *v;
-        if (section == 1 && !strcmp(line, "MAINCOLOR") && (v = SDL_strtok_r(NULL, "\r\n", &save)))
-            out->main = (uint32_t)SDL_strtoul(v, NULL, 16);
-        else if (section == 1 && !strcmp(line, "ACCENTCOLOR") && (v = SDL_strtok_r(NULL, "\r\n", &save)))
-            out->accent = (uint32_t)SDL_strtoul(v, NULL, 16);
-        else if (section == 1 && !strcmp(line, "SPECULAR") && (v = SDL_strtok_r(NULL, "\r\n", &save)))
-            out->specular = SDL_atoi(v);
-        else if (section == 2 && !strcmp(line, "WEAPON") && (v = SDL_strtok_r(NULL, "\r\n", &save))) {
-            if (out->n_weapons < 5)
-                out->weapons[out->n_weapons++] = SDL_atoi(v);
-        }
-    }
-    SDL_free(text);
-    return true;
+    return path ? read_text(path, size) : NULL;
 }
 
 const OkeScripts *oke_scripts_get(int body)

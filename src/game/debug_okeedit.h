@@ -1,5 +1,5 @@
 /* The debug menu's OKE EDIT (0x08bb44c0): the GLOBAL menu, LOAD, COLOR, EQUIPMENT,
- * EXT, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
+ * EXT, WRITE, the view and camera, END. See debug_okeedit.c and docs/mod-features/debug-menu.md. */
 #ifndef GAME_DEBUG_OKEEDIT_H
 #define GAME_DEBUG_OKEEDIT_H
 
@@ -13,6 +13,9 @@ void okeedit_open(void);
 bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick_ly);
 void okeedit_draw(void (*print)(int x, int y, const char *s));
 void okeedit_close(void);
+/* WRITE's folder in place of the data folder (NULL or "" for the data folder): for the
+ * test. */
+void okeedit_set_write_dir(const char *dir);
 
 /* For the test: open?, the object's mode (+0x14; -1 closed), the GLOBAL cursor, LOAD's
  * cursor and pattern, the OKE loaded (-1 none) and its pattern, the camera mode and its
@@ -30,5 +33,7 @@ uint32_t okeedit_colors(uint32_t *accent, int *specular, int weapons[5]);
 int okeedit_child_cursor(void);
 void okeedit_child_values(int color[7], int weapons[5]);
 void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form);
+/* The last file WRITE wrote ("" none yet). */
+const char *okeedit_written(void);
 
 #endif

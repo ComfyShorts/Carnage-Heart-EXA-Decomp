@@ -6,6 +6,34 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 3 (WRITE)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-3` (not merged)
+- **What changed:**
+  - `src/game/oke_data.c/.h` (new): the OKE data OKE EDIT works on (COkeEdit
+    +0x74B50): every field of a body file, read as FUN_0885bd14 reads it (with the
+    older WEAPON / BBOX / PARTS keys) and written as FUN_0885baa4 writes it.
+  - `src/game/debug_okeedit.c/.h`: LOAD reads the file into the OKE data (the paint
+    and weapons come from it; `oke_file_setup` removed). WRITE asks the Shift-JIS
+    question (drawn in the game's font), and Yes writes `data/okeedit/<name>.txt`
+    (the game: `host0:okeedit/<name>.txt`). WRITE's question draws no tool name, as
+    the game's mode 0xC.
+  - `src/game/oke_script.c/.h`: `oke_file_text` gives a body file's text.
+  - New test `oke_data`: all 37 body files read and written back; the `debug_menu`
+    test's WRITE checks. The `debug_menu` test now skips OKE EDIT without the disc
+    (it failed there before, also on main).
+- **Why:** the owner's "next" (OKE EDIT step 3 of the plan).
+- **Real or guess or not tested:** read from the export. Checked against the disc:
+  all 37 files come back identical from `!BODY` on, 29 of them whole (the other 8
+  list a sixth WEAPON line that the game's writer doesn't write). Port choice: the
+  folder (`data/okeedit/`). Nothing reads the written file (the game reads the pack).
+  Not tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 6 times, circle (OKE EDIT),
+  circle, circle (loads OT2), down, circle (WRITE), circle (Yes): look for
+  `data/okeedit/ot2.txt` next to the exe.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 2 (COLOR, EQUIPMENT, EXT)
 
 - **Date:** 2026-12-25

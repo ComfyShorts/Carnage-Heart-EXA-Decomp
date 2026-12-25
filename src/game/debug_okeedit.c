@@ -41,6 +41,10 @@
  * COLOR, EQUIPMENT and EXT (the second step): see color_step, equip_step, ext_step.
  * Each draws "*" at (0, 0x10 + 10 row) and its rows at x 0x10.
  *
+ * WRITE (the third step, GLOBAL case 4): the PSP message dialog with the Shift-JIS
+ * question 0x08c18fb0 (options 0x10: on Yes), mode 0xC; when it closes, Yes writes the
+ * OKE data (oke_data.c) as its body's text file (write_oke), then mode 1.
+ *
  * The view: COkeEdit's scene (as SYSTEM > OKE VIEW's: ambient 0xFF404040, the light at
  * (-5, 10, 5)) holds the OKE (a CBattleOke out of battle: it stands in pose 0, see OKE
  * VIEW in debug_menu.c), the three axis models (common/axis_b/g/r.gmo, colour
@@ -61,7 +65,8 @@
  *
  * Port choices, not the game's: the PSP's message dialog is drawn as a plain box in the
  * debug font (as UTILITY > MSGDIALOG's); the GLOBAL items that aren't ported yet say
- * "(NOT PORTED YET)"; EXT's values are only kept (the CBattleOke they set isn't
+ * "(NOT PORTED YET)"; WRITE's file goes to the port's data folder (write_oke); EXT's
+ * values are only kept (the CBattleOke they set isn't
  * ported here: ACTION and MOTION_TEST will read them). Not read: the order of the object's and the child's updates in a
  * frame (the port: the object first), the draw state of the axis models, and how the
  * game places a root bone's axis (the port: at the pose's root offset, where it draws
@@ -73,11 +78,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "font.h"
 #include "gamedata.h"
 #include "gmo.h"
+#include "oke_data.h"
 #include "oke_script.h"
 #include "okemodel.h"
 #include "gu.h"
+#include "portable.h"
 #include "psp_shim.h"
 #include "ui.h"
 
@@ -91,6 +99,7 @@
 #define OE_STR_PATTERN S(0x08c1811cu)
 #define OE_STR_LOAD_ASK S(0x08c18128u)
 #define OE_STR_END_ASK S(0x08c18ff8u)
+#define OE_STR_WRITE_ASK S(0x08c18fb0u) /* Shift-JIS: save the current state, overwriting? */
 #define OE_STR_CAMERA S(0x08c18e50u)
 #define OE_AXIS_R S(0x08c19034u)
 #define OE_AXIS_G S(0x08c19048u)
@@ -116,8 +125,9 @@ static const uint32_t k_cam_fmt[6] = {S(0x08c18e58u), S(0x08c18e70u), S(0x08c18e
 #define OE_STEP_TURN 0.7853982f /* L + d-pad: pi / 4 */
 #define OE_STEP_MOVE 5.0f       /* L + d-pad: 5 (0x08c18ee8, a double) */
 
-enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11 };
-enum { ITEM_LOAD = 3, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
+enum { M_START = 0, M_MENU = 1, M_END = 2, M_END_ASK = 3, M_LOAD = 8, M_COLOR = 9, M_EQUIP = 10, M_EXT = 11,
+       M_WRITE_ASK = 12 };
+enum { ITEM_LOAD = 3, ITEM_WRITE = 4, ITEM_COLOR = 5, ITEM_EQUIP = 6, ITEM_EXT = 7, ITEM_END = 9 };
 #define OE_NO_WEAPON 0x3C
 
 static struct {
@@ -153,6 +163,8 @@ static struct {
     int ext[4];
     int gravity, form;
     float altitude;
+    OkeData *data; /* COkeEdit +0x74B50: the body file held whole, for WRITE */
+    char written[1100]; /* the last file WRITE made, for the test */
     OkeModel *model;
     const OkeScripts *sc;
     Gmo *axis[3]; /* red, green, blue */
@@ -212,27 +224,31 @@ static void model_free(void)
     g.body = -1;
 }
 
-/* LOAD's Yes: the defaults (the COkeEdit ctor's OKE data, FUN_0885b590 with colours
- * 0xFF006464 / 0xFF640064, specular 2 and weapons 1), then the file (FUN_0885bd14),
- * the body and pattern, and the OKE drawn (FUN_0885b794). */
+/* LOAD's Yes: the defaults, then the file (FUN_0885bd14, oke_data.c), the body and
+ * pattern, and the OKE drawn (FUN_0885b794).
+ *
+ * The COkeEdit ctor's OKE data (FUN_0885b590): body 10, pattern 0, colours 0xFF006464 /
+ * 0xFF640064, specular 2, weapons 1, the rest at its ctors' values. */
+static void data_defaults(int body, int pattern)
+{
+    static const int ones[5] = {1, 1, 1, 1, 1};
+    oke_data_reset(g.data, body, pattern, 0xFF006464u, 0xFF640064u, 2, ones);
+}
+
 static void load_oke(int body, int pattern)
 {
     model_free();
-    g.main = 0xFF006464u;
-    g.accent = 0xFF640064u;
-    g.specular = 2;
-    for (int i = 0; i < OKEMODEL_WEAPON_SLOTS; i++)
-        g.weapons[i] = 1;
-    OkeFileSetup fs;
-    if (oke_file_setup(body, &fs)) {
-        if (fs.has_paint) {
-            g.main = fs.main;
-            g.accent = fs.accent;
-            g.specular = fs.specular;
-        }
-        for (int i = 0; i < fs.n_weapons && i < OKEMODEL_WEAPON_SLOTS; i++)
-            g.weapons[i] = fs.weapons[i];
+    data_defaults(body, pattern);
+    long size = 0;
+    char *text = oke_file_text(body, &size);
+    if (text) {
+        oke_data_parse(g.data, text);
+        SDL_free(text);
     }
+    g.main = g.data->main;
+    g.accent = g.data->accent;
+    g.specular = g.data->specular;
+    memcpy(g.weapons, g.data->weapons, sizeof g.weapons);
     g.body = body;
     g.pattern = pattern;
     g.sc = oke_scripts_get(body);
@@ -249,6 +265,8 @@ static void load_oke(int body, int pattern)
 void okeedit_close(void)
 {
     model_free();
+    SDL_free(g.data);
+    g.data = NULL;
     for (int i = 0; i < 3; i++) {
         gmo_free(g.axis[i]);
         g.axis[i] = NULL;
@@ -270,6 +288,16 @@ void okeedit_open(void)
     g.gravity = 0;
     g.form = 0;
     g.altitude = 0.0f;
+    g.data = SDL_malloc(sizeof *g.data);
+    if (!g.data) {
+        g.open = false;
+        return;
+    }
+    data_defaults(10, 0);
+    g.main = g.data->main;
+    g.accent = g.data->accent;
+    g.specular = g.data->specular;
+    memcpy(g.weapons, g.data->weapons, sizeof g.weapons);
     g.axis[0] = gmo_load(str(OE_AXIS_R));
     g.axis[1] = gmo_load(str(OE_AXIS_G));
     g.axis[2] = gmo_load(str(OE_AXIS_B));
@@ -506,6 +534,64 @@ static void ext_step(const DebugPad *pad)
     }
 }
 
+static char g_write_dir[1024]; /* the test's folder in place of the data folder */
+
+void okeedit_set_write_dir(const char *dir)
+{
+    snprintf(g_write_dir, sizeof g_write_dir, "%s", dir ? dir : "");
+}
+
+/* Makes each folder of `path` (up to its last separator) that isn't there yet. */
+static void make_folders(const char *path)
+{
+    char buf[1100];
+    snprintf(buf, sizeof buf, "%s", path);
+    for (char *c = buf + 1; *c; c++)
+        if (*c == '/' || *c == '\\') {
+            char keep = *c;
+            *c = 0;
+            if (!SDL_GetPathInfo(buf, NULL))
+                SDL_CreateDirectory(buf);
+            *c = keep;
+        }
+}
+
+/* WRITE's Yes (FUN_089ef198 mode 0xC): FUN_0885baa4 on the OKE data, to "host0:" and
+ * the body's file name (COkeFile, FUN_089f2bc4: okeedit/<body>.txt). host0: is the
+ * developers' PC; a retail PSP has none. The port writes the file in its data folder
+ * instead (data/okeedit/<body>.txt), never to the disc. The OKE data holds the paint
+ * COLOR kept and the weapons EQUIPMENT kept; before any load it is the ctor's (body
+ * 10, no parts, poses or scripts), as in the game. */
+static void write_oke(void)
+{
+    OkeData *d = g.data;
+    d->main = g.main;
+    d->accent = g.accent;
+    d->specular = g.specular;
+    memcpy(d->weapons, g.weapons, sizeof g.weapons);
+    const char *name = ptr_str(OE_FILE_TABLE, d->body, 16);
+    char path[1100];
+    if (g_write_dir[0])
+        snprintf(path, sizeof path, "%s/%s", g_write_dir, name);
+    else
+        portable_data_path(name, path, sizeof path);
+    size_t len = 0;
+    char *text = name[0] ? oke_data_write(d, &len) : NULL;
+    bool ok = false;
+    if (text) {
+        make_folders(path);
+        SDL_IOStream *f = SDL_IOFromFile(path, "wb");
+        if (f) {
+            ok = SDL_WriteIO(f, text, len) == len;
+            ok = SDL_CloseIO(f) && ok;
+        }
+    }
+    SDL_free(text);
+    if (ok)
+        snprintf(g.written, sizeof g.written, "%s", path);
+    SDL_Log("[debug] OKE EDIT: WRITE %s %s (%zu bytes)", ok ? "wrote" : "couldn't write", path, len);
+}
+
 /* FUN_089f114c */
 static void menu_step(const DebugPad *pad)
 {
@@ -525,6 +611,9 @@ static void menu_step(const DebugPad *pad)
         return;
     if (g.cursor == ITEM_LOAD) {
         load_open();
+    } else if (g.cursor == ITEM_WRITE) {
+        ask(str(OE_STR_WRITE_ASK), 0); /* options 0x10: starts on Yes */
+        g.mode = M_WRITE_ASK;
     } else if (g.cursor == ITEM_COLOR) {
         child_open(M_COLOR);
     } else if (g.cursor == ITEM_EQUIP) {
@@ -644,6 +733,15 @@ bool okeedit_step(float dt, const DebugPad *pad, uint8_t stick_lx, uint8_t stick
             g.mode = r == 1 ? M_END : M_MENU;
         break;
     }
+    case M_WRITE_ASK: {
+        int r = ask_step(pad);
+        if (r) {
+            if (r == 1)
+                write_oke();
+            g.mode = M_MENU;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -687,7 +785,9 @@ static void oe_text_draw(void (*print)(int x, int y, const char *s))
         }
         if (g.not_ported)
             print(480 - 8 * 17, 0, "(NOT PORTED YET)");
-    } else if (g.mode >= 4) {
+    } else if (g.mode >= 4 && g.mode != M_WRITE_ASK) {
+        /* FUN_089ef198's default case: modes 7 (ACTION) and 0xC (WRITE's question) have
+         * their own cases and draw no name */
         print(0, 0, ptr_str(OE_NAMES, g.cursor, 4));
     }
     if (g.mode == M_LOAD && !g.cam && g.ld_state == 1) {
@@ -750,6 +850,16 @@ static void ask_draw(void (*print)(int x, int y, const char *s))
     char line[64];
     int y = 96;
     const char *c = g.q_text ? g.q_text : "";
+    bool wide = false;
+    for (const unsigned char *u = (const unsigned char *)c; *u; u++)
+        wide |= *u >= 0x80;
+    if (wide) {
+        /* WRITE's question is Japanese (Shift-JIS), which the debug font can't show:
+         * the game's own font draws it (lines 18 apart). */
+        TextStyle st = text_style_native(0, 0, 2, 0xFFFFFFFFu, 0);
+        text_draw(c, &st, 40, 92, 0, NULL, NULL);
+        c = "";
+    }
     while (*c && y < 152) {
         size_t n = strcspn(c, "\n");
         if (n > 50)
@@ -970,3 +1080,4 @@ void okeedit_ext(int ext[4], int *gravity, int *altitude, int *form)
     if (form)
         *form = g.form;
 }
+const char *okeedit_written(void) { return g.written; }
