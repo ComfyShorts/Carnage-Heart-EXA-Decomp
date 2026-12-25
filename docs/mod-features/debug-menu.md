@@ -49,7 +49,7 @@ There are no sounds, as in the game.
 | DIALOG TEST | Works (see below) |
 | BRIEFING | Sets the save up for Story Mode at step 85 (one past the last step), with every menu item, every part, the first 14 maps and 32 OKE cards, then opens the Story Mode hub (see below) |
 | NET PLAY TEST | Opens Network Play's lobby with a Battle Mode game's set-up (see below) |
-| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END) and COLOR, EQUIPMENT and EXT work (see below). ASSEMBLY, MOTION, ACTION, WRITE and MOTION_TEST aren't ported yet |
+| OKE EDIT | The developers' OKE editor. Its frame (the GLOBAL menu, LOAD, the view with its camera, END) and COLOR, EQUIPMENT, EXT and WRITE work (see below). ASSEMBLY, MOTION, ACTION and MOTION_TEST aren't ported yet |
 | BATTLE SCENE | **Not ported yet** |
 | ADV TEST | Compiled out of the retail game (it does nothing there either) |
 | ADV DEBUG FLAG | Works: three debug switches (see below). An earlier version of this page said it calls an empty function: that was a misread (the call target is relative and is the tool's own set-up) |
@@ -407,8 +407,8 @@ only, unless the game's save is written later.
 
 The developers' OKE editor. It edits the same body files the game plays from (one per
 OKE type on the disc), so it works with the retail data. Its frame and the COLOR,
-EQUIPMENT and EXT tools are ported; the other tools come in later pull requests (the
-plan is in `docs/DESIGN.md`).
+EQUIPMENT, EXT and WRITE tools are ported; the other tools come in later pull requests
+(the plan is in `docs/DESIGN.md`).
 
 It opens in **LOAD**: the 37 OKE types by their short file names (OT2, NEG, JE ...) in
 two columns, with `PATTERN n` (the paint pattern) at the top.
@@ -421,8 +421,8 @@ two columns, with `PATTERN n` (the paint pattern) at the top.
 - **Cross** or **select** leave LOAD without loading.
 
 The **GLOBAL** menu lists the editor's tools. Up / down move the `*`; circle opens the
-tool. LOAD, COLOR, EQUIPMENT, EXT and END work; the others show `(NOT PORTED YET)` at
-the top right.
+tool. LOAD, WRITE, COLOR, EQUIPMENT, EXT and END work; the others show
+`(NOT PORTED YET)` at the top right.
 
 Each of COLOR, EQUIPMENT and EXT lists its values with a `*` on the chosen row. **Up /
 down** move the `*` (wrapping) and **left / right** change the value; holding them
@@ -442,6 +442,25 @@ repeats. They do nothing in the camera mode.
   screen: these values are for the editor's ACTION and MOTION_TEST tools, which aren't
   ported yet. They stay as set until you leave OKE EDIT, also across loads. **Cross**
   or **select** go back; circle does nothing here.
+
+**WRITE** asks, in Japanese, "Save the current state. This overwrites the saved data.
+OK?" (it starts on Yes). Yes writes the OKE's whole text file: the paint COLOR kept,
+the weapons EQUIPMENT kept, and the body, poses and scripts as loaded.
+
+- **Where it goes (a port choice):** the game writes to `host0:`, the developers' PC,
+  which a retail PSP doesn't have. The port writes the file into its own data folder
+  instead, at `data/okeedit/<name>.txt` next to the port (for example
+  `data/okeedit/ot2.txt` for OT2). It never writes to the disc or the ISO, and it
+  overwrites an earlier file of the same name without asking again.
+- **Nothing reads it back.** LOAD and battles keep reading the disc's files, as the
+  game does, so a written file changes nothing in the game. It is a copy you can look
+  at or keep.
+- Written before any load, it is the editor's empty start-up OKE (type 10, PD, written as `pd.txt`,
+  with no parts, poses or scripts), as in the game.
+- The file has the game's own layout. Most of the disc's files come back byte for
+  byte; some list a sixth WEAPON line, which the game doesn't write.
+- The question uses the game's font (the debug font has no Japanese) in the port's
+  plain box, with `[YES] NO` in English.
 **END** asks "Finish Editor. Progress that is not saved will be lost. OK?" (it starts
 on No); Yes goes back to the debug menu. The next time you open OKE EDIT it starts
 afresh, with nothing loaded.

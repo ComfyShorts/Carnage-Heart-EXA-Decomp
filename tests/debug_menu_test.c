@@ -20,6 +20,8 @@
 #include "psp_shim.h"
 #include "savedata.h"
 #include "debug_okeedit.h"
+#include "oke_script.h"
+#include <SDL3/SDL.h>
 #include "sound.h"
 
 static int fails;
@@ -770,198 +772,239 @@ int main(int argc, char **argv)
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 12, "back from Network Play on the same item");
     press(PSP_CTRL_CROSS);
 
-    /* OKE EDIT (0x08bb44c0): starts in LOAD with the GLOBAL cursor on LOAD */
-    debug_menu_start();
-    for (int i = 0; i < 6; i++)
-        press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_is_open() && okeedit_mode() == 0, "OKE EDIT opens (mode 0)");
-    press(0);
-    int pat = -1;
-    check(okeedit_mode() == 8 && okeedit_cursor() == 3 && okeedit_load_cursor(&pat) == 0 && pat == 0,
-          "mode 0 -> LOAD, GLOBAL cursor on LOAD (3), body 0 pattern 0");
-    press(0); /* LOAD's state 0 -> 1 */
-    press(PSP_CTRL_UP);
-    check(okeedit_load_cursor(NULL) == 0x24, "up from the first body wraps to the 37th");
-    press(PSP_CTRL_LEFT);
-    check(okeedit_load_cursor(NULL) == 0x24 - 0x13, "left moves a column");
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_RIGHT);
-    check(okeedit_load_cursor(NULL) == 0x12, "right from row 18 (the other column has no row 18): stays");
-    press(PSP_CTRL_RTRIGGER);
-    okeedit_load_cursor(&pat);
-    check(pat == 1, "R: the next pattern");
-    press(PSP_CTRL_LTRIGGER);
-    press(PSP_CTRL_LTRIGGER);
-    okeedit_load_cursor(&pat);
-    check(pat == 3, "L below 0 wraps to the body's last pattern (4 patterns)");
-    press(PSP_CTRL_DOWN);
-    okeedit_load_cursor(&pat);
-    check(pat == 0, "moving resets the pattern");
-    for (int i = 0; i < 0x13; i++)
-        press(PSP_CTRL_UP); /* back to body 0 */
-    check(okeedit_load_cursor(NULL) == 0, "body 0 again");
-    press(PSP_CTRL_CIRCLE);
-    int qc = -1;
-    check(okeedit_asking(&qc) && qc == 0, "circle asks Load OKE?, on Yes");
-    press(PSP_CTRL_RIGHT);
-    press(PSP_CTRL_CIRCLE);
-    press(0); /* the dialog's answer is read the frame after it closes */
-    check(!okeedit_asking(NULL) && okeedit_mode() == 8 && okeedit_body(NULL) == -1, "No: back to the list, nothing loaded");
-    press(PSP_CTRL_CIRCLE);
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    int wpn[5], spec = -1;
-    uint32_t acc = 0, mainc = okeedit_colors(&acc, &spec, wpn);
-    check(okeedit_body(&pat) == 0 && pat == 0 && okeedit_mode() == 1, "Yes: body 0 loaded, LOAD ends, the GLOBAL menu");
-    check(mainc == 0xFF305858u && acc == 0xFF640064u && spec == 1 && wpn[0] == 4 && wpn[1] == 49 && wpn[4] == 60,
-          "colours, specular and weapons from okeedit/ot2.txt's !PAINTCOLOR / !EQUIPMENT");
-    /* the camera mode */
-    float tg[3], rt[3], dd;
-    check(!okeedit_camera_mode(tg, rt, &dd) && dd == -16.0f && rt[1] > 3.14f, "camera starts: distance -16, y turn pi");
-    press(PSP_CTRL_START);
-    check(okeedit_camera_mode(NULL, NULL, NULL), "START: the camera mode");
-    DebugPad cp = {0, 0, 0, PSP_CTRL_UP, 0};
-    debug_menu_step_pad(0.5f, &cp);
-    okeedit_camera_mode(tg, rt, &dd);
-    check(rt[0] > 0.49f && rt[0] < 0.51f, "up held: the x turn grows by the frame's time");
-    DebugPad sq = {0, 0, 0, PSP_CTRL_SQUARE | PSP_CTRL_RIGHT, 0};
-    debug_menu_step_pad(0.25f, &sq);
-    okeedit_camera_mode(tg, NULL, NULL);
-    check(tg[0] > 0.24f && tg[0] < 0.26f, "square + right: the target's x");
-    DebugPad ci = {0, 0, 0, PSP_CTRL_CIRCLE | PSP_CTRL_UP, 0};
-    debug_menu_step_pad(0.5f, &ci);
-    okeedit_camera_mode(NULL, NULL, &dd);
-    check(dd > -15.01f && dd < -14.99f, "circle + up: the distance, 2 a second");
-    DebugPad ls = {0, PSP_CTRL_LEFT, 0, PSP_CTRL_LTRIGGER, 0};
-    debug_menu_step_pad(0.0f, &ls);
-    okeedit_camera_mode(NULL, rt, NULL);
-    check(rt[1] > 2.35f && rt[1] < 2.36f, "L + left: the y turn snapped to pi/4 steps, minus pi/4 (3/4 pi)");
-    DebugPad lc = {0, PSP_CTRL_DOWN, 0, PSP_CTRL_LTRIGGER | PSP_CTRL_CIRCLE, 0};
-    debug_menu_step_pad(0.0f, &lc);
-    okeedit_camera_mode(NULL, NULL, &dd);
-    check(dd == -20.0f, "L + circle + down: the distance snapped to 5, minus 5");
-    DebugPad big = {0, 0, 0, PSP_CTRL_UP, 0};
-    debug_menu_step_pad(3.0f, &big);
-    okeedit_camera_mode(NULL, rt, NULL);
-    check(rt[0] > -3.1416f && rt[0] < 3.1416f && rt[0] < 0.0f, "turns kept in -pi..pi");
-    press(PSP_CTRL_DOWN);
-    check(okeedit_cursor() == 3, "the menu doesn't move in the camera mode");
-    press(PSP_CTRL_START);
-    /* COLOR (GLOBAL 5): the loaded paint, 0..100 per colour, 0..4 specular */
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_mode() == 9, "COLOR opens (mode 9)");
-    press(0); /* state 0 -> 1 */
-    int cv[7], wv[5];
-    okeedit_child_values(cv, NULL);
-    check(cv[0] == 0x58 && cv[1] == 0x58 && cv[2] == 0x30 && cv[3] == 100 && cv[4] == 0 && cv[5] == 100 && cv[6] == 1,
-          "COLOR starts from the paint: main 88 88 48, accent 100 0 100, specular 1");
-    press(PSP_CTRL_RIGHT);
-    okeedit_child_values(cv, NULL);
-    check(cv[0] == 0x59, "right: MAIN R + 1");
-    press(PSP_CTRL_UP);
-    check(okeedit_child_cursor() == 6, "up from the first row wraps to SPECULAR");
-    for (int i = 0; i < 4; i++)
-        press(PSP_CTRL_RIGHT);
-    okeedit_child_values(cv, NULL);
-    check(cv[6] == 4, "SPECULAR stops at 4");
-    press(PSP_CTRL_CROSS);
-    mainc = okeedit_colors(&acc, &spec, NULL);
-    check(okeedit_mode() == 1 && mainc == 0xFF305858u && spec == 1, "cross: COLOR ends, the paint unchanged");
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    okeedit_child_values(cv, NULL);
-    check(okeedit_child_cursor() == 0 && cv[0] == 0x58, "opened again: row 0, from the paint");
-    press(PSP_CTRL_RIGHT);
-    press(PSP_CTRL_CIRCLE);
-    mainc = okeedit_colors(&acc, &spec, NULL);
-    check(okeedit_mode() == 1 && mainc == 0xFF305859u && acc == 0xFF640064u, "circle: COLOR keeps the new main colour");
-    /* EQUIPMENT (GLOBAL 6): circle doesn't keep, select / cross keeps */
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_mode() == 10, "EQUIPMENT opens (mode 10)");
-    press(0);
-    press(PSP_CTRL_RIGHT);
-    okeedit_child_values(NULL, wv);
-    check(wv[0] == 5, "right: weapon 1 + 1");
-    press(PSP_CTRL_CIRCLE);
-    okeedit_colors(NULL, NULL, wpn);
-    check(okeedit_mode() == 1 && wpn[0] == 4, "circle: EQUIPMENT ends, the OKE data keeps weapon 4");
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    okeedit_child_values(NULL, wv);
-    check(wv[0] == 4, "opened again: from the OKE data");
-    press(PSP_CTRL_UP);
-    press(PSP_CTRL_LEFT);
-    okeedit_child_values(NULL, wv);
-    check(okeedit_child_cursor() == 4 && wv[4] == 0x3B, "slot 5 (empty, 0x3C) minus 1: 0x3B");
-    press(PSP_CTRL_RIGHT);
-    okeedit_child_values(NULL, wv);
-    check(wv[4] == 0x3B, "right stops at 0x3B");
-    press(PSP_CTRL_CROSS);
-    okeedit_colors(NULL, NULL, wpn);
-    check(okeedit_mode() == 1 && wpn[4] == 0x3B && wpn[0] == 4, "cross: EQUIPMENT keeps the weapons");
-    /* EXT (GLOBAL 7): steps of 10 and 1, no circle */
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_mode() == 11, "EXT opens (mode 11)");
-    press(0);
-    int ev[4], grav = -1, alt = -1, form = -1;
-    okeedit_ext(ev, &grav, &alt, &form);
-    check(ev[0] == 100 && ev[1] == 0 && grav == 0 && alt == 0 && form == 0,
-          "EXT starts: weight 100, A 0, gravity A, altitude 0, 2LEG");
-    for (int i = 0; i < 7; i++)
+    /* OKE EDIT (0x08bb44c0): starts in LOAD with the GLOBAL cursor on LOAD. It loads
+     * the body files from the disc, so it is checked only with the disc. */
+    if (!have_disc)
+        printf("skip  no disc: OKE EDIT isn't checked\n");
+    else {
+        debug_menu_start();
+        for (int i = 0; i < 6; i++)
+            press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_is_open() && okeedit_mode() == 0, "OKE EDIT opens (mode 0)");
+        press(0);
+        int pat = -1;
+        check(okeedit_mode() == 8 && okeedit_cursor() == 3 && okeedit_load_cursor(&pat) == 0 && pat == 0,
+              "mode 0 -> LOAD, GLOBAL cursor on LOAD (3), body 0 pattern 0");
+        press(0); /* LOAD's state 0 -> 1 */
+        press(PSP_CTRL_UP);
+        check(okeedit_load_cursor(NULL) == 0x24, "up from the first body wraps to the 37th");
         press(PSP_CTRL_LEFT);
-    okeedit_ext(ev, NULL, NULL, NULL);
-    check(ev[0] == 50, "WEIGHT: minus 10, stops at 50");
-    press(PSP_CTRL_DOWN);
-    for (int i = 0; i < 11; i++)
-        press(PSP_CTRL_RIGHT);
-    okeedit_ext(ev, NULL, NULL, NULL);
-    check(ev[1] == 99, "A: plus 10, stops at 99");
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_DOWN);
-    for (int i = 0; i < 3; i++)
-        press(PSP_CTRL_RIGHT);
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_RIGHT);
-    press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_RIGHT);
-    okeedit_ext(NULL, &grav, &alt, &form);
-    check(grav == 2 && alt == 1 && form == 1, "GRAVITY stops at C, ALTITUDE + 1, FORM 4LEG");
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_mode() == 11, "circle doesn't end EXT");
-    press(PSP_CTRL_SELECT);
-    check(okeedit_mode() == 1, "select ends EXT");
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    okeedit_ext(ev, &grav, NULL, NULL);
-    check(ev[0] == 50 && grav == 2 && okeedit_child_cursor() == 0, "opened again: the values kept, row 0");
-    press(PSP_CTRL_CROSS);
-    for (int i = 0; i < 4; i++)
-        press(PSP_CTRL_UP); /* back to LOAD (3) */
-    /* END */
-    for (int i = 0; i < 6; i++)
+        check(okeedit_load_cursor(NULL) == 0x24 - 0x13, "left moves a column");
         press(PSP_CTRL_DOWN);
-    press(PSP_CTRL_CIRCLE);
-    check(okeedit_mode() == 3 && okeedit_asking(&qc) && qc == 1, "END asks Finish Editor?, on No");
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    check(okeedit_mode() == 1, "No: back to the menu");
-    press(PSP_CTRL_CIRCLE);
-    press(PSP_CTRL_LEFT);
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    check(okeedit_mode() == 2, "Yes: the end");
-    press(0);
-    check(!okeedit_is_open() && debug_menu_depth() == 1 && debug_menu_cursor() == 6, "back on the debug menu on OKE EDIT");
-    press(PSP_CTRL_CIRCLE);
-    press(0);
-    check(okeedit_body(NULL) == -1 && okeedit_mode() == 8, "opened again: nothing loaded, in LOAD");
-    debug_menu_start();
+        press(PSP_CTRL_RIGHT);
+        check(okeedit_load_cursor(NULL) == 0x12, "right from row 18 (the other column has no row 18): stays");
+        press(PSP_CTRL_RTRIGGER);
+        okeedit_load_cursor(&pat);
+        check(pat == 1, "R: the next pattern");
+        press(PSP_CTRL_LTRIGGER);
+        press(PSP_CTRL_LTRIGGER);
+        okeedit_load_cursor(&pat);
+        check(pat == 3, "L below 0 wraps to the body's last pattern (4 patterns)");
+        press(PSP_CTRL_DOWN);
+        okeedit_load_cursor(&pat);
+        check(pat == 0, "moving resets the pattern");
+        for (int i = 0; i < 0x13; i++)
+            press(PSP_CTRL_UP); /* back to body 0 */
+        check(okeedit_load_cursor(NULL) == 0, "body 0 again");
+        press(PSP_CTRL_CIRCLE);
+        int qc = -1;
+        check(okeedit_asking(&qc) && qc == 0, "circle asks Load OKE?, on Yes");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        press(0); /* the dialog's answer is read the frame after it closes */
+        check(!okeedit_asking(NULL) && okeedit_mode() == 8 && okeedit_body(NULL) == -1, "No: back to the list, nothing loaded");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        int wpn[5], spec = -1;
+        uint32_t acc = 0, mainc = okeedit_colors(&acc, &spec, wpn);
+        check(okeedit_body(&pat) == 0 && pat == 0 && okeedit_mode() == 1, "Yes: body 0 loaded, LOAD ends, the GLOBAL menu");
+        check(mainc == 0xFF305858u && acc == 0xFF640064u && spec == 1 && wpn[0] == 4 && wpn[1] == 49 && wpn[4] == 60,
+              "colours, specular and weapons from okeedit/ot2.txt's !PAINTCOLOR / !EQUIPMENT");
+        /* the camera mode */
+        float tg[3], rt[3], dd;
+        check(!okeedit_camera_mode(tg, rt, &dd) && dd == -16.0f && rt[1] > 3.14f, "camera starts: distance -16, y turn pi");
+        press(PSP_CTRL_START);
+        check(okeedit_camera_mode(NULL, NULL, NULL), "START: the camera mode");
+        DebugPad cp = {0, 0, 0, PSP_CTRL_UP, 0};
+        debug_menu_step_pad(0.5f, &cp);
+        okeedit_camera_mode(tg, rt, &dd);
+        check(rt[0] > 0.49f && rt[0] < 0.51f, "up held: the x turn grows by the frame's time");
+        DebugPad sq = {0, 0, 0, PSP_CTRL_SQUARE | PSP_CTRL_RIGHT, 0};
+        debug_menu_step_pad(0.25f, &sq);
+        okeedit_camera_mode(tg, NULL, NULL);
+        check(tg[0] > 0.24f && tg[0] < 0.26f, "square + right: the target's x");
+        DebugPad ci = {0, 0, 0, PSP_CTRL_CIRCLE | PSP_CTRL_UP, 0};
+        debug_menu_step_pad(0.5f, &ci);
+        okeedit_camera_mode(NULL, NULL, &dd);
+        check(dd > -15.01f && dd < -14.99f, "circle + up: the distance, 2 a second");
+        DebugPad ls = {0, PSP_CTRL_LEFT, 0, PSP_CTRL_LTRIGGER, 0};
+        debug_menu_step_pad(0.0f, &ls);
+        okeedit_camera_mode(NULL, rt, NULL);
+        check(rt[1] > 2.35f && rt[1] < 2.36f, "L + left: the y turn snapped to pi/4 steps, minus pi/4 (3/4 pi)");
+        DebugPad lc = {0, PSP_CTRL_DOWN, 0, PSP_CTRL_LTRIGGER | PSP_CTRL_CIRCLE, 0};
+        debug_menu_step_pad(0.0f, &lc);
+        okeedit_camera_mode(NULL, NULL, &dd);
+        check(dd == -20.0f, "L + circle + down: the distance snapped to 5, minus 5");
+        DebugPad big = {0, 0, 0, PSP_CTRL_UP, 0};
+        debug_menu_step_pad(3.0f, &big);
+        okeedit_camera_mode(NULL, rt, NULL);
+        check(rt[0] > -3.1416f && rt[0] < 3.1416f && rt[0] < 0.0f, "turns kept in -pi..pi");
+        press(PSP_CTRL_DOWN);
+        check(okeedit_cursor() == 3, "the menu doesn't move in the camera mode");
+        press(PSP_CTRL_START);
+        /* COLOR (GLOBAL 5): the loaded paint, 0..100 per colour, 0..4 specular */
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 9, "COLOR opens (mode 9)");
+        press(0); /* state 0 -> 1 */
+        int cv[7], wv[5];
+        okeedit_child_values(cv, NULL);
+        check(cv[0] == 0x58 && cv[1] == 0x58 && cv[2] == 0x30 && cv[3] == 100 && cv[4] == 0 && cv[5] == 100 && cv[6] == 1,
+              "COLOR starts from the paint: main 88 88 48, accent 100 0 100, specular 1");
+        press(PSP_CTRL_RIGHT);
+        okeedit_child_values(cv, NULL);
+        check(cv[0] == 0x59, "right: MAIN R + 1");
+        press(PSP_CTRL_UP);
+        check(okeedit_child_cursor() == 6, "up from the first row wraps to SPECULAR");
+        for (int i = 0; i < 4; i++)
+            press(PSP_CTRL_RIGHT);
+        okeedit_child_values(cv, NULL);
+        check(cv[6] == 4, "SPECULAR stops at 4");
+        press(PSP_CTRL_CROSS);
+        mainc = okeedit_colors(&acc, &spec, NULL);
+        check(okeedit_mode() == 1 && mainc == 0xFF305858u && spec == 1, "cross: COLOR ends, the paint unchanged");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        okeedit_child_values(cv, NULL);
+        check(okeedit_child_cursor() == 0 && cv[0] == 0x58, "opened again: row 0, from the paint");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        mainc = okeedit_colors(&acc, &spec, NULL);
+        check(okeedit_mode() == 1 && mainc == 0xFF305859u && acc == 0xFF640064u, "circle: COLOR keeps the new main colour");
+        /* EQUIPMENT (GLOBAL 6): circle doesn't keep, select / cross keeps */
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 10, "EQUIPMENT opens (mode 10)");
+        press(0);
+        press(PSP_CTRL_RIGHT);
+        okeedit_child_values(NULL, wv);
+        check(wv[0] == 5, "right: weapon 1 + 1");
+        press(PSP_CTRL_CIRCLE);
+        okeedit_colors(NULL, NULL, wpn);
+        check(okeedit_mode() == 1 && wpn[0] == 4, "circle: EQUIPMENT ends, the OKE data keeps weapon 4");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        okeedit_child_values(NULL, wv);
+        check(wv[0] == 4, "opened again: from the OKE data");
+        press(PSP_CTRL_UP);
+        press(PSP_CTRL_LEFT);
+        okeedit_child_values(NULL, wv);
+        check(okeedit_child_cursor() == 4 && wv[4] == 0x3B, "slot 5 (empty, 0x3C) minus 1: 0x3B");
+        press(PSP_CTRL_RIGHT);
+        okeedit_child_values(NULL, wv);
+        check(wv[4] == 0x3B, "right stops at 0x3B");
+        press(PSP_CTRL_CROSS);
+        okeedit_colors(NULL, NULL, wpn);
+        check(okeedit_mode() == 1 && wpn[4] == 0x3B && wpn[0] == 4, "cross: EQUIPMENT keeps the weapons");
+        /* EXT (GLOBAL 7): steps of 10 and 1, no circle */
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 11, "EXT opens (mode 11)");
+        press(0);
+        int ev[4], grav = -1, alt = -1, form = -1;
+        okeedit_ext(ev, &grav, &alt, &form);
+        check(ev[0] == 100 && ev[1] == 0 && grav == 0 && alt == 0 && form == 0,
+              "EXT starts: weight 100, A 0, gravity A, altitude 0, 2LEG");
+        for (int i = 0; i < 7; i++)
+            press(PSP_CTRL_LEFT);
+        okeedit_ext(ev, NULL, NULL, NULL);
+        check(ev[0] == 50, "WEIGHT: minus 10, stops at 50");
+        press(PSP_CTRL_DOWN);
+        for (int i = 0; i < 11; i++)
+            press(PSP_CTRL_RIGHT);
+        okeedit_ext(ev, NULL, NULL, NULL);
+        check(ev[1] == 99, "A: plus 10, stops at 99");
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_DOWN);
+        for (int i = 0; i < 3; i++)
+            press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_RIGHT);
+        okeedit_ext(NULL, &grav, &alt, &form);
+        check(grav == 2 && alt == 1 && form == 1, "GRAVITY stops at C, ALTITUDE + 1, FORM 4LEG");
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 11, "circle doesn't end EXT");
+        press(PSP_CTRL_SELECT);
+        check(okeedit_mode() == 1, "select ends EXT");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        okeedit_ext(ev, &grav, NULL, NULL);
+        check(ev[0] == 50 && grav == 2 && okeedit_child_cursor() == 0, "opened again: the values kept, row 0");
+        press(PSP_CTRL_CROSS);
+        for (int i = 0; i < 4; i++)
+            press(PSP_CTRL_UP); /* back to LOAD (3) */
+        /* WRITE (GLOBAL 4): asks (on Yes), then writes the OKE data as okeedit/ot2.txt in
+         * the port's folder (here the test's, by the test program) */
+        char wdir[1024];
+        snprintf(wdir, sizeof wdir, "%stest-okeedit-write", SDL_GetBasePath() ? SDL_GetBasePath() : "./");
+        okeedit_set_write_dir(wdir);
+        press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 12 && okeedit_asking(&qc) && qc == 0, "WRITE asks (starts on Yes)");
+        press(PSP_CTRL_RIGHT);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(okeedit_mode() == 1 && !okeedit_written()[0], "No: back to GLOBAL, nothing written");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        const char *wp = okeedit_written();
+        check(okeedit_mode() == 1 && strstr(wp, "okeedit/ot2.txt") != NULL, "Yes: okeedit/ot2.txt written, back to GLOBAL");
+        {
+            size_t wl = 0;
+            char *wt = wp[0] ? SDL_LoadFile(wp, &wl) : NULL;
+            static const char paint[] = "!PAINTCOLOR\nMAINCOLOR\nFF305859\nACCENTCOLOR\nFF640064\nSPECULAR\n1\nEND\n";
+            check(wt && !strncmp(wt, paint, sizeof paint - 1),
+                  "the file has the paint COLOR kept");
+            check(wt && strstr(wt, "!EQUIPMENT\nWEAPON\n4\nWEAPON\n49\nWEAPON\n60\nWEAPON\n60\nWEAPON\n59\nEND\n!BODY\n"),
+                  "and the weapons EQUIPMENT kept");
+            long dl = 0;
+            char *disc_text = have_disc ? oke_file_text(0, &dl) : NULL;
+            const char *wb = wt ? strstr(wt, "!BODY\n") : NULL, *db = disc_text ? strstr(disc_text, "!BODY\n") : NULL;
+            check(wb && db && !strcmp(wb, db), "from !BODY on, the same text as the disc's ot2.txt");
+            SDL_free(disc_text);
+            SDL_free(wt);
+            if (wp[0])
+                remove(wp);
+        }
+        okeedit_set_write_dir(NULL);
+        press(PSP_CTRL_UP); /* back to LOAD (3) */
+        /* END */
+        for (int i = 0; i < 6; i++)
+            press(PSP_CTRL_DOWN);
+        press(PSP_CTRL_CIRCLE);
+        check(okeedit_mode() == 3 && okeedit_asking(&qc) && qc == 1, "END asks Finish Editor?, on No");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(okeedit_mode() == 1, "No: back to the menu");
+        press(PSP_CTRL_CIRCLE);
+        press(PSP_CTRL_LEFT);
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(okeedit_mode() == 2, "Yes: the end");
+        press(0);
+        check(!okeedit_is_open() && debug_menu_depth() == 1 && debug_menu_cursor() == 6, "back on the debug menu on OKE EDIT");
+        press(PSP_CTRL_CIRCLE);
+        press(0);
+        check(okeedit_body(NULL) == -1 && okeedit_mode() == 8, "opened again: nothing loaded, in LOAD");
+        debug_menu_start();
+    }
 
     /* 'F': a top bar of five pixels, read with the lowest bit on the left */
     check(debug_font_row('F', 0) != 0, "the font has an F");

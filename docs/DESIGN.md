@@ -2243,6 +2243,10 @@ Pull requests, one per step, each tested on Windows:
    pull request: EXT's values are kept for steps 5 and 6 (nothing reads them yet).
 3. WRITE: the game writes the body text file; the port writes it to a port folder
    (never to the disc), which is a port choice and gets a docs/mod-features page.
+   Done in the third pull request: `src/game/oke_data.c` holds the body file whole
+   (the game's OKE data, read by FUN_0885bd14 and written by FUN_0885baa4), the file
+   goes to `data/okeedit/<name>.txt`, and the debug-menu page documents it. Steps 4
+   and 5 edit the same OKE data.
 4. ASSEMBLY (bones and parts), in more than one PR if it is large.
 5. MOTION and MOTION_TEST (poses and scripts).
 6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
