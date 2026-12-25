@@ -537,6 +537,11 @@ void gmo_set_material_hidden(Gmo *g, int material, bool hidden)
         g->materials[material].hidden = hidden;
 }
 
+uint32_t gmo_tint(const Gmo *g)
+{
+    return g && g->tint ? g->tint : 0xFFFFFFFFu;
+}
+
 void gmo_set_tint(Gmo *g, uint32_t abgr)
 {
     if (g)

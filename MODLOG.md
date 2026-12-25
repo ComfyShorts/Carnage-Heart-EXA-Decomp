@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 4b (ASSEMBLY's BIND, the red bone)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-4b` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c`: ASSEMBLY's BIND (mode 5: the six turn-limit rows,
+    the keys, the three arcs) and its "all 45 degrees" question (mode 0x13). The chosen
+    bone is drawn red in ASSEMBLY, which step 4a missed.
+  - `src/game/okemodel.c/.h`: `okemodel_set_bone_color` (COkeObject::SetBoneColor).
+  - `src/game/gmo.c/.h`: `gmo_tint` (the model colour, to put it back).
+  - `tests/debug_menu_test.c`: 9 BIND checks; WRITE's file has the 45-degree limits.
+  - `docs/DESIGN.md`: step 4 now has 4a-4d (BIND moved here; the lists are 4c).
+- **Why:** the owner's "next" (step 4b).
+- **Real or guess or not tested:** read from the export and machine code
+  (FUN_08ba784c, FUN_08b22774 for the arc, the rotations FUN_08b79e5c / FUN_08b797e4,
+  FUN_089ef198 for the colours). Port choices: the bone colour is drawn with the
+  port's model tint (the colour multiply the model colour uses); how the game draws a
+  bone's colour (the GMO node's +0x2C) wasn't traced to the GE. A bone without a
+  parent gets its arcs at the pose's root. Not ported: BIND's turn of the bone on
+  screen (open, see DESIGN.md). Cloud screenshots checked; not tested on Windows yet.
+  Not compared with PPSSPP.
+- **How to test:** OKE EDIT, load OT2, ASSEMBLY (see the 4a entry): the chosen bone
+  is red. Menu down 4 times, circle (BIND): six rows and coloured fans on the bone.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 4a (ASSEMBLY's first part)
 
 - **Date:** 2026-12-25
