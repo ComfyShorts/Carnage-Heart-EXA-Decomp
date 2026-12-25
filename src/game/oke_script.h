@@ -275,18 +275,17 @@ typedef struct OkeMotion {
      * sets it every frame to point the weapon mounts and the turret at the target. */
     float ext_w[OKE_BONES];
     float ext_q[OKE_BONES][4];
+    int walk_cap; /* +0xB684: the poses left for which the walk is kept under 200 km/h */
     /* From here on OKE EDIT's only: battle_hash.c leaves these out.
      * The walk's move of the last step (+0xb5c0): field x, up, field y. */
     float walk[3];
     /* OKE EDIT's S PLAY (oke_motion_list_*) and MOTION_TEST (oke_motion_set_script,
      * oke_motion_action): the commands run by the letter where the battle's port takes a
      * short cut, see run_script. pose_type is the body's and the layer's script's type
-     * (+0x188); wdone CBattleOkeAction +0xC; walk_cap +0xB684, the poses for which the
-     * walk is kept under 200 km/h. */
+     * (+0x188); wdone CBattleOkeAction +0xC. */
     bool solo;
     int pose_type[2];
     bool wdone;
-    int walk_cap;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);

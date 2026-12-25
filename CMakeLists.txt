@@ -469,6 +469,9 @@ set_tests_properties(battle_turn_speed PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_walk_speed COMMAND chexa-battle-test --walk-speed -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_walk_speed PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_move_rules COMMAND chexa-battle-test --move-rules -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_move_rules PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_fire_turn COMMAND chexa-battle-test --fire-turn -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_fire_turn PROPERTIES SKIP_RETURN_CODE 77)

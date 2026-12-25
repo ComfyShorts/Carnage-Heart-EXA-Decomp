@@ -663,6 +663,19 @@ static void end_pushes(OkeMotion *m)
         m->attack_t[i] = 0.0f;
 }
 
+/* The rest of SetScript (FUN_0884321c), once the new body script is in: the walk is
+ * kept under 200 km/h for its first two poses (+0xb684 = 2), and the turn the body still
+ * has is cut to 0.4 (+0xb700) when FUN_0884cee8's category 3 holds: a jump script (0xf-0x17)
+ * or, whatever the body script, a fire script (0x2a-0x2e) on the weapon layer. The idle
+ * script that follows a finished one doesn't come this way (FUN_088595f4). */
+static void script_set(OkeMotion *m)
+{
+    m->walk_cap = 2;
+    int top = m->wscript >= 0 ? m->wscript : m->script;
+    if ((m->script >= 0xf && m->script <= 0x17) || (top >= 0x2a && top <= 0x2e))
+        m->omega *= 0.4f;
+}
+
 void oke_motion_start(OkeMotion *m, int script)
 {
     if (!m->s || script < 0 || script >= OKE_SCRIPTS)
@@ -678,6 +691,7 @@ void oke_motion_start(OkeMotion *m, int script)
     memset(m->trigger, 0, sizeof m->trigger);
     m->trigger_pod = 0;
     m->loop_key = 0;
+    script_set(m);
 }
 
 void oke_motion_stop(OkeMotion *m)
@@ -687,6 +701,7 @@ void oke_motion_stop(OkeMotion *m)
         m->script = 0;
         m->pc = 0;
         m->wait = 0.0f;
+        script_set(m);
     }
 }
 
@@ -949,9 +964,6 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
             break;
         default:
             if (c->cmd < 0x200 && m->solo) {
-                /* A pose of 0 frames has no blend (FUN_08a6cd6c: s stays 0) and no wait
-                 * (FUN_0884922c), so the body stays as it is and the next command runs in
-                 * the same frame. The battle's code below waits a frame for one instead. */
                 if (m->walk_cap > 0)
                     m->walk_cap--;
                 if (m->pose_type[layer] == 1 || m->pose_type[layer] == 3) {
@@ -973,6 +985,9 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
                 (*pcp)++;
                 break;
             }
+            /* A pose of 0 frames has no blend (FUN_08a6cd6c: s stays 0) and no wait
+             * (FUN_0884922c), so the body stays as it is and the next command runs in the
+             * same frame: the aiming pose of the fire scripts at fire setting 1. */
             if (c->cmd < 0x200 && layer) {
                 /* FUN_088486e0 with layer 1 -> FUN_08a6c240: the layer starts from the
                  * skeleton as it stands (both layers included) and goes on (+0x1468 = 0).
@@ -982,14 +997,22 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
                 m->wblend_total = m->wblend_left = t;
                 m->wblend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
                 m->wlayer = true;
-                *wait = t > 0.0f ? t : 1.0f / 30.0f;
-                return;
+                if (m->walk_cap > 0)
+                    m->walk_cap--; /* FUN_088486e0, for either layer's poses */
+                if (t > 0.0f) {
+                    *wait = t;
+                    return;
+                }
+                (*pcp)++;
+                break;
             }
             if (c->cmd < 0x200) {
                 /* A pose (FUN_088486e0) first applies a queued turn (FUN_08848844);
                  * on the idle script that starts the turn script itself. */
-                if (queued_turn(m, t))
+                if (queued_turn(m, t)) {
+                    m->walk_cap--; /* the turn script's 2, less this pose */
                     return;
+                }
                 /* Blend from where the body stands to the pose over the frames,
                  * and wait until it's done (FUN_0884922c). */
                 m->from = m->cur;
@@ -998,13 +1021,14 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
                 /* FUN_08a6c2b8: values 1 and 3 add sin(s pi) x 0.2 / -0.2; 2 and 4
                  * store 0.4 / -0.4 without the flag the blend reads. */
                 m->blend_kick = c->value == 1 ? 0.2f : c->value == 3 ? -0.2f : 0.0f;
-                if (t <= 0.0f) {
-                    OkeSkel to;
-                    oke_skel_pose(m->s, m->pose, &to);
-                    skel_blend(&m->from, &to, 1.0f, pose_skip(m->s, m->pose), &m->cur);
+                if (m->walk_cap > 0)
+                    m->walk_cap--;
+                if (t > 0.0f) {
+                    *wait = t;
+                    return;
                 }
-                *wait = t > 0.0f ? t : 1.0f / 30.0f;
-                return;
+                (*pcp)++;
+                break;
             }
             (*pcp)++; /* 0x207/0x20c/0x20d: not modelled */
             break;
@@ -1037,9 +1061,9 @@ static void blend_step(OkeMotion *m, float st)
     OkeSkel to;
     oke_skel_pose(m->s, m->pose, &to);
     uint32_t skip = pose_skip(m->s, m->pose);
-    if (m->solo && m->blend_total <= 0.0f) {
+    if (m->blend_total <= 0.0f) {
         m->cur = m->from; /* a pose of 0 frames: no blend */
-    } else if (m->blend_left <= 0.0f || m->blend_total <= 0.0f) {
+    } else if (m->blend_left <= 0.0f) {
         skel_blend(&m->from, &to, 1.0f, skip, &m->cur);
     } else {
         m->blend_left -= st;
@@ -1100,7 +1124,7 @@ static void ext_step(OkeMotion *m)
  * move is measured as each foot's offset from the body's centre (pose and heading),
  * so pushes and knock-backs that moved the body this step aren't undone. While the
  * body touches another, the step's part towards it is dropped (the +0xb060 check in
- * FUN_0884f434). The game's slope tilt and its 55.6 units/s cap aren't applied. */
+ * FUN_0884f434). The game's slope tilt isn't applied. */
 static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_old)
 {
     const OkeScripts *s = m->s;
@@ -1144,9 +1168,8 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
                 }
             }
             float mz = -dz / (float)n;
-            if (m->solo && m->walk_cap > 0) {
-                /* over 55.55555 m/s (200 km/h, at 30 frames a second). The battle's port
-                 * doesn't have this. */
+            if (m->walk_cap > 0) {
+                /* over 55.55555 m/s (200 km/h, at 30 frames a second) */
                 float v = sqrtf(mx * mx + my * my + mz * mz) * 30.0f;
                 if (v > 55.55555f) {
                     mx *= 55.55555f / v;
@@ -1260,9 +1283,9 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * (+0xb6b0 0 or 1). Turning against the spin keeps both. A 0x206 brake b while it
      * runs adds to each: brake + (1 - brake) x b (+0xb67c / +0xb680). */
     float ground_brake = GROUND_BRAKE;
-    if (m->solo && m->move_type == 3) {
+    if (m->move_type == 3) {
         /* A tank rolls: along its facing only 0.07 of the brake is left, all of it from
-         * 60 degrees off. The battle's port doesn't have this (found with S PLAY). */
+         * 60 degrees off. A standing one has it all (FUN_08b52e00 leaves a 0 vector at 0). */
         float v = sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz);
         float along_v = v > 0.0f ? fabsf(m->vx * sinf(*heading * DEG) - m->vy * cosf(*heading * DEG)) / v : 0.0f;
         float off = (1.0f - along_v) * 2.0f;
@@ -1282,6 +1305,12 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         if (m->brake_t < 1e-5f)
             m->brake_t = 0.0f;
     }
+    /* A speed or a spin (in radians) under 1e-5 is braked fully, whatever else runs: it
+     * ends there, so a tank that has rolled out turns with its whole spin brake again. */
+    if (sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz) < 1e-5f)
+        brake = 1.0f;
+    if (fabsf(m->omega * DEG) < 1e-5f)
+        spin_brake = 1.0f;
     if (brake > 0.0f) {
         float k30 = BRAKE_RATE * brake;
         ax -= k30 * m->vx;
@@ -1519,12 +1548,7 @@ void oke_motion_set_script(OkeMotion *m, int script)
     end_pushes(m);
     m->loop_count = m->loop_key = 0;
     body_script(m, script, type);
-    m->walk_cap = 2;
-    /* FUN_0884cee8 category 3: these scripts, or a shot, slow the turn. The battle's
-     * port doesn't have this. */
-    int top = m->wscript >= 0 ? m->wscript : script;
-    if ((script >= 0xf && script <= 0x17) || (top >= 0x2a && top <= 0x2e))
-        m->omega *= 0.4f;
+    script_set(m);
 }
 
 /* FUN_08858bb4 */
