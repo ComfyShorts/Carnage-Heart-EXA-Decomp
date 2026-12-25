@@ -6,6 +6,34 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu: the root test's save (cards, teams, player name)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-root-save` (not merged)
+- **What changed:**
+  - `src/game/debug_menu.c`: `root_test_save()` after the new game in
+    `debug_menu_start()`, from CRootTest (`FUN_08a60ac8`): cards 0-5 new designs
+    (`FUN_089f3dd4` = `hw_new_design`) of bodies 4, 0, 10, 0x10, 5, 7 with names and
+    file names read from the EBOOT (`0x08c276a0`, 16 bytes a card), paint pattern 0/0/0/
+    1/1/1, status 1/1/1/2/2/2, card 5 private; display word 0 = 1; player name
+    (`0x08c27784`); teams 0-15 (`FUN_089f38a0` = `savedata_team_create`) "Team %02d" /
+    "Owner %02d"; teams 0-2 cards 0-2 on spots 0/4/8 (checked in the machine code: the
+    member index is the card in all three), +0x330 1000/2000/3000, +0x334 1000, status 2
+    for 1-2; teams 3-15 card 0 spot 0; story step 0.
+  - Test `debug_menu`: the cards, names, teams, player name, display word, story step.
+- **Why:** the owner chose the faithful two-PR port of SYSTEM > OKE VIEW, which shows
+  card 0's OKE; this is part 1.
+- **Real or guess or not tested:** read from the export and machine code. Not ported
+  (documented): the CCarnageHeart's own CBattleParam (+0: map size 180, the two teams'
+  formations at (-20 / 0 / 20, 0, +-20), land generator defaults, clock seed), the
+  words at +0x83560 and +0x8a410 +0x45d90, the briefing pictures and the timer.
+  Cloud run: DESIGN from the debug menu shows card 1 (body 4) with its name as "?????@"
+  (port's menu text is single-byte only). Not tested on Windows yet.
+- **How to test:** `chexa-pc --startup --debug-menu`, down four times, circle on DESIGN:
+  card 1 is body 4, cards 1-6 are used.
+- **Docs updated:** `docs/mod-features/debug-menu.md`
+- **Known gaps:** see "not ported" above.
+
 ## 2026-12-25: Debug menu SYSTEM > EFFECT
 
 - **Date:** 2026-12-25

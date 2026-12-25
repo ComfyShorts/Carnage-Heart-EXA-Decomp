@@ -33,6 +33,7 @@
 #include "gu.h"
 #include "heap.h"
 #include "oke_menu.h"
+#include "oke_parts.h"
 #include "oke_soft.h"
 #include "osk.h"
 #include "pad.h"
@@ -950,6 +951,89 @@ static void draw(void *ctx)
         debug_print(480 - 8 * 17, 0x10, g.note); /* top right: clear of the 13 rows */
 }
 
+/* The root test's save (CRootTest, FUN_08a60ac8), the parts the port keeps:
+ *   - cards 0-5, each a new design of a body (FUN_089f3dd4: the body's default parts,
+ *     no file name) with a name (card +4, Shift-JIS, 0x08c276a0 ..) and a file name
+ *     (card +0x24, "AYA-00" ..), its paint pattern (hardware +0x244) and status
+ *     (card +0): bodies 4, 0, 10, 0x10, 5, 7, patterns 0, 0, 0, 1, 1, 1, status 1, 1,
+ *     1, 2, 2, 2; card 5 private (card +0x20 = 1);
+ *   - the battle HUD's display word 0 = 1 (FUN_0889c464 on +0x40C08);
+ *   - the player name "Player Name" (0x08c27784; the teams' owners aren't changed);
+ *   - teams 0-15 made as new teams of the player's (FUN_089f38a0) named "Team %02d" /
+ *     owned by "Owner %02d" (0x08c27790 / 0x08c2779c) with their number from 1. Teams
+ *     0-2 hold cards 0, 1, 2 on spots 0, 4, 8 (the game passes the member's index as
+ *     the card in every one of them), battles word (+0x330) 1000 / 2000 / 3000, +0x334
+ *     1000, status 2 for teams 1 and 2. Teams 3-15 hold card 0 on spot 0;
+ *   - the story step (+0x83570) 0.
+ * Not ported: the battle the CCarnageHeart's own CBattleParam (+0) describes for the
+ * battle items (map size 180, both teams' formations at (-20 / 0 / 20, 0, +-20), the
+ * land generator's defaults, the clock as the battle seed), the words at +0x83560 and
+ * +0x8a410 +0x45d90 (0 each; what they mean wasn't read), the briefing pictures it
+ * loads (CBriefingCommon, parts/bf/bf_back.gim) and its timer (FUN_08806cf8 with 360
+ * and the play time). */
+#define ROOT_NAMES S(0x08c276a0u)  /* name, file name: 8 + 8 bytes a card */
+#define ROOT_PLAYER S(0x08c27784u) /* "Player Name" */
+#define ROOT_TEAM S(0x08c27790u)   /* "Team %02d" */
+#define ROOT_OWNER S(0x08c2779cu)  /* "Owner %02d" */
+
+/* the game's "...%02d" format, used only when it has that one conversion */
+static void root_number(char *out, size_t n, uint32_t fmt, int v)
+{
+    const char *f = gamedata_string(fmt);
+    const char *pc = f ? strchr(f, '%') : NULL;
+    if (pc && !strncmp(pc, "%02d", 4) && !strchr(pc + 4, '%') && strlen(f) < 32) {
+        snprintf(out, n, "%.*s%02d%s", (int)(pc - f), f, v, pc + 4);
+    } else {
+        snprintf(out, n, "%02d", v);
+    }
+}
+
+static void root_test_save(void)
+{
+    static const int body[6] = {4, 0, 10, 0x10, 5, 7};
+    for (int i = 0; i < 6; i++) {
+        OkeDataBase *c = savedata_card_edit(i);
+        if (!c)
+            continue;
+        memset(c->header + 0x24, 0, 0xC); /* FUN_089f3dd4: no file name */
+        hw_new_design(c, body[i]);
+        const char *name = gamedata_string(ROOT_NAMES + 16u * (uint32_t)i);
+        const char *file = gamedata_string(ROOT_NAMES + 16u * (uint32_t)i + 8u);
+        memset(c->header + 4, 0, 0x20);
+        if (name)
+            snprintf((char *)c->header + 4, 0x20, "%s", name);
+        if (file)
+            snprintf((char *)c->header + 0x24, 0xC, "%s", file);
+        hw_set(c, HW_PAINT, i < 3 ? 0 : 1);
+        uint32_t status = i < 3 ? 1u : 2u;
+        memcpy(c->header, &status, 4);
+        if (i == 5) {
+            uint32_t priv = 1;
+            memcpy(c->header + 0x20, &priv, 4);
+        }
+    }
+    savedata_set_display_setting(0, 1);
+    const char *player = gamedata_string(ROOT_PLAYER);
+    savedata_set_player_name(player ? player : "", false);
+    for (int t = 0; t < SAVE_TEAMS; t++) {
+        char name[32], owner[32];
+        root_number(name, sizeof name, ROOT_TEAM, t + 1);
+        root_number(owner, sizeof owner, ROOT_OWNER, t + 1);
+        savedata_team_create(t, name, owner);
+        if (t < 3) {
+            for (int m = 0; m < 3; m++)
+                savedata_team_set_member(t, m, m, 4 * m);
+            savedata_team_set_word(t, 0x330, 1000 * (t + 1));
+            savedata_team_set_word(t, 0x334, 1000);
+            if (t)
+                savedata_team_set_word(t, 0, 2);
+        } else {
+            savedata_team_set_member(t, 0, 0, 0);
+        }
+    }
+    savedata_set_story_step(0);
+}
+
 void debug_menu_start(void)
 {
     memset(&g.menu, 0, sizeof g.menu);
@@ -969,9 +1053,11 @@ void debug_menu_start(void)
     g.effect = false;
     g.clear = 0; /* the root screen (FUN_088f1d98) */
     g.note = NULL;
-    /* the root test's save (FUN_08a60ac8 seeds cards, teams and a player name) isn't
-     * ported: a new game stands in */
+    /* the save as the root test leaves it: a new game (the port starts the debug menu
+     * straight away; the game first runs its own flow), then the root test's cards,
+     * teams and player name */
     savedata_new_game();
+    root_test_save();
     if (!g.node_added)
         render_add_node(render_instance(), 2, draw, &g);
     g.node_added = true;
