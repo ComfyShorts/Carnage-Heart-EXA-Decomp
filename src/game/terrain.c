@@ -464,7 +464,6 @@ typedef struct TVertex {
 
 struct Terrain {
     int map;
-    bool tool; /* made by terrain_load_params (STAGE GENERATE), not for a battle */
     int size, off_x, off_z, cells_x, cells_z;
     uint8_t *h;
     float min_x, min_z, size_x, size_z, height;
@@ -773,10 +772,8 @@ static uint8_t *slope_map(const uint8_t *h, int n)
 
 /* CStageGenerator's tile painter (FUN_08aa69d0), for maps whose block 0 byte 0x1F
  * is 0. Block 7 (file 0xC0): b7[0] picks the source (0 the heights, else the slope
- * map of FUN_0891eb80: maps 16-19, 22 and 23; so far only for STAGE GENERATE, a
- * battle's land there is still drawn with one picture and no variants), b7[1..3]
- * set the bands. Over the used grid (cells + 1 points from the clip corner) the mean,
- * low and high of the source (FUN_0891ed68, mean rounded); the middle moves from the
+ * map of FUN_0891eb80: maps 16-19, 22 and 23), b7[1..3] set the bands. Over the
+ * used grid (cells + 1 points from the clip corner) the mean, low and high of the source (FUN_0891ed68, mean rounded); the middle moves from the
  * mean towards the low (b7[2] < 0x80) or the high by (0x80 - b7[2]) / 0x7F of the way;
  * then layer 0 up to middle - (middle - low) x (255 - b7[1]) / 255, layer 1 up to
  * middle + (high - middle) x (255 - b7[3]) / 255, layer 2 above (FUN_08921204: the
@@ -792,10 +789,6 @@ static uint8_t *paint_tiles(const Terrain *t, const uint8_t *p)
     if (t->off_x + w > n || t->off_z + hgt > n)
         return NULL;
     if (b7[0]) {
-        if (!t->tool) {
-            SDL_Log("[terrain] map %02d: tile bands from the slope map aren't used in battles yet", t->map);
-            return NULL;
-        }
         src = slope = slope_map(t->h, n);
         if (!slope)
             return NULL;
@@ -1779,14 +1772,13 @@ int terrain_files_map(int map)
 }
 
 /* The land of parameter block p with map `map`'s pictures. */
-static Terrain *build(int map, const uint8_t *p, const uint32_t *seed, bool tool)
+static Terrain *build(int map, const uint8_t *p, const uint32_t *seed)
 {
     char path[64];
     Terrain *t = SDL_calloc(1, sizeof *t);
     if (!t)
         return NULL;
     t->map = map;
-    t->tool = tool;
     if (!generate(t, p, seed)) {
         terrain_free(t);
         return NULL;
@@ -1838,7 +1830,7 @@ Terrain *terrain_load_seeded(int map, const uint32_t *seed)
     if (seed)
         SDL_Log("[terrain] map %02d: the battle's seed 0x%08X (the file's 0x%08X)", map, (unsigned)*seed,
                 (unsigned)rd32(p + 0x40));
-    return build(map, p, seed, false);
+    return build(map, p, seed);
 }
 
 Terrain *terrain_load_params(int map, const uint8_t p[TERRAIN_PARAMS])
@@ -1848,7 +1840,7 @@ Terrain *terrain_load_params(int map, const uint8_t p[TERRAIN_PARAMS])
         SDL_Log("[terrain] map %02d: not a usable parameter block", map);
         return NULL;
     }
-    return build(map, p, NULL, true);
+    return build(map, p, NULL);
 }
 
 void terrain_relight(Terrain *t, const uint8_t p[TERRAIN_PARAMS])
