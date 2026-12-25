@@ -289,7 +289,9 @@ hellos arriving (the first, then one in 30).
   open it again. The port does the same (the log says "failed (no socket)").
 - Nothing picks a partner: the hellos are only heard, no connection is made.
 - Windows may ask whether to let the port use the network the first time; allow it for
-  private networks. The port uses UDP port 47102.
+  private networks. The port uses UDP port 47102. Two copies on one PC work even if the
+  prompt isn't answered; between two PCs the copies probably need to be allowed.
+- Tested on Windows with two copies on one PC (2026-12-25). Two PCs: **not tested**.
 - Differences from the game, kept on purpose or not known:
   - The PSP's network dialog and how long it stays weren't read (firmware): the port's
     box and its 1 second are made up.
