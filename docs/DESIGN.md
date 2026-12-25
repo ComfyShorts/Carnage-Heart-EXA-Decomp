@@ -2239,7 +2239,8 @@ Pull requests, one per step, each tested on Windows:
    question), the OKE drawn in its rest pose with the default colours, the axis on the
    chosen bone, the camera mode and its text, END. The other items say "(not ported
    yet)".
-2. COLOR, EQUIPMENT, EXT (small value editors on the loaded OKE).
+2. COLOR, EQUIPMENT, EXT (small value editors on the loaded OKE). Done in the second
+   pull request: EXT's values are kept for steps 5 and 6 (nothing reads them yet).
 3. WRITE: the game writes the body text file; the port writes it to a port folder
    (never to the disc), which is a port choice and gets a docs/mod-features page.
 4. ASSEMBLY (bones and parts), in more than one PR if it is large.

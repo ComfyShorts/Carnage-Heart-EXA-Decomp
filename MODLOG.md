@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 2 (COLOR, EQUIPMENT, EXT)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-2` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c/.h`: GLOBAL's COLOR (FUN_08ba434c), EQUIPMENT
+    (FUN_08ba48cc) and EXT (FUN_08ba4d54), made as in FUN_089f114c cases 5-7. COLOR
+    repaints the OKE drawn (FUN_08859da8) and keeps the paint on circle (FUN_0885b6b4)
+    or puts it back on cross / select. EQUIPMENT puts the weapons on the OKE drawn
+    (FUN_0885a8bc); cross / select keep them (FUN_0885b75c), circle ends without
+    keeping. EXT edits COkeEdit's weight / A / B / C (CBattleOke +0x10, start 100 / 0 /
+    0 / 0 from FUN_08858aa4), gravity kind (+0xD6118), altitude (+0xB68C), form
+    (+0xD611C).
+  - Test `debug_menu`: each tool's start values, steps, limits, wraps and keep / drop.
+- **Why:** the owner's "next" (OKE EDIT step 2 of the plan).
+- **Real or guess or not tested:** read from the export; EQUIPMENT's circle (ends
+  without keeping) checked in the machine code at 0x08ba4bf8 because it looks odd. EXT's
+  values are only stored: their effect is in ACTION / MOTION_TEST (not ported). Cloud
+  run: the three tools draw, COLOR repaints the OKE, EQUIPMENT changes slot 1. Not
+  tested on Windows yet. Not compared with PPSSPP.
+- **How to test:** `chexa-pc --startup --debug-menu`, down 6 times, circle (OKE EDIT),
+  circle, circle (loads OT2), down 2 times, circle (COLOR), down, hold right.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 1 (the frame)
 
 - **Date:** 2026-12-25
