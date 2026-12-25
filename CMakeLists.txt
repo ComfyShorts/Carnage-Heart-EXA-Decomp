@@ -672,6 +672,13 @@ add_test(NAME mission_screen COMMAND chexa-pc --disc ${CHEXA_TEST_DISC} --startu
 set_tests_properties(mission_screen PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
                      PASS_REGULAR_EXPRESSION "mission screen: record 38 \\(Battle Mission 39\\), Destroy Enemy OKEs; enemies Barking Dog x2, Lotus x1; map North River Research; 0 rule rows; pictures ms_39_1.*mission rules: team 1, Start Mission on \\(help 0x2E\\).*Battle Mission 39: .* \\(1\\) vs 3 OKEs"
                      SKIP_RETURN_CODE 77)
+# Story Mode's 13 lesson days, each from its first script to the next chapter.
+foreach(step 2 6 10 13 16 19 22 26 29 33 36 40 44)
+  add_test(NAME story_day_${step} COMMAND sh ${CMAKE_SOURCE_DIR}/tests/story_day.sh $<TARGET_FILE:chexa-pc>
+           ${CHEXA_TEST_DISC} ${step} ${CMAKE_CURRENT_BINARY_DIR}/test-saves/day${step})
+  set_tests_properties(story_day_${step} PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy"
+                       SKIP_RETURN_CODE 77 TIMEOUT 300)
+endforeach()
 # Software Setup > Copy from Card > From Save Data (CSoftDesignMngr modes 0x20-0x25):
 # two Battle Data saves, the second one's card 2 copied over card 1's program.
 set(CHEXA_COPY_SAVES ${CMAKE_CURRENT_BINARY_DIR}/test-saves/copy-card)

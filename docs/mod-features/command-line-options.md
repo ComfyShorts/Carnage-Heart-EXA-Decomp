@@ -66,6 +66,8 @@ Type an unknown option and the game prints the full list and exits.
 | `--story-step N` | Starts a new Story Mode game at step N (0 to 84; 85 is the ending), with the earlier steps' effects applied |
 | `--battle-result win`, `lose` or `draw` | Ends every battle about a second in with that result |
 | `--auto-scenes` | Skips every story script by itself (pages and notices too) |
+| `--story-oke PATH` | Puts an OKE design from the disc in the story's team, for example `preset/lecture/oke_l29_a.bin`. Give it up to three times. With `NN` in the path the running lesson's number goes there, each time the Mission screen opens |
+| `--shots-only` | Draws only the frames that `--shot` saves, so long scripted runs finish sooner |
 | `--make-test-save [NAME]` | Writes a Battle Data save with twelve of the game's preset OKEs, two teams and 5000 Victory Points (file `TESTDATA.CHE`, or `NAME.CHE`), then carries on starting the game. It reads the OKEs from your disc; nothing is stored in the repo |
 
 ## Finding bugs

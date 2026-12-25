@@ -190,6 +190,11 @@ See [story.md](story.md). In short:
 - The briefing hub (the game's `CBriefingMngr`) is the Battle Mode screens with the
   hub's items, in `battle_menu.c`; `lesson.c` has the lesson cards. Lessons and
   missions fight with the same battle code as Battle Mode.
+- Two things in the save drive the lessons. The **menu words** say which menu items show,
+  so every menu is built again when it opens and after a script. The **hidden scripts** wait on
+  a menu; `battle_menu_field(menu, key)` plays one when that menu shows, so each
+  screen calls it on opening and on coming back.
+- `tests/story_days.txt` plays all 13 lesson days as tests (`story_day_*`).
 - Progress is saved as Story Data (see "Save data" in [screens.md](screens.md)).
 
 ## Start-up and the frame loop

@@ -279,7 +279,7 @@ Ported in `src/game/story.c` (the flow), `src/game/storydb.c` (the step list) an
 |---|---|---|
 | The hub | The six items with the game's buttons, picture, text and help; which show and which are "new" from the save's menu limits; "new" cleared when chosen; cross does nothing (the hub has no way back) | The game's own hub layout (`FUN_08894664` places the list and a help window `FUN_088ffcac` differently) is the Battle Mode top menu's |
 | OKE Configuration, Team Formation, Shop | The screens Battle Mode uses, on the story's cards, teams and stock | As in Battle Mode |
-| Battle | Test Program, Mission, Battle Arena, Matchmaking (strings `0x08c79410`); Mission is enabled while the save has a mission | Battle Arena offers all opponents, as in Battle Mode |
+| Battle | Test Program, Mission, Battle Arena, Matchmaking (strings `0x08c79410`); Mission is enabled while the save has a mission | The arena lists the opponents the lessons have opened (`FUN_08807ce8`, 2026-12-25): 8 at first, then two more for each finished lesson with a battle from lesson 28 on |
 | Battle's menu | Built each time Battle is opened, as `CBattleSelectFlow` is created anew (`setupTopMenu` `FUN_088838f8`): Mission is greyed, with help 0x15, while the mission word (`+0x2B2C`, `FUN_0889d708`) is below 0 (`FUN_08882d20`). On day 1 the word is set only inside a lesson, by the script that sends the player to Mission: `tutorial03b` (mission 0, played on Battle), `tutorial04d` (1) and `tutorial05c` (2), both played on OKE Configuration; each lesson's `_succeed` script sets it back to -1. `chexa-story-test --trace-day1` prints the word after each of day 1's scripts. An item is listed only when its menu word (`0x35` + item: Test Program, Mission, Battle Arena, Matchmaking; `FUN_0895e6e4`) is 1, or 2 with the "new" mark, which choosing it clears (`FUN_0893bb9c`); Story Mode never lists Matchmaking, Battle Mode never Mission. A new story starts with all four off; day 1's opening script `tutorial01a` turns on Mission's alone | The game's lesson highlight on an item (`FUN_0893c16c`, the table at `0x08c815f8`) isn't drawn |
 | Mission | The game's mission screen (`CBattleMissionMngr`, PR 88): the briefing hidden on menu 0x34 plays over it (`adv/missionNN.chs`), once; Select Team / Start Mission, the team card, the mission's conditions, enemies and map, then "Start battle?" | The team rule checks are ported (PR 158), and the lesson guide's arrows show on its menu (2026-12-13); the windows have no slide-ins in the game (see screens.md, "Mission") |
 | The mission battle | `buildBattle` from the record of `0x08c6b110`: stage `+0`, enemy count `+8`, designs `+0xC + 0x40 n` (`preset/mission/oke_mNN_n.bin`), spots `+0xCC + 4 n`, time limit `+0x114`; the chosen team on its spots; the battle and chip interpreter Battle Mode runs | The robots' side of the battle is Battle Mode's stand-in simulation (battle.md) |
@@ -374,8 +374,8 @@ renderer, no music: `sound/` wasn't staged). What was checked, and what wasn't:
 | Each mission step (48, 53, 57, 59, 64, 69, 71, 75, 77, 81, 83): Mission screen, Select Team, Start Mission, Yes, the battle, a win (`--battle-result win`), then the story goes on | All 11 reach the battle and go on to the next steps; 83 goes on to 84 |
 | Step 84 to the end: the last scene, the ending, "Save cleared data?" | The ending plays and Story Data is saved |
 | Lesson days 7-13 (briefing steps 22, 26, 29, 33, 36, 40, 44): the hub, the Lesson card screen and the day's first lesson starting | All open; 25 to 49 cards listed; the first lesson's script starts |
-| Playing a later lesson's tasks to the end (the scripts that wait on other screens) | **Not checked**: needs a route per lesson |
-| Winning or losing a mission battle for real (not forced) | **Not checked** |
+| Playing a later lesson's tasks to the end (the scripts that wait on other screens) | Done 2026-12-25, see part 7 |
+| Winning or losing a mission battle for real (not forced) | Done 2026-12-25, see part 7 |
 
 Found on the way (not story bugs): maps 14, 15, 21 and 24 ask for floor pictures
 `b03`, `b04`, `c03` and `c04` that the disc doesn't have (a log line only; the same
@@ -393,3 +393,43 @@ for f in $(seq 1000 100 2200); do P="$P --press $f circle"; done      # result, 
 build/pc-m32/chexa-pc --disc DIR --startup --skip-movie --story-step N --auto-scenes \
     --battle-result win $P --frames 2400        # the log shows "[story] step N+1"
 ```
+
+### 7. Playing it through (2026-12-25)
+
+Every lesson day and every mission was played in the cloud with scripted presses.
+**Not compared with PPSSPP.** What was wrong and is fixed:
+
+| Found | Game | Fix |
+|---|---|---|
+| Lesson 49 couldn't go on | It hides its next script on the Energy and Engine Output gauges (menu 0x20, keys 10 and 11, `FUN_088f715c`, `FUN_088f744c`) and on the Hardware menu again when the gauge closes (`FUN_088f6748`) | `oke_menu.c` `show_hardware` |
+| Lesson 27 looked stuck: the Shop it adds didn't show | The hub shows what its menu words say each time it comes back | `battle_menu.c` `open_mode_menu` |
+| Scripts hidden on OKE Configuration or Battle only played after leaving to the hub and coming back | The game plays them each time the menu shows, also on coming back from one of its screens (`FUN_088be348`, `FUN_0888252c`) | `oke_menu_update`, `back_to_select` |
+| Menus listed items the story hasn't opened | Every menu lists only the items whose menu word is on, "new" ones marked | See the table below |
+| No Victory Points, wrong winners | See battle.md, "Conditions of the arena and Story Mode" | `battle_sim.c`, `battle_menu.c` |
+| The arena said to choose a team before Select Team exists | It starts on the team of the last visit or the first one (`FUN_0880a51c`); Start Battle Arena is greyed when that team can't fight (`FUN_0880c0d8`) | `open_arena`, `arena_check` |
+
+The menu words (`CMenuLimitDataBase`, 0 off, 1 on, 2 new):
+
+| Words | Menu | Story Mode |
+|---|---|---|
+| 0x00-0x05 | The hub | Lesson first, the rest by lessons 2, 3, 4, 27 and 42 |
+| 0x13-0x21 | Hardware (`FUN_088f9694`) | CPU first; Body, armour, weapons, options, Energy and Engine Output by lessons |
+| 0x30-0x34 | Team Formation (`FUN_08ac58f0`) | Select Team and Register Member; lesson 42 adds Enter Team Name and Emblems. No lesson adds Transfer Team Data |
+| 0x39-0x3E, 0x3F-0x41 | Test Program and its Map menu (`FUN_08828db8`, `FUN_088291cc`) | No Damage Settings or Conditions |
+| 0x44-0x46 | Battle Arena (`FUN_0880d424`) | No Select Team before lesson 42 |
+
+After a lost lesson battle the lesson's `_fail` script plays the first time only.
+
+What was checked, and how:
+
+| Check | Result |
+|---|---|
+| The 13 lesson days, each from its first script to the next chapter (CTest `story_day_2` to `story_day_44`, `tests/story_days.txt`) | All go on. The battles are won by `--battle-result win` |
+| The 11 missions fought for real | All won, and the story goes on after each |
+| Lessons 3-26 with real battles, a held stick and the fire button pressed again and again | Won: 3, 4, 5, 7, 9, 11, 13, 15. The others need a player |
+| Lessons 32-49 with real battles and each lesson's example OKE | Won at least once: 32, 36, 37, 38, 41-45, 47, 49. Lesson 48's example lost all six (cause not found) |
+| Lesson 27's arena battle | Gold medal, 60 points, nothing the second time |
+| The camera lesson hidden in the replay camera editor (lesson 9, menu 0x50) | Hooked up, **not tested** |
+
+`--story-oke PATH` puts a design of the disc in the story's team (up to three). With `NN`
+in the path, each lesson's own: `--story-oke preset/lecture/oke_lNN_a.bin`.
