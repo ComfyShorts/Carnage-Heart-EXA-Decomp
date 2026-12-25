@@ -2327,7 +2327,18 @@ of the first one started; the second gets its own plan section when its turn com
    - The Yes / No box that OKE EDIT had is now shared (`debug_ask.c`).
    - Each of the 16 pages is one function that reads the pad and writes its lines, as in
      the game.
-2. STAGE OBJECT EDIT (FUN_08af154c): not started.
+2. STAGE OBJECT EDIT (`src/game/debug_stageobj.c`, FUN_08af154c): the editor for the
+   stage objects' hit boxes (`.bbx` files). **Done.**
+   - Three parts, as in the game: the frame (start, run, end, camera), the windows
+     (a stack: one function opens window n on top, one closes the top one) and the scene
+     (the object, a grid, three axes, up to 16 boxes for each of three states).
+   - The windows use the port's own menu, list and Yes / No drawing, but read the debug
+     menu's pad, because the shared windows read the global one and the test drives the
+     tool through the debug menu's.
+   - Files are read and written here, not through battle.c's `load_bbx`: the tool keeps
+     what a battle doesn't need (all four extra words, the broken state's own list).
+     Saves go to the port's data folder; battles go on reading the disc only.
+   - The test loads every model of every stage and compares saved files with the disc's.
 
 Reading the tool showed two gaps in the battle's own land, left alone here because they
 change battles (each gets its own pull request): see

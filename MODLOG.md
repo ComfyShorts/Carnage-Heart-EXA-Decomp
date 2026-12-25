@@ -6,6 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu LAND > STAGE OBJECT EDIT
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-stage-object` (not merged)
+- **What changed:**
+  - `src/game/debug_stageobj.c` (new): the hit box editor for the stage objects, with its
+    windows, camera, scene, load and save (into the port's data folder).
+  - `src/game/debug_menu.c`: LAND's first item opens it.
+  - `tests/debug_menu_test.c`: about 50 checks. Every model of every stage is loaded (165;
+    5 list rows have no model on the disc), and three saved files are the disc's byte for
+    byte, except the 12 bytes per box that the game never sets. The STAGE GENERATE checks
+    now use their own save folder from the start.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08af154c and what it calls,
+  addresses in the file). The port's own choices are listed at the top of the file. Cloud
+  screenshots checked; the lockstep hash equals main's. Not tested on Windows yet. Not
+  compared with PPSSPP.
+- **Checked twice because it looked like a mistake:** loading moves box centres below 0 up
+  by 5 cm. The machine code (0x08af7440, `trunc.w.s`) really does that.
+- **Dead end worth knowing:** the STAGE GENERATE test failed for stage 5 at first. The
+  cause was a `map05_a.mpp` that I had saved by hand in the build's data folder, which
+  Load takes before the disc's.
+- **How to test:** `--debug-menu`, LAND, STAGE OBJECT EDIT, then cross, File, Load, a
+  stage, a model, Yes: the object stands on a green grid with a box around it.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu LAND > STAGE GENERATE
 
 - **Date:** 2026-12-25

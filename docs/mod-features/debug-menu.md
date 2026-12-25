@@ -41,7 +41,7 @@ There are no sounds, as in the game.
 | Item | In the port |
 |---|---|
 | SYSTEM | Opens its sub-menu (MODEL, PRIM, SPRITE, UTILITY, PAD, FONT, CHIP, EFFECT, OKE VIEW, GIM IMAGE VIEWER, ADHOC); **MODEL**, **PRIM**, **SPRITE**, **PAD**, **FONT**, **CHIP**, **EFFECT**, **OKE VIEW**, **GIM IMAGE VIEWER**, **ADHOC** and **UTILITY** (OSK, MSGDIALOG) work (see below), the others aren't ported yet |
-| LAND | Opens its sub-menu: **STAGE GENERATE** works (see below), STAGE OBJECT EDIT isn't ported yet |
+| LAND | Opens its sub-menu: **STAGE OBJECT EDIT** and **STAGE GENERATE** both work (see below) |
 | ENTRANCE | Starts the game from the title, as normal. It doesn't come back to the menu |
 | DESIGN | Opens OKE Configuration with a Battle Mode game's set-up; cross out of it comes back to the menu. Start Test Program isn't run from here |
 | BATTLE MODE | Opens the Battle Mode top menu with a Battle Mode game's set-up; leaving it (back to the title) comes back to the debug menu (by the code; not tried yet) |
@@ -665,6 +665,72 @@ A dark blue screen with the line "No.-1:0:0" at the top left (the game prints th
 numbers there that nothing in the code read changes, so they stay at -1, 0, 0).
 **Circle** opens the game's dialog box with no text and one button (Close); circle
 again closes it and opens it again, as the game does. **Cross** goes back to the menu.
+
+## LAND > STAGE OBJECT EDIT
+
+The developers' editor for the hit boxes of the scenery (rocks, buildings and pieces of
+rubble). It shows one object with its boxes on a 36 m grid. Its texts are in Japanese,
+read from your copy of the game.
+
+To see something: **cross** (system menu), second row (file), first row (load), pick a
+stage, pick a model, then Yes.
+
+**The editing view**
+
+| PSP button | What it does |
+|---|---|
+| Left / Right, Up / Down (hold to repeat) | Move the selected box 5 cm across / away and nearer |
+| Triangle (held) with Up / Down | Move it 5 cm up / down |
+| Triangle (held) with Left / Right | Turn it 2 degrees |
+| L (held) with Left / Right, Up / Down | Change its width / depth by 5 cm |
+| L and Triangle (held) with Up / Down | Change its height by 5 cm |
+| R | Select the next box |
+| Cross | The system menu |
+| Square | The edit menu (with an object loaded) |
+| Stick | Turn the view (works all the time) |
+
+The keyboard keys are the ones you use for these PSP buttons in the game (F1, Controls).
+
+**The system menu** (circle opens a row, cross goes back)
+
+| Row | What it does |
+|---|---|
+| 1. Camera | Up / Down raise and lower the view, Right / Left go farther / nearer |
+| 2. File | Load (stage, then model) and Save |
+| 3. Show | The grid, the axes, the object and the boxes. Circle hides a marked row and shows an unmarked one; triangle changes the mark. So to show a part again: triangle, then circle |
+| 4. Finish | Ask, then back to LAND's list |
+
+**The edit menu**
+
+| Row | What it does |
+|---|---|
+| 1. State | Whole, broken or gone. Each has its own boxes. Opens only for objects that have a broken form |
+| 2. Destroy type | Whether the object explodes or falls down when it is destroyed |
+| 3. Add | A box of 4 m, or one as big as the object. It goes before the selected box |
+| 4. Delete | Take the selected box away |
+
+The panel on the right shows the stage, the object, its destroy type and state, then the
+selected box (counted from 0) and the number of boxes, its centre and size in cm, its
+turn in degrees, and the box's volume with the object's hit points (all volumes added,
+between 50 and 1200).
+
+Save writes `land/mapNN/..._n.bbx` (whole) and `..._d.bbx` (broken) into the port's data
+folder. The game itself writes to the disc, which a retail PSP can't do. Load takes the
+data folder's file first, then the disc's. **Battles only read the disc's files, so
+nothing you save here changes a battle.** To undo a save, delete the files.
+
+The game's own oddities, kept as they are:
+
+- Load rounds to steps of 5 cm in a way that moves a centre below 0 up by 5 cm, every
+  time. Loading also sets a box's turn to 0.
+- Circle on No in the Save question does nothing; cross closes it.
+- Up / Down at an end: only a fresh press goes round to the other end.
+
+Limits:
+
+- A 17th box can't be added. The game checks this only for an object's first box and would
+  write over its own memory.
+- Not compared with PPSSPP: the retail game has no way into its debug menu.
 
 ## LAND > STAGE GENERATE
 
