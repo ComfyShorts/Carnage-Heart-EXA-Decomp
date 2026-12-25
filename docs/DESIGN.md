@@ -2200,6 +2200,16 @@ writes system data +0x10 / +0x18 from the first one. The port keeps the words as
 in `debug_menu.c` (no other reader exists in the EBOOT) and writes the system data with
 the new `savedata_set_system_word`. Test: `debug_menu`.
 
+## Plan: the debug menu's NET PLAY TEST (2026-12-25)
+
+NET PLAY TEST (0x08bb4e4c, read from the machine code) makes the same set-up calls as
+DESIGN (0x08bb460c), then creates a CNetPlayFlow (FUN_0897b778), the object the title's
+Network Play item creates (FUN_088d2d30 mode 5). The flow's update (FUN_0897b8ac) ends
+itself at mode 0xB, so the debug menu gets control back. The port returns
+`DEBUG_MENU_NET_PLAY`; `startup.c` runs the existing lobby (`netplay_lobby_start` with
+the Battle save) and, with `net_from_debug` set, goes back to the debug menu instead of
+the title when the lobby or the net battle ends. Test: `debug_menu`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

@@ -407,6 +407,7 @@ static void main_loop(void)
      * as its state-3 child. When that ends it would open the next screens. */
     render_set_clear_color(gfx, 0);
     int entrance_running = 1;
+    bool net_from_debug = false; /* Network Play opened by NET PLAY TEST */
     if (g_modelview_path || g_modelview_oke >= 0 || g_modelview_map >= 0) {
         modelview_start();
         entrance_running = 3;
@@ -448,6 +449,10 @@ static void main_loop(void)
             } else if (dbg == DEBUG_MENU_BRIEFING) { /* CBriefingMngr, then back */
                 battle_mode_start_story();
                 entrance_running = 8;
+            } else if (dbg == DEBUG_MENU_NET_PLAY) { /* CNetPlayFlow, then back */
+                netplay_lobby_start(SAVE_BATTLE);
+                net_from_debug = true;
+                entrance_running = 5;
             } else { /* ENTRANCE, or cross: the game flow (FUN_088d2d30) */
                 SDL_Log("[startup] debug menu: into the game flow");
                 entrance_start();
@@ -476,8 +481,13 @@ static void main_loop(void)
         } else if (entrance_running == 5 && (lobby_r = netplay_lobby_update(dt)) != 1) {
             if (lobby_r == 2) { /* CNetPlayFlow mode 8: CNetPlayGameFlow, the Battle screen */
                 netplay_battle_begin();
-                battle_mode_start_net(entrance_selection() != 1);
+                battle_mode_start_net(!net_from_debug && entrance_selection() != 1);
                 entrance_running = 6;
+            } else if (net_from_debug) {
+                SDL_Log("[startup] NET PLAY TEST ended: back to the debug menu");
+                net_from_debug = false;
+                debug_menu_resume();
+                entrance_running = 7;
             } else {
                 SDL_Log("[startup] Network Play ended: back to the title");
                 entrance_start();
@@ -485,9 +495,16 @@ static void main_loop(void)
             }
         } else if (entrance_running == 6 && !battle_mode_update(dt)) {
             netplay_battle_close(); /* CNetPlayFlow mode 10: the session ends */
-            SDL_Log("[startup] Network Play ended: back to the title");
-            entrance_start();
-            entrance_running = 1;
+            if (net_from_debug) { /* mode 0xB ends the flow: the debug menu's child */
+                SDL_Log("[startup] NET PLAY TEST ended: back to the debug menu");
+                net_from_debug = false;
+                debug_menu_resume();
+                entrance_running = 7;
+            } else {
+                SDL_Log("[startup] Network Play ended: back to the title");
+                entrance_start();
+                entrance_running = 1;
+            }
         } else if ((entrance_running == 4 && !story_update(dt)) ||
                    (entrance_running == 2 && !battle_mode_update(dt))) {
             int loaded = battle_menu_take_loaded();
