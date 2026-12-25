@@ -254,3 +254,8 @@ int render_interval(const Render *r)
 {
     return r->interval;
 }
+
+void render_set_interval(Render *r, int interval)
+{
+    r->interval = interval;
+}

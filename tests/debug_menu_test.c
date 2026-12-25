@@ -274,6 +274,152 @@ static void motion_tests(void)
         press(PSP_CTRL_DOWN);
 }
 
+/* S PLAY's frames, 30 a second */
+static void play(unsigned pressed, unsigned held, int frames)
+{
+    for (int i = 0; i < frames; i++) {
+        DebugPad p = {i ? 0 : pressed, i ? 0 : pressed, 0, held, 0};
+        debug_menu_step_pad(1.0f / 30.0f, &p);
+    }
+}
+
+/* the script `to` (from 0) chosen in MOTION's menu and loaded into the command list */
+static void play_load(int to)
+{
+    int script;
+    for (okeedit_motion(NULL, NULL, &script, NULL, NULL); script != to; okeedit_motion(NULL, NULL, &script, NULL, NULL))
+        padx(0, PSP_CTRL_RIGHT, PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER);
+    motion_item(0x1C);
+}
+
+/* OKE EDIT's S PLAY (FUN_08badc20), in an editor just opened, with body 0 chosen in
+ * LOAD. OT2's scripts: 1 the walk forward (four poses of 5 frames,
+ * a 0x209 of 0 frames, pose 0 over 6), 0x23 an attack. */
+static void play_tests(void)
+{
+    const unsigned L = PSP_CTRL_LTRIGGER;
+    float at[4];
+    int speed, loop, mode, cmd, planted;
+    press(0);
+    press(PSP_CTRL_CIRCLE);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    check(okeedit_body(NULL) == 0 && okeedit_mode() == 1, "OT2 loaded again for S PLAY");
+    press(PSP_CTRL_UP);
+    press(PSP_CTRL_UP);
+    press(PSP_CTRL_CIRCLE);
+    press(0);
+    const OkeMotion *m = okeedit_play(at, &speed, &loop, &mode);
+    check(speed == 1 && loop == 0 && mode == 0 && okeedit_interval() == 1, "S PLAY's speed 1, loop 0, PHYSICS");
+    float tip[3];
+    for (int i = 0; i < 20; i++)
+        press(0);
+    check(okeedit_trail(0, &planted, tip) == 20 && planted == 0, "a TIPTOE place leaves 20 white points");
+    play_load(1);
+    motion_item(0x1A);
+    check(motion_mode() == 3 && okeedit_interval() == 2, "S PLAY: MOTION's mode 3, a frame every 2 vertical blanks");
+    play(0, 0, 10);
+    m = okeedit_play(at, NULL, NULL, NULL);
+    OkeSkel k;
+    okeedit_skel(&k);
+    check(!m->airborne && at[0] == 0.0f && fabsf(at[2]) < 1e-4f && k.root[1] == okeedit_data()->pose[0].translate[1],
+          "nothing plays yet: the OKE stands in pose 1 on the ground");
+    /* LOOP 1: the four steps twice, then pose 0 */
+    play(PSP_CTRL_UP, L, 1);
+    okeedit_play(NULL, NULL, &loop, NULL);
+    check(loop == 1, "L + up: LOOP 1");
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    check(m->pc == 1 && m->pose == okeedit_data()->script[1].cmd[1][0], "circle plays the list: its first pose at once");
+    int frames = 1, red = 0;
+    for (; frames < 200 && m->pc < 10; frames++) {
+        play(0, 0, 1);
+        okeedit_motion(NULL, NULL, NULL, &cmd, NULL);
+        check(cmd == (m->pc < 9 ? m->pc : 9), "the list's star follows the script");
+        okeedit_trail(0, &planted, tip);
+        red |= planted > 0;
+        okeedit_trail(1, &planted, tip);
+        red |= planted > 0 ? 2 : 0;
+    }
+    okeedit_play(at, NULL, NULL, NULL);
+    printf("      walked %.3f, %.3f, %.3f in %d frames\n", at[0], at[1], at[2], frames - 1);
+    check(frames - 1 == 46, "2 x 20 frames and pose 0's 6");
+    check(at[2] > 3.0f && fabsf(at[0]) < at[2] * 0.2f && fabsf(at[1]) < 1.0f, "the OKE walked forward (+z), on the ground");
+    check(red == 3, "both feet's points were red while planted");
+    /* the same script by the battle's player */
+    OkeMotion b;
+    float bx = 0, by = 0, bh = 180.0f;
+    oke_motion_reset(&b, oke_scripts_get(0));
+    for (int i = 0; i < 10; i++)
+        oke_motion_step(&b, 1.0f / 30.0f, &bx, &by, &bh);
+    oke_motion_start(&b, 1);
+    for (int i = 0; i < 40; i++)
+        oke_motion_step(&b, 1.0f / 30.0f, &bx, &by, &bh);
+    printf("      the battle's player: %.3f, %.3f in 40 frames\n", bx, by);
+    check(fabsf(by - at[2]) < 0.15f * by, "as far as the battle's player, within 15%");
+    /* square, and MOTION: the poses alone */
+    play(PSP_CTRL_SQUARE, 0, 1);
+    okeedit_play(at, NULL, NULL, NULL);
+    check(at[0] == 0.0f && at[1] == 0.0f && at[2] == 0.0f && at[3] == 180.0f, "square: back at the origin");
+    play(PSP_CTRL_TRIANGLE, L, 1);
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    int pose = m->pose;
+    play(0, 0, 12);
+    okeedit_play(at, NULL, NULL, &mode);
+    check(mode == 1 && m->pose != pose && at[2] == 0.0f, "L + triangle: MODE MOTION plays the poses on the spot");
+    play(PSP_CTRL_TRIANGLE, L, 1);
+    /* the speed: 2 frames a step, then 0 with L + circle a step */
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    play(PSP_CTRL_RIGHT, L, 1);
+    int moved = 0;
+    for (int i = 0; i < 12; i++) {
+        float was = m->blend_left;
+        play(0, 0, 1);
+        moved += m->blend_left != was;
+    }
+    okeedit_play(NULL, &speed, NULL, NULL);
+    check(speed == 2 && moved == 6, "L + right: the OKE moves every second frame");
+    play(PSP_CTRL_LEFT, L, 1);
+    play(PSP_CTRL_LEFT, L, 1);
+    play(0, 0, 1);
+    float was = m->blend_left;
+    play(0, 0, 5);
+    okeedit_play(NULL, &speed, NULL, NULL);
+    check(speed == 0 && m->blend_left == was, "speed 0: it stands still");
+    play(PSP_CTRL_CIRCLE, L, 1);
+    play(0, 0, 3);
+    check(fabsf(was - m->blend_left - 1.0f / 30.0f) < 1e-5f, "L + circle: one step");
+    play(PSP_CTRL_LEFT, L, 1);
+    okeedit_play(NULL, &speed, NULL, NULL);
+    check(speed == 0, "the speed stops at 0");
+    play(PSP_CTRL_RIGHT, L, 1);
+    /* turning */
+    play(PSP_CTRL_SQUARE, 0, 1);
+    play(PSP_CTRL_LEFT, PSP_CTRL_LEFT, 15);
+    okeedit_play(at, NULL, NULL, NULL);
+    printf("      turned to %.2f\n", at[3]);
+    check(at[3] < 175.0f && at[3] > 0.0f, "left held turns the OKE left (counter-clockwise from above)");
+    /* the attack */
+    play(PSP_CTRL_CROSS, 0, 1);
+    okeedit_play(at, NULL, NULL, NULL);
+    check(motion_mode() == 1 && okeedit_interval() == 1 && at[3] == 180.0f, "cross: back at the origin and to the menu, 60 frames a second");
+    press(0);
+    okeedit_skel(&k);
+    check(k.root[1] == okeedit_work()->translate[1], "the menu shows the work pose again");
+    play_load(0x23);
+    motion_item(0x1A);
+    play(PSP_CTRL_CIRCLE, 0, 1);
+    int swung = 0;
+    for (int i = 0; i < 70; i++) {
+        play(0, 0, 1);
+        swung += okeedit_swing(0);
+    }
+    printf("      the attack's area showed %d frames\n", swung);
+    check(swung == 10, "the attack's two 0x20a of 5 frames show its area 10 frames");
+    play(PSP_CTRL_CROSS, 0, 1);
+    press(PSP_CTRL_CROSS);
+    check(okeedit_mode() == 1, "MOTION ends");
+}
+
 /* BGM, SE and VOICE TEST, from SOUND TEST's list with the cursor on BGM TEST */
 static void sound_tests(void)
 {
@@ -1604,6 +1750,7 @@ int main(int argc, char **argv)
         press(PSP_CTRL_CIRCLE);
         press(0);
         check(okeedit_body(NULL) == -1 && okeedit_mode() == 8, "opened again: nothing loaded, in LOAD");
+        play_tests();
         debug_menu_start();
     }
 

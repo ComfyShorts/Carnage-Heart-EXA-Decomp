@@ -6,6 +6,35 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-25: Debug menu OKE EDIT, step 5b (MOTION's S PLAY)
+
+- **Date:** 2026-12-25
+- **Branch and commit:** `claude/project-thread-s2fc7q-oke-edit-5b` (not merged)
+- **What changed:**
+  - `src/game/debug_okeedit.c`: S PLAY plays the command list on the OKE, with speed,
+    step, loop and physics, the foot points and the swept attack areas. MOTION is
+    complete.
+  - `src/game/oke_script.c`: the battle's player can run a list on its own
+    (`oke_motion_list_*`). What the editor does differently is behind `solo`, so the
+    battle's sums are meant to be unchanged.
+  - `src/game/battle_hash.c`: leaves out the three fields this step adds to the motion.
+    With them in, the lockstep hash differed from main's although the battle was the
+    same; without them it is equal (8e046fbb5d74e177).
+  - `src/game/render.c`: `render_set_interval`, the game's frames per screen refresh (S
+    PLAY runs at 30 a second).
+  - `tests/debug_menu_test.c`: S PLAY's walk against the battle's player, turn, loop,
+    speed, reset and the attack's frames.
+- **Why:** the owner asked for the rest of the debug menu, step after step.
+- **Real or guess or not tested:** read from the export (FUN_08badc20, FUN_0884c818,
+  FUN_088597e8, FUN_088407a0, FUN_0884df08, FUN_08849924, FUN_08849dc0, FUN_0883ebb8).
+  Cloud screenshots checked. Not ported: its sounds and EFFECT's light. Not certain: when
+  FORM FLY counts as landed. Not tested on Windows yet. Not compared with PPSSPP.
+- **Found, not changed:** two differences in the battle's port. A tank's brake on the
+  ground depends on its direction in the game (FUN_0884df08), and a pose of 0 frames
+  waits no frame in the game but one in the port.
+- **How to test:** OKE EDIT, load OT2, MOTION, S LOAD, S PLAY, circle: the OKE walks.
+- **Docs updated:** `docs/mod-features/debug-menu.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-25: Debug menu OKE EDIT, step 5a (MOTION's pose and script editing)
 
 - **Date:** 2026-12-25

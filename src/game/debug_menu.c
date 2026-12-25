@@ -2163,7 +2163,9 @@ int debug_menu_update(float dt)
         if (pad_trigger(bit))
             pad.trigger |= bit;
     }
-    return debug_menu_step_pad(dt, &pad);
+    int r = debug_menu_step_pad(dt, &pad);
+    render_set_interval(render_instance(), okeedit_interval()); /* S PLAY: 30 frames a second */
+    return r;
 }
 
 int debug_menu_depth(void) { return g.depth; }
