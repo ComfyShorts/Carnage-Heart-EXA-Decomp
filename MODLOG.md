@@ -19,7 +19,8 @@ requests on GitHub are the record of what reached `main`.
   `battle_rules`.
 - **Why:** the later days had never been played to the end.
 - **Real or guess or not tested:** read from the export (functions in `docs/story.md`,
-  part 7, and `docs/battle.md`). Not tested on Windows yet. Not compared with PPSSPP.
+  part 7, and `docs/battle.md`). Windows (40718c9): lesson days 2, 22, 36 and 44, the
+  menus, an arena battle and a full Ally Survival mission pass. Not compared with PPSSPP.
   Lesson 9's script in the replay camera editor: not tested. Lesson 48's example OKE
   loses its battle, cause not found. An arena battle in Battle Mode is now lost when the
   time runs out with an enemy standing.
