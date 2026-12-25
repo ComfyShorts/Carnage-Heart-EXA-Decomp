@@ -14,8 +14,10 @@
 #include "fileio.h"
 #include "gamedata.h"
 #include "heap.h"
+#include "oke_parts.h"
 #include "osk.h"
 #include "psp_shim.h"
+#include "savedata.h"
 #include "sound.h"
 
 static int fails;
@@ -126,6 +128,38 @@ int main(int argc, char **argv)
         printf("skip  no disc (--disc / CHEXA_DISC): PRIM's shapes aren't checked\n");
     debug_menu_start();
     check(debug_menu_depth() == 1 && debug_menu_cursor() == 0, "starts on the top menu, first item");
+    /* the root test's save (FUN_08a60ac8) */
+    {
+        static const int body[6] = {4, 0, 10, 0x10, 5, 7};
+        bool ok = true;
+        for (int i = 0; i < 6; i++) {
+            const OkeDataBase *c = savedata_card(i);
+            ok &= c && hw_get(c, HW_BODY) == body[i] && hw_get(c, HW_PAINT) == (i < 3 ? 0 : 1) &&
+                  savedata_card_status(i) == (i < 3 ? 1 : 2);
+        }
+        check(ok, "root test: cards 0-5 are bodies 4, 0, 10, 0x10, 5, 7 (patterns 0/0/0/1/1/1, status 1/1/1/2/2/2)");
+        const OkeDataBase *c0 = savedata_card(0), *c5 = savedata_card(5);
+        int priv0, priv5;
+        memcpy(&priv0, c0->header + 0x20, 4);
+        memcpy(&priv5, c5->header + 0x20, 4);
+        check(!strcmp((const char *)c0->header + 0x24, "AYA-00") && !strcmp((const char *)c5->header + 0x24, "TRN-00") &&
+                  c0->header[4] != 0 && priv0 == 0 && priv5 == 1 && !savedata_card_used(6),
+              "root test: file names AYA-00 .. TRN-00, names set, card 5 private, card 6 blank");
+        char name[40], owner[40], player[40];
+        savedata_team_name(0, name, sizeof name);
+        savedata_team_owner(15, owner, sizeof owner);
+        savedata_player_name(player, sizeof player);
+        check(!strcmp(name, "Team 01") && !strcmp(owner, "Owner 16") && !strcmp(player, "Player Name"),
+              "root test: Team 01, Owner 16, player \"Player Name\"");
+        check(savedata_team_member(2, 0) == 0 && savedata_team_member(2, 2) == 2 && savedata_team_spot(2, 1) == 4 &&
+                  savedata_team_spot(2, 2) == 8 && savedata_team_word(1, 0x330) == 2000 &&
+                  savedata_team_word(2, 0x334) == 1000 && savedata_team_status(0) == 1 &&
+                  savedata_team_status(2) == 2 && savedata_team_member(9, 0) == 0 && savedata_team_member(9, 1) < 0 &&
+                  savedata_team_count(15) == 1,
+              "root test: teams 0-2 cards 0-2 on spots 0/4/8, battles 1000s, status; teams 3-15 card 0");
+        check(savedata_display_setting(0) == 1 && savedata_story_step() == 0,
+              "root test: display word 0 = 1, story step 0");
+    }
     check(debug_menu_count() == 13, "the top menu has 13 items");
     if (verbose)
         for (int i = 0; i < debug_menu_count(); i++)

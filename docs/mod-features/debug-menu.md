@@ -263,6 +263,17 @@ Sound Levels sets). Cross puts back the value from when the tool opened.
 
 ## Limits
 
-- The game seeds the save before the menu (six test OKE cards, test teams, a player
-  name; `FUN_08a60ac8`). The port doesn't do that yet: a new empty game stands in.
+- The save the menu works with: a new game, then the game's own test set-up
+  (`FUN_08a60ac8`), as the game does before it opens the menu:
+  - OKE cards 1-6 are new designs of six bodies (the default parts of each) named
+    AYA-00, OT2-00, PD-00, TRI-00, RAS-00 and TRN-00 (and a Japanese name each); cards
+    4-6 use paint pattern 2 and count as installed from others; card 6 is private.
+  - Teams 1-16 are named "Team 01" to "Team 16", owned by "Owner 01" to "Owner 16".
+    Teams 1-3 each hold cards 1, 2 and 3; teams 4-16 hold card 1.
+  - The player's name is "Player Name".
+  - Not ported: what the set-up writes for the battle items (a 180 m map, both teams'
+    places, the land generator, the battle's random seed), two save words whose meaning
+    wasn't read, and the briefing pictures and timer it starts.
+  - The cards' Japanese names show as question marks in OKE Configuration (the port's
+    menu text draws single-byte letters only). Not compared with the game.
 - Not compared with PPSSPP (the retail game can't open this menu there without a cheat).
