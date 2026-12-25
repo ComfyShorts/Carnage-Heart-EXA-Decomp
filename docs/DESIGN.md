@@ -2210,6 +2210,42 @@ itself at mode 0xB, so the debug menu gets control back. The port returns
 the Battle save) and, with `net_from_debug` set, goes back to the debug menu instead of
 the title when the lobby or the net battle ends. Test: `debug_menu`.
 
+## Plan: the debug menu's OKE EDIT (2026-12-25)
+
+OKE EDIT (0x08bb44c0) is the developers' OKE editor (okeedit.cpp). It edits the very
+body files the game plays from (`okeedit/<body>.txt`, the COkeFile table at 0x08c1a66c
+that `oke_script.c` and `okemodel.c` already read), so it works on the retail disc.
+
+How it is built in the game:
+- A 0xD0 object (FUN_089eedac, update FUN_089ef198) owns the screen. Its mode (+0x14):
+  0 start (opens LOAD), 1 the GLOBAL menu (FUN_089f114c), 2 end, 3 the END question,
+  7 ACTION's battle, 0xC the WRITE question, and 4..0xD one child tool each (+0x88 +
+  4 mode). The menu cursor (+0x80) starts on LOAD (3).
+- A singleton COkeEdit (FUN_089ef0f8, 0xD67A0 bytes, ctor FUN_089f1c84) holds the OKE
+  data (+0x74B50, a CBattleOkeSetupBody), the OKE drawn (+0x66600, a CBattleOke), the
+  scene, the axis models (common/axis_r/g/b.gmo) and the camera (+0xD6130 target,
+  +0xD6140 rotation, +0xD6150 / +0xD6158 distance, start: rotation Y = pi, distance -16).
+- START toggles the camera mode (+0xD6124): the tools stop, the camera text shows
+  (CAMERA, LR/UD TARGET, ROT, DST); the d-pad turns it, and with square, cross or
+  circle held it moves the target or the distance (the texts name the buttons).
+- GLOBAL menu items and their tools: ASSEMBLY (FUN_08ba55c8, 0x1850), MOTION (update
+  FUN_08bb0c30), ACTION (a CBattleSceneMngr test battle with card 1 as "AYA_00"), LOAD
+  (update FUN_08ba3dd0), WRITE (a question, then FUN_0885baa4 writes the text file),
+  COLOR (FUN_08ba434c), EQUIPMENT (FUN_08ba48cc), EXT (FUN_08ba4d54), MOTION_TEST
+  (FUN_08bb3384), END ("Finish Editor?" question).
+
+Pull requests, one per step, each tested on Windows:
+1. The frame: GLOBAL menu, LOAD (37 bodies in two columns, PATTERN, the "Load OKE?"
+   question), the OKE drawn in its rest pose with the default colours, the axis on the
+   chosen bone, the camera mode and its text, END. The other items say "(not ported
+   yet)".
+2. COLOR, EQUIPMENT, EXT (small value editors on the loaded OKE).
+3. WRITE: the game writes the body text file; the port writes it to a port folder
+   (never to the disc), which is a port choice and gets a docs/mod-features page.
+4. ASSEMBLY (bones and parts), in more than one PR if it is large.
+5. MOTION and MOTION_TEST (poses and scripts).
+6. ACTION, after BATTLE SCENE's settings source is found (BATTLE SCENE is parked).
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.
