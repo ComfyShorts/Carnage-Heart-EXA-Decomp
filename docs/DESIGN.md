@@ -2349,6 +2349,15 @@ Reading the tool showed two gaps in the battle's own land, left alone here becau
 change battles (each gets its own pull request): see
 [battle.md](battle.md), "Known land gaps".
 
+## How a battle frame decides (2026-12-26)
+
+Each 30 Hz frame runs in the game's order: every OKE's sight, then the two watches (has the
+Move covered its distance, has the Rotate covered its angle) and the chips, then the motion
+scripts, the physics and the shots. An action chip only starts a motion script; everything
+that asks "what is this OKE doing?" (waiting chips, Action Assessment, the HUD) reads it
+from the script that plays, so there is no second record that could disagree. Details:
+[battle.md](battle.md), "Orders and the body's scripts".
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

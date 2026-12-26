@@ -5903,8 +5903,8 @@ static int move_rules_test(int verbose)
 }
 
 /* --orders: what an order does by the body's scripts (FUN_08843b74), Defense, the special
- * moves and the turn queued behind a jump (2026-12-26). Read from the export; the first
- * PPSSPP comparison is noted in docs/battle.md, "Orders and the body's scripts". */
+ * moves and the turn queued behind a jump (2026-12-26). Read from the export; the
+ * PPSSPP comparison is in docs/battle.md, "Orders and the body's scripts". */
 static int orders_test(int verbose)
 {
     static Battle b;
@@ -5987,6 +5987,84 @@ static int orders_test(int verbose)
         before = fabsf(o->motion.omega);
     }
     OR_CHECK(air > 10 && grew <= 0.0f, "jump during a turn: %d frames in the air, the spin grew by %.2f there", air, grew);
+    /* 4. That turn's own watch goes on through the jump (FUN_0883ac64): it still ends at
+     * 180. PPSSPP (Windows, 2026-12-26, body 1): script 6 again after the landing, the
+     * spin never past 8 rad/s, the Jump chip held about 8 frames on the ground. */
+    sw_setup(&b, 1, 1, 1, 0);
+    o = &b.oke[0];
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    float last = o->heading, turned = 0.0f, fastest = 0.0f;
+    int held = 0, ended = 0;
+    bool jumped = false, landed = false;
+    o->base.ops->rotate(&o->base, 0, 180);
+    for (int f = 0; f < 240; f++) {
+        if (f == 12)
+            jumped = o->base.ops->jump(&o->base, 8) == 0;
+        battle_sim_step(&b, 1.0f / 30.0f);
+        turned += remainderf(o->heading - last, 360.0f);
+        last = o->heading;
+        fastest = fmaxf(fastest, fabsf(o->motion.omega));
+        if (f > 20 && !o->motion.airborne)
+            landed = true;
+        if (landed && !ended && !o->base.ops->action_finished(&o->base, 4))
+            held++;
+        else if (landed)
+            ended = 1;
+    }
+    OR_CHECK(jumped && turned < -179.0f && turned > -200.0f && o->motion.script <= 0,
+             "Rotate 180 with a jump in it turned %.1f degrees", turned);
+    OR_CHECK(fastest < 8.0f * 57.29578f + 1.0f, "its spin reached %.0f degrees/s", fastest);
+    OR_CHECK(held >= 5 && held <= 12, "the Jump chip is held %d frames on the ground", held);
+    /* 5. Rotate during a walk turns by its amount, and the walk goes on. */
+    sw_setup(&b, 1, 1, 1, 0);
+    o = &b.oke[0];
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    o->base.ops->move(&o->base, 2, 300);
+    for (int f = 0; f < 6; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    float from = o->heading;
+    int busy = o->base.ops->rotate(&o->base, 1, 30) == 0 && !o->base.ops->action_finished(&o->base, 2), steps = 0;
+    while (!o->base.ops->action_finished(&o->base, 2) && steps < 200) {
+        battle_sim_step(&b, 1.0f / 30.0f);
+        steps++;
+    }
+    float at = remainderf(o->heading - from, 360.0f);
+    bool walks = o->motion.script == 1 && !o->base.ops->action_finished(&o->base, 1);
+    OR_CHECK(busy && at >= 29.5f && at < 40.0f && walks, "Rotate 30 in a walk ends at %.1f after %d frames, the walk %s", at, steps,
+             walks ? "goes on" : "stopped");
+    /* 6. Select and Fire is done when its script is, some frames after the shot. */
+    sw_setup(&b, 1, 1, 1, 20);
+    o = &b.oke[0];
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    int shot = -1, done = -1, r = o->base.ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+    bool calls = o->base.ops->judge_action(&o->base, 4) && o->base.ops->judge_action(&o->base, 0);
+    for (int f = 0; f < 200 && done < 0; f++) {
+        battle_sim_step(&b, 1.0f / 30.0f);
+        if (shot < 0 && o->shots_fired > 0)
+            shot = f;
+        if (o->base.ops->fire_finished(&o->base))
+            done = f;
+    }
+    OR_CHECK(r == 0 && shot >= 0 && done >= shot + 2, "Select and Fire: answer %d, shot on frame %d, done on frame %d", r, shot, done);
+    /* 7. Action Assessment (FUN_08846040): firing while standing is both 4 and 0 (the
+     * body's own script stands); a walk 1; nothing locked 9; hit 8. */
+    const PgChipTargetOps *q = o->base.ops;
+    bool idle = q->judge_action(&o->base, 0) && !q->judge_action(&o->base, 1) && !q->judge_action(&o->base, 4);
+    q->move(&o->base, 2, 50);
+    bool walk = !q->judge_action(&o->base, 0) && q->judge_action(&o->base, 1) && !q->judge_action(&o->base, 2);
+    q->rotate(&o->base, 1, 30);
+    bool queued = q->judge_action(&o->base, 1) && q->judge_action(&o->base, 2);
+    o->locked = false;
+    bool none = q->judge_action(&o->base, 9);
+    bool calm = !q->judge_action(&o->base, 8);
+    o->react_left = 1.0f;
+    bool hit = q->judge_action(&o->base, 8);
+    OR_CHECK(calls && idle && walk && queued && none && calm && hit,
+             "Action Assessment: firing %d, idle %d, walking %d, turn queued %d, no lock %d, not hit %d, hit %d", calls, idle, walk,
+             queued, none, calm, hit);
 #undef OR_CHECK
     printf("orders: %d failures\n", fails);
     return fails ? -1 : 1;
@@ -6567,7 +6645,9 @@ static int walk_speed_test(int verbose)
         int f;
         for (f = 0; f < 20 * 60 && o->act != ACT_NONE; f++)
             battle_sim_step(&b, SW_DT / 2.0f);
-        float t = (float)f / 60.0f, d = hypotf(o->x - x0, o->y - y0);
+        /* the watch ends the walk just before the chips, ahead of that frame's scripts:
+         * the last frame counted here doesn't walk any more */
+        float t = (float)(f - 2) / 60.0f, d = hypotf(o->x - x0, o->y - y0);
         bool ok = fabsf(t - k_move[k].want) < 0.05f && d > 140.0f && d < 149.5f;
         fails += !ok;
         if (verbose || !ok)

@@ -796,6 +796,8 @@ void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t)
  *   - Not a walk (category 0x17: scripts 1-4, 7-10, 0xf-0x17): the queue empties.
  *   - A walk: the turn command's handler runs as if the script had one, with the
  *     body's walking turn (body table +0x3C, +0x40 for scripts 0xf-0x17) as the value
+ *     as it stands, in radians/s^2 (only the script commands' values are multiplied by
+ *     0x08cce2d0; PPSSPP, body 1's jump: push 30.0, cap 8.0),
  *     and this pose's time: 5 (right) through FUN_088485cc, as command 0x205; 6 (left)
  *     through FUN_088484f8, as 0x204 (CBattleOke's vtable +0x1fc / +0x1f4).
  * Off the ground (+0xb6ac) nothing happens and the turn stays queued, unless the body
@@ -816,7 +818,7 @@ static bool queued_turn(OkeMotion *m, float t)
         m->turn_queue = -1;
         return false;
     }
-    oke_motion_walk_turn(m, q == 5, m->walk_turn[second] * SPIN_SCALE, t);
+    oke_motion_walk_turn(m, q == 5, m->walk_turn[second], t);
     return false;
 }
 
@@ -1370,19 +1372,22 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * depth is within 0.3 of the ground, and then stands at that height (the
      * planted foot on the ground; 0 without planted feet); a grounded body without
      * it becomes airborne, an airborne one with it lands. */
-    if (m->h - lift <= GROUND_SNAP) {
+    bool touch = m->h - lift <= GROUND_SNAP;
+    if (touch)
         m->h = lift;
+    if (touch && m->push_t[4] <= 0.0f) { /* FUN_0883efc8: not while a jump's push runs (+0xb640) */
         if (m->airborne) {
             m->airborne = false;
             if (m->air_time > 0.1f)
                 m->landed = true;
-            if (m->vz < 0.0f)
-                m->vz = 0.0f; /* not seen in the export: the port's choice */
         }
     } else if (!m->airborne) {
         m->airborne = true;
         m->air_time = 0.0f;
     }
+    /* The fall's speed isn't cleared at the touch: the ground's brake takes 0.4 of it a
+     * frame, and until it is under 1 unit/s the body counts as landing (+0xb6a0). */
+    m->landing = !m->airborne && m->air_time > 0.1f && m->vz < -1.0f;
     if (m->airborne)
         m->air_time += st;
     /* FUN_0884f434: a planted foot's time goes down by the step and counts as

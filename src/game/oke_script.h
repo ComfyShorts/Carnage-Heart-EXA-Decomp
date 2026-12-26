@@ -200,6 +200,9 @@ typedef struct OkeMotion {
     /* +0xb198: set when it touches down after more than 0.1 s in the air
      * (FUN_0884df08); the battle plays the landing dust and sound and clears it. */
     bool landed;
+    /* +0xb6a0: on the ground after more than 0.1 s in the air and still sinking faster
+     * than 1 unit/s; new orders are refused (7) and no action counts as finished */
+    bool landing;
     float lift;      /* channel 4 (0x20e): upward acceleration while push_t[4] runs */
     float gravity;   /* +0xb6b4, from the stage (CStageSetup, 0x08c392c8); 117.6 */
     /* Hovering and flying bodies (FUN_0884df08; set up in FUN_08820f98 from the body

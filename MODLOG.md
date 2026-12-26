@@ -6,22 +6,32 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
-## 2026-12-26: Orders a body can't do, Defense, Special Move, turns in the air
+## 2026-12-26: Battle movement compared with PPSSPP
 
 - **Date:** 2026-12-26
 - **Branch and commit:** `claude/project-thread-s2fc7q-move-compare` (not merged)
-- **What changed:** an order whose motion script the body lacks is refused, as in the game
-  (tanks no longer slide sideways or "jump"; bodies without an attack deal no melee
-  damage). Defense plays the guard script for its time and cuts damage only while it
-  plays. Special Move plays the body's own move. A turn kept through a jump adds no spin
-  in the air. New test `battle_orders`.
-- **Why:** found while preparing the movement comparison with PPSSPP: the port had
-  stand-ins there.
+- **What changed:**
+  - An order whose motion script the body lacks is refused (tanks no longer slide sideways
+    or "jump"; bodies without an attack deal no melee damage).
+  - Defense plays the guard script for its time and cuts damage only while it plays.
+    Special Move plays the body's own move.
+  - Turning while walking or jumping is 2.6 times weaker, as in the game, and a turn kept
+    through a jump adds no spin in the air.
+  - A Rotate during a walk or a jump ends at its angle; before, it went on.
+  - After a hard landing an OKE takes no orders for a few frames.
+  - Waiting chips go on when the game's do: fire chips when the fire script ends, Halt n
+    after n frames (not n + 1), and any of them when the OKE is hit.
+  - Wait looks at the action it names; Action Assessment answers all its numbers.
+  - New test `battle_orders`; `battle_walk_speed` leaves out the frame that stops the walk.
+- **Why:** the comparison was the next open item; it showed the stand-ins and wrong guesses.
 - **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
-  "Orders and the body's scripts"). Not tested on Windows. Not compared with PPSSPP yet.
-  A saved replay from before can go differently.
-- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_orders|battle_move_rules"`
-- **Docs updated:** `docs/battle.md`, `docs/coverage.md`
+  "Orders and the body's scripts"). Eight runs match PPSSPP on every frame. Not compared:
+  a turn during a walk, Defense's damage, Action Assessment. The way a knocked-down body
+  faces depends on random numbers and can't be compared. The Windows build isn't tested
+  yet. A saved replay from before can go differently, and in Network Play both PCs need
+  the same build.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_orders|battle_move|battle_walk_speed"`
+- **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/DESIGN.md`, `README.md`
 
 ## 2026-12-25: Story Mode played through
 

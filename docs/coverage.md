@@ -126,9 +126,9 @@ the order the lesson shows them.
 |---|---|---|---|
 | 0x01 | NOP | **Handled** | interpreter only |
 | 0x02 | Halt (wait n/30 s) | **Handled** | `t_halt_start` / `t_halt_finished` |
-| 0x03 | Wait (for an action) | **Partial** | `t_action_finished` ignores which action category the chip names, so it waits for *any* action to finish |
+| 0x03 | Wait (for an action) | **Handled** | `t_action_finished`, `FUN_08844010`: 0 anything, 1 Move, 2 Rotate, 3 firing, 4 Jump; `battle_orders` |
 | 0x1D | Halt Action | **Handled** | `do_halt_action`, `FUN_08844278`, all four kinds |
-| 0x1F | Rotate | **Handled** (walking bodies) | `FUN_088445b0`, the turn queued while walking; `battle_turn`, `battle_move_turn`. The chip's face in the editor is wrong (handoff list) |
+| 0x1F | Rotate | **Handled** (walking bodies) | `FUN_088445b0`, the turn queued while walking, with its own watch on the angle; `battle_turn`, `battle_move_turn`, `battle_orders`. The chip's face in the editor is wrong (handoff list) |
 
 ### Step 10: `tutorial_c`
 
@@ -143,8 +143,8 @@ the order the lesson shows them.
 | 0x1C | Assess Analog | **Handled** | `t_judge_analog`, `FUN_0884810c`; `controls_mapping` |
 | 0x21 | Quick Movement | **Handled** (bodies with the scripts) | `FUN_08844940`, script table `0x08bd2568`; a body without the script refuses (3), as in the game; `battle_orders` |
 | 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
-| 0x24 | Defense | **Handled** (not compared with PPSSPP) | `FUN_08844d1c`: b2 0 plays the body's guard script 0x25, else 0x26; b3 = how many 30ths the guard is held on; damage ×0.7 / ×0.4 for a swing (0x25), ×0.8 (0x26), stagger threshold doubled; `battle_orders` |
-| 0x25 | Special Move | **Handled** (not compared with PPSSPP) | `FUN_08844db4`: plays the body's own script 0x27 + b2; its attack segments hit as an Attack's do; `battle_orders` |
+| 0x24 | Defense | **Handled** (length and movement match PPSSPP, damage not compared) | `FUN_08844d1c`: b2 0 plays the body's guard script 0x25, else 0x26; b3 = how many 30ths the guard is held on; damage ×0.7 / ×0.4 for a swing (0x25), ×0.8 (0x26), stagger threshold doubled; `battle_orders` |
+| 0x25 | Special Move | **Handled** (body 1's three match PPSSPP in length and movement, damage not compared) | `FUN_08844db4`: plays the body's own script 0x27 + b2; its attack segments hit as an Attack's do; `battle_orders` |
 | 0x33 | Change Camera View | **Partial** (state only) | `FUN_08847dbc`: the mode request is kept in `Battle.camera_*`; battle.c's camera has only its pursue view, so nothing changes on screen; `late_chips` |
 
 ### Step 16: `tutorial_e`
@@ -161,7 +161,7 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x20 | Jump | **Real** (mostly) | `FUN_08844808`: the direction picks the body's jump script (`0x08bd24c0`: 0-7, 8 on the spot -> scripts 0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF); its 0x20E lifts the body and gravity brings it down; the chip waits for the script (category 0x19). No new orders while off the ground unless the body hovers or flies (`FUN_088437d4`). A body without the script still gets the old 0.6 s slide (port's). Test `battle_jump`; not compared with PPSSPP yet |
+| 0x20 | Jump | **Real** (mostly) | `FUN_08844808`: the direction picks the body's jump script (`0x08bd24c0`: 0-7, 8 on the spot -> scripts 0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF); its 0x20E lifts the body and gravity brings it down; the chip waits for the script (category 0x19). No new orders while off the ground unless the body hovers or flies (`FUN_088437d4`). A body without the script still gets the old 0.6 s slide (port's). Test `battle_jump`; on the spot it matches PPSSPP frame by frame (2026-12-26) |
 | 0x2F | Auto-Rotate to Target | **Stand-in** | turns at a fixed 180°/s instead of playing the turn script |
 
 ### Step 26: `tutorial_h`
@@ -195,7 +195,7 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x10 | Action Assessment | **Partial** | moving / turning / still read from the motion script; other action numbers (0-16 in the data) mostly answer "no" |
+| 0x10 | Action Assessment | **Handled** (not compared with PPSSPP) | `t_judge_action`, `FUN_08846040`: 0-8 the kind of action, 9 no lock, 10-13 options, 14 weapon readied, 15 Auto Rotate, 16-20 which weapon; `battle_orders` |
 | 0x12 | Assess Time | **Stand-in** | b4 / b5 meanings guessed |
 | 0x13 | Assess Target Location | **Partial** | real range test, needs a lock; one enemy at a time |
 | 0x14 | Assess Location From Target | **Partial** | same; b6 ignored |

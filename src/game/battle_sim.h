@@ -131,7 +131,10 @@ typedef struct Oke {
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;
     bool scripted;     /* the current ACT_MOVE / ACT_TURN runs a motion script */
-    float obs_amount;  /* CBattleOkeObserver: distance or angle to cover */
+    /* CBattleOkeObserver (+0xb430): a Move's watch and a turn's, side by side, with the
+     * distance and the angle to cover (degrees, positive to the right) */
+    bool obs_move_on, obs_turn_on;
+    float obs_amount, obs_turn_amount;
     /* a Move's observer adds up the 3D path its place takes, once per frame (+0xb434
      * total, +0xb440 last place); a turn's adds up the angle */
     float obs_x, obs_y, obs_h, obs_moved, obs_turned, obs_last_heading;
