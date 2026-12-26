@@ -139,6 +139,15 @@ static bool refuses_orders(const Oke *o);
             return 0x10; \
     } while (0)
 
+/* FUN_08843b74 first asks whether the body has the script (FUN_08843798 ->
+ * FUN_088596d0) and answers 3 when it doesn't: a tank has no strafing, jump or side
+ * dash, a flyer no jump or attack. The chip then doesn't wait and the program goes on. */
+#define REFUSE_IF_NO_SCRIPT(t, script) \
+    do { \
+        if (O(t)->motion.s && O(t)->motion.s->count[script] == 0) \
+            return 3; \
+    } while (0)
+
 /* The map size (CBattleParam +4, FUN_0887e2f0; the scene keeps a copy at +0xd4b7c,
  * FUN_0885ecd4): used as it is, with no range check. The menus only offer 180, 360 and
  * 540 (FUN_0887e2b8 refuses anything outside 180-540), but a size already in the
@@ -385,6 +394,10 @@ static void set_script(Oke *o, int script)
     if (o->motion.script == script && oke_motion_busy(&o->motion))
         return;
     drop_weapon_layer(o, script);
+    if (o->motion.script >= 0x27 && o->motion.script <= 0x29) { /* FUN_08849334: leaving a */
+        o->firing = -1;                                         /* special move cancels its shots */
+        o->burst_left = 0;
+    }
     o->motion.script = -1; /* a finished one starts over */
     oke_motion_start(&o->motion, script);
 }
@@ -407,6 +420,7 @@ static void observe(Oke *o, ActKind k, int amount, float fallback)
 
 static int do_move(PgChipTarget *t, int dir, int amount)
 {
+    REFUSE_IF_NO_SCRIPT(t, k_move_script[dir & 7]);
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
@@ -457,10 +471,11 @@ static const int k_jump_script[9] = {19, 18, 16, 17, 21, 20, 23, 22, 15}; /* 0x0
 
 static int do_jump(PgChipTarget *t, int dir)
 {
-    REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     int script = k_jump_script[dir >= 0 && dir <= 8 ? dir : 8];
-    if (o->motion.s && o->motion.s->count[script] > 0) {
+    REFUSE_IF_NO_SCRIPT(t, script);
+    REFUSE_IF_REACTING(t);
+    if (o->motion.s) {
         if (o->motion.script == 5 || o->motion.script == 6)
             o->motion.turn_queue = o->motion.script;
         else if (o->auto_rot) /* not turning: Auto Rotate's running mode drops the queued turn */
@@ -469,7 +484,7 @@ static int do_jump(PgChipTarget *t, int dir)
         observe(o, ACT_JUMP, 0, 1e9f);
         return 0;
     }
-    /* Port stand-in for a body without the script: a short hop along the ground. */
+    /* Port stand-in for a body without its motion file: a short hop along the ground. */
     if (dir >= 8)
         o->vx = o->vy = 0.0f;
     else
@@ -478,12 +493,13 @@ static int do_jump(PgChipTarget *t, int dir)
     return 0;
 }
 
-/* FUN_08844940 / FUN_08844a00: one pass of a script, no observer. */
+/* FUN_08844940 / FUN_08844a00 / FUN_08844d1c / FUN_08844db4: one pass of a script, no
+ * observer. False only when the body's motion file is missing. */
 static const int k_quick_script[8] = {31, 30, 28, 29, 25, 24, 27, 26}; /* 0x08bd2568 */
 
 static bool start_quick(Oke *o, int script, ActKind k)
 {
-    if (!o->motion.s || o->motion.s->count[script] == 0)
+    if (!o->motion.s)
         return false;
     set_script(o, script);
     observe(o, k, 0, 1e9f);
@@ -492,6 +508,7 @@ static bool start_quick(Oke *o, int script, ActKind k)
 
 static int do_quick_move(PgChipTarget *t, int dir)
 {
+    REFUSE_IF_NO_SCRIPT(t, k_quick_script[dir & 7]);
     REFUSE_IF_REACTING(t);
     if (start_quick(O(t), k_quick_script[dir & 7], ACT_MOVE))
         return 0;
@@ -502,6 +519,7 @@ static int do_quick_move(PgChipTarget *t, int dir)
 
 static int do_quick_rotate(PgChipTarget *t, int dir)
 {
+    REFUSE_IF_NO_SCRIPT(t, dir ? 0x20 : 0x21);
     REFUSE_IF_REACTING(t);
     if (start_quick(O(t), dir ? 0x20 : 0x21, ACT_TURN))
         return 0;
@@ -545,7 +563,6 @@ static float root_height(const Oke *o)
  * ATTACK segments do the damage (melee_frame). */
 static int do_attack(PgChipTarget *t, int kind)
 {
-    REFUSE_IF_REACTING(t);
     Oke *o = O(t), *e = ENEMY(o);
     if (o->motion.s) {
         int script = kind == 0 ? 0x24 : kind == 1 ? 0x23 : 0x22;
@@ -575,14 +592,15 @@ static int do_attack(PgChipTarget *t, int kind)
                     script = root_height(o) < root_height(pick) ? 0x23 : 0x24;
             }
         }
-        if (o->motion.s->count[script] > 0) {
-            set_script(o, script);
-            observe(o, ACT_ATTACK, 0, 1e9f);
-            o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
-            o->home_t = 0.0f;
-            return 0;
-        }
+        REFUSE_IF_NO_SCRIPT(t, script);
+        REFUSE_IF_REACTING(t);
+        set_script(o, script);
+        observe(o, ACT_ATTACK, 0, 1e9f);
+        o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
+        o->home_t = 0.0f;
+        return 0;
     }
+    REFUSE_IF_REACTING(t);
     o->vx = o->vy = o->turn_rate = 0.0f;
     start_action(o, ACT_ATTACK, 0.5f);
     if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e->x, e->y)) < 60.0f &&
@@ -594,17 +612,35 @@ static int do_attack(PgChipTarget *t, int kind)
     return 0;
 }
 
+/* FUN_08844d1c: b2 0 plays script 0x25 (guard), else 0x26 (crouch). b3 goes to the loop
+ * counter (+0x20) after SetScript: the script repeats its 1-frame guard pose that many
+ * times (command 0x209 with modifier 4 and count 0), so it is the guard's length in
+ * 30ths of a second on top of the first pass. */
 static int do_defense(PgChipTarget *t, int kind, int b3)
 {
+    int script = kind ? 0x26 : 0x25;
+    REFUSE_IF_NO_SCRIPT(t, script);
     REFUSE_IF_REACTING(t);
-    (void)kind;
+    if (start_quick(O(t), script, ACT_DEFEND)) {
+        O(t)->motion.loop_count = b3 & 0xff;
+        return 0;
+    }
     O(t)->defend_left = (b3 > 0 ? b3 : 15) / 30.0f;
     O(t)->vx = O(t)->vy = O(t)->turn_rate = 0.0f;
     start_action(O(t), ACT_DEFEND, O(t)->defend_left);
     return 0;
 }
 
-static int do_special_move(PgChipTarget *t, int kind) { return do_quick_move(t, kind ? 2 : 6); }
+/* FUN_08844db4: the body's own special move, script 0x27 + b2 (0-2). */
+static int do_special_move(PgChipTarget *t, int kind)
+{
+    int script = 0x27 + (kind >= 0 && kind <= 2 ? kind : 0);
+    REFUSE_IF_NO_SCRIPT(t, script);
+    REFUSE_IF_REACTING(t);
+    if (!start_quick(O(t), script, ACT_SPECIAL))
+        start_action(O(t), ACT_SPECIAL, 0.5f);
+    return 0;
+}
 
 /* CBattleOkeEquipment::GetBulletSpeed (FUN_08856528): the weapon table at
  * 0x08bd5574 ({type, ability, bullet, dispenser, category}, 20 bytes per weapon)
@@ -3990,7 +4026,7 @@ static bool action_category(const Oke *o, int cat)
     case 4: return fire;
     case 5: return (sc >= 0x22 && sc <= 0x24) || o->act == ACT_ATTACK;
     case 6: return sc == 0x25 || sc == 0x26 || o->act == ACT_DEFEND;
-    case 7: return sc >= 0x27 && sc <= 0x29;
+    case 7: return (sc >= 0x27 && sc <= 0x29) || o->act == ACT_SPECIAL;
     case 8: return (sc >= 0x57 && sc <= 0x60) || reacting(o);
     case 0x15: return walk;
     case 0x16: return queued || sc == 5 || sc == 6;
@@ -5362,8 +5398,13 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     if (armoured && (((s->flags & 1) && e->armour_type == 1) || ((s->flags & 2) && e->armour_type == 3) ||
                      ((s->flags & 0x10) && e->armour_type == 2)))
         d *= 0.7f;
-    bool defending = e->defend_left > 0.0f;
-    if (defending) /* script 0x25: a segment's hit is cut to 0.4 instead */
+    /* A Defense script plays: 0x25 cuts a segment's hit to 0.4 and a shot's to 0.7; 0x26
+     * cuts any to 0.8, and one with flag 0x20 to half of that. */
+    int guard = main_script(e);
+    bool defending = guard == 0x25 || guard == 0x26 || e->defend_left > 0.0f;
+    if (guard == 0x26)
+        d *= (s->flags & 0x20) ? 0.8f * 0.5f : 0.8f;
+    else if (defending)
         d *= s->melee ? 0.4f : 0.7f;
     if (armoured)
         d = d * k - d * k * (e->armour / 100.0f) - e->armour * 0.5f;

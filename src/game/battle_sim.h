@@ -41,7 +41,7 @@ extern bool g_battle_debug_actions;
 struct Battle;
 extern void (*g_battle_chip_hook)(struct Battle *b, int oke);
 
-typedef enum { ACT_NONE, ACT_MOVE, ACT_TURN, ACT_ATTACK, ACT_DEFEND, ACT_JUMP } ActKind;
+typedef enum { ACT_NONE, ACT_MOVE, ACT_TURN, ACT_ATTACK, ACT_DEFEND, ACT_JUMP, ACT_SPECIAL } ActKind;
 
 typedef struct Oke {
     PgChipTarget base; /* must come first: the interpreter's view */

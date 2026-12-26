@@ -5902,6 +5902,96 @@ static int move_rules_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --orders: what an order does by the body's scripts (FUN_08843b74), Defense, the special
+ * moves and the turn queued behind a jump (2026-12-26). Read from the export; the first
+ * PPSSPP comparison is noted in docs/battle.md, "Orders and the body's scripts". */
+static int orders_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+#define OR_CHECK(cond, ...)                                                                                         \
+    do {                                                                                                              \
+        bool ok_ = (cond);                                                                                            \
+        fails += !ok_;                                                                                                \
+        if (verbose || !ok_) {                                                                                        \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                                       \
+            printf(__VA_ARGS__);                                                                                      \
+            printf("\n");                                                                                             \
+        }                                                                                                             \
+    } while (0)
+    /* 1. An order whose script the body doesn't have is refused with 3 and moves nothing. */
+    static const int k_move[8] = {4, 3, 1, 2, 8, 7, 10, 9}, k_jump[9] = {19, 18, 16, 17, 21, 20, 23, 22, 15},
+                     k_quick[8] = {31, 30, 28, 29, 25, 24, 27, 26}, k_attack[3] = {0x24, 0x23, 0x22};
+    int asked = 0, refused = 0, wrong = 0;
+    for (int body = 0; body <= OKE_ID_MAX; body++) {
+        sw_setup(&b, body, 1, 1, 0);
+        const OkeScripts *s = b.oke[0].motion.s;
+        if (!s)
+            continue;
+        for (int k = 0; k < 8 + 9 + 8 + 3 + 2 + 3; k++) {
+            sw_setup(&b, body, 1, 1, 0);
+            for (int f = 0; f < 10; f++)
+                battle_sim_step(&b, SW_DT); /* on the ground */
+            Oke *o = &b.oke[0];
+            const PgChipTargetOps *op = o->base.ops;
+            int n = k, r, sc;
+            if (n < 8) sc = k_move[n], r = op->move(&o->base, n, 50);
+            else if ((n -= 8) < 9) sc = k_jump[n], r = op->jump(&o->base, n);
+            else if ((n -= 9) < 8) sc = k_quick[n], r = op->quick_move(&o->base, n);
+            else if ((n -= 8) < 3) sc = k_attack[n], r = op->attack(&o->base, n);
+            else if ((n -= 3) < 2) sc = 0x25 + n, r = op->defense(&o->base, n, 30);
+            else n -= 2, sc = 0x27 + n, r = op->special_move(&o->base, n);
+            asked++;
+            refused += r == 3;
+            bool ok = s->count[sc] > 0 ? r == 0 && o->motion.script == sc : r == 3 && o->motion.script <= 0 && o->act == ACT_NONE;
+            if (!ok && wrong++ < 5)
+                printf("FAIL body %d order %d (script 0x%02X, %d commands): answer %d, script %d\n", body, k, sc, s->count[sc], r,
+                       o->motion.script);
+        }
+    }
+    OR_CHECK(wrong == 0 && refused > 0 && refused < asked, "%d orders, %d refused for want of a script, %d wrong", asked, refused, wrong);
+    /* 2. Defense: b3 more frames of guard, then the chip is done; the damage while it plays. */
+    int len[2] = {0, 0};
+    for (int k = 0; k < 2; k++) {
+        sw_setup(&b, 1, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        for (int f = 0; f < 10; f++)
+            battle_sim_step(&b, SW_DT);
+        o->base.ops->defense(&o->base, 0, k ? 60 : 30);
+        while (o->act != ACT_NONE && len[k] < 600) {
+            battle_sim_step(&b, 1.0f / 30.0f);
+            len[k]++;
+        }
+    }
+    OR_CHECK(len[1] - len[0] == 30, "guard of 30 lasts %d frames, of 60 %d", len[0], len[1]);
+    /* 3. A turn kept through a jump adds no spin off the ground (FUN_08848844). */
+    sw_setup(&b, 31, 1, 1, 0);
+    Oke *o = &b.oke[0];
+    for (int f = 0; f < 10; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    o->base.ops->rotate(&o->base, 0, 180);
+    for (int f = 0; f < 12; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    o->base.ops->jump(&o->base, 8);
+    float before = -1.0f, grew = 0.0f;
+    int air = 0;
+    for (int f = 0; f < 60 && o->motion.script == 0xf; f++) {
+        battle_sim_step(&b, 1.0f / 30.0f);
+        if (!o->motion.airborne) {
+            before = -1.0f;
+            continue;
+        }
+        air++;
+        if (before >= 0.0f && air > 6) /* the push a pose on the ground gave has run out */
+            grew = fmaxf(grew, fabsf(o->motion.omega) - before);
+        before = fabsf(o->motion.omega);
+    }
+    OR_CHECK(air > 10 && grew <= 0.0f, "jump during a turn: %d frames in the air, the spin grew by %.2f there", air, grew);
+#undef OR_CHECK
+    printf("orders: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* --keep-target: the lock (+0x9f74) is set only by Lock On (FUN_088464b0); Scan for
  * OKE leaves it, Select and Fire (FUN_08845038) and Attack (FUN_08844a88) set the
  * fire / attack target (+0x9f78) instead, Attack prefers the lock while it is inside
@@ -7244,6 +7334,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--rules")) all = 18;
         else if (!strcmp(argv[i], "--tank-speed")) all = 19;
         else if (!strcmp(argv[i], "--move-rules")) all = 65;
+        else if (!strcmp(argv[i], "--orders")) all = 66;
         else if (!strcmp(argv[i], "--fire-rate")) all = 20;
         else if (!strcmp(argv[i], "--ground-shots")) all = 21;
         else if (!strcmp(argv[i], "--launcher")) all = 22;
@@ -7371,6 +7462,7 @@ int main(int argc, char **argv)
                 : all == 23 ? energy_test(verbose)
                 : all == 24 ? aim_test(verbose)
                 : all == 65 ? move_rules_test(verbose)
+                : all == 66 ? orders_test(verbose)
                 : all == 25 ? walk_fire_test(verbose)
                 : all == 26 ? gun_aim_test(verbose)
                 : all == 27 ? shell_gravity_test(verbose)

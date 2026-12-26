@@ -649,8 +649,9 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
  * (+0xb630, six channels), both turning pushes (+0xb670 / +0xb674), the planted feet
  * (+0xb5a8), the 0x206 brake (+0xb67c / +0xb680) and the armed ATTACK segments
  * (+0xa604) end at once. So a script the body leaves takes none of its pushes along:
- * a turn stopped part way coasts only on the spin it has. Not ported from the same
- * function: +0x20 / +0x24 and, for scripts 0x27-0x29, the six records at +0xa308. */
+ * a turn stopped part way coasts only on the spin it has. The same function also empties
+ * the six weapon slots' records when a special move (0x27-0x29) is left: battle_sim.c,
+ * set_script. */
 static void end_pushes(OkeMotion *m)
 {
     for (int i = 0; i < 6; i++)
@@ -797,11 +798,12 @@ void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t)
  *     body's walking turn (body table +0x3C, +0x40 for scripts 0xf-0x17) as the value
  *     and this pose's time: 5 (right) through FUN_088485cc, as command 0x205; 6 (left)
  *     through FUN_088484f8, as 0x204 (CBattleOke's vtable +0x1fc / +0x1f4).
- * Not ported: the check of +0xb6b0 / +0xb6ac that skips it in some states. */
+ * Off the ground (+0xb6ac) nothing happens and the turn stays queued, unless the body
+ * hovers or flies (+0xb6b0 2 or 4): a walker doesn't turn faster and faster in a jump. */
 static bool queued_turn(OkeMotion *m, float t)
 {
     int q = m->turn_queue;
-    if (q < 0)
+    if (q < 0 || (m->airborne && m->move_type != 2 && m->move_type != 4))
         return false;
     if (m->script == 0) {
         m->turn_queue = -1;
