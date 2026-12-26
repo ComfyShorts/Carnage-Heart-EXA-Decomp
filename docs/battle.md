@@ -501,7 +501,7 @@ Compared with PPSSPP, see the end of this part.
   stands, in rad/s² (`FUN_08848844` hands it straight to `FUN_088485cc` / `FUN_088484f8`).
   Only the script commands' values are multiplied by 2.618 (`0x08cce2d0`). The port
   multiplied both, so an OKE turned 2.6 times too hard while walking or jumping. The
-  Agrios walking and turning for 2 s now turns 86 degrees, before 224; standing 231.
+  Agrios walking and turning for 2 s now turns 86 degrees (231 when it only turns).
   PPSSPP confirms the jump's value (push 30.0, cap 8.0 rad/s on body 1).
 - **Two watches** (`CBattleOkeObserver`, `+0xb430`, `FUN_0883ac64`): a Move's distance and a
   Rotate's angle run side by side, just before the chips of each frame. A Rotate during a
