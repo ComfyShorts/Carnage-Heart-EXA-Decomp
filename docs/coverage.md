@@ -141,10 +141,10 @@ the order the lesson shows them.
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x1C | Assess Analog | **Handled** | `t_judge_analog`, `FUN_0884810c`; `controls_mapping` |
-| 0x21 | Quick Movement | **Handled** (bodies with the scripts) | `FUN_08844940`, script table `0x08bd2568`; stand-in for bodies without them. Not tested on its own |
+| 0x21 | Quick Movement | **Handled** (bodies with the scripts) | `FUN_08844940`, script table `0x08bd2568`; a body without the script refuses (3), as in the game; `battle_orders` |
 | 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
-| 0x24 | Defense | **Partial** | the damage factor while defending is the game's (×0.7, doubled stagger); the guard pose and the b2 kind are not |
-| 0x25 | Special Move | **Stand-in** | does a quick side step (`do_special_move`); the real per-body special moves are not read |
+| 0x24 | Defense | **Handled** (not compared with PPSSPP) | `FUN_08844d1c`: b2 0 plays the body's guard script 0x25, else 0x26; b3 = how many 30ths the guard is held on; damage ×0.7 / ×0.4 for a swing (0x25), ×0.8 (0x26), stagger threshold doubled; `battle_orders` |
+| 0x25 | Special Move | **Handled** (not compared with PPSSPP) | `FUN_08844db4`: plays the body's own script 0x27 + b2; its attack segments hit as an Attack's do; `battle_orders` |
 | 0x33 | Change Camera View | **Partial** (state only) | `FUN_08847dbc`: the mode request is kept in `Battle.camera_*`; battle.c's camera has only its pursue view, so nothing changes on screen; `late_chips` |
 
 ### Step 16: `tutorial_e`

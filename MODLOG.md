@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-26: Orders a body can't do, Defense, Special Move, turns in the air
+
+- **Date:** 2026-12-26
+- **Branch and commit:** `claude/project-thread-s2fc7q-move-compare` (not merged)
+- **What changed:** an order whose motion script the body lacks is refused, as in the game
+  (tanks no longer slide sideways or "jump"; bodies without an attack deal no melee
+  damage). Defense plays the guard script for its time and cuts damage only while it
+  plays. Special Move plays the body's own move. A turn kept through a jump adds no spin
+  in the air. New test `battle_orders`.
+- **Why:** found while preparing the movement comparison with PPSSPP: the port had
+  stand-ins there.
+- **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
+  "Orders and the body's scripts"). Not tested on Windows. Not compared with PPSSPP yet.
+  A saved replay from before can go differently.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_orders|battle_move_rules"`
+- **Docs updated:** `docs/battle.md`, `docs/coverage.md`
+
 ## 2026-12-25: Story Mode played through
 
 - **Date:** 2026-12-25

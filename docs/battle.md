@@ -475,6 +475,26 @@ Dream, a drone pushed back by a hit, the slower turn, the walk's cap, the 0-fram
 Saved replays play the battle again from the buttons, so one recorded before this change
 can go differently.
 
+### Orders and the body's scripts (2026-12-26)
+
+Read from the export; port `battle_sim.c` and `oke_script.c`, test `battle_orders`.
+**Not compared with PPSSPP yet.**
+
+- **An order the body has no script for is refused** (`FUN_08843b74` -> `FUN_08843798`,
+  answer 3): Move, Jump, Quick Movement, Quick Rotation, Attack, Defense and Special Move.
+  The chip doesn't wait, so the program goes on at once. Tanks (bodies 20-24, 30, 36) can't
+  move sideways or diagonally, jump or dash to the side; most hovering and flying bodies
+  can't jump or attack. Before, the port let a body slide along the ground for a missing
+  jump, and gave a missing attack 10% damage at 36 units.
+- **Defense** (`FUN_08844d1c`) plays script 0x25 or 0x26 and puts b3 in the loop counter, so
+  the guard pose is held that many frames more. The damage cut counts while the script
+  plays: 0x25 ×0.7, ×0.4 for a swing; 0x26 ×0.8, half of that for a hit with flag 0x20.
+- **Special Move** (`FUN_08844db4`) plays the body's own script 0x27-0x29. The port did a
+  quick side step before. Leaving one cancels the shots it asked for (`FUN_08849334`).
+- **A turn kept through a jump** adds no turning push off the ground
+  (`FUN_08848844`, `+0xb6ac`), unless the body hovers or flies. Before, an Agrios that
+  jumped while turning spun up to 800 degrees a second in the air.
+
 ### The Software Setup card: which OKE fights, who drives it, walking while turning
 
 The play-test after the Software Setup lesson reported three problems: every attack
@@ -736,8 +756,8 @@ own lock is this OKE. The categories by the script in the body's main layer
 
 The other categories (0x15-0x1b) are in `action_category()` too. Firing (4) and
 0x1a read the weapon layer's script (`FUN_0883eff4` with 2: the weapon layer, or the
-main script when it has none). The port's Defense and firing are partly stand-ins,
-so their action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing weapon) count as well (port's).
+main script when it has none). The port's firing is partly a stand-in,
+so the action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing weapon) count as well (port's).
 Jump plays the body's jump script since 2026-12-12 (see "Jump" below).
 
 **Assess Target Code (0x16, `FUN_08846de8`), real.** True when the target's body id
@@ -998,7 +1018,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
-| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
+| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | only for a body whose motion file can't be read: it moves at 50 units/s, turns at 180°/s, melee 10% within 36 units. Every body on the disc has its file and plays its own scripts, or refuses (see "Orders and the body's scripts") |
 | HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Which windows show follows the game's rules (see "Battle HUD" at the end). Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
 | Radar contents | **Real** (mostly) | See "Battle HUD" at the end: the round OKE radar replaces the old `bs_radm2` dots |
