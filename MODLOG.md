@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: Nidhogg's whole tail
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-32-bones` (not merged; needs the thrusters'
+  branch first)
+- **What changed:** an OKE's body can have 32 bones, as in the game (it was 24). Body 33 (Nidhogg)
+  has 29: the end of its tail with the silver blade shows, can be hit and falls with it.
+- **Why:** seen missing next to PPSSPP while the thrusters were compared. No other body has more
+  than 23.
+- **Real or guess or not tested:** the bones and boxes are the body file's, the limit is the
+  game's (`PARTS_MAX`). Not tested on Windows. Battles with a Nidhogg can go differently: old
+  replays with one may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** none.
+- **Still wrong:** nothing known.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_body_bones`; look at a Nidhogg in a
+  battle or in OKE Configuration.
+- **Docs updated:** `docs/battle.md`, `docs/mod-features/debug-menu.md`
+
 ## 2026-12-27: Thrusters, dust of moving OKEs, background sounds in story scenes
 
 - **Date:** 2026-12-27

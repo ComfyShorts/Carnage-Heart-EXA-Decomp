@@ -18,7 +18,7 @@
 #include "gu.h"
 
 #define OKE_ID_MAX 0x24
-#define OKE_MAX_BONES 24
+#define OKE_MAX_BONES 32 /* as OKE_BONES */
 #define OKEMODEL_WEAPON_SLOTS 5
 #define OKE_WEAPON_MOUNTS 6 /* WEAPON2 lines read (FUN_0885a470) */
 

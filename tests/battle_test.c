@@ -6612,6 +6612,43 @@ static int body_sounds_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* Every body has all the PARTS2 bones and BBOX2 boxes of its file (okeedit/, --body-bones).
+ * Until 2026-12-27 the port stopped at 24 bones and body 33 lost the end of its tail. */
+static int body_bones_test(int verbose)
+{
+    int fails = 0, most = 0;
+    for (int body = 0; body <= OKE_ID_MAX; body++) {
+        const OkeScripts *s = oke_scripts_get(body);
+        if (!s)
+            continue;
+        const char *path = gamedata_string(gamedata_word(0x0041666Cu + (uint32_t)body * 16, 0)); /* COkeFile */
+        const PackEntry *e = path ? pack_find(&g_pack, path) : NULL;
+        static char text[1 << 20];
+        long n = e ? pack_read(&g_pack, e, text, sizeof text - 1) : 0;
+        if (n <= 0) {
+            printf("FAIL body %d: its file can't be read\n", body);
+            fails++;
+            continue;
+        }
+        text[n] = 0;
+        int bones = 0, boxes = 0, lost = 0;
+        for (char *l = strtok(text, "\r\n"); l; l = strtok(NULL, "\r\n")) {
+            bones += !strcmp(l, "PARTS2");
+            boxes += !strcmp(l, "BBOX2");
+        }
+        for (int i = 0; i < s->n_boxes; i++)
+            lost += s->box[i].bone >= s->n_bones;
+        bool ok = bones == s->n_bones && boxes == s->n_boxes && lost == 0;
+        fails += !ok;
+        most = bones > most ? bones : most;
+        if (verbose || !ok)
+            printf("%s body %2d: %d bones (file %d), %d boxes (file %d), %d on a missing bone\n", ok ? "  " : "FAIL", body,
+                   s->n_bones, bones, s->n_boxes, boxes, lost);
+    }
+    printf("body bones: at most %d, %d failures\n", most, fails);
+    return fails || most < 29 ? -1 : 1;
+}
+
 /* ---- Thrusters and the dust of moving bodies (--move-effects) ----
  * Read from the export; compared with PPSSPP (docs/battle.md, "Thrusters and dust"). */
 static uint32_t no_random(void *user)
@@ -8010,6 +8047,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--body-sounds")) all = 67;
         else if (!strcmp(argv[i], "--weapon-hits")) all = 68;
         else if (!strcmp(argv[i], "--move-effects")) all = 69;
+        else if (!strcmp(argv[i], "--body-bones")) all = 70;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8099,6 +8137,7 @@ int main(int argc, char **argv)
                 : all == 67 ? body_sounds_test(verbose)
                 : all == 68 ? weapon_hits_test(verbose)
                 : all == 69 ? move_effects_test(verbose)
+                : all == 70 ? body_bones_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

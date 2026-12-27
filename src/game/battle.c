@@ -2254,6 +2254,8 @@ void battle_fx_draw_free(const FreeFx *fx, int n)
     picture_set_blend(BLEND_ALPHA);
 }
 
+_Static_assert(OKE_BONES == OKE_MAX_BONES, "the motion and the model hold as many bones");
+
 /* The flying and hovering bodies' thrusters (CBattleOkeThruster: set up by FUN_08839ee8,
  * drawn by FUN_0883a160): effect models that play all battle long at a bone, sized, turned
  * (z, x, then y) and placed in its frame, their colour scaled by how far they are lit. */
