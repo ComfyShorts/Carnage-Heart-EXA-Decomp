@@ -22,8 +22,8 @@ requests on GitHub are the record of what reached `main`.
   as before, up to random scatter. Of the full test list only the four tests fail that always
   fail in the cloud (they need disc files that aren't there). PPSSPP: weapon 1 against a walking
   target is the same for the whole battle (within 0.12), weapon 17 until the target meets the arena
-  wall; weapon 11's random pellets go their own way. Windows (72512d1, the aiming only): 68 battle
-  tests, lockstep, a 1v1 and a 3v3 pass. The flinch fix is not tested on Windows yet. Battles can go differently: old replays may
+  wall; weapon 11's random pellets go their own way. Windows (fe3682e): 68 battle
+  tests, lockstep, a 1v1 and a 3v3 pass, no robot froze; a flinch wasn't looked at close up. Battles can go differently: old replays may
   not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** random generator, hit boxes, order of the impacts, the fragments' spread and
   speed, the push and spin of a hit: all the same as in PPSSPP. The place of the mines had been
