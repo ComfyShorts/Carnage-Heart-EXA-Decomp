@@ -5,6 +5,7 @@
  * (keep that out of the repository: it is game audio).
  *
  *   chexa-sound-test [--disc DIR] [--wav DIR] [-v] [ID...]
+ *   chexa-sound-test --3d [--disc DIR]
  *   chexa-sound-test --music [--disc DIR] [--wav DIR] [-v] [FILE...]
  *
  * --music decodes music files (sound/bgm/bgmNN.at3, numbers, default 1 and 36)
@@ -167,10 +168,96 @@ static int check_music(int file, const char *wav, int verbose)
     return ok ? 0 : 1;
 }
 
+/* Mixes `grains` grains (with a frame's update each grain); peaks left and right. */
+static void mix_peaks(int grains, int *l, int *r, int16_t *keep)
+{
+    static int16_t one[2 * 0x200];
+    *l = *r = 0;
+    for (int g = 0; g < grains; g++) {
+        int16_t *pcm = keep ? keep + 2 * 0x200 * g : one;
+        sound_update();
+        sound_3d_update();
+        sound_mix(pcm);
+        for (int i = 0; i < 0x200; i++) {
+            *l = SDL_max(*l, abs(pcm[2 * i]));
+            *r = SDL_max(*r, abs(pcm[2 * i + 1]));
+        }
+    }
+}
+
+static int check(const char *what, bool ok, int a, int b)
+{
+    printf("%s: %s (%d, %d)\n", ok ? "ok" : "FAIL", what, a, b);
+    return !ok;
+}
+
+/* Sounds kept up to date while they play (sound_3d_*): the hover's engine (row 0x3F)
+ * loops past its sample's end, follows its place, bends and stops; a blast whose tone's
+ * root key isn't 0x3C (row 0x33) has the length its key gives it. */
+static int test_3d(void)
+{
+    static const float eye[3] = {0, 0, 0}, at[3] = {0, 0, 10};
+    const float front[3] = {0, 0, 50}, right[3] = {-50, 0, 0}, left[3] = {50, 0, 0}, far[3] = {0, 0, 100000};
+    int bad = 0, l, r, l2, r2;
+    sound_set_listener(eye, at);
+    int h = sound_3d_start(0x3F, 1.0f, front, true);
+    mix_peaks(86 * 2, &l, &r, NULL); /* the sample is 2.66 s; its start waits up to 10 frames */
+    bad += check("engine heard on both sides", h > 0 && l > 256 && r > 256, l, r);
+    mix_peaks(86 * 4, &l, &r, NULL);
+    mix_peaks(86, &l, &r, NULL);
+    bad += check("still loops after 7 s", sound_3d_playing(h) && l > 256 && r > 256, l, r);
+    sound_3d_move(h, right);
+    mix_peaks(4, &l, &r, NULL);
+    mix_peaks(40, &l, &r, NULL);
+    sound_3d_move(h, left);
+    mix_peaks(4, &l2, &r2, NULL);
+    mix_peaks(40, &l2, &r2, NULL);
+    bad += check("moved to one side, then the other", (l < 8 && r > 256 && l2 > 256 && r2 < 8), l, l2);
+    sound_3d_move(h, far);
+    mix_peaks(4, &l, &r, NULL);
+    mix_peaks(40, &l, &r, NULL);
+    bad += check("silent far away but not over", l == 0 && r == 0 && sound_3d_playing(h), l, r);
+    sound_3d_move(h, front);
+    mix_peaks(4, &l, &r, NULL);
+    mix_peaks(40, &l, &r, NULL);
+    bad += check("heard again when it comes back", l > 256, l, r);
+    sound_3d_stop(h);
+    mix_peaks(86 * 2, &l, &r, NULL);
+    mix_peaks(20, &l, &r, NULL);
+    bad += check("stopped", !sound_3d_playing(h) && l == 0 && r == 0, l, r);
+    sound_3d_stop(h); /* old handles do nothing */
+    sound_3d_move(h, front);
+    /* a one-shot isn't looped, and a bend of 0.25 (3 semitones up) makes it shorter */
+    int length[2];
+    for (int k = 0; k < 2; k++) {
+        int n = 0;
+        h = sound_3d_start(0x41, 1.0f, front, false);
+        sound_3d_bend(h, k ? 0.25f : 0.0f);
+        while (n < 86 * 10 && sound_3d_playing(h)) {
+            mix_peaks(1, &l, &r, NULL);
+            n++;
+        }
+        length[k] = n;
+    }
+    float ratio = (float)length[0] / (float)length[1];
+    bad += check("bent by 0.25: 1.189 times shorter", ratio > 1.15f && ratio < 1.23f, length[0], length[1]);
+    /* row 0x33: 2116 blocks of 28 samples at 44100 Hz, root key 0x3A: 2 semitones up */
+    int n = 0;
+    h = sound_3d_start(0x33, 1.0f, front, false);
+    while (n < 86 * 10 && sound_3d_playing(h)) {
+        mix_peaks(1, &l, &r, NULL);
+        n++;
+    }
+    float want = 2116.0f * 28.0f / 512.0f / 1.1225f;
+    bad += check("row 0x33 plays 2 semitones up", SDL_fabsf((float)n - want) < 4.0f, n, (int)want);
+    printf("%d failure(s)\n", bad);
+    return bad ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *disc = getenv("CHEXA_DISC"), *wav = NULL;
-    int verbose = 0, ids[256], nids = 0, music = 0;
+    int verbose = 0, ids[256], nids = 0, music = 0, follow = 0;
     if (!disc)
         disc = "/mnt/c/psp/chexa";
     for (int i = 1; i < argc; i++) {
@@ -178,6 +265,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--music")) music = 1;
+        else if (!strcmp(argv[i], "--3d")) follow = 1;
         else if (nids < 256) ids[nids++] = (int)strtol(argv[i], NULL, 0);
     }
     if (!psp_io_mount_disc(disc)) {
@@ -212,6 +300,8 @@ int main(int argc, char **argv)
         printf("FAIL: the battle bank can't be read\n");
         return 1;
     }
+    if (follow)
+        return test_3d();
     if (!nids) { /* the menu effects and a sweep of the battle ones */
         static const int k_default[] = {SE_CURSOR, SE_START, SE_CANCEL, SE_DECIDE, SE_OK, SE_ERROR, 0x2E, 0x34};
         memcpy(ids, k_default, sizeof k_default);

@@ -24,10 +24,15 @@
  *     a count, three unused words and `count` tone numbers;
  *   "PPTN": +0x10 / +0x14 the first and last tone number, tones of 0x60 bytes from
  *     +0x20: +0x00 sample, +0x20 volume (0x1000 full), +0x24 pan (0x40 centre),
- *     +0x28 / +0x2C the effect send, +0x30 root key, +0x50 / +0x54 the ADSR registers;
+ *     +0x28 / +0x2C the effect send, +0x30 root key, +0x40 / +0x44 the pitch bend's
+ *     range up and down in semitones, +0x50 / +0x54 the ADSR registers;
  *   "PPVA": samples of 16 bytes from +0x20: offset in the .pbd, sample rate, size.
- * Which numbers the library takes the pitch from (the sample's rate against 44100
- * Hz) is the port's reading; reverb isn't applied. The category volumes (the system
+ * Pitch (FUN_08b6cc00, FUN_08b6cf24): the sample's rate against 44100 Hz times the key
+ * the driver plays (0x3c, FUN_08b325c4) against the tone's root key. The library sets
+ * every sample to loop (FUN_08b6fc8c -> FUN_08b7a974's last argument 1); whether it
+ * does is up to the loop marks in its data. The port loops only the sounds started
+ * with sound_3d_start's `loop`: the story's looping ambience isn't stopped by the
+ * scenes yet (op 0x1B). Reverb isn't applied. The category volumes (the system
  * data's music and SE volumes, set by Sound Levels) scale the effects by their row's
  * category, and the music by category 0. */
 #include "sound.h"
@@ -48,6 +53,7 @@
 #define GRAIN 0x200
 #define SE_ROW 0x38
 #define DELAYED_MAX 16
+#define FOLLOW_MAX 48
 
 typedef struct Bank {
     uint8_t *phd, *pbd;
@@ -64,8 +70,24 @@ static struct {
     Bank bank[3];
     SDL_Thread *thread;
     SDL_AtomicInt running;
-    int next_voice;
-    struct { int id, bank; uint32_t vcount; } last[VOICES]; /* per voice: what it plays */
+    /* per voice: what it plays, which start it belongs to (every tone of a program has
+     * the same), whether it was let go, and the numbers its volume and pitch come from */
+    struct {
+        int id, bank;
+        uint32_t vcount, serial;
+        bool off;
+        uint32_t rate;
+        int root, bend_up, bend_down;
+        float volume, pan;
+    } last[VOICES];
+    uint32_t serial;
+    /* the sounds kept up to date (CSound +0x11de0, 0x14 each) */
+    struct {
+        int gen, id, wait; /* wait: frames until it starts (the row's delay), 0 started */
+        uint32_t serial;   /* 0: the place is free */
+        float volume, start_volume, start_pan, pos[3];
+        bool loop;
+    } follow[FOLLOW_MAX];
     struct { int id, frames; float volume, pan; } delayed[DELAYED_MAX];
     uint32_t warned_at3[8];
 } g;
@@ -223,23 +245,52 @@ static const uint8_t *chunk(const Bank *b, int slot, const char *tag)
 
 /* ---- playing ---- */
 
+static void voice_off(int v)
+{
+    __sceSasSetKeyOff(g.core, v);
+    g.last[v].off = true;
+}
+
+/* FUN_08b6edf4: a voice that has ended; with none, the oldest of those let go, then the
+ * oldest that plays (FUN_08b7008c). The port takes every tone's priority as equal. */
 static int free_voice(void)
 {
     uint32_t ended = (uint32_t)__sceSasGetEndFlag(g.core);
-    for (int i = 0; i < VOICES; i++) {
-        int v = (g.next_voice + i) % VOICES;
-        if (ended & (1u << v)) {
-            g.next_voice = (v + 1) % VOICES;
+    int best = 0;
+    for (int v = 0; v < VOICES; v++) {
+        if (ended & (1u << v))
             return v;
-        }
+        if (g.last[v].off != g.last[best].off ? g.last[v].off : g.last[v].serial < g.last[best].serial)
+            best = v;
     }
-    int v = g.next_voice; /* all busy: take the oldest */
-    g.next_voice = (v + 1) % VOICES;
-    return v;
+    return best;
+}
+
+/* FUN_08b6cf24: the pitch factor (0x1000 = 1) of a key `semis` semitones over the
+ * root. The game multiplies two tables; this is within 2 of them. */
+static int key_pitch(float semis)
+{
+    return (int)(4096.0f * SDL_powf(2.0f, semis / 12.0f) + 0.5f);
+}
+
+static void tone_volume(int v, float volume, float pan)
+{
+    float p = SDL_clamp(pan + g.last[v].pan, -1.0f, 1.0f);
+    float vol = SDL_clamp(volume * g.last[v].volume, 0.0f, 1.0f) * 4096.0f;
+    __sceSasSetVolume(g.core, v, (int)(vol * SDL_min(1.0f, 1.0f - p)), (int)(vol * SDL_min(1.0f, 1.0f + p)), 0, 0);
+}
+
+/* The voice's pitch with a bend of -1..1 (FUN_08b6b64c: the bend adds the difference). */
+static void tone_pitch(int v, float bend)
+{
+    float key = (float)(0x3C - g.last[v].root);
+    float range = (float)(bend < 0.0f ? g.last[v].bend_down : g.last[v].bend_up);
+    int64_t p = (int64_t)g.last[v].rate * key_pitch(key + SDL_clamp(bend, -1.0f, 1.0f) * range) / 44100;
+    __sceSasSetPitch(g.core, v, (int)SDL_clamp(p, 1, 0x4000));
 }
 
 /* One tone of a program on a free voice. */
-static int play_tone(const Bank *b, int tone, float volume, float pan)
+static int play_tone(const Bank *b, int tone, float volume, float pan, bool loop)
 {
     const uint8_t *tn = chunk(b, 0x14, "PPTN"), *va = chunk(b, 0x18, "PPVA");
     if (!tn || !va)
@@ -259,17 +310,17 @@ static int play_tone(const Bank *b, int tone, float volume, float pan)
     uint32_t off = rd32(s), rate = rd32(s + 4), size = rd32(s + 8);
     if (off == 0xFFFFFFFFu || off + size > (uint32_t)b->pbd_size || size < 16)
         return -1;
-    int pitch = (int)((uint64_t)rate * 0x1000 / 44100);
-    float tone_vol = (float)(int32_t)rd32(t + 0x20) / 4096.0f;
-    float tone_pan = ((float)(int32_t)rd32(t + 0x24) - 64.0f) / 64.0f;
-    float p = SDL_clamp(pan + tone_pan, -1.0f, 1.0f);
-    float vol = SDL_clamp(volume * tone_vol, 0.0f, 1.0f) * 4096.0f;
-    int l = (int)(vol * SDL_min(1.0f, 1.0f - p)), r = (int)(vol * SDL_min(1.0f, 1.0f + p));
     int v = free_voice();
+    g.last[v].rate = rate;
+    g.last[v].root = (int)rd32(t + 0x30);
+    g.last[v].bend_up = (int)rd32(t + 0x40);
+    g.last[v].bend_down = (int)rd32(t + 0x44);
+    g.last[v].volume = (float)(int32_t)rd32(t + 0x20) / 4096.0f;
+    g.last[v].pan = ((float)(int32_t)rd32(t + 0x24) - 64.0f) / 64.0f;
     __sceSasSetKeyOff(g.core, v);
-    __sceSasSetVoice(g.core, v, b->pbd + off, (int)(size & ~15u), 0);
-    __sceSasSetPitch(g.core, v, SDL_clamp(pitch, 1, 0x4000));
-    __sceSasSetVolume(g.core, v, l, r, 0, 0);
+    __sceSasSetVoice(g.core, v, b->pbd + off, (int)(size & ~15u), loop);
+    tone_pitch(v, 0.0f);
+    tone_volume(v, volume, pan);
     __sceSasSetSimpleADSR(g.core, v, (int)rd32(t + 0x50) & 0xFFFF, (int)rd32(t + 0x54) & 0xFFFF);
     __sceSasSetKeyOn(g.core, v);
     return v;
@@ -284,7 +335,7 @@ static void warn_at3(int at3, int id)
 }
 
 /* FUN_08b278ac after the delay: the bank program's tones. */
-static int start(int id, float volume, float pan)
+static int start(int id, float volume, float pan, bool loop)
 {
     const uint8_t *row = g.table + SE_ROW * id;
     int bank = rd16(row + 0x10), program = rd16(row + 0x12), at3 = rd16(row + 0x14);
@@ -303,7 +354,7 @@ static int start(int id, float volume, float pan)
             if (g.last[v].id == id && now - g.last[v].vcount <= (uint32_t)guard * 2) {
                 if (!row[0x30])
                     return 0;
-                __sceSasSetKeyOff(g.core, v);
+                voice_off(v);
             }
     const Bank *b = &g.bank[bank];
     const uint8_t *pg = chunk(b, 0x10, "PPPG");
@@ -313,13 +364,16 @@ static int start(int id, float volume, float pan)
     if (po == 0xFFFFFFFFu || po + 16 > (uint32_t)b->phd_size)
         return 0;
     int count = (int)rd32(b->phd + po), played = -1;
+    uint32_t serial = ++g.serial;
     for (int k = 0; k < count && po + 16 + 4 * k + 4 <= (uint32_t)b->phd_size; k++) {
-        int v = play_tone(b, (int)rd32(b->phd + po + 16 + 4 * k), volume, pan);
+        int v = play_tone(b, (int)rd32(b->phd + po + 16 + 4 * k), volume, pan, loop);
         if (v >= 0) {
             played = v;
             g.last[v].id = id;
             g.last[v].bank = bank;
             g.last[v].vcount = now;
+            g.last[v].serial = serial;
+            g.last[v].off = false;
         }
     }
     if (getenv("CHEXA_SOUND_TRACE"))
@@ -353,14 +407,19 @@ float sound_category_volume(int cat)
     return f;
 }
 
+/* The volume a row plays at: its own and its category's (Sound Levels). */
+static float row_volume(const uint8_t *row)
+{
+    int cat = rd16(row + 0x16);
+    return rdf(row + 0x18) * sound_category_volume(cat >= SOUND_CAT_SE && cat < SOUND_CATS ? cat : SOUND_CAT_SE);
+}
+
 int sound_se_pan(int id, float volume, float pan)
 {
     if (!g.init || !g.table || id < 0 || id >= g.rows)
         return 0;
     const uint8_t *row = g.table + SE_ROW * id;
-    volume *= rdf(row + 0x18);
-    int cat = rd16(row + 0x16);
-    volume *= sound_category_volume(cat >= SOUND_CAT_SE && cat < SOUND_CATS ? cat : SOUND_CAT_SE);
+    volume *= row_volume(row);
     /* the pan spread (FUN_08b37074): up to +-spread in sixteenths */
     float spread = rdf(row + 0x24);
     pan += rdf(row + 0x20);
@@ -384,7 +443,7 @@ int sound_se_pan(int id, float volume, float pan)
             }
         return 0;
     }
-    return start(id, volume, pan);
+    return start(id, volume, pan, false);
 }
 
 int sound_se(int id, float volume)
@@ -396,11 +455,10 @@ void sound_se_stop(int handle)
 {
     if (!g.init || handle < 1 || handle > VOICES || g.last[handle - 1].id < 0)
         return;
-    int id = g.last[handle - 1].id;
-    uint32_t at = g.last[handle - 1].vcount;
+    uint32_t serial = g.last[handle - 1].serial;
     for (int v = 0; v < VOICES; v++) /* every tone of its program */
-        if (g.last[v].id == id && g.last[v].vcount == at)
-            __sceSasSetKeyOff(g.core, v);
+        if (g.last[v].id >= 0 && g.last[v].serial == serial)
+            voice_off(v);
 }
 
 static float g_eye[3], g_fwd[3] = {0, 0, 1}, g_right[3] = {1, 0, 0};
@@ -425,22 +483,141 @@ void sound_set_listener(const float eye[3], const float at[3])
     }
 }
 
-int sound_se_3d(int id, float volume, const float pos[3])
+/* FUN_08b37174 without the row's volume: `volume` less by distance (it can go under 0)
+ * and the pan. */
+static float place_volume(const uint8_t *row, float volume, const float pos[3], float *pan)
 {
-    if (!g.init || !g.table || id < 0 || id >= g.rows)
-        return 0;
-    const uint8_t *row = g.table + SE_ROW * id;
     float d[3] = {pos[0] - g_eye[0], pos[1] - g_eye[1], pos[2] - g_eye[2]};
     float x = d[0] * g_right[0] + d[1] * g_right[1] + d[2] * g_right[2];
     float z = d[0] * g_fwd[0] + d[1] * g_fwd[1] + d[2] * g_fwd[2];
     float dist = SDL_sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - rdf(row + 0x2C);
     if (dist < 0.0f)
         dist = 0.0f;
-    volume *= 1.0f - dist * rdf(row + 0x28);
-    if (volume <= 0.0f)
-        return 0;
     float across = SDL_sqrtf(x * x + z * z);
-    return sound_se_pan(id, SDL_min(volume, 1.0f), across > 1e-3f ? x / across : 0.0f);
+    *pan = across > 1e-3f ? x / across : 0.0f;
+    return SDL_min(volume * (1.0f - dist * rdf(row + 0x28)), 1.0f);
+}
+
+int sound_se_3d(int id, float volume, const float pos[3])
+{
+    if (!g.init || !g.table || id < 0 || id >= g.rows)
+        return 0;
+    float pan;
+    volume = place_volume(g.table + SE_ROW * id, volume, pos, &pan);
+    return volume > 0.0f ? sound_se_pan(id, volume, pan) : 0;
+}
+
+static int follow_slot(int handle)
+{
+    int k = (handle & 0xFF) - 1;
+    return g.init && handle > 0 && k >= 0 && k < FOLLOW_MAX && g.follow[k].serial && g.follow[k].gen == handle >> 8
+               ? k
+               : -1;
+}
+
+/* Whether any voice of start `serial` still sounds. */
+static bool serial_playing(uint32_t serial)
+{
+    uint32_t ended = (uint32_t)__sceSasGetEndFlag(g.core);
+    for (int v = 0; v < VOICES; v++)
+        if (g.last[v].id >= 0 && g.last[v].serial == serial && !g.last[v].off && !(ended & (1u << v)))
+            return true;
+    return false;
+}
+
+static void follow_begin(int k)
+{
+    int h = start(g.follow[k].id, g.follow[k].start_volume, g.follow[k].start_pan, g.follow[k].loop);
+    g.follow[k].wait = 0;
+    g.follow[k].serial = h ? g.last[h - 1].serial : 0;
+}
+
+int sound_3d_start(int id, float volume, const float pos[3], bool loop)
+{
+    if (!g.init || !g.table || id < 0 || id >= g.rows)
+        return 0;
+    const uint8_t *row = g.table + SE_ROW * id;
+    int k = 0;
+    while (k < FOLLOW_MAX && g.follow[k].serial && (g.follow[k].wait || serial_playing(g.follow[k].serial)))
+        k++;
+    if (k == FOLLOW_MAX)
+        return sound_se_3d(id, volume, pos); /* the game plays it without keeping it */
+    float pan, spread = rdf(row + 0x24);
+    g.follow[k].start_volume = SDL_max(place_volume(row, volume, pos, &pan), 0.0f) * row_volume(row);
+    pan += rdf(row + 0x20);
+    if (spread > 0.0f) { /* only at the start: the updates set the plain pan */
+        float d = SDL_min(spread, 1.0f) * 0.0625f * (float)(rand() % 17);
+        pan += (rand() & 1) ? -d : d;
+    }
+    g.follow[k].start_pan = SDL_clamp(pan, -1.0f, 1.0f);
+    g.follow[k].gen = (g.follow[k].gen + 1) & 0x3FFFFF;
+    g.follow[k].id = id;
+    g.follow[k].volume = volume;
+    g.follow[k].loop = loop;
+    memcpy(g.follow[k].pos, pos, sizeof g.follow[k].pos);
+    int delay = rd16(row + 0x34), dspread = rd16(row + 0x36);
+    if (dspread > 0)
+        delay += rand() % (dspread + 1);
+    g.follow[k].wait = SDL_max(delay, 0);
+    g.follow[k].serial = 1;
+    if (!g.follow[k].wait)
+        follow_begin(k);
+    return g.follow[k].serial ? g.follow[k].gen << 8 | (k + 1) : 0;
+}
+
+void sound_3d_move(int handle, const float pos[3])
+{
+    int k = follow_slot(handle);
+    if (k >= 0)
+        memcpy(g.follow[k].pos, pos, sizeof g.follow[k].pos);
+}
+
+void sound_3d_bend(int handle, float bend)
+{
+    int k = follow_slot(handle);
+    if (k < 0 || g.follow[k].wait)
+        return;
+    for (int v = 0; v < VOICES; v++)
+        if (g.last[v].id >= 0 && g.last[v].serial == g.follow[k].serial)
+            tone_pitch(v, bend);
+}
+
+void sound_3d_stop(int handle)
+{
+    int k = follow_slot(handle);
+    if (k < 0)
+        return;
+    if (!g.follow[k].wait)
+        for (int v = 0; v < VOICES; v++)
+            if (g.last[v].id >= 0 && g.last[v].serial == g.follow[k].serial)
+                voice_off(v);
+    g.follow[k].serial = 0;
+}
+
+bool sound_3d_playing(int handle)
+{
+    int k = follow_slot(handle);
+    return k >= 0 && (g.follow[k].wait || serial_playing(g.follow[k].serial));
+}
+
+/* FUN_08b36eb0. */
+void sound_3d_update(void)
+{
+    if (!g.init)
+        return;
+    for (int k = 0; k < FOLLOW_MAX; k++) {
+        if (!g.follow[k].serial || g.follow[k].wait)
+            continue;
+        if (!serial_playing(g.follow[k].serial)) {
+            g.follow[k].serial = 0;
+            continue;
+        }
+        const uint8_t *row = g.table + SE_ROW * g.follow[k].id;
+        float pan, vol = SDL_max(place_volume(row, g.follow[k].volume, g.follow[k].pos, &pan), 0.0f) * row_volume(row);
+        for (int v = 0; v < VOICES; v++)
+            if (g.last[v].id >= 0 && g.last[v].serial == g.follow[k].serial)
+                tone_volume(v, vol, pan);
+    }
 }
 
 int sound_se_count(void) { return g.init ? g.rows : 0; }
@@ -457,8 +634,10 @@ void sound_se_stop_all(void)
         return;
     for (int i = 0; i < DELAYED_MAX; i++)
         g.delayed[i].frames = 0;
+    for (int k = 0; k < FOLLOW_MAX; k++)
+        g.follow[k].serial = 0;
     for (int v = 0; v < VOICES; v++)
-        __sceSasSetKeyOff(g.core, v);
+        voice_off(v);
 }
 
 void sound_update(void)
@@ -467,5 +646,8 @@ void sound_update(void)
         return;
     for (int i = 0; i < DELAYED_MAX; i++)
         if (g.delayed[i].frames > 0 && --g.delayed[i].frames == 0)
-            start(g.delayed[i].id, g.delayed[i].volume, g.delayed[i].pan);
+            start(g.delayed[i].id, g.delayed[i].volume, g.delayed[i].pan, false);
+    for (int k = 0; k < FOLLOW_MAX; k++)
+        if (g.follow[k].serial && g.follow[k].wait && --g.follow[k].wait == 0)
+            follow_begin(k);
 }

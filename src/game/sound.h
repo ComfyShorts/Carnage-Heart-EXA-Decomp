@@ -54,6 +54,20 @@ int sound_se_pan(int id, float volume, float pan);
 void sound_set_listener(const float eye[3], const float at[3]);
 int sound_se_3d(int id, float volume, const float pos[3]);
 
+/* The same for a sound that is kept up to date while it plays, as the game does for up
+ * to 48 of them (FUN_08b36cac's table, FUN_08b36eb0 once a frame): its volume and pan
+ * follow the listener and its place. `loop`: the sample repeats at its own loop marks
+ * until it is stopped. Returns a handle (> 0) or 0. sound_3d_move gives it a new place,
+ * sound_3d_bend a pitch bend of -1..1 (FUN_08b280b0; 1 is the tone's bend range, 12
+ * semitones), sound_3d_stop ends it; a handle whose sound has ended does nothing. */
+int sound_3d_start(int id, float volume, const float pos[3], bool loop);
+void sound_3d_move(int handle, const float pos[3]);
+void sound_3d_bend(int handle, float bend);
+void sound_3d_stop(int handle);
+bool sound_3d_playing(int handle);
+/* Once a frame after sound_set_listener. */
+void sound_3d_update(void);
+
 /* CSoundDriver's five sound categories (CSoundUnitCATE, FUN_08b2c2e8): 0 music,
  * 1 voice, 2-4 the effects (an SE row's +0x16 names its own). Each has a volume
  * 0..1 (FUN_08b31c1c, +0xC) that the System Menu's Sound Levels sets from the system

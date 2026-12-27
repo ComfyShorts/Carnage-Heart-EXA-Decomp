@@ -2349,6 +2349,30 @@ Reading the tool showed two gaps in the battle's own land, left alone here becau
 change battles (each gets its own pull request): see
 [battle.md](battle.md), "Known land gaps".
 
+## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
+
+The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of
+the 59 weapons gets one short battle, the same in PPSSPP and in the port:
+
+1. A test OKE fires 1, 3 and 2 rounds by its own program at an OKE 80 units away. Knock Down
+   and the part damages are off, so the target stays where it is. Ground mines get an enemy
+   that walks up to them, aerial mines a flyer, bombs are dropped by a flyer.
+2. Both sides log each 30 Hz frame: ammunition, heat, energy, the target's HP and heat, the
+   oldest bullet's place and speed; and every sound and effect the battle starts, by number.
+3. Each difference is looked up in the game's code before anything is changed. What depends
+   on random numbers (pellets, bomblets, jitter) is compared by its range, not by one run.
+
+Not covered: how a sound is heard (loudness, side), other bodies, knock-downs.
+
+## How the battle's sounds play (2026-12-27)
+
+The battle rules never play anything. They report "sound N at this place, made by this OKE"
+(`Battle.sound`), and answer "does this engine run, and how high?" (`oke_engine_sound`).
+`battle.c` hands that to `sound.c`, which keeps every battle sound's volume and side up to
+date for the camera each frame, as the game does. So the rules stay the same on both PCs of a
+network battle, and tests can count sounds without a sound card. Details:
+[battle.md](battle.md), "Battle sounds".
+
 ## How a battle frame decides (2026-12-26)
 
 Each 30 Hz frame runs in the game's order: every OKE's sight, then the two watches (has the

@@ -513,6 +513,8 @@ static void sync_act(Oke *o)
     o->scripted = o->act != ACT_NONE;
 }
 
+static void script_sound(Oke *o, int script);
+
 static void set_script(Oke *o, int script)
 {
     if (o->motion.script == script && oke_motion_busy(&o->motion))
@@ -524,6 +526,7 @@ static void set_script(Oke *o, int script)
     }
     o->motion.script = -1; /* a finished one starts over */
     oke_motion_start(&o->motion, script);
+    script_sound(o, script);
     sync_act(o);
 }
 
@@ -719,7 +722,7 @@ static int do_quick_rotate(PgChipTarget *t, int dir)
 static float float_at(uint32_t splat, float fallback);
 
 #define BODY_TABLE 0x00410D84u      /* 0x08c14d84, 0x68 a body */
-#define BODY_SOUNDS 0x0047FF2Cu     /* 0x08c83f2c, 0x20 a body: +8 swing, +0x10 wreck */
+#define BODY_SOUNDS 0x0047FF28u     /* 0x08c83f28, 0x20 a body: see BODY_STEP and on */
 #define SE_MELEE_HIT 0x56           /* CBattleScene::Collision, a segment's hit */
 #define SE_PART_BURST 0x2E          /* FUN_08842fa4 */
 
@@ -1125,7 +1128,62 @@ static float motion_ground(const void *ctx, float x, float y)
 static void emit(Battle *b, int se, float x, float y)
 {
     if (b->sound && se >= 0)
-        b->sound(b->sound_user, se, x, y);
+        b->sound(b->sound_user, se, -1, x, y);
+}
+
+/* The body sound table (0x08c83f28, 0x20 a body): the SE table row of each sound a
+ * body makes, -1 none. They play at the OKE's place and move with it. */
+enum {
+    BODY_STEP = 0,    /* a foot comes down (FUN_089f2518); > 0 only for bodies that walk */
+    BODY_START = 1,   /* a dash, jump, attack or defend script starts (FUN_089f224c) */
+    BODY_BUMP = 2,    /* touched by a wall, an OKE, scenery (FUN_089f2444) */
+    BODY_SWING = 3,   /* an attack segment is armed (FUN_089f25ec) */
+    BODY_OPTION = 4,  /* Activate Option (FUN_089f26c0) */
+    BODY_WRECK = 5,   /* the final blast (FUN_089f2794) */
+    BODY_LANDING = 6, /* touches down (FUN_089f2868) */
+    BODY_ENGINE = 7,  /* the engine, looping (FUN_089f293c) */
+};
+
+static int body_sound(const Oke *o, int which)
+{
+    return word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 4u * (uint32_t)which, -1);
+}
+
+static void emit_body(Oke *o, int which)
+{
+    Battle *b = o->battle;
+    int se = body_sound(o, which);
+    if (b->sound && se >= 0)
+        b->sound(b->sound_user, se, o->index, o->x, o->y);
+}
+
+/* FUN_089f224c, when a main script starts (FUN_0884321c / FUN_088433cc): the attacks
+ * and defends 0x22-0x26 on every body; the jumps and dashes 0xf-0x21 only on a body
+ * with a footstep sound (the others' engines rise instead, FUN_089f2a34). */
+static void script_sound(Oke *o, int script)
+{
+    if (!o->motion.s || script < 0xf || script > 0x26 || o->motion.s->count[script] <= 0)
+        return;
+    if (script >= 0x22 || body_sound(o, BODY_STEP) > 0)
+        emit_body(o, BODY_START);
+}
+
+int oke_engine_sound(const Oke *o, float *bend)
+{
+    int sc = o->motion.script;
+    if (bend)
+        *bend = o->hum_push && sc >= 0xf && sc <= 0x21 && body_sound(o, BODY_STEP) < 1 ? 0.25f : 0.0f;
+    return o->hum == 1 ? body_sound(o, BODY_ENGINE) : -1;
+}
+
+/* Once a frame: the engine starts while there is energy (FUN_0884fa9c) and stops when
+ * the energy is out or the OKE has blown up (FUN_08851d30). */
+static void engine_frame(Oke *o)
+{
+    if (o->hum == 0 && !o->wrecked && o->energy > 0.0f && body_sound(o, BODY_ENGINE) >= 0)
+        o->hum = 1;
+    else if (o->hum == 1 && (o->wrecked || o->energy <= 0.0f))
+        o->hum = 2;
 }
 
 /* An effect (CEffectMgr::Play) for the renderer; `dir` (field x, height, y), or
@@ -1142,8 +1200,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
 
 /* Touching down after a leap (FUN_0884df08 sets +0xb198 after more than 0.1 s in
  * the air; FUN_08851d30 acts on it the same frame): the body's landing sound
- * (FUN_089f2868: the body sound table's word at 0x08c83f40, +0x14 on the row the
- * swing reads) and its dust (0x08bd1c00 by body: 0x26 ef_dst00, 0x27 ef_dst01 or
+ * (FUN_089f2868: BODY_LANDING) and its dust (0x08bd1c00 by body: 0x26 ef_dst00, 0x27 ef_dst01 or
  * 0x28 ef_dst02; 0x25 = no card -> 0x27), played at the OKE's matrix with its
  * height put on the ground under it (FUN_08840018) and moved with the OKE every
  * frame while it plays (FUN_08b10514). A new landing's dust takes over the handle;
@@ -1153,7 +1210,7 @@ static void landing(Oke *o)
     Battle *b = o->battle;
     o->motion.landed = false;
     int body = body_of(o);
-    emit(b, word_at(BODY_SOUNDS + (uint32_t)body * 0x20 + 0x14, -1), o->x, o->y);
+    emit_body(o, BODY_LANDING);
     if (o->dust_fx > 0 && b->fx[o->dust_fx - 1].follow == o->index + 1)
         b->fx[o->dust_fx - 1].follow = 0;
     o->dust_fx = 0;
@@ -4717,8 +4774,7 @@ static int t_sight_location(PgChipTarget *t, int b2)
 
 /* Activate Option (FUN_08844f28): option slot b2. 10 with no uses left, 11 while it
  * still runs; otherwise a use is spent and the timer gains the part's frames / 30 s.
- * The game also plays a sound (FUN_089f26c0), not ported; what the option does isn't
- * simulated either. */
+ * The body's option sound plays (FUN_089f26c0). */
 static int t_activate_option(PgChipTarget *t, int slot)
 {
     Oke *o = O(t);
@@ -4730,6 +4786,7 @@ static int t_activate_option(PgChipTarget *t, int slot)
     int id = o->option_id[slot];
     int frames = id >= 0 && id < OPTION_PARTS ? word_at(OPTION_FRAMES + 4u * (uint32_t)id, 0) : 0;
     o->option_left[slot] += (float)frames * (1.0f / 30.0f);
+    emit_body(o, BODY_OPTION);
     return 0;
 }
 
@@ -5418,8 +5475,8 @@ static void oke_step(Oke *o, float dt)
     }
     if (o->energy <= 0.0f && o->hp > 0)
         out_of_energy(o);
-    for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec: body sound table +8 */
-        emit(o->battle, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 8, -1), o->x, o->y);
+    for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec */
+        emit_body(o, BODY_SWING);
     if (o->rag_on) {
         rag_frame(o, dt); /* FUN_088407a0 while down (+0xb6ac == 2): FUN_08840998 */
     } else if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
@@ -5428,7 +5485,15 @@ static void oke_step(Oke *o, float dt)
         o->motion.ground_fn = motion_ground;
         o->motion.ground_ctx = o->battle;
         o->motion.powered = o->energy > 0.0f;
+        unsigned frame0 = o->motion.frames;
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
+        for (; o->motion.footsteps > 0; o->motion.footsteps--)
+            emit_body(o, BODY_STEP);
+        if (o->motion.queue_started)
+            script_sound(o, o->motion.queue_started);
+        o->motion.queue_started = 0;
+        if (o->motion.frames != frame0) /* the physics ran */
+            o->hum_push = o->motion.step_pushes != 0;
         if (o->motion.landed)
             landing(o);
         sync_act(o);
@@ -5701,6 +5766,8 @@ static void rag_frame(Oke *o, float dt)
          * is (FUN_0883d7f4 with part -1) */
         if (r->land_level > 0)
             lose_hp(o, r->land_level);
+        if (r->flags & 0x800u) /* FUN_08a38768: it hit the ground this step */
+            o->bump = true;
         m->frames++;
     }
     rag_apply(o);
@@ -5742,6 +5809,7 @@ static void react(Oke *o, int script, float fallback)
     if (o->motion.s && o->motion.s->count[script] > 0) {
         o->motion.script = -1; /* restart even if it's already playing */
         oke_motion_start(&o->motion, script);
+        script_sound(o, script);
         t = 0.0f;
         const OkeScripts *s = o->motion.s;
         for (int i = 0; i < s->count[script]; i++)
@@ -6354,6 +6422,7 @@ static void contact_frame(Battle *b)
             }
             if (touch < 0)
                 continue;
+            p->bump = true; /* the first of the two only (FUN_0883e290 is called once) */
             float pp[3] = {p->x, ground_at(b, p->x, p->y) + p->motion.h, p->y};
             float pq[3] = {q->x, ground_at(b, q->x, q->y) + q->motion.h, q->y};
             float vp[3] = {p->motion.vx, p->motion.vz, p->motion.vy};
@@ -6459,7 +6528,7 @@ static void final_blast(Battle *b, Oke *o)
     add_break(b, o, -1, o->vel_x, 0.0f, o->vel_y);
     float p[3] = {0.0f, root_height(o), 0.0f}, w[3];
     to_field(o, p, w);
-    emit(b, word_at(BODY_SOUNDS + (uint32_t)body_of(o) * 0x20 + 0x10, -1), w[0], w[2]);
+    emit_body(o, BODY_WRECK);
     int crash = 0;
     for (int i = 0; i < o->option_slots; i++)
         crash += o->option_id[i] == 4;
@@ -6789,6 +6858,8 @@ static void wall_frame(Battle *b)
             if (out_y)
                 ragdoll_hit_plane(r, bone0, (const float[3]){0.0f, 0.0f, ny});
         }
+        if (hit)
+            o->bump = true;
         if (hit && b->barricade == 2)
             lose_hp(o, 50);
     }
@@ -6902,6 +6973,7 @@ void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[
     s.vy = vel[2];
     int hp0 = e->hp;
     receive_hit(e, &s, bx->bone, bx->cls, w[0], w[2]);
+    e->bump = true;
     SDL_Log("[battle] a fragment hits OKE %d (box %d) for %d: HP %d -> %d", e->index, box, damage, hp0, e->hp);
 }
 
@@ -6988,6 +7060,28 @@ static void scenery_downed(Battle *b, Oke *e, const Scenery *o, int k, const Oke
         ragdoll_push_from(&e->rag, box.c, false);
 }
 
+/* Whether the boxes round OKE e and round the object's current boxes meet. */
+static bool scenery_bounds_meet(const Battle *b, const Oke *e, const Scenery *o)
+{
+    float lo[3], hi[3], slo[3] = {1e9f, 1e9f, 1e9f}, shi[3] = {-1e9f, -1e9f, -1e9f};
+    oke_bounds(e, lo, hi);
+    for (int k = 0; k < o->n_box[o->state]; k++) {
+        OkeObb box;
+        scenery_obb(b, o, k, e, &box);
+        for (int r = 0; r < 3; r++) {
+            float ext = 0.0f;
+            for (int a = 0; a < 3; a++)
+                ext += fabsf(box.ax[a][r]) * box.h[a];
+            slo[r] = fminf(slo[r], box.c[r] - ext);
+            shi[r] = fmaxf(shi[r], box.c[r] + ext);
+        }
+    }
+    for (int r = 0; r < 3; r++)
+        if (lo[r] > shi[r] || hi[r] < slo[r])
+            return false;
+    return true;
+}
+
 /* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
  * near it. A knocked-down body (FUN_0883f7b0 == 2) takes scenery_downed for each
  * box of the object. Any other body:
@@ -7012,6 +7106,10 @@ static void scenery_contact_frame(Battle *b)
                 nm = field_boxes(e, mine);
             for (int k = 0; k < o->n_box[o->state]; k++) {
                 if (e->rag_on) {
+                    /* the game marks the bump for every hit box it tests, touching or
+                     * not, so what counts is that the two were paired: their bounds
+                     * meet (the port's bounds stand for the game's pair search) */
+                    e->bump = e->bump || scenery_bounds_meet(b, e, o);
                     scenery_downed(b, e, o, k, mine, nm);
                     continue;
                 }
@@ -7022,6 +7120,7 @@ static void scenery_contact_frame(Battle *b)
                     touch = oke_obb_overlap(&mine[a], &box);
                 if (!touch)
                     continue;
+                e->bump = true;
                 float dx = e->x - box.c[0], dy = e->y - box.c[2], d = hypotf(dx, dy);
                 if (d >= 1e-5f) {
                     dx /= d;
@@ -7130,8 +7229,17 @@ static void collision_frame(Battle *b)
     scenery_contact_frame(b);
     melee_frame(b);
     scenery_melee_frame(b);
-    for (int i = 0; i < b->count; i++)
-        wreck_frame(b, &b->oke[i]);
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        /* FUN_08851d30: the bump sound when something touches a body nothing touched
+         * a frame ago */
+        if (o->bump && !o->bump_last && !o->wrecked)
+            emit_body(o, BODY_BUMP);
+        o->bump_last = o->bump;
+        o->bump = false;
+        wreck_frame(b, o);
+        engine_frame(o);
+    }
 }
 
 /* FUN_08810af8(radius, bullet manager, who, matrix): every bullet not shot by OKE

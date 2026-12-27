@@ -731,7 +731,8 @@ numbers; "PPTN" tones of 0x60 bytes (+0x00 sample, +0x20 volume with 0x1000 full
   loads that one from the sysroot first (`PCPORT_I386_LIBDIR`).
 - `src/game/sound.c`: the SE table, the banks, the voices and the sound thread, set up
   at step 15 of `CApplication::Init`. The pitch is the sample's rate against
-  44100 Hz; the category volumes and the system data's volume settings aren't applied.
+  44100 Hz, moved by the tone's root key against key 0x3C (`FUN_08b6cf24`, since
+  2026-12-27; nine effects have another root key); the category volumes and the system data's volume settings aren't applied.
   `CHEXA_SOUND_TRACE=1` logs every effect played. `chexa-sound-test` (CTest
   `sound_effects`) plays effects offline and checks that each one sounds and then
   ends; `--wav DIR` writes them out to listen to (keep those in `orig/`).

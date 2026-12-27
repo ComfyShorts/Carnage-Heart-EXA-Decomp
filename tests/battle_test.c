@@ -205,9 +205,9 @@ static bool lesson_battle(Battle *b, float ahead)
 }
 
 static int g_se[256];
-static void count_sound(void *user, int se, float x, float y)
+static void count_sound(void *user, int se, int oke, float x, float y)
 {
-    (void)user; (void)x; (void)y;
+    (void)oke, (void)user; (void)x; (void)y;
     if (se >= 0 && se < 256)
         g_se[se]++;
 }
@@ -567,9 +567,9 @@ static float hills(void *user, float x, float y)
 }
 
 static int g_ground_sounds;
-static void ground_sound(void *user, int se, float x, float y)
+static void ground_sound(void *user, int se, int oke, float x, float y)
 {
-    (void)user, (void)x, (void)y;
+    (void)oke, (void)user, (void)x, (void)y;
     g_ground_sounds += se == 50;
 }
 
@@ -3166,9 +3166,9 @@ static float ground_at_test(const Battle *b, float x, float y)
  * frame it gains (1 - 9.8) / 30 a frame of upward speed, moves, and blows up where
  * it meets the ground (its effect +4 and sound +8, 2 pieces, ended). */
 static int log_sound_count;
-static void avalanche_sound(void *user, int se, float x, float y)
+static void avalanche_sound(void *user, int se, int oke, float x, float y)
 {
-    (void)user, (void)x, (void)y;
+    (void)oke, (void)user, (void)x, (void)y;
     if (se == (int)gamedata_word(0x003C78DCu + 5u * 0x34u + 8u, 0xFFFFFFFFu))
         log_sound_count++;
 }
@@ -6472,6 +6472,143 @@ static int turn_speed_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* The body's sounds (0x08c83f28, 0x20 a body; docs/battle.md, "Battle sounds"): every
+ * body walks, jumps, touches the drone, uses an option and runs out of energy; the
+ * events are compared with the body's row of the table. */
+static int g_body_se[256], g_body_other;
+static void body_sound_count(void *user, int se, int oke, float x, float y)
+{
+    (void)user, (void)x, (void)y;
+    if (oke == 0 && se >= 0 && se < 256)
+        g_body_se[se]++;
+    g_body_other += oke == 1;
+}
+
+static bool body_sound_battle(Battle *b, int body)
+{
+    if (!jump_battle(b, body, 2))
+        return false;
+    for (int i = 0; i < 2; i++) { /* no programs */
+        memset(&b->oke[i].rec.software.main[0], 0, sizeof b->oke[i].rec.software.main[0]);
+        b->oke[i].rec.software.main[0].b[0] = 0x80 | PGCHIP_RETURN;
+        b->oke[i].rec.software.main[0].b[1] = 0x40;
+    }
+    battle_sim_start(b, 1);
+    b->oke[1].x = b->oke[0].x + 300.0f;
+    b->sound = body_sound_count;
+    memset(g_body_se, 0, sizeof g_body_se);
+    g_body_other = 0;
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(b, DT);
+    return true;
+}
+
+static int body_sounds_test(int verbose)
+{
+    static Battle b;
+    int fails = 0, walkers = 0, engines = 0;
+    for (int body = 0; body <= 36; body++) {
+        int se[8];
+        for (int k = 0; k < 8; k++)
+            se[k] = (int)gamedata_word(0x0047FF28u + 0x20u * (uint32_t)body + 4u * (uint32_t)k, 0xFFFFFFFFu);
+#define HEARD(k) (se[k] >= 0 && se[k] < 256 ? g_body_se[se[k]] : 0)
+        if (!body_sound_battle(&b, body)) {
+            printf("FAIL: the cards aren't in the pack\n");
+            return -1;
+        }
+        Oke *o = &b.oke[0];
+        if (!o->motion.s)
+            continue;
+        bool walks = se[0] > 0;
+        float bend = 0.0f, top_bend = 0.0f;
+        /* standing: silent but for the engine */
+        bool ok = HEARD(0) == 0 && HEARD(1) == 0 && HEARD(2) == 0;
+        ok = ok && oke_engine_sound(o, &bend) == se[7] && bend == 0.0f && (se[7] >= 0) == !walks;
+        /* 2 s of walking: footsteps on a body that has them, no start sound */
+        o->base.ops->move(&o->base, 2, 0);
+        for (int f = 0; f < 120; f++) {
+            if (!oke_motion_busy(&o->motion))
+                o->base.ops->move(&o->base, 2, 0);
+            battle_sim_step(&b, DT);
+            oke_engine_sound(o, &bend);
+            top_bend = fmaxf(top_bend, bend);
+        }
+        int steps = HEARD(0), start0 = HEARD(1);
+        ok = ok && (walks ? steps >= 2 && steps <= 32 : steps == 0) && start0 == 0 && top_bend == 0.0f;
+        /* a jump, a dash: the start sound once on a walker; else the engine rises */
+        int starts[2] = {-1, -1};
+        for (int k = 0; k < 2; k++) {
+            body_sound_battle(&b, body);
+            int r = k ? o->base.ops->quick_move(&o->base, 2) : o->base.ops->jump(&o->base, 2);
+            if (r != 0)
+                continue;
+            float rise = 0.0f;
+            for (int f = 0; f < 90; f++) {
+                battle_sim_step(&b, DT);
+                oke_engine_sound(o, &bend);
+                rise = fmaxf(rise, bend);
+            }
+            starts[k] = HEARD(1);
+            top_bend = fmaxf(top_bend, rise);
+            ok = ok && starts[k] == (walks ? 1 : 0) && rise == (walks ? 0.0f : 0.25f) && bend == 0.0f;
+        }
+        /* an attack starts with the sound on every body */
+        int attack = -1;
+        body_sound_battle(&b, body);
+        for (int kind = 0; kind < 3 && attack < 0; kind++)
+            if (o->motion.s->count[0x22 + kind] > 0) {
+                b.oke[1].x = o->x; /* something to attack in front */
+                b.oke[1].y = o->y - 40.0f;
+                o->heading = 0.0f;
+                if (o->base.ops->attack(&o->base, kind) == 0) {
+                    for (int f = 0; f < 6; f++)
+                        battle_sim_step(&b, DT);
+                    attack = HEARD(1);
+                }
+            }
+        ok = ok && (attack < 0 || attack == 1);
+        /* the drone put on top of it: one bump while they touch, from OKE 0 only */
+        body_sound_battle(&b, body);
+        b.oke[1].x = o->x + 1.0f;
+        b.oke[1].y = o->y;
+        b.oke[1].motion.h = o->motion.h;
+        for (int f = 0; f < 4; f++)
+            battle_sim_step(&b, DT);
+        int bumps = HEARD(2);
+        ok = ok && bumps == 1 && g_body_other == 0;
+        /* an option, then no energy: the engine stops and stays off */
+        body_sound_battle(&b, body);
+        int option = -1;
+        if (o->option_slots > 0) {
+            o->option_id[0] = 2;
+            o->option_uses[0] = 1;
+            int r1 = o->base.ops->activate_option(&o->base, 0), r2 = o->base.ops->activate_option(&o->base, 0);
+            option = HEARD(4);
+            ok = ok && r1 == 0 && r2 != 0 && option == 1;
+        }
+        float energy = o->energy;
+        o->energy = 0.0f;
+        for (int f = 0; f < 4; f++)
+            battle_sim_step(&b, DT);
+        int off = oke_engine_sound(o, NULL);
+        o->energy = energy;
+        for (int f = 0; f < 4; f++)
+            battle_sim_step(&b, DT);
+        ok = ok && off == -1 && oke_engine_sound(o, NULL) == -1;
+        fails += !ok;
+        walkers += walks;
+        engines += se[7] >= 0;
+        if (verbose || !ok)
+            printf("%s body %2d: %d footsteps in 2 s, %d start sounds while walking, %d on a jump, %d on a dash, %d on an attack, "
+                   "%d bump, %d option, engine %d bend %.2f\n",
+                   ok ? "  " : "FAIL", body, steps, start0, starts[0], starts[1], attack, bumps, option, se[7],
+                   top_bend);
+#undef HEARD
+    }
+    printf("body sounds: %d bodies with footsteps, %d with an engine, %d failures\n", walkers, engines, fails);
+    return fails ? -1 : 1;
+}
+
 /* ---- A gun's shot leaves along its mount (--gun-mount) ----
  * FUN_08851d30: a gun's bullet (not a launcher's) starts along the mount's matrix by
  * the mount kind (0x08bd4fac), is turned towards the sight's point by at most the
@@ -7477,6 +7614,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--turn-speed")) all = 58;
         else if (!strcmp(argv[i], "--walk-speed")) all = 59;
         else if (!strcmp(argv[i], "--gun-mount")) all = 63;
+        else if (!strcmp(argv[i], "--body-sounds")) all = 67;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -7563,6 +7701,7 @@ int main(int argc, char **argv)
                 : all == 57 ? auto_rotate_test(verbose)
                 : all == 58 ? turn_speed_test(verbose)
                 : all == 63 ? gun_mount_test(verbose)
+                : all == 67 ? body_sounds_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

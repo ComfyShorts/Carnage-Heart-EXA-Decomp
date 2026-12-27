@@ -130,7 +130,7 @@ played no script and took 10% of HP off whatever stood within 36 units. The game
   plays 0x22, a lunge with a 0x200 push.
 - The scripts' command 0x20A n arms ATTACK segment n for the frames (`FUN_08848a00`:
   `+0xa604` + n × 0x50) and plays the body's swing sound (body sound table
-  `0x08c83f2c` `+8`, by body id: Agrios 0x44).
+  `0x08c83f28` `+0xC`, by body id: Agrios 0x44).
 - Each 30 Hz frame, `CBattleScene::Collision` (`FUN_08865a2c`) tests the quad each
   armed segment swept since the last frame (`FUN_0883a5ac`) against the other OKEs'
   hit boxes (`FUN_08b0afa0`).
@@ -1629,17 +1629,57 @@ the camera, then less by +0x28 per unit; the pan is the direction across the vie
 | gun report | 0x1B..0x26 by weapon (FUN_0884cc40, called with the weapon id from the trigger FUN_08851d30): weapons 1-3 → 0x1B, 4-6 → 0x1C, 7-8 → 0x1D, 9-10 → 0x1E, 11-13 → 0x1F, 14-16 → 0x20, 17-18 → 0x21, 19-20 → 0x22, then the missile and rocket groups 0x23..0x25 and 0x26 for 49-59 | once per trigger pull (not per pellet) |
 | launch | word 0 of the sub-bullet rows at `0x08c6940c` (0x1C each) by bullet: 54 or 55, -1 for most | the shot's start (FUN_08811580) |
 | impact | +8 of the bullet's row at `0x08bca5a8` (0x28 each): 30, 40-45, 48 | a shot hitting an OKE (FUN_08813fa4 → FUN_0881062c) |
-| swing | body sound table `0x08c83f2c` +8 by body id (Agrios 0x44) | each 0x20A in a swing script (FUN_08848a00 → FUN_089f25ec) |
+| swing | body sound table `0x08c83f28` +0xC by body id (Agrios 0x44) | each 0x20A in a swing script (FUN_08848a00 → FUN_089f25ec) |
 | melee hit | 0x56 | an attack segment's hit (CBattleScene::Collision) |
 | part burst | 0x2E | each part breaking off in the wreck sequence (FUN_08842fa4) |
-| wreck | body sound table +0x10 (0x49 for the lesson's bodies) | the final blast (FUN_0884c24c → FUN_089f2794) |
+| wreck | body sound table +0x14 (0x49 for the lesson's bodies) | the final blast (FUN_0884c24c → FUN_089f2794) |
 
-Not played yet:
+### The body's sounds (2026-12-27)
 
-- mines and dispensers (`0x08bcb8e4` + row × 0x34, FUN_08816014), their child shots;
-- the body's movement sounds (walking, jumps, landing, turning: FUN_089f224c ..
-  FUN_089f293c, the same table's other columns), the system effects used in battle
-  (`SE_BTL_080`, `092`..`096`), and the HUD sounds (the Alert chip's beep plays since 2026-12-27);
+The table at `0x08c83f28` has 8 words a body (0x20 bytes), each a row of the SE table or -1.
+All eight play now; the first five of these were missing before.
+
+| Word | Sound | When |
+|---|---|---|
+| +0x00 | footstep (0x3B-0x3D; -1 on hovers, tanks and flyers) | `FUN_0884f434` → `FUN_089f2518`: a planted foot counts this frame that didn't in the last frame with any. One sound a footfall |
+| +0x04 | start (0x41-0x43) | `FUN_089f224c`, when a main script starts: attacks and defends (0x22-0x26) on every body; jumps and dashes (0xF-0x21) only on bodies with a footstep sound |
+| +0x08 | bump (0x45-0x47) | `FUN_08851d30` → `FUN_089f2444`: something touches the body that nothing touched a frame ago (`+0xaf10`, set by `FUN_0883e290`: a wall, another OKE, scenery, a flying fragment, a downed body's hard landing). When two OKEs touch, only the first of the two sounds |
+| +0x10 | option (0x4E) | `FUN_08844f28` → `FUN_089f26c0`: Activate Option is accepted |
+| +0x1C | engine (hover 0x3F, tank 0x58, flyer 0x3E; -1 on walkers) | `FUN_0884fa9c`: loops from the first frame with energy; stops when the energy is out or the OKE blows up, and doesn't start again. While a dash script pushes the body it bends up by 0.25 (`FUN_089f2a34`), 3 semitones |
+| +0x0C, +0x14, +0x18 | swing, wreck, landing | see above; the landing is described with its dust ("Effects, explosions") |
+
+The game keeps up to 48 playing sounds up to date (`FUN_08b36cac`, `FUN_08b36eb0` once a
+frame): volume and pan follow the camera and the sound's place. Port: `sound_3d_*` in
+`sound.c`; a body's sounds move with the OKE. **Shots', mines' and effects' sounds stay where
+they started** in the port; in the game they follow the thing that made them.
+
+Two explosions of scenery (0x33, 0x34) played 2 and 6 semitones too low: their tones have
+another root key than the rest, which the port ignored (`FUN_08b6cf24`).
+
+Tests: `battle_body_sounds` (every body), `sound_3d` (looping, side, bend, stop, key).
+**Windows (2026-12-27):** all 65 battle tests, a 1v1 and a 3v3 to the end; the recording goes
+silent on the result screen and in the menu. The same OKEs for 30 s in PPSSPP and the port:
+
+| Body | Sound | PPSSPP | Port |
+|---|---|---|---|
+| 14 (walker) | footstep 0x3D | 105 | 110 |
+| 14 | jump 0x43, landing 0x4D | 1, 1 | 1, 1 |
+| 14 | bump 0x47 | 36 | 3 |
+| 15 (hover) | engine 0x3F | 1 | 1 |
+| 15 | bump 0x45 | 95 | 58 |
+| 20 (tank) | engine 0x58 (nothing else) | 1 | 1 |
+
+PPSSPP's numbers count every request, the port's only what the repeat guard let through. The
+walker's bumps are a fault of the arena wall, not of the sounds: in the port it walks on
+through the wall, in the game it is turned back again and again (fixed with the weapon
+comparison). **Not checked:** how the sounds sound (nobody has listened; PPSSPP's recording had
+music over them), the engine's rise and the two explosions' pitch. Not known: whether the
+engine goes on while the battle is paused in the game (it does in the port), and whether the
+game gives some sounds a higher priority when all 32 voices are busy. A downed body next to
+scenery bumps when their bounds meet, which stands for the game's own pair search.
+
+Not played yet: the system effects used in battle (`SE_BTL_080`, `092`..`096`) and the HUD
+sounds (the Alert chip's beep plays since 2026-12-27).
 
 The battle music plays: at the start the battle list's next track (CBgmPlayer
 FUN_0888dfb0, called from the battle scene FUN_088754d8; Battle Mode's battles don't
@@ -1680,8 +1720,8 @@ in a corner of the field away from the others.
 - **HUD**: the other indicator windows (counter channel), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
-  blasts, bullets' ground hits and the music play ("Battle sounds"); the movement
-  and HUD sounds don't.
+  blasts, bullets' ground hits, the bodies' own sounds and the music play ("Battle
+  sounds"); most HUD sounds don't.
 - **Behaviour**: `CBattleOke` (hardware stats: legs, weapons, armour, engine, heat,
   ammunition; flying types; collision) isn't ported, so who wins says little about the
   real game.

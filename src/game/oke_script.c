@@ -810,6 +810,7 @@ static bool queued_turn(OkeMotion *m, float t)
     if (m->script == 0) {
         m->turn_queue = -1;
         oke_motion_start(m, q);
+        m->queue_started = q;
         return true;
     }
     int sc = m->script;
@@ -1143,6 +1144,7 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
     if (m->foot_w_ok) {
         float dx = 0.0f, dy = 0.0f, dz = 0.0f;
         int n = 0;
+        bool down[4] = {false, false, false, false};
         for (int i = 0; i < s->n_feet; i++) {
             /* the foot's height before this step's pose change (+0xb0b0), not the
              * lowest foot now: within 0.3 of the ground under the body */
@@ -1157,9 +1159,18 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
             dz += mz;
             if (-f[i][1] > lift) /* +0xb0f4: the place's height over the foot */
                 lift = -f[i][1];
+            down[i] = true;
             n++;
         }
         if (n) {
+            /* a foot that counts now and didn't in the last step with any: a footstep
+             * (FUN_089f2518); the kept flags change only on such steps */
+            bool step = false;
+            for (int i = 0; i < 4; i++) {
+                step |= down[i] && !m->foot_down[i];
+                m->foot_down[i] = down[i];
+            }
+            m->footsteps += step;
             float mx = -dx / (float)n, my = -dy / (float)n;
             /* Touching another body (+0xb060), the part of the step that goes into
              * it is taken out, so a walk stops against it. */
