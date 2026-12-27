@@ -1233,7 +1233,11 @@ static void feet_note(OkeMotion *m, float heading)
 static void physics_step(OkeMotion *m, float st, float *x, float *y, float *heading)
 {
     m->step_pushes = 0;
-    float ax = 0, ay = 0, az = 0, alpha = 0;
+    /* FUN_0884df08 starts from the knock-back (+0xb040 / +0xb050), an acceleration among
+     * the others: the brakes below take the speed the body had before it, so its first
+     * step isn't braked. */
+    float ax = m->knock[0], ay = m->knock[1], az = 0, alpha = m->knock_spin;
+    m->knock[0] = m->knock[1] = m->knock_spin = 0.0f;
     bool pushed = false;
     for (int i = 0; i < 6; i++)
         if (m->push_t[i] > 0.0f) {

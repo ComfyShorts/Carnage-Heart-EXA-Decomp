@@ -481,6 +481,9 @@ set_tests_properties(battle_fire_turn PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_body_sounds COMMAND chexa-battle-test --body-sounds -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_body_sounds PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_weapon_hits COMMAND chexa-battle-test --weapon-hits -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_weapon_hits PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_gun_mount COMMAND chexa-battle-test --gun-mount -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_gun_mount PROPERTIES SKIP_RETURN_CODE 77)

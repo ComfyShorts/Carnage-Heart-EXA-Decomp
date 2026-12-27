@@ -6609,6 +6609,198 @@ static int body_sounds_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- What a hit does and shows (--weapon-hits) ----
+ * Found on 2026-12-27 by comparing 20 weapons with PPSSPP (docs/battle.md, "Weapons
+ * compared with PPSSPP"): the push of a hit, a splitting bullet's own damage, mines
+ * that lay on top of each other, and the effects of stunned, broken and hot bodies. */
+static int fx_seen(const Battle *b, int *next, int effect)
+{
+    int n = 0;
+    if (*next < b->fx_next - MAX_FX)
+        *next = b->fx_next - MAX_FX;
+    for (; *next < b->fx_next; ++*next)
+        n += b->fx[*next % MAX_FX].effect == effect;
+    return n;
+}
+
+static int weapon_hits_test(int verbose)
+{
+    static Battle b;
+    Oke *o = &b.oke[0];
+    int fails = 0;
+#define CASE(ok, ...)                                                                              \
+    do {                                                                                           \
+        bool ok_ = (ok);                                                                           \
+        fails += !ok_;                                                                             \
+        if (verbose || !ok_) {                                                                     \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                    \
+            printf(__VA_ARGS__);                                                                   \
+        }                                                                                          \
+    } while (0)
+
+    /* The push: a hit's acceleration acts for one physics step, and the ground's brake
+     * in that step takes the speed from before it. */
+    if (!body_sound_battle(&b, 1)) {
+        printf("FAIL: the cards aren't in the pack\n");
+        return -1;
+    }
+    float x0 = o->x, y0 = o->y;
+    o->motion.knock[0] = 900.0f; /* 900 / 30 = 30 units a second */
+    battle_sim_step(&b, DT);
+    battle_sim_step(&b, DT);
+    float first = hypotf(o->x - x0, o->y - y0);
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    float all = hypotf(o->x - x0, o->y - y0);
+    CASE(first > 0.95f && first < 1.01f && all > 1.3f && all < 1.5f,
+         "push of 30 a second: %.3f in the first frame (want 0.99), %.3f in all\n", first, all);
+
+    /* A walker that walks at the arena's wall is turned back by it, over and over, though
+     * its planted feet and not its speed carry it (PPSSPP, body 14: 36 bumps in 30 s,
+     * footsteps never past 277). Before, it walked on through the wall. */
+    body_sound_battle(&b, 14);
+    b.map_size = 180.0f;
+    b.barricade = 1;
+    battle_sim_start(&b, 1);
+    b.oke[1].x = 360.0f;
+    b.oke[1].y = 320.0f;
+    o->x = 300.0f;
+    o->y = 400.0f;
+    o->heading = 0.0f;
+    int bump = (int)gamedata_word(0x0047FF28u + 0x20u * 14u + 8u, 0xFFFFFFFFu);
+    memset(g_body_se, 0, sizeof g_body_se);
+    float low = o->x;
+    for (int f = 0; f < 60 * 10; f++) {
+        if (!oke_motion_busy(&o->motion))
+            o->base.ops->move(&o->base, 0, 150);
+        battle_sim_step(&b, DT);
+        low = fminf(low, o->x);
+    }
+    int bumps = bump >= 0 && bump < 256 ? g_body_se[bump] : 0;
+    CASE(low > 265.0f && low < 280.0f && bumps >= 10, "walking at the wall for 10 s: x down to %.1f (the wall is at 270), %d bumps\n",
+         low, bumps);
+
+    /* A fired bullet carries its own row's numbers, whatever it would split into. */
+    int splitters = 0, wrong = 0;
+    for (int w = 24; w <= 48; w++) {
+        sw_setup(&b, 28, 1, w, 4);
+        b.oke[1].x = o->x;
+        b.oke[1].y = o->y - 60.0f;
+        o->target = 1;
+        o->locked = true;
+        const Shot *s = NULL;
+        for (int f = 0; f < 60 * 6 && !s; f++) {
+            if (f % 20 == 0)
+                o->base.ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+            battle_sim_step(&b, DT);
+            for (int k = 0; k < MAX_SHOTS && !s; k++)
+                if (b.shots[k].live && b.shots[k].from == 0 && b.shots[k].mine < 0 && b.shots[k].bullet >= 0)
+                    s = &b.shots[k];
+        }
+        if (!s)
+            continue;
+        uint32_t row = 0x003C71A4u + (uint32_t)s->bullet * 0x14u;
+        bool child = gamedata_word(0x00465414u + (uint32_t)s->bullet * 0x1cu, 0) != 0;
+        splitters += child;
+        if (s->attack != (int)gamedata_word(row, 0) || s->heat != (int)gamedata_word(row + 4, 0)) {
+            wrong++;
+            printf("FAIL weapon %d: bullet %d hits for %d / heat %d, its row differs\n", w, s->bullet, s->attack,
+                   s->heat);
+        }
+    }
+    CASE(wrong == 0 && splitters >= 3, "own damage: %d weapons with splitting bullets, %d wrong\n", splitters, wrong);
+
+    /* Two mines of a kind laid on the same spot push each other apart. */
+    body_sound_battle(&b, 1);
+    static const float box[6] = {-0.75f, -0.5f, -0.75f, 0.75f, 0.5f, 0.75f};
+    battle_mine_bounds(&b, 0, box);
+    for (int i = 0; i < 2; i++) {
+        Shot *m = &b.shots[i];
+        m->live = true;
+        m->x = o->x - 200.0f + 0.1f * (float)i;
+        m->y = o->y;
+        m->mstate = 1;
+        m->rounds = 1;
+        m->bullet = m->target = m->target_part = -1;
+        m->mine_id = (uint32_t)i;
+    }
+    b.mine_next = 2;
+    for (int f = 0; f < 120; f++)
+        battle_sim_step(&b, DT);
+    float gap = hypotf(b.shots[0].x - b.shots[1].x, b.shots[0].y - b.shots[1].y);
+    CASE(b.shots[0].live && b.shots[1].live && gap > 1.45f && gap < 1.8f,
+         "two mines 1.5 wide, laid 0.1 apart: %.2f apart after 2 s\n", gap);
+
+    /* An undamaged body shows nothing. */
+    body_sound_battle(&b, 1);
+    int bones = o->motion.s ? o->motion.s->n_bones : 0, next = b.fx_next;
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, DT);
+    CASE(b.fx_next == next, "undamaged: %d effects in 1 s\n", b.fx_next - next);
+
+    /* Stunned: sparks on every bone at once, again every 4 frames (30 a second). */
+    int at[32] = {0}, bursts = 0, uneven = 0;
+    o->stun_left = 1.0f;
+    for (int g = 0; g < 45; g++) {
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        int n = fx_seen(&b, &next, SPARK_FX);
+        if (n && bursts < 32)
+            at[bursts++] = g;
+        uneven += n != 0 && n != bones;
+    }
+    bool four = true;
+    for (int i = 1; i < bursts; i++)
+        four = four && at[i] - at[i - 1] == 4;
+    CASE(bones > 0 && uneven == 0 && four && bursts >= 7 && bursts <= 8,
+         "stunned 1 s: %d bursts of %d sparks, %s 4 frames apart\n", bursts, bones, four ? "each" : "NOT");
+
+    /* One broken part: sparks 0.5 to 4.5 s apart, and now and then smoke and a flame. */
+    body_sound_battle(&b, 1);
+    o->part_hp[2] = 0;
+    next = b.fx_next;
+    int sparks = 0, smoke = 0, flames = 0;
+    float last = 0.0f;
+    bool spaced = true;
+    for (int g = 0; g < 60 * 30; g++) {
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        int from = next, n = fx_seen(&b, &next, SPARK_FX);
+        smoke += fx_seen(&b, &(int){from}, PART_SMOKE_FX);
+        flames += fx_seen(&b, &(int){from}, FLAME_FX);
+        sparks += n;
+        if (n) {
+            float wait = b.time - last;
+            spaced = spaced && n == 1 && wait > 0.45f && wait < 4.75f;
+            last = b.time;
+        }
+    }
+    /* 600 smoke and 120 flame draws of one bone in `bones` */
+    float ps = 600.0f / (float)bones, pf = 120.0f / (float)bones;
+    CASE(spaced && sparks >= 15 && sparks <= 40 && smoke > ps * 0.4f && smoke < ps * 1.7f && flames > 0 &&
+             flames < pf * 3.0f,
+         "one part of %d broken, 60 s: %d sparks, %d smoke (about %.0f), %d flames (about %.0f)\n", bones, sparks, smoke,
+         ps, flames, pf);
+
+    /* Too hot: smoke every 0.1 s, rising at 1 a second. */
+    body_sound_battle(&b, 1);
+    next = b.fx_next;
+    int hot = 0;
+    bool rise = true;
+    for (int g = 0; g < 30; g++) {
+        o->heat = o->heat_max * 115 / 100;
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        int n = fx_seen(&b, &next, FLAME_FX);
+        hot += n;
+        rise = rise && (!n || fabsf(b.fx[(b.fx_next - 1) % MAX_FX].vel[1] - 1.0f) < 0.01f);
+    }
+    CASE(hot == 10 && rise, "over the heat limit 1 s: %d smoke (want 10)\n", hot);
+#undef CASE
+    printf("weapon hits: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* ---- A gun's shot leaves along its mount (--gun-mount) ----
  * FUN_08851d30: a gun's bullet (not a launcher's) starts along the mount's matrix by
  * the mount kind (0x08bd4fac), is turned towards the sight's point by at most the
@@ -7615,6 +7807,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--walk-speed")) all = 59;
         else if (!strcmp(argv[i], "--gun-mount")) all = 63;
         else if (!strcmp(argv[i], "--body-sounds")) all = 67;
+        else if (!strcmp(argv[i], "--weapon-hits")) all = 68;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -7702,6 +7895,7 @@ int main(int argc, char **argv)
                 : all == 58 ? turn_speed_test(verbose)
                 : all == 63 ? gun_mount_test(verbose)
                 : all == 67 ? body_sounds_test(verbose)
+                : all == 68 ? weapon_hits_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

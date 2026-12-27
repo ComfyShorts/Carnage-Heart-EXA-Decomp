@@ -227,6 +227,8 @@ static void load_boxes(int fm, const char *kind, int m, int state, SceneryBox *o
 
 /* CStageObjectMngr (FUN_08aad64c / FUN_08aadaec): one object per placed piece, in the
  * land's order, at its cell's middle on the ground, turned as it's drawn. */
+static void mine_bounds(void);
+
 static void scenery_start(void)
 {
     int n = 0;
@@ -610,6 +612,7 @@ static bool start_battle(void)
      * (FUN_08869a28), which keep 16 clear of them */
     scene_load_map();
     scenery_start();
+    mine_bounds();
     battle_sim_start(&g_b, seed);
     debris_reset(seed);
     if (g.play)
@@ -1082,7 +1085,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0};
 }
 
 /* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
@@ -1747,15 +1750,28 @@ static bool draw_bullet3d(const Shot *s)
     return true;
 }
 
+#define DISPENSER_ROWS 0x003C78DCu /* 0x08bcb8dc, 0x34 each */
+#define DISPENSERS 10
+
+/* The rules take a mine's size from its model (FUN_08815948: +0x50, its bounds). */
+static void mine_bounds(void)
+{
+    for (int i = 0; i < DISPENSERS; i++) {
+        Gmo *g = bullet_model((int)gamedata_word(DISPENSER_ROWS + (uint32_t)i * 0x34u, BULLET_MODELS));
+        float box[6];
+        if (!g)
+            continue;
+        gmo_bounds(g, box);
+        battle_mine_bounds(&g_b, i, box);
+    }
+}
+
 /* CBattleDispenser's model (its row of 0x08bcb8dc +0 names a bullet model: the
  * ground mines ef_wjd00-04, the aerial ones ef_wkd00-04; FUN_08815948 gets it
  * through FUN_0889a1d4 and the update draws it with FUN_08b0c9a8 at the mine's
  * matrix +0x60). The mine keeps the muzzle's turn from its launch; the port turns
  * it to the launch direction across the ground, upright (the muzzle's pitch and
  * roll aren't kept). Drawn as the bullets, lighting off. */
-#define DISPENSER_ROWS 0x003C78DCu /* 0x08bcb8dc, 0x34 each */
-#define DISPENSERS 10
-
 static bool draw_mine3d(const Shot *s)
 {
     if (s->mine < 0 || s->mine >= DISPENSERS)
@@ -2256,9 +2272,9 @@ static void draw_fx3d(void)
             continue;
         int type = (int)gamedata_word(FX_TABLE + 8u * (uint32_t)fx->effect + 4u, 0);
         float p[3];
-        /* moved by its velocity (FUN_08b10fa0; no acceleration is given here) */
+        /* moved by its velocity, which its fall adds to first each frame (FUN_08b10fa0) */
         world_pos(fx->x + fx->vel[0] * age, fx->y + fx->vel[2] * age, p);
-        p[1] += fx->h + fx->vel[1] * age;
+        p[1] += fx->h + fx->vel[1] * age - fx->fall * age * (age + 1.0f / 30.0f) * 0.5f;
         float x[3] = {1, 0, 0}, y[3] = {0, 1, 0}, z[3] = {0, 0, 1};
         if (type == 2) { /* the camera's right, up and back */
             memcpy(x, cr, sizeof x);
