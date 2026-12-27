@@ -1657,9 +1657,25 @@ Two explosions of scenery (0x33, 0x34) played 2 and 6 semitones too low: their t
 another root key than the rest, which the port ignored (`FUN_08b6cf24`).
 
 Tests: `battle_body_sounds` (every body), `sound_3d` (looping, side, bend, stop, key).
-**Not compared with PPSSPP yet, nobody has listened to them.** Not known: whether the engine
-goes on while the battle is paused in the game (it does in the port), and whether the game
-gives some sounds a higher priority when all 32 voices are busy. A downed body next to
+**Windows (2026-12-27):** all 65 battle tests, a 1v1 and a 3v3 to the end; the recording goes
+silent on the result screen and in the menu. The same OKEs for 30 s in PPSSPP and the port:
+
+| Body | Sound | PPSSPP | Port |
+|---|---|---|---|
+| 14 (walker) | footstep 0x3D | 105 | 110 |
+| 14 | jump 0x43, landing 0x4D | 1, 1 | 1, 1 |
+| 14 | bump 0x47 | 36 | 3 |
+| 15 (hover) | engine 0x3F | 1 | 1 |
+| 15 | bump 0x45 | 95 | 58 |
+| 20 (tank) | engine 0x58 (nothing else) | 1 | 1 |
+
+PPSSPP's numbers count every request, the port's only what the repeat guard let through. The
+walker's bumps are a fault of the arena wall, not of the sounds: in the port it walks on
+through the wall, in the game it is turned back again and again (fixed with the weapon
+comparison). **Not checked:** how the sounds sound (nobody has listened; PPSSPP's recording had
+music over them), the engine's rise and the two explosions' pitch. Not known: whether the
+engine goes on while the battle is paused in the game (it does in the port), and whether the
+game gives some sounds a higher priority when all 32 voices are busy. A downed body next to
 scenery bumps when their bounds meet, which stands for the game's own pair search.
 
 Not played yet: the system effects used in battle (`SE_BTL_080`, `092`..`096`) and the HUD

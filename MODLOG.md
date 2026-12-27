@@ -22,9 +22,11 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** found while listing what is still unchecked about the weapons: the game plays these
   and the port didn't.
 - **Real or guess or not tested:** read from the export (functions in `docs/battle.md`, "The
-  body's sounds"). Two new tests pass in the cloud. Not compared with PPSSPP, not tested on
-  Windows, nobody has listened. Not known: whether the game's engine sound goes on during a
-  pause, and its voice priorities.
+  body's sounds"). Two new tests pass in the cloud. Windows: 65 battle tests, a 1v1 and a 3v3
+  pass. Counted against PPSSPP for three bodies: footsteps, jump, landing and engines agree;
+  a walker bumps the arena wall far less often, because it walks through it (a fault of the
+  wall, fixed separately). Nobody has listened, and the pitch wasn't checked. Not known:
+  whether the game's engine sound goes on during a pause, and its voice priorities.
 - **How to test:** `ctest --test-dir build/pc-m32 -R "battle_body_sounds|sound_3d|sound_effects"`,
   then a battle with sound: a walking OKE steps, a tank or hover hums.
 - **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/screens.md`, `docs/DESIGN.md`,
