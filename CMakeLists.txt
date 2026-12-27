@@ -484,6 +484,9 @@ set_tests_properties(battle_body_sounds PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_weapon_hits COMMAND chexa-battle-test --weapon-hits -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_weapon_hits PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_move_effects COMMAND chexa-battle-test --move-effects -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_move_effects PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_gun_mount COMMAND chexa-battle-test --gun-mount -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_gun_mount PROPERTIES SKIP_RETURN_CODE 77)
@@ -643,6 +646,9 @@ add_test(NAME sound_effects COMMAND chexa-sound-test
 add_test(NAME sound_3d COMMAND chexa-sound-test --3d
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(sound_3d PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME sound_scene_loop COMMAND chexa-sound-test --loop
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(sound_scene_loop PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME movie_decode COMMAND chexa-movie-test)
 add_test(NAME movie_avi COMMAND chexa-movie-avi-test)
 add_test(NAME music_decode COMMAND chexa-sound-test --music

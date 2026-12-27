@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: Thrusters, dust of moving OKEs, background sounds in story scenes
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-missing-effects` (not merged)
+- **What changed:**
+  - Bodies 16, 25, 27, 28, 29 and 33 have their thruster flames, lit by the way they push.
+  - Tanks leave dust while they drive; a hovering OKE's quick move throws up dust once.
+  - Background sounds in story scenes repeat until the scene stops them, and the script command
+    that stops the sounds (0x1B), skipped until now, works. Some notices and the end of a script
+    stop them too.
+- **Why:** found missing during the weapon comparison.
+- **Real or guess or not tested:** read from the export. Looked at in cloud pictures; the sounds
+  are only measured. Not compared with PPSSPP, not tested on Windows.
+- **Dead ends:** the effects 0x29 and 0x2A were first noted as something tanks play when they
+  fire. They are the dust described above.
+- **Still wrong:** the game fades the music for a notice with its own jingle and brings it back
+  after it; the port doesn't.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_move_effects|sound_scene_loop"`; in a
+  battle, watch a flyer (body 25, 27, 28 or 29) move and a tank drive.
+- **Docs updated:** `docs/battle.md`, `docs/story.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-27: Weapons measured against PPSSPP, part 2
 
 - **Date:** 2026-12-27

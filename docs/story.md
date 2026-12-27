@@ -167,12 +167,12 @@ reliable argument table.)
 | 0x10 | i i i | a variable: op (5 set, 6 OR, 1-4 add / sub / inc / dec), flags \| index (0x80000000 battle mission, 0x40000000 menu limit, 0x20000000 parts stock, 0x10000000 lesson state, none the script's own), value |
 | 0x12 / 0x13 / 0x14 / 0x15 | i i i / i i i / / | if / else-if / else / end-if (a stack of 16 levels) |
 | 0x1A | i | a sound effect: row & 0xFFFF, volume % in the high half |
-| 0x1B | | stop the sound effects |
+| 0x1B | | stop all the sound effects (`FUN_08b27a60`): each fades with its own release |
 | 0x1C | i | wait N frames |
 | 0x1D | i i | shake a portrait for N frames |
 | 0x1F | i i i s | hide a script on a menu point: menu, key, -, script id (`CEventScriptField`) |
 | 0x20 | i i | remove it: menu, key |
-| 0x21 | s i | a notice ("Avispa added.") with a jingle |
+| 0x21 | s i | a notice ("Avispa added.") with a jingle; one with its own jingle (1 or more) stops the sound effects first |
 | 0x22 | i | what the end does: 1 asks to read the tutorial again |
 | 0x25 / 0x26 | s i / | a lesson label / clear |
 | 0x29 / 0x2A | i i i i / | a lesson highlight rectangle / clear |
@@ -267,7 +267,7 @@ Ported in `src/game/story.c` (the flow), `src/game/storydb.c` (the step list) an
 | Variables (op 0x10) | Set / OR of the current battle mission (table `0x08c7d280`), the parts stock (`0x08c7cab0`), the menu limits (`0x08c7c4c0`, groups as `FUN_0895e1cc`), the lesson states (part 5) and the script's ten variables; in a review only the lesson notice and the battle mission | |
 | If (ops 0x12-0x15) | `FUN_088e40d0`: the lesson test, or the script's variables (==, !=, >, >=, <, <=, any bit; local 10 the review flag) | Local 9 (a system value) reads 0 |
 | Hidden scripts (ops 0x1F / 0x20) | Stored on and removed from the menu points of the save (`CEventScriptField`, menu numbers `FUN_088df724`) | |
-| Sound | Effects (op 0x1A) from the story bank (`seset_02adv`, opened with Story Mode); music and voices (part 4) | |
+| Sound | Effects (op 0x1A) from the story bank (`seset_02adv`, opened with Story Mode); music and voices (part 4). Since 2026-12-27 an effect whose sample has loop marks (background sounds such as rows 121, 123, 134, 139, 148, 163, 164, 166) repeats until op 0x1B, a notice with its own jingle, a completed lesson's notice (`FUN_088e44bc`) or the end of the script (`FUN_08ab24c8`) stops it. Test `sound_scene_loop` | The game also fades the music for such a notice and brings it back after it (`+0x22bc`-`+0x22c4`): not ported. The loops were not compared with PPSSPP |
 | Lesson commands (0x23-0x2A) | 0x29 / 0x2A highlight (part 5) | 0x23 / 0x24 (the pointer), 0x25-0x28 (button names) read and skipped |
 
 ### 3. The briefing hub and mission battles

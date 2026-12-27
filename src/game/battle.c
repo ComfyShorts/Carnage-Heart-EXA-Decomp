@@ -1085,7 +1085,7 @@ static void debris_fx(int effect, const float pos[3], const float dir[3])
     float fx = (pos[0] - e[0]) / e[2] * FIELD, fy = (pos[2] - e[1]) / e[3] * FIELD;
     float g = g_scene.land ? terrain_height(g_scene.land, pos[0], pos[2]) : 0.0f;
     BattleFx *f = &g_b.fx[g_b.fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0};
+    *f = (BattleFx){true, effect, fx, pos[1] - g, fy, {dir[0], dir[1], dir[2]}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0};
 }
 
 /* The Collision (FUN_08865a2c), a fragment against the OKEs (battle_oke_touch: its
@@ -2254,6 +2254,46 @@ void battle_fx_draw_free(const FreeFx *fx, int n)
     picture_set_blend(BLEND_ALPHA);
 }
 
+/* The flying and hovering bodies' thrusters (CBattleOkeThruster: set up by FUN_08839ee8,
+ * drawn by FUN_0883a160): effect models that play all battle long at a bone, sized, turned
+ * (z, x, then y) and placed in its frame, their colour scaled by how far they are lit. */
+static void draw_thrusters3d(void)
+{
+    for (int i = 0; i < g_b.count; i++) {
+        const Oke *o = &g_b.oke[i];
+        int body = battle_record_body(&o->rec);
+        if (g_oke_gone[i] || body < 0 || body >= THRUSTER_BODIES)
+            continue;
+        for (int k = 0; k < OKE_THRUSTERS; k++) {
+            uint32_t row = THRUSTER_TABLE + (uint32_t)body * 0x100u + (uint32_t)k * 0x40u;
+            int bone = (int)gamedata_word(row, 0xFFFFFFFFu);
+            ScePspFMatrix4 m;
+            if (bone < 0 || o->thrust[k] <= 0.0f || !oke_bone_world(i, bone, &m))
+                continue;
+            Gmo *g = fx_model((int)gamedata_word(row + 4u, 0));
+            if (!g)
+                continue;
+            float v[3][3]; /* place, turns, size */
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++)
+                    v[r][c] = ed_float(row + 0x10u + 0x10u * (uint32_t)r + 4u * (uint32_t)c, r == 2 ? 1.0f : 0.0f);
+            ScePspFVector3 at = {v[0][0], v[0][1], v[0][2]}, size = {v[2][0], v[2][1], v[2][2]};
+            gmo_set_motion_time(g, g_b.time);
+            uint32_t c = (uint32_t)(o->thrust[k] * 255.0f);
+            gmo_set_tint(g, 0xFF000000u | c << 16 | c << 8 | c);
+            sceGumMatrixMode(GU_MODEL);
+            sceGumLoadMatrix(&m);
+            sceGumTranslate(&at);
+            sceGumRotateY(v[1][1]);
+            sceGumRotateX(v[1][0]);
+            sceGumRotateZ(v[1][2]);
+            sceGumScale(&size);
+            gmo_draw(g);
+            gmo_set_tint(g, 0xFFFFFFFFu);
+        }
+    }
+}
+
 static void draw_fx3d(void)
 {
     const float *e = g_scene.cam_eye, *at = g_scene.cam_at, *up = g_scene.cam_up;
@@ -2312,8 +2352,13 @@ static void draw_fx3d(void)
                 y[2] = z[0] * x[1] - z[1] * x[0];
             }
         }
+        for (int k = 0; k < 3; k++) {
+            x[k] *= fx->wide > 0.0f ? fx->wide : 1.0f;
+            y[k] *= fx->tall > 0.0f ? fx->tall : 1.0f;
+        }
         fx_put(g, x, y, z, fx->scale > 0.0f ? fx->scale : 1.0f, p, age);
     }
+    draw_thrusters3d();
     sceGuDisable(GU_LIGHTING);
     if (fogged) /* the billboards (0x31 on) are a separate list: left as they were */
         sceGuEnable(GU_FOG);
