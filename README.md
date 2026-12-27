@@ -170,7 +170,8 @@ How the game does it: [network-play.md](docs/network-play.md).
 
 - Battle movement, aiming, firing, hits, knock-downs and the ragdoll were compared with
   PPSSPP frame by frame on the owner's PC (December 2026, see [battle.md](docs/battle.md)),
-  but many weapons' effects and sounds were only checked by eye or not at all. Footsteps,
+  but 39 of the 59 weapons' effects and sounds were only checked by eye or not at all (the
+  other 20 were measured against PPSSPP on 2026-12-27). The flyers' thrusters aren't drawn. Footsteps,
   bumps, jump and attack starts, options and engines sound since 2026-12-27; nobody has listened
   to them against PPSSPP yet.
 - The game's debug menu opens with `--debug-menu`, but two of its tools (BATTLE SCENE
