@@ -1166,9 +1166,15 @@ static void debris_step(float dt)
             continue;
         }
         if (d->part && (int)(debris_rand() * 256.0f) % 8 == 0) {
-            /* smoke 0x23 (scale 2) or 0x1e (scale 3): the scale isn't drawn */
-            float v[3] = {d->vel[0] * 0.1f, d->vel[1] * 0.1f, d->vel[2] * 0.1f};
-            debris_fx(debris_rand() < 0.5f ? 0x23 : 0x1e, d->pos, v);
+            /* smoke 0x23 at twice its size or 0x1e at three times, drifting with a tenth
+             * of the fragment's speed */
+            static const float still[3] = {0.0f, 0.0f, 0.0f};
+            bool smoke = debris_rand() < 0.5f;
+            debris_fx(smoke ? 0x23 : 0x1e, d->pos, still);
+            BattleFx *f = &g_b.fx[(g_b.fx_next - 1) % MAX_FX];
+            f->scale = smoke ? 2.0f : 3.0f;
+            for (int c = 0; c < 3; c++)
+                f->vel[c] = d->vel[c] * 0.1f;
         }
     }
 }
@@ -1709,8 +1715,12 @@ static bool draw_bullet3d(const Shot *s)
     float p[3];
     world_pos(s->x, s->y, p);
     p[1] = s->z; /* its height in the world: bullets fly straight, not along the ground */
-    /* the flight direction (field x, height, y = world x, y, z) */
-    float z[3] = {s->vx, s->vz, s->vy};
+    /* the flight direction (field x, height, y = world x, y, z); a rolling bullet
+     * keeps the way it was launched (FUN_088125e0 turns only the others' drawn matrix
+     * to their flight) */
+    float z[3] = {s->vx, s->vz, s->vy}, roll = ed_float(row + 0x24, 0.0f) * s->age;
+    if (roll != 0.0f && s->nose[0] * s->nose[0] + s->nose[1] * s->nose[1] + s->nose[2] * s->nose[2] > 0.0f)
+        memcpy(z, s->nose, sizeof z);
     float zl = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]);
     if (zl < 1e-4f)
         return true;
@@ -1726,7 +1736,6 @@ static bool draw_bullet3d(const Shot *s)
     for (int i = 0; i < 3; i++)
         x[i] /= xl;
     float y[3] = {z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]};
-    float roll = ed_float(row + 0x24, 0.0f) * s->age;
     if (roll != 0.0f) { /* turn x and y about the flight */
         float c = cosf(roll), sn = sinf(roll), nx[3], ny[3];
         for (int i = 0; i < 3; i++) {

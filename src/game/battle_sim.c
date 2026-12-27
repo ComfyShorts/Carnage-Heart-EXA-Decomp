@@ -986,7 +986,9 @@ static void auto_rotate_tick(Oke *o)
             int ms = o->motion.script;
             bool moving = o->motion.s && ((ms >= 1 && ms <= 4) || (ms >= 7 && ms <= 10) || (ms >= 0x18 && ms <= 0x1f));
             if (firing || (moving && o->motion.turn_queue == -1)) {
-                oke_motion_walk_turn(&o->motion, a > 0.0f, speed, 1.0f / 30.0f);
+                /* straight behind counts as left: the game's angle is pi there, and over 0
+                 * is left (PPSSPP, a flyer that flew over its target, 3 of 3 runs) */
+                oke_motion_walk_turn(&o->motion, a > 0.0f && a < 180.0f, speed, 1.0f / 30.0f);
                 return;
             }
             int deg = (int)a;
@@ -1565,6 +1567,7 @@ static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float
         s->vx = dir[0] * speed;
         s->vz = dir[1] * speed;
         s->vy = dir[2] * speed;
+        memcpy(s->nose, dir, sizeof s->nose);
         s->drag = drag;
         s->min_speed = min_speed;
         s->fall = fall;
@@ -1581,6 +1584,23 @@ static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float
         return s;
     }
     return NULL;
+}
+
+/* Which way a bullet points (Shot.nose), or flies before its first frame; false when
+ * it stands still. */
+static bool shot_nose(const Shot *s, float dir[3])
+{
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(s->nose);
+    const float *d = s->nose;
+    if (l < 1e-6f) {
+        d = v;
+        l = vlen3(v);
+    }
+    if (l < 1e-6f)
+        return false;
+    for (int k = 0; k < 3; k++)
+        dir[k] = d[k] / l;
+    return true;
 }
 
 /* A mine's child bullet from x, y at world height z, at OKE `target` (its bone 0).
@@ -1741,19 +1761,15 @@ static bool split_due(Battle *b, const Shot *s, float dir[3])
     if (s->bullet < 0 || !(s->split_at < NO_FLOAT))
         return false;
     float reach = split_float(s->bullet, 4, NO_FLOAT);
-    if (!(reach < NO_FLOAT)) { /* no reach: only the time (bVar1 = +0x198 < age) */
-        float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
-        for (int k = 0; k < 3; k++)
-            dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
-        return s->age > s->split_at;
+    if (!shot_nose(s, dir)) {
+        dir[0] = dir[2] = 0.0f;
+        dir[1] = 1.0f;
+        return s->age > s->split_at && (!(reach < NO_FLOAT) || s->age > 1.0f / 6.0f);
     }
+    if (!(reach < NO_FLOAT)) /* no reach: only the time (bVar1 = +0x198 < age) */
+        return s->age > s->split_at;
     if (s->age <= 1.0f / 6.0f)
         return false;
-    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
-    if (l < 1e-6f)
-        return s->age > s->split_at;
-    for (int k = 0; k < 3; k++)
-        dir[k] = v[k] / l;
     if (s->age > s->split_at)
         return true;
     if (s->target < 0 || s->target >= b->count)
@@ -1870,28 +1886,47 @@ static bool shot_aim(Battle *b, Shot *s, const float dir[3], float dt, float tp[
 
 static void steer_shot(Battle *b, Shot *s, float dt)
 {
-    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v), tp[3];
-    if (l < 1e-6f)
+    float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v), tp[3], dir[3];
+    if (l < 1e-6f || !shot_nose(s, dir))
         return;
-    float dir[3] = {v[0] / l, v[1] / l, v[2] / l};
     if (s->turn > 0.0f && shot_aim(b, s, dir, dt, tp)) {
         float to[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y};
         turn_towards_dir(dir, to, s->turn * dt);
+        for (int k = 0; k < 3; k++)
+            v[k] = dir[k] * l;
     }
     if (s->accel > 0.0f) {
         for (int k = 0; k < 3; k++)
-            v[k] = dir[k] * l + dir[k] * s->accel * dt;
+            v[k] += dir[k] * s->accel * dt;
         float nl = vlen3(v);
         if (s->max_speed < NO_FLOAT && nl > s->max_speed)
             for (int k = 0; k < 3; k++)
                 v[k] *= s->max_speed / nl;
-    } else {
-        for (int k = 0; k < 3; k++)
-            v[k] = dir[k] * l;
     }
+    memcpy(s->nose, dir, sizeof s->nose);
     s->vx = v[0];
     s->vz = v[1];
     s->vy = v[2];
+}
+
+/* Which way a ballistic bullet falls (FUN_088125e0): straight down, or, with a cone in
+ * the bullet table (+0x24, radians; Mjolnir's bombs), towards its target's aim point,
+ * at most that far off straight down. */
+static void fall_dir(const Battle *b, const Shot *s, float out[3])
+{
+    float cone = s->bullet >= 0 ? bparam(s->bullet, 9, 0.0f) : 0.0f, tp[3];
+    out[0] = out[2] = 0.0f;
+    out[1] = -1.0f;
+    if (!(cone > 0.0f && cone < 100.0f) || s->target < 0 || s->target >= b->count ||
+        !aim_target_point(b, s->target, s->target_part, tp))
+        return;
+    float to[3] = {tp[0] - s->x, tp[1] - s->z, tp[2] - s->y}, across = hypotf(to[0], to[2]);
+    float a = fminf(atan2f(across, -to[1]), cone); /* 0 = straight down */
+    if (across < 1e-6f || a <= 0.001f)
+        return;
+    out[0] = to[0] / across * sinf(a);
+    out[1] = -cosf(a);
+    out[2] = to[2] / across * sinf(a);
 }
 
 /* The ground's slope at x, y: its up direction (field x, height, y), as FUN_08860018
@@ -2652,7 +2687,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1, 0u};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1, 0u, {0.0f, 0.0f, 0.0f}};
             b->shots[i].stun = weapon_stat(weapon, 3);
             if (b->shots[i].bullet >= 0) { /* unsplit, a bullet hits with its own row */
                 b->shots[i].attack = bullet_own(bullet, 0);
@@ -7478,10 +7513,8 @@ static void deflect_shots(Battle *b, int who, float x, float z, float y, float r
         if (vlen3(to) >= radius)
             continue;
         float v[3] = {s->vx, s->vz, s->vy}, l = vlen3(v);
-        if (l < 1e-6f)
-            continue;
-        float dir[3] = {v[0] / l, v[1] / l, v[2] / l}, tl = vlen3(to);
-        if (tl < 1e-6f)
+        float dir[3], tl = vlen3(to);
+        if (l < 1e-6f || tl < 1e-6f || !shot_nose(s, dir))
             continue;
         float c = (dir[0] * to[0] + dir[1] * to[1] + dir[2] * to[2]) / tl;
         if (acosf(SDL_clamp(c, -1.0f, 1.0f)) >= 1.0471976f)
@@ -7492,6 +7525,7 @@ static void deflect_shots(Battle *b, int who, float x, float z, float y, float r
         s->vx = dir[0] * l;
         s->vz = dir[1] * l;
         s->vy = dir[2] * l;
+        memcpy(s->nose, dir, sizeof s->nose);
         s->deflected = true;
     }
 }
@@ -7559,14 +7593,11 @@ static void shot_trail(Battle *b, Shot *s, float step)
     bool wave = s->bullet == 0x2c;
     int effect = wave ? 0x30 : 0x2b;
     float gap = wave ? 16.0f : 2.5f;
-    float dir[3] = {s->vx, s->vz, s->vy};
-    float l = vlen3(dir);
-    if (l > 1e-6f)
-        for (int k = 0; k < 3; k++)
-            dir[k] /= l;
+    float dir[3] = {0.0f, 0.0f, 0.0f};
+    bool has = shot_nose(s, dir);
     float x = s->x, y = s->y, z = s->z;
     for (s->trail += step; s->trail > 0.0f; s->trail -= gap) {
-        add_fx_dir(b, effect, x, z - ground_at(b, x, y), y, l > 1e-6f ? dir : NULL);
+        add_fx_dir(b, effect, x, z - ground_at(b, x, y), y, has ? dir : NULL);
         x += dir[0] * gap;
         z += dir[1] * gap;
         y += dir[2] * gap;
@@ -7658,25 +7689,27 @@ static void shots_frame(Battle *b, float dt)
              * FUN_08811580) */
             const Shot *hm = s->bullet == 0x44 ? home_mine_of(b, s) : NULL;
             if (hm) {
-                float d[3] = {s->x - hm->x, s->z - hm->z, s->y - hm->y}, v[3] = {s->vx, s->vz, s->vy};
-                float l = vlen3(v);
+                float d[3] = {s->x - hm->x, s->z - hm->z, s->y - hm->y};
                 if (vlen3(d) < 30.0f) {
-                    for (int k = 0; k < 3; k++)
-                        dir[k] = l > 1e-6f ? v[k] / l : (k == 1 ? 1.0f : 0.0f);
+                    if (!shot_nose(s, dir)) {
+                        dir[0] = dir[2] = 0.0f;
+                        dir[1] = 1.0f;
+                    }
                     split_shot(b, s, dir);
                     continue;
                 }
             }
-            if (s->turn > 0.0f && s->fuse > 0.0f && s->age > s->fuse) {
-                if (s->bullet > 0x30) {
-                    float d[3] = {s->vx, s->vz, s->vy};
-                    add_fx_dir(b, impact_fx(s->bullet), s->x, s->z - ground_at(b, s->x, s->y), s->y, d);
-                    emit(b, impact_se(s->bullet), s->x, s->y);
-                }
+            bool burnt = s->turn > 0.0f && s->fuse > 0.0f && s->age > s->fuse;
+            if (burnt && s->bullet > 0x30) {
+                float d[3] = {s->vx, s->vz, s->vy};
+                add_fx_dir(b, impact_fx(s->bullet), s->x, s->z - ground_at(b, s->x, s->y), s->y, d);
+                emit(b, impact_se(s->bullet), s->x, s->y);
                 end_shot(b, s, SHOT_END_FUSE);
                 continue;
             }
-            steer_shot(b, s, dt);
+            /* a Flying Decoy (0x30) only stops turning then, and falls back */
+            if (!burnt)
+                steer_shot(b, s, dt);
         }
         /* Sweep the step in half-unit samples so fast shots can't skip a box. A
          * bullet (not a mine) that goes below the ground there has hit the ground:
@@ -7684,16 +7717,27 @@ static void shots_frame(Battle *b, float dt)
          * (FUN_08813fa4 hit kind 3) and the nearest hit wins. */
         /* A ballistic bullet's velocity takes its fall before it moves
          * (FUN_088125e0: +0x30 x the scale x the step, down, then the move). */
-        if (s->fall > 0.0f)
-            s->vz -= s->fall * dt;
-        /* ... and its slowing (+0x18 a second, down to its least speed), also before
-         * the move (FUN_088125e0; the port slowed it after the move before 2026-12-20). */
-        if (s->drag > 0.0f) {
-            float v = hypotf(s->vx, s->vy), nv = fmaxf(v - s->drag * dt, s->min_speed);
-            if (v > 0.0f && nv < v) {
-                s->vx *= nv / v;
-                s->vy *= nv / v;
-            }
+        float nose[3];
+        bool points = shot_nose(s, nose);
+        if (s->fall > 0.0f) {
+            float down[3];
+            fall_dir(b, s, down);
+            s->vx += down[0] * s->fall * dt;
+            s->vz += down[1] * s->fall * dt;
+            s->vy += down[2] * s->fall * dt;
+        }
+        /* ... and its slowing (+0x18 a second along its nose), also before the move, on
+         * its speed across the ground alone: that never goes under half its base speed
+         * (+0xc), and is brought up to it when the climb of a turning bullet has eaten it
+         * (the Flying Decoy speeds up as it climbs). The game leaves the slowing's own
+         * upward part in the length it compares, as here. */
+        if (s->drag > 0.0f && points) {
+            float d = s->drag * dt;
+            float vx = s->vx - nose[0] * d, vy = s->vy - nose[2] * d;
+            float v = sqrtf(vx * vx + vy * vy + nose[1] * d * nose[1] * d);
+            float up = v > 0.0f && v < s->min_speed ? s->min_speed / v : 1.0f;
+            s->vx = vx * up;
+            s->vy = vy * up;
         }
         float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
         int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
@@ -7736,7 +7780,11 @@ static void shots_frame(Battle *b, float dt)
             }
             if (bone < 0 && s->mine < 0 && !s->melee)
                 scen = scenery_near(b, hx, hy, hz, 0.0f);
-            if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
+            /* The map's triangles end at its edge: past it a bullet meets nothing and
+             * ends without a sound 500 from the middle (PPSSPP, weapons 26-35: none of
+             * 716 impacts is off the map). */
+            if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hx >= 0.0f && hx <= FIELD && hy >= 0.0f &&
+                hy <= FIELD && hz < ground_at(b, hx, hy))
                 ground = true;
         }
         shot_trail(b, s, step); /* from where the bullet was: the first at the muzzle (PPSSPP) */

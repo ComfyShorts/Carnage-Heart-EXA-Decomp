@@ -6,6 +6,31 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: Weapons measured against PPSSPP, part 2
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-weapon-fixes-2` (not merged; needs part 1
+  first)
+- **What changed:**
+  - The Flying Decoy climbs, speeds up and trails as in the game, and falls back after 3 s.
+  - Slowing bullets slow along the way they were launched, never under half speed.
+  - Mjolnir's bombs fall towards their target.
+  - Bullets no longer hit ground outside the map.
+  - A body that turns to fire at a target exactly behind it turns left.
+  - Smoke of flying wreck pieces has its size and drifts.
+- **Why:** the other 39 weapons were logged in PPSSPP and compared with 20 port runs each.
+- **Real or guess or not tested:** read from the export and checked against the PPSSPP logs in
+  the cloud. Windows (45748f6): 66 battle tests, a 1v1 and a 3v3 pass; the decoy's climb and
+  the smoke of broken parts and wreck pieces weren't clearly seen there. Old replays can go
+  differently, and both PCs in Network Play need the same version. What is left is in `docs/battle.md`, "Weapons compared with PPSSPP".
+- **Dead ends:** a test that put a flyer 20 ahead of the anti-air mine relied on the old slowing;
+  it stands 30 ahead now. The ground shots test counts bullets under the ground on the map only.
+- **Still wrong:** weapon 49 does more damage than in PPSSPP, also in repeat runs, cause not found.
+  Weapon 21 looked the same in 4 PPSSPP runs, but 8 more came close to the port: mostly chance.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_"`; in a battle, a Flying Decoy
+  (weapon 59) climbs steeply with a long trail.
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-27: Weapons measured against PPSSPP, part 1
 
 - **Date:** 2026-12-27

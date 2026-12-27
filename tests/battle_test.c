@@ -607,7 +607,8 @@ static int ground_shots_test(int verbose)
                               (fd < 1e-6f || fabsf(fd - 1.0f / 30.0f) < 1e-5f);
                     straight += ok;
                     bent += !ok;
-                    if (s->z < ground - 1e-3f) {
+                    /* the map's ground ends at its edge */
+                    if (s->z < ground - 1e-3f && s->x >= 0.0f && s->x <= 720.0f && s->y >= 0.0f && s->y <= 720.0f) {
                         buried++;
                         if (verbose)
                             printf("FAIL bullet %d at %.1f under the ground at %.1f\n", s->bullet, s->z, ground);
@@ -4150,7 +4151,9 @@ static int ground_mines_test(int verbose)
         for (int d = 0; d < 5; d++) {
             int w = 49 + d;
             g_sw_enemy_body = target ? 25 : -1;
-            g_sw_ahead = 20.0f;
+            /* a flyer at 20 stands too steeply over the flak: its bullets keep at least half
+             * their speed across the ground (FUN_088125e0) and pass beside it */
+            g_sw_ahead = target ? 30.0f : 20.0f;
             sw_setup(&b, 0, 1, w, 1);
             g_sw_enemy_body = -1;
             g_sw_ahead = SW_AHEAD;
@@ -6796,6 +6799,75 @@ static int weapon_hits_test(int verbose)
         rise = rise && (!n || fabsf(b.fx[(b.fx_next - 1) % MAX_FX].vel[1] - 1.0f) < 0.01f);
     }
     CASE(hot == 10 && rise, "over the heat limit 1 s: %d smoke (want 10)\n", hot);
+    /* A Flying Decoy (bullet 0x30): its nose turns up by 0.785 a second and doesn't
+     * follow its fall, so it speeds up as it climbs. PPSSPP, frame 147 to 201 of weapon
+     * 59: 38.92 up and 39.74 along. */
+    body_sound_battle(&b, 1);
+    Shot decoy = {.live = true, .x = 360.0f, .y = 600.0f, .z = 5.0f, .bullet = 0x30, .mine = -1, .from = -1,
+                  .target = -1, .target_part = -1, .split_at = 3.4e38f, .falloff_after = 3.4e38f,
+                  .max_speed = 3.4e38f, .drag = 10.0f, .min_speed = 17.5f, .fall = 9.8f, .turn = 0.7853982f,
+                  .fuse = 3.0f, .vy = -35.0f * cosf(0.058f), .vz = 35.0f * sinf(0.058f), .owner = 2};
+    b.shots[0] = decoy;
+    for (int f = 0; f < 54; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    CASE(b.shots[0].live && fabsf(b.shots[0].z - 5.0f - 38.92f) < 0.3f && fabsf(600.0f - b.shots[0].y - 39.74f) < 0.3f,
+         "decoy after 1.8 s: %.2f up, %.2f along (PPSSPP 38.92, 39.74)\n", b.shots[0].z - 5.0f, 600.0f - b.shots[0].y);
+    for (int f = 0; f < 60; f++)
+        battle_sim_step(&b, 1.0f / 30.0f);
+    CASE(b.shots[0].live && b.shots[0].vz < 80.0f, "decoy after its fuse: %s\n", b.shots[0].live ? "flies on" : "gone");
+
+    /* Mjolnir's bomb (bullet 24) falls towards its target, up to 60 degrees off straight
+     * down; PPSSPP, weapon 25: dropped 32 away it lands on the target. */
+    float best = 1e9f;
+    body_sound_battle(&b, 1);
+    Shot bomb = {.live = true, .x = b.oke[1].x + 15.0f, .y = b.oke[1].y, .z = 25.0f, .bullet = 24, .mine = -1,
+                 .from = 0, .target = 1, .target_part = -1, .split_at = 3.4e38f, .falloff_after = 3.4e38f,
+                 .max_speed = 3.4e38f, .fall = 196.0f};
+    b.shots[0] = bomb;
+    for (int f = 0; f < 60 && b.shots[0].live; f++) {
+        best = fminf(best, hypotf(b.shots[0].x - b.oke[1].x, b.shots[0].y - b.oke[1].y));
+        battle_sim_step(&b, 1.0f / 30.0f);
+    }
+    CASE(!b.shots[0].live && best < 5.0f, "bomb dropped 15 beside its target: ends %.1f from it\n", best);
+
+    /* A bullet that leaves the map meets no ground there and ends unheard, 500 from the
+     * middle. */
+    for (int in = 0; in < 2; in++) {
+        body_sound_battle(&b, 1);
+        Shot out = {.live = true, .x = in ? 600.0f : 715.0f, .y = 700.0f, .z = 3.0f, .vx = 100.0f, .vz = -20.0f,
+                    .bullet = 55, .mine = -1, .from = -1, .target = -1, .target_part = -1, .split_at = 3.4e38f,
+                    .falloff_after = 3.4e38f, .max_speed = 3.4e38f, .owner = 2};
+        b.shots[0] = out;
+        next = b.fx_next;
+        for (int f = 0; f < 120 && b.shots[0].live; f++)
+            battle_sim_step(&b, 1.0f / 30.0f);
+        CASE(!b.shots[0].live && (b.fx_next != next) == (in == 1), "bullet landing %s the map: %d effects\n",
+             in ? "on" : "off", b.fx_next - next);
+    }
+
+    /* A target that comes to stand straight behind while a body turns to fire at it:
+     * it turns left. */
+    sw_setup(&b, 27, 1, 1, 200);
+    kt_place(&b, 1, 80.0f, 0.0f);
+    o->locked = true;
+    o->target = 1;
+    o->base.ops->start_reticle(&o->base, 1);
+    int res = o->base.ops->select_fire(&o->base, sw_range(), 2, 60, 0, 0);
+    for (int f = 0; f < 30; f++)
+        battle_sim_step(&b, SW_DT);
+    float turned = 0.0f;
+    for (int f = 0; f < 30 && fabsf(turned) < 5.0f; f++) {
+        if (f == 0)
+            o->heading = 0.0f;
+        float at[3]; /* its aim point straight behind, to the last bit, for the first turn */
+        b.oke[1].y = o->y + 80.0f;
+        b.oke[1].heading = 0.0f;
+        for (int k = 0; k < 4 && turned == 0.0f && battle_aim_point(&b, 1, -1, at); k++)
+            b.oke[1].x += o->x - at[0];
+        battle_sim_step(&b, SW_DT);
+        turned = remainderf(o->heading, 360.0f);
+    }
+    CASE(res == 0 && turned < -4.0f, "target straight behind: chip %d, turned %.1f (left is below 0)\n", res, turned);
 #undef CASE
     printf("weapon hits: %d failures\n", fails);
     return fails ? -1 : 1;
