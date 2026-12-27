@@ -5163,19 +5163,36 @@ static int hit_reactions_test(int verbose)
     /* 1. restart */
     {
         int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        float full = e->react_left;
-        for (int f = 0; f < 6; f++)
+        int alone = 0, left = 0;
+        while (oke_flinching(e) && alone < 90) {
             battle_sim_step(&b, SW_DT);
-        float before = e->react_left;
+            alone++;
+        }
+        /* the script alone keeps the body from orders (FUN_088437d4): Move is taken the
+         * frame after it ends. PPSSPP: body 14 flinches 10 frames and may walk again; the
+         * port refused for 1.5 s until 2026-12-27 */
+        int moved = e->base.ops->move(&e->base, 2, 20);
+        hr_setup(&b);
+        e = &b.oke[1];
+        hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        int refused = e->base.ops->move(&e->base, 2, 20);
+        for (int f = 0; f < alone - 3; f++)
+            battle_sim_step(&b, SW_DT);
         int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        float after = e->react_left;
-        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && full > 0.0f && before < full - 0.1f &&
-                  after > before + 0.1f;
+        while (oke_flinching(e) && left < 90) {
+            battle_sim_step(&b, SW_DT);
+            left++;
+        }
+        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && alone > 5 && alone < 30 && left > 5;
         fails += !ok;
         if (verbose || !ok)
-            printf("%s a second big hit 0.2 s into the flinch starts it again: %.2f s left before, %.2f after "
-                   "(%.2f when it began)\n",
-                   ok ? "  " : "FAIL", before, after, full);
+            printf("%s a second big hit near the end of a flinch starts it again: %d frames alone, %d after the second\n",
+                   ok ? "  " : "FAIL", alone, left);
+        ok = refused != 0 && moved == 0;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Move during a flinch answers %d (want a refusal), right after it %d (want 0)\n", ok ? "  " : "FAIL", refused,
+                   moved);
     }
     /* 2. the side, shots from eight directions round the body */
     for (int k = 0; k < 8; k++) {
@@ -5280,11 +5297,11 @@ static int hit_reactions_test(int verbose)
         e = &b.oke[1];
         e->motion.push_t[4] = 1.0f;
         int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        bool ok = why == SHOT_END_OKE && e->react_left <= 0.0f;
+        bool ok = why == SHOT_END_OKE && !oke_flinching(e);
         fails += !ok;
         if (verbose || !ok)
             printf("%s a big hit while a lift (0x20e) runs: %s\n", ok ? "  " : "FAIL",
-                   e->react_left > 0.0f ? "flinched" : "no flinch");
+                   oke_flinching(e) ? "flinched" : "no flinch");
     }
     /* 6. a flyer (+0xb6b0 4, body 25) is knocked down by every hit, even a small one
      * (FUN_0884d284); with Knock Down off it neither falls nor flinches. PPSSPP
@@ -6063,7 +6080,7 @@ static int orders_test(int verbose)
     o->locked = false;
     bool none = q->judge_action(&o->base, 9);
     bool calm = !q->judge_action(&o->base, 8);
-    o->react_left = 1.0f;
+    o->motion.script = 0x57;
     bool hit = q->judge_action(&o->base, 8);
     OR_CHECK(calls && idle && walk && queued && none && calm && hit,
              "Action Assessment: firing %d, idle %d, walking %d, turn queued %d, no lock %d, not hit %d, hit %d", calls, idle, walk,

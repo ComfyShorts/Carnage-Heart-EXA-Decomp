@@ -606,7 +606,7 @@ in both.)
 | The attack chips on a program OKE | **Real**, unchanged: they already played 0x24 / 0x23 / 0x22 / Auto's pick (see "The four attacks") |
 | The turn queue: Rotate during a walk, Move during a turn, Halt 0 / 1 / 2 | **Real** (`FUN_088445b0`, `FUN_08844450`, `FUN_08844278`) |
 | Jump | **Real** (mostly) (`FUN_08844808`, 2026-12-12) | The direction (0-7, 8 = on the spot) picks a script from `0x08bd24c0` (0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF). The script does the leap: 0x20E pushes the body up (`oke_script.c` lift), gravity pulls it down, its 0x208 0 holds the last pose until it lands. A turn that plays is kept at `+0xb59c` and goes on in the air (walking turn body `+0x40`). The chip waits on category 0x19 (`FUN_08844010` case 4). Until 2026-12-12 the port slid the OKE along the ground at 1.5 x its walk speed for 0.6 s (270 km/h on the HUD, owner's report). Test `battle_jump`: every body with the script leaves the ground, lands, then the chip finishes. PPSSPP (Windows, 2026-12-26): a jump on the spot during a turn (body 1) matches frame by frame, height included |
-| Orders while in the air | **Real** (`FUN_08843b74` -> `FUN_088437d4`, 2026-12-12) | Move, Rotate, Jump, Quick Movement / Rotate, Attack, Defense and Halt 0 are refused (4) while the body is off the ground (`+0xb6ac`), unless its body type (`+0xb6b0`, `FUN_089ee008`) is 2 Hover or 4 Flying; also while a hit reaction plays (5, scripts 0x57-0x60). Without this a Jump chip run again in the air stacked leaps (an arena OKE reached 43 units up) |
+| Orders while in the air | **Real** (`FUN_08843b74` -> `FUN_088437d4`, 2026-12-12) | Move, Rotate, Jump, Quick Movement / Rotate, Attack, Defense and Halt 0 are refused (4) while the body is off the ground (`+0xb6ac`), unless its body type (`+0xb6b0`, `FUN_089ee008`) is 2 Hover or 4 Flying; also while a hit reaction plays (5, scripts 0x57-0x60; the script alone counts, since 2026-12-27). Without this a Jump chip run again in the air stacked leaps (an arena OKE reached 43 units up) |
 | The queued turn at each walk pose, value body `+0x3C` / `+0x40` | **Real** rule; the turn's time being the pose's time is read from the call (Ghidra hides the float registers): a **guess** that agrees with the data |
 | The `+0xb6b0` / `+0xb6ac` state check in `FUN_08848844` | Not ported |
 | SetScript's script types (`FUN_08859720`: type 2 stops and clears `+0xb59c`) | Not ported; the port's `set_script` acts like types 1 and 3 |
@@ -1737,9 +1737,13 @@ runs, except as listed.
   (`+0x40`) with Select and Fire, a raised gun and a fire setting without spread, and the mounts
   aim at that point. The port led only the shot. A mine leaves along the launcher, so weapon 49's
   second mine, thrown while the target walked, left 5 degrees too far right and 3 too high, and
-  the mines lay up to 1.2 off. Now all four fire within 0.01 of PPSSPP's places. Guns that shoot
-  along their mount lead as well (only mines were measured against a walking target). Test
-  `battle_fire_turn`.
+  the mines lay up to 1.2 off. Now all four fire within 0.01 of PPSSPP's places. Guns lead as
+  well: weapon 1 against a walker hits where PPSSPP's does (1.4 off before) and the target stays
+  within 0.12 for the whole battle. Test `battle_fire_turn`.
+- **A flinch kept a body from orders too long.** Only the script counts (`FUN_088437d4`,
+  `FUN_0884cee8` 8: 0x57-0x60 plays). The port added up the frames of all its commands, which
+  overlap: 1.5 s where body 14's flinch takes 0.33 s, so a walker hit by weapon 17 missed its next
+  Move. Now it walks on PPSSPP's frame (`oke_flinching`, test `battle_hit_reactions`).
 - **The fragments' smoke** has its size (0x23 twice, 0x1E three times) and drifts with a tenth of
   the fragment's speed (`FUN_088ef87c`).
 
@@ -1766,7 +1770,8 @@ which fragments flew.
   together average 2314, so a small difference isn't ruled out. The launch code (`FUN_08811940`:
   turn to the target, 0-8 degree cone, lift) reads the same as `fire_at`.
 - 17-20 and 37-43 push the target into the wall: it touches it 3 to 5 times in PPSSPP and 4 to 9
-  times in the port, up to 1.3 units apart. Not traced.
+  times in the port, up to 1.3 units apart. Not traced. Weapon 17 against a walker is the same as
+  PPSSPP for 10.9 s, until the target meets the wall (10.933 s): a place to start.
 - 42: the target has 1 hit point more at the end (1079 against 1078). 35: slightly fewer impacts
   in PPSSPP (34 against 37 to 55). 22: PPSSPP plays sound 60 once, the port doesn't. Not explained.
 - The thrusters and the dust of moving bodies were missing here; they are ported since

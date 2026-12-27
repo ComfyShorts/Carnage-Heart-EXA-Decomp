@@ -865,7 +865,7 @@ static void home_tick(Oke *o)
 {
     Oke *e = o->attack_target >= 0 && o->attack_target < o->battle->count ? &o->battle->oke[o->attack_target] : NULL;
     bool attacking = o->act == ACT_ATTACK && o->scripted && o->motion.script >= 0x22 && o->motion.script <= 0x24;
-    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || o->react_left > 0.0f || o->down_left > 0.0f) {
+    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || reacting(o)) {
         o->home_t = 0.0f;
         return;
     }
@@ -2881,7 +2881,7 @@ static int fire_refusal(Oke *o, int slot)
     int w = pick_weapon(o, slot), sc = main_script(o);
     if (w < 0)
         return 0x11;
-    if ((sc >= 0x57 && sc <= 0x60) || reacting(o))
+    if (reacting(o))
         return 5;
     if (o->motion.landing)
         return 7;
@@ -4651,7 +4651,7 @@ static bool action_category(const Oke *o, int cat)
     case 5: return (sc >= 0x22 && sc <= 0x24) || o->act == ACT_ATTACK;
     case 6: return sc == 0x25 || sc == 0x26 || o->act == ACT_DEFEND;
     case 7: return (sc >= 0x27 && sc <= 0x29) || o->act == ACT_SPECIAL;
-    case 8: return (sc >= 0x57 && sc <= 0x60) || reacting(o);
+    case 8: return reacting(o);
     case 0x15: return walk;
     case 0x16: return queued || sc == 5 || sc == 6;
     case 0x17: return walk || jump;
@@ -5767,7 +5767,16 @@ int oke_option_uses_max(int part)
     return part >= 0 && part < OPTION_PARTS ? word_at(OPTION_USES + 4u * (uint32_t)part, 0) : 0;
 }
 
-static bool reacting(const Oke *o) { return o->down_left > 0.0f || o->react_left > 0.0f; }
+/* FUN_0884cee8 category 8 and FUN_088437d4: the body plays a hit reaction (scripts
+ * 0x57-0x60) or is knocked down. The script alone decides, so orders are taken again the
+ * frame after it ends. Before 2026-12-27 the port counted the frames of all its commands,
+ * which overlap: 1.5 s for a flinch of 0.33 s. react_left serves bodies without scripts. */
+bool oke_flinching(const Oke *o)
+{
+    return o->motion.s ? o->motion.script >= 0x57 && o->motion.script <= 0x60 : o->react_left > 0.0f;
+}
+
+static bool reacting(const Oke *o) { return o->down_left > 0.0f || oke_flinching(o); }
 
 static bool refuses_orders(const Oke *o)
 {

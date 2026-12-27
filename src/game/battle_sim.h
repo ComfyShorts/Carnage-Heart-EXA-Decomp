@@ -106,7 +106,7 @@ typedef struct Oke {
     int dash_fx;
     int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
-    float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
+    float react_left;  /* a flinch of a body without motion scripts (oke_flinching) */
     float down_left;   /* knocked down (state +0xb6ac = 2) */
     float push_x, push_y, push_spin; /* this frame's knock-back (+0xb040 / +0xb050) */
     /* CBattleOkeGunSightController (+0xb470): the sight's yaw relative to the body
@@ -616,6 +616,8 @@ float battle_stun_time(int cpu, int rate, uint32_t random);
 bool battle_bone_place(const Oke *e, int bone, float out[3]);
 /* Test accessor: one game frame of the lead's averaged velocity (Oke.lead_v). */
 void battle_lead_velocity_frame(Oke *o);
+/* A hit reaction plays (scripts 0x57-0x60; a knocked-down body isn't one). */
+bool oke_flinching(const Oke *o);
 /* The speed a weapon's lead reckons with (FUN_08856528), for the tests. */
 float battle_weapon_speed(int weapon);
 bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
