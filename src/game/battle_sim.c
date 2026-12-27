@@ -186,82 +186,134 @@ static float bearing(const Oke *o, float px, float py)
     return wrap180(a - o->heading);
 }
 
-/* PGCHIP::tagRANGE, sector mode (b2 bit 0 clear): b2 bits 1-7 inner step, b3
- * half-width, b4 outer step, b5 the arc direction in 2-degree units (values above
- * 180 degrees wrap negative). */
-static void range_bounds(PgChipRange r, float *inner, float *outer)
+/* ---- a chip's range (PGCHIP::tagRANGE, bytes 2-5) ----
+ * Bit 0 of the first byte picks the shape. Clear, a sector: byte 2 is its width in 2
+ * degree units, byte 3 the far distance's step, the first byte's other bits the near
+ * distance's, byte 4 its direction in 2 degree units, clockwise. Set, a rectangle in
+ * the same frame: its centre dist(byte 3) to the right and dist(byte 4) ahead (both
+ * signed), dist(byte 2) wide and dist(first byte's bits) deep. */
+typedef struct RangeFrame {
+    float x, y;                /* field point it stands on */
+    float right[3], ahead[3];  /* its axes in the field (x, height, y) */
+} RangeFrame;
+
+static float place_height(const Oke *o);
+static float search_range(const Oke *o);
+static void fire_direction(const Oke *o, float out[3]);
+static int compare(int value, int to, int how);
+
+/* The OKE's own frame (its matrix, +0x30). */
+static RangeFrame oke_frame(const Oke *o)
 {
-    float a = (float)battle_range_distance(r.b[0] >> 1), b = (float)battle_range_distance(r.b[2]);
-    /* Some chips store the two the other way round (the inner step above the outer). */
-    *inner = a < b ? a : b;
-    *outer = a < b ? b : a;
+    float h = o->heading * DEG, c = cosf(h), s = sinf(h);
+    return (RangeFrame){o->x, o->y, {c, 0.0f, s}, {s, 0.0f, -c}};
 }
 
-static bool in_range(const Oke *o, PgChipRange r, float px, float py)
+/* FUN_0887e86c: is p (x, height, y) in the sector? Across the ground it must be nearer
+ * than `limit` and the far distance and at least the near distance away, and less than
+ * half the width off the direction, measured in the frame's own axes (FUN_0887e610; 0
+ * straight above or below, FUN_0887e4b4). */
+static bool in_sector(const RangeFrame *f, PgChipRange r, float limit, const float p[3])
 {
-    if (r.b[0] & 1) {
-        /* Rectangle mode (FUN_08841bd8 -> FUN_08860408 -> FUN_0887eab8): a box in
-         * the OKE's frame centred dist(b4) to the right and dist(b5) ahead (both
-         * signed), dist(b3) wide and dist(b2 bits 1-7) deep. */
-        float cx = (float)battle_range_distance((int8_t)r.b[2]);
-        float cz = (float)battle_range_distance((int8_t)r.b[3]);
-        float w = (float)battle_range_distance(r.b[1]);
-        float dpt = (float)battle_range_distance((r.b[0] & 0xFE) >> 1);
-        float h = o->heading * DEG, dx = px - o->x, dy = py - o->y;
-        float right = dx * cosf(h) + dy * sinf(h), ahead = dx * sinf(h) - dy * cosf(h);
-        return fabsf(right - cx) <= w * 0.5f && fabsf(ahead - cz) <= dpt * 0.5f;
-    }
-    float inner, outer;
-    range_bounds(r, &inner, &outer);
-    float half = (float)r.b[1], dir = (float)(r.b[3] * 2);
-    if (dir > 180.0f)
-        dir -= 360.0f;
-    float d = hypotf(px - o->x, py - o->y);
-    if (d < inner || d > outer)
+    float far_d = (float)battle_range_distance(r.b[2]), near_d = (float)battle_range_distance(r.b[0] >> 1);
+    float v[3] = {p[0] - f->x, p[1], p[2] - f->y};
+    float d = hypotf(v[0], v[2]);
+    if (!(d < limit && near_d <= d && d < far_d))
         return false;
-    return half >= 180.0f || fabsf(wrap180(bearing(o, px, py) - dir)) <= half;
+    float a = v[0] * f->right[0] + v[1] * f->right[1] + v[2] * f->right[2];
+    float b = v[0] * f->ahead[0] + v[1] * f->ahead[1] + v[2] * f->ahead[2];
+    float all = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    float up = sqrtf(fmaxf(all - a * a - b * b, 0.0f));
+    float off = 0.0f;
+    if (sqrtf(all) - up > 1e-5f)
+        off = wrap180(atan2f(a, b) / DEG - (float)(r.b[3] * 2));
+    return fabsf(off) < (float)r.b[1];
 }
 
-/* The nearest live enemy inside a chip's range (FUN_08841bd8 -> FUN_0881f9ec);
- * NULL when none is. It changes no target: the caller decides. */
-static Oke *enemy_in_range(Oke *o, PgChipRange r)
+/* FUN_0887eab8: is p in the rectangle? Nearer than `limit`, and the angles between its
+ * four corners as seen from p add up to a full turn (over 6.2203536 radians). */
+static bool in_rectangle(const RangeFrame *f, PgChipRange r, float limit, const float p[3])
 {
-    Battle *b = o->battle;
-    Oke *best = NULL;
-    float bd = 0.0f;
-    for (int i = 0; i < b->count; i++) {
-        Oke *e = &b->oke[i];
-        if (e->side == o->side || e->hp <= 0 || !in_range(o, r, e->x, e->y))
-            continue;
-        float d = hypotf(e->x - o->x, e->y - o->y);
-        if (!best || d < bd) {
-            best = e;
-            bd = d;
-        }
+    static const float k_side[4] = {-0.5f, 0.5f, 0.5f, -0.5f}, k_depth[4] = {-0.5f, -0.5f, 0.5f, 0.5f};
+    if (!(hypotf(p[0] - f->x, p[2] - f->y) < limit))
+        return false;
+    float cx = (float)battle_range_distance((int8_t)r.b[2]), cz = (float)battle_range_distance((int8_t)r.b[3]);
+    float w = (float)battle_range_distance(r.b[1]), depth = (float)battle_range_distance(r.b[0] >> 1);
+    float rl = hypotf(f->right[0], f->right[2]), al = hypotf(f->ahead[0], f->ahead[2]);
+    float c[4][2], sum = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        float a = (cx + w * k_side[i]) / rl, b = (cz + depth * k_depth[i]) / al;
+        c[i][0] = f->x + f->right[0] * a + f->ahead[0] * b - p[0];
+        c[i][1] = f->y + f->right[2] * a + f->ahead[2] * b - p[2];
     }
-    return best;
+    for (int i = 0; i < 4; i++) {
+        const float *u = c[i], *v = c[(i + 1) & 3];
+        float lu = hypotf(u[0], u[1]), lv = hypotf(v[0], v[1]);
+        if (lu != 0.0f && lv != 0.0f)
+            sum += acosf(SDL_clamp((u[0] * v[0] + u[1] * v[1]) / (lu * lv), -1.0f, 1.0f));
+    }
+    return sum >= 6.2203536f;
 }
 
-static bool outside_field(float x, float y)
+static bool in_frame_range(const RangeFrame *f, PgChipRange r, float limit, const float p[3])
 {
-    return x < 0 || y < 0 || x > FIELD || y > FIELD;
+    return (r.b[0] & 1) ? in_rectangle(f, r, limit, p) : in_sector(f, r, limit, p);
 }
 
-/* Is any part of the arena wall inside the range? Sampled along the arc. */
-static bool wall_in_range(const Oke *o, PgChipRange r)
+/* Is OKE e's place (+0x70) in the range? */
+static bool oke_in_range(const RangeFrame *f, PgChipRange r, float limit, const Oke *e)
 {
-    float inner, outer;
-    range_bounds(r, &inner, &outer);
-    float half = r.b[1] >= 180 ? 180.0f : (float)r.b[1], dir = (float)(r.b[3] * 2);
-    if (dir > 180.0f)
-        dir -= 360.0f;
-    for (float a = -half; a <= half; a += 5.0f)
-        for (float d = inner; d <= outer; d += 10.0f) {
-            float h = (o->heading + dir + a) * DEG;
-            if (outside_field(o->x + sinf(h) * d, o->y - cosf(h) * d))
-                return true;
+    return in_frame_range(f, r, limit, (const float[3]){e->x, place_height(e), e->y});
+}
+
+/* FUN_08862384: does the sector out to `reach` stay on the map, `map` wide round the
+ * middle? For each side it sticks out of, the side's direction must be further off the
+ * sector's than half its width plus asin(the part outside / reach), or a half turn when
+ * all of the reach is outside. The asin makes that arc narrower than the true one; it
+ * is the game's. gx, gy: the place from the map's middle. */
+static bool sector_on_map(const RangeFrame *f, PgChipRange r, float map, float reach, float gx, float gy)
+{
+    const float side[4] = {gy + reach, gy - reach, gx + reach, gx - reach};
+    static const float k_dir[4][2] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+    for (int i = 0; i < 4; i++) {
+        float over = fabsf(side[i]) - map * 0.5f;
+        if (!(over > 0.0f))
+            continue;
+        float arc = over < reach ? asinf(over / reach) / DEG : 180.0f;
+        float a = k_dir[i][0] * f->right[0] + k_dir[i][1] * f->right[2];
+        float b = k_dir[i][0] * f->ahead[0] + k_dir[i][1] * f->ahead[2];
+        if (fabsf(wrap180(atan2f(a, b) / DEG - (float)(r.b[3] * 2))) < (float)r.b[1] + arc)
+            return false;
+    }
+    return true;
+}
+
+/* Assess Battle Area (FUN_08845840 -> FUN_08860d0c / FUN_08860f18): is the area wholly
+ * on the map (CBattleParam's size, +0xd4b7c)? A rectangle by its four corners. A sector
+ * by its far distance. With a near distance, an OKE that stands outside the map asks
+ * something else: its place is moved in by one map size and the answer is "yes" when
+ * the sector out to the near distance leaves the map from there. */
+static bool range_on_map(const Oke *o, PgChipRange r)
+{
+    RangeFrame f = oke_frame(o);
+    float map = battle_map_size(o->battle), half = map * 0.5f;
+    float gx = o->x - FIELD * 0.5f, gy = o->y - FIELD * 0.5f;
+    if (r.b[0] & 1) {
+        float cx = (float)battle_range_distance((int8_t)r.b[2]), cz = (float)battle_range_distance((int8_t)r.b[3]);
+        float w = (float)battle_range_distance(r.b[1]), depth = (float)battle_range_distance(r.b[0] >> 1);
+        for (int i = 0; i < 4; i++) {
+            float a = cx + ((i & 1) ? w : -w) * 0.5f, b = cz + ((i & 2) ? depth : -depth) * 0.5f;
+            if (fabsf(gx + f.right[0] * a + f.ahead[0] * b) > half || fabsf(gy + f.right[2] * a + f.ahead[2] * b) > half)
+                return false;
         }
-    return false;
+        return true;
+    }
+    float far_d = (float)battle_range_distance(r.b[2]), near_d = (float)battle_range_distance(r.b[0] >> 1);
+    if (near_d == 0.0f || (fabsf(gx) < half && fabsf(gy) < half))
+        return sector_on_map(&f, r, map, far_d, gx, gy);
+    gx += gx < -half ? map : gx > half ? -map : 0.0f;
+    gy += gy < -half ? map : gy > half ? -map : 0.0f;
+    return !sector_on_map(&f, r, map, near_d, gx, gy);
 }
 
 static void start_action(Oke *o, ActKind k, float seconds)
@@ -2389,7 +2441,7 @@ static bool gun_shot_dir(Oke *o, int slot, const float mz[3], float tx, float ty
     if (limit > 0.0f) {
         float t[3];
         if (o->aiming && o->aim_mode == 3) {
-            t[0] = tx - o->x, t[1] = 0.0f, t[2] = ty - o->y;
+            fire_direction(o, t);
         } else {
             t[0] = tx - mz[0];
             t[1] = (tz >= 0.0f ? tz + ground_at(o->battle, tx, ty) : mz[1]) - mz[1];
@@ -2471,6 +2523,13 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             }
             if (tz >= 0.0f && speed > 0.0f)
                 b->shots[i].vz = (tz + ground_at(b, tx, ty) - mz[1]) / (d / speed);
+            else if (speed > 0.0f && o->aiming && o->aim_mode == 3) {
+                float fd[3];
+                fire_direction(o, fd);
+                b->shots[i].vx = fd[0] * speed;
+                b->shots[i].vz = fd[1] * speed;
+                b->shots[i].vy = fd[2] * speed;
+            }
             float gd[3];
             bool gd_ok = false;
             if (speed > 0.0f && !is_launcher(weapon) && gun_shot_dir(o, slot, mz, tx, ty, tz, gd)) {
@@ -2629,22 +2688,41 @@ static void set_fire_setting(Oke *o, int k)
     o->motion.mod_add[1] = k >= 0 && k < 3 ? word_at(FIRE_SETTING_ADD + 4u * (uint32_t)k, 0) : 0;
 }
 
-static int start_fire(Oke *o, int slot, int count)
+/* What a fire chip is refused for (FUN_0883fbb0, then FUN_08843ba8): 0x11 no weapon
+ * readied, 5 hit or down (scripts 0x57-0x60), 7 the frames after a hard landing, 8 the
+ * mount broken off, 9 no rounds. While the main layer plays an exclusive script (type 2:
+ * a dash, attack, defense or special move) the chip first halts everything, as Halt
+ * Action 0 does, and is refused (0x12) only when that is (off the ground). 0: go on. */
+static int fire_refusal(Oke *o, int slot)
+{
+    int w = pick_weapon(o, slot), sc = main_script(o);
+    if (w < 0)
+        return 0x11;
+    if ((sc >= 0x57 && sc <= 0x60) || reacting(o))
+        return 5;
+    if (o->motion.landing)
+        return 7;
+    if (weapon_lost(o, w))
+        return 8;
+    if (o->weapon[w] <= 0 || o->ammo[w] < 1)
+        return 9;
+    if (o->motion.s && script_type(sc) == 2 && do_halt_action(&o->base, 0) != 0)
+        return 0x12;
+    return 0;
+}
+
+/* FUN_0884299c, once nothing refuses the chip: `setting` and the rounds go to the slot
+ * only when the fire script starts. */
+static void start_fire(Oke *o, int slot, int count, int setting)
 {
     int w = pick_weapon(o, slot);
-    if (w < 0)
-        return 0x11; /* no weapon */
-    if (reacting(o))
-        return 0x10;
-    if (o->weapon[w] <= 0 || o->ammo[w] <= 0 || weapon_lost(o, w))
-        return 0x12; /* empty or broken off */
     /* The fire script (type 1) plays in the weapon layer (FUN_0883ed94 ->
      * FUN_088433cc), so a walk or turn on the main layer goes on: the OKE can walk
      * and shoot. Asking for the fire script that plays and hasn't finished changes
      * nothing (FUN_088433cc returns 0, so FUN_0884299c skips the slot's settings). */
     bool scripted = o->motion.s && o->motion.s->count[0x2a + w] > 0;
     if (scripted && o->motion.wscript == 0x2a + w && !oke_motion_weapon_done(&o->motion))
-        return 0;
+        return;
     o->firing = w;
     o->burst_left = count > 0 ? count : 1;
     o->armed = true;
@@ -2654,15 +2732,16 @@ static int start_fire(Oke *o, int slot, int count)
         o->motion.loop_count = -1; /* *(oke + 0x20) = -1 in the chip handlers */
         o->armed = false;
     }
-    return 0;
+    o->lead_ok = fire_setting_spread(setting) == 0.0f; /* +0xa318 */
+    set_fire_setting(o, setting);
 }
 
 /* FUN_0883bf74 / _bfd0 / _c034: the fire control goes to state 3 in that mode.
- * `spread` indexes the per-shot table at 0x08cce2c0 (FUN_0884299c; filled at start-up
- * by FUN_08855f0c: 0.4 and 2.4 degrees for settings 0 and 1, 0 for 2); only a 0 entry
- * lets the shot lead. Before 2026-12-20 the port read the table as the file holds it
+ * The chip's setting (start_fire) indexes the per-shot table at 0x08cce2c0 (FUN_0884299c;
+ * filled at start-up by FUN_08855f0c: 0.4 and 2.4 degrees for settings 0 and 1, 0 for
+ * 2); only a 0 entry lets the shot lead. Before 2026-12-20 the port read the table as the file holds it
  * and took settings 0, 1 and 4 as leading. */
-static void aim_as(Oke *o, int mode, int spread, int which)
+static void aim_as(Oke *o, int mode, int which)
 {
     /* the chip's own weapon (1-5; 0 = the readied one) goes to the sight (FUN_0883af30):
      * a script the sight doesn't hold yet sets +0x14 and the snap flag (+0x8), so the
@@ -2680,7 +2759,6 @@ static void aim_as(Oke *o, int mode, int spread, int which)
         o->sight_script = 0x2f + o->readied;
     o->aiming = true;
     o->aim_mode = mode;
-    o->lead_ok = fire_setting_spread(spread) == 0.0f;
 }
 
 /* FUN_0883b1d0: the weapon put away, the fire control reset (state 0, mode 0) and the
@@ -2831,16 +2909,19 @@ static int t_start_reticle(PgChipTarget *t, int which)
     return 0;
 }
 
-/* FUN_0883c0d4, shared by Move Reticle and Counter-Type Reticle: the sight's goal
- * becomes yaw/100 degrees (clamped to +-180), relative to where it points when `rel`
- * is 1, and the tracker is held off for 2 seconds. Pitch isn't simulated. */
-static void sight_to(Oke *o, int rel, int yaw)
+/* FUN_0883c0d4, shared by Move Reticle and Counter-Type Reticle: the sight's goals
+ * become yaw / 100 degrees (kept to +-180) and pitch / 100 (+-90, up positive), added
+ * to where it points now when `rel` is 1, and the tracker is held off for 2 seconds. */
+static void sight_to(Oke *o, int rel, int yaw, int pitch)
 {
-    float g = (float)yaw * 0.01f;
-    g = g < -180.0f ? -180.0f : g > 180.0f ? 180.0f : g;
-    if (rel == 1)
+    float g = SDL_clamp((float)yaw * 0.01f, -180.0f, 180.0f);
+    float p = SDL_clamp((float)pitch * 0.01f, -90.0f, 90.0f);
+    if (rel == 1) {
         g = wrap180(g + o->sight_yaw);
+        p = SDL_clamp(p + o->sight_pitch, -90.0f, 90.0f);
+    }
     o->sight_goal = g;
+    o->pitch_goal = p;
     o->sight_hold = 2.0f;
 }
 
@@ -2849,7 +2930,6 @@ static void sight_to(Oke *o, int rel, int yaw)
  * it wraps negative. */
 static int t_move_reticle(PgChipTarget *t, int rel, int yaw, int pitch)
 {
-    (void)pitch;
     Oke *o = O(t);
     if (o->readied < 0)
         return 0x11;
@@ -2858,55 +2938,72 @@ static int t_move_reticle(PgChipTarget *t, int rel, int yaw, int pitch)
     int v = yaw & 0xffff;
     if (v > 18000)
         v -= 36000;
-    sight_to(o, rel, v);
+    sight_to(o, rel, v, pitch);
     return 0;
 }
 
-/* Shoot Reticle (FUN_08848288): fires weapon b2 (0: the readied one) b4 times at
- * the sight's mark, mode 1; b3 is the spread setting. */
+/* Shoot Reticle (FUN_08848288): fires weapon b2 (0: the readied one, which there must
+ * be in any case) b4 times at the sight's mark, mode 1; b3 is the spread setting. */
 static int t_shoot_reticle(PgChipTarget *t, int which, int spread, int count, int one)
 {
     (void)one;
     Oke *o = O(t);
     if (o->readied < 0)
         return 0x11;
-    int res = start_fire(o, which, count);
-    if (res == 0) {
-        aim_as(o, 1, spread, which);
-        set_fire_setting(o, spread);
-    }
-    return res;
+    int res = fire_refusal(o, which);
+    if (res)
+        return res;
+    aim_as(o, 1, which);
+    start_fire(o, which, count, spread);
+    return 0;
 }
 
+static Oke *search_oke(Oke *o, PgChipRange r, int skip_side, int kind, int how);
+
+/* Select and Fire (FUN_08845038): the nearest OKE of the other team in the range
+ * (FUN_08841bd8), any kind, 0xd without one; asked after the weapon. */
 static int t_select_fire(PgChipTarget *t, PgChipRange r, int a, int b, int c, int one)
 {
-    (void)c; (void)one;
-    Oke *o = O(t), *e = enemy_in_range(o, r);
+    (void)one;
+    Oke *o = O(t);
+    int res = fire_refusal(o, a);
+    if (res)
+        return res;
+    Oke *e = search_oke(o, r, o->side, 5, 0);
     if (!e)
-        return 0xd; /* no target (FUN_08841bd8 == -1) */
-    int res = start_fire(o, a, b);
-    if (res == 0) { /* FUN_0883bfd0 */
-        aim_as(o, 2, c, a);
-        set_fire_setting(o, c);
-        o->attack_target = e->index; /* +0x9f78; the lock stays */
-    }
-    return res;
+        return 0xd;
+    aim_as(o, 2, a); /* FUN_0883bfd0 */
+    start_fire(o, a, b, c);
+    o->attack_target = e->index; /* +0x9f78; the lock stays */
+    return 0;
 }
 
+/* Firing Direction (FUN_088452c8): b2 x 2 degrees round from the body's front,
+ * clockwise, and b3 x 2 up (signed; FUN_089fc4d4 doubles). FUN_08841ab8 turns the body's
+ * matrix by the two once, here: the direction (+0x40) then stays put in the world while
+ * the body turns. (Until 2026-12-27 the port took b3 for the turn and ignored b2, so
+ * a chip set to fire upwards fired to the side.) */
 static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, int one)
 {
-    (void)b2; (void)one;
+    (void)one;
     Oke *o = O(t);
-    int res = start_fire(o, b4, b5);
-    if (res == 0) {
-        aim_as(o, 3, 0, b4);
-        set_fire_setting(o, 0);
-    }
-    /* FUN_08841ab8 turns the body's matrix by the chip's angles once, here: the
-     * direction (+0x40) then stays put in the world while the body turns. b3 x 2 as
-     * the yaw is a stand-in for FUN_089fc4d4. */
-    o->aim_angle = wrap180(o->heading + (float)b3 * 2.0f);
-    return res;
+    int res = fire_refusal(o, b4);
+    if (res)
+        return res;
+    aim_as(o, 3, b4);
+    start_fire(o, b4, b5, 0);
+    o->aim_angle = wrap180(o->heading + (float)b2 * 2.0f);
+    o->aim_pitch = (float)b3 * 2.0f;
+    return 0;
+}
+
+/* Firing Direction's direction in the field (x, height, y). */
+static void fire_direction(const Oke *o, float out[3])
+{
+    float h = o->aim_angle * DEG, p = o->aim_pitch * DEG;
+    out[0] = sinf(h) * cosf(p);
+    out[1] = sinf(p);
+    out[2] = -cosf(h) * cosf(p);
 }
 
 /* The end of CBattleOke::UpdateGameAfter (FUN_08851d30): the OKE's place (+0x70: x,
@@ -3385,6 +3482,10 @@ static void update_turret(Oke *o, float dt)
     float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
+    /* Firing Direction's direction in the body frame */
+    bool dir_mode = o->aiming && o->aim_mode == 3;
+    float turn = (o->aim_angle - o->heading) * DEG, up = o->aim_pitch * DEG;
+    const float fire_dir[3] = {-sinf(turn) * cosf(up), sinf(up), cosf(turn) * cosf(up)};
     /* FUN_088509bc: while the weapon layer plays a fire script 0x2a-0x2e (FUN_0884cee8
      * category 4) and the sight's weapon (slot 0 when it holds none, FUN_0883c448) is a
      * launcher (ability 9, FUN_08842950), no mount is aimed: the fire script's own pose
@@ -3408,6 +3509,9 @@ static void update_turret(Oke *o, float dt)
                 pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] +
                            pf[6 + r] * sc->pivot[bone][2] + pf[9 + r];
         target[1] = tz >= 0.0f ? tz_up - m->h : pivot[1];
+        if (dir_mode) /* a direction, not a point (FUN_0887f2fc) */
+            for (int r = 0; r < 3; r++)
+                target[r] = pivot[r] + fire_dir[r] * 100.0f;
         float local[12];
         memcpy(local, pf, sizeof local);
         memcpy(&local[9], pivot, sizeof pivot);
@@ -3420,7 +3524,7 @@ static void update_turret(Oke *o, float dt)
         float myaw = muzzle_yaw(sc, &m->cur, i);
         pitch = mount_pitch_to(local, pivot, target, myaw);
         const float(*lim)[3] = sc->lim[bone];
-        if (pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
+        if (!dir_mode && pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
             pitch = -pitch;
         /* FUN_088509bc (FUN_0883c9a0): with a point to aim at (FUN_0883c3f8 = 1, not
          * Firing Direction's direction) a pitch to it on one of the mount's limits
@@ -3483,6 +3587,9 @@ static void update_turret(Oke *o, float dt)
             if (ml[0][1] == 0.0f && ml[1][1] == 0.0f && muzzle_model(o, top, mz))
                 memcpy(&pf[9], mz, sizeof mz);
             target[1] = tz >= 0.0f ? tz_up - m->h : pf[10];
+            if (dir_mode)
+                for (int r = 0; r < 3; r++)
+                    target[r] = pf[9 + r] + fire_dir[r] * 100.0f;
             to_local(pf, target, v);
             aim_angles(v, &pitch, &yaw);
             const float(*lim)[3] = sc->lim[tb];
@@ -3604,39 +3711,147 @@ static void fire_step(Oke *o, float dt)
     o->motion.weapon_busy = o->firing >= 0 && o->armed;
 }
 
-static int t_scan_oke(PgChipTarget *t, PgChipRange r, int a, int b, int c, int d)
+/* An OKE of the kind a chip asks for (FUN_0882098c): 5 any, 6 any but flying, else that
+ * movement type (FUN_0883d694). */
+static bool is_kind(const Oke *e, int kind)
 {
-    (void)a; (void)b; (void)c; (void)d;
-    return enemy_in_range(O(t), r) != NULL;
+    return kind == 5 || (kind == 6 && e->motion.move_type != 4) || e->motion.move_type == kind;
 }
 
-static int t_judge_area(PgChipTarget *t, PgChipRange r) { return wall_in_range(O(t), r); }
-static int t_scan_obstacles(PgChipTarget *t, PgChipRange r, int a, int b)
+/* FUN_08860474 / FUN_08860498 (FUN_088203b4 / FUN_08820534): how many other OKEs still in
+ * play, not of team `skip` (-1: none skipped) and of `kind`, are in the range and nearer
+ * than `limit`. */
+static int count_okes(Oke *o, PgChipRange r, int skip, int kind, float limit)
 {
-    (void)a; (void)b;
-    return wall_in_range(O(t), r);
+    Battle *b = o->battle;
+    RangeFrame f = oke_frame(o);
+    int n = 0;
+    for (int i = 0; i < b->count; i++) {
+        const Oke *e = &b->oke[i];
+        n += e != o && !e->wrecked && (skip < 0 || e->side != skip) && is_kind(e, kind) &&
+             oke_in_range(&f, r, limit, e);
+    }
+    return n;
 }
 
-static int t_scan_projectiles(PgChipTarget *t, PgChipRange r, int a, int b, int c)
+#define SCAN_NEAR 0x003D35F4u /* 0x08bd75f4: 50 */
+
+/* Scan for OKE (FUN_08854694): the number of OKEs in the range against `count`, compared
+ * by `how`. `team` 0 the other team's, 1 its own, 2 both, seen up to 50 away however
+ * short the search range (+0x9f8c) is, 3 the ones hidden from it: within 50 but outside
+ * the search range (a Jamming Fog's). Until 2026-12-27 the port only asked whether any
+ * enemy was in the range. */
+static int t_scan_oke(PgChipTarget *t, PgChipRange r, int team, int kind, int count, int how)
 {
-    (void)a; (void)b; (void)c;
     Oke *o = O(t);
-    for (int i = 0; i < MAX_SHOTS; i++) {
-        const Shot *s = &o->battle->shots[i];
-        if (s->live && s->owner != o->side && in_range(o, r, s->x, s->y))
+    float reach = search_range(o), wide = fmaxf(reach, float_at(SCAN_NEAR, 50.0f));
+    int n;
+    if (team == 3)
+        n = count_okes(o, r, -1, kind, wide) - count_okes(o, r, -1, kind, reach);
+    else
+        n = count_okes(o, r, team == 1 ? 1 - o->side : team == 2 ? -1 : o->side, kind, team == 2 ? wide : reach);
+    return compare(n, count, how);
+}
+
+/* Assess Battle Area (FUN_08845840): 1 when the area isn't wholly on the map. */
+static int t_judge_area(PgChipTarget *t, PgChipRange r) { return !range_on_map(O(t), r); }
+
+static void turn_y(float a, float x, float z, float *ox, float *oz);
+
+/* FUN_08aac064 (FUN_08aaca10): how high the object stands in its present state, the top
+ * of its highest box over its own origin, at least 0. */
+static float scenery_height(const Scenery *o)
+{
+    float top = 0.0f;
+    for (int k = 0; k < o->n_box[o->state]; k++)
+        top = fmaxf(top, o->box[o->state][k].c[1] + o->box[o->state][k].size[1] * 0.5f);
+    return top;
+}
+
+/* Scan for Obstacles (FUN_08845ab4 -> FUN_08860504 / FUN_08860848): is one of the stage's
+ * standing objects, at least `height` high (`most` 0) or at most (else), in the range
+ * and nearer than the search range? By its middle or, when the OKE is within 50 of that
+ * in 3D, by a corner of its model's bounding box (FUN_08862fd4) too. The map's edge
+ * doesn't count (until 2026-12-27 the port looked for nothing else). */
+static int t_scan_obstacles(PgChipTarget *t, PgChipRange r, int height, int most)
+{
+    const Oke *o = O(t);
+    const Battle *b = o->battle;
+    RangeFrame f = oke_frame(o);
+    float reach = search_range(o);
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *s = &b->scenery[i];
+        if (s->state >= 2)
+            continue;
+        float h = scenery_height(s);
+        if (most ? h > (float)height : h < (float)height)
+            continue;
+        if (in_frame_range(&f, r, reach, (const float[3]){s->x, s->ground, s->y}))
             return 1;
+        float dx = o->x - s->x, dy = o->y - s->y, dh = place_height(o) - s->ground;
+        if (!(dx * dx + dh * dh + dy * dy < 2500.0f))
+            continue;
+        for (int k = 0; k < 4; k++) {
+            float wx, wy;
+            turn_y(s->turn, s->bounds[(k & 1) ? 1 : 0], s->bounds[(k & 2) ? 3 : 2], &wx, &wy);
+            if (in_frame_range(&f, r, reach, (const float[3]){s->x + wx, s->ground, s->y + wy}))
+                return 1;
+        }
     }
     return 0;
 }
 
-/* Guess: b2 0 = remaining armour, b3 a percentage, b4 0 "at or below" / 1 "above". */
+/* Does the Projectiles chip's `kind` take bullets of row kind k (0x08bcb1b4)?
+ * FUN_088117a0: 11 all, 10 all but 18, else the kinds below. */
+static bool bullet_is_kind(int kind, int k)
+{
+    switch (kind) {
+    case 0: return k == 1 || (k >= 5 && k <= 8);
+    case 1: case 2: case 3: return k == kind + 1;
+    case 4: case 5: case 6: case 7: return k == kind + 5;
+    case 10: return k != 0x12;
+    default: return kind == 11;
+    }
+}
+
+#define DISPENSER_KIND 0x003C78F4u /* 0x08bcb8f4, 0x34 bytes a dispenser: 13 ground, 14 aerial */
+
+/* Scan for Projectiles (FUN_08845da0): how many are in the range and nearer than the
+ * search range, against `count` by `how`. Bullets of either team (FUN_08811180 /
+ * FUN_088112bc), those that fly towards the OKE (less than 90 degrees off its place,
+ * FUN_088118b0), so its own count only when they come back; and the dispensers' mines
+ * (FUN_08816490 / FUN_0881661c: kind 8 on the ground, 9 in the air, 11 both), whoever's
+ * and whichever way they move. */
+static int t_scan_projectiles(PgChipTarget *t, PgChipRange r, int kind, int count, int how)
+{
+    const Oke *o = O(t);
+    RangeFrame f = oke_frame(o);
+    float reach = search_range(o), h = place_height(o);
+    int n = 0;
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        const Shot *s = &o->battle->shots[i];
+        if (!s->live || s->melee)
+            continue;
+        if (s->mine >= 0) {
+            int k = word_at(DISPENSER_KIND + (uint32_t)s->mine * 0x34, s->hover ? 14 : 13);
+            if (kind != 11 && !(kind == 8 && k == 13) && !(kind == 9 && k == 14))
+                continue;
+        } else {
+            if (!bullet_is_kind(kind, s->bullet >= 0 ? bullet_stat(s->bullet, 4) : 1))
+                continue;
+            if (!((o->x - s->x) * s->vx + (h - s->z) * s->vz + (o->y - s->y) * s->vy > 0.0f))
+                continue;
+        }
+        n += in_frame_range(&f, r, reach, (const float[3]){s->x, s->z, s->y});
+    }
+    return compare(n, count, how);
+}
+
 /* FUN_088462a4: HP (0), fuel (1) or heat (2) as a percentage, then FUN_08a184f0. */
 static int t_judge_status(PgChipTarget *t, int b2, int b3, int b4)
 {
     int v = b2 == 1 ? oke_energy_percent(O(t)) : b2 == 2 ? oke_heat_percent(O(t)) : oke_hp_percent(O(t));
-    if (b4 == 2)
-        return v == b3;
-    return b4 == 0 ? v >= b3 : v <= b3;
+    return compare(v, b3, b4);
 }
 
 /* Action Assessment (FUN_08846040): 0-8 the OKE's action category (FUN_0884cee8; 2
@@ -3665,12 +3880,21 @@ static int t_judge_action(PgChipTarget *t, int b2)
 
 static int t_judge_random(PgChipTarget *t, int pct) { return (int)(rnd(O(t)->battle) % 100) < pct; }
 
-/* Guess: b2 seconds, b4 0 "elapsed at least" / 1 "less than". */
-static int t_judge_time(PgChipTarget *t, int secs, int b4, int b5)
+/* The battle's time left, and the time gone as FUN_0885fc20 gives it: the difference of
+ * the limit and the time left, each cut to tenths. */
+static float time_left(const Battle *b) { return fmaxf(battle_time_limit(b) - b->time, 0.0f); }
+
+static float time_gone(const Battle *b)
 {
-    (void)b5;
-    float time = O(t)->battle->time;
-    return b4 ? time < (float)secs : time >= (float)secs;
+    return (float)((int)(battle_time_limit(b) * 10.0f) - (int)(time_left(b) * 10.0f)) / 10.0f;
+}
+
+/* Assess Time (FUN_088463a8): `which` 1 the time left (+0xd4b78, which counts down),
+ * else the time gone, in tenths, against `secs` seconds by `how`. */
+static int t_judge_time(PgChipTarget *t, int secs, int which, int how)
+{
+    const Battle *b = O(t)->battle;
+    return compare((int)((which == 1 ? time_left(b) : time_gone(b)) * 10.0f), (secs & 0xffff) * 10, how);
 }
 
 /* The OKE search of the Lock On chip (FUN_08841bd8 / FUN_08841ed0 / FUN_088421c8 ->
@@ -3685,15 +3909,14 @@ static Oke *search_oke(Oke *o, PgChipRange r, int skip_side, int kind, int how)
     Battle *b = o->battle;
     Oke *best = NULL;
     float bv = 0.0f, reach = search_range(o);
+    RangeFrame f = oke_frame(o);
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
         if (e == o || e->wrecked || (skip_side >= 0 && e->side == skip_side))
             continue;
-        if (!(kind == 5 || (kind == 6 && e->motion.move_type != 4) || e->motion.move_type == kind))
+        if (!is_kind(e, kind) || !oke_in_range(&f, r, reach, e))
             continue;
         float d = hypotf(e->x - o->x, e->y - o->y);
-        if (d >= reach || !in_range(o, r, e->x, e->y))
-            continue;
         float v = how == 1 ? -d : how == 2 ? fabsf(bearing(o, e->x, e->y)) : d;
         if (!best || v < bv) {
             best = e;
@@ -3734,18 +3957,48 @@ static int t_cancel_lock_on(PgChipTarget *t)
     return 0;
 }
 
-/* FUN_08846638 / FUN_088468f8 test the lock (+0x9f74), not the fire target. */
+/* FUN_08846638 / FUN_088468f8 test the lock (+0x9f74), not the fire target, within 4096
+ * instead of the search range, while it is still in play. */
+#define LOCATION_LIMIT 4096.0f
+
 static int t_judge_target_location(PgChipTarget *t, PgChipRange r)
 {
     Oke *o = O(t), *e = lock_of(o);
-    return e && in_range(o, r, e->x, e->y);
+    RangeFrame f = oke_frame(o);
+    return e && !e->wrecked && oke_in_range(&f, r, LOCATION_LIMIT, e);
 }
 
-static int t_judge_location_from_target(PgChipTarget *t, PgChipRange r, int b6)
+/* FUN_08843580: the frame of the OKE's turret bone (+0x96fc) as it is drawn, or the
+ * body's own when it has none. */
+static RangeFrame turret_frame(const Oke *o)
 {
-    (void)b6;
+    RangeFrame r = oke_frame(o);
+    const OkeScripts *sc = o->motion.s;
+    float f[12], zero[3] = {0.0f, 0.0f, 0.0f}, a[3], x[3], z[3], at[3];
+    if (!sc || !o->motion.skel_ok || sc->turret <= 0 || !oke_skel_frame(sc, &o->motion.cur, sc->turret, f))
+        return r;
+    to_field(o, zero, a);
+    to_field(o, &f[0], x);
+    to_field(o, &f[6], z);
+    to_field(o, &f[9], at);
+    r.x = at[0];
+    r.y = at[2];
+    for (int i = 0; i < 3; i++) {
+        r.right[i] = a[i] - x[i]; /* the model's x axis points left */
+        r.ahead[i] = z[i] - a[i];
+    }
+    return r;
+}
+
+/* Assess Location From Target: is this OKE in the range as the target sees it, from its
+ * body (`turret` 0) or from its turret's direction? */
+static int t_judge_location_from_target(PgChipTarget *t, PgChipRange r, int turret)
+{
     Oke *o = O(t), *e = lock_of(o);
-    return e && in_range(e, r, o->x, o->y);
+    if (!e)
+        return 0;
+    RangeFrame f = turret ? turret_frame(e) : oke_frame(e);
+    return !o->wrecked && oke_in_range(&f, r, LOCATION_LIMIT, o);
 }
 
 /* Auto Rotate (FUN_08847064): refused (12) without a lock (+0x9f74, FUN_08843708).
@@ -3917,10 +4170,39 @@ static int32_t chip_bits_of(uint32_t buttons)
     return bits;
 }
 
+/* What the OKE does as a number (FUN_0883f15c on FUN_0883f0b4's list): the main script,
+ * or the turn waiting behind it when that is 0, plus 0x100 x (1-5) for the weapon whose
+ * fire script plays and 0x1000 or 0x2000 for turn script 5 or 6, on top of a walk or
+ * alone. */
+static int action_code(const Oke *o)
+{
+    int first = main_script(o), last, queued = o->motion.turn_queue;
+    if (queued != -1 && first == 0)
+        first = queued;
+    last = queued != -1 ? queued : first;
+    int ws = o->motion.s ? o->motion.wscript : o->firing >= 0 ? 0x2a + o->firing : -1;
+    int fire = ws >= 0x2a && ws <= 0x2e ? ws - 0x29 : 0;
+    return (last == 5 || last == 6 ? (last - 4) * 0x1000 : 0) | fire << 8 | first;
+}
+
+/* FUN_08841a30 without a lead: the point aimed at on the target (the fire chip's, else
+ * the lock with the sight location), in the world (x, height, y). */
+static void target_aim_point(Oke *o, const Oke *lock, float out[3])
+{
+    const Oke *e = current_target(o);
+    if (!e)
+        e = lock;
+    if (aim_target_point(o->battle, e->index, o->attack_target < 0 ? o->sight_part : -1, out))
+        return;
+    out[0] = e->x;
+    out[1] = place_height(e);
+    out[2] = e->y;
+}
+
 /* Input Counter (FUN_08854c1c): source b3 into counter b2, x 100. Sources 9-0x12 and
- * 0x1A need a target (0xC without one); source 8 writes 0 then. The port's world
- * origin is the field's centre and heading 0 is "up the screen", turning clockwise:
- * both guesses, see docs/battle.md. Sources it has no state for write 0. */
+ * 0x1A need a target (0xC without one); source 8 writes 0 then. Places are the game's
+ * world ones (+0x70): x and z from the map's middle and the height over 0, so the
+ * ground's counts. A heading is 0 along +z (down the port's field), clockwise. */
 static int t_input_counter(PgChipTarget *t, int which, int source)
 {
     Oke *o = O(t);
@@ -3948,40 +4230,39 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     int64_t v = 0;
     switch (source) {
     case 0: { /* live team-mates, not counting itself */
-        int n = battle_team_alive(b, o->side);
+        int n = battle_team_standing(b, o->side); /* FUN_0881f908: +0xb6a8 */
         v = n >= 1 ? (int64_t)n * 100 - 100 : 0;
         break;
     }
-    case 1: v = (int64_t)battle_team_alive(b, 1 - o->side) * 100; break; /* live enemies */
-    case 2: { /* elapsed seconds, in tenths: limit - remaining (FUN_0885fc20) */
-        float limit = battle_time_limit(b), left = limit - b->time;
-        v = (int64_t)((float)((int)(limit * 10.0f) - (int)(left * 10.0f)) / 10.0f * 100.0f);
-        break;
-    }
+    case 1: v = (int64_t)battle_team_standing(b, 1 - o->side) * 100; break; /* live enemies */
+    case 2: v = (int64_t)(time_gone(b) * 100.0f); break;
     case 3: v = (int64_t)((float)(rnd(b) % 100000u) * 100.0f); break;
     case 4: v = (int64_t)((o->x - c) * 100.0f); break;
     case 5: v = (int64_t)((o->y - c) * 100.0f); break;
-    case 6: v = (int64_t)(o->motion.h * 100.0f); break;
-    case 7: v = (int64_t)(wrap180(o->heading) * 100.0f); break;
+    case 6: v = (int64_t)(place_height(o) * 100.0f); break;
+    case 7: v = (int64_t)(wrap180(o->heading + 180.0f) * 100.0f); break;
     case 8: v = (int64_t)e->index * 100 + 100; break;
-    case 9: v = (int64_t)(bearing(o, e->x, e->y) * 100.0f); break;
-    case 10: { /* elevation to the target */
-        float d = hypotf(e->x - o->x, e->y - o->y);
-        v = (int64_t)(atan2f(e->motion.h - o->motion.h, d) / DEG * 100.0f);
+    case 9: case 10: { /* the turn and the elevation to the target's aim point */
+        float p[3];
+        target_aim_point(o, e, p);
+        v = source == 9 ? (int64_t)(bearing(o, p[0], p[2]) * 100.0f)
+                        : (int64_t)(atan2f(p[1] - place_height(o), hypotf(p[0] - o->x, p[2] - o->y)) / DEG * 100.0f);
         break;
     }
     case 0x0B: v = (int64_t)((e->x - c) * 100.0f); break;
     case 0x0C: v = (int64_t)((e->y - c) * 100.0f); break;
-    case 0x0D: v = (int64_t)(e->motion.h * 100.0f); break;
-    case 0x0E: v = (int64_t)(wrap180(e->heading) * 100.0f); break;
+    case 0x0D: v = (int64_t)(place_height(e) * 100.0f); break;
+    case 0x0E: v = (int64_t)(wrap180(e->heading + 180.0f) * 100.0f); break;
+    case 0x10: v = (int64_t)action_code(e) * 100; break;
+    case 0x15: v = (int64_t)action_code(o) * 100; break;
     case 0x0F: v = (int64_t)body_of(e) * 100 + 100; break; /* the target's body type */
     case 0x11: { /* distance to the target, with height */
-        float dx = o->x - e->x, dy = o->y - e->y, dh = o->motion.h - e->motion.h;
+        float dx = o->x - e->x, dy = o->y - e->y, dh = place_height(o) - place_height(e);
         v = (int64_t)(sqrtf(dx * dx + dh * dh + dy * dy) * 100.0f);
         break;
     }
     case 0x12: v = (int64_t)(hypotf(o->x - e->x, o->y - e->y) * 100.0f); break;
-    case 0x13: v = (int64_t)((battle_time_limit(b) - b->time) * 100.0f); break; /* seconds left */
+    case 0x13: v = (int64_t)(time_left(b) * 100.0f); break; /* seconds left */
     case 0x14: v = (int64_t)o->index * 100 + 100; break;                          /* its own number */
     case 0x16: v = o->heat_max > 0 ? (int64_t)((float)o->heat / (float)o->heat_max * 10000.0f) : 0; break;
     case 0x17: v = o->hp_max > 0 ? (int64_t)((float)o->hp / (float)o->hp_max * 10000.0f) : 10000; break;
@@ -3999,12 +4280,12 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 0x27: v = o->manual ? (int64_t)oke_stick(o, 0) * 100 - 0x3200 : 0; break;
     case 0x28: v = o->manual ? (int64_t)oke_stick(o, 1) * 100 - 0x3200 : 0; break;
     case 0x29: v = (int64_t)(o->sight_yaw * 100.0f); break;
-    case 0x2A: v = 0; break; /* the sight's elevation isn't simulated */
+    case 0x2A: v = (int64_t)(o->sight_pitch * 100.0f); break;
     case 0x2B: v = (int64_t)(o->readied + 1) * 100; break;
     case 0x20: case 0x21: case 0x22: case 0x23: /* option slot uses left (FUN_0883dc68) */
         v = (int64_t)o->option_uses[source - 0x20] * 100;
         break;
-    default: v = 0; break; /* 0x10 / 0x15 action code: not done */
+    default: v = 0; break;
     }
     o->counters[which] = pgcounter_clamp(v);
     return 0;
@@ -4041,9 +4322,9 @@ static int t_receive_counter(PgChipTarget *t, int which, int channel)
 }
 
 /* Counter and Lock-On (FUN_088475a0): the OKE numbered by counter b2 (number = value
- * - 1) becomes the target, if it isn't itself and passes FUN_088604e0 with the range
- * +0x9f8c (500). That check's body is missing from the export: the port takes a
- * square 2 x 500 wide centred on the OKE (a guess). Otherwise 0xD. Any team. */
+ * - 1) becomes the target, if it isn't itself, is still in play and is nearer than the
+ * search range (+0x9f8c: FUN_088604e0 -> FUN_08820820 with a square that wide each way,
+ * which the distance limit cuts to a circle). Otherwise 0xD. Any team. */
 static int t_counter_lock_on(PgChipTarget *t, int which)
 {
     Oke *o = O(t);
@@ -4052,8 +4333,7 @@ static int t_counter_lock_on(PgChipTarget *t, int which)
     if (n < 0 || n == o->index || n >= b->count)
         return 0xD;
     const Oke *e = &b->oke[n];
-    float reach = search_range(o);
-    if (fabsf(e->x - o->x) > reach || fabsf(e->y - o->y) > reach)
+    if (e->wrecked || !(hypotf(e->x - o->x, e->y - o->y) < search_range(o)))
         return 0xD;
     o->target = n;
     o->locked = true;
@@ -4061,19 +4341,18 @@ static int t_counter_lock_on(PgChipTarget *t, int which)
 }
 
 /* Counter-Type Reticle (FUN_08847b3c): Move Reticle with the direction from counter
- * b2 (+-180 degrees) and the elevation from counter b3 (+-90, not simulated); b4 = 1
+ * b2 (+-180 degrees) and the elevation from counter b3 (+-90); b4 = 1
  * is relative. Needs a readied weapon. */
 static int t_counter_reticle(PgChipTarget *t, int rel, int dir, int elev)
 {
-    (void)elev;
     Oke *o = O(t);
     if (o->readied < 0)
         return 0x11;
     if (o->aiming && (o->aim_mode == 2 || o->aim_mode == 3))
         return 0;
-    int32_t yaw = o->counters[dir & 7];
-    yaw = yaw < -18000 ? -18000 : yaw > 18000 ? 18000 : yaw;
-    sight_to(o, rel, yaw);
+    int32_t yaw = SDL_clamp(o->counters[dir & 7], -18000, 18000);
+    int32_t pitch = SDL_clamp(o->counters[elev & 7], -9000, 9000);
+    sight_to(o, rel, yaw, pitch);
     return 0;
 }
 
@@ -4304,22 +4583,6 @@ static bool segment_hits_box(const float a[3], const float b[3], const OkeObb *b
     return true;
 }
 
-/* Does the segment touch OKE c: its hit boxes, or a 12-unit circle without them? */
-static bool segment_hits_oke(const Oke *c, const float a[3], const float b[3])
-{
-    OkeObb box[OKE_BOXES];
-    int n = field_boxes(c, box);
-    for (int i = 0; i < n; i++)
-        if (segment_hits_box(a, b, &box[i]))
-            return true;
-    if (n)
-        return false;
-    float dx = b[0] - a[0], dy = b[2] - a[2], len2 = dx * dx + dy * dy;
-    float u = len2 > 0.0f ? ((c->x - a[0]) * dx + (c->y - a[2]) * dy) / len2 : 0.0f;
-    u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
-    return hypotf(a[0] + dx * u - c->x, a[2] + dy * u - c->y) < OKE_RADIUS;
-}
-
 /* A bone's point in the field (x, height, y); the OKE's foot point without one. */
 static void bone_point(const Oke *o, int bone, float out[3])
 {
@@ -4333,43 +4596,85 @@ static void bone_point(const Oke *o, int bone, float out[3])
     out[2] = o->y;
 }
 
-/* Assess Line of Fire (FUN_08847320): from the readied weapon's mount bone (or the
- * body's default bone) to the aim point (FUN_08841a30). b2 0 the ground in the way
- * (FUN_08860f50), 1 an OKE of the team table 0x08bd7804 names (FUN_088612b0), 2 one
- * of the stage's obstacle models (FUN_08861094), 3 any of them. The battle here has
- * flat ground and no obstacles, so only 1 can be true. The aim point's code
- * (FUN_0881efcc) isn't in the export: the port aims at the target's bone 0, or 200
- * ahead along the sight without a lock (guesses), and starts from bone 0 when no
- * weapon is readied (the game's default bone, +0x9700, isn't read). */
-static int t_judge_line_of_fire(PgChipTarget *t, int what)
+/* FUN_08860f50: does the ground cross the segment (x, height, y)? The game tests the
+ * land's triangles, from above only. The port follows the ground's height along the
+ * segment every 0.5 units (a cell is far wider), so a ridge that sticks up less than its
+ * slope makes in half of that can be missed. */
+static bool ground_blocks(const Battle *b, const float from[3], const float to[3])
 {
-    Oke *o = O(t), *e = lock_target(o);
-    Battle *b = o->battle;
-    if (what > 3)
-        return 0;
-    int w = o->readied;
-    int bone = w >= 0 && w < OKE_MOUNTS && o->motion.s ? o->motion.s->mount_bone[w] : 0;
-    float from[3], to[3];
-    bone_point(o, bone, from);
-    if (e) {
-        bone_point(e, 0, to);
-    } else {
-        float h = (o->heading + o->sight_yaw) * DEG;
-        to[0] = from[0] + sinf(h) * 200.0f;
-        to[1] = from[1];
-        to[2] = from[2] - cosf(h) * 200.0f;
+    int n = (int)(hypotf(to[0] - from[0], to[2] - from[2]) * 2.0f) + 1;
+    float last = from[1] - ground_at(b, from[0], from[2]);
+    for (int i = 1; i <= n; i++) {
+        float u = (float)i / (float)n;
+        float over = from[1] + (to[1] - from[1]) * u -
+                     ground_at(b, from[0] + (to[0] - from[0]) * u, from[2] + (to[2] - from[2]) * u);
+        if (last >= 0.0f && over <= 0.0f && over < last)
+            return true;
+        last = over;
     }
-    if (what == 0 || what == 2)
-        return 0; /* no ground relief and no obstacles in the simulation */
-    int team = word_at(LOF_TEAM + (uint32_t)o->side * 8, o->side); /* choice 0; fallback: its own team (a guess) */
+    return false;
+}
+
+/* FUN_088612b0: does the box round an OKE's hit boxes (+0xb164, FUN_0883f618) touch the
+ * segment? Only OKEs of team 0x08bd7804[side][0] count, its own: a team-mate in the way
+ * blocks, another enemy doesn't. */
+static bool oke_blocks(const Oke *o, const float from[3], const float to[3])
+{
+    const Battle *b = o->battle;
+    int team = word_at(LOF_TEAM + (uint32_t)o->side * 8, o->side);
     for (int i = 0; i < b->count; i++) {
         const Oke *c = &b->oke[i];
-        if (c == o || c->hp <= 0 || (team >= 0 && c->side != team))
+        if (c == o || c->wrecked || (team >= 0 && c->side != team))
             continue;
-        if (segment_hits_oke(c, from, to))
-            return 1;
+        float lo[3], hi[3], g = ground_at(b, c->x, c->y);
+        oke_bounds(c, lo, hi);
+        OkeObb box = {.ax = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+        for (int k = 0; k < 3; k++) {
+            box.c[k] = (lo[k] + hi[k]) * 0.5f + (k == 1 ? g : 0.0f);
+            box.h[k] = (hi[k] - lo[k]) * 0.5f;
+        }
+        if (segment_hits_box(from, to, &box))
+            return true;
     }
-    return 0;
+    return false;
+}
+
+static void scenery_obb_at(const Scenery *o, int k, float ground, OkeObb *out);
+
+/* FUN_08861094: does a box of one of the stage's standing objects? */
+static bool scenery_blocks(const Battle *b, const float from[3], const float to[3])
+{
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *s = &b->scenery[i];
+        for (int k = 0; s->state < 2 && k < s->n_box[s->state]; k++) {
+            OkeObb box;
+            scenery_obb_at(s, k, 0.0f, &box);
+            if (segment_hits_box(from, to, &box))
+                return true;
+        }
+    }
+    return false;
+}
+
+/* Assess Line of Fire (FUN_08847320): 0 without a lock. From the readied weapon's bone
+ * (WEAPON2's second number, +0x9794; the BODYBONE, +0x9700, when none is readied) to
+ * the point aimed at on the target (FUN_08841a30): b2 0 the ground in the way, 1 an OKE,
+ * 2 one of the stage's objects, 3 any of them. */
+static int t_judge_line_of_fire(PgChipTarget *t, int what)
+{
+    Oke *o = O(t), *e = lock_of(o);
+    const Battle *b = o->battle;
+    const OkeScripts *sc = o->motion.s;
+    if (!e || what > 3)
+        return 0;
+    int w = o->readied;
+    float from[3], to[3];
+    bone_point(o, !sc ? -1 : w >= 0 && w < OKE_MOUNTS ? sc->mount_aim[w] : sc->body_bone, from);
+    from[1] += ground_at(b, o->x, o->y);
+    target_aim_point(o, e, to);
+    return ((what == 0 || what == 3) && ground_blocks(b, from, to)) ||
+           ((what == 1 || what == 3) && oke_blocks(o, from, to)) ||
+           ((what == 2 || what == 3) && scenery_blocks(b, from, to));
 }
 
 /* Change Sight Location (FUN_088471f0): with a lock, +0x9f80 = b2 - 1; otherwise
@@ -4405,22 +4710,20 @@ static int t_activate_option(PgChipTarget *t, int slot)
 }
 
 /* Alert (FUN_08848474 -> FUN_08900e1c on +0xb56c): display type b3 and sound type b2,
- * each for b4 seconds; 5 turns that one off. Always accepted. */
+ * each for b4 seconds; 5 turns that one off. Always accepted. A sound of another type
+ * than the last one starts at once and cuts the last one's beep off (battle_alert.c). */
 static int t_alert(PgChipTarget *t, int sound, int display, int secs)
 {
     Oke *o = O(t);
-    if (display == 5) {
-        o->alert_display = -1;
-        o->alert_display_left = 0.0f;
-    } else {
-        o->alert_display = display;
-        o->alert_display_left = (float)secs;
-    }
+    o->alert_display = display == 5 ? -1 : display;
+    o->alert_display_left = display == 5 ? 0.0f : (float)secs;
     if (sound == 5) {
         o->alert_sound = -1;
         o->alert_sound_left = 0.0f;
     } else {
-        o->alert_sound = sound;
+        if (sound != o->alert_last)
+            o->alert_new = true;
+        o->alert_last = o->alert_sound = sound;
         o->alert_sound_left = (float)secs;
     }
     if (g_battle_debug_actions)
@@ -4733,7 +5036,8 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->sight_part = -1; /* +0x9f80 = -1 at the start */
     o->auto_rot = o->auto_turning = false; /* +0xb118 = 0 at the start */
     o->obs_move_on = o->obs_turn_on = false;
-    o->alert_display = o->alert_sound = -1;
+    o->alert_display = o->alert_sound = o->alert_last = -1;
+    o->alert_new = false;
     memset(o->ev_empty, 0, sizeof o->ev_empty);
     memset(o->ev_broken, 0, sizeof o->ev_broken);
     o->ev_shield = 0;
@@ -5033,7 +5337,7 @@ static void oke_step(Oke *o, float dt)
     if (o->stun_left > 0.0f && (o->stun_left -= dt) < 1e-5f)
         o->stun_left = 0.0f;
     /* Running options count down by the frame time (FUN_08851d30, the option loop
-     * after the 30 Hz frames: +0xa2b0 - dt); alerts the same way (a guess). */
+     * after the 30 Hz frames: +0xa2b0 - dt). */
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (o->option_left[i] > 0.0f)
             o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
@@ -5053,9 +5357,10 @@ static void oke_step(Oke *o, float dt)
             o->out_time = 0.0f;
         }
     }
-    if (o->alert_display_left > 0.0f && (o->alert_display_left -= dt) <= 0.0f)
+    /* FUN_08900c68, called there too: the alert runs out by the frame time (0 s: at once) */
+    if (o->alert_display >= 0 && (o->alert_display_left -= dt) <= 0.0f)
         o->alert_display = -1;
-    if (o->alert_sound_left > 0.0f && (o->alert_sound_left -= dt) <= 0.0f)
+    if (o->alert_sound >= 0 && (o->alert_sound_left -= dt) <= 0.0f)
         o->alert_sound = -1;
     /* Knock-back acts for one 30 Hz physics step (FUN_0884df08 adds +0xb040 /
      * +0xb050 to the accelerations, then they're cleared). */
@@ -6260,6 +6565,12 @@ static int scenery_near(const Battle *b, float x, float y, float z, float margin
                 return i;
     }
     return -1;
+}
+
+void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1)
+{
+    if (b && i >= 0 && i < b->n_scenery)
+        memcpy(b->scenery[i].bounds, (const float[4]){x0, x1, z0, z1}, sizeof b->scenery[i].bounds);
 }
 
 int battle_scenery_at(const Battle *b, float x, float y, float z)

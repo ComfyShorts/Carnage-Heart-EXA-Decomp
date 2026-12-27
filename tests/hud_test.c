@@ -21,10 +21,12 @@
 #include <string.h>
 
 #include "battle.h"
+#include "battle_alert.h"
 #include "battle_warning.h"
 #include "battle_weapon_name.h"
 #include "battle_damage_list.h"
 #include "gamedata.h"
+#include "pgchip_edit.h"
 
 static int failures, verbose;
 static int sounds[64], n_sounds;
@@ -243,6 +245,60 @@ static void damage_list_checks(void)
           "12 lines: the last 9 kept (4 .. 12)");
 }
 
+static int stopped;
+static int alert_play(int se)
+{
+    rec_sound(se);
+    return n_sounds;
+}
+static void alert_stop(int handle)
+{
+    stopped = handle;
+}
+
+/* CIndicatorAlert (battle_alert.c): a beep a second while it runs, the watched OKE's
+ * only; a new type at once, cutting the last beep off. */
+static void alert_checks(void)
+{
+    static Battle b;
+    static BattleAlert a;
+    const float dt = 1.0f / 30.0f;
+    memset(&b, 0, sizeof b);
+    b.count = 2;
+    b.oke[0].alert_sound = b.oke[1].alert_sound = -1;
+    battle_alert_reset(&a);
+    if (!gamedata_available()) {
+        AlertSprite none;
+        CHECK(pgchip_alert_se(0) == -1 && !battle_alert_sprite(0, &none), "alert: nothing without the game's tables");
+        return;
+    }
+    n_sounds = 0;
+    b.oke[0].alert_sound = 2;
+    b.oke[0].alert_new = true;
+    for (int i = 0; i < 75; i++) /* 2.5 s */
+        battle_alert_step(&a, &b, 0, dt, alert_play, alert_stop);
+    CHECK(n_sounds == 3 && sounds[0] == pgchip_alert_se(2) && stopped == 0, "alert: 3 beeps in 2.5 s (got %d)", n_sounds);
+    b.oke[0].alert_sound = 4;
+    b.oke[0].alert_new = true;
+    battle_alert_step(&a, &b, 0, dt, alert_play, alert_stop);
+    CHECK(n_sounds == 4 && sounds[3] == pgchip_alert_se(4) && stopped == 3, "alert: another type at once, the last beep cut");
+    b.oke[0].alert_sound = -1;
+    b.oke[1].alert_sound = 1;
+    b.oke[1].alert_new = true;
+    for (int i = 0; i < 30; i++)
+        battle_alert_step(&a, &b, 0, dt, alert_play, alert_stop);
+    CHECK(n_sounds == 4, "alert: the other OKE's isn't heard");
+    battle_alert_step(&a, &b, 1, dt, alert_play, alert_stop);
+    CHECK(n_sounds == 5, "alert: heard at once when the view moves to it");
+    int all_on = 1;
+    for (int i = 0; i < 5; i++) {
+        AlertSprite s;
+        all_on &= battle_alert_sprite(i, &s) && s.w > 0 && s.h > 0 && s.x >= 0 && s.x + s.w <= 480 && s.y >= 0 &&
+                  s.y + s.h <= 272 && pgchip_alert_se(i) > 0;
+    }
+    CHECK(all_on, "alert: five pictures on the screen, five effects");
+}
+
 int main(int argc, char **argv)
 {
     const char *elf = NULL;
@@ -272,6 +328,7 @@ int main(int argc, char **argv)
     CHECK(battle_radar_pick_level(0, 500.0f, 3) == 2, "setting 2 = 3 fixes level 2");
 
     warning_checks();
+    alert_checks();
     weapon_name_checks();
     damage_list_checks();
 

@@ -6097,7 +6097,7 @@ static int keep_target_test(int verbose)
     b.oke[3].index = 3;
     b.count = 4;
     kt_place(&b, 1, 60.0f, 0.0f);   /* A */
-    kt_place(&b, 2, -40.0f, 0.0f);  /* B */
+    kt_place(&b, 2, -40.0f, 1.0f);  /* B: not dead behind, which no sector takes in (its edge is open) */
     kt_place(&b, 3, 200.0f, 10.0f); /* C */
     Oke *o = &b.oke[0];
     const PgChipTargetOps *ops = o->base.ops;
@@ -6545,6 +6545,7 @@ static int gun_mount_test(int verbose)
         o->base.ops->start_reticle(&o->base, 1);
         bool lead[3];
         for (int k = 0; k < 3; k++) {
+            o->base.ops->halt_action(&o->base, 0); /* a setting counts only when the fire script starts */
             o->base.ops->shoot_reticle(&o->base, 0, k, 1, 0);
             lead[k] = o->lead_ok;
         }

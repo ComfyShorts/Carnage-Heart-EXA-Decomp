@@ -733,7 +733,10 @@ static void update_list(void)
         return;
     }
     if (p.win == W_LIST && p.sub == 0x47 && pad_pressed(PSP_CTRL_TRIANGLE)) {
-        SDL_Log("[soft] alert sound %d (not played: the battle's alert sounds aren't ported)", p.sel + 1);
+        int se = pgchip_alert_se(p.sel); /* FUN_08a7e600 -> FUN_08ae329c */
+        SDL_Log("[soft] alert sound %d: effect %d", p.sel + 1, se);
+        if (se >= 0)
+            sound_se(se, 1.0f);
         return;
     }
     int old = p.sel, hit, dir = 0;
