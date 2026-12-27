@@ -429,8 +429,11 @@ static const BattleSetup *battle_setup(void) { return g.play ? &g.play->setup : 
  * starts 1.2 s after the battle screen opens (FUN_0885fc94). */
 #define START_BANNER 1.2f
 
+static void battle_sounds_end(void);
+
 static void enter(Screen s)
 {
+    battle_sounds_end();
     g.screen = s;
     g.t = 0.0f;
     if (s == SCR_RESULT) { /* FUN_0887b06c: the result screen's figures */
@@ -452,7 +455,7 @@ static int battle_team_count(int side)
 }
 
 /* From the choices made on the Battle Mode screens (battle_menu.c). */
-static void battle_sound(void *user, int se, float x, float y);
+static void battle_sound(void *user, int se, int oke, float x, float y);
 
 static void build_hints(const Oke *o);
 static void radar_reset(void);
@@ -1586,13 +1589,68 @@ static void switch_watch(void)
     SDL_Log("[battle] watching %s", g.label[g.watch] ? g.label[g.watch] : "?");
 }
 
+/* The sounds that move with an OKE while they play, and each OKE's engine. */
+static struct {
+    struct { int handle, oke; } on[48];
+    int engine[MAX_OKES];
+} g_snd;
+
+static void oke_sound_place(int oke, float out[3])
+{
+    const Oke *o = &g_b.oke[oke];
+    world_pos(o->x, o->y, out);
+    out[1] += o->motion.h;
+}
+
 /* The sim's sound events, placed at the field point (FUN_08b36cac). */
-static void battle_sound(void *user, int se, float x, float y)
+static void battle_sound(void *user, int se, int oke, float x, float y)
 {
     (void)user;
     float p[3];
-    world_pos(x, y, p);
-    sound_se_3d(se, 1.0f, p);
+    if (oke >= 0 && oke < g_b.count)
+        oke_sound_place(oke, p);
+    else
+        world_pos(x, y, p);
+    int h = sound_3d_start(se, 1.0f, p, false);
+    for (int i = 0; h && oke >= 0 && i < (int)SDL_arraysize(g_snd.on); i++)
+        if (!sound_3d_playing(g_snd.on[i].handle)) {
+            g_snd.on[i].handle = h;
+            g_snd.on[i].oke = oke;
+            break;
+        }
+}
+
+/* Once a frame: the engines (FUN_0884fa9c, FUN_0884df08), then every battle sound's
+ * place, volume and pan for where the camera is now (FUN_08b36eb0). */
+static void battle_sounds_update(void)
+{
+    float p[3], bend;
+    for (int i = 0; i < g_b.count && i < MAX_OKES; i++) {
+        int se = oke_engine_sound(&g_b.oke[i], &bend);
+        oke_sound_place(i, p);
+        if (se < 0) {
+            sound_3d_stop(g_snd.engine[i]);
+            g_snd.engine[i] = 0;
+        } else if (!g_snd.engine[i]) {
+            g_snd.engine[i] = sound_3d_start(se, 1.0f, p, true);
+        }
+        sound_3d_move(g_snd.engine[i], p);
+        sound_3d_bend(g_snd.engine[i], bend);
+    }
+    for (int i = 0; i < (int)SDL_arraysize(g_snd.on); i++)
+        if (g_snd.on[i].handle && g_snd.on[i].oke < g_b.count) {
+            oke_sound_place(g_snd.on[i].oke, p);
+            sound_3d_move(g_snd.on[i].handle, p);
+        }
+    sound_3d_update();
+}
+
+/* The battle is over: what still sounds ends with it (the engines would run on). */
+static void battle_sounds_end(void)
+{
+    for (int i = 0; i < MAX_OKES; i++)
+        sound_3d_stop(g_snd.engine[i]);
+    memset(&g_snd, 0, sizeof g_snd);
 }
 
 typedef struct ShotVertex {
@@ -4982,6 +5040,7 @@ int battle_mode_update(float dt)
             switch_watch();
             camera_tick(dt, true, battle_pause_holds());
         }
+        battle_sounds_update();
         if (battle_pause_holds() && !g.net) { /* a network battle's frames keep coming */
             g.t -= dt; /* the countdown (+0xd4b70) waits too */
             break;

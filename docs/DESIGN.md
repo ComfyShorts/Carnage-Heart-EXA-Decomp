@@ -2364,6 +2364,15 @@ the 59 weapons gets one short battle, the same in PPSSPP and in the port:
 
 Not covered: how a sound is heard (loudness, side), other bodies, knock-downs.
 
+## How the battle's sounds play (2026-12-27)
+
+The battle rules never play anything. They report "sound N at this place, made by this OKE"
+(`Battle.sound`), and answer "does this engine run, and how high?" (`oke_engine_sound`).
+`battle.c` hands that to `sound.c`, which keeps every battle sound's volume and side up to
+date for the camera each frame, as the game does. So the rules stay the same on both PCs of a
+network battle, and tests can count sounds without a sound card. Details:
+[battle.md](battle.md), "Battle sounds".
+
 ## How a battle frame decides (2026-12-26)
 
 Each 30 Hz frame runs in the game's order: every OKE's sight, then the two watches (has the

@@ -240,6 +240,11 @@ typedef struct OkeMotion {
     bool foot_w_ok;
     float attack_t[OKE_ATTACKS]; /* 0x20a: seconds each segment stays armed (+0xa604) */
     int swings;                  /* 0x20a commands not yet heard (the swing sound) */
+    /* +0xaf00: which feet counted in the last step that moved the body on its feet,
+     * and the steps not yet heard: a foot counted that didn't before (FUN_0884f434) */
+    bool foot_down[4];
+    int footsteps;
+    int queue_started;           /* the queued turn that started by itself, for its sound; 0 none */
     float contact[2];            /* +0xb060: contact normals summed this frame */
     /* +0xb59c: a turn script (5 right, 6 left) asked for while a walk plays; -1 none.
      * Each of the walk's pose commands turns the body by walk_turn (FUN_08848844). */

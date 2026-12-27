@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: The bodies' own sounds in battle
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-body-sounds` (not merged)
+- **What changed:**
+  - Footsteps on every walking body, one a footfall.
+  - A sound when a jump, dash, attack or defend starts.
+  - A bump when a wall, another OKE, scenery or a fragment touches the body.
+  - A sound when an option is activated.
+  - Hovers, tanks and flyers have a running engine that rises while they dash and stops when
+    the energy is out or they blow up.
+  - Battle sounds follow the camera while they play; a body's sounds move with it.
+  - The two scenery explosions played too low (2 and 6 semitones); fixed.
+- **Why:** found while listing what is still unchecked about the weapons: the game plays these
+  and the port didn't.
+- **Real or guess or not tested:** read from the export (functions in `docs/battle.md`, "The
+  body's sounds"). Two new tests pass in the cloud. Not compared with PPSSPP, not tested on
+  Windows, nobody has listened. Not known: whether the game's engine sound goes on during a
+  pause, and its voice priorities.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_body_sounds|sound_3d|sound_effects"`,
+  then a battle with sound: a walking OKE steps, a tank or hover hums.
+- **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/screens.md`, `docs/DESIGN.md`,
+  `README.md`
+
 ## 2026-12-27: The last partial program chips
 
 - **Date:** 2026-12-27

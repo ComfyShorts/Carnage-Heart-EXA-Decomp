@@ -166,7 +166,7 @@ the order the lesson shows them.
 | 0x0A | Determine Remaining | **Handled** (untested in PPSSPP) | `FUN_088456e4`: rounds left in the readied weapon or slot 1-5, or option slot uses; `late_chips` |
 | 0x0C | Scan for OKE | **Handled** | `FUN_08854694`: counts the OKEs in the range by team (other, own, both, hidden) and kind, and compares the count; `late_chips`. Matches PPSSPP (88 of 89 answers, one exactly on the edge) (`docs/battle.md`) |
 | 0x0F | Status Assessment | **Handled** | `FUN_088462a4`: HP, energy and heat percentages; `late_chips`, `battle_energy`. Not compared with PPSSPP yet |
-| 0x2D | Activate Option | **Handled** (its own sound isn't played) | `FUN_08844f28`: uses, run time, refusals 10 / 11; what each option does is ported (PR 109, `battle_options`). Missing: the sound `FUN_089f26c0`. Not compared with PPSSPP yet |
+| 0x2D | Activate Option | **Handled** | `FUN_08844f28`: uses, run time, refusals 10 / 11; what each option does is ported (PR 109, `battle_options`); its sound `FUN_089f26c0` plays since 2026-12-27 (`battle_body_sounds`). Not compared with PPSSPP yet |
 
 ### Step 29: `tutorial_i`
 

@@ -73,6 +73,14 @@ typedef struct Oke {
     /* Burning (+0xb13c, set by a hit with flag 8, FUN_0884d284: the bullet's word 3 /
      * 30 seconds) and the time to its next flame (+0xb140); see burn_frame. */
     float burn_left, burn_fx;
+    /* The bump sound: +0xaf10, something touched the body this frame (FUN_0883e290),
+     * and +0xaf14, the same a frame ago; it plays when the first is new. */
+    bool bump, bump_last;
+    /* The engine's sound (+0xb158): 0 not started, 1 runs, 2 stopped for good (out of
+     * energy or blown up; the game keeps the old handle, so it never starts again).
+     * hum_push: a push or turn channel ran in the last step (+0xb19c). */
+    int hum;
+    bool hum_push;
     int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
@@ -417,8 +425,9 @@ typedef struct Battle {
     uint32_t shot_serial; /* the last Shot.serial handed out */
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */
     PgChipHistory *history[MAX_OKES]; /* optional: chip results per OKE, for tracing */
-    /* optional: sound effect `se` (a row of the SE table) at field point x, y */
-    void (*sound)(void *user, int se, float x, float y);
+    /* optional: sound effect `se` (a row of the SE table) at field point x, y; `oke`
+     * is the OKE the sound moves with (the game keeps a pointer to its place), -1 none */
+    void (*sound)(void *user, int se, int oke, float x, float y);
     void *sound_user;
     /* optional: the ground's height at field point x, y (battle.c: the map's terrain);
      * without it the ground is flat at 0 */
@@ -527,6 +536,10 @@ bool battle_leader_alive(const Battle *b, int side);
 int battle_team_standing(const Battle *b, int side);
 /* The battle-end dimming (FUN_088689c8): 1, then from 1 s after the judge found the
  * battle over down to 0 at 2 s; the stage's lights are scaled by f x 0.8 + 0.2. */
+/* The engine's sound of OKE `o` (FUN_0884fa9c, FUN_0884df08): the SE table row that
+ * loops while it runs, or -1, and its pitch bend (0.25 while a dash script pushes the
+ * body, FUN_089f2a34). */
+int oke_engine_sound(const Oke *o, float *bend);
 float battle_end_fade(const Battle *b);
 /* The winner by b->condition: 0 you, 1 the enemy, 2 a draw. */
 int battle_decide(const Battle *b);
