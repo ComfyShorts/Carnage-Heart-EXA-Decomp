@@ -756,6 +756,7 @@ static void run_commands(void)
                     lesson_var(vop, index, value);
                 char text[160];
                 if (!s_headless && lesson_completed_text(index, value, text, sizeof text)) {
+                    sound_se_stop_all(); /* FUN_088e44bc */
                     sound_se(5, 1.0f);
                     open_notice(text);
                     return;
@@ -802,10 +803,12 @@ static void run_commands(void)
         case 0x1A: { /* a sound effect: id, volume % in the high half */
             uint32_t v = next_word();
             if (taking() && !skipping() && !s_headless)
-                sound_se((int)(v & 0xFFFF), (v >> 16) ? (float)(v >> 16) / 100.0f : 1.0f);
+                sound_se_loop((int)(v & 0xFFFF), (v >> 16) ? (float)(v >> 16) / 100.0f : 1.0f);
             break;
         }
-        case 0x1B: /* stop the sound effects */
+        case 0x1B: /* stop the sound effects, the looping ones too (FUN_08b27a60) */
+            if (taking() && !s_headless)
+                sound_se_stop_all();
             break;
         case 0x1C: { /* wait N frames */
             int n = next_int();
@@ -849,8 +852,11 @@ static void run_commands(void)
             const char *s = next_string();
             int se = next_int();
             if (taking()) {
-                if (!s_headless)
+                if (!s_headless) {
+                    if (se >= 1) /* the game also fades the music for it: not ported */
+                        sound_se_stop_all();
                     sound_se(se < 1 ? 10 : se, 1.0f);
+                }
                 open_notice(s);
                 return;
             }

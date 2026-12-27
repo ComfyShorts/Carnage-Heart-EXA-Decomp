@@ -299,6 +299,7 @@ static void adventure_update(float dt)
         g.t += dt;
         if (!scene_update(dt)) {
             scene_stop();
+            sound_se_stop_all(); /* FUN_08b27a60 */
             music_stop(); /* FUN_08b34f44 when the script has ended */
             child_finish();
         }

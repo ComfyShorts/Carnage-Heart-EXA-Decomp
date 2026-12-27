@@ -43,6 +43,13 @@ extern void (*g_battle_chip_hook)(struct Battle *b, int oke);
 
 typedef enum { ACT_NONE, ACT_MOVE, ACT_TURN, ACT_ATTACK, ACT_DEFEND, ACT_JUMP, ACT_SPECIAL } ActKind;
 
+/* A body's thrusters: the table at 0x08c76c00, 4 rows of 0x40 bytes for each of the 37
+ * bodies: bone (-1 none), effect (0x24 ef_thr00 or 0x25 ef_thr01), the push channels
+ * that light it (bits 0-5 pushes, 6-7 turns), then place, turns and size. */
+#define OKE_THRUSTERS 4
+#define THRUSTER_TABLE 0x00472C00u
+#define THRUSTER_BODIES 37
+
 typedef struct Oke {
     PgChipTarget base; /* must come first: the interpreter's view */
     struct Battle *battle;
@@ -89,6 +96,14 @@ typedef struct Oke {
      * hum_push: a push or turn channel ran in the last step (+0xb19c). */
     int hum;
     bool hum_push;
+    /* The body's thrusters (CBattleOkeThruster, +0xb2b0, up to 4): how bright each flame
+     * is, 0 to 1 (+0x50). For the renderer only (battle.c, draw_thrusters3d). */
+    float thrust[OKE_THRUSTERS];
+    /* body_dust: the last frame's step in the physics (+0xb030; field x, height, y), the
+     * way gone since the last cloud (+0xb150) and the quick move's dust that follows the
+     * OKE (+0xb6a0; Battle.fx_next's count + 1, 0 none). */
+    float moved[3], dust_way;
+    int dash_fx;
     int dust_fx;     /* the landing dust it moves (the game keeps its handle), BattleFx index + 1; 0 none */
     int cpu_part;      /* hardware +0x288 (FUN_089ed434), for the stun's time */
     float react_left;  /* a flinch (scripts 0x57-0x5a) is playing */
@@ -334,6 +349,10 @@ enum {
 #define SPARK_LENGTH (4.0f / 30.0f)
 #define FLAME_FX 0x1e
 #define PART_SMOKE_FX 0x23
+/* The dust of moving bodies (FUN_08851d30, body_dust): a hovering body's quick move
+ * (ef_dst03), and a cloud every 5 units (ef_dst04). */
+#define DASH_DUST_FX 0x29
+#define WAY_DUST_FX 0x2a
 /* A mine's launch smoke (FUN_088167a8): effect 0x22, 1.5 s life, half size. */
 #define MINE_SMOKE_FX 0x22
 #define MINE_SMOKE_LIFE 1.5f
@@ -349,6 +368,7 @@ typedef struct BattleFx {
      * until its motion ends) and a size (0 means 1). */
     float vel[3];
     float life, scale;
+    float wide, tall; /* its size across and up alone (0 means 1) */
     float fall; /* Play's second vector (+0x70), here always straight down: units/s/s */
     /* The OKE it follows, + 1 (0: none): the landing dust is moved to the OKE's
      * place each frame while it plays (FUN_08851d30 -> FUN_08b10514). */

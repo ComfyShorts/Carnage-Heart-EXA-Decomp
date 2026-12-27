@@ -6612,6 +6612,135 @@ static int body_sounds_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Thrusters and the dust of moving bodies (--move-effects) ----
+ * Read from the export; compared with PPSSPP (docs/battle.md, "Thrusters and dust"). */
+static uint32_t no_random(void *user)
+{
+    (void)user;
+    return 0;
+}
+
+static int move_effects_test(int verbose)
+{
+    static Battle b;
+    Oke *o = &b.oke[0];
+    int fails = 0, with = 0;
+#define CASE(ok, ...)                                                                              \
+    do {                                                                                           \
+        bool ok_ = (ok);                                                                           \
+        fails += !ok_;                                                                             \
+        if (verbose || !ok_) {                                                                     \
+            printf("%s ", ok_ ? "  " : "FAIL");                                                    \
+            printf(__VA_ARGS__);                                                                   \
+        }                                                                                          \
+    } while (0)
+    for (int body = 0; body < THRUSTER_BODIES; body++) {
+        if (!body_sound_battle(&b, body)) {
+            printf("FAIL: the cards aren't in the pack\n");
+            return -1;
+        }
+        if (!o->motion.s)
+            continue;
+        int bone[OKE_THRUSTERS], mask[OKE_THRUSTERS], n = 0;
+        for (int i = 0; i < OKE_THRUSTERS; i++) {
+            uint32_t row = THRUSTER_TABLE + 0x100u * (uint32_t)body + 0x40u * (uint32_t)i;
+            bone[i] = (int)gamedata_word(row, 0xFFFFFFFFu);
+            mask[i] = (int)gamedata_word(row + 8u, 0);
+            n += bone[i] >= 0;
+        }
+        with += n > 0;
+        int type = o->motion.move_type, next = b.fx_next, clouds = 0, wrong = 0, seen = 0;
+        float way = 0.0f, top = 0.0f, cloud_at[3] = {0}, least = 1e9f, most = 0.0f;
+        o->base.ops->move(&o->base, 2, 0);
+        for (int f = 0; f < 60; f++) {
+            float was[OKE_THRUSTERS], x = o->x, y = o->y, h = o->motion.h;
+            memcpy(was, o->thrust, sizeof was);
+            battle_sim_step(&b, 1.0f / 30.0f);
+            if (o->hum_push)
+                way += sqrtf((o->x - x) * (o->x - x) + (o->y - y) * (o->y - y) + (o->motion.h - h) * (o->motion.h - h));
+            for (int i = 0; i < OKE_THRUSTERS; i++) {
+                float d = (o->motion.step_pushes & mask[i]) ? 4.0f / 30.0f : -4.0f / 30.0f;
+                float want = bone[i] < 0 ? 0.0f : fminf(fmaxf(was[i] + d, 0.0f), 1.0f);
+                wrong += fabsf(o->thrust[i] - want) > 1e-5f;
+                top = fmaxf(top, o->thrust[i]);
+            }
+            for (; next < b.fx_next; next++) {
+                const BattleFx *fx = &b.fx[next % MAX_FX];
+                if (fx->effect != WAY_DUST_FX)
+                    continue;
+                if (seen++) {
+                    float d = hypotf(fx->x - cloud_at[0], fx->y - cloud_at[2]);
+                    least = fminf(least, d), most = fmaxf(most, d);
+                }
+                cloud_at[0] = fx->x, cloud_at[2] = fx->y;
+                clouds++;
+                if (type == 3)
+                    wrong += !(fx->wide > 0.0f) || fabsf(fx->tall - 0.5f * fx->wide) > 1e-5f;
+                else /* full size, and only from a hovering body that dips under 1 unit */
+                    wrong += type != 2 || fx->wide != 0.0f || fx->h >= 1.0f;
+            }
+        }
+        /* a cloud every 5 units (the first and last stretch are shorter) */
+        bool dust = type == 3 ? clouds > 0 && abs(clouds - (int)(way / 5.0f)) <= 1 : type == 2 || clouds == 0;
+        CASE(wrong == 0 && dust && (n > 0) == (top > 0.99f) && (n > 0 || top == 0.0f),
+             "body %2d (type %d): %d thrusters, brightest %.2f, %d clouds in %.1f units, %d wrong\n", body, type, n, top, clouds,
+             way, wrong);
+        if (type == 3 && seen > 2 && verbose)
+            printf("      clouds %.2f to %.2f apart\n", least, most);
+        if (n > 0) { /* a knock-down puts them out */
+            float feet[3] = {o->x, ground_at_test(&b, o->x, o->y) + o->motion.h, o->y}, q[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+            float back[3] = {0.0f, 0.0f, 1.0f}, lit = 0.0f;
+            for (int i = 0; i < OKE_THRUSTERS; i++)
+                lit += o->thrust[i];
+            ragdoll_start(&o->rag, o->motion.altitude, false, 3000, back, feet, q, &o->motion.cur, no_random, NULL);
+            o->rag_on = true;
+            o->down_left = 1.0f;
+            battle_sim_step(&b, 1.0f / 30.0f);
+            float left = 0.0f;
+            for (int i = 0; i < OKE_THRUSTERS; i++)
+                left += o->thrust[i];
+            CASE(lit > 0.0f && left == 0.0f, "body %2d knocked down: %.2f before, %.2f after\n", body, lit, left);
+        }
+        /* A quick move: one dust on a hovering body, which stays with it; none on others.
+         * The next one has it only after a weapon script (0x2a on) has begun: nothing else
+         * clears the mark (+0xb194: FUN_088494a4). */
+        body_sound_battle(&b, body);
+        if (o->motion.s->count[0x1e] <= 0 && o->motion.s->count[0x1c] <= 0)
+            continue;
+        for (int again = 0; again < 3; again++) {
+            for (int f = 0; f < 90 && (o->motion.script > 0 || f < 1); f++)
+                battle_sim_step(&b, 1.0f / 30.0f);
+            if (again == 2) {
+                int fire = 0x2a;
+                while (fire < 0x2e && o->motion.s->count[fire] <= 0)
+                    fire++;
+                if (o->motion.s->count[fire] <= 0)
+                    break;
+                oke_motion_start_weapon(&o->motion, fire);
+            }
+            next = b.fx_next;
+            int r = o->base.ops->quick_move(&o->base, 2), dash = 0, off = 0;
+            for (int f = 0; f < 12; f++) {
+                battle_sim_step(&b, 1.0f / 30.0f);
+                for (; next < b.fx_next; next++)
+                    dash += b.fx[next % MAX_FX].effect == DASH_DUST_FX;
+                if (dash > 0) { /* the newest one */
+                    int k = b.fx_next - 1;
+                    while (b.fx[k % MAX_FX].effect != DASH_DUST_FX)
+                        k--;
+                    off += hypotf(b.fx[k % MAX_FX].x - o->x, b.fx[k % MAX_FX].y - o->y) > 0.01f;
+                }
+            }
+            CASE(r != 0 || (dash == (type == 2 && again != 1) && off == 0), "body %2d quick move %d: answer %d, %d dust, %d frames off its place\n",
+                 body, again + 1, r, dash, off);
+        }
+    }
+    CASE(with == 6, "%d bodies with thrusters\n", with);
+#undef CASE
+    printf("move effects: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* ---- What a hit does and shows (--weapon-hits) ----
  * Found on 2026-12-27 by comparing 20 weapons with PPSSPP (docs/battle.md, "Weapons
  * compared with PPSSPP"): the push of a hit, a splitting bullet's own damage, mines
@@ -7880,6 +8009,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--gun-mount")) all = 63;
         else if (!strcmp(argv[i], "--body-sounds")) all = 67;
         else if (!strcmp(argv[i], "--weapon-hits")) all = 68;
+        else if (!strcmp(argv[i], "--move-effects")) all = 69;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -7968,6 +8098,7 @@ int main(int argc, char **argv)
                 : all == 63 ? gun_mount_test(verbose)
                 : all == 67 ? body_sounds_test(verbose)
                 : all == 68 ? weapon_hits_test(verbose)
+                : all == 69 ? move_effects_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

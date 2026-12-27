@@ -732,6 +732,7 @@ void oke_motion_start_weapon(OkeMotion *m, int script)
     m->wscript = script;
     m->wpc = 0;
     m->wwait = 0.0f;
+    m->dash_dust = false;
 }
 
 void oke_motion_clear_weapon(OkeMotion *m)
@@ -1553,6 +1554,8 @@ void oke_motion_set_script(OkeMotion *m, int script)
         if (type != 3)
             for (int i = 0; i < OKE_ATTACKS; i++) /* FUN_088494a4 */
                 m->attack_t[i] = 0.0f;
+        if (type != 3)
+            m->dash_dust = false;
         layer_script(m, script, type);
         return;
     }

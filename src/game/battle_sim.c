@@ -1206,7 +1206,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0, 0};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -5547,6 +5547,8 @@ static void oke_sight_step(Oke *o, float dt)
 
 static void rag_frame(Oke *o, float dt);
 
+static void thrusters_step(Oke *o);
+
 static void oke_step(Oke *o, float dt)
 {
     if (o->halt_left > 0.0f && (o->halt_left -= dt) < 1e-5f) /* spent under 1e-5 */
@@ -5609,7 +5611,9 @@ static void oke_step(Oke *o, float dt)
         out_of_energy(o);
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec */
         emit_body(o, BODY_SWING);
+    const float from[3] = {o->x, ground_at(o->battle, o->x, o->y) + o->motion.h, o->y};
     if (o->rag_on) {
+        memset(o->thrust, 0, sizeof o->thrust);
         o->motion.knock[0] = o->motion.knock[1] = o->motion.knock_spin = 0.0f;
         rag_frame(o, dt); /* FUN_088407a0 while down (+0xb6ac == 2): FUN_08840998 */
     } else if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
@@ -5625,8 +5629,10 @@ static void oke_step(Oke *o, float dt)
         if (o->motion.queue_started)
             script_sound(o, o->motion.queue_started);
         o->motion.queue_started = 0;
-        if (o->motion.frames != frame0) /* the physics ran */
+        if (o->motion.frames != frame0) { /* the physics ran */
             o->hum_push = o->motion.step_pushes != 0;
+            thrusters_step(o);
+        }
         if (o->motion.landed)
             landing(o);
         sync_act(o);
@@ -5640,6 +5646,10 @@ static void oke_step(Oke *o, float dt)
             o->vx = o->vy = o->turn_rate = 0.0f;
         }
     }
+    /* +0xb030 (FUN_088407a0): the step the physics made */
+    o->moved[0] += o->x - from[0];
+    o->moved[1] += ground_at(o->battle, o->x, o->y) + o->motion.h - from[1];
+    o->moved[2] += o->y - from[2];
     if (o->x < OKE_RADIUS) o->x = OKE_RADIUS;
     if (o->y < OKE_RADIUS) o->y = OKE_RADIUS;
     if (o->x > FIELD - OKE_RADIUS) o->x = FIELD - OKE_RADIUS;
@@ -7448,6 +7458,100 @@ static void body_effects(Battle *b, Oke *o)
     }
 }
 
+/* The dust of a moving body (FUN_08851d30, once a game frame).
+ * - A tank (move type 3) whose pushes or turns ran this frame (+0xb19c): effect 0x2a
+ *   every 5 units of way, between the third and fourth EARTH points, pointing the way
+ *   the body moved; its size across is their distance x 0.357 and half of that up.
+ *   Several in one frame lie 5 units apart along the way.
+ * - A hovering body (type 2) less than 1 unit over the ground: the same at its own place,
+ *   full size. It hovers at 1.5, so this shows only while it is down.
+ * - A hovering body's quick move (scripts 0x1c-0x1f) shows effect 0x29 once, while a push
+ *   runs. It stays with the body and points along the push, or the way the body faces. */
+static void body_dust(Battle *b, Oke *o)
+{
+    if (o->wrecked)
+        return;
+    OkeMotion *m = &o->motion;
+    const OkeScripts *s = m->s;
+    float *v = o->moved, way = vlen3(v), under = ground_at(b, o->x, o->y);
+    float p[3] = {o->x, m->h, o->y}, wide = 1.0f;
+    bool dust = false;
+    if (way > 0.0f && m->move_type == 3 && o->hum_push && !o->rag_on && s && m->skel_ok && s->n_feet == 4) {
+        float at[2][3], f[3];
+        dust = true;
+        for (int i = 0; i < 2; i++) {
+            dust = dust && oke_skel_point(s, &m->cur, s->foot_bone[2 + i], s->foot[2 + i], f);
+            if (dust)
+                to_field(o, f, at[i]);
+        }
+        if (dust) {
+            float d[3] = {at[1][0] - at[0][0], at[1][1] - at[0][1], at[1][2] - at[0][2]};
+            for (int k = 0; k < 3; k++)
+                p[k] = at[0][k] + d[k] * 0.5f;
+            wide = vlen3(d) * 0.357f;
+        }
+    } else if (way > 0.0f && m->move_type == 2 && m->h < 1.0f) {
+        dust = true;
+    }
+    if (dust) {
+        float dir[3] = {v[0] / way, v[1] / way, v[2] / way};
+        for (o->dust_way += way; o->dust_way > 5.0f; o->dust_way -= 5.0f) {
+            add_fx_dir(b, WAY_DUST_FX, p[0], under + p[1] - ground_at(b, p[0], p[2]), p[2], dir);
+            if (m->move_type == 3) {
+                BattleFx *f = &b->fx[(b->fx_next - 1) % MAX_FX];
+                f->wide = wide;
+                f->tall = wide * 0.5f;
+            }
+            for (int k = 0; k < 3; k++)
+                p[k] += dir[k] * 5.0f;
+        }
+    }
+    memset(o->moved, 0, sizeof o->moved);
+
+    float dash[3] = {sinf(o->heading * DEG), 0.0f, -cosf(o->heading * DEG)};
+    bool pushed = false;
+    for (int i = 0; i < 6; i++) {
+        if (m->push_t[i] <= 0.0f)
+            continue;
+        pushed = true;
+        float a[3] = {i == 4 ? 0.0f : m->push[i][0], i == 4 ? m->lift : 0.0f, i == 4 ? 0.0f : m->push[i][1]};
+        if (vlen3(a) > 0.0f)
+            memcpy(dash, a, sizeof dash);
+    }
+    if (m->move_type == 2 && !o->rag_on && m->script >= 0x1c && m->script <= 0x1f && !m->dash_dust && pushed) {
+        m->dash_dust = true;
+        add_fx_dir(b, DASH_DUST_FX, o->x, m->h, o->y, dash);
+        o->dash_fx = b->fx_next;
+    }
+    if (o->dash_fx > 0) {
+        BattleFx *f = &b->fx[(o->dash_fx - 1) % MAX_FX];
+        if (b->fx_next - o->dash_fx >= MAX_FX || !f->live) {
+            o->dash_fx = 0;
+        } else {
+            f->x = o->x, f->h = m->h, f->y = o->y;
+            memcpy(f->dir, dash, sizeof f->dir);
+        }
+    }
+}
+
+/* CBattleOkeThruster (FUN_0883a060, from the physics FUN_0884df08): a flame grows by 4 a
+ * second while one of its push or turn channels ran in the step, and dies down as fast.
+ * An OKE out of hit points keeps them as they are; a knock-down puts them out
+ * (FUN_08843ce8 -> FUN_0883a130). */
+static void thrusters_step(Oke *o)
+{
+    int body = body_of(o);
+    if (o->hp <= 0 || body < 0 || body >= THRUSTER_BODIES)
+        return;
+    for (int i = 0; i < OKE_THRUSTERS; i++) {
+        uint32_t row = THRUSTER_TABLE + (uint32_t)body * 0x100u + (uint32_t)i * 0x40u;
+        if (word_at(row, -1) < 0)
+            continue;
+        float d = (word_at(row + 8, 0) & o->motion.step_pushes) ? 4.0f / 30.0f : -4.0f / 30.0f;
+        o->thrust[i] = fminf(fmaxf(o->thrust[i] + d, 0.0f), 1.0f);
+    }
+}
+
 /* Burning (CBattleOke::UpdateGameAfter, FUN_08851d30, once a game frame, after the
  * cooling): while +0xb13c is above 0 the OKE takes 12 heat a frame (6 with armour
  * type 4, card +0x284; FUN_0883d960, capped at 120%), the time runs down by the
@@ -7493,6 +7597,7 @@ static void collision_frame(Battle *b)
         o->bump_last = o->bump;
         o->bump = false;
         body_effects(b, o);
+        body_dust(b, o);
         wreck_frame(b, o);
         engine_frame(o);
     }
@@ -7573,7 +7678,7 @@ static void jamming_fog(Battle *b, Shot *s, float dt)
             for (int k = 0; k < 3; k++)
                 v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
             BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0.0f, 0, 0};
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0.0f, 0.0f, 0.0f, 0, 0};
         }
         s->fog_open = true;
     }

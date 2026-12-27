@@ -31,10 +31,9 @@
  * the driver plays (0x3c, FUN_08b325c4) against the tone's root key. The library sets
  * every sample to loop (FUN_08b6fc8c -> FUN_08b7a974's last argument 1); whether it
  * does is up to the loop marks in its data. The port loops only the sounds started
- * with sound_3d_start's `loop`: the story's looping ambience isn't stopped by the
- * scenes yet (op 0x1B). Reverb isn't applied. The category volumes (the system
- * data's music and SE volumes, set by Sound Levels) scale the effects by their row's
- * category, and the music by category 0. */
+ * with sound_3d_start's `loop` and, for the story scenes, sound_se_loop. Reverb isn't
+ * applied. The category volumes (the system data's music and SE volumes, set by Sound
+ * Levels) scale the effects by their row's category, and the music by category 0. */
 #include "sound.h"
 
 #include <stdio.h>
@@ -88,7 +87,7 @@ static struct {
         float volume, start_volume, start_pan, pos[3];
         bool loop;
     } follow[FOLLOW_MAX];
-    struct { int id, frames; float volume, pan; } delayed[DELAYED_MAX];
+    struct { int id, frames; float volume, pan; bool loop; } delayed[DELAYED_MAX];
     uint32_t warned_at3[8];
 } g;
 
@@ -414,7 +413,7 @@ static float row_volume(const uint8_t *row)
     return rdf(row + 0x18) * sound_category_volume(cat >= SOUND_CAT_SE && cat < SOUND_CATS ? cat : SOUND_CAT_SE);
 }
 
-int sound_se_pan(int id, float volume, float pan)
+static int se_play(int id, float volume, float pan, bool loop)
 {
     if (!g.init || !g.table || id < 0 || id >= g.rows)
         return 0;
@@ -439,11 +438,22 @@ int sound_se_pan(int id, float volume, float pan)
                 g.delayed[i].frames = delay;
                 g.delayed[i].volume = volume;
                 g.delayed[i].pan = pan;
+                g.delayed[i].loop = loop;
                 return 1;
             }
         return 0;
     }
-    return start(id, volume, pan, false);
+    return start(id, volume, pan, loop);
+}
+
+int sound_se_pan(int id, float volume, float pan)
+{
+    return se_play(id, volume, pan, false);
+}
+
+int sound_se_loop(int id, float volume)
+{
+    return se_play(id, volume, 0.0f, true);
 }
 
 int sound_se(int id, float volume)
@@ -646,7 +656,7 @@ void sound_update(void)
         return;
     for (int i = 0; i < DELAYED_MAX; i++)
         if (g.delayed[i].frames > 0 && --g.delayed[i].frames == 0)
-            start(g.delayed[i].id, g.delayed[i].volume, g.delayed[i].pan, false);
+            start(g.delayed[i].id, g.delayed[i].volume, g.delayed[i].pan, g.delayed[i].loop);
     for (int k = 0; k < FOLLOW_MAX; k++)
         if (g.follow[k].serial && g.follow[k].wait && --g.follow[k].wait == 0)
             follow_begin(k);

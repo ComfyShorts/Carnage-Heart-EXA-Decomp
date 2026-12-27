@@ -254,10 +254,49 @@ static int test_3d(void)
     return bad ? 1 : 0;
 }
 
+/* A story scene's background sound (op 0x1A, sound_se_loop): it repeats past the end of
+ * its sample until sound_se_stop_all (op 0x1B); sound_se plays the same row once, and a
+ * sample without loop marks ends by itself either way. */
+static int test_scene_loop(void)
+{
+    int bad = 0, l, r;
+    if (!sound_bank_open(SE_BANK_ADV)) {
+        printf("FAIL: the story bank can't be read\n");
+        return 1;
+    }
+    static const int k_loops[] = {121, 123, 134, 139, 148, 163, 164, 166}; /* the scenes' own */
+    for (int k = 0; k < (int)(sizeof k_loops / sizeof k_loops[0]); k++) {
+        char what[64];
+        sound_se(k_loops[k], 1.0f);
+        mix_peaks(86 * 60, &l, &r, NULL);
+        mix_peaks(86, &l, &r, NULL);
+        snprintf(what, sizeof what, "row %d played once has ended", k_loops[k]);
+        bad += check(what, l == 0 && r == 0, l, r);
+        sound_se_loop(k_loops[k], 1.0f);
+        mix_peaks(86 * 60, &l, &r, NULL);
+        mix_peaks(86 * 10, &l, &r, NULL);
+        snprintf(what, sizeof what, "row %d still plays after 60 s", k_loops[k]);
+        bad += check(what, l > 0 || r > 0, l, r);
+        sound_se_stop_all();
+        int s = 0; /* the release: its length is the tone's */
+        do
+            mix_peaks(86, &l, &r, NULL);
+        while ((l || r) && ++s < 60);
+        snprintf(what, sizeof what, "row %d stopped after %d s", k_loops[k], s);
+        bad += check(what, l == 0 && r == 0, l, r);
+    }
+    sound_se_loop(SE_OK, 1.0f);
+    mix_peaks(86 * 10, &l, &r, NULL);
+    mix_peaks(86, &l, &r, NULL);
+    bad += check("a sample without loop marks ends", l == 0 && r == 0, l, r);
+    printf("%d failure(s)\n", bad);
+    return bad ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *disc = getenv("CHEXA_DISC"), *wav = NULL;
-    int verbose = 0, ids[256], nids = 0, music = 0, follow = 0;
+    int verbose = 0, ids[256], nids = 0, music = 0, follow = 0, loop = 0;
     if (!disc)
         disc = "/mnt/c/psp/chexa";
     for (int i = 1; i < argc; i++) {
@@ -266,6 +305,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "--music")) music = 1;
         else if (!strcmp(argv[i], "--3d")) follow = 1;
+        else if (!strcmp(argv[i], "--loop")) loop = 1;
         else if (nids < 256) ids[nids++] = (int)strtol(argv[i], NULL, 0);
     }
     if (!psp_io_mount_disc(disc)) {
@@ -302,6 +342,8 @@ int main(int argc, char **argv)
     }
     if (follow)
         return test_3d();
+    if (loop)
+        return test_scene_loop();
     if (!nids) { /* the menu effects and a sweep of the battle ones */
         static const int k_default[] = {SE_CURSOR, SE_START, SE_CANCEL, SE_DECIDE, SE_OK, SE_ERROR, 0x2E, 0x34};
         memcpy(ids, k_default, sizeof k_default);

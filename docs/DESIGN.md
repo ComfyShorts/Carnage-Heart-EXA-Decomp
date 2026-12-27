@@ -2382,6 +2382,18 @@ date for the camera each frame, as the game does. So the rules stay the same on 
 network battle, and tests can count sounds without a sound card. Details:
 [battle.md](battle.md), "Battle sounds".
 
+The story scenes use the same `sound.c`. Its rule there: only `sound_se_loop` lets an effect
+repeat (the scenes' background sounds), because something must be known to stop it; `sound_se`
+always plays once.
+
+## Effects that follow a body (2026-12-27)
+
+Thrusters aren't effects in the library's list. The battle rules only keep how bright each flame
+is (`Oke.thrust`), from the pushes that ran, and `battle.c` draws the flames at the body's bones
+each frame. The dust clouds do go through the list (`Battle.fx`), like every other effect. Both
+take nothing from the battle's random numbers. Details: [battle.md](battle.md), "Thrusters and
+dust".
+
 ## How a battle frame decides (2026-12-26)
 
 Each 30 Hz frame runs in the game's order: every OKE's sight, then the two watches (has the

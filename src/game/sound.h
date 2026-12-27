@@ -41,6 +41,10 @@ void sound_bank_close(int bank);
 /* FUN_08b36b6c: SE table row `id` at `volume` (1 = the table's). Returns a handle
  * (> 0) or 0 when nothing plays. */
 int sound_se(int id, float volume);
+/* The same, repeating if its sample has loop marks, until sound_se_stop_all or
+ * sound_se_stop: the story scenes' background sounds. (The game starts every effect
+ * this way; the port only where it is known what ends it.) */
+int sound_se_loop(int id, float volume);
 /* FUN_08b2797c: cut off the effect a handle from sound_se names, if it still plays. */
 void sound_se_stop(int handle);
 /* FUN_08b36cac's simplified form: the same with a pan (-1 left .. 1 right) and a
@@ -77,9 +81,10 @@ void sound_set_category_volume(int cat, float volume);
 float sound_category_volume(int cat);
 
 /* For the debug menu's SE TEST: the SE table's rows, row `id` (0x38 bytes, NULL out of
- * range), and stop every effect (FUN_08b27a60). */
+ * range). */
 int sound_se_count(void);
 const uint8_t *sound_se_row(int id);
+/* Stop every effect (FUN_08b27a60): the debug menu and the story scenes (op 0x1B). */
 void sound_se_stop_all(void);
 /* Once a frame: the delayed effects (the table's random delays). */
 void sound_update(void);

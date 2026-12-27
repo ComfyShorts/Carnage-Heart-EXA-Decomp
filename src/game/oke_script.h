@@ -190,7 +190,7 @@ typedef struct OkeMotion {
     float spin[2];       /* angular acceleration, degrees/s^2 */
     float spin_t[2];
     uint32_t frames;     /* physics steps run (30 Hz frames); the battle camera steps with them */
-    uint8_t step_pushes; /* test aid: push channels 0-5 (bits 0-5) and spins (6, 7) that ran in the last physics step */
+    uint8_t step_pushes; /* push channels 0-5 (bits 0-5) and spins (6, 7) that ran in the last physics step */
     float spin_cap;      /* +0xb678: the turning push fades out towards this spin, degrees/s */
     float vx, vy, omega; /* units/s, degrees/s */
     float knock[2], knock_spin; /* accelerations for the next physics step alone (+0xb040 / +0xb050) */
@@ -295,6 +295,10 @@ typedef struct OkeMotion {
     bool solo;
     int pose_type[2];
     bool wdone;
+    /* For the looks only: +0xb194, a hovering body's quick move has shown its dust
+     * (battle_sim.c, body_dust); cleared when a script of the weapon layer starts
+     * (FUN_088494a4). */
+    bool dash_dust;
 } OkeMotion;
 
 void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
