@@ -2772,6 +2772,12 @@ static float place_height(const Oke *o)
     return ground_at(o->battle, o->x, o->y) + o->motion.h;
 }
 
+/* FUN_0883b3e8: a point along the sight keeps its pitch within 89.5 degrees. */
+float battle_sight_pitch(float pitch)
+{
+    return SDL_clamp(pitch, -89.5f, 89.5f);
+}
+
 /* FUN_0883c5a4 (for CIndicatorMarker's draw, FUN_089063f0): 0 while no weapon is
  * asked for (+0x10, FUN_0883c530). Bit 0: the sight's own point, FUN_0883b3e8 with the
  * sight's angles (+0x50, the pitch +0x54) at its distance (+0x1c) from the OKE's place
@@ -2791,7 +2797,7 @@ bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3])
     *dot_on = false;
     if (o->readied < 0 || o->hp <= 0)
         return false;
-    float h = (o->heading + o->sight_yaw) * DEG, pv = o->sight_pitch * DEG;
+    float h = (o->heading + o->sight_yaw) * DEG, pv = battle_sight_pitch(o->sight_pitch) * DEG;
     float hd = cosf(pv) * o->sight_dist;
     sight[0] = o->x + sinf(h) * hd;
     float g = ground_at(o->battle, o->x, o->y);
@@ -3152,8 +3158,8 @@ static void sight_tick(Oke *o)
      * degree limit and the next ones exactly half the gap. Until 2026-12-21 the port
      * read the pitch's own step (taking the export for a slip), so its pitch overshot
      * by up to half the gap on top of the limit, the mark ran up and back towards the
-     * shooter and the mount aimed higher sooner. FUN_0883b3e8 keeps the pitch within
-     * +-89.5 degrees. */
+     * shooter and the mount aimed higher sooner. The pitch itself goes up to 90 degrees; the
+     * points taken along it stop at 89.5 (battle_sight_pitch). */
     float pgoal = o->pitch_goal;
     if (tracking && o->sight_hold <= 0.0f)
         pgoal += o->pitch_goal - o->pitch_goal_prev;
@@ -3171,7 +3177,7 @@ static void sight_tick(Oke *o)
         o->sight_pitch += pstep;
         o->pitch_step = pstep;
     }
-    o->sight_pitch = SDL_clamp(o->sight_pitch, -89.5f, 89.5f);
+    o->sight_pitch = SDL_clamp(o->sight_pitch, -90.0f, 90.0f); /* FUN_0883b214 */
 
     /* FUN_0884a4d8: the HUD mark follows the aim point at (0.5 + momentum) of the
      * way, at most 20 units a frame per axis (body table +0x54). While the sight's
@@ -3188,7 +3194,7 @@ static void sight_tick(Oke *o)
     float h = (o->heading + o->sight_yaw) * DEG;
     float pt[2][3];
     for (int k = 0; k < 2; k++) {
-        float pv = (k == 0 ? o->held_pitch : o->sight_pitch) * DEG;
+        float pv = battle_sight_pitch(k == 0 ? o->held_pitch : o->sight_pitch) * DEG;
         float hd = cosf(pv) * o->sight_dist;
         pt[k][0] = o->x + sinf(h) * hd;
         pt[k][1] = o->y - cosf(h) * hd;
@@ -4203,6 +4209,19 @@ static void target_aim_point(Oke *o, const Oke *lock, float out[3])
  * 0x1A need a target (0xC without one); source 8 writes 0 then. Places are the game's
  * world ones (+0x70): x and z from the map's middle and the height over 0, so the
  * ground's counts. A heading is 0 along +z (down the port's field), clockwise. */
+/* An angle as Input Counter writes it: from radians in single precision, cut. */
+static int64_t counter_angle(float degrees)
+{
+    return (int64_t)(degrees * DEG * 57.295776f * 100.0f);
+}
+
+/* The way it looks, 0 along +z (FUN_0887e4b4), -180 up to 180. */
+static int64_t counter_heading(const Oke *o)
+{
+    float h = wrap180(o->heading + 180.0f);
+    return counter_angle(h >= 180.0f ? h - 360.0f : h);
+}
+
 static int t_input_counter(PgChipTarget *t, int which, int source)
 {
     Oke *o = O(t);
@@ -4240,19 +4259,19 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 4: v = (int64_t)((o->x - c) * 100.0f); break;
     case 5: v = (int64_t)((o->y - c) * 100.0f); break;
     case 6: v = (int64_t)(place_height(o) * 100.0f); break;
-    case 7: v = (int64_t)(wrap180(o->heading + 180.0f) * 100.0f); break;
+    case 7: v = counter_heading(o); break;
     case 8: v = (int64_t)e->index * 100 + 100; break;
     case 9: case 10: { /* the turn and the elevation to the target's aim point */
         float p[3];
         target_aim_point(o, e, p);
-        v = source == 9 ? (int64_t)(bearing(o, p[0], p[2]) * 100.0f)
-                        : (int64_t)(atan2f(p[1] - place_height(o), hypotf(p[0] - o->x, p[2] - o->y)) / DEG * 100.0f);
+        v = source == 9 ? counter_angle(bearing(o, p[0], p[2]))
+                        : counter_angle(atan2f(p[1] - place_height(o), hypotf(p[0] - o->x, p[2] - o->y)) / DEG);
         break;
     }
     case 0x0B: v = (int64_t)((e->x - c) * 100.0f); break;
     case 0x0C: v = (int64_t)((e->y - c) * 100.0f); break;
     case 0x0D: v = (int64_t)(place_height(e) * 100.0f); break;
-    case 0x0E: v = (int64_t)(wrap180(e->heading + 180.0f) * 100.0f); break;
+    case 0x0E: v = counter_heading(e); break;
     case 0x10: v = (int64_t)action_code(e) * 100; break;
     case 0x15: v = (int64_t)action_code(o) * 100; break;
     case 0x0F: v = (int64_t)body_of(e) * 100 + 100; break; /* the target's body type */

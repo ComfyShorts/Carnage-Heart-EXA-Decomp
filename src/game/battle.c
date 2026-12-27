@@ -1409,7 +1409,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
          * yaw (+0x50) and pitch (+0x54); its +0x50 row x the distance (+0x1c) + the
          * place. The port's OKE matrix is its heading alone. */
         c->sight = o->readied >= 0;
-        float pv = o->sight_pitch * DEG, hd = cosf(pv) * o->sight_dist;
+        float pv = battle_sight_pitch(o->sight_pitch) * DEG, hd = cosf(pv) * o->sight_dist;
         c->sight_pt[0] = c->place[0] + sinf(a) * hd;
         c->sight_pt[1] = c->place[1] + sinf(pv) * o->sight_dist;
         c->sight_pt[2] = c->place[2] - cosf(a) * hd;

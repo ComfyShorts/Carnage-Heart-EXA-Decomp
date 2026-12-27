@@ -487,6 +487,8 @@ typedef struct Battle {
 int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
                        const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
                        int n_broken, bool quiet_broken);
+/* A point along the sight keeps its pitch within 89.5 degrees (FUN_0883b3e8). */
+float battle_sight_pitch(float pitch);
 /* Object i's model bounds across the ground (model space), which Scan for Obstacles
  * looks for too when the OKE is close. */
 void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1);

@@ -513,6 +513,10 @@ static void aiming_test(void)
     ops->move_reticle(&o->base, 1, 500, 1500);
     CHECK(fabsf(o->sight_goal - 25.0f) < 0.01f && fabsf(o->pitch_goal - 90.0f) < 0.01f,
           "Move Reticle, relative: added to the sight, up to 90 (%.2f, %.2f)", o->sight_goal, o->pitch_goal);
+    for (int f = 0; f < 40; f++)
+        battle_sim_step(&g_b, 1.0f / 30.0f);
+    ops->input_counter(&o->base, 0, 0x2A);
+    CHECK(o->counters[0] == 9000, "the sight goes all the way up to 90, as in PPSSPP (got %d)", (int)o->counters[0]);
     o->counters[1] = -3000;
     o->counters[2] = -9500;
     ops->counter_reticle(&o->base, 0, 1, 2);
@@ -536,6 +540,9 @@ static void place_sources_test(void)
     ops->input_counter(&o->base, 0, 7);
     CHECK(o->counters[0] == -9000, "Input Counter 7: facing right is -90 (got %d)", (int)o->counters[0]);
     o->heading = 0.0f;
+    ops->input_counter(&o->base, 0, 7);
+    CHECK(o->counters[0] == -18000, "Input Counter 7: facing up the field is -180, not 180 (PPSSPP: -179.99) (got %d)",
+          (int)o->counters[0]);
     g_b.ground = raised;
     ops->input_counter(&o->base, 0, 6);
     CHECK(o->counters[0] == 1200, "Input Counter 6: the height counts the ground's (got %d)", (int)o->counters[0]);
