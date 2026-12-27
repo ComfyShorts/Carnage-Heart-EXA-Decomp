@@ -5163,19 +5163,36 @@ static int hit_reactions_test(int verbose)
     /* 1. restart */
     {
         int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        float full = e->react_left;
-        for (int f = 0; f < 6; f++)
+        int alone = 0, left = 0;
+        while (oke_flinching(e) && alone < 90) {
             battle_sim_step(&b, SW_DT);
-        float before = e->react_left;
+            alone++;
+        }
+        /* the script alone keeps the body from orders (FUN_088437d4): Move is taken the
+         * frame after it ends. PPSSPP: body 14 flinches 10 frames and may walk again; the
+         * port refused for 1.5 s until 2026-12-27 */
+        int moved = e->base.ops->move(&e->base, 2, 20);
+        hr_setup(&b);
+        e = &b.oke[1];
+        hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        int refused = e->base.ops->move(&e->base, 2, 20);
+        for (int f = 0; f < alone - 3; f++)
+            battle_sim_step(&b, SW_DT);
         int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        float after = e->react_left;
-        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && full > 0.0f && before < full - 0.1f &&
-                  after > before + 0.1f;
+        while (oke_flinching(e) && left < 90) {
+            battle_sim_step(&b, SW_DT);
+            left++;
+        }
+        bool ok = why == SHOT_END_OKE && why2 == SHOT_END_OKE && alone > 5 && alone < 30 && left > 5;
         fails += !ok;
         if (verbose || !ok)
-            printf("%s a second big hit 0.2 s into the flinch starts it again: %.2f s left before, %.2f after "
-                   "(%.2f when it began)\n",
-                   ok ? "  " : "FAIL", before, after, full);
+            printf("%s a second big hit near the end of a flinch starts it again: %d frames alone, %d after the second\n",
+                   ok ? "  " : "FAIL", alone, left);
+        ok = refused != 0 && moved == 0;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Move during a flinch answers %d (want a refusal), right after it %d (want 0)\n", ok ? "  " : "FAIL", refused,
+                   moved);
     }
     /* 2. the side, shots from eight directions round the body */
     for (int k = 0; k < 8; k++) {
@@ -5280,11 +5297,11 @@ static int hit_reactions_test(int verbose)
         e = &b.oke[1];
         e->motion.push_t[4] = 1.0f;
         int why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
-        bool ok = why == SHOT_END_OKE && e->react_left <= 0.0f;
+        bool ok = why == SHOT_END_OKE && !oke_flinching(e);
         fails += !ok;
         if (verbose || !ok)
             printf("%s a big hit while a lift (0x20e) runs: %s\n", ok ? "  " : "FAIL",
-                   e->react_left > 0.0f ? "flinched" : "no flinch");
+                   oke_flinching(e) ? "flinched" : "no flinch");
     }
     /* 6. a flyer (+0xb6b0 4, body 25) is knocked down by every hit, even a small one
      * (FUN_0884d284); with Knock Down off it neither falls nor flinches. PPSSPP
@@ -6063,7 +6080,7 @@ static int orders_test(int verbose)
     o->locked = false;
     bool none = q->judge_action(&o->base, 9);
     bool calm = !q->judge_action(&o->base, 8);
-    o->react_left = 1.0f;
+    o->motion.script = 0x57;
     bool hit = q->judge_action(&o->base, 8);
     OR_CHECK(calls && idle && walk && queued && none && calm && hit,
              "Action Assessment: firing %d, idle %d, walking %d, turn queued %d, no lock %d, not hit %d, hit %d", calls, idle, walk,
@@ -7820,6 +7837,41 @@ static int fire_turn_test(int verbose)
             printf("%s body 27's sight point is the target's aim point: %.3f off it, %.3f off its place (want under "
                    "0.01 off the point, the place apart)\n",
                    ok ? "  " : "FAIL", off_pt, off_place);
+    }
+    /* The sight's point leads a moving target once the gun is up, with a fire setting
+     * without spread (FUN_0883c298: +0xb10c = 1 and the slot's +0x58 = 0), so the mounts
+     * aim ahead as well. Before 2026-12-27 they aimed where the target was, and a ground
+     * mine thrown at a walker lay up to 1.2 off PPSSPP's place. */
+    for (int setting = 1; setting <= 2; setting++) {
+        static Battle b;
+        sw_setup(&b, 27, 0, 1, 200);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        o->locked = true;
+        o->target = 1;
+        int res = o->base.ops->select_fire(&o->base, sw_range(), 1, 60, setting, 0);
+        float x0 = o->x - 60.0f, y0 = o->y - 60.0f, ahead = 0.0f, side = 0.0f, flight = 0.0f, pace = 0.0f;
+        float speed = battle_weapon_speed(o->weapon[0]);
+        for (int f = 0; f < 120; f++) {
+            e->x = x0 + 0.5f * (float)f; /* 15 a second */
+            e->y = y0;
+            battle_sim_step(&b, SW_DT);
+            for (int i = 0; i < MAX_SHOTS; i++)
+                b.shots[i].live = false;
+            float tp[3];
+            if (o->aiming && o->gun_raise >= 1.0f && battle_aim_point(&b, 1, -1, tp)) {
+                ahead = o->sight_pt[0] - tp[0];
+                side = o->sight_pt[1] - tp[2];
+                flight = hypotf(tp[0] - o->x, tp[2] - o->y) / speed;
+                pace = e->lead_v[0];
+            }
+        }
+        float want = setting == 2 ? pace * flight : 0.0f;
+        bool ok = res == 0 && flight > 0.0f && pace > 10.0f && fabsf(ahead - want) < 1.0f && fabsf(side) < 0.5f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s fire setting %d: the sight's point is %.2f ahead of a target moving at %.1f, %.2f beside it "
+                   "(want %.2f within 1, and under 0.5)\n",
+                   ok ? "  " : "FAIL", setting, ahead, pace, side, want);
     }
     /* The lead's velocity (+0xaf80, the end of FUN_08851d30): the place's last 9
      * frame steps (a ring of 10 that starts as zeros) / 9 x 30 x the main script's

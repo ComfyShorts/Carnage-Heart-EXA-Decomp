@@ -1393,7 +1393,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->alive = o->hp > 0 && !o->wrecked;
         /* "in action" (motion scripts 0x22-0x24, upper body 0x2a-0x2e, reactions
          * 0x57-0x60) from the port's state */
-        c->busy = o->firing >= 0 || o->act == ACT_ATTACK || o->react_left > 0.0f;
+        c->busy = o->firing >= 0 || o->act == ACT_ATTACK || oke_flinching(o);
         c->team = o->side;
         c->target = o->attack_target >= 0 && o->attack_target < BCAM_OKES ? o->attack_target : -1;
         c->lock = o->locked && o->target >= 0 && o->target < BCAM_OKES ? o->target : -1;

@@ -855,6 +855,8 @@ static float weapon_speed(int id)
     return v > 1.0f && v < 10000.0f ? v : 100.0f;
 }
 
+float battle_weapon_speed(int weapon) { return weapon_speed(weapon); }
+
 /* FUN_08840be4, from CBattleOke's 30 Hz update (FUN_0884fa9c) while it's alive and
  * not reeling: during an attack (action category 5) the body turns towards the enemy
  * Attack picked (+0x9f78) by the angle to it, but at most the body table's +0x58
@@ -863,7 +865,7 @@ static void home_tick(Oke *o)
 {
     Oke *e = o->attack_target >= 0 && o->attack_target < o->battle->count ? &o->battle->oke[o->attack_target] : NULL;
     bool attacking = o->act == ACT_ATTACK && o->scripted && o->motion.script >= 0x22 && o->motion.script <= 0x24;
-    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || o->react_left > 0.0f || o->down_left > 0.0f) {
+    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || reacting(o)) {
         o->home_t = 0.0f;
         return;
     }
@@ -2879,7 +2881,7 @@ static int fire_refusal(Oke *o, int slot)
     int w = pick_weapon(o, slot), sc = main_script(o);
     if (w < 0)
         return 0x11;
-    if ((sc >= 0x57 && sc <= 0x60) || reacting(o))
+    if (reacting(o))
         return 5;
     if (o->motion.landing)
         return 7;
@@ -4649,7 +4651,7 @@ static bool action_category(const Oke *o, int cat)
     case 5: return (sc >= 0x22 && sc <= 0x24) || o->act == ACT_ATTACK;
     case 6: return sc == 0x25 || sc == 0x26 || o->act == ACT_DEFEND;
     case 7: return (sc >= 0x27 && sc <= 0x29) || o->act == ACT_SPECIAL;
-    case 8: return (sc >= 0x57 && sc <= 0x60) || reacting(o);
+    case 8: return reacting(o);
     case 0x15: return walk;
     case 0x16: return queued || sc == 5 || sc == 6;
     case 0x17: return walk || jump;
@@ -5506,9 +5508,14 @@ static void oke_sight_step(Oke *o, float dt)
         /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
          * fire state as the last frame left them, so the mounts (FUN_088509bc, later
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
-         * holds what +0x70 had a frame earlier). The game leads the target here when
-         * the gun is up and the slot's +0x58 is 0 (unread); the mounts don't lead. */
-        shot_target(o, -1, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
+         * holds what +0x70 had a frame earlier). With Select and Fire, a raised gun
+         * and a fire setting without spread the point leads the target by the speed of
+         * the sight's weapon (slot 0 without one, FUN_0883c448), so the mounts aim ahead
+         * too. Before 2026-12-27 only the shot led: a mine, which leaves along the
+         * launcher, was thrown at where a walking target had been. A dispenser's speed
+         * is its +0x2c as it stands, in units a frame (FUN_08815ff0). */
+        int aim_slot = o->sight_script >= 0x2f && o->sight_script <= 0x33 ? o->sight_script - 0x2f : 0;
+        shot_target(o, aim_slot, weapon_speed(o->weapon[aim_slot]), &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
         /* FUN_0884a8d4 first: with no aim or fire script in the weapon layer
          * (category 0x1a) the sight holds none (+0x14 = -1) */
         if (!action_category(o, 0x1a))
@@ -5760,7 +5767,16 @@ int oke_option_uses_max(int part)
     return part >= 0 && part < OPTION_PARTS ? word_at(OPTION_USES + 4u * (uint32_t)part, 0) : 0;
 }
 
-static bool reacting(const Oke *o) { return o->down_left > 0.0f || o->react_left > 0.0f; }
+/* FUN_0884cee8 category 8 and FUN_088437d4: the body plays a hit reaction (scripts
+ * 0x57-0x60) or is knocked down. The script alone decides, so orders are taken again the
+ * frame after it ends. Before 2026-12-27 the port counted the frames of all its commands,
+ * which overlap: 1.5 s for a flinch of 0.33 s. react_left serves bodies without scripts. */
+bool oke_flinching(const Oke *o)
+{
+    return o->motion.s ? o->motion.script >= 0x57 && o->motion.script <= 0x60 : o->react_left > 0.0f;
+}
+
+static bool reacting(const Oke *o) { return o->down_left > 0.0f || oke_flinching(o); }
 
 static bool refuses_orders(const Oke *o)
 {
