@@ -17,7 +17,7 @@
 
 #include "oke_script.h"
 
-#define RAG_PARTS OKE_BONES /* the game allows 32 (PARTS_MAX); the port's skeletons stop at 24 */
+#define RAG_PARTS OKE_BONES /* the game's PARTS_MAX */
 #define RAG_BOXES OKE_BOXES
 
 /* The rigid body record the game uses twice: for the whole body (R +0x62f0) and for

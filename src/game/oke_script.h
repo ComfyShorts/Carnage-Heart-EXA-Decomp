@@ -45,7 +45,7 @@ typedef struct OkeScriptCmd {
     uint16_t value, frames;
 } OkeScriptCmd;
 
-#define OKE_BONES 24
+#define OKE_BONES 32 /* the game's PARTS_MAX; Nidhogg (33) has the most, 29 */
 #define OKE_BOXES 32 /* CBattleOke's part box slots at +0x98b0 */
 #define OKE_MOUNTS 6 /* weapon mounts at +0x9790 */
 #define OKE_ATTACKS 4 /* the ATTACK segments at +0x9eb0 (0x30 each) */

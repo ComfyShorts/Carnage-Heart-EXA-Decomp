@@ -518,8 +518,8 @@ is drawn in red. In the camera mode ASSEMBLY shows nothing and reads no buttons.
   The parts themselves keep their size, so they move apart or together. There is no
   undo: load the OKE again. **Cross** goes back.
 - What the battle does with CENTER and SYMMETRY wasn't read for this tool.
-- Port limits: the port draws at most 24 bones, so ADD stops there (the game's limit
-  wasn't read). A bone that is its own parent, or hangs in a loop, isn't drawn.
+- Port limits: the port holds at most 32 bones, so ADD stops there (the game's battles have
+  the same limit, `PARTS_MAX`). A bone that is its own parent, or hangs in a loop, isn't drawn.
 
 ASSEMBLY shows the OKE without any turn of its bones and with its root bone on the grid,
 so its legs are under the grid. It stays that way until MOTION or the next LOAD.
