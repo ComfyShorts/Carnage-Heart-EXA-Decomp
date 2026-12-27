@@ -16,10 +16,16 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** seen missing next to PPSSPP while the thrusters were compared. No other body has more
   than 23.
 - **Real or guess or not tested:** the bones and boxes are the body file's, the limit is the
-  game's (`PARTS_MAX`). Not tested on Windows. Battles with a Nidhogg can go differently: old
-  replays with one may not repeat, and both PCs in Network Play need the same version.
+  game's (`PARTS_MAX`). Windows (2212ea2): 68 battle tests, lockstep, a 1v1 and a 3v3 pass; the
+  tail looks like PPSSPP's standing, walking and in a quick move. A forced knock-down and
+  blow-up in the cloud: the whole tail falls with the body, stays joined and breaks up. Not
+  compared with PPSSPP: the fall. Not looked at on Windows: OKE Configuration, the fall. Battles
+  with a Nidhogg can go differently: old replays with one may not repeat, and both PCs in Network
+  Play need the same version.
 - **Dead ends:** none.
-- **Still wrong:** nothing known.
+- **Still wrong:** nothing known. When a Nidhogg gets up its tail is under the floor for about 0.15
+  seconds. The port with 24 bones did the same, and the game's code reads that way (see
+  `docs/battle.md`, "Knock-down ragdoll").
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_body_bones`; look at a Nidhogg in a
   battle or in OKE Configuration.
 - **Docs updated:** `docs/battle.md`, `docs/mod-features/debug-menu.md`

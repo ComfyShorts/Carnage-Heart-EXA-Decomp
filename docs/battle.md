@@ -2569,6 +2569,12 @@ What parts 1 and 2 port, read from the machine code:
   faces the way its body points (a yaw only) and stands up with script 0x60. On the
   next frame (`FUN_0883e8a8`) the OKE takes the ragdoll's velocity, no spin, that
   facing, and starts the get-up script.
+- **Under the floor while getting up:** the ragdoll's pose has no root offset
+  (`FUN_08a39044`) and `FUN_0883e8a8` puts a body that doesn't fly at the ground's height,
+  so its root bone starts the get-up script on the floor and what hangs below it is under
+  the floor until the script lifts it. It shows on body 33 (Nidhogg): the tail is up to 12
+  units under for about 0.15 s (cloud, a forced knock-down). Read from the code, not
+  compared with PPSSPP.
 
 How the port does it: `battle_sim.c` `rag_begin` / `rag_frame` / `rag_end`. While the
 ragdoll runs, the OKE's place, height, velocity and pose come from it each frame
