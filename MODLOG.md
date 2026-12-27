@@ -6,6 +6,34 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: The last partial program chips
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-chips` (not merged)
+- **What changed:**
+  - Scan for OKE counts OKEs by team and kind; before, it asked whether any enemy was near.
+  - Scan for Obstacles sees the rocks and buildings, with their height; Assess Battle Area
+    knows the map's real size.
+  - Scan for Projectiles tells kinds apart, counts, and leaves out bullets flying away.
+  - Assess Time looks at the time gone or left as asked.
+  - Assess Line of Fire: hills and stage objects count, and only team-mates, not enemies.
+  - Firing Direction: the turn and the elevation were mixed up; both work now.
+  - Move Reticle and Counter-Type Reticle aim up and down.
+  - Input Counter: all 44 sources; heights and headings as in the game.
+  - Fire chips are refused for the game's reasons and in its order.
+  - Alert shows its red frame and arrow and beeps; the editor plays the sound (triangle).
+  - Several rows in the notes said "partial" for chips finished earlier; corrected.
+- **Why:** the owner asked for the partial chips to be checked and finished.
+- **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
+  "Ranges, scans and aiming chips"). Not compared with PPSSPP yet. Windows: not tested. Two
+  older tests were changed because they relied on something the game doesn't do: a target
+  exactly behind isn't in a full-circle range, and a fire setting counts only when the
+  fire script starts. OKEs can fight differently now, saved replays from before can go
+  differently, and in Network Play both PCs need the same build.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "late_chips|counter_chips|hud_radar|battle_"`
+- **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/program-format.md`,
+  `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-26: Battle movement compared with PPSSPP
 
 - **Date:** 2026-12-26

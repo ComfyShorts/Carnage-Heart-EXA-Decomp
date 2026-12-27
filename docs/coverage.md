@@ -31,15 +31,12 @@ them out of the repo. The port reads them from your EBOOT at run time.
   copy of the game's interpreter (`src/game/pgchip.c`). The chip editor can place and
   set every chip, and every value in the 205 shipped programs reads and writes back
   unchanged (`chip_edit_roundtrip`, `pgchip_all_records`).
-- **What each chip makes the robot do is the weak spot.** The interpreter hands each
-  chip to the robot (`CPgChipTarget`), and the robot side is in
-  `src/game/battle_sim.c`. There, 25 of the 53 chips follow the game's code,
-  21 are partial, 6 are the port's own stand-ins, and **1 does nothing** (Set Flying
-  Altitude: its code isn't in the export). The counter chips (shared variables between
-  team-mates, used by many advanced programs) work: 4 fully, 3 partly (see
-  "Counters" below). The target judges, Determine Remaining and the other late chips
-  were added on `claude/project-thread-7e9amh` (see `docs/battle.md`, "The target
-  judges and the other late chips"); none of it is compared with PPSSPP yet.
+- **What each chip makes the robot do follows the game's code** since 2026-12-27, when the
+  last partial chips and stand-ins were finished (`docs/battle.md`, "Ranges, scans and aiming
+  chips"). The interpreter hands each chip to the robot (`CPgChipTarget`), and the robot side
+  is in `src/game/battle_sim.c`. Small gaps left: Activate Option's own sound, and the slide
+  a body without a jump script still makes. What has been compared with PPSSPP is said chip
+  by chip in the tables.
 - **Parts:** choosing, buying and fitting every part works on the menus. In battle,
   the CPU, armour and most weapons have their real effect. Since 2026-12-07 / 12-11
   (PRs 84, 87, 109): energy (fuel) is spent and recharged, engine output and weight
@@ -48,10 +45,9 @@ them out of the repo. The port reads them from your EBOOT at run time.
   [battle-coverage.md](battle-coverage.md), family 10). Set Flying Altitude works
   since 2026-12-13. None of it is compared with PPSSPP frame by frame.
 - Our testing so far covered the first lesson days (steps 2 to 10: buttons, Attack,
-  flow, Rotate, Move). Every chip from those steps is handled except Wait, which is
-  partial. From step 26 on, the lessons unlocked chips that did nothing; since 2026-12-13
-  every chip does something (Set Flying Altitude, step 33, was the last), and several
-  are partial (see the tables).
+  flow, Rotate, Move). Every chip from those steps is handled. From step 26 on, the lessons unlocked chips that did nothing; since 2026-12-13
+  every chip does something (Set Flying Altitude, step 33, was the last), and since
+  2026-12-27 none is partial (see the tables).
 
 ## How the port gets chip behaviour
 
@@ -64,10 +60,9 @@ There are two layers, and they are not equally finished.
    is the game's, checked against all 205 shipped programs (`docs/program-format.md`,
    "Details settled while writing the C version").
 2. **The robot (hand-written, one function per chip).** `src/game/battle_sim.c`, the
-   table at the end of the `CPgChipTarget` section (lines 1336-1388), fills that table
+   table at the end of the `CPgChipTarget` section fills that table
    with one function per chip. Some functions follow the game's `CBattleOke` code with
-   the Ghidra addresses in their comments; some are stand-ins; and several point at
-   `t_zero1` .. `t_zero5` (lines 1144-1151), which do nothing and return 0.
+   the Ghidra addresses in their comments.
 
 Chip behaviour is **not** read from game data at run time. Only the numbers the
 behaviour uses are (per-CPU chip speed, range distances, weapon, bullet and body
@@ -145,16 +140,16 @@ the order the lesson shows them.
 | 0x22 | Quick Rotation | **Handled** (bodies with the scripts) | `FUN_08844a00`; same. The chip's face in the editor is wrong (handoff list) |
 | 0x24 | Defense | **Handled** (length and movement match PPSSPP, damage not compared) | `FUN_08844d1c`: b2 0 plays the body's guard script 0x25, else 0x26; b3 = how many 30ths the guard is held on; damage ×0.7 / ×0.4 for a swing (0x25), ×0.8 (0x26), stagger threshold doubled; `battle_orders` |
 | 0x25 | Special Move | **Handled** (body 1's three match PPSSPP in length and movement, damage not compared) | `FUN_08844db4`: plays the body's own script 0x27 + b2; its attack segments hit as an Attack's do; `battle_orders` |
-| 0x33 | Change Camera View | **Partial** (state only) | `FUN_08847dbc`: the mode request is kept in `Battle.camera_*`; battle.c's camera has only its pursue view, so nothing changes on screen; `late_chips` |
+| 0x33 | Change Camera View | **Handled** | `FUN_08847dbc` / `FUN_0886a4b8`: views 0-6 and "next" turn and zoom the view that follows the OKE you drive (battle.md, "Change Camera View"); a CPU battle's camera isn't the chip's; `late_chips` |
 
 ### Step 16: `tutorial_e`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x29 | Start Reticle | **Handled** | `FUN_0883be40`, all seven values |
-| 0x2A | Move Reticle | **Partial** | yaw from `FUN_0883c0d4`; pitch ignored (shots have no height) |
-| 0x2B | Shoot Reticle | **Partial** | `FUN_08848288`; spread values not applied as scatter |
-| 0x2E | Lock-On | **Partial** | `FUN_088464b0`: lock kept until cancelled; b6/b7 (target choice) ignored |
+| 0x2A | Move Reticle | **Handled** | `FUN_0883c0d4`: direction and elevation (up to 90 either way), absolute or added to where the sight points; `late_chips`. Not compared with PPSSPP yet |
+| 0x2B | Shoot Reticle | **Handled** | `FUN_08848288`: weapon, count and setting; the setting counts only when the fire script starts; refusals as `FUN_08843ba8`; `battle_gun_mount`, `late_chips` |
+| 0x2E | Lock-On | **Handled** | `FUN_088464b0`: team, kind and how to pick; the old lock stays when nothing is found; `battle_targets` |
 | 0x32 | Cancel Lock-On | **Handled** | `FUN_088465dc` |
 
 ### Step 22: `tutorial_g`
@@ -162,45 +157,45 @@ the order the lesson shows them.
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x20 | Jump | **Real** (mostly) | `FUN_08844808`: the direction picks the body's jump script (`0x08bd24c0`: 0-7, 8 on the spot -> scripts 0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF); its 0x20E lifts the body and gravity brings it down; the chip waits for the script (category 0x19). No new orders while off the ground unless the body hovers or flies (`FUN_088437d4`). A body without the script still gets the old 0.6 s slide (port's). Test `battle_jump`; on the spot it matches PPSSPP frame by frame (2026-12-26) |
-| 0x2F | Auto-Rotate to Target | **Stand-in** | turns at a fixed 180°/s instead of playing the turn script |
+| 0x2F | Auto-Rotate to Target | **Handled** (mostly) | `FUN_08847064`: the running turn with its cone, played by the body's turn scripts (battle.md, "Auto Rotate") |
 
 ### Step 26: `tutorial_h`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x0A | Determine Remaining | **Handled** (untested in PPSSPP) | `FUN_088456e4`: rounds left in the readied weapon or slot 1-5, or option slot uses; `late_chips` |
-| 0x0C | Scan for OKE | **Partial** | range shape and distances are the game's; b6/b7 (which OKEs count: enemy, ally, type) ignored, always looks for the nearest enemy |
-| 0x0F | Status Assessment | **Partial** | HP and heat percentages are the game's (`FUN_088462a4`); fuel always reads 100% |
-| 0x2D | Activate Option | **Partial** | `FUN_08844f28`: uses and run time are the game's (refusals 10 / 11 too); the option's effect and sound are not done; the countdown is a guess; `late_chips` |
+| 0x0C | Scan for OKE | **Handled** | `FUN_08854694`: counts the OKEs in the range by team (other, own, both, hidden) and kind, and compares the count; `late_chips`. Not compared with PPSSPP yet |
+| 0x0F | Status Assessment | **Handled** | `FUN_088462a4`: HP, energy and heat percentages; `late_chips`, `battle_energy`. Not compared with PPSSPP yet |
+| 0x2D | Activate Option | **Handled** (its own sound isn't played) | `FUN_08844f28`: uses, run time, refusals 10 / 11; what each option does is ported (PR 109, `battle_options`). Missing: the sound `FUN_089f26c0`. Not compared with PPSSPP yet |
 
 ### Step 29: `tutorial_i`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x0B | Assess Battle Area | **Stand-in** | same as Scan for Obstacles (field edge only) |
-| 0x0D | Scan for Obstacles | **Stand-in** | only the field's edge counts: the battle has no obstacles yet, and rectangles are treated as sectors |
+| 0x0B | Assess Battle Area | **Handled** | `FUN_08845840`: is any of the area off the map? The game's own arc rule for sectors, the corners for rectangles; `late_chips`. Not compared with PPSSPP yet |
+| 0x0D | Scan for Obstacles | **Handled** | the stage's objects by their middle, or within 50 units by the corners of their model, and by the height of their boxes; `late_chips`. Not compared with PPSSPP yet |
 
 ### Step 33: `tutorial_j`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x0E | Scan for Projectiles | **Partial** | enemy shots in range; b6/b7 ignored; shots have no height |
+| 0x0E | Scan for Projectiles | **Handled** | bullets of either team that fly towards the OKE, and mines, by kind (table `0x08bcb1b4`), counted and compared; `late_chips`. Not compared with PPSSPP yet |
 | 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
-| 0x26 | Select and Fire | **Partial** | `FUN_08845038`: weapon slot, shot count, lead; b6 split values partly read |
-| 0x27 | Firing Direction | **Partial** | `FUN_088452c8`; the angle conversion is a stand-in; pitch ignored |
+| 0x26 | Select and Fire | **Handled** | `FUN_08845038`: nearest enemy in the range, weapon, count, setting, refusals; `late_chips`. Not compared with PPSSPP yet |
+| 0x27 | Firing Direction | **Handled** | `FUN_088452c8`: b2 the turn, b3 the elevation, both x 2 degrees; the direction stays fixed in the world; `late_chips`. Not compared with PPSSPP yet |
 | 0x2C | Set Flying Altitude | **Done** | `t_set_altitude`, read from the EBOOT's machine code (`0x08844e54`, not in the Ghidra export): a flying body's altitude +10, -10 or set, kept to 20-100; other bodies get 6. Test `battle_altitude`. Not compared with PPSSPP |
-| 0x34 | Alert | **Partial** (state only) | `FUN_08848474` / `FUN_08900e1c`: display and sound type and time kept on the OKE; nothing drawn or played yet; `late_chips` |
+| 0x34 | Alert | **Handled** | `FUN_08848474` / `FUN_08900e1c`: the red frame and arrow (`FUN_0890099c`) and a beep a second (`FUN_08900c68`), for the watched OKE; `late_chips`, `hud_radar`. Not compared with PPSSPP yet |
 
 ### Step 36: `tutorial_k`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x10 | Action Assessment | **Handled** (not compared with PPSSPP) | `t_judge_action`, `FUN_08846040`: 0-8 the kind of action, 9 no lock, 10-13 options, 14 weapon readied, 15 Auto Rotate, 16-20 which weapon; `battle_orders` |
-| 0x12 | Assess Time | **Stand-in** | b4 / b5 meanings guessed |
-| 0x13 | Assess Target Location | **Partial** | real range test, needs a lock; one enemy at a time |
-| 0x14 | Assess Location From Target | **Partial** | same; b6 ignored |
+| 0x12 | Assess Time | **Handled** | `FUN_088463a8`: the time gone or left, in tenths; `late_chips`. Not compared with PPSSPP yet |
+| 0x13 | Assess Target Location | **Handled** | the lock in the range, seen from the OKE; `late_chips`. Not compared with PPSSPP yet |
+| 0x14 | Assess Location From Target | **Handled** | the OKE in the range, seen from the target's body or (b6 1) its turret; `late_chips`. Not compared with PPSSPP yet |
 | 0x15 | Assess Target Movement | **Handled** (untested in PPSSPP) | `FUN_08846c94` with `FUN_0884cee8`'s categories; the port's stand-in Jump / Defense count by their action kind; `late_chips` |
-| 0x19 | Assess Line of Fire | **Partial** | `FUN_08847320`: OKEs in the way against hit boxes; ground and obstacles never block (flat, none in the battle); the aim point and the team table's fallback are guesses; `late_chips` |
+| 0x19 | Assess Line of Fire | **Handled** | `FUN_08847320`: the ground, OKEs of its own team, the stage's objects; `late_chips`. Not compared with PPSSPP yet |
 
 ### Step 40: `tutorial_l`
 
@@ -216,13 +211,13 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x05 | Input Counter | **Partial** | `FUN_08854c1c`; 40 of the 44 sources (options 0x20-0x23, the uses left, added with Activate Option); `counter_chips`, `late_chips`. Missing: fuel (reads full), the action code 0x10 / 0x15, the sight's elevation; positions and headings use a guessed origin and zero direction |
+| 0x05 | Input Counter | **Handled** | `FUN_08854c1c`, all 44 sources; the random one uses the port's own numbers; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
 | 0x06 | Control Counter (all 19 operations) | **Handled** (untested in PPSSPP) | `FUN_088555ac`; `counter_chips` checks every operation, the clamps and the refusals. Power's base is a guess |
 | 0x07 | Send Counter (to team-mates) | **Handled** (untested in PPSSPP) | `FUN_08847cd0` / `FUN_0881f9b8`; `counter_chips` |
 | 0x08 | Receive Counter | **Handled** (untested in PPSSPP) | `FUN_08847d48` / `FUN_0881f9d0`; `counter_chips`: the team-mate reads it, the enemy doesn't |
 | 0x1A | Assess Counter | **Handled** (untested in PPSSPP) | `FUN_08847c58` / `FUN_08a184f0`; `counter_chips` |
-| 0x28 | Counter-Type Reticle | **Partial** | `FUN_08847b3c`; the direction is real, the elevation isn't simulated (like Move Reticle); `counter_chips` |
-| 0x31 | Counter and Lock-On | **Partial** | `FUN_088475a0`; the range check `FUN_088604e0` has no body in the export, the port uses a +-500 square (a guess); `counter_chips` |
+| 0x28 | Counter-Type Reticle | **Handled** | `FUN_08847b3c`: direction and elevation from two counters; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
+| 0x31 | Counter and Lock-On | **Handled** | `FUN_088475a0`: the OKE number in the counter, within a circle of the search range, in play; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
 
 ### Return (placed by the editor)
 

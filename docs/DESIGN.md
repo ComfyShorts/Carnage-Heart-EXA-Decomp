@@ -2358,6 +2358,23 @@ that asks "what is this OKE doing?" (waiting chips, Action Assessment, the HUD) 
 from the script that plays, so there is no second record that could disagree. Details:
 [battle.md](battle.md), "Orders and the body's scripts".
 
+## How the chips see the battle (2026-12-27)
+
+A chip never looks at the screen: it asks its OKE a question or gives it an order. Three
+rules keep the answers the game's:
+
+1. All range chips use one place test (`in_frame_range` in `battle_sim.c`), and a "frame"
+   (a place, a front and a right-hand side) says whose eyes it looks through: the OKE's, the
+   target's or a turret's. So a fix to the range counts for every chip.
+2. All "at least / at most / equal" chips share one comparison (`compare`, the game's
+   `FUN_08a184f0`), and count or measure first.
+3. All fire chips share one list of reasons to refuse (`fire_refusal`).
+
+The Alert chip is the only one that shows something. The battle rules keep what runs and for
+how long (`Oke.alert_*`); `battle_alert.c` turns it into beeps and `battle.c` draws it, so the
+rules stay the same on both sides of a network battle whoever is watching. Details:
+[battle.md](battle.md), "Ranges, scans and aiming chips".
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

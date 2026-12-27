@@ -724,14 +724,14 @@ and are refused (0xC) without one; source 8 writes 0 instead.
 | 1 | live enemies | real |
 | 2 | seconds elapsed, in tenths (limit - left) | real |
 | 3 | random 0-99999 | real (the port's own generator) |
-| 4 / 5 / 6 | own x, z, height | x, z from the field's centre: a guess about the origin |
-| 7 | own heading, degrees | the port's heading wrapped to +-180: a guess about the zero direction and the sign |
+| 4 / 5 / 6 | own x, z, height | real: from the map's middle; the height counts the ground's |
+| 7 | own heading, degrees | real: 0 looks along +z, so the port's heading + 180, wrapped to +-180 |
 | 8 | target number + 1 | real |
-| 9 / 10 | direction / elevation to the target from the body | clockwise like the sight (a guess about the sign) |
+| 9 / 10 | direction / elevation to the target from the body | real: to the point aimed at |
 | 0x0B-0x0D | target x, z, height | as 4-6 |
 | 0x0E | target heading | as 7 |
 | 0x0F | target body type + 1 | real (`FUN_089ed210`) |
-| 0x10 / 0x15 | target's / own action code (`FUN_0883f15c`) | **not done** (writes 0) |
+| 0x10 / 0x15 | target's / own action code (`FUN_0883f15c`) | real |
 | 0x11 / 0x12 | distance to the target, with / without height | real |
 | 0x13 | seconds left | real |
 | 0x14 | own number + 1 | real |
@@ -739,27 +739,55 @@ and are refused (0xC) without one; source 8 writes 0 instead.
 | 0x19 / 0x1A | own / target speed in km/h, rounded | real (units per second x 3.6) |
 | 0x1B-0x1F | ammo of weapon 1-5, 0 once broken off | real |
 | 0x20-0x23 | `+0xa2a0[n]`: option slot n's uses left | real (Activate Option, see "The target judges and the other late chips") |
-| 0x24 | `+0x9f8c` (500 from the constructor, doubled while an option of type 7 runs) | 500; the doubling isn't done |
+| 0x24 | `+0x9f8c` (500, shorter in a fog, doubled while an option of type 7 runs) | real |
 | 0x25 | 3.14 | real |
 | 0x26 | latched buttons as the chip's 10 bits | real |
 | 0x27 / 0x28 | stick x / y - 128, manual OKE only | real |
-| 0x29 / 0x2A | the sight's direction / elevation | direction real; elevation isn't simulated (0) |
+| 0x29 / 0x2A | the sight's direction / elevation | real |
 | 0x2B | readied weapon + 1 | real |
 
 **Counter and Lock-On (0x31, `FUN_088475a0`).** Counter b2, rounded, / 100, minus 1 is
 an OKE number. If it isn't the OKE itself and passes `FUN_088604e0` (with the size
 `+0x9f8c` = 500 and twice that), it becomes the target; otherwise 0xD. It can lock a
-team-mate. `FUN_088604e0`'s body (`FUN_08820820`) isn't in the export: the port takes a
-square 2 x 500 wide around the OKE (a guess). OKE numbers are the port's `Oke.index`;
+team-mate. The OKE must be in play and within a circle of the search range. OKE numbers are the port's `Oke.index`;
 that the game numbers them in the same order is a guess.
 
 **Counter-Type Reticle (0x28, `FUN_08847b3c`).** Like Move Reticle (`FUN_0883c0d4`) with
 the direction from counter b2 (clamped to +-180 degrees) and the elevation from counter
-b3 (+-90, not simulated); b4 = 1 is relative to where the sight points. Needs a readied
+b3 (+-90); b4 = 1 is relative to where the sight points. Needs a readied
 weapon (0x11).
 
-**Not compared with PPSSPP.** Nothing here has been checked against the game running;
-the test's expected values are worked out by hand from the export.
+What has been compared with PPSSPP: see "Ranges, scans and aiming chips" below.
+
+### Ranges, scans and aiming chips (2026-12-27)
+
+Read again from the export when the last partial chips were finished. Before that the
+port answered most of these with "is an enemy in the range?".
+
+**A range** is a sector or a rectangle in the frame of an OKE (or a turret), and its distances
+go through the game's step table (`0-50` two units a step, then coarser).
+
+- Sector (`FUN_0887e86c`): near <= distance < far, and less than b3 degrees off the direction
+  b5 x 2. The edge itself is outside, so even a sector of 180 to both sides leaves out a
+  target exactly behind. Every range also ends at the search range (`+0x9f8c`: 500, shorter
+  in a fog, doubled by an option).
+- Rectangle (`FUN_0887eab8`): the angles between its corners as seen from the target add up
+  to a full turn (6.2203536 radians or more).
+
+| Chip | What the game asks | Function |
+|---|---|---|
+| 0x0C Scan for OKE | how many OKEs in the range against b7-low, by b7-high (0 at least, 2 equal, else at most). Team b6-low: 0 the other, 1 its own, 2 both and seen up to 50 away in any fog, 3 the ones hidden from it: within 50 but past the search range. Kind b6-high: the movement kind, 5 any, 6 all that don't fly (Lock-On swaps those two, this chip doesn't) | `FUN_08854694` |
+| 0x0E Scan for Projectiles | bullets of **either** team that fly towards the OKE (less than 90 degrees off), and mines whichever way they roll; kind b6 (column `+0x10` of the bullet row, `0x08bcb1a4`; 8 ground mines, 9 aerial mines, 11 all), count as above | see `t_scan_projectiles` |
+| 0x0D Scan for Obstacles | a stage object standing whose middle is in the range, or, within 50 units, any corner of its model's box; and the top of its boxes at least / at most b6 | see `t_scan_obstacles` |
+| 0x0B Assess Battle Area | "yes" when the area isn't wholly on the map. For a sector the game compares the direction of each map side with half the sector's width plus asin(part outside / reach); that arc is narrower than the true one, and the port keeps it. The near distance counts only when the OKE itself is off the map | `FUN_08845840`, `FUN_08862384` |
+| 0x12 Assess Time | b4 1 the time **left** (`+0xd4b78` counts down), else the time gone, in tenths of a second | `FUN_088463a8` |
+| 0x14 Assess Location From Target | b6 1 measures from the target's turret instead of its body | |
+| 0x27 Firing Direction | b2 x 2 degrees round from the front, b3 x 2 up. The direction is fixed in the world when the chip runs. The port had taken b3 for the turn, so a chip set to fire upwards fired sideways | `FUN_088452c8`, `FUN_08841ab8` |
+| 0x2A / 0x28 reticle chips | direction and elevation, the elevation kept to 90 either way | `FUN_0883c0d4` |
+| 0x26, 0x27, 0x2B fire chips | refused in this order: 0x11 no weapon readied, 5 hit or down, 7 just after a hard landing, 8 mount broken off, 9 no rounds; Select and Fire asks for its target after that (0xd). A dash, attack, guard or special move is halted first (refused with 0x12 only when it can't be). The fire setting is taken only when the fire script really starts | `FUN_08843ba8`, `FUN_0884299c` |
+
+Tests: `late_chips` (34 of its checks fail on the code before this change). Not compared with
+PPSSPP yet.
 
 ### The target judges and the other late chips
 
@@ -818,23 +846,18 @@ the live OKEs, of both teams, whose lock is this OKE; "at least" b2.
 the slot has a weapon whose mount bone is broken off. Slots past the body's weapon
 count (body table `+0x18`) read 0. What each ability number means isn't mapped.
 
-**Assess Line of Fire (0x19, `FUN_08847320`), partly.** A segment from the readied
-weapon's mount bone (`+0x9794 + slot x 0x30`), or the body's default bone (`+0x9700`)
-with none readied, to the aim point on the target (`FUN_08841a30`):
+**Assess Line of Fire (0x19, `FUN_08847320`), real (2026-12-27).** "No" without a lock. A
+segment from the readied weapon's bone (WEAPON2's second number, `+0x9794 + slot x 0x30`),
+or the BODYBONE (`+0x9700`) with none readied, to the point aimed at on the target
+(`FUN_08841a30`):
 
-- b2 0: the ground's triangles in the way (`FUN_08860f50`). The battle's ground is
-  flat, so never (port's).
-- b2 1: an OKE in the way (`FUN_088612b0`): live, not itself, of the team that table
-  `0x08bd7804` gives for this OKE's team and choice 0, tested against each OKE's box
-  (`+0xb164`). The port uses the hit boxes (circles of 12 for bodies without them). If
-  the table can't be read the port takes its own team (**guess**: the chip is meant to
-  warn of team-mates in the way).
-- b2 2: the stage's obstacle models (`FUN_08861094`). None in the battle yet, so never.
+- b2 0: the ground in the way (`FUN_08860f50`). The game tests the ground's triangles, the
+  port steps along the segment over its own ground heights.
+- b2 1: an OKE in the way (`FUN_088612b0`): in play, not itself, and of its **own** team
+  (table `0x08bd7804` reads 0, 1, 1, 0): the chip warns of team-mates, not of enemies.
+  Tested against the upright box round each OKE's hit boxes (`+0xb164`).
+- b2 2: one of the stage's objects (`FUN_08861094`), by its boxes.
 - b2 3: any of the three.
-
-The aim point's function (`FUN_0881efcc`) has no body in the export: the port aims at
-the target's bone 0, or 200 ahead along the sight without a lock, and starts from bone
-0 when no weapon is readied (all **guesses**).
 
 **Change Sight Location (0x30, `FUN_088471f0`) and the aim point (2026-12-13).** With
 a lock, stores b2 - 1 at `+0x9f80` (-1 at the start); without one it's refused with 0xC.
@@ -864,22 +887,17 @@ from the slot's muzzle (`+0x30`) to that point / speed, and the led point stays 
 the ground (`FUN_08840018`). The velocity (`+0xaf80`, `FUN_0883f648`) is set at the end of `FUN_08851d30`: the place (`+0x70`) goes into a ring of 10 (`+0xaf90`, index `+0xb0f0`, zeros at the start) and the 9 steps between them are summed / 9 x 30 x the factor of the main script (`0x08bd1a28` by `FUN_0883eff4`, 0x5b while knocked down: 1 walking, 0.3-0.5 in the hit reactions, 0.1 or 0 in others). Port: `lead_velocity_frame`, `Oke.lead_v` (since 2026-12-20; before, the last frame's move x 30, which led a target sliding after a hit too far: shot 5 of the body 27 recording left 0.43 degrees off PPSSPP's).
 Before this the port aimed
 at bone 0's point for every OKE. Not changed: blasts (`FUN_0881f11c` measures to bone 0,
-`FUN_0883d5c0`), mines' child bullets and the Projectile Deflector keep bone 0; Assess
-Line of Fire still aims at bone 0. Test: `battle_aim_part`. Not compared with PPSSPP.
+`FUN_0883d5c0`), mines' child bullets and the Projectile Deflector keep bone 0. Test: `battle_aim_part`. Not compared with PPSSPP.
 
-**Activate Option (0x2D, `FUN_08844f28`), partly.** Option slot b2: 10 with no uses
+**Activate Option (0x2D, `FUN_08844f28`), real but for its sound.** Option slot b2: 10 with no uses
 left, 11 while it still runs; otherwise a use is spent and its timer (`+0xa2b0`) gains
 the part's frames (table `0x08bd600c`) / 30 seconds. At the start each of the body's
 option slots (body table `+0x14`, `FUN_089ed7ac`) gets its part's uses from
 `0x08bd5fe0` (hardware `+0x28c` holds the part numbers, `FUN_0883dc50` in the set-up).
-Input Counter 0x20-0x23 now read the uses left. Not done: the sound it plays
-(`FUN_089f26c0`) and what each option does. Where the timer counts down wasn't found;
-the port counts it down by the frame time (**guess**). Effects seen in the export, for
-later: type 9 tints the body (`0xffffc0c0`) and is what Target Movement 9 asks; type 7
-doubles `+0x9f8c` (the 500 Counter and Lock-On and Input Counter 0x24 use); type 8
-scales something by 0.7 (one running) or 0.4 (two); type 6 takes 20 or 40 off and
-types 2-3 add 10 to a percentage (`FUN_088416dc`, which also uses the HP percentage);
-type 8 is in `FUN_08842760`.
+Input Counter 0x20-0x23 read the uses left. Not done: the sound it plays
+(`FUN_089f26c0`). The timer runs down by the frame time in the OKE's update
+(`FUN_08851d30`). What the options do is ported (see "option parts" in
+`docs/battle-coverage.md`, test `battle_options`).
 
 **Stun (CBattleOke `+0xb144`, `FUN_0883de64`; 2026-12-13).** A hit record with flag 4
 (bullets 6, 7 and 22, of weapons 7, 8 and 23; rate = the record's `+0xc`, bullet row word 3:
@@ -918,12 +936,25 @@ Port: `burn_frame` in `battle_sim.c`, called first in `collision_frame`; test
 flame's acceleration argument is ignored as for the other effects. A real Napalm Rain hit
 isn't in the test (the shell lands short in its set-up). Not compared with PPSSPP.
 
-**Alert (0x34, `FUN_08848474` -> `FUN_08900e1c`), state only.** The OKE's alert object
+**Alert (0x34, `FUN_08848474` -> `FUN_08900e1c`), real (2026-12-27).** The OKE's alert object
 (`+0xb56c`) gets display type b3 and sound type b2, each for b4 seconds; 5 turns that
-one off. The port keeps the state (`Oke.alert_*`, cleared when the time runs out, a
-**guess**) but battle.c draws and plays nothing yet.
+one off. Only the watched OKE's alert is shown and heard.
 
-**Change Camera View (0x33, `FUN_08847dbc`), state only.** The camera manager
+- Picture (`CIndicatorAlert`, `FUN_0890099c`, after the markers and before the warnings):
+  for types 0-3 an arrow out of `alert_arrow` (right, left, up, down), and for every type
+  `alert_frm`, the frame with the word ALERT; places and cut-outs in the table
+  `0x08bf1628`, colour `0xc01f1fff` (red, three quarters solid).
+- Sound (`FUN_08900c68`, in the OKE's update): effect `0x08c1d09c`[type] at once, then again
+  every `0x08bf170c`[type] seconds (1 for all five). A type other than the last one cuts the
+  last beep off (`FUN_08b2797c`) and starts at once; the same type again keeps its rhythm.
+  Switching the view to an OKE whose alert runs beeps at once.
+- The editor's list of alert sounds plays the chosen one with triangle (`FUN_08a7e600`).
+
+Port: `battle_alert.c`, `draw_alert` in `battle.c`. Tests: `hud_radar`, `late_chips`. The
+picture was looked at in the cloud. Not compared with PPSSPP yet, and the
+sounds haven't been heard yet.
+
+**Change Camera View (0x33, `FUN_08847dbc`), real for the view that follows your OKE.** The camera manager
 (`scene + 0xd4800`) gets mode b2 (0-6) with b3 (0-2; 2 takes a distance by the body,
 table `0x08c79120`), or for b2 7 the next mode ((current + 1) mod 7, `FUN_0886a42c`).
 The game ignores it unless the camera follows this OKE. The port keeps the last request
@@ -1005,7 +1036,7 @@ low camera behind Agrios in a stadium.
 | Radar | **Real** (mostly) | See "Battle HUD" below: the round OKE radar (setting 0) and the map radar (setting 1) |
 | CPU / chip window | **Real** (mostly) | See "Battle HUD" below |
 | Weapon window, program log, status text, action text | **Real** (mostly) | See "Battle HUD" at the end (`+0x84`, `+0x90`, `+0x98`, `+0x9c`) |
-| Damage console, counter channel, alerts | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x88`, `+0x8c`, `+0xb4`, `+0xb8`) |
+| Damage console, counter channel | Missing | The indicator manager's other members (`FUN_08915c20`: `+0x88`, `+0x8c`, `+0xb4`, `+0xb8`) |
 | Shots, hits, damage, heat | As before | See the table below |
 | Fuel / energy | **Real** (mostly) | The ENER gauge shows the energy left (`CIndicatorStatus +0x24`, per mille of the start, `FUN_08910860`). How it is spent and what happens at 0: "Energy" below |
 | Bullets and missiles | **Real** (mostly) | `CBattleBulletManager`'s draw (`FUN_0881026c`): each bullet row (`0x08bca59c`, 0x28 a row) names a head model and a second model (`+0`, `+4`; 0x3d = none) from the 61 bullet models `CBulletModelManager` loads (`FUN_0889a1f4`, names at `0x08c7a498`: `effect/ef_*.gmo`, e.g. rockets `ef_wrs00`, the flame `ef_rf_s`). Both are drawn with lighting off at the bullet, turned to its flight (nose down -z), the second scaled by `+8`, rolling at `+0x24` radians a second. Bullets with no model still show as the old line (the mines' child bullets, rows 72-76, did until 2026-12-11: the renderer stopped at row 71). Missiles and rockets (row `+0x1c` > 0) leave a smoke trail (`CMissileSmokeMgr`, `src/game/missile_smoke.c`): a ring of 10 points, one kept every 3 updates at `+0x20` behind the bullet with half its speed; old points slow (×0.9), age out after 0.5 s (0.2 s below width 0.6) and fade; between each two points the model `0x3c` (`ef_msm00`) is stretched along the gap and widened by (1 + age / life) × width (`FUN_08961528`). The smoke is drawn lit by ambient only (`FUN_08961f18`: lighting on, lights 0-3 off, ambient white with the fade's alpha): its material's diffuse is black, so it showed nothing unlit. Not checked against PPSSPP frame by frame: the trail's length and the drift. Bullets fly straight in the world (`FUN_088125e0` moves the position in 3D): a shot's height is its own, not a height over the ground under it, so it no longer rises and dips with the hills (it did before 2026-12-07). The bullets move once a game frame (30 Hz) with the whole frame's step, after the OKEs have fired (`FUN_088689c8`: OKE manager `FUN_08820a14`, dispensers, then `FUN_088125e0`), so a new shot flies a full 1/30 s in the frame it is fired; each frame a bullet first takes its fall and its slowing (`+0x18` a second, down to its least speed), then moves. Before 2026-12-20 the port moved bullets every 60 Hz step and slowed them after the move: a Windows recording of each bullet (body 27, 2026-12-20) showed the port's shots 4.4-4.6 units behind PPSSPP's, so some hits came a step late; a trial build with the 30 Hz bullets hit on frames 46, 70 and 108, as PPSSPP did, but its 9th shot also hit where PPSSPP's missed (the target stood elsewhere; not traced). Port: `shots_frame`, `Battle.shot_clock`; test `battle_muzzle` (each new shot first seen 1/30 s old). Not compared with PPSSPP after the change; one that goes below the ground ends there with its row's ground effect (`+0x10`) and sound (`+0x18`) (`FUN_0881086c`, the collision's hit kind 3 from the map's triangles in `FUN_08813fa4`; the port tests the terrain's height at half-unit steps, `Battle.ground` from `battle.c`). Which OKE a shot hits is still found in the field plane (see below) |
@@ -1054,7 +1085,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Teams and spawn positions | **Real** | up to three OKEs a side (`TEAM_SIZE`, `CTeamDataBase`'s three `CFormationDataBase`). Placement as `CBattleScene` `FUN_08869a28` does it: each member's formation spot (`+0x24`: 0-8) is a point of the 3 × 3 grid at `0x08bd7d10` (x ±60 / 0, z -60 / -120 / -180), scaled by map size / 540 (the size as `CBattleParam +4` holds it, `FUN_0887e2f0`: the battle doesn't check its range, only the menu's setter `FUN_0887e2b8` keeps to 180-540, so an edited save's 900 puts the teams 400 apart as in PPSSPP; the port clamped it to 540 until 2026-12-19, test `battle_map_size`); the enemy team (the game's team 0) keeps the point and faces the centre, yours takes it mirrored (-x, -z) and turned round. A member without a spot takes the free ones in the order at `0x08c3e228` (4, 3, 5, ...: the middle of the second row, then its sides). Arena opponents' spots come from their record (`+0xD4`). **Keeping apart** (ported 2026-12-21): the game places your team first, then the enemy, each in member order, and a place under 16 from a scenery object (`CStageObjectMngr` `+0x6588`, its matrix's x and z) or an OKE placed before (scenery first, then the OKEs in the order they were made) moves until none is: 16 further back from the middle while it is less than half the map size - 32 from the middle line, else 16 to the game's +x. So on small arenas a mate on spot 1 behind a leader on spot 4 ends up behind the leader: PPSSPP (Windows, 2026-12-21) size 90 mate at game (16, 26), size 126 at (0, 46), the port before at (0, 10) / (0, 14), between the leader and the enemy, which the radar showed as a mate in front. The port now adds the scenery before placing (`scene_load_map`, `scenery_start` in `battle.c`); its scenery is the land's nature list only, so the built map's pieces the game also lists aren't checked. Test `battle_map_size` |
 | End of the battle and the winner | **Real** (partly) | the judge (`FUN_088689c8`, every frame) finds the battle over once a team has no OKE left (`FUN_0881f908`: an OKE counts until its wreck's final blast `FUN_0884c24c` clears `+0xb6a8`, so a wreck at 0 HP still counts), every OKE left is out of energy (`FUN_0881ed9c`), at the time limit, or, under Defeat Leader, once a team's leader (member 0, `FUN_0881f860`, same `+0xb6a8` rule) has blown up. From then on it adds the frame time to `+0xd4b8c` while the battle keeps running (the last wreck flies apart, its pieces still fly); after 1 s the stage's lights dim (fade = 1 − (t − 1), light × (fade × 0.8 + 0.2)) and after 2 s the scene ends (`FUN_08864c64`). The port does the same (`Battle.over_t`, `battle_end_fade`; ported 2026-12-11), with a black layer over the 3D view for the dimming. Not ported: `FUN_0881ed54` (OKE manager `+0x80`, team 1 always counted); the time it fell is kept (`+0xd4b94`, -1 while it stands). A team with none left loses. Otherwise the winner follows the Test Program's condition (`CBattleParam +0`, chosen on the Conditions popup, 2026-12-07; `FUN_08874ec0`): 0 Durability Left % (the higher average HP %, destroyed OKEs counting 0, `FUN_0889dfa0`), 1 Remaining OKEs (`FUN_0889e054`), 2 OKEs & Durability (count, then HP %, `FUN_0889e07c`), 3 Defeat Leader (a standing leader beats a fallen one; both fallen: the one that fell later wins, `FUN_0889e0c4`); equal is a draw. The Battle Arena and missions use their own (record `+0x11C`, see "Conditions of the arena and Story Mode") |
 | Damage Settings | **Real** (2026-12-07) | `CBattleParam +0x18 + 4 i` (`FUN_0887e260`), the Test Program only: Knock Down off (i 0) stops every knock-down (the check in `FUN_08851d30`); Weapon Dam. off (1) keeps the HP of the parts on weapon mounts, Armor Dam. off (2) of every other part (`FUN_088412b0`: hits and the wreck's part bursts). The OKE's own HP still drops. **Guess:** the game asks that the mount's weapon is in use (`+0xa300`), the port takes every mount; in a part burst with the part's switch off the port still plays the burst's effect and sound. Obst. Dam. (3, `FUN_08aac39c`) off keeps the scenery's HP (2026-12-11) |
-| Targets with several enemies | **Real** (mostly) | `CBattleOke` keeps two targets: the lock (`+0x9f74`), set only by Lock On (`FUN_088464b0`) and Counter Lock On (`FUN_088475a0`) and cleared by Cancel Lock On (`FUN_088465dc`), and the fire / attack target (`+0x9f78`), set by Select and Fire (`FUN_08845038`, the nearest enemy in its range) and Attack (`FUN_08844a88`: the lock while it is within 50 units and 90 degrees, else the nearest there, `FUN_088424c0`). "The target" that shots and the gun sight's lob use is `+0x9f78` when set, else the lock (`FUN_0883d560`); the gun sight and the judges of the target's place read the lock. Scan for OKE and Auto Rotate change neither. Both are dropped when that OKE is wrecked or over 1.5 x the search range away (`FUN_08840db4`, every frame). Before 2026-12-19 every search chip moved the port's one target, so with several enemies it kept switching. Still stand-ins: with no target the port takes the nearest live enemy (the game has none); Scan for OKE still only asks for the nearest enemy (its team, kind and range options are not ported). Lock On does use its options (2026-12-19): b6's high nibble the team (other / own / any), b7 the movement kind (5 and 6 swapped: 5 not flying, 6 any), b6's low nibble nearest / farthest / least off the facing (`FUN_0881f9ec` / `FUN_0881fb68` / `FUN_0881fd00`), only OKEs nearer than the search range; Auto Rotate is the game's running turn since 2026-12-19 (see the next row). Bullets hit team-mates as in the game (the Collision has no team test, only the shooter's first 0.3 s; 2026-12-19); mines kick team-mates' feet away instead (`FUN_0881504c`), and melee segments hit team-mates too, leaving out only the attacker (2026-12-19, `battle_melee_mate`). With one OKE a side the target is always the other OKE, but two things changed there too: Auto Rotate without a lock is refused (12) and changes nothing (as in the game), and Attack kinds 0-2 now turn the body towards the enemy they picked, as kind 3 did |
+| Targets with several enemies | **Real** (mostly) | `CBattleOke` keeps two targets: the lock (`+0x9f74`), set only by Lock On (`FUN_088464b0`) and Counter Lock On (`FUN_088475a0`) and cleared by Cancel Lock On (`FUN_088465dc`), and the fire / attack target (`+0x9f78`), set by Select and Fire (`FUN_08845038`, the nearest enemy in its range) and Attack (`FUN_08844a88`: the lock while it is within 50 units and 90 degrees, else the nearest there, `FUN_088424c0`). "The target" that shots and the gun sight's lob use is `+0x9f78` when set, else the lock (`FUN_0883d560`); the gun sight and the judges of the target's place read the lock. Scan for OKE and Auto Rotate change neither. Both are dropped when that OKE is wrecked or over 1.5 x the search range away (`FUN_08840db4`, every frame). Before 2026-12-19 every search chip moved the port's one target, so with several enemies it kept switching. Still stand-ins: with no target the port takes the nearest live enemy (the game has none); Scan for OKE counts by team and kind since 2026-12-27. Lock On does use its options (2026-12-19): b6's high nibble the team (other / own / any), b7 the movement kind (5 and 6 swapped: 5 not flying, 6 any), b6's low nibble nearest / farthest / least off the facing (`FUN_0881f9ec` / `FUN_0881fb68` / `FUN_0881fd00`), only OKEs nearer than the search range; Auto Rotate is the game's running turn since 2026-12-19 (see the next row). Bullets hit team-mates as in the game (the Collision has no team test, only the shooter's first 0.3 s; 2026-12-19); mines kick team-mates' feet away instead (`FUN_0881504c`), and melee segments hit team-mates too, leaving out only the attacker (2026-12-19, `battle_melee_mate`). With one OKE a side the target is always the other OKE, but two things changed there too: Auto Rotate without a lock is refused (12) and changes nothing (as in the game), and Attack kinds 0-2 now turn the body towards the enemy they picked, as kind 3 did |
 | Auto Rotate (chip 0x2F) | **Real** (mostly, 2026-12-19) | The chip (`FUN_08847064`) is refused (12) without a lock (`+0x9f74`, `FUN_08843708`); otherwise it turns the running mode (`+0xb118`) off, and on again when b6 is 1, with a cone b3 x 2 degrees wide (`+0xb124`) round the direction b5 x 2 degrees (`+0xb128`); the range's distances aren't used. Each 30 Hz frame with energy and not stunned, before the attack homing, `FUN_088503e4` checks the target (`FUN_0883d560`) against the cone (`FUN_088206b4` -> `FUN_0887e86c`: in play, under 4096 across the ground, less than half the width off the facing turned by the direction). Outside, the speed is 20 (`+0xb12c`) x min(1, \|2a\| / pi), a the angle to it: during a move (scripts 1-4, 7-10, 0x18-0x1f) with no turn queued it is a one-frame turning push (vtable `+0x1fc` / `+0x1f4`, `FUN_088485cc` / `FUN_088484f8`); standing, the turn script 5 / 6 starts with the observer on the whole degrees (`FUN_088447a4`), renewed each frame while that turn (`+0xb11c`) plays. Inside, or with the mode off, the turn it started stops (SetScript 0). A body script change (SetScript `FUN_0883ed94` -> `FUN_0884321c` -> vtable `+0x1ec` with 1, `FUN_08849334`; same script = no change) ends every push the old script left running: the six pushes (`+0xb630`), both turning pushes (`+0xb670` / `+0xb674`), the planted feet (`+0xb5a8`), the brake (`+0xb67c` / `+0xb680`) and the armed attack segments (`+0xa604`); the spin itself is kept, so the body coasts on it. Before PR 205 (2026-12-19) the port let them play out: a stop right after the turn script's push (pc 2) turned about 20 degrees past the stop, on Windows 146 against PPSSPP's 126.5 (cone 15 round straight back, target 45 degrees right); now about 7 (`battle_auto_rotate`, stop at 127.2, ends 133.9). Not ported from `FUN_08849334`: `+0x20` / `+0x24` and, for scripts 0x27-0x29, the records at `+0xa308`. Losing the lock (Cancel Lock On, which is also refused (12) without one, or the 1.5 x search range rule) turns the mode off, and a Jump in that mode drops a queued turn. Test `battle_auto_rotate`. **Turning while firing** (2026-12-19, same function): while the weapon the sight holds (`+0x14` - 0x2f, `FUN_0883c448`; slot 1 when it holds none) has rounds to fire (`FUN_088418f8` -> `FUN_0883a4d8`: ammunition `+0x44` and rounds asked `+0x48` or loaded `+0x4c`) and the body may turn for it (`FUN_08841980`), the body turns to the target with or without Auto Rotate: always a one-frame turning push, at body table `+0x38` x 0.2 (`FUN_089ed880`) x min(1, \|2a\| / pi), direction 0. `FUN_08841980` allows it for a body without a TURRET line (`+0x96fc` 0: bodies 25, 27 and 28 among those checked), and for a turret body only while the weapon layer plays a fire script 0x2a-0x2e (category 4), the sight isn't held (`+0x18`) and the sight's weapon is a launcher (ability 9, `FUN_08842950`): most bodies have a turret, so their guns don't turn them, their launchers do. Firing Direction (fire control state 3, mode 3, `FUN_0883c488`) cancels any turn unless `FUN_08841980` allows it, and the angle is then measured to its direction (`+0x40`). That direction is the body's facing turned by the chip's angles once, at the chip (`FUN_08841ab8`), so it stays put in the world (before 2026-12-19 the port turned it with the body). The port keeps one firing slot, so "rounds to fire" means that slot is the sight's one. **Frame order** (2026-12-19): each game frame runs every OKE's sight and this turn (`FUN_0883e8a8` -> `FUN_0884fa9c`), then every OKE's chips (`FUN_0883eb2c` -> `FUN_08840494`), then every OKE's scripts, physics and shots (`FUN_0884c818`), so the turn reads the fire chip's and the scripts' work one frame late; and a launcher's `0x20b` loads its volley inside the script run (`FUN_088597e8` -> `FUN_0885910c` -> `FUN_08848a68`), so the frame after it finds no rounds and the push stops. The port ran its chips before the turn and loaded the volley in the next frame's shots, so Ferdiad's launcher pushed 14 frames where PPSSPP pushes 12 and turned to 51.5 degrees, not 45 (Windows, frame by frame). Now the turn reads the fire state as the last frame left it (PR 209's `fire_turn_latch`; since 2026-12-19, after PR 211, the port runs every OKE's sight phase before the chips, `oke_sight_step`, so it reads it live), and the shots run after the scripts and physics in each frame (`fire_step` after `oke_motion_step`, as `FUN_08851d30` after `FUN_08859390` / `FUN_088407a0`), so the volley loads in the `0x20b`'s frame. After PR 209 the turn still started one frame later than PPSSPP's (Windows, frame by frame): the port ran the chips every 60 Hz step, so a fire chip could act half a frame before the game's frame; now the chips run on the same 30 Hz frames (`Oke.chip_clock`, test `battle_chip_frames`). Not changed: the other sight work (target, Start Reticle, Firing Direction) still reads this frame's chips; since that shot order (2026-12-19, after PR 210) a `0x20b` arms a gun and a launcher's `0x20b 0` fires its volley in the command's own frame, and a fire script's closing `0x208 1` holds through the frame of the last shot (it sees the rounds as the last frame's shots left them): body 27's gun script lasted 35 frames, PPSSPP 36 (test `battle_fire_turn`). Test `battle_fire_turn` (the frame count checked in the cloud; not compared with PPSSPP since the change). **The angle** (since 2026-12-20) is measured from the OKE's place to the target's aim point `+0xaf60`, which `FUN_0884fa9c` refreshes just before (`FUN_08841a30` -> `FUN_0881efcc` -> `FUN_0883e2c4` with no shooter, so no lead): the centre of the target's BODYBONE boxes, or of the sight location's mount while no fire target `+0x9f78` is set (`FUN_0883d598`). Before, the port measured to the target's place; PPSSPP's pushes on body 27 were all 0.0146 rad/s² (0.091° of angle) above the port's, and Ferdiad's launcher turn ended 0.09° past the place in PPSSPP and on it in the port. The cone test still uses the place (`FUN_088206b4` passes the target's `+0x70`). Test `battle_fire_turn` (a body 1 target side on: settles 0.10° off its place, on its aim point). Not tested on Windows, not compared with PPSSPP after the change. **Not ported:** the status check of the mode (`FUN_08846040` case 0xf) isn't ported. Not compared with PPSSPP |
 | Watched OKE | **Real** (mostly) | the camera and the HUD follow your leader, or your manual OKE. While no OKE is manual, L and R step through every OKE on the field, and in the Manual camera the left stick does (`0x08865290`). The game's own next / previous (`FUN_08863e68` / `FUN_08863d30`) isn't read, so dead OKEs aren't skipped |
 | Time limit | **Real** | Test Time (30-300 s, `CBattleParam +8`) or the arena record's `+0x114` (90-120 s); `Battle.time_limit` |
@@ -1583,7 +1614,7 @@ Not played yet:
 - mines and dispensers (`0x08bcb8e4` + row × 0x34, FUN_08816014), their child shots;
 - the body's movement sounds (walking, jumps, landing, turning: FUN_089f224c ..
   FUN_089f293c, the same table's other columns), the system effects used in battle
-  (`SE_BTL_080`, `092`..`096`), and the HUD and alert sounds;
+  (`SE_BTL_080`, `092`..`096`), and the HUD sounds (the Alert chip's beep plays since 2026-12-27);
 
 The battle music plays: at the start the battle list's next track (CBgmPlayer
 FUN_0888dfb0, called from the battle scene FUN_088754d8; Battle Mode's battles don't
@@ -1621,7 +1652,7 @@ in a corner of the field away from the others.
 - **Effects**: the effect library plays the muzzle flashes, hit sparks, part bursts
   and blasts with the game's models (see "Effects, explosions"), and bullets' ground hits; dust,
   thrusters and the flamethrower billboards aren't ported.
-- **HUD**: the other indicator windows (counter channel, alerts), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
+- **HUD**: the other indicator windows (counter channel), the target ring, the radar's beams (list 2) and dispenser items (list 3) and the gun sight's movement. The parts table is at `0x00476398` (64 names, `CBsPicture`,
   `FUN_08895e2c` / `FUN_08895f64`).
 - **Sound**: the gun reports, launches, hits, swings, melee hits, wreck bursts and
   blasts, bullets' ground hits and the music play ("Battle sounds"); the movement
