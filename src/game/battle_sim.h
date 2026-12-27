@@ -162,7 +162,9 @@ typedef struct Oke {
     float aim_angle;   /* Firing Direction: world heading of its direction, degrees */
     float aim_pitch;   /* and its angle up */
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
-    float raised_t;    /* +0xaf7c: seconds the gun has been fully raised */
+    bool settled;      /* +0xaf78: the raised gun's mounts have reached their goal */
+    float settled_t;   /* +0xaf74: seconds settled */
+    float raised_t;    /* +0xaf7c: seconds raised but still turning */
     /* The gun aiming (CBattleOke::UpdateTurret, FUN_088509bc): the weight of the
      * aiming turns (+0xb108, 0..1), each mount's pitch and yaw (+0xa324 / +0xa328 in
      * each 0x80 slot) and the turret's yaw (+0xaf70), radians. */

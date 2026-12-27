@@ -22,10 +22,16 @@ requests on GitHub are the record of what reached `main`.
   - Input Counter: all 44 sources; heights and headings as in the game.
   - Fire chips are refused for the game's reasons and in its order.
   - Alert shows its red frame and arrow and beeps; the editor plays the sound (triangle).
+  - Found by the comparison: the sight goes up to 90 degrees (it stopped at 89.5), and a
+    Firing Direction shot leaves as soon as the gun has settled, 5 frames sooner.
   - Several rows in the notes said "partial" for chips finished earlier; corrected.
 - **Why:** the owner asked for the partial chips to be checked and finished.
 - **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
-  "Ranges, scans and aiming chips"). Not compared with PPSSPP yet. Windows: not tested. Two
+  "Ranges, scans and aiming chips"). Compared with PPSSPP on Windows (2026-12-27): 12 chips
+  match, with the small differences listed there. Not compared: Scan for Obstacles, Counter
+  and Lock-On, Select and Fire's refusals, hills and stage objects, the Alert sound. Windows
+  port: 64 battle tests pass on the version before the Firing Direction timing fix; full
+  battles and that fix: not tested. Two
   older tests were changed because they relied on something the game doesn't do: a target
   exactly behind isn't in a full-circle range, and a fire setting counts only when the
   fire script starts. OKEs can fight differently now, saved replays from before can go

@@ -147,7 +147,7 @@ the order the lesson shows them.
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x29 | Start Reticle | **Handled** | `FUN_0883be40`, all seven values |
-| 0x2A | Move Reticle | **Handled** | `FUN_0883c0d4`: direction and elevation (up to 90 either way), absolute or added to where the sight points; `late_chips`. Not compared with PPSSPP yet |
+| 0x2A | Move Reticle | **Handled** | `FUN_0883c0d4`: direction and elevation (up to 90 either way), absolute or added to where the sight points; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x2B | Shoot Reticle | **Handled** | `FUN_08848288`: weapon, count and setting; the setting counts only when the fire script starts; refusals as `FUN_08843ba8`; `battle_gun_mount`, `late_chips` |
 | 0x2E | Lock-On | **Handled** | `FUN_088464b0`: team, kind and how to pick; the old lock stays when nothing is found; `battle_targets` |
 | 0x32 | Cancel Lock-On | **Handled** | `FUN_088465dc` |
@@ -164,7 +164,7 @@ the order the lesson shows them.
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x0A | Determine Remaining | **Handled** (untested in PPSSPP) | `FUN_088456e4`: rounds left in the readied weapon or slot 1-5, or option slot uses; `late_chips` |
-| 0x0C | Scan for OKE | **Handled** | `FUN_08854694`: counts the OKEs in the range by team (other, own, both, hidden) and kind, and compares the count; `late_chips`. Not compared with PPSSPP yet |
+| 0x0C | Scan for OKE | **Handled** | `FUN_08854694`: counts the OKEs in the range by team (other, own, both, hidden) and kind, and compares the count; `late_chips`. Matches PPSSPP (88 of 89 answers, one exactly on the edge) (`docs/battle.md`) |
 | 0x0F | Status Assessment | **Handled** | `FUN_088462a4`: HP, energy and heat percentages; `late_chips`, `battle_energy`. Not compared with PPSSPP yet |
 | 0x2D | Activate Option | **Handled** (its own sound isn't played) | `FUN_08844f28`: uses, run time, refusals 10 / 11; what each option does is ported (PR 109, `battle_options`). Missing: the sound `FUN_089f26c0`. Not compared with PPSSPP yet |
 
@@ -172,30 +172,30 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x0B | Assess Battle Area | **Handled** | `FUN_08845840`: is any of the area off the map? The game's own arc rule for sectors, the corners for rectangles; `late_chips`. Not compared with PPSSPP yet |
+| 0x0B | Assess Battle Area | **Handled** | `FUN_08845840`: is any of the area off the map? The game's own arc rule for sectors, the corners for rectangles; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x0D | Scan for Obstacles | **Handled** | the stage's objects by their middle, or within 50 units by the corners of their model, and by the height of their boxes; `late_chips`. Not compared with PPSSPP yet |
 
 ### Step 33: `tutorial_j`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x0E | Scan for Projectiles | **Handled** | bullets of either team that fly towards the OKE, and mines, by kind (table `0x08bcb1b4`), counted and compared; `late_chips`. Not compared with PPSSPP yet |
+| 0x0E | Scan for Projectiles | **Handled** | bullets of either team that fly towards the OKE, and mines, by kind (table `0x08bcb1b4`), counted and compared; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x11 | Random Branching | **Handled** (untested) | percentage; uses the port's own random numbers, so exact rolls differ from the game |
 | 0x26 | Select and Fire | **Handled** | `FUN_08845038`: nearest enemy in the range, weapon, count, setting, refusals; `late_chips`. Not compared with PPSSPP yet |
-| 0x27 | Firing Direction | **Handled** | `FUN_088452c8`: b2 the turn, b3 the elevation, both x 2 degrees; the direction stays fixed in the world; `late_chips`. Not compared with PPSSPP yet |
+| 0x27 | Firing Direction | **Handled** | `FUN_088452c8`: b2 the turn, b3 the elevation, both x 2 degrees; the direction stays fixed in the world; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x2C | Set Flying Altitude | **Done** | `t_set_altitude`, read from the EBOOT's machine code (`0x08844e54`, not in the Ghidra export): a flying body's altitude +10, -10 or set, kept to 20-100; other bodies get 6. Test `battle_altitude`. Not compared with PPSSPP |
-| 0x34 | Alert | **Handled** | `FUN_08848474` / `FUN_08900e1c`: the red frame and arrow (`FUN_0890099c`) and a beep a second (`FUN_08900c68`), for the watched OKE; `late_chips`, `hud_radar`. Not compared with PPSSPP yet |
+| 0x34 | Alert | **Handled** | `FUN_08848474` / `FUN_08900e1c`: the red frame and arrow (`FUN_0890099c`) and a beep a second (`FUN_08900c68`), for the watched OKE; `late_chips`, `hud_radar`. The picture matches PPSSPP, the sound is not checked (`docs/battle.md`) |
 
 ### Step 36: `tutorial_k`
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
 | 0x10 | Action Assessment | **Handled** (not compared with PPSSPP) | `t_judge_action`, `FUN_08846040`: 0-8 the kind of action, 9 no lock, 10-13 options, 14 weapon readied, 15 Auto Rotate, 16-20 which weapon; `battle_orders` |
-| 0x12 | Assess Time | **Handled** | `FUN_088463a8`: the time gone or left, in tenths; `late_chips`. Not compared with PPSSPP yet |
-| 0x13 | Assess Target Location | **Handled** | the lock in the range, seen from the OKE; `late_chips`. Not compared with PPSSPP yet |
-| 0x14 | Assess Location From Target | **Handled** | the OKE in the range, seen from the target's body or (b6 1) its turret; `late_chips`. Not compared with PPSSPP yet |
+| 0x12 | Assess Time | **Handled** | `FUN_088463a8`: the time gone or left, in tenths; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
+| 0x13 | Assess Target Location | **Handled** | the lock in the range, seen from the OKE; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
+| 0x14 | Assess Location From Target | **Handled** | the OKE in the range, seen from the target's body or (b6 1) its turret; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x15 | Assess Target Movement | **Handled** (untested in PPSSPP) | `FUN_08846c94` with `FUN_0884cee8`'s categories; the port's stand-in Jump / Defense count by their action kind; `late_chips` |
-| 0x19 | Assess Line of Fire | **Handled** | `FUN_08847320`: the ground, OKEs of its own team, the stage's objects; `late_chips`. Not compared with PPSSPP yet |
+| 0x19 | Assess Line of Fire | **Handled** | `FUN_08847320`: the ground, OKEs of its own team, the stage's objects; `late_chips`. Matches PPSSPP on flat ground; hills and objects not compared (`docs/battle.md`) |
 
 ### Step 40: `tutorial_l`
 
@@ -211,12 +211,12 @@ the order the lesson shows them.
 
 | Type | Chip | Status | Evidence |
 |---|---|---|---|
-| 0x05 | Input Counter | **Handled** | `FUN_08854c1c`, all 44 sources; the random one uses the port's own numbers; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
+| 0x05 | Input Counter | **Handled** | `FUN_08854c1c`, all 44 sources; the random one uses the port's own numbers; `counter_chips`, `late_chips`. Part of the sources compared with PPSSPP: they match but for small differences in height and speed (`docs/battle.md`) |
 | 0x06 | Control Counter (all 19 operations) | **Handled** (untested in PPSSPP) | `FUN_088555ac`; `counter_chips` checks every operation, the clamps and the refusals. Power's base is a guess |
 | 0x07 | Send Counter (to team-mates) | **Handled** (untested in PPSSPP) | `FUN_08847cd0` / `FUN_0881f9b8`; `counter_chips` |
 | 0x08 | Receive Counter | **Handled** (untested in PPSSPP) | `FUN_08847d48` / `FUN_0881f9d0`; `counter_chips`: the team-mate reads it, the enemy doesn't |
 | 0x1A | Assess Counter | **Handled** (untested in PPSSPP) | `FUN_08847c58` / `FUN_08a184f0`; `counter_chips` |
-| 0x28 | Counter-Type Reticle | **Handled** | `FUN_08847b3c`: direction and elevation from two counters; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
+| 0x28 | Counter-Type Reticle | **Handled** | `FUN_08847b3c`: direction and elevation from two counters; `counter_chips`, `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x31 | Counter and Lock-On | **Handled** | `FUN_088475a0`: the OKE number in the counter, within a circle of the search range, in play; `counter_chips`, `late_chips`. Not compared with PPSSPP yet |
 
 ### Return (placed by the editor)
@@ -231,7 +231,8 @@ Done on `claude/project-thread-r2vkex`. Each OKE has 8 counters holding value x 
 and each team shares 8 channels (`docs/battle.md`, "Counters"). The pure arithmetic is
 `src/game/pgcounter.c`; the chips are in `battle_sim.c`. `chexa-counter-test` (ctest
 `counter_chips`, no disc needed) checks every Control Counter operation and runs each
-chip in a small battle. None of it has been compared with PPSSPP yet.
+chip in a small battle. Compared with PPSSPP: part of Input Counter's sources and
+Counter-Type Reticle (2026-12-27); the others not yet.
 
 ### In the chip editor (all chips)
 

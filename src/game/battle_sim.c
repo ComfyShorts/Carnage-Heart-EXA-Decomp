@@ -3280,10 +3280,9 @@ static bool is_launcher(int weapon)
  * launcher, for fire setting 1 (the only one whose +0x14 value, 0x08bd1bc4, is 0)
  * and while the body plays scripts 0x27-0x29 (FUN_0884cee8 category 7, the bodies'
  * burst-fire actions). Otherwise the gun must be fully raised (+0xb10c) and, for
- * Firing Direction (state 3, mode 3), it must have settled on the direction for 2
- * frames (+0xaf78 / +0xaf74) or have been up for (8 - 2) / 30 s (+0xaf7c,
- * 0x08bd1bcc - 0x08bd1bc4). The port has no separate turret angle, so Firing
- * Direction always waits the 0.2 s (stand-in). */
+ * Firing Direction (state 3, mode 3), the mounts must have settled on the direction
+ * for 2 frames (+0xaf78 / +0xaf74), or have been raised and still turning for
+ * (8 - 2) / 30 s (+0xaf7c, 0x08bd1bcc - 0x08bd1bc4). */
 static bool may_fire(const Oke *o, int w)
 {
     if (o->motion.mod_add[1] == word_at(FIRE_SETTING_ADD + 4u, 0) && o->fire_setting == 1)
@@ -3295,8 +3294,8 @@ static bool may_fire(const Oke *o, int w)
         return true;
     if (o->gun_raise < 1.0f)
         return false;
-    if (o->aiming && o->aim_mode == 3 && o->raised_t < 6.0f / 30.0f)
-        return false;
+    if (o->aiming && o->aim_mode == 3)
+        return o->settled ? o->settled_t >= 0.06666667f : o->raised_t >= 6.0f * 0.033333335f;
     return true;
 }
 
@@ -3555,15 +3554,19 @@ static void update_turret(Oke *o, float dt)
          * mount takes its goal at once instead of easing to it */
         bool snap = o->aim_snap;
         o->aim_snap = false;
+        float pitch_goal = pitch;
         pitch = clampf(pitch, lim[0][0], lim[1][0]);
         float p = snap ? pitch : turn_towards(o->mount_turn[i][0], pitch, near, step * 4.0f, dt);
         o->mount_turn[i][0] = p = clampf(p, lim[0][0], lim[1][0]);
+        if (fabsf(pitch_goal - p) > 10.0f * DEG) /* the goal before its limits */
+            o->settled = false;
         /* the yaw again in the frame turned by the pitch (the second FUN_0887f078) */
         float qx[4], qy[4], q[4];
         quat_axis(p, 0, qx);
         float c = cosf(p), s = sinf(p);
         float v2[3] = {v[0], c * v[1] + s * v[2], -s * v[1] + c * v[2]};
         yaw = atan2f(v2[0], v2[2]);
+        float yaw_goal = yaw;
         /* a yaw on or past either limit goes to 179.9 degrees, so the clamp puts it
          * on the upper limit, whichever side it left by (a bone with both yaw limits
          * 0 has no yaw) */
@@ -3572,6 +3575,8 @@ static void update_turret(Oke *o, float dt)
         yaw = clampf(yaw, lim[0][1], lim[1][1]);
         float y = snap ? yaw : turn_towards(o->mount_turn[i][1], yaw, near, step * 4.0f, dt);
         o->mount_turn[i][1] = y = clampf(y, lim[0][1], lim[1][1]);
+        if (fabsf(yaw_goal - y) > 10.0f * DEG)
+            o->settled = false;
         quat_axis(y, 1, qy);
         quat_mul(qx, qy, q);
         memcpy(m->ext_q[bone], q, sizeof q);
@@ -5015,7 +5020,8 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     o->lead_ok = false;
     o->gun_raise = o->sight_hold = 0.0f;
     o->raise_rate = 2.0f * (float)word_at(bt + 0x38, 160) / 100.0f; /* FUN_089ed880 */
-    o->raised_t = 0.0f;
+    o->settled = false;
+    o->settled_t = o->raised_t = 0.0f;
     o->pod_slot = 4;
     o->pod_rounds = o->pod_weapon = 0;
     /* FUN_089eec7c(FUN_089ed6b0): the body's energy x the card's Energy setting. */
@@ -5333,9 +5339,23 @@ static void oke_sight_step(Oke *o, float dt)
          * step x 2 x body +0x38 / 100 while the fire control is in state 3 and drops
          * to 0 at once otherwise. */
         o->gun_raise = o->aiming ? fminf(1.0f, o->gun_raise + o->raise_rate / 30.0f) : 0.0f;
+        /* The mounts have settled (+0xaf78) once the gun is up, every aimed mount is
+         * within 10 degrees of its goal and the turret turned less than 1 degree this
+         * frame. The two clocks count the settled (+0xaf74) and the unsettled time
+         * (+0xaf7c, which a settled frame leaves alone); a lowered gun clears both. */
+        float turret_was = o->turret_turn;
+        o->settled = o->gun_raise >= 1.0f;
         update_turret(o, 1.0f / 30.0f);
+        if (o->gun_raise < 1.0f) {
+            o->settled_t = o->raised_t = 0.0f;
+        } else if (!o->settled || fabsf(turret_was - o->turret_turn) >= 1.0f * DEG) {
+            o->settled = false;
+            o->settled_t = 0.0f;
+            o->raised_t += 1.0f / 30.0f;
+        } else {
+            o->settled_t += 1.0f / 30.0f;
+        }
     }
-    o->raised_t = o->gun_raise >= 1.0f ? o->raised_t + dt : 0.0f;
 }
 
 static void rag_frame(Oke *o, float dt);

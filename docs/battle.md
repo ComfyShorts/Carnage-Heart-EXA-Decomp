@@ -786,15 +786,40 @@ go through the game's step table (`0-50` two units a step, then coarser).
 | 0x2A / 0x28 reticle chips | direction and elevation, the elevation kept to 90 either way | `FUN_0883c0d4` |
 | 0x26, 0x27, 0x2B fire chips | refused in this order: 0x11 no weapon readied, 5 hit or down, 7 just after a hard landing, 8 mount broken off, 9 no rounds; Select and Fire asks for its target after that (0xd). A dash, attack, guard or special move is halted first (refused with 0x12 only when it can't be). The fire setting is taken only when the fire script really starts | `FUN_08843ba8`, `FUN_0884299c` |
 
-Tests: `late_chips` (34 of its checks fail on the code before this change). Not compared with
-PPSSPP yet.
+**When a Firing Direction shot leaves** (`FUN_0884114c`, `FUN_088509bc`). The gun must be
+fully raised, and then either the mounts have been settled for 2 frames (every aimed mount
+within 10 degrees of its goal, the turret turning less than 1 degree a frame; `+0xaf78`,
+`+0xaf74`), or they have been turning for 0.2 s with the gun up (`+0xaf7c`), as with a
+direction the mount can't reach. The port always waited the 0.2 s, so the chip took 17
+frames instead of 12. Test `battle_gun_mount`.
+
+Tests: `late_chips` (34 of its checks fail on the code before this change).
+
+**Compared with PPSSPP** (Windows, 2026-12-27). Test OKEs with one answer after another, an
+Agrios on flat ground against an OKE that stands still, one battle for each program:
+
+| Chip | Result |
+|---|---|
+| Scan for OKE (0x0C) | 88 of 89 answers the same. The other is a target exactly on the edge of a 20 degree half-width sector, where the last digit of the sine decides |
+| Assess Battle Area (0x0B) | all 56 the same |
+| Scan for Projectiles (0x0E) | all 267 the same |
+| Assess Target Location (0x13), Location From Target (0x14), Line of Fire (0x19) | all 57 the same; no hill or stage object was in the way |
+| Assess Time (0x12) | 20 of 22; the other two asked for 250 s left, and the PPSSPP battle was 120 s long, the port's 600 s |
+| Move Reticle (0x2A), Counter-Type Reticle (0x28) | all the same, after one fix: the sight itself goes to 90 up, the port stopped at 89.5 |
+| Input Counter (0x05) | sources 4, 5, 9, 11, 12, 14-18, 21 and 36 the same. The heights (6, 13) are 0.26-0.4 higher in PPSSPP and sink a little in a walk, so the elevation (10) is up to 0.04 degrees off; the walking speed (25) read 87 against 90 km/h in the frame looked at; a half turn is -179.99 against -180. The other sources weren't looked at |
+| Firing Direction (0x27) | all five shots take 12 frames, after the fix above. PPSSPP's straight shot hit and the other four missed. In the port the straight one hits in 114 of 200 battles with different random numbers (the bullet's own spread; it passes the edge of the drone's box) and the other four never |
+| Alert (0x34) | the five pictures and "off" the same; the sound wasn't checked |
+
+Not compared: Scan for Obstacles (0x0D), Counter and Lock-On (0x31), Select and Fire's new
+refusals (0x26), hills and stage objects.
 
 ### The target judges and the other late chips
 
 Ten chips that did nothing before (branch `claude/project-thread-7e9amh`). Each is
 written from its `CPgChipTarget` slot in the Ghidra export; the parts the export
 doesn't show are marked **guess**. Test: `chexa-chip-judge-test` (ctest `late_chips`,
-no disc needed). **None of it has been compared with PPSSPP.**
+no disc needed). Only Assess Line of Fire and Alert have been compared with PPSSPP (see
+the table above).
 
 "The lock" below is `CBattleOke +0x9f74`: the OKE Lock-On or Counter and Lock-On
 picked. Without one, `FUN_08843708` returns 0xC and the judges answer "no". In the
