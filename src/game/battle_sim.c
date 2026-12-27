@@ -6391,25 +6391,25 @@ static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES])
     return n;
 }
 
+/* FUN_08b0c9a8 as FUN_0883f7e0 calls it: a box's matrix has its scaled axes as rows,
+ * and the half size on field axis r is added up along row r, not down column r as the
+ * true box round it would need. The two agree when the box isn't turned or its sides are
+ * equal; otherwise the game's is somewhat smaller or larger. The game's own slip:
+ * the wall, the pair search, the blocked sight and the lock-on marker all use it. */
 void oke_bounds(const Oke *o, float lo[3], float hi[3])
 {
     OkeObb box[OKE_BOXES];
     int n = field_boxes(o, box);
     bool any = false;
     for (int i = 0; i < n; i++)
-        for (int k = 0; k < 8; k++) {
-            float p[3];
-            for (int r = 0; r < 3; r++)
-                p[r] = box[i].c[r] + ((k & 1) ? 1.0f : -1.0f) * box[i].h[0] * box[i].ax[0][r] +
-                       ((k & 2) ? 1.0f : -1.0f) * box[i].h[1] * box[i].ax[1][r] +
-                       ((k & 4) ? 1.0f : -1.0f) * box[i].h[2] * box[i].ax[2][r];
-            for (int r = 0; r < 3; r++) {
-                if (!any || p[r] < lo[r])
-                    lo[r] = p[r];
-                if (!any || p[r] > hi[r])
-                    hi[r] = p[r];
-            }
-            any = true;
+        for (int r = 0; r < 3; r++) {
+            const float *ax = box[i].ax[r];
+            float half = box[i].h[r] * (fabsf(ax[0]) + fabsf(ax[1]) + fabsf(ax[2]));
+            if (!any || box[i].c[r] - half < lo[r])
+                lo[r] = box[i].c[r] - half;
+            if (!any || box[i].c[r] + half > hi[r])
+                hi[r] = box[i].c[r] + half;
+            any |= r == 2;
         }
     if (any)
         return;
@@ -6535,12 +6535,23 @@ static void melee_frame(Battle *b)
     }
 }
 
+void oke_frame_move(const Oke *o, float out[3])
+{
+    out[0] = o->motion.vx / 30.0f;
+    out[1] = o->motion.vz / 30.0f;
+    out[2] = o->motion.vy / 30.0f;
+    if (!o->rag_on)
+        for (int k = 0; k < 3; k++)
+            out[k] += o->motion.walk[k];
+}
+
 /* CBattleScene::Collision (FUN_08865a2c), OKE pairs: two bodies touch when a hit box
  * of one overlaps a hit box of the other (FUN_08b0bec4; boxes without a bone are
  * left out, FUN_08849684 slots with bone -1). The search stops at the first pair, the
  * first body's box outer; that box's centre is the contact point. With d = first's
  * point (+0x70) - second's and dv = first's velocity - second's (a downed body's is
- * its ragdoll's, +0xb6e0, else +0xb030), FUN_088628f0 runs for the first body with
+ * its ragdoll's a second, +0xb6e0, else its move this frame, +0xb030: the game mixes the
+ * two units), FUN_088628f0 runs for the first body with
  * (d, dv) and then for the second with (-d, -dv):
  * - a body standing gets a push of 500 (FUN_0883f688 with 0) along d across the
  *   ground (dv's, unnormalized if that is 0 too, when d is 0), turned by a random
@@ -6584,8 +6595,9 @@ static void contact_frame(Battle *b)
             p->bump = true; /* the first of the two only (FUN_0883e290 is called once) */
             float pp[3] = {p->x, ground_at(b, p->x, p->y) + p->motion.h, p->y};
             float pq[3] = {q->x, ground_at(b, q->x, q->y) + q->motion.h, q->y};
-            float vp[3] = {p->motion.vx, p->motion.vz, p->motion.vy};
-            float vq[3] = {q->motion.vx, q->motion.vz, q->motion.vy};
+            float vp[3], vq[3];
+            oke_frame_move(p, vp);
+            oke_frame_move(q, vq);
             if (p->rag_on)
                 memcpy(vp, p->rag.vel, sizeof vp);
             if (q->rag_on)
@@ -6947,7 +6959,8 @@ static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const 
  * and on a damaging barricade the OKE loses 50 HP (FUN_0883e2a4) once a frame.
  * The ground step is what a walker's planted feet carry it (OkeMotion.walk): until
  * 2026-12-27 the port took it as 0, and a walker walked on through the wall, where
- * PPSSPP's is turned back 36 times in 30 s (port now 34). A knocked-down body (+0xb6ac 2) gets no
+ * PPSSPP's is turned back 36 times in 30 s. The move is the whole change of place
+ * (oke_frame_move), not the glide alone. A knocked-down body (+0xb6ac 2) gets no
  * plain push: its ragdoll is pushed and bounced instead (FUN_08a38ae0 /
  * FUN_08a38a04, see the code below). */
 float battle_wall_push(float move_in)
@@ -6973,8 +6986,9 @@ static void wall_frame(Battle *b)
         float mx = lo[0] + hx, my = lo[2] + hy;
         hx *= 0.8f;
         hy *= 0.8f;
-        /* this frame's move, per 30 Hz frame (+0xb030) */
-        float vx = o->motion.vx / 30.0f, vy = o->motion.vy / 30.0f;
+        float move[3];
+        oke_frame_move(o, move); /* the glide and the step together (+0xb030) */
+        float vx = move[0], vy = move[2];
         const float *walk = o->motion.walk; /* and its step on planted feet (+0xb5c0) */
         float p[3] = {0.0f, root_height(o), 0.0f}, at[3];
         if (o->motion.s && o->motion.skel_ok)

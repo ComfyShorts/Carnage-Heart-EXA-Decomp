@@ -1760,6 +1760,26 @@ a draw of 1 in 20 for each hit, came up in one and not in the other. Flinches ar
 degrees against 22); with the same fragments the port's turn is 12.6 (p 0.2), so that is down to
 which fragments flew.
 
+**The arena wall (settled 2026-12-27).** 17-20 and 37-43 push the target into the wall. PPSSPP's
+target touched it 3 to 5 times in a push, the port's up to 9 times and on other frames. Two faults:
+
+- **The box round a body** (`FUN_0883f7e0`, `FUN_08b0c9a8`). For a tilted hit box the game adds up
+  the half size along the wrong side of the turn matrix (a slip in the original: half size of
+  axis r times the three parts of axis r added up). The port built the true box, up to a few
+  tenths of a unit off. The game uses this box for the wall, the blocked sight, the lock-on
+  marker and the search for pairs that may touch; the port now has it in the first three and for
+  a downed body at scenery (`oke_bounds`). Whether the smaller box ever makes the game miss a
+  touch between two bodies or a bullet's hit isn't checked.
+- **The move the wall pushes against** (`+0xb030`, `FUN_088407a0`) is the body's whole change of
+  place in the frame. The port took the glide alone and left the step on planted feet out of it
+  (`oke_frame_move`; contacts between two bodies use the same move).
+
+Now the touches of 17-20, 37-40 and 43 fall on the same frames as in PPSSPP, and against 37-40
+and 43 the target stays within 0.1 units for the whole battle. 42 has one touch at another frame
+(within 0.01 of the wall). 41's shells land at other moments in PPSSPP's single run, so its wall
+touches can't be compared. Weapon 17 against a walker: the same four touches, the same place
+until 14.5 s. Tests: `battle_hit_reactions` (the box), `battle_weapon_hits` (the push).
+
 **Left:**
 
 - Repeat runs in PPSSPP (2 to 4 each) settled 11, 45 and 54: their results fall inside the port's
@@ -1769,9 +1789,8 @@ which fragments flew.
   don't differ clearly from the port (p about 0.07, and 0.2 for how far the shells spread). All 12
   together average 2314, so a small difference isn't ruled out. The launch code (`FUN_08811940`:
   turn to the target, 0-8 degree cone, lift) reads the same as `fire_at`.
-- 17-20 and 37-43 push the target into the wall: it touches it 3 to 5 times in PPSSPP and 4 to 9
-  times in the port, up to 1.3 units apart. Not traced. Weapon 17 against a walker is the same as
-  PPSSPP for 10.9 s, until the target meets the wall (10.933 s): a place to start.
+- 17-20: about 0.5 units apart from the second push into the wall on (14.4 s), sideways. Not
+  traced (the bullets' own spread is random).
 - 42: the target has 1 hit point more at the end (1079 against 1078). 35: slightly fewer impacts
   in PPSSPP (34 against 37 to 55). 22: PPSSPP plays sound 60 once, the port doesn't. Not explained.
 - The thrusters and the dust of moving bodies were missing here; they are ported since

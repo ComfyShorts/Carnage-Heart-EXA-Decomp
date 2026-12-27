@@ -5194,6 +5194,39 @@ static int hit_reactions_test(int verbose)
             printf("%s Move during a flinch answers %d (want a refusal), right after it %d (want 0)\n", ok ? "  " : "FAIL", refused,
                    moved);
     }
+    /* the box round the tilted body has the game's sizes (FUN_08b0c9a8: a box's half
+     * height is its up axis's half size times that axis's three parts added up), not the
+     * true ones; PPSSPP's wall touches agree with it on 118 of 119 frames, 2026-12-27 */
+    {
+        hr_setup(&b);
+        e = &b.oke[1];
+        hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
+        float worst = 0.0f, apart = 0.0f;
+        int frames = 0;
+        for (; oke_flinching(e) && frames < 60; frames++) {
+            OkeObb box[OKE_BOXES];
+            int n = oke_skel_boxes(e->motion.s, &e->motion.cur, box);
+            float want = -1e9f, round = -1e9f;
+            for (int i = 0; i < n; i++) {
+                float f[2], sum = fabsf(box[i].ax[1][1]), up = 0.0f;
+                oke_body_to_field(0.0f, 0.0f, e->heading, box[i].ax[1], f);
+                sum += fabsf(f[0]) + fabsf(f[1]);
+                for (int a = 0; a < 3; a++)
+                    up += fabsf(box[i].ax[a][1]) * box[i].h[a];
+                want = fmaxf(want, box[i].c[1] + box[i].h[1] * sum + e->motion.h);
+                round = fmaxf(round, box[i].c[1] + up + e->motion.h);
+            }
+            oke_bounds(e, lo, hi);
+            worst = fmaxf(worst, fabsf(hi[1] - want));
+            apart = fmaxf(apart, fabsf(want - round));
+            battle_sim_step(&b, SW_DT);
+        }
+        bool ok = frames > 5 && worst < 0.001f && apart > 0.05f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s the outline's top in a flinch, %d frames: off the game's by at most %.4f (want 0), the true box up to %.2f away\n",
+                   ok ? "  " : "FAIL", frames, worst, apart);
+    }
     /* 2. the side, shots from eight directions round the body */
     for (int k = 0; k < 8; k++) {
         hr_setup(&b);
@@ -6855,16 +6888,38 @@ static int weapon_hits_test(int verbose)
     o->heading = 0.0f;
     int bump = (int)gamedata_word(0x0047FF28u + 0x20u * 14u + 8u, 0xFFFFFFFFu);
     memset(g_body_se, 0, sizeof g_body_se);
-    float low = o->x;
-    for (int f = 0; f < 60 * 10; f++) {
+    float low = o->x, was = o->x, move_off = 0.0f, push_off = 0.0f;
+    int both = 0, pushed = 0, bumps = 0;
+    for (int f = 0; f < 60 * 20; f++) {
+        if (f == 600)
+            bumps = bump >= 0 && bump < 256 ? g_body_se[bump] : 0;
+        if (f >= 600 && f % 30 == 0)
+            o->motion.knock[0] -= 900.0f; /* then shoved out as well, 30 a second */
         if (!oke_motion_busy(&o->motion))
             o->base.ops->move(&o->base, 0, 150);
         battle_sim_step(&b, DT);
-        low = fminf(low, o->x);
+        if (f < 600)
+            low = fminf(low, o->x);
+        if (!(f & 1))
+            continue;
+        /* a 30 Hz frame is over: its move is the whole change of place, and the wall
+         * pushes against that, or against the step alone if that goes further out (PPSSPP, weapon 17 against a walker, 10.933 s: 1.34 out, of
+         * which the glide is 0.36 and the step 0.97, and a push that fits 1.34) */
+        float move[3], went = o->x - was;
+        was = o->x;
+        oke_frame_move(o, move);
+        move_off = fmaxf(move_off, fabsf(move[0] - went));
+        if (o->push_x > 0.0f) {
+            pushed++;
+            both += o->motion.walk[0] < -0.05f && went < o->motion.walk[0] - 0.05f;
+            push_off = fmaxf(push_off, fabsf(o->push_x - battle_wall_push(fminf(went, o->motion.walk[0]))));
+        }
     }
-    int bumps = bump >= 0 && bump < 256 ? g_body_se[bump] : 0;
     CASE(low > 265.0f && low < 280.0f && bumps >= 10, "walking at the wall for 10 s: x down to %.1f (the wall is at 270), %d bumps\n",
          low, bumps);
+    CASE(move_off < 0.01f && push_off < 1.0f && pushed >= 10 && both > 0,
+         "the wall pushes against the whole move: %d frames, %d with glide and step both outward, off by at most %.2f (move %.4f)\n", pushed,
+         both, push_off, move_off);
 
     /* A fired bullet carries its own row's numbers, whatever it would split into. */
     int splitters = 0, wrong = 0;
