@@ -41,6 +41,8 @@ void sound_bank_close(int bank);
 /* FUN_08b36b6c: SE table row `id` at `volume` (1 = the table's). Returns a handle
  * (> 0) or 0 when nothing plays. */
 int sound_se(int id, float volume);
+/* FUN_08b2797c: cut off the effect a handle from sound_se names, if it still plays. */
+void sound_se_stop(int handle);
 /* FUN_08b36cac's simplified form: the same with a pan (-1 left .. 1 right) and a
  * volume worked out by the caller from the listener (battle effects). */
 int sound_se_pan(int id, float volume, float pan);

@@ -163,4 +163,8 @@ int pgchip_angle_step(const PgChipCommand *c);
  * elevation editor (FUN_08a9b490, -90..90, a `fresh` press wraps). */
 int pgchip_angle_edit(int centideg, bool elevation, int step, int d, bool fresh, bool snap);
 
+/* The sound effect of an Alert chip's sound type 0-4 (FUN_089fd6b4), -1 when there is
+ * none. The battle plays it, and so does the editor's list (triangle). */
+int pgchip_alert_se(int type);
+
 #endif

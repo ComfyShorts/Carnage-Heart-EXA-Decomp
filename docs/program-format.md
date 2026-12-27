@@ -413,21 +413,21 @@ passed to the call.
 | Type | Name | Target slot | Params |
 |---|---|---|---|
 | 0x0A | Determine Remaining | +0xB8 | b4 = what (0 readied weapon, 1-5 weapon slot, 6+ option slot b4-6), 16-bit b2 = value, b5 = 0 at least / 2 equal / else at most (confirmed, `FUN_088456e4`) |
-| 0x0B | Assess Battle Area | +0xC0 | 4 bytes at b2 |
-| 0x0C | Scan for OKE (`CBattleOke::IsPgChipCommandJudgeOke(tagRANGE, …)`, confirmed) | +0xC8 | range at b2-5, b6/b7 nibbles |
-| 0x0D | Scan for Obstacles | +0xD0 | range at b2-5, b6, b7 |
-| 0x0E | Scan for Projectiles | +0xD8 | range at b2-5, b6, b7 nibbles |
-| 0x0F | Status Assessment | +0xE0 | b2, b3, b4 |
+| 0x0B | Assess Battle Area | +0xC0 | range at b2-5; "yes" when some of it is off the map (confirmed, `FUN_08845840`) |
+| 0x0C | Scan for OKE (`CBattleOke::IsPgChipCommandJudgeOke(tagRANGE, …)`, confirmed) | +0xC8 | range at b2-5, b6 low = team (0 other, 1 own, 2 both, 3 hidden), high = kind (5 any, 6 not flying), b7 low = count, high = 0 at least / 2 equal / else at most (confirmed, `FUN_08854694`) |
+| 0x0D | Scan for Obstacles | +0xD0 | range at b2-5, b6 = height, b7 = 0 at least, else at most (confirmed) |
+| 0x0E | Scan for Projectiles | +0xD8 | range at b2-5, b6 = kind (8 ground mines, 9 aerial mines, 11 all), b7 low = count, high = how, as 0x0C (confirmed) |
+| 0x0F | Status Assessment | +0xE0 | b2 = 0 HP, 1 energy, 2 heat, b3 = percent, b4 = how (confirmed, `FUN_088462a4`) |
 | 0x10 | Action Assessment | +0xE8 | b2 |
 | 0x11 | Random Branching | +0xF0 | b2 |
-| 0x12 | Assess Time | +0xF8 | 16-bit at b2, b4, b5 |
-| 0x13 | Assess Target Loc. | +0x110 | 4 bytes at b2 |
-| 0x14 | Assess Location From Target | +0x118 | 4 bytes at b2, b6 |
+| 0x12 | Assess Time | +0xF8 | 16-bit b2 = seconds, b4 = 1 time left, else time gone, b5 = how (confirmed, `FUN_088463a8`) |
+| 0x13 | Assess Target Loc. | +0x110 | range at b2-5 (confirmed) |
+| 0x14 | Assess Location From Target | +0x118 | range at b2-5, b6 = 1 from the target's turret, 0 its body (confirmed) |
 | 0x15 | Assess Target Mov. | +0x120 | b2 = 0-8 the target's action category, 9 shield running, 10 overheated, 11 locked on to us (confirmed, `FUN_08846c94`) |
 | 0x16 | Assess Target Code | +0x128 | b2 (signed) = body id, or 0x25 + body class (confirmed, `FUN_08846de8`) |
 | 0x17 | Assess Target Lock-On Alert | +0x130 | b2 = how many OKEs lock on to us, at least (confirmed, `FUN_08846ed0`) |
 | 0x18 | Assess Target Weapon | +0x138 | b2 = the target's weapon slot, b3 = EQUIPMENT_ABILITY (15 = any of 15-18, 16 also = broken off) (confirmed, `FUN_08846f34`) |
-| 0x19 | Assess Line of Fire | +0x158 | b2 = 0 ground, 1 an OKE, 2 obstacles, 3 any, in the way (confirmed, `FUN_08847320`) |
+| 0x19 | Assess Line of Fire | +0x158 | b2 = 0 ground, 1 an OKE of its own team, 2 obstacles, 3 any, in the way (confirmed, `FUN_08847320`) |
 | 0x1A | Assess Counter | +0x188 | as Control Counter; b6 low = counter tested, b7 = 0 at least / 2 equal / else at most (confirmed, `FUN_08847c58`) |
 
 ### Movement and actions (multi-tick: issue the order, then poll until done)
@@ -444,7 +444,7 @@ passed to the call.
 | 0x24 | Defense | — | +0x88 | b2 (0/1), b3 (5-60 seen, likely a duration), b4 = no-wait flag |
 | 0x25 | Special Move | — | +0x90 | b2 (0-2), b3 = no-wait flag |
 | 0x26 | Select and Fire | `CBattleOke::SetPgChipCommandShoot(tagRANGE, …)` (confirmed) | +0xA0 | range at b2-5, b6 split 3/5 bits, b7 low nibble; b7 high nibble = no-wait flag |
-| 0x27 | Firing Direction | `CBattleOke::SetPgChipCommandDirectionalShoot` (confirmed) | +0xA8 | b2 = unsigned angle, b3 = signed angle (both in 2° units; the editor's `CSoftDesignMngr` helper `0x08A8B0B8`/`0x08A8B1A4` scales them ×200, i.e. to hundredths of a degree), b4 (2-5), b5 (1-16); b6 = no-wait flag |
+| 0x27 | Firing Direction | `CBattleOke::SetPgChipCommandDirectionalShoot` (confirmed) | +0xA8 | b2 = the turn from the front, clockwise, b3 = the elevation, signed, up positive (both in 2° units, confirmed, `FUN_088452c8`; the editor's `CSoftDesignMngr` helper `0x08A8B0B8`/`0x08A8B1A4` scales them ×200, i.e. to hundredths of a degree), b4 (2-5), b5 (1-16); b6 = no-wait flag |
 
 **Wait flags (confirmed from the interpreter):**
 - The interpreter sets the busy flag, so the chip waits for the action to finish, only
@@ -463,11 +463,11 @@ missed it.
 |---|---|---|---|---|
 | 0x28 | Counter-Type Reticle | — | +0x180 | b4 = relative (1), b2 = direction counter, b3 = elevation counter (`FUN_08847b3c`) |
 | 0x29 | Start Reticle | — | +0x1C0 | b2 |
-| 0x2A | Move Reticle | — | +0x1C8 | b2, 16-bit at b4, 16-bit at b6 |
+| 0x2A | Move Reticle | — | +0x1C8 | b2 = 1 relative, 16-bit b4 = direction, 16-bit b6 = elevation, in hundredths of a degree (confirmed, `FUN_0883c0d4`) |
 | 0x2B | Shoot Reticle | `CBattleOke::SetPgChipCommandGunSightShoot` (confirmed) | +0x1D0 | b2, b3, b4 (multi-tick unless b5 set) |
 | 0x2C | Set Flying Altitude | — | +0x98 | b3 = mode (0 +10, 1 -10, 2 set), b2 = altitude 20-100; only a flying body (type 4) takes it, others get 6 (`0x08844e54`, not in the export: read from the machine code) |
 | 0x2D | Activate Option | — | +0xB0 | b2 = option slot 0-3; 10 no uses left, 11 still running (confirmed, `FUN_08844f28`) |
-| 0x2E | Lock-On | — | +0x100 | 4 bytes at b2, b6 nibbles, b7 |
+| 0x2E | Lock-On | — | +0x100 | range at b2-5, b6 high = team, low = 0 nearest / 1 farthest / 2 least off the front, b7 = kind (5 not flying, 6 any) (confirmed, `FUN_088464b0`) |
 | 0x2F | Auto-Rotate Targ. | — | +0x140 | 4 bytes at b2, b6 |
 | 0x30 | Change Sight Location | — | +0x148 | b2: stored as b2 - 1 at `+0x9f80` (confirmed, `FUN_088471f0`): the target's weapon mount to aim at (`FUN_0883e2c4`; -1 the body) |
 | 0x31 | Counter and Lock-On | — | +0x170 | b2 |

@@ -4,6 +4,7 @@
 #include "missile_smoke.h"
 #include "battle_menu.h"
 #include "battle_pause.h"
+#include "battle_alert.h"
 #include "battle_warning.h"
 #include "battle_weapon_name.h"
 #include "battle_damage_list.h"
@@ -248,6 +249,9 @@ static void scenery_start(void)
             &g_b, fx, fy, h, 6.2831855f - (float)pr->turn * 3.1415927f * 0.125f, k, gmo_part_count(g) > 1,
             g_scene.nature_box[k][0], g_scene.nature_boxes[k][0], g_scene.nature_quiet[k][0],
             g_scene.nature_box[k][1], g_scene.nature_boxes[k][1], g_scene.nature_quiet[k][1]);
+        float mb[6];
+        gmo_bounds(g, mb);
+        battle_scenery_bounds(&g_b, g_scene.prop_scenery[i], mb[0], mb[3], mb[2], mb[5]);
     }
     SDL_Log("[battle] scenery: %d objects", g_b.n_scenery);
 }
@@ -458,6 +462,8 @@ static float g_weapon_clock;
 static WeaponName g_wname; /* CIndicatorWeaponName (see draw_weapon_name) */
 static DamageList g_dlist; /* CIndicatorDamageConsole (see draw_damage_list) */
 static BattleWarning g_warn; /* CIndicatorWarning */
+static BattleAlert g_alert;  /* CIndicatorAlert */
+static void alert_step(float dt);
 /* The lock-on reticle's state in CIndicatorMarker (see draw_lock_on). */
 static struct {
     int watched, target; /* marker +0x18 and +0x28: what Update saw last */
@@ -637,6 +643,7 @@ static bool start_battle(void)
     weapon_name_reset(&g_wname);
     damage_list_reset(&g_dlist);
     battle_warning_reset(&g_warn);
+    battle_alert_reset(&g_alert);
     g_lock.watched = g_lock.target = -1;
     g_lock.on = false;
     smoke_reset();
@@ -1402,7 +1409,7 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
          * yaw (+0x50) and pitch (+0x54); its +0x50 row x the distance (+0x1c) + the
          * place. The port's OKE matrix is its heading alone. */
         c->sight = o->readied >= 0;
-        float pv = o->sight_pitch * DEG, hd = cosf(pv) * o->sight_dist;
+        float pv = battle_sight_pitch(o->sight_pitch) * DEG, hd = cosf(pv) * o->sight_dist;
         c->sight_pt[0] = c->place[0] + sinf(a) * hd;
         c->sight_pt[1] = c->place[1] + sinf(pv) * o->sight_dist;
         c->sight_pt[2] = c->place[2] - cosf(a) * hd;
@@ -4455,6 +4462,35 @@ static void draw_warnings(const Oke *me)
     }
 }
 
+/* CIndicatorAlert (battle_alert.c): the watched OKE's Alert chip. */
+static int alert_play(int se)
+{
+    return sound_se(se, 1.0f); /* CSound::SEPlay at 1.0 (FUN_08b36b6c) */
+}
+
+static void alert_step(float dt)
+{
+    battle_alert_step(&g_alert, &g_b, g.watch, dt, alert_play, sound_se_stop);
+}
+
+static void draw_alert_part(const char *name, int type)
+{
+    AlertSprite s;
+    Picture *p = pic(name);
+    if (p && battle_alert_sprite(type, &s))
+        picture_draw_rect(p, s.x, s.y, 0, s.u, s.v, s.w, s.h, BLEND_ALPHA, 0xC01F1FFFu, 0, 0);
+}
+
+/* FUN_0890099c: the arrow of its direction, then the frame, both red and see-through. */
+static void draw_alert(const Oke *me)
+{
+    if (me->alert_display < 0)
+        return;
+    if (me->alert_display < ALERT_FRAME)
+        draw_alert_part("parts/bs/alert_arrow.gim", me->alert_display);
+    draw_alert_part("parts/bs/alert_frm.gim", ALERT_FRAME);
+}
+
 /* CIndicatorWnd's draw (FUN_08916788): markers, then the windows of CIndicatorBase
  * (FUN_08901428: every shown window but 9, and 7 only with its console's lines),
  * then each indicator whose window shows, the time last. */
@@ -4468,6 +4504,7 @@ static void draw_hud(void)
     hud_windows(me, shown, &radar_mode);
     draw_markers(me);
     draw_lock_on(me);
+    draw_alert(me);
     draw_warnings(me);
     /* The gun sight (CIndicatorMarker's draw FUN_089063f0, FUN_0883c5a4): only while a
      * weapon is asked for. At the sight's own point (FUN_0883b3e8), gunsite (bs part
@@ -4705,6 +4742,7 @@ static void replay_play(float dt)
         g_b.pad_ly = st->ly;
         chip_trail_clear();
         battle_sim_step(&g_b, st->dt);
+        alert_step(st->dt);
         debris_step(st->dt);
         console_update();
         damage_list_update(&g_dlist, g_b.dmg_log, g_b.n_dmg_log, st->dt); /* FUN_08902674 */
@@ -5019,6 +5057,7 @@ int battle_mode_update(float dt)
                 chip_trail_clear();
                 replay_record_step(step_dt, g_b.pad_buttons, g_b.pad_lx, g_b.pad_ly);
                 battle_sim_step(&g_b, step_dt);
+                alert_step(step_dt);
                 stepped++;
                 if (g.net)
                     net_frame_done();

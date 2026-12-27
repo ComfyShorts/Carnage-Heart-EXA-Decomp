@@ -6097,7 +6097,7 @@ static int keep_target_test(int verbose)
     b.oke[3].index = 3;
     b.count = 4;
     kt_place(&b, 1, 60.0f, 0.0f);   /* A */
-    kt_place(&b, 2, -40.0f, 0.0f);  /* B */
+    kt_place(&b, 2, -40.0f, 1.0f);  /* B: not dead behind, which no sector takes in (its edge is open) */
     kt_place(&b, 3, 200.0f, 10.0f); /* C */
     Oke *o = &b.oke[0];
     const PgChipTargetOps *ops = o->base.ops;
@@ -6545,6 +6545,7 @@ static int gun_mount_test(int verbose)
         o->base.ops->start_reticle(&o->base, 1);
         bool lead[3];
         for (int k = 0; k < 3; k++) {
+            o->base.ops->halt_action(&o->base, 0); /* a setting counts only when the fire script starts */
             o->base.ops->shoot_reticle(&o->base, 0, k, 1, 0);
             lead[k] = o->lead_ok;
         }
@@ -6555,6 +6556,36 @@ static int gun_mount_test(int verbose)
             printf("%s fire settings: spread up to %.2f / %.2f degrees (want 0.4 / 2.4 for settings 0 / 1), lead %d %d %d"
                    " (want only setting 2)\n",
                    ok ? "  " : "FAIL", most[0], most[1], lead[0], lead[1], lead[2]);
+    }
+    /* FUN_0884114c: Firing Direction shoots on the 2nd frame that the raised mounts are
+     * settled on the direction, or, when they can't reach it (straight behind), after
+     * 6 x 1/30 s with the gun up: the 7th frame, as six steps of 1/30 add up to a hair
+     * less than 6 x 1/30 in single precision, in the game's sum too. PPSSPP (Windows,
+     * 2026-12-27, Agrios, five directions it can reach): the chip takes 12 frames; the
+     * port always waited the 0.2 s and took 17. Behind: not compared with PPSSPP. */
+    for (int k = 0; k < 2; k++) {
+        static Battle probe;
+        load("preset/lecture/oke_l00_1.bin", &probe.oke[0].rec);
+        int32_t body;
+        memcpy(&body, probe.oke[0].rec.hardware + 0x240, sizeof body);
+        sw_setup(&b, body, 0, 1, 200);
+        Oke *o = &b.oke[0];
+        o->base.ops->start_reticle(&o->base, 0);
+        for (int f = 0; f < 60; f++)
+            battle_sim_step(&b, SW_DT);
+        int res = o->base.ops->firing_direction(&o->base, k ? 90 : 0, 0, 1, 1, 0), ammo = o->ammo[0];
+        int up = 0, want = k ? 7 : 2; /* 30 Hz frames with the gun up, the shot's included */
+        float clock = o->sight_clock;
+        for (int f = 0; f < 120 && o->ammo[0] == ammo; f++) {
+            battle_sim_step(&b, SW_DT);
+            up += o->gun_raise >= 1.0f && o->sight_clock <= clock;
+            clock = o->sight_clock;
+        }
+        bool ok = res == 0 && o->ammo[0] == ammo - 1 && up == want && o->settled == !k;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s Firing Direction %s: shot on frame %d of the raised gun (want %d), settled %d, chip result %d\n",
+                   ok ? "  " : "FAIL", k ? "behind" : "ahead", up, want, o->settled, res);
     }
     return fails ? -1 : 1;
 }

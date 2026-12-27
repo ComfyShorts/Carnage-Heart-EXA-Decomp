@@ -114,8 +114,10 @@ typedef struct Oke {
     float option_left[OKE_OPTIONS];
     int sight_part;    /* +0x9f80: Change Sight Location's b2 - 1, -1 at the start */
     /* The alert object (+0xb56c, FUN_08900e1c): Alert's display type and sound type
-     * (-1 off) and the seconds each still runs. battle.c doesn't show them yet. */
-    int alert_display, alert_sound;
+     * (-1 off) and the seconds each still runs; the last sound type (+0x18) and whether
+     * it has just changed. battle_alert.c plays it, battle.c draws it. */
+    int alert_display, alert_sound, alert_last;
+    bool alert_new;
     float alert_display_left, alert_sound_left;
     /* COkeEventRecord (+0xb554), what CIndicatorWarning shows (battle_warning.c),
      * kept as counts of reports: per weapon slot "rounds ran out" (SetWeaponEmpty
@@ -158,8 +160,11 @@ typedef struct Oke {
     int aim_mode;
     bool lead_ok;      /* the fire chip's spread setting is 0 (+0xa318 == 0) */
     float aim_angle;   /* Firing Direction: world heading of its direction, degrees */
+    float aim_pitch;   /* and its angle up */
     float gun_raise, raise_rate; /* +0xb10c, 0..1; per second (2 x body +0x38 / 100) */
-    float raised_t;    /* +0xaf7c: seconds the gun has been fully raised */
+    bool settled;      /* +0xaf78: the raised gun's mounts have reached their goal */
+    float settled_t;   /* +0xaf74: seconds settled */
+    float raised_t;    /* +0xaf7c: seconds raised but still turning */
     /* The gun aiming (CBattleOke::UpdateTurret, FUN_088509bc): the weight of the
      * aiming turns (+0xb108, 0..1), each mount's pitch and yaw (+0xa324 / +0xa328 in
      * each 0x80 slot) and the turret's yaw (+0xaf70), radians. */
@@ -377,6 +382,7 @@ typedef struct Scenery {
     int hp, hp_max; /* +0x70 / +0x6c */
     int n_box[2];
     SceneryBox box[2][SCENERY_BOXES];
+    float bounds[4]; /* the model's bounding box across the ground: x, x, z, z */
 } Scenery;
 
 typedef struct Battle {
@@ -483,6 +489,11 @@ typedef struct Battle {
 int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, int model, bool breakable,
                        const SceneryBox *intact, int n_intact, bool quiet_intact, const SceneryBox *broken,
                        int n_broken, bool quiet_broken);
+/* A point along the sight keeps its pitch within 89.5 degrees (FUN_0883b3e8). */
+float battle_sight_pitch(float pitch);
+/* Object i's model bounds across the ground (model space), which Scan for Obstacles
+ * looks for too when the OKE is close. */
+void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1);
 /* The scenery object whose current boxes hold field point x, y at height z (absolute),
  * or -1. Gone objects (state 2) have none. */
 int battle_scenery_at(const Battle *b, float x, float y, float z);

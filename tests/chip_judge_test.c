@@ -300,8 +300,274 @@ static void line_of_fire_test(void)
     CHECK(judge(0x19, (int[]){1}, 1, prep_ally_between) == 1, "Line of Fire 1: a team-mate stands between us and the target");
     CHECK(judge(0x19, (int[]){1}, 1, prep_ally_aside) == 0, "Line of Fire 1: the team-mate stands aside");
     CHECK(judge(0x19, (int[]){3}, 1, prep_ally_between) == 1, "Line of Fire 3: any of them");
-    CHECK(judge(0x19, (int[]){0}, 1, prep_ally_between) == 0, "Line of Fire 0: no ground relief in the simulation");
-    CHECK(judge(0x19, (int[]){2}, 1, prep_ally_between) == 0, "Line of Fire 2: no obstacles in the simulation");
+    CHECK(judge(0x19, (int[]){0}, 1, prep_ally_between) == 0, "Line of Fire 0: flat ground is not in the way");
+    CHECK(judge(0x19, (int[]){2}, 1, prep_ally_between) == 0, "Line of Fire 2: no objects on this stage");
+}
+
+/* ---- the scans and the aiming chips, asked straight through the target's table ----
+ * OKE 0 stands at (360, 500) facing up the field. Without the EBOOT a range step is 2
+ * units, so step 100 is 200 away. */
+
+static Oke *field(void)
+{
+    setup();
+    prog_of(&g_b.oke[0]);
+    g_b.map_size = 540.0f;
+    start();
+    place(0, 360, 500);
+    place(1, 700, 20);
+    place(2, 20, 20);
+    g_b.oke[0].heading = 0.0f;
+    return &g_b.oke[0];
+}
+
+static PgChipRange sector(int near_step, int half, int far_step, int dir)
+{
+    return (PgChipRange){{(uint8_t)(near_step << 1), (uint8_t)half, (uint8_t)far_step, (uint8_t)dir}};
+}
+
+static PgChipRange rectangle(int depth, int width, int right, int ahead)
+{
+    return (PgChipRange){{(uint8_t)(depth << 1 | 1), (uint8_t)width, (uint8_t)(int8_t)right, (uint8_t)(int8_t)ahead}};
+}
+
+static void scan_oke_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    PgChipRange front = sector(0, 45, 100, 0);
+    place(1, 360, 420);
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 1, 0) == 0, "Scan for OKE: a team-mate ahead is no enemy");
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 0, 2) == 1, "Scan for OKE: the enemies ahead equal 0");
+    CHECK(ops->scan_oke(&o->base, front, 1, 5, 1, 0) == 1, "Scan for OKE: 1 of its own team ahead, itself not counted");
+    place(2, 380, 400);
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 1, 0) == 1 && ops->scan_oke(&o->base, front, 0, 5, 2, 0) == 0,
+          "Scan for OKE: 1 enemy is at least 1, not at least 2");
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 0, 1) == 0, "Scan for OKE: 1 enemy is not at most 0");
+    CHECK(ops->scan_oke(&o->base, front, 2, 5, 2, 2) == 1, "Scan for OKE: both teams make 2");
+    g_b.oke[2].motion.move_type = 4;
+    CHECK(ops->scan_oke(&o->base, front, 0, 6, 1, 0) == 0 && ops->scan_oke(&o->base, front, 0, 4, 1, 0) == 1,
+          "Scan for OKE: a flyer isn't of the kind 'not flying', but is of its own");
+    g_b.oke[2].wrecked = true;
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 1, 0) == 0, "Scan for OKE: an OKE out of play isn't counted");
+    g_b.oke[2].wrecked = false;
+    /* 30 away in a fog that hides everything past 20 */
+    place(1, 700, 20);
+    place(2, 360, 470);
+    g_b.visibility = 20.0f;
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 1, 0) == 0, "Scan for OKE: an enemy 30 away is hidden by a 20-unit fog");
+    CHECK(ops->scan_oke(&o->base, front, 2, 5, 1, 2) == 1, "Scan for OKE, both teams: seen up to 50 away in any fog");
+    CHECK(ops->scan_oke(&o->base, front, 3, 5, 1, 2) == 1, "Scan for OKE, hidden ones: the fog hides 1");
+    g_b.visibility = 500.0f;
+    CHECK(ops->scan_oke(&o->base, front, 3, 5, 0, 2) == 1, "Scan for OKE, hidden ones: none without a fog");
+    /* the shapes' edges */
+    place(2, 360, 300);
+    CHECK(ops->scan_oke(&o->base, front, 0, 5, 1, 0) == 0, "the far distance itself is outside (200)");
+    place(2, 360, 400);
+    CHECK(ops->scan_oke(&o->base, sector(50, 45, 100, 0), 0, 5, 1, 0) == 1, "the near distance itself is inside (100)");
+    place(2, 460, 500);
+    CHECK(ops->scan_oke(&o->base, sector(0, 10, 100, 45), 0, 5, 1, 0) == 1, "direction 45 is 90 degrees to the right");
+    place(2, 400, 440);
+    CHECK(ops->scan_oke(&o->base, rectangle(10, 10, 20, 30), 0, 5, 1, 0) == 1 &&
+              ops->scan_oke(&o->base, rectangle(10, 10, -20, 30), 0, 5, 1, 0) == 0,
+          "a rectangle 40 to the right and 60 ahead");
+}
+
+static void obstacle_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    PgChipRange front = sector(0, 10, 50, 0), wide = sector(0, 179, 125, 0);
+    CHECK(ops->scan_obstacles(&o->base, wide, 0, 0) == 0, "Scan for Obstacles: none on an empty field, edge or not");
+    SceneryBox box = {{0.0f, 5.0f, 0.0f}, {20.0f, 10.0f, 20.0f}, 0.0f};
+    int i = battle_scenery_add(&g_b, 360, 440, 0.0f, 0.0f, 0, false, &box, 1, false, NULL, 0, false);
+    CHECK(ops->scan_obstacles(&o->base, front, 0, 0) == 1, "Scan for Obstacles: a rock 60 ahead");
+    CHECK(ops->scan_obstacles(&o->base, front, 10, 0) == 1 && ops->scan_obstacles(&o->base, front, 11, 0) == 0,
+          "Scan for Obstacles: the 10-high rock is at least 10, not 11");
+    CHECK(ops->scan_obstacles(&o->base, front, 10, 1) == 1 && ops->scan_obstacles(&o->base, front, 9, 1) == 0,
+          "Scan for Obstacles: at most 10, not at most 9");
+    CHECK(ops->scan_obstacles(&o->base, sector(0, 10, 50, 90), 0, 0) == 0, "Scan for Obstacles: nothing behind");
+    /* the middle just out of the sector, a corner in it: counts only from within 50 */
+    battle_scenery_bounds(&g_b, i, -12.0f, 12.0f, -10.0f, 10.0f);
+    g_b.scenery[i].x = 370.0f;
+    g_b.scenery[i].y = 460.0f;
+    CHECK(ops->scan_obstacles(&o->base, front, 0, 0) == 1, "Scan for Obstacles: a corner of a rock 41 away");
+    g_b.scenery[i].x = 373.0f;
+    g_b.scenery[i].y = 440.0f;
+    CHECK(ops->scan_obstacles(&o->base, front, 0, 0) == 0, "Scan for Obstacles: past 50 only its middle counts");
+    g_b.scenery[i].x = 360.0f;
+    g_b.scenery[i].state = 2;
+    CHECK(ops->scan_obstacles(&o->base, front, 0, 0) == 0, "Scan for Obstacles: a rock that is gone");
+}
+
+static Shot *shot(int i, float x, float y, float vx, float vy, int owner)
+{
+    Shot *s = &g_b.shots[i];
+    memset(s, 0, sizeof *s);
+    s->live = true;
+    s->owner = owner;
+    s->mine = s->bullet = -1; /* no EBOOT: taken as kind 1, a gun's */
+    s->x = x;
+    s->y = y;
+    s->vx = vx;
+    s->vy = vy;
+    return s;
+}
+
+static void projectile_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    PgChipRange front = sector(0, 45, 100, 0);
+    shot(0, 360, 400, 0, 220, 1);
+    CHECK(ops->scan_projectiles(&o->base, front, 11, 1, 0) == 1, "Scan for Projectiles: a bullet coming at it");
+    CHECK(ops->scan_projectiles(&o->base, front, 11, 2, 0) == 0, "Scan for Projectiles: 1 isn't at least 2");
+    CHECK(ops->scan_projectiles(&o->base, front, 0, 1, 2) == 1 && ops->scan_projectiles(&o->base, front, 1, 1, 0) == 0,
+          "Scan for Projectiles: by kind");
+    shot(1, 370, 400, 10, 200, 0);
+    CHECK(ops->scan_projectiles(&o->base, front, 11, 2, 2) == 1, "Scan for Projectiles: its own team's count too");
+    shot(0, 360, 400, 0, -220, 1);
+    CHECK(ops->scan_projectiles(&o->base, front, 11, 1, 2) == 1, "Scan for Projectiles: one that flies away doesn't");
+    Shot *m = shot(2, 350, 420, 0, -1, 1);
+    m->mine = 0;
+    CHECK(ops->scan_projectiles(&o->base, front, 11, 2, 2) == 1 && ops->scan_projectiles(&o->base, front, 8, 1, 2) == 1 &&
+              ops->scan_projectiles(&o->base, front, 9, 0, 2) == 1,
+          "Scan for Projectiles: a ground mine counts, whichever way it rolls, not as an aerial one");
+}
+
+static void area_test(void)
+{
+    /* a 540 map: the edge is 270 from the middle, 130 below OKE 0 */
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    CHECK(ops->judge_area(&o->base, sector(0, 10, 60, 90)) == 0, "Battle Area: 120 behind is still on the map");
+    CHECK(ops->judge_area(&o->base, sector(0, 10, 70, 90)) == 1, "Battle Area: 140 behind is off it");
+    CHECK(ops->judge_area(&o->base, sector(0, 10, 70, 0)) == 0, "Battle Area: ahead isn't");
+    CHECK(ops->judge_area(&o->base, rectangle(10, 10, 0, -59)) == 0 &&
+              ops->judge_area(&o->base, rectangle(10, 10, 0, -61)) == 1,
+          "Battle Area: a rectangle with a corner over the edge");
+    g_b.map_size = 180.0f;
+    place(0, 360, 440);
+    CHECK(ops->judge_area(&o->base, sector(0, 10, 10, 90)) == 1, "Battle Area: a smaller map's edge is nearer");
+}
+
+static void time_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    g_b.time = 30.0f; /* of 180 */
+    CHECK(ops->judge_time(&o->base, 150, 1, 0) == 1 && ops->judge_time(&o->base, 151, 1, 0) == 0,
+          "Assess Time 1: 150 s left");
+    CHECK(ops->judge_time(&o->base, 30, 0, 0) == 1 && ops->judge_time(&o->base, 31, 0, 0) == 0, "Assess Time 0: 30 s gone");
+    CHECK(ops->judge_time(&o->base, 30, 0, 2) == 1 && ops->judge_time(&o->base, 29, 0, 1) == 0,
+          "Assess Time: equal, and not at most 29");
+}
+
+static float hill(void *user, float x, float y)
+{
+    (void)user;
+    (void)x;
+    return y > 380.0f && y < 420.0f ? 30.0f : 0.0f;
+}
+
+static float raised(void *user, float x, float y)
+{
+    (void)user; (void)x; (void)y;
+    return 12.0f;
+}
+
+static void line_blocks_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    place(2, 360, 300);
+    lock(0, 2);
+    o->motion.h = g_b.oke[2].motion.h = 5.0f;
+    CHECK(ops->judge_line_of_fire(&o->base, 0) == 0 && ops->judge_line_of_fire(&o->base, 3) == 0,
+          "Line of Fire: clear over flat ground");
+    g_b.ground = hill;
+    CHECK(ops->judge_line_of_fire(&o->base, 0) == 1 && ops->judge_line_of_fire(&o->base, 3) == 1,
+          "Line of Fire 0: a hill between");
+    g_b.ground = NULL;
+    SceneryBox box = {{0.0f, 5.0f, 0.0f}, {20.0f, 10.0f, 20.0f}, 0.0f};
+    battle_scenery_add(&g_b, 360, 400, 0.0f, 0.0f, 0, false, &box, 1, false, NULL, 0, false);
+    CHECK(ops->judge_line_of_fire(&o->base, 2) == 1 && ops->judge_line_of_fire(&o->base, 3) == 1 &&
+              ops->judge_line_of_fire(&o->base, 1) == 0,
+          "Line of Fire 2: a rock between, no OKE");
+}
+
+static void aiming_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    o->weapon[0] = 1;
+    o->ammo[0] = 50;
+    CHECK(ops->move_reticle(&o->base, 0, 1000, 500) == 0x11, "Move Reticle without a weapon: 0x11");
+    CHECK(ops->firing_direction(&o->base, 0, 0, 0, 1, 1) == 0x11, "Firing Direction, no weapon readied: 0x11");
+    o->readied = 0;
+    ops->move_reticle(&o->base, 0, 35000, 1500);
+    CHECK(fabsf(o->sight_goal + 10.0f) < 0.01f && fabsf(o->pitch_goal - 15.0f) < 0.01f,
+          "Move Reticle: 350 degrees is 10 left, 15 up (%.2f, %.2f)", o->sight_goal, o->pitch_goal);
+    o->sight_yaw = 20.0f;
+    o->sight_pitch = 80.0f;
+    ops->move_reticle(&o->base, 1, 500, 1500);
+    CHECK(fabsf(o->sight_goal - 25.0f) < 0.01f && fabsf(o->pitch_goal - 90.0f) < 0.01f,
+          "Move Reticle, relative: added to the sight, up to 90 (%.2f, %.2f)", o->sight_goal, o->pitch_goal);
+    for (int f = 0; f < 40; f++)
+        battle_sim_step(&g_b, 1.0f / 30.0f);
+    ops->input_counter(&o->base, 0, 0x2A);
+    CHECK(o->counters[0] == 9000, "the sight goes all the way up to 90, as in PPSSPP (got %d)", (int)o->counters[0]);
+    o->counters[1] = -3000;
+    o->counters[2] = -9500;
+    ops->counter_reticle(&o->base, 0, 1, 2);
+    CHECK(fabsf(o->sight_goal + 30.0f) < 0.01f && fabsf(o->pitch_goal + 90.0f) < 0.01f,
+          "Counter Reticle: direction and elevation from the counters (%.2f, %.2f)", o->sight_goal, o->pitch_goal);
+    int r = ops->firing_direction(&o->base, 45, 10, 1, 1, 1);
+    CHECK(r == 0 && fabsf(o->aim_angle - 90.0f) < 0.01f && fabsf(o->aim_pitch - 20.0f) < 0.01f,
+          "Firing Direction: 45 is 90 degrees to the right, 10 is 20 up (%d: %.1f, %.1f)", r, o->aim_angle, o->aim_pitch);
+    o->ammo[0] = 0;
+    CHECK(ops->firing_direction(&o->base, 45, 10, 1, 1, 1) == 9, "Firing Direction without rounds: 9");
+    CHECK(ops->select_fire(&o->base, sector(0, 45, 100, 0), 1, 1, 0, 1) == 9, "Select and Fire asks for the rounds first");
+    o->ammo[0] = 5;
+    CHECK(ops->select_fire(&o->base, sector(0, 45, 100, 0), 1, 1, 0, 1) == 0xd, "Select and Fire with nobody in range: 0xd");
+}
+
+static void place_sources_test(void)
+{
+    Oke *o = field();
+    const PgChipTargetOps *ops = o->base.ops;
+    o->heading = 90.0f;
+    ops->input_counter(&o->base, 0, 7);
+    CHECK(o->counters[0] == -9000, "Input Counter 7: facing right is -90 (got %d)", (int)o->counters[0]);
+    o->heading = 0.0f;
+    ops->input_counter(&o->base, 0, 7);
+    CHECK(o->counters[0] == -18000, "Input Counter 7: facing up the field is -180, not 180 (PPSSPP: -179.99) (got %d)",
+          (int)o->counters[0]);
+    g_b.ground = raised;
+    ops->input_counter(&o->base, 0, 6);
+    CHECK(o->counters[0] == 1200, "Input Counter 6: the height counts the ground's (got %d)", (int)o->counters[0]);
+    place(2, 360, 400);
+    lock(0, 2);
+    ops->input_counter(&o->base, 0, 0x0D);
+    CHECK(o->counters[0] == 1200, "Input Counter 0x0D: so does the target's (got %d)", (int)o->counters[0]);
+    o->sight_pitch = 12.5f;
+    ops->input_counter(&o->base, 0, 0x2A);
+    CHECK(o->counters[0] == 1250, "Input Counter 0x2A: the sight's elevation (got %d)", (int)o->counters[0]);
+    o->motion.turn_queue = 6;
+    ops->input_counter(&o->base, 0, 0x15);
+    CHECK(o->counters[0] == 0x2006 * 100, "Input Counter 0x15: a turn is 0x2006 (got %d)", (int)o->counters[0]);
+    g_b.oke[2].motion.turn_queue = -1;
+    ops->input_counter(&o->base, 0, 0x10);
+    CHECK(o->counters[0] == 0, "Input Counter 0x10: the target stands (got %d)", (int)o->counters[0]);
+    /* the counter's lock-on reaches a circle, not its square */
+    o->locked = false;
+    o->target = -1;
+    o->counters[3] = 300; /* number 3 is OKE 2 */
+    place(0, 10, 10);
+    place(2, 410, 410);
+    CHECK(ops->counter_lock_on(&o->base, 3) == 0xD, "Counter and Lock-On: 566 away is out of the 500");
+    place(2, 310, 310);
+    CHECK(ops->counter_lock_on(&o->base, 3) == 0 && o->target == 2, "Counter and Lock-On: 424 away isn't");
 }
 
 /* ---- the action-like chips ---- */
@@ -365,6 +631,8 @@ static void alert_test(void)
           o->alert_display_left);
     once(0x34, (int[]){5, 5, 3}, 3, NULL);
     CHECK(g_b.oke[0].alert_sound == -1 && g_b.oke[0].alert_display == -1, "Alert 5 / 5: both off");
+    once(0x34, (int[]){1, 2, 0}, 3, NULL);
+    CHECK(g_b.oke[0].alert_sound == -1 && g_b.oke[0].alert_display == -1, "Alert for 0 s: over at once");
 }
 
 static void camera_test(void)
@@ -386,6 +654,14 @@ int main(int argc, char **argv)
     alert_judge_test();
     weapon_test();
     line_of_fire_test();
+    scan_oke_test();
+    obstacle_test();
+    projectile_test();
+    area_test();
+    time_test();
+    line_blocks_test();
+    aiming_test();
+    place_sources_test();
     option_test();
     sight_test();
     alert_test();

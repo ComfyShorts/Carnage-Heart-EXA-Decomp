@@ -865,3 +865,8 @@ int pgchip_angle_edit(int centideg, bool elevation, int step, int d, bool fresh,
     v = v < 1 ? v - step + 1 : v + step - 1;
     return v / step * step;
 }
+
+int pgchip_alert_se(int type)
+{
+    return type >= 0 && type < 5 ? (int)gamedata_word(0x0041909Cu + 4u * (uint32_t)type, 0xFFFFFFFFu) : -1;
+}

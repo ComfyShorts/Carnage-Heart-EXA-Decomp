@@ -392,6 +392,17 @@ int sound_se(int id, float volume)
     return sound_se_pan(id, volume, 0.0f);
 }
 
+void sound_se_stop(int handle)
+{
+    if (!g.init || handle < 1 || handle > VOICES || g.last[handle - 1].id < 0)
+        return;
+    int id = g.last[handle - 1].id;
+    uint32_t at = g.last[handle - 1].vcount;
+    for (int v = 0; v < VOICES; v++) /* every tone of its program */
+        if (g.last[v].id == id && g.last[v].vcount == at)
+            __sceSasSetKeyOff(g.core, v);
+}
+
 static float g_eye[3], g_fwd[3] = {0, 0, 1}, g_right[3] = {1, 0, 0};
 
 void sound_set_listener(const float eye[3], const float at[3])
