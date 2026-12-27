@@ -25,8 +25,8 @@ requests on GitHub are the record of what reached `main`.
   differently, and both PCs in Network Play need the same version. What is left is in `docs/battle.md`, "Weapons compared with PPSSPP".
 - **Dead ends:** a test that put a flyer 20 ahead of the anti-air mine relied on the old slowing;
   it stands 30 ahead now. The ground shots test counts bullets under the ground on the map only.
-- **Still wrong:** weapons 21 and 49 do more damage than in PPSSPP, also in repeat runs. Two
-  tries (the launch code against the export, the paths of 24 PPSSPP shells) didn't find the cause.
+- **Still wrong:** weapon 49 does more damage than in PPSSPP, also in repeat runs, cause not found.
+  Weapon 21 looked the same in 4 PPSSPP runs, but 8 more came close to the port: mostly chance.
 - **How to test:** `ctest --test-dir build/pc-m32 -R "battle_"`; in a battle, a Flying Decoy
   (weapon 59) climbs steeply with a long trail.
 - **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`, `README.md`

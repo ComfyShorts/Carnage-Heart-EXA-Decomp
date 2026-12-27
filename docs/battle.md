@@ -1744,12 +1744,11 @@ over it (20 ahead of the shooter in the test; at 25 and more it hits).
 
 - Repeat runs in PPSSPP (2 to 4 each) settled 11, 45 and 54: their results fall inside the port's
   range, the first runs were chance.
-- **21 (open):** the port does too much damage. PPSSPP leaves 2336, 2352, 2432 and 2600 hit points
-  in 4 runs, the port 1916 to 2336 in 20. In PPSSPP 5 of 24 shells hit the body itself, in the
-  port about half. The launch code (`FUN_08811940`: turn to the target, 0-8 degree cone, lift) reads
-  the same as `fire_at`, and the shells' speed and mean direction agree. PPSSPP's 24 shells lie
-  further from the middle of the cone (p about 0.05, so chance isn't ruled out), and 3 of them
-  passed near the middle of the target without hitting. Cause not found. 22 and 23 use the same code.
+- **21 (mostly chance):** the first 4 PPSSPP runs left 2336 to 2600 hit points, 8 more left 2084
+  to 2468 (mean 2257). The port leaves 1916 to 2336 in 20 (mean 2166). The 8 later runs alone
+  don't differ clearly from the port (p about 0.07, and 0.2 for how far the shells spread). All 12
+  together average 2314, so a small difference isn't ruled out. The launch code (`FUN_08811940`:
+  turn to the target, 0-8 degree cone, lift) reads the same as `fire_at`.
 - **49 (open):** the port does too much damage. PPSSPP leaves 1679, 1796, 1814 and 1817, the port
   1001 to 1742 in 20 runs. Of the mines' fragments 15-19 hit the body and 20-26 the ground in
   PPSSPP, 15-23 and 12-20 in the port (8 runs). Cause not found.
