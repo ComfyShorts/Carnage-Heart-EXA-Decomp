@@ -73,6 +73,14 @@ typedef struct Oke {
     /* Burning (+0xb13c, set by a hit with flag 8, FUN_0884d284: the bullet's word 3 /
      * 30 seconds) and the time to its next flame (+0xb140); see burn_frame. */
     float burn_left, burn_fx;
+    /* The effects of a stunned or damaged body (body_effects): the time to each bone's
+     * next sparks (+0xb220, SPARK_NEVER = none due), how long its last ones still play
+     * and which effect they are (+0xb1a0; Battle.fx_next's count, -1 none), and the
+     * times to the next overheating smoke (+0xb154), smoke (+0xb148) and flame
+     * (+0xb14c) of a broken part. */
+    float spark_wait[OKE_BONES], spark_left[OKE_BONES];
+    int spark_fx[OKE_BONES];
+    float heat_fx, smoke_fx, flame_fx;
     /* The bump sound: +0xaf10, something touched the body this frame (FUN_0883e290),
      * and +0xaf14, the same a frame ago; it plays when the first is new. */
     bool bump, bump_last;
@@ -288,6 +296,7 @@ typedef struct Shot {
     uint32_t home_mine;
     int stun; /* the hit record's +0xc (bullet row word 3): the stun rate with flag 4 */
     int target_part; /* +0x1ac: the shooter's sight location (+0x9f80) on `target`, -1 the body */
+    uint32_t mine_id; /* a mine's number (+0xb4), counted up from 0 */
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's
@@ -310,9 +319,17 @@ enum {
     SHOT_END_WAVE,    /* a Sonic Blaster wave (bullet 0x2c) swept it away */
     SHOT_END_SCENERY, /* hit a scenery object's box (FUN_08813fa4 hit kind 2) */
 };
-#define MAX_FX 128
+/* 21 sparks every 4 frames for each stunned OKE, and the smoke lives 45 frames: 128
+ * lost the oldest of them. */
+#define MAX_FX 512
 /* A burning OKE's flames (FUN_08851d30): effect 0x21 (ef_fir01) every 0.1 s. */
 #define BURN_FX 0x21
+/* A stunned or damaged body's effects (FUN_08851d30, body_effects): sparks (ef_spk00,
+ * its motion lasts 4 frames), flame (ef_fsp00) and smoke (ef_smk01). */
+#define SPARK_FX 0x1f
+#define SPARK_LENGTH (4.0f / 30.0f)
+#define FLAME_FX 0x1e
+#define PART_SMOKE_FX 0x23
 /* A mine's launch smoke (FUN_088167a8): effect 0x22, 1.5 s life, half size. */
 #define MINE_SMOKE_FX 0x22
 #define MINE_SMOKE_LIFE 1.5f
@@ -328,6 +345,7 @@ typedef struct BattleFx {
      * until its motion ends) and a size (0 means 1). */
     float vel[3];
     float life, scale;
+    float fall; /* Play's second vector (+0x70), here always straight down: units/s/s */
     /* The OKE it follows, + 1 (0: none): the landing dust is moved to the OKE's
      * place each frame while it plays (FUN_08851d30 -> FUN_08b10514). */
     int follow;
@@ -423,6 +441,8 @@ typedef struct Battle {
     int tick;
     uint32_t rng;
     uint32_t shot_serial; /* the last Shot.serial handed out */
+    uint32_t mine_next, mine_frames; /* the next mine's number (manager +0x11174) and the frames run (+0x11178) */
+    float mine_box[10][6]; /* each kind of mine's model bounds, min and max (battle_mine_bounds); 0 none */
     int result; /* -1 running, 0 you win, 1 you lose, 2 draw */
     PgChipHistory *history[MAX_OKES]; /* optional: chip results per OKE, for tracing */
     /* optional: sound effect `se` (a row of the SE table) at field point x, y; `oke`
@@ -453,6 +473,7 @@ typedef struct Battle {
     float collide_clock; /* CBattleScene::Collision runs once a 30 Hz frame */
     float shot_clock;    /* the bullets run once a 30 Hz frame (FUN_088125e0) */
     BattleFx fx[MAX_FX];
+    uint32_t fx_rng; /* body_effects' random numbers: they decide nothing but looks */
     int fx_next;
     /* The OKE manager's counter channels (+0x38 + team * 0x20): 8 a side, written by
      * Send Counter and read by Receive Counter (FUN_0881f9b8 / FUN_0881f9d0). */
@@ -500,6 +521,10 @@ int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, in
                        int n_broken, bool quiet_broken);
 /* A point along the sight keeps its pitch within 89.5 degrees (FUN_0883b3e8). */
 float battle_sight_pitch(float pitch);
+/* The bounds of mine kind `disp`'s model (min x y z, max x y z): its contact box, and how
+ * far apart two mines keep. Set before battle_sim_start; without them a mine is a 1-unit
+ * ball and mines don't push each other. */
+void battle_mine_bounds(Battle *b, int disp, const float box[6]);
 /* Object i's model bounds across the ground (model space), which Scan for Obstacles
  * looks for too when the OKE is close. */
 void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1);

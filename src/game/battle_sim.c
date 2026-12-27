@@ -164,6 +164,9 @@ static uint32_t rnd(Battle *b)
     return b->rng >> 8;
 }
 
+/* body_effects: no sparks due (the game's FLT_MAX) */
+#define SPARK_NEVER 1e30f
+
 /* 0 .. 1 from rnd */
 static float sim_frand(Battle *b)
 {
@@ -1030,17 +1033,25 @@ static float float_at(uint32_t splat, float fallback)
  *               reports its child's numbers: FUN_08810584 / FUN_08810500)
  *   dispensers  0x08bcb8dc, 0x34 each: +0x0c child bullet, +0x10/+0x14 counts
  *               (both non-zero: the child's numbers), +0x24 attack, +0x28 heat
- *               (FUN_08815f90 / FUN_08815f30) */
+ *               (FUN_08815f90 / FUN_08815f30)
+ * A flying bullet hits with its own row (FUN_08813fa4), whatever it would split into:
+ * bullet_own. */
 #define NO_BULLET 77
 #define NO_DISPENSER 10
 
+static int bullet_own(int bullet, int field)
+{
+    if (bullet < 0 || bullet >= NO_BULLET)
+        return 0;
+    return word_at(0x003C71A4u + (uint32_t)bullet * 0x14 + (uint32_t)field * 4, field ? 0 : 50);
+}
+
+/* The numbers the menus and chips show for a bullet: its child's, when it has some. */
 static int bullet_stat(int bullet, int field)
 {
     if (word_at(0x00465414u + (uint32_t)bullet * 0x1c, 0) != 0)
         bullet = word_at(0x00465410u + (uint32_t)bullet * 0x1c, bullet);
-    if (bullet < 0 || bullet >= NO_BULLET)
-        return 0;
-    return word_at(0x003C71A4u + (uint32_t)bullet * 0x14 + (uint32_t)field * 4, field ? 0 : 50);
+    return bullet_own(bullet, field);
 }
 
 static int dispenser_stat(int disp, int field)
@@ -1193,7 +1204,7 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
     if (effect < 0)
         return;
     BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0, 0};
+    *f = (BattleFx){true, effect, x, h, y, {0.0f, 0.0f, 0.0f}, 0.0f, {0.0f, 0.0f, 0.0f}, 0.0f, 0.0f, 0.0f, 0, 0};
     if (dir)
         memcpy(f->dir, dir, sizeof f->dir);
 }
@@ -1558,10 +1569,10 @@ static Shot *spawn_bullet(Battle *b, int from, int side, int bullet, const float
         s->min_speed = min_speed;
         s->fall = fall;
         s->falloff_after = bparam(bullet, 11, NO_FLOAT);
-        s->attack = bullet_stat(bullet, 0);
-        s->heat = bullet_stat(bullet, 1);
-        s->flags = bullet_stat(bullet, 2);
-        s->stun = bullet_stat(bullet, 3);
+        s->attack = bullet_own(bullet, 0);
+        s->heat = bullet_own(bullet, 1);
+        s->flags = bullet_own(bullet, 2);
+        s->stun = bullet_own(bullet, 3);
         s->mine = -1;
         s->from = from;
         s->bullet = bullet;
@@ -2228,6 +2239,7 @@ static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES]);
  * blows up (FUN_08816014: its sound +8 and effect +4). The mine's box is taken as a
  * 1-unit ball and the pairs' first, broad test as the same box test (guess: the
  * game uses its model's box). */
+static bool mine_half(const Battle *b, const Shot *s, float h[3]);
 static void mine_contact(Battle *b, Shot *s, uint32_t row)
 {
     for (int i = 0; i < b->count && s->live; i++) {
@@ -2239,7 +2251,16 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
         OkeObb box[OKE_BOXES];
         int n = field_boxes(e, box), hit = -1;
         float p[3] = {s->x, s->z - ground_at(b, e->x, e->y), s->y};
+        /* box against box (FUN_08b0bec4); the mine's is as large as its model's bounds,
+         * round its place, here never turned */
+        OkeObb mb = {{p[0], p[1], p[2]}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {1.0f, 1.0f, 1.0f}};
+        bool sized = mine_half(b, s, mb.h);
         for (int k = 0; k < n && hit < 0; k++) {
+            if (sized) {
+                if (oke_obb_overlap(&mb, &box[k]))
+                    hit = k;
+                continue;
+            }
             bool in = true;
             for (int a = 0; a < 3 && in; a++) {
                 float dd = 0.0f;
@@ -2309,6 +2330,67 @@ static void mine_smoke(Battle *b, const Shot *s)
     add_fx(b, MINE_SMOKE_FX, s->x, s->z - ground_at(b, s->x, s->y), s->y);
     b->fx[slot].life = MINE_SMOKE_LIFE;
     b->fx[slot].scale = MINE_SMOKE_SCALE;
+}
+
+/* A mine's half sizes; false without its model's bounds. */
+static bool mine_half(const Battle *b, const Shot *s, float h[3])
+{
+    if (s->mine < 0 || s->mine >= (int)SDL_arraysize(b->mine_box))
+        return false;
+    const float *m = b->mine_box[s->mine];
+    for (int a = 0; a < 3; a++)
+        h[a] = (m[a + 3] - m[a]) * 0.5f;
+    return h[0] > 0.0f;
+}
+
+/* FUN_088182b0, in Collision after the mines met the OKEs and the scenery: mines of the
+ * same kind (ground or aerial, whoever laid them) keep their models' widths apart. Each
+ * mine looks at the others every tenth frame (its number and the frame count, both modulo
+ * 10). Two closer than half of both widths move apart across the ground, each half of
+ * 1.05 x what is missing: a mine that is moved by its push (+0xe0: aerial ones and those
+ * that roll) gets it added there, for the next frame's speed; the others are put there. */
+static void mines_apart(Battle *b)
+{
+    b->mine_frames++;
+    Shot *m[MAX_SHOTS];
+    int n = 0;
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot *s = &b->shots[i];
+        if (!s->live || s->mine < 0)
+            continue;
+        int at = n++; /* the game's list: in the order they were laid */
+        for (; at > 0 && m[at - 1]->mine_id > s->mine_id; at--)
+            m[at] = m[at - 1];
+        m[at] = s;
+    }
+    for (int i = 0; i < n; i++) {
+        float hi[3], hk[3];
+        if (m[i]->mine_id % 10 != b->mine_frames % 10 || !mine_half(b, m[i], hi))
+            continue;
+        for (int k = 0; k < n; k++) {
+            if (k == i || m[k]->hover != m[i]->hover || !mine_half(b, m[k], hk))
+                continue;
+            float dx = m[i]->x - m[k]->x, dy = m[i]->y - m[k]->y, dz = m[i]->z - m[k]->z;
+            float d = sqrtf(dx * dx + dy * dy + dz * dz), want = hi[0] + hk[0], l = hypotf(dx, dy);
+            if (want <= d || l <= 0.0f)
+                continue;
+            float half = 0.5f * (want - d) * 1.05f / l;
+            for (int w = 0; w < 2; w++) {
+                Shot *s = m[w ? k : i];
+                float mx = w ? -dx * half : dx * half, my = w ? -dy * half : dy * half;
+                if (s->hover) { /* its push goes into the speed at once here */
+                    s->vx += mx;
+                    s->vy += my;
+                } else if (word_at(0x003C78DCu + (uint32_t)s->mine * 0x34 + 0x20, 2) == 0) {
+                    s->push_x += mx;
+                    s->push_y += my;
+                } else {
+                    s->x += mx;
+                    s->y += my;
+                }
+            }
+        }
+    }
 }
 
 static void mine_tick(Battle *b, Shot *s)
@@ -2570,8 +2652,14 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1, 0u};
             b->shots[i].stun = weapon_stat(weapon, 3);
+            if (b->shots[i].bullet >= 0) { /* unsplit, a bullet hits with its own row */
+                b->shots[i].attack = bullet_own(bullet, 0);
+                b->shots[i].heat = bullet_own(bullet, 1);
+                b->shots[i].flags = bullet_own(bullet, 2);
+                b->shots[i].stun = bullet_own(bullet, 3);
+            }
             if (fall > 0.0f && float_at(0x00465C80u + (uint32_t)bullet * 0x34, 1.0f) == 0.0f) {
                 /* a falling bullet with no speed (+0xc = 0: Mjolnir's, bullet 24)
                  * leaves the muzzle at rest and drops */
@@ -2671,6 +2759,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 m->vy = md[2] * v;
                 m->drag = m->min_speed = m->fall = 0.0f;
                 m->mine = disp;
+                m->mine_id = b->mine_next++;
                 m->rounds = word_at(e + 0x14, 0);
                 m->hover = word_at(e + 0x18, 13) == 14;
                 /* A ground mine is thrown from the muzzle and falls (state 0,
@@ -2709,7 +2798,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
             }
             if (report) {
                 /* the report and the flash along the muzzle's aim (FUN_0884cc40) */
-                emit(b, shot_se(weapon), o->x, o->y);
+                emit(b, shot_se(weapon), mz[0], mz[2]);
                 float dir[3] = {b->shots[i].vx, b->shots[i].vz, b->shots[i].vy};
                 add_fx_dir(b, muzzle_fx(weapon), mz[0], fx_h, mz[2], dir);
                 /* and, with an effect, a white light on the shooter's own model for the
@@ -3905,7 +3994,7 @@ static int t_scan_projectiles(PgChipTarget *t, PgChipRange r, int kind, int coun
             if (kind != 11 && !(kind == 8 && k == 13) && !(kind == 9 && k == 14))
                 continue;
         } else {
-            if (!bullet_is_kind(kind, s->bullet >= 0 ? bullet_stat(s->bullet, 4) : 1))
+            if (!bullet_is_kind(kind, s->bullet >= 0 ? bullet_own(s->bullet, 4) : 1))
                 continue;
             if (!((o->x - s->x) * s->vx + (h - s->z) * s->vz + (o->y - s->y) * s->vy > 0.0f))
                 continue;
@@ -5110,6 +5199,12 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     memset(o->seg_ok, 0, sizeof o->seg_ok);
     memset(o->seg_on, 0, sizeof o->seg_on);
     o->overkill = 0;
+    for (int k = 0; k < OKE_BONES; k++) {
+        o->spark_wait[k] = SPARK_NEVER;
+        o->spark_left[k] = 0.0f;
+        o->spark_fx[k] = -1;
+    }
+    o->heat_fx = o->smoke_fx = o->flame_fx = 0.0f;
     o->wreck_left = -1.0f; /* +0xa094 starts at -1 (FUN_0884c... reset) */
     o->wrecked = false;
     o->melee_hits = 0;
@@ -5459,10 +5554,12 @@ static void oke_step(Oke *o, float dt)
     if (o->alert_sound >= 0 && (o->alert_sound_left -= dt) <= 0.0f)
         o->alert_sound = -1;
     /* Knock-back acts for one 30 Hz physics step (FUN_0884df08 adds +0xb040 /
-     * +0xb050 to the accelerations, then they're cleared). */
-    o->motion.vx += o->push_x / 30.0f;
-    o->motion.vy += o->push_y / 30.0f;
-    o->motion.omega += o->push_spin / 30.0f / DEG;
+     * +0xb050 to the accelerations, then they're cleared). Until 2026-12-27 it went
+     * into the speed before the step, whose brake then took 0.4 of it at once: PPSSPP's
+     * pushes were 1 / 0.6 of the port's. */
+    o->motion.knock[0] += o->push_x;
+    o->motion.knock[1] += o->push_y;
+    o->motion.knock_spin += o->push_spin / DEG;
     o->push_x = o->push_y = o->push_spin = 0.0f;
     for (o->energy_clock += dt; o->energy_clock >= 1.0f / 30.0f; o->energy_clock -= 1.0f / 30.0f)
         energy_frame(o);
@@ -5478,6 +5575,7 @@ static void oke_step(Oke *o, float dt)
     for (; o->motion.swings > 0; o->motion.swings--) /* FUN_089f25ec */
         emit_body(o, BODY_SWING);
     if (o->rag_on) {
+        o->motion.knock[0] = o->motion.knock[1] = o->motion.knock_spin = 0.0f;
         rag_frame(o, dt); /* FUN_088407a0 while down (+0xb6ac == 2): FUN_08840998 */
     } else if (o->motion.s && (o->act == ACT_NONE || o->scripted)) {
         o->motion.load = load_percent(o);
@@ -6501,13 +6599,17 @@ static void part_burst(Battle *b, Oke *o)
         if (part_takes_damage(o, k)) {
             o->part_hp[k] = 0; /* FUN_088412b0 with all its armour */
             report_part_break(o, k);
-            add_break(b, o, k, 0.0f, 0.0f, 0.0f);
+            add_break(b, o, k, o->vel_x * 0.2f, o->motion.vz * 0.2f, o->vel_y * 0.2f);
         }
         oke_skel_bone(s, &o->motion.cur, k, p);
     }
     to_field(o, p, w);
     emit(b, SE_PART_BURST, w[0], w[2]);
     add_fx(b, FX_PART_BURST, w[0], w[1], w[2]);
+    BattleFx *f = &b->fx[(b->fx_next - 1) % MAX_FX]; /* they drift with the body (FUN_08851d30) */
+    f->vel[0] = o->vel_x * 0.2f;
+    f->vel[1] = o->motion.vz * 0.2f;
+    f->vel[2] = o->vel_y * 0.2f;
 }
 
 /* CBattleOke::Explosion (FUN_0884c24c), the wreck's end, with its wreck sound (body
@@ -6675,6 +6777,12 @@ static int scenery_near(const Battle *b, float x, float y, float z, float margin
     return -1;
 }
 
+void battle_mine_bounds(Battle *b, int disp, const float box[6])
+{
+    if (b && disp >= 0 && disp < (int)SDL_arraysize(b->mine_box))
+        memcpy(b->mine_box[disp], box, sizeof b->mine_box[disp]);
+}
+
 void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1)
 {
     if (b && i >= 0 && i < b->n_scenery)
@@ -6776,8 +6884,9 @@ static bool scenery_hit(Battle *b, int i, int damage, const float dir[3], const 
  * never put back. Each wall reached plays the wall's effect (0x2e, or 0x2f on a
  * damaging barricade) facing in, at bone 0 (FUN_0883d5c0 +0x30) moved onto the wall,
  * and on a damaging barricade the OKE loses 50 HP (FUN_0883e2a4) once a frame.
- * Not ported: +0xaf10 = 1 (FUN_0883e290; its reader isn't found), the ground step
- * +0xb5c0 (the port has none: taken as 0). A knocked-down body (+0xb6ac 2) gets no
+ * The ground step is what a walker's planted feet carry it (OkeMotion.walk): until
+ * 2026-12-27 the port took it as 0, and a walker walked on through the wall, where
+ * PPSSPP's is turned back 36 times in 30 s (port now 34). A knocked-down body (+0xb6ac 2) gets no
  * plain push: its ragdoll is pushed and bounced instead (FUN_08a38ae0 /
  * FUN_08a38a04, see the code below). */
 float battle_wall_push(float move_in)
@@ -6805,6 +6914,7 @@ static void wall_frame(Battle *b)
         hy *= 0.8f;
         /* this frame's move, per 30 Hz frame (+0xb030) */
         float vx = o->motion.vx / 30.0f, vy = o->motion.vy / 30.0f;
+        const float *walk = o->motion.walk; /* and its step on planted feet (+0xb5c0) */
         float p[3] = {0.0f, root_height(o), 0.0f}, at[3];
         if (o->motion.s && o->motion.skel_ok)
             oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
@@ -6813,26 +6923,26 @@ static void wall_frame(Battle *b)
         float nx = 0.0f, ny = 0.0f; /* the walls' inward normals */
         if (mx + hx > c + half) {
             nx = -1.0f;
-            o->push_x -= battle_wall_push(-vx);
+            o->push_x -= battle_wall_push(fminf(-vx, -walk[0]));
             add_fx_dir(b, effect, c + half, at[1], at[2], (const float[3]){-1.0f, 0.0f, 0.0f});
             hit = wall_x = true;
             out_x = vx > 0.0f;
         } else if (mx - hx < c - half) {
             nx = 1.0f;
-            o->push_x += battle_wall_push(vx);
+            o->push_x += battle_wall_push(fminf(vx, walk[0]));
             add_fx_dir(b, effect, c - half, at[1], at[2], (const float[3]){1.0f, 0.0f, 0.0f});
             hit = wall_x = true;
             out_x = vx < 0.0f;
         }
         if (my + hy > c + half) {
             ny = -1.0f;
-            o->push_y -= battle_wall_push(-vy);
+            o->push_y -= battle_wall_push(fminf(-vy, -walk[2]));
             add_fx_dir(b, effect, at[0], at[1], c + half, (const float[3]){0.0f, 0.0f, -1.0f});
             hit = wall_y = true;
             out_y = vy > 0.0f;
         } else if (my - hy < c - half) {
             ny = 1.0f;
-            o->push_y += battle_wall_push(vy);
+            o->push_y += battle_wall_push(fminf(vy, walk[2]));
             add_fx_dir(b, effect, at[0], at[1], c - half, (const float[3]){0.0f, 0.0f, 1.0f});
             hit = wall_y = true;
             out_y = vy < 0.0f;
@@ -7190,6 +7300,119 @@ static void scenery_melee_frame(Battle *b)
     }
 }
 
+/* An effect at a bone's place (FUN_08a6ae3c's matrix), moving with a fifth of the
+ * OKE's velocity (FUN_08851d30: +0xb030 a frame x 30 x 0.2) and `up` more. */
+static BattleFx *bone_fx(Battle *b, const Oke *o, int effect, int bone, float up)
+{
+    float p[3];
+    bone_point(o, bone, p);
+    float world = ground_at(b, o->x, o->y) + p[1]; /* bone_point: over the ground under the OKE */
+    add_fx(b, effect, p[0], world - ground_at(b, p[0], p[2]), p[2]);
+    BattleFx *f = &b->fx[(b->fx_next - 1) % MAX_FX];
+    f->vel[0] = o->vel_x * 0.2f;
+    f->vel[1] = o->motion.vz * 0.2f + up;
+    f->vel[2] = o->vel_y * 0.2f;
+    return f;
+}
+
+static uint32_t fx_rnd(Battle *b)
+{
+    b->fx_rng = b->fx_rng * 1103515245u + 12345u;
+    return b->fx_rng >> 8;
+}
+
+/* The smoke of a broken part (FUN_08842ca4): effect 0x23 rising at 4 a second. */
+static void part_smoke(Battle *b, const Oke *o, int bone)
+{
+    bone_fx(b, o, PART_SMOKE_FX, bone, 4.0f)->life = 4.0f;
+}
+
+/* The flame a broken part spits (FUN_08842d64): effect 0x1e thrown at 8 a second in a
+ * random direction of the upper half, falling at 9.1 a second a second, for 1 s. */
+static void part_flame(Battle *b, const Oke *o, int bone)
+{
+    float r[3];
+    for (int k = 0; k < 3; k++) /* across: half of a signed number; up: an unsigned one */
+        r[k] = (float)(fx_rnd(b) & 0xFFFFFFu) / 16777216.0f - (k == 1 ? 0.0f : 0.5f);
+    r[0] *= 0.5f, r[2] *= 0.5f;
+    float l = vlen3(r);
+    BattleFx *f = bone_fx(b, o, FLAME_FX, bone, 0.0f);
+    for (int k = 0; k < 3; k++)
+        f->vel[k] += l > 1e-6f ? r[k] / l * 8.0f : (k == 1 ? 8.0f : 0.0f);
+    f->life = 1.0f;
+    f->fall = 9.1f;
+}
+
+/* What shows that a body is stunned, damaged or too hot (FUN_08851d30, once a game
+ * frame until it blows up). They change nothing in the battle, so their random numbers
+ * are their own (fx_rng; the game draws them from its one generator).
+ * - Sparks (effect 0x1f) at a bone: at once while the OKE is stunned or going down,
+ *   and 0.5 to 4.5 s apart on a broken part. New ones wait until the last ones end.
+ *   They start at the bone and then follow it, at the far end (along its z) of the
+ *   bone's first hit box.
+ * - Smoke (0x1e, rising at 1) at a random bone every 0.1 s over the heat limit.
+ * - Broken parts: every 0.1 s a random bone smokes and every 0.5 s one spits a flame,
+ *   if it is broken; going down, any bone and both every 1/15 s. */
+static void body_effects(Battle *b, Oke *o)
+{
+    const OkeScripts *s = o->motion.s;
+    int bones = s ? (s->n_bones < OKE_BONES ? s->n_bones : OKE_BONES) : 0;
+    if (bones == 0 || o->wrecked)
+        return;
+    const float dt = 1.0f / 30.0f;
+    for (int k = 0; k < bones; k++) {
+        if (o->spark_wait[k] == SPARK_NEVER) {
+            if (o->part_hp[k] < 1)
+                o->spark_wait[k] = (float)(fx_rnd(b) & 0xFFFFFFu) / 16777216.0f * 4.0f + 0.5f;
+            if (o->stun_left > 0.0f || o->wreck_left >= 0.0f)
+                o->spark_wait[k] = 0.0f;
+        }
+        o->spark_left[k] -= dt;
+        if (o->spark_left[k] < 1e-5f) {
+            if (o->spark_wait[k] != SPARK_NEVER)
+                o->spark_wait[k] -= dt;
+            if (o->spark_wait[k] <= 0.0f) {
+                BattleFx *f = bone_fx(b, o, SPARK_FX, k, 0.0f);
+                memset(f->vel, 0, sizeof f->vel);
+                o->spark_fx[k] = b->fx_next - 1;
+                o->spark_left[k] = SPARK_LENGTH;
+                o->spark_wait[k] = SPARK_NEVER;
+            }
+        } else if (o->spark_fx[k] >= 0 && b->fx_next - o->spark_fx[k] <= MAX_FX) {
+            float local[3] = {0.0f, 0.0f, 0.0f}, p[3], w[3];
+            for (int i = 0; i < s->n_boxes; i++)
+                if (s->box[i].bone == k) {
+                    local[2] = s->box[i].c[2] + s->box[i].s[2] * 0.5f;
+                    break;
+                }
+            if (o->motion.skel_ok && oke_skel_point(s, &o->motion.cur, k, local, p)) {
+                BattleFx *f = &b->fx[o->spark_fx[k] % MAX_FX];
+                to_field(o, p, w);
+                f->x = w[0];
+                f->h = ground_at(b, o->x, o->y) + w[1] - ground_at(b, w[0], w[2]);
+                f->y = w[2];
+            }
+        }
+    }
+    if (o->heat > o->heat_max && (o->heat_fx -= dt) < 1e-5f) {
+        bone_fx(b, o, FLAME_FX, (int)(fx_rnd(b) % (uint32_t)bones), 1.0f);
+        o->heat_fx = 0.1f;
+    }
+    bool down = o->wreck_left > 0.0f;
+    if ((o->smoke_fx -= dt) < 1e-5f) {
+        int k = (int)(fx_rnd(b) % (uint32_t)bones);
+        if (down || o->part_hp[k] < 1)
+            part_smoke(b, o, k);
+        o->smoke_fx = down ? 1.0f / 15.0f : 0.1f;
+    }
+    if ((o->flame_fx -= dt) < 1e-5f) {
+        int k = (int)(fx_rnd(b) % (uint32_t)bones);
+        if (down || o->part_hp[k] < 1)
+            part_flame(b, o, k);
+        o->flame_fx = down ? 1.0f / 15.0f : 0.5f;
+    }
+}
+
 /* Burning (CBattleOke::UpdateGameAfter, FUN_08851d30, once a game frame, after the
  * cooling): while +0xb13c is above 0 the OKE takes 12 heat a frame (6 with armour
  * type 4, card +0x284; FUN_0883d960, capped at 120%), the time runs down by the
@@ -7211,10 +7434,7 @@ static void burn_frame(Battle *b, Oke *o)
         return;
     int bones = o->motion.s ? o->motion.s->n_bones : 0;
     uint32_t r = rnd(b);
-    float p[3];
-    bone_point(o, bones > 0 ? (int)(r % (uint32_t)bones) : -1, p);
-    float world = ground_at(b, o->x, o->y) + p[1]; /* bone_point: over the ground under the OKE */
-    add_fx(b, BURN_FX, p[0], world - ground_at(b, p[0], p[2]), p[2]);
+    bone_fx(b, o, BURN_FX, bones > 0 ? (int)(r % (uint32_t)bones) : -1, 0.0f);
     o->burn_fx = 0.1f;
 }
 
@@ -7237,6 +7457,7 @@ static void collision_frame(Battle *b)
             emit_body(o, BODY_BUMP);
         o->bump_last = o->bump;
         o->bump = false;
+        body_effects(b, o);
         wreck_frame(b, o);
         engine_frame(o);
     }
@@ -7318,7 +7539,7 @@ static void jamming_fog(Battle *b, Shot *s, float dt)
             for (int k = 0; k < 3; k++)
                 v[k] = (x[k] * lx + y[k] * ly + z[k] * lz) * 80.0f;
             BattleFx *f = &b->fx[b->fx_next++ % MAX_FX];
-            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0, 0};
+            *f = (BattleFx){true, 0x2c, s->x, h, s->y, {0.0f, 0.0f, 0.0f}, 0.0f, {v[0], v[1], v[2]}, 1.0f, 0.25f, 0.0f, 0, 0};
         }
         s->fog_open = true;
     }
@@ -7419,6 +7640,7 @@ static void shots_frame(Battle *b, float dt)
         }
         s->age += dt;
     }
+    mines_apart(b);
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live || s->mine >= 0)
@@ -7517,10 +7739,10 @@ static void shots_frame(Battle *b, float dt)
             if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hz < ground_at(b, hx, hy))
                 ground = true;
         }
+        shot_trail(b, s, step); /* from where the bullet was: the first at the muzzle (PPSSPP) */
         s->x += s->vx * dt;
         s->y += s->vy * dt;
         s->z += s->vz * dt;
-        shot_trail(b, s, step);
         jamming_fog(b, s, dt);
         s->age += dt;
         if (bone >= 0) {
@@ -7853,7 +8075,9 @@ void battle_sim_start(Battle *b, uint32_t seed)
     b->camera_from = -1;
     b->time = 0.0f;
     b->tick = 0;
+    b->mine_next = b->mine_frames = 0;
     b->rng = seed;
+    b->fx_rng = seed ^ 0x5bd1e995u;
     b->result = -1;
     b->visibility = 500.0f; /* FUN_08868e24 */
     if (!(b->visibility_rate > 0.0f))

@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: Weapons measured against PPSSPP, part 1
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-weapon-fixes` (not merged; needs the body
+  sounds' branch first)
+- **What changed:**
+  - Hits, contacts and the arena wall push an OKE as far as in the game (it was 0.6 of that).
+  - Walking OKEs no longer walk out through the arena wall.
+  - A missile or shell that hits before it splits does its own damage, not its child's.
+  - Mines of one kind don't lie on top of each other, and touch with their real size.
+  - Stunned OKEs spark, broken parts spark, smoke and spit flames, overheated OKEs smoke.
+  - Missile trails and gun sounds start at the muzzle.
+- **Why:** 20 weapons were logged frame by frame in PPSSPP and compared with 20 port runs each.
+- **Real or guess or not tested:** read from the export and checked against the PPSSPP logs in
+  the cloud (`docs/battle.md`, "Weapons compared with PPSSPP", with what is left). Not tested on
+  Windows, and nobody has seen the new effects on a screen yet. Old replays can go differently,
+  and both PCs in Network Play need the same version.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_"`; in a battle, a hit OKE moves
+  further, a stunned one sparks, one with a broken part smokes.
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-27: The bodies' own sounds in battle
 
 - **Date:** 2026-12-27

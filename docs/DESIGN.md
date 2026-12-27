@@ -2364,6 +2364,12 @@ the 59 weapons gets one short battle, the same in PPSSPP and in the port:
 
 Not covered: how a sound is heard (loudness, side), other bodies, knock-downs.
 
+Part 1 (20 weapons) is done: [battle.md](battle.md), "Weapons compared with PPSSPP". Two things
+it settled for the design. Every push (hit, contact, wall) goes into `OkeMotion.knock`, one
+acceleration for the next physics step, never straight into the speed. And the effects that only
+show a body's state (`body_effects`) draw their own random numbers (`Battle.fx_rng`), so they
+can't change who wins.
+
 ## How the battle's sounds play (2026-12-27)
 
 The battle rules never play anything. They report "sound N at this place, made by this OKE"

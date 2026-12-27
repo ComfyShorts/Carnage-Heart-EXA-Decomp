@@ -193,6 +193,7 @@ typedef struct OkeMotion {
     uint8_t step_pushes; /* test aid: push channels 0-5 (bits 0-5) and spins (6, 7) that ran in the last physics step */
     float spin_cap;      /* +0xb678: the turning push fades out towards this spin, degrees/s */
     float vx, vy, omega; /* units/s, degrees/s */
+    float knock[2], knock_spin; /* accelerations for the next physics step alone (+0xb040 / +0xb050) */
     /* Height above the ground under the body and vertical speed, up positive. */
     float h, vz;
     bool airborne;   /* +0xb6ac = 1 */
