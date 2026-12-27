@@ -355,8 +355,11 @@ Known differences:
   within 0.01 at frames 10, 40, 60, 90, 150 and 300 (test `battle_altitude`) since the
   physics steps once a 30 Hz frame (see "Script end"); in 1/60 s steps it was up to 1.3
   off. Hovering bodies not compared with PPSSPP. 0x208 value 1 (wait for the weapons) is ported. The camera stays on the ground point during a leap.
-- What happens to the vertical speed on landing isn't in the export's landing branch;
-  the port zeroes a downward speed.
+- The landing doesn't clear the downward speed: the ground's brake takes 0.4 of it a
+  frame. Until it is under 1 unit/s the body counts as landing (`+0xb6a0`, only after
+  more than 0.1 s in the air): new orders are refused (7) and no action chip counts as
+  finished, about 8 frames for an Agrios' jump, as in PPSSPP (2026-12-26). Before, the
+  port zeroed the speed (a guess).
 
 
 ### Script end (2026-12-19)
@@ -442,9 +445,9 @@ which a walk rides (the bearing drifts out, the turn brings it back in).
 
 Found while porting the debug menu's OKE EDIT, whose preview had them first. All read
 from the export (the brake also in the machine code), port `oke_script.c`, test
-`battle_move_rules`. **PPSSPP (Windows, 2026-12-25), tanks only:** the Target Drone's Move
-30 covers 36.25 units there; the port now 35.5-36.3, before 30.31. Not compared: Bad
-Dream, a drone pushed back by a hit, the slower turn, the walk's cap, the 0-frame poses.
+`battle_move_rules`. **PPSSPP (Windows, 2026-12-25):** the Target Drone's Move
+30 covers 36.25 units there; the port now 35.5-36.3, before 30.31. The other rules match
+too, frame by frame (2026-12-26, see "Compared with PPSSPP" below).
 
 - **Tanks roll** (`FUN_0884df08`, body type 3: bodies 20-24, 30 and 36). Their ground
   brake, on the speed and on the turn, is 0.4 x (0.07 + 0.93 x min(1, 2 x (1 - c))), c
@@ -474,6 +477,65 @@ Dream, a drone pushed back by a hit, the slower turn, the walk's cap, the 0-fram
 
 Saved replays play the battle again from the buttons, so one recorded before this change
 can go differently.
+
+### Orders and the body's scripts (2026-12-26)
+
+Read from the export; port `battle_sim.c` and `oke_script.c`, test `battle_orders`.
+Compared with PPSSPP, see the end of this part.
+
+- **An order the body has no script for is refused** (`FUN_08843b74` -> `FUN_08843798`,
+  answer 3): Move, Jump, Quick Movement, Quick Rotation, Attack, Defense and Special Move.
+  The chip doesn't wait, so the program goes on at once. Tanks (bodies 20-24, 30, 36) can't
+  move sideways or diagonally, jump or dash to the side; most hovering and flying bodies
+  can't jump or attack. Before, the port let a body slide along the ground for a missing
+  jump, and gave a missing attack 10% damage at 36 units.
+- **Defense** (`FUN_08844d1c`) plays script 0x25 or 0x26 and puts b3 in the loop counter, so
+  the guard pose is held that many frames more. The damage cut counts while the script
+  plays: 0x25 ×0.7, ×0.4 for a swing; 0x26 ×0.8, half of that for a hit with flag 0x20.
+- **Special Move** (`FUN_08844db4`) plays the body's own script 0x27-0x29. The port did a
+  quick side step before. Leaving one cancels the shots it asked for (`FUN_08849334`).
+- **A turn kept through a jump** adds no turning push off the ground
+  (`FUN_08848844`, `+0xb6ac`), unless the body hovers or flies. Before, an Agrios that
+  jumped while turning spun up to 800 degrees a second in the air.
+- **The turn during a walk or a jump** pushes with the body table's `+0x3C` / `+0x40` as it
+  stands, in rad/s² (`FUN_08848844` hands it straight to `FUN_088485cc` / `FUN_088484f8`).
+  Only the script commands' values are multiplied by 2.618 (`0x08cce2d0`). The port
+  multiplied both, so an OKE turned 2.6 times too hard while walking or jumping. The
+  Agrios walking and turning for 2 s now turns 86 degrees (231 when it only turns).
+  PPSSPP confirms the jump's value (push 30.0, cap 8.0 rad/s on body 1).
+- **Two watches** (`CBattleOkeObserver`, `+0xb430`, `FUN_0883ac64`): a Move's distance and a
+  Rotate's angle run side by side, just before the chips of each frame. A Rotate during a
+  walk therefore ends at its amount while the walk goes on, and a turn goes on through a
+  jump and still ends at its amount. The port had one watch: a Rotate during a walk never
+  ended by itself. A finished Move is Halt Action 1, a finished turn Halt Action 2 plus the
+  end of both turning pushes.
+- **When a waiting chip goes on** (`FUN_08844010`) depends on its kind: Move and Rotate by
+  the script and the watch, Jump by the jump script, the fire chips when the fire script
+  has played out (`FUN_0884421c`), not at the shot. Being hit (Action Assessment 8,
+  `FUN_08846040`) also ends the wait. The port waited for "nothing going on".
+- **Action Assessment** (chip 0x10, `FUN_08846040`): 0-8 the kind of action (still, moving,
+  turning or a turn queued, jumping or firing, firing, attacking, defending, special move,
+  hit), 9 no lock, 10-13 the option in slot 1-4 runs, 14 a weapon is readied, 15 Auto Rotate
+  is on, 16-20 weapon 1-5 is the readied one. The port read the numbers as directions (a
+  wrong guess).
+- **Halt** of n waits n frames; float dust made it n + 1.
+
+**Compared with PPSSPP** (Windows, 2026-12-26, map 2, read from the emulator's memory every
+game frame; test OKEs that run by their own program). Nine runs, 8-28 s each, against the
+port's cloud build: Bad Dream's Rotate 90 and Move 150; a tank and an Agrios (body 1) that
+jump during a Rotate 180; Move 150 and a gun shot; three shots at fire settings 1, 2 and 0;
+body 14's walk; a Rotate, and a jump, during a walk; Defense 0 and 1 and Special Move 0-2; orders a tank has no script for.
+**Every frame agrees**: the chip, the body's script, the place within 0.09 units, the heading
+within 0.003 degrees. The fire script and its shot come on the same frames.
+
+- The PPSSPP log is written after the frame's sight step and before its chips, the port's at
+  the end of the frame, so the port's line n is PPSSPP's n + 1. For the same reason the aim
+  script 0x2f that follows a fire script shows for one frame in the port's log only.
+- **A knocked-down body tumbles by random numbers** (`ragdoll_start`: the throw's strength
+  and the spin's direction), and the two don't start from the same random numbers. The hit
+  drone slid to 359.32, 213.50 in PPSSPP and 359.25, 213.55 in the port, but got up facing
+  166 degrees there and -96 here. That can't be compared without the game's random state.
+- **Not compared:** the damage cuts of Defense, a hit that ends a wait, Action Assessment.
 
 ### The Software Setup card: which OKE fights, who drives it, walking while turning
 
@@ -532,9 +594,10 @@ in 2 s and moved 2.4 units (Up alone: 32.5). The game keeps a second slot, `+0xb
 
 The port does the same (`turn_queue` in `OkeMotion`, `queued_turn` in `oke_script.c`).
 For the Agrios the body's `+0x3C` is 4 and turn script 5 is "0x205 value 4, 5 frames"
-before each 5-frame pose, so walking while turning turns as fast as turning alone.
-Holding both now walks 33 units along the facing and turns 383° in 2 s, round a
-circle.
+before each 5-frame pose. The script's 4 counts 2.618 times, the table's once, so an OKE
+turns slower while it walks: holding both for 2 s walks 35 units along the facing and
+turns 86° (231° standing), round a circle. (Until 2026-12-26 the port turned just as fast
+in both.)
 
 | Part | Real or guess |
 |---|---|
@@ -542,7 +605,7 @@ circle.
 | Pad control only for a program with a pad chip, same test as the Manual mark | **Real** (`FUN_0885f244`, `FUN_089ee26c`); the second controller kind (`+0x6c8`) not followed |
 | The attack chips on a program OKE | **Real**, unchanged: they already played 0x24 / 0x23 / 0x22 / Auto's pick (see "The four attacks") |
 | The turn queue: Rotate during a walk, Move during a turn, Halt 0 / 1 / 2 | **Real** (`FUN_088445b0`, `FUN_08844450`, `FUN_08844278`) |
-| Jump | **Real** (mostly) (`FUN_08844808`, 2026-12-12) | The direction (0-7, 8 = on the spot) picks a script from `0x08bd24c0` (0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF). The script does the leap: 0x20E pushes the body up (`oke_script.c` lift), gravity pulls it down, its 0x208 0 holds the last pose until it lands. A turn that plays is kept at `+0xb59c` and goes on in the air (walking turn body `+0x40`). The chip waits on category 0x19 (`FUN_08844010` case 4). Until 2026-12-12 the port slid the OKE along the ground at 1.5 x its walk speed for 0.6 s (270 km/h on the HUD, owner's report). Test `battle_jump`: every body with the script leaves the ground, lands, then the chip finishes. Not compared with PPSSPP: the jump's height and distance come from the scripts and the ported physics |
+| Jump | **Real** (mostly) (`FUN_08844808`, 2026-12-12) | The direction (0-7, 8 = on the spot) picks a script from `0x08bd24c0` (0x13, 0x12, 0x10, 0x11, 0x15, 0x14, 0x17, 0x16, 0xF). The script does the leap: 0x20E pushes the body up (`oke_script.c` lift), gravity pulls it down, its 0x208 0 holds the last pose until it lands. A turn that plays is kept at `+0xb59c` and goes on in the air (walking turn body `+0x40`). The chip waits on category 0x19 (`FUN_08844010` case 4). Until 2026-12-12 the port slid the OKE along the ground at 1.5 x its walk speed for 0.6 s (270 km/h on the HUD, owner's report). Test `battle_jump`: every body with the script leaves the ground, lands, then the chip finishes. PPSSPP (Windows, 2026-12-26): a jump on the spot during a turn (body 1) matches frame by frame, height included |
 | Orders while in the air | **Real** (`FUN_08843b74` -> `FUN_088437d4`, 2026-12-12) | Move, Rotate, Jump, Quick Movement / Rotate, Attack, Defense and Halt 0 are refused (4) while the body is off the ground (`+0xb6ac`), unless its body type (`+0xb6b0`, `FUN_089ee008`) is 2 Hover or 4 Flying; also while a hit reaction plays (5, scripts 0x57-0x60). Without this a Jump chip run again in the air stacked leaps (an arena OKE reached 43 units up) |
 | The queued turn at each walk pose, value body `+0x3C` / `+0x40` | **Real** rule; the turn's time being the pose's time is read from the call (Ghidra hides the float registers): a **guess** that agrees with the data |
 | The `+0xb6b0` / `+0xb6ac` state check in `FUN_08848844` | Not ported |
@@ -736,8 +799,8 @@ own lock is this OKE. The categories by the script in the body's main layer
 
 The other categories (0x15-0x1b) are in `action_category()` too. Firing (4) and
 0x1a read the weapon layer's script (`FUN_0883eff4` with 2: the weapon layer, or the
-main script when it has none). The port's Defense and firing are partly stand-ins,
-so their action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing weapon) count as well (port's).
+main script when it has none). The port's firing is partly a stand-in,
+so the action kinds (`ACT_JUMP`, `ACT_DEFEND`, a firing weapon) count as well (port's).
 Jump plays the body's jump script since 2026-12-12 (see "Jump" below).
 
 **Assess Target Code (0x16, `FUN_08846de8`), real.** True when the target's body id
@@ -998,7 +1061,7 @@ Screenshots (in the gitignored `orig/`): `battle_before_start.png` and
 | Terrain height scale and tiles | Stand-in (tiles real) | height = byte × block-0 height / 255 over the used cells; maps whose block 0 byte 0x1F is 0 (the desert, map 06, and others) get the game's tile painter and blended tiles (see "Ground tiles" under "Terrain"), byte 0x1F = 1 maps the built-map painter and pieces (see "Built maps' floor"); ground lit once per vertex from the stage's ambient and lights (ambient + diffuse × max(N.L, 0)), as the game's land draw turns GE lighting on (`FUN_08927090`); the land's vertex colours and material state at that draw aren't read, so white is assumed |
 | Battle camera | **Real** (mostly) | the three camera modes (see "Battle camera modes") |
 | OKEs touching | **Real** (mostly) | hit box against hit box, a push of 500 apart, the contact normal on velocity and foot walks (see "Mission 1"); bodies without boxes keep 12-unit circles |
-| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | a 2D simulation with guessed units on a 720×720 field (the terrain's size): the special moves and the bodies without scripts move at 50 units/s and turn at 180°/s; melee 10% within 36 units. Heights don't affect it |
+| What the robot does with the other chip orders (`CBattleOke`) | Stand-in | only for a body whose motion file can't be read: it moves at 50 units/s, turns at 180°/s, melee 10% within 36 units. Every body on the disc has its file and plays its own scripts, or refuses (see "Orders and the body's scripts") |
 | HUD windows and gauges | **Real** (partly) | the `CIndicatorBase` window table at `0x003ed78c` (`FUN_089011d8` / `FUN_0890126c`), each window cut from the `bs_wind0` atlas; the status window's HP, heat and energy gauges as `FUN_089104fc` / `FUN_089106ac` / `FUN_08910860` draw them (130 px per 1000, positions at `0x003f0514`, heights at `0x003f0508`). Which windows show follows the game's rules (see "Battle HUD" at the end). Energy isn't simulated and shows full; heat shows the simulated heat |
 | Team-mate window | **Real** | `CIndicatorFriend` (`FUN_08904200`): in window 4, the watched OKE's two team-mates, the next member first, each with its member mark from `bs_memark0` (16 × 18, cut at `0x08bf290a`), an HP bar from `bs_hpguage` (130 px for 100%, 12 high, `FUN_08904178`) and its name, at the rows of `0x08bf28fe` + `0x08bf28f2`; picture numbers 0x29 / 0x2a of the battle scene's list (`0x08c7a398`). Only drawn when the team has more than one OKE. The name's font is the port's |
 | Radar contents | **Real** (mostly) | See "Battle HUD" at the end: the round OKE radar replaces the old `bs_radm2` dots |

@@ -139,6 +139,15 @@ static bool refuses_orders(const Oke *o);
             return 0x10; \
     } while (0)
 
+/* FUN_08843b74 first asks whether the body has the script (FUN_08843798 ->
+ * FUN_088596d0) and answers 3 when it doesn't: a tank has no strafing, jump or side
+ * dash, a flyer no jump or attack. The chip then doesn't wait and the program goes on. */
+#define REFUSE_IF_NO_SCRIPT(t, script) \
+    do { \
+        if (O(t)->motion.s && O(t)->motion.s->count[script] == 0) \
+            return 3; \
+    } while (0)
+
 /* The map size (CBattleParam +4, FUN_0887e2f0; the scene keeps a copy at +0xd4b7c,
  * FUN_0885ecd4): used as it is, with no range check. The menus only offer 180, 360 and
  * 540 (FUN_0887e2b8 refuses anything outside 180-540), but a size already in the
@@ -269,12 +278,58 @@ static void start_action(Oke *o, ActKind k, float seconds)
 static int t_timestamp(PgChipTarget *t) { return O(t)->battle->tick; }
 static int t_halt_start(PgChipTarget *t, int frames) { O(t)->halt_left = frames / 30.0f; return 0; }
 static int t_halt_finished(PgChipTarget *t) { return O(t)->halt_left <= 0.0f; }
+static int main_script(const Oke *o);
+static bool action_category(const Oke *o, int cat);
+
+/* FUN_0884421c, "is firing finished?": the weapon layer plays no fire script (category
+ * 4). A Select and Fire therefore holds the program until its script has played out,
+ * not only until the shot. (The game also asks that the sight isn't in state 1; the
+ * port starts the script in the chip, so it has no such state.) */
+static int t_fire_finished(PgChipTarget *t)
+{
+    const Oke *o = O(t);
+    if (o->motion.s && o->motion.wscript >= 0)
+        return !action_category(o, 4);
+    return o->firing < 0 && o->fire_left <= 0.0f;
+}
+
+/* FUN_08844010, "is the action of this category finished?" (Wait, Halt Action and the
+ * waiting action chips): 1 Move, 2 Rotate, 3 firing, 4 Jump, 0 anything. Never on the
+ * frames right after a hard landing (+0xb6a0). A move or turn is over when its script
+ * is, or when its observer has reached the amount; a turn the OKE started by itself
+ * (Auto Rotate, +0xb11c) doesn't count. */
 static int t_action_finished(PgChipTarget *t, int category)
 {
-    (void)category;
-    return O(t)->act == ACT_NONE && O(t)->firing < 0;
+    const Oke *o = O(t);
+    if (!o->motion.s)
+        return o->act == ACT_NONE && o->firing < 0;
+    if (o->motion.landing || category < 0 || category > 4)
+        return 0;
+    switch (category) {
+    case 1:
+        if (!action_category(o, 1))
+            return 1;
+        return action_category(o, 0x15) && !o->obs_move_on;
+    case 2:
+        if (o->auto_turning && action_category(o, 2))
+            return 1;
+        if (!action_category(o, 2) && o->motion.turn_queue == -1)
+            return 1;
+        return action_category(o, 0x16) && !o->obs_turn_on;
+    case 3:
+        return t_fire_finished(t);
+    case 4:
+        return !action_category(o, 0x19);
+    default:
+        if (o->auto_turning && action_category(o, 0x18))
+            return 1;
+        if (main_script(o) == 0)
+            return 1;
+        if (action_category(o, 0x15) && !o->obs_move_on)
+            return 1;
+        return action_category(o, 0x16) && !o->obs_turn_on;
+    }
 }
-static int t_fire_finished(PgChipTarget *t) { return O(t)->firing < 0 && O(t)->fire_left <= 0.0f; }
 /* FUN_0884cee8 categories 1 and 2: is the playing script a movement (walks, quick
  * moves) or a turn? Without scripts, the stand-in action kind. */
 static bool action_in(const Oke *o, int category)
@@ -289,9 +344,9 @@ static bool action_in(const Oke *o, int category)
 
 static void halt(Oke *o)
 {
+    oke_motion_stop(&o->motion); /* SetScript(0) */
     o->act = ACT_NONE;
     o->scripted = false;
-    oke_motion_stop(&o->motion); /* SetScript(0) */
     o->vx = o->vy = o->turn_rate = 0.0f;
 }
 
@@ -316,7 +371,7 @@ static int do_halt_action(PgChipTarget *t, int category)
             halt(o); /* a queued turn then starts at the idle script's first pose */
         break;
     case 2:
-        if (action_in(o, category))
+        if (!o->auto_turning && action_in(o, category)) /* +0xb11c: Auto Rotate's own turn goes on */
             halt(o);
         o->motion.turn_queue = -1; /* case 2 also drops the queued turn (+0xb59c) */
         break;
@@ -380,33 +435,127 @@ static void drop_weapon_layer(Oke *o, int script)
         o->firing = -1;
 }
 
+/* What kind of action the body's script is, for the parts of the port that ask for
+ * the action and not the script (the attack homing, the HUD, the replay log). */
+static ActKind script_act(const Oke *o)
+{
+    int sc = oke_motion_busy(&o->motion) ? o->motion.script : 0;
+    if (sc == 5 || sc == 6 || sc == 0x20 || sc == 0x21)
+        return ACT_TURN;
+    if (is_walk(sc) || (sc >= 0x18 && sc <= 0x1f))
+        return ACT_MOVE;
+    if (sc >= 0xf && sc <= 0x17)
+        return ACT_JUMP;
+    if (sc >= 0x22 && sc <= 0x24)
+        return ACT_ATTACK;
+    if (sc == 0x25 || sc == 0x26)
+        return ACT_DEFEND;
+    if (sc >= 0x27 && sc <= 0x29)
+        return ACT_SPECIAL;
+    return ACT_NONE;
+}
+
+static void sync_act(Oke *o)
+{
+    o->act = script_act(o);
+    o->scripted = o->act != ACT_NONE;
+}
+
 static void set_script(Oke *o, int script)
 {
     if (o->motion.script == script && oke_motion_busy(&o->motion))
         return;
     drop_weapon_layer(o, script);
+    if (o->motion.script >= 0x27 && o->motion.script <= 0x29) { /* FUN_08849334: leaving a */
+        o->firing = -1;                                         /* special move cancels its shots */
+        o->burst_left = 0;
+    }
     o->motion.script = -1; /* a finished one starts over */
     oke_motion_start(&o->motion, script);
+    sync_act(o);
 }
 
 static float place_height(const Oke *o);
 
-static void observe(Oke *o, ActKind k, int amount, float fallback)
+/* CBattleOkeObserver (+0xb430) holds two watches that run side by side, each with its
+ * own flag: a Move's (+0, FUN_088434d8 -> FUN_0883aaec) and a Rotate's (+4,
+ * FUN_08843514 -> FUN_0883ab9c). Move with amount 0 leaves the move watch as it is;
+ * Rotate with 0 turns the turn watch off (FUN_0883ad98): one pass of the script. */
+static void observe_move(Oke *o, int amount)
 {
-    o->scripted = true;
-    o->act = k;
-    o->act_left = 1e9f;
-    o->obs_amount = (amount > 0 ? (float)amount : fallback) - 0.5f;
+    if (amount == 0)
+        return;
+    o->obs_move_on = true;
+    o->obs_amount = (float)amount - 0.5f;
     o->obs_x = o->x;
     o->obs_y = o->y;
     o->obs_h = place_height(o);
     o->obs_moved = 0.0f;
+}
+
+/* `amount` in whole degrees; the game keeps it negative to the right, the port
+ * positive (its headings grow to the right). */
+static void observe_turn(Oke *o, bool right, int amount)
+{
+    o->obs_turn_on = amount != 0;
+    if (amount == 0)
+        return;
+    o->obs_turn_amount = (float)amount - 0.5f;
+    if (!right)
+        o->obs_turn_amount = -o->obs_turn_amount;
     o->obs_turned = 0.0f;
     o->obs_last_heading = o->heading;
 }
 
+/* FUN_08840494 -> FUN_0883ac64, each frame just before the chips (so not while
+ * stunned): a watch ends when its kind of script no longer plays (category 0x15 the
+ * walks; 0x16 a turn, playing or queued), or when the amount is reached. A Move's
+ * (FUN_0883a768) adds the straight 3D step from the place it saw last, height
+ * included, so the walk's sway and bob count and a walker stops short of the amount
+ * in a straight line (PPSSPP, Windows 2026-12-20: Move 150 forward ends after 6.40 s
+ * for Ferdiad, 4.67 s for body 1); it is also done after a step of over 500
+ * (FUN_089fd7d0). A turn's (FUN_0883a878) adds the signed angle, and goes on
+ * through a walk or a jump while the turn is queued; 360 degrees either way end it
+ * too (FUN_089fd7e0). Then Halt Action 1 or 2 stops that part, and a finished turn
+ * also ends both turning pushes (+0xb670 / +0xb674). */
+static void observer_frame(Oke *o)
+{
+    if (o->obs_move_on && !action_category(o, 0x15))
+        o->obs_move_on = false;
+    if (o->obs_turn_on && !action_category(o, 0x16))
+        o->obs_turn_on = false;
+    bool moved = false, turned = false;
+    if (o->obs_move_on) {
+        float ph = place_height(o);
+        float dx = o->x - o->obs_x, dy = o->y - o->obs_y, dh = ph - o->obs_h;
+        float leg = sqrtf(dx * dx + dy * dy + dh * dh);
+        o->obs_moved += leg;
+        o->obs_x = o->x;
+        o->obs_y = o->y;
+        o->obs_h = ph;
+        moved = o->obs_moved >= o->obs_amount || leg > 500.0f;
+    }
+    if (o->obs_turn_on) {
+        o->obs_turned += wrap180(o->heading - o->obs_last_heading);
+        o->obs_last_heading = o->heading;
+        turned = o->obs_turn_amount >= 0.0f ? o->obs_turned >= o->obs_turn_amount : o->obs_turned <= o->obs_turn_amount;
+        if (fabsf(o->obs_turned) >= 360.0f)
+            turned = true;
+    }
+    if (moved) {
+        o->obs_move_on = false;
+        do_halt_action(&o->base, 1);
+    }
+    if (turned) {
+        o->obs_turn_on = false;
+        do_halt_action(&o->base, 2);
+        o->motion.spin_t[0] = o->motion.spin_t[1] = 0.0f;
+    }
+}
+
 static int do_move(PgChipTarget *t, int dir, int amount)
 {
+    REFUSE_IF_NO_SCRIPT(t, k_move_script[dir & 7]);
     REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     if (o->motion.s) {
@@ -415,7 +564,7 @@ static int do_move(PgChipTarget *t, int dir, int amount)
         if (o->motion.script == 5 || o->motion.script == 6)
             o->motion.turn_queue = o->motion.script;
         set_script(o, k_move_script[dir & 7]);
-        observe(o, ACT_MOVE, amount, 40.0f);
+        observe_move(o, amount);
         return 0;
     }
     float dist = amount > 0 ? (float)amount : 40.0f;
@@ -433,12 +582,12 @@ static int do_rotate(PgChipTarget *t, int dir, int amount)
         /* FUN_088445b0: while a walk plays (FUN_0884cee8 category 0x15: scripts 1-4,
          * 7-10) the turn doesn't replace it. It waits at +0xb59c, and each of the
          * walk's poses turns the body (FUN_08848844, in oke_script.c). */
-        if (is_walk(o->motion.script)) {
+        o->auto_turning = false; /* +0xb11c */
+        if (is_walk(o->motion.script))
             o->motion.turn_queue = script;
-            return 0;
-        }
-        set_script(o, script);
-        observe(o, ACT_TURN, amount, 45.0f);
+        else
+            set_script(o, script);
+        observe_turn(o, dir != 0, amount); /* FUN_0884467c: also for a queued turn */
         return 0;
     }
     float deg = amount > 0 ? (float)amount : 45.0f;
@@ -457,19 +606,22 @@ static const int k_jump_script[9] = {19, 18, 16, 17, 21, 20, 23, 22, 15}; /* 0x0
 
 static int do_jump(PgChipTarget *t, int dir)
 {
-    REFUSE_IF_REACTING(t);
     Oke *o = O(t);
     int script = k_jump_script[dir >= 0 && dir <= 8 ? dir : 8];
-    if (o->motion.s && o->motion.s->count[script] > 0) {
-        if (o->motion.script == 5 || o->motion.script == 6)
-            o->motion.turn_queue = o->motion.script;
-        else if (o->auto_rot) /* not turning: Auto Rotate's running mode drops the queued turn */
+    REFUSE_IF_NO_SCRIPT(t, script);
+    REFUSE_IF_REACTING(t);
+    if (o->motion.s) {
+        if (o->motion.script == 5 || o->motion.script == 6) {
+            if (!o->auto_turning) /* +0xb11c: Auto Rotate's own turn isn't kept */
+                o->motion.turn_queue = o->motion.script;
+            o->auto_turning = false;
+        } else if (o->auto_rot) { /* not turning: Auto Rotate's running mode drops the queued turn */
             o->motion.turn_queue = -1;
+        }
         set_script(o, script);
-        observe(o, ACT_JUMP, 0, 1e9f);
         return 0;
     }
-    /* Port stand-in for a body without the script: a short hop along the ground. */
+    /* Port stand-in for a body without its motion file: a short hop along the ground. */
     if (dir >= 8)
         o->vx = o->vy = 0.0f;
     else
@@ -478,22 +630,23 @@ static int do_jump(PgChipTarget *t, int dir)
     return 0;
 }
 
-/* FUN_08844940 / FUN_08844a00: one pass of a script, no observer. */
+/* FUN_08844940 / FUN_08844a00 / FUN_08844d1c / FUN_08844db4: one pass of a script, no
+ * observer. False only when the body's motion file is missing. */
 static const int k_quick_script[8] = {31, 30, 28, 29, 25, 24, 27, 26}; /* 0x08bd2568 */
 
-static bool start_quick(Oke *o, int script, ActKind k)
+static bool start_quick(Oke *o, int script)
 {
-    if (!o->motion.s || o->motion.s->count[script] == 0)
+    if (!o->motion.s)
         return false;
     set_script(o, script);
-    observe(o, k, 0, 1e9f);
     return true;
 }
 
 static int do_quick_move(PgChipTarget *t, int dir)
 {
+    REFUSE_IF_NO_SCRIPT(t, k_quick_script[dir & 7]);
     REFUSE_IF_REACTING(t);
-    if (start_quick(O(t), k_quick_script[dir & 7], ACT_MOVE))
+    if (start_quick(O(t), k_quick_script[dir & 7]))
         return 0;
     set_velocity(O(t), dir, QUICK_SPEED);
     start_action(O(t), ACT_MOVE, 0.35f);
@@ -502,8 +655,9 @@ static int do_quick_move(PgChipTarget *t, int dir)
 
 static int do_quick_rotate(PgChipTarget *t, int dir)
 {
+    REFUSE_IF_NO_SCRIPT(t, dir ? 0x20 : 0x21);
     REFUSE_IF_REACTING(t);
-    if (start_quick(O(t), dir ? 0x20 : 0x21, ACT_TURN))
+    if (start_quick(O(t), dir ? 0x20 : 0x21))
         return 0;
     O(t)->turn_rate = dir ? -TURN_SPEED * 2.0f : TURN_SPEED * 2.0f;
     start_action(O(t), ACT_TURN, 0.25f);
@@ -545,7 +699,6 @@ static float root_height(const Oke *o)
  * ATTACK segments do the damage (melee_frame). */
 static int do_attack(PgChipTarget *t, int kind)
 {
-    REFUSE_IF_REACTING(t);
     Oke *o = O(t), *e = ENEMY(o);
     if (o->motion.s) {
         int script = kind == 0 ? 0x24 : kind == 1 ? 0x23 : 0x22;
@@ -575,14 +728,14 @@ static int do_attack(PgChipTarget *t, int kind)
                     script = root_height(o) < root_height(pick) ? 0x23 : 0x24;
             }
         }
-        if (o->motion.s->count[script] > 0) {
-            set_script(o, script);
-            observe(o, ACT_ATTACK, 0, 1e9f);
-            o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
-            o->home_t = 0.0f;
-            return 0;
-        }
+        REFUSE_IF_NO_SCRIPT(t, script);
+        REFUSE_IF_REACTING(t);
+        set_script(o, script);
+        o->attack_target = pick ? pick->index : -1; /* +0x9f78 */
+        o->home_t = 0.0f;
+        return 0;
     }
+    REFUSE_IF_REACTING(t);
     o->vx = o->vy = o->turn_rate = 0.0f;
     start_action(o, ACT_ATTACK, 0.5f);
     if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e->x, e->y)) < 60.0f &&
@@ -594,17 +747,35 @@ static int do_attack(PgChipTarget *t, int kind)
     return 0;
 }
 
+/* FUN_08844d1c: b2 0 plays script 0x25 (guard), else 0x26 (crouch). b3 goes to the loop
+ * counter (+0x20) after SetScript: the script repeats its 1-frame guard pose that many
+ * times (command 0x209 with modifier 4 and count 0), so it is the guard's length in
+ * 30ths of a second on top of the first pass. */
 static int do_defense(PgChipTarget *t, int kind, int b3)
 {
+    int script = kind ? 0x26 : 0x25;
+    REFUSE_IF_NO_SCRIPT(t, script);
     REFUSE_IF_REACTING(t);
-    (void)kind;
+    if (start_quick(O(t), script)) {
+        O(t)->motion.loop_count = b3 & 0xff;
+        return 0;
+    }
     O(t)->defend_left = (b3 > 0 ? b3 : 15) / 30.0f;
     O(t)->vx = O(t)->vy = O(t)->turn_rate = 0.0f;
     start_action(O(t), ACT_DEFEND, O(t)->defend_left);
     return 0;
 }
 
-static int do_special_move(PgChipTarget *t, int kind) { return do_quick_move(t, kind ? 2 : 6); }
+/* FUN_08844db4: the body's own special move, script 0x27 + b2 (0-2). */
+static int do_special_move(PgChipTarget *t, int kind)
+{
+    int script = 0x27 + (kind >= 0 && kind <= 2 ? kind : 0);
+    REFUSE_IF_NO_SCRIPT(t, script);
+    REFUSE_IF_REACTING(t);
+    if (!start_quick(O(t), script))
+        start_action(O(t), ACT_SPECIAL, 0.5f);
+    return 0;
+}
 
 /* CBattleOkeEquipment::GetBulletSpeed (FUN_08856528): the weapon table at
  * 0x08bd5574 ({type, ability, bullet, dispenser, category}, 20 bytes per weapon)
@@ -661,7 +832,7 @@ static void auto_turn_order(Oke *o, int deg)
         return;
     o->auto_turning = true; /* +0xb11c */
     set_script(o, deg > 0 ? 5 : 6);
-    observe(o, ACT_TURN, deg > 0 ? deg : -deg, 45.0f);
+    observe_turn(o, deg > 0, deg > 0 ? deg : -deg);
 }
 
 /* FUN_088418f8: the weapon the sight holds (+0x14 - 0x2f, FUN_0883c448; slot 0 when it
@@ -3468,25 +3639,28 @@ static int t_judge_status(PgChipTarget *t, int b2, int b3, int b4)
     return b4 == 0 ? v >= b3 : v <= b3;
 }
 
-/* Action Assessment, b2 in the order of the action names: 0 still, 1-4 forward /
- * backward / right / left, 5-6 clockwise / counter-clockwise, 7-10 the diagonals.
- * The interpreter also asks for 8 as its interrupt check, so that one stays false. */
+/* Action Assessment (FUN_08846040): 0-8 the OKE's action category (FUN_0884cee8; 2
+ * asks 0x1c, so a queued turn counts): 0 still, 1 moving, 2 turning, 3 jumping or
+ * firing, 4 firing, 5 attacking, 6 defending, 7 special move, 8 hit or down (the
+ * waiting chips ask this one, and stop waiting). 9 nothing locked, 10-13 the option
+ * in slot 1-4 runs, 14 a weapon is readied, 15 Auto Rotate is on, 16-20 weapon 1-5 is
+ * the readied one. */
 static int t_judge_action(PgChipTarget *t, int b2)
 {
-    const Oke *o = O(t);
-    if (b2 == 0)
-        return o->act == ACT_NONE;
-    if (o->motion.s && b2 <= 10) /* the action numbers are the motion script ids */
-        return o->scripted && o->motion.script == b2;
-    if (b2 == 5 || b2 == 6)
-        return o->act == ACT_TURN && (b2 == 5) == (o->turn_rate > 0);
-    if (b2 == 8 || o->act != ACT_MOVE)
+    Oke *o = O(t);
+    if (b2 < 0)
         return 0;
-    static const int k_dir_for[11] = {-1, 2, 3, 1, 0, -1, -1, 5, 4, 7, 6}; /* k_move_script inverted */
-    if (b2 > 10 || k_dir_for[b2] < 0)
-        return 0;
-    float h = atan2f(o->vx, -o->vy) / DEG - o->heading;
-    return fabsf(wrap180(h - k_dir_angle[k_dir_for[b2]])) < 1.0f;
+    if (b2 < 9)
+        return action_category(o, b2 == 2 ? 0x1c : b2);
+    if (b2 == 9)
+        return lock_of(o) == NULL;
+    if (b2 <= 13)
+        return b2 - 10 < OKE_OPTIONS && o->option_left[b2 - 10] > 0.0f;
+    if (b2 == 14)
+        return o->readied >= 0;
+    if (b2 == 15)
+        return o->auto_rot;
+    return b2 <= 20 && o->readied == b2 - 16;
 }
 
 static int t_judge_random(PgChipTarget *t, int pct) { return (int)(rnd(O(t)->battle) % 100) < pct; }
@@ -3975,14 +4149,14 @@ static bool action_category(const Oke *o, int cat)
     bool turn = sc == 5 || sc == 6 || sc == 0x20 || sc == 0x21;
     bool jump = (sc >= 0xf && sc <= 0x17) || o->act == ACT_JUMP;
     int wsc = o->motion.s && o->motion.wscript >= 0 ? o->motion.wscript : sc; /* FUN_0883eff4(o, 2) */
-    bool fire = (wsc >= 0x2a && wsc <= 0x2e) || o->firing >= 0;
+    bool fire = (wsc >= 0x2a && wsc <= 0x2e) || (o->firing >= 0 && o->motion.s == NULL);
     bool queued = o->motion.s && o->motion.turn_queue != -1;
     if (!o->motion.s) {
         move = walk = o->act == ACT_MOVE;
         turn = o->act == ACT_TURN;
     }
     switch (cat) {
-    case 0: return sc == 0 && o->act == ACT_NONE && o->firing < 0;
+    case 0: return sc == 0 && (o->motion.s || (o->act == ACT_NONE && o->firing < 0));
     case 1: return move;
     case 2: return turn;
     case 3: /* the export's case 3 falls into case 4 when no jump plays */
@@ -3990,7 +4164,7 @@ static bool action_category(const Oke *o, int cat)
     case 4: return fire;
     case 5: return (sc >= 0x22 && sc <= 0x24) || o->act == ACT_ATTACK;
     case 6: return sc == 0x25 || sc == 0x26 || o->act == ACT_DEFEND;
-    case 7: return sc >= 0x27 && sc <= 0x29;
+    case 7: return (sc >= 0x27 && sc <= 0x29) || o->act == ACT_SPECIAL;
     case 8: return (sc >= 0x57 && sc <= 0x60) || reacting(o);
     case 0x15: return walk;
     case 0x16: return queued || sc == 5 || sc == 6;
@@ -4558,6 +4732,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     setup_options(o);
     o->sight_part = -1; /* +0x9f80 = -1 at the start */
     o->auto_rot = o->auto_turning = false; /* +0xb118 = 0 at the start */
+    o->obs_move_on = o->obs_turn_on = false;
     o->alert_display = o->alert_sound = -1;
     memset(o->ev_empty, 0, sizeof o->ev_empty);
     memset(o->ev_broken, 0, sizeof o->ev_broken);
@@ -4844,8 +5019,8 @@ static void rag_frame(Oke *o, float dt);
 
 static void oke_step(Oke *o, float dt)
 {
-    if (o->halt_left > 0.0f)
-        o->halt_left -= dt;
+    if (o->halt_left > 0.0f && (o->halt_left -= dt) < 1e-5f) /* spent under 1e-5 */
+        o->halt_left = 0.0f;
     if (o->fire_left > 0.0f)
         o->fire_left -= dt;
     if (o->defend_left > 0.0f)
@@ -4912,41 +5087,7 @@ static void oke_step(Oke *o, float dt)
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
         if (o->motion.landed)
             landing(o);
-        if (o->scripted) {
-            /* CBattleOkeObserver (FUN_08840494 -> FUN_0883ac64), after the frame's
-             * physics: it doesn't run while stunned. A Move's (FUN_0883a768) adds the
-             * straight 3D step from the place it saw last, height included, so the
-             * walk's sway and bob count and a walker stops short of the amount in a
-             * straight line (PPSSPP, Windows 2026-12-20: Move 150 forward ends after
-             * 6.40 s for Ferdiad, 4.67 s for body 1); it is also done after a step of
-             * over 500 (FUN_089fd7d0). The port adds up once per display frame, the
-             * game once per 30 Hz frame: the same while one physics step runs a frame. */
-            /* (a turn's game observer measures against the heading it saw last, so
-             * turning while stunned still counts: the port keeps adding it) */
-            o->obs_turned += fabsf(wrap180(o->heading - o->obs_last_heading));
-            o->obs_last_heading = o->heading;
-            bool done_now = false;
-            if (o->stun_left <= 0.0f) {
-                float ph = place_height(o);
-                float dx = o->x - o->obs_x, dy = o->y - o->obs_y, dh = ph - o->obs_h;
-                float leg = sqrtf(dx * dx + dy * dy + dh * dh);
-                o->obs_moved += leg;
-                o->obs_x = o->x;
-                o->obs_y = o->y;
-                o->obs_h = ph;
-                float done = o->act == ACT_MOVE ? o->obs_moved : o->obs_turned;
-                done_now = done >= o->obs_amount || (o->act == ACT_MOVE && leg > 500.0f);
-            }
-            if (done_now || !oke_motion_busy(&o->motion)) {
-                oke_motion_stop(&o->motion);
-                /* FUN_08840494: a turn's observer that is done (FUN_0883ac64 bit 2) also
-                 * ends both turning pushes at once (+0xb670 / +0xb674 = 0) */
-                if (o->act == ACT_TURN && done_now)
-                    o->motion.spin_t[0] = o->motion.spin_t[1] = 0.0f;
-                o->scripted = false;
-                o->act = ACT_NONE;
-            }
-        }
+        sync_act(o);
     } else if (o->act != ACT_NONE) {
         o->x += o->vx * dt;
         o->y += o->vy * dt;
@@ -5073,8 +5214,10 @@ static bool refuses_orders(const Oke *o)
 {
     if (reacting(o))
         return true;
-    if (!o->motion.s || !o->motion.airborne)
+    if (!o->motion.s)
         return false;
+    if (!o->motion.airborne)
+        return o->motion.landing; /* +0xb6a0, the frames after a hard landing (7) */
     int kind = body_type(body_of(o));
     return kind != 2 && kind != 4;
 }
@@ -5362,8 +5505,13 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
     if (armoured && (((s->flags & 1) && e->armour_type == 1) || ((s->flags & 2) && e->armour_type == 3) ||
                      ((s->flags & 0x10) && e->armour_type == 2)))
         d *= 0.7f;
-    bool defending = e->defend_left > 0.0f;
-    if (defending) /* script 0x25: a segment's hit is cut to 0.4 instead */
+    /* A Defense script plays: 0x25 cuts a segment's hit to 0.4 and a shot's to 0.7; 0x26
+     * cuts any to 0.8, and one with flag 0x20 to half of that. */
+    int guard = main_script(e);
+    bool defending = guard == 0x25 || guard == 0x26 || e->defend_left > 0.0f;
+    if (guard == 0x26)
+        d *= (s->flags & 0x20) ? 0.8f * 0.5f : 0.8f;
+    else if (defending)
         d *= s->melee ? 0.4f : 0.7f;
     if (armoured)
         d = d * k - d * k * (e->armour / 100.0f) - e->armour * 0.5f;
@@ -7030,8 +7178,11 @@ void battle_sim_step(Battle *b, float dt)
         for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f) {
             if (g_battle_chip_hook)
                 g_battle_chip_hook(b, i);
-            if (o->hp > 0 && o->stun_left <= 0.0f) /* FUN_08840494: not while stunned */
-                pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
+            if (o->hp <= 0 || o->stun_left > 0.0f) /* FUN_08840494: not while stunned */
+                continue;
+            if (o->motion.s)
+                observer_frame(o);
+            pgchip_update(&o->vm, 1.0f / 30.0f, &o->base, b->history[i]);
         }
     }
     psp_perf_end(PERF_CHIPS, perf_t0);
