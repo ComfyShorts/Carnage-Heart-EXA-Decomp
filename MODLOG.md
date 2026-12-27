@@ -17,8 +17,10 @@ requests on GitHub are the record of what reached `main`.
     that stops the sounds (0x1B), skipped until now, works. Some notices and the end of a script
     stop them too.
 - **Why:** found missing during the weapon comparison.
-- **Real or guess or not tested:** read from the export. Looked at in cloud pictures; the sounds
-  are only measured. Not compared with PPSSPP, not tested on Windows.
+- **Real or guess or not tested:** read from the export. Windows (0daa848): 67 battle tests, a 1v1
+  and a 3v3 pass. Next to PPSSPP the tank dust is the same to 0.01 and to the frame; flames,
+  quick-move dust and the sounds of scenes 02 and 20 are alike. Not compared: the other scenes,
+  loudness, the flames' exact brightness.
 - **Dead ends:** the effects 0x29 and 0x2A were first noted as something tanks play when they
   fire. They are the dust described above.
 - **Still wrong:** the game fades the music for a notice with its own jingle and brings it back

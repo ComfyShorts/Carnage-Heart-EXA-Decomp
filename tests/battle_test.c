@@ -6613,7 +6613,7 @@ static int body_sounds_test(int verbose)
 }
 
 /* ---- Thrusters and the dust of moving bodies (--move-effects) ----
- * Read from the export (docs/battle.md, "Thrusters and dust"); not compared with PPSSPP. */
+ * Read from the export; compared with PPSSPP (docs/battle.md, "Thrusters and dust"). */
 static uint32_t no_random(void *user)
 {
     (void)user;

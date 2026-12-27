@@ -1771,8 +1771,16 @@ cloud), the smoke of a broken part and of wreck pieces, and weapon 52 against a 
 
 ## Thrusters and dust (2026-12-27)
 
-Read from the export. **Not compared with PPSSPP and not tested on Windows yet**; looked at in
-cloud pictures only.
+Read from the export and compared with PPSSPP on Windows (2026-12-27, 0daa848):
+
+- **Tank dust:** bodies 20 and 22 leave their clouds at the same places (to 0.01) and in the same
+  frames as PPSSPP's effect log, 14 clouds each until they run into the enemy. From the side the
+  clouds look alike; PPSSPP's are a little whiter, on a darker floor.
+- **Flames:** 25, 27, 29 and 16 look alike. 28 shows none from behind or the side in either.
+  33's can't be told from its engines' own glow for sure.
+- **Quick-move dust:** 16, 18 and 33 show it alike, and PPSSPP too plays it only at the first
+  quick move of a battle without shots.
+- Not compared: exact brightness and length of the flames.
 
 **Thrusters** (`CBattleOkeThruster`, OKE `+0xb2b0`, 4 of 0x60 bytes). The table `0x08c76c00` has 4
 rows of 0x40 for each of the 37 bodies: the bone (-1 none), the effect (0x24 `ef_thr00` or 0x25
