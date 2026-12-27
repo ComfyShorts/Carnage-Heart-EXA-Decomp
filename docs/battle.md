@@ -1764,8 +1764,11 @@ over it (20 ahead of the shooter in the test; at 25 and more it hits).
 Tests: `battle_weapon_hits`. Windows (2026-12-27, the first part at 692229c): 66 battle tests, a
 1v1 and a 3v3 pass, no slower than before; the walker stays inside the wall as in PPSSPP. The
 stun sparks were hard to see there (a small target, shots at different moments); a cloud picture
-from near shows them all over the body. Broken parts, overheating, and everything of the second
-part (the bullet's nose and the points after it) were **not tested** on Windows yet.
+from near shows them all over the body. The second part (45748f6): 66 battle
+tests, a 1v1 and a 3v3 pass. Overheating, the sparks from near and a blown up OKE look like
+PPSSPP's. **Not confirmed on Windows:** the decoy's climb (the port's camera stood behind the
+shooter, only a patch of the trail was in view; its path is only compared by numbers, in the
+cloud), the smoke of a broken part and of wreck pieces, and weapon 52 against a flyer 20 ahead.
 
 ## Conditions of the arena and Story Mode (2026-12-25)
 

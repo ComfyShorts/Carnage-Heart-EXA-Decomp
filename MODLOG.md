@@ -20,8 +20,9 @@ requests on GitHub are the record of what reached `main`.
   - Smoke of flying wreck pieces has its size and drifts.
 - **Why:** the other 39 weapons were logged in PPSSPP and compared with 20 port runs each.
 - **Real or guess or not tested:** read from the export and checked against the PPSSPP logs in
-  the cloud. Not tested on Windows. Old replays can go differently, and both PCs in Network Play
-  need the same version. What is left is in `docs/battle.md`, "Weapons compared with PPSSPP".
+  the cloud. Windows (45748f6): 66 battle tests, a 1v1 and a 3v3 pass; the decoy's climb and
+  the smoke of broken parts and wreck pieces weren't clearly seen there. Old replays can go
+  differently, and both PCs in Network Play need the same version. What is left is in `docs/battle.md`, "Weapons compared with PPSSPP".
 - **Dead ends:** a test that put a flyer 20 ahead of the anti-air mine relied on the old slowing;
   it stands 30 ahead now. The ground shots test counts bullets under the ground on the map only.
 - **Still wrong:** weapons 21 and 49 do more damage than in PPSSPP, also in repeat runs. Two
