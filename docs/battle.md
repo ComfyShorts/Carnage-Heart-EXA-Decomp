@@ -521,10 +521,10 @@ Compared with PPSSPP, see the end of this part.
 - **Halt** of n waits n frames; float dust made it n + 1.
 
 **Compared with PPSSPP** (Windows, 2026-12-26, map 2, read from the emulator's memory every
-game frame; test OKEs that run by their own program). Eight runs, 12-28 s each, against the
+game frame; test OKEs that run by their own program). Nine runs, 8-28 s each, against the
 port's cloud build: Bad Dream's Rotate 90 and Move 150; a tank and an Agrios (body 1) that
 jump during a Rotate 180; Move 150 and a gun shot; three shots at fire settings 1, 2 and 0;
-body 14's walk; Defense 0 and 1 and Special Move 0-2; orders a tank has no script for.
+body 14's walk; a Rotate, and a jump, during a walk; Defense 0 and 1 and Special Move 0-2; orders a tank has no script for.
 **Every frame agrees**: the chip, the body's script, the place within 0.09 units, the heading
 within 0.003 degrees. The fire script and its shot come on the same frames.
 
@@ -535,8 +535,7 @@ within 0.003 degrees. The fire script and its shot come on the same frames.
   and the spin's direction), and the two don't start from the same random numbers. The hit
   drone slid to 359.32, 213.50 in PPSSPP and 359.25, 213.55 in the port, but got up facing
   166 degrees there and -96 here. That can't be compared without the game's random state.
-- **Not compared:** Rotate during a walk (the function is the jump's), the damage cuts of
-  Defense, a hit that ends a wait, Action Assessment.
+- **Not compared:** the damage cuts of Defense, a hit that ends a wait, Action Assessment.
 
 ### The Software Setup card: which OKE fights, who drives it, walking while turning
 

@@ -25,10 +25,10 @@ requests on GitHub are the record of what reached `main`.
   - New test `battle_orders`; `battle_walk_speed` leaves out the frame that stops the walk.
 - **Why:** the comparison was the next open item; it showed the stand-ins and wrong guesses.
 - **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
-  "Orders and the body's scripts"). Eight runs match PPSSPP on every frame. Not compared:
-  a turn during a walk, Defense's damage, Action Assessment. The way a knocked-down body
-  faces depends on random numbers and can't be compared. The Windows build isn't tested
-  yet. A saved replay from before can go differently, and in Network Play both PCs need
+  "Orders and the body's scripts"). Nine runs match PPSSPP on every frame. Not compared:
+  Defense's damage, Action Assessment. The way a knocked-down body
+  faces depends on random numbers and can't be compared. Windows (2026-12-27): scripted battles
+  and 64 battle tests pass, not played by hand. A saved replay from before can go differently, and in Network Play both PCs need
   the same build.
 - **How to test:** `ctest --test-dir build/pc-m32 -R "battle_orders|battle_move|battle_walk_speed"`
 - **Docs updated:** `docs/battle.md`, `docs/coverage.md`, `docs/DESIGN.md`, `README.md`
