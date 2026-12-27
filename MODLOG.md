@@ -19,7 +19,10 @@ requests on GitHub are the record of what reached `main`.
   37-40 and 43; the other weapons end as close as before, up to random scatter. Of the full test
   list only the four tests fail that always fail in the cloud (they need disc files that aren't
   there). The same box is used by the lock-on marker and by blocked sight: read from the export,
-  not compared with PPSSPP there. **Windows: not tested yet.** Battles can go differently: old
+  not compared with PPSSPP there. Windows (e96a257): 68 battle tests, lockstep,
+  a 1v1 and a 3v3 pass, no slower; every robot stayed inside the wall (at most 88.5 from the
+  middle, wall at 90) and the lock-on marker stayed round the target. A robot being pushed into
+  the wall wasn't seen close up there. Battles can go differently: old
   replays may not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** a pose that runs one or two frames later, and an outline that is a frame old;
   neither explains PPSSPP's touches.
