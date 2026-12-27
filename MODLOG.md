@@ -29,9 +29,9 @@ requests on GitHub are the record of what reached `main`.
 - **Real or guess or not tested:** read from the export (functions in `docs/battle.md`,
   "Ranges, scans and aiming chips"). Compared with PPSSPP on Windows (2026-12-27): 12 chips
   match, with the small differences listed there. Not compared: Scan for Obstacles, Counter
-  and Lock-On, Select and Fire's refusals, hills and stage objects, the Alert sound. Windows
-  port: 64 battle tests pass on the version before the Firing Direction timing fix; full
-  battles and that fix: not tested. Two
+  and Lock-On, Select and Fire's refusals, hills and stage objects. Windows (2026-12-27): 64 battle tests, `late_chips`, `counter_chips`,
+  `hud_radar` and full scripted 1v1 and 3v3 battles pass, not played by hand. The Alert beep
+  was recorded, not listened to; the editor's sound preview (triangle) is not tested. Two
   older tests were changed because they relied on something the game doesn't do: a target
   exactly behind isn't in a full-circle range, and a fire setting counts only when the
   fire script starts. OKEs can fight differently now, saved replays from before can go

@@ -106,7 +106,7 @@ against the real game frame by frame.
 | Feature | State | Windows | Details |
 |---|---|---|---|
 | The chip interpreter (all 53 chip types) | Works | Not reported | [program-format.md](docs/program-format.md), [coverage.md](docs/coverage.md) |
-| What the chips make the robot do | Works in the cloud: the chips follow the game's code; 12 more compared with PPSSPP on 2026-12-27, some still aren't | Battle tests pass, full battles not tested | [coverage.md](docs/coverage.md) |
+| What the chips make the robot do | Works in the cloud: the chips follow the game's code; 12 more compared with PPSSPP on 2026-12-27, some still aren't | Scripted battles (1v1, 3v3) and 64 battle tests pass, not played by hand | [coverage.md](docs/coverage.md) |
 | Walking, turning, jumping, guard, special moves, attack lunge, move speed | Works in the cloud; nine test runs match PPSSPP on every frame (guard damage not compared) | Lunge: owner tested vs PPSSPP | [battle.md](docs/battle.md) |
 | JUMP chip (the body's jump script; no new orders while in the air) | Works | Owner tested: "about the same" as PPSSPP | [coverage.md](docs/coverage.md) |
 | Weapons: shots from the muzzle, launchers' lob and gravity, missiles and homing, Odin / missile-pod split, Napalm Rain fire, mines, Jamming Fog, railgun ground shock | Works in the cloud | Not reported; not compared with PPSSPP | [battle-coverage.md](docs/battle-coverage.md) |

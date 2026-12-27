@@ -808,7 +808,7 @@ Agrios on flat ground against an OKE that stands still, one battle for each prog
 | Move Reticle (0x2A), Counter-Type Reticle (0x28) | all the same, after one fix: the sight itself goes to 90 up, the port stopped at 89.5 |
 | Input Counter (0x05) | sources 4, 5, 9, 11, 12, 14-18, 21 and 36 the same. The heights (6, 13) are 0.26-0.4 higher in PPSSPP and sink a little in a walk, so the elevation (10) is up to 0.04 degrees off; the walking speed (25) read 87 against 90 km/h in the frame looked at; a half turn is -179.99 against -180. The other sources weren't looked at |
 | Firing Direction (0x27) | all five shots take 12 frames, after the fix above. PPSSPP's straight shot hit and the other four missed. In the port the straight one hits in 114 of 200 battles with different random numbers (the bullet's own spread; it passes the edge of the drone's box) and the other four never |
-| Alert (0x34) | the five pictures and "off" the same; the sound wasn't checked |
+| Alert (0x34) | the five pictures and "off" the same. The port beeps once a second for its 3 s; in recordings, sounds 0, 1, 2 and 4 match PPSSPP's, 3 is unconfirmed and 5 is silent. Nobody has listened to them, and the preview in the chip editor (triangle) isn't tested |
 
 Not compared: Scan for Obstacles (0x0D), Counter and Lock-On (0x31), Select and Fire's new
 refusals (0x26), hills and stage objects.

@@ -184,7 +184,7 @@ the order the lesson shows them.
 | 0x26 | Select and Fire | **Handled** | `FUN_08845038`: nearest enemy in the range, weapon, count, setting, refusals; `late_chips`. Not compared with PPSSPP yet |
 | 0x27 | Firing Direction | **Handled** | `FUN_088452c8`: b2 the turn, b3 the elevation, both x 2 degrees; the direction stays fixed in the world; `late_chips`. Matches PPSSPP (`docs/battle.md`) |
 | 0x2C | Set Flying Altitude | **Done** | `t_set_altitude`, read from the EBOOT's machine code (`0x08844e54`, not in the Ghidra export): a flying body's altitude +10, -10 or set, kept to 20-100; other bodies get 6. Test `battle_altitude`. Not compared with PPSSPP |
-| 0x34 | Alert | **Handled** | `FUN_08848474` / `FUN_08900e1c`: the red frame and arrow (`FUN_0890099c`) and a beep a second (`FUN_08900c68`), for the watched OKE; `late_chips`, `hud_radar`. The picture matches PPSSPP, the sound is not checked (`docs/battle.md`) |
+| 0x34 | Alert | **Handled** | `FUN_08848474` / `FUN_08900e1c`: the red frame and arrow (`FUN_0890099c`) and a beep a second (`FUN_08900c68`), for the watched OKE; `late_chips`, `hud_radar`. The picture matches PPSSPP, and so do 4 of the 5 sounds in recordings; the editor's preview is not tested (`docs/battle.md`) |
 
 ### Step 36: `tutorial_k`
 
