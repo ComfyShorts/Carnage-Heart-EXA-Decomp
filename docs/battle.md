@@ -1690,12 +1690,12 @@ screen. See "Music" in `docs/screens.md`.
 
 One OKE fires one weapon at a standing target (a walking or flying one for the mines), in
 PPSSPP on the owner's PC and in the port with 20 random seeds. Every frame's numbers, effects
-and sounds are logged; PPSSPP's line n + 1 is the port's line n. First part: weapons 1, 4, 7,
-9, 11, 14, 17, 19, 21, 24, 27, 36, 39, 45, 46, 47, 49, 51, 54 and 57, one PPSSPP run each. The
-other 39 are running.
+and sounds are logged; PPSSPP's line n + 1 is the port's line n. All 59 weapons, one PPSSPP
+run each.
 
 **The same in both:** the shots' times, paths, damage and heat of the weapons that don't split
-(1, 4, 7, 9, 17, 19, 36, 39, 46); the others fall within the port's 20 runs, except as listed.
+(such as 1-10, 12-20, 36-44 and 46-48); the others fall within the port's 20
+runs, except as listed.
 
 **Faults it found, fixed:**
 
@@ -1722,19 +1722,43 @@ other 39 are running.
 - **Trails and gun sounds started in the wrong place:** a trail one bullet step too far ahead, a
   report at the OKE's middle. Both now start at the muzzle.
 
+- **A bullet's nose doesn't follow its fall** (`Shot.nose`, `FUN_088125e0`). Its matrix keeps the
+  way it was launched, turned only by its homing or a deflector, and the slowing (`+0x18`) works
+  along it, on the speed across the ground alone, which never goes under half the base speed. So
+  the Flying Decoy speeds up as it climbs: 38.9 up in 1.8 s and 25 trail effects a decoy, as in
+  PPSSPP (18 before). Once its 3 s are over it only stops turning; the port ended it.
+- **Mjolnir's bombs fell straight down.** They fall towards their target, at most 60 degrees off
+  straight down (`+0x24`). Weapon 25 now does the same damage as in PPSSPP at the same moments.
+- **Bullets hit ground that isn't there.** The map's triangles end at its edge; past it a bullet
+  ends silently 500 from the middle. None of 716 PPSSPP impacts is off the map;
+  about 1 in 8 of the port's were.
+- **A target exactly behind** makes a body that turns to fire turn left (`FUN_088503e4`), not right.
+- **The fragments' smoke** has its size (0x23 twice, 0x1E three times) and drifts with a tenth of
+  the fragment's speed (`FUN_088ef87c`).
+
+A side effect read from the code and not seen in PPSSPP yet: the flak of the anti-air ground mine
+(weapon 52) keeps at least 110 across the ground, so it passes beside a flyer that stands steeply
+over it (20 ahead of the shooter in the test; at 25 and more it hits).
+
 **Left:**
 
 - 45: PPSSPP missed one shot of 6, the port none in 20 runs. 54: PPSSPP's drones never hit, the
   port's hit in every run. 49 did slightly more damage in PPSSPP (1796 against 1001-1742), 21
   slightly less (2352 left against at most 2336). One PPSSPP run can't tell chance from a fault;
   more runs are asked for.
-- 17, 19 and 39 push the target into the wall: it touches it 4 times in PPSSPP and 7 to 9 times
-  in the port, up to 1.3 units apart. Not traced.
+- 17-20 and 37-43 push the target into the wall: it touches it 3 to 5 times in PPSSPP and 4 to 9
+  times in the port, up to 1.3 units apart. Not traced.
+- 42: the target has 1 hit point more at the end (1079 against 1078). 35: slightly fewer impacts
+  in PPSSPP (34 against 37 to 55). 22: PPSSPP plays sound 60 once, the port doesn't. Not explained.
 - Not ported: the flyers' four **thrusters** (effect 0x25, `FUN_0883a160`), and the effects 0x29
   and 0x2A `FUN_08851d30` plays for tanks. A flyer's engine sound (0x3E) is played by the port,
   but not by the tool that made these logs.
 
-Tests: `battle_weapon_hits`. The effects' look in the port was **not tested** on Windows yet.
+Tests: `battle_weapon_hits`. Windows (2026-12-27, the first part at 692229c): 66 battle tests, a
+1v1 and a 3v3 pass, no slower than before; the walker stays inside the wall as in PPSSPP. The
+stun sparks were hard to see there (a small target, shots at different moments); a cloud picture
+from near shows them all over the body. Broken parts, overheating, and everything of the second
+part (the bullet's nose and the points after it) were **not tested** on Windows yet.
 
 ## Conditions of the arena and Story Mode (2026-12-25)
 

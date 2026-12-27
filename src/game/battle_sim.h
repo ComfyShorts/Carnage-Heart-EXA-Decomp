@@ -297,6 +297,10 @@ typedef struct Shot {
     int stun; /* the hit record's +0xc (bullet row word 3): the stun rate with flag 4 */
     int target_part; /* +0x1ac: the shooter's sight location (+0x9f80) on `target`, -1 the body */
     uint32_t mine_id; /* a mine's number (+0xb4), counted up from 0 */
+    /* Which way it points (its matrix's third row, +0x50; field x, height, y): the way
+     * it was launched, turned only by its own homing or a deflector. A falling bullet's
+     * nose doesn't follow its flight. 0 until its first frame: as it flies. */
+    float nose[3];
 } Shot;
 
 /* The game's effect calls (CEffectMgr::Play, FUN_08b0fe5c): which of the battle's

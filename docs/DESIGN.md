@@ -2370,6 +2370,9 @@ acceleration for the next physics step, never straight into the speed. And the e
 show a body's state (`body_effects`) draw their own random numbers (`Battle.fx_rng`), so they
 can't change who wins.
 
+Part 2 (the other 39) is done too. It added one thing to a bullet: which way it points
+(`Shot.nose`) is kept apart from which way it flies, as in the game.
+
 ## How the battle's sounds play (2026-12-27)
 
 The battle rules never play anything. They report "sound N at this place, made by this OKE"
