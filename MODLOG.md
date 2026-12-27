@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: Weapons aim ahead of a moving target (weapon 49's mines)
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-weapon49` (not merged)
+- **What changed:** with Select and Fire and the fire setting without spread, the weapon's mount
+  turns to where a moving target will be, not to where it is. Before, only the shot was led.
+- **Why:** weapon 49 (ground mines) seemed to do more damage than in PPSSPP. That was chance, but
+  the check showed that the second mine flew in another direction.
+- **Real or guess or not tested:** read from the export (`FUN_0883c298`). In the cloud the four
+  mines fire within 0.01 of PPSSPP's places; the other 58 weapons end as close to their PPSSPP run
+  as before, up to random scatter. Of the full test list only the four tests fail that always
+  fail in the cloud (they need disc files that aren't there). Not tested on Windows yet. Not
+  compared with PPSSPP: guns against a walking target. Battles can go differently: old replays may
+  not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** random generator, hit boxes, order of the impacts, the fragments' spread and
+  speed, the push and spin of a hit: all the same as in PPSSPP. The place of the mines had been
+  ruled out too early.
+- **Still wrong:** nothing known for weapon 49. A target pushed into the arena wall still touches
+  it a few times more than in PPSSPP (weapons 17-20, 37-43).
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_fire_turn`; in a battle, a robot that
+  uses Select and Fire at a target walking sideways aims a little ahead of it.
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-27: Nidhogg's whole tail
 
 - **Date:** 2026-12-27

@@ -7821,6 +7821,41 @@ static int fire_turn_test(int verbose)
                    "0.01 off the point, the place apart)\n",
                    ok ? "  " : "FAIL", off_pt, off_place);
     }
+    /* The sight's point leads a moving target once the gun is up, with a fire setting
+     * without spread (FUN_0883c298: +0xb10c = 1 and the slot's +0x58 = 0), so the mounts
+     * aim ahead as well. Before 2026-12-27 they aimed where the target was, and a ground
+     * mine thrown at a walker lay up to 1.2 off PPSSPP's place. */
+    for (int setting = 1; setting <= 2; setting++) {
+        static Battle b;
+        sw_setup(&b, 27, 0, 1, 200);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        o->locked = true;
+        o->target = 1;
+        int res = o->base.ops->select_fire(&o->base, sw_range(), 1, 60, setting, 0);
+        float x0 = o->x - 60.0f, y0 = o->y - 60.0f, ahead = 0.0f, side = 0.0f, flight = 0.0f, pace = 0.0f;
+        float speed = battle_weapon_speed(o->weapon[0]);
+        for (int f = 0; f < 120; f++) {
+            e->x = x0 + 0.5f * (float)f; /* 15 a second */
+            e->y = y0;
+            battle_sim_step(&b, SW_DT);
+            for (int i = 0; i < MAX_SHOTS; i++)
+                b.shots[i].live = false;
+            float tp[3];
+            if (o->aiming && o->gun_raise >= 1.0f && battle_aim_point(&b, 1, -1, tp)) {
+                ahead = o->sight_pt[0] - tp[0];
+                side = o->sight_pt[1] - tp[2];
+                flight = hypotf(tp[0] - o->x, tp[2] - o->y) / speed;
+                pace = e->lead_v[0];
+            }
+        }
+        float want = setting == 2 ? pace * flight : 0.0f;
+        bool ok = res == 0 && flight > 0.0f && pace > 10.0f && fabsf(ahead - want) < 1.0f && fabsf(side) < 0.5f;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s fire setting %d: the sight's point is %.2f ahead of a target moving at %.1f, %.2f beside it "
+                   "(want %.2f within 1, and under 0.5)\n",
+                   ok ? "  " : "FAIL", setting, ahead, pace, side, want);
+    }
     /* The lead's velocity (+0xaf80, the end of FUN_08851d30): the place's last 9
      * frame steps (a ring of 10 that starts as zeros) / 9 x 30 x the main script's
      * factor (0x08bd1a28; FUN_0883eff4, 0x5b while knocked down). A body moving 1 unit

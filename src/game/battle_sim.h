@@ -616,6 +616,8 @@ float battle_stun_time(int cpu, int rate, uint32_t random);
 bool battle_bone_place(const Oke *e, int bone, float out[3]);
 /* Test accessor: one game frame of the lead's averaged velocity (Oke.lead_v). */
 void battle_lead_velocity_frame(Oke *o);
+/* The speed a weapon's lead reckons with (FUN_08856528), for the tests. */
+float battle_weapon_speed(int weapon);
 bool battle_aim_point(const Battle *b, int target, int part, float out[3]);
 /* The HUD gun sight (CIndicatorMarker FUN_089063f0 via FUN_0883c5a4): false while no
  * weapon is asked for. sight: the sight's own point (FUN_0883b3e8: the OKE's place, the

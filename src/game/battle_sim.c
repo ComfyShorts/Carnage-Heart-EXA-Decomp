@@ -855,6 +855,8 @@ static float weapon_speed(int id)
     return v > 1.0f && v < 10000.0f ? v : 100.0f;
 }
 
+float battle_weapon_speed(int weapon) { return weapon_speed(weapon); }
+
 /* FUN_08840be4, from CBattleOke's 30 Hz update (FUN_0884fa9c) while it's alive and
  * not reeling: during an attack (action category 5) the body turns towards the enemy
  * Attack picked (+0x9f78) by the angle to it, but at most the body table's +0x58
@@ -5506,9 +5508,14 @@ static void oke_sight_step(Oke *o, float dt)
         /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
          * fire state as the last frame left them, so the mounts (FUN_088509bc, later
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
-         * holds what +0x70 had a frame earlier). The game leads the target here when
-         * the gun is up and the slot's +0x58 is 0 (unread); the mounts don't lead. */
-        shot_target(o, -1, 0.0f, &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
+         * holds what +0x70 had a frame earlier). With Select and Fire, a raised gun
+         * and a fire setting without spread the point leads the target by the speed of
+         * the sight's weapon (slot 0 without one, FUN_0883c448), so the mounts aim ahead
+         * too. Before 2026-12-27 only the shot led: a mine, which leaves along the
+         * launcher, was thrown at where a walking target had been. A dispenser's speed
+         * is its +0x2c as it stands, in units a frame (FUN_08815ff0). */
+        int aim_slot = o->sight_script >= 0x2f && o->sight_script <= 0x33 ? o->sight_script - 0x2f : 0;
+        shot_target(o, aim_slot, weapon_speed(o->weapon[aim_slot]), &o->sight_pt[0], &o->sight_pt[1], &o->sight_pt[2]);
         /* FUN_0884a8d4 first: with no aim or fire script in the weapon layer
          * (category 0x1a) the sight holds none (+0x14 = -1) */
         if (!action_category(o, 0x1a))
