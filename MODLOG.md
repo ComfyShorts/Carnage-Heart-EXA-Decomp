@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-28: Weapons 17-20, sideways difference: chance (notes only)
+
+- **Date:** 2026-12-28
+- **Branch and commit:** `claude/project-thread-s2fc7q-sideways` (not merged)
+- **What changed:** notes only, no code.
+- **Why:** after the arena wall was fixed, the target of weapons 17-20 still ended a little to the
+  side of PPSSPP's.
+- **Real or guess or not tested:** measured in the cloud, 60 port runs per weapon next to
+  PPSSPP's single recorded run. The first four shots are the same; the fifth and sixth have the
+  random spread, and PPSSPP's lie inside the port's range. With one PPSSPP run per weapon a small
+  difference in the size of the spread can't be ruled out.
+- **Dead ends:** none
+- **Still wrong:** nothing known here
+- **How to test:** nothing to test
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-27: The arena wall stops a pushed robot as in the game
 
 - **Date:** 2026-12-27
