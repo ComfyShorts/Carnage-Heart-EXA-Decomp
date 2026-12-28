@@ -647,10 +647,16 @@ int oke_weapon_ammo_max(const Oke *o, int slot);
 int oke_option_uses_max(int part);
 
 /* The box round all of the OKE's hit boxes this frame (CBattleOke +0xb164,
- * FUN_0883f7e0: each BBOX2 box on its bone, the box round them all), in the field
+ * FUN_0883f7e0: each BBOX2 box on its bone, the box round them all, with the game's
+ * own sizes for tilted boxes), in the field
  * frame: x, height over the ground, y. Without a skeleton: a 12-unit column as tall
  * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
 void oke_bounds(const Oke *o, float lo[3], float hi[3]);
+
+/* How far the OKE moved this 30 Hz frame (+0xb030, FUN_088407a0: its place after the
+ * physics less before): x, height, y. The glide and the step on planted feet together;
+ * a slope's part of the height is left out. */
+void oke_frame_move(const Oke *o, float out[3]);
 
 /* The barricade's push back in (FUN_0883f688 with 1): 600, plus 30 x 30 x the
  * OKE's move this 30 Hz frame along the wall's inward normal when that is outward

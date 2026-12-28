@@ -6,6 +6,30 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-27: The arena wall stops a pushed robot as in the game
+
+- **Date:** 2026-12-27
+- **Branch and commit:** `claude/project-thread-s2fc7q-arena-wall` (not merged)
+- **What changed:** a robot thrown against the arena wall touches it on the same frames as in
+  PPSSPP and comes to rest in the same place. The outline box round a tilted robot has the game's
+  own sizes, and the wall pushes against the robot's whole move, step and glide together.
+- **Why:** targets of weapons 17-20 and 37-43 touched the wall too often.
+- **Real or guess or not tested:** read from the export (`FUN_08b0c9a8`, `FUN_088407a0`). All 59
+  weapons were run again next to their PPSSPP logs: the touches are on the same frames for 17-20,
+  37-40 and 43; the other weapons end as close as before, up to random scatter. Of the full test
+  list only the four tests fail that always fail in the cloud (they need disc files that aren't
+  there). The same box is used by the lock-on marker and by blocked sight: read from the export,
+  not compared with PPSSPP there. Windows (e96a257): 68 battle tests, lockstep,
+  a 1v1 and a 3v3 pass, no slower; every robot stayed inside the wall (at most 88.5 from the
+  middle, wall at 90) and the lock-on marker stayed round the target. A robot being pushed into
+  the wall wasn't seen close up there. Battles can go differently: old
+  replays may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** a pose that runs one or two frames later, and an outline that is a frame old;
+  neither explains PPSSPP's touches.
+- **Still wrong:** 17-20 end about 0.5 units apart sideways after the second push (not traced).
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_hit_reactions|battle_weapon_hits|battle_walls"`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-27: Weapons aim ahead of a moving target; a flinch ends on time
 
 - **Date:** 2026-12-27
