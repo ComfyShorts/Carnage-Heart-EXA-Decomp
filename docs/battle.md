@@ -1789,8 +1789,11 @@ until 14.5 s. Tests: `battle_hit_reactions` (the box), `battle_weapon_hits` (the
   don't differ clearly from the port (p about 0.07, and 0.2 for how far the shells spread). All 12
   together average 2314, so a small difference isn't ruled out. The launch code (`FUN_08811940`:
   turn to the target, 0-8 degree cone, lift) reads the same as `fire_at`.
-- 17-20: about 0.5 units apart from the second push into the wall on (14.4 s), sideways. Not
-  traced (the bullets' own spread is random).
+- **17-20, sideways (chance, 2026-12-28):** the target ends about 0.5 to 2 units apart after the
+  second push into the wall. The first four shots land within 0.01 of PPSSPP's, for every random
+  seed. The fifth and sixth have the random spread and leave the same muzzle in another direction.
+  60 port runs per weapon: PPSSPP's places of both hits and of the target at the end lie inside
+  the port's range, the hit points are the same.
 - 42: the target has 1 hit point more at the end (1079 against 1078). 35: slightly fewer impacts
   in PPSSPP (34 against 37 to 55). 22: PPSSPP plays sound 60 once, the port doesn't. Not explained.
 - The thrusters and the dust of moving bodies were missing here; they are ported since
