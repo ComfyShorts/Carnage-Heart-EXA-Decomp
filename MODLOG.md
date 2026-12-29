@@ -20,7 +20,9 @@ requests on GitHub are the record of what reached `main`.
   for body 14 against 24 (4.867 s before), and it never pushes robots whose outline boxes are
   apart. Swings, bullets, mines and different heights: not compared with PPSSPP. Cloud: only the
   four tests fail that always fail there; 58 of 59 weapon runs are unchanged, 55 differs slightly.
-  Windows: not tested yet. Old replays may not repeat, and both PCs in Network Play need the same
+  Windows (99391dc): 69 battle tests, lockstep, a 1v1 and two 3v3 runs pass, no slower. The time
+  of the first touch wasn't measured there; pictures of body 14 against 24 show no obvious
+  sinking. Melee and mine battles weren't played there. Old replays may not repeat, and both PCs in Network Play need the same
   version.
 - **Dead ends:** none
 - **Still wrong:** the same first check for flying fragments and scenery isn't ported (the port
