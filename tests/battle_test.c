@@ -6662,6 +6662,90 @@ static int body_sounds_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* --pair-search: the Collision tests hit boxes only of pairs whose bounds meet
+ * (FUN_08b0cd68), and the bounds of a wide body at an angle are narrower than its boxes:
+ * no touch, no hit there. And two bodies on ground of different height touch only where
+ * they really are. */
+static float g_step_x; /* the ground is 40 higher from here on */
+static float step_ground(void *user, float x, float y)
+{
+    (void)user, (void)y;
+    return x > g_step_x ? 40.0f : 0.0f;
+}
+
+static int pair_boxes(const Oke *o, OkeObb out[OKE_BOXES])
+{
+    int n = oke_skel_boxes(o->motion.s, &o->motion.cur, out);
+    for (int i = 0; i < n; i++) {
+        float f[2], c = out[i].c[1];
+        oke_body_to_field(o->x, o->y, o->heading, out[i].c, f);
+        out[i].c[0] = f[0], out[i].c[1] = c + o->motion.h, out[i].c[2] = f[1];
+        for (int a = 0; a < 3; a++) {
+            oke_body_to_field(0.0f, 0.0f, o->heading, out[i].ax[a], f);
+            out[i].ax[a][0] = f[0], out[i].ax[a][2] = f[1];
+        }
+    }
+    return n;
+}
+
+static int pair_search_test(int verbose)
+{
+    static Battle b;
+    int fails = 0, apart = 0, wrong = 0, touched = 0;
+    /* body 31 (wide) at three angles, body 4 put ever nearer to its side */
+    for (int step = 0; step < 120; step++) {
+        body_sound_battle(&b, 4);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        int32_t body = 31;
+        memcpy(b.oke[1].rec.hardware + 0x240, &body, sizeof body);
+        battle_sim_start(&b, 1);
+        e->x = 360.0f;
+        o->y = e->y = 320.0f;
+        o->x = e->x + 14.0f - (float)(step / 3) * 0.3f;
+        o->heading = 0.0f;
+        e->heading = 30.0f + 30.0f * (float)(step % 3);
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        OkeObb bo[OKE_BOXES], be[OKE_BOXES];
+        int no = pair_boxes(o, bo), ne = pair_boxes(e, be);
+        bool boxes = false;
+        for (int i = 0; i < no; i++)
+            for (int k = 0; k < ne; k++)
+                boxes |= oke_obb_overlap(&bo[i], &be[k]);
+        float alo[3], ahi[3], blo[3], bhi[3];
+        oke_bounds(o, alo, ahi);
+        oke_bounds(e, blo, bhi);
+        bool meet = battle_bounds_meet(alo, ahi, blo, bhi);
+        bool touch = hypotf(o->motion.contact[0], o->motion.contact[1]) > 0.0f;
+        apart += boxes && !meet;
+        touched += touch;
+        wrong += touch != (boxes && meet);
+    }
+    bool ok = apart >= 4 && touched > 5 && wrong == 0;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s bodies: %d touches, %d places where only the hit boxes meet, %d wrong\n", ok ? "  " : "FAIL", touched, apart,
+               wrong);
+    /* two bodies side by side, one 40 higher */
+    for (int high = 0; high < 2; high++) {
+        body_sound_battle(&b, 14);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        o->x = 358.0f;
+        e->x = 362.0f;
+        o->y = e->y = 360.0f;
+        g_step_x = high ? 360.0f : 1e9f;
+        b.ground = step_ground;
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        bool touch = hypotf(o->motion.contact[0], o->motion.contact[1]) > 0.0f;
+        ok = touch == !high;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s 4 apart, %s: %s\n", ok ? "  " : "FAIL", high ? "one 40 higher" : "same height", touch ? "touch" : "no touch");
+    }
+    return fails ? -1 : 1;
+}
+
 /* Every body has all the PARTS2 bones and BBOX2 boxes of its file (okeedit/, --body-bones).
  * Until 2026-12-27 the port stopped at 24 bones and body 33 lost the end of its tail. */
 static int body_bones_test(int verbose)
@@ -8155,6 +8239,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--weapon-hits")) all = 68;
         else if (!strcmp(argv[i], "--move-effects")) all = 69;
         else if (!strcmp(argv[i], "--body-bones")) all = 70;
+        else if (!strcmp(argv[i], "--pair-search")) all = 71;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8245,6 +8330,7 @@ int main(int argc, char **argv)
                 : all == 68 ? weapon_hits_test(verbose)
                 : all == 69 ? move_effects_test(verbose)
                 : all == 70 ? body_bones_test(verbose)
+                : all == 71 ? pair_search_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)
