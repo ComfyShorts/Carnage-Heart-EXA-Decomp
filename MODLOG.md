@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-29: Robots, bullets and mines touch only when their outline boxes meet
+
+- **Date:** 2026-12-29
+- **Branch and commit:** `claude/project-thread-s2fc7q-pair-search` (not merged)
+- **What changed:** before the hit boxes are tested, the two outline boxes must meet, as in the
+  game: for two robots, melee swings, bullets and mines. Two robots on ground of different height
+  are compared at their true heights. A team's own mine is kicked on the outline boxes alone.
+- **Why:** the game's outline box of a wide robot at an angle is a little too narrow (a slip in
+  the original), so the game misses some touches that the port counted.
+- **Real or guess or not tested:** read from the export (`FUN_08b0cd68`, `FUN_08b0c8bc`,
+  `FUN_0883f9a0`). PPSSPP, three battles twice each: the first touch is on the same frame, 5.033 s
+  for body 14 against 24 (4.867 s before), and it never pushes robots whose outline boxes are
+  apart. Swings, bullets, mines and different heights: not compared with PPSSPP. Cloud: only the
+  four tests fail that always fail there; 58 of 59 weapon runs are unchanged, 55 differs slightly.
+  Windows: not tested yet. Old replays may not repeat, and both PCs in Network Play need the same
+  version.
+- **Dead ends:** none
+- **Still wrong:** the same first check for flying fragments and scenery isn't ported (the port
+  doesn't have their bounds). Later touches can't be compared one by one: PPSSPP's own two runs
+  drift apart after the first.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_pair_search`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-28: Weapons 17-20, sideways difference: chance (notes only)
 
 - **Date:** 2026-12-28

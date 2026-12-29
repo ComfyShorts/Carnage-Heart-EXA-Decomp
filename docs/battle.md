@@ -1792,6 +1792,16 @@ compared at their true heights now; before, both counted from their own ground. 
 `battle_pair_search`. **Not ported:** the same first check for flying fragments and scenery,
 whose own bounds the port doesn't have.
 
+Compared with PPSSPP on Windows (2026-12-29), three battles of one body walking into another that
+stands turned by 90 degrees, twice each, with both outline boxes logged. The first touch of body
+14 against 24 comes at 5.033 s (own y 340.73) in both; without the check the port touched at
+4.867 s (y 350.09). 16 against 31 and 32 first touch on the same frame too, with or without the
+check. Up to the first touch the port's outline boxes equal the game's within 0.04, and in no
+frame of the six recordings did PPSSPP push the bodies while their outline boxes were apart. After the
+first touch PPSSPP's own two runs drift apart, so the later touches can't be compared one by one.
+The check for swings, bullets and mines, and bodies at different heights, are read from the export
+and not compared with PPSSPP.
+
 **Left:**
 
 - Repeat runs in PPSSPP (2 to 4 each) settled 11, 45 and 54: their results fall inside the port's
