@@ -2355,7 +2355,7 @@ Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these reco
 
 - `FUN_0884df08` keeps a body's turn as a quaternion. Each frame it turns the body by the shortest way so that
   its up axis meets `FUN_08840130`'s direction: straight up, or for a tank on the ground the plane through three of
-  its four foot points. The foot points are the last frame's.
+  its four foot points. The foot points are this frame's pose on the last frame's place.
 - Port: the battle keeps `heading` (the front's direction across the ground, as the game's own readers take
   it) and `OkeMotion.tilt` (the level part of the up axis). The two give the whole turn. With tilt 0 every
   sum stays as it was, so walkers, hovers and flyers don't change.
