@@ -482,6 +482,30 @@ void oke_body_to_field(float x, float y, float heading, const float p[3], float 
     out[1] = y + fy * p[2] - ry * p[0];
 }
 
+void oke_body_axes(float heading, const float tilt[2], float ax[3][3])
+{
+    float h = heading * DEG, s = sinf(h), c = cosf(h);
+    if (tilt[0] == 0.0f && tilt[1] == 0.0f) {
+        const float up[3][3] = {{-c, 0.0f, -s}, {0.0f, 1.0f, 0.0f}, {s, 0.0f, -c}};
+        memcpy(ax, up, sizeof up);
+        return;
+    }
+    float *u = ax[1], *f = ax[2];
+    u[0] = tilt[0];
+    u[2] = tilt[1];
+    u[1] = sqrtf(fmaxf(1.0f - tilt[0] * tilt[0] - tilt[1] * tilt[1], 1e-6f));
+    /* ahead: over the heading's direction, square to the up axis */
+    f[0] = s;
+    f[2] = -c;
+    f[1] = -(f[0] * u[0] + f[2] * u[2]) / u[1];
+    float l = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    for (int i = 0; i < 3; i++)
+        f[i] /= l;
+    ax[0][0] = u[1] * f[2] - u[2] * f[1];
+    ax[0][1] = u[2] * f[0] - u[0] * f[2];
+    ax[0][2] = u[0] * f[1] - u[1] * f[0];
+}
+
 int oke_body_box_at(const OkeScripts *s, int pose, float x, float z, float centre[3])
 {
     if (!s || s->n_boxes == 0)
@@ -679,8 +703,11 @@ static void script_set(OkeMotion *m)
 {
     m->walk_cap = 2;
     int top = m->wscript >= 0 ? m->wscript : m->script;
-    if ((m->script >= 0xf && m->script <= 0x17) || (top >= 0x2a && top <= 0x2e))
+    if ((m->script >= 0xf && m->script <= 0x17) || (top >= 0x2a && top <= 0x2e)) {
         m->omega *= 0.4f;
+        m->omega_l[0] *= 0.4f;
+        m->omega_l[1] *= 0.4f;
+    }
 }
 
 void oke_motion_start(OkeMotion *m, int script)
@@ -789,6 +816,11 @@ void oke_motion_walk_turn(OkeMotion *m, bool right, float v, float t)
     int ch = right ? 1 : 0;
     if (t != 0.0f) {
         m->spin[ch] = (ch ? 1.0f : -1.0f) * v / DEG;
+        /* about the body's own up axis (+0x40) */
+        m->spin_l[ch][0] = m->spin[ch] * m->tilt[0];
+        m->spin_l[ch][1] = m->spin[ch] * m->tilt[1];
+        if (m->tilt[0] != 0.0f || m->tilt[1] != 0.0f)
+            m->spin[ch] *= sqrtf(1.0f - m->tilt[0] * m->tilt[0] - m->tilt[1] * m->tilt[1]);
         /* +0xb678 = v x 0x08cce2cc (0x3e888889, set at start-up by FUN_08855f0c) */
         m->spin_cap = 0.26666668f * fabsf(v) / DEG;
     }
@@ -847,8 +879,8 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
         return;
     const OkeScriptCmd *base = m->s->cmds + m->s->first[*script];
     int count = m->s->count[*script];
-    float h = heading * DEG;
-    float fwd[2] = {sinf(h), -cosf(h)}, right[2] = {cosf(h), sinf(h)};
+    float axes[3][3];
+    oke_body_axes(heading, m->tilt, axes);
     if (m->solo && *wait > 0.0f) {
         /* FUN_0884922c by the letter: the blend itself says when the pose is over. A
          * weapon layer switched off doesn't blend, so its script waits. */
@@ -879,12 +911,12 @@ static void run_script(OkeMotion *m, float dt, float heading, int layer)
              * (left) and against it (right). The lesson OKE's Up (Move 2, script 1)
              * uses 0x200 and Slide Left (Move 0, script 4) 0x202. */
             int ch = c->cmd - 0x200;
-            float left[2] = {-right[0], -right[1]};
-            const float *axis = ch < 2 ? fwd : left;
+            const float *axis = ch < 2 ? axes[2] : axes[0];
             float a = (ch & 1 ? -1.0f : 1.0f) * by_load(m, c->value * PUSH_SCALE, c->mod, 0.4f);
             if (t != 0.0f) {
                 m->push[ch][0] = axis[0] * a;
-                m->push[ch][1] = axis[1] * a;
+                m->push[ch][1] = axis[2] * a;
+                m->push_up[ch] = axis[1] * a;
             }
             m->push_t[ch] = t;
             m->energy_used += fabsf(a) / PUSH_SCALE * 0.6f * t;
@@ -1263,6 +1295,108 @@ static void feet_note(OkeMotion *m, float heading)
     m->foot_w_ok = true;
 }
 
+/* How fast the body turns, degrees/s. */
+static float spin_size(const OkeMotion *m)
+{
+    if (m->omega_l[0] == 0.0f && m->omega_l[1] == 0.0f)
+        return fabsf(m->omega);
+    return sqrtf(m->omega * m->omega + m->omega_l[0] * m->omega_l[0] + m->omega_l[1] * m->omega_l[1]);
+}
+
+/* FUN_0883e664: the four foot points in the field, with the body at x, y. */
+static bool tilt_points(const OkeMotion *m, float x, float y, float heading, float out[4][2])
+{
+    if (!m->s || !m->skel_ok || m->s->n_feet != 4)
+        return false;
+    float frame[OKE_BONES][12], ax[3][3], f[3];
+    skel_frames(m->s, &m->cur, frame);
+    oke_body_axes(heading, m->tilt, ax);
+    for (int i = 0; i < 4; i++) {
+        foot_at(m->s, frame, i, f);
+        out[i][0] = x + ax[0][0] * f[0] + ax[1][0] * f[1] + ax[2][0] * f[2];
+        out[i][1] = y + ax[0][2] * f[0] + ax[1][2] * f[1] + ax[2][2] * f[2];
+    }
+    return true;
+}
+
+/* v turned about the axis k (unit length) by the angle with cosine c and sine s. */
+static void turn_about(float v[3], const float k[3], float c, float s)
+{
+    float d = (v[0] * k[0] + v[1] * k[1] + v[2] * k[2]) * (1.0f - c);
+    const float x[3] = {k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]};
+    for (int i = 0; i < 3; i++)
+        v[i] = v[i] * c + x[i] * s + k[i] * d;
+}
+
+/* FUN_0884df08's turn of a tank: first by its spin, then by the shortest turn from its old
+ * up axis onto FUN_08840130's direction. That is straight up in the air; on the ground the
+ * heights of the land under the four foot points are taken, the lowest point (the first
+ * of equals) is left out, and the plane through the other three gives it. PPSSPP (Windows,
+ * 2026-12-30): the heading of six standing tanks on slopes changes by the same amounts. */
+static void tilt_step(OkeMotion *m, float st, float feet[4][2], float *heading)
+{
+    float up[3] = {0.0f, 1.0f, 0.0f};
+    if (!m->airborne && m->ground_fn) {
+        static const int order[4] = {0, 1, 3, 2};
+        float p[4][3], q[3][3];
+        int low = 0, n = 0;
+        for (int i = 0; i < 4; i++) {
+            p[i][0] = feet[order[i]][0];
+            p[i][2] = feet[order[i]][1];
+            p[i][1] = m->ground_fn(m->ground_ctx, p[i][0], p[i][2]);
+            if (p[i][1] < p[low][1])
+                low = i;
+        }
+        for (int i = 0; i < 4; i++)
+            if (i != low)
+                memcpy(q[n++], p[i], sizeof q[0]);
+        float a[3], b[3];
+        for (int i = 0; i < 3; i++) {
+            a[i] = q[1][i] - q[0][i];
+            b[i] = q[2][i] - q[0][i];
+        }
+        const float c[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+        float l = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+        if (l != 0.0f)
+            for (int i = 0; i < 3; i++)
+                up[i] = c[i] / l;
+    }
+    if (up[0] == 0.0f && up[2] == 0.0f && m->tilt[0] == 0.0f && m->tilt[1] == 0.0f && m->omega_l[0] == 0.0f &&
+        m->omega_l[1] == 0.0f) { /* level ground: the plain turn */
+        *heading += m->omega * st;
+        return;
+    }
+    float ax[3][3];
+    oke_body_axes(*heading, m->tilt, ax);
+    /* the turn onto `up` is worked out from the axis as it stood before the spin
+     * (+0x40 is written at the end of a frame) and made after it: a body whose spin
+     * axis lags behind its own ends a little beside `up` */
+    const float *u = ax[1];
+    float k[3] = {u[1] * up[2] - u[2] * up[1], u[2] * up[0] - u[0] * up[2], u[0] * up[1] - u[1] * up[0]};
+    float s = sqrtf(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]), c = u[0] * up[0] + u[1] * up[1] + u[2] * up[2];
+    float w = spin_size(m);
+    if (w * st * DEG > 1e-5f) {
+        /* the port's turn is clockwise from above, the other way round about the axis */
+        const float r[3] = {-m->omega_l[0] / w, -m->omega / w, -m->omega_l[1] / w};
+        float a = w * st * DEG;
+        turn_about(ax[1], r, cosf(a), sinf(a));
+        turn_about(ax[2], r, cosf(a), sinf(a));
+    }
+    if (s > 0.0f) {
+        for (int i = 0; i < 3; i++)
+            k[i] /= s;
+        turn_about(ax[1], k, c, s);
+        turn_about(ax[2], k, c, s);
+    }
+    float len = sqrtf(ax[1][0] * ax[1][0] + ax[1][1] * ax[1][1] + ax[1][2] * ax[1][2]);
+    m->tilt[0] = ax[1][0] / len;
+    m->tilt[1] = ax[1][2] / len;
+    /* the heading keeps its count of whole turns, as the plain sum would */
+    float h = atan2f(ax[2][0], -ax[2][2]) / DEG, d = h - *heading;
+    d -= 360.0f * floorf((d + 180.0f) / 360.0f);
+    *heading += d;
+}
+
 /* FUN_0884df08 (from FUN_088407a0, once a game frame from FUN_0884c818, after the
  * action scripts): one step of the frame's time, 1/30 s at 30 fps. PPSSPP (Windows,
  * 2026-12-20): a flyer's climb from its start matches the game frame by frame only
@@ -1275,6 +1409,7 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * the others: the brakes below take the speed the body had before it, so its first
      * step isn't braked. */
     float ax = m->knock[0], ay = m->knock[1], az = 0, alpha = m->knock_spin;
+    float alpha_l[2] = {0.0f, 0.0f}; /* the turn's level parts, of a tilted body only */
     m->knock[0] = m->knock[1] = m->knock_spin = 0.0f;
     bool pushed = false;
     for (int i = 0; i < 6; i++)
@@ -1284,6 +1419,8 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             } else {
                 ax += m->push[i][0];
                 ay += m->push[i][1];
+                if (i < 4)
+                    az += m->push_up[i];
             }
             pushed = true;
             m->step_pushes |= (uint8_t)(1u << i);
@@ -1297,14 +1434,18 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
     float spin_k = 1.0f;
     bool along = true;
     for (int i = 0; i < 2; i++)
-        if (m->spin_t[i] > 0.0f && m->omega * m->spin[i] < 0.0f)
+        if (m->spin_t[i] > 0.0f &&
+            m->omega * m->spin[i] + m->omega_l[0] * m->spin_l[i][0] + m->omega_l[1] * m->spin_l[i][1] < 0.0f)
             along = false;
-    if (along && m->omega != 0.0f && m->spin_cap != 0.0f)
-        spin_k = fmaxf(0.0f, m->spin_cap - fabsf(m->omega)) / m->spin_cap;
+    float turning = spin_size(m);
+    if (along && turning != 0.0f && m->spin_cap != 0.0f)
+        spin_k = fmaxf(0.0f, m->spin_cap - turning) / m->spin_cap;
     bool spun = false;
     for (int i = 0; i < 2; i++)
         if (m->spin_t[i] > 0.0f) {
             alpha += m->spin[i] * spin_k;
+            alpha_l[0] += m->spin_l[i][0] * spin_k;
+            alpha_l[1] += m->spin_l[i][1] * spin_k;
             spun = true;
             m->step_pushes |= (uint8_t)(0x40u << i);
             m->spin_t[i] -= st;
@@ -1352,7 +1493,9 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         /* A tank rolls: along its facing only 0.07 of the brake is left, all of it from
          * 60 degrees off. A standing one has it all (FUN_08b52e00 leaves a 0 vector at 0). */
         float v = sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz);
-        float along_v = v > 0.0f ? fabsf(m->vx * sinf(*heading * DEG) - m->vy * cosf(*heading * DEG)) / v : 0.0f;
+        float axes[3][3];
+        oke_body_axes(*heading, m->tilt, axes);
+        float along_v = v > 0.0f ? fabsf(m->vx * axes[2][0] + m->vz * axes[2][1] + m->vy * axes[2][2]) / v : 0.0f;
         float off = (1.0f - along_v) * 2.0f;
         ground_brake *= (off > 1.0f ? 1.0f : off) * 0.93f + 0.07f;
     }
@@ -1374,7 +1517,7 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * ends there, so a tank that has rolled out turns with its whole spin brake again. */
     if (sqrtf(m->vx * m->vx + m->vy * m->vy + m->vz * m->vz) < 1e-5f)
         brake = 1.0f;
-    if (fabsf(m->omega * DEG) < 1e-5f)
+    if (turning * DEG < 1e-5f)
         spin_brake = 1.0f;
     if (brake > 0.0f) {
         float k30 = BRAKE_RATE * brake;
@@ -1382,8 +1525,11 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         ay -= k30 * m->vy;
         az -= k30 * m->vz;
     }
-    if (spin_brake > 0.0f)
+    if (spin_brake > 0.0f) {
         alpha -= BRAKE_RATE * spin_brake * m->omega;
+        for (int i = 0; i < 2; i++)
+            alpha_l[i] -= BRAKE_RATE * spin_brake * m->omega_l[i];
+    }
     m->vx += ax * st;
     m->vy += ay * st;
     m->vz += az * st;
@@ -1397,6 +1543,8 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         m->vz = m->vz > m->alt_up ? m->alt_up : m->vz < -m->alt_down ? -m->alt_down : m->vz;
     m->omega += alpha * st;
     m->omega *= expf(-SPIN_DRAG * st);
+    for (int i = 0; i < 2; i++)
+        m->omega_l[i] = (m->omega_l[i] + alpha_l[i] * st) * expf(-SPIN_DRAG * st);
     /* +0xb060: moving into another body loses up to 80% of that part of the
      * velocity (all 80% from 30 units/s, less below). */
     float cl = hypotf(m->contact[0], m->contact[1]);
@@ -1408,15 +1556,22 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
             m->vy -= f * vn * ny;
         }
     }
-    float h_old = m->h, facing = *heading;
+    float h_old = m->h, facing = *heading, x0 = *x, y0 = *y;
     if (m->solo)
         feet_note(m, facing);
     *x += m->vx * st;
     *y += m->vy * st;
     m->h += m->vz * st;
-    *heading += m->omega * st;
+    /* the points FUN_08840130 looks at: this frame's pose (the action scripts ran before
+     * the physics) on the body as the last frame left it (OKE +0xa0) */
     blend_step(m, st);
     ext_step(m);
+    float feet[4][2];
+    bool tilting = m->tilts && tilt_points(m, x0, y0, facing, feet);
+    if (tilting)
+        tilt_step(m, st, feet, heading);
+    else
+        *heading += m->omega * st;
     /* FUN_0884f434 before the ground test: the planted feet move the body (up and
      * down too), and the deepest of them under the body's place (+0xb104) is how
      * high the place stands over the ground when it touches. */
@@ -1434,8 +1589,14 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * planted foot on the ground; 0 without planted feet); a grounded body without
      * it becomes airborne, an airborne one with it lands. */
     bool touch = m->h - lift <= GROUND_SNAP;
-    if (touch)
+    if (m->move_type == 4 && m->low_ok) {
+        /* a flyer: the bottom of its outline box, as the last frame left it (+0xb168) */
+        touch = m->low - lift < m->ground + GROUND_SNAP;
+        if (touch)
+            m->h += m->ground - m->low + lift;
+    } else if (touch) {
         m->h = lift;
+    }
     if (touch && m->push_t[4] <= 0.0f) { /* FUN_0883efc8: not while a jump's push runs (+0xb640) */
         if (m->airborne) {
             m->airborne = false;
@@ -1446,6 +1607,8 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         m->airborne = true;
         m->air_time = 0.0f;
     }
+    if (!m->airborne && m->move_type == 4 && m->low_ok)
+        m->ground_hits++;
     /* The fall's speed isn't cleared at the touch: the ground's brake takes 0.4 of it a
      * frame, and until it is under 1 unit/s the body counts as landing (+0xb6a0). */
     m->landing = !m->airborne && m->air_time > 0.1f && m->vz < -1.0f;
@@ -1530,7 +1693,7 @@ void oke_motion_list_stop(OkeMotion *m, float altitude)
 {
     end_pushes(m);
     m->loop_count = m->loop_key = 0;
-    m->vx = m->vy = m->vz = m->omega = 0.0f;
+    m->vx = m->vy = m->vz = m->omega = m->omega_l[0] = m->omega_l[1] = 0.0f;
     m->walk[0] = m->walk[1] = m->walk[2] = 0.0f;
     m->h = altitude;
     m->airborne = true;

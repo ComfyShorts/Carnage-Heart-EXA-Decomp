@@ -182,11 +182,68 @@ static float wrap180(float a)
     return a;
 }
 
-/* Bearing of (px, py) from the OKE, relative to its heading, in degrees. */
-static float bearing(const Oke *o, float px, float py)
+/* The body's axes in the field (x, height, y): left, up, ahead (its matrix, +0x30). */
+void oke_axes(const Oke *o, float ax[3][3])
 {
-    float a = atan2f(px - o->x, -(py - o->y)) / DEG;
-    return wrap180(a - o->heading);
+    oke_body_axes(o->heading, o->motion.tilt, ax);
+}
+
+static bool tilted(const Oke *o) { return o->motion.tilt[0] != 0.0f || o->motion.tilt[1] != 0.0f; }
+static float place_height(const Oke *o);
+
+/* The turn and the pitch, in degrees, to the point (px, world height ph, py) in the
+ * body's own axes (FUN_0887f530): right and up count up. */
+static void body_angles(const Oke *o, float px, float ph, float py, float *turn, float *pitch)
+{
+    float d[3] = {px - o->x, ph - place_height(o), py - o->y};
+    if (!tilted(o)) {
+        *turn = wrap180(atan2f(d[0], -d[2]) / DEG - o->heading);
+        *pitch = atan2f(d[1], hypotf(d[0], d[2])) / DEG;
+        return;
+    }
+    float ax[3][3], v[3];
+    oke_axes(o, ax);
+    for (int i = 0; i < 3; i++)
+        v[i] = d[0] * ax[i][0] + d[1] * ax[i][1] + d[2] * ax[i][2];
+    *turn = wrap180(atan2f(-v[0], v[2]) / DEG);
+    *pitch = atan2f(v[1], hypotf(v[0], v[2])) / DEG;
+}
+
+/* FUN_0887e610: the turn alone. */
+static float bearing_to(const Oke *o, float px, float ph, float py)
+{
+    float turn, pitch;
+    body_angles(o, px, ph, py, &turn, &pitch);
+    return turn;
+}
+
+/* Bearing of the OKE e's place, relative to the body's front, in degrees. */
+static float bearing(const Oke *o, const Oke *e) { return bearing_to(o, e->x, place_height(e), e->y); }
+
+/* FUN_0883b3e8 / FUN_08841ab8: the body's front turned by `turn` degrees to the right
+ * and `pitch` up, in its own axes. */
+static void body_direction(const Oke *o, float turn, float pitch, float out[3])
+{
+    float p = pitch * DEG, a = (o->heading + turn) * DEG;
+    if (!tilted(o)) {
+        out[0] = sinf(a) * cosf(p);
+        out[1] = sinf(p);
+        out[2] = -cosf(a) * cosf(p);
+        return;
+    }
+    float ax[3][3], t = turn * DEG;
+    oke_axes(o, ax);
+    for (int i = 0; i < 3; i++)
+        out[i] = (ax[2][i] * cosf(t) - ax[0][i] * sinf(t)) * cosf(p) + ax[1][i] * sinf(p);
+}
+
+/* A direction in the field (x, height, y) in the body's axes (x left, y up, z ahead). */
+static void to_body(const Oke *o, const float d[3], float out[3])
+{
+    float ax[3][3];
+    oke_axes(o, ax);
+    for (int i = 0; i < 3; i++)
+        out[i] = d[0] * ax[i][0] + d[1] * ax[i][1] + d[2] * ax[i][2];
 }
 
 /* ---- a chip's range (PGCHIP::tagRANGE, bytes 2-5) ----
@@ -208,8 +265,9 @@ static int compare(int value, int to, int how);
 /* The OKE's own frame (its matrix, +0x30). */
 static RangeFrame oke_frame(const Oke *o)
 {
-    float h = o->heading * DEG, c = cosf(h), s = sinf(h);
-    return (RangeFrame){o->x, o->y, {c, 0.0f, s}, {s, 0.0f, -c}};
+    float ax[3][3];
+    oke_axes(o, ax);
+    return (RangeFrame){o->x, o->y, {-ax[0][0], -ax[0][1], -ax[0][2]}, {ax[2][0], ax[2][1], ax[2][2]}};
 }
 
 /* FUN_0887e86c: is p (x, height, y) in the sector? Across the ground it must be nearer
@@ -764,14 +822,14 @@ static int do_attack(PgChipTarget *t, int kind)
         Battle *b = o->battle;
         float best = 0.0f;
         if (lk && lk->hp > 0 && hypotf(lk->x - o->x, lk->y - o->y) <= 50.0f &&
-            fabsf(bearing(o, lk->x, lk->y)) <= 90.0f) {
+            fabsf(bearing(o, lk)) <= 90.0f) {
             pick = lk;
             best = hypotf(lk->x - o->x, lk->y - o->y);
         }
         for (int i = 0; i < b->count && !(pick && pick == lk); i++) {
             Oke *c = &b->oke[i];
             float d = hypotf(c->x - o->x, c->y - o->y);
-            if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c->x, c->y)) > 90.0f)
+            if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c)) > 90.0f)
                 continue;
             if (!pick || d < best) {
                 pick = c;
@@ -782,7 +840,7 @@ static int do_attack(PgChipTarget *t, int kind)
             float reach = float_at(BODY_TABLE + (uint32_t)body_of(o) * 0x68 + 0x60, 25.0f);
             if (pick) {
                 float dh = root_height(o) - root_height(pick);
-                if (sqrtf(best * best + dh * dh) < reach && fabsf(bearing(o, pick->x, pick->y)) < 90.0f)
+                if (sqrtf(best * best + dh * dh) < reach && fabsf(bearing(o, pick)) < 90.0f)
                     script = root_height(o) < root_height(pick) ? 0x23 : 0x24;
             }
         }
@@ -796,7 +854,7 @@ static int do_attack(PgChipTarget *t, int kind)
     REFUSE_IF_REACTING(t);
     o->vx = o->vy = o->turn_rate = 0.0f;
     start_action(o, ACT_ATTACK, 0.5f);
-    if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e->x, e->y)) < 60.0f &&
+    if (hypotf(e->x - o->x, e->y - o->y) <= MELEE_RANGE && fabsf(bearing(o, e)) < 60.0f &&
         e->defend_left <= 0.0f) {
         log_damage(e, o->index, e->hp_max * MELEE_DAMAGE / 100);
         e->hp -= e->hp_max * MELEE_DAMAGE / 100;
@@ -871,7 +929,7 @@ static void home_tick(Oke *o)
     }
     uint32_t row = BODY_TABLE + (uint32_t)body_of(o) * 0x68;
     float most = float_at(row + (o->home_t >= 0.1f ? 0x5C : 0x58), o->home_t >= 0.1f ? 3.0f : 10.0f);
-    float a = bearing(o, e->x, e->y);
+    float a = bearing(o, e);
     o->heading += a > most ? most : a < -most ? -most : a;
     o->home_t += 1.0f / 30.0f;
 }
@@ -953,22 +1011,35 @@ static bool body_turns_to_fire(const Oke *o)
  * round). Auto Rotate's cone test still uses the target's place (FUN_088206b4 passes
  * its +0x70 to FUN_0887e86c). */
 static bool aim_target_point(const Battle *b, int target, int part, float out[3]);
+static void fire_direction(const Oke *o, float out[3]);
+
+/* The turn to Firing Direction's direction from the body's front (FUN_0887e66c). */
+static float fire_dir_turn(const Oke *o)
+{
+    if (!tilted(o))
+        return o->aim_angle - o->heading;
+    float d[3], v[3];
+    fire_direction(o, d);
+    to_body(o, d, v);
+    return atan2f(-v[0], v[2]) / DEG;
+}
 
 static void auto_rotate_tick(Oke *o)
 {
     Oke *e = current_target(o);
     if (e) {
         bool turn = false, firing = false;
-        float tp[3], px = e->x, py = e->y;
+        float tp[3], px = e->x, py = e->y, ph = place_height(e);
         if (aim_target_point(o->battle, e->index, o->attack_target < 0 ? o->sight_part : -1, tp)) {
             px = tp[0];
+            ph = tp[1];
             py = tp[2];
         }
         float dir = 0.0f, speed = 0.0f;
         if (o->auto_rot) {
             dir = o->auto_dir;
             speed = 20.0f;
-            float a = wrap180(bearing(o, e->x, e->y) - dir);
+            float a = wrap180(bearing(o, e) - dir);
             /* FUN_088206b4 counts the target only while it is in play (FUN_0883e1ac) */
             turn = !(!e->wrecked && hypotf(e->x - o->x, e->y - o->y) < 4096.0f && fabsf(a) < o->auto_half);
         }
@@ -982,7 +1053,7 @@ static void auto_rotate_tick(Oke *o)
         if (fire_dir && !body_turns_to_fire(o))
             turn = false;
         if (turn) {
-            float a = fire_dir ? wrap180(o->aim_angle - o->heading - dir) : wrap180(bearing(o, px, py) - dir);
+            float a = fire_dir ? wrap180(fire_dir_turn(o) - dir) : wrap180(bearing_to(o, px, ph, py) - dir);
             float k = fabsf(a) / 90.0f; /* |2a| / pi with a in degrees */
             speed *= k > 1.0f ? 1.0f : k;
             int ms = o->motion.script;
@@ -1242,7 +1313,7 @@ static void landing(Oke *o)
     if (effect < 0)
         return;
     int slot = b->fx_next % MAX_FX;
-    add_fx_dir(b, effect, o->x, 0.0f, o->y, NULL);
+    add_fx_dir(b, effect, o->x, o->motion.h, o->y, NULL); /* at the OKE's place, a flyer's too */
     b->fx[slot].follow = o->index + 1;
     o->dust_fx = slot + 1;
 }
@@ -1396,6 +1467,8 @@ static void cone_jitter(Battle *b, int bullet, float dir[3])
         dir[k] = dir[k] * c + (u[k] * cosf(roll) + w[k] * sinf(roll)) * sn;
 }
 
+static void to_field(const Oke *o, const float p[3], float out[3]);
+
 /* Where a bullet makes for: the target's bone 0, its height in the world
  * (FUN_0881efcc; the height is the same guess the aim uses). */
 static bool target_point(const Battle *b, int target, float out[3])
@@ -1403,13 +1476,11 @@ static bool target_point(const Battle *b, int target, float out[3])
     if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
         return false;
     const Oke *e = &b->oke[target];
-    out[0] = e->x;
-    out[1] = root_height(e) + e->motion.h + ground_at(b, e->x, e->y);
-    out[2] = e->y;
+    const float root[3] = {0.0f, root_height(e), 0.0f};
+    to_field(e, root, out);
+    out[1] += ground_at(b, e->x, e->y);
     return true;
 }
-
-static void to_field(const Oke *o, const float p[3], float out[3]);
 
 /* FUN_0883d5e8: the centre of a bone's hit boxes, in the world (the mean of the
  * centres of the BBOX2 boxes on that bone, as FUN_08843... refreshes them each frame
@@ -2372,9 +2443,11 @@ static bool mine_contact(Battle *b, Shot *s, uint32_t row)
         h.melee = false;
         /* the record's direction (+0x30) isn't the mine's way but the body's own front
          * (+0x50) turned round: a mine always throws a body backwards */
-        h.vx = -sinf(e->heading * DEG);
-        h.vy = cosf(e->heading * DEG);
-        h.vz = 0.0f;
+        float ax[3][3];
+        oke_axes(e, ax);
+        h.vx = -ax[2][0];
+        h.vy = -ax[2][2];
+        h.vz = -ax[2][1];
         int bone = hit < n && e->motion.s ? e->motion.s->box[hit].bone : -1, cls = 0;
         if (bone >= 0 && e->motion.s)
             cls = e->motion.s->box[hit].cls;
@@ -2994,6 +3067,16 @@ float battle_sight_pitch(float pitch)
     return SDL_clamp(pitch, -89.5f, 89.5f);
 }
 
+/* FUN_0883b3e8: the point at the sight's own angles and distance (x, world height, y). */
+void battle_sight_point(const Oke *o, float out[3])
+{
+    float d[3];
+    body_direction(o, o->sight_yaw, battle_sight_pitch(o->sight_pitch), d);
+    out[0] = o->x + d[0] * o->sight_dist;
+    out[1] = place_height(o) + d[1] * o->sight_dist;
+    out[2] = o->y + d[2] * o->sight_dist;
+}
+
 /* FUN_0883c5a4 (for CIndicatorMarker's draw, FUN_089063f0): 0 while no weapon is
  * asked for (+0x10, FUN_0883c530). Bit 0: the sight's own point, FUN_0883b3e8 with the
  * sight's angles (+0x50, the pitch +0x54) at its distance (+0x1c) from the OKE's place
@@ -3013,12 +3096,8 @@ bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3])
     *dot_on = false;
     if (o->readied < 0 || o->hp <= 0)
         return false;
-    float h = (o->heading + o->sight_yaw) * DEG, pv = battle_sight_pitch(o->sight_pitch) * DEG;
-    float hd = cosf(pv) * o->sight_dist;
-    sight[0] = o->x + sinf(h) * hd;
     float g = ground_at(o->battle, o->x, o->y);
-    sight[1] = place_height(o) + sinf(pv) * o->sight_dist;
-    sight[2] = o->y - cosf(h) * hd;
+    battle_sight_point(o, sight);
     int ws = o->motion.wscript, slot = o->readied;
     const OkeScripts *sc = o->motion.s;
     if (ws < 0x2a || ws > 0x33 || slot > 4 || is_launcher(o->weapon[slot]) || !sc || !o->motion.skel_ok ||
@@ -3216,6 +3295,12 @@ static int t_firing_direction(PgChipTarget *t, int b2, int b3, int b4, int b5, i
     start_fire(o, b4, b5, 0);
     o->aim_angle = wrap180(o->heading + (float)b2 * 2.0f);
     o->aim_pitch = (float)b3 * 2.0f;
+    if (tilted(o)) { /* kept as the direction in the world */
+        float d[3];
+        body_direction(o, (float)b2 * 2.0f, (float)b3 * 2.0f, d);
+        o->aim_angle = atan2f(d[0], -d[2]) / DEG;
+        o->aim_pitch = atan2f(d[1], hypotf(d[0], d[2])) / DEG;
+    }
     return 0;
 }
 
@@ -3329,9 +3414,8 @@ static void sight_tick(Oke *o)
             o->sight_hold -= 1.0f / 30.0f;
         } else {
             o->sight_goal_prev = o->sight_goal;
-            o->sight_goal = wrap180(atan2f(tx - o->x, -(ty - o->y)) / DEG - o->heading);
             o->pitch_goal_prev = o->pitch_goal;
-            o->pitch_goal = atan2f(th - base, hd) / DEG;
+            body_angles(o, tx, th, ty, &o->sight_goal, &o->pitch_goal);
         }
     } else {
         /* FUN_0883baa4 without a target: 200, the angles' goals left as they are */
@@ -3407,14 +3491,13 @@ static void sight_tick(Oke *o)
      * straight up; body 16's launch then turned up instead of down. */
     if (!o->pitch_held)
         o->held_pitch = o->sight_pitch;
-    float h = (o->heading + o->sight_yaw) * DEG;
     float pt[2][3];
     for (int k = 0; k < 2; k++) {
-        float pv = battle_sight_pitch(k == 0 ? o->held_pitch : o->sight_pitch) * DEG;
-        float hd = cosf(pv) * o->sight_dist;
-        pt[k][0] = o->x + sinf(h) * hd;
-        pt[k][1] = o->y - cosf(h) * hd;
-        pt[k][2] = place_height(o) + sinf(pv) * o->sight_dist;
+        float d[3];
+        body_direction(o, o->sight_yaw, battle_sight_pitch(k == 0 ? o->held_pitch : o->sight_pitch), d);
+        pt[k][0] = o->x + d[0] * o->sight_dist;
+        pt[k][1] = o->y + d[2] * o->sight_dist;
+        pt[k][2] = place_height(o) + d[1] * o->sight_dist;
     }
     /* FUN_0884a4d8: with the sight's snap flag set (+0x8: a new aim script this
      * frame, FUN_0883ae20) the marks jump to their points (PPSSPP: from the world's
@@ -3693,20 +3776,23 @@ static void update_turret(Oke *o, float dt)
      * of this frame's sight part */
     tx = o->sight_pt[0], ty = o->sight_pt[1], tz = o->sight_pt[2];
     /* the target in the body frame (x left, y up, z forward) */
-    float h = o->heading * DEG, dx = tx - o->x, dy = ty - o->y;
-    float target[3] = {-(dx * cosf(h) + dy * sinf(h)), 0.0f, dx * sinf(h) - dy * cosf(h)};
+    float dx = tx - o->x, dy = ty - o->y;
     /* tz is the point's height over the ground there; the body frame stands on the
      * ground under the OKE (its height h above it), so the ground between the two
      * counts (the game aims in the world). Before 2026-12-20 the port left it out:
      * on a slope the mounts aimed as if the target stood on the OKE's own ground. */
     float tz_up = tz >= 0.0f ? tz + ground_at(o->battle, tx, ty) - ground_at(o->battle, o->x, o->y) : tz;
+    float target[3], level = tz >= 0.0f ? tz_up - m->h : 0.0f;
+    to_body(o, (const float[3]){dx, level, dy}, target);
+    level = target[1];
     float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
     /* Firing Direction's direction in the body frame */
     bool dir_mode = o->aiming && o->aim_mode == 3;
-    float turn = (o->aim_angle - o->heading) * DEG, up = o->aim_pitch * DEG;
-    const float fire_dir[3] = {-sinf(turn) * cosf(up), sinf(up), cosf(turn) * cosf(up)};
+    float fire_world[3], fire_dir[3];
+    fire_direction(o, fire_world);
+    to_body(o, fire_world, fire_dir);
     /* FUN_088509bc: while the weapon layer plays a fire script 0x2a-0x2e (FUN_0884cee8
      * category 4) and the sight's weapon (slot 0 when it holds none, FUN_0883c448) is a
      * launcher (ability 9, FUN_08842950), no mount is aimed: the fire script's own pose
@@ -3729,7 +3815,7 @@ static void update_turret(Oke *o, float dt)
             for (int r = 0; r < 3; r++)
                 pivot[r] = pf[r] * sc->pivot[bone][0] + pf[3 + r] * sc->pivot[bone][1] +
                            pf[6 + r] * sc->pivot[bone][2] + pf[9 + r];
-        target[1] = tz >= 0.0f ? tz_up - m->h : pivot[1];
+        target[1] = tz >= 0.0f ? level : pivot[1];
         if (dir_mode) /* a direction, not a point (FUN_0887f2fc) */
             for (int r = 0; r < 3; r++)
                 target[r] = pivot[r] + fire_dir[r] * 100.0f;
@@ -3757,8 +3843,8 @@ static void update_turret(Oke *o, float dt)
             float pc = clampf(pitch, lim[0][0], lim[1][0]);
             if (pc == lim[0][0] || pc == lim[1][0]) {
                 float mdx = o->mark2[0] - o->x, mdy = o->mark2[2] - o->y;
-                float t2[3] = {-(mdx * cosf(h) + mdy * sinf(h)),
-                               o->mark2[1] - ground_at(o->battle, o->x, o->y) - m->h, mdx * sinf(h) - mdy * cosf(h)};
+                float t2[3];
+                to_body(o, (const float[3]){mdx, o->mark2[1] - ground_at(o->battle, o->x, o->y) - m->h, mdy}, t2);
                 float p2 = clampf(mount_pitch_to(local, pivot, t2, myaw), lim[0][0], lim[1][0]);
                 o->pitch_held = p2 == lim[0][0] || p2 == lim[1][0];
             } else {
@@ -3813,7 +3899,7 @@ static void update_turret(Oke *o, float dt)
             float mz[3];
             if (ml[0][1] == 0.0f && ml[1][1] == 0.0f && muzzle_model(o, top, mz))
                 memcpy(&pf[9], mz, sizeof mz);
-            target[1] = tz >= 0.0f ? tz_up - m->h : pf[10];
+            target[1] = tz >= 0.0f ? level : pf[10];
             if (dir_mode)
                 for (int r = 0; r < 3; r++)
                     target[r] = pf[9 + r] + fire_dir[r] * 100.0f;
@@ -4144,7 +4230,7 @@ static Oke *search_oke(Oke *o, PgChipRange r, int skip_side, int kind, int how)
         if (!is_kind(e, kind) || !oke_in_range(&f, r, reach, e))
             continue;
         float d = hypotf(e->x - o->x, e->y - o->y);
-        float v = how == 1 ? -d : how == 2 ? fabsf(bearing(o, e->x, e->y)) : d;
+        float v = how == 1 ? -d : how == 2 ? fabsf(bearing(o, e)) : d;
         if (!best || v < bv) {
             best = e;
             bv = v;
@@ -4485,8 +4571,9 @@ static int t_input_counter(PgChipTarget *t, int which, int source)
     case 9: case 10: { /* the turn and the elevation to the target's aim point */
         float p[3];
         target_aim_point(o, e, p);
-        v = source == 9 ? counter_angle(bearing(o, p[0], p[2]))
-                        : counter_angle(atan2f(p[1] - place_height(o), hypotf(p[0] - o->x, p[2] - o->y)) / DEG);
+        float turn, pitch;
+        body_angles(o, p[0], p[1], p[2], &turn, &pitch);
+        v = source == 9 ? counter_angle(turn) : counter_angle(pitch);
         break;
     }
     case 0x0B: v = (int64_t)((e->x - c) * 100.0f); break;
@@ -5169,6 +5256,7 @@ static void flight_setup_oke(Oke *o, int body, float x, float y)
     OkeMotion *m = &o->motion;
     uint32_t row = BODY_TABLE + (uint32_t)body * 0x68;
     m->move_type = word_at(row - 4, 0);
+    m->tilts = m->move_type == 3 && body_of(o) != 0x24; /* FUN_08840130 */
     m->alt_k = float_at(row + 0x44, 0.0f);
     m->alt_up = float_at(row + 0x48, 0.0f);
     m->alt_down = float_at(row + 0x4c, 0.0f);
@@ -5664,7 +5752,15 @@ static void oke_step(Oke *o, float dt)
         o->motion.ground_ctx = o->battle;
         o->motion.powered = o->energy > 0.0f;
         unsigned frame0 = o->motion.frames;
+        if (o->motion.move_type == 4) { /* +0xb168, as the last frame left it */
+            float lo[3], hi[3];
+            oke_bounds(o, lo, hi);
+            o->motion.low = o->motion.ground + lo[1];
+            o->motion.low_ok = true;
+        }
         oke_motion_step(&o->motion, dt, &o->x, &o->y, &o->heading);
+        for (; o->motion.ground_hits > 0; o->motion.ground_hits--)
+            lose_hp(o, 80); /* a flyer on the ground (FUN_0884df08) */
         for (; o->motion.footsteps > 0; o->motion.footsteps--)
             emit_body(o, BODY_STEP);
         if (o->motion.queue_started)
@@ -5902,6 +5998,8 @@ static void rag_apply(Oke *o)
     o->motion.ground = g;
     o->motion.h = r->place[1] - g;
     o->heading = 180.0f;
+    o->motion.tilt[0] = o->motion.tilt[1] = 0.0f; /* the pose holds the whole turn */
+    o->motion.low_ok = false;
     o->motion.vx = r->vel[0];
     o->motion.vy = r->vel[2];
     o->motion.vz = r->vel[1];
@@ -5909,6 +6007,33 @@ static void rag_apply(Oke *o)
     for (int i = 0; i < 3; i++)
         k.root[i] = sc ? -sc->pivot[0][i] : 0.0f;
     o->motion.cur = k;
+}
+
+/* A tilted body's turn as a quaternion (+0x80), from its axes. */
+static void body_quat(const Oke *o, float q[4])
+{
+    float ax[3][3];
+    oke_axes(o, ax);
+    const float d[4] = {ax[0][0], ax[1][1], ax[2][2], ax[0][0] + ax[1][1] + ax[2][2]};
+    int big = 3;
+    for (int i = 0; i < 3; i++)
+        if (d[i] > d[big])
+            big = i;
+    if (big == 3) {
+        q[0] = ax[1][2] - ax[2][1];
+        q[1] = ax[2][0] - ax[0][2];
+        q[2] = ax[0][1] - ax[1][0];
+        q[3] = 1.0f + d[3];
+    } else {
+        int j = (big + 1) % 3, k = (big + 2) % 3;
+        q[big] = 1.0f + 2.0f * d[big] - d[3];
+        q[j] = ax[big][j] + ax[j][big];
+        q[k] = ax[big][k] + ax[k][big];
+        q[3] = ax[j][k] - ax[k][j];
+    }
+    float l = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (int i = 0; i < 4; i++)
+        q[i] /= l;
 }
 
 /* FUN_08843ce8 for a body not yet down: two random numbers for a spin the start
@@ -5922,12 +6047,14 @@ static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
     (void)rnd(b);
     float yaw = (180.0f - e->heading) * DEG;
     float q[4] = {0.0f, sinf(yaw * 0.5f), 0.0f, cosf(yaw * 0.5f)};
+    if (tilted(e))
+        body_quat(e, q);
     float place[3] = {e->x, ground_at(b, e->x, e->y) + e->motion.h, e->y};
     float dir[3] = {px, 0.0f, py};
     ragdoll_start(&e->rag, e->motion.altitude, fall, dmg, dir, place, q, &e->motion.cur, rag_rand, b);
     e->rag_on = true;
     e->down_left = 1.0f; /* kept above 0 while the ragdoll runs: the body counts as down */
-    e->motion.omega = 0.0f;
+    e->motion.omega = e->motion.omega_l[0] = e->motion.omega_l[1] = 0.0f;
     e->push_x = e->push_y = e->push_spin = 0.0f;
     rag_apply(e);
 }
@@ -5985,7 +6112,7 @@ static void rag_end(Oke *o)
     o->heading = wrap180(180.0f - yaw / DEG);
     if (o->motion.move_type != 4)
         o->motion.h = 0.0f;
-    o->motion.omega = 0.0f;
+    o->motion.omega = o->motion.omega_l[0] = o->motion.omega_l[1] = 0.0f;
     o->motion.airborne = false;
     react(o, sc, 0.0f);
 }
@@ -6402,6 +6529,16 @@ static void add_fx(Battle *b, int effect, float x, float h, float y)
 /* A body-frame point (x left, y up, z forward) in the field: x, height, y. */
 static void to_field(const Oke *o, const float p[3], float out[3])
 {
+    if (tilted(o)) { /* a tank on a slope */
+        float ax[3][3];
+        oke_axes(o, ax);
+        for (int i = 0; i < 3; i++)
+            out[i] = ax[0][i] * p[0] + ax[1][i] * p[1] + ax[2][i] * p[2];
+        out[0] += o->x;
+        out[1] += o->motion.h;
+        out[2] += o->y;
+        return;
+    }
     float f[2];
     oke_body_to_field(o->x, o->y, o->heading, p, f);
     out[0] = f[0];
@@ -6578,8 +6715,11 @@ static void melee_frame(Battle *b)
                     s.falloff_after = 1e9f;
                     s.melee = true;
                     s.from = o->index;
-                    s.vx = sinf(o->heading * DEG);
-                    s.vy = -cosf(o->heading * DEG);
+                    float ax[3][3];
+                    oke_axes(o, ax);
+                    s.vx = ax[2][0];
+                    s.vy = ax[2][2];
+                    s.vz = ax[2][1];
                     const OkeBox *bx = &e->motion.s->box[k];
                     /* FUN_0883dfa0 / FUN_0883ddc0: type 6 armour on a part still on
                      * stuns the attacker, on its segment's part (FUN_08849860) */

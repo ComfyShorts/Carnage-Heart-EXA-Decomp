@@ -823,7 +823,15 @@ static void oke_model_matrix(const Oke *o)
     sceGumLoadIdentity();
     ScePspFVector3 t = {p[0], p[1], p[2]};
     sceGumTranslate(&t);
-    sceGumRotateY(3.14159265f - o->heading * DEG);
+    if (o->motion.tilt[0] != 0.0f || o->motion.tilt[1] != 0.0f) { /* a tank on a slope */
+        float ax[3][3];
+        oke_axes(o, ax);
+        ScePspFMatrix4 m = {{ax[0][0], ax[0][1], ax[0][2], 0.0f, ax[1][0], ax[1][1], ax[1][2], 0.0f,
+                             ax[2][0], ax[2][1], ax[2][2], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}};
+        sceGumMultMatrix(&m);
+    } else {
+        sceGumRotateY(3.14159265f - o->heading * DEG);
+    }
     if (o->hp <= 0) /* stand-in for the wreck: knocked over */
         sceGumRotateZ(1.4f);
     else if (o->down_left > 0.0f && !o->rag_on) /* stand-in where the ragdoll isn't used yet */
@@ -1430,12 +1438,13 @@ static void cam_world(BattleCamWorld *w, bool pad_on, bool paused)
         c->place[1] += o->motion.h;
         /* the sight's aim point (FUN_0883b3e8): the OKE's matrix turned by the sight's
          * yaw (+0x50) and pitch (+0x54); its +0x50 row x the distance (+0x1c) + the
-         * place. The port's OKE matrix is its heading alone. */
+         * place. */
         c->sight = o->readied >= 0;
-        float pv = battle_sight_pitch(o->sight_pitch) * DEG, hd = cosf(pv) * o->sight_dist;
-        c->sight_pt[0] = c->place[0] + sinf(a) * hd;
-        c->sight_pt[1] = c->place[1] + sinf(pv) * o->sight_dist;
-        c->sight_pt[2] = c->place[2] - cosf(a) * hd;
+        float sp[3];
+        battle_sight_point(o, sp);
+        c->sight_pt[0] = c->place[0] + sp[0] - o->x;
+        c->sight_pt[1] = c->place[1] + sp[1] - sim_ground(NULL, o->x, o->y) - o->motion.h;
+        c->sight_pt[2] = c->place[2] + sp[2] - o->y;
     }
     w->watch = g.watch < BCAM_OKES ? g.watch : 0;
     w->countdown = g.screen == SCR_BATTLE && g.t < START_BANNER;

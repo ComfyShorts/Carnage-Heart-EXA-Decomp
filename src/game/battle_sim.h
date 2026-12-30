@@ -545,6 +545,7 @@ int battle_scenery_add(Battle *b, float x, float y, float ground, float turn, in
                        int n_broken, bool quiet_broken);
 /* A point along the sight keeps its pitch within 89.5 degrees (FUN_0883b3e8). */
 float battle_sight_pitch(float pitch);
+void battle_sight_point(const Oke *o, float out[3]);
 /* The bounds of mine kind `disp`'s model (min x y z, max x y z): its contact box, and how
  * far apart two mines keep. Set before battle_sim_start; without them a mine is a 1-unit
  * ball and mines don't push each other. */
@@ -656,6 +657,7 @@ int oke_option_uses_max(int part);
  * frame: x, height over the ground, y. Without a skeleton: a 12-unit column as tall
  * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
 void oke_bounds(const Oke *o, float lo[3], float hi[3]);
+void oke_axes(const Oke *o, float ax[3][3]); /* left, up, ahead in the field (x, height, y) */
 
 /* Two upright boxes meet (FUN_08b0c8bc), the Collision's first test of every pair. */
 bool battle_bounds_meet(const float alo[3], const float ahi[3], const float blo[3], const float bhi[3]);

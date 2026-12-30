@@ -2349,6 +2349,21 @@ Reading the tool showed two gaps in the battle's own land, left alone here becau
 change battles (each gets its own pull request): see
 [battle.md](battle.md), "Known land gaps".
 
+## Plan: tanks tilt with the ground, flyers can't stand on it (2026-12-30)
+
+Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these recordings showed").
+
+- `FUN_0884df08` keeps a body's turn as a quaternion. Each frame it turns the body by the shortest way so that
+  its up axis meets `FUN_08840130`'s direction: straight up, or for a tank on the ground the plane through three of
+  its four foot points. The foot points are this frame's pose on the last frame's place.
+- Port: the battle keeps `heading` (the front's direction across the ground, as the game's own readers take
+  it) and `OkeMotion.tilt` (the level part of the up axis). The two give the whole turn. With tilt 0 every
+  sum stays as it was, so walkers, hovers and flyers don't change.
+- One function gives the body's three axes. Everything that turned a point by the heading alone uses it: hit
+  boxes, muzzle, sight, gun aiming, sectors, pushes and turns of the scripts, the brake, the ragdoll's start, the model.
+- A flyer touches the ground with the bottom of its outline box and loses 80 hit points in each frame on the ground.
+- Tests: `battle_tank_tilt`, `battle_flyer_ground`. Then the PPSSPP recordings of PR 294 again, and new ones of moving tanks.
+
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 
 The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of

@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Tanks lean with the ground, flyers can't stand on it
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-tank-tilt` (not merged)
+- **What changed:** a tank on a slope leans with the ground, and its boxes, guns, sight and driving go with
+  it. A flyer that comes down on the ground loses 80 hit points a frame, as on stages of heavy gravity.
+- **Why:** PPSSPP recordings for PR 294: a tank's shots hit a rock there and the enemy in the port.
+- **Real or guess or not tested:** read from the export (`FUN_0884df08`, `FUN_08840130`, `FUN_0887f530`,
+  `FUN_0883b3e8`). PPSSPP: shots of six standing tanks equal to 0.01 until random spread starts, the flyer equal in
+  every frame until it is destroyed. Five driving tanks
+  equal to 0.01 for 16 s. In the cloud the known tests fail that always fail
+  there, the others pass. Windows (`6b3d0aa`): 75 of 75 battle tests, a 1v1 and a 3v3 to the end.
+  A 3v3 against three flyers on heavy gravity (map 10) now ends in 4 s: one flyer there equals PPSSPP frame by
+  frame, the 3v3 itself was not run in PPSSPP. Old replays with tanks may not repeat, and both PCs in Network Play
+  need the same version.
+- **Dead ends:** the first version took the feet of the last frame's pose and turned after the spin (0.04 off, a wall
+  hit one frame late). Taking the turn's angle from its cosine as the game does was no closer.
+- **Still wrong:** one hit effect of weapon 39 is 0.3 lower than in PPSSPP, cause not found
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_tank_tilt|battle_flyer_ground"`
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`
+
 ## 2026-12-30: Bullets, mines and flying pieces meet rocks and buildings as in the game
 
 - **Date:** 2026-12-30

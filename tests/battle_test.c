@@ -7178,6 +7178,166 @@ static int slope_walk_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Tanks tilt with the ground (--tank-tilt), flyers can't stand on it (--flyer-ground) ---- */
+static float tilt_ridge(void *user, float x, float y) /* level left of x = 400, then rising */
+{
+    (void)user;
+    (void)y;
+    return x > 400.0f ? (x - 400.0f) * 0.2f : 0.0f;
+}
+
+static bool axes_square(const float ax[3][3])
+{
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            float d = ax[i][0] * ax[j][0] + ax[i][1] * ax[j][1] + ax[i][2] * ax[j][2];
+            if (fabsf(d - (i == j ? 1.0f : 0.0f)) > 1e-4f)
+                return false;
+        }
+    return true;
+}
+
+/* A tank (move type 3) on the ground is turned the shortest way until its up axis is square
+ * to the plane through three of its four foot points, the lowest left out (FUN_08840130);
+ * no other body is, nor body 0x24. Its boxes and muzzles go with it. In the air it is upright. */
+static int tank_tilt_test(int verbose)
+{
+    static Battle b;
+    int fails = 0, tanks = 0;
+    for (int body = 0; body < 0x25; body++) {
+        g_fall[0] = 0.1f;
+        g_fall[1] = -0.15f;
+        sw_setup(&b, body, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        if (!o->motion.s)
+            continue;
+        b.oke[1].x = o->x + 300.0f;
+        b.ground = fall_ground;
+        b.ground_normal = fall_normal;
+        o->heading = 40.0f;
+        for (int f = 0; f < 4; f++)
+            battle_sim_step(&b, SW_DT / 2.0f);
+        float n[3], ax[3][3];
+        fall_normal(NULL, o->x, o->y, n);
+        oke_axes(o, ax);
+        bool tank = o->motion.move_type == 3 && body != 0x24;
+        tanks += tank;
+        float want[3] = {tank ? n[0] : 0.0f, tank ? n[1] : 1.0f, tank ? n[2] : 0.0f}, off = 0.0f;
+        for (int k = 0; k < 3; k++)
+            off = fmaxf(off, fabsf(ax[1][k] - want[k]));
+        /* the shortest turn: the front it had less the part along (upright + leaning up axis) */
+        float h = 40.0f * 0.017453292f, f0[3] = {sinf(h), 0.0f, -cosf(h)};
+        float t = (f0[0] * want[0] + f0[2] * want[2]) / (1.0f + want[1]), fo = 0.0f;
+        for (int k = 0; k < 3; k++)
+            fo = fmaxf(fo, fabsf(ax[2][k] - (f0[k] - t * (want[k] + (k == 1 ? 1.0f : 0.0f)))));
+        bool ok = off < 2e-3f && axes_square(ax) && (!tank || fo < 3e-3f);
+        fails += !ok;
+        if (!ok || (verbose && tank))
+            printf("%s body %2d (type %d): up %.4f %.4f %.4f, off by %.5f, front off by %.5f\n", ok ? "  " : "FAIL", body,
+                   o->motion.move_type, ax[1][0], ax[1][1], ax[1][2], off, fo);
+        if (!tank)
+            continue;
+        /* the boxes lean too: their outline differs from the upright body's */
+        float lo[3], hi[3], lo2[3], hi2[3];
+        oke_bounds(o, lo, hi);
+        Oke level = *o;
+        level.motion.tilt[0] = level.motion.tilt[1] = 0.0f;
+        oke_bounds(&level, lo2, hi2);
+        ok = fabsf(lo[1] - lo2[1]) + fabsf(hi[0] - hi2[0]) > 0.05f;
+        /* and in the air it stands upright at once */
+        o->motion.airborne = true;
+        o->motion.h = 20.0f;
+        for (int f = 0; f < 2; f++)
+            battle_sim_step(&b, SW_DT / 2.0f);
+        ok = ok && fabsf(o->motion.tilt[0]) + fabsf(o->motion.tilt[1]) < 1e-5f;
+        fails += !ok;
+        if (!ok)
+            printf("FAIL body %d: its boxes don't lean, or it leans in the air\n", body);
+    }
+    /* a kink: the plane is the three higher points' own, not the ground's under the middle */
+    sw_setup(&b, 20, 1, 1, 0);
+    Oke *o = &b.oke[0];
+    b.oke[1].x = o->x + 300.0f;
+    o->x = 400.0f;
+    b.ground = tilt_ridge;
+    o->heading = 0.0f;
+    for (int f = 0; f < 2; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    /* feet at x -3 and +3: one side at 0, the other at 0.6, so a slope of 0.1 */
+    bool ok = fabsf(o->motion.tilt[0] + 0.1f / sqrtf(1.01f)) < 2e-3f && fabsf(o->motion.tilt[1]) < 2e-3f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s on a kink: tilt %.4f %.4f\n", ok ? "  " : "FAIL", o->motion.tilt[0], o->motion.tilt[1]);
+    /* the turn onto the ground's direction starts from the axis before the spin: a spin about
+     * a level axis (30 degrees/s, 1 degree a frame) leaves the body that much beside it */
+    b.ground = fall_ground;
+    for (int f = 0; f < 4; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    float rest[2] = {o->motion.tilt[0], o->motion.tilt[1]};
+    o->motion.omega_l[0] = 30.0f;
+    for (int f = 0; f < 2; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    float beside = hypotf(o->motion.tilt[0] - rest[0], o->motion.tilt[1] - rest[1]);
+    ok = beside > 0.005f && beside < 0.02f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s a level spin leaves it %.4f beside the ground's direction\n", ok ? "  " : "FAIL", beside);
+    o->motion.omega_l[0] = 0.0f;
+    /* level ground: a turning tank stays upright and turns as before */
+    g_fall[0] = g_fall[1] = 0.0f;
+    b.ground = fall_ground;
+    for (int f = 0; f < 4; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    float before = o->heading;
+    o->motion.omega = 30.0f;
+    for (int f = 0; f < 2; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    ok = o->motion.tilt[0] == 0.0f && o->motion.tilt[1] == 0.0f && o->heading > before + 0.1f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s level ground: turned from %.3f to %.3f\n", ok ? "  " : "FAIL", before, o->heading);
+    printf("tank tilt: %d tanks, %d failures\n", tanks, fails);
+    return fails || tanks == 0 ? -1 : 1;
+}
+
+/* On a stage of heavy gravity (bullet gravity over 1) a flyer falls. The bottom of its
+ * outline box stops it, and each frame on the ground takes 80 hit points (FUN_0884df08).
+ * PPSSPP (Windows, 2026-12-30, body 27): 640 hit points last eight frames. */
+static int flyer_ground_test(int verbose)
+{
+    static Battle b;
+    int fails = 0, seen = 0;
+    for (int heavy = 0; heavy < 2; heavy++) {
+        g_fall[0] = g_fall[1] = 0.0f;
+        sw_setup(&b, 27, 1, 1, 0);
+        Oke *o = &b.oke[0];
+        if (!o->motion.s || o->motion.move_type != 4)
+            return 77;
+        b.oke[1].x = o->x + 300.0f;
+        b.ground = fall_ground;
+        o->motion.flying = !heavy;
+        int hp = o->hp, touched = 0, wrong = 0;
+        for (int f = 0; f < 120 && o->hp > 0; f++) {
+            for (int k = 0; k < 2; k++)
+                battle_sim_step(&b, SW_DT / 2.0f);
+            int lost = hp - o->hp;
+            hp = o->hp;
+            touched += lost > 0;
+            wrong += lost != 0 && lost != 80 && o->hp > 0;
+            wrong += touched > 0 && lost == 0;
+        }
+        float lo[3], hi[3];
+        oke_bounds(o, lo, hi);
+        bool ok = heavy ? touched == (o->hp_max + 79) / 80 && wrong == 0 && fabsf(lo[1]) < 0.3f : touched == 0;
+        fails += !ok;
+        seen += touched;
+        if (verbose || !ok)
+            printf("%s %s gravity: %d frames on the ground, %d of %d hit points left, box bottom %.2f\n", ok ? "  " : "FAIL",
+                   heavy ? "heavy" : "usual", touched, o->hp, o->hp_max, lo[1]);
+    }
+    return fails || !seen ? -1 : 1;
+}
+
 /* Every body has all the PARTS2 bones and BBOX2 boxes of its file (okeedit/, --body-bones).
  * Until 2026-12-27 the port stopped at 24 bones and body 33 lost the end of its tail. */
 static int body_bones_test(int verbose)
@@ -8676,6 +8836,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--scenery-outline")) all = 73;
         else if (!strcmp(argv[i], "--slope-walk")) all = 74;
         else if (!strcmp(argv[i], "--scenery-shots")) all = 75;
+        else if (!strcmp(argv[i], "--tank-tilt")) all = 76;
+        else if (!strcmp(argv[i], "--flyer-ground")) all = 77;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8771,6 +8933,8 @@ int main(int argc, char **argv)
                 : all == 73 ? scenery_outline_test(verbose)
                 : all == 74 ? slope_walk_test(verbose)
                 : all == 75 ? scenery_shots_test(verbose)
+                : all == 76 ? tank_tilt_test(verbose)
+                : all == 77 ? flyer_ground_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)
