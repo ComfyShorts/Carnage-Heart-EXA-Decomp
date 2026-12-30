@@ -1334,7 +1334,7 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         az += m->gravity * ratio;
     }
     /* A hovering body slides down a slope: 30 times the ground's up direction, level part
-     * (FUN_0884df08; not compared with PPSSPP yet). */
+     * (FUN_0884df08). PPSSPP (Windows, 2026-12-30, bodies 16, 17, 19): the same to 0.01. */
     if (m->move_type == 2 && m->normal_fn) {
         float up[3];
         m->normal_fn(m->ground_ctx, *x, *y, up);

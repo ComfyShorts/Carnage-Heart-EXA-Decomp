@@ -15,8 +15,9 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** nine PPSSPP recordings of robots walking into rocks and buildings left the port's paths on rough land.
 - **Real or guess or not tested:** read from the export (`FUN_0884f434`, `FUN_0884df08`). PPSSPP: eight
   battles equal to about 0.04 until the robots touch each other, all touches of scenery on the same frames.
-  The slide of hovering robots is not compared with PPSSPP. In the cloud the four tests fail that
-  always fail there, the others pass. Not tested on Windows. Old replays may not repeat, and both PCs in
+  Three more battles with hovering robots: equal to 0.01 until the first touch. In the cloud the four
+  tests fail that always fail there, the others pass. Windows (e10ba5b): 72 battle tests, lockstep, a 1v1
+  and a 3v3 pass; rocks and slopes on stage 18 look right by eye. Old replays may not repeat, and both PCs in
   Network Play need the same version.
 - **Dead ends:** none
 - **Still wrong:** a robot wedged against a building splits from PPSSPP after about 10 s (probably
@@ -33,7 +34,7 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** the game skips those touches, the port counted them.
 - **Real or guess or not tested:** read from the export (`FUN_08862edc`, `FUN_08b0cd68`). In the cloud
   the four tests fail that always fail there, the others pass. PPSSPP: the first touch is on the port's
-  frame in nine battles of nine. Not tested on Windows. Old replays may not repeat, and both PCs in Network Play need the same version.
+  frame in nine battles of nine. Windows (e10ba5b): passes, see the entry above. Old replays may not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** none
 - **Still wrong:** flying pieces, and bullets and mines against scenery, don't have this first check yet
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_scenery_outline`

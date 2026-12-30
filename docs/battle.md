@@ -1852,13 +1852,16 @@ rough land. Three rules were missing:
 - `FUN_0884f434`: a foot's height is measured from the ground under the body's place **after** the
   step's glide; the port took the ground before it.
 - `FUN_0884df08`: a **hovering** body (move type 2: 15 to 19, 33, 35) is pushed down the slope by 30 times
-  the level part of the ground's up direction. **Not compared with PPSSPP yet.**
+  the level part of the ground's up direction. PPSSPP (three more battles, twice each: bodies 16, 17
+  and 19): place and height equal to 0.01 until the first touch, every push on the same frame.
 
 With them eight of the nine battles follow PPSSPP within about 0.02 to 0.04 until the two robots touch
 each other, where the game's own chance starts, and every touch of scenery is on the same frame. The
 ninth (body 21 walking head-on into a building and staying there) is equal to 0.02 until about 9.9 s
 and splits at 10.6 s: 118 touch frames against 124. That looks like rounding that adds up; the cause isn't
 proven. On level ground nothing changes. Test: `battle_slope_walk`.
+Windows (e10ba5b): 72 battle tests, lockstep, a 1v1 and a 3v3 pass; on stage 18 a walker (13) and a
+hovering body (17) don't get stuck in or pass through a rock (by eye, in pictures a second apart).
 
 **Left:**
 
