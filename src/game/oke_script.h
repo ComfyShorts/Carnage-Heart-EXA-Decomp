@@ -226,6 +226,9 @@ typedef struct OkeMotion {
      * (over the ground) is moved by the ground's change under the body each step:
      * a body leaving a ledge falls the extra height. */
     float (*ground_fn)(const void *ctx, float x, float y);
+    /* The ground's up direction at a field point (FUN_08840074: field x, height,
+     * field y, unit length; NULL: straight up), with ground_ctx. */
+    void (*normal_fn)(const void *ctx, float x, float y, float n[3]);
     const void *ground_ctx;
     /* The pose blend: from the skeleton as it stood when the pose command came
      * (FUN_08a6c240 copies it) to pose `pose`, linearly over the command's time,

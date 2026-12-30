@@ -41,6 +41,7 @@ static uint64_t oke(uint64_t h, const Oke *o)
     OkeMotion m = o->motion;
     m.s = NULL;
     m.ground_fn = NULL;
+    m.normal_fn = NULL;
     m.ground_ctx = NULL;
     /* not what follows from walk on: OKE EDIT's, a battle never reads them */
     h = mix(h, &m, offsetof(OkeMotion, walk));

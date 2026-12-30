@@ -6936,6 +6936,82 @@ static int scenery_outline_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* A plane that falls `g_fall[0]` a unit towards +x and `g_fall[1]` towards +y. */
+static float g_fall[2];
+static float fall_ground(void *user, float x, float y)
+{
+    (void)user;
+    return -g_fall[0] * (x - 360.0f) - g_fall[1] * (y - 360.0f);
+}
+static void fall_normal(void *user, float x, float y, float n[3])
+{
+    (void)user, (void)x, (void)y;
+    float l = sqrtf(g_fall[0] * g_fall[0] + 1.0f + g_fall[1] * g_fall[1]);
+    n[0] = g_fall[0] / l;
+    n[1] = 1.0f / l;
+    n[2] = g_fall[1] / l;
+}
+
+/* `body`, facing -y, stands or walks forward for 2 s on the plane, kept gliding ahead at
+ * `push` units/s: its move across (x) and forward. */
+static void fall_walk(int body, bool walk, float push, float fx, float fy, float *across, float *ahead)
+{
+    static Battle b;
+    g_fall[0] = fx;
+    g_fall[1] = fy;
+    sw_setup(&b, body, 1, 1, 0);
+    b.ground = fall_ground;
+    b.ground_normal = fall_normal;
+    Oke *o = &b.oke[0];
+    b.oke[1].x = o->x + 300.0f;
+    o->heading = 0.0f;
+    if (walk)
+        o->base.ops->move(&o->base, 2, 2000);
+    float x0 = o->x, y0 = o->y;
+    for (int f = 0; f < 2 * 60; f++) {
+        if (push > 0.0f)
+            o->motion.vy = -push;
+        battle_sim_step(&b, SW_DT / 2.0f);
+    }
+    *across = o->x - x0;
+    *ahead = y0 - o->y;
+}
+
+/* Slopes (FUN_0884f434, FUN_0884df08): a walker's step downhill is turned away from the
+ * ground's up direction until it runs along the ground, so on a slope that also falls to
+ * one side it drifts to the other; uphill it doesn't. The planted feet are measured from
+ * the ground under the place after the glide, so body 14, whose second foot is just over
+ * the limit, takes shorter steps while it is pushed uphill. A hovering body slides down,
+ * and stays on level ground. */
+static int slope_walk_test(int verbose)
+{
+    int fails = 0;
+    float a0, f0, a1, f1, a2, f2, a3, f3;
+    fall_walk(13, true, 0.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(13, true, 0.0f, 0.2f, -0.2f, &a1, &f1); /* down ahead and to the right */
+    fall_walk(13, true, 0.0f, 0.2f, 0.2f, &a2, &f2);  /* up ahead, down to the right */
+    bool ok = a1 - a0 < -1.0f && fabsf(a2 - a0) < 0.3f && f1 < f0;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s walk: level %.2f across %.2f ahead, downhill %.2f / %.2f, uphill %.2f / %.2f\n", ok ? "  " : "FAIL", a0,
+               f0, a1, f1, a2, f2);
+    fall_walk(14, true, 15.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(14, true, 15.0f, 0.0f, 0.1f, &a3, &f3);
+    ok = f3 < f0 * 0.95f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s body 14 pushed ahead: %.2f on level ground, %.2f uphill\n", ok ? "  " : "FAIL", f0, f3);
+    fall_walk(16, false, 0.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(16, false, 0.0f, 0.2f, 0.0f, &a1, &f1);
+    fall_walk(13, false, 0.0f, 0.2f, 0.0f, &a2, &f2);
+    ok = fabsf(a0) < 0.01f && a1 > 0.1f && fabsf(a2) < 0.01f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s standing: hover on level ground %.2f, on a slope %.2f; walker on the slope %.2f\n", ok ? "  " : "FAIL", a0,
+               a1, a2);
+    return fails ? -1 : 1;
+}
+
 /* Every body has all the PARTS2 bones and BBOX2 boxes of its file (okeedit/, --body-bones).
  * Until 2026-12-27 the port stopped at 24 bones and body 33 lost the end of its tail. */
 static int body_bones_test(int verbose)
@@ -8432,6 +8508,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--pair-search")) all = 71;
         else if (!strcmp(argv[i], "--box-slips")) all = 72;
         else if (!strcmp(argv[i], "--scenery-outline")) all = 73;
+        else if (!strcmp(argv[i], "--slope-walk")) all = 74;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8525,6 +8602,7 @@ int main(int argc, char **argv)
                 : all == 71 ? pair_search_test(verbose)
                 : all == 72 ? box_slips_test(verbose)
                 : all == 73 ? scenery_outline_test(verbose)
+                : all == 74 ? slope_walk_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

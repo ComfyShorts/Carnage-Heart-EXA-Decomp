@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Robots walk and hover on slopes as in the game
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-rock-contact` (not merged)
+- **What changed:** a step downhill follows the ground, feet are measured from the ground under the
+  place after the glide, and hovering robots slide down slopes.
+- **Why:** nine PPSSPP recordings of robots walking into rocks and buildings left the port's paths on rough land.
+- **Real or guess or not tested:** read from the export (`FUN_0884f434`, `FUN_0884df08`). PPSSPP: eight
+  battles equal to about 0.04 until the robots touch each other, all touches of scenery on the same frames.
+  The slide of hovering robots is not compared with PPSSPP. In the cloud the four tests fail that
+  always fail there, the others pass. Not tested on Windows. Old replays may not repeat, and both PCs in
+  Network Play need the same version.
+- **Dead ends:** none
+- **Still wrong:** a robot wedged against a building splits from PPSSPP after about 10 s (probably
+  rounding, not proven)
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_slope_walk`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-30: Robots touch rocks and buildings only when their outlines meet
 
 - **Date:** 2026-12-30
@@ -14,8 +32,8 @@ requests on GitHub are the record of what reached `main`.
   outline box meets the box round the object's whole model, as the game does for robots since PR 291.
 - **Why:** the game skips those touches, the port counted them.
 - **Real or guess or not tested:** read from the export (`FUN_08862edc`, `FUN_08b0cd68`). In the cloud
-  the four tests fail that always fail there, the others pass. Not tested on Windows, not compared with
-  PPSSPP yet. Old replays may not repeat, and both PCs in Network Play need the same version.
+  the four tests fail that always fail there, the others pass. PPSSPP: the first touch is on the port's
+  frame in nine battles of nine. Not tested on Windows. Old replays may not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** none
 - **Still wrong:** flying pieces, and bullets and mines against scenery, don't have this first check yet
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_scenery_outline`
