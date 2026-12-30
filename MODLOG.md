@@ -17,11 +17,15 @@ requests on GitHub are the record of what reached `main`.
   outline check for flying pieces. Some bullets passed rocks that the game's rule lets them hit.
 - **Real or guess or not tested:** read from the export (`FUN_08865a2c`, `FUN_088125e0`, `FUN_08b0c69c`,
   `FUN_08816014`, `FUN_088f0208`). In the cloud the four tests fail that always fail there, the others
-  pass. Not compared with PPSSPP yet, not tested on Windows. Old replays may not repeat, and both PCs in
-  Network Play need the same version.
-- **Dead ends:** the older weapon recordings can't judge this: their arena is flat and has no rocks in the way
+  pass. Windows (e313a80): 73 battle tests, lockstep, a 1v1 and a 3v3 pass. PPSSPP: bullets hit rocks on
+  the port's frames in five battles (stage 7 in one run of two); in a sixth the tank's tilt moves the shot, see
+  below. Old replays may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** the older weapon recordings can't judge this: their arena is flat and has no rocks in the way.
+  One of the new ones (stage 13) can't either: the trial battle left out the stage's heavy gravity
 - **Still wrong:** a mine's turning isn't ported, so its box is never turned. Flying pieces against scenery
-  aren't compared with PPSSPP
+  aren't compared with PPSSPP, and the mine's new size isn't proven by the recordings. Two older gaps found
+  on the way: tanks don't tilt with the ground, and a flyer standing on the ground doesn't lose 80 hit
+  points a frame (`docs/battle.md`)
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_scenery_shots`
 - **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`
 

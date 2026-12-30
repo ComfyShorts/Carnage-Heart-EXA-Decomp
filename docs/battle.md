@@ -1860,7 +1860,32 @@ code before from the code now. Flying pieces, bullets and mines: see the next pa
 
 Test: `battle_scenery_shots`. In test battles with rocks in the line of fire a bullet can now hit a rock that it
 used to pass, about one volley earlier. **Not ported:** a mine's turning (rolling mines turn, landed ones
-tilt with the slope), so its box is always taken as unturned. **Not compared with PPSSPP yet**, not tested on Windows.
+tilt with the slope), so its box is always taken as unturned.
+
+PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice each, with the port's land seed):
+
+- Stages 18, 6, 20 (weapon 37) and 18 again (weapon 39): every hit on a rock comes on the port's frame, 0.1 to 0.4
+  units from the port's place. The two battles on 6 and 20 tell the code before from the code now.
+- Stage 7: one run follows the port to 12.8 s, past the shot that tells old from new; the other splits at the
+  second volley, where chance starts.
+- Stage 4: a mine blows up at a rock on the same frame, 0.02 units away. The code before did that too, so
+  the mine's new size is **not proven** by it.
+- Stage 20 with weapon 45: PPSSPP hits rock 6 with every shot, the port hits the enemy. The rock test isn't the
+  cause: a port bullet put on PPSSPP's line hits the same rock 0.01 units across from PPSSPP's place (0.2 lower). The
+  shot starts elsewhere because the port doesn't tilt tanks (next part).
+
+Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 and a 3v3 pass.
+
+**Two gaps these recordings showed (2026-12-30, not ported):**
+
+- **Tanks stand level in the port.** `FUN_0884df08` turns a tank (move type 3, not body 0x24) to the ground
+  each frame: `FUN_08840130` takes the ground under the four foot points, leaves out the lowest point and
+  uses the plane through the other three. Worked out by hand for the six tank battles this gives tilts of 0.3 to
+  6.1 degrees and the small heading changes PPSSPP shows (0.03, 0.10, 0.01, 0.00, 0.16 and 0.06 degrees).
+  So on a slope a tank's gun sits up to about 0.6 units away from the port's.
+- **A flyer on the ground.** On stages of heavy gravity flyers can't fly (ported). The game measures their
+  touch from the bottom of the outline box (`+0xb168`), and a flyer standing on the ground loses 80 hit points a frame
+  (`FUN_0883d7f4`, end of `FUN_0884df08`). In PPSSPP it dies 0.27 s after touching down on stage 13; in the port it lives.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:
