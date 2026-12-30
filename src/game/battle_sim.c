@@ -2265,6 +2265,19 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
 }
 
 static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES]);
+static void boxes_bounds(const Oke *o, const OkeObb *box, int n, float lo[3], float hi[3]);
+
+/* FUN_08b0c8bc: do two upright boxes meet (touching counts)? The Collision's pair
+ * search (FUN_08b0cc18, FUN_08b0cd68) lets only pairs whose bounds meet reach the real
+ * test. An OKE's bounds are oke_bounds, which can be smaller than its tilted boxes, so
+ * a graze at such a corner is no hit in the game. */
+bool battle_bounds_meet(const float alo[3], const float ahi[3], const float blo[3], const float bhi[3])
+{
+    for (int r = 0; r < 3; r++)
+        if (blo[r] > ahi[r] || alo[r] > bhi[r])
+            return false;
+    return true;
+}
 
 /* CBattleScene::Collision (FUN_08865a2c), the OKE-mine pairs. The OKE that laid
  * the mine (+0xc4, the OKE's index) is left out for its first 0.3 s (0x08bcb8d8).
@@ -2273,9 +2286,9 @@ static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES]);
  * down slides off at 10-15 a second, state 3; an aerial one gets 2.5-5); one of
  * another team whose hit boxes (FUN_08849684, 32 of them) meet the mine's box takes
  * a hit of the dispenser's +0x24 attack and +0x28 heat, flags 0x10, and the mine
- * blows up (FUN_08816014: its sound +8 and effect +4). The mine's box is taken as a
- * 1-unit ball and the pairs' first, broad test as the same box test (guess: the
- * game uses its model's box). */
+ * blows up (FUN_08816014: its sound +8 and effect +4). Before either the bounds of both
+ * must meet (battle_bounds_meet), and for its own team's mine that alone is enough. A
+ * mine whose model isn't loaded is taken as a 1-unit ball. */
 static bool mine_half(const Battle *b, const Shot *s, float h[3]);
 static void mine_contact(Battle *b, Shot *s, uint32_t row)
 {
@@ -2292,6 +2305,13 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
          * round its place, here never turned */
         OkeObb mb = {{p[0], p[1], p[2]}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {1.0f, 1.0f, 1.0f}};
         bool sized = mine_half(b, s, mb.h);
+        float lo[3], hi[3], mlo[3], mhi[3];
+        boxes_bounds(e, box, n, lo, hi);
+        for (int r = 0; r < 3; r++) { /* here the model's bounds stand where they are, not round its place */
+            mlo[r] = p[r] + (sized ? b->mine_box[s->mine][r] : -mb.h[r]);
+            mhi[r] = p[r] + (sized ? b->mine_box[s->mine][r + 3] : mb.h[r]);
+        }
+        bool near = battle_bounds_meet(mlo, mhi, lo, hi);
         for (int k = 0; k < n && hit < 0; k++) {
             if (sized) {
                 if (oke_obb_overlap(&mb, &box[k]))
@@ -2308,6 +2328,8 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
             if (in)
                 hit = k;
         }
+        if (n > 0)
+            hit = !near ? -1 : e->side == s->owner ? 0 : hit; /* its own team's: the bounds are enough */
         if (n == 0 && hypotf(e->x - s->x, e->y - s->y) < OKE_RADIUS && p[1] >= e->motion.h - 1.0f &&
             p[1] <= e->motion.h + 10.0f)
             hit = OKE_BOXES; /* no skeleton: a column stands in */
@@ -6307,6 +6329,7 @@ typedef struct ShotTargets {
     OkeObb box[MAX_OKES][OKE_BOXES];
     int n[MAX_OKES];
     float ground[MAX_OKES];
+    float lo[MAX_OKES][3], hi[MAX_OKES][3]; /* its bounds, for the pair search */
 } ShotTargets;
 
 /* CBattleScene::Collision (FUN_08865a2c), the bullet-OKE pairs: the bullet's step,
@@ -6334,6 +6357,13 @@ static int shot_box_hit(const Battle *b, const ShotTargets *tg, const Shot *s, c
         if (hypotf(p0[0] + sx * u - e->x, p0[2] + sy * u - e->y) > 40.0f)
             continue;
         float a[3] = {p0[0], p0[1] - tg->ground[m], p0[2]}, c[3] = {p1[0], p1[1] - tg->ground[m], p1[2]};
+        float slo[3], shi[3];
+        for (int r = 0; r < 3; r++) {
+            slo[r] = fminf(a[r], c[r]);
+            shi[r] = fmaxf(a[r], c[r]);
+        }
+        if (!battle_bounds_meet(slo, shi, tg->lo[m], tg->hi[m]))
+            continue;
         for (int k = 0; k < tg->n[m]; k++) {
             int bone = e->motion.s->box[k].bone;
             if (bone < 0 || bone >= OKE_BONES)
@@ -6396,10 +6426,8 @@ static int field_boxes(const Oke *o, OkeObb out[OKE_BOXES])
  * true box round it would need. The two agree when the box isn't turned or its sides are
  * equal; otherwise the game's is somewhat smaller or larger. The game's own slip:
  * the wall, the pair search, the blocked sight and the lock-on marker all use it. */
-void oke_bounds(const Oke *o, float lo[3], float hi[3])
+static void boxes_bounds(const Oke *o, const OkeObb *box, int n, float lo[3], float hi[3])
 {
-    OkeObb box[OKE_BOXES];
-    int n = field_boxes(o, box);
     bool any = false;
     for (int i = 0; i < n; i++)
         for (int r = 0; r < 3; r++) {
@@ -6420,6 +6448,12 @@ void oke_bounds(const Oke *o, float lo[3], float hi[3])
     hi[2] = o->y + OKE_RADIUS;
     lo[1] = o->motion.h;
     hi[1] = o->motion.h + (top > 0.0f ? top : 2.0f * OKE_RADIUS);
+}
+
+void oke_bounds(const Oke *o, float lo[3], float hi[3])
+{
+    OkeObb box[OKE_BOXES];
+    boxes_bounds(o, box, field_boxes(o, box), lo, hi);
 }
 
 /* FUN_0883a5ac: the segment's ends now, the last frame's kept; armed while its 0x20a
@@ -6494,6 +6528,15 @@ static void melee_frame(Battle *b)
         Oke *o = &b->oke[i];
         if (o->hp <= 0)
             continue;
+        /* the bounds of all its armed segments, this frame's ends and the last one's
+         * (+0xb17c, FUN_0883f9a0), are what the pair search takes */
+        float slo[3] = {1e9f, 1e9f, 1e9f}, shi[3] = {-1e9f, -1e9f, -1e9f};
+        for (int n = 0; n < OKE_ATTACKS; n++)
+            for (int end = 0; end < 2 && o->seg_on[n]; end++)
+                for (int r = 0; r < 3; r++) {
+                    slo[r] = fminf(slo[r], fminf(o->seg[n][end][r], o->seg_prev[n][end][r]));
+                    shi[r] = fmaxf(shi[r], fmaxf(o->seg[n][end][r], o->seg_prev[n][end][r]));
+                }
         for (int n = 0; n < OKE_ATTACKS; n++) {
             if (!o->seg_on[n])
                 continue;
@@ -6503,6 +6546,10 @@ static void melee_frame(Battle *b)
                     continue;
                 OkeObb boxes[OKE_BOXES];
                 int nb = field_boxes(e, boxes);
+                float lo[3], hi[3];
+                boxes_bounds(e, boxes, nb, lo, hi);
+                if (!battle_bounds_meet(slo, shi, lo, hi))
+                    continue;
                 for (int k = 0; k < nb; k++) {
                     float at[3];
                     if (!sweep_hits(o->seg_prev[n], o->seg[n], &boxes[k], at))
@@ -6546,8 +6593,10 @@ void oke_frame_move(const Oke *o, float out[3])
 }
 
 /* CBattleScene::Collision (FUN_08865a2c), OKE pairs: two bodies touch when a hit box
- * of one overlaps a hit box of the other (FUN_08b0bec4; boxes without a bone are
- * left out, FUN_08849684 slots with bone -1). The search stops at the first pair, the
+ * of one overlaps a hit box of the other (FUN_08b0bec4), provided the pair search let
+ * them through (battle_bounds_meet: a wide body at an angle has bounds narrower than its
+ * boxes, so the touch comes later); boxes without a bone are
+ * left out (FUN_08849684 slots with bone -1). The search stops at the first pair, the
  * first body's box outer; that box's centre is the contact point. With d = first's
  * point (+0x70) - second's and dv = first's velocity - second's (a downed body's is
  * its ragdoll's a second, +0xb6e0, else its move this frame, +0xb030: the game mixes the
@@ -6581,6 +6630,15 @@ static void contact_frame(Battle *b)
                 continue;
             }
             if (d > 60.0f)
+                continue;
+            /* one height for both: over the ground under the first */
+            float rise = ground_at(b, q->x, q->y) - ground_at(b, p->x, p->y);
+            for (int c = 0; c < nq; c++)
+                bq[c].c[1] += rise;
+            float plo[3], phi[3], qlo[3], qhi[3];
+            boxes_bounds(p, bp, np, plo, phi);
+            boxes_bounds(q, bq, nq, qlo, qhi);
+            if (!battle_bounds_meet(plo, phi, qlo, qhi))
                 continue;
             int touch = -1;
             for (int a = 0; a < np && touch < 0; a++) {
@@ -7782,6 +7840,7 @@ static void shots_frame(Battle *b, float dt)
     for (int m = 0; m < b->count; m++) {
         tg.n[m] = b->oke[m].hp > 0 ? field_boxes(&b->oke[m], tg.box[m]) : 0;
         tg.ground[m] = ground_at(b, b->oke[m].x, b->oke[m].y);
+        boxes_bounds(&b->oke[m], tg.box[m], tg.n[m], tg.lo[m], tg.hi[m]);
     }
     /* CBattleScene's frame updates the dispensers (the mines, FUN_08815c54) before the
      * bullet manager (FUN_088125e0), so every bullet a mine's volley shoots this frame

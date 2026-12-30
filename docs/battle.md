@@ -1768,8 +1768,8 @@ target touched it 3 to 5 times in a push, the port's up to 9 times and on other 
   axis r times the three parts of axis r added up). The port built the true box, up to a few
   tenths of a unit off. The game uses this box for the wall, the blocked sight, the lock-on
   marker and the search for pairs that may touch; the port now has it in the first three and for
-  a downed body at scenery (`oke_bounds`). Whether the smaller box ever makes the game miss a
-  touch between two bodies or a bullet's hit isn't checked.
+  a downed body at scenery (`oke_bounds`). It also makes the game miss some touches: see "The pair
+  search" below.
 - **The move the wall pushes against** (`+0xb030`, `FUN_088407a0`) is the body's whole change of
   place in the frame. The port took the glide alone and left the step on planted feet out of it
   (`oke_frame_move`; contacts between two bodies use the same move).
@@ -1779,6 +1779,28 @@ and 43 the target stays within 0.1 units for the whole battle. 42 has one touch 
 (within 0.01 of the wall). 41's shells land at other moments in PPSSPP's single run, so its wall
 touches can't be compared. Weapon 17 against a walker: the same four touches, the same place
 until 14.5 s. Tests: `battle_hit_reactions` (the box), `battle_weapon_hits` (the push).
+
+**The pair search (2026-12-28).** The Collision (`FUN_08865a2c`) tests hit boxes only of pairs
+whose bounds meet (`FUN_08b0cd68`, `FUN_08b0c8bc`). The bounds of a robot are the box above, which
+for a wide body at an angle can be up to 1.4 units narrower than its hit boxes, so a touch there
+starts later. The port now asks the same first (`battle_bounds_meet`) for two bodies, swings (the
+bounds of all armed segments, `FUN_0883f9a0`), bullets (the step's two ends) and mines (the
+model's bounds). For its own team's mine a body needs no more than that to kick it. In the port's
+test battles this drops about one touch in five between bodies (mostly body 31, standing at an
+angle) and 45 of about 10,000 bullet hits. Two bodies on ground of different height are also
+compared at their true heights now; before, both counted from their own ground. Test:
+`battle_pair_search`. **Not ported:** the same first check for flying fragments and scenery,
+whose own bounds the port doesn't have.
+
+Compared with PPSSPP on Windows (2026-12-29), three battles of one body walking into another that
+stands turned by 90 degrees, twice each, with both outline boxes logged. The first touch of body
+14 against 24 comes at 5.033 s (own y 340.73) in both; without the check the port touched at
+4.867 s (y 350.09). 16 against 31 and 32 first touch on the same frame too, with or without the
+check. Up to the first touch the port's outline boxes equal the game's within 0.04, and in no
+frame of the six recordings did PPSSPP push the bodies while their outline boxes were apart. After the
+first touch PPSSPP's own two runs drift apart, so the later touches can't be compared one by one.
+The check for swings, bullets and mines, and bodies at different heights, are read from the export
+and not compared with PPSSPP.
 
 **Left:**
 

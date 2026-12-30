@@ -653,6 +653,9 @@ int oke_option_uses_max(int part);
  * as the body. Used by the lock-on reticle (CIndicatorMarker, FUN_089063f0). */
 void oke_bounds(const Oke *o, float lo[3], float hi[3]);
 
+/* Two upright boxes meet (FUN_08b0c8bc), the Collision's first test of every pair. */
+bool battle_bounds_meet(const float alo[3], const float ahi[3], const float blo[3], const float bhi[3]);
+
 /* How far the OKE moved this 30 Hz frame (+0xb030, FUN_088407a0: its place after the
  * physics less before): x, height, y. The glide and the step on planted feet together;
  * a slope's part of the height is left out. */
