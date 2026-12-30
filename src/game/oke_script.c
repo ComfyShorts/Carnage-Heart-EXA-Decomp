@@ -667,6 +667,8 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
     m->wscript = -1;
     m->gravity = GRAVITY;
     m->load = 100; /* FUN_08858aa4 */
+    for (int i = 0; i < 4; i++)
+        m->foot_down[i] = true; /* +0xaf00: the constructor sets all four */
     if (s) {
         oke_skel_pose(s, 0, &m->cur);
         m->from = m->cur;
@@ -678,7 +680,7 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s)
  * script (FUN_0883ed94 -> FUN_0884321c) before the new script starts: every push
  * (+0xb630, six channels), both turning pushes (+0xb670 / +0xb674), the planted feet
  * (+0xb5a8), the 0x206 brake (+0xb67c / +0xb680) and the armed ATTACK segments
- * (+0xa604) end at once. So a script the body leaves takes none of its pushes along:
+ * (+0xa604) end at once, and all four feet count as down (+0xaf00). So a script the body leaves takes none of its pushes along:
  * a turn stopped part way coasts only on the spin it has. The same function also empties
  * the six weapon slots' records when a special move (0x27-0x29) is left: battle_sim.c,
  * set_script. */
@@ -687,8 +689,10 @@ static void end_pushes(OkeMotion *m)
     for (int i = 0; i < 6; i++)
         m->push_t[i] = 0.0f;
     m->spin_t[0] = m->spin_t[1] = 0.0f;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 4; i++) {
         m->foot_t[i] = 0.0f;
+        m->foot_down[i] = true; /* +0xaf00: so the new script's first footfall is silent */
+    }
     m->brake = m->brake_t = 0.0f;
     for (int i = 0; i < OKE_ATTACKS; i++)
         m->attack_t[i] = 0.0f;
