@@ -6,6 +6,27 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Effects, swings and falls on slopes
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-slope-falls` (not merged)
+- **What changed:** effects at a robot sit at the right height on slopes. A swing no longer hits a robot that stands far
+  above or below. The bump sound comes one frame later. A robot that is knocked down no longer stands upright and turned for one
+  frame.
+- **Why:** the arena wall's effect (first taken for weapon 39's) was 0.3 lower than in PPSSPP, and tanks knocked down on a
+  slope had not been compared.
+- **Real or guess or not tested:** PPSSPP: the wall's three effects and the bump sound are equal. Ten falls of five tanks
+  on slopes are equal to 0.001 from the hit to 1 s after standing up and on to the end, once the recording's random
+  start is put in. The swings' rule is read from the export (`FUN_08865a2c`), not compared on a slope. In the cloud
+  the four tests fail that always fail there, the others pass. Windows (`cfe4c70`): 76 of 76 battle
+  tests, lockstep, a 1v1 and a 3v3 to the end; pictures of every frame of two falls and a melee fight on slopes look
+  right. Old replays may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** none
+- **Still wrong:** when a hit makes a robot step back, the port plays two footsteps where PPSSPP has only the second,
+  cause not found
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_world_heights|battle_ragdoll"`
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`
+
 ## 2026-12-30: Tanks lean with the ground, flyers can't stand on it
 
 - **Date:** 2026-12-30

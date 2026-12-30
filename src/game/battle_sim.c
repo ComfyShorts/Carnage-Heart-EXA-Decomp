@@ -1293,6 +1293,15 @@ static void add_fx_dir(Battle *b, int effect, float x, float h, float y, const f
         memcpy(f->dir, dir, sizeof f->dir);
 }
 
+/* An effect at the field point `w` of OKE o (to_field: its height is over the ground
+ * under the OKE). An effect's height is over the ground under the effect itself, so on a
+ * slope the difference goes in: the game places it in the world. PPSSPP (Windows,
+ * 2026-12-30): a wall's effect on a slope sat 0.3-0.5 too low without this. */
+static void add_fx_on(Battle *b, const Oke *o, int effect, const float w[3], const float dir[3])
+{
+    add_fx_dir(b, effect, w[0], w[1] + ground_at(b, o->x, o->y) - ground_at(b, w[0], w[2]), w[2], dir);
+}
+
 /* Touching down after a leap (FUN_0884df08 sets +0xb198 after more than 0.1 s in
  * the air; FUN_08851d30 acts on it the same frame): the body's landing sound
  * (FUN_089f2868: BODY_LANDING) and its dust (0x08bd1c00 by body: 0x26 ef_dst00, 0x27 ef_dst01 or
@@ -6056,7 +6065,10 @@ static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
     e->down_left = 1.0f; /* kept above 0 while the ragdoll runs: the body counts as down */
     e->motion.omega = e->motion.omega_l[0] = e->motion.omega_l[1] = 0.0f;
     e->push_x = e->push_y = e->push_spin = 0.0f;
-    rag_apply(e);
+    /* The body keeps its place, turn and pose until the ragdoll's first step on the next
+     * frame. Until
+     * 2026-12-30 the port showed the ragdoll at once, whose pose isn't worked out yet:
+     * for one frame the body stood upright and faced along +y. */
 }
 
 /* The ground for the ragdoll's corners (world x, height, z = field x, height, y). */
@@ -6079,6 +6091,7 @@ static void rag_frame(Oke *o, float dt)
 {
     Ragdoll *r = &o->rag;
     OkeMotion *m = &o->motion;
+    bool stepped = false;
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
         RagGround g = {rag_ground, o->battle};
         ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0, &g);
@@ -6089,8 +6102,10 @@ static void rag_frame(Oke *o, float dt)
         if (r->flags & 0x800u) /* FUN_08a38768: it hit the ground this step */
             o->bump = true;
         m->frames++;
+        stepped = true;
     }
-    rag_apply(o);
+    if (stepped)
+        rag_apply(o);
     o->down_left = 1.0f;
     o->push_x = o->push_y = o->push_spin = 0.0f;
 }
@@ -6349,6 +6364,11 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
             float px, py;
             knock_dir(e, ux, uy, hx, hy, &px, &py);
             rag_begin(e, px, py, dmg, fall);
+            /* its velocity (+0xb6e0) is the shot's direction, one unit long, for this frame */
+            float l3 = sqrtf(s->vx * s->vx + s->vy * s->vy + s->vz * s->vz);
+            e->motion.vx = l3 > 0.0f ? s->vx / l3 : 0.0f;
+            e->motion.vy = l3 > 0.0f ? s->vy / l3 : 0.0f;
+            e->motion.vz = l3 > 0.0f ? s->vz / l3 : 0.0f;
             return;
         }
         e->down_left = DOWN_TIME;
@@ -6619,6 +6639,8 @@ static void track_segments(Oke *o)
         memcpy(o->seg_prev[n], o->seg[n], sizeof o->seg[n]);
         to_field(o, a, o->seg[n][0]);
         to_field(o, c, o->seg[n][1]);
+        for (int e = 0; e < 2; e++) /* heights in the world: the two OKEs, and two frames, can stand on different ground */
+            o->seg[n][e][1] += ground_at(o->battle, o->x, o->y);
         if (!o->seg_ok[n])
             memcpy(o->seg_prev[n], o->seg[n], sizeof o->seg[n]);
         o->seg_ok[n] = true;
@@ -6702,6 +6724,8 @@ static void melee_frame(Battle *b)
                     continue;
                 OkeObb boxes[OKE_BOXES];
                 int nb = field_boxes(e, boxes);
+                for (int k = 0; k < nb; k++) /* in the world, as the swing is */
+                    boxes[k].c[1] += ground_at(b, e->x, e->y);
                 float lo[3], hi[3];
                 boxes_bounds(e, boxes, nb, lo, hi);
                 if (!battle_bounds_meet(slo, shi, lo, hi))
@@ -6733,7 +6757,7 @@ static void melee_frame(Battle *b)
                     SDL_Log("[battle] OKE %d's attack segment %d hits OKE %d (box %d) for %d: HP %d", o->index, n,
                             e->index, k, s.attack, e->hp);
                     emit(b, SE_MELEE_HIT, at[0], at[2]);
-                    add_fx(b, FX_MELEE_HIT, at[0], at[1], at[2]);
+                    add_fx(b, FX_MELEE_HIT, at[0], at[1] - ground_at(b, at[0], at[2]), at[2]);
                     break; /* the next segment (LAB_08867d50) */
                 }
             }
@@ -6916,7 +6940,7 @@ static void part_burst(Battle *b, Oke *o)
     }
     to_field(o, p, w);
     emit(b, SE_PART_BURST, w[0], w[2]);
-    add_fx(b, FX_PART_BURST, w[0], w[1], w[2]);
+    add_fx_on(b, o, FX_PART_BURST, w, NULL);
     BattleFx *f = &b->fx[(b->fx_next - 1) % MAX_FX]; /* they drift with the body (FUN_08851d30) */
     f->vel[0] = o->vel_x * 0.2f;
     f->vel[1] = o->motion.vz * 0.2f;
@@ -6953,12 +6977,12 @@ static void final_blast(Battle *b, Oke *o)
         memcpy(&f, &fw, sizeof f);
         if (!(f > 0.0f && f < 100.0f))
             f = 1.0f;
-        add_fx(b, FX_BLAST, w[0], w[1], w[2]);
+        add_fx_on(b, o, FX_BLAST, w, NULL);
         float tp[3];
         if (o->motion.s && target_point(b, o->index, tp))
             area_hit(b, tp[0], tp[1], tp[2], 50.0f * f, o->index, 20.0f * f, 800.0f * f);
         else
-            area_hit(b, w[0], w[1] + ground_at(b, w[0], w[2]), w[2], 50.0f * f, o->index, 20.0f * f, 800.0f * f);
+            area_hit(b, w[0], w[1] + ground_at(b, o->x, o->y), w[2], 50.0f * f, o->index, 20.0f * f, 800.0f * f);
         return;
     }
     const OkeScripts *s = o->motion.s;
@@ -6973,7 +6997,7 @@ static void final_blast(Battle *b, Oke *o)
         order[j] = tmp;
     }
     if (n == 0) { /* no skeleton: one at the body */
-        add_fx(b, 0x13 + (int)(rnd(b) & 1), w[0], w[1], w[2]);
+        add_fx_on(b, o, 0x13 + (int)(rnd(b) & 1), w, NULL);
         return;
     }
     for (int k = 0; k < n; k++) {
@@ -6988,7 +7012,7 @@ static void final_blast(Battle *b, Oke *o)
         for (int c = 0; c < 3; c++)
             bp[c] += r[c] / l * m;
         to_field(o, bp, bw);
-        add_fx(b, 0x13 + (int)(rnd(b) & 1), bw[0], bw[1], bw[2]);
+        add_fx_on(b, o, 0x13 + (int)(rnd(b) & 1), bw, NULL);
     }
 }
 
@@ -7237,26 +7261,26 @@ static void wall_frame(Battle *b)
         if (mx + hx > c + half) {
             nx = -1.0f;
             o->push_x -= battle_wall_push(fminf(-vx, -walk[0]));
-            add_fx_dir(b, effect, c + half, at[1], at[2], (const float[3]){-1.0f, 0.0f, 0.0f});
+            add_fx_on(b, o, effect, (const float[3]){c + half, at[1], at[2]}, (const float[3]){-1.0f, 0.0f, 0.0f});
             hit = wall_x = true;
             out_x = vx > 0.0f;
         } else if (mx - hx < c - half) {
             nx = 1.0f;
             o->push_x += battle_wall_push(fminf(vx, walk[0]));
-            add_fx_dir(b, effect, c - half, at[1], at[2], (const float[3]){1.0f, 0.0f, 0.0f});
+            add_fx_on(b, o, effect, (const float[3]){c - half, at[1], at[2]}, (const float[3]){1.0f, 0.0f, 0.0f});
             hit = wall_x = true;
             out_x = vx < 0.0f;
         }
         if (my + hy > c + half) {
             ny = -1.0f;
             o->push_y -= battle_wall_push(fminf(-vy, -walk[2]));
-            add_fx_dir(b, effect, at[0], at[1], c + half, (const float[3]){0.0f, 0.0f, -1.0f});
+            add_fx_on(b, o, effect, (const float[3]){at[0], at[1], c + half}, (const float[3]){0.0f, 0.0f, -1.0f});
             hit = wall_y = true;
             out_y = vy > 0.0f;
         } else if (my - hy < c - half) {
             ny = 1.0f;
             o->push_y += battle_wall_push(fminf(vy, walk[2]));
-            add_fx_dir(b, effect, at[0], at[1], c - half, (const float[3]){0.0f, 0.0f, 1.0f});
+            add_fx_on(b, o, effect, (const float[3]){at[0], at[1], c - half}, (const float[3]){0.0f, 0.0f, 1.0f});
             hit = wall_y = true;
             out_y = vy < 0.0f;
         }
@@ -7457,7 +7481,7 @@ void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[
     float p[3] = {0.0f, root_height(e), 0.0f}, w[3];
     oke_skel_bone(e->motion.s, &e->motion.cur, bx->bone, p);
     to_field(e, p, w);
-    add_fx(b, FX_MELEE_HIT, w[0], w[1], w[2]);
+    add_fx_on(b, e, FX_MELEE_HIT, w, NULL);
     Shot s = {0};
     s.attack = damage;
     s.falloff_after = 1e9f;
@@ -7673,10 +7697,8 @@ static void scenery_melee_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
-        float lo[3], hi[3], g = ground_at(b, e->x, e->y);
+        float lo[3], hi[3];
         swing_bounds(e, lo, hi);
-        lo[1] += g;
-        hi[1] += g;
         for (int n = 0; n < OKE_ATTACKS; n++) {
             if (!e->seg_on[n])
                 continue;
@@ -7690,7 +7712,7 @@ static void scenery_melee_frame(Battle *b)
                 for (int k = 0; k < o->n_box[o->state]; k++) {
                     OkeObb box;
                     float at[3];
-                    scenery_obb(b, o, k, e, &box);
+                    scenery_obb_at(o, k, 0.0f, &box);
                     if (!sweep_hits(e->seg_prev[n], e->seg[n], &box, at))
                         continue;
                     int attack = word_at(BODY_TABLE + (uint32_t)body_of(e) * 0x68 + 0x1c + 4u * (uint32_t)n, 0);
@@ -7945,6 +7967,16 @@ static void burn_frame(Battle *b, Oke *o)
 
 static void collision_frame(Battle *b)
 {
+    /* FUN_08851d30, which runs before the frame's Collision: the bump sound when something
+     * touched a body that nothing touched a frame ago. So a touch is heard one frame after
+     * it (PPSSPP, 2026-12-30: a wall's effect at 9.600 s, its sound at 9.633). */
+    for (int i = 0; i < b->count; i++) {
+        Oke *o = &b->oke[i];
+        if (o->bump && !o->bump_last && !o->wrecked)
+            emit_body(o, BODY_BUMP);
+        o->bump_last = o->bump;
+        o->bump = false;
+    }
     for (int i = 0; i < b->count; i++)
         burn_frame(b, &b->oke[i]);
     wall_frame(b);
@@ -7956,12 +7988,6 @@ static void collision_frame(Battle *b)
     scenery_melee_frame(b);
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
-        /* FUN_08851d30: the bump sound when something touches a body nothing touched
-         * a frame ago */
-        if (o->bump && !o->bump_last && !o->wrecked)
-            emit_body(o, BODY_BUMP);
-        o->bump_last = o->bump;
-        o->bump = false;
         body_effects(b, o);
         body_dust(b, o);
         wreck_frame(b, o);
