@@ -435,12 +435,18 @@ static float dot3(const float *a, const float *b) { return a[0] * b[0] + a[1] * 
 bool oke_obb_overlap(const OkeObb *a, const OkeObb *b)
 {
     float r[3][3], ar[3][3], t[3], d[3] = {b->c[0] - a->c[0], b->c[1] - a->c[1], b->c[2] - a->c[2]};
+    float at[3][3], bt[3][3]; /* the game's slip: both boxes are turned the other way round */
+    for (int i = 0; i < 3; i++)
+        for (int k = 0; k < 3; k++) {
+            at[i][k] = a->ax[k][i];
+            bt[i][k] = b->ax[k][i];
+        }
     for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
-            r[i][j] = dot3(a->ax[i], b->ax[j]);
-            ar[i][j] = fabsf(r[i][j]) + 1e-6f;
+            r[i][j] = dot3(at[i], bt[j]);
+            ar[i][j] = fabsf(r[i][j]) + 1e-5f;
         }
-        t[i] = dot3(d, a->ax[i]);
+        t[i] = dot3(d, at[i]);
     }
     for (int i = 0; i < 3; i++) /* a's axes */
         if (fabsf(t[i]) > a->h[i] + b->h[0] * ar[i][0] + b->h[1] * ar[i][1] + b->h[2] * ar[i][2])

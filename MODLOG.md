@@ -6,6 +6,25 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Mines throw robots backwards, robots push each other on the game's frames
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-hit-search` (not merged)
+- **What changed:** a mine's blast throws a robot backwards, away from where it faces. The box test
+  for touching robots, mines, scenery and flying pieces has the original's two slips: both boxes are
+  tested turned the other way round, and several boxes on one bone share the first one's place.
+- **Why:** comparing swings, bullets and mines with PPSSPP (all eight battles agree with the
+  outline box check of 2026-12-29) showed robots drifting apart after a push or a mine.
+- **Real or guess or not tested:** read from the export (`FUN_08865a2c`, `FUN_08b0bec4`). PPSSPP:
+  two mine battles now equal to 0.01 until the end; the touches of robots are on the same frames until
+  the game's own chance sets in. Robots and flying pieces against scenery: not compared with PPSSPP.
+  Cloud: only the four tests fail that always fail there. Windows: not tested yet. Old replays may not
+  repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** the drift after a touch was first put down to chance alone (2026-12-29).
+- **Still wrong:** nothing known here
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_box_slips`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-29: Robots, bullets and mines touch only when their outline boxes meet
 
 - **Date:** 2026-12-29

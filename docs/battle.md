@@ -173,7 +173,8 @@ game.
 **3. The OKE pushed drones from far away.** Every pair of OKEs was kept 24 units apart
 (two 12-unit circles), while Agrios is 8.7 tall and its feet are 4 apart. In the game
 (`CBattleScene::Collision`) two bodies touch only when a hit box of one overlaps a
-hit box of the other (`FUN_08b0bec4`, separating axes). Then each one (`FUN_088628f0`):
+hit box of the other (`FUN_08b0bec4`, separating axes, with a slip: see "Two slips of the box
+test"). Then each one (`FUN_088628f0`):
 - gets a push of 500 away from the other in the ground plane, turned a random 0-5°,
   into its one-step acceleration (`+0xb040`);
 - adds the direction to its contact normal (`+0xb060`). The physics step
@@ -1798,9 +1799,35 @@ stands turned by 90 degrees, twice each, with both outline boxes logged. The fir
 4.867 s (y 350.09). 16 against 31 and 32 first touch on the same frame too, with or without the
 check. Up to the first touch the port's outline boxes equal the game's within 0.04, and in no
 frame of the six recordings did PPSSPP push the bodies while their outline boxes were apart. After the
-first touch PPSSPP's own two runs drift apart, so the later touches can't be compared one by one.
-The check for swings, bullets and mines, and bodies at different heights, are read from the export
-and not compared with PPSSPP.
+first touch the runs drifted apart; most of that was a fault of the port (next section).
+Bodies at different heights are read from the export and not compared with PPSSPP.
+
+**Swings, bullets and mines, compared with PPSSPP (2026-12-30).** Eight battles in which the check
+changes a hit that chance doesn't touch, twice each, picked from about 14,000 port runs. The enemy's
+hit points fall at the port's new moments in all of them, never at the old ones: swings of bodies 10
+and 4 at body 20 miss, body 23's hits 32 a frame later; bullets of weapons 1, 3 and 10 pass bodies
+29, 24 and 31 where the old port hit; two mines of weapon 52 go off a frame later.
+
+**Two slips of the box test, and a mine's push (2026-12-30).** The same recordings showed three
+faults of the port:
+
+- `FUN_08b0bec4` (box against box) uses each box's matrix where its transpose belongs, so it tests
+  both boxes turned the other way round. The port had the right test. Now `oke_obb_overlap` has the
+  slip. It decides touches between bodies, with mines, with scenery and with flying fragments; bullets
+  and swings use other tests.
+- Where two bodies are tested, the Collision keeps one place per bone of the second body, and that
+  place is the middle of the bone's first box. Later boxes on the bone stand there too, with their own
+  size. The same goes for a standing body against scenery. Port: `boxes_share_bone_place`.
+- A mine that touches a body hands the hit handler the body's own front turned round (`+0x50`), not
+  the mine's way: the blast always throws a body backwards, and it flinches as from the front (0x57).
+  The port threw it along the mine's leftover movement, in both recorded battles towards the shooter.
+
+After the fix every touch of 14 against 24 and 16 against 31 is on PPSSPP's frame (2 and 7 frames);
+16 against 32 agrees with PPSSPP's two runs as long as they agree with each other. Both mine battles
+equal PPSSPP's to 0.01 to the end. Body 23's swing at 32 now hits twice, as in PPSSPP. Each push
+between bodies has a random turn of 0 to 5 degrees, so longer fights still drift apart, in PPSSPP too.
+58 of 59 weapon runs are unchanged (55 differs). Test: `battle_box_slips`. **Not compared with
+PPSSPP:** bodies and fragments against scenery.
 
 **Left:**
 
