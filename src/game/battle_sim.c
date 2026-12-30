@@ -6065,7 +6065,10 @@ static void rag_begin(Oke *e, float px, float py, int dmg, bool fall)
     e->down_left = 1.0f; /* kept above 0 while the ragdoll runs: the body counts as down */
     e->motion.omega = e->motion.omega_l[0] = e->motion.omega_l[1] = 0.0f;
     e->push_x = e->push_y = e->push_spin = 0.0f;
-    rag_apply(e);
+    /* The body keeps its place, turn and pose until the ragdoll's first step on the next
+     * frame. Until
+     * 2026-12-30 the port showed the ragdoll at once, whose pose isn't worked out yet:
+     * for one frame the body stood upright and faced along +y. */
 }
 
 /* The ground for the ragdoll's corners (world x, height, z = field x, height, y). */
@@ -6088,6 +6091,7 @@ static void rag_frame(Oke *o, float dt)
 {
     Ragdoll *r = &o->rag;
     OkeMotion *m = &o->motion;
+    bool stepped = false;
     for (m->script_clock += dt; m->script_clock >= 1.0f / 30.0f - 1e-6f; m->script_clock -= 1.0f / 30.0f) {
         RagGround g = {rag_ground, o->battle};
         ragdoll_step(r, 1.0f / 30.0f, oke_energy_percent(o) > 0, &g);
@@ -6098,8 +6102,10 @@ static void rag_frame(Oke *o, float dt)
         if (r->flags & 0x800u) /* FUN_08a38768: it hit the ground this step */
             o->bump = true;
         m->frames++;
+        stepped = true;
     }
-    rag_apply(o);
+    if (stepped)
+        rag_apply(o);
     o->down_left = 1.0f;
     o->push_x = o->push_y = o->push_spin = 0.0f;
 }
@@ -6358,6 +6364,11 @@ static void receive_hit(Oke *e, const Shot *s, int bone, int cls, float hx, floa
             float px, py;
             knock_dir(e, ux, uy, hx, hy, &px, &py);
             rag_begin(e, px, py, dmg, fall);
+            /* its velocity (+0xb6e0) is the shot's direction, one unit long, for this frame */
+            float l3 = sqrtf(s->vx * s->vx + s->vy * s->vy + s->vz * s->vz);
+            e->motion.vx = l3 > 0.0f ? s->vx / l3 : 0.0f;
+            e->motion.vy = l3 > 0.0f ? s->vy / l3 : 0.0f;
+            e->motion.vz = l3 > 0.0f ? s->vz / l3 : 0.0f;
             return;
         }
         e->down_left = DOWN_TIME;

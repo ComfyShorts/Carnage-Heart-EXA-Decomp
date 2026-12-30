@@ -2364,6 +2364,15 @@ Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these reco
 - A flyer touches the ground with the bottom of its outline box and loses 80 hit points in each frame on the ground.
 - Tests: `battle_tank_tilt`, `battle_flyer_ground`. Then the PPSSPP recordings of PR 294 again, and new ones of moving tanks.
 
+### World heights and falls on slopes (2026-12-30)
+
+- An effect's height is over the ground under the effect, an OKE's points are over the ground under the OKE. `add_fx_on`
+  changes one into the other. Swings are kept in world heights.
+- The bump sound plays at the start of the frame after the touch, as in the game.
+- Falls on slopes: put PPSSPP's random start (speed and spin) into the port's ragdoll, then compare the whole fall. The body shows the ragdoll
+  only from its first step.
+- Tests: `battle_world_heights`, `battle_ragdoll`.
+
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 
 The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of

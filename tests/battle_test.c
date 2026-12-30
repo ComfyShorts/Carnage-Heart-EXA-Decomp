@@ -5558,7 +5558,8 @@ static int ragdoll_test(int verbose)
         fails += !ok;
     }
     /* 5. every body knocked down on flat ground: it comes to rest and stands up, its
-     * numbers stay finite and it doesn't sink into the ground */
+     * numbers stay finite and it doesn't sink into the ground. In the frame of the hit it
+     * still stands as it did, facing 60 (the ragdoll shows from its first step on). */
     for (int body = 0; body < 0x25; body++) {
         if (!oke_scripts_get(body))
             continue;
@@ -5573,13 +5574,17 @@ static int ragdoll_test(int verbose)
         float lo[3], hi[3];
         oke_bounds(e, lo, hi);
         float mid = (lo[1] + hi[1]) * 0.5f - ground_at_test(&b, e->x, e->y);
+        e->heading = 60.0f;
+        for (int f = 0; f < 4; f++) /* the planted feet of body 2 pull it to its new place */
+            battle_sim_step(&b, SW_DT);
         float x0 = e->x, y0 = e->y;
         /* some bodies have a gap at their middle: try a little higher and lower */
         int why = 0;
         static const float k_up[4] = {0.0f, 0.25f, -0.25f, 0.4f};
         for (int t = 0; t < 4 && why != SHOT_END_OKE; t++)
             why = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid + k_up[t] * (hi[1] - lo[1]));
-        bool rag = e->rag_on;
+        bool rag = e->rag_on, stands = fabsf(e->heading - 60.0f) < 1.0f && hypotf(e->x - x0, e->y - y0) < 1.0f;
+        float face = e->heading, off = hypotf(e->x - x0, e->y - y0);
         int frames = 0;
         float low = 1e9f, top = -1e9f;
         bool finite = true;
@@ -5591,12 +5596,13 @@ static int ragdoll_test(int verbose)
             finite &= isfinite(e->rag.b.pos[0]) && isfinite(e->rag.b.pos[1]) && isfinite(e->rag.b.pos[2]);
         }
         float moved = hypotf(e->x - x0, e->y - y0);
-        bool ok = why == SHOT_END_OKE && rag && !e->rag_on && finite && low > -3.0f && moved < 120.0f;
+        bool ok = why == SHOT_END_OKE && rag && !e->rag_on && finite && low > -3.0f && moved < 120.0f && stands;
         fails += !ok;
         if (verbose || !ok)
-            printf("%s body %2d (move type %d, shot end %d): %s, up after %.2f s with 0x%x, root %.1f..%.1f, moved %.1f\n",
+            printf("%s body %2d (move type %d, shot end %d): %s, up after %.2f s with 0x%x, root %.1f..%.1f, moved %.1f, "
+                   "facing %.0f and %.2f off at the hit\n",
                    ok ? "  " : "FAIL", body, e->motion.move_type, why, rag ? "ragdoll" : "NO ragdoll", frames * SW_DT,
-                   e->motion.script, low, top, moved);
+                   e->motion.script, low, top, moved, face, off);
     }
     /* 6. a knocked-down body thrown at the barricade (map 180, walls 90 either side of
      * the middle) bounces off it (FUN_08865a2c -> FUN_08a38ae0 / FUN_08a38a04). PPSSPP

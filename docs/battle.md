@@ -1898,7 +1898,12 @@ height, up axis and speed level with the ground are equal to 0.01 to the end, wa
 the feet of the last frame's pose and turned after the spin; that drifted by 0.04 and met a wall one frame late.
 A flyer on stage 10 (heavy gravity too) has the same height and hit points as in PPSSPP on every frame until it is destroyed.
 Windows: 75 of 75 battle tests. A 3v3 there against three flyers ends after 4 s; that battle wasn't run in PPSSPP.
-**Not compared:** a tilted tank that is knocked down.
+Knocked-down tanks (PPSSPP, 2026-12-30, bodies 20, 21, 23, 24 and 30 on maps 1, 18, 19 and 22, twice each, one fall a battle): with
+the recording's random start speed and spin put into the port, the whole fall is equal: place and speed to 0.001,
+turn to 0.0001, up again on the same frame, facing and lean after it to 0.001. One fault showed: in the frame of the hit the port
+already showed the ragdoll, whose pose is worked out only at its first step, so the body stood upright and turned to one fixed
+direction for a frame. Now it keeps its place, turn and pose until that step. In that frame its velocity is the shot's direction, one
+unit long, as in the game. Test: `battle_ragdoll`. **Not compared:** falls against a building or the arena wall on a slope.
 
 **Heights are the world's (2026-12-30).** The port keeps an effect's height over the ground under the effect, and an
 OKE's points over the ground under the OKE. Three places mixed the two up:
