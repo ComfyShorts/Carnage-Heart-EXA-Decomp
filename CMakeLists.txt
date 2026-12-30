@@ -502,6 +502,12 @@ set_tests_properties(battle_scenery_outline PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_slope_walk COMMAND chexa-battle-test --slope-walk -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_slope_walk PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_tank_tilt COMMAND chexa-battle-test --tank-tilt -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_tank_tilt PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_flyer_ground COMMAND chexa-battle-test --flyer-ground -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_flyer_ground PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_scenery_shots COMMAND chexa-battle-test --scenery-shots -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_scenery_shots PROPERTIES SKIP_RETURN_CODE 77)

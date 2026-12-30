@@ -1009,8 +1009,7 @@ body's). View 1 with zoom 2 is the plain chase again. Ported 2026-12-18:
   Their lift off the ground (`FUN_0886a7c8` / `FUN_0886a9d8`) turns the near plane by
   the view angles `+0x70`, which these views don't write, so it uses the chase's last
   angles, as in the game.
-- Port limit (not new here): the port's OKE matrix is its heading only (no tilt), so
-  the sight's point uses the heading. Test: `battle_camera`. Not compared with PPSSPP,
+- The sight's point leans with a tank on a slope (since 2026-12-30). Test: `battle_camera`. Not compared with PPSSPP,
   no cloud shot (the RC view needs a driven OKE).
 
 **Set Flying Altitude (0x2C), ported 2026-12-13.** Its slot (+0x98) points at a
@@ -1872,20 +1871,26 @@ PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice 
   the mine's new size is **not proven** by it.
 - Stage 20 with weapon 45: PPSSPP hits rock 6 with every shot, the port hits the enemy. The rock test isn't the
   cause: a port bullet put on PPSSPP's line hits the same rock 0.01 units across from PPSSPP's place (0.2 lower). The
-  shot starts elsewhere because the port doesn't tilt tanks (next part).
+  shot started elsewhere because the port didn't tilt tanks (ported since, next part).
 
 Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 and a 3v3 pass.
 
-**Two gaps these recordings showed (2026-12-30, not ported):**
+**Tanks tilt with the ground, flyers can't stand on it (2026-12-30).** The same recordings showed both gaps:
 
-- **Tanks stand level in the port.** `FUN_0884df08` turns a tank (move type 3, not body 0x24) to the ground
-  each frame: `FUN_08840130` takes the ground under the four foot points, leaves out the lowest point and
-  uses the plane through the other three. Worked out by hand for the six tank battles this gives tilts of 0.3 to
-  6.1 degrees and the small heading changes PPSSPP shows (0.03, 0.10, 0.01, 0.00, 0.16 and 0.06 degrees).
-  So on a slope a tank's gun sits up to about 0.6 units away from the port's.
-- **A flyer on the ground.** On stages of heavy gravity flyers can't fly (ported). The game measures their
-  touch from the bottom of the outline box (`+0xb168`), and a flyer standing on the ground loses 80 hit points a frame
-  (`FUN_0883d7f4`, end of `FUN_0884df08`). In PPSSPP it dies 0.27 s after touching down on stage 13; in the port it lives.
+- **Tilt.** `FUN_0884df08` turns every body the shortest way until its up axis meets `FUN_08840130`'s direction.
+  That is straight up, or for a tank on the ground (move type 3, not body 0x24) the plane through three of its
+  four foot points: the land's height is taken under each, the lowest is left out. The points are the last
+  frame's. A tank's pushes and turns point along its leaning axes, so they have a height part.
+  Port: `tilt_step`, `OkeMotion.tilt`, `oke_body_axes`. Hit boxes, muzzles, gun aiming, sight, chip ranges, the
+  brake, the ragdoll's start and the model all use the leaning body. Test: `battle_tank_tilt`.
+- **Flyers on the ground.** A flyer comes down on stages of heavy gravity. The bottom of its outline box as the last
+  frame left it (`+0xb168`) meets the ground, and every frame on the ground costs 80 hit points (`FUN_0883d7f4`).
+  Its landing dust starts at its own height. Test: `battle_flyer_ground`.
+
+PPSSPP (the recordings above, standing tanks on slopes of 0.3 to 6.1 degrees): the muzzle, the bullet's way and the hits are now equal
+to 0.01 until the first shot with random spread (six battles, twice each). Weapon 45's shots hit rock 6 as in PPSSPP. The flyer on stage
+13 loses the same hit points on the same frames, at the same heights. One hit effect of weapon 39 (effect 46, 9.6 s) is 0.3
+higher in PPSSPP, cause not found. **Not compared:** driving tanks, a tilted tank that is knocked down. Not tested on Windows.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:

@@ -289,6 +289,22 @@ typedef struct OkeMotion {
      * sets it every frame to point the weapon mounts and the turret at the target. */
     float ext_w[OKE_BONES];
     float ext_q[OKE_BONES][4];
+    /* The body's turn is its heading (the direction of its front across the ground) and
+     * `tilt`, the field x and y parts of its up axis: 0, 0 upright. Only a tank (move type
+     * 3, not body 0x24: `tilts`) leans, with the ground under its foot points as they
+     * stood after the last step (feet_at, field x and y; FUN_08840130). A tilted body's
+     * pushes and spins point along its own axes: the parts below are 0 for the others. */
+    float tilt[2];
+    bool tilts, feet_ok;
+    float feet_at[4][2];
+    float push_up[4];               /* the pushes' height part (+0xb5d4 ..) */
+    float spin_l[2][2], omega_l[2]; /* the level parts of the spin pushes and of the spin (degrees/s) */
+    /* A flyer meets the ground with the bottom of its outline box (+0xb168, `low`, world
+     * height after the last frame; the battle sets it with low_ok), and each step on the
+     * ground counts in ground_hits: the battle takes 80 hit points for it (FUN_0883d7f4). */
+    float low;
+    bool low_ok;
+    int ground_hits;
     int walk_cap; /* +0xB684: the poses left for which the walk is kept under 200 km/h */
     /* From here on OKE EDIT's only: battle_hash.c leaves these out.
      * The walk's move of the last step (+0xb5c0): field x, up, field y. */
@@ -310,6 +326,10 @@ void oke_motion_reset(OkeMotion *m, const OkeScripts *s);
 /* The body frame point p (x left, y up, z forward) in the field plane for a body at
  * x, y with heading degrees; out[0], out[1] are field x, y. */
 void oke_body_to_field(float x, float y, float heading, const float p[3], float out[2]);
+
+/* The body's axes in the field (x, height, y) from its heading and tilt: ax[0] the
+ * model's x (left), ax[1] up, ax[2] ahead (the rows of the game's matrix, +0x30). */
+void oke_body_axes(float heading, const float tilt[2], float ax[3][3]);
 void oke_motion_start(OkeMotion *m, int script); /* SetScript; the counter goes to -1 */
 void oke_motion_stop(OkeMotion *m);              /* back to the idle script 0 */
 bool oke_motion_busy(const OkeMotion *m);        /* a non-idle script is running */
