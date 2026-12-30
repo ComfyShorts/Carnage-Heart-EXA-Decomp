@@ -1837,8 +1837,8 @@ breaks. A body, standing or down, is only tested against an object whose bounds 
 and a swing only when the bounds of the armed segments do. Port: `scenery_bounds`,
 `scenery_bounds_meet`, `swing_bounds`; before, every object within 60 units was tested. The slip only
 matters for a model that reaches further to one side of its middle. In cloud runs of bodies walking
-into scenery on 16 maps the check moved the first touch by one to three frames in 4 of about 850, and
-left the others' alone. Test: `battle_scenery_outline`. **Not compared with PPSSPP yet.**
+into scenery on 16 maps the check moved the first touch by one to three frames in 4 of 880, and
+changed the number of later touches in 10 more. Test: `battle_scenery_outline`. **Not compared with PPSSPP yet.**
 
 **Left:**
 
