@@ -18,7 +18,11 @@ requests on GitHub are the record of what reached `main`.
 - **Real or guess or not tested:** read from the export (`FUN_08865a2c`, `FUN_08b0bec4`). PPSSPP:
   two mine battles now equal to 0.01 until the end; the touches of robots are on the same frames until
   the game's own chance sets in. Robots and flying pieces against scenery: not compared with PPSSPP.
-  Cloud: only the four tests fail that always fail there. Windows: not tested yet. Old replays may not
+  Cloud: only the four tests fail that always fail there. Cloud, 34 bodies walking into
+  a turned rock from 6 sides (204 runs): none gets stuck more often than before; in 11 runs the
+  body's middle gets up to 1.1 units into the rock, before in none. Windows (6c1cf90): 70 battle
+  tests, lockstep, a 1v1 and a 3v3 pass, about as fast; the mine throws its target back. Rocks and
+  buildings weren't met there. Old replays may not
   repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** the drift after a touch was first put down to chance alone (2026-12-29).
 - **Still wrong:** nothing known here
