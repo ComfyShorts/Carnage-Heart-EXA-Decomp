@@ -7300,6 +7300,88 @@ static int tank_tilt_test(int verbose)
     return fails || tanks == 0 ? -1 : 1;
 }
 
+/* ---- Heights are the world's (--world-heights) ----
+ * An effect's height is kept over the ground under it, an OKE's points over the ground
+ * under the OKE, and a swing meets boxes that stand on other ground. */
+static float terrace_ground(void *user, float x, float y)
+{
+    (void)user, (void)y;
+    return x > g_fall[0] ? g_fall[1] : 0.0f;
+}
+
+static int world_heights_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    /* the arena wall on a slope: its effect plays at bone 0's height, and the bump is heard
+     * one frame after the touch (PPSSPP, 2026-12-30) */
+    sw_setup(&b, 14, 1, 1, 10);
+    g_fall[0] = 0.4f;
+    g_fall[1] = 0.0f;
+    b.ground = fall_ground;
+    b.ground_normal = fall_normal;
+    b.barricade = 1;
+    b.map_size = 360.0f;
+    b.sound = body_sound_count;
+    Oke *o = &b.oke[0];
+    int bump = (int)gamedata_word(0x0047FF28u + 0x20u * 14u + 8u, 0xFFFFFFFFu);
+    float wall = FIELD * 0.5f + 180.0f, off = 1e9f, apart = 0.0f;
+    o->x = wall - 1.0f;
+    b.oke[1].x = wall - 200.0f;
+    o->motion.vx = 30.0f;
+    memset(g_body_se, 0, sizeof g_body_se);
+    int touch = -1, heard = -1;
+    for (int f = 0; f < 30 && heard < 0; f++) {
+        int next = b.fx_next;
+        battle_sim_step(&b, SW_DT);
+        if (bump >= 0 && bump < 256 && g_body_se[bump])
+            heard = f;
+        for (; next < b.fx_next && touch < 0; next++) {
+            const BattleFx *x = &b.fx[next % MAX_FX];
+            if (x->effect != 0x2e)
+                continue;
+            touch = f;
+            float p[3];
+            oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
+            off = x->h + fall_ground(NULL, x->x, x->y) - (p[1] + o->motion.h + fall_ground(NULL, o->x, o->y));
+            apart = fabsf(x->x - o->x);
+        }
+    }
+    bool ok = touch >= 0 && fabsf(off) < 0.01f && apart > 0.2f && heard == touch + 1;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s wall on a slope: effect %.2f off bone 0's height, %.1f away from it; touched in frame %d, heard in %d\n",
+               ok ? "  " : "FAIL", off, apart, touch, heard);
+    /* a swing against a drone on the same height, then on a terrace 40 lower */
+    for (int low = 0; low < 2; low++) {
+        g_attack_kind = 0;
+        bool loaded = lesson_battle(&b, 10.0f);
+        g_attack_kind = -1;
+        if (!loaded)
+            return -1;
+        Oke *a = &b.oke[0], *d = &b.oke[1];
+        /* the lesson fights across the field: put the edge of the terrace between the two */
+        a->x = 360.0f, a->y = 360.0f, a->heading = 90.0f;
+        d->x = 370.0f, d->y = 360.0f;
+        g_fall[0] = 365.0f;
+        g_fall[1] = low ? -40.0f : 0.0f;
+        b.ground = terrace_ground;
+        b.pad_buttons = 0x2000;
+        for (float t = 0; t < 2.5f; t += DT) {
+            if (t > 0.1f)
+                b.pad_buttons = 0;
+            battle_sim_step(&b, DT);
+        }
+        ok = low ? a->melee_hits == 0 : a->melee_hits > 0;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s a swing at a drone %s: %d hits\n", ok ? "  " : "FAIL", low ? "40 lower" : "level", a->melee_hits);
+    }
+    g_fall[0] = g_fall[1] = 0.0f;
+    printf("world heights: %d failures\n", fails);
+    return fails ? -1 : 1;
+}
+
 /* On a stage of heavy gravity (bullet gravity over 1) a flyer falls. The bottom of its
  * outline box stops it, and each frame on the ground takes 80 hit points (FUN_0884df08).
  * PPSSPP (Windows, 2026-12-30, body 27): 640 hit points last eight frames. */
@@ -8838,6 +8920,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--scenery-shots")) all = 75;
         else if (!strcmp(argv[i], "--tank-tilt")) all = 76;
         else if (!strcmp(argv[i], "--flyer-ground")) all = 77;
+        else if (!strcmp(argv[i], "--world-heights")) all = 78;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8935,6 +9018,7 @@ int main(int argc, char **argv)
                 : all == 75 ? scenery_shots_test(verbose)
                 : all == 76 ? tank_tilt_test(verbose)
                 : all == 77 ? flyer_ground_test(verbose)
+                : all == 78 ? world_heights_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

@@ -1890,8 +1890,8 @@ Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 an
 
 PPSSPP (the recordings above, standing tanks on slopes of 0.3 to 6.1 degrees): the muzzle, the bullet's way and the hits are now equal
 to 0.01 until the first shot with random spread (six battles, twice each). Weapon 45's shots hit rock 6 as in PPSSPP. The flyer on stage
-13 loses the same hit points on the same frames, at the same heights. One hit effect of weapon 39 (effect 46, 9.6 s) is 0.3
-higher in PPSSPP, cause not found.
+13 loses the same hit points on the same frames, at the same heights. Weapon 39's effect 46 at 9.6 s was 0.3 too
+low in the port: see the next part.
 
 Driving tanks (PPSSPP, 2026-12-30, five battles of 16 s on slopes up to 17 degrees, twice each, bodies 20, 21, 23, 24, 30): place,
 height, up axis and speed level with the ground are equal to 0.01 to the end, wall hits included (climbing speed to 0.012). The port's first version took
@@ -1899,6 +1899,21 @@ the feet of the last frame's pose and turned after the spin; that drifted by 0.0
 A flyer on stage 10 (heavy gravity too) has the same height and hit points as in PPSSPP on every frame until it is destroyed.
 Windows: 75 of 75 battle tests. A 3v3 there against three flyers ends after 4 s; that battle wasn't run in PPSSPP.
 **Not compared:** a tilted tank that is knocked down.
+
+**Heights are the world's (2026-12-30).** The port keeps an effect's height over the ground under the effect, and an
+OKE's points over the ground under the OKE. Three places mixed the two up:
+
+- **Effects at an OKE.** Effect 46 is the arena wall's: it plays at bone 0's height, moved out onto the wall. On a slope it sat
+  0.3 to 0.5 too low. The effects of a part that bursts, the final blast, a flying piece that hits and a swing
+  that hits had the same fault. Now `add_fx_on`. PPSSPP: the wall's three effects are equal to 0.01 in height.
+- **Swings.** An attack segment was compared with the other OKE's boxes as if both stood on the same height, so it
+  could hit a robot far below. The segments are now kept in world heights. Read from the code
+  (`FUN_08865a2c` compares world places). Not compared with PPSSPP on a slope.
+- **The bump sound** came in the frame of the touch. `FUN_08851d30` plays it before the frame's Collision, so it is heard one frame
+  later. PPSSPP: the same frame now.
+
+Test: `battle_world_heights`. **Still different:** when a hit makes a robot step back, the port plays two footsteps
+0.07 to 0.1 s apart where PPSSPP's recording has only the second (three battles). Cause not found.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:
