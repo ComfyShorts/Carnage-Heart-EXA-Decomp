@@ -6,6 +6,21 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Robots touch rocks and buildings only when their outlines meet
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-rock-contact` (not merged)
+- **What changed:** a robot, or its swing, is tested against a rock's or building's boxes only when its
+  outline box meets the box round the object's whole model, as the game does for robots since PR 291.
+- **Why:** the game skips those touches, the port counted them.
+- **Real or guess or not tested:** read from the export (`FUN_08862edc`, `FUN_08b0cd68`). In the cloud
+  the four tests fail that always fail there, the others pass. Not tested on Windows, not compared with
+  PPSSPP yet. Old replays may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** none
+- **Still wrong:** flying pieces, and bullets and mines against scenery, don't have this first check yet
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_scenery_outline`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-30: Mines throw robots backwards, robots push each other on the game's frames
 
 - **Date:** 2026-12-30

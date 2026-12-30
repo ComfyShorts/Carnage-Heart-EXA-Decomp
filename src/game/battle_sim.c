@@ -4014,7 +4014,7 @@ static int t_scan_obstacles(PgChipTarget *t, PgChipRange r, int height, int most
             continue;
         for (int k = 0; k < 4; k++) {
             float wx, wy;
-            turn_y(s->turn, s->bounds[(k & 1) ? 1 : 0], s->bounds[(k & 2) ? 3 : 2], &wx, &wy);
+            turn_y(s->turn, s->bounds[(k & 1) ? 3 : 0], s->bounds[(k & 2) ? 5 : 2], &wx, &wy);
             if (in_frame_range(&f, r, reach, (const float[3]){s->x + wx, s->ground, s->y + wy}))
                 return 1;
         }
@@ -6518,6 +6518,20 @@ static bool sweep_hits(const float prev[2][3], const float now[2][3], const OkeO
     return false;
 }
 
+/* The bounds of all its armed segments, this frame's ends and the last one's (+0xb17c,
+ * FUN_0883f9a0): what the pair search takes. Empty (they meet nothing) without one. */
+static void swing_bounds(const Oke *o, float lo[3], float hi[3])
+{
+    for (int r = 0; r < 3; r++)
+        lo[r] = 1e9f, hi[r] = -1e9f;
+    for (int n = 0; n < OKE_ATTACKS; n++)
+        for (int end = 0; end < 2 && o->seg_on[n]; end++)
+            for (int r = 0; r < 3; r++) {
+                lo[r] = fminf(lo[r], fminf(o->seg[n][end][r], o->seg_prev[n][end][r]));
+                hi[r] = fmaxf(hi[r], fmaxf(o->seg[n][end][r], o->seg_prev[n][end][r]));
+            }
+}
+
 /* Each armed segment of each OKE against every other live OKE's boxes, team-mates
  * too: the game pairs the attack segments' bounds (scene +0x84) with the bodies'
  * bounds (scene +0x58) in its AABB tree (FUN_08b0cc18 -> FUN_08b0cd68, bounds only)
@@ -6533,15 +6547,8 @@ static void melee_frame(Battle *b)
         Oke *o = &b->oke[i];
         if (o->hp <= 0)
             continue;
-        /* the bounds of all its armed segments, this frame's ends and the last one's
-         * (+0xb17c, FUN_0883f9a0), are what the pair search takes */
-        float slo[3] = {1e9f, 1e9f, 1e9f}, shi[3] = {-1e9f, -1e9f, -1e9f};
-        for (int n = 0; n < OKE_ATTACKS; n++)
-            for (int end = 0; end < 2 && o->seg_on[n]; end++)
-                for (int r = 0; r < 3; r++) {
-                    slo[r] = fminf(slo[r], fminf(o->seg[n][end][r], o->seg_prev[n][end][r]));
-                    shi[r] = fmaxf(shi[r], fmaxf(o->seg[n][end][r], o->seg_prev[n][end][r]));
-                }
+        float slo[3], shi[3];
+        swing_bounds(o, slo, shi);
         for (int n = 0; n < OKE_ATTACKS; n++) {
             if (!o->seg_on[n])
                 continue;
@@ -6940,10 +6947,10 @@ void battle_mine_bounds(Battle *b, int disp, const float box[6])
         memcpy(b->mine_box[disp], box, sizeof b->mine_box[disp]);
 }
 
-void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1)
+void battle_scenery_bounds(Battle *b, int i, const float box[6])
 {
     if (b && i >= 0 && i < b->n_scenery)
-        memcpy(b->scenery[i].bounds, (const float[4]){x0, x1, z0, z1}, sizeof b->scenery[i].bounds);
+        memcpy(b->scenery[i].bounds, box, sizeof b->scenery[i].bounds);
 }
 
 int battle_scenery_at(const Battle *b, float x, float y, float z)
@@ -7329,30 +7336,56 @@ static void scenery_downed(Battle *b, Oke *e, const Scenery *o, int k, const Oke
         ragdoll_push_from(&e->rag, box.c, false);
 }
 
-/* Whether the boxes round OKE e and round the object's current boxes meet. */
-static bool scenery_bounds_meet(const Battle *b, const Oke *e, const Scenery *o)
+/* The bounds the pair search takes for an object (FUN_08862edc, the scene's list +0x2c,
+ * filled once before the battle): its model's box (FUN_08aabfc4), turned by the slip of
+ * FUN_08b0c9a8, so the other way round, whatever state it's in. Without the model's box
+ * (tests), the box round its current hit boxes. */
+static void scenery_bounds(const Scenery *o, float lo[3], float hi[3])
 {
-    float lo[3], hi[3], slo[3] = {1e9f, 1e9f, 1e9f}, shi[3] = {-1e9f, -1e9f, -1e9f};
-    oke_bounds(e, lo, hi);
+    const float *m = o->bounds;
+    if (m[3] > m[0]) {
+        float c = cosf(o->turn), sn = sinf(o->turn);
+        const float row[3][3] = {{c, 0.0f, -sn}, {0.0f, 1.0f, 0.0f}, {sn, 0.0f, c}};
+        const float at[3] = {o->x, o->ground, o->y};
+        for (int r = 0; r < 3; r++) {
+            lo[r] = hi[r] = at[r];
+            for (int a = 0; a < 3; a++) {
+                float p = row[r][a] * m[a], q = row[r][a] * m[3 + a];
+                lo[r] += fminf(p, q);
+                hi[r] += fmaxf(p, q);
+            }
+        }
+        return;
+    }
+    for (int r = 0; r < 3; r++)
+        lo[r] = 1e9f, hi[r] = -1e9f;
     for (int k = 0; k < o->n_box[o->state]; k++) {
         OkeObb box;
-        scenery_obb(b, o, k, e, &box);
+        scenery_obb_at(o, k, 0.0f, &box);
         for (int r = 0; r < 3; r++) {
             float ext = 0.0f;
             for (int a = 0; a < 3; a++)
                 ext += fabsf(box.ax[a][r]) * box.h[a];
-            slo[r] = fminf(slo[r], box.c[r] - ext);
-            shi[r] = fmaxf(shi[r], box.c[r] + ext);
+            lo[r] = fminf(lo[r], box.c[r] - ext);
+            hi[r] = fmaxf(hi[r], box.c[r] + ext);
         }
     }
-    for (int r = 0; r < 3; r++)
-        if (lo[r] > shi[r] || hi[r] < slo[r])
-            return false;
-    return true;
+}
+
+/* Whether the pair search pairs OKE e with the object (FUN_08b0cd68): do their bounds
+ * meet? The OKE's can be smaller than its tilted boxes (oke_bounds). */
+static bool scenery_bounds_meet(const Battle *b, const Oke *e, const Scenery *o)
+{
+    float lo[3], hi[3], slo[3], shi[3], g = ground_at(b, e->x, e->y);
+    oke_bounds(e, lo, hi);
+    lo[1] += g; /* oke_bounds: over the ground under the OKE */
+    hi[1] += g;
+    scenery_bounds(o, slo, shi);
+    return battle_bounds_meet(lo, hi, slo, shi);
 }
 
 /* Collision (FUN_08865a2c), each OKE against each standing object (FUN_08aabe78)
- * near it. A knocked-down body (FUN_0883f7b0 == 2) takes scenery_downed for each
+ * whose bounds meet its own (scenery_bounds_meet). A knocked-down body (FUN_0883f7b0 == 2) takes scenery_downed for each
  * box of the object. Any other body:
  * for each box of the object, when any hit box of the body overlaps it
  * (FUN_08b0bec4), the body gets a push of 500 (FUN_0883f688 with 0) away from the
@@ -7369,7 +7402,7 @@ static void scenery_contact_frame(Battle *b)
         int nm = -1;
         for (int j = 0; j < b->n_scenery; j++) {
             const Scenery *o = &b->scenery[j];
-            if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+            if (o->state >= 2 || !scenery_bounds_meet(b, e, o))
                 continue;
             if (nm < 0) {
                 nm = field_boxes(e, mine);
@@ -7379,9 +7412,8 @@ static void scenery_contact_frame(Battle *b)
             for (int k = 0; k < o->n_box[o->state]; k++) {
                 if (e->rag_on) {
                     /* the game marks the bump for every hit box it tests, touching or
-                     * not, so what counts is that the two were paired: their bounds
-                     * meet (the port's bounds stand for the game's pair search) */
-                    e->bump = e->bump || scenery_bounds_meet(b, e, o);
+                     * not, so what counts is that the two were paired */
+                    e->bump = true;
                     scenery_downed(b, e, o, k, mine, nm);
                     continue;
                 }
@@ -7430,13 +7462,19 @@ static void scenery_melee_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
+        float lo[3], hi[3], g = ground_at(b, e->x, e->y);
+        swing_bounds(e, lo, hi);
+        lo[1] += g;
+        hi[1] += g;
         for (int n = 0; n < OKE_ATTACKS; n++) {
             if (!e->seg_on[n])
                 continue;
             bool done = false;
             for (int j = 0; j < b->n_scenery && !done; j++) {
                 const Scenery *o = &b->scenery[j];
-                if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
+                float slo[3], shi[3];
+                scenery_bounds(o, slo, shi);
+                if (o->state >= 2 || !battle_bounds_meet(lo, hi, slo, shi))
                     continue;
                 for (int k = 0; k < o->n_box[o->state]; k++) {
                     OkeObb box;

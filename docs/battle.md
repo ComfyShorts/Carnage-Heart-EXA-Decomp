@@ -1790,8 +1790,9 @@ model's bounds). For its own team's mine a body needs no more than that to kick 
 test battles this drops about one touch in five between bodies (mostly body 31, standing at an
 angle) and 45 of about 10,000 bullet hits. Two bodies on ground of different height are also
 compared at their true heights now; before, both counted from their own ground. Test:
-`battle_pair_search`. **Not ported:** the same first check for flying fragments and scenery,
-whose own bounds the port doesn't have.
+`battle_pair_search`. Bodies and swings against scenery ask the same since 2026-12-30 (next but one
+section). **Not ported:** the same first check for flying fragments, and for bullets and mines against
+scenery.
 
 Compared with PPSSPP on Windows (2026-12-29), three battles of one body walking into another that
 stands turned by 90 degrees, twice each, with both outline boxes logged. The first touch of body
@@ -1828,6 +1829,16 @@ equal PPSSPP's to 0.01 to the end. Body 23's swing at 32 now hits twice, as in P
 between bodies has a random turn of 0 to 5 degrees, so longer fights still drift apart, in PPSSPP too.
 58 of 59 weapon runs are unchanged (55 differs). Test: `battle_box_slips`. **Not compared with
 PPSSPP:** bodies and fragments against scenery.
+
+**Rocks and buildings have an outline too (2026-12-30).** `FUN_08862edc` fills the pair search's list
+of scenery once before the battle: for each object the box round its whole model (`FUN_08aabfc4`),
+turned with the slip of `FUN_08b0c9a8`, so the other way round. The list stays as it is when an object
+breaks. A body, standing or down, is only tested against an object whose bounds its own outline meets,
+and a swing only when the bounds of the armed segments do. Port: `scenery_bounds`,
+`scenery_bounds_meet`, `swing_bounds`; before, every object within 60 units was tested. The slip only
+matters for a model that reaches further to one side of its middle. In cloud runs of bodies walking
+into scenery on 16 maps the check moved the first touch by one to three frames in 4 of about 850, and
+left the others' alone. Test: `battle_scenery_outline`. **Not compared with PPSSPP yet.**
 
 **Left:**
 

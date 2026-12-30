@@ -496,6 +496,9 @@ set_tests_properties(battle_pair_search PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_box_slips COMMAND chexa-battle-test --box-slips -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_box_slips PROPERTIES SKIP_RETURN_CODE 77)
+add_test(NAME battle_scenery_outline COMMAND chexa-battle-test --scenery-outline -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_scenery_outline PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_gun_mount COMMAND chexa-battle-test --gun-mount -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_gun_mount PROPERTIES SKIP_RETURN_CODE 77)
