@@ -1896,7 +1896,8 @@ higher in PPSSPP, cause not found.
 Driving tanks (PPSSPP, 2026-12-30, five battles of 16 s on slopes up to 17 degrees, twice each, bodies 20, 21, 23, 24, 30): place,
 height, up axis and speed level with the ground are equal to 0.01 to the end, wall hits included (climbing speed to 0.012). The port's first version took
 the feet of the last frame's pose and turned after the spin; that drifted by 0.04 and met a wall one frame late.
-A flyer on stage 10 goes down in the port as on stage 13 (640 hit points in eight frames); PPSSPP was only recorded on 13.
+A flyer on stage 10 (heavy gravity too) has the same height and hit points as in PPSSPP on every frame until it is destroyed.
+Windows: 75 of 75 battle tests. A 3v3 there against three flyers ends after 4 s; that battle wasn't run in PPSSPP.
 **Not compared:** a tilted tank that is knocked down.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on

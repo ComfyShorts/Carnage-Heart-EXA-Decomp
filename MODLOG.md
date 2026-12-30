@@ -17,8 +17,9 @@ requests on GitHub are the record of what reached `main`.
   `FUN_0883b3e8`). PPSSPP: shots of six standing tanks equal to 0.01 until random spread starts, the flyer equal in
   every frame until it is destroyed. Five driving tanks
   equal to 0.01 for 16 s. In the cloud the known tests fail that always fail
-  there, the others pass. Windows: the first version (`ac016c6`) passed 75 of 75 battle tests; the corrected one is not
-  tested there. A 3v3 with flyers on heavy gravity (map 10) now ends in 4 s, not compared with PPSSPP. Old replays with tanks may not repeat, and both PCs in Network Play
+  there, the others pass. Windows (`6b3d0aa`): 75 of 75 battle tests, a 1v1 and a 3v3 to the end.
+  A 3v3 against three flyers on heavy gravity (map 10) now ends in 4 s: one flyer there equals PPSSPP frame by
+  frame, the 3v3 itself was not run in PPSSPP. Old replays with tanks may not repeat, and both PCs in Network Play
   need the same version.
 - **Dead ends:** the first version took the feet of the last frame's pose and turned after the spin (0.04 off, a wall
   hit one frame late). Taking the turn's angle from its cosine as the game does was no closer.
