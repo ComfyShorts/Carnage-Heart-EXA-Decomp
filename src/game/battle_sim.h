@@ -558,14 +558,17 @@ void battle_scenery_bounds(Battle *b, int i, const float box[6]);
 int battle_scenery_at(const Battle *b, float x, float y, float z);
 /* The first standing object whose box overlaps the box at field point c (x, height,
  * y; heights absolute) with unit axes ax (x, height, y each) and half sizes h, or -1:
- * the Collision's test of a flying fragment (battle.c's debris). */
-int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3]);
+ * the Collision's test of a flying fragment (battle.c's debris). `whole`, when given, is the box
+ * (low, high corner) round all the fragment's boxes in its own frame, for the first check. */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3],
+                         const float whole[6]);
 /* A hit of `damage` on object i (FUN_08aac39c), breaking it at 0 HP as a bullet does
  * (rubble, blast or sound 0x34, next state). True when it broke. */
 bool battle_scenery_strike(Battle *b, int i, int damage);
 /* The first OKE not yet blown up with a hit box that overlaps that box (same frame
  * as battle_scenery_touch), its box in *box, or -1. */
-int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box);
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], const float whole[6],
+                     int *box);
 /* A flying fragment's hit of `damage` on OKE i's box `box`, moving at vel (x, height, y). */
 void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[3]);
 

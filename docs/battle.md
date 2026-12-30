@@ -1841,7 +1841,51 @@ into scenery on 16 maps the check moved the first touch by one to three frames i
 changed the number of later touches in 10 more. Test: `battle_scenery_outline`. PPSSPP (Windows,
 2026-12-30, nine battles on nine stages, each recorded twice, with the port's land seed): the objects stand at
 the same places and the first touch comes on the port's frame in all nine; three of them tell the
-code before from the code now. **Not ported:** the check for flying pieces, bullets and mines against scenery.
+code before from the code now. Flying pieces, bullets and mines: see the next part.
+
+**Bullets, mines and flying pieces against scenery (2026-12-30).** Read from the export
+(`FUN_08865a2c`, its lists filled in `FUN_088125e0`):
+
+- **Bullets.** A bullet's way in one 30 Hz frame is one straight line. It is cut with the robots' boxes, then
+  with the boxes of standing scenery, then with the land's two triangles per cell (`FUN_08b0c69c`). The nearest
+  cut wins, and a tie goes to the earlier of the three. A land triangle only stops a bullet from above, so
+  one that starts under the ground flies out of it. All bullets are tested before any damage is dealt, so
+  several can hit an object in the frame in which the first one breaks it. Port: `shot_scenery_hit`,
+  `shot_ground_hit` (samples the line, then halves the interval; the game solves for the triangle).
+- **Mines.** A mine is as large as its model (it was a 1-unit ball). It hits every enemy it touches in
+  the frame, and each scenery box it overlaps plays the blast once more (`FUN_08816014`). The bounds are
+  checked first. Port: `mine_contact`, `mine_scenery`.
+- **Flying pieces.** The box round all of a piece's boxes (`FUN_088f0208`), with the slip of `FUN_08b0c9a8`,
+  must meet the robot's or object's bounds before the boxes are tested. Port: `Debris.whole`, `slip_bounds`.
+
+Test: `battle_scenery_shots`. In test battles with rocks in the line of fire a bullet can now hit a rock that it
+used to pass, about one volley earlier. **Not ported:** a mine's turning (rolling mines turn, landed ones
+tilt with the slope), so its box is always taken as unturned.
+
+PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice each, with the port's land seed):
+
+- Stages 18, 6, 20 (weapon 37) and 18 again (weapon 39): every hit on a rock comes on the port's frame, 0.1 to 0.4
+  units from the port's place. The two battles on 6 and 20 tell the code before from the code now.
+- Stage 7: one run follows the port to 12.8 s, past the shot that tells old from new; the other splits at the
+  second volley, where chance starts.
+- Stage 4: a mine blows up at a rock on the same frame, 0.02 units away. The code before did that too, so
+  the mine's new size is **not proven** by it.
+- Stage 20 with weapon 45: PPSSPP hits rock 6 with every shot, the port hits the enemy. The rock test isn't the
+  cause: a port bullet put on PPSSPP's line hits the same rock 0.01 units across from PPSSPP's place (0.2 lower). The
+  shot starts elsewhere because the port doesn't tilt tanks (next part).
+
+Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 and a 3v3 pass.
+
+**Two gaps these recordings showed (2026-12-30, not ported):**
+
+- **Tanks stand level in the port.** `FUN_0884df08` turns a tank (move type 3, not body 0x24) to the ground
+  each frame: `FUN_08840130` takes the ground under the four foot points, leaves out the lowest point and
+  uses the plane through the other three. Worked out by hand for the six tank battles this gives tilts of 0.3 to
+  6.1 degrees and the small heading changes PPSSPP shows (0.03, 0.10, 0.01, 0.00, 0.16 and 0.06 degrees).
+  So on a slope a tank's gun sits up to about 0.6 units away from the port's.
+- **A flyer on the ground.** On stages of heavy gravity flyers can't fly (ported). The game measures their
+  touch from the bottom of the outline box (`+0xb168`), and a flyer standing on the ground loses 80 hit points a frame
+  (`FUN_0883d7f4`, end of `FUN_0884df08`). In PPSSPP it dies 0.27 s after touching down on stage 13; in the port it lives.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:

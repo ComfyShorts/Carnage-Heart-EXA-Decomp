@@ -850,6 +850,7 @@ typedef struct Debris {
      * half sizes about the fragment's origin, and the damage it does to scenery (+0xb0) */
     int n_box, damage;
     float half[4][3];
+    float whole[6]; /* the box round all of them in its own frame, low then high (+0xa0, +0x90) */
 } Debris;
 static Debris g_debris[MAX_DEBRIS];
 static int g_debris_seen;   /* g_b.break_next handled */
@@ -930,6 +931,10 @@ static void debris_stage_box(Debris *d)
 {
     d->n_box = 1;
     memcpy(d->half[0], g_scene.piece_half[d->stage], sizeof d->half[0]);
+    for (int r = 0; r < 3; r++) { /* FUN_088f0e00: round its origin */
+        d->whole[r] = -d->half[0][r];
+        d->whole[3 + r] = d->half[0][r];
+    }
     d->damage = gamedata_available() ? (int)gamedata_word(STAGE_FRAGMENT_DAMAGE + 4u * (uint32_t)d->stage, 0)
                                      : 30 * (d->stage + 1);
 }
@@ -1036,8 +1041,14 @@ static void debris_break(const BattleBreak *br)
         float vol = 0.0f;
         for (int k = 0; sc && k < sc->n_boxes && d->n_box < 4; k++)
             if (sc->box[k].bone == b) {
-                for (int r = 0; r < 3; r++)
-                    d->half[d->n_box][r] = fabsf(sc->box[k].s[r]) * 0.5f;
+                /* the overlap test puts each box at the origin, the bounds where it is
+                 * on the bone (FUN_08a6c35c) */
+                for (int r = 0; r < 3; r++) {
+                    float half = fabsf(sc->box[k].s[r]) * 0.5f, lo = sc->box[k].c[r] - half, hi = sc->box[k].c[r] + half;
+                    d->half[d->n_box][r] = half;
+                    d->whole[r] = d->n_box ? fminf(d->whole[r], lo) : lo;
+                    d->whole[3 + r] = d->n_box ? fmaxf(d->whole[3 + r], hi) : hi;
+                }
                 vol += sc->box[k].s[0] * sc->box[k].s[1] * sc->box[k].s[2];
                 d->n_box++;
             }
@@ -1111,7 +1122,7 @@ static bool debris_collide(Debris *d)
     /* the OKEs first (the Collision's order), then the scenery */
     int oke = -1, box = -1;
     for (int k = 0; k < d->n_box && oke < 0; k++)
-        oke = battle_oke_touch(&g_b, c, (const float (*)[3])ax, d->half[k], &box);
+        oke = battle_oke_touch(&g_b, c, (const float (*)[3])ax, d->half[k], d->whole, &box);
     float v[3] = {d->vel[0], 0.0f, d->vel[2]}, zero[3] = {0.0f, 0.0f, 0.0f};
     if (oke >= 0) {
         float vel[3] = {d->vel[0] / e[2] * FIELD, d->vel[1], d->vel[2] / e[3] * FIELD};
@@ -1121,7 +1132,7 @@ static bool debris_collide(Debris *d)
     }
     int hit = -1;
     for (int k = 0; k < d->n_box && hit < 0; k++)
-        hit = battle_scenery_touch(&g_b, c, (const float (*)[3])ax, d->half[k]);
+        hit = battle_scenery_touch(&g_b, c, (const float (*)[3])ax, d->half[k], d->whole);
     if (hit < 0)
         return false;
     debris_pieces(2, d->pos, v, true);

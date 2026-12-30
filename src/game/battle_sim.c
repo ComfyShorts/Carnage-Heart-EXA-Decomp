@@ -1955,7 +1955,7 @@ static void ground_normal(const Battle *b, float x, float y, float n[3])
 }
 
 static void add_fx(Battle *b, int effect, float x, float h, float y);
-static int scenery_near(const Battle *b, float x, float y, float z, float margin);
+static bool mine_scenery(Battle *b, const Shot *s, uint32_t row);
 
 /* The nearest live enemy of the mine's side across the ground within `reach`
  * whose own point (CBattleOke +0x74: where it stands, its leap included; not its
@@ -2296,12 +2296,15 @@ bool battle_bounds_meet(const float alo[3], const float ahi[3], const float blo[
  * another team whose hit boxes (FUN_08849684, 32 of them) meet the mine's box takes
  * a hit of the dispenser's +0x24 attack and +0x28 heat, flags 0x10, and the mine
  * blows up (FUN_08816014: its sound +8 and effect +4). Before either the bounds of both
- * must meet (battle_bounds_meet), and for its own team's mine that alone is enough. A
- * mine whose model isn't loaded is taken as a 1-unit ball. */
+ * must meet (battle_bounds_meet), and for its own team's mine that alone is enough. The
+ * game doesn't stop at the first: one mine hits every enemy it touches in that frame. A
+ * mine whose model isn't loaded is taken as a 1-unit ball. True when it blew up; the
+ * caller takes it away. */
 static bool mine_half(const Battle *b, const Shot *s, float h[3]);
-static void mine_contact(Battle *b, Shot *s, uint32_t row)
+static bool mine_contact(Battle *b, Shot *s, uint32_t row)
 {
-    for (int i = 0; i < b->count && s->live; i++) {
+    bool blown = false;
+    for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
         if (e->hp <= 0 || (i == s->from && s->age <= 0.3f))
             continue;
@@ -2378,8 +2381,9 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
         receive_hit(e, &h, bone >= 0 && bone < OKE_BONES ? bone : -1, cls, s->x, s->y);
         emit(b, word_at(row + 8, -1), s->x, s->y);
         add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
-        end_shot(b, s, SHOT_END_MINE);
+        blown = true;
     }
+    return blown;
 }
 
 /* One 30 Hz frame of a mine (CBattleDispenser::Update, FUN_088167a8). For its first
@@ -2475,16 +2479,9 @@ static void mine_tick(Battle *b, Shot *s)
         aerial_mine_tick(b, s, row);
     else
         ground_mine_tick(b, s, row);
-    if (s->live)
-        mine_contact(b, s, row);
-    /* Collision (FUN_08865a2c): a mine whose box meets a standing scenery object's
-     * box blows up (+0xb0 = 2, FUN_08816014: its sound and effect); the object takes
-     * nothing. The mine's box is taken as a 1-unit ball (the game: its model's box). */
-    if (s->live && scenery_near(b, s->x, s->y, s->z, 1.0f) >= 0) {
-        emit(b, word_at(row + 8, -1), s->x, s->y);
-        add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+    bool blown = s->live && mine_contact(b, s, row);
+    if (s->live && (mine_scenery(b, s, row) | blown))
         end_shot(b, s, SHOT_END_MINE);
-    }
 }
 
 static void to_field(const Oke *o, const float p[3], float out[3]);
@@ -7168,14 +7165,69 @@ static void scenery_obb_at(const Scenery *o, int k, float ground, OkeObb *out)
         out->h[r] = bx->size[r] * 0.5f;
 }
 
+static void scenery_bounds(const Scenery *o, float lo[3], float hi[3]);
+
 static void scenery_obb(const Battle *b, const Scenery *o, int k, const Oke *e, OkeObb *out)
 {
     scenery_obb_at(o, k, ground_at(b, e->x, e->y), out);
 }
 
+/* FUN_08b0c9a8: the bounds of the box `m` (low then high corner) at `at`, turned by the
+ * axes `ax`, with the game's slip: field axis r is added up along row r of the matrix,
+ * where the true bounds need column r. */
+static void slip_bounds(const float at[3], const float ax[3][3], const float m[6], float lo[3], float hi[3])
+{
+    for (int r = 0; r < 3; r++) {
+        lo[r] = hi[r] = at[r];
+        for (int a = 0; a < 3; a++) {
+            float p = ax[r][a] * m[a], q = ax[r][a] * m[3 + a];
+            lo[r] += fminf(p, q);
+            hi[r] += fmaxf(p, q);
+        }
+    }
+}
+
+/* A mine against the standing objects (FUN_08865a2c): its box, as large as its model's
+ * bounds round its place, against every box of every object whose bounds meet the mine's.
+ * Each box it overlaps plays its sound and effect once more (FUN_08816014); the object
+ * takes nothing. True when it blew up. The mine is taken as never turned (a rolling one
+ * turns in the game). */
+static bool mine_scenery(Battle *b, const Shot *s, uint32_t row)
+{
+    OkeObb mb = {{s->x, s->z, s->y}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {1.0f, 1.0f, 1.0f}};
+    bool sized = mine_half(b, s, mb.h), blown = false;
+    float lo[3], hi[3];
+    for (int r = 0; r < 3; r++) {
+        lo[r] = mb.c[r] + (sized ? b->mine_box[s->mine][r] : -mb.h[r]);
+        hi[r] = mb.c[r] + (sized ? b->mine_box[s->mine][r + 3] : mb.h[r]);
+    }
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        float slo[3], shi[3];
+        if (o->state >= 2)
+            continue;
+        scenery_bounds(o, slo, shi);
+        if (!battle_bounds_meet(lo, hi, slo, shi))
+            continue;
+        for (int k = 0; k < o->n_box[o->state]; k++) {
+            OkeObb box;
+            scenery_obb_at(o, k, 0.0f, &box);
+            if (!oke_obb_overlap(&mb, &box))
+                continue;
+            emit(b, word_at(row + 8, -1), s->x, s->y);
+            add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
+            blown = true;
+        }
+    }
+    return blown;
+}
+
 /* Collision (FUN_08865a2c), a flying fragment against the standing objects: the
- * first object with a box that overlaps the fragment's box (FUN_08b0bec4), or -1. */
-int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3])
+ * first object with a box that overlaps the fragment's box (FUN_08b0bec4), or -1. Its
+ * bounds (FUN_088f0208: `whole`, the box round all its boxes in its own frame, by the
+ * slip of FUN_08b0c9a8) must meet the object's first; NULL leaves that check out. */
+int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3], const float h[3],
+                         const float whole[6])
 {
     if (!b)
         return -1;
@@ -7183,11 +7235,18 @@ int battle_scenery_touch(const Battle *b, const float c[3], const float ax[3][3]
     memcpy(f.c, c, sizeof f.c);
     memcpy(f.ax, ax, sizeof f.ax);
     memcpy(f.h, h, sizeof f.h);
-    float reach = 60.0f + h[0] + h[1] + h[2];
+    float lo[3], hi[3], slo[3], shi[3];
+    if (whole)
+        slip_bounds(c, ax, whole, lo, hi);
     for (int i = 0; i < b->n_scenery; i++) {
         const Scenery *o = &b->scenery[i];
-        if (o->state >= 2 || hypotf(c[0] - o->x, c[2] - o->y) > reach)
+        if (o->state >= 2)
             continue;
+        if (whole) {
+            scenery_bounds(o, slo, shi);
+            if (!battle_bounds_meet(lo, hi, slo, shi))
+                continue;
+        }
         for (int k = 0; k < o->n_box[o->state]; k++) {
             OkeObb box;
             scenery_obb_at(o, k, 0.0f, &box);
@@ -7208,8 +7267,10 @@ bool battle_scenery_strike(Battle *b, int i, int damage)
  * FUN_0884c24c), so a wreck that has blown up is left out (also the one the fragment
  * came from) and one at 0 HP that hasn't yet is not; any team. The first of its hit
  * boxes (FUN_08849684, bone -1 skipped) that overlaps the fragment's box
- * (FUN_08b0bec4) is the one hit. */
-int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], int *box)
+ * (FUN_08b0bec4) is the one hit. The bounds of both must meet first (`whole` as in
+ * battle_scenery_touch). */
+int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const float h[3], const float whole[6],
+                     int *box)
 {
     if (!b)
         return -1;
@@ -7224,6 +7285,13 @@ int battle_oke_touch(Battle *b, const float c[3], const float ax[3][3], const fl
         memcpy(f.ax, ax, sizeof f.ax);
         memcpy(f.h, h, sizeof f.h);
         int n = field_boxes(e, mine);
+        if (whole) {
+            float lo[3], hi[3], elo[3], ehi[3];
+            slip_bounds(f.c, ax, whole, lo, hi);
+            boxes_bounds(e, mine, n, elo, ehi);
+            if (!battle_bounds_meet(lo, hi, elo, ehi))
+                continue;
+        }
         for (int k = 0; k < n; k++)
             if (e->motion.s->box[k].bone >= 0 && oke_obb_overlap(&mine[k], &f)) {
                 if (box)
@@ -7357,14 +7425,7 @@ static void scenery_bounds(const Scenery *o, float lo[3], float hi[3])
         float c = cosf(o->turn), sn = sinf(o->turn);
         const float row[3][3] = {{c, 0.0f, -sn}, {0.0f, 1.0f, 0.0f}, {sn, 0.0f, c}};
         const float at[3] = {o->x, o->ground, o->y};
-        for (int r = 0; r < 3; r++) {
-            lo[r] = hi[r] = at[r];
-            for (int a = 0; a < 3; a++) {
-                float p = row[r][a] * m[a], q = row[r][a] * m[3 + a];
-                lo[r] += fminf(p, q);
-                hi[r] += fmaxf(p, q);
-            }
-        }
+        slip_bounds(at, row, m, lo, hi);
         return;
     }
     for (int r = 0; r < 3; r++)
@@ -7909,6 +7970,92 @@ static void sonic_waves(Battle *b, float dt)
     }
 }
 
+/* The scenery as this frame's bullets meet it. The game finds every bullet's hit before
+ * any of them does damage (FUN_08813fa4 comes last), so an object that one bullet breaks
+ * still stops the others of that frame: its state at the start of the bullets counts. */
+typedef struct ShotScenery {
+    bool ready; /* the bounds below, made when the first bullet needs them */
+    int state[MAX_SCENERY];
+    float lo[MAX_SCENERY][3], hi[MAX_SCENERY][3];
+} ShotScenery;
+
+/* The bullet-scenery pairs: the step p0 -> p1 (x, height, y) against each box of the
+ * objects standing and with bounds that meet the step's (FUN_08862edc). Returns the object
+ * it enters before *t and sets *t, or -1. */
+static int shot_scenery_hit(const Battle *b, ShotScenery *sc, const float p0[3], const float p1[3], float *t)
+{
+    int hit = -1;
+    float lo[3], hi[3];
+    for (int r = 0; r < 3; r++) {
+        lo[r] = fminf(p0[r], p1[r]);
+        hi[r] = fmaxf(p0[r], p1[r]);
+    }
+    if (!sc->ready)
+        for (int i = 0; i < b->n_scenery; i++)
+            scenery_bounds(&b->scenery[i], sc->lo[i], sc->hi[i]);
+    sc->ready = true;
+    for (int i = 0; i < b->n_scenery; i++) {
+        const Scenery *o = &b->scenery[i];
+        if (sc->state[i] >= 2 || !battle_bounds_meet(lo, hi, sc->lo[i], sc->hi[i]))
+            continue;
+        Scenery was;
+        if (o->state != sc->state[i]) {
+            was = *o;
+            was.state = sc->state[i];
+            o = &was;
+        }
+        for (int k = 0; k < o->n_box[o->state]; k++) {
+            OkeObb box;
+            scenery_obb_at(o, k, 0.0f, &box);
+            float u = segment_box(&box, p0, p1);
+            if (u >= 0.0f && u < *t) {
+                *t = u;
+                hit = i;
+            }
+        }
+    }
+    return hit;
+}
+
+/* The bullet-land pairs (FUN_08b0c69c on the two triangles of each cell): where the step
+ * goes through the land from above, before *t. From below it goes through freely. The map
+ * ends at its edge: past it a bullet meets nothing and ends without a sound 500 from the
+ * middle (PPSSPP, weapons 26-35: none of 716 impacts is off the map). The height is asked
+ * at `n` places along the step, and the crossing is then closed in on. */
+static bool shot_ground_hit(const Battle *b, const float p0[3], const float p1[3], int n, float *t)
+{
+    float from = 0.0f;
+    bool above = p0[1] - ground_at(b, p0[0], p0[2]) >= -1e-3f; /* a child starts on the ground, give or take rounding */
+    for (int k = 1; k <= n; k++) {
+        float u = (float)k / (float)n;
+        float x = p0[0] + (p1[0] - p0[0]) * u, y = p0[2] + (p1[2] - p0[2]) * u;
+        bool over = p0[1] + (p1[1] - p0[1]) * u >= ground_at(b, x, y);
+        if (above && !over) {
+            float a = from, c = u;
+            for (int i = 0; i < 20; i++) {
+                float m = (a + c) * 0.5f;
+                if (p0[1] + (p1[1] - p0[1]) * m >= ground_at(b, p0[0] + (p1[0] - p0[0]) * m, p0[2] + (p1[2] - p0[2]) * m))
+                    a = m;
+                else
+                    c = m;
+            }
+            if (a >= *t)
+                return false;
+            x = p0[0] + (p1[0] - p0[0]) * a;
+            y = p0[2] + (p1[2] - p0[2]) * a;
+            if (x >= 0.0f && x <= FIELD && y >= 0.0f && y <= FIELD) {
+                *t = a;
+                return true;
+            }
+        }
+        above = over;
+        from = u;
+        if (from >= *t)
+            return false;
+    }
+    return false;
+}
+
 /* One game frame of the bullets and mines (see battle_sim_step). */
 static void shots_frame(Battle *b, float dt)
 {
@@ -7943,6 +8090,10 @@ static void shots_frame(Battle *b, float dt)
         s->age += dt;
     }
     mines_apart(b);
+    static ShotScenery sc;
+    sc.ready = false;
+    for (int i = 0; i < b->n_scenery; i++)
+        sc.state[i] = b->scenery[i].state;
     for (int i = 0; i < MAX_SHOTS; i++) {
         Shot *s = &b->shots[i];
         if (!s->live || s->mine >= 0)
@@ -7982,10 +8133,6 @@ static void shots_frame(Battle *b, float dt)
             if (!burnt)
                 steer_shot(b, s, dt);
         }
-        /* Sweep the step in half-unit samples so fast shots can't skip a box. A
-         * bullet (not a mine) that goes below the ground there has hit the ground:
-         * the game's collision tests its step against the map's triangles
-         * (FUN_08813fa4 hit kind 3) and the nearest hit wins. */
         /* A ballistic bullet's velocity takes its fall before it moves
          * (FUN_088125e0: +0x30 x the scale x the step, down, then the move). */
         float nose[3];
@@ -8011,52 +8158,57 @@ static void shots_frame(Battle *b, float dt)
             s->vy = vy * up;
         }
         float step = hypotf(hypotf(s->vx, s->vy), s->vz) * dt;
-        int n = (int)(step / 0.5f) + 1, bone = -1, cls = 0;
+        int bone = -1, cls = 0;
         float hx = s->x, hy = s->y, hz = s->z;
         bool ground = false;
         int scen = -1; /* a scenery object's box it meets (the Collision's hit kind 2) */
         Oke *e = NULL; /* the OKE it meets */
-        /* The OKEs with boxes: the step's segment against them (shot_box_hit), the
-         * nearest box at its own t; the samples below then only stand in for the
-         * ground and scenery (the game's hit kinds 2 and 3, which compete on t too:
-         * here an OKE hit wins within its half-unit sample). */
+        /* The Collision (FUN_08865a2c): the step's straight line against the OKEs' boxes,
+         * then the scenery's, then the land's triangles; the nearest along the line wins, a
+         * tie goes to the earlier. */
         float p0[3] = {s->x, s->z, s->y}, p1[3] = {s->x + s->vx * dt, s->z + s->vz * dt, s->y + s->vy * dt};
-        int obox = -1, ohit = -1, ok_at = n + 1;
-        float ot = 2.0f;
-        if (!s->hover)
-            ohit = shot_box_hit(b, &tg, s, p0, p1, s->age + dt, &obox, &ot);
-        if (ohit >= 0) {
-            ok_at = (int)ceilf(ot * (float)n);
-            if (ok_at < 1)
-                ok_at = 1;
-        }
-        for (int k = 1; k <= n && bone < 0 && scen < 0 && !ground && !s->hover; k++) {
-            hx = s->x + s->vx * dt * k / n;
-            hy = s->y + s->vy * dt * k / n;
-            hz = s->z + s->vz * dt * k / n;
-            if (k >= ok_at) {
+        if (!s->hover) {
+            int obox = -1;
+            float t = 2.0f;
+            int ohit = shot_box_hit(b, &tg, s, p0, p1, s->age + dt, &obox, &t);
+            if (ohit >= 0) {
                 e = &b->oke[ohit];
                 bone = e->motion.s->box[obox].bone;
                 cls = e->motion.s->box[obox].cls;
-                hx = p0[0] + (p1[0] - p0[0]) * ot;
-                hz = p0[1] + (p1[1] - p0[1]) * ot;
-                hy = p0[2] + (p1[2] - p0[2]) * ot;
-                break;
             }
-            /* OKEs without a skeleton: the old footprint test (hit_box) */
-            for (int m = 0; m < b->count && bone < 0; m++) {
-                e = &b->oke[m];
-                if (tg.n[m] == 0 && e->hp > 0 && !(m == s->from && s->age + dt <= 0.3f))
-                    bone = hit_box(e, hx, hy, &cls);
+            /* OKEs without a skeleton: the old footprint test (hit_box) in half-unit samples */
+            int n = (int)(step / 0.5f) + 1;
+            for (int m = 0; m < b->count; m++) {
+                Oke *f = &b->oke[m];
+                if (tg.n[m] != 0 || f->hp <= 0 || (m == s->from && s->age + dt <= 0.3f))
+                    continue;
+                for (int k = 1; k <= n && (float)k / (float)n < t; k++) {
+                    float u = (float)k / (float)n;
+                    int c, at = hit_box(f, p0[0] + (p1[0] - p0[0]) * u, p0[2] + (p1[2] - p0[2]) * u, &c);
+                    if (at < 0)
+                        continue;
+                    e = f;
+                    bone = at;
+                    cls = c;
+                    t = u;
+                }
             }
-            if (bone < 0 && s->mine < 0 && !s->melee)
-                scen = scenery_near(b, hx, hy, hz, 0.0f);
-            /* The map's triangles end at its edge: past it a bullet meets nothing and
-             * ends without a sound 500 from the middle (PPSSPP, weapons 26-35: none of
-             * 716 impacts is off the map). */
-            if (bone < 0 && scen < 0 && s->mine < 0 && !s->melee && hx >= 0.0f && hx <= FIELD && hy >= 0.0f &&
-                hy <= FIELD && hz < ground_at(b, hx, hy))
-                ground = true;
+            if (!s->melee) {
+                int at = shot_scenery_hit(b, &sc, p0, p1, &t);
+                if (at >= 0) {
+                    scen = at;
+                    bone = -1;
+                }
+                if (shot_ground_hit(b, p0, p1, n, &t)) {
+                    ground = true;
+                    scen = bone = -1;
+                }
+            }
+            if (bone >= 0 || scen >= 0 || ground) {
+                hx = p0[0] + (p1[0] - p0[0]) * t;
+                hz = p0[1] + (p1[1] - p0[1]) * t;
+                hy = p0[2] + (p1[2] - p0[2]) * t;
+            }
         }
         shot_trail(b, s, step); /* from where the bullet was: the first at the muzzle (PPSSPP) */
         s->x += s->vx * dt;

@@ -558,7 +558,8 @@ static int muzzle_test(int verbose)
  * ground ends there with its bullet row's ground effect (+0x10) and sound (+0x18)
  * (FUN_0881086c). The arena presets fight over rolling hills (up to 30 units); each
  * shot's height must change only by its own speed while the ground under it rises
- * and falls, no live bullet may be under the ground, and the railgun's ground hit
+ * and falls, no live bullet may be under the ground unless it started there (the land's
+ * triangles stop a bullet only from above, FUN_08b0c69c), and the railgun's ground hit
  * (bullets 18-19: ef_skw01, sound 50) must be in the table. */
 static float hills(void *user, float x, float y)
 {
@@ -576,7 +577,7 @@ static void ground_sound(void *user, int se, int oke, float x, float y)
 static int ground_shots_test(int verbose)
 {
     static Battle b;
-    int straight = 0, bent = 0, buried = 0, ground_fx = 0, shots = 0;
+    int straight = 0, bent = 0, buried = 0, ground_fx = 0, shots = 0, from_below = 0;
     for (int i = 1; i <= 50; i++) {
         char a[48], t[48];
         snprintf(a, sizeof a, "preset/arena/oke_b%02d_1.bin", i);
@@ -589,7 +590,7 @@ static int ground_shots_test(int verbose)
         battle_sim_start(&b, 1);
         static Shot last[MAX_SHOTS];
         memset(last, 0, sizeof last);
-        bool seen_fx[MAX_FX] = {0};
+        bool seen_fx[MAX_FX] = {0}, low[MAX_SHOTS] = {0};
         for (int steps = 0; b.result < 0 && steps < 60 * 40; steps++) {
             battle_sim_step(&b, DT);
             for (int k = 0; k < MAX_SHOTS; k++) {
@@ -608,14 +609,18 @@ static int ground_shots_test(int verbose)
                     straight += ok;
                     bent += !ok;
                     /* the map's ground ends at its edge */
-                    if (s->z < ground - 1e-3f && s->x >= 0.0f && s->x <= 720.0f && s->y >= 0.0f && s->y <= 720.0f) {
+                    if (!low[k] && s->z < ground - 1e-3f && s->x >= 0.0f && s->x <= 720.0f && s->y >= 0.0f && s->y <= 720.0f) {
                         buried++;
                         if (verbose)
                             printf("FAIL bullet %d at %.1f under the ground at %.1f\n", s->bullet, s->z, ground);
                     }
                 }
-                if (s->live && (!l->live || s->serial != l->serial) && s->mine < 0 && !s->melee)
+                if (s->live && (!l->live || s->serial != l->serial) && s->mine < 0 && !s->melee) {
                     shots++;
+                    float x0 = s->x - s->vx * s->age, y0 = s->y - s->vy * s->age;
+                    low[k] = s->z - s->vz * s->age < hills(NULL, x0, y0) - 1e-3f;
+                    from_below += low[k];
+                }
                 last[k] = *s;
             }
             for (int k = 0; k < MAX_FX; k++) {
@@ -633,8 +638,8 @@ static int ground_shots_test(int verbose)
     int rail_fx = (int)gamedata_word(0x003C659Cu + 18u * 0x28u + 0x10u, 0);
     int rail_se = (int)gamedata_word(0x003C659Cu + 18u * 0x28u + 0x18u, 0);
     printf("ground-shots: %d shots, %d steps straight, %d bent, %d under the ground, %d ground effects, "
-           "%d sound-50 plays; railgun ground effect 0x%X sound %d\n",
-           shots, straight, bent, buried, ground_fx, g_ground_sounds, rail_fx, rail_se);
+           "%d sound-50 plays; railgun ground effect 0x%X sound %d; %d shots started under it\n",
+           shots, straight, bent, buried, ground_fx, g_ground_sounds, rail_fx, rail_se, from_below);
     return shots < 20 || bent || buried || ground_fx < 5 || rail_fx != 0x11 || rail_se != 50 ? -1 : 1;
 }
 
@@ -4085,9 +4090,9 @@ static int scenery_block_test(int verbose)
         int i = battle_scenery_add(&b, 300.0f, 300.0f, 5.0f, 0.0f, 0, false, &box, 1, false, &box, 1, false);
         float k = 0.70710678f, ax[3][3] = {{k, k, 0.0f}, {-k, k, 0.0f}, {0.0f, 0.0f, 1.0f}}, h[3] = {1.5f, 1.5f, 1.5f};
         float on[3] = {305.5f, 26.0f, 300.0f}, off[3] = {308.0f, 26.0f, 300.0f}, above[3] = {300.0f, 29.0f, 300.0f};
-        int t_on = battle_scenery_touch(&b, on, (const float (*)[3])ax, h);
-        int t_off = battle_scenery_touch(&b, off, (const float (*)[3])ax, h);
-        int t_up = battle_scenery_touch(&b, above, (const float (*)[3])ax, h);
+        int t_on = battle_scenery_touch(&b, on, (const float (*)[3])ax, h, NULL);
+        int t_off = battle_scenery_touch(&b, off, (const float (*)[3])ax, h, NULL);
+        int t_up = battle_scenery_touch(&b, above, (const float (*)[3])ax, h, NULL);
         int hp0 = b.scenery[i].hp;
         bool broke1 = battle_scenery_strike(&b, i, 60);
         int hp1 = b.scenery[i].hp;
@@ -4114,15 +4119,15 @@ static int scenery_block_test(int verbose)
         oke_bounds(d, lo, hi);
         float at[3] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f};
         float far[3] = {at[0] + 30.0f, at[1], at[2]};
-        int box = -1, hit = battle_oke_touch(&b, at, (const float (*)[3])ax, h, &box);
-        int miss = battle_oke_touch(&b, far, (const float (*)[3])ax, h, NULL);
+        int box = -1, hit = battle_oke_touch(&b, at, (const float (*)[3])ax, h, NULL, &box);
+        int miss = battle_oke_touch(&b, far, (const float (*)[3])ax, h, NULL, NULL);
         int hp0 = d->hp;
         float vel[3] = {10.0f, 0.0f, 0.0f};
         if (hit == 1)
             battle_fragment_hit(&b, 1, box, 60, vel);
         int hp1 = d->hp;
         d->wrecked = true;
-        int gone = battle_oke_touch(&b, at, (const float (*)[3])ax, h, NULL);
+        int gone = battle_oke_touch(&b, at, (const float (*)[3])ax, h, NULL, NULL);
         bool ok = hit == 1 && box >= 0 && miss < 0 && hp1 < hp0 && gone < 0;
         if (verbose || !ok)
             printf("%s fragment vs OKE: touch %d (box %d), 30 away %d, HP %d -> %d, wrecked %d\n", ok ? "  " : "FAIL",
@@ -6936,6 +6941,167 @@ static int scenery_outline_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* ---- Bullets, mines and flying pieces against scenery (--scenery-shots) ---- */
+static int g_ss_scenery, g_ss_ground, g_ss_mine;
+static void ss_end(void *user, const Shot *s, int why)
+{
+    (void)user, (void)s;
+    g_ss_scenery += why == SHOT_END_SCENERY;
+    g_ss_ground += why == SHOT_END_GROUND;
+    g_ss_mine += why == SHOT_END_MINE;
+}
+
+static float ss_hill(void *user, float x, float y) /* a cliff-like slope from x = 370 on */
+{
+    (void)user, (void)y;
+    return x < 370.0f ? 0.0f : (x - 370.0f) * 2.0f;
+}
+
+/* Two bodies far off, no scenery. */
+static void ss_setup(Battle *b)
+{
+    sw_setup(b, 0, 1, 1, 0);
+    b->oke[0].x = b->oke[0].y = 60.0f;
+    b->oke[1].x = b->oke[1].y = 100.0f;
+    b->shot_end = ss_end;
+    g_ss_scenery = g_ss_ground = g_ss_mine = 0;
+}
+
+static Shot *ss_shot(Battle *b, int slot, float x, float y, float z, float vx, float vz)
+{
+    Shot *s = &b->shots[slot];
+    memset(s, 0, sizeof *s);
+    s->live = true;
+    s->owner = s->from = 0;
+    s->mine = s->target = -1;
+    s->bullet = 5;
+    s->split_at = s->falloff_after = 3.4e38f;
+    s->serial = 70001u + (uint32_t)slot;
+    s->x = x;
+    s->y = y;
+    s->z = z;
+    s->vx = vx;
+    s->vz = vz;
+    return s;
+}
+
+/* The place of the one effect that isn't there before the step, and how many there are. */
+static int ss_frame(Battle *b, float at[3])
+{
+    int n = 0;
+    memset(b->fx, 0, sizeof b->fx);
+    for (int f = 0; f < 2; f++) {
+        battle_sim_step(b, 1.0f / 60.0f);
+        for (int k = 0; k < MAX_FX; k++)
+            if (b->fx[k].live && b->fx[k].age < 1.0f / 60.0f + 1e-4f && f == 1) {
+                at[0] = b->fx[k].x;
+                at[1] = b->fx[k].h;
+                at[2] = b->fx[k].y;
+            }
+    }
+    for (int k = 0; k < MAX_FX; k++)
+        n += b->fx[k].live;
+    return n;
+}
+
+/* CBattleScene::Collision (FUN_08865a2c): a bullet's step is one straight line, the
+ * nearest of a scenery box and the land's triangles ends it, exactly where it enters;
+ * all of a frame's bullets are tested before any does damage; a mine is as large as its
+ * model and blows up once for every box it touches; and before any of these the bounds
+ * must meet the ones of the object's model, turned the wrong way round (FUN_08862edc). */
+static int scenery_shots_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    float at[3] = {0.0f, 0.0f, 0.0f};
+#define SS_CHECK(cond, ...)                      \
+    do {                                         \
+        bool ok_ = (cond);                       \
+        fails += !ok_;                           \
+        if (verbose || !ok_) {                   \
+            printf("%s ", ok_ ? "  " : "FAIL");  \
+            printf(__VA_ARGS__);                 \
+            printf("\n");                        \
+        }                                        \
+    } while (0)
+    const SceneryBox cube = {{0, 10, 0}, {8, 20, 8}, 0}, thin = {{0, 10, 0}, {0.1f, 20, 8}, 0};
+    /* (a) where a bullet enters a box, (b) a box thinner than half a unit */
+    ss_setup(&b);
+    battle_scenery_add(&b, 367.13f, 360.0f, 0.0f, 0.0f, 0, false, &cube, 1, false, &cube, 1, false);
+    ss_shot(&b, 0, 360.0f, 360.0f, 5.0f, 300.0f, 0.0f);
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_scenery == 1 && fabsf(at[0] - 363.13f) < 2e-3f, "bullet enters the box at x %.3f (want 363.130)", at[0]);
+    ss_setup(&b);
+    battle_scenery_add(&b, 365.27f, 360.0f, 0.0f, 0.0f, 0, false, &thin, 1, false, &thin, 1, false);
+    ss_shot(&b, 0, 360.0f, 360.0f, 5.0f, 300.0f, 0.0f);
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_scenery == 1, "a wall 0.1 thick stops %d of 1 bullets", g_ss_scenery);
+    /* (c) the land from above, at its exact height, (d) from below not at all, (e) a box in front of it */
+    ss_setup(&b);
+    ss_shot(&b, 0, 360.0f, 360.0f, 3.07f, 300.0f, -300.0f);
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_ground == 1 && fabsf(at[0] - 363.07f) < 2e-3f, "bullet meets the ground at x %.3f (want 363.070)", at[0]);
+    ss_setup(&b);
+    b.ground = ss_hill;
+    ss_shot(&b, 0, 375.0f, 360.0f, 5.0f, -300.0f, 0.0f); /* starts in the hill, 5 under */
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_ground == 0 && b.shots[0].live, "a bullet that starts under the ground flies out of it (%d stopped)",
+             g_ss_ground);
+    ss_setup(&b);
+    battle_scenery_add(&b, 365.0f, 360.0f, 0.0f, 0.0f, 0, false, &thin, 1, false, &thin, 1, false);
+    ss_shot(&b, 0, 360.0f, 360.0f, 5.1f, 300.0f, -300.0f);
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_scenery == 1 && g_ss_ground == 0, "a box just before the ground wins (box %d, ground %d)", g_ss_scenery,
+             g_ss_ground);
+    /* (f) two bullets in one frame at a box with 1 hit point */
+    ss_setup(&b);
+    int i = battle_scenery_add(&b, 367.0f, 360.0f, 0.0f, 0.0f, 0, false, &cube, 1, false, &cube, 1, false);
+    b.scenery[i].hp = 1;
+    ss_shot(&b, 0, 360.0f, 360.0f, 5.0f, 300.0f, 0.0f);
+    ss_shot(&b, 1, 360.0f, 361.0f, 5.0f, 300.0f, 0.0f);
+    ss_frame(&b, at);
+    SS_CHECK(g_ss_scenery == 2 && b.scenery[i].state == 2, "two bullets at a box with 1 HP: %d stopped by it, state %d",
+             g_ss_scenery, b.scenery[i].state);
+    /* (g) a mine 2.5 off a box of two halves: its model, 6 wide, touches both; one 2 wide doesn't */
+    const SceneryBox halves[2] = {{{0, 10, -2}, {8, 20, 4}, 0}, {{0, 10, 2}, {8, 20, 4}, 0}};
+    for (int wide = 0; wide < 2; wide++) {
+        ss_setup(&b);
+        const float w = wide ? 3.0f : 1.0f, mb[6] = {-w, -1.0f, -w, w, 1.0f, w};
+        battle_mine_bounds(&b, 0, mb);
+        battle_scenery_add(&b, 366.5f, 360.0f, 0.0f, 0.0f, 0, false, halves, 2, false, halves, 2, false);
+        Shot *m = ss_shot(&b, 0, 360.0f, 360.0f, 1.0f, 0.0f, 0.0f);
+        m->bullet = -1;
+        m->mine = 0;
+        m->rounds = 1;
+        m->cool = 100.0f;
+        m->age = 1.0f; /* past its launch smoke */
+        m->mstate = 1;
+        int fx = ss_frame(&b, at);
+        SS_CHECK(g_ss_mine == wide && fx == 2 * wide, "a mine %.0f wide, 2.5 off two boxes: %d blown up, %d explosions", w * 2.0f,
+                 g_ss_mine, fx);
+    }
+    /* (h) an object that reaches to one side only, turned by a quarter: the game turns the
+     * bounds the other way, so bullets and pieces go through its far end; unturned they hit */
+    const SceneryBox arm = {{0, 10, 20}, {8, 20, 40}, 0};
+    const float arm_mb[6] = {-4, 0, 0, 4, 20, 40}, ax[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    const float h[3] = {1, 1, 1}, whole[6] = {-1, -1, -1, 1, 1, 1};
+    for (int turn = 0; turn < 2; turn++) {
+        ss_setup(&b);
+        i = battle_scenery_add(&b, 360.0f, 360.0f, 0.0f, turn ? 1.5707964f : 0.0f, 0, false, &arm, 1, false, &arm, 1, false);
+        battle_scenery_bounds(&b, i, arm_mb);
+        float x = turn ? 390.0f : 360.0f, y = turn ? 360.0f : 390.0f; /* 30 out along the arm */
+        ss_shot(&b, 0, x, y, 25.0f, 0.0f, -300.0f);
+        ss_frame(&b, at);
+        const float c[3] = {x, 10.0f, y};
+        int box = battle_scenery_touch(&b, c, ax, h, NULL), piece = battle_scenery_touch(&b, c, ax, h, whole);
+        SS_CHECK(g_ss_scenery == !turn && box == i && piece == (turn ? -1 : i),
+                 "lopsided object, turned %d: bullet hits %d, piece in its box %d, touches %d", turn, g_ss_scenery, box == i,
+                 piece == i);
+    }
+#undef SS_CHECK
+    return fails ? -1 : 1;
+}
+
 /* A plane that falls `g_fall[0]` a unit towards +x and `g_fall[1]` towards +y. */
 static float g_fall[2];
 static float fall_ground(void *user, float x, float y)
@@ -8509,6 +8675,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--box-slips")) all = 72;
         else if (!strcmp(argv[i], "--scenery-outline")) all = 73;
         else if (!strcmp(argv[i], "--slope-walk")) all = 74;
+        else if (!strcmp(argv[i], "--scenery-shots")) all = 75;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8603,6 +8770,7 @@ int main(int argc, char **argv)
                 : all == 72 ? box_slips_test(verbose)
                 : all == 73 ? scenery_outline_test(verbose)
                 : all == 74 ? slope_walk_test(verbose)
+                : all == 75 ? scenery_shots_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)
