@@ -16,7 +16,8 @@ requests on GitHub are the record of what reached `main`.
 - **Real or guess or not tested:** read from the export (`FUN_08849334`, which every new body script runs, and the
   constructor). PPSSPP recordings: the sounds of six battles of 16 s are equal, on the same frames (two more are with flyers, which have no footsteps; in one of the six the random
   numbers move one weapon sound), and a walker's 30 s have 105 footsteps in both (before: 107). Only sounds change. In the cloud the four
-  tests fail that always fail there, the others pass. Windows: not tested yet.
+  tests fail that always fail there, the others pass. Windows (`8902cf7`): 76 of 76 battle tests,
+  lockstep, a 1v1 and a 3v3 through the results screens; the walker's 30 s have 105 footsteps there too. Nobody has listened to it.
 - **Dead ends:** the first guess was wrong flags at the start of the battle; they are set at every new movement
 - **Still wrong:** nothing known
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_body_sounds`
