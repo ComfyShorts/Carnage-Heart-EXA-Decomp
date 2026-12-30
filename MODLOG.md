@@ -18,8 +18,9 @@ requests on GitHub are the record of what reached `main`.
 - **Real or guess or not tested:** PPSSPP: the wall's three effects and the bump sound are equal. Ten falls of five tanks
   on slopes are equal to 0.001 from the hit to 1 s after standing up and on to the end, once the recording's random
   start is put in. The swings' rule is read from the export (`FUN_08865a2c`), not compared on a slope. In the cloud
-  the four tests fail that always fail there, the others pass. Windows: not tested yet. Old replays may not repeat, and both
-  PCs in Network Play need the same version.
+  the four tests fail that always fail there, the others pass. Windows (`cfe4c70`): 76 of 76 battle
+  tests, lockstep, a 1v1 and a 3v3 to the end; pictures of every frame of two falls and a melee fight on slopes look
+  right. Old replays may not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** none
 - **Still wrong:** when a hit makes a robot step back, the port plays two footsteps where PPSSPP has only the second,
   cause not found
