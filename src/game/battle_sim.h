@@ -432,7 +432,7 @@ typedef struct Scenery {
     int hp, hp_max; /* +0x70 / +0x6c */
     int n_box[2];
     SceneryBox box[2][SCENERY_BOXES];
-    float bounds[4]; /* the model's bounding box across the ground: x, x, z, z */
+    float bounds[6]; /* the model's bounding box: min x y z, max x y z (all 0: not known) */
 } Scenery;
 
 typedef struct Battle {
@@ -549,9 +549,10 @@ float battle_sight_pitch(float pitch);
  * far apart two mines keep. Set before battle_sim_start; without them a mine is a 1-unit
  * ball and mines don't push each other. */
 void battle_mine_bounds(Battle *b, int disp, const float box[6]);
-/* Object i's model bounds across the ground (model space), which Scan for Obstacles
- * looks for too when the OKE is close. */
-void battle_scenery_bounds(Battle *b, int i, float x0, float x1, float z0, float z1);
+/* Object i's model bounds (model space, min x y z, max x y z): the Collision only tests
+ * the object against bodies whose bounds meet them, and Scan for Obstacles looks for
+ * their corners too when the OKE is close. */
+void battle_scenery_bounds(Battle *b, int i, const float box[6]);
 /* The scenery object whose current boxes hold field point x, y at height z (absolute),
  * or -1. Gone objects (state 2) have none. */
 int battle_scenery_at(const Battle *b, float x, float y, float z);

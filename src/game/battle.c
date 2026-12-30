@@ -253,7 +253,7 @@ static void scenery_start(void)
             g_scene.nature_box[k][1], g_scene.nature_boxes[k][1], g_scene.nature_quiet[k][1]);
         float mb[6];
         gmo_bounds(g, mb);
-        battle_scenery_bounds(&g_b, g_scene.prop_scenery[i], mb[0], mb[3], mb[2], mb[5]);
+        battle_scenery_bounds(&g_b, g_scene.prop_scenery[i], mb);
     }
     SDL_Log("[battle] scenery: %d objects", g_b.n_scenery);
 }

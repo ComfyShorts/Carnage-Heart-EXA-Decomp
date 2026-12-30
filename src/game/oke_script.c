@@ -1129,6 +1129,31 @@ static void ext_step(OkeMotion *m)
     }
 }
 
+/* FUN_0884f434's slope: the feet's step (x, height, y) downhill is turned about the
+ * level axis across it until it runs along the ground (its angle to the ground's up
+ * direction `n` becomes 90 degrees); a step uphill or along the slope isn't turned. The
+ * turn leads away from `n`, so on a slope that also falls to one side the step drifts to
+ * the other. PPSSPP (Windows, 2026-12-30, rough land): the same paths to about 0.04. */
+static void slope_step(const float n[3], float step[3])
+{
+    float l = hypotf(step[0], step[2]);
+    if (l < 1e-5f)
+        return;
+    float ux = step[0] / l, uz = step[2] / l, d = n[0] * ux + n[2] * uz;
+    d = d < 0.0f ? 0.0f : d > 1.0f ? 1.0f : d;
+    float k[3] = {-uz * n[1], uz * n[0] - ux * n[2], ux * n[1]}; /* the level step x n */
+    float kl = sqrtf(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]);
+    if (kl < 1e-5f)
+        return;
+    for (int i = 0; i < 3; i++)
+        k[i] /= kl;
+    float sn = -d, c = sqrtf(1.0f - d * d); /* the turn: acos(d) - 90 degrees */
+    float dot = k[0] * step[0] + k[1] * step[1] + k[2] * step[2];
+    const float x[3] = {k[1] * step[2] - k[2] * step[1], k[2] * step[0] - k[0] * step[2], k[0] * step[1] - k[1] * step[0]};
+    for (int i = 0; i < 3; i++)
+        step[i] = step[i] * c + x[i] * sn + k[i] * dot * (1.0f - c);
+}
+
 /* FUN_0884f434: each planted foot (its 0x20f timer running, its height before the
  * step's pose change (+0xb0b0, FUN_0883e664) under the ground + 0.3, and moved by at
  * least 1e-5) stays where it is in the field, so the body moves
@@ -1136,14 +1161,14 @@ static void ext_step(OkeMotion *m)
  * move is measured as each foot's offset from the body's centre (pose and heading),
  * so pushes and knock-backs that moved the body this step aren't undone. While the
  * body touches another, the step's part towards it is dropped (the +0xb060 check in
- * FUN_0884f434). The game's slope tilt isn't applied. */
+ * FUN_0884f434). Downhill the step follows the ground (slope_step). */
 static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_old)
 {
     const OkeScripts *s = m->s;
     m->walk[0] = m->walk[1] = m->walk[2] = 0.0f;
     if (!m->skel_ok || s->n_feet == 0)
         return 0.0f;
-    float lift = 0.0f;
+    float lift = 0.0f, rise = m->ground_fn ? m->ground_fn(m->ground_ctx, *x, *y) - m->ground : 0.0f;
     float frame[OKE_BONES][12], f[4][3], w[4][2];
     skel_frames(s, &m->cur, frame);
     for (int i = 0; i < s->n_feet; i++)
@@ -1154,8 +1179,9 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
         bool down[4] = {false, false, false, false};
         for (int i = 0; i < s->n_feet; i++) {
             /* the foot's height before this step's pose change (+0xb0b0), not the
-             * lowest foot now: within 0.3 of the ground under the body */
-            if (m->foot_t[i] <= 0.0f || h_old + m->foot_y[i] >= 0.3f)
+             * lowest foot now: within 0.3 of the ground under the body, which has
+             * already glided this step (FUN_08840018 at +0x70) */
+            if (m->foot_t[i] <= 0.0f || h_old + m->foot_y[i] >= rise + 0.3f)
                 continue;
             oke_body_to_field(0.0f, 0.0f, heading, f[i], w[i]);
             float mx = w[i][0] - m->foot_w[i][0], my = w[i][1] - m->foot_w[i][1], mz = f[i][1] - m->foot_y[i];
@@ -1178,7 +1204,13 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
                 m->foot_down[i] = down[i];
             }
             m->footsteps += step;
-            float mx = -dx / (float)n, my = -dy / (float)n;
+            float mv[3] = {-dx / (float)n, -dz / (float)n, -dy / (float)n};
+            if (m->normal_fn) {
+                float up[3];
+                m->normal_fn(m->ground_ctx, *x, *y, up);
+                slope_step(up, mv);
+            }
+            float mx = mv[0], mz = mv[1], my = mv[2];
             /* Touching another body (+0xb060), the part of the step that goes into
              * it is taken out, so a walk stops against it. */
             float cl = hypotf(m->contact[0], m->contact[1]);
@@ -1189,7 +1221,6 @@ static float walk_step(OkeMotion *m, float *x, float *y, float heading, float h_
                     my -= d * ny;
                 }
             }
-            float mz = -dz / (float)n;
             if (m->walk_cap > 0) {
                 /* over 55.55555 m/s (200 km/h, at 30 frames a second) */
                 float v = sqrtf(mx * mx + my * my + mz * mz) * 30.0f;
@@ -1301,6 +1332,14 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
         float ratio = (target + m->alt_k - (m->h + m->vz * st)) / m->alt_k;
         ratio = ratio < -1.2f ? -1.2f : ratio > 1.2f ? 1.2f : ratio;
         az += m->gravity * ratio;
+    }
+    /* A hovering body slides down a slope: 30 times the ground's up direction, level part
+     * (FUN_0884df08). PPSSPP (Windows, 2026-12-30, bodies 16, 17, 19): the same to 0.01. */
+    if (m->move_type == 2 && m->normal_fn) {
+        float up[3];
+        m->normal_fn(m->ground_ctx, *x, *y, up);
+        ax += up[0] * 30.0f;
+        ay += up[2] * 30.0f;
     }
     /* The brakes (0.4 x 30) work only on the ground (FUN_0884df08): one on the
      * velocity, one on the spin. A push of the six stops both. A turning push stops

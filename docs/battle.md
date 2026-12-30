@@ -202,7 +202,7 @@ without hit boxes keep the old circles.
 | The effects themselves | **Real** models: the melee hit (0x07 `ef_dm00`), each burst (0x12 `ef_exp00`) and the blast (0x2d `ef_exp03`) play the game's own effect models (see "Effects, explosions") |
 | The wreck's look | Stand-in: knocked over, broken parts hidden (no `_b` debris) |
 | Pose blend | **Real** rule; the quaternion interpolation is taken as a normalized lerp (`FUN_08b5392c` is VFPU code Ghidra didn't decompile) |
-| Foot walk | **Real** rule (`FUN_0884f434`): a foot counts while its 0x20F time runs, its height before the step's pose change (`+0xb0b0`) is under the ground + 0.3 and it moved at least 1e-5; the counted feet move the body up and down too, and a touching body stands as high as its deepest counted foot is under its place (`+0xb104`, the ground test in `FUN_0884df08`), so walkers bob; the slope tilt isn't applied; the 55.6 units/s cap is since 2026-12-25 ("Movement rules"). Before 2026-12-20 the port tested the foot against the lowest foot now, which dropped Attack High's planted foot (see below) |
+| Foot walk | **Real** rule (`FUN_0884f434`): a foot counts while its 0x20F time runs, its height before the step's pose change (`+0xb0b0`) is under the ground + 0.3 and it moved at least 1e-5; the counted feet move the body up and down too, and a touching body stands as high as its deepest counted foot is under its place (`+0xb104`, the ground test in `FUN_0884df08`), so walkers bob; downhill the step follows the ground ("Walking on slopes", 2026-12-30); the 55.6 units/s cap is since 2026-12-25 ("Movement rules"). Before 2026-12-20 the port tested the foot against the lowest foot now, which dropped Attack High's planted foot (see below) |
 | Contact: boxes, push 500, random 0-5°, velocity rule, walk rule | **Real**. It runs on the battle's flat plane (no heights). The test stops at the first touching pair (the first OKE's box outer); boxes without a bone are left out (since 2026-12-20; the port tested them at the body's origin before). The fallback direction when the two points are on top of each other is the relative velocity (first − second, as the game passes it; before 2026-12-20 the port took the opposite sign). A knocked-down body (`FUN_088628f0` when `+0xb6ac` = 2, ported 2026-12-20, ragdoll part 4) gets no plain push, no contact normal and draws no random number: see "Knock-down ragdoll", OKE contacts |
 | Barricade walls: box x 0.8, push 600 + 900 x outward move, effect 0x2e / 0x2f at bone 0, 50 HP on a damaging one | **Real** (`FUN_08865a2c`, `FUN_0883f688`, fixed 2026-12-19): the OKE is pushed back in, never pinned. Not ported: `+0xaf10` = 1 (`FUN_0883e290`, its reader isn't found), the ground step `+0xb5c0` (0 in the port). A knocked-down body is handled by its ragdoll (see "Knock-down ragdoll", barricade walls). Not compared with PPSSPP after the fix |
 | Camera fields, 12/s easing | **Real**. The menu's camera modes and the RC view are ported (see "Battle camera modes"); a 10° tilt is left in the RC view as a stand-in |
@@ -1790,8 +1790,9 @@ model's bounds). For its own team's mine a body needs no more than that to kick 
 test battles this drops about one touch in five between bodies (mostly body 31, standing at an
 angle) and 45 of about 10,000 bullet hits. Two bodies on ground of different height are also
 compared at their true heights now; before, both counted from their own ground. Test:
-`battle_pair_search`. **Not ported:** the same first check for flying fragments and scenery,
-whose own bounds the port doesn't have.
+`battle_pair_search`. Bodies and swings against scenery ask the same since 2026-12-30 (next but one
+section). **Not ported:** the same first check for flying fragments, and for bullets and mines against
+scenery.
 
 Compared with PPSSPP on Windows (2026-12-29), three battles of one body walking into another that
 stands turned by 90 degrees, twice each, with both outline boxes logged. The first touch of body
@@ -1827,7 +1828,40 @@ After the fix every touch of 14 against 24 and 16 against 31 is on PPSSPP's fram
 equal PPSSPP's to 0.01 to the end. Body 23's swing at 32 now hits twice, as in PPSSPP. Each push
 between bodies has a random turn of 0 to 5 degrees, so longer fights still drift apart, in PPSSPP too.
 58 of 59 weapon runs are unchanged (55 differs). Test: `battle_box_slips`. **Not compared with
-PPSSPP:** bodies and fragments against scenery.
+PPSSPP:** fragments against scenery (bodies: see the next part).
+
+**Rocks and buildings have an outline too (2026-12-30).** `FUN_08862edc` fills the pair search's list
+of scenery once before the battle: for each object the box round its whole model (`FUN_08aabfc4`),
+turned with the slip of `FUN_08b0c9a8`, so the other way round. The list stays as it is when an object
+breaks. A body, standing or down, is only tested against an object whose bounds its own outline meets,
+and a swing only when the bounds of the armed segments do. Port: `scenery_bounds`,
+`scenery_bounds_meet`, `swing_bounds`; before, every object within 60 units was tested. The slip only
+matters for a model that reaches further to one side of its middle. In cloud runs of bodies walking
+into scenery on 16 maps the check moved the first touch by one to three frames in 4 of 880, and
+changed the number of later touches in 10 more. Test: `battle_scenery_outline`. PPSSPP (Windows,
+2026-12-30, nine battles on nine stages, each recorded twice, with the port's land seed): the objects stand at
+the same places and the first touch comes on the port's frame in all nine; three of them tell the
+code before from the code now. **Not ported:** the check for flying pieces, bullets and mines against scenery.
+
+**Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
+rough land. Three rules were missing:
+
+- `FUN_0884f434`: the planted feet's step **downhill** is turned about the level axis across it until it
+  runs along the ground (`slope_step`). Uphill it isn't turned. On a slope that also falls to one side
+  the walker drifts to the other.
+- `FUN_0884f434`: a foot's height is measured from the ground under the body's place **after** the
+  step's glide; the port took the ground before it.
+- `FUN_0884df08`: a **hovering** body (move type 2: 15 to 19, 33, 35) is pushed down the slope by 30 times
+  the level part of the ground's up direction. PPSSPP (three more battles, twice each: bodies 16, 17
+  and 19): place and height equal to 0.01 until the first touch, every push on the same frame.
+
+With them eight of the nine battles follow PPSSPP within about 0.02 to 0.04 until the two robots touch
+each other, where the game's own chance starts, and every touch of scenery is on the same frame. The
+ninth (body 21 walking head-on into a building and staying there) is equal to 0.02 until about 9.9 s
+and splits at 10.6 s: 118 touch frames against 124. That looks like rounding that adds up; the cause isn't
+proven. On level ground nothing changes. Test: `battle_slope_walk`.
+Windows (e10ba5b): 72 battle tests, lockstep, a 1v1 and a 3v3 pass; on stage 18 a walker (13) and a
+hovering body (17) don't get stuck in or pass through a rock (by eye, in pictures a second apart).
 
 **Left:**
 

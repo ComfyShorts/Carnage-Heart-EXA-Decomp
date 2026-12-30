@@ -6851,6 +6851,167 @@ static int box_slips_test(int verbose)
     return fails ? -1 : 1;
 }
 
+/* One step of body `body`, standing at field point (360 + dx, 320) turned to `heading`,
+ * beside object `box` with the model bounds `mb`, turned by `turn`: 1 when the step
+ * marked a touch. *over: its hit boxes (each at its bone's first box's middle) meet the
+ * object's box; *near: its outline meets the bounds of an unturned object. */
+static bool outline_step(int32_t body, float dx, float heading, SceneryBox box, const float mb[6], float turn,
+                         bool *over, bool *near)
+{
+    static Battle b;
+    body_sound_battle(&b, 4);
+    Oke *o = &b.oke[0];
+    memcpy(o->rec.hardware + 0x240, &body, sizeof body);
+    battle_sim_start(&b, 1);
+    int i = battle_scenery_add(&b, 360.0f, 320.0f, 0.0f, turn, 0, false, &box, 1, false, &box, 1, false);
+    battle_scenery_bounds(&b, i, mb);
+    b.oke[1].y = 500.0f;
+    o->x = 360.0f + dx;
+    o->y = 320.0f;
+    o->heading = heading;
+    battle_sim_step(&b, DT);
+    battle_sim_step(&b, DT);
+    OkeObb bo[OKE_BOXES];
+    int no = pair_boxes(o, bo);
+    const OkeBox *line = o->motion.s->box;
+    float c = cosf(turn), sn = sinf(turn);
+    OkeObb rock = {{360.0f + c * box.c[0] + sn * box.c[2], box.c[1], 320.0f - sn * box.c[0] + c * box.c[2]},
+                   {{c, 0, -sn}, {0, 1, 0}, {sn, 0, c}},
+                   {box.size[0] * 0.5f, box.size[1] * 0.5f, box.size[2] * 0.5f}};
+    *over = false;
+    for (int k = 0; k < no; k++) {
+        OkeObb at = bo[k];
+        for (int j = 0; j < k; j++)
+            if (line[j].bone == line[k].bone) {
+                memcpy(at.c, bo[j].c, sizeof at.c);
+                break;
+            }
+        *over |= oke_obb_overlap(&at, &rock);
+    }
+    float lo[3], hi[3];
+    oke_bounds(o, lo, hi);
+    const float mlo[3] = {360.0f + mb[0], mb[1], 320.0f + mb[2]}, mhi[3] = {360.0f + mb[3], mb[4], 320.0f + mb[5]};
+    *near = battle_bounds_meet(lo, hi, mlo, mhi);
+    return hypotf(o->motion.contact[0], o->motion.contact[1]) > 0.0f;
+}
+
+/* A body and a rock touch only when the body's outline (oke_bounds) meets the bounds of
+ * the rock's model (FUN_08862edc, FUN_08b0cd68). (a) Wide bodies at an angle next to a
+ * rock whose model is as large as its box: at some places the hit boxes overlap and the
+ * outlines don't, and there's no touch. (b) A model that reaches to one side only, turned
+ * by a quarter: the game turns its bounds the other way, so a body at its far end walks
+ * through; unturned it is touched there. */
+static int scenery_outline_test(int verbose)
+{
+    int fails = 0, apart = 0, touched = 0, wrong = 0;
+    const SceneryBox cube = {{0, 10, 0}, {8, 20, 8}, 0};
+    const float cube_mb[6] = {-4, 0, -4, 4, 20, 4};
+    for (int body = 0; body < 34; body++)
+        for (int step = 0; step < 24; step++) {
+            bool over, near;
+            bool touch = outline_step(body, 14.0f - (float)(step / 2) * 0.6f, step % 2 ? 45.0f : 30.0f, cube, cube_mb, 0.0f,
+                                      &over, &near);
+            apart += over && !near;
+            touched += touch;
+            wrong += touch != (over && near);
+        }
+    bool ok = apart > 0 && touched > 0 && wrong == 0;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s rock outline: %d touches, %d places where only the outlines are apart, %d wrong\n", ok ? "  " : "FAIL",
+               touched, apart, wrong);
+    const SceneryBox arm = {{0, 10, 20}, {8, 20, 40}, 0};
+    const float arm_mb[6] = {-4, 0, 0, 4, 20, 40};
+    bool over, near;
+    bool turned = outline_step(14, 30.0f, 0.0f, arm, arm_mb, 1.5707964f, &over, &near); /* z of the model lies along +x */
+    const SceneryBox side = {{20, 10, 0}, {40, 20, 8}, 0};
+    const float side_mb[6] = {0, 0, -4, 40, 20, 4};
+    bool over2;
+    bool plain = outline_step(14, 30.0f, 0.0f, side, side_mb, 0.0f, &over2, &near);
+    ok = over && !turned && over2 && plain;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s lopsided rock: turned by a quarter touch %d (in it %d), unturned touch %d (in it %d)\n", ok ? "  " : "FAIL",
+               turned, over, plain, over2);
+    return fails ? -1 : 1;
+}
+
+/* A plane that falls `g_fall[0]` a unit towards +x and `g_fall[1]` towards +y. */
+static float g_fall[2];
+static float fall_ground(void *user, float x, float y)
+{
+    (void)user;
+    return -g_fall[0] * (x - 360.0f) - g_fall[1] * (y - 360.0f);
+}
+static void fall_normal(void *user, float x, float y, float n[3])
+{
+    (void)user, (void)x, (void)y;
+    float l = sqrtf(g_fall[0] * g_fall[0] + 1.0f + g_fall[1] * g_fall[1]);
+    n[0] = g_fall[0] / l;
+    n[1] = 1.0f / l;
+    n[2] = g_fall[1] / l;
+}
+
+/* `body`, facing -y, stands or walks forward for 2 s on the plane, kept gliding ahead at
+ * `push` units/s: its move across (x) and forward. */
+static void fall_walk(int body, bool walk, float push, float fx, float fy, float *across, float *ahead)
+{
+    static Battle b;
+    g_fall[0] = fx;
+    g_fall[1] = fy;
+    sw_setup(&b, body, 1, 1, 0);
+    b.ground = fall_ground;
+    b.ground_normal = fall_normal;
+    Oke *o = &b.oke[0];
+    b.oke[1].x = o->x + 300.0f;
+    o->heading = 0.0f;
+    if (walk)
+        o->base.ops->move(&o->base, 2, 2000);
+    float x0 = o->x, y0 = o->y;
+    for (int f = 0; f < 2 * 60; f++) {
+        if (push > 0.0f)
+            o->motion.vy = -push;
+        battle_sim_step(&b, SW_DT / 2.0f);
+    }
+    *across = o->x - x0;
+    *ahead = y0 - o->y;
+}
+
+/* Slopes (FUN_0884f434, FUN_0884df08): a walker's step downhill is turned away from the
+ * ground's up direction until it runs along the ground, so on a slope that also falls to
+ * one side it drifts to the other; uphill it doesn't. The planted feet are measured from
+ * the ground under the place after the glide, so body 14, whose second foot is just over
+ * the limit, takes shorter steps while it is pushed uphill. A hovering body slides down,
+ * and stays on level ground. */
+static int slope_walk_test(int verbose)
+{
+    int fails = 0;
+    float a0, f0, a1, f1, a2, f2, a3, f3;
+    fall_walk(13, true, 0.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(13, true, 0.0f, 0.2f, -0.2f, &a1, &f1); /* down ahead and to the right */
+    fall_walk(13, true, 0.0f, 0.2f, 0.2f, &a2, &f2);  /* up ahead, down to the right */
+    bool ok = a1 - a0 < -1.0f && fabsf(a2 - a0) < 0.3f && f1 < f0;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s walk: level %.2f across %.2f ahead, downhill %.2f / %.2f, uphill %.2f / %.2f\n", ok ? "  " : "FAIL", a0,
+               f0, a1, f1, a2, f2);
+    fall_walk(14, true, 15.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(14, true, 15.0f, 0.0f, 0.1f, &a3, &f3);
+    ok = f3 < f0 * 0.95f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s body 14 pushed ahead: %.2f on level ground, %.2f uphill\n", ok ? "  " : "FAIL", f0, f3);
+    fall_walk(16, false, 0.0f, 0.0f, 0.0f, &a0, &f0);
+    fall_walk(16, false, 0.0f, 0.2f, 0.0f, &a1, &f1);
+    fall_walk(13, false, 0.0f, 0.2f, 0.0f, &a2, &f2);
+    ok = fabsf(a0) < 0.01f && a1 > 0.1f && fabsf(a2) < 0.01f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s standing: hover on level ground %.2f, on a slope %.2f; walker on the slope %.2f\n", ok ? "  " : "FAIL", a0,
+               a1, a2);
+    return fails ? -1 : 1;
+}
+
 /* Every body has all the PARTS2 bones and BBOX2 boxes of its file (okeedit/, --body-bones).
  * Until 2026-12-27 the port stopped at 24 bones and body 33 lost the end of its tail. */
 static int body_bones_test(int verbose)
@@ -8346,6 +8507,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--body-bones")) all = 70;
         else if (!strcmp(argv[i], "--pair-search")) all = 71;
         else if (!strcmp(argv[i], "--box-slips")) all = 72;
+        else if (!strcmp(argv[i], "--scenery-outline")) all = 73;
+        else if (!strcmp(argv[i], "--slope-walk")) all = 74;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8438,6 +8601,8 @@ int main(int argc, char **argv)
                 : all == 70 ? body_bones_test(verbose)
                 : all == 71 ? pair_search_test(verbose)
                 : all == 72 ? box_slips_test(verbose)
+                : all == 73 ? scenery_outline_test(verbose)
+                : all == 74 ? slope_walk_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

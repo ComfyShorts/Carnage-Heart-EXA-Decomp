@@ -388,7 +388,7 @@ static void obstacle_test(void)
           "Scan for Obstacles: at most 10, not at most 9");
     CHECK(ops->scan_obstacles(&o->base, sector(0, 10, 50, 90), 0, 0) == 0, "Scan for Obstacles: nothing behind");
     /* the middle just out of the sector, a corner in it: counts only from within 50 */
-    battle_scenery_bounds(&g_b, i, -12.0f, 12.0f, -10.0f, 10.0f);
+    battle_scenery_bounds(&g_b, i, (const float[6]){-12.0f, 0.0f, -10.0f, 12.0f, 10.0f, 10.0f});
     g_b.scenery[i].x = 370.0f;
     g_b.scenery[i].y = 460.0f;
     CHECK(ops->scan_obstacles(&o->base, front, 0, 0) == 1, "Scan for Obstacles: a corner of a rock 41 away");
