@@ -291,12 +291,11 @@ typedef struct OkeMotion {
     float ext_q[OKE_BONES][4];
     /* The body's turn is its heading (the direction of its front across the ground) and
      * `tilt`, the field x and y parts of its up axis: 0, 0 upright. Only a tank (move type
-     * 3, not body 0x24: `tilts`) leans, with the ground under its foot points as they
-     * stood after the last step (feet_at, field x and y; FUN_08840130). A tilted body's
+     * 3, not body 0x24: `tilts`) leans, with the ground under its foot points
+     * (this frame's pose on the last frame's place; FUN_08840130). A tilted body's
      * pushes and spins point along its own axes: the parts below are 0 for the others. */
     float tilt[2];
-    bool tilts, feet_ok;
-    float feet_at[4][2];
+    bool tilts;
     float push_up[4];               /* the pushes' height part (+0xb5d4 ..) */
     float spin_l[2][2], omega_l[2]; /* the level parts of the spin pushes and of the spin (degrees/s) */
     /* A flyer meets the ground with the bottom of its outline box (+0xb168, `low`, world

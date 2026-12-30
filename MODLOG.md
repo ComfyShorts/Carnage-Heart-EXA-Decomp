@@ -15,10 +15,13 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** PPSSPP recordings for PR 294: a tank's shots hit a rock there and the enemy in the port.
 - **Real or guess or not tested:** read from the export (`FUN_0884df08`, `FUN_08840130`, `FUN_0887f530`,
   `FUN_0883b3e8`). PPSSPP: shots of six standing tanks equal to 0.01 until random spread starts, the flyer equal in
-  every frame until it is destroyed. Driving tanks not compared. In the cloud the known tests fail that always fail
-  there, the others pass. Not tested on Windows. Old replays with tanks may not repeat, and both PCs in Network Play
+  every frame until it is destroyed. Five driving tanks
+  equal to 0.01 for 16 s. In the cloud the known tests fail that always fail
+  there, the others pass. Windows: the first version (`ac016c6`) passed 75 of 75 battle tests; the corrected one is not
+  tested there. A 3v3 with flyers on heavy gravity (map 10) now ends in 4 s, not compared with PPSSPP. Old replays with tanks may not repeat, and both PCs in Network Play
   need the same version.
-- **Dead ends:** none
+- **Dead ends:** the first version took the feet of the last frame's pose and turned after the spin (0.04 off, a wall
+  hit one frame late). Taking the turn's angle from its cosine as the game does was no closer.
 - **Still wrong:** one hit effect of weapon 39 is 0.3 lower than in PPSSPP, cause not found
 - **How to test:** `ctest --test-dir build/pc-m32 -R "battle_tank_tilt|battle_flyer_ground"`
 - **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`

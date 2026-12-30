@@ -1879,8 +1879,9 @@ Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 an
 
 - **Tilt.** `FUN_0884df08` turns every body the shortest way until its up axis meets `FUN_08840130`'s direction.
   That is straight up, or for a tank on the ground (move type 3, not body 0x24) the plane through three of its
-  four foot points: the land's height is taken under each, the lowest is left out. The points are the last
-  frame's. A tank's pushes and turns point along its leaning axes, so they have a height part.
+  four foot points: the land's height is taken under each, the lowest is left out. The points are this
+  frame's pose on the body as the last frame left it. The turn is worked out from the axis before the frame's
+  spin and made after it, so a tank that turns while its slope changes ends a little beside the ground's direction. A tank's pushes and turns point along its leaning axes, so they have a height part.
   Port: `tilt_step`, `OkeMotion.tilt`, `oke_body_axes`. Hit boxes, muzzles, gun aiming, sight, chip ranges, the
   brake, the ragdoll's start and the model all use the leaning body. Test: `battle_tank_tilt`.
 - **Flyers on the ground.** A flyer comes down on stages of heavy gravity. The bottom of its outline box as the last
@@ -1890,7 +1891,13 @@ Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 an
 PPSSPP (the recordings above, standing tanks on slopes of 0.3 to 6.1 degrees): the muzzle, the bullet's way and the hits are now equal
 to 0.01 until the first shot with random spread (six battles, twice each). Weapon 45's shots hit rock 6 as in PPSSPP. The flyer on stage
 13 loses the same hit points on the same frames, at the same heights. One hit effect of weapon 39 (effect 46, 9.6 s) is 0.3
-higher in PPSSPP, cause not found. **Not compared:** driving tanks, a tilted tank that is knocked down. Not tested on Windows.
+higher in PPSSPP, cause not found.
+
+Driving tanks (PPSSPP, 2026-12-30, five battles of 16 s on slopes up to 17 degrees, twice each, bodies 20, 21, 23, 24, 30): place,
+height, up axis and speed level with the ground are equal to 0.01 to the end, wall hits included (climbing speed to 0.012). The port's first version took
+the feet of the last frame's pose and turned after the spin; that drifted by 0.04 and met a wall one frame late.
+A flyer on stage 10 goes down in the port as on stage 13 (640 hit points in eight frames); PPSSPP was only recorded on 13.
+**Not compared:** a tilted tank that is knocked down.
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:

@@ -1319,17 +1319,6 @@ static bool tilt_points(const OkeMotion *m, float x, float y, float heading, flo
     return true;
 }
 
-/* The points FUN_08840130 looks at: where the model's matrices of the last frame have
- * them (OKE +0xa0, written at the end of a step). */
-static bool tilt_feet(const OkeMotion *m, float x, float y, float heading, float out[4][2])
-{
-    if (m->feet_ok) {
-        memcpy(out, m->feet_at, sizeof m->feet_at);
-        return true;
-    }
-    return tilt_points(m, x, y, heading, out);
-}
-
 /* v turned about the axis k (unit length) by the angle with cosine c and sine s. */
 static void turn_about(float v[3], const float k[3], float c, float s)
 {
@@ -1339,7 +1328,7 @@ static void turn_about(float v[3], const float k[3], float c, float s)
         v[i] = v[i] * c + x[i] * s + k[i] * d;
 }
 
-/* FUN_0884df08's turn of a tank: first by its spin, then the shortest way that brings its
+/* FUN_0884df08's turn of a tank: first by its spin, then by the shortest turn from its old
  * up axis onto FUN_08840130's direction. That is straight up in the air; on the ground the
  * heights of the land under the four foot points are taken, the lowest point (the first
  * of equals) is left out, and the plane through the other three gives it. PPSSPP (Windows,
@@ -1379,24 +1368,29 @@ static void tilt_step(OkeMotion *m, float st, float feet[4][2], float *heading)
     }
     float ax[3][3];
     oke_body_axes(*heading, m->tilt, ax);
-    float w = spin_size(m);
-    if (w > 0.0f) {
-        /* the port's turn is clockwise from above, the other way round about the axis */
-        const float k[3] = {-m->omega_l[0] / w, -m->omega / w, -m->omega_l[1] / w};
-        float a = w * st * DEG;
-        turn_about(ax[1], k, cosf(a), sinf(a));
-        turn_about(ax[2], k, cosf(a), sinf(a));
-    }
+    /* the turn onto `up` is worked out from the axis as it stood before the spin
+     * (+0x40 is written at the end of a frame) and made after it: a body whose spin
+     * axis lags behind its own ends a little beside `up` */
     const float *u = ax[1];
     float k[3] = {u[1] * up[2] - u[2] * up[1], u[2] * up[0] - u[0] * up[2], u[0] * up[1] - u[1] * up[0]};
     float s = sqrtf(k[0] * k[0] + k[1] * k[1] + k[2] * k[2]), c = u[0] * up[0] + u[1] * up[1] + u[2] * up[2];
+    float w = spin_size(m);
+    if (w * st * DEG > 1e-5f) {
+        /* the port's turn is clockwise from above, the other way round about the axis */
+        const float r[3] = {-m->omega_l[0] / w, -m->omega / w, -m->omega_l[1] / w};
+        float a = w * st * DEG;
+        turn_about(ax[1], r, cosf(a), sinf(a));
+        turn_about(ax[2], r, cosf(a), sinf(a));
+    }
     if (s > 0.0f) {
         for (int i = 0; i < 3; i++)
             k[i] /= s;
+        turn_about(ax[1], k, c, s);
         turn_about(ax[2], k, c, s);
     }
-    m->tilt[0] = up[0];
-    m->tilt[1] = up[2];
+    float len = sqrtf(ax[1][0] * ax[1][0] + ax[1][1] * ax[1][1] + ax[1][2] * ax[1][2]);
+    m->tilt[0] = ax[1][0] / len;
+    m->tilt[1] = ax[1][2] / len;
     /* the heading keeps its count of whole turns, as the plain sum would */
     float h = atan2f(ax[2][0], -ax[2][2]) / DEG, d = h - *heading;
     d -= 360.0f * floorf((d + 180.0f) / 360.0f);
@@ -1568,14 +1562,16 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
     *x += m->vx * st;
     *y += m->vy * st;
     m->h += m->vz * st;
+    /* the points FUN_08840130 looks at: this frame's pose (the action scripts ran before
+     * the physics) on the body as the last frame left it (OKE +0xa0) */
+    blend_step(m, st);
+    ext_step(m);
     float feet[4][2];
-    bool tilting = m->tilts && tilt_feet(m, x0, y0, facing, feet);
+    bool tilting = m->tilts && tilt_points(m, x0, y0, facing, feet);
     if (tilting)
         tilt_step(m, st, feet, heading);
     else
         *heading += m->omega * st;
-    blend_step(m, st);
-    ext_step(m);
     /* FUN_0884f434 before the ground test: the planted feet move the body (up and
      * down too), and the deepest of them under the body's place (+0xb104) is how
      * high the place stands over the ground when it touches. */
@@ -1593,8 +1589,6 @@ static void physics_step(OkeMotion *m, float st, float *x, float *y, float *head
      * planted foot on the ground; 0 without planted feet); a grounded body without
      * it becomes airborne, an airborne one with it lands. */
     bool touch = m->h - lift <= GROUND_SNAP;
-    if (m->tilts)
-        m->feet_ok = tilt_points(m, *x, *y, *heading, m->feet_at);
     if (m->move_type == 4 && m->low_ok) {
         /* a flyer: the bottom of its outline box, as the last frame left it (+0xb168) */
         touch = m->low - lift < m->ground + GROUND_SNAP;

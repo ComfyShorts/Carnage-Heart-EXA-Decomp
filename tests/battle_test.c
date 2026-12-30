@@ -7249,7 +7249,7 @@ static int tank_tilt_test(int verbose)
         o->motion.h = 20.0f;
         for (int f = 0; f < 2; f++)
             battle_sim_step(&b, SW_DT / 2.0f);
-        ok = ok && o->motion.tilt[0] == 0.0f && o->motion.tilt[1] == 0.0f;
+        ok = ok && fabsf(o->motion.tilt[0]) + fabsf(o->motion.tilt[1]) < 1e-5f;
         fails += !ok;
         if (!ok)
             printf("FAIL body %d: its boxes don't lean, or it leans in the air\n", body);
@@ -7268,10 +7268,24 @@ static int tank_tilt_test(int verbose)
     fails += !ok;
     if (verbose || !ok)
         printf("%s on a kink: tilt %.4f %.4f\n", ok ? "  " : "FAIL", o->motion.tilt[0], o->motion.tilt[1]);
+    /* the turn onto the ground's direction starts from the axis before the spin: a spin about
+     * a level axis (30 degrees/s, 1 degree a frame) leaves the body that much beside it */
+    b.ground = fall_ground;
+    for (int f = 0; f < 4; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    float rest[2] = {o->motion.tilt[0], o->motion.tilt[1]};
+    o->motion.omega_l[0] = 30.0f;
+    for (int f = 0; f < 2; f++)
+        battle_sim_step(&b, SW_DT / 2.0f);
+    float beside = hypotf(o->motion.tilt[0] - rest[0], o->motion.tilt[1] - rest[1]);
+    ok = beside > 0.005f && beside < 0.02f;
+    fails += !ok;
+    if (verbose || !ok)
+        printf("%s a level spin leaves it %.4f beside the ground's direction\n", ok ? "  " : "FAIL", beside);
+    o->motion.omega_l[0] = 0.0f;
     /* level ground: a turning tank stays upright and turns as before */
     g_fall[0] = g_fall[1] = 0.0f;
     b.ground = fall_ground;
-    o->motion.feet_ok = false;
     for (int f = 0; f < 4; f++)
         battle_sim_step(&b, SW_DT / 2.0f);
     float before = o->heading;

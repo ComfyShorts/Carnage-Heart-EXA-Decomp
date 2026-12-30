@@ -5999,7 +5999,7 @@ static void rag_apply(Oke *o)
     o->motion.h = r->place[1] - g;
     o->heading = 180.0f;
     o->motion.tilt[0] = o->motion.tilt[1] = 0.0f; /* the pose holds the whole turn */
-    o->motion.feet_ok = o->motion.low_ok = false;
+    o->motion.low_ok = false;
     o->motion.vx = r->vel[0];
     o->motion.vy = r->vel[2];
     o->motion.vz = r->vel[1];
