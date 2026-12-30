@@ -6693,7 +6693,7 @@ static int pair_search_test(int verbose)
     static Battle b;
     int fails = 0, apart = 0, wrong = 0, touched = 0;
     /* body 31 (wide) at three angles, body 4 put ever nearer to its side */
-    for (int step = 0; step < 120; step++) {
+    for (int step = 0; step < 240; step++) {
         body_sound_battle(&b, 4);
         Oke *o = &b.oke[0], *e = &b.oke[1];
         int32_t body = 31;
@@ -6701,7 +6701,7 @@ static int pair_search_test(int verbose)
         battle_sim_start(&b, 1);
         e->x = 360.0f;
         o->y = e->y = 320.0f;
-        o->x = e->x + 14.0f - (float)(step / 3) * 0.3f;
+        o->x = e->x + 14.0f - (float)(step / 3) * 0.15f;
         o->heading = 0.0f;
         e->heading = 30.0f + 30.0f * (float)(step % 3);
         battle_sim_step(&b, DT);
@@ -6742,6 +6742,111 @@ static int pair_search_test(int verbose)
         fails += !ok;
         if (verbose || !ok)
             printf("%s 4 apart, %s: %s\n", ok ? "  " : "FAIL", high ? "one 40 higher" : "same height", touch ? "touch" : "no touch");
+    }
+    return fails ? -1 : 1;
+}
+
+/* Two slips of the original in its box tests, and the push of a mine (--box-slips):
+ * - FUN_08b0bec4 takes both boxes turned the other way round;
+ * - where two bodies are tested, later boxes on a bone of the second one stand at the
+ *   middle of the bone's first box;
+ * - a mine throws a body backwards, whatever way the mine moved. */
+static int box_slips_test(int verbose)
+{
+    int fails = 0;
+    /* a long box turned by 45 degrees, a small one off each of its ends */
+    const float c = 0.70710678f;
+    OkeObb lng = {{0, 0, 0}, {{c, 0, -c}, {0, 1, 0}, {c, 0, c}}, {10, 1, 1}};
+    for (int side = -1; side <= 1; side += 2) {
+        OkeObb dot = {{5, 0, 5.0f * (float)side}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {0.5f, 0.5f, 0.5f}};
+        float p[3] = {dot.c[0], dot.c[1], dot.c[2]};
+        bool really = oke_obb_contains(&lng, p), game = oke_obb_overlap(&lng, &dot), other = oke_obb_overlap(&dot, &lng);
+        bool ok = really == (side < 0) && game == (side > 0) && other == game;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s box end %+d: really in it %d, the game's test %d / %d\n", ok ? "  " : "FAIL", side, really, game, other);
+    }
+    /* body 4 put ever nearer to body 17, which has bones with several boxes */
+    int shared = 0, wrong = 0;
+    for (int step = 0; step < 240; step++) {
+        static Battle b;
+        body_sound_battle(&b, 4);
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        int32_t body = 17;
+        memcpy(b.oke[1].rec.hardware + 0x240, &body, sizeof body);
+        battle_sim_start(&b, 1);
+        e->x = 360.0f;
+        o->y = e->y = 320.0f;
+        o->x = e->x + 14.0f - (float)(step / 3) * 0.15f;
+        o->heading = 0.0f;
+        e->heading = 30.0f + 30.0f * (float)(step % 3);
+        battle_sim_step(&b, DT);
+        battle_sim_step(&b, DT);
+        OkeObb bo[OKE_BOXES], be[OKE_BOXES], bs[OKE_BOXES];
+        int no = pair_boxes(o, bo), ne = pair_boxes(e, be);
+        const OkeBox *line = e->motion.s->box;
+        bool own = false, first = false;
+        for (int k = 0; k < ne; k++) {
+            bs[k] = be[k];
+            for (int j = 0; j < k; j++)
+                if (line[j].bone == line[k].bone) {
+                    memcpy(bs[k].c, be[j].c, sizeof bs[k].c);
+                    break;
+                }
+            for (int i = 0; i < no; i++) {
+                own |= oke_obb_overlap(&bo[i], &be[k]);
+                first |= oke_obb_overlap(&bo[i], &bs[k]);
+            }
+        }
+        float alo[3], ahi[3], blo[3], bhi[3];
+        oke_bounds(o, alo, ahi);
+        oke_bounds(e, blo, bhi);
+        bool touch = hypotf(o->motion.contact[0], o->motion.contact[1]) > 0.0f;
+        shared += own != first;
+        wrong += touch != (first && battle_bounds_meet(alo, ahi, blo, bhi));
+    }
+    bool good = shared > 0 && wrong == 0;
+    fails += !good;
+    if (verbose || !good)
+        printf("%s boxes on one bone: %d places where it matters, %d wrong\n", good ? "  " : "FAIL", shared, wrong);
+    /* a mine on the ground under a body that faces four ways */
+    for (int turn = 0; turn < 4; turn++) {
+        static Battle b;
+        g_sw_enemy_body = 22; /* low: its boxes reach the ground */
+        sw_setup(&b, 0, 1, 52, 1);
+        g_sw_enemy_body = -1;
+        static const float k_size[6] = {-3.0f, 0.0f, -3.0f, 3.0f, 3.0f, 3.0f};
+        battle_mine_bounds(&b, 3, k_size); /* weapon 52's; the model isn't loaded here */
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        const PgChipTargetOps *ops = o->base.ops;
+        ops->start_reticle(&o->base, 1);
+        ops->select_fire(&o->base, sw_range(), 2, 1, 0, 0);
+        bool put = false, hit = false;
+        float head = 90.0f * (float)turn, x = 0.0f, y = 0.0f;
+        int hp = e->hp;
+        for (int f = 0; f < 20 * 30 && !hit; f++) {
+            for (int i = 0; i < MAX_SHOTS && !put; i++)
+                if (b.shots[i].live && b.shots[i].mine >= 0 && b.shots[i].mstate == 1) {
+                    e->x = b.shots[i].x + 0.5f;
+                    e->y = b.shots[i].y + 0.5f;
+                    e->heading = head;
+                    put = true;
+                    hp = e->hp;
+                }
+            x = e->x;
+            y = e->y;
+            battle_sim_step(&b, SW_DT);
+            hit = put && e->hp < hp;
+        }
+        for (int f = 0; f < 4; f++)
+            battle_sim_step(&b, SW_DT);
+        float back = -((e->x - x) * sinf(head * 0.017453293f) - (e->y - y) * cosf(head * 0.017453293f));
+        float way = hypotf(e->x - x, e->y - y);
+        /* the push is turned by up to 30 degrees towards the line from the mine */
+        bool ok = hit && way > 1.0f && back > 0.8f * way;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s mine under a body facing %3.0f: hit %d, thrown %.1f, backwards %.1f\n", ok ? "  " : "FAIL", head, hit, way, back);
     }
     return fails ? -1 : 1;
 }
@@ -8240,6 +8345,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--move-effects")) all = 69;
         else if (!strcmp(argv[i], "--body-bones")) all = 70;
         else if (!strcmp(argv[i], "--pair-search")) all = 71;
+        else if (!strcmp(argv[i], "--box-slips")) all = 72;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -8331,6 +8437,7 @@ int main(int argc, char **argv)
                 : all == 69 ? move_effects_test(verbose)
                 : all == 70 ? body_bones_test(verbose)
                 : all == 71 ? pair_search_test(verbose)
+                : all == 72 ? box_slips_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

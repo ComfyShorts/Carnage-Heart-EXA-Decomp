@@ -2358,6 +2358,11 @@ static void mine_contact(Battle *b, Shot *s, uint32_t row)
         h.age = 0.0f;
         h.falloff_after = 3.4e38f;
         h.melee = false;
+        /* the record's direction (+0x30) isn't the mine's way but the body's own front
+         * (+0x50) turned round: a mine always throws a body backwards */
+        h.vx = -sinf(e->heading * DEG);
+        h.vy = cosf(e->heading * DEG);
+        h.vz = 0.0f;
         int bone = hit < n && e->motion.s ? e->motion.s->box[hit].bone : -1, cls = 0;
         if (bone >= 0 && e->motion.s)
             cls = e->motion.s->box[hit].cls;
@@ -6582,6 +6587,26 @@ static void melee_frame(Battle *b)
     }
 }
 
+/* FUN_08865a2c works out the place of a box once per bone where it tests a second body
+ * against a first one, or a standing body against scenery (its matrix list at -0x1950,
+ * -0xfd0), but the place holds the first box's own middle: every later box on the same
+ * bone is tested there, with its own size. The original's slip. */
+static void boxes_share_bone_place(const Oke *o, OkeObb *box, int n)
+{
+    int first[OKE_BONES];
+    for (int k = 0; k < OKE_BONES; k++)
+        first[k] = -1;
+    for (int k = 0; k < n; k++) {
+        int bone = o->motion.s->box[k].bone;
+        if (bone < 0 || bone >= OKE_BONES)
+            continue;
+        if (first[bone] < 0)
+            first[bone] = k;
+        else
+            memcpy(box[k].c, box[first[bone]].c, sizeof box[k].c);
+    }
+}
+
 void oke_frame_move(const Oke *o, float out[3])
 {
     out[0] = o->motion.vx / 30.0f;
@@ -6640,6 +6665,7 @@ static void contact_frame(Battle *b)
             boxes_bounds(q, bq, nq, qlo, qhi);
             if (!battle_bounds_meet(plo, phi, qlo, qhi))
                 continue;
+            boxes_share_bone_place(q, bq, nq);
             int touch = -1;
             for (int a = 0; a < np && touch < 0; a++) {
                 if (p->motion.s->box[a].bone < 0)
@@ -7345,8 +7371,11 @@ static void scenery_contact_frame(Battle *b)
             const Scenery *o = &b->scenery[j];
             if (o->state >= 2 || hypotf(e->x - o->x, e->y - o->y) > 60.0f)
                 continue;
-            if (nm < 0)
+            if (nm < 0) {
                 nm = field_boxes(e, mine);
+                if (nm > 0 && !e->rag_on)
+                    boxes_share_bone_place(e, mine, nm);
+            }
             for (int k = 0; k < o->n_box[o->state]; k++) {
                 if (e->rag_on) {
                     /* the game marks the bump for every hit box it tests, touching or

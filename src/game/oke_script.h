@@ -162,7 +162,9 @@ bool oke_skel_point(const OkeScripts *s, const OkeSkel *k, int b, const float lo
 /* Bone b's origin in the body frame on skeleton k; false if there's no such bone. */
 bool oke_skel_bone(const OkeScripts *s, const OkeSkel *k, int b, float out[3]);
 
-/* Whether two boxes overlap (separating axes; FUN_08b0bec4's test). */
+/* Whether two boxes overlap by FUN_08b0bec4: separating axes, but with both boxes turned
+ * the other way round (each matrix is used where its transpose belongs, an original slip).
+ * For a true test of a point use oke_obb_contains. */
 bool oke_obb_overlap(const OkeObb *a, const OkeObb *b);
 
 /* Whether a point is inside a box. */
