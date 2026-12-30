@@ -6590,15 +6590,25 @@ static int body_sounds_test(int verbose)
         ok = ok && oke_engine_sound(o, &bend) == se[7] && bend == 0.0f && (se[7] >= 0) == !walks;
         /* 2 s of walking: footsteps on a body that has them, no start sound */
         o->base.ops->move(&o->base, 2, 0);
+        /* the feet a new script plants first are silent (all four count as down when it
+         * starts, FUN_08849334): the first sound comes with another foot */
+        bool planted = false, first[4] = {false, false, false, false}, new_foot = !walks;
         for (int f = 0; f < 120; f++) {
             if (!oke_motion_busy(&o->motion))
                 o->base.ops->move(&o->base, 2, 0);
+            int heard = HEARD(0);
             battle_sim_step(&b, DT);
+            for (int i = 0; i < 4 && !planted; i++)
+                first[i] = o->motion.foot_t[i] > 0.0f;
+            planted = planted || first[0] || first[1] || first[2] || first[3];
+            if (heard == 0 && HEARD(0) > 0)
+                for (int i = 0; i < 4; i++)
+                    new_foot |= o->motion.foot_down[i] && !first[i];
             oke_engine_sound(o, &bend);
             top_bend = fmaxf(top_bend, bend);
         }
         int steps = HEARD(0), start0 = HEARD(1);
-        ok = ok && (walks ? steps >= 2 && steps <= 32 : steps == 0) && start0 == 0 && top_bend == 0.0f;
+        ok = ok && new_foot && (walks ? steps >= 2 && steps <= 32 : steps == 0) && start0 == 0 && top_bend == 0.0f;
         /* a jump, a dash: the start sound once on a walker; else the engine rises */
         int starts[2] = {-1, -1};
         for (int k = 0; k < 2; k++) {
@@ -6663,9 +6673,9 @@ static int body_sounds_test(int verbose)
         walkers += walks;
         engines += se[7] >= 0;
         if (verbose || !ok)
-            printf("%s body %2d: %d footsteps in 2 s, %d start sounds while walking, %d on a jump, %d on a dash, %d on an attack, "
+            printf("%s body %2d: %d footsteps in 2 s%s, %d start sounds while walking, %d on a jump, %d on a dash, %d on an attack, "
                    "%d bump, %d option, engine %d bend %.2f\n",
-                   ok ? "  " : "FAIL", body, steps, start0, starts[0], starts[1], attack, bumps, option, se[7],
+                   ok ? "  " : "FAIL", body, steps, new_foot ? "" : " (the first one heard)", start0, starts[0], starts[1], attack, bumps, option, se[7],
                    top_bend);
 #undef HEARD
     }

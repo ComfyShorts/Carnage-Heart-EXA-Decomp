@@ -6,6 +6,22 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: The first footstep of a movement is silent
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-footstep` (not merged)
+- **What changed:** a robot's first footfall after it starts a new movement (a walk, a turn, a step back after a hit)
+  makes no sound.
+- **Why:** after a hit the port played two footsteps where PPSSPP has only the second.
+- **Real or guess or not tested:** read from the export (`FUN_08849334`, which every new body script runs, and the
+  constructor). PPSSPP recordings: the sounds of six battles of 16 s are equal, on the same frames (in one of them the random
+  numbers move one weapon sound), and a walker's 30 s have 105 footsteps in both (before: 106). Only sounds change. In the cloud the four
+  tests fail that always fail there, the others pass. Windows: not tested yet.
+- **Dead ends:** the first guess was wrong flags at the start of the battle; they are set at every new movement
+- **Still wrong:** nothing known
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_body_sounds`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-30: Effects, swings and falls on slopes
 
 - **Date:** 2026-12-30

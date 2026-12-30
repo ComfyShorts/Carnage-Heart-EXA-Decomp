@@ -1641,7 +1641,7 @@ All eight play now; the first five of these were missing before.
 
 | Word | Sound | When |
 |---|---|---|
-| +0x00 | footstep (0x3B-0x3D; -1 on hovers, tanks and flyers) | `FUN_0884f434` → `FUN_089f2518`: a planted foot counts this frame that didn't in the last frame with any. One sound a footfall |
+| +0x00 | footstep (0x3B-0x3D; -1 on hovers, tanks and flyers) | `FUN_0884f434` → `FUN_089f2518`: a planted foot counts this frame that didn't in the last frame with any. One sound a footfall. Every new body script first marks all four feet as down (`FUN_08849334`, `+0xaf00`; the constructor too), so its first footfall is silent (since 2026-12-30; the port played it) |
 | +0x04 | start (0x41-0x43) | `FUN_089f224c`, when a main script starts: attacks and defends (0x22-0x26) on every body; jumps and dashes (0xF-0x21) only on bodies with a footstep sound |
 | +0x08 | bump (0x45-0x47) | `FUN_08851d30` → `FUN_089f2444`: something touches the body that nothing touched a frame ago (`+0xaf10`, set by `FUN_0883e290`: a wall, another OKE, scenery, a flying fragment, a downed body's hard landing). When two OKEs touch, only the first of the two sounds |
 | +0x10 | option (0x4E) | `FUN_08844f28` → `FUN_089f26c0`: Activate Option is accepted |
@@ -1662,7 +1662,7 @@ silent on the result screen and in the menu. The same OKEs for 30 s in PPSSPP an
 
 | Body | Sound | PPSSPP | Port |
 |---|---|---|---|
-| 14 (walker) | footstep 0x3D | 105 | 110 |
+| 14 (walker) | footstep 0x3D | 105 | 110 (105 in the cloud since 2026-12-30) |
 | 14 | jump 0x43, landing 0x4D | 1, 1 | 1, 1 |
 | 14 | bump 0x47 | 36 | 3 |
 | 15 (hover) | engine 0x3F | 1 | 1 |
@@ -1917,8 +1917,8 @@ OKE's points over the ground under the OKE. Three places mixed the two up:
 - **The bump sound** came in the frame of the touch. `FUN_08851d30` plays it before the frame's Collision, so it is heard one frame
   later. PPSSPP: the same frame now.
 
-Test: `battle_world_heights`. **Still different:** when a hit makes a robot step back, the port plays two footsteps
-0.07 to 0.1 s apart where PPSSPP's recording has only the second (three battles). Cause not found.
+Test: `battle_world_heights`. The extra footstep after a hit, found with these
+recordings, is fixed (see the footstep row of the body sounds).
 
 **Walking on slopes (2026-12-30).** The same recordings showed walkers leaving the port's path on
 rough land. Three rules were missing:
