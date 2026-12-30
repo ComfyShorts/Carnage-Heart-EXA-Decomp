@@ -514,6 +514,10 @@ set_tests_properties(battle_world_heights PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_scenery_shots COMMAND chexa-battle-test --scenery-shots -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_scenery_shots PROPERTIES SKIP_RETURN_CODE 77)
+# Mines that turn: on landing, rolling, their push up a slope and their box.
+add_test(NAME battle_mine_turn COMMAND chexa-battle-test --mine-turn -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_mine_turn PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_gun_mount COMMAND chexa-battle-test --gun-mount -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_gun_mount PROPERTIES SKIP_RETURN_CODE 77)

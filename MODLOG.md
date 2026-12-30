@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-30: Mines that turn
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** ground mines turn: a thrown one flies unturned, a landed one stands on the slope, a rolling or kicked
+  one rolls. They sit on the ground with their lowest point instead of their model's zero point, the roller's push follows the slope, and
+  the box used for hits turns with the mine.
+- **Why:** the port never turned a mine, so the box used for hits always faced the same way, and the rolling mine sat half in the ground.
+- **Real or guess or not tested:** read from the export (`FUN_088167a8`, `FUN_08815948`, `FUN_088156c8`,
+  `FUN_08815d7c`, `FUN_08865a2c`). Not compared with PPSSPP yet, not tested on Windows yet. In the cloud the four tests fail that
+  always fail there, the others pass. Old replays with mines may not repeat, and both PCs in Network Play need the same
+  version.
+- **Dead ends:** the older PPSSPP recordings hold no ground mine's place or turn, so they can't check this
+- **Still wrong:** the launch smoke of a mine that lands within its first 0.15 s keeps half size (a little larger in the game)
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_mine_turn`
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`, `docs/DESIGN.md`
+
 ## 2026-12-30: The first footstep of a movement is silent
 
 - **Date:** 2026-12-30

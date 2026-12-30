@@ -2093,16 +2093,67 @@ static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float h
     return best;
 }
 
-/* Does the mine at its place touch the ground (FUN_088156c8)? Then it sits on it.
- * The game keeps the model's lowest point on the ground (its box +4); the port
- * keeps the mine's point on it (guess: the models are small). */
-static bool mine_on_ground(Battle *b, Shot *s)
+/* The turn whose up axis is `n`, with its z axis as near `z` as it can be (FUN_088156c8). */
+static void axes_on_slope(const float n[3], const float z[3], float ax[3][3])
 {
+    float x[3] = {n[1] * z[2] - n[2] * z[1], n[2] * z[0] - n[0] * z[2], n[0] * z[1] - n[1] * z[0]};
+    float l = vlen3(x);
+    if (l < 1e-6f)
+        return;
+    for (int r = 0; r < 3; r++) {
+        ax[0][r] = x[r] / l;
+        ax[1][r] = n[r];
+    }
+    float w[3] = {ax[0][1] * n[2] - ax[0][2] * n[1], ax[0][2] * n[0] - ax[0][0] * n[2], ax[0][0] * n[1] - ax[0][1] * n[0]};
+    l = vlen3(w);
+    for (int r = 0; r < 3; r++)
+        ax[2][r] = l > 1e-6f ? w[r] / l : z[r];
+}
+
+/* Does the mine at its place touch the ground (FUN_088156c8)? Then it sits on it, the
+ * lowest point of its unturned model (its box +4) on the ground, and with `stand` its up
+ * axis becomes the ground's. */
+static bool mine_on_ground(Battle *b, Shot *s, bool stand)
+{
+    float low = s->mine >= 0 && s->mine < (int)SDL_arraysize(b->mine_box) ? b->mine_box[s->mine][1] : 0.0f;
     float g = ground_at(b, s->x, s->y);
-    if (g < s->z)
+    if (g < s->z + low)
         return false;
-    s->z = g;
+    s->z = g - low;
+    if (stand) {
+        float n[3], z[3];
+        motion_normal(b, s->x, s->y, n);
+        memcpy(z, s->mine_ax[2], sizeof z);
+        axes_on_slope(n, z, s->mine_ax);
+    }
     return true;
+}
+
+/* A ground mine's roll (FUN_088167a8, states 1 and 3): `v` (x, height, y) is its way,
+ * `len` its length in the frame. It turns by len / (half its model's height) about the
+ * level axis across the way (way x the ground's up axis). */
+static void mine_roll(Battle *b, Shot *s, const float v[3], float len)
+{
+    const float *m = b->mine_box[s->mine];
+    float l = vlen3(v), n[3], hm = m[4] - m[1];
+    if (l <= 0.0f || len <= 0.0f || hm <= 0.0f)
+        return;
+    motion_normal(b, s->x, s->y, n);
+    float d[3] = {v[0] / l, v[1] / l, v[2] / l}, half = -len / hm, sn = sinf(half);
+    float q[4] = {(d[1] * n[2] - d[2] * n[1]) * sn, (d[2] * n[0] - d[0] * n[2]) * sn, (d[0] * n[1] - d[1] * n[0]) * sn,
+                  cosf(half)};
+    float ql = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (int i = 0; i < 4; i++)
+        q[i] /= ql;
+    for (int a = 0; a < 3; a++) { /* the axis turned by q */
+        float *p = s->mine_ax[a];
+        float t[3] = {2.0f * (q[1] * p[2] - q[2] * p[1]), 2.0f * (q[2] * p[0] - q[0] * p[2]), 2.0f * (q[0] * p[1] - q[1] * p[0])};
+        float o[3] = {p[0] + q[3] * t[0] + q[1] * t[2] - q[2] * t[1], p[1] + q[3] * t[1] + q[2] * t[0] - q[0] * t[2],
+                      p[2] + q[3] * t[2] + q[0] * t[1] - q[1] * t[0]};
+        float ol = vlen3(o);
+        for (int r = 0; r < 3; r++)
+            p[r] = o[r] / ol;
+    }
 }
 
 /* FUN_088f04a8(fragments, 2, the mine's place, no velocity, dispenser +0x18 == 13):
@@ -2144,7 +2195,7 @@ static bool aerial_mine_heavy_gravity(Battle *b, Shot *s, uint32_t row)
     s->x += s->vx * dt;
     s->y += s->vy * dt;
     s->z += s->vz * dt;
-    if (!mine_on_ground(b, s))
+    if (!mine_on_ground(b, s, false))
         return false;
     emit(b, word_at(row + 8, -1), s->x, s->y);
     add_fx(b, word_at(row + 4, -1), s->x, s->z - ground_at(b, s->x, s->y), s->y);
@@ -2230,8 +2281,8 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
  *   2 fires whenever it has a target.
  *   Firing: +0x10 of child +0x0c at the target's bone 0, every 0.5 s (effect 0x20),
  *   +0x14 volleys, then it ends (effect 0x22). Beyond 500 from the centre it ends.
- * The push is taken flat across the ground (the game turns it into the ground's
- * slope) and the roll's turning of the model isn't drawn: both simplified. */
+ * The push runs along the ground's slope. A mine that lands (state 0) or lies (modes 1
+ * and 2) stands on the slope; one that rolls or slides turns with its way. */
 static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
 {
     const float dt = 1.0f / 30.0f;
@@ -2244,7 +2295,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
         s->vx *= 0.95f;
         s->vy *= 0.95f;
         s->vz *= 0.95f;
-        if (mine_on_ground(b, s)) {
+        if (mine_on_ground(b, s, true)) {
             s->vx = s->vy = s->vz = 0.0f;
             s->mstate = 1;
         }
@@ -2260,7 +2311,11 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             s->vx = s->vy = s->vz = 0.0f;
             s->mstate = mode == 0 ? 1 : 0;
         }
-        mine_on_ground(b, s);
+        mine_on_ground(b, s, false);
+        if (mode == 0) { /* the speed here is a second's, but the game takes 1/60 of it */
+            const float v[3] = {s->vx, 0.0f, s->vy};
+            mine_roll(b, s, v, vlen3(v) / 60.0f);
+        }
     }
     if (s->mstate == 1) {
         int how = word_at(row + 0x1c, 0);
@@ -2282,6 +2337,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             if (!s->jumped) {
                 s->vx += s->push_x;
                 s->vy += s->push_y;
+                s->vz += s->push_z;
                 s->vx *= 0.95f;
                 s->vy *= 0.95f;
                 s->vz *= 0.95f;
@@ -2290,11 +2346,15 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             s->x += s->vx * dt;
             s->y += s->vy * dt;
             s->z += s->vz * dt;
-            if (mine_on_ground(b, s)) {
+            if (mine_on_ground(b, s, false)) {
                 s->vz = 0.0f;
                 s->jumped = false;
             }
-            s->push_x = s->push_y = 0.0f;
+            if (!s->jumped) {
+                const float v[3] = {s->vx, s->vz, s->vy};
+                mine_roll(b, s, v, vlen3(v) * dt);
+            }
+            s->push_x = s->push_y = s->push_z = 0.0f;
             if (e && !s->jumped) {
                 if (d <= 12.0f) { /* the jump: (0, 0, rand x 2) a frame, 30 degrees up */
                     float v = (float)(rnd(b) % 10000) / 10000.0f * 2.0f * 30.0f;
@@ -2303,15 +2363,21 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
                     s->vz = v * 0.5f;
                     s->jumped = smoke = true;
                 }
-                s->push_x = ux * 1.5f;
-                s->push_y = uy * 1.5f;
+                /* (ux, 0, uy) in the axes of the ground under it */
+                float n[3], g[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+                const float z[3] = {0.0f, 0.0f, 1.0f};
+                motion_normal(b, s->x, s->y, n);
+                axes_on_slope(n, z, g);
+                s->push_x = (g[0][0] * ux + g[2][0] * uy) * 1.5f;
+                s->push_z = (g[0][1] * ux + g[2][1] * uy) * 1.5f;
+                s->push_y = (g[0][2] * ux + g[2][2] * uy) * 1.5f;
             }
         } else if (mode == 1) {
             s->vz -= 9.8f;
             s->x += s->vx * dt;
             s->y += s->vy * dt;
             s->z += s->vz * dt;
-            bool down = mine_on_ground(b, s);
+            bool down = mine_on_ground(b, s, true);
             if (down)
                 s->vx = s->vy = s->vz = 0.0f;
             if (s->jumped) {
@@ -2329,7 +2395,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             s->x += s->vx * dt;
             s->y += s->vy * dt;
             s->z += s->vz * dt;
-            if (mine_on_ground(b, s))
+            if (mine_on_ground(b, s, true))
                 s->vx = s->vy = s->vz = 0.0f;
             fire = e != NULL;
         }
@@ -2381,6 +2447,17 @@ bool battle_bounds_meet(const float alo[3], const float ahi[3], const float blo[
  * mine whose model isn't loaded is taken as a 1-unit ball. True when it blew up; the
  * caller takes it away. */
 static bool mine_half(const Battle *b, const Shot *s, float h[3]);
+static void slip_bounds(const float at[3], const float ax[3][3], const float m[6], float lo[3], float hi[3]);
+
+/* A mine's bounds for the pair search (FUN_088167a8's end, FUN_08b0c9a8): its model's box
+ * where it stands, not round its place, turned by the slip. */
+static void mine_bounds_at(const Battle *b, const Shot *s, const float at[3], const float h[3], float lo[3], float hi[3])
+{
+    const float ball[6] = {-h[0], -h[1], -h[2], h[0], h[1], h[2]};
+    float half[3];
+    slip_bounds(at, s->mine_ax, mine_half(b, s, half) ? b->mine_box[s->mine] : ball, lo, hi);
+}
+
 static bool mine_contact(Battle *b, Shot *s, uint32_t row)
 {
     bool blown = false;
@@ -2394,15 +2471,13 @@ static bool mine_contact(Battle *b, Shot *s, uint32_t row)
         int n = field_boxes(e, box), hit = -1;
         float p[3] = {s->x, s->z - ground_at(b, e->x, e->y), s->y};
         /* box against box (FUN_08b0bec4); the mine's is as large as its model's bounds,
-         * round its place, here never turned */
+         * round its place, turned as it is */
         OkeObb mb = {{p[0], p[1], p[2]}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {1.0f, 1.0f, 1.0f}};
+        memcpy(mb.ax, s->mine_ax, sizeof mb.ax);
         bool sized = mine_half(b, s, mb.h);
         float lo[3], hi[3], mlo[3], mhi[3];
         boxes_bounds(e, box, n, lo, hi);
-        for (int r = 0; r < 3; r++) { /* here the model's bounds stand where they are, not round its place */
-            mlo[r] = p[r] + (sized ? b->mine_box[s->mine][r] : -mb.h[r]);
-            mhi[r] = p[r] + (sized ? b->mine_box[s->mine][r + 3] : mb.h[r]);
-        }
+        mine_bounds_at(b, s, p, mb.h, mlo, mhi);
         bool near = battle_bounds_meet(mlo, mhi, lo, hi);
         for (int k = 0; k < n && hit < 0; k++) {
             if (sized) {
@@ -2479,10 +2554,10 @@ static bool mine_contact(Battle *b, Shot *s, uint32_t row)
  * three diagonal entries halved, flag 1 (last argument). Effect 0x22 (ef_smk00) is
  * type 2, camera facing; with flag 1 its draw (FUN_08b11198, +0x4a & 1) sizes the
  * camera's axes by the lengths of that matrix's rows (FUN_08b52e30). A dispenser's
- * matrix starts as the identity (FUN_08815948) and only turns while a ground mine
- * rolls (states 1 and 3), so the smoke is drawn at half size. The port doesn't keep
- * the roll: a mine already rolling within its first 0.15 s would be drawn a little
- * larger in the game (between 0.5 and 1 on each axis). */
+ * matrix starts as the identity (FUN_08815948) and only turns once a ground mine has
+ * landed, so the smoke is drawn at half size. Simplified: a mine that lands on a slope or
+ * rolls within its first 0.15 s would have it a little larger in the game (between 0.5
+ * and 1 on each axis). */
 static void mine_smoke(Battle *b, const Shot *s)
 {
     int slot = b->fx_next % MAX_FX;
@@ -2804,7 +2879,7 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                                  weapon_stat(weapon, 0), weapon_stat(weapon, 1), weapon_stat(weapon, 2),
                                  -1, 0, 0.0f, 0.0f, false, o->index,
                                  bullet >= 0 && bullet < NO_BULLET ? bullet : -1, false, mz[1], 0.0f, fall,
-                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {0.0f, 0.0f, 0.0f}, 0, false, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1, 0u, {0.0f, 0.0f, 0.0f}};
+                                 0.0f, 0.0f, 0.0f, 0.0f, -1, NO_FLOAT, 0, 0.0f, false, {{0.0f}}, 0, false, 0.0f, 0.0f, 0.0f, 0.0f, false, 0.0f, false, 0u, 0, -1, 0u, {0.0f, 0.0f, 0.0f}};
             b->shots[i].stun = weapon_stat(weapon, 3);
             if (b->shots[i].bullet >= 0) { /* unsplit, a bullet hits with its own row */
                 b->shots[i].attack = bullet_own(bullet, 0);
@@ -2921,15 +2996,11 @@ static void fire_at(Oke *o, int slot, float tx, float ty, float tz, float speed,
                 m->vz = md[1] * v;
                 m->mstate = 0;
                 m->jumped = false;
-                m->push_x = m->push_y = 0.0f;
+                m->push_x = m->push_y = m->push_z = 0.0f;
                 m->hover_z = mz[1] + 30.0f + (float)(rnd(b) % 10000) / 10000.0f * 20.0f;
                 m->hovering = false;
-                {
-                    float hz = hypotf(md[0], md[2]);
-                    m->mine_dir[0] = hz > 1e-6f ? md[0] / hz : ux;
-                    m->mine_dir[1] = 0.0f;
-                    m->mine_dir[2] = hz > 1e-6f ? md[2] / hz : uy;
-                }
+                memset(m->mine_ax, 0, sizeof m->mine_ax); /* FUN_08b53118: not turned, however it is thrown */
+                m->mine_ax[0][0] = m->mine_ax[1][1] = m->mine_ax[2][2] = 1.0f;
             }
             {
                 Shot *sh = &b->shots[i];
@@ -7354,17 +7425,15 @@ static void slip_bounds(const float at[3], const float ax[3][3], const float m[6
 /* A mine against the standing objects (FUN_08865a2c): its box, as large as its model's
  * bounds round its place, against every box of every object whose bounds meet the mine's.
  * Each box it overlaps plays its sound and effect once more (FUN_08816014); the object
- * takes nothing. True when it blew up. The mine is taken as never turned (a rolling one
- * turns in the game). */
+ * takes nothing. True when it blew up. */
 static bool mine_scenery(Battle *b, const Shot *s, uint32_t row)
 {
     OkeObb mb = {{s->x, s->z, s->y}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {1.0f, 1.0f, 1.0f}};
-    bool sized = mine_half(b, s, mb.h), blown = false;
+    memcpy(mb.ax, s->mine_ax, sizeof mb.ax);
+    bool blown = false;
     float lo[3], hi[3];
-    for (int r = 0; r < 3; r++) {
-        lo[r] = mb.c[r] + (sized ? b->mine_box[s->mine][r] : -mb.h[r]);
-        hi[r] = mb.c[r] + (sized ? b->mine_box[s->mine][r + 3] : mb.h[r]);
-    }
+    (void)mine_half(b, s, mb.h);
+    mine_bounds_at(b, s, mb.c, mb.h, lo, hi);
     for (int i = 0; i < b->n_scenery; i++) {
         const Scenery *o = &b->scenery[i];
         float slo[3], shi[3];

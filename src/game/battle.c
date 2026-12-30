@@ -1798,9 +1798,8 @@ static void mine_bounds(void)
 /* CBattleDispenser's model (its row of 0x08bcb8dc +0 names a bullet model: the
  * ground mines ef_wjd00-04, the aerial ones ef_wkd00-04; FUN_08815948 gets it
  * through FUN_0889a1d4 and the update draws it with FUN_08b0c9a8 at the mine's
- * matrix +0x60). The mine keeps the muzzle's turn from its launch; the port turns
- * it to the launch direction across the ground, upright (the muzzle's pitch and
- * roll aren't kept). Drawn as the bullets, lighting off. */
+ * matrix +0x60, Shot.mine_ax: not turned at the launch). Drawn as the bullets, lighting
+ * off. */
 static bool draw_mine3d(const Shot *s)
 {
     if (s->mine < 0 || s->mine >= DISPENSERS)
@@ -1811,17 +1810,9 @@ static bool draw_mine3d(const Shot *s)
     float p[3];
     world_pos(s->x, s->y, p);
     p[1] = s->z;
-    float z[3] = {s->mine_dir[0], 0.0f, s->mine_dir[2]};
-    float zl = sqrtf(z[0] * z[0] + z[2] * z[2]);
-    if (zl < 1e-4f) {
-        z[0] = 0.0f;
-        z[2] = 1.0f;
-        zl = 1.0f;
-    }
-    z[0] /= zl;
-    z[2] /= zl;
-    float x[3] = {z[2], 0.0f, -z[0]}; /* up x z */
-    ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, 0, 1, 0, 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+    const float (*a)[3] = s->mine_ax;
+    ScePspFMatrix4 m = {{a[0][0], a[0][1], a[0][2], 0, a[1][0], a[1][1], a[1][2], 0, a[2][0], a[2][1], a[2][2], 0, p[0], p[1],
+                         p[2], 1}};
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadMatrix(&m);
     gmo_draw(g);

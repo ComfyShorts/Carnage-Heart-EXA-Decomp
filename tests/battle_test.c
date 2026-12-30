@@ -3873,6 +3873,13 @@ static void mh_end(void *user, const Shot *s, int why)
         *(int *)user = 1;
 }
 
+/* A mine as it leaves the gun: not turned. */
+static void unturned(Shot *m)
+{
+    memset(m->mine_ax, 0, sizeof m->mine_ax);
+    m->mine_ax[0][0] = m->mine_ax[1][1] = m->mine_ax[2][2] = 1.0f;
+}
+
 static int mine_homing_test(int verbose)
 {
     static Battle b;
@@ -3893,6 +3900,7 @@ static int mine_homing_test(int verbose)
         m->from = 0;
         m->bullet = -1;
         m->mine = w == 47 ? 0 : 5;
+        unturned(m);
         m->hover = w == 48;
         m->rounds = 1;
         m->cool = 100.0f;
@@ -3979,6 +3987,7 @@ static int scenery_test(int verbose)
             m->from = 1;
             m->bullet = -1;
             m->mine = 0;
+            unturned(m);
             m->rounds = 1;
             m->cool = 100.0f;
             m->target = -1;
@@ -4510,6 +4519,7 @@ static int sonic_test(int verbose)
     gun->bullet = 0;
     mine->bullet = -1;
     mine->mine = 0;
+    unturned(mine);
     mine->rounds = 1;
     mine->cool = 1.0f;
     battle_sim_step(&b, SW_DT);
@@ -6990,6 +7000,7 @@ static Shot *ss_shot(Battle *b, int slot, float x, float y, float z, float vx, f
     s->live = true;
     s->owner = s->from = 0;
     s->mine = s->target = -1;
+    unturned(s);
     s->bullet = 5;
     s->split_at = s->falloff_after = 3.4e38f;
     s->serial = 70001u + (uint32_t)slot;
@@ -7132,6 +7143,118 @@ static void fall_normal(void *user, float x, float y, float n[3])
     n[0] = g_fall[0] / l;
     n[1] = 1.0f / l;
     n[2] = g_fall[1] / l;
+}
+
+/* ---- Mines that turn (--mine-turn) ----
+ * FUN_088156c8 / FUN_088167a8: a thrown mine isn't turned; it lands with its model's
+ * lowest point on the ground and its up axis along the ground's; one that rolls turns
+ * forwards by its way / half its height; its push follows the slope; and its box turns
+ * with it. */
+static Shot *mt_mine(Battle *b, int row, int state, const float box[6])
+{
+    ss_setup(b);
+    b->ground = fall_ground;
+    b->ground_normal = fall_normal;
+    battle_mine_bounds(b, row, box);
+    Shot *m = ss_shot(b, 0, 360.0f, 360.0f, 0.0f, 0.0f, 0.0f);
+    m->bullet = -1;
+    m->mine = row;
+    m->rounds = 1;
+    m->cool = 100.0f;
+    m->age = 1.0f; /* past its launch smoke */
+    m->mstate = state;
+    m->z = -box[1];
+    return m;
+}
+
+static float mt_off(const Shot *m, const float want[3][3])
+{
+    float d = 0.0f;
+    for (int i = 0; i < 9; i++)
+        d = fmaxf(d, fabsf(m->mine_ax[i / 3][i % 3] - want[i / 3][i % 3]));
+    return d;
+}
+
+static int mine_turn_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    static float at[3];
+    const float box[6] = {-1.0f, -0.5f, -1.0f, 1.0f, 1.5f, 1.0f}; /* 2 high, its place 0.5 up */
+    const float flat[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+#define MT_CHECK(ok, ...)                                                                                              \
+    do {                                                                                                               \
+        bool ok_ = (ok);                                                                                               \
+        if (verbose || !ok_)                                                                                           \
+            printf("%s", ok_ ? "ok   " : "FAIL "), printf(__VA_ARGS__), printf("\n");                                  \
+        fails += !ok_;                                                                                                 \
+    } while (0)
+    /* (a) thrown down onto a slope that falls 0.5 a unit towards +x */
+    for (int row = 0; row < 3; row++) {
+        g_fall[0] = 0.5f, g_fall[1] = 0.0f;
+        Shot *m = mt_mine(&b, row, 0, box);
+        m->z = 6.0f;
+        m->vz = -30.0f;
+        float air = 0.0f;
+        for (int f = 0; f < 60 && m->live && m->mstate == 0; f++) {
+            air = fmaxf(air, mt_off(m, flat));
+            battle_sim_step(&b, SW_DT);
+        }
+        const float c = 2.0f / sqrtf(5.0f), sn = 1.0f / sqrtf(5.0f);
+        const float want[3][3] = {{c, -sn, 0}, {sn, c, 0}, {0, 0, 1}};
+        float up = m->z - fall_ground(NULL, m->x, m->y);
+        MT_CHECK(m->live && m->mstate == 1 && air < 1e-6f && fabsf(up - 0.5f) < 1e-4f && mt_off(m, want) < 1e-4f,
+                 "mine %d lands on a slope: off by %.5f in the air, %.5f down, its place %.4f up", row, air,
+                 mt_off(m, want), up);
+    }
+    /* (b) one kicked along +x (state 3) and a roller (row 1, state 1) that glides on +y: it
+     * turns forwards, its top goes the way it moves */
+    g_fall[0] = 0.0f;
+    for (int kind = 0; kind < 2; kind++) {
+        Shot *m = mt_mine(&b, 1, kind ? 1 : 3, box);
+        if (kind)
+            m->vy = 9.0f;
+        else
+            m->vx = 9.0f;
+        float was[3] = {m->x, m->z, m->y}, angle = 0.0f;
+        for (int f = 0; f < 6; f++) {
+            battle_sim_step(&b, SW_DT);
+            float way = hypotf(m->x - was[0], m->y - was[2]);
+            if (way > 0.0f) /* the kicked one takes 1/60 of its speed a frame */
+                angle += kind ? way : hypotf(m->vx, m->vy) / 60.0f;
+            was[0] = m->x, was[2] = m->y;
+        }
+        const float *up = m->mine_ax[1];
+        float got = atan2f(kind ? up[2] : up[0], up[1]);
+        MT_CHECK(m->live && angle > 0.1f && fabsf(got - angle) < 1e-3f && fabsf(kind ? up[0] : up[2]) < 1e-5f,
+                 "%s: turned forwards by %.4f, its way asks for %.4f", kind ? "a rolling mine" : "a kicked mine", got, angle);
+    }
+    /* (c) a robot 25 away up the slope: the roller's push climbs with the ground */
+    g_fall[0] = -0.2f;
+    Shot *m = mt_mine(&b, 1, 1, box);
+    b.oke[1].x = 385.0f, b.oke[1].y = 360.0f;
+    for (int f = 0; f < 4 && m->push_x == 0.0f; f++)
+        battle_sim_step(&b, SW_DT);
+    float len = sqrtf(m->push_x * m->push_x + m->push_y * m->push_y + m->push_z * m->push_z);
+    MT_CHECK(fabsf(len - 1.5f) < 1e-3f && fabsf(m->push_z - 0.2f * m->push_x) < 1e-3f,
+             "the push up a slope of 0.2: %.3f across, %.3f up, %.3f long", m->push_x, m->push_z, len);
+    /* (d) a mine 12 long and 2 wide, 4 off a rock: only turned along it does it touch */
+    const float bar[6] = {-1.0f, -1.0f, -6.0f, 1.0f, 1.0f, 6.0f};
+    const SceneryBox rock = {{0, 10, 0}, {4, 20, 4}, 0};
+    g_fall[0] = 0.0f;
+    for (int turn = 0; turn < 2; turn++) {
+        m = mt_mine(&b, 0, 0, bar);
+        battle_scenery_add(&b, 366.0f, 360.0f, 0.0f, 0.0f, 0, false, &rock, 1, false, &rock, 1, false);
+        m->z = 8.0f; /* in the air: it keeps its turn */
+        if (turn) {
+            const float ax[3][3] = {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};
+            memcpy(m->mine_ax, ax, sizeof ax);
+        }
+        ss_frame(&b, at);
+        MT_CHECK(g_ss_mine == turn, "a long mine beside a rock, turned %d: blown up %d", turn, g_ss_mine);
+    }
+#undef MT_CHECK
+    return fails ? -1 : 1;
 }
 
 /* `body`, facing -y, stands or walks forward for 2 s on the plane, kept gliding ahead at
@@ -7735,6 +7858,7 @@ static int weapon_hits_test(int verbose)
         m->x = o->x - 200.0f + 0.1f * (float)i;
         m->y = o->y;
         m->mstate = 1;
+        unturned(m);
         m->rounds = 1;
         m->bullet = m->target = m->target_part = -1;
         m->mine_id = (uint32_t)i;
@@ -8937,6 +9061,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tank-tilt")) all = 76;
         else if (!strcmp(argv[i], "--flyer-ground")) all = 77;
         else if (!strcmp(argv[i], "--world-heights")) all = 78;
+        else if (!strcmp(argv[i], "--mine-turn")) all = 79;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -9035,6 +9160,7 @@ int main(int argc, char **argv)
                 : all == 76 ? tank_tilt_test(verbose)
                 : all == 77 ? flyer_ground_test(verbose)
                 : all == 78 ? world_heights_test(verbose)
+                : all == 79 ? mine_turn_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

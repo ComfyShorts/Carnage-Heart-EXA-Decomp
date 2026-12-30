@@ -1858,8 +1858,7 @@ code before from the code now. Flying pieces, bullets and mines: see the next pa
   must meet the robot's or object's bounds before the boxes are tested. Port: `Debris.whole`, `slip_bounds`.
 
 Test: `battle_scenery_shots`. In test battles with rocks in the line of fire a bullet can now hit a rock that it
-used to pass, about one volley earlier. **Not ported:** a mine's turning (rolling mines turn, landed ones
-tilt with the slope), so its box is always taken as unturned.
+used to pass, about one volley earlier. A mine's turning came later, see "Mines that turn" below.
 
 PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice each, with the port's land seed):
 
@@ -1874,6 +1873,22 @@ PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice 
   shot started elsewhere because the port didn't tilt tanks (ported since, next part).
 
 Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 and a 3v3 pass.
+
+**Mines that turn (2026-12-30).** Read from the export (`FUN_088167a8`, `FUN_08815948`, `FUN_088156c8`):
+
+- **Thrown.** A mine leaves the launcher unturned, whichever way it is thrown (the port drew it turned to the throw).
+  Aerial mines never turn.
+- **Landed.** The lowest point of its unturned model sits on the ground (the port put its model's zero point there, so the roller sat half in the ground). When a thrown
+  mine lands, its up axis becomes the ground's. The pop-up and firing kinds do this in every frame on the ground.
+- **Rolling.** The rolling kind (weapon 50) turns forwards by its way in the frame / half its model's height. One that its own
+  team kicks away turns by 1/60 of its speed, which is twice its way in a frame.
+- **Push.** The push towards the enemy follows the ground's slope (it was level).
+- **Box.** The box that touches robots and scenery turns with the mine, and so do the bounds that are checked first
+  (with the slip of `FUN_08b0c9a8`).
+
+Port: `Shot.mine_ax`, `mine_on_ground`, `mine_roll`, `mine_bounds_at`; `draw_mine3d` draws the same turn. Test:
+`battle_mine_turn`. **Simplified:** the launch smoke keeps half size also for a mine that lands and turns within its first 0.15 s.
+**Not compared with PPSSPP yet**, not tested on Windows yet.
 
 **Tanks tilt with the ground, flyers can't stand on it (2026-12-30).** The same recordings showed both gaps:
 

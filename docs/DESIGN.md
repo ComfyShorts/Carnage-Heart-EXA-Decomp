@@ -2373,6 +2373,13 @@ Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these reco
   only from its first step.
 - Tests: `battle_world_heights`, `battle_ragdoll`.
 
+### Mines that turn (2026-12-30)
+
+- A mine keeps its three axes (`Shot.mine_ax`). It starts unturned; landing, lying and rolling change it. The box for hits, the
+  bounds for the first check and the drawing all read these axes.
+- A mine's place is its model's zero point, so on the ground it stands as high as its model reaches below that.
+- Test: `battle_mine_turn`. Then PPSSPP recordings of each mine's matrix on slopes, for a roller, a pop-up and a firing mine.
+
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 
 The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of
