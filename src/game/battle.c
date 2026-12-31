@@ -479,6 +479,7 @@ static struct {
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
+static float sim_land(void *user, float x, float y);
 static void sim_ground_normal(void *user, float x, float y, float n[3]);
 static void debris_reset(uint32_t seed);
 
@@ -607,6 +608,7 @@ static bool start_battle(void)
         seed = g.play->seed;
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
+    g_b.land = sim_land;
     g_b.ground_normal = sim_ground_normal;
     /* CBattleScene makes the stage objects (FUN_0886936c) before it places the OKEs
      * (FUN_08869a28), which keep 16 clear of them */
@@ -744,7 +746,7 @@ static void sim_ground_normal(void *user, float x, float y, float n[3])
     float e[4], p[3], w[3];
     terrain_extent(g_scene.land, e);
     world_pos(x, y, p);
-    terrain_normal(g_scene.land, p[0], p[2], w);
+    terrain_ground_normal(g_scene.land, p[0], p[2], w);
     if (!(w[1] > 0.0f))
         return;
     float dx = -w[0] / w[1] * e[2] / FIELD, dz = -w[2] / w[1] * e[3] / FIELD;
@@ -755,6 +757,15 @@ static void sim_ground_normal(void *user, float x, float y, float n[3])
 }
 
 static float sim_ground(void *user, float x, float y)
+{
+    (void)user;
+    float p[3];
+    world_pos(x, y, p);
+    return g_scene.land ? terrain_ground(g_scene.land, p[0], p[2]) : 0.0f;
+}
+
+/* The field's own land alone, which the bullets meet (FUN_08862ce4). */
+static float sim_land(void *user, float x, float y)
 {
     (void)user;
     float p[3];
@@ -1385,7 +1396,7 @@ float battle_body_cam_pitch(int body)
 static float cam_ground(void *user, float x, float z)
 {
     (void)user;
-    return g_scene.land ? terrain_height(g_scene.land, x, z) : 0.0f;
+    return g_scene.land ? terrain_ground(g_scene.land, x, z) : 0.0f;
 }
 
 static bool cam_modes_on(void)

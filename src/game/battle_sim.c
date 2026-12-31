@@ -1206,6 +1206,12 @@ static float ground_at(const Battle *b, float x, float y)
     return b->ground ? b->ground(b->ground_user, x, y) : 0.0f;
 }
 
+/* The field's land without what lies round it: its triangles are what bullets meet. */
+static float land_at(const Battle *b, float x, float y)
+{
+    return b->land ? b->land(b->ground_user, x, y) : ground_at(b, x, y);
+}
+
 static float motion_ground(const void *ctx, float x, float y)
 {
     return ground_at((const Battle *)ctx, x, y);
@@ -3813,16 +3819,22 @@ static float muzzle_yaw(const OkeScripts *sc, const OkeSkel *k, int slot)
 
 /* FUN_0887f078's pitch: the direction from the pivot to `target` (body frame), with
  * its yaw in the parent bone's frame `local` (FUN_0887e66c: atan2 x, z) turned about
- * the MODEL's up axis to the slot's +0x74 yaw `myaw` (FUN_08b53338), then read in the
- * bone's frame again (FUN_0887e76c: -atan2 y, z). */
-static float mount_pitch_to(const float local[12], const float pivot[3], const float target[3], float myaw)
+ * the WORLD's up axis (`up`, in the body frame: not the model's when a tank leans) to the
+ * slot's +0x74 yaw `myaw` (FUN_08b53338), then read in the bone's frame again
+ * (FUN_0887e76c: -atan2 y, z). */
+static float mount_pitch_to(const float local[12], const float pivot[3], const float target[3], float myaw,
+                            const float up[3])
 {
     float v[3];
     to_local(local, target, v);
     float d[3] = {target[0] - pivot[0], target[1] - pivot[1], target[2] - pivot[2]};
     float t0 = myaw - atan2f(v[0], v[2]);
     float c0 = cosf(t0), s0 = sinf(t0);
-    float dr[3] = {d[0] * c0 + d[2] * s0, d[1], -d[0] * s0 + d[2] * c0}, w[3];
+    /* d turned by t0 about `up` */
+    float k = (1.0f - c0) * (up[0] * d[0] + up[1] * d[1] + up[2] * d[2]), w[3];
+    float dr[3] = {d[0] * c0 + (up[1] * d[2] - up[2] * d[1]) * s0 + up[0] * k,
+                   d[1] * c0 + (up[2] * d[0] - up[0] * d[2]) * s0 + up[1] * k,
+                   d[2] * c0 + (up[0] * d[1] - up[1] * d[0]) * s0 + up[2] * k};
     float zero[12];
     memcpy(zero, local, sizeof zero);
     zero[9] = zero[10] = zero[11] = 0.0f;
@@ -3865,6 +3877,8 @@ static void update_turret(Oke *o, float dt)
     float target[3], level = tz >= 0.0f ? tz_up - m->h : 0.0f;
     to_body(o, (const float[3]){dx, level, dy}, target);
     level = target[1];
+    float up[3];
+    to_body(o, (const float[3]){0.0f, 1.0f, 0.0f}, up);
     float near = hypotf(dx, dy) <= 30.0f ? 0.45f : 1.0f;
     float step = o->raise_rate * 50.0f * DEG * 0.02f; /* local_5c */
     int top = -1;
@@ -3904,12 +3918,12 @@ static void update_turret(Oke *o, float dt)
         memcpy(&local[9], pivot, sizeof pivot);
         to_local(local, target, v);
         /* FUN_0887f078: the yaw is read in the parent bone's frame (FUN_0887e66c:
-         * atan2 x, z), then the direction is turned about the MODEL's up axis by
+         * atan2 x, z), then the direction is turned about the world's up axis by
          * (slot +0x74 - that yaw) (FUN_08b53338) and the pitch read in the bone's
          * frame again (FUN_0887e76c: -atan2 y, z) */
         yaw = atan2f(v[0], v[2]);
         float myaw = muzzle_yaw(sc, &m->cur, i);
-        pitch = mount_pitch_to(local, pivot, target, myaw);
+        pitch = mount_pitch_to(local, pivot, target, myaw, up);
         const float(*lim)[3] = sc->lim[bone];
         if (!dir_mode && pitch < -1.7453293f) /* FUN_088509bc: a pitch past -100 degrees flips */
             pitch = -pitch;
@@ -3925,7 +3939,7 @@ static void update_turret(Oke *o, float dt)
                 float mdx = o->mark2[0] - o->x, mdy = o->mark2[2] - o->y;
                 float t2[3];
                 to_body(o, (const float[3]){mdx, o->mark2[1] - ground_at(o->battle, o->x, o->y) - m->h, mdy}, t2);
-                float p2 = clampf(mount_pitch_to(local, pivot, t2, myaw), lim[0][0], lim[1][0]);
+                float p2 = clampf(mount_pitch_to(local, pivot, t2, myaw, up), lim[0][0], lim[1][0]);
                 o->pitch_held = p2 == lim[0][0] || p2 == lim[1][0];
             } else {
                 o->pitch_held = false;
@@ -8260,16 +8274,16 @@ static int shot_scenery_hit(const Battle *b, ShotScenery *sc, const float p0[3],
 static bool shot_ground_hit(const Battle *b, const float p0[3], const float p1[3], int n, float *t)
 {
     float from = 0.0f;
-    bool above = p0[1] - ground_at(b, p0[0], p0[2]) >= -1e-3f; /* a child starts on the ground, give or take rounding */
+    bool above = p0[1] - land_at(b, p0[0], p0[2]) >= -1e-3f; /* a child starts on the ground, give or take rounding */
     for (int k = 1; k <= n; k++) {
         float u = (float)k / (float)n;
         float x = p0[0] + (p1[0] - p0[0]) * u, y = p0[2] + (p1[2] - p0[2]) * u;
-        bool over = p0[1] + (p1[1] - p0[1]) * u >= ground_at(b, x, y);
+        bool over = p0[1] + (p1[1] - p0[1]) * u >= land_at(b, x, y);
         if (above && !over) {
             float a = from, c = u;
             for (int i = 0; i < 20; i++) {
                 float m = (a + c) * 0.5f;
-                if (p0[1] + (p1[1] - p0[1]) * m >= ground_at(b, p0[0] + (p1[0] - p0[0]) * m, p0[2] + (p1[2] - p0[2]) * m))
+                if (p0[1] + (p1[1] - p0[1]) * m >= land_at(b, p0[0] + (p1[0] - p0[0]) * m, p0[2] + (p1[2] - p0[2]) * m))
                     a = m;
                 else
                     c = m;

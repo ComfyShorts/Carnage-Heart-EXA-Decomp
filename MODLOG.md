@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: Leaning tanks aim right, and the ground goes on outside the field
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** a tank on a slope raises its gun to the right height when the target is to its side. The ground outside the field
+  has the heights of the map's `_distant.dlg` file; before, the field's edge was carried on for ever. The camera and the outermost ring of the
+  field use those heights too. Bullets still meet the field's own land only.
+- **Why:** the PPSSPP recordings of the mines showed the third mine of a battle leaving in another direction than in the port.
+- **Real or guess or not tested:** read from the export (`FUN_0887f078`, `FUN_08b53338`; `FUN_0885ff0c`, `FUN_08860018`, `FUN_08ae6e28`,
+  `FUN_088c2d60`, `FUN_088c2bd4`, `FUN_08aa4dd0`, `FUN_08862ce4`). PPSSPP, six battles twice each: the first four mines of every battle now fly, land and stand the same, to
+  0.001; later ones have random spread in PPSSPP too. Seven older shot recordings still agree. In the cloud the four tests fail that always fail there, the others pass. **Not tested on
+  Windows.** Old replays with tanks on slopes may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** height 0 everywhere outside the field made stage 10 right but not stage 20
+- **Still wrong:** nothing known. Robots on the field's outermost ring weren't compared with PPSSPP.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_lean_aim|battle_land_round"`
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`
+
 ## 2026-12-30: Mines that turn
 
 - **Date:** 2026-12-30
@@ -15,7 +32,8 @@ requests on GitHub are the record of what reached `main`.
   the box used for hits turns with the mine.
 - **Why:** the port never turned a mine, so the box used for hits always faced the same way, and the rolling mine sat half in the ground.
 - **Real or guess or not tested:** read from the export (`FUN_088167a8`, `FUN_08815948`, `FUN_088156c8`,
-  `FUN_08815d7c`, `FUN_08865a2c`). Not compared with PPSSPP yet, not tested on Windows yet. In the cloud the four tests fail that
+  `FUN_08815d7c`, `FUN_08865a2c`). PPSSPP (six battles, twice each): equal, see the entry above and `docs/battle.md`. Windows (`2854d65`): 77 of 77
+  battle tests and lockstep; 1v1, 3v3 and pictures not tested. In the cloud the four tests fail that
   always fail there, the others pass. Old replays with mines may not repeat, and both PCs in Network Play need the same
   version.
 - **Dead ends:** the older PPSSPP recordings hold no ground mine's place or turn, so they can't check this

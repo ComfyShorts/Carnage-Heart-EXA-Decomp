@@ -56,8 +56,12 @@ bool terrain_cell_quad(const Terrain *t, int iu, int iv, float out[4][3]);
 
 /* Ground height at a world position (clamped to the field). */
 float terrain_height(const Terrain *t, float x, float z);
-/* The ground's up direction there (unit length; FUN_08860018). */
+/* The land's up direction there (unit length; FUN_08926c38). */
 void terrain_normal(const Terrain *t, float x, float z, float n[3]);
+/* The ground as the battle asks for it (FUN_0885ff0c, FUN_08860018): the field's land, on
+ * its outermost ring of cells and beyond the land round the field, and past that 0. */
+float terrain_ground(const Terrain *t, float x, float z);
+void terrain_ground_normal(const Terrain *t, float x, float z, float n[3]);
 
 /* The land's highest point (CBattleScene +0xd4b84): a flying OKE starts 10 over it. */
 float terrain_max_height(const Terrain *t);

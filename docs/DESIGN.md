@@ -2379,6 +2379,9 @@ Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these reco
   bounds for the first check and the drawing all read these axes.
 - A mine's place is its model's zero point, so on the ground it stands as high as its model reaches below that.
 - Test: `battle_mine_turn`. Then PPSSPP recordings of each mine's matrix on slopes, for a roller, a pop-up and a firing mine.
+- The recordings showed two aiming faults of leaning tanks, so two more rules went in. A mount's pitch is worked out about the world's up
+  axis. The ground outside the field comes from the map's `_distant.dlg` heights (`struct Terrain`'s `far` grid): the battle asks
+  `terrain_ground`, the drawing keeps `terrain_height`, and bullets ask `Battle.land`, the field alone. Tests: `battle_lean_aim`, `battle_land_round`.
 
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 

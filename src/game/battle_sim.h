@@ -479,6 +479,9 @@ typedef struct Battle {
      * without it the ground is flat at 0 */
     float (*ground)(void *user, float x, float y);
     void *ground_user;
+    /* optional: the field's own land alone, with ground_user: what bullets meet; without
+     * it the ground */
+    float (*land)(void *user, float x, float y);
     /* optional: the ground's up direction there (field x, height, field y; unit
      * length; FUN_08860018), with ground_user; without it straight up */
     void (*ground_normal)(void *user, float x, float y, float n[3]);
