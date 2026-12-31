@@ -6,6 +6,20 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: The rolling mine jumps one frame earlier
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** the rolling mine (weapon 50) jumps at a robot on the frame its move brings it within 12 units, not one frame later. Its push
+  aims from the new place too. A mine that lands after a jump or a pop-up makes a puff of smoke.
+- **Why:** the Windows comparison showed one mine that parted from PPSSPP where PPSSPP's two runs agree.
+- **Real or guess or not tested:** read from the export (`FUN_088167a8`). PPSSPP: the first jump comes on the same frame in 15 of 16 rollers, in none
+  before. The landing smoke isn't compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. **Not tested on Windows.**
+- **Dead ends:** the first comparison took the difference for PPSSPP's own randomness, as the jump's speed is random
+- **Still wrong:** nothing known
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_mine_turn`
+- **Docs updated:** `docs/battle.md`
+
 ## 2026-12-31: Leaning tanks aim right, and the ground goes on outside the field
 
 - **Date:** 2026-12-31
@@ -16,8 +30,8 @@ requests on GitHub are the record of what reached `main`.
 - **Why:** the PPSSPP recordings of the mines showed the third mine of a battle leaving in another direction than in the port.
 - **Real or guess or not tested:** read from the export (`FUN_0887f078`, `FUN_08b53338`; `FUN_0885ff0c`, `FUN_08860018`, `FUN_08ae6e28`,
   `FUN_088c2d60`, `FUN_088c2bd4`, `FUN_08aa4dd0`, `FUN_08862ce4`). PPSSPP, six battles twice each: the first four mines of every battle now fly, land and stand the same, to
-  0.001; later ones have random spread in PPSSPP too. Seven older shot recordings still agree. In the cloud the four tests fail that always fail there, the others pass. **Not tested on
-  Windows.** Old replays with tanks on slopes may not repeat, and both PCs in Network Play need the same version.
+  0.001; later ones have random spread in PPSSPP too. Seven older shot recordings still agree. In the cloud the four tests fail that always fail there, the others pass. Windows (`9682885`): 79 of 79
+  battle tests, lockstep, a 1v1 and a 3v3 through the results screens. Old replays with tanks on slopes may not repeat, and both PCs in Network Play need the same version.
 - **Dead ends:** height 0 everywhere outside the field made stage 10 right but not stage 20
 - **Still wrong:** nothing known. Robots on the field's outermost ring weren't compared with PPSSPP.
 - **How to test:** `ctest --test-dir build/pc-m32 -R "battle_lean_aim|battle_land_round"`

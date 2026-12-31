@@ -1890,10 +1890,13 @@ Port: `Shot.mine_ax`, `mine_on_ground`, `mine_roll`, `mine_bounds_at`; `draw_min
 `battle_mine_turn`. **Simplified:** the launch smoke keeps half size also for a mine that lands and turns within its first 0.15 s.
 PPSSPP (2026-12-30, six battles of 18 s, twice each: the roller on stages 7, 10, 18 and 20, the pop-up on 18, a firing
 mine on 7; PPSSPP's line n+1 = the port's line n): the first four mines of each battle fly, land and stand as in PPSSPP, place to 0.001,
-axes to 0.01 degrees, landing on the same frame. The pop-ups and firing mines stay equal for their whole life. The rollers stay equal until PPSSPP's own two
-runs part, when robots and mines push each other. Mines 5 and 6 are thrown with a random spread, which differs between PPSSPP's two runs as well.
-Windows (`2854d65`, before the two aiming fixes below): 77 of 77 battle tests and lockstep. The version with those fixes, a 1v1, a 3v3 and pictures
-of a mine on a slope are **not tested on Windows**.
+axes to 0.01 degrees, landing on the same frame. The pop-ups and firing mines stay equal for their whole life. The rollers stay equal until they come
+within 12 of the robot and jump, which has a random speed; after that PPSSPP's own two runs part too. Mines 5 and 6 are thrown with a random spread, which differs between PPSSPP's two runs as well.
+The jump itself came one frame late in the port, found on 2026-12-31: the game measures the way to the robot after the frame's move, and the port did
+before it. Now the first jumps come on PPSSPP's frame in 15 of 16 rollers (the last one had been pushed by the others before), and the rolling until
+then is equal to 0.003 (0.011 before). The smoke of a jump is also played when it lands, for the pop-up too; the recordings hold no smoke, so that is from the code alone.
+Windows (`9682885`, without that last fix): 79 of 79 battle tests, lockstep, a 1v1 and a 3v3 through the results screens, and the six mine battles
+the same as in the cloud, line for line. Close pictures on stage 18 show a mine lying on the slope and rolling mines, each turned differently; they weren't laid beside PPSSPP's.
 
 The recordings showed two faults in where a leaning tank aims:
 

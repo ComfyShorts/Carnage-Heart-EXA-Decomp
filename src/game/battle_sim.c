@@ -2269,6 +2269,16 @@ static void aerial_mine_tick(Battle *b, Shot *s, uint32_t row)
     }
 }
 
+/* The way from a mine to its target and how far, across the ground. The game takes it after
+ * the frame's move, though it looks for the target before; straight above it, field y. */
+static float mine_way(const Shot *s, const Oke *e, float *ux, float *uy)
+{
+    float d = hypotf(e->x - s->x, e->y - s->y);
+    *ux = d > 0.0f ? (e->x - s->x) / d : 0.0f;
+    *uy = d > 0.0f ? (e->y - s->y) / d : 1.0f;
+    return d;
+}
+
 /* A ground mine's 30 Hz frame (FUN_088167a8, dispenser +0x18 = 13). The game keeps
  * its velocity in units a frame (here a second, x30) and adds 9.8 x the step of
  * gravity to it each frame (so here 9.8 a frame).
@@ -2330,15 +2340,8 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
                  : how == 1 ? mine_search_k(b, s, reach, -10.0f, 8.0f, NULL, 5, false)
                             : NULL;
         s->cool = fmaxf(0.0f, s->cool - dt);
-        float ux = 0.0f, uy = 0.0f, d = 0.0f;
-        if (e) {
-            d = hypotf(e->x - s->x, e->y - s->y);
-            if (d > 0.0f) {
-                ux = (e->x - s->x) / d;
-                uy = (e->y - s->y) / d;
-            }
-        }
-        bool fire = false, smoke = false;
+        float ux, uy;
+        bool fire = false, smoke = false, was_up = s->jumped;
         if (mode == 0) {
             if (!s->jumped) {
                 s->vx += s->push_x;
@@ -2355,6 +2358,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             if (mine_on_ground(b, s, false)) {
                 s->vz = 0.0f;
                 s->jumped = false;
+                smoke = was_up; /* a jump that lands smokes too */
             }
             if (!s->jumped) {
                 const float v[3] = {s->vx, s->vz, s->vy};
@@ -2362,7 +2366,7 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             }
             s->push_x = s->push_y = s->push_z = 0.0f;
             if (e && !s->jumped) {
-                if (d <= 12.0f) { /* the jump: (0, 0, rand x 2) a frame, 30 degrees up */
+                if (mine_way(s, e, &ux, &uy) <= 12.0f) { /* the jump: (0, 0, rand x 2) a frame, 30 degrees up */
                     float v = (float)(rnd(b) % 10000) / 10000.0f * 2.0f * 30.0f;
                     s->vx = ux * v * 0.8660254f;
                     s->vy = uy * v * 0.8660254f;
@@ -2387,10 +2391,13 @@ static void ground_mine_tick(Battle *b, Shot *s, uint32_t row)
             if (down)
                 s->vx = s->vy = s->vz = 0.0f;
             if (s->jumped) {
-                if (down)
+                if (down) {
                     s->jumped = false;
+                    smoke = true;
+                }
                 fire = e && s->jumped && s->vz < -0.8f * 30.0f;
             } else if (e) { /* pop up: (0, 0, 3) a frame turned 85 degrees up at it */
+                mine_way(s, e, &ux, &uy);
                 s->vx = ux * 3.0f * 30.0f * 0.08715574f;
                 s->vy = uy * 3.0f * 30.0f * 0.08715574f;
                 s->vz = 3.0f * 30.0f * 0.9961947f;

@@ -7253,6 +7253,31 @@ static int mine_turn_test(int verbose)
         ss_frame(&b, at);
         MT_CHECK(g_ss_mine == turn, "a long mine beside a rock, turned %d: blown up %d", turn, g_ss_mine);
     }
+    /* a roller jumps on the frame its move brings it within 12 of its target (PPSSPP, 2026-12-30:
+     * 16 of 16 first jumps), and both the jump and its landing smoke; so does a pop-up's landing */
+    g_fall[0] = g_fall[1] = 0.0f;
+    for (int kind = 0; kind < 2; kind++) {
+        Shot *m = mt_mine(&b, kind ? 0 : 1, 1, box); /* rows 0 and 1: weapons 49 and 50 */
+        Oke *e = &b.oke[1];
+        e->x = m->x + (kind ? 6.0f : 12.5f);
+        e->y = m->y;
+        m->vx = kind ? 0.0f : 25.0f; /* across 0.79 with this frame's 0.95 */
+        int first = b.fx_next;
+        battle_sim_step(&b, SW_DT);
+        int up = b.fx_next - first;
+        bool jumped = m->jumped;
+        for (int f = 0; f < 200 && m->live && m->jumped; f++) {
+            first = b.fx_next;
+            m->rounds = 0;
+            e->x = m->x + 200.0f; /* out of its reach */
+            battle_sim_step(&b, SW_DT);
+        }
+        int down = 0;
+        for (int k = first; k < b.fx_next; k++)
+            down += b.fx[k % MAX_FX].effect == MINE_SMOKE_FX;
+        MT_CHECK(jumped && up >= 1 && m->live && !m->jumped && down == 1, "%s: up at once %d, smoke %d; landed %d, smoke %d",
+                 kind ? "pop-up" : "roller coming within 12", jumped, up, !m->jumped, down);
+    }
 #undef MT_CHECK
     return fails ? -1 : 1;
 }
