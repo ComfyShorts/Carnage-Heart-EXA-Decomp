@@ -16,9 +16,10 @@ requests on GitHub are the record of what reached `main`.
   stays chosen while a window is over it.
 - **Why:** listed under "Still wrong" in the entry below, seen in PPSSPP's top menus.
 - **Real or guess or not tested:** read from the export (`FUN_08896aec`, `FUN_08897248`, `FUN_0888f870`, `FUN_0888fc48`, `FUN_08898d30`, `FUN_08899078`, `FUN_088d7c54`, `FUN_088d7efc`). Pictures in the cloud show
-  the change in nine menus and a steady row under the Barricade popup. Not tested on Windows yet, and its timing is not compared with PPSSPP yet. The Network Play lobby and Recruit Member menus look right too; the team room's is not looked at.
+  the change in nine menus and a steady row under the Barricade popup. Windows (`54e0d15`): 80 of 80 battle tests, the title, hub, Test Program, OKE Configuration and System
+  menus, and a 3v3 through the results screens. PPSSPP beside it: the hub, OKE Configuration, title and Map menus take the same 36 frames a round and look as dark and as light; the row under the Barricade popup and under the title question stays still in both. The Network Play lobby and Recruit Member menus look right too; the team room's is not looked at.
 - **Dead ends:** none.
-- **Still wrong:** other cursors (the frames around cards and list rows, the Yes / No buttons) still use the old 1.2 second fade; each needs its own check. The white popups (Edit Chips,
+- **Still wrong:** other cursors (the frames around cards and list rows, the Yes / No buttons) still use the old 1.2 second fade (measured in PPSSPP on the title question's No: 0.6 seconds and less deep); each needs its own check. The white popups (Edit Chips,
   Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
 - **How to test:** `ctest --test-dir build/pc-m32 -R cursor_breath`
 - **Docs updated:** `docs/screens.md`, `docs/DESIGN.md`

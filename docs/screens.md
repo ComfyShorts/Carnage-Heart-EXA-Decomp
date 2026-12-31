@@ -573,6 +573,7 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
   stepped by `FUN_0888fc48`). It starts with a rise from 0.3 when the menu opens. The end of `FUN_08896aec` switches it off (alpha 1) while the menu is without the keys and starts it again when
   they come back. Every button has its own, all started together, so moving the cursor doesn't restart it. The hub's buttons (`CTopMenuWndRoot`, `FUN_08898d30`) never stop. The title screen's
   menu has the same (`+0xB0`), off while its question is open (`FUN_088d7c54`).
+  Compared with PPSSPP (2026-12-31): the hub, OKE Configuration, title and Map menus, 36 frames a round in both.
 - **The Enemy / Friend popup** opens on Enemy with no row marked (`FUN_08824970`).
 - **The team cards' backgrounds** have two palettes, green and red (`FUN_08b579a0`); the port had asked for a second picture, which they don't have, so the Enemy's bar was green.
   Every team list and card uses green; the Enemy's card and the second team on the Replay Data screen are red.
