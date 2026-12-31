@@ -18,7 +18,7 @@ requests on GitHub are the record of what reached `main`.
   play on the same frame in all eight, place equal to 0.03 until then; results card and screen laid side by side for one. A team of three with one robot
   leaving looks right in the cloud and on Windows, not compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. Windows (`5311112`): 80 of 80 battle
   tests, lockstep, both kinds of ESCAPE battle and a 3v3 through the results screens. A red line across the screen just after the escape, seen in that test, is fixed since (the radar's border
-  line left its window); gone in the cloud, that fix is not tested on Windows yet.
+  line left its window). Windows retest (`2f6e6b0`): 80 of 80, no line in 68 pictures of two battles, a 3v3 won.
 - **Also checked:** the smoke when a rolling mine lands after a jump is the same as in PPSSPP (199 of 199 landings), nothing to change.
 - **Dead ends:** none
 - **Still wrong:** the Test Program's number window for the limit isn't ported (the save's value or 1 second is used). Old replays in which a robot reached the edge may

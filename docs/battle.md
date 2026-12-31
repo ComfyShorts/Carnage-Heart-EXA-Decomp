@@ -1944,6 +1944,7 @@ battle has its own).
 Windows (`5311112`): 80 of 80 battle tests, lockstep, a battle with one robot that leaves, a team of three that wins after one has left, and a 3v3 through the
 results screens. In the first two a red line crossed the screen for a moment after the robot left: the border line of the round radar ran on outside
 its window, because the port only cleared the stencil inside it. The port now keeps the radar's border and boxes in the window.
+Retest (`2f6e6b0`): 80 of 80, two battles with a robot that leaves (68 pictures, no line) and a 3v3.
 
 **Not compared with PPSSPP:** a team of three where one escapes, limits other than 1 s, arenas, missions and Matchmaking.
 **Not ported:** the Test Program's number window. The port uses the value in the save (from a PSP save, for example), or 1 s.
