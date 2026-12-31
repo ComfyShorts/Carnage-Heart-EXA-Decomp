@@ -4,7 +4,8 @@
  * ui_breath_*: off or idle 1; once started (FUN_0888f474) a rise from 0.3 to 1, then a
  * loop of a 0.3 s fall and a 0.3 s rise between 0 and 1, read as min(1, v + 0.7); a bar
  * scales its alpha by it, a picture is tinted grey (0.5 + 0.5 v). Also the Damage
- * Settings box, which starts breathing when it opens. Needs no disc. */
+ * Settings box, which starts breathing when it opens, and the menus' chosen button
+ * (ui_menu_breath): it breathes while the menu has the keys. Needs no disc. */
 #include <stdio.h>
 #include <string.h>
 
@@ -100,6 +101,59 @@ int main(int argc, char **argv)
         dlo = v < dlo ? v : dlo;
     }
     check(dlo < 0.71f, "the Damage Settings box breathes", dlo);
+
+    /* A menu's chosen button: its own breathing from the open, not restarted by a cursor
+     * move, steady while the menu is without the keys, then from the start again. */
+    const float dt = 1.0f / 60.0f;
+    for (int root = 0; root < 2; root++) {
+        UiMenu m;
+        if (root)
+            ui_menu_init_root(&m, 0, 0);
+        else
+            ui_menu_init(&m, 0, 0, 19, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
+        ui_menu_add(&m, "a", 0, 0, 0, 0);
+        ui_menu_add(&m, "b", 1, 0, 0, 0);
+        ui_menu_open(&m);
+        UiBreath same;
+        memset(&same, 0, sizeof same);
+        ui_breath_set(&same, true);
+        bool equal = true;
+        float mlo = 2.0f;
+        for (int i = 0; i < 100; i++) {
+            if (i == 50) {
+                m.cursor = 1;
+                m.pulse_t = 0.0f;
+            }
+            ui_menu_update(&m, dt);
+            ui_breath_step(&same, dt);
+            float v = ui_menu_breath(&m);
+            equal = equal && v == ui_breath_value(&same);
+            mlo = v < mlo ? v : mlo;
+        }
+        check(equal && mlo < 0.71f, root ? "a root menu's button breathes" : "a menu's button breathes", mlo);
+        UiMenu again = m;
+        again.breath.t = 0.0f;
+        ui_menu_keep(&again, &m);
+        check(ui_menu_breath(&again) == ui_menu_breath(&m), "a rebuilt menu goes on", ui_menu_breath(&again));
+        m.active = false;
+        float alo = 2.0f;
+        for (int i = 0; i < 60; i++) {
+            float v = ui_menu_breath(&m);
+            alo = v < alo ? v : alo;
+            ui_menu_update(&m, dt);
+        }
+        if (root)
+            check(alo < 0.71f, "a root menu's never stops", alo);
+        else
+            check(alo == 1.0f, "without the keys it is steady", alo);
+        if (root)
+            continue;
+        m.active = true;
+        ui_menu_update(&m, dt);
+        ui_breath_set(&same, true);
+        check(m.breath.phase == same.phase && m.breath.t == same.t && !m.breath.off,
+              "with the keys back it starts again", m.breath.t);
+    }
 
     printf("cursor_breath: %d failure(s)\n", fails);
     return fails ? 1 : 0;

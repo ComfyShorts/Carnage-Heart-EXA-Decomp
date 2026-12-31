@@ -6,6 +6,23 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: The chosen menu row slowly gets lighter and darker
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-menu-glow` (not merged)
+- **What changed:** in every menu with the dark chosen button (Battle, Test Program, OKE Configuration, Shop, System and so on) the dark picture and its text now fade between full and
+  70 percent and back, once every 0.6 seconds, while the menu has the keys. Under a popup, question or list it stays fully dark, and starts from the beginning when the keys come back.
+  The Battle Mode and Story Mode hub and the title screen's menu faded too slowly (1.2 seconds) and too far (to 30 percent); they now use the game's numbers. The hub's chosen button also
+  stays chosen while a window is over it.
+- **Why:** listed under "Still wrong" in the entry below, seen in PPSSPP's top menus.
+- **Real or guess or not tested:** read from the export (`FUN_08896aec`, `FUN_08897248`, `FUN_0888f870`, `FUN_0888fc48`, `FUN_08898d30`, `FUN_08899078`, `FUN_088d7c54`, `FUN_088d7efc`). Pictures in the cloud show
+  the change in nine menus and a steady row under the Barricade popup. Not tested on Windows yet, and its timing is not compared with PPSSPP yet. The Network Play rooms' menus are not looked at.
+- **Dead ends:** none.
+- **Still wrong:** other cursors (the frames around cards and list rows, the Yes / No buttons) still use the old 1.2 second fade; each needs its own check. The white popups (Edit Chips,
+  Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
+- **How to test:** `ctest --test-dir build/pc-m32 -R cursor_breath`
+- **Docs updated:** `docs/screens.md`, `docs/DESIGN.md`
+
 ## 2026-12-31: The Test Program asks how long a robot may stay off the map
 
 - **Date:** 2026-12-31

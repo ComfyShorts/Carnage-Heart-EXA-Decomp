@@ -2468,6 +2468,9 @@ how long (`Oke.alert_*`); `battle_alert.c` turns it into beeps and `battle.c` dr
 rules stay the same on both sides of a network battle whoever is watching. Details:
 [battle.md](battle.md), "Ranges, scans and aiming chips".
 
+A menu's `active` flag (`UiMenu`) means "this menu has the keys". Screens set it every frame;
+the chosen button breathes only while it is set. A window drawn over a menu must clear it.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

@@ -514,11 +514,10 @@ static void grey_items(void)
     g.menu.item[ITEM_ENTER].help = my_okes() > 0 ? (g.host ? S_HELP_HOST + 1 : 0xA1) : (g.host ? S_HELP_NO_OKE : 0xAE);
 }
 
-static void update_menu(float dt)
+static void update_menu(void)
 {
     grey_items();
     g.first_frame = false;
-    ui_menu_update(&g.menu, dt);
     if (ui_menu_input(&g.menu))
         sound_se(SE_CURSOR, 1.0f);
     if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -675,9 +674,11 @@ int member_room_update(float dt)
     if (!g.running)
         return 0;
     g.t += dt;
+    ui_menu_update(&g.menu, dt);
+    g.menu.active = g.state == M_MENU; /* a window over it takes the keys */
     switch (g.state) {
     case M_MENU:
-        update_menu(dt);
+        update_menu();
         break;
     case M_EDIT:
         update_edit();

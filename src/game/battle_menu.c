@@ -1039,6 +1039,8 @@ static int update_net_host(float dt)
 {
     if (g.net_ui.ask != NET_ASK_NONE) {
         fade_menus(dt);
+        if (menu_of(top()))
+            menu_of(top())->active = false; /* the question has the keys */
         int r = ui_ask_update(&g.net_ask, dt);
         if (r >= 0) {
             sound_se(r ? SE_DECIDE : SE_CANCEL, 1.0f);
@@ -1282,7 +1284,7 @@ static int update_net_client(float dt)
         num_wnd_step(&g.number, dt);
     UiMenu *m = menu_of(top());
     if (m)
-        m->active = true;
+        m->active = g.net_ui.ask == NET_ASK_NONE;
     for (int i = 0; i < g.depth - 1; i++) {
         UiMenu *under = menu_of(g.stack[i]);
         if (under && under != m)
@@ -3446,6 +3448,8 @@ int battle_menu_update(float dt)
         return 1;
     }
     if (g.reward.open) { /* the points dialog: circle or cross closes it */
+        if (menu_of(top()))
+            menu_of(top())->active = false; /* it has the keys */
         fade_menus(dt);
         if (pad_pressed(PSP_CTRL_CIRCLE) || pad_pressed(PSP_CTRL_CROSS)) {
             g.reward.open = false;

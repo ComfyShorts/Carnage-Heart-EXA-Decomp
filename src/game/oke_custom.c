@@ -338,9 +338,7 @@ int custom_update(float dt)
     ui_menu_update(&g.menu, dt);
     g.t += dt;
     tween_step(&g.cursor_x, dt);
-    /* the menu keeps its selected button while a window is open (PPSSPP shot); only
-     * C_MENU reads its input */
-    g.menu.active = true;
+    g.menu.active = g.state == C_MENU; /* a window over it takes the keys */
     switch (g.state) {
     case C_MENU:
         ui_menu_input(&g.menu);

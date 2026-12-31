@@ -276,6 +276,7 @@ static void build_hw_items(void)
     Tween fade = g.hw_menu.fade, slide = g.hw_menu.slide;
     bool active = g.hw_menu.active;
     float pulse = g.hw_menu.pulse_t;
+    UiBreath breath = g.hw_menu.breath;
     ui_menu_init(&g.hw_menu, 0, 0x18 + 4, 24 - 5, 8, text_style(0, 6, 12, 12, 0, 0, 0xFF303030, 0));
     for (int r = 0; r < g.hw_count; r++) {
         int item = g.hw_items[r];
@@ -292,6 +293,7 @@ static void build_hw_items(void)
     g.hw_menu.slide = slide;
     g.hw_menu.active = active;
     g.hw_menu.pulse_t = pulse;
+    g.hw_menu.breath = breath;
 }
 
 /* The page's items again, the cursor on the same one. */

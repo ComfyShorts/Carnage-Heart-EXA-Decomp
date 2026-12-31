@@ -351,6 +351,7 @@ void ui_menu_init(UiMenu *m, int x, int y, int pitch, int text_x, TextStyle styl
     m->style = style;
     m->selected_color = 0xFFFFFFFF;
     m->fade.from = 1.0f; /* drawn fully until opened */
+    ui_breath_start(&m->breath); /* a button's create (FUN_08896314, FUN_08898b84) */
 }
 
 void ui_menu_init_root(UiMenu *m, int x, int y)
@@ -384,6 +385,7 @@ void ui_menu_keep(UiMenu *m, const UiMenu *old)
     m->slide = old->slide;
     m->active = old->active;
     m->pulse_t = old->pulse_t;
+    m->breath = old->breath;
 }
 
 void ui_menu_open(UiMenu *m)
@@ -398,6 +400,7 @@ void ui_menu_open(UiMenu *m)
     tween_start(&m->fade, 0.0f, 1.0f, UI_OPEN_TIME);
     tween_start(&m->slide, from, 0.0f, UI_OPEN_TIME);
     m->pulse_t = 0.0f;
+    ui_breath_set(&m->breath, true);
     m->active = true;
 }
 
@@ -413,6 +416,18 @@ void ui_menu_update(UiMenu *m, float dt)
     tween_step(&m->fade, dt);
     tween_step(&m->slide, dt);
     m->pulse_t += dt;
+    /* CBtnWnd's step (the end of FUN_08896aec): off when the window loses the keys, and
+     * from the start again when it gets them back. Moving the cursor doesn't restart it:
+     * every button has its own, all started together. A root button's only runs
+     * (FUN_08898d30). */
+    ui_breath_step(&m->breath, dt);
+    if (!m->root && m->breath.off == m->active)
+        ui_breath_set(&m->breath, m->active);
+}
+
+float ui_menu_breath(const UiMenu *m)
+{
+    return m->root || m->active ? ui_breath_value(&m->breath) : 1.0f;
 }
 
 /* FUN_08ad75ec */
@@ -451,7 +466,8 @@ int ui_menu_id(const UiMenu *m)
 /* FUN_08ad77ec draws every button but the cursor's, then that one on top. A CBtnWnd
  * (FUN_08897248) draws its first picture with its text, tinted 0xCFCFCF when
  * disabled; once selected (FUN_088967c4 sets +0x3C) it draws the second picture
- * over the first, both growing over 0.1 s to 1/10 wider (to the right) and 2 pixels taller. */
+ * over the first, both growing over 0.1 s to 1/10 wider (to the right) and 2 pixels taller.
+ * The second picture and the text have the breathing (ui_menu_breath) as alpha. */
 #define UI_SELECT_TIME 0.1f
 #define MENU_BUTTON_H 0x14 /* the part of a CBtnWnd's pictures that is stretched */
 
@@ -461,7 +477,7 @@ int ui_menu_id(const UiMenu *m)
  *     at (+0x20, +4);
  *   selected: g eases 0 -> 2 over 0.1 s; the button's top-left 0x9C x 0x19 is drawn
  *     stretched to (0x9C + g * 156 / 25 * 2) x (0x19 + 2 g) at (x - 2, y - g), the cursor
- *     picture the same way with the cursor's pulse as alpha, then the text 2 px larger
+ *     picture the same way with the breathing (ui_menu_breath) as alpha, then the text 2 px larger
  *     at (+0x22, +3) with that alpha. */
 static void root_button(const UiMenu *m, const UiMenuItem *it, int x, int y, bool selected, float alpha)
 {
@@ -480,7 +496,7 @@ static void root_button(const UiMenu *m, const UiMenuItem *it, int x, int y, boo
     if (t < UI_SELECT_TIME)
         g = 2.0f * (1.0f + expf(-4.0f) - expf(-4.0f * t / UI_SELECT_TIME));
     int w = (int)(g * 156.0f / 25.0f * 2.0f) + 0x9C, h = (int)(g * 2.0f) + 0x19;
-    float pulse = ui_pulse(t);
+    float pulse = ui_menu_breath(m);
     if (button)
         picture_draw_ex(button, x - 2, y - (int)g, 0, w, h, 0, 0, 0x9C, 0x19, BLEND_ALPHA, alpha_white(alpha), 0, 0, 0,
                         0);
@@ -507,7 +523,7 @@ void ui_menu_draw(const UiMenu *m)
         int x0 = m->x + (int)tween_value(&m->slide);
         sceGuDisable(GU_DITHER);
         for (int i = 0; i < m->count; i++) {
-            root_button(m, &m->item[i], x0, m->y + i * m->pitch, i == m->cursor && m->active, alpha);
+            root_button(m, &m->item[i], x0, m->y + i * m->pitch, i == m->cursor, alpha);
             if (m->active)
                 mouse_target(m, i, x0, m->y + i * m->pitch, 0x9C, 0x19);
             if (m->item[i].is_new)
@@ -516,7 +532,7 @@ void ui_menu_draw(const UiMenu *m)
                 /* FUN_08899078: the guide arrow at (+0xa0 + bob, -0xf), pushed right
                  * as the selected button grows */
                 int gx = x0 + 0xa0 + lesson_guide_bob(15.0f, lesson_guide_time());
-                if (i == m->cursor && m->active) {
+                if (i == m->cursor) {
                     float t = m->pulse_t, g = 2.0f;
                     if (t < UI_SELECT_TIME)
                         g = 2.0f * (1.0f + expf(-4.0f) - expf(-4.0f * t / UI_SELECT_TIME));
@@ -529,7 +545,7 @@ void ui_menu_draw(const UiMenu *m)
         return;
     }
     int x0 = m->x + (int)tween_value(&m->slide);
-    float grow = 1.0f;
+    float grow = 1.0f, breath = ui_menu_breath(m);
     if (m->pulse_t < UI_SELECT_TIME)
         grow = 1.0f + expf(-4.0f) - expf(-4.0f * m->pulse_t / UI_SELECT_TIME);
     sceGuDisable(GU_DITHER);
@@ -554,7 +570,7 @@ void ui_menu_draw(const UiMenu *m)
                     picture_draw_ex(button, x0, y - (int)grow, 0, w, h, 0, 0, sw, MENU_BUTTON_H, BLEND_ALPHA,
                                     alpha_white(alpha), 0, 0, 0, 0);
                 picture_draw_ex(sel, x0, y - (int)grow, 0, w, h, 0, 0, sw, MENU_BUTTON_H, BLEND_ALPHA,
-                                alpha_white(alpha), 0, 0, 0, 0);
+                                alpha_white(alpha * breath), 0, 0, 0, 0);
             } else if (button) {
                 picture_draw(button, x0, y, 0, BLEND_ALPHA,
                              it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xCFCFCF : alpha_white(alpha), 0, 0);
@@ -571,7 +587,8 @@ void ui_menu_draw(const UiMenu *m)
                 ts.full_adv++;
                 ts.height++;
             }
-            ui_text(it->text, &ts, x0 + m->text_x + selected, y + ui_menu_text_y(st.height, selected), alpha);
+            ui_text(it->text, &ts, x0 + m->text_x + selected, y + ui_menu_text_y(st.height, selected),
+                    selected ? alpha * breath : alpha);
             if (it->value && m->value_x) {
                 TextStyle vs = m->style;
                 ui_text(it->value, &vs, x0 + m->value_x, ty, alpha);

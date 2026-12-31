@@ -569,13 +569,16 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
 
 - **The menus' buttons** (`CTopMenuWnd`, `FUN_08ad6634`, `FUN_08897248`): the text is at (8, 3), which is 3 pixels higher than the port had it. The cursor's button grows to the right only,
   from the button's top, with its text 1 larger, 1 to the right and 1 up. It stays dark while a popup or window has the keys. This holds for every screen with these menus.
+- **The chosen button breathes** (`ui_menu_breath`): its dark picture and text have an alpha of min(1, v + 0.7), where v falls from 1 to 0 in 0.3 s and rises back in 0.3 s (`FUN_0888f870`,
+  stepped by `FUN_0888fc48`). It starts with a rise from 0.3 when the menu opens. The end of `FUN_08896aec` switches it off (alpha 1) while the menu is without the keys and starts it again when
+  they come back. Every button has its own, all started together, so moving the cursor doesn't restart it. The hub's buttons (`CTopMenuWndRoot`, `FUN_08898d30`) never stop. The title screen's
+  menu has the same (`+0xB0`), off while its question is open (`FUN_088d7c54`).
 - **The Enemy / Friend popup** opens on Enemy with no row marked (`FUN_08824970`).
 - **The team cards' backgrounds** have two palettes, green and red (`FUN_08b579a0`); the port had asked for a second picture, which they don't have, so the Enemy's bar was green.
   Every team list and card uses green; the Enemy's card and the second team on the Replay Data screen are red.
 
 Compared with PPSSPP (2026-12-31): Matchmaking's window and the Test Program's (the off-map window, Test Time, the popups, Damage Settings, held and fresh keys).
 The menus' text (OKE Configuration) and the green team lists are compared too. Not compared: the Replay Data screen's red team.
-Still missing: the chosen row's slow change between dark and lighter while the menu has the keys (`FUN_0888f870`), seen in PPSSPP's top menus.
 Not checked against the new sizes: the white popups (part 0x99: Edit Chips, Software Setup, the Network Play lobby), which keep the places they were compared at before.
 In the game the first slide of Test Time starts 10 pixels nearer (the window is made for two digits); the port starts it at the full width.
 
