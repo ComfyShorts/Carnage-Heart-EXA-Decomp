@@ -5888,10 +5888,6 @@ static void oke_step(Oke *o, float dt)
     o->moved[0] += o->x - from[0];
     o->moved[1] += ground_at(o->battle, o->x, o->y) + o->motion.h - from[1];
     o->moved[2] += o->y - from[2];
-    if (o->x < OKE_RADIUS) o->x = OKE_RADIUS;
-    if (o->y < OKE_RADIUS) o->y = OKE_RADIUS;
-    if (o->x > FIELD - OKE_RADIUS) o->x = FIELD - OKE_RADIUS;
-    if (o->y > FIELD - OKE_RADIUS) o->y = FIELD - OKE_RADIUS;
     /* The weapon waits and shots run on the game's 30 Hz battle frames (CBattleScene's
      * update steps by the frame's own dt, 2/60 at the game's 30 fps; FUN_0883a3e8 lets a
      * slot shoot only when its wait was already 0 as the frame began). Stepped at the
