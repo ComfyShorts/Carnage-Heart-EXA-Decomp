@@ -2111,7 +2111,7 @@ static void draw_teams(void)
             break;
         int t = g.team_list[k], y = TEAM_Y + r * TEAM_PITCH;
         bool entered = pending_index(t) >= 0;
-        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, false);
+        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, true);
         if (entered) {
             ui_fill(TEAM_X + 2, y + 2, TEAM_CARD_W - 7, TEAM_PITCH - 9, 0x66000000);
             ui_frame(ui_part(0xB6), TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH - 1, 6, 1.0f);
@@ -2581,6 +2581,8 @@ static const char *key_guide(void)
     case MM_LIST:
         if (multi_list(g.list_kind))
             return S(g.pop.mark[g.pop.cursor] ? 0x75 : 0x74);
+        if (g.list_kind == POP_BARRICADE && g.pop.cursor == 0)
+            return S(0x78); /* "Input Off-Map Time Limit" */
         return NULL;
     case MM_STAGES: return S(g.stage_mark[g.stage_cursor] ? 0x77 : 0x76);
     case MM_CHART: return S(selected() >= 0 && rd(card(selected()) + C_FIXED) ? 0x7A : 0x79);

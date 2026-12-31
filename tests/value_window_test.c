@@ -37,6 +37,11 @@ static void number_window(void)
     w.value = 10;
     check("off map up held", num_wnd_move(&w, true, false, false, false), 10);
     check("off map up fresh", num_wnd_move(&w, true, false, true, false), 1);
+    check("off, was on", num_wnd_off_map_start(2, 1), 5);
+    check("off, was off", num_wnd_off_map_start(0, 3), 3);
+    /* the menus' button text, 12 high */
+    check("menu text y", ui_menu_text_y(12, false), 3);
+    check("menu selected text y", ui_menu_text_y(12, true), 2);
     /* Test Time: 30-300 by 10 */
     num_wnd_open(&w, 0x8C, 0x40, 0x50, NULL, NUM_WND_UNIT_S, 30, 300, 10, 120);
     check("time step", num_wnd_move(&w, true, false, true, false), 130);

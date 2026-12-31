@@ -323,6 +323,7 @@ static struct {
     UiPopup cond_popup;     /* Conditions */
     UiPopup field_popup;    /* Map Size or Barricade, whichever is open */
     int field_popup_id;     /* 1 Map Size, 2 Barricade */
+    int off_map_start;      /* what choosing Off sets the seconds off the map to */
     NumWnd number;          /* the off-map seconds or Test Time, whichever is open */
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
     int stage_cursor, stage_scroll;
@@ -2620,9 +2621,8 @@ static void update_save(void)
 /* The Test Program's popups and window, each opened on the current setting. */
 static void open_side_popup(void)
 {
-    g.side_popup.cursor = g.team_side;
+    g.side_popup.cursor = 0; /* FUN_08824970: on Enemy, and no row marked */
     memset(g.side_popup.mark, 0, sizeof g.side_popup.mark);
-    g.side_popup.mark[g.team_side] = true;
 }
 
 static void open_damage(void)
@@ -2659,6 +2659,9 @@ static void open_field_popup(int id)
         for (int i = 0; i < 3; i++)
             ui_popup_add(&g.field_popup, s_test(17 + i), 0x46);
         g.field_popup.cursor = savedata_test_barricade();
+        /* FUN_08829e58: the seconds the off-map window will open on, 5 when there is a
+         * barricade now */
+        g.off_map_start = num_wnd_off_map_start(g.field_popup.cursor, savedata_test_off_map());
     }
     g.field_popup.mark[g.field_popup.cursor] = true;
 }
@@ -2878,6 +2881,7 @@ static int update_field_popup(void)
         else
             savedata_set_test_barricade(r);             /* FUN_0887e378 */
         if (g.field_popup_id != 1 && r == 0) { /* Off: the seconds off the map */
+            savedata_set_test_off_map(g.off_map_start); /* kept even if the window is left with cross */
             open_off_map();
             push(SCR_OFF_MAP);
             return 1;
@@ -4457,6 +4461,11 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_FIELD_POPUP:
         ui_popup_draw(&g.field_popup);
+        if (top() == SCR_FIELD_POPUP && g.field_popup_id == 2 && g.field_popup.cursor == 0) {
+            /* FUN_0882b7e8, mode 0xC: "Input Off-Map Time Limit" while the cursor is on Off */
+            TextStyle kst = text_style(0, 6, 12, 12, 0, -1, 0xFFFFFFFF, 0);
+            key_guide_draw(s_test(0x38), ui_part(0xE0), &kst, 1, 0xCE, 1.0f);
+        }
         break;
     case SCR_OFF_MAP:
     case SCR_TEST_TIME:

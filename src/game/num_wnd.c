@@ -142,3 +142,8 @@ void num_wnd_draw(const NumWnd *w)
     }
     draw_alpha_set(1.0f);
 }
+
+int num_wnd_off_map_start(int barricade, int seconds)
+{
+    return barricade ? 5 : seconds;
+}

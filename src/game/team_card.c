@@ -178,12 +178,12 @@ static void draw_records(int team, int x, int y)
 
 int team_card_draw(int team, int number, int type, int x, int y, bool lit)
 {
-    /* FUN_08acb328: the background, frame 0 on a lit card */
+    /* FUN_08acb328: the background, palette 0 on a lit card (FUN_08b579a0) */
     Picture *bg = ui_part(type == TEAM_CARD_MEMBERS ? PART_BG_SHORT : PART_BG_WIDE);
     if (bg) {
-        picture_set_frame(bg, lit ? 0 : 1);
+        picture_set_palette(bg, lit ? 0 : 1);
         picture_draw(bg, x, y, 0, BLEND_ALPHA, WHITE, 0, 0);
-        picture_set_frame(bg, 0);
+        picture_set_palette(bg, -1);
     }
     if (number > 0) /* the arena's card with no team chosen has none (guess, FUN_08ad25cc) */
         draw_number(number, x, y);
@@ -217,8 +217,8 @@ int team_card_draw(int team, int number, int type, int x, int y, bool lit)
     return h;
 }
 
-/* Type 8 (FUN_08acacb8, the Test Program's CBattleInfoWnd): bm_can00 in frame 1 for
- * the Enemy (side 0) and frame 0 for the Friend, the header bm_enemy (0x2EF) or
+/* Type 8 (FUN_08acacb8, the Test Program's CBattleInfoWnd): bm_can00 in palette 1 for
+ * the Enemy (side 0) and palette 0 for the Friend, the header bm_enemy (0x2EF) or
  * bm_friend (0x2EE) as a 0x60 x 0xD rect at the layout's (0x24, 2) (FUN_08acc8d0),
  * the grid with the marks, "1 2 3" and the names, and the pictures; no number, name,
  * owner, emblem or records. */
@@ -227,9 +227,9 @@ int team_card_draw_battle(int side, int x, int y)
     int team = BATTLE_TEAM(side);
     Picture *bg = ui_part(PART_BG_SHORT);
     if (bg) {
-        picture_set_frame(bg, side == 0 ? 1 : 0);
+        picture_set_palette(bg, side == 0 ? 1 : 0);
         picture_draw(bg, x, y, 0, BLEND_ALPHA, WHITE, 0, 0);
-        picture_set_frame(bg, 0);
+        picture_set_palette(bg, -1);
     }
     rect(side == 0 ? 0x2EF : 0x2EE, x + 0x24, y + 2, 0, 0, 0x60, 0xD);
     draw_grid(team, x, y);
@@ -246,10 +246,10 @@ void team_card_draw_replay(bool friend_side, const char *team, const char *const
     Picture *bg = ui_part(PART_BG_SHORT);
     if (bg) {
         int pw = picture_width(bg), ph = picture_height(bg), w = TEAM_CARD_REPLAY_W;
-        picture_set_frame(bg, friend_side ? 0 : 1);
+        picture_set_palette(bg, friend_side ? 0 : 1);
         picture_draw_ex(bg, x, y, 0, w - 16, ph, 0, 0, w - 16, ph, BLEND_ALPHA, WHITE, 0, 0, 0, 0);
         picture_draw_ex(bg, x + w - 16, y, 0, 16, ph, pw - 16, 0, 16, ph, BLEND_ALPHA, WHITE, 0, 0, 0, 0);
-        picture_set_frame(bg, 0);
+        picture_set_palette(bg, -1);
     }
     TextStyle white = style(WHITE), dark = style(DARK);
     if (team && team[0])

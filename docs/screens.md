@@ -561,12 +561,20 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
 
 - **Keys:** up adds a step, down takes one away. A held key stops at an end, a fresh press there goes round to the other end. Left and right do nothing.
 - **Off the map:** circle keeps the number and closes the popup too. Cross closes only this window: the Barricade popup is back, and the barricade stays Off.
-  Matchmaking puts the number at 5 s when there was a barricade until then (`FUN_0894f0ec`); the Test Program keeps the save's number.
+  The number starts at 5 s when there was a barricade until then, else at the one set before (`FUN_08829e58`, Matchmaking `FUN_0894f0ec`).
+  While the popup's cursor is on "No Barricade" the button hint "Input Off-Map Time Limit" shows at the bottom left (test string 0x38, `FUN_0882b7e8`; Matchmaking 0x78).
 - **Look:** it slides in from its own width to the right and fades in, both in 1/12 s. The popup under it keeps its lit row, without the dark cursor bar.
 - **The grey popups** (`CPopupMenu`, `FUN_08a6fce8`) are 15 a row + 9 high, with the rows from + 4 and the text at + 5 in its row; their places count from the title height 0x18 (`FUN_0895ef4c`).
   The port had them 1 pixel too low and 5 too short, with the text 2 pixels too far right.
 
-Laid over the owner's PPSSPP shot of Matchmaking's window: every edge within half a PSP pixel. The Test Program's windows use the same code and the places above.
+- **The menus' buttons** (`CTopMenuWnd`, `FUN_08ad6634`, `FUN_08897248`): the text is at (8, 3), which is 3 pixels higher than the port had it. The cursor's button grows to the right only,
+  from the button's top, with its text 1 larger, 1 to the right and 1 up. It stays dark while a popup or window has the keys. This holds for every screen with these menus.
+- **The Enemy / Friend popup** opens on Enemy with no row marked (`FUN_08824970`).
+- **The team cards' backgrounds** have two palettes, green and red (`FUN_08b579a0`); the port had asked for a second picture, which they don't have, so the Enemy's bar was green.
+  Every team list and card uses green; the Enemy's card and the second team on the Replay Data screen are red.
+
+Compared with PPSSPP (2026-12-31): Matchmaking's window and the Test Program's (the off-map window, Test Time, the popups, Damage Settings, held and fresh keys).
+Not compared: the team lists and the Replay Data screen's red team.
 Not checked against the new sizes: the white popups (part 0x99: Edit Chips, Software Setup, the Network Play lobby), which keep the places they were compared at before.
 In the game the first slide of Test Time starts 10 pixels nearer (the window is made for two digits); the port starts it at the full width.
 

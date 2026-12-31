@@ -202,6 +202,8 @@ void ui_menu_update(UiMenu *m, float dt);
  * the cursor moved (the game plays sound 9). */
 bool ui_menu_input(UiMenu *m);
 void ui_menu_draw(const UiMenu *m);
+/* The text's y in a CTopMenuWnd button (FUN_08ad6634; FUN_08897248 for the selected one). */
+int ui_menu_text_y(int text_h, bool selected);
 int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */

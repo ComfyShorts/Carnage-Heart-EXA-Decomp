@@ -33,6 +33,10 @@ int num_wnd_update(NumWnd *w, float dt);
 void num_wnd_step(NumWnd *w, float dt);
 void num_wnd_draw(const NumWnd *w);
 
+/* The seconds off the map that choosing "No Barricade" sets: 5 when there was a barricade
+ * until then, else what was set (FUN_08829e58, FUN_0894f0ec). */
+int num_wnd_off_map_start(int barricade, int seconds);
+
 typedef struct NumWndLayout {
     int w, label_x, box_x, box_w, unit_x; /* from the window's left */
 } NumWndLayout;
