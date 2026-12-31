@@ -19,8 +19,8 @@ enum { TEAM_CARD_TOP = 2, TEAM_CARD_MEMBERS = 4 };
 #define TEAM_CARD_REPLAY_W 0xCC
 
 int team_card_height(int type);
-/* Team `team` (or -1) with `number` (1-16) at (x, y); `lit` picks the background's
- * first frame (the window's sub-type 1). Returns the height. */
+/* Team `team` (or -1) with `number` (1-16) at (x, y); `lit` picks the green
+ * background (the window's sub-type 1), else the red one. Returns the height. */
 int team_card_draw(int team, int number, int type, int x, int y, bool lit);
 /* The Test Program's card of a battle team (type 8): side 0 Enemy, 1 Friend.
  * Returns its height. */
@@ -28,7 +28,7 @@ int team_card_draw_battle(int side, int x, int y);
 
 /* The Replay Data screen's team panel (CReplayFileWnd FUN_08a59bc4: the drawer with
  * the layout at 0x08c26690, name (0x2C, 0x11), members (0x38, 0x2D), grid (8, 0x2F),
- * nothing else): bm_can00, 0xCC wide, in frame 0 (`friend_side`, green) or 1 (red), the team's
+ * nothing else): bm_can00, 0xCC wide, in palette 0 (`friend_side`, green) or 1 (red), the team's
  * name, "1 2 3" and up to three members' names, and the grid with their marks at
  * `spot` (-1 none). */
 void team_card_draw_replay(bool friend_side, const char *team, const char *const names[TEAM_CARD_REPLAY_MEMBERS],

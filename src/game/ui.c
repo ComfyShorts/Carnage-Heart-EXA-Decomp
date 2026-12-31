@@ -451,8 +451,9 @@ int ui_menu_id(const UiMenu *m)
 /* FUN_08ad77ec draws every button but the cursor's, then that one on top. A CBtnWnd
  * (FUN_08897248) draws its first picture with its text, tinted 0xCFCFCF when
  * disabled; once selected (FUN_088967c4 sets +0x3C) it draws the second picture
- * instead, growing over 0.1 s to 1/10 wider and 2 pixels taller about its centre. */
+ * over the first, both growing over 0.1 s to 1/10 wider (to the right) and 2 pixels taller. */
 #define UI_SELECT_TIME 0.1f
+#define MENU_BUTTON_H 0x14 /* the part of a CBtnWnd's pictures that is stretched */
 
 /* A CTopMenuWndRoot button (FUN_08898b84; draw FUN_08899078 with FUN_088999e4 and
  * FUN_08899e0c), drawn in list order (FUN_08ad99b8):
@@ -492,6 +493,11 @@ static void root_button(const UiMenu *m, const UiMenuItem *it, int x, int y, boo
     ui_text(it->text, &st, x + 0x22, y + 3, alpha * pulse);
 }
 
+int ui_menu_text_y(int text_h, bool selected)
+{
+    return (0x12 - text_h) / 2 - selected;
+}
+
 void ui_menu_draw(const UiMenu *m)
 {
     float alpha = tween_value(&m->fade);
@@ -523,14 +529,18 @@ void ui_menu_draw(const UiMenu *m)
         return;
     }
     int x0 = m->x + (int)tween_value(&m->slide);
-    float grow = SDL_min(m->pulse_t / UI_SELECT_TIME, 1.0f);
+    float grow = 1.0f;
+    if (m->pulse_t < UI_SELECT_TIME)
+        grow = 1.0f + expf(-4.0f) - expf(-4.0f * m->pulse_t / UI_SELECT_TIME);
     sceGuDisable(GU_DITHER);
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < m->count; i++) {
             if ((i == m->cursor) != (pass == 1))
                 continue;
             const UiMenuItem *it = &m->item[i];
-            bool selected = i == m->cursor && m->active;
+            /* The cursor's button stays selected while a popup or window over the menu has
+             * the keys: nothing in the game clears it (+0x48, FUN_08ad6718 / FUN_08ad67b4). */
+            bool selected = i == m->cursor;
             Picture *button = ui_part(it->button), *sel = ui_part(it->cursor);
             int y = m->y + i * m->pitch;
             int bh = button ? picture_height(button) : m->pitch;
@@ -538,10 +548,13 @@ void ui_menu_draw(const UiMenu *m)
             if (m->active) /* the port's mouse */
                 mouse_target(m, i, x0, y, bw, bh);
             if (selected && sel) {
-                int sw = picture_width(sel), sh = picture_height(sel);
-                int dx = (int)(grow * (float)sw / 20.0f), dy = (int)grow;
-                picture_draw_ex(sel, x0 - dx, y - dy + (bh - sh) / 2, 0, sw + 2 * dx, sh + 2 * dy, 0, 0, sw, sh,
-                                BLEND_ALPHA, alpha_white(alpha), 0, 0, 0, 0);
+                int sw = picture_width(sel);
+                int w = sw + (int)(grow * (float)sw / 20.0f * 2.0f), h = MENU_BUTTON_H + (int)(grow * 2.0f);
+                if (button) /* under the cursor's picture, stretched the same way */
+                    picture_draw_ex(button, x0, y - (int)grow, 0, w, h, 0, 0, sw, MENU_BUTTON_H, BLEND_ALPHA,
+                                    alpha_white(alpha), 0, 0, 0, 0);
+                picture_draw_ex(sel, x0, y - (int)grow, 0, w, h, 0, 0, sw, MENU_BUTTON_H, BLEND_ALPHA,
+                                alpha_white(alpha), 0, 0, 0, 0);
             } else if (button) {
                 picture_draw(button, x0, y, 0, BLEND_ALPHA,
                              it->disabled ? (uint32_t)(alpha * 255.0f) << 24 | 0xCFCFCF : alpha_white(alpha), 0, 0);
@@ -551,14 +564,20 @@ void ui_menu_draw(const UiMenu *m)
              * the style's colour */
             TextStyle st = m->style;
             st.color = selected ? m->selected_color : ui_game_color(9, 0xFF);
-            int th = st.height;
-            ui_text(it->text, &st, x0 + m->text_x, y + (bh - th) / 2, alpha);
+            /* The selected button's text is 1 larger and 1 to the right */
+            int ty = y + ui_menu_text_y(st.height, false);
+            TextStyle ts = st;
+            if (selected) {
+                ts.full_adv++;
+                ts.height++;
+            }
+            ui_text(it->text, &ts, x0 + m->text_x + selected, y + ui_menu_text_y(st.height, selected), alpha);
             if (it->value && m->value_x) {
                 TextStyle vs = m->style;
-                ui_text(it->value, &vs, x0 + m->value_x, y + (bh - th) / 2, alpha);
+                ui_text(it->value, &vs, x0 + m->value_x, ty, alpha);
             } else if (it->value) {
                 int w = ui_text_width(it->value, &st);
-                ui_text(it->value, &st, x0 + bw - 10 - w, y + (bh - th) / 2, alpha);
+                ui_text(it->value, &st, x0 + bw - 10 - w, ty, alpha);
             }
             if (it->is_new)
                 ui_pic(ui_part(PART_BF_NEW00), x0 + bw - 28, y - 4, alpha, false);
@@ -816,6 +835,11 @@ int ui_popup_rows(const UiPopup *p)
     return n;
 }
 
+int ui_popup_window_h(const UiPopup *p)
+{
+    return (POPUP_ROW + POPUP_GAP) * ui_popup_rows(p) - POPUP_GAP + 10;
+}
+
 void ui_popup_init(UiPopup *p, int x, int y, int w)
 {
     memset(p, 0, sizeof *p);
@@ -888,7 +912,13 @@ void ui_popup_frame_part(int part, int x, int y, int w, int h)
 void ui_popup_draw(const UiPopup *p)
 {
     int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
-    int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
+    /* CPopupMenu (FUN_08a6fce8): the window's height, the rows from + 4 and their text at
+     * + 5. The frame's picture ends in 4 rows of shadow, so 3 rows look 49 high in PPSSPP.
+     * The white lists (part 0x99) keep the places they were compared at (not checked
+     * against this since). */
+    bool grey = !p->frame_part || p->frame_part == 0x9B;
+    int h = grey ? ui_popup_window_h(p) : (POPUP_ROW + POPUP_GAP) * shown + 4;
+    int row_y = p->y + (grey ? 4 : 2), text_dx = p->text_dx ? p->text_dx : grey ? 5 : 7;
     ui_popup_frame_part(p->frame_part ? p->frame_part : 0x9B, p->x, p->y, p->w, h);
     mouse_block(p->x, p->y, p->w, h);
     uint32_t mark = p->mark_color ? p->mark_color : 0xFF98A88A;
@@ -903,7 +933,7 @@ void ui_popup_draw(const UiPopup *p)
      * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
     bool scrolls = shown < p->count;
     for (int r = 0; r < shown; r++) {
-        int i = top + r, rx = p->x + 8, ry = p->y + 2 + r * (POPUP_ROW + POPUP_GAP);
+        int i = top + r, rx = p->x + 8, ry = row_y + r * (POPUP_ROW + POPUP_GAP);
         bool on = i == p->cursor;
         /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
          * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
@@ -913,23 +943,23 @@ void ui_popup_draw(const UiPopup *p)
             if (p->mark[i])
                 ui_fill(rx, ry, p->w - 12, POPUP_ROW, mark);
             on = false;
-        } else if (p->mark[i] || on)
-            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
+        } else if (p->mark[i] || (on && !p->resting))
+            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on && !p->resting ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
-        ui_text(p->item[i], &st, rx + (p->text_dx ? p->text_dx : 7), ry + 1, 1.0f);
+        ui_text(p->item[i], &st, rx + text_dx, ry + 1, 1.0f);
     }
     if (p->slide && p->cursor >= 0 && p->cursor < p->count) {
         /* CListWnd's cursor window slides between rows (FUN_0893e2ac); the rows' text
          * under it is drawn white (FUN_0893e7f0 draws the rows next to the cursor a
          * second time through a mask, FUN_08b764a4(3)) */
-        int rx = p->x + 8, by = p->y + 2 + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
+        int rx = p->x + 8, by = row_y + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
         ui_fill(rx, by, p->w - 12, POPUP_ROW, 0xFF3F3F3F);
         sceGuScissor(rx, by, p->w - 12, POPUP_ROW);
         sceGuEnable(GU_SCISSOR_TEST);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
         for (int r = 0; r < shown; r++)
-            ui_text(p->item[top + r], &st, rx + (p->text_dx ? p->text_dx : 7),
-                    p->y + 2 + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
+            ui_text(p->item[top + r], &st, rx + text_dx,
+                    row_y + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
         sceGuScissor(0, 0, 480, 272);
         sceGuDisable(GU_SCISSOR_TEST);
     }

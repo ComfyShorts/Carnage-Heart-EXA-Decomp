@@ -85,7 +85,7 @@ Mode numbers are the game's (`FUN_0894bdec` update, the begin functions `FUN_089
 | 0xF | **Map** menu: Select Map, Map Size, Barricade; help 0x96 + item | `FUN_08952798` | ported |
 | 0x10 | Select Map: the map pictures, several can be picked (a random one is used per battle) | CStageSelectWnd +0x7C | ported (see gaps) |
 | 0x11 | Map Size: 180 / 360 / 540 m | popup +0x6C[6] | ported |
-| 0x12 / 0x13 | Barricade: No / Normal / Damaging, then the off-map time limit (1-10 s) | popup +0x6C[7], number box +0x74 | ported |
+| 0x12 / 0x13 | Barricade: No / Normal / Damaging; No opens the off-map time limit (1-10 s; 5 when there was a barricade until then). Both number boxes: "Number windows" in [screens.md](screens.md) | popup +0x6C[7], number box +0x74 | ported |
 | 0x14 | Damage Settings: Knock Down, Weapon Dam., Armor Dam., Obst. Dam. on / off | window +0x78 | ported |
 | 0x15 | Conditions: Durability Left %, Remaining OKEs, OKEs & Durability, Defeat Leader | popup +0x6C[8] | ported |
 | 0x16 | **Select Team**: the team cards; circle enters / unregisters a team (up to 16) | +0x68, `FUN_0894b92c` | ported |
@@ -228,9 +228,8 @@ large one adds the five limits, Entered Team, Match Time, Damage Settings and th
   arrows, Select Team's entered card (FUN_08acd6a4: darkened, lc_cur frame, bm_entry at
   (+0x55, +0x29)), the tournament tree's places (FUN_08adc718) and the Transfer Match
   Data count window (FUN_089456d0).
-- **Measured, not found in the code** (guess): popup heights (15 a row + 4) and row
-  colours (current value 0x98A88A, cursor 0x3F3F3F, both (111, 130, 120)); the number
-  boxes' label / strip places and height (0x28); the count window's place and size; the
+- **Measured, not found in the code** (guess): the popups' row
+  colours (current value 0x98A88A, cursor 0x3F3F3F, both (111, 130, 120)); the count window's place and size; the
   tree's team boxes (ts_hyo_fr_l with ts_hyo_kakoi round it) and VICTORY's place;
   Select Map's cursor (bm_selec, added); every animation.
 - **Read from the code in the second pass** (owner: "fix the stuff that's still different"):

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "num_wnd.h"
 #include "oke_param.h"
 #include "picture.h"
 #include "soft_angle.h"
@@ -21,10 +22,72 @@ static void check(const char *what, int got, int want)
     }
 }
 
+/* The Test Program's and Matchmaking's number windows (num_wnd.c). */
+static void number_window(void)
+{
+    NumWnd w;
+    NumWndLayout l;
+    /* seconds off the map: 1-10 by 1, both ends go round on a fresh press only */
+    num_wnd_open(&w, 0x8C, 0x82, 0x9E, "x", NUM_WND_UNIT_S, 1, 10, 1, 1);
+    check("off map opens on", w.value, 1);
+    check("off map down held", num_wnd_move(&w, false, true, false, false), 1);
+    check("off map down fresh", num_wnd_move(&w, false, true, false, true), 10);
+    check("off map up", num_wnd_move(&w, true, false, true, false), 2);
+    check("off map both", num_wnd_move(&w, true, true, true, true), 1);
+    w.value = 10;
+    check("off map up held", num_wnd_move(&w, true, false, false, false), 10);
+    check("off map up fresh", num_wnd_move(&w, true, false, true, false), 1);
+    check("off, was on", num_wnd_off_map_start(2, 1), 5);
+    check("off, was off", num_wnd_off_map_start(0, 3), 3);
+    /* the menus' button text, 12 high */
+    check("menu text y", ui_menu_text_y(12, false), 3);
+    check("menu selected text y", ui_menu_text_y(12, true), 2);
+    /* Test Time: 30-300 by 10 */
+    num_wnd_open(&w, 0x8C, 0x40, 0x50, NULL, NUM_WND_UNIT_S, 30, 300, 10, 120);
+    check("time step", num_wnd_move(&w, true, false, true, false), 130);
+    w.value = 300;
+    check("time up fresh", num_wnd_move(&w, true, false, true, false), 30);
+    /* a value off the tens keeps its own grid (FUN_089e306c); outside the ends it is cut */
+    num_wnd_open(&w, 0, 0, 0, NULL, NUM_WND_UNIT_S, 30, 300, 10, 125);
+    check("grid min", w.min, 35);
+    check("grid max", w.max, 295);
+    num_wnd_open(&w, 0, 0, 0, NULL, NUM_WND_UNIT_S, 1, 10, 1, 0);
+    check("zero in the save", w.value, 1);
+    /* it slides in from the right and fades in over 1/12 s */
+    check("slide start", (int)tween_value(&w.slide), 1);
+    check("fade start", (int)(tween_value(&w.fade) * 100), 0);
+    for (int i = 0; i < 6; i++)
+        num_wnd_step(&w, 1.0f / 60.0f);
+    check("slide end", (int)(tween_value(&w.slide) * 100), 0);
+    check("fade end", (int)(tween_value(&w.fade) * 100), 100);
+    /* FUN_089e2b14: no label, 3 digits and "s" (0xC wide): it outgrows 0x50 */
+    num_wnd_layout(30, 300, 0x50, 0, 0xC, &l);
+    check("time box x", l.box_x, 0x1C);
+    check("time box w", l.box_w, 42);
+    check("time unit x", l.unit_x, 0x1C + 41);
+    check("time window w", l.w, 0x1C + 41 + 0xC + 0x10);
+    /* a label in a wider window: label, box and unit all go right */
+    num_wnd_layout(1, 10, 200, 90, 0xC, &l);
+    check("label window w", l.w, 200);
+    check("label unit x", l.unit_x, 200 - 0x10 - 0xC);
+    check("label box x", l.box_x, 200 - 0x10 - 0xC - 31);
+    check("label x", l.label_x, l.box_x - 90 - 4);
+    /* it sits 0xC under the Barricade popup's window, 3 rows = 54 high */
+    UiPopup p;
+    ui_popup_init(&p, 0x8C, 0x40, 0x9E);
+    for (int i = 0; i < 3; i++)
+        ui_popup_add(&p, "", 0);
+    check("popup window h", ui_popup_window_h(&p), 54);
+    p.count = 16;
+    p.max_h = 0xC6; /* a long list: 13 rows */
+    check("long popup window h", ui_popup_window_h(&p), 204);
+}
+
 int main(int argc, char **argv)
 {
     bool verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
     int x, w;
+    number_window();
     /* Number of OKEs: 1..3, no visible unit: a 1-digit box (0x16) pushed right so it
      * ends 0x10 inside the window */
     param_num_box_layout(1, 3, 0, &x, &w);

@@ -35,6 +35,7 @@
 #include "numeric.h"
 #include "mouse.h"
 #include "netplay_net.h"
+#include "num_wnd.h"
 #include "osk.h"
 #include "pad.h"
 #include "picture.h"
@@ -338,7 +339,7 @@ typedef enum {
 enum { POP_OKE, POP_WEAPON, POP_TEAM, POP_CPU, POP_CHIP, POP_MATCH, POP_SIZE, POP_BARRICADE, POP_COND, POPUPS };
 enum { ASK_DELETE, ASK_FIX, ASK_START, ASK_STOP, ASK_FINISH };
 
-#define TITLE_H 0x19 /* the title stack's height (FUN_0895ef4c), as the port's popups use it */
+#define TITLE_H UI_TITLE_H /* the title stack's height (FUN_0895ef4c) */
 #define CARD_SMALL_W 0xD2
 #define CARD_SMALL_H 0x53
 #define CARD_LARGE_W 0xFD
@@ -349,7 +350,7 @@ static struct {
     UiMenu top, rules, limit, field, transfer;
     UiPopup pop;
     int list_kind;
-    int number, number_min, number_max; /* the number box's value */
+    NumWnd num; /* the number box */
     bool number_offmap;
     DamageWnd damage;
     int card_cursor, card_scroll;
@@ -566,16 +567,15 @@ static void open_number(bool offmap)
 {
     int i = selected();
     g.number_offmap = offmap;
-    if (offmap) { /* +0x74 under the barricade popup: 1-10 s (FUN_0887e338) */
-        g.number = (int)rdf(reg(i) + R_OFFMAP);
-        g.number_min = 1;
-        g.number_max = 10;
-    } else { /* +0x70: 30-300 s (FUN_0887e2f8) */
-        g.number = (int)rdf(reg(i) + R_TIME);
-        g.number_min = 30;
-        g.number_max = 300;
-    }
-    g.number = SDL_clamp(g.number, g.number_min, g.number_max);
+    if (offmap) { /* +0x74 under the barricade popup (0xC below it): 1-10 s (FUN_0887e338) */
+        memset(g.pop.mark, 0, sizeof g.pop.mark); /* the popup stays, "No Barricade" lit */
+        g.pop.mark[0] = true;
+        g.pop.resting = true;
+        num_wnd_open(&g.num, 0x8C, g.pop.y + ui_popup_window_h(&g.pop) + 0xC, 0, S(0x2B), NUM_WND_UNIT_S, 1, 10, 1,
+                     (int)rdf(reg(i) + R_OFFMAP));
+    } else /* +0x70: 30-300 s in tens (FUN_08954ce0, FUN_0887e2f8) */
+        num_wnd_open(&g.num, 0x8C, TITLE_H + 0x28, 0x50, NULL, NUM_WND_UNIT_S, 30, 300, 10,
+                     (int)rdf(reg(i) + R_TIME));
     g.mode = MM_NUMBER;
 }
 
@@ -1041,11 +1041,11 @@ static void update_list(void)
     case POP_MATCH: wr(card(i) + C_STYLE, r); break;
     case POP_SIZE: wrf(rg + R_SIZE, 180.0f * (float)(r + 1)); break;
     case POP_BARRICADE: /* mode 0x12 -> 0x13: without a barricade, then the off-map time limit */
+        if (r == 0 && rd(rg + R_BARRICADE) != 0)
+            wrf(rg + R_OFFMAP, 5.0f); /* FUN_0894f0ec: 5 s when there was a barricade until now */
         wr(rg + R_BARRICADE, r);
         if (r != 0)
             break;
-        memset(g.pop.mark, 0, sizeof g.pop.mark); /* the popup stays, the choice lit */
-        g.pop.mark[r] = true;
         open_number(true);
         return;
     case POP_COND: wr(rg + R_COND, r); break;
@@ -1053,34 +1053,19 @@ static void update_list(void)
     close_list_to_menu();
 }
 
-/* CNumberInput (FUN_089e10e0): the port steps the value with up / down (1) and left /
- * right (10), circle keeps it, cross drops it (the game's digit-by-digit editing isn't
- * traced: guess). */
-static void update_number(void)
+/* CNumListWnd (num_wnd.c): circle keeps the number, cross drops it. The off-map box
+ * opens over the barricade popup (mode 0x13): circle closes both, cross only the box
+ * (FUN_0894f2d4). */
+static void update_number(float dt)
 {
-    int old = g.number, hit;
-    if (mouse_take(&g.number, &hit)) /* port: the arrows (hit 0 up, 1 down) */
-        g.number += hit == 0 ? 1 : -1;
-    else if (pad_repeat(PSP_CTRL_UP))
-        g.number++;
-    else if (pad_repeat(PSP_CTRL_DOWN))
-        g.number--;
-    else if (pad_repeat(PSP_CTRL_RIGHT))
-        g.number += 10;
-    else if (pad_repeat(PSP_CTRL_LEFT))
-        g.number -= 10;
-    g.number = SDL_clamp(g.number, g.number_min, g.number_max);
-    if (g.number != old)
-        sound_se(SE_CURSOR, 1.0f);
-    Mode back = g.number_offmap ? MM_FIELD : MM_RULES;
-    if (pad_pressed(PSP_CTRL_CIRCLE)) {
-        sound_se(SE_DECIDE, 1.0f);
-        wrf(reg(selected()) + (g.number_offmap ? R_OFFMAP : R_TIME), (float)g.number);
-        g.mode = back;
-    } else if (pad_pressed(PSP_CTRL_CROSS)) {
-        sound_se(SE_CANCEL, 1.0f);
-        g.mode = back;
-    }
+    int r = num_wnd_update(&g.num, dt);
+    if (r < 0)
+        return;
+    sound_se(r ? SE_DECIDE : SE_CANCEL, 1.0f);
+    if (r)
+        wrf(reg(selected()) + (g.number_offmap ? R_OFFMAP : R_TIME), (float)g.num.value);
+    g.pop.resting = false;
+    g.mode = !g.number_offmap ? MM_RULES : r ? MM_FIELD : MM_LIST;
 }
 
 /* CDamageSettingWnd (damage_wnd.c): circle keeps the switches, cross drops them. */
@@ -1613,7 +1598,7 @@ int matchmake_update(float dt)
     case MM_RULES: update_rules(); break;
     case MM_LIMIT: update_limit(); break;
     case MM_LIST: update_list(); break;
-    case MM_NUMBER: update_number(); break;
+    case MM_NUMBER: update_number(dt); break;
     case MM_FIELD: update_field(); break;
     case MM_STAGES: update_stages(); break;
     case MM_DAMAGE: update_damage(dt); break;
@@ -1760,7 +1745,7 @@ size_t matchmake_net_fill(void *out, size_t max)
     u.damage_row = (int8_t)g.damage.row;
     for (int d = 0; d < DAMAGE_ROWS; d++)
         u.damage_on[d] = g.damage.on[d];
-    u.number = (int16_t)g.number;
+    u.number = (int16_t)g.num.value;
     u.card_cursor = (int8_t)g.card_cursor;
     u.card_scroll = (int8_t)g.card_scroll;
     u.team_cursor = (int8_t)g.team_cursor;
@@ -1824,7 +1809,8 @@ void matchmake_net_apply(const void *data, size_t size)
     bool enter = m != g.mode || (m == MM_LIST && u.list_kind != g.list_kind) ||
                  (m == MM_ASK && SDL_strcmp(u.question, s_net.question) != 0) ||
                  (m == MM_MESSAGE && (!g.message || SDL_strcmp(u.message, g.message) != 0));
-    bool deeper = m != MM_TOP && !(m == MM_RULES && (g.mode == MM_LIMIT || g.mode == MM_FIELD));
+    bool deeper = m != MM_TOP && !(m == MM_RULES && (g.mode == MM_LIMIT || g.mode == MM_FIELD)) &&
+                  !(m == MM_LIST && g.mode == MM_NUMBER);
     if (enter) {
         switch (m) {
         case MM_TOP: ui_menu_open(&g.top); break;
@@ -1832,7 +1818,13 @@ void matchmake_net_apply(const void *data, size_t size)
         case MM_LIMIT: if (g.mode == MM_RULES) ui_menu_open(&g.limit); break;
         case MM_FIELD: if (g.mode == MM_RULES) ui_menu_open(&g.field); break;
         case MM_LIST: if (selected() >= 0) open_list(u.list_kind); break;
-        case MM_NUMBER: if (selected() >= 0) open_number(u.number_offmap != 0); break;
+        case MM_NUMBER:
+            if (selected() >= 0) {
+                if (u.number_offmap)
+                    open_list(POP_BARRICADE);
+                open_number(u.number_offmap != 0);
+            }
+            break;
         case MM_STAGES: if (selected() >= 0) open_stages(); break;
         case MM_TEAMS: if (selected() >= 0) open_teams(); break;
         case MM_DAMAGE: {
@@ -1874,7 +1866,7 @@ void matchmake_net_apply(const void *data, size_t size)
     g.damage.row = u.damage_row;
     for (int d = 0; d < DAMAGE_ROWS; d++)
         g.damage.on[d] = u.damage_on[d] != 0;
-    g.number = u.number;
+    g.num.value = u.number;
     g.card_cursor = u.card_cursor;
     g.card_scroll = u.card_scroll;
     g.team_cursor = u.team_cursor;
@@ -1909,6 +1901,8 @@ void matchmake_net_tick(float dt)
         tween_step(&g.ask.fade, dt);
         g.ask.pulse_t += dt;
     }
+    if (g.mode == MM_NUMBER)
+        num_wnd_step(&g.num, dt);
 }
 
 /* ---- drawing ---- */
@@ -2117,7 +2111,7 @@ static void draw_teams(void)
             break;
         int t = g.team_list[k], y = TEAM_Y + r * TEAM_PITCH;
         bool entered = pending_index(t) >= 0;
-        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, false);
+        team_card_draw(t, t + 1, TEAM_CARD_TOP, TEAM_X, y, true);
         if (entered) {
             ui_fill(TEAM_X + 2, y + 2, TEAM_CARD_W - 7, TEAM_PITCH - 9, 0x66000000);
             ui_frame(ui_part(0xB6), TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH - 1, 6, 1.0f);
@@ -2481,73 +2475,6 @@ static void draw_counts(void)
     }
 }
 
-/* The number boxes: CNumListWnd (Create FUN_089e10e0 from the rules flow) with the
- * popup frame 0x9B, sd_num1 digits (0x5C), the sd_wind4 strip (0x53), bf_cnt_u / bf_cnt_d
- * (0xA3 / 0xA4) and unit 0xB of sd_tani0 ("s", FUN_089e14e0): Match Time at
- * (0x8C, title + 0x28) with no label, the off-map time under the barricade popup
- * (popup bottom + 0xC) with "Off-Map Time Limit" (0x2B). The digit strip is drawn as
- * Ammo Amount's (oke_menu.c); the label / strip places and the window's height are
- * measured from the owner's PPSSPP shots (guess: the layout function isn't traced). */
-static void draw_number(void)
-{
-    int x = 0x8C, y = TITLE_H + 0x28;
-    const char *label = NULL;
-    if (g.number_offmap) {
-        y = g.pop.y + (14 + 1) * g.pop.count - 1 + 10 + 0xC;
-        label = S(0x2B);
-    }
-    TextStyle st = text_style(0, 6, 12, 12, 0, 0, 0xFF404040, 0);
-    int lw = label ? ui_text_width(label, &st) : 0;
-    int digits = 1;
-    for (int v = g.number_max; v >= 10; v /= 10)
-        digits++;
-    int nw = digits * 10 + 0xC, nh = 0x12, nx = label ? lw + 0x20 : 0x18, ny = 0xB;
-    int uu = 0x1C, uv = 0xC, uw = 0xC, uh = 0xB;
-    if (gamedata_available()) {
-        uint32_t r = gamedata_word(0x0043CC60u + 4u * 0xBu, 0); /* 0x08c40c60 */
-        uu = (int)(r & 0xFF), uv = (int)(r >> 8 & 0xFF), uw = (int)(r >> 16 & 0xFF), uh = (int)(r >> 24);
-    }
-    int w = nx + nw - 1 + uw + 0x10, h = 0x28;
-    ui_popup_frame(x, y, w, h);
-    if (label)
-        ui_text(label, &st, x + 0x1C, y + ny + (nh - st.height) / 2, 1.0f);
-    int bx = x + nx, by = y + ny;
-    Picture *bg = ui_part(0x53);
-    if (bg) {
-        picture_draw_ex(bg, bx, by, 0, 4, nh, 0, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-        picture_draw_ex(bg, bx + 4, by, 0, nw - 8, nh, 4, 0, nw - 8 < 0x2B ? nw - 8 : 0x23, nh, BLEND_ALPHA,
-                        0xFFFFFFFF, 0, 0, 0, 0);
-        picture_draw_ex(bg, bx + nw - 4, by, 0, 4, nh, 0x27, 0, 4, nh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    } else {
-        ui_fill(bx, by, nw, nh, 0xFF606060);
-    }
-    Picture *num = ui_part(0x5C);
-    int dx = bx + 6, dy = by + (nh - 0xB) / 2, p = 1;
-    for (int k = 1; k < digits; k++)
-        p *= 10;
-    bool started = false;
-    for (; p > 0; p /= 10, dx += 10) {
-        int d = g.number / p % 10;
-        if (started || d > 0 || p == 1) {
-            if (num)
-                picture_draw_rect(num, dx, dy, 0, d * 10, 0, 10, 0xB, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-            started = true;
-        }
-    }
-    Picture *unit = ui_part(0x55);
-    if (unit && uw > 0)
-        picture_draw_rect(unit, bx + nw - 1, by + (nh - uh) / 2, 0, uu, uv, uw, uh, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
-    int ax = bx + (nw - 0xB) / 2;
-    if (g.number < g.number_max) {
-        ui_pic(ui_part(0xA3), ax, by - 8, 1.0f, false);
-        mouse_target(&g.number, 0, ax - 4, by - 10, 0xB + 8, 10); /* port: mouse */
-    }
-    if (g.number > g.number_min) {
-        ui_pic(ui_part(0xA4), ax, by + nh, 1.0f, false);
-        mouse_target(&g.number, 1, ax - 4, by + nh, 0xB + 8, 10);
-    }
-}
-
 /* Select Map (CStageSelectWnd at (0, 0x50)): the available maps' pictures in a row,
  * the marked ones framed, the name across the screen under them. */
 static void draw_stages(void)
@@ -2654,6 +2581,8 @@ static const char *key_guide(void)
     case MM_LIST:
         if (multi_list(g.list_kind))
             return S(g.pop.mark[g.pop.cursor] ? 0x75 : 0x74);
+        if (g.list_kind == POP_BARRICADE && g.pop.cursor == 0)
+            return S(0x78); /* "Input Off-Map Time Limit" */
         return NULL;
     case MM_STAGES: return S(g.stage_mark[g.stage_cursor] ? 0x77 : 0x76);
     case MM_CHART: return S(selected() >= 0 && rd(card(selected()) + C_FIXED) ? 0x7A : 0x79);
@@ -2813,7 +2742,7 @@ void matchmake_draw(void)
             ui_menu_draw(&g.field);
             draw_info(4);
             ui_popup_draw(&g.pop);
-            draw_number();
+            num_wnd_draw(&g.num);
             break;
         }
         ui_menu_draw(&g.rules);
@@ -2821,7 +2750,7 @@ void matchmake_draw(void)
         if (m == MM_DAMAGE)
             draw_damage();
         if (m == MM_NUMBER)
-            draw_number();
+            num_wnd_draw(&g.num);
         break;
     case MM_LIMIT:
         ui_menu_draw(&g.limit);

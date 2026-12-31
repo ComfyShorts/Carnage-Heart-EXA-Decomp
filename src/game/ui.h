@@ -72,6 +72,7 @@ typedef struct Tween {
 } Tween;
 
 #define UI_TWEEN_TIME (1.0f / 6.0f) /* DAT_08be7bc4 */
+#define UI_TITLE_H 0x18 /* the title bands' height (FUN_0895ef4c): the popups' y counts from it */
 #define UI_OPEN_TIME (1.0f / 12.0f) /* 0x3daaaaab in FUN_08ad6f98, DAT_08bc60e0 in FUN_08ad9630 */
 
 void tween_start(Tween *tw, float from, float to, float duration);
@@ -201,6 +202,8 @@ void ui_menu_update(UiMenu *m, float dt);
  * the cursor moved (the game plays sound 9). */
 bool ui_menu_input(UiMenu *m);
 void ui_menu_draw(const UiMenu *m);
+/* The text's y in a CTopMenuWnd button (FUN_08ad6634; FUN_08897248 for the selected one). */
+int ui_menu_text_y(int text_h, bool selected);
 int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */
@@ -233,7 +236,7 @@ typedef struct UiPopup {
      * a multi-choice list are drawn with the popup's colour behind them. */
     bool mark[UI_POPUP_MAX];
     /* 0 for the defaults: the frame part (0x9B), the marked rows' colour (0xFF98A88A,
-     * CPopupMenu's Create argument) and the text's x in its row (7). The Edit Chips
+     * CPopupMenu's Create argument) and the text's x in its row (5; 7 on part 0x99). The Edit Chips
      * value lists use part 0x99, Assign Button marks in 0xFFC79F83 (FUN_08a8c4bc), and
      * CListWnd (FUN_0893e3b4) puts its text 5 nearer the row's left (text_dx 5). */
     int frame_part;
@@ -243,6 +246,9 @@ typedef struct UiPopup {
      * row `cursor_at` (a fraction while it moves) and the white text is cut to it. */
     bool slide;
     float cursor_at;
+    /* Shown under another window (its +0x44 off, FUN_0882a0a0): the cursor's bar isn't
+     * drawn, its row's text stays white (PPSSPP's Barricade popup under the off-map box). */
+    bool resting;
 } UiPopup;
 
 void ui_popup_init(UiPopup *p, int x, int y, int w);
@@ -257,6 +263,9 @@ void ui_popup_frame(int x, int y, int w, int h);
 void ui_popup_frame_part(int part, int x, int y, int w, int h);
 /* The rows drawn at once (all of them without max_h). */
 int ui_popup_rows(const UiPopup *p);
+/* CPopupMenu's own height (FUN_08a6fce8: 15 a row - 1 + 10), what the game lays other
+ * windows out by. */
+int ui_popup_window_h(const UiPopup *p);
 
 /* ---- Yes/No question ---- */
 
