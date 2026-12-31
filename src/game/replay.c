@@ -111,7 +111,7 @@ void replay_record_second(const Battle *b)
         const Oke *o = &b->oke[i];
         ReplaySecond *c = &g_cur[i];
         /* FUN_08861a30: HP percent (0 once destroyed), the lock, the place and facing */
-        float hp = o->hp > 0 && o->hp_max > 0 ? 100.0f * (float)o->hp / (float)o->hp_max : 0.0f;
+        float hp = oke_alive(o) && o->hp_max > 0 ? 100.0f * (float)o->hp / (float)o->hp_max : 0.0f;
         if (hp > 100.0f)
             hp = 100.0f;
         int lock = o->locked && o->target >= 0 && o->target < MAX_OKES ? o->target : 7;
@@ -234,6 +234,8 @@ void replay_clear(void)
 #define OLD_SETUP_SIZE3 ((uint32_t)offsetof(BattleSetup, battle_seed_set))
 /* Replays saved before BattleSetup had the enemies' return. */
 #define OLD_SETUP_SIZE4 ((uint32_t)offsetof(BattleSetup, enemies_return))
+/* Replays saved before BattleSetup had the off-map limit. */
+#define OLD_SETUP_SIZE5 ((uint32_t)offsetof(BattleSetup, off_map_limit))
 #define OKE_SIZE (12u + (uint32_t)sizeof(OkeDataBase))
 
 static void put32(uint8_t **p, uint32_t v)
@@ -349,7 +351,8 @@ bool replay_from_file(Replay *r, const uint8_t *data, size_t size)
     p += 48;
     uint32_t setup_size = get32(&p);
     if (setup_size != sizeof(BattleSetup) && setup_size != OLD_SETUP_SIZE && setup_size != OLD_SETUP_SIZE2 &&
-        setup_size != OLD_SETUP_SIZE3 && setup_size != OLD_SETUP_SIZE4)
+        setup_size != OLD_SETUP_SIZE3 && setup_size != OLD_SETUP_SIZE4 &&
+        setup_size != OLD_SETUP_SIZE5)
         return false;
     size_t header = HEADER_BASE + setup_size;
     uint32_t count = get32(&p);

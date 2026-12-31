@@ -290,7 +290,7 @@ typedef struct NetUi {
     uint8_t damage_on[4];
     int8_t stage_cursor, stage_scroll, screen_ask_cursor, ask_kind;
     uint32_t stages;    /* the stages the host's save has (bit per stage) */
-    int8_t stage, barricade, condition;
+    int8_t stage, barricade, off_map, condition;
     uint8_t damage_keep; /* the damage switches kept (bit per row) */
     int16_t map_size, time;
     int8_t member[2][3], spot[2][3];
@@ -301,7 +301,7 @@ typedef struct NetUi {
     int8_t arena_cursor, opponent, opp_first, opp_top, opp_row;
     int8_t arena_team, team_cursor, team_scroll; /* arena_team: a team card, -1 none */
 } NetUi;
-#define NET_UI_VERSION 3
+#define NET_UI_VERSION 4
 _Static_assert(sizeof(NetUi) <= NETBATTLE_UI_MAX, "NetUi must fit the UI message");
 enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION, LAUNCH_MATCH };
 #define NET_ARENA_TEAMS 2
@@ -980,6 +980,7 @@ static void net_fill_ui(void)
     u->ask_kind = (int8_t)g.ask_kind;
     u->stage = (int8_t)savedata_test_stage();
     u->barricade = (int8_t)savedata_test_barricade();
+    u->off_map = (int8_t)savedata_test_off_map();
     u->condition = (int8_t)savedata_test_condition();
     u->map_size = (int16_t)savedata_test_map_size();
     u->time = (int16_t)savedata_test_time();
@@ -1146,6 +1147,7 @@ static void net_apply(const NetUi *u)
     /* the settings and the teams first: the screens open on them */
     savedata_set_test_stage(u->stage);
     savedata_set_test_barricade(u->barricade);
+    savedata_set_test_off_map(u->off_map);
     savedata_set_test_condition(u->condition);
     savedata_set_test_map_size(u->map_size);
     savedata_set_test_time(u->time);
@@ -1352,10 +1354,10 @@ void battle_menu_battle_ended(const Battle *b)
             const Oke *o = &b->oke[i];
             if (o->side != side)
                 continue;
-            float hp = o->hp > 0 && o->hp_max > 0 ? (float)o->hp / (float)o->hp_max : 0.0f;
+            float hp = oke_alive(o) && o->hp_max > 0 ? (float)o->hp / (float)o->hp_max : 0.0f;
             sum += hp > 1.0f ? 1.0f : hp;
             n++;
-            r.okes_left[side] += o->hp > 0;
+            r.okes_left[side] += !o->wrecked;
         }
         r.durability[side] = n ? sum / (float)n * 100.0f : 0.0f;
         r.leader_down[side] = b->leader_down[side];
@@ -1750,6 +1752,7 @@ static void build_test_battle(int own)
     s->map_size = saved_size == 180 || saved_size == 360 || saved_size == 540 ? stage_size(stage, map_size_index())
                                                                                : (float)saved_size;
     s->barricade = savedata_test_barricade();
+    s->off_map_limit = (float)savedata_test_off_map();
     s->condition = savedata_test_condition();
     for (int d = 0; d < DAMAGE_ROWS; d++)
         s->damage_off[d] = !savedata_test_damage(d);
@@ -1799,6 +1802,9 @@ static void build_arena_battle(void)
     s->map_size = stage_size(s->stage, 2);
     s->condition = arena_condition(g.opponent); /* +0x11C (FUN_0887e1f4): 4 in every record */
     s->barricade = arena_barricade(g.opponent); /* +0x120 -> CBattleParam (FUN_0887e378) */
+    s->off_map_limit = arena_float(g.opponent, 0x118); /* (FUN_0887e338: 1-10) */
+    if (!(s->off_map_limit >= 1.0f && s->off_map_limit <= 10.0f))
+        s->off_map_limit = 1.0f;
     s->arena = true;
     s->kind = BKIND_ARENA; /* FUN_088098e0 */
     SDL_Log("[battle-menu] Battle Arena: %s (%d) vs %s (%d) on stage %d (map %02d), %.0f s", s->team_label[0],
@@ -1838,6 +1844,7 @@ static void build_match_battle(const MatchBattle *mb)
     s->time_limit = mb->time_limit;
     s->map_size = stage_size(s->stage, SDL_clamp((int)mb->map_size / 180 - 1, 0, 2));
     s->barricade = mb->barricade;
+    s->off_map_limit = mb->off_map_limit;
     s->condition = mb->condition;
     for (int d = 0; d < DAMAGE_ROWS; d++)
         s->damage_off[d] = !mb->damage_on[d];
@@ -1908,6 +1915,9 @@ static void build_mission_record(int rec)
     s->map_size = stage_size(s->stage, 2);
     s->condition = SDL_clamp((int)gamedata_word(base + 0x11C, 4), 0, 6); /* FUN_0887e1f4 */
     s->barricade = SDL_clamp((int)gamedata_word(base + 0x120, 1), 0, 2);
+    tw = gamedata_word(base + 0x118, 0);
+    memcpy(&t, &tw, sizeof t);
+    s->off_map_limit = t >= 1.0f && t <= 10.0f ? t : 1.0f; /* FUN_0887e338 */
     s->enemies_return = gamedata_word(base + 0x124, 0) == 1; /* with FUN_0887e288's 30 s */
     s->arena = true;
     /* CBattleMissionFlow sets kind 6 (FUN_08819478), whose menu has Quit. The owner's

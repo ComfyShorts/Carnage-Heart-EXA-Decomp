@@ -47,6 +47,7 @@ typedef struct ResultOke {
     OkeDataBase rec;
     char label[48];
     float hp; /* +0xD8: the durability left, 0-1 (FUN_0883d774) */
+    bool escaped; /* +0x1FC: FUN_0883e1bc, out of play but not destroyed */
 } ResultOke;
 
 static struct {
@@ -81,7 +82,8 @@ void battle_result_capture(const Battle *b, const BattleSetup *setup)
             if (r->hp > 1.0f)
                 r->hp = 1.0f;
             snprintf(r->label, sizeof r->label, "%s", setup->oke[side][o->member].label);
-            sum += r->hp;
+            r->escaped = o->escaped;
+            sum += o->wrecked ? 0.0f : r->hp;
             n++;
         }
         g.average[side] = n ? sum / (float)n : 0.0f;
@@ -138,7 +140,8 @@ static Picture *bs_part(const char *name)
 
 /* FUN_088c04f4 with mode 1: the card (dark when broken), the durability bar
  * (oc_hpbar's 0x71 x 0xB in the game's colour 0, 10 when broken) filled to the
- * percent (1-100 while alive) in 0xFF1FC3BF, 4 high, and BROKEN on a wreck. */
+ * percent (1-100 while alive) in 0xFF1FC3BF, 4 high, BROKEN on a wreck and ESCAPE on an
+ * OKE that left the field (its card and bar stay as they are). */
 static void draw_card(const ResultOke *r, int slot, int x, int y)
 {
     bool broken = r->hp <= 0.0f;
@@ -156,6 +159,10 @@ static void draw_card(const ResultOke *r, int slot, int x, int y)
         Picture *p = ui_part(PART_BROKEN);
         if (p)
             picture_draw(p, x + 0x18, y + 0x24, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+    } else if (r->escaped) {
+        Picture *p = ui_part(PART_ESCAPE);
+        if (p)
+            picture_draw(p, x + 0x12, y + 0x1E, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     }
 }
 

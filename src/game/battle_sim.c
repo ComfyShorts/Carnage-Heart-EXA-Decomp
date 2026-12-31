@@ -82,7 +82,7 @@ static Oke *nearest_enemy(const Oke *o, bool live)
     float bd = 0.0f;
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
-        if (e->side == o->side || (live && e->hp <= 0))
+        if (e->side == o->side || (live && !oke_alive(e)))
             continue;
         float d = hypotf(e->x - o->x, e->y - o->y);
         if (!best || d < bd) {
@@ -112,7 +112,7 @@ static Oke *current_target(Oke *o)
 static Oke *target_of(Oke *o)
 {
     Oke *c = current_target(o);
-    if (c && c->hp > 0)
+    if (c && oke_alive(c))
         return c;
     Oke *e = nearest_enemy(o, true);
     return e ? e : nearest_enemy(o, false);
@@ -821,7 +821,7 @@ static int do_attack(PgChipTarget *t, int kind)
         Oke *pick = NULL, *lk = lock_of(o);
         Battle *b = o->battle;
         float best = 0.0f;
-        if (lk && lk->hp > 0 && hypotf(lk->x - o->x, lk->y - o->y) <= 50.0f &&
+        if (lk && oke_alive(lk) && hypotf(lk->x - o->x, lk->y - o->y) <= 50.0f &&
             fabsf(bearing(o, lk)) <= 90.0f) {
             pick = lk;
             best = hypotf(lk->x - o->x, lk->y - o->y);
@@ -829,7 +829,7 @@ static int do_attack(PgChipTarget *t, int kind)
         for (int i = 0; i < b->count && !(pick && pick == lk); i++) {
             Oke *c = &b->oke[i];
             float d = hypotf(c->x - o->x, c->y - o->y);
-            if (c->side == o->side || c->hp <= 0 || d > 50.0f || fabsf(bearing(o, c)) > 90.0f)
+            if (c->side == o->side || !oke_alive(c) || d > 50.0f || fabsf(bearing(o, c)) > 90.0f)
                 continue;
             if (!pick || d < best) {
                 pick = c;
@@ -923,7 +923,7 @@ static void home_tick(Oke *o)
 {
     Oke *e = o->attack_target >= 0 && o->attack_target < o->battle->count ? &o->battle->oke[o->attack_target] : NULL;
     bool attacking = o->act == ACT_ATTACK && o->scripted && o->motion.script >= 0x22 && o->motion.script <= 0x24;
-    if (!attacking || !e || e->hp <= 0 || o->hp <= 0 || reacting(o)) {
+    if (!attacking || !e || !oke_alive(e) || o->hp <= 0 || reacting(o)) {
         o->home_t = 0.0f;
         return;
     }
@@ -1488,7 +1488,7 @@ static void to_field(const Oke *o, const float p[3], float out[3]);
  * (FUN_0881efcc; the height is the same guess the aim uses). */
 static bool target_point(const Battle *b, int target, float out[3])
 {
-    if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
+    if (target < 0 || target >= b->count || !oke_alive(&b->oke[target]))
         return false;
     const Oke *e = &b->oke[target];
     const float root[3] = {0.0f, root_height(e), 0.0f};
@@ -1530,7 +1530,7 @@ static bool bone_box_centre(const Battle *b, const Oke *e, int bone, float out[3
  * (FUN_0883dd78). Without boxes: the bone-0 point above. */
 static bool aim_target_point(const Battle *b, int target, int part, float out[3])
 {
-    if (target < 0 || target >= b->count || b->oke[target].hp <= 0)
+    if (target < 0 || target >= b->count || !oke_alive(&b->oke[target]))
         return false;
     const Oke *e = &b->oke[target];
     const OkeScripts *sc = e->motion.s;
@@ -1886,7 +1886,7 @@ static bool split_due(Battle *b, const Shot *s, float dir[3])
     float hl = hypotf(s->vx, s->vy);
     for (int i = 0; i < b->count; i++) {
         const Oke *e = &b->oke[i];
-        if (e->side != team || e->hp <= 0)
+        if (e->side != team || !oke_alive(e))
             continue;
         float dx = e->x - s->x, dy = e->y - s->y, d = hypotf(dx, dy);
         if (d >= reach || hl < 1e-6f)
@@ -2056,7 +2056,7 @@ static Oke *mine_search_k(Battle *b, const Shot *s, float reach, float lo, float
     float d = 0.0f;
     for (int i = 0; i < b->count; i++) {
         Oke *c = &b->oke[i];
-        if (c->side == s->owner || c->hp <= 0 || (kind != 5 && c->motion.move_type != kind))
+        if (c->side == s->owner || !oke_alive(c) || (kind != 5 && c->motion.move_type != kind))
             continue;
         float cd = hypotf(c->x - s->x, c->y - s->y);
         if (cd > reach)
@@ -2081,7 +2081,7 @@ static Oke *mine_search(Battle *b, const Shot *s, float reach, float lo, float h
     float d = 0.0f;
     for (int i = 0; i < b->count; i++) {
         Oke *c = &b->oke[i];
-        if (c->side == s->owner || c->hp <= 0)
+        if (c->side == s->owner || !oke_alive(c))
             continue;
         float cd = hypotf(c->x - s->x, c->y - s->y);
         if (cd > reach)
@@ -2476,7 +2476,7 @@ static bool mine_contact(Battle *b, Shot *s, uint32_t row)
     bool blown = false;
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
-        if (e->hp <= 0 || (i == s->from && s->age <= 0.3f))
+        if (!oke_alive(e) || (i == s->from && s->age <= 0.3f))
             continue;
         if (hypotf(e->x - s->x, e->y - s->y) > 40.0f)
             continue;
@@ -3187,7 +3187,7 @@ void battle_sight_point(const Oke *o, float out[3])
 bool battle_gun_sight(const Oke *o, float sight[3], bool *dot_on, float dot[3])
 {
     *dot_on = false;
-    if (o->readied < 0 || o->hp <= 0)
+    if (o->readied < 0 || !oke_alive(o))
         return false;
     float g = ground_at(o->battle, o->x, o->y);
     battle_sight_point(o, sight);
@@ -3488,7 +3488,7 @@ static void sight_tick(Oke *o)
      * left it (the world's origin at first, FUN_0883bdec / FUN_0883ada0). */
     if (o->readied < 0 && o->firing < 0)
         return;
-    bool tracking = o->locked && e->hp > 0;
+    bool tracking = o->locked && oke_alive(e);
     if (tracking) {
         /* Shoot Reticle with the gun fully raised leads the target. */
         float speed = 0.0f;
@@ -4952,7 +4952,7 @@ static int t_judge_target_alert(PgChipTarget *t, int at_least)
     int n = 0;
     for (int i = 0; i < b->count; i++) {
         const Oke *e = &b->oke[i];
-        if (e->hp > 0 && e->locked && e->target == o->index)
+        if (oke_alive(e) && e->locked && e->target == o->index)
             n++;
     }
     return compare(n, at_least, 0);
@@ -5465,7 +5465,7 @@ static void oke_init(Oke *o, Battle *b, int side, float x, float y, float headin
     }
     o->heat_fx = o->smoke_fx = o->flame_fx = 0.0f;
     o->wreck_left = -1.0f; /* +0xa094 starts at -1 (FUN_0884c... reset) */
-    o->wrecked = false;
+    o->wrecked = o->escaped = false;
     o->melee_hits = 0;
     memset(o->counters, 0, sizeof o->counters);
     setup_options(o);
@@ -5723,10 +5723,50 @@ static void drop_lost_targets(Oke *o)
  * (FUN_08840be4) and the gun's raise (FUN_088509bc). So what a chip does reaches them
  * the next frame (gap 2: the gun came up a frame early, and the fire turn began a
  * frame early before PR 209's latch). */
+/* FUN_0884fa9c, once a game frame, before the sight and the chips: bone 0 past map
+ * size / 2 on either axis counts +0xb130 up by the frame time on a map without a
+ * barricade (FUN_0885fcc4 0); inside, 0. */
+static void out_time_frame(Oke *o)
+{
+    const Battle *b = o->battle;
+    float half = battle_map_size(b) * 0.5f;
+    float c = FIELD * 0.5f, p[3] = {0.0f, root_height(o), 0.0f}, at[3];
+    if (o->motion.s && o->motion.skel_ok)
+        oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
+    to_field(o, p, at);
+    if (at[0] > c + half || at[0] < c - half || at[2] > c + half || at[2] < c - half) {
+        if (b->barricade == 0)
+            o->out_time += 1.0f / 30.0f;
+    } else {
+        o->out_time = 0.0f;
+    }
+}
+
+/* FUN_08851d30, at the end of the frame: an OKE with hit points left that has been off
+ * the map for longer than the limit (CBattleParam +0xc, scene +0xd4b80) is taken out of
+ * the battle (+0xb6a8 = 0) as it is. It isn't destroyed (+0xb6a4 stays 1): no blast,
+ * and the result screen shows ESCAPE (FUN_0883e1bc). FUN_08820a14 then takes it out of
+ * the drawing and collision lists and never updates it again. Its thrusters and engine
+ * stop (FUN_08842f5c, FUN_08b2797c). */
+static void escape_frame(Oke *o)
+{
+    Battle *b = o->battle;
+    float limit = b->off_map_limit > 0.0f ? b->off_map_limit : OFF_MAP_LIMIT;
+    if (o->hp <= 0 || o->wrecked || !(o->out_time > limit))
+        return;
+    o->wrecked = o->escaped = true;
+    memset(o->thrust, 0, sizeof o->thrust);
+    if (o->dash_fx > 0 && b->fx_next - o->dash_fx < MAX_FX)
+        b->fx[(o->dash_fx - 1) % MAX_FX].live = false;
+    o->dash_fx = 0;
+    SDL_Log("[battle] OKE %d is out of the battle: off the map for over %.0f s (%.1f s)", o->index, limit, b->time);
+}
+
 static void oke_sight_step(Oke *o, float dt)
 {
     drop_lost_targets(o);
     for (o->sight_clock += dt; o->sight_clock >= 1.0f / 30.0f; o->sight_clock -= 1.0f / 30.0f) {
+        out_time_frame(o);
         /* FUN_0883c298 before FUN_0884a8d4: the point is taken from the mark and the
          * fire state as the last frame left them, so the mounts (FUN_088509bc, later
          * in this frame) follow the sight one frame late (PPSSPP, Windows: +0x40
@@ -5798,22 +5838,6 @@ static void oke_step(Oke *o, float dt)
     for (int i = 0; i < OKE_OPTIONS; i++)
         if (o->option_left[i] > 0.0f)
             o->option_left[i] = fmaxf(0.0f, o->option_left[i] - dt);
-    /* FUN_08851d30: bone 0 past map size / 2 on either axis counts +0xb130 up by
-     * the frame time on a map without a barricade (FUN_0885fcc4 0); inside, 0. */
-    {
-        const Battle *b = o->battle;
-        float half = battle_map_size(b) * 0.5f;
-        float c = FIELD * 0.5f, p[3] = {0.0f, root_height(o), 0.0f}, at[3];
-        if (o->motion.s && o->motion.skel_ok)
-            oke_skel_bone(o->motion.s, &o->motion.cur, 0, p);
-        to_field(o, p, at);
-        if (at[0] > c + half || at[0] < c - half || at[2] > c + half || at[2] < c - half) {
-            if (b->barricade == 0)
-                o->out_time += dt;
-        } else {
-            o->out_time = 0.0f;
-        }
-    }
     /* FUN_08900c68, called there too: the alert runs out by the frame time (0 s: at once) */
     if (o->alert_display >= 0 && (o->alert_display_left -= dt) <= 0.0f)
         o->alert_display = -1;
@@ -5899,8 +5923,10 @@ static void oke_step(Oke *o, float dt)
      * as the last frame's shots left them, so it holds its pose through the frame of
      * the last shot (gap 2: body 27's fire script ended a frame early, 35 frames
      * against PPSSPP's 36). */
-    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f)
+    for (o->fire_clock += dt; o->fire_clock >= 1.0f / 30.0f; o->fire_clock -= 1.0f / 30.0f) {
         fire_step(o, 1.0f / 30.0f);
+        escape_frame(o);
+    }
 }
 
 static int percent(int v, int max) /* FUN_0883fc04 */
@@ -6595,7 +6621,7 @@ static int shot_box_hit(const Battle *b, const ShotTargets *tg, const Shot *s, c
     float best = 2.0f;
     for (int m = 0; m < b->count; m++) {
         const Oke *e = &b->oke[m];
-        if (e->hp <= 0 || tg->n[m] == 0 || (m == s->from && age <= 0.3f))
+        if (!oke_alive(e) || tg->n[m] == 0 || (m == s->from && age <= 0.3f))
             continue;
         /* broad test: the boxes lie within 40 of the OKE across the field */
         float sx = p1[0] - p0[0], sy = p1[2] - p0[2], l2 = sx * sx + sy * sy;
@@ -6799,7 +6825,7 @@ static void melee_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
-        if (o->hp <= 0)
+        if (!oke_alive(o))
             continue;
         float slo[3], shi[3];
         swing_bounds(o, slo, shi);
@@ -6808,7 +6834,7 @@ static void melee_frame(Battle *b)
                 continue;
             for (int j = 0; j < b->count; j++) {
                 Oke *e = &b->oke[j];
-                if (j == i || e->hp <= 0)
+                if (j == i || !oke_alive(e))
                     continue;
                 OkeObb boxes[OKE_BOXES];
                 int nb = field_boxes(e, boxes);
@@ -6909,6 +6935,8 @@ static void contact_frame(Battle *b)
     for (int i = 0; i < b->count; i++)
         for (int j = i + 1; j < b->count; j++) {
             Oke *p = &b->oke[i], *q = &b->oke[j];
+            if (p->escaped || q->escaped)
+                continue;
             float dx = p->x - q->x, dy = p->y - q->y, d = hypotf(dx, dy);
             OkeObb bp[OKE_BOXES], bq[OKE_BOXES];
             int np = field_boxes(p, bp), nq = field_boxes(q, bq);
@@ -7719,6 +7747,8 @@ static void scenery_contact_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
+        if (e->escaped)
+            continue;
         OkeObb mine[OKE_BOXES];
         int nm = -1;
         for (int j = 0; j < b->n_scenery; j++) {
@@ -7783,6 +7813,8 @@ static void scenery_melee_frame(Battle *b)
 {
     for (int i = 0; i < b->count; i++) {
         Oke *e = &b->oke[i];
+        if (e->escaped)
+            continue;
         float lo[3], hi[3];
         swing_bounds(e, lo, hi);
         for (int n = 0; n < OKE_ATTACKS; n++) {
@@ -8064,7 +8096,8 @@ static void collision_frame(Battle *b)
         o->bump = false;
     }
     for (int i = 0; i < b->count; i++)
-        burn_frame(b, &b->oke[i]);
+        if (!b->oke[i].escaped)
+            burn_frame(b, &b->oke[i]);
     wall_frame(b);
     for (int i = 0; i < b->count; i++)
         track_segments(&b->oke[i]);
@@ -8074,8 +8107,10 @@ static void collision_frame(Battle *b)
     scenery_melee_frame(b);
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
-        body_effects(b, o);
-        body_dust(b, o);
+        if (!o->escaped) {
+            body_effects(b, o);
+            body_dust(b, o);
+        }
         wreck_frame(b, o);
         engine_frame(o);
     }
@@ -8314,7 +8349,7 @@ static void shots_frame(Battle *b, float dt)
     sonic_waves(b, dt);
     static ShotTargets tg; /* rebuilt here every step */
     for (int m = 0; m < b->count; m++) {
-        tg.n[m] = b->oke[m].hp > 0 ? field_boxes(&b->oke[m], tg.box[m]) : 0;
+        tg.n[m] = oke_alive(&b->oke[m]) ? field_boxes(&b->oke[m], tg.box[m]) : 0;
         tg.ground[m] = ground_at(b, b->oke[m].x, b->oke[m].y);
         boxes_bounds(&b->oke[m], tg.box[m], tg.n[m], tg.lo[m], tg.hi[m]);
     }
@@ -8432,7 +8467,7 @@ static void shots_frame(Battle *b, float dt)
             int n = (int)(step / 0.5f) + 1;
             for (int m = 0; m < b->count; m++) {
                 Oke *f = &b->oke[m];
-                if (tg.n[m] != 0 || f->hp <= 0 || (m == s->from && s->age + dt <= 0.3f))
+                if (tg.n[m] != 0 || !oke_alive(f) || (m == s->from && s->age + dt <= 0.3f))
                     continue;
                 for (int k = 1; k <= n && (float)k / (float)n < t; k++) {
                     float u = (float)k / (float)n;
@@ -8566,22 +8601,27 @@ void battle_sim_step(Battle *b, float dt)
      * frame ends (up again) before the sight and the chips run. */
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
+        if (o->escaped)
+            continue;
         if (o->rag_on && ragdoll_settled(&o->rag) && o->motion.script_clock + dt >= 1.0f / 30.0f - 1e-6f)
             rag_end(o);
     }
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
+        if (o->escaped)
+            continue;
         for (float c = o->sight_clock + dt; c >= 1.0f / 30.0f; c -= 1.0f / 30.0f)
             lead_velocity_frame(o);
     }
     for (int i = 0; i < b->count; i++)
-        oke_sight_step(&b->oke[i], dt);
+        if (!b->oke[i].escaped)
+            oke_sight_step(&b->oke[i], dt);
     for (int i = 0; i < b->count; i++) {
         Oke *o = &b->oke[i];
         for (o->chip_clock += dt; o->chip_clock >= 1.0f / 30.0f; o->chip_clock -= 1.0f / 30.0f) {
             if (g_battle_chip_hook)
                 g_battle_chip_hook(b, i);
-            if (o->hp <= 0 || o->stun_left > 0.0f) /* FUN_08840494: not while stunned */
+            if (!oke_alive(o) || o->stun_left > 0.0f) /* FUN_08840494: not while stunned */
                 continue;
             if (o->motion.s)
                 observer_frame(o);
@@ -8590,7 +8630,8 @@ void battle_sim_step(Battle *b, float dt)
     }
     psp_perf_end(PERF_CHIPS, perf_t0);
     for (int i = 0; i < b->count; i++)
-        oke_step(&b->oke[i], dt);
+        if (!b->oke[i].escaped)
+            oke_step(&b->oke[i], dt);
     if (g_battle_debug_actions)
         for (int i = 0; i < b->count; i++)
             debug_frame(b, &b->oke[i]);
@@ -8722,6 +8763,20 @@ bool battle_leader_alive(const Battle *b, int side)
     return false; /* FUN_0881f860: a team without one counts as beaten */
 }
 
+/* FUN_0885faf4: the mean of the members' durability, 0-1; one out of play counts 0. */
+static float team_durability(const Battle *b, int side)
+{
+    float sum = 0.0f;
+    int n = 0;
+    for (int i = 0; i < b->count; i++)
+        if (b->oke[i].side == side) {
+            if (oke_alive(&b->oke[i]) && b->oke[i].hp_max > 0)
+                sum += (float)b->oke[i].hp / (float)b->oke[i].hp_max;
+            n++;
+        }
+    return n ? sum / (float)n : 0.0f;
+}
+
 /* The decision (FUN_08874ec0, by the condition: FUN_0889dfa0 / e054 / e07c / e0c4):
  * 0 you win, 1 you lose, 2 a draw. Under 0-3 a team with no OKE left loses. The
  * game's team 0 is the enemy (FUN_08819478), so its 0 and 1 are the other way round.
@@ -8730,18 +8785,18 @@ bool battle_leader_alive(const Battle *b, int side)
  * (FUN_0889e034) is won while your team has any durability left. */
 int battle_decide(const Battle *b)
 {
-    int alive0 = battle_team_alive(b, 0), alive1 = battle_team_alive(b, 1);
+    int alive0 = battle_team_standing(b, 0), alive1 = battle_team_standing(b, 1); /* FUN_0885fab0 */
+    float pa = team_durability(b, 0), pc = team_durability(b, 1);                 /* FUN_0885faf4 */
     if (b->condition == 4)
-        return alive1 == 0 ? 0 : 1;
+        return pc <= 0.0f ? 0 : 1;
     if (b->condition == 5)
-        return alive0 == 0 && alive1 == 0 ? 2 : alive1 == 0 ? 0 : 1;
+        return pa <= 0.0f && pc <= 0.0f ? 2 : pc <= 0.0f ? 0 : 1;
     if (b->condition == 6)
-        return alive0 > 0 ? 0 : 1;
+        return pa > 0.0f ? 0 : 1;
     if (alive0 == 0 && alive1 > 0)
         return 1;
     if (alive1 == 0 && alive0 > 0)
         return 0;
-    int pa = battle_team_percent(b, 0), pc = battle_team_percent(b, 1);
     int by_percent = pa > pc ? 0 : pa < pc ? 1 : 2;              /* FUN_0889dfa0 */
     int by_count = alive0 > alive1 ? 0 : alive0 < alive1 ? 1 : 2; /* FUN_0889e054 */
     switch (b->condition) {
@@ -8768,7 +8823,7 @@ int battle_team_alive(const Battle *b, int side)
 {
     int n = 0;
     for (int i = 0; i < b->count; i++)
-        n += b->oke[i].side == side && b->oke[i].hp > 0;
+        n += b->oke[i].side == side && oke_alive(&b->oke[i]);
     return n;
 }
 
@@ -8777,7 +8832,7 @@ int battle_team_percent(const Battle *b, int side)
     int sum = 0, n = 0;
     for (int i = 0; i < b->count; i++)
         if (b->oke[i].side == side) {
-            sum += b->oke[i].hp > 0 ? oke_hp_percent(&b->oke[i]) : 0;
+            sum += oke_alive(&b->oke[i]) ? oke_hp_percent(&b->oke[i]) : 0;
             n++;
         }
     return n ? sum / n : 0;

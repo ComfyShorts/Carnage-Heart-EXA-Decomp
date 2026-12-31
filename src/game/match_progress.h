@@ -42,6 +42,7 @@ typedef struct MatchBattle {
     int condition;        /* the card's CBattleParam (+0x228): +0 */
     float map_size;       /* +4, metres */
     float time_limit;     /* +8, seconds */
+    float off_map_limit;  /* +0xc, seconds */
     int barricade;        /* +0x10 */
     bool damage_on[4];    /* +0x18.. */
 } MatchBattle;

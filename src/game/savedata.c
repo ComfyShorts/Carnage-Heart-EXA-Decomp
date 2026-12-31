@@ -886,6 +886,19 @@ void savedata_set_test_time(int seconds)
         put_float(battle_param() + 8, (float)seconds);
 }
 
+/* CBattleParam +0xc (FUN_0887e338: 1-10 s; the reset's is 1). */
+int savedata_test_off_map(void)
+{
+    float f = get_float(battle_param() + 0xc);
+    return f >= 1.0f && f <= 10.0f ? (int)f : 1;
+}
+
+void savedata_set_test_off_map(int seconds)
+{
+    if (seconds >= 1 && seconds <= 10)
+        put_float(battle_param() + 0xc, (float)seconds);
+}
+
 int savedata_test_barricade(void)
 {
     int b = (int)get_word(battle_param() + 0x10);

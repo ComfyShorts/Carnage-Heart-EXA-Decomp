@@ -2383,6 +2383,13 @@ Found while comparing PR 294 with PPSSPP (`docs/battle.md`, "Two gaps these reco
   axis. The ground outside the field comes from the map's `_distant.dlg` heights (`struct Terrain`'s `far` grid): the battle asks
   `terrain_ground`, the drawing keeps `terrain_height`, and bullets ask `Battle.land`, the field alone. Tests: `battle_lean_aim`, `battle_land_round`.
 
+### Robots that leave the map (2026-12-31)
+
+Without a barricade a robot can walk off the battlefield. The game gives it a time limit (1 second unless set) and then takes it out of the battle:
+it is neither destroyed nor in play. The port had no such state and stopped robots at the edge. Now each robot has an `escaped` mark beside
+`wrecked`, and every rule that asks "is it still fighting" uses one function, `oke_alive`. The limit travels with the battle's setup, so replays and Network
+Play use the same one. Details in [battle.md](battle.md), "Leaving the map".
+
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 
 The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of

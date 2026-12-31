@@ -27,6 +27,7 @@
 #define MELEE_DAMAGE 10     /* stand-in: % of max HP, for the same */
 #define DOWN_TIME 2.5f      /* stand-in: seconds a knocked-down OKE stays down */
 #define TIME_LIMIT 120.0f   /* seconds */
+#define OFF_MAP_LIMIT 1.0f  /* seconds an OKE may be off the map when unset (FUN_0887e190) */
 #define MAX_SHOTS 160
 #define TEAM_SIZE 3         /* CTeamDataBase: three CFormationDataBase entries */
 #define MAX_OKES (2 * TEAM_SIZE)
@@ -158,8 +159,11 @@ typedef struct Oke {
      * instead, so the battle state doesn't depend on the drawing. */
     int ev_empty[5], ev_broken[5], ev_shield;
     /* +0xb130: seconds bone 0 has stood past map size / 2 on a map without a
-     * barricade (FUN_08851d30), 0 inside; > 0 is OUT OF FIELD (FUN_0883e214). */
+     * barricade (FUN_0884fa9c), 0 inside; > 0 is OUT OF FIELD (FUN_0883e214). */
     float out_time;
+    /* Taken out of the battle for being off the map too long (FUN_08851d30): `wrecked`
+     * (the game's +0xb6a8 = 0, out of play) without being destroyed. */
+    bool escaped;
     int shots_fired, hits;
     /* Real movement (NULL scripts: the stand-in kinematics instead). */
     OkeMotion motion;
@@ -448,6 +452,7 @@ typedef struct Battle {
      * wall (effect 0x2e ef_wal00 where an OKE meets it), 2 a damaging one (0x2f
      * ef_wal01, 50 HP a frame). */
     int barricade;
+    float off_map_limit; /* CBattleParam +0xc: seconds an OKE may be off the map; 0 means 1 */
     float gravity;    /* the stage's (terrain_gravity); 0 means 117.6 */
     /* CBattleBulletManager +0x91234: the scale of the bullets' gravity (+0x30); 1,
      * or 0x08bca57c's value (15) on a stage of gravity kind 2; 0 means 1. Above 1 every
@@ -580,6 +585,8 @@ void battle_fragment_hit(Battle *b, int i, int box, int damage, const float vel[
 
 /* HP as the chips and the HUD see it: 0-100 (FUN_0883d774 + FUN_0883fc04). */
 int oke_hp_percent(const Oke *o);
+/* In play (+0xb6a8) with hit points left. */
+static inline bool oke_alive(const Oke *o) { return o->hp > 0 && !o->wrecked; }
 int oke_heat_percent(const Oke *o);
 int oke_energy_percent(const Oke *o); /* FUN_0883da1c x 100, rounded as FUN_0883fc04 */
 

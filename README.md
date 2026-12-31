@@ -113,7 +113,7 @@ against the real game frame by frame.
 | Flying and hovering bodies hold their height, Set Flying Altitude changes a flyer's height; option parts (energy tank, acceleration, rapid fire, self-repair, cooling, Interference) | Works in the cloud | Set Flying Altitude: owner tested on Windows, H:60M the same as PPSSPP (PR 144). The rest: not reported | [battle-coverage.md](docs/battle-coverage.md) |
 | Energy (fuel) spent and recharged; an OKE at 0 stands still | Works | Owner tested: drain rates checked against PPSSPP | [battle.md](docs/battle.md) |
 | OKE shadows (the game's soft spot on the ground under each OKE) | Works | Owner saw them on Windows (PR 145); the PPSSPP shot (grass map) was too dark to compare size and strength | [battle.md](docs/battle.md) |
-| Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls | Works | Not reported | [battle.md](docs/battle.md) |
+| Maps: hills, rocks and buildings laid out as the game does (new random layout each free battle); barricade walls; without them a robot that leaves the map for over 1 second is out of the battle (ESCAPE, equal to PPSSPP in eight battles) | Works | Not reported | [battle.md](docs/battle.md) |
 | Breakable scenery (Obst. Dam.), OKEs bumping into it, flying debris | Works in the cloud | Not reported | [battle.md](docs/battle.md) |
 | HUD, lock-on reticle, camera modes, battle menu, pause, Battle Speed, the OKE leaning into its aim | Works | Not reported | [battle.md](docs/battle.md) |
 

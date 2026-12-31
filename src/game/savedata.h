@@ -357,6 +357,8 @@ int savedata_test_map_size(void); /* metres */
 void savedata_set_test_map_size(int metres);
 int savedata_test_time(void);     /* seconds */
 void savedata_set_test_time(int seconds);
+int savedata_test_off_map(void);  /* seconds an OKE may be off a map without a barricade, 1-10 */
+void savedata_set_test_off_map(int seconds);
 int savedata_test_barricade(void); /* 0 Off, 1 Normal, 2 Damage */
 void savedata_set_test_barricade(int b);
 /* The condition (CBattleParam +0): 0 Durability Left %, 1 Remaining OKEs, 2 OKEs &
