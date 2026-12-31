@@ -584,7 +584,8 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
     the script window's page mark (`FUN_088ea7bc`), the Notes button keyboard (`FUN_0891ce30`; the two key types 0xD and 0x17 in colour 2 at half), Replay Data's lists, the replay camera's boxes and
     the member room's own frame (`FUN_08abfac0`).
   - *Emblem editor* (`FUN_088d02cc`, `FUN_088d0da0`): the chosen tool's button grows by 2 pixels to each side in 0.1 s with its dark picture and icon breathing over it, steady while the
-    canvas has the keys; the canvas cursor and range box breathe then (`FUN_088c8b24`, `FUN_088c8ee0`). The port had drawn an extra frame round the tool.
+    canvas has the keys. The canvas cursor and the range box (`FUN_088c8b24`, `FUN_088c8ee0`, both `FUN_088c8d54`) are steady: a line strip that turns the colours under it round (white minus what is
+    there), so over the canvas' grey edge it can hardly be seen. The game works out a breathing alpha for them and doesn't use it. The palette's box is the same strip in white. Seen the same in PPSSPP.
   - Most stay steady while a question or another window has the keys, and start again after it. The lesson list, match cards and emblem lists are never switched off.
   - Marked cells in Notes do not breathe: colour 10 at 127, cells being moved colour 5 at 64 (`FUN_088aef1c`).
   - The port's own screens (chip library, on-screen keyboard, Edit Chips' stand-in lists, the emblem editor's Custom and Import) use the frames.

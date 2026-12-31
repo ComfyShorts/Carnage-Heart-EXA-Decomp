@@ -18,6 +18,7 @@
 #include "heap.h"
 #include "picture.h"
 #include "psp_imports.h"
+#include "ui.h"
 
 static int failures;
 static _Alignas(64) uint32_t g_list[0x4000];
@@ -129,6 +130,14 @@ int main(int argc, char **argv)
     sceGuDrawArray(GU_SPRITES, GU_COLOR_8888 | GU_VERTEX_16BIT | GU_TRANSFORM_2D, 2, NULL, s);
     sceGuDisable(GU_BLEND);
 
+    /* The emblem editor's boxes (ui_cell_box): over the red sprite with the colours
+     * turned round, and plain white over the background. */
+    sceGuEnable(GU_BLEND);
+    ui_cell_box(12, 12, 7, 7, true);
+    ui_cell_box(70, 12, 9, 6, false);
+    sceGuDisable(GU_BLEND);
+    sceGuDisable(GU_TEXTURE_2D);
+
     /* Depth test: a near green sprite, then a farther white one that must be hidden. */
     sceGuEnable(GU_DEPTH_TEST);
     sceGuDepthFunc(7); /* GEQUAL: larger is nearer with this depth range */
@@ -183,6 +192,13 @@ int main(int argc, char **argv)
     sceGuSync(0, 0);
     CHECK(bytes > 0, "list built and run: %d bytes", bytes);
 
+    CHECK(px(15, 12) == 0xFFFF00 && px(12, 15) == 0xFFFF00 && px(18, 15) == 0xFFFF00 && px(14, 18) == 0xFFFF00,
+          "emblem box: white minus the red under it (got %06X %06X %06X %06X)", px(15, 12), px(12, 15), px(18, 15),
+          px(14, 18));
+    CHECK(px(15, 15) == 0x0000FF && px(20, 15) == 0x0000FF, "emblem box: inside and outside untouched");
+    CHECK(px(74, 12) == 0xFFFFFF && px(70, 14) == 0xFFFFFF && px(78, 14) == 0xFFFFFF && px(74, 14) == 0x400000,
+          "palette box: plain white, open inside (got %06X %06X %06X %06X)", px(74, 12), px(70, 14), px(78, 14),
+          px(74, 14));
     CHECK(px(5, 5) == 0x400000, "clear colour (got %08X)", px(5, 5));
     CHECK(px(479, 271) == 0x400000, "clear reaches the bottom-right corner (got %08X)", px(479, 271));
     CHECK(px(15, 15) == 0x0000FF && px(59, 39) == 0x0000FF && px(60, 40) == 0x400000,

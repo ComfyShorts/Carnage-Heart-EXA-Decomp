@@ -1577,7 +1577,7 @@ static void draw_preview_cb(int x, int y, void *ctx)
 {
     (void)ctx;
     if (x >= 0 && y >= 0 && x < EMBLEM_W && y < EMBLEM_W)
-        ui_fill(CANVAS_X + x * CELL, CANVAS_Y + y * CELL, CELL, CELL, pal_color(g.color) | 0xFF000000u);
+        ui_fill(CANVAS_X + x * CELL, CANVAS_Y + y * CELL, CELL, CELL, pal_color(g.color));
 }
 
 /* The chosen tool's button grows 2 px to each side and 1 up and down in 0.1 s (+0x854,
@@ -1687,14 +1687,9 @@ static void draw_places(void) /* FUN_088cbc54 */
 }
 
 /* FUN_088c8ee0: the range's outline, a pixel outside it. */
-static void draw_range_box(int x0, int y0, int w, int h, float alpha)
+static void draw_range_box(int x0, int y0, int w, int h)
 {
-    int x = CANVAS_X + x0 * CELL - 1, y = CANVAS_Y + y0 * CELL - 1, W = w * CELL + 2, H = h * CELL + 2;
-    uint32_t c = (uint32_t)(alpha * 255) << 24 | 0xFFFFFF;
-    ui_fill(x, y, W, 1, c);
-    ui_fill(x, y + H - 1, W, 1, c);
-    ui_fill(x, y, 1, H, c);
-    ui_fill(x + W - 1, y, 1, H, c);
+    ui_cell_box(CANVAS_X + x0 * CELL - 1, CANVAS_Y + y0 * CELL - 1, w * CELL + 2, h * CELL + 2, true);
 }
 
 /* FUN_088c8854: the lifted range over the canvas, on black where it is clear. */
@@ -1797,10 +1792,7 @@ void emblem_draw(void)
         picture_draw(plt, 0x31, 0xBE, 0, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
     for (int i = 0; i < PALETTE; i++)
         ui_fill(0x3C + i * 9, 0xC1, 7, 6, pal_color(i));
-    ui_fill(0x3B + g.color * 9, 0xC0, 9, 1, 0xFFFFFFFF);
-    ui_fill(0x3B + g.color * 9, 0xC7, 9, 1, 0xFFFFFFFF);
-    ui_fill(0x3B + g.color * 9, 0xC0, 1, 8, 0xFFFFFFFF);
-    ui_fill(0x3B + g.color * 9 + 8, 0xC0, 1, 8, 0xFFFFFFFF);
+    ui_cell_box(0x3B + g.color * 9, 0xC1, 9, 6, false);
     /* the port's mouse: the swatches, the canvas (the right button erases where square
      * would) */
     if (g.mode == E_MENU || g.mode == E_PALETTE || (g.mode >= E_PENCIL && g.mode <= E_PAINT))
@@ -1812,24 +1804,19 @@ void emblem_draw(void)
     }
     draw_tools();
     draw_custom_button();
-    float p = ui_breath_value(ui_cursor_breath(g.pix, canvas_mode())); /* +0x810 */
-    if (g.mode >= E_PENCIL && g.mode <= E_PAINT) { /* FUN_088c8b24: the colour under a pulsing box */
+    if (g.mode >= E_PENCIL && g.mode <= E_PAINT) { /* FUN_088c8b24: the colour in a box */
         if ((g.mode == E_LINE || g.mode == E_RECT || g.mode == E_OVAL) && g.stage == 1)
             shape(g.mode, draw_preview_cb, NULL);
         int x = CANVAS_X + g.cx * CELL, y = CANVAS_Y + g.cy * CELL;
-        ui_fill(x, y, CELL, CELL, pal_color(g.color) | 0xFF000000u);
-        uint32_t w = (uint32_t)(p * 255) << 24 | 0xFFFFFF;
-        ui_fill(x - 1, y - 1, 7, 1, w);
-        ui_fill(x - 1, y + 5, 7, 1, w);
-        ui_fill(x - 1, y - 1, 1, 7, w);
-        ui_fill(x + 5, y - 1, 1, 7, w);
+        ui_fill(x, y, CELL, CELL, pal_color(g.color));
+        ui_cell_box(x - 1, y - 1, 7, 7, true);
     }
     if (g.mode == E_OVAL && g.stage == 1) /* the oval's box */
-        draw_range_box(rx0(), ry0(), rw(), rh(), p);
+        draw_range_box(rx0(), ry0(), rw(), rh());
     if (g.mode == E_RANGE_MOVE)
         draw_clip();
     if (g.mode == E_RANGE || g.mode == E_RANGE_MENU || g.mode == E_RANGE_MOVE)
-        draw_range_box(rx0(), ry0(), rw(), rh(), g.mode == E_RANGE_MENU ? 1.0f : p);
+        draw_range_box(rx0(), ry0(), rw(), rh());
     if (g.mode == E_SAMPLES)
         draw_strip(g.samples, g.nsamples, &g.strip);
     if ((g.mode == E_USER || g.mode == E_USER_DELETE) && g.nuser > 0)

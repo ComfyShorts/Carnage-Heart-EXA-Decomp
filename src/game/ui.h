@@ -101,6 +101,11 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr);
 /* FUN_08ae3fbc: the outline of a w x h box at (x, y) as four lines (eight ends: down
  * the left, along the bottom to w + 1, up the right, back along the top). */
 void ui_line_box(int x, int y, int w, int h, uint32_t abgr);
+/* FUN_088c8d54: a box as one line strip, its left end 1 higher than its right end as
+ * in the game. `turned` turns the colours under the line round (white minus what is
+ * there: subtract, both factors FIX white), so it shows on any picture and is steady:
+ * the game works out a breathing alpha for it (+0x810) and then draws in plain white. */
+void ui_cell_box(int x, int y, int w, int h, bool turned);
 
 /* Text in the given style with its colour's alpha scaled; returns the width. */
 int ui_text(const char *s, const TextStyle *st, int x, int y, float alpha);

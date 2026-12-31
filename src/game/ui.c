@@ -214,6 +214,27 @@ void ui_fill(int x, int y, int w, int h, uint32_t abgr)
     sceGuEnable(GU_TEXTURE_2D);
 }
 
+void ui_cell_box(int x, int y, int w, int h, bool turned)
+{
+    float *v = sceGuGetMemory(5 * 3 * (int)sizeof *v);
+    if (!v)
+        return;
+    const int px[5] = {x, x + w - 1, x + w - 1, x, x}, py[5] = {y, y, y + h, y + h - 1, y + 1};
+    for (int i = 0; i < 5; i++) {
+        v[i * 3] = (float)px[i];
+        v[i * 3 + 1] = (float)py[i];
+        v[i * 3 + 2] = 0.0f;
+    }
+    sceGuDisable(GU_TEXTURE_2D);
+    if (turned)
+        sceGuBlendFunc(1, 10, 10, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuColor(0xFFFFFFFF);
+    sceGuDrawArray(GU_LINE_STRIP, GU_VERTEX_32BITF | GU_TRANSFORM_2D, 5, NULL, v);
+    if (turned)
+        sceGuBlendFunc(0, 2, 3, 0xFFFFFFFF, 0xFFFFFFFF);
+    sceGuEnable(GU_TEXTURE_2D);
+}
+
 void ui_line_box(int x, int y, int w, int h, uint32_t abgr)
 {
     ColorVertex *v = sceGuGetMemory(8 * (int)sizeof *v);
