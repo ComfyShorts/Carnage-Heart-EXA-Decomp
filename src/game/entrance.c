@@ -53,7 +53,7 @@ typedef struct Wnd {
     Tween slide;              /* +0x58 */
     Tween fade;               /* +0x70 */
     TextStyle style;          /* +0x8C */
-    float pulse_t;            /* +0xB0: cursor pulse */
+    UiBreath breath;          /* +0xB0: the cursor's */
     int home_x;               /* +0xF4 */
     int slide_dist;           /* +0xF8 */
     int spacing;              /* +0xFC */
@@ -98,7 +98,7 @@ static int menu_items(const Wnd *w)
 static void menu_open(Wnd *w, int from_right)
 {
     tween_start(&w->fade, 0.0f, 1.0f, MENU_TWEEN_TIME);
-    w->pulse_t = 0.0f; /* FUN_0888f474 */
+    ui_breath_start(&w->breath); /* FUN_0888f474 */
     w->x = from_right ? w->home_x + w->slide_dist : w->home_x - w->slide_dist;
     tween_start(&w->slide, (float)w->x, (float)w->home_x, MENU_TWEEN_TIME);
 }
@@ -107,7 +107,7 @@ static void menu_open(Wnd *w, int from_right)
 static void menu_close(Wnd *w, int to_right)
 {
     tween_start(&w->fade, tween_value(&w->fade), 0.0f, MENU_TWEEN_TIME);
-    w->pulse_t = 0.0f;
+    ui_breath_start(&w->breath);
     w->x = (int)tween_value(&w->slide);
     int target = to_right ? w->home_x + w->slide_dist : w->home_x - w->slide_dist;
     tween_start(&w->slide, (float)w->x, (float)target, MENU_TWEEN_TIME);
@@ -128,7 +128,7 @@ static void menu_update(Wnd *w, float dt)
         w->x = (int)tween_value(&w->slide);
     if (w->fade.active)
         w->opacity = tween_value(&w->fade);
-    w->pulse_t += dt;
+    ui_breath_step(&w->breath, dt);
 }
 
 /* FUN_088d7ac0: up and down move the cursor; holding repeats, a fresh press past
@@ -152,13 +152,6 @@ static void menu_input(Wnd *w)
     }
     if (w->cursor != old)
         sound_se(SE_CURSOR, 1.0f);
-}
-
-/* FUN_0888f870, simplified: the cursor highlight breathes between 0.3 and 1. */
-static float menu_pulse(const Wnd *w)
-{
-    float s = sinf(w->pulse_t * 2.0f * (float)M_PI / 1.2f - (float)M_PI / 2.0f);
-    return 0.3f + 0.7f * (s + 1.0f) * 0.5f;
 }
 
 /* CEntranceWnd::Draw (FUN_088d7efc) */
@@ -193,7 +186,7 @@ static void menu_draw(const Wnd *w)
         }
     }
     if (cursor) {
-        int a = (int)(menu_pulse(w) * w->opacity * 255.0f);
+        int a = (int)(ui_breath_value(&w->breath) * w->opacity * 255.0f);
         if (a > 0) {
             int y = w->y + MENU_ROW * w->cursor + w->spacing * w->cursor;
             sceGuEnable(GU_TEXTURE_2D);
@@ -555,6 +548,8 @@ static void phase_mode_menu(EntranceMngr *m)
         /* Phase 9 (FUN_088d5eb8): circle on Yes goes on to phase 7, the player-name
          * keyboard (sceUtility OSK); No or cross stays on the mode menu. */
         int r = ui_ask_update(&m->ask, 1.0f / 60.0f);
+        if (r >= 0)
+            ui_breath_set(&m->mode_menu.breath, true); /* FUN_088d5eb8 */
         if (r == 0)
             m->mode_menu.active = true;
         else if (r == 1)
@@ -574,6 +569,7 @@ static void phase_mode_menu(EntranceMngr *m)
         if (m->selection == 1) {
             /* Not completed: the game asks first (phase 9, FUN_088d4c84). */
             ui_ask_open(&m->ask, design_string(0x11, 1), design_string(0x5, 1), k_no(), 0);
+            ui_breath_set(&m->mode_menu.breath, false); /* FUN_088d4c84 */
             m->mode_menu.active = false;
             return;
         }

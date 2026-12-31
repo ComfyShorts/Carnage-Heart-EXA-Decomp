@@ -436,10 +436,9 @@ static void end_lobby(void)
     close_lobby();
 }
 
-static void update_menu(float dt)
+static void update_menu(void)
 {
     grey_items();
-    ui_menu_update(&g.menu, dt);
     if (ui_menu_input(&g.menu))
         sound_se(SE_CURSOR, 1.0f);
     if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 10, string 0x18 */
@@ -584,6 +583,8 @@ int netplay_lobby_update(float dt)
         refresh_rooms();
     if (netplay_active())
         update_session();
+    ui_menu_update(&g.menu, dt);
+    g.menu.active = g.state == L_MENU; /* a window over it takes the keys */
     switch (g.state) {
     case L_NOTICE:
         if (ui_ask_update(&g.ask, dt) >= 0) {
@@ -599,10 +600,9 @@ int netplay_lobby_update(float dt)
         }
         break;
     case L_MENU:
-        update_menu(dt);
+        update_menu();
         break;
     case L_SPEED: {
-        ui_menu_update(&g.menu, dt);
         int r = ui_popup_update(&g.speed);
         if (r == -2) {
             sound_se(SE_CANCEL, 1.0f);
@@ -614,11 +614,9 @@ int netplay_lobby_update(float dt)
         break;
     }
     case L_LIST:
-        ui_menu_update(&g.menu, dt);
         update_list();
         break;
     case L_ASK: {
-        ui_menu_update(&g.menu, dt);
         int a = ui_ask_update(&g.ask, dt);
         if (a < 0)
             break;

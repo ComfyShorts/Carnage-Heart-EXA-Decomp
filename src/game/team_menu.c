@@ -302,9 +302,8 @@ static const char *chooser_file(void)
 
 /* Mode 0xB (FUN_08ac3138): From Save Data and the folder only while there's room for a
  * team and a card (FUN_08abd210 / FUN_08abd238), else the error sound. */
-static void update_transfer(float dt)
+static void update_transfer(void)
 {
-    ui_menu_update(&g.sub, dt);
     if (ui_menu_input(&g.sub))
         g.message = NULL;
     if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -448,9 +447,8 @@ static void update_install(void)
 
 /* Mode 0xE (FUN_08ac3444): Import needs room (as From Save Data); Export the selected
  * team of the player's with a member. */
-static void update_folder(float dt)
+static void update_folder(void)
 {
-    ui_menu_update(&g.sub, dt);
     if (ui_menu_input(&g.sub))
         g.message = NULL;
     if (pad_pressed(PSP_CTRL_CROSS)) {
@@ -704,6 +702,8 @@ int team_menu_update(float dt)
 {
     ui_menu_update(&g.top, dt);
     g.top.active = g.mode == MODE_TOP;
+    ui_menu_update(&g.sub, dt);
+    g.sub.active = g.mode == MODE_TRANSFER || g.mode == MODE_FOLDER;
     if (g.mode == MODE_TOP && ui_menu_input(&g.top))
         g.message = NULL;
     switch (g.mode) {
@@ -717,7 +717,7 @@ int team_menu_update(float dt)
         }
         break;
     case MODE_NAME: update_name(); break;
-    case MODE_TRANSFER: update_transfer(dt); break;
+    case MODE_TRANSFER: update_transfer(); break;
     case MODE_WIRELESS: /* CNetModeMngr until it ends, then the Transfer menu again */
         if (!team_wireless_update(dt)) {
             repair_all();
@@ -726,7 +726,7 @@ int team_menu_update(float dt)
         break;
     case MODE_FROM_SAVE: update_from_save(dt); break;
     case MODE_INSTALL: update_install(); break;
-    case MODE_FOLDER: update_folder(dt); break;
+    case MODE_FOLDER: update_folder(); break;
     case MODE_IMPORT: update_import(dt); break;
     case MODE_EXPORT: update_export(); break;
     case MODE_EMBLEM: /* FUN_08ac30f0: back to the top when the editor closes */

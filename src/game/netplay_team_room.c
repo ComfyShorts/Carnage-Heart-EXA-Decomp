@@ -297,10 +297,9 @@ static void update_teams(void)
     open_menu();
 }
 
-static void update_menu(float dt)
+static void update_menu(void)
 {
     grey_items();
-    ui_menu_update(&g.menu, dt);
     if (ui_menu_input(&g.menu))
         sound_se(SE_CURSOR, 1.0f);
     if (pad_pressed(PSP_CTRL_CROSS)) { /* mode 10: the cancel-recruitment question */
@@ -354,16 +353,16 @@ int team_room_update(float dt)
         return 0;
     g.t += dt;
     int me = my_slot();
+    ui_menu_update(&g.menu, dt);
+    g.menu.active = g.state == R_MENU; /* a window over it takes the keys */
     switch (g.state) {
     case R_MENU:
-        update_menu(dt);
+        update_menu();
         break;
     case R_TEAMS:
-        ui_menu_update(&g.menu, dt);
         update_teams();
         break;
     case R_ASK: {
-        ui_menu_update(&g.menu, dt);
         int a = ui_ask_update(&g.ask, dt);
         if (a < 0)
             break;

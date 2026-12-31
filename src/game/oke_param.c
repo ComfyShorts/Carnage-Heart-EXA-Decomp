@@ -913,6 +913,7 @@ ParamResult param_update(float dt)
 {
     p.t += dt;
     ui_menu_update(&p.menu, dt);
+    p.menu.active = p.win == W_MENU; /* a window over it takes the keys */
     if (p.menu.cursor != p.cursor) {
         p.menu.cursor = p.cursor;
         p.menu.pulse_t = 0.0f;

@@ -2653,7 +2653,8 @@ int soft_update(float dt)
     step_deform(dt);
     ui_menu_update(&g.menu, dt);
     ui_menu_update(&g.range_menu, dt);
-    g.menu.active = g.mode == M_MENU || ask_over_menu();
+    g.menu.active = g.mode == M_MENU; /* a question over it takes the keys */
+    g.range_menu.active = g.mode == M_RANGE_MENU;
     switch (g.mode) {
     case M_MENU: update_menu(); break;
     case M_EDIT: update_edit(); break;

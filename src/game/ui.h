@@ -182,6 +182,7 @@ typedef struct UiMenu {
     bool active;     /* takes input (top of the window stack) */
     Tween fade, slide;
     float pulse_t;   /* seconds since the cursor moved */
+    UiBreath breath; /* the chosen button's (ui_menu_breath) */
     bool root;       /* CTopMenuWndRoot's buttons (ui_menu_init_root) */
 } UiMenu;
 
@@ -204,6 +205,9 @@ bool ui_menu_input(UiMenu *m);
 void ui_menu_draw(const UiMenu *m);
 /* The text's y in a CTopMenuWnd button (FUN_08ad6634; FUN_08897248 for the selected one). */
 int ui_menu_text_y(int text_h, bool selected);
+/* How strongly the chosen button's dark picture and text show, 0.7 .. 1: it breathes
+ * while the menu has the keys and is 1 otherwise; a root menu's never stops. */
+float ui_menu_breath(const UiMenu *m);
 int ui_menu_id(const UiMenu *m); /* the id under the cursor */
 
 /* ---- help window ---- */

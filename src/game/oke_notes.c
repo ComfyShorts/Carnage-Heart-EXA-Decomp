@@ -764,9 +764,8 @@ static void update_select(void)
     }
 }
 
-static void update_menu_sel(float dt)
+static void update_menu_sel(void)
 {
-    ui_menu_update(&g.menu, dt);
     ui_menu_input(&g.menu);
     if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
@@ -836,9 +835,8 @@ static void update_moving(void)
     }
 }
 
-static void update_menu_all(float dt)
+static void update_menu_all(void)
 {
-    ui_menu_update(&g.menu, dt);
     ui_menu_input(&g.menu);
     if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
@@ -1081,13 +1079,15 @@ int notes_update(float dt)
 {
     ui_breath_step(&g.cursor_breath, dt);
     ui_breath_step(&g.sel_breath, dt);
+    ui_menu_update(&g.menu, dt);
+    g.menu.active = g.state == ST_MENU_SEL || g.state == ST_MENU_ALL; /* a window over it takes the keys */
     g.message = g.state == ST_MENU_SEL || g.state == ST_MENU_ALL ? g.message : NULL;
     switch (g.state) {
     case ST_LIST: update_list(); break;
     case ST_SELECT: update_select(); break;
-    case ST_MENU_SEL: update_menu_sel(dt); break;
+    case ST_MENU_SEL: update_menu_sel(); break;
     case ST_MOVING: update_moving(); break;
-    case ST_MENU_ALL: update_menu_all(dt); break;
+    case ST_MENU_ALL: update_menu_all(); break;
     case ST_TEMPLATE: update_template(); break;
     case ST_PLACING: update_placing(); break;
     case ST_COPY_MENU: update_copy_menu(); break;
