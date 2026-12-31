@@ -1947,7 +1947,7 @@ its window, because the port only cleared the stencil inside it. The port now ke
 Retest (`2f6e6b0`): 80 of 80, two battles with a robot that leaves (68 pictures, no line) and a 3v3.
 
 **Not compared with PPSSPP:** a team of three where one escapes, limits other than 1 s, arenas, missions and Matchmaking.
-**Not ported:** the Test Program's number window. The port uses the value in the save (from a PSP save, for example), or 1 s.
+The Test Program's number window for the limit is ported (2026-12-31): see "Number windows" in [screens.md](screens.md).
 A replay saved before this change uses 1 s. A battle in which a robot reached the edge may play differently now.
 
 The older recordings with shots at rocks (seven battles) still agree: impacts, effects and hit points differ from PPSSPP no more than its two runs

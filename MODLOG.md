@@ -6,6 +6,24 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: The Test Program asks how long a robot may stay off the map
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-offmap-window` (not merged)
+- **What changed:** setting Barricade to "No Barricade" in the Test Program opens the game's small window for the seconds (1 to 10) a robot may stay off the map. Test Time opens its
+  own window (30 to 300 seconds, in tens) instead of changing with left and right on the menu. Matchmaking's two number windows now work and look as in the game: up and down
+  only, tens for Match Time, round at the ends, and the off-map time starts at 5 seconds when there was a barricade before. The grey popups of the Battle menus were 1 pixel too low and
+  5 pixels too short, with the text 2 pixels too far right; fixed.
+- **Why:** the window was missing (listed under "Still wrong" in the entry below), and Matchmaking's keys and layout were marked as guesses.
+- **Real or guess or not tested:** read from the export (`FUN_0882a0a0`, `FUN_08826238`, `FUN_0882a328`, `FUN_08826350`, `FUN_089e2590`, `FUN_089e2b14`, `FUN_0894f0ec`,
+  `FUN_08a6fce8`, `FUN_0895ef4c`). Matchmaking's off-map window laid over the owner's PPSSPP shot: every edge within half a PSP pixel. The Test Program's windows are not
+  compared with PPSSPP yet. In the cloud: a battle with the limit at 3 seconds takes the robot out about 2 seconds later than with 1; two copies in Network Play show the same windows; the
+  four tests fail that always fail there (`io_disc`, `story_steps`, `music_decode`, `movie_skip`), the others pass. Not tested on Windows yet.
+- **Dead ends:** none
+- **Still wrong:** the white popups (Edit Chips, Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
+- **How to test:** `ctest --test-dir build/pc-m32 -R value_window`
+- **Docs updated:** `docs/screens.md`, `docs/battle.md`, `docs/matchmaking.md`, `docs/DESIGN.md`
+
 ## 2026-12-31: Robots that leave the map are out of the battle (ESCAPE)
 
 - **Date:** 2026-12-31

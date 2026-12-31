@@ -34,6 +34,7 @@
 #include "osk.h"
 #include "matchmake.h"
 #include "match_progress.h"
+#include "num_wnd.h"
 #include "netplay_battle.h"
 #include "netplay_lobby.h"
 #include "shop_menu.h"
@@ -247,6 +248,8 @@ typedef enum {
     SCR_TEST_COND,  /* Conditions: the popup (CBattleTestMngr +0xA4, mode 0x10) */
     SCR_FIELD,      /* the field menu: Select Map, Map Size, Barricade */
     SCR_FIELD_POPUP, /* Map Size / Barricade's popup (CBattleTestMngr +0x90 / +0x94) */
+    SCR_OFF_MAP,    /* the seconds off the map, over Barricade's popup (+0x98, mode 0xD) */
+    SCR_TEST_TIME,  /* Test Time's number (+0x9C, mode 0xE) */
     SCR_STAGES,     /* CStageSelectWnd */
     SCR_ARENA,      /* CBattleArenaMngr top menu */
     SCR_OPPONENTS,  /* CBattleArenaSelectWnd */
@@ -293,6 +296,7 @@ typedef struct NetUi {
     int8_t stage, barricade, off_map, condition;
     uint8_t damage_keep; /* the damage switches kept (bit per row) */
     int16_t map_size, time;
+    int16_t number;     /* the number window's, while SCR_OFF_MAP / SCR_TEST_TIME is on top */
     int8_t member[2][3], spot[2][3];
     TeamMembersSync tm;
     char help[NET_HELP_MAX];
@@ -301,7 +305,7 @@ typedef struct NetUi {
     int8_t arena_cursor, opponent, opp_first, opp_top, opp_row;
     int8_t arena_team, team_cursor, team_scroll; /* arena_team: a team card, -1 none */
 } NetUi;
-#define NET_UI_VERSION 4
+#define NET_UI_VERSION 5
 _Static_assert(sizeof(NetUi) <= NETBATTLE_UI_MAX, "NetUi must fit the UI message");
 enum { LAUNCH_NONE, LAUNCH_TEST, LAUNCH_ARENA, LAUNCH_MISSION, LAUNCH_MATCH };
 #define NET_ARENA_TEAMS 2
@@ -319,6 +323,7 @@ static struct {
     UiPopup cond_popup;     /* Conditions */
     UiPopup field_popup;    /* Map Size or Barricade, whichever is open */
     int field_popup_id;     /* 1 Map Size, 2 Barricade */
+    NumWnd number;          /* the off-map seconds or Test Time, whichever is open */
     /* The teams and the settings are the save's (savedata_test_*, BATTLE_TEAM). */
     int stage_cursor, stage_scroll;
     int opponent;           /* the chosen opponent (FUN_088852cc), 0-99 */
@@ -595,7 +600,7 @@ static void build_test_menu(void)
         limit_marks(it, TEST_LIMIT + id);
     }
     ui_menu_keep(&g.test, &old);
-    ui_popup_init(&g.side_popup, 0x8C, 0x19 + 2, 0x50);
+    ui_popup_init(&g.side_popup, 0x8C, UI_TITLE_H + 2, 0x50);
     ui_popup_add(&g.side_popup, s_test(9), 0x3F);
     ui_popup_add(&g.side_popup, s_test(10), 0x40);
 }
@@ -817,6 +822,8 @@ static void open_side_popup(void);
 static void open_damage(void);
 static void open_cond_popup(void);
 static void open_field_popup(int id);
+static void open_off_map(void);
+static void open_test_time(void);
 static void open_ask(bool arena);
 static const TeamMembersText *test_members_text(void);
 
@@ -984,6 +991,7 @@ static void net_fill_ui(void)
     u->condition = (int8_t)savedata_test_condition();
     u->map_size = (int16_t)savedata_test_map_size();
     u->time = (int16_t)savedata_test_time();
+    u->number = (int16_t)g.number.value;
     for (int side = 0; side < 2; side++)
         for (int m = 0; m < TEAM_MEMBERS; m++) {
             u->member[side][m] = (int8_t)savedata_team_member(BATTLE_TEAM(side), m);
@@ -1112,6 +1120,8 @@ static void net_enter(ScreenId s, const NetUi *u)
     case SCR_TEST_DAMAGE: open_damage(); break;
     case SCR_TEST_COND: open_cond_popup(); break;
     case SCR_FIELD_POPUP: open_field_popup(u->field_popup_id); break;
+    case SCR_OFF_MAP: open_off_map(); break;
+    case SCR_TEST_TIME: open_test_time(); break;
     case SCR_TEST_TEAM:
         team_members_open(BATTLE_TEAM(u->team_side), true, test_members_text());
         break;
@@ -1136,7 +1146,7 @@ static void net_enter(ScreenId s, const NetUi *u)
 static bool net_screen_known(int s)
 {
     return s == SCR_SELECT || s == SCR_TEST || s == SCR_TEST_SIDE || s == SCR_TEST_TEAM || s == SCR_TEST_DAMAGE ||
-           s == SCR_TEST_COND || s == SCR_FIELD || s == SCR_FIELD_POPUP || s == SCR_STAGES || s == SCR_ASK ||
+           s == SCR_TEST_COND || s == SCR_FIELD || s == SCR_FIELD_POPUP || s == SCR_OFF_MAP || s == SCR_TEST_TIME || s == SCR_STAGES || s == SCR_ASK ||
            s == SCR_ARENA || s == SCR_OPPONENTS || s == SCR_TEAMS || s == SCR_MATCHMAKE;
 }
 
@@ -1211,6 +1221,9 @@ static void net_apply(const NetUi *u)
     g.side_popup.cursor = u->side_cursor;
     g.cond_popup.cursor = u->cond_cursor;
     g.field_popup.cursor = u->field_popup_cursor;
+    if (top() != SCR_OFF_MAP)
+        g.field_popup.resting = false;
+    g.number.value = u->number;
     g.damage.row = u->damage_row;
     for (int d = 0; d < DAMAGE_ROWS; d++)
         g.damage.on[d] = u->damage_on[d] != 0;
@@ -1224,7 +1237,7 @@ static void net_apply(const NetUi *u)
     }
     if (!sound && (old.test_cursor != u->test_cursor || old.field_cursor != u->field_cursor ||
                    old.side_cursor != u->side_cursor || old.cond_cursor != u->cond_cursor ||
-                   old.field_popup_cursor != u->field_popup_cursor || old.damage_row != u->damage_row ||
+                   old.field_popup_cursor != u->field_popup_cursor || old.damage_row != u->damage_row || old.number != u->number ||
                    memcmp(old.damage_on, u->damage_on, sizeof old.damage_on) != 0 ||
                    old.stage_cursor != u->stage_cursor || old.screen_ask_cursor != u->screen_ask_cursor ||
                    old.tm.slot != u->tm.slot || old.tm.spot != u->tm.spot || old.tm.grid_cursor != u->tm.grid_cursor ||
@@ -1264,6 +1277,8 @@ static int update_net_client(float dt)
         return 2;
     }
     fade_menus(dt);
+    if (top() == SCR_OFF_MAP || top() == SCR_TEST_TIME)
+        num_wnd_step(&g.number, dt);
     UiMenu *m = menu_of(top());
     if (m)
         m->active = true;
@@ -2615,13 +2630,13 @@ static void open_damage(void)
     bool on[DAMAGE_ROWS]; /* FUN_088250cc: the window opens on CBattleParam's switches */
     for (int d = 0; d < DAMAGE_ROWS; d++)
         on[d] = savedata_test_damage(d);
-    damage_wnd_open(&g.damage, 0x8C, 0x19 + 0x3B, on);
+    damage_wnd_open(&g.damage, 0x8C, UI_TITLE_H + 0x3B, on);
 }
 
 static void open_cond_popup(void)
 {
     /* FUN_0882a5b8: the popup opens on the condition, marked */
-    ui_popup_init(&g.cond_popup, 0x8C, 0x19 + 0x4E, 0x9E);
+    ui_popup_init(&g.cond_popup, 0x8C, UI_TITLE_H + 0x4E, 0x9E);
     for (int i = 0; i < 4; i++)
         ui_popup_add(&g.cond_popup, s_test(0x1B + i), 0x4B + i);
     g.cond_popup.cursor = savedata_test_condition();
@@ -2635,17 +2650,35 @@ static void open_field_popup(int id)
 {
     g.field_popup_id = id;
     if (id == 1) {
-        ui_popup_init(&g.field_popup, 0x8C, 0x19 + 0x15, 0x50);
+        ui_popup_init(&g.field_popup, 0x8C, UI_TITLE_H + 0x15, 0x50);
         for (int i = 0; i < 3; i++)
             ui_popup_add(&g.field_popup, s_test(14 + i), 0x45);
         g.field_popup.cursor = map_size_index();
     } else {
-        ui_popup_init(&g.field_popup, 0x8C, 0x19 + 0x28, 0x9E);
+        ui_popup_init(&g.field_popup, 0x8C, UI_TITLE_H + 0x28, 0x9E);
         for (int i = 0; i < 3; i++)
             ui_popup_add(&g.field_popup, s_test(17 + i), 0x46);
         g.field_popup.cursor = savedata_test_barricade();
     }
     g.field_popup.mark[g.field_popup.cursor] = true;
+}
+
+/* FUN_0882a0a0 (mode 0xD): the seconds a robot may stay off a map without a barricade,
+ * 1-10 (0x08bd89ec / 0x08bd89f0), under the Barricade popup, which stays with Off lit. */
+static void open_off_map(void)
+{
+    UiPopup *p = &g.field_popup;
+    memset(p->mark, 0, sizeof p->mark);
+    p->mark[0] = true;
+    p->resting = true;
+    num_wnd_open(&g.number, 0x8C, p->y + ui_popup_window_h(p) + 0xC, p->w, s_test(0x14), NUM_WND_UNIT_S, 1, 10, 1,
+                 savedata_test_off_map());
+}
+
+/* FUN_0882a328 (mode 0xE): 30-300 s in tens (0x08bd89e4 / 0x08bd89e8). */
+static void open_test_time(void)
+{
+    num_wnd_open(&g.number, 0x8C, UI_TITLE_H + 0x28, 0x50, NULL, NUM_WND_UNIT_S, 30, 300, 10, savedata_test_time());
 }
 
 static const char *net_test_refusal(void);
@@ -2676,7 +2709,8 @@ static int update_test(void)
                 open_ask(false);
             break;
         case 2:
-            g.message = s_test(0x3B);
+            open_test_time();
+            push(SCR_TEST_TIME);
             break;
         case 3:
             open_damage();
@@ -2691,11 +2725,6 @@ static int update_test(void)
             g.message = m->item[m->cursor].text;
             break;
         }
-    } else if (ui_menu_id(m) == 2 && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
-        /* Test Time: the game takes a number (string 52 "Start Inputting Value");
-         * the port steps it by 10 s within CBattleParam's 30-300. */
-        int t = savedata_test_time() + (pad_repeat(PSP_CTRL_RIGHT) ? 10 : -10);
-        savedata_set_test_time(SDL_clamp(t, 30, 300));
     } else if (pad_pressed(PSP_CTRL_CROSS)) {
         sound_se(SE_CANCEL, 1.0f);
         pop();
@@ -2725,7 +2754,7 @@ static const TeamMembersText *test_members_text(void)
 
 /* The popup (CPopupMenu at +0x78, made in FUN_08827c98: x 0x8C, 0x50 wide, Enemy and
  * Friend, strings 9 / 10, help 0x3F / 0x40). Its y is the title's height + 2
- * (FUN_0895ef4c); 0x19 + 2 matches the owner's PPSSPP shot. */
+ * (FUN_0895ef4c). */
 static int update_test_side(void)
 {
     int r = ui_popup_update(&g.side_popup);
@@ -2754,6 +2783,36 @@ static int update_test_damage(float dt)
         pop();
     } else if (r == 0) {
         sound_se(SE_CANCEL, 1.0f);
+        pop();
+    }
+    return 1;
+}
+
+/* Mode 0xE (FUN_08826350): circle sets the test time (FUN_0887e2f8), cross drops it. */
+static int update_test_time(float dt)
+{
+    int r = num_wnd_update(&g.number, dt);
+    if (r < 0)
+        return 1;
+    sound_se(r ? SE_DECIDE : SE_CANCEL, 1.0f);
+    if (r)
+        savedata_set_test_time(g.number.value);
+    pop();
+    return 1;
+}
+
+/* Mode 0xD (FUN_08826238): circle sets the seconds (FUN_0887e338) and closes the popup
+ * too; cross closes only this window, and the Barricade popup, now Off, is back. */
+static int update_off_map(float dt)
+{
+    int r = num_wnd_update(&g.number, dt);
+    if (r < 0)
+        return 1;
+    sound_se(r ? SE_DECIDE : SE_CANCEL, 1.0f);
+    g.field_popup.resting = false;
+    pop();
+    if (r) {
+        savedata_set_test_off_map(g.number.value);
         pop();
     }
     return 1;
@@ -2818,6 +2877,11 @@ static int update_field_popup(void)
             savedata_set_test_map_size((r + 1) * 180); /* FUN_0887e2b8 */
         else
             savedata_set_test_barricade(r);             /* FUN_0887e378 */
+        if (g.field_popup_id != 1 && r == 0) { /* Off: the seconds off the map */
+            open_off_map();
+            push(SCR_OFF_MAP);
+            return 1;
+        }
         pop();
     } else if (r == -2) {
         sound_se(SE_CANCEL, 1.0f);
@@ -3252,6 +3316,8 @@ static int update_stack(float dt)
     case SCR_TEST_COND: r = update_test_cond(); break;
     case SCR_FIELD: r = update_field(); break;
     case SCR_FIELD_POPUP: r = update_field_popup(); break;
+    case SCR_OFF_MAP: r = update_off_map(dt); break;
+    case SCR_TEST_TIME: r = update_test_time(dt); break;
     case SCR_STAGES: r = update_stages(); break;
     case SCR_ARENA: r = update_arena(); break;
     case SCR_OPPONENTS: r = update_opponents(); break;
@@ -3502,6 +3568,8 @@ static const char *help_text(void)
     case SCR_TEST_DAMAGE: return s_test(0x47 + g.damage.row); /* FUN_08826828 mode 0xF */
     case SCR_TEST_COND: return s_test(g.cond_popup.help[g.cond_popup.cursor]);
     case SCR_STAGES: return s_test(68);
+    case SCR_TEST_TIME: return s_test(g.test.item[g.test.cursor].help); /* FUN_08826828 modes 0xE, 0xD */
+    case SCR_OFF_MAP:
     case SCR_FIELD_POPUP: return s_test(g.field_popup.help[g.field_popup.cursor]);
     case SCR_OPPONENTS: return arena_help(opp_under_cursor()); /* FUN_08808048 into +0x3C */
     case SCR_TEAMS: return g.teams_for_mission ? team_string(0x41) : s_arena(46); /* FUN_0880e834 */
@@ -4389,6 +4457,10 @@ static void draw_screen(ScreenId s, bool is_top)
         break;
     case SCR_FIELD_POPUP:
         ui_popup_draw(&g.field_popup);
+        break;
+    case SCR_OFF_MAP:
+    case SCR_TEST_TIME:
+        num_wnd_draw(&g.number);
         break;
     case SCR_STAGES:
         draw_stage_row();

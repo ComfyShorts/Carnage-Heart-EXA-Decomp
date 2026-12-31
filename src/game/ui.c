@@ -816,6 +816,11 @@ int ui_popup_rows(const UiPopup *p)
     return n;
 }
 
+int ui_popup_window_h(const UiPopup *p)
+{
+    return (POPUP_ROW + POPUP_GAP) * ui_popup_rows(p) - POPUP_GAP + 10;
+}
+
 void ui_popup_init(UiPopup *p, int x, int y, int w)
 {
     memset(p, 0, sizeof *p);
@@ -888,7 +893,13 @@ void ui_popup_frame_part(int part, int x, int y, int w, int h)
 void ui_popup_draw(const UiPopup *p)
 {
     int shown = ui_popup_rows(p), top = SDL_clamp(p->top, 0, SDL_max(0, p->count - shown));
-    int h = (POPUP_ROW + POPUP_GAP) * shown + 4; /* measured: 3 rows 49 high, 2 rows 34 */
+    /* CPopupMenu (FUN_08a6fce8): the window's height, the rows from + 4 and their text at
+     * + 5. The frame's picture ends in 4 rows of shadow, so 3 rows look 49 high in PPSSPP.
+     * The white lists (part 0x99) keep the places they were compared at (not checked
+     * against this since). */
+    bool grey = !p->frame_part || p->frame_part == 0x9B;
+    int h = grey ? ui_popup_window_h(p) : (POPUP_ROW + POPUP_GAP) * shown + 4;
+    int row_y = p->y + (grey ? 4 : 2), text_dx = p->text_dx ? p->text_dx : grey ? 5 : 7;
     ui_popup_frame_part(p->frame_part ? p->frame_part : 0x9B, p->x, p->y, p->w, h);
     mouse_block(p->x, p->y, p->w, h);
     uint32_t mark = p->mark_color ? p->mark_color : 0xFF98A88A;
@@ -903,7 +914,7 @@ void ui_popup_draw(const UiPopup *p)
      * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
     bool scrolls = shown < p->count;
     for (int r = 0; r < shown; r++) {
-        int i = top + r, rx = p->x + 8, ry = p->y + 2 + r * (POPUP_ROW + POPUP_GAP);
+        int i = top + r, rx = p->x + 8, ry = row_y + r * (POPUP_ROW + POPUP_GAP);
         bool on = i == p->cursor;
         /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
          * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
@@ -913,23 +924,23 @@ void ui_popup_draw(const UiPopup *p)
             if (p->mark[i])
                 ui_fill(rx, ry, p->w - 12, POPUP_ROW, mark);
             on = false;
-        } else if (p->mark[i] || on)
-            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
+        } else if (p->mark[i] || (on && !p->resting))
+            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on && !p->resting ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
-        ui_text(p->item[i], &st, rx + (p->text_dx ? p->text_dx : 7), ry + 1, 1.0f);
+        ui_text(p->item[i], &st, rx + text_dx, ry + 1, 1.0f);
     }
     if (p->slide && p->cursor >= 0 && p->cursor < p->count) {
         /* CListWnd's cursor window slides between rows (FUN_0893e2ac); the rows' text
          * under it is drawn white (FUN_0893e7f0 draws the rows next to the cursor a
          * second time through a mask, FUN_08b764a4(3)) */
-        int rx = p->x + 8, by = p->y + 2 + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
+        int rx = p->x + 8, by = row_y + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
         ui_fill(rx, by, p->w - 12, POPUP_ROW, 0xFF3F3F3F);
         sceGuScissor(rx, by, p->w - 12, POPUP_ROW);
         sceGuEnable(GU_SCISSOR_TEST);
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
         for (int r = 0; r < shown; r++)
-            ui_text(p->item[top + r], &st, rx + (p->text_dx ? p->text_dx : 7),
-                    p->y + 2 + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
+            ui_text(p->item[top + r], &st, rx + text_dx,
+                    row_y + r * (POPUP_ROW + POPUP_GAP) + 1, 1.0f);
         sceGuScissor(0, 0, 480, 272);
         sceGuDisable(GU_SCISSOR_TEST);
     }

@@ -2390,6 +2390,13 @@ it is neither destroyed nor in play. The port had no such state and stopped robo
 `wrecked`, and every rule that asks "is it still fighting" uses one function, `oke_alive`. The limit travels with the battle's setup, so replays and Network
 Play use the same one. Details in [battle.md](battle.md), "Leaving the map".
 
+### The number windows (2026-12-31)
+
+The game has one class for "pick a number", `CNumListWnd`. The port had three copies of its drawing and a stand-in for its keys. `num_wnd.c` is one small module with
+the keys, the layout and the drawing; the Test Program and Matchmaking open it with a range, a step, a place and a label, and keep or drop the number themselves.
+In Network Play only the host has keys: the clients open the same window and get the number with the rest of the screen's state. The ammo prompt (`oke_menu.c`) and the
+chip values (`oke_param.c`) still draw their own copy; moving them over is a tidy-up, not a fault.
+
 ## Plan: the weapons measured against PPSSPP (branch `claude/project-thread-s2fc7q-weapon-compare`, 2026-12-27)
 
 The weapons' looks were compared by eye (gap 2), their numbers mostly weren't. So each of
