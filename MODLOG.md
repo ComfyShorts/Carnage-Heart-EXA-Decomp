@@ -16,7 +16,7 @@ requests on GitHub are the record of what reached `main`.
   stays chosen while a window is over it.
 - **Why:** listed under "Still wrong" in the entry below, seen in PPSSPP's top menus.
 - **Real or guess or not tested:** read from the export (`FUN_08896aec`, `FUN_08897248`, `FUN_0888f870`, `FUN_0888fc48`, `FUN_08898d30`, `FUN_08899078`, `FUN_088d7c54`, `FUN_088d7efc`). Pictures in the cloud show
-  the change in nine menus and a steady row under the Barricade popup. Not tested on Windows yet, and its timing is not compared with PPSSPP yet. The Network Play rooms' menus are not looked at.
+  the change in nine menus and a steady row under the Barricade popup. Not tested on Windows yet, and its timing is not compared with PPSSPP yet. The Network Play lobby and Recruit Member menus look right too; the team room's is not looked at.
 - **Dead ends:** none.
 - **Still wrong:** other cursors (the frames around cards and list rows, the Yes / No buttons) still use the old 1.2 second fade; each needs its own check. The white popups (Edit Chips,
   Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
