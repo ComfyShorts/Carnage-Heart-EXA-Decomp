@@ -4125,6 +4125,10 @@ static void draw_radar_oke(const Oke *me)
     sceGuDisable(GU_ALPHA_TEST);
     sceGuStencilFunc(1, 0, 0xFF);
     sceGuStencilOp(1, 1, 1);
+    /* and what follows stays in the window: outside it the 3D view leaves the port's
+     * stencil at other values, where a field edge would show as a line across the screen */
+    sceGuScissor(w.x, w.y, w.w, w.h);
+    sceGuEnable(GU_SCISSOR_TEST);
     fill_rect(w.x, w.y, w.w, w.h, 0x00000000);
     sceGuEnable(GU_ALPHA_TEST);
     sceGuStencilFunc(1, 0xFF, 0xFF);
@@ -4213,6 +4217,8 @@ static void draw_radar_oke(const Oke *me)
         }
     }
     sceGuDisable(GU_STENCIL_TEST);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
 
     /* the marks: the other team, the watched team, then the watched OKE */
     Picture *mark_even = pic("parts/bs/bs_radm0.gim"), *mark_odd = pic("parts/bs/bs_radm1.gim");
