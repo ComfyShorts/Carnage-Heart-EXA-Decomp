@@ -712,7 +712,7 @@ void replay_files_draw(void)
         }
         if (g.count > 0) { /* FUN_08a5996c: the cursor's corners, edges and sides */
             Picture *c = ui_part(0x81);
-            float a = g.state == ST_CHOOSE ? ui_pulse(g.t) : 1.0f;
+            float a = g.state == ST_CHOOSE ? ui_breath_at(g.t) : 1.0f;
             if (c) {
                 uint32_t col = ((uint32_t)(a * 255.0f) << 24) | 0xFFFFFFu;
                 int x = ROW_X, y = ROW_Y + (g.cursor - g.top) * ROW_PITCH;

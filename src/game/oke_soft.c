@@ -3924,7 +3924,7 @@ static void draw_paste(void)
 
 static void draw_cursor_box(int x, int y, int w, int h)
 {
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(g.t));
+    ui_cursor_frame(&g, true, ui_part(PART_BF_CUR0), x, y, w, h, 6);
 }
 
 /* The chip grid's cursor (CPgChipCursor's draw, FUN_08a20bb0): the picture sd_crsl0
@@ -4435,7 +4435,9 @@ void soft_draw(void)
         break;
     case M_LOAD_KIND:
         ui_menu_draw(&g.menu);
+        g.copy_menu.steady = true; /* the keys are the next window's */
         ui_popup_draw(&g.copy_menu);
+        g.copy_menu.steady = false;
         ui_popup_draw(&g.load_popup);
         break;
     case M_LOAD_LIST:

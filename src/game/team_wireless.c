@@ -489,7 +489,7 @@ static void draw_room(void)
     for (int i = 0; i < n; i++)
         ui_text(swap_peer_name(g.swap, i), &ns, 0x11A, 0x16 + 0x28 * i + 0x12, 1.0f);
     if (n > 0) /* the cursor window +0x60D0 (lc_cur, 0xD3 x 0x24) */
-        ui_frame(ui_part(PART_CURSOR), 0xF2, 0x16 + 0x28 * g.cursor, 0xD3, 0x24, 4, ui_pulse(g.t));
+        ui_cursor_frame(&g.cursor, true, ui_part(PART_CURSOR), 0xF2, 0x16 + 0x28 * g.cursor, 0xD3, 0x24, 4);
     pic(PART_WIND, 2, 0x86);
     ui_text(label(L_PLAYERS), &ls, 0x20, 0x88, 1.0f);
     char num[16];
@@ -503,7 +503,7 @@ static void draw_room(void)
 /* FUN_089d5fe0: the team list (CTeamCardListWnd at (0xBE, 0x10)) and the side's title. */
 static void draw_exchange(void)
 {
-    team_card_list_draw(g.team_cursor, g.team_scroll);
+    team_card_list_draw(g.team_cursor, g.team_scroll, !g.dlg.open);
     TextStyle ls = label_style();
     pic(PART_WIND, 2, 0x1B);
     ui_text(label(swap_is_sender(g.swap) ? L_SENDER : L_RECEIVER), &ls, 0x42, 0x1D, 1.0f);

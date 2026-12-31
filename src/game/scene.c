@@ -297,6 +297,7 @@ static struct {
     int saved_style;
     UiAsk ask;
     float t;
+    float breath_t; /* +0x21F4, from the script's start */
     bool voice_warned;
 } w;
 
@@ -974,6 +975,7 @@ int scene_update(float dt)
     if (!w.active)
         return 0;
     w.t += dt;
+    w.breath_t += dt;
     w.rect_t += dt;
     int hit; /* the port's mouse: a left click anywhere is circle (next page, docs/mod-features/mouse-menus.md) */
     mouse_click(&w, &hit);
@@ -1070,8 +1072,8 @@ static void draw_window(void)
         text_draw(w.shown_label, &st, x + 7, y + 0xAC, 0, NULL, NULL);
     if (w.shown[0])
         text_draw(key_prompt_text(w.shown), &st, x + 7, y + 0xC3, 0, NULL, NULL); /* port: PC keys */
-    if (w.state == ST_PAGE && w.page && !w.in_log) { /* the page cursor, blinking */
-        float a = ui_pulse(w.t);
+    if (w.state == ST_PAGE && w.page && !w.in_log) { /* the page cursor, breathing */
+        float a = ui_breath_at(w.breath_t);
         uint32_t alpha = (uint32_t)(a * 255.0f) & 0xFF;
         picture_draw(w.page, 0x1CE, 0xFC, 0, BLEND_ALPHA, alpha << 24 | 0xFFFFFF, 0, 0);
     }

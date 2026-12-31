@@ -43,6 +43,7 @@
 #include "psp_imports.h"
 #include "render.h"
 #include "psp_shim.h"
+#include "ui.h"
 
 const char *g_startup_stop_reason = "user_main has not run";
 int g_startup_status = -1;
@@ -441,6 +442,7 @@ static void main_loop(void)
         pad_update(step);
         sound_update();
         float dt = (float)step * (1.0f / 60.0f);
+        ui_clock_step(dt);
         int lobby_r = 1;
         int dbg;
         if (entrance_running == 3)

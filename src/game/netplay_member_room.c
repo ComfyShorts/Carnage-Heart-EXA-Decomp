@@ -853,7 +853,7 @@ void member_room_draw(void)
         return;
     ui_menu_draw(&g.menu);
     if (g.state == M_CARDS || g.state == M_SENDING || (g.state == M_NOTICE && g.after_notice == M_CARDS)) {
-        oke_card_grid_draw(&g.grid, NULL); /* +0x170 and +0x174 hidden (FUN_089b197c) */
+        oke_card_grid_draw(&g.grid, NULL, g.state == M_CARDS); /* +0x170 and +0x174 hidden (FUN_089b197c) */
     } else {
         for (int t = 0; t < TEAMS; t++) {
             draw_grid(t);
@@ -870,7 +870,7 @@ void member_room_draw(void)
         }
         if (g.state == M_EDIT || g.state == M_FORM || (g.state == M_ASK && g.ask_kind == ASK_REMOVE)) {
             part_at(PART_SEL + me() % 6, slot_x(g.slot) - FRAME_DX, slot_y(g.team) - FRAME_DY,
-                    (uint32_t)(ui_pulse(g.t) * 255.0f) << 24 | 0xFFFFFF);
+                    ui_cursor_bar(&g.slot, g.state != M_ASK, 0xFFFFFFFF)); /* +0x124, FUN_08abfac0 */
         }
         draw_plates();
     }

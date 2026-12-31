@@ -2085,8 +2085,8 @@ static void draw_card_list(void)
         if (c < CARDS && r < 2) /* port: mouse */
             mouse_target(&g.card_cursor, c, 0xFC, y0 + r * CARD_SMALL_H, CARD_SMALL_W, CARD_SMALL_H);
     }
-    ui_frame(ui_part(0xB6), 0xFC - 1, y0 + (g.card_cursor - g.card_scroll) * CARD_SMALL_H - 1, CARD_SMALL_W + 2,
-             CARD_SMALL_H + 2, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    ui_cursor_frame(&g.card_cursor, true, ui_part(0xB6), 0xFC - 1,
+                    y0 + (g.card_cursor - g.card_scroll) * CARD_SMALL_H - 1, CARD_SMALL_W + 2, CARD_SMALL_H + 2, 6);
     Picture *bar = ui_part(0x42);
     int bw = bar ? picture_width(bar) : 0x10;
     ui_scroll_bar(0x1E0 - bw, y0, 2 * CARD_SMALL_H, CARDS, 2, g.card_scroll);
@@ -2121,8 +2121,9 @@ static void draw_teams(void)
             mouse_target(&g.team_cursor, k, TEAM_X - 1, y - 2, TEAM_CARD_W - 1, TEAM_PITCH);
     }
     if (g.team_count > 0)
-        ui_frame(ui_part(0xB6), TEAM_X - 1, TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 2, TEAM_CARD_W - 1,
-                 TEAM_PITCH, 6, ui_pulse(SDL_GetTicks() / 1000.0f)); /* as team_card_list_draw */
+        ui_cursor_frame(&g.team_cursor, g.mode == MM_TEAMS, ui_part(0xB6), TEAM_X - 1,
+                        TEAM_Y + (g.team_cursor - g.team_scroll) * TEAM_PITCH - 2, TEAM_CARD_W - 1, TEAM_PITCH,
+                        6); /* as team_card_list_draw */
     /* the list's scroll bar (+0xB0, as team_card_list_draw places it) */
     ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, g.team_count, 2, g.team_scroll);
 }

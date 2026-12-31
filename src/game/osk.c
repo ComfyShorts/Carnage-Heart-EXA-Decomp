@@ -174,7 +174,7 @@ void osk_draw(void)
             int cx = gx + c * cell, cy = gy + r * cell;
             mouse_target(&g, r * COLS + c, cx, cy, cell, cell);
             if (r == g.row && c == g.col)
-                ui_frame(ui_part(PART_BF_CUR0), cx - 1, cy - 1, cell + 1, cell + 1, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+                ui_cursor_frame(&g, true, ui_part(PART_BF_CUR0), cx - 1, cy - 1, cell + 1, cell + 1, 6);
             char s[2] = {k_rows[r][c], 0};
             ui_text(s, &key, cx + (cell - ui_text_width(s, &key)) / 2, cy + 5, 1.0f);
         }

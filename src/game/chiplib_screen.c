@@ -787,8 +787,8 @@ static void draw_list(void)
             mouse_target(&g.cursor, g.top + r, LIST_X, y, CARD_W, ROW_H);
     }
     if (g.view_count)
-        ui_frame(ui_part(0xB6), LIST_X - 1, LIST_Y + (g.cursor - g.top) * ROW_PITCH - 1, CARD_W + 2, ROW_H + 2, 6,
-                 g.state == LS_LIST ? ui_pulse(SDL_GetTicks() / 1000.0f) : 1.0f);
+        ui_cursor_frame(&g.cursor, g.state == LS_LIST, ui_part(0xB6), LIST_X - 1,
+                        LIST_Y + (g.cursor - g.top) * ROW_PITCH - 1, CARD_W + 2, ROW_H + 2, 6);
     ui_scroll_bar(LIST_X + LIST_W + 2, LIST_Y - 2, ROWS * ROW_PITCH, g.view_count, ROWS, g.top);
 }
 

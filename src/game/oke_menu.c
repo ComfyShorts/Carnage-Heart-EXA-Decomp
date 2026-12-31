@@ -1114,24 +1114,30 @@ static void draw_card(int number)
     oke_view_mouse_cover(CARD_X, CARD_Y, 0x9E, h); /* port: mouse */
 }
 
-static void draw_cursor(int x, int y, int w, int h)
-{
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-}
-
 /* CSecretLevelWnd's draw (FUN_08a6d6a0) on part 0x99 (bf_swnd2), opened beside the
  * top menu at x 0x8C, at the height of the cursor's row: CDesignString 0x61 / 0x62
- * at (+0xC, +6) a row of 0xC apart, the cursor 0x58 x 0xC at (8, 6 + row * 0xC). */
+ * at (+0xC, +6) a row of 0xC apart; behind them the card's value marked in colour 10
+ * and the cursor (+0xB8) a breathing bar in colour 8, both 0x58 x 0xC at (8, 6 + row *
+ * 0xC), the text white where the bar is (a stencil; a scissor here). */
 static void draw_privacy(void)
 {
     int x = 0x8C, y = g.top.y + g.top.cursor * g.top.pitch;
     ui_frame(ui_part(PART_BF_SWND2), x, y, 0x68, 0x24, 8, 1.0f);
     oke_view_mouse_cover(x, y, 0x68, 0x24); /* port: mouse */
+    int bar = y + 6 + g.privacy * 0xC;
+    ui_fill(x + 8, y + 6 + (card_privacy(current()) == 1) * 0xC, 0x58, 0xC, ui_game_color(10, 0xFF));
+    ui_fill(x + 8, bar, 0x58, 0xC, ui_cursor_bar(&g.privacy, true, ui_game_color(8, 0xFF)));
     for (int i = 0; i < 2; i++) {
         ui_text(nz(dstr(0x61 + i)), dark(), x + 0xC, y + 6 + i * 0xC, 1.0f);
         mouse_target(&g.privacy, i, x + 8, y + 6 + i * 0xC, 0x58, 0xC); /* port: mouse */
     }
-    draw_cursor(x + 8, y + 6 + g.privacy * 0xC, 0x58, 0xC);
+    TextStyle white = *dark();
+    white.color = ui_game_color(0, 0xFF);
+    sceGuScissor(x + 8, bar, 0x58, 0xC);
+    sceGuEnable(GU_SCISSOR_TEST);
+    ui_text(nz(dstr(0x61 + g.privacy)), &white, x + 0xC, bar, 1.0f);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
 }
 
 /* The slider (FUN_08adf624): its title, the gauge (op_svf_l's left end and body,
@@ -1728,7 +1734,7 @@ static void draw_parts(void)
             continue;
         ui_fill(x + 8, y + 8 + r * 16 + shift, 0x98, 0xC, game_color(10, 0xFF));
     }
-    ui_fill(x + 8, y + bar, 0x98, 0xC, game_color(8, 0xFF));
+    ui_fill(x + 8, y + bar, 0x98, 0xC, ui_cursor_bar(&g.part_cursor, true, game_color(8, 0xFF))); /* +0x374 */
     for (int pass = 0; pass < 2; pass++) {
         if (pass == 1) {
             int y0 = SDL_max(y + bar, clip_y0), y1 = SDL_min(y + bar + 0xC, clip_y1);
@@ -1954,7 +1960,7 @@ void oke_menu_draw(void)
     case MODE_CARDS:
     case MODE_COPY:
     case MODE_ASK:
-        oke_card_grid_draw(&g_grid, NULL);
+        oke_card_grid_draw(&g_grid, NULL, g.mode != MODE_ASK);
         draw_card_guide();
         if (g.mode == MODE_ASK)
             ui_ask_draw(&g.ask);

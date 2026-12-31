@@ -134,9 +134,6 @@ void ui_card_stack_draw(const UiCardStack *s, int count, int top);
  * pic_w x pic_h; returns how many (at most max). */
 int ui_card_stack_rects(const UiCardStack *s, int pic_w, int pic_h, int count, int top, int rects[][4], int max);
 
-/* The cursor's breathing highlight (FUN_0888f870, simplified): 0.3 .. 1. */
-float ui_pulse(float t);
-
 /* The game's breathing (the CTimeValue pair at a CCursorWnd's +0x114: FUN_0888f3d8
  * family). While on it loops: a fall from 1 to 0 over 0.3 s on the e^-4 ease, then a
  * rise from 0 to 1 over 0.3 s on a half sine; its value is min(1, that + base 0.7).
@@ -155,6 +152,20 @@ uint32_t ui_breath_bar(const UiBreath *b, uint32_t color);
 /* A picture cursor's colour (FUN_088b4e84 with a picture: grey (0.5 + 0.5 v) at full
  * alpha, so 0.85 .. 1 while breathing). */
 uint32_t ui_breath_tint(const UiBreath *b);
+/* Its value t seconds after the start, for a cursor that is never switched off and goes
+ * on under a script window (+0x3C = 0, FUN_0888f394: questions, the script's page mark). */
+float ui_breath_at(float t);
+
+/* A cursor drawn each frame, told apart by any address (as mouse_target's owner). Its
+ * breathing starts on the first frame it shows (the game starts it when the cursor's
+ * window is created), goes on when the cursor moves, is steady without `keys` and starts
+ * again with them (FUN_088b4284). ui_clock_step is the frame's dt, from the main loop. */
+void ui_clock_step(float dt);
+float ui_clock(void); /* the seconds stepped so far */
+const UiBreath *ui_cursor_breath(const void *cursor, bool keys);
+/* The cursor as a picture frame (nine pieces, tinted) and as a bar's colour. */
+void ui_cursor_frame(const void *cursor, bool keys, Picture *p, int x, int y, int w, int h, int border);
+uint32_t ui_cursor_bar(const void *cursor, bool keys, uint32_t color);
 
 /* ---- CTopMenuWnd ---- */
 
@@ -253,6 +264,9 @@ typedef struct UiPopup {
     /* Shown under another window (its +0x44 off, FUN_0882a0a0): the cursor's bar isn't
      * drawn, its row's text stays white (PPSSPP's Barricade popup under the off-map box). */
     bool resting;
+    /* Another window has the keys while it shows: the bar is there but steady. */
+    bool steady;
+    const void *cursor_key; /* whose cursor it is, for a popup copied to draw (NULL: its own) */
 } UiPopup;
 
 void ui_popup_init(UiPopup *p, int x, int y, int w);
@@ -278,7 +292,7 @@ typedef struct UiAsk {
     int cursor; /* 0 yes, 1 no */
     bool open;
     Tween fade;
-    float pulse_t;
+    float pulse_t; /* seconds since it opened: the chosen button's breathing */
 } UiAsk;
 
 /* `no` NULL: one button (a notice); `yes` and `no` NULL: no buttons (CDialogWnd type 2,

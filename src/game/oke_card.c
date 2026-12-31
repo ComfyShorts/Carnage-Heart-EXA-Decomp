@@ -365,7 +365,7 @@ bool oke_card_grid_move(OkeCardGrid *g)
     return c != old;
 }
 
-void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell))
+void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell), bool keys)
 {
     /* the rows in view and the one below them (the game's carousel bends the others
      * away; see docs/screens.md) */
@@ -379,8 +379,8 @@ void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell))
                 mouse_target(g, i, GRID_X + col * GRID_DX, GRID_Y + r * GRID_DY, 0x9E, 0x57);
         }
     int row = g->cursor / 2 - g->top, col = g->cursor % 2;
-    ui_frame(ui_part(PART_LC_CUR), GRID_X + col * GRID_DX, GRID_Y + row * GRID_DY, 0x9E, 0x57, 6,
-             ui_pulse(SDL_GetTicks() / 1000.0f));
+    /* +0x31C, steady under a question (FUN_089e7840, FUN_089e7954) */
+    ui_cursor_frame(g, keys, ui_part(PART_LC_CUR), GRID_X + col * GRID_DX, GRID_Y + row * GRID_DY, 0x9E, 0x57, 6);
     Picture *bar = ui_part(PART_SCROLL);
     int bw = bar ? picture_width(bar) : 0x10;
     ui_scroll_bar(0x1E0 - bw, 2, 0xE0, grid_rows(g), GRID_ROWS, g->top);

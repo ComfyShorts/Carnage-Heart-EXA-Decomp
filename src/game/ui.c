@@ -259,12 +259,6 @@ uint32_t ui_game_color(int index, int alpha)
     return (uint32_t)(alpha & 0xFF) << 24 | (uint32_t)b[2] << 16 | (uint32_t)b[1] << 8 | b[0];
 }
 
-float ui_pulse(float t)
-{
-    float s = sinf(t * 2.0f * (float)M_PI / 1.2f - (float)M_PI / 2.0f);
-    return 0.3f + 0.7f * (s + 1.0f) * 0.5f;
-}
-
 #define BREATH_BASE 0.7f  /* +8, FUN_0888f454 */
 #define BREATH_TIME 0.3f  /* 0x3e99999a */
 
@@ -337,6 +331,78 @@ float ui_breath_value(const UiBreath *b)
         return 1.0f;
     float v = breath_raw(b) + BREATH_BASE;
     return v > 1.0f ? 1.0f : v;
+}
+
+float ui_breath_at(float t)
+{
+    UiBreath b;
+    if (t < BREATH_TIME) {
+        ui_breath_start(&b);
+        b.t = t;
+    } else {
+        float u = fmodf(t - BREATH_TIME, 2.0f * BREATH_TIME);
+        if (u < BREATH_TIME)
+            breath_phase(&b, 1, 1.0f, 0.0f);
+        else
+            breath_phase(&b, 2, 0.0f, 1.0f);
+        b.t = u < BREATH_TIME ? u : u - BREATH_TIME;
+    }
+    float v = breath_raw(&b) + BREATH_BASE;
+    return v > 1.0f ? 1.0f : v;
+}
+
+static uint32_t g_clock_frame = 1;
+static float g_clock_dt, g_clock;
+
+void ui_clock_step(float dt)
+{
+    g_clock_frame++;
+    g_clock_dt = dt;
+    g_clock += dt;
+}
+
+float ui_clock(void)
+{
+    return g_clock;
+}
+
+#define CURSORS 24
+
+const UiBreath *ui_cursor_breath(const void *cursor, bool keys)
+{
+    static struct {
+        const void *key;
+        uint32_t frame; /* the last one it was drawn in */
+        UiBreath b;
+    } all[CURSORS];
+    int at = 0;
+    for (int i = 0; i < CURSORS; i++) {
+        if (all[i].key == cursor) {
+            at = i;
+            break;
+        }
+        if (all[i].frame < all[at].frame) /* else the one unused for longest */
+            at = i;
+    }
+    bool shown = all[at].key == cursor && g_clock_frame - all[at].frame <= 1;
+    UiBreath *b = &all[at].b;
+    if (!shown || b->off == keys)
+        ui_breath_set(b, keys);
+    else if (all[at].frame != g_clock_frame)
+        ui_breath_step(b, g_clock_dt);
+    all[at].key = cursor;
+    all[at].frame = g_clock_frame;
+    return b;
+}
+
+void ui_cursor_frame(const void *cursor, bool keys, Picture *p, int x, int y, int w, int h, int border)
+{
+    ui_frame_color(p, x, y, w, h, border, ui_breath_tint(ui_cursor_breath(cursor, keys)));
+}
+
+uint32_t ui_cursor_bar(const void *cursor, bool keys, uint32_t color)
+{
+    return ui_breath_bar(ui_cursor_breath(cursor, keys), color);
 }
 
 /* ---- CTopMenuWnd ---- */
@@ -666,13 +732,11 @@ int ui_ask_update(UiAsk *a, float dt)
     if (mouse_click(a, &hit) || mouse_hover(a, &hit)) {
         if (a->no && hit != a->cursor) {
             a->cursor = hit;
-            a->pulse_t = 0.0f;
             sound_se(SE_CURSOR, 1.0f);
         }
     }
     if (a->no && pad_repeat(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
         a->cursor ^= 1;
-        a->pulse_t = 0.0f;
         sound_se(SE_CURSOR, 1.0f);
     }
     /* FUN_088d5eb8 and the other questions: yes plays 0xD, no and cross 0xB */
@@ -700,7 +764,7 @@ int ui_ask_update(UiAsk *a, float dt)
  * less its bottom 0x1C; the buttons stand in that bottom band, centred on
  * (0x20 - their height) / 2 - 0x1C up from the bottom: Yes about a third across
  * (x + w / 3 - its width / 2 + 2), No two thirds, OK in the middle. The chosen one
- * is its "on" picture breathing with the cursor's pulse, the other its "off" one.
+ * is its "on" picture with the breathing (+0x114) as alpha, the other its "off" one.
  * The window slides in from 0x1E to the right while fading (FUN_088c11f8): only the
  * fade is ported. The `yes` / `no` texts aren't drawn (the pictures carry them). */
 static Picture *dialog_picture(int i)
@@ -738,7 +802,7 @@ void ui_ask_draw(const UiAsk *a)
     if (win)
         frame4_color(win, x, y, w, h, 0xF, 0x1C, 0xF, 0x1C, alpha_white(alpha));
     ui_text(a->question, &st, (0x1E0 - tw) / 2, y + (h - th - 0x1C) / 2, alpha);
-    float pulse = ui_pulse(a->pulse_t);
+    float pulse = ui_breath_at(a->pulse_t); /* started by the open (FUN_088c0ba0), not by a move */
     mouse_block(0, 0, 480, 272); /* a question takes the whole screen */
     if (!a->yes && !a->no) {
         /* CDialogWnd type 2: no buttons */
@@ -939,29 +1003,34 @@ void ui_popup_draw(const UiPopup *p)
     ui_popup_frame_part(p->frame_part ? p->frame_part : 0x9B, p->x, p->y, p->w, h);
     mouse_block(p->x, p->y, p->w, h);
     uint32_t mark = p->mark_color ? p->mark_color : 0xFF98A88A;
-    /* The cursor over a marked row: measured as 0x3F3F3F at 0.36 over 0xFF98A88A */
-    uint32_t mark_on = 0xFF000000u;
-    for (int sh = 0; sh < 24; sh += 8) {
-        int c = (int)(mark >> sh & 0xFF);
-        mark_on |= (uint32_t)(c + (0x3F - c) * 36 / 100) << sh;
+    /* The cursor's bar (FUN_08a6e844 / FUN_0893ed2c): 0x3F3F3F, its alpha breathing while
+     * the list has the keys. Over a marked row (FUN_08a704dc) it is halfway between the
+     * mark and 0x3F3F3F, drawn on the mark. */
+    uint32_t bar = 0xFF3F3F3Fu, mark_on = 0xFF000000u;
+    for (int sh = 0; sh < 24; sh += 8)
+        mark_on |= ((mark >> sh & 0xFF) + 0x3F) / 2 << sh;
+    if (!p->resting) {
+        const void *key = p->cursor_key ? p->cursor_key : p;
+        bar = ui_cursor_bar(key, !p->steady, bar);
+        mark_on = ui_cursor_bar(key, !p->steady, mark_on);
     }
-    /* The row under the cursor: the text white (see below), as the owner's PPSSPP
-     * shot shows it (the list cursor's own drawing isn't traced yet); the others in
-     * the style's colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
+    /* The row under the cursor: the text white (see below); the others in the style's
+     * colour, (0, 6, 12 x 12, spacing 3) 0xFF404040. */
     bool scrolls = shown < p->count;
     for (int r = 0; r < shown; r++) {
         int i = top + r, rx = p->x + 8, ry = row_y + r * (POPUP_ROW + POPUP_GAP);
         bool on = i == p->cursor;
-        /* A marked row (the current value) in the popup's colour 0xFF98A88A, the cursor
-         * 0x3F3F3F, the cursor on a marked row (111, 130, 120): measured in the owner's
-         * PPSSPP shots (the list's own drawing isn't traced). */
         mouse_target(p, i, rx, ry, p->w - 12, POPUP_ROW + POPUP_GAP);
         if (p->slide) { /* the bar and its white text are drawn after the rows */
             if (p->mark[i])
                 ui_fill(rx, ry, p->w - 12, POPUP_ROW, mark);
             on = false;
-        } else if (p->mark[i] || (on && !p->resting))
-            ui_fill(rx, ry, p->w - 12, POPUP_ROW, on && !p->resting ? (p->mark[i] ? mark_on : 0xFF3F3F3F) : mark);
+        } else {
+            if (p->mark[i])
+                ui_fill(rx, ry, p->w - 12, POPUP_ROW, mark);
+            if (on && !p->resting)
+                ui_fill(rx, ry, p->w - 12, POPUP_ROW, p->mark[i] ? mark_on : bar);
+        }
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, on ? 0xFFFFFFFF : 0xFF404040, 0);
         ui_text(p->item[i], &st, rx + text_dx, ry + 1, 1.0f);
     }
@@ -970,9 +1039,14 @@ void ui_popup_draw(const UiPopup *p)
          * under it is drawn white (FUN_0893e7f0 draws the rows next to the cursor a
          * second time through a mask, FUN_08b764a4(3)) */
         int rx = p->x + 8, by = row_y + (int)SDL_floorf(p->cursor_at * (float)(POPUP_ROW + POPUP_GAP) + 0.5f);
-        ui_fill(rx, by, p->w - 12, POPUP_ROW, 0xFF3F3F3F);
+        ui_fill(rx, by, p->w - 12, POPUP_ROW, bar);
         sceGuScissor(rx, by, p->w - 12, POPUP_ROW);
         sceGuEnable(GU_SCISSOR_TEST);
+        for (int r = 0; r < shown; r++)
+            if (p->mark[top + r]) {
+                ui_fill(rx, row_y + r * (POPUP_ROW + POPUP_GAP), p->w - 12, POPUP_ROW, mark);
+                ui_fill(rx, row_y + r * (POPUP_ROW + POPUP_GAP), p->w - 12, POPUP_ROW, mark_on);
+            }
         TextStyle st = text_style(0, 6, 12, 12, 0, 3, 0xFFFFFFFF, 0);
         for (int r = 0; r < shown; r++)
             ui_text(p->item[top + r], &st, rx + text_dx,

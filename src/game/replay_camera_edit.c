@@ -920,7 +920,7 @@ static void draw_selection(int x0, int a)
     if (!c)
         return;
     Picture *parts = picture_load(BS_PARTS);
-    int k = g.settings ? a : (int)(a * ui_pulse(g.pulse));
+    int k = g.settings ? a : (int)((float)a * ui_breath_at(g.pulse));
     int s = replay_cam_start(g.r, c), len = (int)CAM_LEN(*c);
     int y = (int)((float)(TL_Y + 4) + ease_value(&g.row) * 13.0f);
     draw_rect_box(parts, (s - (int)g.view) * CELL + x0, y, len * CELL, 0x32, 16, 0, 0x2D, 4, k);
@@ -933,7 +933,7 @@ static void draw_row_box(int a)
     if (!c)
         return;
     Picture *parts = picture_load(BS_PARTS);
-    int k = g.settings ? a : (int)(a * ui_pulse(g.pulse));
+    int k = g.settings ? a : (int)((float)a * ui_breath_at(g.pulse));
     int y = TL_Y + rect_row(c) * ROW_H + 4;
     sprite(parts, TL_X + 3, y, 8, 16, 0, 0x32, 8, 16, k);
     sprite(parts, TL_X + 0xB, y, 8, 16, 0x29, 0x32, 8, 16, k);
@@ -1016,7 +1016,7 @@ static void draw_settings(int a)
         if (sel)
             /* CWndList's cursor bar (FUN_0893ed2c): 0x3f3f3f, breathing while it has
              * the keys (FUN_0888f870) */
-            ui_fill(LIST_X + 8, y - 1, LIST_W - 12, 14, ui_game_color(8, (int)(a * ui_pulse(g.pulse))));
+            ui_fill(LIST_X + 8, y - 1, LIST_W - 12, 14, ui_cursor_bar(&g.list_row, true, ui_game_color(8, a)));
         ui_text(replay_camera_setting_label(*c, i), sel ? &white : &dark, LIST_X + 14, y, (float)a / 255.0f);
         ui_text(replay_camera_setting_value(*c, i), sel ? &white : &dark, LIST_X + 94, y, (float)a / 255.0f);
     }

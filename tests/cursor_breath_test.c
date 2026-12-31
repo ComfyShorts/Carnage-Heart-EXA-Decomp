@@ -5,9 +5,12 @@
  * loop of a 0.3 s fall and a 0.3 s rise between 0 and 1, read as min(1, v + 0.7); a bar
  * scales its alpha by it, a picture is tinted grey (0.5 + 0.5 v). Also the Damage
  * Settings box, which starts breathing when it opens, and the menus' chosen button
- * (ui_menu_breath): it breathes while the menu has the keys. Needs no disc. */
+ * (ui_menu_breath): it breathes while the menu has the keys, a question's button
+ * (ui_breath_at) and the cursors that are only drawn (ui_cursor_breath). Needs no disc. */
 #include <stdio.h>
 #include <string.h>
+
+#include <SDL3/SDL.h>
 
 #include "damage_wnd.h"
 #include "ui.h"
@@ -154,6 +157,53 @@ int main(int argc, char **argv)
         check(m.breath.phase == same.phase && m.breath.t == same.t && !m.breath.off,
               "with the keys back it starts again", m.breath.t);
     }
+
+    /* ui_breath_at: the same curve from a time (questions, the page mark) */
+    UiBreath e = {0};
+    ui_breath_set(&e, true);
+    float worst = 0.0f;
+    for (int i = 1; i <= 170; i++) {
+        ui_breath_step(&e, dt);
+        float d1 = SDL_fabsf(ui_breath_value(&e) - ui_breath_at((float)i * dt));
+        /* a phase's last frame may fall on either side of its end */
+        float d2 = SDL_fabsf(ui_breath_value(&e) - ui_breath_at((float)(i - 1) * dt));
+        d1 = d2 < d1 ? d2 : d1;
+        worst = d1 > worst ? d1 : worst;
+    }
+    check(ui_breath_at(0.0f) == 1.0f && worst < 0.02f, "ui_breath_at follows the stepped breathing", worst);
+
+    /* A question's button: from its opening; a cursor move doesn't restart it */
+    UiAsk ask;
+    ui_ask_open(&ask, "?", "Yes", "No", 1);
+    for (int i = 0; i < 30; i++)
+        ui_ask_update(&ask, dt);
+    check(ask.pulse_t > 0.49f && ask.pulse_t < 0.51f && ui_breath_at(ask.pulse_t) < 1.0f,
+          "a question's button breathes from its opening", ask.pulse_t);
+
+    /* A drawn cursor: once a frame however often it is drawn, starts with the first
+     * drawing, steady without the keys, and again from the start with them */
+    int k1 = 0, k2 = 0;
+    UiBreath want = {0};
+    ui_breath_set(&want, true);
+    bool follows = true;
+    ui_clock_step(dt);
+    ui_cursor_breath(&k1, true);
+    for (int i = 0; i < 40; i++) {
+        ui_clock_step(dt);
+        ui_breath_step(&want, dt);
+        ui_cursor_breath(&k1, true);
+        follows = follows && ui_breath_value(ui_cursor_breath(&k1, true)) == ui_breath_value(&want);
+        ui_cursor_breath(&k2, false);
+    }
+    check(follows && ui_breath_value(&want) < 1.0f, "a drawn cursor steps once a frame", ui_breath_value(&want));
+    check(ui_cursor_bar(&k2, false, 0xFF3F3F3Fu) == 0xFF3F3F3Fu, "without the keys it is steady", 0);
+    ui_clock_step(dt);
+    const UiBreath *back = ui_cursor_breath(&k2, true);
+    check(!back->off && back->phase == 2 && back->t == 0.0f, "with the keys it starts", back->t);
+    ui_clock_step(dt);
+    ui_clock_step(dt); /* a frame without it: its window was closed */
+    back = ui_cursor_breath(&k1, true);
+    check(back->phase == 2 && back->t == 0.0f, "shown again it starts again", back->t);
 
     printf("cursor_breath: %d failure(s)\n", fails);
     return fails ? 1 : 0;
