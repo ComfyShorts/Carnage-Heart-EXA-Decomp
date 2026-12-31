@@ -485,6 +485,12 @@ struct Terrain {
     Picture *tiles[4][12];
     TerrainProp *props; /* CStageGenerator's scenery (place_props) */
     int n_props;
+    /* CDistantLandGridMngr (the map's _distant.dlg): the heights of the land round the
+     * field, a grid of nx x nz points over a larger square; far NULL without one. */
+    float *far;
+    int far_nx, far_nz;
+    float far_cell[2], far_min[2], far_size[2];
+    float far_base; /* added to its heights (FUN_08aa4dd0) */
 };
 
 const TerrainLights *terrain_lights(const Terrain *t)
@@ -607,6 +613,8 @@ static bool generate(Terrain *t, const uint8_t *p, const uint32_t *seed)
     t->size_x = rdf(b0 + 16);
     t->height = rdf(b0 + 20);
     t->size_z = rdf(b0 + 24);
+    /* FUN_08aa4dd0: the height of the land's border, 0.6 lower on a painted land */
+    t->far_base = b0[0x1E] ? rdf(b0 + 8) + t->height * (float)b0[0x1E] / 255.0f - (b0[0x1F] ? 0.0f : 0.6f) : 0.0f;
     read_lights(t, p);
     SDL_Log("[terrain] map %02d lights: ambient 0x%08X, light 0 %s 0x%08X, light 1 %s 0x%08X", t->map,
             (unsigned)t->lights.ambient, t->lights.on[0] ? "on" : "off", (unsigned)t->lights.diffuse[0],
@@ -1814,6 +1822,47 @@ int terrain_files_map(int map)
     return map;
 }
 
+#define FAR_TABLE 0x00476EE8u /* 25 pointers to the _distant.dlg paths, 0x08c7aee8 (FUN_088c3ddc) */
+
+/* CDistantLandGridMngr's file (FUN_088c318c): "DLGD", 0, 0x40, then +0xc the size of the
+ * grid's head and +0x10 where it starts: points across x and z, a cell's two sizes, the
+ * low corner and the size (x, height, z), then the heights as floats, row by row. */
+static void far_load(Terrain *t)
+{
+    if (t->map < 0 || t->map > 24)
+        return;
+    uint32_t name = gamedata_word(FAR_TABLE + 4u * (uint32_t)t->map, 0);
+    const char *path = name ? gamedata_string(name >= 0x08804000u ? name - 0x08804000u : name) : NULL;
+    int32_t size = path ? fileio_file_size(path) : 0;
+    uint8_t *b = size > 0x40 ? SDL_malloc((size_t)size) : NULL;
+    if (b && fileio_read_file(path, b, (uint32_t)size) == size && !memcmp(b, "DLGD", 4) && rd32(b + 4) == 0 &&
+        rd32(b + 8) == 0x40) {
+        uint32_t at = rd32(b + 0x10), room = (uint32_t)size;
+        const uint8_t *q = b + at;
+        uint32_t nx = at <= room - 40 ? rd32(q) : 0, nz = nx ? rd32(q + 4) : 0;
+        if (nx >= 2 && nz >= 2 && nx < 4096 && nz < 4096 && nx * nz <= (room - at - 40) / 4 && rdf(q + 8) > 0.0f &&
+            rdf(q + 12) > 0.0f)
+            t->far = SDL_malloc((size_t)(nx * nz) * sizeof *t->far);
+        if (t->far) {
+            t->far_nx = (int)nx;
+            t->far_nz = (int)nz;
+            for (int k = 0; k < 2; k++) {
+                t->far_cell[k] = rdf(q + 8 + 4 * k);
+                t->far_min[k] = rdf(q + 16 + 8 * k);
+                t->far_size[k] = rdf(q + 28 + 8 * k);
+            }
+            for (uint32_t i = 0; i < nx * nz; i++)
+                t->far[i] = rdf(q + 40 + 4 * i);
+        }
+    }
+    SDL_free(b);
+    if (t->far)
+        SDL_Log("[terrain] map %02d: land round the field %dx%d points, %.0fx%.0f units, base %.2f", t->map, t->far_nx,
+                t->far_nz, t->far_size[0], t->far_size[1], t->far_base);
+    else
+        SDL_Log("[terrain] map %02d: no land round the field", t->map);
+}
+
 /* The land of parameter block p with map `map`'s pictures. */
 static Terrain *build(int map, const uint8_t *p, const uint32_t *seed)
 {
@@ -1837,6 +1886,7 @@ static Terrain *build(int map, const uint8_t *p, const uint32_t *seed)
         }
     SDL_Log("[terrain] map %02d heights: %d..%d, mean %ld", map, lo, hi, sum / ((t->cells_x + 1) * (t->cells_z + 1)));
     build_mesh(t);
+    far_load(t);
     int fm = terrain_files_map(map);
     SDL_snprintf(path, sizeof path, "land/map%02d/map%02d_a00.gim", fm, fm);
     t->tex = picture_load(path);
@@ -2003,6 +2053,7 @@ void terrain_free(Terrain *t)
         heap_free(&g_default_heap, t->cell_verts);
     SDL_free(t->tile);
     SDL_free(t->props);
+    SDL_free(t->far);
     SDL_free(t->pass);
     SDL_free(t->corner_alpha);
     SDL_free(t->h);
@@ -2070,7 +2121,7 @@ float terrain_height(const Terrain *t, float x, float z)
     return h11 + (h01 - h11) * (1.0f - a) + (h10 - h11) * (1.0f - b);
 }
 
-/* The ground's up direction at x, z (FUN_08860018 -> FUN_08926c38): the normal of the
+/* The ground's up direction at x, z (FUN_08926c38): the normal of the
  * same cell triangle terrain_height uses (the grid keeps each triangle's plane). */
 void terrain_normal(const Terrain *t, float x, float z, float n[3])
 {
@@ -2091,6 +2142,71 @@ void terrain_normal(const Terrain *t, float x, float z, float n[3])
         dx = (h11 - h01) / cw;
         dz = (h11 - h10) / cd;
     }
+    float l = sqrtf(dx * dx + 1.0f + dz * dz);
+    n[0] = -dx / l;
+    n[1] = 1.0f / l;
+    n[2] = -dz / l;
+}
+
+/* FUN_08ae6e28 (CWorldGridMngr): the field's own grid holds from its second cell to its
+ * last but one; its outermost ring of cells and everything beyond is the land round it. */
+static bool in_field(const Terrain *t, float x, float z)
+{
+    if (!t->far)
+        return true;
+    const float p[2] = {x, z}, lo[2] = {t->min_x, t->min_z};
+    const int cells[2] = {t->cells_x, t->cells_z};
+    for (int k = 0; k < 2; k++) { /* the game counts in cells of 30 whatever the grid's are */
+        int i = (int)((p[k] - t->far_min[k]) / 30.0f), first = (int)((lo[k] - t->far_min[k] + 1.0f) / 30.0f);
+        if (i <= first || i >= first + cells[k] - 1)
+            return false;
+    }
+    return true;
+}
+
+/* Inside the whole world (FUN_0885ff0c, FUN_08860018)? Its edge is outside. */
+static bool in_world(const Terrain *t, float x, float z)
+{
+    if (!t->far)
+        return x > t->min_x && x < t->min_x + t->size_x && z > t->min_z && z < t->min_z + t->size_z;
+    return x > t->far_min[0] && x < t->far_min[0] + t->far_size[0] && z > t->far_min[1] &&
+           z < t->far_min[1] + t->far_size[1];
+}
+
+/* The land round the field at x, z: height and slope (FUN_088c2d60, FUN_088c2bd4). */
+static float far_height(const Terrain *t, float x, float z, float *dx, float *dz)
+{
+    float fu = (x - t->far_min[0]) / t->far_cell[0], fv = (z - t->far_min[1]) / t->far_cell[1];
+    int u = clampi((int)fu, 0, t->far_nx - 2), v = clampi((int)fv, 0, t->far_nz - 2);
+    float a = fu - (float)u, b = fv - (float)v;
+    const float *h = t->far + v * t->far_nx + u, *g = h + t->far_nx;
+    bool first = a * t->far_cell[0] + b * t->far_cell[1] < t->far_cell[0];
+    float sx = first ? h[1] - h[0] : g[1] - g[0], sz = first ? g[0] - h[0] : g[1] - h[1];
+    *dx = sx / t->far_cell[0];
+    *dz = sz / t->far_cell[1];
+    return t->far_base + (first ? h[0] + sx * a + sz * b : g[1] - sx * (1.0f - a) - sz * (1.0f - b));
+}
+
+float terrain_ground(const Terrain *t, float x, float z)
+{
+    float dx, dz;
+    if (!in_world(t, x, z))
+        return 0.0f;
+    return in_field(t, x, z) ? terrain_height(t, x, z) : far_height(t, x, z, &dx, &dz);
+}
+
+void terrain_ground_normal(const Terrain *t, float x, float z, float n[3])
+{
+    n[0] = n[2] = 0.0f;
+    n[1] = 1.0f;
+    if (!in_world(t, x, z))
+        return;
+    if (in_field(t, x, z)) {
+        terrain_normal(t, x, z, n);
+        return;
+    }
+    float dx, dz;
+    far_height(t, x, z, &dx, &dz);
     float l = sqrtf(dx * dx + 1.0f + dz * dz);
     n[0] = -dx / l;
     n[1] = 1.0f / l;

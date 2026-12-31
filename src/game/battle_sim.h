@@ -287,17 +287,19 @@ typedef struct Shot {
     float split_at;
     uint32_t serial; /* counts up for every new bullet (the renderer's smoke follows it) */
     /* An aerial mine (CBattleDispenser, +0x18 = 14; FUN_088167a8): the height it
-     * climbs to and holds (+0xd0), whether it has got there (+0xb0 1), and the
-     * direction it was launched along (its model keeps the muzzle's turn). */
+     * climbs to and holds (+0xd0) and whether it has got there (+0xb0 1). */
     float hover_z;
     bool hovering;
-    float mine_dir[3];
+    /* A mine's turn (its matrix +0x60): its x, y and z axes in the field (x, height, y).
+     * Never turned at the launch; only a ground mine turns: it rolls, and a landed one
+     * stands on the slope. */
+    float mine_ax[3][3];
     /* A ground mine (+0x18 = 13): its state (+0xb0: 0 thrown, 1 down, 3 kicked by its
-     * owner), whether it has jumped or popped up (+0xf0) and its push across the
-     * ground towards its target (+0xe0, units a frame each second). */
+     * owner), whether it has jumped or popped up (+0xf0) and its push along the
+     * ground towards its target (+0xe0, units a frame each second; z up). */
     int mstate;
     bool jumped;
-    float push_x, push_y;
+    float push_x, push_y, push_z;
     /* A turning bullet whose target runs Interference (option 1): the time to its
      * next jittered aim (+0x1ac). */
     float jam_left;
@@ -477,6 +479,9 @@ typedef struct Battle {
      * without it the ground is flat at 0 */
     float (*ground)(void *user, float x, float y);
     void *ground_user;
+    /* optional: the field's own land alone, with ground_user: what bullets meet; without
+     * it the ground */
+    float (*land)(void *user, float x, float y);
     /* optional: the ground's up direction there (field x, height, field y; unit
      * length; FUN_08860018), with ground_user; without it straight up */
     void (*ground_normal)(void *user, float x, float y, float n[3]);

@@ -3873,6 +3873,13 @@ static void mh_end(void *user, const Shot *s, int why)
         *(int *)user = 1;
 }
 
+/* A mine as it leaves the gun: not turned. */
+static void unturned(Shot *m)
+{
+    memset(m->mine_ax, 0, sizeof m->mine_ax);
+    m->mine_ax[0][0] = m->mine_ax[1][1] = m->mine_ax[2][2] = 1.0f;
+}
+
 static int mine_homing_test(int verbose)
 {
     static Battle b;
@@ -3893,6 +3900,7 @@ static int mine_homing_test(int verbose)
         m->from = 0;
         m->bullet = -1;
         m->mine = w == 47 ? 0 : 5;
+        unturned(m);
         m->hover = w == 48;
         m->rounds = 1;
         m->cool = 100.0f;
@@ -3979,6 +3987,7 @@ static int scenery_test(int verbose)
             m->from = 1;
             m->bullet = -1;
             m->mine = 0;
+            unturned(m);
             m->rounds = 1;
             m->cool = 100.0f;
             m->target = -1;
@@ -4510,6 +4519,7 @@ static int sonic_test(int verbose)
     gun->bullet = 0;
     mine->bullet = -1;
     mine->mine = 0;
+    unturned(mine);
     mine->rounds = 1;
     mine->cool = 1.0f;
     battle_sim_step(&b, SW_DT);
@@ -6990,6 +7000,7 @@ static Shot *ss_shot(Battle *b, int slot, float x, float y, float z, float vx, f
     s->live = true;
     s->owner = s->from = 0;
     s->mine = s->target = -1;
+    unturned(s);
     s->bullet = 5;
     s->split_at = s->falloff_after = 3.4e38f;
     s->serial = 70001u + (uint32_t)slot;
@@ -7134,6 +7145,143 @@ static void fall_normal(void *user, float x, float y, float n[3])
     n[2] = g_fall[1] / l;
 }
 
+/* ---- Mines that turn (--mine-turn) ----
+ * FUN_088156c8 / FUN_088167a8: a thrown mine isn't turned; it lands with its model's
+ * lowest point on the ground and its up axis along the ground's; one that rolls turns
+ * forwards by its way / half its height; its push follows the slope; and its box turns
+ * with it. */
+static Shot *mt_mine(Battle *b, int row, int state, const float box[6])
+{
+    ss_setup(b);
+    b->ground = fall_ground;
+    b->ground_normal = fall_normal;
+    battle_mine_bounds(b, row, box);
+    Shot *m = ss_shot(b, 0, 360.0f, 360.0f, 0.0f, 0.0f, 0.0f);
+    m->bullet = -1;
+    m->mine = row;
+    m->rounds = 1;
+    m->cool = 100.0f;
+    m->age = 1.0f; /* past its launch smoke */
+    m->mstate = state;
+    m->z = -box[1];
+    return m;
+}
+
+static float mt_off(const Shot *m, const float want[3][3])
+{
+    float d = 0.0f;
+    for (int i = 0; i < 9; i++)
+        d = fmaxf(d, fabsf(m->mine_ax[i / 3][i % 3] - want[i / 3][i % 3]));
+    return d;
+}
+
+static int mine_turn_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    static float at[3];
+    const float box[6] = {-1.0f, -0.5f, -1.0f, 1.0f, 1.5f, 1.0f}; /* 2 high, its place 0.5 up */
+    const float flat[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+#define MT_CHECK(ok, ...)                                                                                              \
+    do {                                                                                                               \
+        bool ok_ = (ok);                                                                                               \
+        if (verbose || !ok_)                                                                                           \
+            printf("%s", ok_ ? "ok   " : "FAIL "), printf(__VA_ARGS__), printf("\n");                                  \
+        fails += !ok_;                                                                                                 \
+    } while (0)
+    /* (a) thrown down onto a slope that falls 0.5 a unit towards +x */
+    for (int row = 0; row < 3; row++) {
+        g_fall[0] = 0.5f, g_fall[1] = 0.0f;
+        Shot *m = mt_mine(&b, row, 0, box);
+        m->z = 6.0f;
+        m->vz = -30.0f;
+        float air = 0.0f;
+        for (int f = 0; f < 60 && m->live && m->mstate == 0; f++) {
+            air = fmaxf(air, mt_off(m, flat));
+            battle_sim_step(&b, SW_DT);
+        }
+        const float c = 2.0f / sqrtf(5.0f), sn = 1.0f / sqrtf(5.0f);
+        const float want[3][3] = {{c, -sn, 0}, {sn, c, 0}, {0, 0, 1}};
+        float up = m->z - fall_ground(NULL, m->x, m->y);
+        MT_CHECK(m->live && m->mstate == 1 && air < 1e-6f && fabsf(up - 0.5f) < 1e-4f && mt_off(m, want) < 1e-4f,
+                 "mine %d lands on a slope: off by %.5f in the air, %.5f down, its place %.4f up", row, air,
+                 mt_off(m, want), up);
+    }
+    /* (b) one kicked along +x (state 3) and a roller (row 1, state 1) that glides on +y: it
+     * turns forwards, its top goes the way it moves */
+    g_fall[0] = 0.0f;
+    for (int kind = 0; kind < 2; kind++) {
+        Shot *m = mt_mine(&b, 1, kind ? 1 : 3, box);
+        if (kind)
+            m->vy = 9.0f;
+        else
+            m->vx = 9.0f;
+        float was[3] = {m->x, m->z, m->y}, angle = 0.0f;
+        for (int f = 0; f < 6; f++) {
+            battle_sim_step(&b, SW_DT);
+            float way = hypotf(m->x - was[0], m->y - was[2]);
+            if (way > 0.0f) /* the kicked one takes 1/60 of its speed a frame */
+                angle += kind ? way : hypotf(m->vx, m->vy) / 60.0f;
+            was[0] = m->x, was[2] = m->y;
+        }
+        const float *up = m->mine_ax[1];
+        float got = atan2f(kind ? up[2] : up[0], up[1]);
+        MT_CHECK(m->live && angle > 0.1f && fabsf(got - angle) < 1e-3f && fabsf(kind ? up[0] : up[2]) < 1e-5f,
+                 "%s: turned forwards by %.4f, its way asks for %.4f", kind ? "a rolling mine" : "a kicked mine", got, angle);
+    }
+    /* (c) a robot 25 away up the slope: the roller's push climbs with the ground */
+    g_fall[0] = -0.2f;
+    Shot *m = mt_mine(&b, 1, 1, box);
+    b.oke[1].x = 385.0f, b.oke[1].y = 360.0f;
+    for (int f = 0; f < 4 && m->push_x == 0.0f; f++)
+        battle_sim_step(&b, SW_DT);
+    float len = sqrtf(m->push_x * m->push_x + m->push_y * m->push_y + m->push_z * m->push_z);
+    MT_CHECK(fabsf(len - 1.5f) < 1e-3f && fabsf(m->push_z - 0.2f * m->push_x) < 1e-3f,
+             "the push up a slope of 0.2: %.3f across, %.3f up, %.3f long", m->push_x, m->push_z, len);
+    /* (d) a mine 12 long and 2 wide, 4 off a rock: only turned along it does it touch */
+    const float bar[6] = {-1.0f, -1.0f, -6.0f, 1.0f, 1.0f, 6.0f};
+    const SceneryBox rock = {{0, 10, 0}, {4, 20, 4}, 0};
+    g_fall[0] = 0.0f;
+    for (int turn = 0; turn < 2; turn++) {
+        m = mt_mine(&b, 0, 0, bar);
+        battle_scenery_add(&b, 366.0f, 360.0f, 0.0f, 0.0f, 0, false, &rock, 1, false, &rock, 1, false);
+        m->z = 8.0f; /* in the air: it keeps its turn */
+        if (turn) {
+            const float ax[3][3] = {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}};
+            memcpy(m->mine_ax, ax, sizeof ax);
+        }
+        ss_frame(&b, at);
+        MT_CHECK(g_ss_mine == turn, "a long mine beside a rock, turned %d: blown up %d", turn, g_ss_mine);
+    }
+    /* a roller jumps on the frame its move brings it within 12 of its target (PPSSPP, 2026-12-30:
+     * 16 of 16 first jumps), and both the jump and its landing smoke; so does a pop-up's landing */
+    g_fall[0] = g_fall[1] = 0.0f;
+    for (int kind = 0; kind < 2; kind++) {
+        Shot *m = mt_mine(&b, kind ? 0 : 1, 1, box); /* rows 0 and 1: weapons 49 and 50 */
+        Oke *e = &b.oke[1];
+        e->x = m->x + (kind ? 6.0f : 12.5f);
+        e->y = m->y;
+        m->vx = kind ? 0.0f : 25.0f; /* across 0.79 with this frame's 0.95 */
+        int first = b.fx_next;
+        battle_sim_step(&b, SW_DT);
+        int up = b.fx_next - first;
+        bool jumped = m->jumped;
+        for (int f = 0; f < 200 && m->live && m->jumped; f++) {
+            first = b.fx_next;
+            m->rounds = 0;
+            e->x = m->x + 200.0f; /* out of its reach */
+            battle_sim_step(&b, SW_DT);
+        }
+        int down = 0;
+        for (int k = first; k < b.fx_next; k++)
+            down += b.fx[k % MAX_FX].effect == MINE_SMOKE_FX;
+        MT_CHECK(jumped && up >= 1 && m->live && !m->jumped && down == 1, "%s: up at once %d, smoke %d; landed %d, smoke %d",
+                 kind ? "pop-up" : "roller coming within 12", jumped, up, !m->jumped, down);
+    }
+#undef MT_CHECK
+    return fails ? -1 : 1;
+}
+
 /* `body`, facing -y, stands or walks forward for 2 s on the plane, kept gliding ahead at
  * `push` units/s: its move across (x) and forward. */
 static void fall_walk(int body, bool walk, float push, float fx, float fy, float *across, float *ahead)
@@ -7192,6 +7340,199 @@ static int slope_walk_test(int verbose)
         printf("%s standing: hover on level ground %.2f, on a slope %.2f; walker on the slope %.2f\n", ok ? "  " : "FAIL", a0,
                a1, a2);
     return fails ? -1 : 1;
+}
+
+/* ---- A leaning tank's aim (--lean-aim) ----
+ * FUN_0887f078 / FUN_08b53338: before a mount's pitch is read, the direction to the
+ * target is turned to the mount's yaw about the WORLD's up axis, whatever way the tank
+ * leans. PPSSPP (Windows, 2026-12-30): the mines a leaning tank throws leave so. Worked
+ * out here in the field's axes, for the mounts whose parent bone isn't turned. */
+static void la_axis(const float ax[3][3], const float fr[12], int c, float out[3]) /* a bone's axis in the field */
+{
+    for (int k = 0; k < 3; k++)
+        out[k] = fr[c * 3] * ax[0][k] + fr[c * 3 + 1] * ax[1][k] + fr[c * 3 + 2] * ax[2][k];
+}
+
+static float la_dot(const float a[3], const float b[3])
+{
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+static int lean_aim_test(int verbose)
+{
+    static Battle b;
+    int fails = 0, seen = 0, told = 0;
+    for (int body = 0; body < 0x24; body++)
+        for (int slot = 0; slot < 3; slot++) {
+            g_fall[0] = 0.15f;
+            g_fall[1] = -0.1f;
+            sw_setup(&b, body, slot, 1, 200);
+            Oke *o = &b.oke[0], *e = &b.oke[1];
+            const OkeScripts *sc = o->motion.s;
+            if (!sc || o->motion.move_type != 3 || !o->weapon[slot] || sc->mount_aim[slot] <= 0)
+                continue;
+            b.ground = fall_ground;
+            b.ground_normal = fall_normal;
+            o->heading = 40.0f;
+            e->x = o->x + 60.0f; /* to its side */
+            e->y = o->y + 20.0f;
+            o->target = 1;
+            o->locked = true;
+            if (o->base.ops->start_reticle(&o->base, slot))
+                continue;
+            for (int f = 0; f < 90; f++)
+                battle_sim_step(&b, SW_DT);
+            int bone = sc->mount_aim[slot], muzzle = sc->mount_bone[slot];
+            float pf[12], mf[12], mp[12], place[3], ax[3][3], p[3][3], q[3][3], z[3], d[3], r[3];
+            if (!oke_skel_frame(sc, &o->motion.cur, sc->parent[bone], pf) ||
+                !oke_skel_frame(sc, &o->motion.cur, muzzle, mf) ||
+                !oke_skel_frame(sc, &o->motion.cur, sc->parent[muzzle], mp) || !battle_bone_place(o, muzzle, place))
+                continue;
+            oke_axes(o, ax);
+            for (int c = 0; c < 3; c++) {
+                la_axis(ax, pf, c, p[c]);
+                la_axis(ax, mp, c, q[c]);
+            }
+            la_axis(ax, mf, 2, z);
+            const float *pt = o->sight_pt; /* field x, y, height over the ground there */
+            d[0] = pt[0] - place[0];
+            d[1] = pt[2] + fall_ground(NULL, pt[0], pt[1]) - fall_ground(NULL, o->x, o->y) - place[1];
+            d[2] = pt[1] - place[2];
+            float t = atan2f(la_dot(z, q[0]), la_dot(z, q[2])) - atan2f(la_dot(d, p[0]), la_dot(d, p[2]));
+            r[0] = d[0] * cosf(t) + d[2] * sinf(t); /* about the field's up axis */
+            r[1] = d[1];
+            r[2] = d[2] * cosf(t) - d[0] * sinf(t);
+            const float(*lim)[3] = sc->lim[bone];
+            float want = -atan2f(la_dot(r, p[1]), la_dot(r, p[2])), got = o->mount_turn[slot][0];
+            want = fminf(fmaxf(want, lim[0][0]), lim[1][0]);
+            /* the turn about the tank's own up axis, as the port had it: 3 degrees and more
+             * beside it for a gun turned well away from its bone's front */
+            float level = -atan2f(la_dot(d, p[1]), hypotf(la_dot(d, p[0]), la_dot(d, p[2])));
+            level = fminf(fmaxf(level, lim[0][0]), lim[1][0]);
+            told += fabsf(level - want) * 57.29578f > 2.5f;
+            /* the muzzle's point isn't the bone's, hence up to 0.6 */
+            bool ok = fabsf(got - want) * 57.29578f < 1.0f;
+            fails += !ok;
+            if (verbose || !ok)
+                printf("%s body %2d slot %d, target %5.1f degrees off its front: pitch %6.2f, want %6.2f\n",
+                       ok ? "  " : "FAIL", body, slot, fabsf(t) * 57.29578f, got * 57.29578f, want * 57.29578f);
+            seen++;
+        }
+    printf("lean aim: %d mounts, %d of them tell, %d failures\n", seen, told, fails);
+    return fails || told < 3 ? -1 : 1;
+}
+
+/* ---- The land round the field (--land-round) ----
+ * FUN_0885ff0c / FUN_08860018 over every map: the field's land from its second cell to
+ * its last but one, on its outermost ring and beyond the heights of the map's
+ * _distant.dlg, past those 0 and level. PPSSPP (Windows, 2026-12-30): a tank aims where
+ * its line of sight meets that ground, 1400 out on map 20. The file is read again here. */
+static float lr_float(const uint8_t *p)
+{
+    float f;
+    memcpy(&f, p, sizeof f);
+    return f;
+}
+
+static float lr_high(void *user, float x, float y)
+{
+    (void)user, (void)x, (void)y;
+    return 10.0f;
+}
+
+static float lr_low(void *user, float x, float y)
+{
+    (void)user, (void)x, (void)y;
+    return 0.0f;
+}
+
+static int land_round_test(int verbose)
+{
+    int fails = 0, maps = 0;
+    /* a bullet meets the field's own triangles (FUN_08862ce4), not that ground */
+    static Battle b;
+    body_sound_battle(&b, 1);
+    b.ground = lr_high;
+    b.land = lr_low;
+    Shot drop = {.live = true, .x = 600.0f, .y = 700.0f, .z = 14.0f, .vz = -30.0f, .bullet = 55, .mine = -1, .from = -1,
+                 .target = -1, .target_part = -1, .split_at = 3.4e38f, .falloff_after = 3.4e38f, .max_speed = 3.4e38f,
+                 .owner = 2};
+    b.shots[0] = drop;
+    float low = 14.0f;
+    for (int f = 0; f < 60 && b.shots[0].live; f++) {
+        low = fminf(low, b.shots[0].z);
+        battle_sim_step(&b, 1.0f / 30.0f);
+    }
+    bool met = !b.shots[0].live && low < 2.0f;
+    fails += !met;
+    if (verbose || !met)
+        printf("%s bullet over land at 0 with ground at 10: last seen at %.1f\n", met ? "  " : "FAIL", low);
+    for (int map = 0; map < 25; map++) {
+        char param[64];
+        snprintf(param, sizeof param, "land/param/map%02d_a.mpp", map);
+        static uint8_t p[TERRAIN_PARAMS];
+        uint32_t name = gamedata_word(0x00476EE8u + 4u * (uint32_t)map, 0);
+        const char *path = name ? gamedata_string(name >= 0x08804000u ? name - 0x08804000u : name) : NULL;
+        int32_t size = path ? fileio_file_size(path) : 0;
+        Terrain *t = terrain_load(map);
+        uint8_t *d = size > 0 ? malloc((size_t)size) : NULL;
+        if (!t || !d || fileio_read_file(path, d, (uint32_t)size) != size ||
+            fileio_read_file(param, p, sizeof p) < (int32_t)sizeof p) {
+            printf("FAIL map %02d: no land, or no file for the land round it\n", map);
+            fails++;
+            free(d);
+            terrain_free(t);
+            continue;
+        }
+        maps++;
+        int32_t nx, nz;
+        memcpy(&nx, d + 0x40, 4);
+        memcpy(&nz, d + 0x44, 4);
+        float x0 = lr_float(d + 0x50), z0 = lr_float(d + 0x58), w = lr_float(d + 0x5C), h = lr_float(d + 0x64), e[4];
+        float base = p[0x5E] ? lr_float(p + 0x48) + lr_float(p + 0x54) * p[0x5E] / 255.0f - (p[0x5F] ? 0.0f : 0.6f) : 0.0f;
+        terrain_extent(t, e);
+        float off = 0.0f, inner = 0.0f, bend = 0.0f, border = 0.0f;
+        int out = 0;
+        /* a third of the way into every cell, on both of its triangles */
+        for (int v = 0; v < nz - 1; v++)
+            for (int u = 0; u < nx - 1; u++)
+                for (int far = 0; far < 2; far++) {
+                    const uint8_t *q = d + 0x68 + 4 * (v * nx + u);
+                    float a = far ? 0.7f : 0.2f, b = far ? 0.6f : 0.3f;
+                    float x = x0 + ((float)u + a) * 30.0f, z = z0 + ((float)v + b) * 30.0f;
+                    float h00 = lr_float(q), h10 = lr_float(q + 4), h01 = lr_float(q + 4 * nx), h11 = lr_float(q + 4 * nx + 4);
+                    float want = base + (far ? h11 * (a + b - 1.0f) + h01 * (1.0f - a) + h10 * (1.0f - b)
+                                             : h00 * (1.0f - a - b) + h10 * a + h01 * b);
+                    float got = terrain_ground(t, x, z), n[3];
+                    bool in = x > e[0] + 30.0f && x < e[0] + e[2] - 30.0f && z > e[1] + 30.0f && z < e[1] + e[3] - 30.0f;
+                    if (in) {
+                        inner = fmaxf(inner, fabsf(got - terrain_height(t, x, z)));
+                        continue;
+                    }
+                    out++;
+                    off = fmaxf(off, fabsf(got - want));
+                    if (x > e[0] && x < e[0] + e[2] && z > e[1] && z < e[1] + e[3])
+                        border = fmaxf(border, fabsf(terrain_height(t, x, z) - want));
+                    terrain_ground_normal(t, x, z, n);
+                    float sx = (terrain_ground(t, x + 1.0f, z) - got) * n[1] + n[0];
+                    float sz = (terrain_ground(t, x, z + 1.0f) - got) * n[1] + n[2];
+                    bend = fmaxf(bend, fmaxf(fabsf(sx), fabsf(sz)) + fabsf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] - 1.0f));
+                }
+        float n[3];
+        terrain_ground_normal(t, x0 - 5.0f, z0 + 50.0f, n);
+        bool past = terrain_ground(t, x0 - 5.0f, 0.0f) == 0.0f && terrain_ground(t, x0 + w, 0.0f) == 0.0f &&
+                    terrain_ground(t, 0.0f, z0) == 0.0f && terrain_ground(t, 0.0f, z0 + h + 5.0f) == 0.0f && n[1] == 1.0f;
+        bool ok = out > 0 && off < 0.01f && inner == 0.0f && bend < 0.01f && past;
+        fails += !ok;
+        if (verbose || !ok)
+            printf("%s map %02d: %3d x %3d points, base %6.2f; heights off by %.4f, slopes by %.4f, in the field by %.4f; "
+                   "on the outermost ring the field's own land is up to %.2f away; past it %s\n",
+                   ok ? "  " : "FAIL", map, nx, nz, base, off, bend, inner, border, past ? "0" : "not 0");
+        free(d);
+        terrain_free(t);
+    }
+    printf("land round the field: %d maps, %d failures\n", maps, fails);
+    return fails || maps == 0 ? -1 : 1;
 }
 
 /* ---- Tanks tilt with the ground (--tank-tilt), flyers can't stand on it (--flyer-ground) ---- */
@@ -7735,6 +8076,7 @@ static int weapon_hits_test(int verbose)
         m->x = o->x - 200.0f + 0.1f * (float)i;
         m->y = o->y;
         m->mstate = 1;
+        unturned(m);
         m->rounds = 1;
         m->bullet = m->target = m->target_part = -1;
         m->mine_id = (uint32_t)i;
@@ -8937,6 +9279,9 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tank-tilt")) all = 76;
         else if (!strcmp(argv[i], "--flyer-ground")) all = 77;
         else if (!strcmp(argv[i], "--world-heights")) all = 78;
+        else if (!strcmp(argv[i], "--mine-turn")) all = 79;
+        else if (!strcmp(argv[i], "--lean-aim")) all = 80;
+        else if (!strcmp(argv[i], "--land-round")) all = 81;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -9035,6 +9380,9 @@ int main(int argc, char **argv)
                 : all == 76 ? tank_tilt_test(verbose)
                 : all == 77 ? flyer_ground_test(verbose)
                 : all == 78 ? world_heights_test(verbose)
+                : all == 79 ? mine_turn_test(verbose)
+                : all == 80 ? lean_aim_test(verbose)
+                : all == 81 ? land_round_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

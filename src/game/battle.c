@@ -479,6 +479,7 @@ static struct {
 static void oke_radar_reset(void);
 static void chip_trail_attach(void);
 static float sim_ground(void *user, float x, float y);
+static float sim_land(void *user, float x, float y);
 static void sim_ground_normal(void *user, float x, float y, float n[3]);
 static void debris_reset(uint32_t seed);
 
@@ -607,6 +608,7 @@ static bool start_battle(void)
         seed = g.play->seed;
     g_b.sound = battle_sound;
     g_b.ground = sim_ground;
+    g_b.land = sim_land;
     g_b.ground_normal = sim_ground_normal;
     /* CBattleScene makes the stage objects (FUN_0886936c) before it places the OKEs
      * (FUN_08869a28), which keep 16 clear of them */
@@ -744,7 +746,7 @@ static void sim_ground_normal(void *user, float x, float y, float n[3])
     float e[4], p[3], w[3];
     terrain_extent(g_scene.land, e);
     world_pos(x, y, p);
-    terrain_normal(g_scene.land, p[0], p[2], w);
+    terrain_ground_normal(g_scene.land, p[0], p[2], w);
     if (!(w[1] > 0.0f))
         return;
     float dx = -w[0] / w[1] * e[2] / FIELD, dz = -w[2] / w[1] * e[3] / FIELD;
@@ -755,6 +757,15 @@ static void sim_ground_normal(void *user, float x, float y, float n[3])
 }
 
 static float sim_ground(void *user, float x, float y)
+{
+    (void)user;
+    float p[3];
+    world_pos(x, y, p);
+    return g_scene.land ? terrain_ground(g_scene.land, p[0], p[2]) : 0.0f;
+}
+
+/* The field's own land alone, which the bullets meet (FUN_08862ce4). */
+static float sim_land(void *user, float x, float y)
 {
     (void)user;
     float p[3];
@@ -1385,7 +1396,7 @@ float battle_body_cam_pitch(int body)
 static float cam_ground(void *user, float x, float z)
 {
     (void)user;
-    return g_scene.land ? terrain_height(g_scene.land, x, z) : 0.0f;
+    return g_scene.land ? terrain_ground(g_scene.land, x, z) : 0.0f;
 }
 
 static bool cam_modes_on(void)
@@ -1798,9 +1809,8 @@ static void mine_bounds(void)
 /* CBattleDispenser's model (its row of 0x08bcb8dc +0 names a bullet model: the
  * ground mines ef_wjd00-04, the aerial ones ef_wkd00-04; FUN_08815948 gets it
  * through FUN_0889a1d4 and the update draws it with FUN_08b0c9a8 at the mine's
- * matrix +0x60). The mine keeps the muzzle's turn from its launch; the port turns
- * it to the launch direction across the ground, upright (the muzzle's pitch and
- * roll aren't kept). Drawn as the bullets, lighting off. */
+ * matrix +0x60, Shot.mine_ax: not turned at the launch). Drawn as the bullets, lighting
+ * off. */
 static bool draw_mine3d(const Shot *s)
 {
     if (s->mine < 0 || s->mine >= DISPENSERS)
@@ -1811,17 +1821,9 @@ static bool draw_mine3d(const Shot *s)
     float p[3];
     world_pos(s->x, s->y, p);
     p[1] = s->z;
-    float z[3] = {s->mine_dir[0], 0.0f, s->mine_dir[2]};
-    float zl = sqrtf(z[0] * z[0] + z[2] * z[2]);
-    if (zl < 1e-4f) {
-        z[0] = 0.0f;
-        z[2] = 1.0f;
-        zl = 1.0f;
-    }
-    z[0] /= zl;
-    z[2] /= zl;
-    float x[3] = {z[2], 0.0f, -z[0]}; /* up x z */
-    ScePspFMatrix4 m = {{x[0], x[1], x[2], 0, 0, 1, 0, 0, z[0], z[1], z[2], 0, p[0], p[1], p[2], 1}};
+    const float (*a)[3] = s->mine_ax;
+    ScePspFMatrix4 m = {{a[0][0], a[0][1], a[0][2], 0, a[1][0], a[1][1], a[1][2], 0, a[2][0], a[2][1], a[2][2], 0, p[0], p[1],
+                         p[2], 1}};
     sceGumMatrixMode(GU_MODEL);
     sceGumLoadMatrix(&m);
     gmo_draw(g);

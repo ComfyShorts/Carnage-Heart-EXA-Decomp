@@ -6,6 +6,56 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: The rolling mine jumps one frame earlier
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** the rolling mine (weapon 50) jumps at a robot on the frame its move brings it within 12 units, not one frame later. Its push
+  aims from the new place too. A mine that lands after a jump or a pop-up makes a puff of smoke.
+- **Why:** the Windows comparison showed one mine that parted from PPSSPP where PPSSPP's two runs agree.
+- **Real or guess or not tested:** read from the export (`FUN_088167a8`). PPSSPP: the first jump comes on the same frame in 15 of 16 rollers, in none
+  before. The landing smoke isn't compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. Windows (`c6d57eb`): 79 of 79 battle
+  tests, lockstep, a 1v1 with that mine and a 3v3 through the results screens.
+- **Dead ends:** the first comparison took the difference for PPSSPP's own randomness, as the jump's speed is random
+- **Still wrong:** nothing known
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_mine_turn`
+- **Docs updated:** `docs/battle.md`
+
+## 2026-12-31: Leaning tanks aim right, and the ground goes on outside the field
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** a tank on a slope raises its gun to the right height when the target is to its side. The ground outside the field
+  has the heights of the map's `_distant.dlg` file; before, the field's edge was carried on for ever. The camera and the outermost ring of the
+  field use those heights too. Bullets still meet the field's own land only.
+- **Why:** the PPSSPP recordings of the mines showed the third mine of a battle leaving in another direction than in the port.
+- **Real or guess or not tested:** read from the export (`FUN_0887f078`, `FUN_08b53338`; `FUN_0885ff0c`, `FUN_08860018`, `FUN_08ae6e28`,
+  `FUN_088c2d60`, `FUN_088c2bd4`, `FUN_08aa4dd0`, `FUN_08862ce4`). PPSSPP, six battles twice each: the first four mines of every battle now fly, land and stand the same, to
+  0.001; later ones have random spread in PPSSPP too. Seven older shot recordings still agree. In the cloud the four tests fail that always fail there, the others pass. Windows (`9682885`): 79 of 79
+  battle tests, lockstep, a 1v1 and a 3v3 through the results screens. Old replays with tanks on slopes may not repeat, and both PCs in Network Play need the same version.
+- **Dead ends:** height 0 everywhere outside the field made stage 10 right but not stage 20
+- **Still wrong:** nothing known. Robots on the field's outermost ring weren't compared with PPSSPP.
+- **How to test:** `ctest --test-dir build/pc-m32 -R "battle_lean_aim|battle_land_round"`
+- **Docs updated:** `docs/battle.md`, `docs/DESIGN.md`
+
+## 2026-12-30: Mines that turn
+
+- **Date:** 2026-12-30
+- **Branch and commit:** `claude/project-thread-s2fc7q-mine-turn` (not merged)
+- **What changed:** ground mines turn: a thrown one flies unturned, a landed one stands on the slope, a rolling or kicked
+  one rolls. They sit on the ground with their lowest point instead of their model's zero point, the roller's push follows the slope, and
+  the box used for hits turns with the mine.
+- **Why:** the port never turned a mine, so the box used for hits always faced the same way, and the rolling mine sat half in the ground.
+- **Real or guess or not tested:** read from the export (`FUN_088167a8`, `FUN_08815948`, `FUN_088156c8`,
+  `FUN_08815d7c`, `FUN_08865a2c`). PPSSPP (six battles, twice each): equal, see the entry above and `docs/battle.md`. Windows (`2854d65`): 77 of 77
+  battle tests and lockstep; 1v1, 3v3 and pictures not tested. In the cloud the four tests fail that
+  always fail there, the others pass. Old replays with mines may not repeat, and both PCs in Network Play need the same
+  version.
+- **Dead ends:** the older PPSSPP recordings hold no ground mine's place or turn, so they can't check this
+- **Still wrong:** the launch smoke of a mine that lands within its first 0.15 s keeps half size (a little larger in the game)
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_mine_turn`
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`, `docs/DESIGN.md`
+
 ## 2026-12-30: The first footstep of a movement is silent
 
 - **Date:** 2026-12-30

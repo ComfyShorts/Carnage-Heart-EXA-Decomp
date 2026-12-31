@@ -1054,7 +1054,7 @@ low camera behind Agrios in a stadium.
 | Badges over the OKEs | **Real** (mostly) | `CIndicatorMarker` (`FUN_089056a0`): `bs_mark1` in the team's palette (palette 1 for an even team, `FUN_0890552c`) with a black shadow, the member's number from `bs_font0` (`0x08bf2c2c`), the locked target with `bs_mark0`. The height is the body's top (the game's +1.5 is over a point the port doesn't keep); the marker's range limit and the ring at the locked target's feet aren't ported. **Who gets one** (traced 2026-12-19): the marker's OKE is the scene's current OKE (`SetBattleOke` `FUN_08915500` ← `GetCurrentOke`, `+0xd4b9c`), the one the camera watches. Two passes, the opponents then the watched OKE's team, each drawing all its badges and then all its numbers. Both leave out the watched OKE's lock target (`+0x24` = `+0x9f74`, drawn with `bs_mark0`) and the scene's **pad OKE** (`FUN_0885fd78`): offline the first OKE `ControllerSet` (`FUN_0885f244`) gave the pad (`+0xd4c68` = 0; the scene starts them at -1, and a replay's controllers get 1, so a replay has none), in Network Play this PC's OKE (`+0xd4bd8`, `FUN_088656cc`), and either only while it isn't wrecked (`+0xb6a8`). So the watched OKE gets a badge of its own unless the player drives it, and over that badge the team pass draws **`bs_mark3`** (bs part 0x1d, `FUN_08904d9c`: 28 × 4 at −14, −13 from the badge's point, black shadow at +1, +1, the team's palette) between its badges and its numbers: the entry whose OKE index is the watched OKE's own (vtable `0x08c8f1ac` +0x14 = `FUN_0883d530`, `+0x9f70`). In a CPU-only battle that's every battle's watched OKE; with a pad OKE, only when you switch the view to another OKE. Ported 2026-12-19; not compared with PPSSPP. Test: `hud_radar` (`battle_marker_pick`) |
 | Lock-on reticle | **Real** (mostly) | `CIndicatorMarker` draw (`FUN_089056a0` -> `FUN_089063f0`, `FUN_08904f90`). For the watched OKE's lock target: the target's 3D box (`CBattleOke +0xb164`, `FUN_0883f7e0`, the box round all BBOX2 boxes; port `oke_bounds`) is projected with the scene's own view (`bcam_project`: the 30 degree lens and the camera's up), and four corner brackets go round the screen box round its eight corners. Each corner: two bars (`0x08bf2d3e`: x, y, w, h; colour `0x40e4a2ff`, added to the screen) and two red lines (`0x08bf2d7e`: x, y, dx, dy; `0xff514ee9`); a corner shows only within 1.5 of the screen in NDC. A new lock flies the brackets in from 136 pixels to 0 over 0.2 s (`0x08bf2ab0`, eased by e^-4t, `FUN_08904b20`), no text while it runs. Then from the bottom-right corner a line (8 right 9 down, then 34 right) in the team colour (indicator colour `0x12` even team / `0x11` odd), over it `%dM` (2D distance, `FUN_0881ee54`, font style 1) and under it `BODY` or `W%d` (the sight's part `+0x9f80`, style 2), white. By the gun sight, the shots the firing weapon still has to send (`FUN_089053e4` / `FUN_0883fe6c`, style 1, colour `0x13`). The marker's own font is drawn at the marker's end. Port's sight number uses its burst counter (+0x48 + +0x4c in the game: assumed the same count) |
 | Pictures' palettes | **Real** | `FUN_08b579a0` picks a GIM's palette frame apart from its image frame (`picture_set_palette`) |
-| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*`, the `.dlg` file and the lights aren't. The stage fog is on ("Fog") |
+| Stadium and distant scenery | **Real** (mostly) | `FUN_088c37fc` loads up to three distant models per map from `FUN_088c3c68`'s table (`0x08c7ad58`): map 02's is the stadium. CDistantLandscape (`FUN_088c35b8`) and the sky's CCelestialSphere (`FUN_088a009c`) set their matrix once, a 0.75 scale at the world's origin, and never move it (their updates `FUN_088c3a58` / `FUN_088a0334` only hand it to the models, checked in the machine code): the port draws both so. The distant models get the stage fog (`FUN_088c3bb8`, model property 2); the sky doesn't (`FUN_088a0490` sets it off). The desert-type maps' `nature*` pieces are drawn ("Scenery (rocks)"); `build*` / `piece_*` and the lights aren't. The `.dlg` file is the ground outside the field ("Mines that turn"). The stage fog is on ("Fog") |
 | Battle camera | **Real** (mostly) | `CBattleSceneCamera`'s Active, Tracking and Manual modes from the battle menu, and the RC view when you drive an OKE (see "Battle camera modes") |
 | Button hints | The port's | Off unless `--battle-hints`: over the status window for a manual OKE, from its own program (`docs/controls.md`). The game has no such text |
 | Names and the other team's count | Removed | The port's own text (names, team, percent) isn't in the game's HUD and is gone |
@@ -1858,8 +1858,7 @@ code before from the code now. Flying pieces, bullets and mines: see the next pa
   must meet the robot's or object's bounds before the boxes are tested. Port: `Debris.whole`, `slip_bounds`.
 
 Test: `battle_scenery_shots`. In test battles with rocks in the line of fire a bullet can now hit a rock that it
-used to pass, about one volley earlier. **Not ported:** a mine's turning (rolling mines turn, landed ones
-tilt with the slope), so its box is always taken as unturned.
+used to pass, about one volley earlier. A mine's turning came later, see "Mines that turn" below.
 
 PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice each, with the port's land seed):
 
@@ -1874,6 +1873,50 @@ PPSSPP (Windows, 2026-12-30, e313a80, seven usable battles on six stages, twice 
   shot started elsewhere because the port didn't tilt tanks (ported since, next part).
 
 Flying pieces are **not compared**. Windows: 73 battle tests, lockstep, a 1v1 and a 3v3 pass.
+
+**Mines that turn (2026-12-30).** Read from the export (`FUN_088167a8`, `FUN_08815948`, `FUN_088156c8`):
+
+- **Thrown.** A mine leaves the launcher unturned, whichever way it is thrown (the port drew it turned to the throw).
+  Aerial mines never turn.
+- **Landed.** The lowest point of its unturned model sits on the ground (the port put its model's zero point there, so the roller sat half in the ground). When a thrown
+  mine lands, its up axis becomes the ground's. The pop-up and firing kinds do this in every frame on the ground.
+- **Rolling.** The rolling kind (weapon 50) turns forwards by its way in the frame / half its model's height. One that its own
+  team kicks away turns by 1/60 of its speed, which is twice its way in a frame.
+- **Push.** The push towards the enemy follows the ground's slope (it was level).
+- **Box.** The box that touches robots and scenery turns with the mine, and so do the bounds that are checked first
+  (with the slip of `FUN_08b0c9a8`).
+
+Port: `Shot.mine_ax`, `mine_on_ground`, `mine_roll`, `mine_bounds_at`; `draw_mine3d` draws the same turn. Test:
+`battle_mine_turn`. **Simplified:** the launch smoke keeps half size also for a mine that lands and turns within its first 0.15 s.
+PPSSPP (2026-12-30, six battles of 18 s, twice each: the roller on stages 7, 10, 18 and 20, the pop-up on 18, a firing
+mine on 7; PPSSPP's line n+1 = the port's line n): the first four mines of each battle fly, land and stand as in PPSSPP, place to 0.001,
+axes to 0.01 degrees, landing on the same frame. The pop-ups and firing mines stay equal for their whole life. The rollers stay equal until they come
+within 12 of the robot and jump, which has a random speed; after that PPSSPP's own two runs part too. Mines 5 and 6 are thrown with a random spread, which differs between PPSSPP's two runs as well.
+The jump itself came one frame late in the port, found on 2026-12-31: the game measures the way to the robot after the frame's move, and the port did
+before it. Now the first jumps come on PPSSPP's frame in 15 of 16 rollers (the last one had been pushed by the others before), and the rolling until
+then is equal to 0.003 (0.011 before). The smoke of a jump is also played when it lands, for the pop-up too; the recordings hold no smoke, so that is from the code alone.
+The jump's speed is a random number from 0 to 2 units a frame: 2118 recorded jumps and the port's 1106 spread over it the same way. A slow first
+jump falls short, and the mine hops on, so a mine's end depends on it. Mine 4 on stage 7 hit at once in both PPSSPP runs (1.88 and 1.86) but missed in the
+port's battle (0.32); with eight other random seeds, the port's fast jumps (1.35 and up) end on the same frame as PPSSPP's, give or take one.
+Windows (`c6d57eb`): 79 of 79 battle tests, lockstep, a 1v1 with the rolling mine and a 3v3 through the results screens. The landing smoke wasn't looked at.
+Windows (`9682885`, without that last fix): 79 of 79 battle tests, lockstep, a 1v1 and a 3v3 through the results screens, and the six mine battles
+the same as in the cloud, line for line. Close pictures on stage 18 show a mine lying on the slope and rolling mines, each turned differently; they weren't laid beside PPSSPP's.
+
+The recordings showed two faults in where a leaning tank aims:
+
+- **The mount's pitch.** `FUN_0887f078` turns the direction to the target to the mount's yaw (`FUN_08b53338`) before it reads the
+  pitch. The turn is about the world's up axis. The port turned about the tank's own, up to 4 degrees off in the test for a gun turned
+  well to the side on a slope. Port: `mount_pitch_to`. Test: `battle_lean_aim`.
+- **The ground outside the field.** A tank's line of sight often leaves the field. `FUN_0885ff0c` (height) and `FUN_08860018` (up
+  direction) then ask the land round the field (`CDistantLandGridMngr`, file `*_distant.dlg`, table `0x08c7aee8`): a grid of
+  heights 30 units apart, up to 2760 units out, on a base height from the land's parameters (`FUN_08aa4dd0`). Past that grid the height
+  is 0. The field's own land holds only from its second cell to its last but one (`FUN_08ae6e28`): on the outermost ring of
+  cells the grid counts, up to 41 units beside the drawn land (stage 3). The port carried the field's edge on for ever.
+  Everything that asks for the ground uses this now, the camera too. Bullets don't: they meet the field's own triangles
+  (`FUN_08862ce4`). Port: `terrain_ground`, `terrain_ground_normal`, `Battle.land`. Test: `battle_land_round`.
+
+The older recordings with shots at rocks (seven battles) still agree: impacts, effects and hit points differ from PPSSPP no more than its two runs
+differ from each other. Robots that walk on the outermost ring haven't been compared with PPSSPP.
 
 **Tanks tilt with the ground, flyers can't stand on it (2026-12-30).** The same recordings showed both gaps:
 
