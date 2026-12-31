@@ -14,7 +14,8 @@ requests on GitHub are the record of what reached `main`.
   aims from the new place too. A mine that lands after a jump or a pop-up makes a puff of smoke.
 - **Why:** the Windows comparison showed one mine that parted from PPSSPP where PPSSPP's two runs agree.
 - **Real or guess or not tested:** read from the export (`FUN_088167a8`). PPSSPP: the first jump comes on the same frame in 15 of 16 rollers, in none
-  before. The landing smoke isn't compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. **Not tested on Windows.**
+  before. The landing smoke isn't compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. Windows (`c6d57eb`): 79 of 79 battle
+  tests, lockstep, a 1v1 with that mine and a 3v3 through the results screens.
 - **Dead ends:** the first comparison took the difference for PPSSPP's own randomness, as the jump's speed is random
 - **Still wrong:** nothing known
 - **How to test:** `ctest --test-dir build/pc-m32 -R battle_mine_turn`

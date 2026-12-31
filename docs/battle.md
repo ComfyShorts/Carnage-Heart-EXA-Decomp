@@ -1895,6 +1895,10 @@ within 12 of the robot and jump, which has a random speed; after that PPSSPP's o
 The jump itself came one frame late in the port, found on 2026-12-31: the game measures the way to the robot after the frame's move, and the port did
 before it. Now the first jumps come on PPSSPP's frame in 15 of 16 rollers (the last one had been pushed by the others before), and the rolling until
 then is equal to 0.003 (0.011 before). The smoke of a jump is also played when it lands, for the pop-up too; the recordings hold no smoke, so that is from the code alone.
+The jump's speed is a random number from 0 to 2 units a frame: 2118 recorded jumps and the port's 1106 spread over it the same way. A slow first
+jump falls short, and the mine hops on, so a mine's end depends on it. Mine 4 on stage 7 hit at once in both PPSSPP runs (1.88 and 1.86) but missed in the
+port's battle (0.32); with eight other random seeds, the port's fast jumps (1.35 and up) end on the same frame as PPSSPP's, give or take one.
+Windows (`c6d57eb`): 79 of 79 battle tests, lockstep, a 1v1 with the rolling mine and a 3v3 through the results screens. The landing smoke wasn't looked at.
 Windows (`9682885`, without that last fix): 79 of 79 battle tests, lockstep, a 1v1 and a 3v3 through the results screens, and the six mine battles
 the same as in the cloud, line for line. Close pictures on stage 18 show a mine lying on the slope and rolling mines, each turned differently; they weren't laid beside PPSSPP's.
 
