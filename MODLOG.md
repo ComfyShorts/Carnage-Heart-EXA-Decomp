@@ -21,7 +21,7 @@ requests on GitHub are the record of what reached `main`.
   `FUN_0891ce30`, `FUN_088aef1c`, `FUN_08abfac0` and more in `docs/screens.md`). Looked at in cloud pictures: the title question, Sound Levels, colour window, Public / Private, emblem tools, Notes keyboard, parts and Shop lists,
   card, team and match card lists, popups. Not looked at: Network Play and wireless frames, lesson list, replay lists and camera, the script's page mark. Windows (`29d0fcd`): 80 of 80 battle tests,
   title, F1 and a 3v3 through the results screens. PPSSPP beside it: every fading cursor looked at takes the same 36 frames a round, and the grey levels agree (the questions, Notes key, Barricade popup). It also showed the
-  port's emblem canvas box was wrong (a fading white square), fixed after that from `FUN_088c8d54` and only looked at in cloud pictures: the fix is not tested on Windows yet. The dark bars measured up to 10 grey levels darker in
+  port's emblem canvas box was wrong (a fading white square), fixed after that from `FUN_088c8d54`. The fix on Windows (`ee7ad3c`): 80 of 80 battle tests, and beside PPSSPP the same thin steady box for the cursor, a range and the palette (the software renderer draws a corner a pixel differently). The inverted colour over a coloured picture is compared by the code only: PPSSPP's emblem was black there. The dark bars measured up to 10 grey levels darker in
   the port: that is not the fade but the port keeping the PSP's 16-bit colours (63 becomes 57, 241 becomes 247) where PPSSPP draws in 32-bit. Sound Levels: same timing, levels not comparable. The lesson list was skipped.
   In the cloud the four tests fail that always fail there (`io_disc`, `story_steps`, `music_decode`, `movie_skip`), the others pass.
 - **Dead ends:** none.
