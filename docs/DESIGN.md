@@ -2471,6 +2471,13 @@ rules stay the same on both sides of a network battle whoever is watching. Detai
 A menu's `active` flag (`UiMenu`) means "this menu has the keys". Screens set it every frame;
 the chosen button breathes only while it is set. A window drawn over a menu must clear it.
 
+All other cursors breathe on the same curve. One helper keeps them, told apart by an address,
+so a screen only says "draw my cursor here, and I do or don't have the keys":
+`ui_cursor_frame` for a picture frame (tinted grey), `ui_cursor_bar` for a bar (its alpha). It
+starts a cursor again when it wasn't drawn the frame before, as the game starts it when it
+makes the window. `ui_clock_step` in the main loop gives it the frame's time. Questions and the
+script window's page mark run from their own time with `ui_breath_at`.
+
 ## Tests
 
 The tests are small programs in `tests/`, registered with CTest in `CMakeLists.txt`.

@@ -1214,17 +1214,18 @@ static void draw_row(int k, int y)
 {
     int tw = tag_width(k), h = row_height(k);
     draw_row_panel(k, y);
-    /* FUN_088aef1c: a marked cell is tinted, the cells waiting to be dropped too */
-    float p = ui_pulse(SDL_GetTicks() / 1000.0f);
+    /* FUN_088aef1c: a marked cell is tinted, steadily, in colour 10 at 127; the cells
+     * waiting to be dropped in colour 5 at 64 */
+    uint32_t marked = ui_game_color(10, 127), moving = ui_game_color(5, 64);
     if (g.mark[0][k] && g.state != ST_MOVING)
-        ui_fill(3, y, tw - 6, h, (uint32_t)(p * 127) << 24 | 0x00C08000);
+        ui_fill(3, y, tw - 6, h, marked);
     if (g.mark[1][k] && g.state != ST_MOVING)
-        ui_fill(tw, y, WIN_W - tw - 5, h, (uint32_t)(p * 127) << 24 | 0x00C08000);
+        ui_fill(tw, y, WIN_W - tw - 5, h, marked);
     if (g.state == ST_MOVING && k >= g.row) {
         if (g.clip.has_tag[k - g.row])
-            ui_fill(3, y, tw - 6, h, 0x400000FF);
+            ui_fill(3, y, tw - 6, h, moving);
         if (g.clip.has_text[k - g.row])
-            ui_fill(tw, y, WIN_W - tw - 5, h, 0x400000FF);
+            ui_fill(tw, y, WIN_W - tw - 5, h, moving);
     }
     /* FUN_088af394: the tag's symbols 0x18 apart from (6, 1), the text from (tw + 5, 5) */
     const uint8_t *t = tag_of(k);
@@ -1254,7 +1255,8 @@ static void draw_row(int k, int y)
 static void draw_keyboard(void)
 {
     ui_fill(0, 0, 480, 272, 0x80000000); /* +0x178, alpha 0x80 */
-    float p = ui_pulse(SDL_GetTicks() / 1000.0f);
+    const UiBreath *b = ui_cursor_breath(&g.key_cursor, true); /* +0x84 */
+    uint32_t glow = ui_breath_bar(b, 0xFFFFFFFF), glow_wide = ui_breath_bar(b, ui_game_color(2, 0x7F));
     for (int i = 0; i < KEY_COUNT; i++) { /* FUN_0891ce30 */
         int type = key_word(i, 0), x = key_word(i, 1), y = key_word(i, 2);
         uint32_t look = T_KEY_LOOK + 24u * (uint32_t)type;
@@ -1268,7 +1270,7 @@ static void draw_keyboard(void)
                          picture_height(g.key_pic[pic]));
         }
         if (sel && pic_sel >= 0 && pic_sel < 6 && g.key_pic[pic_sel])
-            picture_draw(g.key_pic[pic_sel], x, y, 0, BLEND_ALPHA, (uint32_t)(p * 255) << 24 | 0xFFFFFF, 0, 0);
+            picture_draw(g.key_pic[pic_sel], x, y, 0, BLEND_ALPHA, type == 0xD || type == 0x17 ? glow_wide : glow, 0, 0);
         Picture *label = g.key_pic[sel ? 7 : 6];
         /* the port's keyboard prompts (key_prompt.h): a button's key written on its key */
         int icon = char_icon(key_char(type));
@@ -1382,7 +1384,7 @@ void notes_draw(void)
     /* the card grid (FUN_088aa07c / FUN_088aa178) takes the window's place; the save
      * list (the system's, FUN_088aa140) is drawn over everything by notes_draw_over */
     if (picking()) {
-        oke_card_grid_draw(&g.grid, NULL);
+        oke_card_grid_draw(&g.grid, NULL, true);
         return;
     }
     if (g.state == ST_LOAD_LIST || g.state == ST_LOAD_READ)

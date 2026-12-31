@@ -53,6 +53,6 @@ bool oke_card_grid_move(OkeCardGrid *g);
 void oke_card_grid_set(OkeCardGrid *g, int card);
 /* Draws the cards in view, the cursor and the scroll bar. `number_of(i)` gives the
  * card shown in cell i (NULL: card i). */
-void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell));
+void oke_card_grid_draw(const OkeCardGrid *g, int (*number_of)(int cell), bool keys);
 
 #endif

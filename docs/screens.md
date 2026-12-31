@@ -574,6 +574,22 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
   they come back. Every button has its own, all started together, so moving the cursor doesn't restart it. The hub's buttons (`CTopMenuWndRoot`, `FUN_08898d30`) never stop. The title screen's
   menu has the same (`+0xB0`), off while its question is open (`FUN_088d7c54`).
   Compared with PPSSPP (2026-12-31): the hub, OKE Configuration, title and Map menus, 36 frames a round in both.
+- **The other cursors breathe too**, on the same curve but not all in the same way (`ui_cursor_frame`, `ui_cursor_bar`, `ui_breath_at`):
+  - *Frames* (`CCursorWnd` with a picture, `FUN_088b4e84`): tinted grey between 0.85 and 1, never see-through. The OKE card grid, team lists, team members, Select Match Card,
+    the lesson list, the Network Play room list, wireless team exchange, and the emblem editor's places and saved emblems.
+  - *Bars* (`CCursorWnd` without a picture): colour 8 with the breathing as alpha. Parts lists, Shop lists, Sound Levels, Paint Pattern, the colour windows, Public / Private. The row's
+    text is white where the bar is. The colour windows and Public / Private had a frame instead of the bar; Sound Levels had a steady grey.
+  - *Small list windows* (`FUN_08a6e844`, `FUN_0893ed2c`): the bar 0x3F3F3F with the breathing as alpha; on a marked row halfway between the mark and 0x3F3F3F (`FUN_08a704dc`).
+  - *Pictures with the breathing as alpha*: a question's chosen button (`FUN_088c1328`; from its opening, a cursor move doesn't restart it, and it goes on under a script window),
+    the script window's page mark (`FUN_088ea7bc`), the Notes button keyboard (`FUN_0891ce30`; the two key types 0xD and 0x17 in colour 2 at half), Replay Data's lists, the replay camera's boxes and
+    the member room's own frame (`FUN_08abfac0`).
+  - *Emblem editor* (`FUN_088d02cc`, `FUN_088d0da0`): the chosen tool's button grows by 2 pixels to each side in 0.1 s with its dark picture and icon breathing over it, steady while the
+    canvas has the keys. The canvas cursor and the range box (`FUN_088c8b24`, `FUN_088c8ee0`, both `FUN_088c8d54`) are steady: a line strip that turns the colours under it round (white minus what is
+    there), so over the canvas' grey edge it can hardly be seen. The game works out a breathing alpha for them and doesn't use it. The palette's box is the same strip in white. Seen the same in PPSSPP.
+  - Most stay steady while a question or another window has the keys, and start again after it. The lesson list, match cards and emblem lists are never switched off.
+  - Marked cells in Notes do not breathe: colour 10 at 127, cells being moved colour 5 at 64 (`FUN_088aef1c`).
+  - The port's own screens (chip library, on-screen keyboard, Edit Chips' stand-in lists, the emblem editor's Custom and Import) use the frames.
+  - Not ported from this reading: the league chart's cell for the match being played (`FUN_08932128`, base 0.5).
 - **The Enemy / Friend popup** opens on Enemy with no row marked (`FUN_08824970`).
 - **The team cards' backgrounds** have two palettes, green and red (`FUN_08b579a0`); the port had asked for a second picture, which they don't have, so the Enemy's bar was green.
   Every team list and card uses green; the Enemy's card and the second team on the Replay Data screen are red.

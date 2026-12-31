@@ -6,6 +6,29 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: The other cursors fade as in the game
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-cursor-glow` (not merged)
+- **What changed:** every other cursor now fades with the game's timing (0.6 seconds a round, down to 70 percent) instead of the port's own 1.2 seconds and 30 percent. A question's
+  Yes / No / OK button, the frames round OKE cards, teams, match cards and rooms, the dark bars in parts lists, the Shop, Sound Levels and the small popups. Most are steady while a question is open over them.
+  Reading the code also showed some wrong shapes, now fixed: the colour windows (Main Color, Accent Color, the emblem palette) and Public / Private have a dark bar with white text instead of a green frame; the emblem
+  editor's chosen tool grows a little and fades, without a frame; the frame on an emblem's place is the other picture; marked cells in Notes keep still and have the game's colours.
+  The boxes on the emblem canvas (the cursor and a range) no longer fade: they are thin steady lines that turn the colours under them round, so they show on any picture; the palette's box is a pixel lower at its top
+  and thinner. The cell under the cursor and a shape being drawn show the chosen colour as see-through as it is.
+- **Why:** listed under "Still wrong" in the entry below, measured in PPSSPP on the title question's No.
+- **Real or guess or not tested:** read from the export (`FUN_088b4e84`, `FUN_088b4284`, `FUN_088c1328`, `FUN_08a6e844`, `FUN_08a704dc`, `FUN_0893ed2c`, `FUN_088d02cc`, `FUN_088d0da0`, `FUN_088a1e14`, `FUN_08a6d6a0`,
+  `FUN_0891ce30`, `FUN_088aef1c`, `FUN_08abfac0` and more in `docs/screens.md`). Looked at in cloud pictures: the title question, Sound Levels, colour window, Public / Private, emblem tools, Notes keyboard, parts and Shop lists,
+  card, team and match card lists, popups. Not looked at: Network Play and wireless frames, lesson list, replay lists and camera, the script's page mark. Windows (`29d0fcd`): 80 of 80 battle tests,
+  title, F1 and a 3v3 through the results screens. PPSSPP beside it: every fading cursor looked at takes the same 36 frames a round, and the grey levels agree (the questions, Notes key, Barricade popup). It also showed the
+  port's emblem canvas box was wrong (a fading white square), fixed after that from `FUN_088c8d54`. The fix on Windows (`ee7ad3c`): 80 of 80 battle tests, and beside PPSSPP the same thin steady box for the cursor, a range and the palette (the software renderer draws a corner a pixel differently). The inverted colour over a coloured picture is compared by the code only: PPSSPP's emblem was black there. The dark bars measured up to 10 grey levels darker in
+  the port: that is not the fade but the port keeping the PSP's 16-bit colours (63 becomes 57, 241 becomes 247) where PPSSPP draws in 32-bit. Sound Levels: same timing, levels not comparable. The lesson list was skipped.
+  In the cloud the four tests fail that always fail there (`io_disc`, `story_steps`, `music_decode`, `movie_skip`), the others pass.
+- **Dead ends:** none.
+- **Still wrong:** the league chart's cell for the match being played (`FUN_08932128`) isn't ported from this reading. The Energy / Output slider window has a cursor bar in the game (`FUN_08adf22c`) that the port doesn't draw. PPSSPP's Main Color window shows a "Select Randomly" key hint that the port lacks (the key works).
+- **How to test:** `ctest --test-dir build/pc-m32 -R "cursor_breath|gu_render"`
+- **Docs updated:** `docs/screens.md`, `docs/DESIGN.md`
+
 ## 2026-12-31: The chosen menu row slowly gets lighter and darker
 
 - **Date:** 2026-12-31

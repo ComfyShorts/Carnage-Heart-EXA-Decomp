@@ -479,7 +479,7 @@ void replay_folders_draw(bool help)
         for (int i = 0; i < g.count; i++) {
             if (placed[i].index != front)
                 continue;
-            float pulse = ui_pulse(g.t);
+            float pulse = ui_breath_at(g.t);
             picture_set_palette(folder, 1);
             picture_bind(folder);
             sceGuColor((uint32_t)((float)alpha * pulse) << 24 | 0xFFFFFFu);

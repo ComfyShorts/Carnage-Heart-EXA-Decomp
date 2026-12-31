@@ -767,7 +767,7 @@ static void draw_list(int x, int y, int w, int rows, int first, int count, int c
     for (int r = 0; r < rows && first + r < count; r++) {
         int i = first + r, ry = y + 24 + r * 18;
         if (i == cursor)
-            ui_frame(ui_part(PART_BF_CUR0), x + 4, ry - 3, w - 8, 18, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+            ui_cursor_frame(label, true, ui_part(PART_BF_CUR0), x + 4, ry - 3, w - 8, 18, 6);
         char text[64];
         label(i, text, sizeof text);
         ui_text(text, dark(), x + 12, ry, 1.0f);
@@ -882,7 +882,7 @@ void team_menu_draw(void)
         break;
     case MODE_TEAMS:
     case MODE_DELETE:
-        team_card_list_draw(g.team_cursor, g.team_scroll);
+        team_card_list_draw(g.team_cursor, g.team_scroll, g.mode == MODE_TEAMS);
         break;
     case MODE_MEMBERS:
         team_members_draw(members_card);

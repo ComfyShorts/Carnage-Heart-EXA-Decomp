@@ -498,8 +498,7 @@ static void draw_slots(void)
         for (int m = 0; m < TEAM_MEMBERS; m++)
             mouse_target(&g.slot, m, SLOTS_X + m * SLOT_DX - 1, SLOTS_Y, 0xA0, 0x69);
     if (g.mode == TM_MEMBERS)
-        ui_frame(ui_part(0xB6), SLOTS_X + g.slot * SLOT_DX - 1, SLOTS_Y + 0x10, 0xA0, 0x59, 6,
-                 ui_pulse(SDL_GetTicks() / 1000.0f));
+        ui_cursor_frame(&g.slot, true, ui_part(0xB6), SLOTS_X + g.slot * SLOT_DX - 1, SLOTS_Y + 0x10, 0xA0, 0x59, 6);
 }
 
 /* The button guide (CKeyGuideWnd at (1, 0xCE)). */
@@ -517,7 +516,7 @@ static void draw_guide(void)
 void team_members_draw(void (*card)(int team))
 {
     if (g.mode == TM_CARDS) {
-        oke_card_grid_draw(&g.grid, cell_card);
+        oke_card_grid_draw(&g.grid, cell_card, !g.notice);
         if (g.notice)
             ui_ask_draw(&g.ask);
         return;

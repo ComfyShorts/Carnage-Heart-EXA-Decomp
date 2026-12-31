@@ -308,7 +308,7 @@ bool team_card_list_mouse(int *cursor)
     return team_card_list_mouse_n(cursor, savedata_teams_shown()); /* Story Mode: its own */
 }
 
-void team_card_list_draw_teams(const int *teams, int count, int first_number, int cursor, int scroll)
+void team_card_list_draw_teams(const int *teams, int count, int first_number, int cursor, int scroll, bool keys)
 {
     /* the teams out of view (FUN_08aceeb4, list mode 2: picture 0x33, camera
      * (-0.85, -0.95, 0.65), viewport at x + 0x61E, FUN_08ad1948) */
@@ -328,12 +328,12 @@ void team_card_list_draw_teams(const int *teams, int count, int first_number, in
     /* the cursor (FUN_088b3d78: the row's width - 1 at x - 1); its height is the row
      * pitch, 2 px above the card, as the owner's PPSSPP shot measures it (the card
      * picture is 0x70 high, taller than the row, so its height overlapped the next card) */
-    ui_frame(ui_part(0xB6), TEAM_LIST_X - 1, TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1,
-             TEAM_LIST_PITCH, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
+    ui_cursor_frame(&g_list_owner, keys, ui_part(0xB6), TEAM_LIST_X - 1,
+                    TEAM_LIST_Y + (cursor - scroll) * TEAM_LIST_PITCH - 2, TEAM_CARD_W - 1, TEAM_LIST_PITCH, 6);
     ui_scroll_bar(0x1E0 - ui_scroll_bar_width(), 2, 0xE0, count, TEAM_LIST_ROWS, scroll);
 }
 
-void team_card_list_draw(int cursor, int scroll)
+void team_card_list_draw(int cursor, int scroll, bool keys)
 {
-    team_card_list_draw_teams(NULL, savedata_teams_shown(), 1, cursor, scroll); /* FUN_08ac536c +0x850 */
+    team_card_list_draw_teams(NULL, savedata_teams_shown(), 1, cursor, scroll, keys); /* FUN_08ac536c +0x850 */
 }

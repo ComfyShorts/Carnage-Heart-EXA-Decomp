@@ -2508,13 +2508,14 @@ static int update_sound(void)
  * at (0xE, +6) and the track (0x43) at (0x43, centred in 0xD), the cursor's row with
  * the lit pictures (0x46 / 0x48 / 0x4A, 0x44: the game draws them through a stencil
  * of the cursor bar); then the row's bar (0x3F + row) at (0x60, centred) stretched
- * to the value's width; the key guide on the voice row. The bar's colour and its
- * slide between rows are the port's guesses (the cursor class isn't traced). */
+ * to the value's width; the key guide on the voice row. The bar is a
+ * CCursorWnd without a picture (+0x84): colour 8, breathing. Its slide between rows
+ * isn't ported. */
 static void draw_sound(void)
 {
     int x = VOL_X, y = g.vol_y;
     ui_frame(ui_part(0x9D), x, y, VOL_W, VOL_H, 12, 1.0f);
-    ui_fill(x + 8, y + g.vol_cursor * 0x11 + 6, 0xFD, 0xD, 0xFF6D6D6D);
+    ui_fill(x + 8, y + g.vol_cursor * 0x11 + 6, 0xFD, 0xD, ui_cursor_bar(&g.vol_cursor, true, ui_game_color(8, 0xFF)));
     for (int row = 0; row < 3; row++) {
         bool on = row == g.vol_cursor;
         int ry = y + row * 0x11;
@@ -4511,9 +4512,9 @@ static void draw_screen(ScreenId s, bool is_top)
     case SCR_TEAMS:
         if (g.net) {
             int list[NET_ARENA_TEAMS], n = net_arena_teams(list);
-            team_card_list_draw_teams(list, n, SAVE_TEAMS + 1, g.team_cursor, g.team_scroll);
+            team_card_list_draw_teams(list, n, SAVE_TEAMS + 1, g.team_cursor, g.team_scroll, true);
         } else {
-            team_card_list_draw(g.team_cursor, g.team_scroll); /* FUN_0880a51c's list (+0x6C) */
+            team_card_list_draw(g.team_cursor, g.team_scroll, true); /* FUN_0880a51c's list (+0x6C) */
         }
         break;
     case SCR_MISSION:

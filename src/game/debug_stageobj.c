@@ -703,7 +703,6 @@ static void window_input(void)
         }
     } else if (n >= SOE_SAVE && rep(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP | PSP_CTRL_DOWN)) {
         g.ask.cursor ^= 1;
-        g.ask.pulse_t = 0.0f;
         sound_se(SE_CURSOR, 1.0f);
     }
 }
@@ -1111,6 +1110,8 @@ static void draw_guides(void) /* in FUN_08af4a64 */
 static void draw_list(const List *l)
 {
     UiPopup p = l->p;
+    p.cursor_key = l;
+    p.steady = l != list_of(top());
     p.x += (int)tween_value(&l->slide);
     p.cursor_at = SDL_clamp(tween_value(&l->row) - (float)p.top, 0.0f, (float)(ui_popup_rows(&p) - 1));
     draw_alpha_set(tween_value(&l->fade));

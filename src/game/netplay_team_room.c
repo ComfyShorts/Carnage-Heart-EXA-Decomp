@@ -446,7 +446,7 @@ void team_room_draw(void)
         return;
     ui_menu_draw(&g.menu);
     if (g.state == R_TEAMS || (g.state == R_NOTICE && g.after_notice == R_TEAMS)) {
-        team_card_list_draw(g.team_cursor, g.team_scroll); /* +0xb0 (FUN_08acdc38) */
+        team_card_list_draw(g.team_cursor, g.team_scroll, g.state == R_TEAMS); /* +0xb0 (FUN_08acdc38) */
     } else {
         /* +0xa8 the host's card, +0xac the client's (type 5, sub-type 1: lit, no
          * number) */

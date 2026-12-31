@@ -370,11 +370,6 @@ static int window_y(int below)
     return 0x18 + (b ? picture_height(b) : 0x14) * 4 + below;
 }
 
-static void cursor_box(int x, int y, int w, int h)
-{
-    ui_frame(ui_part(PART_BF_CUR0), x, y, w, h, 6, ui_pulse(SDL_GetTicks() / 1000.0f));
-}
-
 /* CColorDesignWnd and CColorLusterWnd's frame: bf_twnd2 with borders 0x12, 0x12, 8, 8
  * (FUN_088a06dc / FUN_088a3730). */
 static void value_window(int x, int y, int w, int h)
@@ -402,8 +397,7 @@ static void draw_design(int x, int y)
     TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
     ui_text(nz(gamedata_string(S_PAINT_PATTERN)), &ts, x + 0xC, y + 4, 1.0f);
     int cx = x + (int)(tween_value(&g.cursor_x) + 0.5f), cy = y + 0x17;
-    uint32_t c8 = ui_game_color(8, 0xFF);
-    ui_fill(cx, cy, 10, 12, (uint32_t)(ui_pulse(g.t) * (float)(c8 >> 24)) << 24 | (c8 & 0xFFFFFF));
+    ui_fill(cx, cy, 10, 12, ui_cursor_bar(&g.value, true, ui_game_color(8, 0xFF)));
     NumericStyle dark = numeric_style(1, 0), white = numeric_style(1, 0);
     white.selected = true;
     for (int i = 0; i < 4; i++) {
@@ -433,8 +427,7 @@ static void draw_design_paged(int x, int y)
     TextStyle ts = text_style(0, 6, 12, 12, 0, 4, 0xFF3F3F3F, 0);
     ui_text(nz(gamedata_string(S_PAINT_PATTERN)), &ts, x + 0xC, y + 4, 1.0f);
     int cx = x + (int)(tween_value(&g.cursor_x) + 0.5f);
-    uint32_t c8 = ui_game_color(8, 0xFF);
-    ui_fill(cx, cy, cur_w, 12, (uint32_t)(ui_pulse(g.t) * (float)(c8 >> 24)) << 24 | (c8 & 0xFFFFFF));
+    ui_fill(cx, cy, cur_w, 12, ui_cursor_bar(&g.value, true, ui_game_color(8, 0xFF)));
     for (int pass = 0; pass < 2; pass++) {
         if (pass) { /* the white digits under the cursor */
             sceGuScissor(cx, cy, cur_w, 12);
@@ -731,9 +724,9 @@ static void color_row(const ColorEdit *c, int x, int y, int row, bool hot)
     if (bar)
         picture_draw_ex(bar, x + 0x28, y + (0x10 - picture_height(bar)) / 2, 0, w, 9, 0, 0, picture_width(bar),
                         picture_height(bar), BLEND_ALPHA, 0xFFFFFFFF, 0, 0, 0, 0);
-    char n[16];
-    snprintf(n, sizeof n, "%d", v);
-    ui_text(n, dark(), x + 0xB6, y + 2, 1.0f);
+    NumericStyle num = numeric_style(3, 0); /* +0xB8, white on the cursor's row */
+    num.selected = hot;
+    numeric_draw(&num, (float)v, 0, NUM_UNIT_NONE, x + 0xB6, y + 2, 1.0f);
 }
 
 /* FUN_088a1e14 / FUN_088a21e4: the frame 0xA5 (0xDF by 0x3E, or 0x4E for four rows),
@@ -742,12 +735,16 @@ void color_edit_draw(const ColorEdit *c, int x, int y)
 {
     ui_frame(ui_part(PART_BF_CEWND), x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E, 6, 1.0f);
     oke_view_mouse_cover(x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E); /* port: mouse (no-op off OKE Config) */
-    /* every row plain, then the cursor's row in its bright pictures (the game masks
-     * that second pass to the cursor's box with the stencil) */
+    /* the cursor (+0x128), a breathing bar in colour 8, every row plain on it, then the
+     * cursor's row in its bright pictures inside the bar (the game's stencil) */
+    ui_fill(x + 8, y + c->row * 0x10 + 6, 0xD3, 0x10, ui_cursor_bar(c, true, ui_game_color(8, 0xFF)));
     for (int r = 0; r < c->rows; r++)
         color_row(c, x, y + 6 + r * 0x10, r, false);
+    sceGuScissor(x + 8, y + c->row * 0x10 + 6, 0xD3, 0x10);
+    sceGuEnable(GU_SCISSOR_TEST);
     color_row(c, x, y + 6 + c->row * 0x10, c->row, true);
-    cursor_box(x + 8, y + c->row * 0x10 + 6, 0xD3, 0x10);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
     /* the port's mouse: the window, its rows, and over them the bars */
     mouse_block(x, y, 0xDF, c->rows > 3 ? 0x4E : 0x3E);
     for (int r = 0; r < c->rows; r++) {

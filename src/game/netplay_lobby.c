@@ -740,8 +740,8 @@ static void draw_list(void)
     int x = LIST_X + LIST_COL * g.col;
     int y = g.col == 0 ? LIST_Y + LIST_ROW * (g.row - g.top)
                        : LIST_Y + (netplay_plate_height(NET_ROOM_MEMBER) + 1) * (g.row - first);
-    float a = ui_pulse(g.t);
-    ui_frame(ui_part(PART_LC_CUR), x + 1 - 2, y - 2, PLATE_W + 4, netplay_plate_height(r->kind) + 2, 4, a);
+    ui_cursor_frame(&g.row, g.state == L_LIST, ui_part(PART_LC_CUR), x + 1 - 2, y - 2, PLATE_W + 4,
+                    netplay_plate_height(r->kind) + 2, 4); /* steady without the keys (FUN_089907cc) */
 }
 
 static void lobby_draw(void *ctx)

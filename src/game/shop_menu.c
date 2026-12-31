@@ -466,7 +466,8 @@ static void draw_list(void)
     sceGuScissor(x, clip_y0, LIST_W, clip_y1 - clip_y0);
     sceGuEnable(GU_SCISSOR_TEST);
     if (show_bar)
-        ui_fill(x + 8, y + bar, 0xD4, 0xC, ui_game_color(8, 0xFF));
+        ui_fill(x + 8, y + bar, 0xD4, 0xC, /* steady under a message (FUN_08a75800) */
+                ui_cursor_bar(&g.cursor, g.mode == MODE_LIST, ui_game_color(8, 0xFF)));
     for (int pass = 0; pass < (show_bar ? 2 : 1); pass++) {
         if (pass == 1) {
             int y0 = SDL_max(y + bar, clip_y0), y1 = SDL_min(y + bar + 0xC, clip_y1);

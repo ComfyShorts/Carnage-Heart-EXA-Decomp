@@ -543,7 +543,7 @@ void lesson_screen_draw(void)
     /* The cursor (CCursorWnd on lc_cur, 0x9F x 0x30). */
     Picture *cur = ui_part(PART_LC_CUR);
     if (cur && m.state != LS_SCRIPT)
-        ui_frame(cur, (2 - m.column) * -0xA2 + 0x1E0, m.row * 0x33 + 0x6F, 0x9F, 0x30, 8, ui_pulse(m.pulse_t));
+        ui_cursor_frame(&m, true, cur, (2 - m.column) * -0xA2 + 0x1E0, m.row * 0x33 + 0x6F, 0x9F, 0x30, 8);
     /* The Stop Lesson button while a lesson is taken (CBtnWnd at (0xCE, 0)): "#s", the
      * square from cm_btn_p (CKeyPicture's rectangle 3), then the text. */
     if (savedata_lesson_current() != -1) {
