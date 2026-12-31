@@ -98,6 +98,26 @@ static void one_team_conditions(void)
     CHECK(battle_decide(&b) == 2, "condition 5: both down -> draw");
     b.condition = 6;
     CHECK(battle_decide(&b) == 1, "Ally Survival: both down -> lost");
+    /* one that left the field keeps its hit points but counts as none */
+    teams(&b, 2, (int[]){100, 40}, 1, (int[]){60});
+    b.oke[0].wrecked = b.oke[0].escaped = true;
+    b.condition = 0;
+    CHECK(battle_decide(&b) == 1 && battle_team_percent(&b, 0) == 20, "escaped at 100 %%, the other 40 %%: 20 %% vs 60 %% -> enemy wins");
+    b.condition = 1;
+    CHECK(battle_decide(&b) == 2, "Remaining OKEs: 1 vs 1 -> draw");
+    b.condition = 3;
+    b.leader_down[0] = 5.0f;
+    CHECK(!battle_leader_alive(&b, 0) && battle_decide(&b) == 1, "Defeat Leader: the leader escaped -> lost");
+    teams(&b, 1, (int[]){60}, 1, (int[]){100});
+    b.oke[1].wrecked = b.oke[1].escaped = true;
+    b.condition = 4;
+    CHECK(battle_decide(&b) == 0, "Destroy Enemy OKEs: the enemy escaped -> won");
+    /* the averages are compared whole, not as rounded percents (FUN_0885faf4) */
+    teams(&b, 1, (int[]){1}, 1, (int[]){1});
+    b.oke[0].hp_max = b.oke[1].hp_max = 3000;
+    b.oke[0].hp = 1501, b.oke[1].hp = 1500;
+    b.condition = 0;
+    CHECK(battle_decide(&b) == 0, "1501 vs 1500 of 3000 -> you win");
 }
 
 /* The Ally Survival missions' enemies (FUN_08820a14, FUN_0881eb60). */
@@ -224,6 +244,18 @@ static void old_replay(void)
     memcpy(old + 16 + 4 + 48, &sz, 4);
     CHECK(replay_from_file(back, old, n - cut) && back->setup.battle_seed == 0x5678u && !back->setup.enemies_return,
           "a replay saved before the enemies' return loads");
+    replay_free(back);
+    /* and as builds before the off-map limit */
+    r->setup.off_map_limit = 4.0f;
+    replay_to_file(r, buf);
+    old_setup = offsetof(BattleSetup, off_map_limit);
+    cut = sizeof(BattleSetup) - old_setup;
+    memcpy(old, buf, at + old_setup);
+    memcpy(old + at + old_setup, buf + at + sizeof(BattleSetup), n - at - sizeof(BattleSetup));
+    sz = (uint32_t)old_setup;
+    memcpy(old + 16 + 4 + 48, &sz, 4);
+    CHECK(replay_from_file(back, old, n - cut) && back->setup.enemies_return && back->setup.off_map_limit == 0.0f,
+          "a replay saved before the off-map limit loads");
     replay_free(back);
     CHECK(replay_from_file(back, buf, n) && back->setup.battle_seed_set && back->setup.battle_seed == 0x5678u,
           "a replay of this build keeps its battle seed");

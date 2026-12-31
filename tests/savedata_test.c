@@ -376,6 +376,10 @@ int main(int argc, char **argv)
           "out-of-range settings are refused");
     savedata_set_test_time(90);
     savedata_set_test_map_size(360);
+    CHECK(savedata_test_off_map() == 1, "new game: 1 s off the map (%d)", savedata_test_off_map());
+    savedata_set_test_off_map(11);
+    savedata_set_test_off_map(7);
+    CHECK(savedata_test_off_map() == 7, "off the map: 11 refused, 7 kept (%d)", savedata_test_off_map());
     savedata_set_test_barricade(0);
     savedata_set_test_stage(4);
     {

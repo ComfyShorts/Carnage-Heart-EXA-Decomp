@@ -525,6 +525,10 @@ set_tests_properties(battle_lean_aim PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_land_round COMMAND chexa-battle-test --land-round -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_land_round PROPERTIES SKIP_RETURN_CODE 77)
+# An OKE that leaves a map without a barricade is out of the battle after 1 s (ESCAPE).
+add_test(NAME battle_escape COMMAND chexa-battle-test --escape -v
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(battle_escape PROPERTIES SKIP_RETURN_CODE 77)
 add_test(NAME battle_gun_mount COMMAND chexa-battle-test --gun-mount -v
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(battle_gun_mount PROPERTIES SKIP_RETURN_CODE 77)

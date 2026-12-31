@@ -6,6 +6,26 @@ The **Branch and commit** line of each entry shows the state when the entry was
 written, so many say "not merged" for work that was merged later. The merged pull
 requests on GitHub are the record of what reached `main`.
 
+## 2026-12-31: Robots that leave the map are out of the battle (ESCAPE)
+
+- **Date:** 2026-12-31
+- **Branch and commit:** `claude/project-thread-s2fc7q-map-edge` (not merged)
+- **What changed:** on a map without a barricade robots can walk off the battlefield. After more than 1 second outside (or the limit set for the
+  battle) a robot is out of the battle, its team may lose by it, and its results card shows ESCAPE. Before, an invisible stop held robots at the edge. The average
+  durability that decides a battle counts only robots still in play. Matchmaking asks for the time limit only when the barricade is Off.
+- **Why:** PPSSPP recordings of robots walking off the map.
+- **Real or guess or not tested:** read from the export (`FUN_0884fa9c`, `FUN_08851d30`, `FUN_08874ec0`, `FUN_0890dfa8`, `FUN_088c04f4`). PPSSPP, eight battles twice each: out of
+  play on the same frame in all eight, place equal to 0.03 until then; results card and screen laid side by side for one. A team of three with one robot
+  leaving looks right in the cloud and on Windows, not compared with PPSSPP. In the cloud the four tests fail that always fail there, the others pass. Windows (`5311112`): 80 of 80 battle
+  tests, lockstep, both kinds of ESCAPE battle and a 3v3 through the results screens. A red line across the screen just after the escape, seen in that test, is fixed since (the radar's border
+  line left its window). Windows retest (`2f6e6b0`): 80 of 80, no line in 68 pictures of two battles, a 3v3 won.
+- **Also checked:** the smoke when a rolling mine lands after a jump is the same as in PPSSPP (199 of 199 landings), nothing to change.
+- **Dead ends:** none
+- **Still wrong:** the Test Program's number window for the limit isn't ported (the save's value or 1 second is used). Old replays in which a robot reached the edge may
+  play differently, and both PCs in Network Play need the same version.
+- **How to test:** `ctest --test-dir build/pc-m32 -R battle_escape`
+- **Docs updated:** `docs/battle.md`, `docs/battle-coverage.md`, `docs/screens.md`, `docs/DESIGN.md`, `README.md`
+
 ## 2026-12-31: The rolling mine jumps one frame earlier
 
 - **Date:** 2026-12-31

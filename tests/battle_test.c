@@ -57,6 +57,14 @@
 #include "shadow.h"
 #include "terrain.h"
 
+/* The start of a drill (one weapon, move or body tried out): its OKEs may stand and be
+ * pushed off the map, so the 1 s limit there is off. Whole battles keep it. */
+static void drill_start(Battle *b, uint32_t seed)
+{
+    battle_sim_start(b, seed);
+    b->off_map_limit = 1e9f;
+}
+
 #define DT (1.0f / 60.0f)
 
 static Pack g_pack;
@@ -195,7 +203,7 @@ static bool lesson_battle(Battle *b, float ahead)
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
     b->map_size = 180.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     Oke *a = &b->oke[0], *d = &b->oke[1];
     float h = a->heading * 3.14159265f / 180.0f;
     d->x = a->x + sinf(h) * ahead;
@@ -289,7 +297,7 @@ static void lesson_layout(Battle *b)
     b->oke[2].member = 1;
     b->map_size = 180.0f;
     b->time_limit = 180.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
 }
 
 /* What Circle runs: the script, the segments armed, the hits and how far the body
@@ -506,7 +514,7 @@ static int muzzle_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         bool seen[MAX_SHOTS] = {0};
         for (int steps = 0; b.result < 0 && steps < 60 * 60 && checked < 20; steps++) {
             battle_sim_step(&b, DT);
@@ -786,7 +794,7 @@ static int effects_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         bool seen[MAX_FX] = {0};
         for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
             battle_sim_step(&b, DT);
@@ -857,7 +865,7 @@ static int muzzle_light_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         for (int steps = 0; b.result < 0 && steps < 60 * 60; steps++) {
             int fired[2] = {b.oke[0].shots_fired, b.oke[1].shots_fired}, from = b.fx_next;
             battle_sim_step(&b, DT);
@@ -916,7 +924,7 @@ static int lock_box_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(a, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         for (int steps = 0; steps < 60; steps++)
             battle_sim_step(&b, DT);
         const Oke *o = &b.oke[0];
@@ -1159,7 +1167,7 @@ static bool one_chip_battle(Battle *b, int kind, float ahead)
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
     b->map_size = 180.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     Oke *a = &b->oke[0], *d = &b->oke[1];
     float h = a->heading * 3.14159265f / 180.0f;
     d->x = a->x + sinf(h) * ahead;
@@ -1619,7 +1627,7 @@ static int tank_speed_test(int verbose)
     b.oke[1].side = 1;
     b.time_limit = 180.0f;
     b.map_size = 1000.0f;
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     Oke *a = &b.oke[0];
     int top = 0, sum = 0, n = 0;
     b.pad_buttons = 0x10; /* Up */
@@ -1675,7 +1683,7 @@ static bool jump_battle(Battle *b, int body, int dir)
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
     b->map_size = 1000.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     b->oke[1].x = b->oke[0].x + 300.0f; /* out of the way */
     return true;
 }
@@ -1842,7 +1850,7 @@ static bool altitude_battle(Battle *b, int body, int mode, int value, float land
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
     b->map_size = 1000.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     b->oke[1].x = b->oke[0].x + 300.0f; /* out of the way */
     return true;
 }
@@ -2006,7 +2014,7 @@ static int rules_fight(int mine, int theirs, int condition, int off, int verbose
         return 0;
     b.condition = condition;
     b.damage_off[off] = off >= 0;
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     for (int i = 0; i < b.count; i++)
         memcpy(start_hp[i], b.oke[i].part_hp, sizeof start_hp[i]);
     int steps = 0, falls = 0, lost[2] = {0, 0}, bad = 0;
@@ -2086,7 +2094,7 @@ static int fire_rate_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         float last[2][5];
         int ammo[2][5];
         float least[2][5];
@@ -2161,7 +2169,7 @@ static void fire_setup(Battle *b, int weapon, int ammo)
     memcpy(b->oke[0].rec.hardware + 0x26c, &a, sizeof a);
     b->oke[1].side = 1;
     b->time_limit = 180.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     for (int i = 0; i < 2; i++)
         b->oke[i].vm.speed = 0; /* no chips: the test drives the fire control */
 }
@@ -2628,7 +2636,7 @@ static int uphill_test(int verbose)
     {
         int32_t body = 31;
         memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
     }
     Oke *o = &b.oke[0], *e = &b.oke[1];
@@ -2677,7 +2685,7 @@ static int uphill_test(int verbose)
     {
         int32_t body = 31;
         memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
     }
     e->x = o->x + 40.0f;
@@ -2727,7 +2735,7 @@ static int uphill_test(int verbose)
     {
         int32_t body = 31;
         memcpy(b.oke[0].rec.hardware + 0x240, &body, sizeof body);
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         b.oke[0].vm.speed = b.oke[1].vm.speed = 0;
     }
     e->x = o->x + 150.0f;
@@ -2854,7 +2862,7 @@ static int energy_test(int verbose)
         memset(&b, 0, sizeof b);
         if (!load(a, &b.oke[0].rec) || !load(t, &b.oke[1].rec))
             continue;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         for (int f = 0; b.result < 0 && f < 60 * 120; f++) {
             battle_sim_step(&b, DT);
             for (int k = 0; k < 2; k++)
@@ -3075,7 +3083,7 @@ static int gun_aim_test(int verbose)
     load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
     b.oke[1].side = 1;
     b.time_limit = 180.0f;
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     for (int i = 0; i < 2; i++)
         b.oke[i].vm.speed = 0;
     Oke *o = &b.oke[0];
@@ -3119,7 +3127,7 @@ static int gun_aim_test(int verbose)
         memcpy(b2.oke[0].rec.hardware + 0x26c + 4, &a, sizeof a);
         b2.oke[1].side = 1;
         b2.time_limit = 180.0f;
-        battle_sim_start(&b2, 1);
+        drill_start(&b2, 1);
         for (int i = 0; i < 2; i++)
             b2.oke[i].vm.speed = 0;
         Oke *o2 = &b2.oke[0];
@@ -3606,13 +3614,15 @@ static void sw_setup(Battle *b, int body, int slot, int weapon, int ammo)
     }
     b->oke[1].side = 1;
     b->time_limit = 600.0f;
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     for (int i = 0; i < 2; i++)
         b->oke[i].vm.speed = 0; /* no chips: the test drives the fire control */
     Oke *o = &b->oke[0], *e = &b->oke[1];
     float h = o->heading * 0.017453292f;
-    e->x = o->x + sinf(h) * g_sw_ahead;
-    e->y = o->y - cosf(h) * g_sw_ahead;
+    /* g_sw_ahead can lie past the land: 12 units inside its edge then, and nobody is
+     * taken out of the battle for standing off the map there (drill_start) */
+    e->x = fminf(fmaxf(o->x + sinf(h) * g_sw_ahead, 12.0f), FIELD - 12.0f);
+    e->y = fminf(fmaxf(o->y - cosf(h) * g_sw_ahead, 12.0f), FIELD - 12.0f);
     e->heading = o->heading + 180.0f;
     e->hp = e->hp_max = 1000000; /* it stays to be shot at */
 }
@@ -3858,6 +3868,64 @@ static int walls_test(int verbose)
         if (verbose)
             printf("walls: body %d, barricade %d: effect frames %d-%d, out to %.1f (wall %.1f), now box to %.1f, "
                    "vx %.1f, %d HP lost\n", body, kind, first, last, far_x, wall, reach, o->motion.vx, lost);
+    }
+    return fails ? -1 : 1;
+}
+
+/* An OKE off the map (FUN_0884fa9c, FUN_08851d30): without a barricade it is taken out
+ * of the battle once it has been outside for longer than the limit (1 s unless the
+ * rules say otherwise), undamaged: it escaped. Back inside, the clock starts again; a
+ * barricade never counts. PPSSPP (2026-12-31, eight battles): gone on the 30th frame. */
+static int escape_test(int verbose)
+{
+    static Battle b;
+    int fails = 0;
+    for (int run = 0; run < 4; run++) {
+        sw_setup(&b, 14, 1, 1, 10);
+        b.map_size = 540.0f;
+        b.time_limit = 60.0f;
+        b.barricade = run == 1 ? 1 : 0;
+        b.off_map_limit = run == 2 ? 3.0f : 0.0f; /* the rule on (0 means 1 s) */
+        Oke *o = &b.oke[0], *e = &b.oke[1];
+        e->x = 360.0f, e->y = 360.0f;
+        o->x = 360.0f + 280.0f, o->y = 360.0f;
+        int hp = o->hp, frames = 0, want = run == 1 ? -1 : run == 2 ? 91 : run == 3 ? 40 : 30, at = -1;
+        for (int f = 1; f <= 200 && at < 0; f++) {
+            if (run == 3 && f == 10)
+                o->x = 360.0f; /* one frame back inside */
+            if (run == 3 && f == 11)
+                o->x = 360.0f + 280.0f;
+            if (run == 1)
+                o->x = 360.0f + 280.0f;
+            battle_sim_step(&b, SW_DT);
+            frames = f;
+            if (o->wrecked)
+                at = f;
+        }
+        /* 3 s: 90 frames add up to 3.0000005 or 2.9999993 by the float's rounding */
+        bool ok = run == 2 ? at == 90 || at == want : at == want;
+        ok = ok && o->escaped == (at > 0) && (run == 1 || o->hp == hp);
+        fails += !ok;
+        if (!ok || verbose)
+            printf("%s escape %d: out of play at frame %d of %d (want %d), escaped %d, hp %d of %d\n", ok ? "  " : "FAIL", run, at,
+                   frames, want, o->escaped, o->hp, hp);
+        if (run != 0)
+            continue;
+        /* out of play: it stands still, nothing finds it, no blast hits it, its team has
+         * lost and the battle ends 2 s later */
+        float x = o->x, y = o->y;
+        e->target = 0;
+        e->locked = true;
+        o->motion.vx = 30.0f;
+        int over = 0;
+        for (; b.result < 0 && over < 200; over++)
+            battle_sim_step(&b, SW_DT);
+        ok = o->x == x && o->y == y && o->hp == hp && !e->locked && battle_team_standing(&b, 0) == 0 &&
+             battle_team_percent(&b, 0) == 0 && b.result == 1 && over >= 58 && over <= 62;
+        fails += !ok;
+        if (!ok || verbose)
+            printf("%s after it: moved %.2f, hp %d, enemy's lock %d, standing %d, result %d after %d frames\n", ok ? "  " : "FAIL",
+                   hypotf(o->x - x, o->y - y), o->hp, e->locked, battle_team_standing(&b, 0), b.result, over);
     }
     return fails ? -1 : 1;
 }
@@ -5193,6 +5261,8 @@ static int hit_reactions_test(int verbose)
         int refused = e->base.ops->move(&e->base, 2, 20);
         for (int f = 0; f < alone - 3; f++)
             battle_sim_step(&b, SW_DT);
+        /* such a hit throws the body off the field, faster than the bullet flies: back to a stand */
+        e->x = 360.0f, e->y = 200.0f, e->motion.vx = e->motion.vy = 0.0f;
         int why2 = hr_shot(&b, e->heading + 180.0f, 0.0f, 3000, mid);
         while (oke_flinching(e) && left < 90) {
             battle_sim_step(&b, SW_DT);
@@ -6273,7 +6343,7 @@ static int map_size_test(int verbose)
         load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
         b.oke[1].side = 1;
         b.map_size = k_size[k];
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         float d = hypotf(b.oke[0].x - b.oke[1].x, b.oke[0].y - b.oke[1].y);
         float want = 240.0f * k_size[k] / 540.0f;
         bool ok = fabsf(d - want) < 0.5f && fabsf(battle_map_size(&b) - k_size[k]) < 1e-3f;
@@ -6306,7 +6376,7 @@ static int map_size_test(int verbose)
         b.oke[1].side = 0, b.oke[1].member = 1, b.oke[1].spot = 1;
         b.oke[2].side = 1, b.oke[2].member = 0, b.oke[2].spot = 1;
         b.map_size = k_apart[k].size;
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         float h = FIELD * 0.5f;
         const Oke *p = &b.oke[0], *m = &b.oke[1], *e = &b.oke[2];
         ok = fabsf(p->x - h - k_apart[k].px) < 0.01f && fabsf(p->y - h - k_apart[k].pz) < 0.01f &&
@@ -6329,7 +6399,7 @@ static int map_size_test(int verbose)
     b.oke[1].spot = 4;
     SceneryBox box = {{0.0f, 2.0f, 0.0f}, {4.0f, 4.0f, 4.0f}, 0.0f};
     battle_scenery_add(&b, FIELD * 0.5f, FIELD * 0.5f + 120.0f, 0.0f, 0.0f, 0, false, &box, 1, false, NULL, 0, false);
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     ok = fabsf(b.oke[0].y - FIELD * 0.5f - 136.0f) < 0.01f && fabsf(b.oke[1].y - FIELD * 0.5f + 120.0f) < 0.01f;
     fails += !ok;
     if (verbose || !ok)
@@ -6567,7 +6637,7 @@ static bool body_sound_battle(Battle *b, int body)
         b->oke[i].rec.software.main[0].b[0] = 0x80 | PGCHIP_RETURN;
         b->oke[i].rec.software.main[0].b[1] = 0x40;
     }
-    battle_sim_start(b, 1);
+    drill_start(b, 1);
     b->oke[1].x = b->oke[0].x + 300.0f;
     b->sound = body_sound_count;
     memset(g_body_se, 0, sizeof g_body_se);
@@ -6729,7 +6799,7 @@ static int pair_search_test(int verbose)
         Oke *o = &b.oke[0], *e = &b.oke[1];
         int32_t body = 31;
         memcpy(b.oke[1].rec.hardware + 0x240, &body, sizeof body);
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         e->x = 360.0f;
         o->y = e->y = 320.0f;
         o->x = e->x + 14.0f - (float)(step / 3) * 0.15f;
@@ -6805,7 +6875,7 @@ static int box_slips_test(int verbose)
         Oke *o = &b.oke[0], *e = &b.oke[1];
         int32_t body = 17;
         memcpy(b.oke[1].rec.hardware + 0x240, &body, sizeof body);
-        battle_sim_start(&b, 1);
+        drill_start(&b, 1);
         e->x = 360.0f;
         o->y = e->y = 320.0f;
         o->x = e->x + 14.0f - (float)(step / 3) * 0.15f;
@@ -6893,7 +6963,7 @@ static bool outline_step(int32_t body, float dx, float heading, SceneryBox box, 
     body_sound_battle(&b, 4);
     Oke *o = &b.oke[0];
     memcpy(o->rec.hardware + 0x240, &body, sizeof body);
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     int i = battle_scenery_add(&b, 360.0f, 320.0f, 0.0f, turn, 0, false, &box, 1, false, &box, 1, false);
     battle_scenery_bounds(&b, i, mb);
     b.oke[1].y = 500.0f;
@@ -7995,7 +8065,7 @@ static int weapon_hits_test(int verbose)
     body_sound_battle(&b, 14);
     b.map_size = 180.0f;
     b.barricade = 1;
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     b.oke[1].x = 360.0f;
     b.oke[1].y = 320.0f;
     o->x = 300.0f;
@@ -9091,7 +9161,7 @@ static int chip_frames_test(int verbose)
     load("preset/lecture/oke_l03_1.bin", &b.oke[1].rec);
     b.oke[1].side = 1;
     b.time_limit = 600.0f;
-    battle_sim_start(&b, 1);
+    drill_start(&b, 1);
     int fails = 0, frames = 0, moved = 0, between = 0;
     for (int f = 0; f < 240; f++) {
         float before[2];
@@ -9282,6 +9352,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--mine-turn")) all = 79;
         else if (!strcmp(argv[i], "--lean-aim")) all = 80;
         else if (!strcmp(argv[i], "--land-round")) all = 81;
+        else if (!strcmp(argv[i], "--escape")) all = 82;
         else if (!strcmp(argv[i], "--fire-turn")) all = 60;
         else if (!strcmp(argv[i], "--chip-frames")) all = 62;
         else if (!strcmp(argv[i], "--keep-target")) all = 53;
@@ -9383,6 +9454,7 @@ int main(int argc, char **argv)
                 : all == 79 ? mine_turn_test(verbose)
                 : all == 80 ? lean_aim_test(verbose)
                 : all == 81 ? land_round_test(verbose)
+                : all == 82 ? escape_test(verbose)
                 : all == 59 ? walk_speed_test(verbose)
                 : all == 62 ? chip_frames_test(verbose)
                 : all == 60 ? fire_turn_test(verbose)

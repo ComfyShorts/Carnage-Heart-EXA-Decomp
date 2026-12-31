@@ -53,6 +53,8 @@ typedef struct BattleSetup {
     uint32_t battle_seed; /* CBattleParam +0x6d0, see battle_menu.c resolve_stage */
     /* Added after the battle seed (replay.c reads setups without it as 0): */
     bool enemies_return;  /* CBattleParam +0x14 = 1: the Ally Survival missions */
+    /* Added after the enemies' return (replay.c reads setups without it as 0, 1 s): */
+    float off_map_limit;  /* CBattleParam +0xc: seconds an OKE may be off the map */
 } BattleSetup;
 
 void battle_menu_start(void);

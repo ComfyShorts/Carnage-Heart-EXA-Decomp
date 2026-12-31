@@ -190,6 +190,7 @@ bool match_progress_battle(MatchBattle *out)
     out->condition = rd(reg + 0x00);
     out->map_size = rdf(reg + 0x04);
     out->time_limit = rdf(reg + 0x08);
+    out->off_map_limit = rdf(reg + 0x0C);
     out->barricade = rd(reg + 0x10);
     for (int d = 0; d < 4; d++)
         out->damage_on[d] = rd(reg + 0x18 + 4 * d) != 0;

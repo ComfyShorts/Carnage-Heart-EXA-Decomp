@@ -1040,8 +1040,10 @@ static void update_list(void)
         break;
     case POP_MATCH: wr(card(i) + C_STYLE, r); break;
     case POP_SIZE: wrf(rg + R_SIZE, 180.0f * (float)(r + 1)); break;
-    case POP_BARRICADE: /* mode 0x12 -> 0x13: then the off-map time limit (guess: for any barricade) */
+    case POP_BARRICADE: /* mode 0x12 -> 0x13: without a barricade, then the off-map time limit */
         wr(rg + R_BARRICADE, r);
+        if (r != 0)
+            break;
         memset(g.pop.mark, 0, sizeof g.pop.mark); /* the popup stays, the choice lit */
         g.pop.mark[r] = true;
         open_number(true);

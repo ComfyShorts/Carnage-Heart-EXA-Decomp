@@ -575,6 +575,7 @@ static bool start_battle(void)
     g_b.time_limit = set->time_limit;
     g_b.map_size = set->map_size;
     g_b.barricade = set->barricade;
+    g_b.off_map_limit = set->off_map_limit;
     g_b.condition = set->condition; /* CBattleParam +0 and +0x18 (Test Program) */
     g_b.enemies_return = set->enemies_return;
     for (int d = 0; d < 4; d++)
@@ -875,6 +876,12 @@ static Debris g_debris[MAX_DEBRIS];
 static int g_debris_seen;   /* g_b.break_next handled */
 static uint32_t g_debris_rng;
 static bool g_oke_gone[MAX_OKES]; /* flew apart: no longer drawn whole */
+
+/* Not drawn: flown apart, or taken out of the battle for leaving the field. */
+static bool oke_gone(int i)
+{
+    return g_oke_gone[i] || g_b.oke[i].escaped;
+}
 
 static float debris_rand(void) /* 0..1 */
 {
@@ -1304,7 +1311,7 @@ static void draw_debris3d(void)
 static void draw_oke3d(int i)
 {
     const Oke *o = &g_b.oke[i];
-    if (g_oke_gone[i])
+    if (oke_gone(i))
         return;
     oke_model_matrix(o);
     float heat_ratio = o->heat_max > 0 ? (float)o->heat / (float)o->heat_max : 0.0f;
@@ -1332,7 +1339,7 @@ static void draw_shadows3d(void)
         return;
     for (int i = 0; i < g_b.count; i++) {
         ScePspFMatrix4 m;
-        if (g_oke_gone[i] || !oke_bone_world(i, 0, &m))
+        if (oke_gone(i) || !oke_bone_world(i, 0, &m))
             continue;
         shadow_draw(g_scene.land, battle_record_body(&g_b.oke[i].rec), &m);
     }
@@ -2286,7 +2293,7 @@ static void draw_thrusters3d(void)
     for (int i = 0; i < g_b.count; i++) {
         const Oke *o = &g_b.oke[i];
         int body = battle_record_body(&o->rec);
-        if (g_oke_gone[i] || body < 0 || body >= THRUSTER_BODIES)
+        if (oke_gone(i) || body < 0 || body >= THRUSTER_BODIES)
             continue;
         for (int k = 0; k < OKE_THRUSTERS; k++) {
             uint32_t row = THRUSTER_TABLE + (uint32_t)body * 0x100u + (uint32_t)k * 0x40u;
@@ -3007,7 +3014,7 @@ static void draw_markers(const Oke *me)
     bool shown[MAX_OKES];
     for (int i = 0; i < g_b.count && i < MAX_OKES; i++) {
         side[i] = g_b.oke[i].side;
-        shown[i] = g_b.oke[i].hp > 0;
+        shown[i] = oke_alive(&g_b.oke[i]);
     }
     for (int pass = 0; pass < 2; pass++) { /* the opponents first, then team-mates */
         int pick[MAX_OKES], list[MAX_OKES], xs[MAX_OKES], ys[MAX_OKES], n = 0, self = -1, me_at;
@@ -3035,7 +3042,7 @@ static void draw_markers(const Oke *me)
             marker_number(&g_b.oke[list[k]], xs[k], ys[k]);
     }
     int x, y;
-    if (target && target->hp > 0 && locked && marker_at(target, &x, &y)) {
+    if (target && oke_alive(target) && locked && marker_at(target, &x, &y)) {
         marker_badge(target, locked, x, y);
         marker_number(target, x, y);
     }
@@ -3275,7 +3282,7 @@ static int team_alive_count(int side)
 {
     int n = 0;
     for (int i = 0; i < g_b.count; i++)
-        n += g_b.oke[i].side == side && g_b.oke[i].hp > 0;
+        n += g_b.oke[i].side == side && oke_alive(&g_b.oke[i]);
     return n;
 }
 
@@ -3319,7 +3326,7 @@ static void card_name(const OkeDataBase *rec, char *out, size_t n)
 static void draw_status(const Oke *me)
 {
     HudRect w = hud_window(WND_STATUS);
-    bool alive = me->hp > 0;
+    bool alive = oke_alive(me);
     Picture *warn = pic("parts/bs/bs_warning.gim");
     int rows = SDL_min(team_alive_count(me->side), 3);
     static const int k_warn[3][2][6] = {{{0, 0, 8, 11, 22, 5}, {44, 6, 272, 11, 22, 5}},
@@ -3388,7 +3395,7 @@ static void draw_action(const Oke *me)
 {
     HudRect w = hud_window(WND_STATUS);
     char text[128] = "", part[40];
-    if (me->hp <= 0) {
+    if (!oke_alive(me)) {
         ed_string_at(ACTION_DEFEATED, 0, text, sizeof text);
     } else {
         /* FUN_0883f0b4: the body motion, the queued turn (+0xb59c) in its place when the
@@ -3424,7 +3431,7 @@ static void draw_action(const Oke *me)
         text_measure(text, &st, &tw, &th);
         text_draw(text, &st, 0xF3 - tw / 2, w.y - 3, 0, NULL, NULL);
     }
-    if (me->hp > 0 && me->motion.move_type == 4) {
+    if (oke_alive(me) && me->motion.move_type == 4) {
         /* FUN_0890073c: a flying body's height (+0xb68c, the height it holds),
          * "H:%dM" (0x08bf150c), rounded, at (+10, +0x14), left-aligned */
         char fmt[16], s[16];
@@ -3434,7 +3441,7 @@ static void draw_action(const Oke *me)
         snprintf(s, sizeof s, fmt, (int)(me->motion.altitude + 0.5f) % 1000);
         hud_text_queue(s, w.x + 10, w.y + 0x14, 1, 0, 5);
     }
-    if (me->hp > 0) {
+    if (oke_alive(me)) {
         char fmt[16], s[16];
         ed_string(ACTION_KMH, fmt, sizeof fmt);
         if (!fmt[0] || !strstr(fmt, "%d") || strchr(fmt, '%') != strstr(fmt, "%d"))
@@ -3806,7 +3813,7 @@ static void radar_update(void)
     bool any = false;
     for (int i = 0; i < g_b.count; i++) {
         const Oke *o = &g_b.oke[i];
-        if (o->hp <= 0)
+        if (o->wrecked) /* list 1: in play */
             continue;
         float x = o->x - FIELD * 0.5f, y = o->y - FIELD * 0.5f;
         if (!any || x < x0) x0 = x;
@@ -3925,7 +3932,7 @@ static void draw_radar_map(const Oke *me)
         Picture *mark = (pass == 1) == even ? mark_even : mark_odd;
         for (int i = 0; i < g_b.count; i++) {
             const Oke *o = &g_b.oke[i];
-            if (o->hp <= 0 || (o->side == me->side) != (pass == 1))
+            if (o->wrecked || (o->side == me->side) != (pass == 1))
                 continue;
             float px = RX(o->x - FIELD * 0.5f) - ox, py = RY(o->y - FIELD * 0.5f) - oy;
             if (px < -2.0f || px > 81.0f || py < -2.0f || py > 81.0f)
@@ -3976,6 +3983,11 @@ static void draw_radar_map(const Oke *me)
  *     watched team's, then the watched OKE's own, each 15 x 15 turned by its heading
  *     less the watched one's, with its number from bs_ranum (FUN_0890e46c, mark
  *     FUN_0890cacc, number FUN_0890cce0).
+ *   - the marks are the OKEs in play (list 1, FUN_0881f61c, +0xb6a8), one that is
+ *     breaking down included. With the watched OKE itself out of play the view goes to
+ *     the map's middle, not turned and at 1 pixel a unit (the identity matrix), with no
+ *     other marks, its own picture of size 0 and the number 1 (FUN_0890dfa8's else; as
+ *     PPSSPP shows, 2026-12-31).
  * A mark further than a set radius from the centre is skipped (DAT_08c7f5c8); that
  * value is set at start-up and isn't in the export, so 36 pixels (the ring limit) is
  * a guess. List 0 is the scenery's boxes (drawn below); not ported: beams (2) and dispenser items (3). */
@@ -4018,7 +4030,7 @@ static float oke_radar_update(const Oke *me)
     float sensor = radar_sensor(me), far2 = 0.0f;
     for (int i = 0; i < g_b.count; i++) {
         const Oke *o = &g_b.oke[i];
-        if (o == me || o->hp <= 0)
+        if (o == me || o->wrecked || me->wrecked)
             continue;
         float dx = o->x - me->x, dy = o->y - me->y;
         far2 = SDL_max(far2, dx * dx + dy * dy);
@@ -4079,10 +4091,13 @@ static void draw_radar_oke(const Oke *me)
     int level = g_oke_radar.level;
     float scale = 36.0f / range;
     float ccx = (float)w.x + 2.0f + 41.0f, ccy = (float)w.y + 4.0f + 41.0f;
-    float hc = cosf(me->heading * DEG), hs = sinf(me->heading * DEG);
+    bool in_play = !me->wrecked;
+    float at_x = in_play ? me->x : FIELD * 0.5f, at_y = in_play ? me->y : FIELD * 0.5f;
+    float hc = in_play ? cosf(me->heading * DEG) : 1.0f, hs = in_play ? sinf(me->heading * DEG) : 0.0f;
+    float zoom = in_play ? scale : 1.0f;
     /* world (port units, y down) to the radar: turn back by the watched heading */
-#define OX(px, py) ((((px) - me->x) * hc + ((py) - me->y) * hs) * scale)
-#define OY(px, py) ((-((px) - me->x) * hs + ((py) - me->y) * hc) * scale)
+#define OX(px, py) ((((px) - at_x) * hc + ((py) - at_y) * hs) * zoom)
+#define OY(px, py) ((-((px) - at_x) * hs + ((py) - at_y) * hc) * zoom)
     radar_labels(me, w, -1); /* the range text comes first (FUN_08909288) */
 
     /* rings */
@@ -4110,6 +4125,10 @@ static void draw_radar_oke(const Oke *me)
     sceGuDisable(GU_ALPHA_TEST);
     sceGuStencilFunc(1, 0, 0xFF);
     sceGuStencilOp(1, 1, 1);
+    /* and what follows stays in the window: outside it the 3D view leaves the port's
+     * stencil at other values, where a field edge would show as a line across the screen */
+    sceGuScissor(w.x, w.y, w.w, w.h);
+    sceGuEnable(GU_SCISSOR_TEST);
     fill_rect(w.x, w.y, w.w, w.h, 0x00000000);
     sceGuEnable(GU_ALPHA_TEST);
     sceGuStencilFunc(1, 0xFF, 0xFF);
@@ -4123,7 +4142,7 @@ static void draw_radar_oke(const Oke *me)
     float half = battle_map_size(&g_b) * 0.5f;
     float t = ed_float(OKE_RADAR_EDGE + 4u * (uint32_t)level, level < 2 ? 1.0f : 0.5f);
     float near = range * 1.1f, mid = FIELD * 0.5f;
-    float px = me->x - mid, py = me->y - mid;
+    float px = at_x - mid, py = at_y - mid;
     uint32_t edge = hud_color(6);
     for (int e = 0; e < 4; e++) {
         float ax, ay, bx, by;
@@ -4198,6 +4217,8 @@ static void draw_radar_oke(const Oke *me)
         }
     }
     sceGuDisable(GU_STENCIL_TEST);
+    sceGuScissor(0, 0, 480, 272);
+    sceGuDisable(GU_SCISSOR_TEST);
 
     /* the marks: the other team, the watched team, then the watched OKE */
     Picture *mark_even = pic("parts/bs/bs_radm0.gim"), *mark_odd = pic("parts/bs/bs_radm1.gim");
@@ -4208,14 +4229,14 @@ static void draw_radar_oke(const Oke *me)
         Picture *mark = (pass >= 1) == even ? mark_even : mark_odd;
         for (int i = 0; i < g_b.count; i++) {
             const Oke *o = &g_b.oke[i];
-            if (o->hp <= 0 && o != me)
+            if ((o->wrecked || !in_play) && o != me)
                 continue;
             if (pass == 2 ? o != me : o == me || (o->side == me->side) != (pass == 1))
                 continue;
             float dx = o->x - me->x, dy = o->y - me->y;
             if (o != me && dx * dx + dy * dy >= sensor * sensor)
                 continue;
-            float mx = OX(o->x, o->y), my = OY(o->x, o->y);
+            float mx = o == me ? 0.0f : OX(o->x, o->y), my = o == me ? 0.0f : OY(o->x, o->y);
             if (mx * mx + my * my > OKE_RADAR_MARK_R2)
                 continue;
             mx += ccx;
@@ -4224,7 +4245,7 @@ static void draw_radar_oke(const Oke *me)
             float hx = cosf(rel), hy = sinf(rel);
             float f4 = (hx - hy) * 6.5f, f5 = (hy + hx) * 6.5f;
             HudTexVertex *v = sceGuGetMemory(4 * (int)sizeof *v);
-            if (mark && v) {
+            if (mark && v && (o != me || in_play)) {
                 v[0] = (HudTexVertex){0, 0, mx - f4, my - f5, 0};
                 v[1] = (HudTexVertex){15, 0, mx + f5, my - f4, 0};
                 v[2] = (HudTexVertex){0, 15, mx - f5, my + f4, 0};
@@ -4235,8 +4256,8 @@ static void draw_radar_oke(const Oke *me)
                 sceGuDrawArray(GU_TRIANGLE_STRIP, GU_TEXTURE_16BIT | GU_VERTEX_32BITF | GU_TRANSFORM_2D, 4, NULL, v);
             }
             if (digits)
-                picture_draw_rect(digits, (int)(mx - 2.0f), (int)(my - 3.5f), 0, 4 * SDL_clamp(o->member, 0, 2), 0,
-                                  4, 7, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
+                picture_draw_rect(digits, (int)(mx - 2.0f), (int)(my - 3.5f), 0, 4 * (in_play ? SDL_clamp(o->member, 0, 2) : 0),
+                                  0, 4, 7, BLEND_ALPHA, 0xFFFFFFFF, 0, 0);
         }
     }
 #undef OX
@@ -4431,7 +4452,7 @@ static void lock_update(float dt)
     if (g_lock.on && g_lock.t < g_lock.dur)
         g_lock.t += dt;
     const Oke *me = &g_b.oke[g.watch];
-    if (me->hp <= 0) {
+    if (!oke_alive(me)) {
         g_lock.target = -1;
         g_lock.watched = -1;
         return;
@@ -4470,10 +4491,10 @@ static bool lock_ndc(float fx, float h, float fy, float ground, float *nx, float
 
 static void draw_lock_on(const Oke *me)
 {
-    if (me->hp <= 0 || !me->locked || me->target < 0 || me->target >= g_b.count)
+    if (!oke_alive(me) || !me->locked || me->target < 0 || me->target >= g_b.count)
         return;
     const Oke *t = &g_b.oke[me->target];
-    if (t->hp <= 0)
+    if (!oke_alive(t))
         return;
     /* the marker's point (its +1.5 under) must be on screen */
     float anchor[3], sx, sy;
