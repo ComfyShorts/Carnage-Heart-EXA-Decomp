@@ -21,9 +21,10 @@ requests on GitHub are the record of what reached `main`.
 - **Real or guess or not tested:** read from the export (`FUN_0882a0a0`, `FUN_08826238`, `FUN_0882a328`, `FUN_08826350`, `FUN_089e2590`, `FUN_089e2b14`, `FUN_0894f0ec`,
   `FUN_08a6fce8`, `FUN_0895ef4c`). Matchmaking's off-map window laid over the owner's PPSSPP shot: every edge within half a PSP pixel. The Test Program's windows and menus were
   laid beside PPSSPP's and look the same after the fixes. In the cloud: a battle with the limit at 3 seconds takes the robot out about 2 seconds later than with 1; two copies in Network Play show the same windows; the
-  four tests fail that always fail there (`io_disc`, `story_steps`, `music_decode`, `movie_skip`), the others pass. The fixes are not tested on Windows yet.
+  four tests fail that always fail there (`io_disc`, `story_steps`, `music_decode`, `movie_skip`), the others pass. Windows (`8556728`): 80 of 80 battle tests,
+  the windows, popups and six top menus, and a 3v3 through the results screens; OKE Configuration's menu text and the two Select Team lists look the same as PPSSPP's.
 - **Dead ends:** I first read the Test Program's start number as "keeps the save's"; PPSSPP showed 5, and `FUN_08829e58` sets it when the popup opens.
-- **Still wrong:** the white popups (Edit Chips, Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
+- **Still wrong:** in PPSSPP the chosen menu row slowly gets lighter and darker while the menu has the keys; in the port it stays dark. The white popups (Edit Chips, Software Setup, the Network Play lobby) are not checked against the game's popup sizes.
 - **How to test:** `ctest --test-dir build/pc-m32 -R value_window`
 - **Docs updated:** `docs/screens.md`, `docs/battle.md`, `docs/matchmaking.md`, `docs/DESIGN.md`
 

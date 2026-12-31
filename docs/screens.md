@@ -574,7 +574,8 @@ string 0x28: "Create an icon of your OKE..."). It saves no picture file. It is
   Every team list and card uses green; the Enemy's card and the second team on the Replay Data screen are red.
 
 Compared with PPSSPP (2026-12-31): Matchmaking's window and the Test Program's (the off-map window, Test Time, the popups, Damage Settings, held and fresh keys).
-Not compared: the team lists and the Replay Data screen's red team.
+The menus' text (OKE Configuration) and the green team lists are compared too. Not compared: the Replay Data screen's red team.
+Still missing: the chosen row's slow change between dark and lighter while the menu has the keys (`FUN_0888f870`), seen in PPSSPP's top menus.
 Not checked against the new sizes: the white popups (part 0x99: Edit Chips, Software Setup, the Network Play lobby), which keep the places they were compared at before.
 In the game the first slide of Test Time starts 10 pixels nearer (the window is made for two digits); the port starts it at the full width.
 
